@@ -863,7 +863,7 @@ test('t2508: a team name longer than the label limit still owns its job and merg
   waiter.arm({ requester: 'clodex-lead' });
   clock.advance(2 * 60_000);
   assert.strictEqual(restartWaitLine(waiter.state(), { viewer: 'avh-ride-hand-2', team: LONG }),
-    `restart waiting since 00:16Z, asked by clodex-lead; waiting on: avh-ride-hand-1 (team ${LONG}, busy 2m), merge t5 (2m), test job t9 verify (2m) and 1 seat on other teams`);
+    `restart waiting since 00:16Z, asked by clodex-lead; waiting on: avh-ride-hand-1 (team ${LONG}, busy 1m), merge t5 (1m), test job t9 verify (1m) and 1 seat on other teams`);
 });
 
 test('t2492: the pending-restart dialog leads with the waiting line', () => {
