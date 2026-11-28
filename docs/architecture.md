@@ -159,7 +159,7 @@ bundle), whose packaged form is the Docker image under
   on this host is parked (`parkedBy: 'restart'`) and started when the wait ends
   or at boot. Driven only by the waiter events `restartWaitEvent` forwards;
   process memory except the `hostHoldFreeAt` cooldown.
-  See [notes/host-hold.md](notes/host-hold.md).
+  See `docs/notes/host-hold.md`.
 - **headless-restart.js** — the headless host's shell over that waiter, plus its
   restart CAPABILITY. Off Electron a restart is an exit-64 a supervisor must
   answer, so `[agent:reboot]` is refused unless `CLODEX_SUPERVISED` declares one
