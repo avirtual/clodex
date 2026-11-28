@@ -147,6 +147,10 @@ clodexctl create node --import  # seed nodes from THIS machine's Clodex GUI stor
 clodexctl describe node --test  # open the transport + GET hello; relays child stderr verbatim
 ```
 
+On the node itself no context is needed: with none selected, clodexctl talks
+to the engine on this machine (`http://127.0.0.1:<remotePort>`), with its
+token when one is set and without one otherwise.
+
 ### `create node --import` — seed from the local GUI
 
 "I shouldn't have to add my own laptop from my laptop." The desktop app already
