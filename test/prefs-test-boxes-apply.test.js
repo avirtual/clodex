@@ -81,10 +81,12 @@ function harness({ runnerAnswer = null, offerGet = async () => null, runner = RU
     prefsBoxOfferSchedule: el(),
     prefsBoxOfferPeers: el({ querySelectorAll() { return this.children; } }),
     prefsBoxOfferSelf: el(), prefsBoxOfferFacts: el(), prefsBoxOfferStatus: el(),
+    prefsBoxOfferPeersNote: el(), prefsBoxOfferRunNote: el(), prefsBoxOfferClaims: el(),
+    OFFER_PEER_NOTE: offerView.PEER_NOTE, OFFER_RUN_PEER_NOTE: offerView.RUN_PEER_NOTE,
+    offerRunIsolationLine: offerView.runIsolationLine, offerClaimLines: offerView.claimLines,
     boxOfferWindowRow: (w) => w,
     boxOfferPeerRow: (c) => ({ dataset: { peer: c.name }, checked: c.ticked }),
     readBoxOfferSchedule: () => [],
-    syncBoxOfferScope() {},
     syncBoxOfferSchedule() {},
     offerSelfLabelLine: () => '',
     ownFactsLine: () => '',
@@ -108,7 +110,7 @@ function harness({ runnerAnswer = null, offerGet = async () => null, runner = RU
     'let prefsBoxOfferEdited = false;',
     ...['syncTestBoxesUnsaved', 'markSuiteRunnerEdited', 'suiteRunnerStatusText', 'renderSuiteRunnerPrefs', 'refreshSuiteRunnerPrefs',
       'suiteRunnerRecordToSave', 'saveSuiteRunnerBlock', 'applyTestBoxSettings', 'wireSuiteRunnerPrefs', 'markBoxOfferEdited',
-      'renderBoxOfferPrefs', 'boxOfferKeepsForm', 'saveBoxOfferBlock', 'savePrefs'].map(fnSource),
+      'renderBoxOfferPrefs', 'boxOfferKeepsForm', 'syncBoxOfferToRunner', 'syncBoxOfferScope', 'saveBoxOfferBlock', 'savePrefs'].map(fnSource),
     'wireSuiteRunnerPrefs();',
     'renderSuiteRunnerPrefs(' + JSON.stringify(runner) + ');',
     'renderBoxOfferPrefs(' + JSON.stringify(offerState(OFFER)) + ');',
@@ -193,6 +195,17 @@ test('the offer block has no Boxes input and no boxes hint', () => {
   assert.ok(s.includes('id="prefs-box-offer-availability"'), 'ENTER: the offer block was found');
   assert.ok(!s.includes('prefs-box-offer-boxes'));
   assert.ok(!s.includes('<span>Boxes</span>'));
+});
+
+test('a runner-only Apply refreshes the run note from the off line to the isolation line', async () => {
+  const stored = { ...OFFER, scope: 'run' };
+  const h = harness({ offerGet: async () => ({ ...offerState(stored), runner: { status: 'running', isolation: 'user' } }) });
+  h.ui.renderOffer(offerState(stored));
+  assert.strictEqual(h.ctx.prefsBoxOfferRunNote.textContent, 'Test runner is off: nothing runs until it is turned on above.', 'ENTER: the note starts on the off line');
+  h.tickRunner();
+  await h.ui.apply();
+  assert.deepStrictEqual(h.calls.map((c) => c[0]), ['suiteRunnerSet']);
+  assert.strictEqual(h.ctx.prefsBoxOfferRunNote.textContent, "Jobs run through this machine's test runner, isolation user: suites run as a separate user account.");
 });
 
 test('both edited: the runner is saved first, then the offer', async () => {

@@ -10000,6 +10000,7 @@ async function saveSuiteRunnerBlock() {
   if (res.state && res.state.status === 'starting') {
     setTimeout(() => { if (!prefsOverlay.classList.contains('hidden')) refreshSuiteRunnerPrefs(); }, 1500);
   }
+  await syncBoxOfferToRunner();
   return true;
 }
 
@@ -10161,6 +10162,13 @@ async function refreshBoxOfferPrefs() {
   if (!st || typeof st.forced !== 'boolean') st = null;
   prefsBoxOfferBlock.classList.toggle('hidden', !st);
   if (st) renderBoxOfferPrefs(st, { keepForm: boxOfferKeepsForm(st) });
+}
+
+async function syncBoxOfferToRunner() {
+  if (!prefsBoxOfferBlock || !prefsBoxOfferShown) return;
+  let st = null;
+  try { st = await window.api.offerGet(); } catch { st = null; }
+  if (st && typeof st.forced === 'boolean') renderBoxOfferPrefs(st, { keepForm: boxOfferKeepsForm(st) });
 }
 
 async function saveBoxOfferBlock() {
