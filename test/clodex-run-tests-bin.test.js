@@ -1205,6 +1205,119 @@ for (const [changed, readers] of [
   });
 }
 
+for (const [tree, changed, reader] of [
+  ['test/', 'test/x.test.js', 'test/engine-isolation.test.js'],
+  ['test/ and cli/test *.test.mjs, *.test.cjs', 'cli/test/x.test.mjs', 'test/clodex-run-tests-bin.test.js'],
+  ['test/fixtures/split-states', 'test/fixtures/split-states/a.screen.txt', 'test/live-split.test.js'],
+  ['test/fixtures/menu-states', 'test/fixtures/menu-states/a.screen.txt', 'test/menu-rows.test.js'],
+  ['test/fixtures/status-states', 'test/fixtures/status-states/a.screen.txt', 'test/status-rows.test.js'],
+  ['root *.js', 'skills-off.js', 'test/mcp-operator-only.test.js'],
+  ['tracked *.js outside test/', 'cli/src/x.js', 'test/record-dropper-census.test.js'],
+  ['tracked *.html, *.css, *.json, *.md, *.txt outside test/ and docs/', 'renderer/styles.css', 'test/plugin-core-innocence.test.js'],
+  ['cli/', 'cli/bin/x.js', 'test/box-offer-ipc.test.js'],
+  ['cli/', 'cli/src/x.js', 'cli/test/load-smoke.test.js'],
+  ['renderer/', 'renderer/lib/x.js', 'test/renderer-event-arity.test.js'],
+  ['plugins/', 'plugins/browser/manifest.json', 'test/plugin-style.test.js'],
+  ['resources/library/agents', 'resources/library/agents/a.md', 'test/library-agents-seed.test.js'],
+  ['resources/library/kits', 'resources/library/kits/k/kit.json', 'test/team-kits.test.js'],
+  ['resources/library/templates', 'resources/library/templates/t.json', 'test/shipped-templates-model.test.js'],
+  ['docs/ *.md', 'docs/notes/n.md', 'test/help-corpus.test.js'],
+  ['docs/ and docs/recipes *.md', 'docs/recipes/r.md', 'test/help-panel.test.js'],
+  ['docs/map *.md', 'docs/map/m.md', 'test/module-map-fresh.test.js'],
+]) {
+  test(`ownTreeReaders: a changed ${changed} under ${tree} selects ${reader}`, () => {
+    const { OWN_TREE_READERS, ownTreeReaders } = require(SCRIPT);
+    const row = OWN_TREE_READERS.find(([t]) => t === tree);
+    assert.ok(row, `ENTER: no ${tree} row in OWN_TREE_READERS`);
+    assert.ok(row[1](changed), `${changed} must be under ${tree}`);
+    assert.ok(ownTreeReaders(changed).includes(reader));
+  });
+}
+
+test('ownTreeReaders: a file outside every tree selects none of them, and a scanner is never repeated', () => {
+  const { ownTreeReaders } = require(SCRIPT);
+  for (const rel of ['CHANGELOG.md', 'build/icon.png', 'docs/img/a.png', 'lib/notes.bin']) {
+    assert.deepStrictEqual(ownTreeReaders(rel), [], rel);
+  }
+  assert.ok(ownTreeReaders('cli/src/x.js').length > 0, 'ENTER: a tracked .js outside test/ selects tree readers');
+  assert.ok(ownTreeReaders('test/x.test.mjs').includes('test/clodex-run-tests-bin.test.js'), 'ENTER: a pool .test.mjs selects the bin test');
+  assert.ok(!ownTreeReaders('test/fixtures/x.test.mjs').includes('test/clodex-run-tests-bin.test.js'),
+    'a fixture .test.mjs is not in the pool the bin test checks');
+  assert.deepStrictEqual(ownTreeReaders('resources/library/kits/k/kit.json').filter((t) => OWN_SCANNERS.includes(t)), [],
+    'test/prompt-ratchet.test.js scans the kits and already runs as a scanner');
+});
+
+for (const [label, change] of [
+  ['edited', ({ put: p, git: g }) => { p('test/x.test.js', `${EMPTY_TEST}// edited\n`); g('commit', '-aqm', 'edit'); }],
+  ['deleted', ({ git: g }) => { g('rm', '-q', 'test/x.test.js'); g('commit', '-qm', 'delete'); }],
+]) {
+  test(`scope own: a ${label} test/x.test.js selects test/engine-isolation.test.js, which scans every test file`, () => {
+    const root = mkRoot();
+    try {
+      mkBranchRepo(root, {
+        extraOnMaster: {
+          'test/x.test.js': EMPTY_TEST,
+          'test/engine-isolation.test.js': EMPTY_TEST,
+          'test/unrelated.test.js': EMPTY_TEST,
+        },
+        onBranch: change,
+      });
+      const r = run(root, '{"scope":"own"}');
+      const rec = stubRecord(root);
+      assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
+      const own = label === 'edited' ? ['test/x.test.js'] : [];
+      assert.deepStrictEqual(rec.argv, ['--reporter=dot', ...own, 'test/engine-isolation.test.js', ...OWN_SCANNERS]);
+      assertDigest(r.digest,
+        `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + own.length + 1} files: `
+        + `${own.length} changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+}
+
+test('scope own: a file moved from renderer/ to plugins/ selects the readers of both trees', () => {
+  const root = mkRoot();
+  try {
+    mkBranchRepo(root, {
+      extraOnMaster: {
+        'renderer/a.js': 'module.exports = 1;\n',
+        'test/renderer-event-arity.test.js': EMPTY_TEST,
+        'test/plugin-style.test.js': EMPTY_TEST,
+      },
+      onBranch: ({ put: p, git: g }) => {
+        p('plugins/x/a.js', 'module.exports = 1;\n');
+        g('rm', '-q', 'renderer/a.js');
+        g('add', '-A');
+        g('commit', '-qm', 'move');
+      },
+    });
+    run(root, '{"scope":"own"}');
+    const rec = stubRecord(root);
+    assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
+    assert.ok(rec.argv.includes('test/plugin-style.test.js'), 'ENTER: the new path selected its tree');
+    assert.ok(rec.argv.includes('test/renderer-event-arity.test.js'),
+      'a rename lists only the new path unless --no-renames, so the tree the file left would select nothing');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('scope own: a changed file outside every tree selects no tree reader', () => {
+  const root = mkRoot();
+  try {
+    mkBranchRepo(root, {
+      extraOnMaster: {
+        'build/icon.png': 'a\n',
+        'test/engine-isolation.test.js': EMPTY_TEST,
+        'test/help-corpus.test.js': EMPTY_TEST,
+        'test/mcp-operator-only.test.js': EMPTY_TEST,
+      },
+      onBranch: ({ put: p, git: g }) => { p('build/icon.png', 'b\n'); g('commit', '-aqm', 'edit'); },
+    });
+    run(root, '{"scope":"own"}');
+    const rec = stubRecord(root);
+    assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
+    assert.deepStrictEqual(rec.argv, ['--reporter=dot', ...OWN_SCANNERS]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('scope own: a subject reached only through a quoted relative path outside require()', () => {
   const root = mkRoot();
   try {

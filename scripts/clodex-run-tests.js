@@ -236,16 +236,102 @@ const OWN_SCANNERS = [
   'test/web-dist-fresh.test.js',
 ];
 
-const DOCS_CORPUS_READERS = [
-  ['test/help-corpus.test.js', (dir) => dir === 'docs' || dir.startsWith('docs/')],
-  ['test/help-panel.test.js', (dir) => dir === 'docs' || dir === 'docs/recipes'],
-  ['test/module-map-fresh.test.js', (dir) => dir === 'docs/map'],
+const mdIn = (rel, test) => rel.endsWith('.md') && test(path.posix.dirname(rel));
+
+const OWN_TREE_READERS = [
+  ['test/', (rel) => rel.startsWith('test/'), [
+    'test/engine-isolation.test.js',
+    'test/own-tree-readers.test.js',
+    'test/real-os-session-deps.test.js',
+    'test/test-client-literal-address.test.js',
+  ]],
+  ['test/ and cli/test *.test.mjs, *.test.cjs', (rel) => /^(test|cli\/test)\/(?!(.*\/)?fixtures\/).*\.test\.[cm]js$/.test(rel), [
+    'test/clodex-run-tests-bin.test.js',
+  ]],
+  ['test/fixtures/split-states', (rel) => rel.startsWith('test/fixtures/split-states/'), [
+    'test/live-split.test.js',
+  ]],
+  ['test/fixtures/menu-states', (rel) => rel.startsWith('test/fixtures/menu-states/'), [
+    'test/live-split.test.js',
+    'test/menu-rows.test.js',
+  ]],
+  ['test/fixtures/status-states', (rel) => rel.startsWith('test/fixtures/status-states/'), [
+    'test/status-rows.test.js',
+  ]],
+  ['root *.js', (rel) => /^[^/]+\.js$/.test(rel), [
+    'test/box-offer-ipc.test.js',
+    'test/create-replay-parity.test.js',
+    'test/mcp-operator-only.test.js',
+    'test/proxy-status-shape.test.js',
+    'test/suite-runner-setting.test.js',
+  ]],
+  ['tracked *.js outside test/', (rel) => rel.endsWith('.js') && !rel.startsWith('test/'), [
+    'test/browser-detached.test.js',
+    'test/hold-recovery-single-source.test.js',
+    'test/plugin-core-innocence.test.js',
+    'test/record-dropper-census.test.js',
+    'test/spill-resolve-intent.test.js',
+  ]],
+  ['tracked *.html, *.css, *.json, *.md, *.txt outside test/ and docs/',
+    (rel) => /\.(html|css|json|md|txt)$/.test(rel) && !/^(test|docs)\//.test(rel) && rel !== 'CHANGELOG.md', [
+      'test/plugin-core-innocence.test.js',
+      'test/spill-resolve-intent.test.js',
+    ]],
+  ['cli/', (rel) => rel.startsWith('cli/'), [
+    'cli/test/load-smoke.test.js',
+    'test/box-offer-ipc.test.js',
+    'test/suite-runner-setting.test.js',
+  ]],
+  ['renderer/', (rel) => rel.startsWith('renderer/'), [
+    'test/box-offer-ipc.test.js',
+    'test/chord-overlay-guard.test.js',
+    'test/plugin-invoke-args.test.js',
+    'test/popover-detached-anchor.test.js',
+    'test/renderer-event-arity.test.js',
+    'test/suite-runner-setting.test.js',
+    'test/window-native-receiver.test.js',
+  ]],
+  ['plugins/', (rel) => rel.startsWith('plugins/'), [
+    'test/css-parses.test.js',
+    'test/engine-headless-plugin-gate.test.js',
+    'test/plugin-boundary.test.js',
+    'test/plugin-builder-shipped.test.js',
+    'test/plugin-scope.test.js',
+    'test/plugin-style.test.js',
+    'test/plugin-surface-gate.test.js',
+    'test/window-native-receiver.test.js',
+  ]],
+  ['resources/library/agents', (rel) => rel.startsWith('resources/library/agents/'), [
+    'test/library-agents-seed.test.js',
+  ]],
+  ['resources/library/kits', (rel) => rel.startsWith('resources/library/kits/'), [
+    'test/library-agents-seed.test.js',
+    'test/shipped-templates-model.test.js',
+    'test/stock-template-tool-floor.test.js',
+    'test/team-hand-template-portable.test.js',
+    'test/team-kits.test.js',
+  ]],
+  ['resources/library/templates', (rel) => rel.startsWith('resources/library/templates/'), [
+    'test/shipped-templates-model.test.js',
+  ]],
+  ['docs/ *.md', (rel) => mdIn(rel, (dir) => dir === 'docs' || dir.startsWith('docs/')), [
+    'test/help-corpus.test.js',
+  ]],
+  ['docs/ and docs/recipes *.md', (rel) => mdIn(rel, (dir) => dir === 'docs' || dir === 'docs/recipes'), [
+    'test/help-panel.test.js',
+  ]],
+  ['docs/map *.md', (rel) => mdIn(rel, (dir) => dir === 'docs/map'), [
+    'test/module-map-fresh.test.js',
+  ]],
 ];
 
-function docsCorpusReaders(rel) {
-  if (!/\.md$/.test(rel)) return [];
-  const dir = path.posix.dirname(rel);
-  return DOCS_CORPUS_READERS.filter(([, reads]) => reads(dir)).map(([t]) => t);
+function ownTreeReaders(rel) {
+  const out = [];
+  for (const [, covers, tests] of OWN_TREE_READERS) {
+    if (!covers(rel)) continue;
+    for (const t of tests) if (!out.includes(t) && !OWN_SCANNERS.includes(t)) out.push(t);
+  }
+  return out;
 }
 
 const LOCK_BOUND = [
@@ -372,8 +458,8 @@ function selectSet(measure, roots = TEST_ROOTS) {
     emit(`[${LEAF}] own: nothing measured — no merge base between \`master\` and HEAD`, 1, 200);
   }
   const touched = [...new Set([
-    ...gitLines(measure, ['diff', '--name-only', `${base}..HEAD`]),
-    ...gitLines(measure, ['diff', '--name-only', 'HEAD']),
+    ...gitLines(measure, ['diff', '--name-only', '--no-renames', `${base}..HEAD`]),
+    ...gitLines(measure, ['diff', '--name-only', '--no-renames', 'HEAD']),
     ...gitLines(measure, ['ls-files', '--others', '--exclude-standard']),
   ])];
   if (!touched.length) {
@@ -411,8 +497,8 @@ function selectSet(measure, roots = TEST_ROOTS) {
       seen.add(t);
     }
   }
-  for (const rel of sources) {
-    for (const t of docsCorpusReaders(rel)) {
+  for (const rel of touched) {
+    for (const t of ownTreeReaders(rel)) {
       if (seen.has(t) || !existsIn(measure, t)) continue;
       bySubject.push(t);
       seen.add(t);
@@ -478,7 +564,7 @@ function lockRefusal(lines) {
   return null;
 }
 
-module.exports = { TEST_ROOTS, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals };
+module.exports = { TEST_ROOTS, OWN_SCANNERS, OWN_TREE_READERS, ownTreeReaders, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals };
 if (require.main !== module) return;
 
 const CHANNEL = typeof process.send === 'function';

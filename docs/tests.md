@@ -91,6 +91,10 @@ A test over six seconds fails the run unless `test/slow-tests.json` lists it; a 
 test is re-timed alone before it fails the run, so a loaded box does not fail a
 green branch.
 
+## A hand's own run includes the tests that scan a changed folder
+
+`OWN_TREE_READERS` in `scripts/clodex-run-tests.js` maps each folder a test scans (`test/`, `renderer/`, `plugins/`, `docs/`, the library kits, root `*.js` and others) to those tests, and an `own` run adds every one listed for a folder holding a changed, added or deleted file. `test/own-tree-readers.test.js` fails, naming the file, when a test that scans a repo folder is in neither that table nor `OWN_SCANNERS`.
+
 ## Scratch directories live under one root
 
 The suite mints its scratch directories under `$TMPDIR/clodex-suite`, through
