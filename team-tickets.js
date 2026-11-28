@@ -3855,7 +3855,6 @@ function createTicketMethods(deps, shared) {
       delete ticket.parkedCap;
       if (reviewer) ticket.reviewerTemplate = reviewer;
       ticket.lastActivityAt = now;
-      ticket.nudgedAt = null;
       ticketsStore.save(team.root, tickets);
       this._reconcileTickets(team);
       const asker = this._hostHoldAsker();
@@ -6405,10 +6404,7 @@ function createTicketMethods(deps, shared) {
       ticket.assignee = assignee;
       ticket.lastActivityAt = Date.now();
       recordEvent(ticket, { at: ticket.lastActivityAt, kind: 'assign', by: session.name, to: assignee });
-      if (!ownSeat && oneShot && minted.ok && !ticketStarted(ticket) && deps.hostHold && deps.hostHold.active()) {
-        ticket.role = assignee;
-        if (this._holdDispatch(session, team, tickets, ticket, ack)) return;
-      }
+      if (!ownSeat && oneShot && minted.ok && !ticketStarted(ticket) && this._holdDispatch(session, team, tickets, ticket, ack)) return;
       this._armLoopWatch(team, ticket, 'assigned', assignee);
       ticket.nudgedAt = null;
       // Assign is the dispatch, so it unparks: a delivered ticket left parked is invisible to advance, replay and the badge.

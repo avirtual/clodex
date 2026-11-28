@@ -86,7 +86,8 @@ function mkManager(board) {
   m = new SessionManager();
   const acks = [];
   const creates = [];
-  m._injectText = () => {};
+  const injected = [];
+  m._injectText = (s, text) => { injected.push(text); };
   m._taskAck = (s, line) => { acks.push(line); };
   m._broadcast = () => {};
   m._sendToSession = () => {};
@@ -107,7 +108,7 @@ function mkManager(board) {
   const start = (id) => m._handleTask(seat('lead'), { type: 'task', sub: 'start', who: null, id, body: '' });
   const one = (id) => board.tstore.load(root).find((t) => t.id === id);
   const wait = (phase) => m.restartWaitEvent({ phase, requesters: ['avh-ride-lead'], armedAt: Date.now(), blockers: [] });
-  return { m, deps, hostHold, releases, acks, creates, seat, add, start, one, wait };
+  return { m, deps, hostHold, releases, acks, creates, injected, seat, add, start, one, wait };
 }
 
 const HELD_ACK = '[agent:task] ticket t1 held until the waiting restart ends (asked by avh-ride-lead) — it starts by itself then';
@@ -121,7 +122,7 @@ test('t2496: the manager is built with the hostHold dep, and its forwarded wait 
   assert.deepStrictEqual(f.hostHold.state(), { phase: 'HOLDING', since: f.hostHold.state().since, freeAt: 0, requesters: ['avh-ride-lead'], counts: {} });
 });
 
-test('t2496: task start while holding parks the ticket for the restart, unstarted, with no seat created', () => {
+test('t2496: _holdDispatch: task start while holding parks the ticket for the restart, unstarted, with no seat created', () => {
   const f = mkManager(mkBoard());
   f.add();
   f.wait('armed');
@@ -136,7 +137,7 @@ test('t2496: task start while holding parks the ticket for the restart, unstarte
 test('t2496: task add … start while holding replies held, beside the cap reply', () => {
   const f = mkManager(mkBoard());
   f.wait('armed');
-  f.add({ start: true });
+  f.add({ start: true, body: 'build it\ntasks/t1-fixture/SPEC.md' });
   assert.deepStrictEqual(f.acks, ['[agent:task] ticket t1 created and held until the waiting restart ends (asked by avh-ride-lead) — it starts by itself then']);
   assert.strictEqual(f.one('t1').parkedBy, 'restart');
 });
@@ -152,10 +153,10 @@ test('t2496: one-shot task assign while holding parks for the restart and create
   assert.deepStrictEqual(f.creates, []);
   assert.deepStrictEqual(f.acks, [HELD_ACK]);
   f.wait('dropped');
-  assert.deepStrictEqual(f.creates, [{ id: 't1', name: 'team-hand-1' }]);
+  assert.deepStrictEqual(f.creates, [{ id: 't1', name: 'team-hand-1' }], JSON.stringify([f.injected, f.acks]));
 });
 
-test('t2496: release starts the held ticket with one create, and a second _releaseHostHold adds none', () => {
+test('t2496: release (_startCapParked) starts the held ticket with one create, and a second _releaseHostHold adds none', () => {
   const f = mkManager(mkBoard());
   f.add();
   f.wait('armed');
@@ -163,11 +164,11 @@ test('t2496: release starts the held ticket with one create, and a second _relea
   assert.deepStrictEqual(f.creates, [], 'ENTER: held');
   f.wait('dropped');
   assert.deepStrictEqual(f.releases, ['dropped']);
-  assert.deepStrictEqual(f.creates, [{ id: 't1', name: 'team-hand-1' }]);
+  assert.deepStrictEqual(f.creates, [{ id: 't1', name: 'team-hand-1' }], JSON.stringify([f.injected, f.acks]));
   const t = f.one('t1');
   assert.deepStrictEqual([t.parked, t.parkedBy, typeof t.startedAt], [undefined, undefined, 'number']);
   f.m._releaseHostHold('dropped');
-  assert.deepStrictEqual(f.creates, [{ id: 't1', name: 'team-hand-1' }]);
+  assert.deepStrictEqual(f.creates, [{ id: 't1', name: 'team-hand-1' }], JSON.stringify([f.injected, f.acks]));
 });
 
 test('t2496: the sweep does not start a held ticket while holding', async () => {
@@ -205,7 +206,39 @@ test('t2496: cap 1 with two held tickets: release starts one and leaves the othe
   assert.deepStrictEqual([f.one('t1').parkedBy, f.one('t2').parkedBy], ['restart', 'restart'], 'ENTER: both held');
   f.acks.length = 0;
   f.wait('cancelled');
-  assert.deepStrictEqual(f.creates, [{ id: 't1', name: 'team-hand-1' }]);
+  assert.deepStrictEqual(f.creates, [{ id: 't1', name: 'team-hand-1' }], JSON.stringify([f.injected, f.acks]));
   assert.strictEqual(f.one('t2').parkedBy, 'cap');
   assert.match(f.acks[1], /^\[agent:task\] restart hold ended: ticket t2 parked: hand cap reached \(1\/1 live hands\)/);
+});
+
+test('t2496: the reboot reply (_hostHoldClause) says new ticket work is held, passively to a busy requester', () => {
+  const f = mkManager(mkBoard());
+  const parks = [];
+  f.m._injectTextPassive = (s, text) => parks.push(text);
+  const asker = f.seat('avh-ride-lead');
+  asker.activityState = 'thinking';
+  f.wait('armed');
+  f.m._handleRebootIntent(asker, 'nightly');
+  assert.deepStrictEqual(parks, ['[agent:reboot] reboot queued — restarting once every session and the keyboard are idle; sessions resume on relaunch; new ticket work on this host is held until the restart happens or the wait ends']);
+  assert.deepStrictEqual(f.injected, []);
+});
+
+test('t2496: inside the cooldown the reboot reply and the who line say not held until HH:MMZ', () => {
+  const board = mkBoard();
+  board.settings.hostHoldFreeAt = Date.UTC(2099, 0, 1, 15, 42);
+  const f = mkManager(board);
+  const asker = f.seat('avh-ride-lead');
+  f.wait('armed');
+  assert.strictEqual(f.hostHold.state().phase, 'UNHELD', 'ENTER: armed inside the cooldown');
+  f.m._handleRebootIntent(asker, 'nightly');
+  assert.deepStrictEqual(f.injected, ['[agent:reboot] reboot queued — restarting once every session and the keyboard are idle; sessions resume on relaunch; new ticket work is not held until 15:42Z (the host was held recently)']);
+  assert.strictEqual(f.m._hostHoldWhoClause(), '; new ticket work not held until 15:42Z');
+});
+
+test('t2496: the who line under a held wait says new ticket work held', () => {
+  const f = mkManager(mkBoard());
+  f.wait('armed');
+  assert.strictEqual(f.m._hostHoldWhoClause(), '; new ticket work held');
+  f.wait('dropped');
+  assert.strictEqual(f.m._hostHoldWhoClause(), '; new ticket work not held');
 });

@@ -155,6 +155,11 @@ bundle), whose packaged form is the Docker image under
   Clodex" dialog: sustained-idle detection with clock, timers, session
   snapshot and actions all injected, so it is testable with a fake clock.
   main.js is the thin shell that wires the real dialog onto it.
+- **host-hold.js** — the host hold: while a restart waits, new ticket dispatch
+  on this host is parked (`parkedBy: 'restart'`) and started when the wait ends
+  or at boot. Driven only by the waiter events `restartWaitEvent` forwards;
+  process memory except the `hostHoldFreeAt` cooldown.
+  See [notes/host-hold.md](notes/host-hold.md).
 - **headless-restart.js** — the headless host's shell over that waiter, plus its
   restart CAPABILITY. Off Electron a restart is an exit-64 a supervisor must
   answer, so `[agent:reboot]` is refused unless `CLODEX_SUPERVISED` declares one

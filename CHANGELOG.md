@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Restart: while a restart is waiting for the host to go quiet, new tickets are no longer started on that host; they start when the restart happens or the wait ends. A wait that holds new tickets lasts up to 45 minutes, and after one that ends without a restart the host cannot be held again for the same length of time.
+
 ## 5.219.0 — 2026-11-28
 
 - Context clear and reload: a message that cannot be kept while an agent restarts is now reported to its sender as not delivered, a restored hold that never completes is reported instead of holding messages silently, and the clearing mark stays on the agent's row through a compact.

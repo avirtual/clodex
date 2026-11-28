@@ -80,6 +80,8 @@ function mkHeadlessHost({ env = {}, startMs = 1_000_000 } = {}) {
   });
   const injects = [];
   eng.manager._injectText = (session, text) => { injects.push({ to: session && session.name, text }); };
+  const passives = [];
+  eng.manager._injectTextPassive = (session, text) => { passives.push({ to: session && session.name, text }); };
   const addSeat = (name, activityState) => {
     const s = {
       name, createdAt: startMs, type: 'claude', agentType: 'claude',
@@ -89,7 +91,7 @@ function mkHeadlessHost({ env = {}, startMs = 1_000_000 } = {}) {
     eng.manager.sessions.set(name, s);
     return s;
   };
-  return { eng, clock, exits, injects, addSeat, headlessRestart, sessions, keyboard };
+  return { eng, clock, exits, injects, passives, addSeat, headlessRestart, sessions, keyboard };
 }
 
 test('supervised headless: [agent:reboot] does NOT exit synchronously — it arms the wait', () => {
@@ -100,7 +102,7 @@ test('supervised headless: [agent:reboot] does NOT exit synchronously — it arm
 
   // ENTER: the request must have been ACCEPTED, or "did not exit" is true for the
   // refusal's reason and this test says nothing about the wait at all.
-  assert.match(host.injects.map((i) => i.text).join('\n'), /reboot queued/,
+  assert.match([...host.injects, ...host.passives].map((i) => i.text).join('\n'), /reboot queued/,
     'ENTER: the request was accepted and queued, not refused');
   assert.deepStrictEqual(host.exits, [],
     'the host did not exit inside the intent scan of the seat that asked — that is the mid-turn kill');

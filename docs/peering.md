@@ -579,7 +579,7 @@ While the wait is armed the runner is fenced (`fence` in suite-runner.js):
 `info` reports every slot in use and a new submit is refused with 409
 `runner is restarting`, code `runner-restarting`, which the lead repicks around
 or classes as a transient `runner-restart`; polls, output, cancels, uploads and
-leases of admitted jobs keep working. The wait is bounded by the waiter's 30-minute
+leases of admitted jobs keep working. The wait is bounded by the waiter's 30-minute (45 when held)
 cap, after which the restart is dropped with a notice and admission reopens; a
 cancel reopens it too, and nothing about the fence is persisted. `Restart Now`
 still cuts the job.
@@ -595,6 +595,19 @@ blocker-set change (at most one per 30 s) and the end each broadcast a
 with `restart waiting since HH:MMZ, asked by <seat>; waiting on: …` — every
 blocker for a requester, its own team's plus a count of the rest for any other
 seat — and the menu's pending-restart dialog leads with the same line.
+
+While a restart waits, new ticket work on this host is held (`createHostHold`
+in host-hold.js): a `task start`, `task add … start`, cap-freed start or
+one-shot `task assign` parks the ticket `parkedBy: 'restart'`, unstarted and
+with no seat, and replies `held until the waiting restart ends (asked by
+<seat>)`. When the wait ends without a restart the held tickets start (within
+the hand cap); after a restart the next ticket sweep starts them. A held wait
+is capped at 45 minutes instead of 30. A hold that ends without a restart
+leaves a cooldown as long as the hold was up (`hostHoldFreeAt`, the one
+persisted field); a wait armed inside it is not held, and the reboot reply and
+the `[agent:who]` line say `not held until HH:MMZ`. Granting `reboot` is
+therefore host-wide authority to hold new ticket work for every team on this
+host for the length of one wait, bounded by that cooldown.
 
 A desktop quit with a live runner job is stopped once and asks: `Quit When
 Finished` fences the runner the same way and quits when the jobs end (a second
