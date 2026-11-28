@@ -249,7 +249,10 @@ A seat granted `browser` that holds this plugin gets `clodex-browse` on its `PAT
   at end`, or `open at start` with its age. A summary per method+path follows:
   requests seen, held and gap (one end to the next start, negative when they
   overlap) as min / median / max, and the most open at once. Query strings,
-  headers and bodies are never printed. `wait drive --net=channel --ms=60000`
+  headers and bodies are never printed. `<s>` needs at least 3 characters. While
+  the operator has control of the service or of another tab of its profile, the
+  watch is refused, and a hold that begins mid-watch ends it there, saying so.
+  `wait drive --net=channel --ms=60000`
   answers like:
 
   ```

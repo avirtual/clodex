@@ -412,7 +412,10 @@ not counted as loading forever. `fired.lifecycle` keeps the last
 The watch's `armIdle` gets a `tap` and an inert learner: it never feeds
 `learnOf`, so with no `svc.watch` attached it learns nothing either. It matches
 `<s>` against origin+path only, so a seat cannot probe a query value by
-substring.
+substring. A held service (or held profile sibling) is refused because the
+watch would list the operator's own browsing; `opIdle` passes `shouldStop` for
+the takeover button, the only route to a hold while a watch runs (a sign-in
+hold comes from a read, which the scheduler queues behind the watch).
 
 ## child.js — opOperatorOpen
 
