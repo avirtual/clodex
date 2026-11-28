@@ -239,11 +239,11 @@ test('POST /api/peer/offers answers 503 when the directory is full', async (t) =
 });
 
 test('a node with a suite runner shows its slot total in its own offer and sends it beside own in hello', async (t) => {
-  const { port } = await startNode(t, { engine: { slotTotal: () => 2 } });
-  assert.deepStrictEqual((await req(port, '/api/offers')).json.own, { ...OWN, slots: 2 });
+  const { port } = await startNode(t, { engine: { slotTotal: () => 3 } });
+  assert.deepStrictEqual((await req(port, '/api/offers')).json.own, { ...OWN, boxes: 3, slots: 3 });
   const hello = (await req(port, '/api/peer/hello?origin=laptop')).json;
-  assert.deepStrictEqual(hello.offers, { own: OWN, slots: 2 });
-  assert.deepStrictEqual(baseSanitizeWireOffers(hello.offers), { own: OWN });
+  assert.deepStrictEqual(hello.offers, { own: { ...OWN, boxes: 3 }, slots: 3 });
+  assert.deepStrictEqual(baseSanitizeWireOffers(hello.offers), { own: { ...OWN, boxes: 3 } });
 });
 
 test('an announce with slots beside own is stored with them; one without is stored without', async (t) => {

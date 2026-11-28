@@ -26,7 +26,7 @@ const { validateSeatFiles } = require('./seat-files');
 const { BOX_ID_RE, runningInSandboxBox } = require('./sandbox');
 const { SETUP_CHOICES, execRowOf, sanitizeSuiteRunner } = require('./stores');
 const { boxArgsRefusal, boxArgsLabelRefusal } = require('./box-args');
-const { sanitizeBoxOffer, runConfirmed, offerEntry, NODE_NAME_RE, engineSlots, advertisedBoxes } = require('./box-offer');
+const { sanitizeBoxOffer, runConfirmed, offerEntry, NODE_NAME_RE, engineSlots, engineCustom, advertisedBoxes } = require('./box-offer');
 const { offerRunnerFrom } = require('./renderer/lib/offer-view');
 const { peerSharesAgents } = require('./relay-protocol');
 const sessionDiscovery = require('./session-discovery');
@@ -1984,7 +1984,7 @@ function registerIpcHandlers(deps) {
       }
       return { ok: true, state: await offerState(cached) };
     });
-    handle('offer:directory', () => ({ own: offerEntry(getBoxOffer(), getOfferFacts), offers: offerDirectory.list() }));
+    handle('offer:directory', () => ({ own: offerEntry(getBoxOffer(), getOfferFacts, undefined, { slots: engineSlots(getSuiteEngine), custom: engineCustom(getSuiteEngine) }), offers: offerDirectory.list() }));
   }
   handle('peer:visible', () => uiSettings.get().peerVisible || {});
   const visibleNames = (names) => names.filter((n) => typeof n === 'string' && /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/.test(n));
