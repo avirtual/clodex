@@ -218,7 +218,7 @@ function pendingDetail(jobs, wait = null) {
 // A one-shot waiter that arms a poll loop and fires `restart` only once EVERY live
 // session has classified idle for a SUSTAINED window (default 10s) — a single busy
 // sample resets the streak, because activityState flickers idle on mid-turn quiet
-// gaps and an instant-idle snapshot is not "at rest". A 30-minute cap gives up the
+// gaps and an instant-idle snapshot is not "at rest". The cap gives up the
 // wait (calling `notify` with the requesting seat names — empty when the menu
 // armed it — never forcing a restart). Arming while already armed does
 // not restart the window (one waiter); disarm() cancels a pending wait.
