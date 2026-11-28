@@ -54,7 +54,7 @@ function mkEngine(seams) {
 // A live session as the reboot paths see it: they read `name`, `createdAt`,
 // `workspaceId`, and hand the object to _injectText.
 function seat(eng, name, createdAt) {
-  const s = { name, createdAt, type: 'claude', agentType: 'claude', cwd: '/tmp', workspaceId: 'default', pty: { pid: -1, write() {} } };
+  const s = { name, createdAt, type: 'claude', agentType: 'claude', cwd: '/tmp', workspaceId: 'default', activityState: 'idle', pty: { pid: -1, write() {} } };
   eng.manager.sessions.set(name, s);
   return s;
 }
