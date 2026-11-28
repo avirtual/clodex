@@ -28,7 +28,7 @@ function mkBoard({ maxHands } = {}) {
   return { home, root, tstore, teamsDir, team, settings };
 }
 
-function mkManager(board) {
+function mkManager(board, extraDeps = {}) {
   const { home, root, teamsDir, team, settings } = board;
   const releases = [];
   let m = null;
@@ -81,6 +81,7 @@ function mkManager(board) {
     setTeamMaxHands: (name, v) => { team.maxHands = v; return team; },
     gitWorktree: require('../git-worktree'),
     hostHold,
+    ...extraDeps,
   };
   const SessionManager = createSessionManager(deps);
   m = new SessionManager();
@@ -113,11 +114,33 @@ function mkManager(board) {
 
 const HELD_ACK = '[agent:task] ticket t1 held until the waiting restart ends (asked by avh-ride-lead) — it starts by itself then';
 
-test('t2496: the manager is built with the hostHold dep, and its forwarded wait events drive the coordinator', () => {
+test('t2499: the engine hands its hostHold to the session manager, and a wait armed through the manager holds the host', () => {
+  const smMod = require('../session-manager');
+  const origSm = smMod.createSessionManager;
+  let smDeps = null;
+  smMod.createSessionManager = (deps) => { smDeps = deps; return origSm(deps); };
+  const tmp = mkTmpRoot('clx-t2499-');
+  let eng;
+  try {
+    eng = require('./lib/engine-isolation').createEngine({
+      userDataPath: tmp,
+      log: { info() {}, warn() {}, error() {}, debug() {} },
+      seams: { noSeed: true, registryDir: pathReal.join(tmp, 'clodex-home') },
+    });
+  } finally {
+    smMod.createSessionManager = origSm;
+  }
+  assert.ok(smDeps, 'ENTER: the session manager was constructed');
+  assert.strictEqual(smDeps.hostHold, eng.hostHold);
+  assert.strictEqual(eng.hostHold.active(), false);
+  eng.manager.restartWaitEvent({ phase: 'armed', requesters: ['avh-ride-lead'], armedAt: Date.now(), blockers: [] });
+  assert.strictEqual(eng.hostHold.active(), true);
+  eng.manager.restartWaitEvent({ phase: 'dropped', requesters: ['avh-ride-lead'], armedAt: Date.now(), blockers: [] });
+  try { fsReal.rmSync(tmp, { recursive: true, force: true }); } catch {}
+});
+
+test('t2496: the manager\'s forwarded wait events drive the coordinator', () => {
   const f = mkManager(mkBoard());
-  assert.deepStrictEqual(
-    Object.keys(f.deps).filter((k) => /hold/i.test(k)).map((k) => [k, typeof f.deps[k].held]),
-    [['hostHold', 'function']]);
   f.wait('armed');
   assert.deepStrictEqual(f.hostHold.state(), { phase: 'HOLDING', since: f.hostHold.state().since, freeAt: 0, requesters: ['avh-ride-lead'], counts: {} });
 });
@@ -246,4 +269,19 @@ test('t2496: the who line under a held wait says new ticket work held', () => {
   assert.strictEqual(f.m._hostHoldWhoClause(), '; new ticket work held');
   f.wait('dropped');
   assert.strictEqual(f.m._hostHoldWhoClause(), '; new ticket work not held');
+});
+
+test('t2499: the [agent:who] restart-wait line carries the hold clause, held and inside the cooldown', () => {
+  const armedAt = Date.UTC(2099, 0, 1, 14, 5);
+  const st = { requesters: ['avh-ride-lead'], armedAt, at: armedAt, blockers: [] };
+  const held = mkManager(mkBoard(), { restartWaitState: () => st });
+  held.wait('armed');
+  assert.strictEqual(held.m._restartWaitWhoLine(held.seat('avh-ride-lead'), 'x'),
+    'restart waiting since 14:05Z, asked by avh-ride-lead; new ticket work held');
+  const board = mkBoard();
+  board.settings.hostHoldFreeAt = Date.UTC(2099, 0, 1, 15, 42);
+  const cool = mkManager(board, { restartWaitState: () => st });
+  cool.wait('armed');
+  assert.strictEqual(cool.m._restartWaitWhoLine(cool.seat('avh-ride-lead'), 'x'),
+    'restart waiting since 14:05Z, asked by avh-ride-lead; new ticket work not held until 15:42Z');
 });

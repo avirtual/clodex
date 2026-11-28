@@ -451,3 +451,32 @@ test('t2492: headless: the wait is logged with its blockers, the drop names them
   assert.deepStrictEqual(evs, ['armed', 'waiting', 'dropped']);
   assert.strictEqual(hr.restartWaitState(), null);
 });
+
+function heldWait(held) {
+  const clock = fakeClock(1_000_000);
+  const evs = [];
+  const hr = createHeadlessRestart({
+    env: { [SUPERVISED_ENV]: '1' }, log: quietLog, restart: () => {}, lastInputAt: () => 0,
+    getSessions: () => [{ name: 'busy-hand', agentType: 'claude', activityState: 'thinking' }],
+    onEvent: (ev) => evs.push(ev.phase), held,
+    now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer,
+  });
+  hr.restartHostWhenIdle({ requester: 'avh-ride-lead' });
+  return { clock, evs, hr };
+}
+
+test('t2499: headless: a held wait gives up at 45 minutes, an unheld one at 30', () => {
+  const h = heldWait(() => true);
+  h.clock.advance(44 * 60_000);
+  assert.strictEqual(h.hr.restartWaitState().requesters[0], 'avh-ride-lead', 'still armed at 44m');
+  h.clock.advance(60_000);
+  assert.strictEqual(h.hr.restartWaitState(), null);
+  assert.strictEqual(h.evs[h.evs.length - 1], 'dropped');
+
+  const u = heldWait(() => false);
+  u.clock.advance(29 * 60_000);
+  assert.strictEqual(u.hr.restartWaitState().requesters[0], 'avh-ride-lead', 'still armed at 29m');
+  u.clock.advance(60_000);
+  assert.strictEqual(u.hr.restartWaitState(), null);
+  assert.strictEqual(u.evs[u.evs.length - 1], 'dropped');
+});
