@@ -163,3 +163,37 @@ test('t2496: an unheld wait still gives up at 30 minutes', () => {
   assert.strictEqual(f.clock.t - T0, 30 * MIN);
   assert.deepStrictEqual(f.notified, [['avh-ride-lead']]);
 });
+
+test('t2496: over the real uiSettings store, a hold up 30 min then dropped leaves an armed 29 min later UNHELD', () => {
+  const path = require('path');
+  const fs = require('fs');
+  const { initStores } = require('../stores');
+  const { mkTmpRoot } = require('./lib/tmp-roots');
+  const userData = mkTmpRoot('host-hold-ud-');
+  const registryDir = mkTmpRoot('host-hold-reg-');
+  try {
+    const stores = initStores(userData, { log: console, registryDir,
+      resourcesDir: path.join(registryDir, '__no_seed__'),
+      skillsResourcesDir: path.join(registryDir, '__no_seed_skills__'),
+      envDefaultsFile: path.join(registryDir, '__no_env_defaults__.json') });
+    const clock = { t: T0 };
+    const hold = createHostHold({
+      now: () => clock.t,
+      setTimer: () => ({}),
+      clearTimer: () => {},
+      getUiSettings: () => stores.uiSettings,
+      onRelease: () => {},
+    });
+    const ev = (phase) => hold.onWaitEvent({ phase, requesters: ['avh-ride-lead'], armedAt: clock.t, blockers: [] });
+    ev('armed');
+    clock.t += 30 * MIN;
+    ev('dropped');
+    assert.strictEqual(stores.uiSettings.get().hostHoldFreeAt, T0 + 60 * MIN);
+    clock.t += 29 * MIN;
+    ev('armed');
+    assert.strictEqual(hold.state().phase, 'UNHELD');
+  } finally {
+    fs.rmSync(userData, { recursive: true, force: true });
+    fs.rmSync(registryDir, { recursive: true, force: true });
+  }
+});
