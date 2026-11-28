@@ -3,6 +3,7 @@
 const { NODE_NAME_RE, MAX_PEERS, MAX_BOXES } = require('../../box-offer');
 const DAY_LETTERS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 const PEER_NOTE = 'This list decides which peers are shown this offer. It is not an access control. Nothing runs on this machine because of it yet. A node that dials this machine is named by its own label, which is its hostname unless it set one.';
+const RUNNER_BOXES_HINT = "Set by this machine's test runner: one box per runner slot.";
 const RUN_PEER_NOTE = 'The ticked peers may run test jobs here while the offer is on and open. A node that dials this machine is named by its own label, which is its hostname unless it set one.';
 
 function osArch(facts) {
@@ -131,6 +132,15 @@ function runConsentText(peers, runner) {
   return `${who}\n\n${runIsolationLine(runner)}\n\nAllow?`;
 }
 
+function runnerBoxes(st) {
+  return st && Number.isInteger(st.slots) ? st.slots : null;
+}
+
+function boxesToSave(st, shown) {
+  if (runnerBoxes(st) === null) return shown;
+  return st.stored ? st.stored.boxes : 1;
+}
+
 function offerRecordFromForm({ scope, enabled, boxes, availability, schedule, peers }) {
   const rec = {
     scope: scope === 'run' ? 'run' : 'discovery',
@@ -243,6 +253,9 @@ module.exports = {
   peerNameToAdd,
   selfLabelLine,
   offerFormProblem,
+  RUNNER_BOXES_HINT,
+  runnerBoxes,
+  boxesToSave,
   offerRecordFromForm,
   offerStatusText,
   suiteRunnerRecordFromForm,

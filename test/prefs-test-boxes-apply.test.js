@@ -79,7 +79,7 @@ function harness({ runnerAnswer = null } = {}) {
     ...offerControls,
     prefsBoxOfferSchedule: el(),
     prefsBoxOfferPeers: el({ querySelectorAll() { return this.children; } }),
-    prefsBoxOfferSelf: el(), prefsBoxOfferFacts: el(), prefsBoxOfferStatus: el(),
+    prefsBoxOfferSelf: el(), prefsBoxOfferFacts: el(), prefsBoxOfferStatus: el(), prefsBoxOfferBoxesHint: el(),
     boxOfferWindowRow: (w) => w,
     boxOfferPeerRow: (c) => ({ dataset: { peer: c.name }, checked: c.ticked }),
     readBoxOfferSchedule: () => [],
@@ -90,6 +90,9 @@ function harness({ runnerAnswer = null } = {}) {
     offerPeerChoices: offerView.peerChoices,
     offerFormProblem: offerView.offerFormProblem,
     offerRecordFromForm: offerView.offerRecordFromForm,
+    offerRunnerBoxes: offerView.runnerBoxes,
+    offerBoxesToSave: offerView.boxesToSave,
+    OFFER_RUNNER_BOXES_HINT: offerView.RUNNER_BOXES_HINT,
     offerRunnerFrom: offerView.offerRunnerFrom,
     offerRunConsentText: offerView.runConsentText,
     offerStatusText: () => '',
@@ -110,7 +113,7 @@ function harness({ runnerAnswer = null } = {}) {
     'wireSuiteRunnerPrefs();',
     'renderSuiteRunnerPrefs(' + JSON.stringify(RUNNER) + ');',
     'renderBoxOfferPrefs(' + JSON.stringify(offerState(OFFER)) + ');',
-    'globalThis.ui = { apply: applyTestBoxSettings, save: savePrefs, markOffer: markBoxOfferEdited };',
+    'globalThis.ui = { apply: applyTestBoxSettings, save: savePrefs, markOffer: markBoxOfferEdited, renderOffer: renderBoxOfferPrefs };',
   ].join('\n'), ctx);
   const tickRunner = () => { ctx.prefsSuiteRunnerEnabled.checked = true; ctx.prefsSuiteRunnerBlock.fire('change', ctx.prefsSuiteRunnerEnabled); };
   const tickOffer = () => { ctx.prefsBoxOfferEnabled.checked = true; ctx.ui.markOffer(); };
@@ -164,6 +167,28 @@ test('offer edited only: Apply sends the offer and not the runner', async () => 
   await h.ui.apply();
   assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'offerSet'), [['offerSet', OFFER_ON, undefined]]);
   assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'suiteRunnerSet'), []);
+});
+
+test('with a runner attached the Boxes input is disabled, shows the slot total with the hint, and Apply keeps the stored figure', async () => {
+  const h = harness();
+  const stored = { ...OFFER, boxes: 3 };
+  h.ui.renderOffer({ ...offerState(stored), slots: 2 });
+  assert.strictEqual(h.ctx.prefsBoxOfferBoxes.value, '2');
+  assert.strictEqual(h.ctx.prefsBoxOfferBoxes.disabled, true);
+  assert.strictEqual(h.ctx.prefsBoxOfferBoxesHint.textContent, "Set by this machine's test runner: one box per runner slot.");
+  assert.strictEqual(h.ctx.prefsBoxOfferBoxesHint.classList.contains('hidden'), false);
+  h.tickOffer();
+  await h.ui.apply();
+  assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'offerSet'), [['offerSet', { ...OFFER_ON, boxes: 3 }, undefined]]);
+});
+
+test('with no runner the Boxes input shows the stored figure, enabled, with no hint', () => {
+  const h = harness();
+  h.ui.renderOffer(offerState({ ...OFFER, boxes: 3 }));
+  assert.strictEqual(h.ctx.prefsBoxOfferBoxes.value, '3');
+  assert.strictEqual(h.ctx.prefsBoxOfferBoxes.disabled, false);
+  assert.strictEqual(h.ctx.prefsBoxOfferBoxesHint.textContent, '');
+  assert.strictEqual(h.ctx.prefsBoxOfferBoxesHint.classList.contains('hidden'), true);
 });
 
 test('both edited: the runner is saved first, then the offer', async () => {

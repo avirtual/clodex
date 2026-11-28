@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { peerChoices } = require('../renderer/lib/offer-view');
+const { peerChoices, runnerBoxes, RUNNER_BOXES_HINT } = require('../renderer/lib/offer-view');
 
 const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'renderer.js'), 'utf8');
 
@@ -48,6 +48,9 @@ function harness({ shown = null } = {}) {
     prefsBoxOfferSelf: el(),
     prefsBoxOfferFacts: el(),
     prefsBoxOfferStatus: el(),
+    prefsBoxOfferBoxesHint: el(),
+    offerRunnerBoxes: runnerBoxes,
+    OFFER_RUNNER_BOXES_HINT: RUNNER_BOXES_HINT,
     boxOfferWindowRow: (w) => w,
     boxOfferPeerRow: (c) => ({ peer: c.name, checked: c.ticked }),
     offerPeerChoices: peerChoices,

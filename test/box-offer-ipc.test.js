@@ -13,7 +13,7 @@ const { offerCallbacks } = require('../remote-wiring');
 const VALID = { scope: 'discovery', enabled: true, boxes: 2, availability: 'always', peers: [{ name: 'murmur' }] };
 const FACTS = { os: 'linux', arch: 'x64', cpus: 8, memMb: 16384, runtime: null };
 
-function ipcFixture({ initial = null, forced = false, envOffer = null, rawStored, peers = [], dialers = createDialerLog(), suiteRunnerState, suiteClaimStatus } = {}) {
+function ipcFixture({ initial = null, forced = false, envOffer = null, rawStored, peers = [], dialers = createDialerLog(), suiteRunnerState, suiteClaimStatus, getSuiteEngine, logs = [] } = {}) {
   const handlers = new Map();
   const store = { boxOffer: initial, peers, terminalReports: 'on' };
   const calls = { set: [], broadcast: [] };
@@ -35,11 +35,12 @@ function ipcFixture({ initial = null, forced = false, envOffer = null, rawStored
     readOfferFacts: async () => FACTS,
     ...(suiteRunnerState ? { suiteRunnerState } : {}),
     ...(suiteClaimStatus ? { suiteClaimStatus } : {}),
+    ...(getSuiteEngine ? { getSuiteEngine } : {}),
     offerDirectory,
     dialers,
     SELF_LABEL: 'workbox',
     wirescope: { autoStartWanted: () => false, stop() {} },
-    log: { info() {}, warn() {}, error() {} },
+    log: { info: (...a) => logs.push(a), warn() {}, error() {} },
   };
   const stub = () => () => {};
   registerIpcHandlers(new Proxy(deps, {
@@ -60,7 +61,22 @@ test('offer:set stores a valid record and broadcasts offers-changed', async () =
   assert.strictEqual(res.ok, true);
   assert.deepStrictEqual(store.boxOffer, VALID);
   assert.deepStrictEqual(calls.broadcast, ['offers-changed']);
-  assert.deepStrictEqual(res.state, { self: 'workbox', stored: VALID, effective: VALID, forced: false, warning: null, facts: FACTS, peers: [], runner: null, claims: [] });
+  assert.deepStrictEqual(res.state, { self: 'workbox', stored: VALID, effective: VALID, forced: false, warning: null, facts: FACTS, peers: [], runner: null, slots: null, claims: [] });
+});
+
+test('with a runner attached, offer:set stores the typed boxes, logs the slot total it advertises, and offer:get carries the slots', async () => {
+  const logs = [];
+  const { handlers, store } = ipcFixture({ getSuiteEngine: () => ({ slotTotal: () => 2 }), logs });
+  const res = await handlers.get('offer:set')({}, { ...VALID, boxes: 3 });
+  assert.strictEqual(res.ok, true);
+  assert.deepStrictEqual(store.boxOffer, { ...VALID, boxes: 3 });
+  assert.deepStrictEqual(logs, [['offers', 'box offer ON (2 boxes, 1 peers)']]);
+  assert.strictEqual(res.state.slots, 2);
+  const plainLogs = [];
+  const plain = ipcFixture({ logs: plainLogs });
+  const plainRes = await plain.handlers.get('offer:set')({}, { ...VALID, boxes: 3 });
+  assert.deepStrictEqual(plainLogs, [['offers', 'box offer ON (3 boxes, 1 peers)']]);
+  assert.strictEqual(plainRes.state.slots, null);
 });
 
 test('offer:set rejects an invalid record and leaves the stored one', async () => {
@@ -88,7 +104,7 @@ test('offer:set refuses with the reason while CLODEX_BOX_OFFER forces the offer'
 test('offer:get reports an invalid stored offer as off', async () => {
   const { handlers } = ipcFixture({ initial: null, rawStored: { ...VALID, boxes: 99 }, peers: [{ label: 'murmur' }, { label: 'bad label' }] });
   const st = await handlers.get('offer:get')({});
-  assert.deepStrictEqual(st, { self: 'workbox', stored: null, effective: null, forced: false, warning: 'stored offer invalid, treated as off', facts: FACTS, peers: [{ name: 'murmur', from: 'peer' }], runner: null, claims: [] });
+  assert.deepStrictEqual(st, { self: 'workbox', stored: null, effective: null, forced: false, warning: 'stored offer invalid, treated as off', facts: FACTS, peers: [{ name: 'murmur', from: 'peer' }], runner: null, slots: null, claims: [] });
   const clean = ipcFixture({ initial: VALID });
   assert.strictEqual((await clean.handlers.get('offer:get')({})).warning, null);
 });
@@ -174,7 +190,7 @@ test('the web host answers suiteRunner:get and offer:get and still refuses an un
     assert.deepStrictEqual(await handlers.get('suiteRunner:get')({}), { setting: null, forced: [], remoteEnabled: false, status: 'off', error: null });
     assert.deepStrictEqual(await handlers.get('offer:get')({}), {
       self: 'workbox', stored: null, effective: null, forced: false, warning: null, facts: FACTS,
-      peers: [{ name: 'murmur', from: 'peer' }], runner: { status: 'off', isolation: null }, claims: [],
+      peers: [{ name: 'murmur', from: 'peer' }], runner: { status: 'off', isolation: null }, slots: null, claims: [],
     });
     const res = await handlers.get('offer:set')({}, { ...VALID, scope: 'run' });
     assert.strictEqual(res.ok, false);

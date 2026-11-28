@@ -11779,6 +11779,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
               <option value="schedule">On a schedule</option>
             </select>
           </div>
+          <p id="prefs-box-offer-boxes-hint" class="hint-text hidden"></p>
           <div class="prefs-row" style="margin-top: 6px;">
             <span>Ticked peers may</span>
             <select id="prefs-box-offer-scope" style="flex: none;">
@@ -31184,6 +31185,7 @@ ${text}` : text;
       var isBoxCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_BOXES;
       var isSlotCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_SLOTS;
       var slotsField = (n) => isSlotCount(n) ? { slots: n } : {};
+      var advertisedBoxes = (boxes, slots) => isSlotCount(slots) ? slots : boxes;
       function engineCustom(getEngine) {
         if (typeof getEngine !== "function") return null;
         try {
@@ -31331,7 +31333,7 @@ ${text}` : text;
         if (!clean || !clean.enabled) return null;
         return {
           scope: clean.scope === RUN && run === true ? RUN : DISCOVERY,
-          boxes: clean.boxes,
+          boxes: advertisedBoxes(clean.boxes, slots),
           ...slotsField(slots),
           ...customField(custom),
           open: scheduleOpen(clean, now instanceof Date ? now : /* @__PURE__ */ new Date()),
@@ -31417,6 +31419,7 @@ ${text}` : text;
         MAX_SLOTS,
         engineSlots,
         engineCustom,
+        advertisedBoxes,
         sanitizeBoxOffer,
         offerFromEnv,
         scheduleOpen,
@@ -31441,6 +31444,7 @@ ${text}` : text;
       var { NODE_NAME_RE, MAX_PEERS, MAX_BOXES } = require_box_offer();
       var DAY_LETTERS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
       var PEER_NOTE = "This list decides which peers are shown this offer. It is not an access control. Nothing runs on this machine because of it yet. A node that dials this machine is named by its own label, which is its hostname unless it set one.";
+      var RUNNER_BOXES_HINT = "Set by this machine's test runner: one box per runner slot.";
       var RUN_PEER_NOTE = "The ticked peers may run test jobs here while the offer is on and open. A node that dials this machine is named by its own label, which is its hostname unless it set one.";
       function osArch(facts) {
         if (!facts || !facts.os && !facts.arch) return "unknown os";
@@ -31551,6 +31555,13 @@ ${runIsolationLine(runner)}
 
 Allow?`;
       }
+      function runnerBoxes(st) {
+        return st && Number.isInteger(st.slots) ? st.slots : null;
+      }
+      function boxesToSave(st, shown) {
+        if (runnerBoxes(st) === null) return shown;
+        return st.stored ? st.stored.boxes : 1;
+      }
       function offerRecordFromForm({ scope, enabled, boxes, availability, schedule, peers }) {
         const rec = {
           scope: scope === "run" ? "run" : "discovery",
@@ -31655,6 +31666,9 @@ Allow?`;
         peerNameToAdd,
         selfLabelLine,
         offerFormProblem,
+        RUNNER_BOXES_HINT,
+        runnerBoxes,
+        boxesToSave,
         offerRecordFromForm,
         offerStatusText,
         suiteRunnerRecordFromForm,
@@ -54657,7 +54671,7 @@ ${detail}` });
       var { envLockView, applyEnvLock, patchUnlessEnvLocked } = require_env_lock();
       var { activityView: testActivityView } = require_suite_activity_view();
       var { createOutputFollower, autoOpenJob, createStreamChoice, streamInfo, streamLabel, otherStream } = require_testjob_output();
-      var { DAY_LETTERS: OFFER_DAY_LETTERS, PEER_NOTE: OFFER_PEER_NOTE, RUN_PEER_NOTE: OFFER_RUN_PEER_NOTE, runIsolationLine: offerRunIsolationLine, runConsentText: offerRunConsentText, offerRunnerFrom, ownFactsLine, peerChoices: offerPeerChoices, peerNameToAdd: offerPeerNameToAdd, selfLabelLine: offerSelfLabelLine, offerFormProblem, offerRecordFromForm, offerStatusText, suiteRunnerRecordFromForm, shareEditor: suiteShareEditor, claimLines: offerClaimLines } = require_offer_view();
+      var { DAY_LETTERS: OFFER_DAY_LETTERS, PEER_NOTE: OFFER_PEER_NOTE, RUN_PEER_NOTE: OFFER_RUN_PEER_NOTE, runIsolationLine: offerRunIsolationLine, runConsentText: offerRunConsentText, offerRunnerFrom, ownFactsLine, peerChoices: offerPeerChoices, peerNameToAdd: offerPeerNameToAdd, selfLabelLine: offerSelfLabelLine, offerFormProblem, RUNNER_BOXES_HINT: OFFER_RUNNER_BOXES_HINT, runnerBoxes: offerRunnerBoxes, boxesToSave: offerBoxesToSave, offerRecordFromForm, offerStatusText, suiteRunnerRecordFromForm, shareEditor: suiteShareEditor, claimLines: offerClaimLines } = require_offer_view();
       var { accountFromEnv, envWithAccount, accountOptions, loginSeat, abbrevHome, DEFAULT_LABEL: ACCOUNT_DEFAULT, ENV_KEY: ACCOUNT_ENV_KEY } = require_account_select();
       var { accountRowView, buildAccountRow, buildKeyPrompt, keyFieldVisible, keyTransportRefusal, modelOptions } = require_account_row();
       var { isToolInstallSession } = require_tool_doctor();
@@ -60946,6 +60960,7 @@ Click for live activity`;
       var prefsBoxOfferBlock = document.getElementById("prefs-box-offer-block");
       var prefsBoxOfferEnabled = document.getElementById("prefs-box-offer-enabled");
       var prefsBoxOfferBoxes = document.getElementById("prefs-box-offer-boxes");
+      var prefsBoxOfferBoxesHint = document.getElementById("prefs-box-offer-boxes-hint");
       var prefsBoxOfferAvailability = document.getElementById("prefs-box-offer-availability");
       var prefsBoxOfferSchedule = document.getElementById("prefs-box-offer-schedule");
       var prefsBoxOfferScheduleAdd = document.getElementById("prefs-box-offer-schedule-add");
@@ -64548,6 +64563,13 @@ ${res.stderr}` : "");
         prefsBoxOfferStatus.textContent = offerStatusText(st);
         syncBoxOfferSchedule();
         for (const el of prefsBoxOfferBlock.querySelectorAll("input, select, button")) el.disabled = st.forced;
+        const runnerBoxes = offerRunnerBoxes(st);
+        if (runnerBoxes !== null) {
+          prefsBoxOfferBoxes.value = String(runnerBoxes);
+          prefsBoxOfferBoxes.disabled = true;
+        }
+        prefsBoxOfferBoxesHint.textContent = runnerBoxes === null ? "" : OFFER_RUNNER_BOXES_HINT;
+        prefsBoxOfferBoxesHint.classList.toggle("hidden", runnerBoxes === null);
         syncTestBoxesUnsaved();
       }
       function boxOfferKeepsForm(st) {
@@ -64572,7 +64594,7 @@ ${res.stderr}` : "");
         const form = {
           scope: prefsBoxOfferScope.value,
           enabled: prefsBoxOfferEnabled.checked,
-          boxes: prefsBoxOfferBoxes.value,
+          boxes: offerBoxesToSave(prefsBoxOfferShown, prefsBoxOfferBoxes.value),
           availability: prefsBoxOfferAvailability.value,
           schedule: readBoxOfferSchedule(),
           peers: [...prefsBoxOfferPeers.querySelectorAll("input[data-peer]")].filter((b) => b.checked).map((b) => b.dataset.peer)
