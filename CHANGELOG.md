@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.221.0 — 2026-11-28
+
 - Restart: the reply to a restart request no longer starts a turn in an agent that is already busy, and a held ticket that cannot be started is reported once instead of every minute.
 - Tests: a hand's own test run now includes the checks that scan a whole folder when a file in that folder changes, so fewer failures are first seen at the merge gate.
 - clodexctl: on a node that has no access token set, a command with no context selected now talks to the Clodex running on that machine instead of failing with 'no context selected'.
