@@ -480,6 +480,7 @@ function createScheduler({
   }
 
   const heldSibling = (service, sub) => sub === 'close' && !tabOf(service) && [...services.entries()].find(([n, t]) => profileOf(n) === service && t.state === 'held' && !heldOk(t, 'close'));
+  const netSibling = (service) => [...services.entries()].find(([n, t]) => n !== service && profileOf(n) === profileOf(service) && t.state === 'held');
 
   const pendingFor = (seat, subs = DOWNLOAD_SUBS) => (j) => !!j && j.handle.name === seat && subs.has(j.cmd.sub);
 
@@ -529,8 +530,8 @@ function createScheduler({
       pump(service);
       return;
     }
-    const sib = heldSibling(service, job.cmd.sub);
-    if (s.state === 'held' && !heldOk(s, job.cmd.sub)) p = Promise.reject(new Error(replies.TEXT.held(service, s.reason)));
+    const sib = heldSibling(service, job.cmd.sub) || (job.cmd.net != null && netSibling(service));
+    if (s.state === 'held' && (!heldOk(s, job.cmd.sub) || job.cmd.net != null)) p = Promise.reject(new Error(replies.TEXT.held(service, s.reason)));
     else if (sib) p = Promise.reject(new Error(replies.TEXT.held(sib[0], sib[1].reason)));
     else p = Promise.resolve().then(() => RUN[job.cmd.sub](job.handle, service, job.cmd));
     p

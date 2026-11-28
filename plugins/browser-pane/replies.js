@@ -656,7 +656,8 @@ function netReply(service, r, match) {
   const want = JSON.stringify(oneLine(match, 60));
   const rows = Array.isArray(r.rows) ? r.rows : [];
   const seen = Number(r.seen) || 0;
-  if (!rows.length) return reply(`${service} watched the network ${s1(r.ms)}s: no request matching ${want} started or ended in the window (${seen} request${seen === 1 ? '' : 's'} seen in total)`);
+  const cut = r.held ? `cut short at +${s1(r.ms)} s by the operator's hold: nothing after it is listed, and open at end means open at the hold` : '';
+  if (!rows.length) return reply(`${service} watched the network ${s1(r.ms)}s: no request matching ${want} started or ended in the window (${seen} request${seen === 1 ? '' : 's'} seen in total)${cut ? ` · ${cut}` : ''}`);
   const total = rows.length + (Number(r.more) || 0);
   const keys = Array.isArray(r.keys) ? r.keys : [];
   const lines = [
@@ -665,6 +666,7 @@ function netReply(service, r, match) {
     ...(total > NET_LINES_MAX ? [`  … ${total - NET_LINES_MAX} more`] : []),
     ...keys.slice(0, NET_KEYS_MAX).map((k) => `  ${oneLine(k.key, NET_PATH_MAX + 8)}: ${k.n} seen · held ${spread1(k.held)} · gap ${spread1(k.gap)} · most open at once ${k.most}`),
     ...(keys.length > NET_KEYS_MAX ? [`  … ${keys.length - NET_KEYS_MAX} more keys`] : []),
+    ...(cut ? [`  ${cut}`] : []),
   ];
   return lines.join('\n');
 }

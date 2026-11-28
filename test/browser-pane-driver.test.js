@@ -532,3 +532,22 @@ test('driver watchNet: the watch never changes what the idle rule learns, with o
   assert.deepStrictEqual(await run(true, true), base);
   assert.deepStrictEqual(await run(false, true), await run(false, false));
 });
+
+test('driver watchNet: a hold mid-watch ends it at that moment; only rows started before the hold are listed and the reply says it was cut short', async () => {
+  const clk = timeline();
+  const f = fakeWc();
+  let held = false;
+  hold(clk, f, 'a', CHANNEL, 1000, 3000);
+  hold(clk, f, 'b', CHANNEL, 4000, 9000);
+  clk.at(clk.t + 5000, () => { held = true; });
+  hold(clk, f, 'c', CHANNEL, 5100, 6000);
+  const r = await driver.watchNet(f.wc, { ms: 30000, match: 'channel', now: clk.now, sleepFn: clk.sleepFn, shouldStop: () => held });
+  const P = 'https://chat.example.com/webchannel/channel';
+  assert.strictEqual(R.netReply('chat', r, 'channel'), [
+    '[agent:browser] chat watched the network 5.0s: 2 requests matching "channel" of 2 seen (start s from watch begin, held s)',
+    `  +1.0 POST ${P} held 2.0`,
+    `  +4.0 POST ${P} open at end`,
+    `  POST ${P}: 2 seen · held min 2.0 / median 2.0 / max 2.0 s · gap min 1.0 / median 1.0 / max 1.0 s · most open at once 1`,
+    "  cut short at +5.0 s by the operator's hold: nothing after it is listed, and open at end means open at the hold",
+  ].join('\n'));
+});

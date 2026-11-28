@@ -207,12 +207,17 @@ function netSummary(rows) {
   });
 }
 
-async function watchNet(wc, { ms = NET_WATCH_MS, match = '', now = Date.now, sleepFn = sleep } = {}) {
+async function watchNet(wc, { ms = NET_WATCH_MS, match = '', now = Date.now, sleepFn = sleep, shouldStop = null } = {}) {
   const span = Math.min(NET_WATCH_MAX_MS, Math.max(1, Number(ms) || NET_WATCH_MS));
   const want = String(match);
   const rows = new Map();
   const ids = new Set();
   let more = 0;
+  let cut = null;
+  const stopped = () => {
+    if (cut == null && shouldStop && shouldStop()) cut = now();
+    return cut != null;
+  };
   const add = (id, v, before) => {
     if (ids.has(id)) return;
     ids.add(id);
@@ -221,6 +226,7 @@ async function watchNet(wc, { ms = NET_WATCH_MS, match = '', now = Date.now, sle
     rows.set(id, { key: keyOf(v), method: v.method, path: pathOf(v.url), start: v.at, end: null, before });
   };
   const tap = (kind, id, v, at) => {
+    if (stopped()) return;
     if (kind !== 'ended') return add(id, v, kind === 'open');
     const r = rows.get(id);
     if (r && r.end == null) r.end = at;
@@ -228,16 +234,17 @@ async function watchNet(wc, { ms = NET_WATCH_MS, match = '', now = Date.now, sle
   const t0 = now();
   const w = await armIdle(wc, { now, sleepFn, seed: true, tap });
   try {
-    while (now() - t0 < span && !wc.isDestroyed()) await sleepFn(Math.min(NET_STEP_MS, span - (now() - t0)));
+    while (!stopped() && now() - t0 < span && !wc.isDestroyed()) await sleepFn(Math.min(NET_STEP_MS, span - (now() - t0)));
   } finally {
     w.detach();
   }
-  const t1 = now();
+  const t1 = cut == null ? now() : cut;
   const list = [...rows.values()].sort((a, b) => a.start - b.start);
   return {
     ms: t1 - t0, seen: ids.size, more,
     rows: list.map((r) => ({ method: r.method, path: r.path, start: r.start - t0, end: r.end == null ? null : r.end - t0, ...(r.before ? { before: true } : {}) })),
     keys: netSummary(list),
+    ...(cut == null ? {} : { held: true }),
   };
 }
 

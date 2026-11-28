@@ -12,6 +12,7 @@ const SCROLL_DIRS = ['down', 'up', 'top', 'bottom'];
 const SCROLL_PAGES_MAX = 20;
 const WAIT_MS_MAX = 1800000;
 const NET_MS_MAX = 120000;
+const NET_MATCH_MIN = 3;
 const N_MAX = 1000000;
 const URL_MAX = 4096;
 const MAX_MIN = 500;
@@ -322,7 +323,7 @@ function toCommand(intent) {
     const service = serviceArg(sub, positional, false);
     if (flags.for === '') throw new Error('--for needs a value, e.g. --for="Showing 1"');
     if (flags.net != null) {
-      if (!flags.net.trim()) throw new Error('--net needs part of the request path, e.g. --net=channel');
+      if (flags.net.trim().length < NET_MATCH_MIN) throw new Error(`--net needs at least ${NET_MATCH_MIN} characters of the request path, e.g. --net=channel`);
       if (flags.for != null || flags.idle) throw new Error('--net watches the network and cannot be combined with --for or --idle');
       return { sub, service, ms: flags.ms == null ? null : Math.min(NET_MS_MAX, intArg('ms', flags.ms, 1)), net: flags.net };
     }
