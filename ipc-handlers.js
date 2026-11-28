@@ -26,7 +26,7 @@ const { validateSeatFiles } = require('./seat-files');
 const { BOX_ID_RE, runningInSandboxBox } = require('./sandbox');
 const { SETUP_CHOICES, execRowOf, sanitizeSuiteRunner } = require('./stores');
 const { boxArgsRefusal, boxArgsLabelRefusal } = require('./box-args');
-const { sanitizeBoxOffer, runConfirmed, offerEntry, NODE_NAME_RE, engineSlots, engineCustom, advertisedBoxes } = require('./box-offer');
+const { sanitizeBoxOffer, runConfirmed, offerEntry, NODE_NAME_RE, engineSlots, engineCustom, advertisedBoxes, isSlotCount } = require('./box-offer');
 const { offerRunnerFrom } = require('./renderer/lib/offer-view');
 const { peerSharesAgents } = require('./relay-protocol');
 const sessionDiscovery = require('./session-discovery');
@@ -1932,7 +1932,7 @@ function registerIpcHandlers(deps) {
       try { st = typeof suiteRunnerState === 'function' ? suiteRunnerState() : null; } catch { st = null; }
       return offerRunnerFrom(st);
     };
-    const offerSlots = () => advertisedBoxes(null, engineSlots(getSuiteEngine));
+    const offerSlots = () => { const s = engineSlots(getSuiteEngine); return isSlotCount(s) ? s : null; };
     const offerClaims = () => {
       let rows = null;
       try { rows = typeof suiteClaimStatus === 'function' ? suiteClaimStatus() : null; } catch { rows = null; }

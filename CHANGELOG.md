@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- The app's ctl panel now explains a failed call that went to the local engine with no token, as clodexctl already did; that hint no longer appears on unrelated connection errors. A restart wait counts a team with a long name under its own jobs.
+
 ## 5.222.0 — 2026-11-28
 
 - An offer's boxes figure now equals the runner's slot total on a node that runs a test runner; before, it was a separately typed number that could disagree with the slots beside it. Preferences keeps the Boxes field in step when the runner's slots change or the runner is turned off.

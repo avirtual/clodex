@@ -292,6 +292,7 @@ module.exports = {
   engineSlots,
   engineCustom,
   advertisedBoxes,
+  isSlotCount,
   sanitizeBoxOffer,
   offerFromEnv,
   scheduleOpen,
