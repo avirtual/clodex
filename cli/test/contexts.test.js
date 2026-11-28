@@ -218,6 +218,82 @@ test('resolve: with no data dir and no token anywhere the usage error names the 
   assert.throws(() => C.resolve(EMPTY(), { env: {}, home, platform: 'linux' }), /inside a Clodex box/);
 });
 
+test('resolve: with no data dir and no token the usage error keeps its full text', () => {
+  const home = mkTmpRoot('ctx-');
+  assert.throws(() => C.resolve(EMPTY(), { env: {}, home, platform: 'linux' }), (e) => {
+    assert.strictEqual(e.exitCode, 2);
+    assert.strictEqual(e.message,
+      'no context selected — set one with `clodexctl create node … && clodexctl use node …`, or pass --url/--token (or CLODEX_URL/CLODEX_TOKEN), or run inside a Clodex box, where the local engine is the default');
+    return true;
+  });
+});
+
+test('resolve: a platform data dir with ui-settings.json and no token anywhere is the tokenless local engine', () => {
+  const home = mkTmpRoot('ctx-');
+  fs.mkdirSync(path.join(home, '.config', 'clodex'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.config', 'clodex', 'ui-settings.json'), '{}');
+  const r = C.resolve(EMPTY(), { env: {}, home, platform: 'linux' });
+  assert.deepStrictEqual(r, { url: 'http://127.0.0.1:7900', name: '(local engine)' });
+});
+
+test('resolve: the tokenless local engine honours the ui-settings remotePort', () => {
+  const env = { CLODEX_DATA_DIR: emptyDataDir({ 'ui-settings.json': JSON.stringify({ remotePort: 7955 }) }) };
+  assert.deepStrictEqual(C.resolve(EMPTY(), { env }), { url: 'http://127.0.0.1:7955', name: '(local engine)' });
+});
+
+test('resolve: a data dir with ui-settings.json and a remote.env token keeps the token', () => {
+  const env = { CLODEX_DATA_DIR: emptyDataDir({ 'ui-settings.json': '{}', 'remote.env': 'CLODEX_REMOTE_TOKEN=filetok\n' }) };
+  assert.deepStrictEqual(C.resolve(EMPTY(), { env }), { url: 'http://127.0.0.1:7900', token: 'filetok', name: '(local engine)' });
+});
+
+test('resolve: a selected context beats the tokenless local engine', () => {
+  const env = { CLODEX_DATA_DIR: emptyDataDir({ 'ui-settings.json': '{}' }) };
+  const r = C.resolve({ current: 'foo', contexts: { foo: { url: 'http://x.example' } } }, { env });
+  assert.deepStrictEqual(r, { url: 'http://x.example', name: 'foo' });
+});
+
+test('resolve: a tokenless loopback node beside a tokenless local engine borrows no token', () => {
+  const env = { CLODEX_DATA_DIR: emptyDataDir({ 'ui-settings.json': '{}' }) };
+  const r = C.resolve({ current: 'local', contexts: { local: { url: 'http://127.0.0.1:7900' } } }, { env });
+  assert.deepStrictEqual(r, { url: 'http://127.0.0.1:7900', name: 'local' });
+});
+
+async function runAgainstLocalEngine(port) {
+  const { run } = require('../src/main');
+  const env = { CLODEX_DATA_DIR: emptyDataDir({ 'ui-settings.json': JSON.stringify({ remotePort: port }) }) };
+  let stderr = '';
+  const code = await run(['get', 'sessions'], {
+    stdout: () => {}, stderr: (s) => (stderr += s), env,
+    contextsFile: path.join(mkTmpRoot('ctx-'), 'contexts.json'),
+  });
+  return { code, stderr };
+}
+
+const LOCAL_ENGINE_WAY_OUT = /went to the local engine at http:\/\/127\.0\.0\.1:\d+ with no token; pass --token \(or CLODEX_TOKEN\), or add the node with `clodexctl create node …`/;
+
+test('withWire: a refused tokenless local-engine call names the local engine and the two ways out', async () => {
+  const http = require('node:http');
+  const server = http.createServer();
+  await new Promise((res) => server.listen(0, '127.0.0.1', res));
+  const { port } = server.address();
+  await new Promise((res) => server.close(res));
+  const { code, stderr } = await runAgainstLocalEngine(port);
+  assert.strictEqual(code, 3);
+  assert.match(stderr, /cannot reach the engine/);
+  assert.match(stderr, LOCAL_ENGINE_WAY_OUT);
+  assert.ok(stderr.includes(`http://127.0.0.1:${port} with no token`));
+});
+
+test('withWire: a 401 on a tokenless local-engine call names the local engine and the two ways out', async (t) => {
+  const http = require('node:http');
+  const server = http.createServer((req, res) => { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"ok":false,"error":"unauthorized"}'); });
+  await new Promise((res) => server.listen(0, '127.0.0.1', res));
+  t.after(() => server.close());
+  const { code, stderr } = await runAgainstLocalEngine(server.address().port);
+  assert.strictEqual(code, 4);
+  assert.match(stderr, LOCAL_ENGINE_WAY_OUT);
+});
+
 test('resolve: --url and --ssh together is rejected, not silently ordered', () => {
   assert.throws(
     () => C.resolve(STORE, { env: {}, flags: { url: 'http://flag', ssh: 'user@box' } }),

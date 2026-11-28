@@ -401,6 +401,13 @@ async function nodeTest(store, args, flags, printer, io) {
   }
 }
 
+function tokenlessLocalEngineError(ctx, e) {
+  if (!(e instanceof CliError) || ctx.name !== '(local engine)' || ctx.token) return e;
+  if (e.exitCode !== EXIT.CONNECT && e.exitCode !== EXIT.AUTH) return e;
+  return new CliError(e.exitCode,
+    `${e.message} — no context is selected, so this call went to the local engine at ${ctx.url} with no token; pass --token (or CLODEX_TOKEN), or add the node with \`clodexctl create node …\``);
+}
+
 // Shared wire-verb wrapper: resolve → open transport → client → run → close.
 async function withWire(flags, io, fn) {
   const store = contexts.loadOrEmpty(io.contextsFile, { readOnly: true });
@@ -410,6 +417,8 @@ async function withWire(flags, io, fn) {
     const client = new WireClient(t.baseUrl, ctx.token);
     await fn(client, ctx);
     return EXIT.OK;
+  } catch (e) {
+    throw tokenlessLocalEngineError(ctx, e);
   } finally {
     try { t.close(); } catch {}
   }

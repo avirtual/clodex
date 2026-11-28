@@ -203,7 +203,7 @@ function resolve(store, { ctxName = null, env = process.env, flags = {}, platfor
 
   if (entry && entry.url && !entry.token && isLoopbackUrl(entry.url)) {
     const local = localEngineEntry({ env, platform, home });
-    if (local && targetsLocalEngine(entry.url, local.url)) entry.token = local.token;
+    if (local && local.token && targetsLocalEngine(entry.url, local.url)) entry.token = local.token;
   }
 
   if (!entry) {
@@ -246,7 +246,8 @@ function localEngineEntry({ env, platform, home }) {
   const found = dataDir ? localEngine(dataDir, undefined, env) : { url: `http://127.0.0.1:${DEFAULT_REMOTE_PORT}`, token: null };
   const envToken = env[SANDBOX_TOKEN_KEY] && String(env[SANDBOX_TOKEN_KEY]).trim();
   const token = envToken || found.token;
-  return token ? { url: found.url, token } : null;
+  if (token) return { url: found.url, token };
+  return dataDir && fs.existsSync(path.join(dataDir, 'ui-settings.json')) ? { url: found.url } : null;
 }
 
 function defaultWarn(msg) { process.stderr.write(`clodexctl: warning: ${msg}\n`); }
