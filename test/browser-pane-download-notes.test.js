@@ -389,7 +389,7 @@ test('download notes: an armed click download declaring more than the cap is one
   const item = fakeItem({ chain: ['https://drive.example.com/zip?id=SECRET', 'https://usercontent.example.com/dl?token=SECRET'], filename: 'folder.zip', total: 600 * MB });
   r.download(item, r.wc);
   assert.strictEqual(item.cancelled, true);
-  assert.deepStrictEqual(r.out, [['hand-a', '[agent:browser] download not saved: folder.zip — larger than 500 MB: 600 MB declared from https://usercontent.example.com']]);
+  assert.deepStrictEqual(r.out, [['hand-a', '[agent:browser] download not saved: folder.zip — larger than 500 MB (fixed cap; download a smaller selection): 600 MB declared from https://usercontent.example.com']]);
   r.clock.advance(400000);
   assert.strictEqual(r.out.length, 1);
   assert.deepStrictEqual(r.frames.map((f) => f.event), ['download-lost']);
@@ -407,7 +407,7 @@ test('download notes: a click download over the cap during the click goes in tha
   w.started.then((it) => { started = it; });
   const item = fakeItem({ filename: 'big.zip', total: 700 * MB });
   r.download(item, r.wc);
-  await assert.rejects(w.done, { message: 'DOWNLOAD_FAILED: larger than 500 MB: 700 MB declared from https://dl.example.com' });
+  await assert.rejects(w.done, { message: 'DOWNLOAD_FAILED: larger than 500 MB (fixed cap; download a smaller selection): 700 MB declared from https://dl.example.com' });
   await r.settle();
   assert.strictEqual(started, item);
   assert.deepStrictEqual(r.frames, []);
@@ -432,7 +432,7 @@ test('download notes: a download with no declared size that crosses the cap is c
   item.emit('updated');
   assert.strictEqual(item.cancelled, true);
   assert.strictEqual(fs.existsSync(partial), false);
-  assert.deepStrictEqual(r.out, [['hand-a', '[agent:browser] download not saved: chunked.zip — larger than 500 MB: 501 MB received from https://dl.example.com with no size declared']]);
+  assert.deepStrictEqual(r.out, [['hand-a', '[agent:browser] download not saved: chunked.zip — larger than 500 MB (fixed cap; download a smaller selection): 501 MB received from https://dl.example.com with no size declared']]);
 });
 
 test('download notes: the download verb on an over-cap file answers at once with the refusal and the next read answers', async () => {
@@ -455,7 +455,7 @@ test('download notes: the download verb on an over-cap file answers at once with
   await r.submit('hand-a', '[agent:browser read utility]');
   r.out.splice(0);
   await r.submit('hand-a', '[agent:browser download utility] https://dl.example.com/big.zip?sig=x');
-  assert.deepStrictEqual(r.out.map(([, t]) => t), ['[agent:browser] error: DOWNLOAD_FAILED: larger than 500 MB: 600 MB declared from https://dl.example.com']);
+  assert.deepStrictEqual(r.out.map(([, t]) => t), ['[agent:browser] error: DOWNLOAD_FAILED: larger than 500 MB (fixed cap; download a smaller selection): 600 MB declared from https://dl.example.com']);
   await r.submit('hand-a', '[agent:browser read utility]');
   assert.strictEqual(r.out.length, 2);
   assert.match(r.out[1][1], /^\[agent:browser\] read utility /);
@@ -496,11 +496,11 @@ test('download notes: the other cancel paths each tell the seat once, with the l
 
 test('replies: the size refusal quotes the one cap constant and drops a query string from the origin', () => {
   assert.strictEqual(R.DOWNLOAD_MAX_BYTES, 500 * MB);
-  assert.strictEqual(R.downloadReason('too-large'), 'larger than 500 MB');
+  assert.strictEqual(R.downloadReason('too-large'), 'larger than 500 MB (fixed cap; download a smaller selection)');
   assert.strictEqual(R.downloadLost('a.zip', 'too-large', { bytes: 612 * MB, declared: true, origin: 'https://x.example.com/p?q=SECRET' }),
-    'download not saved: a.zip — larger than 500 MB: 612 MB declared from https://x.example.com');
+    'download not saved: a.zip — larger than 500 MB (fixed cap; download a smaller selection): 612 MB declared from https://x.example.com');
   assert.strictEqual(R.downloadLost('a.zip', 'too-large', { bytes: 501 * MB, declared: false, origin: 'not a url' }),
-    'download not saved: a.zip — larger than 500 MB: 501 MB received with no size declared');
+    'download not saved: a.zip — larger than 500 MB (fixed cap; download a smaller selection): 501 MB received with no size declared');
   const src = fs.readFileSync(path.join(__dirname, '..', 'plugins', 'browser-pane', 'child.js'), 'utf8');
   assert.ok(!/500 \* 1024/.test(src));
 });

@@ -583,7 +583,7 @@ test('engine: download-lost, late-download, disarmed and navigation-blocked fram
   const { emit, logs } = boot(t);
   await emit('[agent:browser open utility] https://portal.example.com/dlevents?token=SECRET');
   const want = [
-    'download not saved on utility: folder.zip — larger than 500 MB: 600 MB declared from https://usercontent.example.com',
+    'download not saved on utility: folder.zip — larger than 500 MB (fixed cap; download a smaller selection): 600 MB declared from https://usercontent.example.com',
     'late download on utility: /w/dl/late.zip',
     'download destination disarmed on utility: no download started within 120 s of your click; destination disarmed',
     'navigation blocked on utility: blob: — not allowed as a navigation',

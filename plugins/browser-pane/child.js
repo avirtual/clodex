@@ -1553,6 +1553,11 @@ function run(electron, ctx) {
   async function opIdle(name, args) {
     const svc = need(name);
     const ms = Math.max(1, Number(args.ms) || 15000);
+    if (args.net != null) {
+      if (svc.lock.state === 'held') throw heldError(svc);
+      const held = () => [...services.values()].some((x) => profileOf(x.name) === profileOf(svc.name) && x.lock && x.lock.state === 'held');
+      return driver.watchNet(svc.wc, { ms, match: String(args.net), shouldStop: held });
+    }
     if (args.forText) {
       const t = Date.now();
       const want = JSON.stringify(String(args.forText));

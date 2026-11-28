@@ -181,7 +181,7 @@ const DOWNLOAD_MAX_BYTES = 500 * MB;
 const DOWNLOAD_REASONS = {
   policy: 'refused by URL policy',
   unwritable: 'download folder not writable',
-  'too-large': `larger than ${DOWNLOAD_MAX_BYTES / MB} MB`,
+  'too-large': `larger than ${DOWNLOAD_MAX_BYTES / MB} MB (fixed cap; download a smaller selection)`,
   timeout: 'not finished after 300s',
   cancelled: 'cancelled',
   interrupted: 'interrupted',
@@ -639,6 +639,38 @@ function waitReply(service, r, forText) {
   return reply(`${service} ${idleLabel(r)}`);
 }
 
+const NET_LINES_MAX = 40;
+const NET_KEYS_MAX = 10;
+const NET_PATH_MAX = 80;
+const s1 = (ms) => (Number(ms) / 1000).toFixed(1);
+const signed1 = (ms) => (ms < 0 ? '-' : '+') + s1(Math.abs(ms));
+const spread1 = (x) => (x ? `min ${s1(x.min)} / median ${s1(x.median)} / max ${s1(x.max)} s` : 'n/a');
+
+function netRow(r) {
+  const held = r.end == null ? null : `held ${s1(r.end - r.start)}`;
+  const tail = r.before ? `open at start (age ${s1(-r.start)} s), ${held || 'open at end'}` : held || 'open at end';
+  return `  ${signed1(r.start)} ${oneLine(r.method, 12)} ${oneLine(r.path, NET_PATH_MAX)} ${tail}`;
+}
+
+function netReply(service, r, match) {
+  const want = JSON.stringify(oneLine(match, 60));
+  const rows = Array.isArray(r.rows) ? r.rows : [];
+  const seen = Number(r.seen) || 0;
+  const cut = r.held ? `cut short at +${s1(r.ms)} s by the operator's hold: nothing after it is listed, and open at end means open at the hold` : '';
+  if (!rows.length) return reply(`${service} watched the network ${s1(r.ms)}s: no request matching ${want} started or ended in the window (${seen} request${seen === 1 ? '' : 's'} seen in total)${cut ? ` · ${cut}` : ''}`);
+  const total = rows.length + (Number(r.more) || 0);
+  const keys = Array.isArray(r.keys) ? r.keys : [];
+  const lines = [
+    `${PREFIX} ${service} watched the network ${s1(r.ms)}s: ${total} request${total === 1 ? '' : 's'} matching ${want} of ${seen} seen (start s from watch begin, held s)`,
+    ...rows.slice(0, NET_LINES_MAX).map(netRow),
+    ...(total > NET_LINES_MAX ? [`  … ${total - NET_LINES_MAX} more`] : []),
+    ...keys.slice(0, NET_KEYS_MAX).map((k) => `  ${oneLine(k.key, NET_PATH_MAX + 8)}: ${k.n} seen · held ${spread1(k.held)} · gap ${spread1(k.gap)} · most open at once ${k.most}`),
+    ...(keys.length > NET_KEYS_MAX ? [`  … ${keys.length - NET_KEYS_MAX} more keys`] : []),
+    ...(cut ? [`  ${cut}`] : []),
+  ];
+  return lines.join('\n');
+}
+
 const HANDBACK_LOGIN = { 'logged-in': 'signed in', 'login-page': 'still on a sign-in page', 'idp-refused': 'still on a sign-in page' };
 
 function handbackReply(service, frame, login) {
@@ -778,6 +810,6 @@ module.exports = {
   classifyReply,
   oneLine, reply, errorReply, openReply, readReply, servicesReply, writeReplyFile, snapshotId, SNAP_RE, SNAP_MAX_AGE_MS, SNAP_TMP_MAX_AGE_MS, replyDir, snapshotDir, pruneSnapshots, pruneAllSnapshots, loginState, stamp,
   downloadReply, screenshotReply, inspectReply, downloadLost, downloadFinished, downloadReason, DOWNLOAD_MAX_BYTES, armedTail, downloadDisarmed, navBlocked, downloadNotStarted, DOWNLOAD_ARM_MS, safeName, typeOf, DOWNLOAD_REASONS,
-  PREFIX, REPLY_MAX, SEAT_RE, TEXT, ago, signinReply, signinNotice, dropSuffix, droppedReply, actReply, scrollReply, navReply, waitReply, handbackReply, heldTimeout, isGoogle,
+  PREFIX, REPLY_MAX, SEAT_RE, TEXT, ago, signinReply, signinNotice, dropSuffix, droppedReply, actReply, scrollReply, navReply, waitReply, netReply, handbackReply, heldTimeout, isGoogle,
   handover, INSTRUCTION_MAX, operatorNav,
 };

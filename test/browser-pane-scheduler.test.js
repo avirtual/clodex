@@ -339,6 +339,39 @@ test('scheduler: a non-held wait asks the child for idle, clamped to 120 s', asy
   assert.deepStrictEqual(h.calls, [['hand-a', 'idle', { ms: 120000, forText: null }]]);
 });
 
+test('scheduler: wait --net asks the child for a 30 s network watch by default and answers with the timeline', async () => {
+  const P = 'https://chat.example.com/channel';
+  const h = harness({ idle: () => ({ ms: 30000, seen: 2, more: 0, rows: [{ method: 'GET', path: P, start: 500, end: null }], keys: [{ key: `GET ${P}`, n: 1, held: null, gap: null, most: 1 }] }) });
+  await h.run([['hand-a', '[agent:browser open utility] https://portal.example.com/bills']]);
+  h.calls.length = 0;
+  assert.deepStrictEqual(await h.run([['hand-a', '[agent:browser wait --net=channel]']]), [['hand-a', [
+    '[agent:browser] utility watched the network 30.0s: 1 request matching "channel" of 2 seen (start s from watch begin, held s)',
+    `  +0.5 GET ${P} open at end`,
+    `  GET ${P}: 1 seen · held n/a · gap n/a · most open at once 1`,
+  ].join('\n')]]);
+  assert.deepStrictEqual(h.calls, [['hand-a', 'idle', { ms: 30000, net: 'channel' }]]);
+});
+
+for (const [label, held, target, refusal] of [
+  ['a takeover', { event: 'state', service: 'utility', state: 'held', reason: 'takeover' }, 'utility', 'the operator has control of utility (takeover).'],
+  ['a sign-in hold', HELD_STATE, 'utility', 'the operator has control of utility (sign-in).'],
+  ['a held sibling tab', { event: 'state', service: 'utility', state: 'held', reason: 'takeover' }, 'utility:b', 'the operator has control of utility (takeover).'],
+]) {
+  test(`scheduler: wait --net under ${label} is refused with the held text, never queued as a waiter, and no idle request reaches the child`, async () => {
+    const h = harness({ idle: () => ({ ms: 5000, seen: 0, more: 0, rows: [], keys: [] }) });
+    await h.run([['hand-a', '[agent:browser open utility] https://portal.example.com/bills']]);
+    if (target !== 'utility') await h.run([['hand-a', `[agent:browser open ${target}] https://portal.example.com/bills`]]);
+    h.sched.onState(held);
+    h.calls.length = 0;
+    const out = await h.run([['hand-a', `[agent:browser wait ${target} --net=channel --ms=5000]`]]);
+    assert.strictEqual(out.length, 1, JSON.stringify(out));
+    assert.ok(out[0][1].startsWith(`[agent:browser] error: ${refusal}`), out[0][1]);
+    assert.deepStrictEqual(h.calls, []);
+    h.advance(10000);
+    assert.deepStrictEqual(await h.run([]), []);
+  });
+}
+
 test('scheduler: a bare wait --ms without --for is a fixed pause capped at 120 s, never an idle wait', async () => {
   const h = harness();
   await h.run([['hand-a', '[agent:browser open utility] https://portal.example.com/bills']]);

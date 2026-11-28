@@ -130,8 +130,8 @@ folder, interrupted, too large, too slow) is reported as `download not saved:
 <file name or host> — <reason>` to the agent that last acted on the service,
 inside its pending act or download reply if one is still open, otherwise as a
 follow-up line. Downloads are capped at 500 MB: a file that declares a larger
-size is refused at once (`larger than 500 MB: 612 MB declared from
-https://<origin>`), and one with no declared size is stopped and its partial file
+size is refused at once (`larger than 500 MB (fixed cap; download a smaller
+selection): 612 MB declared from https://<origin>`), and one with no declared size is stopped and its partial file
 deleted once it passes the cap (`… 501 MB received from https://<origin> with no
 size declared`); the `download` verb answers with the same text. These notices
 and the navigation-blocked, late-download and disarm lines are also written to
@@ -242,6 +242,26 @@ A seat granted `browser` that holds this plugin gets `clodex-browse` on its `PAT
 - **Wait**: `wait --ms=N` without `--for` is a fixed pause of N ms (at most
   120 s); `wait`, `wait --idle` and `wait --for="<text>"` wait for the page, with
   `--ms` as the cap (`wait --for="Download complete"`).
+- **Network timeline**: `wait --net=<s> [--ms=N]` watches the page's network for
+  N ms (default 30 s, at most 120 s) without acting on it, and lists every
+  request whose origin+path contains `<s>`, in start order (at most 40 lines):
+  its start in seconds from the watch begin, and how long it was held, or `open
+  at end`, or `open at start` with its age. A summary per method+path follows:
+  requests seen, held and gap (one end to the next start, negative when they
+  overlap) as min / median / max, and the most open at once. Query strings,
+  headers and bodies are never printed. `<s>` needs at least 3 characters. While
+  the operator has control of the service or of another tab of its profile, the
+  watch is refused, and a hold that begins mid-watch ends it there, saying so.
+  `wait drive --net=channel --ms=60000`
+  answers like:
+
+  ```
+  [agent:browser] drive watched the network 60.0s: 3 requests matching "channel" of 41 seen (start s from watch begin, held s)
+    -4.1 POST https://signaler-pa.example.com/punctual/multi-watch/channel open at start (age 4.1 s), held 15.2
+    +11.6 POST https://signaler-pa.example.com/punctual/multi-watch/channel held 15.0
+    +27.1 POST https://signaler-pa.example.com/punctual/multi-watch/channel open at end
+    POST https://signaler-pa.example.com/punctual/multi-watch/channel: 3 seen · held min 15.0 / median 15.1 / max 15.2 s · gap min 0.5 / median 0.5 / max 0.5 s · most open at once 1
+  ```
 - **Filter**: `read --filter="<s>"` keeps matching element lines, and in the text
   a matching table row with its table's header row, or a matching line with its
   paragraph (or the line before and after it when the paragraph is long); a
@@ -270,6 +290,7 @@ A seat granted `browser` that holds this plugin gets `clodex-browse` on its `PAT
 [agent:browser screenshot [service] [--numbers] [--attach|--path-only]]
 [agent:browser inspect [service] <n>|--text="<visible text>"]
 [agent:browser wait [service] [--ms=N] [--for="<text>"] [--idle]]
+[agent:browser wait [service] --net=<s> [--ms=N]]
 [agent:browser services]
 [agent:browser release [service]]
 [agent:browser close [service]]

@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Browser pane: a seat can watch a page's network for up to two minutes and read how long its repeating requests are held and how they overlap, for diagnosing a page that never reads as idle. A download refused for size now says the cap is fixed and a smaller selection works.
+
 ## 5.222.0 — 2026-11-28
 
 - An offer's boxes figure now equals the runner's slot total on a node that runs a test runner; before, it was a separately typed number that could disagree with the slots beside it. Preferences keeps the Boxes field in step when the runner's slots change or the runner is turned off.
