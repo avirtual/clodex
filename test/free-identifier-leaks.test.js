@@ -292,6 +292,7 @@ const SCANNED_MODULES = [
   'box-offer.js',
   'offer-directory.js',
   'claude-config-lock.js',
+  'host-hold.js',
 ];
 
 // NOT scanned: anything under plugins/. This list answers "did an extraction

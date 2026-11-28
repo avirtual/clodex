@@ -3828,18 +3828,39 @@ function createTicketMethods(deps, shared) {
 
     _startCapParked(team, lead) {
       if (!lead || lead.name !== team.lead) return;
+      if (deps.hostHold && deps.hostHold.active()) return;
       const num = (t) => Number(String(t.id).replace(/^t/, '')) || 0;
       const own = this._ownRowFilter(team);
       const queue = ticketsStore.read(team.root)
-        .filter((t) => own(t) && t.state === 'open' && t.parked && t.parkedBy === 'cap')
+        .filter((t) => own(t) && t.state === 'open' && t.parked && (t.parkedBy === 'cap' || t.parkedBy === 'restart'))
         .sort((a, b) => num(a) - num(b));
-      const reply = (msg) => this._injectText(lead, `[agent:task] cap freed: ${msg}`, { parkable: true });
-      const ack = (msg) => this._taskAck(lead, `[agent:task] cap freed: ${msg}`);
       for (const t of queue) {
+        const head = t.parkedBy === 'restart' ? 'restart hold ended' : 'cap freed';
+        const reply = (msg) => this._injectText(lead, `[agent:task] ${head}: ${msg}`, { parkable: true });
+        const ack = (msg) => this._taskAck(lead, `[agent:task] ${head}: ${msg}`);
         const { cap } = this._handCap(team);
-        if (cap != null && this._liveHandCount(team) >= cap) return;
+        if (t.parkedBy === 'cap' && cap != null && this._liveHandCount(team) >= cap) continue;
         this._taskStart(lead, team, { id: t.id, reviewer: null }, reply, ack);
       }
+    },
+
+    _holdDispatch(session, team, tickets, ticket, ack, reviewer = null) {
+      const hold = deps.hostHold;
+      if (!hold || !hold.held('dispatch', ticket.id)) return false;
+      const now = Date.now();
+      if (ticket.parkedBy === 'cap') recordCapEnd(ticket, 'cap-drop', session.name, this._capClockNow());
+      if (ticket.parkedBy !== 'restart') recordEvent(ticket, { at: now, kind: 'restart-park', by: session.name });
+      ticket.parked = true;
+      ticket.parkedBy = 'restart';
+      delete ticket.parkedCap;
+      if (reviewer) ticket.reviewerTemplate = reviewer;
+      ticket.lastActivityAt = now;
+      ticketsStore.save(team.root, tickets);
+      this._reconcileTickets(team);
+      const asker = this._hostHoldAsker();
+      log.info('intent', `task dispatch by ${session.name}: ${ticket.id} parked — held for the waiting restart (asked by ${asker})`);
+      ack(`ticket ${ticket.id} held until the waiting restart ends (asked by ${asker}) — it starts by itself then`);
+      return true;
     },
 
     _teamSandboxFile(team) {
@@ -6103,7 +6124,7 @@ function createTicketMethods(deps, shared) {
         late = true;
         const after = (ticketsStore.load(team.root) || []).find((t) => t.id === ticket.id);
         const raw = startMsgs.join(' ').trim();
-        if (after && after.parkedBy === 'cap') {
+        if (after && (after.parkedBy === 'cap' || after.parkedBy === 'restart')) {
           ack(`ticket ${ticket.id} created and ${raw.replace(new RegExp(`^ticket ${ticket.id}\\s*`), '').trim()}${rvNote}`);
           return;
         }
@@ -6180,6 +6201,7 @@ function createTicketMethods(deps, shared) {
           return;
         }
       }
+      if (oneShot && minted.ok && this._holdDispatch(session, team, tickets, ticket, ack, startReviewer)) return;
       if (oneShot && minted.ok) {
         const { cap } = this._handCap(team);
         const live = cap == null ? 0 : this._liveHandCount(team);
@@ -6382,6 +6404,7 @@ function createTicketMethods(deps, shared) {
       ticket.assignee = assignee;
       ticket.lastActivityAt = Date.now();
       recordEvent(ticket, { at: ticket.lastActivityAt, kind: 'assign', by: session.name, to: assignee });
+      if (!ownSeat && oneShot && minted.ok && !ticketStarted(ticket) && this._holdDispatch(session, team, tickets, ticket, ack)) return;
       this._armLoopWatch(team, ticket, 'assigned', assignee);
       ticket.nudgedAt = null;
       // Assign is the dispatch, so it unparks: a delivered ticket left parked is invisible to advance, replay and the badge.

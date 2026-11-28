@@ -218,15 +218,15 @@ function pendingDetail(jobs, wait = null) {
 // A one-shot waiter that arms a poll loop and fires `restart` only once EVERY live
 // session has classified idle for a SUSTAINED window (default 10s) — a single busy
 // sample resets the streak, because activityState flickers idle on mid-turn quiet
-// gaps and an instant-idle snapshot is not "at rest". A 30-minute cap gives up the
+// gaps and an instant-idle snapshot is not "at rest". The cap gives up the
 // wait (calling `notify` with the requesting seat names — empty when the menu
 // armed it — never forcing a restart). Arming while already armed does
 // not restart the window (one waiter); disarm() cancels a pending wait.
 function createIdleWaiter({
   getSessions, now, setTimer, clearTimer, restart, notify, lastInputAt,
   inFlightRuns = () => [], suiteJobs = () => [], fence = null, log = null,
-  teamOf = null, onEvent = null,
-  pollMs = 2000, sustainMs = 10_000, capMs = 30 * 60_000, operatorQuietMs = sustainMs,
+  teamOf = null, onEvent = null, held = null,
+  pollMs = 2000, sustainMs = 10_000, capMs = 30 * 60_000, heldCapMs = 45 * 60_000, operatorQuietMs = sustainMs,
   runCapMs = 10 * 60_000, progressMs = 10 * 60_000, changeMinMs = 30_000,
 }) {
   let timer = null;      // non-null iff armed
@@ -250,6 +250,11 @@ function createIdleWaiter({
   let recent = new Map();
 
   function isArmed() { return timer !== null; }
+
+  function capNow() {
+    if (!held) return capMs;
+    try { return held() ? heldCapMs : capMs; } catch { return capMs; }
+  }
 
   function track(t, cur) {
     const curKeys = new Set(cur.map((b) => b.key));
@@ -332,7 +337,7 @@ function createIdleWaiter({
     const t = now();
     // Cap first: never wait past the give-up horizon, even if it's still busy.
     // Names BEFORE the drain — draining empties the records the names come from.
-    if (t - armedAt >= capMs) {
+    if (t - armedAt >= capNow()) {
       quietSince = null;
       const asked = requesterNames();
       let held = [];
@@ -390,7 +395,7 @@ function createIdleWaiter({
     maybeEmitChange(t);
     if (!progressSent && t - armedAt >= progressMs) {
       progressSent = true;
-      const p = { blockers: snapshot('waiting').blockers, at: t, armedAt, leftMs: Math.max(0, capMs - (t - armedAt)) };
+      const p = { blockers: snapshot('waiting').blockers, at: t, armedAt, leftMs: Math.max(0, capNow() - (t - armedAt)) };
       for (const r of requests) { if (r.onProgress) { try { r.onProgress(p); } catch {} } }
     }
     timer = setTimer(tick, pollMs);
@@ -600,5 +605,5 @@ module.exports = {
   classifyRestart, createIdleWaiter, giveUpBody, suiteJobsLine, restartDetail, pendingDetail, suiteWaitClause,
   createQuitGuard, quitDialog, waitingQuitDialog, quitGiveUpBody, suiteJobsPhrase,
   runnerBusyError, planRemoteRestart,
-  blockersPhrase, waitedClause, restartWaitLine, restartWaitLogLine, ageText, BLOCKER_LIST_MAX,
+  blockersPhrase, waitedClause, restartWaitLine, restartWaitLogLine, ageText, clockText, BLOCKER_LIST_MAX,
 };

@@ -4605,3 +4605,14 @@ test('persistence: seat.json leaves the per-seat env out while the record keeps 
     assert.strictEqual(bytes.includes('sk_live_xyz'), false);
   } finally { cleanup(); }
 });
+
+test('t2496: uiSettings round-trips hostHoldFreeAt and defaults it to 0', () => {
+  const { stores, cleanup } = freshStores();
+  try {
+    assert.strictEqual(stores.uiSettings.get().hostHoldFreeAt, 0);
+    stores.uiSettings.set({ hostHoldFreeAt: 1795881600000 });
+    assert.strictEqual(stores.uiSettings.get().hostHoldFreeAt, 1795881600000);
+    stores.uiSettings.set({ theme: 'dark' });
+    assert.strictEqual(stores.uiSettings.get().hostHoldFreeAt, 1795881600000, 'an unrelated set keeps it');
+  } finally { cleanup(); }
+});

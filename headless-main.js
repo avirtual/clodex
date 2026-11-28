@@ -173,6 +173,7 @@ const headlessRestart = createHeadlessRestart({
   fence: (on) => engine.fenceSuiteRunner(on),
   teamOf: (s) => engine.manager.teamNameOf(s.name, s.cwd),
   onEvent: (ev) => engine.manager.restartWaitEvent(ev),
+  held: () => engine.hostHold.active(),
 });
 log.info('app', headlessRestart.supervised
   ? 'restart capability: supervised — [agent:reboot] will exit 64 once every session and the keyboard are idle'

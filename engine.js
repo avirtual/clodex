@@ -1065,6 +1065,15 @@ function spillToFile(sender, body, recipient) {
 const { termAvailableFor, vetTermCommand, sanitizeName, TERM_EXEC_TIMEOUT_MS } = require('./drawer-avail');
 
 const { createSessionManager, defaultKillPid } = require('./session-manager');
+const { createHostHold } = require('./host-hold');
+const hostHold = createHostHold({
+  now: () => Date.now(),
+  setTimer: (fn, ms) => { const h = setTimeout(fn, ms); if (h && h.unref) h.unref(); return h; },
+  clearTimer: (h) => clearTimeout(h),
+  getUiSettings: () => uiSettings,
+  log,
+  onRelease: (reason) => manager._releaseHostHold(reason),
+});
 
 const { createPluginHostEngine } = require('./plugin-host-engine');
 const { pluginsEnabled } = require('./plugin-api');
@@ -1339,6 +1348,7 @@ const SessionManager = createSessionManager({
   suiteRestartJobs: () => (seams.restartWaitsForSuite ? restartSuiteJobs() : []),
   relaunchUnavailable: restartUnavailable,
   restartWaitState: () => (seams.restartWaitState ? seams.restartWaitState() : null),
+  hostHold,
   restartSession: (...a) => restartSession(...a),
   getPluginHooks: () => (pluginHost ? pluginHost.hooks : null),
 });
@@ -2553,7 +2563,7 @@ const toolCache = createToolCache({ whichBin });
     reconcileCodexSwaps,
     knownSkillNames,
     refreshRemoteToken, suiteRunnerState, applySuiteRunner, suiteClaimStatus, suiteActivity, suiteActivityNow, refreshSuiteActivity, suiteOutput,
-    fenceSuiteRunner, suiteRestartJobs: restartSuiteJobs,
+    fenceSuiteRunner, suiteRestartJobs: restartSuiteJobs, hostHold,
     getBoxOffer, boxOfferForced: envBoxOffer !== undefined, readStoredBoxOffer, getOfferFacts, offerDirectory, dialers,
     readOfferFacts: () => runtimeProbe.refresh().then(() => getOfferFacts()),
     setRemoteToken: (token) => writeRemoteEnvToken(userDataPath, token),
