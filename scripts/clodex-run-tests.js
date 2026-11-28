@@ -245,7 +245,7 @@ const OWN_TREE_READERS = [
     'test/real-os-session-deps.test.js',
     'test/test-client-literal-address.test.js',
   ]],
-  ['test/ and cli/test *.test.mjs, *.test.cjs', (rel) => /^(test|cli\/test)\/.*\.test\.[cm]js$/.test(rel), [
+  ['test/ and cli/test *.test.mjs, *.test.cjs', (rel) => /^(test|cli\/test)\/(?!(.*\/)?fixtures\/).*\.test\.[cm]js$/.test(rel), [
     'test/clodex-run-tests-bin.test.js',
   ]],
   ['test/fixtures/split-states', (rel) => rel.startsWith('test/fixtures/split-states/'), [
@@ -278,6 +278,7 @@ const OWN_TREE_READERS = [
       'test/spill-resolve-intent.test.js',
     ]],
   ['cli/', (rel) => rel.startsWith('cli/'), [
+    'cli/test/load-smoke.test.js',
     'test/box-offer-ipc.test.js',
     'test/suite-runner-setting.test.js',
   ]],
@@ -457,8 +458,8 @@ function selectSet(measure, roots = TEST_ROOTS) {
     emit(`[${LEAF}] own: nothing measured — no merge base between \`master\` and HEAD`, 1, 200);
   }
   const touched = [...new Set([
-    ...gitLines(measure, ['diff', '--name-only', `${base}..HEAD`]),
-    ...gitLines(measure, ['diff', '--name-only', 'HEAD']),
+    ...gitLines(measure, ['diff', '--name-only', '--no-renames', `${base}..HEAD`]),
+    ...gitLines(measure, ['diff', '--name-only', '--no-renames', 'HEAD']),
     ...gitLines(measure, ['ls-files', '--others', '--exclude-standard']),
   ])];
   if (!touched.length) {

@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const REPO = path.join(__dirname, '..');
-const { OWN_SCANNERS, OWN_TREE_READERS } = require('../scripts/clodex-run-tests');
+const { OWN_SCANNERS, OWN_TREE_READERS, TEST_ROOTS } = require('../scripts/clodex-run-tests');
 
 const SCAN = /readdirSync|readdir\(|opendirSync|ls-files|globSync|\bglob\(|ls-tree/;
 const IDENT = /[A-Za-z_$][\w$]*/g;
@@ -69,7 +69,7 @@ function testFiles(dir) {
   });
 }
 
-const scanners = () => testFiles(path.join(REPO, 'test'))
+const scanners = () => TEST_ROOTS.flatMap((r) => testFiles(path.join(REPO, r)))
   .filter((f) => treeScanSite(fs.readFileSync(f, 'utf8')) !== null)
   .map((f) => path.relative(REPO, f).split(path.sep).join('/'))
   .sort();
@@ -94,7 +94,7 @@ for (const [snippet, line] of [
 test('every test file that scans a repo tree is in OWN_TREE_READERS or OWN_SCANNERS', () => {
   const found = scanners();
   for (const t of ['test/engine-isolation.test.js', 'test/clodex-run-tests-bin.test.js', 'test/plugin-scope.test.js',
-    'test/team-kits.test.js', 'test/own-tree-readers.test.js']) {
+    'test/team-kits.test.js', 'test/own-tree-readers.test.js', 'cli/test/load-smoke.test.js']) {
     assert.ok(found.includes(t), `ENTER: the scan must find ${t} — got ${found.length} files`);
   }
   const listed = new Set([...OWN_SCANNERS, ...OWN_TREE_READERS.flatMap(([, , tests]) => tests), ...EXEMPT.keys()]);
