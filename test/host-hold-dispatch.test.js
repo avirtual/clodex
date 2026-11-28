@@ -209,7 +209,7 @@ test('t2496: the sweep does not start a held ticket while holding', async () => 
   assert.strictEqual(f.one('t1').lastActivityAt, parkedAt);
 });
 
-test('t2499: a held ticket that _taskStart refuses after the hold ends is reported once, then left as a plain park', async () => {
+test('t2499: _dropRestartPark: a held ticket that _taskStart refuses after the hold ends is reported once, then left as a plain park', async () => {
   const board = mkBoard();
   const f = mkManager(board);
   f.add();
