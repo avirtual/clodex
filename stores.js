@@ -247,6 +247,7 @@ const DEFAULT_UI_SETTINGS = {
   peerWebOpen: {},
   boxes: [{ id: 'sandbox', label: 'sandbox', config: { ...DEFAULT_SANDBOX_CONFIG } }],
   lastRebootAt: 0,
+  hostHoldFreeAt: 0,
   pendingRebootNotice: null,
   plugins: {},
 };
@@ -2060,6 +2061,7 @@ function initStores(userDataPath, {
           peerWebOpen: sanitizePeerWebOpen(raw?.peerWebOpen) ?? {},
           boxes: sanitizeBoxes(raw?.boxes) ?? defaultUiSettings().boxes,
           lastRebootAt: Number.isFinite(raw?.lastRebootAt) ? raw.lastRebootAt : DEFAULT_UI_SETTINGS.lastRebootAt,
+          hostHoldFreeAt: Number.isFinite(raw?.hostHoldFreeAt) ? raw.hostHoldFreeAt : DEFAULT_UI_SETTINGS.hostHoldFreeAt,
           pendingRebootNotice: sanitizeRebootNotice(raw?.pendingRebootNotice),
           plugins: sanitizePlugins(raw?.plugins) ?? defaultUiSettings().plugins,
         };
@@ -2168,6 +2170,7 @@ function initStores(userDataPath, {
         peerWebOpen: sanitizePeerWebOpen(partial?.peerWebOpen) ?? cur.peerWebOpen,
         boxes: sanitizeBoxes(partial?.boxes ?? cur.boxes) ?? cur.boxes,
         lastRebootAt: Number.isFinite(partial?.lastRebootAt) ? partial.lastRebootAt : cur.lastRebootAt,
+        hostHoldFreeAt: Number.isFinite(partial?.hostHoldFreeAt) ? partial.hostHoldFreeAt : cur.hostHoldFreeAt,
         // null is a REAL value here (the one-shot clear), so undefined-means-keep
         // can't use the Number.isFinite pattern — key the merge on presence.
         pendingRebootNotice: (partial && 'pendingRebootNotice' in partial)
