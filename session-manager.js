@@ -121,7 +121,7 @@ const { readEffectiveClaudeEnv, teeBlindBackend } = require('./claude-env');
 const { readerFor } = require('./transcript-readers');
 const { specFor: toolSpecFor } = require('./tool-doctor');
 const { scanIntentLines } = require('./intent-segments');
-const { suiteWaitClause, blockersPhrase, waitedClause, restartWaitLine, restartWaitLogLine, ageText } = require('./restart-waiter');
+const { suiteWaitClause, blockersPhrase, waitedClause, restartWaitLine, restartWaitLogLine, ageText, clockText } = require('./restart-waiter');
 const { deepMerge, bootstrapSeatConfig, museDataHome, findMuseTranscript, oldestMuseTranscript, findCodexRollout, museRegistryFor, linkTranscript } = require('./seat-config');
 const { activationSettings } = require('./muse-skills');
 const { seatImageFileName, seatImageHead } = require('./seat-images');
@@ -917,7 +917,7 @@ function createSessionManager(deps) {
     getWorkspaces, readCtxFor,
     getPluginHooks,
     getUserDataPath, openPath, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
-    suiteRestartJobs, restartWaitState,
+    suiteRestartJobs, restartWaitState, hostHold,
     restartSession,
   } = deps;
   const spawnStreamSeat = deps.spawnStreamSeat || streamSeatLib.spawnStreamSeat;
@@ -7955,11 +7955,8 @@ function createSessionManager(deps) {
       log.info('intent', `reboot by ${who}${reason ? `: ${reason}` : ''}`);
       let suiteJobs = [];
       try { suiteJobs = suiteRestartJobs ? suiteRestartJobs() || [] : []; } catch {}
-      reply(`reboot queued — restarting once every session and the keyboard are idle${suiteWaitClause(suiteJobs)}; sessions resume on relaunch`);
       let relaunched = false;
       try {
-        // Capture born and now here, not in the callback: the wait runs up to 30 minutes, and both ends of
-        // the abandon must tell this request from a later same-name one.
         const born = this._bornFor(who);
         if (relaunchApp) relaunchApp({
           requester: who,
@@ -7974,6 +7971,36 @@ function createSessionManager(deps) {
         catch (e2) { log.error('intent', `reboot notice clear failed: ${e2.message}`); }
       }
       if (relaunched) {
+        const text = `[agent:reboot] reboot queued — restarting once every session and the keyboard are idle${suiteWaitClause(suiteJobs)}; sessions resume on relaunch${this._hostHoldClause()}`;
+        if (session.activityState === 'thinking') this._injectTextPassive(session, text);
+        else this._injectText(session, text, { parkable: true });
+      }
+    }
+
+    _hostHoldClause() {
+      if (!hostHold) return '';
+      let st = null;
+      try { st = hostHold.state(); } catch { return ''; }
+      if (st.phase === 'HOLDING' || st.phase === 'FIRING') return '; new ticket work on this host is held until the restart happens or the wait ends';
+      if (st.phase === 'UNHELD' && st.freeAt) return `; new ticket work is not held until ${clockText(st.freeAt)} (the host was held recently)`;
+      return '';
+    }
+
+    _hostHoldAsker() {
+      let st = null;
+      try { st = hostHold ? hostHold.state() : null; } catch { st = null; }
+      return st && st.requesters && st.requesters.length ? st.requesters.join(', ') : 'the operator';
+    }
+
+    _releaseHostHold(reason) {
+      log.info('ticket', `host hold released (${reason}) — starting held tickets`);
+      const seen = new Set();
+      for (const s of this.sessions.values()) {
+        if (!s || !s.agentType || s._dead) continue;
+        let team; try { team = this._teamOf(s); } catch { team = null; }
+        if (!team || team.solo || seen.has(team.file)) continue;
+        seen.add(team.file);
+        try { this._startCapParked(team, this.sessions.get(team.lead)); } catch (e) { log.error('ticket', `held tickets of ${team.name} not started at release: ${e.message}`); }
       }
     }
 
@@ -8027,6 +8054,7 @@ function createSessionManager(deps) {
 
     restartWaitEvent(ev) {
       if (!ev) return;
+      if (hostHold) { try { hostHold.onWaitEvent(ev); } catch (e) { log.error('restart', `host hold event failed: ${e.message}`); } }
       const body = restartWaitLogLine(ev);
       this._broadcast('ipc-message', {
         type: 'restart-wait', from: 'clodex', to: 'user', ts: Date.now(),
@@ -8039,7 +8067,16 @@ function createSessionManager(deps) {
       try { st = restartWaitState ? restartWaitState() : null; } catch { st = null; }
       if (!st) return '';
       const team = session ? this._teamOfOrNull(session) : null;
-      return restartWaitLine(st, { viewer: senderName, team: team ? team.name : null });
+      const line = restartWaitLine(st, { viewer: senderName, team: team ? team.name : null });
+      return `${line}${this._hostHoldWhoClause()}`;
+    }
+
+    _hostHoldWhoClause() {
+      if (!hostHold) return '';
+      let st = null;
+      try { st = hostHold.state(); } catch { return ''; }
+      if (st.phase === 'HOLDING' || st.phase === 'FIRING') return '; new ticket work held';
+      return st.phase === 'UNHELD' && st.freeAt > Date.now() ? `; new ticket work not held until ${clockText(st.freeAt)}` : '; new ticket work not held';
     }
 
     maybeDeliverRebootNotice(opts = {}) {

@@ -192,6 +192,7 @@ const idleWaiter = createIdleWaiter({
   fence: (on) => quitGuard.restartFence(on),
   log,
   teamOf: (s) => manager.teamNameOf(s.name, s.cwd),
+  held: () => !!(engine && engine.hostHold.active()),
   onEvent: (ev) => {
     try { log.info('app', restartWaitLogLine(ev)); } catch {}
     if (manager) { try { manager.restartWaitEvent(ev); } catch {} }

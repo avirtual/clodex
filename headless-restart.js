@@ -28,6 +28,7 @@ function createHeadlessRestart({
   fence = null,
   teamOf = null,
   onEvent = null,
+  held = null,
   now = () => Date.now(),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (h) => clearTimeout(h),
@@ -45,6 +46,7 @@ function createHeadlessRestart({
     fence,
     log,
     teamOf,
+    held,
     onEvent: (ev) => {
       try { log.info('app', restartWaitLogLine(ev)); } catch {}
       if (onEvent) { try { onEvent(ev); } catch {} }
