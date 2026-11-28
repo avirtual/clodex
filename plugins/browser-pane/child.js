@@ -46,8 +46,8 @@ const DENY_DEDUPE_MS = 1000;
 const SHOT_WIDTH = 1280;
 const SHOT_QUALITY = 80;
 const CODES = new Set(['NOT_OPEN', 'NO_ELEMENT', 'HELD', 'OPERATOR_BUSY', 'PASSWORD_FIELD', 'NOT_SELECT', 'NO_OPTION',
-  'NOT_EDITABLE', 'BAD_URL', 'NAV_FAILED', 'TOO_MANY_WINDOWS', 'CLOSED', 'TIMEOUT', 'INTERNAL', 'DOWNLOAD_TIMEOUT', 'DOWNLOAD_FAILED', 'AMBIGUOUS', 'DENIED', 'CONSEQUENTIAL', 'COVERED', 'RESTARTED', 'NO_HISTORY']);
-const SERVICE_OPS = new Set(['open', 'read', 'click', 'type', 'key', 'scroll', 'nav', 'select', 'idle', 'hold', 'handback', 'show', 'download', 'screenshot', 'forget', 'close', 'inspect', 'policy']);
+  'NOT_EDITABLE', 'BAD_URL', 'NAV_FAILED', 'TOO_MANY_WINDOWS', 'CLOSED', 'TIMEOUT', 'INTERNAL', 'DOWNLOAD_TIMEOUT', 'DOWNLOAD_FAILED', 'AMBIGUOUS', 'DENIED', 'CONSEQUENTIAL', 'COVERED', 'RESTARTED', 'NO_HISTORY', 'RESTRICTED']);
+const SERVICE_OPS = new Set(['open', 'read', 'click', 'type', 'key', 'scroll', 'nav', 'select', 'idle', 'hold', 'handback', 'show', 'download', 'screenshot', 'forget', 'close', 'inspect', 'policy', 'bar']);
 
 function codedError(code, message) {
   const e = new Error(message);
@@ -410,6 +410,33 @@ function coveredRefusal(n, el) {
 function consequentialRefusal(n, el, confirm, redo) {
   if (!el || !el.consequential || confirm) return null;
   return codedError('CONSEQUENTIAL', TEXT.consequential(n, el.label, el.consequential, redo, el.kind));
+}
+
+function linkOf(service, n, el) {
+  let scheme = '';
+  try { scheme = el && el.tag === 'a' && el.href ? new URL(String(el.href)).protocol : ''; } catch {}
+  if (scheme !== 'http:' && scheme !== 'https:') throw codedError('RESTRICTED', TEXT.restrictedClick(service, n, el));
+  if (el.consequential) throw codedError('RESTRICTED', TEXT.restricted(service, `click on [${n}] ${el.label ? JSON.stringify(String(el.label)) : 'link'}, which looks consequential (${el.consequential}),`));
+  return String(el.href);
+}
+
+async function followLink(svc, frame, args, io) {
+  if (frame.op !== 'click') throw codedError('RESTRICTED', TEXT.restricted(svc.name, frame.op));
+  if (args.dir != null) throw codedError('RESTRICTED', TEXT.restricted(svc.name, 'click --to'));
+  const byText = args.byText != null ? String(args.byText) : null;
+  const what = byText != null ? `follow --text=${JSON.stringify(byText)}` : `follow [${Number(args.n)}]`;
+  return io.mutating(svc, frame, what, async () => {
+    let n = Number(args.n);
+    let fresh = false;
+    if (byText != null) ({ n, fresh } = await io.textTarget(svc, byText));
+    const el = await io.resolve(svc, n);
+    const url = checkOpenUrl(linkOf(svc.name, n, el));
+    const hit = io.policyDenies(svc, url, 'agent');
+    if (hit) throw io.deniedError(svc, url, hit, 'click');
+    io.describe(svc, `follow [${n}]${el.label ? ' ' + JSON.stringify(el.label) : ''}`);
+    const out = await io.load(svc, url);
+    return { ...out, followed: n, ...(fresh ? { fresh: true } : {}) };
+  });
 }
 
 function liveTarget(n, el, probe, service) {
@@ -1003,6 +1030,27 @@ function run(electron, ctx) {
   const idleOf = (idle) => ({ ok: !!idle.ok, ms: idle.ms, inflight: idle.inflight || [], ...(idle.ticker ? { ticker: idle.ticker } : {}), ...(Array.isArray(idle.churn) && idle.churn.length ? { churn: idle.churn } : {}), ...(idle.polls ? { polls: idle.polls } : {}), ...(idle.held ? { held: idle.held } : {}), ...(idle.ignored ? { ignored: idle.ignored } : {}) });
   const actOpts = (svc) => ({ timeoutMs: ACT_IDLE_MS, shouldStop: () => svc.lock.takeover });
 
+  async function loadIn(svc, url) {
+    let status = null;
+    const onNav = (_e, _url, code) => { status = code; };
+    svc.wc.on('did-navigate', onNav);
+    try {
+      ensureCdp(svc);
+      if (!svc.watch) svc.watch = await driver.armIdle(svc.wc, { worldId: scripts.ISOLATED_WORLD }).catch(() => null);
+      let navErr = null;
+      svc.blockedNav = null;
+      const load = () => driver.withTimeout(svc.wc.loadURL(url).catch((e) => { navErr = e; }), LOAD_TIMEOUT_MS);
+      const { idle } = await act(svc.wc, load, { timeoutMs: OPEN_IDLE_MS, shouldStop: () => svc.lock.takeover });
+      if (svc.wc.isDestroyed()) throw closedError(svc.name);
+      const blocked = svc.blockedNav;
+      if (navErr && blocked) throw deniedError(svc, blocked.url, blocked.hit, 'open');
+      if (navErr && status == null) throw codedError('NAV_FAILED', `NAV_FAILED: ${navErr.code || navErr.message} for ${url}`);
+      return { status, idle: idleOf(idle) };
+    } finally {
+      if (!svc.wc.isDestroyed()) svc.wc.removeListener('did-navigate', onNav);
+    }
+  }
+
   async function opOpen(name, frame, args) {
     const url = checkOpenUrl(String(args.url || ''));
     const policy = urlpolicy.compilePolicy(args.policy);
@@ -1014,27 +1062,9 @@ function run(electron, ctx) {
     const svc = openService(name);
     if (created) svc.openedBy = frame.seat || null;
     svc.policy = policy;
+    svc.restricted = args.restricted === true;
     await svc.blank;
-    const out = await mutating(svc, frame, `open ${url.slice(0, 80)}`, async () => {
-      let status = null;
-      const onNav = (_e, _url, code) => { status = code; };
-      svc.wc.on('did-navigate', onNav);
-      try {
-        ensureCdp(svc);
-        if (!svc.watch) svc.watch = await driver.armIdle(svc.wc, { worldId: scripts.ISOLATED_WORLD }).catch(() => null);
-        let navErr = null;
-        svc.blockedNav = null;
-        const load = () => driver.withTimeout(svc.wc.loadURL(url).catch((e) => { navErr = e; }), LOAD_TIMEOUT_MS);
-        const { idle } = await act(svc.wc, load, { timeoutMs: OPEN_IDLE_MS, shouldStop: () => svc.lock.takeover });
-        if (svc.wc.isDestroyed()) throw closedError(name);
-        const blocked = svc.blockedNav;
-        if (navErr && blocked) throw deniedError(svc, blocked.url, blocked.hit, 'open');
-        if (navErr && status == null) throw codedError('NAV_FAILED', `NAV_FAILED: ${navErr.code || navErr.message} for ${url}`);
-        return { status, idle: idleOf(idle) };
-      } finally {
-        if (!svc.wc.isDestroyed()) svc.wc.removeListener('did-navigate', onNav);
-      }
-    });
+    const out = await mutating(svc, frame, `open ${url.slice(0, 80)}`, () => loadIn(svc, url));
     if (args.show && !svc.win.isDestroyed()) svc.win.showInactive();
     return created ? { ...out, shown: !!args.show } : out;
   }
@@ -1048,6 +1078,7 @@ function run(electron, ctx) {
     if (hit) throw deniedError({ name }, url, hit, 'open');
     const svc = openService(name);
     svc.policy = policy;
+    svc.restricted = args.restricted === true;
     await svc.blank;
     if (svc.lock.state !== 'held' || svc.lock.reason !== 'takeover') takeover(svc);
     if (svc.lock.state !== 'held') throw codedError('OPERATOR_BUSY', TEXT.operatorBusy(name));
@@ -1063,8 +1094,14 @@ function run(electron, ctx) {
     return { ...pageInfo(svc), doc: svc.doc, state: svc.lock.state, reason: svc.lock.reason };
   }
 
+  const followIo = {
+    mutating, textTarget, resolve, policyDenies, deniedError, load: loadIn,
+    describe: (svc, what) => dispatch(svc, { type: 'describe', what }),
+  };
+
   async function opAct(name, frame, args) {
     const svc = need(name);
+    if (svc.restricted) return followLink(svc, frame, args, followIo);
     const op = frame.op;
     const byText = op === 'click' && args.byText != null ? String(args.byText) : null;
     let n = Number(args.n);
@@ -1395,6 +1432,7 @@ function run(electron, ctx) {
         let out;
         if (n != null) {
           const el = await resolve(svc, n);
+          if (svc.restricted && !paths.directHref(el.href, svc.wc.getURL())) throw codedError('RESTRICTED', TEXT.restricted(svc.name, `download ${n} (it needs a click on the page)`));
           const coveredErr = paths.directHref(el.href, svc.wc.getURL()) ? null : coveredRefusal(n, el);
           if (coveredErr) throw coveredErr;
           const refused = consequentialRefusal(n, el, false, `download it with click ${n} --to=<dir> --confirm`);
@@ -1741,7 +1779,14 @@ function run(electron, ctx) {
         if (stale) throw stale;
         if (op === 'policy') {
           const svc = services.get(name);
-          if (svc) svc.policy = urlpolicy.compilePolicy(args.policy);
+          if (svc) {
+            svc.policy = urlpolicy.compilePolicy(args.policy);
+            svc.restricted = args.restricted === true;
+          }
+          result = { open: !!svc };
+        } else if (op === 'bar') {
+          const svc = services.get(name);
+          if (svc && !svc.win.isDestroyed()) barSay(svc, String(args.text || '').slice(0, 200));
           result = { open: !!svc };
         } else if (op === 'hold' || op === 'handback' || op === 'show') result = await operatorOp(op, name);
         else if (op === 'forget') result = await serial(name, () => opForget(name));
@@ -1796,6 +1841,6 @@ function run(electron, ctx) {
 }
 
 module.exports = {
-  run, createDownloadRouter, serialQueue, keepOrFold, settleDownload, scrollCode, checkOpenUrl, wireHost, numberVerdict, inspectKind, retiredOf,
+  run, createDownloadRouter, serialQueue, keepOrFold, linkOf, followLink, settleDownload, scrollCode, checkOpenUrl, wireHost, numberVerdict, inspectKind, retiredOf,
   signinOf, framesOf, challenged, numState, mergeNumbers, numberRefusal, notOpenError, loadNumbers, saveNumbers, pruneNumbers, flushNumbers, forgetNumbers, numbersFile, originSlug, genRefusal, NUMBERS_SCHEMA, changedOf, rowChanged, coveredRefusal, liveTarget, consequentialRefusal, passwordRefusal, enterRefusal, signinHold, lateMsFor, navOf, tickersOf, targetDiff, settleChange, LATE_CHANGE_MS, ORIGINS_MAX,
 };

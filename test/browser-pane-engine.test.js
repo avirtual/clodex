@@ -408,7 +408,7 @@ test('engine operator.open: bad service names and bad URLs are refused, a good o
   }
   assert.deepStrictEqual(await open({ service: 'utility', url: 'https://portal.example.com/home' }),
     { ok: true, service: 'utility', url: 'https://portal.example.com/home', title: 'Operator utility' });
-  assert.strictEqual(frames().filter((l) => l.startsWith('open')).pop(), 'open {"url":"https://portal.example.com/home","operator":true,"policy":{"global":[],"service":[]},"known":[]}');
+  assert.strictEqual(frames().filter((l) => l.startsWith('open')).pop(), 'open {"url":"https://portal.example.com/home","operator":true,"policy":{"global":[],"service":[]},"restricted":false,"known":[]}');
   const st = await engine.dispatch('browser-pane', 'status', ['w1'], 'desktop');
   assert.deepStrictEqual(st.services, [{ name: 'utility', state: 'held', reason: 'takeover', seat: null, login: 'unknown', denied: 0, host: '', title: '', operator: true, visible: false }]);
   assert.deepStrictEqual(await engine.dispatch('browser-pane', 'show', ['utility'], 'desktop'), { ok: true, service: 'utility' });
@@ -546,7 +546,7 @@ test('engine: every child request carries the stored service names so a not-a-se
   const { engine, emit, frames } = boot(t);
   await emit('[agent:browser open utility] https://portal.example.com/home');
   await engine.dispatch('browser-pane', 'operator.open', [{ service: 'other', url: 'https://portal.example.com/x' }], 'desktop');
-  assert.strictEqual(frames().filter((l) => l.startsWith('open {')).pop(), 'open {"url":"https://portal.example.com/x","operator":true,"policy":{"global":[],"service":[]},"known":["utility"]}');
+  assert.strictEqual(frames().filter((l) => l.startsWith('open {')).pop(), 'open {"url":"https://portal.example.com/x","operator":true,"policy":{"global":[],"service":[]},"restricted":false,"known":["utility"]}');
 });
 
 test('engine: open carries the global and the service denylist to the child', async (t) => {

@@ -117,6 +117,7 @@ function answer(f) {
   }
   if (f.op === 'forget') return send({ id: f.id, ok: true, result: { forgotten: f.service } });
   if (f.op === 'echo') return send({ id: f.id, ok: true, result: { echo: f.args.v, pid: process.pid } });
+  if (f.op === 'bar') return send({ id: f.id, ok: true, result: { open: true } });
   return send({ id: f.id, ok: false, code: 'INTERNAL', error: `unknown op ${f.op}` });
 }
 
@@ -124,7 +125,7 @@ const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => {
   let f;
   try { f = JSON.parse(line); } catch { return; }
-  if (frameLog && f.op !== 'shutdown' && f.op !== 'ping') fs.appendFileSync(frameLog, `${f.op}${f.args && f.args.operator ? ` ${JSON.stringify(f.args)}` : ''}\n`);
+  if (frameLog && f.op !== 'shutdown' && f.op !== 'ping') fs.appendFileSync(frameLog, `${f.op}${f.args && f.args.operator ? ` ${JSON.stringify(f.args)}` : ''}${f.args && f.args.restricted === true ? ' restricted' : ''}${f.op === 'bar' ? ` ${JSON.stringify(f.args.text)}` : ''}\n`);
   if (mode === 'out-of-order' && f.op === 'echo' && f.args.hold) { held = f; return; }
   answer(f);
   if (held && held !== f) { const h = held; held = null; answer(h); }
