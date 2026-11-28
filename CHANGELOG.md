@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.223.0 — 2026-11-29
+
 - Browser pane: a seat can watch a page's network for up to two minutes and read how long its repeating requests are held and how they overlap, for diagnosing a page that never reads as idle. A download refused for size now says the cap is fixed and a smaller selection works.
 - The app's ctl panel now explains a failed call that went to the local engine with no token, as clodexctl already did; that hint no longer appears on unrelated connection errors. A restart wait counts a team with a long name under its own jobs.
 
