@@ -209,6 +209,28 @@ test('t2496: the sweep does not start a held ticket while holding', async () => 
   assert.strictEqual(f.one('t1').lastActivityAt, parkedAt);
 });
 
+test('t2499: a held ticket that _taskStart refuses after the hold ends is reported once, then left as a plain park', async () => {
+  const board = mkBoard();
+  const f = mkManager(board);
+  f.add();
+  f.wait('armed');
+  f.start('t1');
+  assert.strictEqual(f.one('t1').parkedBy, 'restart', 'ENTER: held');
+  const rows = board.tstore.load(board.root);
+  delete rows.find((x) => x.id === 't1').taskDir;
+  board.tstore.save(board.root, rows);
+  f.injected.length = 0;
+  f.acks.length = 0;
+  f.wait('dropped');
+  assert.deepStrictEqual(f.creates, []);
+  assert.strictEqual(f.injected.length, 1, JSON.stringify(f.injected));
+  assert.match(f.injected[0], /^\[agent:task\] restart hold ended: ticket t1 has no task dir/);
+  assert.deepStrictEqual([f.one('t1').state, f.one('t1').parked, f.one('t1').parkedBy], ['open', true, undefined]);
+  await f.m._sweepTickets();
+  await f.m._sweepTickets();
+  assert.strictEqual(f.injected.length, 1, JSON.stringify(f.injected));
+});
+
 test('t2496: a new manager over the same store (boot) starts the held ticket once', async () => {
   const board = mkBoard();
   const before = mkManager(board);
