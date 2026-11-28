@@ -91,6 +91,7 @@ function harness(t) {
     log: { info: (_c, msg) => infos.push(msg), warn: () => {}, error: () => {} },
   });
   const m = new SessionManager();
+  m._shadowSink = { append() {} };
   m._sendToSession = () => {};
   const sent = [];
   m._broadcast = (channel, payload) => sent.push({ channel, payload });
