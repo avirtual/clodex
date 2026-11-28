@@ -273,6 +273,19 @@ test('t2496: the reboot reply (_hostHoldClause) says new ticket work is held, pa
   assert.deepStrictEqual(f.injected, []);
 });
 
+test('t2499: the reboot reply is passive to any requester the waiter counts as busy, not only a thinking one', () => {
+  const f = mkManager(mkBoard());
+  const parks = [];
+  f.m._injectTextPassive = (s, text) => parks.push(text);
+  const asker = f.seat('avh-ride-lead');
+  delete asker.activityState;
+  f.wait('armed');
+  f.m._handleRebootIntent(asker, 'nightly');
+  assert.strictEqual(parks.length, 1, JSON.stringify(f.injected));
+  assert.match(parks[0], /^\[agent:reboot\] reboot queued/);
+  assert.deepStrictEqual(f.injected, []);
+});
+
 test('t2496: inside the cooldown the reboot reply and the who line say not held until HH:MMZ', () => {
   const board = mkBoard();
   board.settings.hostHoldFreeAt = Date.UTC(2099, 0, 1, 15, 42);

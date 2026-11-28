@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Restart: the reply to a restart request no longer starts a turn in an agent that is already busy, and a held ticket that cannot be started is reported once instead of every minute.
+
 ## 5.220.0 — 2026-11-28
 
 - Restart: while a restart is waiting for the host to go quiet, new tickets are no longer started on that host; they start when the restart happens or the wait ends. A wait that holds new tickets lasts up to 45 minutes, and after one that ends without a restart the host cannot be held again for the same length of time.
