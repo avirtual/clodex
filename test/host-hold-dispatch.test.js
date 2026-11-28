@@ -1,6 +1,7 @@
 'use strict';
 
 const { test } = require('node:test');
+const { createEngine } = require('./lib/engine-isolation');
 const assert = require('node:assert');
 const fsReal = require('node:fs');
 const pathReal = require('node:path');
@@ -122,7 +123,7 @@ test('t2499: the engine hands its hostHold to the session manager, and a wait ar
   const tmp = mkTmpRoot('clx-t2499-');
   let eng;
   try {
-    eng = require('./lib/engine-isolation').createEngine({
+    eng = createEngine({
       userDataPath: tmp,
       log: { info() {}, warn() {}, error() {}, debug() {} },
       seams: { noSeed: true, registryDir: pathReal.join(tmp, 'clodex-home') },
