@@ -26,7 +26,7 @@ const { validateSeatFiles } = require('./seat-files');
 const { BOX_ID_RE, runningInSandboxBox } = require('./sandbox');
 const { SETUP_CHOICES, execRowOf, sanitizeSuiteRunner } = require('./stores');
 const { boxArgsRefusal, boxArgsLabelRefusal } = require('./box-args');
-const { sanitizeBoxOffer, runConfirmed, offerEntry, NODE_NAME_RE } = require('./box-offer');
+const { sanitizeBoxOffer, runConfirmed, offerEntry, NODE_NAME_RE, engineSlots, advertisedBoxes } = require('./box-offer');
 const { offerRunnerFrom } = require('./renderer/lib/offer-view');
 const { peerSharesAgents } = require('./relay-protocol');
 const sessionDiscovery = require('./session-discovery');
@@ -115,7 +115,7 @@ function registerIpcHandlers(deps) {
     stripLevelOf, syncPeerManager, syncRemoteServer, updateApplies,
     setRemoteToken, hasRemoteToken, refreshRemoteToken, listSpeakVoices,
     suiteRunnerState, applySuiteRunner, suiteClaimStatus, suiteActivity, suiteOutput,
-    getBoxOffer, boxOfferForced, readStoredBoxOffer, getOfferFacts, readOfferFacts, offerDirectory, dialers,
+    getBoxOffer, boxOfferForced, readStoredBoxOffer, getOfferFacts, readOfferFacts, offerDirectory, dialers, getSuiteEngine,
     wirescope, workspaceOfSender,
     sessionScopeCtx, renameWorkspaceScope,
     templates, workspaces, promptLibrary, agentDefaults,
@@ -1932,6 +1932,7 @@ function registerIpcHandlers(deps) {
       try { st = typeof suiteRunnerState === 'function' ? suiteRunnerState() : null; } catch { st = null; }
       return offerRunnerFrom(st);
     };
+    const offerSlots = () => advertisedBoxes(null, engineSlots(getSuiteEngine));
     const offerClaims = () => {
       let rows = null;
       try { rows = typeof suiteClaimStatus === 'function' ? suiteClaimStatus() : null; } catch { rows = null; }
@@ -1961,6 +1962,7 @@ function registerIpcHandlers(deps) {
         facts,
         peers,
         runner: offerRunner(),
+        slots: offerSlots(),
         claims: offerClaims(),
       };
     };
@@ -1978,7 +1980,7 @@ function registerIpcHandlers(deps) {
       if (JSON.stringify(clean) !== JSON.stringify(uiSettings.get().boxOffer || null)) {
         uiSettings.set({ boxOffer: clean });
         manager._broadcast('offers-changed');
-        log.info('offers', `box offer ${clean && clean.enabled ? `ON (${clean.boxes} boxes, ${clean.peers.length} peers)` : 'off'}`);
+        log.info('offers', `box offer ${clean && clean.enabled ? `ON (${advertisedBoxes(clean.boxes, offerSlots())} boxes, ${clean.peers.length} peers)` : 'off'}`);
       }
       return { ok: true, state: await offerState(cached) };
     });

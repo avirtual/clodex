@@ -2564,7 +2564,7 @@ const toolCache = createToolCache({ whichBin });
     knownSkillNames,
     refreshRemoteToken, suiteRunnerState, applySuiteRunner, suiteClaimStatus, suiteActivity, suiteActivityNow, refreshSuiteActivity, suiteOutput,
     fenceSuiteRunner, suiteRestartJobs: restartSuiteJobs, hostHold,
-    getBoxOffer, boxOfferForced: envBoxOffer !== undefined, readStoredBoxOffer, getOfferFacts, offerDirectory, dialers,
+    getBoxOffer, boxOfferForced: envBoxOffer !== undefined, readStoredBoxOffer, getOfferFacts, offerDirectory, dialers, getSuiteEngine,
     readOfferFacts: () => runtimeProbe.refresh().then(() => getOfferFacts()),
     setRemoteToken: (token) => writeRemoteEnvToken(userDataPath, token),
     hasRemoteToken: () => hasRemoteEnvToken(userDataPath),

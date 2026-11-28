@@ -172,27 +172,39 @@ test('sanitizeWireOffers joins the capacity as bounded counts, dropping bad valu
   assert.deepStrictEqual(sanitizeWireOffers({ own: native, capacity: { cpus: 8 } }), { own: native });
 });
 
-test('offerEntry carries a runner slot total apart from boxes, and none when there is no runner', () => {
+test('offerEntry advertises the runner slot total as its boxes, and the stored boxes with no slots key when there is no runner', () => {
   const facts = { os: 'linux', arch: 'x64', cpus: 4, memMb: 8192, runtime: null };
-  assert.deepStrictEqual(offerEntry(VALID, facts, new Date(2026, 10, 13, 23, 0), { slots: 1 }), {
-    scope: 'discovery', boxes: 2, slots: 1, open: true, kinds: ['container'], facts,
-  });
-  assert.deepStrictEqual(wireEntry(ALWAYS, facts, 'murmur', undefined, { slots: 3 }), {
-    scope: 'discovery', boxes: 1, slots: 3, open: true, kinds: ['container'], facts,
+  const ROWS = [
+    [{ ...ALWAYS, boxes: 3 }, 2, { scope: 'discovery', boxes: 2, slots: 2, open: true, kinds: ['container'], facts }],
+    [{ ...ALWAYS, boxes: 1 }, 4, { scope: 'discovery', boxes: 4, slots: 4, open: true, kinds: ['container'], facts }],
+    [{ ...ALWAYS, boxes: 3 }, undefined, { scope: 'discovery', boxes: 3, open: true, kinds: ['container'], facts }],
+  ];
+  for (const [offer, slots, want] of ROWS) {
+    assert.deepStrictEqual(offerEntry(offer, facts, undefined, { slots }), want, `boxes ${offer.boxes} slots ${slots}`);
+  }
+  assert.deepStrictEqual(wireEntry({ ...ALWAYS, boxes: 3 }, facts, 'murmur', undefined, { slots: 2 }), {
+    scope: 'discovery', boxes: 2, slots: 2, open: true, kinds: ['container'], facts,
   });
   for (const slots of [undefined, null, 0, 5, 1.5, '2']) {
-    assert.ok(!('slots' in offerEntry(ALWAYS, facts, undefined, { slots })), `slots ${slots} is absent`);
+    assert.deepStrictEqual(offerEntry({ ...ALWAYS, boxes: 3 }, facts, undefined, { slots }), {
+      scope: 'discovery', boxes: 3, open: true, kinds: ['container'], facts,
+    }, `slots ${slots} is absent`);
   }
+});
+
+test('a peer offer with boxes 3 beside slots 2 passes validation unchanged', () => {
+  const own = { ...WIRE_OWN, boxes: 3 };
+  assert.deepStrictEqual(sanitizeWireOffers({ own, slots: 2 }), { own: { ...WIRE_OWN, boxes: 3, slots: 2 } });
 });
 
 test('wireOffers sends slots beside own so the base validator accepts the bytes, and sanitizeWireOffers joins it back', () => {
   const facts = { os: 'linux', arch: 'x64', cpus: 4, memMb: 8192, runtime: null };
-  const own = offerEntry(VALID, facts, new Date(2026, 10, 13, 23, 0), { slots: 1 });
+  const own = offerEntry(VALID, facts, new Date(2026, 10, 13, 23, 0), { slots: 2 });
   const bytes = JSON.parse(JSON.stringify({ v: 1, from: 'laptop', ...wireOffers(own) }));
   const base = { scope: 'discovery', boxes: 2, open: true, kinds: ['container'], facts };
-  assert.deepStrictEqual(bytes, { v: 1, from: 'laptop', own: base, slots: 1 });
+  assert.deepStrictEqual(bytes, { v: 1, from: 'laptop', own: base, slots: 2 });
   assert.deepStrictEqual(baseSanitizeWireOffers(bytes), { own: base });
-  assert.deepStrictEqual(sanitizeWireOffers(bytes), { own: { ...base, slots: 1 } });
+  assert.deepStrictEqual(sanitizeWireOffers(bytes), { own: { ...base, slots: 2 } });
   const withCap = wireOffers({ ...WIRE_OWN, slots: 4, facts: { ...WIRE_OWN.facts, runtime: { platforms: ['linux/amd64'], cpus: 8 } } });
   assert.deepStrictEqual(withCap, { own: WIRE_OWN, slots: 4, capacity: { cpus: 8 } });
   assert.deepStrictEqual(baseSanitizeWireOffers(withCap), { own: WIRE_OWN });

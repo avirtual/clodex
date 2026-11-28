@@ -50,7 +50,7 @@ const { envRowView, buildEnvRow } = require('./lib/env-row');
 const { envLockView, applyEnvLock, patchUnlessEnvLocked } = require('./lib/env-lock');
 const { activityView: testActivityView } = require('../suite-activity-view');
 const { createOutputFollower, autoOpenJob, createStreamChoice, streamInfo, streamLabel, otherStream } = require('./lib/testjob-output');
-const { DAY_LETTERS: OFFER_DAY_LETTERS, PEER_NOTE: OFFER_PEER_NOTE, RUN_PEER_NOTE: OFFER_RUN_PEER_NOTE, runIsolationLine: offerRunIsolationLine, runConsentText: offerRunConsentText, offerRunnerFrom, ownFactsLine, peerChoices: offerPeerChoices, peerNameToAdd: offerPeerNameToAdd, selfLabelLine: offerSelfLabelLine, offerFormProblem, offerRecordFromForm, offerStatusText, suiteRunnerRecordFromForm, shareEditor: suiteShareEditor, claimLines: offerClaimLines } = require('./lib/offer-view');
+const { DAY_LETTERS: OFFER_DAY_LETTERS, PEER_NOTE: OFFER_PEER_NOTE, RUN_PEER_NOTE: OFFER_RUN_PEER_NOTE, runIsolationLine: offerRunIsolationLine, runConsentText: offerRunConsentText, offerRunnerFrom, ownFactsLine, peerChoices: offerPeerChoices, peerNameToAdd: offerPeerNameToAdd, selfLabelLine: offerSelfLabelLine, offerFormProblem, RUNNER_BOXES_HINT: OFFER_RUNNER_BOXES_HINT, runnerBoxes: offerRunnerBoxes, boxesToSave: offerBoxesToSave, offerRecordFromForm, offerStatusText, suiteRunnerRecordFromForm, shareEditor: suiteShareEditor, claimLines: offerClaimLines } = require('./lib/offer-view');
 const { accountFromEnv, envWithAccount, accountOptions, loginSeat, abbrevHome, DEFAULT_LABEL: ACCOUNT_DEFAULT, ENV_KEY: ACCOUNT_ENV_KEY } = require('./lib/account-select');
 const { accountRowView, buildAccountRow, buildKeyPrompt, keyFieldVisible, keyTransportRefusal, modelOptions } = require('./lib/account-row');
 const { isToolInstallSession } = require('../tool-doctor');
@@ -6592,6 +6592,7 @@ const prefsSuiteRunnerNoneNote = document.getElementById('prefs-suite-runner-non
 const prefsBoxOfferBlock = document.getElementById('prefs-box-offer-block');
 const prefsBoxOfferEnabled = document.getElementById('prefs-box-offer-enabled');
 const prefsBoxOfferBoxes = document.getElementById('prefs-box-offer-boxes');
+const prefsBoxOfferBoxesHint = document.getElementById('prefs-box-offer-boxes-hint');
 const prefsBoxOfferAvailability = document.getElementById('prefs-box-offer-availability');
 const prefsBoxOfferSchedule = document.getElementById('prefs-box-offer-schedule');
 const prefsBoxOfferScheduleAdd = document.getElementById('prefs-box-offer-schedule-add');
@@ -10146,6 +10147,13 @@ function renderBoxOfferPrefs(st, { keepForm = false } = {}) {
   prefsBoxOfferStatus.textContent = offerStatusText(st);
   syncBoxOfferSchedule();
   for (const el of prefsBoxOfferBlock.querySelectorAll('input, select, button')) el.disabled = st.forced;
+  const runnerBoxes = offerRunnerBoxes(st);
+  if (runnerBoxes !== null) {
+    prefsBoxOfferBoxes.value = String(runnerBoxes);
+    prefsBoxOfferBoxes.disabled = true;
+  }
+  prefsBoxOfferBoxesHint.textContent = runnerBoxes === null ? '' : OFFER_RUNNER_BOXES_HINT;
+  prefsBoxOfferBoxesHint.classList.toggle('hidden', runnerBoxes === null);
   syncTestBoxesUnsaved();
 }
 
@@ -10169,7 +10177,7 @@ async function saveBoxOfferBlock() {
   const form = {
     scope: prefsBoxOfferScope.value,
     enabled: prefsBoxOfferEnabled.checked,
-    boxes: prefsBoxOfferBoxes.value,
+    boxes: offerBoxesToSave(prefsBoxOfferShown, prefsBoxOfferBoxes.value),
     availability: prefsBoxOfferAvailability.value,
     schedule: readBoxOfferSchedule(),
     peers: [...prefsBoxOfferPeers.querySelectorAll('input[data-peer]')].filter((b) => b.checked).map((b) => b.dataset.peer),

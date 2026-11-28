@@ -251,10 +251,10 @@ for (const [label, caps, engine, scope] of RUN_ANNOUNCES) {
   });
 }
 
-test('computeOffers carries the suite runner slot total apart from boxes, and none without a runner', () => {
+test('computeOffers advertises the suite runner slot total as boxes and beside them, and the stored boxes without a runner', () => {
   const build = (getSuiteEngine) => offerPeerCallbacks({
     getBoxOffer: () => offerFor(['murmur'], 2), getOfferFacts: () => DIALER_FACTS, offerDirectory: createOfferDirectory(), getSuiteEngine,
   }).computeOffers('p1', 'murmur', []);
-  assert.deepStrictEqual(build(() => ({ slotTotal: () => 1 })), { ...entry(2, DIALER_FACTS), slots: 1 });
+  assert.deepStrictEqual(build(() => ({ slotTotal: () => 3 })), { ...entry(3, DIALER_FACTS), slots: 3 });
   assert.deepStrictEqual(build(() => null), entry(2, DIALER_FACTS));
 });

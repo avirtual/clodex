@@ -30,6 +30,7 @@ const onlyKeys = (obj, allowed) => Object.keys(obj).every((k) => allowed.include
 const isBoxCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_BOXES;
 const isSlotCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_SLOTS;
 const slotsField = (n) => (isSlotCount(n) ? { slots: n } : {});
+const advertisedBoxes = (boxes, slots) => (isSlotCount(slots) ? slots : boxes);
 
 function engineCustom(getEngine) {
   if (typeof getEngine !== 'function') return null;
@@ -193,7 +194,7 @@ function offerEntry(offer, facts, now, { run = false, slots, custom } = {}) {
   if (!clean || !clean.enabled) return null;
   return {
     scope: clean.scope === RUN && run === true ? RUN : DISCOVERY,
-    boxes: clean.boxes,
+    boxes: advertisedBoxes(clean.boxes, slots),
     ...slotsField(slots),
     ...customField(custom),
     open: scheduleOpen(clean, now instanceof Date ? now : new Date()),
@@ -290,6 +291,7 @@ module.exports = {
   MAX_SLOTS,
   engineSlots,
   engineCustom,
+  advertisedBoxes,
   sanitizeBoxOffer,
   offerFromEnv,
   scheduleOpen,

@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- An offer's boxes figure now equals the runner's slot total on a node that runs a test runner; before, it was a separately typed number that could disagree with the slots beside it.
+
 ## 5.221.0 — 2026-11-28
 
 - Restart: the reply to a restart request no longer starts a turn in an agent that is already busy, and a held ticket that cannot be started is reported once instead of every minute.
