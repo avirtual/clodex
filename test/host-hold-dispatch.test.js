@@ -176,9 +176,14 @@ test('t2496: the sweep does not start a held ticket while holding', async () => 
   f.add();
   f.wait('armed');
   f.start('t1');
+  const parkedAt = f.one('t1').lastActivityAt;
+  f.acks.length = 0;
+  await new Promise((r) => setImmediate(r));
   await f.m._sweepTickets();
   assert.deepStrictEqual(f.creates, []);
+  assert.deepStrictEqual(f.acks, [], 'the sweep does not re-hold it with a fresh held reply');
   assert.strictEqual(f.one('t1').parkedBy, 'restart');
+  assert.strictEqual(f.one('t1').lastActivityAt, parkedAt);
 });
 
 test('t2496: a new manager over the same store (boot) starts the held ticket once', async () => {
