@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.220.0 — 2026-11-28
+
 - Restart: while a restart is waiting for the host to go quiet, new tickets are no longer started on that host; they start when the restart happens or the wait ends. A wait that holds new tickets lasts up to 45 minutes, and after one that ends without a restart the host cannot be held again for the same length of time.
 
 ## 5.219.0 — 2026-11-28
