@@ -1247,7 +1247,7 @@ for (const [label, change] of [
   ['edited', ({ put: p, git: g }) => { p('test/x.test.js', `${EMPTY_TEST}// edited\n`); g('commit', '-aqm', 'edit'); }],
   ['deleted', ({ git: g }) => { g('rm', '-q', 'test/x.test.js'); g('commit', '-qm', 'delete'); }],
 ]) {
-  test(`scope own: an ${label} test/x.test.js selects test/engine-isolation.test.js, which scans every test file`, () => {
+  test(`scope own: a ${label} test/x.test.js selects test/engine-isolation.test.js, which scans every test file`, () => {
     const root = mkRoot();
     try {
       mkBranchRepo(root, {
