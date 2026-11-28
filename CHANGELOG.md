@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- The offer's boxes number is no longer shown: Preferences drops the Boxes field and `clodexctl get offers` drops the BOXES column. A machine's capacity is its test runner's Jobs at once, shown as SLOTS. Anything that parses the offers table by column position must drop one column.
+
 ## 5.223.0 — 2026-11-29
 
 - Browser pane: a seat can watch a page's network for up to two minutes and read how long its repeating requests are held and how they overlap, for diagnosing a page that never reads as idle. A download refused for size now says the cap is fixed and a smaller selection works.

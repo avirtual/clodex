@@ -1081,7 +1081,7 @@ or run) or `run` (see **Run scope**). remote-wiring injects `offerFor`,
   Nothing calls `runGrant` yet; suite-runner.js, suite-client.js and remote.js's
   suite routes never read the offer.
 - **Setting the offer.** Preferences ▸ Test boxes ▸ Offer test boxes (both hosts, `enableTestBoxes`): on/off,
-  box count, availability `always` or `schedule` with up to 8 windows, and a
+  availability `always` or `schedule` with up to 8 windows, and a
   checklist of names: this node's configured peers by label, then the nodes
   that have dialed in (see **Dialers**, labelled "dials this machine, seen 2m
   ago"), then any stored ticked name that is neither, so a restart does not hide
@@ -1099,7 +1099,8 @@ or run) or `run` (see **Run scope**). remote-wiring injects `offerFor`,
   the parenthesis left out when the host's figures match; without them, host
   cores and memory and the runtime platforms. The peers popover's
   `peerOfferLine` and `clodex get offers` show the runtime's figures the same
-  way when a peer sends them. It saves through IPC `offer:set(record, confirm)`, which runs
+  way when a peer sends them. Apply saves the stored record's `boxes`
+  unchanged, or 1 with no stored record (`storedBoxes`). It saves through IPC `offer:set(record, confirm)`, which runs
   `sanitizeBoxOffer` and refuses an invalid record (the stored one is kept),
   refuses an enabled `run` record unless `confirm.peers` names exactly the record's peers
   (`runConfirmed`), and
@@ -1115,11 +1116,12 @@ or run) or `run` (see **Run scope**). remote-wiring injects `offerFor`,
   and `settings:set` drops a `boxOffer` key. A saved change reaches each peer at
   its next hello; there is no extra timer.
 - **Seeing offers.** `clodexctl get offers` reads `GET /api/offers` and prints
-  `SOURCE PEER BOXES SLOTS OPEN OS/ARCH CPUS MEMORY RUNTIME`: this node's own offer as
+  `SOURCE PEER SLOTS CUSTOM OPEN OS/ARCH CPUS MEMORY RUNTIME`: this node's own offer as
   `self`, then one row per directory entry with its provenance (`hello` or
-  `announce`). BOXES is the box offer; SLOTS is how many test jobs the node's
+  `announce`). SLOTS is how many test jobs the node's
   suite runner runs at once, empty for a node with no runner or one too old to
-  send it. The peer ⓘ popover shows one `Boxes` line when the `hello` row
+  send it; the offer's `boxes` figure is not shown (`-o json` keeps it). The
+  peer ⓘ popover shows one offer line, led by the slot count when there is one, when the `hello` row
   for that peer's label carries an offer (`offer:directory`), and none
   otherwise. The popover and Preferences re-read on the `offers-changed` broadcast, sent by `offer:set`
   and by either ingest when the directory listing changed.

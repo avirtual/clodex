@@ -197,6 +197,11 @@ test('a peer offer with boxes 3 beside slots 2 passes validation unchanged', () 
   assert.deepStrictEqual(sanitizeWireOffers({ own, slots: 2 }), { own: { ...WIRE_OWN, boxes: 3, slots: 2 } });
 });
 
+test('a peer offer with boxes 3 and no slots is still accepted, with no slots key', () => {
+  const own = { ...WIRE_OWN, boxes: 3 };
+  assert.deepStrictEqual(sanitizeWireOffers({ own }), { own: { ...WIRE_OWN, boxes: 3 } });
+});
+
 test('wireOffers sends slots beside own so the base validator accepts the bytes, and sanitizeWireOffers joins it back', () => {
   const facts = { os: 'linux', arch: 'x64', cpus: 4, memMb: 8192, runtime: null };
   const own = offerEntry(VALID, facts, new Date(2026, 10, 13, 23, 0), { slots: 2 });

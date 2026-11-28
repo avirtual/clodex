@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const {
-  PEER_NOTE, ownFactsLine, peerOfferLine, peerChoices, peerNameToAdd, selfLabelLine, offerFormProblem, offerRecordFromForm, offerStatusText,
+  PEER_NOTE, ownFactsLine, peerOfferLine, peerChoices, peerNameToAdd, selfLabelLine, offerFormProblem, storedBoxes, offerRecordFromForm, offerStatusText,
   runIsolationLine, runConsentText, offerRunnerFrom, RUN_PEER_NOTE, claimLines,
 } = require('../renderer/lib/offer-view');
 const { sanitizeBoxOffer } = require('../box-offer');
@@ -13,10 +13,12 @@ const MURMUR_ROW = {
   offer: { scope: 'discovery', boxes: 2, open: true, kinds: ['container'], facts: { os: 'linux', arch: 'x64', cpus: 16, memMb: 65536, runtime: { platforms: ['linux/amd64'] } } },
 };
 
-test('the popover line for a peer that offers boxes names count, open state, os/arch and runtime', () => {
-  assert.strictEqual(peerOfferLine([MURMUR_ROW], 'murmur'), '2 boxes · open now · linux/x64 · runtime linux/amd64');
-  const closed = { ...MURMUR_ROW, offer: { ...MURMUR_ROW.offer, boxes: 1, open: false, facts: { ...MURMUR_ROW.offer.facts, runtime: null } } };
-  assert.strictEqual(peerOfferLine([closed], 'murmur'), '1 box · closed now · linux/x64 · no container runtime');
+test('the popover line for a peer names its slot count when it has one, never its boxes figure', () => {
+  assert.strictEqual(peerOfferLine([MURMUR_ROW], 'murmur'), 'open now · linux/x64 · runtime linux/amd64');
+  const slotted = { ...MURMUR_ROW, offer: { ...MURMUR_ROW.offer, boxes: 3, slots: 2 } };
+  assert.strictEqual(peerOfferLine([slotted], 'murmur'), '2 slots · open now · linux/x64 · runtime linux/amd64');
+  const closed = { ...MURMUR_ROW, offer: { ...MURMUR_ROW.offer, boxes: 3, slots: 1, open: false, facts: { ...MURMUR_ROW.offer.facts, runtime: null } } };
+  assert.strictEqual(peerOfferLine([closed], 'murmur'), '1 slot · closed now · linux/x64 · no container runtime');
 });
 
 test('no popover line for a peer without an offer row, or with only an announce row', () => {
@@ -46,7 +48,7 @@ test('the facts line shows the runtime capacity its boxes share, with the host b
     'linux/x64 · linux/amd64 boxes · 16 cores · 64 GB',
   );
   const rich = { ...MURMUR_ROW, offer: { ...MURMUR_ROW.offer, facts: { ...MURMUR_ROW.offer.facts, runtime: { platforms: ['linux/amd64'], cpus: 8, memMb: 21094 } } } };
-  assert.strictEqual(peerOfferLine([rich], 'murmur'), '2 boxes · open now · linux/x64 · linux/amd64 boxes · 8 cores · 21 GB (host: 16 cores, 64 GB)');
+  assert.strictEqual(peerOfferLine([rich], 'murmur'), 'open now · linux/x64 · linux/amd64 boxes · 8 cores · 21 GB (host: 16 cores, 64 GB)');
 });
 
 test('the peer note says the list is not an access control and how a dialing node is named', () => {
@@ -87,14 +89,12 @@ test('a typed name is trimmed and validated, and a duplicate is ignored', () => 
 });
 
 test('the form problem names the cause the sanitiser would refuse', () => {
-  const base = { boxes: '2', availability: 'schedule', peers: [] };
-  for (const bad of ['0', '17', '1.5', '']) {
-    assert.strictEqual(offerFormProblem({ ...base, boxes: bad, schedule: [] }), 'boxes must be a whole number from 1 to 16', bad);
-  }
+  const base = { availability: 'schedule', peers: [] };
+  assert.strictEqual(offerFormProblem({ ...base, boxes: '0', schedule: [] }), null);
   assert.strictEqual(offerFormProblem({ ...base, schedule: [{ days: [], from: '09:00', to: '17:00' }] }), 'a schedule window has no day ticked');
   assert.strictEqual(offerFormProblem({ ...base, schedule: [{ days: [1], from: '', to: '17:00' }] }), 'a schedule window has an empty time');
   assert.strictEqual(offerFormProblem({ ...base, schedule: [{ days: [1], from: '09:00', to: '09:00' }] }), 'a schedule window starts and ends at the same time');
-  assert.strictEqual(offerFormProblem({ boxes: '16', availability: 'always', schedule: [{ days: [] }], peers: Array.from({ length: 33 }, (_, i) => `n${i}`) }), 'more than 32 peers ticked');
+  assert.strictEqual(offerFormProblem({ availability: 'always', schedule: [{ days: [] }], peers: Array.from({ length: 33 }, (_, i) => `n${i}`) }), 'more than 32 peers ticked');
   assert.strictEqual(offerFormProblem({ ...base, schedule: [{ days: [1], from: '22:00', to: '07:00' }] }), null);
 });
 
@@ -177,4 +177,11 @@ test('claimLines gives one status line per claim row', () => {
     'off: runner mode off',
   ]);
   assert.deepStrictEqual(claimLines(null), []);
+});
+
+test('storedBoxes keeps the stored record boxes 3, and is 1 with no stored record or an out-of-range figure', () => {
+  assert.strictEqual(storedBoxes({ stored: { boxes: 3 }, slots: 2 }), 3);
+  assert.strictEqual(storedBoxes({ stored: null, slots: 2 }), 1);
+  assert.strictEqual(storedBoxes(null), 1);
+  assert.strictEqual(storedBoxes({ stored: { boxes: 17 } }), 1);
 });

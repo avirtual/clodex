@@ -3,7 +3,6 @@
 const { NODE_NAME_RE, MAX_PEERS, MAX_BOXES } = require('../../box-offer');
 const DAY_LETTERS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 const PEER_NOTE = 'This list decides which peers are shown this offer. It is not an access control. Nothing runs on this machine because of it yet. A node that dials this machine is named by its own label, which is its hostname unless it set one.';
-const RUNNER_BOXES_HINT = "Set by this machine's test runner: one box per runner slot.";
 const RUN_PEER_NOTE = 'The ticked peers may run test jobs here while the offer is on and open. A node that dials this machine is named by its own label, which is its hostname unless it set one.';
 
 function osArch(facts) {
@@ -51,13 +50,13 @@ function peerOfferLine(rows, peerLabel) {
   if (!Array.isArray(rows) || typeof peerLabel !== 'string' || !peerLabel) return null;
   const row = rows.find((r) => r && r.provenance === 'hello' && r.name === peerLabel && r.offer);
   if (!row) return null;
-  const { boxes, open, facts } = row.offer;
-  const count = `${boxes} box${boxes === 1 ? '' : 'es'}`;
+  const { slots, open, facts } = row.offer;
+  const count = Number.isInteger(slots) ? `${slots} slot${slots === 1 ? '' : 's'} · ` : '';
   const capacity = boxCapacityText(facts);
   const runtime = capacity || (facts && facts.runtime && Array.isArray(facts.runtime.platforms) && facts.runtime.platforms.length
     ? `runtime ${facts.runtime.platforms.join(', ')}`
     : 'no container runtime');
-  return `${count} · ${open ? 'open now' : 'closed now'} · ${osArch(facts)} · ${runtime}`;
+  return `${count}${open ? 'open now' : 'closed now'} · ${osArch(facts)} · ${runtime}`;
 }
 
 function agoText(ms) {
@@ -94,9 +93,7 @@ function selfLabelLine(self) {
   return `This machine's label is ${self}: a node it dials sees it by that name.`;
 }
 
-function offerFormProblem({ boxes, availability, schedule, peers }) {
-  const n = Number(boxes);
-  if (!Number.isInteger(n) || n < 1 || n > MAX_BOXES) return `boxes must be a whole number from 1 to ${MAX_BOXES}`;
+function offerFormProblem({ availability, schedule, peers }) {
   if (availability === 'schedule') {
     for (const w of schedule || []) {
       if (!w.days || !w.days.length) return 'a schedule window has no day ticked';
@@ -132,13 +129,9 @@ function runConsentText(peers, runner) {
   return `${who}\n\n${runIsolationLine(runner)}\n\nAllow?`;
 }
 
-function runnerBoxes(st) {
-  return st && Number.isInteger(st.slots) ? st.slots : null;
-}
-
-function boxesToSave(st, shown) {
-  if (runnerBoxes(st) === null) return shown;
-  return st.stored ? st.stored.boxes : 1;
+function storedBoxes(st) {
+  const n = st && st.stored ? st.stored.boxes : null;
+  return Number.isInteger(n) && n >= 1 && n <= MAX_BOXES ? n : 1;
 }
 
 function offerRecordFromForm({ scope, enabled, boxes, availability, schedule, peers }) {
@@ -253,9 +246,7 @@ module.exports = {
   peerNameToAdd,
   selfLabelLine,
   offerFormProblem,
-  RUNNER_BOXES_HINT,
-  runnerBoxes,
-  boxesToSave,
+  storedBoxes,
   offerRecordFromForm,
   offerStatusText,
   suiteRunnerRecordFromForm,
