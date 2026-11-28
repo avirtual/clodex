@@ -1169,6 +1169,42 @@ test('scope own: a non-.js subject pinned through path.join segments is selected
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+for (const [changed, readers] of [
+  ['docs/architecture.md', ['test/help-corpus.test.js', 'test/help-panel.test.js']],
+  ['docs/recipes/r.md', ['test/help-corpus.test.js', 'test/help-panel.test.js']],
+  ['docs/map/m.md', ['test/help-corpus.test.js', 'test/module-map-fresh.test.js']],
+  ['docs/notes/n.md', ['test/help-corpus.test.js']],
+  ['resources/x/thing.md', []],
+]) {
+  test(`scope own: a changed ${changed} selects the docs corpus tests that read its directory`, () => {
+    const root = mkRoot();
+    try {
+      mkBranchRepo(root, {
+        extraOnMaster: {
+          [changed]: '# one\n',
+          'test/help-corpus.test.js': EMPTY_TEST,
+          'test/help-panel.test.js': EMPTY_TEST,
+          'test/module-map-fresh.test.js': EMPTY_TEST,
+          'test/unrelated.test.js': EMPTY_TEST,
+        },
+        onBranch: ({ put: p, git: g }) => {
+          p(changed, '# two\n');
+          g('commit', '-aqm', 'branch work');
+        },
+      });
+      const r = run(root, '{"scope":"own"}');
+      const rec = stubRecord(root);
+      assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
+      const corpus = ['test/help-corpus.test.js', 'test/help-panel.test.js', 'test/module-map-fresh.test.js'];
+      assert.deepStrictEqual(corpus.filter((t) => rec.argv.includes(t)), readers);
+      assert.ok(!rec.argv.includes('test/unrelated.test.js'));
+      assertDigest(r.digest,
+        `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + readers.length} files: `
+        + `0 changed, ${readers.length} by subject, ${OWN_SCANNERS.length} scanners`);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+}
+
 test('scope own: a subject reached only through a quoted relative path outside require()', () => {
   const root = mkRoot();
   try {

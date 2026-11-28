@@ -1562,7 +1562,7 @@ function mkReboot({ intents = ['reboot'], lastRebootAt = 0, relaunchThrows = fal
   });
   m._injectText = (_s, text) => injected.push(text);
   m._broadcast = (_ch, msg) => broadcasts.push(msg);
-  m.sessions.set('a', { name: 'a', agentType: 'claude', workspaceId: 'ws1' });
+  m.sessions.set('a', { name: 'a', agentType: 'claude', workspaceId: 'ws1', activityState: 'idle' });
   return { m, state, relaunches, injected, broadcasts, parks };
 }
 

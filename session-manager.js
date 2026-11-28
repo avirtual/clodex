@@ -7972,7 +7972,7 @@ function createSessionManager(deps) {
       }
       if (relaunched) {
         const text = `[agent:reboot] reboot queued — restarting once every session and the keyboard are idle${suiteWaitClause(suiteJobs)}; sessions resume on relaunch${this._hostHoldClause()}`;
-        if (session.activityState === 'thinking') this._injectTextPassive(session, text);
+        if (session.activityState !== 'idle') this._injectTextPassive(session, text);
         else this._injectText(session, text, { parkable: true });
       }
     }

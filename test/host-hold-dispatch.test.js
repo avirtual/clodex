@@ -1,6 +1,7 @@
 'use strict';
 
 const { test } = require('node:test');
+const { createEngine } = require('./lib/engine-isolation');
 const assert = require('node:assert');
 const fsReal = require('node:fs');
 const pathReal = require('node:path');
@@ -28,7 +29,7 @@ function mkBoard({ maxHands } = {}) {
   return { home, root, tstore, teamsDir, team, settings };
 }
 
-function mkManager(board) {
+function mkManager(board, extraDeps = {}) {
   const { home, root, teamsDir, team, settings } = board;
   const releases = [];
   let m = null;
@@ -81,6 +82,7 @@ function mkManager(board) {
     setTeamMaxHands: (name, v) => { team.maxHands = v; return team; },
     gitWorktree: require('../git-worktree'),
     hostHold,
+    ...extraDeps,
   };
   const SessionManager = createSessionManager(deps);
   m = new SessionManager();
@@ -113,11 +115,33 @@ function mkManager(board) {
 
 const HELD_ACK = '[agent:task] ticket t1 held until the waiting restart ends (asked by avh-ride-lead) — it starts by itself then';
 
-test('t2496: the manager is built with the hostHold dep, and its forwarded wait events drive the coordinator', () => {
+test('t2499: the engine hands its hostHold to the session manager, and a wait armed through the manager holds the host', () => {
+  const smMod = require('../session-manager');
+  const origSm = smMod.createSessionManager;
+  let smDeps = null;
+  smMod.createSessionManager = (deps) => { smDeps = deps; return origSm(deps); };
+  const tmp = mkTmpRoot('clx-t2499-');
+  let eng;
+  try {
+    eng = createEngine({
+      userDataPath: tmp,
+      log: { info() {}, warn() {}, error() {}, debug() {} },
+      seams: { noSeed: true, registryDir: pathReal.join(tmp, 'clodex-home') },
+    });
+  } finally {
+    smMod.createSessionManager = origSm;
+  }
+  assert.ok(smDeps, 'ENTER: the session manager was constructed');
+  assert.strictEqual(smDeps.hostHold, eng.hostHold);
+  assert.strictEqual(eng.hostHold.active(), false);
+  eng.manager.restartWaitEvent({ phase: 'armed', requesters: ['avh-ride-lead'], armedAt: Date.now(), blockers: [] });
+  assert.strictEqual(eng.hostHold.active(), true);
+  eng.manager.restartWaitEvent({ phase: 'dropped', requesters: ['avh-ride-lead'], armedAt: Date.now(), blockers: [] });
+  try { fsReal.rmSync(tmp, { recursive: true, force: true }); } catch {}
+});
+
+test('t2496: the manager\'s forwarded wait events drive the coordinator', () => {
   const f = mkManager(mkBoard());
-  assert.deepStrictEqual(
-    Object.keys(f.deps).filter((k) => /hold/i.test(k)).map((k) => [k, typeof f.deps[k].held]),
-    [['hostHold', 'function']]);
   f.wait('armed');
   assert.deepStrictEqual(f.hostHold.state(), { phase: 'HOLDING', since: f.hostHold.state().since, freeAt: 0, requesters: ['avh-ride-lead'], counts: {} });
 });
@@ -186,6 +210,28 @@ test('t2496: the sweep does not start a held ticket while holding', async () => 
   assert.strictEqual(f.one('t1').lastActivityAt, parkedAt);
 });
 
+test('t2499: _dropRestartPark: a held ticket that _taskStart refuses after the hold ends is reported once, then left as a plain park', async () => {
+  const board = mkBoard();
+  const f = mkManager(board);
+  f.add();
+  f.wait('armed');
+  f.start('t1');
+  assert.strictEqual(f.one('t1').parkedBy, 'restart', 'ENTER: held');
+  const rows = board.tstore.load(board.root);
+  delete rows.find((x) => x.id === 't1').taskDir;
+  board.tstore.save(board.root, rows);
+  f.injected.length = 0;
+  f.acks.length = 0;
+  f.wait('dropped');
+  assert.deepStrictEqual(f.creates, []);
+  assert.strictEqual(f.injected.length, 1, JSON.stringify(f.injected));
+  assert.match(f.injected[0], /^\[agent:task\] restart hold ended: ticket t1 has no task dir/);
+  assert.deepStrictEqual([f.one('t1').state, f.one('t1').parked, f.one('t1').parkedBy], ['open', true, undefined]);
+  await f.m._sweepTickets();
+  await f.m._sweepTickets();
+  assert.strictEqual(f.injected.length, 1, JSON.stringify(f.injected));
+});
+
 test('t2496: a new manager over the same store (boot) starts the held ticket once', async () => {
   const board = mkBoard();
   const before = mkManager(board);
@@ -228,6 +274,19 @@ test('t2496: the reboot reply (_hostHoldClause) says new ticket work is held, pa
   assert.deepStrictEqual(f.injected, []);
 });
 
+test('t2499: the reboot reply is passive to any requester the waiter counts as busy, not only a thinking one', () => {
+  const f = mkManager(mkBoard());
+  const parks = [];
+  f.m._injectTextPassive = (s, text) => parks.push(text);
+  const asker = f.seat('avh-ride-lead');
+  delete asker.activityState;
+  f.wait('armed');
+  f.m._handleRebootIntent(asker, 'nightly');
+  assert.strictEqual(parks.length, 1, JSON.stringify(f.injected));
+  assert.match(parks[0], /^\[agent:reboot\] reboot queued/);
+  assert.deepStrictEqual(f.injected, []);
+});
+
 test('t2496: inside the cooldown the reboot reply and the who line say not held until HH:MMZ', () => {
   const board = mkBoard();
   board.settings.hostHoldFreeAt = Date.UTC(2099, 0, 1, 15, 42);
@@ -246,4 +305,19 @@ test('t2496: the who line under a held wait says new ticket work held', () => {
   assert.strictEqual(f.m._hostHoldWhoClause(), '; new ticket work held');
   f.wait('dropped');
   assert.strictEqual(f.m._hostHoldWhoClause(), '; new ticket work not held');
+});
+
+test('t2499: the [agent:who] restart-wait line carries the hold clause, held and inside the cooldown', () => {
+  const armedAt = Date.UTC(2099, 0, 1, 14, 5);
+  const st = { requesters: ['avh-ride-lead'], armedAt, at: armedAt, blockers: [] };
+  const held = mkManager(mkBoard(), { restartWaitState: () => st });
+  held.wait('armed');
+  assert.strictEqual(held.m._restartWaitWhoLine(held.seat('avh-ride-lead'), 'x'),
+    'restart waiting since 14:05Z, asked by avh-ride-lead; new ticket work held');
+  const board = mkBoard();
+  board.settings.hostHoldFreeAt = Date.UTC(2099, 0, 1, 15, 42);
+  const cool = mkManager(board, { restartWaitState: () => st });
+  cool.wait('armed');
+  assert.strictEqual(cool.m._restartWaitWhoLine(cool.seat('avh-ride-lead'), 'x'),
+    'restart waiting since 14:05Z, asked by avh-ride-lead; new ticket work not held until 15:42Z');
 });

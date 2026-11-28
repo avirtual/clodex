@@ -3836,12 +3836,24 @@ function createTicketMethods(deps, shared) {
         .sort((a, b) => num(a) - num(b));
       for (const t of queue) {
         const head = t.parkedBy === 'restart' ? 'restart hold ended' : 'cap freed';
-        const reply = (msg) => this._injectText(lead, `[agent:task] ${head}: ${msg}`, { parkable: true });
+        let refused = false;
+        const reply = (msg) => { refused = true; this._injectText(lead, `[agent:task] ${head}: ${msg}`, { parkable: true }); };
         const ack = (msg) => this._taskAck(lead, `[agent:task] ${head}: ${msg}`);
         const { cap } = this._handCap(team);
         if (t.parkedBy === 'cap' && cap != null && this._liveHandCount(team) >= cap) continue;
         this._taskStart(lead, team, { id: t.id, reviewer: null }, reply, ack);
+        if (refused && t.parkedBy === 'restart') this._dropRestartPark(team, t.id);
       }
+    },
+
+    _dropRestartPark(team, id) {
+      const tickets = ticketsStore.load(team.root) || [];
+      const row = tickets.find((x) => x.id === id);
+      if (!row || row.state !== 'open' || row.parkedBy !== 'restart') return;
+      delete row.parkedBy;
+      ticketsStore.save(team.root, tickets);
+      this._reconcileTickets(team);
+      log.info('intent', `restart hold ended: ${id} refused — left as a plain park`);
     },
 
     _holdDispatch(session, team, tickets, ticket, ack, reviewer = null) {

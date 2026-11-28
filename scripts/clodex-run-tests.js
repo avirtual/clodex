@@ -236,6 +236,18 @@ const OWN_SCANNERS = [
   'test/web-dist-fresh.test.js',
 ];
 
+const DOCS_CORPUS_READERS = [
+  ['test/help-corpus.test.js', (dir) => dir === 'docs' || dir.startsWith('docs/')],
+  ['test/help-panel.test.js', (dir) => dir === 'docs' || dir === 'docs/recipes'],
+  ['test/module-map-fresh.test.js', (dir) => dir === 'docs/map'],
+];
+
+function docsCorpusReaders(rel) {
+  if (!/\.md$/.test(rel)) return [];
+  const dir = path.posix.dirname(rel);
+  return DOCS_CORPUS_READERS.filter(([, reads]) => reads(dir)).map(([t]) => t);
+}
+
 const LOCK_BOUND = [
   'cli/test/attach.test.js',
   'cli/test/transport.test.js',
@@ -395,6 +407,13 @@ function selectSet(measure, roots = TEST_ROOTS) {
           || (m.base !== null && (text.includes(`'${m.base}'`) || text.includes(`"${m.base}"`))),
       );
       if (!hit) continue;
+      bySubject.push(t);
+      seen.add(t);
+    }
+  }
+  for (const rel of sources) {
+    for (const t of docsCorpusReaders(rel)) {
+      if (seen.has(t) || !existsIn(measure, t)) continue;
       bySubject.push(t);
       seen.add(t);
     }
