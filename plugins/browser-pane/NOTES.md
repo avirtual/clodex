@@ -407,6 +407,13 @@ map from the requests the learner saw open, so it agrees with `loading:`.
 not counted as loading forever. `fired.lifecycle` keeps the last
 `LIFECYCLE_MAX` (64) events, since `svc.watch` is never detached.
 
+## driver.js — watchNet
+
+The watch's `armIdle` gets a `tap` and an inert learner: it never feeds
+`learnOf`, so with no `svc.watch` attached it learns nothing either. It matches
+`<s>` against origin+path only, so a seat cannot probe a query value by
+substring.
+
 ## child.js — opOperatorOpen
 
 An `open` with `operator: true` has no seat and takes no lease: it opens or
