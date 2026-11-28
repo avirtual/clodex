@@ -456,6 +456,7 @@ function createCtlService({ contextsFile = null, env = process.env, openTranspor
     const verb = flags._[0];
     const rest = flags._.slice(1);
     let token = null;
+    let dialed = null;
     try {
       main.applyOutput(flags, verb);
       printer.format = flags.output === 'yaml' ? 'yaml' : 'json';
@@ -484,6 +485,7 @@ function createCtlService({ contextsFile = null, env = process.env, openTranspor
         }
       }
       const w = await wireFor(flags);
+      dialed = w.ctx;
       token = w.ctx.token || null;
       const handler = {
         info: V.info, get: V.get, describe: V.describe,
@@ -505,6 +507,7 @@ function createCtlService({ contextsFile = null, env = process.env, openTranspor
       // child); drop the warm slot so the next command re-dials rather than
       // inheriting the corpse.
       closeWarm();
+      if (dialed) e = main.tokenlessLocalEngineError(dialed, e);
       buf += `clodexctl: ${e.message}\n`;
       return done(buf, e instanceof CliError ? e.exitCode : EXIT.SERVER, currentName(), token);
     }

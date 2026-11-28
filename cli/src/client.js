@@ -87,6 +87,7 @@ class WireClient {
     const detail = (body && (body.error || body._text)) || `HTTP ${res.status}`;
     const err = new CliError(exitForStatus(res.status), scrub(`${verb} failed: ${detail}`, this._token));
     err.body = body;
+    err.status = res.status;
     throw err;
   }
 
@@ -129,7 +130,9 @@ class WireClient {
         res.on('end', () => {
           let detail = `HTTP ${res.statusCode}`;
           try { const j = JSON.parse(text); if (j && j.error) detail = j.error; } catch { if (text) detail = text; }
-          fail(new CliError(exitForStatus(res.statusCode), scrub(`${verb} failed: ${detail}`, this._token)));
+          const err = new CliError(exitForStatus(res.statusCode), scrub(`${verb} failed: ${detail}`, this._token));
+          err.status = res.statusCode;
+          fail(err);
         });
         return;
       }

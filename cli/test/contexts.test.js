@@ -294,6 +294,29 @@ test('withWire: a 401 on a tokenless local-engine call names the local engine an
   assert.match(stderr, LOCAL_ENGINE_WAY_OUT);
 });
 
+test('tokenlessLocalEngineError: only an unreached engine or a 401 gets the hint, and the error keeps its body', () => {
+  const { tokenlessLocalEngineError } = require('../src/main');
+  const { CliError, EXIT } = require('../src/errors');
+  const ctx = { url: 'http://127.0.0.1:7900', name: '(local engine)' };
+  const coded = (code, message, extra) => Object.assign(new CliError(code, message), extra);
+  const shape = (e) => ({ exitCode: e.exitCode, message: e.message, status: e.status, body: e.body });
+  const HINT = ' — no context is selected, so this call went to the local engine at http://127.0.0.1:7900 with no token; pass --token (or CLODEX_TOKEN), or add the node with `clodexctl create node …`';
+  const rows = [
+    { name: 'unreached', in: coded(EXIT.CONNECT, 'cannot reach the engine: fetch failed'), hinted: true },
+    { name: '401', in: coded(EXIT.AUTH, 'get sessions failed: unauthorized', { status: 401, body: { ok: false, error: 'unauthorized' } }), hinted: true },
+    { name: 'stream drop', in: coded(EXIT.CONNECT, 'event stream closed by the engine'), hinted: false },
+    { name: '403', in: coded(EXIT.AUTH, 'input failed: not the control holder', { status: 403, body: { ok: false, error: 'not the control holder' } }), hinted: false },
+  ];
+  for (const r of rows) {
+    const before = shape(r.in);
+    const out = tokenlessLocalEngineError(ctx, r.in);
+    assert.strictEqual(out, r.in, `${r.name}: the same error is returned`);
+    assert.deepStrictEqual(shape(out), r.hinted ? { ...before, message: before.message + HINT } : before, r.name);
+  }
+  const tokened = coded(EXIT.AUTH, 'get sessions failed: unauthorized', { status: 401 });
+  assert.strictEqual(tokenlessLocalEngineError({ ...ctx, token: 't' }, tokened).message, 'get sessions failed: unauthorized');
+});
+
 test('resolve: --url and --ssh together is rejected, not silently ordered', () => {
   assert.throws(
     () => C.resolve(STORE, { env: {}, flags: { url: 'http://flag', ssh: 'user@box' } }),
