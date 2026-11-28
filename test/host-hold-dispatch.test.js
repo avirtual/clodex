@@ -137,7 +137,6 @@ test('t2499: the engine hands its hostHold to the session manager, and a wait ar
   eng.manager.restartWaitEvent({ phase: 'armed', requesters: ['avh-ride-lead'], armedAt: Date.now(), blockers: [] });
   assert.strictEqual(eng.hostHold.active(), true);
   eng.manager.restartWaitEvent({ phase: 'dropped', requesters: ['avh-ride-lead'], armedAt: Date.now(), blockers: [] });
-  try { fsReal.rmSync(tmp, { recursive: true, force: true }); } catch {}
 });
 
 test('t2496: the manager\'s forwarded wait events drive the coordinator', () => {
@@ -156,6 +155,19 @@ test('t2496: _holdDispatch: task start while holding parks the ticket for the re
   assert.deepStrictEqual([t.parked, t.parkedBy, t.startedAt], [true, 'restart', null]);
   assert.deepStrictEqual(f.creates, []);
   assert.deepStrictEqual(f.acks, [HELD_ACK]);
+});
+
+test('t2508: _holdDispatch clears nudgedAt, as the cap park does', () => {
+  const board = mkBoard();
+  const f = mkManager(board);
+  f.add();
+  const rows = board.tstore.load(board.root);
+  rows.find((x) => x.id === 't1').nudgedAt = 1_700_000_000_000;
+  board.tstore.save(board.root, rows);
+  assert.strictEqual(f.one('t1').nudgedAt, 1_700_000_000_000, 'ENTER: the stamp landed');
+  f.wait('armed');
+  f.start('t1');
+  assert.deepStrictEqual([f.one('t1').parkedBy, f.one('t1').nudgedAt], ['restart', null]);
 });
 
 test('t2496: task add … start while holding replies held, beside the cap reply', () => {

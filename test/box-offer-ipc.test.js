@@ -119,11 +119,12 @@ test('offer:directory lists the own entry and the directory rows', () => {
 });
 
 test('offer:directory own with a runner attached equals the listOffers own for the same inputs', () => {
-  const getSuiteEngine = () => ({ slotTotal: () => 2, boxCustom: () => null });
+  const CUSTOM = { fingerprint: '0123456789ab', label: 'gpu-box' };
+  const getSuiteEngine = () => ({ slotTotal: () => 2, boxCustom: () => CUSTOM });
   const stored = { ...VALID, boxes: 3 };
   const { handlers, offerDirectory } = ipcFixture({ initial: stored, getSuiteEngine });
   const d = handlers.get('offer:directory')({});
-  assert.deepStrictEqual(d.own, { scope: 'discovery', boxes: 2, slots: 2, open: true, kinds: ['container'], facts: FACTS });
+  assert.deepStrictEqual(d.own, { scope: 'discovery', boxes: 2, slots: 2, custom: CUSTOM, open: true, kinds: ['container'], facts: FACTS });
   const listed = offerCallbacks({ getBoxOffer: () => stored, getOfferFacts: () => FACTS, offerDirectory, getSuiteEngine }).listOffers();
   assert.deepStrictEqual(d.own, listed.own);
 });

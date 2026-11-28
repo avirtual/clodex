@@ -110,7 +110,7 @@ export CLODEX_REMOTE_TOKEN=$(openssl rand -hex 16)
 node headless-main.js
 ```
 
-On the node itself `clodexctl` needs no context: with none selected it talks
+On the node itself (with the same `CLODEX_DATA_DIR` exported) `clodexctl` needs no context: with none selected it talks
 to this engine on `127.0.0.1` at the `remotePort` its `ui-settings.json` records (default 7900).
 
 **Not from your Electron dev checkout.** That tree's node-pty is built against

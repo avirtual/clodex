@@ -851,6 +851,21 @@ test('t2492: restartWaitLine splits by audience — the requester sees every blo
     'restart waiting since 14:20Z, asked by avh-ride-lead; waiting on: 3 seats on other teams');
 });
 
+test('t2508: a team name longer than the label limit still owns its job and merge in restartWaitLine', () => {
+  const LONG = 'avh-ride-infrastructure-and-deploy-team';
+  assert.ok(LONG.length > 32, 'ENTER: the name is past TEAM_LABEL_MAX');
+  const { waiter, clock, setSessions, setJobs } = blockerWaiter({ inFlightRuns: () => [`ticket t5 auto-merge queued behind it (team ${LONG})`], runCapMs: 60 * 60_000 });
+  setSessions([
+    { name: 'avh-ride-hand-1', team: LONG, agentType: 'claude', activityState: 'thinking' },
+    { name: 'clodex-hand-12', team: 'clodex', agentType: 'claude', activityState: 'thinking' },
+  ]);
+  setJobs([{ id: 'j9', team: LONG, ticket: 't9', kind: 'verify' }]);
+  waiter.arm({ requester: 'clodex-lead' });
+  clock.advance(2 * 60_000);
+  assert.strictEqual(restartWaitLine(waiter.state(), { viewer: 'avh-ride-hand-2', team: LONG }),
+    `restart waiting since 00:16Z, asked by clodex-lead; waiting on: avh-ride-hand-1 (team ${LONG}, busy 1m), merge t5 (1m), test job t9 verify (1m) and 1 seat on other teams`);
+});
+
 test('t2492: the pending-restart dialog leads with the waiting line', () => {
   const armedAt = Date.UTC(2026, 10, 28, 14, 20);
   assert.strictEqual(pendingDetail([], { armedAt, at: armedAt, requesters: [], blockers: [{ type: 'test job', name: 't9 verify', team: null, since: armedAt }] }),

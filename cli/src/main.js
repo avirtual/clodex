@@ -402,10 +402,11 @@ async function nodeTest(store, args, flags, printer, io) {
 }
 
 function tokenlessLocalEngineError(ctx, e) {
-  if (!(e instanceof CliError) || ctx.name !== '(local engine)' || ctx.token) return e;
-  if (e.exitCode !== EXIT.CONNECT && e.exitCode !== EXIT.AUTH) return e;
-  return new CliError(e.exitCode,
-    `${e.message} — no context is selected, so this call went to the local engine at ${ctx.url} with no token; pass --token (or CLODEX_TOKEN), or add the node with \`clodexctl create node …\``);
+  if (!(e instanceof CliError) || !ctx || ctx.name !== '(local engine)' || ctx.token) return e;
+  const unreached = e.exitCode === EXIT.CONNECT && e.message.startsWith('cannot reach the engine');
+  if (!unreached && !(e.exitCode === EXIT.AUTH && e.status === 401)) return e;
+  e.message = `${e.message} — no context is selected, so this call went to the local engine at ${ctx.url} with no token; pass --token (or CLODEX_TOKEN), or add the node with \`clodexctl create node …\``;
+  return e;
 }
 
 // Shared wire-verb wrapper: resolve → open transport → client → run → close.
@@ -428,4 +429,4 @@ async function withWire(flags, io, fn) {
 // the same lines this dispatcher does. A second copy of the flag table there
 // would drift silently, and the failure mode is invisible: a flag the terminal
 // CLI honours parsed as a positional in the REPL.
-module.exports = { run, TOP_VERBS, SPECIAL_VERBS, PARSE_OPTS, RENAMED_VERBS, RENAMED_SECOND, renamedLine, renamedSecondLine, renamedPointer, findDeletedJsonFlag, applyOutput, OUTPUT_FORMATS, dispatchNode, preflightResourceWord, DELETED_FAMILIES };
+module.exports = { run, TOP_VERBS, SPECIAL_VERBS, PARSE_OPTS, tokenlessLocalEngineError, RENAMED_VERBS, RENAMED_SECOND, renamedLine, renamedSecondLine, renamedPointer, findDeletedJsonFlag, applyOutput, OUTPUT_FORMATS, dispatchNode, preflightResourceWord, DELETED_FAMILIES };

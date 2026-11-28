@@ -242,7 +242,7 @@ test('main.js exports only what another module consumes', () => {
   assert.deepStrictEqual(Object.keys(M).sort(), [
     'DELETED_FAMILIES', 'OUTPUT_FORMATS', 'PARSE_OPTS', 'RENAMED_SECOND', 'RENAMED_VERBS',
     'SPECIAL_VERBS', 'TOP_VERBS', 'applyOutput', 'dispatchNode', 'findDeletedJsonFlag',
-    'preflightResourceWord', 'renamedLine', 'renamedPointer', 'renamedSecondLine', 'run',
+    'preflightResourceWord', 'renamedLine', 'renamedPointer', 'renamedSecondLine', 'run', 'tokenlessLocalEngineError',
   ]);
 });
 

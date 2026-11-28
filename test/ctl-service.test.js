@@ -1311,3 +1311,23 @@ test('t2417: with no local port wired, patch testjobs is refused for every conte
   const b = await svc.run('--ctx here patch testjobs --slots 1');
   assert.deepStrictEqual([b.exitCode, b.output], [2, 'clodexctl: refused: "patch testjobs" runs here only against this node\'s own engine\n']);
 });
+
+test('a tokenless local-engine call that cannot reach the engine prints the clodexctl hint; a named node gets none', async (t) => {
+  const http = require('node:http');
+  const server = http.createServer();
+  await new Promise((res) => server.listen(0, '127.0.0.1', res));
+  const { port } = server.address();
+  await new Promise((res) => server.close(res));
+  const file = tmpCtxFile();
+  fs.writeFileSync(path.join(path.dirname(file), 'ui-settings.json'), JSON.stringify({ remotePort: port }));
+  const svc = createCtlService({ contextsFile: file, env: { CLODEX_DATA_DIR: path.dirname(file) } });
+  t.after(() => svc.dispose());
+  const b = await svc.run('get sessions');
+  assert.deepStrictEqual([b.exitCode, b.output.replace(/fetch failed.*? —/, 'fetch failed —')], [3,
+    `clodexctl: cannot reach the engine: fetch failed — no context is selected, so this call went to the local engine at http://127.0.0.1:${port} with no token; pass --token (or CLODEX_TOKEN), or add the node with \`clodexctl create node …\`\n`]);
+  await svc.run(`create node there --url http://127.0.0.1:${port}`);
+  const named = await svc.run('get sessions');
+  assert.strictEqual(named.exitCode, 3, named.output);
+  assert.match(named.output, /^clodexctl: cannot reach the engine/);
+  assert.doesNotMatch(named.output, /no context is selected/);
+});

@@ -3867,6 +3867,7 @@ function createTicketMethods(deps, shared) {
       delete ticket.parkedCap;
       if (reviewer) ticket.reviewerTemplate = reviewer;
       ticket.lastActivityAt = now;
+      ticket.nudgedAt = null;
       ticketsStore.save(team.root, tickets);
       this._reconcileTickets(team);
       const asker = this._hostHoldAsker();

@@ -1205,6 +1205,29 @@ for (const [changed, readers] of [
   });
 }
 
+test('scope own: a deleted docs/x.md still selects the docs corpus tests that read its directory', () => {
+  const root = mkRoot();
+  try {
+    mkBranchRepo(root, {
+      extraOnMaster: {
+        'docs/x.md': '# one\n',
+        'test/help-corpus.test.js': EMPTY_TEST,
+        'test/help-panel.test.js': EMPTY_TEST,
+        'test/module-map-fresh.test.js': EMPTY_TEST,
+      },
+      onBranch: ({ git: g }) => { g('rm', '-q', 'docs/x.md'); g('commit', '-qm', 'delete'); },
+    });
+    const r = run(root, '{"scope":"own"}');
+    const rec = stubRecord(root);
+    assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
+    const corpus = ['test/help-corpus.test.js', 'test/help-panel.test.js', 'test/module-map-fresh.test.js'];
+    assert.deepStrictEqual(corpus.filter((t) => rec.argv.includes(t)), ['test/help-corpus.test.js', 'test/help-panel.test.js']);
+    assertDigest(r.digest,
+      `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 2} files: `
+      + `0 changed, 2 by subject, ${OWN_SCANNERS.length} scanners`);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 for (const [tree, changed, reader] of [
   ['test/', 'test/x.test.js', 'test/engine-isolation.test.js'],
   ['test/ and cli/test *.test.mjs, *.test.cjs', 'cli/test/x.test.mjs', 'test/clodex-run-tests-bin.test.js'],
