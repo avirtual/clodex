@@ -119,7 +119,7 @@ function currentBlockers({ sessions, teamOf, runs, jobs, typing }) {
     const text = String(r);
     const merge = /auto-merge/.test(text) ? /^ticket (\S+)[\s\S]*?(?:\(team ([^)]+)\))?$/.exec(text) : null;
     if (merge) {
-      out.push({ key: `merge:${merge[1]}`, type: 'merge', name: label(merge[1]), team: label(merge[2]) || null });
+      out.push({ key: `merge:${merge[1]}`, type: 'merge', name: label(merge[1]), team: merge[2] || null });
       continue;
     }
     const name = plainLabel(text.split(' (')[0], 80);
@@ -130,7 +130,7 @@ function currentBlockers({ sessions, teamOf, runs, jobs, typing }) {
     if (!j) continue;
     const what = [label(j.ticket), label(j.kind)].filter(Boolean).join(' ') || (j.id != null ? label(j.id) : 'unnamed');
     const name = j.runner != null ? `${what} on ${label(j.runner)}` : what;
-    out.push({ key: `job:${j.id != null ? j.id : name}`, type: 'test job', name, team: j.team ? label(j.team) : null });
+    out.push({ key: `job:${j.id != null ? j.id : name}`, type: 'test job', name, team: j.team || null });
   }
   if (typing) out.push({ key: 'typing', type: 'operator typing', name: 'operator', team: null });
   return out;
