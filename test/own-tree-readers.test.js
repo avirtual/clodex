@@ -1,0 +1,110 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const REPO = path.join(__dirname, '..');
+const { OWN_SCANNERS, OWN_TREE_READERS } = require('../scripts/clodex-run-tests');
+
+const SCAN = /readdirSync|readdir\(|opendirSync|ls-files|globSync|\bglob\(|ls-tree/;
+const IDENT = /[A-Za-z_$][\w$]*/g;
+const STRINGS = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
+const EXEMPT = new Map();
+
+function treeScanSite(text) {
+  const lines = text.split('\n');
+  const decls = new Map();
+  lines.forEach((l, i) => {
+    for (const m of l.matchAll(/\b([A-Za-z_$][\w$]*)\s*=(?![=>])\s*([^,;]+)/g)) {
+      if (!decls.has(m[1])) decls.set(m[1], []);
+      decls.get(m[1]).push({ i, rhs: m[2] });
+    }
+  });
+  const anchored = (src, at, depth, skip = new Set()) => {
+    if (src.includes('__dirname')) return true;
+    if (depth > 6) return false;
+    const bare = src.replace(STRINGS, '""');
+    const arrow = new Set([...bare.matchAll(/\(([^()]*)\)\s*=>|([A-Za-z_$][\w$]*)\s*=>/g)]
+      .flatMap((a) => (a[1] ?? a[2]).match(IDENT) || []));
+    for (const { 0: id, index } of bare.matchAll(IDENT)) {
+      if (arrow.has(id) || bare[index - 1] === '.' || skip.has(id)) continue;
+      const before = (decls.get(id) || []).filter((d) => d.i <= at);
+      const d = before[before.length - 1];
+      if (d && d.rhs !== src && anchored(d.rhs, d.i, depth + 1, skip)) return true;
+    }
+    return false;
+  };
+  const fns = new Map();
+  lines.forEach((l, i) => {
+    const m = /^(\s*)(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)/.exec(l)
+      || /^(\s*)(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\s*)?\(([^)]*)\)\s*(?:=>)?\s*\{/.exec(l);
+    if (!m) return;
+    let end = i + 1;
+    while (end < lines.length && !lines[end].startsWith(`${m[1]}}`)) end++;
+    if (!SCAN.test(lines.slice(i + 1, end).join('\n'))) return;
+    const params = new Set([...m[3].matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)/g)].map((p) => p[1]));
+    fns.set(m[2], { i, end, params, byDefault: anchored(m[3], i, 0) });
+  });
+  const paramsAt = (i) => new Set([...fns.values()].filter((f) => i > f.i && i < f.end).flatMap((f) => [...f.params]));
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^\s*(\/\/|\*)/.test(l)) continue;
+    if (SCAN.test(l) && anchored(l, i, 0, paramsAt(i))) return i + 1;
+    for (const [name, f] of fns) {
+      const call = new RegExp(`(^|[^\\w$.])${name.replace(/\$/g, '\\$')}\\(`);
+      if (i === f.i || !call.test(l)) continue;
+      if (f.byDefault || anchored(l.slice(l.search(call)), i, 0)) return i + 1;
+    }
+  }
+  return null;
+}
+
+function testFiles(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) return e.name === 'fixtures' || e.name === 'node_modules' ? [] : testFiles(full);
+    return e.name.endsWith('.test.js') ? [full] : [];
+  });
+}
+
+const scanners = () => testFiles(path.join(REPO, 'test'))
+  .filter((f) => treeScanSite(fs.readFileSync(f, 'utf8')) !== null)
+  .map((f) => path.relative(REPO, f).split(path.sep).join('/'))
+  .sort();
+
+for (const [snippet, line] of [
+  ["const DIR = path.join(__dirname, '..', 'plugins');\nfor (const e of fs.readdirSync(DIR)) {}", 2],
+  ["const LIB = path.join(__dirname, '..', 'resources');\nconst KITS = path.join(LIB, 'kits');\nfs.readdirSync(KITS);", 3],
+  ["const ROOT = path.join(__dirname, '..');\nfunction walk(dir = ROOT) {\n  return fs.readdirSync(dir);\n}\nwalk();", 5],
+  ["test('t', () => {\n  const walk = (dir) => {\n    fs.readdirSync(dir);\n  };\n  walk(path.join(__dirname, '..', 'plugins'));\n});", 5],
+  ["const REPO = path.join(__dirname, '..');\nconst out = execFileSync('git', ['ls-files', '*.js'], { cwd: REPO });", 2],
+  ["const out = execFileSync('git', ['ls-files', '*.js'], { cwd: REPO });\nconst REPO = path.join(__dirname, '..');", null],
+  ["const dir = mkTmpRoot('x-');\nfs.readdirSync(dir);", null],
+  ["const child = path.join(__dirname, 'c');\nconst dir = fs.realpathSync(mkTmpRoot('bp-child-'));\nfs.readdirSync(dir);", null],
+  ["const f = path.join(__dirname, 'x');\nconst files = fs.readdirSync(tmp).filter((f) => f.endsWith('.json'));", null],
+  ["// fs.readdirSync(path.join(__dirname, '..'))\nfs.readdirSync(tmp);", null],
+]) {
+  test(`treeScanSite: ${JSON.stringify(snippet.slice(0, 60))} → ${line}`, () => {
+    assert.strictEqual(treeScanSite(snippet), line);
+  });
+}
+
+test('every test file that scans a repo tree is in OWN_TREE_READERS or OWN_SCANNERS', () => {
+  const found = scanners();
+  for (const t of ['test/engine-isolation.test.js', 'test/clodex-run-tests-bin.test.js', 'test/plugin-scope.test.js',
+    'test/team-kits.test.js', 'test/own-tree-readers.test.js']) {
+    assert.ok(found.includes(t), `ENTER: the scan must find ${t} — got ${found.length} files`);
+  }
+  const listed = new Set([...OWN_SCANNERS, ...OWN_TREE_READERS.flatMap(([, , tests]) => tests), ...EXEMPT.keys()]);
+  assert.deepStrictEqual(found.filter((f) => !listed.has(f)), [],
+    'a test that scans a repo tree must be listed under that tree in OWN_TREE_READERS, or an own run misses it');
+});
+
+test('OWN_TREE_READERS names files that exist and none that OWN_SCANNERS already runs', () => {
+  const tests = OWN_TREE_READERS.flatMap(([, , t]) => t);
+  assert.ok(tests.length > 30, `ENTER: the table read ${tests.length} entries`);
+  assert.deepStrictEqual(tests.filter((t) => !fs.existsSync(path.join(REPO, t))), []);
+  assert.deepStrictEqual(tests.filter((t) => OWN_SCANNERS.includes(t)), []);
+});
