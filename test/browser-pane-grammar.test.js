@@ -131,7 +131,7 @@ const ROWS = [
   ['[agent:browser wait --idle --ms=2000]', { sub: 'wait', service: null, ms: 2000, forText: null }],
   ['[agent:browser wait --idle]', { sub: 'wait', service: null, ms: null, forText: null }],
   ['[agent:browser wait --ms=0]', { error: '--ms must be an integer ≥ 1' }],
-  ['[agent:browser wait --timeout=5]', { error: 'unknown flag --timeout for wait — valid: --ms --for --idle' }],
+  ['[agent:browser wait --timeout=5]', { error: 'unknown flag --timeout for wait — valid: --ms --for --idle --net' }],
   ['[agent:browser read --text --links]', { error: '--text and --links cannot be combined' }],
   ['[agent:browser read --page=0]', { error: '--page must be an integer ≥ 1' }],
   ['[agent:browser read --page]', { error: '--page needs a value, e.g. --page=…' }],

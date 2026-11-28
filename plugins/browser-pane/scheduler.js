@@ -72,6 +72,7 @@ const LEASE_MS = 5 * 60 * 1000;
 const IN_PLACE_LINES = 2;
 const FEED_PAGES = 8;
 const WAIT_DEFAULT_MS = 15000;
+const NET_WATCH_DEFAULT_MS = 30000;
 const WAIT_MAX_MS = 120000;
 const HELD_WAIT_MAX_MS = 1800000;
 const DOWNLOAD_OP_MS = 450000;
@@ -434,6 +435,11 @@ function createScheduler({
       await new Promise((res) => { timers.setTimeout(res, ms); });
       return replies.reply(replies.TEXT.waited(service, ms));
     }
+    if (cmd.net != null) {
+      const ms = Math.min(WAIT_MAX_MS, cmd.ms == null ? NET_WATCH_DEFAULT_MS : cmd.ms);
+      const r = await client.request('idle', { ms, net: cmd.net }, { service, seat: handle.name, timeoutMs: ms + 10000 });
+      return replies.netReply(service, r, cmd.net);
+    }
     const ms = Math.min(WAIT_MAX_MS, cmd.ms == null ? WAIT_DEFAULT_MS : cmd.ms);
     const r = await client.request('idle', { ms, forText: cmd.forText }, { service, seat: handle.name, timeoutMs: ms + 10000 });
     return replies.waitReply(service, r, cmd.forText);
@@ -517,7 +523,7 @@ function createScheduler({
     const job = s.queue.shift();
     s.inflight = job;
     let p;
-    if (s.state === 'held' && job.cmd.sub === 'wait') {
+    if (s.state === 'held' && job.cmd.sub === 'wait' && job.cmd.net == null) {
       s.inflight = null;
       addWaiter(job.handle, service, job.cmd);
       pump(service);
@@ -631,7 +637,7 @@ function createScheduler({
       handle.inject(replies.errorReply(replies.TEXT.readFirst(service)));
       return;
     }
-    if (cmd.sub === 'wait' && s.state === 'held') { addWaiter(handle, service, cmd); return; }
+    if (cmd.sub === 'wait' && cmd.net == null && s.state === 'held') { addWaiter(handle, service, cmd); return; }
     s.queue.push({ handle, cmd });
     pump(service);
   }

@@ -1553,6 +1553,7 @@ function run(electron, ctx) {
   async function opIdle(name, args) {
     const svc = need(name);
     const ms = Math.max(1, Number(args.ms) || 15000);
+    if (args.net != null) return driver.watchNet(svc.wc, { ms, match: String(args.net) });
     if (args.forText) {
       const t = Date.now();
       const want = JSON.stringify(String(args.forText));

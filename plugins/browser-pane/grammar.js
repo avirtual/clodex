@@ -11,6 +11,7 @@ const KEY_NAMES = ['Enter', 'Tab', 'Escape', 'Backspace', 'Delete', 'ArrowUp', '
 const SCROLL_DIRS = ['down', 'up', 'top', 'bottom'];
 const SCROLL_PAGES_MAX = 20;
 const WAIT_MS_MAX = 1800000;
+const NET_MS_MAX = 120000;
 const N_MAX = 1000000;
 const URL_MAX = 4096;
 const MAX_MIN = 500;
@@ -30,7 +31,7 @@ const FLAGS = {
   download: { to: 'value', as: 'value' },
   screenshot: { numbers: 'bool', attach: 'bool', 'path-only': 'bool' },
   inspect: { text: 'value' },
-  wait: { ms: 'value', for: 'value', idle: 'bool' },
+  wait: { ms: 'value', for: 'value', idle: 'bool', net: 'value' },
   services: {},
   release: {},
   close: {},
@@ -259,7 +260,7 @@ function toCommand(intent) {
   }
   if (sub === 'note') return noteCommand(toks, String((intent && intent.body) || '').trim());
   if (sub !== 'click' && sub !== 'inspect') {
-    const at = qt.findIndex((x, i) => i > 0 && !x.q && /^--(for|filter|as|to)=./.test(x.t) && FLAGS[sub] && FLAGS[sub][x.t.slice(2, x.t.indexOf('='))] === 'value' && qt[i + 1] && !qt[i + 1].t.startsWith('--') && !/^\d+$/.test(qt[i + 1].t));
+    const at = qt.findIndex((x, i) => i > 0 && !x.q && /^--(for|filter|as|to|net)=./.test(x.t) && FLAGS[sub] && FLAGS[sub][x.t.slice(2, x.t.indexOf('='))] === 'value' && qt[i + 1] && !qt[i + 1].t.startsWith('--') && !/^\d+$/.test(qt[i + 1].t));
     if (at > 0) {
       const prev = qt[at].t;
       const bad = qt[at + 1].t;
@@ -320,6 +321,11 @@ function toCommand(intent) {
   if (sub === 'wait') {
     const service = serviceArg(sub, positional, false);
     if (flags.for === '') throw new Error('--for needs a value, e.g. --for="Showing 1"');
+    if (flags.net != null) {
+      if (!flags.net.trim()) throw new Error('--net needs part of the request path, e.g. --net=channel');
+      if (flags.for != null || flags.idle) throw new Error('--net watches the network and cannot be combined with --for or --idle');
+      return { sub, service, ms: flags.ms == null ? null : Math.min(NET_MS_MAX, intArg('ms', flags.ms, 1)), net: flags.net };
+    }
     return {
       sub,
       service,

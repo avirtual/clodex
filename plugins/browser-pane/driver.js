@@ -11,6 +11,10 @@ const CHAIN_HELD_MS = 1000;
 const CHAIN_GAP_MS = 250;
 const CHAIN_RUN = 2;
 const OPEN_MAX = 256;
+const NET_WATCH_MS = 30000;
+const NET_WATCH_MAX_MS = 120000;
+const NET_ROWS_MAX = 200;
+const NET_STEP_MS = 250;
 
 const pathOf = (u) => { try { const x = new URL(u); return x.origin + x.pathname; } catch { return String(u).split(/[?#]/)[0]; } };
 const hostOf = (u) => { try { return new URL(u).host; } catch { return ''; } };
@@ -24,7 +28,7 @@ function learnOf(wc) {
   const last = new Map();
   const bg = new Set();
   s = {
-    open, bg,
+    open, last, bg,
     sent(id, v) {
       if (open.has(id)) return;
       open.set(id, v);
@@ -73,15 +77,17 @@ async function emulateFocus(wc) {
   await dbg.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
 }
 
-async function armIdle(wc, { network = true, now = Date.now, sleepFn = sleep, worldId, seed = false } = {}) {
+async function armIdle(wc, { network = true, now = Date.now, sleepFn = sleep, worldId, seed = false, tap = null } = {}) {
   const dbg = attachCdp(wc);
   await dbg.sendCommand('Page.enable');
   await dbg.sendCommand('Page.setLifecycleEventsEnabled', { enabled: true });
   if (network) await dbg.sendCommand('Network.enable');
   const fired = { lifecycle: [], didStopLoading: false, inPage: false, requests: 0 };
-  const learn = learnOf(wc);
+  const shared = learnOf(wc);
+  const learn = tap ? { bg: shared.bg, sent() {}, ended() {}, reset() {} } : shared;
   const isBg = (k) => learn.bg.has(k);
-  const inflight = new Map(seed ? [...learn.open].map(([id, v]) => [id, { ...v }]) : []);
+  const inflight = new Map(seed ? [...shared.open].map(([id, v]) => [id, { ...v }]) : []);
+  if (tap) for (const [id, v] of inflight) tap('open', id, v);
   const done = [];
   let lastNet = now();
   const onMsg = (_e, method, params) => {
@@ -93,12 +99,14 @@ async function armIdle(wc, { network = true, now = Date.now, sleepFn = sleep, wo
       const v = { url: params.request.url, method: params.request.method, at: now() };
       learn.sent(params.requestId, { ...v });
       inflight.set(params.requestId, v);
+      if (tap) tap('sent', params.requestId, v);
       fired.requests++;
       if (!isBg(keyOf(v))) lastNet = now();
     } else if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') {
       learn.ended(params.requestId, now());
       const v = inflight.get(params.requestId);
       if (v) { done.push({ path: pathOf(v.url), method: v.method, at: now(), ms: now() - v.at }); if (done.length > DONE_MAX) done.shift(); }
+      if (v && tap) tap('ended', params.requestId, v, now());
       if (inflight.delete(params.requestId) && !isBg(keyOf(v))) lastNet = now();
     }
   };
@@ -177,6 +185,60 @@ async function armIdle(wc, { network = true, now = Date.now, sleepFn = sleep, wo
 
 async function waitIdle(wc, opts = {}) {
   return (await armIdle(wc, { ...opts, seed: true })).wait(opts);
+}
+
+const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const spread = (xs) => xs.length ? { min: Math.min(...xs), median: median(xs), max: Math.max(...xs) } : null;
+
+function netSummary(rows) {
+  const by = new Map();
+  for (const r of rows) { if (!by.has(r.key)) by.set(r.key, []); by.get(r.key).push(r); }
+  return [...by].map(([key, rs]) => {
+    const held = rs.filter((r) => r.end != null).map((r) => r.end - r.start);
+    const gaps = [];
+    for (let i = 0; i + 1 < rs.length; i++) if (rs[i].end != null) gaps.push(rs[i + 1].start - rs[i].end);
+    const ev = [];
+    for (const r of rs) ev.push([r.start, 1], [r.end == null ? Infinity : r.end, -1]);
+    ev.sort((a, b) => (a[0] === b[0] ? a[1] - b[1] : a[0] - b[0]));
+    let cur = 0;
+    let most = 0;
+    for (const [, d] of ev) { cur += d; most = Math.max(most, cur); }
+    return { key, n: rs.length, held: spread(held), gap: spread(gaps), most };
+  });
+}
+
+async function watchNet(wc, { ms = NET_WATCH_MS, match = '', now = Date.now, sleepFn = sleep } = {}) {
+  const span = Math.min(NET_WATCH_MAX_MS, Math.max(1, Number(ms) || NET_WATCH_MS));
+  const want = String(match);
+  const rows = new Map();
+  const ids = new Set();
+  let more = 0;
+  const add = (id, v, before) => {
+    if (ids.has(id)) return;
+    ids.add(id);
+    if (!pathOf(v.url).includes(want)) return;
+    if (rows.size >= NET_ROWS_MAX) { more++; return; }
+    rows.set(id, { key: keyOf(v), method: v.method, path: pathOf(v.url), start: v.at, end: null, before });
+  };
+  const tap = (kind, id, v, at) => {
+    if (kind !== 'ended') return add(id, v, kind === 'open');
+    const r = rows.get(id);
+    if (r && r.end == null) r.end = at;
+  };
+  const t0 = now();
+  const w = await armIdle(wc, { now, sleepFn, seed: true, tap });
+  try {
+    while (now() - t0 < span && !wc.isDestroyed()) await sleepFn(Math.min(NET_STEP_MS, span - (now() - t0)));
+  } finally {
+    w.detach();
+  }
+  const t1 = now();
+  const list = [...rows.values()].sort((a, b) => a.start - b.start);
+  return {
+    ms: t1 - t0, seen: ids.size, more,
+    rows: list.map((r) => ({ method: r.method, path: r.path, start: r.start - t0, end: r.end == null ? null : r.end - t0, ...(r.before ? { before: true } : {}) })),
+    keys: netSummary(list),
+  };
 }
 
 let synth = false;
@@ -291,6 +353,6 @@ async function pinSessionCookies(ses, days = 30) {
 }
 
 module.exports = {
-  withTimeout, attachCdp, emulateFocus, armIdle, waitIdle, act, pinSessionCookies, sleep, SCRIPT_TIMEOUT_MS, LIFECYCLE_MAX, STREAM_MS,
+  withTimeout, attachCdp, emulateFocus, armIdle, waitIdle, watchNet, learnOf, NET_WATCH_MS, NET_WATCH_MAX_MS, NET_ROWS_MAX, act, pinSessionCookies, sleep, SCRIPT_TIMEOUT_MS, LIFECYCLE_MAX, STREAM_MS,
   S, installFilters, quietGate, click, typeText, pressKey, KEYS,
 };

@@ -436,3 +436,99 @@ test('driver armIdle: a body that is itself the only ticker (attribute every 100
   assert.strictEqual(r.ticker, 'body');
   assert.ok(!('ignored' in r));
 });
+
+const CHANNEL = 'https://chat.example.com/webchannel/channel?token=secret&zx=abc';
+const R = require('../plugins/browser-pane/replies');
+
+function hold(clk, f, id, url, fromMs, toMs, t0 = clk.t) {
+  if (fromMs != null) clk.at(t0 + fromMs, () => f.sent(id, url, 'XHR', 'POST'));
+  if (toMs != null) clk.at(t0 + toMs, () => f.finished(id));
+}
+
+const learnSnap = (wc) => { const s = driver.learnOf(wc); return { open: [...s.open], last: [...s.last], bg: [...s.bg] }; };
+
+test('driver watchNet: three same-key requests held 10.0 s with 0.5 s gaps give exactly those figures, and no query string reaches the reply', async () => {
+  const clk = timeline();
+  const f = fakeWc();
+  hold(clk, f, 'a', CHANNEL, 1000, 11000);
+  hold(clk, f, 'b', CHANNEL, 11500, 21500);
+  hold(clk, f, 'c', CHANNEL, 22000, 32000);
+  hold(clk, f, 'x', 'https://chat.example.com/static/app.js?v=9', 2000, 2100);
+  const r = await driver.watchNet(f.wc, { ms: 40000, match: 'channel', now: clk.now, sleepFn: clk.sleepFn });
+  const P = 'https://chat.example.com/webchannel/channel';
+  assert.deepStrictEqual(r, {
+    ms: 40000, seen: 4, more: 0,
+    rows: [
+      { method: 'POST', path: P, start: 1000, end: 11000 },
+      { method: 'POST', path: P, start: 11500, end: 21500 },
+      { method: 'POST', path: P, start: 22000, end: 32000 },
+    ],
+    keys: [{ key: `POST ${P}`, n: 3, held: { min: 10000, median: 10000, max: 10000 }, gap: { min: 500, median: 500, max: 500 }, most: 1 }],
+  });
+  const text = R.netReply('chat', r, 'channel');
+  assert.strictEqual(text, [
+    '[agent:browser] chat watched the network 40.0s: 3 requests matching "channel" of 4 seen (start s from watch begin, held s)',
+    `  +1.0 POST ${P} held 10.0`,
+    `  +11.5 POST ${P} held 10.0`,
+    `  +22.0 POST ${P} held 10.0`,
+    `  POST ${P}: 3 seen · held min 10.0 / median 10.0 / max 10.0 s · gap min 0.5 / median 0.5 / max 0.5 s · most open at once 1`,
+  ].join('\n'));
+  assert.ok(!text.includes('secret') && !text.includes('zx'), text);
+});
+
+test('driver watchNet: two overlapping requests give a negative gap and most open at once 2', async () => {
+  const clk = timeline();
+  const f = fakeWc();
+  hold(clk, f, 'a', CHANNEL, 1000, 11000);
+  hold(clk, f, 'b', CHANNEL, 6000, 16000);
+  const r = await driver.watchNet(f.wc, { ms: 30000, match: 'channel', now: clk.now, sleepFn: clk.sleepFn });
+  assert.deepStrictEqual(r.keys.map((k) => [k.n, k.gap, k.most]), [[2, { min: -5000, median: -5000, max: -5000 }, 2]]);
+  assert.match(R.netReply('chat', r, 'channel'), /gap min -5\.0 \/ median -5\.0 \/ max -5\.0 s · most open at once 2$/);
+});
+
+test('driver watchNet: a request open before the watch is listed open at start with its age, one still open at the end says open at end', async () => {
+  const clk = timeline();
+  const f = fakeWc();
+  const watch = await driver.armIdle(f.wc, { now: clk.now });
+  f.sent('pre', CHANNEL, 'XHR', 'POST');
+  clk.advance(4100);
+  hold(clk, f, 'pre', CHANNEL, null, 11100);
+  hold(clk, f, 'b', CHANNEL, 11600, 26600);
+  hold(clk, f, 'c', CHANNEL, 27100, null);
+  for (let i = 0; i < 38; i++) hold(clk, f, `o${i}`, 'https://signaler-pa.example.com/other', 100 + i, 200 + i);
+  const r = await driver.watchNet(f.wc, { ms: 60000, match: 'channel', now: clk.now, sleepFn: clk.sleepFn });
+  watch.detach();
+  const P = 'https://chat.example.com/webchannel/channel';
+  assert.strictEqual(R.netReply('drive', r, 'channel'), [
+    '[agent:browser] drive watched the network 60.0s: 3 requests matching "channel" of 41 seen (start s from watch begin, held s)',
+    `  -4.1 POST ${P} open at start (age 4.1 s), held 15.2`,
+    `  +11.6 POST ${P} held 15.0`,
+    `  +27.1 POST ${P} open at end`,
+    `  POST ${P}: 3 seen · held min 15.0 / median 15.1 / max 15.2 s · gap min 0.5 / median 0.5 / max 0.5 s · most open at once 1`,
+  ].join('\n'));
+});
+
+test('driver watchNet: no matching request is one line naming how many requests were seen', async () => {
+  const clk = timeline();
+  const f = fakeWc();
+  hold(clk, f, 'x', 'https://chat.example.com/static/app.js', 2000, 2100);
+  const r = await driver.watchNet(f.wc, { match: 'channel', now: clk.now, sleepFn: clk.sleepFn });
+  assert.strictEqual(R.netReply('chat', r, 'channel'), '[agent:browser] chat watched the network 30.0s: no request matching "channel" started or ended in the window (1 request seen in total)');
+});
+
+test('driver watchNet: the watch never changes what the idle rule learns, with or without a standing watch', async () => {
+  const run = async (standing, watching) => {
+    const clk = timeline();
+    const f = fakeWc();
+    const watch = standing ? await driver.armIdle(f.wc, { now: clk.now }) : null;
+    channels(clk, f, { url: SIGNALER, n: 3, holdMs: 4000, gapMs: 20, staggerMs: 800 });
+    if (watching) await driver.watchNet(f.wc, { ms: 20000, match: 'channel', now: clk.now, sleepFn: clk.sleepFn });
+    else clk.advance(20000);
+    if (watch) watch.detach();
+    return learnSnap(f.wc);
+  };
+  const base = await run(true, false);
+  assert.ok(base.bg.length === 1 && base.last.length === 1, JSON.stringify(base.bg));
+  assert.deepStrictEqual(await run(true, true), base);
+  assert.deepStrictEqual(await run(false, true), await run(false, false));
+});
