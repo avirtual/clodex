@@ -64424,6 +64424,7 @@ ${res.stderr}` : "");
             if (!prefsOverlay.classList.contains("hidden")) refreshSuiteRunnerPrefs();
           }, 1500);
         }
+        await syncBoxOfferToRunner();
         return true;
       }
       async function applyTestBoxSettings() {
@@ -64540,6 +64541,7 @@ ${res.stderr}` : "");
         prefsBoxOfferClaims.classList.toggle("hidden", !lines.length);
       }
       function renderBoxOfferPrefs(st, { keepForm = false } = {}) {
+        const hadRunnerBoxes = offerRunnerBoxes(prefsBoxOfferShown) !== null;
         prefsBoxOfferShown = st;
         if (!keepForm) {
           prefsBoxOfferEdited = false;
@@ -64570,6 +64572,8 @@ ${res.stderr}` : "");
         if (runnerBoxes !== null) {
           prefsBoxOfferBoxes.value = String(runnerBoxes);
           prefsBoxOfferBoxes.disabled = true;
+        } else if (keepForm && hadRunnerBoxes) {
+          prefsBoxOfferBoxes.value = String(st.stored ? st.stored.boxes : 1);
         }
         prefsBoxOfferBoxesHint.textContent = runnerBoxes === null ? "" : OFFER_RUNNER_BOXES_HINT;
         prefsBoxOfferBoxesHint.classList.toggle("hidden", runnerBoxes === null);
@@ -64592,6 +64596,16 @@ ${res.stderr}` : "");
         if (!st || typeof st.forced !== "boolean") st = null;
         prefsBoxOfferBlock.classList.toggle("hidden", !st);
         if (st) renderBoxOfferPrefs(st, { keepForm: boxOfferKeepsForm(st) });
+      }
+      async function syncBoxOfferToRunner() {
+        if (!prefsBoxOfferBlock || !prefsBoxOfferShown) return;
+        let st = null;
+        try {
+          st = await window.api.offerGet();
+        } catch {
+          st = null;
+        }
+        if (st && typeof st.forced === "boolean") renderBoxOfferPrefs(st, { keepForm: boxOfferKeepsForm(st) });
       }
       async function saveBoxOfferBlock() {
         const form = {

@@ -43,7 +43,7 @@ const OFFER = { scope: 'discovery', enabled: false, boxes: 1, availability: 'alw
 const offerState = (stored) => ({ self: 'workbox', stored, effective: stored, forced: false, warning: null, facts: null, peers: [{ name: 'murmur', from: 'peer' }], runner: null, claims: [] });
 const REFUSED = 'invalid test runner setting';
 
-function harness({ runnerAnswer = null } = {}) {
+function harness({ runnerAnswer = null, offerGet = async () => null } = {}) {
   const calls = [];
   const toasts = [];
   const group = { open: false };
@@ -60,6 +60,7 @@ function harness({ runnerAnswer = null } = {}) {
           calls.push(['suiteRunnerSet', structuredClone(rec)]);
           return runnerAnswer || { ok: true, state: { ...RUNNER, setting: rec } };
         },
+        offerGet,
         offerSet: async (rec, confirm) => { calls.push(['offerSet', structuredClone(rec), confirm]); return { ok: true, state: offerState(rec) }; },
       },
       confirm: () => true,
@@ -109,7 +110,7 @@ function harness({ runnerAnswer = null } = {}) {
     'let prefsBoxOfferEdited = false;',
     ...['syncTestBoxesUnsaved', 'markSuiteRunnerEdited', 'suiteRunnerStatusText', 'renderSuiteRunnerPrefs', 'refreshSuiteRunnerPrefs',
       'suiteRunnerRecordToSave', 'saveSuiteRunnerBlock', 'applyTestBoxSettings', 'wireSuiteRunnerPrefs', 'markBoxOfferEdited',
-      'renderBoxOfferPrefs', 'saveBoxOfferBlock', 'savePrefs'].map(fnSource),
+      'renderBoxOfferPrefs', 'boxOfferKeepsForm', 'syncBoxOfferToRunner', 'saveBoxOfferBlock', 'savePrefs'].map(fnSource),
     'wireSuiteRunnerPrefs();',
     'renderSuiteRunnerPrefs(' + JSON.stringify(RUNNER) + ');',
     'renderBoxOfferPrefs(' + JSON.stringify(offerState(OFFER)) + ');',
@@ -189,6 +190,42 @@ test('with no runner the Boxes input shows the stored figure, enabled, with no h
   assert.strictEqual(h.ctx.prefsBoxOfferBoxes.disabled, false);
   assert.strictEqual(h.ctx.prefsBoxOfferBoxesHint.textContent, '');
   assert.strictEqual(h.ctx.prefsBoxOfferBoxesHint.classList.contains('hidden'), true);
+});
+
+test('a runner-only Apply moves the Boxes field from slots 2 to slots 3 while Preferences is open', async () => {
+  const stored = { ...OFFER, boxes: 3 };
+  let slots = 2;
+  const h = harness({ offerGet: async () => ({ ...offerState(stored), slots }) });
+  h.ui.renderOffer({ ...offerState(stored), slots: 2 });
+  assert.strictEqual(h.ctx.prefsBoxOfferBoxes.value, '2', 'ENTER: the field shows the first slot total');
+  slots = 3;
+  h.tickRunner();
+  await h.ui.apply();
+  assert.deepStrictEqual(h.calls.map((c) => c[0]), ['suiteRunnerSet']);
+  assert.deepStrictEqual([h.ctx.prefsBoxOfferBoxes.value, h.ctx.prefsBoxOfferBoxes.disabled], ['3', true]);
+});
+
+test('turning the runner off with Preferences open shows the stored 3, enabled, with no hint', async () => {
+  const stored = { ...OFFER, boxes: 3 };
+  const h = harness({ offerGet: async () => offerState(stored) });
+  h.ui.renderOffer({ ...offerState(stored), slots: 2 });
+  assert.deepStrictEqual([h.ctx.prefsBoxOfferBoxes.value, h.ctx.prefsBoxOfferBoxes.disabled], ['2', true], 'ENTER: the runner owns the field');
+  h.tickRunner();
+  await h.ui.apply();
+  assert.deepStrictEqual([h.ctx.prefsBoxOfferBoxes.value, h.ctx.prefsBoxOfferBoxes.disabled], ['3', false]);
+  assert.strictEqual(h.ctx.prefsBoxOfferBoxesHint.classList.contains('hidden'), true);
+});
+
+test('the runner detaching under an unsaved offer edit resets Boxes to the stored 3, keeps the edit, and Apply saves 3', async () => {
+  const stored = { ...OFFER, boxes: 3 };
+  const h = harness({ offerGet: async () => offerState(stored) });
+  h.ui.renderOffer({ ...offerState(stored), slots: 2 });
+  assert.strictEqual(h.ctx.prefsBoxOfferBoxes.value, '2', 'ENTER: the field shows the slot total');
+  h.tickOffer();
+  h.tickRunner();
+  await h.ui.apply();
+  assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'offerSet'), [['offerSet', { ...OFFER_ON, boxes: 3 }, undefined]]);
+  assert.strictEqual(h.ctx.prefsBoxOfferEnabled.checked, true);
 });
 
 test('both edited: the runner is saved first, then the offer', async () => {

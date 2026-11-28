@@ -10002,6 +10002,7 @@ async function saveSuiteRunnerBlock() {
   if (res.state && res.state.status === 'starting') {
     setTimeout(() => { if (!prefsOverlay.classList.contains('hidden')) refreshSuiteRunnerPrefs(); }, 1500);
   }
+  await syncBoxOfferToRunner();
   return true;
 }
 
@@ -10121,6 +10122,7 @@ function syncBoxOfferScope() {
 }
 
 function renderBoxOfferPrefs(st, { keepForm = false } = {}) {
+  const hadRunnerBoxes = offerRunnerBoxes(prefsBoxOfferShown) !== null;
   prefsBoxOfferShown = st;
   if (!keepForm) {
     prefsBoxOfferEdited = false;
@@ -10151,6 +10153,8 @@ function renderBoxOfferPrefs(st, { keepForm = false } = {}) {
   if (runnerBoxes !== null) {
     prefsBoxOfferBoxes.value = String(runnerBoxes);
     prefsBoxOfferBoxes.disabled = true;
+  } else if (keepForm && hadRunnerBoxes) {
+    prefsBoxOfferBoxes.value = String(st.stored ? st.stored.boxes : 1);
   }
   prefsBoxOfferBoxesHint.textContent = runnerBoxes === null ? '' : OFFER_RUNNER_BOXES_HINT;
   prefsBoxOfferBoxesHint.classList.toggle('hidden', runnerBoxes === null);
@@ -10171,6 +10175,13 @@ async function refreshBoxOfferPrefs() {
   if (!st || typeof st.forced !== 'boolean') st = null;
   prefsBoxOfferBlock.classList.toggle('hidden', !st);
   if (st) renderBoxOfferPrefs(st, { keepForm: boxOfferKeepsForm(st) });
+}
+
+async function syncBoxOfferToRunner() {
+  if (!prefsBoxOfferBlock || !prefsBoxOfferShown) return;
+  let st = null;
+  try { st = await window.api.offerGet(); } catch { st = null; }
+  if (st && typeof st.forced === 'boolean') renderBoxOfferPrefs(st, { keepForm: boxOfferKeepsForm(st) });
 }
 
 async function saveBoxOfferBlock() {
