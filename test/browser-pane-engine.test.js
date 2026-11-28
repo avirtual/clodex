@@ -659,3 +659,51 @@ test('engine tabs: a tab window is a live entry by full name with its profile\'s
   await engine.dispatch('browser-pane', 'denylist.set', [{ scope: 'x', patterns: ['bad.example.com'] }], 'desktop');
   assert.strictEqual(frames().filter((l) => l === 'policy').length, 2);
 });
+
+test('engine restricted: restricted.set validates and stores one flag per profile; restricted.get lists them', async (t) => {
+  const { engine, host } = boot(t);
+  const set = (req) => engine.dispatch('browser-pane', 'restricted.set', [req], 'desktop');
+  assert.deepStrictEqual(await set({ service: 'gdrive', on: true }), { ok: true, service: 'gdrive', on: true });
+  assert.deepStrictEqual(await set({ service: 'mail', on: true }), { ok: true, service: 'mail', on: true });
+  assert.deepStrictEqual(host.storage.get().restricted, { gdrive: true, mail: true });
+  assert.deepStrictEqual(await set({ service: 'mail', on: false }), { ok: true, service: 'mail', on: false });
+  assert.deepStrictEqual(await set({ service: 'Bad Name', on: true }), { ok: false, error: 'bad service name: Bad Name' });
+  assert.deepStrictEqual(await set({ service: 'x:riot', on: true }), { ok: false, error: 'bad service name: x:riot' });
+  assert.deepStrictEqual(await set({ service: 'gdrive', on: 'yes' }), { ok: false, error: 'on must be true or false' });
+  assert.deepStrictEqual(host.storage.get().restricted, { gdrive: true });
+  assert.deepStrictEqual(await engine.dispatch('browser-pane', 'restricted.get', [], 'desktop'), { ok: true, services: ['gdrive'] });
+});
+
+test('engine restricted: no seat route can write the switch — the grammar verbs and the MCP tool schema are unchanged', () => {
+  const grammar = require('../plugins/browser-pane/grammar');
+  const { TOOL } = require('../plugins/browser-pane/mcp-tool');
+  assert.deepStrictEqual(grammar.SUBCOMMANDS, ['open', 'read', 'click', 'type', 'key', 'scroll', 'back', 'forward', 'select', 'download', 'screenshot', 'inspect', 'wait', 'services', 'release', 'close', 'note']);
+  assert.deepStrictEqual(Object.keys(TOOL.inputSchema.properties), ['verb', 'service', 'bracket', 'body']);
+  assert.deepStrictEqual(TOOL.inputSchema.properties.verb.enum, ['open', 'read', 'click', 'type', 'select', 'key', 'scroll', 'back', 'forward', 'wait', 'download', 'screenshot', 'inspect', 'services', 'note']);
+  assert.strictEqual(TOOL.inputSchema.additionalProperties, false);
+});
+
+test('engine restricted: turning the switch on reaches an already open window, and the next open carries it', async (t) => {
+  const { emit, engine, frames, clearFrames } = boot(t);
+  await emit('[agent:browser open utility] https://portal.example.com/drive');
+  clearFrames();
+  await engine.dispatch('browser-pane', 'restricted.set', [{ service: 'utility', on: true }], 'desktop');
+  assert.deepStrictEqual(frames(), ['policy restricted']);
+  await emit('[agent:browser open utility] https://portal.example.com/drive');
+  assert.deepStrictEqual(frames(), ['policy restricted', 'open restricted']);
+  await engine.dispatch('browser-pane', 'restricted.set', [{ service: 'utility', on: false }], 'desktop');
+  assert.deepStrictEqual(frames().slice(2), ['policy']);
+});
+
+test('engine restricted: the operator is told once per service; a later refusal only sets the window bar', async (t) => {
+  const { emit, engine, frames, clearFrames, notes } = boot(t);
+  await emit('[agent:browser open utility] https://portal.example.com/drive');
+  await engine.dispatch('browser-pane', 'restricted.set', [{ service: 'utility', on: true }], 'desktop');
+  clearFrames();
+  const refused = '[agent:browser] error: utility is set to restricted interaction by the operator: type is refused (open, read, scroll and links work)';
+  assert.strictEqual(await emit('[agent:browser type utility 1] hello'), refused);
+  assert.strictEqual(await emit('[agent:browser type utility 1] hello'), refused);
+  for (let i = 0; i < 200 && !frames().length; i += 1) await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(notes, ['Browser: utility refused an agent action\n\nclodex-hand tried type on utility; it was refused because utility is set to Restricted interaction in Settings ▸ Browser Pane. Later refusals on utility show only in its window bar.']);
+  assert.deepStrictEqual(frames(), ['bar "Restricted: type by clodex-hand refused"']);
+});

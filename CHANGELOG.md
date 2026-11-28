@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Browser pane: a service can be set to Restricted interaction in the pane's Settings. Agents can then open, read, scroll and follow links on it, while typing, keys, selects and button presses are refused. Links are followed without a click. This reduces accidental changes and cannot rule out every change a link itself makes.
+
 ## 5.223.0 — 2026-11-29
 
 - Browser pane: a seat can watch a page's network for up to two minutes and read how long its repeating requests are held and how they overlap, for diagnosing a page that never reads as idle. A download refused for size now says the cap is fixed and a smaller selection works.
