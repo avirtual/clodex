@@ -350,6 +350,64 @@ test('driver waitIdle: a request opened before the wait starts is waited for (30
   watch.detach();
 });
 
+test('driver armIdle: Drive channels opened at 1200, 11200 and 12200 ms that never end go idle on an open-style wait once the first is past STREAM_MS', async () => {
+  const clk = timeline();
+  const f = fakeWc();
+  const watch = await driver.armIdle(f.wc, { now: clk.now });
+  let reached = false;
+  const { idle } = await driver.act(f.wc, async () => {
+    const t0 = clk.t;
+    f.wc.isLoading = () => clk.t < t0 + 2000;
+    clk.at(t0 + 1200, () => f.sent('ch1', `${SIGNALER}&AID=1`));
+    clk.at(t0 + 9000, () => f.sent('u', 'https://drive.example.com/api/files'));
+    clk.at(t0 + 11000, () => f.finished('u'));
+    clk.at(t0 + 11100, () => { reached = true; });
+    clk.at(t0 + 11200, () => f.sent('ch2', `${SIGNALER}&AID=2`));
+    clk.at(t0 + 12200, () => f.sent('ch3', `${SIGNALER}&AID=3`));
+  }, { now: clk.now, sleepFn: clk.sleepFn, timeoutMs: 15000 });
+  assert.ok(reached, 'the wait is still running at 11100');
+  assert.strictEqual(idle.ok, true, JSON.stringify(idle.inflight));
+  assert.ok(idle.ms > 11200 && idle.ms < 15000, String(idle.ms));
+  assert.ok(!('inflight' in idle));
+  clk.advance(13000 - idle.ms);
+  assert.strictEqual(watch.size(), 0);
+  assert.strictEqual(watch.background(), 3);
+  watch.detach();
+});
+
+test('driver act: a channel opened 9000 ms before an unseeded act shadows a same-key request the act sends, and the act goes idle', async () => {
+  const clk = timeline();
+  const f = fakeWc();
+  const watch = await driver.armIdle(f.wc, { now: clk.now });
+  f.sent('old', `${SIGNALER}&AID=1`);
+  clk.advance(9000);
+  const { idle } = await driver.act(f.wc, async () => { f.sent('new', `${SIGNALER}&AID=2`); }, { now: clk.now, sleepFn: clk.sleepFn, timeoutMs: 5000 });
+  assert.strictEqual(idle.ok, true, JSON.stringify(idle.inflight));
+  assert.ok(idle.ms < 1000, String(idle.ms));
+  watch.detach();
+});
+
+for (const [label, first, ageMs, endFirst, second] of [
+  ['a same-key request while the first is only 5000 ms old', ['GET', 'https://x.example/channel?a=1'], 5000, false, ['GET', 'https://x.example/channel?a=2']],
+  ['a different pathname while an aged request is open', ['GET', 'https://x.example/channel?a=1'], 9000, false, ['GET', 'https://x.example/other?a=2']],
+  ['a different method while an aged request is open', ['GET', 'https://x.example/channel?a=1'], 9000, false, ['POST', 'https://x.example/channel?a=2']],
+  ['a same-key request sent after the aged one has ended', ['GET', 'https://x.example/channel?a=1'], 9000, true, ['GET', 'https://x.example/channel?a=2']],
+]) {
+  test(`driver act: ${label} is still busy`, async () => {
+    const clk = timeline();
+    const f = fakeWc();
+    const watch = await driver.armIdle(f.wc, { now: clk.now });
+    f.sent('first', first[1], 'XHR', first[0]);
+    clk.advance(ageMs);
+    if (endFirst) f.finished('first');
+    const { idle } = await driver.act(f.wc, async () => { f.sent('second', second[1], 'XHR', second[0]); }, { now: clk.now, sleepFn: clk.sleepFn, timeoutMs: 2000 });
+    assert.strictEqual(idle.ok, false);
+    assert.strictEqual(idle.reason, 'timeout');
+    assert.deepStrictEqual(idle.inflight, [second[1]]);
+    watch.detach();
+  });
+}
+
 function fakePage(clk, mutate) {
   const g = {};
   const el = (tag, parent, cls) => ({ nodeType: 1, tagName: tag.toUpperCase(), id: '', classList: cls ? [cls] : [], parentElement: parent });
@@ -550,4 +608,11 @@ test('driver watchNet: a hold mid-watch ends it at that moment; only rows starte
     `  POST ${P}: 2 seen · held min 2.0 / median 2.0 / max 2.0 s · gap min 1.0 / median 1.0 / max 1.0 s · most open at once 1`,
     "  cut short at +5.0 s by the operator's hold: nothing after it is listed, and open at end means open at the hold",
   ].join('\n'));
+});
+
+test('driver watchNet: an ms above the cap watches for 100000 ms', async () => {
+  const clk = timeline();
+  const f = fakeWc();
+  const r = await driver.watchNet(f.wc, { ms: 999999, match: 'channel', now: clk.now, sleepFn: clk.sleepFn });
+  assert.strictEqual(r.ms, 100000);
 });

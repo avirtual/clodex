@@ -74,6 +74,7 @@ const FEED_PAGES = 8;
 const WAIT_DEFAULT_MS = 15000;
 const NET_WATCH_DEFAULT_MS = 30000;
 const WAIT_MAX_MS = 120000;
+const NET_WATCH_MAX_MS = 100000;
 const HELD_WAIT_MAX_MS = 1800000;
 const DOWNLOAD_OP_MS = 450000;
 const SCREENSHOT_OP_MS = 30000;
@@ -449,7 +450,7 @@ function createScheduler({
       return replies.reply(replies.TEXT.waited(service, ms));
     }
     if (cmd.net != null) {
-      const ms = Math.min(WAIT_MAX_MS, cmd.ms == null ? NET_WATCH_DEFAULT_MS : cmd.ms);
+      const ms = Math.min(NET_WATCH_MAX_MS, cmd.ms == null ? NET_WATCH_DEFAULT_MS : cmd.ms);
       const r = await client.request('idle', { ms, net: cmd.net }, { service, seat: handle.name, timeoutMs: ms + 10000 });
       return replies.netReply(service, r, cmd.net);
     }
