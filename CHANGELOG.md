@@ -15,7 +15,7 @@ blocks a release.
 
 - The log line written when the test runner setting is applied from Preferences now names the slot count and isolation that were saved.
 - Browser pane, Restricted interaction: a link to the current page without a fragment is followed (it reloads the page) instead of being refused as a jump within the page. clodexctl: a streaming verb against a local engine that is not running gets the same hint as other verbs.
-- Test runs: a snapshot whose scratch copy of the git index is removed by the system's temp cleaner while it is being taken is retried once and then fails with an error, instead of sending a snapshot with an empty index.
+- Test runs: a snapshot whose scratch copy of the git index is removed by the system's temp cleaner while it is being taken is retried once and then fails with an error, instead of sending a snapshot with an empty index; a split index emptied with `git rm --cached` still snapshots.
 
 ## 5.224.0 — 2026-11-29
 
