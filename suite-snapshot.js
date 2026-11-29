@@ -50,12 +50,15 @@ function scratchStore(tmpRoot) {
   return dir;
 }
 
-function indexEntries(file) {
+function indexHead(file) {
   let fd;
   try {
     fd = fs.openSync(file, 'r');
-    const head = Buffer.alloc(12);
-    return fs.readSync(fd, head, 0, 12, 0) === 12 ? head.readUInt32BE(8) : -1;
+    const head = Buffer.alloc(16);
+    const got = fs.readSync(fd, head, 0, 16, 0);
+    if (got < 12) return null;
+    const entries = head.readUInt32BE(8);
+    return { entries, linked: entries === 0 && got === 16 && head.toString('latin1', 12, 16) === 'link' };
   } catch {
     return null;
   } finally {
@@ -97,14 +100,17 @@ async function snapshotTree(treeDir, { trunk, tmpRoot, runner = git } = {}) {
       const st = fs.statSync(index);
       fs.copyFileSync(index, path.join(tmpDir, copy));
       fs.utimesSync(path.join(tmpDir, copy), new Date(), st.mtime);
-      copied[copy] = indexEntries(path.join(tmpDir, copy));
+      copied[copy] = indexHead(path.join(tmpDir, copy));
     };
     const fromCopy = async (copy, step, { readAfter = true } = {}) => {
       if (!hasIndex) return step();
       const file = path.join(tmpDir, copy);
       const present = () => {
-        const now = indexEntries(file);
-        return now !== null && copied[copy] !== null && (now > 0) === (copied[copy] > 0);
+        const now = indexHead(file);
+        const was = copied[copy];
+        if (!now || !was) return false;
+        if (was.entries > 0) return now.entries > 0;
+        return !was.linked || now.entries > 0 || now.linked;
       };
       for (let attempt = 0; ; attempt += 1) {
         if (attempt) copyIndex(copy);

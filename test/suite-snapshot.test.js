@@ -321,14 +321,67 @@ test('a scratch index copy removed before write-tree is copied again and the sna
 });
 
 test('a split real index whose copy write-tree rewrites unsplit still snapshots its staged tree', async () => {
-  const { repo } = baseRepo();
+  const { root, repo } = baseRepo();
   g(repo, 'update-index', '--split-index');
   write(repo, 'e.txt', 'echo\n');
   g(repo, 'add', 'e.txt');
   write(repo, 'f.txt', 'foxtrot\n');
   g(repo, 'add', 'f.txt');
+  assert.deepStrictEqual(rewrittenCounts(root, repo), [6, 7]);
   const snap = await snapshotTree(repo);
   try {
+    assert.strictEqual(snap.indexTree, g(repo, 'write-tree').trim());
+  } finally {
+    releaseSnapshot(snap);
+  }
+});
+
+function rewrittenCounts(root, repo) {
+  const probe = path.join(root, 'probe-index');
+  fs.copyFileSync(path.join(repo, '.git', 'index'), probe);
+  const before = fs.readFileSync(probe).readUInt32BE(8);
+  execFileSync('git', ['-C', repo, '-c', 'core.splitIndex=false', 'write-tree'], { env: { ...ENV, GIT_INDEX_FILE: probe } });
+  const after = fs.readFileSync(probe).readUInt32BE(8);
+  fs.rmSync(probe);
+  return [before, after];
+}
+
+function zeroSplitRepo() {
+  const { root, repo } = baseRepo();
+  write(repo, 'e.txt', 'echo\n');
+  const T = new Date(Math.floor(Date.now() / 1000) * 1000 - 3600 * 1000);
+  for (const rel of ['a.txt', 'b.txt', 'c.txt', '.gitignore', 'd.txt', 'e.txt']) fs.utimesSync(path.join(repo, rel), T, T);
+  g(repo, 'add', 'e.txt');
+  g(repo, 'update-index', '--refresh');
+  g(repo, 'update-index', '--split-index');
+  assert.strictEqual(fs.readFileSync(path.join(repo, '.git', 'index')).readUInt32BE(8), 0);
+  return { root, repo };
+}
+
+test('a split real index whose main part counts zero entries still snapshots its staged tree', async () => {
+  const { root, repo } = zeroSplitRepo();
+  assert.deepStrictEqual(rewrittenCounts(root, repo), [0, 6]);
+  const snap = await snapshotTree(repo);
+  try {
+    assert.strictEqual(snap.indexTree, g(repo, 'write-tree').trim());
+  } finally {
+    releaseSnapshot(snap);
+  }
+});
+
+test('a split copy counting zero entries that is removed before write-tree is copied again', async () => {
+  const { repo } = zeroSplitRepo();
+  let removed = 0;
+  const runner = (cwd, args, opts) => {
+    if (args.includes('write-tree') && opts.env.GIT_INDEX_FILE.endsWith('index-staged') && removed === 0) {
+      removed += 1;
+      fs.rmSync(opts.env.GIT_INDEX_FILE);
+    }
+    return git(cwd, args, opts);
+  };
+  const snap = await snapshotTree(repo, { runner });
+  try {
+    assert.strictEqual(removed, 1);
     assert.strictEqual(snap.indexTree, g(repo, 'write-tree').trim());
   } finally {
     releaseSnapshot(snap);
