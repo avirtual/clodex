@@ -3,6 +3,7 @@
 ## snapshotTree
 The snapshot commit's message carries `index-tree <sha>`, so the same working tree over a different staged state mints a different `snap`; the commit dates are fixed in `SNAP_IDENT`, so the same tree, index and HEAD always mint the same `snap`.
 The index copies keep the real index's mtime: git re-reads an entry whose mtime is not older than the index file's (racy-clean), and a copy stamped "now" would trust a stale stat and snapshot old content.
+The copies live under `os.tmpdir()` and APFS keeps the source's birthtime on them, so macOS's daily temp cleaner can delete one mid-snapshot. `write-tree` (and `add -A`) on a missing `GIT_INDEX_FILE` exits 0 and writes a fresh empty index there, so an existence check after the step passes; `fromCopy` compares the entry count in the index header with the copy's instead (git 2.52).
 What does not travel: gitignored files, empty directories, submodule contents, LFS payloads, local branches other than the trunk and the current one, `.git/info/exclude`.
 
 ## materialize
