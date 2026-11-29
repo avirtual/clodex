@@ -555,8 +555,8 @@ test('mtime is integral on both filePeek shapes and on a seeded filed[].ts, what
   assert.strictEqual(Number.isInteger(fs.statSync(text).mtimeMs), false, 'the fixture filesystem really keeps the fraction');
   const t = peekFile(text);
   const b = peekFile(bin);
-  assert.deepStrictEqual([t.binary, Number.isInteger(t.mtime), t.mtime], [false, true, 1790025439448]);
-  assert.deepStrictEqual([b.binary, Number.isInteger(b.mtime), b.mtime], [true, true, 1790025439448]);
+  assert.deepStrictEqual([t.binary, Number.isInteger(t.mtime), t.mtime], [false, true, T + 448]);
+  assert.deepStrictEqual([b.binary, Number.isInteger(b.mtime), b.mtime], [true, true, T + 448]);
   const ring = createFiledRing();
   assert.strictEqual(seedFiledRing(ring, [{ dir: root, kind: 'intent' }]), 2);
   assert.ok(ring.list().every((e) => Number.isInteger(e.ts)), `filed[].ts: ${ring.list().map((e) => e.ts)}`);
