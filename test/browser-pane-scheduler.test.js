@@ -352,6 +352,15 @@ test('scheduler: wait --net asks the child for a 30 s network watch by default a
   assert.deepStrictEqual(h.calls, [['hand-a', 'idle', { ms: 30000, net: 'channel' }]]);
 });
 
+test('scheduler: wait --net past the grammar is clamped to a 100 s watch, under the 120 s idle cap', async () => {
+  const h = harness({ idle: () => ({ ms: 100000, seen: 0, more: 0, rows: [], keys: [] }) });
+  await h.run([['hand-a', '[agent:browser open utility] https://portal.example.com/bills']]);
+  h.calls.length = 0;
+  h.sched.submit(h.seat('hand-a'), { ...toCommand(parseLine('[agent:browser wait --net=channel]')), ms: 999999 });
+  await h.settle();
+  assert.deepStrictEqual(h.calls, [['hand-a', 'idle', { ms: 100000, net: 'channel' }]]);
+});
+
 for (const [label, held, target, refusal] of [
   ['a takeover', { event: 'state', service: 'utility', state: 'held', reason: 'takeover' }, 'utility', 'the operator has control of utility (takeover).'],
   ['a sign-in hold', HELD_STATE, 'utility', 'the operator has control of utility (sign-in).'],

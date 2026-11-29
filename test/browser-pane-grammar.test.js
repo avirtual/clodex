@@ -133,7 +133,7 @@ const ROWS = [
   ['[agent:browser wait --ms=0]', { error: '--ms must be an integer ≥ 1' }],
   ['[agent:browser wait --timeout=5]', { error: 'unknown flag --timeout for wait — valid: --ms --for --idle --net' }],
   ['[agent:browser wait drive --net=channel]', { sub: 'wait', service: 'drive', ms: null, net: 'channel' }],
-  ['[agent:browser wait --net=channel --ms=999999]', { sub: 'wait', service: null, ms: 120000, net: 'channel' }],
+  ['[agent:browser wait --net=channel --ms=999999]', { sub: 'wait', service: null, ms: 100000, net: 'channel' }],
   ['[agent:browser wait --net=]', { error: '--net needs at least 3 characters of the request path, e.g. --net=channel' }],
   ['[agent:browser wait --net=/]', { error: '--net needs at least 3 characters of the request path, e.g. --net=channel' }],
   ['[agent:browser wait --net=ab]', { error: '--net needs at least 3 characters of the request path, e.g. --net=channel' }],

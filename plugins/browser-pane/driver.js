@@ -12,7 +12,7 @@ const CHAIN_GAP_MS = 250;
 const CHAIN_RUN = 2;
 const OPEN_MAX = 256;
 const NET_WATCH_MS = 30000;
-const NET_WATCH_MAX_MS = 120000;
+const NET_WATCH_MAX_MS = 100000;
 const NET_ROWS_MAX = 200;
 const NET_STEP_MS = 250;
 
@@ -125,7 +125,9 @@ async function armIdle(wc, { network = true, now = Date.now, sleepFn = sleep, wo
   };
   const active = () => {
     const cut = now() - STREAM_MS;
-    return [...inflight.values()].filter((v) => v.at > cut && !isBg(keyOf(v)));
+    const aged = new Set();
+    for (const m of [shared.open, inflight]) for (const v of m.values()) if (v.at <= cut) aged.add(keyOf(v));
+    return [...inflight.values()].filter((v) => v.at > cut && !isBg(keyOf(v)) && !aged.has(keyOf(v)));
   };
   const fg = () => done.filter((d) => !isBg(d.method + ' ' + d.path));
   const ignoredOf = (ticking) => {
