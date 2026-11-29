@@ -320,6 +320,19 @@ test('a scratch index copy removed before write-tree is copied again and the sna
   }
 });
 
+test('a split real index whose copy write-tree rewrites unsplit still snapshots its staged tree', async () => {
+  const { repo } = baseRepo();
+  g(repo, 'update-index', '--split-index');
+  write(repo, 'e.txt', 'echo\n');
+  g(repo, 'add', 'e.txt');
+  const snap = await snapshotTree(repo);
+  try {
+    assert.strictEqual(snap.indexTree, g(repo, 'write-tree').trim());
+  } finally {
+    releaseSnapshot(snap);
+  }
+});
+
 test('a scratch index copy removed twice rejects the snapshot and names the scratch path', async () => {
   const { repo } = baseRepo();
   let seen = null;
