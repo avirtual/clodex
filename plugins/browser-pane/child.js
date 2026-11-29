@@ -412,10 +412,17 @@ function consequentialRefusal(n, el, confirm, redo) {
   return codedError('CONSEQUENTIAL', TEXT.consequential(n, el.label, el.consequential, redo, el.kind));
 }
 
-function linkOf(service, n, el) {
+const withoutHash = (url) => String(url || '').split('#')[0];
+
+function restrictedAct(svc, args) {
+  return svc.restricted || (!!args && args.restricted === true);
+}
+
+function linkOf(service, n, el, pageUrl) {
   let scheme = '';
   try { scheme = el && el.tag === 'a' && el.href ? new URL(String(el.href)).protocol : ''; } catch {}
   if (scheme !== 'http:' && scheme !== 'https:') throw codedError('RESTRICTED', TEXT.restrictedClick(service, n, el));
+  if (pageUrl && withoutHash(el.href) === withoutHash(pageUrl)) throw codedError('RESTRICTED', TEXT.restrictedSamePage(service, n, el));
   if (el.consequential) throw codedError('RESTRICTED', TEXT.restricted(service, `click on [${n}] ${el.label ? JSON.stringify(String(el.label)) : 'link'}, which looks consequential (${el.consequential}),`));
   return String(el.href);
 }
@@ -430,7 +437,7 @@ async function followLink(svc, frame, args, io) {
     let fresh = false;
     if (byText != null) ({ n, fresh } = await io.textTarget(svc, byText));
     const el = await io.resolve(svc, n);
-    const url = checkOpenUrl(linkOf(svc.name, n, el));
+    const url = checkOpenUrl(linkOf(svc.name, n, el, io.pageUrl(svc)));
     const hit = io.policyDenies(svc, url, 'agent');
     if (hit) throw io.deniedError(svc, url, hit, 'click');
     io.describe(svc, `follow [${n}]${el.label ? ' ' + JSON.stringify(el.label) : ''}`);
@@ -1097,11 +1104,12 @@ function run(electron, ctx) {
   const followIo = {
     mutating, textTarget, resolve, policyDenies, deniedError, load: loadIn,
     describe: (svc, what) => dispatch(svc, { type: 'describe', what }),
+    pageUrl: (svc) => svc.wc.getURL(),
   };
 
   async function opAct(name, frame, args) {
     const svc = need(name);
-    if (svc.restricted) return followLink(svc, frame, args, followIo);
+    if (restrictedAct(svc, args)) return followLink(svc, frame, args, followIo);
     const op = frame.op;
     const byText = op === 'click' && args.byText != null ? String(args.byText) : null;
     let n = Number(args.n);
@@ -1432,7 +1440,7 @@ function run(electron, ctx) {
         let out;
         if (n != null) {
           const el = await resolve(svc, n);
-          if (svc.restricted && !paths.directHref(el.href, svc.wc.getURL())) throw codedError('RESTRICTED', TEXT.restricted(svc.name, `download ${n} (it needs a click on the page)`));
+          if (restrictedAct(svc, args) && !paths.directHref(el.href, svc.wc.getURL())) throw codedError('RESTRICTED', TEXT.restricted(svc.name, `download ${n} (it needs a click on the page)`));
           const coveredErr = paths.directHref(el.href, svc.wc.getURL()) ? null : coveredRefusal(n, el);
           if (coveredErr) throw coveredErr;
           const refused = consequentialRefusal(n, el, false, `download it with click ${n} --to=<dir> --confirm`);
@@ -1841,6 +1849,6 @@ function run(electron, ctx) {
 }
 
 module.exports = {
-  run, createDownloadRouter, serialQueue, keepOrFold, linkOf, followLink, settleDownload, scrollCode, checkOpenUrl, wireHost, numberVerdict, inspectKind, retiredOf,
+  run, createDownloadRouter, serialQueue, keepOrFold, linkOf, followLink, restrictedAct, settleDownload, scrollCode, checkOpenUrl, wireHost, numberVerdict, inspectKind, retiredOf,
   signinOf, framesOf, challenged, numState, mergeNumbers, numberRefusal, notOpenError, loadNumbers, saveNumbers, pruneNumbers, flushNumbers, forgetNumbers, numbersFile, originSlug, genRefusal, NUMBERS_SCHEMA, changedOf, rowChanged, coveredRefusal, liveTarget, consequentialRefusal, passwordRefusal, enterRefusal, signinHold, lateMsFor, navOf, tickersOf, targetDiff, settleChange, LATE_CHANGE_MS, ORIGINS_MAX,
 };

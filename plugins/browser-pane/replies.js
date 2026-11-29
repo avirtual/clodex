@@ -83,7 +83,7 @@ function openReply(service, r, notes = null, tail = '') {
 }
 
 function followedReply(service, r) {
-  return openReply(service, r, null, ` · followed link ${r.followed} without clicking${r.takeover ? TEXT.takeover : ''}`);
+  return openReply(service, r, null, ` · followed link ${r.followed}${r.fresh ? ' (numbered now)' : ''} without clicking${r.takeover ? TEXT.takeover : ''}`);
 }
 
 function restrictedNotice(service, seat, action) {
@@ -408,6 +408,7 @@ const TEXT = {
   readFirst: (service) => `read ${service} first — numbers come from your read`,
   restricted: (service, action) => `${service} is set to restricted interaction by the operator: ${action} is refused (open, read, scroll and links work)`,
   restrictedClick: (service, n, el) => `${service} is set to restricted interaction by the operator: click on [${n}] ${kindWord(el && el.kind)}${el && el.label ? ` ${JSON.stringify(String(el.label))}` : ''} is refused — only a link to an http(s) page is followed, without a click (open, read, scroll and links work)`,
+  restrictedSamePage: (service, n, el) => `${service} is set to restricted interaction by the operator: click on [${n}] ${kindWord(el && el.kind)}${el && el.label ? ` ${JSON.stringify(String(el.label))}` : ''} is refused — it is a same-page link that needs a click, and following it would do nothing (open, read, scroll and links work)`,
   denied: (url, pattern, service, verb = 'open') => `${verb} refused: ${redactUrl(url)} matches denylist pattern ${JSON.stringify(String(pattern))} (${service ? `service ${service}` : 'global'}) — ask the operator to change the browser pane denylist in Settings`,
   deniedBar: (pattern, service) => `Refused: matches denylist pattern ${JSON.stringify(String(pattern))} (${service ? `service ${service}` : 'global'})`,
   consequential: (n, label, category, redo = 're-issue with --confirm', kind = '') => `${named(n, label, kind)} ${category === 'ad' ? 'is an ad — clicking it is a paid click on the operator\'s account and leaves the site;' : category === 'publish' ? 'publishes as the operator —' : `looks consequential (${category}) —`} ${redo} if the operator asked for it`,

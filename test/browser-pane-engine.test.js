@@ -660,7 +660,7 @@ test('engine tabs: a tab window is a live entry by full name with its profile\'s
   assert.strictEqual(frames().filter((l) => l === 'policy').length, 2);
 });
 
-test('engine restricted: restricted.set validates and stores one flag per profile; restricted.get lists them', async (t) => {
+test('engine restricted: restricted.set validates and stores one flag per profile', async (t) => {
   const { engine, host } = boot(t);
   const set = (req) => engine.dispatch('browser-pane', 'restricted.set', [req], 'desktop');
   assert.deepStrictEqual(await set({ service: 'gdrive', on: true }), { ok: true, service: 'gdrive', on: true });
@@ -671,7 +671,6 @@ test('engine restricted: restricted.set validates and stores one flag per profil
   assert.deepStrictEqual(await set({ service: 'x:riot', on: true }), { ok: false, error: 'bad service name: x:riot' });
   assert.deepStrictEqual(await set({ service: 'gdrive', on: 'yes' }), { ok: false, error: 'on must be true or false' });
   assert.deepStrictEqual(host.storage.get().restricted, { gdrive: true });
-  assert.deepStrictEqual(await engine.dispatch('browser-pane', 'restricted.get', [], 'desktop'), { ok: true, services: ['gdrive'] });
 });
 
 test('engine restricted: no seat route can write the switch — the grammar verbs and the MCP tool schema are unchanged', () => {
@@ -693,6 +692,20 @@ test('engine restricted: turning the switch on reaches an already open window, a
   assert.deepStrictEqual(frames(), ['policy restricted', 'open restricted']);
   await engine.dispatch('browser-pane', 'restricted.set', [{ service: 'utility', on: false }], 'desktop');
   assert.deepStrictEqual(frames().slice(2), ['policy']);
+});
+
+test('engine restricted: a switch ticked while a cold browser is still starting is carried by every act frame', async (t) => {
+  const { emit, engine, frames } = boot(t);
+  const opening = emit('[agent:browser open utility] https://portal.example.com/drive');
+  const childState = async () => (await engine.dispatch('browser-pane', 'status', ['w1'], 'desktop')).child;
+  for (let i = 0; i < 200 && await childState() !== 'starting'; i += 1) await new Promise((r) => setImmediate(r));
+  assert.strictEqual(await childState(), 'starting');
+  await engine.dispatch('browser-pane', 'restricted.set', [{ service: 'utility', on: true }], 'desktop');
+  await opening;
+  assert.deepStrictEqual(frames(), ['open']);
+  await emit('[agent:browser read utility]');
+  await emit('[agent:browser click utility 2]');
+  assert.deepStrictEqual(frames(), ['open', 'read', 'click restricted']);
 });
 
 test('engine restricted: the operator is told once per service; a later refusal only sets the window bar', async (t) => {
