@@ -32,6 +32,7 @@ const PROMPT_LINES = [
 const FORGET_OP_MS = 450000;
 const OPERATOR_NAV_MS = 5000;
 const DESKTOP_STATES = new Set(['off', 'starting', 'running', 'unavailable']);
+const RESTRICTED_ACTS = new Set(['click', 'type', 'select', 'key', 'download']);
 
 function partitionDir(dataDir, name) {
   return path.join(dataDir, 'chromium', 'Partitions', name);
@@ -215,7 +216,8 @@ function activate(host) {
   };
   const watched = {
     request(op, args, opts) {
-      const withPolicy = op === 'open' ? { ...args, policy: policyFor(opts && opts.service), restricted: restrictedFor(opts && opts.service) } : args;
+      const withPolicy = op === 'open' ? { ...args, policy: policyFor(opts && opts.service), restricted: restrictedFor(opts && opts.service) }
+        : RESTRICTED_ACTS.has(op) ? { ...args, restricted: restrictedFor(opts && opts.service) } : args;
       const p = client.request(op, { ...withPolicy, known: Object.keys(stored()) }, opts);
       changed();
       p.then(changed, changed);
@@ -407,11 +409,6 @@ function activate(host) {
     }
     changed();
     return { ok: true, patterns: v.patterns };
-  });
-  host.ipc.handle('restricted.get', () => {
-    const all = host.storage.get();
-    const r = all && typeof all === 'object' && all.restricted && typeof all.restricted === 'object' ? all.restricted : {};
-    return { ok: true, services: Object.keys(r).filter((name) => r[name] === true).sort() };
   });
   host.ipc.handle('restricted.set', async (req) => {
     const service = String((req && req.service) || '');

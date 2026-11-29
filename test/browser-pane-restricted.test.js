@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { createScheduler, isRestricted, RESTRICTED_OK } = require('../plugins/browser-pane/scheduler');
 const { parseLine, toCommand, SUBCOMMANDS } = require('../plugins/browser-pane/grammar');
-const { linkOf, followLink } = require('../plugins/browser-pane/child');
+const { linkOf, followLink, restrictedAct } = require('../plugins/browser-pane/child');
 const R = require('../plugins/browser-pane/replies');
 
 process.env.TMPDIR = mkTmpRoot('clodex-bp-restricted-');
@@ -108,6 +108,12 @@ test('restricted: a click goes to the child with --confirm intact; a followed li
   assert.deepStrictEqual(h.calls.map((c) => [c[0], c[1].confirm]), [['click', true]]);
 });
 
+test('restricted replies: a followed --text link that got a new number says (numbered now)', () => {
+  const r = { status: 200, url: 'https://x.test/a', title: 'A', doc: 2, idle: { ok: true, ms: 1000 }, login: {}, followed: 9, fresh: true };
+  assert.match(R.followedReply('utility', r), / · followed link 9 \(numbered now\) without clicking$/);
+  assert.match(R.followedReply('utility', { ...r, fresh: undefined }), / · followed link 9 without clicking$/);
+});
+
 test('restricted: a refusal from the child reaches onRestricted with the command', async () => {
   const err = Object.assign(new Error(R.TEXT.restrictedClick('utility', 1, { kind: 'button', label: 'View' })), { code: 'RESTRICTED' });
   const h = await opened({ click: () => { throw err; } });
@@ -140,7 +146,7 @@ test('restricted: the services reply marks a restricted service; the flag is key
   assert.strictEqual(isRestricted(null, 'utility'), false);
 });
 
-function fakeIo(el, { deny = null, text = null } = {}) {
+function fakeIo(el, { deny = null, text = null, page = 'https://x.test/page' } = {}) {
   const calls = [];
   const io = {
     mutating: async (svc, frame, what, body) => { calls.push(['mutating', what]); return body(); },
@@ -150,6 +156,7 @@ function fakeIo(el, { deny = null, text = null } = {}) {
     deniedError: (svc, url, hit, verb) => Object.assign(new Error(R.TEXT.denied(url, hit.pattern, null, verb)), { code: 'DENIED' }),
     describe: (svc, what) => calls.push(['describe', what]),
     load: async (svc, url) => { calls.push(['load', url]); return { status: 200, idle: { ok: true, ms: 5 } }; },
+    pageUrl: () => page,
   };
   return { io, calls };
 }
@@ -222,10 +229,46 @@ test('restricted child: linkOf returns the href only for an <a> with an http or 
   assert.throws(() => linkOf('gdrive', 1, { tag: 'div', href: 'https://x.test/' }), (e) => e.code === 'RESTRICTED');
 });
 
+const SAME_PAGE_ROWS = [
+  ['https://a.test/p?q=1#', 'refused'],
+  ['https://a.test/p?q=1#x', 'refused'],
+  ['https://a.test/p?q=2#x', 'followed'],
+  ['https://a.test/other', 'followed'],
+];
+
+for (const [href, want] of SAME_PAGE_ROWS) {
+  test(`restricted child: on https://a.test/p?q=1 a link to ${href} is ${want}`, async () => {
+    const { io, calls } = fakeIo({ tag: 'a', kind: 'link', label: 'Top', href, consequential: null }, { page: 'https://a.test/p?q=1' });
+    if (want === 'followed') {
+      await followLink(SVC, { op: 'click' }, { n: 4 }, io);
+      assert.deepStrictEqual(calls.pop(), ['load', href]);
+      return;
+    }
+    await assert.rejects(followLink(SVC, { op: 'click' }, { n: 4 }, io), (e) => e.code === 'RESTRICTED'
+      && e.message === 'gdrive is set to restricted interaction by the operator: click on [4] link "Top" is refused — it is a same-page link that needs a click, and following it would do nothing (open, read, scroll and links work)');
+    assert.deepStrictEqual(calls.map((c) => c[0]), ['mutating', 'resolve']);
+  });
+}
+
+test('restricted child: a window opened unrestricted takes the flag from the act frame — a button is refused, an http link is followed, no input is dispatched', async () => {
+  const svc = { name: 'gdrive', restricted: false };
+  const frameArgs = { n: 4, restricted: true };
+  assert.strictEqual(restrictedAct(svc, frameArgs), true);
+  assert.strictEqual(restrictedAct(svc, { n: 4, restricted: false }), false);
+  assert.strictEqual(restrictedAct(svc, { n: 4, restricted: 'yes' }), false);
+  assert.strictEqual(restrictedAct({ name: 'gdrive', restricted: true }, { n: 4 }), true);
+  const button = fakeIo({ tag: 'button', kind: 'button', label: 'Delete', href: '' });
+  await assert.rejects(followLink(svc, { op: 'click' }, frameArgs, button.io), (e) => e.code === 'RESTRICTED');
+  assert.deepStrictEqual(button.calls.map((c) => c[0]), ['mutating', 'resolve']);
+  const link = fakeIo(LINK);
+  assert.deepStrictEqual(await followLink(svc, { op: 'click' }, frameArgs, link.io), { status: 200, idle: { ok: true, ms: 5 }, followed: 4 });
+  assert.deepStrictEqual(link.calls.map((c) => c[0]), ['mutating', 'resolve', 'policy', 'describe', 'load']);
+});
+
 const CHILD_SRC = fs.readFileSync(require.resolve('../plugins/browser-pane/child'), 'utf8');
 
 test('restricted child: opAct hands a restricted service to followLink before any focus, gate or input', () => {
-  assert.match(CHILD_SRC, /async function opAct\(name, frame, args\) \{\n\s*const svc = need\(name\);\n\s*if \(svc\.restricted\) return followLink\(svc, frame, args, followIo\);\n/);
+  assert.match(CHILD_SRC, /async function opAct\(name, frame, args\) \{\n\s*const svc = need\(name\);\n\s*if \(restrictedAct\(svc, args\)\) return followLink\(svc, frame, args, followIo\);\n/);
   assert.match(CHILD_SRC, /const followIo = \{\n\s*mutating, textTarget, resolve, policyDenies, deniedError, load: loadIn,\n/);
   assert.match(CHILD_SRC, /const out = await mutating\(svc, frame, `open \$\{url\.slice\(0, 80\)\}`, \(\) => loadIn\(svc, url\)\);/);
 });
@@ -233,7 +276,7 @@ test('restricted child: opAct hands a restricted service to followLink before an
 test('restricted child: the flag arrives with every open, operator open and policy op, and a download by number needs a direct href', () => {
   assert.strictEqual(CHILD_SRC.split('svc.restricted = args.restricted === true;').length - 1, 3);
   assert.match(CHILD_SRC, /svc\.policy = urlpolicy\.compilePolicy\(args\.policy\);\n\s*svc\.restricted = args\.restricted === true;/);
-  assert.match(CHILD_SRC, /const el = await resolve\(svc, n\);\n\s*if \(svc\.restricted && !paths\.directHref\(el\.href, svc\.wc\.getURL\(\)\)\) throw codedError\('RESTRICTED'/);
+  assert.match(CHILD_SRC, /const el = await resolve\(svc, n\);\n\s*if \(restrictedAct\(svc, args\) && !paths\.directHref\(el\.href, svc\.wc\.getURL\(\)\)\) throw codedError\('RESTRICTED'/);
 });
 
 test('restricted replies: the refusal classifies as refused', () => {
