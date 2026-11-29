@@ -32,13 +32,13 @@ function cleanEnv(extra) {
 }
 
 async function run(cwd, args, opts = {}) {
-  const r = await git(cwd, args, { maxBuffer: 64 * 1024 * 1024, ...opts, env: cleanEnv(opts.env) });
+  const r = await tryRun(cwd, args, opts);
   if (!r.ok) throw new Error(`git ${args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '-c')} failed: ${String(r.stderr).trim()}`);
   return r;
 }
 
-async function tryRun(cwd, args, opts = {}) {
-  return git(cwd, args, { maxBuffer: 64 * 1024 * 1024, ...opts, env: cleanEnv(opts.env) });
+async function tryRun(cwd, args, { runner = git, ...opts } = {}) {
+  return runner(cwd, args, { maxBuffer: 64 * 1024 * 1024, ...opts, env: cleanEnv(opts.env) });
 }
 
 const text = (r) => String(r.stdout).trim();
@@ -48,6 +48,22 @@ function scratchStore(tmpRoot) {
   const dir = fs.mkdtempSync(path.join(tmpRoot || os.tmpdir(), 'clodex-snap-'));
   fs.mkdirSync(path.join(dir, 'objects'));
   return dir;
+}
+
+function indexHead(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const head = Buffer.alloc(16);
+    const got = fs.readSync(fd, head, 0, 16, 0);
+    if (got < 12) return null;
+    const entries = head.readUInt32BE(8);
+    return { entries, linked: entries === 0 && got === 16 && head.toString('latin1', 12, 16) === 'link' };
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
 }
 
 function storeEnv(dir, alternate, index) {
@@ -68,7 +84,7 @@ async function commitOf(cwd, rev) {
   return r.ok ? text(r) : null;
 }
 
-async function snapshotTree(treeDir, { trunk, tmpRoot } = {}) {
+async function snapshotTree(treeDir, { trunk, tmpRoot, runner = git } = {}) {
   const { top, objects, index } = await repoPaths(treeDir);
   const head = await commitOf(top, 'HEAD');
   if (!head) throw new Error(`${top} has no commit to snapshot`);
@@ -79,19 +95,40 @@ async function snapshotTree(treeDir, { trunk, tmpRoot } = {}) {
   const tmpDir = scratchStore(tmpRoot);
   try {
     const hasIndex = fs.existsSync(index);
-    if (hasIndex) {
+    const copied = {};
+    const copyIndex = (copy) => {
       const st = fs.statSync(index);
-      for (const copy of ['index', 'index-staged']) {
-        fs.copyFileSync(index, path.join(tmpDir, copy));
-        fs.utimesSync(path.join(tmpDir, copy), st.atime, st.mtime);
+      fs.copyFileSync(index, path.join(tmpDir, copy));
+      fs.utimesSync(path.join(tmpDir, copy), new Date(), st.mtime);
+      copied[copy] = indexHead(path.join(tmpDir, copy));
+    };
+    const fromCopy = async (copy, step, { readAfter = true } = {}) => {
+      if (!hasIndex) return step();
+      const file = path.join(tmpDir, copy);
+      const present = () => {
+        const now = indexHead(file);
+        const was = copied[copy];
+        if (!now || !was) return false;
+        if (was.entries > 0) return now.entries > 0;
+        return !was.linked || now.entries > 0 || now.linked;
+      };
+      for (let attempt = 0; ; attempt += 1) {
+        if (attempt) copyIndex(copy);
+        const intact = present();
+        const r = intact ? await step() : null;
+        if (intact && (!readAfter || present())) return r;
+        if (attempt) throw new Error(`scratch index ${file} is gone: the temp dir was cleaned during the snapshot`);
       }
-    }
+    };
+    if (hasIndex) for (const copy of ['index', 'index-staged']) copyIndex(copy);
     const env = storeEnv(tmpDir, objects, 'index');
     const headTree = text(await run(top, ['rev-parse', `${head}^{tree}`]));
-    const staged = await tryRun(top, [...NEAR_CONFIG, 'write-tree'], { env: storeEnv(tmpDir, objects, 'index-staged') });
+    const staged = await fromCopy('index-staged', () => tryRun(top, [...NEAR_CONFIG, 'write-tree'], { env: storeEnv(tmpDir, objects, 'index-staged'), runner }));
     const indexTree = hasIndex && staged.ok ?text(staged) : headTree;
-    await run(top, [...NEAR_CONFIG, 'add', '-A'], { env });
-    const treeHash = text(await run(top, [...NEAR_CONFIG, 'write-tree'], { env }));
+    const treeHash = await fromCopy('index', async () => {
+      await run(top, [...NEAR_CONFIG, 'add', '-A'], { env, runner });
+      return text(await run(top, [...NEAR_CONFIG, 'write-tree'], { env, runner }));
+    }, { readAfter: false });
     const snap = text(await run(top, ['commit-tree', treeHash, '-p', head, '-m', `clodex suite snapshot\n\nindex-tree ${indexTree}`], { env: { ...env, ...SNAP_IDENT } }));
     const tip = trunkSha || head;
     const roots = lines(await run(top, ['rev-list', '--max-parents=0', tip]));
