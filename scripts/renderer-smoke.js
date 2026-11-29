@@ -29,7 +29,7 @@ const SURFACES = [
   { name: 'Discovery', channel: 'request-open-discovery', root: '#discovery-overlay', close: '#discovery-close' },
   { name: 'Plugins', channel: 'request-open-plugins-dialog', root: '#plugins-overlay', close: '#btn-plugins-close' },
   { name: 'Create Team', channel: 'request-open-team-create', root: '.team-create-overlay', close: '.team-create-overlay [data-act="cancel"]' },
-  { name: 'Test Box Activity', channel: 'request-open-test-activity', root: '#test-activity-overlay', close: '#test-activity-overlay .dialog-close', dwellMs: 3300 },
+  { name: 'Test Box Activity', channel: 'request-open-test-activity', root: '#test-activity-overlay', close: '#test-activity-overlay .dialog-close', dwellMs: 3300, alsoVisible: '#test-output-pane' },
   { name: 'Preferences', channel: 'request-open-preferences', root: '#prefs-overlay', close: '#btn-prefs-cancel', dwellMs: 1800 },
   { name: 'Help', channel: 'request-open-help', root: '#help-overlay', close: '#help-close' },
 ];
@@ -199,8 +199,7 @@ ipcMain.on('__smoke_error', (_e, { kind, message, stack }) => {
 // Every window.api.* invoke would otherwise reject with "No handler registered",
 // and each rejection is indistinguishable from the startup failure we are hunting.
 // The channel list is read from API_CONTRACT rather than hand-listed so a new
-// binding cannot silently reintroduce that noise. null is the default because
-// renderer call sites guard with `res && res.ok`.
+// binding cannot silently reintroduce that noise.
 const STUBS = {
   // One ARCHIVED entry: this is the `.session-item` the assertion below counts.
   // Archived on purpose — that branch of the restore loop builds the row without
@@ -250,7 +249,8 @@ const STUBS = {
   'remote:status': () => ({}),
   'help:index': () => ({ ok: true, sections: [] }),
   'help:page': () => ({}),
-  'suiteRunner:activity': () => ({ enabled: true, snapshot: { running: [], waiting: [], recent: [] } }),
+  'suiteRunner:activity': () => ({ enabled: true, snapshot: { running: [], waiting: [], recent: [{ id: 'smoke-job', kind: 'test', outcome: 'pass', endedAt: Date.now(), waitMs: 0, runMs: 1000 }] } }),
+  'suiteRunner:output': () => ({ ok: true, text: '', offset: 0, next: 0, total: 0, live: false }),
 };
 
 const startupUnstubbed = new Set();
@@ -260,7 +260,7 @@ for (const { kind, channel } of API_CONTRACT) {
   seen.add(channel);
   ipcMain.handle(channel, async (...args) => {
     if (STUBS[channel]) return STUBS[channel](...args);
-    if (openSurface) fail(`unstubbed invoke ${channel}`);
+    if (openSurface) fail(`unstubbed invoke ${channel}`, startupUnstubbed.has(channel) ? '  (may be a startup poller)' : '');
     else startupUnstubbed.add(channel);
     return null;
   });
@@ -293,6 +293,10 @@ async function openSurfaces(win) {
     }
     await new Promise((r) => setTimeout(r, s.dwellMs || 1200));
     if (failures.length > before) return;
+    if (s.alsoVisible && !await isVisible(win, s.alsoVisible)) {
+      fail(`${s.alsoVisible} not visible`, `  ${s.name} opened but its ${s.alsoVisible} never showed during the dwell`);
+      return;
+    }
     const clicked = await evalIn(win, `(() => {
       const b = document.querySelector(${JSON.stringify(s.close)});
       if (!b) return false;
