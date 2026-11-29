@@ -1381,7 +1381,9 @@ test('recovery with the box removed keeps an interrupted box job dir until a swe
 
 test('t2480: recovery reaps a job work dir no stored job maps to through the isolation, and keeps a retained job\'s dir', async (t) => {
   const reaped = [];
-  const f = await fixture(t, { wrap: (base) => ({ ...base, reap: async (jobDir, ...rest) => { await base.reap(jobDir, ...rest); reaped.push(path.basename(jobDir)); } }) });
+  let onReaped = null;
+  const reapedOnce = new Promise((r) => { onReaped = r; });
+  const f = await fixture(t, { wrap: (base) => ({ ...base, reap: async (jobDir, ...rest) => { await base.reap(jobDir, ...rest); reaped.push(path.basename(jobDir)); onReaped(); } }) });
   f.runner.close();
   storeJob(f, 'kept-done', 'done', { endedAt: Date.now(), exit: { code: 0, signal: null } });
   const keptDir = jobPaths(f.work, 'kept-done').dir;
@@ -1392,7 +1394,9 @@ test('t2480: recovery reaps a job work dir no stored job maps to through the iso
   fs.chmodSync(path.join(orphan, 'tree', 'sub'), 0o500);
   const runner = f.make();
   t.after(() => runner.close());
-  for (let i = 0; i < 50 && !reaped.length; i++) await drain();
+  let bound = null;
+  const outOfTime = new Promise((_, reject) => { bound = setTimeout(() => reject(new Error('the orphan reap did not finish within 30 s')), 30000); });
+  try { await Promise.race([reapedOnce, outOfTime]); } finally { clearTimeout(bound); }
   assert.deepStrictEqual((await runner.poll(['kept-done'])).jobs.map((j) => [j.id, j.state]), [['kept-done', 'done']]);
   assert.deepStrictEqual([reaped, fs.existsSync(orphan), fs.existsSync(keptDir)], [['deadbeef'], false, true]);
 });
