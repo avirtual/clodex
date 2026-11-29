@@ -273,7 +273,7 @@ A seat granted `browser` that holds this plugin gets `clodex-browse` on its `PAT
   120 s); `wait`, `wait --idle` and `wait --for="<text>"` wait for the page, with
   `--ms` as the cap (`wait --for="Download complete"`).
 - **Network timeline**: `wait --net=<s> [--ms=N]` watches the page's network for
-  N ms (default 30 s, at most 120 s) without acting on it, and lists every
+  N ms (default 30 s, at most 100 s) without acting on it, and lists every
   request whose origin+path contains `<s>`, in start order (at most 40 lines):
   its start in seconds from the watch begin, and how long it was held, or `open
   at end`, or `open at start` with its age. A summary per method+path follows:
