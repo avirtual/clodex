@@ -47,7 +47,7 @@ const OPEN_EXCLUSIONS = {
   'request-open-ipc-log': 'drawer tab, not a dialog',
 };
 
-if (require.main !== module && !process.versions.electron) {
+if (require.main !== module && process.type !== 'browser') {
   module.exports = { SURFACES, OPEN_EXCLUSIONS };
   return;
 }
