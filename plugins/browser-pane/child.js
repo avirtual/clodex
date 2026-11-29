@@ -422,7 +422,7 @@ function linkOf(service, n, el, pageUrl) {
   let scheme = '';
   try { scheme = el && el.tag === 'a' && el.href ? new URL(String(el.href)).protocol : ''; } catch {}
   if (scheme !== 'http:' && scheme !== 'https:') throw codedError('RESTRICTED', TEXT.restrictedClick(service, n, el));
-  if (pageUrl && withoutHash(el.href) === withoutHash(pageUrl)) throw codedError('RESTRICTED', TEXT.restrictedSamePage(service, n, el));
+  if (pageUrl && String(el.href).includes('#') && withoutHash(el.href) === withoutHash(pageUrl)) throw codedError('RESTRICTED', TEXT.restrictedSamePage(service, n, el));
   if (el.consequential) throw codedError('RESTRICTED', TEXT.restricted(service, `click on [${n}] ${el.label ? JSON.stringify(String(el.label)) : 'link'}, which looks consequential (${el.consequential}),`));
   return String(el.href);
 }
