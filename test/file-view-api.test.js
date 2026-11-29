@@ -18,6 +18,7 @@ const { parseIntent, looksLikeIntent } = require('../intent-scanner');
 const { durableMessageCopyOf } = require('../file-resolve');
 
 const PAGE = path.join(__dirname, '..', 'renderer', 'remote.html');
+const T = (Math.floor(Date.now() / 1000) - 86400) * 1000;
 
 function writeAt(dir, name, body, mtimeMs) {
   fs.mkdirSync(dir, { recursive: true });
@@ -56,17 +57,17 @@ test('filed ring: seeding lists the spill dir (intent) and the messages dir (mes
   const root = mkTmpRoot('clx-fileview-');
   const spill = path.join(root, 'spill', 'seat');
   const msgs = path.join(root, 'messages', 'seat');
-  const s1 = writeAt(spill, '0000000000000001.md', 'Regenerate the prompt\nbody', 1000);
-  const m1 = writeAt(msgs, 'msg-1-1.txt', 'From: lead\nTime: 1\n\nbody', 2000);
-  const s2 = writeAt(spill, '0000000000000002.md', '\n  second spill title \nbody', 3000);
-  const m2 = writeAt(msgs, 'msg-1-2.txt', 'From: bob\n\nbody', 4000);
+  const s1 = writeAt(spill, '0000000000000001.md', 'Regenerate the prompt\nbody', T + 1000);
+  const m1 = writeAt(msgs, 'msg-1-1.txt', 'From: lead\nTime: 1\n\nbody', T + 2000);
+  const s2 = writeAt(spill, '0000000000000002.md', '\n  second spill title \nbody', T + 3000);
+  const m2 = writeAt(msgs, 'msg-1-2.txt', 'From: bob\n\nbody', T + 4000);
   fs.mkdirSync(path.join(spill, 'sub'));
   const ring = createFiledRing(3);
   assert.strictEqual(seedFiledRing(ring, [{ dir: spill, kind: 'intent' }, { dir: msgs, kind: 'message' }, { dir: path.join(root, 'nope'), kind: 'intent' }]), 3);
   assert.deepStrictEqual(ring.list(), [
-    { path: m2, kind: 'message', head: 'From: bob', bytes: fs.statSync(m2).size, ts: 4000 },
-    { path: s2, kind: 'intent', head: 'second spill title', bytes: fs.statSync(s2).size, ts: 3000 },
-    { path: m1, kind: 'message', head: 'From: lead', bytes: fs.statSync(m1).size, ts: 2000 },
+    { path: m2, kind: 'message', head: 'From: bob', bytes: fs.statSync(m2).size, ts: T + 4000 },
+    { path: s2, kind: 'intent', head: 'second spill title', bytes: fs.statSync(s2).size, ts: T + 3000 },
+    { path: m1, kind: 'message', head: 'From: lead', bytes: fs.statSync(m1).size, ts: T + 2000 },
   ], 'the oldest (s1) falls off the cap; a subdirectory is not an entry');
   assert.strictEqual(ring.has(s1), false);
 });
@@ -77,8 +78,8 @@ test('seedFiledRing names a phone image by its seat-image head, never its raw by
   fs.mkdirSync(msgs, { recursive: true });
   const img = path.join(msgs, 'img-1800000000000-1.png');
   fs.writeFileSync(img, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe, 0x0a, 0xc3, 0x28]));
-  fs.utimesSync(img, 2, 2);
-  const txt = writeAt(msgs, 'msg-1-1.txt', 'From: lead\n\nbody', 1000);
+  fs.utimesSync(img, (T + 2000) / 1000, (T + 2000) / 1000);
+  const txt = writeAt(msgs, 'msg-1-1.txt', 'From: lead\n\nbody', T + 1000);
   const ring = createFiledRing();
   assert.strictEqual(seedFiledRing(ring, [{ dir: msgs, kind: 'message' }]), 2);
   const heads = Object.fromEntries(ring.list().map((e) => [path.basename(e.path), e.head]));
@@ -235,8 +236,8 @@ test('writer: the wire spill listener notes an intent entry at spillPathFor(REGI
 
 test('create() seeds session.filedRing from the running host\'s REGISTRY_DIR (spill + messages), not a literal ~/.clodex', () => {
   const h = writerFixture();
-  const sp = writeAt(path.join(h.root, 'spill', 'seat'), '00000000000000aa.md', 'Old spill title\nbody', 1000);
-  const mp = writeAt(path.join(h.root, 'messages', 'seat'), 'msg-9-1.txt', 'From: lead\n\nbody', 2000);
+  const sp = writeAt(path.join(h.root, 'spill', 'seat'), '00000000000000aa.md', 'Old spill title\nbody', T + 1000);
+  const mp = writeAt(path.join(h.root, 'messages', 'seat'), 'msg-9-1.txt', 'From: lead\n\nbody', T + 2000);
   const ring = h.m._seedFiledRing('seat');
   assert.deepStrictEqual(ring.list().map((e) => [e.path, e.kind, e.head]), [[mp, 'message', 'From: lead'], [sp, 'intent', 'Old spill title']]);
   const src = fs.readFileSync(path.join(__dirname, '..', 'session-manager.js'), 'utf8');
@@ -548,7 +549,7 @@ test('remote filePeek forwards raw with offset/length, and a raw read of an imag
 
 test('mtime is integral on both filePeek shapes and on a seeded filed[].ts, whatever the filesystem holds', () => {
   const root = mkTmpRoot('clx-fileview-');
-  const frac = 1790025439448.5999;
+  const frac = T + 448.5999;
   const text = writeAt(root, 'frac.txt', 'text', frac);
   const bin = writeAt(root, 'frac.bin', Buffer.from([0x41, 0x00, 0x42]), frac);
   assert.strictEqual(Number.isInteger(fs.statSync(text).mtimeMs), false, 'the fixture filesystem really keeps the fraction');

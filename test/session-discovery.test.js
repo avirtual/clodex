@@ -98,9 +98,9 @@ test('scanClaudeDisk: honors the age cutoff', () => {
   const now = Date.now();
   const home = fakeProjects([
     { slug: '-a', sessionId: 'fresh', cwd: '/a', mtimeMs: now - 1000 },
-    { slug: '-b', sessionId: 'stale', cwd: '/b', mtimeMs: now - 40 * 24 * 3600 * 1000 },
+    { slug: '-b', sessionId: 'stale', cwd: '/b', mtimeMs: now - 36 * 3600 * 1000 },
   ]);
-  const rows = withHome(home, () => d.scanClaudeDisk({ maxAgeMs: 7 * 24 * 3600 * 1000 }));
+  const rows = withHome(home, () => d.scanClaudeDisk({ maxAgeMs: 24 * 3600 * 1000 }));
   assert.deepStrictEqual(rows.map((r) => r.sessionId), ['fresh']);
 });
 

@@ -178,7 +178,7 @@ test('replies: a snapshot save whose rename throws rethrows and leaves no temp f
 }));
 
 test('replies: a save with a root prunes an 8-day-old snapshot and a 2-hour-old temp file in another seat, a 10-minute-old temp file survives', () => withTmp((root) => {
-  const now = Date.now();
+  const now = Date.now() + 156 * 60 * 60 * 1000;
   const other = R.snapshotDir('other', root);
   fs.mkdirSync(other, { recursive: true });
   const age = (f, ms) => { const p = path.join(other, f); fs.writeFileSync(p, 'x'); fs.utimesSync(p, (now - ms) / 1000, (now - ms) / 1000); return p; };
@@ -198,7 +198,7 @@ test('replies: a snapshot older than 7 days is pruned, one 6 days old is kept, a
   const young = R.writeReplyFile('seat', 'young', { snapshot: true, root });
   const stray = path.join(path.dirname(old), 'r-0001.txt');
   fs.writeFileSync(stray, 'stray');
-  const now = Date.now();
+  const now = Date.now() + 6.5 * day;
   fs.utimesSync(old, (now - 8 * day) / 1000, (now - 8 * day) / 1000);
   fs.utimesSync(young, (now - 6 * day) / 1000, (now - 6 * day) / 1000);
   fs.utimesSync(stray, (now - 8 * day) / 1000, (now - 8 * day) / 1000);
@@ -222,8 +222,7 @@ test('replies: with a root, a snapshot lands under <root>/snapshots/<seat> and r
 test('replies: a repeat snapshot save touches the file instead of rewriting it', () => withTmp((root) => {
   const day = 24 * 60 * 60 * 1000;
   const snap = R.writeReplyFile('seat', 'same', { snapshot: true, root });
-  const now = Date.now();
-  fs.utimesSync(snap, (now - 3 * day) / 1000, (now - 3 * day) / 1000);
+  const now = Date.now() + 3 * day;
   fs.chmodSync(snap, 0o400);
   try {
     assert.strictEqual(R.writeReplyFile('seat', 'same', { snapshot: true, root, now }), snap);
@@ -238,7 +237,7 @@ test('replies: a snapshot save prunes old snapshots of every seat and drops empt
   fs.mkdirSync(other, { recursive: true });
   const stale = path.join(other, `p-${R.snapshotId('stale')}.txt`);
   fs.writeFileSync(stale, 'stale');
-  const now = Date.now();
+  const now = Date.now() + 6.5 * day;
   fs.utimesSync(stale, (now - 8 * day) / 1000, (now - 8 * day) / 1000);
   const mine = R.writeReplyFile('seat', 'mine', { snapshot: true, root, now });
   assert.strictEqual(fs.existsSync(stale), false);
