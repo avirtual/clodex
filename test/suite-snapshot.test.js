@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { git } = require('../git-worktree');
 const { snapshotTree, releaseSnapshot, buildPack, ingestPack, materialize, treeHashOf, keepRefs, mirrorHave, detachTree, DEFAULT_PACK_MAX } = require('../suite-snapshot');
 
 const ENV = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' };
@@ -275,7 +276,7 @@ test('an incremental pack over a mirror that has the base ingests and round-trip
 test('a racily clean entry in the real index is re-read, not trusted from a copied index', async () => {
   const { root, repo } = baseRepo();
   g(repo, 'config', 'core.trustctime', 'false');
-  const T = new Date('2020-01-01T00:00:00Z');
+  const T = new Date(Math.floor(Date.now() / 1000) * 1000 - 3600 * 1000);
   const file = path.join(repo, 'a.txt');
   write(repo, 'a.txt', 'aaaa\n');
   fs.utimesSync(file, T, T);
@@ -295,6 +296,45 @@ test('a racily clean entry in the real index is re-read, not trusted from a copi
     releaseSnapshot(snap);
   }
   assert.strictEqual(g(repo, 'status', '--porcelain'), 'MM a.txt\n');
+});
+
+test('a scratch index copy removed before write-tree is copied again and the snapshot keeps the staged tree', async () => {
+  const { repo } = baseRepo();
+  write(repo, 'e.txt', 'echo\n');
+  g(repo, 'add', 'e.txt');
+  const expected = g(repo, 'write-tree').trim();
+  let removed = 0;
+  const runner = (cwd, args, opts) => {
+    if (args.includes('write-tree') && opts.env.GIT_INDEX_FILE.endsWith('index-staged') && removed === 0) {
+      removed += 1;
+      fs.rmSync(opts.env.GIT_INDEX_FILE);
+    }
+    return git(cwd, args, opts);
+  };
+  const snap = await snapshotTree(repo, { runner });
+  try {
+    assert.strictEqual(removed, 1);
+    assert.strictEqual(snap.indexTree, expected);
+  } finally {
+    releaseSnapshot(snap);
+  }
+});
+
+test('a scratch index copy removed twice rejects the snapshot and names the scratch path', async () => {
+  const { repo } = baseRepo();
+  let seen = null;
+  const runner = (cwd, args, opts) => {
+    if (args.includes('write-tree') && opts.env.GIT_INDEX_FILE.endsWith('index-staged')) {
+      seen = opts.env.GIT_INDEX_FILE;
+      fs.rmSync(seen);
+    }
+    return git(cwd, args, opts);
+  };
+  await assert.rejects(snapshotTree(repo, { runner }), (e) => {
+    assert.strictEqual(e.message, `scratch index ${seen} is gone: the temp dir was cleaned during the snapshot`);
+    return true;
+  });
+  assert.strictEqual(fs.existsSync(path.dirname(seen)), false);
 });
 
 test('ingestPack and materialize refuse an object id that is not a sha', async () => {
