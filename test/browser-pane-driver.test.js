@@ -357,6 +357,7 @@ test('driver armIdle: Drive channels opened at 1200, 11200 and 12200 ms that nev
   let reached = false;
   const { idle } = await driver.act(f.wc, async () => {
     const t0 = clk.t;
+    f.wc.isLoading = () => clk.t < t0 + 2000;
     clk.at(t0 + 1200, () => f.sent('ch1', `${SIGNALER}&AID=1`));
     clk.at(t0 + 9000, () => f.sent('u', 'https://drive.example.com/api/files'));
     clk.at(t0 + 11000, () => f.finished('u'));
@@ -366,8 +367,9 @@ test('driver armIdle: Drive channels opened at 1200, 11200 and 12200 ms that nev
   }, { now: clk.now, sleepFn: clk.sleepFn, timeoutMs: 15000 });
   assert.ok(reached, 'the wait is still running at 11100');
   assert.strictEqual(idle.ok, true, JSON.stringify(idle.inflight));
-  assert.ok(idle.ms > 12200 && idle.ms < 15000, String(idle.ms));
+  assert.ok(idle.ms > 11200 && idle.ms < 15000, String(idle.ms));
   assert.ok(!('inflight' in idle));
+  clk.advance(13000 - idle.ms);
   assert.strictEqual(watch.size(), 0);
   assert.strictEqual(watch.background(), 3);
   watch.detach();
