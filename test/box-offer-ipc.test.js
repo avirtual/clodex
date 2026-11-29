@@ -64,18 +64,18 @@ test('offer:set stores a valid record and broadcasts offers-changed', async () =
   assert.deepStrictEqual(res.state, { self: 'workbox', stored: VALID, effective: VALID, forced: false, warning: null, facts: FACTS, peers: [], runner: null, slots: null, claims: [] });
 });
 
-test('with a runner attached, offer:set stores the typed boxes, logs the slot total it advertises, and offer:get carries the slots', async () => {
+test('with a runner attached, offer:set stores the typed boxes, logs the slot total and no boxes figure, and offer:get carries the slots', async () => {
   const logs = [];
   const { handlers, store } = ipcFixture({ getSuiteEngine: () => ({ slotTotal: () => 2 }), logs });
   const res = await handlers.get('offer:set')({}, { ...VALID, boxes: 3 });
   assert.strictEqual(res.ok, true);
   assert.deepStrictEqual(store.boxOffer, { ...VALID, boxes: 3 });
-  assert.deepStrictEqual(logs, [['offers', 'box offer ON (2 boxes, 1 peers)']]);
+  assert.deepStrictEqual(logs, [['offers', 'box offer ON (2 slots, 1 peers)']]);
   assert.strictEqual(res.state.slots, 2);
   const plainLogs = [];
   const plain = ipcFixture({ logs: plainLogs });
   const plainRes = await plain.handlers.get('offer:set')({}, { ...VALID, boxes: 3 });
-  assert.deepStrictEqual(plainLogs, [['offers', 'box offer ON (3 boxes, 1 peers)']]);
+  assert.deepStrictEqual(plainLogs, [['offers', 'box offer ON (1 peers)']]);
   assert.strictEqual(plainRes.state.slots, null);
 });
 

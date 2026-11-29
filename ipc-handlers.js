@@ -26,7 +26,7 @@ const { validateSeatFiles } = require('./seat-files');
 const { BOX_ID_RE, runningInSandboxBox } = require('./sandbox');
 const { SETUP_CHOICES, execRowOf, sanitizeSuiteRunner } = require('./stores');
 const { boxArgsRefusal, boxArgsLabelRefusal } = require('./box-args');
-const { sanitizeBoxOffer, runConfirmed, offerEntry, NODE_NAME_RE, engineSlots, engineCustom, advertisedBoxes, isSlotCount } = require('./box-offer');
+const { sanitizeBoxOffer, runConfirmed, offerEntry, NODE_NAME_RE, engineSlots, engineCustom, isSlotCount } = require('./box-offer');
 const { offerRunnerFrom } = require('./renderer/lib/offer-view');
 const { peerSharesAgents } = require('./relay-protocol');
 const sessionDiscovery = require('./session-discovery');
@@ -1980,7 +1980,7 @@ function registerIpcHandlers(deps) {
       if (JSON.stringify(clean) !== JSON.stringify(uiSettings.get().boxOffer || null)) {
         uiSettings.set({ boxOffer: clean });
         manager._broadcast('offers-changed');
-        log.info('offers', `box offer ${clean && clean.enabled ? `ON (${advertisedBoxes(clean.boxes, offerSlots())} boxes, ${clean.peers.length} peers)` : 'off'}`);
+        log.info('offers', `box offer ${clean && clean.enabled ? `ON (${offerSlots() === null ? '' : `${offerSlots()} slots, `}${clean.peers.length} peers)` : 'off'}`);
       }
       return { ok: true, state: await offerState(cached) };
     });

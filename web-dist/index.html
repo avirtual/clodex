@@ -10165,9 +10165,6 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
 #prefs-box-offer-claims.hidden {
   display: none;
 }
-#prefs-box-offer-boxes-hint.hidden {
-  display: none;
-}
 #prefs-test-boxes-unsaved.hidden {
   display: none;
 }
@@ -11774,15 +11771,12 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             <span>Offer test boxes from this machine</span>
           </label>
           <div class="prefs-row" style="margin-top: 6px;">
-            <span>Boxes</span>
-            <input type="number" id="prefs-box-offer-boxes" min="1" max="16" step="1" value="1" style="flex: none; width: 5em;">
             <span>Available</span>
             <select id="prefs-box-offer-availability" style="flex: none;">
               <option value="always">Always</option>
               <option value="schedule">On a schedule</option>
             </select>
           </div>
-          <p id="prefs-box-offer-boxes-hint" class="hint-text hidden"></p>
           <div class="prefs-row" style="margin-top: 6px;">
             <span>Ticked peers may</span>
             <select id="prefs-box-offer-scope" style="flex: none;">
@@ -31481,7 +31475,6 @@ ${text}` : text;
       var { NODE_NAME_RE, MAX_PEERS, MAX_BOXES } = require_box_offer();
       var DAY_LETTERS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
       var PEER_NOTE = "This list decides which peers are shown this offer. It is not an access control. Nothing runs on this machine because of it yet. A node that dials this machine is named by its own label, which is its hostname unless it set one.";
-      var RUNNER_BOXES_HINT = "Set by this machine's test runner: one box per runner slot.";
       var RUN_PEER_NOTE = "The ticked peers may run test jobs here while the offer is on and open. A node that dials this machine is named by its own label, which is its hostname unless it set one.";
       function osArch(facts) {
         if (!facts || !facts.os && !facts.arch) return "unknown os";
@@ -31521,11 +31514,11 @@ ${text}` : text;
         if (!Array.isArray(rows) || typeof peerLabel !== "string" || !peerLabel) return null;
         const row = rows.find((r) => r && r.provenance === "hello" && r.name === peerLabel && r.offer);
         if (!row) return null;
-        const { boxes, open, facts } = row.offer;
-        const count = `${boxes} box${boxes === 1 ? "" : "es"}`;
+        const { slots, open, facts } = row.offer;
+        const count = Number.isInteger(slots) ? `${slots} slot${slots === 1 ? "" : "s"} \xB7 ` : "";
         const capacity = boxCapacityText(facts);
         const runtime = capacity || (facts && facts.runtime && Array.isArray(facts.runtime.platforms) && facts.runtime.platforms.length ? `runtime ${facts.runtime.platforms.join(", ")}` : "no container runtime");
-        return `${count} \xB7 ${open ? "open now" : "closed now"} \xB7 ${osArch(facts)} \xB7 ${runtime}`;
+        return `${count}${open ? "open now" : "closed now"} \xB7 ${osArch(facts)} \xB7 ${runtime}`;
       }
       function agoText(ms) {
         if (!Number.isFinite(ms) || ms < 6e4) return "just now";
@@ -31557,9 +31550,7 @@ ${text}` : text;
         if (typeof self2 !== "string" || !self2) return "";
         return `This machine's label is ${self2}: a node it dials sees it by that name.`;
       }
-      function offerFormProblem({ boxes, availability, schedule, peers }) {
-        const n = Number(boxes);
-        if (!Number.isInteger(n) || n < 1 || n > MAX_BOXES) return `boxes must be a whole number from 1 to ${MAX_BOXES}`;
+      function offerFormProblem({ availability, schedule, peers }) {
         if (availability === "schedule") {
           for (const w of schedule || []) {
             if (!w.days || !w.days.length) return "a schedule window has no day ticked";
@@ -31592,12 +31583,9 @@ ${runIsolationLine(runner)}
 
 Allow?`;
       }
-      function runnerBoxes(st) {
-        return st && Number.isInteger(st.slots) ? st.slots : null;
-      }
-      function boxesToSave(st, shown) {
-        if (runnerBoxes(st) === null) return shown;
-        return st.stored ? st.stored.boxes : 1;
+      function storedBoxes(st) {
+        const n = st && st.stored ? st.stored.boxes : null;
+        return Number.isInteger(n) && n >= 1 && n <= MAX_BOXES ? n : 1;
       }
       function offerRecordFromForm({ scope, enabled, boxes, availability, schedule, peers }) {
         const rec = {
@@ -31703,9 +31691,7 @@ Allow?`;
         peerNameToAdd,
         selfLabelLine,
         offerFormProblem,
-        RUNNER_BOXES_HINT,
-        runnerBoxes,
-        boxesToSave,
+        storedBoxes,
         offerRecordFromForm,
         offerStatusText,
         suiteRunnerRecordFromForm,
@@ -54708,7 +54694,7 @@ ${detail}` });
       var { envLockView, applyEnvLock, patchUnlessEnvLocked } = require_env_lock();
       var { activityView: testActivityView } = require_suite_activity_view();
       var { createOutputFollower, autoOpenJob, createStreamChoice, streamInfo, streamLabel, otherStream } = require_testjob_output();
-      var { DAY_LETTERS: OFFER_DAY_LETTERS, PEER_NOTE: OFFER_PEER_NOTE, RUN_PEER_NOTE: OFFER_RUN_PEER_NOTE, runIsolationLine: offerRunIsolationLine, runConsentText: offerRunConsentText, offerRunnerFrom, ownFactsLine, peerChoices: offerPeerChoices, peerNameToAdd: offerPeerNameToAdd, selfLabelLine: offerSelfLabelLine, offerFormProblem, RUNNER_BOXES_HINT: OFFER_RUNNER_BOXES_HINT, runnerBoxes: offerRunnerBoxes, boxesToSave: offerBoxesToSave, offerRecordFromForm, offerStatusText, suiteRunnerRecordFromForm, shareEditor: suiteShareEditor, claimLines: offerClaimLines } = require_offer_view();
+      var { DAY_LETTERS: OFFER_DAY_LETTERS, PEER_NOTE: OFFER_PEER_NOTE, RUN_PEER_NOTE: OFFER_RUN_PEER_NOTE, runIsolationLine: offerRunIsolationLine, runConsentText: offerRunConsentText, offerRunnerFrom, ownFactsLine, peerChoices: offerPeerChoices, peerNameToAdd: offerPeerNameToAdd, selfLabelLine: offerSelfLabelLine, offerFormProblem, storedBoxes: offerStoredBoxes, offerRecordFromForm, offerStatusText, suiteRunnerRecordFromForm, shareEditor: suiteShareEditor, claimLines: offerClaimLines } = require_offer_view();
       var { accountFromEnv, envWithAccount, accountOptions, loginSeat, abbrevHome, DEFAULT_LABEL: ACCOUNT_DEFAULT, ENV_KEY: ACCOUNT_ENV_KEY } = require_account_select();
       var { accountRowView, buildAccountRow, buildKeyPrompt, keyFieldVisible, keyTransportRefusal, modelOptions } = require_account_row();
       var { isToolInstallSession } = require_tool_doctor();
@@ -60996,8 +60982,6 @@ Click for live activity`;
       var prefsSuiteRunnerNoneNote = document.getElementById("prefs-suite-runner-none-note");
       var prefsBoxOfferBlock = document.getElementById("prefs-box-offer-block");
       var prefsBoxOfferEnabled = document.getElementById("prefs-box-offer-enabled");
-      var prefsBoxOfferBoxes = document.getElementById("prefs-box-offer-boxes");
-      var prefsBoxOfferBoxesHint = document.getElementById("prefs-box-offer-boxes-hint");
       var prefsBoxOfferAvailability = document.getElementById("prefs-box-offer-availability");
       var prefsBoxOfferSchedule = document.getElementById("prefs-box-offer-schedule");
       var prefsBoxOfferScheduleAdd = document.getElementById("prefs-box-offer-schedule-add");
@@ -64575,13 +64559,11 @@ ${res.stderr}` : "");
         prefsBoxOfferClaims.classList.toggle("hidden", !lines.length);
       }
       function renderBoxOfferPrefs(st, { keepForm = false } = {}) {
-        const hadRunnerBoxes = offerRunnerBoxes(prefsBoxOfferShown) !== null;
         prefsBoxOfferShown = st;
         if (!keepForm) {
           prefsBoxOfferEdited = false;
           const rec = (st.forced ? st.effective : st.stored) || null;
           prefsBoxOfferEnabled.checked = !!(rec && rec.enabled);
-          prefsBoxOfferBoxes.value = String(rec ? rec.boxes : 1);
           prefsBoxOfferAvailability.value = rec ? rec.availability : "always";
           prefsBoxOfferSchedule.replaceChildren(...(rec && rec.schedule || []).map(boxOfferWindowRow));
           const choices = offerPeerChoices(st.peers, rec);
@@ -64602,15 +64584,6 @@ ${res.stderr}` : "");
         prefsBoxOfferStatus.textContent = offerStatusText(st);
         syncBoxOfferSchedule();
         for (const el of prefsBoxOfferBlock.querySelectorAll("input, select, button")) el.disabled = st.forced;
-        const runnerBoxes = offerRunnerBoxes(st);
-        if (runnerBoxes !== null) {
-          prefsBoxOfferBoxes.value = String(runnerBoxes);
-          prefsBoxOfferBoxes.disabled = true;
-        } else if (keepForm && hadRunnerBoxes) {
-          prefsBoxOfferBoxes.value = String(st.stored ? st.stored.boxes : 1);
-        }
-        prefsBoxOfferBoxesHint.textContent = runnerBoxes === null ? "" : OFFER_RUNNER_BOXES_HINT;
-        prefsBoxOfferBoxesHint.classList.toggle("hidden", runnerBoxes === null);
         syncTestBoxesUnsaved();
       }
       function boxOfferKeepsForm(st) {
@@ -64645,7 +64618,7 @@ ${res.stderr}` : "");
         const form = {
           scope: prefsBoxOfferScope.value,
           enabled: prefsBoxOfferEnabled.checked,
-          boxes: offerBoxesToSave(prefsBoxOfferShown, prefsBoxOfferBoxes.value),
+          boxes: offerStoredBoxes(prefsBoxOfferShown),
           availability: prefsBoxOfferAvailability.value,
           schedule: readBoxOfferSchedule(),
           peers: [...prefsBoxOfferPeers.querySelectorAll("input[data-peer]")].filter((b) => b.checked).map((b) => b.dataset.peer)
