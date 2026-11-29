@@ -587,7 +587,7 @@ test('a save with a job running is stored, drains the runner, and reloads once w
   assert.strictEqual(f.wiring.suiteRunnerState().pending, false);
   assert.strictEqual(f.wiring.getSuiteEngine().opts.slots, 2);
   assert.deepStrictEqual(f.lines.filter(([, m]) => m.startsWith('test runner setting')), [
-    ['remote', 'test runner setting saved, applies when 1 running job(s) finish'],
+    ['remote', 'test runner setting ON from Preferences (slots 2, isolation none) saved, applies when 1 running job(s) finish'],
     ['remote', 'test runner setting applied after drain'],
   ]);
 });
@@ -632,6 +632,28 @@ test('an idle save reloads at once and is not pending', (t) => {
   assert.deepStrictEqual([res.ok, 'pending' in res, res.state.pending], [true, false, false]);
   assert.strictEqual(f.reloads(), 1);
   assert.strictEqual(f.wiring.getSuiteEngine().opts.slots, 2);
+  assert.deepStrictEqual(f.lines.filter(([, m]) => m.startsWith('test runner setting')), [
+    ['remote', 'test runner setting ON from Preferences (slots 2, isolation none)'],
+  ]);
+});
+
+test('the Preferences log line names exclusive when saved, a single slot as 1, and off when switched off', (t) => {
+  const f = liveFixture(t, THREE);
+  f.set({}, { enabled: true, isolation: 'user', work: null, exclusive: 'ignore' });
+  f.set({}, null);
+  assert.deepStrictEqual(f.lines.filter(([, m]) => m.startsWith('test runner setting')), [
+    ['remote', 'test runner setting ON from Preferences (slots 1, isolation user, exclusive ignore)'],
+    ['remote', 'test runner setting off from Preferences'],
+  ]);
+});
+
+test('switching the runner off while a job runs logs the pending off line', (t) => {
+  const f = liveFixture(t, THREE);
+  f.runners[0].active = 1;
+  f.set({}, null);
+  assert.deepStrictEqual(f.lines.filter(([, m]) => m.startsWith('test runner setting')), [
+    ['remote', 'test runner setting off from Preferences saved, applies when 1 running job(s) finish'],
+  ]);
 });
 
 test('t2400: the restart fence reaches the live runner and a runner rebuilt while fenced; the restart hold follows busy()', (t) => {

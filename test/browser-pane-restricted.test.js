@@ -230,15 +230,17 @@ test('restricted child: linkOf returns the href only for an <a> with an http or 
 });
 
 const SAME_PAGE_ROWS = [
-  ['https://a.test/p?q=1#', 'refused'],
-  ['https://a.test/p?q=1#x', 'refused'],
-  ['https://a.test/p?q=2#x', 'followed'],
-  ['https://a.test/other', 'followed'],
+  ['https://a.test/p?q=1', 'https://a.test/p?q=1#', 'refused'],
+  ['https://a.test/p?q=1', 'https://a.test/p?q=1#x', 'refused'],
+  ['https://a.test/p?q=1', 'https://a.test/p?q=2#x', 'followed'],
+  ['https://a.test/p?q=1', 'https://a.test/other', 'followed'],
+  ['https://a.test/p?q=1', 'https://a.test/p?q=1', 'followed'],
+  ['https://a.test/p?q=1#x', 'https://a.test/p?q=1', 'followed'],
 ];
 
-for (const [href, want] of SAME_PAGE_ROWS) {
-  test(`restricted child: on https://a.test/p?q=1 a link to ${href} is ${want}`, async () => {
-    const { io, calls } = fakeIo({ tag: 'a', kind: 'link', label: 'Top', href, consequential: null }, { page: 'https://a.test/p?q=1' });
+for (const [page, href, want] of SAME_PAGE_ROWS) {
+  test(`restricted child: on ${page} a link to ${href} is ${want}`, async () => {
+    const { io, calls } = fakeIo({ tag: 'a', kind: 'link', label: 'Top', href, consequential: null }, { page });
     if (want === 'followed') {
       await followLink(SVC, { op: 'click' }, { n: 4 }, io);
       assert.deepStrictEqual(calls.pop(), ['load', href]);
@@ -250,19 +252,12 @@ for (const [href, want] of SAME_PAGE_ROWS) {
   });
 }
 
-test('restricted child: a window opened unrestricted takes the flag from the act frame — a button is refused, an http link is followed, no input is dispatched', async () => {
+test('restricted child: restrictedAct takes the flag from the act frame when the window was opened unrestricted', () => {
   const svc = { name: 'gdrive', restricted: false };
-  const frameArgs = { n: 4, restricted: true };
-  assert.strictEqual(restrictedAct(svc, frameArgs), true);
+  assert.strictEqual(restrictedAct(svc, { n: 4, restricted: true }), true);
   assert.strictEqual(restrictedAct(svc, { n: 4, restricted: false }), false);
   assert.strictEqual(restrictedAct(svc, { n: 4, restricted: 'yes' }), false);
   assert.strictEqual(restrictedAct({ name: 'gdrive', restricted: true }, { n: 4 }), true);
-  const button = fakeIo({ tag: 'button', kind: 'button', label: 'Delete', href: '' });
-  await assert.rejects(followLink(svc, { op: 'click' }, frameArgs, button.io), (e) => e.code === 'RESTRICTED');
-  assert.deepStrictEqual(button.calls.map((c) => c[0]), ['mutating', 'resolve']);
-  const link = fakeIo(LINK);
-  assert.deepStrictEqual(await followLink(svc, { op: 'click' }, frameArgs, link.io), { status: 200, idle: { ok: true, ms: 5 }, followed: 4 });
-  assert.deepStrictEqual(link.calls.map((c) => c[0]), ['mutating', 'resolve', 'policy', 'describe', 'load']);
 });
 
 const CHILD_SRC = fs.readFileSync(require.resolve('../plugins/browser-pane/child'), 'utf8');

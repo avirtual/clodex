@@ -158,6 +158,36 @@ test('openGuarded: exhausts the backoff → gives up with CONNECT', async () => 
   assert.match(gaveUp.message, /reconnect attempts failed/);
 });
 
+const LOCAL_CTX = { url: 'http://127.0.0.1:7900', name: '(local engine)' };
+const LOCAL_HINT = ' — no context is selected, so this call went to the local engine at http://127.0.0.1:7900 with no token; pass --token (or CLODEX_TOKEN), or add the node with `clodexctl create node …`';
+
+async function exhaust(openFirst) {
+  const client = fakeClient();
+  let gaveUp = null;
+  G.openGuarded(client, '/api/events', 'x', { onGiveUp: (e) => { gaveUp = e; }, timers: fakeTimers().timers, wait: instantWait([]) });
+  if (openFirst) client.conns[0].cbs.onOpen();
+  for (let i = 0; i < 4; i++) {
+    client.conns[client.conns.length - 1].cbs.onError(new CliError(EXIT.CONNECT, `cannot reach the engine: connect ECONNREFUSED 127.0.0.1:7900 #${i}`));
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.strictEqual(client.conns.length, 4, 'ENTER: the budget was spent');
+  return gaveUp;
+}
+
+test('openGuarded: never reaching the engine gives up with the last cannot-reach error, which gets the local-engine hint', async () => {
+  const { tokenlessLocalEngineError } = require('../src/main');
+  const gaveUp = await exhaust(false);
+  assert.deepStrictEqual([gaveUp.exitCode, gaveUp.message], [EXIT.CONNECT, 'cannot reach the engine: connect ECONNREFUSED 127.0.0.1:7900 #3']);
+  assert.strictEqual(tokenlessLocalEngineError(LOCAL_CTX, gaveUp).message, `cannot reach the engine: connect ECONNREFUSED 127.0.0.1:7900 #3${LOCAL_HINT}`);
+});
+
+test('openGuarded: a stream that opened and then lost the engine keeps the generic message and gets no hint', async () => {
+  const { tokenlessLocalEngineError } = require('../src/main');
+  const gaveUp = await exhaust(true);
+  assert.deepStrictEqual([gaveUp.exitCode, gaveUp.message], [EXIT.CONNECT, 'event stream lost — 3 reconnect attempts failed']);
+  assert.strictEqual(tokenlessLocalEngineError(LOCAL_CTX, gaveUp).message, 'event stream lost — 3 reconnect attempts failed');
+});
+
 test('openGuarded: a good reconnect resets the attempt budget', async () => {
   const client = fakeClient();
   const clk = fakeTimers();
