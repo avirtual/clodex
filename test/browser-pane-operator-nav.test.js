@@ -25,8 +25,8 @@ test('replies: denylist refusals name the url, the pattern and the list', () => 
   assert.strictEqual(R.TEXT.deniedBar('x.com', null), 'Refused: matches denylist pattern "x.com" (global)');
 });
 
-test('child: policyDenies is the one check referenced from every navigation site (9 call sites)', () => {
-  assert.strictEqual(count(/policyDenies\(/g), 9, 'open, operator open, address bar, agent back/forward, block, main popup handler, guarded popup handler, viaUrl, will-download');
+test('child: policyDenies is the one check referenced from every navigation site (10 call sites)', () => {
+  assert.strictEqual(count(/policyDenies\(/g), 10, 'open, operator open, address bar, agent back/forward, block, main popup handler, guarded popup handler, viaUrl, will-download, restricted followLink');
   assert.strictEqual(count(/(?<!down)loadURL\(/g), 5, 'a new loadURL site must run policyDenies first; then bump this count');
   assert.strictEqual(count(/downloadURL\(/g), 2, 'a new downloadURL site must run policyDenies first; then bump this count');
   assert.strictEqual(count(/'will-download'/g), 1);
@@ -60,7 +60,7 @@ test('child: agent back/forward checks the target history entry against the agen
   assert.ok(body.includes("canForward: realEntry(h, 'forward') != null,"));
   assert.ok(body.includes("codedError('NO_HISTORY', `NO_HISTORY: nothing to go ${dir} to on ${name}`)"));
   assert.ok(/if \(op === 'nav'\) return opNav\(name, frame, args\);/.test(CHILD));
-  assert.ok(/'NO_HISTORY'\]\);/.test(CHILD), 'NO_HISTORY is a code the child passes through');
+  assert.ok(/'NO_HISTORY', 'RESTRICTED'\]\);/.test(CHILD), 'NO_HISTORY is a code the child passes through');
   assert.ok(body.includes('...(moved.navigated ? {} : { stuck: true, escape: escapeEntry(h, wc.getURL()) }),'), 'a step that did not leave the page is stuck and names the way out');
 });
 

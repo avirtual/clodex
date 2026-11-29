@@ -221,6 +221,25 @@
   opacity: 0.8;
 }
 
+.bp-restrict-hint {
+  opacity: 0.8;
+}
+
+.bp-restrict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bp-restrict-name {
+  min-width: 8em;
+  font-family: monospace;
+}
+
+.bp-restrict-error {
+  opacity: 0.8;
+}
+
 .bp-pick-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto auto;

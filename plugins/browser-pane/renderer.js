@@ -3,6 +3,7 @@
 const NOT_ON_SURFACE = 'plugin method not available on this surface';
 const DESKTOP_ONLY_SEGMENT = 'browser: desktop only';
 const DESKTOP_ONLY_NOTICE = 'Browser pane: desktop only — its windows open on the machine running Clodex.';
+const RESTRICT_HINT = 'Agents may open, read, scroll and follow links here; typing, keys, selects and button presses are refused. Reduces accidental changes; a link can still change something on the service.';
 const ATTENTION = 'bp-attention';
 const HANDED_MS = 5000;
 const PICKER_MAX_W = 560;
@@ -402,6 +403,35 @@ function activate(rhost) {
     return box;
   }
 
+  function restrictBlock(s) {
+    const box = el('div', 'bp-restrict');
+    box.appendChild(el('span', 'bp-restrict-name', s.name));
+    const label = el('label', 'bp-restrict-label');
+    const check = el('input', 'bp-restrict-check');
+    check.type = 'checkbox';
+    check.checked = !!s.restricted;
+    label.appendChild(check);
+    label.appendChild(el('span', 'bp-restrict-text', 'Restricted interaction'));
+    box.appendChild(label);
+    const err = el('span', 'bp-restrict-error', '');
+    check.addEventListener('change', async () => {
+      const on = !!check.checked;
+      check.disabled = true;
+      try {
+        const res = await call('restricted.set', { service: s.name, on });
+        if (res && res.ok) err.textContent = 'Saved';
+        else {
+          check.checked = !on;
+          err.textContent = (res && res.error) || 'unknown error';
+        }
+      } finally {
+        check.disabled = false;
+      }
+    });
+    box.appendChild(err);
+    return box;
+  }
+
   function attachRow() {
     const r = el('div', 'bp-row bp-attach');
     r.style.display = 'none';
@@ -516,6 +546,10 @@ function activate(rhost) {
         deny.appendChild(denyBlock('All services', 'global', d.global));
         const named = [...new Set([...services.map((s) => s.name), ...Object.keys(d.services || {})])].sort();
         for (const name of named) deny.appendChild(denyBlock(name, name, (d.services || {})[name]));
+        if (!services.length) return;
+        deny.appendChild(el('div', 'bp-section', 'Restricted interaction'));
+        deny.appendChild(el('div', 'bp-restrict-hint', RESTRICT_HINT));
+        for (const s of services) deny.appendChild(restrictBlock(s));
       };
       return fill().then(fillDeny);
     },
@@ -531,4 +565,4 @@ function activate(rhost) {
   };
 }
 
-module.exports = { activate, stampShort, loginText, hostText, windowText, segmentFor, clickActionFor, pickerLabel, pickerName, pickerState, pickerHeading, forgetText, removeText, removeNotesText, DESKTOP_ONLY_NOTICE, NOT_ON_SURFACE };
+module.exports = { activate, stampShort, loginText, hostText, windowText, segmentFor, clickActionFor, pickerLabel, pickerName, pickerState, pickerHeading, forgetText, removeText, removeNotesText, DESKTOP_ONLY_NOTICE, NOT_ON_SURFACE, RESTRICT_HINT };

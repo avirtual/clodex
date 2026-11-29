@@ -83,6 +83,18 @@ const ACT_SUBS = new Set([...DOWNLOAD_SUBS, 'scroll', 'back', 'forward']);
 const AFTER_ACT = new Set(['download-disarmed', 'nav-blocked']);
 const HELD_OK = new Set(['wait', 'release']);
 const heldOk = (s, sub) => HELD_OK.has(sub) || (sub === 'close' && s.reason !== 'takeover');
+const RESTRICTED_OK = new Set(['open', 'read', 'inspect', 'scroll', 'wait', 'screenshot', 'back', 'forward', 'download', 'services', 'note', 'release', 'close', 'click']);
+
+function isRestricted(data, service) {
+  const r = data && typeof data === 'object' && data.restricted && typeof data.restricted === 'object' ? data.restricted : {};
+  return Object.hasOwn(r, profileOf(service)) && r[profileOf(service)] === true;
+}
+
+function restrictedAction(cmd) {
+  if (!RESTRICTED_OK.has(cmd.sub)) return cmd.sub;
+  if (cmd.sub === 'click' && cmd.to != null) return 'click --to';
+  return null;
+}
 const realTimers = {
   setTimeout: (fn, ms) => { const t = setTimeout(fn, ms); if (t && t.unref) t.unref(); return t; },
   clearTimeout: (t) => clearTimeout(t),
@@ -109,7 +121,7 @@ function needsRead(cmd) {
 }
 
 function createScheduler({
-  client, storage, mirror, now = () => Date.now(), log, timers = realTimers, fsScope = () => ({ error: 'Session not found' }), downloadsDir = null, notes = null, snapshotsRoot = null,
+  client, storage, mirror, now = () => Date.now(), log, timers = realTimers, fsScope = () => ({ error: 'Session not found' }), downloadsDir = null, notes = null, snapshotsRoot = null, onRestricted = () => {},
 }) {
   const services = new Map();
   const seats = new Map();
@@ -402,6 +414,7 @@ function createScheduler({
     const d = r.download;
     if (root && d && d.file && !d.failed) keepInside(root, d.bytes == null ? path.dirname(d.file) : d.file);
     if (r.held && !r.takeover) signin(service, r);
+    if (r.followed != null) return replies.followedReply(service, r);
     const text = replies.actReply(cmd.sub, service, cmd, withNotes(handle, service, r));
     return root && r.armed ? text + replies.armedTail(args.dir) : text;
   }
@@ -479,6 +492,13 @@ function createScheduler({
     return replies.errorReply((e && e.message) || String(e));
   }
 
+  function restrictedError(handle, service, action) {
+    const e = new Error(replies.TEXT.restricted(service, action));
+    e.code = 'RESTRICTED';
+    try { onRestricted({ seat: handle.name, service, action }); } catch {}
+    return e;
+  }
+
   const heldSibling = (service, sub) => sub === 'close' && !tabOf(service) && [...services.entries()].find(([n, t]) => profileOf(n) === service && t.state === 'held' && !heldOk(t, 'close'));
   const netSibling = (service) => [...services.entries()].find(([n, t]) => n !== service && profileOf(n) === profileOf(service) && t.state === 'held');
 
@@ -531,11 +551,17 @@ function createScheduler({
       return;
     }
     const sib = heldSibling(service, job.cmd.sub) || (job.cmd.net != null && netSibling(service));
+    const barred = isRestricted(storage.get(), service) && restrictedAction(job.cmd);
     if (s.state === 'held' && (!heldOk(s, job.cmd.sub) || job.cmd.net != null)) p = Promise.reject(new Error(replies.TEXT.held(service, s.reason)));
+    else if (barred) p = Promise.reject(restrictedError(job.handle, service, barred));
     else if (sib) p = Promise.reject(new Error(replies.TEXT.held(sib[0], sib[1].reason)));
     else p = Promise.resolve().then(() => RUN[job.cmd.sub](job.handle, service, job.cmd));
     p
       .then((text) => job.handle.inject(withDownloads(s, job, text)))
+      .catch((e) => {
+        if (e && e.code === 'RESTRICTED' && !barred) { try { onRestricted({ seat: job.handle.name, service, action: cmdLabel(job.cmd) }); } catch {} }
+        throw e;
+      })
       .catch((e) => fail(job.handle, s, withDownloads(s, job, errText(service, e)), !!(e && (e.signin || e.code === 'HELD' || e.code === 'PASSWORD_FIELD')) || s.state === 'held'))
       .finally(() => {
         if (s.inflight === job) s.inflight = null;
@@ -566,7 +592,7 @@ function createScheduler({
   function servicesLine() {
     const data = storage.get() || {};
     const tabsOf = (p) => [...services.keys()].filter((n) => tabOf(n) && profileOf(n) === p && mirror && mirror.get(n) && mirror.get(n) !== 'closed').map((n) => ({ tab: tabOf(n), state: mirror.get(n), openedBy: svcState(n).openedBy || null }));
-    return replies.servicesReply((data && data.services) || {}, mirror, (name) => (services.get(name) || {}).url || '', tabsOf);
+    return replies.servicesReply((data && data.services) || {}, mirror, (name) => (services.get(name) || {}).url || '', tabsOf, (name) => isRestricted(data, name));
   }
 
   function dropSeat(s, seat) {
@@ -627,6 +653,11 @@ function createScheduler({
     handles.set(handle.name, handle);
     if (s.state === 'held' && !heldOk(s, cmd.sub)) {
       handle.inject(replies.errorReply(replies.TEXT.held(service, s.reason)));
+      return;
+    }
+    const barred = isRestricted(storage.get(), service) && restrictedAction(cmd);
+    if (barred) {
+      handle.inject(replies.errorReply(restrictedError(handle, service, barred).message));
       return;
     }
     const heldTab = heldSibling(service, cmd.sub);
@@ -709,4 +740,4 @@ function createScheduler({
   };
 }
 
-module.exports = { createScheduler, storedLogin, attachBudget, NO_SERVICE, WAIT_MAX_MS, DOWNLOAD_OP_MS, ATTACH_DEFAULT, ATTACH_MIN, ATTACH_MAX };
+module.exports = { createScheduler, storedLogin, attachBudget, isRestricted, RESTRICTED_OK, NO_SERVICE, WAIT_MAX_MS, DOWNLOAD_OP_MS, ATTACH_DEFAULT, ATTACH_MIN, ATTACH_MAX };

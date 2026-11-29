@@ -82,6 +82,21 @@ function openReply(service, r, notes = null, tail = '') {
   return [reply(parts.join(' · ')) + tail, ...n.lines.map((l) => `  ${oneLine(l, REPLY_MAX)}`)].join('\n');
 }
 
+function followedReply(service, r) {
+  return openReply(service, r, null, ` · followed link ${r.followed} without clicking${r.takeover ? TEXT.takeover : ''}`);
+}
+
+function restrictedNotice(service, seat, action) {
+  return {
+    title: `Browser: ${service} refused an agent action`,
+    body: `${seat} tried ${action} on ${service}; it was refused because ${service} is set to Restricted interaction in Settings ▸ Browser Pane. Later refusals on ${service} show only in its window bar.`,
+  };
+}
+
+function restrictedBar(seat, action) {
+  return `Restricted: ${action} by ${seat} refused`;
+}
+
 function tokLabel(n) {
   return n < 1000 ? `≈${n} tok` : `≈${(n / 1000).toFixed(1)}k tok`;
 }
@@ -318,7 +333,7 @@ function loginState(login) {
   return 'unknown';
 }
 
-function servicesReply(services, mirror, urlOf = () => '', tabsOf = () => []) {
+function servicesReply(services, mirror, urlOf = () => '', tabsOf = () => [], restricted = () => false) {
   const names = Object.keys(services || {}).sort((a, b) => (services[b].lastUsedAt || 0) - (services[a].lastUsedAt || 0));
   if (!names.length) return reply('no services yet — [agent:browser open <service>] <url>');
   const items = names.map((n) => {
@@ -331,7 +346,7 @@ function servicesReply(services, mirror, urlOf = () => '', tabsOf = () => []) {
     const site = host ? `${host}${opened && opened !== host ? ` (was ${opened})` : ''} · ` : '';
     const sign = !open && rec.login && rec.login.state === 'login-page' ? 'sign-in was pending' : loginState(rec.login);
     const tabs = tabsOf(n);
-    return `${n} — ${site}${sign} · ${win}${tabs.length ? ` · tabs: ${tabs.map((t) => `${t.tab} (${t.state}${t.openedBy && t.openedBy.includes('/') ? `, by ${t.openedBy}` : ''})`).join(', ')}` : ''}`;
+    return `${n} — ${site}${sign} · ${win}${restricted(n) ? ' · restricted' : ''}${tabs.length ? ` · tabs: ${tabs.map((t) => `${t.tab} (${t.state}${t.openedBy && t.openedBy.includes('/') ? `, by ${t.openedBy}` : ''})`).join(', ')}` : ''}`;
   });
   const lines = items.map((s) => (s.length > SERVICE_ITEM_MAX ? s.slice(0, SERVICE_ITEM_MAX - 1) + '…' : s));
   const room = REPLY_MAX - `${PREFIX} services: `.length; const more = (k) => ` │ +${k} more`;
@@ -391,6 +406,8 @@ const TEXT = {
   notOpen: (service) => `${service} is not open — [agent:browser open ${service}] <url>`,
   notYourTab: (service, openedBy) => `${service} was opened by ${openedBy || 'the main agent'} — a subagent closes only a tab it opened`,
   readFirst: (service) => `read ${service} first — numbers come from your read`,
+  restricted: (service, action) => `${service} is set to restricted interaction by the operator: ${action} is refused (open, read, scroll and links work)`,
+  restrictedClick: (service, n, el) => `${service} is set to restricted interaction by the operator: click on [${n}] ${kindWord(el && el.kind)}${el && el.label ? ` ${JSON.stringify(String(el.label))}` : ''} is refused — only a link to an http(s) page is followed, without a click (open, read, scroll and links work)`,
   denied: (url, pattern, service, verb = 'open') => `${verb} refused: ${redactUrl(url)} matches denylist pattern ${JSON.stringify(String(pattern))} (${service ? `service ${service}` : 'global'}) — ask the operator to change the browser pane denylist in Settings`,
   deniedBar: (pattern, service) => `Refused: matches denylist pattern ${JSON.stringify(String(pattern))} (${service ? `service ${service}` : 'global'})`,
   consequential: (n, label, category, redo = 're-issue with --confirm', kind = '') => `${named(n, label, kind)} ${category === 'ad' ? 'is an ad — clicking it is a paid click on the operator\'s account and leaves the site;' : category === 'publish' ? 'publishes as the operator —' : `looks consequential (${category}) —`} ${redo} if the operator asked for it`,
@@ -798,6 +815,7 @@ const REFUSED_RES = [
   /^(Enter|Space|ArrowUp|ArrowDown|ArrowLeft|ArrowRight) (in|on) .+ would (press|submit|choose|change) .* (publishes as the operator|looks consequential \(|is an ad — )/,
   /^\[\d+\] on \S+ no longer points at one element/,
   /^\[\d+\] retired: its text changed since your read/,
+  /^\S+ is set to restricted interaction by the operator: /,
 ];
 
 function classifyReply(line) {
@@ -811,5 +829,5 @@ module.exports = {
   oneLine, reply, errorReply, openReply, readReply, servicesReply, writeReplyFile, snapshotId, SNAP_RE, SNAP_MAX_AGE_MS, SNAP_TMP_MAX_AGE_MS, replyDir, snapshotDir, pruneSnapshots, pruneAllSnapshots, loginState, stamp,
   downloadReply, screenshotReply, inspectReply, downloadLost, downloadFinished, downloadReason, DOWNLOAD_MAX_BYTES, armedTail, downloadDisarmed, navBlocked, downloadNotStarted, DOWNLOAD_ARM_MS, safeName, typeOf, DOWNLOAD_REASONS,
   PREFIX, REPLY_MAX, SEAT_RE, TEXT, ago, signinReply, signinNotice, dropSuffix, droppedReply, actReply, scrollReply, navReply, waitReply, netReply, handbackReply, heldTimeout, isGoogle,
-  handover, INSTRUCTION_MAX, operatorNav,
+  handover, INSTRUCTION_MAX, operatorNav, followedReply, restrictedNotice, restrictedBar,
 };

@@ -645,3 +645,27 @@ race; tmp+rename keeps each write whole but one of them is lost.
 The filters (intent, URL, credential words, account-like numbers) are
 best-effort, not a security boundary: notes live under the same user as every
 seat, and surfaced bodies are quoted and labelled as unverified data.
+
+## scheduler.js — RESTRICTED_OK
+
+An allow list, not a deny list: a verb added to `SUBCOMMANDS` is refused on a
+restricted service until it is put here (`test/browser-pane-restricted.test.js`
+iterates the verbs). `submit` and `pump` both check it, so a command queued
+before the switch went on is refused when it leaves the queue.
+
+## child.js — followLink
+
+On a restricted service `opAct` hands every act to `followLink` before focus
+emulation, the quiet gate or any input dispatch. A link is followed with
+`loadIn`, the body `opOpen` uses, so the denylist, the blocked-redirect refusal
+and the sign-in hold of `mutating` apply as for `open`. What counts as a link
+is decided by the `FIND` record only (`tag === 'a'`, `href` scheme http or
+https); a span inside a link is its own record and is refused. A ⚠ link is
+refused whatever `--confirm` says. `svc.restricted` arrives with every `open`,
+operator open and `policy` op.
+
+## engine.js — onRestricted
+
+The notification is once per profile per app run (`restrictedNoticed` is never
+cleared, not even on child exit); later refusals send the `bar` op, which
+only sets the window bar text.

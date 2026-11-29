@@ -62,6 +62,36 @@ block loopback list `localhost` and `127.0.0.1`.
 Saving applies to open windows at once. An invalid line is refused with its
 line number and reason.
 
+## Restricted interaction
+
+Settings ▸ Browser Pane lists every saved service with a **Restricted
+interaction** checkbox, off by default. Only you can change it: no agent verb,
+MCP argument or reply can read-modify-write it. Ticking it applies to open
+windows at once.
+
+On a restricted service agents may still `open`, `read`, `inspect`, `scroll`,
+`back`, `forward`, `wait`, `screenshot`, `download`, `note`, `services`,
+`release` and `close`. Refused, before anything reaches the window: `type`,
+`key`, `select`, `click --to`, and any verb added later until it is put on
+the allow list. A `click` (by number or `--text=`) is carried out only when the
+element is an `<a>` whose `href` is `http:` or `https:`: the window navigates to
+that URL the way `open` does (denylist, sign-in handling), and no click or
+pointer event reaches the page, so no page handler runs. Buttons, inputs,
+`role=button` elements, an `<a>` without `href`, a `javascript:` link, an
+element inside a link that is not the link itself, and a link marked ⚠ are
+refused; `--confirm` does not lift any of it. `download <n>` works only on an
+element with a direct link. Because links are followed without a click, some
+in-page links (ones a script handles, single-page-app routes, links that open a
+popup) do not behave as they do on the live page.
+
+The refusal names the service and the action. The first refusal on a service
+in an app run sends you one notification naming the agent and the action;
+later ones only show in the window bar.
+
+This reduces accidental changes; it is not a guarantee. A plain link can still
+change something on the service (a sign-out, an unsubscribe, a `GET` that
+acts), and you can still type and click in the window yourself.
+
 ## Operator checks (by hand)
 
 The address bar is UI-driven and not covered by `manual/browser-pane-live.js`:

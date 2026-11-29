@@ -612,7 +612,7 @@ test('Settings: services are a grid table with a header; each row is one line of
     assert.ok(!css.includes('.bp-login {\n  min-width'));
     assert.ok(css.includes('.bp-services > .bp-th,\n.bp-services > .bp-row > * {\n  min-width: 0;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}'));
     assert.ok(css.includes('.bp-services > .bp-row > .bp-hand {\n  grid-column: 1 / -1;'));
-    assert.deepStrictEqual(walk(root).filter((n) => n.className === 'bp-section').map((n) => n.textContent), ['Windows', 'Reads', 'Denylist']);
+    assert.deepStrictEqual(walk(root).filter((n) => n.className === 'bp-section').map((n) => n.textContent), ['Windows', 'Reads', 'Denylist', 'Restricted interaction']);
     assert.strictEqual(walk(root).find((n) => n.className === 'bp-hand'), undefined);
     const opens = () => walk(root).filter((n) => n.className === 'bp-hand-open bp-btn');
     await opens()[0].click();
@@ -623,5 +623,35 @@ test('Settings: services are a grid table with a header; each row is one line of
     await tick();
     assert.deepStrictEqual(walk(root).filter((n) => n.className === 'bp-hand').map((n) => n.parentNode), [rows[2]]);
     assert.strictEqual(lookups, 1);
+  } finally { restore(); }
+});
+
+test('Settings: each service gets a Restricted interaction checkbox that writes restricted.set and reverts on a refusal', async () => {
+  const { root, restore } = fakeDom();
+  try {
+    const list = { ok: true, services: [
+      { name: 'gdrive', login: 'logged-in', loginAt: 0, lastUrl: '', windowOpen: false, state: 'closed', restricted: true },
+      { name: 'mail', login: 'logged-in', loginAt: 0, lastUrl: '', windowOpen: false, state: 'closed' },
+    ] };
+    let answer = { ok: true };
+    const f = withSeats(makeRhost({ status: status('off'), 'services.list': list, 'denylist.get': { ok: true, global: [], services: {} }, 'restricted.set': () => answer }), SEATS);
+    bp.activate(f.rhost);
+    await f.section().render(root);
+    await tick();
+    const nodes = walk(root);
+    assert.ok(nodes.some((n) => n.className === 'bp-section' && n.textContent === 'Restricted interaction'));
+    assert.strictEqual(nodes.find((n) => n.className === 'bp-restrict-hint').textContent, 'Agents may open, read, scroll and follow links here; typing, keys, selects and button presses are refused. Reduces accidental changes; a link can still change something on the service.');
+    const boxes = nodes.filter((n) => n.className === 'bp-restrict');
+    assert.deepStrictEqual(boxes.map((b) => [b.children[0].textContent, b.children[1].textContent, walk(b).find((n) => n.className === 'bp-restrict-check').checked]),
+      [['gdrive', 'Restricted interaction', true], ['mail', 'Restricted interaction', false]]);
+    const mail = walk(boxes[1]).find((n) => n.className === 'bp-restrict-check');
+    mail.checked = true;
+    await Promise.all(mail.listeners.change.map((fn) => fn()));
+    assert.deepStrictEqual(f.invokes.filter((i) => i.method === 'restricted.set').map((i) => i.args[0]), [{ service: 'mail', on: true }]);
+    answer = { ok: false, error: 'bad service name: mail' };
+    mail.checked = false;
+    await Promise.all(mail.listeners.change.map((fn) => fn()));
+    assert.strictEqual(mail.checked, true);
+    assert.strictEqual(walk(boxes[1]).find((n) => n.className === 'bp-restrict-error').textContent, 'bad service name: mail');
   } finally { restore(); }
 });
