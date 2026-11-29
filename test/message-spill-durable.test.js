@@ -127,16 +127,17 @@ test('a ring seeded at startup lists each message spill once at its transcript-l
   fs.mkdirSync(msgDir, { recursive: true });
   fs.mkdirSync(durDir, { recursive: true });
   const write = (file, text, sec) => { fs.writeFileSync(file, text); fs.utimesSync(file, sec, sec); };
-  write(path.join(durDir, 'msg-7-1.txt'), 'From: older\n\nold', 1700000000);
-  write(path.join(msgDir, 'msg-7-2.txt'), 'From: newer\n\nnew', 1700000100);
-  write(path.join(durDir, 'msg-7-2.txt'), 'From: newer\n\nnew', 1700000100);
-  write(path.join(msgDir, 'msg-7-3.txt'), 'From: task add (rejected)\n\nspec', 1700000200);
-  write(path.join(durDir, 'msg-7-3.txt'), 'From: task add (rejected)\n\nspec', 1700000200);
+  const t0 = Math.floor(Date.now() / 1000) - 86400;
+  write(path.join(durDir, 'msg-7-1.txt'), 'From: older\n\nold', t0);
+  write(path.join(msgDir, 'msg-7-2.txt'), 'From: newer\n\nnew', t0 + 100);
+  write(path.join(durDir, 'msg-7-2.txt'), 'From: newer\n\nnew', t0 + 100);
+  write(path.join(msgDir, 'msg-7-3.txt'), 'From: task add (rejected)\n\nspec', t0 + 200);
+  write(path.join(durDir, 'msg-7-3.txt'), 'From: task add (rejected)\n\nspec', t0 + 200);
   const ring = engine.manager._seedFiledRing(SEAT);
   const expected = [
-    { path: path.join(msgDir, 'msg-7-3.txt'), kind: 'message', head: 'From: task add (rejected)', bytes: 31, ts: 1700000200000 },
-    { path: path.join(msgDir, 'msg-7-2.txt'), kind: 'message', head: 'From: newer', bytes: 16, ts: 1700000100000 },
-    { path: path.join(msgDir, 'msg-7-1.txt'), kind: 'message', head: 'From: older', bytes: 16, ts: 1700000000000 },
+    { path: path.join(msgDir, 'msg-7-3.txt'), kind: 'message', head: 'From: task add (rejected)', bytes: 31, ts: (t0 + 200) * 1000 },
+    { path: path.join(msgDir, 'msg-7-2.txt'), kind: 'message', head: 'From: newer', bytes: 16, ts: (t0 + 100) * 1000 },
+    { path: path.join(msgDir, 'msg-7-1.txt'), kind: 'message', head: 'From: older', bytes: 16, ts: t0 * 1000 },
   ];
   assert.deepStrictEqual(ring.list(), expected, 'a file in both dirs is listed once and a durable-only one under its literal, rejected bodies included');
   fs.unlinkSync(path.join(msgDir, 'msg-7-2.txt'));

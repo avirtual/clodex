@@ -1739,9 +1739,10 @@ test('activity lists the running box job, the waiting jobs in queue order, the l
   clock = 600000;
   const jobsDir = path.join(f.root, 'suite-runner', 'jobs');
   fs.appendFileSync(path.join(jobsDir, 'run-box', 'stderr'), 'x'.repeat(10));
-  fs.utimesSync(path.join(jobsDir, 'run-box', 'stdout'), 640, 640);
-  fs.utimesSync(path.join(jobsDir, 'run-box', 'stderr'), 650, 650);
-  fs.utimesSync(path.join(jobsDir, 'old-pass', 'stdout'), 64, 64);
+  const S = Math.floor(Date.now() / 1000) - 86400;
+  fs.utimesSync(path.join(jobsDir, 'run-box', 'stdout'), S + 640, S + 640);
+  fs.utimesSync(path.join(jobsDir, 'run-box', 'stderr'), S + 650, S + 650);
+  fs.utimesSync(path.join(jobsDir, 'old-pass', 'stdout'), S + 64, S + 64);
   const snap = await runner.activity();
   const text = JSON.stringify(snap);
   assert.deepStrictEqual(['hunter2-env-value', token, f.work, f.repo].filter((s) => text.includes(s)), []);
@@ -1749,8 +1750,8 @@ test('activity lists the running box job, the waiting jobs in queue order, the l
     at: 600000,
     slots: { total: 1, inUse: 1 },
     running: [
-      { id: 'run-box', team: 'avh', ticket: 't1579', kind: 'verify', origin: 'avh-laptop', isolation: 'container', image: 'bbbbbbbbbbbb', definition: null, phase: 'run', queuedAt: 200000, startedAt: 200000, runStartedAt: 200000, lastOutputAt: 650000,
-        streams: { stdout: { bytes: 0, lastOutputAt: 640000 }, stderr: { bytes: 10, lastOutputAt: 650000 } } },
+      { id: 'run-box', team: 'avh', ticket: 't1579', kind: 'verify', origin: 'avh-laptop', isolation: 'container', image: 'bbbbbbbbbbbb', definition: null, phase: 'run', queuedAt: 200000, startedAt: 200000, runStartedAt: 200000, lastOutputAt: (S + 650) * 1000,
+        streams: { stdout: { bytes: 0, lastOutputAt: (S + 640) * 1000 }, stderr: { bytes: 10, lastOutputAt: (S + 650) * 1000 } } },
     ],
     waiting: [
       { id: 'q-def', team: 'kite', ticket: 't1581', kind: 'verify', origin: null, isolation: 'container', image: 'bbbbbbbbbbbb', definition: 'dddddddddddd', phase: 'queued', queuedAt: 220000, startedAt: null, runStartedAt: null, lastOutputAt: null,
@@ -1763,8 +1764,8 @@ test('activity lists the running box job, the waiting jobs in queue order, the l
         streams: { stdout: { bytes: 0, lastOutputAt: null }, stderr: { bytes: 0, lastOutputAt: null } }, outcome: 'runner-restart', pass: null, fail: null, endedAt: 100000, waitMs: 2000, runMs: 95000 },
       { id: 'old-box', team: 'avh', ticket: 't1501', kind: 'hand', origin: null, isolation: 'container', image: 'bbbbbbbbbbbb', definition: null, queuedAt: 2000, startedAt: 70000, runStartedAt: null, lastOutputAt: null,
         streams: { stdout: { bytes: 0, lastOutputAt: null }, stderr: { bytes: 0, lastOutputAt: null } }, outcome: 'box-failed', pass: null, fail: null, endedAt: 75000, waitMs: 68000, runMs: 5000 },
-      { id: 'old-pass', team: 'avh', ticket: 't1500', kind: 'verify', origin: 'murmur', isolation: 'native', image: null, definition: null, queuedAt: 1000, startedAt: 4000, runStartedAt: null, lastOutputAt: 64000,
-        streams: { stdout: { bytes: 38, lastOutputAt: 64000 }, stderr: { bytes: 0, lastOutputAt: null } }, outcome: 'pass', pass: 5, fail: 0, endedAt: 64000, waitMs: 3000, runMs: 60000 },
+      { id: 'old-pass', team: 'avh', ticket: 't1500', kind: 'verify', origin: 'murmur', isolation: 'native', image: null, definition: null, queuedAt: 1000, startedAt: 4000, runStartedAt: null, lastOutputAt: (S + 64) * 1000,
+        streams: { stdout: { bytes: 38, lastOutputAt: (S + 64) * 1000 }, stderr: { bytes: 0, lastOutputAt: null } }, outcome: 'pass', pass: 5, fail: 0, endedAt: 64000, waitMs: 3000, runMs: 60000 },
     ],
     box: { state: 'ready', image: 'bbbbbbbbbbbb' },
   });
@@ -1799,16 +1800,17 @@ test('readOutput reads a job stream by id: tail by default, whole characters, ex
   const jobsDir = path.join(f.root, 'suite-runner', 'jobs');
   storeJob(f, 'done-a', 'done', { queuedAt: 1000, startedAt: 2000, endedAt: Date.now() });
   fs.writeFileSync(path.join(jobsDir, 'done-a', 'stdout'), Buffer.from([0x61, 0xc3, 0xa9, 0x62, 0x63, 0x64, 0x65]));
-  fs.utimesSync(path.join(jobsDir, 'done-a', 'stdout'), 900, 900);
+  const S = Math.floor(Date.now() / 1000) - 86400;
+  fs.utimesSync(path.join(jobsDir, 'done-a', 'stdout'), S + 900, S + 900);
   storeJob(f, 'gone', 'done', { queuedAt: 1000, startedAt: 2000, endedAt: Date.now() });
   storeJob(f, 'never', 'done', { queuedAt: 1000, startedAt: null, endedAt: Date.now(), reason: 'cancelled' });
   const runner = f.make();
   t.after(() => runner.close());
   const pick = (r) => [r.ok, r.phase, r.live, r.expired, r.total, r.offset, r.next, r.text, r.lastOutputAt];
-  assert.deepStrictEqual(pick(await runner.readOutput('done-a', { offset: 0, length: 2 })), [true, 'done', false, false, 7, 0, 1, 'a', 900000]);
-  assert.deepStrictEqual(pick(await runner.readOutput('done-a', { offset: 1, length: 4 })), [true, 'done', false, false, 7, 1, 5, 'ébc', 900000]);
-  assert.deepStrictEqual(pick(await runner.readOutput('done-a', { length: 99 })), [true, 'done', false, false, 7, 3, 7, 'bcde', 900000]);
-  assert.deepStrictEqual(pick(await runner.readOutput('done-a', { offset: 99 })), [true, 'done', false, false, 7, 7, 7, '', 900000]);
+  assert.deepStrictEqual(pick(await runner.readOutput('done-a', { offset: 0, length: 2 })), [true, 'done', false, false, 7, 0, 1, 'a', (S + 900) * 1000]);
+  assert.deepStrictEqual(pick(await runner.readOutput('done-a', { offset: 1, length: 4 })), [true, 'done', false, false, 7, 1, 5, 'ébc', (S + 900) * 1000]);
+  assert.deepStrictEqual(pick(await runner.readOutput('done-a', { length: 99 })), [true, 'done', false, false, 7, 3, 7, 'bcde', (S + 900) * 1000]);
+  assert.deepStrictEqual(pick(await runner.readOutput('done-a', { offset: 99 })), [true, 'done', false, false, 7, 7, 7, '', (S + 900) * 1000]);
   assert.deepStrictEqual(pick(await runner.readOutput('gone')), [true, 'done', false, true, 0, 0, 0, '', null]);
   assert.deepStrictEqual(pick(await runner.readOutput('never')), [true, 'done', false, false, 0, 0, 0, '', null]);
   assert.deepStrictEqual(await runner.readOutput('nope'), { ok: false, status: 404, error: 'no such job' });

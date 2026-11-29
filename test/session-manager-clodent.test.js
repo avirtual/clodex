@@ -403,7 +403,7 @@ test('clodent: a resume seeds activityTs from the resumed transcript mtime, not 
   const p = pathReal.join(f.home, '.clodent', 'projects', f.cwd.replace(/[/.]/g, '-'), `${RESUME}.jsonl`);
   fsReal.mkdirSync(pathReal.dirname(p), { recursive: true });
   fsReal.writeFileSync(p, '{}\n');
-  const old = new Date('2026-01-02T03:04:05Z');
+  const old = new Date(Math.floor(Date.now() / 1000) * 1000 - 86400 * 1000);
   fsReal.utimesSync(p, old, old);
   await f.create('seat', { resumeId: RESUME });
   try { assert.strictEqual(f.m.sessions.get('seat').activityTs, old.getTime()); } finally { f.stop('seat'); }

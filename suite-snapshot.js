@@ -112,11 +112,19 @@ async function snapshotTree(treeDir, { trunk, tmpRoot, runner = git } = {}) {
         if (was.entries > 0) return now.entries > 0;
         return !was.linked || now.entries > 0 || now.linked;
       };
+      const emptiedReal = async () => {
+        const now = indexHead(file);
+        const was = copied[copy];
+        if (!now || !was || !was.linked || now.entries !== 0 || now.linked) return false;
+        const ls = await tryRun(top, ['ls-files', '-s']);
+        return ls.ok && text(ls) === '';
+      };
       for (let attempt = 0; ; attempt += 1) {
         if (attempt) copyIndex(copy);
         const intact = present();
         const r = intact ? await step() : null;
         if (intact && (!readAfter || present())) return r;
+        if (attempt && intact && await emptiedReal()) return r;
         if (attempt) throw new Error(`scratch index ${file} is gone: the temp dir was cleaned during the snapshot`);
       }
     };

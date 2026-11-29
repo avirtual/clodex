@@ -98,7 +98,8 @@ test('cache: two seats ask once; a changed mtime asks again', async () => {
   await Promise.all([f.tools.list(), f.tools.list()]);
   await f.tools.list();
   assert.strictEqual(f.calls(), 1);
-  fs.utimesSync(f.bin, new Date(2001, 0, 1), new Date(2001, 0, 1));
+  const earlier = Math.floor(Date.now() / 1000) - 86400;
+  fs.utimesSync(f.bin, earlier, earlier);
   await f.tools.list();
   assert.strictEqual(f.calls(), 2);
 });

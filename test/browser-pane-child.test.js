@@ -1593,11 +1593,11 @@ test('numbers persist: a corrupt or other-schema file is ignored and overwritten
   assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).v, NUMBERS_SCHEMA);
   assert.strictEqual(loadNumbers(dir, 'https://x.com').byN.get(1), st.stored[0]);
   fs.writeFileSync(file, JSON.stringify({ v: NUMBERS_SCHEMA, origin: 'https://x.com', numbers: { k: 9 }, nextN: 10 }));
-  const mtime = new Date(2026, 9, 5, 8, 21);
+  const mtime = new Date(Math.floor(Date.now() / 60000) * 60000 - 86400 * 1000);
   fs.utimesSync(file, mtime, mtime);
   const old = loadNumbers(dir, 'https://x.com');
   assert.strictEqual(old.restoredAt, mtime.toISOString(), 'an old file without savedAt dates its restore by the file mtime');
-  const head = RF.formatRead({ url: 'https://x.com/home', title: 'X', text: 'Home', elements: [], restored: old.restoredAt, fresh: [] }, { service: 'x' }).content.split('\n').find((l) => l.startsWith('doc:'));
+  const head = RF.formatRead({ url: 'https://x.com/home', title: 'X', text: 'Home', elements: [], restored: new Date(2026, 9, 5, 8, 21).toISOString(), fresh: [] }, { service: 'x' }).content.split('\n').find((l) => l.startsWith('doc:'));
   assert.match(head, /numbers restored \(saved 2026-10-05 08:21\)/);
 });
 

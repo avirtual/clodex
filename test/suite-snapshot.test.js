@@ -322,6 +322,9 @@ test('a scratch index copy removed before write-tree is copied again and the sna
 
 test('a split real index whose copy write-tree rewrites unsplit still snapshots its staged tree', async () => {
   const { root, repo } = baseRepo();
+  const T = new Date(Math.floor(Date.now() / 1000) * 1000 - 3600 * 1000);
+  for (const rel of ['a.txt', 'b.txt', 'c.txt', '.gitignore', 'd.txt']) fs.utimesSync(path.join(repo, rel), T, T);
+  g(repo, 'update-index', '--refresh');
   g(repo, 'update-index', '--split-index');
   write(repo, 'e.txt', 'echo\n');
   g(repo, 'add', 'e.txt');
@@ -329,7 +332,7 @@ test('a split real index whose copy write-tree rewrites unsplit still snapshots 
   g(repo, 'add', 'f.txt');
   const [before, after] = rewrittenCounts(root, repo);
   assert.strictEqual(after, 7);
-  assert.notStrictEqual(before, after);
+  assert.ok(before > 0 && before < after, `main part counts ${before} of ${after}`);
   const snap = await snapshotTree(repo);
   try {
     assert.strictEqual(snap.indexTree, g(repo, 'write-tree').trim());
@@ -388,6 +391,36 @@ test('a split copy counting zero entries that is removed before write-tree is co
   } finally {
     releaseSnapshot(snap);
   }
+});
+
+test('a split real index emptied by rm --cached, linked with zero entries, snapshots the empty tree', async () => {
+  const { repo } = zeroSplitRepo();
+  g(repo, 'rm', '-r', '-q', '--cached', '.');
+  const head = fs.readFileSync(path.join(repo, '.git', 'index'));
+  assert.deepStrictEqual([head.readUInt32BE(8), head.toString('latin1', 12, 16)], [0, 'link']);
+  assert.strictEqual(g(repo, 'ls-files', '-s'), '');
+  const snap = await snapshotTree(repo);
+  try {
+    assert.strictEqual(snap.indexTree, '4b825dc642cb6eb9a060e54bf8d69288fbee4904');
+  } finally {
+    releaseSnapshot(snap);
+  }
+});
+
+test('a split copy counting zero entries that is removed twice rejects the snapshot', async () => {
+  const { repo } = zeroSplitRepo();
+  let seen = null;
+  const runner = (cwd, args, opts) => {
+    if (args.includes('write-tree') && opts.env.GIT_INDEX_FILE.endsWith('index-staged')) {
+      seen = opts.env.GIT_INDEX_FILE;
+      fs.rmSync(seen);
+    }
+    return git(cwd, args, opts);
+  };
+  await assert.rejects(snapshotTree(repo, { runner }), (e) => {
+    assert.strictEqual(e.message, `scratch index ${seen} is gone: the temp dir was cleaned during the snapshot`);
+    return true;
+  });
 });
 
 test('a scratch index copy removed twice rejects the snapshot and names the scratch path', async () => {
