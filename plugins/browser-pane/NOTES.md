@@ -13,7 +13,9 @@ read once when it times out (null).
 ## driver.js — armIdle
 
 Idle means: not loading, no in-flight XHR/fetch/document request (CDP Network;
-WebSocket, EventSource and Ping excluded), and no DOM mutation, all held for
+WebSocket, EventSource and Ping excluded; streams, long polls and learned
+chains are background, see the age rule and learned background below), and no
+DOM mutation, all held for
 `quietMs`. Lifecycle events are recorded but not trusted: pushState transitions
 fire none.
 An absent `worldId` runs the probe in the main world and is for harnesses only;
@@ -389,7 +391,12 @@ and is counted by `background()` (shown in `read --all` only).
 method+origin+path keys whose request was held at least `CHAIN_HELD_MS` and
 reopened within `CHAIN_GAP_MS` of its end, `CHAIN_RUN` times in a row (each end
 credits at most one send, so a burst after one slow request is one link); those
-requests count in `background()`, not in the idle wait. The probe keeps the
+requests count in `background()`, not in the idle wait. Without any chain, a
+request whose key also holds a request open longer than `STREAM_MS` (found in
+the wait's map or the learner's `open`, so an unseeded `act` sees it) is
+background too, until that request ends: Google Drive opens its
+`multi-watch/channel` long polls 1.2 s, 11.2 s and 12.2 s into a load and none
+ends within 135 s. The probe keeps the
 elements it saw churning in a `WeakSet` on the probe world's global, and later
 probes on that document ignore their mutations unless a node is added or
 removed outside them. `body`, `html` and any element containing another hit
@@ -397,7 +404,8 @@ are never learned: `inKnown` walks ancestors, so learning one would exempt the
 whole subtree. Known false idle: a sequential same-path chain of slow
 requests (paginated or GraphQL calls of 1 s or more, back to back) is learned
 after two links, and an act whose only effect is inside an already-ticking
-element reads as quiet. Mitigation: `wait --for="<text>"`. `waitIdle` seeds its
+element reads as quiet; a request the act causes on a key that also holds a
+request stuck open over 8 s is not waited for. Mitigation: `wait --for="<text>"`. `waitIdle` seeds its
 map from the requests the learner saw open, so it agrees with `loading:`.
 
 ## driver.js — armIdle (watch reset)

@@ -17,6 +17,8 @@ blocks a release.
 - Browser pane, Restricted interaction: a link to the current page without a fragment is followed (it reloads the page) instead of being refused as a jump within the page. clodexctl: a streaming verb against a local engine that is not running gets the same hint as other verbs.
 - Test runs: a snapshot whose scratch copy of the git index is removed by the system's temp cleaner while it is being taken is retried once and then fails with an error, instead of sending a snapshot with an empty index; a split index emptied with `git rm --cached` still snapshots.
 - Release preflight: the renderer smoke test now opens each dialog that has a menu entry (New Session, Sandbox, Peers, Discovery, Plugins, Create Team, Test Box Activity, Preferences, Help) in a real window and fails on any error raised while it is open.
+- Browser pane: a page that keeps opening long-poll requests on one path (Google Drive's notification channel) no longer reads as "still busy" after open or a click; a new request on a path that already holds one open for more than 8 s is treated as background.
+- Browser pane: `wait --net` watches for at most 100 s (was 120 s), so the reply comes back within the tool call.
 
 ## 5.224.0 — 2026-11-29
 
