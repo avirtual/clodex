@@ -40,7 +40,8 @@ npm run dist:mac           # arm64 DMG only
 
 Release is one command: `scripts/release.sh <patch|minor|major|X.Y.Z> [notes.md]`.
 It preflights (clean tree, on master, in sync, gh authed, the Electron smoke test
-`scripts/electron-smoke.js`), bumps the version, builds the arm64 DMG, mounts it
+`scripts/electron-smoke.js`, and the renderer smoke test `scripts/renderer-smoke.js`, which loads the
+renderer in a hidden window, opens each menu dialog and fails on any error raised), bumps the version, builds the arm64 DMG, mounts it
 and proves the packaged app can spawn a shell through node-pty (the DMG pty
 probe, `scripts/dmg-pty-probe.sh`), commits +
 tags + pushes, runs `gh release create`, prunes old release assets, and
