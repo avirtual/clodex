@@ -22,6 +22,36 @@
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
 
+const SURFACES = [
+  { name: 'New Session', channel: 'request-open-new-dialog', root: '#dialog-overlay', close: '#btn-cancel' },
+  { name: 'Sandbox', channel: 'request-open-sandbox-dialog', root: '#sandbox-overlay', close: '#btn-sandbox-close', dwellMs: 3300 },
+  { name: 'Peers', channel: 'request-open-peers-dialog', root: '#peers-overlay', close: '#btn-peers-cancel' },
+  { name: 'Discovery', channel: 'request-open-discovery', root: '#discovery-overlay', close: '#discovery-close' },
+  { name: 'Plugins', channel: 'request-open-plugins-dialog', root: '#plugins-overlay', close: '#btn-plugins-close' },
+  { name: 'Create Team', channel: 'request-open-team-create', root: '.team-create-overlay', close: '.team-create-overlay [data-act="cancel"]' },
+  { name: 'Test Box Activity', channel: 'request-open-test-activity', root: '#test-activity-overlay', close: '#test-activity-overlay .dialog-close', dwellMs: 3300, alsoVisible: '#test-output-pane' },
+  { name: 'Preferences', channel: 'request-open-preferences', root: '#prefs-overlay', close: '#btn-prefs-cancel', dwellMs: 1800 },
+  { name: 'Help', channel: 'request-open-help', root: '#help-overlay', close: '#help-close' },
+];
+
+const OPEN_EXCLUSIONS = {
+  'request-open-team-roles': 'session-bound popover: opens on a named live team',
+  'request-open-peer-session': 'needs a reachable peer and a remote session id',
+  'request-open-agents-drawer': 'drawer, not a dialog',
+  'request-open-skills-drawer': 'drawer, not a dialog',
+  'request-open-exec-drawer': 'drawer, not a dialog',
+  'request-open-mcp-drawer': 'drawer, not a dialog',
+  'request-open-inbox-drawer': 'drawer, not a dialog',
+  'request-open-prompts-drawer': 'drawer, not a dialog',
+  'request-open-templates-drawer': 'drawer, not a dialog',
+  'request-open-ipc-log': 'drawer tab, not a dialog',
+};
+
+if (require.main !== module && (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE)) {
+  module.exports = { SURFACES, OPEN_EXCLUSIONS };
+  return;
+}
+
 // Unlike electron-smoke.js, this must NOT set ELECTRON_RUN_AS_NODE: that flag
 // makes Electron a plain node process with no app/BrowserWindow, and a window
 // is the entire point here.
@@ -46,6 +76,7 @@ const { API_CONTRACT } = require(path.join(ROOT, 'api-contract'));
 
 const TIMEOUT_MS = Number(process.env.RENDERER_SMOKE_TIMEOUT || 45000);
 const SMOKE_SESSION = 'renderer-smoke-fixture';
+const SURFACE_BOUND_MS = 5000;
 // A benign startup console.error added later would turn the release red with no
 // way to proceed, and the likely response is deleting the hook wholesale rather
 // than narrowing it. A regex here suppresses a known-benign message and nothing
@@ -64,7 +95,9 @@ setTimeout(() => {
 }, TIMEOUT_MS * 2).unref();
 
 const failures = [];
+let openSurface = null;
 const fail = (what, detail) => {
+  if (openSurface) what = `${what} (while ${openSurface} open)`;
   failures.push(what);
   console.error(`FAIL ${what}${detail ? `\n${detail}` : ''}`);
 };
@@ -166,8 +199,7 @@ ipcMain.on('__smoke_error', (_e, { kind, message, stack }) => {
 // Every window.api.* invoke would otherwise reject with "No handler registered",
 // and each rejection is indistinguishable from the startup failure we are hunting.
 // The channel list is read from API_CONTRACT rather than hand-listed so a new
-// binding cannot silently reintroduce that noise. null is the default because
-// renderer call sites guard with `res && res.ok`.
+// binding cannot silently reintroduce that noise.
 const STUBS = {
   // One ARCHIVED entry: this is the `.session-item` the assertion below counts.
   // Archived on purpose — that branch of the restore loop builds the row without
@@ -178,16 +210,114 @@ const STUBS = {
   'app:restore-sessions': () => ([{
     name: SMOKE_SESSION, type: 'claude', cwd: ROOT, archived: true, archivedAt: Date.now(),
   }]),
-  'settings:get': () => ({}),
+  'settings:get': () => ({ statusline: {}, claudeComponents: [], codexComponents: [] }),
   'session:list': () => ([]),
   'workspace:list': () => ([]),
+  'session:cwdSuggestions': () => ({}),
+  'session:reservedNames': () => ({}),
+  'mcp:appliedStale': () => ({}),
+  'accounts:list': () => ({}),
+  'settings:skillCatalogFor': () => ({}),
+  'settings:toolCatalogFor': () => ({}),
+  'worktree:info': () => ({}),
+  'team:forCwd': () => ({}),
+  'team:names': () => ({}),
+  'plugin:catalog': () => ([]),
+  'intents:catalog': () => ([]),
+  'skilllib:list': () => ([]),
+  'exec:list': () => ([]),
+  'mcp:list': () => ([]),
+  'templates:list': () => ([]),
+  'prompts:list': () => ([]),
+  'agents:list': () => ([]),
+  'sandbox:listBoxes': () => ([]),
+  'workspace:getView': () => ({}),
+  'sidebar:meta': () => ({}),
+  'tools:check': () => ({}),
+  'sandbox:detect': () => ({}),
+  'sandbox:status': () => ({}),
+  'sandbox:ports': () => ({}),
+  'discovery:scan': () => ({}),
+  'plugin:invoke': () => ({}),
+  'settings:voiceMode': () => ({}),
+  'suiteRunner:get': () => ({}),
+  'offer:get': () => ({}),
+  'envDefaults:get': () => ({}),
+  'envScopes:get': () => ({}),
+  'wirescope:status': () => ({}),
+  'wirescope:pruneInfo': () => ({}),
+  'remote:status': () => ({}),
+  'help:index': () => ({ ok: true, sections: [] }),
+  'help:page': () => ({}),
+  'suiteRunner:activity': () => ({ enabled: true, snapshot: { running: [], waiting: [], recent: [{ id: 'smoke-job', kind: 'test', outcome: 'pass', endedAt: Date.now(), waitMs: 0, runMs: 1000 }] } }),
+  'suiteRunner:output': () => ({ ok: true, text: '', offset: 0, next: 0, total: 0, live: false }),
 };
 
+const startupUnstubbed = new Set();
 const seen = new Set();
 for (const { kind, channel } of API_CONTRACT) {
   if (kind !== 'invoke' || seen.has(channel)) continue;
   seen.add(channel);
-  ipcMain.handle(channel, async (...args) => (STUBS[channel] ? STUBS[channel](...args) : null));
+  ipcMain.handle(channel, async (...args) => {
+    if (STUBS[channel]) return STUBS[channel](...args);
+    if (openSurface) fail(`unstubbed invoke ${channel}`, startupUnstubbed.has(channel) ? '  (may be a startup poller)' : '');
+    else startupUnstubbed.add(channel);
+    return null;
+  });
+}
+
+const evalIn = (win, js) => win.webContents.executeJavaScript(js);
+const isVisible = (win, sel) => evalIn(win, `(() => {
+  const el = document.querySelector(${JSON.stringify(sel)});
+  return !!el && !el.classList.contains('hidden') && getComputedStyle(el).display !== 'none';
+})()`);
+
+async function waitFor(win, sel, want, boundMs) {
+  const until = Date.now() + boundMs;
+  while (Date.now() < until) {
+    if (await isVisible(win, sel) === want) return true;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return false;
+}
+
+async function openSurfaces(win) {
+  for (const s of SURFACES) {
+    const before = failures.length;
+    openSurface = s.name;
+    win.webContents.send(s.channel);
+    if (!await waitFor(win, s.root, true, SURFACE_BOUND_MS)) {
+      openSurface = null;
+      fail(`${s.name} did not open`, `  ${s.root} not visible after ${SURFACE_BOUND_MS}ms`);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, s.dwellMs || 1200));
+    if (failures.length > before) return;
+    if (s.alsoVisible && !await isVisible(win, s.alsoVisible)) {
+      fail(`${s.alsoVisible} not visible`, `  ${s.name} opened but its ${s.alsoVisible} never showed during the dwell`);
+      return;
+    }
+    const clicked = await evalIn(win, `(() => {
+      const b = document.querySelector(${JSON.stringify(s.close)});
+      if (!b) return false;
+      b.click();
+      return true;
+    })()`);
+    if (!clicked) {
+      openSurface = null;
+      fail(`${s.name} close button missing`, `  ${s.close}`);
+      return;
+    }
+    if (!await waitFor(win, s.root, false, SURFACE_BOUND_MS)) {
+      openSurface = null;
+      fail(`${s.name} did not close`, `  ${s.root} still visible ${SURFACE_BOUND_MS}ms after ${s.close} was clicked`);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+    openSurface = null;
+    if (failures.length > before) return;
+    console.log(`ok   ${s.name} opened, ran ${s.dwellMs || 1200}ms, closed`);
+  }
 }
 
 async function run() {
@@ -283,6 +413,11 @@ async function run() {
   } else {
     fail('sidebar rendered', `  #session-list has no .session-item after ${TIMEOUT_MS}ms `
       + `(children=${state.children}, empty-note=${state.note}) — renderer startup never built the row for the restored session`);
+  }
+
+  if (!failures.length) {
+    console.log(`info startup invokes answered null: ${[...startupUnstubbed].sort().join(' ')}`);
+    await openSurfaces(win);
   }
 
   // Late errors (a rejection settling after the DOM filled) still count.
