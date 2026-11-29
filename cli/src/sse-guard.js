@@ -74,8 +74,6 @@ function openGuarded(client, pathAndQuery, verb, opts = {}) {
   let backoffTimer = null; // pending reconnect-sleep handle (cleared on close)
   let attempt = 0;         // reconnect attempts since the last good connect
   let settled = false;     // onGiveUp already delivered — no more callbacks
-  let opened = false;
-  let unreached = null;
 
   const stopWatch = () => { if (watchdog) { watchdog.stop(); watchdog = null; } };
   const closeStream = () => { try { if (stream) stream.close(); } catch {} stream = null; };
@@ -104,10 +102,8 @@ function openGuarded(client, pathAndQuery, verb, opts = {}) {
     // A definitive error (not a bare connect/transport death) won't heal by
     // retrying — surface it. Everything CONNECT-coded is treated as transient.
     if (err instanceof CliError && err.exitCode !== EXIT.CONNECT) return giveUp(err);
-    if (err instanceof CliError && err.message.startsWith('cannot reach the engine')) unreached = err;
     attempt += 1;
     if (attempt > backoff.length) {
-      if (!opened && unreached) return giveUp(unreached);
       return giveUp(new CliError(EXIT.CONNECT, `event stream lost — ${backoff.length} reconnect attempts failed`));
     }
     if (onNotice) onNotice(attempt);
@@ -134,7 +130,6 @@ function openGuarded(client, pathAndQuery, verb, opts = {}) {
         // 200 is the whole of it and the reset stays synchronous — deferring it
         // to a microtask there would mean a drop arriving in the same tick as
         // the open was charged against the PREVIOUS connect's budget.
-        opened = true;
         if (!onOpen) { attempt = 0; return; }
         Promise.resolve().then(() => onOpen())
           .then(() => { attempt = 0; })

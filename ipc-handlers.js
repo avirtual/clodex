@@ -87,13 +87,6 @@ function bytesBuffer(bytes) {
   return null;
 }
 
-function suiteRunnerLogWords(clean) {
-  if (!clean || !clean.enabled) return 'off from Preferences';
-  const parts = [`slots ${clean.slots || 1}`, `isolation ${clean.isolation}`];
-  if (clean.exclusive) parts.push(`exclusive ${clean.exclusive}`);
-  return `ON from Preferences (${parts.join(', ')})`;
-}
-
 const PEER_FLAG_KEYS = ['relayAllowed', 'shareAgents', 'disabled', 'inbox'];
 
 function registerIpcHandlers(deps) {
@@ -1928,10 +1921,10 @@ function registerIpcHandlers(deps) {
       uiSettings.set({ suiteRunner: clean });
       const applied = applySuiteRunner();
       if (applied.pending) {
-        log.info('remote', `test runner setting ${suiteRunnerLogWords(clean)} saved, applies when ${applied.running} running job(s) finish`);
+        log.info('remote', `test runner setting saved, applies when ${applied.running} running job(s) finish`);
         return { ok: true, pending: true, state: suiteRunnerState() };
       }
-      log.info('remote', `test runner setting ${suiteRunnerLogWords(clean)}`);
+      log.info('remote', `test runner setting ${clean && clean.enabled ? 'ON' : 'off'}`);
       return { ok: true, state: suiteRunnerState() };
     });
     const offerRunner = () => {

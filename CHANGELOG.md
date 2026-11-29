@@ -13,9 +13,6 @@ blocks a release.
 
 ## Unreleased
 
-- The log line written when the test runner setting is applied from Preferences now names the slot count and isolation that were saved.
-- Browser pane, Restricted interaction: a link to the current page without a fragment is followed (it reloads the page) instead of being refused as a jump within the page. clodexctl: a streaming verb against a local engine that is not running gets the same hint as other verbs.
-
 ## 5.224.0 — 2026-11-29
 
 - Browser pane: a service can be set to Restricted interaction in the pane's Settings. Agents can then open, read, scroll and follow links on it, while typing, keys, selects and button presses are refused. Links are followed without a click. This reduces accidental changes and cannot rule out every change a link itself makes. A link that only points to a place on the same page is refused there, since following it would do nothing.

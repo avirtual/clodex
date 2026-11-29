@@ -11329,7 +11329,7 @@ test('t400 a wedged-confirmed REVIEW seat is never written to by the sweep', asy
     'the loop owns its reviewer: a second waker racing _armReviewStartCheck into one composer is the t357 shape');
 });
 
-// THE CLEARING-SITE AUDIT, over all `nudgedAt = null` writers.
+// THE CLEARING-SITE AUDIT, over all ELEVEN `nudgedAt = null` writers.
 //
 // `wakeAt` self-invalidates by arithmetic (`wakeAt - lastActivityAt <= 0` reads
 // as not-attempted), which needs no clearing site — but ONLY where the writer
@@ -11337,7 +11337,12 @@ test('t400 a wedged-confirmed REVIEW seat is never written to by the sweep', asy
 // `nudgedAt` alone would carry the old episode's `wakeAt` into the new one and
 // silently deny the new seat its one wake.
 //
-// Scanned from SOURCE rather than driven through the handlers: the property
+// Eleven, not the eight an older inventory listed: dispatch, assign and respec
+// were omitted there. All three are correct as written — so the count is stated
+// here explicitly, because a reader who greps and finds eleven against a
+// documented eight cannot tell a gap from a deliberate exclusion.
+//
+// Scanned from SOURCE rather than driven through eleven handlers: the property
 // is "no site anywhere clears the stamp without moving the clock", and a
 // behavioural test can only cover the sites someone remembered to write.
 test('t400 all SIXTEEN `nudgedAt = null` sites also move lastActivityAt, so `wakeAt` needs no clearing site', () => {
