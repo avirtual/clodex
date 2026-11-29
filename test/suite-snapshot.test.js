@@ -325,6 +325,8 @@ test('a split real index whose copy write-tree rewrites unsplit still snapshots 
   g(repo, 'update-index', '--split-index');
   write(repo, 'e.txt', 'echo\n');
   g(repo, 'add', 'e.txt');
+  write(repo, 'f.txt', 'foxtrot\n');
+  g(repo, 'add', 'f.txt');
   const snap = await snapshotTree(repo);
   try {
     assert.strictEqual(snap.indexTree, g(repo, 'write-tree').trim());
