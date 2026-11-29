@@ -662,7 +662,10 @@ and the sign-in hold of `mutating` apply as for `open`. What counts as a link
 is decided by the `FIND` record only (`tag === 'a'`, `href` scheme http or
 https); a span inside a link is its own record and is refused. A ⚠ link is
 refused whatever `--confirm` says. `svc.restricted` arrives with every `open`,
-operator open and `policy` op.
+operator open and `policy` op, and `restrictedAct` also reads the `restricted`
+the engine adds to every act and download frame: a switch ticked while a cold
+browser's first `open` is in flight sends no `policy` op. A link whose href
+differs from the page URL only by its `#…` part is refused.
 
 ## engine.js — onRestricted
 

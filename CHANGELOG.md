@@ -13,7 +13,7 @@ blocks a release.
 
 ## Unreleased
 
-- Browser pane: a service can be set to Restricted interaction in the pane's Settings. Agents can then open, read, scroll and follow links on it, while typing, keys, selects and button presses are refused. Links are followed without a click. This reduces accidental changes and cannot rule out every change a link itself makes.
+- Browser pane: a service can be set to Restricted interaction in the pane's Settings. Agents can then open, read, scroll and follow links on it, while typing, keys, selects and button presses are refused. Links are followed without a click. This reduces accidental changes and cannot rule out every change a link itself makes. A link that only points to a place on the same page is refused there, since following it would do nothing.
 - The offer's boxes number is no longer shown: Preferences drops the Boxes field and `clodexctl get offers` drops the BOXES column. A machine's capacity is its test runner's Jobs at once, shown as SLOTS. Anything that parses the offers table by column position must drop one column.
 
 ## 5.223.0 — 2026-11-29
