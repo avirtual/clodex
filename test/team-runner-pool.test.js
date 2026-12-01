@@ -1519,3 +1519,81 @@ test('t2455: a moved job writes its pick on the start row and the end row, and t
   const hop = [{ from: 'runner-1', to: 'runner-2', at: '1970-01-01T00:01:00.000Z', considered: move }];
   assert.deepStrictEqual(rows.map((x) => [x.phase, x.where, x.pick, x.moved]), [['start', 'runner-2', { chosen: 'runner-1', considered: first }, hop], ['end', 'runner-2', { chosen: 'runner-1', considered: first }, hop]]);
 });
+
+const R3_ON = { id: 'p3', label: 'runner-3', online: true, caps: ['peer', 'suite'] };
+const POOL_OF_THREE = { testRunner: { peer: 'runner-1', hands: 'all', pool: [{ peer: 'runner-2' }, { peer: 'runner-3' }] } };
+
+function rotationRig({ three = false, start = 1000 } = {}) {
+  const clock = { t: start };
+  const conns = { p1: infoConn(() => IDLE_ONE()), p2: infoConn(() => IDLE_ONE()), p3: infoConn(() => IDLE_ONE()) };
+  const client = createSuiteClient({ getPeerManager: () => ({ get: (id) => conns[id] || null }), now: () => clock.t, sleep: async () => {} });
+  const f = mkFixture({ manifestExtra: three ? POOL_OF_THREE : POOL_OF_TWO, peers: three ? [R1, R2, R3_ON] : [R1, R2], client, extraDeps: { log: QUIET_LOG([]) } });
+  const tr = f.tm.loadManifest('team').testRunner;
+  const pick = async (opts = {}) => {
+    clock.t += 60001;
+    return f.m._pickPool(tr, false, [], opts);
+  };
+  return { clock, client, pick };
+}
+
+test('t2527: two idle members with equal load alternate across four picks spaced past the claim window', async () => {
+  const r = rotationRig();
+  const seen = [];
+  for (let i = 0; i < 4; i += 1) seen.push((await r.pick()).chosen.peer);
+  assert.deepStrictEqual(seen, ['runner-1', 'runner-2', 'runner-1', 'runner-2']);
+});
+
+test('t2527: three idle members rotate runner-1, runner-2, runner-3, runner-1', async () => {
+  const r = rotationRig({ three: true });
+  const seen = [];
+  for (let i = 0; i < 4; i += 1) seen.push((await r.pick()).chosen.peer);
+  assert.deepStrictEqual(seen, ['runner-1', 'runner-2', 'runner-3', 'runner-1']);
+});
+
+test('t2527: a claim:false pick reads the rotation but does not advance it, and a fresh client starts at the first listed', async () => {
+  const r = rotationRig();
+  assert.strictEqual((await r.pick()).chosen.peer, 'runner-1');
+  assert.strictEqual(r.client.lastChosen('runner-1'), 61001);
+  assert.strictEqual((await r.pick({ claim: false })).chosen.peer, 'runner-2');
+  assert.strictEqual((await r.pick({ claim: false })).chosen.peer, 'runner-2');
+  assert.strictEqual(r.client.lastChosen('runner-2'), null);
+  assert.strictEqual((await r.pick()).chosen.peer, 'runner-2');
+  assert.strictEqual(r.client.lastChosen('runner-2'), 241004);
+  const fresh = rotationRig();
+  assert.strictEqual((await fresh.pick()).chosen.peer, 'runner-1');
+});
+
+test('t2527: considered carries lastChosenAt for a member chosen before, chosen first, then by the rotation comparator', async () => {
+  const r = rotationRig({ three: true });
+  await r.pick();
+  await r.pick();
+  const p = await r.pick();
+  const last = p.pick.considered.find((c) => c.member === 'runner-1');
+  assert.ok(last, 'ENTER: runner-1 is in considered');
+  assert.deepStrictEqual(p.pick.considered, [
+    { member: 'runner-3', state: 'chosen', load: IDLE_LOAD, tier: 0, rank: 0, exclusive: null },
+    { member: 'runner-1', state: 'ranked-lower', load: IDLE_LOAD, tier: 0, rank: 0, exclusive: null, lastChosenAt: 61001 },
+    { member: 'runner-2', state: 'ranked-lower', load: IDLE_LOAD, tier: 0, rank: 0, exclusive: null, lastChosenAt: 121002 },
+  ]);
+});
+
+const ROT_INFO = (total, inUse, queued = [], extra = {}) => ({ ok: true, slots: { total, inUse }, queue: { running: inUse ? 'r' : null, queued }, ...extra });
+const ROT_MEMBER = (peer, info, lastChosenAt) => ({ peer, live: true, info, lastChosenAt });
+const BOX_H = { definitionHash: 'h' };
+
+const ROTATION_ROWS = [
+  ['an idle member chosen last beats one with a slot in use never chosen', [ROT_MEMBER('A', ROT_INFO(1, 0), 5000), ROT_MEMBER('B', ROT_INFO(3, 1), null)], {}, 'A'],
+  ['a member with a free slot chosen last beats a full one never chosen', [ROT_MEMBER('A', ROT_INFO(1, 1), null), ROT_MEMBER('B', ROT_INFO(1, 0), 5000)], {}, 'B'],
+  ['rotation beats most free: a 1-slot member never chosen beats a 3-slot one', [ROT_MEMBER('A', ROT_INFO(3, 0), 5000), ROT_MEMBER('B', ROT_INFO(1, 0), null)], {}, 'B'],
+  ['then the 3-slot member, chosen longer ago', [ROT_MEMBER('A', ROT_INFO(3, 0), 5000), ROT_MEMBER('B', ROT_INFO(1, 0), 6000)], {}, 'A'],
+  ['both full with equal queue: the one chosen less recently', [ROT_MEMBER('A', ROT_INFO(1, 1, ['q1']), 6000), ROT_MEMBER('B', ROT_INFO(1, 1, ['q2']), 5000)], {}, 'B'],
+  ['both full with unequal queue: the shorter, though chosen more recently', [ROT_MEMBER('A', ROT_INFO(1, 1, []), 9000), ROT_MEMBER('B', ROT_INFO(1, 1, ['q2']), null)], {}, 'A'],
+  ['exclusive rank beats rotation', [ROT_MEMBER('A', ROT_INFO(1, 0, [], { exclusive: 'honour' }), 9000), ROT_MEMBER('B', ROT_INFO(1, 0, [], { exclusive: 'ignore' }), null)], { exclusive: true }, 'A'],
+  ['box tier beats rotation', [ROT_MEMBER('A', ROT_INFO(1, 0, [], { box: { state: 'ready', env: { box: { definitionHash: 'h' } } } }), 9000), ROT_MEMBER('B', ROT_INFO(1, 0, [], { box: { state: 'building', definitionHash: 'h' } }), null)], { box: BOX_H }, 'A'],
+];
+
+for (const [name, members, opts, want] of ROTATION_ROWS) {
+  test(`t2527: pickRunner rotation order: ${name}`, () => {
+    assert.strictEqual(pickRunner(members, opts).member.peer, want);
+  });
+}
