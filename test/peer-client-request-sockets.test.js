@@ -81,11 +81,95 @@ test('a keep-alive route still reuses its socket for back-to-back requests', asy
   assert.deepStrictEqual([second.body, srv.connections()], [{ ok: true }, 1]);
 });
 
-test('a request on a socket the server has closed logs reused=true with its idle time, and settles once', async () => {
-  let n = 0;
+async function serveStale(onReused) {
+  const seen = [];
+  let socketIds = 0;
   const srv = await serve((req, res) => {
-    n += 1;
-    if (n === 2) { req.socket.destroy(); return; }
+    if (req.socket.cid === undefined) { req.socket.cid = ++socketIds; req.socket.served = 0; }
+    req.socket.served += 1;
+    seen.push(`${req.method} ${req.url} socket=${req.socket.cid} n=${req.socket.served}`);
+    if (req.socket.served >= 2 && onReused(req, res) !== false) return;
+    req.resume();
+    req.on('end', () => json(res, { ok: true, app: 'clodex', version: '1.0.0', caps: ['resources'], sessions: [] }));
+  });
+  return { ...srv, seen };
+}
+
+const destroyReused = (req) => { req.socket.destroy(); };
+
+test('a POST on a socket the server has closed logs reused=true with its idle time, settles once and is not retried', async () => {
+  const srv = await serveStale(destroyReused);
+  const { conn, logs, setTime } = connect(srv.url);
+  await call(conn, 'POST', '/api/sessions', {});
+  await ticks();
+  setTime(1250);
+  const failed = await call(conn, 'POST', '/api/sessions', {});
+  await ticks(10);
+  assert.deepStrictEqual([failed.calls(), failed.err.code, srv.connections()], [1, 'ECONNRESET', 1]);
+  assert.deepStrictEqual(srv.seen, ['POST /api/sessions socket=1 n=1', 'POST /api/sessions socket=1 n=2']);
+  assert.deepStrictEqual(logs, ['lead: request failed: POST /api/sessions ECONNRESET reused=true idle=250 after=0 timeout=5000']);
+});
+
+test('a GET on a socket the server has closed is retried once on a new connection, and the caller sees the retry', async () => {
+  const srv = await serveStale(destroyReused);
+  const { conn, logs, setTime } = connect(srv.url);
+  await call(conn, 'GET', '/api/sessions');
+  await ticks();
+  setTime(1250);
+  const second = await call(conn, 'GET', '/api/sessions');
+  await ticks(10);
+  assert.deepStrictEqual([second.calls(), second.err, second.body && second.body.ok, srv.connections()], [1, null, true, 2]);
+  assert.deepStrictEqual(srv.seen, ['GET /api/sessions socket=1 n=1', 'GET /api/sessions socket=1 n=2', 'GET /api/sessions socket=2 n=1']);
+  assert.deepStrictEqual(logs, ['lead: request failed: GET /api/sessions ECONNRESET reused=true idle=250 after=0 timeout=5000, retrying on a new connection']);
+});
+
+test('a hello that hits a closed keep-alive socket is retried and the peer never goes offline', async () => {
+  const srv = await serveStale(destroyReused);
+  const states = [];
+  const { conn } = connect(srv.url, { emit: (type, id, st) => { if (type === 'peer-state') states.push(st.online); } });
+  const hellos = () => srv.seen.filter((l) => l.startsWith('GET /api/peer/hello'));
+  conn._helloLoop();
+  for (let i = 0; i < 400 && !conn.online; i++) await ticks(1);
+  await ticks(20);
+  clearTimeout(conn._helloTimer);
+  conn._helloLoop();
+  for (let i = 0; i < 400 && hellos().length < 3; i++) await ticks(1);
+  await ticks(20);
+  assert.ok(hellos().some((l) => / n=[2-9]/.test(l)), 'ENTER: a hello went out on a reused socket the server closed');
+  assert.deepStrictEqual([hellos().length, conn.online, [...new Set(states)]], [3, true, [true]]);
+});
+
+test('a reset on a fresh socket is not retried', async () => {
+  const seen = [];
+  const srv = await serve((req) => { seen.push(`${req.method} ${req.url}`); req.socket.destroy(); });
+  const { conn, logs } = connect(srv.url);
+  const failed = await call(conn, 'GET', '/api/sessions');
+  await ticks(10);
+  assert.deepStrictEqual([failed.calls(), failed.err.code, srv.connections(), seen], [1, 'ECONNRESET', 1, ['GET /api/sessions']]);
+  assert.deepStrictEqual(logs, ['lead: request failed: GET /api/sessions ECONNRESET reused=false idle=- after=0 timeout=5000']);
+});
+
+test('a reset after the response headers arrived is not retried', async () => {
+  const srv = await serveStale((req, res) => {
+    req.resume();
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '100' });
+    res.write('{', () => req.socket.resetAndDestroy());
+  });
+  const { conn, logs, setTime } = connect(srv.url);
+  await call(conn, 'GET', '/api/sessions');
+  await ticks();
+  setTime(1250);
+  const failed = await call(conn, 'GET', '/api/sessions');
+  await ticks(10);
+  assert.deepStrictEqual([failed.calls(), failed.err.code, srv.connections(), srv.seen], [1, 'ECONNRESET', 1, ['GET /api/sessions socket=1 n=1', 'GET /api/sessions socket=1 n=2']]);
+  assert.deepStrictEqual(logs, ['lead: request failed: GET /api/sessions ECONNRESET reused=true idle=250 after=0 timeout=5000']);
+});
+
+test('a retry that is itself reset reports one failure after exactly two attempts', async () => {
+  const seen = [];
+  const srv = await serve((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    if (seen.length >= 2) { req.socket.destroy(); return; }
     req.resume();
     req.on('end', () => json(res, { ok: true }));
   });
@@ -94,9 +178,30 @@ test('a request on a socket the server has closed logs reused=true with its idle
   await ticks();
   setTime(1250);
   const failed = await call(conn, 'GET', '/api/sessions');
+  await ticks(10);
+  assert.deepStrictEqual([failed.calls(), failed.err.code, srv.connections(), seen.length], [1, 'ECONNRESET', 2, 3]);
+  assert.deepStrictEqual(logs, [
+    'lead: request failed: GET /api/sessions ECONNRESET reused=true idle=250 after=0 timeout=5000, retrying on a new connection',
+    'lead: request failed: GET /api/sessions ECONNRESET reused=false idle=- after=0 timeout=5000',
+  ]);
+});
+
+test('a timeout on a reused socket is not retried', async () => {
+  let arrived;
+  const got = new Promise((r) => { arrived = r; });
+  const srv = await serveStale((req) => { req.resume(); arrived(); });
+  const { conn, logs, setTime } = connect(srv.url);
+  await call(conn, 'GET', '/api/catalogs');
   await ticks();
-  assert.deepStrictEqual([failed.calls(), failed.err.code, srv.connections()], [1, 'ECONNRESET', 1]);
-  assert.deepStrictEqual(logs, ['lead: request failed: GET /api/sessions ECONNRESET reused=true idle=250 after=0 timeout=5000']);
+  setTime(1250);
+  const pending = call(conn, 'GET', '/api/catalogs', null, 7000);
+  await got;
+  setTime(1250 + 7003);
+  for (const list of Object.values(conn._reqAgent.sockets)) for (const s of list) s.emit('timeout');
+  const failed = await pending;
+  await ticks(10);
+  assert.deepStrictEqual([failed.calls(), failed.err.message, srv.connections(), srv.seen], [1, 'timeout', 1, ['GET /api/catalogs socket=1 n=1', 'GET /api/catalogs socket=1 n=2']]);
+  assert.deepStrictEqual(logs, ['lead: request failed: GET /api/catalogs timeout reused=true idle=250 after=7003 timeout=7000']);
 });
 
 test('a claim whose socket dies after the server acted on it fails once and is not replayed', async () => {

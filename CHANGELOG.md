@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Test runner pools: when several runners are equally available, a job goes to the one this node sent a job to least recently, instead of always to the first one listed; a pick's record shows when each runner was last chosen.
+- Peering: a request sent on an idle connection that the peer had already closed is retried once on a new connection, instead of marking the peer offline for a few seconds and holding messages to it.
 
 ## 5.225.0 — 2026-11-29
 

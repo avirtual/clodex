@@ -406,8 +406,18 @@ socket; `idle` is how long that socket sat free before the request took it,
 and `-` when the socket was new. A `reused=true` failure with an `idle` near
 the lead's keep-alive timeout points at a stale socket; `reused=false` does
 not. At most one line per peer per route class per 10 s; the next one ends
-` +<n> more`. A request cut off by `stop()` or `repoint()` logs nothing. Nothing
-is retried.
+` +<n> more`. A request cut off by `stop()` or `repoint()` logs nothing.
+
+One case is retried: a GET through `_request` on the request or suite pool
+that fails with `ECONNRESET` or `EPIPE` (`socket hang up` included) on a
+`reused=true` socket before any response header arrived. It is sent once more
+through `_retryAgent` (`keepAlive: false`), so on a new connection; the caller
+sees only that second attempt, which gets its own timeout, so the call may take
+up to twice the request timeout. The first failure logs with the suffix
+`, retrying on a new connection` (still subject to the 10 s limit); a retry that
+succeeds logs nothing more, and one that fails logs the normal line whatever the
+limit. A non-GET, a fresh socket, a timeout, a failure after the headers, and a
+second failure are not retried, and a failed hello still marks the peer offline.
 
 ### 2a. Web view + the wirescope forward (t30b, t443)
 

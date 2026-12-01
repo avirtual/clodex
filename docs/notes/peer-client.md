@@ -49,3 +49,7 @@ returns early for an already-wanted entry.
 ## withoutAssistants
 
 An assistant host is also a peer of the operator's desktop; unfiltered, every awake assistant becomes a sidebar row there. The filter is client-side because the wire list must still show them to the game.
+
+## STALE_SOCKET_CODES
+
+Measured 2026-12-01: every reset on a pooled socket was `reused=true` with `idle` 4.2 to 7.1 s, against Node's server default `keepAliveTimeout` of 5 s; the far side closes an idle keep-alive socket just as the request is written to it. Only a GET is resent, and on `_retryAgent` (keepAlive false) so the second attempt cannot take another stale pooled socket.
