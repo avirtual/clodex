@@ -1259,8 +1259,11 @@ hash (the lead passes the hash on the info call) — or, when no member is ready
 (`slots.total - slots.inUse`; a runner that reports no slots reads as one slot, in
 use while a job runs; a fenced or draining runner reports every slot in use), then
 the fewest slots in use, so an idle runner beats a busy one whatever their sizes,
-then the most free slots, then the shortest queue, then manifest order. When no
-member has a free slot, the shortest queue then manifest order decides. When
+then the one this node chose least recently (a never-chosen member first; the
+time is kept in memory, so after a restart manifest order decides until each is
+chosen), then the most free slots, then the shortest queue, then manifest order.
+When no member has a free slot, the shortest queue, then the least recently
+chosen, then manifest order decides. When
 none qualifies the first member is used exactly as with no pool. A chosen member
 is asked once, not waited on, until it accepts the job: if it answers unreachable,
 not attached or refusing before that, the job is picked again once without it
@@ -1324,6 +1327,7 @@ on its `moved` entry; the original pick is never overwritten.
 | `load` | answered only: `runnerLoad`'s `{total, inUse, free, queue, pending}`, pending and sent jobs folded in |
 | `tier`, `rank` | answered only: box tier and exclusive rank as ranked |
 | `exclusive` | answered only: the runner's `honour` or `ignore`, `null` when it does not say |
+| `lastChosenAt` | answered only: epoch ms when this node last chose the member, as ranked; absent for a member never chosen since the node started |
 
 When a hand job waited more than 60 s for a slot, its digest adds
 `(waited <t> on <member>; <best other member> <state>)`. `clodexctl get testjobs
