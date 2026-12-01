@@ -52,6 +52,7 @@ const OVERFLOW_LOG_INTERVAL_MS = 60000;
 const CLAIM_FAIL_LOG_INTERVAL_MS = 60000;
 const REQUEST_FAIL_LOG_INTERVAL_MS = 10000;
 const FREE_AT = Symbol('freeAt');
+const STALE_SOCKET_CODES = new Set(['ECONNRESET', 'EPIPE']);
 const ROUTE_CLASSES = [
   '/api/peer/hello', '/api/peer/offers', '/api/peer/roster', '/api/restart',
   '/api/sessions', '/api/sessions/:id', '/api/sessions/:id/args', '/api/sessions/:id/skills',
@@ -222,6 +223,7 @@ class PeerConnection {
     this._sseAgent = new Agent({ keepAlive: false, maxSockets: Infinity });
     this._suiteAgent = new Agent({ keepAlive: true, maxSockets: 2 });
     this._deskAgent = new Agent({ keepAlive: false, maxSockets: 16 });
+    this._retryAgent = new Agent({ keepAlive: false, maxSockets: 8 });
     for (const agent of [this._reqAgent, this._suiteAgent, this._deskAgent]) {
       agent.on('free', (socket) => { socket[FREE_AT] = this._clock(); });
     }
@@ -249,6 +251,7 @@ class PeerConnection {
     this._sseAgent.destroy();
     this._suiteAgent.destroy();
     this._deskAgent.destroy();
+    this._retryAgent.destroy();
     if (this._suiteClaimer) this._suiteClaimer.stop();
     this._setOnline(false);
   }
@@ -276,7 +279,8 @@ class PeerConnection {
     this._sseAgent.destroy();
     this._suiteAgent.destroy();
     this._deskAgent.destroy();
-    this.url = url.replace(/\/+$/, '');
+    this._retryAgent.destroy();
+    this.url =url.replace(/\/+$/, '');
     this._secure = isSecureBase(this.url);
     this._buildAgents();
     this._setOnline(false);
@@ -1161,14 +1165,16 @@ class PeerConnection {
     });
   }
 
-  _settleRequest(req, method, path, timeout, cb) {
+  _settleRequest(req, method, path, timeout, cb, { again = null, second = false } = {}) {
     const startedAt = this._clock();
     let idle = null;
     let settled = false;
+    let responded = false;
     req.once('socket', (socket) => {
       const at = socket[FREE_AT];
       idle = req.reusedSocket && Number.isFinite(at) ? Math.max(0, this._clock() - at) : null;
     });
+    req.once('response', () => { responded = true; });
     const done = (...args) => {
       if (settled) return;
       settled = true;
@@ -1177,36 +1183,41 @@ class PeerConnection {
     const agent = req.agent;
     const fail = (e) => {
       const first = !settled;
-      done(e);
-      const torndown = this._stopped || ![this._reqAgent, this._suiteAgent, this._deskAgent].includes(agent);
+      const torndown = this._stopped || ![this._reqAgent, this._suiteAgent, this._deskAgent, this._retryAgent].includes(agent);
+      const retrying = first && !torndown && typeof again === 'function' && !responded
+        && req.reusedSocket === true && !!e && STALE_SOCKET_CODES.has(e.code);
+      if (retrying) settled = true;
+      else done(e);
       if (!first || torndown || (e && e.message === 'response too large')) return;
       try {
-        this._logRequestFailure(method, path, e, { reused: req.reusedSocket === true, idle, after: this._clock() - startedAt, timeout });
+        this._logRequestFailure(method, path, e, { reused: req.reusedSocket === true, idle, after: this._clock() - startedAt, timeout, retrying, force: second });
       } catch {}
+      if (retrying) again();
     };
     return { done, fail };
   }
 
-  _logRequestFailure(method, path, e, { reused, idle, after, timeout }) {
+  _logRequestFailure(method, path, e, { reused, idle, after, timeout, retrying = false, force = false }) {
     if (!this._log) return;
     const cls = routeClass(path);
     const now = this._clock();
     const prev = this._failLog.get(cls);
-    if (prev && now - prev.at < REQUEST_FAIL_LOG_INTERVAL_MS) { prev.more += 1; return; }
+    if (!force && prev && now - prev.at < REQUEST_FAIL_LOG_INTERVAL_MS) { prev.more += 1; return; }
     this._failLog.set(cls, { at: now, more: 0 });
     const why = (e && (e.code || e.message)) || 'error';
     const more = prev && prev.more ? ` +${prev.more} more` : '';
-    this._log(`${this.label}: request failed: ${method} ${cls} ${why} reused=${reused} idle=${idle == null ? '-' : idle} after=${after} timeout=${timeout}${more}`);
+    const tail = retrying ? ', retrying on a new connection' : '';
+    this._log(`${this.label}: request failed: ${method} ${cls} ${why} reused=${reused} idle=${idle == null ? '-' : idle} after=${after} timeout=${timeout}${more}${tail}`);
   }
 
-  _request(method, path, payload, cb, timeout = REQUEST_TIMEOUT_MS, maxBytes = REPLY_MAX_BYTES, agent = this._reqAgent) {
+  _request(method, path, payload, cb, timeout = REQUEST_TIMEOUT_MS, maxBytes = REPLY_MAX_BYTES, agent = this._reqAgent, second = false) {
     let d;
     try { d = dialOptions(this.url, path); } catch (e) { return cb(e); }
     const body = payload ? JSON.stringify(payload) : null;
     const req = (d.secure ? https : http).request({
       hostname: d.hostname, port: d.port,
       path: d.path, method,
-      agent, timeout,
+      agent: second ? this._retryAgent : agent, timeout,
       headers: {
         ...(body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {}),
         ...this._authHeaders(),
@@ -1227,7 +1238,9 @@ class PeerConnection {
         catch { done(new Error('bad response'), null, res.statusCode); }
       });
     });
-    const { done, fail } = this._settleRequest(req, method, path, timeout, cb);
+    const eligible = !second && method === 'GET' && (agent === this._reqAgent || agent === this._suiteAgent);
+    const again = eligible ? () => this._request(method, path, payload, cb, timeout, maxBytes, agent, true) : null;
+    const { done, fail } = this._settleRequest(req, method, path, timeout, cb, { again, second });
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', fail);
     if (body) req.write(body);
