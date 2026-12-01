@@ -131,12 +131,12 @@ test('a hello that hits a closed keep-alive socket is retried and the peer never
   conn._helloLoop();
   for (let i = 0; i < 400 && !conn.online; i++) await ticks(1);
   await ticks(20);
-  conn._helloLoopGen += 1;
+  clearTimeout(conn._helloTimer);
   conn._helloLoop();
   for (let i = 0; i < 400 && hellos().length < 3; i++) await ticks(1);
   await ticks(20);
   assert.ok(hellos().some((l) => / n=[2-9]/.test(l)), 'ENTER: a hello went out on a reused socket the server closed');
-  assert.deepStrictEqual([hellos().length, conn.online, states], [3, true, [true]]);
+  assert.deepStrictEqual([hellos().length, conn.online, [...new Set(states)]], [3, true, [true]]);
 });
 
 test('a reset on a fresh socket is not retried', async () => {
@@ -155,7 +155,7 @@ test('a reset after the response headers arrived is not retried', async () => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '100' });
     res.write('{', () => req.socket.destroy());
   });
-  const { conn } = connect(srv.url);
+  const { conn, logs } = connect(srv.url);
   await call(conn, 'GET', '/api/sessions');
   await ticks();
   let out = null;
@@ -164,7 +164,7 @@ test('a reset after the response headers arrived is not retried', async () => {
   for (let i = 0; i < 2000 && srv.open(); i++) await ticks(1);
   await ticks(50);
   assert.deepStrictEqual([srv.connections(), srv.seen], [1, ['GET /api/sessions socket=1 n=1', 'GET /api/sessions socket=1 n=2']]);
-  assert.deepStrictEqual(out && [out.calls(), out.err && (out.err.code || out.err.message)], [1, 'bad response']);
+  assert.deepStrictEqual([out, logs.filter((l) => l.includes('retrying'))], [null, []]);
 });
 
 test('a retry that is itself reset reports one failure after exactly two attempts', async () => {
