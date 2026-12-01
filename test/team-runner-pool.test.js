@@ -929,12 +929,12 @@ const RA = { id: 'pA', label: 'runner-1', online: true, caps: ['peer', 'suite'] 
 const RB = { id: 'pB', label: 'runner-2', online: true, caps: ['peer', 'suite'] };
 const POOL_ON = { peer: 'runner-1', hands: 'off', gate: 'on', pool: [{ peer: 'runner-2' }] };
 
-function poolDecide(script, { busy = [] } = {}) {
+function poolDecide(script, { busy = [], queued = {} } = {}) {
   const r = lostRig(Object.fromEntries(Object.entries(script).map(([k, v]) => [k, { hash: BOX_HASH, ...v }])));
   const runs = [];
   const reachable = async (peer, ...rest) => {
     const got = await r.client.reachable(peer, ...rest);
-    return busy.includes(peer) && got.ok ? { ...got, info: { ...got.info, slots: { total: 1, inUse: 1 } } } : got;
+    return busy.includes(peer) && got.ok ? { ...got, info: { ...got.info, slots: { total: 1, inUse: 1 }, ...(queued[peer] ? { queue: { running: null, queued: queued[peer] } } : {}) } } : got;
   };
   const client = { ...r.client, reachable, run: (o) => { const p = r.client.run(o); runs.push(p); return p; } };
   const f = mkFixture({ manifestExtra: { testRunner: POOL_ON }, peers: [RA, RB], client, extraDeps: { boxDecideTimers: { setTimeout: () => 1, clearTimeout: () => {} } } });
@@ -960,7 +960,7 @@ test('t2412: a flight stop between the old cancel and the new submit prevents th
 });
 
 test('t2412: two tickets losing the same runner each reroute on their own and neither picks the lost member', async () => {
-  const rig = poolDecide({ pA: { poll: () => DOWN }, pB: { poll: BOX_DONE } }, { busy: ['pB'] });
+  const rig = poolDecide({ pA: { poll: () => DOWN }, pB: { poll: BOX_DONE } }, { busy: ['pB'], queued: { pB: ['q1'] } });
   const [one, two] = await Promise.all([
     rig.f.m._boxDecide(rig.team, { id: 't1' }, '/w', {}),
     rig.f.m._boxDecide(rig.team, { id: 't2' }, '/w', {}),
@@ -1597,3 +1597,15 @@ for (const [name, members, opts, want] of ROTATION_ROWS) {
     assert.strictEqual(pickRunner(members, opts).member.peer, want);
   });
 }
+
+test('t2527: two concurrent picks, runner-1 idle and runner-2 full: the claim fills runner-1, both then read full with queue 0, and the second pick rotates to runner-2', async () => {
+  const conns = { p1: infoConn(() => IDLE_ONE()), p2: infoConn(() => IDLE_ONE({ slots: { total: 1, inUse: 1 }, queue: { running: 'x', queued: [] } })) };
+  const client = createSuiteClient({ getPeerManager: () => ({ get: (id) => conns[id] || null }), now: () => 1000, sleep: async () => {} });
+  const f = mkFixture({ manifestExtra: POOL_OF_TWO, peers: [R1, R2], client, extraDeps: { log: QUIET_LOG([]) } });
+  const tr = f.tm.loadManifest('team').testRunner;
+  const [one, two] = await Promise.all([f.m._pickPool(tr, false), f.m._pickPool(tr, false)]);
+  const second = two.pick.considered.find((c) => c.member === 'runner-1');
+  assert.ok(second, 'ENTER: runner-1 is in the second pick');
+  assert.deepStrictEqual(second.load, { total: 1, inUse: 1, free: 0, queue: 0, pending: 1 });
+  assert.deepStrictEqual([one.chosen.peer, two.chosen.peer], ['runner-1', 'runner-2']);
+});
