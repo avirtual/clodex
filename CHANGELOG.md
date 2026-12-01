@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Test runner pools: when several runners are equally available, a job goes to the one this node sent a job to least recently, instead of always to the first one listed; a pick's record shows when each runner was last chosen.
+
 ## 5.225.0 — 2026-11-29
 
 - The log line written when the test runner setting is applied from Preferences now names the slot count and isolation that were saved.

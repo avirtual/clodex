@@ -8,3 +8,6 @@ The exec ceiling counts from spawn, before the client's own start, so it sits 2 
 
 ## BOX_TIER
 `probing` (a runner whose named box probe has not finished) ranks with `can-build`, the worst tier a pick accepts; a 5.208 source has no `probing` row and skips that member as `no box for this job`, which is how it treated the timeout the answer replaces.
+
+## loadBeats
+Recency (`staler`) ranks above most free slots because an `exclusive` job takes the whole runner: two idle runners of 3 and 1 slots must alternate, not send every job to the bigger one.

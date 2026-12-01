@@ -153,11 +153,17 @@ function createSuiteClient({
   }
 
   const runs = new Map();
+  const chosenAt = new Map();
 
   function claim(where) {
     const id = randomUUID();
     runs.set(id, { where, at: now() });
+    chosenAt.set(where, now());
     return id;
+  }
+
+  function lastChosen(where) {
+    return chosenAt.has(where) ? chosenAt.get(where) : null;
   }
 
   function sentTo(where, info) {
@@ -948,7 +954,7 @@ function createSuiteClient({
     return recovering;
   }
 
-  return { reachable, run, cancel, shadow, shadowSkip, tally, decided, decideTally, claim, sentTo, stopOn, outboundRuns, recoverOpenRuns };
+  return { reachable, run, cancel, shadow, shadowSkip, tally, decided, decideTally, claim, sentTo, lastChosen, stopOn, outboundRuns, recoverOpenRuns };
 }
 
 const MEASURED = new Set(['pass', 'fail']);
@@ -1127,12 +1133,21 @@ function boxTier(info, box) {
   return BOX_TIER[b.state] || null;
 }
 
-function loadBeats(load, best) {
+function staler(at, bestAt) {
+  if (at === undefined || bestAt === undefined || at === bestAt) return 0;
+  if (at === null) return -1;
+  if (bestAt === null) return 1;
+  return at < bestAt ? -1 : 1;
+}
+
+function loadBeats(load, best, at, bestAt) {
   const open = load.free > 0;
   if (open !== best.free > 0) return open;
   if (open && load.inUse !== best.inUse) return load.inUse < best.inUse;
+  if (open && staler(at, bestAt) !== 0) return staler(at, bestAt) < 0;
   if (load.free !== best.free) return load.free > best.free;
-  return load.queue < best.queue;
+  if (load.queue !== best.queue) return load.queue < best.queue;
+  return staler(at, bestAt) < 0;
 }
 
 function exclusiveRank(info, load) {
@@ -1149,7 +1164,7 @@ function aloneNote(record) {
 }
 
 function outranks(a, best) {
-  return a.rank < best.rank || (a.rank === best.rank && (a.tier < best.tier || (a.tier === best.tier && loadBeats(a.load, best.load))));
+  return a.rank < best.rank || (a.rank === best.rank && (a.tier < best.tier || (a.tier === best.tier && loadBeats(a.load, best.load, a.lastChosenAt, best.lastChosenAt))));
 }
 
 const EXCLUSIVE_SAYS = ['honour', 'ignore'];
@@ -1172,8 +1187,10 @@ function pickRunner(members, { box = false, shares = [], exclusive = false } = {
     const rank = exclusive === true ? exclusiveRank(m.info, load) : 0;
     const unknown = boxed && m.info.box && m.info.box.state === 'probing';
     const said = EXCLUSIVE_SAYS.includes(m.info.exclusive) ? m.info.exclusive : null;
-    ranks.push({ member: m.peer, load, tier, rank, exclusive: said, ...(unknown ? { boxUnknown: true } : {}) });
-    if (!best || outranks({ load, tier, rank }, best)) best = { m, i, load, tier, rank };
+    const at = m.lastChosenAt === null || Number.isFinite(m.lastChosenAt) ? m.lastChosenAt : undefined;
+    const recency = at === undefined ? {} : { lastChosenAt: at };
+    ranks.push({ member: m.peer, load, tier, rank, exclusive: said, ...recency, ...(unknown ? { boxUnknown: true } : {}) });
+    if (!best || outranks({ load, tier, rank, ...recency }, best)) best = { m, i, load, tier, rank, ...recency };
   });
   return best ? { member: best.m, index: best.i, load: best.load, chosen: true, ranks } : { member: members[0] || null, index: 0, load: null, chosen: false, ranks };
 }
@@ -1190,7 +1207,7 @@ function consideredOf(pick, excluded = []) {
   const order = [...ranked.filter((r) => r.member === chosen), ...ranked.filter((r) => r.member !== chosen).sort((a, b) => (outranks(a, b) ? -1 : outranks(b, a) ? 1 : 0))];
   const state = (r) => (r.member === chosen ? 'chosen' : r.boxUnknown ? 'probing' : 'ranked-lower');
   return [
-    ...order.map((r) => ({ member: r.member, state: state(r), load: r.load, tier: r.tier, rank: r.rank, exclusive: r.exclusive })),
+    ...order.map((r) => ({ member: r.member, state: state(r), load: r.load, tier: r.tier, rank: r.rank, exclusive: r.exclusive, ...(r.lastChosenAt != null ? { lastChosenAt: r.lastChosenAt } : {}) })),
     ...pick.ranks.filter((r) => r.skipped).map((r) => ({ member: r.member, state: r.state, ...(r.why ? { why: r.why } : {}) })),
     ...excluded.map((member) => ({ member, state: 'excluded', why: 'failed' })),
   ].slice(0, CONSIDERED_MAX);

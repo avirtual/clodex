@@ -3295,7 +3295,8 @@ function createTicketMethods(deps, shared) {
         const why = r && !r.ok ? (/refused/.test(r.why || '') ? 'refused' : r.timedOut ? 'timeout' : null) : null;
         return { ...m, live: true, info: r && r.ok ? r.info : null, ...(why ? { why } : {}) };
       }));
-      const counted = typeof client.sentTo === 'function' ? rows.map((m) => (m.info ? { ...m, sent: client.sentTo(m.peer, m.info) } : m)) : rows;
+      const sent = typeof client.sentTo === 'function' ? rows.map((m) => (m.info ? { ...m, sent: client.sentTo(m.peer, m.info) } : m)) : rows;
+      const counted = typeof client.lastChosen === 'function' ? sent.map((m) => (m.info ? { ...m, lastChosenAt: client.lastChosen(m.peer) } : m)) : sent;
       const pick = pickRunner(counted, { box, shares: tr.shares || [], ...(tr.exclusive === true ? { exclusive: true } : {}) });
       const runId = pick.chosen && claim && typeof client.claim === 'function' ? client.claim(pick.member.peer) : null;
       if (record) log.info('suite-client', pickLine(id || runId, pick));
