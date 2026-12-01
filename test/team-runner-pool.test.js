@@ -1567,13 +1567,15 @@ test('t2527: considered carries lastChosenAt for a member chosen before, chosen 
   const r = rotationRig({ three: true });
   await r.pick();
   await r.pick();
+  await r.pick();
+  await r.pick();
   const p = await r.pick();
-  const last = p.pick.considered.find((c) => c.member === 'runner-1');
-  assert.ok(last, 'ENTER: runner-1 is in considered');
+  const last = p.pick.considered.find((c) => c.member === 'runner-3');
+  assert.ok(last, 'ENTER: runner-3 is in considered');
   assert.deepStrictEqual(p.pick.considered, [
-    { member: 'runner-3', state: 'chosen', load: IDLE_LOAD, tier: 0, rank: 0, exclusive: null },
-    { member: 'runner-1', state: 'ranked-lower', load: IDLE_LOAD, tier: 0, rank: 0, exclusive: null, lastChosenAt: 61001 },
-    { member: 'runner-2', state: 'ranked-lower', load: IDLE_LOAD, tier: 0, rank: 0, exclusive: null, lastChosenAt: 121002 },
+    { member: 'runner-2', state: 'chosen', load: IDLE_LOAD, tier: 0, rank: 0, exclusive: null, lastChosenAt: 121002 },
+    { member: 'runner-3', state: 'ranked-lower', load: IDLE_LOAD, tier: 0, rank: 0, exclusive: null, lastChosenAt: 181003 },
+    { member: 'runner-1', state: 'ranked-lower', load: IDLE_LOAD, tier: 0, rank: 0, exclusive: null, lastChosenAt: 241004 },
   ]);
 });
 
