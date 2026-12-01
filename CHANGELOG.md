@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Peering: a request sent on an idle connection that the peer had already closed is retried once on a new connection, instead of marking the peer offline for a few seconds and holding messages to it.
+
 ## 5.225.0 — 2026-11-29
 
 - The log line written when the test runner setting is applied from Preferences now names the slot count and isolation that were saved.
