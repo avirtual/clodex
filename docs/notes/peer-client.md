@@ -52,4 +52,12 @@ An assistant host is also a peer of the operator's desktop; unfiltered, every aw
 
 ## STALE_SOCKET_CODES
 
-Measured 2026-12-01: every reset on a pooled socket was `reused=true` with `idle` 4.2 to 7.1 s, against Node's server default `keepAliveTimeout` of 5 s; the far side closes an idle keep-alive socket just as the request is written to it. Only a GET is resent, and on `_retryAgent` (keepAlive false) so the second attempt cannot take another stale pooled socket.
+Measured 2026-12-01: every reset on a pooled socket was `reused=true` with `idle` 4.2 to 7.1 s, against Node's server default `keepAliveTimeout` of 5 s; the far side closes an idle keep-alive socket just as the request is written to it. Only a GET or a `retrySafe` request is resent, and on `_retryAgent` (keepAlive false) so the second attempt cannot take another stale pooled socket.
+
+## IDLE_SOCKET_MS
+
+Measured 2026-12-01 on Node 24 and 25: a server with no `keepAliveTimeout` set (remote.js) closes an idle keep-alive socket 6000 ms after its response; an agent `timeout` of 4000 closed it on the client at 4002 ms. It must stay below 6000; a main loop blocked past both still loses the race, which the stale-socket retry covers.
+
+## DM_REF_DEDUP_SINCE
+
+5.126.0 is the first tag whose receiver de-duplicates a dm on `ref`; an older receiver would deliver a resent dm twice.
