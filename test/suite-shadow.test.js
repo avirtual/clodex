@@ -551,9 +551,56 @@ const RESTART_ROWS = [
   ['info, twice', 'info', 2, { outcome: 'unknown', reason: 'runner restarted', attempt: 2 }],
   ['submit, once', 'submit', 1, { outcome: 'pass', reason: null, attempt: 2 }],
   ['submit, twice', 'submit', 2, { outcome: 'unknown', reason: 'runner restarted', attempt: 2 }],
-  ['output read, once', 'output', 1, { outcome: 'pass', reason: null, attempt: 2 }],
-  ['output read, twice', 'output', 2, { outcome: 'unknown', reason: 'runner restarted', attempt: 2 }],
+  ['output read, once', 'output', 1, { outcome: 'pass', reason: null, attempt: 1 }],
+  ['output read, twice', 'output', 2, { outcome: 'pass', reason: null, attempt: 1 }],
 ];
+
+function repollConn(polls, { code = 0, outputs = 0 } = {}) {
+  const base = remoteConn({ code });
+  const left = [...polls];
+  let replace = outputs;
+  const conn = {
+    suiteAsk: async (method, p, ...rest) => {
+      if (p.includes('/output?') && replace > 0) {
+        replace -= 1;
+        base.calls.push(`${method} ${p.split('?')[0]} -> restart`);
+        return RESTART;
+      }
+      if (method === 'GET' && p.includes('ids=') && left.length) {
+        const next = left.shift();
+        if (next === RESTART) {
+          base.calls.push(`${method} ${p.split('?')[0]} -> restart`);
+          return RESTART;
+        }
+        const id = decodeURIComponent(/ids=([^&]+)/.exec(p)[1]);
+        base.calls.push(`${method} ${p.split('?')[0]}`);
+        return { status: 200, body: { ok: true, jobs: [{ id, treeHash: TREE, exit: null, reason: null, ...next }] } };
+      }
+      return base.conn.suiteAsk(method, p, ...rest);
+    },
+  };
+  return { conn, calls: base.calls };
+}
+
+const REPOLL_ROWS = [
+  ['re-poll done exit 1', [RESTART], { code: 1 }, { outcome: 'fail', attempt: 1, submits: 1, deletes: 0 }],
+  ['re-poll gone', [RESTART, { state: 'gone' }], {}, { outcome: 'pass', attempt: 2, submits: 2, deletes: 0 }],
+  ['re-poll done with reason runner-restart', [RESTART, { state: 'done', reason: 'runner-restart' }], {}, { outcome: 'pass', attempt: 2, submits: 2, deletes: 0 }],
+  ['re-poll queued then done', [RESTART, { state: 'queued' }], {}, { outcome: 'pass', attempt: 1, submits: 1, deletes: 0 }],
+  ['output slice replaced once', [], { outputs: 1 }, { outcome: 'pass', attempt: 1, submits: 1, deletes: 0 }],
+  ['poll replaced three times', [RESTART, RESTART, RESTART], {}, { outcome: 'pass', attempt: 2, submits: 2, deletes: 0 }],
+];
+
+for (const [name, polls, opts, want] of REPOLL_ROWS) {
+  test(`a runner-restart answer on a submitted job is re-asked before resubmitting: ${name}`, async () => {
+    const { conn, calls } = repollConn(polls, opts);
+    const out = await runPair(conn, 'pull').run({ tree: '/w', kind: 'verify', team: 'tm', ticket: 't1', peer: 'laptop', wire: 'pull' });
+    assert.ok(calls.some((c) => c.endsWith('-> restart')), 'ENTER: the desk answered runner-restart');
+    const submits = calls.filter((c) => c === 'POST /api/suite/jobs').length;
+    const deletes = calls.filter((c) => c.startsWith('DELETE')).length;
+    assert.deepStrictEqual({ outcome: out.record.outcome, attempt: out.record.attempt, submits, deletes }, want, calls.join('\n'));
+  });
+}
 
 for (const [name, where, times, want] of RESTART_ROWS) {
   test(`t2303: a runner-restart answer on ${name} is retried once against the new session, then the run ends unknown`, async () => {

@@ -26,6 +26,7 @@ const OUTPUT_UNREAD_NOTICE = "the runner's output could not be read; the verdict
 const CLAIM_TTL_MS = 60000;
 const MOVE_CHECK_MS = 60000;
 const MAX_MOVES = 2;
+const MAX_REASKS = 2;
 const COMPARE_MAX_BYTES = 5 * 1024 ** 2;
 const UNREACHABLE = new Set([0, 429, 502, 503, 504]);
 const REFUSED = new Set([401, 403]);
@@ -552,6 +553,7 @@ function createSuiteClient({
 
   async function waitDone(ctx, jobId, progress) {
     let last = null;
+    let reasks = 0;
     for (;;) {
       const left = deadlineOf(ctx) - now();
       if (left <= 0) {
@@ -567,6 +569,11 @@ function createSuiteClient({
       if (r.unreachable) {
         await cancel(ctx.peer, jobId, ctx.wire);
         return { unknown: 'runner unreachable' };
+      }
+      if (restarted(r)) {
+        if (reasks >= MAX_REASKS) return { retry: 'runner-restart' };
+        reasks += 1;
+        continue;
       }
       if (!r.body || !r.body.ok) {
         await cancel(ctx.peer, jobId, ctx.wire);
@@ -599,7 +606,11 @@ function createSuiteClient({
       const readBy = now() + OUTPUT_READ_MS;
       const stdout = await readOutput(ctx, jobId, 'stdout', progress, readBy);
       const stderr = stdout === RESTARTED || stdout == null ? stdout : await readOutput(ctx, jobId, 'stderr', progress, readBy);
-      if (stdout === RESTARTED || stderr === RESTARTED) return { retry: 'runner-restart', job };
+      if (stdout === RESTARTED || stderr === RESTARTED) {
+        if (reasks >= MAX_REASKS) return { retry: 'runner-restart', job };
+        reasks += 1;
+        continue;
+      }
       if (stdout == null || stderr == null) {
         const recorded = recordedTotals(job.record);
         if (!recorded) return { unknown: 'runner output unavailable', job };
