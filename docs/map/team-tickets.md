@@ -137,6 +137,7 @@
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
 | `_queueAutoMerge` | serializes every ACCEPT auto-merge process-wide on one promise chain, counting and listing what is held | this._mergeChain, this._mergePending, this._mergeHeld | _autoMergeTicket | ticket-auto-merge.test.js |
+| `_resumeHostHeldMerges` | requeues every auto-merge `_autoMergeTicket` held under an active host hold, once | this._mergeHostHeld | _queueAutoMerge | ticket-auto-merge.test.js |
 | `inFlightRestartHolds` | the work that should hold a restart: in-flight exec runs followed by the running and queued merges | reads this._mergeHeld | inFlightExecRuns, inFlightMerges | headless-reboot.test.js ticket-auto-merge.test.js |
 | `_requeueWaitingMerges` | boot recovery: finds done ACCEPT tickets stamped waiting behind a suite, waits for their leads, and requeues each | tickets.json (all teams) | _awaitBootLeads, _requeueOneWaiting, _queueAutoMerge | ticket-auto-merge.test.js |
 | `_suiteLockHolder` | the live pid holding the root checkout's suite lock, or null when absent or dead | reads .test-digest.lock pid file | isAlive | ticket-auto-merge.test.js |

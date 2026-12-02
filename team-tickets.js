@@ -1836,6 +1836,15 @@ function createTicketMethods(deps, shared) {
       return (Number(ticket.reworkRound) || 0) !== Number(landedOn.reworkRound);
     },
 
+    _resumeHostHeldMerges() {
+      const held = this._mergeHostHeld instanceof Map ? [...this._mergeHostHeld.values()] : [];
+      this._mergeHostHeld = new Map();
+      for (const h of held) {
+        log.info('ticket', `restart hold ended: starting the held auto-merge for ${h.ticketId} (${h.team.name})`);
+        this._queueAutoMerge(h.team, h.ticketId, h.landedOn, h.verdictText, h.retry ? { attempt: 0, since: this._mergeRetryNow() } : h.retry);
+      }
+    },
+
     inFlightMerges() {
       const held = Array.isArray(this._mergeHeld) ? this._mergeHeld : [];
       return held.map((h, i) => (i === 0
@@ -2065,6 +2074,14 @@ function createTicketMethods(deps, shared) {
         // stamped on arms that do not close out, where the merge is still owed.
         if (ticket.closedOut) {
           log.info('ticket', `auto-merge for ${ticketId} ABANDONED: the ticket was ACCEPTED and closed out while the merge was pending — nothing was merged`);
+          return;
+        }
+        if (deps.hostHold && deps.hostHold.active()) {
+          deferred = true;
+          if (!(this._mergeHostHeld instanceof Map)) this._mergeHostHeld = new Map();
+          this._mergeHostHeld.set(`${team.root}\n${ticketId}`, { team, ticketId, landedOn, verdictText, retry });
+          this._stampMergeWaiting(team, ticketId, 'queued');
+          log.info('ticket', `auto-merge for ${ticketId} held: a restart is waiting — it starts when the hold ends, or at boot after the relaunch`);
           return;
         }
         const wt = ticket.worktree || {};
