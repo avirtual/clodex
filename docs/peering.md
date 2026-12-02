@@ -799,14 +799,30 @@ The same text is the `reason` field of the 501 every `/api/suite/*` route
 answers, so `GET /api/suite/info` shows it without the log.
 
 - `GET /api/suite/info[?definitionHash=<h>&rev=<n>]` → `{ok, bootId, env, isolation, box, shares:[{name, version}], limits:{packMaxBytes, chunkMax, queueMax}, queue, slots:{total, inUse}, exclusive:'honour'|'ignore'}`; with a valid definition hash and rev, `box` is the state of that named box rather than the configured image.
-- `POST /api/suite/jobs` (JSON, ≤ 256 KiB) → `{ok, id, state:'awaiting-pack', have}` or `{ok, id, state:'queued', position}`; idempotent on `id`, a different `treeHash` under the same id is 409; an optional `exclusive` boolean (anything else is 400 `bad exclusive`).
+- `POST /api/suite/jobs` (JSON, ≤ 256 KiB) → `{ok, id, state:'awaiting-pack', have}` or `{ok, id, state:'queued', position}`; idempotent on `id`, a different `treeHash` under the same id is 409; an optional `exclusive` boolean (anything else is 400 `bad exclusive`); an optional `shots` boolean, `true` only with a non-empty `files` (else 400 `bad shots`), and refused 409 `{code:'shots-unsupported'}` by a runner under user isolation for a native job.
 - `PUT /api/suite/jobs/<id>/pack` raw chunk ≤ 4 MiB with `Content-Range: bytes a-b/*` → `{ok, size}`; an offset that is not the current size → 409 `{have}`.
 - `POST /api/suite/jobs/<id>/commit` `{bytes, sha256}` → `{ok, state:'queued'}`; 400 on a size or hash mismatch; 409 `{incomplete:true}` when objects are missing.
-- `GET /api/suite/jobs?ids=a,b&wait=<ms≤25000>` → `{ok, bootId, jobs:[…]}`, early on any state change; the poll is the job's lease; a job that asked for `exclusive` carries `exclusive:'honoured'|'ignored'`.
+- `GET /api/suite/jobs?ids=a,b&wait=<ms≤25000>` → `{ok, bootId, jobs:[…]}`, early on any state change; the poll is the job's lease; a job that asked for `exclusive` carries `exclusive:'honoured'|'ignored'`; a done job that asked for `shots` carries `shots:{state:'ready'|'expired', files:[{name, bytes, sha256}], dropped:[{name, reason}]}`, reason one of `name`, `not-regular`, `type`, `too-big`, `over-count`, `over-bytes`.
 - `GET /api/suite/jobs/<id>/output?stream=stdout|stderr&offset=&length=` → `{ok, total, offset, text}`.
+- `GET /api/suite/jobs/<id>/shots?i=&offset=&length=` → `{ok, i, total, offset, data}`, `data` the base64 of at most 512 KiB of shot `i` from `offset` (`length` is clamped); an unknown job is 404 `no such job`, a job that asked for no shots 400, a job not yet done 409, a bad `i` or `offset` 400 `bad index` / `bad offset`, expired shots 410 `expired`. The largest answer stays under the peer client's 1 MiB reply cap and the desk's `SUITE_DESK_REPLY_MAX`, so it rides the desk relay unchanged.
 - `DELETE /api/suite/jobs/<id>` → `{ok}`, idempotent.
 
 A runner error answers with the status the engine names (`{ok:false, status, error, …}`).
+
+**Shots.** A `shots` job gets an empty `shots` dir beside its tree and the env
+`CLODEX_SUITE_SHOTS` naming it (`/job/shots`, a read-write bind mount, in a box;
+the absolute path natively); a job without shots gets neither, and a submitted
+`env` cannot set it (`CLODEX_*` is refused). When the test run's child closes on
+its own (a native run's process group is killed first), the runner copies the
+dir's top-level entries named `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(png|jpe?g)$`,
+opened no-follow and regular, with the PNG or JPEG signature of their
+extension, in name order, under caps of 16 MiB a file, 64 files and 40 MiB a job
+counted while reading, into the job store, with a sha256 each; up to 64
+rejected names (cut to 100 characters) are listed with their reason. A killed,
+timed-out or cancelled job collects nothing and reports an empty manifest. Past
+1 GiB of stored shots, the oldest done jobs' shots are deleted and marked
+`expired`. The manifest lives in the job record, so a runner restart keeps
+serving the files until the job is retired with its store.
 
 **Box jobs.** An enabled runner's `startSuiteRunner` gives the engine a second
 adapter, `boxIsolation` in suite-box.js, whose default image is the box image
