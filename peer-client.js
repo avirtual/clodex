@@ -53,6 +53,7 @@ const CLAIM_FAIL_LOG_INTERVAL_MS = 60000;
 const REQUEST_FAIL_LOG_INTERVAL_MS = 10000;
 const FREE_AT = Symbol('freeAt');
 const STALE_SOCKET_CODES = new Set(['ECONNRESET', 'EPIPE']);
+const cutShort = () => Object.assign(new Error('response cut short'), { code: 'ERESPONSECUT' });
 const ROUTE_CLASSES = [
   '/api/peer/hello', '/api/peer/offers', '/api/peer/roster', '/api/restart',
   '/api/sessions', '/api/sessions/:id', '/api/sessions/:id/args', '/api/sessions/:id/skills',
@@ -280,7 +281,7 @@ class PeerConnection {
     this._suiteAgent.destroy();
     this._deskAgent.destroy();
     this._retryAgent.destroy();
-    this.url =url.replace(/\/+$/, '');
+    this.url = url.replace(/\/+$/, '');
     this._secure = isSecureBase(this.url);
     this._buildAgents();
     this._setOnline(false);
@@ -1237,6 +1238,7 @@ class PeerConnection {
         try { done(null, JSON.parse(buf), res.statusCode); }
         catch { done(new Error('bad response'), null, res.statusCode); }
       });
+      res.on('close', () => { if (!res.complete && !tooLarge) fail(cutShort()); });
     });
     const eligible = !second && method === 'GET' && (agent === this._reqAgent || agent === this._suiteAgent);
     const again = eligible ? () => this._request(method, path, payload, cb, timeout, maxBytes, agent, true) : null;
@@ -1276,6 +1278,7 @@ class PeerConnection {
         try { done(null, JSON.parse(buf), res.statusCode); }
         catch { done(new Error('bad response'), null, res.statusCode); }
       });
+      res.on('close', () => { if (!res.complete && !tooLarge) fail(cutShort()); });
     });
     const { done, fail } = this._settleRequest(req, method, path, timeout, cb);
     req.on('timeout', () => req.destroy(new Error('timeout')));
@@ -1312,6 +1315,7 @@ class PeerConnection {
         try { msg = JSON.parse(raw.toString('utf8')); } catch {}
         done(new Error((msg && msg.error) || `status ${res.statusCode}`), null, res.statusCode);
       });
+      res.on('close', () => { if (!res.complete && !tooLarge) fail(cutShort()); });
     });
     const { done, fail } = this._settleRequest(req, 'GET', path, timeout, cb);
     req.on('timeout', () => req.destroy(new Error('timeout')));

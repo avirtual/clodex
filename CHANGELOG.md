@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Test runners: when a runner host restarts, the node that sent a job now asks the restarted runner for that job's result before sending it again; before, a job that had already finished was run a second time and its first result discarded.
+- Peering: a peer's response that is cut short after it began now fails that request at once; before, the request never finished, which could stop the periodic check of that peer until Clodex was restarted.
 
 ## 5.227.0 — 2026-12-02
 
