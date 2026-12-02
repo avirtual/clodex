@@ -440,6 +440,12 @@ bundle), whose packaged form is the Docker image under
   `{res, unknown, record}`; it writes the `where:'remote'` start and end records
   of `logs/suite-runs.jsonl`. Built in engine.js; no routing policy yet. In
   SCANNED_MODULES.
+- **suite-shots.js** — the source side of a hand run's returned screenshots.
+  `confineShots(dir, roots)` keeps the destination inside the measured tree or
+  the Clodex projects directory with no symlink ancestor; `fetchShots({shots,
+  dir, read, roots})` reads each manifest row in chunks, checks name, caps,
+  bytes and sha256, and publishes without overwrite; `shotsLine` is the digest
+  clause. Called by suite-client.js `createChannelHost`. In SCANNED_MODULES.
 - **suite-desk.js** — the lead's in-memory queue of suite calls for runners
   that dial in (docs/peering.md §2e). `createSuiteDesk({now, timers, notify,
   limits, presenceMs})` returns `conn(origin)` (`suiteAsk` / `suitePut`, the
