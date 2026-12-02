@@ -412,15 +412,28 @@ after the headers, which Node reports with no request `error`) fails the
 request at once with `ERESPONSECUT` (`response cut short`); a reset still
 reports `ECONNRESET` and an oversized body `response too large`, each once.
 
-One case is retried: a GET through `_request` on the request or suite pool
-that fails with `ECONNRESET` or `EPIPE` (`socket hang up` included) on a
+The request and suite pools close a socket that sits free for
+`IDLE_SOCKET_MS` (4000 ms), below the 6000 ms after which a Node server closes
+an idle keep-alive socket, so the client normally closes first; the retry
+below is the backstop for a socket the peer closed anyway (an event loop
+blocked past both, a tunnel passing the close late).
+
+One case is retried: a GET, or a request sent with `_request`'s `retrySafe`
+flag, through `_request` on the request or suite pool that fails with `ECONNRESET` or `EPIPE` (`socket hang up` included) on a
 `reused=true` socket before any response header arrived. It is sent once more
 through `_retryAgent` (`keepAlive: false`), so on a new connection; the caller
 sees only that second attempt, which gets its own timeout, so the call may take
 up to twice the request timeout. The first failure logs with the suffix
 `, retrying on a new connection` (still subject to the 10 s limit); a retry that
 succeeds logs nothing more, and one that fails logs the normal line whatever the
-limit. A non-GET, a fresh socket, a timeout, a failure after the headers (a cut
+limit. Two POSTs set `retrySafe`: `POST /api/peer/roster` (the handler
+replaces the sender's via table, so a repeat is harmless) and `POST /api/dm`
+when the dm carries a `ref` and the peer's hello version is 5.126.0 or later
+(`DM_REF_DEDUP_SINCE`, the first receiver that de-duplicates on `ref`); a dm
+with no ref (a relay leg) or to an older or unknown version is not resent. A
+`duplicate: true` answer to the resent dm is the first attempt's result: it is
+returned without `duplicate` and raises no "already had ref" notice. Any other
+non-GET, a fresh socket, a timeout, a failure after the headers (a cut
 response included), and a
 second failure are not retried, and a failed hello still marks the peer offline.
 
