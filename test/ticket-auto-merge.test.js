@@ -5035,6 +5035,7 @@ test('t2530: an ACCEPT under a host hold does not merge, reads queued, and merge
   hold.onWaitEvent({ phase: 'dropped' });
   await f.m._mergeChain;
   f.m._releaseHostHold('dropped');
+  f.m._resumeHostHeldMerges();
   await f.m._mergeChain;
 
   assert.deepStrictEqual(calls, ['t1', 't1'], 'one held pass, then one start at release');
