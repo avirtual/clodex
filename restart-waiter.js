@@ -105,6 +105,10 @@ function restartWaitLogLine(ev) {
   return `restart wait ended: ${ev.phase}`;
 }
 
+function isMergeHold(run) {
+  return /auto-merge/.test(String(run));
+}
+
 function currentBlockers({ sessions, teamOf, runs, jobs, typing }) {
   const out = [];
   const team = (s) => { if (!teamOf) return null; try { return teamOf(s) || null; } catch { return null; } };
@@ -117,7 +121,7 @@ function currentBlockers({ sessions, teamOf, runs, jobs, typing }) {
   }
   for (const r of runs) {
     const text = String(r);
-    const merge = /auto-merge/.test(text) ? /^ticket (\S+)[\s\S]*?(?:\(team ([^)]+)\))?$/.exec(text) : null;
+    const merge = isMergeHold(text) ?/^ticket (\S+)[\s\S]*?(?:\(team ([^)]+)\))?$/.exec(text) : null;
     if (merge) {
       out.push({ key: `merge:${merge[1]}`, type: 'merge', name: label(merge[1]), team: merge[2] || null });
       continue;
@@ -347,7 +351,7 @@ function createIdleWaiter({
       const capJobs = liveSuiteJobs();
       const sessionsBusy = classifyRestart(capSessions).busy > 0 || held.length > 0 || capTyping;
       track(t, currentBlockers({
-        sessions: capSessions, teamOf, runs: t - armedAt >= runCapMs ? [] : held, jobs: capJobs, typing: capTyping,
+        sessions: capSessions, teamOf, runs: t - armedAt >= runCapMs ? held.filter(isMergeHold) : held, jobs: capJobs, typing: capTyping,
       }));
       const wait = { blockers: snapshot('dropped').blockers, at: t, waitedMs: t - armedAt };
       try { notify(asked, { suiteJobs: capJobs, sessionsBusy }, wait); } catch {}
@@ -362,17 +366,19 @@ function createIdleWaiter({
     const suiteHold = jobs.length > 0;
     let runs = [];
     try { runs = inFlightRuns() || []; } catch { runs = []; }
-    const runsPastCap = runs.length > 0 && t - armedAt >= runCapMs;
-    const runsHold = runs.length > 0 && !runsPastCap;
+    const execRuns = runs.filter((r) => !isMergeHold(r));
+    const runsPastCap = execRuns.length > 0 && t - armedAt >= runCapMs;
+    const holding = runsPastCap ? runs.filter(isMergeHold) : runs;
+    const runsHold = holding.length > 0;
     if (runsHold) {
-      const key = runs.join(', ');
+      const key = holding.join(', ');
       if (key !== heldOnRuns) {
         heldOnRuns = key;
         if (log) { try { log.info('app', `restart waiting on in-flight exec runs: ${key}`); } catch {} }
       }
     }
     const typing = t - lastInputAt() < operatorQuietMs;
-    track(t, currentBlockers({ sessions, teamOf, runs: runsHold ? runs : [], jobs, typing }));
+    track(t, currentBlockers({ sessions, teamOf, runs: holding, jobs, typing }));
     if (busy > 0 || runsHold || suiteHold || typing) {
       quietSince = null; // any busy sample resets the sustained window
     } else {
@@ -386,7 +392,7 @@ function createIdleWaiter({
         emit('fired');
         requests = [];
         if (runsPastCap && log) {
-          try { log.warn('app', `restart proceeding past the ${Math.round(runCapMs / 60_000)}m exec-run ceiling — abandoning: ${runs.join(', ')}`); } catch {}
+          try { log.warn('app', `restart proceeding past the ${Math.round(runCapMs / 60_000)}m exec-run ceiling — abandoning: ${execRuns.join(', ')}`); } catch {}
         }
         restart();
         return;

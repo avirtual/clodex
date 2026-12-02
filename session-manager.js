@@ -8002,6 +8002,7 @@ function createSessionManager(deps) {
         seen.add(team.file);
         try { this._startCapParked(team, this.sessions.get(team.lead)); } catch (e) { log.error('ticket', `held tickets of ${team.name} not started at release: ${e.message}`); }
       }
+      try { this._resumeHostHeldMerges(); } catch (e) { log.error('ticket', `held auto-merges not started at release: ${e.message}`); }
     }
 
     // Advice differs by why: a cancelled restart must not tell the seat to ask again, or the operator's

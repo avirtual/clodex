@@ -4996,3 +4996,95 @@ test('t2379: the post-merge run writes postMerge and leaves a box-decided verify
     runner: null, jobId: null, definitionHash: null, image: null, fallback: null, fallbackCode: null, fallbackClass: null,
   });
 });
+
+function hostHoldFor(f) {
+  const { createHostHold } = require('../host-hold');
+  const settings = {};
+  const hold = createHostHold({
+    now: () => Date.now(), setTimer: () => null, clearTimer: () => {},
+    getUiSettings: () => ({ get: () => ({ ...settings }), set: (p) => Object.assign(settings, p) }),
+    onRelease: (reason) => f.m._releaseHostHold(reason),
+  });
+  f.deps.hostHold = hold;
+  return hold;
+}
+
+function countMerges(f) {
+  const calls = [];
+  const orig = f.m._autoMergeTicket;
+  f.m._autoMergeTicket = function (...a) { calls.push(a[1]); return orig.apply(this, a); };
+  return calls;
+}
+
+test('t2530: an ACCEPT under a host hold does not merge, reads queued, and merges once when the hold ends', async () => {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkMerge({ repo });
+  const hold = hostHoldFor(f);
+  hold.onWaitEvent({ phase: 'armed', requesters: ['lead'] });
+  assert.strictEqual(hold.active(), true, 'ENTER: the hold is engaged');
+  const before = f.masterHead();
+  const calls = countMerges(f);
+
+  await f.m._queueAutoMerge(f.team, 't1', LANDED, ACCEPT);
+
+  assert.strictEqual(f.masterHead(), before, 'no merge commit while the restart waits');
+  assert.strictEqual(f.one().mergeWaiting, 'queued');
+  assert.deepStrictEqual(f.landed(), []);
+
+  hold.onWaitEvent({ phase: 'dropped' });
+  await f.m._mergeChain;
+  f.m._releaseHostHold('dropped');
+  await f.m._mergeChain;
+
+  assert.deepStrictEqual(calls, ['t1', 't1'], 'one held pass, then one start at release');
+  assert.match(f.masterLog(), /Merge t1:/);
+  assert.strictEqual(f.landed().length, 1);
+  assert.ok(!('mergeWaiting' in f.one()));
+});
+
+test('t2530: a merge held by the host hold is requeued by the boot path after the relaunch', async () => {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkMerge({ repo, ticketOver: { verdict: 'ACCEPT', mustFix: null, reviewRound: 1, loopStep: undefined }, bootTeams: true });
+  const hold = hostHoldFor(f);
+  hold.onWaitEvent({ phase: 'armed', requesters: ['lead'] });
+  const before = f.masterHead();
+
+  await f.m._queueAutoMerge(f.team, 't1', LANDED, ACCEPT);
+  assert.strictEqual(f.one().mergeWaiting, 'queued', 'ENTER: the row is left queued');
+  assert.strictEqual(f.masterHead(), before);
+
+  f.deps.hostHold = null;
+  f.m._mergeHostHeld = new Map();
+  f.m._mergeRetryNow = () => 5_000_000;
+  const calls = spyQueue(f);
+  await bootLoop(f);
+
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].ticketId, 't1');
+  assert.deepStrictEqual(calls[0].retry, { attempt: 0, since: 5_000_000 });
+  assert.deepStrictEqual(f.esc(), []);
+});
+
+test('t2530: a merge already merging when the host hold begins runs to its end', async () => {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkMerge({ repo });
+  const hold = hostHoldFor(f);
+  const orig = f.m._runTicketSuite;
+  let stampAtHold = null;
+  f.m._runTicketSuite = function (...a) {
+    stampAtHold = f.one().mergeWaiting;
+    hold.onWaitEvent({ phase: 'armed', requesters: ['lead'] });
+    return orig.apply(this, a);
+  };
+
+  await f.m._queueAutoMerge(f.team, 't1', LANDED, ACCEPT);
+
+  assert.strictEqual(stampAtHold, 'merging', 'ENTER: the hold began mid-merge');
+  assert.strictEqual(hold.active(), true);
+  assert.match(f.masterLog(), /Merge t1:/);
+  assert.strictEqual(f.landed().length, 1);
+  assert.ok(!('mergeWaiting' in f.one()));
+});

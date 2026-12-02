@@ -906,3 +906,54 @@ test('t2492: a second requester joining an armed wait broadcasts the new request
   waiter.arm({ requester: 'lead-2' });
   assert.deepStrictEqual(evs, [['armed', ['lead-1']], ['waiting', ['lead-1', 'lead-2']]]);
 });
+
+const LATE_MERGE = 'ticket t2261 auto-merge and its post-merge suite (team avh)';
+
+test('t2530: a merge that begins 30 minutes into a held wait holds the restart until it ends, and the blockers name it', () => {
+  let runs = [];
+  const logs = { info: [], warn: [] };
+  const log = { info: (_t, m) => logs.info.push(m), warn: (_t, m) => logs.warn.push(m) };
+  const { waiter, clock, events, setSessions } = freshWaiter(1_000_000, {
+    inFlightRuns: () => runs, held: () => true, teamOf: (s) => s.team, log,
+  });
+  setSessions(BUSY);
+  waiter.arm();
+  clock.advance(30 * 60_000);
+  runs = [LATE_MERGE];
+  clock.advance(60_000);
+  setSessions(IDLE);
+  clock.advance(6 * 60_000);
+  assert.deepStrictEqual(events, [], 'every seat idle since 31m, the merge begun at 30m still holds at 37m');
+  assert.deepStrictEqual(waiter.state().blockers.map(({ type, name, team }) => ({ type, name, team })),
+    [{ type: 'merge', name: 't2261', team: 'avh' }]);
+  assert.ok(logs.info.includes(`restart waiting on in-flight exec runs: ${LATE_MERGE}`), logs.info.join('\n'));
+  clock.advance(7 * 60_000);
+  assert.deepStrictEqual(events, [], 'still held at 44m');
+  runs = [];
+  clock.advance(12_000);
+  assert.deepStrictEqual(events, ['restart']);
+  assert.deepStrictEqual(logs.warn, [], 'nothing was abandoned');
+});
+
+test('t2530: without a host hold a merge still in flight at 30 minutes drops the restart, and the notice names the merge', () => {
+  const { waiter, clock, events, seen, setSessions } = blockerWaiter({ inFlightRuns: () => [LATE_MERGE] });
+  setSessions(IDLE);
+  waiter.arm();
+  clock.advance(30 * 60_000);
+  assert.deepStrictEqual(events, [], 'no restart was forced');
+  assert.deepStrictEqual(seen, [
+    'Sessions stayed busy — the pending restart was dropped after 30m. Still busy: merge t2261 (30m). Try again when work settles.',
+  ]);
+});
+
+test('t2530: an exec run and a merge at 12 minutes: the merge holds, and the warn names only the exec run', () => {
+  const { waiter, clock, events, logs, setRuns } = runGatedWaiter();
+  setRuns(['hand-1 run #3 (clodex-run-tests)', 'ticket t7 auto-merge and its post-merge suite (team clodex)']);
+  waiter.arm();
+  clock.advance(12 * 60_000);
+  assert.deepStrictEqual(events, [], 'the merge holds past the exec-run ceiling');
+  setRuns(['hand-1 run #3 (clodex-run-tests)']);
+  clock.advance(12_000);
+  assert.deepStrictEqual(events, ['restart']);
+  assert.deepStrictEqual(logs.warn, ['restart proceeding past the 10m exec-run ceiling — abandoning: hand-1 run #3 (clodex-run-tests)']);
+});
