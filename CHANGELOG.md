@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Restart: a queued restart now waits for a ticket merge and its post-merge suite to finish however late they began, and no new merge starts while a restart is waiting; before, a merge that began more than 10 minutes into the wait was cut and left on the trunk unverified.
+
 ## 5.226.0 — 2026-12-01
 
 - Test runner pools: when several runners are equally available, a job goes to the one this node sent a job to least recently, instead of always to the first one listed; a pick's record shows when each runner was last chosen.
