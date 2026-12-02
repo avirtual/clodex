@@ -177,6 +177,7 @@ test('fetch: three files across several chunks land with the manifest bytes and 
 test('fetch: a directory under the Clodex projects directory is accepted and written', async () => {
   const files = [{ name: 'a.png', buf: bytesOf(5, 9) }];
   const f = rig({ runnerOpts: { files } });
+  fs.mkdirSync(path.join(f.home, 'projects'));
   const out = path.join(f.home, 'projects', 'x-12345678', 'tasks', 't1', 'shots');
   f.host.onMessage(ask(f.dir, { shots: out }));
   const m = await f.done;
