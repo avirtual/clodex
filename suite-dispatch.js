@@ -16,6 +16,7 @@ const SUITE_VERBS = Object.freeze([
   { verb: 'putPack', method: 'PUT', path: ['jobs', ':id', 'pack'], body: 'raw', max: IMPORT_CHUNK_MAX },
   { verb: 'commit', method: 'POST', path: ['jobs', ':id', 'commit'], body: 'json', max: SUITE_COMMIT_MAX },
   { verb: 'output', method: 'GET', path: ['jobs', ':id', 'output'], body: 'none' },
+  { verb: 'shot', method: 'GET', path: ['jobs', ':id', 'shots'], body: 'none' },
 ].map((row) => Object.freeze({ ...row, path: Object.freeze(row.path) })));
 
 const fail = (status, error) => ({ answer: { status, body: { ok: false, error } } });
@@ -23,6 +24,10 @@ const NOT_FOUND = () => fail(404, 'not found');
 
 function decodeSeg(s) {
   try { return decodeURIComponent(s); } catch { return null; }
+}
+
+function intOf(v) {
+  return v != null && /^\d{1,15}$/.test(v) ? Number(v) : NaN;
 }
 
 function parseJsonObject(text) {
@@ -100,6 +105,12 @@ function invoke(runner, route, msg, bytes, origin) {
       const opts = { stream: query.get('stream') || 'stdout', offset: Number(query.get('offset')) || 0 };
       if (query.get('length') != null) opts.length = Number(query.get('length')) || 0;
       return runner.output(id, opts);
+    }
+    case 'shot': {
+      const opts = { i: intOf(query.get('i')) };
+      if (query.get('offset') != null) opts.offset = intOf(query.get('offset'));
+      if (query.get('length') != null) opts.length = intOf(query.get('length'));
+      return runner.shot(id, opts);
     }
     default: return null;
   }

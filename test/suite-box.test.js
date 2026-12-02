@@ -579,3 +579,12 @@ test('t2483: the adapter spawns with the list recorded on the job, not its own',
   const before = (a) => a.slice(a.indexOf('SHELL=/bin/sh') + 1, a.indexOf(IMAGE));
   assert.deepStrictEqual(seen.map(before), [GPU_ARGS, []]);
 });
+
+test('t2539: runArgv for a shots job adds exactly one read-write mount of the job shots dir at /job/shots', () => {
+  const base = { image: IMAGE, runnerKey: RUNNER_KEY, n: 2, uid: 501, gid: 20, jobDir: '/w/jobs/abcd1234', argv: ['node'], env: { FOO: 'bar' } };
+  const plain = runArgv({ ...base, job: { id: 'j-1', identity: { arch: 'x64' } } });
+  const shots = runArgv({ ...base, job: { id: 'j-1', identity: { arch: 'x64' }, shots: true } });
+  const at = plain.indexOf('type=bind,src=/w/jobs/abcd1234/tree,dst=/job/tree');
+  assert.ok(at > 0, 'ENTER: the plain line mounts the tree');
+  assert.deepStrictEqual(shots, [...plain.slice(0, at + 1), '--mount', 'type=bind,src=/w/jobs/abcd1234/shots,dst=/job/shots', ...plain.slice(at + 1)]);
+});
