@@ -5034,9 +5034,6 @@ test('t2530: an ACCEPT under a host hold does not merge, reads queued, and merge
 
   hold.onWaitEvent({ phase: 'dropped' });
   await f.m._mergeChain;
-  f.m._releaseHostHold('dropped');
-  f.m._resumeHostHeldMerges();
-  await f.m._mergeChain;
 
   assert.deepStrictEqual(calls, ['t1', 't1'], 'one held pass, then one start at release');
   assert.match(f.masterLog(), /Merge t1:/);
@@ -5088,4 +5085,28 @@ test('t2530: a merge already merging when the host hold begins runs to its end',
   assert.match(f.masterLog(), /Merge t1:/);
   assert.strictEqual(f.landed().length, 1);
   assert.ok(!('mergeWaiting' in f.one()));
+});
+
+test('t2530: _resumeHostHeldMerges restarts a held lock-retry\'s budget, so a busy lock at release defers instead of failing', async () => {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkMerge({ repo });
+  const hold = hostHoldFor(f);
+  const r = captureRetries(f);
+  f.m._mergeRetryNow = () => 5_000_000;
+  hold.onWaitEvent({ phase: 'armed', requesters: ['lead'] });
+
+  await f.m._queueAutoMerge(f.team, 't1', LANDED, ACCEPT, { attempt: 5, since: 0, firstSince: 0 });
+  assert.strictEqual(f.one().mergeWaiting, 'queued', 'ENTER: the retrying merge was held');
+  assert.strictEqual(r.scheduled.length, 0);
+
+  plantLock(repo);
+  hold.onWaitEvent({ phase: 'dropped' });
+  await f.m._mergeChain;
+
+  assert.strictEqual(r.scheduled.length, 1, 'the busy lock deferred the merge again');
+  assert.ok(!('mergeError' in f.one()), `no MERGE FAILED: ${f.one().mergeError}`);
+  assert.strictEqual(f.one().mergeWaiting, 'suite-in-flight');
+  assert.deepStrictEqual(f.esc(), []);
+  clearLock(repo);
 });

@@ -1841,7 +1841,7 @@ function createTicketMethods(deps, shared) {
       this._mergeHostHeld = new Map();
       for (const h of held) {
         log.info('ticket', `restart hold ended: starting the held auto-merge for ${h.ticketId} (${h.team.name})`);
-        this._queueAutoMerge(h.team, h.ticketId, h.landedOn, h.verdictText, h.retry);
+        this._queueAutoMerge(h.team, h.ticketId, h.landedOn, h.verdictText, h.retry ? { attempt: 0, since: this._mergeRetryNow() } : h.retry);
       }
     },
 
