@@ -11,7 +11,7 @@ const { resolveFs } = require('./resolve-fs');
 const { boxFingerprint } = require('./team-box');
 const { customName, BOX_ARGS_FAILED } = require('./box-args');
 const { restamp } = require('./suite-box');
-const { collectShots, readShot, SHOT_CHUNK_MAX, SHOT_LIMITS } = require('./suite-shots');
+const { collectShots, readShot, SHOT_CHUNK_MAX, SHOT_LIMITS } = require('./suite-shots-store');
 
 const fs = resolveFs();
 

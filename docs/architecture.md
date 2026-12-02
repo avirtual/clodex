@@ -431,7 +431,7 @@ bundle), whose packaged form is the Docker image under
   `{status, body}` the HTTP route sends, 404 for anything off the table.
   `remote.js` `_handleSuite` only reads the request and writes that answer. In
   SCANNED_MODULES.
-- **suite-shots.js** — a shots job's image files: `collectShots({src, dest,
+- **suite-shots-store.js** — a shots job's image files: `collectShots({src, dest,
   limits})` copies the accepted top-level png/jpeg files of the job's `shots`
   dir into `<root>/suite-runner/jobs/<id>/shots/<index>` and returns the
   manifest `{state, files, dropped}`; `readShot` reads one chunk for the
