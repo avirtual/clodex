@@ -267,11 +267,13 @@ test('a restarted runner recovers each state as the table says', async (t) => {
     const job = { ...f.body(row.id), state: row.state, reason: null, exit: null, seq: i + 1, queuedAt: 1, startedAt: null, endedAt: Date.now(), out: { stdoutBytes: 0, stderrBytes: 0, truncated: false } };
     fs.writeFileSync(path.join(store, row.id, 'job.json'), JSON.stringify(job));
   });
+  fs.writeFileSync(path.join(store, 'r-done', 'stdout'), 'TOTALS: 3 pass, 1 fail, 4 tests\n');
   const runner = f.make();
   t.after(() => runner.close());
   const got = (await runner.poll(rows.map((r) => r.id))).jobs.map((j) => [j.id, j.state, j.reason]);
   assert.deepStrictEqual(got, rows.map((r) => [r.id, ...r.want]));
   assert.strictEqual(fs.existsSync(path.join(store, 'r-await')), false);
+  assert.deepStrictEqual(await runner.output('r-done'), { ok: true, total: 32, offset: 0, text: 'TOTALS: 3 pass, 1 fail, 4 tests\n' });
 });
 
 test('cancelling a queued job reaps and kills nothing while another job runs', async (t) => {

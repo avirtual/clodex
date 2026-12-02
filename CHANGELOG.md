@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Test runners: when a runner host restarts, the node that sent a job now asks the restarted runner for that job's result before sending it again; before, a job that had already finished was run a second time and its first result discarded.
+
 ## 5.227.0 — 2026-12-02
 
 - Restart: a queued restart now waits for a ticket merge and its post-merge suite to finish however late they began, and no new merge starts while a restart is waiting; before, a merge that began more than 10 minutes into the wait was cut and left on the trunk unverified.
