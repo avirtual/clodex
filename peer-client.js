@@ -71,7 +71,7 @@ const ROUTE_CLASSES = [
   '/api/wterm-close/:id', '/api/wterm-input/:id', '/api/wterm-resize/:id',
   '/api/suite-desk/claim', '/api/suite-desk/calls/:id/reply', '/api/suite-desk/calls/:id/blob',
   '/api/suite/info', '/api/suite/jobs', '/api/suite/jobs/:id', '/api/suite/jobs/:id/pack',
-  '/api/suite/jobs/:id/commit', '/api/suite/jobs/:id/output',
+  '/api/suite/jobs/:id/commit', '/api/suite/jobs/:id/output', '/api/suite/jobs/:id/shots',
 ].map((cls) => ({ cls, re: new RegExp(`^${cls.replace(/:id/g, '[^/]+').replace(/\*$/, '.+')}$`) }));
 
 function routeClass(path) {

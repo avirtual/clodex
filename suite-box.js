@@ -147,6 +147,7 @@ function runArgv({ image, runnerKey, n, uid, gid, jobDir, job, argv, env, shares
     '--network', 'bridge', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
     '--pids-limit', '4096', '--shm-size', '1g',
     '--mount', `type=bind,src=${path.join(jobDir, 'tree')},dst=/job/tree`,
+    ...(job.shots === true ? ['--mount', `type=bind,src=${path.join(jobDir, 'shots')},dst=/job/shots`] : []),
     ...shareMounts,
     ...mounts,
     ...envArgs,

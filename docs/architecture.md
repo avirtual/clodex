@@ -412,8 +412,8 @@ bundle), whose packaged form is the Docker image under
 - **suite-runner.js** — runner-mode engine for remote suite jobs, plain methods
   served through `suite-dispatch.js` under `/api/suite/*` when remote-wiring builds it (`CLODEX_SUITE_RUNNER=1`). `createSuiteRunner({root, work, isolation,
   limits, spawn, now, log, timers, onActivity})` returns `info`, `activity`, `submit`, `putPack`,
-  `commit`, `poll`, `output`, `cancel`, plus `tick`/`start`/`close`. Job records
-  and outputs live under `<root>/suite-runner/jobs/<id>/` (never `run/`);
+  `commit`, `poll`, `output`, `shot`, `cancel`, plus `tick`/`start`/`close`. Job records
+  and outputs (and a shots job's `shots/`) live under `<root>/suite-runner/jobs/<id>/` (never `run/`);
   mirrors, deps cache entries and job trees under `<work>`. One slot, queue
   order post-merge → verify → hand, FIFO within a kind; a job not polled for
   the lease is cancelled; restart turns setup/running into `runner-restart`.
@@ -431,6 +431,11 @@ bundle), whose packaged form is the Docker image under
   `{status, body}` the HTTP route sends, 404 for anything off the table.
   `remote.js` `_handleSuite` only reads the request and writes that answer. In
   SCANNED_MODULES.
+- **suite-shots-store.js** — a shots job's image files: `collectShots({src, dest,
+  limits})` copies the accepted top-level png/jpeg files of the job's `shots`
+  dir into `<root>/suite-runner/jobs/<id>/shots/<index>` and returns the
+  manifest `{state, files, dropped}`; `readShot` reads one chunk for the
+  `shot` verb. In SCANNED_MODULES.
 - **suite-client.js** — the lead's side of a remote suite job.
   `createSuiteClient({getPeerManager, ledgerFile, log, now, sleep, randomUUID,
   snapshot})` returns `reachable(peer)`, `run({peer, tree, kind, scope, …})`

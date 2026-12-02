@@ -11,6 +11,7 @@ const { resolveFs } = require('./resolve-fs');
 const { boxFingerprint } = require('./team-box');
 const { customName, BOX_ARGS_FAILED } = require('./box-args');
 const { restamp } = require('./suite-box');
+const { collectShots, readShot, SHOT_CHUNK_MAX, SHOT_LIMITS } = require('./suite-shots-store');
 
 const fs = resolveFs();
 
@@ -66,6 +67,10 @@ const DEFAULT_LIMITS = {
   cacheMaxBytes: 10 * 1024 ** 3,
   cacheIdleMs: 14 * DAY,
   tickMs: 15 * 1000,
+  shotFileMax: SHOT_LIMITS.fileMax,
+  shotCountMax: SHOT_LIMITS.countMax,
+  shotJobMax: SHOT_LIMITS.jobMax,
+  shotStoreMax: 1024 ** 3,
 };
 
 const DEFAULT_TIMERS = { setTimeout, clearTimeout, setInterval, clearInterval };
@@ -428,6 +433,7 @@ function validateSubmit(b, limits) {
   if (b.isolation != null && b.isolation !== 'container') return 'bad isolation';
   if (b.exclusive !== undefined && typeof b.exclusive !== 'boolean') return 'bad exclusive';
   if (b.shadow !== undefined && typeof b.shadow !== 'boolean') return 'bad shadow';
+  if (b.shots !== undefined && (typeof b.shots !== 'boolean' || (b.shots && !(Array.isArray(b.files) && b.files.length)))) return 'bad shots';
   if (b.box != null) {
     const x = b.box;
     if (typeof x !== 'object' || Array.isArray(x) || b.isolation !== 'container') return 'bad box';
@@ -638,7 +644,33 @@ function createSuiteRunner({
       id: job.id, attempt: job.attempt, state: job.state, position: positionOf(job), reason: job.reason,
       exit: job.exit, treeHash: job.treeHash, queueMs, setupMs: job.setupMs, runMs: job.runMs,
       env: job.identity || null, out: job.out, record: job.record || null, ...exclusiveOf(job),
+      ...(job.state === 'done' && job.shotSet ? { shots: shotView(job.shotSet) } : {}),
     };
+  }
+
+  function shotView({ state: at, files, dropped }) {
+    return { state: at, files: files.map(({ name, bytes, sha256 }) => ({ name, bytes, sha256 })), dropped: dropped.map(({ name, reason }) => ({ name, reason })) };
+  }
+
+  function expireShots(keep) {
+    const held = [...jobs.values()].filter((j) => j.shotSet && j.shotSet.state === 'ready');
+    let total = held.reduce((n, j) => n + j.shotSet.files.reduce((m, f) => m + f.bytes, 0), 0);
+    const oldest = held.filter((j) => j !== keep && j.state === 'done').sort((a, b) => a.endedAt - b.endedAt);
+    for (const job of oldest) {
+      if (total <= lim.shotStoreMax) return;
+      total -= job.shotSet.files.reduce((m, f) => m + f.bytes, 0);
+      forceRemove(path.join(jobStore(job.id), 'shots'));
+      job.shotSet.state = 'expired';
+      save(job);
+    }
+  }
+
+  function keepShots(job, jobDir) {
+    job.shotSet = collectShots({
+      src: path.join(jobDir, 'shots'), dest: path.join(jobStore(job.id), 'shots'),
+      limits: { fileMax: lim.shotFileMax, countMax: lim.shotCountMax, jobMax: lim.shotJobMax },
+    });
+    expireShots(job);
   }
 
   function touchCache(rel) {
@@ -980,6 +1012,7 @@ function createSuiteRunner({
     job.reason = reason;
     job.exit = exit;
     job.endedAt = endedAt;
+    if (job.shots === true && !job.shotSet) job.shotSet = { state: 'ready', files: [], dropped: [] };
     const result = reason == null ? resultOf(tailTotals(outFile(job.id, 'stdout')), exit) : { outcome: 'unknown', pass: null, fail: null, tests: null };
     job.record = {
       id: job.id, jobId: job.id, attempt: job.attempt, kind: job.kind, scope: job.scope || null,
@@ -1158,7 +1191,13 @@ function createSuiteRunner({
     const env = { ...(job.env || {}) };
     for (const k of FLAG_KEYS) if (job.flags && typeof job.flags[k] === 'string') env[k] = job.flags[k];
     const iso = isoOf(job);
-    if (iso.env) return Object.assign(env, iso.env(jobDir));
+    if (iso.env) Object.assign(env, iso.env(jobDir));
+    else nativeEnv(env, jobDir);
+    if (job.shots === true) env.CLODEX_SUITE_SHOTS = isBox(job) ? '/job/shots' : path.join(jobDir, 'shots');
+    return env;
+  }
+
+  function nativeEnv(env, jobDir) {
     Object.assign(env, {
       PATH: jobPath(platform, arch),
       HOME: path.join(jobDir, 'home'),
@@ -1216,7 +1255,7 @@ function createSuiteRunner({
         timers.clearTimeout(timer);
         closeFds();
         running.delete(job.id);
-        resolve({ code, signal, error, timedOut: state.timedOut, stopped: state.stopped, killing: state.killing });
+        resolve({ code, signal, error, timedOut: state.timedOut, stopped: state.stopped, killing: state.killing, child });
       };
       child.on('error', (e) => done(null, null, e.message));
       child.on('close', (code, signal) => done(code, signal));
@@ -1232,7 +1271,7 @@ function createSuiteRunner({
     const tree = path.join(jobDir, 'tree');
     const mirror = snapshot.mirrorPath(work, job.repoKey);
     forceRemove(jobDir);
-    for (const d of ['home', 'tmp']) fs.mkdirSync(path.join(jobDir, d), { recursive: true });
+    for (const d of ['home', 'tmp', ...(job.shots === true ? ['shots'] : [])]) fs.mkdirSync(path.join(jobDir, d), { recursive: true });
     if (boxHashOf(job)) touchCache(boxKey(boxHashOf(job)));
     if (job.build) {
       let built;
@@ -1314,7 +1353,20 @@ function createSuiteRunner({
     if (boxed && r.spawnFailed && !job.stop) return finish(job, { reason: 'setup-failed', exit: null });
     if (boxed && !job.stop && !r.timedOut && boxNeverStarted(job, r)) return boxArgsFailed(job, r);
     const reason = job.stop || (r.timedOut ? 'timeout' : null) || (boxed && (r.code === 125 || r.error) ? 'box-failed' : null);
-    return finish(job, { reason, exit: { code: r.code, signal: r.signal || null } }, r.killing);
+    if (reason == null && job.shots === true && !r.error && !r.killing) await shotsAfter(job, jobDir, isolation, r.child);
+    return finish(job, { reason: job.stop || reason, exit: { code: r.code, signal: r.signal || null } }, r.killing);
+  }
+
+  async function shotsAfter(job, jobDir, iso, child) {
+    if (!isBox(job)) {
+      if (iso.mode !== 'none') return;
+      await iso.kill(child, jobDir);
+    }
+    if (job.stop) return;
+    try { keepShots(job, jobDir); } catch (e) {
+      job.shotSet = null;
+      fs.appendFileSync(outFile(job.id, 'stderr'), `suite-runner: collecting shots failed: ${e.message}\n`);
+    }
   }
 
   function retain() {
@@ -1573,6 +1625,7 @@ function createSuiteRunner({
     } else {
       stamp = await ensureIdentity();
       if (isoState.mode === 'unavailable') return fail(503, `isolation unavailable: ${isoState.why}`);
+      if (body.shots === true && isoState.mode !== 'none') return fail(409, `shots need container isolation on a ${isoState.mode}-isolation runner`, { code: 'shots-unsupported' });
     }
     const waiting = [...jobs.values()].filter((j) => j.state === 'awaiting-pack' || j.state === 'queued' || j.state === 'build').length;
     if (waiting >= lim.queueMax) return fail(429, 'queue full');
@@ -1626,6 +1679,7 @@ function createSuiteRunner({
       ...(ownCustom ? { custom: ownCustom } : {}),
       ...(body.exclusive === true ? { exclusive: true } : {}),
       ...(body.shadow === true ? { shadow: true } : {}),
+      ...(body.shots === true ? { shots: true } : {}),
     };
   }
 
@@ -1710,6 +1764,23 @@ function createSuiteRunner({
     const s = readSlice(id, stream, offset, length, false);
     if (!s) return { ok: true, total: 0, offset: 0, text: '' };
     return { ok: true, total: s.total, offset: s.offset, text: s.text };
+  }
+
+  async function shot(id, { i, offset = 0, length = SHOT_CHUNK_MAX } = {}) {
+    const job = jobs.get(id);
+    if (!job) return fail(404, 'no such job');
+    if (job.shots !== true) return fail(400, 'job asked for no shots');
+    if (job.state !== 'done' || !job.shotSet) return fail(409, `job is ${job.state}`, { state: job.state });
+    if (job.shotSet.state === 'expired') return fail(410, 'expired');
+    const file = job.shotSet.files[i];
+    if (!Number.isInteger(i) || !file) return fail(400, 'bad index');
+    if (!Number.isInteger(offset) || offset < 0 || offset > file.bytes) return fail(400, 'bad offset');
+    const want = Number.isInteger(length) && length >= 0 ? length : SHOT_CHUNK_MAX;
+    let data;
+    try { data = readShot(path.join(jobStore(id), 'shots', String(i)), file.bytes, offset, want); } catch (e) {
+      return fail(e.code === 'ENOENT' ? 410 : 500, e.code === 'ENOENT' ? 'expired' : e.message);
+    }
+    return { ok: true, i, total: file.bytes, offset, data: data.toString('base64') };
   }
 
   function readSlice(id, stream, offset, length, tail) {
@@ -1811,7 +1882,7 @@ function createSuiteRunner({
 
   recover().then(reconcile).catch((e) => log(`suite-runner: reconcile failed: ${e.message}`)).then(() => { recovering = false; if (pumpAfterRecovery) pump(); });
 
-  return { info, activity, submit, putPack, commit, poll, output, readOutput, cancel, tick, start, close, drain, fence, busy: anyLive, activeCount: () => active.size, slotTotal: () => slotTotal, boxCustom: () => (box && typeof box.custom === 'function' ? box.custom() : null) };
+  return { info, activity, submit, putPack, commit, poll, output, shot, readOutput, cancel, tick, start, close, drain, fence, busy: anyLive, activeCount: () => active.size, slotTotal: () => slotTotal, boxCustom: () => (box && typeof box.custom === 'function' ? box.custom() : null) };
 }
 
 module.exports = {

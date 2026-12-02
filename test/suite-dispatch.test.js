@@ -18,6 +18,7 @@ function stubEngine() {
     poll: rec('poll', { ok: true, bootId: 'boot-1', jobs: [] }),
     output: rec('output', { ok: true, total: 3, offset: 1, text: 'bc' }),
     cancel: rec('cancel', { ok: true }),
+    shot: rec('shot', { ok: true, i: 1, total: 9, offset: 4, data: 'AAEC' }),
   };
   return { engine, calls };
 }
@@ -66,9 +67,11 @@ const ROWS = [
     call: ['commit', 'job-1', { bytes: 16, sha256: 'ff' }], status: 200 },
   { verb: 'output', method: 'GET', path: '/api/suite/jobs/job-1/output?stream=stderr&offset=1&length=2',
     call: ['output', 'job-1', { stream: 'stderr', offset: 1, length: 2 }], status: 200 },
+  { verb: 'shot', method: 'GET', path: '/api/suite/jobs/job-1/shots?i=1&offset=4&length=3',
+    call: ['shot', 'job-1', { i: 1, offset: 4, length: 3 }], status: 200 },
 ];
 
-test('the verb table is exactly the seven suite verbs', () => {
+test('the verb table is exactly the eight suite verbs', () => {
   assert.deepStrictEqual(SUITE_VERBS.map((r) => `${r.method} ${r.path.join('/')} ${r.body}`), [
     'GET info none',
     'GET jobs none',
@@ -77,6 +80,7 @@ test('the verb table is exactly the seven suite verbs', () => {
     'PUT jobs/:id/pack raw',
     'POST jobs/:id/commit json',
     'GET jobs/:id/output none',
+    'GET jobs/:id/shots none',
   ]);
   assert.deepStrictEqual(ROWS.map((r) => r.verb), SUITE_VERBS.map((r) => r.verb), 'one table row per verb');
 });
@@ -114,6 +118,8 @@ test('anything off the table is 404 on both transports and reaches no engine met
     { method: 'GET', path: '/api/suite/jobs/job-1/commit' },
     { method: 'POST', path: '/api/suite/jobs/job-1/output' },
     { method: 'GET', path: '/api/suite/jobs/job-1/output/more' },
+    { method: 'POST', path: '/api/suite/jobs/job-1/shots' },
+    { method: 'GET', path: '/api/suite/jobs/job-1/shots/0' },
     { method: 'GET', path: '/api/suite/nope' },
   ];
   for (const ask of off) {
@@ -147,4 +153,21 @@ test('a direct call is held to the row body kind and cap', async () => {
   assert.deepStrictEqual(await suiteDispatch(null, { method: 'GET', path: '/api/suite/info' }),
     { status: 501, body: { ok: false, error: 'this node is not a test runner' } });
   assert.deepStrictEqual(calls, [['submit', { id: 'job-1' }, { origin: null }]]);
+});
+
+test('t2539: shot passes i, offset and length as integers, and anything that is not digits as NaN', async () => {
+  const { engine, calls } = stubEngine();
+  await suiteDispatch(engine, { method: 'GET', path: '/api/suite/jobs/job-1/shots' });
+  await suiteDispatch(engine, { method: 'GET', path: '/api/suite/jobs/job-1/shots?i=abc&offset=-1&length=1.5' });
+  assert.deepStrictEqual(calls, [['shot', 'job-1', { i: NaN }], ['shot', 'job-1', { i: NaN, offset: NaN, length: NaN }]]);
+});
+
+test('t2539: the peer client logs a shots read under its own route class', () => {
+  const { PeerConnection } = require('../peer-client');
+  const logs = [];
+  const conn = new PeerConnection({ id: 'p-r', label: 'runner', url: 'http://127.0.0.1:9', token: 't', emit: () => {}, selfLabel: 'me', helloIntervalMs: 600000, log: (m) => logs.push(m), clock: () => 1 });
+  try {
+    conn._logRequestFailure('GET', '/api/suite/jobs/j-1/shots?i=0&offset=0', { code: 'ECONNRESET' }, { reused: false, idle: null, after: 0, timeout: 5000 });
+  } finally { conn.stop(); }
+  assert.deepStrictEqual(logs, ['runner: request failed: GET /api/suite/jobs/:id/shots ECONNRESET reused=false idle=- after=0 timeout=5000']);
 });

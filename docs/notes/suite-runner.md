@@ -112,3 +112,6 @@ Job-end tree removal (`reap` in `noneIsolation`, `retain`) runs here off the mai
 
 ## boxNeverStarted
 Measured on Docker 29.9.2: a daemon start error naming a missing path (`--device=/dev/<absent>`) exits 127, "permission denied" 126, other start errors 125, the same codes a started suite can return. `--rm` removes a container that never started, so nothing is left to inspect afterwards, and the box's stdout and stderr belong to the suite. Any 125 under a list counts as a start failure, since the client's own option errors (`unknown flag: …`, `invalid argument …`) exit 125 with no daemon line; for 126 and 127 the client's `docker: Error response from daemon:` line in the stderr is the only start signal the adapter has.
+
+## shotsAfter
+A native shots job under `userIsolation` is refused at `submit` (`shots-unsupported`): the helper's `prepare` chowns only `tree`, `home` and `tmp`, so the suite user cannot write `shots`, and its `kill` is the helper's `reap`, which deletes the job dir before anything could be collected.

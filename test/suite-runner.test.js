@@ -2696,3 +2696,187 @@ test('t2486: a daemon 127 at the setup exec under owner box options ends box-arg
   const done = await waitState(f.runner, 's', 'done');
   assert.deepStrictEqual([done.reason, done.exit], ['box-args-failed', { code: 127, signal: null }]);
 });
+
+const { suiteDispatch } = require('../suite-dispatch');
+const { SUITE_DESK_REPLY_MAX, SUITE_DESK_V } = require('../suite-desk');
+const PNG_HEAD = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const JPG_HEAD = Buffer.from([0xff, 0xd8, 0xff]);
+const png = (n, fill = 1) => Buffer.concat([PNG_HEAD, Buffer.alloc(n - PNG_HEAD.length, fill)]);
+const jpg = (n, fill = 2) => Buffer.concat([JPG_HEAD, Buffer.alloc(n - JPG_HEAD.length, fill)]);
+const shotStore = (f, id) => path.join(f.root, 'suite-runner', 'jobs', id, 'shots');
+const writeShots = (dir, files) => { for (const [name, bytes] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), bytes); };
+const shotsTest = (files) => (c) => { writeShots(c.opts.env.CLODEX_SUITE_SHOTS, files); c.child.stdout.write('TOTALS: 1 pass, 0 fail, 1 tests\n'); c.child.finish(0); };
+
+test('t2539: submit refuses a shots field that is not a boolean, or true without named files', async (t) => {
+  const f = await fixture(t);
+  const rows = [
+    ['shots-str', { shots: 'yes', files: ['test/a.test.js'] }, 'bad shots'],
+    ['shots-num', { shots: 1, files: ['test/a.test.js'] }, 'bad shots'],
+    ['shots-null', { shots: null, files: ['test/a.test.js'] }, 'bad shots'],
+    ['shots-empty', { shots: true, files: [] }, 'bad shots'],
+    ['shots-nofiles', { shots: true, files: undefined }, 'bad shots'],
+    ['shots-off', { shots: false, files: [] }, null],
+    ['shots-on', { shots: true, files: ['test/a.test.js'] }, null],
+  ];
+  for (const [id, extra, why] of rows) {
+    const r = await f.runner.submit(f.body(id, 'hand', extra));
+    if (why) assert.deepStrictEqual(r, { ok: false, status: 400, error: why }, id);
+    else assert.strictEqual(r.ok, true, id);
+  }
+});
+
+test('t2539: a runner under user isolation refuses a shots job, since the suite user cannot write the shots dir', async (t) => {
+  const f = await fixture(t, { wrap: (base) => ({ ...base, mode: 'user', probe: async () => ({ mode: 'user' }) }) });
+  assert.deepStrictEqual(await f.runner.submit(f.body('u-shots', 'hand', { shots: true, files: ['test/a.test.js'] })),
+    { ok: false, status: 409, error: 'shots need container isolation on a user-isolation runner', code: 'shots-unsupported' });
+  assert.strictEqual((await f.runner.submit(f.body('u-plain', 'hand', { files: ['test/a.test.js'] }))).ok, true);
+});
+
+test('t2539: a native shots job keeps top-level png and jpeg files with matching magic, after killing the process group, and names every drop', async (t) => {
+  let f = null;
+  const kills = [];
+  const outside = png(20, 9);
+  f = await fixture(t, {
+    limits: { shotFileMax: 64 },
+    kill: (pid, sig) => kills.push([pid, sig, fs.existsSync(shotStore(f, 'sh'))]),
+    onSpawn: (c) => {
+      const dir = c.opts.env.CLODEX_SUITE_SHOTS;
+      fs.writeFileSync(path.join(f.root, 'outside.png'), outside);
+      fs.symlinkSync(path.join(f.root, 'outside.png'), path.join(dir, 'link.png'));
+      fs.mkdirSync(path.join(dir, 'dir.png'));
+      writeShots(dir, { 'a.png': png(20), 'b.png': png(30), 'c.jpg': jpg(25), 'notes.txt': 'hi', 'fake.png': jpg(20), 'huge.png': png(65) });
+      c.child.stdout.write('TOTALS: 1 pass, 0 fail, 1 tests\n');
+      c.child.finish(0);
+    },
+  });
+  await f.upload(f.body('sh', 'hand', { shots: true, files: ['test/a.test.js'] }));
+  const done = await waitState(f.runner, 'sh', 'done');
+  const call = f.calls.find((c) => c.job === 'sh');
+  assert.strictEqual(call.opts.env.CLODEX_SUITE_SHOTS, path.join(jobPaths(f.work, 'sh').dir, 'shots'));
+  assert.deepStrictEqual(kills, [[-4000, 'SIGKILL', false]]);
+  assert.deepStrictEqual(done.shots, {
+    state: 'ready',
+    files: [
+      { name: 'a.png', bytes: 20, sha256: sha256(png(20)) },
+      { name: 'b.png', bytes: 30, sha256: sha256(png(30)) },
+      { name: 'c.jpg', bytes: 25, sha256: sha256(jpg(25)) },
+    ],
+    dropped: [
+      { name: 'dir.png', reason: 'not-regular' },
+      { name: 'fake.png', reason: 'type' },
+      { name: 'huge.png', reason: 'too-big' },
+      { name: 'link.png', reason: 'not-regular' },
+      { name: 'notes.txt', reason: 'name' },
+    ],
+  });
+  assert.deepStrictEqual(fs.readdirSync(shotStore(f, 'sh')).sort(), ['0', '1', '2']);
+  assert.deepStrictEqual(fs.readFileSync(path.join(shotStore(f, 'sh'), '2')), jpg(25));
+  assert.deepStrictEqual([done.reason, done.exit, done.record.outcome], [null, { code: 0, signal: null }, 'pass']);
+});
+
+test('t2539: names sort before the count and byte caps apply, and a long dropped name is cut to 100 characters', async (t) => {
+  const f = await fixture(t, {
+    limits: { shotCountMax: 3, shotJobMax: 100 },
+    onSpawn: shotsTest({ 'a.png': png(40), 'e.png': png(10), 'c.png': png(40), 'b.png': png(40), 'd.png': png(10), [`${'x'.repeat(120)}.png`]: png(10) }),
+  });
+  await f.upload(f.body('caps', 'hand', { shots: true, files: ['test/a.test.js'] }));
+  const done = await waitState(f.runner, 'caps', 'done');
+  assert.deepStrictEqual(done.shots.files.map((x) => [x.name, x.bytes]), [['a.png', 40], ['b.png', 40], ['d.png', 10]]);
+  assert.deepStrictEqual(done.shots.dropped, [
+    { name: 'c.png', reason: 'over-bytes' },
+    { name: 'e.png', reason: 'over-count' },
+    { name: 'x'.repeat(100), reason: 'name' },
+  ]);
+  assert.deepStrictEqual(fs.readdirSync(shotStore(f, 'caps')).sort(), ['0', '1', '2']);
+});
+
+test('t2539: a timed-out shots job collects nothing and answers an empty ready manifest', async (t) => {
+  let child = null;
+  let f = null;
+  f = await fixture(t, {
+    onSpawn: (c) => { child = c.child; writeShots(c.opts.env.CLODEX_SUITE_SHOTS, { 'a.png': png(20) }); },
+    kill: (pid, sig) => { f.kills.push([pid, sig]); child.finish(null, 'SIGKILL'); },
+  });
+  await f.upload(f.body('slow-shots', 'hand', { shots: true, files: ['test/a.test.js'], timeoutMs: 5000 }));
+  await waitState(f.runner, 'slow-shots', 'running');
+  const timer = f.pending.find((h) => h.ms === 5000);
+  assert.ok(timer, 'ENTER: the run armed its 5000 ms timer');
+  timer.fn();
+  const done = await waitState(f.runner, 'slow-shots', 'done');
+  assert.strictEqual(done.reason, 'timeout');
+  assert.deepStrictEqual(done.shots, { state: 'ready', files: [], dropped: [] });
+  assert.strictEqual(fs.existsSync(shotStore(f, 'slow-shots')), false);
+  assert.deepStrictEqual(await f.runner.shot('slow-shots', { i: 0 }), { ok: false, status: 400, error: 'bad index' });
+});
+
+test('t2539: past the store cap the oldest done job\'s shots expire first, keeping their manifest', async (t) => {
+  let at = 1000;
+  const f = await fixture(t, {
+    now: () => (at += 1),
+    limits: { shotStoreMax: 100 },
+    onSpawn: shotsTest({ 'a.png': png(40) }),
+  });
+  for (const id of ['old', 'mid', 'new']) {
+    await f.upload(f.body(id, 'hand', { shots: true, files: ['test/a.test.js'] }));
+    await waitState(f.runner, id, 'done');
+  }
+  const views = (await f.runner.poll(['old', 'mid', 'new'])).jobs;
+  assert.deepStrictEqual(views.map((v) => [v.id, v.shots.state, v.shots.files.length]), [['old', 'expired', 1], ['mid', 'ready', 1], ['new', 'ready', 1]]);
+  assert.deepStrictEqual(['old', 'mid', 'new'].map((id) => fs.existsSync(shotStore(f, id))), [false, true, true]);
+  assert.deepStrictEqual(await f.runner.shot('old', { i: 0 }), { ok: false, status: 410, error: 'expired' });
+});
+
+test('t2539: shot chunks clamp to 512 KiB, reassemble to the manifest sha256, fit the desk and peer reply caps, and survive a runner re-create', async (t) => {
+  const big = png(600 * 1024 + 7, 5);
+  const f = await fixture(t, { onSpawn: shotsTest({ 'big.png': big, 'small.jpg': jpg(10) }) });
+  await f.upload(f.body('chunks', 'hand', { shots: true, files: ['test/a.test.js'] }));
+  const done = await waitState(f.runner, 'chunks', 'done');
+  assert.deepStrictEqual(done.shots.files[0], { name: 'big.png', bytes: 614407, sha256: sha256(big) });
+  const ask = (runner, q) => suiteDispatch(runner, { method: 'GET', path: `/api/suite/jobs/chunks/shots?${q}` });
+  const first = await ask(f.runner, 'i=0&offset=0&length=99999999');
+  assert.strictEqual(first.status, 200);
+  assert.deepStrictEqual([first.body.i, first.body.total, first.body.offset, Buffer.from(first.body.data, 'base64').length], [0, 614407, 0, 524288]);
+  assert.ok(Buffer.byteLength(JSON.stringify(first.body)) < 1024 * 1024, 'under the peer client REPLY_MAX_BYTES');
+  assert.ok(Buffer.byteLength(JSON.stringify({ v: SUITE_DESK_V, claim: 'c'.repeat(64), status: first.status, body: first.body })) < SUITE_DESK_REPLY_MAX, 'under SUITE_DESK_REPLY_MAX');
+  f.runner.close();
+  const again = f.make();
+  t.after(() => again.close());
+  assert.deepStrictEqual((await again.poll(['chunks'])).jobs[0].shots, done.shots);
+  const parts = [];
+  for (let offset = 0; offset < 614407;) {
+    const r = await ask(again, `i=0&offset=${offset}`);
+    assert.strictEqual(r.body.ok, true);
+    const b = Buffer.from(r.body.data, 'base64');
+    parts.push(b);
+    offset += b.length;
+  }
+  assert.strictEqual(parts.length, 2);
+  assert.strictEqual(sha256(Buffer.concat(parts)), done.shots.files[0].sha256);
+  assert.deepStrictEqual(Buffer.from((await ask(again, 'i=1')).body.data, 'base64'), jpg(10));
+  assert.deepStrictEqual((await ask(again, 'i=2')), { status: 400, body: { ok: false, status: 400, error: 'bad index' } });
+  assert.deepStrictEqual((await ask(again, 'offset=0')), { status: 400, body: { ok: false, status: 400, error: 'bad index' } });
+  assert.deepStrictEqual((await ask(again, 'i=1&offset=11')), { status: 400, body: { ok: false, status: 400, error: 'bad offset' } });
+  assert.deepStrictEqual((await suiteDispatch(again, { method: 'GET', path: '/api/suite/jobs/nope/shots?i=0' })), { status: 404, body: { ok: false, status: 404, error: 'no such job' } });
+});
+
+test('t2539: a job without shots gets no shots env, no group kill and the same poll view keys', async (t) => {
+  const f = await fixture(t);
+  await f.upload(f.body('plain', 'hand', { files: ['test/a.test.js'] }));
+  const done = await waitState(f.runner, 'plain', 'done');
+  assert.deepStrictEqual(Object.keys(done), ['id', 'attempt', 'state', 'position', 'reason', 'exit', 'treeHash', 'queueMs', 'setupMs', 'runMs', 'env', 'out', 'record']);
+  assert.strictEqual('CLODEX_SUITE_SHOTS' in f.calls[0].opts.env, false);
+  assert.deepStrictEqual(f.kills, []);
+  assert.deepStrictEqual(await f.runner.shot('plain', { i: 0 }), { ok: false, status: 400, error: 'job asked for no shots' });
+});
+
+test('t2539: a box shots job sees /job/shots, and is collected from the job dir without a kill', async (t) => {
+  const fb = fakeBox();
+  const f = await fixture(t, {
+    runnerOver: { box: fb.box },
+    onSpawn: (c) => { writeShots(path.join(path.dirname(c.opts.cwd), 'shots'), { 'b.png': png(12) }); c.child.finish(0); },
+  });
+  assert.strictEqual((await f.upload(f.body('bx', 'hand', { isolation: 'container', shots: true, files: ['test/a.test.js'] }))).ok, true);
+  const done = await waitState(f.runner, 'bx', 'done');
+  assert.deepStrictEqual(done.shots, { state: 'ready', files: [{ name: 'b.png', bytes: 12, sha256: sha256(png(12)) }], dropped: [] });
+  assert.deepStrictEqual(fb.calls.filter((c) => c[0] === 'spawn' || c[0] === 'kill'), [['spawn', 'bx', 'node', { ...BOX_FIXED_ENV, CLODEX_SUITE_SHOTS: '/job/shots' }]]);
+});
