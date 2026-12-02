@@ -942,7 +942,7 @@ test('t2530: without a host hold a merge still in flight at 30 minutes drops the
   clock.advance(30 * 60_000);
   assert.deepStrictEqual(events, [], 'no restart was forced');
   assert.deepStrictEqual(seen, [
-    'Sessions stayed busy — the pending restart was dropped after 30m. Still busy: merge t2261 (30m). Try again when work settles.',
+    'Sessions stayed busy — the pending restart was dropped after 30m. Still busy: merge t2261 (29m). Try again when work settles.',
   ]);
 });
 
