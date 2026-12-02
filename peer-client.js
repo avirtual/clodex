@@ -13,6 +13,7 @@ const { peerHasShellCap, peerShellRefusal, vetWireResize } = require('./peer-she
 const { IMPORT_CHUNK_MAX } = require('./seat-import');
 const { sanitizeWireOffers, wireOffers, OFFERS_WIRE_VERSION } = require('./box-offer');
 const { SUITE_DESK_V, DESK_LIMITS } = require('./suite-desk');
+const { isNewer } = require('./update-checker');
 
 const HELLO_INTERVAL_MS = 15000;      // offline poll cadence
 const RECONNECT_MIN_MS = 1000;        // attach/events stream backoff
@@ -53,6 +54,12 @@ const CLAIM_FAIL_LOG_INTERVAL_MS = 60000;
 const REQUEST_FAIL_LOG_INTERVAL_MS = 10000;
 const FREE_AT = Symbol('freeAt');
 const STALE_SOCKET_CODES = new Set(['ECONNRESET', 'EPIPE']);
+const IDLE_SOCKET_MS = 4000;
+const DM_REF_DEDUP_SINCE = '5.126.0';
+
+function peerDedupsDmRef(version) {
+  return typeof version === 'string' && /^v?\d+\.\d+\.\d+/.test(version) && !isNewer(DM_REF_DEDUP_SINCE, version);
+}
 const cutShort = () => Object.assign(new Error('response cut short'), { code: 'ERESPONSECUT' });
 const ROUTE_CLASSES = [
   '/api/peer/hello', '/api/peer/offers', '/api/peer/roster', '/api/restart',
@@ -220,9 +227,9 @@ class PeerConnection {
 
   _buildAgents() {
     const Agent = this._secure ? https.Agent : http.Agent;
-    this._reqAgent = new Agent({ keepAlive: true, maxSockets: 8 });
+    this._reqAgent = new Agent({ keepAlive: true, maxSockets: 8, timeout: IDLE_SOCKET_MS });
     this._sseAgent = new Agent({ keepAlive: false, maxSockets: Infinity });
-    this._suiteAgent = new Agent({ keepAlive: true, maxSockets: 2 });
+    this._suiteAgent = new Agent({ keepAlive: true, maxSockets: 2, timeout: IDLE_SOCKET_MS });
     this._deskAgent = new Agent({ keepAlive: false, maxSockets: 16 });
     this._retryAgent = new Agent({ keepAlive: false, maxSockets: 8 });
     for (const agent of [this._reqAgent, this._suiteAgent, this._deskAgent]) {
@@ -1065,9 +1072,14 @@ class PeerConnection {
 // `origin` is OUR label (how the box keys its reply outbox for us); passed
 // once from selfLabel, never recomputed.
   dm({ to, from, body, urgent, ref, task }, cb) {
-    this._request('POST', '/api/dm', { to, from, origin: this._selfLabel, body, urgent: !!urgent, ...(ref ? { ref } : {}), ...(task ? { task } : {}) }, (err, resp) => {
+    const retrySafe = !!ref && peerDedupsDmRef(this.hello && this.hello.version);
+    this._request('POST', '/api/dm', { to, from, origin: this._selfLabel, body, urgent: !!urgent, ...(ref ? { ref } : {}), ...(task ? { task } : {}) }, (err, resp, _status, how) => {
+      if (!err && resp && resp.duplicate === true && how && how.retried) {
+        const { duplicate, ...first } = resp;
+        return cb(first);
+      }
       cb(err ? { ok: false, error: err.message } : resp || { ok: false, error: 'no response' });
-    });
+    }, undefined, undefined, undefined, false, retrySafe);
   }
 
   claimDms(cb) {
@@ -1111,7 +1123,8 @@ class PeerConnection {
   pushRoster(roster, cb) {
     this._request('POST', '/api/peer/roster',
       { rv: RELAY_ENVELOPE_V, via: this._selfLabel, roster: Array.isArray(roster) ? roster : [] },
-      (err, resp) => { if (cb) cb(err ? { ok: false, error: err.message } : resp || { ok: false }); });
+      (err, resp) => { if (cb) cb(err ? { ok: false, error: err.message } : resp || { ok: false }); },
+      undefined, undefined, undefined, false, true);
   }
 
   _syncOffers(offers, caps) {
@@ -1211,7 +1224,7 @@ class PeerConnection {
     this._log(`${this.label}: request failed: ${method} ${cls} ${why} reused=${reused} idle=${idle == null ? '-' : idle} after=${after} timeout=${timeout}${more}${tail}`);
   }
 
-  _request(method, path, payload, cb, timeout = REQUEST_TIMEOUT_MS, maxBytes = REPLY_MAX_BYTES, agent = this._reqAgent, second = false) {
+  _request(method, path, payload, cb, timeout = REQUEST_TIMEOUT_MS, maxBytes = REPLY_MAX_BYTES, agent = this._reqAgent, second = false, retrySafe = false) {
     let d;
     try { d = dialOptions(this.url, path); } catch (e) { return cb(e); }
     const body = payload ? JSON.stringify(payload) : null;
@@ -1240,8 +1253,9 @@ class PeerConnection {
       });
       res.on('close', () => { if (!res.complete && !tooLarge) fail(cutShort()); });
     });
-    const eligible = !second && method === 'GET' && (agent === this._reqAgent || agent === this._suiteAgent);
-    const again = eligible ? () => this._request(method, path, payload, cb, timeout, maxBytes, agent, true) : null;
+    const eligible = !second && (method === 'GET' || retrySafe === true) && (agent === this._reqAgent || agent === this._suiteAgent);
+    const retried = (err, body, status) => cb(err, body, status, { retried: true });
+    const again = eligible ? () => this._request(method, path, payload, retried, timeout, maxBytes, agent, true) : null;
     const { done, fail } = this._settleRequest(req, method, path, timeout, cb, { again, second });
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', fail);
