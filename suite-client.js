@@ -1239,15 +1239,44 @@ function consideredOf(pick, excluded = []) {
 }
 
 const STATE_TEXT = { 'ranked-lower': 'ranked lower', 'no-answer': 'no answer', probing: 'box probing', 'not-live': 'not connected', excluded: 'excluded', chosen: 'chosen' };
+const TIER_TEXT = { 1: 'building', 2: 'must build' };
+const WAIT_EXPLAIN_MAX = 2;
+
+function lowerWhy(r, best) {
+  if (!best || !r.load || !best.load) return null;
+  if (r.rank !== best.rank) return 'exclusive order';
+  if (r.tier !== best.tier) return TIER_TEXT[r.tier] ? `box not ready (${TIER_TEXT[r.tier]})` : null;
+  const l = r.load;
+  const b = best.load;
+  const open = l.free > 0;
+  const full = `full ${l.inUse}/${l.total}, queue ${l.queue}`;
+  if (open !== b.free > 0) return open ? null : full;
+  if (open && l.inUse !== b.inUse) return `busier ${l.inUse}/${l.total}`;
+  if (open && staler(r.lastChosenAt, best.lastChosenAt) > 0) return 'used more recently';
+  if (open ? l.free < b.free : l.queue > b.queue) return open ? `fewer free ${l.inUse}/${l.total}` : full;
+  return staler(r.lastChosenAt, best.lastChosenAt) > 0 ? 'used more recently' : 'equal load';
+}
+
+function stateClause(c) {
+  return `${c.member} ${STATE_TEXT[c.state] || c.state}${c.why ? ` (${c.why})` : ''}`;
+}
 
 function waitNote(record) {
   const waited = record && Number.isInteger(record.queueMs) ? record.queueMs : null;
   if (waited == null || waited <= WAIT_NOTE_MS) return null;
   const lists = [record.pick && record.pick.considered, ...(Array.isArray(record.moved) ? record.moved.map((m) => m.considered) : [])].filter(Array.isArray);
-  const other = lists.length ? lists[lists.length - 1].find((c) => c && c.member !== record.where) : null;
+  const last = lists.length ? lists[lists.length - 1].filter(Boolean) : [];
+  const other = last.find((c) => c.member !== record.where);
+  const best = last.find((c) => c.state === 'chosen');
+  const lower = last.filter((c) => c.member !== record.where && c.state === 'ranked-lower');
+  const parts = other && other.state !== 'ranked-lower' ? [stateClause(other)] : [];
+  for (const c of lower.slice(0, WAIT_EXPLAIN_MAX)) {
+    const why = lowerWhy(c, best);
+    parts.push(why ? `${stateClause(c)}: ${why}` : stateClause(c));
+  }
+  if (lower.length > WAIT_EXPLAIN_MAX) parts.push(`+${lower.length - WAIT_EXPLAIN_MAX} more`);
   const ago = waited < 120000 ? `${Math.round(waited / 1000)}s` : `${Math.round(waited / 60000)}m`;
-  const why = other ? `; ${other.member} ${STATE_TEXT[other.state] || other.state}${other.why ? ` (${other.why})` : ''}` : '';
-  return `(waited ${ago} on ${record.where}${why})`;
+  return `(waited ${ago} on ${record.where}${parts.map((p) => `; ${p}`).join('')})`;
 }
 
 function ledgerTail(file, { fsImpl = fs, maxBytes = 512 * 1024 } = {}) {
