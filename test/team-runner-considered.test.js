@@ -135,8 +135,10 @@ const WHY_ROWS = [
   ['both open, more in use', WAITED(PD(L(1, 3, 0)), AVH(L(2, 3, 0))), '(waited 5m on pd; avh ranked lower: busier 2/3)'],
   ['both full, longer queue', WAITED(PD(L(2, 2, 0)), AVH(L(1, 1, 2))), '(waited 5m on pd; avh ranked lower: full 1/1, queue 2)'],
   ['both open, equal in use, fewer free', WAITED(PD(L(1, 3, 0)), AVH(L(1, 2, 0))), '(waited 5m on pd; avh ranked lower: fewer free 1/2)'],
-  ['both open, the chosen picked earlier', WAITED(PD(L(0, 1, 0), { lastChosenAt: 100 }), AVH(L(0, 1, 0), { lastChosenAt: 200 })), '(waited 5m on pd; avh ranked lower: chosen less recently)'],
-  ['the tie', WAITED(PD(L(1, 1, 0)), AVH(L(1, 1, 0))), '(waited 5m on pd; avh ranked lower: chosen less recently)'],
+  ['both open, the chosen picked earlier', WAITED(PD(L(0, 1, 0), { lastChosenAt: 100 }), AVH(L(0, 1, 0), { lastChosenAt: 200 })), '(waited 5m on pd; avh ranked lower: used more recently)'],
+  ['both full, equal queue, avh used later', WAITED(PD(L(1, 1, 0), { lastChosenAt: 100 }), AVH(L(1, 1, 0), { lastChosenAt: 200 })), '(waited 5m on pd; avh ranked lower: used more recently)'],
+  ['both full, equal queue, only the chosen stamped', WAITED(PD(L(1, 1, 0), { lastChosenAt: 100 }), AVH(L(1, 1, 0))), '(waited 5m on pd; avh ranked lower: equal load)'],
+  ['the tie', WAITED(PD(L(1, 1, 0)), AVH(L(1, 1, 0))), '(waited 5m on pd; avh ranked lower: equal load)'],
   ['three ranked lower', WAITED(PD(L(2, 2, 0)), AVH(L(0, 1, 0), { tier: 1 }), { ...AVH(L(1, 1, 3)), member: 'mbp' }, { ...AVH(L(0, 1, 0), { tier: 2 }), member: 'lap' }),
     '(waited 5m on pd; avh ranked lower: box not ready (building); mbp ranked lower: full 1/1, queue 3; +1 more)'],
   ['a row without load', WAITED(PD(L(2, 2, 0)), { member: 'avh', state: 'ranked-lower' }), '(waited 5m on pd; avh ranked lower)'],
@@ -148,6 +150,17 @@ const WHY_ROWS = [
 for (const [name, record, want] of WHY_ROWS) {
   test(`t2542: the waited clause says why a member ranked lower — ${name}`, () => {
     assert.strictEqual(waitNote(record), want);
+  });
+}
+
+for (const [name, members] of [
+  ['both open', [M('pd', INFO(1, 0), { lastChosenAt: 100 }), M('avh', INFO(1, 0), { lastChosenAt: 200 })]],
+  ['both full, equal queue', [M('pd', INFO(1, 1), { lastChosenAt: 100 }), M('avh', INFO(1, 1), { lastChosenAt: 200 })]],
+]) {
+  test(`t2542: the pick sends to the runner used least recently, so the later-used loser reads used more recently — ${name}`, () => {
+    const pick = pickRunner([...members].reverse());
+    assert.strictEqual(pick.member.peer, 'pd');
+    assert.strictEqual(waitNote({ where: 'pd', queueMs: 300000, pick: { chosen: 'pd', considered: consideredOf(pick) } }), '(waited 5m on pd; avh ranked lower: used more recently)');
   });
 }
 

@@ -1252,9 +1252,9 @@ function lowerWhy(r, best) {
   const full = `full ${l.inUse}/${l.total}, queue ${l.queue}`;
   if (open !== b.free > 0) return open ? null : full;
   if (open && l.inUse !== b.inUse) return `busier ${l.inUse}/${l.total}`;
-  if (open && staler(r.lastChosenAt, best.lastChosenAt) !== 0) return 'chosen less recently';
+  if (open && staler(r.lastChosenAt, best.lastChosenAt) > 0) return 'used more recently';
   if (l.free !== b.free || l.queue !== b.queue) return open ? `fewer free ${l.inUse}/${l.total}` : full;
-  return 'chosen less recently';
+  return staler(r.lastChosenAt, best.lastChosenAt) > 0 ? 'used more recently' : 'equal load';
 }
 
 function stateClause(c) {

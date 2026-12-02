@@ -1335,7 +1335,8 @@ member, two at most and the rest counted as `+N more`, gets the comparison
 that decided it against the chosen member, in `outranks` order: `exclusive
 order`, `box not ready (building|must build)`, `full <inUse>/<total>, queue
 <n>`, `busier <inUse>/<total>`, `fewer free <inUse>/<total>` (both open, equal
-in use) or `chosen less recently`. A row without `load` keeps the bare
+in use), `used more recently` (both rows stamped, this one later) or `equal
+load`. A row without `load` keeps the bare
 `ranked lower`. `clodexctl get testjobs
 -o json` on the source node carries `picks`: the latest ledger row of each of
 the last 20 jobs that has a pick or a named start row's `files`, which every later row of that job shows too (with `filesCut` when set).
