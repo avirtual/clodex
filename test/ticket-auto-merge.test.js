@@ -5096,7 +5096,7 @@ test('t2530: _resumeHostHeldMerges restarts a held lock-retry\'s budget, so a bu
   f.m._mergeRetryNow = () => 5_000_000;
   hold.onWaitEvent({ phase: 'armed', requesters: ['lead'] });
 
-  await f.m._queueAutoMerge(f.team, 't1', LANDED, ACCEPT, { attempt: 5, since: 0, firstSince: 0 });
+  await f.m._queueAutoMerge(f.team, 't1', LANDED, ACCEPT, { attempt: 5, since: 1_000_000, firstSince: 1_000_000 });
   assert.strictEqual(f.one().mergeWaiting, 'queued', 'ENTER: the retrying merge was held');
   assert.strictEqual(r.scheduled.length, 0);
 
