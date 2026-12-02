@@ -1171,8 +1171,13 @@ The runner's side is the claimer (§3, "Suite claims").
   A claim from another session while the current one is attached is 409. A
   new session replacing a lapsed one fails every pending call of that origin,
   and any claimed call past its deadline not yet expired, with 404
-  `{reason:'runner-restart'}`. suite-client resubmits on it for pack,
-  commit and poll; a replaced submit, info or output read ends `unknown`.
+  `{reason:'runner-restart'}`. suite-client resubmits once on it for
+  info, submit, pack and commit; a second one ends `unknown`. A replaced
+  poll or output read of a submitted job is first re-asked on the same job
+  id, at most twice per attempt and without a cancel: a `done` job with no
+  reason is concluded on, output re-read from offset 0; a `queued` or
+  `running` one is waited on; `gone`, `reason:'runner-restart'` or a third
+  replaced answer resubmits once like the others.
 - A call is delivered once. A second claim never returns a call an earlier
   claim took.
 - **Log** (`suite-desk`, info). A call that expires unanswered logs
