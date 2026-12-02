@@ -5,7 +5,7 @@
     "${CLODEX_BIN}/clodex-run-tests.js"
   ],
   "cwd": "${TEAM_ROOT}",
-  "description": "Suite digest: runs scripts/run-tests.js. Measures the TEAM ROOT unless `tree` names a worktree. scope: own = branch tests + shape checks, no lock; full (default) = the gate run. files: just these.",
+  "description": "scripts/run-tests.js on the TEAM ROOT unless `tree` names a worktree. scope: own = branch tests, full = gate (default). files: just these. shots: dir for png/jpg in $CLODEX_SUITE_SHOTS; needs files.",
   "timeoutMs": 2160000,
   "maxBytes": 1024,
   "replyStderr": true,
@@ -16,7 +16,8 @@
       "tree": { "type": "string", "minLength": 1, "maxLength": 1000 },
       "scope": { "type": "string", "enum": ["full", "own"] },
       "local": { "type": "boolean" },
-      "files": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "string", "minLength": 1, "maxLength": 300 } }
+      "files": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "string", "minLength": 1, "maxLength": 300 } },
+      "shots": { "type": "string", "minLength": 1, "maxLength": 1000 }
     }
   }
 }

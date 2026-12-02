@@ -1,0 +1,370 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawn, spawnSync } = require('node:child_process');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+const { createChannelHost, createSuiteClient } = require('../suite-client');
+
+const SCRIPT = path.join(__dirname, '..', 'scripts', 'clodex-run-tests.js');
+const TREE = 'a'.repeat(40);
+const HEAD = 'b'.repeat(40);
+const HEAD_TREE = 'c'.repeat(40);
+const KB = 1024;
+
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const stubSnap = () => ({
+  snapshotTree: async () => ({ treeHash: TREE, head: HEAD, headTree: HEAD_TREE, tmpDir: null }),
+  releaseSnapshot: () => {},
+});
+
+function bytesOf(n, seed) {
+  const b = Buffer.alloc(n);
+  for (let i = 0; i < n; i += 1) b[i] = (i * 31 + seed) & 0xff;
+  return b;
+}
+
+function rowsOf(files) {
+  return files.map((f) => ({ name: f.name, bytes: f.bytes != null ? f.bytes : f.buf.length, sha256: f.sha256 || sha(f.buf) }));
+}
+
+function runner({ files = [], view, exit = 0, failShots = false } = {}) {
+  const st = { bodies: [], reads: [], calls: [] };
+  const shotsView = view !== undefined ? view : { state: 'ready', files: rowsOf(files), dropped: [] };
+  const handler = async (method, p, body) => {
+    st.calls.push(`${method} ${p.split('?')[0]}`);
+    if (p.startsWith('/api/suite/info')) return { status: 200, body: { ok: true, limits: {}, env: { envKey: 'k' } } };
+    if (method === 'POST') { st.bodies.push(body); return { status: 200, body: { ok: true, state: 'queued' } }; }
+    if (method === 'DELETE') return { status: 200, body: { ok: true } };
+    if (p.includes('/output?')) {
+      const text = p.includes('stream=stdout') ? `TOTALS: ${exit ? 0 : 1} pass, ${exit ? 1 : 0} fail, 1 tests\n` : '';
+      return { status: 200, body: { ok: true, text, offset: 0, total: Buffer.byteLength(text) } };
+    }
+    if (p.includes('/shots?')) {
+      const q = new URLSearchParams(p.split('?')[1]);
+      const [i, offset, length] = ['i', 'offset', 'length'].map((k) => Number(q.get(k)));
+      st.reads.push([i, offset, length]);
+      if (failShots) return { status: 0, body: null, error: 'socket hang up' };
+      const f = files[i];
+      const data = f.buf.subarray(offset, offset + Math.min(length, 512 * KB));
+      return { status: 200, body: { ok: true, i, total: f.buf.length, offset, data: data.toString('base64') } };
+    }
+    const id = decodeURIComponent(/ids=([^&]+)/.exec(p)[1]);
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        jobs: [{
+          id, state: 'done', treeHash: TREE, exit: { code: exit, signal: null }, reason: null, queueMs: 0, setupMs: 1, runMs: 2, out: {},
+          ...(shotsView !== null ? { shots: shotsView } : {}),
+        }],
+      },
+    };
+  };
+  return { st, conn: { suiteAsk: handler } };
+}
+
+function rig({ wire = 'push', runnerOpts = {} } = {}) {
+  const dir = fs.realpathSync(mkTmpRoot('suite-shots-tree-'));
+  const home = fs.realpathSync(mkTmpRoot('suite-shots-home-'));
+  const r = runner(runnerOpts);
+  const sleeps = [];
+  const client = createSuiteClient({
+    getPeerManager: () => ({ get: (id) => (wire === 'push' && id === 'p1' ? r.conn : null) }),
+    getSuiteDesk: () => ({ conn: (o) => (wire === 'pull' && o === 'laptop' ? r.conn : null) }),
+    snapshot: stubSnap(), randomUUID: () => 'run-1', sleep: async (ms) => { sleeps.push(ms); },
+  });
+  const sent = [];
+  let settle;
+  const done = new Promise((res) => { settle = res; });
+  const host = createChannelHost({
+    client,
+    team: { name: 'tm', lead: 'lead-1', root: dir, testRunner: wire === 'push' ? { peer: 'runner-1', hands: 'all' } : { peer: 'laptop', hands: 'all', wire: 'pull' } },
+    seat: 'hand-1',
+    listWorktrees: async () => ({ ok: true, worktrees: [{ path: dir }] }),
+    resolvePeer: (n) => (wire === 'push' ? { peer: 'p1', wire: 'push', name: n } : { peer: 'laptop', wire: 'pull', name: n }),
+    send: (m) => { sent.push(m); if (m.run) settle(m); },
+    snapshot: stubSnap(),
+    home,
+  });
+  return { dir, home, host, done, st: r.st, sleeps, out: path.join(dir, 'shots') };
+}
+
+const ask = (dir, extra = {}) => ({ op: 'suite', measure: dir, scope: 'own', files: ['test/x.test.js'], flags: {}, local: false, named: true, ...extra });
+
+function listOut(out) {
+  return fs.existsSync(out) ? fs.readdirSync(out).sort() : [];
+}
+
+test('job body: a run without shots sends exactly the old body, a run with shots adds shots:true and nothing else', async () => {
+  const plain = rig();
+  plain.host.onMessage(ask(plain.dir));
+  assert.strictEqual((await plain.done).unknown, null, 'ENTER: the plain run concluded');
+  const asked = rig();
+  asked.host.onMessage(ask(asked.dir, { shots: asked.out }));
+  assert.strictEqual((await asked.done).unknown, null, 'ENTER: the shots run concluded');
+  const base = {
+    id: 'run-1', attempt: 1, repoKey: undefined, kind: 'hand', scope: 'own', team: 'tm', ticket: null, seat: 'hand-1',
+    snap: undefined, treeHash: TREE, indexTree: undefined, sha: HEAD, branch: undefined, trunk: undefined, refs: undefined, candidates: undefined,
+    files: ['test/x.test.js'], flags: {}, env: {}, setup: null, timeoutMs: plain.st.bodies[0].timeoutMs, full: false,
+  };
+  assert.deepStrictEqual(plain.st.bodies, [base]);
+  assert.deepStrictEqual(asked.st.bodies, [{ ...base, timeoutMs: asked.st.bodies[0].timeoutMs, shots: true }]);
+  assert.strictEqual(Object.keys(plain.st.bodies[0]).includes('shots'), false);
+});
+
+const REFUSE_ROWS = [
+  ['a relative directory', () => 'out/shots', 'shots must be an absolute directory path'],
+  ['a non-string directory', () => 7, 'shots must be an absolute directory path'],
+  ['an empty directory', () => '', 'shots must be an absolute directory path'],
+  ['a directory outside the tree', (f) => path.join(path.dirname(f.dir), 'elsewhere', 'shots'),
+    (f) => `shots directory ${path.join(path.dirname(f.dir), 'elsewhere', 'shots')} is outside the measured tree and the Clodex projects directory`],
+  ['a symlink ancestor leading out of the tree', (f) => {
+    fs.symlinkSync(f.home, path.join(f.dir, 'link'));
+    return path.join(f.dir, 'link', 'shots');
+  }, (f) => `shots directory ${path.join(f.dir, 'link', 'shots')} has a symlink in its path at ${path.join(f.dir, 'link')}`],
+  ['a symlink ancestor that stays inside the tree', (f) => {
+    fs.mkdirSync(path.join(f.dir, 'real'));
+    fs.symlinkSync(path.join(f.dir, 'real'), path.join(f.dir, 'link'));
+    return path.join(f.dir, 'link', 'a', 'b');
+  }, (f) => `shots directory ${path.join(f.dir, 'link', 'a', 'b')} has a symlink in its path at ${path.join(f.dir, 'link')}`],
+  ['a path that is a file', (f) => {
+    fs.writeFileSync(path.join(f.dir, 'flat'), 'x');
+    return path.join(f.dir, 'flat');
+  }, (f) => `shots path ${path.join(f.dir, 'flat')} is not a directory`],
+];
+
+for (const [name, mk, why] of REFUSE_ROWS) {
+  test(`host refuses shots in ${name}, and nothing is submitted`, async () => {
+    const f = rig();
+    f.host.onMessage(ask(f.dir, { shots: mk(f) }));
+    const m = await f.done;
+    assert.deepStrictEqual([m.run, m.why], ['refused', typeof why === 'function' ? why(f) : why]);
+    assert.deepStrictEqual(f.st.bodies, []);
+  });
+}
+
+test('host refuses shots without files', async () => {
+  const f = rig();
+  f.host.onMessage(ask(f.dir, { shots: f.out, files: [], named: undefined }));
+  assert.deepStrictEqual(await f.done, { run: 'refused', why: 'shots needs files' });
+  assert.deepStrictEqual(f.st.bodies, []);
+});
+
+const FILES3 = () => [
+  { name: 'one.png', buf: bytesOf(1200 * KB, 1) },
+  { name: 'two.jpg', buf: bytesOf(10, 2) },
+  { name: 'three.jpeg', buf: bytesOf(700, 3) },
+];
+
+test('fetch: three files across several chunks land with the manifest bytes and digests', async () => {
+  const files = FILES3();
+  const f = rig({ runnerOpts: { files } });
+  f.host.onMessage(ask(f.dir, { shots: f.out }));
+  const m = await f.done;
+  assert.deepStrictEqual([m.run, m.status, m.shots], ['remote', 0, 'shots 3 files 1.2 MB']);
+  assert.deepStrictEqual(f.st.reads, [[0, 0, 524288], [0, 524288, 524288], [0, 1048576, 180224], [1, 0, 10], [2, 0, 700]]);
+  assert.deepStrictEqual(listOut(f.out), ['one.png', 'three.jpeg', 'two.jpg']);
+  for (const row of rowsOf(files)) {
+    const got = fs.readFileSync(path.join(f.out, row.name));
+    assert.deepStrictEqual([row.name, got.length, sha(got)], [row.name, row.bytes, row.sha256]);
+  }
+});
+
+test('fetch: a directory under the Clodex projects directory is accepted and written', async () => {
+  const files = [{ name: 'a.png', buf: bytesOf(5, 9) }];
+  const f = rig({ runnerOpts: { files } });
+  fs.mkdirSync(path.join(f.home, 'projects'));
+  const out = path.join(f.home, 'projects', 'x-12345678', 'tasks', 't1', 'shots');
+  f.host.onMessage(ask(f.dir, { shots: out }));
+  const m = await f.done;
+  assert.deepStrictEqual([m.run, m.shots], ['remote', 'shots 1 file 5 B']);
+  assert.deepStrictEqual(listOut(out), ['a.png']);
+});
+
+const BAD_ROWS = [
+  ['a wrong sha256', (files) => [{ ...files[0], sha256: 'f'.repeat(64) }], 'bad.png', 'shots 1 file 3 B, 1 dropped (digest)'],
+  ['a name that climbs out', (files) => [{ ...files[0], name: '../x.png' }], '../x.png', 'shots 1 file 3 B, 1 dropped (name)'],
+  ['a size over the 16 MB cap', (files) => [{ ...files[0], bytes: 16 * 1024 * 1024 + 1 }], 'bad.png', 'shots 1 file 3 B, 1 dropped (too-big)'],
+  ['a gif', (files) => [{ ...files[0], name: 'bad.gif' }], 'bad.gif', 'shots 1 file 3 B, 1 dropped (name)'],
+];
+
+for (const [name, bad, gone, line] of BAD_ROWS) {
+  test(`fetch: a manifest row with ${name} is not written and is reported`, async () => {
+    const files = [{ name: 'bad.png', buf: bytesOf(4, 5) }, { name: 'ok.png', buf: bytesOf(3, 6) }];
+    const rows = rowsOf(files);
+    const f = rig({ runnerOpts: { files, view: { state: 'ready', files: [...bad(rows), rows[1]], dropped: [] } } });
+    f.host.onMessage(ask(f.dir, { shots: f.out }));
+    const m = await f.done;
+    assert.strictEqual(m.shots, line);
+    assert.deepStrictEqual(listOut(f.out), ['ok.png']);
+    assert.strictEqual(fs.existsSync(path.resolve(f.out, gone)), false);
+  });
+}
+
+test('fetch: 65 manifest rows write the first 64 and drop the 65th as over-count', async () => {
+  const files = Array.from({ length: 65 }, (_, i) => ({ name: `s${String(i).padStart(2, '0')}.png`, buf: bytesOf(10, i) }));
+  const f = rig({ runnerOpts: { files } });
+  f.host.onMessage(ask(f.dir, { shots: f.out }));
+  const m = await f.done;
+  assert.strictEqual(m.shots, 'shots 64 files 640 B, 1 dropped (over-count)');
+  const got = listOut(f.out);
+  assert.deepStrictEqual([got.length, got.includes('s63.png'), got.includes('s64.png')], [64, true, false]);
+  assert.strictEqual(f.st.reads.some(([i]) => i === 64), false);
+});
+
+test('fetch: the runner\'s own dropped rows are counted beside the local ones', async () => {
+  const files = [{ name: 'ok.png', buf: bytesOf(3, 6) }];
+  const f = rig({ runnerOpts: { files, view: { state: 'ready', files: rowsOf(files), dropped: [{ name: 'a.gif', reason: 'type' }, { name: 'z.png', reason: 'over-count' }] } } });
+  f.host.onMessage(ask(f.dir, { shots: f.out }));
+  assert.strictEqual((await f.done).shots, 'shots 1 file 3 B, 2 dropped (type, over-count)');
+});
+
+test('fetch: an existing file of the same name is kept and counted, never replaced', async () => {
+  const files = [{ name: 'a.png', buf: bytesOf(3, 1) }, { name: 'b.png', buf: bytesOf(4, 2) }];
+  const f = rig({ runnerOpts: { files } });
+  fs.mkdirSync(f.out);
+  fs.writeFileSync(path.join(f.out, 'a.png'), 'old');
+  f.host.onMessage(ask(f.dir, { shots: f.out }));
+  assert.strictEqual((await f.done).shots, 'shots 1 file 4 B, 1 exists');
+  assert.strictEqual(fs.readFileSync(path.join(f.out, 'a.png'), 'utf8'), 'old');
+  assert.deepStrictEqual(listOut(f.out), ['a.png', 'b.png']);
+});
+
+test('fetch: an existing symlink of the same name is not followed', async () => {
+  const files = [{ name: 'a.png', buf: bytesOf(3, 1) }];
+  const f = rig({ runnerOpts: { files } });
+  fs.mkdirSync(f.out);
+  const victim = path.join(f.dir, 'victim');
+  fs.writeFileSync(victim, 'keep');
+  fs.symlinkSync(victim, path.join(f.out, 'a.png'));
+  f.host.onMessage(ask(f.dir, { shots: f.out }));
+  assert.strictEqual((await f.done).shots, 'shots 0 files 0 B, 1 exists');
+  assert.strictEqual(fs.readFileSync(victim, 'utf8'), 'keep');
+});
+
+for (const exit of [0, 1]) {
+  test(`fetch failure on a ${exit ? 'red' : 'green'} run keeps the verdict and TOTALS and submits nothing again`, async () => {
+    const f = rig({ runnerOpts: { files: FILES3(), exit, failShots: true } });
+    f.host.onMessage(ask(f.dir, { shots: f.out }));
+    const m = await f.done;
+    assert.deepStrictEqual([m.run, m.status, m.unknown, m.stdout], ['remote', exit, null, `TOTALS: ${exit ? 0 : 1} pass, ${exit ? 1 : 0} fail, 1 tests\n`]);
+    assert.strictEqual(m.shots, 'shots 0 files 0 B, 3 dropped (fetch)');
+    assert.deepStrictEqual(f.st.calls.filter((c) => c.startsWith('POST')), ['POST /api/suite/jobs']);
+    assert.deepStrictEqual(f.st.reads, [[0, 0, 524288], [0, 0, 524288], [0, 0, 524288]]);
+    assert.deepStrictEqual(listOut(f.out), []);
+  });
+}
+
+const STATE_ROWS = [
+  ['expired', { state: 'expired', files: [], dropped: [] }, 'shots not returned: expired on the runner'],
+  ['no shots in the view (older runner)', null, 'shots not returned: the runner did not collect them (older version)'],
+  ['an unknown state', { state: 'later' }, 'shots not returned: runner state "later"'],
+];
+
+for (const [name, view, line] of STATE_ROWS) {
+  test(`fetch: ${name} is said in words and reads nothing`, async () => {
+    const f = rig({ runnerOpts: { files: FILES3(), view } });
+    f.host.onMessage(ask(f.dir, { shots: f.out }));
+    const m = await f.done;
+    assert.deepStrictEqual([m.run, m.status, m.shots], ['remote', 0, line]);
+    assert.deepStrictEqual(f.st.reads, []);
+  });
+}
+
+test('fetch through the desk connection of a pull runner', async () => {
+  const files = FILES3();
+  const f = rig({ wire: 'pull', runnerOpts: { files } });
+  f.host.onMessage(ask(f.dir, { shots: f.out }));
+  const m = await f.done;
+  assert.deepStrictEqual([m.run, m.runner, m.shots], ['remote', 'laptop', 'shots 3 files 1.2 MB']);
+  assert.deepStrictEqual(listOut(f.out), ['one.png', 'three.jpeg', 'two.jpg']);
+});
+
+function binRoot() {
+  const root = fs.realpathSync(mkTmpRoot('suite-shots-bin-'));
+  fs.mkdirSync(path.join(root, 'scripts'));
+  fs.mkdirSync(path.join(root, 'test'));
+  fs.writeFileSync(path.join(root, 'test', 'x.test.js'), '');
+  fs.writeFileSync(path.join(root, 'scripts', 'run-tests.js'), "process.stdout.write('TOTALS: 1 pass, 0 fail, 1 tests\\n');\n");
+  return root;
+}
+
+function binEnv(root) {
+  const home = path.join(root, 'h');
+  const env = { ...process.env, HOME: home, CLODEX_HOME: path.join(home, '.clodex') };
+  for (const k of Object.keys(env)) if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_') || k === 'CLODEX_RUN_TESTS_REEXEC') delete env[k];
+  delete env.NODE_TEST_CONTEXT;
+  return env;
+}
+
+const lastLine = (s) => String(s).split('\n').filter((l) => l.trim()).pop() || '';
+
+function binWithHost(root, payload, answer) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [SCRIPT], { cwd: root, env: binEnv(root), stdio: ['pipe', 'pipe', 'pipe', 'ipc'] });
+    const requests = [];
+    let stderr = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.stdout.resume();
+    child.on('message', (m) => {
+      requests.push(m);
+      for (const reply of answer(m)) child.send(reply);
+    });
+    child.on('close', (code) => resolve({ code, digest: lastLine(stderr), requests }));
+    child.stdin.end(payload);
+  });
+}
+
+const PAYLOAD_ROWS = [
+  ['shots without files', '{"shots":"out"}', 'shots needs files — name the test files that write them'],
+  ['an empty shots', '{"shots":"","files":["test/x.test.js"]}', 'shots must be a non-empty directory path — ""'],
+  ['a non-string shots', '{"shots":7,"files":["test/x.test.js"]}', 'shots must be a non-empty directory path — 7'],
+];
+
+for (const [name, payload, why] of PAYLOAD_ROWS) {
+  test(`bin refuses ${name} and asks the host nothing`, async () => {
+    const root = binRoot();
+    const r = await binWithHost(root, payload, () => [{ run: 'refused', why: 'stub host' }]);
+    assert.deepStrictEqual([r.code, r.digest, r.requests], [1, `[${path.basename(root)}] refused, nothing measured: ${why}`, []]);
+  });
+}
+
+test('bin: shots is resolved against the measured tree and rides the request; the host\'s clause ends the digest', async () => {
+  const root = binRoot();
+  const r = await binWithHost(root, '{"shots":"out/shots","files":["test/x.test.js"]}', () => [{
+    run: 'remote', runner: 'runner-1', status: 0, signal: null, stdout: 'TOTALS: 1 pass, 0 fail, 1 tests\n', stderr: '',
+    error: null, unknown: null, treeHash: TREE, note: null, shots: 'shots 3 files 1.2 MB, 1 exists',
+  }]);
+  assert.deepStrictEqual(r.requests.map((m) => [m.op, m.files, m.named, m.shots]), [['suite', ['test/x.test.js'], true, path.join(root, 'out', 'shots')]]);
+  assert.match(r.digest, /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s\) \(runner runner-1\) \(shots 3 files 1\.2 MB, 1 exists\)$/);
+  assert.strictEqual(r.code, 0);
+});
+
+test('bin: a red remote run keeps the shots clause past the digest cap', async () => {
+  const root = binRoot();
+  const r = await binWithHost(root, '{"shots":"out","files":["test/x.test.js"]}', () => [{
+    run: 'remote', runner: 'runner-1', status: 1, signal: null, stdout: 'TOTALS: 0 pass, 1 fail, 1 tests\n', stderr: '',
+    error: null, unknown: null, treeHash: TREE, note: null, shots: 'shots 0 files 0 B, 3 dropped (fetch)',
+  }]);
+  assert.strictEqual(r.code, 1);
+  assert.match(r.digest, / 0\/1 green, 1 failing .*\(runner runner-1\) \(shots 0 files 0 B, 3 dropped \(fetch\)\)$/);
+});
+
+test('bin: a run the host sends local says the shots were not returned', async () => {
+  const root = binRoot();
+  const r = await binWithHost(root, '{"shots":"out","files":["test/x.test.js"]}', () => [{ run: 'local', why: 'hands:off' }]);
+  assert.strictEqual(r.code, 0);
+  assert.match(r.digest, /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s\) \(shots not returned: the run was local\)$/);
+});
+
+test('bin: a run with no host channel says the shots were not returned', () => {
+  const root = binRoot();
+  const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: binEnv(root), input: '{"shots":"out","files":["test/x.test.js"]}', encoding: 'utf8', timeout: 60000 });
+  assert.strictEqual(r.status, 0);
+  assert.match(lastLine(r.stderr), /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s\) \(shots not returned: the run was local\)$/);
+});

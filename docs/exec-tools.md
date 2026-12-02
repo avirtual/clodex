@@ -434,7 +434,20 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   with scope `own` and a non-empty `files`, carried into the ledger rows), then answers `{run:'local'}`, `{run:'refused'}` or streams
   `{progress}` lines and ends with `{run:'remote', status, stdout, stderr,
   unknown, treeHash, note}` (plus `rerouted: {from, to}` after a reroute). The
-  runner comes from the deps' `pool` (`_handRunners`), called with the deps' `box` (`_handBox`), which the run also sends with the team's `shares`; a boxed reply adds `box: {isolation, imageId}`. The exec timeout kill and a channel disconnect each
+  runner comes from the deps' `pool` (`_handRunners`), called with the deps' `box` (`_handBox`), which the run also sends with the team's `shares`; a boxed reply adds `box: {isolation, imageId}`.
+  A payload `shots` (a directory, refused without `files`) is resolved against
+  the measured tree and sent as an absolute `shots` in the request. The host
+  refuses it unless it lies inside the measured tree or under the Clodex
+  projects directory with no symlink among its existing ancestors, then submits
+  the job with `shots: true`. After the job is done, pass or fail, it reads each
+  manifest row of the job's poll view through verb `shot` (512 KB a call, push
+  or desk connection), keeps at most 64 files, 16 MB a file and 40 MB in all,
+  names matching `SHOT_NAME_RE` (suite-shots.js), bytes and sha256 equal to
+  the row, and publishes each without overwrite. The reply carries `shots`, one
+  clause the digest appends: `shots 3 files 1.2 MB`, plus `, N dropped
+  (reasons)` and `, N exists`, or `shots not returned: <why>` (expired, an
+  older runner with no manifest, a local run). A fetch failure never resubmits
+  and never changes the verdict or TOTALS. The exec timeout kill and a channel disconnect each
   cancel the in-flight runner job once. A script with no channel (a shell, an
   older host) runs locally.
   The `own` selection happens in the wrapper before the request is sent, over

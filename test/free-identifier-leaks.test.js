@@ -286,6 +286,7 @@ const SCANNED_MODULES = [
   'suite-box.js',
   'suite-runner.js',
   'suite-client.js',
+  'suite-shots.js',
   'suite-dispatch.js',
   'suite-desk.js',
   'suite-claimer.js',

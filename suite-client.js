@@ -5,6 +5,8 @@ const path = require('path');
 const crypto = require('crypto');
 const snapshotLib = require('./suite-snapshot');
 const { customField, customName, cleanCustom, BOX_ARGS_FAILED } = require('./box-args');
+const { shotsDirError, confineShots, fetchShots, shotsLine } = require('./suite-shots');
+const { projectDirFor, defaultClodexHome } = require('./clodex-paths');
 
 const POLL_WAIT_MS = 25000;
 const POLL_SLACK_MS = 10000;
@@ -27,6 +29,7 @@ const CLAIM_TTL_MS = 60000;
 const MOVE_CHECK_MS = 60000;
 const MAX_MOVES = 2;
 const MAX_REASKS = 2;
+const SHOT_TRIES = 3;
 const COMPARE_MAX_BYTES = 5 * 1024 ** 2;
 const UNREACHABLE = new Set([0, 429, 502, 503, 504]);
 const REFUSED = new Set([401, 403]);
@@ -153,6 +156,15 @@ function createSuiteClient({
     return r.body && r.body.ok ? { ok: true } : { ok: false, error: r.error || (r.body && r.body.error) || `status ${r.status}` };
   }
 
+  async function shot(peer, jobId, { i, offset, length }, wire = 'push') {
+    const q = `i=${i}&offset=${offset}&length=${length}`;
+    for (let n = 1; ; n += 1) {
+      const r = await once(peer, (c) => c.suiteAsk('GET', `/api/suite/jobs/${encodeURIComponent(jobId)}/shots?${q}`), wire);
+      if (!UNREACHABLE.has(r.status) || n >= SHOT_TRIES) return r;
+      await sleep(retryMs);
+    }
+  }
+
   const runs = new Map();
   const chosenAt = new Map();
 
@@ -221,7 +233,7 @@ function createSuiteClient({
       jobId: null, attempt: 0, treeHash: null, sha: null, dirty: null, queuedAt: null, startedAt: null, env: null, started: false,
       t0: now(), budgetMs, queueBudgetMs, runBudgetMs, buildBudgetMs, buildSince: null, timeoutMs, onSubmitted, onDetach, onState,
       shouldStop: () => ctx.stopWhy != null || shouldStop(), stopWhy: null,
-      failFast: typeof opts.repick === 'function', submitted: false, exclusive: opts.exclusive === true, shadow: opts.shadow === true,
+      failFast: typeof opts.repick === 'function', submitted: false, exclusive: opts.exclusive === true, shadow: opts.shadow === true, shots: opts.shots === true,
       shares: box && Array.isArray(shares) ? shares.map(({ share, version }) => ({ share, version })) : [],
       lostAfterMs: typeof opts.reroute === 'function' ? LOST_AFTER_MS : Infinity, cap: null, attempts: [], abandoned: null, ended: false,
       pick: opts.pick && typeof opts.pick === 'object' ? opts.pick : null,
@@ -409,6 +421,7 @@ function createSuiteClient({
       ...(ctx.shares.length ? { shares: ctx.shares } : {}),
       ...(ctx.exclusive ? { exclusive: true } : {}),
       ...(ctx.shadow ? { shadow: true } : {}),
+      ...(ctx.shots ? { shots: true } : {}),
     };
     ctx.queuedAt = now();
     if (ctx.shouldStop()) return { unknown: 'cancelled by the caller before submit' };
@@ -684,6 +697,7 @@ function createSuiteClient({
       stdout: out.stdout, stderr: out.stderr, treeHash: ctx.treeHash, jobId: ctx.jobId, attempt: ctx.attempt,
       reason: job.reason, truncated: !!(job.out && job.out.truncated),
       ...(unread ? { output: 'unavailable', notice: OUTPUT_UNREAD_NOTICE } : {}),
+      ...(ctx.shots ? { shots: job.shots == null ? null : job.shots } : {}),
     } : null;
     const unknown = out.unknown ? `${out.unknown}${out.outcome === 'timeout' && res ? killedTail(res.stdout, res.stderr) : ''}` : null;
     const totals = res && !unknown ? unread || lastTotals(res.stdout) : null;
@@ -965,7 +979,7 @@ function createSuiteClient({
     return recovering;
   }
 
-  return { reachable, run, cancel, shadow, shadowSkip, tally, decided, decideTally, claim, sentTo, lastChosen, stopOn, outboundRuns, recoverOpenRuns };
+  return { reachable, run, cancel, shot, shadow, shadowSkip, tally, decided, decideTally, claim, sentTo, lastChosen, stopOn, outboundRuns, recoverOpenRuns };
 }
 
 const MEASURED = new Set(['pass', 'fail']);
@@ -1423,13 +1437,15 @@ function requestError(msg) {
   for (const [k, v] of Object.entries(flags)) if (!FLAG_KEYS.includes(k) || typeof v !== 'string') return `flag not allowed: ${k}`;
   if (msg.local != null && typeof msg.local !== 'boolean') return 'local must be a boolean';
   if (msg.named != null && (msg.named !== true || msg.scope !== 'own' || !(msg.files || []).length)) return 'named must be true, with scope own and files';
+  if (msg.shots != null && shotsDirError(msg.shots)) return shotsDirError(msg.shots);
+  if (msg.shots != null && !(msg.files || []).length) return 'shots needs files';
   return null;
 }
 
 function createChannelHost({
   client, team, seat = null, ticket = null, listWorktrees, resolvePeer, send, pool = null, box: boxOf = () => false,
   notifyLead = () => {}, log = () => {}, snapshot = snapshotLib, realpath = fs.realpathSync,
-  queueBudgetMs = HAND_QUEUE_MS, runMs = HAND_RUN_MS,
+  queueBudgetMs = HAND_QUEUE_MS, runMs = HAND_RUN_MS, home = defaultClodexHome(),
 }) {
   let asked = false;
   let finished = false;
@@ -1478,6 +1494,9 @@ function createChannelHost({
     if (!team) return say({ run: 'local', why: 'no team' });
     const tree = await measured(msg.measure);
     if (!tree) return say({ run: 'refused', why: `not a worktree of team ${team.name}: ${String(msg.measure).slice(0, 300)}` });
+    const shotRoots = [tree, path.dirname(projectDirFor(home, tree))];
+    const shotsAt = msg.shots != null ? confineShots(msg.shots, shotRoots, { realpath }) : null;
+    if (shotsAt && shotsAt.why) return say({ run: 'refused', why: `shots ${shotsAt.why}`.slice(0, 300) });
     const d = route({ team, ticket, kind: 'hand', scope: msg.scope, local: msg.local === true });
     if (d.where === 'local') {
       if (d.override) notifyLead(`${seat}: clodex-run-tests ran here on request ({"local": true}); team ${team.name} routes hand runs to ${team.testRunner.peer}`);
@@ -1502,6 +1521,7 @@ function createChannelHost({
       queueBudgetMs, runBudgetMs: runMs + handSlackMs(tr), timeoutMs: runMs, budgetMs: queueBudgetMs + runMs + handSlackMs(tr), route: d.why,
       ...(box ? { box, ...(tr.shares ? { shares: tr.shares } : {}) } : {}),
       ...(tr.exclusive === true ? { exclusive: true } : {}),
+      ...(shotsAt ? { shots: true } : {}),
       shouldStop: () => wantCancel,
       onSubmitted: ({ jobId }) => { inflight.jobId = jobId; fireCancel(); },
       onProgress: (line) => say({ progress: line }),
@@ -1518,6 +1538,15 @@ function createChannelHost({
     const note = await treeNote(tree, r.treeHash);
     const ran = (out.record && out.record.env) || {};
     const recorded = r.output === 'unavailable' ? recordedTotals(out.record) : null;
+    let shots = null;
+    if (shotsAt) {
+      const at = { peer: inflight.peer, wire: inflight.wire };
+      const got = await fetchShots({
+        shots: r.shots, dir: shotsAt.dir, roots: shotRoots,
+        read: (i, offset, length) => client.shot(at.peer, r.jobId, { i, offset, length }, at.wire),
+      }).catch((e) => ({ why: `fetch failed: ${e.message}` }));
+      shots = shotsLine(got);
+    }
     return say({
       ...(box ? { box: { isolation: ran.isolation || null, imageId: (ran.box && ran.box.imageId) || null } } : {}),
       run: 'remote', runner: inflight.name, status: r.status, signal: r.signal, stdout: r.stdout, stderr: r.stderr,
@@ -1525,6 +1554,7 @@ function createChannelHost({
       ...(r.output ? { output: r.output } : {}),
       ...(recorded ? { recorded } : {}),
       ...(out.record && out.record.moved ? { moved: out.record.moved } : {}),
+      ...(shots ? { shots } : {}),
     });
   }
 
