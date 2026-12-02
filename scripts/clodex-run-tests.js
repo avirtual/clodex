@@ -579,6 +579,15 @@ const hasFiles = Object.prototype.hasOwnProperty.call(payload, 'files');
 if (hasFiles && hasScope) {
   emit(`[${LEAF}] refused, nothing measured: files replaces scope — drop "scope" ${JSON.stringify(payload.scope)}`, 1, 180);
 }
+const hasShots = Object.prototype.hasOwnProperty.call(payload, 'shots');
+if (hasShots && (typeof payload.shots !== 'string' || !payload.shots)) {
+  emit(`[${LEAF}] refused, nothing measured: shots must be a non-empty directory path — ${JSON.stringify(payload.shots)}`.slice(0, 180), 1);
+}
+if (hasShots && !hasFiles) {
+  emit(`[${LEAF}] refused, nothing measured: shots needs files — name the test files that write them`, 1, 180);
+}
+const shotsDir = hasShots ? path.resolve(measure, payload.shots) : null;
+const SHOTS_LOCAL = '(shots not returned: the run was local)';
 const scope = hasFiles ? 'own' : hasScope ? payload.scope : 'full';
 if (scope !== 'full' && scope !== 'own') {
   emit(
@@ -661,7 +670,7 @@ function runLocal(routeEnv, teamEnv = {}) {
     maxBuffer: 64 * 1024 * 1024,
     encoding: 'utf8',
   });
-  digest(res, Date.now() - startedAt, null);
+  digest(res, Date.now() - startedAt, shotsDir ? SHOTS_LOCAL : null);
 }
 
 function askHost() {
@@ -701,16 +710,19 @@ function askHost() {
       : hops && m.runner ? `(runner ${m.runner}, moved ${hops})` : m.runner ? `(runner ${m.runner})` : null;
     const box = m.box && typeof m.box === 'object'
       ? `(box ${m.box.isolation || 'unstamped'}${m.box.imageId ? `, image ${String(m.box.imageId).replace(/^sha256:/, '').slice(0, 12)}` : ''})` : null;
+    const shots = !shotsDir ? null
+      : typeof m.shots === 'string' && m.shots ? `(${m.shots.replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, 200)})` : '(shots not returned: the host did not answer for them)';
     digest({
       status: m.status, signal: m.signal, stdout: m.stdout, stderr: m.stderr, error: null,
       recorded: m.output === 'unavailable' ? m.recorded : null,
-    }, Date.now() - startedAt, [via, box, m.note].filter(Boolean).join(' ') || null);
+    }, Date.now() - startedAt, [via, box, m.note, shots].filter(Boolean).join(' ') || null);
   });
   startedIso = nowIso();
   startedAt = Date.now();
   process.send({
     op: 'suite', measure, scope, files: selected ? selected.files : [], flags, local: payload.local === true,
     ...(named ? { named: true } : {}),
+    ...(shotsDir ? { shots: shotsDir } : {}),
   });
 }
 
