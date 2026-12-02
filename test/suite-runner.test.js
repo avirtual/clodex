@@ -2869,13 +2869,13 @@ test('t2539: a job without shots gets no shots env, no group kill and the same p
   assert.deepStrictEqual(await f.runner.shot('plain', { i: 0 }), { ok: false, status: 400, error: 'job asked for no shots' });
 });
 
-test('t2539: a box shots job sees /job/shots, is collected from the job dir without a kill, and its record survives', async (t) => {
+test('t2539: a box shots job sees /job/shots, and is collected from the job dir without a kill', async (t) => {
   const fb = fakeBox();
   const f = await fixture(t, {
     runnerOver: { box: fb.box },
     onSpawn: (c) => { writeShots(path.join(path.dirname(c.opts.cwd), 'shots'), { 'b.png': png(12) }); c.child.finish(0); },
   });
-  assert.strictEqual((await f.runner.submit(f.body('bx', 'hand', { isolation: 'container', shots: true, files: ['test/a.test.js'] }))).state, 'queued');
+  assert.strictEqual((await f.upload(f.body('bx', 'hand', { isolation: 'container', shots: true, files: ['test/a.test.js'] }))).ok, true);
   const done = await waitState(f.runner, 'bx', 'done');
   assert.deepStrictEqual(done.shots, { state: 'ready', files: [{ name: 'b.png', bytes: 12, sha256: sha256(png(12)) }], dropped: [] });
   assert.deepStrictEqual(fb.calls.filter((c) => c[0] === 'spawn' || c[0] === 'kill'), [['spawn', 'bx', 'node', { ...BOX_FIXED_ENV, CLODEX_SUITE_SHOTS: '/job/shots' }]]);
