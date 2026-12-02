@@ -5,7 +5,7 @@
     "${CLODEX_BIN}/clodex-run-tests.js"
   ],
   "cwd": "${TEAM_ROOT}",
-  "description": "Suite digest: runs scripts/run-tests.js. Measures the TEAM ROOT unless `tree` names a worktree. scope: own = branch tests + shape checks, no lock; full (default) = the gate run. files: just these. shots: png and jpg files the tests write into the directory named by env CLODEX_SUITE_SHOTS come back into this directory; needs files.",
+  "description": "Suite digest: TEAM ROOT unless `tree` names a worktree. scope: own = branch tests, full (default) = gate run. files: just these. shots: gets png/jpg tests write to $CLODEX_SUITE_SHOTS; needs files.",
   "timeoutMs": 2160000,
   "maxBytes": 1024,
   "replyStderr": true,
