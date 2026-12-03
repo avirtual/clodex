@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Test runs: a run that is still waiting for a runner stops when the command that asked for it ends; before, it kept waiting for an unreachable runner for up to its queue limit and held a queued restart meanwhile.
+
 ## 5.228.0 — 2026-12-03
 
 - Test runners: when a runner host restarts, the node that sent a job now asks the restarted runner for that job's result before sending it again; before, a job that had already finished was run a second time and its first result discarded.

@@ -233,6 +233,7 @@ function createSuiteClient({
       jobId: null, attempt: 0, treeHash: null, sha: null, dirty: null, queuedAt: null, startedAt: null, env: null, started: false,
       t0: now(), budgetMs, queueBudgetMs, runBudgetMs, buildBudgetMs, buildSince: null, timeoutMs, onSubmitted, onDetach, onState,
       shouldStop: () => ctx.stopWhy != null || shouldStop(), stopWhy: null,
+      signal: opts.signal && typeof opts.signal.addEventListener === 'function' ? opts.signal : null,
       failFast: typeof opts.repick === 'function', submitted: false, exclusive: opts.exclusive === true, shadow: opts.shadow === true, shots: opts.shots === true,
       shares: box && Array.isArray(shares) ? shares.map(({ share, version }) => ({ share, version })) : [],
       lostAfterMs: typeof opts.reroute === 'function' ? LOST_AFTER_MS : Infinity, cap: null, attempts: [], abandoned: null, ended: false,
@@ -295,6 +296,7 @@ function createSuiteClient({
           continue;
         }
         if (repick && !ctx.submitted && REPICKABLE.test(out.unknown || '')) {
+          if (ctx.shouldStop()) return conclude(ctx, { unknown: 'cancelled by the caller before submit' });
           const pick = repick;
           repick = null;
           ctx.failFast = false;
@@ -347,9 +349,10 @@ function createSuiteClient({
     }
   }
 
-  async function ask(ctx, fn, progress, attempts = Infinity, lostAfterMs = Infinity) {
+  async function ask(ctx, fn, progress, attempts = Infinity, lostAfterMs = Infinity, stoppable = false) {
     let since = null;
     for (let n = 1; ; n += 1) {
+      if (stoppable && ctx.shouldStop()) return { status: 0, body: null, stopped: true };
       const sent = since == null && lostAfterMs !== Infinity ? now() : null;
       const r = await once(ctx.peer, fn, ctx.wire);
       if (ctx.wire === 'pull' && r.status === 503 && r.body == null) { try { ctx.onDetach(); } catch {} }
@@ -361,8 +364,19 @@ function createSuiteClient({
       const toLost = since + lostAfterMs - now();
       if (toLost <= 0) return { ...r, unreachable: true, lost: true };
       progress(`waiting for runner ${ctx.peer}`);
-      await sleep(Math.min(retryMs, left, toLost));
+      await nap(Math.min(retryMs, left, toLost), stoppable ? ctx.signal : null);
     }
+  }
+
+  function nap(ms, signal) {
+    if (!signal) return sleep(ms);
+    if (signal.aborted) return Promise.resolve();
+    let off = () => {};
+    const woke = new Promise((resolve) => {
+      signal.addEventListener('abort', resolve, { once: true });
+      off = () => signal.removeEventListener('abort', resolve);
+    });
+    return Promise.race([sleep(ms), woke]).finally(off);
   }
 
   function deadlineOf(ctx) {
@@ -395,7 +409,8 @@ function createSuiteClient({
     ctx.attempt = attempt;
     try { onJob({ jobId, attempt }); } catch {}
     const jobPath = `/api/suite/jobs/${encodeURIComponent(jobId)}`;
-    const info = await ask(ctx, (c) => c.suiteAsk('GET', '/api/suite/info'), progress, ctx.failFast ? 1 : Infinity);
+    const info = await ask(ctx, (c) => c.suiteAsk('GET', '/api/suite/info'), progress, ctx.failFast ? 1 : Infinity, Infinity, true);
+    if (info.stopped) return { unknown: 'cancelled by the caller before submit' };
     if (restarted(info)) return { retry: 'runner-restart' };
     if (info.unreachable || !info.body || !info.body.ok) return { unknown: `runner unreachable: ${info.error || (info.body && info.body.error) || `status ${info.status}`}` };
     const limits = info.body.limits || {};
@@ -1479,6 +1494,7 @@ function createChannelHost({
   let asked = false;
   let finished = false;
   let wantCancel = false;
+  const stopper = new AbortController();
   let cancelSent = false;
   let inflight = null;
   const cancelled = new Set();
@@ -1551,7 +1567,7 @@ function createChannelHost({
       ...(box ? { box, ...(tr.shares ? { shares: tr.shares } : {}) } : {}),
       ...(tr.exclusive === true ? { exclusive: true } : {}),
       ...(shotsAt ? { shots: true } : {}),
-      shouldStop: () => wantCancel,
+      shouldStop: () => wantCancel, signal: stopper.signal,
       onSubmitted: ({ jobId }) => { inflight.jobId = jobId; fireCancel(); },
       onProgress: (line) => say({ progress: line }),
       ...(picked && picked.repick ? { repick: picked.repick, onRepick: moved } : {}),
@@ -1598,6 +1614,7 @@ function createChannelHost({
     },
     cancel() {
       wantCancel = true;
+      stopper.abort();
       fireCancel();
       return cancelSent;
     },
