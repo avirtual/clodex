@@ -152,20 +152,28 @@ function retireKeep() {
 
 let headSuffix = '';
 let tailLine = '';
+let preSuffix = '';
 let advisory = '';
 
-function fitAdvisory(head, code) {
-  const room = REPLY_LINE_MAX - head.length;
-  if (!advisory || code !== 0 || advisory.length <= room) return advisory;
-  if (room < 3) return '';
-  const cut = advisory.slice(0, room - 1);
+function wordCut(text, room) {
+  if (text.length <= room) return text;
+  const cut = text.slice(0, Math.max(0, room - 1));
   const space = cut.lastIndexOf(' ');
-  return `${space > 0 ? cut.slice(0, space) : cut}…`;
+  return space > 0 ? `${cut.slice(0, space)}…` : '';
 }
 
-function emit(msg, code, cap) {
-  const head = (cap ? String(msg).slice(0, cap) : String(msg)) + headSuffix;
-  process.stderr.write(head + fitAdvisory(head, code) + '\n' + (tailLine ? `${tailLine}\n` : ''));
+function emit(msg, code, cap, slow = '') {
+  const parts = { base: cap ? String(msg).slice(0, cap) : String(msg), slow, pre: preSuffix, notes: headSuffix, advisory };
+  const order = ['base', 'slow', 'pre', 'notes', 'advisory'];
+  const total = () => order.reduce((n, k) => n + parts[k].length, 0);
+  if (code === 0) {
+    for (const k of ['advisory', 'slow', 'pre']) {
+      const over = total() - REPLY_LINE_MAX;
+      if (over <= 0) break;
+      parts[k] = wordCut(parts[k], parts[k].length - over);
+    }
+  }
+  process.stderr.write(order.map((k) => parts[k]).join('') + '\n' + (tailLine ? `${tailLine}\n` : ''));
   process.exit(code);
 }
 
@@ -751,7 +759,7 @@ function recordedTotals(rec) {
 function digest(res, wallMs, note, advisoryNote) {
   const headAfter = gitRead(measure, ['rev-parse', 'HEAD']);
   if (headBefore && headAfter && headAfter !== headBefore) {
-    headSuffix = ` (HEAD moved to ${headAfter.slice(0, 9)} during the queue; the suite measured the tree at its start)`;
+    preSuffix = ` (HEAD moved to ${headAfter.slice(0, 9)} during the queue; the suite measured the tree at its start)`;
   }
   const stdout = res.stdout || '';
   const stderr = res.stderr || '';
@@ -762,7 +770,7 @@ function digest(res, wallMs, note, advisoryNote) {
   const recorded = totals ? null : recordedTotals(res.recorded);
   if (recorded) {
     totals = [null, recorded.pass, recorded.fail, recorded.tests];
-    headSuffix += ' (output unavailable; the counts are the runner\'s record)';
+    preSuffix += ' (output unavailable; the counts are the runner\'s record)';
   }
   if (note) headSuffix += ` ${note}`;
   if (advisoryNote) advisory = ` ${advisoryNote}`;
@@ -807,7 +815,7 @@ function digest(res, wallMs, note, advisoryNote) {
       advised.push(` — SLOW(advisory): ${name} ${m[1]}ms`);
     }
     const slow = advised.slice(0, 3).join('') + (advised.length > 3 ? `; +${advised.length - 3} more` : '');
-    emit(`[${LEAF}] ${TAG}${pass}/${tests} green (${wallShow(wallMs)})${breakdown}${slow}`, 0);
+    emit(`[${LEAF}] ${TAG}${pass}/${tests} green (${wallShow(wallMs)})${breakdown}`, 0, undefined, slow);
   }
 
   const SLOW_RE = /^SLOW: (?:(\d+)ms (.+)|(stale allowlist entry .+))$/gm;

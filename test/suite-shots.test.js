@@ -382,6 +382,20 @@ test('bin: a pool note cut to fit the host\'s reply cap ends with … at a word 
   assert.ok(OBSERVED_NOTE.startsWith(kept) && OBSERVED_NOTE[kept.length] === ' ', kept);
 });
 
+test('bin: slow advisories before the notes are cut so the shots clause and the runner stay inside the host\'s reply cap', async () => {
+  const slowName = 'test/screenshots-long-named-visual-regression-suite-a.test.js';
+  const answer = () => boxedAnswer('shots 32 files 9.8 MB', OBSERVED_NOTE)().map((m) => ({
+    ...m, stdout: `SLOW (advisory, unlocked run): 9000ms ${slowName}\nSLOW (advisory, unlocked run): 9100ms ${slowName}\nTOTALS: 1 pass, 0 fail, 1 tests\n`,
+  }));
+  const r = await binWithHost(binRoot(), SHOTS_PAYLOAD, answer);
+  const delivered = r.digest.slice(0, HOST_REPLY_CAP);
+  assert.strictEqual(r.code, 0);
+  assert.ok(delivered.includes(' — SLOW(advisory): '), `ENTER: the advisory part survived: ${r.digest}`);
+  assert.ok(delivered.includes('(shots 32 files 9.8 MB)'), delivered);
+  assert.ok(delivered.includes('(runner avh)'), delivered);
+  assert.ok(r.digest.length <= HOST_REPLY_CAP, r.digest);
+});
+
 test('bin: short notes are kept whole, the shots clause first', async () => {
   const root = binRoot();
   const r = await binWithHost(root, SHOTS_PAYLOAD, boxedAnswer('shots 2 files 1.0 MB', '(pool: skipped laptop: not connected)'));
