@@ -15,6 +15,7 @@ blocks a release.
 
 - Test runs: a run that is still waiting for a runner stops when the command that asked for it ends; before, it kept waiting for an unreachable runner for up to its queue limit and held a queued restart meanwhile.
 - Test runs: the part of a run's result line that reports returned screenshots now comes first and is no longer cut off when the notes about runners are long.
+- Headless nodes: after a hard power-off, a lock file whose process number now belongs to another program no longer stops Clodex from starting; before, the node refused to start every 5 seconds until the next reboot. The lock now records which process took it.
 
 ## 5.228.0 — 2026-12-03
 

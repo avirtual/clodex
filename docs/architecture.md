@@ -115,7 +115,7 @@ bundle), whose packaged form is the Docker image under
   Electron, no Xvfb, no windows/tray/ipc: `userDataPath` from
   `CLODEX_DATA_DIR` (or the platform default; the Electron host honours the same
   variable, via `app.setPath('userData')` before its single-instance lock), a
-  pidfile single-instance lock,
+  pidfile single-instance lock (`headless-lock.js`),
   log-only `openPath`/`notifyOS` seams, `restartHost` that shuts down and exits
   64 for a supervisor to relaunch, the `headless-restart.js` seams for the agent
   path, and SIGTERM/SIGINT → `engine.shutdown()` →
@@ -160,6 +160,10 @@ bundle), whose packaged form is the Docker image under
   or at boot. Driven only by the waiter events `restartWaitEvent` forwards;
   process memory except the `hostHoldFreeAt` cooldown.
   See `docs/notes/host-hold.md`.
+- **headless-lock.js** — the headless host's single-instance lock file: JSON
+  `{ pid, id }`, where `id` is the holder's process identity, so a pid reused
+  by another process after a reboot is taken over rather than refusing.
+  fs, the signal-0 probe and the identity / command-line readers are injected.
 - **headless-restart.js** — the headless host's shell over that waiter, plus its
   restart CAPABILITY. Off Electron a restart is an exit-64 a supervisor must
   answer, so `[agent:reboot]` is refused unless `CLODEX_SUPERVISED` declares one

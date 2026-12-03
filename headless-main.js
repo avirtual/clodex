@@ -121,29 +121,19 @@ process.on('unhandledRejection', (reason) => {
   log.error('crash', `unhandledRejection: ${(reason && reason.stack) || String(reason)}`);
 });
 
-// ── Single-instance lock ── a pidfile under userDataPath, with stale-pid
-// detection: kill(pid, 0) throwing ESRCH means the previous holder is gone.
 const PID_FILE = path.join(userDataPath, 'headless.pid');
+const { acquireLock, releaseLock } = require('./headless-lock');
 function acquirePidLock() {
-  try {
-    const prev = parseInt(fs.readFileSync(PID_FILE, 'utf8').trim(), 10);
-    if (prev && prev !== process.pid) {
-      let alive = false;
-      try { process.kill(prev, 0); alive = true; } catch (e) { alive = e.code === 'EPERM'; }
-      if (alive) {
-        log.error('startup', `another Clodex headless instance is running (pid ${prev}); refusing to start`);
-        process.exit(1);
-      }
-      log.warn('startup', `stale pidfile (pid ${prev} not running) — taking over`);
-    }
-  } catch { /* no pidfile / unreadable — first owner */ }
-  fs.writeFileSync(PID_FILE, String(process.pid));
+  const lock = acquireLock({ file: PID_FILE });
+  if (lock.action === 'refuse') {
+    log.error('startup', `another Clodex headless instance is running (pid ${lock.pid}); refusing to start`);
+    process.exit(1);
+  }
+  if (lock.reason === 'dead') log.warn('startup', `stale pidfile (pid ${lock.pid} not running) — taking over`);
+  if (lock.reason === 'reused') log.warn('startup', `stale pidfile (pid ${lock.pid} now belongs to another process) — taking over`);
 }
 function releasePidLock() {
-  try {
-    const cur = parseInt(fs.readFileSync(PID_FILE, 'utf8').trim(), 10);
-    if (cur === process.pid) fs.unlinkSync(PID_FILE);
-  } catch {}
+  releaseLock({ file: PID_FILE });
 }
 acquirePidLock();
 
