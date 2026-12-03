@@ -334,7 +334,7 @@ for (const [name, payload, why] of PAYLOAD_ROWS) {
   });
 }
 
-test('bin: shots is resolved against the measured tree and rides the request; the host\'s clause ends the digest', async () => {
+test('bin: shots is resolved against the measured tree and rides the request; the host\'s clause leads the notes', async () => {
   const root = binRoot();
   const r = await binWithHost(root, '{"shots":"out/shots","files":["test/x.test.js"]}', () => [{
     run: 'remote', runner: 'runner-1', status: 0, signal: null, stdout: 'TOTALS: 1 pass, 0 fail, 1 tests\n', stderr: '',
