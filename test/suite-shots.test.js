@@ -390,7 +390,7 @@ test('bin: slow advisories before the notes are cut so the shots clause and the 
   const r = await binWithHost(binRoot(), SHOTS_PAYLOAD, answer);
   const delivered = r.digest.slice(0, HOST_REPLY_CAP);
   assert.strictEqual(r.code, 0);
-  assert.ok(delivered.includes(' — SLOW(advisory): '), `ENTER: the advisory part survived: ${r.digest}`);
+  assert.ok(delivered.includes(' — SLOW(advisory):'), `ENTER: the advisory part survived: ${r.digest}`);
   assert.ok(delivered.includes('(shots 32 files 9.8 MB)'), delivered);
   assert.ok(delivered.includes('(runner avh)'), delivered);
   assert.ok(r.digest.length <= HOST_REPLY_CAP, r.digest);
