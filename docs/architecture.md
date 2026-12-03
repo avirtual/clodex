@@ -160,8 +160,9 @@ bundle), whose packaged form is the Docker image under
   or at boot. Driven only by the waiter events `restartWaitEvent` forwards;
   process memory except the `hostHoldFreeAt` cooldown.
   See `docs/notes/host-hold.md`.
-- **headless-lock.js** — the headless host's single-instance lock file: JSON
-  `{ pid, id }`, where `id` is the holder's process identity, so a pid reused
+- **headless-lock.js** — the headless host's single-instance lock file: the
+  pid on line 1 and the holder's process identity on line 2 (older builds'
+  `parseInt` still reads the pid), so a pid reused
   by another process after a reboot is taken over rather than refusing.
   fs, the signal-0 probe and the identity / command-line readers are injected.
 - **headless-restart.js** — the headless host's shell over that waiter, plus its

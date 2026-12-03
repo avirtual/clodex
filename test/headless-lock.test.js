@@ -46,7 +46,7 @@ test('debian: old-format 796, pid 796 alive as `/usr/sbin/cron -f` — takes ove
     content: '796\n', alive: { 796: true }, cmds: { 796: '/usr/sbin/cron -f' }, ids: { [OWN]: OWN_ID },
   });
   assert.deepStrictEqual(verdict, { action: 'take', reason: 'reused', pid: 796 });
-  assert.deepStrictEqual(JSON.parse(after), { pid: 4242, id: 'boot-b:9001' });
+  assert.strictEqual(after, '4242\nboot-b:9001');
 });
 
 test('old-format file whose pid is a live `node headless-main.js` — refuses', () => {
@@ -66,84 +66,90 @@ test('old-format file, live pid, command line unreadable — refuses', () => {
 test('old-format file, pid gone (ESRCH) — takes over as dead', () => {
   const { verdict, after } = run({ content: '796', cmds: { 796: '/usr/sbin/cron -f' }, ids: { [OWN]: OWN_ID } });
   assert.deepStrictEqual(verdict, { action: 'take', reason: 'dead', pid: 796 });
-  assert.deepStrictEqual(JSON.parse(after), { pid: 4242, id: 'boot-b:9001' });
+  assert.strictEqual(after, '4242\nboot-b:9001');
 });
 
 test('new-format, pid gone (ESRCH) — takes over as dead', () => {
   const { verdict, after } = run({
-    content: '{"pid":796,"id":"boot-a:1200"}', ids: { 796: 'boot-b:55', [OWN]: OWN_ID },
+    content: '796\nboot-a:1200', ids: { 796: 'boot-b:55', [OWN]: OWN_ID },
   });
   assert.deepStrictEqual(verdict, { action: 'take', reason: 'dead', pid: 796 });
-  assert.deepStrictEqual(JSON.parse(after), { pid: 4242, id: 'boot-b:9001' });
+  assert.strictEqual(after, '4242\nboot-b:9001');
 });
 
 test('new-format, live pid with a different identity — takes over as reused', () => {
   const { verdict, after } = run({
-    content: '{"pid":796,"id":"boot-a:1200"}', alive: { 796: true }, ids: { 796: 'boot-b:55', [OWN]: OWN_ID },
+    content: '796\nboot-a:1200', alive: { 796: true }, ids: { 796: 'boot-b:55', [OWN]: OWN_ID },
   });
   assert.deepStrictEqual(verdict, { action: 'take', reason: 'reused', pid: 796 });
-  assert.deepStrictEqual(JSON.parse(after), { pid: 4242, id: 'boot-b:9001' });
+  assert.strictEqual(after, '4242\nboot-b:9001');
 });
 
 test('new-format, live pid with a different identity behind EPERM — takes over as reused', () => {
   const { verdict, after } = run({
-    content: '{"pid":796,"id":"boot-a:1200"}', alive: { 796: 'EPERM' }, ids: { 796: 'boot-b:55', [OWN]: OWN_ID },
+    content: '796\nboot-a:1200', alive: { 796: 'EPERM' }, ids: { 796: 'boot-b:55', [OWN]: OWN_ID },
   });
   assert.deepStrictEqual(verdict, { action: 'take', reason: 'reused', pid: 796 });
-  assert.deepStrictEqual(JSON.parse(after), { pid: 4242, id: 'boot-b:9001' });
+  assert.strictEqual(after, '4242\nboot-b:9001');
 });
 
 test('new-format with equal identity — refuses', () => {
-  const content = '{"pid":796,"id":"boot-a:1200"}';
+  const content = '796\nboot-a:1200';
   const { verdict, after } = run({ content, alive: { 796: true }, ids: { 796: 'boot-a:1200', [OWN]: OWN_ID } });
   assert.deepStrictEqual(verdict, REFUSED_796);
-  assert.deepStrictEqual(JSON.parse(after), { pid: 796, id: 'boot-a:1200' });
+  assert.strictEqual(after, '796\nboot-a:1200');
 });
 
 test('new-format, identity reader returns null for the live holder — refuses', () => {
-  const content = '{"pid":796,"id":"boot-a:1200"}';
+  const content = '796\nboot-a:1200';
   const { verdict, after } = run({ content, alive: { 796: true }, ids: { 796: null, [OWN]: OWN_ID } });
   assert.deepStrictEqual(verdict, REFUSED_796);
-  assert.deepStrictEqual(JSON.parse(after), { pid: 796, id: 'boot-a:1200' });
+  assert.strictEqual(after, '796\nboot-a:1200');
 });
 
-test('new-format with a recorded null identity and a live pid — refuses', () => {
-  const content = '{"pid":796,"id":null}';
-  const { verdict, after } = run({ content, alive: { 796: true }, ids: { 796: 'boot-b:55', [OWN]: OWN_ID } });
-  assert.deepStrictEqual(verdict, REFUSED_796);
-  assert.deepStrictEqual(JSON.parse(after), { pid: 796, id: null });
+test('compatibility: what the new writer produces still parses to the pid under the 5.228.0 reader', () => {
+  const { after } = run({ content: null, ids: { [OWN]: OWN_ID } });
+  assert.strictEqual(after, '4242\nboot-b:9001');
+  assert.strictEqual(parseInt(String(after).trim(), 10), 4242);
+});
+
+test('an own identity containing a newline or carriage return is written as a bare pid', () => {
+  for (const id of ['boot-b\n9001', 'boot-b\r9001']) {
+    const { after } = run({ content: null, ids: { [OWN]: id } });
+    assert.strictEqual(after, '4242', JSON.stringify(id));
+  }
 });
 
 test('no lock file — takes it, writing its own identity', () => {
   const { verdict, after } = run({ content: null, ids: { [OWN]: OWN_ID } });
   assert.deepStrictEqual(verdict, { action: 'take', reason: null });
-  assert.deepStrictEqual(JSON.parse(after), { pid: 4242, id: 'boot-b:9001' });
+  assert.strictEqual(after, '4242\nboot-b:9001');
 });
 
-test('own identity unreadable — the lock records id null', () => {
+test('own identity unreadable — the lock is a bare pid', () => {
   const { verdict, after } = run({ content: null });
   assert.deepStrictEqual(verdict, { action: 'take', reason: null });
-  assert.deepStrictEqual(JSON.parse(after), { pid: 4242, id: null });
+  assert.strictEqual(after, '4242');
 });
 
 test('a file naming this process (either format) — takes it silently', () => {
-  for (const content of ['4242', '{"pid":4242,"id":"boot-a:1"}']) {
+  for (const content of ['4242', '4242\nboot-a:1']) {
     const { verdict, after } = run({ content, alive: { 4242: true }, ids: { [OWN]: OWN_ID } });
     assert.deepStrictEqual(verdict, { action: 'take', reason: null }, content);
-    assert.deepStrictEqual(JSON.parse(after), { pid: 4242, id: 'boot-b:9001' }, content);
+    assert.strictEqual(after, '4242\nboot-b:9001', content);
   }
 });
 
 test('unparsable content — takes over silently, as parseInt NaN did on base', () => {
-  for (const content of ['garbage', '', '{"pid":"x"}', '-1', '0']) {
+  for (const content of ['garbage', '', 'x\nboot-a:1', '-1', '0']) {
     const { verdict, after } = run({ content, alive: { 1: true }, ids: { [OWN]: OWN_ID } });
     assert.deepStrictEqual(verdict, { action: 'take', reason: null }, content);
-    assert.deepStrictEqual(JSON.parse(after), { pid: 4242, id: 'boot-b:9001' }, content);
+    assert.strictEqual(after, '4242\nboot-b:9001', content);
   }
 });
 
 test('release removes a file naming this pid, in either format', () => {
-  for (const content of ['4242', '{"pid":4242,"id":"boot-b:9001"}']) {
+  for (const content of ['4242', '4242\nboot-b:9001']) {
     const fs = memFs(content);
     releaseLock({ fs, file: FILE, ownPid: OWN });
     assert.strictEqual(fs.files.has(FILE), false, content);
@@ -151,7 +157,7 @@ test('release removes a file naming this pid, in either format', () => {
 });
 
 test('release leaves a file that names another pid untouched', () => {
-  for (const content of ['796', '{"pid":796,"id":"boot-a:1200"}']) {
+  for (const content of ['796', '796\nboot-a:1200']) {
     const fs = memFs(content);
     releaseLock({ fs, file: FILE, ownPid: OWN });
     assert.strictEqual(fs.files.get(FILE), content);

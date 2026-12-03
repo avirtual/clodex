@@ -52,15 +52,15 @@ function processCmdline(pid, { platform = process.platform, readFile = (p) => no
 }
 
 function parseLock(text) {
-  const s = String(text).trim();
-  let j = null;
-  try { j = JSON.parse(s); } catch {}
-  if (j && typeof j === 'object' && Number.isInteger(j.pid) && j.pid > 0) {
-    return { pid: j.pid, id: typeof j.id === 'string' && j.id ? j.id : null, legacy: false };
-  }
-  const n = parseInt(s, 10);
-  if (Number.isInteger(n) && n > 0) return { pid: n, id: null, legacy: true };
-  return null;
+  const lines = String(text).trim().split(/\r?\n/);
+  const n = parseInt(lines[0], 10);
+  if (!Number.isInteger(n) || n <= 0) return null;
+  const id = lines.length > 1 ? lines[1].trim() : '';
+  return id ? { pid: n, id, legacy: false } : { pid: n, id: null, legacy: true };
+}
+
+function formatLock(pid, id) {
+  return typeof id === 'string' && id && !/[\r\n]/.test(id) ? `${pid}\n${id}` : String(pid);
 }
 
 function probeSignal0(pid) {
@@ -104,7 +104,7 @@ function acquireLock(opts) {
   try { rec = parseLock(d.fs.readFileSync(d.file, 'utf8')); } catch {}
   const verdict = decide(rec, d);
   if (verdict.action === 'take') {
-    d.fs.writeFileSync(d.file, JSON.stringify({ pid: d.ownPid, id: d.identity(d.ownPid) }));
+    d.fs.writeFileSync(d.file, formatLock(d.ownPid, d.identity(d.ownPid)));
   }
   return verdict;
 }
@@ -117,4 +117,4 @@ function releaseLock(opts) {
   } catch {}
 }
 
-module.exports = { acquireLock, releaseLock, parseLock, parseStatStartTime, processIdentity, processCmdline };
+module.exports = { acquireLock, releaseLock, parseLock, formatLock,parseStatStartTime, processIdentity, processCmdline };
