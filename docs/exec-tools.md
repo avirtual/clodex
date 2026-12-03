@@ -449,9 +449,10 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   older runner with no manifest, a local run). The digest's notes follow the
   result and time in this order: the shots clause, the runner (or reroute),
   the box, then the host's `note` (pool and wait). A green line is delivered
-  sliced to 200 chars, so the script cuts that last note at a word and ends it
-  with `…` (`REPLY_LINE_MAX`) instead of letting the slice take the shots
-  clause or the runner. A fetch failure never resubmits
+  sliced to 200 chars, so the script cuts that last note, then the
+  `SLOW(advisory)` items, then the HEAD-moved / output-unavailable note, at a
+  word and ending with `…` (`REPLY_LINE_MAX`), instead of letting the slice
+  take the shots clause or the runner. A fetch failure never resubmits
   and never changes the verdict or TOTALS. The exec timeout kill and a channel disconnect each
   cancel the in-flight runner job once. Before the job is submitted they end
   the run at once with `cancelled by the caller before submit`: a run still
