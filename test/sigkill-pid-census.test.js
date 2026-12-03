@@ -235,8 +235,8 @@ const CENSUS = [
     why: "the generated pending drain's pid_alive over a claim dir's tag; rehome_orphans skips a non-positive tag before probing",
   },
   {
-    file: 'headless-main.js', pid: 'prev', sig: '0', count: 1, probe: true,
-    why: 'single-instance pidfile; a lying probe refuses to start rather than starting twice',
+    file: 'headless-lock.js', pid: 'pid', sig: '0', count: 1, probe: true,
+    why: 'single-instance pidfile; parseLock passes only a positive integer, and a lying probe refuses to start rather than starting twice',
   },
   {
     file: 'scripts/clodex-ctl-admin.js', pid: 'pid', sig: '0', count: 1, probe: true,

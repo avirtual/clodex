@@ -190,6 +190,7 @@ const SCANNED_MODULES = [
   // engine.js is what was extracted FROM main.js.
   'engine.js',
   'headless-main.js',
+  'headless-lock.js',
   'sandbox.js',
   'sandbox-port-forwarder.js',
   // Plugin core (plugin-plan.md [internal design doc, not in this repo] Phase 0/1). plugin-api.js is a pure leaf
