@@ -150,7 +150,7 @@ test('host: a remote run goes through the client as kind hand and streams its pr
     run: 'remote', runner: 'runner-1', status: 1, signal: null, stdout: res.stdout, stderr: 'e\n',
     error: null, unknown: null, treeHash: TREE, note: null,
   });
-  const { onSubmitted, onProgress, shouldStop, ...opts } = client.runs[0];
+  const { onSubmitted, onProgress, shouldStop, signal, ...opts } = client.runs[0];
   assert.deepStrictEqual(opts, {
     peer: 'p1', wire: 'push', name: 'runner-1', tree: f.dir, kind: 'hand', scope: 'own', team: 'tm', ticket: null, seat: 'hand-1',
     files: ['test/a.test.js'], flags: { CLODEX_TEST_LOCK: '1' }, setup: null, env: {},
@@ -717,6 +717,79 @@ test('host: a cancel before the submit means no job is submitted', async () => {
   open();
   assert.deepStrictEqual(await f.done, { run: 'remote', runner: 'runner-1', unknown: 'cancelled by the caller before submit' });
   assert.ok(!calls.includes('POST /api/suite/jobs'), calls.join('\n'));
+});
+
+const settled = (p) => Promise.race([p, turns(200).then(() => 'no answer')]);
+
+function stalledClient(conn) {
+  const sleeps = [];
+  const got = clientWith(conn, { now: () => 0, sleep: (ms) => { sleeps.push(ms); return new Promise(() => {}); } });
+  return { client: got.client, sleeps };
+}
+
+test('t2544: a cancel while the run waits for a runner that is not connected answers at once, submits nothing and leaves no outbound run', async () => {
+  const { conn, calls } = stubConn((m, p) => jobsAnswer(m, p));
+  const { client, sleeps } = stalledClient(conn);
+  const f = hostFor({ client, peers: { 'runner-1': 'p9' } });
+  f.host.onMessage(ask(f.dir));
+  await turns();
+  assert.deepStrictEqual([sleeps, client.outboundRuns().length], [[15000], 1], 'ENTER: the run sleeps out one retry and is listed outbound');
+  f.host.cancel();
+  assert.deepStrictEqual(await settled(f.done), { run: 'remote', runner: 'runner-1', unknown: 'cancelled by the caller before submit' });
+  assert.deepStrictEqual(sleeps, [15000]);
+  assert.strictEqual(calls.filter((c) => c === 'POST /api/suite/jobs').length, 0);
+  assert.deepStrictEqual(client.outboundRuns(), []);
+});
+
+test('t2544: a cancel during the one try a pooled run makes calls no repick after it', async () => {
+  let fail;
+  const failed = new Promise((r) => { fail = r; });
+  const { conn, calls } = stubConn(async (m, p) => {
+    if (p === '/api/suite/info') { await failed; return { status: 0, body: null, error: 'connect ECONNREFUSED' }; }
+    return jobsAnswer(m, p);
+  });
+  const { client } = stalledClient(conn);
+  let repicks = 0;
+  const f = hostFor({ client, pool: async () => ({ chosen: 'runner-1', repick: async () => { repicks += 1; return { peer: 'p1', wire: 'push', name: 'runner-1' }; } }) });
+  f.host.onMessage(ask(f.dir));
+  await turns();
+  assert.deepStrictEqual(calls, ['GET /api/suite/info'], 'ENTER: the one try is in flight');
+  f.host.cancel();
+  fail();
+  assert.deepStrictEqual(await settled(f.done), { run: 'remote', runner: 'runner-1', unknown: 'cancelled by the caller before submit' });
+  assert.strictEqual(repicks, 0);
+  assert.strictEqual(calls.filter((c) => c === 'POST /api/suite/jobs').length, 0);
+  assert.deepStrictEqual(client.outboundRuns(), []);
+});
+
+test('t2544: a cancel after the submit still sends the one DELETE and waits for the runner\'s answer', async () => {
+  let answer;
+  const answered = new Promise((r) => { answer = r; });
+  const { conn, calls } = stubConn(async (m, p) => {
+    if (m === 'GET' && p.startsWith('/api/suite/jobs?')) await answered;
+    return jobsAnswer(m, p);
+  });
+  const { client } = stalledClient(conn);
+  const f = hostFor({ client });
+  f.host.onMessage(ask(f.dir));
+  await turns();
+  assert.ok(calls.includes('POST /api/suite/jobs'), 'ENTER: the job was submitted');
+  f.host.cancel();
+  await turns();
+  assert.strictEqual(f.sent.some((m) => m.run), false, 'the host still waits for the runner');
+  answer();
+  await f.done;
+  assert.strictEqual(calls.filter((c) => c === 'DELETE /api/suite/jobs/run-1').length, 1);
+});
+
+test('t2544: with no cancel a run for a runner that is not connected waits to its queue budget', async () => {
+  let clock = 0;
+  const { conn } = stubConn((m, p) => jobsAnswer(m, p));
+  const { client } = clientWith(conn, { now: () => clock, sleep: async (ms) => { clock += ms; } });
+  const f = hostFor({ client, peers: { 'runner-1': 'p9' } });
+  f.host.onMessage(ask(f.dir));
+  assert.deepStrictEqual(await f.done, { run: 'remote', runner: 'runner-1', unknown: 'runner unreachable: no peer p9' });
+  assert.strictEqual(clock, 15 * 60 * 1000);
 });
 
 test('exec: a progress line after the channel closed is not sent', async (t) => {
@@ -1327,7 +1400,9 @@ test('t2425: with no queueMs the hand run options are exactly the 15 min queue o
   f.children[0].emit('message', ask(team.root));
   await turns();
   assert.strictEqual(client.runs.length, 1, 'ENTER: the job is in flight');
-  assert.deepStrictEqual(fnless(client.runs[0]), {
+  const { signal, ...given } = client.runs[0];
+  assert.ok(signal instanceof AbortSignal && !signal.aborted, 'the run gets the host\'s unfired stop signal');
+  assert.deepStrictEqual(fnless(given), {
     peer: 'p1', wire: 'push', name: 'runner-1', tree: team.root, kind: 'hand', scope: 'full', team: 'tm', ticket: null, seat: 'hand-1',
     files: [], flags: {}, setup: null, env: {},
     queueBudgetMs: 900000, runBudgetMs: 2280000, timeoutMs: 1260000, budgetMs: 3180000, route: 'hands:all',
