@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.228.0 — 2026-12-03
+
 - Test runners: when a runner host restarts, the node that sent a job now asks the restarted runner for that job's result before sending it again; before, a job that had already finished was run a second time and its first result discarded.
 - Peering: a peer's response that is cut short after it began now fails that request at once; before, the request never finished, which could stop the periodic check of that peer until Clodex was restarted.
 - Peering: a message to an agent on another node that is sent on a connection the peer had already closed is now sent once more on a new connection, and idle connections are closed before the peer closes them; before, such a message was reported as not delivered and had to be sent again by hand.
