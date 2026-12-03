@@ -446,7 +446,12 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   the row, and publishes each without overwrite. The reply carries `shots`, one
   clause the digest appends: `shots 3 files 1.2 MB`, plus `, N dropped
   (reasons)` and `, N exists`, or `shots not returned: <why>` (expired, an
-  older runner with no manifest, a local run). A fetch failure never resubmits
+  older runner with no manifest, a local run). The digest's notes follow the
+  result and time in this order: the shots clause, the runner (or reroute),
+  the box, then the host's `note` (pool and wait). A green line is delivered
+  sliced to 200 chars, so the script cuts that last note at a word and ends it
+  with `…` (`REPLY_LINE_MAX`) instead of letting the slice take the shots
+  clause or the runner. A fetch failure never resubmits
   and never changes the verdict or TOTALS. The exec timeout kill and a channel disconnect each
   cancel the in-flight runner job once. Before the job is submitted they end
   the run at once with `cancelled by the caller before submit`: a run still

@@ -341,7 +341,7 @@ test('bin: shots is resolved against the measured tree and rides the request; th
     error: null, unknown: null, treeHash: TREE, note: null, shots: 'shots 3 files 1.2 MB, 1 exists',
   }]);
   assert.deepStrictEqual(r.requests.map((m) => [m.op, m.files, m.named, m.shots]), [['suite', ['test/x.test.js'], true, path.join(root, 'out', 'shots')]]);
-  assert.match(r.digest, /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s\) \(runner runner-1\) \(shots 3 files 1\.2 MB, 1 exists\)$/);
+  assert.match(r.digest, /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s\) \(shots 3 files 1\.2 MB, 1 exists\) \(runner runner-1\)$/);
   assert.strictEqual(r.code, 0);
 });
 
@@ -352,7 +352,41 @@ test('bin: a red remote run keeps the shots clause past the digest cap', async (
     error: null, unknown: null, treeHash: TREE, note: null, shots: 'shots 0 files 0 B, 3 dropped (fetch)',
   }]);
   assert.strictEqual(r.code, 1);
-  assert.match(r.digest, / 0\/1 green, 1 failing .*\(runner runner-1\) \(shots 0 files 0 B, 3 dropped \(fetch\)\)$/);
+  assert.match(r.digest, / 0\/1 green, 1 failing .*\(shots 0 files 0 B, 3 dropped \(fetch\)\) \(runner runner-1\)$/);
+});
+
+const HOST_REPLY_CAP = 200;
+const OBSERVED_NOTE = '(pool: skipped MacBook-Pro-3: no box for this job, portable-debian: not connected) (waited 5m on avh; MacBook-Pro-3 was busy with another job)';
+const boxedAnswer = (shots, note) => () => [{
+  run: 'remote', runner: 'avh', status: 0, signal: null, stdout: 'TOTALS: 1 pass, 0 fail, 1 tests\n', stderr: '',
+  error: null, unknown: null, treeHash: TREE, note, shots, box: { isolation: 'container', imageId: 'sha256:87b61d5fb540aaaaaaaa' },
+}];
+const SHOTS_PAYLOAD = '{"shots":"out","files":["test/x.test.js"]}';
+
+for (const clause of ['shots 32 files 9.8 MB', 'shots not returned: expired on the runner']) {
+  test(`bin: a green line with long pool notes keeps "${clause}" and the runner inside the host's reply cap`, async () => {
+    const r = await binWithHost(binRoot(), SHOTS_PAYLOAD, boxedAnswer(clause, OBSERVED_NOTE));
+    const delivered = r.digest.slice(0, HOST_REPLY_CAP);
+    assert.strictEqual(r.code, 0);
+    assert.ok(delivered.includes(`(${clause})`), delivered);
+    assert.ok(delivered.includes('(runner avh)'), delivered);
+  });
+}
+
+test('bin: a pool note cut to fit the host\'s reply cap ends with … at a word boundary', async () => {
+  const r = await binWithHost(binRoot(), SHOTS_PAYLOAD, boxedAnswer('shots 32 files 9.8 MB', OBSERVED_NOTE));
+  assert.ok(r.digest.length <= HOST_REPLY_CAP, r.digest);
+  assert.ok(r.digest.endsWith('…'), r.digest);
+  const kept = r.digest.slice(r.digest.indexOf(' (pool: ') + 1, -1);
+  assert.ok(kept.startsWith('(pool: skipped MacBook-Pro-3'), `ENTER: part of the note survived: ${r.digest}`);
+  assert.ok(OBSERVED_NOTE.startsWith(kept) && OBSERVED_NOTE[kept.length] === ' ', kept);
+});
+
+test('bin: short notes are kept whole, the shots clause first', async () => {
+  const root = binRoot();
+  const r = await binWithHost(root, SHOTS_PAYLOAD, boxedAnswer('shots 2 files 1.0 MB', '(pool: skipped laptop: not connected)'));
+  assert.strictEqual(r.digest.replace(/\(\d+m \d{2}s\)/, '(<WALL>)'),
+    `[${path.basename(root)}] named: 1 file: 1/1 green (<WALL>) (shots 2 files 1.0 MB) (runner avh) (box container, image 87b61d5fb540) (pool: skipped laptop: not connected)`);
 });
 
 test('bin: a run the host sends local says the shots were not returned', async () => {

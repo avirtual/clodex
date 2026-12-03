@@ -44,6 +44,7 @@ const DIAG_CAP = 400;
 const RAW_CAP = 400;
 const LOCK_WAIT_MS = 15 * 60 * 1000;
 const UNKNOWN_DIGEST_MAX = 1200;
+const REPLY_LINE_MAX = 200;
 
 function keepShow() {
   const home = os.homedir();
@@ -151,9 +152,20 @@ function retireKeep() {
 
 let headSuffix = '';
 let tailLine = '';
+let advisory = '';
+
+function fitAdvisory(head, code) {
+  const room = REPLY_LINE_MAX - head.length;
+  if (!advisory || code !== 0 || advisory.length <= room) return advisory;
+  if (room < 3) return '';
+  const cut = advisory.slice(0, room - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${space > 0 ? cut.slice(0, space) : cut}…`;
+}
 
 function emit(msg, code, cap) {
-  process.stderr.write((cap ? String(msg).slice(0, cap) : String(msg)) + headSuffix + '\n' + (tailLine ? `${tailLine}\n` : ''));
+  const head = (cap ? String(msg).slice(0, cap) : String(msg)) + headSuffix;
+  process.stderr.write(head + fitAdvisory(head, code) + '\n' + (tailLine ? `${tailLine}\n` : ''));
   process.exit(code);
 }
 
@@ -715,7 +727,7 @@ function askHost() {
     digest({
       status: m.status, signal: m.signal, stdout: m.stdout, stderr: m.stderr, error: null,
       recorded: m.output === 'unavailable' ? m.recorded : null,
-    }, Date.now() - startedAt, [via, box, m.note, shots].filter(Boolean).join(' ') || null);
+    }, Date.now() - startedAt, [shots, via, box].filter(Boolean).join(' ') || null, m.note ? String(m.note) : null);
   });
   startedIso = nowIso();
   startedAt = Date.now();
@@ -736,7 +748,7 @@ function recordedTotals(rec) {
   return { outcome: rec.outcome, pass, fail, tests };
 }
 
-function digest(res, wallMs, note) {
+function digest(res, wallMs, note, advisoryNote) {
   const headAfter = gitRead(measure, ['rev-parse', 'HEAD']);
   if (headBefore && headAfter && headAfter !== headBefore) {
     headSuffix = ` (HEAD moved to ${headAfter.slice(0, 9)} during the queue; the suite measured the tree at its start)`;
@@ -753,6 +765,7 @@ function digest(res, wallMs, note) {
     headSuffix += ' (output unavailable; the counts are the runner\'s record)';
   }
   if (note) headSuffix += ` ${note}`;
+  if (advisoryNote) advisory = ` ${advisoryNote}`;
   const code = recorded ? (recorded.outcome === 'pass' && recorded.fail === 0 ? 0 : res.status || 1) : res.status;
   const exitCode = code || 1;
 

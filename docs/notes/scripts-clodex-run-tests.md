@@ -118,3 +118,7 @@ assembles — `path.join(__dirname, '..', 'scripts', 'x.js')`, a name built from
 variable — is matched by neither, and no pattern work closes that without
 executing the test. Hence `OWN_SCANNERS` unconditionally: the repo-wide checks
 are the floor under a selection rule that cannot be complete.
+
+## REPLY_LINE_MAX
+
+The host slices a clean-exit `replyStderr` line to 200 chars (`lastStderrLine().slice(0, 200)` in session-manager.js's exec close handler, for every def without `replyMaxBytes`); a red line rides `SUITE_TAIL_MAX` and is not bounded here.
