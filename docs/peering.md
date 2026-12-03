@@ -1033,6 +1033,8 @@ job or a result for another job or tree is `unknown`, never a pass.
 A queued restart (reboot or Restart When Idle) also waits for the runs this
 node has in flight on other runners (`outboundRuns`), under the same
 `restartWaitsForSuite` seam and 30-minute cap as the local runner's jobs.
+A hand run whose caller cancels before its job is submitted leaves that list
+at once instead of waiting out its queue budget.
 A minute after boot, `recoverOpenRuns` reads the ledger's last 512 KB and
 closes every remote start row (`runner` set, `wire` push or pull) that has no
 end row, began before this process booted and within the runner's 24 h

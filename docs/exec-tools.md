@@ -448,7 +448,12 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   (reasons)` and `, N exists`, or `shots not returned: <why>` (expired, an
   older runner with no manifest, a local run). A fetch failure never resubmits
   and never changes the verdict or TOTALS. The exec timeout kill and a channel disconnect each
-  cancel the in-flight runner job once. A script with no channel (a shell, an
+  cancel the in-flight runner job once. Before the job is submitted they end
+  the run at once with `cancelled by the caller before submit`: a run still
+  waiting for a runner that is not connected stops retrying and makes no
+  repick, and leaves `outboundRuns`. A stop while the submit POST itself is
+  being retried keeps that POST going; once the runner accepts it the job is
+  cancelled. A script with no channel (a shell, an
   older host) runs locally.
   The `own` selection happens in the wrapper before the request is sent, over
   the team's test roots (`testRoots` in team.json, default `test` and
