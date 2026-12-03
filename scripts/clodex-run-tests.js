@@ -166,7 +166,7 @@ function emit(msg, code, cap, slow = '') {
   const parts = { base: cap ? String(msg).slice(0, cap) : String(msg), slow, pre: preSuffix, notes: headSuffix, advisory };
   const order = ['base', 'slow', 'pre', 'notes', 'advisory'];
   const total = () => order.reduce((n, k) => n + parts[k].length, 0);
-  if (code === 0) {
+  if (code === 0 && (parts.pre || parts.notes || parts.advisory)) {
     for (const k of ['advisory', 'slow', 'pre']) {
       const over = total() - REPLY_LINE_MAX;
       if (over <= 0) break;
