@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Test runs: a run that is still waiting for a runner stops when the command that asked for it ends; before, it kept waiting for an unreachable runner for up to its queue limit and held a queued restart meanwhile.
+- Test runs: the part of a run's result line that reports returned screenshots now comes first and is no longer cut off when the notes about runners are long.
 
 ## 5.228.0 — 2026-12-03
 

@@ -44,6 +44,7 @@ const DIAG_CAP = 400;
 const RAW_CAP = 400;
 const LOCK_WAIT_MS = 15 * 60 * 1000;
 const UNKNOWN_DIGEST_MAX = 1200;
+const REPLY_LINE_MAX = 200;
 
 function keepShow() {
   const home = os.homedir();
@@ -151,9 +152,28 @@ function retireKeep() {
 
 let headSuffix = '';
 let tailLine = '';
+let preSuffix = '';
+let advisory = '';
 
-function emit(msg, code, cap) {
-  process.stderr.write((cap ? String(msg).slice(0, cap) : String(msg)) + headSuffix + '\n' + (tailLine ? `${tailLine}\n` : ''));
+function wordCut(text, room) {
+  if (text.length <= room) return text;
+  const cut = text.slice(0, Math.max(0, room - 1));
+  const space = cut.lastIndexOf(' ');
+  return space > 0 ? `${cut.slice(0, space)}…` : '';
+}
+
+function emit(msg, code, cap, slow = '') {
+  const parts = { base: cap ? String(msg).slice(0, cap) : String(msg), slow, pre: preSuffix, notes: headSuffix, advisory };
+  const order = ['base', 'slow', 'pre', 'notes', 'advisory'];
+  const total = () => order.reduce((n, k) => n + parts[k].length, 0);
+  if (code === 0 && (parts.pre || parts.notes || parts.advisory)) {
+    for (const k of ['advisory', 'slow', 'pre']) {
+      const over = total() - REPLY_LINE_MAX;
+      if (over <= 0) break;
+      parts[k] = wordCut(parts[k], parts[k].length - over);
+    }
+  }
+  process.stderr.write(order.map((k) => parts[k]).join('') + '\n' + (tailLine ? `${tailLine}\n` : ''));
   process.exit(code);
 }
 
@@ -715,7 +735,7 @@ function askHost() {
     digest({
       status: m.status, signal: m.signal, stdout: m.stdout, stderr: m.stderr, error: null,
       recorded: m.output === 'unavailable' ? m.recorded : null,
-    }, Date.now() - startedAt, [via, box, m.note, shots].filter(Boolean).join(' ') || null);
+    }, Date.now() - startedAt, [shots, via, box].filter(Boolean).join(' ') || null, m.note ? String(m.note) : null);
   });
   startedIso = nowIso();
   startedAt = Date.now();
@@ -736,10 +756,10 @@ function recordedTotals(rec) {
   return { outcome: rec.outcome, pass, fail, tests };
 }
 
-function digest(res, wallMs, note) {
+function digest(res, wallMs, note, advisoryNote) {
   const headAfter = gitRead(measure, ['rev-parse', 'HEAD']);
   if (headBefore && headAfter && headAfter !== headBefore) {
-    headSuffix = ` (HEAD moved to ${headAfter.slice(0, 9)} during the queue; the suite measured the tree at its start)`;
+    preSuffix = ` (HEAD moved to ${headAfter.slice(0, 9)} during the queue; the suite measured the tree at its start)`;
   }
   const stdout = res.stdout || '';
   const stderr = res.stderr || '';
@@ -750,9 +770,10 @@ function digest(res, wallMs, note) {
   const recorded = totals ? null : recordedTotals(res.recorded);
   if (recorded) {
     totals = [null, recorded.pass, recorded.fail, recorded.tests];
-    headSuffix += ' (output unavailable; the counts are the runner\'s record)';
+    preSuffix += ' (output unavailable; the counts are the runner\'s record)';
   }
   if (note) headSuffix += ` ${note}`;
+  if (advisoryNote) advisory = ` ${advisoryNote}`;
   const code = recorded ? (recorded.outcome === 'pass' && recorded.fail === 0 ? 0 : res.status || 1) : res.status;
   const exitCode = code || 1;
 
@@ -794,7 +815,7 @@ function digest(res, wallMs, note) {
       advised.push(` — SLOW(advisory): ${name} ${m[1]}ms`);
     }
     const slow = advised.slice(0, 3).join('') + (advised.length > 3 ? `; +${advised.length - 3} more` : '');
-    emit(`[${LEAF}] ${TAG}${pass}/${tests} green (${wallShow(wallMs)})${breakdown}${slow}`, 0);
+    emit(`[${LEAF}] ${TAG}${pass}/${tests} green (${wallShow(wallMs)})${breakdown}`, 0, undefined, slow);
   }
 
   const SLOW_RE = /^SLOW: (?:(\d+)ms (.+)|(stale allowlist entry .+))$/gm;
