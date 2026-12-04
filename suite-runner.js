@@ -1558,7 +1558,7 @@ function createSuiteRunner({
       shares: held.map(({ name, version }) => ({ name, version })),
       limits: { packMaxBytes: lim.packMaxBytes, chunkMax: lim.chunkMax, queueMax: lim.queueMax },
       queue: { running: active.size ? active.keys().next().value : null, queued: queue().map((j) => j.id) },
-      slots: { total: slotTotal, inUse: onDrained || fenced || aloneActive() ? slotTotal : active.size },
+      slots: { total: slotTotal, inUse: onDrained || fenced || maintenance || aloneActive() ? slotTotal : active.size },
       pending: [...jobs.values()].filter((j) => j.state === 'awaiting-pack' || (j.state === 'build' && !active.has(j.id))).length,
       exclusive: exclusiveMode,
     };

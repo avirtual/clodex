@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Peers: after a network loss, a forward to a peer is retried at most 15 s apart (was up to 60 s), and each attempt and each exit is written to the log.
+- Test runs: a runner busy with its own cleanup now reports no free slot, so a run is sent to an idle runner instead of waiting behind the cleanup.
 
 ## 5.229.0 — 2026-12-04
 
