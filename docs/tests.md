@@ -128,6 +128,10 @@ Run it alone, outside the suite's six-second gate:
 Its engines run on temporary state roots, so their containers carry a runner
 label no live runner shares; teardown removes them by that label.
 
+## Suite lock
+
+A sweep of `scripts/run-tests.js` takes `.test-digest.lock` (or `CLODEX_TEST_LOCK_DIR`), a directory holding `pid`, `tree` and `identity`, the holder's process identity (boot id and start time on Linux, `ps` lstart elsewhere; absent when it cannot be read). A lock whose pid is dead is stale and reclaimed. A lock whose pid is alive is reclaimed only when its `identity` differs from that pid's current identity; with no `identity` file (written by an older runner) or no readable current identity it is waited on.
+
 ## Per-file durations of the last full run
 
 A full `scripts/run-tests.js` run writes `.test-durations.last.json` beside `.test-digest.last` (the repo root, or `CLODEX_TEST_LOCK_DIR`'s parent). `node scripts/run-tests.js --durations` prints the 25 slowest files from it without running tests.

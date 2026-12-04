@@ -252,7 +252,7 @@ test('lock: a live pid whose recorded identity is another process\'s is reclaime
   const { root, lockDir } = mkRoot();
   liveLock(lockDir, 'Thu Jan  1 00:00:00 1970');
   try {
-    const res = runWaiting(root, '100000');
+    const res = runWaiting(root, '5000');
     assert.doesNotMatch(res.stderr, /queued behind pid/);
     assert.match(res.stdout, /TOTALS: [1-9]\d* pass, 0 fail, [1-9]\d* tests/);
     assert.strictEqual(res.status, 0);

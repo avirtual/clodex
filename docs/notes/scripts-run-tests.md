@@ -34,6 +34,14 @@ stderr line sliced to 200 (`session-manager.js`, `_handleExecIntent`). The
 re-emit instruction must stay inside that, and the `kill … && rm -rf`
 remediation — for a human at a terminal, not a seat — after it.
 
+## readLockHolder
+
+A live pid is stale only on positive evidence: an `identity` file that differs from the pid's current identity. A missing `identity` (an older runner, or `scripts/test-digest.sh`) or an unreadable current identity keeps the lock held, since every worktree of a team shares one lock dir across script versions.
+
+## processIdentity
+
+A copy of `processIdentity` in headless-lock.js, not a require: the lock tests copy only `scripts/run-tests.js` and `scripts/test-escapes.js` into a bare root, where `../headless-lock.js` is absent. `test/run-tests-lock.test.js` pins the two equal.
+
 ## lockNote
 
 `CLODEX_TEST_LOCK_NOTE_FD` names an fd `scripts/clodex-run-tests.js` maps to its

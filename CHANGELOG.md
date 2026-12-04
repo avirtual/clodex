@@ -18,6 +18,7 @@ blocks a release.
 - Restart: a seat that another startup path had already brought back when the restore reached it is no longer logged as a failed restore or offered for retry.
 - Test runs: `clodex-run-tests` takes `output`, a file that receives the last 256 KiB of the run's test output whether the run passes or fails, so a hand can read what a passing test printed.
 - Wirescope: stopping or restarting the proxy no longer signals a process only because its number matches the one recorded before a reboot; the recorded process is now identified by its start time, or by its command line for a record written by an older version.
+- Test runs: a suite lock left behind by a reboot or a killed run is no longer honoured just because an unrelated process now has the recorded number; such a lock is taken over at once instead of blocking each run for 15 to 20 minutes.
 
 ## 5.229.0 — 2026-12-04
 
