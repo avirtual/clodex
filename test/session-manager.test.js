@@ -1103,6 +1103,7 @@ test('who: an assistant-flagged seat is not listed, with no record lookup for it
   m.sessions.set('asst', { name: 'asst', agentType: 'claude', workspaceId: 'ws1', _assistant: true });
   await m._handleIntent('a', { type: 'who' });
   assert.deepStrictEqual(injected, ['[agent:peers] b (idle)']);
+  assert.deepStrictEqual(gets.filter((n) => n === 'asst'), []);
 });
 
 test('who: a seat whose last stream turn failed reads "last turn failed" after its idle time', async () => {
@@ -1119,7 +1120,6 @@ test('who: a seat whose last stream turn failed reads "last turn failed" after i
   m.sessions.set('c', { name: 'c', agentType: 'claude', workspaceId: 'ws1', activityState: 'idle', activityTs: at });
   await m._handleIntent('a', { type: 'who' });
   assert.deepStrictEqual(injected, ['[agent:peers] b (idle 3m, last turn failed), c (idle 3m)']);
-  assert.deepStrictEqual(gets.filter((n) => n === 'asst'), []);
 });
 
 test('who: three live non-assistant seats cost no persistence get for any listed seat', async () => {
