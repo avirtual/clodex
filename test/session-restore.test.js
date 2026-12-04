@@ -413,3 +413,109 @@ test('restore restamps awokeAt on a re-spawned assistant and leaves other entrie
   assert.ok(store.get('asst').awokeAt >= before, `awokeAt ${store.get('asst').awokeAt}`);
   assert.strictEqual(store.get('plain').awokeAt, 1000);
 });
+
+function racingManager() {
+  const created = [];
+  const manager = {
+    sessions: new Map(),
+    _creating: new Set(),
+    async create(name) {
+      created.push(name);
+      if (manager.sessions.has(name) || manager._creating.has(name)) throw new Error(`Session "${name}" already exists`);
+      manager.sessions.set(name, { backend: 'claude-code' });
+    },
+    resumeCwdOf: (e) => e.cwd,
+    pendingCountFor: () => 2,
+    teamNameFor: () => 'shop',
+  };
+  return { manager, created };
+}
+
+function recordingLog() {
+  const lines = [];
+  return {
+    lines,
+    info: (tag, msg) => lines.push(['info', tag, msg]),
+    warn: (tag, msg) => lines.push(['warn', tag, msg]),
+    error: (tag, msg) => lines.push(['error', tag, msg]),
+  };
+}
+
+const startedElsewhereRow = {
+  name: 'hand-r2', type: 'claude', cwd: '/w/h', label: null, effort: null, posture: 'default',
+  backend: 'claude-code', team: 'shop', replay: 'early-output', activity: 'thinking',
+  compacting: null, attention: null, pendingCount: 2, createdAt: null,
+  ctx: null, ctxTok: null, ctxSize: null, ctxCost: null, ctxModel: null, proxy: null, voice: 'tap',
+};
+
+const startedElsewhereLog = [['info', 'session', 'restore hand-r2: already started by another path — reported as running']];
+
+test('a session another path starts while the resume bake is pending is reported as running, not failed', async () => {
+  const { manager, created } = racingManager();
+  const log = recordingLog();
+  const persistence = fakePersistence([{ name: 'hand-r2', type: 'claude', cwd: '/w/h', sessionId: 'sid-h' }]);
+  const out = await restoreSessionsForWorkspace({
+    workspaceId: 'ws1', persistence, manager, ...noopDeps, log,
+    maybeCompactBeforeResume: async () => {
+      manager.sessions.set('hand-r2', { backend: 'claude-code', pendingOutput: 'early-output', activityState: 'thinking' });
+    },
+  });
+  assert.deepStrictEqual(out, [startedElsewhereRow]);
+  assert.deepStrictEqual(created, [], 'the restore loop does not create a seat that is already live');
+  assert.strictEqual(manager.sessions.get('hand-r2').pendingOutput, '', 'buffered output is flushed');
+  assert.deepStrictEqual(log.lines, startedElsewhereLog);
+  assert.deepStrictEqual(persistence.calls, [['listForWorkspace', 'ws1']]);
+});
+
+test('a create() that throws already-exists while another path is still creating the name waits for it and reports it running', async () => {
+  const { manager, created } = racingManager();
+  const log = recordingLog();
+  const sleeps = [];
+  const realCreate = manager.create;
+  manager.create = async (name, ...rest) => {
+    manager._creating.add(name);
+    return realCreate(name, ...rest);
+  };
+  const sleepFn = async (ms) => {
+    sleeps.push(ms);
+    manager._creating.delete('hand-r2');
+    manager.sessions.set('hand-r2', { backend: 'claude-code', pendingOutput: 'early-output', activityState: 'thinking' });
+  };
+  const persistence = fakePersistence([{ name: 'hand-r2', type: 'claude', cwd: '/w/h', sessionId: 'sid-h' }]);
+  const out = await restoreSessionsForWorkspace({
+    workspaceId: 'ws1', persistence, manager, ...noopDeps, log, sleepFn,
+  });
+  assert.deepStrictEqual(created, ['hand-r2'], 'ENTER: create was called and threw');
+  assert.deepStrictEqual(sleeps, [50], 'the loop waited for the other creation to land');
+  assert.deepStrictEqual(out, [startedElsewhereRow]);
+  assert.deepStrictEqual(log.lines, startedElsewhereLog);
+  assert.deepStrictEqual(persistence.calls, [['listForWorkspace', 'ws1']]);
+});
+
+for (const { title, message } of [
+  { title: 'an already-exists throw with the name neither live nor being created', message: 'Session "hand-r2" already exists' },
+  { title: 'any other create() throw', message: 'Directory does not exist: /w/h' },
+]) {
+  test(`${title} is still a failed restore with an ERROR line`, async () => {
+    const log = recordingLog();
+    const manager = {
+      sessions: new Map(),
+      _creating: new Set(),
+      async create() { throw new Error(message); },
+      resumeCwdOf: (e) => e.cwd,
+      pendingCountFor: () => 0,
+      teamNameFor: () => 'shop',
+    };
+    const persistence = fakePersistence([{ name: 'hand-r2', type: 'claude', cwd: '/w/h', sessionId: 'sid-h' }]);
+    const out = await restoreSessionsForWorkspace({
+      workspaceId: 'ws1', persistence, manager, ...noopDeps, log,
+      sleepFn: async () => { throw new Error('no wait expected'); },
+    });
+    assert.deepStrictEqual(out, [{
+      name: 'hand-r2', type: 'claude', cwd: '/w/h', label: null, team: 'shop',
+      failed: true, error: message, voice: 'tap', posture: 'default',
+    }]);
+    assert.deepStrictEqual(log.lines, [['error', 'session', `restore failed hand-r2: ${message}`]]);
+    assert.deepStrictEqual(persistence.calls, [['listForWorkspace', 'ws1']]);
+  });
+}
