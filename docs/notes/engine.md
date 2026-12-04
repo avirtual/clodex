@@ -116,7 +116,3 @@ Seat file attachments (`file-<stamp>-<n>-<name>`) share the image 24 h class and
 ## createEngine
 
 `seams.noSeed` skips seeding the shipped library, skills and env defaults; it throws outside `NODE_TEST_CONTEXT` because production must never build an unseeded engine.
-
-## restoreSessionsForWorkspace
-
-`singleFlightByKey(runRestoreForWorkspace)`: on the headless host the boot restore and a web tab's `app:restore-sessions` can overlap on one workspace, and two runs each create the same entries. The in-flight entry clears on settle, a throw included, so a window reload restores again.

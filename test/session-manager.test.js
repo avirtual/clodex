@@ -17806,6 +17806,9 @@ test('create: a second concurrent create for the same name refuses instead of st
   const firstCreate = agentCreate('dup');           // parks inside start(), bound
   await new Promise(r => setTimeout(r, 60));
   try {
+    assert.strictEqual(m._creating.has('dup'), true, 'ENTER: the first create holds the name while parked in start()');
+    await assert.rejects(() => agentCreate('dup'), /Session "dup" already exists/);
+    m._creating.delete('dup');
     await assert.rejects(() => agentCreate('dup'), /already running elsewhere/,
       'a name this process is already bound to must be refused, not force-cleaned — the own-pid clause is for a DEAD engine, and this engine is alive and listening');
     assert.strictEqual(verdicts[verdicts.length - 1], true,
