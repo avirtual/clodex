@@ -426,3 +426,76 @@ test('log: both managers hand their log to the tunnels they build', async (t) =>
   assert.match(wireLines[0], /^tunnel w1: spawn ssh on local port \d+$/);
   assert.match(webLines[0], /^tunnel v1: spawn ssh on local port \d+$/);
 });
+
+async function failTenAtCapThree(t) {
+  const { children, spawnFn } = makeSpawnRecorder();
+  const lines = [];
+  const tun = new SupervisedTunnel(peerish({ spawnFn, backoffMinMs: 1_000, backoffMaxMs: 4_000, pinPort: true, log: (m) => lines.push(m) }));
+  t.after(() => tun.stop());
+  tun.start();
+  await waitFor(() => children.length === 1, 'the first spawn');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  for (let i = 0; i < 10; i++) {
+    children[i].emit('exit', 255, null);
+    if (i < 9) t.mock.timers.tick(4_000);
+  }
+  return { tun, children, lines, port: tun.localPort };
+}
+
+test('log: ten failures at a cap reached on the third log six lines, the last saying it keeps failing', async (t) => {
+  const { children, lines, port } = await failTenAtCapThree(t);
+  assert.strictEqual(children.length, 10, 'ENTER: ten spawns really happened');
+  assert.deepStrictEqual(lines, [
+    `tunnel p1: spawn ssh on local port ${port}`,
+    `tunnel p1: ssh on local port ${port} exited (code 255, signal null); retry in 1000ms`,
+    `tunnel p1: spawn ssh on local port ${port}`,
+    `tunnel p1: ssh on local port ${port} exited (code 255, signal null); retry in 2000ms`,
+    `tunnel p1: spawn ssh on local port ${port}`,
+    `tunnel p1: ssh on local port ${port} exited (code 255, signal null); keeps failing, retried every 4000ms`,
+  ]);
+});
+
+test('log: a recovery after going quiet logs one line naming the unlogged attempts, then failures log again', async (t) => {
+  const { children, lines, port } = await failTenAtCapThree(t);
+  t.mock.timers.tick(4_000);
+  assert.strictEqual(children.length, 11, 'ENTER: the eleventh spawn happened');
+  t.mock.timers.tick(100_001);
+  const before = lines.length;
+  children[10].emit('exit', 255, null);
+  t.mock.timers.tick(1_000);
+  assert.deepStrictEqual(lines.slice(before), [
+    'tunnel p1: recovered; 8 attempts not logged',
+    `tunnel p1: ssh on local port ${port} exited (code 255, signal null); retry in 1000ms`,
+    `tunnel p1: spawn ssh on local port ${port}`,
+  ]);
+});
+
+test('log: a spawn error logs one line with its code', async (t) => {
+  const { children, spawnFn } = makeSpawnRecorder();
+  const lines = [];
+  const tun = new SupervisedTunnel(peerish({ spawnFn, backoffMinMs: 5_000, backoffMaxMs: 5_000, log: (m) => lines.push(m) }));
+  t.after(() => tun.stop());
+  tun.start();
+  await waitFor(() => children.length === 1, 'the spawn');
+  const port = tun.localPort;
+  children[0].emit('error', Object.assign(new Error('spawn ssh ENOENT'), { code: 'ENOENT' }));
+  assert.deepStrictEqual(lines.slice(1), [`tunnel p1: ssh on local port ${port} failed to start (ENOENT); retry in 5000ms`]);
+});
+
+test('log: no free local port logs one line', async (t) => {
+  const net = require('net');
+  const realCreateServer = net.createServer;
+  net.createServer = () => ({
+    on(ev, h) { if (ev === 'error') setImmediate(h); },
+    listen() {},
+    address() { return null; },
+    close(cb) { if (cb) cb(); },
+  });
+  t.after(() => { net.createServer = realCreateServer; });
+  const lines = [];
+  const tun = new SupervisedTunnel(peerish({ spawnFn: () => assert.fail('no spawn without a port'), backoffMinMs: 5_000, backoffMaxMs: 5_000, log: (m) => lines.push(m) }));
+  t.after(() => tun.stop());
+  tun.start();
+  await waitFor(() => tun.lastError === 'no free local port', 'the failed pick');
+  assert.deepStrictEqual(lines, ['tunnel p1: no free local port; retry in 5000ms']);
+});
