@@ -36,8 +36,8 @@ const ROWS = [
     terminalSlashCommands: ['doctor', 'color', 'focus', 'reload-plugins'],
     pluginErrors: [],
   }],
-  ['result/success', 1, { kind: 'result', durationMs: 1330, costUsd: 0.008299500000000001, isError: false, text: 'NOTED', subtype: 'success', errorText: null, apiError: false }],
-  ['result/error_during_execution', 2, { kind: 'result', durationMs: 0, costUsd: 0, isError: true, text: null, subtype: 'error_during_execution', errorText: null, apiError: false }],
+  ['result/success', 1, { kind: 'result', durationMs: 1330, costUsd: 0.008299500000000001, isError: false, text: 'NOTED', numTurns: 1, subtype: 'success', errorText: null, apiError: false }],
+  ['result/error_during_execution', 2, { kind: 'result', durationMs: 0, costUsd: 0, isError: true, text: null, numTurns: 0, subtype: 'error_during_execution', errorText: null, apiError: false }],
   ['conversation_reset', 3, { kind: 'reset', newConversationId: 'f4e5ec04-01f1-4123-90ad-00452a8e350e' }],
   ['system/compact_boundary', 4, { kind: 'compact', pre: 15292, post: 1383 }],
   ['system/status compacting', 5, { kind: 'status', status: 'compacting', compactResult: null }],
@@ -65,7 +65,7 @@ test('decode: a clodent 0.10.2 refused-turn result keeps its subtype, its API me
     api_error: { status: 400, type: 'invalid_request_error', message: 'api side message', request_id: 'req_011' }, uuid: 'u-1',
   };
   assert.deepStrictEqual(decode(line), {
-    kind: 'result', durationMs: 51, costUsd: 0, isError: true, text: line.result, subtype: 'error_during_execution',
+    kind: 'result', durationMs: 51, costUsd: 0, isError: true, text: line.result, numTurns: 0, subtype: 'error_during_execution',
     errorText: 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.',
     apiError: true,
   });

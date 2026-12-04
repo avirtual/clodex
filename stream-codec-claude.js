@@ -61,6 +61,7 @@ function decode(obj) {
       costUsd: typeof obj.total_cost_usd === 'number' ? obj.total_cost_usd : null,
       isError: obj.is_error === true,
       text: typeof obj.result === 'string' ? obj.result : null,
+      numTurns: typeof obj.num_turns === 'number' ? obj.num_turns : null,
       subtype: typeof obj.subtype === 'string' ? obj.subtype : null,
       errorText: resultErrorText(obj),
       apiError: !!(obj.api_error && typeof obj.api_error === 'object'),

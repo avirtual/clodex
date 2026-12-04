@@ -3775,9 +3775,10 @@ function createSessionManager(deps) {
             const first = !s.turnFailed;
             s.turnFailed = { text: why, at: Date.now() };
             if (first) { try { notifyOS({ title: `${s.name} turn failed`, body: why, silent: false }); } catch {} }
-          } else if (!rec.isError) {
+          } else if (!rec.isError && rec.numTurns > 0 && !s._compactInTurn) {
             s.turnFailed = null;
           }
+          s._compactInTurn = false;
           this._resolveTurnWaiters(s, rec);
           if (s._toolDrainedInTurn) {
             s._toolDrainedInTurn = false;
@@ -3790,6 +3791,7 @@ function createSessionManager(deps) {
           this._streamTurnEnd(s);
           break;
         case 'compact':
+          s._compactInTurn = true;
           if (typeof s.streamCodec.encodeContext === 'function') this._fireCompactContinuation(s);
           else this._onCompactEnd(s, 'done');
           if (rec.turnEnd) this._streamTurnEnd(s);

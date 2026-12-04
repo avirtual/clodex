@@ -22825,6 +22825,37 @@ test('stream turn failed: a claude API error (subtype success, is_error true, no
   assert.deepStrictEqual(notes, [`sf3 turn failed — ${text}`]);
 });
 
+test('stream turn failed: an idle clear\'s /clear result keeps the mark, so who still says it and the next failure sends no second notice', async (t) => {
+  const { peerStatusLabel } = require('../proxy-util');
+  const { s, notes, failWarns, turn } = await mkTurnFailSeat(t, 'sf5');
+  turn(REFUSED_RESULT);
+  turn({ type: 'result', subtype: 'success', is_error: false, duration_ms: 3, num_turns: 0, result: '', total_cost_usd: 0 });
+  assert.ok(s.turnFailed, 'the /clear result left the mark');
+  assert.strictEqual(peerStatusLabel({ state: s.activityState, idleMs: 60_000, payload: null, turnFailed: !!s.turnFailed }), 'idle 1m, last turn failed');
+  turn(REFUSED_RESULT);
+  assert.strictEqual(failWarns().length, 2);
+  assert.deepStrictEqual(notes, [`sf5 turn failed — ${REFUSED_TEXT}`]);
+});
+
+for (const [label, recs] of [
+  ['a /clear result', [{ type: 'result', subtype: 'success', is_error: false, duration_ms: 3, num_turns: 0, result: '', total_cost_usd: 0 }]],
+  ['a compact (compact_boundary, then its result with num_turns 1)', [
+    { type: 'system', subtype: 'compact_boundary', session_id: 's-1', compact_metadata: { trigger: 'manual', pre_tokens: 15292, post_tokens: 1383 } },
+    { type: 'result', subtype: 'success', is_error: false, duration_ms: 4100, num_turns: 1, result: 'Compacted.', total_cost_usd: 0.02 },
+  ]],
+  ['a clodent empty prompt', [{ type: 'result', subtype: 'error_during_execution', is_error: true, duration_ms: 0, num_turns: 0, result: 'clodent: empty prompt (image input is not supported)', total_cost_usd: 0 }]],
+]) {
+  test(`stream turn failed: ${label} leaves the mark set`, async (t) => {
+    const { h, s, turn } = await mkTurnFailSeat(t, 'sf6');
+    turn(REFUSED_RESULT);
+    const was = s.turnFailed;
+    assert.ok(was, 'ENTER: the seat is marked');
+    s.streamBusy = true;
+    for (const rec of recs) h.line('sf6', rec);
+    assert.strictEqual(s.turnFailed, was);
+  });
+}
+
 for (const [label, rec] of [
   ['the result of a /clear', { type: 'result', subtype: 'success', is_error: false, duration_ms: 3, num_turns: 0, result: '', total_cost_usd: 0 }],
   ['the result of a compact', { type: 'result', subtype: 'success', is_error: false, duration_ms: 4100, num_turns: 1, result: 'Compacted. ctrl+o to see full summary', total_cost_usd: 0.02 }],
