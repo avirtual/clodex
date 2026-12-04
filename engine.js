@@ -813,6 +813,7 @@ const { jsonlToMarkdown, cachedMessages, sliceSince, jsonlToMessages, extractTex
 const { initStores } = require('./stores');
 const { createAccounts, sweepAccountMove } = require('./accounts');
 const { restoreSessionsForWorkspace: restoreSessionsCore } = require('./session-restore');
+const { singleFlightByKey } = require('./single-flight');
 const { CLAUDE_TOOLS, CLAUDE_SKILLS, SKILL_REENABLE_CONFIRMED, DEFAULT_WORKSPACE_ID, AGENT_NAME_RE, THEME_KEYS } = require('./catalogs');
 const { isSkillDenyDirective } = require('./skills-off');
 
@@ -1633,7 +1634,7 @@ const readCtxFor = (name, agentType) => {
 };
 
 let ctlAdminSweepArmed = false;
-async function restoreSessionsForWorkspace(workspaceId) {
+async function runRestoreForWorkspace(workspaceId) {
   const restored = await restoreSessionsCore({
     workspaceId, persistence, manager, proxyPoller,
     maybeCompactBeforeResume, readCtxFor, log,
@@ -1654,6 +1655,7 @@ async function restoreSessionsForWorkspace(workspaceId) {
   }
   return restored;
 }
+const restoreSessionsForWorkspace = singleFlightByKey(runRestoreForWorkspace);
 
 function sessionScopeCtx(name) {
   const entry = persistence.get(name);

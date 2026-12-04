@@ -1730,12 +1730,11 @@ function createSessionManager(deps) {
       }
       if (isReservedSeatName(name) && !(isCliConfigSeatName(name) && getPersistence().get(name))) throw new Error(reservedSeatError(name));
       if (isReservedSenderName(name) && !getPersistence().get(name)) throw new Error(reservedSenderError(name));
-      const reserve = adapterFor(type)?.account.bootstrap === 'xdg-overlay';
-      if (reserve) this._creating.add(name);
+      this._creating.add(name);
       try {
         return await this._createReserved(...arguments);
       } finally {
-        if (reserve) this._creating.delete(name);
+        this._creating.delete(name);
       }
     }
 

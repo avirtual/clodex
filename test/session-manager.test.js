@@ -22317,6 +22317,55 @@ test('stream seat (g): a restore with io:stream reaps the persisted streamPid BE
   assert.ok(h.logs.some((l) => l[2] === 'stream reap st2: dead pid=6001'), 'the reap decision is logged');
 });
 
+function heldReap() {
+  const entered = [];
+  const reapBeforeResume = () => new Promise((resolve) => { entered.push(resolve); });
+  return { entered, reapBeforeResume };
+}
+
+test('stream seat: a second create() of the same claude name while the first is parked in the reap is refused, and only one process spawns', async (t) => {
+  const reap = heldReap();
+  const h = mkStreamSeatManager({
+    persisted: { dup: { io: 'stream', sessionId: 'sid-old', streamPid: { pid: 6001, startTime: 1780000000000 } } },
+    extraDeps: { reapBeforeResume: reap.reapBeforeResume },
+  });
+  t.after(() => h.stopAll());
+  const first = h.create('dup', 'sid-old');
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(reap.entered.length, 1, 'ENTER: the first create is parked in the reap');
+  assert.strictEqual(h.spawns.length, 0, 'ENTER: nothing spawned while the reap is held');
+  await assert.rejects(h.create('dup', 'sid-old'), /Session "dup" already exists/);
+  reap.entered[0]('dead');
+  await first;
+  assert.strictEqual(h.spawns.length, 1);
+  assert.strictEqual(reap.entered.length, 1);
+  assert.strictEqual(h.m._creating.has('dup'), false);
+  assert.strictEqual(h.m.sessions.has('dup'), true);
+});
+
+test('stream seat: after a create() parked in the reap fails, the name is free for the next create()', async (t) => {
+  const reap = heldReap();
+  let attempts = 0;
+  const h = mkStreamSeatManager({
+    persisted: { dup2: { io: 'stream', sessionId: 'sid-old', streamPid: { pid: 6001, startTime: 1780000000000 } } },
+    extraDeps: { reapBeforeResume: reap.reapBeforeResume, spawnStreamSeat: () => { attempts += 1; throw new Error(`spawn boom ${attempts}`); } },
+  });
+  t.after(() => h.stopAll());
+  const first = h.create('dup2', 'sid-old');
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(reap.entered.length, 1, 'ENTER: the first create is parked in the reap');
+  await assert.rejects(h.create('dup2', 'sid-old'), /Session "dup2" already exists/);
+  reap.entered[0]('dead');
+  await assert.rejects(first, /spawn boom 1/);
+  assert.strictEqual(h.m._creating.has('dup2'), false);
+  const third = h.create('dup2', 'sid-old');
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(reap.entered.length, 2, 'the third create passed the guard and reached the reap');
+  reap.entered[1]('dead');
+  await assert.rejects(third, /spawn boom 2/);
+  assert.strictEqual(attempts, 2);
+});
+
 test('stream seat: a claude crash-resume of an exitedAt entry carries no resume-turn key', async (t) => {
   const h = mkStreamSeatManager({ persisted: { st3: { io: 'stream', sessionId: 'sid-old', exitedAt: 1 } } });
   t.after(() => h.stopAll());
