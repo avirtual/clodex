@@ -101,6 +101,7 @@ class SupervisedTunnel {
     this._failures = 0;
     this._quiet = false;
     this._unlogged = 0;
+    this._stableTimer = null;
     // One record per LIVE readiness loop. `_spawnOn` starts one per CHILD and a
     // probe can outlive its child, so two loops can be alive at once: any
     // per-instance wake/timer slot would let the newer loop take the older's,
@@ -124,6 +125,8 @@ class SupervisedTunnel {
     this._stopped = true;
     clearTimeout(this._timer);
     this._timer = null;
+    clearTimeout(this._stableTimer);
+    this._stableTimer = null;
     // Wake EVERY probe that is asleep between attempts, not just the newest.
     // Without this the await never settles and the async frame is retained for
     // the life of the process — the timer it was waiting on has just been
@@ -193,7 +196,7 @@ class SupervisedTunnel {
 
   _logAttempt(line) {
     if (this._quiet) { this._unlogged += 1; return; }
-    this._log(line);
+    if (line != null) this._log(line);
   }
 
   _logFailure(what, delay) {
@@ -239,7 +242,7 @@ class SupervisedTunnel {
       if (this._stopped || this._child) return;
       if (!port) {
         this.lastError = 'no free local port';
-        if (this._quiet) this._unlogged += 1;
+        this._logAttempt(null);
         const delay = this._scheduleRestart();
         this._logFailure('no free local port', delay);
         return delay;
@@ -265,7 +268,9 @@ class SupervisedTunnel {
     } catch (e) {
       this.lastError = e.message;
       this._releasePort();
-      return this._scheduleRestart();
+      const delay = this._scheduleRestart();
+      this._logFailure(`${cmdName} on local port ${port} failed to start (${String(e && e.message).slice(0, 200)})`, delay);
+      return delay;
     }
     const child = dial.child;
     this._child = child;
@@ -277,8 +282,19 @@ class SupervisedTunnel {
     // that we are still the current child.
     const bornAt = Date.now();
     const mine = () => this._child === child;
+    clearTimeout(this._stableTimer);
+    this._stableTimer = setTimeout(() => {
+      this._stableTimer = null;
+      if (mine()) this._recovered();
+    }, this._stableMs);
+    if (typeof this._stableTimer.unref === 'function') this._stableTimer.unref();
+    const unstable = () => {
+      clearTimeout(this._stableTimer);
+      this._stableTimer = null;
+    };
     child.on('error', (e) => {           // spawn failure (binary missing)
       if (!mine()) return;
+      unstable();
       const f = dial.failure(e);
       this.lastError = f.diagnosis || f.message;
       this._child = null;
@@ -289,6 +305,7 @@ class SupervisedTunnel {
     });
     child.on('exit', (code, signal) => {
       if (!mine()) return;
+      unstable();
       this._child = null;
       this._releasePort();
       const line = dial.stderr().trim().split('\n').pop() || '';
