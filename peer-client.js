@@ -1073,13 +1073,13 @@ class PeerConnection {
 // once from selfLabel, never recomputed.
   dm({ to, from, body, urgent, ref, task }, cb) {
     const retrySafe = !!ref && peerDedupsDmRef(this.hello && this.hello.version);
-    this._request('POST', '/api/dm', { to, from, origin: this._selfLabel, body, urgent: !!urgent, ...(ref ? { ref } : {}), ...(task ? { task } : {}) }, (err, resp, _status, how) => {
+    this._requestRetrySafe('POST', '/api/dm', { to, from, origin: this._selfLabel, body, urgent: !!urgent, ...(ref ? { ref } : {}), ...(task ? { task } : {}) }, (err, resp, _status, how) => {
       if (!err && resp && resp.duplicate === true && how && how.retried) {
         const { duplicate, ...first } = resp;
         return cb(first);
       }
       cb(err ? { ok: false, error: err.message } : resp || { ok: false, error: 'no response' });
-    }, undefined, undefined, undefined, false, retrySafe);
+    }, retrySafe);
   }
 
   claimDms(cb) {
@@ -1121,10 +1121,9 @@ class PeerConnection {
   }
 
   pushRoster(roster, cb) {
-    this._request('POST', '/api/peer/roster',
+    this._requestRetrySafe('POST', '/api/peer/roster',
       { rv: RELAY_ENVELOPE_V, via: this._selfLabel, roster: Array.isArray(roster) ? roster : [] },
-      (err, resp) => { if (cb) cb(err ? { ok: false, error: err.message } : resp || { ok: false }); },
-      undefined, undefined, undefined, false, true);
+      (err, resp) => { if (cb) cb(err ? { ok: false, error: err.message } : resp || { ok: false }); });
   }
 
   _syncOffers(offers, caps) {
@@ -1222,6 +1221,10 @@ class PeerConnection {
     const more = prev && prev.more ? ` +${prev.more} more` : '';
     const tail = retrying ? ', retrying on a new connection' : '';
     this._log(`${this.label}: request failed: ${method} ${cls} ${why} reused=${reused} idle=${idle == null ? '-' : idle} after=${after} timeout=${timeout}${more}${tail}`);
+  }
+
+  _requestRetrySafe(method, path, payload, cb, retrySafe = true) {
+    this._request(method, path, payload, cb, undefined, undefined, undefined, false, retrySafe);
   }
 
   _request(method, path, payload, cb, timeout = REQUEST_TIMEOUT_MS, maxBytes = REPLY_MAX_BYTES, agent = this._reqAgent, second = false, retrySafe = false) {

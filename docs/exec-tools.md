@@ -465,8 +465,8 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   `(output <path>, <n> B)`, or `(output not written: <why>)` when the runner's
   output was unavailable or the result unknown. A fetch failure never resubmits
   and never changes the verdict or TOTALS. The exec timeout kill and a channel disconnect each
-  cancel the in-flight runner job once. Before the job is submitted they end
-  the run at once with `cancelled by the caller before submit`: a run still
+  cancel the in-flight runner job once. While the run waits for a runner they end
+  the run with `cancelled by the caller before submit`: a run still
   waiting for a runner that is not connected stops retrying and makes no
   repick, and leaves `outboundRuns`. A stop while the submit POST itself is
   being retried keeps that POST going; once the runner accepts it the job is

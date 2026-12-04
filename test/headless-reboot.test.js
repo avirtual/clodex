@@ -355,22 +355,22 @@ test('t2401: supervised headless: disarm and the give-up both lift the fence', (
   assert.deepStrictEqual({ exits: b.st.exits, fence: b.st.fence, warns: b.st.warns }, {
     exits: [],
     fence: [true, false],
-    warns: ['1 suite job this machine is running for other teams did not finish — the pending restart was dropped after 30m. Still busy: test job j1 (29m). Try again when work settles.'],
+    warns: ['1 suite job this machine is running did not finish — the pending restart was dropped after 30m. Still busy: test job j1 (29m). Try again when work settles.'],
   });
 });
 
 test('t2401: the forced headless restart names the suite jobs it cuts', () => {
   assert.strictEqual(restartNowLine(0), 'restart requested — shutting down, exit 64 for supervisor relaunch');
-  assert.strictEqual(restartNowLine(1), 'restart requested — shutting down, exit 64 for supervisor relaunch; cutting 1 suite job this machine is running for other teams');
-  assert.strictEqual(restartNowLine(2), 'restart requested — shutting down, exit 64 for supervisor relaunch; cutting 2 suite jobs this machine is running for other teams');
+  assert.strictEqual(restartNowLine(1), 'restart requested — shutting down, exit 64 for supervisor relaunch; cutting 1 suite job this machine is running');
+  assert.strictEqual(restartNowLine(2), 'restart requested — shutting down, exit 64 for supervisor relaunch; cutting 2 suite jobs this machine is running');
 });
 
 test('t2478: the forced headless restart names local and outbound jobs apart', () => {
   const away = { id: 'x', team: 'avh', ticket: 't2108', kind: 'verify', runner: 'work' };
-  assert.strictEqual(restartNowLine([{ id: 'j1', team: 'alpha' }]), 'restart requested — shutting down, exit 64 for supervisor relaunch; cutting 1 suite job this machine is running for other teams');
+  assert.strictEqual(restartNowLine([{ id: 'j1', team: 'alpha' }]), 'restart requested — shutting down, exit 64 for supervisor relaunch; cutting 1 suite job this machine is running');
   assert.strictEqual(restartNowLine([away]), 'restart requested — shutting down, exit 64 for supervisor relaunch; cutting 1 run on work (avh t2108 verify)');
   assert.strictEqual(restartNowLine([{ id: 'j1', team: 'alpha' }, away]),
-    'restart requested — shutting down, exit 64 for supervisor relaunch; cutting 1 suite job this machine is running for other teams and 1 run on work (avh t2108 verify)');
+    'restart requested — shutting down, exit 64 for supervisor relaunch; cutting 1 suite job this machine is running and 1 run on work (avh t2108 verify)');
   assert.strictEqual(restartNowLine([]), 'restart requested — shutting down, exit 64 for supervisor relaunch');
 });
 
@@ -393,8 +393,8 @@ test('t2401: main.js routes before-quit through the quit guard first, and restar
 
 test('t2407: a SIGTERM/SIGINT names the suite jobs it cuts, and says nothing when there are none', () => {
   assert.strictEqual(signalCutLine('SIGTERM', 0), '');
-  assert.strictEqual(signalCutLine('SIGTERM', 1), 'SIGTERM — cutting 1 suite job this machine is running for other teams');
-  assert.strictEqual(signalCutLine('SIGINT', 3), 'SIGINT — cutting 3 suite jobs this machine is running for other teams');
+  assert.strictEqual(signalCutLine('SIGTERM', 1), 'SIGTERM — cutting 1 suite job this machine is running');
+  assert.strictEqual(signalCutLine('SIGINT', 3), 'SIGINT — cutting 3 suite jobs this machine is running');
   const src = seamNames('headless-main.js');
   assert.match(src, /function terminate\(sig\) \{[\s\S]*?let cut = \[\];\s*try \{ cut = engine\.suiteRestartJobs\(\); \} catch \{\}\s*const cutLine = signalCutLine\(sig, cut\);\s*if \(cutLine\) log\.info\('app', cutLine\);[\s\S]*?engine\.shutdown\(\);/);
 });
@@ -402,7 +402,7 @@ test('t2407: a SIGTERM/SIGINT names the suite jobs it cuts, and says nothing whe
 test('t2480: a SIGTERM names a local job and an outbound run apart', () => {
   const away = { id: 'x', team: 'avh', ticket: 't2108', kind: 'verify', runner: 'work' };
   assert.strictEqual(signalCutLine('SIGTERM', [{ id: 'j1', team: 'alpha' }, away]),
-    'SIGTERM — cutting 1 suite job this machine is running for other teams and 1 run on work (avh t2108 verify)');
+    'SIGTERM — cutting 1 suite job this machine is running and 1 run on work (avh t2108 verify)');
   assert.strictEqual(signalCutLine('SIGINT', [away]), 'SIGINT — cutting 1 run on work (avh t2108 verify)');
   assert.strictEqual(signalCutLine('SIGTERM', []), '');
 });

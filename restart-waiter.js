@@ -121,7 +121,7 @@ function currentBlockers({ sessions, teamOf, runs, jobs, typing }) {
   }
   for (const r of runs) {
     const text = String(r);
-    const merge = isMergeHold(text) ?/^ticket (\S+)[\s\S]*?(?:\(team ([^)]+)\))?$/.exec(text) : null;
+    const merge = isMergeHold(text) ? /^ticket (\S+)[\s\S]*?(?:\(team ([^)]+)\))?$/.exec(text) : null;
     if (merge) {
       out.push({ key: `merge:${merge[1]}`, type: 'merge', name: label(merge[1]), team: merge[2] || null });
       continue;
@@ -183,7 +183,7 @@ function localJobsLine(list) {
     if (name && !teams.includes(name)) teams.push(name);
   }
   const n = list.length;
-  const head = `${n} suite job${n === 1 ? '' : 's'} this machine is running for other teams ${n === 1 ? 'is' : 'are'} in flight`;
+  const head = `${n} suite job${n === 1 ? '' : 's'} this machine is running ${n === 1 ? 'is' : 'are'} in flight`;
   const line = teams.length ? `${head} (${teams.join(', ')}).` : `${head}.`;
   return line.length > SUITE_LINE_MAX ? `${line.slice(0, SUITE_LINE_MAX - 1)}…` : line;
 }
@@ -474,7 +474,7 @@ function quitGiveUpBody(jobs) {
 }
 
 function suiteJobsCount(n) {
-  return `${n} suite job${n === 1 ? '' : 's'} this machine is running for other teams`;
+  return `${n} suite job${n === 1 ? '' : 's'} this machine is running`;
 }
 
 function runnerBusyError(n) {

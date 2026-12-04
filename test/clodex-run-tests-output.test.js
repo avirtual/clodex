@@ -204,3 +204,14 @@ test('output with shots on a long green line: the pool note is cut, the totals, 
     assert.ok(r.digest.endsWith('…'), r.digest);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('a pool note cut away for the slow clause gets back the room the slow cut left', async () => {
+  const root = mkRoot('');
+  const note = '(pool: skipped MacBook-Pro-3: no box for this job, portable-debian: not connected) (waited 5m on avh; MacBook-Pro-3 was busy with another job)';
+  const slow = ['a', 'b', 'c'].map((c) => `SLOW (advisory, unlocked run): 9123ms test/${c.repeat(51)}.js\n`).join('');
+  try {
+    const r = await runPool(root, '{}', remote({ note, stdout: `${slow}${GREEN}` }));
+    assert.strictEqual(r.code, 0);
+    assert.strictEqual(r.digest, `[${path.basename(root)}] 1/1 green (<WALL>) — SLOW(advisory): test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.js 9123ms — SLOW(advisory):… (runner r1) (pool: skipped MacBook-Pro-3: no box for…`);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

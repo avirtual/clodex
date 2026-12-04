@@ -306,6 +306,7 @@ const { createChannelHost, HAND_RUN_MS, HAND_QUEUE_MS, BUILD_BUDGET_MS, handExec
 const AGENT_SOCK_WRITER_BINS = new Set(['clodex-team.js', 'clodex-monitor.js', 'clodex-ctl-admin.js']);
 const SUITE_CHANNEL_BINS = new Set(['clodex-run-tests.js']);
 const SUITE_TAIL_MAX = 1400;
+const EXEC_LINE_MAX = 200;
 
 const EXT_NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 
@@ -8648,7 +8649,7 @@ function createSessionManager(deps) {
               + `A status line arrives every ${everyLabel} and the result when it ends.`);
           }
           statusTimer = setInterval(() => {
-            const latest = lastStderrLine().slice(0, 200);
+            const latest = lastStderrLine().slice(0, EXEC_LINE_MAX);
             notice(`${cmd}: still running — ${execElapsedLabel(Date.now() - startedAt)} `
               + `of a ${ceilingMin}m ceiling (run #${seq})${latest ? ` — ${latest}` : ''}. Do not poll; END YOUR TURN.`);
           }, statusEveryMs);
@@ -8711,7 +8712,7 @@ function createSessionManager(deps) {
             // whose last line is a footer; the narrow default keeps the last line, which is its digest.
             const body = entry.replyStderr !== true ? ''
               : replyMax ? clamp(stderr, replyMax, { truncated: stderrTruncated })
-                : lastStderrLine().slice(0, 200);
+                : lastStderrLine().slice(0, EXEC_LINE_MAX);
             endRun('ok', body ? `${runTag}${body}` : '');
             if (body) {
               const wake = entry.wake === 'error' || entry.wake === 'never' ? entry.wake : 'always';
@@ -8738,7 +8739,7 @@ function createSessionManager(deps) {
           }
           const how = signal ? `killed (${signal})` : `exit ${code}`;
           const tail = lastStderrLine();
-          const body = `${runTag}${tail ? `${how}: ${tail.slice(0, suiteChannel ? SUITE_TAIL_MAX : 200)}` : how}`;
+          const body = `${runTag}${tail ? `${how}: ${tail.slice(0, suiteChannel ? SUITE_TAIL_MAX : EXEC_LINE_MAX)}` : how}`;
           endRun('failed', body);
           fail(body);
         }));

@@ -34,18 +34,19 @@ async function fixture(t, { images, cache = {}, fail = {}, refuse = new Set(), e
   const rms = [];
   const docker = {
     call: async (args, o) => {
+      const boxList = args[0] === 'image' && args[1] === 'ls' && args[args.length - 1] === 'label=clodex.box';
       if (args[0] === 'image' && args[1] === 'rm') {
         rms.push(args.slice(2));
         if (refuse.has(args[2])) return { ok: false, code: 1, stdout: '', stderr: `Error response from daemon: conflict: unable to delete ${args[2].slice(7, 19)} (cannot be forced) - image is being used by running container 0123abcd\n`, notFound: false, timedOut: false, error: null };
         const i = images.findIndex((im) => im.id === args[2]);
         if (i >= 0) images.splice(i, 1);
       }
-      if (hold && args[0] === 'image' && args[1] === 'ls' && args[args.length - 1] === 'label=clodex.box') {
+      if (hold && boxList) {
         hold.entered = true;
         await hold.gate;
       }
       const r = await base.call(args, o);
-      if (args[0] === 'image' && args[1] === 'ls' && args[args.length - 1] === 'label=clodex.box' && r.ok) r.stdout += extraIds.map((id) => `${id}\n`).join('');
+      if (boxList && r.ok) r.stdout += extraIds.map((id) => `${id}\n`).join('');
       return r;
     },
   };
