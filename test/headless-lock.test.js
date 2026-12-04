@@ -96,14 +96,18 @@ test('new-format, live pid with a different identity behind EPERM — takes over
 
 test('new-format with equal identity — refuses', () => {
   const content = '796\nboot-a:1200';
-  const { verdict, after } = run({ content, alive: { 796: true }, ids: { 796: 'boot-a:1200', [OWN]: OWN_ID } });
+  const { verdict, after } = run({
+    content, alive: { 796: true }, cmds: { 796: '/usr/sbin/cron -f' }, ids: { 796: 'boot-a:1200', [OWN]: OWN_ID },
+  });
   assert.deepStrictEqual(verdict, REFUSED_796);
   assert.strictEqual(after, '796\nboot-a:1200');
 });
 
 test('new-format, identity reader returns null for the live holder — refuses', () => {
   const content = '796\nboot-a:1200';
-  const { verdict, after } = run({ content, alive: { 796: true }, ids: { 796: null, [OWN]: OWN_ID } });
+  const { verdict, after } = run({
+    content, alive: { 796: true }, cmds: { 796: '/usr/sbin/cron -f' }, ids: { 796: null, [OWN]: OWN_ID },
+  });
   assert.deepStrictEqual(verdict, REFUSED_796);
   assert.strictEqual(after, '796\nboot-a:1200');
 });
