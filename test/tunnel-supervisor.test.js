@@ -499,3 +499,25 @@ test('log: no free local port logs one line', async (t) => {
   await waitFor(() => tun.lastError === 'no free local port', 'the failed pick');
   assert.deepStrictEqual(lines, ['tunnel p1: no free local port; retry in 5000ms']);
 });
+
+test('log: a tunnel whose min and max delay are equal logs its first attempt and exit before going quiet', async (t) => {
+  const { children, spawnFn } = makeSpawnRecorder();
+  const lines = [];
+  const tun = new SupervisedTunnel(peerish({ spawnFn, backoffMinMs: 5_000, backoffMaxMs: 5_000, pinPort: true, log: (m) => lines.push(m) }));
+  t.after(() => tun.stop());
+  tun.start();
+  await waitFor(() => children.length === 1, 'the first spawn');
+  const port = tun.localPort;
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  for (let i = 0; i < 3; i++) {
+    children[i].emit('exit', 255, null);
+    if (i < 2) t.mock.timers.tick(5_000);
+  }
+  assert.strictEqual(children.length, 3, 'ENTER: three spawns really happened');
+  assert.deepStrictEqual(lines, [
+    `tunnel p1: spawn ssh on local port ${port}`,
+    `tunnel p1: ssh on local port ${port} exited (code 255, signal null); retry in 5000ms`,
+    `tunnel p1: spawn ssh on local port ${port}`,
+    `tunnel p1: ssh on local port ${port} exited (code 255, signal null); keeps failing, retried every 5000ms`,
+  ]);
+});
