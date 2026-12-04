@@ -1,0 +1,206 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn, spawnSync } = require('node:child_process');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+
+const SCRIPT = path.join(__dirname, '..', 'scripts', 'clodex-run-tests.js');
+const GREEN = 'TOTALS: 1 pass, 0 fail, 1 tests\n';
+const WALL = /\(\d+m \d{2}s\)/;
+
+function mkRoot(stub) {
+  const root = fs.realpathSync(mkTmpRoot('crt-output-'));
+  fs.mkdirSync(path.join(root, 'scripts'));
+  fs.mkdirSync(path.join(root, 'test'));
+  fs.writeFileSync(path.join(root, 'test', 'x.test.js'), '');
+  fs.writeFileSync(path.join(root, 'scripts', 'run-tests.js'), stub);
+  return root;
+}
+
+function env(root) {
+  const home = path.join(root, 'h');
+  const e = { ...process.env, HOME: home, CLODEX_HOME: path.join(home, '.clodex') };
+  for (const k of Object.keys(e)) if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_') || k === 'CLODEX_RUN_TESTS_REEXEC') delete e[k];
+  delete e.NODE_TEST_CONTEXT;
+  return e;
+}
+
+const lastLine = (s) => String(s).split('\n').filter((l) => l.trim()).pop() || '';
+const wall = (s) => s.replace(WALL, '(<WALL>)');
+
+function runLocal(root, payload) {
+  const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: env(root), input: payload, encoding: 'utf8', timeout: 60000 });
+  return { code: r.status, digest: wall(lastLine(r.stderr)) };
+}
+
+function runPool(root, payload, reply) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [SCRIPT], { cwd: root, env: env(root), stdio: ['pipe', 'pipe', 'pipe', 'ipc'] });
+    let stderr = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.stdout.resume();
+    child.on('message', () => child.send(reply));
+    child.on('close', (code) => resolve({ code, digest: wall(lastLine(stderr)) }));
+    child.stdin.end(payload);
+  });
+}
+
+const remote = (extra) => ({
+  run: 'remote', runner: 'r1', status: 0, signal: null, stdout: GREEN, stderr: '', error: null, unknown: null, note: null, ...extra,
+});
+
+const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
+
+test('a passing local run with output writes the whole stdout, the printed line in it, and names the file', () => {
+  const root = mkRoot("process.stdout.write('HELLO-FROM-TEST\\nTOTALS: 1 pass, 0 fail, 1 tests\\n');\n");
+  try {
+    const r = runLocal(root, '{"output":"out/tail.txt"}');
+    assert.deepStrictEqual([r.code, r.digest, read(path.join(root, 'out', 'tail.txt'))], [
+      0,
+      `[${path.basename(root)}] 1/1 green (<WALL>) (output out/tail.txt, 48 B)`,
+      'HELLO-FROM-TEST\nTOTALS: 1 pass, 0 fail, 1 tests\n',
+    ]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a passing pool reply with output writes the reply\'s stdout', async () => {
+  const root = mkRoot('');
+  try {
+    const r = await runPool(root, '{"output":"tail.txt"}', remote({ stdout: `POOL-LINE\n${GREEN}` }));
+    assert.deepStrictEqual([r.code, r.digest, read(path.join(root, 'tail.txt'))], [
+      0,
+      `[${path.basename(root)}] 1/1 green (<WALL>) (runner r1) (output tail.txt, 42 B)`,
+      'POOL-LINE\nTOTALS: 1 pass, 0 fail, 1 tests\n',
+    ]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a failing run with output writes the file too', () => {
+  const root = mkRoot("process.stdout.write('RED-LINE\\nTOTALS: 0 pass, 1 fail, 1 tests\\n'); process.exit(1);\n");
+  try {
+    const r = runLocal(root, '{"output":"tail.txt"}');
+    assert.deepStrictEqual([r.code, r.digest, read(path.join(root, 'tail.txt'))], [
+      1,
+      `[${path.basename(root)}] 0/1 green, 1 failing (<WALL>) (~/.clodex/test-failures/last.txt) (output tail.txt, 41 B)`,
+      'RED-LINE\nTOTALS: 0 pass, 1 fail, 1 tests\n',
+    ]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a stdout over 256 KiB keeps its tail from a line start, under a dropped-bytes first line', async () => {
+  const root = mkRoot('');
+  const lines = Array.from({ length: 3072 }, (_, i) => `L${String(i).padStart(4, '0')}${'x'.repeat(94)}`);
+  const stdout = `${lines.join('\n')}\n${GREEN}`;
+  try {
+    const r = await runPool(root, '{"output":"tail.txt"}', remote({ stdout }));
+    const got = fs.readFileSync(path.join(root, 'tail.txt'));
+    const text = got.toString('utf8').split('\n');
+    assert.strictEqual(r.code, 0);
+    assert.strictEqual(r.digest, `[${path.basename(root)}] 1/1 green (<WALL>) (runner r1) (output tail.txt, 262075 B)`);
+    assert.strictEqual(got.length, 262075);
+    assert.ok(got.length <= 256 * 1024);
+    assert.strictEqual(text[0], '[output tail: 45200 earlier bytes dropped]');
+    assert.strictEqual(text[1], `L0452${'x'.repeat(94)}`);
+    assert.ok(got.toString('utf8').endsWith(`L3071${'x'.repeat(94)}\n${GREEN}`));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('an output path outside the tree is refused and the runner never runs', () => {
+  const root = mkRoot("require('fs').writeFileSync(__dirname + '/../RAN', '');\nprocess.stdout.write('TOTALS: 1 pass, 0 fail, 1 tests\\n');\n");
+  const outside = fs.realpathSync(mkTmpRoot('crt-output-away-'));
+  try {
+    const rel = path.relative(root, path.join(outside, 'tail.txt'));
+    const r = runLocal(root, JSON.stringify({ output: rel }));
+    assert.deepStrictEqual([r.code, r.digest, fs.existsSync(path.join(root, 'RAN')), fs.readdirSync(outside)], [
+      1,
+      `[${path.basename(root)}] refused, nothing measured: output ${path.join(outside, 'tail.txt')} is outside the measured tree`,
+      false,
+      [],
+    ]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+for (const [name, setup, want] of [
+  ['a symlinked directory', (root, outside) => fs.symlinkSync(outside, path.join(root, 'link')), 'link/tail.txt'],
+  ['a symlinked file', (root, outside) => {
+    fs.writeFileSync(path.join(outside, 'tail.txt'), 'KEEP');
+    fs.symlinkSync(path.join(outside, 'tail.txt'), path.join(root, 'tail.txt'));
+  }, 'tail.txt'],
+]) {
+  test(`an output path through ${name} pointing outside is refused and nothing is written`, () => {
+    const root = mkRoot("require('fs').writeFileSync(__dirname + '/../RAN', '');\nprocess.stdout.write('TOTALS: 1 pass, 0 fail, 1 tests\\n');\n");
+    const outside = fs.realpathSync(mkTmpRoot('crt-output-away-'));
+    try {
+      setup(root, outside);
+      const before = fs.readdirSync(outside).map((f) => [f, read(path.join(outside, f))]);
+      const r = runLocal(root, JSON.stringify({ output: want }));
+      const at = path.join(root, want.split('/')[0]);
+      assert.deepStrictEqual([r.code, r.digest, fs.existsSync(path.join(root, 'RAN'))], [
+        1,
+        `[${path.basename(root)}] refused, nothing measured: output ${path.join(root, want)} has a symlink in its path at ${at}`,
+        false,
+      ]);
+      assert.deepStrictEqual(fs.readdirSync(outside).map((f) => [f, read(path.join(outside, f))]), before);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+}
+
+test('output unavailable writes no file and the digest says why', async () => {
+  const root = mkRoot('');
+  try {
+    const r = await runPool(root, '{"output":"tail.txt"}', remote({
+      stdout: '', output: 'unavailable', recorded: { outcome: 'pass', pass: 1, fail: 0, tests: 1 },
+    }));
+    assert.deepStrictEqual([r.code, r.digest, fs.existsSync(path.join(root, 'tail.txt'))], [
+      0,
+      `[${path.basename(root)}] 1/1 green (<WALL>) (output unavailable; the counts are the runner's record) (runner r1) (output not written: runner output unavailable)`,
+      false,
+    ]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('an unknown result writes no file and the digest says why', async () => {
+  const root = mkRoot('');
+  try {
+    const r = await runPool(root, '{"output":"tail.txt"}', remote({ unknown: 'runner output unavailable' }));
+    assert.deepStrictEqual([r.code, r.digest, fs.existsSync(path.join(root, 'tail.txt'))], [
+      1,
+      `[${path.basename(root)}] result unknown — the suite did not complete on runner r1: runner output unavailable (output not written: result unknown)`,
+      false,
+    ]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('without output the digest is the one the base printed for the same reply', async () => {
+  const root = mkRoot('');
+  try {
+    const r = await runPool(root, '{}', remote({ stdout: `POOL-LINE\n${GREEN}` }));
+    assert.deepStrictEqual([r.code, r.digest, fs.readdirSync(root).sort()], [
+      0, `[${path.basename(root)}] 1/1 green (<WALL>) (runner r1)`, ['h', 'scripts', 'test'],
+    ]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('output with shots on a long green line: the pool note is cut, the totals, shots and output clauses survive', async () => {
+  const root = mkRoot('');
+  const note = '(pool: skipped MacBook-Pro-3: no box for this job, portable-debian: not connected) (waited 5m on avh; MacBook-Pro-3 was busy with another job)';
+  try {
+    const r = await runPool(root, '{"shots":"out","files":["test/x.test.js"],"output":"tail.txt"}', remote({
+      runner: 'avh', note, shots: 'shots 32 files 9.8 MB', box: { isolation: 'container', imageId: 'sha256:87b61d5fb540aaaaaaaa' },
+    }));
+    assert.strictEqual(r.code, 0);
+    assert.ok(r.digest.length <= 200, r.digest);
+    assert.ok(r.digest.startsWith(`[${path.basename(root)}] named: 1 file: 1/1 green (<WALL>) (shots 32 files 9.8 MB) (runner avh) (box container, image 87b61d5fb540) (output tail.txt, 32 B) (pool: skipped`), r.digest);
+    assert.ok(r.digest.endsWith('…'), r.digest);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
