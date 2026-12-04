@@ -130,7 +130,7 @@ label no live runner shares; teardown removes them by that label.
 
 ## Suite lock
 
-A sweep of `scripts/run-tests.js` takes `.test-digest.lock` (or `CLODEX_TEST_LOCK_DIR`), a directory holding `pid`, `tree` and `identity`, the holder's process identity (boot id and start time on Linux, `ps` lstart elsewhere; absent when it cannot be read). A lock whose pid is dead is stale and reclaimed. A lock whose pid is alive is reclaimed only when its `identity` differs from that pid's current identity; with no `identity` file (written by an older runner) or no readable current identity it is waited on.
+A sweep of `scripts/run-tests.js` takes `.test-digest.lock` (or `CLODEX_TEST_LOCK_DIR`), a directory holding `pid`, `tree` and `identity`, the holder's process identity (boot id and start time on Linux, `utc:` plus `ps` lstart read with `TZ=UTC` elsewhere; absent when it cannot be read). A lock whose pid is dead is stale and reclaimed. A lock whose pid is alive is reclaimed only when its `identity` differs from that pid's current identity; with no `identity` file (written by an older runner), an unprefixed one off Linux (read in local time), or no readable current identity it is waited on. A waiter reads the holder's current identity once per (pid, identity), not on every poll.
 
 ## Per-file durations of the last full run
 

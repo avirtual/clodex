@@ -250,7 +250,7 @@ test('lock: a live pid whose recorded identity is another process\'s is reclaime
   const { processIdentity } = require('../headless-lock.js');
   assert.ok(processIdentity(process.pid), 'ENTER: this process\'s identity is readable');
   const { root, lockDir } = mkRoot();
-  liveLock(lockDir, 'Thu Jan  1 00:00:00 1970');
+  liveLock(lockDir, 'utc:Thu Jan  1 00:00:00 1970');
   try {
     const res = runWaiting(root, '5000');
     assert.doesNotMatch(res.stderr, /queued behind pid/);
@@ -290,10 +290,11 @@ test('lock: a live pid with no identity file is waited on until the budget runs 
 test('lock: a fresh lock holds pid, tree and identity, and pid still parses the way an older runner reads it', () => {
   const seen = 'seen.json';
   const { root } = mkRoot("const fs = require('fs'); const path = require('path');"
+    + ` const { processIdentity } = require(${JSON.stringify(path.join(ROOT, 'headless-lock.js'))});`
     + " require('node:test').test('stub', () => { const dir = '.test-digest.lock';"
-    + ` fs.writeFileSync('${seen}', JSON.stringify({ files: fs.readdirSync(dir).sort(),`
-    + " pid: Number(fs.readFileSync(path.join(dir, 'pid'), 'utf8').trim()) || null,"
-    + " identity: fs.readFileSync(path.join(dir, 'identity'), 'utf8') })); });\n");
+    + " const pid = Number(fs.readFileSync(path.join(dir, 'pid'), 'utf8').trim()) || null;"
+    + ` fs.writeFileSync('${seen}', JSON.stringify({ files: fs.readdirSync(dir).sort(), pid,`
+    + " identity: fs.readFileSync(path.join(dir, 'identity'), 'utf8'), expected: processIdentity(pid) })); });\n");
   try {
     const res = runSync(root);
     assert.match(res.stdout, /TOTALS: [1-9]\d* pass, 0 fail, [1-9]\d* tests/);
@@ -301,7 +302,76 @@ test('lock: a fresh lock holds pid, tree and identity, and pid still parses the 
     assert.deepStrictEqual(got.files, ['identity', 'pid', 'tree']);
     assert.ok(got.pid > 0, `ENTER: the pid file parsed to a pid; got ${got.pid}`);
     assert.notStrictEqual(got.pid, process.pid);
-    assert.ok(got.identity.length > 0);
+    assert.ok(got.expected, `ENTER: the holder's identity was readable while it held the lock; got ${got.expected}`);
+    assert.strictEqual(got.identity, got.expected);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+const STUB_LSTART = 'Fri Dec  4 10:00:00 2026';
+
+function darwinHook(root, holder) {
+  const hook = path.join(root, 'darwin.js');
+  const log = path.join(root, 'identity.log');
+  fs.writeFileSync(hook, `const fs = require('fs'); const cp = require('child_process');
+Object.defineProperty(process, 'platform', { value: 'darwin' });
+const LOG = ${JSON.stringify(log)}; const HOLDER = ${holder};
+const realExec = cp.execFileSync;
+cp.execFileSync = function (file, args, ...rest) {
+  if (file === 'ps' && args[1] === 'lstart=') {
+    if (args[3] === String(HOLDER)) fs.appendFileSync(LOG, 'read\\n');
+    fs.appendFileSync(LOG, 'tz:' + (rest[0] && rest[0].env && rest[0].env.TZ) + '\\n');
+    return ${JSON.stringify(`${STUB_LSTART}\n`)};
+  }
+  return realExec.call(this, file, args, ...rest);
+};
+const realKill = process.kill;
+process.kill = function (pid, sig) { if (pid === HOLDER && sig === 0) fs.appendFileSync(LOG, 'poll\\n'); return realKill.call(this, pid, sig); };
+`);
+  const count = (what) => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter((l) => l === what).length : 0);
+  return { hook, count };
+}
+
+function runWaitingHooked(root, waitMs, hook) {
+  return spawnSync(process.execPath, ['-r', hook, path.join(root, 'scripts', 'run-tests.js')],
+    { encoding: 'utf-8', cwd: root, timeout: 120000, env: childEnv({ CLODEX_TEST_LOCK_WAIT_MS: waitMs }) });
+}
+
+test('lock, macOS: a live pid whose recorded identity is unprefixed local time is waited on, not reclaimed', () => {
+  const { root, lockDir } = mkRoot();
+  liveLock(lockDir, 'Thu Dec  3 08:40:01 2026');
+  const { hook } = darwinHook(root, process.pid);
+  try {
+    const res = runWaitingHooked(root, '1000', hook);
+    assert.doesNotMatch(res.stdout, /TOTALS:/);
+    assert.match(res.stderr, new RegExp(`another suite run is already going \\(pid ${process.pid}`));
+    assert.notStrictEqual(res.status, 0);
+    assert.strictEqual(fs.readFileSync(path.join(lockDir, 'identity'), 'utf8'), 'Thu Dec  3 08:40:01 2026');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('lock, macOS: a live pid whose recorded utc: identity differs is reclaimed and the run proceeds', () => {
+  const { root, lockDir } = mkRoot();
+  liveLock(lockDir, 'utc:Thu Dec  3 08:40:01 2026');
+  const { hook } = darwinHook(root, process.pid);
+  try {
+    const res = runWaitingHooked(root, '5000', hook);
+    assert.doesNotMatch(res.stderr, /queued behind pid/);
+    assert.match(res.stdout, /TOTALS: [1-9]\d* pass, 0 fail, [1-9]\d* tests/);
+    assert.strictEqual(res.status, 0);
+    assert.ok(!fs.existsSync(lockDir), 'the run released the lock it reclaimed');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('lock: waiting on a held lock reads the holder\'s identity once across its polls', () => {
+  const { root, lockDir } = mkRoot();
+  liveLock(lockDir, 'utc:Fri Dec  4 10:00:00 2026');
+  const { hook, count } = darwinHook(root, process.pid);
+  try {
+    const res = runWaitingHooked(root, '1600', hook);
+    assert.match(res.stderr, new RegExp(`another suite run is already going \\(pid ${process.pid}`));
+    assert.ok(count('poll') >= 3, `ENTER: the waiter polled the holder at least three times; got ${count('poll')}`);
+    assert.strictEqual(count('read'), 1);
+    assert.strictEqual(count('tz:UTC'), 2, 'the own and the holder lstart reads both reach ps with TZ=UTC');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -316,7 +386,7 @@ test('processIdentity: the runner\'s copy returns what headless-lock.js returns 
     [4243, { platform: 'linux', readFile }, null],
     [4242, { platform: 'linux', readFile: (p) => (p.endsWith('boot_id') ? '  \n' : stat) }, null],
     [4242, { platform: 'linux', readFile: () => '4242 no close paren' }, null],
-    [4242, { platform: 'darwin', run: () => 'Thu Dec  3 10:00:00 2026\n' }, 'Thu Dec  3 10:00:00 2026'],
+    [4242, { platform: 'darwin', run: () => 'Thu Dec  3 10:00:00 2026\n' }, 'utc:Thu Dec  3 10:00:00 2026'],
     [4242, { platform: 'darwin', run: () => '' }, null],
     [4242, { platform: 'darwin', run: () => { throw new Error('ps failed'); } }, null],
   ];
@@ -325,9 +395,26 @@ test('processIdentity: the runner\'s copy returns what headless-lock.js returns 
     assert.strictEqual(copy(pid, deps), want, `copy for ${deps.platform} ${pid}`);
   }
   const argsSeen = [];
-  const spy = (tag) => (args) => { argsSeen.push([tag, args]); return 'x'; };
+  const spy = (tag) => (args, env) => { argsSeen.push([tag, args, env && env.TZ, env && env.LC_ALL]); return 'x'; };
   ref(77, { platform: 'darwin', run: spy('ref') });
   copy(77, { platform: 'darwin', run: spy('copy') });
-  assert.deepStrictEqual(argsSeen, [['ref', ['-o', 'lstart=', '-p', '77']], ['copy', ['-o', 'lstart=', '-p', '77']]]);
+  assert.deepStrictEqual(argsSeen, [['ref', ['-o', 'lstart=', '-p', '77'], 'UTC', 'C'], ['copy', ['-o', 'lstart=', '-p', '77'], 'UTC', 'C']]);
   assert.strictEqual(copy(process.pid), ref(process.pid));
+});
+
+test('usableIdentity: the runner\'s copy returns what headless-lock.js returns for the same inputs', () => {
+  const copy = require('../scripts/run-tests.js').usableIdentity;
+  const ref = require('../headless-lock.js').usableIdentity;
+  const cases = [
+    ['utc:Thu Dec  3 10:00:00 2026', 'darwin', 'utc:Thu Dec  3 10:00:00 2026'],
+    ['Thu Dec  3 10:00:00 2026', 'darwin', null],
+    ['b00t-id:987654', 'linux', 'b00t-id:987654'],
+    ['utc:Thu Dec  3 10:00:00 2026', 'linux', null],
+    ['b00t-id:987654\n', 'darwin', null],
+    ['  ', 'linux', null],
+  ];
+  for (const [recorded, platform, want] of cases) {
+    assert.strictEqual(ref(recorded, platform), want, `reference for ${JSON.stringify(recorded)} on ${platform}`);
+    assert.strictEqual(copy(recorded, platform), want, `copy for ${JSON.stringify(recorded)} on ${platform}`);
+  }
 });

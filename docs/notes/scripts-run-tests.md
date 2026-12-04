@@ -31,8 +31,8 @@ The refusal is NOT delivered whole: the exec dispatcher hands back only the LAST
 
 ## readLockHolder
 
-A live pid is stale only on positive evidence: an `identity` file that differs from the pid's current identity. A missing `identity` (an older runner, or `scripts/test-digest.sh`) or an unreadable current identity keeps the lock held, since every worktree of a team shares one lock dir across script versions.
-`processIdentity` is a copy of headless-lock.js's, not a require: the lock tests copy only `scripts/run-tests.js` and `scripts/test-escapes.js` into a bare root, where `../headless-lock.js` is absent. `test/run-tests-lock.test.js` pins the two equal.
+A live pid is stale only on positive evidence: an `identity` file that differs from the pid's current identity; off Linux only a `utc:` one counts (`usableIdentity`), an unprefixed one was read in local time. A missing or unusable `identity` (an older runner, or `scripts/test-digest.sh`) or an unreadable current identity keeps the lock held, since a team's worktrees share one lock dir across script versions. `acquireLock` reads the current identity once per (pid, identity) while it waits.
+`processIdentity` and `usableIdentity` are copies of headless-lock.js's: the lock tests copy only `scripts/run-tests.js` and `scripts/test-escapes.js` into a bare root. `test/run-tests-lock.test.js` pins them equal.
 
 ## lockNote
 

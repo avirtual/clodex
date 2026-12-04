@@ -19,6 +19,7 @@ const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 const { createWirescopeSupervisor, wirescopeEnvGate } = require('../wirescope-supervisor');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { usableIdentity: realUsableIdentity } = require('../headless-lock');
 
 // ── pure: wirescopeEnvGate matrix ────────────────────────────────────────────
 
@@ -67,7 +68,7 @@ async function withEnv(patch, fn) {
 
 const ROUTED = { proxyEnabled: true, proxyUrl: 'http://127.0.0.1:7800', wirescopePort: 7800, wirescopeDir: '' };
 
-function makeSup(settings, { probe, exec, userData, processIdentity = (pid) => `boot:${pid}`, processCmdline = () => null } = {}) {
+function makeSup(settings, { probe, exec, userData, processIdentity = (pid) => `boot:${pid}`, processCmdline = () => null, usableIdentity = (id) => realUsableIdentity(id, 'linux') } = {}) {
   const probes = [];
   const logs = [];
   const tmp = userData || mkTmpRoot('ws-gate-');
@@ -90,8 +91,9 @@ function makeSup(settings, { probe, exec, userData, processIdentity = (pid) => `
     exec,
     processIdentity,
     processCmdline,
+    usableIdentity,
   };
-  assert.deepStrictEqual(deps, { log, ProxyClient, getUiSettings, getUserDataPath, isPackaged, exec, processIdentity, processCmdline });
+  assert.deepStrictEqual(deps, { log, ProxyClient, getUiSettings, getUserDataPath, isPackaged, exec, processIdentity, processCmdline, usableIdentity });
   const { WirescopeSupervisor } = createWirescopeSupervisor(deps);
   return { sup: new WirescopeSupervisor(), probes, logs };
 }
@@ -265,8 +267,8 @@ test('pidfile: an ABSENT pid is neither warned about nor discarded', () => {
 
 const PROXY_ARGS = '/venv/bin/python -m uvicorn logproxy:app --host 127.0.0.1 --port 7800';
 
-function identitySup(t, rec, { identity, cmdline }) {
-  const { sup, logs } = makeSup(ROUTED, { processIdentity: identity, processCmdline: cmdline });
+function identitySup(t, rec, { identity, cmdline, usable }) {
+  const { sup, logs } = makeSup(ROUTED, { processIdentity: identity, processCmdline: cmdline, usableIdentity: usable });
   const pidFile = sup._pidFile();
   fs.mkdirSync(path.dirname(pidFile), { recursive: true });
   fs.writeFileSync(pidFile, JSON.stringify(rec));
@@ -285,6 +287,14 @@ const NOT_A_SURVIVOR_ROWS = [
   { what: 'a live pid whose identity differs from the recorded one',
     rec: { pid: process.pid, port: 7800, identity: 'boot:old-start' },
     identity: () => 'boot:new-start', cmdline: () => PROXY_ARGS },
+  { what: 'on macOS, a live pid whose utc: identity differs from the recorded utc: one',
+    rec: { pid: process.pid, port: 7800, identity: 'utc:Thu Dec  3 06:00:00 2026' },
+    identity: () => 'utc:Thu Dec  3 07:40:01 2026', cmdline: () => PROXY_ARGS,
+    usable: (id) => realUsableIdentity(id, 'darwin') },
+  { what: 'on macOS, an unprefixed local-time record naming a live pid that is not the proxy',
+    rec: { pid: process.pid, port: 7800, identity: 'Thu Dec  3 08:40:01 2026' },
+    identity: () => 'utc:Thu Dec  3 08:40:01 2026', cmdline: () => 'node --test test/wirescope-env-gate.test.js',
+    usable: (id) => realUsableIdentity(id, 'darwin') },
   { what: 'a legacy record naming a live pid that is not the proxy',
     rec: { pid: process.pid, port: 7800 },
     identity: () => 'boot:any', cmdline: () => 'node --test test/wirescope-env-gate.test.js' },
@@ -319,18 +329,65 @@ const SURVIVOR_IDENTITY_ROWS = [
   { what: 'a record whose identity matches',
     rec: { pid: process.pid, port: 7800, identity: 'boot:same-start' },
     identity: () => 'boot:same-start', cmdline: () => null },
+  { what: 'on macOS, an unprefixed local-time record whose identity differs but whose command line is the proxy',
+    rec: { pid: process.pid, port: 7800, identity: 'Thu Dec  3 08:40:01 2026' },
+    identity: () => 'utc:Thu Dec  3 07:40:01 2026', cmdline: () => PROXY_ARGS,
+    usable: (id) => realUsableIdentity(id, 'darwin') },
+  { what: 'on macOS, a utc: record whose identity matches',
+    rec: { pid: process.pid, port: 7800, identity: 'utc:Thu Dec  3 07:40:01 2026' },
+    identity: () => 'utc:Thu Dec  3 07:40:01 2026', cmdline: () => null,
+    usable: (id) => realUsableIdentity(id, 'darwin') },
 ];
 
 for (const row of SURVIVOR_IDENTITY_ROWS) {
   test(`pidfile identity: ${row.what} is the survivor and is stopped`, async (t) => {
     const { sup, pidFile, kills } = identitySup(t, row.rec, row);
     assert.strictEqual(sup._survivorPid(), process.pid);
+    assert.ok(kills.some(([pid, sig]) => pid === process.pid && sig === 0), 'ENTER: the recorded pid answered signal 0');
     const st = await withEnv({}, () => sup.status());
     assert.strictEqual(st.managed, true);
     assert.ok(fs.existsSync(pidFile), 'a proven survivor keeps its record');
     sup.stop();
     assert.deepStrictEqual(kills.filter(([, sig]) => sig !== 0), [[process.pid, 'SIGTERM']]);
     assert.ok(!fs.existsSync(pidFile));
+  });
+}
+
+test('pidfile identity: the watchdog reads the survivor\'s identity once across three status() calls on an unchanged record', async (t) => {
+  let reads = 0;
+  const identity = () => { reads += 1; return 'boot:same-start'; };
+  const rec = { pid: process.pid, port: 7800, identity: 'boot:same-start' };
+  const { sup, kills } = identitySup(t, rec, { identity, cmdline: () => null });
+  const states = [];
+  for (let i = 0; i < 3; i++) states.push((await withEnv({}, () => sup.status())).managed);
+  assert.deepStrictEqual(states, [true, true, true]);
+  assert.strictEqual(kills.filter(([pid, sig]) => pid === process.pid && sig === 0).length, 3, 'ENTER: each status() probed the pid with signal 0');
+  assert.strictEqual(reads, 1);
+});
+
+test('pidfile identity: a changed record is proven again', async (t) => {
+  let reads = 0;
+  const identity = () => { reads += 1; return 'boot:same-start'; };
+  const { sup, pidFile } = identitySup(t, { pid: process.pid, port: 7800, identity: 'boot:same-start' }, { identity, cmdline: () => null });
+  assert.strictEqual(sup._survivorPid({ reuseProof: true }), process.pid);
+  fs.writeFileSync(pidFile, JSON.stringify({ pid: process.pid, port: 7800, identity: 'boot:other-start' }));
+  assert.strictEqual(sup._survivorPid({ reuseProof: true }), null);
+  assert.strictEqual(reads, 2);
+});
+
+for (const verb of ['stop', 'restart']) {
+  test(`pidfile identity: ${verb}() proves the survivor again instead of trusting the watchdog's proof`, async (t) => {
+    let reads = 0;
+    let current = 'boot:same-start';
+    const identity = () => { reads += 1; return current; };
+    const { sup, pidFile, kills } = identitySup(t, { pid: process.pid, port: 7800, identity: 'boot:same-start' }, { identity, cmdline: () => null });
+    assert.strictEqual((await withEnv({}, () => sup.status())).managed, true, 'ENTER: status() proved the survivor');
+    current = 'boot:reused-pid';
+    await withEnv({}, () => sup[verb]());
+    assert.ok(kills.some(([pid, sig]) => pid === process.pid && sig === 0), `ENTER: ${verb} probed the live pid with signal 0`);
+    assert.deepStrictEqual(kills.filter(([, sig]) => sig !== 0), []);
+    assert.strictEqual(reads, 2);
+    assert.ok(!fs.existsSync(pidFile), 'the record of the reused pid is discarded');
   });
 }
 
@@ -456,8 +513,6 @@ test('reclaim: a valid existing record is never overwritten', () => {
     lsof: '424242\n',
     ps: { 424242: 'python3 -m uvicorn logproxy:app WARMTH_DB=$UD/wirescope/warmth.sqlite\n' },
   });
-  // process.pid is alive and on the right port by construction, so it is a
-  // valid record — reclaim must not race a live child's own bookkeeping.
   fs.writeFileSync(sup._pidFile(), JSON.stringify({ pid: process.pid, port: 7800, identity: `boot:${process.pid}` }));
   assert.strictEqual(sup._reclaimPidFile(7800), null);
   assert.strictEqual(JSON.parse(fs.readFileSync(sup._pidFile(), 'utf8')).pid, process.pid);

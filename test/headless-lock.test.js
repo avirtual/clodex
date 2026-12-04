@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const {
-  acquireLock, releaseLock, parseStatStartTime, processIdentity, processCmdline,
+  acquireLock, releaseLock, parseStatStartTime, processIdentity, processCmdline, usableIdentity,
 } = require('../headless-lock');
 
 const FILE = '/data/headless.pid';
@@ -24,12 +24,13 @@ function memFs(initial) {
 
 function errno(code) { const e = new Error(code); e.code = code; return e; }
 
-function run({ content, alive = {}, ids = {}, cmds = {} }) {
+function run({ content, alive = {}, ids = {}, cmds = {}, platform = 'linux' }) {
   const fs = memFs(content);
   const verdict = acquireLock({
     fs,
     file: FILE,
     ownPid: OWN,
+    platform,
     probe: (pid) => { if (alive[pid] === 'EPERM') throw errno('EPERM'); if (!alive[pid]) throw errno('ESRCH'); },
     identity: (pid) => (pid in ids ? ids[pid] : null),
     cmdline: (pid) => (pid in cmds ? cmds[pid] : null),
@@ -180,11 +181,11 @@ test('linux identity joins boot_id with the stat starttime; any unreadable part 
   assert.strictEqual(processIdentity(797, { platform: 'linux', readFile }), null);
 });
 
-test('non-linux identity and command line come from ps, trimmed; failure or empty is null', () => {
+test('non-linux identity comes from ps run in UTC, trimmed and utc:-prefixed; command line from ps; failure or empty is null', () => {
   const calls = [];
-  const run = (args) => { calls.push(args); return '  Thu Dec  3 08:40:01 2026\n'; };
-  assert.strictEqual(processIdentity(796, { platform: 'darwin', run }), 'Thu Dec  3 08:40:01 2026');
-  assert.deepStrictEqual(calls, [['-o', 'lstart=', '-p', '796']]);
+  const run = (args, env) => { calls.push([args, env && env.TZ, env && env.LC_ALL, env && env.PATH]); return '  Thu Dec  3 08:40:01 2026\n'; };
+  assert.strictEqual(processIdentity(796, { platform: 'darwin', run }), 'utc:Thu Dec  3 08:40:01 2026');
+  assert.deepStrictEqual(calls, [[['-o', 'lstart=', '-p', '796'], 'UTC', 'C', process.env.PATH]]);
   assert.strictEqual(processIdentity(796, { platform: 'darwin', run: () => '\n' }), null);
   assert.strictEqual(processIdentity(796, { platform: 'darwin', run: () => { throw errno('ETIMEDOUT'); } }), null);
   assert.strictEqual(processCmdline(796, { platform: 'darwin', run: () => '/usr/sbin/cron -f\n' }), '/usr/sbin/cron -f');
@@ -198,3 +199,48 @@ test('real platform: the identity of process.pid is a non-empty string, equal on
   assert.ok(a.length > 0);
   assert.strictEqual(a, b);
 });
+
+test('usableIdentity: off Linux only a utc:-prefixed record counts; on Linux only an unprefixed one does', () => {
+  const rows = [
+    ['utc:Thu Dec  3 08:40:01 2026', 'darwin', 'utc:Thu Dec  3 08:40:01 2026'],
+    ['Thu Dec  3 08:40:01 2026', 'darwin', null],
+    ['b00t-1d:4711', 'darwin', null],
+    ['b00t-1d:4711', 'linux', 'b00t-1d:4711'],
+    ['utc:Thu Dec  3 08:40:01 2026', 'linux', null],
+    ['  \n', 'linux', null],
+    [null, 'darwin', null],
+  ];
+  for (const [recorded, platform, want] of rows) {
+    assert.strictEqual(usableIdentity(recorded, platform), want, `${JSON.stringify(recorded)} on ${platform}`);
+  }
+});
+
+const LIVE_HOLDER_ROWS = [
+  { what: 'an unprefixed local-time identity that differs, holder is headless-main — refuses',
+    recorded: 'Thu Dec  3 08:40:01 2026', now: 'utc:Thu Dec  3 07:40:01 2026', cmd: 'node headless-main.js', want: 'refuse' },
+  { what: 'an unprefixed local-time identity that differs, holder command line unreadable — refuses',
+    recorded: 'Thu Dec  3 08:40:01 2026', now: 'utc:Thu Dec  3 07:40:01 2026', cmd: null, want: 'refuse' },
+  { what: 'an unprefixed local-time identity, holder is not headless-main — takes over on the command line',
+    recorded: 'Thu Dec  3 08:40:01 2026', now: 'utc:Thu Dec  3 07:40:01 2026', cmd: '/usr/sbin/cron -f', want: 'take' },
+  { what: 'a utc: identity that differs — takes over as reused',
+    recorded: 'utc:Thu Dec  3 06:00:00 2026', now: 'utc:Thu Dec  3 07:40:01 2026', cmd: 'node headless-main.js', want: 'take' },
+  { what: 'a utc: identity that matches — refuses',
+    recorded: 'utc:Thu Dec  3 07:40:01 2026', now: 'utc:Thu Dec  3 07:40:01 2026', cmd: '/usr/sbin/cron -f', want: 'refuse' },
+];
+
+for (const row of LIVE_HOLDER_ROWS) {
+  test(`macOS, live holder: ${row.what}`, () => {
+    const holder = process.pid;
+    assert.doesNotThrow(() => process.kill(holder, 0), 'ENTER: the recorded pid answers signal 0');
+    const content = `${holder}\n${row.recorded}`;
+    const fs = memFs(content);
+    const verdict = acquireLock({
+      fs, file: FILE, ownPid: OWN, platform: 'darwin',
+      identity: (pid) => (pid === holder ? row.now : 'utc:own'),
+      cmdline: (pid) => (pid === holder ? row.cmd : null),
+    });
+    const want = row.want === 'take' ? { action: 'take', reason: 'reused', pid: holder } : { action: 'refuse', pid: holder };
+    assert.deepStrictEqual(verdict, want);
+    assert.strictEqual(fs.files.get(FILE), row.want === 'take' ? `${OWN}\nutc:own` : content);
+  });
+}
