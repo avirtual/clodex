@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Test runs: a runner busy with its own cleanup now reports no free slot, so a run is sent to an idle runner instead of waiting behind the cleanup.
+
 ## 5.229.0 — 2026-12-04
 
 - Test runs: a run that is still waiting for a runner stops when the command that asked for it ends; before, it kept waiting for an unreachable runner for up to its queue limit and held a queued restart meanwhile.
