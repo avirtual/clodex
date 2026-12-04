@@ -319,6 +319,7 @@ const realExec = cp.execFileSync;
 cp.execFileSync = function (file, args, ...rest) {
   if (file === 'ps' && args[1] === 'lstart=') {
     if (args[3] === String(HOLDER)) fs.appendFileSync(LOG, 'read\\n');
+    fs.appendFileSync(LOG, 'tz:' + (rest[0] && rest[0].env && rest[0].env.TZ) + '\\n');
     return ${JSON.stringify(`${STUB_LSTART}\n`)};
   }
   return realExec.call(this, file, args, ...rest);
@@ -370,6 +371,7 @@ test('lock: waiting on a held lock reads the holder\'s identity once across its 
     assert.match(res.stderr, new RegExp(`another suite run is already going \\(pid ${process.pid}`));
     assert.ok(count('poll') >= 3, `ENTER: the waiter polled the holder at least three times; got ${count('poll')}`);
     assert.strictEqual(count('read'), 1);
+    assert.strictEqual(count('tz:UTC'), 2, 'the own and the holder lstart reads both reach ps with TZ=UTC');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -407,6 +409,7 @@ test('usableIdentity: the runner\'s copy returns what headless-lock.js returns f
     ['utc:Thu Dec  3 10:00:00 2026', 'darwin', 'utc:Thu Dec  3 10:00:00 2026'],
     ['Thu Dec  3 10:00:00 2026', 'darwin', null],
     ['b00t-id:987654', 'linux', 'b00t-id:987654'],
+    ['utc:Thu Dec  3 10:00:00 2026', 'linux', null],
     ['b00t-id:987654\n', 'darwin', null],
     ['  ', 'linux', null],
   ];

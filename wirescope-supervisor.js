@@ -204,7 +204,7 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
       const src = this._source();
       const probe = await ProxyClient.probe(base).catch(() => null);
       const alive = !!(this.child && this.child.exitCode === null && !this.child.killed)
-        || !!this._survivorPid();
+        || !!this._survivorPid({ reuseProof: true });
 
       let state;
       if (probe) state = alive ? 'managed' : 'external';
@@ -296,7 +296,7 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
     // stop() signalling every process the user owns. The liveness probe below is
     // no backstop for that: kill(-1, 0) does NOT throw, so a broadcast pid reads
     // as alive and restart()'s gone() poll never terminates the escalation.
-    _survivorPid() {
+    _survivorPid({ reuseProof = false } = {}) {
       try {
         const rec = JSON.parse(fs.readFileSync(this._pidFile(), 'utf8'));
         const s = getUiSettings().get();
@@ -325,7 +325,7 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
         if (rec.port !== (s.wirescopePort || 7800)) return null;
         process.kill(rec.pid, 0); // throws if gone
         const proof = JSON.stringify([rec.pid, rec.port, rec.identity]);
-        if (this._provenProxy === proof) return rec.pid;
+        if (reuseProof && this._provenProxy === proof) return rec.pid;
         this._provenProxy = this._isProxy(rec) ? proof : null;
         if (this._provenProxy) return rec.pid;
         warn(`discarding pidfile: pid ${rec.pid} is alive but not shown to be the wirescope proxy`);

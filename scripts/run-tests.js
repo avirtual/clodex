@@ -77,7 +77,7 @@ function processIdentity(pid, { platform = process.platform, readFile = (p) => f
 
 function usableIdentity(recorded, platform = process.platform) {
   const id = nonEmpty(recorded);
-  return id && (platform === 'linux' || id.startsWith(UTC_PREFIX)) ? id : null;
+  return id && (platform === 'linux') !== id.startsWith(UTC_PREFIX) ? id : null;
 }
 
 if (require.main !== module) {
@@ -282,7 +282,7 @@ function readLockHolder(dir, memo = {}) {
   try { recorded = usableIdentity(fs.readFileSync(path.join(dir, 'identity'), 'utf8')); } catch {}
   if (!recorded) return { holder, held: true };
   const key = `${holder}\n${recorded}`;
-  if (memo.key !== key) { memo.key = key; memo.current = processIdentity(holder); }
+  if (memo.key !== key || !memo.current) { memo.key = key; memo.current = processIdentity(holder); }
   return { holder, held: !memo.current || memo.current === recorded };
 }
 
@@ -345,7 +345,7 @@ function acquireLock() {
   const ownIdentity = processIdentity(process.pid);
   const holderMemo = {};
   for (;;) {
-    if (mergeYield(yieldState)) continue;
+    if (mergeYield(yieldState)) { holderMemo.key = null; continue; }
     const tmp = `${LOCK}.tmp-${process.pid}`;
     try {
       fs.rmSync(tmp, { recursive: true, force: true });

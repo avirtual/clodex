@@ -369,11 +369,27 @@ test('pidfile identity: a changed record is proven again', async (t) => {
   let reads = 0;
   const identity = () => { reads += 1; return 'boot:same-start'; };
   const { sup, pidFile } = identitySup(t, { pid: process.pid, port: 7800, identity: 'boot:same-start' }, { identity, cmdline: () => null });
-  assert.strictEqual(sup._survivorPid(), process.pid);
+  assert.strictEqual(sup._survivorPid({ reuseProof: true }), process.pid);
   fs.writeFileSync(pidFile, JSON.stringify({ pid: process.pid, port: 7800, identity: 'boot:other-start' }));
-  assert.strictEqual(sup._survivorPid(), null);
+  assert.strictEqual(sup._survivorPid({ reuseProof: true }), null);
   assert.strictEqual(reads, 2);
 });
+
+for (const verb of ['stop', 'restart']) {
+  test(`pidfile identity: ${verb}() proves the survivor again instead of trusting the watchdog's proof`, async (t) => {
+    let reads = 0;
+    let current = 'boot:same-start';
+    const identity = () => { reads += 1; return current; };
+    const { sup, pidFile, kills } = identitySup(t, { pid: process.pid, port: 7800, identity: 'boot:same-start' }, { identity, cmdline: () => null });
+    assert.strictEqual((await withEnv({}, () => sup.status())).managed, true, 'ENTER: status() proved the survivor');
+    current = 'boot:reused-pid';
+    await withEnv({}, () => sup[verb]());
+    assert.ok(kills.some(([pid, sig]) => pid === process.pid && sig === 0), `ENTER: ${verb} probed the live pid with signal 0`);
+    assert.deepStrictEqual(kills.filter(([, sig]) => sig !== 0), []);
+    assert.strictEqual(reads, 2);
+    assert.ok(!fs.existsSync(pidFile), 'the record of the reused pid is discarded');
+  });
+}
 
 test('pidfile identity: _spawn records the identity, and the base reader still parses pid and port', async () => {
   const { sup } = makeSup(ROUTED, { processIdentity: (pid) => `boot:${pid}:start` });

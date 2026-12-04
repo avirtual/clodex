@@ -200,13 +200,13 @@ test('real platform: the identity of process.pid is a non-empty string, equal on
   assert.strictEqual(a, b);
 });
 
-test('usableIdentity: off Linux only a utc:-prefixed record counts; on Linux any non-empty record does', () => {
+test('usableIdentity: off Linux only a utc:-prefixed record counts; on Linux only an unprefixed one does', () => {
   const rows = [
     ['utc:Thu Dec  3 08:40:01 2026', 'darwin', 'utc:Thu Dec  3 08:40:01 2026'],
     ['Thu Dec  3 08:40:01 2026', 'darwin', null],
     ['b00t-1d:4711', 'darwin', null],
     ['b00t-1d:4711', 'linux', 'b00t-1d:4711'],
-    ['utc:Thu Dec  3 08:40:01 2026', 'linux', 'utc:Thu Dec  3 08:40:01 2026'],
+    ['utc:Thu Dec  3 08:40:01 2026', 'linux', null],
     ['  \n', 'linux', null],
     [null, 'darwin', null],
   ];

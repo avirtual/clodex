@@ -6,4 +6,4 @@ Off Linux the identity is `ps -o lstart=`, which prints local time and honours `
 
 ## usableIdentity
 
-Off Linux a recorded identity without the `utc:` prefix was written in local time by an older build and counts as no identity: `decide` takes the legacy command-line path, the suite lock stays held, and wirescope's `_isProxy` uses the command line. A 5.229.0 node on macOS reads a `utc:` record as a mismatch and takes over a live new-build lock.
+Off Linux a recorded identity without the `utc:` prefix was written in local time by an older build and counts as no identity, as does a `utc:` record on Linux (only same-form identities are compared): `decide` takes the legacy command-line path, the suite lock stays held, and wirescope's `_isProxy` uses the command line. A 5.229.0 node on macOS reads a `utc:` record as a mismatch and takes over a live new-build lock.

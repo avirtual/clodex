@@ -23,7 +23,7 @@ The command-line fallback matches `uvicornArgs` only; argv carries no `WARMTH_DB
 
 ## _survivorPid
 
-`_provenProxy` holds the last proven record (pid, port, identity), so the `status()` watchdog does not run a synchronous `ps` every tick; any other record, or a pid that fails signal 0, proves again.
+`_provenProxy` holds the last proven record (pid, port, identity), so the `status()` watchdog does not run a synchronous `ps` every tick; only `status()` reuses it (`reuseProof`): `stop()` and `restart()` signal the pid, so they prove it again, as does any other record or a pid that fails signal 0.
 
 ## usableIdentity
 

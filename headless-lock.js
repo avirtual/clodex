@@ -50,7 +50,7 @@ function processIdentity(pid, { platform = process.platform, readFile = (p) => n
 
 function usableIdentity(recorded, platform = process.platform) {
   const id = nonEmpty(recorded);
-  return id && (platform === 'linux' || id.startsWith(UTC_PREFIX)) ? id : null;
+  return id && (platform === 'linux') !== id.startsWith(UTC_PREFIX) ? id : null;
 }
 
 function processCmdline(pid, { platform = process.platform, readFile = (p) => nodeFs.readFileSync(p, 'utf8'), run = runPs } = {}) {
