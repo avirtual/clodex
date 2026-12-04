@@ -17,6 +17,7 @@ blocks a release.
 - Test runs: a runner busy with its own cleanup now reports no free slot, so a run is sent to an idle runner instead of waiting behind the cleanup.
 - Restart: a seat that another startup path had already brought back when the restore reached it is no longer logged as a failed restore or offered for retry.
 - Test runs: `clodex-run-tests` takes `output`, a file that receives the last 256 KiB of the run's test output whether the run passes or fails, so a hand can read what a passing test printed.
+- Wirescope: stopping or restarting the proxy no longer signals a process only because its number matches the one recorded before a reboot; the recorded process is now identified by its start time, or by its command line for a record written by an older version.
 
 ## 5.229.0 — 2026-12-04
 
