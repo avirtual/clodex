@@ -154,6 +154,60 @@ let headSuffix = '';
 let tailLine = '';
 let preSuffix = '';
 let advisory = '';
+let outputNote = '';
+
+const OUTPUT_TAIL_MAX = 256 * 1024;
+const OUTPUT_PATH_MAX = 1000;
+
+function insideDir(root, p) {
+  const rel = path.relative(root, p);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+function confineOutput(want, root) {
+  const out = path.resolve(root, want);
+  if (!insideDir(root, out)) return { why: `${out} is outside the measured tree` };
+  let probe = out;
+  let st = null;
+  while (!st) {
+    try {
+      st = fs.lstatSync(probe);
+    } catch (e) {
+      if (e.code !== 'ENOENT' || probe === root) return { why: `${out} could not be checked: ${e.code || e.message}` };
+      probe = path.dirname(probe);
+    }
+  }
+  if (real(probe) !== probe) return { why: `${out} has a symlink in its path at ${probe}` };
+  if (probe === out ? !st.isFile() : !st.isDirectory()) return { why: `${probe} is not a ${probe === out ? 'regular file' : 'directory'}` };
+  return { file: out };
+}
+
+function outputTail(text) {
+  const buf = Buffer.from(text, 'utf8');
+  if (buf.length <= OUTPUT_TAIL_MAX) return buf;
+  const room = OUTPUT_TAIL_MAX - Buffer.byteLength(`[output tail: ${buf.length} earlier bytes dropped]\n`);
+  const nl = buf.indexOf(0x0a, buf.length - room - 1);
+  const start = nl === -1 ? buf.length : nl + 1;
+  return Buffer.concat([Buffer.from(`[output tail: ${start} earlier bytes dropped]\n`), buf.subarray(start)]);
+}
+
+function writeOutput(want, root, text) {
+  const at = confineOutput(want, root);
+  if (at.why) return ` (output not written: ${at.why})`;
+  const bytes = outputTail(text);
+  const tmp = path.join(path.dirname(at.file), `.${path.basename(at.file)}.${process.pid}.tmp`);
+  try {
+    fs.mkdirSync(path.dirname(at.file), { recursive: true });
+    const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW } = fs.constants;
+    const fd = fs.openSync(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644);
+    try { fs.writeFileSync(fd, bytes); } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, at.file);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    return ` (output not written: ${e.code || e.message})`;
+  }
+  return ` (output ${path.relative(root, at.file)}, ${bytes.length} B)`;
+}
 
 function wordCut(text, room) {
   if (text.length <= room) return text;
@@ -163,11 +217,11 @@ function wordCut(text, room) {
 }
 
 function emit(msg, code, cap, slow = '') {
-  const parts = { base: cap ? String(msg).slice(0, cap) : String(msg), slow, pre: preSuffix, notes: headSuffix, advisory };
-  const order = ['base', 'slow', 'pre', 'notes', 'advisory'];
+  const parts = { base: cap ? String(msg).slice(0, cap) : String(msg), slow, pre: preSuffix, notes: headSuffix, output: outputNote, advisory };
+  const order = ['base', 'slow', 'pre', 'notes', 'output', 'advisory'];
   const total = () => order.reduce((n, k) => n + parts[k].length, 0);
-  if (code === 0 && (parts.pre || parts.notes || parts.advisory)) {
-    for (const k of ['advisory', 'slow', 'pre']) {
+  if (code === 0 && (parts.pre || parts.notes || parts.output || parts.advisory)) {
+    for (const k of ['advisory', 'slow', 'output', 'pre']) {
       const over = total() - REPLY_LINE_MAX;
       if (over <= 0) break;
       parts[k] = wordCut(parts[k], parts[k].length - over);
@@ -608,6 +662,14 @@ if (hasShots && !hasFiles) {
 }
 const shotsDir = hasShots ? path.resolve(measure, payload.shots) : null;
 const SHOTS_LOCAL = '(shots not returned: the run was local)';
+const hasOutput = Object.prototype.hasOwnProperty.call(payload, 'output');
+if (hasOutput && (typeof payload.output !== 'string' || !payload.output || payload.output.length > OUTPUT_PATH_MAX || payload.output.includes('\0'))) {
+  emit(`[${LEAF}] refused, nothing measured: output must be a file path of 1 to ${OUTPUT_PATH_MAX} characters — ${JSON.stringify(payload.output)}`.slice(0, 180), 1);
+}
+if (hasOutput) {
+  const at = confineOutput(payload.output, measure);
+  if (at.why) emit(`[${LEAF}] refused, nothing measured: output ${at.why}`.slice(0, 300), 1);
+}
 const scope = hasFiles ? 'own' : hasScope ? payload.scope : 'full';
 if (scope !== 'full' && scope !== 'own') {
   emit(
@@ -699,7 +761,9 @@ function askHost() {
   if (selected && !selected.locked) flags.CLODEX_TEST_SLOW_ADVISORY = '1';
   let answered = false;
   process.on('disconnect', () => {
-    if (!answered) emit(`[${LEAF}] ${TAG}result unknown — the host closed the suite channel before it answered`, 1, 300);
+    if (answered) return;
+    if (hasOutput) outputNote = ' (output not written: result unknown)';
+    emit(`[${LEAF}] ${TAG}result unknown — the host closed the suite channel before it answered`, 1, 300);
   });
   process.on('message', (m) => {
     if (!m || typeof m !== 'object') return;
@@ -722,6 +786,7 @@ function askHost() {
       return;
     }
     if (m.run !== 'remote' || m.unknown) {
+      if (hasOutput) outputNote = ' (output not written: result unknown)';
       if (typeof m.note === 'string' && m.note) headSuffix += ` ${m.note}`;
       emit(`[${LEAF}] ${TAG}result unknown — the suite did not complete on runner ${m.runner || '?'}: ${m.unknown || `unexpected reply ${JSON.stringify(m.run)}`}`, 1, UNKNOWN_DIGEST_MAX);
     }
@@ -734,7 +799,7 @@ function askHost() {
       : typeof m.shots === 'string' && m.shots ? `(${m.shots.replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, 200)})` : '(shots not returned: the host did not answer for them)';
     digest({
       status: m.status, signal: m.signal, stdout: m.stdout, stderr: m.stderr, error: null,
-      recorded: m.output === 'unavailable' ? m.recorded : null,
+      recorded: m.output === 'unavailable' ? m.recorded : null, unavailable: m.output === 'unavailable',
     }, Date.now() - startedAt, [shots, via, box].filter(Boolean).join(' ') || null, m.note ? String(m.note) : null);
   });
   startedIso = nowIso();
@@ -763,6 +828,9 @@ function digest(res, wallMs, note, advisoryNote) {
   }
   const stdout = res.stdout || '';
   const stderr = res.stderr || '';
+  if (hasOutput) {
+    outputNote = res.unavailable ? ' (output not written: runner output unavailable)' : writeOutput(payload.output, measure, stdout);
+  }
 
   let totals = null;
   const TOTALS_RE = /TOTALS: (\d+) pass, (\d+) fail, (\d+) tests/g;

@@ -448,11 +448,20 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   (reasons)` and `, N exists`, or `shots not returned: <why>` (expired, an
   older runner with no manifest, a local run). The digest's notes follow the
   result and time in this order: the shots clause, the runner (or reroute),
-  the box, then the host's `note` (pool and wait). A green line is delivered
+  the box, the output clause, then the host's `note` (pool and wait). A green line is delivered
   sliced to 200 chars, so the script cuts that last note, then the
-  `SLOW(advisory)` items, then the HEAD-moved / output-unavailable note, at a
+  `SLOW(advisory)` items, then the output clause, then the HEAD-moved / output-unavailable note, at a
   word and ending with `…` (`REPLY_LINE_MAX`), instead of letting the slice
-  take the shots clause or the runner. A fetch failure never resubmits
+  take the shots clause or the runner.
+  A payload `output` (a file path, local or pool run) is resolved against the
+  measured tree; a path outside it, or with a symlink at the file or among its
+  existing ancestors (`confineOutput`), is refused before anything runs. At the
+  end of the run, pass or fail, the script writes the run's test stdout there
+  through a temp file and a rename: at most the last 256 KiB
+  (`OUTPUT_TAIL_MAX`), cut at a line start under a first line
+  `[output tail: N earlier bytes dropped]`. The digest gains
+  `(output <path>, <n> B)`, or `(output not written: <why>)` when the runner's
+  output was unavailable or the result unknown. A fetch failure never resubmits
   and never changes the verdict or TOTALS. The exec timeout kill and a channel disconnect each
   cancel the in-flight runner job once. Before the job is submitted they end
   the run at once with `cancelled by the caller before submit`: a run still
