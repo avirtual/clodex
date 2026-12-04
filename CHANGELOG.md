@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.230.0 — 2026-12-04
+
 - Peers: after a network loss, a forward to a peer is retried at most 15 s apart (was up to 60 s). The log records each attempt until the retries settle at that pace, then one line when the forward keeps failing and one when it recovers.
 - Test runs: a runner busy with its own cleanup now reports no free slot, so a run is sent to an idle runner instead of waiting behind the cleanup.
 - Restart: a seat that another startup path had already brought back when the restore reached it is no longer logged as a failed restore or offered for retry.
