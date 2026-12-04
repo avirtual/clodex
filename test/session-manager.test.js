@@ -17806,6 +17806,9 @@ test('create: a second concurrent create for the same name refuses instead of st
   const firstCreate = agentCreate('dup');           // parks inside start(), bound
   await new Promise(r => setTimeout(r, 60));
   try {
+    assert.strictEqual(m._creating.has('dup'), true, 'ENTER: the first create holds the name while parked in start()');
+    await assert.rejects(() => agentCreate('dup'), /Session "dup" already exists/);
+    m._creating.delete('dup');
     await assert.rejects(() => agentCreate('dup'), /already running elsewhere/,
       'a name this process is already bound to must be refused, not force-cleaned — the own-pid clause is for a DEAD engine, and this engine is alive and listening');
     assert.strictEqual(verdicts[verdicts.length - 1], true,
@@ -22315,6 +22318,65 @@ test('stream seat (g): a restore with io:stream reaps the persisted streamPid BE
   assert.strictEqual(h.spawns.length, 1);
   assert.deepStrictEqual(h.spawns[0].args.slice(0, 8), [...STREAM_HEAD, '--resume', 'sid-old']);
   assert.ok(h.logs.some((l) => l[2] === 'stream reap st2: dead pid=6001'), 'the reap decision is logged');
+});
+
+function heldReap() {
+  const entered = [];
+  const reapBeforeResume = () => new Promise((resolve) => { entered.push(resolve); });
+  return { entered, reapBeforeResume, releaseAll: () => { for (const r of entered) r('dead'); } };
+}
+
+const settledWithin = (p) => Promise.race([
+  p.then(() => 'resolved', (e) => e.message),
+  new Promise((r) => setImmediate(() => setImmediate(() => r('pending')))),
+]);
+
+test('stream seat: a second create() of the same claude name while the first is parked in the reap is refused, and only one process spawns', async (t) => {
+  const reap = heldReap();
+  const h = mkStreamSeatManager({
+    persisted: { dup: { io: 'stream', sessionId: 'sid-old', streamPid: { pid: 6001, startTime: 1780000000000 } } },
+    extraDeps: { reapBeforeResume: reap.reapBeforeResume },
+  });
+  t.after(() => { reap.releaseAll(); h.stopAll(); });
+  const first = h.create('dup', 'sid-old');
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(reap.entered.length, 1, 'ENTER: the first create is parked in the reap');
+  assert.strictEqual(h.spawns.length, 0, 'ENTER: nothing spawned while the reap is held');
+  const second = h.create('dup', 'sid-old');
+  assert.strictEqual(await settledWithin(second), 'Session "dup" already exists');
+  reap.releaseAll();
+  await first;
+  await second.catch(() => {});
+  assert.strictEqual(reap.entered.length, 1);
+  assert.strictEqual(h.spawns.length, 1);
+  assert.strictEqual(h.m._creating.has('dup'), false);
+  assert.strictEqual(h.m.sessions.has('dup'), true);
+});
+
+test('stream seat: after a create() parked in the reap fails, the name is free for the next create()', async (t) => {
+  const reap = heldReap();
+  let attempts = 0;
+  const h = mkStreamSeatManager({
+    persisted: { dup2: { io: 'stream', sessionId: 'sid-old', streamPid: { pid: 6001, startTime: 1780000000000 } } },
+    extraDeps: { collectSystemDiagnostics: () => ({}), whichBin: () => null, diagWarning: () => null, diagSummary: () => '', reapBeforeResume: reap.reapBeforeResume, spawnStreamSeat: () => { attempts += 1; throw new Error(`spawn boom ${attempts}`); } },
+  });
+  t.after(() => { reap.releaseAll(); h.stopAll(); });
+  const first = h.create('dup2', 'sid-old');
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(reap.entered.length, 1, 'ENTER: the first create is parked in the reap');
+  const second = h.create('dup2', 'sid-old');
+  assert.strictEqual(await settledWithin(second), 'Session "dup2" already exists');
+  reap.releaseAll();
+  const firstMsg = await first.then(() => 'resolved', (e) => e.message);
+  assert.match(firstMsg, /^spawn boom 1/);
+  assert.strictEqual(h.m._creating.has('dup2'), false);
+  const third = h.create('dup2', 'sid-old');
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(reap.entered.length, 2, 'the third create passed the guard and reached the reap');
+  reap.releaseAll();
+  const thirdMsg = await third.then(() => 'resolved', (e) => e.message);
+  assert.match(thirdMsg, /^spawn boom 2/);
+  assert.strictEqual(attempts, 2);
 });
 
 test('stream seat: a claude crash-resume of an exitedAt entry carries no resume-turn key', async (t) => {

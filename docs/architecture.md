@@ -208,6 +208,8 @@ bundle), whose packaged form is the Docker image under
   `app:restore-sessions`: iterates persisted entries → archived (never spawned,
   `{archived:true}`) / already-running (replay `pendingOutput`) / cold
   (`--resume`) / failed (`{failed:true}`, entry kept). Injected deps, unit-pinned.
+- **single-flight.js** — `singleFlightByKey(run)`: one in-flight `run(key)` per
+  key, later callers share its promise; engine.js wraps the workspace restore in it.
 - **compact-notices.js** — pure helpers for the compacting indicator: the
   5-minute display valve, the transcript-pane notice text, and
   `mergeCompactNotices`, which splices the main-side notice records into

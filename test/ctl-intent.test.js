@@ -267,9 +267,9 @@ test('the docs and the cli readme name the admin tier and its verbs', () => {
   assert.match(tools, /\| `clodex-ctl-admin` \| help, deploy, upgrade, restart \(node\) — argv launcher \+ detached worker;/);
 });
 
-test('restoreSessionsForWorkspace arms the ctl-admin boot sweep once, under the app interpreter and the registry root', () => {
+test('runRestoreForWorkspace arms the ctl-admin boot sweep once, under the app interpreter and the registry root', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'engine.js'), 'utf-8');
-  const start = src.indexOf('async function restoreSessionsForWorkspace(');
+  const start = src.indexOf('async function runRestoreForWorkspace(');
   assert.notStrictEqual(start, -1);
   const body = src.slice(start, src.indexOf('\n}\n', start));
   assert.match(src, /^let ctlAdminSweepArmed = false;$/m);

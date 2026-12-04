@@ -282,7 +282,7 @@ seams.skillLister         — (tests only)                     — (tests only) 
 | `waitForSessionExit` | polls until a killed seat's slot frees or the timeout passes; returns whether it freed | `manager.sessions` | none | createdat-restart.test.js keepwarm-restart-preserve.test.js |
 | `restartSession` | kills and re-creates a persisted seat, resuming its conversation unless `fresh`, keeping the record on failure | `persistence` | waitForSessionExit, session-manager create, _preserveAcrossRestart | createdat-restart.test.js engine-web-info-seam.test.js |
 | `readCtxFor` | a seat's `run/<name>/ctx` parsed into `{ctx, ctxTok, ctxSize, ctxCost, ctxModel}`, all-null on failure | reads `run/<name>/ctx` | argv-merge.parseCtxFile | compact-indicator.test.js |
-| `restoreSessionsForWorkspace` | runs the workspace restore loop, then the reboot notice and lost-exec-run delivery | `persistence`, `manager` | session-restore.restoreSessionsForWorkspace, maybeCompactBeforeResume | resume-cwd-tree-fallback.test.js exited-seat-row.test.js |
+| `runRestoreForWorkspace` | one workspace restore run, single-flighted per workspace by single-flight.singleFlightByKey: the restore loop, then the reboot notice and lost-exec-run delivery | `persistence`, `manager` | session-restore.restoreSessionsForWorkspace, maybeCompactBeforeResume | ctl-intent.test.js |
 | `sessionScopeCtx` | the `{session, workspace}` scope a library `listFor` filters by | `persistence`, `workspaces` | none | unpinned |
 | `readSessionArgs` | the Edit Session dialog's view of a persisted seat, with effective tool overrides, agent catalog, team, io and effort | `persistence`, `agentLibrary` | readEffectiveToolState, sessionScopeCtx, stripLevelOf | args-dialog-team-append.test.js |
 | `applySessionArgs` | persists an Edit Session patch field by field and, with `restart`, re-creates the seat from the resolved values | `persistence` | session-args.resolveSessionArgsPatch, intent-registry.pruneForPlugins, waitForSessionExit, manager.seatSetModel, args-model.splitModelArg | engine-args-env.test.js engine-args-plugin-prune.test.js stream-seat-restart.test.js |
@@ -296,7 +296,7 @@ seams.skillLister         — (tests only)                     — (tests only) 
 - `restartSession` and `applySessionArgs` wait for the old process to leave `manager.sessions` before `create`, so the re-create does not race "session already exists".
 - `waitForSessionExit` keeps its default above kill's SIGKILL fallback, so a stuck process is reaped before the restart gives up.
 - `applySessionArgs` passes `create` the resolved value for every edited field, never `beforeKill`'s, because create rebuilds the record from its positional arguments alone.
-- `restoreSessionsForWorkspace` runs on every workspace open, so the reboot notice and lost-exec delivery it fires must stay idempotent, and the reboot notice is never delivered within the launch that requested it.
+- `runRestoreForWorkspace` runs on every workspace open, so the reboot notice and lost-exec delivery it fires must stay idempotent, and the reboot notice is never delivered within the launch that requested it.
 - `readCtxFor` is a const declared after the SessionManager deps object, which is why that object reaches it through an arrow wrapper rather than by value.
 
 ### Hazards
