@@ -15,8 +15,7 @@ Measured on Claude Code 2.1.323: `--resume <id>` from a new cwd keeps appending 
 ## _renameDirs
 
 One row, `pending/`: the seat kinds moved out to `seat-layout.js` `renameSeat`,
-called just above this loop, and `pending/` is permanently exempt from the seat
-layout (`docs/notes/seat-layout.md`).
+called just above this loop, and `pending/` is permanently exempt from the seat layout (`docs/notes/seat-layout.md`).
 
 `library/exec/<name>.json` was never in it, and is the entry a reader is likeliest
 to add: that dir is the exec COMMAND registry, keyed by command id and shared by
