@@ -41,6 +41,17 @@ function decodePermission(obj) {
   };
 }
 
+const ERROR_TEXT_MAX = 300;
+
+function resultErrorText(obj) {
+  if (obj.is_error !== true) return null;
+  const api = obj.api_error && typeof obj.api_error === 'object' ? obj.api_error : null;
+  const raw = typeof obj.result === 'string' && obj.result.trim() ? obj.result
+    : (api && typeof api.message === 'string' ? api.message : '');
+  const flat = raw.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return flat ? flat.slice(0, ERROR_TEXT_MAX) : null;
+}
+
 function decode(obj) {
   if (!obj || typeof obj !== 'object') return { kind: 'other' };
   if (obj.type === 'result') {
@@ -50,6 +61,9 @@ function decode(obj) {
       costUsd: typeof obj.total_cost_usd === 'number' ? obj.total_cost_usd : null,
       isError: obj.is_error === true,
       text: typeof obj.result === 'string' ? obj.result : null,
+      subtype: typeof obj.subtype === 'string' ? obj.subtype : null,
+      errorText: resultErrorText(obj),
+      apiError: !!(obj.api_error && typeof obj.api_error === 'object'),
     };
   }
   if (obj.type === 'assistant') {
