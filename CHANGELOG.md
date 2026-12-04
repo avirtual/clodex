@@ -23,6 +23,7 @@ blocks a release.
 - Tickets: a seat whose start is still in progress is no longer cleaned up as failed when a second start of the same seat is refused.
 - Locks: the start time that identifies a lock's holder on macOS is now read in UTC, so a timezone or daylight-saving change cannot make a running holder look like a different process.
 - Returned screenshots: fetching them now stops when the run is cancelled and gives up after a deadline instead of waiting without limit.
+- Test digests: a pool note cut from a long green digest line now keeps whatever part of it still fits once the other clauses are shortened, instead of vanishing.
 
 ## 5.229.0 — 2026-12-04
 

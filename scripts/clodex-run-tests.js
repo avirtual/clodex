@@ -226,6 +226,8 @@ function emit(msg, code, cap, slow = '') {
       if (over <= 0) break;
       parts[k] = wordCut(parts[k], parts[k].length - over);
     }
+    const room = REPLY_LINE_MAX - (total() - parts.advisory.length);
+    if (room > parts.advisory.length) parts.advisory = wordCut(advisory, room);
   }
   process.stderr.write(order.map((k) => parts[k]).join('') + '\n' + (tailLine ? `${tailLine}\n` : ''));
   process.exit(code);
