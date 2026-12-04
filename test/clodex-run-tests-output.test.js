@@ -186,7 +186,7 @@ test('without output the digest is the one the base printed for the same reply',
   try {
     const r = await runPool(root, '{}', remote({ stdout: `POOL-LINE\n${GREEN}` }));
     assert.deepStrictEqual([r.code, r.digest, fs.readdirSync(root).sort()], [
-      0, `[${path.basename(root)}] 1/1 green (<WALL>) (runner r1)`, ['h', 'scripts', 'test'],
+      0, `[${path.basename(root)}] 1/1 green (<WALL>) (runner r1)`, ['scripts', 'test'],
     ]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
