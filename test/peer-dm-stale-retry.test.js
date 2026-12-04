@@ -120,7 +120,7 @@ for (const row of PUSH_ROWS) {
   });
 }
 
-test('an idle pooled socket closes at 4000 ms on the client, and the next dm opens a new connection with one POST', async () => {
+test('an idle pooled socket is armed to close at 4000 ms on the client, and the next dm opens a new connection with one POST', async () => {
   const srv = await serveDm(['ok']);
   const conn = new PeerConnection({
     id: 'p-debian', label: 'debian', url: srv.url, token: 't', emit: () => {}, selfLabel: 'laptop',

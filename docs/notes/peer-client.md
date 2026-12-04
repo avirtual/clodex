@@ -52,7 +52,7 @@ An assistant host is also a peer of the operator's desktop; unfiltered, every aw
 
 ## STALE_SOCKET_CODES
 
-Measured 2026-12-01: every reset on a pooled socket was `reused=true` with `idle` 4.2 to 7.1 s, against Node's server default `keepAliveTimeout` of 5 s; the far side closes an idle keep-alive socket just as the request is written to it. Only a GET or a `retrySafe` request is resent, and on `_retryAgent` (keepAlive false) so the second attempt cannot take another stale pooled socket.
+Measured 2026-12-01: all 16 resets that day were `reused=true`, idle 4.2 to 7.1 s, against Node's server default `keepAliveTimeout` of 5 s; the far side closes an idle keep-alive socket just as the request is written to it. Only a GET or a `retrySafe` request is resent, and on `_retryAgent` (keepAlive false) so the second attempt cannot take another stale pooled socket.
 
 ## IDLE_SOCKET_MS
 

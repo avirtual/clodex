@@ -165,6 +165,22 @@ test('a reset after the response headers arrived is not retried', async () => {
   assert.deepStrictEqual(logs, ['lead: request failed: GET /api/sessions ECONNRESET reused=true idle=250 after=0 timeout=5000']);
 });
 
+test('a GET whose response is cut short on a reused socket is not retried', async () => {
+  const srv = await serveStale((req, res) => {
+    req.resume();
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '100' });
+    res.write('{', () => req.socket.end());
+  });
+  const { conn, logs, setTime } = connect(srv.url);
+  await call(conn, 'GET', '/api/sessions');
+  await ticks();
+  setTime(1250);
+  const failed = await call(conn, 'GET', '/api/sessions');
+  await ticks(10);
+  assert.deepStrictEqual([failed.calls(), failed.err.code, srv.connections(), srv.seen], [1, 'ERESPONSECUT', 1, ['GET /api/sessions socket=1 n=1', 'GET /api/sessions socket=1 n=2']]);
+  assert.deepStrictEqual(logs, ['lead: request failed: GET /api/sessions ERESPONSECUT reused=true idle=250 after=0 timeout=5000']);
+});
+
 test('a retry that is itself reset reports one failure after exactly two attempts', async () => {
   const seen = [];
   const srv = await serve((req, res) => {

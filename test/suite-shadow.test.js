@@ -604,7 +604,7 @@ for (const [name, polls, opts, want] of REPOLL_ROWS) {
 }
 
 for (const [name, where, times, want] of RESTART_ROWS) {
-  test(`t2303: a runner-restart answer on ${name} is retried once against the new session, then the run ends unknown`, async () => {
+  test(`t2303: a runner-restart answer on ${name} ends ${want.outcome}${want.reason ? ` (${want.reason})` : ''} at attempt ${want.attempt}`, async () => {
     const { conn, calls } = restartConn(where, times);
     const out = await runPair(conn, 'pull').run({ tree: '/w', kind: 'verify', team: 'tm', ticket: 't1', peer: 'laptop', wire: 'pull' });
     assert.ok(calls.some((c) => c.endsWith('-> restart')), 'ENTER: the desk answered runner-restart');
