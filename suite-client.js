@@ -1589,6 +1589,7 @@ function createChannelHost({
       const got = await fetchShots({
         shots: r.shots, dir: shotsAt.dir, roots: shotRoots,
         read: (i, offset, length) => client.shot(at.peer, r.jobId, { i, offset, length }, at.wire),
+        stop: () => wantCancel,
       }).catch((e) => ({ why: `fetch failed: ${e.message}` }));
       shots = shotsLine(got);
     }

@@ -553,6 +553,7 @@ const RESTART_ROWS = [
   ['submit, twice', 'submit', 2, { outcome: 'unknown', reason: 'runner restarted', attempt: 2 }],
   ['output read, once', 'output', 1, { outcome: 'pass', reason: null, attempt: 1 }],
   ['output read, twice', 'output', 2, { outcome: 'pass', reason: null, attempt: 1 }],
+  ['output read, three times', 'output', 3, { outcome: 'pass', reason: null, attempt: 2 }],
 ];
 
 function repollConn(polls, { code = 0, outputs = 0 } = {}) {

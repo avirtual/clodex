@@ -10,6 +10,7 @@ const SHOT_MAX_BYTES = 16 * 1024 * 1024;
 const SHOTS_MAX_BYTES = 40 * 1024 * 1024;
 const SHOT_CHUNK_BYTES = 512 * 1024;
 const SHOTS_DIR_MAX = 1000;
+const SHOTS_FETCH_MS = 5 * 60_000;
 const RUNNER_REASONS = new Set(['name', 'not-regular', 'type', 'too-big', 'over-count', 'over-bytes']);
 const SHA_RE = /^[0-9a-f]{64}$/;
 
@@ -70,25 +71,29 @@ function publish(dir, name, buf) {
   }
 }
 
-async function pull(read, i, row) {
+async function pull(read, i, row, halted) {
   const parts = [];
   let got = 0;
   while (got < row.bytes) {
+    const why = halted();
+    if (why) return why;
     const length = Math.min(SHOT_CHUNK_BYTES, row.bytes - got);
     let r;
-    try { r = await read(i, got, length); } catch { return null; }
+    try { r = await read(i, got, length); } catch { return 'fetch'; }
     const b = r && r.body;
-    if (!b || b.ok !== true || b.i !== i || b.offset !== got || b.total !== row.bytes || typeof b.data !== 'string') return null;
-    if (b.data.length > Math.ceil(length / 3) * 4) return null;
+    if (!b || b.ok !== true || b.i !== i || b.offset !== got || b.total !== row.bytes || typeof b.data !== 'string') return 'fetch';
+    if (b.data.length > Math.ceil(length / 3) * 4) return 'fetch';
     const chunk = Buffer.from(b.data, 'base64');
-    if (!chunk.length || chunk.length > length) return null;
+    if (chunk.length !== length) return 'fetch';
     parts.push(chunk);
     got += chunk.length;
   }
   return Buffer.concat(parts, got);
 }
 
-async function fetchShots({ shots, dir, read, roots, confine = confineShots }) {
+async function fetchShots({ shots, dir, read, roots, confine = confineShots, stop = () => false, budgetMs = SHOTS_FETCH_MS, now = Date.now }) {
+  const until = now() + budgetMs;
+  const halted = () => (stop() ? 'cancelled' : now() >= until ? 'deadline' : null);
   if (shots == null) return { why: 'the runner did not collect them (older version)' };
   if (typeof shots !== 'object') return { why: 'the runner sent no manifest' };
   if (shots.state === 'expired') return { why: 'expired on the runner' };
@@ -122,9 +127,9 @@ async function fetchShots({ shots, dir, read, roots, confine = confineShots }) {
     if (row.bytes > SHOT_MAX_BYTES) { drop('too-big'); continue; }
     if (total + row.bytes > SHOTS_MAX_BYTES) { drop('over-bytes'); continue; }
     total += row.bytes;
-    const buf = await pull(read, i, row);
-    if (!buf) {
-      drop('fetch', Math.min(rows.length, SHOTS_MAX_FILES) - i);
+    const buf = await pull(read, i, row, halted);
+    if (typeof buf === 'string') {
+      drop(buf, Math.min(rows.length, SHOTS_MAX_FILES) - i);
       if (rows.length > SHOTS_MAX_FILES) drop('over-count', rows.length - SHOTS_MAX_FILES);
       break;
     }
@@ -152,6 +157,6 @@ function shotsLine(s) {
 }
 
 module.exports = {
-  SHOT_NAME_RE, SHOTS_MAX_FILES, SHOT_MAX_BYTES, SHOTS_MAX_BYTES, SHOT_CHUNK_BYTES,
+  SHOT_NAME_RE, SHOTS_MAX_FILES, SHOT_MAX_BYTES, SHOTS_MAX_BYTES, SHOT_CHUNK_BYTES, SHOTS_FETCH_MS,
   shotsDirError, confineShots, fetchShots, shotsLine,
 };
