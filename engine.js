@@ -848,7 +848,8 @@ const ProxyPoller = createProxyPoller({
   getContextCommands: () => SessionManager.CONTEXT_COMMANDS,
 });
 const { createWirescopeSupervisor } = require('./wirescope-supervisor');
-const { WirescopeSupervisor } = createWirescopeSupervisor({ log, ProxyClient, getUiSettings: () => uiSettings, getUserDataPath: () => userDataPath, isPackaged });
+const { processIdentity, processCmdline } = require('./headless-lock');
+const { WirescopeSupervisor } = createWirescopeSupervisor({ log, ProxyClient, getUiSettings: () => uiSettings, getUserDataPath: () => userDataPath, isPackaged, processIdentity, processCmdline });
 const wirescope = new WirescopeSupervisor();
 
 function parseSkillRoster(name) {

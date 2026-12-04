@@ -67,7 +67,7 @@ async function withEnv(patch, fn) {
 
 const ROUTED = { proxyEnabled: true, proxyUrl: 'http://127.0.0.1:7800', wirescopePort: 7800, wirescopeDir: '' };
 
-function makeSup(settings, { probe, exec, userData } = {}) {
+function makeSup(settings, { probe, exec, userData, processIdentity = (pid) => `boot:${pid}`, processCmdline = () => null } = {}) {
   const probes = [];
   const logs = [];
   const tmp = userData || mkTmpRoot('ws-gate-');
@@ -88,8 +88,10 @@ function makeSup(settings, { probe, exec, userData } = {}) {
     getUserDataPath,
     isPackaged,
     exec,
+    processIdentity,
+    processCmdline,
   };
-  assert.deepStrictEqual(deps, { log, ProxyClient, getUiSettings, getUserDataPath, isPackaged, exec });
+  assert.deepStrictEqual(deps, { log, ProxyClient, getUiSettings, getUserDataPath, isPackaged, exec, processIdentity, processCmdline });
   const { WirescopeSupervisor } = createWirescopeSupervisor(deps);
   return { sup: new WirescopeSupervisor(), probes, logs };
 }
@@ -261,6 +263,101 @@ test('pidfile: an ABSENT pid is neither warned about nor discarded', () => {
     'an absent pid is not corruption — the record must be left alone');
 });
 
+const PROXY_ARGS = '/venv/bin/python -m uvicorn logproxy:app --host 127.0.0.1 --port 7800';
+
+function identitySup(t, rec, { identity, cmdline }) {
+  const { sup, logs } = makeSup(ROUTED, { processIdentity: identity, processCmdline: cmdline });
+  const pidFile = sup._pidFile();
+  fs.mkdirSync(path.dirname(pidFile), { recursive: true });
+  fs.writeFileSync(pidFile, JSON.stringify(rec));
+  const realKill = process.kill.bind(process);
+  const kills = [];
+  t.mock.method(process, 'kill', (pid, sig) => {
+    kills.push([pid, sig]);
+    if (sig === 0) return realKill(pid, 0);
+    return true;
+  });
+  sup.start = async () => ({ ok: true, state: 'start-stub' });
+  return { sup, logs, pidFile, kills };
+}
+
+const NOT_A_SURVIVOR_ROWS = [
+  { what: 'a live pid whose identity differs from the recorded one',
+    rec: { pid: process.pid, port: 7800, identity: 'boot:old-start' },
+    identity: () => 'boot:new-start', cmdline: () => PROXY_ARGS },
+  { what: 'a legacy record naming a live pid that is not the proxy',
+    rec: { pid: process.pid, port: 7800 },
+    identity: () => 'boot:any', cmdline: () => 'node --test test/wirescope-env-gate.test.js' },
+  { what: 'an unreadable identity and an unreadable command line',
+    rec: { pid: process.pid, port: 7800, identity: 'boot:old-start' },
+    identity: () => null, cmdline: () => null },
+];
+
+for (const row of NOT_A_SURVIVOR_ROWS) {
+  test(`pidfile identity: ${row.what} is never signalled`, async (t) => {
+    for (const verb of ['stop', 'restart', 'status']) {
+      const { sup, pidFile, kills } = identitySup(t, row.rec, row);
+      const res = await withEnv({}, () => sup[verb]());
+      assert.ok(kills.some(([pid, sig]) => pid === process.pid && sig === 0),
+        `ENTER: ${verb} probed the live pid with signal 0`);
+      assert.strictEqual(kills.filter(([, sig]) => sig !== 0).length, 0, `${verb} sent a real signal`);
+      assert.ok(!fs.existsSync(pidFile), `${verb}: the stale record must be discarded`);
+      if (verb === 'status') {
+        assert.strictEqual(res.managed, false, 'status must not count the pid as alive');
+        assert.strictEqual(res.state, 'stopped');
+      }
+      if (verb === 'restart') assert.deepStrictEqual(res, { ok: true, state: 'start-stub' });
+      t.mock.restoreAll();
+    }
+  });
+}
+
+const SURVIVOR_IDENTITY_ROWS = [
+  { what: 'a legacy record whose command line is the proxy',
+    rec: { pid: process.pid, port: 7800 },
+    identity: () => 'boot:any', cmdline: () => `${PROXY_ARGS}\n` },
+  { what: 'a record whose identity matches',
+    rec: { pid: process.pid, port: 7800, identity: 'boot:same-start' },
+    identity: () => 'boot:same-start', cmdline: () => null },
+];
+
+for (const row of SURVIVOR_IDENTITY_ROWS) {
+  test(`pidfile identity: ${row.what} is the survivor and is stopped`, async (t) => {
+    const { sup, pidFile, kills } = identitySup(t, row.rec, row);
+    assert.strictEqual(sup._survivorPid(), process.pid);
+    const st = await withEnv({}, () => sup.status());
+    assert.strictEqual(st.managed, true);
+    assert.ok(fs.existsSync(pidFile), 'a proven survivor keeps its record');
+    sup.stop();
+    assert.deepStrictEqual(kills.filter(([, sig]) => sig !== 0), [[process.pid, 'SIGTERM']]);
+    assert.ok(!fs.existsSync(pidFile));
+  });
+}
+
+test('pidfile identity: _spawn records the identity, and the base reader still parses pid and port', async () => {
+  const { sup } = makeSup(ROUTED, { processIdentity: (pid) => `boot:${pid}:start` });
+  const dir = mkTmpRoot('ws-spawn-');
+  fs.mkdirSync(path.dirname(sup._pidFile()), { recursive: true });
+  sup._spawn(process.execPath, dir, 7800);
+  const child = sup.child;
+  try {
+    const rec = JSON.parse(fs.readFileSync(sup._pidFile(), 'utf8'));
+    assert.ok(child.pid > 0);
+    assert.strictEqual(rec.pid, child.pid);
+    assert.strictEqual(rec.port, 7800);
+    assert.deepStrictEqual(rec, { pid: child.pid, port: 7800, identity: `boot:${child.pid}:start` });
+  } finally {
+    try { child.kill('SIGKILL'); } catch {}
+  }
+});
+
+test('pidfile identity: an unreadable identity is stored as absent', () => {
+  const { sup } = makeSup(ROUTED, { processIdentity: () => null });
+  fs.mkdirSync(path.dirname(sup._pidFile()), { recursive: true });
+  fs.writeFileSync(sup._pidFile(), sup._pidRecord(4242, 7800));
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(sup._pidFile(), 'utf8')), { pid: 4242, port: 7800 });
+});
+
 // ── re-adopting a survivor whose record was lost ────────────────────────────
 
 function cannedExec({ lsof, ps }, userData) {
@@ -361,7 +458,7 @@ test('reclaim: a valid existing record is never overwritten', () => {
   });
   // process.pid is alive and on the right port by construction, so it is a
   // valid record — reclaim must not race a live child's own bookkeeping.
-  fs.writeFileSync(sup._pidFile(), JSON.stringify({ pid: process.pid, port: 7800 }));
+  fs.writeFileSync(sup._pidFile(), JSON.stringify({ pid: process.pid, port: 7800, identity: `boot:${process.pid}` }));
   assert.strictEqual(sup._reclaimPidFile(7800), null);
   assert.strictEqual(JSON.parse(fs.readFileSync(sup._pidFile(), 'utf8')).pid, process.pid);
   assert.deepStrictEqual(calls, [], 'a valid record short-circuits before any lsof/ps');
