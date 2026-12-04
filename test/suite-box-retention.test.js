@@ -23,7 +23,7 @@ const H3 = '3'.repeat(64);
 const H4 = '4'.repeat(64);
 const img = (hash, n) => ({ hash, id: `sha256:${String(n).repeat(64)}`, labels: [`clodex.box=${hash}`], tags: [`clodex-box:${hash.slice(0, 12)}`], size: n * 1024 ** 3 });
 
-async function fixture(t, { images, cache = {}, fail = {}, refuse = new Set(), extraIds = [], buildBoxes = false }) {
+async function fixture(t, { images, cache = {}, fail = {}, refuse = new Set(), extraIds = [], buildBoxes = false, slots, hold = null }) {
   const root = mkTmpRoot('suite-box-retention-');
   const workRaw = path.join(root, 'work');
   fs.mkdirSync(workRaw);
@@ -39,6 +39,10 @@ async function fixture(t, { images, cache = {}, fail = {}, refuse = new Set(), e
         if (refuse.has(args[2])) return { ok: false, code: 1, stdout: '', stderr: `Error response from daemon: conflict: unable to delete ${args[2].slice(7, 19)} (cannot be forced) - image is being used by running container 0123abcd\n`, notFound: false, timedOut: false, error: null };
         const i = images.findIndex((im) => im.id === args[2]);
         if (i >= 0) images.splice(i, 1);
+      }
+      if (hold && args[0] === 'image' && args[1] === 'ls' && args[args.length - 1] === 'label=clodex.box') {
+        hold.entered = true;
+        await hold.gate;
       }
       const r = await base.call(args, o);
       if (args[0] === 'image' && args[1] === 'ls' && args[args.length - 1] === 'label=clodex.box' && r.ok) r.stdout += extraIds.map((id) => `${id}\n`).join('');
@@ -56,7 +60,7 @@ async function fixture(t, { images, cache = {}, fail = {}, refuse = new Set(), e
   const runner = createSuiteRunner({
     root, work, isolation: noneIsolation({ user: 'suite-test', kill: () => {} }), now: () => clock, log: (s) => logs.push(s),
     timers: { setTimeout: () => ({}), clearTimeout: () => {}, setInterval: () => ({}), clearInterval: () => {} },
-    platform: 'linux', arch: 'x64', box, buildBoxes,
+    platform: 'linux', arch: 'x64', box, buildBoxes, slots,
   });
   t.after(() => { runner.close(); spawnSync('chmod', ['-R', 'u+w', root]); });
   const pass = async () => {
@@ -222,4 +226,19 @@ test('t2449: a prune drops the cached free-space reading, so the next can-build 
   assert.deepStrictEqual((await f.pass()).images, [`clodex-box:${H1.slice(0, 12)}`]);
   assert.strictEqual((await f.runner.info(want, { origin: 'peer-a' })).box.state, 'can-build');
   assert.strictEqual(f.rootReads(), 2);
+});
+
+test('t2552: a runner in a maintenance pass reports every slot in use, and none once the pass settles', async (t) => {
+  let release;
+  const hold = { entered: false, gate: new Promise((res) => { release = res; }) };
+  const f = await fixture(t, { images: [img(H1, 1)], cache: { [`box:${H1}`]: T0 }, slots: 2, hold });
+  f.at(T0 + 60 * 1000);
+  assert.deepStrictEqual((await f.runner.info()).slots, { total: 2, inUse: 0 }, 'ENTER: an idle runner reports its slots free');
+  const pass = f.pass();
+  for (let i = 0; i < 2000 && !hold.entered; i++) await new Promise((res) => setImmediate(res));
+  assert.strictEqual(hold.entered, true, 'ENTER: the maintenance pass is running, held at its image listing');
+  assert.deepStrictEqual((await f.runner.info()).slots, { total: 2, inUse: 2 });
+  release();
+  assert.strictEqual((await pass).ran, true, 'ENTER: the held pass completed');
+  assert.deepStrictEqual((await f.runner.info()).slots, { total: 2, inUse: 0 });
 });
