@@ -326,13 +326,12 @@ test('a split real index whose copy write-tree rewrites unsplit still snapshots 
   for (const rel of ['a.txt', 'b.txt', 'c.txt', '.gitignore', 'd.txt']) fs.utimesSync(path.join(repo, rel), T, T);
   g(repo, 'update-index', '--refresh');
   g(repo, 'update-index', '--split-index');
+  g(repo, 'config', 'splitIndex.maxPercentChange', '100');
   write(repo, 'e.txt', 'echo\n');
   g(repo, 'add', 'e.txt');
   write(repo, 'f.txt', 'foxtrot\n');
   g(repo, 'add', 'f.txt');
-  const [before, after] = rewrittenCounts(root, repo);
-  assert.strictEqual(after, 7);
-  assert.ok(before > 0 && before < after, `main part counts ${before} of ${after}`);
+  assert.deepStrictEqual(rewrittenCounts(root, repo), [2, 7]);
   const snap = await snapshotTree(repo);
   try {
     assert.strictEqual(snap.indexTree, g(repo, 'write-tree').trim());
