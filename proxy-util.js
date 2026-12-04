@@ -279,13 +279,14 @@ function fmtIdle(ms) {
   return `${Math.floor(h / 24)}d`;
 }
 
-function peerStatusLabel({ state, idleMs, payload, attention = null, agentType = null, now = Date.now() }) {
+function peerStatusLabel({ state, idleMs, payload, attention = null, agentType = null, turnFailed = false, now = Date.now() }) {
   if (attention === 'permission') return 'blocked on a permission dialog';
   if (state === 'thinking') return 'working';
   const w = agentType === 'codex' ? null : warmthNow(payload, now);
   let label = `idle ${fmtIdle(idleMs)}`;
   if (w === 'warm') label += ', warm';
   else if (w === 'cold') label += ', cache cold';
+  if (turnFailed) label += ', last turn failed';
   return label;
 }
 
