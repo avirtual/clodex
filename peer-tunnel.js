@@ -52,7 +52,7 @@ const {
 } = require('./tunnel-supervisor');
 
 const BACKOFF_MIN_MS = 1000;
-const BACKOFF_MAX_MS = 60000;
+const BACKOFF_MAX_MS = 15000;
 // A tunnel that survived this long was genuinely up — reset backoff.
 const STABLE_MS = 30000;
 // The wire port every Clodex serves on, used when a record names none. Unlike
@@ -84,8 +84,9 @@ class Tunnel extends SupervisedTunnel {
 }
 
 class TunnelManager {
-  constructor({ spawnFn, onState } = {}) {
+  constructor({ spawnFn, onState, log } = {}) {
     this._spawnFn = spawnFn || null;
+    this._log = log || null;
     this._onState = onState || (() => {});
     this._tunnels = new Map();       // peerId -> Tunnel
   }
@@ -120,7 +121,7 @@ class TunnelManager {
         const { cloud, ...rest } = w;
         const tun = new Tunnel({
           id, ...rest, ...(cloud ? { [cloud.kind]: cloud.block } : {}),
-          spawnFn: this._spawnFn, onState: this._onState,
+          spawnFn: this._spawnFn, onState: this._onState, log: this._log,
         });
         this._tunnels.set(id, tun);
         tun.start();

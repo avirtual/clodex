@@ -42,12 +42,6 @@ const STDERR_TAIL_BYTES = 500;
 // peer-tunnel.js and web-tunnel.js each carried, and consistent with ssh-run.js
 // and deploy.js.
 //
-// Deliberately NOT shared with transport.js's `sshArgv`, which is missing
-// ServerAliveInterval/ServerAliveCountMax (drift D4). Unifying them would ADD
-// two options to what the CLI spawns — a behaviour change, out of scope here.
-// The two live in the same directory now so the gap is legible instead of being
-// hidden behind a module boundary; see tasks/l1-dial/journal.md.
-//
 // BatchMode=yes: never block on an interactive prompt, since nothing here can
 // answer one. StrictHostKeyChecking=accept-new: TOFU on first contact, still
 // loud on a CHANGED key. ExitOnForwardFailure=yes: a local bind that lost its

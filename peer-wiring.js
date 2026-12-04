@@ -209,6 +209,7 @@ function createPeerWiring(deps) {
     if (!getTunnelManager()) {
       const { TunnelManager } = require('./peer-tunnel');
       setTunnelManager(new TunnelManager({
+        log: (m) => log.info('peer-tunnel', m),
         // Tunnel came up (fresh local port) or died: repoint/park the peer
         // connection, and let the renderer show tunnel state next to the peer.
         onState: (id, status) => {
@@ -343,6 +344,7 @@ function createPeerWiring(deps) {
     // header, inversion 1): the consumer is a browser tab holding a dead string,
     // so the local port is pinned and never re-picked on respawn.
     wirescopeTunnelManager = new WebTunnelManager({
+      log: (m) => log.info('wirescope-tunnel', m),
       onState: (id, status) => {
         // Logged, never broadcast and never popped — see above. A give-up here
         // costs the link and nothing else, so it is info, not an error.
@@ -443,6 +445,7 @@ function createPeerWiring(deps) {
     if (getWebTunnelManager()) return getWebTunnelManager();
     const { WebTunnelManager } = require('./web-tunnel');
     setWebTunnelManager(new WebTunnelManager({
+      log: (m) => log.info('web-tunnel', m),
       // State moves (up / down / gave-up / closed) reach the renderer on their
       // own channel so the affordance renders from live state — it never has to
       // poll, and it never has to cache a URL from when a popover opened.

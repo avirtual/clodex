@@ -79,8 +79,7 @@ const BACKOFF_MIN_MS = 1000;
 const BACKOFF_MAX_MS = 30000;
 // Never came up within this long → stop trying (inversion 3). Measured from
 // start(), not from the last attempt, so a box that flaps without ever serving
-// still terminates. The ceiling above is half the wire tunnel's for this reason:
-// a 60s ceiling inside a 120s window would buy about three attempts.
+// still terminates.
 const GIVE_UP_MS = 120000;
 // A spawn that survived this long counts as having genuinely WORKED, and retires
 // the give-up clock. The distinction matters because 'up' means only "the child
@@ -127,8 +126,9 @@ class WebTunnel extends SupervisedTunnel {
 // merely exists. open()/close() are the toggle; sync() prunes tunnels whose peer
 // went away or was disabled; stopAll() is app shutdown.
 class WebTunnelManager {
-  constructor({ spawnFn, onState, giveUpMs, probeFn, probeMs } = {}) {
+  constructor({ spawnFn, onState, giveUpMs, probeFn, probeMs, log } = {}) {
     this._spawnFn = spawnFn || null;
+    this._log = log || null;
     this._probeFn = probeFn || null;
     this._probeMs = probeMs;
     this._onState = onState || (() => {});
@@ -171,7 +171,7 @@ class WebTunnelManager {
       id: key, sshHost: dest.sshHost, remotePort,
       ...(dest.cloud ? { [dest.cloud.kind]: dest.cloud.block } : {}),
       spawnFn: this._spawnFn, onState: this._onState, giveUpMs: this._giveUpMs,
-      probeFn: this._probeFn, probeMs: this._probeMs,
+      probeFn: this._probeFn, probeMs: this._probeMs, log: this._log,
     });
     this._tunnels.set(key, tun);
     tun.start();
