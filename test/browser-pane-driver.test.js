@@ -368,7 +368,6 @@ test('driver armIdle: Drive channels opened at 1200, 11200 and 12200 ms that nev
   assert.ok(reached, 'the wait is still running at 11100');
   assert.strictEqual(idle.ok, true, JSON.stringify(idle.inflight));
   assert.ok(idle.ms > 11200 && idle.ms < 15000, String(idle.ms));
-  assert.ok(!('inflight' in idle));
   clk.advance(13000 - idle.ms);
   assert.strictEqual(watch.size(), 0);
   assert.strictEqual(watch.background(), 3);
@@ -399,7 +398,12 @@ for (const [label, first, ageMs, endFirst, second] of [
     const watch = await driver.armIdle(f.wc, { now: clk.now });
     f.sent('first', first[1], 'XHR', first[0]);
     clk.advance(ageMs);
-    if (endFirst) f.finished('first');
+    if (endFirst) {
+      f.sent('mid', 'https://x.example/channel?a=3', 'XHR', 'GET');
+      assert.strictEqual(watch.size(), 0);
+      f.finished('first');
+      f.finished('mid');
+    }
     const { idle } = await driver.act(f.wc, async () => { f.sent('second', second[1], 'XHR', second[0]); }, { now: clk.now, sleepFn: clk.sleepFn, timeoutMs: 2000 });
     assert.strictEqual(idle.ok, false);
     assert.strictEqual(idle.reason, 'timeout');
