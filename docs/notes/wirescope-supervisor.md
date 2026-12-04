@@ -19,4 +19,12 @@ test passes for the wrong reason; the tests drive canned output through the inje
 
 ## _isProxy
 
-The command-line fallback matches `uvicornArgs` only; argv carries no `WARMTH_DB`, so a user-started proxy on the same host and port with the same args passes it. It is reached only for a record without a readable identity (one written before the identity key existed).
+The command-line fallback matches `uvicornArgs` only; argv carries no `WARMTH_DB`, so a user-started proxy on the same host and port with the same args passes it. It is reached only for a record without a readable identity.
+
+## _survivorPid
+
+`_provenProxy` holds the last proven record (pid, port, identity), so the `status()` watchdog does not run a synchronous `ps` every tick; any other record, or a pid that fails signal 0, proves again.
+
+## usableIdentity
+
+Injected from `headless-lock.js`: off Linux a recorded identity without the `utc:` prefix was read in local time, so `_isProxy` treats it as absent and falls to the command line.
