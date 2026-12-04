@@ -93,12 +93,27 @@ function stampConfigFlags(row, entry) {
   return row;
 }
 
+const CREATING_POLL_MS = 50;
+
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function startedElsewhere(manager, name, sleepFn) {
+  while (!manager.sessions.has(name) && manager._creating && manager._creating.has(name)) {
+    await sleepFn(CREATING_POLL_MS);
+  }
+  return manager.sessions.get(name) || null;
+}
+
 async function restoreSessionsForWorkspace({
   workspaceId, persistence, manager, proxyPoller,
-  maybeCompactBeforeResume, readCtxFor, log,
+  maybeCompactBeforeResume, readCtxFor, log, sleepFn = defaultSleep,
 }) {
   const saved = persistence.listForWorkspace(workspaceId);
   const restored = [];
+  const reportStartedElsewhere = (entry, session) => {
+    log.info('session', `restore ${entry.name}: already started by another path — reported as running`);
+    restored.push(liveSnapshotFor({ manager, entry, session, readCtxFor, proxyPoller }));
+  };
   for (const entry of saved) {
     // Archived sessions keep their record but are NOT re-spawned. Surface them
     // as archived rows so the sidebar's status filter (active/archived/all) has
@@ -127,6 +142,11 @@ async function restoreSessionsForWorkspace({
       // wire (bake ⊆ live-strip), so it can't bust a warm prefix. No-op unless
       // the compactOnResume setting + a live wirescope are both present.
       await maybeCompactBeforeResume(entry);
+      const raced = await startedElsewhere(manager, entry.name, sleepFn);
+      if (raced) {
+        reportStartedElsewhere(entry, raced);
+        continue;
+      }
       const cwd = manager.resumeCwdOf(entry);
       await manager.create(
         entry.name,
@@ -171,6 +191,11 @@ async function restoreSessionsForWorkspace({
         proxy: proxyPoller.snapshot(entry.name),
       });
     } catch (err) {
+      const raced = await startedElsewhere(manager, entry.name, sleepFn);
+      if (raced) {
+        reportStartedElsewhere(entry, raced);
+        continue;
+      }
       // DO NOT remove from persistence — surface the failure to the UI
       // so the user can retry or delete. Silently wiping was the cause
       // of the "agents vanish after upgrade" bug.
