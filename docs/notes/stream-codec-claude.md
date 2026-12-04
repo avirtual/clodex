@@ -15,3 +15,7 @@ The `system/init` record's `plugin_errors` (measured 2026-10-01, CLI 2.1.286, co
 `text` is the `result` record's `result` string, the turn's final assistant text; an error record carries no `result`, so it is `null`.
 
 An `assistant` record's `usage` is summed as `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`: that sum is the prompt size the PTY statusline reports as context, so a stream seat's `usage` record carries the same number its ctx side-channel would.
+
+## resultErrorText
+
+Measured at base (claude 2.1.336 bundle, clodent 0.10.2 `src/stream/output.js`): claude reports an API error as subtype `success` with `is_error: true` and an `api_error_status`, and an interrupt as `error_during_execution` with `is_error: true` and an `errors` array; clodent reports a refused request as `error_during_execution` with `api_error`, an empty prompt as `error_during_execution` with no `api_error`, and an interrupt with `is_error: false`. So the failed-turn rule in `_onStreamEvent` reads `subtype` and `apiError` together, never `is_error` alone.
