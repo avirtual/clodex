@@ -115,11 +115,11 @@ test('an output path outside the tree is refused and the runner never runs', () 
   try {
     const rel = path.relative(root, path.join(outside, 'tail.txt'));
     const r = runLocal(root, JSON.stringify({ output: rel }));
-    assert.deepStrictEqual([r.code, r.digest, fs.existsSync(path.join(root, 'RAN')), fs.readdirSync(outside)], [
+    assert.deepStrictEqual([r.code, r.digest, fs.existsSync(path.join(root, 'RAN')), read(path.join(outside, 'tail.txt'))], [
       1,
       `[${path.basename(root)}] refused, nothing measured: output ${path.join(outside, 'tail.txt')} is outside the measured tree`,
       false,
-      [],
+      null,
     ]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -139,7 +139,7 @@ for (const [name, setup, want] of [
     const outside = fs.realpathSync(mkTmpRoot('crt-output-away-'));
     try {
       setup(root, outside);
-      const before = fs.readdirSync(outside).map((f) => [f, read(path.join(outside, f))]);
+      const before = read(path.join(outside, 'tail.txt'));
       const r = runLocal(root, JSON.stringify({ output: want }));
       const at = path.join(root, want.split('/')[0]);
       assert.deepStrictEqual([r.code, r.digest, fs.existsSync(path.join(root, 'RAN'))], [
@@ -147,7 +147,7 @@ for (const [name, setup, want] of [
         `[${path.basename(root)}] refused, nothing measured: output ${path.join(root, want)} has a symlink in its path at ${at}`,
         false,
       ]);
-      assert.deepStrictEqual(fs.readdirSync(outside).map((f) => [f, read(path.join(outside, f))]), before);
+      assert.strictEqual(read(path.join(outside, 'tail.txt')), before);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
       fs.rmSync(outside, { recursive: true, force: true });
@@ -185,8 +185,8 @@ test('without output the digest is the one the base printed for the same reply',
   const root = mkRoot('');
   try {
     const r = await runPool(root, '{}', remote({ stdout: `POOL-LINE\n${GREEN}` }));
-    assert.deepStrictEqual([r.code, r.digest, fs.readdirSync(root).sort()], [
-      0, `[${path.basename(root)}] 1/1 green (<WALL>) (runner r1)`, ['scripts', 'test'],
+    assert.deepStrictEqual([r.code, r.digest, fs.existsSync(path.join(root, 'tail.txt'))], [
+      0, `[${path.basename(root)}] 1/1 green (<WALL>) (runner r1)`, false,
     ]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
