@@ -184,13 +184,13 @@ class SupervisedTunnel {
 
   _releasePort() { if (!this._pinPort) this.localPort = null; }
 
-  // State transitions only — it returns early when the state is unchanged, which
-  // is why the firstUp emit cannot ride it (by the time a probe succeeds the
-  // state is already 'up') and builds its own payload instead.
   _log(line) {
     try { this._logFn(`tunnel ${this.id}: ${line}`); } catch {}
   }
 
+  // State transitions only — it returns early when the state is unchanged, which
+  // is why the firstUp emit cannot ride it (by the time a probe succeeds the
+  // state is already 'up') and builds its own payload instead.
   _setState(state) {
     if (this.state === state) return;
     this.state = state;

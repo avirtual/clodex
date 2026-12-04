@@ -396,6 +396,7 @@ test('log: an exit that schedules a retry logs its code, signal and delay', asyn
   await waitFor(() => children.length === 1, 'the spawn');
   const port = tun.localPort;
   children[0].emit('exit', 255, null);
+  assert.strictEqual(lines.length, 2);
   assert.strictEqual(lines[1], `tunnel p1: ssh on local port ${port} exited (code 255, signal null); retry in 5000ms`);
 });
 
