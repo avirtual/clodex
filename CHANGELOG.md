@@ -15,6 +15,7 @@ blocks a release.
 
 - Peers: after a network loss, a forward to a peer is retried at most 15 s apart (was up to 60 s), and each attempt and each exit is written to the log.
 - Test runs: a runner busy with its own cleanup now reports no free slot, so a run is sent to an idle runner instead of waiting behind the cleanup.
+- Restart: a seat that the ticket loop brought back before the restore reached it is no longer logged as a failed restore or offered for retry.
 
 ## 5.229.0 — 2026-12-04
 

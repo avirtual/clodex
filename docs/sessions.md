@@ -916,7 +916,11 @@ Restore (`app:restore-sessions`) has four branches: an entry with `archivedAt`
 comes back `{archived:true}` and is **never spawned** (rendered as a dimmed
 archived row); a non-live entry with `exitedAt` comes back `{exited:true}`, also
 never spawned; already-running sessions flush their `pendingOutput` as replay
-(no respawn); cold entries spawn with `--resume`. Failures do **not** remove
+(no respawn); cold entries spawn with `--resume`. A cold entry that another
+path starts while the restore is reaching it (live or in `_creating` after the
+resume bake, or when `create()` throws) comes back as the already-running row
+with one info line, never `{failed:true}`; the loop waits out `_creating`
+first. Failures do **not** remove
 persistence — the entry comes back `{failed:true}` for the renderer's ghost-tab
 retry/forget UI (silently wiping it caused the pre-v0.5.3 "upgrade kills my
 agents" reports).
