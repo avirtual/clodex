@@ -20404,14 +20404,14 @@ async function refusedTicketSpawn({ inFlight }) {
 
 test('task start: a refused create of a seat still being created tells the lead a start is already in progress', async () => {
   const { root, replies } = await refusedTicketSpawn({ inFlight: true });
-  assert.ok(replies.includes('ticket t1: a start of seat team-hand-1 is already in progress — the ticket stays pinned to "team-hand-1"'), replies.join(' | '));
+  assert.ok(replies.includes('[agent:task] ticket t1: a start of seat team-hand-1 is already in progress — the ticket stays pinned to "team-hand-1"'), replies.join(' | '));
   assert.strictEqual(replies.some((r) => r.includes('failed to spawn')), false);
   fsReal.rmSync(root, { recursive: true, force: true });
 });
 
 test('task start: a refused create of a seat neither live nor being created says it failed to spawn', async () => {
   const { root, replies } = await refusedTicketSpawn({ inFlight: false });
-  assert.ok(replies.includes('ticket t1: seat team-hand-1 failed to spawn (Session "team-hand-1" already exists) — ticket left assigned to "hand"'), replies.join(' | '));
+  assert.ok(replies.includes('[agent:task] ticket t1: seat team-hand-1 failed to spawn (Session "team-hand-1" already exists) — ticket left assigned to "hand"'), replies.join(' | '));
   fsReal.rmSync(root, { recursive: true, force: true });
 });
 
