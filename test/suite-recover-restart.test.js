@@ -273,8 +273,8 @@ test('t2475: the reboot wait clause and dialog name outbound runs apart from the
   const away = { id: 'x', team: 'avh', ticket: 't2108', kind: 'verify', runner: 'work' };
   assert.strictEqual(suiteWaitClause([away]), ' and 1 run on work (avh t2108 verify) finishes');
   assert.strictEqual(suiteWaitClause([{ id: 'j1', team: 'alpha' }, away]),
-    ' and 1 suite job this machine is running for other teams and 1 run on work (avh t2108 verify) finish');
-  assert.strictEqual(suiteWaitClause(2), ' and 2 suite jobs this machine is running for other teams finish');
+    ' and 1 suite job this machine is running and 1 run on work (avh t2108 verify) finish');
+  assert.strictEqual(suiteWaitClause(2), ' and 2 suite jobs this machine is running finish');
   assert.strictEqual(restartDetail({ busy: 0, idle: 0, jobs: [away] }),
     '1 run on work (avh t2108 verify) is in flight.\n'
     + 'Restart When Idle waits until work settles and the suite jobs finish; Restart Now interrupts and cuts the suite jobs.');
@@ -463,20 +463,20 @@ const HOME = { id: 'j1', team: 'alpha' };
 
 test('t2478: the restart give-up notice names local and outbound jobs apart', () => {
   assert.strictEqual(giveUpBody([], { suiteJobs: [HOME], sessionsBusy: false }),
-    '1 suite job this machine is running for other teams did not finish — the pending restart was dropped. Try again when work settles.');
+    '1 suite job this machine is running did not finish — the pending restart was dropped. Try again when work settles.');
   assert.strictEqual(giveUpBody([], { suiteJobs: [AWAY], sessionsBusy: false }),
     '1 run on work (avh t2108 verify) did not finish — the pending restart was dropped. Try again when work settles.');
   assert.strictEqual(giveUpBody([], { suiteJobs: [HOME, AWAY], sessionsBusy: true }),
-    'Sessions stayed busy and 1 suite job this machine is running for other teams and 1 run on work (avh t2108 verify) did not finish — the pending restart was dropped. Try again when work settles.');
+    'Sessions stayed busy and 1 suite job this machine is running and 1 run on work (avh t2108 verify) did not finish — the pending restart was dropped. Try again when work settles.');
 });
 
 test('t2478: the quit give-up notice names local and outbound jobs apart', () => {
   assert.strictEqual(quitGiveUpBody([HOME]),
-    '1 suite job this machine is running for other teams did not finish within 30 minutes — the quit was dropped. Quit again to choose.');
+    '1 suite job this machine is running did not finish within 30 minutes — the quit was dropped. Quit again to choose.');
   assert.strictEqual(quitGiveUpBody([AWAY]),
     '1 run on work (avh t2108 verify) did not finish within 30 minutes — the quit was dropped. Quit again to choose.');
   assert.strictEqual(quitGiveUpBody([HOME, AWAY]),
-    '1 suite job this machine is running for other teams and 1 run on work (avh t2108 verify) did not finish within 30 minutes — the quit was dropped. Quit again to choose.');
+    '1 suite job this machine is running and 1 run on work (avh t2108 verify) did not finish within 30 minutes — the quit was dropped. Quit again to choose.');
 });
 
 test('t2478: the quit guard hands the give-up notice the live job list', async () => {

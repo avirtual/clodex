@@ -493,14 +493,14 @@ test('t2400: at the 30m cap with a live runner job the restart is dropped, not f
   clock.advance(31 * 60_000);
   assert.deepStrictEqual(events, []);
   assert.deepStrictEqual(seen, [[['hand-7'], { suiteJobs: [{ id: 'j1', team: 'alpha' }], sessionsBusy: false },
-    '1 suite job this machine is running for other teams did not finish — the pending restart was dropped. Try again when work settles. Requested by: hand-7.']]);
+    '1 suite job this machine is running did not finish — the pending restart was dropped. Try again when work settles. Requested by: hand-7.']]);
   assert.deepStrictEqual(fences, [true, false]);
   assert.strictEqual(waiter.isArmed(), false);
 });
 
 test('t2400: busy seats and runner jobs at the cap are both named', () => {
   assert.strictEqual(giveUpBody([], { suiteJobs: 2, sessionsBusy: true }),
-    'Sessions stayed busy and 2 suite jobs this machine is running for other teams did not finish — the pending restart was dropped. Try again when work settles.');
+    'Sessions stayed busy and 2 suite jobs this machine is running did not finish — the pending restart was dropped. Try again when work settles.');
   assert.strictEqual(giveUpBody([], { suiteJobs: 0, sessionsBusy: true }),
     'Sessions stayed busy — the pending restart was dropped. Try again when work settles.');
 });
@@ -520,10 +520,10 @@ test('t2400: arming closes the fence before the first hold check; cancelling reo
 test('t2400: restart dialog text for one runner job', () => {
   assert.strictEqual(restartDetail({ busy: 0, idle: 2, jobs: [{ id: 'j1', team: 'alpha' }] }),
     '2 idle sessions will be restored cleanly.\n'
-    + '1 suite job this machine is running for other teams is in flight (alpha).\n'
+    + '1 suite job this machine is running is in flight (alpha).\n'
     + 'Restart When Idle waits until work settles and the suite jobs finish; Restart Now interrupts and cuts the suite jobs.');
   assert.strictEqual(pendingDetail([{ id: 'j1', team: 'alpha' }]),
-    'Clodex will restart once every session and the keyboard are idle and 1 suite job this machine is running for other teams finishes. Restart now anyway, cancel the pending restart, or keep waiting?');
+    'Clodex will restart once every session and the keyboard are idle and 1 suite job this machine is running finishes. Restart now anyway, cancel the pending restart, or keep waiting?');
   assert.strictEqual(pendingDetail([]),
     'Clodex will restart once every session and the keyboard are idle. Restart now anyway, cancel the pending restart, or keep waiting?');
 });
@@ -532,13 +532,13 @@ test('t2400: restart dialog text for three runner jobs from two teams, one name 
   const jobs = [{ id: 'j1', team: '<b>red</b>\nteam' }, { id: 'j2', team: 'blue' }, { id: 'j3', team: '<b>red</b>\nteam' }];
   assert.strictEqual(restartDetail({ busy: 1, idle: 0, jobs }),
     '1 session is mid-turn.\n'
-    + '3 suite jobs this machine is running for other teams are in flight (<b>red</b> team, blue).\n'
+    + '3 suite jobs this machine is running are in flight (<b>red</b> team, blue).\n'
     + 'Restart When Idle waits until work settles and the suite jobs finish; Restart Now interrupts and cuts the suite jobs.');
 });
 
 test('t2400: a 200-character team name is cut to a bounded label', () => {
   const line = restartDetail({ busy: 0, idle: 0, jobs: [{ id: 'j1', team: 'x'.repeat(200) }, { id: 'j2', team: 'blue' }] }).split('\n')[0];
-  assert.strictEqual(line, `2 suite jobs this machine is running for other teams are in flight (${'x'.repeat(31)}…, blue).`);
+  assert.strictEqual(line, `2 suite jobs this machine is running are in flight (${'x'.repeat(31)}…, blue).`);
 });
 
 test('t2400: with no runner jobs the busy dialog text is unchanged', () => {
@@ -585,7 +585,7 @@ test('t2401: a quit with a live runner job is stopped and asks with three button
     kind: 'quit',
     type: 'warning',
     message: 'Clodex is running tests for another team',
-    detail: '1 suite job this machine is running for other teams is in flight (alpha).\nQuit When Finished waits for them (up to 30 minutes) and accepts no new suite meanwhile; Quit Now cuts them.',
+    detail: '1 suite job this machine is running is in flight (alpha).\nQuit When Finished waits for them (up to 30 minutes) and accepts no new suite meanwhile; Quit Now cuts them.',
     buttons: ['Quit When Finished', 'Quit Now', 'Cancel'],
     defaultId: 0,
     cancelId: 2,
@@ -617,7 +617,7 @@ test('t2401: a second quit request while waiting asks Quit Now / Keep Waiting / 
     kind: 'waiting',
     type: 'warning',
     message: 'Clodex will quit when the tests finish',
-    detail: '1 suite job this machine is running for other teams is in flight (alpha).\nQuit Now cuts them; Cancel Quit keeps Clodex running and accepts new suites again.',
+    detail: '1 suite job this machine is running is in flight (alpha).\nQuit Now cuts them; Cancel Quit keeps Clodex running and accepts new suites again.',
     buttons: ['Quit Now', 'Keep Waiting', 'Cancel Quit'],
     defaultId: 1,
     cancelId: 1,
@@ -635,7 +635,7 @@ test('t2401: at the 30-minute cap the quit is dropped, the fence lifted and a no
   assert.deepStrictEqual({ fence: st.fence, quits: st.quits, notices: st.notices, waiting: guard.isWaiting() }, {
     fence: [true, false],
     quits: 0,
-    notices: ['1 suite job this machine is running for other teams did not finish within 30 minutes — the quit was dropped. Quit again to choose.'],
+    notices: ['1 suite job this machine is running did not finish within 30 minutes — the quit was dropped. Quit again to choose.'],
     waiting: false,
   });
 });
@@ -691,7 +691,7 @@ function remotePlan(opts, { jobs = [], fenced = false } = {}) {
 }
 
 const TWO = [{ id: 'j1', team: 'other' }, { id: 'j2', team: 'third' }];
-const BUSY_TWO = 'Not restarted: 2 suite jobs this machine is running for other teams would be cut — send wait (clodexctl restart node --wait) to restart once they finish, or cutJobs (--cut-jobs) to cut them now.';
+const BUSY_TWO = 'Not restarted: 2 suite jobs this machine is running would be cut — send wait (clodexctl restart node --wait) to restart once they finish, or cutJobs (--cut-jobs) to cut them now.';
 
 test('t2407: /api/restart with no flags on a busy node answers 409 runner-busy with the count, never restarts, and lifts the fence it raised', () => {
   const { plan, calls, logs } = remotePlan({}, { jobs: TWO });
@@ -720,7 +720,7 @@ test('t2407: wait reaches the idle waiter, not the immediate restart, and answer
   assert.deepStrictEqual({ status: plan.status, body: plan.body }, { status: 202, body: { ok: true, waiting: true, jobs: 2 } });
   plan.go();
   assert.deepStrictEqual(calls, ['count', 'whenIdle:{}']);
-  assert.deepStrictEqual(logs, ['restart requested remotely — waiting for 2 suite jobs this machine is running for other teams']);
+  assert.deepStrictEqual(logs, ['restart requested remotely — waiting for 2 suite jobs this machine is running']);
 });
 
 test('t2407: cutJobs restarts a busy node and logs the cut count', () => {
@@ -728,7 +728,7 @@ test('t2407: cutJobs restarts a busy node and logs the cut count', () => {
   assert.deepStrictEqual({ status: plan.status, body: plan.body }, { status: 200, body: { ok: true } });
   plan.go();
   assert.deepStrictEqual(calls, ['fence:true', 'count', 'restart']);
-  assert.deepStrictEqual(logs, ['restart requested remotely; cutting 2 suite jobs this machine is running for other teams']);
+  assert.deepStrictEqual(logs, ['restart requested remotely; cutting 2 suite jobs this machine is running']);
 });
 
 const { waitedClause, restartWaitLine } = require('../restart-waiter');
@@ -760,7 +760,7 @@ test('t2492: at the 30m cap the drop notice names two busy seats of different te
   clock.advance(7 * 60_000);
   assert.deepStrictEqual(events, [], 'the cap never forces a restart');
   assert.deepStrictEqual(seen, [
-    'Sessions stayed busy and 1 suite job this machine is running for other teams did not finish — the pending restart was dropped after 30m. Still busy: avh-ride-hand-265 (team avh-ride, busy 29m), clodex-hand-12 (team clodex, busy 29m), test job t2147 verify (5m). Try again when work settles. Requested by: avh-ride-lead.',
+    'Sessions stayed busy and 1 suite job this machine is running did not finish — the pending restart was dropped after 30m. Still busy: avh-ride-hand-265 (team avh-ride, busy 29m), clodex-hand-12 (team clodex, busy 29m), test job t2147 verify (5m). Try again when work settles. Requested by: avh-ride-lead.',
   ]);
   assert.deepStrictEqual(abandons, [
     ['gave-up', ' for 30m: avh-ride-hand-265 (team avh-ride, busy 29m), clodex-hand-12 (team clodex, busy 29m), test job t2147 verify (5m)'],

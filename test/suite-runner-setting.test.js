@@ -874,6 +874,6 @@ test('t2492: suiteRestartJobs carries ticket and kind, so the drop notice names 
   waiter.arm({ requester: 'avh-ride-lead' });
   while (timers.length) { const next = timers.shift(); cur = next.at; next.fn(); }
   assert.deepStrictEqual(seen, [
-    '2 suite jobs this machine is running for other teams did not finish — the pending restart was dropped after 30m. Still busy: test job t2147 verify (29m), test job t21 [2J48 merge (29m). Try again when work settles. Requested by: avh-ride-lead.',
+    '2 suite jobs this machine is running did not finish — the pending restart was dropped after 30m. Still busy: test job t2147 verify (29m), test job t21 [2J48 merge (29m). Try again when work settles. Requested by: avh-ride-lead.',
   ]);
 });

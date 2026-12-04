@@ -1579,8 +1579,8 @@ test('reboot: a seat granted the reboot intent → seam fires once, confirm inje
 
 test('t2400: reboot: the queued reply names the suite-runner jobs the restart waits on', async () => {
   for (const [jobs, text] of [
-    [[{ id: 'j1', team: 'alpha' }], '[agent:reboot] reboot queued — restarting once every session and the keyboard are idle and 1 suite job this machine is running for other teams finishes; sessions resume on relaunch'],
-    [[{ id: 'j1', team: 'alpha' }, { id: 'j2', team: 'beta' }], '[agent:reboot] reboot queued — restarting once every session and the keyboard are idle and 2 suite jobs this machine is running for other teams finish; sessions resume on relaunch'],
+    [[{ id: 'j1', team: 'alpha' }], '[agent:reboot] reboot queued — restarting once every session and the keyboard are idle and 1 suite job this machine is running finishes; sessions resume on relaunch'],
+    [[{ id: 'j1', team: 'alpha' }, { id: 'j2', team: 'beta' }], '[agent:reboot] reboot queued — restarting once every session and the keyboard are idle and 2 suite jobs this machine is running finish; sessions resume on relaunch'],
   ]) {
     const { m, injected } = mkReboot({ suiteRestartJobs: () => jobs });
     await m._handleIntent('a', { type: 'reboot', body: '' });
