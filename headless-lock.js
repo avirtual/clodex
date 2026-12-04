@@ -5,6 +5,7 @@ const { execFileSync } = require('node:child_process');
 
 const PS_TIMEOUT_MS = 2000;
 const BOOT_ID_FILE = '/proc/sys/kernel/random/boot_id';
+const UTC_PREFIX = 'utc:';
 
 function parseStatStartTime(line) {
   const s = String(line || '');
@@ -15,12 +16,16 @@ function parseStatStartTime(line) {
   return start && /^\d+$/.test(start) ? start : null;
 }
 
-function runPs(args) {
+function psEnv() {
+  return { ...process.env, LC_ALL: 'C', TZ: 'UTC' };
+}
+
+function runPs(args, env = psEnv()) {
   return execFileSync('ps', args, {
     encoding: 'utf8',
     timeout: PS_TIMEOUT_MS,
     stdio: ['ignore', 'pipe', 'ignore'],
-    env: { ...process.env, LC_ALL: 'C' },
+    env,
   });
 }
 
@@ -36,10 +41,16 @@ function processIdentity(pid, { platform = process.platform, readFile = (p) => n
       const start = parseStatStartTime(readFile(`/proc/${pid}/stat`));
       return boot && start ? `${boot}:${start}` : null;
     }
-    return nonEmpty(run(['-o', 'lstart=', '-p', String(pid)]));
+    const start = nonEmpty(run(['-o', 'lstart=', '-p', String(pid)], psEnv()));
+    return start ? `${UTC_PREFIX}${start}` : null;
   } catch {
     return null;
   }
+}
+
+function usableIdentity(recorded, platform = process.platform) {
+  const id = nonEmpty(recorded);
+  return id && (platform === 'linux' || id.startsWith(UTC_PREFIX)) ? id : null;
 }
 
 function processCmdline(pid, { platform = process.platform, readFile = (p) => nodeFs.readFileSync(p, 'utf8'), run = runPs } = {}) {
@@ -76,6 +87,7 @@ function lockDeps(opts) {
   return {
     fs: opts.fs || nodeFs,
     file: opts.file,
+    platform,
     ownPid: opts.ownPid == null ? process.pid : opts.ownPid,
     probe: opts.probe || probeSignal0,
     identity: opts.identity || ((pid) => processIdentity(pid, { platform })),
@@ -86,15 +98,14 @@ function lockDeps(opts) {
 function decide(rec, d) {
   if (!rec || rec.pid === d.ownPid) return { action: 'take', reason: null };
   if (!isAlive(rec.pid, d.probe)) return { action: 'take', reason: 'dead', pid: rec.pid };
-  if (rec.legacy) {
+  const id = rec.legacy ? null : usableIdentity(rec.id, d.platform);
+  if (!id) {
     const cmd = d.cmdline(rec.pid);
     if (cmd && !cmd.includes('headless-main')) return { action: 'take', reason: 'reused', pid: rec.pid };
     return { action: 'refuse', pid: rec.pid };
   }
-  if (rec.id) {
-    const now = d.identity(rec.pid);
-    if (now && now !== rec.id) return { action: 'take', reason: 'reused', pid: rec.pid };
-  }
+  const now = d.identity(rec.pid);
+  if (now && now !== id) return { action: 'take', reason: 'reused', pid: rec.pid };
   return { action: 'refuse', pid: rec.pid };
 }
 
@@ -117,4 +128,4 @@ function releaseLock(opts) {
   } catch {}
 }
 
-module.exports = { acquireLock, releaseLock, parseLock, formatLock,parseStatStartTime, processIdentity, processCmdline };
+module.exports = { acquireLock, releaseLock, parseLock, formatLock, parseStatStartTime, processIdentity, processCmdline, usableIdentity };

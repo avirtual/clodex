@@ -28,7 +28,7 @@ function wirescopeEnvGate(env = process.env) {
   return null;
 }
 
-function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDataPath, isPackaged, exec = execFileSync, processIdentity, processCmdline }) {
+function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDataPath, isPackaged, exec = execFileSync, processIdentity, processCmdline, usableIdentity }) {
   // `log` is a bare fn in some hosts (every test harness here passes one), so a
   // direct log.warn() throws a TypeError — and both call sites below sit inside a
   // `catch {}`, which would swallow it along with the work that followed the warn.
@@ -44,6 +44,7 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
       this._stderr = '';       // tail of child stderr for diagnostics
       this.installing = false; // venv create / pip install in flight
       this._startChain = null; // in-flight async start (venv → spawn) guard
+      this._provenProxy = null;
     }
 
     _base(port) { return `http://127.0.0.1:${port}`; }
@@ -323,16 +324,20 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
         }
         if (rec.port !== (s.wirescopePort || 7800)) return null;
         process.kill(rec.pid, 0); // throws if gone
-        if (this._isProxy(rec)) return rec.pid;
+        const proof = JSON.stringify([rec.pid, rec.port, rec.identity]);
+        if (this._provenProxy === proof) return rec.pid;
+        this._provenProxy = this._isProxy(rec) ? proof : null;
+        if (this._provenProxy) return rec.pid;
         warn(`discarding pidfile: pid ${rec.pid} is alive but not shown to be the wirescope proxy`);
         this._releasePidFile(rec.pid);
         return null;
-      } catch { return null; }
+      } catch { this._provenProxy = null; return null; }
     }
 
     _isProxy(rec) {
-      const now = rec.identity ? processIdentity(rec.pid) : null;
-      if (rec.identity && now) return rec.identity === now;
+      const recorded = usableIdentity(rec.identity);
+      const now = recorded ? processIdentity(rec.pid) : null;
+      if (recorded && now) return recorded === now;
       const cmd = processCmdline(rec.pid);
       return !!cmd && ` ${cmd.trim()} `.includes(` ${uvicornArgs(rec.port).join(' ')} `);
     }

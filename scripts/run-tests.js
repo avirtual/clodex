@@ -32,6 +32,7 @@ const LEDGER_FILES_MAX = 20;
 const LEDGER_PATH_MAX = 300;
 const IDENTITY_PS_TIMEOUT_MS = 2000;
 const BOOT_ID_FILE = '/proc/sys/kernel/random/boot_id';
+const UTC_PREFIX = 'utc:';
 
 function parseStatStartTime(line) {
   const s = String(line || '');
@@ -42,12 +43,16 @@ function parseStatStartTime(line) {
   return start && /^\d+$/.test(start) ? start : null;
 }
 
-function runPs(args) {
+function psEnv() {
+  return { ...process.env, LC_ALL: 'C', TZ: 'UTC' };
+}
+
+function runPs(args, env = psEnv()) {
   return execFileSync('ps', args, {
     encoding: 'utf8',
     timeout: IDENTITY_PS_TIMEOUT_MS,
     stdio: ['ignore', 'pipe', 'ignore'],
-    env: { ...process.env, LC_ALL: 'C' },
+    env,
   });
 }
 
@@ -63,14 +68,20 @@ function processIdentity(pid, { platform = process.platform, readFile = (p) => f
       const start = parseStatStartTime(readFile(`/proc/${pid}/stat`));
       return boot && start ? `${boot}:${start}` : null;
     }
-    return nonEmpty(run(['-o', 'lstart=', '-p', String(pid)]));
+    const start = nonEmpty(run(['-o', 'lstart=', '-p', String(pid)], psEnv()));
+    return start ? `${UTC_PREFIX}${start}` : null;
   } catch {
     return null;
   }
 }
 
+function usableIdentity(recorded, platform = process.platform) {
+  const id = nonEmpty(recorded);
+  return id && (platform === 'linux' || id.startsWith(UTC_PREFIX)) ? id : null;
+}
+
 if (require.main !== module) {
-  module.exports = { parseJunit, durationRows, renderDurations, ledgerFiles, ledgerEnvDropped, LEDGER_FILES_MAX, LEDGER_PATH_MAX, processIdentity };
+  module.exports = { parseJunit, durationRows, renderDurations, ledgerFiles, ledgerEnvDropped, LEDGER_FILES_MAX, LEDGER_PATH_MAX, processIdentity, usableIdentity };
   return;
 }
 
@@ -262,16 +273,17 @@ function lockNote(line) {
 // verification — skipping is the false green this whole check exists to prevent.
 const LOCK_WAIT_MS = Math.max(0, Number(process.env.CLODEX_TEST_LOCK_WAIT_MS) || 0);
 
-function readLockHolder(dir) {
+function readLockHolder(dir, memo = {}) {
   let holder = null;
   try { holder = Number(fs.readFileSync(path.join(dir, 'pid'), 'utf8').trim()) || null; } catch {}
-  if (!(holder > 0)) return { holder: null, alive: false };
-  try { process.kill(holder, 0); } catch { return { holder, alive: false }; }
+  if (!(holder > 0)) return { holder: null, held: false };
+  try { process.kill(holder, 0); } catch { memo.key = null; return { holder, held: false }; }
   let recorded = null;
-  try { recorded = fs.readFileSync(path.join(dir, 'identity'), 'utf8').trim() || null; } catch {}
-  if (!recorded) return { holder, alive: true };
-  const current = processIdentity(holder);
-  return { holder, alive: !current || current === recorded };
+  try { recorded = usableIdentity(fs.readFileSync(path.join(dir, 'identity'), 'utf8')); } catch {}
+  if (!recorded) return { holder, held: true };
+  const key = `${holder}\n${recorded}`;
+  if (memo.key !== key) { memo.key = key; memo.current = processIdentity(holder); }
+  return { holder, held: !memo.current || memo.current === recorded };
 }
 
 const MERGE_MARKER = path.join(path.dirname(LOCK), '.test-digest.merge-waiting');
@@ -331,6 +343,7 @@ function acquireLock() {
   const startedAt = Date.now();
   let queued = false;
   const ownIdentity = processIdentity(process.pid);
+  const holderMemo = {};
   for (;;) {
     if (mergeYield(yieldState)) continue;
     const tmp = `${LOCK}.tmp-${process.pid}`;
@@ -352,10 +365,10 @@ function acquireLock() {
       try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
       if (e.code !== 'EEXIST' && e.code !== 'ENOTEMPTY') die(`could not take the suite lock: ${e.message}`);
     }
-    const { holder, alive } = readLockHolder(LOCK);
+    const { holder, held } = readLockHolder(LOCK, holderMemo);
     // A killed runner never cleans up, so a lock naming a DEAD pid is stale and
     // reclaimed — without this the first crash wedges every later run forever.
-    if (alive) {
+    if (held) {
       // Sleep SYNCHRONOUSLY: this runs before the suite spawns and the process
       // has nothing else to do, so a busy Atomics.wait costs nothing and keeps
       // the whole acquire path straight-line — an async wait here would have to
@@ -381,10 +394,10 @@ function acquireLock() {
       if (e.code === 'ENOENT') continue;
       die(`could not reclaim the stale suite lock: ${e.message}`);
     }
-    const { holder: staleHolder, alive: staleAlive } = readLockHolder(stale);
+    const { holder: staleHolder, held: staleHeld } = readLockHolder(stale);
     if (staleHolder !== holder) {
       try { fs.renameSync(stale, LOCK); continue; } catch {}
-      if (staleAlive) die(`could not return a live suite lock (pid ${staleHolder}) moved aside to ${stale}`);
+      if (staleHeld) die(`could not return a live suite lock (pid ${staleHolder}) moved aside to ${stale}`);
     }
     try { fs.rmSync(stale, { recursive: true, force: true }); } catch {}
     if (++reclaims >= 2) die('could not take the suite lock after reclaiming a stale one');
