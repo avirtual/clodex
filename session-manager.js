@@ -3769,6 +3769,15 @@ function createSessionManager(deps) {
           this._clearStreamResultHold(s);
           this._dropStreamPermissions(s);
           if (typeof rec.costUsd === 'number') this._noteSeatCost(s, rec.costUsd);
+          if (rec.isError && (rec.subtype === 'success' || rec.apiError === true)) {
+            const why = rec.errorText || rec.subtype;
+            log.warn('session', `stream ${s.name}: turn failed: ${why}`);
+            const first = !s.turnFailed;
+            s.turnFailed = { text: why, at: Date.now() };
+            if (first) { try { notifyOS({ title: `${s.name} turn failed`, body: why, silent: false }); } catch {} }
+          } else if (!rec.isError) {
+            s.turnFailed = null;
+          }
           this._resolveTurnWaiters(s, rec);
           if (s._toolDrainedInTurn) {
             s._toolDrainedInTurn = false;
@@ -5232,7 +5241,7 @@ function createSessionManager(deps) {
             idleMs: Date.now() - (s.activityTs || Date.now()),
             payload: this._proxyPoller ? this._proxyPoller.snapshot(s.name) : null,
             attention: s.needsAttention ? s.needsAttention.kind : null,
-            agentType: s.agentType,
+            agentType: s.agentType, turnFailed: !!s.turnFailed,
           });
         } catch { label = null; }
         seats.push({ name: s.name, label });
@@ -6092,7 +6101,7 @@ function createSessionManager(deps) {
       // acting on state alone acts in the middle of turns.
       this._sendToSession(name, 'session-activity', name, state, !!notify);
       if (getRemoteServer()) { try { getRemoteServer().notifyActivity(name, state, notify, s && typeof s.activityTs === 'number' ? s.activityTs : null); } catch {} }
-      if (!notify) return;
+      if (!notify || (s && s.turnFailed)) return;
       const owningWin = this.windowForSession(name);
       if (!owningWin || !owningWin.isFocused()) {
         try {
@@ -7561,7 +7570,7 @@ function createSessionManager(deps) {
               idleMs: Date.now() - (s.activityTs || Date.now()),
               payload: this._proxyPoller ? this._proxyPoller.snapshot(s.name) : null,
               attention: s.needsAttention ? s.needsAttention.kind : null,
-              agentType: s.agentType,
+              agentType: s.agentType, turnFailed: !!s.turnFailed,
             }), nudged: this._submitNudgesRecent(s), waiting: countPending(PENDING_DIR, s.name) }));
           const externalNames = (await registry.listPeers())
             .map(p => p.name)

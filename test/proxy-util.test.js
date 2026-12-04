@@ -489,6 +489,13 @@ const warmPayload = (remaining, tsAgo = 0) => ({
   warmth: { state: 'warm', remaining_s: remaining, ttl_s: 3600 },
 });
 
+test('peerStatusLabel: a failed last turn follows the idle time and warmth, and never replaces working or a dialog', () => {
+  assert.strictEqual(peerStatusLabel({ state: 'idle', idleMs: 3 * 60_000, payload: null, turnFailed: true, now: PV_NOW }), 'idle 3m, last turn failed');
+  assert.strictEqual(peerStatusLabel({ state: 'idle', idleMs: 12 * 60_000, payload: warmPayload(600), turnFailed: true, now: PV_NOW }), 'idle 12m, warm, last turn failed');
+  assert.strictEqual(peerStatusLabel({ state: 'thinking', idleMs: 0, payload: null, turnFailed: true, now: PV_NOW }), 'working');
+  assert.strictEqual(peerStatusLabel({ state: 'idle', idleMs: 0, payload: null, attention: 'permission', turnFailed: true, now: PV_NOW }), 'blocked on a permission dialog');
+});
+
 test('peerStatusLabel: working / idle / warmth suffixes', () => {
   assert.strictEqual(peerStatusLabel({ state: 'thinking', idleMs: 0, payload: null, now: PV_NOW }), 'working');
   assert.strictEqual(peerStatusLabel({ state: 'idle', idleMs: 3 * 60_000, payload: null, now: PV_NOW }), 'idle 3m');
