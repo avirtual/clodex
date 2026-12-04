@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A stream seat whose turn is refused by the provider (out of credit, an auth or API error) is no longer reported as finished: the log carries the provider's message, the operator gets one "turn failed" notice, and who shows the seat as "last turn failed" until a turn succeeds.
+
 ## 5.230.0 — 2026-12-04
 
 - Peers: after a network loss, a forward to a peer is retried at most 15 s apart (was up to 60 s). The log records each attempt until the retries settle at that pace, then one line when the forward keeps failing and one when it recovers.
