@@ -22348,7 +22348,7 @@ test('stream seat: after a create() parked in the reap fails, the name is free f
   let attempts = 0;
   const h = mkStreamSeatManager({
     persisted: { dup2: { io: 'stream', sessionId: 'sid-old', streamPid: { pid: 6001, startTime: 1780000000000 } } },
-    extraDeps: { reapBeforeResume: reap.reapBeforeResume, spawnStreamSeat: () => { attempts += 1; throw new Error(`spawn boom ${attempts}`); } },
+    extraDeps: { collectSystemDiagnostics: () => ({}), whichBin: () => null, reapBeforeResume: reap.reapBeforeResume, spawnStreamSeat: () => { attempts += 1; throw new Error(`spawn boom ${attempts}`); } },
   });
   t.after(() => h.stopAll());
   const first = h.create('dup2', 'sid-old');
