@@ -21,6 +21,7 @@ blocks a release.
 - Test runs: a suite lock left behind by a reboot or a killed run is no longer honoured just because an unrelated process now has the recorded number; such a lock is taken over at once instead of blocking each run for 15 to 20 minutes.
 - Sessions: a seat can no longer be started twice when two starts of the same name overlap, and a workspace's sessions are restored by one run at a time, so a browser tab opening while a headless node starts does not restore the same seats again.
 - Tickets: a seat whose start is still in progress is no longer cleaned up as failed when a second start of the same seat is refused.
+- Returned screenshots: fetching them now stops when the run is cancelled and gives up after a deadline instead of waiting without limit.
 
 ## 5.229.0 — 2026-12-04
 

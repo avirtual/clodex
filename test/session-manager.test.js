@@ -20385,21 +20385,35 @@ async function refusedTicketSpawn({ inFlight }) {
     gitWorktree: { ...realGw, removeWorktree: (p) => { treeRemovals.push(p); return realGw.removeWorktree(p); } },
   });
   const replies = [];
+  const creates = [];
   f.m._injectText = (t, msg) => { replies.push(msg); return { queued: true }; };
   f.m.create = async (name) => {
+    creates.push(name);
     if (inFlight) f.m._creating.add(name);
     throw Object.assign(new Error(`Session "${name}" already exists`), { code: 'ESESSIONEXISTS' });
   };
   f.seat('lead');
   f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'add', who: 'hand', id: null, body: 'job one' });
   f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'start', who: null, id: 't1', body: '' });
-  await until(() => replies.some((r) => /failed to spawn/.test(r)));
+  await until(() => replies.some((r) => /failed to spawn|already in progress/.test(r)));
   for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-  assert.ok(replies.some((r) => r.includes('seat team-hand-1 failed to spawn (Session "team-hand-1" already exists)')),
-    `ENTER: the create really rejected: ${replies.join(' | ')}`);
+  assert.deepStrictEqual(creates, ['team-hand-1'], 'ENTER: the create ran once and rejected');
   assert.strictEqual(f.m.sessions.has('team-hand-1'), false, 'ENTER: the seat is not in sessions');
-  return { f, root, treeRemovals, recordRemovals: f.removed.filter((n) => n === 'team-hand-1') };
+  return { f, root, replies, treeRemovals, recordRemovals: f.removed.filter((n) => n === 'team-hand-1') };
 }
+
+test('task start: a refused create of a seat still being created tells the lead a start is already in progress', async () => {
+  const { root, replies } = await refusedTicketSpawn({ inFlight: true });
+  assert.ok(replies.includes('ticket t1: a start of seat team-hand-1 is already in progress — the ticket stays pinned to "team-hand-1"'), replies.join(' | '));
+  assert.strictEqual(replies.some((r) => r.includes('failed to spawn')), false);
+  fsReal.rmSync(root, { recursive: true, force: true });
+});
+
+test('task start: a refused create of a seat neither live nor being created says it failed to spawn', async () => {
+  const { root, replies } = await refusedTicketSpawn({ inFlight: false });
+  assert.ok(replies.includes('ticket t1: seat team-hand-1 failed to spawn (Session "team-hand-1" already exists) — ticket left assigned to "hand"'), replies.join(' | '));
+  fsReal.rmSync(root, { recursive: true, force: true });
+});
 
 test('task start: a refused create of a seat still being created keeps its record and its tree', async () => {
   const { f, root, treeRemovals, recordRemovals } = await refusedTicketSpawn({ inFlight: true });

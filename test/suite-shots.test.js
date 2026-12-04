@@ -31,7 +31,7 @@ function rowsOf(files) {
   return files.map((f) => ({ name: f.name, bytes: f.bytes != null ? f.bytes : f.buf.length, sha256: f.sha256 || sha(f.buf) }));
 }
 
-function runner({ files = [], view, exit = 0, failShots = false } = {}) {
+function runner({ files = [], view, exit = 0, failShots = false, chunkMax = 512 * KB, onShot = () => {} } = {}) {
   const st = { bodies: [], reads: [], calls: [] };
   const shotsView = view !== undefined ? view : { state: 'ready', files: rowsOf(files), dropped: [] };
   const handler = async (method, p, body) => {
@@ -47,9 +47,10 @@ function runner({ files = [], view, exit = 0, failShots = false } = {}) {
       const q = new URLSearchParams(p.split('?')[1]);
       const [i, offset, length] = ['i', 'offset', 'length'].map((k) => Number(q.get(k)));
       st.reads.push([i, offset, length]);
+      onShot(i);
       if (failShots) return { status: 0, body: null, error: 'socket hang up' };
       const f = files[i];
-      const data = f.buf.subarray(offset, offset + Math.min(length, 512 * KB));
+      const data = f.buf.subarray(offset, offset + Math.min(length, chunkMax));
       return { status: 200, body: { ok: true, i, total: f.buf.length, offset, data: data.toString('base64') } };
     }
     const id = decodeURIComponent(/ids=([^&]+)/.exec(p)[1]);
@@ -214,6 +215,47 @@ test('fetch: 65 manifest rows write the first 64 and drop the 65th as over-count
   const got = listOut(f.out);
   assert.deepStrictEqual([got.length, got.includes('s63.png'), got.includes('s64.png')], [64, true, false]);
   assert.strictEqual(f.st.reads.some(([i]) => i === 64), false);
+});
+
+test('fetch: a chunk shorter than asked ends the fetch after one read', async () => {
+  const files = [{ name: 'a.png', buf: bytesOf(10, 1) }];
+  const f = rig({ runnerOpts: { files, chunkMax: 1 } });
+  f.host.onMessage(ask(f.dir, { shots: f.out }));
+  const m = await f.done;
+  assert.deepStrictEqual(f.st.reads, [[0, 0, 10]]);
+  assert.strictEqual(m.shots, 'shots 0 files 0 B, 1 dropped (fetch)');
+  assert.deepStrictEqual(listOut(f.out), []);
+});
+
+test('fetch: a cancel during the fetch stops it before the next read', async () => {
+  const files = [{ name: 'a.png', buf: bytesOf(10, 1) }, { name: 'b.png', buf: bytesOf(10, 2) }];
+  let host = null;
+  const f = rig({ runnerOpts: { files, onShot: () => host.cancel() } });
+  host = f.host;
+  f.host.onMessage(ask(f.dir, { shots: f.out }));
+  const m = await f.done;
+  assert.deepStrictEqual(f.st.reads, [[0, 0, 10]]);
+  assert.strictEqual(m.shots, 'shots 1 file 10 B, 1 dropped (cancelled)');
+  assert.deepStrictEqual(listOut(f.out), ['a.png']);
+});
+
+test('fetch: reads stop once five minutes have passed since the fetch began', async () => {
+  const { fetchShots } = require('../suite-shots');
+  const root = fs.realpathSync(mkTmpRoot('suite-shots-deadline-'));
+  const files = [0, 1, 2].map((n) => ({ name: `d${n}.png`, buf: bytesOf(10, n) }));
+  let clock = 1_000;
+  const reads = [];
+  const got = await fetchShots({
+    shots: { state: 'ready', files: rowsOf(files), dropped: [] },
+    dir: path.join(root, 'shots'), roots: [root], now: () => clock,
+    read: async (i, offset, length) => {
+      reads.push(i);
+      clock += 200_000;
+      return { body: { ok: true, i, offset, total: 10, data: files[i].buf.subarray(offset, offset + length).toString('base64') } };
+    },
+  });
+  assert.deepStrictEqual(reads, [0, 1]);
+  assert.deepStrictEqual(got, { written: 2, bytes: 20, exists: 0, dropped: 1, reasons: ['deadline'] });
 });
 
 test('fetch: the runner\'s own dropped rows are counted beside the local ones', async () => {

@@ -6055,7 +6055,8 @@ function createTicketMethods(deps, shared) {
             ? `ticket ${ticket.id} → ${seat.name} in the shared checkout ${shape.cwd} (no branch, no worktree)${seatWarn}`
             : `ticket ${ticket.id} → ${seat.name} on ${reused ? 'its existing tree, branch' : 'branch'} ${wt.branch}${seatWarn}`);
         } catch (err) {
-          const live = this.sessions.has(seat.name) || this._creating.has(seat.name);
+          const starting = !this.sessions.has(seat.name) && this._creating.has(seat.name);
+          const live = this.sessions.has(seat.name) || starting;
           if (!live) getPersistence().remove(seat.name);
           // create() can seat the session and then throw before claimTree ran; claim in full, not a bare setWorktree,
           // or the reuse path leaves two records on one tree.
@@ -6071,7 +6072,9 @@ function createTicketMethods(deps, shared) {
           log.error('intent', `ticket ${ticket.id} seat ${seat.name} failed: ${err.message}`);
           // A spawn seat's pin is kept too but it has no tree; naming one would send the lead looking for a checkout that does not exist.
           const keptTree = !!(ticket.worktree && ticket.worktree.path);
-          reply(unpinned
+          reply(starting
+            ? `ticket ${ticket.id}: a start of seat ${seat.name} is already in progress — the ticket stays pinned to "${seat.name}"`
+            : unpinned
             ? `ticket ${ticket.id}: seat ${seat.name} failed to spawn (${err.message}) — ticket left assigned to "${roleKey}"`
             : `ticket ${ticket.id}: seat ${seat.name} failed to spawn (${err.message}) — the ticket stays pinned to "${seat.name}"${keptTree ? ', whose tree is kept' : ' (no worktree — it was working in the shared checkout)'}; re-assign it to retry`);
         }
