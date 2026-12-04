@@ -36,8 +36,8 @@ const ROWS = [
     terminalSlashCommands: ['doctor', 'color', 'focus', 'reload-plugins'],
     pluginErrors: [],
   }],
-  ['result/success', 1, { kind: 'result', durationMs: 1330, costUsd: 0.008299500000000001, isError: false, text: 'NOTED', numTurns: 1, subtype: 'success', errorText: null, apiError: false }],
-  ['result/error_during_execution', 2, { kind: 'result', durationMs: 0, costUsd: 0, isError: true, text: null, numTurns: 0, subtype: 'error_during_execution', errorText: null, apiError: false }],
+  ['result/success', 1, { kind: 'result', durationMs: 1330, costUsd: 0.008299500000000001, isError: false, text: 'NOTED' }],
+  ['result/error_during_execution', 2, { kind: 'result', durationMs: 0, costUsd: 0, isError: true, text: null }],
   ['conversation_reset', 3, { kind: 'reset', newConversationId: 'f4e5ec04-01f1-4123-90ad-00452a8e350e' }],
   ['system/compact_boundary', 4, { kind: 'compact', pre: 15292, post: 1383 }],
   ['system/status compacting', 5, { kind: 'status', status: 'compacting', compactResult: null }],
@@ -56,34 +56,6 @@ for (const [label, idx, want] of ROWS) {
     assert.deepStrictEqual(decode(JSON.parse(LINES[idx])), want);
   });
 }
-
-test('decode: a clodent 0.10.2 refused-turn result keeps its subtype, its API message as errorText and only that of api_error', () => {
-  const line = {
-    type: 'result', subtype: 'error_during_execution', is_error: true, duration_ms: 51, duration_api_ms: 0, num_turns: 0,
-    result: 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.',
-    stop_reason: null, session_id: 's-1', total_cost_usd: 0, permission_denials: [],
-    api_error: { status: 400, type: 'invalid_request_error', message: 'api side message', request_id: 'req_011' }, uuid: 'u-1',
-  };
-  assert.deepStrictEqual(decode(line), {
-    kind: 'result', durationMs: 51, costUsd: 0, isError: true, text: line.result, numTurns: 0, subtype: 'error_during_execution',
-    errorText: 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.',
-    apiError: true,
-  });
-});
-
-test('decode: an error result with no result string takes api_error.message, flattened to one line and capped at 300 chars', () => {
-  const long = 'x'.repeat(400);
-  const line = { type: 'result', subtype: 'error_during_execution', is_error: true, api_error: { status: 401, message: `auth\nfailed\u0007:\t${long}` } };
-  const rec = decode(line);
-  assert.strictEqual(rec.errorText, `auth failed : ${long}`.slice(0, 300));
-  assert.strictEqual(rec.errorText.length, 300);
-  assert.strictEqual(rec.apiError, true);
-});
-
-test('decode: a good result carries no errorText even when its result string is set', () => {
-  const rec = decode({ type: 'result', subtype: 'success', is_error: false, result: 'done' });
-  assert.deepStrictEqual([rec.errorText, rec.apiError, rec.subtype], [null, false, 'success']);
-});
 
 test('decode: system/status compact_result failed', () => {
   const line = { type: 'system', subtype: 'status', status: null, compact_result: 'failed', session_id: '7a630e03-b46c-4e4a-becf-c47074bd4e54', uuid: 'u-failed' };

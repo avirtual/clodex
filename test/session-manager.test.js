@@ -1106,22 +1106,6 @@ test('who: an assistant-flagged seat is not listed, with no record lookup for it
   assert.deepStrictEqual(gets.filter((n) => n === 'asst'), []);
 });
 
-test('who: a seat whose last stream turn failed reads "last turn failed" after its idle time', async () => {
-  const injected = [];
-  const m = mk({
-    registry: { listPeers: () => [] },
-    getPeerManager: () => null,
-    peerStatusLabel: require('../proxy-util').peerStatusLabel,
-  });
-  m._injectText = (s, text) => injected.push(text);
-  const at = Date.now() - 3 * 60_000;
-  m.sessions.set('a', { name: 'a', agentType: 'claude', workspaceId: 'ws1' });
-  m.sessions.set('b', { name: 'b', agentType: 'claude', workspaceId: 'ws1', activityState: 'idle', activityTs: at, turnFailed: { text: 'credit too low', at } });
-  m.sessions.set('c', { name: 'c', agentType: 'claude', workspaceId: 'ws1', activityState: 'idle', activityTs: at });
-  await m._handleIntent('a', { type: 'who' });
-  assert.deepStrictEqual(injected, ['[agent:peers] b (idle 3m, last turn failed), c (idle 3m)']);
-});
-
 test('who: three live non-assistant seats cost no persistence get for any listed seat', async () => {
   const injected = [];
   const gets = [];
@@ -22763,115 +22747,6 @@ test('stream seat cost: a cumulative total that drops with no new init is a coun
   const { usd, turns } = h.store.get('sk5').cost;
   assert.deepStrictEqual({ usd, turns }, { usd: 0.014, turns: 4 });
 });
-
-const REFUSED_RESULT = {
-  type: 'result', subtype: 'error_during_execution', is_error: true, duration_ms: 51, duration_api_ms: 0, num_turns: 0,
-  result: 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.',
-  stop_reason: null, session_id: 's-1', total_cost_usd: 0, permission_denials: [],
-  api_error: { status: 400, type: 'invalid_request_error', message: 'credit', request_id: 'req_1' },
-};
-const REFUSED_TEXT = 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.';
-
-function mkTurnFailSeat(t, name) {
-  const notes = [];
-  const h = mkStreamSeatManager({ extraDeps: { notifyOS: (o) => notes.push(`${o.title} — ${o.body}`) } });
-  t.after(() => h.stopAll());
-  return h.create(name).then(() => {
-    h.line(name, { type: 'system', subtype: 'init', session_id: 'sid-f', model: 'm', slash_commands: [] });
-    const s = h.m.sessions.get(name);
-    const failWarns = () => h.logs.filter(([lvl, , msg]) => lvl === 'warn' && /turn failed/.test(msg)).map(([, , msg]) => msg);
-    const turn = (rec) => { s.streamBusy = true; h.line(name, rec); };
-    return { h, s, notes, failWarns, turn };
-  });
-}
-
-test('stream turn failed: a refused result warns each time, marks the seat, sends one notice per streak and no finished', async (t) => {
-  const { mock } = require('node:test');
-  const { h, s, notes, failWarns, turn } = await mkTurnFailSeat(t, 'sf1');
-  mock.timers.enable({ apis: ['Date'], now: 9000 });
-  t.after(() => mock.timers.reset());
-  h.m._streamEnqueue(s, { text: 'queued while busy', images: [], origin: 'system' });
-  s.streamBusy = true;
-  h.line('sf1', REFUSED_RESULT);
-  assert.deepStrictEqual(failWarns(), [`stream sf1: turn failed: ${REFUSED_TEXT}`]);
-  assert.deepStrictEqual(s.turnFailed, { text: REFUSED_TEXT, at: 9000 });
-  assert.deepStrictEqual(notes, [`sf1 turn failed — ${REFUSED_TEXT}`]);
-  assert.ok(JSON.stringify(h.handles[0].sent.at(-1)).includes('queued while busy'), 'the turn end still drained the outbox');
-  mock.timers.setTime(9500);
-  turn(REFUSED_RESULT);
-  assert.strictEqual(failWarns().length, 2);
-  assert.deepStrictEqual(s.turnFailed, { text: REFUSED_TEXT, at: 9500 });
-  assert.deepStrictEqual(notes, [`sf1 turn failed — ${REFUSED_TEXT}`], 'no second notice and no finished in the streak');
-});
-
-test('stream turn failed: the next good result clears the mark and the finished notice returns, and a later failure notices again', async (t) => {
-  const { h, s, notes, failWarns, turn } = await mkTurnFailSeat(t, 'sf2');
-  turn(REFUSED_RESULT);
-  assert.ok(s.turnFailed, 'ENTER: the seat is marked');
-  turn({ type: 'result', subtype: 'success', is_error: false, duration_ms: 900, num_turns: 1, result: 'done', total_cost_usd: 0 });
-  assert.strictEqual(s.turnFailed, null);
-  turn(REFUSED_RESULT);
-  assert.strictEqual(failWarns().length, 2);
-  assert.deepStrictEqual(notes, [`sf2 turn failed — ${REFUSED_TEXT}`, 'sf2 finished — Agent completed a turn.', `sf2 turn failed — ${REFUSED_TEXT}`]);
-  void h;
-});
-
-test('stream turn failed: a claude API error (subtype success, is_error true, no api_error) is a failed turn', async (t) => {
-  const { s, notes, failWarns, turn } = await mkTurnFailSeat(t, 'sf3');
-  turn({ type: 'result', subtype: 'success', is_error: true, duration_ms: 300, num_turns: 1, api_error_status: 401, result: 'API Error: 401 {"type":"error","error":{"type":"authentication_error"}}\nPlease run /login', total_cost_usd: 0 });
-  const text = 'API Error: 401 {"type":"error","error":{"type":"authentication_error"}} Please run /login';
-  assert.deepStrictEqual(failWarns(), [`stream sf3: turn failed: ${text}`]);
-  assert.strictEqual(s.turnFailed.text, text);
-  assert.deepStrictEqual(notes, [`sf3 turn failed — ${text}`]);
-});
-
-test('stream turn failed: an idle clear\'s /clear result keeps the mark, so who still says it and the next failure sends no second notice', async (t) => {
-  const { peerStatusLabel } = require('../proxy-util');
-  const { s, notes, failWarns, turn } = await mkTurnFailSeat(t, 'sf5');
-  turn(REFUSED_RESULT);
-  turn({ type: 'result', subtype: 'success', is_error: false, duration_ms: 3, num_turns: 0, result: '', total_cost_usd: 0 });
-  assert.ok(s.turnFailed, 'the /clear result left the mark');
-  assert.strictEqual(peerStatusLabel({ state: s.activityState, idleMs: 60_000, payload: null, turnFailed: !!s.turnFailed }), 'idle 1m, last turn failed');
-  turn(REFUSED_RESULT);
-  assert.strictEqual(failWarns().length, 2);
-  assert.deepStrictEqual(notes, [`sf5 turn failed — ${REFUSED_TEXT}`]);
-});
-
-for (const [label, recs] of [
-  ['a /clear result', [{ type: 'result', subtype: 'success', is_error: false, duration_ms: 3, num_turns: 0, result: '', total_cost_usd: 0 }]],
-  ['a compact (compact_boundary, then its result with num_turns 1)', [
-    { type: 'system', subtype: 'compact_boundary', session_id: 's-1', compact_metadata: { trigger: 'manual', pre_tokens: 15292, post_tokens: 1383 } },
-    { type: 'result', subtype: 'success', is_error: false, duration_ms: 4100, num_turns: 1, result: 'Compacted.', total_cost_usd: 0.02 },
-  ]],
-  ['a clodent empty prompt', [{ type: 'result', subtype: 'error_during_execution', is_error: true, duration_ms: 0, num_turns: 0, result: 'clodent: empty prompt (image input is not supported)', total_cost_usd: 0 }]],
-]) {
-  test(`stream turn failed: ${label} leaves the mark set`, async (t) => {
-    const { h, s, turn } = await mkTurnFailSeat(t, 'sf6');
-    turn(REFUSED_RESULT);
-    const was = s.turnFailed;
-    assert.ok(was, 'ENTER: the seat is marked');
-    s.streamBusy = true;
-    for (const rec of recs) h.line('sf6', rec);
-    assert.strictEqual(s.turnFailed, was);
-  });
-}
-
-for (const [label, rec] of [
-  ['the result of a /clear', { type: 'result', subtype: 'success', is_error: false, duration_ms: 3, num_turns: 0, result: '', total_cost_usd: 0 }],
-  ['the result of a compact', { type: 'result', subtype: 'success', is_error: false, duration_ms: 4100, num_turns: 1, result: 'Compacted. ctrl+o to see full summary', total_cost_usd: 0.02 }],
-  ['a clodent interrupted turn', { type: 'result', subtype: 'success', is_error: false, duration_ms: 800, num_turns: 1, result: 'partial', stop_reason: null, total_cost_usd: 0 }],
-  ['a claude interrupted turn (subtype error_during_execution, no api_error)', { type: 'result', subtype: 'error_during_execution', is_error: true, duration_ms: 700, num_turns: 1, errors: ['[Request interrupted by user]'], total_cost_usd: 0 }],
-  ['a clodent empty prompt (subtype error_during_execution, no api_error)', { type: 'result', subtype: 'error_during_execution', is_error: true, duration_ms: 0, num_turns: 0, result: 'clodent: empty prompt (image input is not supported)', total_cost_usd: 0 }],
-  ['a good turn with intents only', { type: 'result', subtype: 'success', is_error: false, duration_ms: 1200, num_turns: 1, result: '[agent:dm clodex] hi\n[agent:end]', total_cost_usd: 0 }],
-]) {
-  test(`stream turn failed: ${label} is not a failed turn`, async (t) => {
-    const { s, notes, failWarns, turn } = await mkTurnFailSeat(t, 'sf4');
-    turn(rec);
-    assert.deepStrictEqual(failWarns(), []);
-    assert.strictEqual(s.turnFailed || null, null);
-    assert.deepStrictEqual(notes, ['sf4 finished — Agent completed a turn.']);
-  });
-}
 
 const ASSISTANT_ROW = { class: 'assistant', sleep: { idleMs: 600000 } };
 

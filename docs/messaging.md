@@ -775,11 +775,6 @@ stdin message.
   there is no send-now and no steer.
 - **Drain 1, turn end:** the `result` event sends the WHOLE outbox as one stdin
   message, joined by a blank line.
-- **Failed turn:** a `result` with `is_error` and either subtype `success` (claude's API error) or an
-  `api_error` object (clodent's refused request) warns `stream <seat>: turn failed: <text>` and sets
-  `turnFailed`; the turn still ends and drains as above. The first one of a streak sends a "turn failed"
-  notice in place of "finished", and `who` reads `, last turn failed` until a result with no error and
-  `num_turns` > 0 that followed no `compact_boundary`; a /clear, compact or empty-prompt result keeps it.
 - **Drain 2, tool boundary:** `tool-boundary.sh` (PreToolUse) writes an attn
   line; `_onStreamToolBoundary` sends only the SYSTEM items as one message,
   leaving operator items for `result` and the seat busy. At most one such drain

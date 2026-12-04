@@ -27348,14 +27348,13 @@ ${i3.join("\n")}
         if (h < 48) return m % 60 ? `${h}h${m % 60}m` : `${h}h`;
         return `${Math.floor(h / 24)}d`;
       }
-      function peerStatusLabel({ state, idleMs, payload, attention = null, agentType = null, turnFailed = false, now = Date.now() }) {
+      function peerStatusLabel({ state, idleMs, payload, attention = null, agentType = null, now = Date.now() }) {
         if (attention === "permission") return "blocked on a permission dialog";
         if (state === "thinking") return "working";
         const w = agentType === "codex" ? null : warmthNow(payload, now);
         let label = `idle ${fmtIdle(idleMs)}`;
         if (w === "warm") label += ", warm";
         else if (w === "cold") label += ", cache cold";
-        if (turnFailed) label += ", last turn failed";
         return label;
       }
       function shouldHoldDm({ urgent, state, idleMs, payload, attention = null, now = Date.now() }) {
