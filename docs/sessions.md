@@ -20,6 +20,12 @@ didn't pass an explicit `disabledTools` (explicit `[]` wins). Strip level is
 persisted separately after create — it's a proxy-side override, **not a spawn
 arg** (which is why restart paths must re-assert it; kill drops the entry).
 
+**One create per name at a time.** `create()` puts the name in `_creating` right
+after its guard and reserved-name checks and drops it in the `finally`, for every
+type, so a second `create()` of a name whose first is still awaiting (a stream
+resume's `reapBeforeResume`, muse's proxy probe) is refused with `already exists`
+instead of spawning a second process. Restore's `startedElsewhere` waits on the same set.
+
 **Reserved seat names.** `isReservedSeatName` (pending-store.js) refuses
 `.claims`, the legacy claim shapes, and — case-insensitively, since macOS and
 Windows volumes fold case — `.claude`, `CLAUDE.md`, `CLAUDE.local.md` and `.mcp.json`: a seat's
@@ -159,8 +165,8 @@ per-session peer routes; `.claims` stays refused everywhere.
   outranks the protocol prompt; the file is regenerated on every `create()`
   like Codex's — no freeze, no delta, `refreshPrompt` stays Claude-only.
   `kill()` drops `run/<name>/` (`cleanupMuseSeat`) like every other kind, and the
-  name is reserved for the whole async `create()` (proxy probe included), so a second
-  `create()` of it in that window is refused rather than rebuilding the overlay.
+  name is reserved for the whole async `create()` (proxy probe included), as every
+  type's is, so a second `create()` of it in that window is refused rather than rebuilding the overlay.
 
 **Skill delivery is per provider (skill-delivery.js, t747).** One
 provider-keyed module owns both halves: `deliver(provider, name, records)`
@@ -923,7 +929,11 @@ with one info line, never `{failed:true}`; the loop waits out `_creating`
 first. Failures do **not** remove
 persistence — the entry comes back `{failed:true}` for the renderer's ghost-tab
 retry/forget UI (silently wiping it caused the pre-v0.5.3 "upgrade kills my
-agents" reports).
+agents" reports). A workspace is restored by one run at a time: engine.js's
+`restoreSessionsForWorkspace` is `singleFlightByKey(runRestoreForWorkspace)`, so
+a call that lands while a run for the same workspace is in flight (the headless
+boot restore and a web tab's `app:restore-sessions`) gets that run's rows; the
+entry clears when the run settles, a throw included, and other workspaces do not wait.
 
 ## 5. Persistence (stores.js)
 

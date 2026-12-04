@@ -16,6 +16,7 @@ blocks a release.
 - Peers: after a network loss, a forward to a peer is retried at most 15 s apart (was up to 60 s). The log records each attempt until the retries settle at that pace, then one line when the forward keeps failing and one when it recovers.
 - Test runs: a runner busy with its own cleanup now reports no free slot, so a run is sent to an idle runner instead of waiting behind the cleanup.
 - Restart: a seat that another startup path had already brought back when the restore reached it is no longer logged as a failed restore or offered for retry.
+- Sessions: a seat can no longer be started twice when two starts of the same name overlap, and a workspace's sessions are restored by one run at a time, so a browser tab opening while a headless node starts does not restore the same seats again.
 
 ## 5.229.0 — 2026-12-04
 
