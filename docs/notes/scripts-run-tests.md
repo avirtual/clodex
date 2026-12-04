@@ -24,15 +24,15 @@ would collapse the estimate to seconds within one suite run.
 
 ## acquireLock
 
-The refusal's `running <M:SS>` comes from the pid file's mtime: every entry
-point writes that file at acquisition, so it dates a holder this process never
-launched just as well as one it did.
+The refusal's `running <M:SS>` comes from the pid file's mtime: every entry point writes that file at acquisition, so it dates a holder this process never launched just as well as one it did.
 `scripts/test-digest.sh` takes the same lock the same way — pid staged in `LOCK.tmp-<pid>` and renamed in, released only when the pid inside is its own — but decides the win by reading the pid back, because BSD mv moves into an existing dir instead of failing.
 
-The refusal is NOT delivered whole: the exec dispatcher hands back only the LAST
-stderr line sliced to 200 (`session-manager.js`, `_handleExecIntent`). The
-re-emit instruction must stay inside that, and the `kill … && rm -rf`
-remediation — for a human at a terminal, not a seat — after it.
+The refusal is NOT delivered whole: the exec dispatcher hands back only the LAST stderr line sliced to 200 (`session-manager.js`, `_handleExecIntent`). The re-emit instruction must stay inside that, and the `kill … && rm -rf` remediation — for a human at a terminal, not a seat — after it.
+
+## readLockHolder
+
+A live pid is stale only on positive evidence: an `identity` file that differs from the pid's current identity. A missing `identity` (an older runner, or `scripts/test-digest.sh`) or an unreadable current identity keeps the lock held, since every worktree of a team shares one lock dir across script versions.
+`processIdentity` is a copy of headless-lock.js's, not a require: the lock tests copy only `scripts/run-tests.js` and `scripts/test-escapes.js` into a bare root, where `../headless-lock.js` is absent. `test/run-tests-lock.test.js` pins the two equal.
 
 ## lockNote
 

@@ -233,3 +233,101 @@ test('merge marker: the merge\'s own suite run does not wait on a fresh marker',
     assert.ok(fs.existsSync(path.join(root, '.test-digest.merge-waiting')), 'ENTER: the marker was fresh, so nothing removed it');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+function liveLock(lockDir, identity) {
+  fs.mkdirSync(lockDir);
+  fs.writeFileSync(path.join(lockDir, 'pid'), String(process.pid));
+  if (identity !== undefined) fs.writeFileSync(path.join(lockDir, 'identity'), identity);
+  assert.doesNotThrow(() => process.kill(process.pid, 0), 'ENTER: the recorded pid answers signal 0');
+}
+
+function runWaiting(root, waitMs) {
+  return spawnSync(process.execPath, [path.join(root, 'scripts', 'run-tests.js')],
+    { encoding: 'utf-8', cwd: root, timeout: 120000, env: childEnv({ CLODEX_TEST_LOCK_WAIT_MS: waitMs }) });
+}
+
+test('lock: a live pid whose recorded identity is another process\'s is reclaimed at once and the run proceeds', () => {
+  const { processIdentity } = require('../headless-lock.js');
+  assert.ok(processIdentity(process.pid), 'ENTER: this process\'s identity is readable');
+  const { root, lockDir } = mkRoot();
+  liveLock(lockDir, 'Thu Jan  1 00:00:00 1970');
+  try {
+    const res = runWaiting(root, '5000');
+    assert.doesNotMatch(res.stderr, /queued behind pid/);
+    assert.match(res.stdout, /TOTALS: [1-9]\d* pass, 0 fail, [1-9]\d* tests/);
+    assert.strictEqual(res.status, 0);
+    assert.ok(!fs.existsSync(lockDir), 'the run released the lock it reclaimed');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('lock: a live pid whose recorded identity matches is waited on until the budget runs out', () => {
+  const { processIdentity } = require('../headless-lock.js');
+  const identity = processIdentity(process.pid);
+  assert.ok(identity, 'ENTER: this process\'s identity is readable');
+  const { root, lockDir } = mkRoot();
+  liveLock(lockDir, identity);
+  try {
+    const res = runWaiting(root, '1000');
+    assert.doesNotMatch(res.stdout, /TOTALS:/);
+    assert.match(res.stderr, new RegExp(`another suite run is already going \\(pid ${process.pid}`));
+    assert.notStrictEqual(res.status, 0);
+    assert.strictEqual(fs.readFileSync(path.join(lockDir, 'identity'), 'utf8'), identity);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('lock: a live pid with no identity file is waited on until the budget runs out', () => {
+  const { root, lockDir } = mkRoot();
+  liveLock(lockDir);
+  try {
+    const res = runWaiting(root, '1000');
+    assert.doesNotMatch(res.stdout, /TOTALS:/);
+    assert.match(res.stderr, new RegExp(`another suite run is already going \\(pid ${process.pid}`));
+    assert.notStrictEqual(res.status, 0);
+    assert.deepStrictEqual(fs.readdirSync(lockDir), ['pid']);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('lock: a fresh lock holds pid, tree and identity, and pid still parses the way an older runner reads it', () => {
+  const seen = 'seen.json';
+  const { root } = mkRoot("const fs = require('fs'); const path = require('path');"
+    + " require('node:test').test('stub', () => { const dir = '.test-digest.lock';"
+    + ` fs.writeFileSync('${seen}', JSON.stringify({ files: fs.readdirSync(dir).sort(),`
+    + " pid: Number(fs.readFileSync(path.join(dir, 'pid'), 'utf8').trim()) || null,"
+    + " identity: fs.readFileSync(path.join(dir, 'identity'), 'utf8') })); });\n");
+  try {
+    const res = runSync(root);
+    assert.match(res.stdout, /TOTALS: [1-9]\d* pass, 0 fail, [1-9]\d* tests/);
+    const got = JSON.parse(fs.readFileSync(path.join(root, seen), 'utf8'));
+    assert.deepStrictEqual(got.files, ['identity', 'pid', 'tree']);
+    assert.ok(got.pid > 0, `ENTER: the pid file parsed to a pid; got ${got.pid}`);
+    assert.notStrictEqual(got.pid, process.pid);
+    assert.ok(got.identity.length > 0);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('processIdentity: the runner\'s copy returns what headless-lock.js returns for the same inputs', () => {
+  const copy = require('../scripts/run-tests.js').processIdentity;
+  const ref = require('../headless-lock.js').processIdentity;
+  const stat = '4242 (node (x) y) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 987654 20 21';
+  const files = { '/proc/sys/kernel/random/boot_id': 'b00t-id\n', '/proc/4242/stat': stat };
+  const readFile = (p) => { if (p in files) return files[p]; throw new Error(`ENOENT ${p}`); };
+  const cases = [
+    [4242, { platform: 'linux', readFile }, 'b00t-id:987654'],
+    [4243, { platform: 'linux', readFile }, null],
+    [4242, { platform: 'linux', readFile: (p) => (p.endsWith('boot_id') ? '  \n' : stat) }, null],
+    [4242, { platform: 'linux', readFile: () => '4242 no close paren' }, null],
+    [4242, { platform: 'darwin', run: () => 'Thu Dec  3 10:00:00 2026\n' }, 'Thu Dec  3 10:00:00 2026'],
+    [4242, { platform: 'darwin', run: () => '' }, null],
+    [4242, { platform: 'darwin', run: () => { throw new Error('ps failed'); } }, null],
+  ];
+  for (const [pid, deps, want] of cases) {
+    assert.strictEqual(ref(pid, deps), want, `reference for ${deps.platform} ${pid}`);
+    assert.strictEqual(copy(pid, deps), want, `copy for ${deps.platform} ${pid}`);
+  }
+  const argsSeen = [];
+  const spy = (tag) => (args) => { argsSeen.push([tag, args]); return 'x'; };
+  ref(77, { platform: 'darwin', run: spy('ref') });
+  copy(77, { platform: 'darwin', run: spy('copy') });
+  assert.deepStrictEqual(argsSeen, [['ref', ['-o', 'lstart=', '-p', '77']], ['copy', ['-o', 'lstart=', '-p', '77']]]);
+  assert.strictEqual(copy(process.pid), ref(process.pid));
+});

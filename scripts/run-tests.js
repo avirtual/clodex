@@ -21,7 +21,7 @@
 // produced no summary, or a throw inside the escape analysis all exit non-zero
 // with the reason on stderr.
 
-const { spawnSync } = require('child_process');
+const { spawnSync, execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -30,9 +30,47 @@ const { parseEscapes, formatEscapes } = require('./test-escapes.js');
 const ROOT = path.join(__dirname, '..');
 const LEDGER_FILES_MAX = 20;
 const LEDGER_PATH_MAX = 300;
+const IDENTITY_PS_TIMEOUT_MS = 2000;
+const BOOT_ID_FILE = '/proc/sys/kernel/random/boot_id';
+
+function parseStatStartTime(line) {
+  const s = String(line || '');
+  const close = s.lastIndexOf(')');
+  if (close < 0) return null;
+  const fields = s.slice(close + 1).trim().split(/\s+/);
+  const start = fields[19];
+  return start && /^\d+$/.test(start) ? start : null;
+}
+
+function runPs(args) {
+  return execFileSync('ps', args, {
+    encoding: 'utf8',
+    timeout: IDENTITY_PS_TIMEOUT_MS,
+    stdio: ['ignore', 'pipe', 'ignore'],
+    env: { ...process.env, LC_ALL: 'C' },
+  });
+}
+
+function nonEmpty(s) {
+  const t = String(s == null ? '' : s).trim();
+  return t || null;
+}
+
+function processIdentity(pid, { platform = process.platform, readFile = (p) => fs.readFileSync(p, 'utf8'), run = runPs } = {}) {
+  try {
+    if (platform === 'linux') {
+      const boot = nonEmpty(readFile(BOOT_ID_FILE));
+      const start = parseStatStartTime(readFile(`/proc/${pid}/stat`));
+      return boot && start ? `${boot}:${start}` : null;
+    }
+    return nonEmpty(run(['-o', 'lstart=', '-p', String(pid)]));
+  } catch {
+    return null;
+  }
+}
 
 if (require.main !== module) {
-  module.exports = { parseJunit, durationRows, renderDurations, ledgerFiles, ledgerEnvDropped, LEDGER_FILES_MAX, LEDGER_PATH_MAX };
+  module.exports = { parseJunit, durationRows, renderDurations, ledgerFiles, ledgerEnvDropped, LEDGER_FILES_MAX, LEDGER_PATH_MAX, processIdentity };
   return;
 }
 
@@ -228,7 +266,12 @@ function readLockHolder(dir) {
   let holder = null;
   try { holder = Number(fs.readFileSync(path.join(dir, 'pid'), 'utf8').trim()) || null; } catch {}
   if (!(holder > 0)) return { holder: null, alive: false };
-  try { process.kill(holder, 0); return { holder, alive: true }; } catch { return { holder, alive: false }; }
+  try { process.kill(holder, 0); } catch { return { holder, alive: false }; }
+  let recorded = null;
+  try { recorded = fs.readFileSync(path.join(dir, 'identity'), 'utf8').trim() || null; } catch {}
+  if (!recorded) return { holder, alive: true };
+  const current = processIdentity(holder);
+  return { holder, alive: !current || current === recorded };
 }
 
 const MERGE_MARKER = path.join(path.dirname(LOCK), '.test-digest.merge-waiting');
@@ -287,6 +330,7 @@ function acquireLock() {
   let reclaims = 0;
   const startedAt = Date.now();
   let queued = false;
+  const ownIdentity = processIdentity(process.pid);
   for (;;) {
     if (mergeYield(yieldState)) continue;
     const tmp = `${LOCK}.tmp-${process.pid}`;
@@ -295,6 +339,7 @@ function acquireLock() {
       fs.mkdirSync(tmp);
       fs.writeFileSync(path.join(tmp, 'pid'), String(process.pid));
       fs.writeFileSync(path.join(tmp, 'tree'), ROOT);
+      if (ownIdentity) fs.writeFileSync(path.join(tmp, 'identity'), ownIdentity);
     } catch (e) {
       try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
       die(`could not take the suite lock: ${e.message}`);
