@@ -1726,7 +1726,7 @@ function createSessionManager(deps) {
 
     async create(name, type, cwd, extraArgs = [], resumeId = null, workspaceId = DEFAULT_WORKSPACE_ID, systemPromptBody = null, fork = false, proxy = null, agents = [], denyBuiltins = [], disabledTools = [], disabledSkills = [], injectSkills = [], systemPromptFile = null, appendPromptFiles = [], execCommands = [], intents = null, sessionEnv = null, mint = false, noWire = false, plugins = null, shellDeny = null, fixFor = null, io = 'pty', effort = null, protectCredentials = null, mcpServers = [], seatClass = null) {
       if (this.sessions.has(name) || this._creating.has(name)) {
-        throw new Error(`Session "${name}" already exists`);
+        throw Object.assign(new Error(`Session "${name}" already exists`), { code: 'ESESSIONEXISTS' });
       }
       if (isReservedSeatName(name) && !(isCliConfigSeatName(name) && getPersistence().get(name))) throw new Error(reservedSeatError(name));
       if (isReservedSenderName(name) && !getPersistence().get(name)) throw new Error(reservedSenderError(name));

@@ -421,7 +421,7 @@ function racingManager() {
     _creating: new Set(),
     async create(name) {
       created.push(name);
-      if (manager.sessions.has(name) || manager._creating.has(name)) throw new Error(`Session "${name}" already exists`);
+      if (manager.sessions.has(name) || manager._creating.has(name)) throw Object.assign(new Error(`Session "${name}" already exists`), { code: 'ESESSIONEXISTS' });
       manager.sessions.set(name, { backend: 'claude-code' });
     },
     resumeCwdOf: (e) => e.cwd,
@@ -489,6 +489,48 @@ test('a create() that throws already-exists while another path is still creating
   assert.deepStrictEqual(sleeps, [50], 'the loop waited for the other creation to land');
   assert.deepStrictEqual(out, [startedElsewhereRow]);
   assert.deepStrictEqual(log.lines, startedElsewhereLog);
+  assert.deepStrictEqual(persistence.calls, [['listForWorkspace', 'ws1']]);
+});
+
+test('a name another path is still creating when the resume bake ends is waited on before create() and reported running', async () => {
+  const { manager, created } = racingManager();
+  const log = recordingLog();
+  const sleeps = [];
+  const sleepFn = async (ms) => {
+    sleeps.push(ms);
+    manager._creating.delete('hand-r2');
+    manager.sessions.set('hand-r2', { backend: 'claude-code', pendingOutput: 'early-output', activityState: 'thinking' });
+  };
+  const persistence = fakePersistence([{ name: 'hand-r2', type: 'claude', cwd: '/w/h', sessionId: 'sid-h' }]);
+  const out = await restoreSessionsForWorkspace({
+    workspaceId: 'ws1', persistence, manager, ...noopDeps, log, sleepFn,
+    maybeCompactBeforeResume: async () => { manager._creating.add('hand-r2'); },
+  });
+  assert.deepStrictEqual(created, []);
+  assert.deepStrictEqual(sleeps, [50]);
+  assert.deepStrictEqual(out, [startedElsewhereRow]);
+  assert.deepStrictEqual(log.lines, startedElsewhereLog);
+  assert.deepStrictEqual(persistence.calls, [['listForWorkspace', 'ws1']]);
+});
+
+test('our own create() that throws after the seat went live reports it running and warns with the error, not as another path', async () => {
+  const { manager, created } = racingManager();
+  const log = recordingLog();
+  const realCreate = manager.create;
+  manager.create = async (name, ...rest) => {
+    await realCreate(name, ...rest);
+    Object.assign(manager.sessions.get(name), { pendingOutput: 'early-output', activityState: 'thinking' });
+    throw new Error('intent socket bind failed');
+  };
+  const persistence = fakePersistence([{ name: 'hand-r2', type: 'claude', cwd: '/w/h', sessionId: 'sid-h' }]);
+  const out = await restoreSessionsForWorkspace({
+    workspaceId: 'ws1', persistence, manager, ...noopDeps, log,
+    sleepFn: async () => { throw new Error('no wait expected'); },
+  });
+  assert.deepStrictEqual(created, ['hand-r2'], 'ENTER: our create ran and seated the session');
+  assert.deepStrictEqual(out, [startedElsewhereRow]);
+  assert.deepStrictEqual(log.lines, [['warn', 'session',
+    'restore hand-r2: create() threw after the seat went live (intent socket bind failed) — reported as running']]);
   assert.deepStrictEqual(persistence.calls, [['listForWorkspace', 'ws1']]);
 });
 

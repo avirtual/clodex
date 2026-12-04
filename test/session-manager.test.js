@@ -191,7 +191,7 @@ test('_emitActivity: a timer-inferred transition stamps the last wire event, not
 test('create: rejects a duplicate session name before any spawn', async () => {
   const m = mk();
   m.sessions.set('dup', { name: 'dup' });
-  await assert.rejects(() => m.create('dup', 'claude', '/tmp'), /already exists/);
+  await assert.rejects(() => m.create('dup', 'claude', '/tmp'), { code: 'ESESSIONEXISTS', message: 'Session "dup" already exists' });
 });
 
 // create()'s own guard is live-only ON PURPOSE (Task 15): the resume paths
@@ -17501,7 +17501,7 @@ test('plugin verb: live on the BASH PTY feed too — but with no body (documente
 // wrapped class goes only to create(); the returned `Transport` stays the real
 // one, so tests keep building genuine victim servers with it.
 function mkAgentCreateProbe(opts = {}) {
-  const REGISTRY_DIR = mkTmpRoot('t57-');
+  const REGISTRY_DIR = opts.registryDir || mkTmpRoot('t57-');
   const { isAlive, registry, Transport } = require('../agent-transport')
     .createAgentTransport({ REGISTRY_DIR, MAX_MSG: 65536 });
   // The REAL delivery (t747), on this probe's temp root: the codex arm calls it
@@ -17782,22 +17782,21 @@ test('create: a second concurrent create for the same name refuses instead of st
   // would leave a real server listening and the file would fail by HANGING
   // instead of by message. Closing these explicitly keeps the revert diagnosable.
   const bound = [];
-  const probe = mkAgentCreateProbe({
-    wrapTransport: (Real) => class extends Real {
-      async start() {
-        const first = ++binds === 1;
-        await super.start();              // a REAL bind either way
-        bound.push(this);
-        if (first) await parked;
-      }
-      // The ENTER instrumentation: what the probe actually told the decision.
-      static async isSocketLive(p) {
-        const v = await Real.isSocketLive(p);
-        verdicts.push(v);
-        return v;
-      }
-    },
-  });
+  const wrapTransport = (Real) => class extends Real {
+    async start() {
+      const first = ++binds === 1;
+      await super.start();              // a REAL bind either way
+      bound.push(this);
+      if (first) await parked;
+    }
+    // The ENTER instrumentation: what the probe actually told the decision.
+    static async isSocketLive(p) {
+      const v = await Real.isSocketLive(p);
+      verdicts.push(v);
+      return v;
+    }
+  };
+  const probe = mkAgentCreateProbe({ wrapTransport });
   const { m, REGISTRY_DIR, Transport, agentCreate, closeAll } = probe;
 
   const got = [];
@@ -17808,8 +17807,9 @@ test('create: a second concurrent create for the same name refuses instead of st
   try {
     assert.strictEqual(m._creating.has('dup'), true, 'ENTER: the first create holds the name while parked in start()');
     await assert.rejects(() => agentCreate('dup'), /Session "dup" already exists/);
-    m._creating.delete('dup');
-    await assert.rejects(() => agentCreate('dup'), /already running elsewhere/,
+    const other = mkAgentCreateProbe({ registryDir: REGISTRY_DIR, wrapTransport });
+    assert.strictEqual(other.m._creating.has('dup') || other.m.sessions.has('dup'), false, 'ENTER: the second manager holds no claim on the name');
+    await assert.rejects(() => other.agentCreate('dup'), /already running elsewhere/,
       'a name this process is already bound to must be refused, not force-cleaned — the own-pid clause is for a DEAD engine, and this engine is alive and listening');
     assert.strictEqual(verdicts[verdicts.length - 1], true,
       'the second create must have reached the decision with a PROVEN-live verdict — if the probe said anything else this test is not exercising the veto');
@@ -20374,6 +20374,46 @@ test('task assign: a seat that spawned then failed onto a REUSED tree takes the 
   });
   assert.deepStrictEqual(naming, ['team-builder-1'],
     'and it is the ONLY record naming it — a second row lets Delete Session… remove the tree under the live seat');
+  fsReal.rmSync(root, { recursive: true, force: true });
+});
+
+async function refusedTicketSpawn({ inFlight }) {
+  const { root, repo } = mkGitRepo();
+  const realGw = require('../git-worktree');
+  const treeRemovals = [];
+  const f = mkTicketWt(repo, {}, {
+    gitWorktree: { ...realGw, removeWorktree: (p) => { treeRemovals.push(p); return realGw.removeWorktree(p); } },
+  });
+  const replies = [];
+  f.m._injectText = (t, msg) => { replies.push(msg); return { queued: true }; };
+  f.m.create = async (name) => {
+    if (inFlight) f.m._creating.add(name);
+    throw Object.assign(new Error(`Session "${name}" already exists`), { code: 'ESESSIONEXISTS' });
+  };
+  f.seat('lead');
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'add', who: 'hand', id: null, body: 'job one' });
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'start', who: null, id: 't1', body: '' });
+  await until(() => replies.some((r) => /failed to spawn/.test(r)));
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  assert.ok(replies.some((r) => r.includes('seat team-hand-1 failed to spawn (Session "team-hand-1" already exists)')),
+    `ENTER: the create really rejected: ${replies.join(' | ')}`);
+  assert.strictEqual(f.m.sessions.has('team-hand-1'), false, 'ENTER: the seat is not in sessions');
+  return { f, root, treeRemovals, recordRemovals: f.removed.filter((n) => n === 'team-hand-1') };
+}
+
+test('task start: a refused create of a seat still being created keeps its record and its tree', async () => {
+  const { f, root, treeRemovals, recordRemovals } = await refusedTicketSpawn({ inFlight: true });
+  assert.strictEqual(treeRemovals.length, 0);
+  assert.strictEqual(recordRemovals.length, 0);
+  assert.strictEqual(f.one('t1').assignee, 'team-hand-1');
+  fsReal.rmSync(root, { recursive: true, force: true });
+});
+
+test('task start: a refused create of a seat neither live nor being created is cleaned up', async () => {
+  const { f, root, treeRemovals, recordRemovals } = await refusedTicketSpawn({ inFlight: false });
+  assert.strictEqual(treeRemovals.length, 1);
+  assert.strictEqual(recordRemovals.length, 1);
+  assert.strictEqual(f.one('t1').assignee, 'hand');
   fsReal.rmSync(root, { recursive: true, force: true });
 });
 
