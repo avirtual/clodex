@@ -260,11 +260,6 @@ test('sshTunnelArgv is the supervised forward, keepalive included', () => {
   ]);
 });
 
-// WINDOW: the keepalive specifically, as its own statement. The deepStrictEqual
-// above would fail for any reason at all; this one fails for exactly one, and it
-// is the property drift D4 found missing from cli/src/transport.js's sshArgv —
-// the only ssh invocation in the repo without it. Stated here so that if the two
-// are ever unified, the direction of the merge is visible in a test name.
 test('the supervised forward probes a dead far end (the keepalive drift D4 names)', () => {
   const argv = sshTunnelArgv('h', 1, 2);
   assert.ok(argv.includes('ServerAliveInterval=15'), 'a silent far end is detected, not believed');

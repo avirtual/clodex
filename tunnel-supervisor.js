@@ -98,6 +98,9 @@ class SupervisedTunnel {
     this._stopped = false;
     this._announced = false;         // readiness: the one-shot has gone out
     this._deadline = 0;              // give-up wall-clock; 0 = never
+    this._failures = 0;
+    this._quiet = false;
+    this._unlogged = 0;
     // One record per LIVE readiness loop. `_spawnOn` starts one per CHILD and a
     // probe can outlive its child, so two loops can be alive at once: any
     // per-instance wake/timer slot would let the newer loop take the older's,
@@ -188,6 +191,32 @@ class SupervisedTunnel {
     try { this._logFn(`tunnel ${this.id}: ${line}`); } catch {}
   }
 
+  _logAttempt(line) {
+    if (this._quiet) { this._unlogged += 1; return; }
+    this._log(line);
+  }
+
+  _logFailure(what, delay) {
+    if (delay == null) return;
+    this._failures += 1;
+    if (this._quiet) return;
+    if (delay === this._backoffMaxMs && this._failures > 1) {
+      this._quiet = true;
+      this._unlogged = 0;
+      this._log(`${what}; keeps failing, retried every ${delay}ms`);
+      return;
+    }
+    this._log(`${what}; retry in ${delay}ms`);
+  }
+
+  _recovered() {
+    this._failures = 0;
+    if (!this._quiet) return;
+    this._quiet = false;
+    this._log(`recovered; ${this._unlogged} attempts not logged`);
+    this._unlogged = 0;
+  }
+
   // State transitions only — it returns early when the state is unchanged, which
   // is why the firstUp emit cannot ride it (by the time a probe succeeds the
   // state is already 'up') and builds its own payload instead.
@@ -208,7 +237,13 @@ class SupervisedTunnel {
       // today — start() runs once and the backoff timer only exists when there
       // is no child — but the window is real and free to close.
       if (this._stopped || this._child) return;
-      if (!port) { this.lastError = 'no free local port'; return this._scheduleRestart(); }
+      if (!port) {
+        this.lastError = 'no free local port';
+        if (this._quiet) this._unlogged += 1;
+        const delay = this._scheduleRestart();
+        this._logFailure('no free local port', delay);
+        return delay;
+      }
       this.localPort = port;
       this._spawnOn(port);
     });
@@ -218,7 +253,7 @@ class SupervisedTunnel {
     if (this._stopped || this._child) return;
     let dial;
     let cmdName = this.cloud ? this.cloud.kind : 'ssh';
-    this._log(`spawn ${cmdName} on local port ${port}`);
+    this._logAttempt(`spawn ${cmdName} on local port ${port}`);
     try {
       const argv = this.argv(port);
       cmdName = argv[0];
@@ -248,7 +283,9 @@ class SupervisedTunnel {
       this.lastError = f.diagnosis || f.message;
       this._child = null;
       this._releasePort();
-      this._scheduleRestart();
+      const delay = this._scheduleRestart();
+      const why = String((e && (e.code || e.message)) || 'unknown error').slice(0, 200);
+      this._logFailure(`${cmdName} on local port ${port} failed to start (${why})`, delay);
     });
     child.on('exit', (code, signal) => {
       if (!mine()) return;
@@ -264,11 +301,10 @@ class SupervisedTunnel {
       if (Date.now() - bornAt > this._stableMs) {
         this._backoff = this._backoffMinMs;
         this._deadline = 0;
+        this._recovered();
       }
       const delay = this._scheduleRestart();
-      if (delay != null) {
-        this._log(`${cmdName} on local port ${port} exited (code ${code}, signal ${signal || null}); retry in ${delay}ms`);
-      }
+      this._logFailure(`${cmdName} on local port ${port} exited (code ${code}, signal ${signal || null})`, delay);
     });
     this._setState('up');
     if (this._readiness && !this._announced) {
@@ -304,6 +340,7 @@ class SupervisedTunnel {
     }
     if (!mine()) return;
     this._announced = true;
+    this._recovered();
     try { this._onState(this.id, { ...this.status(), firstUp: true, ready: true }); } catch {}
   }
 
