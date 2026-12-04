@@ -70,7 +70,7 @@ class SupervisedTunnel {
   constructor({
     id, sshHost, remotePort, spawnFn, onState,
     backoffMinMs, backoffMaxMs, stableMs, giveUpMs = null,
-    pinPort = false, readiness = null,
+    pinPort = false, readiness = null, log = null,
     ...opts
   }) {
     this.id = id;
@@ -82,6 +82,7 @@ class SupervisedTunnel {
     this.remotePort = remotePort;
     this._spawn = spawnFn || null;
     this._onState = onState || (() => {});
+    this._logFn = typeof log === 'function' ? log : () => {};
     this._backoffMinMs = backoffMinMs;
     this._backoffMaxMs = backoffMaxMs;
     this._stableMs = stableMs;
@@ -186,6 +187,10 @@ class SupervisedTunnel {
   // State transitions only — it returns early when the state is unchanged, which
   // is why the firstUp emit cannot ride it (by the time a probe succeeds the
   // state is already 'up') and builds its own payload instead.
+  _log(line) {
+    try { this._logFn(`tunnel ${this.id}: ${line}`); } catch {}
+  }
+
   _setState(state) {
     if (this.state === state) return;
     this.state = state;
@@ -213,6 +218,7 @@ class SupervisedTunnel {
     if (this._stopped || this._child) return;
     let dial;
     let cmdName = this.cloud ? this.cloud.kind : 'ssh';
+    this._log(`spawn ${cmdName} on local port ${port}`);
     try {
       const argv = this.argv(port);
       cmdName = argv[0];
@@ -244,7 +250,7 @@ class SupervisedTunnel {
       this._releasePort();
       this._scheduleRestart();
     });
-    child.on('exit', (code) => {
+    child.on('exit', (code, signal) => {
       if (!mine()) return;
       this._child = null;
       this._releasePort();
@@ -259,7 +265,10 @@ class SupervisedTunnel {
         this._backoff = this._backoffMinMs;
         this._deadline = 0;
       }
-      this._scheduleRestart();
+      const delay = this._scheduleRestart();
+      if (delay != null) {
+        this._log(`${cmdName} on local port ${port} exited (code ${code}, signal ${signal || null}); retry in ${delay}ms`);
+      }
     });
     this._setState('up');
     if (this._readiness && !this._announced) {
@@ -300,18 +309,19 @@ class SupervisedTunnel {
 
   _scheduleRestart() {
     this._setState('down');
-    if (this._stopped) return;
+    if (this._stopped) return null;
     if (this._deadline && Date.now() >= this._deadline) {
       this._stopped = true;
       clearTimeout(this._timer);
       this._timer = null;
       this._setState('gave-up');
-      return;
+      return null;
     }
     const delay = this._backoff;
     this._backoff = Math.min(this._backoff * 2, this._backoffMaxMs);
     clearTimeout(this._timer);
     this._timer = setTimeout(() => { this._timer = null; this._spawnTunnel(); }, delay);
+    return delay;
   }
 }
 

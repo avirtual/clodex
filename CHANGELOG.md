@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Peers: after a network loss, a forward to a peer is retried at most 15 s apart (was up to 60 s), and each attempt and each exit is written to the log.
+
 ## 5.229.0 — 2026-12-04
 
 - Test runs: a run that is still waiting for a runner stops when the command that asked for it ends; before, it kept waiting for an unreachable runner for up to its queue limit and held a queued restart meanwhile.

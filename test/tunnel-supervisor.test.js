@@ -361,3 +361,67 @@ test('readiness: null emits no firstUp, ever', async (t) => {
   assert.deepStrictEqual(emits.filter((e) => e.firstUp), [],
     'a wire tunnel announced firstUp — the one-shot a consumer ACTS on, emitted for a consumer that has its own hello loop');
 });
+
+test('backoff: the wire tunnel never waits more than 15000ms between attempts', () => {
+  const tun = new Tunnel({ id: 'p1', sshHost: 'box', spawnFn: () => fakeChild(), onState: () => {} });
+  const delays = [];
+  const realSet = globalThis.setTimeout;
+  globalThis.setTimeout = (_fn, ms) => { delays.push(ms); return null; };
+  try {
+    for (let i = 0; i < 8; i++) tun._scheduleRestart();
+  } finally {
+    globalThis.setTimeout = realSet;
+  }
+  tun.stop();
+  assert.deepStrictEqual(delays, [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000]);
+});
+
+test('log: a spawn attempt logs once with the tunnel id and local port', async (t) => {
+  const { children, spawnFn } = makeSpawnRecorder();
+  const lines = [];
+  const tun = new SupervisedTunnel(peerish({ spawnFn, backoffMinMs: 5_000, backoffMaxMs: 5_000, log: (m) => lines.push(m) }));
+  t.after(() => tun.stop());
+  tun.start();
+  await waitFor(() => children.length === 1, 'the spawn');
+  assert.strictEqual(lines.length, 1);
+  assert.strictEqual(lines[0], `tunnel p1: spawn ssh on local port ${tun.localPort}`);
+});
+
+test('log: an exit that schedules a retry logs its code, signal and delay', async (t) => {
+  const { children, spawnFn } = makeSpawnRecorder();
+  const lines = [];
+  const tun = new SupervisedTunnel(peerish({ spawnFn, backoffMinMs: 5_000, backoffMaxMs: 5_000, log: (m) => lines.push(m) }));
+  t.after(() => tun.stop());
+  tun.start();
+  await waitFor(() => children.length === 1, 'the spawn');
+  const port = tun.localPort;
+  children[0].emit('exit', 255, null);
+  assert.strictEqual(lines[1], `tunnel p1: ssh on local port ${port} exited (code 255, signal null); retry in 5000ms`);
+});
+
+test('log: a supervisor built without log spawns and exits without throwing', async (t) => {
+  const { children, spawnFn } = makeSpawnRecorder();
+  const tun = new SupervisedTunnel(peerish({ spawnFn, backoffMinMs: 5_000, backoffMaxMs: 5_000 }));
+  t.after(() => tun.stop());
+  tun.start();
+  await waitFor(() => children.length === 1, 'the spawn');
+  assert.doesNotThrow(() => children[0].emit('exit', 1, null));
+  assert.strictEqual(tun.state, 'down');
+});
+
+test('log: both managers hand their log to the tunnels they build', async (t) => {
+  const { TunnelManager } = require('../peer-tunnel');
+  const { WebTunnelManager } = require('../web-tunnel');
+  const wire = makeSpawnRecorder();
+  const web = makeSpawnRecorder();
+  const wireLines = [];
+  const webLines = [];
+  const wm = new TunnelManager({ spawnFn: wire.spawnFn, log: (m) => wireLines.push(m) });
+  const vm = new WebTunnelManager({ spawnFn: web.spawnFn, probeFn: async () => true, log: (m) => webLines.push(m) });
+  t.after(() => { wm.stopAll(); vm.stopAll(); });
+  wm.sync([{ id: 'w1', sshHost: 'box' }]);
+  vm.open({ id: 'v1', sshHost: 'box', remotePort: 8080 });
+  await waitFor(() => wire.children.length === 1 && web.children.length === 1, 'both spawns');
+  assert.match(wireLines[0], /^tunnel w1: spawn ssh on local port \d+$/);
+  assert.match(webLines[0], /^tunnel v1: spawn ssh on local port \d+$/);
+});
