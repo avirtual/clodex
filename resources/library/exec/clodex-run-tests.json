@@ -5,7 +5,7 @@
     "${CLODEX_BIN}/clodex-run-tests.js"
   ],
   "cwd": "${TEAM_ROOT}",
-  "description": "scripts/run-tests.js on the TEAM ROOT unless `tree` names a worktree. scope: own = branch tests, full = gate (default). files: just these. shots: dir for png/jpg in $CLODEX_SUITE_SHOTS; needs files.",
+  "description": "run-tests.js on TEAM ROOT unless `tree` names a worktree. scope: own = branch tests + shape checks, no lock; full = gate. files: just these. shots: png/jpg dir; needs files. output: stdout tail file.",
   "timeoutMs": 2160000,
   "maxBytes": 1024,
   "replyStderr": true,
@@ -17,7 +17,8 @@
       "scope": { "type": "string", "enum": ["full", "own"] },
       "local": { "type": "boolean" },
       "files": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "string", "minLength": 1, "maxLength": 300 } },
-      "shots": { "type": "string", "minLength": 1, "maxLength": 1000 }
+      "shots": { "type": "string", "minLength": 1, "maxLength": 1000 },
+      "output": { "type": "string", "minLength": 1, "maxLength": 1000 }
     }
   }
 }
