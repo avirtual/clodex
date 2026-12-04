@@ -192,6 +192,11 @@ async function restoreSessionsForWorkspace({
       });
     } catch (err) {
       const raced = await startedElsewhere(manager, entry.name, sleepFn);
+      if (raced && err.code !== 'ESESSIONEXISTS') {
+        log.warn('session', `restore ${entry.name}: create() threw after the seat went live (${err.message}) — reported as running`);
+        restored.push(liveSnapshotFor({ manager, entry, session: raced, readCtxFor, proxyPoller }));
+        continue;
+      }
       if (raced) {
         reportStartedElsewhere(entry, raced);
         continue;

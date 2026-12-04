@@ -149,7 +149,7 @@ function registerIpcHandlers(deps) {
       liveHas: manager.sessions.has(p.name),
       persistedHas: !!persistence.get(p.name),
     });
-    if (conflict === 'live') throw new Error(`Session "${p.name}" already exists`);
+    if (conflict === 'live') throw Object.assign(new Error(`Session "${p.name}" already exists`), { code: 'ESESSIONEXISTS' });
     if (conflict === 'persisted') {
       throw new Error(`A session named "${p.name}" is archived or saved — unarchive it or pick another name.`);
     }

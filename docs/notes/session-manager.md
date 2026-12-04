@@ -15,8 +15,7 @@ Measured on Claude Code 2.1.323: `--resume <id>` from a new cwd keeps appending 
 ## _renameDirs
 
 One row, `pending/`: the seat kinds moved out to `seat-layout.js` `renameSeat`,
-called just above this loop, and `pending/` is permanently exempt from the seat
-layout (`docs/notes/seat-layout.md`).
+called just above this loop, and `pending/` is permanently exempt from the seat layout (`docs/notes/seat-layout.md`).
 
 `library/exec/<name>.json` was never in it, and is the entry a reader is likeliest
 to add: that dir is the exec COMMAND registry, keyed by command id and shared by
@@ -117,4 +116,5 @@ The DEPLOY OK self-archive sends `session:context-action` `retired` BEFORE `arch
 An evicted victim needs no exclusion set: `archive` sets `s._archived` synchronously before its first await, and `_sleepNow` reaches `archive` without awaiting anything first, so the `s._archived` test already drops the victim before a second `makeAwakeRoom` counts rows.
 
 ## create
+
 Every type's name goes into `_creating` before the first await and leaves it only in the `finally`: a stream resume awaits `reapBeforeResume` before `sessions.set`, and a second `create()` that passed the guard in that window spawned a second process. Restore's `startedElsewhere` waits on the same set.

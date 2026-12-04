@@ -6055,7 +6055,7 @@ function createTicketMethods(deps, shared) {
             ? `ticket ${ticket.id} → ${seat.name} in the shared checkout ${shape.cwd} (no branch, no worktree)${seatWarn}`
             : `ticket ${ticket.id} → ${seat.name} on ${reused ? 'its existing tree, branch' : 'branch'} ${wt.branch}${seatWarn}`);
         } catch (err) {
-          const live = this.sessions.has(seat.name);
+          const live = this.sessions.has(seat.name) || this._creating.has(seat.name);
           if (!live) getPersistence().remove(seat.name);
           // create() can seat the session and then throw before claimTree ran; claim in full, not a bare setWorktree,
           // or the reuse path leaves two records on one tree.
