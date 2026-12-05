@@ -23061,7 +23061,7 @@ test('assistant sleep: a transcript past the string limit briefs from its tail a
   fs.symlinkSync(jsonl, link);
   assert.deepStrictEqual(await h.m.sleep('asst', { reason: 'logout' }), { ok: true, state: 'asleep' });
   assert.strictEqual(fs.readFileSync(briefPathFor(h.root, 'asst'), 'utf8'),
-    '## Before you slept\n\n*Older turns were not read.*\n\n**you:** midfield\n\n**player:** score?\n\n**you:** two nil');
+    '## Before you slept\n\n*Older turns were not read.*\n\n**player:** score?\n\n**you:** two nil');
 });
 
 test('assistant sleep: a mid-turn sleep waits for the result, then stops the seat', async (t) => {
