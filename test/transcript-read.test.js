@@ -293,7 +293,8 @@ test('countTurns: counts the assistant messages jsonlToMessages folds, interim r
     assert.deepStrictEqual(countTurns(p, { cache: new Map() }), { ok: true, turns: 4, lastTurnTs: 't7', skipped: 0 });
     assert.strictEqual(jsonlToMessages(p, Infinity).filter((m) => m.role === 'assistant').length, 4);
     fs.appendFileSync(p, TS(U('q3'), 't9') + '\n');
-    assert.deepStrictEqual(countTurns(p, { cache: new Map() }), { ok: true, turns: 4, lastTurnTs: 't9', skipped: 0 });
+    assert.deepStrictEqual(countTurns(p, { cache: new Map() }), { ok: true, turns: 5, lastTurnTs: 't9', skipped: 0 });
+    assert.strictEqual(jsonlToMessages(p, Infinity).filter((m) => m.role === 'assistant').length, 5);
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
 
