@@ -325,6 +325,10 @@ test('countTurns: a last line still being written is counted again once it is co
     assert.deepStrictEqual(countTurns(p, { cache }), { ok: true, turns: 1, lastTurnTs: null, skipped: 0 });
     fs.appendFileSync(p, '\n' + U('q2') + '\n' + A('a2') + '\n');
     assert.deepStrictEqual(countTurns(p, { cache }), { ok: true, turns: 2, lastTurnTs: null, skipped: 0 });
+    fs.appendFileSync(p, U('q3') + '\n' + A('a3').slice(0, 20));
+    assert.deepStrictEqual(countTurns(p, { cache }), { ok: true, turns: 2, lastTurnTs: null, skipped: 0 });
+    fs.appendFileSync(p, A('a3').slice(20) + '\n');
+    assert.deepStrictEqual(countTurns(p, { cache }), { ok: true, turns: 3, lastTurnTs: null, skipped: 0 });
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
 
