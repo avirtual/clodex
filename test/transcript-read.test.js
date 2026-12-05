@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { recordsIn, openSnapshot } = require('../transcript-read');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { exportMarkdown, tailMessages, jsonlToMarkdown, sliceSince } = require('../transcript');
+const { exportMarkdown, tailMessages, jsonlToMarkdown, sliceSince, countTurns, jsonlToMessages } = require('../transcript');
 
 const U = (t) => JSON.stringify({ type: 'user', message: { content: t } });
 const A = (t) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: t }], stop_reason: 'end_turn' } });
@@ -268,5 +268,88 @@ test('tailMessages: a missing, replaced or truncated file returns its reason', (
     assert.deepStrictEqual(tailMessages(p, { files: replaced }), { ok: false, reason: 'replaced' });
     const truncated = { ...fs, readSync: (fd, buf, off, len, pos) => (pos >= 141 ? 0 : fs.readSync(fd, buf, off, len, pos)) };
     assert.deepStrictEqual(tailMessages(p, { files: truncated, chunk: 47 }), { ok: false, reason: 'truncated' });
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+const TS = (o, ts) => JSON.stringify({ ...JSON.parse(o), timestamp: ts });
+const AT = (t) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: t }], stop_reason: 'tool_use' } });
+
+test('countTurns: a sparse transcript past the string limit counts its turns and the run over the cap as skipped', () => {
+  const dir = tmpDir();
+  const src = sparseTranscript(dir);
+  try {
+    assert.deepStrictEqual(countTurns(src, { cache: new Map() }), { ok: true, turns: 1, lastTurnTs: null, skipped: 1 });
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+test('countTurns: counts the assistant messages jsonlToMessages folds, interim runs and an unfinished turn included', () => {
+  const dir = tmpDir();
+  const p = path.join(dir, 't.jsonl');
+  fs.writeFileSync(p, [
+    TS(A('opening'), 't0'), TS(U('q1'), 't1'), TS(AT('thinking'), 't2'), TS(AT('still'), 't3'), TS(A('final'), 't4'),
+    TS(U('q2'), 't5'), TS(U('q2b'), 't6'), TS(AT('working'), 't7'), TS(AT('more'), 't8'),
+  ].join('\n') + '\n');
+  try {
+    assert.deepStrictEqual(countTurns(p, { cache: new Map() }), { ok: true, turns: 4, lastTurnTs: 't7', skipped: 0 });
+    assert.strictEqual(jsonlToMessages(p, Infinity).filter((m) => m.role === 'assistant').length, 4);
+    fs.appendFileSync(p, TS(U('q3'), 't9') + '\n');
+    assert.deepStrictEqual(countTurns(p, { cache: new Map() }), { ok: true, turns: 5, lastTurnTs: 't9', skipped: 0 });
+    assert.strictEqual(jsonlToMessages(p, Infinity).filter((m) => m.role === 'assistant').length, 5);
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+test('countTurns: an unchanged file is not read again, and an appended one is read from the previous end only', () => {
+  const dir = tmpDir();
+  const p = path.join(dir, 't.jsonl');
+  fs.writeFileSync(p, FOUR);
+  const reads = [];
+  const files = { ...fs, readSync: (fd, buf, off, len, pos) => { reads.push(pos); return fs.readSync(fd, buf, off, len, pos); } };
+  const cache = new Map();
+  try {
+    assert.deepStrictEqual(countTurns(p, { files, cache }), { ok: true, turns: 2, lastTurnTs: null, skipped: 0 });
+    reads.length = 0;
+    assert.deepStrictEqual(countTurns(p, { files, cache }), { ok: true, turns: 2, lastTurnTs: null, skipped: 0 });
+    assert.deepStrictEqual(reads, []);
+    fs.appendFileSync(p, U('q3') + '\n' + A('a3') + '\n');
+    assert.deepStrictEqual(countTurns(p, { files, cache }), { ok: true, turns: 3, lastTurnTs: null, skipped: 0 });
+    assert.strictEqual(Math.min(...reads), 282, reads.join(','));
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+test('countTurns: a last line still being written is counted again once it is complete, not twice', () => {
+  const dir = tmpDir();
+  const p = path.join(dir, 't.jsonl');
+  fs.writeFileSync(p, U('q1') + '\n' + A('a1'));
+  const cache = new Map();
+  try {
+    assert.deepStrictEqual(countTurns(p, { cache }), { ok: true, turns: 1, lastTurnTs: null, skipped: 0 });
+    fs.appendFileSync(p, '\n' + U('q2') + '\n' + A('a2') + '\n');
+    assert.deepStrictEqual(countTurns(p, { cache }), { ok: true, turns: 2, lastTurnTs: null, skipped: 0 });
+    fs.appendFileSync(p, U('q3') + '\n' + A('a3').slice(0, 20));
+    assert.deepStrictEqual(countTurns(p, { cache }), { ok: true, turns: 2, lastTurnTs: null, skipped: 0 });
+    fs.appendFileSync(p, A('a3').slice(20) + '\n');
+    assert.deepStrictEqual(countTurns(p, { cache }), { ok: true, turns: 3, lastTurnTs: null, skipped: 0 });
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+test('countTurns: a record over the cap is skipped and counted, the turns around it are not', () => {
+  const dir = tmpDir();
+  const p = path.join(dir, 't.jsonl');
+  fs.writeFileSync(p, U('q1') + '\n' + A('a1') + '\n' + A('x'.repeat(200)) + '\n' + U('q2') + '\n' + A('a2') + '\n');
+  try {
+    assert.deepStrictEqual(countTurns(p, { cache: new Map(), cap: 100 }), { ok: true, turns: 2, lastTurnTs: null, skipped: 1 });
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+test('countTurns: a missing, replaced or truncated file returns its reason', () => {
+  const dir = tmpDir();
+  const p = path.join(dir, 't.jsonl');
+  try {
+    assert.deepStrictEqual(countTurns(p, { cache: new Map() }), { ok: false, reason: 'missing', code: 'ENOENT' });
+    fs.writeFileSync(p, FOUR);
+    const replaced = { ...fs, statSync: (f, o) => ({ ...fs.statSync(f, o), ino: -1 }) };
+    assert.deepStrictEqual(countTurns(p, { files: replaced, cache: new Map() }), { ok: false, reason: 'replaced' });
+    const truncated = { ...fs, readSync: (fd, buf, off, len, pos) => (pos >= 141 ? 0 : fs.readSync(fd, buf, off, len, pos)) };
+    assert.deepStrictEqual(countTurns(p, { files: truncated, chunk: 47, cache: new Map() }), { ok: false, reason: 'truncated' });
   } finally { fs.rmSync(dir, { recursive: true }); }
 });

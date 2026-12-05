@@ -32,7 +32,7 @@ function wireDoors({ seatIntents = undefined } = {}) {
     OUTBOX_DIR: '/tmp/outbox',
     SELF_LABEL: 'testbox',
     parseCtxFile: () => null,
-    cachedMessages: () => [], jsonlToMessages: () => [],
+    countTurns: () => ({ ok: true, turns: 0, lastTurnTs: null, skipped: 0 }), jsonlToMessages: () => [],
     sliceSince: () => ({ messages: [] }),
     ensureDir: () => {},
     homeRelativize: (x) => x,

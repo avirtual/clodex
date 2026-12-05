@@ -8,7 +8,7 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const {
-  jsonlToMarkdown, extractClaudeBlocks, jsonlToMessages, cachedMessages, sliceSince, extractText,
+  jsonlToMarkdown, extractClaudeBlocks, jsonlToMessages, sliceSince, extractText,
 } = require('../transcript');
 
 function writeJsonl(lines) {
@@ -278,7 +278,7 @@ test('jsonlToMessages: a phone-sent message carries its client and a clean text;
 
 test('jsonlToMessages: the user-text cleaning applies after the branch chain, not inside one branch', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'transcript.js'), 'utf-8');
-  const body = src.slice(src.indexOf('function jsonlToMessages'), src.indexOf('function cachedMessages'));
+  const body = src.slice(src.indexOf('function jsonlToMessages'), src.indexOf('function turnState'));
   assert.strictEqual((body.match(/cleanUserText\(/g) || []).length, 1,
     'one application point, so a user-producing branch added later cannot miss it');
   assert.ok(body.indexOf('cleanUserText(') > body.lastIndexOf('codexResponseMessage(obj)'),
@@ -470,23 +470,6 @@ test('sliceSince: a tail that re-merges mid-turn is re-sent from the turn start,
     assert.strictEqual(page.cursor, 2);
     assert.strictEqual(page.messages[1].text, 'thinking\n\nfinal answer\n\nmore');
     assert.strictEqual(page.messages[1].interim, true);
-  } finally { fs.unlinkSync(p); }
-});
-
-test('cachedMessages: an unchanged file is not re-parsed; a grown file is', () => {
-  const p = writeJsonl(alternatingEntries(3));
-  try {
-    const a = cachedMessages(p);
-    const b = cachedMessages(p);
-    assert.strictEqual(a === b, true);
-
-    fs.appendFileSync(p, JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'later' }] } }) + '\n');
-    const bumped = new Date(Date.now() + 2000);
-    fs.utimesSync(p, bumped, bumped);
-
-    const c = cachedMessages(p);
-    assert.strictEqual(c !== a, true);
-    assert.strictEqual(c.length, a.length + 1);
   } finally { fs.unlinkSync(p); }
 });
 

@@ -32,7 +32,7 @@ function wiredTranscript({ thumbnail, messages }) {
     DEFAULT_WORKSPACE_ID: 'default',
     AGENT_NAME_RE: /^[a-zA-Z0-9._-]{1,64}$/,
     REGISTRY_DIR, OUTBOX_DIR: path.join(tmp, 'outbox'), SELF_LABEL: 'testbox',
-    parseCtxFile: () => null, cachedMessages: () => messages, jsonlToMessages: () => [], sliceSince,
+    parseCtxFile: () => null, countTurns: () => ({ ok: true, turns: 0, lastTurnTs: null, skipped: 0 }), jsonlToMessages: () => [], sliceSince,
     cachedTail: () => ({ ok: true, messages, olderOmitted: false, fileBytes: 0, bytesReturned: 0, skipped: 0 }), tailMeta,
     ensureDir: () => {}, homeRelativize: (x) => x,
     claimOutbox: () => [], listOutboxOrigins: () => [],

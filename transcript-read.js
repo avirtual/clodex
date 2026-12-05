@@ -69,7 +69,7 @@ function openSnapshot(files, file) {
   try {
     const st = files.fstatSync(fd);
     if (!st.isFile()) throw Object.assign(new Error('not a regular file'), { code: 'EISDIR' });
-    return { ok: true, fd, size: st.size, ino: st.ino };
+    return { ok: true, fd, size: st.size, ino: st.ino, mtimeMs: st.mtimeMs };
   } catch (e) {
     try { files.closeSync(fd); } catch {}
     return { ok: false, reason: 'unreadable', code: (e && e.code) || 'EIO' };

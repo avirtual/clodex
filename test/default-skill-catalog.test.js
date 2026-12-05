@@ -149,6 +149,18 @@ test('the seat path keeps the fields its popover renders', () => {
   assert.strictEqual(res.allOff, false, 'an ordinary seat carries no sentinel');
 });
 
+test('a seat transcript past the string limit still yields the roster listed 600 MB before its end', () => {
+  const box = mkBox({ seats: [ROSTER_SEAT] });
+  const real = path.join(box.registryDir, `${ROSTER_SEAT.name}-real.jsonl`);
+  fs.truncateSync(real, 600000000);
+  fs.appendFileSync(real, '\n' + JSON.stringify({ type: 'user', message: 'late noise' }) + '\n');
+  try {
+    const res = box.seat(ROSTER_SEAT.name);
+    assert.deepStrictEqual(res.outOfScope, [{ name: 'fixture-scoped-skill', dir: 'app/' }]);
+    assert.ok(res.names.includes('fixture-only-skill') && res.names.includes('plugin-ns:fixture-two'), res.names.join(','));
+  } finally { fs.truncateSync(real, 0); }
+});
+
 test('t769: a seat carrying the `*` sentinel reports allOff, and never `*` as a skill name', () => {
   // `*` is not a skill. Left in `names` it renders as a checkbox row the operator
   // can tick, and the save would then write it back as an ordinary name — the

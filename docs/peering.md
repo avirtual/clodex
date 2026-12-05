@@ -62,7 +62,9 @@ node's workspaces — `{id, name, open, lastFocusedAt}`, no window geometry),
 tunnel and webTunnel status as the GUI's own list is — the list rows drop the
 per-peer `sessions` array and the single get keeps it), `GET /api/teams` +
 `/api/teams/:name` (this node's teams — the list is `{name}` rows, the single
-get is the manifest plus live `activity`), `GET /api/tickets` +
+get is the manifest plus live `activity`), `GET /api/sessions/:name/describe`
+(docs/sessions.md; its `activity` may carry `turnsPartial`/`turnsSkipped` or
+`turnsError`, which a peer on an earlier release ignores), `GET /api/tickets` +
 `/api/tickets/:id` (every team's board, each row tagged with its `team`;
 `?team=NAME` and `?state=open|done|cancelled|all` narrow it, default `all`, any
 other state is a 400 — a ticket id is unique per team, so a bare id that exists

@@ -204,7 +204,7 @@ function createRemoteWiring(deps) {
   const {
     path, fs, os, log,
     DEFAULT_WORKSPACE_ID, AGENT_NAME_RE, REGISTRY_DIR, MSG_DIR, OUTBOX_DIR, SELF_LABEL,
-    parseCtxFile, cachedMessages, sliceSince, jsonlToMessages, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
+    parseCtxFile, countTurns, sliceSince, jsonlToMessages, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
     claimOutbox, listOutboxOrigins,
     manager, proxyPoller, loadManifest, listTeams, gitWorktree,
     getPeerManager, getTunnelManager, getWebTunnelManager, getSandboxManager,
@@ -267,9 +267,10 @@ function createRemoteWiring(deps) {
     if (!(sess && !sess._dead) && !entry) return { ok: false, error: 'Session not found' };
     let messages = [];
     let transcriptPath = null;
+    let count = null;
     if (live) {
-      try { transcriptPath = fs.realpathSync(pathFor(REGISTRY_DIR, name, 'transcript')); } catch { transcriptPath = null; }
-      if (transcriptPath) { try { messages = cachedMessages(transcriptPath); } catch { messages = []; } }
+      try { transcriptPath = fs.realpathSync(pathFor(REGISTRY_DIR, name, 'transcript')); } catch (e) { count = { ok: false, reason: e && e.code === 'ENOENT' ? 'missing' : 'unreadable' }; }
+      if (transcriptPath) count = countTurns(transcriptPath);
     } else if (entry && entry.class === 'assistant') {
       try { messages = sleeperMessages(entry); } catch { messages = []; }
     }
@@ -281,12 +282,16 @@ function createRemoteWiring(deps) {
       }
       : null;
     const last = messages.length ? messages[messages.length - 1] : null;
+    let turns = { turns: messages.filter((m) => m && m.role === 'assistant').length, lastTurnTs: (last && last.ts) || null };
+    if (count && count.ok) {
+      turns = { turns: count.turns, lastTurnTs: count.lastTurnTs };
+      if (count.skipped) Object.assign(turns, { turnsPartial: true, turnsSkipped: count.skipped });
+    } else if (count) turns.turnsError = count.reason;
     return {
       ok: true,
       capabilities,
       activity: {
-        turns: messages.filter((m) => m && m.role === 'assistant').length,
-        lastTurnTs: (last && last.ts) || null,
+        ...turns,
         pendingMail: countParked(name),
         lastClear: (entry && entry.lastClear) || null,
         transcriptPath,

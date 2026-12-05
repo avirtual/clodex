@@ -44,7 +44,7 @@ function captureDeliverDm(manager) {
     path, fs, os: tmpHomeOs(), log: QUIET,
     DEFAULT_WORKSPACE_ID: 'default', AGENT_NAME_RE: /^[a-zA-Z0-9._-]{1,64}$/,
     REGISTRY_DIR: '/tmp/reg', OUTBOX_DIR: '/tmp/outbox', SELF_LABEL: 'debian',
-    parseCtxFile: () => null, cachedMessages: () => [], jsonlToMessages: () => [], sliceSince: () => ({ messages: [] }),
+    parseCtxFile: () => null, countTurns: () => ({ ok: true, turns: 0, lastTurnTs: null, skipped: 0 }), jsonlToMessages: () => [], sliceSince: () => ({ messages: [] }),
     ensureDir: () => {}, homeRelativize: (x) => x, claimOutbox: () => [], listOutboxOrigins: () => [],
     manager, proxyPoller: { snapshot: () => null },
     loadManifest: () => { throw new Error('no teams here'); },

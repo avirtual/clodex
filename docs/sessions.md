@@ -578,7 +578,12 @@ remote-wiring.js, `clodexctl describe session X`) is the one assembled view of a
 seat: the row, the `/args` projection plus exec grant names (`null` when the
 seat has no persisted args), and activity — assistant turns and last-message ts
 from the same transcript source `getTranscript` reads, and the parked-delivery
-count under `pending/<name>`.
+count under `pending/<name>`. A live seat's turns are counted by streaming its
+whole transcript (`countTurns` in transcript.js, cached per file and resumed
+from the previous end when it grows): a record over the per-record cap adds
+`turnsPartial: true` and `turnsSkipped: <n>`, and a transcript that cannot be
+read answers `turns: 0` with `turnsError: 'missing' | 'replaced' | 'truncated'
+| 'unreadable'`. A peer on an earlier release ignores both fields.
 
 ## 3a. Probes (scratch clones)
 

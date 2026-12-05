@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { once } = require('events');
-const { RECORD_CAP_BYTES, CHUNK_BYTES, recordsIn, alignedStart, openSnapshot, replacedSince } = require('./transcript-read');
+const { RECORD_CAP_BYTES, CHUNK_BYTES, readAt, recordsIn, alignedStart, openSnapshot, replacedSince } = require('./transcript-read');
 const {
   sniffReader, promptContent, extractText, isTurnEndEntry, isInterruptEntry, isCodexReply,
 } = require('./transcript-readers');
@@ -300,14 +300,64 @@ function tailMeta(tail) {
   return { olderOmitted: tail.olderOmitted, fileBytes: tail.fileBytes, bytesReturned: tail.bytesReturned, skipped: tail.skipped };
 }
 
-let messageCache = null;
-function cachedMessages(jsonlPath) {
-  const st = fs.statSync(jsonlPath);
-  const key = `${jsonlPath}\0${st.size}\0${st.mtimeMs}`;
-  if (messageCache && messageCache.key === key) return messageCache.messages;
-  const messages = jsonlToMessages(jsonlPath, Infinity);
-  messageCache = { key, messages };
-  return messages;
+function turnState() {
+  return { done: 0, n: 0, firstTs: null, lastTs: null, ended: false, userTs: null, role: null, skipped: 0 };
+}
+
+function stepTurns(st, row) {
+  if (row.role === 'user') {
+    if (st.n) { st.done += st.n > 1 ? 2 : 1; st.n = 0; }
+    if (st.role !== 'user') st.userTs = row.ts;
+    st.role = 'user';
+  } else if (row.role === 'assistant') {
+    if (!st.n++) st.firstTs = row.ts;
+    st.lastTs = row.ts;
+    st.ended = !!row.turnEnd;
+    st.role = 'assistant';
+  } else if (row.turnEnd && st.n) st.ended = true;
+}
+
+function turnsOf(st) {
+  const open = st.n ? (st.ended && st.n > 1 ? 2 : 1) : 0;
+  const ts = st.role === 'user' ? st.userTs : st.role === 'assistant' ? (st.ended ? st.lastTs : st.firstTs) : null;
+  return { turns: st.done + open, lastTurnTs: ts || null, skipped: st.skipped };
+}
+
+const TURN_CACHE_MAX = 64;
+const turnCache = new Map();
+
+function countTurns(jsonlPath, { files = fs, cap = RECORD_CAP_BYTES, chunk = CHUNK_BYTES, cache = turnCache } = {}) {
+  const snap = openSnapshot(files, jsonlPath);
+  if (!snap.ok) return snap;
+  try {
+    const prev = cache.get(jsonlPath);
+    const same = prev && prev.ino === snap.ino;
+    if (same && prev.size === snap.size && prev.mtimeMs === snap.mtimeMs) return prev.result;
+    const resume = same && prev.size < snap.size ? prev : null;
+    const st = resume ? { ...resume.state } : turnState();
+    let before = st;
+    let lastAt = -1;
+    for (const r of recordsIn({ files, fd: snap.fd, start: resume ? resume.offset : 0, end: snap.size, cap, chunk })) {
+      if (r.kind === 'truncated') return { ok: false, reason: 'truncated' };
+      before = { ...st };
+      lastAt = r.offset;
+      if (r.kind === 'skipped') { st.skipped++; continue; }
+      const rows = [];
+      rowsOf(r.text, null, rows);
+      for (const row of rows) stepTurns(st, row);
+    }
+    if (replacedSince(files, jsonlPath, snap)) return { ok: false, reason: 'replaced' };
+    const result = { ok: true, ...turnsOf(st) };
+    const open = lastAt >= 0 && readAt(files, snap.fd, snap.size - 1, 1)[0] !== 10;
+    cache.delete(jsonlPath);
+    cache.set(jsonlPath, { ino: snap.ino, size: snap.size, mtimeMs: snap.mtimeMs, result, offset: open ? lastAt : snap.size, state: open ? before : st });
+    while (cache.size > TURN_CACHE_MAX) cache.delete(cache.keys().next().value);
+    return result;
+  } catch (e) {
+    return failed('unreadable', e);
+  } finally {
+    try { files.closeSync(snap.fd); } catch {}
+  }
 }
 
 function turnStart(all) {
@@ -330,4 +380,4 @@ function sliceSince(all, since, limit, after = null) {
   return { messages: page, cursor, complete: true };
 }
 
-module.exports = { FETCH_TAIL_BYTES, jsonlToMarkdown, exportMarkdown, extractClaudeBlocks, jsonlToMessages, tailMessages, cachedTail, tailMeta, cachedMessages, sliceSince, extractText, isTurnEndEntry, isInterruptEntry, isCodexReply };
+module.exports = { FETCH_TAIL_BYTES, jsonlToMarkdown, exportMarkdown, extractClaudeBlocks, jsonlToMessages, tailMessages, cachedTail, tailMeta, countTurns, sliceSince, extractText, isTurnEndEntry, isInterruptEntry, isCodexReply };
