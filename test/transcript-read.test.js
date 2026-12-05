@@ -324,7 +324,7 @@ test('countTurns: a file rewritten in place to longer, different content is coun
   try {
     const ino = fs.statSync(p).ino;
     assert.deepStrictEqual(countTurns(p, { cache }), { ok: true, turns: 2, lastTurnTs: null, skipped: 0 });
-    fs.writeFileSync(p, [U('a much longer opening question than before'), A('r1'), U('q2'), AT('r2'), A('r2b'), U('q3'), A('r3')].join('\n') + '\n');
+    fs.writeFileSync(p, [U('a much longer opening question '.repeat(10)), A('r1'), U('q2'), AT('r2'), A('r2b'), U('q3'), A('r3')].join('\n') + '\n');
     assert.strictEqual(fs.statSync(p).ino, ino);
     assert.deepStrictEqual(countTurns(p, { cache }), { ok: true, turns: 4, lastTurnTs: null, skipped: 0 });
   } finally { fs.rmSync(dir, { recursive: true }); }
