@@ -813,3 +813,77 @@ test('start: an ADOPTED external proxy is never restarted for the strip', async 
   assert.strictEqual(res.adopted, true);
   assert.deepStrictEqual(restarts, [], 'an external proxy was restarted');
 });
+
+function exitingStub(code) {
+  const dir = mkTmpRoot('ws-logstub-');
+  const stub = path.join(dir, 'fake-python');
+  fs.writeFileSync(stub, `#!/bin/sh\nexit ${code}\n`);
+  fs.chmodSync(stub, 0o755);
+  return { dir, stub };
+}
+
+test('log tail: a log past the string limit still yields its last three lines in the exit error', async () => {
+  const { sup } = makeSup(ROUTED);
+  const { dir, stub } = exitingStub(3);
+  sup._spawn(stub, dir, 47998);
+  const child = sup.child;
+  const logFile = sup._logFile();
+  try {
+    fs.truncateSync(logFile, 600000000);
+    fs.appendFileSync(logFile, '\nalpha line\nbeta line\ngamma line\n');
+    await new Promise((resolve) => child.on('exit', resolve));
+    assert.strictEqual(sup.lastError, 'wirescope exited (code 3): alpha line beta line gamma line');
+  } finally {
+    try { fs.unlinkSync(logFile); } catch {}
+  }
+});
+
+test('log rotate: a log over the cap is renamed to .1 at spawn, replacing the old .1, and a fresh log opened', async (t) => {
+  const { sup } = makeSup(ROUTED);
+  const logFile = sup._logFile();
+  fs.mkdirSync(path.dirname(logFile), { recursive: true });
+  fs.writeFileSync(`${logFile}.1`, 'old rotation\n');
+  fs.writeFileSync(logFile, ''); fs.truncateSync(logFile, 16777217);
+  const rename = t.mock.method(fs, 'renameSync');
+  const { dir, stub } = exitingStub(0);
+  sup._spawn(stub, dir, 47997);
+  const child = sup.child;
+  await new Promise((resolve) => child.on('exit', resolve));
+  try {
+    assert.deepStrictEqual(rename.mock.calls.map((c) => c.arguments), [[logFile, `${logFile}.1`]]);
+    assert.strictEqual(fs.statSync(`${logFile}.1`).size, 16777217);
+    assert.strictEqual(fs.statSync(logFile).size, 0);
+  } finally {
+    try { fs.unlinkSync(`${logFile}.1`); } catch {}
+  }
+});
+
+test('log rotate: a log under the cap is appended to, not rotated', async (t) => {
+  const { sup } = makeSup(ROUTED);
+  const logFile = sup._logFile();
+  fs.mkdirSync(path.dirname(logFile), { recursive: true });
+  fs.writeFileSync(logFile, 'kept line\n');
+  const rename = t.mock.method(fs, 'renameSync');
+  const { dir, stub } = exitingStub(0);
+  sup._spawn(stub, dir, 47996);
+  await new Promise((resolve) => sup.child.on('exit', resolve));
+  assert.strictEqual(rename.mock.calls.length, 0);
+  assert.strictEqual(fs.readFileSync(logFile, 'utf8'), 'kept line\n');
+  assert.ok(!fs.existsSync(`${logFile}.1`));
+});
+
+test('log rotate: a failed rename is logged once and the proxy still spawns on the old log', async (t) => {
+  const { sup, logs } = makeSup(ROUTED);
+  const logFile = sup._logFile();
+  fs.mkdirSync(path.dirname(logFile), { recursive: true });
+  fs.writeFileSync(logFile, ''); fs.truncateSync(logFile, 16777217);
+  t.mock.method(fs, 'renameSync', () => { throw new Error('EBUSY: refused'); });
+  const { dir, stub } = exitingStub(0);
+  sup._spawn(stub, dir, 47995);
+  const child = sup.child;
+  assert.ok(child && child.pid > 0, 'the proxy was not spawned');
+  await new Promise((resolve) => child.on('exit', resolve));
+  assert.deepStrictEqual(logs, [`could not rotate ${logFile}: EBUSY: refused`]);
+  assert.strictEqual(fs.statSync(logFile).size, 16777217);
+  fs.unlinkSync(logFile);
+});

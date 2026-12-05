@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- The wirescope proxy's log no longer grows without limit: it is rotated to a single .1 file once it passes 16 MB, at the proxy's next start, and the proxy's last lines are read from the end of the file, where a log over 512 MB used to lose the error text of a failed proxy.
+
 ## 5.231.0 — 2026-12-05
 
 - A stream seat whose turn is refused by the provider (out of credit, an auth or API error) is no longer reported as finished: the log carries the provider's message, the operator gets one "turn failed" notice, and who shows the seat as "last turn failed" until a turn succeeds.
