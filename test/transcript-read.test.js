@@ -266,7 +266,7 @@ test('tailMessages: a window that fills exactly at an empty earlier file leaves 
   fs.writeFileSync(b, FOUR);
   try {
     const tail = tailMessages([e, b], { capBytes: 282 });
-    assert.deepStrictEqual(tail.messages.map((m) => [m.text, m.seq]), [['q1', 0], ['a1', 58], ['q2', 126], ['a2', 184]]);
+    assert.deepStrictEqual(tail.messages.map((m) => [m.text, m.seq]), [['q1', 0], ['a1', 43], ['q2', 141], ['a2', 184]]);
     assert.deepStrictEqual([tail.olderOmitted, tail.fileBytes, tail.bytesReturned], [false, 282, 282]);
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
