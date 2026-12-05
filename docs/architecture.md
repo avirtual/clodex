@@ -512,7 +512,13 @@ bundle), whose packaged form is the Docker image under
   main-line turn, read off the model's own `stop_reason` (Claude) or
   `task_complete` (Codex)) for its existing consumers. The renderer activity
   seam cannot answer that — it reports `state === 'idle'`, true on every
-  inter-tool flush.
+  inter-tool flush. `exportMarkdown` streams the Markdown export to a temporary
+  file renamed over the destination on success; `tailMessages` serves the
+  remote transcript from the newest `FETCH_TAIL_BYTES`, `seq` being each
+  message's byte offset in the file (or in the concatenated files of a sleeper).
+- **transcript-read.js** — bounded transcript reads shared by transcript.js and
+  transcript-spike.js: `readAt`, `recordsIn` (newline-split records over a byte
+  range, a record over `RECORD_CAP_BYTES` skipped and reported), `openSnapshot`.
 - **speakable.js** — an agent's reply → the text worth reading aloud, or ''.
   Strips fences, tables, intent bodies, paths and URLs, and bounds the
   utterance. Pure string → string.

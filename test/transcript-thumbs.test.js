@@ -8,7 +8,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { createRemoteWiring } = require('../remote-wiring');
 const { RemoteServer } = require('../remote');
-const { sliceSince } = require('../transcript');
+const { sliceSince, tailMeta } = require('../transcript');
 const { pathFor } = require('../clodex-paths');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
@@ -33,6 +33,7 @@ function wiredTranscript({ thumbnail, messages }) {
     AGENT_NAME_RE: /^[a-zA-Z0-9._-]{1,64}$/,
     REGISTRY_DIR, OUTBOX_DIR: path.join(tmp, 'outbox'), SELF_LABEL: 'testbox',
     parseCtxFile: () => null, cachedMessages: () => messages, jsonlToMessages: () => [], sliceSince,
+    cachedTail: () => ({ ok: true, messages, olderOmitted: false, fileBytes: 0, bytesReturned: 0, skipped: 0 }), tailMeta,
     ensureDir: () => {}, homeRelativize: (x) => x,
     claimOutbox: () => [], listOutboxOrigins: () => [],
     manager: { sessions: new Map([['alice', { agentType: 'claude' }]]), create: async () => ({}) },

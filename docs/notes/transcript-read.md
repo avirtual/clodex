@@ -1,0 +1,13 @@
+# transcript-read.js
+
+## RECORD_CAP_BYTES
+
+8 MiB, the same bound as `TAIL_BYTES` in transcript-spike.js. Claude transcripts on long-lived seats were measured at 430 to 652 MB (2026-12); a whole-file `readFileSync(p, 'utf8')` throws past 536,870,888 bytes. `recordsIn` holds at most this much of one record plus one `CHUNK_BYTES` read, whatever the file size.
+
+## recordsIn
+
+Splits on the newline byte before decoding, so a multi-byte UTF-8 character cut by a chunk edge is decoded whole. With `partial`, the bytes before the first newline belong to an older record cut by the window and are dropped without being reported as skipped.
+
+## CHUNK_BYTES
+
+1 MiB per positional read: the export of a 600 MB transcript takes about 600 reads, and `recordsIn` holds one chunk beside the record it is assembling.

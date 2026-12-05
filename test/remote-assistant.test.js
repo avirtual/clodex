@@ -7,7 +7,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { createRemoteWiring } = require('../remote-wiring');
 const { RemoteServer } = require('../remote');
-const { sliceSince } = require('../transcript');
+const { sliceSince, tailMessages, tailMeta } = require('../transcript');
 
 const HOME = '/h';
 const SID = '11111111-1111-4111-8111-111111111111';
@@ -94,6 +94,7 @@ function makeDeps(overrides = {}) {
     parseCtxFile: () => null, ensureDir: () => {}, homeRelativize: (x) => x,
     jsonlToMessages: overrides.jsonlToMessages || (() => []),
     cachedMessages: overrides.cachedMessages || (() => []), sliceSince,
+    tailMessages: overrides.tailMessages || tailMessages, cachedTail: overrides.cachedTail || (() => ({ ok: false, reason: 'missing' })), tailMeta,
     claimOutbox: () => [], listOutboxOrigins: () => [],
     manager, proxyPoller: { snapshot: () => null },
     loadManifest: (n) => { throw new Error(`no such team "${n}"`); },
@@ -467,63 +468,65 @@ const SID_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const SID_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const SLEEPER_REC = { class: 'assistant', archivedAt: 1, type: 'claude', cwd: '/w', sessionId: null, sessionIds: [SID_A, SID_B, 'bad/../id'] };
 
-function stubJsonl(rowsByFile, asked) {
-  return (file, limit) => {
-    asked.push([file, limit]);
-    const rows = rowsByFile[path.basename(file)];
-    if (!rows) { const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e; }
-    return rows.map((r) => ({ ...r }));
+const META = { olderOmitted: false, fileBytes: 300, bytesReturned: 300, skipped: 0 };
+
+function stubTail(messages, asked, extra = {}) {
+  return (files, opts) => {
+    asked.push([files, opts]);
+    return { ok: true, messages: messages.map((m) => ({ ...m })), ...META, ...extra };
   };
 }
 
-test('getTranscript: a sleeping assistant reads every recorded awake period, oldest first, seq renumbered', async () => {
-  const rows = {
-    [`${SID_A}.jsonl`]: [{ role: 'user', text: 'q1', ts: '2026-10-25T10:00:00.000Z', seq: 0 }, { role: 'assistant', text: 'a1', ts: '2026-10-25T10:00:05.000Z', seq: 1 }],
-    [`${SID_B}.jsonl`]: [{ role: 'assistant', text: 'b1', ts: '2026-10-25T12:00:00.000Z', seq: 0 }],
-  };
+test('getTranscript: a sleeping assistant reads the tail of every recorded awake period, oldest first, and carries the tail metadata', async () => {
+  const rows = [
+    { role: 'user', text: 'q1', ts: '2026-10-25T10:00:00.000Z', seq: 0 },
+    { role: 'assistant', text: 'a1', ts: '2026-10-25T10:00:05.000Z', seq: 120 },
+    { role: 'assistant', text: 'b1', ts: '2026-10-25T12:00:00.000Z', seq: 250 },
+  ];
   const asked = [];
-  const h = makeDeps({ records: { 'avh-7': SLEEPER_REC }, jsonlToMessages: stubJsonl(rows, asked) });
+  const h = makeDeps({ records: { 'avh-7': SLEEPER_REC }, tailMessages: stubTail(rows, asked) });
   const opts = captureOptions(h.deps);
   const all = await opts.getTranscript('avh-7', 100, null, null);
   assert.deepStrictEqual(all, {
     ok: true,
     messages: [
       { role: 'user', text: 'q1', ts: '2026-10-25T10:00:00.000Z', seq: 0 },
-      { role: 'assistant', text: 'a1', ts: '2026-10-25T10:00:05.000Z', seq: 1 },
-      { role: 'assistant', text: 'b1', ts: '2026-10-25T12:00:00.000Z', seq: 2 },
+      { role: 'assistant', text: 'a1', ts: '2026-10-25T10:00:05.000Z', seq: 120 },
+      { role: 'assistant', text: 'b1', ts: '2026-10-25T12:00:00.000Z', seq: 250 },
     ],
     cursor: 0, complete: true,
+    olderOmitted: false, fileBytes: 300, bytesReturned: 300, skipped: 0,
   });
-  assert.deepStrictEqual(asked, [
-    [path.join(HOME, '.claude', 'projects', '-w', `${SID_A}.jsonl`), Infinity],
-    [path.join(HOME, '.claude', 'projects', '-w', `${SID_B}.jsonl`), Infinity],
-  ]);
-  const since = await opts.getTranscript('avh-7', 100, 2, null);
-  assert.deepStrictEqual(since.messages.map((m) => [m.text, m.seq]), [['b1', 2]]);
+  assert.deepStrictEqual(asked, [[[
+    path.join(HOME, '.claude', 'projects', '-w', `${SID_A}.jsonl`),
+    path.join(HOME, '.claude', 'projects', '-w', `${SID_B}.jsonl`),
+  ], { skipUnopened: true }]]);
+  const since = await opts.getTranscript('avh-7', 100, 250, null);
+  assert.deepStrictEqual(since.messages.map((m) => [m.text, m.seq]), [['b1', 250]]);
   const after = await opts.getTranscript('avh-7', 100, null, '2026-10-25T11:00:00.000Z');
   assert.deepStrictEqual(after.messages.map((m) => m.ts), ['2026-10-25T12:00:00.000Z']);
   const last = await opts.getTranscript('avh-7', 1, null, null);
   assert.deepStrictEqual(last.messages.map((m) => m.text), ['b1']);
 
   const acctAsked = [];
-  const acct = makeDeps({ records: { 'avh-7': { ...SLEEPER_REC, env: { CLAUDE_CONFIG_DIR: '/acct' } } }, jsonlToMessages: stubJsonl(rows, acctAsked) });
+  const acct = makeDeps({ records: { 'avh-7': { ...SLEEPER_REC, env: { CLAUDE_CONFIG_DIR: '/acct' } } }, tailMessages: stubTail(rows, acctAsked) });
   await captureOptions(acct.deps).getTranscript('avh-7', 100, null, null);
-  assert.deepStrictEqual(acctAsked.map(([f]) => f), [
+  assert.deepStrictEqual(acctAsked.map(([f]) => f), [[
     path.join('/acct', 'projects', '-w', `${SID_A}.jsonl`),
     path.join('/acct', 'projects', '-w', `${SID_B}.jsonl`),
-  ]);
+  ]]);
 });
 
-test('getTranscript: a sleeper skips an unreadable period, answers an empty page with no files, and a plain or live seat keeps its old path', async () => {
-  const onlyB = makeDeps({ records: { 'avh-7': SLEEPER_REC }, jsonlToMessages: stubJsonl({ [`${SID_B}.jsonl`]: [{ role: 'assistant', text: 'b1', seq: 4 }] }, []) });
-  assert.deepStrictEqual(await captureOptions(onlyB.deps).getTranscript('avh-7', 100, null, null),
-    { ok: true, messages: [{ role: 'assistant', text: 'b1', seq: 0 }], cursor: 0, complete: true });
-  const none = makeDeps({ records: { 'avh-7': SLEEPER_REC }, jsonlToMessages: stubJsonl({}, []) });
-  assert.deepStrictEqual(await captureOptions(none.deps).getTranscript('avh-7', 100, null, null),
-    { ok: true, messages: [], cursor: 0, complete: true });
+test('getTranscript: a failed tail answers its named reason, a plain seat is not found, and a live seat reads the cached tail of its transcript', async () => {
+  const torn = makeDeps({ records: { 'avh-7': SLEEPER_REC }, tailMessages: () => ({ ok: false, reason: 'truncated' }) });
+  assert.deepStrictEqual(await captureOptions(torn.deps).getTranscript('avh-7', 100, null, null),
+    { ok: false, error: 'transcript truncated', reason: 'truncated' });
+  const omitted = makeDeps({ records: { 'avh-7': SLEEPER_REC }, tailMessages: stubTail([{ role: 'assistant', text: 'b1', seq: 900 }], [], { olderOmitted: true, fileBytes: 1000, bytesReturned: 100 }) });
+  assert.deepStrictEqual(await captureOptions(omitted.deps).getTranscript('avh-7', 100, null, null),
+    { ok: true, messages: [{ role: 'assistant', text: 'b1', seq: 900 }], cursor: 0, complete: true, olderOmitted: true, fileBytes: 1000, bytesReturned: 100, skipped: 0 });
 
   const plainAsked = [];
-  const plain = makeDeps({ records: { p1: { archivedAt: 1, type: 'claude', cwd: '/w', sessionIds: [SID_A] } }, jsonlToMessages: stubJsonl({}, plainAsked) });
+  const plain = makeDeps({ records: { p1: { archivedAt: 1, type: 'claude', cwd: '/w', sessionIds: [SID_A] } }, tailMessages: stubTail([], plainAsked) });
   assert.deepStrictEqual(await captureOptions(plain.deps).getTranscript('p1', 100, null, null), { ok: false, error: 'Session not found' });
   assert.deepStrictEqual(plainAsked, []);
 
@@ -532,12 +535,12 @@ test('getTranscript: a sleeper skips an unreadable period, answers an empty page
   const live = makeDeps({
     records: { 'avh-7': SLEEPER_REC },
     sessions: { 'avh-7': { name: 'avh-7', agentType: 'claude', io: 'stream' } },
-    jsonlToMessages: stubJsonl({}, liveAsked),
+    tailMessages: stubTail([], liveAsked),
     realpath: (p) => (p === path.join('/tmp/reg', 'run', 'avh-7', 'transcript.jsonl') ? '/live.jsonl' : p),
-    cachedMessages: (p) => { cached.push(p); return [{ role: 'user', text: 'now', seq: 0 }]; },
+    cachedTail: (p) => { cached.push(p); return { ok: true, messages: [{ role: 'user', text: 'now', seq: 40 }], ...META }; },
   });
   assert.deepStrictEqual(await captureOptions(live.deps).getTranscript('avh-7', 100, null, null),
-    { ok: true, messages: [{ role: 'user', text: 'now', seq: 0 }], cursor: 0, complete: true });
+    { ok: true, messages: [{ role: 'user', text: 'now', seq: 40 }], cursor: 40, complete: true, ...META });
   assert.deepStrictEqual([cached, liveAsked], [['/live.jsonl'], []]);
 });
 
@@ -567,24 +570,19 @@ test('killSession: an assistant unlinks its retired and tracked transcripts, cou
 
 test('killSession / getTranscript: a non-claude assistant has no transcript path, so DELETE reports its ids untracked and the sleeper view is empty', async () => {
   const rec = { ...SLEEPER_REC, type: 'codex', retiredSessionIds: [sid(1)] };
-  const asked = [];
-  const h = makeDeps({ records: { 'avh-7': rec }, jsonlToMessages: stubJsonl({}, asked) });
+  const h = makeDeps({ records: { 'avh-7': rec } });
   const opts = captureOptions(h.deps);
-  assert.deepStrictEqual(await opts.getTranscript('avh-7', 100, null, null), { ok: true, messages: [], cursor: 0, complete: true });
-  assert.deepStrictEqual(asked, []);
+  assert.deepStrictEqual(await opts.getTranscript('avh-7', 100, null, null),
+    { ok: true, messages: [], cursor: 0, complete: true, olderOmitted: false, fileBytes: 0, bytesReturned: 0, skipped: 0 });
   assert.deepStrictEqual(await opts.killSession('avh-7'), { ok: true, name: 'avh-7', destroyed: true, transcripts: 0, untracked: 3 });
   assert.deepStrictEqual(h.unlinkCalls, []);
 });
 
 test('getTranscript: a sleeper serves its retired periods before its tracked ones', async () => {
-  const rows = {
-    [`${sid(1)}.jsonl`]: [{ role: 'user', text: 'r1', seq: 0 }],
-    [`${SID_A}.jsonl`]: [{ role: 'user', text: 'a1', seq: 0 }],
-    [`${SID_B}.jsonl`]: [{ role: 'user', text: 'b1', seq: 0 }],
-  };
-  const h = makeDeps({ records: { 'avh-7': { ...SLEEPER_REC, retiredSessionIds: [sid(1), SID_A] } }, jsonlToMessages: stubJsonl(rows, []) });
-  const page = await captureOptions(h.deps).getTranscript('avh-7', 100, null, null);
-  assert.deepStrictEqual(page.messages.map((m) => [m.text, m.seq]), [['r1', 0], ['a1', 1], ['b1', 2]]);
+  const asked = [];
+  const h = makeDeps({ records: { 'avh-7': { ...SLEEPER_REC, retiredSessionIds: [sid(1), SID_A] } }, tailMessages: stubTail([], asked) });
+  await captureOptions(h.deps).getTranscript('avh-7', 100, null, null);
+  assert.deepStrictEqual(asked.map(([files]) => files.map((f) => path.basename(f))), [[`${sid(1)}.jsonl`, `${SID_A}.jsonl`, `${SID_B}.jsonl`]]);
 });
 
 const ASSISTANT_TPL = { name: 'clodex-assistant', type: 'claude', class: 'assistant', sleep: { idleMs: 600000, maxAwake: 20, wakeOn: ['message', 'reminder'], briefTail: 10 } };

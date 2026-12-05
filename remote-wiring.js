@@ -204,7 +204,7 @@ function createRemoteWiring(deps) {
   const {
     path, fs, os, log,
     DEFAULT_WORKSPACE_ID, AGENT_NAME_RE, REGISTRY_DIR, MSG_DIR, OUTBOX_DIR, SELF_LABEL,
-    parseCtxFile, cachedMessages, sliceSince, jsonlToMessages, ensureDir, homeRelativize,
+    parseCtxFile, cachedMessages, sliceSince, jsonlToMessages, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
     claimOutbox, listOutboxOrigins,
     manager, proxyPoller, loadManifest, listTeams, gitWorktree,
     getPeerManager, getTunnelManager, getWebTunnelManager, getSandboxManager,
@@ -666,6 +666,14 @@ function createRemoteWiring(deps) {
     return all;
   }
 
+  async function transcriptPage(tail, since, limit, after) {
+    if (!tail.ok) return { ok: false, error: `transcript ${tail.reason}${tail.code ? ` (${tail.code})` : ''}`, reason: tail.reason };
+    let page;
+    try { page = sliceSince(tail.messages, since, limit, after); }
+    catch (e) { return { ok: false, error: e.message }; }
+    return { ok: true, ...page, ...tailMeta(tail), messages: await thumbPage(page.messages) };
+  }
+
   async function destroyAssistant(name, entry) {
     const ids = allSessionIds(entry);
     const out = await manager.destroy(name);
@@ -883,19 +891,14 @@ function createRemoteWiring(deps) {
           if (!sess || !sess.agentType) {
             const entry = getPersistence().get(name);
             if (!entry || entry.class !== 'assistant') return { ok: false, error: 'Session not found' };
-            let page;
-            try { page = sliceSince(sleeperMessages(entry), since, limit, after); }
-            catch (e) { return { ok: false, error: e.message }; }
-            return { ok: true, ...page, messages: await thumbPage(page.messages) };
+            const files = allSessionIds(entry).map((id) => claudeTranscriptFile(entry, id)).filter(Boolean);
+            return transcriptPage(tailMessages(files, { skipUnopened: true }), since, limit, after);
           }
           const linkPath = pathFor(REGISTRY_DIR, name, 'transcript');
           let jsonlPath;
           try { jsonlPath = fs.realpathSync(linkPath); }
-          catch { return { ok: true, messages: [] }; } // no transcript yet
-          let page;
-          try { page = sliceSince(cachedMessages(jsonlPath), since, limit, after); }
-          catch (e) { return { ok: false, error: e.message }; }
-          return { ok: true, ...page, messages: await thumbPage(page.messages) };
+          catch { return { ok: true, messages: [], olderOmitted: false, fileBytes: 0, bytesReturned: 0, skipped: 0 }; } // no transcript yet
+          return transcriptPage(cachedTail(jsonlPath), since, limit, after);
         },
         send: async (name, text, images, client = null, awaitMs = 0, ref = null) => {
           let sess = manager.sessions.get(name);

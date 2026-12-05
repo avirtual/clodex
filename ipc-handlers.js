@@ -108,7 +108,7 @@ function registerIpcHandlers(deps) {
     checkTools, invalidateToolCache, diagWarning, fetchFileDiff, fetchFilePeek, writeFilePeek, resolveFilePath, fetchProxyBust,
     fetchProxyContext, fetchProxyReport, fetchSessionFiles, fixSessionName,
     forgetPeerAttached, forgetPeerControlled, fs, https,
-    jsonlToMarkdown, log, manager,
+    exportMarkdown, log, manager,
     openWirescopeWindow, openRemoteWindow, os,
     path, persistence, probePeer, proxyPoller, reconcileCodexSwaps,
     pty, readEffectiveToolState, readVoiceCapability, readSessionMeta,
@@ -2269,9 +2269,9 @@ function registerIpcHandlers(deps) {
     if (result.canceled || !result.filePath) return { ok: false, error: 'cancelled' };
 
     try {
-      const md = jsonlToMarkdown(jsonlPath, s.agentType, name);
-      fs.writeFileSync(result.filePath, md);
-      return { ok: true, path: result.filePath };
+      const out = await exportMarkdown(jsonlPath, result.filePath, { agentType: s.agentType, sessionName: name });
+      if (!out.ok) return { ok: false, error: `transcript ${out.reason}${out.code ? ` (${out.code})` : ''}`, reason: out.reason };
+      return { ok: true, path: result.filePath, skipped: out.skipped };
     } catch (err) {
       return { ok: false, error: err.message };
     }
