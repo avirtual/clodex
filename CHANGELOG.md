@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A transcript tail whose window starts exactly at an empty earlier period file no longer drops its first message or reports older messages as omitted.
+
 ## 5.233.0 — 2026-12-05
 
 - A seat's sleep summary, the skill catalog and a remote describe of a live seat no longer read the whole transcript into memory.
