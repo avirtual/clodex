@@ -10359,7 +10359,7 @@ function createTicketMethods(deps, shared) {
               recordEvent(rec, { at: now, kind: 'nudge', by: 'ticket-loop' });
               ticketsStore.save(team.root, fresh);
             } catch (e) { log.error('ticket', `nudge stamp for ${tid} failed: ${e.message}`); }
-          });
+          }, { supersede: `ticket-stall.${tid}` });
       }
     },
 

@@ -40,6 +40,11 @@ function execStatusKey(cmd, seq, startedAt) {
   return `exec-status.${cmd}.${seq}.${startedAt}`;
 }
 
+function dmSupersedeKey(sender, raw) {
+  if (typeof raw !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(raw)) return null;
+  return `dm.${String(sender).replace(/[^A-Za-z0-9._-]/g, '_')}.${raw}`;
+}
+
 function execRunStatusReply(execRuns, rawBody, now) {
   const runs = Array.isArray(execRuns) ? execRuns : [];
   let wanted = null;
@@ -9593,10 +9598,11 @@ function createSessionManager(deps) {
         if (!r.error && typeof onWrite === 'function') { try { onWrite('queued', 'federated'); } catch {} }
         return r;
       }
+      const supersede = opts && typeof opts.supersede === 'string' && opts.supersede ? opts.supersede : null;
       if (this._assistantPolicy(targetName) && !this._isSystemSender(senderTag)) return { error: `${targetName} takes messages only from its operator client` };
       const target = this.sessions.get(targetName);
       if (!target) {
-        const gap = this._parkInCtxGap(targetName, senderTag, body, 'dm', tag, onWrite, dmContentKey(senderTag, body));
+        const gap = this._parkInCtxGap(targetName, senderTag, body, 'dm', tag, onWrite, dmContentKey(senderTag, body), supersede);
         if (gap) return gap;
       }
       if (!target || !target.agentType) return { error: `no such agent "${targetName}"` };
@@ -9617,7 +9623,7 @@ function createSessionManager(deps) {
         }
         const parkId = canPark
           ? this._parkHeldDelivery(target, this._buildDeliveryText(target, senderTag,
-            typeof parkBody === 'string' && parkBody ? parkBody : body, 'dm', tag), key)
+            typeof parkBody === 'string' && parkBody ? parkBody : body, 'dm', tag), key, supersede)
           : null;
         // onWrite fires for a park but never for a bare hold, and passes 'parked' explicitly:
         // an argument-less call reads as 'injected' to a caller confirming a write.
@@ -9632,7 +9638,7 @@ function createSessionManager(deps) {
         return superseded && superseded.claimed > 0 ? { queued: true, superseded } : { queued: true };
       }
       this._deliverMessage(targetName, senderTag, body, 'dm', tag, onWrite, key, null,
-        opts && typeof opts.rebody === 'function' ? opts.rebody : null);
+        opts && typeof opts.rebody === 'function' ? opts.rebody : null, null, supersede);
       return superseded && superseded.claimed > 0 ? { queued: true, superseded } : { queued: true };
     }
 
@@ -10199,18 +10205,19 @@ function createSessionManager(deps) {
       return `${prefix}${inline} ${body}${trailer ? ' ' + trailer : ''}`;
     }
 
-    _deliverMessage(targetName, senderName, body, mtype, tag = '', onWrite = null, parkKey = null, images = null, rebody = null, ref = null) {
+    _deliverMessage(targetName, senderName, body, mtype, tag = '', onWrite = null, parkKey = null, images = null, rebody = null, ref = null, supersede = null) {
       const target = this.sessions.get(targetName);
       if (!target) {
         if (!this._ctxGapHold(targetName)) return;
         if (Array.isArray(images) && images.length) log.warn('inject', `reload gap for ${targetName}: ${images.length} image(s) dropped, the message is parked as text`);
         let parkBody = null;
         if (rebody) { try { parkBody = rebody('parked'); } catch { parkBody = null; } }
-        this._parkInCtxGap(targetName, senderName, typeof parkBody === 'string' && parkBody ? parkBody : body, mtype, tag, onWrite, parkKey);
+        this._parkInCtxGap(targetName, senderName, typeof parkBody === 'string' && parkBody ? parkBody : body, mtype, tag, onWrite, parkKey, supersede);
         return;
       }
       if (target.clone) return;
       if (this._refuseStreamInject(target, body, `${mtype || 'message'} from ${senderName}`)) return;
+      if (supersede) this._dropSuperseded(target, supersede);
       if (senderName === 'user' && this._isSystemSender(senderName)) this._rearmParkWake(target.name, 'operator message');
       const pics = Array.isArray(images) ? images : [];
       const fire = typeof onWrite === 'function' ? onWrite : null;
@@ -10232,11 +10239,12 @@ function createSessionManager(deps) {
         const item = { text: defangTeammateTag(plainText()), images: pics, origin: senderName === 'user' && this._isSystemSender(senderName) ? 'operator' : 'system' };
         if (typeof ref === 'string' && ref) Object.defineProperty(item, 'ref', { value: ref, enumerable: false });
         this._streamEnqueue(target, item, fire ? () => fire('injected') : null, null, parkKey,
-          fire ? { onDivert: (why) => fire('parked', why) } : {});
-      } else if (!this._maybeParkDelivery(target, () => textFor('parked'), parkKey)) {
+          { ...(fire ? { onDivert: (why) => fire('parked', why) } : {}), supersede });
+      } else if (!this._maybeParkDelivery(target, () => textFor('parked'), parkKey, supersede)) {
         this._injectText(target, fire && rebody ? '' : plainText(), {
           parkable: true,
           parkKey,
+          supersede,
           human: senderName === 'user' && this._isSystemSender(senderName),
           // A park via the fire-time divert is durable too; onDivert reports 'parked' so an observer
           // keying on consumption sees a file, not a write.
@@ -10357,10 +10365,11 @@ function createSessionManager(deps) {
       return randBase36(10);
     }
 
-    _parkHeldDelivery(target, finalText, key = null) {
+    _parkHeldDelivery(target, finalText, key = null, supersede = null) {
+      if (supersede) this._dropSuperseded(target, supersede);
       const id = this._mintParkId();
       try {
-        parkDelivery(PENDING_DIR, target.name, finalText, this._nextParkSeq(), id, false, this._bornFor(target.name), key, null, Date.now());
+        parkDelivery(PENDING_DIR, target.name, finalText, this._nextParkSeq(), id, false, this._bornFor(target.name), key, null, Date.now(), supersede);
       } catch (e) {
         log.error('inject', `park-on-hold failed for ${target.name}: ${e.message}`);
         return null;
@@ -10375,13 +10384,13 @@ function createSessionManager(deps) {
       return rec && rec.respawn && rec.state !== 'failed' ? rec : null;
     }
 
-    _parkInCtxGap(name, senderTag, body, mtype, tag, onWrite, key) {
+    _parkInCtxGap(name, senderTag, body, mtype, tag, onWrite, key, supersede = null) {
       if (!this._ctxGapHold(name)) return null;
       let entry = null;
       try { entry = getPersistence().get(name); } catch {}
       if (!entry) return null;
       const text = this._buildDeliveryText({ name, agentType: entry.type, io: entry.io }, senderTag, body, mtype || 'dm', tag);
-      const parkId = this._parkHeldDelivery({ name }, text, key || null);
+      const parkId = this._parkHeldDelivery({ name }, text, key || null, supersede);
       if (!parkId) return { held: this.ctxHoldState(name) };
       if (typeof onWrite === 'function') { try { onWrite('parked'); } catch {} }
       return { parked: parkId, reason: this.ctxHoldState(name), waiting: this._parkWaiting(name) };
@@ -10509,14 +10518,14 @@ function createSessionManager(deps) {
       return true;
     }
 
-    _maybeParkDelivery(target, finalText, key = null) {
+    _maybeParkDelivery(target, finalText, key = null, supersede = null) {
       if (!target || !drainsParkedMail(target.agentType) || target._dead) return false;
       const typing = Date.now() - (target.lastUserInputTs || 0) < INJECT_QUIET_MS;
       const busy = target.activityState === 'thinking';
       if (!typing && !busy && !this._ctxHoldReason(target)) return false;
       try {
         const text = typeof finalText === 'function' ? finalText() : finalText;
-        parkDelivery(PENDING_DIR, target.name, text, this._nextParkSeq(), null, false, this._bornFor(target.name), key);
+        parkDelivery(PENDING_DIR, target.name, text, this._nextParkSeq(), null, false, this._bornFor(target.name), key, null, null, supersede);
       } catch (e) {
         log.error('inject', `park failed for ${target.name}: ${e.message} — injecting instead`);
         return false;
@@ -10762,16 +10771,23 @@ function createSessionManager(deps) {
           return;
         }
         const extBody = typeof msg.body === 'string' ? msg.body : '';
-        if (msg.delivery === 'passive') this._deliverPassive(targetName, extSenderOf(msg.from), extBody, 'dm');
-        else this._deliverMessage(targetName, extSenderOf(msg.from), extBody, 'dm');
+        const extSender = extSenderOf(msg.from);
+        const extSup = dmSupersedeKey(extSender, msg.supersede);
+        if (msg.delivery === 'passive') this._deliverPassive(targetName, extSender, extBody, 'dm', extSup);
+        else {
+          if (extSup) this._dropSuperseded(this.sessions.get(targetName), extSup);
+          this._deliverMessage(targetName, extSender, extBody, 'dm');
+        }
         return;
       }
       const sender = msg.from || '?';
       const body = msg.body || '';
+      const sup = dmSupersedeKey(sender, msg.supersede);
       if (msg.delivery === 'passive') {
-        this._deliverPassive(targetName, sender, body, mtype);
+        this._deliverPassive(targetName, sender, body, mtype, sup);
         return;
       }
+      if (sup && mtype === 'dm') this._dropSuperseded(this.sessions.get(targetName), sup);
       // voice-* are box-wide requests on whichever agent socket the sender could reach, so targetName is
       // not the seat they act on (msg.target or the focused seat is).
       if (mtype === 'voice-tap') {
@@ -10806,16 +10822,18 @@ function createSessionManager(deps) {
       this._deliverMessage(targetName, sender, body, mtype);
     }
 
-    _deliverPassive(targetName, senderName, body, mtype) {
+    _deliverPassive(targetName, senderName, body, mtype, supersede = null) {
       const target = this.sessions.get(targetName);
       if (!target || (target.clone && senderName !== target.name)) return;
+      const sup = typeof supersede === 'string' && supersede ? supersede : null;
       if (!runsClaudeHooks(target.agentType) || target._dead) {
-        this._deliverMessage(targetName, senderName, body, mtype);
+        this._deliverMessage(targetName, senderName, body, mtype, '', null, null, null, null, null, sup);
         return;
       }
       const finalText = this._buildDeliveryText(target, senderName, body, mtype);
+      if (sup) this._dropSuperseded(target, sup);
       try {
-        parkDelivery(PENDING_DIR, target.name, finalText, this._nextParkSeq(), null, true, this._bornFor(target.name));
+        parkDelivery(PENDING_DIR, target.name, finalText, this._nextParkSeq(), null, true, this._bornFor(target.name), null, null, null, sup);
       } catch (e) {
         log.error('inject', `passive park failed for ${target.name}: ${e.message} — delivering normally`);
         this._deliverMessage(targetName, senderName, body, mtype);

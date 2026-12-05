@@ -10828,6 +10828,57 @@ test('t327 the repeat number is the ladder RUNG, distinct on every one of them',
   assert.match(nudges[3].body, /quiet 4h/, 'rung 3 is the 4h alarm');
 });
 
+function mkStallLead(leadProps, ids = ['t1']) {
+  const PENDING_DIR = mkTmpRoot('clodex-stall-pend-');
+  const f = mkTasks({ PENDING_DIR });
+  delete f.m._gatedDeliver;
+  const stallMs = 30 * 60 * 1000;
+  f.team.watchdogMs = stallMs;
+  f.seat('lead', '/proj', leadProps); f.seat('team-hand');
+  for (const id of ids) {
+    f.m._handleTask(f.seat('lead', '/proj', leadProps), { type: 'task', sub: 'add', who: 'hand', id: null, body: `spec ${id}` });
+    f.m._handleTask(f.seat('lead', '/proj', leadProps), { type: 'task', sub: 'start', who: null, id, body: '' });
+  }
+  const quiet = Date.now() - stallMs;
+  const arr = f.load();
+  for (const t of arr) t.lastActivityAt = quiet;
+  f.tstore.save(f.team.root, arr);
+  drainPending(PENDING_DIR, 'lead', 'setup');
+  f.injected.length = 0;
+  const at = (mins) => quiet + mins * 60 * 1000;
+  const alarms = () => drainPending(PENDING_DIR, 'lead', 't')
+    .map((x) => (x.match(/\[ticket t\d+\] (?:STILL stalled \(repeat \d+\)|stalled)/) || [null])[0]).filter(Boolean);
+  return { f, at, alarms };
+}
+
+test('two stall alarms for one ticket parked on a busy lead leave the newer', async () => {
+  const { f, at, alarms } = mkStallLead({ activityState: 'thinking' });
+  await f.m._sweepTickets(at(30));
+  await f.m._sweepTickets(at(60));
+  assert.deepStrictEqual(alarms(), ['[ticket t1] STILL stalled (repeat 1)']);
+});
+
+test('two stall alarms for one ticket held for an idle lead leave the newer', async () => {
+  const { f, at, alarms } = mkStallLead({ activityState: 'idle', activityTs: Date.now() - 24 * 3600 * 1000 });
+  await f.m._sweepTickets(at(30));
+  await f.m._sweepTickets(at(60));
+  assert.deepStrictEqual(alarms(), ['[ticket t1] STILL stalled (repeat 1)']);
+});
+
+test('stall alarms for two tickets both stay', async () => {
+  const { f, at, alarms } = mkStallLead({ activityState: 'thinking' }, ['t1', 't2']);
+  await f.m._sweepTickets(at(30));
+  assert.deepStrictEqual(alarms().sort(), ['[ticket t1] stalled', '[ticket t2] stalled']);
+});
+
+test('a delivered stall alarm is not retracted by the next', async () => {
+  const { f, at } = mkStallLead({ activityState: 'idle', activityTs: Date.now() });
+  await f.m._sweepTickets(at(30));
+  await f.m._sweepTickets(at(60));
+  assert.deepStrictEqual(f.injected.map((x) => x.match(/\[ticket t1\] (?:STILL stalled \(repeat \d+\)|stalled)/)[0]),
+    ['[ticket t1] stalled', '[ticket t1] STILL stalled (repeat 1)']);
+});
+
 // --- t400: rung 2, the automated wake ---------------------------------------
 //
 // The gate is a two-signal probe over CONSECUTIVE sweeps, so every test here
