@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - A seat's sleep summary, the skill catalog and a remote describe of a live seat no longer read the whole transcript into memory.
+- Describing a sleeping seat no longer reads its transcripts whole, and describe shows when a turn count is partial or could not be read, where it used to print 0. The skill catalog reuses its last read of an unchanged transcript and reads only what was appended to a grown one.
 
 ## 5.232.0 — 2026-12-05
 
