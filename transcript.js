@@ -1,13 +1,3 @@
-// Transcript rendering off the CLI's on-disk JSONL. Two renderers: a full
-// markdown export (jsonlToMarkdown, tool traffic included) and the chat-message
-// list served to both the phone page and the `clodex` CLI
-// (jsonlToMessages, user/assistant only). Both read the JSONL the CLI
-// writes regardless of which observation path is live, so the remote view
-// never depends on the intent machinery. Role and text per entry come from the
-// platform reader in transcript-readers.js, sniffed per record.
-// Seam: plain functions over a path/string/object; only Node `fs` for the two
-// file readers — no main.js state, no Electron.
-
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -163,10 +153,15 @@ function maxImageMark(text, images) {
   return Math.max(0, ...marks, ...(images || []).map((img) => img.n));
 }
 
-// Transcript → chat messages for every transcript reader: user/assistant
-// only, no tool traffic. Reads the on-disk JSONL, which is written by the CLI
-// regardless of which observation path (wire vs JsonlWatcher) is live — so the
-// remote view never depends on the intent machinery.
+function jsonlToMessages(jsonlPath, limit = 100) {
+  const raw = fs.readFileSync(jsonlPath, 'utf-8');
+  const records = [];
+  for (const line of raw.split('\n')) rowsOf(line, null, records);
+  const { messages } = foldMessages(records);
+  for (let i = 0; i < messages.length; i++) messages[i].seq = i;
+  return messages.slice(-limit);
+}
+
 function rowsOf(line, at, records) {
   if (!line.trim()) return;
   let obj;
@@ -195,15 +190,6 @@ function rowsOf(line, at, records) {
     if (client) row.client = client;
     records.push(row);
   }
-}
-
-function jsonlToMessages(jsonlPath, limit = 100) {
-  const raw = fs.readFileSync(jsonlPath, 'utf-8');
-  const records = [];
-  for (const line of raw.split('\n')) rowsOf(line, null, records);
-  const { messages } = foldMessages(records);
-  for (let i = 0; i < messages.length; i++) messages[i].seq = i;
-  return messages.slice(-limit);
 }
 
 function foldMessages(records) {
