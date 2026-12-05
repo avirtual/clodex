@@ -57,17 +57,26 @@ function createTranscriptSpikeReader({ linkPathFor, started = () => true, watch 
 
   function fail(name, res) {
     const seen = reported.get(name) || new Set();
-    reported.set(name, seen);
     if (LOGGED_REASONS.has(res.reason) && !seen.has(res.reason)) {
       seen.add(res.reason);
+      reported.set(name, seen);
       if (log) log.warn('transcript', `${name}: transcript ${res.reason}${res.code ? ` (${res.code})` : ''}`);
     }
     return res;
   }
 
+  function watchFor(name, c) {
+    if (c.watcher) { try { c.watcher.close(); } catch {} }
+    c.watcher = null;
+    try {
+      c.watcher = watch(c.path, () => changed(name, c));
+      if (c.watcher && typeof c.watcher.on === 'function') c.watcher.on('error', () => changed(name, c));
+    } catch {}
+  }
+
   function restart(c, fd, size) {
     c.offset = Math.max(0, size - tailBytes);
-    c.skip = c.offset > 0 && readAt(files, fd, c.offset - 1, 1)[0] !== NL ? c.offset : null;
+    c.skip = c.offset > 0 && readAt(files, fd, c.offset - 1, 1)[0] !== NL ? c.offset - 1 : null;
     c.tail = true;
     c.lines = [];
     c.sizes = [];
@@ -122,10 +131,7 @@ function createTranscriptSpikeReader({ linkPathFor, started = () => true, watch 
     if (c && c.path !== real) { drop(name); c = null; }
     if (!c) {
       c = { path: real, rev: nextRev, dirty: true, ino: null, size: -1, mtime: null, offset: 0, skip: null, tail: false, lines: [], sizes: [], bytes: 0, epoch: 0, records: [], watcher: null, changeTimer: null };
-      try {
-        c.watcher = watch(real, () => changed(name, c));
-        if (c.watcher && typeof c.watcher.on === 'function') c.watcher.on('error', () => changed(name, c));
-      } catch {}
+      watchFor(name, c);
       cache.set(name, c);
     }
     if (c.dirty || !c.watcher) {
@@ -136,7 +142,8 @@ function createTranscriptSpikeReader({ linkPathFor, started = () => true, watch 
         const st = files.fstatSync(fd);
         if (!st.isFile()) throw Object.assign(new Error('not a regular file'), { code: 'EISDIR' });
         const replaced = c.ino !== null && c.ino !== st.ino;
-        if (c.ino === null || replaced || st.size < c.size || (st.size === c.size && st.mtimeMs !== c.mtime)) {
+        if (replaced) watchFor(name, c);
+        if (c.ino === null || replaced || st.size < c.size || (st.size === c.size && st.mtimeMs !== c.mtime) || st.size - c.offset > tailBytes) {
           if (replaced || st.size < c.size) c.epoch++;
           restart(c, fd, st.size);
           fresh = true;

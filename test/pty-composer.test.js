@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { ptyComposerWrites, pasteKind, imageChip, fileChip, expandAttachChips, ptyImagePasteHandler, screenImagePasteHandler, attachImages, attachFiles, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, renderAttachStrip } = require('../renderer/lib/pty-composer');
+const { ptyComposerWrites, pasteKind, imageChip, fileChip, expandAttachChips, ptyImagePasteHandler, listenScreenImagePaste, attachImages, attachFiles, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, renderAttachStrip } = require('../renderer/lib/pty-composer');
 const { clipboardImages, readImageFile, readAttachFile } = require('../renderer/lib/clipboard-images');
 const { splitAttachable, rejectedNotice } = require('../renderer/lib/attach-files');
 const { PASTE_OPEN, PASTE_CLOSE, bracketPaste } = require('../renderer/lib/composer-voice');
@@ -744,14 +744,17 @@ for (const [row, shown, items, toasts] of [
   ['an image pasted while the composer is shown', true, [{ kind: 'file', type: 'image/png' }], []],
   ['text pasted with no composer shown', false, [{ kind: 'string', type: 'text/plain' }], []],
 ]) {
-  test(`screenImagePasteHandler: ${row} toasts ${toasts.length}`, () => {
+  test(`listenScreenImagePaste: ${row}, inside an xterm textarea that stops propagation, toasts ${toasts.length}`, () => {
+    const node = () => ({ listeners: [], addEventListener(type, cb, capture = false) { this.listeners.push({ type, cb, capture }); } });
+    const wrapper = node();
+    const textarea = node();
+    textarea.addEventListener('paste', (e) => e.stopPropagation());
     const seen = [];
-    screenImagePasteHandler({ composerShown: () => shown, toast: (m) => seen.push(m) })({ clipboardData: { items } });
-    assert.deepStrictEqual(seen, toasts);
+    listenScreenImagePaste(wrapper, { composerShown: () => shown, toast: (m) => seen.push(m) });
+    const ev = { clipboardData: { items }, stopped: false, stopPropagation() { this.stopped = true; } };
+    for (const l of wrapper.listeners) if (l.capture) l.cb(ev);
+    for (const l of textarea.listeners) l.cb(ev);
+    if (!ev.stopped) for (const l of wrapper.listeners) if (!l.capture) l.cb(ev);
+    assert.deepStrictEqual([ev.stopped, seen], [true, toasts]);
   });
 }
-
-test('renderer.js wires screenImagePasteHandler on the seat wrapper, keyed on the composer being hidden', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'renderer.js'), 'utf8');
-  assert.match(src, /wrapperEl\.addEventListener\('paste', screenImagePasteHandler\(\{ composerShown: \(\) => !composerEl\.hidden, toast: \(msg\) => showToast\(msg, \{ kind: 'error', name \}\) \}\)\);/u);
-});
