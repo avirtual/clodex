@@ -584,7 +584,7 @@ test('t2401: a quit with a live runner job is stopped and asks with three button
   assert.deepStrictEqual(st.asked, [{
     kind: 'quit',
     type: 'warning',
-    message: 'Clodex is running tests for another team',
+    message: 'Clodex is running suite jobs',
     detail: '1 suite job this machine is running is in flight (alpha).\nQuit When Finished waits for them (up to 30 minutes) and accepts no new suite meanwhile; Quit Now cuts them.',
     buttons: ['Quit When Finished', 'Quit Now', 'Cancel'],
     defaultId: 0,

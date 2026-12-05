@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- The restart and upgrade refusals, the quit dialog and the clodexctl help no longer say "for other teams" about suite jobs the machine is running, since its own team's jobs are counted too.
+
 ## 5.233.0 — 2026-12-05
 
 - A seat's sleep summary, the skill catalog and a remote describe of a live seat no longer read the whole transcript into memory.

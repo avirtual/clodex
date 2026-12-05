@@ -326,6 +326,7 @@ test('a split real index whose copy write-tree rewrites unsplit still snapshots 
   for (const rel of ['a.txt', 'b.txt', 'c.txt', '.gitignore', 'd.txt']) fs.utimesSync(path.join(repo, rel), T, T);
   g(repo, 'update-index', '--refresh');
   g(repo, 'update-index', '--split-index');
+  // without it the second add (2 of 7 > 20%) rewrites the shared index and the main part counts 0 unless e.txt is racily clean
   g(repo, 'config', 'splitIndex.maxPercentChange', '100');
   write(repo, 'e.txt', 'echo\n');
   g(repo, 'add', 'e.txt');

@@ -591,7 +591,7 @@ const shipped = async () => ({ app: 'clodex', version: U.helmPinnedTag() });
 const busyNode = (snapshot) => async () => ({ ok: true, enabled: true, snapshot });
 const TWO_JOBS = { running: [{ id: 'j1', team: 'other' }], waiting: [{ id: 'j2', team: 'third' }], recent: [{ id: 'j0' }] };
 
-test('suite jobs: a node running suite jobs for other teams refuses the upgrade before the flavor runs', async () => {
+test('suite jobs: a node running suite jobs refuses the upgrade before the flavor runs', async () => {
   const rec = {};
   const { code, stderr } = await cli(['upgrade', 'node', 'mynode'], {
     contextsFile: tmpCtxFile(HELM_CTX()), execFn: fakeK8s(rec), probeVersion: reports('1.0.0'), probeHelm: shipped,
@@ -599,7 +599,7 @@ test('suite jobs: a node running suite jobs for other teams refuses the upgrade 
   });
   assert.ok(!rec.helmArgs, 'helm upgrade must not run while jobs would be cut');
   assert.strictEqual(code, EXIT.USAGE);
-  assert.ok(stderr.includes('upgrade refused: the node behind context "mynode" is running 2 suite jobs for other teams, and the upgrade would cut them. Re-run when they finish (`clodexctl get testjobs`), or pass --cut-jobs to upgrade now.'), stderr);
+  assert.ok(stderr.includes('upgrade refused: the node behind context "mynode" is running 2 suite jobs, and the upgrade would cut them. Re-run when they finish (`clodexctl get testjobs`), or pass --cut-jobs to upgrade now.'), stderr);
 });
 
 test('suite jobs: --cut-jobs upgrades a busy node and says how many it cuts', async () => {
@@ -610,7 +610,7 @@ test('suite jobs: --cut-jobs upgrades a busy node and says how many it cuts', as
   });
   assert.strictEqual(code, EXIT.OK);
   assert.ok(rec.helmArgs, 'helm upgrade ran');
-  assert.ok(stdout.includes('  WARNING: cutting 2 suite jobs for other teams (--cut-jobs)\n'), stdout);
+  assert.ok(stdout.includes('  WARNING: cutting 2 suite jobs (--cut-jobs)\n'), stdout);
 });
 
 test('suite jobs: an unreachable node, or one without the route, is upgraded with one line saying activity was not read', async () => {
