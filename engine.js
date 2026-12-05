@@ -809,7 +809,7 @@ const { createIdlePauseAsker } = require('./idle-pause');
 const procMemory = require('./proc-memory');
 const { mergeClaudeSystemPrompt, mergeCodexInstructions, mergeInstructionBodies, parseCtxFile } = require('./argv-merge');
 const { renderClaudeStatusScript, codexStatusLineArg, normalizeProxyBase, resolveProxyBase } = require('./statusline');
-const { jsonlToMarkdown, cachedMessages, sliceSince, jsonlToMessages, extractText } = require('./transcript');
+const { exportMarkdown, cachedMessages, sliceSince, jsonlToMessages, tailMessages, cachedTail, tailMeta, extractText } = require('./transcript');
 const { initStores } = require('./stores');
 const { createAccounts, sweepAccountMove } = require('./accounts');
 const { restoreSessionsForWorkspace: restoreSessionsCore } = require('./session-restore');
@@ -1939,7 +1939,7 @@ const { readRemoteEnvToken, writeRemoteEnvToken, hasRemoteEnvToken, resolveRemot
 const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerState, applySuiteRunner, suiteActivity, suiteActivityNow, refreshSuiteActivity, suiteOutput, getSuiteEngine, fenceSuiteRunner, suiteRestartJobs } = createRemoteWiring({
   path, fs, os, log,
   DEFAULT_WORKSPACE_ID, AGENT_NAME_RE, REGISTRY_DIR, MSG_DIR, OUTBOX_DIR, SELF_LABEL,
-  parseCtxFile, cachedMessages, sliceSince, jsonlToMessages, ensureDir, homeRelativize,
+  parseCtxFile, cachedMessages, sliceSince, jsonlToMessages, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
   claimOutbox, listOutboxOrigins,
   manager, proxyPoller, loadManifest, listTeams, gitWorktree,
   getPeerManager: () => peerManager,
@@ -2618,7 +2618,7 @@ const toolCache = createToolCache({ whichBin });
     sessionScopeCtx, readEffectiveSkillState, readEffectiveToolState,
     readVoiceCapability: readVoiceCapabilityCached,
     readSessionMeta, sessionMeta, sessionInfo, claudeProjectDir, rebuildAllStatusScripts, whichBin,
-    stripLevelOf, updateApplies, jsonlToMarkdown, sshRun,
+    stripLevelOf, updateApplies, exportMarkdown, sshRun,
     probePeer, fixSessionName, buildDeployFixBriefing, classifyDeployFolder, resolveDeployFolder,
     forgetPeerAttached, forgetPeerControlled, rememberPeerControlled,
   };

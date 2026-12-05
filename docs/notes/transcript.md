@@ -17,3 +17,11 @@ both orderings.
 A row with no `ts`, or one whose `ts` does not parse, is KEPT. A merged bubble
 carries no timestamp, and a time window that swallowed it would silently drop
 turns the operator asked to see.
+
+## FETCH_TAIL_BYTES
+
+16 MiB, twice `RECORD_CAP_BYTES`, so a record over the per-record cap can sit whole inside the window and be counted as skipped rather than dropped as the cut head of the window. The remote API returns at most 500 messages a page; on a transcript heavy with tool traffic those can span more than the window, and the reply then carries fewer messages with `olderOmitted: true`.
+
+## tailMessages
+
+`seq` is the byte offset of a message's first record (plus the sizes of the earlier files for a sleeper), not its ordinal: the window start moves as the file grows, and an ordinal counted from it would shift under a client following with `since`. A client of a server before this change resets when the last `seq` it sees moves, as it does after a re-merge.

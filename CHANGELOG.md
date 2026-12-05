@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Exporting a seat's conversation, and fetching it from another node, no longer read the whole transcript into memory: the export streams it and leaves the previous file untouched if it fails, and a remote fetch returns the recent part and says when older records were left out. Both failed on a transcript over 512 MB.
+
 ## 5.231.0 — 2026-12-05
 
 - A stream seat whose turn is refused by the provider (out of credit, an auth or API error) is no longer reported as finished: the log carries the provider's message, the operator gets one "turn failed" notice, and who shows the seat as "last turn failed" until a turn succeeds.

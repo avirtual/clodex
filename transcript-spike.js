@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { RECORD_CAP, recordsOf } = require('./transcript-records');
+const { readAt } = require('./transcript-read');
 
 const MAX_ENTRIES = RECORD_CAP;
 
@@ -21,17 +22,6 @@ function targetNotCreated(link) {
   let target;
   try { target = path.resolve(path.dirname(link), fs.readlinkSync(link)); } catch { return false; }
   try { fs.lstatSync(target); return false; } catch (e) { return e.code === 'ENOENT'; }
-}
-
-function readAt(files, fd, pos, len) {
-  const buf = Buffer.alloc(len);
-  let got = 0;
-  while (got < len) {
-    const n = files.readSync(fd, buf, got, len - got, pos + got);
-    if (!n) break;
-    got += n;
-  }
-  return got === len ? buf : buf.subarray(0, got);
 }
 
 function createTranscriptSpikeReader({ linkPathFor, started = () => true, watch = fs.watch, onChange = null, setTimer = setTimeout, clearTimer = clearTimeout, files = fs, log = null, tailBytes = TAIL_BYTES }) {
