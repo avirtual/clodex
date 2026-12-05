@@ -240,14 +240,71 @@ test('readSkillRoster: streams the file, counts a record over the cap as skipped
   const dir = mkTmpRoot('skill-roster-');
   const p = path.join(dir, 't.jsonl');
   try {
-    assert.deepStrictEqual(readSkillRoster(p), { ...emptyRoster(), reason: 'missing' });
+    assert.deepStrictEqual(readSkillRoster(p, { cache: new Map() }), { ...emptyRoster(), reason: 'missing' });
     const text = [listing(['alpha', 'beta'], { initial: true }), 'x'.repeat(5000), listing(['gamma'], { initial: false, dir: 'app/' })].join('\n') + '\n';
     fs.writeFileSync(p, text);
-    assert.deepStrictEqual(readSkillRoster(p, { cap: 4096, chunk: 1000 }),
+    assert.deepStrictEqual(readSkillRoster(p, { cap: 4096, chunk: 1000, cache: new Map() }),
       { roster: ['alpha', 'beta'], outOfScope: [{ name: 'gamma', dir: 'app/' }], sawRoster: true, skipped: 1 });
     const replaced = { ...fs, statSync: (f, o) => ({ ...fs.statSync(f, o), ino: -1 }) };
-    assert.deepStrictEqual(readSkillRoster(p, { files: replaced }), { ...emptyRoster(), reason: 'replaced' });
+    assert.deepStrictEqual(readSkillRoster(p, { files: replaced, cache: new Map() }), { ...emptyRoster(), reason: 'replaced' });
     const truncated = { ...fs, readSync: (fd, buf, off, len, pos) => (pos >= 1000 ? 0 : fs.readSync(fd, buf, off, len, pos)) };
-    assert.deepStrictEqual(readSkillRoster(p, { files: truncated, chunk: 1000 }), { ...emptyRoster(), reason: 'truncated' });
+    assert.deepStrictEqual(readSkillRoster(p, { files: truncated, chunk: 1000, cache: new Map() }), { ...emptyRoster(), reason: 'truncated' });
   } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+function rosterFile() {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { mkTmpRoot } = require('./lib/tmp-roots');
+  const dir = mkTmpRoot('skill-roster-cache-');
+  const reads = [];
+  const files = { ...fs, readSync: (fd, buf, off, len, pos) => { reads.push(pos); return fs.readSync(fd, buf, off, len, pos); } };
+  return { fs, p: path.join(dir, 't.jsonl'), reads, files, done: () => fs.rmSync(dir, { recursive: true }) };
+}
+
+test('readSkillRoster: an unchanged file is served from the cache without a read', () => {
+  const { fs, p, reads, files, done } = rosterFile();
+  const cache = new Map();
+  try {
+    fs.writeFileSync(p, [listing(['alpha', 'beta'], { initial: true }), ...NOISE, listing(['gamma'], { initial: false, dir: 'app/' })].join('\n') + '\n');
+    const want = { roster: ['alpha', 'beta'], outOfScope: [{ name: 'gamma', dir: 'app/' }], sawRoster: true, skipped: 0 };
+    assert.deepStrictEqual(readSkillRoster(p, { files, cache }), want);
+    assert.ok(reads.length > 0);
+    reads.length = 0;
+    assert.deepStrictEqual(readSkillRoster(p, { files, cache }), want);
+    assert.deepStrictEqual(reads, []);
+  } finally { done(); }
+});
+
+test('readSkillRoster: an appended file resumes and equals a full pass, a later roster replacing and a re-entered dir restating', () => {
+  const { fs, p, reads, files, done } = rosterFile();
+  const cache = new Map();
+  try {
+    const head = [listing(['alpha', 'beta'], { initial: true }), ...NOISE, listing(['gamma'], { initial: false, dir: 'app/' })].join('\n') + '\n';
+    fs.writeFileSync(p, head);
+    readSkillRoster(p, { files, cache });
+    const late = listing(['eps'], { initial: false, dir: 'lib/' });
+    fs.appendFileSync(p, [listing(['alpha'], { initial: true }), listing(['delta'], { initial: false, dir: 'app/' })].join('\n') + '\n' + late.slice(0, 40));
+    reads.length = 0;
+    const open = readSkillRoster(p, { files, cache });
+    assert.ok(Math.min(...reads) >= Buffer.byteLength(head) - 64, reads.join(','));
+    assert.deepStrictEqual(open, { roster: ['alpha'], outOfScope: [{ name: 'delta', dir: 'app/' }], sawRoster: true, skipped: 0 });
+    fs.appendFileSync(p, late.slice(40) + '\n');
+    const resumed = readSkillRoster(p, { files, cache });
+    assert.deepStrictEqual(resumed, { roster: ['alpha'], outOfScope: [{ name: 'delta', dir: 'app/' }, { name: 'eps', dir: 'lib/' }], sawRoster: true, skipped: 0 });
+    assert.deepStrictEqual(resumed, readSkillRoster(p, { cache: new Map() }));
+  } finally { done(); }
+});
+
+test('readSkillRoster: a file rewritten in place to longer, different content is read from the start', () => {
+  const { fs, p, done } = rosterFile();
+  const cache = new Map();
+  try {
+    fs.writeFileSync(p, listing(['alpha'], { initial: true }) + '\n');
+    const ino = fs.statSync(p).ino;
+    assert.deepStrictEqual(readSkillRoster(p, { cache }).roster, ['alpha']);
+    fs.writeFileSync(p, listing(['zeta', 'zeta-two', 'zeta-three'], { initial: true }) + '\n');
+    assert.strictEqual(fs.statSync(p).ino, ino);
+    assert.deepStrictEqual(readSkillRoster(p, { cache }).roster, ['zeta', 'zeta-two', 'zeta-three']);
+  } finally { done(); }
 });

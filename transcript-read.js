@@ -80,4 +80,16 @@ function replacedSince(files, file, snap) {
   try { return files.statSync(file).ino !== snap.ino; } catch { return true; }
 }
 
-module.exports = { RECORD_CAP_BYTES, CHUNK_BYTES, readAt, alignedStart, recordsIn, openSnapshot, replacedSince };
+const FINGERPRINT_BYTES = 64;
+
+function fingerprintBefore(files, fd, offset) {
+  const len = Math.min(offset, FINGERPRINT_BYTES);
+  return readAt(files, fd, offset - len, len);
+}
+
+function appendedSince(files, snap, prev) {
+  if (!prev || prev.ino !== snap.ino || prev.size >= snap.size || !Buffer.isBuffer(prev.print)) return false;
+  return fingerprintBefore(files, snap.fd, prev.offset).equals(prev.print);
+}
+
+module.exports = { RECORD_CAP_BYTES, CHUNK_BYTES, FINGERPRINT_BYTES, readAt, alignedStart, recordsIn, openSnapshot, replacedSince, fingerprintBefore, appendedSince };

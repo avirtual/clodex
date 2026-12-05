@@ -809,7 +809,7 @@ const { createIdlePauseAsker } = require('./idle-pause');
 const procMemory = require('./proc-memory');
 const { mergeClaudeSystemPrompt, mergeCodexInstructions, mergeInstructionBodies, parseCtxFile } = require('./argv-merge');
 const { renderClaudeStatusScript, codexStatusLineArg, normalizeProxyBase, resolveProxyBase } = require('./statusline');
-const { exportMarkdown, countTurns, sliceSince, jsonlToMessages, tailMessages, cachedTail, tailMeta, extractText } = require('./transcript');
+const { exportMarkdown, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, extractText } = require('./transcript');
 const { initStores } = require('./stores');
 const { createAccounts, sweepAccountMove } = require('./accounts');
 const { restoreSessionsForWorkspace: restoreSessionsCore } = require('./session-restore');
@@ -1938,7 +1938,7 @@ const { readRemoteEnvToken, writeRemoteEnvToken, hasRemoteEnvToken, resolveRemot
 const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerState, applySuiteRunner, suiteActivity, suiteActivityNow, refreshSuiteActivity, suiteOutput, getSuiteEngine, fenceSuiteRunner, suiteRestartJobs } = createRemoteWiring({
   path, fs, os, log,
   DEFAULT_WORKSPACE_ID, AGENT_NAME_RE, REGISTRY_DIR, MSG_DIR, OUTBOX_DIR, SELF_LABEL,
-  parseCtxFile, countTurns, sliceSince, jsonlToMessages, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
+  parseCtxFile, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
   claimOutbox, listOutboxOrigins,
   manager, proxyPoller, loadManifest, listTeams, gitWorktree,
   getPeerManager: () => peerManager,

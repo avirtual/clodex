@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { once } = require('events');
-const { RECORD_CAP_BYTES, CHUNK_BYTES, readAt, recordsIn, alignedStart, openSnapshot, replacedSince } = require('./transcript-read');
+const { RECORD_CAP_BYTES, CHUNK_BYTES, readAt, recordsIn, alignedStart, openSnapshot, replacedSince, fingerprintBefore, appendedSince } = require('./transcript-read');
 const {
   sniffReader, promptContent, extractText, isTurnEndEntry, isInterruptEntry, isCodexReply,
 } = require('./transcript-readers');
@@ -333,7 +333,7 @@ function countTurns(jsonlPath, { files = fs, cap = RECORD_CAP_BYTES, chunk = CHU
     const prev = cache.get(jsonlPath);
     const same = prev && prev.ino === snap.ino;
     if (same && prev.size === snap.size && prev.mtimeMs === snap.mtimeMs) return prev.result;
-    const resume = same && prev.size < snap.size ? prev : null;
+    const resume = appendedSince(files, snap, prev) ? prev : null;
     const st = resume ? { ...resume.state } : turnState();
     let before = st;
     let lastAt = -1;
@@ -349,8 +349,9 @@ function countTurns(jsonlPath, { files = fs, cap = RECORD_CAP_BYTES, chunk = CHU
     if (replacedSince(files, jsonlPath, snap)) return { ok: false, reason: 'replaced' };
     const result = { ok: true, ...turnsOf(st) };
     const open = lastAt >= 0 && readAt(files, snap.fd, snap.size - 1, 1)[0] !== 10;
+    const offset = open ? lastAt : snap.size;
     cache.delete(jsonlPath);
-    cache.set(jsonlPath, { ino: snap.ino, size: snap.size, mtimeMs: snap.mtimeMs, result, offset: open ? lastAt : snap.size, state: open ? before : st });
+    cache.set(jsonlPath, { ino: snap.ino, size: snap.size, mtimeMs: snap.mtimeMs, result, offset, print: fingerprintBefore(files, snap.fd, offset), state: open ? before : st });
     while (cache.size > TURN_CACHE_MAX) cache.delete(cache.keys().next().value);
     return result;
   } catch (e) {

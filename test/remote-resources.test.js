@@ -13,7 +13,7 @@ const { createOfferDirectory } = require('../offer-directory');
 const { RemoteServer, RESOURCES, DM_MAX_BODY } = require('../remote');
 const { createTicketsStore } = require('../tickets-store');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { pathFor } = require('../clodex-paths');
+const { pathFor, claudeProjectSlug } = require('../clodex-paths');
 const { countTurns } = require('../transcript');
 
 const REMOTE_SRC = fs.readFileSync(path.join(__dirname, '..', 'remote.js'), 'utf-8');
@@ -1749,7 +1749,6 @@ function describeDeps({ persisted = {}, args = {}, counter = null } = {}) {
     DESCRIBE_U('q2', '2026-10-01T00:00:02.000Z'), DESCRIBE_A('a2', '2026-10-01T00:00:03.000Z')].join('\n') + '\n');
   fs.symlinkSync(jsonl, pathFor(reg, 'stream1', 'transcript'));
   deps.countTurns = counter || ((p, opts) => countTurns(p, { cache: new Map(), ...opts }));
-  deps.jsonlToMessages = () => [{ role: 'user', ts: '2026-09-01T00:00:00.000Z' }, { role: 'assistant', ts: '2026-09-01T00:00:05.000Z' }];
   deps.readSessionArgs = (name) => (args[name] || { ok: false });
   deps.getPersistence = () => ({ get: (n) => persisted[n], list: () => Object.values(persisted), setStripLevel: () => {} });
   return { ...made, jsonl };
@@ -1832,11 +1831,29 @@ test('GET .../describe: an unknown name is 404 Session not found', async () => {
   });
 });
 
-test('GET .../describe: a sleeper with persisted args has capabilities, its lastClear, and its activity from the sleeper transcript', async () => {
-  const sleepy = {
+const SLEEPY_OLD = '00000000-2222-3333-4444-555555555555';
+const SLEEPY_NOW = '11111111-2222-3333-4444-555555555555';
+
+function sleeperEntry(bodies) {
+  const config = mkTmpRoot('remote-sleeper-');
+  const dir = path.join(config, 'projects', claudeProjectSlug('/w/sleepy'));
+  fs.mkdirSync(dir, { recursive: true });
+  const files = {};
+  for (const [id, body] of Object.entries(bodies)) {
+    files[id] = path.join(dir, `${id}.jsonl`);
+    if (body === null) fs.mkdirSync(files[id]);
+    else fs.writeFileSync(files[id], body);
+  }
+  const entry = {
     name: 'sleepy', type: 'claude', class: 'assistant', archivedAt: 1, cwd: '/w/sleepy', workspaceId: 'ws-alpha',
-    sessionId: '11111111-2222-3333-4444-555555555555', lastClear: { at: 1790000000000, reason: 'idle' },
+    sessionId: SLEEPY_NOW, retiredSessionIds: [SLEEPY_OLD], lastClear: { at: 1790000000000, reason: 'idle' },
+    env: { CLAUDE_CONFIG_DIR: config },
   };
+  return { entry, files };
+}
+
+test('GET .../describe: a sleeper with persisted args has capabilities, its lastClear, and its activity from the sleeper transcript', async () => {
+  const { entry: sleepy } = sleeperEntry({ [SLEEPY_NOW]: DESCRIBE_U('q', '2026-09-01T00:00:00.000Z') + '\n' + DESCRIBE_A('a', '2026-09-01T00:00:05.000Z') + '\n' });
   await withDescribeNode({ persisted: { sleepy }, args: { sleepy: DESCRIBE_ARGS } }, async (port) => {
     const r = await req(port, '/api/sessions/sleepy/describe');
     assert.strictEqual(r.status, 200, r.body);
@@ -1845,6 +1862,38 @@ test('GET .../describe: a sleeper with persisted args has capabilities, its last
     assert.deepStrictEqual(body.capabilities.execGrants, ['alpha-check', 'zeta-run']);
     assert.deepStrictEqual(body.capabilities.extraArgs, ['--model', 'gpt-5']);
     assert.deepStrictEqual(body.activity, { turns: 1, lastTurnTs: '2026-09-01T00:00:05.000Z', pendingMail: 0, lastClear: { at: 1790000000000, reason: 'idle' }, transcriptPath: null });
+  });
+});
+
+test('GET .../describe: a sleeper whose transcripts pass the string limit counts the turns of both files and says the count is partial', async () => {
+  const { entry: sleepy, files } = sleeperEntry({
+    [SLEEPY_OLD]: DESCRIBE_U('q0', '2026-08-01T00:00:00.000Z') + '\n' + DESCRIBE_A('a0', '2026-08-01T00:00:01.000Z') + '\n',
+    [SLEEPY_NOW]: DESCRIBE_U('q1', '2026-09-01T00:00:00.000Z') + '\n' + DESCRIBE_A('a1', '2026-09-01T00:00:01.000Z') + '\n',
+  });
+  fs.truncateSync(files[SLEEPY_NOW], 600000000);
+  fs.appendFileSync(files[SLEEPY_NOW], '\n' + DESCRIBE_U('q2', '2026-10-01T00:00:00.000Z') + '\n' + DESCRIBE_A('a2', '2026-10-01T00:00:09.000Z') + '\n');
+  try {
+    await withDescribeNode({ persisted: { sleepy }, args: { sleepy: DESCRIBE_ARGS } }, async (port) => {
+      const body = JSON.parse((await req(port, '/api/sessions/sleepy/describe')).body);
+      assert.deepStrictEqual(body.activity, {
+        turns: 3, lastTurnTs: '2026-10-01T00:00:09.000Z', turnsPartial: true, turnsSkipped: 1,
+        pendingMail: 0, lastClear: { at: 1790000000000, reason: 'idle' }, transcriptPath: null,
+      });
+    });
+  } finally { fs.truncateSync(files[SLEEPY_NOW], 0); }
+});
+
+test('GET .../describe: a sleeper with one unreadable transcript answers its reason, not a count of the other file', async () => {
+  const { entry: sleepy } = sleeperEntry({
+    [SLEEPY_OLD]: null,
+    [SLEEPY_NOW]: DESCRIBE_U('q1', '2026-09-01T00:00:00.000Z') + '\n' + DESCRIBE_A('a1', '2026-09-01T00:00:01.000Z') + '\n',
+  });
+  await withDescribeNode({ persisted: { sleepy }, args: { sleepy: DESCRIBE_ARGS } }, async (port) => {
+    const body = JSON.parse((await req(port, '/api/sessions/sleepy/describe')).body);
+    assert.deepStrictEqual(body.activity, {
+      turns: 0, lastTurnTs: null, turnsError: 'unreadable',
+      pendingMail: 0, lastClear: { at: 1790000000000, reason: 'idle' }, transcriptPath: null,
+    });
   });
 });
 
