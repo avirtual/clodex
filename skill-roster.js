@@ -113,7 +113,7 @@ function readSkillRoster(file, { files = fs, cap = RECORD_CAP_BYTES, chunk = CHU
   try {
     const prev = cache.get(file);
     if (prev && prev.ino === snap.ino && prev.size === snap.size && prev.mtimeMs === snap.mtimeMs) {
-      return { ...finishRoster(prev.fold, { alwaysInScope }), skipped: prev.skipped };
+      return { ...finishRoster(prev.hit.fold, { alwaysInScope }), skipped: prev.hit.skipped };
     }
     const resume = appendedSince(files, snap, prev) ? prev : null;
     const fold = rosterFold(resume && resume.fold);
@@ -136,7 +136,7 @@ function readSkillRoster(file, { files = fs, cap = RECORD_CAP_BYTES, chunk = CHU
     cache.delete(file);
     cache.set(file, {
       ino: snap.ino, size: snap.size, mtimeMs: snap.mtimeMs, offset, print: fingerprintBefore(files, snap.fd, offset),
-      fold: open ? prior || rosterFold(fold) : fold, skipped: open && lastSkipped ? skipped - 1 : skipped,
+      fold: open ? prior || rosterFold(fold) : fold, skipped: open && lastSkipped ? skipped - 1 : skipped, hit: { fold, skipped },
     });
     while (cache.size > ROSTER_CACHE_MAX) cache.delete(cache.keys().next().value);
     return { ...finishRoster(fold, { alwaysInScope }), skipped };

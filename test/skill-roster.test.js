@@ -308,3 +308,20 @@ test('readSkillRoster: a file rewritten in place to longer, different content is
     assert.deepStrictEqual(readSkillRoster(p, { cache }).roster, ['zeta', 'zeta-two', 'zeta-three']);
   } finally { done(); }
 });
+
+test('readSkillRoster: a cache hit on a file whose last line has no newline yet answers what the read that filled it did', () => {
+  const { fs, p, done } = rosterFile();
+  try {
+    fs.writeFileSync(p, listing(['alpha'], { initial: true }) + '\n' + listing(['beta'], { initial: true }));
+    const cache = new Map();
+    const first = readSkillRoster(p, { cache });
+    assert.deepStrictEqual(first, { roster: ['beta'], outOfScope: [], sawRoster: true, skipped: 0 });
+    assert.deepStrictEqual(readSkillRoster(p, { cache }), first);
+    assert.deepStrictEqual(readSkillRoster(p, { cache: new Map() }), first);
+    fs.writeFileSync(p, listing(['alpha'], { initial: true }) + '\n' + 'x'.repeat(5000));
+    const big = new Map();
+    const over = readSkillRoster(p, { cap: 4096, chunk: 1000, cache: big });
+    assert.deepStrictEqual(over, { roster: ['alpha'], outOfScope: [], sawRoster: true, skipped: 1 });
+    assert.deepStrictEqual(readSkillRoster(p, { cap: 4096, chunk: 1000, cache: big }), over);
+  } finally { done(); }
+});

@@ -586,7 +586,8 @@ unchanged): a record over the per-record cap adds `turnsPartial: true` and
 with `turnsError: 'missing' | 'replaced' | 'truncated' | 'unreadable'`. A
 sleeping assistant's turns are the sum of `countTurns` over its session files in
 order (`sleeperTurns`); a file that does not exist is skipped, any other failure
-answers `turns: 0` with its `turnsError`. A peer on an earlier release ignores
+answers `turns: 0` with its `turnsError`, and a sleeper none of whose files
+exist answers `turnsError: 'missing'`. A peer on an earlier release ignores
 both fields. `clodexctl describe session` prints a partial count as
 `turns: N (partial, K skipped)` and a failed one as `turns: - (<turnsError>)`;
 `-o json` prints the reply unchanged.

@@ -1883,6 +1883,17 @@ test('GET .../describe: a sleeper whose transcripts pass the string limit counts
   } finally { fs.truncateSync(files[SLEEPY_NOW], 0); }
 });
 
+test('GET .../describe: a sleeper none of whose transcripts exist answers turnsError missing, not a silent zero', async () => {
+  const { entry: sleepy } = sleeperEntry({});
+  await withDescribeNode({ persisted: { sleepy }, args: { sleepy: DESCRIBE_ARGS } }, async (port) => {
+    const body = JSON.parse((await req(port, '/api/sessions/sleepy/describe')).body);
+    assert.deepStrictEqual(body.activity, {
+      turns: 0, lastTurnTs: null, turnsError: 'missing',
+      pendingMail: 0, lastClear: { at: 1790000000000, reason: 'idle' }, transcriptPath: null,
+    });
+  });
+});
+
 test('GET .../describe: a sleeper with one unreadable transcript answers its reason, not a count of the other file', async () => {
   const { entry: sleepy } = sleeperEntry({
     [SLEEPY_OLD]: null,

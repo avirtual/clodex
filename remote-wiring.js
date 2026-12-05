@@ -658,17 +658,21 @@ function createRemoteWiring(deps) {
 
   function sleeperTurns(entry) {
     const sum = { ok: true, turns: 0, lastTurnTs: null, skipped: 0 };
+    let tried = 0;
+    let found = 0;
     for (const id of allSessionIds(entry)) {
       const file = claudeTranscriptFile(entry, id);
       if (!file) continue;
+      tried++;
       const count = countTurns(file);
       if (!count.ok && count.reason === 'missing') continue;
       if (!count.ok) return count;
+      found++;
       sum.turns += count.turns;
       sum.skipped += count.skipped;
       if (count.lastTurnTs) sum.lastTurnTs = count.lastTurnTs;
     }
-    return sum;
+    return tried && !found ? { ok: false, reason: 'missing' } : sum;
   }
 
   async function transcriptPage(tail, since, limit, after) {

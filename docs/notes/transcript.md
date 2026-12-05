@@ -29,4 +29,4 @@ turns the operator asked to see.
 ## countTurns
 
 Counts the assistant messages `foldMessages` would produce without holding them: per closed turn one final message plus one for a merged interim run, and one message for an unfinished last turn. The cache resumes an appended file at the start of its last record when that record has no newline yet, so a record caught mid-append is counted once.
-`TURN_CACHE_MAX` (64) is a chosen bound, not a measured one: one entry per live seat a peer describes, or per file of a sleeping one. A resume also needs the fingerprint `appendedSince` checks.
+`TURN_CACHE_MAX` (64) is a chosen bound, not a measured one: one entry per live seat a peer describes, or per file of a sleeping one; a sleeper with more files than the bound cycles them through the LRU and misses on every describe, costing time, not correctness. A resume also needs the fingerprint `appendedSince` checks.
