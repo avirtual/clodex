@@ -65,9 +65,9 @@ function createTranscriptSpikeReader({ linkPathFor, started = () => true, watch 
     return res;
   }
 
-  function restart(c, size) {
-    c.offset = Math.max(0, size - tailBytes - 1);
-    c.skip = c.offset > 0 ? c.offset : null;
+  function restart(c, fd, size) {
+    c.offset = Math.max(0, size - tailBytes);
+    c.skip = c.offset > 0 && readAt(files, fd, c.offset - 1, 1)[0] !== NL ? c.offset : null;
     c.tail = true;
     c.lines = [];
     c.sizes = [];
@@ -138,7 +138,7 @@ function createTranscriptSpikeReader({ linkPathFor, started = () => true, watch 
         const replaced = c.ino !== null && c.ino !== st.ino;
         if (c.ino === null || replaced || st.size < c.size || (st.size === c.size && st.mtimeMs !== c.mtime)) {
           if (replaced || st.size < c.size) c.epoch++;
-          restart(c, st.size);
+          restart(c, fd, st.size);
           fresh = true;
         }
         c.ino = st.ino;
