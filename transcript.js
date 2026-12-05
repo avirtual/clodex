@@ -271,7 +271,7 @@ function tailMessages(paths, { capBytes = FETCH_TAIL_BYTES, cap = RECORD_CAP_BYT
     }
     const { messages, firsts } = foldMessages(records);
     for (let i = 0; i < messages.length; i++) messages[i].seq = firsts[i];
-    const olderOmitted = first < snaps.length ? first > 0 || snaps[first].from > 0 : fileBytes > 0;
+    const olderOmitted = first < snaps.length ? snaps[first].base + snaps[first].from > 0 : fileBytes > 0;
     let bytesReturned = fileBytes;
     if (olderOmitted) {
       messages.shift();

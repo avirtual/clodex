@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - The restart and upgrade refusals, the quit dialog and the clodexctl help no longer say "for other teams" about suite jobs the machine is running, since its own team's jobs are counted too.
+- A transcript tail whose window starts exactly at an empty earlier period file no longer drops its first message or reports older messages as omitted.
 
 ## 5.233.0 — 2026-12-05
 

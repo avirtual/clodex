@@ -258,6 +258,19 @@ test('tailMessages: several files read as one, each seq offset by the files befo
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
 
+test('tailMessages: a window that fills exactly at an empty earlier file leaves nothing out and keeps the first message', () => {
+  const dir = tmpDir();
+  const e = path.join(dir, 'e.jsonl');
+  const b = path.join(dir, 'b.jsonl');
+  fs.writeFileSync(e, '');
+  fs.writeFileSync(b, FOUR);
+  try {
+    const tail = tailMessages([e, b], { capBytes: 282 });
+    assert.deepStrictEqual(tail.messages.map((m) => [m.text, m.seq]), [['q1', 0], ['a1', 43], ['q2', 141], ['a2', 184]]);
+    assert.deepStrictEqual([tail.olderOmitted, tail.fileBytes, tail.bytesReturned], [false, 282, 282]);
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
 test('tailMessages: a missing, replaced or truncated file returns its reason', () => {
   const dir = tmpDir();
   const p = path.join(dir, 't.jsonl');
