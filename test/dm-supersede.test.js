@@ -29,7 +29,7 @@ test('two undelivered heartbeats of one run leave one, the newer', () => {
   const f = seatFixture();
   f.beat(KEY_A, '5m 0s');
   f.beat(KEY_A, '10m 0s');
-  assert.deepStrictEqual(f.parked(), ['[agent:from ctl-admin] [run 1 deploy ios] still running — 10m 0s; last: x']);
+  assert.deepStrictEqual(f.parked(), ['[agent:from ctl-admin] [run 1 deploy ios] still running — 10m 0s; last: x (no reply path)']);
   assert.deepStrictEqual(f.injected, []);
 });
 
@@ -45,7 +45,7 @@ test('a heartbeat then the result leaves only the result, delivered', () => {
   f.beat(KEY_A, '5m 0s');
   f.m._onIncoming('seat', { type: 'dm', from: 'ctl-admin', supersede: KEY_A, body: '[run 1 deploy ios] exit 0 (ok)' }, true);
   assert.deepStrictEqual(f.parked(), []);
-  assert.deepStrictEqual(f.injected, ['[agent:from ctl-admin] [run 1 deploy ios] exit 0 (ok)']);
+  assert.deepStrictEqual(f.injected, ['[agent:from ctl-admin] [run 1 deploy ios] exit 0 (ok) (no reply path)']);
 });
 
 test('heartbeats of two runs each keep their own', () => {
@@ -54,22 +54,22 @@ test('heartbeats of two runs each keep their own', () => {
   f.beat(KEY_B, '6m 0s');
   f.beat(KEY_A, '10m 0s');
   assert.deepStrictEqual(f.parked(), [
-    '[agent:from ctl-admin] [run 1 deploy ios] still running — 6m 0s; last: x',
-    '[agent:from ctl-admin] [run 1 deploy ios] still running — 10m 0s; last: x',
+    '[agent:from ctl-admin] [run 1 deploy ios] still running — 6m 0s; last: x (no reply path)',
+    '[agent:from ctl-admin] [run 1 deploy ios] still running — 10m 0s; last: x (no reply path)',
   ]);
 });
 
 test('a progress line with no key is never collapsed', () => {
   const f = seatFixture();
   const progress = (body) => f.m._onIncoming('seat', { type: 'dm', from: 'ctl-admin', delivery: 'passive', body }, true);
-  progress('[run 1 deploy ios]\n→ a …');
+  progress('[run 1 deploy ios] → a …');
   f.beat(KEY_A, '5m 0s');
-  progress('[run 1 deploy ios]\na ok');
+  progress('[run 1 deploy ios] a ok');
   f.beat(KEY_A, '10m 0s');
   assert.deepStrictEqual(f.parked(), [
-    '[agent:from ctl-admin] [run 1 deploy ios]\n→ a …',
-    '[agent:from ctl-admin] [run 1 deploy ios]\na ok',
-    '[agent:from ctl-admin] [run 1 deploy ios] still running — 10m 0s; last: x',
+    '[agent:from ctl-admin] [run 1 deploy ios] → a … (no reply path)',
+    '[agent:from ctl-admin] [run 1 deploy ios] a ok (no reply path)',
+    '[agent:from ctl-admin] [run 1 deploy ios] still running — 10m 0s; last: x (no reply path)',
   ]);
 });
 
@@ -80,9 +80,9 @@ test('a key from another sender, or one that is not filename-safe, collapses not
   f.m._onIncoming('seat', { type: 'dm', from: 'ctl-admin', delivery: 'passive', supersede: '../x', body: 'odd' }, true);
   f.m._onIncoming('seat', { type: 'dm', from: 'ctl-admin', delivery: 'passive', supersede: '../x', body: 'odd 2' }, true);
   assert.deepStrictEqual(f.parked(), [
-    '[agent:from ctl-admin] [run 1 deploy ios] still running — 5m 0s; last: x',
-    '[agent:from other] mine',
-    '[agent:from ctl-admin] odd',
-    '[agent:from ctl-admin] odd 2',
+    '[agent:from ctl-admin] [run 1 deploy ios] still running — 5m 0s; last: x (no reply path)',
+    '[agent:from other] mine (no reply path)',
+    '[agent:from ctl-admin] odd (no reply path)',
+    '[agent:from ctl-admin] odd 2 (no reply path)',
   ]);
 });
