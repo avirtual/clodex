@@ -36815,13 +36815,14 @@ ${m[2].replace(/^\r?\n/, "")}`;
   var require_pty_composer = __commonJS({
     "renderer/lib/pty-composer.js"(exports, module) {
       "use strict";
-      var { bracketPaste } = require_composer_voice();
+      var { bracketPaste, PASTE_OPEN, PASTE_CLOSE } = require_composer_voice();
       var { fmtBytes } = require_format();
       var ATTACH_CHIP_RE = /\[(Image|File) #(\d+)\] ?/gu;
       var CHIP_LABEL = { image: "Image", file: "File" };
       var FILE_NAME_MAX = 24;
       function ptyComposerWrites(text) {
-        return [bracketPaste(text), "\r"];
+        const paste = bracketPaste(text);
+        return paste === `${PASTE_OPEN}${PASTE_CLOSE}` ? ["\r"] : [paste, "\r"];
       }
       function pasteKind(items) {
         const list = Array.from(items || []);

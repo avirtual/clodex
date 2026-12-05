@@ -55,8 +55,16 @@ test('20,000 nested marker fragments are scrubbed in linear time', () => {
   assert.ok(ms < 50, `${ms.toFixed(1)} ms`);
 });
 
-test('an empty draft still yields the two writes', () => {
-  assert.deepStrictEqual(ptyComposerWrites(''), [`${PASTE_OPEN}${PASTE_CLOSE}`, '\r']);
+test('an empty draft writes only the submit key, never an empty bracketed paste', () => {
+  assert.deepStrictEqual(ptyComposerWrites(''), ['\r']);
+});
+
+test('a draft of only paste markers writes only the submit key', () => {
+  assert.deepStrictEqual(ptyComposerWrites('\x1b[201~\x1b[200~'), ['\r']);
+});
+
+test('a draft of only pathless chips expands to empty and writes only the submit key', () => {
+  assert.deepStrictEqual(ptyComposerWrites(expandAttachChips(`${imageChip(1)}${imageChip(2)}`, { images: { 1: null, 2: null } })), ['\r']);
 });
 
 const png = { kind: 'file', type: 'image/png' };
@@ -94,7 +102,7 @@ for (const [label, text, paths, want] of [
   ['a chip-free text is unchanged with paths given', 'plain words', { 1: '/a/img.png' }, 'plain words'],
   ['a leading chip is dropped with its space', `${imageChip(1)}describe this`, { 1: null }, 'describe this'],
   ['chips after text are dropped', `look ${imageChip(1)}${imageChip(2)}`, { 1: null, 2: null }, 'look '],
-  ['a draft of only chips becomes empty', `${imageChip(1)}${imageChip(2)}`, { 1: null, 2: null }, ''],
+  ['a draft of only pathless chips expands to empty text', `${imageChip(1)}${imageChip(2)}`, { 1: null, 2: null }, ''],
   ['newlines around a chip survive', `a\n${imageChip(3)}b`, { 3: null }, 'a\nb'],
   ['a chip-shaped token without a number stays', '[Image #x] ok', {}, '[Image #x] ok'],
   ['no path map keeps every chip-shaped token', `${imageChip(1)}x`, undefined, '[Image #1] x'],
@@ -519,6 +527,33 @@ function attachRig(upload) {
   };
   return { log, deps };
 }
+
+test('ENTER: on the desktop an image-only draft writes Ctrl-V then the submit key, never an empty bracketed paste', async () => {
+  const h = composerHarness({ web: false });
+  await h.paste();
+  assert.strictEqual(h.el.value, '[Image #1] ');
+  h.send();
+  assert.deepStrictEqual(h.writes, ['\x16', '\r']);
+  assert.ok(!h.writes.some((w) => w.includes('\x1b[200~')));
+  assert.strictEqual(h.el.value, '');
+});
+
+test('on the desktop paste then type then send writes Ctrl-V, one paste of the text, then the submit key', async () => {
+  const h = composerHarness({ web: false });
+  await h.paste();
+  h.el.value += 'with text';
+  h.send();
+  assert.deepStrictEqual(h.writes, ['\x16', '\x1b[200~with text\x1b[201~', '\r']);
+});
+
+test('on the desktop type then paste then send writes Ctrl-V, one paste of the text, then the submit key', async () => {
+  const h = composerHarness({ web: false });
+  h.el.value = 'with text ';
+  await h.paste();
+  assert.strictEqual(h.el.value, 'with text [Image #1] ');
+  h.send();
+  assert.deepStrictEqual(h.writes, ['\x16', '\x1b[200~with text \x1b[201~', '\r']);
+});
 
 test('attachImages appends every image pending, uploads them once, then attaches each with its path', async () => {
   const uploads = [];

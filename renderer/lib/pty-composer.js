@@ -1,6 +1,6 @@
 'use strict';
 
-const { bracketPaste } = require('./composer-voice');
+const { bracketPaste, PASTE_OPEN, PASTE_CLOSE } = require('./composer-voice');
 const { fmtBytes } = require('./format');
 
 const ATTACH_CHIP_RE = /\[(Image|File) #(\d+)\] ?/gu;
@@ -8,7 +8,8 @@ const CHIP_LABEL = { image: 'Image', file: 'File' };
 const FILE_NAME_MAX = 24;
 
 function ptyComposerWrites(text) {
-  return [bracketPaste(text), '\r'];
+  const paste = bracketPaste(text);
+  return paste === `${PASTE_OPEN}${PASTE_CLOSE}` ? ['\r'] : [paste, '\r'];
 }
 
 function pasteKind(items) {
