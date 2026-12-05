@@ -1,9 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const { recordsIn, openSnapshot } = require('../transcript-read');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const { exportMarkdown, tailMessages, jsonlToMarkdown } = require('../transcript');
 
 const U = (t) => JSON.stringify({ type: 'user', message: { content: t } });
@@ -11,7 +11,7 @@ const A = (t) => JSON.stringify({ type: 'assistant', message: { content: [{ type
 const FOUR = [U('q1'), A('a1'), U('q2'), A('a2')].join('\n') + '\n';
 
 function tmpDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-read-'));
+  return mkTmpRoot('transcript-read-');
 }
 
 function collect(file, opts = {}) {
