@@ -7,3 +7,7 @@
 ## recordsIn
 
 Splits on the newline byte before decoding, so a multi-byte UTF-8 character cut by a chunk edge is decoded whole. With `partial`, the bytes before the first newline belong to an older record cut by the window and are dropped without being reported as skipped.
+
+## CHUNK_BYTES
+
+1 MiB per positional read: the export of a 600 MB transcript takes about 600 reads, and `recordsIn` holds one chunk beside the record it is assembling.

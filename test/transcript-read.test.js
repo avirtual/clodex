@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { recordsIn, openSnapshot } = require('../transcript-read');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { exportMarkdown, tailMessages, jsonlToMarkdown } = require('../transcript');
+const { exportMarkdown, tailMessages, jsonlToMarkdown, sliceSince } = require('../transcript');
 
 const U = (t) => JSON.stringify({ type: 'user', message: { content: t } });
 const A = (t) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: t }], stop_reason: 'end_turn' } });
@@ -71,8 +71,8 @@ test('tailMessages: a sparse transcript past the string limit returns its last r
   const src = sparseTranscript(dir);
   try {
     const tail = tailMessages(src);
-    assert.deepStrictEqual(tail.messages.map((m) => [m.role, m.text, m.seq]), [['user', 'late question', 600000001], ['assistant', 'the last answer', 600000055]]);
-    assert.deepStrictEqual([tail.olderOmitted, tail.fileBytes, tail.bytesReturned, tail.skipped], [true, 600000166, 165, 0]);
+    assert.deepStrictEqual(tail.messages.map((m) => [m.role, m.text, m.seq]), [['assistant', 'the last answer', 600000055]]);
+    assert.deepStrictEqual([tail.olderOmitted, tail.fileBytes, tail.bytesReturned, tail.skipped], [true, 600000166, 111, 0]);
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
 
@@ -85,7 +85,7 @@ test('exportMarkdown: a record over the cap is left out, counted, and named in t
     const out = await exportMarkdown(src, dest, { agentType: 'claude', sessionName: 's', cap: 100 });
     assert.deepStrictEqual(out, { ok: true, path: dest, skipped: 1 });
     const md = fs.readFileSync(dest, 'utf8');
-    assert.ok(md.endsWith('\n## 👤 User\n\nq1\n\n## 🤖 Assistant\n\na1\n*1 record(s) over the 100-byte record cap were left out of this export.*\n'), md);
+    assert.ok(md.endsWith('\n## 👤 User\n\nq1\n\n## 🤖 Assistant\n\na1\n\n*1 record(s) over the 100-byte record cap were left out of this export.*\n'), md);
     assert.ok(!md.includes('xxxx'));
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
@@ -179,7 +179,7 @@ test('exportMarkdown: a missing, replaced or truncated source returns its reason
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
 
-test('tailMessages: truncation metadata on a file smaller than the cap and on one larger', () => {
+test('tailMessages: truncation metadata on a file smaller than the cap and on one larger, whose first message may be cut and is left out', () => {
   const dir = tmpDir();
   const p = path.join(dir, 't.jsonl');
   fs.writeFileSync(p, FOUR);
@@ -187,11 +187,38 @@ test('tailMessages: truncation metadata on a file smaller than the cap and on on
     const whole = tailMessages(p);
     assert.deepStrictEqual(whole.messages.map((m) => [m.text, m.seq]), [['q1', 0], ['a1', 43], ['q2', 141], ['a2', 184]]);
     assert.deepStrictEqual([whole.olderOmitted, whole.fileBytes, whole.bytesReturned, whole.skipped], [false, 282, 282, 0]);
-    const cut = tailMessages(p, { capBytes: 150 });
-    assert.deepStrictEqual(cut.messages.map((m) => [m.text, m.seq]), [['q2', 141], ['a2', 184]]);
-    assert.deepStrictEqual([cut.olderOmitted, cut.fileBytes, cut.bytesReturned, cut.skipped], [true, 282, 141, 0]);
+    const cut = tailMessages(p, { capBytes: 200 });
+    assert.deepStrictEqual(cut.messages.map((m) => [m.text, m.seq]), [['a2', 184]]);
+    assert.deepStrictEqual([cut.olderOmitted, cut.fileBytes, cut.bytesReturned, cut.skipped], [true, 282, 98, 0]);
     const edge = tailMessages(p, { capBytes: 141 });
-    assert.deepStrictEqual([edge.messages.map((m) => m.text), edge.olderOmitted, edge.bytesReturned], [['q2', 'a2'], true, 141]);
+    assert.deepStrictEqual([edge.messages.map((m) => m.text), edge.olderOmitted, edge.bytesReturned], [['a2'], true, 98]);
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+test('tailMessages: a file starting with an empty line, under the cap, leaves nothing out', () => {
+  const dir = tmpDir();
+  const p = path.join(dir, 't.jsonl');
+  fs.writeFileSync(p, '\n' + FOUR);
+  try {
+    const tail = tailMessages(p);
+    assert.deepStrictEqual([tail.messages.map((m) => m.text), tail.olderOmitted, tail.bytesReturned], [['q1', 'a1', 'q2', 'a2'], false, 283]);
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+const AI = (t) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: t }] } });
+
+test('tailMessages: an interim run cut by the window is never served, so a follower never sees it again under a moved seq', () => {
+  const dir = tmpDir();
+  const p = path.join(dir, 't.jsonl');
+  fs.writeFileSync(p, [U('go'), ...['s00', 's01', 's02', 's03', 's04', 's05', 's06', 's07', 's08', 's09'].map(AI)].join('\n') + '\n');
+  try {
+    const before = tailMessages(p, { capBytes: 200 });
+    fs.appendFileSync(p, ['s10', 's11', 's12', 's13', 's14'].map(AI).join('\n') + '\n');
+    const after = tailMessages(p, { capBytes: 200 });
+    assert.deepStrictEqual([before.olderOmitted, before.fileBytes, after.olderOmitted, after.fileBytes], [true, 783, true, 1153], 'ENTER: the window moved past the run start between the fetches');
+    assert.deepStrictEqual([before.messages, after.messages], [[], []]);
+    const lastSeq = before.messages.length ? before.messages[before.messages.length - 1].seq : -1;
+    assert.deepStrictEqual(sliceSince(after.messages, lastSeq + 1, 500).messages, []);
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
 
@@ -200,9 +227,10 @@ test('tailMessages: a record keeps its seq when the file grows, so a since curso
   const p = path.join(dir, 't.jsonl');
   fs.writeFileSync(p, FOUR);
   try {
+    const before = tailMessages(p, { capBytes: 200 });
     fs.appendFileSync(p, U('q3') + '\n');
-    const grown = tailMessages(p, { capBytes: 150 });
-    assert.deepStrictEqual(grown.messages.map((m) => [m.text, m.seq]), [['a2', 184], ['q3', 282]]);
+    const grown = tailMessages(p, { capBytes: 200 });
+    assert.deepStrictEqual([before.messages.map((m) => [m.text, m.seq]), grown.messages.map((m) => [m.text, m.seq])], [[['a2', 184]], [['a2', 184], ['q3', 282]]]);
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
 
@@ -224,7 +252,7 @@ test('tailMessages: several files read as one, each seq offset by the files befo
   fs.writeFileSync(a, FOUR);
   fs.writeFileSync(b, U('q3') + '\n');
   try {
-    const tail = tailMessages([path.join(dir, 'gone.jsonl'), a, b], { capBytes: 150, skipUnopened: true });
+    const tail = tailMessages([path.join(dir, 'gone.jsonl'), a, b], { capBytes: 250, skipUnopened: true });
     assert.deepStrictEqual(tail.messages.map((m) => [m.text, m.seq]), [['a2', 184], ['q3', 282]]);
     assert.deepStrictEqual([tail.olderOmitted, tail.fileBytes, tail.bytesReturned], [true, 325, 141]);
   } finally { fs.rmSync(dir, { recursive: true }); }

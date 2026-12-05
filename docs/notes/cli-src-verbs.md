@@ -2,8 +2,8 @@
 
 ## logsFollow
 
-`seq` is an index into the merged message list of whatever jsonl
-`run/<name>/transcript.jsonl` currently points at (transcript.js `jsonlToMessages`),
+`seq` is the byte offset of a message's first record in whatever jsonl
+`run/<name>/transcript.jsonl` currently points at (transcript.js `tailMessages`),
 and a restart repoints that symlink at a fresh file (session-manager.js, the
 SessionStart hook at CLI boot). So the follow cursor can legitimately need to move
 BACKWARDS: after a restart the new transcript's seqs start at 0 and every

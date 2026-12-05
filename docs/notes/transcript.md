@@ -24,4 +24,4 @@ turns the operator asked to see.
 
 ## tailMessages
 
-`seq` is the byte offset of a message's first record (plus the sizes of the earlier files for a sleeper), not its ordinal: the window start moves as the file grows, and an ordinal counted from it would shift under a client following with `since`. A client of a server before this change resets when the last `seq` it sees moves, as it does after a re-merge.
+`seq` is the byte offset of a message's first record (plus the sizes of the earlier files for a sleeper), not its ordinal: the window start moves as the file grows, and an ordinal counted from it would shift under a client following with `since`. When the window starts after byte 0 the first folded message is dropped: it may be a merged run whose first record lies before the window, and its `seq` would grow as the window moves, so `logs -f` and the phone page would show it again. Every message served then starts inside the window and keeps its offset. A client of a server before this change resets when the last `seq` it sees moves, as it does after a re-merge.

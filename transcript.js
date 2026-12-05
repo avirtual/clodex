@@ -72,7 +72,7 @@ function jsonlToMarkdown(jsonlPath, agentType, sessionName, { files = fs, cap = 
       else parts.push(...render(r.text));
     }
   } finally { try { files.closeSync(snap.fd); } catch {} }
-  if (skipped) parts.push(skippedLine(skipped, cap));
+  if (skipped) parts.push('\n' + skippedLine(skipped, cap));
   return parts.join('\n') + '\n';
 }
 
@@ -91,7 +91,7 @@ async function exportMarkdown(jsonlPath, dest, { agentType, sessionName, files =
     } catch (e) { throw { failure: failed('unwritable', e) }; }
   };
   try {
-    out = files.createWriteStream(tmp, { flags: 'wx' });
+    try { out = files.createWriteStream(tmp, { flags: 'wx' }); } catch (e) { throw { failure: failed('unwritable', e) }; }
     out.on('error', (e) => { if (e && e.code === 'EEXIST') foreign = true; });
     await write(markdownHead(jsonlPath, agentType, sessionName).join('\n'));
     const render = markdownRenderer();
@@ -102,7 +102,7 @@ async function exportMarkdown(jsonlPath, dest, { agentType, sessionName, files =
     }
     if (!failure && replacedSince(files, jsonlPath, snap)) failure = { ok: false, reason: 'replaced' };
     if (!failure) {
-      if (skipped) await write('\n' + skippedLine(skipped, cap));
+      if (skipped) await write('\n\n' + skippedLine(skipped, cap));
       await write('\n');
       if (out.errored) throw { failure: failed('unwritable', out.errored) };
       out.end();
@@ -259,13 +259,11 @@ function tailMessages(paths, { capBytes = FETCH_TAIL_BYTES, cap = RECORD_CAP_BYT
     }
     const records = [];
     let skipped = 0;
-    let returnedFrom = fileBytes;
     for (let k = first; k < snaps.length; k++) {
       const s = snaps[k];
       const { start, partial } = alignedStart(files, s.fd, s.from);
       for (const r of recordsIn({ files, fd: s.fd, start, end: s.size, partial, cap, chunk })) {
         if (r.kind === 'truncated') return { ok: false, reason: 'truncated' };
-        returnedFrom = Math.min(returnedFrom, s.base + r.offset);
         if (r.kind === 'skipped') skipped++;
         else rowsOf(r.text, s.base + r.offset, records);
       }
@@ -273,7 +271,13 @@ function tailMessages(paths, { capBytes = FETCH_TAIL_BYTES, cap = RECORD_CAP_BYT
     }
     const { messages, firsts } = foldMessages(records);
     for (let i = 0; i < messages.length; i++) messages[i].seq = firsts[i];
-    return { ok: true, messages, olderOmitted: returnedFrom > 0, fileBytes, bytesReturned: fileBytes - returnedFrom, skipped };
+    const olderOmitted = first < snaps.length ? first > 0 || snaps[first].from > 0 : fileBytes > 0;
+    let bytesReturned = fileBytes;
+    if (olderOmitted) {
+      messages.shift();
+      bytesReturned = messages.length ? fileBytes - messages[0].seq : 0;
+    }
+    return { ok: true, messages, olderOmitted, fileBytes, bytesReturned, skipped };
   } catch (e) {
     return failed('unreadable', e);
   } finally {

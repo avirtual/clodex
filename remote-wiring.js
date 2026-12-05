@@ -897,7 +897,7 @@ function createRemoteWiring(deps) {
           const linkPath = pathFor(REGISTRY_DIR, name, 'transcript');
           let jsonlPath;
           try { jsonlPath = fs.realpathSync(linkPath); }
-          catch { return { ok: true, messages: [] }; } // no transcript yet
+          catch { return { ok: true, messages: [], olderOmitted: false, fileBytes: 0, bytesReturned: 0, skipped: 0 }; } // no transcript yet
           return transcriptPage(cachedTail(jsonlPath), since, limit, after);
         },
         send: async (name, text, images, client = null, awaitMs = 0, ref = null) => {
