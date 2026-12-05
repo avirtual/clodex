@@ -872,6 +872,24 @@ test('log rotate: a log under the cap is appended to, not rotated', async (t) =>
   assert.ok(!fs.existsSync(`${logFile}.1`));
 });
 
+test('log rotate: a log of exactly the cap is not rotated', async (t) => {
+  const { sup } = makeSup(ROUTED);
+  const logFile = sup._logFile();
+  fs.mkdirSync(path.dirname(logFile), { recursive: true });
+  fs.writeFileSync(logFile, ''); fs.truncateSync(logFile, 16777216);
+  const rename = t.mock.method(fs, 'renameSync');
+  const { dir, stub } = exitingStub(0);
+  sup._spawn(stub, dir, 47994);
+  await new Promise((resolve) => sup.child.on('exit', resolve));
+  try {
+    assert.strictEqual(rename.mock.calls.length, 0);
+    assert.strictEqual(fs.statSync(logFile).size, 16777216);
+    assert.ok(!fs.existsSync(`${logFile}.1`));
+  } finally {
+    fs.unlinkSync(logFile);
+  }
+});
+
 test('log rotate: a failed rename is logged once and the proxy still spawns on the old log', async (t) => {
   const { sup, logs } = makeSup(ROUTED);
   const logFile = sup._logFile();
