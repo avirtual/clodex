@@ -1176,3 +1176,34 @@ test('InjectQueue paste gate: no human input during the paste wait → no second
   assert.deepStrictEqual(st.writes, ['\x15', '\x1b[200~one\rtwo\x1b[201~', '\r']);
   assert.strictEqual(writeClock(), 10_750, 'written right after the paste flip');
 });
+
+test('InjectQueue: a queued unit with a supersede key is replaced by a newer one, dropped on demand, and never retracted once written', async () => {
+  const writes = [];
+  let ready = false;
+  const q = new InjectQueue({
+    write: (bytes) => writes.push(bytes),
+    settleMsFor: () => 0,
+    quietMs: 0,
+    maxWaitMs: 0,
+    ctrlUSettleMs: 0,
+    lastHumanInputAt: () => 0,
+    isDead: () => false,
+    ready: () => ready,
+    readyPollMs: 1,
+    sleep: () => new Promise((r) => setImmediate(r)),
+  });
+  q.enqueue('status 3m', { supersede: 'k' });
+  q.enqueue('status 6m', { supersede: 'k' });
+  q.enqueue('plain');
+  q.enqueue('other run', { supersede: 'j' });
+  q.enqueue('dropped', { supersede: 'd' });
+  q.dropSuperseded('d');
+  ready = true;
+  await q.settled();
+  assert.deepStrictEqual(writes.filter((w) => w !== '\x15' && w !== '\r'), ['status 6m', 'plain', 'other run']);
+  writes.length = 0;
+  await q.enqueue('status 9m', { supersede: 'k' });
+  await q.enqueue('status 12m', { supersede: 'k' });
+  assert.deepStrictEqual(writes.filter((w) => w !== '\x15' && w !== '\r'), ['status 9m', 'status 12m'],
+    'a unit already written is not retracted by the next');
+});

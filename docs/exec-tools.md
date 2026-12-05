@@ -422,6 +422,12 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   (optional def field, integer ≥ 30 000, default 3m), and stamps its result with
   the same `run #<seq>`. Shorter runs stay silent whatever the def says, so a
   10-second command pays no prompt tax to say it started.
+  Each status line carries the run's supersede key (`execStatusKey`): while an
+  earlier one of the same run is still undelivered to the seat, the new line
+  replaces it, and the run's result, failure, timeout or lost-to-restart line
+  drops it (`_dropSuperseded`), so a seat not taking turns reads one status line,
+  not one per interval. A delivered line is untouched, the started ack is not a
+  status line, and the operator's message log keeps every line as sent.
   A `clodex-run-tests` run that finds the suite lock held queues behind the
   holder (up to 15 min) and its status pings say so; the agent never re-emits
   or schedules a reminder for it.

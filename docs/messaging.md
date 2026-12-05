@@ -304,7 +304,11 @@ inject queue to empty (capped at `INJECT_BOOT_MAXWAIT` past the edge), so a spaw
      Never arms the cap, takes no resend id, no session-mention badge. Targets
      that run the Claude-shape hooks only (claude, clodent: `runsClaudeHooks`);
      Codex and a failed park fall back to a normal wake (degraded to noisy,
-     never dropped).
+     never dropped). A passive park may carry a `supersede` key
+     (`_injectTextPassive`'s third argument): parking a new one first drops
+     every undelivered copy with the same key, here and in the hold queue,
+     the pty inject queue and the stream outbox (`_dropSuperseded`); re-parks
+     from those queues keep the key on disk.
   4. **Ride park** (`_deliverRide`) — a passive park for a lead notice that
      owes the lead nothing because a waking follow-up is guaranteed: an ACCEPT
      whose merge is queued or whose ticket is a report ticket, a REWORK already

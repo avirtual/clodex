@@ -5,6 +5,7 @@
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
 | `execRunStatusReply` | one-line `status:` reply to an exec status query: one run by seq or the last 3 newest-first, tails trimmed by code point, then each head's cmd clipped, to stay inside a 400-char cap | none (pure) | execElapsedLabel | unpinned |
+| `execStatusKey` | the supersede key a tracked exec run's status lines carry, unique per command, run seq and start time | none (pure) | none | unpinned |
 | `streamCodecCtx` | `{bypass, readOnly, model}` codec context for a stream seat, derived from its adapter and extra argv; readOnly accepts the long, short and `--flag=value` spellings of the cap | none (pure) | cli-adapters.adapterFor, cli-adapters.hasBypass, cli-adapters.hasReadOnlyCap, cli-adapters.resolveModelId | session-manager.test.js |
 | `escapeSafeTail` | last `max` code units of a buffer, advanced past an escape sequence or a low surrogate the cut would split | none (pure) | none | session-manager.test.js |
 | `bootNudgeProbeOf` | the first non-blank line of injected bytes, paste markers and Ctrl-U stripped, as up to 32 ink-visible chars to look for in the echo | none (pure) | inkVisibleText | unpinned |
@@ -647,6 +648,7 @@
 | `_deliverPassive` | Parks a never-turn-earning passive entry for a seat that runs the Claude-shape hooks (claude, clodent), falling back to normal delivery | pending/<name>/ | _buildDeliveryText, parkDelivery, _deliverMessage | dm-delivery-latch.test.js session-move.test.js session-manager.test.js lead-notice-ride.test.js |
 | `_deliverRide` | Parks a passive entry stamped with a `due` RIDE_MAX_MS out, for a notice that owes the recipient nothing; a seat without the hooks, dead, behind a dialog, or a throwing park wakes via `_gatedDeliver` | pending/<name>/ | _buildDeliveryText, parkDelivery, _gatedDeliver | lead-notice-ride.test.js |
 | `_flushDueRides` | Ride backstop: flushes the whole pending dir as one turn once the oldest ride is past `due` and no inject hold is set | pending/<name>/ | oldestDueRide, _injectHoldReason, _flushParkedNow | lead-notice-ride.test.js |
+| `_dropSuperseded` | Drops every undelivered copy carrying a supersede key: parked files, the hold queue, the pty inject queue and the stream outbox | pending/<name>/, session._injectQueue, session.outbox | claimParkedByKey, InjectQueue.dropSuperseded, _streamOutboxChanged | exec-run-status.test.js |
 | `_deliverParkedActive` | Parks a turn-earning entry for a booting pty claude seat so the boot-ready edge drains it, arming the fallback timer; a stream seat gets `_deliverMessage` | pending/<name>/ | parkDelivery, _armParkedDrainFallback, _deliverMessage | parked-drain-fallback.test.js review-scope-in-prompt.test.js session-manager.test.js stream-parked-active.test.js |
 | `_armParkedDrainFallback` | Second drain edge for an active park whose boot-ready drain never fired, re-checking until the file is claimed | `s._parkedDrainFallbackTimer`, `s._parkedDrainFallbackFiles`, `s._bootDrainTimer` | _drainPendingAtBootReady | parked-drain-fallback.test.js |
 

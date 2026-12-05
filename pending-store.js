@@ -146,7 +146,7 @@ function parkFileHasId(f, id) {
 // name inherits its predecessor's parked mail (see drainPending). It lives in the
 // PAYLOAD rather than the path so the `<seq>[.<id>].json` grammar and
 // parkFileHasId's segment split stay exactly as they are.
-function parkDelivery(root, name, text, seq, id = null, passive = false, born = null, key = null, ride = null, held = null) {
+function parkDelivery(root, name, text, seq, id = null, passive = false, born = null, key = null, ride = null, held = null, supersede = null) {
   const dir = isHeld(root, name) ? heldDir(root, name) : agentDir(root, name);
       // `.passive.` occupies the id segment slot (4 dot-segments) — safe from
       // parkFileHasId collisions because minted resend ids are 5 or 10 base36
@@ -156,6 +156,7 @@ function parkDelivery(root, name, text, seq, id = null, passive = false, born = 
   const payload = JSON.stringify(Object.assign({ text }, id ? { id } : null,
     typeof born === 'number' ? { born } : null,
     (typeof key === 'string' && key) ? { key } : null,
+    (typeof supersede === 'string' && supersede) ? { supersede } : null,
     (!passive && Number.isFinite(held)) ? { held } : null,
     (passive && ride && typeof ride.due === 'number')
       ? { due: ride.due, ride: { ticket: ride.ticket || null, kind: ride.kind || null } }
@@ -486,7 +487,7 @@ function claimParkedById(root, id) {
   return null;
 }
 
-function claimParkedByKey(root, name, key) {
+function claimParkedByKey(root, name, key, field = 'key') {
   const ids = [];
   let claimed = 0;
   if (typeof key !== 'string' || !key) return { ids, claimed };
@@ -497,7 +498,7 @@ function claimParkedByKey(root, name, key) {
     if (!f.endsWith('.json') || f.startsWith('.')) continue;
     let parked;
     try { parked = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { continue; }
-    if (!parked || parked.key !== key) continue;
+    if (!parked || parked[field] !== key) continue;
     const claim = claimPath(root, `.resend.${key}.${process.pid}.${Date.now()}.${n++}`);
     try {
       fs.renameSync(path.join(dir, f), claim);

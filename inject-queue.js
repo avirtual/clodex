@@ -92,14 +92,23 @@ class InjectQueue {
     this._onPasteCapFire = typeof onPasteCapFire === 'function' ? onPasteCapFire : null;
     this._chain = Promise.resolve();
     this._length = 0;
+    this._supersede = new Map();
   }
 
   get length() { return this._length; }
 
   settled() { return this._chain; }
 
+  dropSuperseded(key) {
+    if (typeof key === 'string' && key) this._supersede.delete(key);
+  }
+
+  _superseded(meta) {
+    return !!(meta && meta.supersede && this._supersede.get(meta.supersede) !== meta.supersedeToken);
+  }
+
   _undelivered(text, meta) {
-    if (!this._onUndelivered) return;
+    if (!this._onUndelivered || this._superseded(meta)) return;
     try { this._onUndelivered(text, meta); } catch {}
   }
 
@@ -135,7 +144,15 @@ class InjectQueue {
       parkKey: opts.parkKey || null,
       onDivert: typeof opts.onDivert === 'function' ? opts.onDivert : null,
     };
-    const run = () => this._drain(text, divert, produce, human, meta, fallback).finally(() => { this._length--; });
+    if (typeof opts.supersede === 'string' && opts.supersede) {
+      meta.supersede = opts.supersede;
+      meta.supersedeToken = {};
+      this._supersede.set(meta.supersede, meta.supersedeToken);
+    }
+    const run = () => this._drain(text, divert, produce, human, meta, fallback).finally(() => {
+      this._length--;
+      if (meta.supersede && this._supersede.get(meta.supersede) === meta.supersedeToken) this._supersede.delete(meta.supersede);
+    });
     this._chain = this._chain.then(run, run);   // run even if a prior item rejected
     return this._chain;
   }
@@ -158,6 +175,7 @@ class InjectQueue {
   }
 
   async _drain(text, divert = null, produce = null, human = false, meta = {}, fallback = null) {
+    if (this._superseded(meta)) return;
     // Bytes written before a fresh seat's input loop enters raw mode are buffered
     // and read as ONE paste-like chunk, so the trailing Enter lands as content
     // instead of submitting. Runs before the quiet-gate: a virgin seat has no
@@ -207,6 +225,7 @@ class InjectQueue {
         if (this._onPasteCapFire) { try { this._onPasteCapFire(text); } catch {} }
       }
     }
+    if (this._superseded(meta)) return;
     if (divert) {
       let claimed = false;
       try { claimed = !!divert(text); } catch {}

@@ -19,7 +19,7 @@ const { EventEmitter } = require('node:events');
 
 const { createSessionManager } = require('../session-manager');
 const { isFilenameToken, parseAndValidate, validateExecDef } = require('../exec-schema');
-const { parkDelivery } = require('../pending-store');
+const { parkDelivery, claimParkedByKey, drainPending } = require('../pending-store');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 
 // The dispatcher spawns on setImmediate, and the spawn itself is preceded by one
@@ -43,6 +43,7 @@ function harness(entry, { cwd = '/proj/alpha' } = {}) {
     REGISTRY_DIR,
     PENDING_DIR,
     parkDelivery,
+    claimParkedByKey,
     isFilenameToken,
     parseAndValidate,
     resolveTeam: () => ({ name: 't', root: '/proj/alpha' }),
@@ -76,7 +77,7 @@ function harness(entry, { cwd = '/proj/alpha' } = {}) {
     return files.filter((f) => f.endsWith('.json') && !f.startsWith('.')).sort()
       .map((f) => ({ file: f, text: JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).text }));
   };
-  return { m, session, replies, parked, children, cleanup };
+  return { m, session, replies, parked, children, cleanup, PENDING_DIR };
 }
 
 const LONG = {
@@ -118,15 +119,17 @@ test('status lines tick with rising elapsed time, and stop dead at exit', async 
     await settle();
 
     t.mock.timers.tick(180000);
+    const first = parked().filter((r) => r.text.includes('still running'));
     t.mock.timers.tick(180000);
     const status = parked().filter((r) => r.text.includes('still running'));
     // ENTER: two ticks must yield two DIFFERENT elapsed readings — a status line
     // that always says the same thing cannot distinguish a live run from a wedged
     // one, which is the whole question the seat is asking.
-    assert.strictEqual(status.length, 2, `two ticks, two status lines, got ${status.length}`);
-    assert.match(status[0].text, /still running — 3m 00s of a 7m ceiling \(run #1\)/);
-    assert.match(status[1].text, /still running — 6m 00s of a 7m ceiling \(run #1\)/);
-    for (const s of status) {
+    assert.strictEqual(first.length, 1, `one tick, one status line, got ${first.length}`);
+    assert.match(first[0].text, /still running — 3m 00s of a 7m ceiling \(run #1\)/);
+    assert.strictEqual(status.length, 1, `the second tick replaces the undelivered first, got ${status.length}`);
+    assert.match(status[0].text, /still running — 6m 00s of a 7m ceiling \(run #1\)/);
+    for (const s of [...first, ...status]) {
       assert.match(s.file, /\.passive\.json$/, 'a progress line may not wake the seat either');
     }
 
@@ -156,7 +159,7 @@ test('a status line carries the run\'s latest stderr line, so a queued run says 
     children[0].stderr.emit('data', 'run-tests: queued behind pid 777 (running 1:05 of a ~6 min suite)\n');
     t.mock.timers.tick(60000);
     const status = parked().filter((r) => r.text.includes('still running'));
-    assert.strictEqual(status.length, 2, 'ENTER: two ticks, two status lines');
+    assert.strictEqual(status.length, 1, 'ENTER: two ticks, the newest status line');
     const second = status.find((r) => r.text.includes('2m 00s'));
     assert.ok(second, `ENTER: the 2m status line exists; got ${JSON.stringify(status)}`);
     assert.match(second.text,
@@ -192,7 +195,9 @@ test('the ack rides passively while the RESULT still wakes the seat', async (t) 
     assert.deepStrictEqual(replies, ['[agent:exec] digest: run #1 811/811 green'],
       'the digest the seat is waiting for must still arrive under its own power, or the run finishes '
       + 'into silence and the seat is back to polling');
-    assert.strictEqual(parked().length, 2, 'and it was not parked');
+    assert.deepStrictEqual(parked().map((r) => r.text.replace(/\. Do not poll.*$/s, '')),
+      ['[agent:exec] digest: started (run #1, pid 4242, ceiling 7m)'],
+      'it was not parked, and the status line it made stale was dropped');
   } finally { cleanup(); }
 });
 
@@ -329,5 +334,118 @@ test('a narrow def that fails replies its LAST stderr line even after 2KB of pro
     children[0].emit('exit', 1, null);
     children[0].emit('close', 1, null);
     assert.match(replies.at(-1), /exit 1: DIGEST 3 failed$/);
+  } finally { cleanup(); }
+});
+
+const LONG20 = { ...LONG, timeoutMs: 1200000 };
+const statusOf = (rows) => rows.filter((r) => r.text.includes('still running'));
+
+test('three status lines of one run with the seat not taking turns leave only the newest undelivered', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const { m, session, parked, children, cleanup } = harness(LONG20);
+  try {
+    m._handleExecIntent(session, 'digest', '{}');
+    await settle();
+    t.mock.timers.tick(180000);
+    t.mock.timers.tick(180000);
+    t.mock.timers.tick(180000);
+    const status = statusOf(parked());
+    assert.strictEqual(status.length, 1, `ENTER: one undelivered status line, got ${JSON.stringify(status)}`);
+    assert.match(status[0].text, /still running — 9m 00s of a 20m ceiling \(run #1\)/);
+    assert.strictEqual(parked().length, 2, 'the started ack is not a status line and stays');
+    children[0].emit('close', 0, null);
+  } finally { cleanup(); }
+});
+
+test('the result queued after the status lines leaves only the result', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const { m, session, replies, parked, children, cleanup } = harness(LONG20);
+  try {
+    m._handleExecIntent(session, 'digest', '{}');
+    await settle();
+    t.mock.timers.tick(180000);
+    t.mock.timers.tick(180000);
+    t.mock.timers.tick(180000);
+    assert.strictEqual(statusOf(parked()).length, 1, 'ENTER: a status line waits undelivered');
+    children[0].stderr.emit('data', '811/811 green\n');
+    children[0].emit('close', 0, null);
+    assert.deepStrictEqual(replies, ['[agent:exec] digest: run #1 811/811 green']);
+    assert.deepStrictEqual(statusOf(parked()), [], 'the stale status line is dropped at the result');
+    assert.strictEqual(parked().length, 1, 'the ack stays');
+  } finally { cleanup(); }
+});
+
+test('two concurrent runs each keep their own newest status line', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const { m, session, parked, children, cleanup } = harness(LONG20);
+  try {
+    m._handleExecIntent(session, 'digest', '{}');
+    m._handleExecIntent(session, 'digest', '{}');
+    await settle();
+    t.mock.timers.tick(180000);
+    t.mock.timers.tick(180000);
+    const status = statusOf(parked()).map((r) => r.text.replace(/\. Do not poll.*$/s, '')).sort();
+    assert.deepStrictEqual(status, [
+      '[agent:exec] digest: still running — 6m 00s of a 20m ceiling (run #1)',
+      '[agent:exec] digest: still running — 6m 00s of a 20m ceiling (run #2)',
+    ]);
+    children[0].emit('close', 1, null);
+    assert.deepStrictEqual(statusOf(parked()).map((r) => r.text.replace(/\. Do not poll.*$/s, '')),
+      ['[agent:exec] digest: still running — 6m 00s of a 20m ceiling (run #2)'],
+      'the first run\'s result drops only its own status line');
+    children[1].emit('close', 1, null);
+  } finally { cleanup(); }
+});
+
+test('a status line delivered before the next one arrives is not retracted', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const { m, session, parked, children, cleanup, PENDING_DIR } = harness(LONG20);
+  try {
+    m._handleExecIntent(session, 'digest', '{}');
+    await settle();
+    t.mock.timers.tick(180000);
+    const delivered = drainPending(PENDING_DIR, 'a', 'test.1');
+    assert.ok(delivered.some((x) => x.includes('still running — 3m 00s')), `ENTER: the 3m line was delivered: ${delivered}`);
+    t.mock.timers.tick(180000);
+    const status = statusOf(parked());
+    assert.strictEqual(status.length, 1);
+    assert.match(status[0].text, /still running — 6m 00s/);
+    children[0].emit('close', 1, null);
+  } finally { cleanup(); }
+});
+
+test('a passive message without a supersede key is never collapsed', () => {
+  const { m, session, parked, cleanup } = harness(LONG20);
+  try {
+    m._injectTextPassive(session, 'plain one');
+    m._injectTextPassive(session, 'plain two');
+    m._injectTextPassive(session, 'keyed one', 'k');
+    m._injectTextPassive(session, 'keyed two', 'k');
+    assert.deepStrictEqual(parked().map((r) => r.text), ['plain one', 'plain two', 'keyed two']);
+  } finally { cleanup(); }
+});
+
+test('a superseded line is dropped from the hold queue, the inject queue and the stream outbox', () => {
+  const { m, cleanup } = harness(LONG20);
+  try {
+    const dropped = [];
+    const outboxItem = (text, key) => {
+      const q = { text, origin: 'system' };
+      if (key) Object.defineProperty(q, 'supersede', { value: key, enumerable: false });
+      return q;
+    };
+    const s = {
+      name: 'b',
+      _injectQueue: [{ text: 'held old', opts: { supersede: 'k' } }, { text: 'held other', opts: { supersede: 'j' } }, 'held plain'],
+      _injectPtyQueue: { dropSuperseded: (k) => dropped.push(k) },
+      outbox: [outboxItem('out old', 'k'), outboxItem('out other', 'j'), outboxItem('out plain')],
+    };
+    let changed = 0;
+    m._streamOutboxChanged = () => { changed += 1; };
+    m._dropSuperseded(s, 'k');
+    assert.deepStrictEqual(s._injectQueue.map((e) => (typeof e === 'string' ? e : e.text)), ['held other', 'held plain']);
+    assert.deepStrictEqual(s.outbox.map((q) => q.text), ['out other', 'out plain']);
+    assert.deepStrictEqual(dropped, ['k']);
+    assert.strictEqual(changed, 1);
   } finally { cleanup(); }
 });
