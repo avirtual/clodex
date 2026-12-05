@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.232.0 — 2026-12-05
+
 - The wirescope proxy's log no longer grows without limit: it is rotated to a single .1 file once it passes 16 MB, at the proxy's next start, and the proxy's last lines are read from the end of the file, where a log over 512 MB used to lose the error text of a failed proxy.
 - Exporting a seat's conversation, and fetching it from another node, no longer read the whole transcript into memory: the export streams it and leaves the previous file untouched if it fails, and a remote fetch returns the recent part and says when older records were left out. Both failed on a transcript over 512 MB.
 - On the desktop app, an image pasted into a seat's input and sent with no text now reaches the agent. It used to stay unsent in the CLI's input while the input box cleared, and then went out, often more than once, with the next message that had text.
