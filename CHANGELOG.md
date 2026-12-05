@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.231.0 — 2026-12-05
+
 - A stream seat whose turn is refused by the provider (out of credit, an auth or API error) is no longer reported as finished: the log carries the provider's message, the operator gets one "turn failed" notice, and who shows the seat as "last turn failed" until a turn succeeds.
 - The conversation view works on a seat with a very large transcript: it reads only the recent part of the file, and afterwards only what was appended, where a transcript over 512 MB used to leave the pane on the plain terminal with no composer and no image paste. Pasting an image where it cannot be taken now says so.
 
