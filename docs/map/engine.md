@@ -205,7 +205,7 @@ seams.skillLister         — (tests only)                     — (tests only) 
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
-| `parseSkillRoster` | the skill roster a seat's claude transcript lists, classified in-scope versus out-of-scope | reads `run/<name>/transcript` | skill-roster.classifySkillRoster | unpinned |
+| `parseSkillRoster` | the skill roster a seat's claude transcript lists, classified in-scope versus out-of-scope | reads `run/<name>/transcript` | skill-roster.readSkillRoster | unpinned |
 | `readEffectiveSkillState` | per-skill on/off overrides from the global, project and local Claude settings plus the managed-policy skills lock | reads `.claude/settings*.json`, managed settings | fs-util.readJsonSafe | default-skill-catalog.test.js |
 | `readEffectiveToolState` | per-tool bare-name denies from the Claude settings layers and policy, the policy ones marked locked | reads `.claude/settings*.json`, managed settings | fs-util.readJsonSafe | default-skill-catalog.test.js |
 | `claudeProjectDir` | `~/.claude/projects/<slug>` for a cwd, or null | none | clodex-paths.claudeProjectSlug | seat-import.test.js |
@@ -223,7 +223,7 @@ seams.skillLister         — (tests only)                     — (tests only) 
 
 - `maybeCompactBeforeResume` is not warmth-neutral for thinking-only turns, and a warmth gate built from its response gates after the rewrite already happened.
 - `claudeProjectDir` hardcodes `~/.claude`, so a seat running under another Claude config dir silently skips the bake and `lastTranscriptWrite` returns null.
-- `parseSkillRoster` and `readSessionMeta` read a whole transcript synchronously, so calling them per tick or per row stalls the host's event loop.
+- `parseSkillRoster` streams a whole transcript synchronously and `readSessionMeta` reads one whole, so calling either per tick or per row stalls the host's event loop.
 
 ## Hooks, watchers, spill, and the SessionManager construction — cleanupOldMessages … platformSkills
 

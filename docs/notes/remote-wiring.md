@@ -62,7 +62,7 @@ A sleeper wakes on a dm unless its `sleep.wakeOn` is an array without `'message'
 
 ## sleeperMessages
 
-Not `cachedMessages`: its one-entry cache belongs to the live path, and a sleeper read would evict it. `claudeTranscriptFile` honours `env.CLAUDE_CONFIG_DIR` because an account seat's `projects/` sits under its config dir (`_claudeTranscriptPath` in session-manager.js).
+`claudeTranscriptFile` honours `env.CLAUDE_CONFIG_DIR` because an account seat's `projects/` sits under its config dir (`_claudeTranscriptPath` in session-manager.js).
 
 ## spawnFromTemplate
 

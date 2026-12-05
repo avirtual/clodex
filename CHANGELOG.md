@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A seat's sleep summary, the skill catalog and a remote describe no longer read the whole transcript into memory.
+
 ## 5.232.0 — 2026-12-05
 
 - The wirescope proxy's log no longer grows without limit: it is rotated to a single .1 file once it passes 16 MB, at the proxy's next start, and the proxy's last lines are read from the end of the file, where a log over 512 MB used to lose the error text of a failed proxy.
