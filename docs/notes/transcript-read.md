@@ -11,3 +11,7 @@ Splits on the newline byte before decoding, so a multi-byte UTF-8 character cut 
 ## CHUNK_BYTES
 
 1 MiB per positional read: the export of a 600 MB transcript takes about 600 reads, and `recordsIn` holds one chunk beside the record it is assembling.
+
+## FINGERPRINT_BYTES
+
+64 bytes, chosen, not measured. `appendedSince` trusts a same-inode file that grew only when the bytes just before the cached offset still match; an in-place rewrite to longer content changes them and forces a full pass. The only in-place rewriter found in this repo is the file editor's save (`writeFilePeek` in engine.js truncates and writes the same inode); seat import renames a copy over the transcript, which changes the inode.

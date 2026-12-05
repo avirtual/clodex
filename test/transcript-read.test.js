@@ -312,7 +312,21 @@ test('countTurns: an unchanged file is not read again, and an appended one is re
     assert.deepStrictEqual(reads, []);
     fs.appendFileSync(p, U('q3') + '\n' + A('a3') + '\n');
     assert.deepStrictEqual(countTurns(p, { files, cache }), { ok: true, turns: 3, lastTurnTs: null, skipped: 0 });
-    assert.strictEqual(Math.min(...reads), 282, reads.join(','));
+    assert.strictEqual(Math.min(...reads), 218, reads.join(','));
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+test('countTurns: a file rewritten in place to longer, different content is counted from the start', () => {
+  const dir = tmpDir();
+  const p = path.join(dir, 't.jsonl');
+  fs.writeFileSync(p, FOUR);
+  const cache = new Map();
+  try {
+    const ino = fs.statSync(p).ino;
+    assert.deepStrictEqual(countTurns(p, { cache }), { ok: true, turns: 2, lastTurnTs: null, skipped: 0 });
+    fs.writeFileSync(p, [U('a much longer opening question '.repeat(10)), A('r1'), U('q2'), AT('r2'), A('r2b'), U('q3'), A('r3')].join('\n') + '\n');
+    assert.strictEqual(fs.statSync(p).ino, ino);
+    assert.deepStrictEqual(countTurns(p, { cache }), { ok: true, turns: 4, lastTurnTs: null, skipped: 0 });
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
 

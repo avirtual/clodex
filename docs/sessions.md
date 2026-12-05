@@ -580,10 +580,17 @@ seat has no persisted args), and activity — assistant turns and last-message t
 from the same transcript source `getTranscript` reads, and the parked-delivery
 count under `pending/<name>`. A live seat's turns are counted by streaming its
 whole transcript (`countTurns` in transcript.js, cached per file and resumed
-from the previous end when it grows): a record over the per-record cap adds
-`turnsPartial: true` and `turnsSkipped: <n>`, and a transcript that cannot be
-read answers `turns: 0` with `turnsError: 'missing' | 'replaced' | 'truncated'
-| 'unreadable'`. A peer on an earlier release ignores both fields.
+from the previous end when it grows and the bytes before that end are
+unchanged): a record over the per-record cap adds `turnsPartial: true` and
+`turnsSkipped: <n>`, and a transcript that cannot be read answers `turns: 0`
+with `turnsError: 'missing' | 'replaced' | 'truncated' | 'unreadable'`. A
+sleeping assistant's turns are the sum of `countTurns` over its session files in
+order (`sleeperTurns`); a file that does not exist is skipped, any other failure
+answers `turns: 0` with its `turnsError`, and a sleeper none of whose files
+exist answers `turnsError: 'missing'`. A peer on an earlier release ignores
+both fields. `clodexctl describe session` prints a partial count as
+`turns: N (partial, K skipped)` and a failed one as `turns: - (<turnsError>)`;
+`-o json` prints the reply unchanged.
 
 ## 3a. Probes (scratch clones)
 

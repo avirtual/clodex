@@ -60,7 +60,7 @@ Wake-on-dm calls `manager.wake` and then `_deliverMessage` as `'user'`, so it ne
 The ref rides the full-arity `_deliverMessage` call only when set, because the three shorter call forms are argument-list pins.
 A sleeper wakes on a dm unless its `sleep.wakeOn` is an array without `'message'`. An absent `wakeOn` keeps waking: records written before the field existed must keep the T3 behaviour.
 
-## sleeperMessages
+## claudeTranscriptFile
 
 `claudeTranscriptFile` honours `env.CLAUDE_CONFIG_DIR` because an account seat's `projects/` sits under its config dir (`_claudeTranscriptPath` in session-manager.js).
 

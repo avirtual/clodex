@@ -124,3 +124,10 @@ test('renderTranscript: the default render ignores ts entirely — byte-identica
     O.renderTranscript([{ role: 'user', text: 'hi', ts: 'x' }], { timestamps: false }),
     '[user] hi', 'an explicit false is the default, not a third mode');
 });
+
+test('describeSession: the turns line marks a partial count, names a failed one, and prints an old-shape reply as before', () => {
+  const turnsOf = (activity) => O.describeSession({ session: { name: 's' }, capabilities: null, activity }).split('\n').find((l) => l.startsWith('turns:'));
+  assert.strictEqual(turnsOf({ turns: 4, lastTurnTs: null, turnsPartial: true, turnsSkipped: 2 }), 'turns:       4 (partial, 2 skipped)');
+  assert.strictEqual(turnsOf({ turns: 0, lastTurnTs: null, turnsError: 'unreadable' }), 'turns:       - (unreadable)');
+  assert.strictEqual(turnsOf({ turns: 7, lastTurnTs: null }), 'turns:       7');
+});

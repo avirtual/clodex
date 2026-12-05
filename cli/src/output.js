@@ -284,6 +284,12 @@ function isoOf(ts) {
   return Number.isFinite(d.getTime()) ? d.toISOString() : String(ts);
 }
 
+function turnsLine(act) {
+  if (act.turnsError) return `- (${act.turnsError})`;
+  const n = act.turns == null ? 0 : act.turns;
+  return act.turnsPartial ? `${n} (partial, ${act.turnsSkipped || 0} skipped)` : n;
+}
+
 function describeSession(body) {
   const { session, capabilities: c, activity: a } = body || {};
   const lines = ['Session', renderDescribe(session || {}), '', 'Capabilities'];
@@ -307,7 +313,7 @@ function describeSession(body) {
   }
   const act = a || {};
   lines.push('', 'Activity', renderDescribe({
-    turns: act.turns == null ? 0 : act.turns,
+    turns: turnsLine(act),
     lastTurn: isoOf(act.lastTurnTs),
     pendingMail: act.pendingMail == null ? 0 : act.pendingMail,
     transcript: act.transcriptPath || '-',

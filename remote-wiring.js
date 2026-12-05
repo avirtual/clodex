@@ -204,7 +204,7 @@ function createRemoteWiring(deps) {
   const {
     path, fs, os, log,
     DEFAULT_WORKSPACE_ID, AGENT_NAME_RE, REGISTRY_DIR, MSG_DIR, OUTBOX_DIR, SELF_LABEL,
-    parseCtxFile, countTurns, sliceSince, jsonlToMessages, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
+    parseCtxFile, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
     claimOutbox, listOutboxOrigins,
     manager, proxyPoller, loadManifest, listTeams, gitWorktree,
     getPeerManager, getTunnelManager, getWebTunnelManager, getSandboxManager,
@@ -265,14 +265,13 @@ function createRemoteWiring(deps) {
     const live = !!(sess && !sess._dead && sess.agentType);
     const entry = getPersistence().get(name);
     if (!(sess && !sess._dead) && !entry) return { ok: false, error: 'Session not found' };
-    let messages = [];
     let transcriptPath = null;
     let count = null;
     if (live) {
       try { transcriptPath = fs.realpathSync(pathFor(REGISTRY_DIR, name, 'transcript')); } catch (e) { count = { ok: false, reason: e && e.code === 'ENOENT' ? 'missing' : 'unreadable' }; }
       if (transcriptPath) count = countTurns(transcriptPath);
     } else if (entry && entry.class === 'assistant') {
-      try { messages = sleeperMessages(entry); } catch { messages = []; }
+      count = sleeperTurns(entry);
     }
     const base = readSessionArgs(name);
     const capabilities = base && base.ok
@@ -281,8 +280,7 @@ function createRemoteWiring(deps) {
         execGrants: (Array.isArray(base.execCommands) ? base.execCommands.map(String) : []).sort(),
       }
       : null;
-    const last = messages.length ? messages[messages.length - 1] : null;
-    let turns = { turns: messages.filter((m) => m && m.role === 'assistant').length, lastTurnTs: (last && last.ts) || null };
+    let turns = { turns: 0, lastTurnTs: null };
     if (count && count.ok) {
       turns = { turns: count.turns, lastTurnTs: count.lastTurnTs };
       if (count.skipped) Object.assign(turns, { turnsPartial: true, turnsSkipped: count.skipped });
@@ -658,17 +656,23 @@ function createRemoteWiring(deps) {
     return out;
   }
 
-  function sleeperMessages(entry) {
-    const all = [];
+  function sleeperTurns(entry) {
+    const sum = { ok: true, turns: 0, lastTurnTs: null, skipped: 0 };
+    let tried = 0;
+    let found = 0;
     for (const id of allSessionIds(entry)) {
       const file = claudeTranscriptFile(entry, id);
       if (!file) continue;
-      let rows;
-      try { rows = jsonlToMessages(file, Infinity); } catch { continue; }
-      for (const m of rows) all.push(m);
+      tried++;
+      const count = countTurns(file);
+      if (!count.ok && count.reason === 'missing') continue;
+      if (!count.ok) return count;
+      found++;
+      sum.turns += count.turns;
+      sum.skipped += count.skipped;
+      if (count.lastTurnTs) sum.lastTurnTs = count.lastTurnTs;
     }
-    all.forEach((m, i) => { m.seq = i; });
-    return all;
+    return tried && !found ? { ok: false, reason: 'missing' } : sum;
   }
 
   async function transcriptPage(tail, since, limit, after) {
