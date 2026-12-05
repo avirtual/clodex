@@ -20393,7 +20393,7 @@ test('task assign: a seat that spawned then failed onto a REUSED tree takes the 
   fsReal.rmSync(root, { recursive: true, force: true });
 });
 
-async function refusedTicketSpawn({ inFlight }) {
+async function refusedTicketSpawn({ inFlight, failure }) {
   const { root, repo } = mkGitRepo();
   const realGw = require('../git-worktree');
   const treeRemovals = [];
@@ -20406,13 +20406,12 @@ async function refusedTicketSpawn({ inFlight }) {
   f.m.create = async (name) => {
     creates.push(name);
     if (inFlight) f.m._creating.add(name);
-    throw Object.assign(new Error(`Session "${name}" already exists`), { code: 'ESESSIONEXISTS' });
+    throw failure || Object.assign(new Error(`Session "${name}" already exists`), { code: 'ESESSIONEXISTS' });
   };
   f.seat('lead');
   f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'add', who: 'hand', id: null, body: 'job one' });
   f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'start', who: null, id: 't1', body: '' });
   await until(() => replies.some((r) => /failed to spawn|already in progress/.test(r)));
-  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
   assert.deepStrictEqual(creates, ['team-hand-1'], 'ENTER: the create ran once and rejected');
   assert.strictEqual(f.m.sessions.has('team-hand-1'), false, 'ENTER: the seat is not in sessions');
   return { f, root, replies, treeRemovals, recordRemovals: f.removed.filter((n) => n === 'team-hand-1') };
@@ -20441,6 +20440,16 @@ test('task start: a refused create of a seat still being created keeps its recor
 
 test('task start: a refused create of a seat neither live nor being created is cleaned up', async () => {
   const { f, root, treeRemovals, recordRemovals } = await refusedTicketSpawn({ inFlight: false });
+  assert.strictEqual(treeRemovals.length, 1);
+  assert.strictEqual(recordRemovals.length, 1);
+  assert.strictEqual(f.one('t1').assignee, 'hand');
+  fsReal.rmSync(root, { recursive: true, force: true });
+});
+
+test('task start: a create that failed on its own error while another start of the name is in flight says it failed to spawn', async () => {
+  const { f, root, replies, treeRemovals, recordRemovals } = await refusedTicketSpawn({ inFlight: true, failure: new Error('reserved name') });
+  assert.ok(replies.includes('[agent:task] ticket t1: seat team-hand-1 failed to spawn (reserved name) — ticket left assigned to "hand"'), replies.join(' | '));
+  assert.strictEqual(replies.some((r) => r.includes('already in progress')), false);
   assert.strictEqual(treeRemovals.length, 1);
   assert.strictEqual(recordRemovals.length, 1);
   assert.strictEqual(f.one('t1').assignee, 'hand');
@@ -22790,8 +22799,9 @@ test('stream turn failed: a refused result warns each time, marks the seat, send
   const { h, s, notes, failWarns, turn } = await mkTurnFailSeat(t, 'sf1');
   mock.timers.enable({ apis: ['Date'], now: 9000 });
   t.after(() => mock.timers.reset());
-  h.m._streamEnqueue(s, { text: 'queued while busy', images: [], origin: 'system' });
   s.streamBusy = true;
+  h.m._streamEnqueue(s, { text: 'queued while busy', images: [], origin: 'system' });
+  assert.strictEqual(h.handles[0].sent.some((m) => JSON.stringify(m).includes('queued while busy')), false, 'ENTER: the enqueue waited for the busy turn');
   h.line('sf1', REFUSED_RESULT);
   assert.deepStrictEqual(failWarns(), [`stream sf1: turn failed: ${REFUSED_TEXT}`]);
   assert.deepStrictEqual(s.turnFailed, { text: REFUSED_TEXT, at: 9000 });
@@ -22805,7 +22815,7 @@ test('stream turn failed: a refused result warns each time, marks the seat, send
 });
 
 test('stream turn failed: the next good result clears the mark and the finished notice returns, and a later failure notices again', async (t) => {
-  const { h, s, notes, failWarns, turn } = await mkTurnFailSeat(t, 'sf2');
+  const { s, notes, failWarns, turn } = await mkTurnFailSeat(t, 'sf2');
   turn(REFUSED_RESULT);
   assert.ok(s.turnFailed, 'ENTER: the seat is marked');
   turn({ type: 'result', subtype: 'success', is_error: false, duration_ms: 900, num_turns: 1, result: 'done', total_cost_usd: 0 });
@@ -22813,7 +22823,6 @@ test('stream turn failed: the next good result clears the mark and the finished 
   turn(REFUSED_RESULT);
   assert.strictEqual(failWarns().length, 2);
   assert.deepStrictEqual(notes, [`sf2 turn failed — ${REFUSED_TEXT}`, 'sf2 finished — Agent completed a turn.', `sf2 turn failed — ${REFUSED_TEXT}`]);
-  void h;
 });
 
 test('stream turn failed: a claude API error (subtype success, is_error true, no api_error) is a failed turn', async (t) => {
