@@ -73,7 +73,7 @@ const { createTermSearch } = require('./term-search');
 const { createIntentHighlight } = require('./intent-highlight');
 const { createVoiceMirror, engineObserved } = require('./voice-mirror');
 const { attachTriggerSubmit, createPtyVoiceDraft, VOICE_QUIET_MS, VOICE_RELEASE_MS } = require('./lib/composer-voice');
-const { ptyComposerWrites, expandAttachChips, ptyImagePasteHandler, attachImages, attachFiles, pasteStripped, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, fileTile, renderAttachStrip } = require('./lib/pty-composer');
+const { ptyComposerWrites, expandAttachChips, ptyImagePasteHandler, listenScreenImagePaste, attachImages, attachFiles, pasteStripped, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, fileTile, renderAttachStrip } = require('./lib/pty-composer');
 const { readImageFile, readAttachFile, clipboardImages } = require('./lib/clipboard-images');
 const { SEAT_FILE_MAX, splitAttachable, rejectedNotice, attachPicker, attachButton } = require('./lib/attach-files');
 const { SEAT_IMAGE_MAX } = require('../seat-images');
@@ -2759,6 +2759,7 @@ function createTerminal(name, peer = null) {
       writePty,
       pickFiles: attachPtyFiles,
     }));
+    listenScreenImagePaste(wrapperEl, { composerShown: () => !composerEl.hidden, toast: (msg) => showToast(msg, { kind: 'error', name }) });
     composerEl.classList.add('seat-composer-attach');
     ptyPicker = attachPicker({ doc: document, parent: wrapperEl, onFiles: attachPtyFiles });
     wrapperEl.appendChild(attachButton(document, () => ptyPicker.open()));

@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { ptyComposerWrites, pasteKind, imageChip, fileChip, expandAttachChips, ptyImagePasteHandler, attachImages, attachFiles, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, renderAttachStrip } = require('../renderer/lib/pty-composer');
+const { ptyComposerWrites, pasteKind, imageChip, fileChip, expandAttachChips, ptyImagePasteHandler, listenScreenImagePaste, attachImages, attachFiles, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, renderAttachStrip } = require('../renderer/lib/pty-composer');
 const { clipboardImages, readImageFile, readAttachFile } = require('../renderer/lib/clipboard-images');
 const { splitAttachable, rejectedNotice } = require('../renderer/lib/attach-files');
 const { PASTE_OPEN, PASTE_CLOSE, bracketPaste } = require('../renderer/lib/composer-voice');
@@ -738,3 +738,23 @@ test('readAttachFile reads { name, size, mediaType, data }, and an unreadable fi
   assert.deepStrictEqual(await readAttachFile(pdfFile(), FakeReader), { name: 'report.pdf', size: 12288, mediaType: 'application/pdf', data: 'JVBERg==' });
   assert.strictEqual(await readAttachFile({ name: 'x', size: 1 }, FakeReader), null);
 });
+
+for (const [row, shown, items, toasts] of [
+  ['an image pasted with no composer shown', false, [{ kind: 'file', type: 'image/png' }], ['An image can be pasted only in the conversation view.']],
+  ['an image pasted while the composer is shown', true, [{ kind: 'file', type: 'image/png' }], []],
+  ['text pasted with no composer shown', false, [{ kind: 'string', type: 'text/plain' }], []],
+]) {
+  test(`listenScreenImagePaste: ${row}, inside an xterm textarea that stops propagation, toasts ${toasts.length}`, () => {
+    const node = () => ({ listeners: [], addEventListener(type, cb, capture = false) { this.listeners.push({ type, cb, capture }); } });
+    const wrapper = node();
+    const textarea = node();
+    textarea.addEventListener('paste', (e) => e.stopPropagation());
+    const seen = [];
+    listenScreenImagePaste(wrapper, { composerShown: () => shown, toast: (m) => seen.push(m) });
+    const ev = { clipboardData: { items }, stopped: false, stopPropagation() { this.stopped = true; } };
+    for (const l of wrapper.listeners) if (l.capture) l.cb(ev);
+    for (const l of textarea.listeners) l.cb(ev);
+    if (!ev.stopped) for (const l of wrapper.listeners) if (!l.capture) l.cb(ev);
+    assert.deepStrictEqual([ev.stopped, seen], [true, toasts]);
+  });
+}

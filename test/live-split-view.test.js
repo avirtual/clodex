@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseTranscript } = require('../transcript-spike');
-const { renderTranscript, renderStatusChips, createLiveSplitView, modeBar, UNREAD_GRACE_MS, UNREAD_TEXT } = require('../renderer/live-split-view');
+const { renderTranscript, renderStatusChips, createLiveSplitView, modeBar, UNREAD_GRACE_MS } = require('../renderer/live-split-view');
 const { OUTPUT_LINE_CAP } = require('../renderer/transcript-rows');
 const { segmentsOf } = require('../transcript-records');
 const { fakeDocument, textOf } = require('./lib/fake-dom');
@@ -1834,13 +1834,16 @@ async function mountUnread(first) {
 
 const unmount = (m) => { m.view.dispose(); m.restore(); mock.timers.reset(); };
 
-for (const reason of ['unavailable', 'unreadable']) {
+for (const [reason, code, text] of [
+  ['unavailable', undefined, 'The transcript for this seat cannot be read: it has no transcript link (no transcript file yet, or its link is missing or broken).'],
+  ['unreadable', 'EACCES', 'The transcript for this seat cannot be read: reading the file failed (EACCES).'],
+]) {
   test(`a pull failing ${reason} past the grace period keeps the bar and says why; Screen still toggles`, async () => {
-    const m = await mountUnread({ ok: false, reason });
+    const m = await mountUnread({ ok: false, reason, code });
     try {
       m.elapse(UNREAD_GRACE_MS);
       assert.ok(barOf(m), 'the pane carries its bar');
-      assert.deepStrictEqual([m.pane.hidden, m.pane.dataset.raw, m.notice.hidden, m.notice.textContent], [false, '1', false, UNREAD_TEXT]);
+      assert.deepStrictEqual([m.pane.hidden, m.pane.dataset.raw, m.notice.hidden, m.notice.textContent], [false, '1', false, text]);
       assert.deepStrictEqual(pressed(m), ['false', 'true', 'false']);
       terminalButton(m).listeners.click();
       assert.deepStrictEqual([m.view.raw(), pressed(m), m.pane.hidden, m.notice.hidden], [true, ['false', 'false', 'true'], false, true]);

@@ -1522,8 +1522,11 @@ Own state + DOM, `init*(deps)`:
   turns a local command's stdout into `{ text, style }` runs and strips every
   other escape sequence; the view builds the spans with `textContent`.
 - **transcript-spike.js** — the main-side reader behind `transcript:pull`:
-  re-reads `run/<name>/transcript.jsonl` after `fs.watch` fires and returns
-  `{ ok, rev, records, source }` built by `transcript-records.js`; `source` = `hash(realpath):epoch`.
+  reads the last `TAIL_BYTES` of `run/<name>/transcript.jsonl` on a first pull,
+  then only the bytes appended since, after `fs.watch` fires, and returns
+  `{ ok, rev, records, source }` built by `transcript-records.js` over that
+  bounded window; `source` = `hash(realpath):epoch`. A failure is
+  `{ ok:false, reason }`, `unreadable` also carrying the error `code`.
 - **transcript-records.js** — pure, electron-free record builder:
   `recordsOf(text)` turns transcript JSONL into typed records (prompt, inbound,
   reply, notification, thinking, assistant, tool paired with its result summary,

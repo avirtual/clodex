@@ -36844,6 +36844,13 @@ ${m[2].replace(/^\r?\n/, "")}`;
         });
       }
       var STRIPPED_PASTE_NOTICE = "Your browser did not hand over the clipboard image \u2014 use the paperclip to attach it.";
+      var SCREEN_IMAGE_NOTICE = "An image can be pasted only in the conversation view.";
+      function listenScreenImagePaste(el, { composerShown, toast }) {
+        el.addEventListener("paste", (e) => {
+          if (composerShown() || pasteKind(e.clipboardData && e.clipboardData.items) !== "image") return;
+          toast(SCREEN_IMAGE_NOTICE);
+        }, true);
+      }
       function pasteStripped(items, web) {
         return web && Array.from(items || []).length === 0;
       }
@@ -36974,7 +36981,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
           el.appendChild(thumb);
         }
       }
-      module.exports = { ptyComposerWrites, pasteKind, imageChip, fileChip, expandAttachChips, ptyImagePasteHandler, attachImages, attachFiles, pasteStripped, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, fileTile, renderAttachStrip };
+      module.exports = { ptyComposerWrites, pasteKind, imageChip, fileChip, expandAttachChips, ptyImagePasteHandler, listenScreenImagePaste, attachImages, attachFiles, pasteStripped, STRIPPED_PASTE_NOTICE, SCREEN_IMAGE_NOTICE, removeChip, chippedAttachments, fileTile, renderAttachStrip };
     }
   });
 
@@ -39536,7 +39543,8 @@ ${m[2].replace(/^\r?\n/, "")}`;
       var TRANSCRIPT_PULL_MS = 1e3;
       var UNREAD_GRACE_MS = 15e3;
       var UNREAD_REASONS = /* @__PURE__ */ new Set(["unavailable", "unreadable"]);
-      var UNREAD_TEXT = "The transcript for this seat cannot be read (no transcript file yet, or its link is missing or broken).";
+      var UNAVAILABLE_TEXT = "The transcript for this seat cannot be read: it has no transcript link (no transcript file yet, or its link is missing or broken).";
+      var unreadText = (res) => res.reason === "unreadable" ? `The transcript for this seat cannot be read: reading the file failed (${res.code || "no error code"}).` : UNAVAILABLE_TEXT;
       var PAINT_TAG_MS = 1e4;
       var PAINT_PLATFORMS = /* @__PURE__ */ new Set(["codex", "muse", "clodent"]);
       var views = /* @__PURE__ */ new WeakMap();
@@ -39699,7 +39707,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         }, { onHelp, onTerminal: onTerminal || (() => setRawView(!raw)) });
         const noticeEl = document.createElement("div");
         noticeEl.className = "transcript-unread";
-        noticeEl.textContent = UNREAD_TEXT;
+        noticeEl.textContent = UNAVAILABLE_TEXT;
         noticeEl.hidden = true;
         paneEl.appendChild(noticeEl);
         const createdAt = now();
@@ -39769,6 +39777,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
             const shown = noticeOn();
             available = !!(res && res.ok);
             unread = !available && !!res && UNREAD_REASONS.has(res.reason);
+            if (unread) noticeEl.textContent = unreadText(res);
             if (available && res.rev !== rev) {
               rev = res.rev;
               fileRecords = Array.isArray(res.records) ? res.records : [];
@@ -40147,7 +40156,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
           }
         };
       }
-      module.exports = { TRANSCRIPT_PULL_MS, UNREAD_GRACE_MS, UNREAD_TEXT, transcriptRowsFor, renderTranscript, renderMenuMirror, renderStatusChips, modeBar, createLiveSplitView };
+      module.exports = { TRANSCRIPT_PULL_MS, UNREAD_GRACE_MS, unreadText, transcriptRowsFor, renderTranscript, renderMenuMirror, renderStatusChips, modeBar, createLiveSplitView };
     }
   });
 
@@ -54720,7 +54729,7 @@ ${detail}` });
       var { createIntentHighlight } = require_intent_highlight();
       var { createVoiceMirror, engineObserved } = require_voice_mirror();
       var { attachTriggerSubmit, createPtyVoiceDraft, VOICE_QUIET_MS, VOICE_RELEASE_MS } = require_composer_voice();
-      var { ptyComposerWrites, expandAttachChips, ptyImagePasteHandler, attachImages, attachFiles, pasteStripped, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, fileTile, renderAttachStrip } = require_pty_composer();
+      var { ptyComposerWrites, expandAttachChips, ptyImagePasteHandler, listenScreenImagePaste, attachImages, attachFiles, pasteStripped, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, fileTile, renderAttachStrip } = require_pty_composer();
       var { readImageFile, readAttachFile, clipboardImages } = require_clipboard_images();
       var { SEAT_FILE_MAX, splitAttachable, rejectedNotice, attachPicker, attachButton } = require_attach_files();
       var { SEAT_IMAGE_MAX } = require_seat_images();
@@ -57401,6 +57410,7 @@ ${detail}` });
             writePty,
             pickFiles: attachPtyFiles
           }));
+          listenScreenImagePaste(wrapperEl, { composerShown: () => !composerEl.hidden, toast: (msg) => showToast(msg, { kind: "error", name }) });
           composerEl.classList.add("seat-composer-attach");
           ptyPicker = attachPicker({ doc: document, parent: wrapperEl, onFiles: attachPtyFiles });
           wrapperEl.appendChild(attachButton(document, () => ptyPicker.open()));

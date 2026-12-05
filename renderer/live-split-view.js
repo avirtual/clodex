@@ -11,7 +11,8 @@ const { readStatusRows } = require('./lib/status-rows');
 const TRANSCRIPT_PULL_MS = 1000;
 const UNREAD_GRACE_MS = 15000;
 const UNREAD_REASONS = new Set(['unavailable', 'unreadable']);
-const UNREAD_TEXT = 'The transcript for this seat cannot be read (no transcript file yet, or its link is missing or broken).';
+const UNAVAILABLE_TEXT = 'The transcript for this seat cannot be read: it has no transcript link (no transcript file yet, or its link is missing or broken).';
+const unreadText = (res) => (res.reason === 'unreadable' ? `The transcript for this seat cannot be read: reading the file failed (${res.code || 'no error code'}).` : UNAVAILABLE_TEXT);
 const PAINT_TAG_MS = 10000;
 const PAINT_PLATFORMS = new Set(['codex', 'muse', 'clodent']);
 const views = new WeakMap();
@@ -185,7 +186,7 @@ function createLiveSplitView(terminal, wrapperEl, { isEligible, platform = () =>
   }, { onHelp, onTerminal: onTerminal || (() => setRawView(!raw)) });
   const noticeEl = document.createElement('div');
   noticeEl.className = 'transcript-unread';
-  noticeEl.textContent = UNREAD_TEXT;
+  noticeEl.textContent = UNAVAILABLE_TEXT;
   noticeEl.hidden = true;
   paneEl.appendChild(noticeEl);
   const createdAt = now();
@@ -258,6 +259,7 @@ function createLiveSplitView(terminal, wrapperEl, { isEligible, platform = () =>
       const shown = noticeOn();
       available = !!(res && res.ok);
       unread = !available && !!res && UNREAD_REASONS.has(res.reason);
+      if (unread) noticeEl.textContent = unreadText(res);
       if (available && res.rev !== rev) {
         rev = res.rev;
         fileRecords = Array.isArray(res.records) ? res.records : [];
@@ -649,4 +651,4 @@ function createLiveSplitView(terminal, wrapperEl, { isEligible, platform = () =>
   };
 }
 
-module.exports = { TRANSCRIPT_PULL_MS, UNREAD_GRACE_MS, UNREAD_TEXT, transcriptRowsFor, renderTranscript, renderMenuMirror, renderStatusChips, modeBar, createLiveSplitView };
+module.exports = { TRANSCRIPT_PULL_MS, UNREAD_GRACE_MS, unreadText, transcriptRowsFor, renderTranscript, renderMenuMirror, renderStatusChips, modeBar, createLiveSplitView };

@@ -220,3 +220,138 @@ for (const [row, linked, turned, reason] of [
     if (linked && !turned) assert.deepStrictEqual(asked, ['s']);
   });
 }
+
+const prompt = (text) => rec({ type: 'user', message: { content: text } });
+function tailFixture(t, text, opts = {}) {
+  const root = mkTmpRoot('clodex-tspike-');
+  const file = path.join(root, 'session.jsonl');
+  const link = path.join(root, 'transcript.jsonl');
+  fs.writeFileSync(file, text);
+  fs.symlinkSync(file, link);
+  const warns = [];
+  const counter = { bytes: 0 };
+  const files = { ...fs, readSync: (...a) => { const n = fs.readSync(...a); counter.bytes += n; return n; } };
+  const reader = createTranscriptSpikeReader({ linkPathFor: () => link, watch: () => null, files, log: { warn: (scope, msg) => warns.push(`${scope}: ${msg}`) }, ...opts });
+  t.after(() => reader.dispose());
+  return { root, file, link, reader, warns, counter };
+}
+
+test('a transcript above the V8 string limit returns ok with its last records', (t) => {
+  const f = tailFixture(t, '');
+  fs.truncateSync(f.file, 600000000);
+  fs.appendFileSync(f.file, `\n${prompt('an older prompt')}\n${prompt('the newest prompt survives')}\n`);
+  const res = f.reader.pull('s');
+  assert.deepStrictEqual([res.ok, res.reason], [true, undefined]);
+  assert.deepStrictEqual(texts(res.records), ['an older prompt', 'the newest prompt survives']);
+  assert.ok(f.counter.bytes <= 8 * 1024 * 1024 + 1, `read ${f.counter.bytes} bytes`);
+});
+
+test('an incremental pull returns only the appended records and reads only the appended bytes', (t) => {
+  const f = tailFixture(t, `${prompt('first')}\n`);
+  assert.deepStrictEqual(texts(f.reader.pull('s').records), ['first']);
+  const added = `${prompt('second')}\n${prompt('third')}\n`;
+  fs.appendFileSync(f.file, added);
+  f.counter.bytes = 0;
+  const next = f.reader.pull('s');
+  assert.deepStrictEqual(texts(next.records), ['first', 'second', 'third']);
+  assert.strictEqual(f.counter.bytes, Buffer.byteLength(added));
+});
+
+test('a first pull keeps only the newest records that fit the bound and drops the partial first line', (t) => {
+  const f = tailFixture(t, `${prompt('a long prompt that falls out of the tail window')}\n${prompt('kept one')}\n${prompt('kept two')}\n`, { tailBytes: 120 });
+  assert.deepStrictEqual(texts(f.reader.pull('s').records), ['kept one', 'kept two']);
+});
+
+test('a file truncated between pulls restarts from the tail and bumps the epoch', (t) => {
+  const f = tailFixture(t, `${prompt('before one')}\n${prompt('before two')}\n`);
+  const a = f.reader.pull('s');
+  fs.writeFileSync(f.file, `${prompt('after')}\n`);
+  const b = f.reader.pull('s');
+  assert.deepStrictEqual(texts(b.records), ['after']);
+  assert.strictEqual(b.source, a.source.replace(/:0$/, ':1'));
+});
+
+test('a file replaced by another inode at the same path restarts from the tail', (t) => {
+  const f = tailFixture(t, `${prompt('old file')}\n`);
+  f.reader.pull('s');
+  const next = path.join(f.root, 'next.jsonl');
+  fs.writeFileSync(next, `${prompt('new file, a longer first line')}\n${prompt('new two')}\n`);
+  fs.renameSync(next, f.file);
+  assert.deepStrictEqual(texts(f.reader.pull('s').records), ['new file, a longer first line', 'new two']);
+});
+
+test('a record growing past the bound between pulls is skipped with one WARN of its size, and the pulls stay ok', (t) => {
+  const f = tailFixture(t, `${prompt('small a')}\n`, { tailBytes: 256 });
+  f.reader.pull('s');
+  fs.appendFileSync(f.file, 'y'.repeat(256));
+  assert.deepStrictEqual(texts(f.reader.pull('s').records), ['small a']);
+  fs.appendFileSync(f.file, `${'y'.repeat(44)}\n${prompt('small b')}\n`);
+  const res = f.reader.pull('s');
+  assert.deepStrictEqual([res.ok, texts(res.records)], [true, ['small a', 'small b']]);
+  assert.deepStrictEqual(f.warns, ['transcript: s: skipped a transcript record of 300 bytes, over the 256-byte read bound']);
+});
+
+test('a record over the bound ending at EOF, appended in one go, is skipped with one WARN and the pull stays ok', (t) => {
+  const f = tailFixture(t, `${prompt('small a')}\n`, { tailBytes: 256 });
+  f.reader.pull('s');
+  fs.appendFileSync(f.file, `${'y'.repeat(1000)}\n`);
+  const res = f.reader.pull('s');
+  assert.deepStrictEqual([res.ok, texts(res.records)], [true, []]);
+  assert.deepStrictEqual(f.warns, ['transcript: s: skipped a transcript record of at least 256 bytes, over the 256-byte read bound']);
+  fs.appendFileSync(f.file, `${prompt('small b')}\n`);
+  assert.deepStrictEqual(texts(f.reader.pull('s').records), ['small b']);
+});
+
+test('more than the bound appended between pulls restarts from the tail and reads at most the bound', (t) => {
+  const f = tailFixture(t, `${prompt('first')}\n`, { tailBytes: 256 });
+  f.reader.pull('s');
+  const filler = Array.from({ length: 40 }, (_, i) => prompt(`filler ${i}`)).join('\n');
+  fs.appendFileSync(f.file, `${filler}\n${prompt('the newest')}\n`);
+  f.counter.bytes = 0;
+  const res = f.reader.pull('s');
+  assert.ok(f.counter.bytes <= 257, `read ${f.counter.bytes} bytes`);
+  assert.deepStrictEqual([res.ok, texts(res.records).slice(-1)], [true, ['the newest']]);
+  assert.ok(!texts(res.records).includes('first'), 'the stale window was dropped');
+});
+
+test('a file replaced by another inode gets a fresh watcher on the new file', (t) => {
+  const root = mkTmpRoot('clodex-tspike-');
+  const file = path.join(root, 'session.jsonl');
+  fs.writeFileSync(file, `${prompt('old file')}\n`);
+  const watchers = [];
+  const watch = (p, cb) => { const w = { cb, closed: false, close() { this.closed = true; }, on() {} }; watchers.push(w); return w; };
+  const reader = createTranscriptSpikeReader({ linkPathFor: () => file, watch });
+  t.after(() => reader.dispose());
+  reader.pull('s');
+  assert.strictEqual(watchers.length, 1, 'ENTER: one watcher before the replacement');
+  const next = path.join(root, 'next.jsonl');
+  fs.writeFileSync(next, `${prompt('new file')}\n`);
+  fs.renameSync(next, file);
+  watchers[0].cb();
+  assert.deepStrictEqual(texts(reader.pull('s').records), ['new file']);
+  assert.deepStrictEqual([watchers.length, watchers[0].closed, watchers[1].closed], [2, true, false]);
+  fs.appendFileSync(file, `${prompt('appended to the new file')}\n`);
+  watchers[1].cb();
+  assert.deepStrictEqual(texts(reader.pull('s').records), ['new file', 'appended to the new file']);
+});
+
+test('a line cut mid-write at the end of the file is left for the next pull', (t) => {
+  const f = tailFixture(t, `${prompt('whole')}\n`);
+  const a = f.reader.pull('s');
+  const line = prompt('cut then completed');
+  fs.appendFileSync(f.file, line.slice(0, 20));
+  const b = f.reader.pull('s');
+  assert.deepStrictEqual([b.rev, texts(b.records)], [a.rev, ['whole']]);
+  fs.appendFileSync(f.file, `${line.slice(20)}\n`);
+  assert.deepStrictEqual(texts(f.reader.pull('s').records), ['whole', 'cut then completed']);
+});
+
+test('an unreadable transcript names its error code and is logged once per seat per reason', (t) => {
+  const f = tailFixture(t, '');
+  fs.rmSync(f.file);
+  fs.mkdirSync(f.file);
+  for (let i = 0; i < 3; i++) assert.deepStrictEqual(f.reader.pull('s'), { ok: false, reason: 'unreadable', code: 'EISDIR' });
+  fs.rmdirSync(f.file);
+  for (let i = 0; i < 3; i++) assert.deepStrictEqual(f.reader.pull('s'), { ok: false, reason: 'unavailable' });
+  assert.deepStrictEqual(f.warns, ['transcript: s: transcript unreadable (EISDIR)', 'transcript: s: transcript unavailable']);
+});
