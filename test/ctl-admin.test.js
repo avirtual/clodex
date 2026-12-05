@@ -271,6 +271,8 @@ test('A10: a deploy runs detached, streams redacted milestones, and reports a wa
     assert.match(progress, /\na ok(\n|$)/);
     assert.ok(!/"type":"log"|token/.test(progress), progress);
     assert.ok(f.dms.every((m) => m.from === 'ctl-admin' && m.type === 'dm'));
+    assert.ok(passive.every((m) => !('supersede' in m)), 'a progress batch carries no key');
+    assert.strictEqual(final.supersede, A.heartbeatKey(1, readRec(f.runs, 1).startedAt));
     const [head, ...tail] = final.body.split('\n');
     assert.match(head, /^\[run 1 deploy ios\] exit 3 \(failed\) after \d+s — log \/.*\/ctl-runs\/1\.log$/);
     assert.ok(tail.join('\n').includes('***'));
@@ -397,9 +399,14 @@ test('A10b: a silent run gets a passive heartbeat before its result', async () =
     const beat = await f.waitDm((m) => /still running/.test(m.body), 'the heartbeat');
     assert.strictEqual(beat.delivery, 'passive');
     assert.match(beat.body, /^\[run 1 restart ios\] still running — \d+s; last: $/);
+    const beatKey = A.heartbeatKey(1, readRec(f.runs, 1).startedAt);
+    assert.ok(beatKey, 'ENTER: the record has a start');
+    assert.strictEqual(beat.supersede, beatKey);
     assert.ok(!f.dms.some((m) => !m.delivery), 'no result before the child exits');
     fs.writeFileSync(release, '');
-    await f.waitDm((m) => /^\[run 1 restart ios\] exit 0 \(ok\)/.test(m.body), 'the result');
+    const result = await f.waitDm((m) => /^\[run 1 restart ios\] exit 0 \(ok\)/.test(m.body), 'the result');
+    assert.strictEqual(result.supersede, beatKey);
+    assert.strictEqual(result.delivery, undefined);
     await until(() => (readRec(f.runs, 1) || {}).notified === true, 'notified:true');
   } finally {
     await f.close();

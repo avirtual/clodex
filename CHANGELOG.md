@@ -16,6 +16,7 @@ blocks a release.
 - The restart and upgrade refusals, the quit dialog and the clodexctl help no longer say "for other teams" about suite jobs the machine is running, since its own team's jobs are counted too.
 - A transcript tail whose window starts exactly at an empty earlier period file no longer drops its first message or reports older messages as omitted.
 - A long exec run's "still running" lines no longer pile up for a seat that is not taking turns: only the newest undelivered one is kept, and it is dropped when the run's result arrives.
+- A deploy or upgrade's "still running" heartbeats and a ticket's repeated stall alarms no longer pile up for a seat that is not taking turns: only the newest undelivered one of each is kept.
 
 ## 5.233.0 — 2026-12-05
 

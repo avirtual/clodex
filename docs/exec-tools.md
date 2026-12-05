@@ -309,7 +309,8 @@ Runs live under `~/.clodex/ctl-runs/`: `<seq>.log` (redacted stream) and
 `<seq>.json` (outcome `running|ok|failed|unknown`). One run per context at a
 time; a second submit is refused naming the live seq. Progress dms from
 `ctl-admin` are passive and at most one per 30 s; the result dm (exit, last
-lines, log path) wakes the seat. A worker that dies without a result (machine
+lines, log path) wakes the seat. A run's "still running" heartbeats carry one supersede key (`heartbeatKey`: run seq and start), so a seat not taking turns holds only the newest undelivered one, and the result dm drops it; milestone batches are never collapsed.
+A worker that dies without a result (machine
 reboot, `kill -9`) is reported `outcome UNKNOWN` by the next sweep — on the
 next deploy/upgrade/restart call (help does not sweep) and once at app boot —
 and nothing is ever re-run. The worker spawns clodexctl in its own process

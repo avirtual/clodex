@@ -374,7 +374,12 @@ function seatSocket(seat) {
   return info && typeof info.socket === 'string' ? info.socket : null;
 }
 
-function sendDm(seat, body, passive = false) {
+function heartbeatKey(seq, startedAt) {
+  const at = Date.parse(startedAt);
+  return Number.isInteger(seq) && Number.isFinite(at) ? `heartbeat.${seq}.${at}` : null;
+}
+
+function sendDm(seat, body, passive = false, supersede = null) {
   return new Promise((resolve) => {
     const sock = NAME_RE.test(String(seat)) ? seatSocket(seat) : null;
     if (!sock) { resolve(false); return; }
@@ -382,6 +387,7 @@ function sendDm(seat, body, passive = false) {
     const done = (ok) => { if (!settled) { settled = true; resolve(ok); } };
     const msg = { from: FROM, body, type: 'dm' };
     if (passive) msg.delivery = 'passive';
+    if (supersede) msg.supersede = supersede;
     if (process.env.CLODEX_AGENT_CRED) msg.cred = process.env.CLODEX_AGENT_CRED;
     const conn = net.createConnection(sock, () => conn.end(Buffer.from(JSON.stringify(msg), 'utf8'), () => done(true)));
     conn.on('error', () => done(false));
@@ -452,7 +458,7 @@ async function sweep(dir, { send = sendDm } = {}) {
         fs.appendFileSync(path.join(dir, `${seq}.log`), `# outcome unknown — ${reason} (swept ${now()})\n`, { mode: 0o600 });
       } catch {}
       try { fs.unlinkSync(lockFile); } catch {}
-      const ok = await send(lock.seat, `[run ${seq} ${lock.verb} ${ctx}] outcome UNKNOWN — ${reason}; nothing was re-run. log ${path.join(dir, `${seq}.log`)}`);
+      const ok = await send(lock.seat, `[run ${seq} ${lock.verb} ${ctx}] outcome UNKNOWN — ${reason}; nothing was re-run. log ${path.join(dir, `${seq}.log`)}`, false, heartbeatKey(seq, rec && rec.startedAt ? rec.startedAt : lock.startedAt));
       if (ok) { try { updateRecord(dir, seq, { notified: true }); } catch {} }
       continue;
     }
@@ -467,7 +473,7 @@ async function sweep(dir, { send = sendDm } = {}) {
   }
   pending.sort((a, b) => b.seq - a.seq);
   for (const rec of pending.slice(0, SWEEP_RESULTS)) {
-    const ok = await send(rec.seat, resultBody(rec, dir, logTail(path.join(dir, `${rec.seq}.log`))));
+    const ok = await send(rec.seat, resultBody(rec, dir, logTail(path.join(dir, `${rec.seq}.log`))), false, heartbeatKey(rec.seq, rec.startedAt));
     if (ok) { try { updateRecord(dir, rec.seq, { notified: true }); } catch {} }
   }
 }
@@ -645,6 +651,7 @@ async function runWorker() {
   const started = Date.now();
   const tag = `[run ${seq} ${verb} ${ctx}]`;
   const heartbeatMs = Number(env.CTLA_HEARTBEAT_MS) > 0 ? Number(env.CTLA_HEARTBEAT_MS) : HEARTBEAT_MS;
+  const beatKey = heartbeatKey(seq, env.CTLA_STARTED);
   let tokens = redactionTokens();
   const stamp = () => new Date().toTimeString().slice(0, 8);
   const append = (line) => { try { fs.appendFileSync(logFile, line + '\n', { mode: 0o600 }); } catch {} };
@@ -665,10 +672,10 @@ async function runWorker() {
   let closed = false;
   let finished = false;
 
-  const sendPassive = async (body) => {
+  const sendPassive = async (body, supersede = null) => {
     lastSent = Date.now();
     armHeartbeat();
-    await sendDm(seat, body, true);
+    await sendDm(seat, body, true, supersede);
   };
   const flush = async () => {
     flushTimer = null;
@@ -682,7 +689,7 @@ async function runWorker() {
     heartbeatTimer = setTimeout(() => {
       heartbeatTimer = null;
       if (closed) return;
-      sendPassive(`${tag} still running — ${elapsed(Date.now() - started)}; last: ${clip(lastLine, 200)}`);
+      sendPassive(`${tag} still running — ${elapsed(Date.now() - started)}; last: ${clip(lastLine, 200)}`, beatKey);
     }, heartbeatMs);
   }
   const milestone = (line) => {
@@ -744,7 +751,7 @@ async function runWorker() {
     if (lock && lock.seq === seq) { try { fs.unlinkSync(lockFile); } catch {} }
     const body = redact(resultBody(rec, dir, tail), tokens);
     for (let i = 0; i < RESULT_TRIES; i++) {
-      if (await sendDm(seat, body)) {
+      if (await sendDm(seat, body, false, beatKey)) {
         updateRecord(dir, seq, { notified: true });
         break;
       }
@@ -793,7 +800,7 @@ async function runWorker() {
 module.exports = {
   VERB_TABLE, LOCATOR_FLAGS, CREDENTIAL_FLAGS, Refusal,
   tokenize, gate, deployLocator, buildArgv, redact, redactionTokens, renderMilestone, packDm,
-  helpWords, helpTrailer, childEnv, sweep, resultBody, logTail, clip,
+  helpWords, helpTrailer, childEnv, sweep, resultBody, logTail, clip, heartbeatKey,
 };
 if (require.main !== module) return;
 
