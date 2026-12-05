@@ -7,6 +7,9 @@ const crypto = require('crypto');
 const { spawn, execFileSync } = require('child_process');
 const { isEnvTruthy, teeBlindBackend } = require('./claude-env');
 
+const LOG_TAIL_BYTES = 64 * 1024;
+const LOG_ROTATE_BYTES = 16 * 1024 * 1024;
+
 function wirescopeBindHost(env = process.env) {
   return env.CLODEX_WIRESCOPE_HOST || '127.0.0.1';
 }
@@ -427,10 +430,27 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
 
 
     _logTail() {
+      let fd;
       try {
-        const buf = fs.readFileSync(this._logFile(), 'utf8');
-        return buf.trim().split('\n').slice(-3).join(' ').slice(-300);
-      } catch { return ''; }
+        fd = fs.openSync(this._logFile(), 'r');
+        const size = fs.fstatSync(fd).size;
+        const len = Math.min(size, LOG_TAIL_BYTES);
+        const buf = Buffer.alloc(len);
+        const got = fs.readSync(fd, buf, 0, len, size - len);
+        let text = buf.subarray(0, got).toString('utf8');
+        if (len < size) text = text.slice(text.indexOf('\n') + 1);
+        return text.trim().split('\n').slice(-3).join(' ').slice(-300);
+      } catch { return ''; } finally {
+        if (fd !== undefined) { try { fs.closeSync(fd); } catch {} }
+      }
+    }
+
+    _rotateLog() {
+      const file = this._logFile();
+      let size;
+      try { size = fs.statSync(file).size; } catch { return; }
+      if (size <= LOG_ROTATE_BYTES) return;
+      try { fs.renameSync(file, `${file}.1`); } catch (e) { warn(`could not rotate ${file}: ${e.message}`); }
     }
 
     // Spawn uvicorn from the resolved source with the venv's python.
@@ -444,6 +464,7 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
     _spawn(python, dir, port) {
       const { logDir, warmthDb } = this._dirs();
       try { fs.mkdirSync(logDir, { recursive: true }); } catch {}
+      this._rotateLog();
       let logFd = 'ignore';
       try { logFd = fs.openSync(this._logFile(), 'a'); } catch {}
 
