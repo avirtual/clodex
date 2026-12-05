@@ -36,6 +36,10 @@ function execElapsedLabel(ms) {
   return `${mins}m ${secs}s`;
 }
 
+function execStatusKey(cmd, seq, startedAt) {
+  return `exec-status.${cmd}.${seq}.${startedAt}`;
+}
+
 function execRunStatusReply(execRuns, rawBody, now) {
   const runs = Array.isArray(execRuns) ? execRuns : [];
   let wanted = null;
@@ -3101,6 +3105,7 @@ function createSessionManager(deps) {
           runs.sort((a, b) => a.seq - b.seq);
           while (runs.length > EXEC_RUN_RECORD_CAP) runs.shift();
         }
+        if (Number.isFinite(r.startedAt)) this._dropSuperseded(target, execStatusKey(r.cmd, r.seq, r.startedAt));
         this._injectText(target, `[agent:exec] ${body}`, { parkable: true });
         log.warn('intent', `exec ${r.cmd} by ${r.name}: run #${r.seq} lost to a host restart (pid ${r.pid})`);
         delivered += 1;
@@ -3258,14 +3263,15 @@ function createSessionManager(deps) {
       if (typeof s._streamHoldTimer.unref === 'function') s._streamHoldTimer.unref();
     }
 
-    _streamEnqueue(s, item, onSend = null, produce = null, parkKey = null, { parkId = null, fallback = null, onDivert = null } = {}) {
+    _streamEnqueue(s, item, onSend = null, produce = null, parkKey = null, { parkId = null, fallback = null, onDivert = null, supersede = null } = {}) {
       if (onSend) Object.defineProperty(item, 'onSend', { value: onSend, enumerable: false });
       if (produce) Object.defineProperty(item, 'produce', { value: produce, enumerable: false });
       if (parkKey) Object.defineProperty(item, 'parkKey', { value: parkKey, enumerable: false });
       if (parkId) Object.defineProperty(item, 'parkId', { value: parkId, enumerable: false });
       if (typeof fallback === 'function') Object.defineProperty(item, 'fallback', { value: fallback, enumerable: false });
       if (typeof onDivert === 'function') Object.defineProperty(item, 'onDivert', { value: onDivert, enumerable: false });
-      const held = !s.streamBusy && !this._streamStopped(s) && this._streamHintHeld(s);
+      if (supersede) Object.defineProperty(item, 'supersede', { value: supersede, enumerable: false });
+      const held =!s.streamBusy && !this._streamStopped(s) && this._streamHintHeld(s);
       const idle = !s.streamBusy && !held && !this._streamStopped(s);
       if (idle && !s.outbox.length) {
         const payload = item.wire ? { text: '', images: [], wire: item.wire } : this._streamJoin([item]);
@@ -3333,7 +3339,7 @@ function createSessionManager(deps) {
           continue;
         }
         try {
-          parkDelivery(PENDING_DIR, s.name, text, this._nextParkSeq(), q.parkId || null, false, born, q.parkKey || null);
+          parkDelivery(PENDING_DIR, s.name, text, this._nextParkSeq(), q.parkId || null, false, born, q.parkKey || null, null, null, q.supersede || null);
           const pics = Array.isArray(q.images) && q.images.length ? `, ${q.images.length} image(s) dropped` : '';
           log.warn('inject', `re-parked a queued outbox item for ${s.name} (${reason}, ${text.length} chars${pics})`);
           if (typeof q.onDivert === 'function') { try { q.onDivert('dead'); } catch {} }
@@ -6828,7 +6834,7 @@ function createSessionManager(deps) {
         const held = session._injectQueue.splice(0);
         for (const e of held) {
           if (e && typeof e.produce === 'function') this._streamEnqueueSystem(session, '', e.produce, 'queued flush');
-          else if (e && e.opts) this._streamEnqueueSystem(session, e.text, null, 'queued flush', null, e.opts.parkKey || null);
+          else if (e && e.opts) this._streamEnqueueSystem(session, e.text, null, 'queued flush', null, e.opts.parkKey || null, e.opts.supersede ? { supersede: e.opts.supersede } : {});
           else this._streamEnqueueSystem(session, e, null, 'queued flush');
         }
         return;
@@ -6884,7 +6890,7 @@ function createSessionManager(deps) {
         }
         const opts = (e && e.opts) || {};
         try {
-          parkDelivery(PENDING_DIR, session.name, text, this._nextParkSeq(), opts.parkId || null, false, born, opts.parkKey || null);
+          parkDelivery(PENDING_DIR, session.name, text, this._nextParkSeq(), opts.parkId || null, false, born, opts.parkKey || null, null, null, opts.supersede || null);
           parked++;
           if (e && typeof e.produce === 'function' && typeof opts.onDivert === 'function') {
             try { opts.onDivert(session._dead ? 'dead' : why); } catch {}
@@ -8465,7 +8471,7 @@ function createSessionManager(deps) {
         if (capture && capture(text)) return;
         this._injectText(session, text, { parkable: true, ownScope: true });
       };
-      const notice = (msg) => this._injectTextPassive(session, `[agent:exec] ${msg}`);
+      const notice = (msg, supersede = null) => this._injectTextPassive(session, `[agent:exec] ${msg}`, supersede);
       const who = session.name;
       const fail = (msg, kind = null) => {
         if (kind) this.recordMisfire(session, kind, intent, `${cmd}: ${msg}`);
@@ -8635,11 +8641,13 @@ function createSessionManager(deps) {
         let statusTimer = null;
         let record = null;
         let runTag = '';
+        let statusKey = null;
         if (tracked) {
           const ceilingMin = Math.ceil(timeoutMs / 60000);
           const runs = session.execRuns || (session.execRuns = []);
           const seq = runs.length ? runs[runs.length - 1].seq + 1 : 1;
           runTag = `run #${seq} `;
+          statusKey = execStatusKey(cmd, seq, startedAt);
           record = {
             seq, cmd, pid: child.pid, startedAt, endedAt: null, state: 'running', tail: '', ceilingMin,
           };
@@ -8667,7 +8675,7 @@ function createSessionManager(deps) {
           statusTimer = setInterval(() => {
             const latest = lastStderrLine().slice(0, EXEC_LINE_MAX);
             notice(`${cmd}: still running — ${execElapsedLabel(Date.now() - startedAt)} `
-              + `of a ${ceilingMin}m ceiling (run #${seq})${latest ? ` — ${latest}` : ''}. Do not poll; END YOUR TURN.`);
+              + `of a ${ceilingMin}m ceiling (run #${seq})${latest ? ` — ${latest}` : ''}. Do not poll; END YOUR TURN.`, statusKey);
           }, statusEveryMs);
           if (statusTimer && typeof statusTimer.unref === 'function') statusTimer.unref();
         }
@@ -8684,6 +8692,7 @@ function createSessionManager(deps) {
           done = true;
           clearTimeout(timer);
           if (statusTimer) { clearInterval(statusTimer); statusTimer = null; }
+          if (statusKey) this._dropSuperseded(session, statusKey);
           fn();
         };
         const timer = setTimeout(() => {
@@ -10598,6 +10607,7 @@ function createSessionManager(deps) {
             parkId: opts.parkId || null,
             fallback: typeof opts.fallback === 'function' ? opts.fallback : null,
             onDivert: typeof opts.onDivert === 'function' ? opts.onDivert : null,
+            supersede: typeof opts.supersede === 'string' ? opts.supersede : null,
           });
         return;
       }
@@ -10630,6 +10640,7 @@ function createSessionManager(deps) {
       if (onDivert) qopts.onDivert = onDivert;
       if (opts.parkId) qopts.parkId = opts.parkId;
       if (opts.parkKey) qopts.parkKey = opts.parkKey;
+      if (opts.supersede) qopts.supersede = opts.supersede;
       if (opts.human === true) qopts.human = true;
       this._injectQueueFor(session).enqueue(produce ? '' : text, Object.keys(qopts).length ? qopts : undefined);
     }
@@ -10702,7 +10713,7 @@ function createSessionManager(deps) {
             if (typeof meta.onDivert === 'function') { try { meta.onDivert(session._dead ? 'dead' : 'paste-off'); } catch {} }
             try {
               const born = typeof session.createdAt === 'number' ? session.createdAt : null;
-              parkDelivery(PENDING_DIR, session.name, t, this._nextParkSeq(), meta.parkId || null, false, born, meta.parkKey || null);
+              parkDelivery(PENDING_DIR, session.name, t, this._nextParkSeq(), meta.parkId || null, false, born, meta.parkKey || null, null, null, meta.supersede || null);
               if (!session._dead) this._armParkCap(session);
               log.warn('inject', `re-parked an undelivered inject for ${session.name} (${session._dead ? 'dead' : 'paste mode off'}, ${t.length} chars)`);
             } catch (e) {
@@ -10851,17 +10862,41 @@ function createSessionManager(deps) {
       return this._flushParkedNow(target, claimTag('ride'), 'ride-cap');
     }
 
-    _injectTextPassive(session, text) {
+    _dropSuperseded(session, supersede) {
+      if (!session || typeof supersede !== 'string' || !supersede) return;
+      try {
+        claimParkedByKey(PENDING_DIR, session.name, supersede, 'supersede');
+      } catch (e) {
+        log.warn('inject', `superseded park drop failed for ${session.name}: ${e.message}`);
+      }
+      const mine = (e) => !!(e && e.opts && e.opts.supersede === supersede);
+      if (Array.isArray(session._injectQueue) && session._injectQueue.some(mine)) {
+        session._injectQueue = session._injectQueue.filter((e) => !mine(e));
+      }
+      if (session._injectPtyQueue) session._injectPtyQueue.dropSuperseded(supersede);
+      if (Array.isArray(session.outbox)) {
+        const before = session.outbox.length;
+        for (let i = session.outbox.length - 1; i >= 0; i--) {
+          if (session.outbox[i] && session.outbox[i].supersede === supersede) session.outbox.splice(i, 1);
+        }
+        if (session.outbox.length !== before) this._streamOutboxChanged(session);
+      }
+    }
+
+    _injectTextPassive(session, text, supersede = null) {
       if (!session || session._dead || session.clone) return;
+      const key = typeof supersede === 'string' && supersede ? supersede : null;
+      if (key) this._dropSuperseded(session, key);
+      const opts = key ? { parkable: true, supersede: key } : { parkable: true };
       if (!drainsParkedMail(session.agentType)) {
-        this._injectText(session, text, { parkable: true });
+        this._injectText(session, text, opts);
         return;
       }
       try {
-        parkDelivery(PENDING_DIR, session.name, text, this._nextParkSeq(), null, true, this._bornFor(session.name));
+        parkDelivery(PENDING_DIR, session.name, text, this._nextParkSeq(), null, true, this._bornFor(session.name), null, null, null, key);
       } catch (e) {
         log.error('inject', `passive park failed for ${session.name}: ${e.message} — delivering normally`);
-        this._injectText(session, text, { parkable: true });
+        this._injectText(session, text, opts);
         return;
       }
       this._broadcast('ipc-message', {
