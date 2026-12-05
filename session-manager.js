@@ -183,7 +183,7 @@ const { atomicWriteFileSync } = require('./fs-util');
 const { withClaudeConfigLock } = require('./claude-config-lock');
 const { composeBrief, idleDecision, idleClearAfterMs, idleClearDecision, briefPathFor, clientTokenPathFor, pickMaxAwakeVictim, splitTurnText, BRIEF_TAIL, BRIEF_MAX_BYTES } = require('./assistant-sleep');
 const { idleCandidates } = require('./idle-pause');
-const { cachedMessages } = require('./transcript');
+const { tailMessages } = require('./transcript');
 const { isAgentType, adapterFor, accountEnvKey, runsClaudeHooks, streamFor: adapterStreamFor, hasBypass, hasReadOnlyCap, postureOf, resolveModelId, resolveEffort } = require('./cli-adapters');
 
 function drainsParkedMail(type) {
@@ -4287,10 +4287,15 @@ function createSessionManager(deps) {
       const entry = p.get(name) || {};
       const briefTail = entry.sleep && entry.sleep.briefTail;
       let brief = null;
-      try {
-        const messages = cachedMessages(fs.realpathSync(pathFor(REGISTRY_DIR, name, 'transcript')));
-        brief = composeBrief({ messages, tail: Number.isInteger(briefTail) && briefTail >= 1 && briefTail <= 50 ? briefTail : BRIEF_TAIL, maxBytes: BRIEF_MAX_BYTES });
-      } catch { brief = null; }
+      let read;
+      try { read = tailMessages(fs.realpathSync(pathFor(REGISTRY_DIR, name, 'transcript'))); }
+      catch (e) { read = { ok: false, reason: e && e.code === 'ENOENT' ? 'missing' : 'unreadable' }; }
+      if (!read.ok) log.info('session', `sleep ${name}: no brief, transcript ${read.reason}`);
+      else {
+        try {
+          brief = composeBrief({ messages: read.messages, olderOmitted: read.olderOmitted, tail: Number.isInteger(briefTail) && briefTail >= 1 && briefTail <= 50 ? briefTail : BRIEF_TAIL, maxBytes: BRIEF_MAX_BYTES });
+        } catch { brief = null; }
+      }
       if (typeof brief === 'string') {
         const briefPath = briefPathFor(REGISTRY_DIR, name);
         try {

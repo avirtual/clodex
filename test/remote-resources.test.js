@@ -14,6 +14,7 @@ const { RemoteServer, RESOURCES, DM_MAX_BODY } = require('../remote');
 const { createTicketsStore } = require('../tickets-store');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { pathFor } = require('../clodex-paths');
+const { countTurns } = require('../transcript');
 
 const REMOTE_SRC = fs.readFileSync(path.join(__dirname, '..', 'remote.js'), 'utf-8');
 
@@ -1734,19 +1735,20 @@ const DESCRIBE_ARGS = {
   execCommands: ['zeta-run', 'alpha-check'], env: { SECRET: 'v' }, mcpServers: ['notes', 'fs'],
 };
 
-function describeDeps({ persisted = {}, args = {} } = {}) {
+const DESCRIBE_U = (t, ts) => JSON.stringify({ type: 'user', timestamp: ts, message: { content: t } });
+const DESCRIBE_A = (t, ts) => JSON.stringify({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'text', text: t }], stop_reason: 'end_turn' } });
+
+function describeDeps({ persisted = {}, args = {}, counter = null } = {}) {
   const made = makeDeps();
   const { deps } = made;
   const reg = deps.REGISTRY_DIR;
   deps.manager.sessions.set('stream1', { name: 'stream1', type: 'codex', agentType: 'codex', cwd: path.join(reg, 'w'), workspaceId: 'ws-alpha', io: 'stream' });
   const jsonl = path.join(reg, 'stream1.jsonl');
   fs.mkdirSync(path.dirname(pathFor(reg, 'stream1', 'transcript')), { recursive: true });
-  fs.writeFileSync(jsonl, '');
+  fs.writeFileSync(jsonl, [DESCRIBE_U('q1', '2026-10-01T00:00:00.000Z'), DESCRIBE_A('a1', '2026-10-01T00:00:01.000Z'),
+    DESCRIBE_U('q2', '2026-10-01T00:00:02.000Z'), DESCRIBE_A('a2', '2026-10-01T00:00:03.000Z')].join('\n') + '\n');
   fs.symlinkSync(jsonl, pathFor(reg, 'stream1', 'transcript'));
-  deps.cachedMessages = (p) => (p === fs.realpathSync(jsonl)
-    ? [{ role: 'user', ts: '2026-10-01T00:00:00.000Z' }, { role: 'assistant', ts: '2026-10-01T00:00:01.000Z' },
-      { role: 'user', ts: '2026-10-01T00:00:02.000Z' }, { role: 'assistant', ts: '2026-10-01T00:00:03.000Z' }]
-    : []);
+  deps.countTurns = counter || ((p, opts) => countTurns(p, { cache: new Map(), ...opts }));
   deps.jsonlToMessages = () => [{ role: 'user', ts: '2026-09-01T00:00:00.000Z' }, { role: 'assistant', ts: '2026-09-01T00:00:05.000Z' }];
   deps.readSessionArgs = (name) => (args[name] || { ok: false });
   deps.getPersistence = () => ({ get: (n) => persisted[n], list: () => Object.values(persisted), setStripLevel: () => {} });
@@ -1776,6 +1778,30 @@ test('GET /api/sessions/:name/describe: a live stream seat answers session, capa
     assert.deepStrictEqual(body.capabilities.extraArgs, ['--model', 'gpt-5']);
     assert.deepStrictEqual(body.activity, {
       turns: 2, lastTurnTs: '2026-10-01T00:00:03.000Z', pendingMail: 0, lastClear: null, transcriptPath: fs.realpathSync(jsonl),
+    });
+  });
+});
+
+test('GET .../describe: a live transcript past the string limit counts every turn, the first one 600 MB back, and says the count is partial', async () => {
+  await withDescribeNode({ args: { stream1: DESCRIBE_ARGS } }, async (port, { jsonl }) => {
+    fs.writeFileSync(jsonl, DESCRIBE_U('q0', '2026-09-01T00:00:00.000Z') + '\n' + DESCRIBE_A('a0', '2026-09-01T00:00:01.000Z') + '\n');
+    fs.truncateSync(jsonl, 600000000);
+    fs.appendFileSync(jsonl, '\n' + DESCRIBE_U('q1', '2026-10-01T00:00:00.000Z') + '\n' + DESCRIBE_A('a1', '2026-10-01T00:00:09.000Z') + '\n');
+    try {
+      const body = JSON.parse((await req(port, '/api/sessions/stream1/describe')).body);
+      assert.deepStrictEqual(body.activity, {
+        turns: 2, lastTurnTs: '2026-10-01T00:00:09.000Z', turnsPartial: true, turnsSkipped: 1,
+        pendingMail: 0, lastClear: null, transcriptPath: fs.realpathSync(jsonl),
+      });
+    } finally { fs.truncateSync(jsonl, 0); }
+  });
+});
+
+test('GET .../describe: a live transcript that cannot be read answers zero turns and names the reason', async () => {
+  await withDescribeNode({ args: { stream1: DESCRIBE_ARGS }, counter: () => ({ ok: false, reason: 'replaced' }) }, async (port, { jsonl }) => {
+    const body = JSON.parse((await req(port, '/api/sessions/stream1/describe')).body);
+    assert.deepStrictEqual(body.activity, {
+      turns: 0, lastTurnTs: null, turnsError: 'replaced', pendingMail: 0, lastClear: null, transcriptPath: fs.realpathSync(jsonl),
     });
   });
 });

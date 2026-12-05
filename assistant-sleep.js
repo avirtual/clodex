@@ -7,6 +7,7 @@ const { scanIntentLines } = require('./intent-segments');
 const BRIEF_MAX_BYTES = 3072;
 const BRIEF_TAIL = 10;
 const BRIEF_HEAD = '## Before you slept\n\n';
+const BRIEF_OLDER_OMITTED = '*Older turns were not read.*\n\n';
 
 function briefPathFor(root, name) {
   return path.join(seatDirFor(root, name), 'brief.md');
@@ -48,7 +49,7 @@ function cutHead(text, maxBytes) {
   return buf.subarray(start).toString('utf8');
 }
 
-function composeBrief({ messages, tail = BRIEF_TAIL, maxBytes = BRIEF_MAX_BYTES } = {}) {
+function composeBrief({ messages, tail = BRIEF_TAIL, maxBytes = BRIEF_MAX_BYTES, olderOmitted = false } = {}) {
   const rows = (Array.isArray(messages) ? messages : []).filter((m) => m && !m.interim && (m.role === 'user' || m.role === 'assistant'));
   let from = 0;
   let users = 0;
@@ -64,11 +65,12 @@ function composeBrief({ messages, tail = BRIEF_TAIL, maxBytes = BRIEF_MAX_BYTES 
     if (text) out.push({ label: m.role === 'user' ? '**player:** ' : '**you:** ', text });
   }
   if (!out.length) return null;
-  const render = (list) => BRIEF_HEAD + list.map((r) => r.label + r.text).join('\n\n');
+  const head = olderOmitted && users < tail ? BRIEF_HEAD + BRIEF_OLDER_OMITTED : BRIEF_HEAD;
+  const render = (list) => head + list.map((r) => r.label + r.text).join('\n\n');
   while (out.length > 1 && Buffer.byteLength(render(out), 'utf8') > maxBytes) out.shift();
   if (Buffer.byteLength(render(out), 'utf8') > maxBytes) {
     const last = out[0];
-    const room = maxBytes - Buffer.byteLength(BRIEF_HEAD + last.label, 'utf8');
+    const room = maxBytes - Buffer.byteLength(head + last.label, 'utf8');
     last.text = cutHead(last.text, room);
     if (!last.text) return null;
   }

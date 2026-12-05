@@ -809,7 +809,7 @@ const { createIdlePauseAsker } = require('./idle-pause');
 const procMemory = require('./proc-memory');
 const { mergeClaudeSystemPrompt, mergeCodexInstructions, mergeInstructionBodies, parseCtxFile } = require('./argv-merge');
 const { renderClaudeStatusScript, codexStatusLineArg, normalizeProxyBase, resolveProxyBase } = require('./statusline');
-const { exportMarkdown, cachedMessages, sliceSince, jsonlToMessages, tailMessages, cachedTail, tailMeta, extractText } = require('./transcript');
+const { exportMarkdown, countTurns, sliceSince, jsonlToMessages, tailMessages, cachedTail, tailMeta, extractText } = require('./transcript');
 const { initStores } = require('./stores');
 const { createAccounts, sweepAccountMove } = require('./accounts');
 const { restoreSessionsForWorkspace: restoreSessionsCore } = require('./session-restore');
@@ -826,7 +826,7 @@ const { ctxReminderFor, ctxThresholdsFor, CTX_THRESHOLD_MIN } = require('./ctx-r
 const { bakePrompt, promptCacheDir, readCache, ipcDelta } = require('./ipc-prompt-cache');
 const { enqueueNotice, versionNoticeFor, releaseReviewNoticeFor, releasesClodex, clearNotices } = require('./notice-queue');
 const { buildSkillPlugin, skillMd, parseSkillFrontmatter, unresolvedSubagentRefs } = require('./skills-util');
-const { classifySkillRoster, emptyRoster, listedRosterNames } = require('./skill-roster');
+const { readSkillRoster, emptyRoster, listedRosterNames } = require('./skill-roster');
 // Must stay below the skills-util require: the deps read buildSkillPlugin and
 // skillMd at construction, and the const destructure is in its TDZ until then.
 const skillDelivery = createSkillDelivery({
@@ -854,14 +854,13 @@ const { WirescopeSupervisor } = createWirescopeSupervisor({ log, ProxyClient, ge
 const wirescope = new WirescopeSupervisor();
 
 function parseSkillRoster(name) {
-  try {
-    const linkPath = pathFor(REGISTRY_DIR, name, 'transcript');
-    const real = fs.realpathSync(linkPath);
-    const lines = fs.readFileSync(real, 'utf8').split('\n');
-    // The seed goes in as alwaysInScope so a scoped directory reusing a built-in's
-    // name cannot mark the built-in out-of-scope.
-    return classifySkillRoster(lines, { alwaysInScope: CLAUDE_SKILLS });
-  } catch { return emptyRoster(); }
+  let real;
+  try { real = fs.realpathSync(pathFor(REGISTRY_DIR, name, 'transcript')); } catch { return { ...emptyRoster(), reason: 'missing' }; }
+  // The seed goes in as alwaysInScope so a scoped directory reusing a built-in's
+  // name cannot mark the built-in out-of-scope.
+  const scan = readSkillRoster(real, { alwaysInScope: CLAUDE_SKILLS });
+  if (scan.reason && scan.reason !== 'missing') log.warn('skills', `${name}: skill roster not read, transcript ${scan.reason}`);
+  return scan;
 }
 
 const MANAGED_SETTINGS = {
@@ -1939,7 +1938,7 @@ const { readRemoteEnvToken, writeRemoteEnvToken, hasRemoteEnvToken, resolveRemot
 const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerState, applySuiteRunner, suiteActivity, suiteActivityNow, refreshSuiteActivity, suiteOutput, getSuiteEngine, fenceSuiteRunner, suiteRestartJobs } = createRemoteWiring({
   path, fs, os, log,
   DEFAULT_WORKSPACE_ID, AGENT_NAME_RE, REGISTRY_DIR, MSG_DIR, OUTBOX_DIR, SELF_LABEL,
-  parseCtxFile, cachedMessages, sliceSince, jsonlToMessages, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
+  parseCtxFile, countTurns, sliceSince, jsonlToMessages, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
   claimOutbox, listOutboxOrigins,
   manager, proxyPoller, loadManifest, listTeams, gitWorktree,
   getPeerManager: () => peerManager,

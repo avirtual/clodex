@@ -93,7 +93,7 @@ function makeDeps(overrides = {}) {
     REGISTRY_DIR: '/tmp/reg', OUTBOX_DIR: '/tmp/outbox', SELF_LABEL: 'testbox',
     parseCtxFile: () => null, ensureDir: () => {}, homeRelativize: (x) => x,
     jsonlToMessages: overrides.jsonlToMessages || (() => []),
-    cachedMessages: overrides.cachedMessages || (() => []), sliceSince,
+    countTurns: () => ({ ok: true, turns: 0, lastTurnTs: null, skipped: 0 }), sliceSince,
     tailMessages: overrides.tailMessages || tailMessages, cachedTail: overrides.cachedTail || (() => ({ ok: false, reason: 'missing' })), tailMeta,
     claimOutbox: () => [], listOutboxOrigins: () => [],
     manager, proxyPoller: { snapshot: () => null },

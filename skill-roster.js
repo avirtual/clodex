@@ -7,6 +7,9 @@
 // Merging them, or letting the later win, offers skills that never load and
 // hides ones that did.
 
+const fs = require('fs');
+const { RECORD_CAP_BYTES, CHUNK_BYTES, recordsIn, openSnapshot, replacedSince } = require('./transcript-read');
+
 const LISTING_TYPE = 'skill_listing';
 
 // The scope directory lives ONLY in the human-facing prose — no structural
@@ -38,7 +41,7 @@ function dirsFor(content, names) {
 
 function classifySkillRoster(input, opts) {
   const always = new Set((opts && opts.alwaysInScope) || []);
-  const lines = Array.isArray(input) ? input : String(input || '').split('\n');
+  const lines = input && typeof input === 'object' && typeof input[Symbol.iterator] === 'function' ? input : String(input || '').split('\n');
   let roster = null;
   const byDir = new Map();
   for (const line of lines) {
@@ -92,4 +95,27 @@ function listedRosterNames(input) {
   return [...out].sort();
 }
 
-module.exports = { classifySkillRoster, emptyRoster, listedRosterNames };
+function readSkillRoster(file, { files = fs, cap = RECORD_CAP_BYTES, chunk = CHUNK_BYTES, alwaysInScope } = {}) {
+  const snap = openSnapshot(files, file);
+  if (!snap.ok) return { ...emptyRoster(), reason: snap.reason };
+  let fault = null;
+  let skipped = 0;
+  function* texts() {
+    for (const r of recordsIn({ files, fd: snap.fd, end: snap.size, cap, chunk })) {
+      if (r.kind === 'truncated') { fault = 'truncated'; return; }
+      if (r.kind === 'skipped') skipped++;
+      else yield r.text;
+    }
+  }
+  try {
+    const got = classifySkillRoster(texts(), { alwaysInScope });
+    if (!fault && replacedSince(files, file, snap)) fault = 'replaced';
+    return fault ? { ...emptyRoster(), reason: fault } : { ...got, skipped };
+  } catch {
+    return { ...emptyRoster(), reason: 'unreadable' };
+  } finally {
+    try { files.closeSync(snap.fd); } catch {}
+  }
+}
+
+module.exports = { classifySkillRoster, emptyRoster, listedRosterNames, readSkillRoster };

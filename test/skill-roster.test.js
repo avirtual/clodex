@@ -15,7 +15,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-const { classifySkillRoster, emptyRoster } = require('../skill-roster');
+const { classifySkillRoster, emptyRoster, readSkillRoster } = require('../skill-roster');
 
 const ROSTER = ['warm-cache', 'dataviz', 'artifact-design', 'artifact-diagramming',
   'artifact-capabilities', 'loop', 'schedule', 'run'];
@@ -231,4 +231,23 @@ test('a name that prefixes another does not steal its bullet', () => {
     { name: 'read', dir: 'app/' },
     { name: 'read:extended', dir: 'lib/' },
   ]);
+});
+
+test('readSkillRoster: streams the file, counts a record over the cap as skipped, and names a missing, replaced or truncated file', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { mkTmpRoot } = require('./lib/tmp-roots');
+  const dir = mkTmpRoot('skill-roster-');
+  const p = path.join(dir, 't.jsonl');
+  try {
+    assert.deepStrictEqual(readSkillRoster(p), { ...emptyRoster(), reason: 'missing' });
+    const text = [listing(['alpha', 'beta'], { initial: true }), 'x'.repeat(5000), listing(['gamma'], { initial: false, dir: 'app/' })].join('\n') + '\n';
+    fs.writeFileSync(p, text);
+    assert.deepStrictEqual(readSkillRoster(p, { cap: 4096, chunk: 1000 }),
+      { roster: ['alpha', 'beta'], outOfScope: [{ name: 'gamma', dir: 'app/' }], sawRoster: true, skipped: 1 });
+    const replaced = { ...fs, statSync: (f, o) => ({ ...fs.statSync(f, o), ino: -1 }) };
+    assert.deepStrictEqual(readSkillRoster(p, { files: replaced }), { ...emptyRoster(), reason: 'replaced' });
+    const truncated = { ...fs, readSync: (fd, buf, off, len, pos) => (pos >= 1000 ? 0 : fs.readSync(fd, buf, off, len, pos)) };
+    assert.deepStrictEqual(readSkillRoster(p, { files: truncated, chunk: 1000 }), { ...emptyRoster(), reason: 'truncated' });
+  } finally { fs.rmSync(dir, { recursive: true }); }
 });

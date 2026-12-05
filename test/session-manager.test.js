@@ -23039,6 +23039,31 @@ test('assistant sleep: the transcript tail becomes sessions/<name>/brief.md', as
   assert.strictEqual(h.store.get('asst').sleepReason, 'logout');
 });
 
+test('assistant sleep: a transcript past the string limit briefs from its tail and says older turns were not read', async (t) => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { pathFor } = require('../clodex-paths');
+  const { briefPathFor } = require('../assistant-sleep');
+  const h = mkStreamSeatManager({ persisted: { asst: { ...ASSISTANT_ROW } } });
+  t.after(() => h.stopAll());
+  await h.create('asst');
+  const jsonl = path.join(h.root, 'big.jsonl');
+  const rec = (role, text) => JSON.stringify(role === 'user'
+    ? { type: 'user', message: { role: 'user', content: text } }
+    : { type: 'assistant', message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text }] } });
+  fs.writeFileSync(jsonl, '');
+  fs.truncateSync(jsonl, 600000000);
+  fs.appendFileSync(jsonl, '\n' + ['where is the ball', 'midfield', 'score?', 'two nil'].map((x, i) => rec(i % 2 ? 'assistant' : 'user', x)).join('\n') + '\n');
+  t.after(() => fs.rmSync(jsonl, { force: true }));
+  const link = pathFor(h.root, 'asst', 'transcript');
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  try { fs.unlinkSync(link); } catch {}
+  fs.symlinkSync(jsonl, link);
+  assert.deepStrictEqual(await h.m.sleep('asst', { reason: 'logout' }), { ok: true, state: 'asleep' });
+  assert.strictEqual(fs.readFileSync(briefPathFor(h.root, 'asst'), 'utf8'),
+    '## Before you slept\n\n*Older turns were not read.*\n\n**you:** midfield\n\n**player:** score?\n\n**you:** two nil');
+});
+
 test('assistant sleep: a mid-turn sleep waits for the result, then stops the seat', async (t) => {
   const h = mkStreamSeatManager({ persisted: { asst: { ...ASSISTANT_ROW } } });
   t.after(() => h.stopAll());
