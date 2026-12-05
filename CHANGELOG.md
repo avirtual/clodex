@@ -13,7 +13,7 @@ blocks a release.
 
 ## Unreleased
 
-- A seat's sleep summary, the skill catalog and a remote describe no longer read the whole transcript into memory.
+- A seat's sleep summary, the skill catalog and a remote describe of a live seat no longer read the whole transcript into memory.
 
 ## 5.232.0 — 2026-12-05
 

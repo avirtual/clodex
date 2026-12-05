@@ -269,7 +269,7 @@ function createRemoteWiring(deps) {
     let transcriptPath = null;
     let count = null;
     if (live) {
-      try { transcriptPath = fs.realpathSync(pathFor(REGISTRY_DIR, name, 'transcript')); } catch { transcriptPath = null; }
+      try { transcriptPath = fs.realpathSync(pathFor(REGISTRY_DIR, name, 'transcript')); } catch (e) { count = { ok: false, reason: e && e.code === 'ENOENT' ? 'missing' : 'unreadable' }; }
       if (transcriptPath) count = countTurns(transcriptPath);
     } else if (entry && entry.class === 'assistant') {
       try { messages = sleeperMessages(entry); } catch { messages = []; }

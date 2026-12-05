@@ -1806,6 +1806,16 @@ test('GET .../describe: a live transcript that cannot be read answers zero turns
   });
 });
 
+test('GET .../describe: a live seat whose transcript is gone answers zero turns with turnsError missing', async () => {
+  await withDescribeNode({ args: { stream1: DESCRIBE_ARGS } }, async (port, { jsonl }) => {
+    fs.unlinkSync(jsonl);
+    const body = JSON.parse((await req(port, '/api/sessions/stream1/describe')).body);
+    assert.deepStrictEqual(body.activity, {
+      turns: 0, lastTurnTs: null, turnsError: 'missing', pendingMail: 0, lastClear: null, transcriptPath: null,
+    });
+  });
+});
+
 test('GET .../describe: /args keeps its shape — no execGrants on the args projection', async () => {
   await withDescribeNode({ args: { stream1: DESCRIBE_ARGS } }, async (port) => {
     const a = JSON.parse((await req(port, '/api/sessions/stream1/args')).body);
