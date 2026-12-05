@@ -36,6 +36,14 @@ function expandAttachChips(text, { images, files } = {}) {
 }
 
 const STRIPPED_PASTE_NOTICE = 'Your browser did not hand over the clipboard image — use the paperclip to attach it.';
+const SCREEN_IMAGE_NOTICE = 'An image can be pasted only in the conversation view.';
+
+function screenImagePasteHandler({ composerShown, toast }) {
+  return (e) => {
+    if (composerShown() || pasteKind(e.clipboardData && e.clipboardData.items) !== 'image') return;
+    toast(SCREEN_IMAGE_NOTICE);
+  };
+}
 
 function pasteStripped(items, web) {
   return web && Array.from(items || []).length === 0;
@@ -172,4 +180,4 @@ function renderAttachStrip(el, items, onRemove) {
   }
 }
 
-module.exports = { ptyComposerWrites, pasteKind, imageChip, fileChip, expandAttachChips, ptyImagePasteHandler, attachImages, attachFiles, pasteStripped, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, fileTile, renderAttachStrip };
+module.exports = { ptyComposerWrites, pasteKind, imageChip, fileChip, expandAttachChips, ptyImagePasteHandler, screenImagePasteHandler, attachImages, attachFiles, pasteStripped, STRIPPED_PASTE_NOTICE, SCREEN_IMAGE_NOTICE, removeChip, chippedAttachments, fileTile, renderAttachStrip };

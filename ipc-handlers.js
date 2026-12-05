@@ -933,6 +933,7 @@ function registerIpcHandlers(deps) {
     linkPathFor: (name) => pathFor(REGISTRY_DIR, name, 'transcript'),
     started: (name) => { const s = manager.sessions.get(name); return !s || !!s.bootResumeId || Number.isFinite(s._turnStartedAt); },
     onChange: (name) => manager._sendToSession(name, 'transcript-changed', name),
+    log,
   });
   handle('transcript:pull', (_e, name, since) => {
     const s = manager.sessions.get(name);

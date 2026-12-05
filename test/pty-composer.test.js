@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { ptyComposerWrites, pasteKind, imageChip, fileChip, expandAttachChips, ptyImagePasteHandler, attachImages, attachFiles, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, renderAttachStrip } = require('../renderer/lib/pty-composer');
+const { ptyComposerWrites, pasteKind, imageChip, fileChip, expandAttachChips, ptyImagePasteHandler, screenImagePasteHandler, attachImages, attachFiles, STRIPPED_PASTE_NOTICE, removeChip, chippedAttachments, renderAttachStrip } = require('../renderer/lib/pty-composer');
 const { clipboardImages, readImageFile, readAttachFile } = require('../renderer/lib/clipboard-images');
 const { splitAttachable, rejectedNotice } = require('../renderer/lib/attach-files');
 const { PASTE_OPEN, PASTE_CLOSE, bracketPaste } = require('../renderer/lib/composer-voice');
@@ -737,4 +737,21 @@ test('attachFiles with a falsy reply drops and toasts the default', async () => 
 test('readAttachFile reads { name, size, mediaType, data }, and an unreadable file is null', async () => {
   assert.deepStrictEqual(await readAttachFile(pdfFile(), FakeReader), { name: 'report.pdf', size: 12288, mediaType: 'application/pdf', data: 'JVBERg==' });
   assert.strictEqual(await readAttachFile({ name: 'x', size: 1 }, FakeReader), null);
+});
+
+for (const [row, shown, items, toasts] of [
+  ['an image pasted with no composer shown', false, [{ kind: 'file', type: 'image/png' }], ['An image can be pasted only in the conversation view.']],
+  ['an image pasted while the composer is shown', true, [{ kind: 'file', type: 'image/png' }], []],
+  ['text pasted with no composer shown', false, [{ kind: 'string', type: 'text/plain' }], []],
+]) {
+  test(`screenImagePasteHandler: ${row} toasts ${toasts.length}`, () => {
+    const seen = [];
+    screenImagePasteHandler({ composerShown: () => shown, toast: (m) => seen.push(m) })({ clipboardData: { items } });
+    assert.deepStrictEqual(seen, toasts);
+  });
+}
+
+test('renderer.js wires screenImagePasteHandler on the seat wrapper, keyed on the composer being hidden', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'renderer.js'), 'utf8');
+  assert.match(src, /wrapperEl\.addEventListener\('paste', screenImagePasteHandler\(\{ composerShown: \(\) => !composerEl\.hidden, toast: \(msg\) => showToast\(msg, \{ kind: 'error', name \}\) \}\)\);/u);
 });
