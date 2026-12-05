@@ -8,7 +8,7 @@ const { mkTmpRoot } = require('../../test/lib/tmp-roots');
 
 const TOKEN = 'sekret';
 const NO_CTX_ROOT = mkTmpRoot('restart-node-noctx-');
-const BUSY = 'Not restarted: 2 suite jobs this machine is running for other teams would be cut — send wait (clodexctl restart node --wait) to restart once they finish, or cutJobs (--cut-jobs) to cut them now.';
+const BUSY = 'Not restarted: 2 suite jobs this machine is running would be cut — send wait (clodexctl restart node --wait) to restart once they finish, or cutJobs (--cut-jobs) to cut them now.';
 
 async function withNode(answer, fn) {
   const posts = [];

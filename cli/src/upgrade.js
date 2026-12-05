@@ -112,7 +112,7 @@ async function readSuiteJobs(entry, io) {
 }
 
 function suiteJobsPhrase(n) {
-  return `${n} suite job${n === 1 ? '' : 's'} for other teams`;
+  return `${n} suite job${n === 1 ? '' : 's'}`;
 }
 
 function runnerBusyLine(ctxName, n) {
@@ -188,7 +188,7 @@ async function upgradeVerb({ printer, flags, args, io = {} }) {
   if (!dryRun) {
     const act = await readSuiteJobs(entry, io);
     if (act.jobs == null) {
-      const text = `could not read the node's suite activity (${act.error}) — upgrading without checking for suite jobs it runs for other teams`;
+      const text = `could not read the node's suite activity (${act.error}) — upgrading without checking for suite jobs it is running`;
       if (json) emit({ type: 'warning', text }); else printer.line(`  WARNING: ${text}`);
     } else if (act.jobs > 0 && !flags['cut-jobs']) {
       throw new CliError(EXIT.USAGE, runnerBusyLine(ctxName, act.jobs));

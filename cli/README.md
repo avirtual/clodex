@@ -475,7 +475,7 @@ Write:
 | `patch testjobs --box-arg OPT… \| --no-box-args [--box-args-label NAME]` | `GET /api/resources` → `POST /api/testjobs/box-args` | operator token only; the extra `docker run` options for every test box on the node (box jobs only), one per `--box-arg` with the value attached, replacing the whole list; the runner refuses a bare word, `--` and the options Clodex sets itself, naming the element by position. Other machines see only the label and a fingerprint; same refusals, output and local-only rule as `--slots`, and one change per call |
 | `patch session <name> --subresource profile -f <file.yaml\|file.json> [--replace]` | `PATCH /api/sessions/:name/memory/profile?merge=1` | assistant seats; `.json` files go as JSON, anything else as `text/yaml`; `--replace` sends `merge=0` |
 | `delete session <name> --subresource profile` | `DELETE /api/sessions/:name/memory/profile` | deletes only the profile; no confirm |
-| `restart node [--force] [--wait \| --cut-jobs]` | `POST /api/restart` | relaunches the whole engine; refused (409 `runner-busy`) while the node runs suite jobs for other teams unless `--wait` (`{wait:true}`) or `--cut-jobs` (`{cutJobs:true}`) |
+| `restart node [--force] [--wait \| --cut-jobs]` | `POST /api/restart` | relaunches the whole engine; refused (409 `runner-busy`) while the node runs suite jobs unless `--wait` (`{wait:true}`) or `--cut-jobs` (`{cutJobs:true}`) |
 
 The resource word is **mandatory** on all five: `restart` alone carries both a
 session restart and a whole-engine relaunch, so a bare `restart <name>` is a

@@ -109,6 +109,8 @@ root's stale children by age. A new test needs no registration.
 
 A fixture that later says `master` or `main` runs `git init -b <name>`: Apple's packaged git config sets `init.defaultBranch=main`, so a bare `git init` names a different branch on another machine.
 
+A fixture that asserts a split index's main-part count sets `splitIndex.maxPercentChange=100`: at git's default 20% an add can rewrite the shared index and the count depends on whether a file is racily clean.
+
 ## Never read the developer's home or login
 
 A test that needs a login or config file builds a fixture home and passes it through the seam the code takes (the muse seats in `session-manager.test.js` take `XDG_CONFIG_HOME` from `getEnvScopes`); a runner job's `HOME` is empty.

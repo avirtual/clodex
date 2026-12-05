@@ -441,7 +441,7 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   projects directory with no symlink among its existing ancestors, then submits
   the job with `shots: true`. After the job is done, pass or fail, it reads each
   manifest row of the job's poll view through verb `shot` (512 KB a call, push
-  or desk connection; a short answer drops the row and the rest as `fetch`, a
+  or desk connection; a failed or short answer drops the row and the rest as `fetch`, a
   cancel stops the reads as `cancelled`, and 5 minutes after the fetch began
   as `deadline`), keeps at most 64 files, 16 MB a file and 40 MB in all,
   names matching `SHOT_NAME_RE` (suite-shots.js), bytes and sha256 equal to

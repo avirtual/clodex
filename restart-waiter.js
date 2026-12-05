@@ -448,7 +448,7 @@ function quitDialog(jobs) {
   return {
     kind: 'quit',
     type: 'warning',
-    message: 'Clodex is running tests for another team',
+    message: 'Clodex is running suite jobs',
     detail: `${suiteJobsLine(jobs)}\nQuit When Finished waits for them (up to 30 minutes) and accepts no new suite meanwhile; Quit Now cuts them.`,
     buttons: ['Quit When Finished', 'Quit Now', 'Cancel'],
     defaultId: 0,
