@@ -28,3 +28,11 @@ The command-line fallback matches `uvicornArgs` only; argv carries no `WARMTH_DB
 ## usableIdentity
 
 Injected from `headless-lock.js`: off Linux a recorded identity without the `utc:` prefix was read in local time, so `_isProxy` treats it as absent and falls to the command line.
+
+## LOG_TAIL_BYTES
+
+`_logTail` reads only the last 64 KiB of `uvicorn.log`: the whole-file `readFileSync` throws past V8's string limit (536,870,888 bytes), which one machine's 627 MB log crossed, losing the error text of a failed proxy.
+
+## LOG_ROTATE_BYTES
+
+`_rotateLog` renames a log over 16 MiB to `uvicorn.log.1` at `_spawn` only; an adopted survivor is never spawned, so its log keeps growing until the next spawn. The vendored prune excludes `uvicorn.log`.
