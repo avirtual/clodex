@@ -1745,14 +1745,15 @@ test('a seat with no call in flight still disarms the hook once nobody reads it'
 test('a file born up to BIRTH_SKEW_MS before its call started still pairs; one older is refused', (t) => {
   assert.strictEqual(BIRTH_SKEW_MS, 20,
     'twice the coarsest common kernel tick (HZ=100, 10ms), by which a Linux file time can trail Date.now()');
-  const T = 1_800_000_000_000;
+  const T = Date.now() - 1000;
   const cases = [
-    { born: 1_799_999_999_999, resolved: true },
-    { born: 1_799_999_999_980, resolved: true },
-    { born: 1_799_999_999_979, resolved: false },
-    { born: 1_799_999_995_000, resolved: false },
+    { early: 1, resolved: true },
+    { early: 20, resolved: true },
+    { early: 21, resolved: false },
+    { early: 5000, resolved: false },
   ];
-  for (const { born, resolved } of cases) {
+  for (const { early, resolved } of cases) {
+    const born = T - early;
     const root = tmpRoot(t);
     const cwd = '/proj/skew';
     const tasks = tasksDirFor(cwd, 'sess', { uid: 7, tmpdir: root });
