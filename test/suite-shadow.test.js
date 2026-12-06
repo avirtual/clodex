@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { createSuiteClient, localHalf, failingNames, agreement } = require('../suite-client');
+const { createSuiteClient, localHalf, failingNames, failingKey, agreement } = require('../suite-client');
 
 const TREE = 'a'.repeat(40);
 const TREE2 = 'd'.repeat(40);
@@ -328,6 +328,84 @@ test('tally: a row whose failing names are unknown counts as agreement and contr
   assert.deepStrictEqual(client.tally({ team: 'tm', envKey: 'k1' }), {
     envKey: 'k1', agree: 1, disagree: 1, outcomeAgreed: 0, sameCounts: 0, skipped: 0, oneSided: [{ side: 'remote', name: 'net test', count: 1 }], platforms: null,
   });
+});
+
+const FAILING_KEY_ROWS = [
+  ['duration at the end', 'FAIL ground-scan.test.mjs (--input-type can only be used with string input, 1.3 s)', 'ground-scan.test.mjs (--input-type can only be used with string input, <duration>)'],
+  ['duration at the end, other side', 'FAIL ground-scan.test.mjs (--input-type can only be used with string input, 1.8 s)', 'ground-scan.test.mjs (--input-type can only be used with string input, <duration>)'],
+  ['duration mid-line in parentheses', 'FAIL src/b.test.js (2.3 s) exit code 1', 'src/b.test.js exit code 1'],
+  ['fractional duration mid-line', 'FAILED tests/c.py::test_x - timed out after 30.02s waiting', 'tests/c.py::test_x - timed out after <duration> waiting'],
+  ['home tree path', 'not ok 4 - /Users/bogdan/projects/app/test/ground-scan.test.mjs', 'test/ground-scan.test.mjs'],
+  ['box path', 'not ok 4 - /work/tree/test/ground-scan.test.mjs', 'test/ground-scan.test.mjs'],
+  ['file url path', '✗ file:///home/runner/app/src/b.test.js :: does a thing', 'src/b.test.js :: does a thing'],
+  ['ANSI colour codes', '✗ \x1b[31mred name\x1b[39m  ', 'red name'],
+  ['a whole-second duration in the name stays', 'FAIL a 2s window sees one ls-remote', 'a 2s window sees one ls-remote'],
+  ['a digit in the name stays: case 1', 'FAIL case 1 of the matrix', 'case 1 of the matrix'],
+  ['a digit in the name stays: case 2', 'FAIL case 2 of the matrix', 'case 2 of the matrix'],
+  ['a relative path stays', 'FAIL refuses a .git file that points outside repoTop/.git/worktrees', 'refuses a .git file that points outside repoTop/.git/worktrees'],
+];
+
+for (const [name, line, want] of FAILING_KEY_ROWS) {
+  test(`t2599: failingKey of a failure line: ${name}`, () => {
+    const [raw] = failingNames(line);
+    assert.ok(raw, 'ENTER: the line names a failing test');
+    assert.strictEqual(failingKey(raw), want);
+  });
+}
+
+const BOTH_FAIL = (failing) => ({ outcome: 'fail', pass: 4, fail: failing.length, tests: 4 + failing.length, failing });
+const GROUND_LOCAL = 'ground-scan.test.mjs (--input-type can only be used with string input, 1.3 s)';
+const GROUND_REMOTE = 'ground-scan.test.mjs (--input-type can only be used with string input, 1.8 s)';
+
+test('t2599: both sides failing the same tests, worded with different durations, paths and colours, agree', () => {
+  const local = LOCAL(BOTH_FAIL([GROUND_LOCAL, '/Users/bogdan/app/test/x.test.js', '\x1b[31mred\x1b[39m']));
+  const remote = REMOTE(BOTH_FAIL([GROUND_REMOTE, '/work/test/x.test.js', 'red']));
+  const { agree, outcomeAgree, countsAgree, failingAgree } = agreement(local, remote);
+  assert.deepStrictEqual({ agree, outcomeAgree, countsAgree, failingAgree }, { agree: true, outcomeAgree: true, countsAgree: true, failingAgree: true });
+});
+
+test('t2599: two tests whose names differ only by a digit stay different', () => {
+  const { agree, failingAgree } = agreement(LOCAL(BOTH_FAIL(['case 1 of the matrix'])), REMOTE(BOTH_FAIL(['case 2 of the matrix'])));
+  assert.deepStrictEqual({ agree, failingAgree }, { agree: false, failingAgree: false });
+});
+
+test('t2599: two raw names on one side that normalise alike are kept apart', () => {
+  const { agree } = agreement(
+    LOCAL(BOTH_FAIL(['/a/pkg1/test/x.test.js', '/a/pkg2/test/x.test.js'])),
+    REMOTE(BOTH_FAIL(['/b/test/x.test.js', '/c/test/x.test.js'])),
+  );
+  assert.strictEqual(agree, false);
+});
+
+test('t2599: tally of a stored old-shape both-fail record whose names differ only in wording counts agreement and no one-sided name', () => {
+  const client = tallyFile([
+    { team: 'tm', envKey: 'k1', agree: false, outcomeAgree: true, countsAgree: true, failingAgree: false, local: BOTH_FAIL([GROUND_LOCAL]), remote: BOTH_FAIL([GROUND_REMOTE]) },
+  ]);
+  assert.deepStrictEqual(client.tally({ team: 'tm', envKey: 'k1' }), {
+    envKey: 'k1', agree: 1, disagree: 0, outcomeAgreed: 1, sameCounts: 1, skipped: 0, oneSided: [], platforms: null,
+  });
+});
+
+test('t2599: tally of a both-fail record with different sets lists exactly the differing names, normalised', () => {
+  const client = tallyFile([
+    { team: 'tm', envKey: 'k1', agree: false, outcomeAgree: true, countsAgree: true, failingAgree: false,
+      local: BOTH_FAIL([GROUND_LOCAL, 'alpha']), remote: BOTH_FAIL([GROUND_REMOTE, 'beta']) },
+  ]);
+  assert.deepStrictEqual(client.tally({ team: 'tm', envKey: 'k1' }), {
+    envKey: 'k1', agree: 0, disagree: 1, outcomeAgreed: 1, sameCounts: 1, skipped: 0,
+    oneSided: [{ side: 'local', name: 'alpha', count: 1 }, { side: 'remote', name: 'beta', count: 1 }], platforms: null,
+  });
+});
+
+test('t2599: a shadow comparison whose halves fail the same test with different durations is written agree true, keeping the raw names', async () => {
+  const { conn } = remoteConn({ code: 1, stdout: `FAIL ${GROUND_REMOTE}\nTOTALS: 4 pass, 1 fail, 5 tests\n` });
+  const f = shadowClient(conn);
+  const h = await f.client.shadow(OPTS);
+  await turns();
+  h.local(localHalf({ code: 1, stdout: `FAIL ${GROUND_LOCAL}\nTOTALS: 4 pass, 1 fail, 5 tests\n`, durationMs: 70 }));
+  const [row] = f.records();
+  assert.deepStrictEqual([row.local.failing, row.remote.failing], [[GROUND_LOCAL], [GROUND_REMOTE]]);
+  assert.deepStrictEqual([row.agree, row.failingAgree], [true, true]);
 });
 
 test('t2303: a detached skip row is written as its own kind and is counted as neither agreement nor disagreement', () => {
