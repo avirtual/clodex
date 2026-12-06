@@ -149,7 +149,7 @@ function looksLikeIntent(rawLine) {
 // `parse` returns an arbitrary object, and one non-deterministic field in it
 // (a timestamp) would make a genuine double-paste look distinct, which is the
 // worse failure — a double `task cancel` executing twice.
-const KEY_FIELDS = ['sub', 'target', 'name', 'id', 'cmd', 'spec', 'who', 'to', 'filter', 'template', 'cwd', 'worktree', 'park', 'start', 'dup', 'reviewer', 'ms', 'label', 'raw', 'key',
+const KEY_FIELDS = ['sub', 'target', 'name', 'id', 'cmd', 'spec', 'who', 'to', 'filter', 'template', 'cwd', 'worktree', 'park', 'start', 'dup', 'staging', 'reviewer', 'ms', 'label', 'raw', 'key',
   'ref', 'ctx', 'line', 'seat', 'choice', 'board', 'value', 'hands', 'gate', 'prompt', 'dispatch', 'model', 'account', 'effort',
   'idleClear', 'role', 'branch', 'mode', 'dry', 'stem', 'kind', 'action', 'op', 'proto', 'field', 'packages',
   'root', 'lead', 'kit', 'done', 'shareRoot', 'shareRootError', 'fallback', 'home'];

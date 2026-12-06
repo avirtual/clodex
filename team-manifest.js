@@ -739,6 +739,8 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
       : null;
     const kit = (typeof m.kit === 'string' && !badStem(m.kit) && TEAM_STEM_RE.test(m.kit)) ? m.kit : LEGACY_KIT;
     const trunk = normalizeTrunk(m.trunk);
+    const stagingRaw = normalizeTrunk(m.staging);
+    const staging = stagingRaw && stagingRaw !== TRUNK_HEAD ? stagingRaw : null;
     const done = m.done === undefined ? DEFAULT_DONE : normalizeDone(m.done);
     if (!done) {
       throw new Error(`team.json "done" must be one of ${DONE_VALUES.join(' | ')} (${file})`);
@@ -799,7 +801,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
       }
     }
     const rosterState = readRoster(name, roles, lead);
-    const team = { name, root: path.resolve(root), sandboxed: m.sandboxed === true, lead, roles, kit, file, dir: path.dirname(file), watchdogMs, ...(watchMs != null ? { watchMs } : {}), trunk, done, sharedRoot, ...(worktrees ? { worktrees } : {}), ...(maxHands !== undefined ? { maxHands } : {}), ...(testRunner ? { testRunner } : {}), ...(testRoots ? { testRoots } : {}), version, droppedFields, roster: rosterState.rows };
+    const team = { name, root: path.resolve(root), sandboxed: m.sandboxed === true, lead, roles, kit, file, dir: path.dirname(file), watchdogMs, ...(watchMs != null ? { watchMs } : {}), trunk, ...(staging ? { staging } : {}), done, sharedRoot, ...(worktrees ? { worktrees } : {}), ...(maxHands !== undefined ? { maxHands } : {}), ...(testRunner ? { testRunner } : {}), ...(testRoots ? { testRoots } : {}), version, droppedFields, roster: rosterState.rows };
     return { team, rosterState };
   }
 
@@ -1795,6 +1797,20 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     return loadManifest(teamName);
   }
 
+  function setTeamStaging(teamName, branch) {
+    const team = loadManifest(teamName);
+    const blank = branch == null || (typeof branch === 'string' && (!branch.trim() || branch.trim() === 'off'));
+    const staging = blank ? null : normalizeTrunk(branch);
+    if (!blank && (!staging || staging === TRUNK_HEAD)) {
+      throw new Error(`staging must be a branch name matching ${TRUNK_RE}, not starting with "-" and without ".." (${team.file})`);
+    }
+    const raw = JSON.parse(fs.readFileSync(team.file, 'utf-8'));
+    if (staging == null) delete raw.staging;
+    else raw.staging = staging;
+    atomicWrite(team.file, JSON.stringify(migrateRoles(raw), null, 2));
+    return loadManifest(teamName);
+  }
+
   function setTeamDone(teamName, mode) {
     const team = loadManifest(teamName);
     const v = normalizeDone(mode);
@@ -1874,7 +1890,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
   return {
     resolveTeam: teamOfCwd, teamOfCwd, teamsOfCwd, teamOfSeat, teamOf, findProjectRoot, loadManifest, listTeams, cwdInProject,
     bindSeat, unbindSeat, dropSeatRows, renameSeatRow, rosterOf, pruneStaleRows, synthesiseRosters, setSeatLookup,
-    createTeam, deleteTeam, addRole, setRole, removeRole, renameRole, setTeamWatchdog, setTeamTrunk, setTeamDone, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, setLead,
+    createTeam, deleteTeam, addRole, setRole, removeRole, renameRole, setTeamWatchdog, setTeamTrunk, setTeamStaging, setTeamDone, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, setLead,
     listKits, kitCatalog, resolveKit,
     teamsDir, TEAM_FILE, ROSTER_FILE,
   };

@@ -115,14 +115,15 @@ function parseIntentLegacy(rawLine) {
       const park = argToks.includes('park');
       const start = argToks.includes('start');
       const dup = argToks.includes('dup');
+      const staging = argToks.includes('staging');
       // t673: `reviewer:<template>` joins them as a keyed modifier, filtered
       // out of the positionals. Updated here in lockstep with parseTask, per the
       // rule below — a shape change that lands in only one copy stops the
       // differential covering the verb at all.
       const rvTok = /^reviewer:(.+)$/;
       const reviewer = (argToks.find((t) => rvTok.test(t)) || '').replace(/^reviewer:/, '') || null;
-      const rest = argToks.filter((t) => t !== 'park' && t !== 'start' && t !== 'dup' && !rvTok.test(t));
-      return { type: 'task', sub, who: rest[0] || null, id: null, park, start, dup, reviewer, body };
+      const rest = argToks.filter((t) => t !== 'park' && t !== 'start' && t !== 'dup' && t !== 'staging' && !rvTok.test(t));
+      return { type: 'task', sub, who: rest[0] || null, id: null, park, start, dup, ...(staging ? { staging: true } : {}), reviewer, body };
     }
     if (sub === 'assign') return { type: 'task', sub, id: argToks[0] || null, who: argToks[1] || null, body: '' };
     // t80: list carries an optional state filter from the bracket. Updated here
@@ -180,7 +181,7 @@ function parseIntentLegacy(rawLine) {
     };
   }
 
-  const teamMatch = cleaned.match(/^\[agent:team\s+(role-add|role-set|role-rm|role-rename|watchdog|gather|set-lead|bind|unbind|roster|template-save|template-rm|prompt-save|prompt-rm|sandbox|box|trunk|test-roots|done|worktrees|hands|runner)\b([^\]]*)\]\s*(.*)/s);
+  const teamMatch = cleaned.match(/^\[agent:team\s+(role-add|role-set|role-rm|role-rename|watchdog|gather|set-lead|bind|unbind|roster|template-save|template-rm|prompt-save|prompt-rm|sandbox|box|trunk|staging|test-roots|done|worktrees|hands|runner)\b([^\]]*)\]\s*(.*)/s);
   if (teamMatch) {
     const sub = teamMatch[1];
     const argStr = teamMatch[2];
@@ -200,7 +201,7 @@ function parseIntentLegacy(rawLine) {
     if (sub === 'role-rm' || sub === 'set-lead' || sub === 'unbind') return { type: 'team', sub, name: positional[0] || null, body: '' };
     if (sub === 'bind') return { type: 'team', sub, name: positional[0] || null, role: positional[1] || null, body: '' };
     if (sub === 'roster') return { type: 'team', sub, body: '' };
-    if (sub === 'trunk') return { type: 'team', sub, branch: positional[0] || null, body: '' };
+    if (sub === 'trunk' || sub === 'staging') return { type: 'team', sub, branch: positional[0] || null, body: '' };
     if (sub === 'test-roots') return { type: 'team', sub, roots: argStr.trim().split(/\s+/).filter(Boolean), body: '' };
     if (sub === 'done') return { type: 'team', sub, mode: positional[0] || null, body: '' };
     if (sub === 'worktrees') return { type: 'team', sub, value: positional[0] || null, body: '' };
@@ -460,6 +461,8 @@ const ADVERSARIAL = [
   '[agent:team bind bob hand]', '[agent:team bind bob]', '[agent:team bind]', '[agent:team bindx bob]',
   '[agent:team unbind bob]', '[agent:team unbind]', '[agent:team roster]', '[agent:team roster extra]',
   '[agent:team trunk main]', '[agent:team trunk]',
+  '[agent:team staging stage-1]', '[agent:team staging off]', '[agent:team staging]', '[agent:team stagingx]',
+  '[agent:task add hand staging] spec', '[agent:task add staging start hand] spec',
   '[agent:team test-roots test app/web/test]', '[agent:team test-roots off]', '[agent:team test-roots]', '[agent:team test-rootsx]',
   '[agent:team done report]', '[agent:team done]', '[agent:team donex]',
   '[agent:team worktrees in-root]', '[agent:team worktrees]', '[agent:team worktreesx]',

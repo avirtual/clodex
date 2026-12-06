@@ -15,6 +15,7 @@ blocks a release.
 
 - Ticket loop: a verify held because the home machine has the wrong architecture now says so instead of blaming fallback:hold, and a suite run stopped before it started no longer leaves an end row with no start in the run ledger.
 - Deploy: on a Linux host with no xz the node install now stops before downloading and says to install xz-utils, instead of failing with a generic install error.
+- `[agent:team staging <branch>|off]`: a team can name a staging branch beside its trunk, and `[agent:task add <role> staging]` cuts that ticket from the staging branch and merges it back there. The staging branch can never be the team's trunk. In this release a staging ticket still takes the full verify, review and post-merge path.
 
 ## 5.240.0 — 2026-12-06
 

@@ -2212,7 +2212,7 @@ function createTicketMethods(deps, shared) {
           return;
         }
         if (cur.branch !== target) {
-          fail('on-master', `the root checkout is on "${cur.branch}", not the team's trunk ${target} — merging here would land ${branch} on the wrong branch`,
+          fail('on-master', `the root checkout is on "${cur.branch}", not ${ticket.staging ? `the staging branch ${target} this ticket was filed for` : `the team's trunk ${target}`} — merging here would land ${branch} on the wrong branch`,
             `nothing was merged; check out ${target} in ${team.root} and merge ${branch} by hand`);
           return;
         }
@@ -3095,6 +3095,10 @@ function createTicketMethods(deps, shared) {
             this._handleTeamTrunk(team, intent, reply).catch((err) => reply(`error: ${(err && err.message) || err}`));
             return;
           }
+          case 'staging': {
+            this._handleTeamStaging(team, intent, reply).catch((err) => reply(`error: ${(err && err.message) || err}`));
+            return;
+          }
           case 'test-roots': {
             this._handleTeamTestRoots(team, intent, reply);
             return;
@@ -3123,7 +3127,7 @@ function createTicketMethods(deps, shared) {
             return;
           }
           default:
-            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | test-roots | done | worktrees | hands | runner`);
+            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | staging | test-roots | done | worktrees | hands | runner`);
         }
       } catch (err) {
         reply(`error: ${err.message}`);
@@ -3143,6 +3147,10 @@ function createTicketMethods(deps, shared) {
         return;
       }
       if (intent.branch === TRUNK_HEAD) {
+        if (team.staging) {
+          reply(`error: ${team.name} has the staging branch "${team.staging}" — an @head trunk cannot sit beside a staging branch; clear it with [agent:team staging off] first`);
+          return;
+        }
         setTeamTrunk(team.name, TRUNK_HEAD);
         reply(`trunk of ${team.name} set to @head — each ticket merges into the branch the root was on when it started`);
         return;
@@ -3154,8 +3162,49 @@ function createTicketMethods(deps, shared) {
         reply(`error: no branch "${intent.branch}" in ${team.root} — it has: ${shown || '(no branches)'}`);
         return;
       }
+      if (team.staging && intent.branch === team.staging) {
+        reply(`error: "${intent.branch}" is the staging branch of ${team.name} — the trunk cannot be the staging branch; clear it with [agent:team staging off] first`);
+        return;
+      }
       const m = setTeamTrunk(team.name, intent.branch);
       reply(`trunk of ${team.name} set to "${m.trunk}" — accepted tickets now merge into it`);
+    },
+
+    async _handleTeamStaging(team, intent, reply) {
+      if (!intent.branch) {
+        reply(team.staging
+          ? `staging of ${team.name} is "${team.staging}" — [agent:task add <role> staging] cuts a ticket from it and merges it back there`
+          : `staging of ${team.name}: none set — [agent:team staging <branch>] sets it`);
+        return;
+      }
+      if (intent.branch === 'off') {
+        const held = ticketsStore.load(team.root).filter((t) => t.state === 'open' && t.staging && (!t.team || t.team === team.name)).map((t) => t.id);
+        if (held.length) {
+          reply(`error: staging of ${team.name} cannot be cleared while open tickets are stamped for it: ${held.join(', ')} — close or cancel them first`);
+          return;
+        }
+        deps.setTeamStaging(team.name, null);
+        reply(`staging of ${team.name} cleared`);
+        return;
+      }
+      if (team.trunk === TRUNK_HEAD) {
+        reply(`error: the trunk of ${team.name} is @head — a staging branch needs a fixed trunk; set one with [agent:team trunk <branch>] first`);
+        return;
+      }
+      const branches = await gitWorktree.localBranches(team.root);
+      if (!branches) { reply(`error: could not list the branches of ${team.root}`); return; }
+      if (!branches.includes(intent.branch)) {
+        const shown = branches.slice(0, 20).join(', ') + (branches.length > 20 ? `, … (${branches.length} in all)` : '');
+        reply(`error: no branch "${intent.branch}" in ${team.root} — it has: ${shown || '(no branches)'}`);
+        return;
+      }
+      const trunk = await gitWorktree.mergeTargetFor({ root: team.root, trunk: team.trunk });
+      if (trunk && intent.branch === trunk) {
+        reply(`error: "${intent.branch}" is the trunk of ${team.name} — the staging branch cannot be the trunk`);
+        return;
+      }
+      const m = deps.setTeamStaging(team.name, intent.branch);
+      reply(`staging of ${team.name} set to "${m.staging}" — [agent:task add <role> staging] now cuts a ticket from it and merges it back there`);
     },
 
     _handleTeamTestRoots(team, intent, reply) {
@@ -6093,7 +6142,7 @@ function createTicketMethods(deps, shared) {
             // Fork from HEAD, not the default branch: a ticket is written against the lead's tree, which may have unpushed commits,
             // and merging a fork of origin/HEAD back would revert them.
             const priorWt = (ticket.worktree && ticket.worktree.branch === seat.branch) ? ticket.worktree : null;
-            const base = priorWt && priorWt.baseBranch ? { branch: priorWt.baseBranch } : await this._rootBaseBranch(team);
+            const base = priorWt && priorWt.baseBranch ? { branch: priorWt.baseBranch } : ticket.staging ? { branch: ticket.staging } : await this._rootBaseBranch(team);
             if (base.error) {
               getPersistence().remove(seat.name);
               if (!(ticket.worktree && ticket.worktree.path)) unpin();
@@ -6101,7 +6150,7 @@ function createTicketMethods(deps, shared) {
               return;
             }
             const inRoot = this._treesInRoot(team) ? this._inRootTreeTarget(team, seat.branch) : null;
-            const r = await gitWorktree.createWorktree(team.root, seat.branch, { base: 'HEAD', ...(inRoot ? { targetPath: inRoot.targetPath } : {}) });
+            const r = await gitWorktree.createWorktree(team.root, seat.branch, { base: ticket.staging || 'HEAD', ...(inRoot ? { targetPath: inRoot.targetPath } : {}) });
             if (!r || !r.ok) {
               getPersistence().remove(seat.name);
               // Un-pin only when the ticket names no tree: with one, a role-assigned ticket's live WORK IN: pointer is replayed into every seat filling the role.
@@ -6247,6 +6296,14 @@ function createTicketMethods(deps, shared) {
           + this._spillRejectedPayload(session, 'task add', spec));
         return;
       }
+      if (intent.staging && !team.staging) {
+        reply(`error: ${team.name} has no staging branch — set one with [agent:team staging <branch>] first${this._spillRejectedPayload(session, 'task add', spec)}`);
+        return;
+      }
+      if (intent.staging && !team.solo && team.done === 'report') {
+        reply(`error: a done: report ticket has no branch to stage — staging is for code tickets${this._spillRejectedPayload(session, 'task add', spec)}`);
+        return;
+      }
       let assignee = null;
       if (intent.who) {
         assignee = this._resolveAssignee(team, intent.who);
@@ -6281,6 +6338,7 @@ function createTicketMethods(deps, shared) {
         ...(parked ? { parked: true } : {}),
         ...(reviewerTemplate ? { reviewerTemplate } : {}),
         ...(team.solo || !team.done ? {} : { done: team.done }),
+        ...(intent.staging ? { staging: team.staging } : {}),
       };
       recordEvent(ticket, { at: now, kind: 'add', by: session.name });
       const taskDir = extractTaskDir(spec);
@@ -6491,7 +6549,8 @@ function createTicketMethods(deps, shared) {
         return null;
       }
       const { targetPath } = this._inRootTreeTarget(team, branch);
-      const base = await this._rootBaseBranch(team);
+      const staged = (ticketsStore.load(team.root).find((x) => x.id === ticketId) || {}).staging || null;
+      const base = staged ? { branch: staged } : await this._rootBaseBranch(team);
       if (base.error) {
         const all = ticketsStore.load(team.root);
         const rec = all.find((x) => x.id === ticketId);
@@ -6499,7 +6558,7 @@ function createTicketMethods(deps, shared) {
         reply(base.error);
         return null;
       }
-      const r = await gitWorktree.createWorktree(team.root, branch, { base: 'HEAD', targetPath });
+      const r = await gitWorktree.createWorktree(team.root, branch, { base: staged || 'HEAD', targetPath });
       const rel = (r && r.ok) ? gitWorktree.relativizeWorktreePointers(team.root, r.path) : null;
       const all = ticketsStore.load(team.root);
       const rec = all.find((x) => x.id === ticketId);
@@ -9958,8 +10017,9 @@ function createTicketMethods(deps, shared) {
       };
       const boxHoldMark = (t) => (t.boxHoldReason ? ` held: box — ${t.boxHoldReason}${t.boxRetry ? ` (auto retry ${t.boxRetry.attempts + 1}/${BOX_RETRY_MAX}${t.boxRetry.unconfirmed ? `, waiting: box job ${t.boxRetry.unconfirmed.jobId} not confirmed cancelled` : retryMark(t)})` : ''}` : retryMark(t));
       const row = (t) =>
-        `${t.id} [${t.state}${t.parked ? ' parked' : ''}]${reportMark(t)}${boxHoldMark(t)} ${shownFor(t)} ${humanizeAge(now - (t.openedAt || now))} — ${t.title || '(untitled)'}${capMark(t)}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
+        `${t.id} [${t.state}${t.parked ? ' parked' : ''}]${reportMark(t)}${stagingMark(t)}${boxHoldMark(t)} ${shownFor(t)} ${humanizeAge(now - (t.openedAt || now))} — ${t.title || '(untitled)'}${capMark(t)}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
       const reportMark = (t) => (t.done === 'report' ? ' [report]' : '');
+      const stagingMark = (t) => (t.staging ? ' [staging]' : '');
       const verifyMark = (t) => {
         if (t.state !== 'done' || t.verifyHold || (t.loopStep !== 'verify' && t.loopStep !== 'review')) return '';
         const vp = t.verifyPhase && typeof t.verifyPhase === 'object' ? t.verifyPhase : null;
@@ -9970,7 +10030,7 @@ function createTicketMethods(deps, shared) {
         return ` in verify: review round ${(Number(t.reviewRound) || 0) + 1}`;
       };
       const closedRow = (t) =>
-        `${t.id} [${t.state}]${reportMark(t)}${verifyMark(t)}${boxHoldMark(t)} ${shownFor(t)} closed ${humanizeAge(now - t.closedAt)} ago — ${t.title || '(untitled)'}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
+        `${t.id} [${t.state}]${reportMark(t)}${stagingMark(t)}${verifyMark(t)}${boxHoldMark(t)} ${shownFor(t)} closed ${humanizeAge(now - t.closedAt)} ago — ${t.title || '(untitled)'}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
       const lines = shown.map(row);
       const head = filter === 'open' ? `tickets on ${team.name}` : `tickets on ${team.name} [${filter}]`;
       const closed = filter === 'open' ? tickets.filter((t) => t.state !== 'open') : [];
