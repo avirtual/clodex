@@ -495,6 +495,7 @@ if (LEDGER) {
     scope: sweeping ? 'full' : 'own',
     ...(!sweeping && /^[1-9][0-9]*$/.test(process.env.CLODEX_SUITE_NAMED || '')
       ? { named: Number(process.env.CLODEX_SUITE_NAMED), ...ledgerFiles(passthrough.filter((a) => !a.startsWith('-'))) } : {}),
+    team: process.env.CLODEX_SUITE_TEAM || null,
     ticket: process.env.CLODEX_SUITE_TICKET || null,
     seat: process.env.CLODEX_SUITE_SEAT || null,
     tree: path.resolve(ROOT),
@@ -579,7 +580,7 @@ delete childEnv.CLODEX_TEST_SLOW_ADVISORY;
 delete childEnv.CLODEX_TEST_SLOW_RETIME;
 delete childEnv.CLODEX_TEST_RETIME_CAP;
 delete childEnv.CLAUDE_CONFIG_DIR;
-for (const k of ['CLODEX_SUITE_LEDGER', 'CLODEX_SUITE_KIND', 'CLODEX_SUITE_TICKET', 'CLODEX_SUITE_SEAT', 'CLODEX_SUITE_RUN_ID', 'CLODEX_SUITE_ROUTE', 'CLODEX_SUITE_OVERRIDE', 'CLODEX_SUITE_NAMED']) {
+for (const k of ['CLODEX_SUITE_LEDGER', 'CLODEX_SUITE_KIND', 'CLODEX_SUITE_TICKET', 'CLODEX_SUITE_TEAM', 'CLODEX_SUITE_SEAT', 'CLODEX_SUITE_RUN_ID', 'CLODEX_SUITE_ROUTE', 'CLODEX_SUITE_OVERRIDE', 'CLODEX_SUITE_NAMED']) {
   delete childEnv[k];
 }
 

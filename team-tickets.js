@@ -7404,6 +7404,7 @@ function createTicketMethods(deps, shared) {
               CLODEX_SUITE_LEDGER: ledgerFile,
               CLODEX_SUITE_KIND: opts && opts.merge ? 'post-merge' : 'verify',
               CLODEX_SUITE_TICKET: String(ticket.id),
+              CLODEX_SUITE_TEAM: team.name,
               CLODEX_SUITE_RUN_ID: ledgerId,
               ...(envDropped ? { CLODEX_SUITE_ENV_DROPPED: JSON.stringify(envDroppedRow(envDropped)) } : {}),
             },
@@ -7443,17 +7444,18 @@ function createTicketMethods(deps, shared) {
           if (!this._killRunner(child.pid)) {
             try { child.kill('SIGKILL'); } catch {}
           }
+          const killed = `the suite did not finish within ${TICKET_SUITE_TIMEOUT}ms (killed)`;
           if (ledgerFile) {
             try {
               const ended = Date.now();
               fs.mkdirSync(path.dirname(ledgerFile), { recursive: true });
               fs.appendFileSync(ledgerFile, `${JSON.stringify({
-                id: ledgerId, phase: 'end', outcome: 'timeout', pass: null, fail: null, tests: null,
+                id: ledgerId, phase: 'end', outcome: 'timeout', reason: killed, pass: null, fail: null, tests: null,
                 endedAt: new Date(ended).toISOString(), durationMs: ended - ledgerStart,
               })}\n`);
             } catch {}
           }
-          finish({ error: `the suite did not finish within ${TICKET_SUITE_TIMEOUT}ms (killed)`, stdout, stderr, timedOut: true });
+          finish({ error: killed, stdout, stderr, timedOut: true });
         }, TICKET_SUITE_TIMEOUT);
         child.on('error', (e) => finish({ error: `the runner could not start: ${e.message}`, stdout, stderr }));
         child.on('close', (code) => finish({ code, stdout, stderr }));

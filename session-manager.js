@@ -8606,10 +8606,17 @@ function createSessionManager(deps) {
         }
         let suiteHost = null;
         if (suiteChannel && typeof child.send === 'function') {
+          let seatTicket = null;
+          if (execTeam) {
+            try {
+              seatTicket = ticketsStore.load(execTeam.root).find((t) => t && t.state === 'open' && t.assignee === who) || null;
+            } catch { seatTicket = null; }
+          }
           suiteHost = createChannelHost({
             client: typeof deps.getSuiteClient === 'function' ? deps.getSuiteClient() : null,
             team: execTeam,
             seat: who,
+            ticket: seatTicket ? String(seatTicket.id) : null,
             listWorktrees: (root) => gitWorktree.listWorktrees(root),
             resolvePeer: (name) => {
               const member = this._runnerMembers(execTeam && execTeam.testRunner).find((m) => m.peer === name);
