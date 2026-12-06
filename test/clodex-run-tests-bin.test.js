@@ -1887,7 +1887,7 @@ test('scope full: the branch that selects no own test still runs the whole suite
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-function runChannel(root, payload) {
+function runChannel(root, payload, reply = { run: 'refused', why: 'stub host' }) {
   const { spawn } = require('node:child_process');
   const home = path.join(root, 'home');
   const env = { ...process.env, HOME: home, CLODEX_HOME: path.join(home, '.clodex') };
@@ -1899,7 +1899,7 @@ function runChannel(root, payload) {
     child.stderr.on('data', (d) => { stderr += d; });
     child.on('message', (m) => {
       asked.push(m);
-      child.send({ run: 'refused', why: 'stub host' });
+      child.send(reply);
     });
     child.on('close', (code) => {
       const lines = stderr.split('\n').filter((l) => l.trim());
@@ -1928,4 +1928,15 @@ test('scope own on the runner path: an empty selection submits nothing to the ho
     fs.rmSync(hit, { recursive: true, force: true });
     fs.rmSync(empty, { recursive: true, force: true });
   }
+});
+
+test('t2596: a run the host refuses for a waiting restart says it was not started and that the seat will be told', async () => {
+  const root = mkRoot();
+  try {
+    bareRepo(root);
+    const r = await runChannel(root, '{"scope":"full"}', { run: 'held' });
+    assert.strictEqual(r.asked.length, 1, `ENTER: the bin asked the host: ${r.digest}`);
+    assert.deepStrictEqual([r.code, r.digest],
+      [1, `[${path.basename(root)}] not started, nothing measured: a restart is waiting on this host; you will be told when to run it again`]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
