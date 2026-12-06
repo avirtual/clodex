@@ -315,7 +315,7 @@ function boxIsolation({
     const ls = await docker.call(['image', 'ls', '-a', '-q', '--no-trunc', '--filter', `label=${BOX_LABEL}=${definitionHash}`], { timeoutMs: PROBE_MS });
     if (!ls.ok) return { state: 'unavailable', why: `docker image ls failed: ${callError(ls)}` };
     const ids = [...new Set(String(ls.stdout).split('\n').map((s) => s.trim()).filter((s) => IMAGE_RE.test(s)))];
-    if (!ids.length) return { state: 'no-image', why: `no image for box ${hash12} on this runner` };
+    if (!ids.length) return { state: 'no-image', why: `no image for box ${hash12} on this runner`, arch: d.arch };
     const i = await docker.call(['image', 'inspect', ...ids], { timeoutMs: PROBE_MS });
     if (!i.ok) return { state: 'unavailable', why: `docker image inspect failed: ${callError(i)}` };
     let rows;
@@ -329,7 +329,7 @@ function boxIsolation({
       if (typeof row.Parent === 'string' && row.Parent) parents.add(row.Parent);
     }
     for (const id of parents) fit.delete(id);
-    if (!fit.size) return { state: 'no-image', why: `no image for box ${hash12} on this runner for linux/${d.arch}` };
+    if (!fit.size) return { state: 'no-image', why: `no image for box ${hash12} on this runner for linux/${d.arch}`, arch: d.arch };
     if (fit.size > 1) return { state: 'ambiguous', why: `more than one image carries box ${hash12} on this runner: ${[...fit].join(', ')}` };
     return { state: 'ready', env: boxIdentity({ imageId: [...fit][0], arch: d.arch, cpus: d.cpus, definitionHash, rev, env, platform, hostArch: arch, custom }) };
   }

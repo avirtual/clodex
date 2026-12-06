@@ -1820,18 +1820,18 @@ test('t2620: with no requirement a mixed pool picks exactly as before', () => {
   assert.deepStrictEqual(pickRunner(members, { box: DEF, arch: 'any' }), want);
 });
 
-function archRig({ arch = 'arm64', pool = true, gate = 'on' } = {}) {
-  const sent = { run: 0, shadow: 0, skips: [] };
-  const info = (want) => ({ queue: { running: null, queued: [] }, slots: { total: 1, inUse: 0 }, env: { arch: 'x64' }, box: readyOn('x64', want ? want.definitionHash : null) });
+function archRig({ arch = 'arm64', pool = true, gate = 'on', boxOf = null, peers = [R1, R2], unknown = 'stub' } = {}) {
+  const sent = { run: 0, shadow: 0, skips: [], to: [] };
+  const info = (id, want) => ({ queue: { running: null, queued: [] }, slots: { total: 1, inUse: 0 }, env: { arch: 'x64' }, box: boxOf ? boxOf(id, want) : readyOn('x64', want ? want.definitionHash : null) });
   const client = {
-    reachable: async (id, wire, want) => ({ ok: true, info: info(want) }),
-    run: async () => { sent.run += 1; return { unknown: 'stub', res: null, record: null }; },
+    reachable: async (id, wire, want) => ({ ok: true, info: info(id, want) }),
+    run: async (o) => { sent.run += 1; sent.to.push(o.name); return { unknown, res: null, record: null }; },
     shadow: async () => { sent.shadow += 1; return null; },
     shadowSkip: (o) => { sent.skips.push(o.skipped); },
   };
   const f = mkFixture({
     manifestExtra: { testRunner: { peer: 'runner-1', hands: 'all', gate, box: true, ...(arch ? { arch } : {}), ...(pool ? { pool: [{ peer: 'runner-2' }] } : {}) } },
-    peers: [R1, R2], client,
+    peers, client,
   });
   const team = f.tm.loadManifest('team');
   require('../team-box').writeBox(team.dir, BOX_TEXT);
@@ -1880,6 +1880,47 @@ test('t2620: repick, reroute, move and the gate pick on a pool of amd64 boxes wi
   ], [null, null, null, null]);
   assert.deepStrictEqual((await r.f.m._pickPool(r.tr, r.def)).fallback, 'arch-mismatch');
 });
+
+const R2_OFF = { ...R2, online: false };
+
+test('t2620: an amd64 box beside an offline member, arm64 required: the offline member gets the job and the result is the transient unreachable code', async () => {
+  const r = archRig({ peers: [R1, R2_OFF], unknown: 'runner unreachable: status 0' });
+  const pick = await r.f.m._pickPool(r.tr, r.def, [], { claim: false });
+  assert.deepStrictEqual([pick.chosen, pick.fallback, pick.lead, pick.pick.skipped], [null, undefined, { peer: 'runner-2', wire: undefined },
+    [{ member: 'runner-1', reason: 'box is amd64, the team requires arm64' }, { member: 'runner-2', reason: 'not connected' }]]);
+  const got = await r.f.m._boxDecide(r.team, { id: 't1' }, '/w', {});
+  assert.deepStrictEqual([got.decided, got.fallbackCode, got.fallbackClass, FALLBACK_CODES[got.fallbackCode].retry, r.sent.to], [false, 'runner-unreachable', 'transient', true, ['runner-2']]);
+  assert.deepStrictEqual(await r.f.m._runnerRepick(r.tr, r.def)('runner-9'), { peer: 'p2', wire: 'push', name: 'runner-2' });
+  assert.strictEqual((await r.f.m._handRunners(r.tr, r.def)).chosen, 'runner-2');
+});
+
+test('t2620: amd64 boxes only, arm64 required: one deterministic arch-mismatch that does not retry', async () => {
+  const r = archRig();
+  const got = await r.f.m._boxDecide(r.team, { id: 't1' }, '/w', {});
+  assert.deepStrictEqual([got.fallbackCode, got.fallbackClass, FALLBACK_CODES[got.fallbackCode].retry, r.sent.run], ['arch-mismatch', 'deterministic', false, 0]);
+});
+
+test('t2620: an arm64 runner with no box beside an amd64 box, arm64 required: the no-box runner gets the job and the result is definition-mismatch', async () => {
+  const boxOf = (id, want) => (id === 'p2' ? { state: 'no-image', why: 'x' } : readyOn('x64', want.definitionHash));
+  const r = archRig({ boxOf, unknown: 'runner has no box: no image' });
+  const got = await r.f.m._boxDecide(r.team, { id: 't1' }, '/w', {});
+  assert.deepStrictEqual([got.decided, got.fallbackCode, got.fallbackClass, r.sent.to], [false, 'definition-mismatch', 'deterministic', ['runner-2']]);
+});
+
+for (const [name, said, picked] of [
+  ['a can-build runner of the required arch is picked and its build is requested', 'arm64', 'runner-2'],
+  ['a can-build runner of another arch is not picked', 'amd64', null],
+  ['an old can-build answer with no arch is not picked', undefined, null],
+]) {
+  test(`t2620: ${name}`, async () => {
+    const boxOf = (id, want) => (id === 'p2' ? { state: 'can-build', definitionHash: want.definitionHash, why: 'x', ...(said ? { arch: said } : {}) } : readyOn('x64', want.definitionHash));
+    const r = archRig({ boxOf });
+    const pick = await r.f.m._pickPool(r.tr, r.def, [], { claim: false });
+    assert.strictEqual(pick.chosen ? pick.chosen.peer : null, picked);
+    const got = await r.f.m._boxDecide(r.team, { id: 't1' }, '/w', {});
+    assert.deepStrictEqual([r.sent.to, picked ? null : got.fallbackCode], [picked ? ['runner-2'] : [], picked ? null : 'arch-mismatch']);
+  });
+}
 
 test('t2620: a hand run with no runner of the required architecture runs here and says why, submitting nothing', async () => {
   const r = archRig({ pool: false });

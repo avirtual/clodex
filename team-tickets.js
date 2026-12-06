@@ -3428,6 +3428,7 @@ function createTicketMethods(deps, shared) {
         pick: { ...pickRecord(pick), considered: consideredOf(pick, this._runnerMembers(tr).map((m) => m.peer).filter((p) => exclude.includes(p))) },
         fit: ranked ? { load: ranked.load, tier: ranked.tier, exclusive: pick.member.info.exclusive || null } : null,
         ...(pick.fallback ? { fallback: pick.fallback, arch: pick.arch } : {}),
+        ...(!pick.chosen && !pick.fallback && pick.arch && pick.member ? { lead: { peer: pick.member.peer, wire: pick.member.wire } } : {}),
       };
     },
 
@@ -3436,9 +3437,14 @@ function createTicketMethods(deps, shared) {
       return p && p.chosen ? { ...p.chosen, ...(p.runId ? { runId: p.runId } : {}), pick: p.pick } : null;
     },
 
+    async _poolLead(tr, box, exclude = [], opts = {}) {
+      const p = await this._pickPool(tr, box, exclude, opts);
+      return p && (p.chosen || p.lead) ? { ...(p.chosen || p.lead), ...(p.runId ? { runId: p.runId } : {}), pick: p.pick } : null;
+    },
+
     _runnerRepick(tr, box) {
       return async (failed, id = null) => {
-        const next = (await this._pickGateRunner(tr, box, [failed], { claim: false, id })) || (tr.arch ? null : this._runnerMembers(tr)[0]);
+        const next = tr.arch ? await this._poolLead(tr, box, [failed], { claim: false, id }) : (await this._pickGateRunner(tr, box, [failed], { claim: false, id })) || this._runnerMembers(tr)[0];
         if (!next) return null;
         const { via } = this._runnerVia(next);
         return via;
@@ -3496,7 +3502,7 @@ function createTicketMethods(deps, shared) {
       const chosen = p && p.chosen;
       if (p && p.fallback) return { chosen: null, fallback: p.fallback, arch: p.arch, pick: p.pick };
       return {
-        chosen: chosen ? chosen.peer : null, repick: chosen ? this._runnerRepick(tr, box) : null, reroute: this._runnerReroute(tr, box),
+        chosen: chosen ? chosen.peer : p && p.lead ? p.lead.peer : null, repick: chosen ? this._runnerRepick(tr, box) : null, reroute: this._runnerReroute(tr, box),
         ...(p && pooled ? { requeue: this._runnerMove(tr, box) } : {}),
         ...(p && p.runId ? { runId: p.runId } : {}), ...(p ? { pick: p.pick } : {}),
       };
@@ -7150,7 +7156,7 @@ function createTicketMethods(deps, shared) {
           return null;
         }
         const chosen = picked && picked.chosen;
-        const member = chosen || this._runnerMembers(tr)[0];
+        const member = chosen || (picked && picked.lead) || this._runnerMembers(tr)[0];
         let via;
         if (member.wire === 'pull') {
           const desk = this._runnerDesk();
@@ -7203,7 +7209,7 @@ function createTicketMethods(deps, shared) {
         return fall(picked.fallback, `${FALLBACK_CODES[picked.fallback].reason} ${picked.arch}${skipped ? ` (${skipped})` : ''}`);
       }
       const chosen = picked && picked.chosen;
-      const member = chosen || this._runnerMembers(tr)[0];
+      const member = chosen || (picked && picked.lead) || this._runnerMembers(tr)[0];
       ret.wire = member.wire === 'pull' ? 'pull' : WIRE_PUSH;
       if (pooled) ret.runner = member.peer;
       let via;

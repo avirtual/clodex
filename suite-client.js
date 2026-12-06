@@ -1324,7 +1324,9 @@ const WAIT_NOTE_MS = 60000;
 
 function memberArch(info, boxed) {
   if (!info) return null;
-  const env = boxed ? info.box && info.box.state === 'ready' && info.box.env : info.env;
+  const b = info.box;
+  if (boxed && b && BOX_TIER[b.state]) return dockerArchOf(b.arch);
+  const env = boxed ? b && b.state === 'ready' && b.env : info.env;
   return env ? dockerArchOf(env.arch) : null;
 }
 
@@ -1354,7 +1356,12 @@ function pickRunner(members, { box = false, shares = [], exclusive = false, arch
     if (!best || outranks({ load, tier, rank, ...recency }, best)) best = { m, i, load, tier, rank, ...recency };
   });
   if (best) return { member: best.m, index: best.i, load: best.load, chosen: true, ranks };
-  if (need) return { member: null, index: -1, load: null, chosen: false, ranks, fallback: 'arch-mismatch', arch: need };
+  const archOut = (r) => r.why === 'arch' || r.why === 'arch-unknown';
+  if (need && ranks.length && ranks.every(archOut)) return { member: null, index: -1, load: null, chosen: false, ranks, fallback: 'arch-mismatch', arch: need };
+  if (need) {
+    const index = members.findIndex((m) => m && !ranks.some((r) => r.member === m.peer && archOut(r)));
+    return { member: index >= 0 ? members[index] : null, index, load: null, chosen: false, ranks, arch: need };
+  }
   return { member: members[0] || null, index: 0, load: null, chosen: false, ranks };
 }
 
