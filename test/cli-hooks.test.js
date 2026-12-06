@@ -1481,7 +1481,7 @@ test('a hook that never reads its input exits while the caller still holds its s
   const REGISTRY_DIR = tmp();
   mk(REGISTRY_DIR).setupClaudeHook('nr', null, null, [], [], [], null, null, [], true);
   for (const key of ['acksScript', 'ctxwarnScript', 'selectionScript', 'noticeScript', 'ipcdeltaScript', 'toolBoundaryScript']) {
-    const child = cp.spawn('bash', [pathFor(REGISTRY_DIR, 'nr', key)], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = cp.spawn('bash', [pathFor(REGISTRY_DIR, 'nr', key)], { ...HOOK_SPAWN, stdio: ['pipe', 'pipe', 'pipe'] });
     child.stdin.on('error', () => {});
     child.stdin.write('{"hook_event_name":"UserPromptSubmit"}');
     const status = await new Promise((resolve) => {
@@ -1919,7 +1919,7 @@ test('every bash hook spawn in this file carries HOOK_SPAWN, so a stalled child 
   const src = fs.readFileSync(__filename, 'utf8');
   const calls = src.match(/(?:spawn|spawnSync|execFileSync)\('bash'/g) || [];
   const guarded = src.match(/(?:spawn|spawnSync|execFileSync)\('bash',[^{]*\{\s*\.\.\.HOOK_SPAWN\b/g) || [];
-  assert.strictEqual(calls.length, 24);
+  assert.strictEqual(calls.length, 25);
   assert.strictEqual(guarded.length, calls.length);
   assert.deepStrictEqual(HOOK_SPAWN, { timeout: 30000, killSignal: 'SIGKILL' });
 });
