@@ -1644,3 +1644,16 @@ test('t2604: a local run accepts alone and its digest does not mention it', asyn
   assert.match(r.digest, /^\[[^\]]+\] 3\/3 green \(\d+m \d{2}s\)$/);
   assert.notStrictEqual(r.ran, null, 'the local runner ran');
 });
+
+test('t2621: a hand run of a team that requires an architecture puts arch on the submit body; a team without has no arch key', async () => {
+  const bodies = [];
+  const { conn } = stubConn((m, p, body) => { if (m === 'POST') bodies.push(body); return jobsAnswer(m, p); });
+  for (const arch of ['arm64', null]) {
+    const { client } = clientWith(conn);
+    const tm = teamWith('all');
+    const f = hostFor({ client, team: { ...tm, testRunner: { ...tm.testRunner, ...(arch ? { arch } : {}) } } });
+    f.host.onMessage(ask(f.dir));
+    assert.strictEqual((await f.done).run, 'remote');
+  }
+  assert.deepStrictEqual(bodies.map((b) => [b.kind, b.arch, 'arch' in b]), [['hand', 'arm64', true], ['hand', undefined, false]]);
+});
