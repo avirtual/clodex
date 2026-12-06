@@ -57,8 +57,8 @@ function stallReport(state, tree) {
   return [head, ...stacks].join('\n').slice(0, STALL_REPORT_MAX);
 }
 
-function spawnWatched(args, input, { watchdogMs = HOOK_WATCHDOG_MS } = {}) {
-  const child = cp.spawn('bash', args, { ...HOOK_SPAWN, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+function spawnWatched(args, input, { watchdogMs = HOOK_WATCHDOG_MS, env = process.env } = {}) {
+  const child = cp.spawn('bash', args, { ...HOOK_SPAWN, detached: true, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const buf = Buffer.from(input, 'utf8');
   const state = { watchdogMs, written: 0, total: buf.length, ended: false, stdinError: null, tree: null };
   const out = [];
@@ -98,6 +98,12 @@ function spawnWatched(args, input, { watchdogMs = HOOK_WATCHDOG_MS } = {}) {
   };
   pump();
   return { child, state, done };
+}
+function runUnread(scriptPath, input) {
+  const r = cp.spawnSync('bash', [scriptPath], { ...HOOK_SPAWN, input, encoding: 'utf-8' });
+  if (r.error && !(r.error.code === 'EPIPE' && r.status === 0)) throw r.error;
+  assert.strictEqual(r.status, 0, r.stderr);
+  return r.stdout;
 }
 function tmp() { return mkTmpRoot('clodex-hooks-'); }
 function mk(REGISTRY_DIR) {
@@ -464,7 +470,7 @@ function drainPending(REGISTRY_DIR, name, texts) {
   fs.rmSync(pendDir, { recursive: true, force: true });
   fs.mkdirSync(pendDir, { recursive: true });
   texts.forEach((t, i) => fs.writeFileSync(path.join(pendDir, `m${i}.json`), JSON.stringify({ text: t })));
-  const out = cp.execFileSync('bash', [pathFor(REGISTRY_DIR, name, 'pendingScript')], { ...HOOK_SPAWN, input: '' }).toString();
+  const out = runUnread(pathFor(REGISTRY_DIR, name, 'pendingScript'), '');
   return out.trim() ? JSON.parse(out).hookSpecificOutput.additionalContext : '';
 }
 
@@ -531,7 +537,7 @@ test('pending drain @-inline: text without a spill pointer is untouched', () => 
 // rather than consume the pending dir. Run the GENERATED script directly so the
 // bash+python agent_id check is what's exercised.
 function runPending(REGISTRY_DIR, name, input) {
-  return cp.execFileSync('bash', [pathFor(REGISTRY_DIR, name, 'pendingScript')], { ...HOOK_SPAWN, input }).toString();
+  return runUnread(pathFor(REGISTRY_DIR, name, 'pendingScript'), input);
 }
 test('pending drain: a subagent PostToolUse (agent_id present) defers — pending dir survives', () => {
   const REGISTRY_DIR = tmp();
@@ -1450,6 +1456,47 @@ test('a malformed hook payload leaves the observer silent and successful', () =>
   }
 });
 
+test('a hook that returns early still reads its whole input, so the writer never hits a closed pipe', async () => {
+  const input = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'x'.repeat(300 * 1024) } });
+  assert.ok(input.length >= 256 * 1024);
+  const claude = (key, arrange) => (R, h) => { h.setupClaudeHook('ea'); arrange(R); return { script: pathFor(R, 'ea', key) }; };
+  const rows = [
+    { key: 'bashLiveScript', run: claude('bashLiveScript', (R) => fs.rmSync(path.join(pathFor(R, 'ea', 'bashLive'), '.watching'), { force: true })) },
+    { key: 'bashConsoleScript mkdir', run: claude('bashConsoleScript', (R) => { fs.rmSync(pathFor(R, 'ea', 'bashConsole'), { recursive: true, force: true }); fs.writeFileSync(pathFor(R, 'ea', 'bashConsole'), ''); }) },
+    { key: 'bashConsoleScript tmp write', asRoot: false, run: claude('bashConsoleScript', (R) => { fs.mkdirSync(pathFor(R, 'ea', 'bashConsole'), { recursive: true }); fs.chmodSync(pathFor(R, 'ea', 'bashConsole'), 0o500); }) },
+    { key: 'codex-session-hook.sh', run: (R, h) => { h.setupCodexHook('ea', tmp()); return { script: path.join(R, 'codex-session-hook.sh'), env: { ...process.env, WB_WRAP_NAME: '' } }; } },
+  ];
+  const isRoot = process.getuid && process.getuid() === 0;
+  for (const { key, asRoot, run } of rows) {
+    if (asRoot === false && isRoot) continue;
+    const REGISTRY_DIR = tmp();
+    const { script, env } = run(REGISTRY_DIR, mk(REGISTRY_DIR));
+    const { state, done } = spawnWatched([script], input, { env });
+    const r = await done;
+    assert.strictEqual(r.status, 0, `${key}: ${r.stderr}`);
+    assert.strictEqual(r.stdout, '', key);
+    assert.strictEqual(state.stdinError, null, `${key}: the write hit ${state.stdinError}`);
+    assert.strictEqual(state.written, state.total, `${key}: every byte was read`);
+  }
+});
+
+test('a hook that returns without reading its input exits while the caller still holds its stdin open', async () => {
+  const REGISTRY_DIR = tmp();
+  mk(REGISTRY_DIR).setupClaudeHook('nr', null, null, [], [], [], null, null, [], true);
+  fs.rmSync(path.join(REGISTRY_DIR, 'pending', 'nr'), { recursive: true, force: true });
+  for (const key of ['pendingScript', 'acksScript', 'ctxwarnScript', 'selectionScript', 'noticeScript', 'ipcdeltaScript', 'toolBoundaryScript']) {
+    const child = cp.spawn('bash', [pathFor(REGISTRY_DIR, 'nr', key)], { ...HOOK_SPAWN, stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stdin.on('error', () => {});
+    child.stdin.write('{"hook_event_name":"UserPromptSubmit"}');
+    const status = await new Promise((resolve) => {
+      const timer = setTimeout(() => { child.kill('SIGKILL'); resolve('held'); }, 3000);
+      child.on('exit', (code) => { clearTimeout(timer); resolve(code); });
+    });
+    child.stdin.destroy();
+    assert.strictEqual(status, 0, `${key} must not wait for EOF on a stdin it does not read`);
+  }
+});
+
 // --- t673: permissions.deny, the wall a shell reviewer runs behind -----------
 //
 // deny is the only half that REFUSES: `permissions.allow` is a pre-approval
@@ -1517,7 +1564,7 @@ test('stream seat: the tool-boundary PreToolUse script is byte-pinned, appends o
 printf '{"hook_event_name":"PreToolUse","ts":%s000}\\n' "$(date +%s)" >> "${attn}" 2>/dev/null || true
 exit 0
 `);
-  const out = cp.execFileSync('bash', [scriptPath], { ...HOOK_SPAWN, input: JSON.stringify({ tool_name: 'Bash' }), encoding: 'utf-8' });
+  const out = runUnread(scriptPath, JSON.stringify({ tool_name: 'Bash' }));
   assert.strictEqual(out, '', 'no stdout: the hook never returns a permission decision');
   const lines = fs.readFileSync(attn, 'utf-8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   assert.strictEqual(lines.length, 1);
@@ -1876,7 +1923,7 @@ test('every bash hook spawn in this file carries HOOK_SPAWN, so a stalled child 
   const src = fs.readFileSync(__filename, 'utf8');
   const calls = src.match(/(?:spawn|spawnSync|execFileSync)\('bash'/g) || [];
   const guarded = src.match(/(?:spawn|spawnSync|execFileSync)\('bash',[^{]*\{\s*\.\.\.HOOK_SPAWN\b/g) || [];
-  assert.strictEqual(calls.length, 24);
+  assert.strictEqual(calls.length, 23);
   assert.strictEqual(guarded.length, calls.length);
   assert.deepStrictEqual(HOOK_SPAWN, { timeout: 30000, killSignal: 'SIGKILL' });
 });

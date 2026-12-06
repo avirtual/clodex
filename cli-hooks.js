@@ -183,9 +183,9 @@ printf '%s\\n' "$IN" >> "${attnPath}"
     const consoleScriptPath = pathFor(REGISTRY_DIR, name, 'bashConsoleScript');
     fs.writeFileSync(consoleScriptPath, `#!/bin/bash
 D="${consolePath}"
-mkdir -p "$D" 2>/dev/null || exit 0
+mkdir -p "$D" 2>/dev/null || { IFS= read -r -d '' _; exit 0; }
 T="$D/.tmp.$$"
-cat > "$T" 2>/dev/null || { rm -f "$T" 2>/dev/null; exit 0; }
+cat > "$T" 2>/dev/null || { rm -f "$T" 2>/dev/null; IFS= read -r -d '' _; exit 0; }
 S=$(date +%s%N)
 case "$S" in ''|*[!0-9]*) S=$(date +%s)000000000;; esac
 mv -f "$T" "$D/$S-$$.json" 2>/dev/null || rm -f "$T" 2>/dev/null
@@ -210,7 +210,7 @@ exit 0
     const livePath = pathFor(REGISTRY_DIR, name, 'bashLive');
     const liveScriptPath = pathFor(REGISTRY_DIR, name, 'bashLiveScript');
     fs.writeFileSync(liveScriptPath, `#!/bin/bash
-[ -e "${livePath}/.watching" ] || exit 0
+[ -e "${livePath}/.watching" ] || { IFS= read -r -d '' _; exit 0; }
 IFS= read -r -d '' JS <<'JSEOF' || true
 try { require(process.argv[2]).writeObserver(require("fs").readFileSync(0, "utf8"), process.argv[3]); } catch (e) {}
 JSEOF
@@ -1009,7 +1009,7 @@ exit 0
     const script = `#!/bin/bash
 set -euo pipefail
 NAME="\${WB_WRAP_NAME:-}"
-[ -z "$NAME" ] && exit 0
+[ -z "$NAME" ] && { IFS= read -r -d '' _ || true; exit 0; }
 INPUT="$(cat)"
 TPATH="$(echo "$INPUT" | ${INTERP} -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(String(JSON.parse(s).transcript_path||""))}catch(e){process.stdout.write("")}})' 2>/dev/null || true)"
 RUNDIR="${REGISTRY_DIR}/run/\${NAME}"

@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- The live-output, console and Codex session-start hook scripts now read their input before returning early, so the calling CLI never writes to a closed pipe.
+
 ## 5.238.0 — 2026-12-06
 
 - On Linux, the live output of a bash call whose output file appeared within a few milliseconds of the call starting was sometimes never shown; file times there can trail the wall clock by one kernel tick.
