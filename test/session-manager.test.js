@@ -18528,13 +18528,14 @@ function mkWtManager(repo, overrides = {}) {
       list: () => [],
       get: (n) => (n === 'child' ? null : { extraArgs: [] }),
       setWorktree: (name, wt) => worktreeSet.push({ name, wt }),
+      upsert: () => {},
     }),
     getTemplates: () => ({ list: () => [] }),
     gitWorktree: require('../git-worktree'),
     ensureDir: () => {},
     os: tmpHomeOs(),
     path: require('node:path'),
-    log: { info: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {} },
     ...overrides,
   });
   m._injectText = (_s, msg) => { m._replies.push(msg); };
@@ -18555,13 +18556,15 @@ test('spawn worktree: the seat boots IN the worktree, on its branch, recorded fo
 
   m._handleSpawnIntent(spawner, { name: 'child', cwd: repo, worktree: 't999' });
   // git runs in a child process, so setImmediate ticks do not cover it — poll.
-  await until(() => createdCwd !== 'UNSET' || m._replies.length);
+  await until(() => m._replies.length);
 
   // ENTER: the spawn must have got past worktree creation. Without this, a failed
   // create leaves createdCwd UNSET and every assertion below reads as "not the
   // repo", which is trivially true of a spawn that never happened.
   assert.notStrictEqual(createdCwd, 'UNSET',
     `ENTER: create() was never reached — replies: ${JSON.stringify(m._replies)}`);
+  assert.strictEqual(m._replies.length, 1, `one reply: ${JSON.stringify(m._replies)}`);
+  assert.match(m._replies[0], /^\[agent:spawn\] ok: spawned "child" /, 'the spawn finished, so no rollback removed the tree read below');
   assert.notStrictEqual(createdCwd, repo, 'the seat must NOT boot in the shared repo');
   assert.ok(fsReal.lstatSync(path.join(createdCwd, '.git')).isFile(),
     'cwd must be a linked worktree (a .git FILE), not a fresh clone or the repo');

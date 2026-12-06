@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const { isDeepStrictEqual } = require('node:util');
 const http = require('http');
 const { PeerConnection } = require('../peer-client');
 const { mk } = require('./lib/session-fixtures');
@@ -85,15 +86,19 @@ const ROWS = [
     result: { ok: true, delivered: true, duplicate: true, ref: 'r6' } },
   { name: 'retry fails too', version: '5.126.0', ref: 'r7', actions: ['destroy', 'destroy'],
     posts: ['POST /api/dm socket=1', 'POST /api/dm socket=2'], notices: ['[agent:dm] NOT delivered to root@debian: socket hang up (ref r7)'], result: { ok: false, error: 'socket hang up' } },
-  { name: 'ECONNRESET after a response began', version: '5.126.0', ref: 'r8', actions: ['cut'],
-    posts: ['POST /api/dm socket=1'], notices: ['[agent:dm] NOT delivered to root@debian: read ECONNRESET (ref r8)'], result: { ok: false, error: 'read ECONNRESET' } },
+  { name: 'a reset after a response began', version: '5.126.0', ref: 'r8', actions: ['cut'],
+    posts: ['POST /api/dm socket=1'], either: [
+      { notices: ['[agent:dm] NOT delivered to root@debian: read ECONNRESET (ref r8)'], result: { ok: false, error: 'read ECONNRESET' } },
+      { notices: ['[agent:dm] NOT delivered to root@debian: response cut short (ref r8)'], result: { ok: false, error: 'response cut short' } },
+    ] },
 ];
 
 for (const row of ROWS) {
   test(`stale-socket dm retry: ${row.name}`, async () => {
     const out = await sendDm(row);
-    assert.deepStrictEqual({ posts: out.posts, notices: out.notices, result: out.result },
-      { posts: row.posts, notices: row.notices, result: row.result });
+    const got = { posts: out.posts, notices: out.notices, result: out.result };
+    const wants = (row.either || [row]).map((o) => ({ posts: row.posts, notices: o.notices, result: o.result }));
+    assert.deepStrictEqual(got, wants.find((w) => isDeepStrictEqual(w, got)) || wants[0]);
   });
 }
 

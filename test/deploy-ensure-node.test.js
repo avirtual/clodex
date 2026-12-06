@@ -2,6 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
@@ -44,7 +45,7 @@ function mkMirror(root, { corruptSum = false } = {}) {
 
   const digest = corruptSum
     ? '0'.repeat(64)
-    : execFileSync('shasum', ['-a', '256', tb], { cwd: verDir, encoding: 'utf8' }).split(/\s+/)[0];
+    : crypto.createHash('sha256').update(fs.readFileSync(path.join(verDir, tb))).digest('hex');
   fs.writeFileSync(path.join(verDir, 'SHASUMS256.txt'), `${digest}  ${tb}\n`);
   fs.writeFileSync(path.join(mirror, 'index.json'),
     JSON.stringify([{ version: VER, lts: 'Jod' }, { version: 'v20.1.0', lts: false }]));

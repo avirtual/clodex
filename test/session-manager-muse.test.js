@@ -534,7 +534,7 @@ test('t1105: two seats 2 s apart — the earlier seat kept writing after the lat
     const a = f.m.sessions.get('a');
     const b = f.m.sessions.get('b');
     const own = writeTranscript(f.dataHome, SID);
-    if (!bornOrSkip(t, own, Date.now() - 3000)) return;
+    if (!bornOrSkip(t, own, Date.now() - 3000)) { t.mock.timers.tick(60000); return; }
     const bornA = fsReal.statSync(own).birthtimeMs;
     a.spawnedAt = bornA - 250;
     b.spawnedAt = a.spawnedAt + 2000;

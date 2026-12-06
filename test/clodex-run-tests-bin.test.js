@@ -47,7 +47,7 @@ function writeStub(root, { body, exit }) {
     '  cwd: process.cwd(),',
     '}));',
     body,
-    `process.exit(${exit});`,
+    `process.exitCode = ${exit};`,
   ].join('\n'));
 }
 
