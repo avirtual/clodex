@@ -20,6 +20,7 @@ function ledgerEnv(base, keepRoute = false) {
   if (base.CLODEX_SEAT) env.CLODEX_SUITE_SEAT = base.CLODEX_SEAT;
   else delete env.CLODEX_SUITE_SEAT;
   delete env.CLODEX_SUITE_TICKET;
+  delete env.CLODEX_SUITE_TEAM;
   delete env.CLODEX_SUITE_RUN_ID;
   delete env.CLODEX_SUITE_NAMED;
   if (!keepRoute) {

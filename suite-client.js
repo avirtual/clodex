@@ -75,6 +75,14 @@ function killedTail(stdout, stderr) {
   return `${last.length ? `; last output: ${last.join(' | ')}` : ''}${hung ? `; ${hung}` : ''}`;
 }
 
+const NO_SUMMARY_LAST_MAX = 160;
+
+function noSummaryReason(res) {
+  const lines = `${res.stdout}\n${res.stderr}`.split('\n').map((l) => l.trim()).filter(Boolean);
+  const last = lines.length ? lines[lines.length - 1].slice(0, NO_SUMMARY_LAST_MAX) : '';
+  return `no "TOTALS: <n> pass, <n> fail, <n> tests" line (exit ${res.status}); last: ${last}`;
+}
+
 const REPICKABLE = /^(?:runner unreachable|runner refused the (?:job|token)|runner has no box|no peer )/;
 const RESTARTED = Symbol('runner-restart');
 const RESTARTING_REFUSAL = 'runner refused the job: runner is restarting';
@@ -547,6 +555,15 @@ function createSuiteClient({
     }
   }
 
+  async function budgetTail(ctx, jobId) {
+    try {
+      const stdout = await readOutput(ctx, jobId, 'stdout', () => {}, now() + OUTPUT_READ_MS);
+      return typeof stdout === 'string' ? killedTail(stdout, '') : '';
+    } catch {
+      return '';
+    }
+  }
+
   function markStarted(ctx, job) {
     if (ctx.started) return;
     ctx.started = true;
@@ -602,8 +619,10 @@ function createSuiteClient({
     for (;;) {
       const left = deadlineOf(ctx) - now();
       if (left <= 0) {
+        const text = budgetText(ctx);
+        const tail = ctx.started && ctx.buildSince == null ? await budgetTail(ctx, jobId) : '';
         await cancel(ctx.peer, jobId, ctx.wire);
-        return { unknown: budgetText(ctx), outcome: 'timeout' };
+        return { unknown: `${text}${tail}`, outcome: 'timeout' };
       }
       const toMove = ctx.requeue && ctx.moveAt != null && !ctx.started && ctx.moved.length < MAX_MOVES ? ctx.moveAt - now() : Infinity;
       const wait = Math.min(pollWaitMs, left, toMove > 0 ? toMove : Infinity);
@@ -700,7 +719,7 @@ function createSuiteClient({
 
   function doneVerdict(ctx, job, stderr) {
     const built = ctx.boxDef && job.reason === 'box-failed' ? /^suite-runner: box build: (.+)$/m.exec(String(stderr)) : null;
-    if (built) return { unknown: `box build on runner: ${built[1]}` };
+    if (built) return { unknown: `box build on runner: ${built[1]}`, quoted: true };
     const ran = job.env && job.env.isolation != null ? String(job.env.isolation) : null;
     if ((ran === 'container') !== ctx.box) {
       return { unknown: `box mismatch: asked ${ctx.box ? 'container' : 'native'}, runner ran ${ran == null ? 'unstamped' : ran}` };
@@ -731,15 +750,16 @@ function createSuiteClient({
       ...(unread ? { output: 'unavailable', notice: OUTPUT_UNREAD_NOTICE } : {}),
       ...(ctx.shots ? { shots: job.shots == null ? null : job.shots } : {}),
     } : null;
-    const unknown = out.unknown ? `${out.unknown}${out.outcome === 'timeout' && res ? killedTail(res.stdout, res.stderr) : ''}` : null;
+    const unknown = out.unknown ? `${out.unknown}${res && !out.quoted ? killedTail(res.stdout, res.stderr) : ''}` : null;
     const totals = res && !unknown ? unread || lastTotals(res.stdout) : null;
     const outcome = out.outcome || (unknown ? 'unknown' : unread ? unread.outcome : !totals ? 'no-summary' : res.status === 0 ? 'pass' : 'fail');
+    const reason = unknown || (outcome === 'no-summary' && res ? noSummaryReason(res) : null);
     const endedAt = now();
     const record = {
       id: ctx.id, phase: 'end', where: ctx.where, runner: ctx.peer, wire: ctx.wire, jobId: ctx.jobId, attempt: ctx.attempt,
       kind: ctx.kind, scope: ctx.scope, ...(ctx.named ? { named: ctx.named } : {}), team: ctx.team, ticket: ctx.ticket, seat: ctx.seat,
       tree: ctx.tree, sha: ctx.sha, treeHash: ctx.treeHash, queuedAt: iso(ctx.queuedAt), route: ctx.route, override: ctx.override,
-      outcome, reason: unknown, pass: totals ? totals.pass : null, fail: totals ? totals.fail : null, tests: totals ? totals.tests : null,
+      outcome, reason, pass: totals ? totals.pass : null, fail: totals ? totals.fail : null, tests: totals ? totals.tests : null,
       ...(unread && !unknown ? { output: 'unavailable' } : {}),
       endedAt: iso(endedAt), durationMs: ctx.startedAt != null ? endedAt - ctx.startedAt : null,
       queueMs: job ? job.queueMs : null, setupMs: job ? job.setupMs : null, runMs: job ? job.runMs : null,
