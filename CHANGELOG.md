@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- `clodex-run-tests` takes `alone` (true or false) to ask for, or decline, the runner alone for that one run, whatever the team's `exclusive` setting; without it the team's setting applies as before.
+
 ## 5.236.0 — 2026-12-06
 
 - A delegated suite run still waiting on a runner is withdrawn when a restart starts waiting on the host that submitted it, and is run again after the restart; a run already started finishes as before.
