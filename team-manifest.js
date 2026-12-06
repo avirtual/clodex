@@ -9,6 +9,7 @@ const { createTicketsStore } = require('./tickets-store');
 const { badStem, TEAM_STEM_RE } = require('./team-prompt-dir');
 const { LISTING_KEYS } = require('./team-template-derive');
 const { idleClearAfterMs } = require('./assistant-sleep');
+const { dockerArchOf } = require('./suite-box');
 
 const TEAM_FILE = 'team.json';
 const ROSTER_FILE = 'roster.json';
@@ -225,8 +226,8 @@ const TEST_RUNNER_GATE = ['off', 'shadow', 'on'];
 const TEST_RUNNER_WIRE_PUSH = 'push';
 const TEST_RUNNER_WIRE = [TEST_RUNNER_WIRE_PUSH, 'pull'];
 const TEST_RUNNER_FALLBACK = ['home', 'hold'];
-const TEST_RUNNER_PATCH_KEYS = ['peer', 'hands', 'gate', 'wire', 'pool', 'fallback', 'runMs', 'handEnv', 'verifyEnv', 'mergeEnv', 'queueMs', 'exclusive'];
-const TEST_RUNNER_KEYS = ['peer', 'hands', 'gate', 'wire', 'setup', 'env', 'box', 'pool', 'shares', 'fallback', 'runMs', 'handEnv', 'verifyEnv', 'mergeEnv', 'queueMs', 'exclusive'];
+const TEST_RUNNER_PATCH_KEYS = ['peer', 'hands', 'gate', 'wire', 'pool', 'fallback', 'runMs', 'handEnv', 'verifyEnv', 'mergeEnv', 'queueMs', 'exclusive', 'arch'];
+const TEST_RUNNER_KEYS = ['peer', 'hands', 'gate', 'wire', 'setup', 'env', 'box', 'pool', 'shares', 'fallback', 'runMs', 'handEnv', 'verifyEnv', 'mergeEnv', 'queueMs', 'exclusive', 'arch'];
 const TEST_RUNNER_SHARES_MAX = 8;
 const TEST_RUNNER_SHARE_VERSION_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const TEST_RUNNER_POOL_MAX = 8;
@@ -330,7 +331,8 @@ function normalizeTestRunner(v) {
   const hold = v.fallback === 'hold' && gate === 'on';
   const runMs = normalizeRunMs(v.runMs);
   const queueMs = normalizeQueueMs(v.queueMs);
-  return { peer: v.peer, hands, gate, ...(v.wire !== undefined ? { wire: v.wire } : {}), ...(setup ? { setup } : {}), ...(env ? { env } : {}), ...(v.box !== undefined ? { box: v.box } : {}), ...(pool ? { pool } : {}), ...(shares ? { shares } : {}), ...(hold ? { fallback: 'hold' } : {}), ...(runMs !== undefined ? { runMs } : {}), ...phase, ...(queueMs !== undefined ? { queueMs } : {}), ...(v.exclusive === true ? { exclusive: true } : {}) };
+  const arch = dockerArchOf(v.arch);
+  return { peer: v.peer, hands, gate, ...(v.wire !== undefined ? { wire: v.wire } : {}), ...(setup ? { setup } : {}), ...(env ? { env } : {}), ...(v.box !== undefined ? { box: v.box } : {}), ...(pool ? { pool } : {}), ...(shares ? { shares } : {}), ...(hold ? { fallback: 'hold' } : {}), ...(runMs !== undefined ? { runMs } : {}), ...phase, ...(queueMs !== undefined ? { queueMs } : {}), ...(v.exclusive === true ? { exclusive: true } : {}), ...(arch ? { arch } : {}) };
 }
 
 function boxCpus(cpuMax, cpus) {
@@ -778,6 +780,13 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
       if (!warnedDrops.has(seen)) {
         warnedDrops.add(seen);
         console.warn(`team "${name}": testRunner.queueMs is invalid and ignored; runner jobs keep the default queue waits — it must be whole minutes from ${TEST_RUNNER_QUEUE_MIN_MS / TEST_RUNNER_RUN_STEP_MS} to ${TEST_RUNNER_QUEUE_MAX_MS / TEST_RUNNER_RUN_STEP_MS} in ms (${file})`);
+      }
+    }
+    if (testRunner && m.testRunner.arch !== undefined && m.testRunner.arch !== 'any' && testRunner.arch === undefined) {
+      const seen = `invalid|${file}|testRunner.arch`;
+      if (!warnedDrops.has(seen)) {
+        warnedDrops.add(seen);
+        console.warn(`team "${name}": testRunner.arch is invalid and ignored; a runner of any architecture may be picked — it must be arm64 or amd64 (${file})`);
       }
     }
     const testRoots = m.testRoots == null ? null : normalizeTestRoots(m.testRoots);
@@ -1825,6 +1834,9 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     if (patch !== null && patch.fallback !== undefined && !TEST_RUNNER_FALLBACK.includes(patch.fallback)) {
       throw new Error(`testRunner.fallback must be one of ${TEST_RUNNER_FALLBACK.join(' | ')} (${team.file})`);
     }
+    if (patch !== null && patch.arch !== undefined && patch.arch !== null && dockerArchOf(patch.arch) !== patch.arch) {
+      throw new Error(`testRunner.arch must be arm64 or amd64, or null for any (${team.file})`);
+    }
     const raw = JSON.parse(fs.readFileSync(team.file, 'utf-8'));
     if (patch === null) {
       delete raw.testRunner;
@@ -1836,6 +1848,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
       for (const k of TEST_RUNNER_PHASE_ENV_KEYS) if (next[k] === null) delete next[k];
       if (next.queueMs === null) delete next.queueMs;
       if (next.exclusive !== true) delete next.exclusive;
+      if (next.arch === null) delete next.arch;
       const norm = normalizeTestRunner(next);
       if (!norm || (next.pool !== undefined && !norm.pool) || (next.fallback !== undefined && norm.fallback !== next.fallback)
         || (next.runMs !== undefined && norm.runMs !== next.runMs) || (next.queueMs !== undefined && norm.queueMs !== next.queueMs)) throw new Error(`testRunner would be invalid after this patch (${team.file})`);

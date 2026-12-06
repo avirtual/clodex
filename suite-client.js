@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const snapshotLib = require('./suite-snapshot');
 const { customField, customName, cleanCustom, BOX_ARGS_FAILED } = require('./box-args');
+const { dockerArchOf } = require('./suite-box');
 const { shotsDirError, confineShots, fetchShots, shotsLine } = require('./suite-shots');
 const { projectDirFor, defaultClodexHome } = require('./clodex-paths');
 
@@ -1192,6 +1193,7 @@ const FALLBACK_CODES = Object.freeze({
   'box-build-failed': Object.freeze({ reason: 'box build', class: 'deterministic', retry: false }),
   'box-build-interrupted': Object.freeze({ reason: 'box build', class: 'transient', retry: true }),
   'box-args-failed': Object.freeze({ reason: 'box options', class: 'deterministic', retry: false }),
+  'arch-mismatch': Object.freeze({ reason: 'no runner of the required architecture', class: 'deterministic', retry: false }),
   'outcome-unknown': Object.freeze({ reason: 'outcome unknown', class: 'unknown', retry: false }),
 });
 
@@ -1209,6 +1211,7 @@ const FALLBACK_OF = [
   [/^runner answered for tree |^tree mismatch on runner/, 'tree-mismatch'],
   [/^box mismatch: |^runner has no box: /, 'definition-mismatch'],
   [/^runner has no share /, 'no-share'],
+  [/^no runner of the required architecture/, 'arch-mismatch'],
   [/^the box build did not finish within |^box build on runner: the build did not finish within /, 'box-build-budget'],
   [/^box build on runner: the build was (?:cancelled$|stopped: )/, 'box-build-interrupted'],
   [/^box build on runner: /, 'box-build-failed'],
@@ -1318,10 +1321,20 @@ function outranks(a, best) {
 const EXCLUSIVE_SAYS = ['honour', 'ignore'];
 const CONSIDERED_MAX = 8;
 const WAIT_NOTE_MS = 60000;
+const PROBE_SETTLE_MS = 2500;
 
-function pickRunner(members, { box = false, shares = [], exclusive = false } = {}) {
+function memberArch(info, boxed) {
+  if (!info) return null;
+  const b = info.box;
+  if (boxed && b && BOX_TIER[b.state]) return dockerArchOf(b.arch);
+  const env = boxed ? b && b.state === 'ready' && b.env : info.env;
+  return env ? dockerArchOf(env.arch) : null;
+}
+
+function pickRunner(members, { box = false, shares = [], exclusive = false, arch = null } = {}) {
   let best = null;
   const boxed = box === true || boxDefOf(box) != null;
+  const need = dockerArchOf(arch);
   const ranks = [];
   members.forEach((m, i) => {
     if (!m) return;
@@ -1331,6 +1344,10 @@ function pickRunner(members, { box = false, shares = [], exclusive = false } = {
     const tier = boxed ? boxTier(m.info, box) : 0;
     if (tier == null) return skip('no box for this job', 'excluded', 'no-box');
     if (boxed && missingShare(m.info, shares)) return skip('no box for this job', 'excluded', 'share-missing');
+    const has = need ? memberArch(m.info, boxed) : null;
+    if (need && !has && boxed && m.info.box && m.info.box.state === 'probing') return skip(`architecture not known yet, the team requires ${need}`, 'excluded', 'arch-probing');
+    if (need && !has) return skip(`architecture unknown, the team requires ${need}`, 'excluded', 'arch-unknown');
+    if (need && has !== need) return skip(`box is ${has}, the team requires ${need}`, 'excluded', 'arch');
     const load = runnerLoad(m.info, m.sent);
     const rank = exclusive === true ? exclusiveRank(m.info, load) : 0;
     const unknown = boxed && m.info.box && m.info.box.state === 'probing';
@@ -1340,7 +1357,16 @@ function pickRunner(members, { box = false, shares = [], exclusive = false } = {
     ranks.push({ member: m.peer, load, tier, rank, exclusive: said, ...recency, ...(unknown ? { boxUnknown: true } : {}) });
     if (!best || outranks({ load, tier, rank, ...recency }, best)) best = { m, i, load, tier, rank, ...recency };
   });
-  return best ? { member: best.m, index: best.i, load: best.load, chosen: true, ranks } : { member: members[0] || null, index: 0, load: null, chosen: false, ranks };
+  if (best) return { member: best.m, index: best.i, load: best.load, chosen: true, ranks };
+  const archOut = (r) => r.why === 'arch' || r.why === 'arch-unknown';
+  if (need && ranks.length && ranks.every(archOut)) return { member: null, index: -1, load: null, chosen: false, ranks, fallback: 'arch-mismatch', arch: need };
+  if (need) {
+    const parked = (r) => archOut(r) || r.why === 'arch-probing';
+    const probing = ranks.some((r) => r.why === 'arch-probing');
+    const index = members.findIndex((m) => m && !ranks.some((r) => r.member === m.peer && parked(r)));
+    return { member: index >= 0 ? members[index] : null, index, load: null, chosen: false, ranks, arch: need, ...(probing ? { probing: true } : {}) };
+  }
+  return { member: members[0] || null, index: 0, load: null, chosen: false, ranks };
 }
 
 function pickRecord(pick) {
@@ -1677,6 +1703,13 @@ function createChannelHost({
     let box;
     try { box = boxOf() || false; } catch (e) { return say({ run: 'remote', runner: d.peer, unknown: `the team's box could not be read: ${e.message}` }); }
     const picked = pool ? await Promise.resolve().then(() => pool(box)).catch(() => null) : null;
+    if (picked && picked.fallback === 'arch-mismatch') {
+      const env = localPhaseEnv(team.testRunner, 'hand');
+      const why = FALLBACK_CODES['arch-mismatch'].reason;
+      const note = [`(ran here: ${why} ${picked.arch})`, poolNote(picked.pick)].filter(Boolean).join(' ');
+      return say({ run: 'local', why, note, ...(Object.keys(env).length ? { env } : {}), ...envDroppedRow(localPhaseDropped(team.testRunner, 'hand')) });
+    }
+    if (picked && Array.isArray(picked.probing)) return say({ run: 'remote', runner: d.peer, unknown: `box architecture of ${picked.probing.join(', ')} not known yet: its box probe is still running`, ...(poolNote(picked.pick) ? { note: poolNote(picked.pick) } : {}) });
     const name = (picked && picked.chosen) || d.peer;
     const via = resolvePeer(name);
     if (!via || !via.peer) return say({ run: 'remote', runner: name, unknown: `runner ${name} is not a known peer` });
@@ -1756,4 +1789,4 @@ function createChannelHost({
   };
 }
 
-module.exports = { createSuiteClient, createChannelHost, OUTPUT_UNREAD_NOTICE, OUTPUT_READ_MS, route, jobEnvRefusal, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, ENV_DROPPED_MAX, ENV_DROPPED_NAME_MAX, PHASE_ENV_KEYS, lastTotals, recordedTotals, localHalf, failingNames, failingKey, agreement, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, runnerLoad, pickRecord, consideredOf, waitNote, transferNote, ledgerPicks, ledgerFiles, LEDGER_FILES_MAX, LEDGER_PATH_MAX, CONSIDERED_MAX, pickLine, poolNote, aloneNote, HAND_QUEUE_MS, HAND_RUN_MS, handSlackMs, handExecSlackMs, HUNG_RE, BUILD_BUDGET_MS, LOST_AFTER_MS, RECOVER_IDS_MAX };
+module.exports = { createSuiteClient, createChannelHost, OUTPUT_UNREAD_NOTICE, OUTPUT_READ_MS, route, jobEnvRefusal, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, ENV_DROPPED_MAX, ENV_DROPPED_NAME_MAX, PHASE_ENV_KEYS, lastTotals, recordedTotals, localHalf, failingNames, failingKey, agreement, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, waitNote, transferNote, ledgerPicks, ledgerFiles, LEDGER_FILES_MAX, LEDGER_PATH_MAX, CONSIDERED_MAX, pickLine, poolNote, aloneNote, HAND_QUEUE_MS, HAND_RUN_MS, handSlackMs, handExecSlackMs, HUNG_RE, BUILD_BUDGET_MS, LOST_AFTER_MS, RECOVER_IDS_MAX };

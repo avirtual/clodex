@@ -240,7 +240,7 @@ test('t2364: three queued jobs of one hash share one build, wait in phase build,
   assert.deepStrictEqual([act.running.map((j) => [j.id, j.phase]), act.waiting.map((j) => [j.id, j.phase])],
     [[['j1', 'build']], [['j2', 'build'], ['j3', 'build']]]);
   assert.deepStrictEqual((await f.runner.info({ definitionHash: HASH, rev: 1 })).box,
-    { state: 'building', definitionHash: HASH, why: `building box ${HASH.slice(0, 12)} on this runner` });
+    { state: 'building', definitionHash: HASH, why: `building box ${HASH.slice(0, 12)} on this runner`, arch: 'arm64' });
   assert.strictEqual(iidOf(c), path.join(jobPaths(f.work, 'j1').dir, 'build', 'iid'));
   assert.strictEqual(c.iidDirExists, true);
   assert.strictEqual(c.stdin, DEF);
@@ -379,7 +379,7 @@ test('t2364: a free-disk reading below the floor refuses the build', async (t) =
 test('t2364: info answers can-build for a missing image when builds are allowed and open', async (t) => {
   const f = await fixture(t);
   assert.deepStrictEqual((await f.runner.info({ definitionHash: HASH, rev: 1 }, { origin: 'peer-a' })).box,
-    { state: 'can-build', definitionHash: HASH, why: `no image for box ${HASH.slice(0, 12)} on this runner; it builds one on the first job` });
+    { state: 'can-build', definitionHash: HASH, why: `no image for box ${HASH.slice(0, 12)} on this runner; it builds one on the first job`, arch: 'arm64' });
 });
 
 const H = 'a'.repeat(64);

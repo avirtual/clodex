@@ -37,6 +37,13 @@ const BUILD_TOKEN_RE = /^[0-9a-f]{16,64}$/;
 const BOX_HASH_RE = /^[0-9a-f]{64}$/;
 const JOB_LABEL = 'clodex.suite.job';
 const DOCKER_ARCH = { aarch64: 'arm64', x86_64: 'amd64' };
+const ARCH_SPELLINGS = { arm64: 'arm64', aarch64: 'arm64', amd64: 'amd64', x64: 'amd64', x86_64: 'amd64' };
+const ARCH_REQUIREMENTS = ['any', 'arm64', 'amd64'];
+
+function dockerArchOf(value) {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(ARCH_SPELLINGS, value) ? ARCH_SPELLINGS[value] : null;
+}
+
 const DEFAULT_TIMERS = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t) };
 
 function createDocker({ spawn = childProcess.spawn, timeoutMs = CLEAR_MS, timers = DEFAULT_TIMERS } = {}) {
@@ -308,7 +315,7 @@ function boxIsolation({
     const ls = await docker.call(['image', 'ls', '-a', '-q', '--no-trunc', '--filter', `label=${BOX_LABEL}=${definitionHash}`], { timeoutMs: PROBE_MS });
     if (!ls.ok) return { state: 'unavailable', why: `docker image ls failed: ${callError(ls)}` };
     const ids = [...new Set(String(ls.stdout).split('\n').map((s) => s.trim()).filter((s) => IMAGE_RE.test(s)))];
-    if (!ids.length) return { state: 'no-image', why: `no image for box ${hash12} on this runner` };
+    if (!ids.length) return { state: 'no-image', why: `no image for box ${hash12} on this runner`, arch: d.arch };
     const i = await docker.call(['image', 'inspect', ...ids], { timeoutMs: PROBE_MS });
     if (!i.ok) return { state: 'unavailable', why: `docker image inspect failed: ${callError(i)}` };
     let rows;
@@ -322,7 +329,7 @@ function boxIsolation({
       if (typeof row.Parent === 'string' && row.Parent) parents.add(row.Parent);
     }
     for (const id of parents) fit.delete(id);
-    if (!fit.size) return { state: 'no-image', why: `no image for box ${hash12} on this runner for linux/${d.arch}` };
+    if (!fit.size) return { state: 'no-image', why: `no image for box ${hash12} on this runner for linux/${d.arch}`, arch: d.arch };
     if (fit.size > 1) return { state: 'ambiguous', why: `more than one image carries box ${hash12} on this runner: ${[...fit].join(', ')}` };
     return { state: 'ready', env: boxIdentity({ imageId: [...fit][0], arch: d.arch, cpus: d.cpus, definitionHash, rev, env, platform, hostArch: arch, custom }) };
   }
@@ -471,4 +478,4 @@ function boxIsolation({
   };
 }
 
-module.exports = { createDocker, boxIsolation, runArgv, buildArgv, boxIdentity, restamp, runnerKeyOf, listProcs, BOX_ENV, DEADMAN, BUILD_LABEL };
+module.exports = { createDocker, boxIsolation, runArgv, buildArgv, boxIdentity, restamp, runnerKeyOf, listProcs, dockerArchOf, BOX_ENV, DEADMAN, BUILD_LABEL, ARCH_SPELLINGS, ARCH_REQUIREMENTS };

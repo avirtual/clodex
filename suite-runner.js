@@ -793,13 +793,14 @@ function createSuiteRunner({
     return null;
   }
 
-  async function buildAnswer(want, origin, found, room$ = readRoom) {
+  async function buildAnswer(want, origin, found, room$ = readRoom, arch = null) {
     const hash12 = want.definitionHash.slice(0, 12);
-    if (building && building.hash === want.definitionHash) return { state: 'building', definitionHash: want.definitionHash, why: `building box ${hash12} on this runner` };
+    const said = typeof arch === 'string' && arch ? { arch } : {};
+    if (building && building.hash === want.definitionHash) return { state: 'building', definitionHash: want.definitionHash, why: `building box ${hash12} on this runner`, ...said };
     if (!buildBoxes) return found;
     const refusal = await buildRefusal(want.definitionHash, origin, room$);
     if (refusal) return { ...found, why: `${found.why}; no build: ${refusal.why}` };
-    return { state: 'can-build', definitionHash: want.definitionHash, why: `no image for box ${hash12} on this runner; it builds one on the first job` };
+    return { state: 'can-build', definitionHash: want.definitionHash, why: `no image for box ${hash12} on this runner; it builds one on the first job`, ...said };
   }
 
   function waitersOf(hash) {
@@ -1537,7 +1538,7 @@ function createSuiteRunner({
     if (boxHold) return { state: 'unavailable', why: `cleanup not confirmed: ${boxHold.why}` };
     const known = cachedRead(namedBoxes, `${want.definitionHash}@${want.rev}`, () => probeBox(want), boxTtl).then(async (found) => {
       const b = boxAnswerOf(want, found);
-      return b.state === 'no-image' ? buildAnswer(want, origin, b, cachedRoom) : b;
+      return b.state === 'no-image' ? buildAnswer(want, origin, b, cachedRoom, found && found.arch) : b;
     });
     let timer = null;
     const late = new Promise((resolve) => {

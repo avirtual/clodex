@@ -217,8 +217,8 @@ const NAMED_ROWS = [
     name: 'inspect fails', fail: { 'image inspect': { ok: false, code: 1, stderr: 'Error: No such image\n' } }, images: [{ id: IMG_A, labels: [LABEL_A] }],
     want: { state: 'unavailable', why: 'docker image inspect failed: Error: No such image' }, verbs: ['info', 'ls', 'inspect'],
   },
-  { name: 'no image carries the label', images: [{ id: IMAGE, labels: [] }], want: { state: 'no-image', why: 'no image for box aaaaaaaaaaaa on this runner' }, verbs: ['info', 'ls'] },
-  { name: 'only a wrong-arch image carries it', images: [{ id: IMG_X, arch: 'amd64', labels: [LABEL_A] }], want: { state: 'no-image', why: 'no image for box aaaaaaaaaaaa on this runner for linux/arm64' }, verbs: ['info', 'ls', 'inspect'] },
+  { name: 'no image carries the label', images: [{ id: IMAGE, labels: [] }], want: { state: 'no-image', why: 'no image for box aaaaaaaaaaaa on this runner', arch: 'arm64' }, verbs: ['info', 'ls'] },
+  { name: 'only a wrong-arch image carries it', images: [{ id: IMG_X, arch: 'amd64', labels: [LABEL_A] }], want: { state: 'no-image', why: 'no image for box aaaaaaaaaaaa on this runner for linux/arm64', arch: 'arm64' }, verbs: ['info', 'ls', 'inspect'] },
   { name: 'a newer wrong-arch image beside the right one', images: [{ id: IMG_A, labels: [LABEL_A] }, { id: IMG_X, arch: 'amd64', labels: [LABEL_A] }], want: { state: 'ready', env: NAMED_ENV(IMG_A, 'b10f4e11e71d') }, verbs: ['info', 'ls', 'inspect'] },
   {
     name: 'two compatible images carry it', images: [{ id: IMG_A, labels: [LABEL_A] }, { id: IMG_A2, labels: [LABEL_A] }],

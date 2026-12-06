@@ -11,3 +11,6 @@ The exec ceiling counts from spawn, before the client's own start, so it sits 2 
 
 ## loadBeats
 Recency (`staler`) ranks above most free slots because an `exclusive` job takes the whole runner: two idle runners of 3 and 1 slots must alternate, not send every job to the bigger one.
+
+## PROBE_SETTLE_MS
+Equals suite-runner.js `NAMED_BOX_WAIT_MS`: a runner answers `probing` after that wait while its probe keeps running and caches, so a re-ask this much later finds the settled state.

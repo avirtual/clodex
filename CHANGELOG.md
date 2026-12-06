@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- `[agent:team runner arch:arm64|amd64|any]`: a team can require the architecture its test box runs on; a runner of another or unknown architecture is never picked, and with none available the run is undecided instead of running on the wrong one. Default any.
+
 ## 5.239.0 — 2026-12-06
 
 - The live-output, console and Codex session-start hook scripts now read their input before returning early, so the calling CLI never writes to a closed pipe.

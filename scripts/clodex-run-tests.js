@@ -861,6 +861,7 @@ function askHost() {
     if (m.run === 'local') {
       const routeEnv = { CLODEX_SUITE_ROUTE: String(m.why || '') };
       if (m.override) routeEnv.CLODEX_SUITE_OVERRIDE = String(m.override);
+      if (typeof m.note === 'string' && m.note) headSuffix += ` ${m.note.replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, 300)}`;
       if (Array.isArray(m.envDropped) && m.envDropped.length) {
         routeEnv.CLODEX_SUITE_ENV_DROPPED = JSON.stringify({ envDropped: m.envDropped, ...(m.envDroppedCut === true ? { envDroppedCut: true } : {}) });
       }

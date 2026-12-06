@@ -1013,7 +1013,8 @@ byte. On, a named box job that carries `box.definition` is handled so:
   The ids of built images are appended to `box-built.json` in the state dir;
   nothing is pruned.
 - `info` with a definition hash answers `building` (this runner is building
-  that hash), `can-build` (no image, builds on, every limit open), or the
+  that hash), `can-build` (no image, builds on, every limit open), both with
+  `arch` (the Docker daemon's architecture), or the
   `no-image` answer with `; no build: <why>` appended when a limit is closed.
 - A mutable `FROM` tag is the team's to pin (`FROM image@sha256:…`): two
   runners can build different images from one definition, and so can one

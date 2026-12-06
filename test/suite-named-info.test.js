@@ -163,7 +163,7 @@ test('t2449: with builds on, can-build is answered from the cache: a second name
   assert.deepStrictEqual(f.calls(), ['info --format', 'image ls', 'info --format'], 'ENTER: the probe and the free-space read ran');
   const second = f.runner.info(want(H1), { origin: 'peer-b' });
   await f.clock.flush();
-  assert.deepStrictEqual((await f.got(second)).box, { state: 'can-build', definitionHash: H1, why: 'no image for box 111111111111 on this runner; it builds one on the first job' });
+  assert.deepStrictEqual((await f.got(second)).box, { state: 'can-build', definitionHash: H1, why: 'no image for box 111111111111 on this runner; it builds one on the first job', arch: 'arm64' });
   assert.strictEqual(f.calls().length, 3);
 });
 

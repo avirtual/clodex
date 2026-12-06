@@ -35155,8 +35155,9 @@ ${m[2].replace(/^\r?\n/, "")}`;
         }
         const queueTs = tokens.filter((t) => t.startsWith("queue:"));
         const exclusiveTs = tokens.filter((t) => t.startsWith("exclusive:"));
+        const archTs = tokens.filter((t) => t.startsWith("arch:"));
         const fallback = flag("fallback");
-        return { type: "team", sub: "runner", value: positional[0] || null, hands: flag("hands"), gate: flag("gate"), ...fallback != null ? { fallback } : {}, ...runTs.length ? { run: runTs[0].slice("run:".length) } : {}, ...runTs.length > 1 ? { runRepeated: true } : {}, ...queueTs.length ? { queue: queueTs[0].slice("queue:".length) } : {}, ...queueTs.length > 1 ? { queueRepeated: true } : {}, ...exclusiveTs.length ? { exclusive: exclusiveTs[0].slice("exclusive:".length) } : {}, ...exclusiveTs.length > 1 ? { exclusiveRepeated: true } : {}, ...envs, ...positional[0] === "add" || positional[0] === "rm" ? { target: positional[1] || null } : {}, body: "" };
+        return { type: "team", sub: "runner", value: positional[0] || null, hands: flag("hands"), gate: flag("gate"), ...fallback != null ? { fallback } : {}, ...runTs.length ? { run: runTs[0].slice("run:".length) } : {}, ...runTs.length > 1 ? { runRepeated: true } : {}, ...queueTs.length ? { queue: queueTs[0].slice("queue:".length) } : {}, ...queueTs.length > 1 ? { queueRepeated: true } : {}, ...exclusiveTs.length ? { exclusive: exclusiveTs[0].slice("exclusive:".length) } : {}, ...exclusiveTs.length > 1 ? { exclusiveRepeated: true } : {}, ...archTs.length ? { arch: archTs[0].slice("arch:".length) } : {}, ...archTs.length > 1 ? { archRepeated: true } : {}, ...envs, ...positional[0] === "add" || positional[0] === "rm" ? { target: positional[1] || null } : {}, body: "" };
       }
       function parseTeam(cleaned) {
         const m = cleaned.match(/^\[agent:team\s+(role-add|role-set|role-rm|role-rename|watchdog|gather|set-lead|bind|unbind|roster|template-save|template-rm|prompt-save|prompt-rm|sandbox|box|trunk|test-roots|done|worktrees|hands|runner)\b([^\]]*)\]\s*(.*)/s);
