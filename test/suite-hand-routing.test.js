@@ -1600,7 +1600,7 @@ for (const [name, payload, teamExclusive, alone, said, body, end, note, cutTail 
 for (const [literal, value] of [['"false"', 'false'], ['0', 0], ['null', null], ['"true"', 'true']]) {
   test(`t2604: alone ${literal} is refused by the script and by the host, and nothing runs`, async () => {
     const root = mkRoot(CAPTURED.green);
-    const r = await runWithHost(root, `{"alone": ${literal}}`, path.join(root, 'h'), () => []);
+    const r = await runWithHost(root, `{"alone": ${literal}}`, path.join(root, 'h'), () => [{ run: 'refused', why: 'the host was asked' }]);
     assert.deepStrictEqual([r.digest, r.code, r.ran, r.requests],
       [`[${path.basename(root)}] refused, nothing measured: alone must be true or false`, 1, null, []]);
     const client = stubClient();
