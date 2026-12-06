@@ -1,0 +1,267 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const { createSessionManager } = require('../session-manager');
+const { createTeamManifest } = require('../team-manifest');
+const ticketsMod = require('../tickets-store');
+const realWorktree = require('../git-worktree');
+const { intentEnabled } = require('../intent-catalog');
+const { parseWithRegistry } = require('../intent-registry');
+const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
+
+const ENV = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' };
+const IDENT = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false'];
+const g = (dir, ...args) => execFileSync('git', ['-C', dir, ...IDENT, ...args], { encoding: 'utf8', env: ENV }).trim();
+
+const MASTER_SHA = 'd7c4dfb71889e135f365b8c4fb31d44809361933';
+const STAGE_SHA = '1146e8265055c4a436365eba2f58c17e5e1fefc9';
+
+function mkRepo() {
+  const dir = path.join(fs.realpathSync(mkTmpRoot('clodex-staging-')), 'repo');
+  fs.mkdirSync(dir);
+  g(dir, 'init', '-q', '-b', 'master');
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'a\n');
+  g(dir, 'add', 'a.txt');
+  g(dir, 'commit', '-q', '-m', 'base');
+  g(dir, 'checkout', '-q', '-b', 'stage-1');
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'b\n');
+  g(dir, 'add', 'b.txt');
+  g(dir, 'commit', '-q', '-m', 'staged work');
+  g(dir, 'checkout', '-q', 'master');
+  return dir;
+}
+
+function writeManifest(home, name, manifest) {
+  const dir = path.join(home, 'teams', name);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'team.json'), JSON.stringify(manifest));
+  return path.join(dir, 'team.json');
+}
+
+const manifestBase = (root, extra = {}) => ({ root, lead: 'lead', roles: { lead: { template: 'fable-lead' } }, ...extra });
+const fragment = (m) => ({ trunk: m.trunk, staging: m.staging, hasStaging: Object.prototype.hasOwnProperty.call(m, 'staging') });
+
+test('setTeamStaging writes, clears on blank and off, refuses an invalid name; load drops an invalid stored value', () => {
+  const home = mkTmpRoot('clodex-staging-home-');
+  const file = writeManifest(home, 'shop', manifestBase(mkTmpRoot('clodex-staging-root-'), { trunk: 'master' }));
+  writeManifest(home, 'bad', manifestBase(mkTmpRoot('clodex-staging-root-'), { trunk: 'master', staging: '../x' }));
+  writeManifest(home, 'head', manifestBase(mkTmpRoot('clodex-staging-root-'), { staging: '@head' }));
+  const tm = createTeamManifest({ fs, clodexHome: home });
+
+  assert.deepStrictEqual(fragment(tm.loadManifest('shop')), { trunk: 'master', staging: undefined, hasStaging: false });
+  assert.deepStrictEqual(fragment(tm.setTeamStaging('shop', 'stage-1')), { trunk: 'master', staging: 'stage-1', hasStaging: true });
+  assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).staging, 'stage-1');
+  assert.deepStrictEqual(fragment(tm.loadManifest('shop')), { trunk: 'master', staging: 'stage-1', hasStaging: true }, 'round trip');
+
+  assert.throws(() => tm.setTeamStaging('shop', '-x'), /staging must be a branch name matching/);
+  assert.throws(() => tm.setTeamStaging('shop', '@head'), /staging must be a branch name matching/);
+  assert.strictEqual(tm.loadManifest('shop').staging, 'stage-1', 'a refused write leaves the stored value');
+
+  assert.deepStrictEqual(fragment(tm.setTeamStaging('shop', 'off')), { trunk: 'master', staging: undefined, hasStaging: false });
+  assert.strictEqual('staging' in JSON.parse(fs.readFileSync(file, 'utf8')), false, 'off deletes the key');
+  tm.setTeamStaging('shop', 'stage-1');
+  assert.deepStrictEqual(fragment(tm.setTeamStaging('shop', '  ')), { trunk: 'master', staging: undefined, hasStaging: false });
+
+  assert.deepStrictEqual(fragment(tm.loadManifest('bad')), { trunk: 'master', staging: undefined, hasStaging: false });
+  assert.deepStrictEqual(fragment(tm.loadManifest('head')), { trunk: null, staging: undefined, hasStaging: false });
+});
+
+function mkFixture({ trunk = 'master', staging } = {}) {
+  const root = mkRepo();
+  const home = mkTmpRoot('clodex-staging-home-');
+  const tstore = ticketsMod.createTicketsStore({ clodexHome: home });
+  const teamsDir = path.join(home, 'teams');
+  const team = {
+    name: 'team', root, lead: 'lead', watchdogMs: null, file: path.join(teamsDir, 'team', 'team.json'),
+    roles: {
+      lead: { brief: 'the lead', dispatch: 'standing' },
+      hand: { brief: 'the hand', dispatch: 'worktree', template: 'clodex-team-hand' },
+    },
+    trunk, done: 'code', worktrees: 'sibling',
+    ...(staging ? { staging } : {}),
+  };
+  const store = [];
+  const persistence = {
+    list: () => store,
+    get: (n) => store.find((e) => e.name === n) || (n === 'lead' ? { name: 'lead', extraArgs: [] } : null),
+    upsert: (e) => {
+      const i = store.findIndex((x) => x.name === e.name);
+      if (i >= 0) store[i] = { ...store[i], ...e }; else store.push({ ...e });
+    },
+    remove: (n) => { const i = store.findIndex((x) => x.name === n); if (i >= 0) store.splice(i, 1); },
+    setWorktree: () => {}, setStripLevel: () => {}, setAutoCompact: () => {},
+  };
+  const minted = [];
+  const delivered = [];
+  const deps = {
+    knownSkillNames: () => [],
+    getRemoteServer: () => null,
+    getUiSettings: () => ({ get: () => ({}) }),
+    getPersistence: () => persistence,
+    getTemplates: () => ({ list: () => [{ name: 'clodex-team-hand', type: 'claude', systemPromptFile: 'clodex-team-hand' }] }),
+    getAccounts: () => ({ list: () => [{ label: 'default', configDir: '/home/u/.claude' }], configDirFor: () => '/home/u/.claude' }),
+    notifyOS: () => {},
+    intentEnabled,
+    withoutPrivilegedIntentsFor: require('../intent-registry').withoutPrivilegedIntentsFor,
+    fencedLines: require('../intent-scanner').fencedLines,
+    bodyModeFor: require('../intent-registry').bodyModeFor,
+    intentEnabledFor: require('../intent-registry').intentEnabledFor,
+    intentEnabledForSeat: require('../intent-registry').intentEnabledForSeat,
+    pluginRowFor: require('../intent-registry').pluginRowFor,
+    validIntentNames: require('../intent-registry').validIntentNames,
+    fs,
+    path,
+    os: tmpHomeOs(),
+    ensureDir: () => {},
+    countPending: require('../pending-store').countPending,
+    isDraftOpen: require('../proxy-util').isDraftOpen,
+    drainPending: require('../pending-store').drainPending,
+    hasActivePending: require('../pending-store').hasActivePending,
+    spillToFile: () => '/tmp/spill-stub.txt',
+    MSG_MAX_AGE: 1800,
+    termAvailableFor: require('../drawer-avail').termAvailableFor,
+    REGISTRY_DIR: home,
+    AGENT_NAME_RE: /^[a-zA-Z0-9._-]{1,64}$/,
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+    resolveTeam: (cwd) => (cwd && cwd.startsWith(root) ? team : null),
+    findProjectRoot: (cwd) => (cwd && cwd.startsWith(root) ? root : null),
+    teamsDir,
+    refreshAppMenu: () => {},
+    gitWorktree: {
+      ...realWorktree,
+      createWorktree: async (repo, branch, opts) => { minted.push({ branch, base: opts && opts.base }); return realWorktree.createWorktree(repo, branch, opts); },
+    },
+    setTeamTrunk: (name, b) => { team.trunk = b; return team; },
+    setTeamStaging: (name, b) => { if (b) team.staging = b; else delete team.staging; return team; },
+  };
+  const SessionManager = createSessionManager(deps);
+  const m = new SessionManager();
+  const injected = [];
+  m._injectText = (s, text, opts) => {
+    const out = opts && typeof opts.produce === 'function' ? opts.produce() : text;
+    if (out != null && out !== '') injected.push(out);
+  };
+  m._broadcast = () => {};
+  m._sendToSession = () => {};
+  m._gatedDeliver = (target, sender, body) => { delivered.push({ target, sender, body }); return { queued: true }; };
+  m._deliverMessage = () => {};
+  m._deliverPassive = () => {};
+  m._deliverParkedActive = () => {};
+  m.create = async (...args) => ({ name: args[0] });
+  m.kill = async (name) => { persistence.remove(name); m.sessions.delete(name); };
+  m.sessions.set('lead', { name: 'lead', type: 'claude', agentType: 'claude', cwd: root, pty: { pid: 1 }, activityState: 'idle' });
+  const lead = m.sessions.get('lead');
+  const one = (id) => tstore.load(root).find((t) => t.id === id);
+  const add = (head, body) => m._handleTask(lead, parseWithRegistry(`[agent:task add ${head}] ${body}\ntasks/x-${tstore.load(root).length + 1}/SPEC.md`));
+  const teamVerb = async (line) => {
+    injected.length = 0;
+    const r = m._handleTeam(lead, parseWithRegistry(line));
+    if (r && typeof r.then === 'function') await r;
+    for (let i = 0; i < 20 && !injected.length; i++) await new Promise((res) => setImmediate(res));
+    return injected.splice(0);
+  };
+  return { m, team, root, tstore, one, add, teamVerb, injected, minted, delivered, lead };
+}
+
+const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+
+test('[agent:team staging]: bare, set, and each refusal with its literal message', async () => {
+  const f = mkFixture({ trunk: null });
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging]'), ['[agent:team] staging of team: none set — [agent:team staging <branch>] sets it']);
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging nope]'), [`[agent:team] error: no branch "nope" in ${f.root} — it has: master, stage-1`]);
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging master]'), ['[agent:team] error: "master" is the trunk of team — the staging branch cannot be the trunk'],
+    'the derived trunk counts as the trunk');
+  assert.strictEqual(f.team.staging, undefined, 'no refusal wrote anything');
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging stage-1]'), ['[agent:team] staging of team set to "stage-1" — [agent:task add <role> staging] now cuts a ticket from it and merges it back there']);
+  assert.strictEqual(f.team.staging, 'stage-1');
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging]'), ['[agent:team] staging of team is "stage-1" — [agent:task add <role> staging] cuts a ticket from it and merges it back there']);
+  assert.deepStrictEqual(await f.teamVerb('[agent:team trunk stage-1]'), ['[agent:team] error: "stage-1" is the staging branch of team — the trunk cannot be the staging branch; clear it with [agent:team staging off] first']);
+  assert.strictEqual(f.team.trunk, null, 'the refused trunk was not written');
+
+  const h = mkFixture({ trunk: '@head' });
+  assert.deepStrictEqual(await h.teamVerb('[agent:team staging stage-1]'), ['[agent:team] error: the trunk of team is @head — a staging branch needs a fixed trunk; set one with [agent:team trunk <branch>] first']);
+  assert.strictEqual(h.team.staging, undefined);
+});
+
+test('[agent:team staging off] is refused while an open ticket is stamped for staging, naming it, and clears once none is', async () => {
+  const f = mkFixture({ staging: 'stage-1' });
+  f.add('park staging', 'staged work');
+  f.add('park', 'trunk work');
+  assert.strictEqual(f.one('t1').staging, 'stage-1', 'ENTER: t1 is stamped');
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging off]'), ['[agent:team] error: staging of team cannot be cleared while open tickets are stamped for it: t1 — close or cancel them first']);
+  assert.strictEqual(f.team.staging, 'stage-1');
+  const rows = f.tstore.load(f.root);
+  rows[0].state = 'cancelled';
+  f.tstore.save(f.root, rows);
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging off]'), ['[agent:team] staging of team cleared']);
+  assert.strictEqual(f.team.staging, undefined);
+});
+
+test('task add staging is refused without a staging branch and on a done: report team', () => {
+  const f = mkFixture();
+  f.injected.length = 0;
+  f.add('park staging', 'staged work');
+  assert.match(f.injected.join('\n'), /error: team has no staging branch — set one with \[agent:team staging <branch>\] first/);
+  assert.strictEqual(f.tstore.load(f.root).length, 0, 'no ticket filed');
+  const r = mkFixture({ staging: 'stage-1' });
+  r.team.done = 'report';
+  r.injected.length = 0;
+  r.add('park staging', 'staged report');
+  assert.match(r.injected.join('\n'), /error: a done: report ticket has no branch to stage — staging is for code tickets/);
+  assert.strictEqual(r.tstore.load(r.root).length, 0, 'no ticket filed');
+});
+
+test('a staging ticket is cut from the staging tip and targets staging; an unstamped one in the same team forks HEAD and targets the trunk', async () => {
+  const f = mkFixture({ staging: 'stage-1' });
+  f.add('hand staging', 'staged work');
+  await settle();
+  f.add('hand', 'trunk work');
+  await settle();
+  const t1 = f.one('t1');
+  const t2 = f.one('t2');
+  assert.strictEqual(t1.staging, 'stage-1');
+  assert.strictEqual('staging' in t2, false);
+  assert.deepStrictEqual(f.minted.map((x) => x.base), ['stage-1', 'HEAD']);
+  assert.strictEqual(t1.worktree.baseSha, STAGE_SHA);
+  assert.strictEqual(t1.worktree.baseBranch, 'stage-1');
+  assert.strictEqual(g(t1.worktree.path, 'rev-parse', 'HEAD'), STAGE_SHA);
+  assert.strictEqual(t2.worktree.baseSha, MASTER_SHA);
+  assert.strictEqual(await realWorktree.mergeTargetFor(f.team, t1), 'stage-1');
+  assert.strictEqual(await realWorktree.mergeTargetFor(f.team, t2), 'master');
+});
+
+test('a ticket stamped for stage-a keeps targeting stage-a after the team moves to stage-b, and its MERGED notice names stage-a', async () => {
+  const f = mkFixture({ staging: 'stage-a' });
+  f.add('park staging', 'staged work');
+  f.team.staging = 'stage-b';
+  f.add('park staging', 'more staged work');
+  const t1 = f.one('t1');
+  assert.strictEqual(t1.staging, 'stage-a');
+  assert.strictEqual(f.one('t2').staging, 'stage-b');
+  assert.strictEqual(await realWorktree.mergeTargetFor(f.team, t1), 'stage-a');
+  assert.strictEqual(realWorktree.mergeTargetForSync(f.team, t1), 'stage-a');
+  f.m._notifyMergeLanded(f.team, 't1', { branch: 't1-staged-work', sha: 'abc1234', rounds: 1, summary: '' });
+  assert.strictEqual(f.delivered.length, 1);
+  assert.match(f.delivered[0].body, /^\[ticket t1 MERGED\] t1-staged-work → stage-a as abc1234/);
+});
+
+test('task list marks a staging row [staging] in open and closed rows', () => {
+  const f = mkFixture({ staging: 'stage-1' });
+  f.add('park staging', 'staged work');
+  f.add('park', 'trunk work');
+  f.add('park staging', 'closed staged work');
+  const rows = f.tstore.load(f.root);
+  Object.assign(rows[2], { state: 'done', closedAt: Date.now() });
+  f.tstore.save(f.root, rows);
+  f.injected.length = 0;
+  f.m._handleTask(f.lead, { type: 'task', sub: 'list', who: null, id: null, filter: 'all', body: '' });
+  const listing = f.injected.join('\n');
+  assert.match(listing, /t1 \[open parked\] \[staging\] /);
+  assert.match(listing, /t2 \[open parked\] (?!\[staging\])/);
+  assert.match(listing, /t3 \[done\] \[staging\] /);
+});
