@@ -445,16 +445,66 @@ test('bin: short notes are kept whole, the shots clause first', async () => {
     `[${path.basename(root)}] named: 1 file: 1/1 green (<WALL>) (shots 2 files 1.0 MB) (runner avh) (box container, image 87b61d5fb540) (pool: skipped laptop: not connected)`);
 });
 
-test('bin: a run the host sends local says the shots were not returned', async () => {
+const SHOT_WRITER = [
+  "const fs = require('fs');",
+  "const path = require('path');",
+  'const d = process.env.CLODEX_SUITE_SHOTS;',
+  "fs.writeFileSync('env.txt', String(d));",
+  "if (d) for (const [n, b] of [['a.png', 10], ['b.jpg', 20], ['changed.png', 5], ['notes.txt', 9]]) fs.writeFileSync(path.join(d, n), Buffer.alloc(b));",
+  "process.stdout.write('TOTALS: 1 pass, 0 fail, 1 tests\\n');",
+].join('\n');
+
+function shotWriterRoot() {
   const root = binRoot();
+  fs.writeFileSync(path.join(root, 'scripts', 'run-tests.js'), SHOT_WRITER);
+  return root;
+}
+
+const runBin = (root, payload) => spawnSync(process.execPath, [SCRIPT], { cwd: root, env: binEnv(root), input: payload, encoding: 'utf8', timeout: 60000 });
+
+test('bin: a run the host sends local gives the tests the shots directory and counts what they wrote', async () => {
+  const root = shotWriterRoot();
   const r = await binWithHost(root, '{"shots":"out","files":["test/x.test.js"]}', () => [{ run: 'local', why: 'hands:off' }]);
   assert.strictEqual(r.code, 0);
-  assert.match(r.digest, /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s\) \(shots not returned: the run was local\)$/);
+  assert.strictEqual(fs.readFileSync(path.join(root, 'env.txt'), 'utf8'), `${root}/out`);
+  assert.match(r.digest, /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s\) \(shots 3 files 35 B\)$/);
 });
 
-test('bin: a run with no host channel says the shots were not returned', () => {
-  const root = binRoot();
-  const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: binEnv(root), input: '{"shots":"out","files":["test/x.test.js"]}', encoding: 'utf8', timeout: 60000 });
+test('bin: a local run with no host channel counts only the shots it wrote or changed and keeps the rest', () => {
+  const root = shotWriterRoot();
+  fs.mkdirSync(path.join(root, 'out'));
+  fs.writeFileSync(path.join(root, 'out', 'old.png'), Buffer.alloc(7));
+  fs.writeFileSync(path.join(root, 'out', 'changed.png'), Buffer.alloc(3));
+  const r = runBin(root, '{"shots":"out","files":["test/x.test.js"]}');
   assert.strictEqual(r.status, 0);
-  assert.match(lastLine(r.stderr), /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s\) \(shots not returned: the run was local\)$/);
+  assert.strictEqual(fs.readFileSync(path.join(root, 'env.txt'), 'utf8'), `${root}/out`);
+  assert.match(lastLine(r.stderr), /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s\) \(shots 3 files 35 B\)$/);
+  assert.deepStrictEqual(fs.readdirSync(path.join(root, 'out')).sort(), ['a.png', 'b.jpg', 'changed.png', 'notes.txt', 'old.png']);
+});
+
+test('bin: a local run whose tests write no shots says 0 files', () => {
+  const root = binRoot();
+  const r = runBin(root, '{"shots":"out","files":["test/x.test.js"]}');
+  assert.strictEqual(r.status, 0);
+  assert.match(lastLine(r.stderr), /^\[[^\]]+\] named: 1 file: 1\/1 green \(\d+m \d{2}s\) \(shots 0 files 0 B\)$/);
+  assert.ok(fs.statSync(path.join(root, 'out')).isDirectory());
+});
+
+test('bin: a local run refuses a shots directory outside the measured tree and the projects directory', () => {
+  const root = shotWriterRoot();
+  const r = runBin(root, '{"shots":"../elsewhere","files":["test/x.test.js"]}');
+  assert.strictEqual(r.status, 1);
+  assert.match(lastLine(r.stderr), /refused, nothing measured: shots directory \S+elsewhere is outside the measured tree and the Clodex projects directory$/);
+  assert.strictEqual(fs.existsSync(path.join(root, 'env.txt')), false);
+});
+
+test('the local shots clause and name rule match the fetched ones', () => {
+  const { SHOT_NAME_RE: scriptRe, localShotsLine } = require('../scripts/clodex-run-tests');
+  const { SHOT_NAME_RE, shotsLine } = require('../suite-shots');
+  assert.strictEqual(scriptRe.source, SHOT_NAME_RE.source);
+  const row = (bytes) => ({ key: String(bytes), bytes });
+  for (const [files, written, bytes] of [[[], 0, 0], [[500], 1, 500], [[1258291, 0, 0], 3, 1258291]]) {
+    const after = new Map(files.map((b, i) => [`f${i}.png`, row(b)]));
+    assert.strictEqual(localShotsLine(new Map(), after), shotsLine({ written, bytes, dropped: 0, exists: 0, reasons: [] }));
+  }
 });
