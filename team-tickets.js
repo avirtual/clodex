@@ -7186,6 +7186,7 @@ function createTicketMethods(deps, shared) {
         return await client.shadow({
           ...via, name: member.peer, tree: cwd, kind, team: team.name, ticket: String(ticket.id),
           setup: tr.setup || null, env: phaseEnv(tr, kind), route: 'gate:shadow', shadow: true, box, ...(tr.shares ? { shares: tr.shares } : {}), ...(tr.exclusive === true ? { exclusive: true } : {}),
+          ...(tr.arch ? { arch: tr.arch } : {}),
           queueBudgetMs: TICKET_SUITE_LOCK_WAIT_MS + this._runnerQueueExtra(tr), budgetMs: TICKET_SUITE_TIMEOUT + this._runnerRunExtra(tr) + this._runnerQueueExtra(tr), ...this._runnerTimeout(tr),
           ...(pooled ? { pool: true } : {}),
           ...(picked && picked.runId ? { runId: picked.runId } : {}), ...(picked ? { pick: picked.pick } : {}),
@@ -7293,6 +7294,7 @@ function createTicketMethods(deps, shared) {
         .then(() => client.run({
           ...via, name: member.peer, tree: cwd, kind, team: team.name, ticket: String(ticket.id), scope: 'full',
           setup: tr.setup || null, env: phaseEnv(tr, kind), route: 'gate:on', box: def, ...(tr.shares ? { shares: tr.shares } : {}), ...(tr.exclusive === true ? { exclusive: true } : {}),
+          ...(tr.arch ? { arch: tr.arch } : {}),
           queueBudgetMs: gateQueueMs, budgetMs: TICKET_SUITE_TIMEOUT + this._runnerRunExtra(tr) + gateQueueExtra, ...this._runnerTimeout(tr),
           ...(picked && picked.runId ? { runId: picked.runId } : {}), ...(picked ? { pick: picked.pick } : {}),
           onJob: (j) => { if (j && j.jobId) jobId = j.jobId; },

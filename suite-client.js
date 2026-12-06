@@ -89,6 +89,7 @@ function noSummaryReason(res) {
 const REPICKABLE = /^(?:runner unreachable|runner refused the (?:job|token)|runner has no box|no peer )/;
 const RESTARTED = Symbol('runner-restart');
 const RESTARTING_REFUSAL = 'runner refused the job: runner is restarting';
+const ARCH_REFUSAL = 'runner refused the job for its architecture: ';
 
 function restarted(r) {
   return !!(r && r.body && r.body.reason === 'runner-restart');
@@ -261,7 +262,7 @@ function createSuiteClient({
       t0: now(), budgetMs, queueBudgetMs, runBudgetMs, buildBudgetMs, buildSince: null, timeoutMs, onSubmitted, onDetach, onState,
       shouldStop: () => ctx.stopWhy != null || shouldStop(), stopWhy: null,
       signal: opts.signal && typeof opts.signal.addEventListener === 'function' ? opts.signal : null,
-      failFast: typeof opts.repick === 'function', submitted: false, exclusive: opts.exclusive === true, exclusiveFrom: opts.exclusiveFrom === 'call' ? 'call' : null, shadow: opts.shadow === true, shots: opts.shots === true,
+      failFast: typeof opts.repick === 'function', submitted: false, exclusive: opts.exclusive === true, exclusiveFrom: opts.exclusiveFrom === 'call' ? 'call' : null, shadow: opts.shadow === true, shots: opts.shots === true, arch: dockerArchOf(opts.arch),
       shares: box && Array.isArray(shares) ? shares.map(({ share, version }) => ({ share, version })) : [],
       lostAfterMs: typeof opts.reroute === 'function' ? LOST_AFTER_MS : Infinity, cap: null, attempts: [], abandoned: null, ended: false,
       pick: opts.pick && typeof opts.pick === 'object' ? opts.pick : null,
@@ -474,6 +475,7 @@ function createSuiteClient({
       ...(ctx.shares.length ? { shares: ctx.shares } : {}),
       ...(ctx.exclusive ? { exclusive: true } : {}),
       ...(ctx.shadow ? { shadow: true } : {}),
+      ...(ctx.arch ? { arch: ctx.arch } : {}),
       ...(ctx.shots ? { shots: true } : {}),
     };
     ctx.queuedAt = now();
@@ -483,6 +485,7 @@ function createSuiteClient({
     if (sub.unreachable) return { unknown: 'runner unreachable' };
     if (restarted(sub)) return { retry: 'runner-restart' };
     if (sub.body && sub.body.code === 'runner-restarting') return { unknown: RESTARTING_REFUSAL };
+    if (sub.body && sub.body.code === 'arch-mismatch') return { unknown: `${ARCH_REFUSAL}${sub.body.error || 'arch-mismatch'}` };
     if (sub.body && sub.body.error === 'bad timeoutMs' && ctx.timeoutMs != null) {
       const ceiling = Number.isFinite(limits.maxTimeoutMs) ? `is ${limits.maxTimeoutMs}ms` : 'is lower and its info route does not report it';
       return { unknown: `runner refused the job: bad timeoutMs — the job asked for ${ctx.timeoutMs}ms, the runner's ceiling ${ceiling}` };
@@ -1211,7 +1214,7 @@ const FALLBACK_OF = [
   [/^runner answered for tree |^tree mismatch on runner/, 'tree-mismatch'],
   [/^box mismatch: |^runner has no box: /, 'definition-mismatch'],
   [/^runner has no share /, 'no-share'],
-  [/^no runner of the required architecture/, 'arch-mismatch'],
+  [/^no runner of the required architecture|^runner refused the job for its architecture: /, 'arch-mismatch'],
   [/^the box build did not finish within |^box build on runner: the build did not finish within /, 'box-build-budget'],
   [/^box build on runner: the build was (?:cancelled$|stopped: )/, 'box-build-interrupted'],
   [/^box build on runner: /, 'box-build-failed'],
@@ -1729,6 +1732,7 @@ function createChannelHost({
       ...(box ? { box, ...(tr.shares ? { shares: tr.shares } : {}) } : {}),
       ...(alone ? { exclusive: true } : {}),
       ...(asked !== null ? { exclusiveFrom: 'call' } : {}),
+      ...(tr.arch ? { arch: tr.arch } : {}),
       ...(shotsAt ? { shots: true } : {}),
       shouldStop: () => wantCancel, signal: stopper.signal,
       onSubmitted: ({ jobId }) => { inflight.jobId = jobId; fireCancel(); },

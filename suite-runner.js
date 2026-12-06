@@ -10,7 +10,7 @@ const { git } = require('./git-worktree');
 const { resolveFs } = require('./resolve-fs');
 const { boxFingerprint } = require('./team-box');
 const { customName, BOX_ARGS_FAILED } = require('./box-args');
-const { restamp } = require('./suite-box');
+const { restamp, dockerArchOf } = require('./suite-box');
 const { collectShots, readShot, SHOT_CHUNK_MAX, SHOT_LIMITS } = require('./suite-shots-store');
 
 const fs = resolveFs();
@@ -26,6 +26,7 @@ const SHARE_NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const SHARE_VERSION_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SHARES_MAX = 8;
 const BOX_REFUSALS = { 'no-image': 'no-image', ambiguous: 'ambiguous-image' };
+const ARCH_REFUSAL = 'arch-mismatch';
 const NAMED_BOX_TTL_MS = 30000;
 const NAMED_BOX_WAIT_MS = 2500;
 const NAMED_BOX_MAX = 32;
@@ -172,6 +173,13 @@ function finishedJob(job, stdoutFile, lastOutputAt = null, streams = null) {
 
 function fail(status, error, extra) {
   return { ok: false, status, error, ...extra };
+}
+
+function archRefusal(need, has, platform) {
+  const want = dockerArchOf(need);
+  if (!want || want === has) return null;
+  const why = has ? `this runner runs ${platform}/${has}, the job requires ${want}` : `this runner's architecture is unknown, the job requires ${want}`;
+  return fail(409, why, { code: ARCH_REFUSAL });
 }
 
 function relSafe(p) {
@@ -433,6 +441,7 @@ function validateSubmit(b, limits) {
   if (b.isolation != null && b.isolation !== 'container') return 'bad isolation';
   if (b.exclusive !== undefined && typeof b.exclusive !== 'boolean') return 'bad exclusive';
   if (b.shadow !== undefined && typeof b.shadow !== 'boolean') return 'bad shadow';
+  if (b.arch !== undefined && !dockerArchOf(b.arch)) return 'bad arch';
   if (b.shots !== undefined && (typeof b.shots !== 'boolean' || (b.shots && !(Array.isArray(b.files) && b.files.length)))) return 'bad shots';
   if (b.box != null) {
     const x = b.box;
@@ -1500,10 +1509,12 @@ function createSuiteRunner({
     return { state: 'ready', env: e && e.box && builtIds.has(e.box.imageId) ? withBuilt(e) : e };
   }
 
-  async function boxState(want = null) {
+  async function boxState(want = null, seen = null) {
     if (!box || (!want && box.labelsOnly)) return null;
     if (boxHold) return { state: 'unavailable', why: `cleanup not confirmed: ${boxHold.why}` };
-    return boxAnswerOf(want, await probeBox(want));
+    const found = await probeBox(want);
+    if (seen) seen.arch = dockerArchOf(found && found.state === 'ready' ? found.env && found.env.arch : found && found.arch);
+    return boxAnswerOf(want, found);
   }
 
   function forgetBox(hash) {
@@ -1609,11 +1620,15 @@ function createSuiteRunner({
     if (boxed) {
       const want = body.box ? { definitionHash: body.box.definitionHash, rev: body.box.rev } : null;
       if (!box || (!want && box.labelsOnly)) return fail(409, 'this runner has no box image configured');
+      const seen = { arch: null };
+      const early = body.arch !== undefined ? await boxState(want, seen) : null;
+      const wrongBox = early && archRefusal(body.arch, seen.arch, 'linux');
+      if (wrongBox) return wrongBox;
       const text = want && buildBoxes && typeof body.box.definition === 'string' ? body.box.definition : null;
       if (text != null && boxFingerprint(text) !== want.definitionHash) return refuseBuild(body, origin, { why: 'definition text does not match its hash' });
       const cool = text != null ? coolOff.get(want.definitionHash) : null;
       if (cool && now() < cool.until) return refuseBuild(body, origin, cool);
-      const b = await boxState(want);
+      const b = early || await boxState(want);
       if (text != null && b.state === 'no-image') {
         const joins = building && building.hash === want.definitionHash;
         const refusal = joins ? null : await buildRefusal(want.definitionHash, origin);
@@ -1626,6 +1641,8 @@ function createSuiteRunner({
         stamp = b.env;
       }
     } else {
+      const wrongHost = archRefusal(body.arch, dockerArchOf(arch), platform);
+      if (wrongHost) return wrongHost;
       stamp = await ensureIdentity();
       if (isoState.mode === 'unavailable') return fail(503, `isolation unavailable: ${isoState.why}`);
       if (body.shots === true && isoState.mode !== 'none') return fail(409, `shots need container isolation on a ${isoState.mode}-isolation runner`, { code: 'shots-unsupported' });
