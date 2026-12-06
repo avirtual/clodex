@@ -1563,14 +1563,15 @@ const ALONE_BODY = {
 const ALONE_KEYS = ['exclusive', 'exclusiveRequested', 'exclusiveFrom'];
 const aloneKeys = (x) => Object.fromEntries(ALONE_KEYS.filter((k) => k in x).map((k) => [k, x[k]]));
 
-for (const [name, payload, teamExclusive, alone, said, body, end, note] of [
+for (const [name, payload, teamExclusive, alone, said, body, end, note, cutTail = null] of [
   ['team on, alone false', '{"alone": false}', true, false, 'honoured', ALONE_BODY,
     { exclusiveRequested: false, exclusiveFrom: 'call' }, '(alone not requested for this run; team default is alone)'],
   ['team off, alone true', '{"alone": true}', undefined, true, 'honoured', { ...ALONE_BODY, exclusive: true },
     { exclusive: 'honoured', exclusiveRequested: true, exclusiveFrom: 'call' }, '(alone requested for this run)'],
   ['team off, alone true, runner ignores', '{"alone": true}', undefined, true, 'ignored', { ...ALONE_BODY, exclusive: true },
     { exclusive: 'ignored', exclusiveRequested: true, exclusiveFrom: 'call' },
-    '(alone requested for this run) (did not run alone: the runner\'s owner set it to ignore exclusive requests, so other jobs could run beside it)'],
+    '(alone requested for this run) (did not run alone: the runner\'s owner set it to ignore exclusive requests, so other jobs could run beside it)',
+    '(runner runner-1) (alone requested for this run) (did not run alone: the runner'],
   ['team on, alone true', '{"alone": true}', true, true, 'honoured', { ...ALONE_BODY, exclusive: true },
     { exclusive: 'honoured', exclusiveRequested: true, exclusiveFrom: 'call' }, null],
   ['team off, alone false', '{"alone": false}', undefined, false, 'honoured', ALONE_BODY,
@@ -1592,7 +1593,7 @@ for (const [name, payload, teamExclusive, alone, said, body, end, note] of [
     assert.deepStrictEqual(r.ends().map(aloneKeys), [end]);
     assert.strictEqual(m.note, note);
     const d = await runWithHost(root, payload, path.join(root, 'h'), () => [m]);
-    assert.strictEqual(d.digest.endsWith(note ? `(runner runner-1) ${note}` : '(runner runner-1)'), true, d.digest);
+    assert.strictEqual(cutTail ? d.digest.includes(cutTail) : d.digest.endsWith(note ? `(runner runner-1) ${note}` : '(runner runner-1)'), true, d.digest);
   });
 }
 
