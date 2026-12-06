@@ -1217,6 +1217,25 @@ does not resubmit to that runner. The requirement is enforced by runners from
 this version on; an older runner ignores the field and accepts the job as
 before.
 
+The requirement is enforced at three points: the pick (`pickRunner`), the
+runner's refusal at submit, and the verdict. At the verdict (`doneVerdict` in
+suite-client.js) a finished job whose stamped `env.arch` (the box identity's
+for a box job, the runner's for one with no box), through `dockerArchOf`, is
+not the required one, or is missing, is undecided with code `arch-mismatch`
+(`arch mismatch: asked <arch>, runner ran <arch|unstamped>`, plus the output
+tail), never a pass or a red; a shadow result of that kind is a row skipped
+as `arch-mismatch`, counted neither agree nor disagree. So an older runner
+that accepts and runs the job still cannot decide it. With no requirement
+the verdict is unchanged. Home follows the same rule: the home suite runs
+natively, so home's architecture is the host's `process.arch` through
+`dockerArchOf`. Under `fallback:home` a team whose home machine does not
+match is treated as `fallback:hold` for an undecided verify — the same hold,
+notice and retry sweep, the reason reading `the home machine is <arch>, the
+team requires <arch>` where hold says `fallback:hold` — and a post-merge run
+still runs here, as under hold. Bare `[agent:team runner]` with the key and
+`fallback:home` adds `home is <arch>: can decide` or `home is <arch>: cannot
+decide, an undecided run is held`.
+
 A box definition's hash covers only the definition text. Files the definition
 downloads or bakes in at build time are not tracked, so when they change the
 box keeps its hash and runners keep their image; the team must change the
