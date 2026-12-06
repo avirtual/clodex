@@ -76,7 +76,7 @@ function mk(over = {}) {
     shellHost: over.shellHost,
     onExecResult: over.onExecResult,
     incarnationFor: over.incarnationFor,
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
   });
   return { w, sent, spawn, ended };
 }

@@ -3183,7 +3183,7 @@ test('t1234: a pending merge holds a lead reboot, the held line names the ticket
     notify: () => events.push('notify'),
     lastInputAt: () => -1_000_000,
     inFlightRuns: () => f.m.inFlightRestartHolds(),
-    log: { info: (_t, m) => held.push(m), warn: () => {} },
+    log: { info: (_t, m) => held.push(m), warn: () => {}, debug: () => {} },
   });
   const advance = (ms) => { const end = t + ms; while (pending && t + 2000 <= end) { t += 2000; const fn = pending; pending = null; fn(); } t = end; };
 

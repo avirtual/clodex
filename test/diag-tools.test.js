@@ -122,7 +122,7 @@ test('a directory named claude on PATH is not an installed CLI', () => {
   const eng = createEngine({
     userDataPath: tmp,
     seams: { noSeed: true, registryDir: path.join(tmp, 'clodex-home') },
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
   });
   const binDir = path.join(tmp, 'bin');
   fs.mkdirSync(path.join(binDir, 'claude'), { recursive: true });
@@ -145,7 +145,7 @@ test('whichBin: an explicit path to a directory is not a binary', () => {
   const { whichBin } = createEngine({
     userDataPath: tmp,
     seams: { noSeed: true, registryDir: path.join(tmp, 'clodex-home') },
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
   });
   const binDir = path.join(tmp, 'bin');
   fs.mkdirSync(binDir, { recursive: true });

@@ -47,7 +47,7 @@ function mkManager({ spill = false, backend = null } = {}) {
     pty: { spawn: () => ({ onData() {}, onExit() {}, pid: 999 }) },
     os: tmpHomeOs(),
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     WIRE_SHADOW: true,
     WIRE_INTENTS_LIVE: true,
     setupClaudeHook: () => {},

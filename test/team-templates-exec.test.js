@@ -180,7 +180,7 @@ function shapeManager({ templatesList = [], resolveTeam = () => null, fsImpl = f
     fs: fsImpl,
     path,
     resolveTeam,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({
       get: (n) => (n === 'lead' ? { name: 'lead', extraArgs: [] } : null),
       setStripLevel() {}, setAutoCompact() {},
@@ -276,7 +276,7 @@ function spawnHarness({ listAllTemplates = () => [], resolveTeam = () => null } 
     fs,
     path,
     resolveTeam,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ get: () => null, setStripLevel() {}, setAutoCompact() {} }),
     getTemplates: () => ({ list: () => [] }),
     listAllTemplates,
@@ -351,7 +351,7 @@ function execManager({ home, resolveTeam = () => null }) {
     os: tmpHomeOs(),
     fs,
     path,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ list: () => [], get: () => ({ execCommands: ['digest'] }) }),
     childProcess,
   });

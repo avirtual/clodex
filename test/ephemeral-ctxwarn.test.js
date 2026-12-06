@@ -128,7 +128,7 @@ function harness(t, { ephemeral = false, getThrows = false } = {}) {
     pty: { spawn: () => ({ onData() {}, onExit() {}, pid: 999 }) },
     os: tmpHomeOs(),
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   const m = new SessionManager();
   // Opens the arm. The real one pushes `session-ctx` immediately above the

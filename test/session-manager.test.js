@@ -424,7 +424,7 @@ function mkDirective({ agentType = 'claude', dead = false, needsAttention = fals
     digestTiers: (list) => ({ text: 'D', full: list.filter(u => u.operatorPinned).map(u => u.id), title: [] }),
     writeClaudeDigestFile: () => true,
     getPersistence: () => ({ markDigested: () => {} }),
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, debug: () => {} },
   });
   const pushed = [];
   m._deliverMessage = (to, from, body, mtype) => pushed.push([to, from, body, mtype]);
@@ -584,7 +584,7 @@ test('_onHoldLifecycle: re-anchor re-persists, no disarm erases an intent, failu
       setHoldUntil: (name, v) => calls.push(['setHoldUntil', name, v]),
       setKeepWarmAlways: (name, v) => calls.push(['setKeepWarmAlways', name, v]),
     }),
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, debug: () => {} },
   });
   // _holdRearmed starts LATCHED SHUT, which is the state a live armed seat is in
   // (_maybeRearmHold sets it once the arm lands). Starting it false would make
@@ -683,7 +683,7 @@ test('_onHoldLifecycle: every non-skipped ping and the disarm broadcast a keepwa
   const rows = [];
   const m = mk({
     getPersistence: () => ({ list: () => [], get: () => null, setHoldUntil: () => {}, setKeepWarmAlways: () => {} }),
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, debug: () => {} },
   });
   m._broadcast = (channel, msg) => rows.push([channel, msg]);
   m.sessions.set('a', { name: 'a', sessionId: 'sid-1', _holdRearmed: true });
@@ -739,7 +739,7 @@ test('_onHoldLifecycle: a ping against a conversation the seat has LEFT still na
   const rows = [];
   const m = mk({
     getPersistence: () => ({ list: () => [], get: () => null, setHoldUntil: () => {}, setKeepWarmAlways: () => {} }),
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, debug: () => {} },
   });
   m._broadcast = (channel, msg) => rows.push([channel, msg]);
 
@@ -784,7 +784,7 @@ test('a perpetual seat survives a 401 strike-out and re-arms itself on the next 
       setHoldUntil: (n, v) => { calls.push(['setHoldUntil', n, v]); if (v == null) delete rec.holdUntil; else rec.holdUntil = v; },
       setKeepWarmAlways: (n, v) => { calls.push(['setKeepWarmAlways', n, v]); if (v) rec.keepWarmAlways = true; else delete rec.keepWarmAlways; },
     }),
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, debug: () => {} },
   });
   m._holdKeeper = {
     endSession: (sid) => calls.push(['endSession', sid]),
@@ -834,7 +834,7 @@ function rotationRig({ transcriptId = null, rec = null, sessionId = 'old-sid' } 
       setHoldUntil: (n, v) => calls.push(['setHoldUntil', n, v]),
       setKeepWarmAlways: (n, v) => calls.push(['setKeepWarmAlways', n, v]),
     }),
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, debug: () => {} },
   });
   m._holdKeeper = {
     endSession: (sid) => { calls.push(['endSession', sid]); return { session: sid, holdDisarmed: true }; },
@@ -967,7 +967,7 @@ function mkCompact(overrides = {}) {
   // INJECT_HOLD_TIMEOUT set large so _armCompactGuard's inner _armInjectValve
   // doesn't fire a stray 0ms timer (undefined delay) during the assertions.
   const m = mk({
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, debug: () => {} },
     INJECT_HOLD_TIMEOUT: 60_000,
     canFireCompact, // the real pure predicate (main.js injects it live)
     ...overrides,
@@ -1335,7 +1335,7 @@ function mkDenied(extra = {}) {
     // unwired seam turns "the disk is full" into a TypeError thrown out of the gate,
     // i.e. no bounce at all on exactly the path that most needs one. mkTasks wires it
     // for the same reason.
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     ...extra,
   });
   m._injectText = (_s, text) => injected.push(text);
@@ -1857,7 +1857,7 @@ test('reboot: even a GRANTED bash name never relaunches (case-level agentType gu
       set: (partial) => { Object.assign(state, partial); return { ...state }; },
     }),
     relaunchApp: () => { relaunches.push(Date.now()); },
-    log: { info: () => {}, error: () => {} },
+    log: { info: () => {}, error: () => {}, debug: () => {} },
   });
   m._injectText = (_s, text) => injected.push(text);
   m._broadcast = () => {};
@@ -1910,7 +1910,7 @@ test('reboot: an agent [agent:spawn] from a template STRIPS privileged intents (
     ensureDir: () => {},
     os: tmpHomeOs(),
     path: require('node:path'),
-    log: { info: () => {}, error: () => {} },
+    log: { info: () => {}, error: () => {}, debug: () => {} },
   });
   m._injectText = () => {};
   m._broadcast = () => {};
@@ -1943,7 +1943,7 @@ test('t8 F1: an agent [agent:spawn] template carrying a PLUGIN verb has it strip
       ensureDir: () => {},
       os: tmpHomeOs(),
       path: require('node:path'),
-      log: { info: () => {}, error: () => {} },
+      log: { info: () => {}, error: () => {}, debug: () => {} },
     });
     m._injectText = () => {};
     m._broadcast = () => {};
@@ -1968,7 +1968,7 @@ test('t1680: an agent spawn template carrying [*, term] creates with [*]', async
     ensureDir: () => {},
     os: tmpHomeOs(),
     path: require('node:path'),
-    log: { info: () => {}, error: () => {} },
+    log: { info: () => {}, error: () => {}, debug: () => {} },
   });
   m._injectText = () => {};
   m._broadcast = () => {};
@@ -2692,7 +2692,7 @@ test('exec dispatcher: ${CLODEX_BIN}/${CLODEX_HOME} in argv + cwd expand before 
     REGISTRY_DIR,
     isFilenameToken, parseAndValidate,
     os: tmpHomeOs(), fs, path,
-    log: { warn() {}, info() {} },
+    log: { warn() {}, info() {}, debug() {} },
     getPersistence: () => ({ list: () => [], get: () => ({ execCommands: ['clodex-team'] }) }),
     childProcess: { spawn: (cmd, args, opts) => { spawned.push({ cmd, args, opts }); return fakeChild(); } },
   });
@@ -2749,7 +2749,7 @@ function mkSpawn(templatesList, persistedEntries = {}) {
     fs: fsReal,
     path: pathReal,
     os: tmpHomeOs(),
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   const created = [], replies = [];
   m._injectText = (_s, text) => replies.push(text);
@@ -3043,7 +3043,7 @@ function mkLeadSpawn({ leadTemplate = null, ownCopy = null, spawnerCwd = null, e
     REGISTRY_DIR: home,
     ensureDir: () => {},
     fs: fsReal, path: pathReal, os: tmpHomeOs(),
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   m._injectText = (_s, text) => replies.push(text);
   m._sendToSession = () => {};
@@ -5199,7 +5199,7 @@ function mkHintProbe({ proxyBase = 'http://127.0.0.1:7811', ProxyClient, ptySpaw
     whichBin: () => null,
     diagWarning: () => '',
     diagSummary: () => '',
-    log: { info() {}, warn: (scope, msg) => warns.push(msg), error() {} },
+    log: { info() {}, warn: (scope, msg) => warns.push(msg), error() {}, debug() {} },
     DEFAULT_WORKSPACE_ID: 'default',
     ...(pluginHooks ? { getPluginHooks: () => pluginHooks } : {}),
     ...(isAlive ? { isAlive } : {}),
@@ -13005,7 +13005,7 @@ function mkExec({ grants = [], entry = null, cmd = 'bridge-reply', childProcess 
     childProcess, isFilenameToken: isFilenameTokenReal, parseAndValidate: parseAndValidateReal,
     clampReplyBody: clampReplyBodyReal,
     getPersistence: () => persistence,
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   const replies = [], ipc = [];
   m._injectText = (_s, t) => replies.push(t);
@@ -13468,7 +13468,7 @@ function mkSpawnCreateProbe(spawnerRec = null) {
     getTemplates: () => ({ list: () => [] }),
     AGENT_NAME_RE: AGENT_NAME_RE_T, DEFAULT_WORKSPACE_ID: 'default', REGISTRY_DIR: TPL_HOME,
     ensureDir: () => {}, fs: fsReal, path: pathReal, os: tmpHomeOs(),
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   m._injectText = () => {}; m._sendToSession = () => {}; m._broadcast = () => {};
   m.create = async (...args) => { created.push(args); };
@@ -13561,7 +13561,7 @@ function mkBashCreateProbe() {
     lastTranscriptWrite: () => null,
     pty: fakePty,
     os: tmpHomeOs(),
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   m._sendToSession = () => {};
   return { m, persisted };
@@ -13642,7 +13642,7 @@ function mkEnvProbe({ global = {}, workspaces = {} } = {}) {
     resolveProxyBase: () => null,
     lastTranscriptWrite: () => null,
     pty: fakePty, os: tmpHomeOs(), path,
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   m._sendToSession = () => {};
   return { m, persisted, registryDir, captured: () => capturedEnv };
@@ -14017,7 +14017,7 @@ function mkExitProbe() {
     lastTranscriptWrite: () => null,
     pty: fakePty,
     os: tmpHomeOs(),
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     setAppQuitting: () => {},
     whichBin: (c) => c || null,
   });
@@ -14631,7 +14631,7 @@ function mkRemind({ addResult, addThrows = null, cancelResult = false, listResul
   const m = mk({
     parseRemindSpec: parseRemindSpecReal,
     getRemindScheduler: () => scheduler,
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   const replies = [], ipc = [];
   m._injectText = (_s, t) => replies.push(t);
@@ -14741,7 +14741,7 @@ function mkNotify({ addThrows = null } = {}) {
   const m = mk({
     getNotifications: () => store,
     notifyOS: (opts) => toasts.push(opts),
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   const replies = [];
   m._injectText = (_s, t) => replies.push(t);
@@ -14825,7 +14825,7 @@ function mkClaimedInbox(peers) {
     getNotifications: () => ({ add: (rec) => { added.push(rec); return { id: 'nt09', ...rec }; } }),
     getPeerManager: () => ({ statuses: () => peers }),
     notifyOS: (opts) => toasts.push(opts),
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   m._broadcast = (_c, msg) => ipc.push(msg);
   return { m, added, toasts, ipc };
@@ -14882,7 +14882,7 @@ test('_deliverClaimedInbox: a note the store refuses is logged and not toasted, 
     getNotifications: () => ({ add: (rec) => { calls.push(rec); if (calls.length === 1) throw new Error('notifications.json unreadable'); return { id: 'nt10', ...rec }; } }),
     getPeerManager: () => ({ statuses: () => BOX_STATUS }),
     notifyOS: (opts) => toasts.push(opts),
-    log: { info: () => {}, warn: () => {}, error: (...a) => errors.push(a) },
+    log: { info: () => {}, warn: () => {}, error: (...a) => errors.push(a), debug: () => {} },
   });
   m._broadcast = () => {};
   const batch = [
@@ -14908,7 +14908,7 @@ test('_deliverClaimedInbox: the same batch claimed twice stores one row and toas
     } }),
     getPeerManager: () => ({ statuses: () => BOX_STATUS }),
     notifyOS: (opts) => toasts.push(opts),
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   m._broadcast = () => {};
   const first = [{ id: 'n1', from: 'lead', body: 'once' }];
@@ -14952,7 +14952,7 @@ function mkDeliver({ persisted = null, deps = {} } = {}) {
 
 test('_deliverReminder: a row stamped by an earlier seat of the name is gone and injects nothing; a matching or absent stamp delivers', () => {
   const infos = [];
-  const { m, PENDING_DIR, injected } = mkDeliver({ deps: { log: { info: (_c, msg) => infos.push(msg), warn: () => {}, error: () => {} } } });
+  const { m, PENDING_DIR, injected } = mkDeliver({ deps: { log: { info: (_c, msg) => infos.push(msg), warn: () => {}, error: () => {}, debug: () => {} } } });
   m.sessions.set('t1', { name: 't1', agentType: 'claude', createdAt: 2000 });
   assert.strictEqual(m._deliverReminder('t1', '[ab12 every 2h] rebase', 1000), 'gone');
   assert.deepStrictEqual(injected, []);
@@ -15860,7 +15860,7 @@ function mkRelay({ statuses, conn } = {}) {
   const dm = [];
   const c = conn || { dm: (payload, cb) => { dm.push(payload); cb && cb({ ok: true }); } };
   const m = mk({
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     getUiSettings: () => ({ get: () => ({ peers: [
       { label: 'docker', relayAllowed: true },
       { label: 'murmurfi', relayAllowed: true },
@@ -16091,7 +16091,7 @@ function mkMuseBounce() {
     parseIntent: parseIntentReal,
     looksLikeIntent: looksLikeIntentReal,
     isInjectInFlight: require('../inject-queue').isInjectInFlight,
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, debug: () => {} },
   });
   m._injectText = (_s, text) => injected.push(text);
   m._broadcast = () => {};
@@ -17600,7 +17600,7 @@ function mkAgentCreateProbe(opts = {}) {
     pty: { spawn: () => ({ onData() {}, onExit() {}, kill() {}, pid: 4242 }) },
     resolveProxyBase: () => null,
     lastTranscriptWrite: () => null,
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     JsonlWatcher: class { start() {} stop() {} },
     // Codex-arm leaves, stubbed to their shapes — none of them is under test here.
     mergeCodexInstructions: () => ({ cleaned: [], merged: 'instructions' }),
@@ -18163,7 +18163,7 @@ function mkRecovery() {
   const m = mk({
     REGISTRY_DIR: root, fs: fsReal, path: pathReal,
     getUserDataPath: () => root,
-    log: { info: () => {}, warn: (_tag, msg) => warns.push(msg), error: () => {} },
+    log: { info: () => {}, warn: (_tag, msg) => warns.push(msg), error: () => {}, debug: () => {} },
     // The intent scan is the subject here, so every leaf it walks is real: a
     // stubbed parseIntent would decide the two "identical" emissions are
     // identical by fiat, which is the thing under test.
@@ -18535,7 +18535,7 @@ function mkWtManager(repo, overrides = {}) {
     ensureDir: () => {},
     os: tmpHomeOs(),
     path: require('node:path'),
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     ...overrides,
   });
   m._injectText = (_s, msg) => { m._replies.push(msg); };
@@ -21420,7 +21420,7 @@ function mkSkillsOffRig(extraDeps = {}) {
     JsonlWatcher: class { start() {} stop() {} },
     pty: { spawn: () => ({ onData() {}, onExit() {}, pid: 999 }) },
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     setupClaudeHook: hooks.setupClaudeHook,
     setupCodexHook: () => {},
     cleanupClaudeHook: () => {}, cleanupCodexHook: () => {}, cleanupSkills: () => {},
@@ -22447,7 +22447,7 @@ test('stream seat (g): a restore with io:stream reaps the persisted streamPid BE
     proxyPoller: { snapshot: () => null },
     maybeCompactBeforeResume: async () => {},
     readCtxFor: () => ({}),
-    log: { error: () => {} },
+    log: { error: () => {}, debug: () => {} },
   });
   assert.deepStrictEqual(h.reaps, [{ record: { pid: 6001, startTime: 1780000000000 }, at: 0 }]);
   assert.strictEqual(h.spawns.length, 1);
@@ -24331,7 +24331,7 @@ test('stream seat arm (c): seat:draft offers the typed draft to the arm non-fina
     manager: h.m,
     surfaceOfSender: () => 'desktop',
     workspaceOfSender: () => 'ws',
-    log: { info() {}, error() {}, warn() {} },
+    log: { info() {}, error() {}, warn() {}, debug() {} },
   });
   handlers.get('seat:draft')({}, 'sa5', 'what does foo');
   handlers.get('seat:draft')({}, 'sa5', '  ');
@@ -25341,7 +25341,7 @@ test('[agent:memory remember] a digest refresh that throws after the save still 
     memoryStore: { remember: (agent, opts) => { store.push([agent, opts.text]); return { id: 'mem-1-aaaaaa' }; } },
     getPersistence: () => ({ markDigested: () => {} }),
     writeClaudeDigestFile: () => { throw new Error('ENOSPC writing hook-digest.json'); },
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
   });
   const acks = [];
   const injected = [];
@@ -25701,7 +25701,7 @@ test('kill() under an unreadable sessions.json does not reject and still kills t
     fsReal.chmodSync(file, 0o000);
     assert.throws(() => fsReal.readFileSync(file), /EACCES|EPERM/, 'ENTER: the file is unreadable');
     console.error = () => {};
-    const m = mk({ getPersistence: () => stores.persistence, log: { info() {}, warn() {}, error() {} } });
+    const m = mk({ getPersistence: () => stores.persistence, log: { info() {}, warn() {}, error() {}, debug() {} } });
     m._notifyComposition = () => {};
     let killed = 0;
     m.sessions.set('seat', { name: 'seat', agentType: 'claude', cwd: '/proj', stream: { kill: () => { killed++; } } });
@@ -25739,7 +25739,7 @@ test('a relay from a spoke whose configured label is a URL still carries a sende
   const dm = [];
   const conn = { dm: (payload, cb) => { dm.push(payload); cb && cb({ ok: true }); } };
   const m = mk({
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     getUiSettings: () => ({ get: () => ({ peers: [
       { id: 'p1', label: 'http://10.0.0.5:7900', relayAllowed: true },
       { id: 'p2', label: 'murmurfi', relayAllowed: true },
@@ -26387,7 +26387,7 @@ test('session:retrySpawn of an archived assistant wakes it instead of create(), 
   const handlers = new Map();
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn), on: () => {},
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
     manager: h.m,
     persistence: { list: () => [...h.store.values()], get: (n) => h.store.get(n) || null },
     workspaceOfSender: () => 'ws',
@@ -26409,7 +26409,7 @@ function retryHarness(row, t, extra = {}) {
   const handlers = new Map();
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn), on: () => {},
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
     manager: h.m,
     persistence: { list: () => [...h.store.values()], get: (n) => h.store.get(n) || null, upsert: (e) => h.store.set(e.name, { ...(h.store.get(e.name) || {}), ...e }) },
     workspaceOfSender: () => 'ws',
@@ -26530,7 +26530,7 @@ test('a destroyed seat leaves no keep-warm hold binding for a new seat that reus
   const handlers = new Map();
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn), on: () => {},
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
     manager: h.m,
     persistence: { list: () => [...h.store.values()], get: (n) => h.store.get(n) || null, setKeepWarmAlways() {}, setHoldUntil() {} },
     workspaceOfSender: () => 'ws',
@@ -26707,7 +26707,7 @@ function mkClodentPtyBounce() {
     parseIntent: parseIntentReal,
     looksLikeIntent: looksLikeIntentReal,
     isInjectInFlight: require('../inject-queue').isInjectInFlight,
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, debug: () => {} },
   });
   m._injectText = (_s, text) => injected.push(text);
   m._broadcast = () => {};

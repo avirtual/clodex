@@ -50,7 +50,7 @@ function harness(entry, { cwd = '/proj/alpha' } = {}) {
     os: tmpHomeOs(),
     fs,
     path,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ list: () => [], get: () => ({ execCommands: ['digest'] }) }),
     childProcess: {
       spawn: () => {

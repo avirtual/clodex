@@ -19,7 +19,7 @@ function harness({ rec = null, accounts = null, templates = [], team = null } = 
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], os: tmpHomeOs(), fs, path,
     resolveTeam: () => team,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({
       get: (n) => (n === 'lead' ? rec : null),
       upsert: (e) => upserts.push(e),

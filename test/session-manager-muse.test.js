@@ -150,7 +150,7 @@ function mkMuse({ proxyBase = PROXY, probeAnswer = { capabilities: { muse: true 
     whichBin: () => null,
     diagWarning: () => '',
     diagSummary: () => '',
-    log: { info: (scope, msg) => infos.push(msg), warn: (scope, msg) => warns.push(msg), error() {} },
+    log: { info: (scope, msg) => infos.push(msg), warn: (scope, msg) => warns.push(msg), error() {}, debug() {} },
     DEFAULT_WORKSPACE_ID: 'default',
   });
   const m = new SessionManager();

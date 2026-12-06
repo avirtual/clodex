@@ -50,7 +50,7 @@ function harness({ resolveTeam, entry }) {
     os: tmpHomeOs(),
     fs,
     path,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ list: () => [], get: () => ({ execCommands: ['digest'] }) }),
     childProcess: { spawn: (cmd, args, opts) => { spawned.push({ cmd, args, opts }); return fakeChild(); } },
   });

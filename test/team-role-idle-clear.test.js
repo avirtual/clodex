@@ -62,13 +62,13 @@ function mkTeam(t, roles, roster = []) {
 
 function mkDoor(t, roles, roster, persistence) {
   const team = mkTeam(t, roles, roster);
-  const methods = createTicketMethods({ fs, path, getPersistence: () => persistence, log: { info() {}, warn() {}, error() {} } }, {});
+  const methods = createTicketMethods({ fs, path, getPersistence: () => persistence, log: { info() {}, warn() {}, error() {}, debug() {} } }, {});
   const manager = Object.create(methods);
   const handlers = new Map();
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn),
     on: (ch, fn) => handlers.set(ch, fn),
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
     loadManifest: team.tm.loadManifest,
     addRole: team.tm.addRole,
     setRole: team.tm.setRole,
@@ -133,7 +133,7 @@ function mkKvBox(t, roster = [], persistence = fakePersistence()) {
     resolveTeam: (cwd) => (cwd === team.root ? live() : null),
     getPersistence: () => persistence,
     refreshAppMenu: () => {},
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
   }, {});
   const m = Object.create(methods);
   m._injectText = (_s, text) => { injected.push(text); };
@@ -278,7 +278,7 @@ for (const [label, hand, want] of [
   const team = { name: 'team', root: tplDir, lead: 'lead', roles: { lead: {}, hand } };
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], os: tmpHomeOs(), fs, path,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => store,
     withoutPrivilegedIntentsFor: (x) => x,
     ensureDir: () => {},

@@ -120,7 +120,7 @@ function reuseArgFor({ resumeId = null, mint = false, extraArgs = [] } = {}) {
     pty: { spawn: () => ({ onData() {}, onExit() {}, pid: 999 }) },
     os: tmpHomeOs(),
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   const m = new SessionManager();
   m._sendToSession = () => {};
@@ -177,7 +177,7 @@ function mkManager(root) {
     getUiSettings: () => ({ get: () => ({}) }),
     getPersistence: () => ({ list: () => [], get: () => null, upsert: () => {}, remove: () => {} }),
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     registry: { unregister: () => {} },
     cleanupClaudeHook: (name) => fs.rmSync(runDirFor(root, name), { recursive: true, force: true }),
     cleanupSkills: () => {}, cleanupAgentPlugin: () => {},

@@ -111,7 +111,7 @@ function spawnHarness(tpl, { rec = null, where = 'library' } = {}) {
   const home = fs.realpathSync(mkTmpRoot('clx-mcp-home-'));
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], os: tmpHomeOs(), fs, path,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ get: (n) => (n === 'lead' ? rec : null), setStripLevel() {}, setAutoCompact() {} }),
     withoutPrivilegedIntentsFor: (x) => x,
     ensureDir: () => {},

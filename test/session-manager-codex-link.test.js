@@ -48,7 +48,7 @@ function mkCodex({ pollMs = 1, deadlineMs = 60000, slowPollMs = 5000 } = {}) {
     os: tmpHomeOs(),
     stripLevelOf: () => 0,
     notifyOS: () => {},
-    log: { info: () => {}, warn: (scope, msg) => warns.push([scope, msg]), error: () => {} },
+    log: { info: () => {}, warn: (scope, msg) => warns.push([scope, msg]), error: () => {}, debug: () => {} },
     resolveProxyAgentId: ({ name }) => name,
     getPromptLibrary: () => ({ list: () => [], get: () => null, raw: () => null }),
     setupCodexHook: (n) => fs.mkdirSync(runDirFor(root, n), { recursive: true }),

@@ -38,7 +38,7 @@ function engineSeamTargets(seams) {
   try {
     require('./lib/engine-isolation').createEngine({
       userDataPath: tmp,
-      log: { info() {}, warn() {}, error() {} },
+      log: { info() {}, warn() {}, error() {}, debug() {} },
       seams: { noSeed: true, registryDir: path.join(tmp, 'clodex-home'), ...seams },
     });
   } finally {
@@ -100,7 +100,7 @@ test('engine: the return object exposes restartClodex and restartUnavailable', (
   try {
     eng = require('./lib/engine-isolation').createEngine({
       userDataPath: tmp,
-      log: { info() {}, warn() {}, error() {} },
+      log: { info() {}, warn() {}, error() {}, debug() {} },
       seams: {
         noSeed: true,
         registryDir: path.join(tmp, 'clodex-home'),

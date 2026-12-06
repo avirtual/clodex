@@ -98,7 +98,7 @@ function mkManager() {
     getPersistence: () => persistence,
     notifyOS: () => {},
     fs: require('node:fs'),
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   const m = new SessionManager();
   m._notifyComposition = () => {};

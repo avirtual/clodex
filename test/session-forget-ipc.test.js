@@ -43,7 +43,7 @@ function fixture(entries = [], extraDeps = {}, ipcDeps = {}) {
         return Promise.resolve({});
       },
     },
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
     ...extraDeps,
   });
   const handlers = new Map();
@@ -53,7 +53,7 @@ function fixture(entries = [], extraDeps = {}, ipcDeps = {}) {
     on: (ch, fn) => handlers.set(ch, fn),
     manager,
     persistence,
-    log: { info() {}, error() {} },
+    log: { info() {}, error() {}, debug() {} },
     ...ipcDeps,
   });
   return { forget: (name) => handlers.get('session:forget')(null, name), hints, order, persistence, manager };
@@ -115,12 +115,12 @@ test('a hint failure never fails the forget (sync throw and rejected promise bot
       getUiSettings: () => ({ get: () => ({ proxyEnabled: true, proxyUrl: 'http://127.0.0.1:7811' }) }),
       resolveProxyBase,
       ProxyClient: { spawnerHint },
-      log: { info() {}, warn: (_s, m) => hints.push(m), error() {} },
+      log: { info() {}, warn: (_s, m) => hints.push(m), error() {}, debug() {} },
     });
     const handlers = new Map();
     registerIpcHandlers({
       handle: (ch, fn) => handlers.set(ch, fn), on: (ch, fn) => handlers.set(ch, fn),
-      manager: new SessionManager(), persistence, log: { info() {}, error() {} },
+      manager: new SessionManager(), persistence, log: { info() {}, error() {}, debug() {} },
     });
     assert.strictEqual(handlers.get('session:forget')(null, 'seat'), true,
       `${label} → the forget still succeeds`);

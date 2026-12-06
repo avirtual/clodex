@@ -187,7 +187,7 @@ test('t687: a bundle plugin.json carries the plugin\'s own version and announce'
   createEngine({
     userDataPath: tmp,
     seams: { noSeed: true, registryDir },
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
   });
   assert.strictEqual(capturedDeps.length, before + 1,
     'ENTER: the wrapped factory ran — zero calls means writeBundlePlugins below is undefined, not merely untested');
@@ -239,7 +239,7 @@ test('t732: writeBundlePlugins writes a skill\'s companion files under its dir',
   createEngine({
     userDataPath: tmp,
     seams: { noSeed: true, registryDir },
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
   });
   assert.strictEqual(capturedDeps.length, before + 1,
     'ENTER: the wrapped factory ran — zero calls means writeBundlePlugins below is undefined, not merely untested');

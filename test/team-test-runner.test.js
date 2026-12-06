@@ -659,7 +659,7 @@ function mkIpcFixture(opts) {
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn),
     on: (ch, fn) => handlers.set(ch, fn),
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
     loadManifest: f.tm.loadManifest,
     manager: f.m,
   });

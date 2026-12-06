@@ -87,7 +87,7 @@ function mkManager(scopes, { breakScopes = false } = {}) {
     os: tmpHomeOs(),
     stripLevelOf: () => 0,
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   const m = new SessionManager();
   m._sendToSession = () => {};
@@ -148,7 +148,7 @@ test('end to end: a real seeded profile spawns a seat carrying the floor', async
   const userData = mkTmpRoot('clx-idle-seed-ud-');
   const registryDir = mkTmpRoot('clx-idle-seed-reg-');
   const stores = initStores(userData, {
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
     registryDir,
     resourcesDir: path.join(registryDir, '__no_seed__'),
     skillsResourcesDir: path.join(registryDir, '__no_seed_skills__'),

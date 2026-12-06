@@ -104,7 +104,7 @@ function managerWith(templatesList) {
     os: tmpHomeOs(),
     fs,
     path,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({
       get: (n) => (n === 'lead' ? { name: 'lead', extraArgs: [] } : null),
       setStripLevel() {}, setAutoCompact() {},

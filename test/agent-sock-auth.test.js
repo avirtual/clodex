@@ -56,7 +56,7 @@ test('writeAgentSockCred: 0600, at the shared run/ root, outside every run/<seat
 test('createEngine writes the credential file it authenticates with', () => {
   const tmp = mkTmpRoot('clx-asock-eng-');
   const reg = path.join(tmp, 'clodex-home');
-  createEngine({ userDataPath: tmp, seams: { noSeed: true, registryDir: reg }, log: { info() {}, warn() {}, error() {} } });
+  createEngine({ userDataPath: tmp, seams: { noSeed: true, registryDir: reg }, log: { info() {}, warn() {}, error() {}, debug() {} } });
   const file = path.join(reg, 'run', '.agent-sock.cred');
   assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
   assert.match(fs.readFileSync(file, 'utf8'), /^[0-9a-f]{64}$/);
@@ -156,7 +156,7 @@ function execEnvFor(bin, argv = ['/usr/bin/env', 'node', `\${CLODEX_BIN}/${bin}`
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], REGISTRY_DIR, isFilenameToken, parseAndValidate, os: tmpHomeOs(), fs, path,
     AGENT_SOCK_CRED: 'c'.repeat(64),
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ list: () => [], get: () => ({ execCommands: ['cmd'] }) }),
     childProcess: { spawn: (cmd, args, opts) => { spawned.push(opts); return fakeChild(); } },
   });

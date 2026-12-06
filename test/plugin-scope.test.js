@@ -461,7 +461,7 @@ function mkEngine() {
       _injectText: () => {},
     },
     getUiSettings: () => ({ get: () => ui, set: (patch) => { ui = { ...ui, ...patch }; } }),
-    log: { info: () => {}, error: () => {} },
+    log: { info: () => {}, error: () => {}, debug: () => {} },
     userDataPath: dir,
     fs, path,
     gitWorktree: {},
@@ -610,7 +610,7 @@ function ipcFixture({ entries = {}, pluginStatus = null } = {}) {
     on: (ch, fn) => handlers.set(ch, fn),
     persistence,
     getPluginHost: () => (pluginStatus ? { status: () => pluginStatus } : null),
-    log: { info() {}, error() {} },
+    log: { info() {}, error() {}, debug() {} },
   }, {
     get(t, p) { return p in t ? t[p] : stub(); },
   });
@@ -989,7 +989,7 @@ function metaFixture(list, { skipMeta = false } = {}) {
     },
     manager: { teamNameFor: () => null },
     getPluginHost: () => null,
-    log: { info() {}, error() {} },
+    log: { info() {}, error() {}, debug() {} },
   }, { get(t, p) { return p in t ? t[p] : stub(); } });
   registerIpcHandlers(deps);
   const call = (opts) => handlers.get('sidebar:meta')({}, opts);

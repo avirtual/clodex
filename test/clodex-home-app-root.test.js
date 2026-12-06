@@ -64,7 +64,7 @@ test('an injected REGISTRY_DIR outranks CLODEX_HOME for the in-app team layer', 
       const eng = createEngine({
         userDataPath: tmp,
         seams: { noSeed: true, registryDir: path.join(tmp, 'clodex-home') },
-        log: { info() {}, warn() {}, error() {} },
+        log: { info() {}, warn() {}, error() {}, debug() {} },
       });
       // listTeams is the front door's own reader, so this drives the real wiring
       // rather than re-deriving a path the product might not use.
@@ -112,7 +112,7 @@ test('the exec child is given CLODEX_HOME=REGISTRY_DIR rather than inheriting th
         REGISTRY_DIR,
         isFilenameToken, parseAndValidate,
         os: tmpHomeOs(), fs, path,
-        log: { warn() {}, info() {}, error() {} },
+        log: { warn() {}, info() {}, error() {}, debug() {} },
         getPersistence: () => ({ list: () => [], get: () => ({ execCommands: ['clodex-team'] }) }),
         childProcess: { spawn: (cmd, args, opts) => { spawned.push({ cmd, args, opts }); return fakeChild(); } },
       });
@@ -154,7 +154,7 @@ test('an un-injected registryDir follows CLODEX_HOME into the compose mounts', a
         getUserDataPath: () => userData,
         getUiSettings: () => ({ get: () => ({}), set: () => {} }),
         isPortInUse: async () => false,
-        log: { info() {}, error() {} },
+        log: { info() {}, error() {}, debug() {} },
       });
       // A catalogue dir is bound only when the host has it, so the decoy home
       // must carry one for the library bind to exist at all.
