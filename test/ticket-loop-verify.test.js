@@ -9080,3 +9080,18 @@ test('t2596: a due automatic box retry does not fire into the hold and fires onc
   await r.settle();
   assert.strictEqual(r.loops.length, 2);
 });
+
+test('t2596: a seat refused under the hold is told once, from reboot, when the hold is dropped; later sweeps tell it nothing', async () => {
+  const h = heldVerifyLoop();
+  const { createSuiteHoldNotice, suiteHoldNoticeText } = require('../suite-hold-notice');
+  h.f.deps.suiteHoldNotice = createSuiteHoldNotice({ file: pathReal.join(mkTmpRoot('clodex-hold-notice-'), 'suite-hold-notices.json') });
+  const hold = hostHoldOn(h.f);
+  h.f.deps.suiteHoldNotice.refused('team-hand', 'team');
+  h.f.deps.suiteHoldNotice.refused('team-hand', 'team');
+  h.f.m._sweepTickets();
+  assert.deepStrictEqual(h.f.gated.filter((g) => g.sender === 'reboot'), [], 'nothing is told while the hold is up');
+  hold.onWaitEvent({ phase: 'dropped' });
+  h.f.m._sweepTickets();
+  await h.settle();
+  assert.deepStrictEqual(h.f.gated.filter((g) => g.sender === 'reboot'), [{ target: 'team-hand', sender: 'reboot', body: suiteHoldNoticeText('dropped') }]);
+});
