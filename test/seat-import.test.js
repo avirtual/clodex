@@ -82,15 +82,6 @@ test('begin judges the far cwd against this box: parent, file-in-the-way, and Cl
     refuseUnder: [clodexHome, claudeHome, userData],
     hostLabel: 'murmurfi',
   });
-  const folding = mkImport({
-    refuseUnder: [clodexHome], hostLabel: 'murmurfi', caseInsensitive: true,
-  }).imp;
-  const swapped = clodexHome.replace('/.clodex', '/.CLODEX');
-  assert.strictEqual(
-    folding.begin({ name: 'case', record: record({ cwd: path.join(swapped, 'x') }) }).error,
-    `far path is inside Clodex's own data: ${path.join(swapped, 'x')}`,
-    'a case-insensitive volume reaches the same directory through a differently-cased path',
-  );
 
   const rows = [
     {
@@ -119,6 +110,21 @@ test('begin judges the far cwd against this box: parent, file-in-the-way, and Cl
     return out.ok ? null : out.error;
   });
   assert.deepStrictEqual(got, rows.map((r) => r.want));
+});
+
+test('begin refuses a differently-cased path into Clodex data on a case-insensitive volume', (t) => {
+  const clodexHome = path.join(mkTmpRoot('clodex-seatimp-home-'), '.clodex');
+  fs.mkdirSync(path.join(clodexHome, 'projects'), { recursive: true });
+  const swapped = clodexHome.replace('/.clodex', '/.CLODEX');
+  if (!fs.existsSync(swapped)) { t.skip(`case-sensitive filesystem: ${swapped} is not ${clodexHome}`); return; }
+  const folding = mkImport({
+    refuseUnder: [clodexHome], hostLabel: 'murmurfi', caseInsensitive: true,
+  }).imp;
+  assert.strictEqual(
+    folding.begin({ name: 'case', record: record({ cwd: path.join(swapped, 'x') }) }).error,
+    `far path is inside Clodex's own data: ${path.join(swapped, 'x')}`,
+    'a case-insensitive volume reaches the same directory through a differently-cased path',
+  );
 });
 
 test('begin refuses a bad name, a codex seat, a missing sessionId and a relative cwd', () => {

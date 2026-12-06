@@ -304,7 +304,12 @@ test('saving the setting rebuilds the wire with the new runner, no restart', asy
 
 test('a stored runner on a node with remote access off is pull-only, then running once the claimer builds it', async (t) => {
   const settings = { remoteEnabled: false, remotePort: 0, peers: [], suiteRunner: { enabled: true, isolation: 'none', work: null } };
-  const { wiring, tmp } = wiringFixture(t, settings);
+  const asked = [];
+  let writable = null;
+  const { wiring, tmp } = wiringFixture(t, settings, {
+    startRunner: (opts, deps) => { asked.push(opts.work); return startSuiteRunner({ ...opts, work: writable }, deps); },
+  });
+  writable = path.join(tmp, 'runner-work');
   const state = (status) => ({
     setting: { enabled: true, isolation: 'none', work: null },
     forced: [], effective: { isolation: 'none', work: platformDefault(tmp), boxImage: null }, defaultWork: platformDefault(tmp),
@@ -312,6 +317,7 @@ test('a stored runner on a node with remote access off is pull-only, then runnin
   });
   assert.deepStrictEqual(wiring.suiteRunnerState(), state('pull-only'));
   assert.ok(wiring.getSuiteEngine(), 'the engine is built with remote access off');
+  assert.deepStrictEqual(asked, [platformDefault(tmp)], 'the runner was asked for the platform default work root');
   assert.deepStrictEqual(wiring.suiteRunnerState(), state('running'));
   wiring.shutdownRemoteServer();
   assert.strictEqual(wiring.getSuiteEngine(), null);

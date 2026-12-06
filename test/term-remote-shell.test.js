@@ -13,6 +13,7 @@ const { withUtf8Charset } = require('../env-scopes');
 const { stripAnsi } = require('../cli/src/output');
 const { reapPty } = require('./lib/pty-reap');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { bashVersion, olderThan44 } = require('./lib/shell-version');
 
 const CR = String.fromCharCode(0x0d);
 
@@ -233,15 +234,20 @@ test('a bare exit reports 130 — the status our own interrupt left behind',
     } finally { await h.dispose(); }
   });
 
+const SH_BASH = present('/bin/sh') ? bashVersion('/bin/sh') : null;
+const SH_IS = SH_BASH ? `bash ${SH_BASH.join('.')}` : 'not bash';
 const UNSUPPORTED = [
-  ['/bin/sh (bash 3.2 on macOS)', '/bin/sh', 3, /older than 4\.4/],
-  ['/bin/dash', '/bin/dash', 2, /neither bash 4\.4\+ nor zsh/],
+  ['/bin/sh (bash older than 4.4, as on macOS)', '/bin/sh', 3, /older than 4\.4/,
+    olderThan44(SH_BASH) ? false : `/bin/sh here is ${SH_IS}, not a bash older than 4.4`],
+  ['/bin/sh (a POSIX sh, as dash on Debian)', '/bin/sh', 2, /neither bash 4\.4\+ nor zsh/,
+    SH_BASH ? `/bin/sh here is ${SH_IS}, not a POSIX sh` : false],
+  ['/bin/dash', '/bin/dash', 2, /neither bash 4\.4\+ nor zsh/, false],
 ].filter(([, p]) => present(p));
 
-for (const [label, farPath, status, reasonRe] of UNSUPPORTED) {
+for (const [label, farPath, status, reasonRe, shellSkip] of UNSUPPORTED) {
   for (const [localName, localPath] of LOCAL_SHELLS.slice(0, 1)) {
     test(`${localName} → ${label}: refused by name with D;${status}, and nothing of the agent's typed`,
-      { skip: !pty ? 'node-pty unavailable' : false, timeout: 90000 }, async () => {
+      { skip: !pty ? 'node-pty unavailable' : shellSkip, timeout: 90000 }, async () => {
         const h = harness(localPath);
         try {
           const proc = await openSeat(h, 'seat');

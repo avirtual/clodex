@@ -247,10 +247,13 @@ function runWaiting(root, waitMs) {
 }
 
 test('lock: a live pid whose recorded identity is another process\'s is reclaimed at once and the run proceeds', () => {
-  const { processIdentity } = require('../headless-lock.js');
-  assert.ok(processIdentity(process.pid), 'ENTER: this process\'s identity is readable');
+  const { processIdentity, usableIdentity } = require('../headless-lock.js');
+  const own = processIdentity(process.pid);
+  assert.ok(own, 'ENTER: this process\'s identity is readable');
+  const foreign = process.platform === 'linux' ? own.replace(/:\d+$/, ':1') : 'utc:Thu Jan  1 00:00:00 1970';
+  assert.ok(foreign !== own && usableIdentity(foreign) === foreign, `ENTER: ${foreign} is a usable identity that is not this process's`);
   const { root, lockDir } = mkRoot();
-  liveLock(lockDir, 'utc:Thu Jan  1 00:00:00 1970');
+  liveLock(lockDir, foreign);
   try {
     const res = runWaiting(root, '5000');
     assert.doesNotMatch(res.stderr, /queued behind pid/);

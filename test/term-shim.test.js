@@ -601,6 +601,7 @@ const {
 } = require('../term-shim');
 const { execFileSync } = require('child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { bashVersion, olderThan44 } = require('./lib/shell-version');
 
 const { vetTermCommand } = require('../drawer-avail');
 const TK = '0123456789abcdef';
@@ -698,15 +699,17 @@ for (const [name, candidates] of SHELLS) {
   });
 }
 
+const BIN_BASH = bashVersion('/bin/bash');
 const POSIX_ANSWERS = [
-  ['dash', ['/bin/dash', '/usr/bin/dash'], '2'],
-  ['ksh', ['/bin/ksh', '/usr/bin/ksh'], '2'],
-  ['bash32', ['/bin/bash'], '3'],
+  ['dash', ['/bin/dash', '/usr/bin/dash'], '2', false],
+  ['ksh', ['/bin/ksh', '/usr/bin/ksh'], '2', false],
+  ['bash32', ['/bin/bash'], '3',
+    olderThan44(BIN_BASH) ? false : `/bin/bash here is ${BIN_BASH ? `bash ${BIN_BASH.join('.')}` : 'not bash'}, not a bash older than 4.4`],
 ];
 
-for (const [name, candidates, want] of POSIX_ANSWERS) {
+for (const [name, candidates, want, shellSkip] of POSIX_ANSWERS) {
   const bin = findShell(candidates);
-  test(`a far ${name} answers D;${want};${REMOTE_MARK_TAG} and installs no hooks`, { skip: bin ? false : `no ${name} on this machine` }, () => {
+  test(`a far ${name} answers D;${want};${REMOTE_MARK_TAG} and installs no hooks`, { skip: bin ? shellSkip : `no ${name} on this machine` }, () => {
     const out = execFileSync(bin, ['-c', KEYED], { timeout: 10000, encoding: 'utf8' });
     const marks = [...out.matchAll(/\x1b\]133;([^\x07]*)\x07/g)].map((m) => m[1]);
     assert.deepStrictEqual(marks, [
