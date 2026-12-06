@@ -289,12 +289,14 @@ function headTrunkTarget(ticket) {
 }
 
 async function mergeTargetFor(team, ticket) {
+  if (ticket && typeof ticket.staging === 'string' && ticket.staging) return ticket.staging;
   if (team && team.trunk === '@head') return headTrunkTarget(ticket);
   if (team && team.trunk) return team.trunk;
   return localTrunkName(team && team.root ? await defaultBranch(team.root) : null);
 }
 
 function mergeTargetForSync(team, ticket) {
+  if (ticket && typeof ticket.staging === 'string' && ticket.staging) return ticket.staging;
   if (team && team.trunk === '@head') return headTrunkTarget(ticket);
   if (team && team.trunk) return team.trunk;
   return localTrunkName(team && team.root ? defaultBranchSync(team.root) : null);

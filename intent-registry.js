@@ -186,9 +186,10 @@ function parseTask(cleaned) {
     const park = argToks.includes('park');
     const start = argToks.includes('start');
     const dup = argToks.includes('dup');
+    const staging = argToks.includes('staging');
     const reviewer = reviewerToken(argToks);
-    const rest = argToks.filter((t) => t !== 'park' && t !== 'start' && t !== 'dup' && !REVIEWER_TOKEN_RE.test(t));
-    return { type: 'task', sub, who: rest[0] || null, id: null, park, start, dup, reviewer, body };
+    const rest = argToks.filter((t) => t !== 'park' && t !== 'start' && t !== 'dup' && t !== 'staging' && !REVIEWER_TOKEN_RE.test(t));
+    return { type: 'task', sub, who: rest[0] || null, id: null, park, start, dup, ...(staging ? { staging: true } : {}), reviewer, body };
   }
   if (sub === 'assign') return { type: 'task', sub, id: argToks[0] || null, who: argToks[1] || null, body: '' };
   if (sub === 'list') return { type: 'task', sub, id: null, who: null, filter: argToks[0] || null, body: '' };
@@ -253,7 +254,7 @@ function parseTeamRunner(argStr, positional) {
 }
 
 function parseTeam(cleaned) {
-  const m = cleaned.match(/^\[agent:team\s+(role-add|role-set|role-rm|role-rename|watchdog|gather|set-lead|bind|unbind|roster|template-save|template-rm|prompt-save|prompt-rm|sandbox|box|trunk|test-roots|done|worktrees|hands|runner)\b([^\]]*)\]\s*(.*)/s);
+  const m = cleaned.match(/^\[agent:team\s+(role-add|role-set|role-rm|role-rename|watchdog|gather|set-lead|bind|unbind|roster|template-save|template-rm|prompt-save|prompt-rm|sandbox|box|trunk|staging|test-roots|done|worktrees|hands|runner)\b([^\]]*)\]\s*(.*)/s);
   if (!m) return null;
   const sub = m[1];
   const argStr = m[2];
@@ -273,7 +274,7 @@ function parseTeam(cleaned) {
   if (sub === 'role-rm' || sub === 'set-lead' || sub === 'unbind') return { type: 'team', sub, name: positional[0] || null, body: '' };
   if (sub === 'bind') return { type: 'team', sub, name: positional[0] || null, role: positional[1] || null, body: '' };
   if (sub === 'roster') return { type: 'team', sub, body: '' };
-  if (sub === 'trunk') return { type: 'team', sub, branch: positional[0] || null, body: '' };
+  if (sub === 'trunk' || sub === 'staging') return { type: 'team', sub, branch: positional[0] || null, body: '' };
   if (sub === 'test-roots') return { type: 'team', sub, roots: argStr.trim().split(/\s+/).filter(Boolean), body: '' };
   if (sub === 'done') return { type: 'team', sub, mode: positional[0] || null, body: '' };
   if (sub === 'worktrees') return { type: 'team', sub, value: positional[0] || null, body: '' };
