@@ -183,6 +183,63 @@ function confineOutput(want, root) {
   return { file: out };
 }
 
+const SHOT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(png|jpe?g)$/;
+
+function confineShotsDir(dir, roots) {
+  if (dir.length > OUTPUT_PATH_MAX || dir.includes('\0') || !path.isAbsolute(dir)) return { why: 'shots must be an absolute directory path' };
+  for (const root of roots) {
+    const rootReal = real(root);
+    if (!rootReal) continue;
+    const base = [root, rootReal].find((b) => b === dir || insideDir(b, dir));
+    if (!base) continue;
+    let probe = dir;
+    let st = null;
+    while (!st) {
+      try {
+        st = fs.lstatSync(probe);
+      } catch (e) {
+        if (e.code !== 'ENOENT' || probe === base) return { why: `directory ${dir} could not be checked: ${e.code || e.message}` };
+        probe = path.dirname(probe);
+      }
+    }
+    if (real(probe) !== path.join(rootReal, path.relative(base, probe))) return { why: `directory ${dir} has a symlink in its path at ${probe}` };
+    if (!st.isDirectory()) return { why: `path ${probe} is not a directory` };
+    return { dir: path.join(rootReal, path.relative(base, dir)) };
+  }
+  return { why: `directory ${dir} is outside the measured tree and the Clodex projects directory` };
+}
+
+function shotListing(dir) {
+  const seen = new Map();
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return seen; }
+  for (const name of names) {
+    if (!SHOT_NAME_RE.test(name)) continue;
+    let st;
+    try { st = fs.lstatSync(path.join(dir, name)); } catch { continue; }
+    if (st.isFile()) seen.set(name, { key: `${st.ino}:${st.size}:${st.mtimeMs}`, bytes: st.size });
+  }
+  return seen;
+}
+
+function shotSize(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function localShotsLine(before, after) {
+  let written = 0;
+  let bytes = 0;
+  for (const [name, row] of after) {
+    const was = before.get(name);
+    if (was && was.key === row.key) continue;
+    written += 1;
+    bytes += row.bytes;
+  }
+  return `shots ${written} file${written === 1 ? '' : 's'} ${shotSize(bytes)}`;
+}
+
 function outputTail(text) {
   const buf = Buffer.from(text, 'utf8');
   if (buf.length <= OUTPUT_TAIL_MAX) return buf;
@@ -641,7 +698,7 @@ function lockRefusal(lines) {
   return null;
 }
 
-module.exports = { TEST_ROOTS, OWN_SCANNERS, OWN_TREE_READERS, ownTreeReaders, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals };
+module.exports = { TEST_ROOTS, OWN_SCANNERS, OWN_TREE_READERS, ownTreeReaders, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals, SHOT_NAME_RE, localShotsLine };
 if (require.main !== module) return;
 
 const CHANNEL = typeof process.send === 'function';
@@ -664,7 +721,6 @@ if (hasShots && !hasFiles) {
   emit(`[${LEAF}] refused, nothing measured: shots needs files — name the test files that write them`, 1, 180);
 }
 const shotsDir = hasShots ? path.resolve(measure, payload.shots) : null;
-const SHOTS_LOCAL = '(shots not returned: the run was local)';
 const hasOutput = Object.prototype.hasOwnProperty.call(payload, 'output');
 if (hasOutput && (typeof payload.output !== 'string' || !payload.output || payload.output.length > OUTPUT_PATH_MAX || payload.output.includes('\0'))) {
   emit(`[${LEAF}] refused, nothing measured: output must be a file path of 1 to ${OUTPUT_PATH_MAX} characters — ${JSON.stringify(payload.output)}`.slice(0, 180), 1);
@@ -747,6 +803,9 @@ function runLocal(routeEnv, teamEnv = {}) {
   if (selected && !selected.locked) childEnv.CLODEX_TEST_SLOW_ADVISORY = '1';
   else delete childEnv.CLODEX_TEST_SLOW_ADVISORY;
   if (named) childEnv.CLODEX_SUITE_NAMED = String(named.files.length);
+  const shotsAt = shotsDir ? localShotsDir() : null;
+  if (shotsAt) childEnv.CLODEX_SUITE_SHOTS = shotsAt;
+  const shotsBefore = shotsAt ? shotListing(shotsAt) : null;
   tailLine = envDroppedLine(childEnv.CLODEX_SUITE_ENV_DROPPED);
   const res = spawnSync(process.execPath, [runner, '--reporter=dot', ...(selected ? selected.files : [])], {
     cwd: measure,
@@ -755,7 +814,21 @@ function runLocal(routeEnv, teamEnv = {}) {
     maxBuffer: 64 * 1024 * 1024,
     encoding: 'utf8',
   });
-  digest(res, Date.now() - startedAt, shotsDir ? SHOTS_LOCAL : null);
+  digest(res, Date.now() - startedAt, shotsAt ? `(${localShotsLine(shotsBefore, shotListing(shotsAt))})` : null);
+}
+
+function localShotsDir() {
+  const roots = [measure, path.join(HOME_DIR, 'projects')];
+  const first = confineShotsDir(shotsDir, roots);
+  if (first.why) emit(`[${LEAF}] refused, nothing measured: shots ${first.why}`, 1, 300);
+  try {
+    fs.mkdirSync(first.dir, { recursive: true });
+  } catch (e) {
+    emit(`[${LEAF}] refused, nothing measured: shots directory could not be made: ${e.code || e.message}`, 1, 300);
+  }
+  const checked = confineShotsDir(first.dir, roots);
+  if (checked.why) emit(`[${LEAF}] refused, nothing measured: shots ${checked.why}`, 1, 300);
+  return checked.dir;
 }
 
 function askHost() {
