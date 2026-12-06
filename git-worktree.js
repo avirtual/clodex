@@ -650,6 +650,7 @@ async function commitsOnBranch(cwd, branch, base = null) {
 const FIRST_FEW_BYTES = 8000;
 const DIFF_TEXT_CAP = 256 * 1024 * 1024;
 const RAW_DIFF_BUFFER = 256 * 1024 * 1024;
+const BINARY_OMIT_BYTES = 256 * 1024;
 const NULL_SHA_RE = /^0+$/;
 
 function parseRawDiffZ(out) {
@@ -721,7 +722,7 @@ async function changedBlobs(repo, base, head) {
     const gone = NULL_SHA_RE.test(e.dstSha || '0');
     const sha = gone ? e.srcSha : e.dstSha;
     const blob = isBlob(gone ? e.srcMode : e.dstMode, sha) ? b.blobs.get(sha) : null;
-    if (blob && blob.binary) {
+    if (blob && blob.binary && blob.size >= BINARY_OMIT_BYTES) {
       omitted.push({ status: e.status, path: gone ? e.src : e.dst, from: e.src !== e.dst ? e.src : null, bytes: blob.size, blob: sha, entry: e });
     } else {
       const sizes = [e.srcSha, e.dstSha].map((s) => (b.blobs.get(s) || { size: 0 }).size);

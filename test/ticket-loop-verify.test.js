@@ -790,28 +790,33 @@ test('the reviewer nudge @-attaches the materialized diff', async () => {
 // pinned in test/ticket-auto-merge.test.js ("the diff leaf DEFEATS an external
 // diff driver"), and `-U20` in "-U20 gives the reviewer 20 lines of context per
 // hunk". Editing that argv greps one flag and lands on one; each names the rest.
-test('a NUL-containing file is listed as not shown, never collapsed to "Binary files differ"', async () => {
+test('a 1 KB .js with a NUL in a comment stays in the diff text, never collapsed to "Binary files differ"', async () => {
   const repo = mkRepo();
-  const cur = git(repo.dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
-  git(repo.dir, ['checkout', '-q', 'tl-1']);
-  // A REAL NUL, written as an escape: a raw NUL in this source would not survive
-  // an editor, a grep, or a perl pass that treats it as a record separator — and
-  // a fixture that silently loses its NUL still passes while testing nothing.
-  const withNul = 'before\u0000after\nthe real change\n';
-  assert.ok(withNul.includes('\u0000'), 'ENTER: the fixture really contains a NUL byte');
-  fsReal.writeFileSync(pathReal.join(repo.dir, 'nul.txt'), withNul);
-  git(repo.dir, ['add', 'nul.txt']);
-  git(repo.dir, ['commit', '-q', '-m', 'nul']);
-  git(repo.dir, ['checkout', '-q', cur]);
+  const withNul = `// note \u0000 here\nconst hidden = require('child_process');\n${'x'.repeat(1000)}\n`;
+  assert.ok(withNul.includes('\u0000') && withNul.length > 1000, 'ENTER: the fixture really is a 1 KB file with a NUL byte');
+  commitFiles(repo.dir, 'tl-1', { 'nul.js': withNul });
 
   const gw = require('../git-worktree');
   const r = await gw.diffText(repo.dir, repo.baseSha, 'tl-1');
 
   assert.strictEqual(r.ok, true);
   assert.ok(!/Binary files/.test(r.text), 'the diff must not degrade to a binary stub');
-  assert.ok(!/nul\.txt/.test(r.text), 'a file binary by content is left out of the diff text');
-  const blob = git(repo.dir, ['rev-parse', 'tl-1:nul.txt']);
-  assert.deepStrictEqual(r.omitted, [{ status: 'A', path: 'nul.txt', from: null, bytes: 29, blob }],
+  assert.match(r.text, /^\+const hidden = require\('child_process'\);$/m, 'the small NUL-bearing file is in the text');
+  assert.deepStrictEqual(r.omitted, [], 'and not listed as omitted');
+});
+
+test('a 300 KiB .js padded with NULs is omitted from the text and listed', async () => {
+  const repo = mkRepo();
+  const padded = Buffer.concat([Buffer.from('const hidden = 1;\n'), Buffer.alloc(300 * 1024, 0)]);
+  commitFiles(repo.dir, 'tl-1', { 'pad.js': padded });
+
+  const gw = require('../git-worktree');
+  const r = await gw.diffText(repo.dir, repo.baseSha, 'tl-1');
+
+  assert.strictEqual(r.ok, true, `ENTER: the diff ran (${r.error})`);
+  assert.ok(!/pad\.js/.test(r.text), 'a large file binary by content is left out of the diff text');
+  const blob = git(repo.dir, ['rev-parse', 'tl-1:pad.js']);
+  assert.deepStrictEqual(r.omitted, [{ status: 'A', path: 'pad.js', from: null, bytes: padded.length, blob }],
     'and listed by path, size and blob id instead');
 });
 
@@ -886,8 +891,10 @@ test('a text diff past the old 32 MB buffer proceeds whole', async () => {
 test('verify reaches the reviewer for a branch adding a binary, listing it in the scope and not in the diff', async () => {
   const repo = mkRepo();
   const bin = Buffer.alloc(300 * 1024, 0);
-  commitFiles(repo.dir, 'tl-1', { 'img/logo.png': bin, 'work.txt': 'the work\n' });
+  const padded = Buffer.concat([Buffer.from('const hidden = 1;\n'), bin]);
+  commitFiles(repo.dir, 'tl-1', { 'img/logo.png': bin, 'pad.js': padded, 'work.txt': 'the work\n' });
   const blob = git(repo.dir, ['rev-parse', 'tl-1:img/logo.png']);
+  const jsBlob = git(repo.dir, ['rev-parse', 'tl-1:pad.js']);
   const f = mkLoop({ repo });
   f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
 
@@ -897,16 +904,18 @@ test('verify reaches the reviewer for a branch adding a binary, listing it in th
   assert.deepStrictEqual(f.esc(), [], 'no escalation');
   assert.strictEqual(f.created.length, 1, 'the reviewer was spawned');
   const prompt = f.created[0].systemPrompt;
-  assert.match(prompt, /NOT SHOWN IN THE DIFF: 1 file\(s\) binary by content/);
-  assert.ok(prompt.includes(`  A img/logo.png  ${300 * 1024} bytes  blob ${blob}`), 'listed by path, size and blob id');
+  assert.match(prompt, /NOT SHOWN IN THE DIFF: 2 file\(s\) binary by content/);
+  assert.ok(prompt.includes(`  A img/logo.png  ${300 * 1024} bytes  blob ${blob}\n`), 'listed by path, size and blob id, no marker on a .png');
+  assert.ok(prompt.includes(`  A pad.js  ${padded.length} bytes  blob ${jsBlob}  SOURCE EXTENSION, READ IT\n`),
+    'a source extension carries the marker');
   const body = fsReal.readFileSync(f.diffFile()[0], 'utf8');
   assert.match(body, /\+the work/, 'ENTER: the text change is in the diff file');
-  assert.ok(!body.includes('logo.png'), 'the binary is not in the diff file');
+  assert.ok(!body.includes('logo.png') && !body.includes('pad.js'), 'the binaries are not in the diff file');
 });
 
 test('verify reaches the reviewer for a branch whose only change is a binary', async () => {
   const repo = mkRepo();
-  commitFiles(repo.dir, 'tl-1', { 'only.bin': Buffer.from([1, 0, 2]) });
+  commitFiles(repo.dir, 'tl-1', { 'only.bin': Buffer.alloc(256 * 1024, 0) });
   const f = mkLoop({ repo });
   f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
 
@@ -914,7 +923,26 @@ test('verify reaches the reviewer for a branch whose only change is a binary', a
   await new Promise((r) => setImmediate(r));
 
   assert.deepStrictEqual(f.esc(), [], 'an empty text diff with a listed binary is not "nothing to review"');
-  assert.match(f.created[0].systemPrompt, /  A only\.bin  3 bytes  blob /);
+  assert.match(f.created[0].systemPrompt, new RegExp(`  A only\\.bin  ${256 * 1024} bytes  blob [0-9a-f]+\\n`));
+});
+
+test('verify keeps a 100 KiB binary in the diff text and still reaches the reviewer', async () => {
+  const repo = mkRepo();
+  const bin = Buffer.alloc(100 * 1024, 7);
+  bin[10] = 0;
+  commitFiles(repo.dir, 'tl-1', { 'small.bin': bin });
+  const f = mkLoop({ repo });
+  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
+
+  await f.m._runTicketLoop(f.team, 't1');
+  await new Promise((r) => setImmediate(r));
+
+  assert.deepStrictEqual(f.esc(), [], 'no escalation');
+  assert.strictEqual(f.created.length, 1, 'the reviewer was spawned');
+  assert.ok(!f.created[0].systemPrompt.includes('NOT SHOWN'), 'nothing is listed as not shown');
+  const body = fsReal.readFileSync(f.diffFile()[0], 'utf8');
+  assert.match(body, /^diff --git a\/small\.bin b\/small\.bin$/m, 'the small binary is in the diff text');
+  assert.ok(!/Binary files/.test(body), 'as text, not a binary stub');
 });
 
 test('_reviewBase: a branch that merged the trunk in is reviewed from the merge base, its own changes, every one', async () => {

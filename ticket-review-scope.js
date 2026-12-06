@@ -2,6 +2,13 @@
 
 const { defuseSenderLines } = require('./review-gate');
 
+const SOURCE_EXTENSIONS = new Set(['js', 'mjs', 'cjs', 'ts', 'json', 'md', 'html', 'css', 'sh', 'py', 'yml', 'yaml', 'txt']);
+
+function hasSourceExtension(p) {
+  const m = /\.([^./]+)$/.exec(String(p || ''));
+  return !!m && SOURCE_EXTENSIONS.has(m[1].toLowerCase());
+}
+
 // The reviewer's scope, built from the ticket record, git, and a
 // caller-resolved `taskDir`/`taskDirRule`.
 //
@@ -154,12 +161,13 @@ function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir =
     }
     const binaries = Array.isArray(omitted) ? omitted : [];
     if (binaries.length) {
-      out.push(`NOT SHOWN IN THE DIFF: ${binaries.length} file(s) binary by content (a NUL byte in the first 8000 bytes) were left out of the diff text. `
+      out.push(`NOT SHOWN IN THE DIFF: ${binaries.length} file(s) binary by content (a NUL byte in the first 8000 bytes) and at least 256 KiB were left out of the diff text. `
         + 'Each is listed with its size and blob id; `git cat-file -p <blob>` in the worktree reads it.');
       for (const f of binaries) {
         const from = f && f.from ? ` (from ${defuseSenderLines(text(f.from))})` : '';
         const gone = f && f.status === 'D' ? ' deleted, was' : '';
-        out.push(`  ${text(f && f.status) || '?'} ${defuseSenderLines(text(f && f.path))}${from}${gone}  ${Number(f && f.bytes) || 0} bytes  blob ${text(f && f.blob)}`);
+        const read = hasSourceExtension(f && f.path) || hasSourceExtension(f && f.from) ? '  SOURCE EXTENSION, READ IT' : '';
+        out.push(`  ${text(f && f.status) || '?'} ${defuseSenderLines(text(f && f.path))}${from}${gone}  ${Number(f && f.bytes) || 0} bytes  blob ${text(f && f.blob)}${read}`);
       }
       out.push('');
     }

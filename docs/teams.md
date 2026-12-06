@@ -403,9 +403,12 @@ there is one) rides its first turn as an attachment rather than as a path it
 has to spend a read on.
 The diff is `git diff --text -U20` from the review base to the branch. A file
 that is binary by content (a NUL byte in its first 8000 bytes, whatever the
-branch's `.gitattributes` say) is left out of the diff text and listed in the
-scope under `NOT SHOWN IN THE DIFF`, with its status, path, size and blob id; a
-branch whose only change is such a file still reaches review. The text diff has
+branch's `.gitattributes` say) and at least 256 KiB is left out of the diff text
+and listed in the scope under `NOT SHOWN IN THE DIFF`, with its status, path,
+size and blob id, and the line is marked `SOURCE EXTENSION, READ IT` when the
+path ends in a source or text extension (js, mjs, cjs, ts, json, md, html, css,
+sh, py, yml, yaml, txt); a smaller binary stays in the text. A branch whose
+only change is such a file still reaches review. The text diff has
 no fixed buffer: a diff over 256 MB fails `verify: diff` naming its size and the
 largest changed text files. The review base is the recorded base, unless the
 branch has merged the trunk in: then it is the merge base with the trunk (when

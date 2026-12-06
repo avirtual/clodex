@@ -562,12 +562,27 @@ test('files left out of the diff are listed under a NOT SHOWN heading with size 
       { status: 'D', path: 'gone.bin', from: null, bytes: 9, blob: 'b3b3' },
     ],
   });
-  assert.match(s, /NOT SHOWN IN THE DIFF: 3 file\(s\) binary by content \(a NUL byte in the first 8000 bytes\) were left out of the diff text\./);
+  assert.match(s, /NOT SHOWN IN THE DIFF: 3 file\(s\) binary by content \(a NUL byte in the first 8000 bytes\) and at least 256 KiB were left out of the diff text\./);
   assert.ok(s.includes('\n  A assets/big.bin  26214400 bytes  blob b1b1\n'));
   assert.ok(s.includes('\n  R new.bin (from old.bin)  7 bytes  blob b2b2\n'));
   assert.ok(s.includes('\n  D gone.bin deleted, was  9 bytes  blob b3b3\n'));
   assert.ok(!buildReviewScope({ ticket: ticket(), diffPath: '/tmp/d.diff' }).includes('NOT SHOWN'),
     'no heading when nothing was left out');
+});
+
+test('an omitted file with a source extension is marked for reading', () => {
+  const s = buildReviewScope({
+    ticket: ticket(),
+    diffPath: '/tmp/d.diff',
+    omitted: [
+      { status: 'A', path: 'lib/pad.js', from: null, bytes: 307200, blob: 'c1c1' },
+      { status: 'R', path: 'blob.dat', from: 'was.MD', bytes: 307200, blob: 'c2c2' },
+      { status: 'A', path: 'img/logo.png', from: null, bytes: 307200, blob: 'c3c3' },
+    ],
+  });
+  assert.ok(s.includes('\n  A lib/pad.js  307200 bytes  blob c1c1  SOURCE EXTENSION, READ IT\n'));
+  assert.ok(s.includes('\n  R blob.dat (from was.MD)  307200 bytes  blob c2c2  SOURCE EXTENSION, READ IT\n'));
+  assert.ok(s.includes('\n  A img/logo.png  307200 bytes  blob c3c3\n'), 'no marker on a .png');
 });
 
 test('a review base past the recorded base is named as the merge base with the trunk', () => {

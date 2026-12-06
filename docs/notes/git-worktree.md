@@ -31,7 +31,8 @@ bytes, `FIRST_FEW_BYTES`), never by attributes: a branch's `.gitattributes` must
 be able to drop a file out of the review text. Such files go to `omitted` and out
 of the text via `:(exclude,literal)` pathspecs; `--text` stays for the rest, so an
 attribute-marked text file still shows hunks. A file is omitted when its post-image
-(or, for a deletion, its pre-image) is binary.
+(or, for a deletion, its pre-image) is binary and at least `BINARY_OMIT_BYTES` (256 KiB):
+a smaller one stays in the text, so one NUL byte cannot drop a source file out of it.
 
 The text diff streams through `gitToSink`; `maxBuffer` is only the cap on what one
 review diff may be (`DIFF_TEXT_CAP`, 256 MB, under V8's string limit). Over it the
