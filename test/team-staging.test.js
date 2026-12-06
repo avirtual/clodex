@@ -187,6 +187,8 @@ test('[agent:team staging]: bare, set, and each refusal with its literal message
   assert.deepStrictEqual(await f.teamVerb('[agent:team staging]'), ['[agent:team] staging of team is "stage-1" — [agent:task add <role> staging] cuts a ticket from it and merges it back there']);
   assert.deepStrictEqual(await f.teamVerb('[agent:team trunk stage-1]'), ['[agent:team] error: "stage-1" is the staging branch of team — the trunk cannot be the staging branch; clear it with [agent:team staging off] first']);
   assert.strictEqual(f.team.trunk, null, 'the refused trunk was not written');
+  assert.deepStrictEqual(await f.teamVerb('[agent:team trunk @head]'), ['[agent:team] error: team has the staging branch "stage-1" — an @head trunk cannot sit beside a staging branch; clear it with [agent:team staging off] first']);
+  assert.strictEqual(f.team.trunk, null, 'the refused @head was not written');
 
   const h = mkFixture({ trunk: '@head' });
   assert.deepStrictEqual(await h.teamVerb('[agent:team staging stage-1]'), ['[agent:team] error: the trunk of team is @head — a staging branch needs a fixed trunk; set one with [agent:team trunk <branch>] first']);
@@ -198,6 +200,9 @@ test('[agent:team staging off] is refused while an open ticket is stamped for st
   f.add('park staging', 'staged work');
   f.add('park', 'trunk work');
   assert.strictEqual(f.one('t1').staging, 'stage-1', 'ENTER: t1 is stamped');
+  const shared = f.tstore.load(f.root);
+  shared.push({ ...shared[0], id: 't9', team: 'other', title: 'another team on this root' });
+  f.tstore.save(f.root, shared);
   assert.deepStrictEqual(await f.teamVerb('[agent:team staging off]'), ['[agent:team] error: staging of team cannot be cleared while open tickets are stamped for it: t1 — close or cancel them first']);
   assert.strictEqual(f.team.staging, 'stage-1');
   const rows = f.tstore.load(f.root);

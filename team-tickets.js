@@ -2212,7 +2212,7 @@ function createTicketMethods(deps, shared) {
           return;
         }
         if (cur.branch !== target) {
-          fail('on-master', `the root checkout is on "${cur.branch}", not the team's trunk ${target} — merging here would land ${branch} on the wrong branch`,
+          fail('on-master', `the root checkout is on "${cur.branch}", not ${ticket.staging ? `the staging branch ${target} this ticket was filed for` : `the team's trunk ${target}`} — merging here would land ${branch} on the wrong branch`,
             `nothing was merged; check out ${target} in ${team.root} and merge ${branch} by hand`);
           return;
         }
@@ -3147,6 +3147,10 @@ function createTicketMethods(deps, shared) {
         return;
       }
       if (intent.branch === TRUNK_HEAD) {
+        if (team.staging) {
+          reply(`error: ${team.name} has the staging branch "${team.staging}" — an @head trunk cannot sit beside a staging branch; clear it with [agent:team staging off] first`);
+          return;
+        }
         setTeamTrunk(team.name, TRUNK_HEAD);
         reply(`trunk of ${team.name} set to @head — each ticket merges into the branch the root was on when it started`);
         return;
@@ -3174,7 +3178,7 @@ function createTicketMethods(deps, shared) {
         return;
       }
       if (intent.branch === 'off') {
-        const held = ticketsStore.load(team.root).filter((t) => t.state === 'open' && t.staging).map((t) => t.id);
+        const held = ticketsStore.load(team.root).filter((t) => t.state === 'open' && t.staging && (!t.team || t.team === team.name)).map((t) => t.id);
         if (held.length) {
           reply(`error: staging of ${team.name} cannot be cleared while open tickets are stamped for it: ${held.join(', ')} — close or cancel them first`);
           return;

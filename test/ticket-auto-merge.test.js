@@ -4609,6 +4609,22 @@ test('staging: a ticket stamped for stage-1 merges into stage-1, master does not
   assert.match(notes[0].body, /^\[ticket t1 MERGED\] tl-1 → stage-1 as /);
 });
 
+test('staging: a stage-1 ticket refuses on-master while the root is on master, naming the staging branch', async () => {
+  const repo = mkRepo();
+  git(repo.dir, ['branch', 'stage-1']);
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkMerge({ repo, ticketOver: { staging: 'stage-1' } });
+  f.team.trunk = 'master';
+
+  await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
+
+  const esc = f.esc();
+  assert.strictEqual(esc.length, 1);
+  assert.match(esc[0].body, /on "master", not the staging branch stage-1 this ticket was filed for — merging here/);
+  assert.strictEqual(git(repo.dir, ['rev-parse', 'stage-1']), repo.baseSha, 'stage-1 did not move');
+  assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
+});
+
 test('trunk @head: a ticket with no recorded base branch refuses, naming the cause', async () => {
   const repo = mkRepo();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');

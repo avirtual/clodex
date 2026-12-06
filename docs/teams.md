@@ -507,7 +507,11 @@ the root has since moved to another branch.
 with `[agent:team staging <branch>]` (lead only; stored as `staging` in
 `team.json`). The branch must exist in the root repo and can never be the
 team's effective trunk; it is refused while the trunk is `@head`, and
-`[agent:team trunk <branch>]` refuses the staging branch in turn. Bare
+`[agent:team trunk <branch>]` refuses the staging branch in turn, and
+`[agent:team trunk @head]` is refused while a staging branch is set. Set the
+trunk explicitly beside a staging branch: a derived trunk can fall back to
+whatever the root has checked out, which is the staging branch while a staging
+ticket merges. Bare
 `[agent:team staging]` shows it; `[agent:team staging off]` clears it, refused
 while an open ticket is stamped for it. `[agent:task add <role> staging]` (a
 position-free modifier like `park`; refused with no staging branch set or on a
