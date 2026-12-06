@@ -7276,7 +7276,7 @@ const BOX_FALLBACKS = [
   ['runner killed', 'run budget', 'run-budget', 'budget', 'timeout', 'the suite did not finish within 1260000ms (killed); last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests'],
   ['refused', 'outcome unknown', 'outcome-unknown', 'unknown', 'unknown', 'runner refused the job: nope'],
   ['cancelled', 'outcome unknown', 'outcome-unknown', 'unknown', 'unknown', 'cancelled on runner; last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests'],
-  ['no totals', 'no totals', 'no-totals', 'deterministic', 'no-summary', 'no "TOTALS: <n> pass, <n> fail, <n> tests" line (exit 0); last: partial'],
+  ['no totals', 'no totals', 'no-totals', 'deterministic', 'no-summary', null],
   ['tree mismatch', 'tree mismatch', 'tree-mismatch', 'deterministic', 'unknown', 'runner answered for tree cccccccc, not aaaaaaaa'],
   ['definition mismatch', 'definition mismatch', 'definition-mismatch', 'deterministic', 'unknown', 'box mismatch: asked box 2d7c08e27395, runner ran image eeeeeeeeeeee; last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests'],
   ['runner restart', 'runner restart', 'runner-restart', 'transient', 'unknown', 'runner restarted'],
