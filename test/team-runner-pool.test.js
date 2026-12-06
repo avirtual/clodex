@@ -2151,3 +2151,93 @@ test('t2621: an arch refusal repicks to a different runner, which accepts', asyn
   const out = await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', budgetMs: 60000, arch: 'arm64', repick: async () => ({ peer: 'p2', wire: 'push', name: 'runner-2' }) });
   assert.deepStrictEqual([out.unknown, out.record.where, a.bodies.length, b.bodies.map((x) => x.arch)], [null, 'runner-2', 1, ['arm64']]);
 });
+
+function stamped(env, code = 0) {
+  const conn = {
+    suiteAsk: async (method, p) => {
+      if (p.startsWith('/api/suite/info')) return { status: 200, body: { ok: true, limits: {}, env: { envKey: 'k' } } };
+      if (method === 'POST') return { status: 200, body: { ok: true, state: 'queued' } };
+      if (method === 'DELETE') return { status: 200, body: { ok: true } };
+      if (p.includes('/output?')) {
+        const text = p.includes('stream=stdout') ? (code ? RED : GREEN) : '';
+        return { status: 200, body: { ok: true, text, offset: 0, total: Buffer.byteLength(text) } };
+      }
+      const id = decodeURIComponent(/ids=([^&]+)/.exec(p)[1]);
+      return { status: 200, body: { ok: true, jobs: [{ id, state: 'done', treeHash: TREE, env, exit: { code, signal: null }, reason: null, queueMs: 1, setupMs: 1, runMs: 1, out: {} }] } };
+    },
+  };
+  return clientOver({ p1: conn });
+}
+const RUN_OPTS = { peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', team: 'tm', ticket: 't1', budgetMs: 60000 };
+const ARCH_UNDECIDED = { fallback: 'no runner of the required architecture', fallbackCode: 'arch-mismatch', fallbackClass: 'deterministic' };
+
+const STAMP_ROWS = [
+  ['a pass stamped arm64 with amd64 required', { arch: 'arm64' }, 0, 'amd64', 'arch mismatch: asked amd64, runner ran arm64', 'unknown', GREEN],
+  ['a fail stamped arm64 with amd64 required', { arch: 'arm64' }, 1, 'amd64', 'arch mismatch: asked amd64, runner ran arm64', 'unknown', RED],
+  ['an unstamped pass with amd64 required', null, 0, 'amd64', 'arch mismatch: asked amd64, runner ran unstamped', 'unknown', GREEN],
+  ['a pass stamped x64 with amd64 required', { arch: 'x64' }, 0, 'amd64', null, 'pass', GREEN],
+  ['a fail stamped x64 with amd64 required', { arch: 'x64' }, 1, 'amd64', null, 'fail', RED],
+  ['a pass stamped arm64 with no requirement', { arch: 'arm64' }, 0, undefined, null, 'pass', GREEN],
+  ['a fail stamped x64 with no requirement', { arch: 'x64' }, 1, undefined, null, 'fail', RED],
+];
+
+for (const [label, env, code, arch, unknown, outcome, stdout] of STAMP_ROWS) {
+  test(`t2622: ${label} is ${outcome === 'unknown' ? 'undecided arch-mismatch with its output attached' : `a ${outcome}, as on master`}`, async () => {
+    const { client } = stamped(env, code);
+    const out = await client.run({ ...RUN_OPTS, ...(arch ? { arch } : {}) });
+    assert.deepStrictEqual([out.unknown, out.record.outcome, out.record.reason, out.res.stdout, out.res.status], [unknown, outcome, unknown, stdout, code]);
+    if (unknown) assert.deepStrictEqual(boxVerdict(out, null), ARCH_UNDECIDED);
+  });
+}
+
+test('t2622: with no requirement a pool of mixed stamps decides each run as it did before the check', async () => {
+  const outs = [];
+  for (const env of [{ arch: 'arm64' }, { arch: 'x64' }, null]) outs.push(await stamped(env, 0).client.run(RUN_OPTS));
+  assert.deepStrictEqual(outs.map((o) => [o.unknown, o.record.outcome, o.record.pass, o.record.fail, o.record.tests]), [
+    [null, 'pass', 5, 0, 5], [null, 'pass', 5, 0, 5], [null, 'pass', 5, 0, 5],
+  ]);
+});
+
+test('t2622: a shadow result stamped arm64 with amd64 required is a skipped arch-mismatch row, tallied as neither agree nor disagree', async () => {
+  const f = stamped({ arch: 'arm64', envKey: 'k-arm' }, 0);
+  const h = await f.client.shadow({ ...RUN_OPTS, arch: 'amd64' });
+  h.local({ outcome: 'pass', pass: 5, fail: 0, tests: 5, failing: [], slow: [], durationMs: 1 });
+  for (let i = 0; i < 50 && !f.records().length; i += 1) await new Promise((r) => setImmediate(r));
+  const rows = f.records();
+  assert.deepStrictEqual(rows.map((r) => [r.skipped, r.agree, r.outcomeAgree, r.countsAgree, r.failingAgree, r.names, r.remote.outcome, r.remote.reason]), [
+    ['arch-mismatch', null, null, null, null, undefined, 'unknown', 'arch mismatch: asked amd64, runner ran arm64'],
+  ]);
+  const t = f.client.tally({ team: 'tm', envKey: 'k-arm' });
+  assert.deepStrictEqual([t.envKey, t.agree, t.disagree, t.skipped], ['k-arm', 0, 0, 0]);
+});
+
+for (const [hostArch, fallback, pool, want] of [
+  ['x64', null, false, 'home is amd64: can decide'],
+  ['arm64', null, false, 'home is arm64: cannot decide, an undecided run is held'],
+  ['arm64', null, true, 'home is arm64: cannot decide, an undecided run is held'],
+  ['x64', null, true, 'home is amd64: can decide'],
+  ['arm64', 'hold', false, null],
+]) {
+  test(`t2622: bare [agent:team runner] on ${pool ? 'a pool' : 'one runner'} with amd64 required, fallback ${fallback || 'home'} and home ${hostArch} ${want ? `says "${want}"` : 'says nothing of home'}`, async () => {
+    const f = mkFixture({
+      manifestExtra: { testRunner: { peer: 'runner-1', hands: 'full', gate: 'on', arch: 'amd64', ...(fallback ? { fallback } : {}), ...(pool ? { pool: [{ peer: 'runner-2' }] } : {}) } },
+      peers: [R1, R2], client: { reachable: async () => INFO(0, 1, []) }, extraDeps: { hostArch },
+    });
+    const lines = (await f.verb('[agent:team runner]'))[0].split('\n');
+    assert.match(lines[0], /arch amd64/, 'ENTER: the bare status of an amd64 team');
+    assert.deepStrictEqual(lines.filter((l) => l.startsWith('home is ')), want ? [want] : []);
+  });
+}
+
+test('t2622: with amd64 required and no suite client, neither the gate run nor the shadow run picks or sends anything', async () => {
+  const f = mkFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'all', gate: 'on', box: true, arch: 'amd64' } }, peers: [R1], client: null });
+  const team = f.tm.loadManifest('team');
+  require('../team-box').writeBox(team.dir, BOX_TEXT);
+  const asked = [];
+  f.m._pickPool = async () => { asked.push('pick'); return null; };
+  f.m._runnerPeerStatus = () => { asked.push('peer'); return { id: 'p1' }; };
+  const got = await f.m._boxDecide(team, { id: 't1' }, '/w', {});
+  assert.deepStrictEqual([got.decided, got.fallbackCode, got.why], [false, 'runner-unreachable', 'no suite client on this node']);
+  assert.strictEqual(await f.m._shadowSubmit(team, { id: 't1' }, '/w', {}), null);
+  assert.deepStrictEqual(asked, []);
+});

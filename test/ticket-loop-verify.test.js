@@ -7753,8 +7753,8 @@ const HOME_RUN = (over = {}) => ({
 });
 const maskAt = (run) => (run ? { ...run, at: typeof run.at } : run);
 
-function provenanceLoop({ testRunner = null, box = false, suite = 'green' } = {}) {
-  const b = boxLoop(null, { suite });
+function provenanceLoop({ testRunner = null, box = false, suite = 'green', extraDeps = {} } = {}) {
+  const b = boxLoop(null, { suite, extraDeps });
   const remote = boxRemote('green', b.events);
   b.holder.client = remote.client;
   b.f.team.testRunner = testRunner;
@@ -7921,8 +7921,8 @@ test('t2380: a box run that completes red under fallback:hold is rejected as tod
   assert.deepStrictEqual(heldNotes(p.b.f), []);
 });
 
-function heldLoop() {
-  const p = provenanceLoop({ testRunner: GATE_HOLD, box: true });
+function heldLoop({ testRunner = GATE_HOLD, extraDeps = {} } = {}) {
+  const p = provenanceLoop({ testRunner, box: true, extraDeps });
   p.b.f.m._boxDecide = undecided('runner-unreachable', 'gone');
   const loops = [];
   const loop = p.b.f.m._runTicketLoop;
@@ -8035,8 +8035,8 @@ const T0 = 1_000_000;
 const retryAt = (attempts, nextAt, lastEndedAt, inFlight = false, since = T0) => ({ attempts, nextAt, lastEndedAt, inFlight, since });
 const TRANSIENT_HOLD = { step: 'verify: box', at: 1, evidence: 'runner unreachable: gone', recovery: 'box', code: 'runner-unreachable', class: 'transient' };
 
-function retryLoop() {
-  const h = heldLoop();
+function retryLoop(opts) {
+  const h = heldLoop(opts);
   const f = h.p.b.f;
   const clock = { now: T0 };
   f.m._boxRetryNow = () => clock.now;
@@ -9388,4 +9388,68 @@ test('t2596: a seat refused under the hold is told once, from reboot, when the h
   h.f.m._sweepTickets();
   await h.settle();
   assert.deepStrictEqual(h.f.gated.filter((g) => g.sender === 'reboot'), [{ target: 'team-hand', sender: 'reboot', body: suiteHoldNoticeText('dropped') }]);
+});
+
+const GATE_AMD = { ...GATE_ON, arch: 'amd64' };
+const ARCH_WHY = 'arch mismatch: asked amd64, runner ran arm64';
+
+for (const [hostArch, held] of [['arm64', true], ['x64', false], ['x86_64', false]]) {
+  test(`t2622: a box stamped arm64 under fallback:home with amd64 required and home ${hostArch} ${held ? 'holds once and runs no home suite' : 'runs the home suite once'}`, async () => {
+    const p = provenanceLoop({ testRunner: GATE_AMD, box: true, extraDeps: { hostArch } });
+    p.b.f.m._pickPool = async () => null;
+    p.seed();
+    await p.loop();
+    const t = p.b.f.one();
+    assert.deepStrictEqual(p.b.events.filter((e) => e === 'post' || e === 'spawn'), held ? ['post'] : ['post', 'spawn']);
+    if (!held) {
+      assert.deepStrictEqual([t.suiteProvenance.verify.decidedBy, t.suiteProvenance.verify.fallbackCode, t.verifyHold], ['home', 'arch-mismatch', undefined]);
+      assert.deepStrictEqual(heldNotes(p.b.f), []);
+      return;
+    }
+    assert.strictEqual(p.b.f.created.length, 0, 'no reviewer');
+    assert.deepStrictEqual({ ...t.verifyHold, at: typeof t.verifyHold.at }, {
+      step: 'verify: box', at: 'number', evidence: `no runner of the required architecture: ${ARCH_WHY}`, recovery: 'box', code: 'arch-mismatch', class: 'deterministic',
+    });
+    assert.strictEqual(t.boxRetry, undefined, 'one hold, no retry');
+    assert.deepStrictEqual(heldNotes(p.b.f), [
+      `[ticket t1 HELD] the box did not decide (no runner of the required architecture): ${ARCH_WHY}. Not run on the home suite (the home machine is arm64, the team requires amd64).\n`
+      + 'This will not clear by itself: fix the cause (no runner of the required architecture), then [agent:task verify t1].',
+    ]);
+    assert.deepStrictEqual(p.b.f.logs.filter((l) => l.level === 'warn' && /box run did not decide/.test(l.msg)).map((l) => l.msg), [
+      `ticket t1: verify box run did not decide (no runner of the required architecture) — ${ARCH_WHY}; the ticket is held (the home machine is arm64, the team requires amd64)`,
+    ]);
+  });
+}
+
+test('t2622: a box stamped arm64 with arm64 required decides as on master, with no home run', async () => {
+  const p = provenanceLoop({ testRunner: { ...GATE_ON, arch: 'arm64' }, box: true, extraDeps: { hostArch: 'x64' } });
+  p.b.f.m._pickPool = async () => null;
+  p.seed();
+  await p.loop();
+  assert.deepStrictEqual(p.b.events, ['post']);
+  assert.deepStrictEqual([p.b.f.one().suiteProvenance.verify.decidedBy, p.b.f.one().suiteProvenance.verify.outcome], ['box', 'pass']);
+});
+
+test('t2622: _runTicketSuite on home arm64 with amd64 required holds with the home reason in its error, and a post-merge run still runs here', async () => {
+  const b = boxLoop(null, { extraDeps: { hostArch: 'arm64' } });
+  b.f.m._boxDecide = undecided('arch-mismatch', ARCH_WHY);
+  const out = await b.run(GATE_AMD, null);
+  assert.deepStrictEqual([out.held, out.decidedBy, out.holdWhy, out.error, b.events], [
+    true, null, 'the home machine is arm64, the team requires amd64',
+    `no box result (no runner of the required architecture): ${ARCH_WHY}; not run on the home suite (the home machine is arm64, the team requires amd64)`, [],
+  ]);
+  b.events.length = 0;
+  b.f.team.testRunner = GATE_AMD;
+  const merged = await b.f.m._runTicketSuite(b.f.team, b.f.one(), null, { merge: true });
+  assert.deepStrictEqual([merged.held, merged.decidedBy, b.events], [undefined, 'home', ['spawn']]);
+});
+
+test('t2622: a transient hold on home arm64 with amd64 required is retried by the sweep, as under fallback:hold', async () => {
+  const r = retryLoop({ testRunner: GATE_AMD, extraDeps: { hostArch: 'arm64' } });
+  r.reach.r = { ok: true, info: { box: { state: 'ready', env: { arch: 'x64', box: { definitionHash: BOX_HASH } } }, shares: [] } };
+  await r.hold();
+  assert.deepStrictEqual(r.f.one().boxRetry, retryAt(0, 1_060_000, 1_000_000), 'ENTER: held and scheduled');
+  r.clock.now = 1_060_000;
+  assert.strictEqual(await r.sweep(), 't1');
+  assert.strictEqual(r.loops.length, 2);
 });
