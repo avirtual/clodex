@@ -9391,7 +9391,7 @@ test('t2596: a seat refused under the hold is told once, from reboot, when the h
 });
 
 const GATE_AMD = { ...GATE_ON, arch: 'amd64' };
-const ARCH_WHY = 'arch mismatch: asked amd64, runner ran arm64';
+const ARCH_WHY = 'arch mismatch: asked amd64, runner ran arm64; last output: TOTALS: 5 pass, 0 fail, 5 tests';
 
 for (const [hostArch, held] of [['arm64', true], ['x64', false], ['x86_64', false]]) {
   test(`t2622: a box stamped arm64 under fallback:home with amd64 required and home ${hostArch} ${held ? 'holds once and runs no home suite' : 'runs the home suite once'}`, async () => {

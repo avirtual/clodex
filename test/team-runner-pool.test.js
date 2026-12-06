@@ -2185,7 +2185,8 @@ for (const [label, env, code, arch, unknown, outcome, stdout] of STAMP_ROWS) {
   test(`t2622: ${label} is ${outcome === 'unknown' ? 'undecided arch-mismatch with its output attached' : `a ${outcome}, as on master`}`, async () => {
     const { client } = stamped(env, code);
     const out = await client.run({ ...RUN_OPTS, ...(arch ? { arch } : {}) });
-    assert.deepStrictEqual([out.unknown, out.record.outcome, out.record.reason, out.res.stdout, out.res.status], [unknown, outcome, unknown, stdout, code]);
+    const said = unknown && `${unknown}; last output: ${stdout.trim()}`;
+    assert.deepStrictEqual([out.unknown, out.record.outcome, out.record.reason, out.res.stdout, out.res.status], [said, outcome, said, stdout, code]);
     if (unknown) assert.deepStrictEqual(boxVerdict(out, null), ARCH_UNDECIDED);
   });
 }
@@ -2205,7 +2206,7 @@ test('t2622: a shadow result stamped arm64 with amd64 required is a skipped arch
   for (let i = 0; i < 50 && !f.records().length; i += 1) await new Promise((r) => setImmediate(r));
   const rows = f.records();
   assert.deepStrictEqual(rows.map((r) => [r.skipped, r.agree, r.outcomeAgree, r.countsAgree, r.failingAgree, r.names, r.remote.outcome, r.remote.reason]), [
-    ['arch-mismatch', null, null, null, null, undefined, 'unknown', 'arch mismatch: asked amd64, runner ran arm64'],
+    ['arch-mismatch', null, null, null, null, undefined, 'unknown', 'arch mismatch: asked amd64, runner ran arm64; last output: TOTALS: 5 pass, 0 fail, 5 tests'],
   ]);
   const t = f.client.tally({ team: 'tm', envKey: 'k-arm' });
   assert.deepStrictEqual([t.envKey, t.agree, t.disagree, t.skipped], ['k-arm', 0, 0, 0]);
