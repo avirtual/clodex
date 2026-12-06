@@ -118,3 +118,12 @@ real defect the hand must clear.
 Ownership is read out of GIT (`diffNames` + `fileAt` against the branch), not off
 the worktree: the merge arm asks after the branch has landed, and a torn-down
 tree would answer "nothing owned" for a branch that owns everything.
+
+## _reviewBase
+
+The merge base is used only when `git merge-base --all` names exactly one: with a
+criss-cross history the merge runs on a virtual base, and a diff from either single
+base can miss a change the merge brings in, so the recorded base stands.
+The recorded base was the review range only because it was the one base the loop
+had when the range was built (t309); a branch that merged the trunk in was then
+reviewed for the trunk's work too.

@@ -17,6 +17,7 @@ blocks a release.
 - The shadow comparison no longer counts a run as a disagreement, or lists a test as failing on one side only, when both sides failed the same tests and only the wording of a failure line differed.
 - `clodex-run-tests` with `shots` now works on a local run: the tests are given the directory and write into it, and the reply counts what they wrote; before, a local run did not tell the tests where to write and reported that no shots were returned.
 - A local suite run stopped by a signal, or stopped by the ticket loop because its ticket moved on, now gets an end record saying so; before, its start record was left open.
+- Ticket review: a branch with large binary files no longer fails verify with "maxBuffer length exceeded"; files that are binary by content are listed to the reviewer (path, size, blob id) instead of dumped into the diff, and a branch that merged the trunk in is reviewed for its own changes only.
 
 ## 5.235.0 — 2026-12-06
 
