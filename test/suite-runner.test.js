@@ -2897,3 +2897,35 @@ test('t2602: the job view carries how long the job sat in awaiting-pack, null un
   const done = await waitState(f.runner, 'packwait', 'done');
   assert.strictEqual(done.packWaitMs, 4500);
 });
+
+const ledgerRows = (f) => {
+  const file = path.join(f.root, 'suite-runner', 'ledger.jsonl');
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).length : 0;
+};
+
+for (const [arch, ok] of [['amd64', true], ['x64', true], ['x86_64', true], ['arm64', true], ['aarch64', true], ['mips', false], ['', false], [7, false]]) {
+  test(`t2621: submit ${ok ? 'accepts' : 'refuses 400 bad arch for'} arch ${JSON.stringify(arch)}`, async (t) => {
+    const f = await fixture(t);
+    const got = await f.runner.submit(f.body('a1', 'hand', { arch }));
+    if (ok) assert.notStrictEqual(got.error, 'bad arch');
+    else assert.deepStrictEqual(got, { ok: false, status: 400, error: 'bad arch' });
+  });
+}
+
+test('t2621: a runner on linux/amd64 refuses a job that requires arm64 409 arch-mismatch, before any job, slot or ledger row; amd64 runs and leaves one row', async (t) => {
+  const f = await fixture(t);
+  assert.deepStrictEqual(await f.runner.submit(f.body('wrong', 'hand', { arch: 'aarch64' })), {
+    ok: false, status: 409, error: 'this runner runs linux/amd64, the job requires arm64', code: 'arch-mismatch',
+  });
+  assert.deepStrictEqual([(await f.runner.poll(['wrong'])).jobs[0].state, f.calls.length, ledgerRows(f)], ['gone', 0, 0]);
+  assert.strictEqual((await f.upload(f.body('right', 'hand', { arch: 'x86_64' }))).ok, true);
+  assert.strictEqual((await waitState(f.runner, 'right', 'done')).reason, null);
+  assert.deepStrictEqual([f.calls.length, ledgerRows(f)], [1, 1]);
+});
+
+test('t2621: a job with no arch field is accepted on any runner, as before', async (t) => {
+  const f = await fixture(t, { runnerOver: { arch: 'arm64', platform: 'darwin' } });
+  const got = await f.runner.submit(f.body('plain'));
+  assert.deepStrictEqual([got.ok, got.id, got.state], [true, 'plain', 'awaiting-pack']);
+  assert.strictEqual((await f.runner.submit(f.body('needs', 'hand', { arch: 'amd64' }))).error, 'this runner runs darwin/arm64, the job requires amd64');
+});

@@ -633,3 +633,43 @@ test('t2449: a build failing for a hash drops its cached box state: the next nam
   await f.runner.info(want, { origin: 'peer-a' });
   assert.strictEqual(namedLists(f), before + 1);
 });
+
+const ledgerRows = (f) => {
+  const file = statePaths(f.root).ledger;
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).length : 0;
+};
+
+test('t2621: an arm64 daemon refuses a buildable box job that requires amd64 409 arch-mismatch with no build and no ledger row; arm64 builds', async (t) => {
+  const f = await fixture(t);
+  assert.deepStrictEqual(await f.runner.submit(f.body('wrong', { ...BUILD(), arch: 'x64' })), {
+    ok: false, status: 409, error: 'this runner runs linux/arm64, the job requires amd64', code: 'arch-mismatch',
+  });
+  assert.deepStrictEqual([(await f.runner.poll(['wrong'])).jobs[0].state, f.builds().length, ledgerRows(f)], ['gone', 0, 0]);
+  const started = heldBuild(f);
+  assert.strictEqual((await f.upload(f.body('right', { ...BUILD(), arch: 'arm64' }))).ok, true);
+  f.succeed(await started);
+  assert.strictEqual((await waitState(f.runner, 'right', 'done')).reason, null);
+  assert.deepStrictEqual([f.builds().length, ledgerRows(f)], [1, 1]);
+});
+
+test('t2621: a ready amd64 box refuses a job that requires arm64 and runs one that requires amd64', async (t) => {
+  const f = await fixture(t, { boxOver: { docker: imagesDocker([{ id: IMG_BUILT, arch: 'amd64', labels: [`clodex.box=${HASH}`] }], { info: '29.9.2 linux x86_64 8\n' }) } });
+  assert.deepStrictEqual(await f.runner.submit(f.body('wrong', { ...BUILD(), arch: 'arm64' })), {
+    ok: false, status: 409, error: 'this runner runs linux/amd64, the job requires arm64', code: 'arch-mismatch',
+  });
+  assert.strictEqual(ledgerRows(f), 0);
+  assert.strictEqual((await f.upload(f.body('right', { ...BUILD(), arch: 'amd64' }))).ok, true);
+  assert.strictEqual((await waitState(f.runner, 'right', 'done')).reason, null);
+  assert.deepStrictEqual([f.builds().length, ledgerRows(f)], [0, 1]);
+});
+
+test('t2621: a daemon that cannot be read refuses a job with a requirement as unknown; without one it answers 503 as before', async (t) => {
+  const down = { ok: false, code: 1, stdout: '', stderr: 'Cannot connect to the Docker daemon' };
+  const f = await fixture(t, { boxOver: { docker: imagesDocker([], { fail: { info: down } }) } });
+  assert.deepStrictEqual(await f.runner.submit(f.body('wrong', { ...BUILD(), arch: 'arm64' })), {
+    ok: false, status: 409, error: 'this runner\'s architecture is unknown, the job requires arm64', code: 'arch-mismatch',
+  });
+  const plain = await f.runner.submit(f.body('plain', BUILD()));
+  assert.deepStrictEqual([plain.status, plain.code], [503, 'box-unavailable']);
+  assert.deepStrictEqual([f.builds().length, ledgerRows(f)], [0, 0]);
+});
