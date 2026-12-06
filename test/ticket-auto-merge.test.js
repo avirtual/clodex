@@ -4205,7 +4205,7 @@ test('no code path in the merge can push, and none stages with -A', () => {
   }
   assert.match(gw, /\['add', 'CHANGELOG\.md'\]/,
     'ENTER: the one permitted add is really present, or the loop above vacuously passes over a module that stages nothing');
-  assert.ok(!/'-A'|'--all'/.test(gw.split("['merge-base', '--all',").join('')), 'git-worktree.js must never stage with -A');
+  assert.ok(!/'-A'|'--all'/.test(gw), 'git-worktree.js must never stage with -A');
 });
 
 test('nothing awaits between the pre-merge state check and the merge itself', () => {

@@ -540,7 +540,6 @@ const GIT_SPAWN_RE = /\b(?:execFile|execFileSync|spawn|spawnSync|run)\(\s*'git',
 const UNWRAPPED_ALLOWED = [
   "engine.js:execFile('git', argv",
   "git-worktree.js:execFile('git', argv",
-  "git-worktree.js:spawn('git', argv",
   "plugins/workbench/git-scm.js:execFile('git', argv",
   "git-safe.js:run('git', VERSION_ARGV",
 ];
