@@ -890,9 +890,9 @@ for (const [name, runner, extra, outcome, reason] of NEVER_REROUTE) {
 }
 
 const BUDGET_READ_ROWS = [
-  ['an output read the runner refuses', { output: () => ({ status: 500, body: { ok: false } }) }, 'no result within the 60000ms run budget (cancelled)', 1],
-  ['an output read that throws', { output: () => { throw new Error('socket hang up'); } }, 'no result within the 60000ms run budget (cancelled)', 1],
-  ['an output read that answers', {}, 'no result within the 60000ms run budget (cancelled); last output: TOTALS: 5 pass, 0 fail, 5 tests', 1],
+  ['an output read the runner refuses', { output: () => ({ status: 500, body: { ok: false } }) }, 'no result within the 60000ms budget (cancelled)', 1],
+  ['an output read that throws', { output: () => { throw new Error('socket hang up'); } }, 'no result within the 60000ms budget (cancelled)', 1],
+  ['an output read that answers', {}, 'no result within the 60000ms budget (cancelled); last output: TOTALS: 5 pass, 0 fail, 5 tests', 1],
   ['a job that never started', { poll: (id) => jobAt(id, 'queued') }, 'no result within the 60000ms budget (cancelled)', 0],
 ];
 

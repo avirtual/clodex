@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A delegated suite run that ends unknown or with no summary now says why and quotes the run's last output lines where they were read, in the reply and in the run record; before, only a run killed at its time limit did.
+
 ## 5.234.0 — 2026-12-06
 
 - The restart and upgrade refusals, the quit dialog and the clodexctl help no longer say "for other teams" about suite jobs the machine is running, since its own team's jobs are counted too.

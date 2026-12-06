@@ -1368,7 +1368,7 @@ for (const wire of ['push', 'pull']) {
 const BOX_FAIL_ROWS = [
   ['a runner with no box under box:true', () => true, { info: { box: { state: 'unavailable', why: 'no container daemon' } } }, 'runner has no box: no container daemon', 0],
   ['a runner without the share', () => HAND_DEF, { info: { box: BOX_READY, shares: [{ name: 'assets', version: 'v0' }] } }, 'runner has no share assets@v1', 0],
-  ['a runner that ran it native', () => HAND_DEF, { info: { box: BOX_READY, shares: [{ name: 'assets', version: 'v1' }] }, jobEnv: { platform: 'linux', isolation: 'none' } }, 'box mismatch: asked container, runner ran none', 1],
+  ['a runner that ran it native', () => HAND_DEF, { info: { box: BOX_READY, shares: [{ name: 'assets', version: 'v1' }] }, jobEnv: { platform: 'linux', isolation: 'none' } }, 'box mismatch: asked container, runner ran none; last output: TOTALS: 2 pass, 0 fail, 2 tests', 1],
 ];
 
 for (const wire of ['push', 'pull']) {

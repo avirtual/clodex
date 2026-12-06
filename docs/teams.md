@@ -1140,6 +1140,22 @@ joined with ` | `) and the stderr `run-tests: TIMEOUT after … in …` line whe
 there is one; it carries no totals. The hand's digest and the lead's hold
 notice carry it whole.
 
+Every non-pass end carries a reason, and where the job's output was read,
+its last lines: any other `unknown` whose output was read (a box mismatch,
+`<reason> on runner`, box options) gains the same `; last output: …` tail,
+except a `box build on runner: …` line, which already quotes the build's
+stderr. A run-budget end (`no result within …ms [run ]budget (cancelled)`)
+of a job that had started reads its stdout once before the cancel, within
+the output read's bound, and appends the tail; a failed read leaves the text
+and the outcome as they were. A `no-summary` end row's `reason` is
+`no "TOTALS: <n> pass, <n> fail, <n> tests" line (exit <code>); last: <last
+non-empty line, cut to 160 characters>`. A red (`fail`) end keeps
+`reason: null`: its failing test names are in the reply. The loop's own
+timeout end row (`_runTicketSuite`) carries `reason`, the sentence the lead
+is told, and its start row carries `team` (`CLODEX_SUITE_TEAM`). A hand run
+routed to the runner carries the ticket of the seat's open assigned ticket,
+or `null` for a seat with none.
+
 The team popover shows the same setting under the merge-target row
 (`team:runner`, `team:setRunner`): the peer, both modes and the shadow
 agree/disagree counts render from team.json at once, and reachability reads
