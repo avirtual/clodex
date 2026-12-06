@@ -551,3 +551,30 @@ test('a codex reviewer gets the unchanged sentence — there is no @-attach to g
   assert.strictEqual(reviewBeginLine('codex', ['/a/x.diff']),
     'Your review scope is in your system prompt. Begin.');
 });
+
+test('files left out of the diff are listed under a NOT SHOWN heading with size and blob id', () => {
+  const s = buildReviewScope({
+    ticket: ticket(),
+    diffPath: '/tmp/d.diff',
+    omitted: [
+      { status: 'A', path: 'assets/big.bin', from: null, bytes: 26214400, blob: 'b1b1' },
+      { status: 'R', path: 'new.bin', from: 'old.bin', bytes: 7, blob: 'b2b2' },
+      { status: 'D', path: 'gone.bin', from: null, bytes: 9, blob: 'b3b3' },
+    ],
+  });
+  assert.match(s, /NOT SHOWN IN THE DIFF: 3 file\(s\) binary by content \(a NUL byte in the first 8000 bytes\) were left out of the diff text\./);
+  assert.ok(s.includes('\n  A assets/big.bin  26214400 bytes  blob b1b1\n'));
+  assert.ok(s.includes('\n  R new.bin (from old.bin)  7 bytes  blob b2b2\n'));
+  assert.ok(s.includes('\n  D gone.bin deleted, was  9 bytes  blob b3b3\n'));
+  assert.ok(!buildReviewScope({ ticket: ticket(), diffPath: '/tmp/d.diff' }).includes('NOT SHOWN'),
+    'no heading when nothing was left out');
+});
+
+test('a review base past the recorded base is named as the merge base with the trunk', () => {
+  const s = buildReviewScope({ ticket: ticket(), diffPath: '/tmp/d.diff', reviewBase: 'def5678', target: 'master' });
+  assert.ok(s.includes('REVIEW RANGE: def5678..HEAD on branch t42-widget. The spec was written against abc1234; '
+    + 'the branch has since merged master in, so the range starts at their merge base def5678'));
+  const same = buildReviewScope({ ticket: ticket(), diffPath: '/tmp/d.diff', reviewBase: 'abc1234', target: 'master' });
+  assert.ok(same.includes('REVIEW RANGE: abc1234..HEAD on branch t42-widget. The base abc1234 is what the spec was written against'),
+    'an unmoved base keeps the recorded-base wording');
+});
