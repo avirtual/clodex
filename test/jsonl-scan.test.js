@@ -3,16 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const { readFirstLine, createSessionMetaReader } = require('../jsonl-scan');
 const { codexRolloutsForCwd } = require('../seat-config');
 
-function tmpDir(prefix) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  test.after(() => fs.rmSync(d, { recursive: true, force: true }));
-  return d;
-}
+const tmpDir = (prefix) => mkTmpRoot(prefix);
 
 function countingFs() {
   const c = { opens: 0, reads: 0, bytes: 0 };

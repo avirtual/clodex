@@ -112,7 +112,7 @@ function createSessionMetaReader({ fs, chunkSize = META_CHUNK, maxEntries = META
     return result ? { ...result } : null;
   }
 
-  return function readSessionMeta(file) {
+  return function metaFor(file) {
     const key = path.resolve(file);
     let st;
     try { st = fs.statSync(key); } catch { cache.delete(key); return null; }

@@ -965,7 +965,8 @@ async function maybeCompactBeforeResume(entry) {
   }
 }
 
-const readSessionMeta = createSessionMetaReader({ fs });
+const sessionMetaReader = createSessionMetaReader({ fs });
+function readSessionMeta(file) { return sessionMetaReader(file); }
 
 // nodeInterp is the app binary run as Node, baked absolute into every hook so the
 // scripts never depend on PATH or an ambient python3 (packaged .app).
