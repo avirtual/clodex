@@ -15,7 +15,7 @@ function fakeChild() {
   child.stderr = new EventEmitter();
   const stdinData = [];
   child._stdin = stdinData;
-  child.stdin = { write: (d) => stdinData.push(d), end: () => { child.stdin.ended = true; }, ended: false };
+  child.stdin = { on: () => {}, write: (d) => stdinData.push(d), end: () => { child.stdin.ended = true; }, ended: false };
   child.killed = false;
   child.kill = (sig) => { child.killed = true; child.killSig = sig; };
   return child;

@@ -68,7 +68,7 @@ async function withEnv(patch, fn) {
 
 const ROUTED = { proxyEnabled: true, proxyUrl: 'http://127.0.0.1:7800', wirescopePort: 7800, wirescopeDir: '' };
 
-function makeSup(settings, { probe, exec, userData, processIdentity = (pid) => `boot:${pid}`, processCmdline = () => null, usableIdentity = (id) => realUsableIdentity(id, 'linux') } = {}) {
+function makeSup(settings, { probe, exec, userData, processIdentity = (pid) => `boot:${pid}`, processCmdline = () => null, usableIdentity = (id) => realUsableIdentity(id, 'linux'), platform = 'darwin', readProcEnviron = () => { throw new Error('unexpected /proc read'); } } = {}) {
   const probes = [];
   const logs = [];
   const tmp = userData || mkTmpRoot('ws-gate-');
@@ -92,8 +92,10 @@ function makeSup(settings, { probe, exec, userData, processIdentity = (pid) => `
     processIdentity,
     processCmdline,
     usableIdentity,
+    platform,
+    readProcEnviron,
   };
-  assert.deepStrictEqual(deps, { log, ProxyClient, getUiSettings, getUserDataPath, isPackaged, exec, processIdentity, processCmdline, usableIdentity });
+  assert.deepStrictEqual(deps, { log, ProxyClient, getUiSettings, getUserDataPath, isPackaged, exec, processIdentity, processCmdline, usableIdentity, platform, readProcEnviron });
   const { WirescopeSupervisor } = createWirescopeSupervisor(deps);
   return { sup: new WirescopeSupervisor(), probes, logs };
 }
@@ -552,7 +554,7 @@ test('reclaim smoke: a real listener carrying our WARMTH_DB is adopted through t
   try {
     const src = mkTmpRoot('ws-src-');
     fs.writeFileSync(path.join(src, 'logproxy.py'), '# stub\n');
-    const { sup } = makeSup({ ...ROUTED, wirescopePort: port, wirescopeDir: src }, { userData });
+    const { sup } = makeSup({ ...ROUTED, wirescopePort: port, wirescopeDir: src }, { userData, platform: process.platform, readProcEnviron: (pid) => fs.readFileSync(`/proc/${pid}/environ`) });
     fs.mkdirSync(path.dirname(sup._pidFile()), { recursive: true });
     assert.strictEqual(sup._reclaimPidFile(port), child.pid);
     assert.strictEqual(sup._survivorPid(), child.pid);

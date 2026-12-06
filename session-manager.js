@@ -8803,8 +8803,12 @@ function createSessionManager(deps) {
           fail(body);
         }));
         try {
-          if (child.stdin) { child.stdin.write(payloadJson); child.stdin.end(); }
-        } catch { /* a fast-exiting child may EPIPE — the exit handler reports it */ }
+          if (child.stdin) {
+            child.stdin.on('error', (e) => log.debug('intent', `exec ${cmd} by ${who}: stdin ${(e && e.code) || e}`));
+            child.stdin.write(payloadJson);
+            child.stdin.end();
+          }
+        } catch {}
       });
     }
 

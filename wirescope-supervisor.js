@@ -31,7 +31,7 @@ function wirescopeEnvGate(env = process.env) {
   return null;
 }
 
-function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDataPath, isPackaged, exec = execFileSync, processIdentity, processCmdline, usableIdentity }) {
+function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDataPath, isPackaged, exec = execFileSync, processIdentity, processCmdline, usableIdentity, platform = process.platform, readProcEnviron = (pid) => fs.readFileSync(`/proc/${pid}/environ`) }) {
   // `log` is a bare fn in some hosts (every test harness here passes one), so a
   // direct log.warn() throws a TypeError — and both call sites below sit inside a
   // `catch {}`, which would swallow it along with the work that followed the warn.
@@ -394,21 +394,34 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
         return null;
       }
       for (const pid of pids) {
-        let env;
-        try {
-          env = exec('ps', ['-Eww', '-o', 'command=', '-p', String(pid)],
-            { encoding: 'utf8', timeout: 2000 });
-        } catch (e) {
-          if (e && e.code === 'ENOENT') warnOnce('ps');
-          return null;
+        let db;
+        if (platform === 'linux') {
+          let environ;
+          try {
+            environ = String(readProcEnviron(pid));
+          } catch {
+            return null;
+          }
+          const entry = environ.split('\0').find((e) => e.startsWith('WARMTH_DB='));
+          db = entry ? entry.slice('WARMTH_DB='.length) : null;
+        } else {
+          let env;
+          try {
+            env = exec('ps', ['-Eww', '-o', 'command=', '-p', String(pid)],
+              { encoding: 'utf8', timeout: 2000 });
+          } catch (e) {
+            if (e && e.code === 'ENOENT') warnOnce('ps');
+            return null;
+          }
+          // Bounded by the NEXT VAR= token, not by whitespace: these are userData
+          // paths and "Application Support" has a space in it. The alternation must
+          // include \n — ps ends its line with one, `.` never crosses it, and a
+          // bare `$` (no /m) does not match before it, so the LAST var on the line
+          // silently failed to parse.
+          const m = env.match(/WARMTH_DB=(.*?)(?= [A-Za-z_][A-Za-z0-9_]*=|\n|$)/);
+          db = m ? m[1] : null;
         }
-        // Bounded by the NEXT VAR= token, not by whitespace: these are userData
-        // paths and "Application Support" has a space in it. The alternation must
-        // include \n — ps ends its line with one, `.` never crosses it, and a
-        // bare `$` (no /m) does not match before it, so the LAST var on the line
-        // silently failed to parse.
-        const m = env.match(/WARMTH_DB=(.*?)(?= [A-Za-z_][A-Za-z0-9_]*=|\n|$)/);
-        if (!m || m[1] !== wantDb) continue;
+        if (db !== wantDb) continue;
         try {
           fs.mkdirSync(path.dirname(this._pidFile()), { recursive: true });
           fs.writeFileSync(this._pidFile(), this._pidRecord(pid, port));

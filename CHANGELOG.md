@@ -14,6 +14,8 @@ blocks a release.
 ## Unreleased
 
 - `clodex-run-tests` takes `alone` (true or false) to ask for, or decline, the runner alone for that one run, whatever the team's `exclusive` setting; without it the team's setting applies as before.
+- An exec command that exits before reading its input can no longer crash Clodex; the write error was unhandled.
+- On Linux, Clodex re-adopts a wirescope proxy left running by a previous start; it could not read the proxy's environment there.
 
 ## 5.236.0 — 2026-12-06
 
