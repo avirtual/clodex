@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A host with a restart waiting no longer starts new delegated suite runs: a hand's run is refused and the seat is told when to run it again, a ticket's verify waits for the restart, and runs already submitted finish, so a node with constant test traffic can restart.
+
 ## 5.234.0 — 2026-12-06
 
 - The restart and upgrade refusals, the quit dialog and the clodexctl help no longer say "for other teams" about suite jobs the machine is running, since its own team's jobs are counted too.

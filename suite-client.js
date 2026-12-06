@@ -23,6 +23,8 @@ const RUNNER_KEEP_MS = 24 * 60 * 60 * 1000;
 const RECOVER_IDS_MAX = 20;
 const RECOVERED_REASON = 'recovered after a host restart';
 const IN_FLIGHT_REASON = 'host restarted while the job was in flight';
+const HOST_HELD_REASON = 'a restart is waiting on this host, so no new suite run starts here';
+const HOST_HELD_SKIP = 'host-hold';
 const OUTPUT_READ_MS = LOST_AFTER_MS;
 const OUTPUT_UNREAD_NOTICE = "the runner's output could not be read; the verdict and counts are the runner's own record";
 const CLAIM_TTL_MS = 60000;
@@ -112,9 +114,17 @@ function createSuiteClient({
   getPeerManager, ledgerFile = null, compareFile = null, log = () => {}, now = Date.now, sleep = defaultSleep,
   randomUUID = () => crypto.randomUUID(), snapshot = snapshotLib, pollWaitMs = POLL_WAIT_MS, retryMs = RETRY_MS,
   snapshotSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()), getSuiteDesk = () => null,
-  platform = process.platform, arch = process.arch,
+  platform = process.platform, arch = process.arch, hostHeld = null,
 }) {
   const bootAt = now();
+
+  function held() {
+    try { return !!(hostHeld && hostHeld()); } catch { return false; }
+  }
+
+  function heldOut(what, extra = {}) {
+    return { ...extra, unknown: `${what}: ${HOST_HELD_REASON}`, hostHeld: true };
+  }
 
   function connFor(peer, wire = 'push') {
     if (wire === 'pull') {
@@ -226,6 +236,8 @@ function createSuiteClient({
       onProgress = () => {}, onJob = () => {}, onSubmitted = () => {}, onDetach = () => {}, onState = () => {}, shouldStop = () => false,
       queueBudgetMs = null, runBudgetMs = null, box = false, shares = [], buildBudgetMs = BUILD_BUDGET_MS,
     } = opts;
+    const fenced = () => kind !== 'post-merge' && held();
+    if (fenced()) return heldOut('not started', { res: null, record: null });
     const ctx = {
       id: opts.runId || randomUUID(), peer, box: box === true || boxDefOf(box) != null, boxDef: boxDefOf(box), wire: opts.wire === 'pull' ? 'pull' : 'push', where: opts.name || peer, route: opts.route || null, override: opts.override || null,
       tree: typeof tree === 'string' && tree ? path.resolve(tree) : null, kind, scope, named: Number.isInteger(opts.named) && opts.named > 0 ? opts.named : null, team, ticket, seat,
@@ -253,6 +265,7 @@ function createSuiteClient({
       log(line);
       try { onProgress(line); } catch {}
     };
+    const stopHeld = (cause, extra = {}) => ({ ...conclude(ctx, { ...extra, unknown: `${cause}; not resubmitted: ${HOST_HELD_REASON}` }), hostHeld: true });
     let snap = opts.snap || null;
     if (!ctx.tree && !snap) return conclude(ctx, { unknown: 'no tree to measure' });
     if (!snap) {
@@ -279,6 +292,7 @@ function createSuiteClient({
         }
         if (ctx.stopWhy) return conclude(ctx, { unknown: ctx.stopWhy });
         const back = ctx.fallback && !ctx.submitted && out.unknown && !out.lost && !ctx.shouldStop() ? ctx.fallback : null;
+        if ((out.move || back) && fenced()) return stopHeld(out.move ? `runner ${ctx.where}: job cancelled for a move` : `runner ${ctx.where}: ${out.unknown}`);
         if (out.move || back) {
           const next = out.move || back;
           const from = { peer: ctx.peer, wire: ctx.wire, name: ctx.where };
@@ -297,6 +311,7 @@ function createSuiteClient({
         }
         if (repick && !ctx.submitted && REPICKABLE.test(out.unknown || '')) {
           if (ctx.shouldStop()) return conclude(ctx, { unknown: 'cancelled by the caller before submit' });
+          if (fenced()) return stopHeld(`runner ${ctx.where}: ${out.unknown}`);
           const pick = repick;
           repick = null;
           ctx.failFast = false;
@@ -311,6 +326,7 @@ function createSuiteClient({
             continue;
           }
         }
+        if (out.lost && reroute && fenced()) return stopHeld('runner unreachable', { lost: true });
         if (out.lost) {
           const pick = reroute;
           repick = null;
@@ -337,6 +353,7 @@ function createSuiteClient({
         }
         if (out.thrown) return conclude(ctx, { unknown: out.unknown });
         if (out.retry && !used.has(out.retry) && now() < deadlineOf(ctx)) {
+          if (fenced()) return stopHeld(RETRY_TEXT[out.retry], { job: out.job });
           used.add(out.retry);
           if (out.retry === 'incomplete') full = true;
           progress(`runner ${peer}: ${RETRY_TEXT[out.retry]}, resubmitting`);
@@ -663,7 +680,7 @@ function createSuiteClient({
   }
 
   async function moveCheck(ctx, jobId) {
-    if (!ctx.requeue || ctx.moved.length >= MAX_MOVES || ctx.moveAt == null || now() < ctx.moveAt || now() >= deadlineOf(ctx)) return null;
+    if (!ctx.requeue || ctx.moved.length >= MAX_MOVES || ctx.moveAt == null || now() < ctx.moveAt || now() >= deadlineOf(ctx) || held()) return null;
     ctx.moveAt = now() + MOVE_CHECK_MS;
     const ask = ctx.requeue;
     const next = await Promise.resolve().then(() => ask(ctx.where, ctx.id)).catch(() => null);
@@ -763,6 +780,11 @@ function createSuiteClient({
   }
 
   async function shadow(opts) {
+    if (held()) {
+      shadowSkip({ team: opts.team, kind: opts.kind, ticket: opts.ticket, runner: opts.name || opts.peer, skipped: HOST_HELD_SKIP, wire: opts.wire });
+      log(`suite-client: ${opts.kind} shadow run for ticket ${opts.ticket} skipped: ${HOST_HELD_REASON}`);
+      return null;
+    }
     const taking = Promise.resolve().then(() => snapshot.snapshotTree(path.resolve(opts.tree)));
     const LATE = {};
     const snap = await Promise.race([taking, snapshotSleep(SNAPSHOT_WAIT_MS).then(() => LATE)]);
@@ -831,8 +853,8 @@ function createSuiteClient({
     };
   }
 
-  function shadowSkip({ team, kind, ticket, runner, skipped }) {
-    appendCompare({ at: iso(now()), team, kind, ticket, wire: 'pull', runner, skipped, ...NO_AGREEMENT });
+  function shadowSkip({ team, kind, ticket, runner, skipped, wire = 'pull' }) {
+    appendCompare({ at: iso(now()), team, kind, ticket, wire: wire === 'push' ? 'push' : 'pull', runner, skipped, ...NO_AGREEMENT });
   }
 
   function decided({ team, kind, ticket, wire = 'push', box = null, local = null, decidedBy, held = false, bypass = false, fallback = null, fallbackCode = null, runner = null }) {
@@ -994,7 +1016,7 @@ function createSuiteClient({
     return recovering;
   }
 
-  return { reachable, run, cancel, shot, shadow, shadowSkip, tally, decided, decideTally, claim, sentTo, lastChosen, stopOn, outboundRuns, recoverOpenRuns };
+  return { reachable, run, cancel, shot, shadow, shadowSkip, tally, decided, decideTally, claim, sentTo, lastChosen, stopOn, outboundRuns, recoverOpenRuns, held };
 }
 
 const MEASURED = new Set(['pass', 'fail']);
@@ -1488,7 +1510,7 @@ function requestError(msg) {
 
 function createChannelHost({
   client, team, seat = null, ticket = null, listWorktrees, resolvePeer, send, pool = null, box: boxOf = () => false,
-  notifyLead = () => {}, log = () => {}, snapshot = snapshotLib, realpath = fs.realpathSync,
+  notifyLead = () => {}, onHostHeld = () => {}, log = () => {}, snapshot = snapshotLib, realpath = fs.realpathSync,
   queueBudgetMs = HAND_QUEUE_MS, runMs = HAND_RUN_MS, home = defaultClodexHome(),
 }) {
   let asked = false;
@@ -1549,6 +1571,10 @@ function createChannelHost({
       return say({ run: 'local', why: d.why, override: d.override || null, ...(Object.keys(env).length ? { env } : {}), ...envDroppedRow(localPhaseDropped(team.testRunner, 'hand')) });
     }
     if (!client) return say({ run: 'remote', runner: d.peer, unknown: 'no suite client on this node' });
+    if (typeof client.held === 'function' && client.held()) {
+      try { onHostHeld(); } catch (e) { log(`suite channel: the restart notice for ${seat} was not recorded: ${e.message}`); }
+      return say({ run: 'held' });
+    }
     let box;
     try { box = boxOf() || false; } catch (e) { return say({ run: 'remote', runner: d.peer, unknown: `the team's box could not be read: ${e.message}` }); }
     const picked = pool ? await Promise.resolve().then(() => pool(box)).catch(() => null) : null;
@@ -1577,6 +1603,10 @@ function createChannelHost({
       ...(picked && picked.pick ? { pick: picked.pick } : {}),
     });
     finished = true;
+    if (out.hostHeld) {
+      try { onHostHeld(); } catch (e) { log(`suite channel: the restart notice for ${seat} was not recorded: ${e.message}`); }
+      return say({ run: 'held', runner: inflight.name, why: out.unknown });
+    }
     const pooled = [poolNote(picked && picked.pick), waitNote(out.record)].filter(Boolean).join(' ') || null;
     if (out.unknown || !out.res) return say({ run: 'remote', runner: inflight.name, unknown: out.unknown || 'no result', ...(pooled ? { note: pooled } : {}) });
     const r = out.res;

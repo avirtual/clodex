@@ -8981,3 +8981,117 @@ test('t2483: a verify decided on an owner-customised box says so with the label 
   const plain = await b.run(GATE_ON, boxRemote('green', b.events).client, true);
   assert.deepStrictEqual(['custom' in plain.box, b.f.m._suiteWhere(plain)], [false, ' (box)']);
 });
+
+function hostHoldOn(f, onRelease = (reason) => f.m._releaseHostHold(reason)) {
+  const hold = require('../host-hold').createHostHold({ setTimer: () => null, clearTimer: () => {}, onRelease });
+  hold.onWaitEvent({ phase: 'armed', requesters: ['lead'] });
+  assert.strictEqual(hold.active(), true, 'ENTER: the host hold is engaged');
+  f.deps.hostHold = hold;
+  return hold;
+}
+
+function heldVerifyLoop() {
+  const p = provenanceLoop({ testRunner: GATE_ON, box: true });
+  const f = p.b.f;
+  const loops = [];
+  const loop = f.m._runTicketLoop;
+  f.m._runTicketLoop = function (...args) { const r = loop.apply(this, args); loops.push(r); return r; };
+  const settle = async () => { for (let i = 0; i < 5; i += 1) { await Promise.all(loops); await new Promise((r) => setImmediate(r)); } };
+  const heldLogs = () => f.logs.filter((l) => /^verify for t1 held: a restart is waiting/.test(l.msg)).map((l) => l.msg);
+  return { p, f, loops, settle, heldLogs };
+}
+
+test('t2596: a gate:on verify under the host hold is deferred, not failed: no box job, no hold stamp, no reviewer, no lead notice, one log line', async () => {
+  const h = heldVerifyLoop();
+  hostHoldOn(h.f);
+  h.p.seed();
+  await h.p.loop();
+  const t = h.f.one();
+  assert.deepStrictEqual([h.p.b.events, t.loopStep, t.verifyHold || null, t.verifyPhase || null, h.f.created.length, h.f.gated.length],
+    [[], 'verify', null, null, 0, 0]);
+  assert.deepStrictEqual(h.heldLogs(), ['verify for t1 held: a restart is waiting — it starts when the hold ends, or at boot after the relaunch']);
+});
+
+test('t2596: the deferred verify starts once when the hold ends without a restart', async () => {
+  const h = heldVerifyLoop();
+  const hold = hostHoldOn(h.f);
+  h.p.seed();
+  await h.p.loop();
+  assert.deepStrictEqual(h.p.b.events, [], 'ENTER: deferred with no box job');
+  hold.onWaitEvent({ phase: 'dropped' });
+  await h.settle();
+  hold.onWaitEvent({ phase: 'dropped' });
+  h.f.m._sweepTickets();
+  await h.settle();
+  assert.deepStrictEqual([h.p.b.events, h.f.one().loopStep], [['post'], 'review']);
+});
+
+test('t2596: after a relaunch the ticket a hold deferred is resumed at boot and verified once', async () => {
+  const h = heldVerifyLoop();
+  hostHoldOn(h.f, () => {});
+  h.p.seed();
+  await h.p.loop();
+  assert.deepStrictEqual([h.p.b.events, h.f.one().loopStep], [[], 'verify'], 'ENTER: deferred');
+  h.f.m._verifyLooped = new Set();
+  h.f.m._verifyHostHeld = new Map();
+  h.f.deps.hostHold = require('../host-hold').createHostHold({ setTimer: () => null, clearTimer: () => {} });
+  h.f.m._resumeOrphanedVerify(h.f.team);
+  h.f.m._resumeOrphanedVerify(h.f.team);
+  await h.settle();
+  assert.deepStrictEqual([h.p.b.events, h.f.one().loopStep], [['post'], 'review']);
+});
+
+test('t2596: the post-merge suite of a made merge still runs on the box under the hold', async () => {
+  const b = boxLoop(null);
+  b.holder.client = boxRemote('green', b.events).client;
+  b.f.team.testRunner = GATE_ON;
+  b.f.team.dir = mkTmpRoot('clodex-box-team-');
+  require('../team-box').writeBox(b.f.team.dir, BOX_DEF);
+  hostHoldOn(b.f, () => {});
+  const out = await b.f.m._runTicketSuite(b.f.team, b.f.one(), null, { merge: true });
+  assert.deepStrictEqual([out.deferred || false, out.decidedBy, out.green, b.events], [false, 'box', true, ['post']]);
+});
+
+test('t2596: a gate:shadow comparison under the hold is skipped and recorded as skipped, and the shadow is not submitted', async () => {
+  const b = boxLoop(null);
+  const remote = shadowRemote('green');
+  let submits = 0;
+  b.holder.client = { ...remote, shadow: (o) => { submits += 1; return remote.shadow(o); } };
+  b.f.m._runnerPeerStatus = (n) => (n === 'runner-1' ? { id: 'p1' } : null);
+  hostHoldOn(b.f, () => {});
+  const out = await b.f.m._shadowSubmit({ ...b.f.team, testRunner: SHADOW_ON }, { id: 't1' }, '/w', {});
+  assert.strictEqual(out, null);
+  assert.strictEqual(submits, 0);
+  const rows = fsReal.readFileSync(remote.compareFile, 'utf8').trim().split('\n').map((l) => ({ ...JSON.parse(l), at: '<at>' }));
+  assert.deepStrictEqual(rows, [{ at: '<at>', team: 'team', kind: 'verify', ticket: 't1', wire: 'push', runner: 'runner-1', skipped: 'host-hold', agree: null, outcomeAgree: null, countsAgree: null, failingAgree: null }]);
+});
+
+test('t2596: a due automatic box retry does not fire into the hold and fires once when the hold ends', async () => {
+  const r = retryLoop();
+  await r.hold();
+  assert.strictEqual(r.loops.length, 1, 'ENTER: the first verify ran and was held');
+  r.clock.now = 1_060_000;
+  const hold = hostHoldOn(r.f);
+  assert.strictEqual(await r.sweep(), null);
+  assert.strictEqual(r.loops.length, 1);
+  assert.deepStrictEqual(r.f.one().boxRetry, retryAt(0, 1_060_000, 1_000_000));
+  hold.onWaitEvent({ phase: 'dropped' });
+  for (let i = 0; i < 10 && r.loops.length < 2; i += 1) await new Promise((res) => setImmediate(res));
+  await r.settle();
+  assert.strictEqual(r.loops.length, 2);
+});
+
+test('t2596: a seat refused under the hold is told once, from reboot, when the hold is dropped; later sweeps tell it nothing', async () => {
+  const h = heldVerifyLoop();
+  const { createSuiteHoldNotice, suiteHoldNoticeText } = require('../suite-hold-notice');
+  h.f.deps.suiteHoldNotice = createSuiteHoldNotice({ file: pathReal.join(mkTmpRoot('clodex-hold-notice-'), 'suite-hold-notices.json') });
+  const hold = hostHoldOn(h.f);
+  h.f.deps.suiteHoldNotice.refused('team-hand', 'team');
+  h.f.deps.suiteHoldNotice.refused('team-hand', 'team');
+  h.f.m._sweepTickets();
+  assert.deepStrictEqual(h.f.gated.filter((g) => g.sender === 'reboot'), [], 'nothing is told while the hold is up');
+  hold.onWaitEvent({ phase: 'dropped' });
+  h.f.m._sweepTickets();
+  await h.settle();
+  assert.deepStrictEqual(h.f.gated.filter((g) => g.sender === 'reboot'), [{ target: 'team-hand', sender: 'reboot', body: suiteHoldNoticeText('dropped') }]);
+});

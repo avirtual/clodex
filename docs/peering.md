@@ -641,6 +641,18 @@ the `[agent:who]` line say `not held until HH:MMZ`. Granting `reboot` is
 therefore host-wide authority to hold new ticket work for every team on this
 host for the length of one wait, bounded by that cooldown.
 
+The hold also covers new delegated suite runs this host would submit, so the
+wait for this host's outbound runs can end: the suite client (`hostHeld` dep,
+`held()`) starts no `run` or `shadow`, and takes no resubmit, repick, reroute
+or move; a hand's routed `clodex-run-tests` is refused at once and the seat is
+told once to run again when the hold ends or after the relaunch
+(suite-hold-notice.js); a gate:on verify is deferred and starts at the hold's
+end or at boot; a due automatic box retry waits likewise; a shadow comparison
+is recorded `skipped: 'host-hold'`. It does not cover runs already submitted
+(they poll, cancel, read output and end as before), runs recovered at boot,
+local hand runs, home-suite verifies, the post-merge suite of a merge already
+made, or anything on the runner side.
+
 A desktop quit with a live runner job is stopped once and asks: `Quit When
 Finished` fences the runner the same way and quits when the jobs end (a second
 quit meanwhile offers `Quit Now`, `Keep Waiting`, `Cancel Quit`; at the same
