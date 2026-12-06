@@ -7118,7 +7118,7 @@ const BOX_ENV = (definitionHash = BOX_HASH) => ({
 const BOX_CUSTOM_ENV = () => ({ ...BOX_ENV(), box: { ...BOX_ENV().box, custom: { fingerprint: '64c1563c2aa1', label: 'card-a' } } });
 const BOX_OUT = { green: 'TOTALS: 5 pass, 0 fail, 5 tests\n', 'custom green': 'TOTALS: 5 pass, 0 fail, 5 tests\n', red: ' ✖ box only (2ms)\nTOTALS: 4 pass, 1 fail, 5 tests\n', 'no totals': 'partial\n' };
 
-function boxRemote(mode, events) {
+function boxRemote(mode, events, extra = {}) {
   const doneJob = (id, over = {}) => ({
     id, state: 'done', treeHash: BOX_TREE, env: BOX_ENV(), exit: { code: mode === 'green' || mode === 'unread green' ? 0 : 1, signal: null },
     reason: null, queueMs: 0, setupMs: 0, runMs: 1, out: {}, ...over,
@@ -7163,6 +7163,7 @@ function boxRemote(mode, events) {
     snapshot: { snapshotTree: async () => ({ treeHash: BOX_TREE, head: BOX_SHA, headTree: BOX_TREE }), releaseSnapshot: () => {} },
     sleep: async () => {},
     now: () => { clock += 10_000; return clock; },
+    ...extra,
   });
   const rows = () => (fsReal.existsSync(compareFile)
     ? fsReal.readFileSync(compareFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -7363,6 +7364,14 @@ test('t2366: a guard that fires while the job is still in build falls back as bo
   assert.deepStrictEqual(out, { ...off, decidedBy: 'home', fallback: 'box build', fallbackCode: 'box-build-budget', fallbackClass: 'budget', durationMs: 'number' });
   assert.deepStrictEqual(b.events, ['cancel', 'spawn']);
   assert.deepStrictEqual(r.rows().map((x) => [x.decidedBy, x.fallback, x.remote.reason]), [['home', 'box build', 'the box build did not finish within 4380000ms']]);
+});
+
+test('t2597: a gate:on verify whose queued box job is withdrawn for a restart mid-wait is deferred, with no home spawn', async () => {
+  const b = boxLoop(SHADOW_LOCAL.green);
+  const r = boxRemote('queue budget', b.events, { hostHeld: () => b.events.includes('post') });
+  const out = await b.run(GATE_ON, r.client);
+  assert.deepStrictEqual([out.deferred, out.error], [true, 'a restart is waiting on this host, so the box run was not started']);
+  assert.deepStrictEqual(b.events, ['post', 'cancel']);
 });
 
 test('t2338: a cancel that rejects still lets the home run proceed', async () => {

@@ -634,6 +634,16 @@ test('t2378: a box-decided _boxDecide result carries no fallback code or class, 
   assert.deepStrictEqual([row.decidedBy, row.fallback, 'fallbackCode' in row], ['box', null, false]);
 });
 
+test('t2597: a hostHeld run answer makes _boxDecide report hostHeld, undecided and with no fallback', async () => {
+  const { client } = clientOver({});
+  const held = { unknown: 'runner runner-1: job not started; withdrawn: a restart is waiting on this host, so no new suite run starts here', res: null, record: null, hostHeld: true };
+  const f = mkFixture({ manifestExtra: { testRunner: PUSH_ON }, peers: [R1], client: { ...client, run: async () => held } });
+  const team = f.tm.loadManifest('team');
+  require('../team-box').writeBox(team.dir, BOX_TEXT);
+  const got = await f.m._boxDecide(team, { id: 't1' }, '/w', {});
+  assert.deepStrictEqual([got.hostHeld, got.decided, got.fallback, 'fallbackCode' in got, got.out], [true, false, null, false, null]);
+});
+
 test('t2378: a fallen-back _boxDecide compare row carries fallbackCode beside the unchanged reason', async () => {
   const { client, records } = clientOver({});
   const f = mkFixture({ manifestExtra: { testRunner: PUSH_ON }, peers: [R1], client: { ...client, run: async () => ({ unknown: 'runner restarted', res: null, record: null }) } });
