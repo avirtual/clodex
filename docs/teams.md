@@ -1174,10 +1174,19 @@ from an older runner that does not send `arch`, stay unknown and are not
 picked. Every pick honours
 it: the deciding gate (`_boxDecide`), the shadow run, hand runs, repicks,
 reroutes, moves and the retry sweep, and a team whose runner is one peer is
-checked the same way. A member excluded for architecture is never sent a job.
+checked the same way, so a single runner then gets the pool's pick line, its
+box sightings and a pick record on its ledger rows. A member excluded for
+architecture is never sent a job, and neither is one still `probing`: when no
+member was chosen and one was probing, the pick waits 2.5 s (the runner's own
+probe wait, by which its probe has settled into its cache) and runs once more;
+if a member is still probing and no other can take the job, a gate run is
+undecided with the transient, retried `runner-unreachable`, a shadow run is
+skipped as `probing` and a hand run's result is unknown. A repick after a
+failed call falls back to the member that failed, which was picked under the
+requirement, so a single runner keeps being asked as with no key.
 With the key set and no member qualifying, the outcome depends on why: when
 every member was excluded for architecture (another one, or unknown from a
-member that answered), nothing is sent: a gate run is undecided with code
+member that answered and is not probing), nothing is sent: a gate run is undecided with code
 `arch-mismatch` (`no runner of the required architecture`, deterministic, not
 retried), which then follows `fallback:home|hold` as any other code; a shadow
 run is skipped as `arch-mismatch`; a hand run runs here, as with the runner
