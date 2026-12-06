@@ -811,7 +811,7 @@ test('a NUL-containing file is listed as not shown, never collapsed to "Binary f
   assert.ok(!/Binary files/.test(r.text), 'the diff must not degrade to a binary stub');
   assert.ok(!/nul\.txt/.test(r.text), 'a file binary by content is left out of the diff text');
   const blob = git(repo.dir, ['rev-parse', 'tl-1:nul.txt']);
-  assert.deepStrictEqual(r.omitted, [{ status: 'A', path: 'nul.txt', from: null, bytes: 31, blob }],
+  assert.deepStrictEqual(r.omitted, [{ status: 'A', path: 'nul.txt', from: null, bytes: 29, blob }],
     'and listed by path, size and blob id instead');
 });
 

@@ -812,7 +812,7 @@ async function mergeBase(cwd, a, b, { all = false } = {}) {
   const repo = await repoToplevel(cwd);
   if (!repo) return { ok: false, sha: null, error: 'not a git repository' };
   if (!a || !b) return { ok: false, sha: null, error: 'no refs given' };
-  const r = await git(repo, ['merge-base', ...(all ? ['--all'] : []), a, b]);
+  const r = await git(repo, all ? ['merge-base', '--all', a, b] : ['merge-base', a, b]);
   const shas = r.ok ? r.stdout.split('\n').map((s) => s.trim()).filter(Boolean) : [];
   const sha = shas[0] || '';
   if (!r.ok || !sha) return { ok: false, sha: null, error: (r.stderr || 'git merge-base found no common ancestor').trim() };
