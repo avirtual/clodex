@@ -36,6 +36,7 @@ const { materializeExecScripts, materializeSeatVerb } = require('./bin-materiali
 const { loadHelpCorpus } = require('./help-corpus');
 const { mcpLeaks, mcpServerOf } = require('./mcp-plan');
 const { createLoopStall } = require('./loop-stall');
+const { createSessionMetaReader } = require('./jsonl-scan');
 // Module-level, not inside createEngine: sweepSpilledMessages is module-level and a
 // closure require would not be in scope there.
 const { allParkedTexts } = require('./pending-store');
@@ -964,30 +965,8 @@ async function maybeCompactBeforeResume(entry) {
   }
 }
 
-function readSessionMeta(file) {
-  let raw;
-  try { raw = fs.readFileSync(file, 'utf8'); } catch { return null; }
-  const lines = raw.split('\n');
-  let first = null, last = null, title = null, turns = 0;
-  const ts = (ln) => { try { return JSON.parse(ln).timestamp || null; } catch { return null; } };
-  for (let i = 0; i < lines.length && !first; i++) first = ts(lines[i]);
-  for (let i = lines.length - 1; i >= 0 && !last; i--) last = ts(lines[i]);
-  for (let i = lines.length - 1; i >= 0 && !title; i--) {
-    if (lines[i].includes('"type":"ai-title"')) {
-      try { title = JSON.parse(lines[i]).aiTitle || null; } catch {}
-    }
-  }
-  for (const ln of lines) {
-    if (!ln.includes('"type":"user"')) continue;
-    if (!ln.includes('"tool_result"')) { turns++; continue; }
-    let content;
-    try { content = JSON.parse(ln).message?.content; } catch { continue; }
-    if (Array.isArray(content) && content.length && content.every((b) => b && b.type === 'tool_result')) continue;
-    turns++;
-  }
-  if (!first && !last && !title) return null;
-  return { title, first, last, turns };
-}
+const sessionMetaReader = createSessionMetaReader({ fs });
+function readSessionMeta(file) { return sessionMetaReader(file); }
 
 // nodeInterp is the app binary run as Node, baked absolute into every hook so the
 // scripts never depend on PATH or an ambient python3 (packaged .app).

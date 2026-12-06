@@ -229,6 +229,10 @@ bundle), whose packaged form is the Docker image under
   start-up and hourly check, the `idle-pause:ask`/`idle-pause:closed`/`idle-pause:auto`
   broadcasts, first answer wins). engine.js wires it to SessionManager's
   `idlePauseSurvey`/`pauseIdle` and the ui-settings store.
+- **jsonl-scan.js** — `readFirstLine` (bounded first-line read, used by
+  seat-config.js's Codex rollout cwd check) and `createSessionMetaReader`
+  (engine.js's `readSessionMeta`: chunked, incremental per-path scan of a
+  Claude transcript for title, first/last timestamp and turns).
 - **loop-stall.js** — `createLoopStall`: a repeating unref'd timer that
   logs `main process blocked for <ms> ms` under the `loop` tag when a tick
   fires a second or more late, rate-bound to one line per 10 s, with

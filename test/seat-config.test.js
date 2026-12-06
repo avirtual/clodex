@@ -299,7 +299,9 @@ function fakeCodexFs(files, realpaths = {}) {
       if (dirs.has(p)) return { isFile: () => false, birthtimeMs: 0, mtimeMs: 0 };
       throw enoent(p);
     },
-    readFileSync: (p) => { if (!files[p]) throw enoent(p); return files[p].text; },
+    openSync: (p) => { if (!files[p]) throw enoent(p); return { bytes: Buffer.from(files[p].text) }; },
+    readSync: (fd, buf, off, len, pos) => (pos >= fd.bytes.length ? 0 : fd.bytes.copy(buf, off, pos, Math.min(pos + len, fd.bytes.length))),
+    closeSync: () => {},
     realpathSync: (p) => realpaths[p] || p,
   };
 }
