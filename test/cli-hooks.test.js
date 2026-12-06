@@ -57,8 +57,8 @@ function stallReport(state, tree) {
   return [head, ...stacks].join('\n').slice(0, STALL_REPORT_MAX);
 }
 
-function spawnWatched(args, input, { watchdogMs = HOOK_WATCHDOG_MS } = {}) {
-  const child = cp.spawn('bash', args, { ...HOOK_SPAWN, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+function spawnWatched(args, input, { watchdogMs = HOOK_WATCHDOG_MS, env = process.env } = {}) {
+  const child = cp.spawn('bash', args, { ...HOOK_SPAWN, detached: true, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const buf = Buffer.from(input, 'utf8');
   const state = { watchdogMs, written: 0, total: buf.length, ended: false, stdinError: null, tree: null };
   const out = [];
@@ -1459,19 +1459,23 @@ test('a malformed hook payload leaves the observer silent and successful', () =>
 test('a hook that returns early still reads its whole input, so the writer never hits a closed pipe', async () => {
   const input = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'x'.repeat(300 * 1024) } });
   assert.ok(input.length >= 256 * 1024);
+  const claude = (key, arrange) => (R, h) => { h.setupClaudeHook('ea'); arrange(R); return { script: pathFor(R, 'ea', key) }; };
   const rows = [
-    { key: 'bashLiveScript', arrange: (R) => fs.rmSync(path.join(pathFor(R, 'ea', 'bashLive'), '.watching'), { force: true }) },
-    { key: 'pendingScript', arrange: (R) => fs.rmSync(path.join(R, 'pending', 'ea'), { recursive: true, force: true }) },
-    { key: 'bashConsoleScript', arrange: (R) => { fs.rmSync(pathFor(R, 'ea', 'bashConsole'), { recursive: true, force: true }); fs.writeFileSync(pathFor(R, 'ea', 'bashConsole'), ''); } },
+    { key: 'bashLiveScript', run: claude('bashLiveScript', (R) => fs.rmSync(path.join(pathFor(R, 'ea', 'bashLive'), '.watching'), { force: true })) },
+    { key: 'pendingScript', run: claude('pendingScript', (R) => fs.rmSync(path.join(R, 'pending', 'ea'), { recursive: true, force: true })) },
+    { key: 'bashConsoleScript mkdir', run: claude('bashConsoleScript', (R) => { fs.rmSync(pathFor(R, 'ea', 'bashConsole'), { recursive: true, force: true }); fs.writeFileSync(pathFor(R, 'ea', 'bashConsole'), ''); }) },
+    { key: 'bashConsoleScript tmp write', asRoot: false, run: claude('bashConsoleScript', (R) => { fs.mkdirSync(pathFor(R, 'ea', 'bashConsole'), { recursive: true }); fs.chmodSync(pathFor(R, 'ea', 'bashConsole'), 0o500); }) },
+    { key: 'codex-session-hook.sh', run: (R, h) => { h.setupCodexHook('ea', tmp()); return { script: path.join(R, 'codex-session-hook.sh'), env: { ...process.env, WB_WRAP_NAME: '' } }; } },
   ];
-  for (const { key, arrange } of rows) {
+  const isRoot = process.getuid && process.getuid() === 0;
+  for (const { key, asRoot, run } of rows) {
+    if (asRoot === false && isRoot) continue;
     const REGISTRY_DIR = tmp();
-    mk(REGISTRY_DIR).setupClaudeHook('ea');
-    arrange(REGISTRY_DIR);
-    const { state, done } = spawnWatched([pathFor(REGISTRY_DIR, 'ea', key)], input);
+    const { script, env } = run(REGISTRY_DIR, mk(REGISTRY_DIR));
+    const { state, done } = spawnWatched([script], input, { env });
     const r = await done;
     assert.strictEqual(r.status, 0, `${key}: ${r.stderr}`);
-    assert.strictEqual(r.stdout, '', `${key} took its early exit`);
+    assert.strictEqual(r.stdout, '', key);
     assert.strictEqual(state.stdinError, null, `${key}: the write hit ${state.stdinError}`);
     assert.strictEqual(state.written, state.total, `${key}: every byte was read`);
   }
