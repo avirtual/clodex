@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { mk } = require('./lib/session-fixtures');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { runUnread } = require('./lib/hook-run');
 const pend = require('../pending-store');
 
 const HOUR = 3_600_000;
@@ -467,8 +468,7 @@ function hookRun(h, ev = 'PostToolUse') {
     nodeInterp: process.execPath,
   });
   if (!h.hookReady) { hooks.setupClaudeHook('a'); h.hookReady = true; }
-  const out = require('node:child_process').execFileSync('bash', [pathFor(h.root, 'a', 'pendingScript')],
-    { timeout: 30000, killSignal: 'SIGKILL', input: JSON.stringify({ hook_event_name: ev }) }).toString();
+  const out = runUnread(pathFor(h.root, 'a', 'pendingScript'), JSON.stringify({ hook_event_name: ev }));
   const delivered = pathFor(h.root, 'a', 'delivered');
   return { out, delivered: fs.existsSync(delivered) ? fs.readFileSync(delivered, 'utf8') : '' };
 }
