@@ -2057,7 +2057,7 @@ function bodyConn(post = () => ({ status: 200, body: { ok: true, state: 'queued'
         return { status: 200, body: { ok: true, text, offset: 0, total: Buffer.byteLength(text) } };
       }
       const id = decodeURIComponent(/ids=([^&]+)/.exec(p)[1]);
-      return jobAt(id, 'done');
+      return jobAt(id, 'done', { env: { arch: 'arm64' } });
     },
   };
   return { conn, bodies };
