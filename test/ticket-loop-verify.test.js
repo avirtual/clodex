@@ -6819,6 +6819,11 @@ const ledgerRows = (f) => {
   } catch { return []; }
 };
 const endsFor = (f, id) => ledgerRows(f).filter((r) => r.id === id && r.phase === 'end').map(({ endedAt, ...r }) => r);
+const ledgerFile = (f) => pathReal.join(f.home, 'logs', 'suite-runs.jsonl');
+const seedStart = (f, id) => {
+  fsReal.mkdirSync(pathReal.join(f.home, 'logs'), { recursive: true });
+  fsReal.appendFileSync(ledgerFile(f), `${JSON.stringify({ id, phase: 'start' })}\n`);
+};
 const reapEnd = (id, why) => ({
   id, phase: 'end', outcome: 'killed', reason: `the ticket loop stopped an abandoned run: ${why}`, pass: null, fail: null, tests: null, durationMs: null,
 });
@@ -6852,6 +6857,7 @@ for (const [why, id, runs, slowOwned] of [
     commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
     const f = mkLoop({ repo });
     const pid = sleeper(t);
+    seedStart(f, id);
     scriptSuite(f, runs(f, pid));
     if (slowOwned) f.m._slowTestsOwned = slowOwned(f);
     f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
@@ -6876,6 +6882,7 @@ test('t2598: a re-close reaping the previous attempt\'s runner writes its end ro
     verifyHold: { step: 'verify: suite', at: Date.now(), evidence: 'lock', recovery: 'infra' },
   }]);
   f.m._stampRunnerPid(f.team, 't1', pid, null, 'run-a');
+  seedStart(f, 'run-a');
   assert.strictEqual(f.one().runnerRunId, 'run-a', 'ENTER: the record carries the run id beside the pid');
 
   f.m._handleTask(f.seat('team-hand'), { type: 'task', sub: 'done', id: 't1', who: null, body: 'again' });
@@ -6885,6 +6892,29 @@ test('t2598: a re-close reaping the previous attempt\'s runner writes its end ro
   assert.ok(!alive(pid), 'ENTER: the previous runner was reaped');
   assert.deepStrictEqual(endsFor(f, 'run-a'), [reapEnd('run-a', 'the ticket was reported done again')]);
   assert.strictEqual(f.one().runnerRunId, undefined, 'and the record drops the run id with the pid');
+});
+
+test('t2624: a reaped runner whose run id has no start row leaves the ledger byte-identical; one with a start row gets its end row', async (t) => {
+  const reaped = async (withStart) => {
+    const repo = mkRepo();
+    commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+    const f = mkLoop({ repo });
+    const pid = sleeper(t);
+    seedStart(f, 'run-other');
+    if (withStart) seedStart(f, 'run-g');
+    const before = fsReal.readFileSync(ledgerFile(f));
+    scriptSuite(f, [{ ...NOT_RUN, runnerPid: pid, runId: 'run-g' }]);
+    f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
+    await f.m._runTicketLoop(f.team, 't1');
+    await untilDead(pid);
+    assert.ok(!alive(pid), 'ENTER: the loop reaped the runner');
+    return { before, after: fsReal.readFileSync(ledgerFile(f)), ends: endsFor(f, 'run-g') };
+  };
+  const started = await reaped(true);
+  assert.deepStrictEqual(started.ends, [reapEnd('run-g', 'the suite could not be run')]);
+  const unstarted = await reaped(false);
+  assert.deepStrictEqual(unstarted.ends, []);
+  assert.ok(unstarted.after.equals(unstarted.before), 'the ledger is byte-identical');
 });
 
 test('t2598: a reaped runner that already wrote its own end row gets no second one from the loop', async (t) => {
@@ -9408,7 +9438,7 @@ for (const [hostArch, held] of [['arm64', true], ['x64', false], ['x86_64', fals
     }
     assert.strictEqual(p.b.f.created.length, 0, 'no reviewer');
     assert.deepStrictEqual({ ...t.verifyHold, at: typeof t.verifyHold.at }, {
-      step: 'verify: box', at: 'number', evidence: `no runner of the required architecture: ${ARCH_WHY}`, recovery: 'box', code: 'arch-mismatch', class: 'deterministic',
+      step: 'verify: box', at: 'number', evidence: `no runner of the required architecture: ${ARCH_WHY}`, recovery: 'box', code: 'arch-mismatch', class: 'deterministic', holdWhy: 'the home machine is arm64, the team requires amd64',
     });
     assert.strictEqual(t.boxRetry, undefined, 'one hold, no retry');
     assert.deepStrictEqual(heldNotes(p.b.f), [
@@ -9443,6 +9473,27 @@ test('t2622: _runTicketSuite on home arm64 with amd64 required holds with the ho
   const merged = await b.f.m._runTicketSuite(b.f.team, b.f.one(), null, { merge: true });
   assert.deepStrictEqual([merged.held, merged.decidedBy, b.events], [undefined, 'home', ['spawn']]);
 });
+
+for (const [reason, testRunner, recovery] of [
+  ['the home machine has the wrong architecture', { ...GATE_ON, arch: 'amd64' },
+    'No box result decided this verify, and the home machine is arm64, the team requires amd64, so the home suite could not decide. Once the runner can decide, [agent:task verify t1] tries the box again.'],
+  ['fallback:hold', { ...GATE_ON, fallback: 'hold' },
+    'No box result decided this verify, and fallback:hold kept the home suite from running. Once the runner can decide, [agent:task verify t1] tries the box again.'],
+]) {
+  test(`t2624: a box hold caused by ${reason} renders its own reason in the recovery text`, async () => {
+    const p = provenanceLoop({ testRunner, box: true, extraDeps: { hostArch: 'arm64' } });
+    p.b.f.m._boxDecide = undecided('runner-unreachable', 'gone');
+    p.seed();
+    await p.loop();
+    assert.strictEqual(p.b.f.one().verifyHold.recovery, 'box', 'ENTER: the verify is held at verify: box');
+    p.b.f.injected.length = 0;
+    p.b.f.m._handleTask(p.b.f.seat('lead'), { type: 'task', sub: 'respec', id: 't1', who: null, body: 'x' });
+    assert.deepStrictEqual(p.b.f.injected, [
+      `[agent:task] error: respec replaces the spec of an OPEN ticket; t1 is done — it is held at "verify: box"; ${recovery}`
+      + ' — your task respec body (1 bytes) is saved for the next 30 minutes and then swept: /tmp/spill-stub.txt — copy it out before then',
+    ]);
+  });
+}
 
 test('t2622: a transient hold on home arm64 with amd64 required is retried by the sweep, as under fallback:hold', async () => {
   const r = retryLoop({ testRunner: GATE_AMD, extraDeps: { hostArch: 'arm64' } });
