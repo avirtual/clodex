@@ -1642,7 +1642,7 @@ test('t2527: two concurrent picks, runner-1 idle and runner-2 full: the claim fi
 
 const HELD_INFO = (slots) => ({ ok: true, info: { queue: { running: 'j', queued: [] }, slots, env: { runner: 'box', platform: 'linux', arch: 'arm64', node: 'v22', envKey: 'k' } } });
 
-test('t2603: a pool line says why every slot reads as in use when the runner names it, and prints as before when it does not', async () => {
+test('t2603: a pool line says why every slot reads as in use when the runner names it, and prints as before when it does not (_runnerPoolLines)', async () => {
   const infos = { p1: HELD_INFO({ total: 2, inUse: 2, held: 'alone' }), p2: HELD_INFO({ total: 2, inUse: 2 }) };
   const f = mkFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'off', pool: [{ peer: 'runner-2' }] } }, peers: [R1, R2], client: { reachable: async (id) => infos[id] } });
   const lines = (await f.verb('[agent:team runner]'))[0].split('\n');
@@ -1685,7 +1685,7 @@ function unusableFixture({ box = BOX_TEXT, p2 = BOX_INFO(NO_IMAGE) } = {}) {
 
 const NOTICE = `[runner runner-2 NO BOX] runner-2 has had no usable box for the box definition ${BOX_HASH.slice(0, 12)} of team since 2026-12-01 00:00 UTC (over 24 h), so it takes none of the team's box jobs: no image for box 0123 on this runner. Turning on "Build box images that teams ask for" in that runner's Preferences, or loading an image labelled for the box there, fixes it.`;
 
-test('t2603: a pool runner with no usable box tells the lead once at 24 h, not at 23 h, and a new episode tells again', async () => {
+test('t2603: a pool runner with no usable box tells the lead once at 24 h, not at 23 h, and a new episode tells again (_runnerBoxSighting, _notifyRunnerUnusable)', async () => {
   const u = unusableFixture();
   await u.pick();
   u.at(T0 + 23 * HOUR);
