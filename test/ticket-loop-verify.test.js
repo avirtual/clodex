@@ -7276,13 +7276,13 @@ const BOX_FALLBACKS = [
   ['runner killed', 'run budget', 'run-budget', 'budget', 'timeout', 'the suite did not finish within 1260000ms (killed); last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests'],
   ['refused', 'outcome unknown', 'outcome-unknown', 'unknown', 'unknown', 'runner refused the job: nope'],
   ['cancelled', 'outcome unknown', 'outcome-unknown', 'unknown', 'unknown', 'cancelled on runner; last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests'],
-  ['no totals', 'no totals', 'no-totals', 'deterministic', 'no-summary', null],
+  ['no totals', 'no totals', 'no-totals', 'deterministic', 'no-summary', 'no "TOTALS: <n> pass, <n> fail, <n> tests" line (exit 0); last: partial'],
   ['tree mismatch', 'tree mismatch', 'tree-mismatch', 'deterministic', 'unknown', 'runner answered for tree cccccccc, not aaaaaaaa'],
-  ['definition mismatch', 'definition mismatch', 'definition-mismatch', 'deterministic', 'unknown', 'box mismatch: asked box 2d7c08e27395, runner ran image eeeeeeeeeeee'],
+  ['definition mismatch', 'definition mismatch', 'definition-mismatch', 'deterministic', 'unknown', 'box mismatch: asked box 2d7c08e27395, runner ran image eeeeeeeeeeee; last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests'],
   ['runner restart', 'runner restart', 'runner-restart', 'transient', 'unknown', 'runner restarted'],
   ['build budget', 'box build', 'box-build-budget', 'budget', 'timeout', 'the box build did not finish within the 1500000ms build budget (cancelled)'],
   ['build failed', 'box build', 'box-build-failed', 'deterministic', 'unknown', 'box build on runner: docker build exited 1: ERROR: boom'],
-  ['box options failed', 'box options', 'box-args-failed', 'deterministic', 'unknown', 'the runner owner\'s box options failed to start the box (card-a)'],
+  ['box options failed', 'box options', 'box-args-failed', 'deterministic', 'unknown', 'the runner owner\'s box options failed to start the box (card-a); last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests'],
 ];
 
 for (const [local, script] of [['green', SHADOW_LOCAL.green], ['red', SHADOW_LOCAL.red]]) {
