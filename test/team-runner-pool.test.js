@@ -2120,7 +2120,8 @@ test('t2621: a queued move resubmits with arch', async () => {
 test('t2621: a shadow run puts arch on its submit body', async () => {
   const a = bodyConn();
   const { client } = clientOver({ p1: a.conn });
-  await client.shadow({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', team: 'tm', ticket: 't1', arch: 'arm64' });
+  assert.ok(await client.shadow({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', team: 'tm', ticket: 't1', arch: 'arm64' }), 'ENTER: the shadow run was taken');
+  for (let i = 0; i < 50 && !a.bodies.length; i += 1) await new Promise((res) => setImmediate(res));
   assert.deepStrictEqual(a.bodies.map((b) => [b.shadow, b.arch]), [[true, 'arm64']]);
 });
 
