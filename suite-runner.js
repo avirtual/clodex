@@ -1554,12 +1554,13 @@ function createSuiteRunner({
     const named = want && BOX_HASH_RE.test(String(want.definitionHash)) && Number.isInteger(want.rev) && want.rev >= 1
       ? { definitionHash: want.definitionHash, rev: want.rev } : null;
     const boxAnswer = named ? await namedBoxState(named, origin) : await boxState(null);
+    const held = onDrained ? 'draining' : fenced ? 'fenced' : maintenance ? 'maintenance' : aloneActive() ? 'alone' : null;
     return {
       ok: true, bootId, env, isolation: isoState, box: boxAnswer,
       shares: held.map(({ name, version }) => ({ name, version })),
       limits: { packMaxBytes: lim.packMaxBytes, chunkMax: lim.chunkMax, queueMax: lim.queueMax },
       queue: { running: active.size ? active.keys().next().value : null, queued: queue().map((j) => j.id) },
-      slots: { total: slotTotal, inUse: onDrained || fenced || maintenance || aloneActive() ? slotTotal : active.size },
+      slots: { total: slotTotal, inUse: held ? slotTotal : active.size, ...(held && active.size < slotTotal ? { held } : {}) },
       pending: [...jobs.values()].filter((j) => j.state === 'awaiting-pack' || (j.state === 'build' && !active.has(j.id))).length,
       exclusive: exclusiveMode,
     };

@@ -1894,7 +1894,7 @@ test('a draining runner finishes its running job with its result, starts no queu
   assert.strictEqual((await f.upload(f.body('d2'))).state, 'queued');
   assert.strictEqual((await f.runner.submit(f.body('d3'))).state, 'queued');
   await drain();
-  assert.deepStrictEqual((await f.runner.info()).slots, { total: 3, inUse: 3 });
+  assert.deepStrictEqual((await f.runner.info()).slots, { total: 3, inUse: 3, held: 'draining' });
   assert.deepStrictEqual([await slotsOf(f.runner), f.calls.map((c) => c.job)], [{ slots: { total: 3, inUse: 1 }, running: ['d1'], waiting: ['d2', 'd3'] }, ['d1']]);
   f.held.get('d1').stdout.write('TOTALS: 2 pass, 1 fail, 3 tests\n');
   f.held.get('d1').finish(1);
@@ -1943,7 +1943,7 @@ test('t2428: an exclusive job waits for an idle runner, holds the jobs behind it
   await drain();
   assert.deepStrictEqual(await slotsOf(f.runner), { slots: { total: 3, inUse: 1 }, running: ['x-alone'], waiting: ['x2'] });
   const info = await f.runner.info();
-  assert.deepStrictEqual([info.slots, info.exclusive], [{ total: 3, inUse: 3 }, 'honour']);
+  assert.deepStrictEqual([info.slots, info.exclusive], [{ total: 3, inUse: 3, held: 'alone' }, 'honour']);
   assert.deepStrictEqual(await exclusiveRows(f.runner), [['x-alone', 'honoured'], ['x2', null]]);
   const polled = (await f.runner.poll(['x-alone', 'x2'])).jobs.map((j) => [j.id, j.exclusive]);
   assert.deepStrictEqual(polled, [['x-alone', 'honoured'], ['x2', undefined]]);
@@ -2425,7 +2425,7 @@ test('t2400: a fenced runner shows no free slot and refuses a new job; admitted 
   assert.strictEqual(pending.state, 'awaiting-pack', 'ENTER: a second job is admitted and waiting on its pack');
   assert.deepStrictEqual(await fenceSlots(f.runner), [2, 1]);
   f.runner.fence(true);
-  assert.deepStrictEqual(await fenceSlots(f.runner), [2, 2]);
+  assert.deepStrictEqual((await f.runner.info()).slots, { total: 2, inUse: 2, held: 'fenced' });
   assert.deepStrictEqual(await f.runner.submit(f.body('newcomer', 'hand')), REFUSED_RESTARTING);
   assert.strictEqual((await f.runner.submit(f.body('uploading', 'hand', { full: true }))).ok, true, 'a resubmit of an admitted job is not a new admission');
   assert.strictEqual((await f.runner.poll(['blocker'])).jobs[0].state, 'running');
