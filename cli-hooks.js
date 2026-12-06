@@ -490,7 +490,6 @@ exit 0
     const ackPath = pathFor(REGISTRY_DIR, name, 'acks');
     const ackScriptPath = pathFor(REGISTRY_DIR, name, 'acksScript');
     fs.writeFileSync(ackScriptPath, `#!/bin/bash
-IFS= read -r -d '' _ || true
 [ -s "${ackPath}" ] || exit 0
 ${INTERP} - "${ackPath}" <<'JSEOF'
 const fs = require('fs');
@@ -714,7 +713,6 @@ ${INTERP} -e "$JS" - "${pendingDir}" "${seatMsgDir ? fs.realpathSync(seatMsgDir)
     const ctxwarnPath = pathFor(REGISTRY_DIR, name, 'ctxwarn');
     const ctxwarnScriptPath = pathFor(REGISTRY_DIR, name, 'ctxwarnScript');
     fs.writeFileSync(ctxwarnScriptPath, `#!/bin/bash
-IFS= read -r -d '' _ || true
 [ -s "${ctxwarnPath}" ] || exit 0
 ${INTERP} - "${ctxwarnPath}" <<'JSEOF'
 const fs = require('fs');
@@ -739,7 +737,6 @@ JSEOF
     const selectionPath = pathFor(REGISTRY_DIR, name, 'selection');
     const selectionScriptPath = pathFor(REGISTRY_DIR, name, 'selectionScript');
     fs.writeFileSync(selectionScriptPath, `#!/bin/bash
-IFS= read -r -d '' _ || true
 [ -s "${selectionPath}" ] || exit 0
 ${INTERP} - "${selectionPath}" <<'JSEOF'
 const fs = require('fs');
@@ -781,7 +778,6 @@ JSEOF
     const noticeQueuePath = path.join(REGISTRY_DIR, 'notices', name, 'queue.jsonl');
     const noticeScriptPath = pathFor(REGISTRY_DIR, name, 'noticeScript');
     fs.writeFileSync(noticeScriptPath, `#!/bin/bash
-IFS= read -r -d '' _ || true
 [ -s "${noticeQueuePath}" ] || exit 0
 ${INTERP} - "${noticeQueuePath}" <<'JSEOF'
 const fs = require('fs');
@@ -821,7 +817,6 @@ JSEOF
     // including the one before the resume this cache exists to serve.
     const ipcdeltaScriptPath = pathFor(REGISTRY_DIR, name, 'ipcdeltaScript');
     fs.writeFileSync(ipcdeltaScriptPath, `#!/bin/bash
-IFS= read -r -d '' _ || true
 [ -s "${promptCacheDir}/delta.md" ] || exit 0
 ${INTERP} - "${promptCacheDir}" <<'JSEOF'
 const fs = require('fs'), path = require('path');
