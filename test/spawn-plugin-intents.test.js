@@ -23,7 +23,7 @@ function harness(rec, team = null) {
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], os: tmpHomeOs(), fs, path,
     resolveTeam: () => team,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ get: (n) => (n === 'spawner' ? rec : null), setStripLevel() {}, setAutoCompact() {}, setPlugins() {} }),
     withoutPrivilegedIntentsFor: registry.withoutPrivilegedIntentsFor,
     ensureDir: () => {},
@@ -114,7 +114,7 @@ test('template-save names the exec commands it strips and the intents a spawn ma
     refreshAppMenu: () => {},
     getPersistence: () => ({ get: () => null }),
     withoutPrivilegedIntentsFor: registry.withoutPrivilegedIntentsFor,
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
   }, {});
   const injected = [];
   const m = Object.create(methods);

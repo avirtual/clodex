@@ -145,7 +145,7 @@ function mkManager() {
     pty: { spawn: () => ({ onData() {}, onExit() {}, pid: 999 }) },
     os: tmpHomeOs(),
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     WIRE_SHADOW: false,
     WIRE_INTENTS_LIVE: true,
     setupClaudeHook: hooks.setupClaudeHook,
@@ -263,7 +263,7 @@ test('ipc: setIntents, setPlugins and setPluginGrants each refresh the seat cata
     on: (ch, fn) => handlers.set(ch, fn),
     persistence,
     manager: { sessions: new Map(), refreshSeatCatalog: (n) => refreshed.push(n) },
-    log: { info() {}, error() {} },
+    log: { info() {}, error() {}, debug() {} },
   }, { get(t, p) { return p in t ? t[p] : stub(); } });
   registerIpcHandlers(deps);
   for (const [ch, arg] of [['session:setIntents', ['browser']], ['session:setPlugins', ['browser-pane']], ['session:setPluginGrants', []]]) {
@@ -287,7 +287,7 @@ test('plugin host: activate and deactivate tell the manager to refresh every sea
       refreshAllSeatCatalogs: () => { calls += 1; },
     },
     getUiSettings: () => ({ get: () => ({}), set: () => {} }),
-    log: { info: () => {}, error: () => {} },
+    log: { info: () => {}, error: () => {}, debug: () => {} },
     userDataPath: dir,
     fs, path,
     gitWorktree: {},

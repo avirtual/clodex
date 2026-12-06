@@ -206,7 +206,7 @@ function execFixture(t, bin, { client = null, team = null, peers = null, desk = 
   const broadcasts = [];
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], REGISTRY_DIR, isFilenameToken, parseAndValidate, os: tmpHomeOs(), fs, path,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ list: () => [], get: () => ({ execCommands: ['cmd'] }) }),
     getSuiteClient: () => client, suiteSnapshot,
     gitWorktree: { listWorktrees: async () => ({ ok: true, worktrees: [{ path: team ? team.root : '/nowhere' }] }) },

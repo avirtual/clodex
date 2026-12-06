@@ -60,7 +60,7 @@ function mkEngine(info) {
   return createEngine({
     userDataPath: tmp,
     seams: { noSeed: true, registryDir: path.join(tmp, 'clodex-home') },
-    log: { info(tag, msg) { if (info) info.push(`${tag}: ${msg}`); }, warn() {}, error() {} },
+    log: { info(tag, msg) { if (info) info.push(`${tag}: ${msg}`); }, warn() {}, error() {}, debug() {} },
   });
 }
 
@@ -302,7 +302,7 @@ function mkManager(rec) {
     }),
     notifyOS: () => {},
     fs: require('node:fs'),
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   const m = new SessionManager();
   m._holdKeeper = {
@@ -464,7 +464,7 @@ test('a restored perpetual hold is visible and stoppable before the seat takes a
     on: () => {},
     manager: eng.manager,
     persistence: p,
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, debug: () => {} },
   });
   const r = handlers.get('wire:hold')(null, 'w', 0, false, false);
   assert.strictEqual(r.ok, true, `wire:hold off must reach the keeper: ${JSON.stringify(r)}`);

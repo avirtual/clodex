@@ -204,7 +204,7 @@ function execEnvFor(team) {
   };
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], REGISTRY_DIR, isFilenameToken, parseAndValidate, os: tmpHomeOs(), fs, path,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ list: () => [], get: () => ({ execCommands: ['cmd'] }) }),
     childProcess: { spawn: (cmd, args, opts) => { spawned.push(opts); return fakeChild(); } },
   });

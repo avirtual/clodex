@@ -12,7 +12,7 @@ const { parseRemindSpec } = require('../remind-schedule');
 const { isFilenameToken, parseAndValidate, clampReplyBody } = require('../exec-schema');
 const { initStores, MISFIRE_KINDS, MISFIRE_KEEP, MISFIRE_PRUNE_AT } = require('../stores');
 
-const quiet = { info: () => {}, warn: () => {}, error: () => {} };
+const quiet = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
 
 function freshStores() {
   const userData = mkTmpRoot('misfire-ud-');

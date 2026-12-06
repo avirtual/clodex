@@ -71,7 +71,7 @@ function realManager(persistence) {
   const SessionManager = createSessionManager({
     knownSkillNames: () => [],
     getRemoteServer: () => null,
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     getUiSettings: () => ({ get: () => ({}) }),
     getPersistence: () => persistence,
   });

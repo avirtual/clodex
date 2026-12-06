@@ -11,6 +11,11 @@ const { mkTmpRoot, mkTmpDirIn } = require('./lib/tmp-roots');
 const SCRIPT = path.join(__dirname, '..', 'peering', 'clodex-deploy.sh');
 const VER = 'v22.9.9';
 const BASH = '/bin/bash';
+const TAR_EXECS_XZ = /GNU tar/.test(spawnSync('tar', ['--version'], { encoding: 'utf8' }).stdout || '');
+const HAS_XZ = !!spawnSync('/bin/sh', ['-c', 'command -v xz'], { encoding: 'utf8' }).stdout.trim();
+const NO_XZ = TAR_EXECS_XZ && !HAS_XZ
+  ? 'GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked'
+  : false;
 
 function linkReal(bin, tools) {
   for (const tool of tools) {
@@ -55,7 +60,7 @@ function mkMirror(root, { corruptSum = false } = {}) {
 function runEnsureNode(root, { mirror, nodeOnPath = null, version = VER, home = null } = {}) {
   if (!home) home = mkTmpDirIn(root, 'home-');
   const bin = mkTmpDirIn(root, 'pathbin-');
-  linkReal(bin, ['curl', 'grep', 'cut', 'head', 'mktemp', 'rm', 'mkdir', 'tar', 'mv', 'ln', 'sha256sum', 'sed', 'cat']);
+  linkReal(bin, ['curl', 'grep', 'cut', 'head', 'mktemp', 'rm', 'mkdir', 'tar', 'xz', 'mv', 'ln', 'sha256sum', 'sed', 'cat']);
   if (!fs.existsSync(path.join(bin, 'sha256sum'))) {
     fs.writeFileSync(path.join(bin, 'sha256sum'), '#!/bin/sh\nexec shasum -a 256 "$@"\n', { mode: 0o755 });
   }
@@ -87,7 +92,7 @@ function runEnsureNode(root, { mirror, nodeOnPath = null, version = VER, home = 
   return { ...r, home };
 }
 
-test('ensure_node: no node on PATH → installs from the mirror, symlinks, ::log line', () => {
+test('ensure_node: no node on PATH → installs from the mirror, symlinks, ::log line', { skip: NO_XZ }, () => {
   const root = mkTmpRoot('ensure-node-fresh-');
   const mirror = mkMirror(root);
   const r = runEnsureNode(root, { mirror });
@@ -106,7 +111,7 @@ test('ensure_node: no node on PATH → installs from the mirror, symlinks, ::log
     'the installed node is the one the mirror served');
 });
 
-test('ensure_node: node >= 20 already on PATH → returns without downloading anything', () => {
+test('ensure_node: node >= 20 already on PATH → returns without downloading anything', { skip: NO_XZ }, () => {
   const root = mkTmpRoot('ensure-node-present-');
   const mirror = mkMirror(root);
   const r = runEnsureNode(root, { mirror, nodeOnPath: '22' });
@@ -119,7 +124,7 @@ test('ensure_node: node >= 20 already on PATH → returns without downloading an
     '~/.local/node is absent — nothing was downloaded or unpacked');
 });
 
-test('ensure_node: a re-run adopts the user-local node it installed and never touches the mirror', () => {
+test('ensure_node: a re-run adopts the user-local node it installed and never touches the mirror', { skip: NO_XZ }, () => {
   const root = mkTmpRoot('ensure-node-rerun-');
   const mirror = mkMirror(root);
   const first = runEnsureNode(root, { mirror });
@@ -135,7 +140,7 @@ test('ensure_node: a re-run adopts the user-local node it installed and never to
     `a re-run emits no install marker at all; got: ${JSON.stringify(second.stdout)}`);
 });
 
-test('ensure_node: checksum mismatch → ::fail preflight node-checksum-mismatch, nothing linked', () => {
+test('ensure_node: checksum mismatch → ::fail preflight node-checksum-mismatch, nothing linked', { skip: NO_XZ }, () => {
   const root = mkTmpRoot('ensure-node-badsum-');
   const mirror = mkMirror(root, { corruptSum: true });
   const r = runEnsureNode(root, { mirror });
@@ -149,7 +154,7 @@ test('ensure_node: checksum mismatch → ::fail preflight node-checksum-mismatch
   assert.strictEqual(fs.existsSync(path.join(r.home, '.local', 'node')), false, '~/.local/node was not created');
 });
 
-test('ensure_node: an unsupported arch fails by name rather than guessing a tarball', () => {
+test('ensure_node: an unsupported arch fails by name rather than guessing a tarball', { skip: NO_XZ }, () => {
   const root = mkTmpRoot('ensure-node-arch-');
   const mirror = mkMirror(root);
   const bin = mkTmpDirIn(root, 'archbin-');
@@ -169,7 +174,7 @@ test('ensure_node: an unsupported arch fails by name rather than guessing a tarb
     `the arch marker names the arch; got: ${JSON.stringify(r.stdout)}`);
 });
 
-test('ensure_node: with no CLODEX_NODE_VERSION it picks the first v22.x out of index.json', () => {
+test('ensure_node: with no CLODEX_NODE_VERSION it picks the first v22.x out of index.json', { skip: NO_XZ }, () => {
   const root = mkTmpRoot('ensure-node-pick-');
   const mirror = mkMirror(root);
   fs.writeFileSync(path.join(mirror, 'index.json'),
@@ -180,7 +185,7 @@ test('ensure_node: with no CLODEX_NODE_VERSION it picks the first v22.x out of i
     `the first v22.x entry was chosen; got: ${JSON.stringify(r.stdout)}`);
 });
 
-test('ensure_node: a mac with no node keeps the hard fail (never downloads a Linux tarball)', () => {
+test('ensure_node: a mac with no node keeps the hard fail (never downloads a Linux tarball)', { skip: NO_XZ }, () => {
   const root = mkTmpRoot('ensure-node-mac-');
   const mirror = mkMirror(root);
   const bin = mkTmpDirIn(root, 'macbin-');

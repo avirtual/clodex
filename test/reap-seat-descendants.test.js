@@ -63,7 +63,7 @@ function mkManager(log, deps = {}) {
     notifyOS: () => {},
     fs: require('node:fs'),
     childProcess,
-    log: log || { info: () => {}, warn: () => {}, error: () => {} },
+    log: { debug: () => {}, ...(log || { info: () => {}, warn: () => {}, error: () => {} }) },
     ...deps,
   });
   const m = new SessionManager();

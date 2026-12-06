@@ -66,7 +66,7 @@ function mkManager(extra = {}) {
     getUiSettings: () => ({ get: () => ({}) }),
     getPersistence: () => ({ list: () => [], get: () => null }),
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     ...extra,
   });
   const m = new SessionManager();
@@ -240,7 +240,7 @@ test('wire:quota serves the stored reading, so a window opened before any turn i
     on: () => {},
     manager: m,
     persistence: {},
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn: () => {}, debug: () => {} },
   });
   const fn = handlers.get('wire:quota');
   assert.ok(fn, 'ENTER: the handler registered — every assertion below is vacuous otherwise');

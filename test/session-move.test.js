@@ -775,7 +775,7 @@ function mkExitProbe() {
     cleanupCodexHook: () => {},
     cleanupSkills: () => {},
     cleanupAgentPlugin: () => {},
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
     DEFAULT_WORKSPACE_ID: 'default',
   });
   const m = new SessionManager();
@@ -1059,7 +1059,7 @@ function mkMenuTemplate(entry, { REGISTRY_DIR = null, revealed = [], peers = nul
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn),
     on: (ch, fn) => handlers.set(ch, fn),
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
     persistence: { get: () => entry },
     promptLibrary: { list: () => [] },
     popupMenu: (tpl) => { template = tpl; },

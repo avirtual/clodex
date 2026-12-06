@@ -42,7 +42,7 @@ test('session-manager builds the wire with a SpillShownStore under userData', as
     getUiSettings: () => ({ get: () => ({}) }),
     getPersistence: () => ({ list: () => [], get: () => null }),
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   const m = new SessionManager();
   m._broadcast = () => {};
@@ -72,7 +72,7 @@ test('session-manager _cleanup keeps the spill-shown record only while the app i
       getUiSettings: () => ({ get: () => ({}) }),
       getPersistence: () => ({ list: () => [], get: () => null }),
       notifyOS: () => {},
-      log: { info: () => {}, warn: () => {}, error: () => {} },
+      log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     });
     const m = new SessionManager();
     m._broadcast = () => {};

@@ -246,7 +246,7 @@ function mkManager() {
     JsonlWatcher: class { start() {} stop() {} },
     pty: { spawn: (_cmd, args) => { spawnArgs = args; return { onData() {}, onExit() {}, pid: 999 }; } },
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     WIRE_SHADOW: false,
     WIRE_INTENTS_LIVE: false,
     setupClaudeHook: (n) => {

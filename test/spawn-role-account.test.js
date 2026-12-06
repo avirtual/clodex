@@ -39,7 +39,7 @@ function mkSpawn(t, { role = {}, tplType = 'clodent', tplEnv = null, spawnerOnOt
   const store = fakeStore();
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], os: tmpHomeOs(), fs, path,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => store,
     getAccounts: () => ({
       list: () => Object.keys(ACCOUNTS).map((label) => ({ label })),

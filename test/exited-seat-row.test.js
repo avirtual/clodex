@@ -93,7 +93,7 @@ function mkProbe() {
     cleanupCodexHook: () => {},
     cleanupSkills: () => {},
     cleanupAgentPlugin: () => {},
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
     DEFAULT_WORKSPACE_ID: 'default',
   });
   const m = new SessionManager();
@@ -155,7 +155,7 @@ test('session:retrySpawn clears exitedAt/exitCode/exitSignal on the record it re
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn),
     on: () => {},
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
     manager: m,
     persistence,
     workspaceOfSender: () => 'ws',
@@ -180,7 +180,7 @@ test('restore draws an exitedAt record as an exited row and spawns nothing', asy
     proxyPoller: { snapshot: () => null },
     maybeCompactBeforeResume: async () => {},
     readCtxFor: () => ({}),
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
   });
   assert.strictEqual(created, 0);
   assert.strictEqual(out.length, 1);

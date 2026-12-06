@@ -1056,7 +1056,7 @@ function makeWiredPair({ intents = ['fake-note'], noHost = false } = {}) {
     engine = createPluginHostEngine({
       manager: m,
       getUiSettings: () => ({ get: () => ({}), set: () => {} }),
-      log: { info: () => {}, error: () => {} },
+      log: { info: () => {}, error: () => {}, debug: () => {} },
       userDataPath: dir,
       fs,
       path,

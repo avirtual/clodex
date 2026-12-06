@@ -88,7 +88,7 @@ function harness(t) {
     pty: { spawn: () => ({ onData() {}, onExit() {}, pid: 999 }) },
     os: tmpHomeOs(),
     notifyOS: () => {},
-    log: { info: (_c, msg) => infos.push(msg), warn: () => {}, error: () => {} },
+    log: { info: (_c, msg) => infos.push(msg), warn: () => {}, error: () => {}, debug: () => {} },
   });
   const m = new SessionManager();
   m._shadowSink = { append() {} };

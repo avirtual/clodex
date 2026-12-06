@@ -43,7 +43,7 @@ test('a restart re-seeds grantable onto the record', () => {
   const upserts = [];
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], os: tmpHomeOs(), fs, path,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ upsert: (e) => upserts.push(e), get: () => null }),
     ensureDir: () => {},
     AGENT_NAME_RE: /^[a-zA-Z0-9._-]{1,64}$/,
@@ -92,7 +92,7 @@ test('session:setGrantable and session:grantable write and read the record throu
     handle: (ch, fn) => handlers.set(ch, fn),
     on: (ch, fn) => handlers.set(ch, fn),
     persistence,
-    log: { info() {}, error() {}, warn() {} },
+    log: { info() {}, error() {}, warn() {}, debug() {} },
   }, { get(t, p) { return p in t ? t[p] : stub(); } }));
   assert.deepStrictEqual(handlers.get('session:grantable')(null, 'lead'), { ok: true, grantable: { execCommands: [], intents: [], flags: [] } });
   const set = handlers.get('session:setGrantable')(null, 'lead', { execCommands: ['avh-chat'], flags: ['--dangerously-skip-permissions'] });

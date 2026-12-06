@@ -39,7 +39,7 @@ function managerWith(templatesList, { leadArgs = [], leadExec = undefined, leadM
     fs,
     path,
     resolveTeam,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({
       get: (n) => (n === 'lead' ? { name: 'lead', extraArgs: leadArgs, ...(leadExec ? { execCommands: leadExec } : {}), ...(leadMcp ? { mcpServers: leadMcp } : {}), ...(leadEnv ? { env: leadEnv } : {}) } : null),
       setStripLevel() {}, setAutoCompact() {},

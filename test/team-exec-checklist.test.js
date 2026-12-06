@@ -46,7 +46,7 @@ function mkBox() {
     persistence: { get: (n) => records[n] || null },
     manager: { teamNameOf: (_n, cwd) => (cwd === repo ? 'avh' : null) },
     execLibrary: { list: () => libRows.map((r) => ({ ...r })) },
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
   }, { get: (t, p) => (p in t ? t[p] : stub()) });
   registerIpcHandlers(deps);
   return { handlers, repo, elsewhere, team, home, tmp };
@@ -97,7 +97,7 @@ function dispatchHarness({ home, team, repo, grants }) {
     parseAndValidate,
     resolveTeam: (cwd) => (cwd === repo ? team : null),
     os: tmpHomeOs(), fs, path,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ list: () => [], get: () => ({ execCommands: grants }) }),
     childProcess: { spawn: (cmd, args) => { spawned.push([cmd, ...args]); throw new Error('spawn stubbed'); } },
   });

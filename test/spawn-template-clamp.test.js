@@ -26,7 +26,7 @@ function harness({ rec = null, team = null, others = {}, resolve = null } = {}) 
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], os: tmpHomeOs(), fs, path,
     resolveTeam: resolve || (() => team),
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ get: (n) => (n === 'spawner' ? rec : (others[n] || null)), setStripLevel() {}, setAutoCompact() {} }),
     withoutPrivilegedIntentsFor: (x) => x,
     ensureDir: () => {},
@@ -417,7 +417,7 @@ for (const type of ['clodent', 'claude']) {
       proxyPoller: { snapshot: () => null },
       maybeCompactBeforeResume: async () => {},
       readCtxFor: () => ({}),
-      log: { error() {}, warn() {} },
+      log: { error() {}, warn() {}, debug() {} },
     });
     assert.strictEqual(created.length, 1);
     assert.deepStrictEqual(created[0][EXEC], ['avh-chat']);
@@ -479,7 +479,7 @@ for (const type of ['clodent', 'claude']) {
       proxyPoller: { snapshot: () => null },
       maybeCompactBeforeResume: async () => {},
       readCtxFor: () => ({}),
-      log: { error() {}, warn() {} },
+      log: { error() {}, warn() {}, debug() {} },
     });
     assert.deepStrictEqual(created.map((a) => a[EXEC]), [['avh-chat']]);
   });
@@ -529,7 +529,7 @@ test('restoring a lead replays only its held execCommands, never its grantable',
     proxyPoller: { snapshot: () => null },
     maybeCompactBeforeResume: async () => {},
     readCtxFor: () => ({}),
-    log: { error() {}, warn() {} },
+    log: { error() {}, warn() {}, debug() {} },
   });
   assert.strictEqual(created.length, 1);
   assert.deepStrictEqual(created[0][EXEC], ['clodex-team']);

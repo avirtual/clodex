@@ -150,14 +150,14 @@ function mkMuse({ proxyBase = PROXY, probeAnswer = { capabilities: { muse: true 
     whichBin: () => null,
     diagWarning: () => '',
     diagSummary: () => '',
-    log: { info: (scope, msg) => infos.push(msg), warn: (scope, msg) => warns.push(msg), error() {} },
+    log: { info: (scope, msg) => infos.push(msg), warn: (scope, msg) => warns.push(msg), error() {}, debug() {} },
     DEFAULT_WORKSPACE_ID: 'default',
   });
   const m = new SessionManager();
   m._sendToSession = () => {};
   m._broadcast = () => {};
   m._museLinkPollMs = 0;
-  const stop = (name) => {
+  const stop = (name, mockedT = null) => {
     const s = m.sessions.get(name);
     if (!s) return;
     try { if (s.sentinel) s.sentinel.stop(); } catch {}
@@ -167,6 +167,7 @@ function mkMuse({ proxyBase = PROXY, probeAnswer = { capabilities: { muse: true 
     clearTimeout(s._bootSettleTimer);
     clearTimeout(s._bootNudgeTimer);
     m.sessions.delete(name);
+    if (mockedT) mockedT.mock.timers.tick(Math.max(1, m._museLinkPollMs));
     return s._museLinkDone;
   };
   const env = { XDG_CONFIG_HOME: source, XDG_DATA_HOME: dataHome };
@@ -434,7 +435,7 @@ test('m2 poller: a deadline miss warns once, keeps the PTY, and links nothing th
     t.mock.timers.tick(5000);
     assert.throws(() => fsReal.lstatSync(f.link('seat')), /ENOENT/, 'the poller stopped at the deadline');
     assert.deepStrictEqual(f.order, ['spawn']);
-  } finally { await f.stop('seat'); }
+  } finally { await f.stop('seat', t); }
 });
 
 test('m2 poller: stops when the seat leaves the session map before its id lands', async () => {
@@ -450,6 +451,8 @@ test('m2 poller: stops when the seat leaves the session map before its id lands'
 });
 
 const setMtime = (p, ms) => { fsReal.utimesSync(p, ms / 1000, ms / 1000); return p; };
+const BIRTH_GAP_MS = 20;
+const spinPast = (ms) => { const cap = Date.now() + 200; while (Date.now() <= ms && Date.now() < cap); };
 const bornOrSkip = (t, p, ms) => {
   const born = setMtime(p, ms) && fsReal.statSync(p).birthtimeMs;
   if (Math.abs(born - ms) <= 1) return true;
@@ -465,8 +468,14 @@ test('t1095: fallback — no registry record ever lands; the deadline links the 
   try {
     const s = f.m.sessions.get('seat');
     const first = setMtime(writeTranscript(f.dataHome, SID), s.spawnedAt + 2000);
+    const bornFirst = fsReal.statSync(first).birthtimeMs;
+    spinPast(bornFirst + BIRTH_GAP_MS);
     const second = setMtime(writeTranscript(f.dataHome, ROTATED), s.spawnedAt + 1000);
-    assert.ok(fsReal.statSync(first).birthtimeMs < fsReal.statSync(second).birthtimeMs, 'ENTER: the first file written was born first');
+    if (bornFirst === fsReal.statSync(second).birthtimeMs) {
+      t.skip(`birthtimeMs stayed ${bornFirst} across a ${BIRTH_GAP_MS} ms gap between two creations: this filesystem's birth time is unusable`);
+      return;
+    }
+    assert.ok(bornFirst < fsReal.statSync(second).birthtimeMs, 'ENTER: the first file written was born first');
     t.mock.timers.tick(59999);
     assert.throws(() => fsReal.lstatSync(f.link('seat')), /ENOENT/, 'ENTER: nothing linked before the deadline');
     t.mock.timers.tick(1);
@@ -478,7 +487,7 @@ test('t1095: fallback — no registry record ever lands; the deadline links the 
     assert.deepStrictEqual(f.infos.filter((m) => m.includes('linked transcript')),
       [`seat: no session registered for pid 999 within 60000 ms — linked transcript ${first}`]);
     assert.strictEqual(s.sessionId, null, 'the id is the watcher retarget\'s to report, not the fallback\'s');
-  } finally { await f.stop('seat'); }
+  } finally { await f.stop('seat', t); }
 });
 
 test('t1095: fallback skips a session.jsonl another live muse seat already links', async (t) => {
@@ -500,7 +509,7 @@ test('t1095: fallback skips a session.jsonl another live muse seat already links
     assert.strictEqual(fsReal.readlinkSync(f.link('b')), free, 'the oldest-born file is a\'s; b takes the next oldest');
     assert.strictEqual(fsReal.readlinkSync(f.link('a')), linkedByA);
     assert.deepStrictEqual(f.warns, []);
-  } finally { await f.stop('a'); await f.stop('b'); }
+  } finally { await f.stop('a', t); await f.stop('b', t); }
 });
 
 test('t1104: two fresh seats — a file born within 1 s below the later seat\'s spawn is not the earlier seat\'s; a resolves deadline, b takes it', async (t) => {
@@ -521,7 +530,7 @@ test('t1104: two fresh seats — a file born within 1 s below the later seat\'s 
     assert.throws(() => fsReal.lstatSync(f.link('a')), /ENOENT/, 'a links nothing: the file may be b\'s');
     assert.strictEqual(fsReal.readlinkSync(f.link('b')), only);
     assert.deepStrictEqual(f.warns, ['a: no session registered for pid 999 within 60000 ms — transcript link pending']);
-  } finally { await f.stop('a'); await f.stop('b'); }
+  } finally { await f.stop('a', t); await f.stop('b', t); }
 });
 
 test('t1105: two seats 2 s apart — the earlier seat kept writing after the later one spawned; each links its own file by creation time', async (t) => {
@@ -553,7 +562,7 @@ test('t1105: two seats 2 s apart — the earlier seat kept writing after the lat
       `a: no session registered for pid 999 within 60000 ms — linked transcript ${own}`,
       `b: no session registered for pid 999 within 60000 ms — linked transcript ${theirs}`,
     ]);
-  } finally { await f.stop('a'); await f.stop('b'); }
+  } finally { await f.stop('a', t); await f.stop('b', t); }
 });
 
 test('t1105: two seats spawned in the same millisecond — the one inserted later bounds the earlier one; a resolves deadline, b takes the file', async (t) => {
@@ -576,7 +585,7 @@ test('t1105: two seats spawned in the same millisecond — the one inserted late
     assert.deepStrictEqual(f.warns, ['a: no session registered for pid 999 within 60000 ms — transcript link pending']);
     assert.deepStrictEqual(f.infos.filter((m) => m.includes('linked transcript')),
       [`b: no session registered for pid 999 within 60000 ms — linked transcript ${only}`]);
-  } finally { await f.stop('a'); await f.stop('b'); }
+  } finally { await f.stop('a', t); await f.stop('b', t); }
 });
 
 test('t1095: fallback — a session.jsonl older than the spawn is no candidate; the deadline warns and links nothing', async (t) => {
@@ -595,7 +604,7 @@ test('t1095: fallback — a session.jsonl older than the spawn is no candidate; 
     assert.deepStrictEqual(f.warns, ['seat: no session registered for pid 999 within 60000 ms — transcript link pending']);
     assert.deepStrictEqual(f.infos.filter((m) => m.includes('linked transcript')), []);
     assert.deepStrictEqual(f.order, ['spawn']);
-  } finally { await f.stop('seat'); }
+  } finally { await f.stop('seat', t); }
 });
 
 test('t1095: a linkTranscript throw on one tick is retried on the next — linked, no warn', async () => {
@@ -630,7 +639,7 @@ test('t1095: restore-path deadline — the link already exists, so the miss is o
     assert.deepStrictEqual(f.infos.filter((m) => m.includes('registry never confirmed')),
       [`seat: registry never confirmed ${SID} for pid 999 within 60000 ms`]);
     assert.deepStrictEqual(f.order, ['link', 'spawn']);
-  } finally { await f.stop('seat'); }
+  } finally { await f.stop('seat', t); }
 });
 
 test('m2: the muse adapter row is what the arm reads — envKey XDG_CONFIG_HOME, bootstrap xdg-overlay', () => {

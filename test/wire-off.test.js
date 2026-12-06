@@ -76,7 +76,7 @@ function mkManager({ proxyBase = null, wireShadow = true } = {}) {
     pty: { spawn: () => ({ onData() {}, onExit() {}, pid: 999 }) },
     os: tmpHomeOs(),
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     WIRE_SHADOW: wireShadow,
     WIRE_INTENTS_LIVE: true,
     setupClaudeHook: hooks.setupClaudeHook,

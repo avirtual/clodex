@@ -253,7 +253,7 @@ function mkManager(extraDeps = {}) {
     os: tmpHomeOs(),
     stripLevelOf: () => 0,
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     resolveProxyAgentId: ({ name }) => name,
     getPromptLibrary: () => ({ list: () => [], get: () => null, raw: () => null }),
     setupCodexHook: (n) => fs.mkdirSync(runDirFor(root, n), { recursive: true }),
@@ -357,7 +357,7 @@ test('create(): the guard reads the MERGED env, so a GLOBAL scope var is checked
     os: tmpHomeOs(),
     stripLevelOf: () => 0,
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   const m = new SessionManager();
   m._sendToSession = () => {};

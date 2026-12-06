@@ -83,7 +83,7 @@ function mkManager() {
     // persistence assertion below pass no matter what create() wrote.
     stripLevelOf: () => 0,
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   const m = new SessionManager();
   mgr = m;

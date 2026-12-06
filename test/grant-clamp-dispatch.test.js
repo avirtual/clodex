@@ -53,7 +53,7 @@ function shapeManager(leadRec, templatesList) {
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], os: tmpHomeOs(), fs, path,
     resolveTeam: () => null,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ get: (n) => (n === 'lead' ? leadRec : null), setStripLevel() {}, setAutoCompact() {} }),
     getTemplates: () => ({ list: () => templatesList }),
     withoutPrivilegedIntentsFor: (x) => x,
@@ -138,7 +138,7 @@ function handlerBox(leadRec, roles) {
     refreshAppMenu: () => {},
     getPersistence: () => ({ get: (n) => (n === 'lead' ? leadRec : null) }),
     withoutPrivilegedIntentsFor: (x) => x,
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
   }, {});
   const injected = [];
   const m = Object.create(methods);

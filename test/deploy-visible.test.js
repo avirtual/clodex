@@ -393,7 +393,7 @@ function mkArchiveFixture() {
   const m = mk({
     getNotifications: () => ({ add: (rec) => { added.push(rec); return { id: 'nt01', ...rec }; } }),
     notifyOS: () => {},
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   m._injectText = () => {};
   m._broadcast = () => {};

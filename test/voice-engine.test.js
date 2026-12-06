@@ -250,7 +250,7 @@ function ipcFixture() {
     manager,
     surfaceOfSender: () => 'desktop',
     workspaceOfSender: () => 'ws-1',
-    log: { info() {}, error() {}, warn() {} },
+    log: { info() {}, error() {}, warn() {}, debug() {} },
   });
   return { calls, record: (...a) => handlers.get('voice:record')({}, ...a) };
 }

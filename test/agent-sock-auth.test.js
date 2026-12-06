@@ -156,7 +156,7 @@ function execEnvFor(bin, argv = ['/usr/bin/env', 'node', `\${CLODEX_BIN}/${bin}`
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], REGISTRY_DIR, isFilenameToken, parseAndValidate, os: tmpHomeOs(), fs, path,
     AGENT_SOCK_CRED: 'c'.repeat(64),
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ list: () => [], get: () => ({ execCommands: ['cmd'] }) }),
     childProcess: { spawn: (cmd, args, opts) => { spawned.push(opts); return fakeChild(); } },
   });

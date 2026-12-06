@@ -651,7 +651,7 @@ test('the session:focused handler records the name, and null CLEARS it', () => {
       noteFocusedSession: (n, win) => calls.push([n, win]),
       windowForWorkspace: () => senderWin,
     },
-    log: { info() {}, error() {} },
+    log: { info() {}, error() {}, debug() {} },
   });
   const fn = handlers.get('session:focused');
   assert.ok(fn, 'session:focused is registered — without this the assertions below read around a missing channel');
@@ -688,7 +688,7 @@ test('the session:focused handler resolves the sender STRICTLY', () => {
       // must never be reached with the loose helper's 'default'.
       windowForWorkspace: (ws) => (ws == null ? null : fakeWin()),
     },
-    log: { info() {}, error() {} },
+    log: { info() {}, error() {}, debug() {} },
   });
   const fn = handlers.get('session:focused');
   assert.ok(fn, 'session:focused is registered');

@@ -133,7 +133,7 @@ function realEngineHost() {
       _injectText: () => {},
     },
     getUiSettings: () => ({ get: () => ui, set: (patch) => { ui = { ...ui, ...patch }; } }),
-    log: { info: () => {} },
+    log: { info: () => {}, debug: () => {} },
     userDataPath: dir,
     fs, path,
     gitWorktree: {},

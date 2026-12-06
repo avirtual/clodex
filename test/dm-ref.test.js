@@ -131,7 +131,7 @@ test('t1829 a failed first delivery is not remembered: the same ref resent is de
 });
 
 test('t1829 a claimed record whose delivery failed is not remembered', () => {
-  const m = mk({ getPeerManager: () => ({ statuses: () => [{ id: 'p1', label: 'hub' }] }), log: { info() {}, warn() {}, error() {} } });
+  const m = mk({ getPeerManager: () => ({ statuses: () => [{ id: 'p1', label: 'hub' }] }), log: { info() {}, warn() {}, error() {}, debug() {} } });
   m.sessions.set('alpha', { name: 'alpha', agentType: 'claude' });
   const results = [{ held: 'x' }, { queued: true }, { queued: true }];
   let n = 0;
@@ -143,7 +143,7 @@ test('t1829 a claimed record whose delivery failed is not remembered', () => {
 });
 
 test('t1829 _deliverClaimedDms delivers two claimed records sharing a ref once', () => {
-  const m = mk({ getPeerManager: () => ({ statuses: () => [{ id: 'p1', label: 'hub' }] }), log: { info() {}, warn() {}, error() {} } });
+  const m = mk({ getPeerManager: () => ({ statuses: () => [{ id: 'p1', label: 'hub' }] }), log: { info() {}, warn() {}, error() {}, debug() {} } });
   m.sessions.set('alpha', { name: 'alpha', agentType: 'claude' });
   const calls = [];
   m._gatedDeliver = (...a) => { calls.push(a); return { queued: true }; };

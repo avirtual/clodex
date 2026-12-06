@@ -15,7 +15,7 @@ function harness(records) {
   const SessionManager = createSessionManager({
     knownSkillNames: () => [],
     os: tmpHomeOs(), fs, path,
-    log: { warn() {}, info() {}, error() {} },
+    log: { warn() {}, info() {}, error() {}, debug() {} },
     getPersistence: () => ({ get: (n) => records[n] || null, list: () => Object.values(records), upsert() {}, setStripLevel() {}, setAutoCompact() {} }),
     withoutPrivilegedIntentsFor: (x) => x,
     ensureDir: () => {},

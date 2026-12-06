@@ -30,7 +30,7 @@ const { createCliHooks } = require('../cli-hooks');
 const { pathFor, runDirFor } = require('../clodex-paths');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
-const silent = { info() {}, warn() {}, error() {} };
+const silent = { info() {}, warn() {}, error() {}, debug() {} };
 
 function el(tag) {
   const e = {

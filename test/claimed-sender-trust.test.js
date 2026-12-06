@@ -67,7 +67,7 @@ test('_deliverClaimedInbox drops a note whose sender is not a bare name', () => 
     getNotifications: () => ({ add: (rec) => { added.push(rec); return { id: 'n', ...rec }; } }),
     getPeerManager: () => ({ statuses: () => [{ id: 'p1', label: 'hub', online: true }] }),
     notifyOS: () => {},
-    log: { info() {}, warn() {}, error() {} },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
   });
   m._broadcast = () => {};
   m._deliverClaimedInbox('p1', [

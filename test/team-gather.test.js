@@ -29,7 +29,7 @@ const { registerIpcHandlers } = require('../ipc-handlers');
 const { createEngine } = require('./lib/engine-isolation');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 
-const silent = { info() {}, warn() {}, error() {} };
+const silent = { info() {}, warn() {}, error() {}, debug() {} };
 
 // ── group 1: the plan, over injected probes ─────────────────────────────────
 

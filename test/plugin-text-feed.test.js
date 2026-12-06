@@ -218,7 +218,7 @@ test('an unknown session, or no persistence at all, delivers nothing', async () 
         _injectText: () => {},
       },
       getUiSettings: () => ({ get: () => ({}), set: () => {} }),
-      log: { info: () => {}, error: () => {} },
+      log: { info: () => {}, error: () => {}, debug: () => {} },
       userDataPath: dir, fs, path, gitWorktree: {},
       telemetrySnapshot: () => null, getLoader: () => null,
       // getPersistence deliberately absent
