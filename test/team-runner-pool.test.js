@@ -2136,3 +2136,18 @@ test('t2621: a runner that refuses for its architecture is submitted to once, no
   const got = await r.f.m._boxDecide(r.team, { id: 't1' }, '/w', {});
   assert.deepStrictEqual([got.decided, got.fallback, got.fallbackCode, got.fallbackClass, r.sent.run], [false, 'no runner of the required architecture', 'arch-mismatch', 'deterministic', 1]);
 });
+
+test('t2621: an arch refusal whose repick names the same runner is not resubmitted there', async () => {
+  const a = bodyConn(() => ARCH_REFUSED);
+  const { client } = clientOver({ p1: a.conn });
+  const out = await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', budgetMs: 60000, box: DEF, arch: 'arm64', repick: async () => ({ peer: 'p1', wire: 'push', name: 'runner-1' }) });
+  assert.deepStrictEqual([a.bodies.length, out.unknown, boxVerdict(out, DEF).fallbackCode], [1, 'runner refused the job for its architecture: this runner runs linux/amd64, the job requires arm64', 'arch-mismatch']);
+});
+
+test('t2621: an arch refusal repicks to a different runner, which accepts', async () => {
+  const a = bodyConn(() => ARCH_REFUSED);
+  const b = bodyConn();
+  const { client } = clientOver({ p1: a.conn, p2: b.conn });
+  const out = await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', budgetMs: 60000, arch: 'arm64', repick: async () => ({ peer: 'p2', wire: 'push', name: 'runner-2' }) });
+  assert.deepStrictEqual([out.unknown, out.record.where, a.bodies.length, b.bodies.map((x) => x.arch)], [null, 'runner-2', 1, ['arm64']]);
+});

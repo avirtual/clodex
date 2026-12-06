@@ -333,6 +333,7 @@ function createSuiteClient({
           repick = null;
           ctx.failFast = false;
           const next = await Promise.resolve().then(() => pick(ctx.where, ctx.id)).catch(() => null);
+          if (String(out.unknown).startsWith(ARCH_REFUSAL) && next && next.peer === ctx.peer) return conclude(ctx, out);
           if (next && next.peer) {
             progress(`runner ${ctx.where}: ${out.unknown}; submitting to ${next.name || next.peer}`);
             ctx.peer = next.peer;
