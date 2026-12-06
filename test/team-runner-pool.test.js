@@ -1929,7 +1929,7 @@ test('t2620: a single arm64 runner with arm64 required whose first info call fai
   const a = remote({ blips: 1 });
   const { client } = clientOver({ p1: a.conn });
   const out = await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', team: 'tm', ticket: 't1', budgetMs: 60000, repick: r.f.m._runnerRepick(r.tr, r.def) });
-  assert.deepStrictEqual([a.calls.filter((c) => c === 'POST /api/suite/jobs').length, out.unknown, out.record.outcome, out.record.where], [1, undefined, 'pass', 'runner-1']);
+  assert.deepStrictEqual([a.calls.filter((c) => c === 'POST /api/suite/jobs').length, out.unknown, out.record.outcome, out.record.where], [1, null, 'pass', 'runner-1']);
 });
 
 const PROBING = (want) => ({ state: 'probing', definitionHash: want.definitionHash, why: 'x' });
