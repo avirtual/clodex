@@ -12,4 +12,4 @@ function runUnread(scriptPath, input) {
   return r.stdout;
 }
 
-module.exports = { runUnread };
+module.exports = { runUnread, HOOK_SPAWN };
