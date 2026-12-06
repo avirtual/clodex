@@ -1212,7 +1212,7 @@ cannot be read), its own `env.arch` for a job with no box. A mismatch or an
 unknown answers 409 with code `arch-mismatch` (`this runner runs
 <os>/<arch>, the job requires <arch>` or `this runner's architecture is
 unknown, the job requires <arch>`), with no job, slot, ledger row or build.
-The client maps it to the same deterministic `arch-mismatch` as the pick and
+A gate run maps it to the same deterministic `arch-mismatch` as the pick and
 does not resubmit to that runner. The requirement is enforced by runners from
 this version on; an older runner ignores the field and accepts the job as
 before.
