@@ -7033,7 +7033,7 @@ function createTicketMethods(deps, shared) {
         if (!client || typeof client.shadow !== 'function') throw new Error('no suite client on this node');
         if (deps.hostHold && deps.hostHold.active()) {
           log.info('ticket', `ticket ${ticket.id}: ${kind} shadow run skipped — a restart is waiting on this host`);
-          if (typeof client.shadowSkip === 'function') client.shadowSkip({ team: team.name, kind, ticket: String(ticket.id), runner: tr.peer, skipped: 'host-hold', wire: tr.wire === 'pull' ? 'pull' : 'push' });
+          if (typeof client.shadowSkip === 'function') client.shadowSkip({ team: team.name, kind, ticket: String(ticket.id), runner: tr.peer, skipped: 'host-hold', wire: tr.wire === 'pull' ? 'pull' : WIRE_PUSH });
           return null;
         }
         const box = tr.box === true ? this._shadowBox(team) : false;
