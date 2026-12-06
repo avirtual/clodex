@@ -13,6 +13,12 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const PLUGIN_DIR = path.join(__dirname, '..', 'plugins', 'browser-pane');
 const FAKE = path.join(__dirname, 'fixtures', 'browser-pane', 'fake-child');
 const engineMod = require('../plugins/browser-pane/engine');
+const { performance } = require('node:perf_hooks');
+
+async function until(pred, ms = 10000) {
+  const deadline = performance.now() + ms;
+  while (!(await pred()) && performance.now() < deadline) await new Promise((r) => setImmediate(r));
+}
 
 function boot(t, { headless = false, type = 'claude', seed = null, mod = engineMod } = {}) {
   unregisterSource('browser-pane');
@@ -563,7 +569,7 @@ test('engine: a burst of operator navigations within 5 s tells the lease holder 
   t.after(() => mock.timers.reset());
   await emit('[agent:browser open utility] https://portal.example.com/opnav');
   const denied = async () => ((await engine.dispatch('browser-pane', 'status', ['w1'], 'desktop')).services[0] || {}).denied;
-  for (let i = 0; i < 500 && await denied() !== 1; i += 1) await new Promise((r) => setImmediate(r));
+  await until(async () => await denied() === 1);
   assert.strictEqual(await denied(), 1, 'the denied event is counted per service');
   const told = () => injected.filter((i) => /operator navigated/.test(i.text)).map((i) => [i.name, i.text]);
   assert.deepStrictEqual(told(), []);
@@ -588,7 +594,7 @@ test('engine: download-lost, late-download, disarmed and navigation-blocked fram
     'download destination disarmed on utility: no download started within 120 s of your click; destination disarmed',
     'navigation blocked on utility: blob: — not allowed as a navigation',
   ];
-  for (let i = 0; i < 500 && !want.every((l) => logs.includes(l)); i += 1) await new Promise((r) => setImmediate(r));
+  await until(() => want.every((l) => logs.includes(l)));
   for (const l of want) assert.strictEqual(logs.filter((x) => x === l).length, 1, `${l}\n${logs.join('\n')}`);
   assert.ok(!logs.some((l) => l.includes('SECRET')), logs.join('\n'));
 });
@@ -597,7 +603,7 @@ test('engine: the denied host-log line redacts a secret query value in the refus
   const { emit, engine, logs } = boot(t);
   await emit('[agent:browser open utility] https://portal.example.com/opnav');
   const denied = async () => ((await engine.dispatch('browser-pane', 'status', ['w1'], 'desktop')).services[0] || {}).denied;
-  for (let i = 0; i < 500 && await denied() !== 1; i += 1) await new Promise((r) => setImmediate(r));
+  await until(async () => await denied() === 1);
   const line = logs.find((l) => l.includes('denied page navigation on utility'));
   assert.ok(line, logs.join('\n'));
   assert.ok(!line.includes('SECRET'), line);
@@ -698,7 +704,7 @@ test('engine restricted: a switch ticked while a cold browser is still starting 
   const { emit, engine, frames } = boot(t);
   const opening = emit('[agent:browser open utility] https://portal.example.com/drive');
   const childState = async () => (await engine.dispatch('browser-pane', 'status', ['w1'], 'desktop')).child;
-  for (let i = 0; i < 200 && await childState() !== 'starting'; i += 1) await new Promise((r) => setImmediate(r));
+  await until(async () => await childState() === 'starting');
   assert.strictEqual(await childState(), 'starting');
   await engine.dispatch('browser-pane', 'restricted.set', [{ service: 'utility', on: true }], 'desktop');
   await opening;
@@ -716,7 +722,7 @@ test('engine restricted: the operator is told once per service; a later refusal 
   const refused = '[agent:browser] error: utility is set to restricted interaction by the operator: type is refused (open, read, scroll and links work)';
   assert.strictEqual(await emit('[agent:browser type utility 1] hello'), refused);
   assert.strictEqual(await emit('[agent:browser type utility 1] hello'), refused);
-  for (let i = 0; i < 200 && !frames().length; i += 1) await new Promise((r) => setImmediate(r));
+  await until(() => frames().length > 0);
   assert.deepStrictEqual(notes, ['Browser: utility refused an agent action\n\nclodex-hand tried type on utility; it was refused because utility is set to Restricted interaction in Settings ▸ Browser Pane. Later refusals on utility show only in its window bar.']);
   assert.deepStrictEqual(frames(), ['bar "Restricted: type by clodex-hand refused"']);
 });
