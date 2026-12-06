@@ -546,6 +546,17 @@ test('local:true: the request carries it, and the runner gets the route and over
   assert.deepStrictEqual(r.ran, { channel: null, route: 'local:true in the call', override: 'call' });
 });
 
+test('t2620: a local answer\'s note is appended to the local digest', async () => {
+  const root = mkRoot(CAPTURED.green);
+  const plain = runPlain(root, '{}', path.join(root, 'h1'));
+  assert.ok(plain.ran, 'ENTER: the plain arm ran the runner');
+  fs.rmSync(path.join(root, ARGV_FILE));
+  const note = '(ran here: no runner of the required architecture arm64) (pool: skipped runner-1: box is amd64, the team requires arm64)';
+  const r = await runWithHost(root, '{}', path.join(root, 'h2'), () => [{ run: 'local', why: 'no runner of the required architecture', note }]);
+  assert.deepStrictEqual(r.ran, { channel: null, route: 'no runner of the required architecture', override: null });
+  assert.strictEqual(wall(r.digest), `${wall(plain.digest)} ${note}`);
+});
+
 test('a tree changed during a remote run appends the note to the digest', async () => {
   const root = mkRoot(CAPTURED.green);
   const r = await runWithHost(root, '{}', path.join(root, 'h'), () => [
