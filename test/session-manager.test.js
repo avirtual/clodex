@@ -18564,7 +18564,7 @@ test('spawn worktree: the seat boots IN the worktree, on its branch, recorded fo
   assert.notStrictEqual(createdCwd, 'UNSET',
     `ENTER: create() was never reached — replies: ${JSON.stringify(m._replies)}`);
   assert.strictEqual(m._replies.length, 1, `one reply: ${JSON.stringify(m._replies)}`);
-  assert.match(m._replies[0], /^ok: spawned "child" /, 'the spawn finished, so no rollback removed the tree read below');
+  assert.match(m._replies[0], /^\[agent:spawn\] ok: spawned "child" /, 'the spawn finished, so no rollback removed the tree read below');
   assert.notStrictEqual(createdCwd, repo, 'the seat must NOT boot in the shared repo');
   assert.ok(fsReal.lstatSync(path.join(createdCwd, '.git')).isFile(),
     'cwd must be a linked worktree (a .git FILE), not a fresh clone or the repo');
