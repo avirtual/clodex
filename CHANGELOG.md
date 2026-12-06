@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.237.0 — 2026-12-06
+
 - `clodex-run-tests` takes `alone` (true or false) to ask for, or decline, the runner alone for that one run, whatever the team's `exclusive` setting; without it the team's setting applies as before.
 - The release and cloud-review scripts no longer depend on BSD forms of `sed -i` and `script`, so their tests pass on Linux; releasing on a Mac is unchanged.
 - An exec command that exits before reading its input can no longer crash Clodex; the write error was unhandled.
