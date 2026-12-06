@@ -503,6 +503,22 @@ records the branch the root is on as `worktree.baseBranch` (refusing a detached
 root), and that ticket merges back into that branch, so the gate refuses when
 the root has since moved to another branch.
 
+**Staging branch.** A team can name an integration branch beside its trunk
+with `[agent:team staging <branch>]` (lead only; stored as `staging` in
+`team.json`). The branch must exist in the root repo and can never be the
+team's effective trunk; it is refused while the trunk is `@head`, and
+`[agent:team trunk <branch>]` refuses the staging branch in turn. Bare
+`[agent:team staging]` shows it; `[agent:team staging off]` clears it, refused
+while an open ticket is stamped for it. `[agent:task add <role> staging]` (a
+position-free modifier like `park`; refused with no staging branch set or on a
+`done: report` team) stamps the ticket with the branch name at filing: its
+worktree is cut from the staging tip and it merges back there, so a later
+change of the team setting does not move it. The root checkout must be on the
+staging branch when such a ticket merges, as the merge gate refuses any other
+branch. `task list` marks the row `[staging]`. In this release a staging ticket
+still takes the full path: verify suite, cold review, merge and post-merge
+suite.
+
 **Test roots.** A hand's `clodex-run-tests` `own` run picks the tests for the
 code its branch changed ("by subject") from the test files under the team's
 test roots: `test` and `cli/test` unless `team.json` says otherwise with

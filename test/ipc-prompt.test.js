@@ -582,17 +582,18 @@ test('the profile row renders only when the caller says the seat is a Claude ass
   assert.ok(!buildIpcPrompt(null, undefined, undefined, { profileSeat: false, teamLead: true }).includes(ROW), 'nor a lead that is not a profile seat');
 });
 
-test('t1407: the lead variant is IPC_PROMPT plus the twelve team rows, first role-add and last runner', () => {
+test('t1407: the lead variant is IPC_PROMPT plus the thirteen team rows, first role-add and last runner', () => {
   const lead = leadPrompt(null);
   const rows = lead.split('\n').filter((l) => l.startsWith('  [agent:team '));
-  assert.strictEqual(rows.length, 12, 'role-add, template-save, prompt-save, template-rm, prompt-rm, sandbox, box, bind, trunk, test-roots, done, runner');
+  assert.strictEqual(rows.length, 13, 'role-add, template-save, prompt-save, template-rm, prompt-rm, sandbox, box, bind, trunk, staging, test-roots, done, runner');
   assert.match(rows[0], /^ {2}\[agent:team role-add <role> \[prompt:<stem>\] \[template:<stem>\]/);
   assert.match(rows[6], /^ {2}\[agent:team box set\|init\|show\|clear\] {2}Keep your team's test-box Dockerfile/);
   assert.match(rows[7], /^ {2}\[agent:team bind <seat> <role>\] {2}Put an existing seat on your team's roster/);
   assert.match(rows[8], /^ {2}\[agent:team trunk <branch>\] {6}Set the branch accepted tickets merge into/);
-  assert.match(rows[9], /^ {2}\[agent:team test-roots <dir> …\] {2}Set the directories where a hand's own test run finds the tests/);
-  assert.match(rows[10], /^ {2}\[agent:team done code\|report\] {4}How tickets filed from now on close: code \(default\) = branch/);
-  assert.match(rows[11],/^ {2}\[agent:team runner <peer>\|off\] {3}Name a peered node with the suite capability.*; gate:off\|shadow\|on also runs the loop's suites there, on letting them decide; fallback:home\|hold runs an undecided verify here or holds it; run:<minutes>\|off caps a run there \(1-36, default 21\); queue:<minutes>\|off sets how long runs there wait for a slot \(5-120\); exclusive:on\|off asks that its jobs run alone on a runner; arch:any\|arm64\|amd64 requires that box architecture; hand-env:\|verify-env:\|merge-env:KEY=VALUE adds env to that run kind only\. Bare/);
+  assert.match(rows[9], /^ {2}\[agent:team staging <branch>\|off\] {2}Name a staging branch beside the trunk/);
+  assert.match(rows[10], /^ {2}\[agent:team test-roots <dir> …\] {2}Set the directories where a hand's own test run finds the tests/);
+  assert.match(rows[11], /^ {2}\[agent:team done code\|report\] {4}How tickets filed from now on close: code \(default\) = branch/);
+  assert.match(rows[12],/^ {2}\[agent:team runner <peer>\|off\] {3}Name a peered node with the suite capability.*; gate:off\|shadow\|on also runs the loop's suites there, on letting them decide; fallback:home\|hold runs an undecided verify here or holds it; run:<minutes>\|off caps a run there \(1-36, default 21\); queue:<minutes>\|off sets how long runs there wait for a slot \(5-120\); exclusive:on\|off asks that its jobs run alone on a runner; arch:any\|arm64\|amd64 requires that box architecture; hand-env:\|verify-env:\|merge-env:KEY=VALUE adds env to that run kind only\. Bare/);
   const permitRows = lead.split('\n').filter((l) => l.startsWith('  [agent:permit '));
   assert.deepStrictEqual(permitRows.map((l) => l.split(/\s{2,}/)[1]), ['[agent:permit <seat> <id> allow]']);
   assert.strictEqual(lead.split('\n').filter((l) => !l.startsWith('  [agent:team ') && !l.startsWith('  [agent:permit ')).join('\n'), IPC_PROMPT,
@@ -606,7 +607,7 @@ test('t1407: the team rows sit after team-create and before plugin rows, where t
   const first = lines.findIndex((l) => l.startsWith('  [agent:team role-add '));
   const last = lines.findIndex((l) => l.startsWith('  [agent:team runner '));
   assert.ok(lines[first - 1].startsWith('  [agent:team create <name> root:<abs-path>'), 'team-create is directly above');
-  assert.strictEqual(last - first, 11, 'the twelve rows are contiguous');
+  assert.strictEqual(last - first, 12, 'the thirteen rows are contiguous');
   assert.strictEqual(lines[last + 1], plugin, 'the plugin row is directly below');
   const plain = leadPrompt(null).split('\n');
   const at = plain.findIndex((l) => l.startsWith('  [agent:team role-add '));
