@@ -186,7 +186,7 @@ test('t2480: a remote run whose output could not be read carries the runner\'s r
   });
 });
 
-function execFixture(t, bin, { client = null, team = null, peers = null, desk = null, payload = '{}' } = {}) {
+function execFixture(t, bin, { client = null, team = null, peers = null, desk = null, payload = '{}', tickets = null } = {}) {
   const snapCalls = [];
   const snap = stubSnap();
   const suiteSnapshot = { ...snap, snapshotTree: async (tree) => { snapCalls.push(tree); return snap.snapshotTree(tree); } };
@@ -195,6 +195,7 @@ function execFixture(t, bin, { client = null, team = null, peers = null, desk = 
   const REGISTRY_DIR = mkTmpRoot('suite-route-exec-');
   const execDir = path.join(REGISTRY_DIR, 'library', 'exec');
   fs.mkdirSync(execDir, { recursive: true });
+  if (tickets) require('../tickets-store').createTicketsStore({ fs, path, clodexHome: REGISTRY_DIR }).save(team.root, tickets);
   fs.writeFileSync(path.join(execDir, 'cmd.json'), JSON.stringify({
     argv: ['/usr/bin/env', 'node', `\${CLODEX_BIN}/${bin}`],
     timeoutMs: 5000, maxBytes: 4096, replyStderr: true,
@@ -291,6 +292,25 @@ async function inflightExec(t) {
   await turns();
   assert.strictEqual(client.runs.length, 1, 'ENTER: the job is in flight on the runner');
   return { client, child };
+}
+
+const SEAT_TICKET_ROWS = [
+  ['the assignee of an open ticket', [{ id: 't7', state: 'open', assignee: 'hand-1' }], 't7'],
+  ['a seat whose ticket is done', [{ id: 't7', state: 'done', assignee: 'hand-1' }], null],
+  ['a seat that holds no ticket', [{ id: 't7', state: 'open', assignee: 'hand-2' }], null],
+];
+
+for (const [name, tickets, want] of SEAT_TICKET_ROWS) {
+  test(`t2593: a hand run from ${name} is submitted with ticket ${want}`, async (t) => {
+    const client = stubClient({ hang: true });
+    const team = { ...teamWith('all'), root: fs.realpathSync(mkTmpRoot('suite-route-tree-')) };
+    const f = execFixture(t, 'clodex-run-tests.js', { client, team, tickets });
+    await turns(2);
+    f.children[0].emit('message', ask(team.root));
+    await turns();
+    assert.strictEqual(client.runs.length, 1, 'ENTER: the job reached the runner');
+    assert.strictEqual(client.runs[0].ticket, want);
+  });
 }
 
 test('exec: the timeout kill cancels the in-flight job once, and the disconnect after it adds none', async (t) => {
@@ -672,7 +692,7 @@ test('host: a job that keeps running reports unknown at the 21-minute run limit 
   const { client } = clientWith(conn, { now: () => clock });
   const f = hostFor({ client });
   f.host.onMessage(ask(f.dir));
-  assert.deepStrictEqual(await f.done, { run: 'remote', runner: 'runner-1', unknown: 'no result within the 2280000ms run budget (cancelled)' });
+  assert.deepStrictEqual(await f.done, { run: 'remote', runner: 'runner-1', unknown: 'no result within the 2280000ms run budget (cancelled); last output: TOTALS: 1 pass, 0 fail, 1 tests' });
   assert.strictEqual(clock, 25000 + 38 * 60 * 1000);
   assert.ok(calls.includes('DELETE /api/suite/jobs/run-1'), calls.join('\n'));
 });

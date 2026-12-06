@@ -702,6 +702,7 @@ function lostRig(script, { trees = [TREE] } = {}) {
       if (method === 'POST') { posts.push([peer, body.id, body.treeHash, body.box && body.box.definitionHash, JSON.stringify(body.shares), body.setup, JSON.stringify(body.env)]); return s.post ? s.post() : { status: 200, body: { ok: true, state: 'queued' } }; }
       if (method === 'DELETE') return s.cancel ? s.cancel(clock.t) : { status: 200, body: { ok: true } };
       if (p.includes('/output?')) {
+        if (s.output) return s.output();
         const text = p.includes('stream=stdout') ? (s.stdout || GREEN) : '';
         return { status: 200, body: { ok: true, text, offset: 0, total: Buffer.byteLength(text) } };
       }
@@ -758,7 +759,7 @@ test('t2412: the replacement waits only for what is left of the original deadlin
   });
   const out = await r.client.run({ ...r.base, budgetMs: 1800000, reroute: r.to(r.B) });
   assert.deepStrictEqual(r.asked, [['runner-a', 1200000]], 'ENTER: lost at 20 minutes');
-  assert.deepStrictEqual([out.record.outcome, out.record.reason, out.record.endedAt], ['timeout', 'no result within the 1800000ms budget (cancelled)', '1970-01-01T00:30:00.000Z']);
+  assert.deepStrictEqual([out.record.outcome, out.record.reason, out.record.endedAt], ['timeout', 'no result within the 1800000ms budget (cancelled); last output: TOTALS: 5 pass, 0 fail, 5 tests', '1970-01-01T00:30:00.000Z']);
   assert.deepStrictEqual(r.calls.filter((c) => c.includes('DELETE')), ['pA DELETE /api/suite/jobs/run-1', 'pB DELETE /api/suite/jobs/run-1-2']);
 });
 
@@ -872,9 +873,9 @@ test('t2412: with no other member the run ends runner unreachable at 150 s, tran
 
 const NEVER_REROUTE = [
   ['red', { poll: (id) => jobAt(id, 'done', { exit: { code: 1, signal: null } }), stdout: RED }, {}, 'fail', null],
-  ['no-totals', { poll: (id) => jobAt(id, 'done'), stdout: 'no summary here\n' }, {}, 'no-summary', null],
+  ['no-totals', { poll: (id) => jobAt(id, 'done'), stdout: 'no summary here\n' }, {}, 'no-summary', 'no "TOTALS: <n> pass, <n> fail, <n> tests" line (exit 0); last: no summary here'],
   ['tree-mismatch', { poll: (id) => jobAt(id, 'done', { treeHash: TREE2 }) }, {}, 'unknown', 'runner answered for tree cccccccc, not aaaaaaaa'],
-  ['run budget', { poll: (id) => jobAt(id, 'running') }, { runBudgetMs: 60000 }, 'timeout', 'no result within the 60000ms run budget (cancelled)'],
+  ['run budget', { poll: (id) => jobAt(id, 'running') }, { runBudgetMs: 60000 }, 'timeout', 'no result within the 60000ms run budget (cancelled); last output: TOTALS: 5 pass, 0 fail, 5 tests'],
   ['queue budget', { poll: (id) => jobAt(id, 'queued') }, { queueBudgetMs: 60000 }, 'timeout', 'the job did not start within the 60000ms queue budget (cancelled)'],
   ['runner-restart', { poll: () => ({ status: 200, body: { ok: true, jobs: [] } }) }, {}, 'unknown', 'runner restarted'],
 ];
@@ -885,6 +886,23 @@ for (const [name, runner, extra, outcome, reason] of NEVER_REROUTE) {
     const out = await r.client.run({ ...r.base, ...extra, reroute: r.to(r.B) });
     assert.deepStrictEqual(r.asked, []);
     assert.deepStrictEqual([out.record.outcome, out.record.reason, out.record.where], [outcome, reason, 'runner-a']);
+  });
+}
+
+const BUDGET_READ_ROWS = [
+  ['an output read the runner refuses', { output: () => ({ status: 500, body: { ok: false } }) }, 'no result within the 60000ms run budget (cancelled)', 1],
+  ['an output read that throws', { output: () => { throw new Error('socket hang up'); } }, 'no result within the 60000ms run budget (cancelled)', 1],
+  ['an output read that answers', {}, 'no result within the 60000ms run budget (cancelled); last output: TOTALS: 5 pass, 0 fail, 5 tests', 1],
+  ['a job that never started', { poll: (id) => jobAt(id, 'queued') }, 'no result within the 60000ms budget (cancelled)', 0],
+];
+
+for (const [name, rig, reason, reads] of BUDGET_READ_ROWS) {
+  test(`t2593: a run-budget end with ${name} keeps the outcome and still cancels`, async () => {
+    const r = lostRig({ pA: { poll: (id) => jobAt(id, 'running'), ...rig } });
+    const out = await r.client.run({ ...r.base, budgetMs: 60000, runBudgetMs: 60000 });
+    assert.deepStrictEqual([out.record.outcome, out.unknown, out.record.reason], ['timeout', reason, reason]);
+    assert.deepStrictEqual(r.calls.filter((c) => c.endsWith('/output')).length, reads);
+    assert.ok(r.calls.includes('pA DELETE /api/suite/jobs/run-1'), JSON.stringify(r.calls));
   });
 }
 

@@ -670,9 +670,9 @@ for (const [name, box, reason] of NOT_READY_ROWS) {
 const STAMP_ROWS = [
   ['a box ask stamped container', true, BOX_ENV, ['pass', null]],
   ['a native ask stamped none', false, NATIVE_STAMP, ['pass', null]],
-  ['a box ask stamped none', true, NATIVE_STAMP, ['unknown', 'box mismatch: asked container, runner ran none']],
-  ['a native ask stamped container', false, BOX_ENV, ['unknown', 'box mismatch: asked native, runner ran container']],
-  ['a box ask with no stamp', true, undefined, ['unknown', 'box mismatch: asked container, runner ran unstamped']],
+  ['a box ask stamped none', true, NATIVE_STAMP, ['unknown', 'box mismatch: asked container, runner ran none; last output: TOTALS: 5 pass, 0 fail, 5 tests']],
+  ['a native ask stamped container', false, BOX_ENV, ['unknown', 'box mismatch: asked native, runner ran container; last output: TOTALS: 5 pass, 0 fail, 5 tests']],
+  ['a box ask with no stamp', true, undefined, ['unknown', 'box mismatch: asked container, runner ran unstamped; last output: TOTALS: 5 pass, 0 fail, 5 tests']],
 ];
 
 for (const [name, box, stamp, want] of STAMP_ROWS) {
@@ -708,7 +708,7 @@ test('t2312: a box-failed job reads unknown and counts as a disagreement, like a
   const h = await f.client.shadow({ ...OPTS, box: true });
   await turns();
   h.local(localHalf({ code: 0, stdout: GREEN, stderr: '', durationMs: 70 }));
-  assert.deepStrictEqual(f.records(), [BOX_ROW(LOCAL(), REMOTE({ outcome: 'unknown', reason: 'box-failed on runner', pass: null, fail: null, tests: null }), [false, null, null, null])]);
+  assert.deepStrictEqual(f.records(), [BOX_ROW(LOCAL(), REMOTE({ outcome: 'unknown', reason: 'box-failed on runner; last output: TOTALS: 5 pass, 0 fail, 5 tests', pass: null, fail: null, tests: null }), [false, null, null, null])]);
   assert.deepStrictEqual(f.client.tally({ team: 'tm' }), {
     envKey: 'b0b0b0b0b0b0', agree: 0, disagree: 1, outcomeAgreed: 0, sameCounts: 0, skipped: 0, oneSided: [], platforms: { local: { os: 'darwin', arch: 'arm64' }, remote: BOX_REMOTE_ENV },
   });
@@ -732,10 +732,10 @@ for (const [name, infoBox] of [['ready', READY], ['null', null], ['unavailable',
 
 const NAMED_STAMP_ROWS = [
   ['stamped with the asked hash', NAMED_ENV, ['pass', null]],
-  ['stamped with another hash', { ...BOX_ENV, box: { imageId: `sha256:${'7'.repeat(64)}`, definitionHash: '0'.repeat(64), rev: 1 } }, ['unknown', 'box mismatch: asked box ffffffffffff, runner ran image 777777777777']],
-  ['stamped by a runner that ignores box', BOX_ENV, ['unknown', 'box mismatch: asked box ffffffffffff, runner ran image eeeeeeeeeeee']],
-  ['stamped with the default image', { ...BOX_ENV, box: { imageId: IMAGE, definitionHash: null, rev: null } }, ['unknown', 'box mismatch: asked box ffffffffffff, runner ran image eeeeeeeeeeee']],
-  ['stamped native', NATIVE_STAMP, ['unknown', 'box mismatch: asked container, runner ran none']],
+  ['stamped with another hash', { ...BOX_ENV, box: { imageId: `sha256:${'7'.repeat(64)}`, definitionHash: '0'.repeat(64), rev: 1 } }, ['unknown', 'box mismatch: asked box ffffffffffff, runner ran image 777777777777; last output: TOTALS: 5 pass, 0 fail, 5 tests']],
+  ['stamped by a runner that ignores box', BOX_ENV, ['unknown', 'box mismatch: asked box ffffffffffff, runner ran image eeeeeeeeeeee; last output: TOTALS: 5 pass, 0 fail, 5 tests']],
+  ['stamped with the default image', { ...BOX_ENV, box: { imageId: IMAGE, definitionHash: null, rev: null } }, ['unknown', 'box mismatch: asked box ffffffffffff, runner ran image eeeeeeeeeeee; last output: TOTALS: 5 pass, 0 fail, 5 tests']],
+  ['stamped native', NATIVE_STAMP, ['unknown', 'box mismatch: asked container, runner ran none; last output: TOTALS: 5 pass, 0 fail, 5 tests']],
 ];
 
 for (const [name, stamp, want] of NAMED_STAMP_ROWS) {
@@ -812,6 +812,6 @@ test('t2483: a box-args-failed job reads unknown with the label, never the optio
   const stamp = { ...BOX_ENV, box: { ...BOX_ENV.box, custom: { fingerprint: '64c1563c2aa1', label: 'card-a' } } };
   const r = remoteConn({ box: READY, stamp, reason: 'box-args-failed', code: 125 });
   const out = await boxClient(r.conn).client.run({ ...OPTS, box: true });
-  assert.strictEqual(out.unknown, 'the runner owner\'s box options failed to start the box (card-a)');
+  assert.strictEqual(out.unknown, 'the runner owner\'s box options failed to start the box (card-a); last output: TOTALS: 5 pass, 0 fail, 5 tests');
   assert.strictEqual(require('../suite-client').boxVerdict(out, null).fallbackCode, 'box-args-failed');
 });

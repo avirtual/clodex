@@ -6789,6 +6789,7 @@ for (const [label, opts, kind] of [['verify', {}, 'verify'], ['post-merge', { me
       CLODEX_SUITE_LEDGER: pathReal.join(f.home, 'logs', 'suite-runs.jsonl'),
       CLODEX_SUITE_KIND: kind,
       CLODEX_SUITE_TICKET: 't1',
+      CLODEX_SUITE_TEAM: 'team',
       CLODEX_SUITE_RUN_ID: got.CLODEX_SUITE_RUN_ID,
     });
   });
@@ -6893,9 +6894,10 @@ test('t2254: a run killed by the suite timeout gets its end record from the loop
   assert.strictEqual(lines.length, 1);
   const rec = JSON.parse(lines[0]);
   assert.match(rec.endedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.strictEqual(rec.reason, r.error, 'the end row carries the sentence the lead is told');
   assert.ok(Number.isInteger(rec.durationMs) && rec.durationMs >= 3000, `durationMs covers the wait: ${rec.durationMs}`);
   assert.deepStrictEqual({ ...rec, endedAt: 'x', durationMs: 'x' }, {
-    id, phase: 'end', outcome: 'timeout', pass: null, fail: null, tests: null, endedAt: 'x', durationMs: 'x',
+    id, phase: 'end', outcome: 'timeout', reason: 'the suite did not finish within 3000ms (killed)', pass: null, fail: null, tests: null, endedAt: 'x', durationMs: 'x',
   });
 });
 
@@ -7270,7 +7272,7 @@ test('t2428: _suiteWhere names a box-decided run that did not run alone, with an
 const BOX_FALLBACKS = [
   ['unreachable', 'runner unreachable', 'runner-unreachable', 'transient', 'unknown', 'runner unreachable: status 0'],
   ['queue budget', 'queue budget', 'queue-budget', 'budget', 'timeout', 'the job did not start within the 300000ms queue budget (cancelled)'],
-  ['run budget', 'run budget', 'run-budget', 'budget', 'timeout', 'no result within the 2460000ms budget (cancelled)'],
+  ['run budget', 'run budget', 'run-budget', 'budget', 'timeout', 'no result within the 2460000ms budget (cancelled); last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests'],
   ['runner killed', 'run budget', 'run-budget', 'budget', 'timeout', 'the suite did not finish within 1260000ms (killed); last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests'],
   ['refused', 'outcome unknown', 'outcome-unknown', 'unknown', 'unknown', 'runner refused the job: nope'],
   ['cancelled', 'outcome unknown', 'outcome-unknown', 'unknown', 'unknown', 'cancelled on runner'],

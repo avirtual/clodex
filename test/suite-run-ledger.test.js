@@ -84,7 +84,7 @@ test('ledger: a green own run writes one start and one end with the same id', ()
   const recs = readLedger(file);
   assert.strictEqual(recs.length, 2);
   assert.deepStrictEqual(settle(recs[0], ['queuedAt', 'startedAt']), {
-    id: 'run-1', phase: 'start', kind: 'hand', scope: 'own', ticket: 't9', seat: 'seat-a',
+    id: 'run-1', phase: 'start', kind: 'hand', scope: 'own', team: null, ticket: 't9', seat: 'seat-a',
     tree: root, sha, dirty: false, pid: r.pid, where: 'local', route: null, override: null,
   });
   assert.deepStrictEqual(settle(recs[1], ['endedAt', 'durationMs']), {
@@ -96,13 +96,13 @@ test('t2462: a start row carries the team env names the caller dropped, after ov
   const { root, sha } = mkRunnerRoot();
   const file = path.join(root, 'logs', 'suite-runs.jsonl');
   const r = runRunner(root, {
-    CLODEX_SUITE_LEDGER: file, CLODEX_SUITE_RUN_ID: 'run-d', CLODEX_SUITE_KIND: 'verify', CLODEX_SUITE_TICKET: 't9',
+    CLODEX_SUITE_LEDGER: file, CLODEX_SUITE_RUN_ID: 'run-d', CLODEX_SUITE_KIND: 'verify', CLODEX_SUITE_TICKET: 't9', CLODEX_SUITE_TEAM: 'tm',
     CLODEX_SUITE_ENV_DROPPED: '{"envDropped":[{"name":"PATH","why":"reserved"},{"name":"LD_PRELOAD","why":"bad value"}],"envDroppedCut":true}',
   });
   assert.strictEqual(r.totals, 'TOTALS: 3 pass, 0 fail, 3 tests', 'ENTER: the run was green');
   const start = settle(readLedger(file)[0], ['queuedAt', 'startedAt']);
   assert.deepStrictEqual(start, {
-    id: 'run-d', phase: 'start', kind: 'verify', scope: 'own', ticket: 't9', seat: null,
+    id: 'run-d', phase: 'start', kind: 'verify', scope: 'own', team: 'tm', ticket: 't9', seat: null,
     tree: root, sha, dirty: false, pid: r.pid, where: 'local', route: null, override: null,
     envDropped: [{ name: 'PATH', why: 'reserved' }, { name: 'LD_PRELOAD', why: 'bad value' }], envDroppedCut: true,
   });
@@ -122,7 +122,7 @@ test('ledger: absent kind/seat/ticket read as manual/null/null, a full run is sc
   assert.match(String(r.totals), /^TOTALS: \d+ pass, 0 fail, \d+ tests$/, 'ENTER: the sweep ran to a green TOTALS');
   const [start] = readLedger(file);
   assert.deepStrictEqual(settle(start, ['queuedAt', 'startedAt']), {
-    id: 'run-2', phase: 'start', kind: 'manual', scope: 'full', ticket: null, seat: null,
+    id: 'run-2', phase: 'start', kind: 'manual', scope: 'full', team: null, ticket: null, seat: null,
     tree: root, sha, dirty: true, pid: r.pid, where: 'local', route: null, override: null,
   });
 });
