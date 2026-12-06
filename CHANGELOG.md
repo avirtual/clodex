@@ -18,6 +18,8 @@ blocks a release.
 - `clodex-run-tests` with `shots` now works on a local run: the tests are given the directory and write into it, and the reply counts what they wrote; before, a local run did not tell the tests where to write and reported that no shots were returned.
 - A local suite run stopped by a signal, or stopped by the ticket loop because its ticket moved on, now gets an end record saying so; before, its start record was left open.
 - A delegated suite run's record now also says how long sending the tree to the runner and reading the result back took, and the reply shows them when they are long; before, only queue, setup and run time were measured.
+- A runner's status line now says why all its slots read as in use when fewer jobs are running, for example one job running alone.
+- A team's lead is told once when a runner in its pool has had no usable box for the team's box definition for a day, and the runner's status line says since when.
 
 ## 5.235.0 — 2026-12-06
 
