@@ -107,7 +107,7 @@ function budgetEntries(chunks) {
 // when resolution is REFUSED, the raw escaping string is what would be shown.
 // Naming no task dir is the correct degradation; the caller resolves or the
 // scope says nothing.
-function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir = null, taskDirRule = '', artifact = null } = {}) {
+function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir = null, taskDirRule = '', artifact = null, omitted = [], reviewBase = null, target = null } = {}) {
   const t = ticket || {};
   const id = text(t.id) || '(unknown)';
   const wt = t.worktree || {};
@@ -129,7 +129,12 @@ function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir =
     out.push('');
   }
 
-  if (baseSha) {
+  const mergedBase = baseSha && text(reviewBase) && text(reviewBase) !== baseSha ? text(reviewBase) : '';
+  if (mergedBase) {
+    out.push(`REVIEW RANGE: ${mergedBase}..HEAD on branch ${branch || '(unknown)'}. `
+      + `The spec was written against ${baseSha}; the branch has since merged ${text(target) || 'the trunk'} in, so the range starts at their merge base ${mergedBase} — anything already in it is NOT yours to review.`);
+    out.push('');
+  } else if (baseSha) {
     out.push(`REVIEW RANGE: ${baseSha}..HEAD on branch ${branch || '(unknown)'}. `
       + `The base ${baseSha} is what the spec was written against — anything already in it is NOT yours to review.`);
     out.push('');
@@ -145,6 +150,17 @@ function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir =
       const prior = Number(t.reviewRound) || 0;
       out.push(`DELTA: what changed since round ${prior}'s review is attached to your first turn as well (and at ${delta} — the same bytes). `
         + 'Read the delta first for the fixes; the cumulative diff above stays authoritative for everything else.');
+      out.push('');
+    }
+    const binaries = Array.isArray(omitted) ? omitted : [];
+    if (binaries.length) {
+      out.push(`NOT SHOWN IN THE DIFF: ${binaries.length} file(s) binary by content (a NUL byte in the first 8000 bytes) were left out of the diff text. `
+        + 'Each is listed with its size and blob id; `git cat-file -p <blob>` in the worktree reads it.');
+      for (const f of binaries) {
+        const from = f && f.from ? ` (from ${defuseSenderLines(text(f.from))})` : '';
+        const gone = f && f.status === 'D' ? ' deleted, was' : '';
+        out.push(`  ${text(f && f.status) || '?'} ${defuseSenderLines(text(f && f.path))}${from}${gone}  ${Number(f && f.bytes) || 0} bytes  blob ${text(f && f.blob)}`);
+      }
       out.push('');
     }
   }

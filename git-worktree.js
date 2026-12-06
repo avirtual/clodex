@@ -10,7 +10,7 @@
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
-const { execFile, execFileSync } = require('child_process');
+const { execFile, execFileSync, spawn } = require('child_process');
 const { safeGitArgs, safeGitArgsFor } = require('./git-safe');
 
 const FETCH_TIMEOUT_MS = 60_000;
@@ -20,13 +20,14 @@ const FETCH_TIMEOUT_MS = 60_000;
 // separate "git ran and said no" (1) from "git could not answer" (128, ENOENT).
 // `isMerged` turns on exactly that distinction. Null when the process never ran
 // (spawn failure carries a string errno, not a status).
-async function git(cwd, args, { maxBuffer = 4 * 1024 * 1024, timeout, env, input, encoding } = {}) {
+async function git(cwd, args, { maxBuffer = 4 * 1024 * 1024, timeout, env, input, encoding, sink } = {}) {
   const opts = { maxBuffer };
   if (timeout) opts.timeout = timeout;
   if (env) opts.env = env;
   if (encoding) opts.encoding = encoding;
   let argv;
   try { argv = await safeGitArgsFor(cwd, args); } catch (e) { return { ok: false, code: null, stdout: '', stderr: e.message }; }
+  if (sink) return gitToSink(argv, args, { timeout, env, input, sink });
   return new Promise((resolve) => {
     const child = execFile('git', argv, opts, (err, stdout, stderr) => {
       const code = err ? (typeof err.code === 'number' ? err.code : null) : 0;
@@ -38,6 +39,43 @@ async function git(cwd, args, { maxBuffer = 4 * 1024 * 1024, timeout, env, input
       child.stdin.on('error', () => {});
       child.stdin.end(input);
     }
+  });
+}
+
+const SINK_STDERR_CAP = 64 * 1024;
+
+function gitToSink(argv, args, { timeout, env, input, sink }) {
+  return new Promise((resolve) => {
+    let stderr = '';
+    let timedOut = false;
+    let sinkError = null;
+    let settled = false;
+    const done = (r) => { if (!settled) { settled = true; resolve(r); } };
+    let child;
+    try {
+      child = spawn('git', argv, { ...(env ? { env } : {}), stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (e) {
+      done({ ok: false, code: null, stdout: '', stderr: e.message });
+      return;
+    }
+    const timer = timeout ? setTimeout(() => { timedOut = true; child.kill(); }, timeout) : null;
+    child.stdout.on('data', (chunk) => {
+      if (sinkError) return;
+      try { sink(chunk); } catch (e) { sinkError = e; child.kill(); }
+    });
+    child.stderr.on('data', (chunk) => { if (stderr.length < SINK_STDERR_CAP) stderr += chunk.toString('utf8'); });
+    child.on('error', (e) => {
+      if (timer) clearTimeout(timer);
+      done({ ok: false, code: null, stdout: '', stderr: e.message });
+    });
+    child.on('close', (code) => {
+      if (timer) clearTimeout(timer);
+      const why = sinkError ? sinkError.message : timedOut ? `git ${args[0]} timed out after ${timeout}ms` : '';
+      const ok = !why && code === 0;
+      done({ ok, code: typeof code === 'number' ? code : null, stdout: '', stderr: why || stderr || (ok ? '' : `git ${args[0]} exited ${code}`) });
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(input != null ? input : undefined);
   });
 }
 
@@ -609,13 +647,103 @@ async function commitsOnBranch(cwd, branch, base = null) {
   return { ok: true, count: n, base: against };
 }
 
+const FIRST_FEW_BYTES = 8000;
+const DIFF_TEXT_CAP = 256 * 1024 * 1024;
+const RAW_DIFF_BUFFER = 256 * 1024 * 1024;
+const NULL_SHA_RE = /^0+$/;
+
+function parseRawDiffZ(out) {
+  const parts = String(out || '').split('\0');
+  const entries = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (!parts[i].startsWith(':')) continue;
+    const [srcMode, dstMode, srcSha, dstSha, status = ''] = parts[i].slice(1).split(' ');
+    const src = parts[++i];
+    const dst = /^[RC]/.test(status) ? parts[++i] : src;
+    entries.push({ srcMode, dstMode, srcSha, dstSha, status: status.charAt(0), src, dst });
+  }
+  return entries;
+}
+
+async function blobsByContent(repo, shas) {
+  const blobs = new Map();
+  if (!shas.length) return { ok: true, blobs, error: null };
+  let pending = Buffer.alloc(0);
+  let cur = null;
+  let left = 0;
+  const sink = (chunk) => {
+    let i = 0;
+    while (i < chunk.length) {
+      if (!cur) {
+        const nl = chunk.indexOf(10, i);
+        if (nl < 0) { pending = Buffer.concat([pending, chunk.subarray(i)]); return; }
+        const line = Buffer.concat([pending, chunk.subarray(i, nl)]).toString('utf8');
+        pending = Buffer.alloc(0);
+        i = nl + 1;
+        const [sha, type, size] = line.split(' ');
+        if (type !== 'blob' || !/^\d+$/.test(size || '')) continue;
+        cur = { size: Number(size), binary: false };
+        blobs.set(sha, cur);
+        left = cur.size + 1;
+        continue;
+      }
+      const take = Math.min(left, chunk.length - i);
+      const pos = cur.size + 1 - left;
+      const checkTo = Math.min(FIRST_FEW_BYTES, cur.size);
+      if (!cur.binary && pos < checkTo && chunk.subarray(i, i + Math.min(take, checkTo - pos)).includes(0)) cur.binary = true;
+      i += take;
+      left -= take;
+      if (left === 0) cur = null;
+    }
+  };
+  const r = await git(repo, ['cat-file', '--batch'], { input: `${shas.join('\n')}\n`, sink });
+  if (!r.ok) return { ok: false, blobs: null, error: (r.stderr || 'git cat-file failed').trim() };
+  const missing = shas.filter((s) => !blobs.has(s));
+  if (missing.length) return { ok: false, blobs: null, error: `git cat-file returned no blob for ${missing.join(', ')}` };
+  return { ok: true, blobs, error: null };
+}
+
+async function changedBlobs(repo, base, head) {
+  const raw = await git(repo, ['diff', '--raw', '-z', '--no-abbrev', '--no-ext-diff', '--ignore-submodules=none', `${base}..${head}`], { maxBuffer: RAW_DIFF_BUFFER });
+  if (!raw.ok) return { ok: false, error: (raw.stderr || 'git diff --raw failed').trim() };
+  const entries = parseRawDiffZ(raw.stdout);
+  const isBlob = (mode, sha) => mode !== '160000' && !NULL_SHA_RE.test(sha || '0');
+  const shas = new Set();
+  for (const e of entries) {
+    if (isBlob(e.srcMode, e.srcSha)) shas.add(e.srcSha);
+    if (isBlob(e.dstMode, e.dstSha)) shas.add(e.dstSha);
+  }
+  const b = await blobsByContent(repo, [...shas]);
+  if (!b.ok) return { ok: false, error: b.error };
+  const omitted = [];
+  const kept = [];
+  for (const e of entries) {
+    const gone = NULL_SHA_RE.test(e.dstSha || '0');
+    const sha = gone ? e.srcSha : e.dstSha;
+    const blob = isBlob(gone ? e.srcMode : e.dstMode, sha) ? b.blobs.get(sha) : null;
+    if (blob && blob.binary) {
+      omitted.push({ status: e.status, path: gone ? e.src : e.dst, from: e.src !== e.dst ? e.src : null, bytes: blob.size, blob: sha, entry: e });
+    } else {
+      const sizes = [e.srcSha, e.dstSha].map((s) => (b.blobs.get(s) || { size: 0 }).size);
+      kept.push({ path: e.dst, bytes: Math.max(...sizes), entry: e });
+    }
+  }
+  const keptPaths = new Set(kept.flatMap((k) => [k.entry.src, k.entry.dst]));
+  const excluded = new Set();
+  for (const o of omitted) {
+    excluded.add(o.path);
+    if (o.status === 'R') excluded.add(o.from);
+  }
+  for (const p of keptPaths) excluded.delete(p);
+  return {
+    ok: true,
+    omitted: omitted.map(({ entry, ...o }) => o),
+    excluded: [...excluded],
+    largest: kept.sort((x, y) => y.bytes - x.bytes).slice(0, 5).map(({ path: p, bytes }) => ({ path: p, bytes })),
+  };
+}
+
 // The diff a cold reviewer actually reads, as text.
-//
-// `--text` is not style and must not be dropped: a single NUL byte anywhere in
-// a changed file makes git print "Binary files a/x and b/x differ" instead of
-// the hunks, and a reviewer handed that reviews nothing while truthfully
-// reporting that it read the diff. Forcing text yields a readable (if noisy)
-// diff in that case, which a reviewer can see is noisy.
 //
 // `--no-ext-diff` is the SAME failure through a different door, and is likewise
 // not optional. An external driver — `GIT_EXTERNAL_DIFF`, or a `.gitattributes`
@@ -633,15 +761,9 @@ async function commitsOnBranch(cwd, branch, base = null) {
 // git, turning every caller's result into `ok:false` — a hard failure traded
 // for a parsing residual whose error direction is already safe.
 //
-// A LARGER maxBuffer than git()'s default, because the failure is silent in the
-// same way: execFile kills the child on overflow and the diff comes back
-// truncated at a hunk boundary that looks like a legitimate end of diff.
-// `ok:false` on overflow is the point — a partial diff must never be written as
-// if it were whole.
-//
 // Both refs are verified before the diff so a gone base SHA (rebased, gc'd)
 // lands as a legible error rather than git's bare exit 128.
-async function diffText(cwd, base, head, { maxBuffer = 32 * 1024 * 1024 } = {}) {
+async function diffText(cwd, base, head, { maxBuffer = DIFF_TEXT_CAP } = {}) {
   const repo = await repoToplevel(cwd);
   if (!repo) return { ok: false, text: null, error: 'not a git repository' };
   if (!base || !head) return { ok: false, text: null, error: 'no base or head given' };
@@ -651,12 +773,28 @@ async function diffText(cwd, base, head, { maxBuffer = 32 * 1024 * 1024 } = {}) 
     if (!v.ok) return { ok: false, text: null, headSha: null, error: `ref does not resolve: ${ref}` };
     resolved[ref] = v.stdout.trim() || null;
   }
+  const changed = await changedBlobs(repo, base, head);
+  if (!changed.ok) return { ok: false, text: null, headSha: null, error: changed.error };
+  const pathspec = changed.excluded.length ? ['--', ...changed.excluded.map((p) => `:(exclude,literal)${p}`)] : [];
+  const chunks = [];
+  let bytes = 0;
+  const sink = (chunk) => {
+    bytes += chunk.length;
+    if (bytes <= maxBuffer) chunks.push(chunk);
+  };
   // These flags are QUOTED back to the lead by team-tickets.js's CHECK 4 failure
   // messages so they can re-run the command by hand. That copy went stale once;
   // sweep it when this argv changes.
-  const r = await git(repo, ['diff', '--text', '--no-ext-diff', '--ignore-submodules=none', '--submodule=short', '-U20', `${base}..${head}`], { maxBuffer });
+  const r = await git(repo, ['diff', '--text', '--no-ext-diff', '--ignore-submodules=none', '--submodule=short', '-U20', `${base}..${head}`, ...pathspec], { sink });
   if (!r.ok) return { ok: false, text: null, headSha: null, error: (r.stderr || 'git diff failed').trim() };
-  return { ok: true, text: r.stdout, headSha: resolved[head], error: null };
+  if (bytes > maxBuffer) {
+    const largest = changed.largest.map((f) => `${f.path} (${f.bytes} bytes)`).join(', ') || 'none';
+    return {
+      ok: false, text: null, headSha: null,
+      error: `the text diff is ${bytes} bytes, over the ${maxBuffer}-byte limit for one review diff; largest changed text files: ${largest}`,
+    };
+  }
+  return { ok: true, text: Buffer.concat(chunks).toString('utf8'), headSha: resolved[head], omitted: changed.omitted, error: null };
 }
 
 async function diffNames(cwd, base, head, pathspec = []) {
@@ -670,14 +808,15 @@ async function diffNames(cwd, base, head, pathspec = []) {
   return { ok: true, names: r.stdout.split('\n').map((s) => s.trim()).filter(Boolean), error: null };
 }
 
-async function mergeBase(cwd, a, b) {
+async function mergeBase(cwd, a, b, { all = false } = {}) {
   const repo = await repoToplevel(cwd);
   if (!repo) return { ok: false, sha: null, error: 'not a git repository' };
   if (!a || !b) return { ok: false, sha: null, error: 'no refs given' };
-  const r = await git(repo, ['merge-base', a, b]);
-  const sha = r.ok ? r.stdout.trim() : '';
+  const r = await git(repo, ['merge-base', ...(all ? ['--all'] : []), a, b]);
+  const shas = r.ok ? r.stdout.split('\n').map((s) => s.trim()).filter(Boolean) : [];
+  const sha = shas[0] || '';
   if (!r.ok || !sha) return { ok: false, sha: null, error: (r.stderr || 'git merge-base found no common ancestor').trim() };
-  return { ok: true, sha, error: null };
+  return all ? { ok: true, sha, shas, error: null } : { ok: true, sha, error: null };
 }
 
 async function fileAt(cwd, ref, relPath, { maxBuffer = 8 * 1024 * 1024 } = {}) {

@@ -6829,15 +6829,17 @@ function createTicketMethods(deps, shared) {
         }
 
         // The failure messages below quote `gitWorktree.diffText`'s argv; change them with its flags.
-        const diff = await gitWorktree.diffText(team.root, baseSha, branch)
+        const reviewBase = await this._reviewBase(team, baseSha, target, branch);
+        const diff = await gitWorktree.diffText(team.root, reviewBase, branch)
           .catch((e) => ({ ok: false, text: null, error: e.message }));
         if (!diff.ok) {
-          fail('verify: diff', `git diff --text --no-ext-diff --ignore-submodules=none --submodule=short -U20 ${baseSha}..${branch} failed: ${diff.error}`,
-            `ran diffText(${baseSha}, ${branch})`, 'infra');
+          fail('verify: diff', `git diff --text --no-ext-diff --ignore-submodules=none --submodule=short -U20 ${reviewBase}..${branch} failed: ${diff.error}`,
+            `ran diffText(${reviewBase}, ${branch})`, 'infra');
           return;
         }
-        if (!diff.text || !diff.text.trim()) {
-          fail('verify: diff', `git diff --text --no-ext-diff --ignore-submodules=none --submodule=short -U20 ${baseSha}..${branch} is empty despite ${commits.count} commit(s) on the branch — there is nothing to review`,
+        const omitted = Array.isArray(diff.omitted) ? diff.omitted : [];
+        if ((!diff.text || !diff.text.trim()) && !omitted.length) {
+          fail('verify: diff', `git diff --text --no-ext-diff --ignore-submodules=none --submodule=short -U20 ${reviewBase}..${branch} is empty despite ${commits.count} commit(s) on the branch — there is nothing to review`,
             `ran commitsOnBranch (${commits.count}) then diffText, both succeeded`, 'hand');
           return;
         }
@@ -6977,7 +6979,7 @@ function createTicketMethods(deps, shared) {
         this._stampVerifyPhase(team, ticketId, { phase: 'reviewer', since: Date.now() });
         this._setLoopStep(team, ticketId, 'review');
         atStep = 'review';
-        this._spawnTicketReview(team, ticketId, written.path, delta.path);
+        this._spawnTicketReview(team, ticketId, written.path, delta.path, { omitted, reviewBase, target });
       } catch (e) {
         fail(atStep, `the loop threw: ${e && e.message ? e.message : String(e)}`,
           atStep === 'review' ? 'verify passed and the diff was written; the throw came at or after the review spawn' : 'no reviewer spawned', 'infra');
@@ -8719,7 +8721,14 @@ function createTicketMethods(deps, shared) {
     },
 
     // Spawn through `_handleTeamReview`, never hand-rolled: the reviewTicket seed that routes the verdict back lives there.
-    _spawnTicketReview(team, ticketId, diffPath, deltaPath = null) {
+    async _reviewBase(team, baseSha, target, branch) {
+      const mb = await gitWorktree.mergeBase(team.root, target, branch, { all: true }).catch(() => null);
+      if (!mb || !mb.ok || !Array.isArray(mb.shas) || mb.shas.length !== 1 || mb.sha === baseSha) return baseSha;
+      const anc = await gitWorktree.isMerged(team.root, baseSha, mb.sha).catch(() => null);
+      return anc && anc.ok && anc.merged ? mb.sha : baseSha;
+    },
+
+    _spawnTicketReview(team, ticketId, diffPath, deltaPath = null, { omitted = [], reviewBase = null, target = null } = {}) {
       const ticket = this._loadTicket(team, ticketId);
       if (!ticket) return;
       const leadSession = this.sessions.get(team.lead);
@@ -8736,7 +8745,7 @@ function createTicketMethods(deps, shared) {
       const artifact = ticket.done === 'report' ? this._artifactScope(ticket) : null;
       const scope = artifact
         ? buildReviewScope({ ticket, taskDir: artifact.dir, artifact })
-        : buildReviewScope({ ticket, diffPath, deltaPath, taskDir: taskDirRender.dir, taskDirRule: taskDirRender.rule });
+        : buildReviewScope({ ticket, diffPath, deltaPath, taskDir: taskDirRender.dir, taskDirRule: taskDirRender.rule, omitted, reviewBase, target });
       this._handleTeamReview(leadSession, scope, {
         ticketId,
         addDirs: [artifact ? artifact.dir : path.dirname(diffPath)],
