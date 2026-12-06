@@ -1167,17 +1167,26 @@ the runner's `info.env.arch`; both sides go through `dockerArchOf`
 (suite-box.js). `pickRunner` excludes a member of another architecture
 (`box is <arch>, the team requires <arch>`) and one whose architecture is
 unknown (`architecture unknown, the team requires <arch>`) — unknown never
-satisfies, so a member that has not built the box yet (`building`,
-`can-build`, `probing`) is not picked for a box job either. Every pick honours
+satisfies. A member that has not built the box yet answers `building` or
+`can-build` with its Docker daemon's architecture (`info.box.arch`), which is
+compared instead; a `probing` answer, and a `building` or `can-build` answer
+from an older runner that does not send `arch`, stay unknown and are not
+picked. Every pick honours
 it: the deciding gate (`_boxDecide`), the shadow run, hand runs, repicks,
 reroutes, moves and the retry sweep, and a team whose runner is one peer is
-checked the same way. With the key set and no member qualifying, nothing is
-sent and no runner is fallen back to: a gate run is undecided with code
+checked the same way. A member excluded for architecture is never sent a job.
+With the key set and no member qualifying, the outcome depends on why: when
+every member was excluded for architecture (another one, or unknown from a
+member that answered), nothing is sent: a gate run is undecided with code
 `arch-mismatch` (`no runner of the required architecture`, deterministic, not
 retried), which then follows `fallback:home|hold` as any other code; a shadow
 run is skipped as `arch-mismatch`; a hand run runs here, as with the runner
 off, and its digest ends `(ran here: no runner of the required architecture
-<arch>)` with the pool's skip reasons. Bare `[agent:team runner]` shows
+<arch>)` with the pool's skip reasons. When at least one member was excluded
+for another reason (not connected, no answer, no box, a missing share), the
+job goes to the first such member, as it goes to the first member with no
+key, and the outcome is that member's (a transient `runner-unreachable` that
+is retried, `definition-mismatch`, …), since it may be the matching one. Bare `[agent:team runner]` shows
 `arch <value>` when set; on a pool without the key whose members report more
 than one known architecture it adds `runners of mixed architecture: <peer>
 <arch>, …`. A matching architecture is necessary but not sufficient for stable
@@ -1348,7 +1357,7 @@ time is kept in memory, so after a restart manifest order decides until each is
 chosen), then the most free slots, then the shortest queue, then manifest order.
 When no member has a free slot, the shortest queue, then the least recently
 chosen, then manifest order decides. When
-none qualifies the first member is used exactly as with no pool, unless the team sets `arch:`. A chosen member
+none qualifies the first member is used exactly as with no pool; with `arch:` set, the first member not excluded for architecture. A chosen member
 is asked once, not waited on, until it accepts the job: if it answers unreachable,
 not attached or refusing before that, the job is picked again once without it
 (the first member when no other qualifies) and then waited on as usual. After the

@@ -1886,7 +1886,7 @@ const R2_OFF = { ...R2, online: false };
 test('t2620: an amd64 box beside an offline member, arm64 required: the offline member gets the job and the result is the transient unreachable code', async () => {
   const r = archRig({ peers: [R1, R2_OFF], unknown: 'runner unreachable: status 0' });
   const pick = await r.f.m._pickPool(r.tr, r.def, [], { claim: false });
-  assert.deepStrictEqual([pick.chosen, pick.fallback, pick.lead, pick.pick.skipped], [null, undefined, { peer: 'runner-2', wire: undefined },
+  assert.deepStrictEqual([pick.chosen, pick.fallback, pick.lead, pick.pick.skipped], [null, undefined, { peer: 'runner-2', wire: 'push' },
     [{ member: 'runner-1', reason: 'box is amd64, the team requires arm64' }, { member: 'runner-2', reason: 'not connected' }]]);
   const got = await r.f.m._boxDecide(r.team, { id: 't1' }, '/w', {});
   assert.deepStrictEqual([got.decided, got.fallbackCode, got.fallbackClass, FALLBACK_CODES[got.fallbackCode].retry, r.sent.to], [false, 'runner-unreachable', 'transient', true, ['runner-2']]);
