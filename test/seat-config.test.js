@@ -238,6 +238,7 @@ test('t1105: oldestMuseTranscript keys on the real creation time, not the last w
   const olderSt = fs.statSync(olderBorn);
   const newerSt = fs.statSync(newerBorn);
   if (!(olderSt.birthtimeMs > 0)) { t.skip('this filesystem reports no birthtime; the mtime fallback is pinned by the t1095 test'); return; }
+  if (olderSt.birthtimeMs === newerSt.birthtimeMs) { t.skip(`no usable birth time on this filesystem: two files created back to back both report birthtimeMs ${olderSt.birthtimeMs}`); return; }
   assert.ok(olderSt.birthtimeMs < newerSt.birthtimeMs, 'ENTER: the first file written was born first');
   assert.ok(olderSt.mtimeMs < newerSt.mtimeMs, 'ENTER: and written first');
   assert.strictEqual(oldestMuseTranscript(deps, root, since, []), olderBorn, 'the older-born file wins, not the newest-written one');
