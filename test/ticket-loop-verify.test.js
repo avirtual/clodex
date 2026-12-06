@@ -6637,6 +6637,112 @@ test('verify: a resumed verify drops the runner pid a previous host lifetime lef
   assert.strictEqual(f.one().runnerOwner, undefined, 'or its owner');
 });
 
+const ledgerRows = (f) => {
+  try {
+    return fsReal.readFileSync(pathReal.join(f.home, 'logs', 'suite-runs.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  } catch { return []; }
+};
+const endsFor = (f, id) => ledgerRows(f).filter((r) => r.id === id && r.phase === 'end').map(({ endedAt, ...r }) => r);
+const reapEnd = (id, why) => ({
+  id, phase: 'end', outcome: 'killed', reason: `the ticket loop stopped an abandoned run: ${why}`, pass: null, fail: null, tests: null, durationMs: null,
+});
+const RED_RUN = { ran: true, green: false, slowOnly: false, slow: [], code: 1, failing: 'a fails', summary: '1 fail', output: '' };
+const NOT_RUN = { ran: false, green: false, slowOnly: false, slow: [], error: 'lock' };
+const scriptSuite = (f, runs) => {
+  f.m._runTicketSuite = async (team, ticket, runIn, opts) => {
+    const step = runs.shift();
+    const { runId, ...out } = typeof step === 'function' ? step() : step;
+    if (out.runnerPid) opts.onSpawn(out.runnerPid, runId);
+    return out;
+  };
+};
+const moveOn = (f) => f.tstore.save(f.team.root, [{ ...f.one(), reworkRound: 1 }]);
+
+for (const [why, id, runs, slowOwned] of [
+  ['the ticket moved on during the verify run', 'run-b', (f, pid) => [() => { moveOn(f); return { ...RED_RUN, runnerPid: pid, runId: 'run-b' }; }]],
+  ['the ticket moved on during the re-measure', 'run-c', (f, pid) => [RED_RUN, () => { moveOn(f); return { ...RED_RUN, runnerPid: pid, runId: 'run-c' }; }]],
+  ['the first box result stands over the re-measure', 'run-d', (f, pid) => [
+    { ...RED_RUN, decidedBy: 'box' },
+    { ran: true, green: true, slowOnly: false, slow: [], code: 0, failing: '', summary: 'ok', output: '', decidedBy: 'home', runnerPid: pid, runId: 'run-d' },
+  ]],
+  ['the re-measure did not run', 'run-e', (f, pid) => [RED_RUN, { ...NOT_RUN, runnerPid: pid, runId: 'run-e' }]],
+  ['the ticket moved on during the slow-test check', 'run-f', (f, pid) => [
+    { ran: true, green: false, slowOnly: true, slow: ['s'], code: 1, failing: '', summary: 'slow', output: '', runnerPid: pid, runId: 'run-f' },
+  ], (f) => async () => { moveOn(f); return []; }],
+  ['the suite could not be run', 'run-g', (f, pid) => [{ ...NOT_RUN, runnerPid: pid, runId: 'run-g' }]],
+]) {
+  test(`t2598: a runner the loop reaps because ${why} gets one killed end row under its run id`, async (t) => {
+    const repo = mkRepo();
+    commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+    const f = mkLoop({ repo });
+    const pid = sleeper(t);
+    scriptSuite(f, runs(f, pid));
+    if (slowOwned) f.m._slowTestsOwned = slowOwned(f);
+    f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
+
+    await f.m._runTicketLoop(f.team, 't1');
+    await untilDead(pid);
+
+    assert.ok(!alive(pid), 'ENTER: the loop reaped the runner');
+    assert.deepStrictEqual(endsFor(f, id), [reapEnd(id, why)]);
+  });
+}
+
+test('t2598: a re-close reaping the previous attempt\'s runner writes its end row under the stamped run id', async (t) => {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkLoop({ repo });
+  const pid = sleeper(t);
+  let asked = 0;
+  f.m._runTicketSuite = async () => { asked++; return { ...NOT_RUN, runnerPid: null }; };
+  f.tstore.save(f.team.root, [{
+    ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand',
+    verifyHold: { step: 'verify: suite', at: Date.now(), evidence: 'lock', recovery: 'infra' },
+  }]);
+  f.m._stampRunnerPid(f.team, 't1', pid, null, 'run-a');
+  assert.strictEqual(f.one().runnerRunId, 'run-a', 'ENTER: the record carries the run id beside the pid');
+
+  f.m._handleTask(f.seat('team-hand'), { type: 'task', sub: 'done', id: 't1', who: null, body: 'again' });
+  for (let i = 0; i < 120 && !asked; i++) await new Promise((r) => setTimeout(r, 25));
+  await untilDead(pid);
+
+  assert.ok(!alive(pid), 'ENTER: the previous runner was reaped');
+  assert.deepStrictEqual(endsFor(f, 'run-a'), [reapEnd('run-a', 'the ticket was reported done again')]);
+  assert.strictEqual(f.one().runnerRunId, undefined, 'and the record drops the run id with the pid');
+});
+
+test('t2598: a reaped runner that already wrote its own end row gets no second one from the loop', async (t) => {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkLoop({ repo });
+  const pid = sleeper(t);
+  const own = { id: 'run-g', phase: 'end', outcome: 'killed', reason: 'stopped by SIGTERM', pass: null, fail: null, tests: null, durationMs: 5 };
+  fsReal.mkdirSync(pathReal.join(f.home, 'logs'), { recursive: true });
+  fsReal.writeFileSync(pathReal.join(f.home, 'logs', 'suite-runs.jsonl'),
+    `${JSON.stringify({ id: 'run-g', phase: 'start' })}\n${JSON.stringify({ ...own, endedAt: 'x' })}\n`);
+  scriptSuite(f, [{ ...NOT_RUN, runnerPid: pid, runId: 'run-g' }]);
+  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
+
+  await f.m._runTicketLoop(f.team, 't1');
+  await untilDead(pid);
+
+  assert.ok(!alive(pid), 'ENTER: the loop reaped the runner');
+  assert.deepStrictEqual(endsFor(f, 'run-g'), [own], 'the runner\'s own end row stays the only one');
+});
+
+test('t2598: the run id the loop is told at spawn is the one the runner writes its start row under', async () => {
+  const repo = mkRepo();
+  const f = mkLoop({ repo, suite: 'green' });
+  const probe = pathReal.join(repo.dir, 'suite-env.json');
+  fsReal.writeFileSync(pathReal.join(repo.dir, 'wt', 'scripts', 'run-tests.js'),
+    SUITE_ENV_PROBE(probe, 'console.log("TOTALS: 5 pass, 0 fail, 5 tests");\n'));
+  const told = [];
+  const r = await f.m._runTicketSuite(f.team, f.one(), null, { onSpawn: (pid, runId) => told.push(runId) });
+  assert.strictEqual(r.green, true, 'ENTER: the probe runner ran');
+  const got = JSON.parse(fsReal.readFileSync(probe, 'utf8'));
+  assert.deepStrictEqual(told, [got.CLODEX_SUITE_RUN_ID]);
+});
+
 test('verify: a host restart clears the reviewer phase of a review-step ticket with no live reviewer, without re-running it', () => {
   const repo = mkRepo();
   const f = mkLoop({ repo });
