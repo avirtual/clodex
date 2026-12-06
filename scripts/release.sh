@@ -191,17 +191,19 @@ if [ -z "$RESUME" ] && git tag | grep -qx "$TAG"; then die "tag $TAG already exi
 # structural change that did not happen, and an operator reading that history
 # could no longer tell a chart change from an app rebuild. Hand-managed, and
 # pinned as such in test/deploy-version-pin.test.js.
-#
-# `sed -i ''` is the BSD form. This script is macOS-only by construction
-# already (it builds an arm64 DMG and ad-hoc-codesigns it), so that is the
-# right dialect here rather than portability the rest of the file does not have.
 step "Syncing deploy assets to $NEW_VERSION"
 sync_pin() {
-  local file="$1" anchor="$2" want="$3" n
+  local file="$1" anchor="$2" want="$3" n tmp
   [ -f "$file" ] || die "deploy asset missing: $file (the release would ship an unpinned image reference)"
   n="$(grep -cE "$anchor" "$file" || true)"
   [ "$n" = "1" ] || die "deploy asset $file: version anchor matched $n times, expected exactly 1 — the file was restructured, so this sync is no longer updating it and the pin would silently stay at the old version"
-  sed -E -i '' "s|$anchor|$want|" "$file"
+  tmp="$file.sync-tmp"
+  cp -p "$file" "$tmp" || die "deploy asset $file: could not stage the edit"
+  if ! sed -E "s|$anchor|$want|" "$file" >"$tmp"; then
+    rm -f "$tmp"
+    die "deploy asset $file: sed failed; the file is unchanged"
+  fi
+  mv "$tmp" "$file"
   n="$(grep -cFx "$want" "$file" || true)"
   [ "$n" = "1" ] || die "deploy asset $file: after the edit the expected line appeared $n times, expected exactly 1 — the substitution did not produce what it claimed"
   note "  pinned $file"

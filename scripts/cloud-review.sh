@@ -85,7 +85,15 @@ if [ -n "$STALE" ]; then
   fi
 fi
 
-nohup env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_OAUTH_TOKEN script -q /dev/null "$BIN" --cloud "$BRIEF" --model claude-opus-5-5 --permission-mode bypassPermissions </dev/null >>"$LOG" 2>&1 &
+CLAUDE_ARGV=("$BIN" --cloud "$BRIEF" --model claude-opus-5-5 --permission-mode bypassPermissions)
+if script --version >/dev/null 2>&1; then
+  printf -v CMD ' %q' "${CLAUDE_ARGV[@]}"
+  if [ -n "${SHELL+x}" ]; then printf -v RESTORE 'export SHELL=%q;' "$SHELL"; else RESTORE='unset SHELL;'; fi
+  LAUNCH=(env SHELL="$BASH" script -qec "$RESTORE exec$CMD" /dev/null)
+else
+  LAUNCH=(script -q /dev/null "${CLAUDE_ARGV[@]}")
+fi
+nohup env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_OAUTH_TOKEN "${LAUNCH[@]}" </dev/null >>"$LOG" 2>&1 &
 CLAUDE_PID=$!
 nohup "$POLLER" "$NEW" </dev/null >>"$LOG" 2>&1 &
 POST_PID=$!
