@@ -915,7 +915,7 @@ test('verify reaches the reviewer for a branch whose only change is a binary', a
   assert.match(f.created[0].systemPrompt, /  A only\.bin  3 bytes  blob /);
 });
 
-test('a branch that merged the trunk in is reviewed from the merge base: its own changes, every one', async () => {
+test('_reviewBase: a branch that merged the trunk in is reviewed from the merge base, its own changes, every one', async () => {
   const repo = mkRepo();
   commitFiles(repo.dir, 'master', { 'shared.txt': 'one\ntwo\n' }, 'trunk shared');
   commitFiles(repo.dir, 'tl-1', { 'mine-before.txt': 'before the merge\n' });
@@ -946,7 +946,7 @@ test('a branch that merged the trunk in is reviewed from the merge base: its own
   assert.ok(f.created[0].systemPrompt.includes(`REVIEW RANGE: ${mb}..HEAD`), 'the scope names the range the diff covers');
 });
 
-test('a branch with more than one merge base against the trunk is reviewed from the recorded base', async () => {
+test('_reviewBase: a branch with more than one merge base against the trunk is reviewed from the recorded base', async () => {
   const repo = mkRepo();
   commitFiles(repo.dir, 'master', { 'trunk.txt': 'trunk work\n' }, 'trunk moves');
   commitFiles(repo.dir, 'tl-1', { 'mine.txt': 'mine\n' });
