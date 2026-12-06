@@ -51853,6 +51853,8 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
           });
           try {
             if (child.stdin) {
+              child.stdin.on("error", () => {
+              });
               child.stdin.write(script);
               child.stdin.end();
             }

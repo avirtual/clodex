@@ -101,7 +101,7 @@ function sshRun(host, script, { timeoutMs = 120000, onLine = null, spawnFn = spa
 
     // Feed the script over stdin, then close it so `bash -s` runs and exits.
     try {
-      if (child.stdin) { child.stdin.write(script); child.stdin.end(); }
+      if (child.stdin) { child.stdin.on('error', () => {}); child.stdin.write(script); child.stdin.end(); }
     } catch { /* the exit/error handlers own the outcome */ }
   });
 }
