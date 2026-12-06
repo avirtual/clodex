@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.239.0 — 2026-12-06
+
 - The live-output, console and Codex session-start hook scripts now read their input before returning early, so the calling CLI never writes to a closed pipe.
 - Opening a session's history no longer loads each transcript whole: a very large transcript (hundreds of MB) used to freeze the app for about half a second per file, and one over 512 MB lost its title and turn count. Linking a Codex session reads only the first line of each rollout.
 
