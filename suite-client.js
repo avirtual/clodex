@@ -764,6 +764,10 @@ function createSuiteClient({
     if (ctx.boxDef && stamped.definitionHash !== ctx.boxDef.definitionHash) {
       return { unknown: `box mismatch: asked box ${ctx.boxDef.definitionHash.slice(0, 12)}, runner ran image ${String(stamped.imageId || 'unstamped').replace(/^sha256:/, '').slice(0, 12)}` };
     }
+    const said = job.env && job.env.arch != null ? String(job.env.arch) : null;
+    if (ctx.arch && dockerArchOf(said) !== ctx.arch) {
+      return { unknown: `arch mismatch: asked ${ctx.arch}, runner ran ${dockerArchOf(said) || said || 'unstamped'}` };
+    }
     if (job.reason == null) return {};
     if (job.reason === 'box-args-failed') return { unknown: `${BOX_ARGS_FAILED} (${customName(cleanCustom(stamped.custom)) || 'unstamped'})` };
     if (job.reason === 'timeout') return { unknown: `the suite did not finish within ${ctx.timeoutMs || DEFAULT_RUN_MS}ms (killed)`, outcome: 'timeout' };
@@ -885,14 +889,15 @@ function createSuiteClient({
       const rec = me.remote.record || {};
       const e = rec.env || {};
       const notSent = remote.outcome === 'unknown' && NOT_SENT.test(remote.reason || '');
+      const otherArch = remote.outcome === 'unknown' && ARCH_MISMATCH.test(remote.reason || '');
       appendCompare({
         at: iso(now()), team: opts.team, kind: opts.kind, ticket: opts.ticket, treeHash: snap.treeHash, sha: snap.head || null,
         envKey: e.envKey || null, wire: me.wire,
         localEnv: { os: platform, arch },
         remoteEnv: { os: e.platform || null, arch: e.arch || null, isolation: e.isolation || null, imageId: (e.box && e.box.imageId) || null, definitionHash: (e.box && e.box.definitionHash) || null, ...(e.box && Array.isArray(e.box.shares) ? { shares: e.box.shares } : {}), ...customField(e.box && e.box.custom) },
         local: me.local, remote,
-        ...(notSent ? { skipped: 'not-sent', ...NO_AGREEMENT } : agreement(me.local, remote)),
-        ...(!notSent && namesUnknown(me.local, remote) ? { names: 'unknown' } : {}),
+        ...(notSent ? { skipped: 'not-sent', ...NO_AGREEMENT } : otherArch ? { skipped: 'arch-mismatch', ...NO_AGREEMENT } : agreement(me.local, remote)),
+        ...(!notSent && !otherArch && namesUnknown(me.local, remote) ? { names: 'unknown' } : {}),
         ...(opts.pool ? { runner: me.name } : {}),
         ...(me.remote.attempts ? { attempts: me.remote.attempts } : {}),
       });
@@ -959,7 +964,7 @@ function createSuiteClient({
     };
     for (const r of recs) {
       if (!counted(r)) continue;
-      if (r.skipped) { out.skipped += 1; continue; }
+      if (r.skipped) { if (r.skipped !== 'arch-mismatch') out.skipped += 1; continue; }
       const measured = !!(r.local && r.remote && MEASURED.has(r.local.outcome) && MEASURED.has(r.remote.outcome));
       if (r.agree === true || (measured && r.names !== 'unknown' && !namesUnknown(r.local, r.remote) && halvesAgree(r.local, r.remote))) out.agree += 1; else out.disagree += 1;
       const split = 'outcomeAgree' in r ? r : agreement(r.local, r.remote);
@@ -1085,6 +1090,7 @@ function createSuiteClient({
 
 const MEASURED = new Set(['pass', 'fail']);
 const NOT_SENT = /^(?:client error: |snapshot failed: |pack of \d+ bytes exceeds )/;
+const ARCH_MISMATCH = /^arch mismatch: /;
 
 const FAIL_SUMMARY_LINES = [
   /^\s*FAILED\s*\(/,
@@ -1215,7 +1221,7 @@ const FALLBACK_OF = [
   [/^runner answered for tree |^tree mismatch on runner/, 'tree-mismatch'],
   [/^box mismatch: |^runner has no box: /, 'definition-mismatch'],
   [/^runner has no share /, 'no-share'],
-  [/^no runner of the required architecture|^runner refused the job for its architecture: /, 'arch-mismatch'],
+  [/^no runner of the required architecture|^runner refused the job for its architecture: |^arch mismatch: /, 'arch-mismatch'],
   [/^the box build did not finish within |^box build on runner: the build did not finish within /, 'box-build-budget'],
   [/^box build on runner: the build was (?:cancelled$|stopped: )/, 'box-build-interrupted'],
   [/^box build on runner: /, 'box-build-failed'],
