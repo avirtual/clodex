@@ -288,16 +288,17 @@ test('t2459: a named local run over the limits keeps the first 20 paths, cuts a 
   assert.deepStrictEqual(start.files.slice(1), ['f0.test.js', 'f1.test.js', 'f2.test.js', 'f3.test.js', 'f4.test.js', 'f5.test.js', 'f6.test.js', 'f7.test.js', 'f8.test.js', 'f9.test.js', 'f10.test.js', 'f11.test.js', 'f12.test.js', 'f13.test.js', 'f14.test.js', 'f15.test.js', 'f16.test.js', 'f17.test.js', 'f18.test.js']);
 });
 
-test('t2598: a run whose test process is killed by a signal ends killed, naming the signal, with no totals', async () => {
+test('t2598: a run whose test process is killed by a signal ends killed, naming the signal, with no totals', async (t) => {
   const { root } = mkRunnerRoot();
   const marker = path.join(root, 'running');
   fs.writeFileSync(path.join(root, 'one.test.js'), "const { test } = require('node:test');\n"
-    + `test('held', () => { require('fs').writeFileSync(${JSON.stringify(marker)}, String(process.ppid)); return new Promise(() => setInterval(() => {}, 1000)); });\n`);
+    + `test('held', () => { require('fs').writeFileSync(${JSON.stringify(marker)}, String(process.ppid)); const ppid = process.ppid; return new Promise(() => setInterval(() => { try { process.kill(ppid, 0); } catch { process.exit(1); } }, 100)); });\n`);
   const file = path.join(root, 'ledger.jsonl');
   const { spawn } = require('node:child_process');
   const child = spawn(process.execPath, [path.join(root, 'scripts', 'run-tests.js'), '--reporter=dot', 'one.test.js'], {
-    cwd: root, stdio: 'ignore', env: cleanEnv({ CLODEX_SUITE_LEDGER: file, CLODEX_SUITE_RUN_ID: 'run-sig' }),
+    cwd: root, stdio: 'ignore', detached: true, env: cleanEnv({ CLODEX_SUITE_LEDGER: file, CLODEX_SUITE_RUN_ID: 'run-sig' }),
   });
+  t.after(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch {} });
   const closed = new Promise((resolve) => child.on('close', resolve));
   for (let i = 0; i < 400 && !fs.existsSync(marker); i++) await new Promise((r) => setTimeout(r, 25));
   assert.ok(fs.existsSync(marker), 'ENTER: the test process is running');
