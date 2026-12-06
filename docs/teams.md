@@ -121,6 +121,7 @@ Everything below is what you add so that loop is *productive* on your code.
   box/box.json              its rev, definition hash, ancestry and prior definitions
   cost.jsonl                what the team has spent, append-only
   cost-cursor.json          per standing seat: what has been booked already
+  runner-box.json           per runner: since when it has had no usable box for the definition
 ```
 
 `cost.jsonl` is one JSON row per event, in three kinds. A `ticket` row is
@@ -1121,7 +1122,7 @@ same way. When the first job in queue order is exclusive and cannot start yet,
 no job behind it starts, so the runner drains toward it; a later post-merge or
 verify that is not a shadow run still sorts ahead of a queued exclusive hand job. This is a scheduling
 request, not a resource limit: a box container has no CPU or memory limit.
-While an exclusive job runs, the runner's info reports every slot in use; the
+While an exclusive job runs, the runner's info reports every slot in use, with `slots.held: 'alone'`; the
 activity snapshot still counts the jobs actually running. With more than one
 member, `pickRunner` sends an exclusive job first to a member that honours
 the request, then to one with nothing running and nothing queued, then by the
@@ -1224,6 +1225,14 @@ failed or refused build reads as `unknown` (`box build on runner: <why>`) and
 falls back with `box build`, never as a red suite. For a team with `box: true`, bare `[agent:team runner]`
 asks each member about the team's definition and shows `box ready …`, `box
 building: …`, `box can-build: …` or `box unavailable: …` per member.
+A member that answers with a box that cannot take the definition (anything but
+ready, building or can-build; probing and an unanswered info route change
+nothing) is remembered per team in `runner-box.json` from that first sighting,
+fed by this status reply and by the gate's pool picks (`_pickPool` from
+`_shadowSubmit`, `_boxDecide` and `_boxRetrySweep`), and its line reads `box
+unavailable since <date>: …`. A usable answer or a new definition ends the
+episode. After 24 h (`RUNNER_UNUSABLE_NOTICE_MS`) the lead is told once per
+episode, with the runner's reason and, where it implies one, the fix.
 
 A runner can also be a node that dials this one (`wire: pull`, see
 docs/peering.md §2e): it has granted this node `run` in its box offer and
@@ -1261,7 +1270,9 @@ refused and names `[agent:team runner off]`, which removes everything.
 `[agent:team runner <peer>]` still replaces the first member and leaves the pool
 alone; naming a pool member there is refused. Bare `[agent:team runner]` on a pool
 prints a head line, one line per member (name, wire, reach with its queue, and
-`slots <in use>/<total> in use` from the runner's info), then the tally; under
+`slots <in use>/<total> in use` from the runner's info, followed by `(a job running alone)`,
+`(draining)`, `(fenced for a restart)` or `(maintenance pass)` when the info's
+`slots.held` names why every slot reads as in use with fewer jobs running), then the tally; under
 `gate:on` the tally adds `per runner: <name> <n> box, <m> home`.
 A runner's slot count is set in Preferences or, on the runner node itself, with
 `clodexctl patch testjobs --slots N` (an agent there: `[agent:ctl <ctx>] patch

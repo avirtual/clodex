@@ -307,6 +307,18 @@ const verifyIsCurrent = (t, round) => !!t && t.loopStep === 'verify' && (Number(
 const BOX_RETRY_DELAY_MIN = Object.freeze([1, 2, 4, 8, 15, 15]);
 const BOX_RETRY_MAX = BOX_RETRY_DELAY_MIN.length;
 const BOX_RETRY_WINDOW_MS = 60 * 60 * 1000;
+const RUNNER_UNUSABLE_NOTICE_MS = 24 * 60 * 60 * 1000;
+const RUNNER_BOX_FILE = 'runner-box.json';
+const RUNNER_USABLE_BOX = new Set(['ready', 'building', 'can-build']);
+const SLOTS_HELD_TEXT = new Map([['alone', 'a job running alone'], ['draining', 'draining'], ['fenced', 'fenced for a restart'], ['maintenance', 'maintenance pass']]);
+const runnerBoxSince = (at) => `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+function runnerBoxFix(state, why) {
+  const w = String(why || '');
+  if (/; no build: .*GiB free/.test(w)) return 'freeing disk space on that runner lets it build the image';
+  if (state === 'no-image' && !/; no build: /.test(w)) return 'turning on "Build box images that teams ask for" in that runner\'s Preferences, or loading an image labelled for the box there, fixes it';
+  if (state === 'ambiguous') return 'removing all but one image labelled for the box on that runner fixes it';
+  return null;
+}
 const boxRetryable = (code) => !!(FALLBACK_CODES[code] && FALLBACK_CODES[code].retry === true);
 const boxRetrySince = (r) => (Number.isFinite(r.since) ? r.since : r.lastEndedAt);
 function boxRetryState(t, now) {
@@ -3263,11 +3275,77 @@ function createTicketMethods(deps, shared) {
       seen.box = b;
       seen.boxEnvKey = b && b.state === 'ready' && typeof be.envKey === 'string' && be.envKey ? be.envKey : null;
       const id12 = String((be.box && be.box.imageId) || '').replace(/^sha256:/, '').slice(0, 12);
+      const sighted = seen.sight ? this._runnerBoxSighting(seen.sight.team, seen.sight.peer, r.info, seen.sight.want) : null;
       const box = !b ? '' : b.state === 'ready'
         ? `, box ready ${flat(be.platform)}/${flat(be.arch)} image ${flat(id12 || null)} key ${flat(be.envKey)}`
         : b.state === 'building' || b.state === 'can-build' || b.state === 'probing' ? `, box ${b.state}: ${flat(b.why)}`
-          : `, box unavailable: ${flat(b.why)}`;
+          : `, box unavailable${sighted ? ` since ${runnerBoxSince(sighted.since)}` : ''}: ${flat(b.why)}`;
       return `queue ${queue}, env ${flat(e.runner)} ${flat(e.platform)}/${flat(e.arch)} node ${flat(e.node)} key ${flat(e.envKey)}${box}`;
+    },
+
+    _runnerClockNow() { return Date.now(); },
+
+    _runnerBoxPath(team) {
+      return path.join(teamsDir, team.name, RUNNER_BOX_FILE);
+    },
+
+    _readRunnerBox(team) {
+      try {
+        const o = JSON.parse(fs.readFileSync(this._runnerBoxPath(team), 'utf8'));
+        return o && typeof o.definitionHash === 'string' && o.runners && typeof o.runners === 'object' && !Array.isArray(o.runners) ? o : null;
+      } catch { return null; }
+    },
+
+    _runnerBoxSighting(team, peer, info, want) {
+      if (!team || !team.name || !peer || !info || !want || typeof want.definitionHash !== 'string') return null;
+      const b = info.box || null;
+      const prev = this._readRunnerBox(team);
+      const same = !!prev && prev.definitionHash === want.definitionHash;
+      if (b && b.state === 'probing') return same ? prev.runners[peer] || null : null;
+      const s = same ? prev : { definitionHash: want.definitionHash, runners: {} };
+      let changed = !!prev && !same;
+      const usable = !!b && RUNNER_USABLE_BOX.has(b.state);
+      let ep = s.runners[peer] || null;
+      if (usable) {
+        if (ep) { delete s.runners[peer]; changed = true; }
+        ep = null;
+      } else {
+        const now = this._runnerClockNow();
+        const why = String((b && b.why) || 'the runner reports no box').replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, 300);
+        const state = b && typeof b.state === 'string' ? b.state : 'none';
+        if (!ep) { ep = { since: now, state, why }; s.runners[peer] = ep; changed = true; }
+        else if (ep.why !== why || ep.state !== state) { Object.assign(ep, { state, why }); changed = true; }
+        if (ep.told == null && team.lead && now - ep.since >= RUNNER_UNUSABLE_NOTICE_MS) {
+          ep.told = now;
+          if (this._writeRunnerBox(team, s)) this._notifyRunnerUnusable(team, peer, want, ep);
+          return ep;
+        }
+      }
+      if (changed) this._writeRunnerBox(team, s);
+      return ep;
+    },
+
+    _writeRunnerBox(team, s) {
+      try {
+        const file = this._runnerBoxPath(team);
+        ensureDir(path.dirname(file));
+        atomicWriteFileSync(file, `${JSON.stringify(s, null, 2)}\n`);
+        return true;
+      } catch (e) {
+        log.error('ticket', `runner box state of ${team.name} not written: ${e.message}`);
+        return false;
+      }
+    },
+
+    _notifyRunnerUnusable(team, peer, want, ep) {
+      try {
+        const tag = `[runner ${peer} NO BOX]`;
+        const fix = runnerBoxFix(ep.state, ep.why);
+        const body = `${tag} ${peer} has had no usable box for the box definition ${want.definitionHash.slice(0, 12)} of ${team.name} since ${runnerBoxSince(ep.since)} (over ${RUNNER_UNUSABLE_NOTICE_MS / 3600000} h), so it takes none of the team's box jobs: ${defuseSenderLines(ep.why)}.${fix ? ` ${fix[0].toUpperCase()}${fix.slice(1)}.` : ''}`;
+        this._gatedDeliver(team.lead, 'ticket-loop', body, false, tag);
+      } catch (e) {
+        log.error('ticket', `runner box notice for ${peer} did not reach the lead of ${team.name}: ${e.message}`);
+      }
     },
 
     async _runnerPullReach(name, seen = {}, want = null) {
@@ -3325,7 +3403,7 @@ function createTicketMethods(deps, shared) {
       return { live, via: peer ? { peer: peer.id, wire: WIRE_PUSH, name: member.peer } : null };
     },
 
-    async _pickPool(tr, box, exclude = [], { claim = true, id = null, record = true } = {}) {
+    async _pickPool(tr, box, exclude = [], { claim = true, id = null, record = true, team = null } = {}) {
       const members = this._runnerMembers(tr).filter((m) => !exclude.includes(m.peer));
       const client = typeof deps.getSuiteClient === 'function' ? deps.getSuiteClient() : null;
       if (!members.length || !client || typeof client.reachable !== 'function') return null;
@@ -3337,6 +3415,7 @@ function createTicketMethods(deps, shared) {
         const why = r && !r.ok ? (/refused/.test(r.why || '') ? 'refused' : r.timedOut ? 'timeout' : null) : null;
         return { ...m, live: true, info: r && r.ok ? r.info : null, ...(why ? { why } : {}) };
       }));
+      if (team && want) for (const m of rows) if (m.info) this._runnerBoxSighting(team, m.peer, m.info, want);
       const sent = typeof client.sentTo === 'function' ? rows.map((m) => (m.info ? { ...m, sent: client.sentTo(m.peer, m.info) } : m)) : rows;
       const counted = typeof client.lastChosen === 'function' ? sent.map((m) => (m.info ? { ...m, lastChosenAt: client.lastChosen(m.peer) } : m)) : sent;
       const pick = pickRunner(counted, { box, shares: tr.shares || [], ...(tr.exclusive === true ? { exclusive: true } : {}) });
@@ -3509,18 +3588,19 @@ function createTicketMethods(deps, shared) {
         + (one.length ? `; failed on one side only: ${one.join(', ')}${more}` : '');
     },
 
-    async _runnerPoolLines(cur, want = null) {
+    async _runnerPoolLines(cur, want = null, team = null) {
       return Promise.all(this._runnerMembers(cur).map(async (mbr) => {
-        const seen = {};
+        const seen = team && want ? { sight: { team, peer: mbr.peer, want } } : {};
         const reach = await this._runnerReachFor(mbr, seen, want);
         const load = seen.reachable === true ? runnerLoad(seen.info) : null;
-        return { seen, line: `${mbr.peer}, wire ${mbr.wire} — ${reach}${load ? `, slots ${load.inUse}/${load.total} in use` : ''}` };
+        const held = load && seen.info.slots ? SLOTS_HELD_TEXT.get(seen.info.slots.held) : null;
+        return { seen, line: `${mbr.peer}, wire ${mbr.wire} — ${reach}${load ? `, slots ${load.inUse}/${load.total} in use${held ? ` (${held})` : ''}` : ''}` };
       }));
     },
 
     async _runnerPoolText(team, cur) {
       const want = this._runnerWant(team, cur);
-      const probes = await this._runnerPoolLines(cur, want);
+      const probes = await this._runnerPoolLines(cur, want, team);
       const lines = [`test runner of ${team.name}: ${probes.length} runners, hands ${cur.hands} (hand runs use the pool), gate ${cur.gate || 'off'}${cur.fallback === 'hold' ? ', fallback hold' : ''}${this._runnerLimitsText(cur)}`];
       for (const p of probes) lines.push(p.line);
       const seen = probes[0].seen;
@@ -3779,8 +3859,8 @@ function createTicketMethods(deps, shared) {
           reply(await this._runnerPoolText(team, cur));
           return;
         }
-        const seen = {};
         const want = this._runnerWant(team, cur);
+        const seen = want ? { sight: { team, peer: cur.peer, want } } : {};
         const reach = await this._runnerReachFor(cur, seen, want);
         reply(`test runner of ${team.name}: ${cur.peer}, wire ${cur.wire || WIRE_PUSH}, hands ${cur.hands}, gate ${cur.gate || 'off'}${cur.fallback === 'hold' ? ', fallback hold' : ''}${this._runnerLimitsText(cur)} — ${reach}${cur.box === true && seen.reachable === true && (want || !seen.box) ? this._runnerLabelTally(team, cur) : this._runnerTally(team, cur, cur.box === true ? seen.boxEnvKey : seen.envKey)}`);
         return;
@@ -7042,7 +7122,7 @@ function createTicketMethods(deps, shared) {
         }
         const box = tr.box === true ? this._shadowBox(team) : false;
         const pooled = this._runnerMembers(tr).length > 1;
-        const picked = pooled ? await this._pickPool(tr, box) : null;
+        const picked = pooled ? await this._pickPool(tr, box, [], { team }) : null;
         const chosen = picked && picked.chosen;
         const member = chosen || this._runnerMembers(tr)[0];
         let via;
@@ -7091,7 +7171,7 @@ function createTicketMethods(deps, shared) {
       const def = this._shadowBox(team);
       if (def === true) return fall('no-box-definition', 'the team has no box definition');
       const pooled = this._runnerMembers(tr).length > 1;
-      const picked = pooled ? await this._pickPool(tr, def) : null;
+      const picked = pooled ? await this._pickPool(tr, def, [], { team }) : null;
       const chosen = picked && picked.chosen;
       const member = chosen || this._runnerMembers(tr)[0];
       ret.wire = member.wire === 'pull' ? 'pull' : WIRE_PUSH;
@@ -8130,7 +8210,7 @@ function createTicketMethods(deps, shared) {
       const pending = new Map();
       try {
         const def = this._shadowBox(team);
-        const p = def === true ? null : await this._pickPool(tr, def, [], { claim: false, record: false });
+        const p = def === true ? null : await this._pickPool(tr, def, [], { claim: false, record: false, team });
         if (p && p.chosen) runner = p.chosen;
         else notReady = def === true ? 'the team has no box definition' : this._boxRetryNotReady(p);
         const client = runner && typeof deps.getSuiteClient === 'function' ? deps.getSuiteClient() : null;

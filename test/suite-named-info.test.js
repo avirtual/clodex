@@ -198,7 +198,7 @@ test('t2449: slots and pending are read live even when the box state comes from 
   const fenced = f.runner.info(want(H1));
   await f.clock.flush();
   const r = await f.got(fenced);
-  assert.deepStrictEqual([r.box.state, r.slots], ['ready', { total: 1, inUse: 1 }]);
+  assert.deepStrictEqual([r.box.state, r.slots], ['ready', { total: 1, inUse: 1, held: 'fenced' }]);
   assert.strictEqual(f.calls().length, 3);
 });
 

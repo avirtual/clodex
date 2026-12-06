@@ -1639,3 +1639,119 @@ test('t2527: two concurrent picks, runner-1 idle and runner-2 full: the claim fi
   assert.deepStrictEqual(second.load, { total: 1, inUse: 1, free: 0, queue: 0, pending: 1 });
   assert.deepStrictEqual([one.chosen.peer, two.chosen.peer], ['runner-1', 'runner-2']);
 });
+
+const HELD_INFO = (slots) => ({ ok: true, info: { queue: { running: 'j', queued: [] }, slots, env: { runner: 'box', platform: 'linux', arch: 'arm64', node: 'v22', envKey: 'k' } } });
+
+test('t2603: a pool line says why every slot reads as in use when the runner names it, and prints as before when it does not (_runnerPoolLines)', async () => {
+  const infos = { p1: HELD_INFO({ total: 2, inUse: 2, held: 'alone' }), p2: HELD_INFO({ total: 2, inUse: 2 }) };
+  const f = mkFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'off', pool: [{ peer: 'runner-2' }] } }, peers: [R1, R2], client: { reachable: async (id) => infos[id] } });
+  const lines = (await f.verb('[agent:team runner]'))[0].split('\n');
+  assert.deepStrictEqual(lines.slice(1, 3), [
+    'runner-1, wire push — reachable, suite capability, queue 1, env box linux/arm64 node v22 key k, slots 2/2 in use (a job running alone)',
+    'runner-2, wire push — reachable, suite capability, queue 1, env box linux/arm64 node v22 key k, slots 2/2 in use',
+  ]);
+  for (const [held, text] of [['draining', 'draining'], ['fenced', 'fenced for a restart'], ['maintenance', 'maintenance pass'], ['constructor', null]]) {
+    infos.p1 = HELD_INFO({ total: 2, inUse: 2, held });
+    const line = (await f.verb('[agent:team runner]'))[0].split('\n')[1];
+    assert.strictEqual(line.endsWith(text ? `slots 2/2 in use (${text})` : 'slots 2/2 in use'), true, line);
+  }
+});
+
+const T0 = Date.UTC(2026, 11, 1);
+const HOUR = 60 * 60 * 1000;
+const BOXED_POOL = { testRunner: { peer: 'runner-1', hands: 'off', gate: 'on', box: true, pool: [{ peer: 'runner-2' }] } };
+const BOX_INFO = (box) => ({ ok: true, info: { queue: { running: null, queued: [] }, slots: { total: 1, inUse: 0 }, env: { runner: 'box', platform: 'linux', arch: 'arm64', node: 'v22', envKey: 'k' }, box } });
+const NO_IMAGE = { state: 'no-image', why: 'no image for box 0123 on this runner' };
+const CAN_BUILD = { state: 'can-build', why: 'no image for box 0123 on this runner; it builds one on the first job' };
+
+function unusableFixture({ box = BOX_TEXT, p2 = BOX_INFO(NO_IMAGE) } = {}) {
+  const infos = { p1: BOX_INFO({ state: 'ready', env: { platform: 'linux', arch: 'arm64', envKey: 'k', box: { imageId: 'sha256:e', definitionHash: BOX_HASH } } }), p2 };
+  const f = mkFixture({ manifestExtra: BOXED_POOL, peers: [R1, R2], client: { reachable: async (id) => infos[id] } });
+  const team = f.tm.loadManifest('team');
+  if (box) require('../team-box').writeBox(team.dir, box);
+  let clock = T0;
+  const told = [];
+  const wire = (m) => {
+    m._runnerClockNow = () => clock;
+    m._gatedDeliver = (to, from, body) => { told.push([to, from, body]); return { ok: true }; };
+    m._injectText = f.m._injectText;
+    return m;
+  };
+  wire(f.m);
+  const pick = (m = f.m) => m._pickPool(team.testRunner, m._shadowBox(team), [], { claim: false, record: false, team });
+  const file = path.join(team.dir, 'runner-box.json');
+  return { f, team, infos, told, pick, file, wire, at: (ms) => { clock = ms; } };
+}
+
+const NOTICE = `[runner runner-2 NO BOX] runner-2 has had no usable box for the box definition ${BOX_HASH.slice(0, 12)} of team since 2026-12-01 00:00 UTC (over 24 h), so it takes none of the team's box jobs: no image for box 0123 on this runner. Turning on "Build box images that teams ask for" in that runner's Preferences, or loading an image labelled for the box there, fixes it.`;
+
+test('t2603: a pool runner with no usable box tells the lead once at 24 h, not at 23 h, and a new episode tells again (_runnerBoxSighting, _notifyRunnerUnusable)', async () => {
+  const u = unusableFixture();
+  await u.pick();
+  u.at(T0 + 23 * HOUR);
+  await u.pick();
+  assert.deepStrictEqual(u.told, [], 'no notice at 23 h');
+  u.at(T0 + 24 * HOUR);
+  await u.pick();
+  assert.deepStrictEqual(u.told, [['lead', 'ticket-loop', NOTICE]]);
+  u.at(T0 + 30 * HOUR);
+  await u.pick();
+  assert.strictEqual(u.told.length, 1, 'a further probe tells nothing');
+  u.infos.p2 = BOX_INFO({ state: 'ready', env: { box: { imageId: 'sha256:f', definitionHash: BOX_HASH } } });
+  await u.pick();
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(u.file, 'utf8')), { definitionHash: BOX_HASH, runners: {} }, 'a usable sighting ends the episode');
+  u.infos.p2 = BOX_INFO(NO_IMAGE);
+  u.at(T0 + 40 * HOUR);
+  await u.pick();
+  u.at(T0 + 64 * HOUR);
+  await u.pick();
+  assert.deepStrictEqual(u.told.map((t) => t[2].includes('since 2026-12-02 16:00 UTC')), [false, true]);
+});
+
+test('t2603: the told mark survives a restart, so a fresh manager does not tell again', async () => {
+  const u = unusableFixture();
+  await u.pick();
+  u.at(T0 + 25 * HOUR);
+  await u.pick();
+  assert.strictEqual(u.told.length, 1, 'ENTER: the first manager told the lead');
+  const fresh = u.wire(new u.f.m.constructor());
+  u.at(T0 + 26 * HOUR);
+  await u.pick(fresh);
+  assert.deepStrictEqual([u.told.length, JSON.parse(fs.readFileSync(u.file, 'utf8')).runners['runner-2']],
+    [1, { since: T0, state: 'no-image', why: 'no image for box 0123 on this runner', told: T0 + 25 * HOUR }]);
+});
+
+for (const [label, p2] of [['a runner that can build the image', BOX_INFO(CAN_BUILD)], ['a runner whose box is still probing', BOX_INFO({ state: 'probing', why: 'probe running' })], ['an unreachable runner', { ok: false, why: 'status 0' }]]) {
+  test(`t2603: ${label} never counts as unusable`, async () => {
+    const u = unusableFixture({ p2 });
+    await u.pick();
+    u.at(T0 + 48 * HOUR);
+    await u.pick();
+    assert.deepStrictEqual([u.told, fs.existsSync(u.file)], [[], false]);
+  });
+}
+
+test('t2603: a change of the team box definition starts the episode afresh', async () => {
+  const u = unusableFixture();
+  await u.pick();
+  u.at(T0 + 20 * HOUR);
+  require('../team-box').writeBox(u.team.dir, 'FROM node:24-bookworm\nRUN false\n');
+  await u.pick();
+  u.at(T0 + 24 * HOUR);
+  await u.pick();
+  const state = JSON.parse(fs.readFileSync(u.file, 'utf8'));
+  assert.deepStrictEqual([u.told, state.definitionHash !== BOX_HASH, state.runners['runner-2'].since], [[], true, T0 + 20 * HOUR]);
+});
+
+test('t2603: the status line says since when from the first sighting; a team with no box definition gets none of it', async () => {
+  const u = unusableFixture();
+  u.at(T0 + 90 * 60 * 1000);
+  const line = (await u.f.verb('[agent:team runner]'))[0].split('\n')[2];
+  assert.strictEqual(line, 'runner-2, wire push — reachable, suite capability, queue 0, env box linux/arm64 node v22 key k, box unavailable since 2026-12-01 01:30 UTC: no image for box 0123 on this runner, slots 0/1 in use');
+  const bare = unusableFixture({ box: null });
+  const plain = (await bare.f.verb('[agent:team runner]'))[0].split('\n')[2];
+  assert.strictEqual(plain, 'runner-2, wire push — reachable, suite capability, queue 0, env box linux/arm64 node v22 key k, box unavailable: no image for box 0123 on this runner, slots 0/1 in use');
+  bare.at(T0 + 48 * HOUR);
+  await bare.pick();
+  assert.deepStrictEqual([bare.told, fs.existsSync(bare.file)], [[], false]);
+});

@@ -238,7 +238,7 @@ test('t2552: a runner in a maintenance pass reports every slot in use, and none 
   const pass = f.pass();
   for (let i = 0; i < 2000 && !hold.entered; i++) await new Promise((res) => setImmediate(res));
   assert.strictEqual(hold.entered, true, 'ENTER: the maintenance pass is running, held at its image listing');
-  assert.deepStrictEqual((await f.runner.info()).slots, { total: 2, inUse: 2 });
+  assert.deepStrictEqual((await f.runner.info()).slots, { total: 2, inUse: 2, held: 'maintenance' });
   release();
   assert.strictEqual((await pass).ran, true, 'ENTER: the held pass completed');
   assert.deepStrictEqual((await f.runner.info()).slots, { total: 2, inUse: 0 });
