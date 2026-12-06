@@ -505,6 +505,8 @@ const FALLBACK_ROWS = [
   ['_boxDecide: no box definition', { decide: 'no box' }, 'no box definition', 'no-box-definition', 'deterministic'],
   ['_boxDecide: guard fired in phase build', { decide: 'late', phase: 'build' }, 'box build', 'box-build-budget', 'budget'],
   ['_boxDecide: guard fired in phase running', { decide: 'late', phase: 'running' }, 'run budget', 'run-budget', 'budget'],
+  ['_boxDecide: the only runner\'s box is amd64, the team requires arm64', { decide: 'arch' }, 'no runner of the required architecture', 'arch-mismatch', 'deterministic'],
+  ['no runner of the required architecture', said('no runner of the required architecture arm64'), 'no runner of the required architecture', 'arch-mismatch', 'deterministic'],
   ['boxVerdict: no outcome', { verdict: null }, 'outcome unknown', 'outcome-unknown', 'unknown'],
   ['runner unreachable: status 0', said('runner unreachable: status 0'), 'runner unreachable', 'runner-unreachable', 'transient'],
   ['no peer p1', said('no peer p1'), 'runner unreachable', 'runner-unreachable', 'transient'],
@@ -541,9 +543,10 @@ async function decideFor(row) {
   const timers = { setTimeout: (fn) => { fire = fn; return 1; }, clearTimeout: () => {} };
   const client = row.decide === 'no client' ? {} : {
     run: (o) => { o.onState(row.phase); fire(); return new Promise(() => {}); },
+    ...(row.decide === 'arch' ? { reachable: async () => ({ ok: true, info: { queue: {}, box: { state: 'ready', env: { arch: 'x64', box: { imageId: 'sha256:e', definitionHash: BOX_HASH } } } } }) } : {}),
   };
   const f = mkFixture({
-    manifestExtra: { testRunner: row.decide === 'pull detached' ? { ...PUSH_ON, wire: 'pull' } : PUSH_ON },
+    manifestExtra: { testRunner: row.decide === 'pull detached' ? { ...PUSH_ON, wire: 'pull' } : row.decide === 'arch' ? { ...PUSH_ON, arch: 'arm64' } : PUSH_ON },
     peers: row.decide === 'unknown peer' ? [] : [R1],
     desk: { attached: () => false },
     client,
@@ -555,7 +558,7 @@ async function decideFor(row) {
 }
 
 test('t2378: every producing fallback condition yields its literal reason, code and class', async () => {
-  assert.strictEqual(FALLBACK_ROWS.length, 35);
+  assert.strictEqual(FALLBACK_ROWS.length, 37);
   for (const [name, input, reason, code, cls] of FALLBACK_ROWS) {
     if (input.decide) {
       const got = await decideFor(input);
@@ -592,12 +595,13 @@ const FALLBACK_RETRY = {
   'box-build-failed': false,
   'box-args-failed': false,
   'box-build-interrupted': true,
+  'arch-mismatch': false,
   'outcome-unknown': false,
 };
 
-test('t2453: the retry flag of each of the 14 fallback codes is the literal one', () => {
+test('t2453: the retry flag of each of the 15 fallback codes is the literal one', () => {
   assert.deepStrictEqual(Object.keys(FALLBACK_RETRY).sort(), Object.keys(FALLBACK_CODES).sort());
-  assert.strictEqual(Object.keys(FALLBACK_CODES).length, 14);
+  assert.strictEqual(Object.keys(FALLBACK_CODES).length, 15);
   for (const [code, retry] of Object.entries(FALLBACK_RETRY)) assert.strictEqual(FALLBACK_CODES[code].retry, retry, code);
 });
 
@@ -1755,3 +1759,200 @@ test('t2603: the status line says since when from the first sighting; a team wit
   await bare.pick();
   assert.deepStrictEqual([bare.told, fs.existsSync(bare.file)], [[], false]);
 });
+
+const { dockerArchOf } = require('../suite-box');
+
+const ARCH_ALIAS_ROWS = [
+  ['arm64', 'arm64'], ['aarch64', 'arm64'], ['amd64', 'amd64'], ['x64', 'amd64'], ['x86_64', 'amd64'],
+  ['any', null], ['ARM64', null], ['i386', null], ['', null], [undefined, null], ['__proto__', null], [64, null],
+];
+
+for (const [given, want] of ARCH_ALIAS_ROWS) {
+  test(`t2620: dockerArchOf(${JSON.stringify(given)}) is ${want}`, () => {
+    assert.strictEqual(dockerArchOf(given), want);
+  });
+}
+
+const readyOn = (arch, definitionHash = DEF.definitionHash) => ({ state: 'ready', env: { arch, box: { imageId: 'sha256:e', definitionHash } } });
+const ARCH_POOL = () => [
+  member('a', load(4, 0, 0, { box: readyOn('x64'), env: { arch: 'arm64' } })),
+  member('b', load(4, 0, 0, { box: BUILDING_DEF, env: { arch: 'arm64' } })),
+  member('c', load(1, 1, 0, { box: readyOn('arm64'), env: { arch: 'x64' } })),
+];
+const rowsOf = (pick) => pick.ranks.map((r) => [r.member, r.skipped || null, r.why || null]);
+
+test('t2620: pickRunner with arm64 required skips the amd64 box and the box of unknown architecture and keeps the busy arm64 one', () => {
+  const got = pickRunner(ARCH_POOL(), { box: DEF, arch: 'arm64' });
+  assert.deepStrictEqual([got.member && got.member.peer, got.chosen], ['c', true]);
+  assert.deepStrictEqual(rowsOf(got), [
+    ['a', 'box is amd64, the team requires arm64', 'arch'],
+    ['b', 'architecture unknown, the team requires arm64', 'arch-unknown'],
+    ['c', null, null],
+  ]);
+});
+
+test('t2620: pickRunner compares a native job by the runner env, in any spelling', () => {
+  const got = pickRunner(ARCH_POOL(), { box: false, arch: 'x86_64' });
+  assert.deepStrictEqual([got.member && got.member.peer, got.chosen], ['c', true]);
+  assert.deepStrictEqual(rowsOf(got), [['a', 'box is arm64, the team requires amd64', 'arch'], ['b', 'box is arm64, the team requires amd64', 'arch'], ['c', null, null]]);
+});
+
+test('t2620: pickRunner with no member of the required architecture names nobody and says arch-mismatch', () => {
+  const got = pickRunner(ARCH_POOL().slice(0, 2), { box: DEF, arch: 'aarch64' });
+  assert.deepStrictEqual({ ...got, ranks: rowsOf(got) }, {
+    member: null, index: -1, load: null, chosen: false, fallback: 'arch-mismatch', arch: 'arm64',
+    ranks: [['a', 'box is amd64, the team requires arm64', 'arch'], ['b', 'architecture unknown, the team requires arm64', 'arch-unknown']],
+  });
+});
+
+test('t2620: with no requirement a mixed pool picks exactly as before', () => {
+  const members = ARCH_POOL();
+  const want = {
+    member: members[0], index: 0, load: { total: 4, inUse: 0, free: 4, queue: 0, pending: 0 }, chosen: true,
+    ranks: [
+      { member: 'a', load: { total: 4, inUse: 0, free: 4, queue: 0, pending: 0 }, tier: 0, rank: 0, exclusive: null },
+      { member: 'b', load: { total: 4, inUse: 0, free: 4, queue: 0, pending: 0 }, tier: 1, rank: 0, exclusive: null },
+      { member: 'c', load: { total: 1, inUse: 1, free: 0, queue: 0, pending: 0 }, tier: 0, rank: 0, exclusive: null },
+    ],
+  };
+  assert.deepStrictEqual(pickRunner(members, { box: DEF }), want);
+  assert.deepStrictEqual(pickRunner(members, { box: DEF, arch: null }), want);
+  assert.deepStrictEqual(pickRunner(members, { box: DEF, arch: 'any' }), want);
+});
+
+function archRig({ arch = 'arm64', pool = true, gate = 'on' } = {}) {
+  const sent = { run: 0, shadow: 0, skips: [] };
+  const info = (want) => ({ queue: { running: null, queued: [] }, slots: { total: 1, inUse: 0 }, env: { arch: 'x64' }, box: readyOn('x64', want ? want.definitionHash : null) });
+  const client = {
+    reachable: async (id, wire, want) => ({ ok: true, info: info(want) }),
+    run: async () => { sent.run += 1; return { unknown: 'stub', res: null, record: null }; },
+    shadow: async () => { sent.shadow += 1; return null; },
+    shadowSkip: (o) => { sent.skips.push(o.skipped); },
+  };
+  const f = mkFixture({
+    manifestExtra: { testRunner: { peer: 'runner-1', hands: 'all', gate, box: true, ...(arch ? { arch } : {}), ...(pool ? { pool: [{ peer: 'runner-2' }] } : {}) } },
+    peers: [R1, R2], client,
+  });
+  const team = f.tm.loadManifest('team');
+  require('../team-box').writeBox(team.dir, BOX_TEXT);
+  return { f, team, tr: team.testRunner, def: f.m._shadowBox(team), sent };
+}
+
+for (const pool of [true, false]) {
+  const shape = pool ? 'a pool' : 'a single runner';
+  test(`t2620: _boxDecide on ${shape} of amd64 boxes with arm64 required is undecided arch-mismatch and submits nothing`, async () => {
+    const ok = archRig({ arch: 'amd64', pool });
+    await ok.f.m._boxDecide(ok.team, { id: 't1' }, '/w', {});
+    assert.strictEqual(ok.sent.run, 1, 'ENTER: a matching requirement submits');
+    const r = archRig({ pool });
+    const got = await r.f.m._boxDecide(r.team, { id: 't1' }, '/w', {});
+    assert.deepStrictEqual([got.decided, got.fallback, got.fallbackCode, got.fallbackClass, r.sent.run], [false, 'no runner of the required architecture', 'arch-mismatch', 'deterministic', 0]);
+    assert.strictEqual(got.why, `no runner of the required architecture arm64 (runner-1: box is amd64, the team requires arm64${pool ? ', runner-2: box is amd64, the team requires arm64' : ''})`);
+  });
+
+  test(`t2620: _shadowSubmit on ${shape} of amd64 boxes with arm64 required skips as arch-mismatch and sends nothing`, async () => {
+    const ok = archRig({ arch: 'amd64', pool, gate: 'shadow' });
+    await ok.f.m._shadowSubmit(ok.team, { id: 't1' }, '/w', {});
+    assert.strictEqual(ok.sent.shadow, 1, 'ENTER: a matching requirement submits');
+    const r = archRig({ pool, gate: 'shadow' });
+    assert.strictEqual(await r.f.m._shadowSubmit(r.team, { id: 't1' }, '/w', {}), null);
+    assert.deepStrictEqual([r.sent.shadow, r.sent.skips], [0, ['arch-mismatch']]);
+  });
+
+  test(`t2620: _handRunners on ${shape} of amd64 boxes with arm64 required names no runner and says arch-mismatch`, async () => {
+    const ok = archRig({ arch: 'amd64', pool });
+    assert.strictEqual((await ok.f.m._handRunners(ok.tr, ok.def)).chosen, 'runner-1', 'ENTER: a matching requirement picks');
+    const r = archRig({ pool });
+    const got = await r.f.m._handRunners(r.tr, r.def);
+    assert.deepStrictEqual([got.chosen, got.fallback, got.arch, got.repick, got.reroute], [null, 'arch-mismatch', 'arm64', undefined, undefined]);
+  });
+}
+
+test('t2620: repick, reroute, move and the gate pick on a pool of amd64 boxes with arm64 required name no runner', async () => {
+  const ok = archRig({ arch: 'amd64' });
+  assert.deepStrictEqual(await ok.f.m._runnerRepick(ok.tr, ok.def)('runner-1'), { peer: 'p2', wire: 'push', name: 'runner-2' }, 'ENTER: a matching requirement repicks');
+  const r = archRig();
+  assert.deepStrictEqual([
+    await r.f.m._runnerRepick(r.tr, r.def)('runner-1'),
+    await r.f.m._runnerReroute(r.tr, r.def)('runner-1'),
+    await r.f.m._runnerMove(r.tr, r.def)('runner-1'),
+    await r.f.m._pickGateRunner(r.tr, r.def),
+  ], [null, null, null, null]);
+  assert.deepStrictEqual((await r.f.m._pickPool(r.tr, r.def)).fallback, 'arch-mismatch');
+});
+
+test('t2620: a hand run with no runner of the required architecture runs here and says why, submitting nothing', async () => {
+  const r = archRig({ pool: false });
+  const dir = fs.realpathSync(mkTmpRoot('t2620-hand-'));
+  let done;
+  const said = new Promise((res) => { done = res; });
+  const host = createChannelHost({
+    client: { run: async () => { r.sent.run += 1; return { unknown: 'stub', res: null, record: null }; } },
+    team: { ...r.team, root: dir }, seat: 'hand-1',
+    listWorktrees: async () => ({ ok: true, worktrees: [{ path: dir }] }),
+    resolvePeer: () => ({ peer: 'p1', wire: 'push', name: 'runner-1' }),
+    send: (m) => { if (m.run) done(m); },
+    pool: (box) => r.f.m._handRunners(r.tr, box), box: () => r.def,
+  });
+  host.onMessage({ op: 'suite', measure: dir, scope: 'full', files: [], flags: {}, local: false });
+  assert.deepStrictEqual(await said, {
+    run: 'local', why: 'no runner of the required architecture',
+    note: '(ran here: no runner of the required architecture arm64) (pool: skipped runner-1: box is amd64, the team requires arm64)',
+  });
+  assert.strictEqual(r.sent.run, 0);
+});
+
+test('t2620: arch: stores the docker name, the bare line shows it, arch:any removes it; another value or a repeat is refused', async () => {
+  const f = mkFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'full' } }, peers: [R1], client: { reachable: async () => INFO(0, 1, []) } });
+  assert.deepStrictEqual(await f.verb('[agent:team runner arch:aarch64]'), ['[agent:team] test runner of team: run 21 min (default), queue 15 min hands, 5 min gate (default), arch arm64']);
+  assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-1', hands: 'full', arch: 'arm64' });
+  assert.deepStrictEqual(await f.verb('[agent:team runner arch:x64]'), ['[agent:team] test runner of team: run 21 min (default), queue 15 min hands, 5 min gate (default), arch amd64']);
+  const before = fs.readFileSync(f.file, 'utf8');
+  assert.deepStrictEqual(await f.verb('[agent:team runner arch:i386]'),
+    ['[agent:team] error: arch must be one of any, arm64, amd64 (aarch64 means arm64, x64 means amd64, x86_64 means amd64) — not "i386"']);
+  assert.deepStrictEqual(await f.verb('[agent:team runner arch:arm64 arch:any]'), ['[agent:team] error: name arch: once per [agent:team runner] intent']);
+  assert.strictEqual(fs.readFileSync(f.file, 'utf8'), before, 'refusals write nothing');
+  assert.deepStrictEqual(await f.verb('[agent:team runner arch:any]'), ['[agent:team] test runner of team: run 21 min (default), queue 15 min hands, 5 min gate (default)']);
+  assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-1', hands: 'full' });
+});
+
+test('t2620: the parser keeps the first arch: token and marks a repeat', () => {
+  const p = registry.parseWithRegistry('[agent:team runner arch:amd64 arch:arm64]');
+  assert.deepStrictEqual([p.arch, p.archRepeated, p.value], ['amd64', true, null]);
+  assert.strictEqual('arch' in registry.parseWithRegistry('[agent:team runner exclusive:on]'), false);
+});
+
+for (const [name, given, want, warned] of [
+  ['x86_64 is stored as amd64', 'x86_64', 'amd64', false],
+  ['arm64 is kept', 'arm64', 'arm64', false],
+  ['any drops the key quietly', 'any', undefined, false],
+  ['a bad value drops the key with a warning', 'sparc', undefined, true],
+]) {
+  test(`t2620: hand-written testRunner.arch: ${name}`, () => {
+    const { home, tm } = mkHome({ testRunner: { peer: 'r', arch: given } });
+    const { out: team, warns } = quiet(() => tm.loadManifest('team'));
+    assert.deepStrictEqual(team.testRunner, { peer: 'r', hands: 'off', gate: 'off', ...(want ? { arch: want } : {}) });
+    assert.deepStrictEqual(warns, warned ? [`team "team": testRunner.arch is invalid and ignored; a runner of any architecture may be picked — it must be arm64 or amd64 (${path.join(home, 'teams', 'team', 'team.json')})`] : []);
+  });
+}
+
+test('t2620: setTeamTestRunner refuses an arch that is not a docker name and writes nothing', () => {
+  const { tm, file } = mkHome({ testRunner: { peer: 'a' } });
+  const before = fs.readFileSync(file, 'utf8');
+  assert.throws(() => tm.setTeamTestRunner('team', { arch: 'x64' }), /testRunner\.arch must be arm64 or amd64, or null for any/);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), before);
+});
+
+for (const [name, arch, mixed] of [['no requirement', null, ['runners of mixed architecture: runner-1 amd64, runner-2 arm64']], ['arm64 required', 'arm64', []]]) {
+  test(`t2620: bare [agent:team runner] on a pool of mixed architecture, ${name}`, async () => {
+    const infos = { p1: { ok: true, info: { queue: { queued: [] }, slots: { total: 1, inUse: 0 }, env: { runner: 'x', platform: 'linux', arch: 'x64', node: 'v22', envKey: 'k' } } }, p2: INFO(0, 1, []) };
+    const f = mkFixture({
+      manifestExtra: { testRunner: { peer: 'runner-1', hands: 'full', ...(arch ? { arch } : {}), pool: [{ peer: 'runner-2' }] } },
+      peers: [R1, R2], client: { reachable: async (id) => infos[id] },
+    });
+    const lines = (await f.verb('[agent:team runner]'))[0].split('\n');
+    assert.strictEqual(lines[0], `[agent:team] test runner of team: 2 runners, hands full (hand runs use the pool), gate off, run 21 min (default), queue 15 min hands, 5 min gate (default)${arch ? ', arch arm64' : ''}`);
+    assert.deepStrictEqual(lines.slice(1, 3).map((l) => l.split(',')[0]), ['runner-1', 'runner-2'], 'ENTER: both members answered');
+    assert.deepStrictEqual(lines.filter((l) => l.startsWith('runners of mixed')), mixed);
+  });
+}
