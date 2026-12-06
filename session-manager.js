@@ -8028,8 +8028,29 @@ function createSessionManager(deps) {
         if (!team || team.solo || seen.has(team.file)) continue;
         seen.add(team.file);
         try { this._startCapParked(team, this.sessions.get(team.lead)); } catch (e) { log.error('ticket', `held tickets of ${team.name} not started at release: ${e.message}`); }
+        Promise.resolve().then(() => this._boxRetrySweep(team)).catch((e) => log.error('ticket', `held box retries of ${team.name} not started at release: ${e && e.message ? e.message : e}`));
       }
       try { this._resumeHostHeldMerges(); } catch (e) { log.error('ticket', `held auto-merges not started at release: ${e.message}`); }
+      try { this._resumeHostHeldVerifies(); } catch (e) { log.error('ticket', `held verifies not started at release: ${e.message}`); }
+      if (deps.suiteHoldNotice) {
+        try { deps.suiteHoldNotice.ended(reason); } catch (e) { log.error('restart', `refused suite runs not marked at release: ${e.message}`); }
+        this._flushSuiteHoldNotices();
+      }
+    }
+
+    _flushSuiteHoldNotices() {
+      if (!deps.suiteHoldNotice) return 0;
+      try {
+        return deps.suiteHoldNotice.flush((seat, text) => {
+          const s = this.sessions.get(seat);
+          if (!s || !s.agentType || s._dead) return false;
+          const r = this._gatedDeliver(seat, 'reboot', text, false);
+          return !!r && !r.error && !r.held;
+        });
+      } catch (e) {
+        log.error('restart', `refused suite run notices not delivered: ${e.message}`);
+        return 0;
+      }
     }
 
     // Advice differs by why: a cancelled restart must not tell the seat to ask again, or the operator's
@@ -8619,6 +8640,7 @@ function createSessionManager(deps) {
             box: () => this._handBox(execTeam),
             send: (m) => { if (child.connected) child.send(m); },
             notifyLead: (body) => this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: execTeam ? execTeam.lead : null, body }),
+            onHostHeld: () => { if (deps.suiteHoldNotice) deps.suiteHoldNotice.refused(who, execTeam ? execTeam.name : null); },
             log: (m) => log.warn('intent', m),
             ...(deps.suiteSnapshot ? { snapshot: deps.suiteSnapshot } : {}),
             ...(handRunMs != null ? { runMs: handRunMs } : {}),

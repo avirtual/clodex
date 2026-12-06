@@ -1075,6 +1075,9 @@ const hostHold = createHostHold({
   log,
   onRelease: (reason) => manager._releaseHostHold(reason),
 });
+const { createSuiteHoldNotice } = require('./suite-hold-notice');
+const suiteHoldNotice = createSuiteHoldNotice({ file: path.join(REGISTRY_DIR, 'suite-hold-notices.json'), log });
+suiteHoldNotice.boot();
 
 const { createPluginHostEngine } = require('./plugin-host-engine');
 const { pluginsEnabled } = require('./plugin-api');
@@ -1350,6 +1353,7 @@ const SessionManager = createSessionManager({
   relaunchUnavailable: restartUnavailable,
   restartWaitState: () => (seams.restartWaitState ? seams.restartWaitState() : null),
   hostHold,
+  suiteHoldNotice,
   restartSession: (...a) => restartSession(...a),
   getPluginHooks: () => (pluginHost ? pluginHost.hooks : null),
 });
@@ -2015,6 +2019,7 @@ const suiteClient = createSuiteClient({
   ledgerFile: path.join(REGISTRY_DIR, 'logs', 'suite-runs.jsonl'),
   compareFile: path.join(REGISTRY_DIR, 'logs', 'suite-compare.jsonl'),
   log: (m) => log.info('suite-client', m),
+  hostHeld: () => hostHold.active(),
 });
 const restartSuiteJobs = () => [...suiteRestartJobs(), ...suiteClient.outboundRuns()];
 const SUITE_RECOVER_DELAY_MS = 60000;

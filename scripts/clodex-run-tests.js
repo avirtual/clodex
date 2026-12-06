@@ -776,6 +776,10 @@ function askHost() {
     if (answered) return;
     answered = true;
     if (m.run === 'refused') emit(`[${LEAF}] refused, nothing measured: ${m.why}`, 1, 300);
+    if (m.run === 'held') {
+      if (hasOutput) outputNote = ' (output not written: not started)';
+      emit(`[${LEAF}] ${TAG}not started, nothing measured: a restart is waiting on this host; you will be told when to run it again${m.why ? ` (${m.why})` : ''}`, 1, 400);
+    }
     if (m.run === 'local') {
       const routeEnv = { CLODEX_SUITE_ROUTE: String(m.why || '') };
       if (m.override) routeEnv.CLODEX_SUITE_OVERRIDE = String(m.override);

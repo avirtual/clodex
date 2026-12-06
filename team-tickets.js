@@ -302,6 +302,7 @@ const boxHoldNext = (cls, id, reason) => (BOX_HOLD_NEXT[cls]
   ? BOX_HOLD_NEXT[cls](id)
   : `This will not clear by itself: fix the cause (${reason}), then [agent:task verify ${id}].`);
 const BOX_HOLD_STEP = 'verify: box';
+const VERIFY_HOST_HELD = 'a restart is waiting on this host, so the box run was not started';
 const verifyIsCurrent = (t, round) => !!t && t.loopStep === 'verify' && (Number(t.reworkRound) || 0) === round;
 const BOX_RETRY_DELAY_MIN = Object.freeze([1, 2, 4, 8, 15, 15]);
 const BOX_RETRY_MAX = BOX_RETRY_DELAY_MIN.length;
@@ -1842,6 +1843,30 @@ function createTicketMethods(deps, shared) {
       for (const h of held) {
         log.info('ticket', `restart hold ended: starting the held auto-merge for ${h.ticketId} (${h.team.name})`);
         this._queueAutoMerge(h.team, h.ticketId, h.landedOn, h.verdictText, h.retry ? { attempt: 0, since: this._mergeRetryNow() } : h.retry);
+      }
+    },
+
+    _deferVerifyForHold(team, ticketId) {
+      this._stampVerifyPhase(team, ticketId, null);
+      if (!(this._verifyHostHeld instanceof Map)) this._verifyHostHeld = new Map();
+      this._verifyHostHeld.set(`${team.root}\0${ticketId}`, { team, ticketId });
+      log.info('ticket', `verify for ${ticketId} held: a restart is waiting — it starts when the hold ends, or at boot after the relaunch`);
+    },
+
+    _resumeHostHeldVerifies() {
+      const held = this._verifyHostHeld instanceof Map ? [...this._verifyHostHeld.entries()] : [];
+      this._verifyHostHeld = new Map();
+      for (const [key, h] of held) {
+        let tickets;
+        try { tickets = ticketsStore.load(h.team.root); } catch { continue; }
+        const t = tickets.find((x) => x.id === h.ticketId);
+        if (!t || t.state !== 'done' || t.loopStep !== 'verify' || t.verifyHold) continue;
+        t.lastActivityAt = Date.now();
+        t.nudgedAt = null;
+        try { ticketsStore.save(h.team.root, tickets); } catch (e) { log.error('ticket', `held verify of ${h.ticketId}: save failed: ${e.message}`); }
+        if (this._verifyLooped) this._verifyLooped.delete(key);
+        log.info('ticket', `restart hold ended: starting the held verify for ${h.ticketId} (${h.team.name})`);
+        this._runTicketLoop(h.team, h.ticketId);
       }
     },
 
@@ -6833,6 +6858,7 @@ function createTicketMethods(deps, shared) {
         let still = this._loadTicket(team, ticketId);
         if (suite.cancelled) { superseded = true; return; }
         if (!current(still)) { this._reapRunner(ticketId, suite.runnerPid); return; }
+        if (suite.deferred) { this._deferVerifyForHold(team, ticketId); return; }
         if (suite.held) {
           held = true;
           this._stampSuiteProvenance(team, ticketId, 'verify', suite);
@@ -6859,6 +6885,7 @@ function createTicketMethods(deps, shared) {
           still = this._loadTicket(team, ticketId);
           if (again.cancelled) { superseded = true; return; }
           if (!current(still)) { this._reapRunner(ticketId, again.runnerPid); return; }
+          if (again.deferred) { this._deferVerifyForHold(team, ticketId); return; }
           if (suite.decidedBy === 'box' && again.decidedBy !== 'box' && !again.bypass) {
             this._reapRunner(ticketId, again.runnerPid);
             if (!again.ran) remeasureError = again.error;
@@ -7004,6 +7031,11 @@ function createTicketMethods(deps, shared) {
       try {
         const client = typeof deps.getSuiteClient === 'function' ? deps.getSuiteClient() : null;
         if (!client || typeof client.shadow !== 'function') throw new Error('no suite client on this node');
+        if (deps.hostHold && deps.hostHold.active()) {
+          log.info('ticket', `ticket ${ticket.id}: ${kind} shadow run skipped — a restart is waiting on this host`);
+          if (typeof client.shadowSkip === 'function') client.shadowSkip({ team: team.name, kind, ticket: String(ticket.id), runner: tr.peer, skipped: 'host-hold', wire: tr.wire === 'pull' ? 'pull' : 'push' });
+          return null;
+        }
         const box = tr.box === true ? this._shadowBox(team) : false;
         const pooled = this._runnerMembers(tr).length > 1;
         const picked = pooled ? await this._pickPool(tr, box) : null;
@@ -7187,6 +7219,7 @@ function createTicketMethods(deps, shared) {
         await sendCancel();
         return { ...ret, cancelled: stopCause, jobId: submittedId || jobId || null };
       }
+      if (out && out.hostHeld) return { ...ret, hostHeld: true, jobId: submittedId || jobId || null };
       let code;
       if (out === LATE && phase === 'build') {
         out = { unknown: `the box build did not finish within ${guardMs}ms`, res: null, record: null };
@@ -7354,6 +7387,8 @@ function createTicketMethods(deps, shared) {
         if (at === bypass.bypass.sha) home = bypass;
         else this._notifyHomeBypassUnused(team, ticket.id, bypass.bypass.sha, at);
       }
+      const gated = !home && !(opts && opts.merge) && team.testRunner && team.testRunner.peer && team.testRunner.gate === 'on';
+      if (gated && deps.hostHold && deps.hostHold.held('verify', ticket.id)) return Object.assign(out, { deferred: true, error: VERIFY_HOST_HELD });
       const shadow = home ? null : await this._shadowSubmit(team, ticket, cwd, opts);
       // Read before the run and never later: a sha newer than what ran sends a hand editing correct work. The lock wait (taken by the
       // child) stays uncovered; `headEnd` below reports whether HEAD moved.
@@ -7364,6 +7399,7 @@ function createTicketMethods(deps, shared) {
       if (box && box.cancelled) {
         return Object.assign(out, { cancelled: box.cancelled, decidedBy: null, error: `the box run was cancelled (${box.cancelled})` });
       }
+      if (box && box.hostHeld && !(opts && opts.merge)) return Object.assign(out, { deferred: true, error: VERIFY_HOST_HELD });
       if (box && !box.decided && !(opts && opts.merge) && gateRunner.fallback === 'hold') {
         const rec = (box.out && box.out.record) || null;
         const stamped = (rec && rec.env && rec.env.box) || {};
@@ -8071,6 +8107,7 @@ function createTicketMethods(deps, shared) {
       if (!team || team.solo) return null;
       const tr = team.testRunner;
       if (!tr || !tr.peer || tr.gate !== 'on' || tr.fallback !== 'hold') return null;
+      if (deps.hostHold && deps.hostHold.active()) return null;
       const own = this._ownRowFilter(team);
       let tickets;
       try { tickets = ticketsStore.load(team.root); } catch { return null; }
@@ -9824,6 +9861,7 @@ function createTicketMethods(deps, shared) {
     _sweepTickets(now = Date.now()) {
       try { if (typeof this._sweepParkWake === 'function') this._sweepParkWake(now); } catch (e) { log.error('inject', `park-wake sweep failed: ${e.message}`); }
       if (typeof pruneStaleRows === 'function') pruneStaleRows().catch((e) => log.error('team', `roster prune failed: ${e.message}`));
+      if (typeof this._flushSuiteHoldNotices === 'function') this._flushSuiteHoldNotices();
       const sweptBoards = new Set();
       const sweptTeams = new Set();
       const reconciledTeams = new Set();
@@ -10203,6 +10241,7 @@ function createTicketMethods(deps, shared) {
         // A loop-held ticket is never orphan-tested: the hand is gone by construction, and an
         // orphan verdict would replace the alarm that names the stuck step.
         const loopHeld = t.state === 'done' && !!t.loopStep;
+        if (loopHeld && this._verifyHostHeld instanceof Map && this._verifyHostHeld.has(`${team.root}\0${t.id}`)) continue;
         const foreignRole = !!(t.role && !(team.roles
           && Object.prototype.hasOwnProperty.call(team.roles, t.role)));
         const assigneeSeat = loopHeld ? null : this._ticketAssigneeSeat(team, t, live);

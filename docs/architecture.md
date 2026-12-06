@@ -160,6 +160,10 @@ bundle), whose packaged form is the Docker image under
   or at boot. Driven only by the waiter events `restartWaitEvent` forwards;
   process memory except the `hostHoldFreeAt` cooldown.
   See `docs/notes/host-hold.md`.
+- **suite-hold-notice.js** — the seats whose delegated `clodex-run-tests` was
+  refused under the host hold, one row per seat per hold, in
+  `suite-hold-notices.json` under the Clodex home; each seat is told once to
+  run again, when the hold ends without a restart or at boot after it.
 - **headless-lock.js** — the headless host's single-instance lock file: the
   pid on line 1 and the holder's process identity on line 2 (older builds'
   `parseInt` still reads the pid), so a pid reused
