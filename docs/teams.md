@@ -1202,6 +1202,21 @@ than one known architecture it adds `runners of mixed architecture: <peer>
 browser layout: the browser build, the fonts and the rest of the image's
 contents still decide it.
 
+The requirement also travels with each job: every submit of a team with the
+key — the gate run, the shadow run, verify and post-merge, hand runs, and the
+resubmits of a retry, repick, reroute or move — carries `arch: <arm64|amd64>`.
+A runner validates it (`bad arch` otherwise) and, before it accepts or queues
+the job and before any box build, compares it with the architecture the job
+would execute on: its Docker daemon's for a box job (unknown when the daemon
+cannot be read), its own `env.arch` for a job with no box. A mismatch or an
+unknown answers 409 with code `arch-mismatch` (`this runner runs
+<os>/<arch>, the job requires <arch>` or `this runner's architecture is
+unknown, the job requires <arch>`), with no job, slot, ledger row or build.
+A gate run maps it to the same deterministic `arch-mismatch` as the pick and
+does not resubmit to that runner. The requirement is enforced by runners from
+this version on; an older runner ignores the field and accepts the job as
+before.
+
 A box definition's hash covers only the definition text. Files the definition
 downloads or bakes in at build time are not tracked, so when they change the
 box keeps its hash and runners keep their image; the team must change the

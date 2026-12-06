@@ -13,7 +13,7 @@ blocks a release.
 
 ## Unreleased
 
-- `[agent:team runner arch:arm64|amd64|any]`: a team can require the architecture its test box runs on; a runner of another or unknown architecture is never picked, and with none available the run is undecided instead of running on the wrong one. Default any.
+- `[agent:team runner arch:arm64|amd64|any]`: a team can require the architecture its test box runs on; a runner of another or unknown architecture is never picked, and with none available the run is undecided instead of running on the wrong one. Default any. The requirement travels with each job, and a runner of another architecture refuses it.
 
 ## 5.239.0 — 2026-12-06
 

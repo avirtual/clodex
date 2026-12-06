@@ -708,6 +708,7 @@ function lostRig(script, { trees = [TREE] } = {}) {
   const clock = { t: 0 };
   const calls = [];
   const posts = [];
+  const bodies = [];
   const conn = (peer) => ({
     suitePut: async () => (script[peer].put ? script[peer].put() : DOWN),
     suiteAsk: async (method, p, body) => {
@@ -715,7 +716,7 @@ function lostRig(script, { trees = [TREE] } = {}) {
       const s = script[peer];
       if (p.startsWith('/api/suite/info')) return { status: 200, body: { ok: true, limits: {}, env: { envKey: 'k' }, shares: [{ name: 'assets', version: 'v1' }], box: { state: 'ready', env: { box: { definitionHash: s.hash || DEF.definitionHash } } } } };
       if (method === 'POST' && p.endsWith('/commit')) return s.commit ? s.commit(clock) : { status: 200, body: { ok: true } };
-      if (method === 'POST') { posts.push([peer, body.id, body.treeHash, body.box && body.box.definitionHash, JSON.stringify(body.shares), body.setup, JSON.stringify(body.env)]); return s.post ? s.post() : { status: 200, body: { ok: true, state: 'queued' } }; }
+      if (method === 'POST') { bodies.push(body); posts.push([peer, body.id, body.treeHash, body.box && body.box.definitionHash, JSON.stringify(body.shares), body.setup, JSON.stringify(body.env)]); return s.post ? s.post() : { status: 200, body: { ok: true, state: 'queued' } }; }
       if (method === 'DELETE') return s.cancel ? s.cancel(clock.t) : { status: 200, body: { ok: true } };
       if (p.includes('/output?')) {
         if (s.output) return s.output();
@@ -744,7 +745,7 @@ function lostRig(script, { trees = [TREE] } = {}) {
   const to = (next) => async (lost) => { asked.push([lost, clock.t]); return next; };
   const B = { peer: 'pB', wire: 'push', name: 'runner-b' };
   const base = { peer: 'pA', name: 'runner-a', tree: '/w', kind: 'verify', team: 'tm', ticket: 't1', budgetMs: 36 * 60000, setup: { run: 'npm ci' }, env: { K: '1' } };
-  return { client, clock, calls, posts, asked, to, B, base, records };
+  return { client, clock, calls, posts, bodies, asked, to, B, base, records };
 }
 
 test('t2412: LOST_AFTER_MS is above the runner\'s default lease, so a lost runner has already stopped the job nobody polls', () => {
@@ -1271,6 +1272,7 @@ function moveRig({ info = {}, poll = {}, del = {}, post = {}, manifestExtra = PO
   const clock = { t: 0 };
   const events = [];
   const ledgerFile = path.join(mkTmpRoot('clodex-pool-move-'), 'suite-runs.jsonl');
+  const bodies = [];
   const conn = (peer) => ({ suiteAsk: async (method, p, body) => {
     if (p.startsWith('/api/suite/info')) {
       if (p.includes('?')) events.push(`${clock.t} ${peer} pick-info`);
@@ -1278,6 +1280,7 @@ function moveRig({ info = {}, poll = {}, del = {}, post = {}, manifestExtra = PO
     }
     if (method === 'POST') {
       events.push(`${clock.t} ${peer} POST ${body.id}`);
+      bodies.push(body);
       return post[peer] ? post[peer]() : { status: 200, body: { ok: true, state: 'queued' } };
     }
     if (method === 'DELETE') {
@@ -1312,7 +1315,7 @@ function moveRig({ info = {}, poll = {}, del = {}, post = {}, manifestExtra = PO
   };
   const base = { peer: 'p1', name: 'runner-1', tree: '/w', kind: 'hand', team: 'team', queueBudgetMs: 300000, runBudgetMs: 600000, budgetMs: 900000 };
   const posts = () => events.filter((e) => / POST /.test(e));
-  return { client, clock, events, posts, asked, requeue, base, f, tr, ledgerFile };
+  return { client, clock, events, posts, bodies, asked, requeue, base, f, tr, ledgerFile };
 }
 
 const QUEUED_ON_1 = (id) => jobAt(id, 'queued');
@@ -1823,12 +1826,12 @@ test('t2620: with no requirement a mixed pool picks exactly as before', () => {
 });
 
 function archRig({ arch = 'arm64', pool = true, gate = 'on', boxOf = null, peers = [R1, R2], unknown = 'stub' } = {}) {
-  const sent = { run: 0, shadow: 0, skips: [], to: [], slept: [] };
+  const sent = { run: 0, shadow: 0, skips: [], to: [], slept: [], opts: [] };
   const info = (id, want) => ({ queue: { running: null, queued: [] }, slots: { total: 1, inUse: 0 }, env: { arch: 'x64' }, box: boxOf ? boxOf(id, want) : readyOn('x64', want ? want.definitionHash : null) });
   const client = {
     reachable: async (id, wire, want) => ({ ok: true, info: info(id, want) }),
-    run: async (o) => { sent.run += 1; sent.to.push(o.name); return { unknown, res: null, record: null }; },
-    shadow: async () => { sent.shadow += 1; return null; },
+    run: async (o) => { sent.run += 1; sent.to.push(o.name); sent.opts.push(o); return { unknown, res: null, record: null }; },
+    shadow: async (o) => { sent.shadow += 1; sent.opts.push(o); return null; },
     shadowSkip: (o) => { sent.skips.push(o.skipped); },
   };
   const f = mkFixture({
@@ -2039,3 +2042,112 @@ for (const [name, arch, mixed] of [['no requirement', null, ['runners of mixed a
     assert.deepStrictEqual(lines.filter((l) => l.startsWith('runners of mixed')), mixed);
   });
 }
+
+const ARCH_REFUSED = { status: 409, body: { ok: false, error: 'this runner runs linux/amd64, the job requires arm64', code: 'arch-mismatch' } };
+
+function bodyConn(post = () => ({ status: 200, body: { ok: true, state: 'queued' } })) {
+  const bodies = [];
+  const conn = {
+    suiteAsk: async (method, p, body) => {
+      if (p.startsWith('/api/suite/info')) return { status: 200, body: { ok: true, limits: {}, env: { envKey: 'k' } } };
+      if (method === 'POST') { bodies.push(body); return post(bodies.length); }
+      if (method === 'DELETE') return { status: 200, body: { ok: true } };
+      if (p.includes('/output?')) {
+        const text = p.includes('stream=stdout') ? GREEN : '';
+        return { status: 200, body: { ok: true, text, offset: 0, total: Buffer.byteLength(text) } };
+      }
+      const id = decodeURIComponent(/ids=([^&]+)/.exec(p)[1]);
+      return jobAt(id, 'done');
+    },
+  };
+  return { conn, bodies };
+}
+
+const ARCH_ROUTES = [
+  ['verify on the gate', 'on', '_boxDecide', {}, 'verify'],
+  ['post-merge on the gate', 'on', '_boxDecide', { merge: true }, 'post-merge'],
+  ['verify shadow', 'shadow', '_shadowSubmit', {}, 'verify'],
+  ['post-merge shadow', 'shadow', '_shadowSubmit', { merge: true }, 'post-merge'],
+];
+
+for (const [name, gate, fn, opts, kind] of ARCH_ROUTES) {
+  test(`t2621: the ${name} run carries the team's arch to the client, and none without a requirement`, async () => {
+    const r = archRig({ arch: 'amd64', pool: false, gate });
+    await r.f.m[fn](r.team, { id: 't1' }, '/w', opts);
+    const none = archRig({ arch: null, pool: false, gate });
+    await none.f.m[fn](none.team, { id: 't1' }, '/w', opts);
+    assert.deepStrictEqual([r.sent.opts.map((o) => [o.kind, o.arch]), none.sent.opts.map((o) => [o.kind, 'arch' in o])], [[[kind, 'amd64']], [[kind, false]]]);
+  });
+}
+
+test('t2621: a run with arch puts it on the submit body, normalised; a run without has no arch key', async () => {
+  const a = bodyConn();
+  const { client } = clientOver({ p1: a.conn });
+  await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', arch: 'x86_64' });
+  await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify' });
+  assert.deepStrictEqual(a.bodies.map((b) => [b.arch, 'arch' in b]), [['amd64', true], [undefined, false]]);
+});
+
+test('t2621: a retry after a runner restart resubmits with arch', async () => {
+  const a = bodyConn((n) => (n === 1 ? { status: 200, body: { ok: false, reason: 'runner-restart' } } : { status: 200, body: { ok: true, state: 'queued' } }));
+  const { client } = clientOver({ p1: a.conn });
+  const out = await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', budgetMs: 60000, arch: 'arm64' });
+  assert.deepStrictEqual([out.unknown, a.bodies.map((b) => b.arch)], [null, ['arm64', 'arm64']]);
+});
+
+test('t2621: a repick submits to the next runner with arch', async () => {
+  const a = bodyConn(() => ({ status: 429, body: { ok: false, error: 'queue full' } }));
+  const b = bodyConn();
+  const { client } = clientOver({ p1: a.conn, p2: b.conn });
+  const out = await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', budgetMs: 60000, arch: 'arm64', repick: async () => ({ peer: 'p2', wire: 'push', name: 'runner-2' }) });
+  assert.deepStrictEqual([out.record.where, a.bodies.map((x) => x.arch), b.bodies.map((x) => x.arch)], ['runner-2', ['arm64'], ['arm64']]);
+});
+
+test('t2621: a reroute after a lost runner resubmits with arch', async () => {
+  const r = lostRig({ pA: { poll: () => DOWN }, pB: { poll: (id) => jobAt(id, 'done', { env: BOX_ENV }) } });
+  const out = await r.client.run({ ...r.base, box: DEF, shares: SHARE_ASK, reroute: r.to(r.B), arch: 'arm64' });
+  assert.deepStrictEqual(out.rerouted, { from: 'runner-a', to: 'runner-b' }, 'ENTER: the job was rerouted');
+  assert.deepStrictEqual(r.bodies.map((b) => [b.id, b.arch]), [['run-1', 'arm64'], ['run-1-2', 'arm64']]);
+});
+
+test('t2621: a queued move resubmits with arch', async () => {
+  const r = moveRig({ info: { p1: () => BUSY_WITH(['run-1']), p2: () => IDLE_ONE() }, poll: { p1: QUEUED_ON_1, p2: RAN_ON_2 } });
+  const out = await r.client.run({ ...r.base, arch: 'amd64', requeue: r.requeue(false) });
+  assert.strictEqual(out.record.where, 'runner-2', 'ENTER: the job moved');
+  assert.deepStrictEqual(r.bodies.map((b) => [b.id, b.arch]), [['run-1', 'amd64'], ['run-1-2', 'amd64']]);
+});
+
+test('t2621: a shadow run puts arch on its submit body', async () => {
+  const a = bodyConn();
+  const { client } = clientOver({ p1: a.conn });
+  assert.ok(await client.shadow({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', team: 'tm', ticket: 't1', arch: 'arm64' }), 'ENTER: the shadow run was taken');
+  for (let i = 0; i < 50 && !a.bodies.length; i += 1) await new Promise((res) => setImmediate(res));
+  assert.deepStrictEqual(a.bodies.map((b) => [b.shadow, b.arch]), [[true, 'arm64']]);
+});
+
+test('t2621: a runner that refuses for its architecture is submitted to once, not retried, and maps to the deterministic arch-mismatch', async () => {
+  const a = bodyConn(() => ARCH_REFUSED);
+  const { client } = clientOver({ p1: a.conn });
+  const out = await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', budgetMs: 60000, box: DEF, arch: 'arm64' });
+  assert.deepStrictEqual([a.bodies.length, out.unknown], [1, 'runner refused the job for its architecture: this runner runs linux/amd64, the job requires arm64']);
+  const v = boxVerdict(out, DEF);
+  assert.deepStrictEqual([v.fallbackCode, v.fallbackClass, FALLBACK_CODES[v.fallbackCode].retry], ['arch-mismatch', 'deterministic', false]);
+  const r = archRig({ arch: 'arm64', pool: false, boxOf: (id, want) => readyOn('arm64', want.definitionHash), unknown: out.unknown });
+  const got = await r.f.m._boxDecide(r.team, { id: 't1' }, '/w', {});
+  assert.deepStrictEqual([got.decided, got.fallback, got.fallbackCode, got.fallbackClass, r.sent.run], [false, 'no runner of the required architecture', 'arch-mismatch', 'deterministic', 1]);
+});
+
+test('t2621: an arch refusal whose repick names the same runner is not resubmitted there', async () => {
+  const a = bodyConn(() => ARCH_REFUSED);
+  const { client } = clientOver({ p1: a.conn });
+  const out = await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', budgetMs: 60000, box: DEF, arch: 'arm64', repick: async () => ({ peer: 'p1', wire: 'push', name: 'runner-1' }) });
+  assert.deepStrictEqual([a.bodies.length, out.unknown, boxVerdict(out, DEF).fallbackCode], [1, 'runner refused the job for its architecture: this runner runs linux/amd64, the job requires arm64', 'arch-mismatch']);
+});
+
+test('t2621: an arch refusal repicks to a different runner, which accepts', async () => {
+  const a = bodyConn(() => ARCH_REFUSED);
+  const b = bodyConn();
+  const { client } = clientOver({ p1: a.conn, p2: b.conn });
+  const out = await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', budgetMs: 60000, arch: 'arm64', repick: async () => ({ peer: 'p2', wire: 'push', name: 'runner-2' }) });
+  assert.deepStrictEqual([out.unknown, out.record.where, a.bodies.length, b.bodies.map((x) => x.arch)], [null, 'runner-2', 1, ['arm64']]);
+});
