@@ -8065,10 +8065,11 @@ const RETRY_CREATE_ROWS = [
   ['box-build-budget', undefined],
   ['box-build-failed', undefined],
   ['box-args-failed', undefined],
+  ['arch-mismatch', undefined],
   ['outcome-unknown', undefined],
 ];
 
-test('t2453: the retry table covers all 14 fallback codes', () => {
+test('t2453: the retry table covers all 15 fallback codes', () => {
   assert.deepStrictEqual(RETRY_CREATE_ROWS.map(([c]) => c).sort(), Object.keys(require('../suite-client').FALLBACK_CODES).sort());
 });
 
