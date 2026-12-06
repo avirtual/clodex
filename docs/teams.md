@@ -400,7 +400,18 @@ review is expensive, and paying it for a branch that fails its own suite is the
 most costly mistake the loop can make. The reviewer that follows carries its
 scope in its system prompt, and the branch's diff (with the round's delta, when
 there is one) rides its first turn as an attachment rather than as a path it
-has to spend a read on. A red verify run is measured a second
+has to spend a read on.
+The diff is `git diff --text -U20` from the review base to the branch. A file
+that is binary by content (a NUL byte in its first 8000 bytes, whatever the
+branch's `.gitattributes` say) is left out of the diff text and listed in the
+scope under `NOT SHOWN IN THE DIFF`, with its status, path, size and blob id; a
+branch whose only change is such a file still reaches review. The text diff has
+no fixed buffer: a diff over 256 MB fails `verify: diff` naming its size and the
+largest changed text files. The review base is the recorded base, unless the
+branch has merged the trunk in: then it is the merge base with the trunk (when
+there is exactly one and the recorded base is its ancestor), so the reviewer
+reads the branch's own changes, including any made inside the merge commit, and
+the scope's `REVIEW RANGE` names that base. A red verify run is measured a second
 time before it rejects — a green re-run proceeds to review and the record names
 the first run, while a second red rejects carrying both runs' failing names.
 Each suite run leaves a `ticket-loop` row in the IPC traffic: `verify: suite running`, then `suite red (…) — re-measuring` or `suite green (…) — spawning reviewer`, and `post-merge suite running` before the `merged:` row.
