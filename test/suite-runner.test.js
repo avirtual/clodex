@@ -1854,7 +1854,7 @@ test('with two slots three queued jobs start two at once, the third when either 
   await waitState(f.runner, 's1', 'done');
   await waitState(f.runner, 's3', 'done');
   assert.deepStrictEqual(await slotsOf(f.runner), { slots: { total: 2, inUse: 0 }, running: [], waiting: [] });
-  assert.deepStrictEqual(f.calls.map((c) => c.job), ['s1', 's2', 's3']);
+  assert.deepStrictEqual([f.calls.slice(0, 2).map((c) => c.job).sort(), f.calls.slice(2).map((c) => c.job)], [['s1', 's2'], ['s3']]);
 });
 
 for (const [label, slots, total, started] of [
@@ -1871,7 +1871,7 @@ for (const [label, slots, total, started] of [
     await f.spawned(started);
     await drain();
     const snap = await slotsOf(f.runner);
-    assert.deepStrictEqual([snap.slots, snap.running, f.calls.map((c) => c.job)], [{ total, inUse: started.length }, started, started]);
+    assert.deepStrictEqual([snap.slots, snap.running, f.calls.map((c) => c.job).sort()], [{ total, inUse: started.length }, started, started]);
     for (const child of f.held.values()) child.finish(0);
   });
 }

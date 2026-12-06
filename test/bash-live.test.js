@@ -1010,7 +1010,7 @@ test('a wrapper and its forked child sharing one file do not defeat resolution',
   const cwd = '/proj/wrap';
   const tasks = tasksDirFor(cwd, 'sess', { uid: 7, tmpdir: root });
   fs.mkdirSync(tasks, { recursive: true });
-  observe(root, 'seat', { id: 'tu-1', command: 'long-build', cwd, sessionId: 'sess' }, { uid: 7, tmpdir: root });
+  observe(root, 'seat', { id: 'tu-1', command: 'long-build', cwd, sessionId: 'sess' }, { uid: 7, tmpdir: root, now: () => Date.now() - 1000 });
   const file = path.join(tasks, 'bWRAP0001.output');
   fs.writeFileSync(file, 'BUILD-OUTPUT\n');
 
@@ -1043,7 +1043,7 @@ test('a holder whose fd 1 is a tty does not make the file look ambiguous', async
   const cwd = '/proj/tty';
   const tasks = tasksDirFor(cwd, 'sess', { uid: 7, tmpdir: root });
   fs.mkdirSync(tasks, { recursive: true });
-  observe(root, 'seat', { id: 'tu-1', command: 'tty-build', cwd, sessionId: 'sess' }, { uid: 7, tmpdir: root });
+  observe(root, 'seat', { id: 'tu-1', command: 'tty-build', cwd, sessionId: 'sess' }, { uid: 7, tmpdir: root, now: () => Date.now() - 1000 });
   const file = path.join(tasks, 'bTTY00001.output');
   fs.writeFileSync(file, 'TTY-OUTPUT\n');
 
