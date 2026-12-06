@@ -12,6 +12,7 @@ const cp = require('child_process');
 const { createCliHooks } = require('../cli-hooks');
 const { pathFor, runDirFor } = require('../clodex-paths');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { runUnread } = require('./lib/hook-run');
 
 const HOOK_SPAWN = { timeout: 30000, killSignal: 'SIGKILL' };
 const HOOK_WATCHDOG_MS = 20000;
@@ -98,12 +99,6 @@ function spawnWatched(args, input, { watchdogMs = HOOK_WATCHDOG_MS, env = proces
   };
   pump();
   return { child, state, done };
-}
-function runUnread(scriptPath, input) {
-  const r = cp.spawnSync('bash', [scriptPath], { ...HOOK_SPAWN, input, encoding: 'utf-8' });
-  if (r.error && !(r.error.code === 'EPIPE' && r.status === 0)) throw r.error;
-  assert.strictEqual(r.status, 0, r.stderr);
-  return r.stdout;
 }
 function tmp() { return mkTmpRoot('clodex-hooks-'); }
 function mk(REGISTRY_DIR) {
@@ -1923,7 +1918,7 @@ test('every bash hook spawn in this file carries HOOK_SPAWN, so a stalled child 
   const src = fs.readFileSync(__filename, 'utf8');
   const calls = src.match(/(?:spawn|spawnSync|execFileSync)\('bash'/g) || [];
   const guarded = src.match(/(?:spawn|spawnSync|execFileSync)\('bash',[^{]*\{\s*\.\.\.HOOK_SPAWN\b/g) || [];
-  assert.strictEqual(calls.length, 23);
+  assert.strictEqual(calls.length, 22);
   assert.strictEqual(guarded.length, calls.length);
   assert.deepStrictEqual(HOOK_SPAWN, { timeout: 30000, killSignal: 'SIGKILL' });
 });
