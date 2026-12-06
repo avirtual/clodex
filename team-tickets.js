@@ -302,6 +302,14 @@ const BOX_HOLD_NEXT = {
 const boxHoldNext = (cls, id, reason) => (BOX_HOLD_NEXT[cls]
   ? BOX_HOLD_NEXT[cls](id)
   : `This will not clear by itself: fix the cause (${reason}), then [agent:task verify ${id}].`);
+const homeArchOf = (hostArch = process.arch) => dockerArchOf(hostArch) || String(hostArch);
+const homeArchHold = (tr, hostArch) => {
+  const need = tr && dockerArchOf(tr.arch);
+  const home = homeArchOf(hostArch);
+  return need && home !== need ? `the home machine is ${home}, the team requires ${need}` : null;
+};
+const homeArchLine = (tr, hostArch) => (dockerArchOf(tr.arch) && tr.fallback !== 'hold'
+  ? `home is ${homeArchOf(hostArch)}: ${homeArchHold(tr, hostArch) ? 'cannot decide, an undecided run is held' : 'can decide'}` : null);
 const BOX_HOLD_STEP = 'verify: box';
 const VERIFY_HOST_HELD = 'a restart is waiting on this host, so the box run was not started';
 const verifyIsCurrent = (t, round) => !!t && t.loopStep === 'verify' && (Number(t.reworkRound) || 0) === round;
@@ -3626,6 +3634,8 @@ function createTicketMethods(deps, shared) {
       const seen = probes[0].seen;
       const tally = cur.box === true && seen.reachable === true && (want || !seen.box) ? this._runnerLabelTally(team, cur) : this._runnerTally(team, cur, cur.box === true ? seen.boxEnvKey : seen.envKey);
       if (tally) lines.push(tally.replace(/^; /, ''));
+      const home = homeArchLine(cur, deps.hostArch);
+      if (home) lines.push(home);
       return lines.join('\n');
     },
 
@@ -3894,7 +3904,7 @@ function createTicketMethods(deps, shared) {
         const want = this._runnerWant(team, cur);
         const seen = want ? { sight: { team, peer: cur.peer, want } } : {};
         const reach = await this._runnerReachFor(cur, seen, want);
-        reply(`test runner of ${team.name}: ${cur.peer}, wire ${cur.wire || WIRE_PUSH}, hands ${cur.hands}, gate ${cur.gate || 'off'}${cur.fallback === 'hold' ? ', fallback hold' : ''}${this._runnerLimitsText(cur)} — ${reach}${cur.box === true && seen.reachable === true && (want || !seen.box) ? this._runnerLabelTally(team, cur) : this._runnerTally(team, cur, cur.box === true ? seen.boxEnvKey : seen.envKey)}`);
+        reply(`test runner of ${team.name}: ${cur.peer}, wire ${cur.wire || WIRE_PUSH}, hands ${cur.hands}, gate ${cur.gate || 'off'}${cur.fallback === 'hold' ? ', fallback hold' : ''}${this._runnerLimitsText(cur)} — ${reach}${cur.box === true && seen.reachable === true && (want || !seen.box) ? this._runnerLabelTally(team, cur) : this._runnerTally(team, cur, cur.box === true ? seen.boxEnvKey : seen.envKey)}${homeArchLine(cur, deps.hostArch) ? `\n${homeArchLine(cur, deps.hostArch)}` : ''}`);
         return;
       }
       if (intent.value === 'off') {
@@ -7204,7 +7214,9 @@ function createTicketMethods(deps, shared) {
       const tr = team.testRunner;
       const kind = opts && opts.merge ? 'post-merge' : 'verify';
       const ret = { decided: false, fallback: null, out: null, client: null, wire: tr.wire === 'pull' ? 'pull' : WIRE_PUSH, kind, jobId: null };
-      const next = kind === 'verify' && tr.fallback === 'hold' ? 'the ticket is held (fallback:hold)' : 'running the suite here';
+      const homeHeld = homeArchHold(tr, deps.hostArch);
+      const next = kind === 'verify' && tr.fallback === 'hold' ? 'the ticket is held (fallback:hold)'
+        : kind === 'verify' && homeHeld ? `the ticket is held (${homeHeld})` : 'running the suite here';
       const fall = (code, why) => {
         const f = fallbackOf(code);
         log.warn('ticket', `ticket ${ticket.id}: ${kind} box run did not decide (${f.fallback}) — ${why}; ${next}`);
@@ -7535,14 +7547,15 @@ function createTicketMethods(deps, shared) {
         return Object.assign(out, { cancelled: box.cancelled, decidedBy: null, error: `the box run was cancelled (${box.cancelled})` });
       }
       if (box && box.hostHeld && !(opts && opts.merge)) return Object.assign(out, { deferred: true, error: VERIFY_HOST_HELD });
-      if (box && !box.decided && !(opts && opts.merge) && gateRunner.fallback === 'hold') {
+      const homeHeld = box && gateRunner.fallback !== 'hold' ? homeArchHold(gateRunner, deps.hostArch) : null;
+      if (box && !box.decided && !(opts && opts.merge) && (gateRunner.fallback === 'hold' || homeHeld)) {
         const rec = (box.out && box.out.record) || null;
         const stamped = (rec && rec.env && rec.env.box) || {};
         this._boxRow(team, ticket, { ...box, held: true }, null);
         return Object.assign(out, {
           held: true, decidedBy: null, fallback: box.fallback, fallbackCode: box.fallbackCode, fallbackClass: box.fallbackClass, fallbackWhy: box.why || null,
-          ...(box.unconfirmed ? { boxUnconfirmed: box.unconfirmed } : {}),
-          error: `no box result (${box.fallback}): ${box.why || 'no reason given'}; not run on the home suite (fallback:hold)`,
+          ...(box.unconfirmed ? { boxUnconfirmed: box.unconfirmed } : {}), ...(homeHeld ? { holdWhy: homeHeld } : {}),
+          error: `no box result (${box.fallback}): ${box.why || 'no reason given'}; not run on the home suite (${homeHeld || 'fallback:hold'})`,
           box: {
             runner: null, jobId: box.jobId || (rec && rec.jobId) || null, treeHash: (rec && rec.treeHash) || null,
             definitionHash: stamped.definitionHash || null, image: stamped.imageId || null,
@@ -7991,7 +8004,7 @@ function createTicketMethods(deps, shared) {
         const next = retrying
           ? `It retries by itself, queueing on the runner in turn behind jobs already there, up to ${BOX_RETRY_MAX} times within ${BOX_RETRY_WINDOW_MS / 60000} min, then stays held and tells you; to retry now, [agent:task verify ${ticketId}].`
           : boxHoldNext(suite.fallbackClass, ticketId, suite.fallback);
-        const body = `${tag} the box did not decide (${suite.fallback}): ${defuseSenderLines(suite.fallbackWhy || 'no reason given')}. Not run on the home suite (fallback:hold).\n`
+        const body = `${tag} the box did not decide (${suite.fallback}): ${defuseSenderLines(suite.fallbackWhy || 'no reason given')}. Not run on the home suite (${suite.holdWhy || 'fallback:hold'}).\n`
           + next;
         this._gatedDeliver(team.lead, 'ticket-loop', body, true, tag);
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} held: box did not decide (${suite.fallback})` });
@@ -8243,7 +8256,7 @@ function createTicketMethods(deps, shared) {
     async _boxRetrySweep(team, now = this._boxRetryNow()) {
       if (!team || team.solo) return null;
       const tr = team.testRunner;
-      if (!tr || !tr.peer || tr.gate !== 'on' || tr.fallback !== 'hold') return null;
+      if (!tr || !tr.peer || tr.gate !== 'on' || (tr.fallback !== 'hold' && !homeArchHold(tr, deps.hostArch))) return null;
       if (deps.hostHold && deps.hostHold.active()) return null;
       const own = this._ownRowFilter(team);
       let tickets;
