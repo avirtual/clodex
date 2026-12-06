@@ -247,8 +247,9 @@ function parseTeamRunner(argStr, positional) {
   }
   const queueTs = tokens.filter((t) => t.startsWith('queue:'));
   const exclusiveTs = tokens.filter((t) => t.startsWith('exclusive:'));
+  const archTs = tokens.filter((t) => t.startsWith('arch:'));
   const fallback = flag('fallback');
-  return { type: 'team', sub: 'runner', value: positional[0] || null, hands: flag('hands'), gate: flag('gate'), ...(fallback != null ? { fallback } : {}), ...(runTs.length ? { run: runTs[0].slice('run:'.length) } : {}), ...(runTs.length > 1 ? { runRepeated: true } : {}), ...(queueTs.length ? { queue: queueTs[0].slice('queue:'.length) } : {}), ...(queueTs.length > 1 ? { queueRepeated: true } : {}), ...(exclusiveTs.length ? { exclusive: exclusiveTs[0].slice('exclusive:'.length) } : {}), ...(exclusiveTs.length > 1 ? { exclusiveRepeated: true } : {}), ...envs, ...(positional[0] === 'add' || positional[0] === 'rm' ? { target: positional[1] || null } : {}), body: '' };
+  return { type: 'team', sub: 'runner', value: positional[0] || null, hands: flag('hands'), gate: flag('gate'), ...(fallback != null ? { fallback } : {}), ...(runTs.length ? { run: runTs[0].slice('run:'.length) } : {}), ...(runTs.length > 1 ? { runRepeated: true } : {}), ...(queueTs.length ? { queue: queueTs[0].slice('queue:'.length) } : {}), ...(queueTs.length > 1 ? { queueRepeated: true } : {}), ...(exclusiveTs.length ? { exclusive: exclusiveTs[0].slice('exclusive:'.length) } : {}), ...(exclusiveTs.length > 1 ? { exclusiveRepeated: true } : {}), ...(archTs.length ? { arch: archTs[0].slice('arch:'.length) } : {}), ...(archTs.length > 1 ? { archRepeated: true } : {}), ...envs, ...(positional[0] === 'add' || positional[0] === 'rm' ? { target: positional[1] || null } : {}), body: '' };
 }
 
 function parseTeam(cleaned) {

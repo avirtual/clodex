@@ -37,6 +37,13 @@ const BUILD_TOKEN_RE = /^[0-9a-f]{16,64}$/;
 const BOX_HASH_RE = /^[0-9a-f]{64}$/;
 const JOB_LABEL = 'clodex.suite.job';
 const DOCKER_ARCH = { aarch64: 'arm64', x86_64: 'amd64' };
+const ARCH_SPELLINGS = { arm64: 'arm64', aarch64: 'arm64', amd64: 'amd64', x64: 'amd64', x86_64: 'amd64' };
+const ARCH_REQUIREMENTS = ['any', 'arm64', 'amd64'];
+
+function dockerArchOf(value) {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(ARCH_SPELLINGS, value) ? ARCH_SPELLINGS[value] : null;
+}
+
 const DEFAULT_TIMERS = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t) };
 
 function createDocker({ spawn = childProcess.spawn, timeoutMs = CLEAR_MS, timers = DEFAULT_TIMERS } = {}) {
@@ -471,4 +478,4 @@ function boxIsolation({
   };
 }
 
-module.exports = { createDocker, boxIsolation, runArgv, buildArgv, boxIdentity, restamp, runnerKeyOf, listProcs, BOX_ENV, DEADMAN, BUILD_LABEL };
+module.exports = { createDocker, boxIsolation, runArgv, buildArgv, boxIdentity, restamp, runnerKeyOf, listProcs, dockerArchOf, BOX_ENV, DEADMAN, BUILD_LABEL, ARCH_SPELLINGS, ARCH_REQUIREMENTS };

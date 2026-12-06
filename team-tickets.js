@@ -22,7 +22,7 @@ const { hostNotice } = require('./host-stamp');
 const { idleClearAfterMs, IDLE_CLEAR_MIN_MS } = require('./assistant-sleep');
 const { localHalf, failingNames } = require('./suite-client');
 const { RUNNER_ENV_TOKENS } = require('./intent-registry');
-const { OUTPUT_UNREAD_NOTICE, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, runnerLoad, pickRecord, consideredOf, pickLine, aloneNote, BUILD_BUDGET_MS, HUNG_RE, HAND_QUEUE_MS } = require('./suite-client');
+const { OUTPUT_UNREAD_NOTICE, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, memberArch, runnerLoad, pickRecord, consideredOf, pickLine, aloneNote, BUILD_BUDGET_MS, HUNG_RE, HAND_QUEUE_MS } = require('./suite-client');
 const { cleanCustom, customName } = require('./box-args');
 const {
   matchSeatRole, nameRole, defaultLeadSeat, ROLE_RE, RESERVED_ROLE_KEYS, STOCK_ROLE_DEFS,
@@ -47,6 +47,7 @@ const { parseWithRegistry, pluginRowFor, intentEnabledForSeat: registryHolds } =
 const { ensureDir: ensureDirMode700, atomicWriteFileSync } = require('./fs-util');
 const { seedSandboxSessions } = require('./sandbox-seeds');
 const teamBox = require('./team-box');
+const { dockerArchOf, ARCH_SPELLINGS, ARCH_REQUIREMENTS } = require('./suite-box');
 const RUNNER_OWNER = require('crypto').randomUUID();
 const { createHash } = require('crypto');
 
@@ -3418,7 +3419,7 @@ function createTicketMethods(deps, shared) {
       if (team && want) for (const m of rows) if (m.info) this._runnerBoxSighting(team, m.peer, m.info, want);
       const sent = typeof client.sentTo === 'function' ? rows.map((m) => (m.info ? { ...m, sent: client.sentTo(m.peer, m.info) } : m)) : rows;
       const counted = typeof client.lastChosen === 'function' ? sent.map((m) => (m.info ? { ...m, lastChosenAt: client.lastChosen(m.peer) } : m)) : sent;
-      const pick = pickRunner(counted, { box, shares: tr.shares || [], ...(tr.exclusive === true ? { exclusive: true } : {}) });
+      const pick = pickRunner(counted, { box, shares: tr.shares || [], ...(tr.exclusive === true ? { exclusive: true } : {}), ...(tr.arch ? { arch: tr.arch } : {}) });
       const runId = pick.chosen && claim && typeof client.claim === 'function' ? client.claim(pick.member.peer) : null;
       if (record) log.info('suite-client', pickLine(id || runId, pick));
       const ranked = pick.chosen ? pick.ranks.find((r) => !r.skipped && r.member === pick.member.peer) : null;
@@ -3426,6 +3427,7 @@ function createTicketMethods(deps, shared) {
         chosen: pick.chosen ? { peer: pick.member.peer, wire: pick.member.wire } : null, runId,
         pick: { ...pickRecord(pick), considered: consideredOf(pick, this._runnerMembers(tr).map((m) => m.peer).filter((p) => exclude.includes(p))) },
         fit: ranked ? { load: ranked.load, tier: ranked.tier, exclusive: pick.member.info.exclusive || null } : null,
+        ...(pick.fallback ? { fallback: pick.fallback, arch: pick.arch } : {}),
       };
     },
 
@@ -3436,7 +3438,8 @@ function createTicketMethods(deps, shared) {
 
     _runnerRepick(tr, box) {
       return async (failed, id = null) => {
-        const next = (await this._pickGateRunner(tr, box, [failed], { claim: false, id })) || this._runnerMembers(tr)[0];
+        const next = (await this._pickGateRunner(tr, box, [failed], { claim: false, id })) || (tr.arch ? null : this._runnerMembers(tr)[0]);
+        if (!next) return null;
         const { via } = this._runnerVia(next);
         return via;
       };
@@ -3488,11 +3491,13 @@ function createTicketMethods(deps, shared) {
     },
 
     async _handRunners(tr, box = false) {
-      const p = this._runnerMembers(tr).length > 1 ? await this._pickPool(tr, box) : null;
+      const pooled = this._runnerMembers(tr).length > 1;
+      const p = pooled || tr.arch ? await this._pickPool(tr, box) : null;
       const chosen = p && p.chosen;
+      if (p && p.fallback) return { chosen: null, fallback: p.fallback, arch: p.arch, pick: p.pick };
       return {
         chosen: chosen ? chosen.peer : null, repick: chosen ? this._runnerRepick(tr, box) : null, reroute: this._runnerReroute(tr, box),
-        ...(p ? { requeue: this._runnerMove(tr, box) } : {}),
+        ...(p && pooled ? { requeue: this._runnerMove(tr, box) } : {}),
         ...(p && p.runId ? { runId: p.runId } : {}), ...(p ? { pick: p.pick } : {}),
       };
     },
@@ -3603,6 +3608,8 @@ function createTicketMethods(deps, shared) {
       const probes = await this._runnerPoolLines(cur, want, team);
       const lines = [`test runner of ${team.name}: ${probes.length} runners, hands ${cur.hands} (hand runs use the pool), gate ${cur.gate || 'off'}${cur.fallback === 'hold' ? ', fallback hold' : ''}${this._runnerLimitsText(cur)}`];
       for (const p of probes) lines.push(p.line);
+      const archs = probes.map((p, i) => [this._runnerMembers(cur)[i].peer, p.seen.reachable === true ? memberArch(p.seen.info, cur.box === true) : null]).filter(([, a]) => a);
+      if (!cur.arch && new Set(archs.map(([, a]) => a)).size > 1) lines.push(`runners of mixed architecture: ${archs.map(([peer, a]) => `${peer} ${a}`).join(', ')}`);
       const seen = probes[0].seen;
       const tally = cur.box === true && seen.reachable === true && (want || !seen.box) ? this._runnerLabelTally(team, cur) : this._runnerTally(team, cur, cur.box === true ? seen.boxEnvKey : seen.envKey);
       if (tally) lines.push(tally.replace(/^; /, ''));
@@ -3690,16 +3697,20 @@ function createTicketMethods(deps, shared) {
       const set = Number.isInteger(cur.queueMs);
       const gateMs = cur.gate === 'shadow' ? TICKET_SUITE_LOCK_WAIT_MS + this._runnerQueueExtra(cur) : this._gateQueueMs(cur);
       const queue = `queue ${(set ? cur.queueMs : HAND_QUEUE_MS) / TEST_RUNNER_RUN_STEP_MS} min hands, ${gateMs / TEST_RUNNER_RUN_STEP_MS} min gate${set ? '' : ' (default)'}`;
-      return `, ${run}, ${queue}${cur.exclusive === true ? ', exclusive on' : ''}${envs}`;
+      return `, ${run}, ${queue}${cur.exclusive === true ? ', exclusive on' : ''}${cur.arch ? `, arch ${cur.arch}` : ''}${envs}`;
     },
 
     _handleRunnerLimits(team, cur, intent, reply) {
       if (intent.value || intent.hands != null || intent.gate != null || intent.fallback != null) {
-        reply('error: set run:, queue:, exclusive:, hand-env:, verify-env: and merge-env: in their own [agent:team runner] intent, apart from the peer, hands, gate and fallback');
+        reply('error: set run:, queue:, exclusive:, arch:, hand-env:, verify-env: and merge-env: in their own [agent:team runner] intent, apart from the peer, hands, gate and fallback');
         return;
       }
       if (!cur) {
         reply('error: no test runner is set — name one first with [agent:team runner <peer>]');
+        return;
+      }
+      if (intent.archRepeated) {
+        reply('error: name arch: once per [agent:team runner] intent');
         return;
       }
       if (intent.runRepeated) {
@@ -3720,6 +3731,14 @@ function createTicketMethods(deps, shared) {
         else if (intent.exclusive === 'off') patch.exclusive = null;
         else {
           reply(`error: exclusive must be on or off — not "${intent.exclusive}"`);
+          return;
+        }
+      }
+      if (intent.arch != null) {
+        if (intent.arch === 'any') patch.arch = null;
+        else if (dockerArchOf(intent.arch)) patch.arch = dockerArchOf(intent.arch);
+        else {
+          reply(`error: arch must be one of ${ARCH_REQUIREMENTS.join(', ')} (${Object.keys(ARCH_SPELLINGS).filter((k) => !ARCH_REQUIREMENTS.includes(k)).map((k) => `${k} means ${ARCH_SPELLINGS[k]}`).join(', ')}) — not "${intent.arch}"`);
           return;
         }
       }
@@ -3775,7 +3794,7 @@ function createTicketMethods(deps, shared) {
 
     async _handleTeamRunner(team, intent, reply) {
       const cur = team.testRunner || null;
-      if (intent.run != null || intent.queue != null || intent.exclusive != null || RUNNER_ENV_TOKENS.some(([, key]) => intent[key])) {
+      if (intent.run != null || intent.queue != null || intent.exclusive != null || intent.arch != null || RUNNER_ENV_TOKENS.some(([, key]) => intent[key])) {
         this._handleRunnerLimits(team, cur, intent, reply);
         return;
       }
@@ -7124,7 +7143,12 @@ function createTicketMethods(deps, shared) {
         }
         const box = tr.box === true ? this._shadowBox(team) : false;
         const pooled = this._runnerMembers(tr).length > 1;
-        const picked = pooled ? await this._pickPool(tr, box, [], { team }) : null;
+        const picked = pooled || tr.arch ? await this._pickPool(tr, box, [], { team }) : null;
+        if (picked && picked.fallback) {
+          log.warn('ticket', `ticket ${ticket.id}: ${kind} shadow run skipped — ${FALLBACK_CODES[picked.fallback].reason} ${picked.arch}`);
+          if (typeof client.shadowSkip === 'function') client.shadowSkip({ team: team.name, kind, ticket: String(ticket.id), runner: tr.peer, skipped: picked.fallback, wire: tr.wire === 'pull' ? 'pull' : WIRE_PUSH });
+          return null;
+        }
         const chosen = picked && picked.chosen;
         const member = chosen || this._runnerMembers(tr)[0];
         let via;
@@ -7173,7 +7197,11 @@ function createTicketMethods(deps, shared) {
       const def = this._shadowBox(team);
       if (def === true) return fall('no-box-definition', 'the team has no box definition');
       const pooled = this._runnerMembers(tr).length > 1;
-      const picked = pooled ? await this._pickPool(tr, def, [], { team }) : null;
+      const picked = pooled || tr.arch ? await this._pickPool(tr, def, [], { team }) : null;
+      if (picked && picked.fallback) {
+        const skipped = (picked.pick.skipped || []).map((s) => `${s.member}: ${s.reason}`).join(', ');
+        return fall(picked.fallback, `${FALLBACK_CODES[picked.fallback].reason} ${picked.arch}${skipped ? ` (${skipped})` : ''}`);
+      }
       const chosen = picked && picked.chosen;
       const member = chosen || this._runnerMembers(tr)[0];
       ret.wire = member.wire === 'pull' ? 'pull' : WIRE_PUSH;
