@@ -643,6 +643,7 @@ function createSuiteRunner({
     return {
       id: job.id, attempt: job.attempt, state: job.state, position: positionOf(job), reason: job.reason,
       exit: job.exit, treeHash: job.treeHash, queueMs, setupMs: job.setupMs, runMs: job.runMs,
+      packWaitMs: job.committedAt != null ? job.committedAt - job.queuedAt : null,
       env: job.identity || null, out: job.out, record: job.record || null, ...exclusiveOf(job),
       ...(job.state === 'done' && job.shotSet ? { shots: shotView(job.shotSet) } : {}),
     };

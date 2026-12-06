@@ -306,7 +306,8 @@ test('run drives submit, a multi-chunk pack with a refused offset, commit, poll 
   assert.ok(puts.length >= 6, `ENTER: the pack crossed several chunks (${puts.length} PUTs)`);
   assert.deepStrictEqual(puts.slice(0, 3).map((p) => p[0]), [0, 4096, 4096]);
   assert.deepStrictEqual([out.res.status, out.res.jobId, out.res.attempt, out.res.stdout], [0, 'run-0001', 1, 'ran tree\nTOTALS: 3 pass, 0 fail, 3 tests\n']);
-  const { endedAt, durationMs, queuedAt, queueMs, setupMs, runMs, env, ...rest } = out.record;
+  const { endedAt, durationMs, queuedAt, queueMs, setupMs, runMs, uploadMs, fetchMs, packWaitMs, env, ...rest } = out.record;
+  assert.deepStrictEqual([uploadMs, fetchMs, packWaitMs].map(Number.isInteger), [true, true, true]);
   assert.deepStrictEqual(rest, {
     id: 'run-0001', phase: 'end', where: 'runner-1', runner: 'runner-1', wire: 'push', jobId: 'run-0001', attempt: 1,
     kind: 'verify', scope: 'full', team: null, ticket: 't9', seat: null,
