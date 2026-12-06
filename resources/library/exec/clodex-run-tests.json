@@ -5,7 +5,7 @@
     "${CLODEX_BIN}/clodex-run-tests.js"
   ],
   "cwd": "${TEAM_ROOT}",
-  "description": "scripts/run-tests.js on TEAM ROOT unless `tree` is a worktree. scope: own = branch tests + shape checks, no lock; full = gate. files: just these. shots: png/jpg dir; needs files. output: stdout tail.",
+  "description": "scripts/run-tests.js on TEAM ROOT unless `tree` is a worktree. scope: own = branch tests + shape checks, no lock; full = gate. files: just these. shots: png/jpg dir; needs files. output: stdout tail. alone: true/false = ask for or decline the runner alone this run.",
   "timeoutMs": 2160000,
   "maxBytes": 1024,
   "replyStderr": true,
@@ -18,7 +18,8 @@
       "local": { "type": "boolean" },
       "files": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "string", "minLength": 1, "maxLength": 300 } },
       "shots": { "type": "string", "minLength": 1, "maxLength": 1000 },
-      "output": { "type": "string", "minLength": 1, "maxLength": 1000 }
+      "output": { "type": "string", "minLength": 1, "maxLength": 1000 },
+      "alone": { "type": "boolean" }
     }
   }
 }
