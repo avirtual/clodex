@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.236.0 — 2026-12-06
+
 - A delegated suite run still waiting on a runner is withdrawn when a restart starts waiting on the host that submitted it, and is run again after the restart; a run already started finishes as before.
 - The shadow comparison no longer counts a run as a disagreement, or lists a test as failing on one side only, when both sides failed the same tests and only the wording of a failure line differed.
 - `clodex-run-tests` with `shots` now works on a local run: the tests are given the directory and write into it, and the reply counts what they wrote; before, a local run did not tell the tests where to write and reported that no shots were returned.
