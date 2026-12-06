@@ -1,5 +1,7 @@
 'use strict';
 
+const { readFirstLine } = require('./jsonl-scan');
+
 const REQUIRED_MUSE_FILES = ['auth.json', 'trust.json'];
 const DEFAULT_MUSE_SETTINGS = { schema_version: 1 };
 
@@ -109,11 +111,10 @@ function oldestMuseTranscript(deps, dataHome, sinceMs, excludePaths, untilMs) {
 }
 
 function codexRolloutMetaCwd(fs, p) {
-  let text;
-  try { text = fs.readFileSync(p, 'utf-8'); } catch { return null; }
-  const nl = text.indexOf('\n');
+  const line = readFirstLine(fs, p);
+  if (line === null) return null;
   let rec;
-  try { rec = JSON.parse(nl === -1 ? text : text.slice(0, nl)); } catch { return null; }
+  try { rec = JSON.parse(line); } catch { return null; }
   if (!isPlainObject(rec) || rec.type !== 'session_meta' || !isPlainObject(rec.payload)) return null;
   return typeof rec.payload.cwd === 'string' ? rec.payload.cwd : null;
 }
