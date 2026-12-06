@@ -64,6 +64,9 @@ function runEnsureNode(root, { mirror, nodeOnPath = null, version = VER, home = 
   if (!fs.existsSync(path.join(bin, 'sha256sum'))) {
     fs.writeFileSync(path.join(bin, 'sha256sum'), '#!/bin/sh\nexec shasum -a 256 "$@"\n', { mode: 0o755 });
   }
+  if (!fs.existsSync(path.join(bin, 'xz'))) {
+    fs.writeFileSync(path.join(bin, 'xz'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  }
   fs.writeFileSync(path.join(bin, 'uname'), '#!/bin/sh\n[ "$1" = "-m" ] && echo x86_64 || echo Linux\n', { mode: 0o755 });
   if (nodeOnPath) {
     fs.writeFileSync(path.join(bin, 'node'),
@@ -201,6 +204,51 @@ test('ensure_node: a mac with no node keeps the hard fail (never downloads a Lin
   assert.strictEqual(r.status, 1, 'a mac with no node still exits 1');
   assert.ok(r.stdout.includes('::fail preflight node-not-found-install-node-20+-e.g.-brew-install-node'),
     `the mac marker points at brew; got: ${JSON.stringify(r.stdout)}`);
+});
+
+function runXzFixture(root, { withXz, nodeOnPath = null }) {
+  const bin = mkTmpDirIn(root, 'xzbin-');
+  const curlLog = path.join(bin, 'curl.log');
+  linkReal(bin, ['grep', 'cut', 'head', 'mktemp', 'rm', 'mkdir', 'mv', 'ln']);
+  fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\necho "$*" >> ${JSON.stringify(curlLog)}\nexit 22\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'uname'), '#!/bin/sh\n[ "$1" = "-m" ] && echo x86_64 || echo Linux\n', { mode: 0o755 });
+  if (withXz) fs.writeFileSync(path.join(bin, 'xz'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  if (nodeOnPath) {
+    fs.writeFileSync(path.join(bin, 'node'),
+      `#!/bin/sh\nif [ "$1" = "-p" ]; then echo ${nodeOnPath}; else echo v${nodeOnPath}.0.0; fi\n`, { mode: 0o755 });
+  }
+  const program = [
+    'set -uo pipefail', 'IS_MAC=0',
+    'fail() { echo "::fail $1 ${2:-}"; exit 1; }',
+    extractFn('ensure_node'), 'ensure_node', 'echo "::after-ensure-node"',
+  ].join('\n');
+  const r = spawnSync(BASH, ['-c', program], {
+    encoding: 'utf8',
+    env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin, CLODEX_NODE_DIST_URL: 'https://mirror.invalid' },
+  });
+  return { ...r, curlCalled: fs.existsSync(curlLog) };
+}
+
+test('ensure_node: a Linux host with no node and no xz fails by name before any download', () => {
+  const root = mkTmpRoot('ensure-node-noxz-');
+  const withXz = runXzFixture(root, { withXz: true });
+  assert.ok(withXz.curlCalled, `ENTER: the same fixture with xz reaches the download; got: ${JSON.stringify(withXz.stdout)}`);
+  assert.ok(!withXz.stdout.includes('node-needs-xz'), 'ENTER: with xz present the xz reason is not emitted');
+
+  const r = runXzFixture(root, { withXz: false });
+  assert.strictEqual(r.status, 1, 'a host without xz exits 1');
+  assert.ok(r.stdout.includes('::fail preflight node-needs-xz-install-xz-utils'),
+    `the xz marker names xz-utils; got: ${JSON.stringify(r.stdout)}`);
+  assert.strictEqual(r.curlCalled, false, 'curl was never called — nothing was downloaded');
+});
+
+test('ensure_node: node >= 20 on PATH with no xz returns success and never asks for xz', () => {
+  const root = mkTmpRoot('ensure-node-noxz-present-');
+  const r = runXzFixture(root, { withXz: false, nodeOnPath: '22' });
+  assert.strictEqual(r.status, 0, `ensure_node exited ${r.status}: ${r.stdout} ${r.stderr}`);
+  assert.strictEqual(r.stdout.trim(), '::after-ensure-node',
+    `a satisfied box emits no marker at all; got: ${JSON.stringify(r.stdout)}`);
+  assert.strictEqual(r.curlCalled, false, 'curl was never called');
 });
 
 function extractRange(startRe, endRe) {

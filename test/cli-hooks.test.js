@@ -12,9 +12,8 @@ const cp = require('child_process');
 const { createCliHooks } = require('../cli-hooks');
 const { pathFor, runDirFor } = require('../clodex-paths');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { runUnread } = require('./lib/hook-run');
+const { runUnread, HOOK_SPAWN } = require('./lib/hook-run');
 
-const HOOK_SPAWN = { timeout: 30000, killSignal: 'SIGKILL' };
 const HOOK_WATCHDOG_MS = 20000;
 const STALL_REPORT_MAX = 8192;
 
@@ -1921,6 +1920,9 @@ test('every bash hook spawn in this file carries HOOK_SPAWN, so a stalled child 
   assert.strictEqual(calls.length, 22);
   assert.strictEqual(guarded.length, calls.length);
   assert.deepStrictEqual(HOOK_SPAWN, { timeout: 30000, killSignal: 'SIGKILL' });
+  const helper = fs.readFileSync(path.join(__dirname, 'lib', 'hook-run.js'), 'utf8');
+  assert.strictEqual((helper.match(/spawnSync\('bash'/g) || []).length, 1, 'ENTER: the helper has its one bash spawn');
+  assert.match(helper, /cp\.spawnSync\('bash',[^{]*\{\s*\.\.\.HOOK_SPAWN\b/, 'the helper bash spawn spreads HOOK_SPAWN');
 });
 
 function goneOrZombie(pid) {

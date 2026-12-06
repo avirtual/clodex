@@ -101,6 +101,7 @@ ensure_node() {
     aarch64|arm64) narch="arm64";;
     *) fail preflight "node-unsupported-arch-$machine";;
   esac
+  command -v xz >/dev/null 2>&1 || fail preflight "node-needs-xz-install-xz-utils"
   local ver="${CLODEX_NODE_VERSION:-}"
   if [ -z "$ver" ]; then
     ver="$(curl -fsSL "$dist/index.json" 2>/dev/null \
