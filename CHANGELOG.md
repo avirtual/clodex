@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Ticket loop: a verify held because the home machine has the wrong architecture now says so instead of blaming fallback:hold, and a suite run stopped before it started no longer leaves an end row with no start in the run ledger.
+- Deploy: on a Linux host with no xz the node install now stops before downloading and says to install xz-utils, instead of failing with a generic install error.
 
 ## 5.240.0 — 2026-12-06
 
