@@ -729,6 +729,10 @@ if (hasOutput) {
   const at = confineOutput(payload.output, measure);
   if (at.why) emit(`[${LEAF}] refused, nothing measured: output ${at.why}`.slice(0, 300), 1);
 }
+const hasAlone = Object.prototype.hasOwnProperty.call(payload, 'alone');
+if (hasAlone && typeof payload.alone !== 'boolean') {
+  emit(`[${LEAF}] refused, nothing measured: alone must be true or false`, 1, 180);
+}
 const scope = hasFiles ? 'own' : hasScope ? payload.scope : 'full';
 if (scope !== 'full' && scope !== 'own') {
   emit(
@@ -888,6 +892,7 @@ function askHost() {
     op: 'suite', measure, scope, files: selected ? selected.files : [], flags, local: payload.local === true,
     ...(named ? { named: true } : {}),
     ...(shotsDir ? { shots: shotsDir } : {}),
+    ...(hasAlone ? { alone: payload.alone } : {}),
   });
 }
 

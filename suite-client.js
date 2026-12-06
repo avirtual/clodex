@@ -260,7 +260,7 @@ function createSuiteClient({
       t0: now(), budgetMs, queueBudgetMs, runBudgetMs, buildBudgetMs, buildSince: null, timeoutMs, onSubmitted, onDetach, onState,
       shouldStop: () => ctx.stopWhy != null || shouldStop(), stopWhy: null,
       signal: opts.signal && typeof opts.signal.addEventListener === 'function' ? opts.signal : null,
-      failFast: typeof opts.repick === 'function', submitted: false, exclusive: opts.exclusive === true, shadow: opts.shadow === true, shots: opts.shots === true,
+      failFast: typeof opts.repick === 'function', submitted: false, exclusive: opts.exclusive === true, exclusiveFrom: opts.exclusiveFrom === 'call' ? 'call' : null, shadow: opts.shadow === true, shots: opts.shots === true,
       shares: box && Array.isArray(shares) ? shares.map(({ share, version }) => ({ share, version })) : [],
       lostAfterMs: typeof opts.reroute === 'function' ? LOST_AFTER_MS : Infinity, cap: null, attempts: [], abandoned: null, ended: false,
       pick: opts.pick && typeof opts.pick === 'object' ? opts.pick : null,
@@ -797,6 +797,7 @@ function createSuiteClient({
       uploadMs: ctx.uploadMs, fetchMs: ctx.fetchMs, packWaitMs: job && Number.isInteger(job.packWaitMs) ? job.packWaitMs : null,
       env: ctx.env,
       ...(ctx.exclusive && job ? { exclusive: EXCLUSIVE_ANSWERS.includes(job.exclusive) ? job.exclusive : 'unsupported' } : {}),
+      ...(ctx.exclusiveFrom ? { exclusiveRequested: ctx.exclusive, exclusiveFrom: ctx.exclusiveFrom } : {}),
       ...(ctx.pick ? { pick: ctx.pick } : {}),
       ...(ctx.moved.length ? { moved: ctx.moved.map((m) => ({ ...m })) } : {}),
     };
@@ -1599,6 +1600,7 @@ function requestError(msg) {
   if (typeof flags !== 'object' || Array.isArray(flags)) return 'flags must be an object';
   for (const [k, v] of Object.entries(flags)) if (!FLAG_KEYS.includes(k) || typeof v !== 'string') return `flag not allowed: ${k}`;
   if (msg.local != null && typeof msg.local !== 'boolean') return 'local must be a boolean';
+  if (Object.prototype.hasOwnProperty.call(msg, 'alone') && typeof msg.alone !== 'boolean') return 'alone must be true or false';
   if (msg.named != null && (msg.named !== true || msg.scope !== 'own' || !(msg.files || []).length)) return 'named must be true, with scope own and files';
   if (msg.shots != null && shotsDirError(msg.shots)) return shotsDirError(msg.shots);
   if (msg.shots != null && !(msg.files || []).length) return 'shots needs files';
@@ -1683,12 +1685,17 @@ function createChannelHost({
     inflight = { peer: via.peer, wire, name, jobId: null };
     const moved = (next) => { inflight.peer = next.peer; inflight.wire = next.wire === 'pull' ? 'pull' : 'push'; inflight.name = next.name || next.peer; inflight.jobId = null; };
     const tr = team.testRunner;
+    const asked = typeof msg.alone === 'boolean' ? msg.alone : null;
+    const alone = asked === null ? tr.exclusive === true : asked;
+    const askedNote = asked === null || asked === (tr.exclusive === true) ? null
+      : asked ? '(alone requested for this run)' : '(alone not requested for this run; team default is alone)';
     const out = await client.run({
       peer: via.peer, wire, name, tree, kind: 'hand', scope: msg.scope, ...(msg.named === true ? { named: msg.files.length } : {}), team: team.name, ticket, seat,
       files: msg.files || [], flags: msg.flags || {}, setup: tr.setup || null, env: phaseEnv(tr, 'hand'),
       queueBudgetMs, runBudgetMs: runMs + handSlackMs(tr), timeoutMs: runMs, budgetMs: queueBudgetMs + runMs + handSlackMs(tr), route: d.why,
       ...(box ? { box, ...(tr.shares ? { shares: tr.shares } : {}) } : {}),
-      ...(tr.exclusive === true ? { exclusive: true } : {}),
+      ...(alone ? { exclusive: true } : {}),
+      ...(asked !== null ? { exclusiveFrom: 'call' } : {}),
       ...(shotsAt ? { shots: true } : {}),
       shouldStop: () => wantCancel, signal: stopper.signal,
       onSubmitted: ({ jobId }) => { inflight.jobId = jobId; fireCancel(); },
@@ -1705,7 +1712,7 @@ function createChannelHost({
       return say({ run: 'held', runner: inflight.name, why: out.unknown });
     }
     const pooled = [poolNote(picked && picked.pick), waitNote(out.record), transferNote(out.record)].filter(Boolean).join(' ') || null;
-    if (out.unknown || !out.res) return say({ run: 'remote', runner: inflight.name, unknown: out.unknown || 'no result', ...(pooled ? { note: pooled } : {}) });
+    if (out.unknown || !out.res) return say({ run: 'remote', runner: inflight.name, unknown: out.unknown || 'no result', ...(pooled || askedNote ? { note: [askedNote, pooled].filter(Boolean).join(' ') } : {}) });
     const r = out.res;
     const note = await treeNote(tree, r.treeHash);
     const ran = (out.record && out.record.env) || {};
@@ -1723,7 +1730,7 @@ function createChannelHost({
     return say({
       ...(box ? { box: { isolation: ran.isolation || null, imageId: (ran.box && ran.box.imageId) || null } } : {}),
       run: 'remote', runner: inflight.name, status: r.status, signal: r.signal, stdout: r.stdout, stderr: r.stderr,
-      error: null, unknown: null, treeHash: r.treeHash, note: [note, aloneNote(out.record), pooled, recorded ? null : r.notice].filter(Boolean).join(' ') || note, ...(out.rerouted ? { rerouted: out.rerouted } : {}),
+      error: null, unknown: null, treeHash: r.treeHash, note: [note, askedNote, aloneNote(out.record), pooled, recorded ? null : r.notice].filter(Boolean).join(' ') || note, ...(out.rerouted ? { rerouted: out.rerouted } : {}),
       ...(r.output ? { output: r.output } : {}),
       ...(recorded ? { recorded } : {}),
       ...(out.record && out.record.moved ? { moved: out.record.moved } : {}),

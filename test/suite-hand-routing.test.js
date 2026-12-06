@@ -1554,3 +1554,82 @@ for (const [queueMs, note] of [[180000, '(waited 3m on runner-1; runner-2 no ans
     assert.deepStrictEqual([m.runner, m.unknown, m.note], ['runner-1', null, note]);
   });
 }
+
+const ALONE_BODY = {
+  id: 'run-1', attempt: 1, repoKey: undefined, kind: 'hand', scope: 'full', team: 'tm', ticket: null, seat: 'hand-1',
+  snap: undefined, treeHash: TREE, indexTree: undefined, sha: HEAD, branch: undefined, trunk: undefined, refs: undefined, candidates: undefined,
+  files: [], flags: {}, env: {}, setup: null, timeoutMs: 1260000, full: false,
+};
+const ALONE_KEYS = ['exclusive', 'exclusiveRequested', 'exclusiveFrom'];
+const aloneKeys = (x) => Object.fromEntries(ALONE_KEYS.filter((k) => k in x).map((k) => [k, x[k]]));
+
+for (const [name, payload, teamExclusive, alone, said, body, end, note, cutTail = null] of [
+  ['team on, alone false', '{"alone": false}', true, false, 'honoured', ALONE_BODY,
+    { exclusiveRequested: false, exclusiveFrom: 'call' }, '(alone not requested for this run; team default is alone)'],
+  ['team off, alone true', '{"alone": true}', undefined, true, 'honoured', { ...ALONE_BODY, exclusive: true },
+    { exclusive: 'honoured', exclusiveRequested: true, exclusiveFrom: 'call' }, '(alone requested for this run)'],
+  ['team off, alone true, runner ignores', '{"alone": true}', undefined, true, 'ignored', { ...ALONE_BODY, exclusive: true },
+    { exclusive: 'ignored', exclusiveRequested: true, exclusiveFrom: 'call' },
+    '(alone requested for this run) (did not run alone: the runner\'s owner set it to ignore exclusive requests, so other jobs could run beside it)',
+    '(runner runner-1) (alone requested for this run) (did not run alone: the runner'],
+  ['team on, alone true', '{"alone": true}', true, true, 'honoured', { ...ALONE_BODY, exclusive: true },
+    { exclusive: 'honoured', exclusiveRequested: true, exclusiveFrom: 'call' }, null],
+  ['team off, alone false', '{"alone": false}', undefined, false, 'honoured', ALONE_BODY,
+    { exclusiveRequested: false, exclusiveFrom: 'call' }, null],
+  ['team on, alone absent', '{}', true, undefined, 'honoured', { ...ALONE_BODY, exclusive: true }, { exclusive: 'honoured' }, null],
+  ['team off, alone absent', '{}', undefined, undefined, 'honoured', ALONE_BODY, {}, null],
+]) {
+  test(`t2604: ${name} — the request, the job body, the end row and the digest`, async () => {
+    const root = mkRoot({ status: 0, stdout: 'TOTALS: 2 pass, 0 fail, 2 tests\n', stderr: '' });
+    const asked = await runWithHost(root, payload, path.join(root, 'h0'), () => [{ run: 'refused', why: 'probe' }]);
+    assert.deepStrictEqual(asked.requests.map((q) => ['alone' in q, q.alone]), [[alone !== undefined, alone]]);
+    const r = boxRig('push', { jobEnv: NATIVE_RAN, jobExtra: { exclusive: said } });
+    const tr = { peer: 'runner-1', hands: 'all', ...(teamExclusive ? { exclusive: true } : {}) };
+    const f = hostFor({ client: r.client, box: () => false, team: { ...teamWith('all'), testRunner: tr } });
+    f.host.onMessage(ask(f.dir, alone === undefined ? {} : { alone }));
+    const m = await f.done;
+    assert.strictEqual(m.unknown, null, 'ENTER: the run concluded');
+    assert.deepStrictEqual(r.bodies, [body]);
+    assert.deepStrictEqual(r.ends().map(aloneKeys), [end]);
+    assert.strictEqual(m.note, note);
+    const d = await runWithHost(root, payload, path.join(root, 'h'), () => [m]);
+    assert.strictEqual(cutTail ? d.digest.includes(cutTail) : d.digest.endsWith(note ? `(runner runner-1) ${note}` : '(runner runner-1)'), true, d.digest);
+  });
+}
+
+for (const [literal, value] of [['"false"', 'false'], ['0', 0], ['null', null], ['"true"', 'true']]) {
+  test(`t2604: alone ${literal} is refused by the script and by the host, and nothing runs`, async () => {
+    const root = mkRoot(CAPTURED.green);
+    const r = await runWithHost(root, `{"alone": ${literal}}`, path.join(root, 'h'), () => [{ run: 'refused', why: 'the host was asked' }]);
+    assert.deepStrictEqual([r.digest, r.code, r.ran, r.requests],
+      [`[${path.basename(root)}] refused, nothing measured: alone must be true or false`, 1, null, []]);
+    const client = stubClient();
+    const f = hostFor({ client });
+    f.host.onMessage(ask(f.dir, { alone: value }));
+    assert.deepStrictEqual(await f.done, { run: 'refused', why: 'alone must be true or false' });
+    assert.strictEqual(client.runs.length, 0);
+  });
+}
+
+test('t2604: the host hands the client alone:false as no exclusive and exclusiveFrom call; an unknown result still carries the clause', async () => {
+  const client = stubClient({ result: { unknown: 'stub', res: null, record: null } });
+  const f = hostFor({ client, team: { ...teamWith('all'), testRunner: { peer: 'runner-1', hands: 'all', exclusive: true } } });
+  f.host.onMessage(ask(f.dir, { alone: false }));
+  const m = await f.done;
+  assert.deepStrictEqual(client.runs.map((o) => ['exclusive' in o, o.exclusiveFrom]), [[false, 'call']]);
+  assert.deepStrictEqual([m.unknown, m.note], ['stub', '(alone not requested for this run; team default is alone)']);
+});
+
+test('t2604: a local run accepts alone and its digest does not mention it', async () => {
+  const plain = hostFor({ team: { ...teamWith('off'), testRunner: { peer: 'runner-1', hands: 'off', exclusive: true } } });
+  plain.host.onMessage(ask(plain.dir));
+  const f = hostFor({ team: { ...teamWith('off'), testRunner: { peer: 'runner-1', hands: 'off', exclusive: true } } });
+  f.host.onMessage(ask(f.dir, { alone: false }));
+  const m = await f.done;
+  assert.strictEqual(m.run, 'local', 'ENTER: the run stays local');
+  assert.deepStrictEqual(m, await plain.done);
+  const root = mkRoot(CAPTURED.green);
+  const r = await runWithHost(root, '{"alone": false}', path.join(root, 'h'), () => [m]);
+  assert.match(r.digest, /^\[[^\]]+\] 3\/3 green \(\d+m \d{2}s\)$/);
+  assert.notStrictEqual(r.ran, null, 'the local runner ran');
+});

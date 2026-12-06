@@ -467,6 +467,16 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   `SLOW(advisory)` items, then the output clause, then the HEAD-moved / output-unavailable note, at a
   word and ending with `…` (`REPLY_LINE_MAX`), instead of letting the slice
   take the shots clause or the runner.
+  A payload `alone` (`true` or `false`; anything else, `null` and `"false"`
+  included, is refused as `alone must be true or false` by the script and by
+  the host) is sent as `alone` in the request only when the payload names it.
+  The host submits the job with `exclusive: true` when `alone` is true, without
+  it when false, and from the team's `testRunner.exclusive` when absent; gate
+  runs ignore it. A call that names `alone` adds `exclusiveRequested` and
+  `exclusiveFrom: 'call'` to the suite-runs end row, beside `exclusive`. When it
+  differs from the team setting, the host's note opens with `(alone requested
+  for this run)` or `(alone not requested for this run; team default is
+  alone)`. A local run accepts `alone` and ignores it.
   A payload `output` (a file path, local or pool run) is resolved against the
   measured tree; a path outside it, or with a symlink at the file or among its
   existing ancestors (`confineOutput`), is refused before anything runs. At the

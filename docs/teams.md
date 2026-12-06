@@ -1127,7 +1127,7 @@ desk call with its own deadline, so no call ttl caps the wait.
 `[agent:team runner exclusive:on|off]` (lead only, a runner must be set)
 stores `testRunner.exclusive: true`, or removes it; any other value and a
 repeated `exclusive:` are refused, and a hand-written value other than `true`
-is dropped. With the key, every job the team sends to a runner (hand runs,
+is dropped. With the key, every job the team sends to a runner (hand runs that do not pass `alone: false`,
 shadow and deciding gate runs, and their repicks and reroutes) carries
 `exclusive: true`, and bare `[agent:team runner]` shows `exclusive on`. The
 runner starts an exclusive job only when nothing is running there, and starts
@@ -1147,6 +1147,14 @@ one. The job's poll body and activity row say `exclusive: honoured|ignored`,
 the source's suite-runs end row records `honoured`, `ignored` or
 `unsupported` (an older runner that drops the key), and the hand digest or
 the gate's `(box)` note says the job did not run alone for the last two.
+A hand overrides the setting for one run with `clodex-run-tests`'s `alone`:
+`true` asks for the runner alone on a team without the key, `false` submits
+without the flag on a team with it, so that run may overlap other jobs; the
+end row records `exclusiveRequested` and `exclusiveFrom: 'call'`, and the
+digest says when the call differed from the team setting. Gate runs always
+follow the team setting. The owner's `ignore` switch is not a fairness
+control: it serves the runner's owner, not the teams sharing it. A hand that
+declines alone on a timing-sensitive run can get a flaky red.
 
 A suite the runner killed at its limit reads `the suite did not finish within
 <n>ms (killed)` followed by `; last output: ` and its last three non-empty
