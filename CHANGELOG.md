@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.235.0 — 2026-12-06
+
 - A host with a restart waiting no longer starts new delegated suite runs: a hand's run is refused and the seat is told when to run it again, a ticket's verify waits for the restart, and runs already submitted finish, so a node with constant test traffic can restart.
 - A delegated suite run that ends unknown or with no summary now says why and quotes the run's last output lines where they were read, in the reply and in the run record; before, only a run killed at its time limit did.
 
