@@ -946,7 +946,7 @@ function createSuiteClient({
       if (!counted(r)) continue;
       if (r.skipped) { out.skipped += 1; continue; }
       const measured = !!(r.local && r.remote && MEASURED.has(r.local.outcome) && MEASURED.has(r.remote.outcome));
-      if (r.agree === true || (measured && r.names !== 'unknown' && halvesAgree(r.local, r.remote))) out.agree += 1; else out.disagree += 1;
+      if (r.agree === true || (measured && r.names !== 'unknown' && !namesUnknown(r.local, r.remote) && halvesAgree(r.local, r.remote))) out.agree += 1; else out.disagree += 1;
       const split = 'outcomeAgree' in r ? r : agreement(r.local, r.remote);
       if (split.outcomeAgree === true) out.outcomeAgreed += 1;
       if (split.countsAgree === true) out.sameCounts += 1;
@@ -1107,17 +1107,14 @@ function failingNames(text) {
 }
 
 const ANSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]/g;
-const DELIMITED_DURATION_RE = /([(,;]\s*)\d+(?:\.\d+)?\s?m?s(?=\s*[),;])/g;
-const FRACTIONAL_DURATION_RE = /(?<![\w.])\d+\.\d+\s?m?s\b/g;
-const ROOT_PREFIX_RE = /(?:file:\/\/)?(?<![\w.~-])\/(?:[^\s/:()'"`]+\/)+?(?=(?:test|tests|__tests__|spec|src|lib|scripts)\/)/g;
+const DELIMITED_DURATION_RE = /([,;]\s*)\d+(?:\.\d+)?\s?m?s(?=\s*[),;])/g;
+const ROOT_PREFIX_RE = /(?:file:\/\/)?(?<![\w.~-])\/[^\s/:()'"`]+\/(?:[^\s/:()'"`]+\/)+?(?=(?:test|tests|__tests__|spec|src|lib|scripts)\/[^\s:()'"`]*\.\w+)/g;
 
 function failingKey(name) {
   return String(name)
     .replace(ANSI_RE, '')
     .replace(DELIMITED_DURATION_RE, '$1<duration>')
-    .replace(FRACTIONAL_DURATION_RE, '<duration>')
     .replace(ROOT_PREFIX_RE, '')
-    .replace(/\s*\(<duration>\)/g, '')
     .trim();
 }
 

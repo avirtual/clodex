@@ -333,8 +333,11 @@ test('tally: a row whose failing names are unknown counts as agreement and contr
 const FAILING_KEY_ROWS = [
   ['duration at the end', 'FAIL ground-scan.test.mjs (--input-type can only be used with string input, 1.3 s)', 'ground-scan.test.mjs (--input-type can only be used with string input, <duration>)'],
   ['duration at the end, other side', 'FAIL ground-scan.test.mjs (--input-type can only be used with string input, 1.8 s)', 'ground-scan.test.mjs (--input-type can only be used with string input, <duration>)'],
-  ['duration mid-line in parentheses', 'FAIL src/b.test.js (2.3 s) exit code 1', 'src/b.test.js exit code 1'],
-  ['fractional duration mid-line', 'FAILED tests/c.py::test_x - timed out after 30.02s waiting', 'tests/c.py::test_x - timed out after <duration> waiting'],
+  ['duration mid-line', 'FAIL ground-scan.test.mjs (string input, 1.3 s) exit code 1', 'ground-scan.test.mjs (string input, <duration>) exit code 1'],
+  ['a bare parenthesised duration mid-line stays', 'FAIL handles (5ms) timeouts', 'handles (5ms) timeouts'],
+  ['a fractional duration in the title stays', '✖ waits 0.5s before retry (12ms)', 'waits 0.5s before retry'],
+  ['a URL route in the title stays', 'FAIL GET /api/tests/list', 'GET /api/tests/list'],
+  ['a one-segment path prefix stays', 'FAIL serves /static/src/app.js', 'serves /static/src/app.js'],
   ['home tree path', 'not ok 4 - /Users/bogdan/projects/app/test/ground-scan.test.mjs', 'test/ground-scan.test.mjs'],
   ['box path', 'not ok 4 - /work/tree/test/ground-scan.test.mjs', 'test/ground-scan.test.mjs'],
   ['file url path', '✗ file:///home/runner/app/src/b.test.js :: does a thing', 'src/b.test.js :: does a thing'],
@@ -359,20 +362,30 @@ const GROUND_REMOTE = 'ground-scan.test.mjs (--input-type can only be used with 
 
 test('t2599: both sides failing the same tests, worded with different durations, paths and colours, agree', () => {
   const local = LOCAL(BOTH_FAIL([GROUND_LOCAL, '/Users/bogdan/app/test/x.test.js', '\x1b[31mred\x1b[39m']));
-  const remote = REMOTE(BOTH_FAIL([GROUND_REMOTE, '/work/test/x.test.js', 'red']));
+  const remote = REMOTE(BOTH_FAIL([GROUND_REMOTE, '/work/tree/test/x.test.js', 'red']));
   const { agree, outcomeAgree, countsAgree, failingAgree } = agreement(local, remote);
   assert.deepStrictEqual({ agree, outcomeAgree, countsAgree, failingAgree }, { agree: true, outcomeAgree: true, countsAgree: true, failingAgree: true });
 });
 
-test('t2599: two tests whose names differ only by a digit stay different', () => {
-  const { agree, failingAgree } = agreement(LOCAL(BOTH_FAIL(['case 1 of the matrix'])), REMOTE(BOTH_FAIL(['case 2 of the matrix'])));
-  assert.deepStrictEqual({ agree, failingAgree }, { agree: false, failingAgree: false });
-});
+const DIFFERENT_TEST_PAIRS = [
+  ['names that differ only by a digit', 'case 1 of the matrix', 'case 2 of the matrix'],
+  ['titles that differ only by a fractional duration', 'waits 0.5s before retry', 'waits 1.5s before retry'],
+  ['URL routes that differ only before tests/', 'GET /api/tests/list', 'GET /v2/tests/list'],
+  ['paths that differ only in a one-segment prefix', 'serves /static/src/app.js', 'serves /public/src/app.js'],
+  ['titles that differ only by a bare parenthesised duration', 'handles (0ms) timeouts', 'handles (5ms) timeouts'],
+];
+
+for (const [name, mine, theirs] of DIFFERENT_TEST_PAIRS) {
+  test(`t2599: both sides failing ${name} stay different`, () => {
+    const { agree, failingAgree } = agreement(LOCAL(BOTH_FAIL([mine])), REMOTE(BOTH_FAIL([theirs])));
+    assert.deepStrictEqual({ agree, failingAgree }, { agree: false, failingAgree: false });
+  });
+}
 
 test('t2599: two raw names on one side that normalise alike are kept apart', () => {
   const { agree } = agreement(
     LOCAL(BOTH_FAIL(['/a/pkg1/test/x.test.js', '/a/pkg2/test/x.test.js'])),
-    REMOTE(BOTH_FAIL(['/b/test/x.test.js', '/c/test/x.test.js'])),
+    REMOTE(BOTH_FAIL(['/b/r/test/x.test.js', '/c/r/test/x.test.js'])),
   );
   assert.strictEqual(agree, false);
 });
@@ -384,6 +397,14 @@ test('t2599: tally of a stored old-shape both-fail record whose names differ onl
   assert.deepStrictEqual(client.tally({ team: 'tm', envKey: 'k1' }), {
     envKey: 'k1', agree: 1, disagree: 0, outcomeAgreed: 1, sameCounts: 1, skipped: 0, oneSided: [], platforms: null,
   });
+});
+
+test('t2599: tally keeps a stored disagreement whose names are unknown on one side and carry no names field', () => {
+  const client = tallyFile([
+    { team: 'tm', envKey: 'k1', agree: false, local: BOTH_FAIL([GROUND_LOCAL]), remote: { ...BOTH_FAIL([GROUND_REMOTE]), failing: [] } },
+  ]);
+  const t = client.tally({ team: 'tm', envKey: 'k1' });
+  assert.deepStrictEqual([t.agree, t.disagree], [0, 1]);
 });
 
 test('t2599: tally of a both-fail record with different sets lists exactly the differing names, normalised', () => {
