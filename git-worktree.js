@@ -346,6 +346,17 @@ async function isMerged(cwd, branch, base = null) {
 }
 
 // A refusal comes back as `{ ok:false, error }` and the branch survives.
+async function addBranchWorktree(cwd, dest, branch) {
+  const repo = await repoToplevel(cwd);
+  if (!repo) return { ok: false, error: `Not inside a git repository: ${cwd || '(none)'}` };
+  const has = await git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
+  if (!has.ok) return { ok: false, error: `no local branch ${branch} in ${repo}` };
+  await git(repo, ['worktree', 'prune']);
+  const r = await git(repo, ['worktree', 'add', String(dest), String(branch)]);
+  if (!r.ok) return { ok: false, error: (r.stderr || 'git worktree add failed').trim() };
+  return { ok: true, path: String(dest) };
+}
+
 async function deleteBranch(cwd, branch, { force = false } = {}) {
   const repo = await repoToplevel(cwd);
   if (!repo) return { ok: false, error: 'not a git repository' };
@@ -1141,7 +1152,7 @@ async function revertCommit(cwd, sha) {
 }
 
 module.exports = {
-  repoToplevel, createWorktree, removeWorktree, isDirty, defaultWorktreePath,
+  repoToplevel, createWorktree, addBranchWorktree, removeWorktree, isDirty, defaultWorktreePath,
   defaultBranch, defaultBranchSync, mergeTargetFor, mergeTargetForSync, localBranches, repoInfo, listWorktrees, commitsOnBranch, isMerged, deleteBranch, deleteBranchIfAt,
   diffText, diffNames, mergeBase, fileAt, currentBranch, mergeNoFf, mergeCheck, revertCommit, initRepo, hasCommit,
   checkoutDetached, headSha, headShaSync, headLogSync, revParse, revParseSync, refState, relativizeWorktreePointers, relativePointersRefusal, git,
