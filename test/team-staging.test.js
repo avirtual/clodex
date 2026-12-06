@@ -158,17 +158,22 @@ function mkFixture({ trunk = 'master', staging } = {}) {
   const lead = m.sessions.get('lead');
   const one = (id) => tstore.load(root).find((t) => t.id === id);
   const add = (head, body) => m._handleTask(lead, parseWithRegistry(`[agent:task add ${head}] ${body}\ntasks/x-${tstore.load(root).length + 1}/SPEC.md`));
+  const pending = [];
+  for (const k of ['_handleTeamStaging', '_handleTeamTrunk']) {
+    const orig = m[k].bind(m);
+    m[k] = (...a) => { const p = orig(...a); pending.push(p); return p; };
+  }
   const teamVerb = async (line) => {
     injected.length = 0;
-    const r = m._handleTeam(lead, parseWithRegistry(line));
-    if (r && typeof r.then === 'function') await r;
-    for (let i = 0; i < 20 && !injected.length; i++) await new Promise((res) => setImmediate(res));
+    pending.length = 0;
+    m._handleTeam(lead, parseWithRegistry(line));
+    await Promise.all(pending.splice(0));
     return injected.splice(0);
   };
   return { m, team, root, tstore, one, add, teamVerb, injected, minted, delivered, lead };
 }
 
-const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+const until = async (cond) => { for (let i = 0; i < 1e6 && !cond(); i++) await new Promise((r) => setImmediate(r)); };
 
 test('[agent:team staging]: bare, set, and each refusal with its literal message', async () => {
   const f = mkFixture({ trunk: null });
@@ -219,9 +224,9 @@ test('task add staging is refused without a staging branch and on a done: report
 test('a staging ticket is cut from the staging tip and targets staging; an unstamped one in the same team forks HEAD and targets the trunk', async () => {
   const f = mkFixture({ staging: 'stage-1' });
   f.add('hand staging start', 'staged work');
-  await settle();
+  await until(() => !!(f.one('t1') && f.one('t1').worktree));
   f.add('hand start', 'trunk work');
-  await settle();
+  await until(() => !!(f.one('t2') && f.one('t2').worktree));
   const t1 = f.one('t1');
   const t2 = f.one('t2');
   assert.strictEqual(t1.staging, 'stage-1');
@@ -256,10 +261,10 @@ test('task list marks a staging row [staging] in open and closed rows', () => {
   f.add('park', 'trunk work');
   f.add('park staging', 'closed staged work');
   const rows = f.tstore.load(f.root);
-  Object.assign(rows[2], { state: 'done', closedAt: Date.now() });
+  Object.assign(rows[2], { state: 'done', parked: false, closedAt: Date.now() });
   f.tstore.save(f.root, rows);
   f.injected.length = 0;
-  f.m._handleTask(f.lead, { type: 'task', sub: 'list', who: null, id: null, filter: 'all', body: '' });
+  f.m._handleTask(f.lead, { type: 'task', sub: 'list', who: null, id: null, body: '' });
   const listing = f.injected.join('\n');
   assert.match(listing, /t1 \[open parked\] \[staging\] /);
   assert.match(listing, /t2 \[open parked\] (?!\[staging\])/);
