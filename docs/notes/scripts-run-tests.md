@@ -118,3 +118,7 @@ test/test-digest-lock.test.js, so a wedged run ends in this runner's own
 file named. The file is from node's SIGTERM `# Interrupted while running:` tap
 line, or the given one for a one-file run killed before node wrote it.
 `CLODEX_TEST_RUN_TIMEOUT_MS` overrides it for the runner's own tests.
+
+## ledgerKilled
+
+The runner is synchronous end to end (spawnSync, Atomics.wait), so its SIGINT/SIGTERM/SIGHUP handlers never run before a normal exit: a signal to the runner alone is deferred and the run finishes. node --test exits 1 on SIGTERM (measured), so only a test process killed outright (`run.signal` set) reaches the `killed` end row by that path.
