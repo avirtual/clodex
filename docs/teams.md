@@ -1156,6 +1156,39 @@ follow the team setting. The owner's `ignore` switch is not a fairness
 control: it serves the runner's owner, not the teams sharing it. A hand that
 declines alone on a timing-sensitive run can get a flaky red.
 
+`[agent:team runner arch:any|arm64|amd64]` (lead only, a runner must be set)
+stores `testRunner.arch` as `arm64` or `amd64`; `x64` and `x86_64` are taken
+as `amd64` and `aarch64` as `arm64`, `arch:any` removes the key (the
+default), and any other value or a repeated `arch:` is refused with the valid
+set. It compares the box's execution architecture, not the host's: for a box
+job the architecture in the box identity a member's info reports (`info.box.env.arch`,
+the image's, which always equals its Docker daemon's), for a job with no box
+the runner's `info.env.arch`; both sides go through `dockerArchOf`
+(suite-box.js). `pickRunner` excludes a member of another architecture
+(`box is <arch>, the team requires <arch>`) and one whose architecture is
+unknown (`architecture unknown, the team requires <arch>`) — unknown never
+satisfies, so a member that has not built the box yet (`building`,
+`can-build`, `probing`) is not picked for a box job either. Every pick honours
+it: the deciding gate (`_boxDecide`), the shadow run, hand runs, repicks,
+reroutes, moves and the retry sweep, and a team whose runner is one peer is
+checked the same way. With the key set and no member qualifying, nothing is
+sent and no runner is fallen back to: a gate run is undecided with code
+`arch-mismatch` (`no runner of the required architecture`, deterministic, not
+retried), which then follows `fallback:home|hold` as any other code; a shadow
+run is skipped as `arch-mismatch`; a hand run runs here, as with the runner
+off, and its digest ends `(ran here: no runner of the required architecture
+<arch>)` with the pool's skip reasons. Bare `[agent:team runner]` shows
+`arch <value>` when set; on a pool without the key whose members report more
+than one known architecture it adds `runners of mixed architecture: <peer>
+<arch>, …`. A matching architecture is necessary but not sufficient for stable
+browser layout: the browser build, the fonts and the rest of the image's
+contents still decide it.
+
+A box definition's hash covers only the definition text. Files the definition
+downloads or bakes in at build time are not tracked, so when they change the
+box keeps its hash and runners keep their image; the team must change the
+definition to get a new one.
+
 A suite the runner killed at its limit reads `the suite did not finish within
 <n>ms (killed)` followed by `; last output: ` and its last three non-empty
 stdout lines (control characters flattened, each cut to 200 characters,
@@ -1315,7 +1348,7 @@ time is kept in memory, so after a restart manifest order decides until each is
 chosen), then the most free slots, then the shortest queue, then manifest order.
 When no member has a free slot, the shortest queue, then the least recently
 chosen, then manifest order decides. When
-none qualifies the first member is used exactly as with no pool. A chosen member
+none qualifies the first member is used exactly as with no pool, unless the team sets `arch:`. A chosen member
 is asked once, not waited on, until it accepts the job: if it answers unreachable,
 not attached or refusing before that, the job is picked again once without it
 (the first member when no other qualifies) and then waited on as usual. After the
@@ -1374,7 +1407,7 @@ on its `moved` entry; the original pick is never overwritten.
 |---|---|
 | `member` | the pool member's name |
 | `state` | `chosen`, `ranked-lower`, `probing` (answered, box state not known yet), `no-answer`, `not-live`, `excluded` |
-| `why` | `no-answer`: `timeout`, `refused` or `error`; `excluded`: `no-box` (no box and cannot build), `share-missing`, `failed` (left out of a re-pick after the job failed there) |
+| `why` | `no-answer`: `timeout`, `refused` or `error`; `excluded`: `no-box` (no box and cannot build), `share-missing`, `failed` (left out of a re-pick after the job failed there), `arch` (its box is of another architecture than the team requires), `arch-unknown` (its box architecture is not known and the team requires one) |
 | `load` | answered only: `runnerLoad`'s `{total, inUse, free, queue, pending}`, pending and sent jobs folded in |
 | `tier`, `rank` | answered only: box tier and exclusive rank as ranked |
 | `exclusive` | answered only: the runner's `honour` or `ignore`, `null` when it does not say |
