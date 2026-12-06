@@ -22,7 +22,7 @@ const { hostNotice } = require('./host-stamp');
 const { idleClearAfterMs, IDLE_CLEAR_MIN_MS } = require('./assistant-sleep');
 const { localHalf, failingNames } = require('./suite-client');
 const { RUNNER_ENV_TOKENS } = require('./intent-registry');
-const { OUTPUT_UNREAD_NOTICE, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, memberArch, runnerLoad, pickRecord, consideredOf, pickLine, aloneNote, BUILD_BUDGET_MS, HUNG_RE, HAND_QUEUE_MS } = require('./suite-client');
+const { OUTPUT_UNREAD_NOTICE, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, pickLine, aloneNote, BUILD_BUDGET_MS, HUNG_RE, HAND_QUEUE_MS } = require('./suite-client');
 const { cleanCustom, customName } = require('./box-args');
 const {
   matchSeatRole, nameRole, defaultLeadSeat, ROLE_RE, RESERVED_ROLE_KEYS, STOCK_ROLE_DEFS,
@@ -3404,7 +3404,7 @@ function createTicketMethods(deps, shared) {
       return { live, via: peer ? { peer: peer.id, wire: WIRE_PUSH, name: member.peer } : null };
     },
 
-    async _pickPool(tr, box, exclude = [], { claim = true, id = null, record = true, team = null } = {}) {
+    async _pickPool(tr, box, exclude = [], { claim = true, id = null, record = true, team = null, settled = false } = {}) {
       const members = this._runnerMembers(tr).filter((m) => !exclude.includes(m.peer));
       const client = typeof deps.getSuiteClient === 'function' ? deps.getSuiteClient() : null;
       if (!members.length || !client || typeof client.reachable !== 'function') return null;
@@ -3420,6 +3420,11 @@ function createTicketMethods(deps, shared) {
       const sent = typeof client.sentTo === 'function' ? rows.map((m) => (m.info ? { ...m, sent: client.sentTo(m.peer, m.info) } : m)) : rows;
       const counted = typeof client.lastChosen === 'function' ? sent.map((m) => (m.info ? { ...m, lastChosenAt: client.lastChosen(m.peer) } : m)) : sent;
       const pick = pickRunner(counted, { box, shares: tr.shares || [], ...(tr.exclusive === true ? { exclusive: true } : {}), ...(tr.arch ? { arch: tr.arch } : {}) });
+      if (pick.probing && !settled) {
+        const sleep = typeof deps.archSettleSleep === 'function' ? deps.archSettleSleep : (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+        await sleep(PROBE_SETTLE_MS);
+        return this._pickPool(tr, box, exclude, { claim, id, record, team, settled: true });
+      }
       const runId = pick.chosen && claim && typeof client.claim === 'function' ? client.claim(pick.member.peer) : null;
       if (record) log.info('suite-client', pickLine(id || runId, pick));
       const ranked = pick.chosen ? pick.ranks.find((r) => !r.skipped && r.member === pick.member.peer) : null;
@@ -3429,6 +3434,7 @@ function createTicketMethods(deps, shared) {
         fit: ranked ? { load: ranked.load, tier: ranked.tier, exclusive: pick.member.info.exclusive || null } : null,
         ...(pick.fallback ? { fallback: pick.fallback, arch: pick.arch } : {}),
         ...(!pick.chosen && !pick.fallback && pick.arch && pick.member ? { lead: { peer: pick.member.peer, wire: pick.member.wire } } : {}),
+        ...(pick.probing && !pick.member ? { probing: pick.ranks.filter((r) => r.why === 'arch-probing').map((r) => r.member) } : {}),
       };
     },
 
@@ -3444,7 +3450,7 @@ function createTicketMethods(deps, shared) {
 
     _runnerRepick(tr, box) {
       return async (failed, id = null) => {
-        const next = tr.arch ? await this._poolLead(tr, box, [failed], { claim: false, id }) : (await this._pickGateRunner(tr, box, [failed], { claim: false, id })) || this._runnerMembers(tr)[0];
+        const next = tr.arch ? (await this._poolLead(tr, box, [failed], { claim: false, id })) || this._runnerMembers(tr).find((m) => m.peer === failed) || null : (await this._pickGateRunner(tr, box, [failed], { claim: false, id })) || this._runnerMembers(tr)[0];
         if (!next) return null;
         const { via } = this._runnerVia(next);
         return via;
@@ -3501,6 +3507,7 @@ function createTicketMethods(deps, shared) {
       const p = pooled || tr.arch ? await this._pickPool(tr, box) : null;
       const chosen = p && p.chosen;
       if (p && p.fallback) return { chosen: null, fallback: p.fallback, arch: p.arch, pick: p.pick };
+      if (p && p.probing) return { chosen: null, probing: p.probing, pick: p.pick };
       return {
         chosen: chosen ? chosen.peer : p && p.lead ? p.lead.peer : null, repick: chosen ? this._runnerRepick(tr, box) : null, reroute: this._runnerReroute(tr, box),
         ...(p && pooled ? { requeue: this._runnerMove(tr, box) } : {}),
@@ -7155,6 +7162,11 @@ function createTicketMethods(deps, shared) {
           if (typeof client.shadowSkip === 'function') client.shadowSkip({ team: team.name, kind, ticket: String(ticket.id), runner: tr.peer, skipped: picked.fallback, wire: tr.wire === 'pull' ? 'pull' : WIRE_PUSH });
           return null;
         }
+        if (picked && picked.probing) {
+          log.warn('ticket', `ticket ${ticket.id}: ${kind} shadow run skipped — box architecture of ${picked.probing.join(', ')} not known yet`);
+          if (typeof client.shadowSkip === 'function') client.shadowSkip({ team: team.name, kind, ticket: String(ticket.id), runner: tr.peer, skipped: 'probing', wire: tr.wire === 'pull' ? 'pull' : WIRE_PUSH });
+          return null;
+        }
         const chosen = picked && picked.chosen;
         const member = chosen || (picked && picked.lead) || this._runnerMembers(tr)[0];
         let via;
@@ -7208,6 +7220,7 @@ function createTicketMethods(deps, shared) {
         const skipped = (picked.pick.skipped || []).map((s) => `${s.member}: ${s.reason}`).join(', ');
         return fall(picked.fallback, `${FALLBACK_CODES[picked.fallback].reason} ${picked.arch}${skipped ? ` (${skipped})` : ''}`);
       }
+      if (picked && picked.probing) return fall('runner-unreachable', `box architecture of ${picked.probing.join(', ')} not known yet: its box probe is still running`);
       const chosen = picked && picked.chosen;
       const member = chosen || (picked && picked.lead) || this._runnerMembers(tr)[0];
       ret.wire = member.wire === 'pull' ? 'pull' : WIRE_PUSH;

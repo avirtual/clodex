@@ -1321,6 +1321,7 @@ function outranks(a, best) {
 const EXCLUSIVE_SAYS = ['honour', 'ignore'];
 const CONSIDERED_MAX = 8;
 const WAIT_NOTE_MS = 60000;
+const PROBE_SETTLE_MS = 2500;
 
 function memberArch(info, boxed) {
   if (!info) return null;
@@ -1344,6 +1345,7 @@ function pickRunner(members, { box = false, shares = [], exclusive = false, arch
     if (tier == null) return skip('no box for this job', 'excluded', 'no-box');
     if (boxed && missingShare(m.info, shares)) return skip('no box for this job', 'excluded', 'share-missing');
     const has = need ? memberArch(m.info, boxed) : null;
+    if (need && !has && boxed && m.info.box && m.info.box.state === 'probing') return skip(`architecture not known yet, the team requires ${need}`, 'excluded', 'arch-probing');
     if (need && !has) return skip(`architecture unknown, the team requires ${need}`, 'excluded', 'arch-unknown');
     if (need && has !== need) return skip(`box is ${has}, the team requires ${need}`, 'excluded', 'arch');
     const load = runnerLoad(m.info, m.sent);
@@ -1359,8 +1361,10 @@ function pickRunner(members, { box = false, shares = [], exclusive = false, arch
   const archOut = (r) => r.why === 'arch' || r.why === 'arch-unknown';
   if (need && ranks.length && ranks.every(archOut)) return { member: null, index: -1, load: null, chosen: false, ranks, fallback: 'arch-mismatch', arch: need };
   if (need) {
-    const index = members.findIndex((m) => m && !ranks.some((r) => r.member === m.peer && archOut(r)));
-    return { member: index >= 0 ? members[index] : null, index, load: null, chosen: false, ranks, arch: need };
+    const parked = (r) => archOut(r) || r.why === 'arch-probing';
+    const probing = ranks.some((r) => r.why === 'arch-probing');
+    const index = members.findIndex((m) => m && !ranks.some((r) => r.member === m.peer && parked(r)));
+    return { member: index >= 0 ? members[index] : null, index, load: null, chosen: false, ranks, arch: need, ...(probing ? { probing: true } : {}) };
   }
   return { member: members[0] || null, index: 0, load: null, chosen: false, ranks };
 }
@@ -1705,6 +1709,7 @@ function createChannelHost({
       const note = [`(ran here: ${why} ${picked.arch})`, poolNote(picked.pick)].filter(Boolean).join(' ');
       return say({ run: 'local', why, note, ...(Object.keys(env).length ? { env } : {}), ...envDroppedRow(localPhaseDropped(team.testRunner, 'hand')) });
     }
+    if (picked && Array.isArray(picked.probing)) return say({ run: 'remote', runner: d.peer, unknown: `box architecture of ${picked.probing.join(', ')} not known yet: its box probe is still running`, ...(poolNote(picked.pick) ? { note: poolNote(picked.pick) } : {}) });
     const name = (picked && picked.chosen) || d.peer;
     const via = resolvePeer(name);
     if (!via || !via.peer) return say({ run: 'remote', runner: name, unknown: `runner ${name} is not a known peer` });
@@ -1784,4 +1789,4 @@ function createChannelHost({
   };
 }
 
-module.exports = { createSuiteClient, createChannelHost, OUTPUT_UNREAD_NOTICE, OUTPUT_READ_MS, route, jobEnvRefusal, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, ENV_DROPPED_MAX, ENV_DROPPED_NAME_MAX, PHASE_ENV_KEYS, lastTotals, recordedTotals, localHalf, failingNames, failingKey, agreement, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, memberArch, runnerLoad, pickRecord, consideredOf, waitNote, transferNote, ledgerPicks, ledgerFiles, LEDGER_FILES_MAX, LEDGER_PATH_MAX, CONSIDERED_MAX, pickLine, poolNote, aloneNote, HAND_QUEUE_MS, HAND_RUN_MS, handSlackMs, handExecSlackMs, HUNG_RE, BUILD_BUDGET_MS, LOST_AFTER_MS, RECOVER_IDS_MAX };
+module.exports = { createSuiteClient, createChannelHost, OUTPUT_UNREAD_NOTICE, OUTPUT_READ_MS, route, jobEnvRefusal, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, ENV_DROPPED_MAX, ENV_DROPPED_NAME_MAX, PHASE_ENV_KEYS, lastTotals, recordedTotals, localHalf, failingNames, failingKey, agreement, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, waitNote, transferNote, ledgerPicks, ledgerFiles, LEDGER_FILES_MAX, LEDGER_PATH_MAX, CONSIDERED_MAX, pickLine, poolNote, aloneNote, HAND_QUEUE_MS, HAND_RUN_MS, handSlackMs, handExecSlackMs, HUNG_RE, BUILD_BUDGET_MS, LOST_AFTER_MS, RECOVER_IDS_MAX };

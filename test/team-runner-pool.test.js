@@ -324,12 +324,14 @@ const TREE = 'a'.repeat(40);
 const TREE2 = 'c'.repeat(40);
 const GREEN = 'TOTALS: 5 pass, 0 fail, 5 tests\n';
 
-function remote({ refuseAll = false, dropAfterSubmit = false, holds = {} } = {}) {
+function remote({ refuseAll = false, dropAfterSubmit = false, holds = {}, blips = 0 } = {}) {
+  let blipped = 0;
   const calls = [];
   const conn = {
     suiteAsk: async (method, p) => {
       calls.push(`${method} ${p.split('?')[0]}`);
       if (refuseAll) return { status: 503, body: null, error: 'runner is not attached' };
+      if (blipped < blips && (blipped += 1)) return { status: 0, body: null, error: 'socket closed' };
       if (p.startsWith('/api/suite/info')) return { status: 200, body: { ok: true, limits: {}, env: { envKey: 'k' } } };
       if (method === 'POST') return { status: 200, body: { ok: true, state: 'queued' } };
       if (method === 'DELETE') return { status: 200, body: { ok: true } };
@@ -1821,7 +1823,7 @@ test('t2620: with no requirement a mixed pool picks exactly as before', () => {
 });
 
 function archRig({ arch = 'arm64', pool = true, gate = 'on', boxOf = null, peers = [R1, R2], unknown = 'stub' } = {}) {
-  const sent = { run: 0, shadow: 0, skips: [], to: [] };
+  const sent = { run: 0, shadow: 0, skips: [], to: [], slept: [] };
   const info = (id, want) => ({ queue: { running: null, queued: [] }, slots: { total: 1, inUse: 0 }, env: { arch: 'x64' }, box: boxOf ? boxOf(id, want) : readyOn('x64', want ? want.definitionHash : null) });
   const client = {
     reachable: async (id, wire, want) => ({ ok: true, info: info(id, want) }),
@@ -1831,7 +1833,7 @@ function archRig({ arch = 'arm64', pool = true, gate = 'on', boxOf = null, peers
   };
   const f = mkFixture({
     manifestExtra: { testRunner: { peer: 'runner-1', hands: 'all', gate, box: true, ...(arch ? { arch } : {}), ...(pool ? { pool: [{ peer: 'runner-2' }] } : {}) } },
-    peers, client,
+    peers, client, extraDeps: { archSettleSleep: async (ms) => { sent.slept.push(ms); } },
   });
   const team = f.tm.loadManifest('team');
   require('../team-box').writeBox(team.dir, BOX_TEXT);
@@ -1868,7 +1870,7 @@ for (const pool of [true, false]) {
   });
 }
 
-test('t2620: repick, reroute, move and the gate pick on a pool of amd64 boxes with arm64 required name no runner', async () => {
+test('t2620: repick, reroute, move and the gate pick on a pool of amd64 boxes with arm64 required name no runner of another architecture; a repick keeps the runner that failed', async () => {
   const ok = archRig({ arch: 'amd64' });
   assert.deepStrictEqual(await ok.f.m._runnerRepick(ok.tr, ok.def)('runner-1'), { peer: 'p2', wire: 'push', name: 'runner-2' }, 'ENTER: a matching requirement repicks');
   const r = archRig();
@@ -1877,7 +1879,7 @@ test('t2620: repick, reroute, move and the gate pick on a pool of amd64 boxes wi
     await r.f.m._runnerReroute(r.tr, r.def)('runner-1'),
     await r.f.m._runnerMove(r.tr, r.def)('runner-1'),
     await r.f.m._pickGateRunner(r.tr, r.def),
-  ], [null, null, null, null]);
+  ], [{ peer: 'p1', wire: 'push', name: 'runner-1' }, null, null, null]);
   assert.deepStrictEqual((await r.f.m._pickPool(r.tr, r.def)).fallback, 'arch-mismatch');
 });
 
@@ -1921,6 +1923,31 @@ for (const [name, said, picked] of [
     assert.deepStrictEqual([r.sent.to, picked ? null : got.fallbackCode], [picked ? ['runner-2'] : [], picked ? null : 'arch-mismatch']);
   });
 }
+
+test('t2620: a single arm64 runner with arm64 required whose first info call fails is asked again and gets one submit', async () => {
+  const r = archRig({ pool: false, boxOf: (id, want) => readyOn('arm64', want.definitionHash) });
+  const a = remote({ blips: 1 });
+  const { client } = clientOver({ p1: a.conn });
+  const out = await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', team: 'tm', ticket: 't1', budgetMs: 60000, repick: r.f.m._runnerRepick(r.tr, r.def) });
+  assert.deepStrictEqual([a.calls.filter((c) => c === 'POST /api/suite/jobs').length, out.unknown, out.record.outcome, out.record.where], [1, undefined, 'pass', 'runner-1']);
+});
+
+const PROBING = (want) => ({ state: 'probing', definitionHash: want.definitionHash, why: 'x' });
+
+test('t2620: a single runner answering probing and then a ready arm64 box, arm64 required, is asked again and gets one submit', async () => {
+  let asked = 0;
+  const r = archRig({ pool: false, boxOf: (id, want) => ((asked += 1) === 1 ? PROBING(want) : readyOn('arm64', want.definitionHash)) });
+  await r.f.m._boxDecide(r.team, { id: 't1' }, '/w', {});
+  assert.deepStrictEqual([r.sent.slept, r.sent.run, r.sent.to], [[2500], 1, ['runner-1']]);
+});
+
+test('t2620: a single runner that stays probing, arm64 required, is not sent the job and the result is the transient retried code', async () => {
+  const r = archRig({ pool: false, boxOf: (id, want) => PROBING(want) });
+  const got = await r.f.m._boxDecide(r.team, { id: 't1' }, '/w', {});
+  assert.deepStrictEqual([got.decided, got.fallbackCode, got.fallbackClass, FALLBACK_CODES[got.fallbackCode].retry, r.sent.run, r.sent.slept],
+    [false, 'runner-unreachable', 'transient', true, 0, [2500]]);
+  assert.strictEqual(got.why, 'box architecture of runner-1 not known yet: its box probe is still running');
+});
 
 test('t2620: a hand run with no runner of the required architecture runs here and says why, submitting nothing', async () => {
   const r = archRig({ pool: false });
