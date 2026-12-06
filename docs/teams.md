@@ -1174,7 +1174,7 @@ tree it is about to measure, submits it to the runner as kind `verify` or
 `gate:off`. The local run stays the only authority: a snapshot not taken within 2 s (0.2 s measured on this repo), or a snapshot or submit
 failure is logged and dropped, the loop never waits for the remote job, and the
 pair is written to `logs/suite-compare.jsonl` (docs/tests.md) when both halves
-are in. A post-merge job measures the merge commit in the root checkout. A
+are in. Two failing-test names count as the same test when they match once ANSI codes, durations in parentheses or with a fractional value, and the absolute path before a `test/`, `tests/`, `__tests__/`, `spec/`, `src/`, `lib/` or `scripts/` segment are removed, unless that would make two names on one side equal; the record keeps the raw names, and the tally applies the same rule to old rows. A post-merge job measures the merge commit in the root checkout. A
 remote result for a job superseded by a newer tree of the same ticket and kind
 is discarded and the stale job cancelled. The submit carries `shadow: true`, and a runner queues a shadow job behind every non-shadow job whatever its kind (hand jobs included, from any team); among shadow jobs the usual order holds (post-merge, verify, then submit order). A shadow job already running is not interrupted, and `get testjobs` shows its kind as `verify (shadow)` or `post-merge (shadow)`. A runner too old to know the field ignores it and queues the job by kind.
 

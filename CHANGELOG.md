@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - A delegated suite run still waiting on a runner is withdrawn when a restart starts waiting on the host that submitted it, and is run again after the restart; a run already started finishes as before.
+- The shadow comparison no longer counts a run as a disagreement, or lists a test as failing on one side only, when both sides failed the same tests and only the wording of a failure line differed.
 
 ## 5.235.0 — 2026-12-06
 
