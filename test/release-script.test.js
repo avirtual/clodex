@@ -378,7 +378,7 @@ test('release: a run that dies at the build step leaves the version, CHANGELOG a
     g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base');
     const npmStub = 'npm() {\n'
       + '  if [ "$1" = version ]; then\n'
-      + '    for f in package.json package-lock.json; do sed -i \'\' \'s/"version": "1.0.0"/"version": "1.0.1"/\' "$f"; done\n'
+      + '    for f in package.json package-lock.json; do sed \'s/"version": "1.0.0"/"version": "1.0.1"/\' "$f" > "$f.t" && mv "$f.t" "$f"; done\n'
       + '    echo v1.0.1; return 0\n'
       + '  fi\n'
       + '  return 1\n'
@@ -495,7 +495,7 @@ function releaseFixture() {
     return res;
   };
   return {
-    repo, home, state, run, g,
+    repo, bin, home, state, run, g,
     kept: path.join(home, '.clodex', 'logs', 'release-notes-v1.0.1.md'),
     version: () => JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf-8')).version,
     cleanup: () => fs.rmSync(base, { recursive: true, force: true }),
@@ -751,4 +751,86 @@ test('release e2e: a notes copy that cannot be kept dies naming the kept-notes p
     assert.ok((res.stdout + res.stderr).includes(`could not keep the notes at ${fx.kept}`), res.stdout + res.stderr);
     assert.doesNotMatch(res.calls, /^gh release create /m);
   } finally { fs.chmodSync(logs, 0o755); fx.cleanup(); }
+});
+
+const REAL_SED = execFileSync('bash', ['-c', 'command -v sed'], { encoding: 'utf-8' }).trim();
+const GNU_SED = [
+  '#!/usr/bin/env bash',
+  'echo "sed $*" >> "$FAKE_STATE/sed-calls"',
+  'prev=""',
+  'for a in "$@"; do',
+  '  if [ "$prev" = -i ] && [ -z "$a" ]; then echo "sed: can\'t read the script as a file: No such file or directory" >&2; exit 2; fi',
+  '  prev="$a"',
+  'done',
+  `exec ${JSON.stringify(REAL_SED)} "$@"`,
+  '',
+].join('\n');
+const FAILING_SED = '#!/usr/bin/env bash\nprintf \'image:\\n\'\nexit 4\n';
+
+const SYNC_PIN = (() => {
+  const m = fs.readFileSync(SCRIPT, 'utf-8').match(/^sync_pin\(\) \{\n[\s\S]*?\n\}\n/m);
+  assert.ok(m, 'sync_pin() was not found in release.sh');
+  return m[0];
+})();
+
+function runSyncPin(sedBody) {
+  const dir = mkTmpRoot('clodex-release-sed-');
+  const bin = path.join(dir, 'bin');
+  const file = path.join(dir, 'values.yaml');
+  const before = 'image:\n  repository: ghcr.io/avirtual/clodex\n  tag: "1.0.0"\n';
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'sed'), sedBody, { mode: 0o755 });
+  fs.writeFileSync(file, before);
+  fs.chmodSync(file, 0o640);
+  const prog = 'set -euo pipefail\ndie() { printf \'%s\\n\' "$1" >&2; exit 1; }\nnote() { :; }\n'
+    + `${SYNC_PIN}sync_pin values.yaml '^  tag: "[^"]+"$' '  tag: "1.0.1"'\necho SYNCED\n`;
+  const res = spawnSyncBash(prog, { cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_STATE: dir } });
+  try {
+    return {
+      ...res, before,
+      after: fs.readFileSync(file, 'utf-8'),
+      mode: fs.statSync(file).mode & 0o777,
+      leftovers: fs.readdirSync(dir).filter((f) => f !== 'bin' && f !== 'values.yaml' && f !== 'sed-calls'),
+      sedCalls: fs.existsSync(path.join(dir, 'sed-calls')) ? fs.readFileSync(path.join(dir, 'sed-calls'), 'utf-8') : '',
+    };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+function spawnSyncBash(prog, opts) {
+  try {
+    return { status: 0, stdout: execFileSync('bash', ['-c', prog], { ...opts, encoding: 'utf-8', stdio: 'pipe' }), stderr: '' };
+  } catch (e) { return { status: e.status, stdout: String(e.stdout), stderr: String(e.stderr) }; }
+}
+
+test('release sync_pin: under a GNU-shaped sed the pin is rewritten to the literal line, keeping the file mode', () => {
+  const res = runSyncPin(GNU_SED);
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(res.sedCalls, /^sed -E s\|/m, 'ENTER: the GNU-shaped fake ran the edit');
+  assert.strictEqual(res.after, 'image:\n  repository: ghcr.io/avirtual/clodex\n  tag: "1.0.1"\n');
+  assert.strictEqual(res.mode, 0o640);
+  assert.deepStrictEqual(res.leftovers, []);
+});
+
+test('release sync_pin: a failing sed leaves the file intact and stops the script', () => {
+  const res = runSyncPin(FAILING_SED);
+  assert.strictEqual(res.status, 1);
+  assert.doesNotMatch(res.stdout, /SYNCED/);
+  assert.match(res.stderr, /deploy asset values\.yaml: sed failed; the file is unchanged/);
+  assert.strictEqual(res.after, res.before);
+  assert.strictEqual(res.mode, 0o640);
+  assert.deepStrictEqual(res.leftovers, []);
+});
+
+test('release e2e: a GNU-shaped sed first on PATH still releases with every deploy pin at the new version', () => {
+  const fx = releaseFixture();
+  try {
+    fs.writeFileSync(path.join(fx.bin, 'sed'), GNU_SED, { mode: 0o755 });
+    const res = fx.run();
+    assert.strictEqual(res.status, 0, res.stdout + res.stderr);
+    assert.match(fs.readFileSync(path.join(fx.state, 'sed-calls'), 'utf-8'), /^sed -E s\|\^  tag:/m, 'ENTER: the fake sed ran the pin edit');
+    const read = (f) => fs.readFileSync(path.join(fx.repo, f), 'utf-8');
+    assert.strictEqual(read('cli/deploy/helm/clodex/values.yaml'), 'image:\n  tag: "1.0.1"\n');
+    assert.strictEqual(read('cli/deploy/helm/clodex/Chart.yaml'), 'appVersion: "1.0.1"\n');
+    assert.strictEqual(read('cli/deploy/clodex-fargate.yaml'), "Parameters:\n    Default: 'ghcr.io/avirtual/clodex:1.0.1'\n");
+  } finally { fx.cleanup(); }
 });

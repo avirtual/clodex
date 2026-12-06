@@ -599,3 +599,77 @@ test('cloud-review: the launch returns before a slow claude finishes', () => {
     assert.ok(elapsed < 2000, `the launch blocked for ${elapsed}ms`);
   });
 });
+
+const GNU_SCRIPT = [
+  '#!/bin/sh',
+  'if [ "$1" = --version ]; then echo "script from util-linux 2.38.1"; exit 0; fi',
+  'if [ "$#" -ne 3 ] || [ "$1" != -qec ] || [ "$3" != /dev/null ]; then echo "script: unexpected number of arguments" >&2; exit 1; fi',
+  'echo gnu >> "$FAKE_SCRIPT_REC"',
+  'exec "${SHELL:-/bin/sh}" -c "$2"',
+].join('\n');
+const BSD_SCRIPT = [
+  '#!/bin/sh',
+  'case "$1" in --*) echo "script: illegal option -- -" >&2; exit 1 ;; esac',
+  'if [ "$#" -lt 3 ] || [ "$1" != -q ] || [ "$2" != /dev/null ]; then echo "usage: script [-q] [file [command ...]]" >&2; exit 1; fi',
+  'echo bsd >> "$FAKE_SCRIPT_REC"',
+  'shift 2',
+  'exec "$@"',
+].join('\n');
+const HOSTILE = 'Review "dq" \'sq\' $HOME $(id) `id` \\ back\nsecond line:';
+
+function launchHostile(fakeScript) {
+  const dir = mkTmpRoot('clodex-cloud-review-q-');
+  const odd = path.join(dir, 'odd dir \'q\' "d" $x `b`\nnl');
+  const stub = path.join(odd, 'claude');
+  const rec = path.join(dir, 'rec');
+  const shapeRec = path.join(dir, 'shape');
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(odd);
+  fs.mkdirSync(bin);
+  fs.writeFileSync(stub, '#!/bin/sh\n{ printf \'%s\\0\' "$0" "$@"; printf \'SHELL=%s\' "${SHELL-unset}"; } > "$CLOUD_REVIEW_REC"\n', { mode: 0o755 });
+  if (fakeScript) fs.writeFileSync(path.join(bin, 'script'), `${fakeScript}\n`, { mode: 0o755 });
+  execFileSync('mkfifo', [rec]);
+  let out;
+  try {
+    out = runScript(['v1.0.0', 'v1.1.0'], {
+      CLODEX_CLAUDE_BIN: stub, CLOUD_REVIEW_REC: rec, HOME: dir, FAKE_SCRIPT_REC: shapeRec,
+      CLODEX_REVIEW_PREFIX: HOSTILE, SHELL: '/bin/sh', PATH: `${bin}:${process.env.PATH}`,
+    });
+    const recorded = execFileSync('cat', [rec], { encoding: 'utf-8', timeout: FIFO_BOUND_MS }).split('\0');
+    const shape = fs.existsSync(shapeRec) ? fs.readFileSync(shapeRec, 'utf-8') : '';
+    return { stub, argv: recorded.slice(0, -1), shell: recorded[recorded.length - 1], shape };
+  } catch (err) {
+    killMatching('clodex-cloud-review-q-');
+    throw err;
+  } finally {
+    killPoller(out);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function assertHostileArgv({ stub, argv, shell }) {
+  assert.strictEqual(argv.length, 7, JSON.stringify(argv));
+  assert.strictEqual(argv[0], stub);
+  assert.strictEqual(argv[1], '--cloud');
+  assert.ok(argv[2].includes(`"${HOSTILE} CLEAN"`), argv[2]);
+  assert.deepStrictEqual(argv.slice(3), ['--model', 'claude-opus-5-5', '--permission-mode', 'bypassPermissions']);
+  assert.strictEqual(shell, 'SHELL=/bin/sh');
+}
+
+test('cloud-review: a util-linux script gets -qec with one command string that hands claude its argv byte-for-byte', () => {
+  const res = launchHostile(GNU_SCRIPT);
+  assert.strictEqual(res.shape, 'gnu\n');
+  assertHostileArgv(res);
+});
+
+test('cloud-review: a BSD script gets -q /dev/null followed by the argv', () => {
+  const res = launchHostile(BSD_SCRIPT);
+  assert.strictEqual(res.shape, 'bsd\n');
+  assertHostileArgv(res);
+});
+
+test('cloud-review: the installed script launches claude with the same hostile argv', () => {
+  const res = launchHostile(null);
+  assert.strictEqual(res.shape, '');
+  assertHostileArgv(res);
+});

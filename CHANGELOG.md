@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - `clodex-run-tests` takes `alone` (true or false) to ask for, or decline, the runner alone for that one run, whatever the team's `exclusive` setting; without it the team's setting applies as before.
+- The release and cloud-review scripts no longer depend on BSD forms of `sed -i` and `script`, so their tests pass on Linux; releasing on a Mac is unchanged.
 
 ## 5.236.0 — 2026-12-06
 
