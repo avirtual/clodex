@@ -140,7 +140,7 @@ A full `scripts/run-tests.js` run writes `.test-durations.last.json` beside `.te
 
 ## Screenshots from a runner
 
-A `clodex-run-tests` run with `shots` and `files` that goes to a test runner gives the tests env `CLODEX_SUITE_SHOTS`, an empty directory; png and jpg files the tests write there come back into the `shots` directory on the hand's node (docs/exec-tools.md). The variable is absent when the run did not ask for shots or ran locally, so a test checks for it before writing.
+A `clodex-run-tests` run with `shots` and `files` that goes to a test runner gives the tests env `CLODEX_SUITE_SHOTS`, an empty directory; png and jpg files the tests write there come back into the `shots` directory on the hand's node (docs/exec-tools.md). A run with `shots` that stays local gives the tests the `shots` directory itself as `CLODEX_SUITE_SHOTS`, and the digest counts the png and jpg files the run wrote there. The variable is absent when the run did not ask for shots, so a test checks for it before writing.
 
 A `clodex-run-tests` run with `output`, a file path inside the measured tree, writes the last 256 KiB of the run's test stdout to that file, whether the run passes or fails and whether it ran locally or on a runner, so a hand can read what a passing test printed. The digest names the file and its size (docs/exec-tools.md).
 

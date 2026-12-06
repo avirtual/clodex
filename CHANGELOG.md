@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - A delegated suite run still waiting on a runner is withdrawn when a restart starts waiting on the host that submitted it, and is run again after the restart; a run already started finishes as before.
+- `clodex-run-tests` with `shots` now works on a local run: the tests are given the directory and write into it, and the reply counts what they wrote; before, a local run did not tell the tests where to write and reported that no shots were returned.
 
 ## 5.235.0 — 2026-12-06
 

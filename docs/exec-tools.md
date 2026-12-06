@@ -455,7 +455,12 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   the row, and publishes each without overwrite. The reply carries `shots`, one
   clause the digest appends: `shots 3 files 1.2 MB`, plus `, N dropped
   (reasons)` and `, N exists`, or `shots not returned: <why>` (expired, an
-  older runner with no manifest, a local run). The digest's notes follow the
+  older runner with no manifest). A local run (no host channel, or the host
+  answered `{run:'local'}`) applies the same directory rule itself, creates
+  the directory, gives the tests `CLODEX_SUITE_SHOTS` naming it so they write
+  into it directly, and appends `shots N files X MB` counting the files
+  matching `SHOT_NAME_RE` that the run created or changed; files already there
+  are neither counted nor removed. The digest's notes follow the
   result and time in this order: the shots clause, the runner (or reroute),
   the box, the output clause, then the host's `note` (pool and wait). A green line is delivered
   sliced to 200 chars, so the script cuts that last note, then the
