@@ -17,6 +17,7 @@ blocks a release.
 - The shadow comparison no longer counts a run as a disagreement, or lists a test as failing on one side only, when both sides failed the same tests and only the wording of a failure line differed.
 - `clodex-run-tests` with `shots` now works on a local run: the tests are given the directory and write into it, and the reply counts what they wrote; before, a local run did not tell the tests where to write and reported that no shots were returned.
 - A local suite run stopped by a signal, or stopped by the ticket loop because its ticket moved on, now gets an end record saying so; before, its start record was left open.
+- A delegated suite run's record now also says how long sending the tree to the runner and reading the result back took, and the reply shows them when they are long; before, only queue, setup and run time were measured.
 
 ## 5.235.0 — 2026-12-06
 

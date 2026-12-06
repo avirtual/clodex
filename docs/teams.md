@@ -1359,6 +1359,20 @@ load`. A row without `load` keeps the bare
 -o json` on the source node carries `picks`: the latest ledger row of each of
 the last 20 jobs that has a pick or a named start row's `files`, which every later row of that job shows too (with `filesCut` when set).
 
+A delegated run's end row carries five durations, each `null` when the run did
+not get that far: the runner's `queueMs` (job created to started, so it includes
+the time spent waiting for the pack), `setupMs` and `runMs`, and the submitter's
+`uploadMs` (first pack chunk sent to commit acknowledged, resumed chunks
+included; `null` when the runner already held the objects and no pack was sent)
+and `fetchMs` (job seen done to both output streams read). It also carries
+`packWaitMs`, the runner's job view field for created to committed, which covers
+the pack build too and is the part of `queueMs` that was not queueing; `null`
+from a runner that does not report it. No `otherMs` is recorded: `queueMs`
+overlaps the upload, so the durations do not sum to the wall time. When
+`uploadMs` or `fetchMs` is over 60 s, the same threshold as the wait note, the
+reply note adds `(sending the tree took <t>; reading the result took <t>)`
+naming only the long ones.
+
 Reading it: bare `[agent:team runner]` also shows the gate mode and, for the
 runner's current environment key (`envKey`, from its info route), how many
 comparisons ran, how many agreed on the outcome and how many had the same counts

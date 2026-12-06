@@ -256,7 +256,7 @@ function createSuiteClient({
       id: opts.runId || randomUUID(), peer, box: box === true || boxDefOf(box) != null, boxDef: boxDefOf(box), wire: opts.wire === 'pull' ? 'pull' : 'push', where: opts.name || peer, route: opts.route || null, override: opts.override || null,
       tree: typeof tree === 'string' && tree ? path.resolve(tree) : null, kind, scope, named: Number.isInteger(opts.named) && opts.named > 0 ? opts.named : null, team, ticket, seat,
       namedFiles: Number.isInteger(opts.named) && opts.named > 0 ? ledgerFiles(files) : null,
-      jobId: null, attempt: 0, treeHash: null, sha: null, dirty: null, queuedAt: null, startedAt: null, env: null, started: false,
+      jobId: null, attempt: 0, treeHash: null, sha: null, dirty: null, queuedAt: null, startedAt: null, env: null, started: false, uploadMs: null, fetchMs: null,
       t0: now(), budgetMs, queueBudgetMs, runBudgetMs, buildBudgetMs, buildSince: null, timeoutMs, onSubmitted, onDetach, onState,
       shouldStop: () => ctx.stopWhy != null || shouldStop(), stopWhy: null,
       signal: opts.signal && typeof opts.signal.addEventListener === 'function' ? opts.signal : null,
@@ -441,6 +441,8 @@ function createSuiteClient({
     ctx.jobId = jobId;
     ctx.withdrawn = false;
     ctx.attempt = attempt;
+    ctx.uploadMs = null;
+    ctx.fetchMs = null;
     try { onJob({ jobId, attempt }); } catch {}
     const jobPath = `/api/suite/jobs/${encodeURIComponent(jobId)}`;
     const info = await ask(ctx, (c) => c.suiteAsk('GET', '/api/suite/info'), progress, ctx.failFast ? 1 : Infinity, Infinity, true);
@@ -520,6 +522,7 @@ function createSuiteClient({
     const chunkMax = limits.chunkMax || 4 * 1024 * 1024;
     const buf = Buffer.alloc(Math.min(chunkMax, Math.max(pack.bytes, 1)));
     const fd = fs.openSync(pack.file, 'r');
+    const sentAt = now();
     try {
       let offset = 0;
       let resumes = 0;
@@ -547,9 +550,12 @@ function createSuiteClient({
     const done = await ask(ctx, (c) => c.suiteAsk('POST', `${jobPath}/commit`, { bytes, sha256 }, COMMIT_TIMEOUT_MS), progress, Infinity, ctx.lostAfterMs);
     if (done.lost) return { lost: true };
     if (done.unreachable) return { unknown: 'runner unreachable' };
-    if (done.body && done.body.ok) return null;
+    const acked = (done.body && done.body.ok) || (done.status === 409 && done.body && !done.body.incomplete && done.body.state && done.body.state !== 'awaiting-pack');
+    if (acked) {
+      ctx.uploadMs = now() - sentAt;
+      return null;
+    }
     if (done.status === 409 && done.body && done.body.incomplete) return { retry: 'incomplete' };
-    if (done.status === 409 && done.body && done.body.state && done.body.state !== 'awaiting-pack') return null;
     if (done.status === 404) return { retry: 'runner-restart' };
     return { retry: 'upload' };
   }
@@ -690,9 +696,11 @@ function createSuiteClient({
       if (job.state !== 'done') continue;
       if (job.reason === 'runner-restart') return { retry: 'runner-restart', job };
       if (job.queueMs != null) markStarted(ctx, job);
-      const readBy = now() + OUTPUT_READ_MS;
+      const readAt = now();
+      const readBy = readAt + OUTPUT_READ_MS;
       const stdout = await readOutput(ctx, jobId, 'stdout', progress, readBy);
       const stderr = stdout === RESTARTED || stdout == null ? stdout : await readOutput(ctx, jobId, 'stderr', progress, readBy);
+      ctx.fetchMs = now() - readAt;
       if (stdout === RESTARTED || stderr === RESTARTED) {
         if (reasks >= MAX_REASKS) return { retry: 'runner-restart', job };
         reasks += 1;
@@ -786,6 +794,7 @@ function createSuiteClient({
       ...(unread && !unknown ? { output: 'unavailable' } : {}),
       endedAt: iso(endedAt), durationMs: ctx.startedAt != null ? endedAt - ctx.startedAt : null,
       queueMs: job ? job.queueMs : null, setupMs: job ? job.setupMs : null, runMs: job ? job.runMs : null,
+      uploadMs: ctx.uploadMs, fetchMs: ctx.fetchMs, packWaitMs: job && Number.isInteger(job.packWaitMs) ? job.packWaitMs : null,
       env: ctx.env,
       ...(ctx.exclusive && job ? { exclusive: EXCLUSIVE_ANSWERS.includes(job.exclusive) ? job.exclusive : 'unsupported' } : {}),
       ...(ctx.pick ? { pick: ctx.pick } : {}),
@@ -1388,8 +1397,20 @@ function waitNote(record) {
     parts.push(why ? `${stateClause(c)}: ${why}` : stateClause(c));
   }
   if (lower.length > WAIT_EXPLAIN_MAX) parts.push(`+${lower.length - WAIT_EXPLAIN_MAX} more`);
-  const ago = waited < 120000 ? `${Math.round(waited / 1000)}s` : `${Math.round(waited / 60000)}m`;
-  return `(waited ${ago} on ${record.where}${parts.map((p) => `; ${p}`).join('')})`;
+  return `(waited ${spanText(waited)} on ${record.where}${parts.map((p) => `; ${p}`).join('')})`;
+}
+
+function spanText(ms) {
+  return ms < 120000 ? `${Math.round(ms / 1000)}s` : `${Math.round(ms / 60000)}m`;
+}
+
+function transferNote(record) {
+  const long = (ms) => Number.isInteger(ms) && ms > WAIT_NOTE_MS;
+  const parts = [
+    record && long(record.uploadMs) ? `sending the tree took ${spanText(record.uploadMs)}` : null,
+    record && long(record.fetchMs) ? `reading the result took ${spanText(record.fetchMs)}` : null,
+  ].filter(Boolean);
+  return parts.length ? `(${parts.join('; ')})` : null;
 }
 
 function ledgerTail(file, { fsImpl = fs, maxBytes = 512 * 1024 } = {}) {
@@ -1683,7 +1704,7 @@ function createChannelHost({
       try { onHostHeld(); } catch (e) { log(`suite channel: the restart notice for ${seat} was not recorded: ${e.message}`); }
       return say({ run: 'held', runner: inflight.name, why: out.unknown });
     }
-    const pooled = [poolNote(picked && picked.pick), waitNote(out.record)].filter(Boolean).join(' ') || null;
+    const pooled = [poolNote(picked && picked.pick), waitNote(out.record), transferNote(out.record)].filter(Boolean).join(' ') || null;
     if (out.unknown || !out.res) return say({ run: 'remote', runner: inflight.name, unknown: out.unknown || 'no result', ...(pooled ? { note: pooled } : {}) });
     const r = out.res;
     const note = await treeNote(tree, r.treeHash);
@@ -1728,4 +1749,4 @@ function createChannelHost({
   };
 }
 
-module.exports = { createSuiteClient, createChannelHost, OUTPUT_UNREAD_NOTICE, OUTPUT_READ_MS, route, jobEnvRefusal, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, ENV_DROPPED_MAX, ENV_DROPPED_NAME_MAX, PHASE_ENV_KEYS, lastTotals, recordedTotals, localHalf, failingNames, failingKey, agreement, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, runnerLoad, pickRecord, consideredOf, waitNote, ledgerPicks, ledgerFiles, LEDGER_FILES_MAX, LEDGER_PATH_MAX, CONSIDERED_MAX, pickLine, poolNote, aloneNote, HAND_QUEUE_MS, HAND_RUN_MS, handSlackMs, handExecSlackMs, HUNG_RE, BUILD_BUDGET_MS, LOST_AFTER_MS, RECOVER_IDS_MAX };
+module.exports = { createSuiteClient, createChannelHost, OUTPUT_UNREAD_NOTICE, OUTPUT_READ_MS, route, jobEnvRefusal, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, ENV_DROPPED_MAX, ENV_DROPPED_NAME_MAX, PHASE_ENV_KEYS, lastTotals, recordedTotals, localHalf, failingNames, failingKey, agreement, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, runnerLoad, pickRecord, consideredOf, waitNote, transferNote, ledgerPicks, ledgerFiles, LEDGER_FILES_MAX, LEDGER_PATH_MAX, CONSIDERED_MAX, pickLine, poolNote, aloneNote, HAND_QUEUE_MS, HAND_RUN_MS, handSlackMs, handExecSlackMs, HUNG_RE, BUILD_BUDGET_MS, LOST_AFTER_MS, RECOVER_IDS_MAX };

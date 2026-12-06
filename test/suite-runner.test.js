@@ -2863,7 +2863,7 @@ test('t2539: a job without shots gets no shots env, no group kill and the same p
   const f = await fixture(t);
   await f.upload(f.body('plain', 'hand', { files: ['test/a.test.js'] }));
   const done = await waitState(f.runner, 'plain', 'done');
-  assert.deepStrictEqual(Object.keys(done), ['id', 'attempt', 'state', 'position', 'reason', 'exit', 'treeHash', 'queueMs', 'setupMs', 'runMs', 'env', 'out', 'record']);
+  assert.deepStrictEqual(Object.keys(done), ['id', 'attempt', 'state', 'position', 'reason', 'exit', 'treeHash', 'queueMs', 'setupMs', 'runMs', 'packWaitMs', 'env', 'out', 'record']);
   assert.strictEqual('CLODEX_SUITE_SHOTS' in f.calls[0].opts.env, false);
   assert.deepStrictEqual(f.kills, []);
   assert.deepStrictEqual(await f.runner.shot('plain', { i: 0 }), { ok: false, status: 400, error: 'job asked for no shots' });
@@ -2879,4 +2879,21 @@ test('t2539: a box shots job sees /job/shots, and is collected from the job dir 
   const done = await waitState(f.runner, 'bx', 'done');
   assert.deepStrictEqual(done.shots, { state: 'ready', files: [{ name: 'b.png', bytes: 12, sha256: sha256(png(12)) }], dropped: [] });
   assert.deepStrictEqual(fb.calls.filter((c) => c[0] === 'spawn' || c[0] === 'kill'), [['spawn', 'bx', 'node', { ...BOX_FIXED_ENV, CLODEX_SUITE_SHOTS: '/job/shots' }]]);
+});
+
+test('t2602: the job view carries how long the job sat in awaiting-pack, null until the commit', async (t) => {
+  let clock = 1000;
+  const f = await fixture(t, { now: () => clock, onSpawn: (c) => c.child.finish(0) });
+  const b = f.body('packwait', 'hand');
+  const r = await f.runner.submit(b);
+  assert.strictEqual(r.state, 'awaiting-pack');
+  assert.strictEqual((await f.runner.poll(['packwait'])).jobs[0].packWaitMs, null);
+  const pack = fs.readFileSync((await buildPack(f.snap, { have: r.have })).file);
+  clock = 4000;
+  assert.strictEqual((await f.runner.putPack('packwait', 0, pack)).ok, true);
+  clock = 5500;
+  assert.strictEqual((await f.runner.commit('packwait', { bytes: pack.length, sha256: sha256(pack) })).ok, true);
+  clock = 9000;
+  const done = await waitState(f.runner, 'packwait', 'done');
+  assert.strictEqual(done.packWaitMs, 4500);
 });
