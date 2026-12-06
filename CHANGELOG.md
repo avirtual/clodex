@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.240.0 — 2026-12-06
+
 - `[agent:team runner arch:arm64|amd64|any]`: a team can require the architecture its test box runs on; a runner of another or unknown architecture is never picked, and with none available the run is undecided instead of running on the wrong one. Default any. The requirement travels with each job, and a runner of another architecture refuses it. A result stamped with another architecture is undecided, never a red, and the home suite decides for such a team only when the home machine matches.
 
 ## 5.239.0 — 2026-12-06
