@@ -4592,37 +4592,158 @@ test('trunk @head: a ticket that recorded feat-1 refuses on-master, naming feat-
   assert.strictEqual(git(repo.dir, ['rev-parse', 'feat-2']), repo.baseSha, 'nor did feat-2');
 });
 
+function addMergeTicket(f, repo, id, branch, over = {}) {
+  const all = f.tstore.load(f.team.root);
+  const { staging, ...first } = all[0];
+  const headSha = git(repo.dir, ['rev-parse', branch]);
+  all.push({ ...first, id, worktree: { path: pathReal.join(repo.dir, 'wt2'), branch, baseSha: repo.baseSha }, rounds: [1, 2, 3].map((round) => ({ round, headSha })), ...over });
+  f.tstore.save(f.team.root, all);
+}
+
+function runnerFollowsSite(f, repo) {
+  const sites = [];
+  const orig = f.m._runTicketSuite.bind(f.m);
+  f.m._runTicketSuite = (team, ticket, runIn, opts) => {
+    sites.push(runIn);
+    if (runIn && runIn !== team.root) {
+      fsReal.mkdirSync(pathReal.join(runIn, 'scripts'), { recursive: true });
+      fsReal.copyFileSync(pathReal.join(repo.dir, 'scripts', 'run-tests.js'), pathReal.join(runIn, 'scripts', 'run-tests.js'));
+    }
+    return orig(team, ticket, runIn, opts);
+  };
+  return sites;
+}
+
+const rootHeadFile = (repo) => fsReal.readFileSync(pathReal.join(repo.dir, '.git', 'HEAD'), 'utf8');
+const worktreeCount = (repo) => git(repo.dir, ['worktree', 'list', '--porcelain']).split('\n').filter((l) => l.startsWith('worktree ')).length;
+const subjects = (repo, ref) => git(repo.dir, ['log', '--format=%s', ref]).split('\n');
+
 test('staging: a ticket stamped for stage-1 merges into stage-1, master does not move, and the MERGED notice names stage-1', async () => {
   const repo = mkRepo();
   git(repo.dir, ['checkout', '-q', '-b', 'stage-1']);
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const f = mkMerge({ repo, ticketOver: { staging: 'stage-1' } });
   f.team.trunk = 'master';
+  f.team.worktrees = 'in-root';
 
   await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
 
   assert.deepStrictEqual(f.esc().map((e) => e.body.split('\n')[0]), [], 'no escalation');
   assert.strictEqual(git(repo.dir, ['rev-list', '--parents', '-n', '1', 'stage-1']).split(/\s+/).length, 3, 'a merge commit on stage-1');
+  assert.strictEqual(worktreeCount(repo), 1, 'the root on stage-1 is the merge site: no worktree was added');
+  assert.strictEqual(fsReal.existsSync(pathReal.join(repo.dir, '.clodex-wt')), false);
   assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
   const notes = f.landed();
   assert.strictEqual(notes.length, 1);
   assert.match(notes[0].body, /^\[ticket t1 MERGED\] tl-1 → stage-1 as /);
 });
 
-test('staging: a stage-1 ticket refuses on-master while the root is on master, naming the staging branch', async () => {
+test('staging: with the root on master, a stage-1 ticket merges in the loop checkout and a trunk ticket in the root, each on its own branch', async () => {
+  const repo = mkRepo();
+  git(repo.dir, ['branch', 'stage-1']);
+  git(repo.dir, ['branch', 'tl-2']);
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  commitOnBranch(repo.dir, 'tl-2', 'trunk.txt', 'trunk work\n');
+  const f = mkMerge({ repo, ticketOver: { staging: 'stage-1' } });
+  f.team.trunk = 'master';
+  f.team.worktrees = 'in-root';
+  addMergeTicket(f, repo, 't2', 'tl-2');
+  const sites = runnerFollowsSite(f, repo);
+  const stagingTree = pathReal.join(repo.dir, '.clodex-wt', 'staging-stage-1');
+
+  await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
+
+  assert.deepStrictEqual(f.esc().map((e) => e.body.split('\n')[0]), [], 'no escalation');
+  assert.deepStrictEqual(subjects(repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
+  assert.strictEqual(git(repo.dir, ['rev-parse', '--abbrev-ref', 'HEAD']), 'master', 'the root is still on master');
+  assert.strictEqual(rootHeadFile(repo), 'ref: refs/heads/master\n', 'the root HEAD file is untouched');
+  assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
+  assert.strictEqual(git(stagingTree, ['rev-parse', '--abbrev-ref', 'HEAD']), 'stage-1');
+  assert.strictEqual(git(stagingTree, ['rev-parse', 'HEAD']), git(repo.dir, ['rev-parse', 'stage-1']));
+  assert.deepStrictEqual(git(repo.dir, ['status', '--porcelain']), '', 'the root checkout stays clean');
+
+  await f.m._autoMergeTicket(f.team, 't2', LANDED, ACCEPT);
+
+  assert.deepStrictEqual(f.esc().map((e) => e.body.split('\n')[0]), [], 'no escalation');
+  assert.deepStrictEqual(subjects(repo, 'master'), ['Merge t2: make the widget reentrant — tasks/merge-fixture', 'work on trunk.txt', 'base']);
+  assert.deepStrictEqual(subjects(repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base'], 'the trunk merge left stage-1 alone');
+  assert.deepStrictEqual(sites, [stagingTree, repo.dir], 'each post-merge suite ran where its merge happened');
+  assert.deepStrictEqual(f.landed().map((n) => n.body.split(' as ')[0]), ['[ticket t1 MERGED] tl-1 → stage-1', '[ticket t2 MERGED] tl-2 → master']);
+});
+
+test('staging: a second stage-1 merge reuses the loop checkout, adding the worktree once', async () => {
+  const repo = mkRepo();
+  git(repo.dir, ['branch', 'stage-1']);
+  git(repo.dir, ['branch', 'tl-2']);
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  commitOnBranch(repo.dir, 'tl-2', 'more.txt', 'more work\n');
+  const real = require('../git-worktree');
+  const adds = [];
+  const f = mkMerge({ repo, ticketOver: { staging: 'stage-1' }, gitOver: { addBranchWorktree: (...a) => { adds.push(a); return real.addBranchWorktree(...a); } } });
+  f.team.trunk = 'master';
+  f.team.worktrees = 'in-root';
+  addMergeTicket(f, repo, 't2', 'tl-2', { staging: 'stage-1' });
+  runnerFollowsSite(f, repo);
+  const stagingTree = pathReal.join(repo.dir, '.clodex-wt', 'staging-stage-1');
+
+  await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
+  await f.m._autoMergeTicket(f.team, 't2', LANDED, ACCEPT);
+
+  assert.deepStrictEqual(f.esc().map((e) => e.body.split('\n')[0]), [], 'no escalation');
+  assert.deepStrictEqual(adds, [[repo.dir, stagingTree, 'stage-1']], 'one worktree add');
+  assert.strictEqual(worktreeCount(repo), 2, 'the root and one staging checkout');
+  assert.deepStrictEqual(subjects(repo, 'stage-1').filter((s) => s.startsWith('Merge ')), ['Merge t2: make the widget reentrant — tasks/merge-fixture', 'Merge t1: make the widget reentrant — tasks/merge-fixture']);
+  assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
+});
+
+test('staging: with stage-1 checked out in a foreign worktree, the merge escalates on-master with git\'s refusal and stage-1 stays put', async () => {
   const repo = mkRepo();
   git(repo.dir, ['branch', 'stage-1']);
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const foreign = pathReal.join(mkTmpRoot('clodex-merge-foreign-'), 'fw');
+  git(repo.dir, ['worktree', 'add', '-q', foreign, 'stage-1']);
   const f = mkMerge({ repo, ticketOver: { staging: 'stage-1' } });
   f.team.trunk = 'master';
+  f.team.worktrees = 'in-root';
+  const stagingTree = pathReal.join(repo.dir, '.clodex-wt', 'staging-stage-1');
+  let refusal = null;
+  try { execFileSync('git', ['-C', repo.dir, 'worktree', 'add', stagingTree, 'stage-1'], { encoding: 'utf8', stdio: 'pipe' }); } catch (e) { refusal = String(e.stderr).trim(); }
+  assert.ok(refusal, 'ENTER: git really refuses a second checkout of stage-1');
 
   await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
 
   const esc = f.esc();
   assert.strictEqual(esc.length, 1);
-  assert.match(esc[0].body, /on "master", not the staging branch stage-1 this ticket was filed for — merging here/);
+  assert.deepStrictEqual(esc[0].body.split('\n').slice(0, 4), [
+    '[ticket t1 ESCALATED] the loop stopped at: merge: on-master',
+    '',
+    `EVIDENCE: the checkout of the staging branch stage-1 at ${stagingTree} could not be prepared: ${refusal}`,
+    'ALREADY TRIED: nothing was merged; tl-1 still waits to land on stage-1',
+  ]);
   assert.strictEqual(git(repo.dir, ['rev-parse', 'stage-1']), repo.baseSha, 'stage-1 did not move');
   assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
+  assert.strictEqual(fsReal.existsSync(stagingTree), false, 'no staging checkout was left behind');
+});
+
+test('staging: a red post-merge suite reverts in the stage-1 checkout and leaves master and the root alone', async () => {
+  const repo = mkRepo();
+  git(repo.dir, ['branch', 'stage-1']);
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkMerge({ repo, ticketOver: { staging: 'stage-1' }, suite: 'red' });
+  f.team.trunk = 'master';
+  f.team.worktrees = 'in-root';
+  const sites = runnerFollowsSite(f, repo);
+  const stagingTree = pathReal.join(repo.dir, '.clodex-wt', 'staging-stage-1');
+
+  await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
+
+  assert.deepStrictEqual(f.esc().map((e) => e.body.split('\n')[0]), ['[ticket t1 ESCALATED] the loop stopped at: merge: suite']);
+  assert.deepStrictEqual(subjects(repo, 'stage-1'), ['Revert "Merge t1: make the widget reentrant — tasks/merge-fixture"', 'Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
+  assert.strictEqual(git(stagingTree, ['rev-parse', 'HEAD']), git(repo.dir, ['rev-parse', 'stage-1']), 'the revert ran in the staging checkout');
+  assert.match(f.esc()[0].body, new RegExp(`ran the suite in ${stagingTree.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, then REVERTED`));
+  assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
+  assert.strictEqual(rootHeadFile(repo), 'ref: refs/heads/master\n', 'the root HEAD file is untouched');
+  assert.deepStrictEqual(sites, [stagingTree]);
 });
 
 test('trunk @head: a ticket with no recorded base branch refuses, naming the cause', async () => {

@@ -184,7 +184,7 @@ test('[agent:team staging]: bare, set, and each refusal with its literal message
   assert.strictEqual(f.team.staging, undefined, 'no refusal wrote anything');
   assert.deepStrictEqual(await f.teamVerb('[agent:team staging stage-1]'), ['[agent:team] staging of team set to "stage-1" — [agent:task add <role> staging] now cuts a ticket from it and merges it back there']);
   assert.strictEqual(f.team.staging, 'stage-1');
-  assert.deepStrictEqual(await f.teamVerb('[agent:team staging]'), ['[agent:team] staging of team is "stage-1" — [agent:task add <role> staging] cuts a ticket from it and merges it back there']);
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging]'), [`[agent:team] staging of team is "stage-1" — [agent:task add <role> staging] cuts a ticket from it and merges it back there; staging merges happen in a checkout created at the first staging merge (${path.join(path.dirname(f.root), 'repo-staging-stage-1')})`]);
   assert.deepStrictEqual(await f.teamVerb('[agent:team trunk stage-1]'), ['[agent:team] error: "stage-1" is the staging branch of team — the trunk cannot be the staging branch; clear it with [agent:team staging off] first']);
   assert.strictEqual(f.team.trunk, null, 'the refused trunk was not written');
   assert.deepStrictEqual(await f.teamVerb('[agent:team trunk @head]'), ['[agent:team] error: team has the staging branch "stage-1" — an @head trunk cannot sit beside a staging branch; clear it with [agent:team staging off] first']);
@@ -210,6 +210,38 @@ test('[agent:team staging off] is refused while an open ticket is stamped for st
   f.tstore.save(f.root, rows);
   assert.deepStrictEqual(await f.teamVerb('[agent:team staging off]'), ['[agent:team] staging of team cleared']);
   assert.strictEqual(f.team.staging, undefined);
+});
+
+test('[agent:team staging] names where staging merges happen; off and a change remove a clean loop checkout and keep a dirty one, naming it', async () => {
+  const f = mkFixture({ staging: 'stage-1' });
+  const tree = path.join(path.dirname(f.root), 'repo-staging-stage-1');
+  const bare = '[agent:team] staging of team is "stage-1" — [agent:task add <role> staging] cuts a ticket from it and merges it back there; staging merges happen ';
+  const set = (b) => `[agent:team] staging of team set to "${b}" — [agent:task add <role> staging] now cuts a ticket from it and merges it back there`;
+
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging]'), [`${bare}in a checkout created at the first staging merge (${tree})`]);
+  assert.deepStrictEqual(await f.m._stagingMergeDir(f.team, 'stage-1'), { ok: true, where: 'worktree', dir: tree, created: true });
+  assert.strictEqual(g(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'stage-1');
+  assert.strictEqual(g(tree, 'rev-parse', 'HEAD'), STAGE_SHA, 'the existing branch was checked out, not reset');
+  assert.deepStrictEqual(await f.m._stagingMergeDir(f.team, 'stage-1'), { ok: true, where: 'worktree', dir: tree, created: false });
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging]'), [`${bare}in the loop's checkout ${tree}`]);
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging off]'), [`[agent:team] staging of team cleared; removed the loop's checkout of stage-1 at ${tree}`]);
+  assert.strictEqual(fs.existsSync(tree), false);
+
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging stage-1]'), [set('stage-1')]);
+  await f.m._stagingMergeDir(f.team, 'stage-1');
+  fs.writeFileSync(path.join(tree, 'scratch.txt'), 'x\n');
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging off]'), [`[agent:team] staging of team cleared; kept the loop's checkout of stage-1 at ${tree} (it has uncommitted changes)`]);
+  assert.strictEqual(fs.readFileSync(path.join(tree, 'scratch.txt'), 'utf8'), 'x\n', 'the dirty checkout was left as it was');
+
+  fs.rmSync(path.join(tree, 'scratch.txt'));
+  g(f.root, 'branch', 'stage-2');
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging stage-1]'), [set('stage-1')]);
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging stage-2]'), [`${set('stage-2')}; removed the loop's checkout of stage-1 at ${tree}`]);
+  assert.strictEqual(fs.existsSync(tree), false);
+
+  g(f.root, 'checkout', '-q', 'stage-2');
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging]'), [`[agent:team] staging of team is "stage-2" — [agent:task add <role> staging] cuts a ticket from it and merges it back there; staging merges happen in the root checkout ${f.root}`]);
+  assert.deepStrictEqual(await f.m._stagingMergeDir(f.team, 'stage-2'), { ok: true, where: 'root', dir: f.root, created: false });
 });
 
 test('task add staging is refused without a staging branch and on a done: report team', () => {
