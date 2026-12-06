@@ -292,7 +292,7 @@ const HOLD_RECOVERY = {
   // re-commit against a failure its branch never caused.
   infra: (id) => `This is not something the branch can fix — the check could not RUN. `
     + `Once the cause is cleared, ${ticketCloseVerb(id)} <your report> re-runs the checks from here.`,
-  box: (id) => `No box result decided this verify, and fallback:hold kept the home suite from running. `
+  box: (id, why) => `No box result decided this verify, and ${why ? `${why}, so the home suite could not decide` : 'fallback:hold kept the home suite from running'}. `
     + `Once the runner can decide, [agent:task verify ${id}] tries the box again.`,
 };
 const BOX_HOLD_NEXT = {
@@ -342,7 +342,7 @@ function boxRetryState(t, now) {
   return { ...base, kind: 'due', reason: (r.notAdmitted && r.notAdmitted.reason) || null };
 }
 const HOME_BYPASS_REASON_MAX = 500;
-const holdRecoveryText = (cls, id) => (HOLD_RECOVERY[cls] || HOLD_RECOVERY.hand)(id);
+const holdRecoveryText = (cls, id, why) => (HOLD_RECOVERY[cls] || HOLD_RECOVERY.hand)(id, why);
 // Not shared with `_notifyHandOfHold` (second person, and the person is the message) or `_notifyMergeLanded`,
 // whose closing accept intent is inert only because prose precedes it on its line; ticket-auto-merge.test.js pins it.
 const NOTHING_TORN_DOWN = 'Nothing was torn down — the worktree, the branch and the seat are exactly as they were.';
@@ -6685,7 +6685,7 @@ function createTicketMethods(deps, shared) {
       if (!isLead) {
         const tag = `[ticket ${ticket.id} ${reentry ? 're-verifying' : 'done'}]`;
         const r = this._gatedDeliver(lead, session.name, `${tag} ${report}`, false, tag);
-        const kept = reentry ? `ticket stays held at "${heldAt}" (${holdRecoveryText(ticket.verifyHold && ticket.verifyHold.recovery, ticket.id).trim()})` : 'ticket kept open';
+        const kept = reentry ? `ticket stays held at "${heldAt}" (${holdRecoveryText(ticket.verifyHold && ticket.verifyHold.recovery, ticket.id, ticket.verifyHold && ticket.verifyHold.holdWhy).trim()})` : 'ticket kept open';
         // Spilled like every other rejecting return, and more needed here: this one tells the sender to wait on an unreachable lead, an interval that can outlive its context.
         if (r && r.error) { reply(`error: ${r.error} — report NOT delivered, ${kept}; re-fire [agent:task done ${ticket.id}] once ${lead} is reachable${this._spillRejectedPayload(session, 'task done', report)}`); return; }
       }
@@ -6993,7 +6993,7 @@ function createTicketMethods(deps, shared) {
           this._stampVerifyPhase(team, ticketId, null);
           this._stampVerifyHold(team, ticketId, {
             step: BOX_HOLD_STEP, at: Date.now(), evidence: `${suite.fallback}: ${suite.fallbackWhy || 'no reason given'}`,
-            recovery: 'box', code: suite.fallbackCode || null, class: suite.fallbackClass || null,
+            recovery: 'box', code: suite.fallbackCode || null, class: suite.fallbackClass || null, ...(suite.holdWhy ? { holdWhy: suite.holdWhy } : {}),
           });
           retryKept = true;
           const retry = this._boxRetryAfterHold(team, ticketId, suite);
@@ -8419,6 +8419,7 @@ function createTicketMethods(deps, shared) {
       const file = this._suiteLedgerFile();
       if (!file) return false;
       try {
+        let started = false;
         for (const f of [`${file}.1`, file]) {
           let text = '';
           try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
@@ -8427,8 +8428,10 @@ function createTicketMethods(deps, shared) {
             let rec = null;
             try { rec = JSON.parse(line); } catch { continue; }
             if (rec && rec.id === runId && rec.phase === 'end') return false;
+            if (rec && rec.id === runId && rec.phase === 'start') started = true;
           }
         }
+        if (!started) return false;
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.appendFileSync(file, `${JSON.stringify({
           id: runId, phase: 'end', outcome: 'killed', reason: `the ticket loop stopped an abandoned run: ${why || 'no reason given'}`,
@@ -9212,7 +9215,7 @@ function createTicketMethods(deps, shared) {
         // and the only route for a `spec` one.
         const route = ticket.state === 'done'
           ? (ticket.verifyHold && ticket.verifyHold.recovery !== 'spec'
-            ? ` — it is held at "${ticket.verifyHold.step}"; ${holdRecoveryText(ticket.verifyHold.recovery, intent.id)}`
+            ? ` — it is held at "${ticket.verifyHold.step}"; ${holdRecoveryText(ticket.verifyHold.recovery, intent.id, ticket.verifyHold.holdWhy)}`
             : ` — reject it first ([agent:task reject ${intent.id}]), then respec`)
           : '';
         reply(`error: respec replaces the spec of an OPEN ticket; ${intent.id} is ${ticket.state}${route}${this._spillRejectedPayload(session, 'task respec', spec)}`);
@@ -10483,7 +10486,7 @@ function createTicketMethods(deps, shared) {
             body = `${head}automatic box retry ${rs.n}/${BOX_RETRY_MAX} is due but not admitted: ${rs.reason || 'the runner has not been checked yet'} — held ${humanizeAge(now - last)}. `
               + `It keeps trying until ${until}, then stops and tells you.`
               + `\n\nEVIDENCE: ${t.verifyHold.evidence}`
-              + `\n\nRECOVERY: ${holdRecoveryText(t.verifyHold.recovery, tid)}`;
+              + `\n\nRECOVERY: ${holdRecoveryText(t.verifyHold.recovery, tid, t.verifyHold.holdWhy)}`;
           } else if (rs && rs.kind === 'queued') {
             body = `${head}automatic box retry ${rs.n}/${BOX_RETRY_MAX} is queued on ${rs.runner} for ${humanizeAge(now - rs.since)}, waiting its turn behind jobs already there; `
               + `if it has not started by ${new Date(Number.isFinite(rs.cancelAt) ? rs.cancelAt : rs.deadline).toISOString()} it is cancelled, which ends the automatic retries.`;
@@ -10495,7 +10498,7 @@ function createTicketMethods(deps, shared) {
             body = `${head}the loop ESCALATED at "${t.verifyHold.step}" and is waiting for someone to act — ${humanizeAge(now - last)} ago, and nothing has moved since.`
               + `\n\nEVIDENCE: ${t.verifyHold.evidence}`
               + `\n\nThis is NOT a stalled step — the tree, the branch and the seat are as they were.`
-              + `\n\nRECOVERY: ${holdRecoveryText(t.verifyHold.recovery, tid)}`;
+              + `\n\nRECOVERY: ${holdRecoveryText(t.verifyHold.recovery, tid, t.verifyHold.holdWhy)}`;
           } else {
             body = `${head}the ticket loop is stuck at "${t.loopStep}" — no progress for ${humanizeAge(now - last)} (the hand already reported; nothing was torn down)`
               + formatReviewSeatClause({
