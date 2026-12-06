@@ -851,6 +851,8 @@ test('a .gitattributes line marking .js binary does not hide the .js change', as
     'app.cfg': 'secret=1\n',
   });
   const gw = require('../git-worktree');
+  git(repo.dir, ['checkout', '-q', 'tl-1']);
+  assert.ok(fsReal.existsSync(pathReal.join(repo.dir, '.gitattributes')), 'ENTER: the branch attributes are the ones git reads');
   const r = await gw.diffText(repo.dir, repo.baseSha, 'tl-1');
 
   assert.strictEqual(r.ok, true, `ENTER: the diff ran (${r.error})`);
