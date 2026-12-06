@@ -57,7 +57,7 @@ function realManager(persistence) {
     // Silent, but WIRED: purgeWorkspace logs what it dropped, and production
     // always passes a logger — an undefined seam here would fail the test for a
     // reason that has nothing to do with the workspace.
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     getUiSettings: () => ({ get: () => ({}) }),
     getPersistence: () => persistence,
     notifyOS: () => {},

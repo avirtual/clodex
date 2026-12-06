@@ -167,7 +167,7 @@ function mkMuse({ proxyBase = PROXY, probeAnswer = { capabilities: { muse: true 
     clearTimeout(s._bootSettleTimer);
     clearTimeout(s._bootNudgeTimer);
     m.sessions.delete(name);
-    if (mockedT) mockedT.mock.timers.tick(m._museLinkPollMs);
+    if (mockedT) mockedT.mock.timers.tick(Math.max(1, m._museLinkPollMs));
     return s._museLinkDone;
   };
   const env = { XDG_CONFIG_HOME: source, XDG_DATA_HOME: dataHome };
@@ -451,6 +451,8 @@ test('m2 poller: stops when the seat leaves the session map before its id lands'
 });
 
 const setMtime = (p, ms) => { fsReal.utimesSync(p, ms / 1000, ms / 1000); return p; };
+const BIRTH_GAP_MS = 20;
+const spinPast = (ms) => { const cap = Date.now() + 200; while (Date.now() <= ms && Date.now() < cap); };
 const bornOrSkip = (t, p, ms) => {
   const born = setMtime(p, ms) && fsReal.statSync(p).birthtimeMs;
   if (Math.abs(born - ms) <= 1) return true;
@@ -466,10 +468,11 @@ test('t1095: fallback — no registry record ever lands; the deadline links the 
   try {
     const s = f.m.sessions.get('seat');
     const first = setMtime(writeTranscript(f.dataHome, SID), s.spawnedAt + 2000);
-    const second = setMtime(writeTranscript(f.dataHome, ROTATED), s.spawnedAt + 1000);
     const bornFirst = fsReal.statSync(first).birthtimeMs;
+    spinPast(bornFirst + BIRTH_GAP_MS);
+    const second = setMtime(writeTranscript(f.dataHome, ROTATED), s.spawnedAt + 1000);
     if (bornFirst === fsReal.statSync(second).birthtimeMs) {
-      t.skip(`no usable birth time on this filesystem: two files created back to back both report birthtimeMs ${bornFirst}`);
+      t.skip(`birthtimeMs stayed ${bornFirst} across a ${BIRTH_GAP_MS} ms gap between two creations: this filesystem's birth time is unusable`);
       return;
     }
     assert.ok(bornFirst < fsReal.statSync(second).birthtimeMs, 'ENTER: the first file written was born first');

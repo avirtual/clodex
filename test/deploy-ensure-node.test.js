@@ -111,7 +111,7 @@ test('ensure_node: no node on PATH → installs from the mirror, symlinks, ::log
     'the installed node is the one the mirror served');
 });
 
-test('ensure_node: node >= 20 already on PATH → returns without downloading anything', () => {
+test('ensure_node: node >= 20 already on PATH → returns without downloading anything', { skip: NO_XZ }, () => {
   const root = mkTmpRoot('ensure-node-present-');
   const mirror = mkMirror(root);
   const r = runEnsureNode(root, { mirror, nodeOnPath: '22' });
@@ -140,7 +140,7 @@ test('ensure_node: a re-run adopts the user-local node it installed and never to
     `a re-run emits no install marker at all; got: ${JSON.stringify(second.stdout)}`);
 });
 
-test('ensure_node: checksum mismatch → ::fail preflight node-checksum-mismatch, nothing linked', () => {
+test('ensure_node: checksum mismatch → ::fail preflight node-checksum-mismatch, nothing linked', { skip: NO_XZ }, () => {
   const root = mkTmpRoot('ensure-node-badsum-');
   const mirror = mkMirror(root, { corruptSum: true });
   const r = runEnsureNode(root, { mirror });
@@ -154,7 +154,7 @@ test('ensure_node: checksum mismatch → ::fail preflight node-checksum-mismatch
   assert.strictEqual(fs.existsSync(path.join(r.home, '.local', 'node')), false, '~/.local/node was not created');
 });
 
-test('ensure_node: an unsupported arch fails by name rather than guessing a tarball', () => {
+test('ensure_node: an unsupported arch fails by name rather than guessing a tarball', { skip: NO_XZ }, () => {
   const root = mkTmpRoot('ensure-node-arch-');
   const mirror = mkMirror(root);
   const bin = mkTmpDirIn(root, 'archbin-');
@@ -185,7 +185,7 @@ test('ensure_node: with no CLODEX_NODE_VERSION it picks the first v22.x out of i
     `the first v22.x entry was chosen; got: ${JSON.stringify(r.stdout)}`);
 });
 
-test('ensure_node: a mac with no node keeps the hard fail (never downloads a Linux tarball)', () => {
+test('ensure_node: a mac with no node keeps the hard fail (never downloads a Linux tarball)', { skip: NO_XZ }, () => {
   const root = mkTmpRoot('ensure-node-mac-');
   const mirror = mkMirror(root);
   const bin = mkTmpDirIn(root, 'macbin-');

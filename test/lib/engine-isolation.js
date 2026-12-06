@@ -15,7 +15,7 @@ Object.assign(process.env, ISOLATED_ENV);
 const engineModule = require('../../engine');
 
 function createEngine(opts) {
-  const engine = engineModule.createEngine(opts);
+  const engine = engineModule.createEngine(opts && opts.log ? { ...opts, log: { debug() {}, ...opts.log } } : opts);
   built.push(engine);
   return engine;
 }

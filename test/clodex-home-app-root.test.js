@@ -64,7 +64,7 @@ test('an injected REGISTRY_DIR outranks CLODEX_HOME for the in-app team layer', 
       const eng = createEngine({
         userDataPath: tmp,
         seams: { noSeed: true, registryDir: path.join(tmp, 'clodex-home') },
-        log: { info() {}, warn() {}, error() {}, debug() {} },
+        log: { info() {}, warn() {}, error() {} },
       });
       // listTeams is the front door's own reader, so this drives the real wiring
       // rather than re-deriving a path the product might not use.
