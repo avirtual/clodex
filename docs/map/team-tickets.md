@@ -431,6 +431,7 @@
 | `_writeTicketDiff` | writes the round's review diff into the confined task dir and stamps it on the round | task dir review diff, tickets.json rounds | _ticketDiffDest, _stampRoundFile | review-verdict-ticket.test.js ticket-loop-verify.test.js |
 | `_snapshotArtifacts` | a report ticket's artifact set: writes the report as REPORT-<id>-r<round>.md, hashes every non-loop file under the artifact dir, and with write stamps .artifact-r<round>.json and the row's artifact digest | task dir report and snapshot files, tickets.json artifact | _artifactDir, _artifactFiles, ensureDir | team-done-report.test.js |
 | `_landArtifactAccept` | a report ticket's ACCEPT: re-hashes the set and closes out branchless on an equal digest, else holds at verify: artifact | tickets.json via the close-out or the hold | _snapshotArtifacts, _closeOutBranchless, _holdArtifact | team-done-report.test.js |
+| `_reviewBase` | the review diff's base: the sole merge base with the merge target when the recorded base is its ancestor, else the recorded base | none | mergeBase, isMerged | ticket-loop-verify.test.js |
 | `_spawnTicketReview` | spawns the loop's reviewer as the lead through the team-review path with a built scope, turning refusals into escalations | none | buildReviewScope, _ticketTaskDirRender, _handleTeamReview, _escalateTicket | review-verdict-ticket.test.js ticket-loop-verify.test.js review-cost-durable.test.js |
 
 ### Invariants

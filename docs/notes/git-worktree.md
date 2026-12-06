@@ -26,6 +26,28 @@ size — the largest observed round-1 diff (96KB) roughly doubles.
 outlives the branch's position, where the ref name would later resolve somewhere
 else. Null on every failure arm, so a failed diff cannot be stamped.
 
+Binary is decided by content, as git's own check does (a NUL byte in the first 8000
+bytes, `FIRST_FEW_BYTES`), never by attributes: a branch's `.gitattributes` must not
+be able to drop a file out of the review text. Such files go to `omitted` and out
+of the text via `:(exclude,literal)` pathspecs; `--text` stays for the rest, so an
+attribute-marked text file still shows hunks. A file is omitted when its post-image
+(or, for a deletion, its pre-image) is binary and at least `BINARY_OMIT_BYTES` (256 KiB):
+a smaller one stays in the text, so one NUL byte cannot drop a source file out of it.
+
+The text diff streams through `gitToSink`; `maxBuffer` is only the cap on what one
+review diff may be (`DIFF_TEXT_CAP`, 256 MB, under V8's string limit). Over it the
+result is `ok:false` naming the size and the largest text files, never a partial diff.
+
+## parseRawDiffZ
+
+`--raw -z` puts a rename or copy's two paths in separate NUL fields; any other
+status has one.
+
+## gitToSink
+
+Spawned, not `execFile`, because `execFile`'s `maxBuffer` kills the child on
+overflow and the output arrives truncated at a hunk boundary.
+
 ## headLogSync
 
 `%h %s` on one line, so the subject may be empty (a commit with a blank subject)

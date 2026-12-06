@@ -20,6 +20,7 @@ blocks a release.
 - A delegated suite run's record now also says how long sending the tree to the runner and reading the result back took, and the reply shows them when they are long; before, only queue, setup and run time were measured.
 - A runner's status line now says why all its slots read as in use when fewer jobs are running, for example one job running alone.
 - A team's lead is told once when a runner in its pool has had no usable box for the team's box definition for a day, and the runner's status line says since when.
+- Ticket review: a branch with large binary files no longer fails verify with "maxBuffer length exceeded"; files of 256 KiB or more that are binary by content are listed to the reviewer (path, size, blob id) instead of dumped into the diff, and a branch that merged the trunk in is reviewed for its own changes only.
 
 ## 5.235.0 — 2026-12-06
 
