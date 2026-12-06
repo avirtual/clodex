@@ -39,6 +39,14 @@ writing looks freshly born and that membership test weakens to nothing.
 Each probe is ~26ms of SYNCHRONOUS work on the Electron main thread, so `PROBE_BACKOFF_MS` stops
 a never-resolving call paying that twice a second (5.2% -> 0.30% duty cycle over 5 minutes).
 
+## `BIRTH_SKEW_MS`
+
+Linux file times come from the coarse kernel clock and can trail `Date.now()` by one tick (1, 4
+or 10ms by HZ); in a Docker Desktop VM 12 of 2000 files were born before the preceding
+`Date.now()`, worst 0.44ms. A refused birthtime never changes, so without the slack the call
+stays unresolved for its whole window. 20ms is twice the coarsest tick and still far below the
+tens of seconds a stale file sits before a new call.
+
 ## `isGone`
 
 `fs.watch` can drop an unlink notification ENTIRELY, not merely deliver it late: with four
