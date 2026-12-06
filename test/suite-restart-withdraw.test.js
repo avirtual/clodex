@@ -44,10 +44,10 @@ function rig({ hold = { on: false }, posted = 'queued', polls = ['done'], onInfo
       }
       n += 1;
       if (onPoll) onPoll(n);
+      const id = decodeURIComponent(/ids=([^&]+)/.exec(p)[1]);
       const entry = polls[Math.min(n, polls.length) - 1];
       if (entry === 'BAD') return { status: 200, body: { ok: false, error: 'busy' } };
       return { status: 200, body: { ok: true, jobs: [jobOf(id, entry)] } };
-      return { status: 200, body: { ok: true, jobs: [jobOf(id, polls[Math.min(n, polls.length) - 1])] } };
     },
     suitePut: async (p, chunk, headers) => {
       calls.push(`PUT ${p}`);
