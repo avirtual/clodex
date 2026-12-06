@@ -25,6 +25,7 @@ const RECOVERED_REASON = 'recovered after a host restart';
 const IN_FLIGHT_REASON = 'host restarted while the job was in flight';
 const HOST_HELD_REASON = 'a restart is waiting on this host, so no new suite run starts here';
 const HOST_HELD_SKIP = 'host-hold';
+const NOT_STARTED_STATES = new Set(['awaiting-pack', 'queued', 'build']);
 const OUTPUT_READ_MS = LOST_AFTER_MS;
 const OUTPUT_UNREAD_NOTICE = "the runner's output could not be read; the verdict and counts are the runner's own record";
 const CLAIM_TTL_MS = 60000;
@@ -128,6 +129,10 @@ function createSuiteClient({
 
   function held() {
     try { return !!(hostHeld && hostHeld()); } catch { return false; }
+  }
+
+  function withheld(ctx) {
+    return ctx.kind !== 'post-merge' && !ctx.started && held();
   }
 
   function heldOut(what, extra = {}) {
@@ -299,6 +304,7 @@ function createSuiteClient({
           out = { unknown: e.refused ? 'runner refused the token' : `client error: ${e.message}`, thrown: true };
         }
         if (ctx.stopWhy) return conclude(ctx, { unknown: ctx.stopWhy });
+        if (out.held) return { ...conclude(ctx, { unknown: `runner ${ctx.where}: job not started; withdrawn: ${HOST_HELD_REASON}` }), hostHeld: true };
         const back = ctx.fallback && !ctx.submitted && out.unknown && !out.lost && !ctx.shouldStop() ? ctx.fallback : null;
         if ((out.move || back) && fenced()) return stopHeld(out.move ? `runner ${ctx.where}: job cancelled for a move` : `runner ${ctx.where}: ${out.unknown}`);
         if (out.move || back) {
@@ -378,6 +384,7 @@ function createSuiteClient({
     let since = null;
     for (let n = 1; ; n += 1) {
       if (stoppable && ctx.shouldStop()) return { status: 0, body: null, stopped: true };
+      if (stoppable && withheld(ctx)) return { status: 0, body: null, held: true };
       const sent = since == null && lostAfterMs !== Infinity ? now() : null;
       const r = await once(ctx.peer, fn, ctx.wire);
       if (ctx.wire === 'pull' && r.status === 503 && r.body == null) { try { ctx.onDetach(); } catch {} }
@@ -436,6 +443,7 @@ function createSuiteClient({
     const jobPath = `/api/suite/jobs/${encodeURIComponent(jobId)}`;
     const info = await ask(ctx, (c) => c.suiteAsk('GET', '/api/suite/info'), progress, ctx.failFast ? 1 : Infinity, Infinity, true);
     if (info.stopped) return { unknown: 'cancelled by the caller before submit' };
+    if (info.held) return { held: true };
     if (restarted(info)) return { retry: 'runner-restart' };
     if (info.unreachable || !info.body || !info.body.ok) return { unknown: `runner unreachable: ${info.error || (info.body && info.body.error) || `status ${info.status}`}` };
     const limits = info.body.limits || {};
@@ -465,7 +473,8 @@ function createSuiteClient({
     };
     ctx.queuedAt = now();
     if (ctx.shouldStop()) return { unknown: 'cancelled by the caller before submit' };
-    const sub = await ask(ctx, (c) => c.suiteAsk('POST', '/api/suite/jobs', body), progress, ctx.failFast ? 1 : Infinity);
+    if (withheld(ctx)) return { held: true };
+    const sub =await ask(ctx, (c) => c.suiteAsk('POST', '/api/suite/jobs', body), progress, ctx.failFast ? 1 : Infinity);
     if (sub.unreachable) return { unknown: 'runner unreachable' };
     if (restarted(sub)) return { retry: 'runner-restart' };
     if (sub.body && sub.body.code === 'runner-restarting') return { unknown: RESTARTING_REFUSAL };
@@ -495,6 +504,7 @@ function createSuiteClient({
   }
 
   async function upload(ctx, snap, jobPath, have, limits, progress) {
+    if (withheld(ctx)) return { held: true };
     const pack = await snapshot.buildPack(snap, { have, maxBytes: limits.packMaxBytes || Infinity });
     try {
       if (pack.over) return { unknown: `pack of ${pack.bytes} bytes exceeds the runner's ${limits.packMaxBytes} byte limit` };
@@ -512,6 +522,7 @@ function createSuiteClient({
       let offset = 0;
       let resumes = 0;
       while (offset < pack.bytes) {
+        if (withheld(ctx)) return { held: true };
         const n = fs.readSync(fd, buf, 0, Math.min(buf.length, pack.bytes - offset), offset);
         const chunk = Buffer.from(buf.subarray(0, n));
         const headers = { 'Content-Range': `bytes ${offset}-${offset + chunk.length - 1}/*` };
@@ -646,6 +657,15 @@ function createSuiteClient({
       const jobs = Array.isArray(r.body.jobs) ? r.body.jobs : [];
       for (const stale of jobs.filter((j) => j && j.id !== jobId)) await discard(ctx, stale, ctx.peer, ctx.wire, jobId);
       const job = jobs.find((j) => j && j.id === jobId);
+      if (ctx.withdrawn && (!job || job.state === 'gone' || NOT_STARTED_STATES.has(job.state) || (job.state === 'done' && job.reason === 'cancelled'))) return { held: true };
+      if (job && !ctx.withdrawn && NOT_STARTED_STATES.has(job.state) && withheld(ctx)) {
+        const c = await Promise.resolve().then(() => cancel(ctx.peer, jobId, ctx.wire)).catch((e) => ({ ok: false, error: e && e.message ? e.message : String(e) }));
+        if (c && c.ok) {
+          ctx.withdrawn = true;
+          continue;
+        }
+        log(`suite-client: job ${jobId} on ${ctx.where} was not withdrawn for the restart: the cancel was not confirmed (${(c && c.error) || 'no answer'})`);
+      }
       if (!job || job.state === 'gone') return { retry: 'runner-restart' };
       if (job.treeHash !== ctx.treeHash) return { unknown: `runner answered for tree ${String(job.treeHash).slice(0, 8)}, not ${ctx.treeHash.slice(0, 8)}` };
       if (job.env) ctx.env = job.env;
@@ -831,6 +851,11 @@ function createSuiteClient({
         log(`suite-client: discarded the shadow result of superseded job ${me.jobId}`);
         return;
       }
+      if (me.remote.hostHeld) {
+        shadowSkip({ team: opts.team, kind: opts.kind, ticket: opts.ticket, runner: me.name, skipped: HOST_HELD_SKIP, wire: me.wire });
+        log(`suite-client: ${opts.kind} shadow run for ticket ${opts.ticket} dropped: ${HOST_HELD_REASON}`);
+        return;
+      }
       if (me.detached) {
         appendCompare({
           at: iso(now()), team: opts.team, kind: opts.kind, ticket: opts.ticket, wire: 'pull', runner: me.peer,
@@ -966,7 +991,7 @@ function createSuiteClient({
   function outboundRuns() {
     const out = [];
     for (const { ctx: c } of runs.values()) {
-      if (!c || c.ended) continue;
+      if (!c || c.ended || c.withdrawn) continue;
       out.push({ id: c.id, team: c.team, ticket: c.ticket, kind: c.kind, runner: c.where });
     }
     return out;
