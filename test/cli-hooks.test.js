@@ -1450,6 +1450,32 @@ test('a malformed hook payload leaves the observer silent and successful', () =>
   }
 });
 
+test('a hook that returns early still reads its whole input, so the writer never hits a closed pipe', async () => {
+  const input = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'x'.repeat(300 * 1024) } });
+  assert.ok(input.length >= 256 * 1024);
+  const rows = [
+    { key: 'bashLiveScript', arrange: (R) => fs.rmSync(path.join(pathFor(R, 'ea', 'bashLive'), '.watching'), { force: true }) },
+    { key: 'pendingScript', arrange: (R) => fs.rmSync(path.join(R, 'pending', 'ea'), { recursive: true, force: true }) },
+    { key: 'bashConsoleScript', arrange: (R) => { fs.rmSync(pathFor(R, 'ea', 'bashConsole'), { recursive: true, force: true }); fs.writeFileSync(pathFor(R, 'ea', 'bashConsole'), ''); } },
+    { key: 'acksScript', arrange: (R) => fs.writeFileSync(pathFor(R, 'ea', 'acks'), '') },
+    { key: 'ctxwarnScript', arrange: (R) => fs.writeFileSync(pathFor(R, 'ea', 'ctxwarn'), '') },
+    { key: 'selectionScript', arrange: (R) => fs.writeFileSync(pathFor(R, 'ea', 'selection'), '') },
+    { key: 'noticeScript', arrange: (R) => fs.rmSync(path.join(R, 'notices', 'ea'), { recursive: true, force: true }) },
+    { key: 'ipcdeltaScript', arrange: (R) => fs.rmSync(path.join(R, 'promptcache', 'ea', 'delta.md'), { force: true }) },
+  ];
+  for (const { key, arrange } of rows) {
+    const REGISTRY_DIR = tmp();
+    mk(REGISTRY_DIR).setupClaudeHook('ea');
+    arrange(REGISTRY_DIR);
+    const { state, done } = spawnWatched([pathFor(REGISTRY_DIR, 'ea', key)], input);
+    const r = await done;
+    assert.strictEqual(r.status, 0, `${key}: ${r.stderr}`);
+    assert.strictEqual(r.stdout, '', `${key} took its early exit`);
+    assert.strictEqual(state.stdinError, null, `${key}: the write hit ${state.stdinError}`);
+    assert.strictEqual(state.written, state.total, `${key}: every byte was read`);
+  }
+});
+
 // --- t673: permissions.deny, the wall a shell reviewer runs behind -----------
 //
 // deny is the only half that REFUSES: `permissions.allow` is a pre-approval

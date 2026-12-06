@@ -183,9 +183,9 @@ printf '%s\\n' "$IN" >> "${attnPath}"
     const consoleScriptPath = pathFor(REGISTRY_DIR, name, 'bashConsoleScript');
     fs.writeFileSync(consoleScriptPath, `#!/bin/bash
 D="${consolePath}"
-mkdir -p "$D" 2>/dev/null || exit 0
+mkdir -p "$D" 2>/dev/null || { IFS= read -r -d '' _; exit 0; }
 T="$D/.tmp.$$"
-cat > "$T" 2>/dev/null || { rm -f "$T" 2>/dev/null; exit 0; }
+cat > "$T" 2>/dev/null || { rm -f "$T" 2>/dev/null; IFS= read -r -d '' _; exit 0; }
 S=$(date +%s%N)
 case "$S" in ''|*[!0-9]*) S=$(date +%s)000000000;; esac
 mv -f "$T" "$D/$S-$$.json" 2>/dev/null || rm -f "$T" 2>/dev/null
@@ -210,7 +210,7 @@ exit 0
     const livePath = pathFor(REGISTRY_DIR, name, 'bashLive');
     const liveScriptPath = pathFor(REGISTRY_DIR, name, 'bashLiveScript');
     fs.writeFileSync(liveScriptPath, `#!/bin/bash
-[ -e "${livePath}/.watching" ] || exit 0
+[ -e "${livePath}/.watching" ] || { IFS= read -r -d '' _; exit 0; }
 IFS= read -r -d '' JS <<'JSEOF' || true
 try { require(process.argv[2]).writeObserver(require("fs").readFileSync(0, "utf8"), process.argv[3]); } catch (e) {}
 JSEOF
@@ -490,6 +490,7 @@ exit 0
     const ackPath = pathFor(REGISTRY_DIR, name, 'acks');
     const ackScriptPath = pathFor(REGISTRY_DIR, name, 'acksScript');
     fs.writeFileSync(ackScriptPath, `#!/bin/bash
+IFS= read -r -d '' _ || true
 [ -s "${ackPath}" ] || exit 0
 ${INTERP} - "${ackPath}" <<'JSEOF'
 const fs = require('fs');
@@ -522,7 +523,7 @@ JSEOF
 if [ ! -d "${pendingDir}" ]; then
   shopt -s nullglob
   set -- "${path.join(REGISTRY_DIR, 'pending', '.claims', name)}".draining.* "${pendingDir}".draining.*
-  [ $# -gt 0 ] || exit 0
+  [ $# -gt 0 ] || { IFS= read -r -d '' _; exit 0; }
 fi
 IFS= read -r -d '' JS <<'JSEOF' || true
 const fs = require('fs'), path = require('path');
@@ -713,6 +714,7 @@ ${INTERP} -e "$JS" - "${pendingDir}" "${seatMsgDir ? fs.realpathSync(seatMsgDir)
     const ctxwarnPath = pathFor(REGISTRY_DIR, name, 'ctxwarn');
     const ctxwarnScriptPath = pathFor(REGISTRY_DIR, name, 'ctxwarnScript');
     fs.writeFileSync(ctxwarnScriptPath, `#!/bin/bash
+IFS= read -r -d '' _ || true
 [ -s "${ctxwarnPath}" ] || exit 0
 ${INTERP} - "${ctxwarnPath}" <<'JSEOF'
 const fs = require('fs');
@@ -737,6 +739,7 @@ JSEOF
     const selectionPath = pathFor(REGISTRY_DIR, name, 'selection');
     const selectionScriptPath = pathFor(REGISTRY_DIR, name, 'selectionScript');
     fs.writeFileSync(selectionScriptPath, `#!/bin/bash
+IFS= read -r -d '' _ || true
 [ -s "${selectionPath}" ] || exit 0
 ${INTERP} - "${selectionPath}" <<'JSEOF'
 const fs = require('fs');
@@ -778,6 +781,7 @@ JSEOF
     const noticeQueuePath = path.join(REGISTRY_DIR, 'notices', name, 'queue.jsonl');
     const noticeScriptPath = pathFor(REGISTRY_DIR, name, 'noticeScript');
     fs.writeFileSync(noticeScriptPath, `#!/bin/bash
+IFS= read -r -d '' _ || true
 [ -s "${noticeQueuePath}" ] || exit 0
 ${INTERP} - "${noticeQueuePath}" <<'JSEOF'
 const fs = require('fs');
@@ -817,6 +821,7 @@ JSEOF
     // including the one before the resume this cache exists to serve.
     const ipcdeltaScriptPath = pathFor(REGISTRY_DIR, name, 'ipcdeltaScript');
     fs.writeFileSync(ipcdeltaScriptPath, `#!/bin/bash
+IFS= read -r -d '' _ || true
 [ -s "${promptCacheDir}/delta.md" ] || exit 0
 ${INTERP} - "${promptCacheDir}" <<'JSEOF'
 const fs = require('fs'), path = require('path');
@@ -1009,7 +1014,7 @@ exit 0
     const script = `#!/bin/bash
 set -euo pipefail
 NAME="\${WB_WRAP_NAME:-}"
-[ -z "$NAME" ] && exit 0
+[ -z "$NAME" ] && { IFS= read -r -d '' _ || true; exit 0; }
 INPUT="$(cat)"
 TPATH="$(echo "$INPUT" | ${INTERP} -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(String(JSON.parse(s).transcript_path||""))}catch(e){process.stdout.write("")}})' 2>/dev/null || true)"
 RUNDIR="${REGISTRY_DIR}/run/\${NAME}"
