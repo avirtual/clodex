@@ -218,9 +218,9 @@ test('task add staging is refused without a staging branch and on a done: report
 
 test('a staging ticket is cut from the staging tip and targets staging; an unstamped one in the same team forks HEAD and targets the trunk', async () => {
   const f = mkFixture({ staging: 'stage-1' });
-  f.add('hand staging', 'staged work');
+  f.add('hand staging start', 'staged work');
   await settle();
-  f.add('hand', 'trunk work');
+  f.add('hand start', 'trunk work');
   await settle();
   const t1 = f.one('t1');
   const t2 = f.one('t2');

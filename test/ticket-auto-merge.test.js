@@ -4592,6 +4592,23 @@ test('trunk @head: a ticket that recorded feat-1 refuses on-master, naming feat-
   assert.strictEqual(git(repo.dir, ['rev-parse', 'feat-2']), repo.baseSha, 'nor did feat-2');
 });
 
+test('staging: a ticket stamped for stage-1 merges into stage-1, master does not move, and the MERGED notice names stage-1', async () => {
+  const repo = mkRepo();
+  git(repo.dir, ['checkout', '-q', '-b', 'stage-1']);
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkMerge({ repo, ticketOver: { staging: 'stage-1' } });
+  f.team.trunk = 'master';
+
+  await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
+
+  assert.deepStrictEqual(f.esc().map((e) => e.body.split('\n')[0]), [], 'no escalation');
+  assert.strictEqual(git(repo.dir, ['rev-list', '--parents', '-n', '1', 'stage-1']).split(/\s+/).length, 3, 'a merge commit on stage-1');
+  assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
+  const notes = f.landed();
+  assert.strictEqual(notes.length, 1);
+  assert.match(notes[0].body, /^\[ticket t1 MERGED\] tl-1 → stage-1 as /);
+});
+
 test('trunk @head: a ticket with no recorded base branch refuses, naming the cause', async () => {
   const repo = mkRepo();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
