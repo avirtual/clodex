@@ -1290,3 +1290,40 @@ for (const [name, extra, want] of [['no key', {}, [undefined, undefined]], ['exc
     assert.deepStrictEqual(seen, want);
   });
 }
+
+test('t2604: a hand run with alone:false in flight leaves the shadow and verify submits stamped from the team setting', async () => {
+  const { createChannelHost } = require('../suite-client');
+  const seen = [];
+  const hands = [];
+  const releases = [];
+  const run = async (o) => {
+    if (o.kind === 'hand') {
+      hands.push(['exclusive' in o, o.exclusiveFrom]);
+      return new Promise((r) => { releases.push(r); });
+    }
+    seen.push(['verify', o.exclusive]);
+    return { unknown: 'stub', res: null, record: null };
+  };
+  const shadow = async (o) => { seen.push(['shadow', o.exclusive]); return null; };
+  const handIn = async (fx) => {
+    const dir = fs.realpathSync(mkTmpRoot('t2604-hand-'));
+    const host = createChannelHost({
+      client: { run, cancel: async () => ({ ok: true }) }, team: { ...fx.tm.loadManifest('team'), root: dir }, seat: 'hand-1',
+      listWorktrees: async () => ({ ok: true, worktrees: [{ path: dir }] }),
+      resolvePeer: () => ({ peer: 'p1', wire: 'push', name: 'runner-1' }), send: () => {},
+    });
+    const before = hands.length;
+    host.onMessage({ op: 'suite', measure: dir, scope: 'full', files: [], flags: {}, local: false, alone: false });
+    for (let i = 0; i < 50 && hands.length === before; i += 1) await new Promise((r) => setImmediate(r));
+  };
+  const s = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'all', gate: 'shadow', exclusive: true } }, peers: [SUITE_PEER], shadow, run });
+  await handIn(s);
+  await s.m._shadowSubmit(s.tm.loadManifest('team'), { id: 't1' }, '/w', {});
+  const b = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'all', gate: 'on', box: true, exclusive: true } }, peers: [SUITE_PEER], run });
+  require('../team-box').writeBox(path.dirname(b.file), 'FROM node:25-bookworm\nRUN true\n');
+  await handIn(b);
+  await b.m._boxDecide(b.tm.loadManifest('team'), { id: 't1' }, '/w', {});
+  assert.deepStrictEqual(hands, [[false, 'call'], [false, 'call']], 'ENTER: both hand runs were in flight without the flag');
+  assert.deepStrictEqual(seen, [['shadow', true], ['verify', true]]);
+  for (const r of releases) r({ unknown: 'released', res: null, record: null });
+});
