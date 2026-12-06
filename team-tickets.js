@@ -3443,14 +3443,14 @@ function createTicketMethods(deps, shared) {
       return p && p.chosen ? { ...p.chosen, ...(p.runId ? { runId: p.runId } : {}), pick: p.pick } : null;
     },
 
-    async _poolLead(tr, box, exclude = [], opts = {}) {
-      const p = await this._pickPool(tr, box, exclude, opts);
-      return p && (p.chosen || p.lead) ? { ...(p.chosen || p.lead), ...(p.runId ? { runId: p.runId } : {}), pick: p.pick } : null;
-    },
-
     _runnerRepick(tr, box) {
       return async (failed, id = null) => {
-        const next = tr.arch ? (await this._poolLead(tr, box, [failed], { claim: false, id })) || this._runnerMembers(tr).find((m) => m.peer === failed) || null : (await this._pickGateRunner(tr, box, [failed], { claim: false, id })) || this._runnerMembers(tr)[0];
+        if (!tr.arch) {
+          const next = (await this._pickGateRunner(tr, box, [failed], { claim: false, id })) || this._runnerMembers(tr)[0];
+          return next ? this._runnerVia(next).via : null;
+        }
+        const p = await this._pickPool(tr, box, [failed], { claim: false, id });
+        const next = (p && p.chosen) || this._runnerMembers(tr).find((m) => m.peer === failed) || (p && p.lead) || null;
         if (!next) return null;
         const { via } = this._runnerVia(next);
         return via;

@@ -1896,6 +1896,15 @@ test('t2620: an amd64 box beside an offline member, arm64 required: the offline 
   assert.strictEqual((await r.f.m._handRunners(r.tr, r.def)).chosen, 'runner-2');
 });
 
+test('t2620: an arm64 box beside an offline member, arm64 required: a repick after one failed call keeps the arm64 runner and gets one submit', async () => {
+  const r = archRig({ peers: [R1, R2_OFF], boxOf: (id, want) => readyOn('arm64', want.definitionHash) });
+  assert.deepStrictEqual(await r.f.m._runnerRepick(r.tr, r.def)('runner-1'), { peer: 'p1', wire: 'push', name: 'runner-1' });
+  const a = remote({ blips: 1 });
+  const { client } = clientOver({ p1: a.conn });
+  const out = await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify', team: 'tm', ticket: 't1', budgetMs: 60000, repick: r.f.m._runnerRepick(r.tr, r.def) });
+  assert.deepStrictEqual([a.calls.filter((c) => c === 'POST /api/suite/jobs').length, out.unknown, out.record.outcome, out.record.where], [1, null, 'pass', 'runner-1']);
+});
+
 test('t2620: amd64 boxes only, arm64 required: one deterministic arch-mismatch that does not retry', async () => {
   const r = archRig();
   const got = await r.f.m._boxDecide(r.team, { id: 't1' }, '/w', {});
@@ -1947,6 +1956,12 @@ test('t2620: a single runner that stays probing, arm64 required, is not sent the
   assert.deepStrictEqual([got.decided, got.fallbackCode, got.fallbackClass, FALLBACK_CODES[got.fallbackCode].retry, r.sent.run, r.sent.slept],
     [false, 'runner-unreachable', 'transient', true, 0, [2500]]);
   assert.strictEqual(got.why, 'box architecture of runner-1 not known yet: its box probe is still running');
+});
+
+test('t2620: under gate:shadow a single runner that stays probing, arm64 required, is skipped as probing and sent nothing', async () => {
+  const r = archRig({ pool: false, gate: 'shadow', boxOf: (id, want) => PROBING(want) });
+  assert.strictEqual(await r.f.m._shadowSubmit(r.team, { id: 't1' }, '/w', {}), null);
+  assert.deepStrictEqual([r.sent.skips, r.sent.shadow, r.sent.slept], [['probing'], 0, [2500]]);
 });
 
 test('t2620: a hand run with no runner of the required architecture runs here and says why, submitting nothing', async () => {
