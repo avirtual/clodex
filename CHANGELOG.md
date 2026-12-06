@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- On Linux, the live output of a bash call whose output file appeared within a few milliseconds of the call starting was sometimes never shown; file times there can trail the wall clock by one kernel tick.
+
 ## 5.237.0 — 2026-12-06
 
 - `clodex-run-tests` takes `alone` (true or false) to ask for, or decline, the runner alone for that one run, whatever the team's `exclusive` setting; without it the team's setting applies as before.

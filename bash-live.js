@@ -18,6 +18,7 @@ const FINALIZED_GRACE_MS = 5000;
 const RESOLVE_WINDOW_MS = 5 * 60 * 1000;
 const WATCH_RETRY_MS = 3000;
 const PROBE_BACKOFF_MS = [0, 0, 0, 1000, 1000, 3000, 5000, 10000];
+const BIRTH_SKEW_MS = 20;
 
 const TASK_OUTPUT_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.output$/;
 const OBSERVER_FILE_RE = /^[A-Za-z0-9_-]{1,128}\.json$/;
@@ -421,7 +422,7 @@ function createBashLive(deps) {
     const timed = [];
     for (const c of cands) {
       const born = creationTimeOf(c.path);
-      if (born === null || born < earliest) return null;
+      if (born === null || born < earliest - BIRTH_SKEW_MS) return null;
       timed.push({ c, born });
     }
     timed.sort((a, b) => a.born - b.born);
@@ -685,6 +686,7 @@ module.exports = {
   RESOLVE_WINDOW_MS,
   WATCH_RETRY_MS,
   PROBE_BACKOFF_MS,
+  BIRTH_SKEW_MS,
   OBSERVER_MAX_AGE_MS,
   OBSERVER_MAX_FILES,
   TASK_OUTPUT_RE,

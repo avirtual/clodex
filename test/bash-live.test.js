@@ -23,7 +23,7 @@ const {
   createBashLive, writeObserver, pruneObservers, tasksDirFor, tasksDirFromScratchpad,
   psArgvEncode, argvNeedle, defaultResolveOwners,
   OBSERVER_MAX_FILES, TASK_OUTPUT_RE, LIVE_MAX_BYTES, EVENT_QUEUE_MAX, WATCH_SENTINEL,
-  RESOLVE_WINDOW_MS,
+  RESOLVE_WINDOW_MS, BIRTH_SKEW_MS,
 } = require('../bash-live');
 const { pathFor } = require('../clodex-paths');
 const { mkTmpRoot } = require('./lib/tmp-roots');
@@ -1740,4 +1740,40 @@ test('a seat with no call in flight still disarms the hook once nobody reads it'
   assert.ok(!fs.existsSync(sentinel),
     'the hook is disarmed once nobody reads the seat — otherwise every later Bash call pays the spawn');
   assert.strictEqual(live.seatCount(), 0, 'and the seat itself is released');
+});
+
+test('a file born up to BIRTH_SKEW_MS before its call started still pairs; one older is refused', (t) => {
+  assert.strictEqual(BIRTH_SKEW_MS, 20,
+    'twice the coarsest common kernel tick (HZ=100, 10ms), by which a Linux file time can trail Date.now()');
+  const T = Date.now() - 1000;
+  const cases = [
+    { early: 1, resolved: true },
+    { early: 20, resolved: true },
+    { early: 21, resolved: false },
+    { early: 5000, resolved: false },
+  ];
+  for (const { early, resolved } of cases) {
+    const born = T - early;
+    const root = tmpRoot(t);
+    const cwd = '/proj/skew';
+    const tasks = tasksDirFor(cwd, 'sess', { uid: 7, tmpdir: root });
+    fs.mkdirSync(tasks, { recursive: true });
+    observe(root, 'seat', { id: 'tu-1', command: 'make all', cwd, sessionId: 'sess' },
+      { uid: 7, tmpdir: root, now: () => T });
+    const file = path.join(tasks, 'bSKEW0001.output');
+    fs.writeFileSync(file, 'SKEW-OUTPUT\n');
+    const live = createBashLive({
+      REGISTRY_DIR: root,
+      now: () => T + 100,
+      resolveOwners: () => [{ pid: '7001', args: realArgv('make all'), file }],
+      statFile: statStub({ [file]: { birthtimeMs: born, mtimeMs: born } }),
+    });
+    try {
+      const rows = live.read('seat');
+      assert.strictEqual(rows.length, 1, `ENTER: born ${T - born}ms early, the call has a row`);
+      assert.strictEqual(rows[0].resolved, resolved, `born ${T - born}ms before startedAt`);
+      assert.strictEqual(/SKEW-OUTPUT/.test(rows[0].output), resolved,
+        `born ${T - born}ms early: the output reaches the row exactly when it pairs`);
+    } finally { live.stopAll(); }
+  }
 });
