@@ -945,13 +945,14 @@ function createSuiteClient({
     for (const r of recs) {
       if (!counted(r)) continue;
       if (r.skipped) { out.skipped += 1; continue; }
-      if (r.agree === true) out.agree += 1; else out.disagree += 1;
+      const measured = !!(r.local && r.remote && MEASURED.has(r.local.outcome) && MEASURED.has(r.remote.outcome));
+      if (r.agree === true || (measured && r.names !== 'unknown' && !namesUnknown(r.local, r.remote) && halvesAgree(r.local, r.remote))) out.agree += 1; else out.disagree += 1;
       const split = 'outcomeAgree' in r ? r : agreement(r.local, r.remote);
       if (split.outcomeAgree === true) out.outcomeAgreed += 1;
       if (split.countsAgree === true) out.sameCounts += 1;
-      if (!r.local || !r.remote || !MEASURED.has(r.local.outcome) || !MEASURED.has(r.remote.outcome) || r.names === 'unknown') continue;
-      const mine = new Set(r.local.failing || []);
-      const theirs = new Set(r.remote.failing || []);
+      if (!measured || r.names === 'unknown') continue;
+      const mine = failingKeys(r.local.failing);
+      const theirs = failingKeys(r.remote.failing);
       for (const n of mine) if (!theirs.has(n)) bump('local', n);
       for (const n of theirs) if (!mine.has(n)) bump('remote', n);
     }
@@ -1103,6 +1104,33 @@ function failingNames(text) {
     if (names.length >= 200) break;
   }
   return names;
+}
+
+const ANSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]/g;
+const DELIMITED_DURATION_RE = /([,;]\s*)\d+(?:\.\d+)?\s?m?s(?=\s*[),;])/g;
+const ROOT_PREFIX_RE = /(?:file:\/\/)?(?<![\w.~-])\/[^\s/:()'"`]+\/(?:[^\s/:()'"`]+\/)+?(?=(?:test|tests|__tests__|spec|src|lib|scripts)\/[^\s:()'"`]*\.\w+)/g;
+
+function failingKey(name) {
+  return String(name)
+    .replace(ANSI_RE, '')
+    .replace(DELIMITED_DURATION_RE, '$1<duration>')
+    .replace(ROOT_PREFIX_RE, '')
+    .trim();
+}
+
+function failingKeys(names) {
+  const byKey = new Map();
+  for (const raw of names || []) {
+    const key = failingKey(raw);
+    if (!byKey.has(key)) byKey.set(key, new Set());
+    byKey.get(key).add(raw);
+  }
+  const keys = new Set();
+  for (const [key, raws] of byKey) {
+    if (raws.size === 1) keys.add(key);
+    else for (const raw of raws) keys.add(String(raw));
+  }
+  return keys;
 }
 
 function namesUnknown(a, b) {
@@ -1435,8 +1463,8 @@ function halvesAgree(a, b) {
 }
 
 function sameNames(a, b) {
-  const x = new Set(a || []);
-  const y = new Set(b || []);
+  const x = failingKeys(a);
+  const y = failingKeys(b);
   return x.size === y.size && [...x].every((n) => y.has(n));
 }
 
@@ -1700,4 +1728,4 @@ function createChannelHost({
   };
 }
 
-module.exports = { createSuiteClient, createChannelHost, OUTPUT_UNREAD_NOTICE, OUTPUT_READ_MS, route, jobEnvRefusal, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, ENV_DROPPED_MAX, ENV_DROPPED_NAME_MAX, PHASE_ENV_KEYS, lastTotals, recordedTotals, localHalf, failingNames, agreement, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, runnerLoad, pickRecord, consideredOf, waitNote, ledgerPicks, ledgerFiles, LEDGER_FILES_MAX, LEDGER_PATH_MAX, CONSIDERED_MAX, pickLine, poolNote, aloneNote, HAND_QUEUE_MS, HAND_RUN_MS, handSlackMs, handExecSlackMs, HUNG_RE, BUILD_BUDGET_MS, LOST_AFTER_MS, RECOVER_IDS_MAX };
+module.exports = { createSuiteClient, createChannelHost, OUTPUT_UNREAD_NOTICE, OUTPUT_READ_MS, route, jobEnvRefusal, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, ENV_DROPPED_MAX, ENV_DROPPED_NAME_MAX, PHASE_ENV_KEYS, lastTotals, recordedTotals, localHalf, failingNames, failingKey, agreement, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, runnerLoad, pickRecord, consideredOf, waitNote, ledgerPicks, ledgerFiles, LEDGER_FILES_MAX, LEDGER_PATH_MAX, CONSIDERED_MAX, pickLine, poolNote, aloneNote, HAND_QUEUE_MS, HAND_RUN_MS, handSlackMs, handExecSlackMs, HUNG_RE, BUILD_BUDGET_MS, LOST_AFTER_MS, RECOVER_IDS_MAX };
