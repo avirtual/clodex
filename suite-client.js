@@ -26,6 +26,7 @@ const IN_FLIGHT_REASON = 'host restarted while the job was in flight';
 const HOST_HELD_REASON = 'a restart is waiting on this host, so no new suite run starts here';
 const HOST_HELD_SKIP = 'host-hold';
 const NOT_STARTED_STATES = new Set(['awaiting-pack', 'queued', 'build']);
+const notStarted = (job) => NOT_STARTED_STATES.has(job.state) && !(job.state === 'build' && job.queueMs != null);
 const OUTPUT_READ_MS = LOST_AFTER_MS;
 const OUTPUT_UNREAD_NOTICE = "the runner's output could not be read; the verdict and counts are the runner's own record";
 const CLAIM_TTL_MS = 60000;
@@ -438,6 +439,7 @@ function createSuiteClient({
   async function attemptJob(ctx, snap, { attempt, full, files, flags, setup, env, onJob, progress }) {
     const jobId = attempt === 1 ? ctx.id : `${ctx.id}-${attempt}`;
     ctx.jobId = jobId;
+    ctx.withdrawn = false;
     ctx.attempt = attempt;
     try { onJob({ jobId, attempt }); } catch {}
     const jobPath = `/api/suite/jobs/${encodeURIComponent(jobId)}`;
@@ -474,7 +476,7 @@ function createSuiteClient({
     ctx.queuedAt = now();
     if (ctx.shouldStop()) return { unknown: 'cancelled by the caller before submit' };
     if (withheld(ctx)) return { held: true };
-    const sub =await ask(ctx, (c) => c.suiteAsk('POST', '/api/suite/jobs', body), progress, ctx.failFast ? 1 : Infinity);
+    const sub = await ask(ctx, (c) => c.suiteAsk('POST', '/api/suite/jobs', body), progress, ctx.failFast ? 1 : Infinity);
     if (sub.unreachable) return { unknown: 'runner unreachable' };
     if (restarted(sub)) return { retry: 'runner-restart' };
     if (sub.body && sub.body.code === 'runner-restarting') return { unknown: RESTARTING_REFUSAL };
@@ -640,6 +642,7 @@ function createSuiteClient({
       askAbandoned(ctx, jobId);
       const r = await ask(ctx, (c) => c.suiteAsk('GET', `/api/suite/jobs?ids=${encodeURIComponent(jobId)}&wait=${wait}`, null, wait + POLL_SLACK_MS), progress, Infinity, ctx.lostAfterMs);
       if (ctx.stopWhy) return { unknown: ctx.stopWhy };
+      if (ctx.withdrawn && (r.lost || r.unreachable || !r.body || !r.body.ok)) return { held: true };
       if (r.lost) return { lost: true };
       if (r.unreachable) {
         await cancel(ctx.peer, jobId, ctx.wire);
@@ -657,8 +660,8 @@ function createSuiteClient({
       const jobs = Array.isArray(r.body.jobs) ? r.body.jobs : [];
       for (const stale of jobs.filter((j) => j && j.id !== jobId)) await discard(ctx, stale, ctx.peer, ctx.wire, jobId);
       const job = jobs.find((j) => j && j.id === jobId);
-      if (ctx.withdrawn && (!job || job.state === 'gone' || NOT_STARTED_STATES.has(job.state) || (job.state === 'done' && job.reason === 'cancelled'))) return { held: true };
-      if (job && !ctx.withdrawn && NOT_STARTED_STATES.has(job.state) && withheld(ctx)) {
+      if (ctx.withdrawn && (!job || job.state === 'gone' || notStarted(job) || (job.state === 'done' && job.reason === 'cancelled'))) return { held: true };
+      if (job && !ctx.withdrawn && notStarted(job) && withheld(ctx)) {
         const c = await Promise.resolve().then(() => cancel(ctx.peer, jobId, ctx.wire)).catch((e) => ({ ok: false, error: e && e.message ? e.message : String(e) }));
         if (c && c.ok) {
           ctx.withdrawn = true;
@@ -679,7 +682,7 @@ function createSuiteClient({
         try { ctx.onState(job.state); } catch {}
         progress(`runner ${ctx.peer}: job ${job.state}${job.position ? ` (#${job.position} in queue)` : ''}`);
       }
-      if (job.state === 'setup' || job.state === 'running') markStarted(ctx, job);
+      if ((job.state === 'setup' || job.state === 'running') && !ctx.withdrawn) markStarted(ctx, job);
       if (job.state === 'queued') {
         const move = await moveCheck(ctx, jobId);
         if (move) return move;

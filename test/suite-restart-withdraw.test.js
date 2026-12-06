@@ -12,7 +12,7 @@ const HEAD = 'b'.repeat(40);
 const WITHDRAWN = 'runner runner-1: job not started; withdrawn: a restart is waiting on this host, so no new suite run starts here';
 const CANCELLED = { state: 'done', reason: 'cancelled', exit: null, queueMs: null };
 
-function rig({ hold = { on: false }, posted = 'queued', polls = ['done'], onInfo = null, onPost = null, onPoll = null, cancelOk = true } = {}) {
+function rig({ hold = { on: false }, posted = 'queued', polls = ['done'], onInfo = null, onPost = null, onPoll = null, cancelOk = true, infoDown = 0 } = {}) {
   const clock = { t: 1000 };
   const calls = [];
   const packs = [];
@@ -29,6 +29,7 @@ function rig({ hold = { on: false }, posted = 'queued', polls = ['done'], onInfo
       calls.push(`${method} ${at}`);
       if (at === '/api/suite/info') {
         if (onInfo) onInfo();
+        if (count(calls, INFOS) <= infoDown) return { status: 0, body: null, error: 'socket closed' };
         return { status: 200, body: { ok: true, limits: {}, env: { envKey: 'k' } } };
       }
       if (method === 'POST' && at === '/api/suite/jobs') {
@@ -43,7 +44,9 @@ function rig({ hold = { on: false }, posted = 'queued', polls = ['done'], onInfo
       }
       n += 1;
       if (onPoll) onPoll(n);
-      const id = decodeURIComponent(/ids=([^&]+)/.exec(p)[1]);
+      const entry = polls[Math.min(n, polls.length) - 1];
+      if (entry === 'BAD') return { status: 200, body: { ok: false, error: 'busy' } };
+      return { status: 200, body: { ok: true, jobs: [jobOf(id, entry)] } };
       return { status: 200, body: { ok: true, jobs: [jobOf(id, polls[Math.min(n, polls.length) - 1])] } };
     },
     suitePut: async (p, chunk, headers) => {
@@ -77,6 +80,7 @@ const count = (calls, re) => calls.filter((c) => re.test(c)).length;
 const DELETES = /^DELETE /;
 const SUBMITS = /^POST \/api\/suite\/jobs$/;
 const PUTS = /^PUT /;
+const INFOS = /^GET \/api\/suite\/info$/;
 
 for (const [label, state] of [['queued on the runner', 'queued'], ['waiting for its box build', 'build']]) {
   test(`t2597: a run ${label} when the fence comes up is cancelled, answered hostHeld with a withdrawn end row, and leaves outboundRuns at once`, async () => {
@@ -95,12 +99,53 @@ for (const [label, state] of [['queued on the runner', 'queued'], ['waiting for 
   });
 }
 
-test('t2597: a fence that comes up during the info ask withdraws the run before any submit', async () => {
+test('t2597: a fence that comes up after the info answer withdraws the run before the submit', async () => {
   const hold = { on: false };
   const r = rig({ hold, onInfo: () => { hold.on = true; } });
   const out = await r.client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify' });
   assert.deepStrictEqual([out.hostHeld, out.unknown, count(r.calls, SUBMITS), count(r.calls, DELETES)], [true, WITHDRAWN, 0, 0]);
   assert.deepStrictEqual(r.ledger().map((x) => [x.phase, x.reason]), [['end', WITHDRAWN]]);
+});
+
+test('t2597: a fence that comes up while the info ask waits for an unreachable runner stops the ask without asking again', async () => {
+  const hold = { on: false };
+  const r = rig({ hold, infoDown: 1, onInfo: () => { hold.on = true; } });
+  const out = await r.client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify' });
+  assert.deepStrictEqual([out.hostHeld, out.unknown, count(r.calls, INFOS), count(r.calls, SUBMITS)], [true, WITHDRAWN, 1, 0]);
+});
+
+test('t2597: a box build the runner has started (queueMs set) is not cancelled when the fence comes up; its result is delivered', async () => {
+  const hold = { on: false };
+  const r = rig({ hold, polls: [{ state: 'build', queueMs: 5 }, 'done'], onPoll: (n) => { if (n === 1) hold.on = true; } });
+  const out = await r.client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'verify' });
+  assert.strictEqual(hold.on, true, 'ENTER: the fence came up mid-build');
+  assert.deepStrictEqual([out.hostHeld, count(r.calls, DELETES)], [undefined, 0]);
+  assert.strictEqual(out.record.pass, 4);
+});
+
+test('t2597: a poll that fails after a confirmed withdrawal still ends the run hostHeld', async () => {
+  const hold = { on: false };
+  const r = rig({ hold, polls: ['queued', 'BAD'], onPoll: (n) => { if (n === 1) hold.on = true; } });
+  const out = await r.client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'hand' });
+  assert.deepStrictEqual([out.hostHeld, out.unknown, count(r.calls, DELETES)], [true, WITHDRAWN, 1]);
+});
+
+test('t2597: a withdrawn job seen running while its kill lands writes no start row', async () => {
+  const hold = { on: false };
+  const r = rig({ hold, polls: ['queued', 'running', CANCELLED], onPoll: (n) => { if (n === 1) hold.on = true; } });
+  const out = await r.client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'hand' });
+  assert.deepStrictEqual([out.hostHeld, out.unknown], [true, WITHDRAWN]);
+  assert.deepStrictEqual(r.ledger().map((x) => x.phase), ['end']);
+});
+
+test('t2597: a run resubmitted after a withdrawal answered runner-restart, with the fence down, is waited for again', async () => {
+  const hold = { on: false };
+  const r = rig({
+    hold, polls: ['queued', { state: 'done', reason: 'runner-restart', exit: null }, 'queued', 'done'],
+    onPoll: (n) => { hold.on = n === 1; },
+  });
+  const out = await r.client.run({ peer: 'p1', name: 'runner-1', tree: '/w', kind: 'hand' });
+  assert.deepStrictEqual([out.hostHeld, out.unknown, out.record.outcome, count(r.calls, SUBMITS), count(r.calls, DELETES)], [undefined, null, 'pass', 2, 1]);
 });
 
 test('t2597: a fence that comes up while the pack is owed cancels the job and uploads nothing', async () => {
