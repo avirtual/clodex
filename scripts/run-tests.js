@@ -423,7 +423,7 @@ function releaseLock() {
 // are not the collision the lock exists to prevent, and taking it would make the
 // suite deadlock against itself.
 const sweeping = !passthrough.some((a) => !a.startsWith('-'));
-let ledgerKilled = false;
+let ledgerKilled = null;
 const ledgerQueuedAt = Date.now();
 if (sweeping || process.env.CLODEX_TEST_LOCK === '1') { acquireLock(); lockHeld = true; }
 // Covers the normal exit and the signals a Ctrl-C or a kill delivers; without
@@ -431,7 +431,7 @@ if (sweeping || process.env.CLODEX_TEST_LOCK === '1') { acquireLock(); lockHeld 
 // the next run refuses against a ghost.
 process.on('exit', releaseLock);
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-  process.on(sig, () => { ledgerKilled = true; releaseLock(); process.exit(130); });
+  process.on(sig, () => { ledgerKilled = sig; releaseLock(); process.exit(130); });
 }
 
 const LEDGER = process.env.CLODEX_SUITE_LEDGER || '';
@@ -510,8 +510,14 @@ if (LEDGER) {
     startedAt: new Date(ledgerStart).toISOString(),
   });
   process.on('exit', (code) => {
-    if (ledgerKilled) return;
     const ended = Date.now();
+    if (ledgerKilled) {
+      ledgerAppend({
+        id: ledgerId, phase: 'end', outcome: 'killed', reason: `stopped by ${ledgerKilled}`, pass: null, fail: null, tests: null,
+        endedAt: new Date(ended).toISOString(), durationMs: ended - ledgerStart,
+      });
+      return;
+    }
     ledgerAppend({
       id: ledgerId,
       phase: 'end',
@@ -620,6 +626,7 @@ if (run.error && run.error.code === 'ETIMEDOUT') {
   die(`TIMEOUT after ${minutes}m in ${where}`);
 }
 if (run.error) die(`could not start node --test: ${run.error.message}`);
+if (run.signal) ledgerKilled = run.signal;
 
 let tap = '';
 try {

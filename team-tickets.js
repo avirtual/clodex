@@ -6611,9 +6611,10 @@ function createTicketMethods(deps, shared) {
       if (boxHeld) this._releaseBoxHold(ticket, session.name, 'task-done');
       delete ticket.homeBypass;
       if (loopEligible) {
-        if (ticket.runnerPid && ticket.runnerOwner === RUNNER_OWNER) this._reapRunner(ticket.id, ticket.runnerPid);
+        if (ticket.runnerPid && ticket.runnerOwner === RUNNER_OWNER) this._reapRunner(ticket.id, ticket.runnerPid, ticket.runnerRunId, 'the ticket was reported done again');
         delete ticket.runnerPid;
         delete ticket.runnerOwner;
+        delete ticket.runnerRunId;
         ticket.loopStep = 'verify';
         ticket.suiteProvenance = { verify: null, postMerge: null };
         delete ticket.verifyPhase;
@@ -6691,6 +6692,7 @@ function createTicketMethods(deps, shared) {
         t.nudgedAt = null;
         delete t.runnerPid;
         delete t.runnerOwner;
+        delete t.runnerRunId;
         resume.push(t.id);
       }
       if (!resume.length && !cleared) return;
@@ -6851,13 +6853,15 @@ function createTicketMethods(deps, shared) {
         atStep = 'verify: suite';
         this._stampSuiteRemeasured(team, ticketId, null);
         this._stampSuiteSlow(team, ticketId, null);
-        const runOpts = { onSpawn: (pid) => { ownPid = pid; this._stampRunnerPid(team, ticketId, pid); } };
+        const runIds = new Map();
+        const runOpts = { onSpawn: (pid, runId) => { ownPid = pid; runIds.set(pid, runId); this._stampRunnerPid(team, ticketId, pid, null, runId); } };
+        const reap = (s, why) => this._reapRunner(ticketId, s.runnerPid, runIds.get(s.runnerPid), why);
         this._stampVerifyPhase(team, ticketId, { phase: 'suite', since: Date.now(), run: 1 });
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} verify: suite running on ${branch}` });
         let suite = await this._runTicketSuite(team, ticket, null, runOpts);
         let still = this._loadTicket(team, ticketId);
         if (suite.cancelled) { superseded = true; return; }
-        if (!current(still)) { this._reapRunner(ticketId, suite.runnerPid); return; }
+        if (!current(still)) { reap(suite, 'the ticket moved on during the verify run'); return; }
         if (suite.deferred) { this._deferVerifyForHold(team, ticketId); return; }
         if (suite.held) {
           held = true;
@@ -6884,10 +6888,10 @@ function createTicketMethods(deps, shared) {
           const again = await this._runTicketSuite(team, ticket, null, { ...runOpts, remeasure: true });
           still = this._loadTicket(team, ticketId);
           if (again.cancelled) { superseded = true; return; }
-          if (!current(still)) { this._reapRunner(ticketId, again.runnerPid); return; }
+          if (!current(still)) { reap(again, 'the ticket moved on during the re-measure'); return; }
           if (again.deferred) { this._deferVerifyForHold(team, ticketId); return; }
           if (suite.decidedBy === 'box' && again.decidedBy !== 'box' && !again.bypass) {
-            this._reapRunner(ticketId, again.runnerPid);
+            reap(again, 'the first box result stands over the re-measure');
             if (!again.ran) remeasureError = again.error;
             const reason = (FALLBACK_CODES[again.fallbackCode] || {}).reason || again.fallback || 'no box result';
             boxStands = `re-measure did not decide on the box (${reason}); the first box result stands`
@@ -6898,7 +6902,7 @@ function createTicketMethods(deps, shared) {
             suite = again;
             if (again.green || again.slowOnly) this._stampSuiteRemeasured(team, ticketId, firstRed);
           } else {
-            this._reapRunner(ticketId, again.runnerPid);
+            reap(again, 'the re-measure did not run');
             remeasureError = again.error;
           }
         }
@@ -6906,11 +6910,11 @@ function createTicketMethods(deps, shared) {
         if (suite.ran && suite.slowOnly) {
           slowOwned = await this._slowTestsOwned(team, still, suite.slow);
           still = this._loadTicket(team, ticketId);
-          if (!current(still)) { this._reapRunner(ticketId, suite.runnerPid); return; }
+          if (!current(still)) { reap(suite, 'the ticket moved on during the slow-test check'); return; }
           if (!slowOwned.length) this._stampSuiteSlow(team, ticketId, suite.slow);
         }
         if (!suite.ran) {
-          this._reapRunner(ticketId, suite.runnerPid);
+          reap(suite, 'the suite could not be run');
           fail('verify: suite', `the test suite could not be run on ${branch}: ${suite.error}`,
             `ran the suite in ${suite.cwd || 'the ticket worktree'}; no reviewer spawned`
             + (envDroppedLine(suite.envDropped) ? `\n${envDroppedLine(suite.envDropped)}` : ''), 'infra');
@@ -7416,7 +7420,7 @@ function createTicketMethods(deps, shared) {
         });
       }
       const boxed = box && box.decided ? box.out.res : null;
-      const ledgerFile = typeof REGISTRY_DIR === 'string' && REGISTRY_DIR ? path.join(REGISTRY_DIR, 'logs', 'suite-runs.jsonl') : '';
+      const ledgerFile = this._suiteLedgerFile();
       const ledgerId = require('crypto').randomUUID();
       const ledgerStart = Date.now();
       const envDropped = boxed ? null : localPhaseDropped(team.testRunner, opts && opts.merge ? 'post-merge' : 'verify');
@@ -7453,7 +7457,7 @@ function createTicketMethods(deps, shared) {
         // Set on `out`, not the resolved value: the timeout arm resolves an error-only shape and still needs the pid.
         out.runnerPid = child.pid > 0 ? child.pid : null;
         if (out.runnerPid && opts && typeof opts.onSpawn === 'function') {
-          try { opts.onSpawn(out.runnerPid); } catch {}
+          try { opts.onSpawn(out.runnerPid, ledgerId); } catch {}
         }
 
         // Drain the pipes but keep only the tail: a full pipe blocks the child forever, which the timeout would report as a wedge.
@@ -8254,22 +8258,53 @@ function createTicketMethods(deps, shared) {
       return true;
     },
 
-    _reapRunner(ticketId, pid) {
+    _reapRunner(ticketId, pid, runId = null, why = null) {
       if (!(pid > 0) || pid === process.pid) return false;
       try { process.kill(pid, 0); } catch { return false; }
       this._killRunner(pid);
       log.info('ticket', `ticket ${ticketId}: killed the abandoned suite runner ${pid}`);
+      if (runId) this._ledgerReapEnd(runId, why);
       return true;
     },
 
-    _stampRunnerPid(team, ticketId, pid, only = null) {
+    _suiteLedgerFile() {
+      return typeof REGISTRY_DIR === 'string' && REGISTRY_DIR ? path.join(REGISTRY_DIR, 'logs', 'suite-runs.jsonl') : '';
+    },
+
+    _ledgerReapEnd(runId, why) {
+      const file = this._suiteLedgerFile();
+      if (!file) return false;
+      try {
+        for (const f of [`${file}.1`, file]) {
+          let text = '';
+          try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+          for (const line of text.split('\n')) {
+            if (!line.includes(runId)) continue;
+            let rec = null;
+            try { rec = JSON.parse(line); } catch { continue; }
+            if (rec && rec.id === runId && rec.phase === 'end') return false;
+          }
+        }
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.appendFileSync(file, `${JSON.stringify({
+          id: runId, phase: 'end', outcome: 'killed', reason: `the ticket loop stopped an abandoned run: ${why || 'no reason given'}`,
+          pass: null, fail: null, tests: null, endedAt: new Date().toISOString(), durationMs: null,
+        })}\n`);
+        return true;
+      } catch (e) {
+        log.error('ticket', `suite ledger end for run ${runId} failed: ${e.message}`);
+        return false;
+      }
+    },
+
+    _stampRunnerPid(team, ticketId, pid, only = null, runId = null) {
       try {
         const tickets = ticketsStore.load(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
-        if (pid) { rec.runnerPid = pid; rec.runnerOwner = RUNNER_OWNER; }
+        if (pid) { rec.runnerPid = pid; rec.runnerOwner = RUNNER_OWNER; if (runId) rec.runnerRunId = runId; else delete rec.runnerRunId; }
         else if (!('runnerPid' in rec) || (only != null && rec.runnerPid !== only)) return;
-        else { delete rec.runnerPid; delete rec.runnerOwner; }
+        else { delete rec.runnerPid; delete rec.runnerOwner; delete rec.runnerRunId; }
         ticketsStore.save(team.root, tickets);
       } catch (e) {
         log.error('ticket', `runner pid stamp for ${ticketId} failed: ${e.message}`);
