@@ -470,7 +470,7 @@ function drainPending(REGISTRY_DIR, name, texts) {
   fs.rmSync(pendDir, { recursive: true, force: true });
   fs.mkdirSync(pendDir, { recursive: true });
   texts.forEach((t, i) => fs.writeFileSync(path.join(pendDir, `m${i}.json`), JSON.stringify({ text: t })));
-  const out = cp.execFileSync('bash', [pathFor(REGISTRY_DIR, name, 'pendingScript')], { ...HOOK_SPAWN, input: '' }).toString();
+  const out = runUnread(pathFor(REGISTRY_DIR, name, 'pendingScript'), '');
   return out.trim() ? JSON.parse(out).hookSpecificOutput.additionalContext : '';
 }
 
@@ -537,7 +537,7 @@ test('pending drain @-inline: text without a spill pointer is untouched', () => 
 // rather than consume the pending dir. Run the GENERATED script directly so the
 // bash+python agent_id check is what's exercised.
 function runPending(REGISTRY_DIR, name, input) {
-  return cp.execFileSync('bash', [pathFor(REGISTRY_DIR, name, 'pendingScript')], { ...HOOK_SPAWN, input }).toString();
+  return runUnread(pathFor(REGISTRY_DIR, name, 'pendingScript'), input);
 }
 test('pending drain: a subagent PostToolUse (agent_id present) defers — pending dir survives', () => {
   const REGISTRY_DIR = tmp();
@@ -1462,7 +1462,6 @@ test('a hook that returns early still reads its whole input, so the writer never
   const claude = (key, arrange) => (R, h) => { h.setupClaudeHook('ea'); arrange(R); return { script: pathFor(R, 'ea', key) }; };
   const rows = [
     { key: 'bashLiveScript', run: claude('bashLiveScript', (R) => fs.rmSync(path.join(pathFor(R, 'ea', 'bashLive'), '.watching'), { force: true })) },
-    { key: 'pendingScript', run: claude('pendingScript', (R) => fs.rmSync(path.join(R, 'pending', 'ea'), { recursive: true, force: true })) },
     { key: 'bashConsoleScript mkdir', run: claude('bashConsoleScript', (R) => { fs.rmSync(pathFor(R, 'ea', 'bashConsole'), { recursive: true, force: true }); fs.writeFileSync(pathFor(R, 'ea', 'bashConsole'), ''); }) },
     { key: 'bashConsoleScript tmp write', asRoot: false, run: claude('bashConsoleScript', (R) => { fs.mkdirSync(pathFor(R, 'ea', 'bashConsole'), { recursive: true }); fs.chmodSync(pathFor(R, 'ea', 'bashConsole'), 0o500); }) },
     { key: 'codex-session-hook.sh', run: (R, h) => { h.setupCodexHook('ea', tmp()); return { script: path.join(R, 'codex-session-hook.sh'), env: { ...process.env, WB_WRAP_NAME: '' } }; } },
@@ -1481,10 +1480,11 @@ test('a hook that returns early still reads its whole input, so the writer never
   }
 });
 
-test('a hook that never reads its input exits while the caller still holds its stdin open', async () => {
+test('a hook that returns without reading its input exits while the caller still holds its stdin open', async () => {
   const REGISTRY_DIR = tmp();
   mk(REGISTRY_DIR).setupClaudeHook('nr', null, null, [], [], [], null, null, [], true);
-  for (const key of ['acksScript', 'ctxwarnScript', 'selectionScript', 'noticeScript', 'ipcdeltaScript', 'toolBoundaryScript']) {
+  fs.rmSync(path.join(REGISTRY_DIR, 'pending', 'nr'), { recursive: true, force: true });
+  for (const key of ['pendingScript', 'acksScript', 'ctxwarnScript', 'selectionScript', 'noticeScript', 'ipcdeltaScript', 'toolBoundaryScript']) {
     const child = cp.spawn('bash', [pathFor(REGISTRY_DIR, 'nr', key)], { ...HOOK_SPAWN, stdio: ['pipe', 'pipe', 'pipe'] });
     child.stdin.on('error', () => {});
     child.stdin.write('{"hook_event_name":"UserPromptSubmit"}');
@@ -1493,7 +1493,7 @@ test('a hook that never reads its input exits while the caller still holds its s
       child.on('exit', (code) => { clearTimeout(timer); resolve(code); });
     });
     child.stdin.destroy();
-    assert.strictEqual(status, 0, `${key} must not wait for EOF on a stdin it never reads`);
+    assert.strictEqual(status, 0, `${key} must not wait for EOF on a stdin it does not read`);
   }
 });
 
@@ -1923,7 +1923,7 @@ test('every bash hook spawn in this file carries HOOK_SPAWN, so a stalled child 
   const src = fs.readFileSync(__filename, 'utf8');
   const calls = src.match(/(?:spawn|spawnSync|execFileSync)\('bash'/g) || [];
   const guarded = src.match(/(?:spawn|spawnSync|execFileSync)\('bash',[^{]*\{\s*\.\.\.HOOK_SPAWN\b/g) || [];
-  assert.strictEqual(calls.length, 25);
+  assert.strictEqual(calls.length, 23);
   assert.strictEqual(guarded.length, calls.length);
   assert.deepStrictEqual(HOOK_SPAWN, { timeout: 30000, killSignal: 'SIGKILL' });
 });

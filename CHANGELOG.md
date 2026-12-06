@@ -13,7 +13,7 @@ blocks a release.
 
 ## Unreleased
 
-- Hook scripts that read their input now also read it when they return early, so the calling CLI never writes to a closed pipe.
+- The live-output, console and Codex session-start hook scripts now read their input before returning early, so the calling CLI never writes to a closed pipe.
 
 ## 5.238.0 — 2026-12-06
 

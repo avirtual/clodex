@@ -522,7 +522,7 @@ JSEOF
 if [ ! -d "${pendingDir}" ]; then
   shopt -s nullglob
   set -- "${path.join(REGISTRY_DIR, 'pending', '.claims', name)}".draining.* "${pendingDir}".draining.*
-  [ $# -gt 0 ] || { IFS= read -r -d '' _; exit 0; }
+  [ $# -gt 0 ] || exit 0
 fi
 IFS= read -r -d '' JS <<'JSEOF' || true
 const fs = require('fs'), path = require('path');
