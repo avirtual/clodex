@@ -5,7 +5,7 @@
     "${CLODEX_BIN}/clodex-run-tests.js"
   ],
   "cwd": "${TEAM_ROOT}",
-  "description": "scripts/run-tests.js on TEAM ROOT unless `tree` is a worktree. scope: own = branch tests + shape checks, no lock; full = gate. files: just these. shots: png/jpg dir; needs files. output: stdout tail. alone: true/false = ask for or decline the runner alone this run.",
+  "description": "scripts/run-tests.js on TEAM ROOT unless `tree` is a worktree. scope: own = branch tests + shape checks, no lock; full = gate. files: just these. shots: png/jpg dir; needs files. output: stdout tail.",
   "timeoutMs": 2160000,
   "maxBytes": 1024,
   "replyStderr": true,
