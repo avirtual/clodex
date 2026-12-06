@@ -9489,7 +9489,8 @@ for (const [reason, testRunner, recovery] of [
     p.b.f.injected.length = 0;
     p.b.f.m._handleTask(p.b.f.seat('lead'), { type: 'task', sub: 'respec', id: 't1', who: null, body: 'x' });
     assert.deepStrictEqual(p.b.f.injected, [
-      `error: respec replaces the spec of an OPEN ticket; t1 is done — it is held at "verify: box"; ${recovery}`,
+      `[agent:task] error: respec replaces the spec of an OPEN ticket; t1 is done — it is held at "verify: box"; ${recovery}`
+      + ' — your task respec body (1 bytes) is saved for the next 30 minutes and then swept: /tmp/spill-stub.txt — copy it out before then',
     ]);
   });
 }
