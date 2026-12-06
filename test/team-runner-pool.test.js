@@ -2231,7 +2231,9 @@ for (const [hostArch, fallback, pool, want] of [
 }
 
 test('t2622: with amd64 required and no suite client, neither the gate run nor the shadow run picks or sends anything', async () => {
-  const f = mkFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'all', gate: 'on', box: true, arch: 'amd64' } }, peers: [R1], client: null });
+  const warns = [];
+  const log = { info: () => {}, warn: (tag, msg) => { warns.push(msg); }, error: () => {}, debug: () => {} };
+  const f = mkFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'all', gate: 'on', box: true, arch: 'amd64' } }, peers: [R1], client: null, extraDeps: { log } });
   const team = f.tm.loadManifest('team');
   require('../team-box').writeBox(team.dir, BOX_TEXT);
   const asked = [];
@@ -2239,6 +2241,9 @@ test('t2622: with amd64 required and no suite client, neither the gate run nor t
   f.m._runnerPeerStatus = () => { asked.push('peer'); return { id: 'p1' }; };
   const got = await f.m._boxDecide(team, { id: 't1' }, '/w', {});
   assert.deepStrictEqual([got.decided, got.fallbackCode, got.why], [false, 'runner-unreachable', 'no suite client on this node']);
-  assert.strictEqual(await f.m._shadowSubmit(team, { id: 't1' }, '/w', {}), null);
+  const shadowTeam = { ...team, testRunner: { ...team.testRunner, gate: 'shadow' } };
+  warns.length = 0;
+  assert.strictEqual(await f.m._shadowSubmit(shadowTeam, { id: 't1' }, '/w', {}), null);
+  assert.deepStrictEqual(warns, ['ticket t1: verify shadow run not submitted — no suite client on this node']);
   assert.deepStrictEqual(asked, []);
 });
