@@ -422,7 +422,7 @@
 | `_stampBoxRetryRun` | re-load, set or clear the in-flight attempt's `run` (queued or running, its job and runner) | tickets.json boxRetry | none | ticket-loop-verify.test.js |
 | `_stampVerifyHold` | re-load, set or clear the verify hold and its event, null being a no-op when absent | tickets.json verifyHold | recordEvent | hold-recovery-single-source.test.js ticket-loop-verify.test.js |
 | `_slowTestsOwned` | the slow test names that appear in files under the runner's TEST_ROOTS the branch changed since its merge base or recorded base | none | _slowTestsOwnedFrom, gitWorktree.mergeBase | ticket-loop-verify.test.js |
-| `_reapRunner` | kills an abandoned suite runner pid that is still alive, never this process | none | _killRunner | sigkill-pid-census.test.js |
+| `_reapRunner` | kills an abandoned suite runner pid that is still alive, never this process, and writes its ledger end row when it knows the run id | suite-runs.jsonl | _killRunner, _ledgerReapEnd | sigkill-pid-census.test.js ticket-loop-verify.test.js |
 | `_stampVerifyPhase` | re-load, set or clear the verify phase the board renders (suite run 1 or 2, reviewer spawn), null being a no-op when absent | tickets.json verifyPhase | none | ticket-loop-verify.test.js |
 | `_setLoopStep` | re-load, set or clear the loop step and end the stall episode | tickets.json loopStep, lastActivityAt, nudgedAt | none | ticket-loop-verify.test.js |
 | `_writeTicketSuiteFailure` | preserves a red run's output as a per-ticket per-round stamped file in the task dir, written aside and renamed | task dir suite-failure file | _ticketDiffDest, ensureDir | ticket-loop-verify.test.js ticket-auto-merge.test.js |
