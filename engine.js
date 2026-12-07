@@ -1055,6 +1055,7 @@ const hostHold = createHostHold({
   onRelease: (reason) => manager._releaseHostHold(reason),
 });
 const { createSuiteHoldNotice } = require('./suite-hold-notice');
+const { selectOwnTests } = require('./own-test-selection');
 const suiteHoldNotice = createSuiteHoldNotice({ file: path.join(REGISTRY_DIR, 'suite-hold-notices.json'), log });
 suiteHoldNotice.boot();
 
@@ -1333,6 +1334,7 @@ const SessionManager = createSessionManager({
   relaunchUnavailable: restartUnavailable,
   restartWaitState: () => (seams.restartWaitState ? seams.restartWaitState() : null),
   hostHold,
+  selectOwnTests,
   suiteHoldNotice,
   restartSession: (...a) => restartSession(...a),
   getPluginHooks: () => (pluginHost ? pluginHost.hooks : null),

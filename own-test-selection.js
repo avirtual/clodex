@@ -1,5 +1,5 @@
 'use strict';
 
-const { selectOwnTests } = require('./scripts/clodex-run-tests');
+const { selectOwnTests, hostTestRoots } = require('./scripts/clodex-run-tests');
 
-module.exports = { selectOwnTests };
+module.exports = { selectOwnTests, hostTestRoots };

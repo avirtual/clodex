@@ -48,6 +48,7 @@ const { ensureDir: ensureDirMode700, atomicWriteFileSync } = require('./fs-util'
 const { seedSandboxSessions } = require('./sandbox-seeds');
 const teamBox = require('./team-box');
 const teamStaging = require('./team-staging');
+const { hostTestRoots } = require('./own-test-selection');
 const { dockerArchOf, ARCH_SPELLINGS, ARCH_REQUIREMENTS } = require('./suite-box');
 const RUNNER_OWNER = require('crypto').randomUUID();
 const { createHash } = require('crypto');
@@ -7099,9 +7100,45 @@ function createTicketMethods(deps, shared) {
         const runIds = new Map();
         const runOpts = { onSpawn: (pid, runId) => { ownPid = pid; runIds.set(pid, runId); this._stampRunnerPid(team, ticketId, pid, null, runId); } };
         const reap = (s, why) => this._reapRunner(ticketId, s.runnerPid, runIds.get(s.runnerPid), why);
+        const toReview = (body) => {
+          this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body });
+          this._stampVerifyPhase(team, ticketId, { phase: 'reviewer', since: Date.now() });
+          this._setLoopStep(team, ticketId, 'review');
+          atStep = 'review';
+          this._spawnTicketReview(team, ticketId, written.path, delta.path, { omitted, reviewBase, target });
+        };
+        let own = null;
+        if (ticket.staging) {
+          let sel;
+          try {
+            sel = deps.selectOwnTests({
+              tree: wt.path,
+              roots: hostTestRoots(Array.isArray(team.testRoots) ? JSON.stringify(team.testRoots) : ''),
+              base: ticket.staging,
+            });
+          } catch (e) {
+            sel = { ok: false, reason: 'threw', message: e && e.message ? e.message : String(e) };
+          }
+          const files = sel && sel.ok && Array.isArray(sel.files) ? sel.files : [];
+          own = { base: (sel && sel.base) || null, files: files.length, counts: (sel && sel.ok && sel.counts) || null };
+          if (!sel || (!sel.ok && sel.reason !== 'nothing-touched')) {
+            this._stampOwnVerify(team, ticketId, { ...own, ran: false, at: Date.now() });
+            fail('verify: suite', `the own-scope tests of ${branch} could not be selected against the staging branch ${ticket.staging}: ${(sel && sel.message) || 'the selector returned nothing'}`,
+              `ran selectOwnTests(base ${ticket.staging}) in ${wt.path}; no suite, no reviewer`, 'infra');
+            return;
+          }
+          if (!files.length) {
+            this._stampOwnVerify(team, ticketId, { ...own, ran: false, at: Date.now() });
+            this._stampSuiteProvenance(team, ticketId, 'verify', null);
+            toReview(`ticket ${ticketId} verify: no tests selected for this branch, nothing ran — spawning reviewer`);
+            return;
+          }
+          runOpts.files = files;
+        }
         this._stampVerifyPhase(team, ticketId, { phase: 'suite', since: Date.now(), run: 1 });
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} verify: suite running on ${branch}` });
         let suite = await this._runTicketSuite(team, ticket, null, runOpts);
+        if (own) this._stampOwnVerify(team, ticketId, { ...own, ran: !suite.deferred && !suite.held && !suite.cancelled, at: Date.now() });
         let still = this._loadTicket(team, ticketId);
         if (suite.cancelled) { superseded = true; return; }
         if (!current(still)) { reap(suite, 'the ticket moved on during the verify run'); return; }
@@ -7216,11 +7253,8 @@ function createTicketMethods(deps, shared) {
           return;
         }
 
-        this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: [`ticket ${ticketId} verify: suite green (${suite.summary})${this._suiteWhere(suite)} — spawning reviewer`, this._suiteLateRed(suite), envDroppedLine(suite.envDropped)].filter(Boolean).join('\n') });
-        this._stampVerifyPhase(team, ticketId, { phase: 'reviewer', since: Date.now() });
-        this._setLoopStep(team, ticketId, 'review');
-        atStep = 'review';
-        this._spawnTicketReview(team, ticketId, written.path, delta.path, { omitted, reviewBase, target });
+        const green = own ? `own-scope suite green (${suite.summary}; ${own.counts})` : `suite green (${suite.summary})`;
+        toReview([`ticket ${ticketId} verify: ${green}${this._suiteWhere(suite)} — spawning reviewer`, this._suiteLateRed(suite), envDroppedLine(suite.envDropped)].filter(Boolean).join('\n'));
       } catch (e) {
         fail(atStep, `the loop threw: ${e && e.message ? e.message : String(e)}`,
           atStep === 'review' ? 'verify passed and the diff was written; the throw came at or after the review spawn' : 'no reviewer spawned', 'infra');
@@ -7655,13 +7689,24 @@ function createTicketMethods(deps, shared) {
       }
       const gated = !home && !(opts && opts.merge) && team.testRunner && team.testRunner.peer && team.testRunner.gate === 'on';
       if (gated && deps.hostHold && deps.hostHold.held('verify', ticket.id)) return Object.assign(out, { deferred: true, error: VERIFY_HOST_HELD });
-      const shadow = home ? null : await this._shadowSubmit(team, ticket, cwd, opts);
+      const files = opts && Array.isArray(opts.files) && opts.files.length ? opts.files.map(String) : null;
+      const ownHeld = files && gated ? homeArchHold(team.testRunner, deps.hostArch) : null;
+      if (ownHeld) {
+        const fallback = FALLBACK_CODES['arch-mismatch'].reason;
+        const why = 'the own-scope verify of a staging ticket runs only on the home machine';
+        return Object.assign(out, {
+          held: true, decidedBy: null, fallback, fallbackCode: 'arch-mismatch', fallbackClass: FALLBACK_CODES['arch-mismatch'].class, fallbackWhy: why, holdWhy: ownHeld,
+          error: `no box result (${fallback}): ${why}; not run on the home suite (${ownHeld})`,
+          box: { runner: null, jobId: null, treeHash: null, definitionHash: null, image: null, fallbackCode: 'arch-mismatch', fallbackClass: FALLBACK_CODES['arch-mismatch'].class },
+        });
+      }
+      const shadow = home || files ? null : await this._shadowSubmit(team, ticket, cwd, opts);
       // Read before the run and never later: a sha newer than what ran sends a hand editing correct work. The lock wait (taken by the
       // child) stays uncovered; `headEnd` below reports whether HEAD moved.
       out.startedAt = new Date().toISOString();
       out.head = await gitWorktree.currentBranch(cwd).catch(() => null);
       const gateRunner = team.testRunner;
-      const box = !home && gateRunner && gateRunner.peer && gateRunner.gate === 'on' ? await this._boxDecide(team, ticket, cwd, opts) : null;
+      const box = !home && !files && gateRunner && gateRunner.peer && gateRunner.gate === 'on' ? await this._boxDecide(team, ticket, cwd, opts) : null;
       if (box && box.cancelled) {
         return Object.assign(out, { cancelled: box.cancelled, decidedBy: null, error: `the box run was cancelled (${box.cancelled})` });
       }
@@ -7692,7 +7737,7 @@ function createTicketMethods(deps, shared) {
       const res = boxed ? { code: boxed.status, stdout: boxed.stdout, stderr: boxed.stderr } : await new Promise((resolve) => {
         let child;
         try {
-          child = childProcess.spawn(process.execPath, [runner, '--reporter=dot'], {
+          child = childProcess.spawn(process.execPath, [runner, '--reporter=dot', ...(files || [])], {
             cwd,
             env: {
               ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('CLODEX_SUITE_'))),
@@ -8618,6 +8663,18 @@ function createTicketMethods(deps, shared) {
         ticketsStore.save(team.root, tickets);
       } catch (e) {
         log.error('ticket', `suite provenance stamp for ${ticketId} failed: ${e.message}`);
+      }
+    },
+
+    _stampOwnVerify(team, ticketId, row) {
+      try {
+        const tickets = ticketsStore.load(team.root);
+        const rec = tickets.find((t) => t.id === ticketId);
+        if (!rec) return;
+        rec.ownVerify = row;
+        ticketsStore.save(team.root, tickets);
+      } catch (e) {
+        log.error('ticket', `own-scope verify stamp for ${ticketId} failed: ${e.message}`);
       }
     },
 
