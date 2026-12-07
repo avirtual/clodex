@@ -5373,9 +5373,8 @@ test('t2631: a commit landing during a red first run is refused at moved after a
   let runs = 0;
   const s = stagingVerifyFixture({ stub: SUITE_STUBS.red, onSuite: () => {
     runs += 1;
-    if (runs !== 1) return;
-    git(wt, ['commit', '-q', '--allow-empty', '-m', 'late']);
-    fsReal.writeFileSync(pathReal.join(wt, 'scripts', 'run-tests.js'), SUITE_STUBS.green);
+    if (runs === 1) git(wt, ['commit', '-q', '--allow-empty', '-m', 'late']);
+    else fsReal.writeFileSync(pathReal.join(wt, 'scripts', 'run-tests.js'), SUITE_STUBS.green);
   } });
   wt = s.wt;
   await s.runLoop('t1');
