@@ -7657,6 +7657,20 @@ function createTicketMethods(deps, shared) {
       try { treeReal = fs.realpathSync(treeDir); } catch (e) { return [`setup paths not linked: ${e.message}`]; }
       const inside = (p) => p === treeReal || p.startsWith(treeReal + path.sep);
       const inRoot = !path.relative(team.root, treeDir).startsWith('..');
+      const exclude = path.join(team.root, '.git', 'info', 'exclude');
+      const excludeLink = (norm) => {
+        const pattern = `/${norm.split(path.sep).join('/')}`;
+        try {
+          if (!fs.statSync(path.join(team.root, '.git')).isDirectory()) {
+            warns.push(`could not add ${pattern} to the info/exclude of ${team.root}: its .git is not a directory`);
+            return;
+          }
+          const cur = fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '';
+          if (cur.split(/\r?\n/).includes(pattern)) return;
+          fs.mkdirSync(path.dirname(exclude), { recursive: true });
+          fs.appendFileSync(exclude, `${cur && !cur.endsWith('\n') ? '\n' : ''}${pattern}\n`);
+        } catch (e) { warns.push(`could not add ${pattern} to ${exclude}: ${e.message}`); }
+      };
       for (const rel of paths) {
         if (typeof rel !== 'string' || !rel || path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..')) {
           warns.push(`setup path ${JSON.stringify(rel)} refused: not a relative path inside the tree`);
@@ -7665,7 +7679,8 @@ function createTicketMethods(deps, shared) {
         const norm = path.normalize(rel);
         if (norm === 'node_modules' || norm === '.') continue;
         const link = path.join(treeDir, norm);
-        if (entry(link)) continue;
+        const have = entry(link);
+        if (have) { if (have.isSymbolicLink()) excludeLink(norm); continue; }
         const src = path.join(team.root, norm);
         if (!fs.existsSync(src)) { warns.push(`setup path ${rel} not linked: ${src} does not exist — install it in the team root`); continue; }
         let parent = treeDir;
@@ -7684,6 +7699,7 @@ function createTicketMethods(deps, shared) {
         try { fs.symlinkSync(inRoot ? path.relative(path.dirname(link), src) : src, link); } catch (e) {
           if (!entry(link)) warns.push(`could not link setup path ${rel} into the tree: ${e.message}`);
         }
+        if (entry(link)) excludeLink(norm);
       }
       return warns;
     },

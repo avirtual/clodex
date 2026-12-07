@@ -384,6 +384,50 @@ const rootModules = (root) => {
   fs.writeFileSync(path.join(dir, 'three', 'index.js'), 'module.exports = 3;\n');
   return dir;
 };
+const ignoreModulesOnStage = (root) => {
+  g(root, 'checkout', '-q', 'stage-1');
+  fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n');
+  g(root, 'add', '.gitignore');
+  g(root, 'commit', '-q', '-m', 'ignore node_modules');
+  g(root, 'checkout', '-q', 'master');
+};
+const excludeLines = (root) => {
+  try { return fs.readFileSync(path.join(root, '.git', 'info', 'exclude'), 'utf8').split('\n').filter((l) => l === '/v1/node_modules').length; } catch { return 0; }
+};
+
+test('a linked setup path under a node_modules/ ignore line leaves the staging checkout clean for every isDirty gate, once-written, without hiding a tracked change', async () => {
+  const f = mkFixture({ staging: 'stage-1', testRunner: SETUP_RUNNER });
+  ignoreModulesOnStage(f.root);
+  rootModules(f.root);
+  const tree = path.join(path.dirname(f.root), 'repo-staging-stage-1');
+  await f.m._stagingMergeDir(f.team, 'stage-1');
+  assert.strictEqual(fs.lstatSync(path.join(tree, 'v1', 'node_modules')).isSymbolicLink(), true);
+  assert.deepStrictEqual(await realWorktree.isDirty(tree), { ok: true, dirty: false });
+  assert.deepStrictEqual(await f.m._stagingCheckSite(f.team, 'stage-1'), { ok: true, dir: tree });
+  await f.m._stagingMergeDir(f.team, 'stage-1');
+  assert.strictEqual(excludeLines(f.root), 1, 'the pattern is written once across merges');
+  fs.writeFileSync(path.join(tree, 'a.txt'), 'changed\n');
+  assert.deepStrictEqual(await realWorktree.isDirty(tree), { ok: true, dirty: true }, 'a tracked change still reads dirty');
+  g(tree, 'checkout', '--', 'a.txt');
+  await f.teamVerb('[agent:team staging off]');
+  assert.strictEqual(fs.existsSync(tree), false, 'staging off removes the linked checkout');
+});
+
+test('a link already in place in an existing staging checkout gets its exclude pattern on the next merge', async () => {
+  const f = mkFixture({ staging: 'stage-1' });
+  ignoreModulesOnStage(f.root);
+  const src = rootModules(f.root);
+  const tree = path.join(path.dirname(f.root), 'repo-staging-stage-1');
+  await f.m._stagingMergeDir(f.team, 'stage-1');
+  fs.mkdirSync(path.join(tree, 'v1'));
+  fs.symlinkSync(src, path.join(tree, 'v1', 'node_modules'));
+  assert.deepStrictEqual(await realWorktree.isDirty(tree), { ok: true, dirty: true }, 'ENTER: the hand-made link reads dirty');
+  f.team.testRunner = SETUP_RUNNER;
+  await f.m._stagingMergeDir(f.team, 'stage-1');
+  assert.strictEqual(excludeLines(f.root), 1);
+  assert.deepStrictEqual(await realWorktree.isDirty(tree), { ok: true, dirty: false });
+});
+
 
 test('a staging checkout of a team with no root package.json gets each declared setup path linked to the root copy', async () => {
   const f = mkFixture({ staging: 'stage-1', testRunner: SETUP_RUNNER });
@@ -419,13 +463,15 @@ test('an existing staging checkout gains the setup path on its next merge; a rea
 
 test('a promotion tree gets the declared setup path linked; a hand ticket tree does not', async () => {
   const f = mkFixture({ staging: 'stage-1', testRunner: SETUP_RUNNER });
+  ignoreModulesOnStage(f.root);
   rootModules(f.root);
   await f.teamVerb('[agent:team staging promote]');
   const ptree = g(f.root, 'worktree', 'list', '--porcelain').split('\n\n')
-    .find((b) => b.includes(`branch refs/heads/promote-${STAGE_SHA.slice(0, 12)}`));
+    .find((b) => b.includes(`branch refs/heads/promote-${g(f.root, 'rev-parse', 'stage-1').slice(0, 12)}`));
   assert.ok(ptree, 'the promotion tree was created');
   const pdir = ptree.split('\n')[0].replace(/^worktree /, '');
   assert.strictEqual(fs.realpathSync(path.join(pdir, 'v1', 'node_modules')), path.join(path.dirname(f.root), 'repo', 'v1', 'node_modules'));
+  assert.deepStrictEqual(await realWorktree.isDirty(pdir), { ok: true, dirty: false }, 'the linked promotion tree reads clean');
 
   f.add('hand staging start', 'staged work');
   await until(() => !!(f.one('t2') && f.one('t2').worktree));
