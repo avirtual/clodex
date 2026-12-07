@@ -544,8 +544,34 @@ revert either. `task list` marks such a row `[unreviewed]`, and the lead's
 `[agent:task reject]` reopens it as it does any ACCEPT. The full suite and
 the cold review happen on the staging branch as a whole: the branch-level
 check and the promotion into the trunk, which takes the normal reviewed path,
-are what test and review staging work. A team must not publish from the
-staging branch.
+are what test and review staging work. Its merge commit says
+`Unreviewed staging merge: own-scope tests only.` in place of the review
+rounds and verdict, and the team status's last reviewer verdict skips it. A
+team must not publish from the staging branch.
+
+`[agent:team staging check]` (lead only) runs the full suite on the staging
+tip in the checkout staging merges use, on the process-wide merge chain, so
+no merge and no other check runs beside it; a second request while one is
+waiting or running is answered with that and not queued. A missing staging
+branch, a checkout git will not make and a dirty or wrong-branch checkout are
+refused at once; otherwise the reply is `staging check of <branch> at <sha12>
+queued`. The tip is read when the check starts, so a merge queued ahead of it
+is measured. The run is a post-merge run (suite lock at the team root, the
+team's box when `gate` is on, run at home under `fallback:hold` or an
+architecture home lacks) with the ledger kind `staging-check`. Nothing on the
+branch is changed or reverted, green or red. The lead gets one `ticket-loop`
+message, `[staging check] <branch> at <sha12>: <outcome> — <summary>`, plus
+the failing tests and the path of the preserved output (under the project's
+`tasks/staging-<branch>/`) when it is not green. A pending restart holds while
+a check runs, and a check that comes up while a restart is waiting is not run.
+The last result, `{ branch, sha, outcome, summary, at }` with outcome `green`,
+`red` or `could-not-run`, is kept in `staging-check.json` beside the team's
+`team.json`. Bare `[agent:team staging]` adds how many commits the branch is
+ahead of the trunk, how many of those are merges of unreviewed tickets (a done
+`unreviewed` ticket stamped for the branch whose round `headSha` is the second
+parent of a merge commit in `<trunk>..<staging>`), and the last check: its
+outcome, sha, how many commits behind the tip it is (or that it is on a commit
+no longer in the branch) and its age, or `never run`.
 
 **Test roots.** A hand's `clodex-run-tests` `own` run picks the tests for the
 code its branch changed ("by subject") from the test files under the team's
