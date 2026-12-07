@@ -5864,7 +5864,7 @@ test('t2633: a suite that could not run holds the promotion: ticket, worktree an
   const { f, repo } = p;
   const branch = `promote-${p.tip().slice(0, 12)}`;
   const tree = pathReal.join(repo.dir, '.clodex-wt', branch);
-  await p.promote();
+  await f.m._promoteStaging(f.team, () => {});
   await p.settle();
   const t = f.one('t3');
   assert.strictEqual(t.state, 'done');
