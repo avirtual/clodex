@@ -4714,12 +4714,14 @@ test('staging: with stage-1 checked out in a foreign worktree, the merge escalat
 
   const esc = f.esc();
   assert.strictEqual(esc.length, 1);
-  assert.deepStrictEqual(esc[0].body.split('\n').slice(0, 4), [
+  const head = [
     '[ticket t1 ESCALATED] the loop stopped at: merge: on-master',
     '',
     `EVIDENCE: the checkout of the staging branch stage-1 at ${stagingTree} could not be prepared: ${refusal}`,
     'ALREADY TRIED: nothing was merged; tl-1 still waits to land on stage-1',
-  ]);
+    '',
+  ].join('\n');
+  assert.strictEqual(esc[0].body.slice(0, head.length), head);
   assert.strictEqual(git(repo.dir, ['rev-parse', 'stage-1']), repo.baseSha, 'stage-1 did not move');
   assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
   assert.strictEqual(fsReal.existsSync(stagingTree), false, 'no staging checkout was left behind');
