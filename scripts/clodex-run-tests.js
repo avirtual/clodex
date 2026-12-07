@@ -378,6 +378,7 @@ const OWN_TREE_READERS = [
     'test/own-tree-readers.test.js',
     'test/real-os-session-deps.test.js',
     'test/test-client-literal-address.test.js',
+    'test/test-kill-guard.test.js',
   ]],
   ['test/ and cli/test *.test.mjs, *.test.cjs', (rel) => /^(test|cli\/test)\/(?!(.*\/)?fixtures\/).*\.test\.[cm]js$/.test(rel), [
     'test/clodex-run-tests-bin.test.js',

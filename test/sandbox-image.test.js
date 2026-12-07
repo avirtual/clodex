@@ -184,6 +184,7 @@ test('entrypoint: drops to the remapped user with setpriv as its last step', () 
 
 const { execFileSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { killPid } = require('./lib/kill-pid');
 
 const HOOKS_PATH = path.join(__dirname, '..', 'docker', 'web', 'clodex-hooks.sh');
 const HOOKS = fs.readFileSync(HOOKS_PATH, 'utf8');
@@ -304,7 +305,7 @@ test('clodex-hooks.sh under dash: a setup past CLODEX_SETUP_TIMEOUT is killed an
     assert.match(child, /^\d+$/, 'ENTER: the setup forked a child into its process group');
     let stat = '';
     try { stat = execFileSync('ps', ['-o', 'stat=', '-p', child], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { stat = ''; }
-    if (stat && !stat.startsWith('Z')) process.kill(Number(child), 'SIGKILL');
+    if (stat && !stat.startsWith('Z')) killPid(child, 'SIGKILL');
     assert.ok(stat === '' || stat.startsWith('Z'), `the group kill reached the setup's child (ps stat "${stat}")`);
     const last = JSON.parse(fs.readFileSync(path.join(box.dirs.data, '.clodex-setup', 'last.json'), 'utf8'));
     assert.deepStrictEqual({ exit: last.exit, timedOut: last.timedOut }, { exit: 124, timedOut: true });

@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { killPid } = require('./lib/kill-pid');
 
 const ROOT = path.join(__dirname, '..');
 const DIGEST = path.join(ROOT, 'scripts', 'clodex-run-tests.js');
@@ -292,7 +293,7 @@ test('t2598: a run whose test process is killed by a signal ends killed, naming 
   const { root } = mkRunnerRoot();
   const marker = path.join(root, 'running');
   fs.writeFileSync(path.join(root, 'one.test.js'), "const { test } = require('node:test');\n"
-    + `test('held', () => { require('fs').writeFileSync(${JSON.stringify(marker)}, String(process.ppid)); const ppid = process.ppid; return new Promise(() => setInterval(() => { try { process.kill(ppid, 0); } catch { process.exit(1); } }, 100)); });\n`);
+    + `test('held', () => { const fs = require('fs'); fs.writeFileSync(${JSON.stringify(`${marker}.tmp`)}, String(process.ppid)); fs.renameSync(${JSON.stringify(`${marker}.tmp`)}, ${JSON.stringify(marker)}); const ppid = process.ppid; return new Promise(() => setInterval(() => { try { process.kill(ppid, 0); } catch { process.exit(1); } }, 100)); });\n`);
   const file = path.join(root, 'ledger.jsonl');
   const { spawn } = require('node:child_process');
   const child = spawn(process.execPath, [path.join(root, 'scripts', 'run-tests.js'), '--reporter=dot', 'one.test.js'], {
@@ -300,9 +301,12 @@ test('t2598: a run whose test process is killed by a signal ends killed, naming 
   });
   t.after(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch {} });
   const closed = new Promise((resolve) => child.on('close', resolve));
-  for (let i = 0; i < 400 && !fs.existsSync(marker); i++) await new Promise((r) => setTimeout(r, 25));
-  assert.ok(fs.existsSync(marker), 'ENTER: the test process is running');
-  process.kill(Number(fs.readFileSync(marker, 'utf8')), 'SIGKILL');
+  const readPid = () => { try { return Number(fs.readFileSync(marker, 'utf8')); } catch { return NaN; } };
+  const isPid = (n) => Number.isInteger(n) && n > 1;
+  let pid = readPid();
+  for (let i = 0; i < 400 && !isPid(pid); i++) { await new Promise((r) => setTimeout(r, 25)); pid = readPid(); }
+  assert.ok(isPid(pid), `ENTER: the test process is running and wrote its parent pid (read ${pid})`);
+  killPid(pid, 'SIGKILL');
   await closed;
   const recs = readLedger(file);
   assert.deepStrictEqual(recs.map((x) => [x.id, x.phase]), [['run-sig', 'start'], ['run-sig', 'end']], 'one start, one end');

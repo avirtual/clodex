@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { killPid } = require('./lib/kill-pid');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'cloud-review.sh');
 const POST = path.join(__dirname, '..', 'scripts', 'cloud-review-post.sh');
@@ -34,7 +35,7 @@ function killPoller(out) {
 
 function killMatching(pattern) {
   const pids = (spawnSync('pgrep', ['-f', pattern], { encoding: 'utf-8' }).stdout || '').split('\n').filter(Boolean);
-  for (const pid of pids) { try { process.kill(Number(pid), 'SIGKILL'); } catch {} }
+  for (const pid of pids) { try { killPid(pid, 'SIGKILL'); } catch {} }
 }
 
 const RECORD = 'if [ -t 1 ]; then T=yes; else T=no; fi; { printf \'%s\\n\' "$@"; printf \'%s\\n\' "--ENV--" "TTY=$T"; env; } > "$CLOUD_REVIEW_REC"';
