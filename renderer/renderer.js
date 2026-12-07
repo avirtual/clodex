@@ -6565,6 +6565,7 @@ const wsLogsSize = document.getElementById('ws-logs-size');
 const wsLogsAge = document.getElementById('ws-logs-age');
 const wsLogsClearBtn = document.getElementById('ws-logs-clear-btn');
 const prefsWsAutoClear = document.getElementById('prefs-ws-auto-clear');
+const prefsWsSessionAge = document.getElementById('prefs-ws-session-age');
 const wsAutoClearStatus = document.getElementById('ws-auto-clear-status');
 const prefsRemoteEnabled = document.getElementById('prefs-remote-enabled');
 const prefsRemoteBasePath = document.getElementById('prefs-remote-base-path');
@@ -7005,7 +7006,7 @@ async function refreshWsStatus() {
 
 let wsLogsTotalBytes = 0;
 let wsLogsPreviewSeq = 0;
-function wsSelectedAge() { return wsLogsAge.value || '30d'; }
+function wsSelectedAge() { return wsLogsAge.value || '7d'; }
 function wsAgeLabel() {
   const opt = wsLogsAge.options[wsLogsAge.selectedIndex];
   return opt ? opt.textContent.trim() : wsSelectedAge();
@@ -7061,8 +7062,16 @@ wsLogsAge.addEventListener('change', previewWsLogs);
 const WS_AUTO_CLEAR_AGES = ['180d', '90d', '30d', '7d'];
 wsLogsAge.addEventListener('change', () => {
   if (!WS_AUTO_CLEAR_AGES.includes(wsLogsAge.value)) return;
-  window.api.setSettings({ wirescopeClearAge: wsLogsAge.value }).catch(() => {});
+  window.api.setSettings({ wirescopeBodyAge: wsLogsAge.value }).catch(() => {});
 });
+
+const WS_SESSION_AGES = ['never', '365d', '180d', '90d'];
+if (prefsWsSessionAge) {
+  prefsWsSessionAge.addEventListener('change', () => {
+    if (!WS_SESSION_AGES.includes(prefsWsSessionAge.value)) return;
+    window.api.setSettings({ wirescopeSessionAge: prefsWsSessionAge.value }).catch(() => {});
+  });
+}
 
 function wsAutoClearLine(st) {
   if (!st) return 'Last automatic clear: status unavailable';
@@ -7070,8 +7079,12 @@ function wsAutoClearLine(st) {
   if (st.skipped === 'external') return 'Automatic clear not run: this proxy was not started by Clodex';
   if (st.skipped === 'foreign-log-dir') return 'Automatic clear not run: this proxy writes its logs outside the folder Clodex manages';
   if (st.error) return `Last automatic clear failed: ${st.error}`;
+  if (st.sessionError) return `Last automatic clear freed ${fmtBytes(st.bytesReclaimed || 0)}; removing old sessions failed: ${st.sessionError}`;
   if (!st.lastSuccessAt) return 'Last automatic clear: never run yet';
-  return `Last automatic clear: ${new Date(st.lastSuccessAt).toLocaleString()}, freed ${fmtBytes(st.bytesReclaimed || 0)}`;
+  const sessions = Number.isFinite(st.sessionsRemoved)
+    ? `; removed ${st.sessionsRemoved} sessions, ${fmtBytes(st.sessionBytesReclaimed || 0)}`
+    : '';
+  return `Last automatic clear: ${new Date(st.lastSuccessAt).toLocaleString()}, freed ${fmtBytes(st.bytesReclaimed || 0)}${sessions}`;
 }
 
 async function refreshWsAutoClear() {
@@ -9721,7 +9734,8 @@ async function openPrefs(group = null) {
   setTerminalReports(s.terminalReports);
   if (prefsTerminalRemote) prefsTerminalRemote.checked = s.terminalRemote === 'on';
   if (prefsWsAutoClear) prefsWsAutoClear.checked = s.wirescopeAutoClear !== false;
-  if (WS_AUTO_CLEAR_AGES.includes(s.wirescopeClearAge)) wsLogsAge.value = s.wirescopeClearAge;
+  if (WS_AUTO_CLEAR_AGES.includes(s.wirescopeBodyAge)) wsLogsAge.value = s.wirescopeBodyAge;
+  if (prefsWsSessionAge && WS_SESSION_AGES.includes(s.wirescopeSessionAge)) prefsWsSessionAge.value = s.wirescopeSessionAge;
   if (prefsSpillTickets) prefsSpillTickets.checked = s.spillTickets !== false;
   if (prefsSpillMessages) prefsSpillMessages.checked = s.spillMessages !== false;
   if (prefsSpillProse) prefsSpillProse.checked = s.spillProse !== false;

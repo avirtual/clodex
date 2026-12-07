@@ -203,22 +203,34 @@ on by default; Preferences → capture logs, "Clear automatically, once a day").
 An hourly tick, first five minutes after start, runs when `wirescopeAutoClear`
 is on, no run is in flight and the last success is at least 24 h old. It probes
 the supervisor's `baseUrl()`; an unreachable proxy is skipped silently. A
-reachable one gets one `POST /_prune` with `older_than=<wirescopeClearAge>`
-(180d/90d/30d/7d, default 30d; the manual `any` age is never used
-automatically), `tier=receipts`, `scope=all`, no dry run, and a 30 minute
-timeout (the manual button keeps `PROXY_REPORT_TIMEOUT`). That removes the
-request and response bodies of sessions whose newest capture is older than the
-age, plus old probe-traffic files in `_no-session/`; the small receipts
-(`.response.json`, `_session.json`) and `_totals.json` stay, so cost history
-survives, and warm or held sessions are skipped by the proxy. The age is not a
-size ceiling: a busy month still accrues its bodies in full. Clodex never
-deletes a capture file itself. A proxy not started by Clodex (supervisor
-state other than `managed`, or a `GET /_prune` `log_dir` other than the
-supervisor's own) is never cleared automatically. The outcome is in
+reachable one gets two passes, both with no dry run and a 30 minute timeout
+(the manual button keeps `PROXY_REPORT_TIMEOUT`). The body pass is a
+`POST /_prune` with `older_than=<wirescopeBodyAge>` (180d/90d/30d/7d, default
+7d; with no `wirescopeBodyAge` stored, an old `wirescopeClearAge` of 180d, 90d
+or 7d carries over and 30d does not, since v5.242.0 wrote its 30d default on
+any settings save; the store no longer writes the old key; the manual `any` age is never used
+automatically), `tier=receipts`, `scope=all`. That removes the request and
+response bodies of sessions whose newest capture is older than the age, plus
+old probe-traffic files in `_no-session/`; the small receipts
+(`.response.json`, `_session.json`) and `_totals.json` stay. Only when it
+succeeds, and `wirescopeSessionAge` (90d/180d/365d/never, default 90d;
+Preferences, "Remove whole sessions older than") is not `never`, the session
+pass follows: `older_than=<wirescopeSessionAge>`, `tier=full`,
+`scope=sessions`, which removes whole session directories, receipts included.
+A removed session loses its report, timeline and cache-bust detail; lifetime
+totals (`_totals.json`) and the cost rollup stay. The proxy skips any session
+whose newest capture is younger than the age, and warm or held sessions, so a
+session still receiving requests is never removed. Age limits are not a size
+ceiling: heavy recent use still accrues its bodies and receipts in full.
+Clodex never deletes a capture file itself. A proxy not started by Clodex
+(supervisor state other than `managed`, or a `GET /_prune` `log_dir` other than
+the supervisor's own) is never cleared automatically. The outcome is in
 `<userData>/wirescope/auto-clear.json` (`lastSuccessAt`, `lastAttemptAt`,
-`age`, `filesDeleted`, `bytesReclaimed`, `error`); a failure is recorded there
-and retried at the next tick, and the Preferences status line reads it through
-`wirescope:autoClearStatus`. A proxy with `ENDPOINT_TOKEN` set answers 401:
+`age`, `filesDeleted`, `bytesReclaimed`, `error`, `sessionAge`,
+`sessionsRemoved`, `sessionBytesReclaimed`, `sessionError`); a run counts as a
+success only when every pass it attempted succeeded, a failure of either pass
+is recorded there and the whole run is retried at the next tick, and the
+Preferences status line reads it through `wirescope:autoClearStatus`. A proxy with `ENDPOINT_TOKEN` set answers 401:
 `ProxyClient` sends no token, so both this run and the manual button fail there.
 
 **`popoverApi(name)`** is the local-vs-peer data seam: local sessions call

@@ -1375,7 +1375,8 @@ function registerIpcHandlers(deps) {
       wirescopeDir: s.wirescopeDir,
       wirescopePort: s.wirescopePort,
       wirescopeAutoClear: s.wirescopeAutoClear,
-      wirescopeClearAge: s.wirescopeClearAge,
+      wirescopeBodyAge: s.wirescopeBodyAge,
+      wirescopeSessionAge: s.wirescopeSessionAge,
       compactOnResume: s.compactOnResume,
       ctxReminderThresholds: s.ctxReminderThresholds,
       ctxThresholdDefaults: {
