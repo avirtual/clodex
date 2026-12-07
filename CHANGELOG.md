@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Fixed: the release's DMG child probe could report a failure without the output the child printed; it now waits for that output before reporting.
+
 ## 5.243.0 — 2026-12-07
 
 - The automatic clear of wirescope capture logs now removes request and response bodies older than 7 days by default (was 30; a different age you chose is kept), and once a day also removes whole capture sessions older than 90 days, including their per-request records. Cost and report detail for a removed session is no longer available; lifetime totals are kept. Preferences → capture logs: change either age, or set sessions to never.
