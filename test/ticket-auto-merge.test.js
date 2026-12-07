@@ -5664,3 +5664,260 @@ test('an unreviewed staging merge says so in its commit message; a reviewed trun
   assert.strictEqual(git(c.repo.dir, ['log', '-1', '--format=%B', 'master']),
     'Merge t2: make the widget reentrant — tasks/merge-fixture\n\nBranch: tl-2\nReview rounds: 1\nVerdict: ACCEPT (auto-merged by the ticket loop)');
 });
+
+async function promoteFixture({ verify = 'green', plant = true } = {}) {
+  const repo = mkRepo();
+  git(repo.dir, ['branch', 'stage-1']);
+  git(repo.dir, ['branch', 'tl-2']);
+  const one = commitOnBranch(repo.dir, 'tl-1', 'one.txt', 'one\n');
+  const two = commitOnBranch(repo.dir, 'tl-2', 'two.txt', 'two\n');
+  const shared = commitOnBranch(repo.dir, 'master', 'shared.txt', 'shared\n');
+  git(repo.dir, ['checkout', '-q', 'stage-1']);
+  git(repo.dir, ['merge', '-q', '--ff-only', 'master']);
+  git(repo.dir, ['merge', '-q', '--no-ff', '-m', 'Merge t1', 'tl-1']);
+  git(repo.dir, ['merge', '-q', '--no-ff', '-m', 'Merge t2', 'tl-2']);
+  git(repo.dir, ['checkout', '-q', 'master']);
+  const children = [];
+  const cp = require('node:child_process');
+  const childProcess = { ...cp };
+  for (const fn of ['spawn', 'spawnSync', 'execFile', 'execFileSync']) {
+    childProcess[fn] = (...a) => { children.push([a[0], ...(Array.isArray(a[1]) ? a[1] : [])]); return cp[fn](...a); };
+  }
+  const teamsDir = mkTmpRoot('clodex-promote-teams-');
+  const f = mkMerge({ repo, ticketOver: { staging: 'stage-1', unreviewed: true, rounds: [{ round: 1, headSha: one }] }, extraDeps: { teamsDir, childProcess } });
+  const board = f.tstore.load(f.team.root);
+  board.push({ ...board[0], id: 't2', worktree: { path: pathReal.join(repo.dir, 'wt2'), branch: 'tl-2', baseSha: repo.baseSha }, rounds: [{ round: 1, headSha: two }] });
+  f.tstore.save(f.team.root, board);
+  f.team.trunk = 'master';
+  f.team.staging = 'stage-1';
+  f.team.worktrees = 'in-root';
+  const loops = [];
+  const orig = f.m._runTicketLoop.bind(f.m);
+  f.m._runTicketLoop = (team, id) => {
+    const t = f.one(id);
+    if (plant && t && t.promotion) {
+      fsReal.mkdirSync(pathReal.join(t.worktree.path, 'scripts'), { recursive: true });
+      fsReal.writeFileSync(pathReal.join(t.worktree.path, 'scripts', 'run-tests.js'), SUITE_STUBS[verify]);
+    }
+    const p = orig(team, id);
+    loops.push(p);
+    return p;
+  };
+  const promote = async () => { const out = []; await f.m._handleTeamStaging(f.team, { branch: 'promote' }, (t) => out.push(t)); return out; };
+  const settle = async () => { await Promise.all(loops); await new Promise((r) => setImmediate(r)); await f.m._mergeChain; await f.m._promotionTeardown; };
+  const suites = () => children.filter((a) => a.some((x) => String(x).endsWith('run-tests.js')));
+  const branchExists = (b) => git(repo.dir, ['branch', '--list', b]) !== '';
+  const review = (id, verdict) => {
+    const rec = f.persistence.list().find((e) => e.reviewTicket === id);
+    assert.ok(rec, `ENTER: a reviewer was reserved for ${id}`);
+    f.m._handleReviewDone(f.seat(rec.name), verdict);
+  };
+  const tip = () => git(repo.dir, ['rev-parse', 'stage-1']);
+  return { repo, f, shared, one, two, promote, settle, suites, branchExists, review, tip, teamsDir, toLead: () => f.gated.filter((x) => x.sender === 'ticket-loop').map((x) => x.body) };
+}
+
+test('t2633: a promotion freezes the staging tip, runs the full suite, a cold review of base..HEAD, and merges the tip into the trunk', async () => {
+  const p = await promoteFixture();
+  const { f, repo } = p;
+  const T = p.tip();
+  const B = p.shared;
+  const branch = `promote-${T.slice(0, 12)}`;
+  const tree = pathReal.join(repo.dir, '.clodex-wt', branch);
+  const masterBefore = f.masterHead();
+
+  assert.deepStrictEqual(await p.promote(), [`promotion of stage-1 at ${T.slice(0, 12)} filed as t3: 4 commits since ${B.slice(0, 12)}; verify, review and merge follow`]);
+  const filed = f.one('t3');
+  assert.deepStrictEqual(filed.promotion, { staging: 'stage-1', tip: T, base: B });
+  assert.deepStrictEqual(filed.worktree, { path: tree, branch, baseSha: B, baseBranch: 'master' });
+  assert.strictEqual(filed.title, 'Promote stage-1 into master: 4 commits, 2 unreviewed merges (t1, t2)');
+  assert.strictEqual(filed.assignee, 'lead');
+  assert.strictEqual(filed.report, `Promotion of stage-1 at ${T.slice(0, 12)}; range ${B.slice(0, 12)}..${T.slice(0, 12)}.`);
+  assert.ok(!('staging' in filed), 'a promotion merges into the trunk, so it carries no staging stamp');
+  await p.settle();
+
+  assert.deepStrictEqual(p.suites()[0], [process.execPath, pathReal.join(tree, 'scripts', 'run-tests.js'), '--reporter=dot'], 'the verify run is the full suite');
+  assert.strictEqual(f.created.length, 1, 'one cold reviewer');
+  assert.ok(f.created[0].systemPrompt.includes(`REVIEW RANGE: ${B}..HEAD on branch ${branch}.`), f.created[0].systemPrompt);
+  p.review('t3', ACCEPT);
+  await p.settle();
+
+  assert.deepStrictEqual(f.esc(), []);
+  const head = f.masterHead();
+  assert.deepStrictEqual(git(repo.dir, ['rev-list', '--parents', '-n', '1', head]).split(' '), [head, masterBefore, T]);
+  assert.strictEqual(p.tip(), T, 'the staging branch is untouched');
+  assert.strictEqual(p.branchExists(branch), false, 'the promote branch is gone');
+  assert.strictEqual(fsReal.existsSync(tree), false, 'the promote worktree is gone');
+  assert.strictEqual(p.suites().length, 2, 'the verify run and the post-merge run');
+  assert.ok(f.one('t3').loopClosedOut, 'the loop closed it out');
+});
+
+test('t2633: a commit landing on staging after the promote is not in the trunk merge, while the frozen tip is', async () => {
+  const p = await promoteFixture();
+  const { f, repo } = p;
+  await p.promote();
+  const late = commitOnBranch(repo.dir, 'stage-1', 'late.txt', 'late\n');
+  await p.settle();
+  p.review('t3', ACCEPT);
+  await p.settle();
+  const files = git(repo.dir, ['ls-tree', '--name-only', 'master']).split('\n');
+  assert.ok(files.includes('one.txt') && files.includes('two.txt'), `ENTER: the frozen tip's changes landed: ${files}`);
+  assert.ok(!files.includes('late.txt'), 'the late commit waits for the next promotion');
+  assert.throws(() => git(repo.dir, ['merge-base', '--is-ancestor', late, 'master']));
+  assert.strictEqual(p.tip(), late);
+});
+
+test('t2633: a red verify suite stops the promotion: cancelled, one lead message, trunk unchanged, tree and branch removed, no hand delivery', async () => {
+  const p = await promoteFixture({ verify: 'red' });
+  const { f, repo } = p;
+  const T = p.tip();
+  const branch = `promote-${T.slice(0, 12)}`;
+  const tree = pathReal.join(repo.dir, '.clodex-wt', branch);
+  const masterBefore = f.masterHead();
+  await p.promote();
+  await p.settle();
+  const t = f.one('t3');
+  assert.strictEqual(t.state, 'cancelled');
+  const dir = f.m._ticketDiffDest(f.team, t).dir;
+  const saved = fsReal.readdirSync(dir).filter((n) => /^suite-failure-t3-r1-.*\.txt$/.test(n));
+  assert.strictEqual(saved.length, 1, `ENTER: the failing output was preserved: ${fsReal.readdirSync(dir)}`);
+  const kept = pathReal.join(dir, saved[0]);
+  assert.deepStrictEqual(p.toLead().filter((b) => b.startsWith('[promotion')), [
+    `[promotion t3 STOPPED] the full suite FAILS on ${branch} — 3/5 passing, 2 failing (exit 1)\n\n`
+    + 'FAILING (run 2): the merge broke this; and this one too\n'
+    + 'FAILING (run 1): the merge broke this; and this one too\n\n'
+    + 'Both runs were red. Same names both times means the failure is real; different names means the box was starved and you should say so in your report rather than hunt.\n\n'
+    + `FULL OUTPUT (assertion text, diff and stack): ${kept}\n`
+    + 'Read it instead of re-running the suite.\n\n'
+    + 'Nothing reached master. Fix on stage-1 with staging tickets, then [agent:team staging promote] again.',
+  ]);
+  assert.deepStrictEqual(f.gated.filter((x) => x.target !== 'lead'), [], 'no hand delivery');
+  assert.strictEqual(f.masterHead(), masterBefore);
+  assert.strictEqual(p.branchExists(branch), false);
+  assert.strictEqual(fsReal.existsSync(tree), false);
+  assert.strictEqual(p.tip(), T);
+});
+
+test('t2633: a REWORK verdict stops the promotion with its must-fix list in the one lead message', async () => {
+  const p = await promoteFixture();
+  const { f, repo } = p;
+  const T = p.tip();
+  const branch = `promote-${T.slice(0, 12)}`;
+  const masterBefore = f.masterHead();
+  await p.promote();
+  await p.settle();
+  const before = p.toLead().length;
+  p.review('t3', 'VERDICT: REWORK\n\nMUST-FIX\n- the guard is inverted\n');
+  await p.settle();
+  const verdictPath = pathReal.join(f.m._ticketDiffDest(f.team, f.one('t3')).dir, f.one('t3').rounds[0].verdictFile);
+  assert.ok(verdictPath, 'ENTER: the verdict was written');
+  assert.deepStrictEqual(p.toLead().slice(before), [
+    '[promotion t3 STOPPED] the review came back REWORK (review round 1)\n\n'
+    + 'MUST-FIX:\n- the guard is inverted\n\n'
+    + `FULL VERDICT (the reasoning, the nits and what was checked): ${verdictPath}\n`
+    + 'Read it; it is why, and the items above are only what.\n\n'
+    + 'Nothing reached master. Fix on stage-1 with staging tickets, then [agent:team staging promote] again.',
+  ]);
+  assert.strictEqual(f.one('t3').state, 'cancelled');
+  assert.deepStrictEqual(f.gated.filter((x) => x.target !== 'lead'), []);
+  assert.strictEqual(f.masterHead(), masterBefore);
+  assert.strictEqual(p.branchExists(branch), false);
+});
+
+test('t2633: promote refusals, each with its literal reason', async () => {
+  const p = await promoteFixture();
+  const { f, repo } = p;
+  const T = p.tip();
+  f.team.staging = undefined;
+  assert.deepStrictEqual(await p.promote(), ['error: staging of team: none set — [agent:team staging <branch>] sets the branch a promotion takes into the trunk']);
+  f.team.staging = 'stage-1';
+
+  f.m._mergeHeld = [{ team: 'team', check: true, branch: 'stage-1', sha: null }];
+  assert.deepStrictEqual(await p.promote(), ['error: the staging check of stage-1 is in flight on the merge chain — promote once it lands, so the frozen tip includes it']);
+  f.m._mergeHeld = [{ team: 'team', ticketId: 't1' }, { team: 'team', ticketId: 'tx' }, { team: 'other', check: true, branch: 'stage-1' }];
+  assert.deepStrictEqual(await p.promote(), ['error: the staging merge of t1 is in flight on the merge chain — promote once it lands, so the frozen tip includes it']);
+  f.m._mergeHeld = [];
+
+  f.m._writeStagingCheck(f.team, { branch: 'stage-1', sha: T, outcome: 'red', summary: 'x', at: '2026-12-07T09:00:00.000Z' });
+  assert.deepStrictEqual(await p.promote(), [`error: the last staging check of stage-1 at ${T.slice(0, 12)} is red — fix it on stage-1 first; a tip known red is not promoted`]);
+  f.m._writeStagingCheck(f.team, { branch: 'stage-1', sha: T, outcome: 'green', summary: 'x', at: '2026-12-07T09:00:00.000Z' });
+
+  git(repo.dir, ['branch', `promote-${T.slice(0, 12)}`, 'master']);
+  assert.deepStrictEqual(await p.promote(), [`error: branch promote-${T.slice(0, 12)} exists at ${f.masterHead().slice(0, 12)}, not at ${T.slice(0, 12)} — delete or rename it, then promote again`]);
+  git(repo.dir, ['branch', '-D', `promote-${T.slice(0, 12)}`]);
+  assert.deepStrictEqual(f.tstore.load(repo.dir).map((t) => t.id), ['t1', 't2'], 'no refusal filed a ticket');
+
+  f.m._runTicketLoop = () => {};
+  assert.match((await p.promote())[0], /^promotion of stage-1 at \S+ filed as t3:/);
+  assert.deepStrictEqual(await p.promote(), ['error: promotion t3 of team is already open — it ends merged or stopped, or [agent:task cancel t3] drops it']);
+  const verb = async (branch) => { const out = []; await f.m._handleTeamStaging(f.team, { branch }, (t) => out.push(t)); return out; };
+  assert.deepStrictEqual(await verb('off'), ['error: staging of team cannot be cleared while promotion t3 is open — it ends merged or stopped, or [agent:task cancel t3] drops it']);
+  assert.deepStrictEqual(await verb('tl-2'), ['error: staging of team cannot be changed while promotion t3 is open — it ends merged or stopped, or [agent:task cancel t3] drops it']);
+  assert.strictEqual(f.team.staging, 'stage-1');
+
+  git(repo.dir, ['branch', '-f', 'stage-1', 'master']);
+  f.tstore.save(repo.dir, f.tstore.load(repo.dir).filter((t) => t.id !== 't3'));
+  assert.deepStrictEqual(await p.promote(), ['error: stage-1 is not ahead of master — nothing to promote']);
+});
+
+test('t2633: a suite that could not run holds the promotion: ticket, worktree and branch kept for the lead to re-run', async () => {
+  const p = await promoteFixture({ plant: false });
+  const { f, repo } = p;
+  const branch = `promote-${p.tip().slice(0, 12)}`;
+  const tree = pathReal.join(repo.dir, '.clodex-wt', branch);
+  await f.m._promoteStaging(f.team, () => {});
+  await p.settle();
+  const t = f.one('t3');
+  assert.strictEqual(t.state, 'done');
+  assert.deepStrictEqual([t.loopStep, t.verifyHold.step, t.verifyHold.recovery], ['verify', 'verify: suite', 'infra']);
+  assert.ok(p.branchExists(branch));
+  assert.ok(fsReal.existsSync(tree));
+  assert.ok(!p.toLead().some((b) => b.startsWith('[promotion')), 'a hold is not a stop');
+  const row = f.m._taskListText(f.team, 'done', t.openedAt).split('\n').find((l) => l.startsWith('t3 '));
+  assert.match(row, /^t3 \[done\] \[promotion\]( |\[)/);
+});
+
+test('t2633: reject and respec are refused on a promotion; cancel ends it and removes its tree and branch', async () => {
+  const p = await promoteFixture({ plant: false });
+  const { f, repo } = p;
+  const branch = `promote-${p.tip().slice(0, 12)}`;
+  const tree = pathReal.join(repo.dir, '.clodex-wt', branch);
+  await p.promote();
+  await p.settle();
+  const lead = f.m.sessions.get('lead');
+  const refusal = (verb) => `error: ticket t3 is a promotion of stage-1 — it has no hand, so nothing can be sent back to it (${verb} refused): a promotion that fails stops, and the fix goes to stage-1 as staging tickets before [agent:team staging promote] again; [agent:task cancel t3] drops it`;
+  const out = [];
+  f.m._taskReject(lead, f.team, { id: 't3', body: 'fix it' }, (t) => out.push(t));
+  f.m._taskRespec(lead, f.team, { id: 't3', body: 'new spec' }, (t) => out.push(t));
+  const spill = (verb, n) => ` — your task ${verb} body (${n} bytes) is saved for the next 30 minutes and then swept: /tmp/spill-stub.txt — copy it out before then`;
+  assert.deepStrictEqual(out, [refusal('reject') + spill('reject', 6), refusal('respec') + spill('respec', 8)]);
+  assert.strictEqual(f.one('t3').state, 'done');
+  await f.m._taskCancel(lead, f.team, { id: 't3', body: 'not now' }, (t) => out.push(t));
+  assert.deepStrictEqual(out.slice(2), [`ticket t3 cancelled — removed ${tree} and deleted ${branch}`]);
+  assert.strictEqual(f.one('t3').state, 'cancelled');
+  assert.strictEqual(p.branchExists(branch), false);
+  assert.strictEqual(fsReal.existsSync(tree), false);
+});
+
+test('t2633: a second promotion after a green one ranges from the previous tip', async () => {
+  const p = await promoteFixture();
+  const { f, repo } = p;
+  const T1 = p.tip();
+  await p.promote();
+  await p.settle();
+  p.review('t3', ACCEPT);
+  await p.settle();
+  assert.strictEqual(f.one('t3').loopClosedOut ? 'closed' : 'open', 'closed', 'ENTER: the first promotion merged');
+  git(repo.dir, ['branch', 'tl-3', 'stage-1']);
+  const three = commitOnBranch(repo.dir, 'tl-3', 'three.txt', 'three\n');
+  git(repo.dir, ['checkout', '-q', 'stage-1']);
+  git(repo.dir, ['merge', '-q', '--no-ff', '-m', 'Merge t4', 'tl-3']);
+  git(repo.dir, ['checkout', '-q', 'master']);
+  const board = f.tstore.load(repo.dir);
+  board.push({ ...board[0], id: 't4', rounds: [{ round: 1, headSha: three }] });
+  f.tstore.save(repo.dir, board);
+  const T2 = p.tip();
+  assert.deepStrictEqual(await p.promote(), [`promotion of stage-1 at ${T2.slice(0, 12)} filed as t5: 2 commits since ${T1.slice(0, 12)}; verify, review and merge follow`]);
+  assert.deepStrictEqual(f.one('t5').promotion, { staging: 'stage-1', tip: T2, base: T1 });
+  assert.strictEqual(f.one('t5').title, 'Promote stage-1 into master: 2 commits, 1 unreviewed merge (t4)');
+  await p.settle();
+});

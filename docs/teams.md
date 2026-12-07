@@ -573,6 +573,33 @@ parent of a merge commit in `<trunk>..<staging>`), and the last check: its
 outcome, sha, how many commits behind the tip it is (or that it is on a commit
 no longer in the branch) and its age, or `never run`.
 
+`[agent:team staging promote]` (lead only) takes staging work into the trunk.
+It freezes the staging tip `T` on a branch `promote-<T12>` (reused when it
+already points at `T`, refused when it points elsewhere) with a worktree made
+and dependency-linked like a ticket's, and files one ticket assigned to the
+lead, titled `Promote <staging> into <trunk>: <n> commits, <k> unreviewed
+merges (<ids>)`, stamped `promotion: { staging, tip, base }` where `base` is
+the single merge base of the trunk and `T` (after a green promotion, the
+previous `T`). It carries no `staging` stamp, so it enters verify as if
+closed by hand and takes the normal path: the full suite in its worktree, a
+cold review of `base..HEAD`, and the merge into the trunk with the post-merge
+suite and revert-on-red; on a green merge its worktree and branch are removed
+and the staging branch is left as it is. Staging keeps taking tickets
+meanwhile; what lands after `T` waits for the next promotion. Refused with no
+staging branch, when staging is not ahead of the trunk, while a promotion is
+open, when the last staging check is red at `T`, and while a staging merge or
+check of the team is on the merge chain. A promotion has no hand, so wherever
+the loop would send a ticket back (a red suite, the slow gate, a merge
+conflict, a REWORK verdict) it stops instead: the ticket is cancelled, the
+lead gets one `[promotion <id> STOPPED]` message with the evidence and
+`Nothing reached <trunk>`, and the worktree and branch are removed; the fixes
+go to the staging branch as staging tickets before the next promote. Holds
+(a suite that could not run, infra, a dirty root at merge) stay holds with
+their usual recovery. `task list` marks the row `[promotion]`; `task reject`
+and `task respec` are refused on it, `task cancel` ends it and removes its
+worktree and branch, and `[agent:team staging off]` or a change of branch is
+refused while it is open. No cost is booked for its seat, since it has none.
+
 **Test roots.** A hand's `clodex-run-tests` `own` run picks the tests for the
 code its branch changed ("by subject") from the test files under the team's
 test roots: `test` and `cli/test` unless `team.json` says otherwise with
