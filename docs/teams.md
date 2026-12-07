@@ -526,9 +526,17 @@ checks, the post-merge suite and a revert all run in that checkout; a branch
 checked out elsewhere escalates at `on-master` with git's refusal. Bare
 `[agent:team staging]` names that checkout; `off` or a change of branch removes
 it when clean and at the branch tip, and otherwise keeps it and names its
-path. `task list` marks the row `[staging]`. In this release a staging ticket
-still takes the full path: verify suite, cold review, merge and post-merge
-suite.
+path. `task list` marks the row `[staging]`. A staging ticket's verify suite
+runs only the branch's own tests: the selection of a hand's `own` run, from
+the team's test roots, measured against the staging branch, passed to
+`scripts/run-tests.js` as positional arguments and always run on the home
+machine (no box job and no shadow submit, whatever `gate` is; a host hold
+still defers it, and a runner requiring an architecture home lacks still
+holds it). A selection of no tests runs nothing and verify continues to the
+reviewer; a staging branch that does not resolve or shares no merge base
+fails `verify: suite`. Each round stamps `ownVerify` (`base`, `files`,
+`counts`, `ran`, `at`) on the ticket. Its cold review, merge and post-merge
+suite are unchanged.
 
 **Test roots.** A hand's `clodex-run-tests` `own` run picks the tests for the
 code its branch changed ("by subject") from the test files under the team's
