@@ -16,7 +16,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
@@ -145,7 +145,7 @@ function ratchet(repo, base, files) {
 }
 
 test('a scratch branch that renames, adds or edits a file with a new comment line is caught', () => {
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'comment-ratchet-'));
+  const repo = mkTmpRoot('comment-ratchet-');
   try {
     const g = (...args) => git(['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: repo });
     g('init', '-q', '-b', 'master');
