@@ -5347,7 +5347,7 @@ test('t2631: a staging ticket and a trunk ticket closed in one fixture: only the
   assert.deepStrictEqual(topoSubjects(s.repo, 'master'), ['Merge t2: make the widget reentrant — tasks/merge-fixture', 'work on trunk.txt', 'base']);
 });
 
-test('t2631: the staging ticket is stamped an unreviewed ACCEPT queued for merge, its round carrying the verified tip', async () => {
+test('t2631: _landUnreviewedAccept, through _saveRoundVerdict, stamps the staging ticket an unreviewed ACCEPT queued for merge, its round carrying the verified tip', async () => {
   const s = stagingVerifyFixture();
   const tip = git(s.repo.dir, ['rev-parse', 'tl-1']);
   s.holdChain();
