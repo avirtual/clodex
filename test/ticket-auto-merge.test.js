@@ -4636,6 +4636,7 @@ function runnerFollowsSite(f, repo) {
 const rootHeadFile = (repo) => fsReal.readFileSync(pathReal.join(repo.dir, '.git', 'HEAD'), 'utf8');
 const worktreeCount = (repo) => git(repo.dir, ['worktree', 'list', '--porcelain']).split('\n').filter((l) => l.startsWith('worktree ')).length;
 const subjects = (repo, ref) => git(repo.dir, ['log', '--format=%s', ref]).split('\n');
+const topoSubjects = (repo, ref) => git(repo.dir, ['log', '--topo-order', '--format=%s', ref]).split('\n');
 
 test('staging: a ticket stamped for stage-1 merges into stage-1, master does not move, and the MERGED notice names stage-1', async () => {
   const repo = mkRepo();
@@ -4758,7 +4759,7 @@ test('t2631: a staging merge runs no post-merge suite, so a red runner in the st
   await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
 
   assert.deepStrictEqual(f.esc(), []);
-  assert.deepStrictEqual(subjects(repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
+  assert.deepStrictEqual(topoSubjects(repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
   assert.deepStrictEqual([sites, f.masterHead(), (f.one().suiteProvenance || {}).postMerge || null, f.one().mergeWaiting || null], [[], repo.baseSha, null, null]);
 });
 
@@ -5342,8 +5343,8 @@ test('t2631: a staging ticket and a trunk ticket closed in one fixture: only the
   assert.deepStrictEqual(staged, { created: 0, suites: [[process.execPath, s.runner(s.wt), '--reporter=dot', 'test/a.test.js']] });
   assert.deepStrictEqual([s.f.created.length - staged.created, s.suites().length], [1, 2]);
   assert.deepStrictEqual(s.suites().map((a) => a[1]), [s.runner(s.wt2), s.runner(s.repo.dir)]);
-  assert.deepStrictEqual(subjects(s.repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
-  assert.deepStrictEqual(subjects(s.repo, 'master'), ['Merge t2: make the widget reentrant — tasks/merge-fixture', 'work on trunk.txt', 'base']);
+  assert.deepStrictEqual(topoSubjects(s.repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
+  assert.deepStrictEqual(topoSubjects(s.repo, 'master'), ['Merge t2: make the widget reentrant — tasks/merge-fixture', 'work on trunk.txt', 'base']);
 });
 
 test('t2631: the staging ticket is stamped an unreviewed ACCEPT queued for merge, its round carrying the verified tip', async () => {
@@ -5371,7 +5372,7 @@ test('t2631: a zero-files staging ticket merges with no child process at all', a
   const s = stagingVerifyFixture({ sel: SEL_NONE });
   await s.runLoop('t1');
   assert.deepStrictEqual([s.f.esc(), s.children, s.f.created.length], [[], [], 0]);
-  assert.deepStrictEqual(subjects(s.repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
+  assert.deepStrictEqual(topoSubjects(s.repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
 });
 
 test('t2631: the MERGED notice of a staging ticket says no cold review and no suite ran after the merge', async () => {
