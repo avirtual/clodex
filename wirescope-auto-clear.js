@@ -15,6 +15,10 @@ const AUTO_CLEAR_PRUNE_TIMEOUT_MS = 30 * 60 * 1000;
 
 function sanitizeAutoClear(v) { return v !== false; }
 function sanitizeClearAge(v) { return AUTO_CLEAR_AGES.includes(v) ? v : DEFAULT_CLEAR_AGE; }
+function bodyAgeFromRaw(raw) {
+  if (raw?.wirescopeBodyAge === undefined && ['180d', '90d', '7d'].includes(raw?.wirescopeClearAge)) return raw.wirescopeClearAge;
+  return sanitizeClearAge(raw?.wirescopeBodyAge);
+}
 function sanitizeSessionAge(v) { return SESSION_AGES.includes(v) ? v : DEFAULT_SESSION_AGE; }
 
 function autoClearStateFile(userDataPath) {
@@ -117,7 +121,7 @@ function createWirescopeAutoClear({
       let managed = false;
       try { managed = (await isManaged()) === true; } catch { managed = false; }
       if (!managed) { skipped = 'external'; return { ran: false, reason: 'external' }; }
-      const age = sanitizeClearAge(settings.wirescopeClearAge);
+      const age = sanitizeClearAge(settings.wirescopeBodyAge);
       const sessionAge = sanitizeSessionAge(settings.wirescopeSessionAge);
       const startedAt = now();
       let error = null;
@@ -194,7 +198,7 @@ function createWirescopeAutoClear({
     const settings = getUiSettings().get() || {};
     return {
       enabled: sanitizeAutoClear(settings.wirescopeAutoClear),
-      clearAge: sanitizeClearAge(settings.wirescopeClearAge),
+      clearAge: sanitizeClearAge(settings.wirescopeBodyAge),
       sessionAge: sanitizeSessionAge(settings.wirescopeSessionAge),
       skipped,
       ...readState(),
@@ -206,7 +210,7 @@ function createWirescopeAutoClear({
 
 module.exports = {
   createWirescopeAutoClear, buildAutoClearDeps, autoClearStateFile,
-  sanitizeAutoClear, sanitizeClearAge, sanitizeSessionAge, SESSION_AGES, DEFAULT_SESSION_AGE,
+  sanitizeAutoClear, sanitizeClearAge, bodyAgeFromRaw, sanitizeSessionAge, SESSION_AGES, DEFAULT_SESSION_AGE,
   AUTO_CLEAR_AGES, DEFAULT_CLEAR_AGE, AUTO_CLEAR_FIRST_TICK_MS, AUTO_CLEAR_TICK_MS,
   AUTO_CLEAR_MIN_GAP_MS, AUTO_CLEAR_PRUNE_TIMEOUT_MS,
 };

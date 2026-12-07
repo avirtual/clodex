@@ -9,7 +9,7 @@ const { loadEnvDefaults, planEnvSeed } = require('./env-defaults');
 const { parseAgentFrontmatter, BUILTIN_AGENTS } = require('./agents-util');
 const { parseSkillFrontmatter } = require('./skills-util');
 const { idleClearAfterMs } = require('./assistant-sleep');
-const { sanitizeAutoClear, sanitizeClearAge, sanitizeSessionAge } = require('./wirescope-auto-clear');
+const { sanitizeAutoClear, sanitizeClearAge, bodyAgeFromRaw, sanitizeSessionAge } = require('./wirescope-auto-clear');
 // The CLI's own context validator, entered by its PUBLIC door (validateEntry).
 // Reused rather than re-implemented so a peer's typed cloud transport and a CLI
 // context can never drift into two different ideas of a valid ssm block. The
@@ -183,7 +183,7 @@ const DEFAULT_UI_SETTINGS = {
   wirescopeDir: '',
   wirescopePort: 7800,
   wirescopeAutoClear: true,
-  wirescopeClearAge: '7d',
+  wirescopeBodyAge: '7d',
   wirescopeSessionAge: '90d',
   compactOnResume: false,
   // Operator overrides only. Empty by design: the shipped thresholds live in
@@ -2001,7 +2001,7 @@ function initStores(userDataPath, {
           wirescopeDir: typeof raw?.wirescopeDir === 'string' ? raw.wirescopeDir : DEFAULT_UI_SETTINGS.wirescopeDir,
           wirescopePort: Number.isInteger(raw?.wirescopePort) ? raw.wirescopePort : DEFAULT_UI_SETTINGS.wirescopePort,
           wirescopeAutoClear: sanitizeAutoClear(raw?.wirescopeAutoClear),
-          wirescopeClearAge: sanitizeClearAge(raw?.wirescopeClearAge),
+          wirescopeBodyAge: bodyAgeFromRaw(raw),
           wirescopeSessionAge: sanitizeSessionAge(raw?.wirescopeSessionAge),
           compactOnResume: typeof raw?.compactOnResume === 'boolean' ? raw.compactOnResume : DEFAULT_UI_SETTINGS.compactOnResume,
           ctxReminderThresholds: sanitizeCtxThresholds(raw?.ctxReminderThresholds),
@@ -2098,7 +2098,7 @@ function initStores(userDataPath, {
         wirescopeDir: partial?.wirescopeDir ?? cur.wirescopeDir,
         wirescopePort: partial?.wirescopePort ?? cur.wirescopePort,
         wirescopeAutoClear: sanitizeAutoClear(partial?.wirescopeAutoClear ?? cur.wirescopeAutoClear),
-        wirescopeClearAge: sanitizeClearAge(partial?.wirescopeClearAge ?? cur.wirescopeClearAge),
+        wirescopeBodyAge: sanitizeClearAge(partial?.wirescopeBodyAge ?? cur.wirescopeBodyAge),
         wirescopeSessionAge: sanitizeSessionAge(partial?.wirescopeSessionAge ?? cur.wirescopeSessionAge),
         compactOnResume: partial?.compactOnResume ?? cur.compactOnResume,
         // Merged per row, not replaced: Preferences saves only the baseline, and a

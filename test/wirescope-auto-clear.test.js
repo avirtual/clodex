@@ -73,7 +73,7 @@ test('engine wires the module through buildAutoClearDeps and starts and stops it
 test('settings:get hands the three auto clear settings to the Preferences dialog', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'ipc-handlers.js'), 'utf8');
   assert.match(src, /^ {6}wirescopeAutoClear: s\.wirescopeAutoClear,$/m);
-  assert.match(src, /^ {6}wirescopeClearAge: s\.wirescopeClearAge,$/m);
+  assert.match(src, /^ {6}wirescopeBodyAge: s\.wirescopeBodyAge,$/m);
   assert.match(src, /^ {6}wirescopeSessionAge: s\.wirescopeSessionAge,$/m);
 });
 
@@ -104,24 +104,41 @@ test('log dir check: a proxy reporting another log dir is never pruned; one repo
   assert.deepStrictEqual(silent.calls.pruneInfo[0], ['http://127.0.0.1:7800', 1800000]);
 });
 
-test('ui settings: defaults, stored false, and invalid ages', (t) => {
+test('ui settings: defaults, the body age carry-over, and invalid ages', (t) => {
   const { initStores } = require('../stores');
   const cases = [
     { raw: {}, auto: true, age: '7d', sessions: '90d' },
+    { raw: { wirescopeClearAge: '30d' }, auto: true, age: '7d', sessions: '90d' },
+    { raw: { wirescopeClearAge: '180d' }, auto: true, age: '180d', sessions: '90d' },
+    { raw: { wirescopeClearAge: '90d' }, auto: true, age: '90d', sessions: '90d' },
+    { raw: { wirescopeClearAge: '7d' }, auto: true, age: '7d', sessions: '90d' },
+    { raw: { wirescopeBodyAge: '30d', wirescopeClearAge: '180d' }, auto: true, age: '30d', sessions: '90d' },
     { raw: { wirescopeAutoClear: false, wirescopeClearAge: '1h', wirescopeSessionAge: 'never' }, auto: false, age: '7d', sessions: 'never' },
-    { raw: { wirescopeAutoClear: 'no', wirescopeClearAge: 'junk', wirescopeSessionAge: 'junk' }, auto: true, age: '7d', sessions: '90d' },
-    { raw: { wirescopeClearAge: '30d', wirescopeSessionAge: '365d' }, auto: true, age: '30d', sessions: '365d' },
+    { raw: { wirescopeAutoClear: 'no', wirescopeBodyAge: 'junk', wirescopeSessionAge: 'junk' }, auto: true, age: '7d', sessions: '90d' },
+    { raw: { wirescopeBodyAge: '180d', wirescopeSessionAge: '365d' }, auto: true, age: '180d', sessions: '365d' },
     { raw: { wirescopeSessionAge: '30d' }, auto: true, age: '7d', sessions: '90d' },
   ];
+  const dir = tmp(t);
+  const { uiSettings } = initStores(dir, { registryDir: path.join(dir, 'run') });
   for (const c of cases) {
-    const dir = tmp(t);
     fs.writeFileSync(path.join(dir, 'ui-settings.json'), JSON.stringify(c.raw));
-    const { uiSettings } = initStores(dir, { registryDir: path.join(dir, 'run') });
     const s = uiSettings.get();
     assert.deepStrictEqual(
-      { auto: s.wirescopeAutoClear, age: s.wirescopeClearAge, sessions: s.wirescopeSessionAge },
+      { auto: s.wirescopeAutoClear, age: s.wirescopeBodyAge, sessions: s.wirescopeSessionAge },
       { auto: c.auto, age: c.age, sessions: c.sessions }, JSON.stringify(c.raw));
   }
+});
+
+test('ui settings: a save after a carry-over writes wirescopeBodyAge and drops wirescopeClearAge', (t) => {
+  const { initStores } = require('../stores');
+  const dir = tmp(t);
+  const file = path.join(dir, 'ui-settings.json');
+  fs.writeFileSync(file, JSON.stringify({ wirescopeClearAge: '90d' }));
+  const { uiSettings } = initStores(dir, { registryDir: path.join(dir, 'run') });
+  uiSettings.set({ sidebarWidth: 300 });
+  const written = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.strictEqual(written.wirescopeBodyAge, '90d');
+  assert.strictEqual('wirescopeClearAge' in written, false);
 });
 
 test('ui settings: a session age write is kept, a junk one reads the default', (t) => {
@@ -217,7 +234,7 @@ test('a v5.242.0 state file reads without error and the session fields are null'
 });
 
 test('the age is read at tick time', async (t) => {
-  const r = rig(t, { settings: { wirescopeClearAge: '90d' } });
+  const r = rig(t, { settings: { wirescopeBodyAge: '90d' } });
   await r.ac.tick();
   assert.strictEqual(r.calls.prune[0][1].olderThan, '90d');
 });

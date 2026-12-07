@@ -205,8 +205,10 @@ is on, no run is in flight and the last success is at least 24 h old. It probes
 the supervisor's `baseUrl()`; an unreachable proxy is skipped silently. A
 reachable one gets two passes, both with no dry run and a 30 minute timeout
 (the manual button keeps `PROXY_REPORT_TIMEOUT`). The body pass is a
-`POST /_prune` with `older_than=<wirescopeClearAge>` (180d/90d/30d/7d, default
-7d; an age stored earlier is kept; the manual `any` age is never used
+`POST /_prune` with `older_than=<wirescopeBodyAge>` (180d/90d/30d/7d, default
+7d; with no `wirescopeBodyAge` stored, an old `wirescopeClearAge` of 180d, 90d
+or 7d carries over and 30d does not, since v5.242.0 wrote its 30d default on
+any settings save; the store no longer writes the old key; the manual `any` age is never used
 automatically), `tier=receipts`, `scope=all`. That removes the request and
 response bodies of sessions whose newest capture is older than the age, plus
 old probe-traffic files in `_no-session/`; the small receipts

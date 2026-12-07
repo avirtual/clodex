@@ -7062,7 +7062,7 @@ wsLogsAge.addEventListener('change', previewWsLogs);
 const WS_AUTO_CLEAR_AGES = ['180d', '90d', '30d', '7d'];
 wsLogsAge.addEventListener('change', () => {
   if (!WS_AUTO_CLEAR_AGES.includes(wsLogsAge.value)) return;
-  window.api.setSettings({ wirescopeClearAge: wsLogsAge.value }).catch(() => {});
+  window.api.setSettings({ wirescopeBodyAge: wsLogsAge.value }).catch(() => {});
 });
 
 const WS_SESSION_AGES = ['never', '365d', '180d', '90d'];
@@ -9734,7 +9734,7 @@ async function openPrefs(group = null) {
   setTerminalReports(s.terminalReports);
   if (prefsTerminalRemote) prefsTerminalRemote.checked = s.terminalRemote === 'on';
   if (prefsWsAutoClear) prefsWsAutoClear.checked = s.wirescopeAutoClear !== false;
-  if (WS_AUTO_CLEAR_AGES.includes(s.wirescopeClearAge)) wsLogsAge.value = s.wirescopeClearAge;
+  if (WS_AUTO_CLEAR_AGES.includes(s.wirescopeBodyAge)) wsLogsAge.value = s.wirescopeBodyAge;
   if (prefsWsSessionAge && WS_SESSION_AGES.includes(s.wirescopeSessionAge)) prefsWsSessionAge.value = s.wirescopeSessionAge;
   if (prefsSpillTickets) prefsSpillTickets.checked = s.spillTickets !== false;
   if (prefsSpillMessages) prefsSpillMessages.checked = s.spillMessages !== false;
