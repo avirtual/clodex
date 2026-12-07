@@ -79,4 +79,45 @@ function lastCheckLine(rec, { behind, age }) {
   return `last full check: ${rec.outcome} at ${rec.sha.slice(0, 12)}, ${where}, ${age} ago`;
 }
 
-module.exports = { stagingLeaf, stagingSite, stagingCheckout, retireStagingCheckout, checkRecord, mergedTips, unreviewedMerges, lastCheckLine };
+function promoteBranch(tip) {
+  return `promote-${String(tip).slice(0, 12)}`;
+}
+
+function promotionTitle({ staging, trunk, count, ids }) {
+  return `Promote ${staging} into ${trunk}: ${count} commit${count === 1 ? '' : 's'}, ${ids.length} unreviewed merge${ids.length === 1 ? '' : 's'} (${ids.length ? ids.join(', ') : 'none'})`;
+}
+
+function promotionReport({ staging, tip, base }) {
+  return `Promotion of ${staging} at ${String(tip).slice(0, 12)}; range ${String(base).slice(0, 12)}..${String(tip).slice(0, 12)}.`;
+}
+
+function promotionSpec({ title, staging, trunk, tip, base, taskDir }) {
+  return [
+    title,
+    '',
+    `The tip ${tip} of the staging branch ${staging}, frozen on its own branch, merges into ${trunk} as one change.`,
+    `Review the whole range ${base}..${tip}: the staging tickets in it merged with only their own tests and no review.`,
+    '',
+    `${taskDir}/`,
+  ].join('\n');
+}
+
+function promotionStopText({ id, what, evidence, trunk, staging }) {
+  return [
+    `[promotion ${id} STOPPED] ${what}`,
+    '',
+    String(evidence || '').trim(),
+    '',
+    `Nothing reached ${trunk}. Fix on ${staging} with staging tickets, then [agent:team staging promote] again.`,
+  ].join('\n');
+}
+
+function openPromotion(tickets, team) {
+  return (Array.isArray(tickets) ? tickets : [])
+    .find((t) => t && t.promotion && (!t.team || t.team === team) && t.state !== 'cancelled' && !t.acceptedAt) || null;
+}
+
+module.exports = {
+  stagingLeaf, stagingSite, stagingCheckout, retireStagingCheckout, checkRecord, mergedTips, unreviewedMerges, lastCheckLine,
+  promoteBranch, promotionTitle, promotionReport, promotionSpec, promotionStopText, openPromotion,
+};

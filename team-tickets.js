@@ -1798,7 +1798,7 @@ function createTicketMethods(deps, shared) {
           + `${items}\n\n${where}\n\n`
           + 'Address every item, then report as usual: the loop re-verifies your branch and sends it to a fresh review from there. '
           + 'If you think an item is wrong, say so in your report rather than skipping it silently.',
-          { notifyLead: false, cause: 'review REWORK' });
+          { notifyLead: false, cause: 'review REWORK', stop: { what: `the review came back REWORK (review round ${landedOn.reviewRound})`, evidence: `${items}\n\n${where}` } });
       } catch (e) {
         return { ok: false, error: e.message };
       }
@@ -2651,7 +2651,7 @@ function createTicketMethods(deps, shared) {
           if (!dispatch.ok) {
             log.warn('intent', `ticket ${rec.reviewTicket}: REWORK landed but the rework was not dispatched (${dispatch.error}) — the lead's brief says it is owed`);
           }
-          this._notifyLeadOfVerdict(session, lead, rec.reviewTicket, landedOn, verdict, written, dispatch);
+          if (!dispatch.promotion) this._notifyLeadOfVerdict(session, lead, rec.reviewTicket, landedOn, verdict, written, dispatch);
         }
         return;
       }
@@ -3221,6 +3221,10 @@ function createTicketMethods(deps, shared) {
         await this._requestStagingCheck(team, reply);
         return;
       }
+      if (intent.branch === 'promote') {
+        await this._promoteStaging(team, reply);
+        return;
+      }
       if (!intent.branch) {
         if (!team.staging) {
           reply(`staging of ${team.name}: none set — [agent:team staging <branch>] sets it`);
@@ -3255,6 +3259,11 @@ function createTicketMethods(deps, shared) {
         if (r.removed) return `; removed the loop's checkout of ${old} at ${r.path}`;
         return r.path ? `; kept the loop's checkout of ${old} at ${r.path} (${r.why})` : '';
       };
+      const promoting = team.staging && intent.branch !== team.staging ? teamStaging.openPromotion(ticketsStore.load(team.root), team.name) : null;
+      if (promoting) {
+        reply(`error: staging of ${team.name} cannot be ${intent.branch === 'off' ? 'cleared' : 'changed'} while promotion ${promoting.id} is open — it ends merged or stopped, or [agent:task cancel ${promoting.id}] drops it`);
+        return;
+      }
       if (intent.branch === 'off') {
         const held = ticketsStore.load(team.root).filter((t) => t.state === 'open' && t.staging && (!t.team || t.team === team.name)).map((t) => t.id);
         if (held.length) {
@@ -3296,16 +3305,11 @@ function createTicketMethods(deps, shared) {
       if (!tip || !trunk) {
         out.push(`ahead of the trunk: unknown — ${!tip ? `${branch} does not resolve` : 'no trunk resolves'}`);
       } else {
-        const n = await gitWorktree.git(team.root, ['rev-list', '--count', `${trunk}..${tip}`]);
-        const m = await gitWorktree.git(team.root, ['rev-list', '--merges', '--parents', `${trunk}..${tip}`]);
-        if (!n.ok || !m.ok) {
-          out.push(`ahead of ${trunk}: unknown — ${String((n.ok ? m : n).stderr).trim()}`);
+        const a = await this._stagingAhead(team, branch, trunk, tip);
+        if (!a.ok) {
+          out.push(`ahead of ${trunk}: unknown — ${a.error}`);
         } else {
-          let tickets = [];
-          try { tickets = ticketsStore.load(team.root); } catch {}
-          const ids = teamStaging.unreviewedMerges(tickets, { team: team.name, branch, tips: teamStaging.mergedTips(m.stdout) });
-          const count = Number(n.stdout.trim());
-          out.push(`${count} commit${count === 1 ? '' : 's'} ahead of ${trunk}, ${ids.length} of them merges of unreviewed tickets${ids.length ? ` (${ids.join(', ')})` : ''}`);
+          out.push(`${a.count} commit${a.count === 1 ? '' : 's'} ahead of ${trunk}, ${a.ids.length} of them merges of unreviewed tickets${a.ids.length ? ` (${a.ids.join(', ')})` : ''}`);
         }
       }
       const rec = this._readStagingCheck(team);
@@ -3320,6 +3324,16 @@ function createTicketMethods(deps, shared) {
       }
       out.push(teamStaging.lastCheckLine(mine, { behind, age: mine ? humanizeAge(this._stagingCheckNow() - Date.parse(mine.at)) : null }));
       return out;
+    },
+
+    async _stagingAhead(team, branch, trunk, tip) {
+      const n = await gitWorktree.git(team.root, ['rev-list', '--count', `${trunk}..${tip}`]);
+      const m = await gitWorktree.git(team.root, ['rev-list', '--merges', '--parents', `${trunk}..${tip}`]);
+      if (!n.ok || !m.ok) return { ok: false, error: String((n.ok ? m : n).stderr).trim() };
+      let tickets = [];
+      try { tickets = ticketsStore.load(team.root); } catch {}
+      const ids = teamStaging.unreviewedMerges(tickets, { team: team.name, branch, tips: teamStaging.mergedTips(m.stdout) });
+      return { ok: true, count: Number(n.stdout.trim()), ids };
     },
 
     async _stagingCheckSite(team, branch) {
@@ -3364,6 +3378,135 @@ function createTicketMethods(deps, shared) {
       } finally {
         this._stagingCheckAsked.delete(team.name);
       }
+    },
+
+    async _promoteStaging(team, reply) {
+      const staging = team.staging;
+      if (!staging) {
+        reply(`error: staging of ${team.name}: none set — [agent:team staging <branch>] sets the branch a promotion takes into the trunk`);
+        return;
+      }
+      if (!(this._promoting instanceof Set)) this._promoting = new Set();
+      const open = teamStaging.openPromotion(ticketsStore.load(team.root), team.name);
+      if (open || this._promoting.has(team.name)) {
+        reply(open
+          ? `error: promotion ${open.id} of ${team.name} is already open — it ends merged or stopped, or [agent:task cancel ${open.id}] drops it`
+          : `error: a promotion of ${team.name} is being filed — not filed again`);
+        return;
+      }
+      const boardNow = ticketsStore.load(team.root);
+      const busy = (Array.isArray(this._mergeHeld) ? this._mergeHeld : []).filter((h) => h.team === team.name)
+        .map((h) => (h.check ? `the staging check of ${h.branch}` : (boardNow.find((t) => t.id === h.ticketId) || {}).staging ? `the staging merge of ${h.ticketId}` : null))
+        .filter(Boolean);
+      if (busy.length) {
+        reply(`error: ${busy.join(' and ')} is in flight on the merge chain — promote once it lands, so the frozen tip includes it`);
+        return;
+      }
+      this._promoting.add(team.name);
+      try {
+        const tip = await gitWorktree.revParse(team.root, `refs/heads/${staging}`).catch(() => null);
+        if (!tip) { reply(`error: ${staging} does not resolve in ${team.root}`); return; }
+        const trunk = await gitWorktree.mergeTargetFor({ root: team.root, trunk: team.trunk }).catch(() => null);
+        if (!trunk) { reply(`error: no trunk resolves for ${team.name} — set one with [agent:team trunk <branch>]`); return; }
+        const t12 = tip.slice(0, 12);
+        const ahead = await this._stagingAhead(team, staging, trunk, tip);
+        if (!ahead.ok) { reply(`error: could not count ${staging} against ${trunk}: ${ahead.error}`); return; }
+        if (ahead.count === 0) { reply(`error: ${staging} is not ahead of ${trunk} — nothing to promote`); return; }
+        const rec = this._readStagingCheck(team);
+        if (rec && rec.branch === staging && rec.sha === tip && rec.outcome === 'red') {
+          reply(`error: the last staging check of ${staging} at ${t12} is red — fix it on ${staging} first; a tip known red is not promoted`);
+          return;
+        }
+        const mb = await gitWorktree.git(team.root, ['merge-base', '--all', trunk, tip]);
+        const bases = mb.ok ? mb.stdout.split('\n').map((s) => s.trim()).filter(Boolean) : [];
+        if (bases.length !== 1) {
+          reply(`error: ${trunk} and ${staging} need exactly one merge base to promote; git merge-base --all answered: ${mb.ok ? bases.join(' ') || '(nothing)' : (String(mb.stderr).trim() || `exit ${mb.code}`)}`);
+          return;
+        }
+        const base = bases[0];
+        const branch = teamStaging.promoteBranch(tip);
+        const existing = await gitWorktree.revParse(team.root, `refs/heads/${branch}`).catch(() => null);
+        if (existing && existing !== tip) {
+          reply(`error: branch ${branch} exists at ${existing.slice(0, 12)}, not at ${t12} — delete or rename it, then promote again`);
+          return;
+        }
+        const inRoot = this._treesInRoot(team) ? this._inRootTreeTarget(team, branch) : null;
+        const r = await gitWorktree.createWorktree(team.root, branch, { base: tip, ...(inRoot ? { targetPath: inRoot.targetPath } : {}) })
+          .catch((e) => ({ ok: false, error: e.message }));
+        if (!r || !r.ok) { reply(`error: the worktree of ${branch} could not be created: ${(r && r.error) || 'unknown'}`); return; }
+        if (fs.existsSync(path.join(team.root, 'package.json'))) {
+          const e = this._linkWorktreeNodeModules(team.root, r.path);
+          if (e) log.warn('worktree', `promotion tree ${r.path}: ${e}`);
+        }
+        const tickets = ticketsStore.load(team.root);
+        const now = Date.now();
+        const id = nextTicketId(tickets, Math.max(ticketsStore.readMeta(team.root).maxId, ticketsStore.archiveMaxId(team.root)));
+        const title = teamStaging.promotionTitle({ staging, trunk, count: ahead.count, ids: ahead.ids });
+        const taskDir = `tasks/promote-${t12}`;
+        const report = teamStaging.promotionReport({ staging, tip, base });
+        const ticket = {
+          id, title, spec: teamStaging.promotionSpec({ title, staging, trunk, tip, base, taskDir }),
+          assignee: team.lead, opener: team.lead, state: 'done',
+          openedAt: now, closedAt: now, closedBy: team.lead, lastActivityAt: now, nudgedAt: null, startedAt: now,
+          ...(team.solo ? {} : { team: team.name }),
+          promotion: { staging, tip, base },
+          worktree: { path: r.path, branch, baseSha: base, baseBranch: trunk },
+          taskDir, report, reportedBy: team.lead,
+          rounds: [{ round: 1, report, reportedBy: team.lead, reportedAt: now, verdict: null, mustFix: null, reviewedAt: null, verdictFile: null, diffFile: null, deltaFile: null, headSha: null }],
+          loopStep: 'verify', suiteProvenance: { verify: null, postMerge: null },
+        };
+        recordEvent(ticket, { at: now, kind: 'add', by: team.lead });
+        recordEvent(ticket, { at: now, kind: 'done', by: team.lead, round: 1 });
+        tickets.push(ticket);
+        ticketsStore.save(team.root, tickets);
+        this._reconcileTickets(team);
+        log.info('intent', `staging promote of ${team.name}: ${id} at ${t12} (${ahead.count} commits since ${base.slice(0, 12)})`);
+        this._runTicketLoop(team, id);
+        reply(`promotion of ${staging} at ${t12} filed as ${id}: ${ahead.count} commit${ahead.count === 1 ? '' : 's'} since ${base.slice(0, 12)}; verify, review and merge follow`);
+      } finally {
+        this._promoting.delete(team.name);
+      }
+    },
+
+    _stopPromotion(team, ticketId, { what, evidence }) {
+      const tickets = ticketsStore.load(team.root);
+      const ticket = tickets.find((t) => t.id === ticketId);
+      if (!ticket) return { ok: false, error: `ticket ${ticketId} is gone` };
+      const now = Date.now();
+      ticket.state = 'cancelled';
+      ticket.closedAt = now;
+      ticket.closedBy = 'ticket-loop';
+      ticket.lastActivityAt = now;
+      recordEvent(ticket, { at: now, kind: 'cancel', by: 'ticket-loop', reason: String(what).split('\n')[0] });
+      delete ticket.loopStep;
+      delete ticket.verifyPhase;
+      delete ticket.mergeWaiting;
+      ticketsStore.save(team.root, tickets);
+      this._reconcileTickets(team);
+      this._retireReviewSeatsFor(team, ticketId, 'promotion stopped');
+      const trunk = (ticket.worktree && ticket.worktree.baseBranch) || 'the trunk';
+      const body = teamStaging.promotionStopText({ id: ticketId, what, evidence, trunk, staging: ticket.promotion.staging });
+      const r = this._gatedDeliver(team.lead, 'ticket-loop', body, false, `[promotion ${ticketId} STOPPED]`);
+      if (r && r.error) log.warn('intent', `promotion ${ticketId} stopped but lead ${team.lead} not notified — ${r.error}`);
+      this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `promotion ${ticketId} stopped: ${String(what).split('\n')[0]}` });
+      log.info('intent', `promotion ${ticketId} stopped: ${String(what).split('\n')[0]}`);
+      this._promotionTeardown = this._removePromotionTree(team, ticket)
+        .then((text) => log.info('ticket', `promotion ${ticketId}: ${text}`))
+        .catch((e) => log.error('ticket', `promotion ${ticketId}: teardown failed: ${e && e.message ? e.message : String(e)}`));
+      return { ok: true, error: null, promotion: true };
+    },
+
+    async _removePromotionTree(team, ticket) {
+      const wt = ticket.worktree || {};
+      const tip = ticket.promotion && ticket.promotion.tip;
+      if (wt.path && fs.existsSync(wt.path)) {
+        const d = await gitWorktree.isDirty(wt.path).catch((e) => ({ ok: false, error: e.message }));
+        if (!d.ok || d.dirty) return `kept ${wt.path} and ${wt.branch} (${d.ok ? 'uncommitted changes' : d.error})`;
+      }
+      const rm = await gitWorktree.removeWorktree(wt.path, { repo: team.root }).catch((e) => ({ ok: false, error: e.message }));
+      if (!rm.ok) return `kept ${wt.path} and ${wt.branch} (the worktree could not be removed: ${rm.error})`;
+      const del = await gitWorktree.deleteBranchIfAt(team.root, wt.branch, tip).catch((e) => ({ ok: false, error: e.message }));
+      return del.ok ? `removed ${wt.path} and deleted ${wt.branch}` : `removed ${wt.path}; kept ${wt.branch} (${del.error})`;
     },
 
     async _runStagingCheck(team, branch, held) {
@@ -7221,7 +7364,7 @@ function createTicketMethods(deps, shared) {
             `your branch does not merge cleanly into ${target} at ${targetSha || 'its tip'} — conflicting: ${defuseSenderLines(paths)}\n\n`
             + `Rebase onto ${target} (or merge it in), resolve, run the suite, and close it again. `
             + 'No suite ran and no reviewer was spawned: a review of a branch that cannot merge is wasted.',
-            { cause: 'merge conflict' });
+            { cause: 'merge conflict', stop: { what: `${branch} does not merge cleanly into ${target} at ${targetSha || 'its tip'}`, evidence: `CONFLICTING: ${defuseSenderLines(paths)}` } });
           if (!rejected.ok) {
             fail('verify: merge-check', `${branch} does not merge cleanly into ${target} (conflicting: ${paths}) and the rework could not be sent back: ${rejected.error}`,
               'ran mergeCheck(target, branch); no suite, no reviewer', rejected.reopened ? 'reopened' : 'hand');
@@ -7420,13 +7563,15 @@ function createTicketMethods(deps, shared) {
               + 'These are tests a file your branch changed contains, and each ran past the six-second '
               + 'bar. Nothing asserted wrong: inject the clock or the timeout constant through a seam, '
               + 'or list the test in test/slow-tests.json with the mechanism it genuinely waits on. '
-              + 'No reviewer was spawned: the suite is the gate.')
+              + 'No reviewer was spawned: the suite is the gate.',
+              { stop: { what: `the suite's slow gate tripped on ${branch} — ${defuseSenderLines(suite.summary)}, 0 failing`, evidence: `SLOW GATE: ${defuseSenderLines(slowOwned.join('; '))}` } })
             : this._rejectTicketFromLoop(team, ticketId,
               `${own ? 'the branch\'s own tests FAIL' : 'the test suite FAILS'} on your branch — ${defuseSenderLines(suite.summary)}\n\n`
               + `${failingLines}${remeasureLine}${standsLine}\n\n`
               + `${evidence}\n\n`
               + 'Fix these and close the ticket again. No reviewer was spawned: a review of a '
-              + 'red branch is wasted, and the suite is the gate.');
+              + 'red branch is wasted, and the suite is the gate.',
+              { stop: { what: `the full suite FAILS on ${branch} — ${defuseSenderLines(suite.summary)}`, evidence: `${failingLines}${remeasureLine}${standsLine}\n\n${evidence}` } });
           if (!rejected.ok) {
             fail('verify: suite', slowOwned.length
               ? `the suite's slow gate tripped on ${branch} (${suite.summary}, 0 failing) over ${slowOwned.join('; ')} and the rework could not be sent back: ${rejected.error}`
@@ -8170,12 +8315,13 @@ function createTicketMethods(deps, shared) {
 
     // The state transition must stay identical to `_taskReject`'s reopen: a ticket reopened by the loop and one reopened
     // by the lead must look the same downstream.
-    _rejectTicketFromLoop(team, ticketId, reason, { notifyLead = true, cause = 'suite red' } = {}) {
+    _rejectTicketFromLoop(team, ticketId, reason, { notifyLead = true, cause = 'suite red', stop = null } = {}) {
       let reopened = false;
       try {
         const tickets = ticketsStore.load(team.root);
         const ticket = tickets.find((t) => t.id === ticketId);
         if (!ticket) return { ok: false, error: `ticket ${ticketId} is gone` };
+        if (ticket.promotion) return this._stopPromotion(team, ticketId, stop || { what: cause, evidence: reason });
         const seat = this._ticketAssigneeSeat(team, ticket);
         if (seat && seat === team.lead) {
           return { ok: false, error: `${seat} is holding ${ticket.id} itself — the must-fixes are yours to act on` };
@@ -9433,7 +9579,7 @@ function createTicketMethods(deps, shared) {
 
     // Written even with an empty ledger: the waste counters must record a ticket that burned a worktree and produced nothing.
     _writeTicketCost(team, ticket) {
-      if (!ticket) return;
+      if (!ticket || ticket.promotion) return;
       const dest = this._artifactDir(team, ticket);
       if (!dest.ok) { log.info('intent', `COST.json refused for ${ticket.id}: ${dest.error}`); return; }
       const taskDir = dest.dir;
@@ -9498,6 +9644,7 @@ function createTicketMethods(deps, shared) {
       if (!ticket) { reply(`error: no ticket ${intent.id} on ${team.name}${this._spillRejectedPayload(session, 'task reject', reason)}`); return; }
       const foreign = this._foreignRowRefusal(team, ticket);
       if (foreign) { reply(`${foreign}${this._spillRejectedPayload(session, 'task reject', reason)}`); return; }
+      if (ticket.promotion) { reply(`${this._promotionReworkRefusal(ticket, 'reject')}${this._spillRejectedPayload(session, 'task reject', reason)}`); return; }
       if (ticket.state !== 'done') {
         if (ticket.state === 'open' && Number(ticket.reworkRound) > 0) {
           this._taskRejectFollowUp(session, team, tickets, ticket, reason, reply);
@@ -9575,6 +9722,7 @@ function createTicketMethods(deps, shared) {
       if (!ticket) { reply(`error: no ticket ${intent.id} on ${team.name}${this._spillRejectedPayload(session, 'task respec', spec)}`); return; }
       const foreign = this._foreignRowRefusal(team, ticket);
       if (foreign) { reply(`${foreign}${this._spillRejectedPayload(session, 'task respec', spec)}`); return; }
+      if (ticket.promotion) { reply(`${this._promotionReworkRefusal(ticket, 'respec')}${this._spillRejectedPayload(session, 'task respec', spec)}`); return; }
       if (ticket.state !== 'open') {
         // The advice reads the hold's recovery class, not its presence: reject-then-respec is the false rejection for a `hand` hold
         // and the only route for a `spec` one.
@@ -9636,6 +9784,7 @@ function createTicketMethods(deps, shared) {
       if (!ticket) { reply(`error: no ticket ${intent.id} on ${team.name}${this._spillRejectedPayload(session, 'task cancel', reason)}`); return; }
       const foreign = this._foreignRowRefusal(team, ticket);
       if (foreign) { reply(`${foreign}${this._spillRejectedPayload(session, 'task cancel', reason)}`); return; }
+      if (ticket.promotion) return this._cancelPromotion(session, team, tickets, ticket, reason, reply, ack);
       if (ticket.state !== 'open') { reply(`error: ticket ${intent.id} is ${ticket.state}, not open — cannot cancel${this._spillRejectedPayload(session, 'task cancel', reason)}`); return; }
       ticket.state = 'cancelled'; delete ticket.boxRetry; delete ticket.homeBypass;
       ticket.closedAt = Date.now();
@@ -9661,6 +9810,38 @@ function createTicketMethods(deps, shared) {
       return this._cancelTeardown(team, ticket, facts)
         .then((r) => (r.failed ? reply : ack)(`${head} — ${r.text}${tail}`))
         .catch((e) => reply(`${head} — but its teardown failed (${e.message}); the seat, worktree and branch may still be there${tail}`));
+    },
+
+    _promotionReworkRefusal(ticket, verb) {
+      return `error: ticket ${ticket.id} is a promotion of ${ticket.promotion.staging} — it has no hand, so nothing can be sent back to it (${verb} refused): `
+        + `a promotion that fails stops, and the fix goes to ${ticket.promotion.staging} as staging tickets before [agent:team staging promote] again; [agent:task cancel ${ticket.id}] drops it`;
+    },
+
+    async _cancelPromotion(session, team, tickets, ticket, reason, reply, ack) {
+      if (ticket.state === 'cancelled' || ticket.acceptedAt) {
+        reply(`error: ticket ${ticket.id} is ${ticket.acceptedAt ? 'merged and accepted' : ticket.state}, not open — cannot cancel${this._spillRejectedPayload(session, 'task cancel', reason)}`);
+        return;
+      }
+      if ((Array.isArray(this._mergeHeld) ? this._mergeHeld : []).some((h) => h.team === team.name && h.ticketId === ticket.id)) {
+        reply(`error: promotion ${ticket.id} is on the merge chain now — wait for its MERGED notice or its escalation${this._spillRejectedPayload(session, 'task cancel', reason)}`);
+        return;
+      }
+      const now = Date.now();
+      if (ticket.runnerPid && ticket.runnerOwner === RUNNER_OWNER) this._reapRunner(ticket.id, ticket.runnerPid, ticket.runnerRunId, 'the promotion was cancelled');
+      ticket.state = 'cancelled';
+      ticket.closedAt = now;
+      ticket.closedBy = session.name;
+      ticket.lastActivityAt = now;
+      recordEvent(ticket, { at: now, kind: 'cancel', by: session.name, reason: reason.split('\n')[0] });
+      for (const k of ['loopStep', 'verifyPhase', 'verifyHold', 'mergeWaiting', 'runnerPid', 'runnerOwner', 'runnerRunId', 'boxRetry', 'homeBypass']) delete ticket[k];
+      ticketsStore.save(team.root, tickets);
+      this._reconcileTickets(team);
+      this._retireReviewSeatsFor(team, ticket.id, 'promotion cancelled');
+      this._broadcast('ipc-message', { type: 'task', from: session.name, to: team.lead, body: `promotion ${ticket.id} cancelled` });
+      log.info('intent', `task cancel ${ticket.id} (promotion) by ${session.name}`);
+      const dropped = this._cancelTicketReminders(session.name, ticket.id);
+      const text = await this._removePromotionTree(team, ticket).catch((e) => `its teardown failed (${e.message}); the worktree and branch may still be there`);
+      ack(`ticket ${ticket.id} cancelled — ${text}${dropped ? ` ${dropped}` : ''}`);
     },
 
     _cancelTeardownFacts(team, ticket) {
@@ -9790,6 +9971,10 @@ function createTicketMethods(deps, shared) {
     // The branch comes from the seat's record, not the ticket id, whose title slug a guess cannot rebuild;
     // ephemeralSeat reads the record, never the agent-writable role def.
     _acceptSeatFacts(ticket) {
+      if (ticket.promotion) {
+        const wt = ticket.worktree || {};
+        return { seatName: null, rec: null, branch: wt.branch || null, ephemeralSeat: false, promotionTree: wt.path || null };
+      }
       const seatName = ticket.assignee || null;
       if (this._isRemoteSeat(seatName)) {
         const wt = ticket.worktree || null;
@@ -9963,7 +10148,7 @@ function createTicketMethods(deps, shared) {
         return { ok: true, closedOut: true, already: true,
           text: `ticket ${ticket.id} accepted — ${ticket.acceptedBy || 'the lead'} accepted it first; the loop changed nothing` };
       }
-      const { seatName, rec, branch, ephemeralSeat, remoteTree } = this._acceptSeatFacts(ticket);
+      const { seatName, rec, branch, ephemeralSeat, remoteTree, promotionTree } = this._acceptSeatFacts(ticket);
       // What this accept acted on, for the compare-and-clear in `_finishAccept`; a plain let because `mergeStamp` below
       // is in its temporal dead zone on the two arms that finish before it.
       let actedStamp = (ticket.mergeError && String(ticket.mergeError)) || null;
@@ -10159,6 +10344,14 @@ function createTicketMethods(deps, shared) {
           const r = await gitWorktree.removeWorktree(remoteTree).catch((e) => ({ ok: false, error: e.message }));
           removed = r && r.ok ? { ok: true, worktreeRemoved: true } : { ok: false, worktreeRemoved: false, error: (r && r.error) || 'unknown error', path: remoteTree };
         }
+      } else if (promotionTree) {
+        const d = fs.existsSync(promotionTree) ? await gitWorktree.isDirty(promotionTree).catch((e) => ({ ok: false, error: e.message })) : { ok: true, dirty: false };
+        if (!d.ok) downgrade = { kind: 'unreadable', path: promotionTree, why: d.error || 'git could not read the tree' };
+        else if (d.dirty) downgrade = { kind: 'dirty', path: promotionTree };
+        else {
+          const r = await gitWorktree.removeWorktree(promotionTree, { repo: team.root }).catch((e) => ({ ok: false, error: e.message }));
+          removed = r && r.ok ? { ok: true, worktreeRemoved: true } : { ok: false, worktreeRemoved: false, error: (r && r.error) || 'unknown error', path: promotionTree };
+        }
       }
       const del = downgrade && (downgrade.kind === 'dirty' || downgrade.kind === 'held' || remoteTree)
         ? { ok: true, skipped: true }
@@ -10205,6 +10398,12 @@ function createTicketMethods(deps, shared) {
               + `${removed.path ? ` — remove ${removed.path} by hand` : ' — remove it by hand'}`
               : `${seatName} retired`);
         }
+      } else if (promotionTree) {
+        parts.push(downgrade && downgrade.kind === 'dirty'
+          ? `the promotion worktree ${promotionTree} was KEPT — it has uncommitted changes; clear them, then [agent:task accept ${ticket.id}] again to finish the cleanup`
+          : downgrade ? `the promotion worktree ${promotionTree} was KEPT — it could not be inspected (${downgrade.why})`
+            : removed && removed.worktreeRemoved ? `the promotion worktree ${promotionTree} removed`
+              : `the promotion worktree ${promotionTree} could NOT be removed (${removed && removed.error}) — remove it by hand`);
       }
       // Test `skipped` before `ok`: the skip returns ok:true, and reporting it as deleted sends the lead looking for a ref that is still there.
       parts.push(del.skipped ? `branch ${branch} was KEPT (the accept above is unfinished)`
@@ -10221,7 +10420,7 @@ function createTicketMethods(deps, shared) {
           : c.count === 0
             ? `accepted — branch ${branch} is an ancestor of ${m.base}, but ${why()}, where an empty branch and one already merged both count 0 — so whether it carried any work is UNKNOWN`
             : `accepted — merged into ${m.base}`;
-      const complete = !!seatName && (ephemeralSeat || !!remoteTree) && !downgrade
+      const complete = ((!!seatName && (ephemeralSeat || !!remoteTree)) || !!promotionTree) && !downgrade
         && !!removed && removed.ok !== false && removed.worktreeRemoved !== false
         && del.ok === true && !del.skipped;
       try {
@@ -10325,7 +10524,7 @@ function createTicketMethods(deps, shared) {
       const row = (t) =>
         `${t.id} [${t.state}${t.parked ? ' parked' : ''}]${reportMark(t)}${stagingMark(t)}${unreviewedMark(t)}${boxHoldMark(t)} ${shownFor(t)} ${humanizeAge(now - (t.openedAt || now))} — ${t.title || '(untitled)'}${capMark(t)}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
       const reportMark = (t) => (t.done === 'report' ? ' [report]' : '');
-      const stagingMark = (t) => (t.staging ? ' [staging]' : '');
+      const stagingMark = (t) => (t.staging ? ' [staging]' : t.promotion ? ' [promotion]' : '');
       const unreviewedMark = (t) => (t.state === 'done' && t.unreviewed ? ' [unreviewed]' : '');
       const verifyMark = (t) => {
         if (t.state !== 'done' || t.verifyHold || (t.loopStep !== 'verify' && t.loopStep !== 'review')) return '';
