@@ -3199,13 +3199,24 @@ function createTicketMethods(deps, shared) {
         const where = !s.ok ? `in none yet: ${s.error}`
           : s.where === 'root' ? `in the root checkout ${team.root}`
             : s.where === 'worktree' ? `in the loop's checkout ${s.dir}`
-              : `in a checkout created at the first staging merge (${targetPath})`;
+              : s.blocked ? `nowhere yet — blocked: ${targetPath} exists and is not a worktree of ${team.staging}`
+                : `in a checkout created at the first staging merge (${targetPath})`;
         reply(`staging of ${team.name} is "${team.staging}" — [agent:task add <role> staging] cuts a ticket from it and merges it back there; staging merges happen ${where}`);
         return;
       }
       const retire = async (old) => {
         if (!old || old === intent.branch) return '';
-        const r = await teamStaging.retireStagingCheckout({ gitWorktree, root: team.root, branch: old, targetPath: this._stagingTreeTarget(team, old) });
+        const targetPath = this._stagingTreeTarget(team, old);
+        const held = new Set((Array.isArray(this._mergeHeld) ? this._mergeHeld : []).filter((h) => h.team === team.name).map((h) => h.ticketId));
+        const busy = ticketsStore.load(team.root)
+          .filter((t) => t.staging === old && (!t.team || t.team === team.name) && (held.has(t.id) || t.mergeWaiting))
+          .map((t) => t.id);
+        if (busy.length) {
+          const s = await teamStaging.stagingSite({ gitWorktree, root: team.root, branch: old, targetPath });
+          if (s.ok && s.where === 'worktree') return `; kept the loop's checkout of ${old} at ${s.dir} (the merge of ${busy.join(', ')} is in flight)`;
+          return '';
+        }
+        const r = await teamStaging.retireStagingCheckout({ gitWorktree, root: team.root, branch: old, targetPath });
         if (r.removed) return `; removed the loop's checkout of ${old} at ${r.path}`;
         return r.path ? `; kept the loop's checkout of ${old} at ${r.path} (${r.why})` : '';
       };
@@ -6573,13 +6584,14 @@ function createTicketMethods(deps, shared) {
       return { targetPath };
     },
 
-    _stagingTreeTarget(team, branch) {
+    _stagingTreeTarget(team, branch, mint = false) {
       const leaf = teamStaging.stagingLeaf(branch);
-      return this._treesInRoot(team) ? this._inRootTreeTarget(team, leaf).targetPath : gitWorktree.defaultWorktreePath(team.root, leaf);
+      if (!this._treesInRoot(team)) return gitWorktree.defaultWorktreePath(team.root, leaf);
+      return mint ? this._inRootTreeTarget(team, leaf).targetPath : path.join(team.root, '.clodex-wt', leaf);
     },
 
     async _stagingMergeDir(team, branch) {
-      const r = await teamStaging.stagingCheckout({ gitWorktree, root: team.root, branch, targetPath: this._stagingTreeTarget(team, branch) });
+      const r = await teamStaging.stagingCheckout({ gitWorktree, root: team.root, branch, targetPath: this._stagingTreeTarget(team, branch, true) });
       if (r.ok && r.dir !== team.root && fs.existsSync(path.join(team.root, 'package.json'))) {
         const e = this._linkWorktreeNodeModules(team.root, r.dir);
         if (e) log.warn('worktree', `staging checkout ${r.dir}: ${e}`);

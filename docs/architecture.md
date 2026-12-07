@@ -754,9 +754,9 @@ not by size:
 - **team-staging.js** — `stagingSite` / `stagingCheckout` /
   `retireStagingCheckout`: where a staging ticket merges (the root when it has
   the staging branch checked out, else a loop-kept worktree of that branch,
-  leaf `stagingLeaf(branch)`), created on first use and removed on
-  `[agent:team staging off]` only when clean and at the branch tip. Takes
-  `gitWorktree` as an argument; pure otherwise.
+  leaf `stagingLeaf(branch)`), created on first use and removed on `off` or a
+  change of branch only when clean and at the branch tip. Takes `gitWorktree`
+  as an argument.
 - **team-gather.js** — `planGather(team, sources)` / `applyGather(plan, io)` /
   `formatGatherReport(result, {dry})` / `usesByRole(items, roleKeys)` (the plan
   folded per role into `{kind, stem, via, where}` rows, `where` being

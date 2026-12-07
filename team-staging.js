@@ -16,7 +16,7 @@ async function stagingSite({ gitWorktree, root, branch, targetPath }) {
   if (!list.ok) return { ok: false, path: targetPath, error: list.error };
   const want = real(targetPath);
   const at = list.worktrees.find((w) => w.path && !w.prunable && real(w.path) === want);
-  if (!at) return { ok: true, where: 'none', dir: targetPath };
+  if (!at) return { ok: true, where: 'none', dir: targetPath, blocked: fs.existsSync(targetPath) };
   if (at.branch !== branch) {
     return { ok: false, path: targetPath, error: `${targetPath} is a worktree of ${at.branch || 'a detached HEAD'}, not of ${branch}` };
   }

@@ -224,6 +224,11 @@ test('[agent:team staging] names where staging merges happen; off and a change r
   assert.strictEqual(g(tree, 'rev-parse', 'HEAD'), STAGE_SHA, 'the existing branch was checked out, not reset');
   assert.deepStrictEqual(await f.m._stagingMergeDir(f.team, 'stage-1'), { ok: true, where: 'worktree', dir: tree, created: false });
   assert.deepStrictEqual(await f.teamVerb('[agent:team staging]'), [`${bare}in the loop's checkout ${tree}`]);
+  f.tstore.save(f.root, [{ id: 't5', state: 'done', staging: 'stage-1', mergeWaiting: 'merging' }]);
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging off]'), [`[agent:team] staging of team cleared; kept the loop's checkout of stage-1 at ${tree} (the merge of t5 is in flight)`]);
+  assert.strictEqual(g(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'stage-1', 'the checkout under a running merge survives');
+  f.tstore.save(f.root, []);
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging stage-1]'), [set('stage-1')]);
   assert.deepStrictEqual(await f.teamVerb('[agent:team staging off]'), [`[agent:team] staging of team cleared; removed the loop's checkout of stage-1 at ${tree}`]);
   assert.strictEqual(fs.existsSync(tree), false);
 
@@ -238,6 +243,11 @@ test('[agent:team staging] names where staging merges happen; off and a change r
   assert.deepStrictEqual(await f.teamVerb('[agent:team staging stage-1]'), [set('stage-1')]);
   assert.deepStrictEqual(await f.teamVerb('[agent:team staging stage-2]'), [`${set('stage-2')}; removed the loop's checkout of stage-1 at ${tree}`]);
   assert.strictEqual(fs.existsSync(tree), false);
+
+  const tree2 = path.join(path.dirname(f.root), 'repo-staging-stage-2');
+  fs.mkdirSync(tree2);
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging]'), [`[agent:team] staging of team is "stage-2" — [agent:task add <role> staging] cuts a ticket from it and merges it back there; staging merges happen nowhere yet — blocked: ${tree2} exists and is not a worktree of stage-2`]);
+  fs.rmdirSync(tree2);
 
   g(f.root, 'checkout', '-q', 'stage-2');
   assert.deepStrictEqual(await f.teamVerb('[agent:team staging]'), [`[agent:team] staging of team is "stage-2" — [agent:task add <role> staging] cuts a ticket from it and merges it back there; staging merges happen in the root checkout ${f.root}`]);

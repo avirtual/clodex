@@ -172,11 +172,7 @@ function commitOnBranch(dir, branch, file, body) {
 // `suite` is the runner planted in the ROOT checkout, because the post-merge run
 // verifies MASTER and runs there — not in the ticket's worktree, which is where
 // the loop's own verify step runs.
-// `gitOver` overrides individual gitWorktree functions. Used by ONE subject, to
-// reach an arm real git cannot be talked into from here: a merge that fails
-// before it starts needs an unresolvable branch, which step 2 rejects first. The
-// shape it returns is pinned against real git by the subject below it, so the
-// stub cannot drift into describing a merge git would never produce.
+// `gitOver` overrides individual gitWorktree functions.
 function mkMerge({ repo, ticketOver = {}, suite = 'green', gitOver = null, isAliveOver = null, bootTeams = false } = {}) {
   fsReal.mkdirSync(pathReal.join(repo.dir, 'scripts'), { recursive: true });
   fsReal.mkdirSync(pathReal.join(repo.dir, 'node_modules'), { recursive: true });
@@ -2998,6 +2994,28 @@ test('t2006: a merge stamped merging at boot is escalated as unverified, never r
   assert.ok(!('mergeWaiting' in f.one()) && !('mergeWaitingSha' in f.one()), 'the mergeError carries the trace now');
 });
 
+test('staging: a stage-1 merge stamped merging at boot, root on master, advises the revert in the staging checkout', async () => {
+  const repo = mkRepo();
+  git(repo.dir, ['branch', 'stage-1']);
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const stagingTree = pathReal.join(repo.dir, '.clodex-wt', 'staging-stage-1');
+  git(repo.dir, ['worktree', 'add', '-q', stagingTree, 'stage-1']);
+  git(stagingTree, ['merge', '-q', '--no-ff', '-m', 'Merge t1: crashed mid-suite', 'tl-1']);
+  const sha = git(repo.dir, ['rev-parse', 'stage-1']);
+  const f = mkMerge({ repo, ticketOver: { ...WAITING, staging: 'stage-1', mergeWaiting: 'merging', mergeWaitingSha: sha }, bootTeams: true });
+  f.team.trunk = 'master';
+  f.team.worktrees = 'in-root';
+  const calls = spyQueue(f);
+
+  await bootLoop(f);
+
+  assert.deepStrictEqual(calls, []);
+  const esc = f.esc();
+  assert.strictEqual(esc.length, 1);
+  assert.ok(esc[0].body.includes(`Run the suite in ${stagingTree}; if it is red, \`git -C ${stagingTree} revert -m 1 ${sha}\` undoes the merge`), esc[0].body);
+  assert.strictEqual(git(repo.dir, ['rev-parse', '--abbrev-ref', 'HEAD']), 'master');
+});
+
 test('t2006: a queued merge whose branch is already on the trunk at boot is escalated the same way', async () => {
   const repo = mkRepo();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
@@ -4714,14 +4732,14 @@ test('staging: with stage-1 checked out in a foreign worktree, the merge escalat
 
   const esc = f.esc();
   assert.strictEqual(esc.length, 1);
-  const head = [
+  assert.strictEqual(esc[0].body, [
     '[ticket t1 ESCALATED] the loop stopped at: merge: on-master',
     '',
     `EVIDENCE: the checkout of the staging branch stage-1 at ${stagingTree} could not be prepared: ${refusal}`,
     'ALREADY TRIED: nothing was merged; tl-1 still waits to land on stage-1',
     '',
-  ].join('\n');
-  assert.strictEqual(esc[0].body.slice(0, head.length), head);
+    'Nothing was torn down — the worktree, the branch and the seat are exactly as they were.',
+  ].join('\n'));
   assert.strictEqual(git(repo.dir, ['rev-parse', 'stage-1']), repo.baseSha, 'stage-1 did not move');
   assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
   assert.strictEqual(fsReal.existsSync(stagingTree), false, 'no staging checkout was left behind');
