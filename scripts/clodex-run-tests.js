@@ -582,26 +582,25 @@ function relPathTargets(testRel, text) {
   return out;
 }
 
-function selectSet(measure, roots = TEST_ROOTS) {
-  const master = gitRead(measure, ['rev-parse', '--verify', '--quiet', 'master']);
-  if (!master) {
-    emit(`[${LEAF}] own: nothing measured — \`master\` does not resolve in ${measure}`, 1, 200);
+function selectOwnTests({ tree, roots = TEST_ROOTS, base = 'master' } = {}) {
+  const measure = tree;
+  const fail = (reason, message) => ({ ok: false, reason, message });
+  const resolved = typeof base === 'string' && base && !base.startsWith('-')
+    ? gitRead(measure, ['rev-parse', '--verify', '--quiet', base]) : '';
+  if (!resolved) {
+    return fail('no-base-ref', `own: nothing measured — \`${base}\` does not resolve in ${measure}`);
   }
-  const base = gitRead(measure, ['merge-base', 'master', 'HEAD']);
-  if (!base) {
-    emit(`[${LEAF}] own: nothing measured — no merge base between \`master\` and HEAD`, 1, 200);
+  const mergeBase = gitRead(measure, ['merge-base', base, 'HEAD']);
+  if (!mergeBase) {
+    return fail('no-merge-base', `own: nothing measured — no merge base between \`${base}\` and HEAD`);
   }
   const touched = [...new Set([
-    ...gitLines(measure, ['diff', '--name-only', '--no-renames', `${base}..HEAD`]),
+    ...gitLines(measure, ['diff', '--name-only', '--no-renames', `${mergeBase}..HEAD`]),
     ...gitLines(measure, ['diff', '--name-only', '--no-renames', 'HEAD']),
     ...gitLines(measure, ['ls-files', '--others', '--exclude-standard']),
   ])];
   if (!touched.length) {
-    emit(
-      `[${LEAF}] own: nothing to compare — branch equals master and the tree is clean`,
-      1,
-      200,
-    );
+    return fail('nothing-touched', `own: nothing to compare — branch equals ${base} and the tree is clean`);
   }
   const live = touched.filter((p) => existsIn(measure, p));
   const changed = live.filter((p) => isPoolPath(p)).sort();
@@ -646,11 +645,22 @@ function selectSet(measure, roots = TEST_ROOTS) {
   }
   const files = [...changed, ...bySubject, ...scanners];
   return {
+    ok: true,
+    base: mergeBase,
     files,
+    changed,
+    bySubject,
+    scanners,
     counts: `${files.length} files: ${changed.length} changed, `
       + `${bySubject.length} by subject, ${scanners.length} scanners`,
     locked: files.some((f) => LOCK_BOUND.includes(f)),
   };
+}
+
+function selectSet(measure, roots = TEST_ROOTS) {
+  const r = selectOwnTests({ tree: measure, roots, base: 'master' });
+  if (!r.ok) emit(`[${LEAF}] ${r.message}`, 1, 200);
+  return { files: r.files, counts: r.counts, locked: r.locked };
 }
 
 function readIfFile(p) {
@@ -698,7 +708,7 @@ function lockRefusal(lines) {
   return null;
 }
 
-module.exports = { TEST_ROOTS, OWN_SCANNERS, OWN_TREE_READERS, ownTreeReaders, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals, SHOT_NAME_RE, localShotsLine };
+module.exports = { selectOwnTests, TEST_ROOTS, OWN_SCANNERS, OWN_TREE_READERS, ownTreeReaders, failureRows, isPoolPath, testPool, hostTestRoots, envDroppedLine, recordedTotals, SHOT_NAME_RE, localShotsLine };
 if (require.main !== module) return;
 
 const CHANNEL = typeof process.send === 'function';

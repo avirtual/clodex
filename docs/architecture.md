@@ -164,6 +164,11 @@ bundle), whose packaged form is the Docker image under
   refused under the host hold, one row per seat per hold, in
   `suite-hold-notices.json` under the Clodex home; each seat is told once to
   run again, when the hold ends without a restart or at boot after it.
+- **own-test-selection.js** — `selectOwnTests({ tree, roots, base })`, the
+  `own` test selection of `scripts/clodex-run-tests.js` measured against any
+  base branch, returning `{ ok: false, reason, message }` instead of exiting.
+  The selection itself stays in the script, which must remain free of local
+  requires (`bin-materialize.js` copies it alone); this module re-exports it.
 - **headless-lock.js** — the headless host's single-instance lock file: the
   pid on line 1 and the holder's process identity on line 2 (older builds'
   `parseInt` still reads the pid), so a pid reused
