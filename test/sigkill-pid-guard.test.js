@@ -228,7 +228,7 @@ test('every process.kill in session-manager.js is guarded against a broadcast pi
   // rather than a search for the known-bad spelling, because the next call site
   // will be written by someone who never read this file — and an allowlist
   // fails closed on a spelling nobody predicted.
-  const unguarded = calls.filter((arg) => arg !== 'pid');
+  const unguarded = calls.filter((arg) => arg !== 'pid' && arg !== '-pid');
   assert.deepStrictEqual(unguarded, [],
     `these signal call sites do not go through the guard: ${unguarded.join(', ')}. Route them via `
     + 'sigkillPid(), which refuses a non-positive pid. A raw `s.pty.pid` here is the incident that took the '
@@ -237,4 +237,6 @@ test('every process.kill in session-manager.js is guarded against a broadcast pi
   assert.match(code, /function sigkillPid\(pid, name, log, killPid = defaultKillPid\)\s*\{\s*if \(!\(pid > 0\)\)/,
     'sigkillPid must open with the `pid > 0` refusal — that single check is the entire safety property, and a '
     + 'rewrite that moves or softens it puts the broadcast back');
+  assert.match(code, /function killExecGroup\(pid, sig\)\s*\{\s*if \(!\(Number\.isInteger\(pid\) && pid > 1\)\) return false;/,
+    'killExecGroup signals -pid, so it must open with the `pid > 1` refusal: -0 is our own group and -1 is everyone');
 });

@@ -517,6 +517,15 @@ function sigkillPid(pid, name, log, killPid = defaultKillPid) {
   try { killPid(pid, 'SIGKILL'); } catch {}
 }
 
+function killExecGroup(pid, sig) {
+  if (!(Number.isInteger(pid) && pid > 1)) return false;
+  try { process.kill(-pid, sig); } catch (e) {
+    if (!e || e.code !== 'ESRCH') return true;
+    try { process.kill(pid, sig); } catch {}
+  }
+  return true;
+}
+
 function psSnapshotSync(childProcess) {
   try {
     return parsePsRows(childProcess.execFileSync(
@@ -8601,9 +8610,9 @@ function createSessionManager(deps) {
       setImmediate(() => {
         let child;
         try {
-          // Not detached: child.kill signals only the leader pid, so detached:true would add no group kill
-          // while risking orphaned grandchildren on timeout.
+          // Own process group: a group signal inside the command must not reach the host, and the timeout signals the group.
           child = childProcess.spawn(argv[0], argv.slice(1), {
+            detached: true,
             cwd: runCwd,
             // CLODEX_HOME is set explicitly, not inherited, so one in the app's environment cannot point the
             // child at a different tree than the app uses.
@@ -8730,7 +8739,7 @@ function createSessionManager(deps) {
           fn();
         };
         const timer = setTimeout(() => {
-          try { child.kill('SIGKILL'); } catch {}
+          if (!killExecGroup(child.pid, 'SIGKILL')) { try { child.kill('SIGKILL'); } catch {} }
           if (suiteHost) suiteHost.cancel();
           // Ceilings under 1s print in ms: Math.round would state them as 0s, which reads as a reporter bug.
           const ceiling = timeoutMs >= 1000
@@ -11033,4 +11042,4 @@ function createSessionManager(deps) {
   return SessionManager;
 }
 
-module.exports = { EXEC_ACK_MIN_TIMEOUT_MS, defaultKillPid, EXEC_REPLY_WAIT_MS, SANDBOX_RELAY_TIMEOUT_MS, createSessionManager, clodentVersionAtLeast, clodentVersionOk, deniedBodyDisposition, escapeSafeTail, exitDisposition, findPeerByOrigin, isStaleRegistration, missingToolOnExit, nameConflict, peerOriginSuffix, preseedClaudeOnboarding, spillAckLine, ticketCloseLine, ticketTaskDirLine };
+module.exports = { EXEC_ACK_MIN_TIMEOUT_MS, defaultKillPid, killExecGroup, EXEC_REPLY_WAIT_MS, SANDBOX_RELAY_TIMEOUT_MS, createSessionManager, clodentVersionAtLeast, clodentVersionOk, deniedBodyDisposition, escapeSafeTail, exitDisposition, findPeerByOrigin, isStaleRegistration, missingToolOnExit, nameConflict, peerOriginSuffix, preseedClaudeOnboarding, spillAckLine, ticketCloseLine, ticketTaskDirLine };

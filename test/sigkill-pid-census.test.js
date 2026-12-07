@@ -190,9 +190,14 @@ const CENSUS = [
     why: 'FILE provenance — read back from the watcher state JSON, so it really can be non-positive',
   },
   {
-    file: 'session-manager.js', pid: 'pid', sig: 'sig', count: 1,
+    file: 'session-manager.js', pid: 'pid', sig: 'sig', count: 2,
     guard: 'if (!(pid > 0)) {',
-    why: "defaultKillPid, called only from sigkillPid after its refusal — the funnel both the kill() and archive() backstops go through (12ec89d)",
+    why: "defaultKillPid, called only from sigkillPid after its refusal (12ec89d); and killExecGroup's ESRCH fallback to the leader, behind its own `pid > 1` refusal",
+  },
+  {
+    file: 'session-manager.js', pid: '-pid', sig: 'sig', count: 1,
+    guard: 'if (!(Number.isInteger(pid) && pid > 1)) return false;',
+    why: "killExecGroup, the exec timeout's group kill; the negation makes it a group signal, so 0 and 1 are refused before it",
   },
   {
     file: 'session-manager.js', via: 'killPid', pid: 'pid', sig: "'SIGKILL'", count: 1,

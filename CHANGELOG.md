@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A command run through an exec grant now runs in its own process group, so a process inside it that signals its whole group can no longer take the Clodex host down, and a timeout ends its child processes too.
+
 ## 5.241.1 — 2026-12-07
 
 - A team whose root is a symlink could not land its first staging ticket: the staging checkout was placed beside the symlink, not beside the repository. It now sits where ticket worktrees do, and a staging merge that stops at that gate is reported as `merge: on-staging`.
