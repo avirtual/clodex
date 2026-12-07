@@ -5431,7 +5431,7 @@ test('t2631: task list marks the unreviewed staging row and not the reviewed tru
   const s = stagingVerifyFixture();
   s.holdChain();
   await s.f.m._runTicketLoop(s.f.team, 't1');
-  const rows = s.f.m._taskListText(s.f.team, 'done', Date.now()).split('\n').filter((l) => /^t\d /.test(l));
+  const rows = s.f.m._taskListText(s.f.team, 'done', s.f.one().openedAt).split('\n').filter((l) => /^t\d /.test(l));
   assert.deepStrictEqual(rows, ['t1 [done] [staging] [unreviewed] hand 0s — (untitled) (merge waiting: queued)', 't2 [done] hand 0s — (untitled)']);
   await s.releaseChain();
 });
