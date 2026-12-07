@@ -175,6 +175,8 @@ module.exports.activate = (rhost) => {
     let query = '';
     let shownAgent = null;
     let shownUnits = null;
+    let cardOf = new Map();
+    const openEditors = new Set();
 
     function countText(count, pinned) {
       return pinned > 0 ? `${count} · ${pinned} pinned` : String(count);
@@ -195,9 +197,25 @@ module.exports.activate = (rhost) => {
         : el('div', 'mv-empty', `No memories for ${agent}.`);
     }
 
+    function paintUnits(agent) {
+      updateSearchCount();
+      unitsPane.innerHTML = '';
+      let any = false;
+      for (const u of shownUnits) {
+        if (!unitMatches(u, query) && !openEditors.has(u)) continue;
+        unitsPane.appendChild(cardOf.get(u));
+        any = true;
+      }
+      if (!any) unitsPane.appendChild(emptyLine(agent));
+    }
+
+    function repaintIfShown(u) {
+      if (shownUnits && shownUnits.includes(u)) paintUnits(shownAgent);
+    }
+
     function setQuery(q) {
       query = q;
-      if (shownUnits) renderUnits(shownAgent, shownUnits);
+      if (shownUnits) paintUnits(shownAgent);
       else updateSearchCount();
     }
 
@@ -211,28 +229,23 @@ module.exports.activate = (rhost) => {
       setQuery('');
     });
 
-    function unitLeftView(agent, card) {
-      if (card.parentNode !== unitsPane) return;
-      unitsPane.removeChild(card);
-      if (!unitsPane.children.length) unitsPane.appendChild(emptyLine(agent));
-    }
-
-    function dropUnit(agent, u, card) {
+    function dropUnit(agent, u) {
       const c = counts.get(agent);
       if (c) {
         c.count -= 1;
         if (u.operatorPinned) c.pinned -= 1;
         c.span.textContent = countText(c.count, c.pinned);
       }
-      if (shownAgent === agent && shownUnits) {
-        const i = shownUnits.indexOf(u);
-        if (i !== -1) shownUnits.splice(i, 1);
-        updateSearchCount();
-      }
-      unitLeftView(agent, card);
+      if (shownAgent !== agent || !shownUnits) return;
+      const i = shownUnits.indexOf(u);
+      if (i === -1) return;
+      shownUnits.splice(i, 1);
+      cardOf.delete(u);
+      openEditors.delete(u);
+      paintUnits(agent);
     }
 
-    async function deleteUnit(agent, u, btn, card) {
+    async function deleteUnit(agent, u, btn) {
       // Re-entrancy guard: a double-click would otherwise raise two dialogs and
       // fire a second forget that fails with `no unit`, reading as a broken
       // delete rather than a duplicate one.
@@ -257,7 +270,7 @@ module.exports.activate = (rhost) => {
           rhost.ui.showToast(deleteErrorText(res), { kind: 'error' });
           return;
         }
-        dropUnit(agent, u, card);
+        dropUnit(agent, u);
       } finally {
         if (alive() && btn.isConnected) btn.disabled = false;
       }
@@ -363,15 +376,12 @@ module.exports.activate = (rhost) => {
         if (editor.parentNode !== card) return;
         card.removeChild(editor);
         card.appendChild(bodyEl);
+        openEditors.delete(u);
+        repaintIfShown(u);
       };
       cancel.addEventListener('click', close);
       save.addEventListener('click', () => {
-        saveEdit(agent, u, text.value, save, () => {
-          bodyEl.textContent = u.body;
-          close();
-          updateSearchCount();
-          if (!unitMatches(u, query)) unitLeftView(agent, card);
-        })
+        saveEdit(agent, u, text.value, save, () => { bodyEl.textContent = u.body; close(); })
           .catch((e) => rhost.log.error('edit failed', e));
       });
       const actions = el('div', 'mv-actions');
@@ -380,6 +390,7 @@ module.exports.activate = (rhost) => {
       for (const n of [text, actions]) editor.appendChild(n);
       card.removeChild(bodyEl);
       card.appendChild(editor);
+      openEditors.add(u);
     }
 
     async function saveEdit(agent, u, text, btn, done) {
@@ -408,14 +419,9 @@ module.exports.activate = (rhost) => {
     function renderUnits(agent, units) {
       shownAgent = agent;
       shownUnits = units;
-      updateSearchCount();
-      unitsPane.innerHTML = '';
-      const visible = units.filter((u) => unitMatches(u, query));
-      if (!visible.length) {
-        unitsPane.appendChild(emptyLine(agent));
-        return;
-      }
-      for (const u of visible) {
+      cardOf = new Map();
+      openEditors.clear();
+      for (const u of units) {
         const card = el('div', u.operatorPinned ? 'mv-unit mv-pinned' : 'mv-unit');
         const head = el('div', 'mv-unit-head');
         // Only the operator's pin gets the badge. The agent's own `pinned` is a
@@ -455,13 +461,14 @@ module.exports.activate = (rhost) => {
         // The promise is discarded, so it needs its own catch: an unhandled
         // rejection out of a click handler is invisible to the user.
         del.addEventListener('click', () => {
-          deleteUnit(agent, u, del, card).catch((e) => rhost.log.error('delete failed', e));
+          deleteUnit(agent, u, del).catch((e) => rhost.log.error('delete failed', e));
         });
         head.appendChild(del);
         card.appendChild(head);
         card.appendChild(bodyEl);
-        unitsPane.appendChild(card);
+        cardOf.set(u, card);
       }
+      paintUnits(agent);
     }
 
     async function selectAgent(agent) {

@@ -471,9 +471,9 @@ test('deleting the last match under a filter shows the no-match line and recount
 });
 
 test('an edit that no longer matches leaves the list once its editor closes', async () => {
-  await withDom(threeUnits(), true, async ({ root, rhost, invokes }) => {
+  await withDom(deployUnits(), true, async ({ root, rhost, invokes }) => {
     stubWrites(rhost, invokes);
-    typeQuery(root, 'a');
+    typeQuery(root, 'deploy');
     assert.equal(searchCount(root), '3 of 3');
     findByClass(root, 'mv-edit-btn')[1].click();
     const ta = findByClass(root, 'mv-edit-text')[0];
@@ -481,7 +481,33 @@ test('an edit that no longer matches leaves the list once its editor closes', as
     assert.equal(findByClass(root, 'mv-unit').length, 3, 'an open editor keeps its card');
     findByClass(root, 'mv-edit-save')[0].click();
     await settle();
-    assert.deepEqual(bodies(root), ['alpha apples', 'gamma grapes']);
+    assert.deepEqual(bodies(root), ['deploy alpha', 'deploy gamma']);
     assert.equal(searchCount(root), '2 of 3');
+  });
+});
+
+const deployUnits = () => ['alpha', 'beta', 'gamma'].map((w) =>
+  unit({ key: `k-${w}`, id: `k-${w}`, scope: 'project', source: 'ops', body: `deploy ${w}` }));
+
+test('typing a query keeps an open editor and its unsaved text, even when its unit stops matching', async () => {
+  await withDom(deployUnits(), true, async ({ root, rhost, invokes }) => {
+    stubWrites(rhost, invokes);
+    findByClass(root, 'mv-edit-btn')[1].click();
+    const ta = findByClass(root, 'mv-edit-text')[0];
+    ta.value = 'half-typed';
+    typeQuery(root, 'gamma');
+    const editors = findByClass(root, 'mv-edit');
+    assert.equal(editors.length, 1, 'the open editor survives the filter');
+    assert.equal(findByClass(root, 'mv-edit-text')[0], ta);
+    assert.equal(ta.value, 'half-typed');
+    assert.deepEqual(bodies(root), ['deploy gamma']);
+    assert.equal(findByClass(root, 'mv-unit').length, 2);
+    assert.equal(searchCount(root), '1 of 3');
+    findByClass(root, 'mv-edit-save')[0].click();
+    await settle();
+    assert.equal(findByClass(root, 'mv-edit').length, 0);
+    assert.equal(findByClass(root, 'mv-unit').length, 1, 'the saved, non-matching card leaves');
+    assert.deepEqual(bodies(root), ['deploy gamma']);
+    assert.equal(searchCount(root), '1 of 3');
   });
 });
