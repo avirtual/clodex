@@ -9504,3 +9504,130 @@ test('t2622: a transient hold on home arm64 with amd64 required is retried by th
   assert.strictEqual(await r.sweep(), 't1');
   assert.strictEqual(r.loops.length, 2);
 });
+
+const STAGE_BASE = 'b'.repeat(40);
+const ONE_FILE = { ok: true, base: STAGE_BASE, files: ['test/a.test.js'], changed: [], bySubject: ['test/a.test.js'], scanners: [], counts: '1 files: 0 changed, 1 by subject, 0 scanners', locked: false };
+const NO_FILES = { ok: true, base: STAGE_BASE, files: [], changed: [], bySubject: [], scanners: [], counts: '0 files: 0 changed, 0 by subject, 0 scanners', locked: false };
+
+function stagingLoop({ testRunner = null, sel = ONE_FILE, extraDeps = {} } = {}) {
+  const calls = [];
+  const argvs = [];
+  const cp = require('node:child_process');
+  const p = provenanceLoop({ testRunner, box: !!testRunner, extraDeps: {
+    selectOwnTests: (o) => { calls.push(o); return typeof sel === 'function' ? sel(o) : sel; },
+    childProcess: { ...cp, spawn: (cmd, args, opts) => { argvs.push([cmd, ...args]); return cp.spawn(cmd, args, opts); } },
+    ...extraDeps,
+  } });
+  git(p.b.repo.dir, ['branch', 'stage-1']);
+  const f = p.b.f;
+  const wt = pathReal.join(p.b.repo.dir, 'wt');
+  const seedAs = (staging) => {
+    const { staging: _s, ownVerify: _o, verifyPhase: _v, verifyHold: _h, ...rest } = f.one();
+    f.tstore.save(f.team.root, [{ ...rest, state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand', ...(staging ? { staging } : {}) }]);
+  };
+  const run = async (staging) => {
+    seedAs(staging);
+    argvs.length = 0;
+    p.b.events.length = 0;
+    await p.loop();
+    for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r));
+  };
+  const lines = () => f.broadcasts.map((b) => b.msg && b.msg.body).filter((b) => /^ticket t1 verify: /.test(String(b)));
+  const ownVerify = () => { const o = f.one().ownVerify; return o ? { ...o, at: typeof o.at } : o; };
+  return { p, f, wt, calls, argvs, run, lines, ownVerify, runner: pathReal.join(wt, 'scripts', 'run-tests.js') };
+}
+
+test('t2630: a staging ticket runs its selected files and a trunk ticket in the same fixture runs the bare argv, with no selector call', async () => {
+  const s = stagingLoop();
+  await s.run('stage-1');
+  assert.deepStrictEqual(s.argvs, [[process.execPath, s.runner, '--reporter=dot', 'test/a.test.js']]);
+  assert.deepStrictEqual(s.calls, [{ tree: s.wt, roots: ['test', 'cli/test'], base: 'stage-1' }]);
+  await s.run(null);
+  assert.deepStrictEqual(s.argvs, [[process.execPath, s.runner, '--reporter=dot']]);
+  assert.strictEqual(s.calls.length, 1, 'the trunk ticket did not call the selector');
+});
+
+test('t2630: the selector gets the team\'s own test roots when team.json sets them', async () => {
+  const s = stagingLoop();
+  s.f.team.testRoots = ['test', 'web/workshop/test'];
+  await s.run('stage-1');
+  assert.deepStrictEqual(s.calls, [{ tree: s.wt, roots: ['test', 'web/workshop/test'], base: 'stage-1' }]);
+});
+
+test('t2630: one selected file runs, reaches the reviewer with the own-scope status line, and stamps ownVerify ran', async () => {
+  const s = stagingLoop();
+  await s.run('stage-1');
+  assert.strictEqual(s.argvs.length, 1);
+  assert.strictEqual(s.f.created.length, 1, 'reviewer spawned');
+  assert.ok(s.lines().includes('ticket t1 verify: own-scope suite green (5/5 passing, 0 failing (exit 0); 1 files: 0 changed, 1 by subject, 0 scanners) — spawning reviewer'), s.lines().join('\n'));
+  assert.deepStrictEqual(s.ownVerify(), { base: STAGE_BASE, files: 1, counts: '1 files: 0 changed, 1 by subject, 0 scanners', ran: true, at: 'number' });
+});
+
+for (const [name, sel, counts] of [
+  ['zero files', NO_FILES, '0 files: 0 changed, 0 by subject, 0 scanners'],
+  ['nothing-touched', { ok: false, reason: 'nothing-touched', message: 'own: nothing to compare — branch equals stage-1 and the tree is clean' }, null],
+]) {
+  test(`t2630: ${name} runs nothing and reaches the reviewer with the no-tests status line`, async () => {
+    const s = stagingLoop({ sel });
+    await s.run('stage-1');
+    assert.deepStrictEqual(s.argvs, []);
+    assert.strictEqual(s.f.created.length, 1, 'reviewer spawned');
+    assert.deepStrictEqual(s.f.esc(), []);
+    assert.ok(s.lines().includes('ticket t1 verify: no tests selected for this branch, nothing ran — spawning reviewer'), s.lines().join('\n'));
+    assert.deepStrictEqual(s.ownVerify(), { base: sel.ok ? STAGE_BASE : null, files: 0, counts, ran: false, at: 'number' });
+  });
+}
+
+for (const [reason, message] of [
+  ['no-base-ref', 'own: nothing measured — `stage-1` does not resolve in /w'],
+  ['no-merge-base', 'own: nothing measured — no merge base between `stage-1` and HEAD'],
+]) {
+  test(`t2630: a selector ${reason} fails verify: suite naming the staging branch, with no run and no reviewer`, async () => {
+    const s = stagingLoop({ sel: { ok: false, reason, message } });
+    await s.run('stage-1');
+    assert.deepStrictEqual(s.argvs, []);
+    assert.strictEqual(s.f.created.length, 0);
+    const t = s.f.one();
+    assert.deepStrictEqual({ ...t.verifyHold, at: typeof t.verifyHold.at }, {
+      step: 'verify: suite', at: 'number', recovery: 'infra',
+      evidence: `the own-scope tests of tl-1 could not be selected against the staging branch stage-1: ${message}`,
+    });
+    assert.deepStrictEqual(s.ownVerify(), { base: null, files: 0, counts: null, ran: false, at: 'number' });
+  });
+}
+
+test('t2630: under gate:on with a reachable runner a staging ticket runs at home with no box job, and a trunk ticket in the same fixture posts one', async () => {
+  const s = stagingLoop({ testRunner: GATE_ON });
+  await s.run('stage-1');
+  assert.deepStrictEqual([s.p.b.events.filter((e) => e === 'post'), s.argvs.length], [[], 1]);
+  await s.run(null);
+  assert.deepStrictEqual([s.p.b.events.filter((e) => e === 'post'), s.argvs.length], [['post'], 0]);
+});
+
+test('t2630: a host hold still defers a staging verify under gate:on', async () => {
+  const s = stagingLoop({ testRunner: GATE_ON });
+  hostHoldOn(s.f);
+  await s.run('stage-1');
+  const t = s.f.one();
+  assert.deepStrictEqual([s.argvs, s.p.b.events, t.loopStep, t.verifyHold || null, s.f.created.length], [[], [], 'verify', null, 0]);
+  assert.deepStrictEqual(s.f.logs.filter((l) => /^verify for t1 held: a restart is waiting/.test(l.msg)).map((l) => l.msg),
+    ['verify for t1 held: a restart is waiting — it starts when the hold ends, or at boot after the relaunch']);
+});
+
+for (const [hostArch, held] of [['arm64', true], ['x64', false]]) {
+  test(`t2630: a staging verify with amd64 required on a home ${hostArch} ${held ? 'is held with the home-arch reason' : 'runs at home'}`, async () => {
+    const s = stagingLoop({ testRunner: { ...GATE_ON, arch: 'amd64' }, extraDeps: { hostArch } });
+    await s.run('stage-1');
+    assert.deepStrictEqual(s.p.b.events.filter((e) => e === 'post'), []);
+    const t = s.f.one();
+    if (!held) {
+      assert.deepStrictEqual([s.argvs.length, t.verifyHold], [1, undefined]);
+      return;
+    }
+    assert.deepStrictEqual([s.argvs.length, s.f.created.length], [0, 0]);
+    assert.deepStrictEqual({ ...t.verifyHold, at: typeof t.verifyHold.at }, {
+      step: 'verify: box', at: 'number', evidence: 'no runner of the required architecture: the own-scope verify of a staging ticket runs only on the home machine',
+      recovery: 'box', code: 'arch-mismatch', class: 'deterministic', holdWhy: 'the home machine is arm64, the team requires amd64',
+    });
+  });
+}
