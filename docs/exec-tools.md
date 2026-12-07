@@ -50,6 +50,9 @@ suit short commands: a long tracked run's success under them reaches the seat
 passively or not at all, whatever its started ack says. There is no per-call override: the def is operator-authored,
 and a payload field would let the seat choose its own wake policy.
 
+The command runs in its own process group (`detached: true`), so a signal it sends to its own group never
+reaches the host, and the timeout SIGKILLs that whole group — every process the command started that stayed in it.
+
 That makes exec an excellent **control plane** and a useless **data plane** —
 which is the exact split most "tools" want. The trick, for any tool that
 produces ongoing output, is to run the real work in a **detached worker** and
@@ -75,17 +78,14 @@ is that channel.
   stays fire-and-forget.
 
 **Why the worker survives (load-bearing).** The dispatcher spawns the launcher
-NON-detached and, on the timeout path, does `child.kill('SIGKILL')` on the
-launcher PID — a single-PID signal, not a process-group kill (see the comment at
-`_handleExecIntent`: detached:true "would add no group kill while risking
-orphaned grandchildren on timeout"). clodex-monitor is the **first** exec command that leaves a
+in its own process group and, on the timeout path, SIGKILLs that group
+(`killExecGroup`). clodex-monitor is the **first** exec command that leaves a
 surviving grandchild, so it leans on two facts: (1) the worker is spawned
-`detached:true`, which `setsid`s it into its own session/process group, so a kill
-of the launcher PID can't reach it; (2) the launcher exits 0 in milliseconds, so
+`detached:true`, which `setsid`s it into its own session/process group, so the
+launcher's group kill can't reach it; (2) the launcher exits 0 in milliseconds, so
 `child.on('exit')` clears the timer and the SIGKILL never fires in practice.
 Verified empirically: SIGKILL the launcher mid-stream and the worker keeps
-delivering DMs, reparented to launchd (`ppid=1`). If a future change makes the
-dispatcher group-kill the launcher, this guarantee must be re-checked.
+delivering DMs, reparented to launchd (`ppid=1`).
 - The worker streams events back as DMs. The agent needs no new mechanism: DMs
   arrive as `[agent:from <tool>] …` exactly like peer mail. The wire envelope is
   `{from, body, type:'dm', cred}` (`cred` is read once at watcher start from `<id>.cred`, written 0600 by the launcher and deleted on read, so it never sits in the watcher's environment; without it the frame lands as `ext:<from>`), and
