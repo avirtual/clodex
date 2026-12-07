@@ -70,7 +70,13 @@ test('engine wires the module through buildAutoClearDeps and starts and stops it
   assert.ok(src.includes('try { wirescopeAutoClear.stop(); } catch {}'));
 });
 
-test('managed gate: an external proxy is never pruned, its managed twin is pruned once', async (t) => {
+test('settings:get hands both auto clear settings to the Preferences dialog', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'ipc-handlers.js'), 'utf8');
+  assert.match(src, /^ {6}wirescopeAutoClear: s\.wirescopeAutoClear,$/m);
+  assert.match(src, /^ {6}wirescopeClearAge: s\.wirescopeClearAge,$/m);
+});
+
+test('managed gate:an external proxy is never pruned, its managed twin is pruned once', async (t) => {
   const external = rig(t, { managed: false });
   const r1 = await external.ac.tick();
   assert.strictEqual(external.calls.prune.length, 0);

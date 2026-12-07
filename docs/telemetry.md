@@ -212,7 +212,9 @@ age, plus old probe-traffic files in `_no-session/`; the small receipts
 (`.response.json`, `_session.json`) and `_totals.json` stay, so cost history
 survives, and warm or held sessions are skipped by the proxy. The age is not a
 size ceiling: a busy month still accrues its bodies in full. Clodex never
-deletes a capture file itself. A proxy not started by Clodex (supervisor state other than `managed`, or a `GET /_prune` `log_dir` other than the supervisor's own) is never cleared automatically. The outcome is in
+deletes a capture file itself. A proxy not started by Clodex (supervisor
+state other than `managed`, or a `GET /_prune` `log_dir` other than the
+supervisor's own) is never cleared automatically. The outcome is in
 `<userData>/wirescope/auto-clear.json` (`lastSuccessAt`, `lastAttemptAt`,
 `age`, `filesDeleted`, `bytesReclaimed`, `error`); a failure is recorded there
 and retried at the next tick, and the Preferences status line reads it through

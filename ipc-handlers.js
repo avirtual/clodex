@@ -1374,6 +1374,8 @@ function registerIpcHandlers(deps) {
       lastCustomProxyUrl: s.lastCustomProxyUrl,
       wirescopeDir: s.wirescopeDir,
       wirescopePort: s.wirescopePort,
+      wirescopeAutoClear: s.wirescopeAutoClear,
+      wirescopeClearAge: s.wirescopeClearAge,
       compactOnResume: s.compactOnResume,
       ctxReminderThresholds: s.ctxReminderThresholds,
       ctxThresholdDefaults: {
