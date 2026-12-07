@@ -47,6 +47,7 @@ const { parseWithRegistry, pluginRowFor, intentEnabledForSeat: registryHolds } =
 const { ensureDir: ensureDirMode700, atomicWriteFileSync } = require('./fs-util');
 const { seedSandboxSessions } = require('./sandbox-seeds');
 const teamBox = require('./team-box');
+const teamStaging = require('./team-staging');
 const { dockerArchOf, ARCH_SPELLINGS, ARCH_REQUIREMENTS } = require('./suite-box');
 const RUNNER_OWNER = require('crypto').randomUUID();
 const { createHash } = require('crypto');
@@ -1995,12 +1996,18 @@ function createTicketMethods(deps, shared) {
       }
       const onWhat = target || 'the merge target';
       const shown = sha || '<the merge commit>';
+      let site = team.root;
+      if (t.staging && target) {
+        const targetPath = this._stagingTreeTarget(team, target);
+        const s = await teamStaging.stagingSite({ gitWorktree, root: team.root, branch: target, targetPath }).catch(() => null);
+        site = s && s.ok ? s.dir : targetPath;
+      }
       log.warn('ticket', `boot: ${t.id} was stamped merge waiting (${t.mergeWaiting}) and its merge ${shown} reached ${onWhat} without a finished post-merge suite — escalated as unverified, not requeued`);
       this._stampMergeError(team, t.id, 'unexpected');
       this._stampMergeWaiting(team, t.id, null);
       this._escalateTicket(team, t.id, 'merge: unexpected',
         `the app relaunched while the auto-merge of ${branch} was ${t.mergeWaiting === 'merging' ? 'running its post-merge suite' : 'queued'}, and ${branch} is on ${onWhat} as ${shown} — the post-merge suite never completed, so that merge is UNVERIFIED`,
-        `nothing was re-run and nothing was reverted. Run the suite in ${team.root}; if it is red, \`git -C ${team.root} revert -m 1 ${shown}\` undoes the merge`);
+        `nothing was re-run and nothing was reverted. Run the suite in ${site}; if it is red, \`git -C ${site} revert -m 1 ${shown}\` undoes the merge`);
     },
 
     // Two seams, not one: a test usually replaces only the clock or only the delay.
@@ -2108,6 +2115,7 @@ function createTicketMethods(deps, shared) {
       };
       let merged = null;
       let target = null;
+      let site = team.root;
       try {
         const ticket = this._loadTicket(team, ticketId);
         if (!ticket) return;
@@ -2194,26 +2202,36 @@ function createTicketMethods(deps, shared) {
           return;
         }
 
-        const dirty = await gitWorktree.isDirty(team.root).catch((e) => ({ ok: false, error: e.message }));
+        if (ticket.staging) {
+          const sc = await this._stagingMergeDir(team, target).catch((e) => ({ ok: false, path: null, error: e.message }));
+          if (!sc.ok) {
+            fail('on-master', `the checkout of the staging branch ${target} at ${sc.path || 'an unresolved path'} could not be prepared: ${sc.error}`,
+              `nothing was merged; ${branch} still waits to land on ${target}`);
+            return;
+          }
+          site = sc.dir;
+        }
+        const siteName = site === team.root ? 'the root checkout' : 'the staging checkout';
+        const dirty = await gitWorktree.isDirty(site).catch((e) => ({ ok: false, error: e.message }));
         if (!dirty.ok) {
-          fail('clean-tree', `git could not report the state of the root checkout ${team.root}: ${dirty.error}`,
+          fail('clean-tree', `git could not report the state of ${siteName} ${site}: ${dirty.error}`,
             'nothing was merged — an unknown tree state is never read as clean');
           return;
         }
         if (dirty.dirty) {
-          fail('clean-tree', `the root checkout ${team.root} has uncommitted changes, so a merge would mix them into the merge commit`,
-            'nothing was merged; run `git -C ' + team.root + ' status` to see what is uncommitted');
+          fail('clean-tree', `${siteName} ${site} has uncommitted changes, so a merge would mix them into the merge commit`,
+            'nothing was merged; run `git -C ' + site + ' status` to see what is uncommitted');
           return;
         }
-        const cur = await gitWorktree.currentBranch(team.root).catch((e) => ({ ok: false, error: e.message }));
+        const cur = await gitWorktree.currentBranch(site).catch((e) => ({ ok: false, error: e.message }));
         if (!cur.ok) {
-          fail('on-master', `git could not say which branch ${team.root} is on: ${cur.error}`,
+          fail('on-master', `git could not say which branch ${site} is on: ${cur.error}`,
             'nothing was merged');
           return;
         }
         if (cur.branch !== target) {
-          fail('on-master', `the root checkout is on "${cur.branch}", not ${ticket.staging ? `the staging branch ${target} this ticket was filed for` : `the team's trunk ${target}`} — merging here would land ${branch} on the wrong branch`,
-            `nothing was merged; check out ${target} in ${team.root} and merge ${branch} by hand`);
+          fail('on-master', `${siteName} is on "${cur.branch}", not ${ticket.staging ? `the staging branch ${target} this ticket was filed for` : `the team's trunk ${target}`} — merging here would land ${branch} on the wrong branch`,
+            `nothing was merged; check out ${target} in ${site} and merge ${branch} by hand`);
           return;
         }
 
@@ -2264,7 +2282,7 @@ function createTicketMethods(deps, shared) {
             ? `it waited ${Math.round(total / 1000)}s, past the one-hour cap, and the lock was held on every sample by ${n} distinct suite${n === 1 ? '' : 's'}`
             : `it already retried ${attempt} time${attempt === 1 ? '' : 's'} over ${Math.round(waited / 1000)}s and the lock was held on every sample`;
           fail('suite-in-flight', `${what} — merging now would rewrite the files under it`,
-            `nothing was merged, and the loop will NOT retry — ${tried}. That can be one wedged run or several legitimate ones back to back, so check \`ps\` for a live \`node --test\` before concluding anything, and do not clear the lock by hand. To land it by hand: \`git -C ${team.root} merge --no-ff ${reviewedSha}\`, then run the suite in ${team.root}. Otherwise re-review the ticket.`);
+            `nothing was merged, and the loop will NOT retry — ${tried}. That can be one wedged run or several legitimate ones back to back, so check \`ps\` for a live \`node --test\` before concluding anything, and do not clear the lock by hand. To land it by hand: \`git -C ${site} merge --no-ff ${reviewedSha}\`, then run the suite in ${site}. Otherwise re-review the ticket.`);
           return;
         }
 
@@ -2299,22 +2317,22 @@ function createTicketMethods(deps, shared) {
           return;
         }
         const mergeStartedAt = Date.now();
-        merged = await gitWorktree.mergeNoFf(team.root, reviewedSha, msgFile)
+        merged = await gitWorktree.mergeNoFf(site, reviewedSha, msgFile)
           .catch((e) => ({ ok: false, error: e.message }));
         if (!merged.ok) {
           // Report off `wedged`, never `aborted`: a merge that failed before it started also fails to
           // abort, and a wedged-checkout claim about an untouched tree is a false alarm.
           fail('merge', `git merge --no-ff ${reviewedSha} (${branch}) failed:\n${merged.error}`,
             merged.wedged
-              ? `ran the merge in ${team.root}; \`git merge --abort\` ALSO failed and MERGE_HEAD is still there, so the checkout is left mid-merge and needs a human`
-              : `ran the merge in ${team.root}; the checkout is back where it was (no MERGE_HEAD)`);
+              ? `ran the merge in ${site}; \`git merge --abort\` ALSO failed and MERGE_HEAD is still there, so the checkout is left mid-merge and needs a human`
+              : `ran the merge in ${site}; the checkout is back where it was (no MERGE_HEAD)`);
           return;
         }
         if (!merged.moved) {
           // git merge --no-ff on an already-merged branch exits 0 and creates nothing, so ok alone
           // would announce a merge that did not happen.
           fail('merge', `git merge --no-ff ${branch} exited 0 but HEAD did not move — the branch was already contained in ${target}, so no merge commit exists`,
-            `ran the merge in ${team.root}; nothing to revert`);
+            `ran the merge in ${site}; nothing to revert`);
           return;
         }
         this._stampMergeWaiting(team, ticketId, 'merging', merged.sha);
@@ -2322,7 +2340,7 @@ function createTicketMethods(deps, shared) {
         // Revert first, escalate second: a red trunk blocks every ticket, so the undo is not a
         // question for the lead.
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} post-merge suite running on ${target}` });
-        const suite = await this._runTicketSuite(team, ticket, team.root, { merge: true });
+        const suite = await this._runTicketSuite(team, ticket, site, { merge: true });
         this._stampSuiteProvenance(team, ticketId, 'postMerge', suite);
         const mergeSlowOwned = suite.ran && suite.slowOnly
           ? await this._slowTestsOwned(team, ticket, suite.slow, ownBase && ownBase.ok ? ownBase.sha : null)
@@ -2358,10 +2376,10 @@ function createTicketMethods(deps, shared) {
               ? `is RED: the merge ${merged.sha} IS on it and the suite FAILED`
               : `carries an UNVERIFIED merge ${merged.sha}: its suite never ran`;
             fail('revert-blocked', `${why}\n\n${target} ${state}, and it was left that way deliberately: a test suite is running in ${team.root} (pid ${blocker.pid}), so reverting now would rewrite the files under it.`,
-              `merged ${branch} as ${merged.sha} and did NOT revert. Undo it yourself once that suite finishes: \`git -C ${team.root} revert -m 1 ${merged.sha}\`.${keptWhere(false)}`);
+              `merged ${branch} as ${merged.sha} and did NOT revert. Undo it yourself once that suite finishes: \`git -C ${site} revert -m 1 ${merged.sha}\`.${keptWhere(false)}`);
             return;
           }
-          const rev = await gitWorktree.revertCommit(team.root, merged.sha)
+          const rev = await gitWorktree.revertCommit(site, merged.sha)
             .catch((e) => ({ ok: false, error: e.message }));
           const after = this._loadTicket(team, ticketId);
           const branchRef = await gitWorktree.refState(team.root, `refs/heads/${branch}`).catch(() => 'unknown');
@@ -2372,7 +2390,7 @@ function createTicketMethods(deps, shared) {
               ? `the branch was DELETED by an accept (${after.acceptedBy || 'the lead'}) that closed the ticket out while the suite ran — restore it with \`git -C ${team.root} branch ${branch} ${merged.sha}^2\``
               : 'the branch is untouched';
           fail('suite', why, (rev.ok
-            ? `merged ${branch} as ${merged.sha}, ran the suite in ${team.root}, then REVERTED the merge (${rev.sha}) — ${target} is green again and ${branchFate}`
+            ? `merged ${branch} as ${merged.sha}, ran the suite in ${site}, then REVERTED the merge (${rev.sha}) — ${target} is green again and ${branchFate}`
             : `merged ${branch} as ${merged.sha} and the revert ALSO failed (${rev.error}) — ${target} is left carrying the merge and needs a human`) + keptWhere(rev.ok));
           return;
         }
@@ -2429,7 +2447,7 @@ function createTicketMethods(deps, shared) {
       } catch (e) {
         fail('unexpected', `the auto-merge threw: ${e && e.message ? e.message : String(e)}`,
           merged && merged.ok && merged.sha
-            ? `the merge commit ${merged.sha} IS on ${target} and was NOT verified — \`git -C ${team.root} revert -m 1 ${merged.sha}\` undoes it`
+            ? `the merge commit ${merged.sha} IS on ${target} and was NOT verified — \`git -C ${site} revert -m 1 ${merged.sha}\` undoes it`
             : 'nothing was merged');
       } finally {
         if (!deferred) {
@@ -3172,19 +3190,45 @@ function createTicketMethods(deps, shared) {
 
     async _handleTeamStaging(team, intent, reply) {
       if (!intent.branch) {
-        reply(team.staging
-          ? `staging of ${team.name} is "${team.staging}" — [agent:task add <role> staging] cuts a ticket from it and merges it back there`
-          : `staging of ${team.name}: none set — [agent:team staging <branch>] sets it`);
+        if (!team.staging) {
+          reply(`staging of ${team.name}: none set — [agent:team staging <branch>] sets it`);
+          return;
+        }
+        const targetPath = this._stagingTreeTarget(team, team.staging);
+        const s = await teamStaging.stagingSite({ gitWorktree, root: team.root, branch: team.staging, targetPath });
+        const where = !s.ok ? `in none yet: ${s.error}`
+          : s.where === 'root' ? `in the root checkout ${team.root}`
+            : s.where === 'worktree' ? `in the loop's checkout ${s.dir}`
+              : s.blocked ? `nowhere yet — blocked: ${targetPath} exists and is not a worktree of ${team.staging}`
+                : `in a checkout created at the first staging merge (${targetPath})`;
+        reply(`staging of ${team.name} is "${team.staging}" — [agent:task add <role> staging] cuts a ticket from it and merges it back there; staging merges happen ${where}`);
         return;
       }
+      const retire = async (old) => {
+        if (!old || old === intent.branch) return '';
+        const targetPath = this._stagingTreeTarget(team, old);
+        const held = new Set((Array.isArray(this._mergeHeld) ? this._mergeHeld : []).filter((h) => h.team === team.name).map((h) => h.ticketId));
+        const busy = ticketsStore.load(team.root)
+          .filter((t) => t.staging === old && (!t.team || t.team === team.name) && (held.has(t.id) || t.mergeWaiting))
+          .map((t) => t.id);
+        if (busy.length) {
+          const s = await teamStaging.stagingSite({ gitWorktree, root: team.root, branch: old, targetPath });
+          if (s.ok && s.where === 'worktree') return `; kept the loop's checkout of ${old} at ${s.dir} (the merge of ${busy.join(', ')} is in flight)`;
+          return '';
+        }
+        const r = await teamStaging.retireStagingCheckout({ gitWorktree, root: team.root, branch: old, targetPath });
+        if (r.removed) return `; removed the loop's checkout of ${old} at ${r.path}`;
+        return r.path ? `; kept the loop's checkout of ${old} at ${r.path} (${r.why})` : '';
+      };
       if (intent.branch === 'off') {
         const held = ticketsStore.load(team.root).filter((t) => t.state === 'open' && t.staging && (!t.team || t.team === team.name)).map((t) => t.id);
         if (held.length) {
           reply(`error: staging of ${team.name} cannot be cleared while open tickets are stamped for it: ${held.join(', ')} — close or cancel them first`);
           return;
         }
+        const old = team.staging;
         deps.setTeamStaging(team.name, null);
-        reply(`staging of ${team.name} cleared`);
+        reply(`staging of ${team.name} cleared${await retire(old)}`);
         return;
       }
       if (team.trunk === TRUNK_HEAD) {
@@ -3203,8 +3247,9 @@ function createTicketMethods(deps, shared) {
         reply(`error: "${intent.branch}" is the trunk of ${team.name} — the staging branch cannot be the trunk`);
         return;
       }
+      const old = team.staging;
       const m = deps.setTeamStaging(team.name, intent.branch);
-      reply(`staging of ${team.name} set to "${m.staging}" — [agent:task add <role> staging] now cuts a ticket from it and merges it back there`);
+      reply(`staging of ${team.name} set to "${m.staging}" — [agent:task add <role> staging] now cuts a ticket from it and merges it back there${await retire(old)}`);
     },
 
     _handleTeamTestRoots(team, intent, reply) {
@@ -6537,6 +6582,21 @@ function createTicketMethods(deps, shared) {
         }
       } catch (e) { log.warn('worktree', `could not add .clodex-wt/ to ${team.root}/.git/info/exclude: ${e.message}`); }
       return { targetPath };
+    },
+
+    _stagingTreeTarget(team, branch, mint = false) {
+      const leaf = teamStaging.stagingLeaf(branch);
+      if (!this._treesInRoot(team)) return gitWorktree.defaultWorktreePath(team.root, leaf);
+      return mint ? this._inRootTreeTarget(team, leaf).targetPath : path.join(team.root, '.clodex-wt', leaf);
+    },
+
+    async _stagingMergeDir(team, branch) {
+      const r = await teamStaging.stagingCheckout({ gitWorktree, root: team.root, branch, targetPath: this._stagingTreeTarget(team, branch, true) });
+      if (r.ok && r.dir !== team.root && fs.existsSync(path.join(team.root, 'package.json'))) {
+        const e = this._linkWorktreeNodeModules(team.root, r.dir);
+        if (e) log.warn('worktree', `staging checkout ${r.dir}: ${e}`);
+      }
+      return r;
     },
 
     async _mintRemoteTicketTree(team, ticketId, branch, reply, assignee) {

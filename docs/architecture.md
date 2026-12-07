@@ -751,6 +751,12 @@ not by size:
   `ensureDir` + `atomicWriteFileSync` are required directly, for the reason
   team-manifest.js states — a caller must not be able to vary whether a write
   is durable. Not in the leak scanner's lists, like `clodex-paths.js`.
+- **team-staging.js** — `stagingSite` / `stagingCheckout` /
+  `retireStagingCheckout`: where a staging ticket merges (the root when it has
+  the staging branch checked out, else a loop-kept worktree of that branch,
+  leaf `stagingLeaf(branch)`), created on first use and removed on `off` or a
+  change of branch only when clean and at the branch tip. Takes `gitWorktree`
+  as an argument.
 - **team-gather.js** — `planGather(team, sources)` / `applyGather(plan, io)` /
   `formatGatherReport(result, {dry})` / `usesByRole(items, roleKeys)` (the plan
   folded per role into `{kind, stem, via, where}` rows, `where` being
