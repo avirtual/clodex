@@ -64,6 +64,7 @@ const SCANNED_MODULES = [
   'help-corpus.js',
   'wirescope-proxy.js',
   'wirescope-supervisor.js',
+  'wirescope-auto-clear.js',
   'cli-hooks.js',
   // The live-console watcher. It is constructed in engine.js and reads a
   // seat's in-flight Bash output off disk, so `REGISTRY_DIR` and `fs` are the two

@@ -853,6 +853,8 @@ const { createWirescopeSupervisor } = require('./wirescope-supervisor');
 const { processIdentity, processCmdline, usableIdentity } = require('./headless-lock');
 const { WirescopeSupervisor } = createWirescopeSupervisor({ log, ProxyClient, getUiSettings: () => uiSettings, getUserDataPath: () => userDataPath, isPackaged, processIdentity, processCmdline, usableIdentity });
 const wirescope = new WirescopeSupervisor();
+const { createWirescopeAutoClear, buildAutoClearDeps } = require('./wirescope-auto-clear');
+const wirescopeAutoClear = createWirescopeAutoClear(buildAutoClearDeps({ log, ProxyClient, getUiSettings: () => uiSettings, baseUrl: () => wirescope.baseUrl(), userDataPath }));
 
 function parseSkillRoster(name) {
   let real;
@@ -2378,6 +2380,7 @@ const toolCache = createToolCache({ whichBin });
   logStartupDiagnostics();
 
   if (wirescope.autoStartWanted()) wirescope.start().catch(() => {});
+  wirescopeAutoClear.start();
 
   syncRemoteServer();
 
@@ -2525,6 +2528,7 @@ const toolCache = createToolCache({ whichBin });
     setAppQuitting(true);
     try { log.info('app', 'shutdown — engine.shutdown(), killing all sessions'); } catch {}
     try { clearInterval(wsWatchdogTimer); } catch {}
+    try { wirescopeAutoClear.stop(); } catch {}
     try { clearInterval(msgCleanupTimer); } catch {}
     try { clearTimeout(suiteRecoverTimer); } catch {}
     try { loopStall.stop(); } catch {}
@@ -2553,6 +2557,7 @@ const toolCache = createToolCache({ whichBin });
     knownSkillNames,
     refreshRemoteToken, suiteRunnerState, applySuiteRunner, suiteClaimStatus, suiteActivity, suiteActivityNow, refreshSuiteActivity, suiteOutput,
     fenceSuiteRunner, suiteRestartJobs: restartSuiteJobs, hostHold,
+    wirescopeAutoClear,
     getBoxOffer, boxOfferForced: envBoxOffer !== undefined, readStoredBoxOffer, getOfferFacts, offerDirectory, dialers, getSuiteEngine,
     readOfferFacts: () => runtimeProbe.refresh().then(() => getOfferFacts()),
     setRemoteToken: (token) => writeRemoteEnvToken(userDataPath, token),

@@ -271,6 +271,7 @@ const API_CONTRACT = [
   { name: 'wirescopeRestart', kind: 'invoke', channel: 'wirescope:restart' },
   { name: 'wirescopePruneInfo', kind: 'invoke', channel: 'wirescope:pruneInfo' },
   { name: 'wirescopePrune', kind: 'invoke', channel: 'wirescope:prune' },
+  { name: 'wirescopeAutoClearStatus', kind: 'invoke', channel: 'wirescope:autoClearStatus' },
   // The drawer's clodexctl REPL (t214). Present in the contract on BOTH
   // surfaces because the contract is a binding table, not a permission list.
   { name: 'ctlRun', kind: 'invoke', channel: 'ctl:run' },

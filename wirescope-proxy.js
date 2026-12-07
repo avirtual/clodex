@@ -217,12 +217,12 @@ const ProxyClient = {
   },
 
   pruneInfo(base) { return this._getJson(base, '/_prune', PROXY_REPORT_TIMEOUT); },
-  prune(base, { olderThan, tier, scope, dryRun } = {}) {
+  prune(base, { olderThan, tier, scope, dryRun } = {}, timeout = PROXY_REPORT_TIMEOUT) {
     const qs = new URLSearchParams({ older_than: String(olderThan) });
     if (tier) qs.set('tier', tier);
     if (scope) qs.set('scope', scope);
     if (dryRun) qs.set('dry_run', '1');
-    return this._req(base, `/_prune?${qs.toString()}`, 'POST', PROXY_REPORT_TIMEOUT);
+    return this._req(base, `/_prune?${qs.toString()}`, 'POST', timeout);
   },
 };
 
