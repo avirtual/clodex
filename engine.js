@@ -854,7 +854,7 @@ const { processIdentity, processCmdline, usableIdentity } = require('./headless-
 const { WirescopeSupervisor } = createWirescopeSupervisor({ log, ProxyClient, getUiSettings: () => uiSettings, getUserDataPath: () => userDataPath, isPackaged, processIdentity, processCmdline, usableIdentity });
 const wirescope = new WirescopeSupervisor();
 const { createWirescopeAutoClear, buildAutoClearDeps } = require('./wirescope-auto-clear');
-const wirescopeAutoClear = createWirescopeAutoClear(buildAutoClearDeps({ log, ProxyClient, getUiSettings: () => uiSettings, baseUrl: () => wirescope.baseUrl(), userDataPath }));
+const wirescopeAutoClear = createWirescopeAutoClear(buildAutoClearDeps({ log, ProxyClient, getUiSettings: () => uiSettings, baseUrl: () => wirescope.baseUrl(), isManaged: async () => (await wirescope.status()).state === 'managed', logDir: () => wirescope._dirs().logDir, userDataPath }));
 
 function parseSkillRoster(name) {
   let real;

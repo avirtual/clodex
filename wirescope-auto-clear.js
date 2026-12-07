@@ -24,8 +24,14 @@ function emptyState() {
 
 function finiteOrNull(v) { return Number.isFinite(v) ? v : null; }
 
-function buildAutoClearDeps({ log, ProxyClient, getUiSettings, baseUrl, userDataPath }) {
-  return { log, ProxyClient, getUiSettings, baseUrl, stateFile: autoClearStateFile(userDataPath) };
+function canonicalDir(p) {
+  try { return fs.realpathSync(p); } catch { return path.resolve(p); }
+}
+
+function sameDir(a, b) { return canonicalDir(a) === canonicalDir(b); }
+
+function buildAutoClearDeps({ log, ProxyClient, getUiSettings, baseUrl, isManaged, logDir, userDataPath }) {
+  return { log, ProxyClient, getUiSettings, baseUrl, isManaged, logDir, stateFile: autoClearStateFile(userDataPath) };
 }
 
 function unrefTimer(fn, ms) {
@@ -35,11 +41,12 @@ function unrefTimer(fn, ms) {
 }
 
 function createWirescopeAutoClear({
-  log, ProxyClient, getUiSettings, baseUrl, stateFile,
+  log, ProxyClient, getUiSettings, baseUrl, isManaged, logDir, stateFile,
   now = Date.now, setTimer = unrefTimer, clearTimer = clearTimeout,
   writeFile = atomicWriteFileSync,
 }) {
   let inFlight = false;
+  let skipped = null;
   let timer = null;
   let stopped = false;
 
@@ -63,6 +70,14 @@ function createWirescopeAutoClear({
     }
   }
 
+  async function proxyLogDir(base) {
+    const r = await ProxyClient.pruneInfo(base, AUTO_CLEAR_PRUNE_TIMEOUT_MS);
+    if (!r || r.status !== 200 || !r.json || r.json.ok === false) {
+      throw new Error((r && r.json && r.json.error) || `proxy returned ${r && r.status}`);
+    }
+    return typeof r.json.log_dir === 'string' && r.json.log_dir ? r.json.log_dir : null;
+  }
+
   async function tick() {
     const settings = getUiSettings().get() || {};
     if (!sanitizeAutoClear(settings.wirescopeAutoClear)) return { ran: false, reason: 'off' };
@@ -77,11 +92,20 @@ function createWirescopeAutoClear({
       let reachable = null;
       try { reachable = await ProxyClient.probe(base); } catch { reachable = null; }
       if (!reachable) return { ran: false, reason: 'unreachable' };
+      let managed = false;
+      try { managed = (await isManaged()) === true; } catch { managed = false; }
+      if (!managed) { skipped = 'external'; return { ran: false, reason: 'external' }; }
       const age = sanitizeClearAge(settings.wirescopeClearAge);
       const startedAt = now();
       let error = null;
       let data = null;
       try {
+        const reported = await proxyLogDir(base);
+        if (reported !== null && !sameDir(reported, logDir())) {
+          skipped = 'foreign-log-dir';
+          return { ran: false, reason: 'foreign-log-dir' };
+        }
+        skipped = null;
         const r = await ProxyClient.prune(base, { olderThan: age, tier: 'receipts', scope: 'all' }, AUTO_CLEAR_PRUNE_TIMEOUT_MS);
         if (!r || r.status !== 200 || !r.json || r.json.ok === false) {
           error = (r && r.json && r.json.error) || `proxy returned ${r && r.status}`;
@@ -132,6 +156,7 @@ function createWirescopeAutoClear({
     return {
       enabled: sanitizeAutoClear(settings.wirescopeAutoClear),
       clearAge: sanitizeClearAge(settings.wirescopeClearAge),
+      skipped,
       ...readState(),
     };
   }

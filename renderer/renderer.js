@@ -7066,6 +7066,8 @@ wsLogsAge.addEventListener('change', () => {
 
 function wsAutoClearLine(st) {
   if (!st) return 'Last automatic clear: status unavailable';
+  if (st.skipped === 'external') return 'Automatic clear not run: this proxy was not started by Clodex';
+  if (st.skipped === 'foreign-log-dir') return 'Automatic clear not run: this proxy writes its logs outside the folder Clodex manages';
   if (st.error) return `Last automatic clear failed: ${st.error}`;
   if (!st.lastSuccessAt) return 'Last automatic clear: never run yet';
   return `Last automatic clear: ${new Date(st.lastSuccessAt).toLocaleString()}, freed ${fmtBytes(st.bytesReclaimed || 0)}`;

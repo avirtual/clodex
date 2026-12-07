@@ -216,7 +216,7 @@ const ProxyClient = {
     return this._getJson(base, `/_bust?session=${encodeURIComponent(sessionId)}`, PROXY_REPORT_TIMEOUT);
   },
 
-  pruneInfo(base) { return this._getJson(base, '/_prune', PROXY_REPORT_TIMEOUT); },
+  pruneInfo(base, timeout = PROXY_REPORT_TIMEOUT) { return this._getJson(base, '/_prune', timeout); },
   prune(base, { olderThan, tier, scope, dryRun } = {}, timeout = PROXY_REPORT_TIMEOUT) {
     const qs = new URLSearchParams({ older_than: String(olderThan) });
     if (tier) qs.set('tier', tier);

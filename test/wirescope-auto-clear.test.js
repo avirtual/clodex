@@ -18,13 +18,19 @@ function tmp(t) {
   return dir;
 }
 
-function rig(t, { dir = tmp(t), settings = {}, probe = async () => ({ product: 'wirescope' }), prune } = {}) {
+function rig(t, { dir = tmp(t), settings = {}, probe = async () => ({ product: 'wirescope' }), prune, managed = true, reportedLogDir } = {}) {
   const clock = { t: T0 };
-  const calls = { probe: [], prune: [] };
+  const calls = { probe: [], prune: [], pruneInfo: [] };
   const logs = [];
   const timers = [];
+  const ownLogDir = path.join(dir, 'logs');
+  fs.mkdirSync(ownLogDir, { recursive: true });
   const ProxyClient = {
     probe: async (base) => { calls.probe.push(base); return probe(base); },
+    pruneInfo: async (...args) => {
+      calls.pruneInfo.push(args);
+      return { status: 200, json: { ok: true, log_dir: reportedLogDir === undefined ? ownLogDir : reportedLogDir, total_bytes: 1 } };
+    },
     prune: async (...args) => {
       calls.prune.push(args);
       return prune ? prune(...args) : { status: 200, json: { ok: true, files_deleted: 7, bytes_reclaimed: 4096, sessions_pruned: 2 } };
@@ -35,6 +41,8 @@ function rig(t, { dir = tmp(t), settings = {}, probe = async () => ({ product: '
     ProxyClient,
     getUiSettings: () => ({ get: () => settings }),
     baseUrl: () => 'http://127.0.0.1:7800',
+    isManaged: async () => managed,
+    logDir: () => ownLogDir,
     stateFile: autoClearStateFile(dir),
     now: () => clock.t,
     setTimer: (fn, ms) => { const h = { fn, ms }; timers.push(h); return h; },
@@ -43,21 +51,50 @@ function rig(t, { dir = tmp(t), settings = {}, probe = async () => ({ product: '
   return { ac, clock, calls, logs, timers, dir, settings };
 }
 
-test('engine deps: the built object is exactly the five deps with the state file under userData/wirescope', () => {
+test('engine deps: the built object is exactly the seven deps with the state file under userData/wirescope', () => {
   const log = {};
   const ProxyClient = {};
   const getUiSettings = () => null;
   const baseUrl = () => '';
+  const isManaged = async () => true;
+  const logDir = () => '/ud/wirescope/logs';
   assert.deepStrictEqual(
-    buildAutoClearDeps({ log, ProxyClient, getUiSettings, baseUrl, userDataPath: '/ud' }),
-    { log, ProxyClient, getUiSettings, baseUrl, stateFile: path.join('/ud', 'wirescope', 'auto-clear.json') });
+    buildAutoClearDeps({ log, ProxyClient, getUiSettings, baseUrl, isManaged, logDir, userDataPath: '/ud' }),
+    { log, ProxyClient, getUiSettings, baseUrl, isManaged, logDir, stateFile: path.join('/ud', 'wirescope', 'auto-clear.json') });
 });
 
 test('engine wires the module through buildAutoClearDeps and starts and stops it', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'engine.js'), 'utf8');
-  assert.ok(src.includes("createWirescopeAutoClear(buildAutoClearDeps({ log, ProxyClient, getUiSettings: () => uiSettings, baseUrl: () => wirescope.baseUrl(), userDataPath }))"));
+  assert.ok(src.includes("createWirescopeAutoClear(buildAutoClearDeps({ log, ProxyClient, getUiSettings: () => uiSettings, baseUrl: () => wirescope.baseUrl(), isManaged: async () => (await wirescope.status()).state === 'managed', logDir: () => wirescope._dirs().logDir, userDataPath }))"));
   assert.ok(src.includes('  wirescopeAutoClear.start();'));
   assert.ok(src.includes('try { wirescopeAutoClear.stop(); } catch {}'));
+});
+
+test('managed gate: an external proxy is never pruned, its managed twin is pruned once', async (t) => {
+  const external = rig(t, { managed: false });
+  const r1 = await external.ac.tick();
+  assert.strictEqual(external.calls.prune.length, 0);
+  assert.deepStrictEqual(r1, { ran: false, reason: 'external' });
+  assert.strictEqual(external.ac.status().skipped, 'external');
+  assert.strictEqual(fs.existsSync(autoClearStateFile(external.dir)), false);
+  const twin = rig(t, { managed: true });
+  await twin.ac.tick();
+  assert.strictEqual(twin.calls.prune.length, 1);
+  assert.strictEqual(twin.ac.status().skipped, null);
+});
+
+test('log dir check: a proxy reporting another log dir is never pruned; one reporting none relies on the managed check', async (t) => {
+  const foreign = rig(t, { reportedLogDir: '/somewhere/else/logs' });
+  const r1 = await foreign.ac.tick();
+  assert.strictEqual(foreign.calls.pruneInfo.length, 1, 'ENTER: the log dir was asked for');
+  assert.strictEqual(foreign.calls.prune.length, 0);
+  assert.deepStrictEqual(r1, { ran: false, reason: 'foreign-log-dir' });
+  assert.strictEqual(foreign.ac.status().skipped, 'foreign-log-dir');
+  assert.strictEqual(fs.existsSync(autoClearStateFile(foreign.dir)), false);
+  const silent = rig(t, { reportedLogDir: null });
+  await silent.ac.tick();
+  assert.strictEqual(silent.calls.prune.length, 1);
+  assert.deepStrictEqual(silent.calls.pruneInfo[0], ['http://127.0.0.1:7800', 1800000]);
 });
 
 test('ui settings: defaults, stored false, and invalid ages', (t) => {
