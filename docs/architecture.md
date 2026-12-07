@@ -1068,6 +1068,7 @@ accept teardown removes.
 
 - **wirescope-proxy.js** — wirescope client + the ProxyPoller telemetry tick.
 - **wirescope-supervisor.js** — wirescope process supervision.
+- **wirescope-auto-clear.js** — the daily automatic clear of capture logs: an hourly tick (first at five minutes) that, when `wirescopeAutoClear` is on and the last success is 24 h old, prunes `receipts` older than `wirescopeClearAge` through `ProxyClient.prune`, single flight, state in `<userData>/wirescope/auto-clear.json`.
 - **wire-telemetry.js** — the pure telemetry projections over wire records.
 - **subagent-ring.js** — the per-session ring of subagent turns: `createSubagentStore`
   (one store per session, hung off the Session), `noteSubagentTurn` on the wire

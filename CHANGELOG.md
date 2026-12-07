@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Wirescope capture logs are now cleared automatically once a day: request and response bodies older than 30 days are removed through the proxy's own prune (Preferences → capture logs: change the age or turn it off). This is on by default, and the first run on an existing install may delete many gigabytes.
+
 ## 5.241.1 — 2026-12-07
 
 - A team whose root is a symlink could not land its first staging ticket: the staging checkout was placed beside the symlink, not beside the repository. It now sits where ticket worktrees do, and a staging merge that stops at that gate is reported as `merge: on-staging`.

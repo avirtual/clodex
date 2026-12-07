@@ -425,6 +425,7 @@
 | `handle:wirescope:stop` | stops the wirescope proxy | wirescope process | wirescope.stop | unpinned |
 | `handle:wirescope:restart` | restarts the wirescope proxy | wirescope process | wirescope.restart | unpinned |
 | `handle:wirescope:pruneInfo` | what a wirescope prune would remove | none | ProxyClient.pruneInfo | unpinned |
+| `handle:wirescope:autoClearStatus` | the automatic capture-log clear's settings and last-run state | none | wirescopeAutoClear.status | unpinned |
 | `handle:wirescope:prune` | prunes wirescope captures older than a cutoff, refusing without olderThan | wirescope capture store | ProxyClient.prune | unpinned |
 
 ### Invariants
