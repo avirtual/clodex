@@ -46,4 +46,37 @@ async function retireStagingCheckout({ gitWorktree, root, branch, targetPath }) 
   return { removed: true, path: targetPath };
 }
 
-module.exports = { stagingLeaf, stagingSite, stagingCheckout, retireStagingCheckout };
+const CHECK_OUTCOMES = new Set(['green', 'red', 'could-not-run']);
+const SHA_RE = /^[0-9a-f]{40,64}$/;
+
+function checkRecord(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  if (typeof o.branch !== 'string' || !o.branch || typeof o.sha !== 'string' || !SHA_RE.test(o.sha)) return null;
+  if (!CHECK_OUTCOMES.has(o.outcome) || typeof o.summary !== 'string' || typeof o.at !== 'string' || !Number.isFinite(Date.parse(o.at))) return null;
+  return { branch: o.branch, sha: o.sha, outcome: o.outcome, summary: o.summary, at: o.at };
+}
+
+function mergedTips(revListParents) {
+  const tips = new Set();
+  for (const line of String(revListParents || '').split('\n')) {
+    const shas = line.trim().split(/\s+/).filter(Boolean);
+    for (const p of shas.slice(2)) tips.add(p);
+  }
+  return tips;
+}
+
+function unreviewedMerges(tickets, { team, branch, tips }) {
+  return (Array.isArray(tickets) ? tickets : [])
+    .filter((t) => t && t.state === 'done' && t.unreviewed === true && t.staging === branch && (!t.team || t.team === team))
+    .filter((t) => (Array.isArray(t.rounds) ? t.rounds : []).some((r) => r && typeof r.headSha === 'string' && tips.has(r.headSha)))
+    .map((t) => t.id);
+}
+
+function lastCheckLine(rec, { behind, age }) {
+  if (!rec) return 'last full check: never run';
+  const where = behind == null ? 'on a commit no longer in the branch'
+    : behind === 0 ? 'the current tip' : `${behind} commit${behind === 1 ? '' : 's'} ago`;
+  return `last full check: ${rec.outcome} at ${rec.sha.slice(0, 12)}, ${where}, ${age} ago`;
+}
+
+module.exports = { stagingLeaf, stagingSite, stagingCheckout, retireStagingCheckout, checkRecord, mergedTips, unreviewedMerges, lastCheckLine };
