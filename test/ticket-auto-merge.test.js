@@ -173,7 +173,7 @@ function commitOnBranch(dir, branch, file, body) {
 // verifies MASTER and runs there — not in the ticket's worktree, which is where
 // the loop's own verify step runs.
 // `gitOver` overrides individual gitWorktree functions.
-function mkMerge({ repo, ticketOver = {}, suite = 'green', gitOver = null, isAliveOver = null, bootTeams = false } = {}) {
+function mkMerge({ repo, ticketOver = {}, suite = 'green', gitOver = null, isAliveOver = null, bootTeams = false, extraDeps = {} } = {}) {
   fsReal.mkdirSync(pathReal.join(repo.dir, 'scripts'), { recursive: true });
   fsReal.mkdirSync(pathReal.join(repo.dir, 'node_modules'), { recursive: true });
   fsReal.writeFileSync(pathReal.join(repo.dir, 'scripts', 'run-tests.js'), SUITE_STUBS[suite]);
@@ -294,6 +294,7 @@ function mkMerge({ repo, ticketOver = {}, suite = 'green', gitOver = null, isAli
     },
     resolveTeam: (cwd) => (cwd && cwd.startsWith(repo.dir) ? team : null),
     findProjectRoot: (cwd) => (cwd && cwd.startsWith(repo.dir) ? repo.dir : null),
+    ...extraDeps,
   };
   if (bootTeams) {
     deps.listTeams = () => ['team'];
@@ -4685,7 +4686,7 @@ test('staging: with the root on master, a stage-1 ticket merges in the loop chec
   assert.deepStrictEqual(f.esc().map((e) => e.body.split('\n')[0]), [], 'no escalation');
   assert.deepStrictEqual(subjects(repo, 'master'), ['Merge t2: make the widget reentrant — tasks/merge-fixture', 'work on trunk.txt', 'base']);
   assert.deepStrictEqual(subjects(repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base'], 'the trunk merge left stage-1 alone');
-  assert.deepStrictEqual(sites, [stagingTree, repo.dir], 'each post-merge suite ran where its merge happened');
+  assert.deepStrictEqual(sites, [repo.dir], 'only the trunk merge ran a post-merge suite');
   assert.deepStrictEqual(f.landed().map((n) => n.body.split(' as ')[0]), ['[ticket t1 MERGED] tl-1 → stage-1', '[ticket t2 MERGED] tl-2 → master']);
 });
 
@@ -4745,7 +4746,7 @@ test('staging: with stage-1 checked out in a foreign worktree, the merge escalat
   assert.strictEqual(fsReal.existsSync(stagingTree), false, 'no staging checkout was left behind');
 });
 
-test('staging: a red post-merge suite reverts in the stage-1 checkout and leaves master and the root alone', async () => {
+test('t2631: a staging merge runs no post-merge suite, so a red runner in the staging checkout reverts nothing', async () => {
   const repo = mkRepo();
   git(repo.dir, ['branch', 'stage-1']);
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
@@ -4753,17 +4754,12 @@ test('staging: a red post-merge suite reverts in the stage-1 checkout and leaves
   f.team.trunk = 'master';
   f.team.worktrees = 'in-root';
   const sites = runnerFollowsSite(f, repo);
-  const stagingTree = pathReal.join(repo.dir, '.clodex-wt', 'staging-stage-1');
 
   await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
 
-  assert.deepStrictEqual(f.esc().map((e) => e.body.split('\n')[0]), ['[ticket t1 ESCALATED] the loop stopped at: merge: suite']);
-  assert.deepStrictEqual(subjects(repo, 'stage-1'), ['Revert "Merge t1: make the widget reentrant — tasks/merge-fixture"', 'Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
-  assert.strictEqual(git(stagingTree, ['rev-parse', 'HEAD']), git(repo.dir, ['rev-parse', 'stage-1']), 'the revert ran in the staging checkout');
-  assert.match(f.esc()[0].body, new RegExp(`ran the suite in ${stagingTree.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, then REVERTED`));
-  assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
-  assert.strictEqual(rootHeadFile(repo), 'ref: refs/heads/master\n', 'the root HEAD file is untouched');
-  assert.deepStrictEqual(sites, [stagingTree]);
+  assert.deepStrictEqual(f.esc(), []);
+  assert.deepStrictEqual(subjects(repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
+  assert.deepStrictEqual([sites, f.masterHead(), (f.one().suiteProvenance || {}).postMerge || null, f.one().mergeWaiting || null], [[], repo.baseSha, null, null]);
 });
 
 test('trunk @head: a ticket with no recorded base branch refuses, naming the cause', async () => {
@@ -5283,4 +5279,141 @@ test('t2530: _resumeHostHeldMerges restarts a held lock-retry\'s budget, so a bu
   assert.strictEqual(f.one().mergeWaiting, 'suite-in-flight');
   assert.deepStrictEqual(f.esc(), []);
   clearLock(repo);
+});
+
+const SEL_ONE = { ok: true, base: null, files: ['test/a.test.js'], changed: [], bySubject: ['test/a.test.js'], scanners: [], counts: '1 files: 0 changed, 1 by subject, 0 scanners', locked: false };
+const SEL_NONE = { ...SEL_ONE, files: [], bySubject: [], counts: '0 files: 0 changed, 0 by subject, 0 scanners' };
+const roundOne = () => ({ round: 1, report: 'r', reportedBy: 'team-hand', reportedAt: Date.now(), verdict: null, mustFix: null, reviewedAt: null, verdictFile: null, diffFile: null, deltaFile: null, headSha: null });
+
+function stagingVerifyFixture({ sel = SEL_ONE, onSuite = null } = {}) {
+  const repo = mkRepo();
+  git(repo.dir, ['branch', 'stage-1']);
+  git(repo.dir, ['branch', 'tl-2']);
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  commitOnBranch(repo.dir, 'tl-2', 'trunk.txt', 'trunk work\n');
+  const wt = pathReal.join(repo.dir, 'wt');
+  const wt2 = pathReal.join(repo.dir, 'wt2');
+  for (const [dir, branch] of [[wt, 'tl-1'], [wt2, 'tl-2']]) {
+    git(repo.dir, ['worktree', 'add', '-q', dir, branch]);
+    fsReal.mkdirSync(pathReal.join(dir, 'scripts'), { recursive: true });
+    fsReal.writeFileSync(pathReal.join(dir, 'scripts', 'run-tests.js'), SUITE_STUBS.green);
+  }
+  const children = [];
+  const cp = require('node:child_process');
+  const spy = (fn) => (...a) => {
+    const argv = [a[0], ...(Array.isArray(a[1]) ? a[1] : [])];
+    children.push(argv);
+    if (onSuite && argv.some((x) => String(x).endsWith('run-tests.js'))) onSuite(argv);
+    return cp[fn](...a);
+  };
+  const childProcess = { ...cp };
+  for (const fn of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']) childProcess[fn] = spy(fn);
+  const f = mkMerge({ repo, ticketOver: { staging: 'stage-1', loopStep: 'verify', rounds: [roundOne()] }, extraDeps: { selectOwnTests: () => sel, childProcess } });
+  f.team.trunk = 'master';
+  f.team.worktrees = 'in-root';
+  const all = f.tstore.load(f.team.root);
+  const { staging, ...first } = all[0];
+  all.push({ ...first, id: 't2', worktree: { path: wt2, branch: 'tl-2', baseSha: repo.baseSha }, rounds: [roundOne()] });
+  f.tstore.save(f.team.root, all);
+  const runLoop = async (id) => {
+    await f.m._runTicketLoop(f.team, id);
+    await new Promise((r) => setImmediate(r));
+    await f.m._mergeChain;
+  };
+  let release = null;
+  const holdChain = () => { f.m._mergeChain = new Promise((r) => { release = r; }); };
+  const releaseChain = async () => { release(); await new Promise((r) => setImmediate(r)); await f.m._mergeChain; };
+  const suites = () => children.filter((a) => a.some((x) => String(x).endsWith('run-tests.js')));
+  return { repo, f, wt, wt2, children, suites, runLoop, holdChain, releaseChain, runner: (dir) => pathReal.join(dir, 'scripts', 'run-tests.js') };
+}
+
+test('t2631: a staging ticket and a trunk ticket closed in one fixture: only the trunk one is reviewed and suite-checked after its merge', async () => {
+  const s = stagingVerifyFixture();
+  await s.runLoop('t1');
+  const staged = { created: s.f.created.length, suites: s.suites() };
+  s.children.length = 0;
+  await s.runLoop('t2');
+  const rec = s.f.persistence.list().find((e) => e.reviewTicket === 't2');
+  assert.ok(rec, 'ENTER: the trunk ticket reserved a reviewer');
+  s.f.m._handleReviewDone(s.f.seat(rec.name), ACCEPT);
+  await s.f.m._mergeChain;
+
+  assert.deepStrictEqual(s.f.esc(), []);
+  assert.deepStrictEqual(staged, { created: 0, suites: [[process.execPath, s.runner(s.wt), '--reporter=dot', 'test/a.test.js']] });
+  assert.deepStrictEqual([s.f.created.length - staged.created, s.suites().length], [1, 2]);
+  assert.deepStrictEqual(s.suites().map((a) => a[1]), [s.runner(s.wt2), s.runner(s.repo.dir)]);
+  assert.deepStrictEqual(subjects(s.repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
+  assert.deepStrictEqual(subjects(s.repo, 'master'), ['Merge t2: make the widget reentrant — tasks/merge-fixture', 'work on trunk.txt', 'base']);
+});
+
+test('t2631: the staging ticket is stamped an unreviewed ACCEPT queued for merge, its round carrying the verified tip', async () => {
+  const s = stagingVerifyFixture();
+  const tip = git(s.repo.dir, ['rev-parse', 'tl-1']);
+  s.holdChain();
+  await s.f.m._runTicketLoop(s.f.team, 't1');
+  const pick = (t) => ({ verdict: t.verdict, mustFix: t.mustFix, unreviewed: t.unreviewed, mergeWaiting: t.mergeWaiting, round: { unreviewed: t.rounds[0].unreviewed, headSha: t.rounds[0].headSha, verdict: t.rounds[0].verdict } });
+  assert.deepStrictEqual(pick(s.f.one()), { verdict: 'ACCEPT', mustFix: 0, unreviewed: true, mergeWaiting: 'queued', round: { unreviewed: true, headSha: tip, verdict: 'ACCEPT' } });
+  await s.releaseChain();
+  assert.deepStrictEqual(pick(s.f.one()), { verdict: 'ACCEPT', mustFix: 0, unreviewed: true, mergeWaiting: undefined, round: { unreviewed: true, headSha: tip, verdict: 'ACCEPT' } });
+  assert.strictEqual(git(s.repo.dir, ['rev-parse', 'stage-1^2']), tip, 'ENTER: the verified tip is what merged');
+});
+
+test('t2631: a commit landing on the staging ticket branch after verify read its tip is refused at moved, nothing merged', async () => {
+  let wt = null;
+  const s = stagingVerifyFixture({ onSuite: () => { git(wt, ['commit', '-q', '--allow-empty', '-m', 'late']); } });
+  wt = s.wt;
+  await s.runLoop('t1');
+  assert.deepStrictEqual(s.f.esc().map((e) => e.body.split('\n')[0]), ['[ticket t1 ESCALATED] the loop stopped at: merge: moved']);
+  assert.strictEqual(git(s.repo.dir, ['rev-parse', 'stage-1']), s.repo.baseSha, 'stage-1 did not move');
+});
+
+test('t2631: a zero-files staging ticket merges with no child process at all', async () => {
+  const s = stagingVerifyFixture({ sel: SEL_NONE });
+  await s.runLoop('t1');
+  assert.deepStrictEqual([s.f.esc(), s.children, s.f.created.length], [[], [], 0]);
+  assert.deepStrictEqual(subjects(s.repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
+});
+
+test('t2631: the MERGED notice of a staging ticket says no cold review and no suite ran after the merge', async () => {
+  const s = stagingVerifyFixture();
+  await s.runLoop('t1');
+  const sha = git(s.repo.dir, ['rev-parse', 'stage-1']);
+  const notes = s.f.landed();
+  assert.strictEqual(notes.length, 1);
+  assert.strictEqual(notes[0].body, `NOTICE ${sha}`);
+});
+
+test('t2631: a lead reject of the unreviewed ACCEPT reopens the ticket and its queued merge does not run', async () => {
+  const s = stagingVerifyFixture();
+  s.holdChain();
+  await s.f.m._runTicketLoop(s.f.team, 't1');
+  assert.deepStrictEqual([s.f.one().verdict, s.f.one().unreviewed, s.f.one().mergeWaiting], ['ACCEPT', true, 'queued'], 'ENTER: the unreviewed ACCEPT is queued');
+  const replies = [];
+  s.f.m._taskReject(s.f.m.sessions.get('lead'), s.f.team, { id: 't1', body: 'not this way' }, (msg) => replies.push(msg));
+  await s.releaseChain();
+  assert.match(replies.join('\n'), /reopened \(rework\)/);
+  assert.deepStrictEqual([s.f.one().state, s.f.one().reworkRound, s.f.one().mergeWaiting, s.f.landed().length], ['open', 1, undefined, 0]);
+  assert.strictEqual(git(s.repo.dir, ['rev-parse', 'stage-1']), s.repo.baseSha, 'stage-1 did not move');
+});
+
+test('t2631: at boot a queued unreviewed staging merge is requeued and lands with no verdict file', async () => {
+  const repo = mkRepo();
+  git(repo.dir, ['branch', 'stage-1']);
+  const tip = commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkMerge({ repo, bootTeams: true, ticketOver: {
+    staging: 'stage-1', verdict: 'ACCEPT', mustFix: 0, unreviewed: true, mergeWaiting: 'queued', reviewRound: 1, loopStep: undefined,
+    rounds: [{ ...roundOne(), verdict: 'ACCEPT', mustFix: 0, unreviewed: true, headSha: tip }],
+  } });
+  f.team.trunk = 'master';
+  f.team.worktrees = 'in-root';
+  const texts = [];
+  const queue = f.m._queueAutoMerge.bind(f.m);
+  f.m._queueAutoMerge = (team, id, landedOn, text, retry) => { texts.push(text); return queue(team, id, landedOn, text, retry); };
+
+  await bootLoop(f);
+  await f.m._mergeChain;
+
+  assert.deepStrictEqual([texts, f.esc()], [['VERDICT: ACCEPT\n\nMUST-FIX\n(none)\n'], []]);
+  assert.strictEqual(git(repo.dir, ['rev-parse', 'stage-1^2']), tip);
+  assert.strictEqual(f.landed().length, 1);
 });

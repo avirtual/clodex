@@ -7288,7 +7288,7 @@ function createTicketMethods(deps, shared) {
 
         const green = own ? `own-scope suite green (${suite.summary}; ${own.counts})` : `suite green (${suite.summary})`;
         const verified = (tail) => [`ticket ${ticketId} verify: ${green}${this._suiteWhere(suite)}${tail}`, this._suiteLateRed(suite), envDroppedLine(suite.envDropped)].filter(Boolean).join('\n');
-        if (own) toMerge(verified(unreviewedTail), (suite.head && suite.head.ok && suite.head.head) || diff.headSha);
+        if (own) toMerge(verified(unreviewedTail), (suite.head && suite.head.ok && suite.head.branch === branch && suite.head.head) || diff.headSha);
         else toReview(verified(' — spawning reviewer'));
       } catch (e) {
         fail(atStep, `the loop threw: ${e && e.message ? e.message : String(e)}`,
