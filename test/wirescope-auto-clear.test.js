@@ -126,15 +126,17 @@ test('setting off: no probe, no call', async (t) => {
 });
 
 test('single flight: a second tick during an unresolved prune makes no second call', async (t) => {
-  let release;
-  const r = rig(t, { prune: () => new Promise((res) => { release = res; }) });
+  const pending = [];
+  const r = rig(t, { prune: () => new Promise((res) => { pending.push(res); }) });
   const first = r.ac.tick();
   await new Promise((res) => setImmediate(res));
   assert.strictEqual(r.calls.prune.length, 1, 'ENTER: the first prune is in flight');
-  await r.ac.tick();
-  assert.strictEqual(r.calls.prune.length, 1);
-  release({ status: 200, json: { ok: true, files_deleted: 0, bytes_reclaimed: 0 } });
-  await first;
+  const second = r.ac.tick();
+  await new Promise((res) => setImmediate(res));
+  const calls = r.calls.prune.length;
+  for (const res of pending) res({ status: 200, json: { ok: true, files_deleted: 0, bytes_reclaimed: 0 } });
+  await Promise.all([first, second]);
+  assert.strictEqual(calls, 1);
 });
 
 test('proxy unreachable: no call and the state is unchanged', async (t) => {
