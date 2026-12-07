@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A team whose root is a symlink could not land its first staging ticket: the staging checkout was placed beside the symlink, not beside the repository. It now sits where ticket worktrees do, and a staging merge that stops at that gate is reported as `merge: on-staging`.
+
 ## 5.241.0 — 2026-12-07
 
 - Ticket loop: a verify held because the home machine has the wrong architecture now says so instead of blaming fallback:hold, and a suite run stopped before it started no longer leaves an end row with no start in the run ledger.
