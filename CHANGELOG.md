@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- The automatic clear of wirescope capture logs now removes request and response bodies older than 7 days by default (was 30; an age you chose is kept), and once a day also removes whole capture sessions older than 90 days, including their per-request records. Cost and report detail for a removed session is no longer available; lifetime totals are kept. Preferences → capture logs: change either age, or set sessions to never.
+
 ## 5.242.0 — 2026-12-07
 
 - A command run through an exec grant now runs in its own process group, so a process inside it that signals its whole group can no longer take the Clodex host down, and a timeout ends its child processes too.
