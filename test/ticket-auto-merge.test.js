@@ -5777,7 +5777,10 @@ test('t2633: a red verify suite stops the promotion: cancelled, one lead message
   await p.settle();
   const t = f.one('t3');
   assert.strictEqual(t.state, 'cancelled');
-  const kept = pathReal.join(f.m._ticketDiffDest(f.team, t).dir, 'suite-failure-r1.txt');
+  const dir = f.m._ticketDiffDest(f.team, t).dir;
+  const saved = fsReal.readdirSync(dir).filter((n) => /^suite-failure-t3-r1-.*\.txt$/.test(n));
+  assert.strictEqual(saved.length, 1, `ENTER: the failing output was preserved: ${fsReal.readdirSync(dir)}`);
+  const kept = pathReal.join(dir, saved[0]);
   assert.deepStrictEqual(p.toLead().filter((b) => b.startsWith('[promotion')), [
     `[promotion t3 STOPPED] the full suite FAILS on ${branch} — 3/5 passing, 2 failing (exit 1)\n\n`
     + 'FAILING (run 2): the merge broke this; and this one too\n'
@@ -5805,7 +5808,7 @@ test('t2633: a REWORK verdict stops the promotion with its must-fix list in the 
   const before = p.toLead().length;
   p.review('t3', 'VERDICT: REWORK\n\nMUST-FIX\n- the guard is inverted\n');
   await p.settle();
-  const verdictPath = f.one('t3').rounds[0].verdictFile;
+  const verdictPath = pathReal.join(f.m._ticketDiffDest(f.team, f.one('t3')).dir, f.one('t3').rounds[0].verdictFile);
   assert.ok(verdictPath, 'ENTER: the verdict was written');
   assert.deepStrictEqual(p.toLead().slice(before), [
     '[promotion t3 STOPPED] the review came back REWORK (review round 1)\n\n'
@@ -5869,6 +5872,8 @@ test('t2633: a suite that could not run holds the promotion: ticket, worktree an
   assert.ok(p.branchExists(branch));
   assert.ok(fsReal.existsSync(tree));
   assert.ok(!p.toLead().some((b) => b.startsWith('[promotion')), 'a hold is not a stop');
+  const row = f.m._taskListText(f.team, 'done', t.openedAt).split('\n').find((l) => l.startsWith('t3 '));
+  assert.match(row, /^t3 \[done\] \[promotion\]( |\[)/);
 });
 
 test('t2633: reject and respec are refused on a promotion; cancel ends it and removes its tree and branch', async () => {
@@ -5883,7 +5888,8 @@ test('t2633: reject and respec are refused on a promotion; cancel ends it and re
   const out = [];
   f.m._taskReject(lead, f.team, { id: 't3', body: 'fix it' }, (t) => out.push(t));
   f.m._taskRespec(lead, f.team, { id: 't3', body: 'new spec' }, (t) => out.push(t));
-  assert.deepStrictEqual(out, [refusal('reject'), refusal('respec')]);
+  const spill = (verb, n) => ` — your task ${verb} body (${n} bytes) is saved for the next 30 minutes and then swept: /tmp/spill-stub.txt — copy it out before then`;
+  assert.deepStrictEqual(out, [refusal('reject') + spill('reject', 6), refusal('respec') + spill('respec', 8)]);
   assert.strictEqual(f.one('t3').state, 'done');
   await f.m._taskCancel(lead, f.team, { id: 't3', body: 'not now' }, (t) => out.push(t));
   assert.deepStrictEqual(out.slice(2), [`ticket t3 cancelled — removed ${tree} and deleted ${branch}`]);
