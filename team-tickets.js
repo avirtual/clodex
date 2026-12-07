@@ -224,6 +224,7 @@ const MERGE_RETRY_HARD_CAP_MS = 60 * 60 * 1000;
 const SUITE_MERGE_MARKER = '.test-digest.merge-waiting';
 const BOOT_REQUEUE_LEAD_WAIT_MS = 5 * 60 * 1000;
 const BOOT_REQUEUE_LEAD_POLL_MS = 2 * 1000;
+const UNREVIEWED_VERDICT = 'VERDICT: ACCEPT\n\nMUST-FIX\n(none)\n';
 
 const ARCHIVE_PASS_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const ARCHIVE_DRAIN_MAX_PASSES = 20;
@@ -1505,6 +1506,16 @@ function createTicketMethods(deps, shared) {
       if (!scanned.verdict) return null;
       const team = this._teamOfOrNull(session);
       if (!team) return null;
+      return this._saveRoundVerdict(team, ticketId, session.name,
+        { verdict: scanned.verdict, mustFix: extractMustFix(verdict), mustFixHeader: scanned.mustFixHeaders.length > 0 });
+    },
+
+    _landUnreviewedAccept(team, ticketId, headSha) {
+      return this._saveRoundVerdict(team, ticketId, 'ticket-loop',
+        { verdict: 'ACCEPT', mustFix: 0, mustFixHeader: false }, { unreviewed: true, headSha });
+    },
+
+    _saveRoundVerdict(team, ticketId, by, landed, unreviewed = null) {
       let tickets;
       try { tickets = ticketsStore.load(team.root); } catch { return null; }
       const ticket = tickets.find((t) => t.id === ticketId);
@@ -1512,14 +1523,16 @@ function createTicketMethods(deps, shared) {
       // Guard on ticketInFlight, not on state alone: the loop spawns its reviewer after `task done` has written state `done`,
       // so a plain closed-ticket guard would send every loop verdict to the lead.
       if (!ticketInFlight(ticket)) return null;
-      ticket.verdict = scanned.verdict;
-      ticket.mustFix = extractMustFix(verdict);
-      ticket.mustFixHeader = scanned.mustFixHeaders.length > 0;
+      ticket.verdict = landed.verdict;
+      ticket.mustFix = landed.mustFix;
+      ticket.mustFixHeader = landed.mustFixHeader;
+      if (unreviewed) ticket.unreviewed = true;
+      else delete ticket.unreviewed;
       ticket.reviewRound = (Number(ticket.reviewRound) || 0) + 1;
       delete ticket.verifyPhase;
       ticket.reviewedAt = Date.now();
       ticket.lastActivityAt = ticket.reviewedAt;
-      recordEvent(ticket, { at: ticket.reviewedAt, kind: 'verdict', by: session.name, verdict: ticket.verdict, round: ticket.reviewRound });
+      recordEvent(ticket, { at: ticket.reviewedAt, kind: 'verdict', by, verdict: ticket.verdict, round: ticket.reviewRound });
       if (!Array.isArray(ticket.rounds)) ticket.rounds = [];
       let entry = ticket.rounds.find((r) => r && Number(r.round) === ticket.reviewRound);
       if (!entry) {
@@ -1541,6 +1554,10 @@ function createTicketMethods(deps, shared) {
       entry.verdict = ticket.verdict;
       entry.mustFix = ticket.mustFix;
       entry.reviewedAt = ticket.reviewedAt;
+      if (unreviewed) {
+        entry.unreviewed = true;
+        if (unreviewed.headSha) entry.headSha = String(unreviewed.headSha);
+      }
       delete ticket.loopStep;
       if (ticket.verdict === 'ACCEPT' && ticket.worktree && ticket.worktree.branch && ticket.done !== 'report') ticket.mergeWaiting = 'queued';
       // A verdict is progress: clearing nudgedAt closes the stall episode, or the watchdog spends its one nudge on a ticket that just moved.
@@ -1982,8 +1999,9 @@ function createTicketMethods(deps, shared) {
           try { verdictText = fs.readFileSync(path.join(dest.dir, round.verdictFile), 'utf8'); } catch { verdictText = null; }
         }
       }
-      const from = verdictText == null ? 'rebuilt from the record\'s verdict and mustFix' : `read from ${round.verdictFile}`;
-      if (verdictText == null) verdictText = `VERDICT: ${t.verdict}\n\nMUST-FIX\n${t.mustFix || '(none)'}\n`;
+      const from = t.unreviewed ? 'unreviewed (staging)' : verdictText == null ? 'rebuilt from the record\'s verdict and mustFix' : `read from ${round.verdictFile}`;
+      if (t.unreviewed) verdictText = UNREVIEWED_VERDICT;
+      else if (verdictText == null) verdictText = `VERDICT: ${t.verdict}\n\nMUST-FIX\n${t.mustFix || '(none)'}\n`;
       log.info('ticket', `boot: requeued the auto-merge for ${t.id} (${team.name}) — it was deferred behind a running suite before the relaunch dropped its retry timer; attempt 0, the wait cap restarts now, verdict ${from}`);
       this._queueAutoMerge(team, t.id, landedOn, verdictText, { attempt: 0, since: this._mergeRetryNow() });
       queued.push(t.id);
@@ -2340,14 +2358,15 @@ function createTicketMethods(deps, shared) {
 
         // Revert first, escalate second: a red trunk blocks every ticket, so the undo is not a
         // question for the lead.
-        this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} post-merge suite running on ${target}` });
-        const suite = await this._runTicketSuite(team, ticket, site, { merge: true });
-        this._stampSuiteProvenance(team, ticketId, 'postMerge', suite);
-        const mergeSlowOwned = suite.ran && suite.slowOnly
+        const staged = !!ticket.staging;
+        if (!staged) this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} post-merge suite running on ${target}` });
+        const suite = staged ? null : await this._runTicketSuite(team, ticket, site, { merge: true });
+        if (suite) this._stampSuiteProvenance(team, ticketId, 'postMerge', suite);
+        const mergeSlowOwned = suite && suite.ran && suite.slowOnly
           ? await this._slowTestsOwned(team, ticket, suite.slow, ownBase && ownBase.ok ? ownBase.sha : null)
           : [];
-        const slowPass = suite.ran && suite.slowOnly;
-        if ((!suite.ran || !suite.green) && !slowPass) {
+        const slowPass = !!(suite && suite.ran && suite.slowOnly);
+        if (suite && (!suite.ran || !suite.green) && !slowPass) {
           const why = (suite.ran
             ? `the suite FAILS on ${target} after the merge — ${suite.summary}${this._suiteWhere(suite)}\nFAILING: ${suite.failing || '(the runner reported no test names)'}`
             : `the suite could not be RUN on ${target} after the merge${this._suiteWhere(suite)}: ${suite.error}`)
@@ -2441,9 +2460,9 @@ function createTicketMethods(deps, shared) {
         const mergedTip = await gitWorktree.revParse(team.root, `${merged.sha}^2`).catch(() => null);
         const branchTip = await gitWorktree.revParse(team.root, branch).catch(() => null);
         this._notifyMergeLanded(team, ticketId, {
-          branch, target, sha: merged.sha, rounds, summary: `${suite.summary}${this._suiteWhere(suite)}`, changelog, unioned: merged.unioned, rehomed: merged.rehomed, rehomeFailed: merged.rehomeFailed, closeOut, mergedTip, branchTip,
+          branch, target, sha: merged.sha, rounds, summary: suite ? `${suite.summary}${this._suiteWhere(suite)}` : null, changelog, unioned: merged.unioned, rehomed: merged.rehomed, rehomeFailed: merged.rehomeFailed, closeOut, mergedTip, branchTip,
           slow: slowPass ? suite.slow.filter((n) => !mergeSlowOwned.includes(n)) : null,
-          slowOwned: slowPass ? mergeSlowOwned : null, late: this._suiteLateRed(suite), envLine: envDroppedLine(suite.envDropped),
+          slowOwned: slowPass ? mergeSlowOwned : null, late: suite ? this._suiteLateRed(suite) : null, envLine: suite ? envDroppedLine(suite.envDropped) : null, staged,
         });
       } catch (e) {
         fail('unexpected', `the auto-merge threw: ${e && e.message ? e.message : String(e)}`,
@@ -2482,7 +2501,7 @@ function createTicketMethods(deps, shared) {
       }
     },
 
-    _notifyMergeLanded(team, ticketId, { branch, target = null, sha, rounds, summary, changelog, unioned, rehomed = null, rehomeFailed = null, closeOut = null, slow = null, slowOwned = null, mergedTip = null, branchTip = null, late = null, envLine = null }) {
+    _notifyMergeLanded(team, ticketId, { branch, target = null, sha, rounds, summary, changelog, unioned, rehomed = null, rehomeFailed = null, closeOut = null, slow = null, slowOwned = null, mergedTip = null, branchTip = null, late = null, envLine = null, staged = false }) {
       try {
         const into = target || gitWorktree.mergeTargetForSync(team, this._loadTicket(team, ticketId));
         const collapse = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
@@ -2518,8 +2537,9 @@ function createTicketMethods(deps, shared) {
           && !(mergedTip && branchTip && mergedTip !== branchTip)
           && !(slow && slow.length) && !(slowOwned && slowOwned.length) && !unioned && !rehomed && !rehomeFailed && !stamp && !bypassed && !late && !envLine
           && measured && (changelog.touched === true || changelog.present === false);
+        const unchecked = `No cold review and no suite on ${into} after the merge: staging tickets are checked when the branch is.`;
         const body = quiet
-          ? `[ticket ${ticketId} MERGED] ${branch} → ${into} as ${sha} — closed out (${closeOut.remote ? 'standing remote seat not retired' : 'seat retired'}, tree removed, branch deleted); ${rounds} review round(s); suite ${defuseSenderLines(oneLine(summary))}.`
+          ? `[ticket ${ticketId} MERGED] ${branch} → ${into} as ${sha} — closed out (${closeOut.remote ? 'standing remote seat not retired' : 'seat retired'}, tree removed, branch deleted)${staged ? `. ${unchecked}` : `; ${rounds} review round(s); suite ${defuseSenderLines(oneLine(summary))}.`}`
           : [
           `[ticket ${ticketId} MERGED] ${branch} → ${into} as ${sha}`,
           ...(mergedTip && branchTip && mergedTip !== branchTip
@@ -2528,7 +2548,7 @@ function createTicketMethods(deps, shared) {
           '',
           stepLine,
           '',
-          `Review rounds: ${rounds}. Suite on ${into} after the merge: ${defuseSenderLines(summary)}.`,
+          staged ? unchecked : `Review rounds: ${rounds}. Suite on ${into} after the merge: ${defuseSenderLines(summary)}.`,
           ...(bypassed ? [`Verify passed${this._suiteWhere(bypassed)}.`] : []),
           ...(late ? [defuseSenderLines(late)] : []),
           ...(envLine ? [defuseSenderLines(envLine)] : []),
@@ -7107,6 +7127,18 @@ function createTicketMethods(deps, shared) {
           atStep = 'review';
           this._spawnTicketReview(team, ticketId, written.path, delta.path, { omitted, reviewBase, target });
         };
+        const toMerge = (body, headSha) => {
+          const landedOn = this._landUnreviewedAccept(team, ticketId, headSha);
+          if (!landedOn) {
+            if (!current(this._loadTicket(team, ticketId))) return;
+            fail('verify: accept', `the unreviewed ACCEPT of staging ticket ${ticketId} could not be recorded: its board could not be read or written`,
+              'verify passed; no reviewer was spawned and nothing was merged', 'infra');
+            return;
+          }
+          this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body });
+          this._queueAutoMerge(team, ticketId, landedOn, UNREVIEWED_VERDICT);
+        };
+        const unreviewedTail = ticket.staging ? ` — staging ticket, no review; merging into ${ticket.staging}` : '';
         let own = null;
         if (ticket.staging) {
           let sel;
@@ -7130,7 +7162,7 @@ function createTicketMethods(deps, shared) {
           if (!files.length) {
             this._stampOwnVerify(team, ticketId, { ...own, ran: false, at: Date.now() });
             this._stampSuiteProvenance(team, ticketId, 'verify', null);
-            toReview(`ticket ${ticketId} verify: no tests selected for this branch, nothing ran — spawning reviewer`);
+            toMerge(`ticket ${ticketId} verify: no tests selected for this branch, nothing ran${unreviewedTail}`, diff.headSha);
             return;
           }
           runOpts.files = files;
@@ -7238,7 +7270,7 @@ function createTicketMethods(deps, shared) {
               + 'or list the test in test/slow-tests.json with the mechanism it genuinely waits on. '
               + 'No reviewer was spawned: the suite is the gate.')
             : this._rejectTicketFromLoop(team, ticketId,
-              `the test suite FAILS on your branch — ${defuseSenderLines(suite.summary)}\n\n`
+              `${own ? 'the branch\'s own tests FAIL' : 'the test suite FAILS'} on your branch — ${defuseSenderLines(suite.summary)}\n\n`
               + `${failingLines}${remeasureLine}${standsLine}\n\n`
               + `${evidence}\n\n`
               + 'Fix these and close the ticket again. No reviewer was spawned: a review of a '
@@ -7255,7 +7287,10 @@ function createTicketMethods(deps, shared) {
         }
 
         const green = own ? `own-scope suite green (${suite.summary}; ${own.counts})` : `suite green (${suite.summary})`;
-        toReview([`ticket ${ticketId} verify: ${green}${this._suiteWhere(suite)} — spawning reviewer`, this._suiteLateRed(suite), envDroppedLine(suite.envDropped)].filter(Boolean).join('\n'));
+        const verified = (tail) => [`ticket ${ticketId} verify: ${green}${this._suiteWhere(suite)}${tail}`, this._suiteLateRed(suite), envDroppedLine(suite.envDropped)].filter(Boolean).join('\n');
+        const ran = firstRed || suite;
+        if (own) toMerge(verified(unreviewedTail), (ran.head && ran.head.ok && ran.head.branch === branch && ran.head.head) || diff.headSha);
+        else toReview(verified(' — spawning reviewer'));
       } catch (e) {
         fail(atStep, `the loop threw: ${e && e.message ? e.message : String(e)}`,
           atStep === 'review' ? 'verify passed and the diff was written; the throw came at or after the review spawn' : 'no reviewer spawned', 'infra');
@@ -10136,9 +10171,10 @@ function createTicketMethods(deps, shared) {
       };
       const boxHoldMark = (t) => (t.boxHoldReason ? ` held: box — ${t.boxHoldReason}${t.boxRetry ? ` (auto retry ${t.boxRetry.attempts + 1}/${BOX_RETRY_MAX}${t.boxRetry.unconfirmed ? `, waiting: box job ${t.boxRetry.unconfirmed.jobId} not confirmed cancelled` : retryMark(t)})` : ''}` : retryMark(t));
       const row = (t) =>
-        `${t.id} [${t.state}${t.parked ? ' parked' : ''}]${reportMark(t)}${stagingMark(t)}${boxHoldMark(t)} ${shownFor(t)} ${humanizeAge(now - (t.openedAt || now))} — ${t.title || '(untitled)'}${capMark(t)}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
+        `${t.id} [${t.state}${t.parked ? ' parked' : ''}]${reportMark(t)}${stagingMark(t)}${unreviewedMark(t)}${boxHoldMark(t)} ${shownFor(t)} ${humanizeAge(now - (t.openedAt || now))} — ${t.title || '(untitled)'}${capMark(t)}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
       const reportMark = (t) => (t.done === 'report' ? ' [report]' : '');
       const stagingMark = (t) => (t.staging ? ' [staging]' : '');
+      const unreviewedMark = (t) => (t.state === 'done' && t.unreviewed ? ' [unreviewed]' : '');
       const verifyMark = (t) => {
         if (t.state !== 'done' || t.verifyHold || (t.loopStep !== 'verify' && t.loopStep !== 'review')) return '';
         const vp = t.verifyPhase && typeof t.verifyPhase === 'object' ? t.verifyPhase : null;
@@ -10149,7 +10185,7 @@ function createTicketMethods(deps, shared) {
         return ` in verify: review round ${(Number(t.reviewRound) || 0) + 1}`;
       };
       const closedRow = (t) =>
-        `${t.id} [${t.state}]${reportMark(t)}${stagingMark(t)}${verifyMark(t)}${boxHoldMark(t)} ${shownFor(t)} closed ${humanizeAge(now - t.closedAt)} ago — ${t.title || '(untitled)'}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
+        `${t.id} [${t.state}]${reportMark(t)}${stagingMark(t)}${unreviewedMark(t)}${verifyMark(t)}${boxHoldMark(t)} ${shownFor(t)} closed ${humanizeAge(now - t.closedAt)} ago — ${t.title || '(untitled)'}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
       const lines = shown.map(row);
       const head = filter === 'open' ? `tickets on ${team.name}` : `tickets on ${team.name} [${filter}]`;
       const closed = filter === 'open' ? tickets.filter((t) => t.state !== 'open') : [];

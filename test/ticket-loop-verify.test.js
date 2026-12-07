@@ -9509,32 +9509,35 @@ const STAGE_BASE = 'b'.repeat(40);
 const ONE_FILE = { ok: true, base: STAGE_BASE, files: ['test/a.test.js'], changed: [], bySubject: ['test/a.test.js'], scanners: [], counts: '1 files: 0 changed, 1 by subject, 0 scanners', locked: false };
 const NO_FILES = { ok: true, base: STAGE_BASE, files: [], changed: [], bySubject: [], scanners: [], counts: '0 files: 0 changed, 0 by subject, 0 scanners', locked: false };
 
-function stagingLoop({ testRunner = null, sel = ONE_FILE, extraDeps = {} } = {}) {
+function stagingLoop({ testRunner = null, sel = ONE_FILE, suite = 'green', extraDeps = {} } = {}) {
   const calls = [];
   const argvs = [];
   const cp = require('node:child_process');
-  const p = provenanceLoop({ testRunner, box: !!testRunner, extraDeps: {
+  const p = provenanceLoop({ testRunner, box: !!testRunner, suite, extraDeps: {
     selectOwnTests: (o) => { calls.push(o); return typeof sel === 'function' ? sel(o) : sel; },
     childProcess: { ...cp, spawn: (cmd, args, opts) => { argvs.push([cmd, ...args]); return cp.spawn(cmd, args, opts); } },
     ...extraDeps,
   } });
   git(p.b.repo.dir, ['branch', 'stage-1']);
   const f = p.b.f;
+  const queued = [];
+  f.m._queueAutoMerge = (team, id, landedOn, text) => { queued.push({ id, landedOn, text }); };
   const wt = pathReal.join(p.b.repo.dir, 'wt');
   const seedAs = (staging) => {
-    const { staging: _s, ownVerify: _o, verifyPhase: _v, verifyHold: _h, ...rest } = f.one();
+    const { staging: _s, ownVerify: _o, verifyPhase: _v, verifyHold: _h, unreviewed: _u, mergeWaiting: _m, ...rest } = f.one();
     f.tstore.save(f.team.root, [{ ...rest, state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand', ...(staging ? { staging } : {}) }]);
   };
   const run = async (staging) => {
     seedAs(staging);
     argvs.length = 0;
+    queued.length = 0;
     p.b.events.length = 0;
     await p.loop();
     for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r));
   };
   const lines = () => f.broadcasts.map((b) => b.msg && b.msg.body).filter((b) => /^ticket t1 verify: /.test(String(b)));
   const ownVerify = () => { const o = f.one().ownVerify; return o ? { ...o, at: typeof o.at } : o; };
-  return { p, f, wt, calls, argvs, run, lines, ownVerify, runner: pathReal.join(wt, 'scripts', 'run-tests.js') };
+  return { p, f, wt, calls, argvs, queued, run, lines, ownVerify, runner: pathReal.join(wt, 'scripts', 'run-tests.js') };
 }
 
 test('t2630: a staging ticket runs its selected files and a trunk ticket in the same fixture runs the bare argv, with no selector call', async () => {
@@ -9554,12 +9557,13 @@ test('t2630: the selector gets the team\'s own test roots when team.json sets th
   assert.deepStrictEqual(s.calls, [{ tree: s.wt, roots: ['test', 'web/workshop/test'], base: 'stage-1' }]);
 });
 
-test('t2630: one selected file runs, reaches the reviewer with the own-scope status line, and stamps ownVerify ran', async () => {
+test('t2631: one selected file runs, queues the merge with no reviewer and the staging status line, and stamps ownVerify ran', async () => {
   const s = stagingLoop();
   await s.run('stage-1');
   assert.strictEqual(s.argvs.length, 1);
-  assert.strictEqual(s.f.created.length, 1, 'reviewer spawned');
-  assert.ok(s.lines().includes('ticket t1 verify: own-scope suite green (5/5 passing, 0 failing (exit 0); 1 files: 0 changed, 1 by subject, 0 scanners) — spawning reviewer'), s.lines().join('\n'));
+  assert.strictEqual(s.f.created.length, 0, 'no reviewer spawned');
+  assert.deepStrictEqual(s.queued.map((q) => [q.id, q.text]), [['t1', 'VERDICT: ACCEPT\n\nMUST-FIX\n(none)\n']]);
+  assert.ok(s.lines().includes('ticket t1 verify: own-scope suite green (5/5 passing, 0 failing (exit 0); 1 files: 0 changed, 1 by subject, 0 scanners) — staging ticket, no review; merging into stage-1'), s.lines().join('\n'));
   assert.deepStrictEqual(s.ownVerify(), { base: STAGE_BASE, files: 1, counts: '1 files: 0 changed, 1 by subject, 0 scanners', ran: true, at: 'number' });
 });
 
@@ -9567,14 +9571,29 @@ for (const [name, sel, counts] of [
   ['zero files', NO_FILES, '0 files: 0 changed, 0 by subject, 0 scanners'],
   ['nothing-touched', { ok: false, reason: 'nothing-touched', message: 'own: nothing to compare — branch equals stage-1 and the tree is clean' }, null],
 ]) {
-  test(`t2630: ${name} runs nothing and reaches the reviewer with the no-tests status line`, async () => {
+  test(`t2631: ${name} runs nothing and queues the merge with no reviewer and the no-tests status line`, async () => {
     const s = stagingLoop({ sel });
     await s.run('stage-1');
     assert.deepStrictEqual(s.argvs, []);
-    assert.strictEqual(s.f.created.length, 1, 'reviewer spawned');
+    assert.strictEqual(s.f.created.length, 0, 'no reviewer spawned');
+    assert.deepStrictEqual(s.queued.map((q) => q.id), ['t1']);
     assert.deepStrictEqual(s.f.esc(), []);
-    assert.ok(s.lines().includes('ticket t1 verify: no tests selected for this branch, nothing ran — spawning reviewer'), s.lines().join('\n'));
+    assert.ok(s.lines().includes('ticket t1 verify: no tests selected for this branch, nothing ran — staging ticket, no review; merging into stage-1'), s.lines().join('\n'));
     assert.deepStrictEqual(s.ownVerify(), { base: sel.ok ? STAGE_BASE : null, files: 0, counts, ran: false, at: 'number' });
+  });
+}
+
+for (const [staging, opening] of [
+  ['stage-1', 'the branch\'s own tests FAIL on your branch — '],
+  [null, 'the test suite FAILS on your branch — '],
+]) {
+  test(`t2631: a red ${staging ? 'own-scope' : 'full'} verify rejects to the hand opening "${opening}" and queues no merge`, async () => {
+    const s = stagingLoop({ suite: 'red' });
+    await s.run(staging);
+    const toHand = s.f.gated.filter((g) => g.target === 'team-hand').map((g) => g.body);
+    assert.strictEqual(s.f.one().state, 'open', 'ENTER: the loop rejected the ticket');
+    assert.strictEqual(toHand.filter((b) => b.includes(opening)).length, 1, toHand.join('\n---\n'));
+    assert.deepStrictEqual([s.queued, s.f.created.length, s.f.one().verdict], [[], 0, undefined]);
   });
 }
 
