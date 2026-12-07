@@ -5286,7 +5286,7 @@ const SEL_ONE = { ok: true, base: null, files: ['test/a.test.js'], changed: [], 
 const SEL_NONE = { ...SEL_ONE, files: [], bySubject: [], counts: '0 files: 0 changed, 0 by subject, 0 scanners' };
 const roundOne = () => ({ round: 1, report: 'r', reportedBy: 'team-hand', reportedAt: Date.now(), verdict: null, mustFix: null, reviewedAt: null, verdictFile: null, diffFile: null, deltaFile: null, headSha: null });
 
-function stagingVerifyFixture({ sel = SEL_ONE, onSuite = null } = {}) {
+function stagingVerifyFixture({ sel = SEL_ONE, onSuite = null, stub = SUITE_STUBS.green } = {}) {
   const repo = mkRepo();
   git(repo.dir, ['branch', 'stage-1']);
   git(repo.dir, ['branch', 'tl-2']);
@@ -5297,7 +5297,7 @@ function stagingVerifyFixture({ sel = SEL_ONE, onSuite = null } = {}) {
   for (const [dir, branch] of [[wt, 'tl-1'], [wt2, 'tl-2']]) {
     git(repo.dir, ['worktree', 'add', '-q', dir, branch]);
     fsReal.mkdirSync(pathReal.join(dir, 'scripts'), { recursive: true });
-    fsReal.writeFileSync(pathReal.join(dir, 'scripts', 'run-tests.js'), SUITE_STUBS.green);
+    fsReal.writeFileSync(pathReal.join(dir, 'scripts', 'run-tests.js'), stub);
   }
   const children = [];
   const cp = require('node:child_process');
@@ -5364,6 +5364,22 @@ test('t2631: a commit landing on the staging ticket branch after verify read its
   const s = stagingVerifyFixture({ onSuite: () => { git(wt, ['commit', '-q', '--allow-empty', '-m', 'late']); } });
   wt = s.wt;
   await s.runLoop('t1');
+  assert.deepStrictEqual(s.f.esc().map((e) => e.body.split('\n')[0]), ['[ticket t1 ESCALATED] the loop stopped at: merge: moved']);
+  assert.strictEqual(git(s.repo.dir, ['rev-parse', 'stage-1']), s.repo.baseSha, 'stage-1 did not move');
+});
+
+test('t2631: a commit landing during a red first run is refused at moved after a green re-measure, nothing merged', async () => {
+  let wt = null;
+  let runs = 0;
+  const s = stagingVerifyFixture({ stub: SUITE_STUBS.red, onSuite: () => {
+    runs += 1;
+    if (runs !== 1) return;
+    git(wt, ['commit', '-q', '--allow-empty', '-m', 'late']);
+    fsReal.writeFileSync(pathReal.join(wt, 'scripts', 'run-tests.js'), SUITE_STUBS.green);
+  } });
+  wt = s.wt;
+  await s.runLoop('t1');
+  assert.strictEqual(s.suites().length, 2, 'ENTER: the red first run was re-measured');
   assert.deepStrictEqual(s.f.esc().map((e) => e.body.split('\n')[0]), ['[ticket t1 ESCALATED] the loop stopped at: merge: moved']);
   assert.strictEqual(git(s.repo.dir, ['rev-parse', 'stage-1']), s.repo.baseSha, 'stage-1 did not move');
 });
