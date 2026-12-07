@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.242.0 — 2026-12-07
+
 - A command run through an exec grant now runs in its own process group, so a process inside it that signals its whole group can no longer take the Clodex host down, and a timeout ends its child processes too.
 - Wirescope capture logs are now cleared automatically once a day: request and response bodies older than 30 days are removed through the proxy's own prune (Preferences → capture logs: change the age or turn it off). This is on by default, and the first run on an existing install may delete many gigabytes.
 
