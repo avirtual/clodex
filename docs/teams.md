@@ -524,7 +524,12 @@ that branch the loop creates at the first staging merge and reuses after (named
 and trunk tickets keep merging there. That checkout sits beside the resolved
 team root, so a root that is a symlink gets it beside the real repository; a
 worktree of the staging branch already at the path beside the symlink is used
-instead. The merge and its clean-tree and branch
+instead. The loop links each path the team declares under
+`testRunner.setup.paths` from the team root into that checkout and into a
+promotion tree, where the tree has nothing at it yet, so a project whose
+packages live in a subdirectory resolves them there. The loop installs
+nothing: the root's copy must be installed, or the link is skipped with a
+warning. The merge and its clean-tree and branch
 checks run in that checkout; a checkout that cannot be prepared, such as a
 branch checked out elsewhere, escalates at `on-staging` with git's refusal, as
 does a staging checkout on the wrong branch. Bare
