@@ -5308,7 +5308,7 @@ function stagingVerifyFixture({ sel = SEL_ONE, onSuite = null } = {}) {
   };
   const childProcess = { ...cp };
   for (const fn of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']) childProcess[fn] = spy(fn);
-  const f = mkMerge({ repo, ticketOver: { staging: 'stage-1', loopStep: 'verify', rounds: [roundOne()] }, extraDeps: { selectOwnTests: () => sel, childProcess } });
+  const f = mkMerge({ repo, ticketOver: { staging: 'stage-1', loopStep: 'verify', rounds: [roundOne()] }, extraDeps: { selectOwnTests: () => (typeof sel === 'function' ? sel() : sel), childProcess } });
   f.team.trunk = 'master';
   f.team.worktrees = 'in-root';
   const all = f.tstore.load(f.team.root);
@@ -5434,4 +5434,14 @@ test('t2631: task list marks the unreviewed staging row and not the reviewed tru
   const rows = s.f.m._taskListText(s.f.team, 'done', s.f.one().openedAt).split('\n').filter((l) => /^t\d /.test(l));
   assert.deepStrictEqual(rows, ['t1 [done] [staging] [unreviewed] hand 0s — (untitled) (merge waiting: queued)', 't2 [done] hand 0s — (untitled)']);
   await s.releaseChain();
+});
+
+test('t2631: a commit landing after the diff but before the own-scope run started is the tip the run verified, and it merges', async () => {
+  let wt = null;
+  let late = null;
+  const s = stagingVerifyFixture({ sel: () => { git(wt, ['commit', '-q', '--allow-empty', '-m', 'before the run']); late = git(wt, ['rev-parse', 'HEAD']); return SEL_ONE; } });
+  wt = s.wt;
+  await s.runLoop('t1');
+  assert.deepStrictEqual([s.f.esc(), s.f.one().rounds[0].headSha], [[], late]);
+  assert.strictEqual(git(s.repo.dir, ['rev-parse', 'stage-1^2']), late);
 });
