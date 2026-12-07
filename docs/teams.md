@@ -521,9 +521,13 @@ change of the team setting does not move it. Such a ticket merges in the root
 when the root has the staging branch checked out, and otherwise in a worktree of
 that branch the loop creates at the first staging merge and reuses after (named
 `staging-<branch>`, beside the ticket worktrees), so the root stays on the trunk
-and trunk tickets keep merging there. The merge and its clean-tree and branch
-checks run in that checkout; a branch
-checked out elsewhere escalates at `on-master` with git's refusal. Bare
+and trunk tickets keep merging there. That checkout sits beside the resolved
+team root, so a root that is a symlink gets it beside the real repository; a
+worktree of the staging branch already at the path beside the symlink is used
+instead. The merge and its clean-tree and branch
+checks run in that checkout; a checkout that cannot be prepared, such as a
+branch checked out elsewhere, escalates at `on-staging` with git's refusal, as
+does a staging checkout on the wrong branch. Bare
 `[agent:team staging]` names that checkout; `off` or a change of branch removes
 it when clean and at the branch tip, and otherwise keeps it and names its
 path. `task list` marks the row `[staging]`. A staging ticket's verify suite

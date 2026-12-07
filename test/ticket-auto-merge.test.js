@@ -4716,7 +4716,7 @@ test('staging: a second stage-1 merge reuses the loop checkout, adding the workt
   assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
 });
 
-test('staging: with stage-1 checked out in a foreign worktree, the merge escalates on-master with git\'s refusal and stage-1 stays put', async () => {
+test('staging: with stage-1 checked out in a foreign worktree, the merge escalates on-staging with git\'s refusal and stage-1 stays put', async () => {
   const repo = mkRepo();
   git(repo.dir, ['branch', 'stage-1']);
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
@@ -4735,7 +4735,7 @@ test('staging: with stage-1 checked out in a foreign worktree, the merge escalat
   const esc = f.esc();
   assert.strictEqual(esc.length, 1);
   assert.strictEqual(esc[0].body, [
-    '[ticket t1 ESCALATED] the loop stopped at: merge: on-master',
+    '[ticket t1 ESCALATED] the loop stopped at: merge: on-staging',
     '',
     `EVIDENCE: the checkout of the staging branch stage-1 at ${stagingTree} could not be prepared: ${refusal}`,
     'ALREADY TRIED: nothing was merged; tl-1 still waits to land on stage-1',
@@ -4745,6 +4745,34 @@ test('staging: with stage-1 checked out in a foreign worktree, the merge escalat
   assert.strictEqual(git(repo.dir, ['rev-parse', 'stage-1']), repo.baseSha, 'stage-1 did not move');
   assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
   assert.strictEqual(fsReal.existsSync(stagingTree), false, 'no staging checkout was left behind');
+  assert.strictEqual(f.one().mergeError, 'on-staging');
+});
+
+test('staging: a team root that is a symlink in a read-only parent lands its first staging merge in a checkout beside the real repo', async () => {
+  const repo = mkRepo();
+  git(repo.dir, ['branch', 'stage-1']);
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const realDir = fsReal.realpathSync(repo.dir);
+  const linkParent = mkTmpRoot('clodex-merge-link-');
+  const link = pathReal.join(linkParent, 'work');
+  fsReal.symlinkSync(realDir, link);
+  const tree = `${realDir}-staging-stage-1`;
+  const f = mkMerge({ repo: { dir: link, baseSha: repo.baseSha }, ticketOver: { staging: 'stage-1' } });
+  f.team.trunk = 'master';
+  f.team.worktrees = 'sibling';
+  fsReal.chmodSync(linkParent, 0o555);
+  try {
+    await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
+  } finally {
+    fsReal.chmodSync(linkParent, 0o755);
+  }
+
+  assert.deepStrictEqual(f.esc().map((e) => e.body.split('\n')[0]), [], 'no escalation');
+  assert.deepStrictEqual(subjects(repo, 'stage-1'), ['Merge t1: make the widget reentrant — tasks/merge-fixture', 'work on work.txt', 'base']);
+  assert.strictEqual(git(tree, ['rev-parse', '--abbrev-ref', 'HEAD']), 'stage-1', 'the checkout sits beside the real repo');
+  assert.deepStrictEqual(fsReal.readdirSync(linkParent), ['work'], 'nothing was created beside the link');
+  assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');
+  git(realDir, ['worktree', 'remove', '--force', tree]);
 });
 
 test('t2631: a staging merge runs no post-merge suite, so a red runner in the staging checkout reverts nothing', async () => {
