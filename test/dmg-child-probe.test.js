@@ -34,7 +34,7 @@ printf '%s\\n' "$PROBE_TEST_STDOUT"
 exit "$PROBE_TEST_RC"
 `;
 
-function runProbe(rc, stdout, { noApp = false } = {}) {
+function runProbe(rc, stdout, { noApp = false, subshellTrap = false } = {}) {
   const root = mkTmpRoot('clodex-dmgchild-');
   const bin = path.join(root, 'bin');
   const tmp = path.join(root, 'tmp');
@@ -58,6 +58,7 @@ function runProbe(rc, stdout, { noApp = false } = {}) {
     PROBE_TEST_STDOUT: stdout,
   };
   if (noApp) env.PROBE_TEST_NO_APP = '1';
+  if (subshellTrap) env['BASH_FUNC_kill%%'] = '() { ( cleanup ); builtin kill "$@"; }';
   const r = spawnSync('bash', [PROBE, dmg], { env, encoding: 'utf-8' });
   const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf-8') : '';
   const probeJs = fs.existsSync(`${log}.probe.js`) ? fs.readFileSync(`${log}.probe.js`, 'utf-8') : '';
@@ -86,6 +87,14 @@ for (const [rc, out, cls] of [[0, 'nothing', 'no CXB-OK line'], [0, 'CXB-OK unde
     assert.strictEqual(r.status, 1, r.stdout);
     assert.ok(r.stdout.startsWith(`dmg child probe: ${cls}`), r.stdout);
     assert.ok(r.stdout.includes('stub-stderr-marker'), 'a failure must show what the child printed');
+    assertCleanedUp(r);
+  });
+
+  test(`dmg child probe: exit ${rc} with "${out}" still fails as "${cls}" with the output when a forked subshell runs the inherited EXIT trap`, () => {
+    const r = runProbe(rc, out, { subshellTrap: true });
+    assert.strictEqual(r.status, 1, r.stdout);
+    assert.ok(r.stdout.startsWith(`dmg child probe: ${cls}`), r.stdout);
+    assert.ok(r.stdout.includes('stub-stderr-marker'), 'a subshell must not remove the capture before the report reads it');
     assertCleanedUp(r);
   });
 }
