@@ -15,6 +15,7 @@ PROBE="$WORK/probe.js"
 mkdir -p "$MNT"
 
 cleanup() {
+  [ "${BASHPID:-$(exec sh -c 'echo "$PPID"')}" = "$$" ] || return 0
   hdiutil detach "$MNT" -force >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
