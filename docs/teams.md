@@ -521,8 +521,8 @@ change of the team setting does not move it. Such a ticket merges in the root
 when the root has the staging branch checked out, and otherwise in a worktree of
 that branch the loop creates at the first staging merge and reuses after (named
 `staging-<branch>`, beside the ticket worktrees), so the root stays on the trunk
-and trunk tickets keep merging there. The merge, its clean-tree and branch
-checks, the post-merge suite and a revert all run in that checkout; a branch
+and trunk tickets keep merging there. The merge and its clean-tree and branch
+checks run in that checkout; a branch
 checked out elsewhere escalates at `on-master` with git's refusal. Bare
 `[agent:team staging]` names that checkout; `off` or a change of branch removes
 it when clean and at the branch tip, and otherwise keeps it and names its
@@ -532,11 +532,20 @@ the team's test roots, measured against the staging branch, passed to
 `scripts/run-tests.js` as positional arguments and always run on the home
 machine (no box job and no shadow submit, whatever `gate` is; a host hold
 still defers it, and a runner requiring an architecture home lacks still
-holds it). A selection of no tests runs nothing and verify continues to the
-reviewer; a staging branch that does not resolve or shares no merge base
-fails `verify: suite`. Each round stamps `ownVerify` (`base`, `files`,
-`counts`, `ran`, `at`) on the ticket. Its cold review, merge and post-merge
-suite are unchanged.
+holds it). A selection of no tests runs nothing; a staging branch that does
+not resolve or shares no merge base fails `verify: suite`, and a red run
+rejects to the hand saying the branch's own tests fail. Each round stamps
+`ownVerify` (`base`, `files`, `counts`, `ran`, `at`) on the ticket. A green
+(or empty) own-scope verify merges at once: no reviewer is spawned, the
+ticket and its round are stamped an `unreviewed` ACCEPT whose round `headSha`
+is the tip the verify read (a commit landing after it is refused at `moved`),
+and no suite runs on the staging branch after the merge, so there is no
+revert either. `task list` marks such a row `[unreviewed]`, and the lead's
+`[agent:task reject]` reopens it as it does any ACCEPT. The full suite and
+the cold review happen on the staging branch as a whole: the branch-level
+check and the promotion into the trunk, which takes the normal reviewed path,
+are what test and review staging work. A team must not publish from the
+staging branch.
 
 **Test roots.** A hand's `clodex-run-tests` `own` run picks the tests for the
 code its branch changed ("by subject") from the test files under the team's
