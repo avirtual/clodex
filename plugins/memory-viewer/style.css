@@ -249,6 +249,30 @@
   padding: 8px 16px 0;
 }
 
+.mv-searchbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px 0;
+}
+
+.mv-search {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid var(--border, #333);
+  border-radius: 6px;
+  background: var(--bg-elevated, #2a2a3a);
+  color: inherit;
+}
+
+.mv-search-count {
+  opacity: 0.6;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
 .mv-compose-form,
 .mv-edit {
   display: flex;

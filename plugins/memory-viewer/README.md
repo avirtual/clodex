@@ -11,6 +11,11 @@ Every agent directory found in the store is listed, not just agents with a
 running session: memories outlive their sessions, and the dead ones are exactly
 the material you cannot reach any other way.
 
+A search box above the units filters them as you type: every word of the query
+must appear, in any case, in a unit's body, scope, filename, id or source. The
+query stays applied when you pick another agent and is cleared when the viewer
+is reopened.
+
 ## Writing
 
 "+ directive" above an agent's units opens a form: the text, optional tags, and
