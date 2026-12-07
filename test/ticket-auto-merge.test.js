@@ -5380,7 +5380,16 @@ test('t2631: the MERGED notice of a staging ticket says no cold review and no su
   const sha = git(s.repo.dir, ['rev-parse', 'stage-1']);
   const notes = s.f.landed();
   assert.strictEqual(notes.length, 1);
-  assert.strictEqual(notes[0].body, `NOTICE ${sha}`);
+  assert.strictEqual(notes[0].body, [
+    `[ticket t1 MERGED] tl-1 → stage-1 as ${sha}`,
+    '',
+    'Step owed: `[agent:task accept t1]` — alone in a reply, no tool call beside it. The loop could not close it out: merged into stage-1; team-hand was LEFT RUNNING and its worktree KEPT — no record marks it a one-shot ticket seat, so acceptance does not retire it or touch its checkout; '
+      + `branch tl-1 could NOT be deleted (tl-1 is checked out at ${fsReal.realpathSync(s.wt)}).`,
+    '',
+    'No cold review and no suite on stage-1 after the merge: staging tickets are checked when the branch is.',
+    'This repo has no CHANGELOG.md at its root — no entry is owed.',
+    'Nothing was torn down: the worktree, the branch and the seat are still there. [agent:task accept t1] retires them when you are ready.',
+  ].join('\n'));
 });
 
 test('t2631: a lead reject of the unreviewed ACCEPT reopens the ticket and its queued merge does not run', async () => {
@@ -5416,4 +5425,13 @@ test('t2631: at boot a queued unreviewed staging merge is requeued and lands wit
   assert.deepStrictEqual([texts, f.esc()], [['VERDICT: ACCEPT\n\nMUST-FIX\n(none)\n'], []]);
   assert.strictEqual(git(repo.dir, ['rev-parse', 'stage-1^2']), tip);
   assert.strictEqual(f.landed().length, 1);
+});
+
+test('t2631: task list marks the unreviewed staging row and not the reviewed trunk row', async () => {
+  const s = stagingVerifyFixture();
+  s.holdChain();
+  await s.f.m._runTicketLoop(s.f.team, 't1');
+  const rows = s.f.m._taskListText(s.f.team, 'done', Date.now()).split('\n').filter((l) => /^t\d /.test(l));
+  assert.deepStrictEqual(rows.map((l) => l.split(' team-hand ')[0]), ['t1 [done] [staging] [unreviewed]', 't2 [done]']);
+  await s.releaseChain();
 });
