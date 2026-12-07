@@ -71,7 +71,7 @@ test('setTeamStaging writes, clears on blank and off, refuses an invalid name; l
   assert.deepStrictEqual(fragment(tm.loadManifest('head')), { trunk: null, staging: undefined, hasStaging: false });
 });
 
-function mkFixture({ trunk = 'master', staging, link = false } = {}) {
+function mkFixture({ trunk = 'master', staging, link = false, testRunner } = {}) {
   const realRoot = mkRepo();
   const root = link ? path.join(mkTmpRoot('clodex-staging-link-'), 'work') : realRoot;
   if (link) fs.symlinkSync(realRoot, root);
@@ -86,6 +86,7 @@ function mkFixture({ trunk = 'master', staging, link = false } = {}) {
     },
     trunk, done: 'code', worktrees: 'sibling',
     ...(staging ? { staging } : {}),
+    ...(testRunner ? { testRunner } : {}),
   };
   const store = [];
   const persistence = {
@@ -374,4 +375,129 @@ test('task list marks a staging row [staging] in open and closed rows', () => {
   assert.match(listing, /t1 \[open parked\] \[staging\] /);
   assert.match(listing, /t2 \[open parked\] (?!\[staging\])/);
   assert.match(listing, /t3 \[done\] \[staging\] /);
+});
+
+const SETUP_RUNNER = { peer: 'runner', hands: 'off', gate: 'off', setup: { run: 'cd v1 && npm ci', key: ['v1/package-lock.json'], paths: ['v1/node_modules'] } };
+const rootModules = (root) => {
+  const dir = path.join(root, 'v1', 'node_modules');
+  fs.mkdirSync(path.join(dir, 'three'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'three', 'index.js'), 'module.exports = 3;\n');
+  return dir;
+};
+const ignoreModulesOnStage = (root) => {
+  g(root, 'checkout', '-q', 'stage-1');
+  fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n');
+  g(root, 'add', '.gitignore');
+  g(root, 'commit', '-q', '-m', 'ignore node_modules');
+  g(root, 'checkout', '-q', 'master');
+};
+const excludeLines = (root) => {
+  try { return fs.readFileSync(path.join(root, '.git', 'info', 'exclude'), 'utf8').split('\n').filter((l) => l === '/v1/node_modules').length; } catch { return 0; }
+};
+
+test('a linked setup path under a node_modules/ ignore line leaves the staging checkout clean for every isDirty gate, once-written, without hiding a tracked change', async () => {
+  const f = mkFixture({ staging: 'stage-1', testRunner: SETUP_RUNNER });
+  ignoreModulesOnStage(f.root);
+  rootModules(f.root);
+  const tree = path.join(path.dirname(f.root), 'repo-staging-stage-1');
+  await f.m._stagingMergeDir(f.team, 'stage-1');
+  assert.strictEqual(fs.lstatSync(path.join(tree, 'v1', 'node_modules')).isSymbolicLink(), true);
+  assert.deepStrictEqual(await realWorktree.isDirty(tree), { ok: true, dirty: false });
+  assert.deepStrictEqual(await f.m._stagingCheckSite(f.team, 'stage-1'), { ok: true, dir: tree });
+  await f.m._stagingMergeDir(f.team, 'stage-1');
+  assert.strictEqual(excludeLines(f.root), 1, 'the pattern is written once across merges');
+  fs.writeFileSync(path.join(tree, 'a.txt'), 'changed\n');
+  assert.deepStrictEqual(await realWorktree.isDirty(tree), { ok: true, dirty: true }, 'a tracked change still reads dirty');
+  g(tree, 'checkout', '--', 'a.txt');
+  await f.teamVerb('[agent:team staging off]');
+  assert.strictEqual(fs.existsSync(tree), false, 'staging off removes the linked checkout');
+});
+
+test('a link already in place in an existing staging checkout gets its exclude pattern on the next merge', async () => {
+  const f = mkFixture({ staging: 'stage-1' });
+  ignoreModulesOnStage(f.root);
+  const src = rootModules(f.root);
+  const tree = path.join(path.dirname(f.root), 'repo-staging-stage-1');
+  await f.m._stagingMergeDir(f.team, 'stage-1');
+  fs.mkdirSync(path.join(tree, 'v1'));
+  fs.symlinkSync(src, path.join(tree, 'v1', 'node_modules'));
+  assert.deepStrictEqual(await realWorktree.isDirty(tree), { ok: true, dirty: true }, 'ENTER: the hand-made link reads dirty');
+  f.team.testRunner = SETUP_RUNNER;
+  await f.m._stagingMergeDir(f.team, 'stage-1');
+  assert.strictEqual(excludeLines(f.root), 1);
+  assert.deepStrictEqual(await realWorktree.isDirty(tree), { ok: true, dirty: false });
+});
+
+
+test('a staging checkout of a team with no root package.json gets each declared setup path linked to the root copy', async () => {
+  const f = mkFixture({ staging: 'stage-1', testRunner: SETUP_RUNNER });
+  rootModules(f.root);
+  const tree = path.join(path.dirname(f.root), 'repo-staging-stage-1');
+  assert.strictEqual(fs.existsSync(path.join(f.root, 'package.json')), false);
+  assert.deepStrictEqual(await f.m._stagingMergeDir(f.team, 'stage-1'), { ok: true, where: 'worktree', dir: tree, created: true });
+  const link = path.join(tree, 'v1', 'node_modules');
+  assert.strictEqual(fs.lstatSync(link).isSymbolicLink(), true);
+  assert.strictEqual(fs.readlinkSync(link), path.join(path.dirname(tree), 'repo', 'v1', 'node_modules'), 'a sibling tree links by absolute path');
+  assert.strictEqual(fs.realpathSync(link), path.join(path.dirname(tree), 'repo', 'v1', 'node_modules'));
+});
+
+test('an existing staging checkout gains the setup path on its next merge; a real directory already there is left alone', async () => {
+  const f = mkFixture({ staging: 'stage-1' });
+  rootModules(f.root);
+  const tree = path.join(path.dirname(f.root), 'repo-staging-stage-1');
+  await f.m._stagingMergeDir(f.team, 'stage-1');
+  const link = path.join(tree, 'v1', 'node_modules');
+  assert.strictEqual(fs.existsSync(link), false, 'no setup declared: nothing linked');
+  f.team.testRunner = SETUP_RUNNER;
+  assert.deepStrictEqual(await f.m._stagingMergeDir(f.team, 'stage-1'), { ok: true, where: 'worktree', dir: tree, created: false });
+  assert.strictEqual(fs.realpathSync(link), path.join(path.dirname(tree), 'repo', 'v1', 'node_modules'));
+
+  const g2 = mkFixture({ staging: 'stage-1', testRunner: SETUP_RUNNER });
+  rootModules(g2.root);
+  const tree2 = path.join(path.dirname(g2.root), 'repo-staging-stage-1');
+  fs.mkdirSync(path.join(tree2, 'v1', 'node_modules'), { recursive: true });
+  await g2.m._stagingMergeDir(g2.team, 'stage-1');
+  const st = fs.lstatSync(path.join(tree2, 'v1', 'node_modules'));
+  assert.strictEqual(st.isDirectory() && !st.isSymbolicLink(), true, 'the real directory is kept');
+});
+
+test('a promotion tree gets the declared setup path linked; a hand ticket tree does not', async () => {
+  const f = mkFixture({ staging: 'stage-1', testRunner: SETUP_RUNNER });
+  ignoreModulesOnStage(f.root);
+  rootModules(f.root);
+  await f.teamVerb('[agent:team staging promote]');
+  const ptree = g(f.root, 'worktree', 'list', '--porcelain').split('\n\n')
+    .find((b) => b.includes(`branch refs/heads/promote-${g(f.root, 'rev-parse', 'stage-1').slice(0, 12)}`));
+  assert.ok(ptree, 'the promotion tree was created');
+  const pdir = ptree.split('\n')[0].replace(/^worktree /, '');
+  assert.strictEqual(fs.realpathSync(path.join(pdir, 'v1', 'node_modules')), path.join(path.dirname(f.root), 'repo', 'v1', 'node_modules'));
+  assert.deepStrictEqual(await realWorktree.isDirty(pdir), { ok: true, dirty: false }, 'the linked promotion tree reads clean');
+
+  f.add('hand staging start', 'staged work');
+  await until(() => !!(f.one('t2') && f.one('t2').worktree));
+  assert.strictEqual(fs.existsSync(f.one('t2').worktree.path), true);
+  assert.throws(() => fs.lstatSync(path.join(f.one('t2').worktree.path, 'v1', 'node_modules')), { code: 'ENOENT' });
+});
+
+test('setup paths: the manifest refuses absolute and .. entries, the linker refuses them too, and never writes through a parent that leaves the tree', () => {
+  const { normalizeTestRunner } = require('../team-manifest');
+  for (const bad of ['/abs/node_modules', '../x', 'v1/../../x']) {
+    assert.strictEqual(normalizeTestRunner({ peer: 'runner', setup: { run: 'x', key: [], paths: [bad] } }), null, bad);
+  }
+  const f = mkFixture({});
+  rootModules(f.root);
+  const tree = fs.realpathSync(mkTmpRoot('clodex-setup-tree-'));
+  const outside = fs.realpathSync(mkTmpRoot('clodex-setup-outside-'));
+  fs.symlinkSync(outside, path.join(tree, 'v1'));
+  const team = (paths) => ({ root: f.root, testRunner: { setup: { paths } } });
+  assert.deepStrictEqual(f.m._linkSetupPaths(team(['/abs/node_modules', '../x', 'v1/../../x']), tree), [
+    'setup path "/abs/node_modules" refused: not a relative path inside the tree',
+    'setup path "../x" refused: not a relative path inside the tree',
+    'setup path "v1/../../x" refused: not a relative path inside the tree',
+  ]);
+  assert.deepStrictEqual(f.m._linkSetupPaths(team(['v1/node_modules']), tree), [`setup path v1/node_modules refused: ${path.join(tree, 'v1')} resolves outside the tree`]);
+  assert.deepStrictEqual(fs.readdirSync(outside), [], 'nothing was written outside the tree');
+  assert.deepStrictEqual(f.m._linkSetupPaths(team(['v2/node_modules', 'node_modules']), tree), [`setup path v2/node_modules not linked: ${path.join(f.root, 'v2', 'node_modules')} does not exist — install it in the team root`]);
+  assert.deepStrictEqual(fs.readdirSync(tree), ['v1'], 'node_modules is left to the root package.json helper');
+  assert.deepStrictEqual(f.m._linkSetupPaths({ root: f.root }, tree), []);
 });
