@@ -321,6 +321,7 @@ const BOX_RETRY_MAX = BOX_RETRY_DELAY_MIN.length;
 const BOX_RETRY_WINDOW_MS = 60 * 60 * 1000;
 const RUNNER_UNUSABLE_NOTICE_MS = 24 * 60 * 60 * 1000;
 const RUNNER_BOX_FILE = 'runner-box.json';
+const STAGING_CHECK_FILE = 'staging-check.json';
 const RUNNER_USABLE_BOX = new Set(['ready', 'building', 'can-build']);
 const SLOTS_HELD_TEXT = new Map([['alone', 'a job running alone'], ['draining', 'draining'], ['fenced', 'fenced for a restart'], ['maintenance', 'maintenance pass']]);
 const runnerBoxSince = (at) => `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
@@ -1095,7 +1096,7 @@ function createTicketMethods(deps, shared) {
         });
       }
       for (const t of tickets) {
-        if (t.reviewedAt == null) continue;
+        if (t.reviewedAt == null || t.unreviewed) continue;
         if (reviewer.last && reviewer.last.at >= t.reviewedAt) continue;
         reviewer.last = {
           ticket: t.id,
@@ -1850,18 +1851,22 @@ function createTicketMethods(deps, shared) {
     // The merge chain is process-wide, not per team: the suite binds real ports, so two
     // teams' merges overlapping would deadlock as two suites do.
     _queueAutoMerge(team, ticketId, landedOn, verdictText, retry = null) {
+      return this._onMergeChain({ team: team.name, ticketId }, `auto-merge for ${ticketId}`,
+        () => this._autoMergeTicket(team, ticketId, landedOn, verdictText, retry));
+    },
+
+    _onMergeChain(held, what, run) {
       this._mergePending = (this._mergePending || 0) + 1;
-      const held = { team: team.name, ticketId };
       if (!Array.isArray(this._mergeHeld)) this._mergeHeld = [];
       this._mergeHeld.push(held);
       if (this._mergePending > 1) {
-        log.info('ticket', `auto-merge for ${ticketId} QUEUED behind ${this._mergePending - 1} other merge(s) — one is in flight and the rest are waiting, since one merge runs at a time process-wide and each holds the chain through its whole post-merge suite`);
+        log.info('ticket', `${what} QUEUED behind ${this._mergePending - 1} other merge(s) — one is in flight and the rest are waiting, since one merge runs at a time process-wide and each holds the chain through its whole post-merge suite`);
       }
       this._mergeChain = Promise.resolve(this._mergeChain)
         .catch(() => {})
-        .then(() => this._autoMergeTicket(team, ticketId, landedOn, verdictText, retry))
+        .then(run)
         .catch((e) => {
-          log.error('ticket', `auto-merge for ${ticketId} rejected: ${e && e.message ? e.message : String(e)}`);
+          log.error('ticket', `${what} rejected: ${e && e.message ? e.message : String(e)}`);
         })
         // Decrement after the catch so it runs on both arms; a leaked counter reports a phantom queue.
         .then(() => {
@@ -1912,9 +1917,12 @@ function createTicketMethods(deps, shared) {
 
     inFlightMerges() {
       const held = Array.isArray(this._mergeHeld) ? this._mergeHeld : [];
-      return held.map((h, i) => (i === 0
-        ? `ticket ${h.ticketId} auto-merge and its post-merge suite (team ${h.team})`
-        : `ticket ${h.ticketId} auto-merge queued behind it (team ${h.team})`));
+      return held.map((h, i) => {
+        const what = h.check ? `staging check of ${h.branch}` : `ticket ${h.ticketId} auto-merge`;
+        return i === 0
+          ? `${what} and its ${h.check ? 'full' : 'post-merge'} suite (team ${h.team})`
+          : `${what} queued behind it (team ${h.team})`;
+      });
     },
 
     inFlightRestartHolds() {
@@ -2318,8 +2326,7 @@ function createTicketMethods(deps, shared) {
           `Merge ${ticketId}: ${ticketTitle(ticket.spec)}`,
           '',
           `Branch: ${branch}`,
-          `Review rounds: ${rounds}`,
-          `Verdict: ACCEPT (auto-merged by the ticket loop)`,
+          ...(ticket.unreviewed ? ['Unreviewed staging merge: own-scope tests only.'] : [`Review rounds: ${rounds}`, `Verdict: ACCEPT (auto-merged by the ticket loop)`]),
           '',
         ].join('\n');
         let msgFile = null;
@@ -3210,6 +3217,10 @@ function createTicketMethods(deps, shared) {
     },
 
     async _handleTeamStaging(team, intent, reply) {
+      if (intent.branch === 'check') {
+        await this._requestStagingCheck(team, reply);
+        return;
+      }
       if (!intent.branch) {
         if (!team.staging) {
           reply(`staging of ${team.name}: none set — [agent:team staging <branch>] sets it`);
@@ -3222,7 +3233,8 @@ function createTicketMethods(deps, shared) {
             : s.where === 'worktree' ? `in the loop's checkout ${s.dir}`
               : s.blocked ? `nowhere yet — blocked: ${targetPath} exists and is not a worktree of ${team.staging}`
                 : `in a checkout created at the first staging merge (${targetPath})`;
-        reply(`staging of ${team.name} is "${team.staging}" — [agent:task add <role> staging] cuts a ticket from it and merges it back there; staging merges happen ${where}`);
+        const lines = await this._stagingStatusLines(team, team.staging);
+        reply([`staging of ${team.name} is "${team.staging}" — [agent:task add <role> staging] cuts a ticket from it and merges it back there; staging merges happen ${where}`, ...lines].join('\n'));
         return;
       }
       const retire = async (old) => {
@@ -3232,9 +3244,11 @@ function createTicketMethods(deps, shared) {
         const busy = ticketsStore.load(team.root)
           .filter((t) => t.staging === old && (!t.team || t.team === team.name) && (held.has(t.id) || t.mergeWaiting))
           .map((t) => t.id);
-        if (busy.length) {
+        const checking = (Array.isArray(this._mergeHeld) ? this._mergeHeld : []).some((h) => h.check && h.team === team.name && h.branch === old);
+        if (busy.length || checking) {
+          const what = [busy.length ? `the merge of ${busy.join(', ')}` : null, checking ? 'a staging check' : null].filter(Boolean).join(' and ');
           const s = await teamStaging.stagingSite({ gitWorktree, root: team.root, branch: old, targetPath });
-          if (s.ok && s.where === 'worktree') return `; kept the loop's checkout of ${old} at ${s.dir} (the merge of ${busy.join(', ')} is in flight)`;
+          if (s.ok && s.where === 'worktree') return `; kept the loop's checkout of ${old} at ${s.dir} (${what} is in flight)`;
           return '';
         }
         const r = await teamStaging.retireStagingCheckout({ gitWorktree, root: team.root, branch: old, targetPath });
@@ -3271,6 +3285,122 @@ function createTicketMethods(deps, shared) {
       const old = team.staging;
       const m = deps.setTeamStaging(team.name, intent.branch);
       reply(`staging of ${team.name} set to "${m.staging}" — [agent:task add <role> staging] now cuts a ticket from it and merges it back there${await retire(old)}`);
+    },
+
+    _stagingCheckNow() { return Date.now(); },
+
+    async _stagingStatusLines(team, branch) {
+      const out = [];
+      const tip = await gitWorktree.revParse(team.root, `refs/heads/${branch}`).catch(() => null);
+      const trunk = await gitWorktree.mergeTargetFor({ root: team.root, trunk: team.trunk }).catch(() => null);
+      if (!tip || !trunk) {
+        out.push(`ahead of the trunk: unknown — ${!tip ? `${branch} does not resolve` : 'no trunk resolves'}`);
+      } else {
+        const n = await gitWorktree.git(team.root, ['rev-list', '--count', `${trunk}..${tip}`]);
+        const m = await gitWorktree.git(team.root, ['rev-list', '--merges', '--parents', `${trunk}..${tip}`]);
+        if (!n.ok || !m.ok) {
+          out.push(`ahead of ${trunk}: unknown — ${String((n.ok ? m : n).stderr).trim()}`);
+        } else {
+          let tickets = [];
+          try { tickets = ticketsStore.load(team.root); } catch {}
+          const ids = teamStaging.unreviewedMerges(tickets, { team: team.name, branch, tips: teamStaging.mergedTips(m.stdout) });
+          const count = Number(n.stdout.trim());
+          out.push(`${count} commit${count === 1 ? '' : 's'} ahead of ${trunk}, ${ids.length} of them merges of unreviewed tickets${ids.length ? ` (${ids.join(', ')})` : ''}`);
+        }
+      }
+      const rec = this._readStagingCheck(team);
+      const mine = rec && rec.branch === branch ? rec : null;
+      let behind = null;
+      if (mine && tip) {
+        const anc = await gitWorktree.git(team.root, ['merge-base', '--is-ancestor', mine.sha, tip]);
+        if (anc.code === 0) {
+          const c = await gitWorktree.git(team.root, ['rev-list', '--count', `${mine.sha}..${tip}`]);
+          if (c.ok) behind = Number(c.stdout.trim());
+        }
+      }
+      out.push(teamStaging.lastCheckLine(mine, { behind, age: mine ? humanizeAge(this._stagingCheckNow() - Date.parse(mine.at)) : null }));
+      return out;
+    },
+
+    async _stagingCheckSite(team, branch) {
+      const sc = await this._stagingMergeDir(team, branch).catch((e) => ({ ok: false, path: null, error: e.message }));
+      if (!sc.ok) return { ok: false, error: `the checkout of the staging branch ${branch} at ${sc.path || 'an unresolved path'} could not be prepared: ${sc.error}` };
+      const dirty = await gitWorktree.isDirty(sc.dir).catch((e) => ({ ok: false, error: e.message }));
+      if (!dirty.ok) return { ok: false, error: `git could not report the state of the staging checkout ${sc.dir}: ${dirty.error}` };
+      if (dirty.dirty) return { ok: false, error: `the staging checkout ${sc.dir} has uncommitted changes, so a suite there would not measure ${branch}` };
+      const cur = await gitWorktree.currentBranch(sc.dir).catch((e) => ({ ok: false, error: e.message }));
+      if (!cur.ok) return { ok: false, error: `git could not say which branch ${sc.dir} is on: ${cur.error}` };
+      if (cur.branch !== branch) return { ok: false, error: `the staging checkout ${sc.dir} is on "${cur.branch}", not ${branch}` };
+      return { ok: true, dir: sc.dir };
+    },
+
+    async _requestStagingCheck(team, reply) {
+      const branch = team.staging;
+      if (!branch) {
+        reply(`error: staging of ${team.name}: none set — [agent:team staging <branch>] sets the branch a check runs on`);
+        return;
+      }
+      const tipOf = () => gitWorktree.revParse(team.root, `refs/heads/${branch}`).catch(() => null);
+      if (!(this._stagingCheckAsked instanceof Set)) this._stagingCheckAsked = new Set();
+      const queued = (Array.isArray(this._mergeHeld) ? this._mergeHeld : []).find((h) => h.check && h.team === team.name);
+      if (queued || this._stagingCheckAsked.has(team.name)) {
+        if (queued && queued.sha) {
+          reply(`staging check of ${queued.branch} already running at ${queued.sha.slice(0, 12)} — not queued again`);
+        } else {
+          const now = await tipOf();
+          reply(`staging check of ${queued ? queued.branch : branch} already waiting — it reads the tip when it starts (now ${now ? now.slice(0, 12) : 'unresolved'}); not queued again`);
+        }
+        return;
+      }
+      this._stagingCheckAsked.add(team.name);
+      try {
+        const site = await this._stagingCheckSite(team, branch);
+        if (!site.ok) { reply(`error: ${site.error}`); return; }
+        const sha = await tipOf();
+        if (!sha) { reply(`error: ${branch} does not resolve in ${team.root}`); return; }
+        const held = { team: team.name, check: true, branch, sha: null };
+        this._onMergeChain(held, `staging check of ${branch}`, () => this._runStagingCheck(team, branch, held));
+        reply(`staging check of ${branch} at ${sha.slice(0, 12)} queued`);
+      } finally {
+        this._stagingCheckAsked.delete(team.name);
+      }
+    },
+
+    async _runStagingCheck(team, branch, held) {
+      const sha = await gitWorktree.revParse(team.root, `refs/heads/${branch}`).catch(() => null);
+      const tell = (text) => {
+        const body = `[staging check] ${branch} at ${sha ? sha.slice(0, 12) : 'an unresolved tip'}: ${text}`;
+        const r = this._gatedDeliver(team.lead, 'ticket-loop', body, false, '[staging check]');
+        if (!(r && (r.queued || r.parked))) log.error('ticket', `staging check of ${branch} (${team.name}) finished but ${team.lead} was NOT told (${(r && (r.error || r.held)) || 'unknown delivery failure'})`);
+      };
+      const record = (outcome, summary) => this._writeStagingCheck(team, { branch, sha, outcome, summary, at: new Date(this._stagingCheckNow()).toISOString() });
+      if (!sha) { tell(`could not run — ${branch} does not resolve in ${team.root}`); return; }
+      if (deps.hostHold && deps.hostHold.active()) { tell('not run — a restart is waiting; ask again after it'); return; }
+      const site = await this._stagingCheckSite(team, branch);
+      if (!site.ok) {
+        record('could-not-run', site.error);
+        tell(`could not run — ${defuseSenderLines(site.error)}`);
+        return;
+      }
+      held.sha = sha;
+      const suite = await this._runTicketSuite(team, { id: 'staging-check' }, site.dir, { merge: true, kind: 'staging-check' });
+      const outcome = suite.ran ? (suite.green ? 'green' : 'red') : 'could-not-run';
+      const summary = suite.ran ? `${suite.summary}${this._suiteWhere(suite)}` : String(suite.error || 'no reason given');
+      record(outcome, summary);
+      let kept = null;
+      if (outcome !== 'green' && suite.output) {
+        try {
+          kept = await this._writeTicketSuiteFailure(team, { id: 'staging-check', taskDir: `tasks/${teamStaging.stagingLeaf(branch)}`, worktree: { branch } }, suite, null);
+        } catch (e) {
+          kept = { ok: false, path: null, error: e && e.message ? e.message : String(e) };
+        }
+      }
+      tell([
+        `${outcome === 'could-not-run' ? 'could not run' : outcome} — ${defuseSenderLines(summary)}`,
+        ...(outcome === 'red' ? [`FAILING: ${defuseSenderLines(suite.failing || '(the runner reported no test names)')}`] : []),
+        ...(kept ? [kept.ok ? `Full output preserved at ${kept.path}` : `The failing output could not be preserved (${kept.error}).`] : []),
+        envDroppedLine(suite.envDropped),
+      ].filter(Boolean).join('\n'));
     },
 
     _handleTeamTestRoots(team, intent, reply) {
@@ -3457,6 +3587,28 @@ function createTicketMethods(deps, shared) {
         return true;
       } catch (e) {
         log.error('ticket', `runner box state of ${team.name} not written: ${e.message}`);
+        return false;
+      }
+    },
+
+    _stagingCheckPath(team) {
+      return path.join(teamsDir, team.name, STAGING_CHECK_FILE);
+    },
+
+    _readStagingCheck(team) {
+      try {
+        return teamStaging.checkRecord(JSON.parse(fs.readFileSync(this._stagingCheckPath(team), 'utf8')));
+      } catch { return null; }
+    },
+
+    _writeStagingCheck(team, rec) {
+      try {
+        const file = this._stagingCheckPath(team);
+        ensureDir(path.dirname(file));
+        atomicWriteFileSync(file, `${JSON.stringify(rec, null, 2)}\n`);
+        return true;
+      } catch (e) {
+        log.error('ticket', `staging check record of ${team.name} not written: ${e.message}`);
         return false;
       }
     },
@@ -7787,7 +7939,7 @@ function createTicketMethods(deps, shared) {
               CLODEX_TEST_LOCK_MERGE: opts && opts.merge ? '1' : '0',
               ...(files ? (opts.locked ? { CLODEX_TEST_LOCK: '1' } : { CLODEX_TEST_SLOW_ADVISORY: '1' }) : {}),
               CLODEX_SUITE_LEDGER: ledgerFile,
-              CLODEX_SUITE_KIND: opts && opts.merge ? 'post-merge' : 'verify',
+              CLODEX_SUITE_KIND: (opts && opts.kind) || (opts && opts.merge ? 'post-merge' : 'verify'),
               CLODEX_SUITE_TICKET: String(ticket.id),
               CLODEX_SUITE_TEAM: team.name,
               CLODEX_SUITE_RUN_ID: ledgerId,
@@ -8846,7 +8998,7 @@ function createTicketMethods(deps, shared) {
       if (!body) return { ok: false, path: null, error: 'the run produced no captured output to preserve' };
       // Millisecond resolution only discriminates; the existsSync loop below closes the name.
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const stem = path.join(dest.dir, `suite-failure-${ticket.id}-r${round}-${stamp}`);
+      const stem = path.join(dest.dir, `suite-failure-${ticket.id}${round == null ? '' : `-r${round}`}-${stamp}`);
       let file = `${stem}.txt`;
       for (let n = 2; n < 100 && fs.existsSync(file); n++) file = `${stem}-${n}.txt`;
       // `head` comes from the run's pre-run capture, not a re-read: a report-time read names a commit that landed mid-run as the measured one.

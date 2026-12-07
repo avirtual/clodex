@@ -892,6 +892,18 @@ test('team:activity reports a REWORK round as one ahead of the landed count, and
   } finally { d.cleanup(); }
 });
 
+test('team:activity names the last REVIEWED verdict, skipping a later unreviewed staging ACCEPT', () => {
+  const d = mkActivityDoor({
+    tickets: [
+      { id: 't7', state: 'done', role: 'hand', title: 'reviewed', reviewRound: 1, reviewedAt: NOW - 900, verdict: 'ACCEPT' },
+      { id: 't8', state: 'done', role: 'hand', title: 'unreviewed', staging: 'stage-1', unreviewed: true, reviewRound: 1, reviewedAt: NOW - 100, verdict: 'ACCEPT' },
+    ],
+  });
+  try {
+    assert.deepStrictEqual(d.activity().reviewer.last, { ticket: 't7', round: 1, verdict: 'ACCEPT', at: NOW - 900 });
+  } finally { d.cleanup(); }
+});
+
 test('team:activity reports a HELD verify as no reviewer round, and a round with no live seat as null', () => {
   const d = mkActivityDoor({
     tickets: [
