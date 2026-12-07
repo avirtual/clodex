@@ -590,7 +590,7 @@ test('t1407: the lead variant is IPC_PROMPT plus the thirteen team rows, first r
   assert.match(rows[6], /^ {2}\[agent:team box set\|init\|show\|clear\] {2}Keep your team's test-box Dockerfile/);
   assert.match(rows[7], /^ {2}\[agent:team bind <seat> <role>\] {2}Put an existing seat on your team's roster/);
   assert.match(rows[8], /^ {2}\[agent:team trunk <branch>\] {6}Set the branch accepted tickets merge into/);
-  assert.match(rows[9], /^ {2}\[agent:team staging <branch>\|off\|check\] {2}Name a staging branch \(an existing branch, never the trunk/);
+  assert.match(rows[9], /^ {2}\[agent:team staging <branch>\|off\|check\|promote\] {2}Name a staging branch \(an existing branch, never the trunk/);
   assert.match(rows[10], /^ {2}\[agent:team test-roots <dir> …\] {2}Set the directories where a hand's own test run finds the tests/);
   assert.match(rows[11], /^ {2}\[agent:team done code\|report\] {4}How tickets filed from now on close: code \(default\) = branch/);
   assert.match(rows[12],/^ {2}\[agent:team runner <peer>\|off\] {3}Name a peered node with the suite capability.*; gate:off\|shadow\|on also runs the loop's suites there, on letting them decide; fallback:home\|hold runs an undecided verify here or holds it; run:<minutes>\|off caps a run there \(1-36, default 21\); queue:<minutes>\|off sets how long runs there wait for a slot \(5-120\); exclusive:on\|off asks that its jobs run alone on a runner; arch:any\|arm64\|amd64 requires that box architecture; hand-env:\|verify-env:\|merge-env:KEY=VALUE adds env to that run kind only\. Bare/);
