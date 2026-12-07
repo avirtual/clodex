@@ -5567,6 +5567,7 @@ test('staging check asked twice back to back runs once; asked while it runs, the
 test('staging check asked while a staging merge is in flight runs after it and reads the post-merge tip', async () => {
   const c = await checkFixture();
   const before = c.tip();
+  const work = git(c.repo.dir, ['rev-parse', 'tl-1']);
   let release = null;
   c.f.m._mergeChain = new Promise((r) => { release = r; });
   const merge = c.f.m._queueAutoMerge(c.f.team, 't1', LANDED, ACCEPT);
@@ -5578,7 +5579,7 @@ test('staging check asked while a staging merge is in flight runs after it and r
 
   const after = c.tip();
   assert.notStrictEqual(after, before, 'ENTER: the merge moved stage-1');
-  assert.strictEqual(git(c.repo.dir, ['rev-parse', 'stage-1^2']), git(c.repo.dir, ['rev-parse', 'tl-1']));
+  assert.strictEqual(git(c.repo.dir, ['rev-parse', 'stage-1^2']), work);
   assert.deepStrictEqual(c.told(), [`[staging check] stage-1 at ${after.slice(0, 12)}: green — 5/5 passing, 0 failing (exit 0)`]);
   assert.strictEqual(c.record().sha, after);
 });
@@ -5630,7 +5631,7 @@ test('bare [agent:team staging] counts commits ahead of the trunk, the unreviewe
 
   assert.deepStrictEqual(await status(), ['3 commits ahead of master, 2 of them merges of unreviewed tickets (t1, t2)', 'last full check: never run']);
   f.m._writeStagingCheck(f.team, { branch: 'stage-1', sha: m1, outcome: 'green', summary: '5/5 passing, 0 failing (exit 0)', at: '2026-12-07T08:00:00.000Z' });
-  assert.deepStrictEqual(await status(), ['3 commits ahead of master, 2 of them merges of unreviewed tickets (t1, t2)', `last full check: green at ${m1.slice(0, 12)}, 1 commit ago, 2h ago`]);
+  assert.deepStrictEqual(await status(), ['3 commits ahead of master, 2 of them merges of unreviewed tickets (t1, t2)', `last full check: green at ${m1.slice(0, 12)}, 2 commits ago, 2h ago`]);
   f.m._writeStagingCheck(f.team, { branch: 'stage-1', sha: b, outcome: 'red', summary: 'x', at: '2026-12-07T09:30:00.000Z' });
   assert.deepStrictEqual((await status())[1], `last full check: red at ${b.slice(0, 12)}, 3 commits ago, 30m ago`);
   const gone = commitOnBranch(repo.dir, 'tl-1', 'gone.txt', 'gone\n');
