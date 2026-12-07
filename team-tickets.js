@@ -2025,7 +2025,7 @@ function createTicketMethods(deps, shared) {
       const shown = sha || '<the merge commit>';
       let site = team.root;
       if (t.staging && target) {
-        const targetPath = this._stagingTreeTarget(team, target);
+        const targetPath = await this._stagingTreeTarget(team, target);
         const s = await teamStaging.stagingSite({ gitWorktree, root: team.root, branch: target, targetPath }).catch(() => null);
         site = s && s.ok ? s.dir : targetPath;
       }
@@ -2232,7 +2232,7 @@ function createTicketMethods(deps, shared) {
         if (ticket.staging) {
           const sc = await this._stagingMergeDir(team, target).catch((e) => ({ ok: false, path: null, error: e.message }));
           if (!sc.ok) {
-            fail('on-master', `the checkout of the staging branch ${target} at ${sc.path || 'an unresolved path'} could not be prepared: ${sc.error}`,
+            fail('on-staging', `the checkout of the staging branch ${target} at ${sc.path || 'an unresolved path'} could not be prepared: ${sc.error}`,
               `nothing was merged; ${branch} still waits to land on ${target}`);
             return;
           }
@@ -2252,12 +2252,12 @@ function createTicketMethods(deps, shared) {
         }
         const cur = await gitWorktree.currentBranch(site).catch((e) => ({ ok: false, error: e.message }));
         if (!cur.ok) {
-          fail('on-master', `git could not say which branch ${site} is on: ${cur.error}`,
+          fail(ticket.staging ? 'on-staging' : 'on-master', `git could not say which branch ${site} is on: ${cur.error}`,
             'nothing was merged');
           return;
         }
         if (cur.branch !== target) {
-          fail('on-master', `${siteName} is on "${cur.branch}", not ${ticket.staging ? `the staging branch ${target} this ticket was filed for` : `the team's trunk ${target}`} — merging here would land ${branch} on the wrong branch`,
+          fail(ticket.staging ? 'on-staging' : 'on-master', `${siteName} is on "${cur.branch}", not ${ticket.staging ? `the staging branch ${target} this ticket was filed for` : `the team's trunk ${target}`} — merging here would land ${branch} on the wrong branch`,
             `nothing was merged; check out ${target} in ${site} and merge ${branch} by hand`);
           return;
         }
@@ -3230,7 +3230,7 @@ function createTicketMethods(deps, shared) {
           reply(`staging of ${team.name}: none set — [agent:team staging <branch>] sets it`);
           return;
         }
-        const targetPath = this._stagingTreeTarget(team, team.staging);
+        const targetPath = await this._stagingTreeTarget(team, team.staging);
         const s = await teamStaging.stagingSite({ gitWorktree, root: team.root, branch: team.staging, targetPath });
         const where = !s.ok ? `in none yet: ${s.error}`
           : s.where === 'root' ? `in the root checkout ${team.root}`
@@ -3243,7 +3243,7 @@ function createTicketMethods(deps, shared) {
       }
       const retire = async (old) => {
         if (!old || old === intent.branch) return '';
-        const targetPath = this._stagingTreeTarget(team, old);
+        const targetPath = await this._stagingTreeTarget(team, old);
         const held = new Set((Array.isArray(this._mergeHeld) ? this._mergeHeld : []).filter((h) => h.team === team.name).map((h) => h.ticketId));
         const busy = ticketsStore.load(team.root)
           .filter((t) => t.staging === old && (!t.team || t.team === team.name) && (held.has(t.id) || t.mergeWaiting))
@@ -6900,14 +6900,26 @@ function createTicketMethods(deps, shared) {
       return { targetPath };
     },
 
-    _stagingTreeTarget(team, branch, mint = false) {
+    async _stagingTreeTarget(team, branch, mint = false) {
       const leaf = teamStaging.stagingLeaf(branch);
-      if (!this._treesInRoot(team)) return gitWorktree.defaultWorktreePath(team.root, leaf);
-      return mint ? this._inRootTreeTarget(team, leaf).targetPath : path.join(team.root, '.clodex-wt', leaf);
+      if (this._treesInRoot(team)) return mint ? this._inRootTreeTarget(team, leaf).targetPath : path.join(team.root, '.clodex-wt', leaf);
+      let realRoot = team.root;
+      try { realRoot = fs.realpathSync(team.root); } catch {}
+      const resolved = gitWorktree.defaultWorktreePath(realRoot, leaf);
+      const legacy = gitWorktree.defaultWorktreePath(team.root, leaf);
+      if (legacy === resolved) return resolved;
+      const list = await gitWorktree.listWorktrees(team.root).catch(() => null);
+      let legacyReal = legacy;
+      try { legacyReal = fs.realpathSync(legacy); } catch {}
+      const held = list && list.ok && list.worktrees.some((w) => {
+        if (!w.path || w.prunable || w.branch !== branch) return false;
+        try { return fs.realpathSync(w.path) === legacyReal; } catch { return path.resolve(w.path) === legacyReal; }
+      });
+      return held ? legacy : resolved;
     },
 
     async _stagingMergeDir(team, branch) {
-      const r = await teamStaging.stagingCheckout({ gitWorktree, root: team.root, branch, targetPath: this._stagingTreeTarget(team, branch, true) });
+      const r = await teamStaging.stagingCheckout({ gitWorktree, root: team.root, branch, targetPath: await this._stagingTreeTarget(team, branch, true) });
       if (r.ok && r.dir !== team.root && fs.existsSync(path.join(team.root, 'package.json'))) {
         const e = this._linkWorktreeNodeModules(team.root, r.dir);
         if (e) log.warn('worktree', `staging checkout ${r.dir}: ${e}`);

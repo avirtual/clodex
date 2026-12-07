@@ -71,8 +71,10 @@ test('setTeamStaging writes, clears on blank and off, refuses an invalid name; l
   assert.deepStrictEqual(fragment(tm.loadManifest('head')), { trunk: null, staging: undefined, hasStaging: false });
 });
 
-function mkFixture({ trunk = 'master', staging } = {}) {
-  const root = mkRepo();
+function mkFixture({ trunk = 'master', staging, link = false } = {}) {
+  const realRoot = mkRepo();
+  const root = link ? path.join(mkTmpRoot('clodex-staging-link-'), 'work') : realRoot;
+  if (link) fs.symlinkSync(realRoot, root);
   const home = mkTmpRoot('clodex-staging-home-');
   const tstore = ticketsMod.createTicketsStore({ clodexHome: home });
   const teamsDir = path.join(home, 'teams');
@@ -170,7 +172,7 @@ function mkFixture({ trunk = 'master', staging } = {}) {
     await Promise.all(pending.splice(0));
     return injected.splice(0);
   };
-  return { m, team, root, tstore, one, add, teamVerb, injected, minted, delivered, lead };
+  return { m, team, root, realRoot, tstore, one, add, teamVerb, injected, minted, delivered, lead };
 }
 
 const until = async (cond) => { for (let i = 0; i < 1e6 && !cond(); i++) await new Promise((r) => setImmediate(r)); };
@@ -254,6 +256,60 @@ test('[agent:team staging] names where staging merges happen; off and a change r
   g(f.root, 'checkout', '-q', 'stage-2');
   assert.deepStrictEqual(await f.teamVerb('[agent:team staging]'), [`[agent:team] staging of team is "stage-2" — [agent:task add <role> staging] cuts a ticket from it and merges it back there; staging merges happen in the root checkout ${f.root}${none}`]);
   assert.deepStrictEqual(await f.m._stagingMergeDir(f.team, 'stage-2'), { ok: true, where: 'root', dir: f.root, created: false });
+});
+
+test('a symlinked root in a read-only parent gets its staging checkout beside the real repo, not beside the link', async () => {
+  const f = mkFixture({ staging: 'stage-1', link: true });
+  const linkParent = path.dirname(f.root);
+  const tree = path.join(path.dirname(f.realRoot), 'repo-staging-stage-1');
+  fs.chmodSync(linkParent, 0o555);
+  try {
+    assert.notStrictEqual(f.root, f.realRoot, 'ENTER: the team root is the link, not the repo');
+    assert.strictEqual(await f.m._stagingTreeTarget(f.team, 'stage-1'), tree);
+    assert.deepStrictEqual(await f.m._stagingMergeDir(f.team, 'stage-1'), { ok: true, where: 'worktree', dir: tree, created: true });
+    assert.strictEqual(g(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'stage-1');
+    assert.deepStrictEqual(fs.readdirSync(linkParent), ['work'], 'nothing was created beside the link');
+    assert.deepStrictEqual(await f.teamVerb('[agent:team staging off]'), [`[agent:team] staging of team cleared; removed the loop's checkout of stage-1 at ${tree}`]);
+    assert.strictEqual(fs.existsSync(tree), false);
+  } finally {
+    fs.chmodSync(linkParent, 0o755);
+  }
+});
+
+test('a symlinked root reuses a worktree of the staging branch already at the link-derived path, and staging off retires it', async () => {
+  const f = mkFixture({ staging: 'stage-1', link: true });
+  const legacy = path.join(path.dirname(f.root), 'work-staging-stage-1');
+  g(f.realRoot, 'worktree', 'add', '-q', legacy, 'stage-1');
+  const count = () => g(f.realRoot, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length;
+  assert.strictEqual(count(), 2, 'ENTER: the root and the hand-made checkout');
+  assert.strictEqual(await f.m._stagingTreeTarget(f.team, 'stage-1'), legacy);
+  assert.deepStrictEqual(await f.m._stagingMergeDir(f.team, 'stage-1'), { ok: true, where: 'worktree', dir: legacy, created: false });
+  assert.strictEqual(count(), 2, 'no second worktree was added');
+  assert.strictEqual(fs.existsSync(path.join(path.dirname(f.realRoot), 'repo-staging-stage-1')), false);
+  const [status] = await f.teamVerb('[agent:team staging]');
+  assert.match(status, new RegExp(`staging merges happen in the loop's checkout ${legacy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`));
+  assert.deepStrictEqual(await f.teamVerb('[agent:team staging off]'), [`[agent:team] staging of team cleared; removed the loop's checkout of stage-1 at ${legacy}`]);
+  assert.strictEqual(fs.existsSync(legacy), false);
+  assert.strictEqual(count(), 1);
+});
+
+test('a symlinked root ignores a worktree of another branch at the link-derived path and uses the resolved target', async () => {
+  const f = mkFixture({ staging: 'stage-1', link: true });
+  const legacy = path.join(path.dirname(f.root), 'work-staging-stage-1');
+  const tree = path.join(path.dirname(f.realRoot), 'repo-staging-stage-1');
+  g(f.realRoot, 'branch', 'other');
+  g(f.realRoot, 'worktree', 'add', '-q', legacy, 'other');
+  assert.strictEqual(await f.m._stagingTreeTarget(f.team, 'stage-1'), tree);
+  assert.deepStrictEqual(await f.m._stagingMergeDir(f.team, 'stage-1'), { ok: true, where: 'worktree', dir: tree, created: true });
+  assert.strictEqual(g(legacy, 'rev-parse', '--abbrev-ref', 'HEAD'), 'other', 'the foreign worktree was left alone');
+});
+
+test('a non-symlinked root keeps its staging target byte for byte', async () => {
+  const f = mkFixture({ staging: 'stage-1' });
+  assert.strictEqual(fs.realpathSync(f.root), f.root, 'ENTER: the root is not behind a link');
+  const want = `${path.dirname(f.root)}/repo-staging-stage-1`;
+  assert.strictEqual(await f.m._stagingTreeTarget(f.team, 'stage-1'), want);
+  assert.strictEqual(await f.m._stagingTreeTarget(f.team, 'feat/x'), `${path.dirname(f.root)}/repo-staging-feat-x`);
 });
 
 test('task add staging is refused without a staging branch and on a done: report team', () => {
