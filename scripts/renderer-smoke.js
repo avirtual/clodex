@@ -246,6 +246,10 @@ const STUBS = {
   'envScopes:get': () => ({}),
   'wirescope:status': () => ({}),
   'wirescope:pruneInfo': () => ({}),
+  'wirescope:autoClearStatus': () => ({
+    enabled: true, clearAge: '30d', skipped: null,
+    lastSuccessAt: null, lastAttemptAt: null, age: null, filesDeleted: null, bytesReclaimed: null, error: null,
+  }),
   'remote:status': () => ({}),
   'help:index': () => ({ ok: true, sections: [] }),
   'help:page': () => ({}),
