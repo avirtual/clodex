@@ -32,7 +32,7 @@ const CONTROLS = [
   'prefs-context-hints', 'prefs-context-hints-why',
   'prefs-semantic-hints', 'prefs-semantic-hints-why',
   'prefs-selection-hints', 'prefs-terminal-reports', 'prefs-terminal-remote',
-  'ws-logs-block', 'ws-logs-size', 'ws-logs-age', 'ws-logs-clear-btn',
+  'ws-logs-block', 'ws-logs-size', 'ws-logs-age', 'ws-logs-clear-btn', 'prefs-ws-auto-clear', 'ws-auto-clear-status',
   'prefs-remote-enabled', 'remote-dot', 'remote-status-text',
   'prefs-remote-base-path', 'prefs-remote-base-path-state', 'prefs-remote-base-path-applies',
   'prefs-remote-token', 'prefs-remote-token-save', 'prefs-remote-token-clear',
