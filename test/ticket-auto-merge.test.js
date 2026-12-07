@@ -5461,3 +5461,205 @@ test('t2631: a commit landing after the diff but before the own-scope run starte
   assert.deepStrictEqual([s.f.esc(), s.f.one().rounds[0].headSha], [[], late]);
   assert.strictEqual(git(s.repo.dir, ['rev-parse', 'stage-1^2']), late);
 });
+
+const CHECK_NOW = Date.parse('2026-12-07T10:00:00.000Z');
+
+async function checkFixture({ suite = 'green', rootSuite = 'green', premint = true, onSpawn = null } = {}) {
+  const repo = mkRepo();
+  git(repo.dir, ['branch', 'stage-1']);
+  git(repo.dir, ['branch', 'tl-2']);
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  commitOnBranch(repo.dir, 'tl-2', 'trunk.txt', 'trunk work\n');
+  const spawned = [];
+  const reverts = [];
+  const cp = require('node:child_process');
+  const childProcess = {
+    ...cp,
+    spawn: (...a) => {
+      if (String((a[1] || [])[0]).endsWith('run-tests.js')) {
+        spawned.push({ runner: a[1][0], cwd: a[2].cwd, kind: a[2].env.CLODEX_SUITE_KIND, merge: a[2].env.CLODEX_TEST_LOCK_MERGE, lockDir: a[2].env.CLODEX_TEST_LOCK_DIR });
+        if (onSpawn) onSpawn();
+      }
+      return cp.spawn(...a);
+    },
+  };
+  const realGit = require('../git-worktree');
+  const teamsDir = mkTmpRoot('clodex-check-teams-');
+  const f = mkMerge({
+    repo, suite: rootSuite, ticketOver: { staging: 'stage-1', unreviewed: true },
+    gitOver: { revertCommit: (dir, sha) => { reverts.push(sha); return realGit.revertCommit(dir, sha); } },
+    extraDeps: { teamsDir, childProcess },
+  });
+  f.team.trunk = 'master';
+  f.team.staging = 'stage-1';
+  f.team.worktrees = 'in-root';
+  f.m._stagingCheckNow = () => CHECK_NOW;
+  const tree = pathReal.join(repo.dir, '.clodex-wt', 'staging-stage-1');
+  if (premint) {
+    assert.strictEqual((await f.m._stagingMergeDir(f.team, 'stage-1')).dir, tree);
+    fsReal.mkdirSync(pathReal.join(tree, 'scripts'), { recursive: true });
+    fsReal.writeFileSync(pathReal.join(tree, 'scripts', 'run-tests.js'), SUITE_STUBS[suite]);
+  }
+  const ask = async () => { const out = []; await f.m._handleTeamStaging(f.team, { branch: 'check' }, (t) => out.push(t)); return out; };
+  const told = () => f.gated.filter((x) => x.sender === 'ticket-loop' && x.body.startsWith('[staging check]')).map((x) => x.body);
+  const recordFile = pathReal.join(teamsDir, 'team', 'staging-check.json');
+  const record = () => JSON.parse(fsReal.readFileSync(recordFile, 'utf8'));
+  const tip = () => git(repo.dir, ['rev-parse', 'stage-1']);
+  return { repo, f, tree, spawned, reverts, ask, told, record, recordFile, tip, teamsDir };
+}
+
+test('staging check on a green tip: queued reply, one ticket-loop message, the stored record, one suite in the staging checkout, the tip unchanged', async () => {
+  const c = await checkFixture();
+  const tip = c.tip();
+  assert.ok(c.tree.endsWith(pathReal.join('.clodex-wt', 'staging-stage-1')));
+
+  assert.deepStrictEqual(await c.ask(), [`staging check of stage-1 at ${tip.slice(0, 12)} queued`]);
+  await c.f.m._mergeChain;
+
+  assert.deepStrictEqual(c.told(), [`[staging check] stage-1 at ${tip.slice(0, 12)}: green — 5/5 passing, 0 failing (exit 0)`]);
+  assert.deepStrictEqual(c.record(), { branch: 'stage-1', sha: tip, outcome: 'green', summary: '5/5 passing, 0 failing (exit 0)', at: '2026-12-07T10:00:00.000Z' });
+  assert.deepStrictEqual(c.spawned, [{ runner: pathReal.join(c.tree, 'scripts', 'run-tests.js'), cwd: c.tree, kind: 'staging-check', merge: '1', lockDir: pathReal.join(c.repo.dir, '.test-digest.lock') }]);
+  assert.strictEqual(c.tip(), tip, 'the check moved nothing');
+  assert.deepStrictEqual([c.f.m.inFlightMerges(), c.f.esc()], [[], []]);
+});
+
+test('staging check on a red tip: failing lines and the preserved output in the message, record red, nothing reverted — while a red trunk post-merge in the same fixture does revert', async () => {
+  const c = await checkFixture({ suite: 'red', rootSuite: 'red' });
+  const tip = c.tip();
+  assert.deepStrictEqual(await c.ask(), [`staging check of stage-1 at ${tip.slice(0, 12)} queued`]);
+  await c.f.m._mergeChain;
+
+  const told = c.told();
+  assert.strictEqual(told.length, 1);
+  const kept = /\nFull output preserved at (.+)$/.exec(told[0]);
+  assert.ok(kept, told[0]);
+  const store = pathReal.join(require('../clodex-paths').projectDirFor(c.f.home, c.repo.dir), 'tasks', 'staging-stage-1');
+  assert.strictEqual(pathReal.dirname(kept[1]), store);
+  assert.match(pathReal.basename(kept[1]), /^suite-failure-staging-check-\d{4}-.*\.txt$/);
+  assert.deepStrictEqual(told[0], [
+    `[staging check] stage-1 at ${tip.slice(0, 12)}: red — 3/5 passing, 2 failing (exit 1)`,
+    'FAILING: the merge broke this; and this one too',
+    `Full output preserved at ${kept[1]}`,
+  ].join('\n'));
+  assert.match(fsReal.readFileSync(kept[1], 'utf8'), /✖ the merge broke this/);
+  assert.deepStrictEqual(c.record(), { branch: 'stage-1', sha: tip, outcome: 'red', summary: '3/5 passing, 2 failing (exit 1)', at: '2026-12-07T10:00:00.000Z' });
+  assert.deepStrictEqual([c.tip(), c.reverts], [tip, []]);
+
+  addMergeTicket(c.f, c.repo, 't2', 'tl-2', { unreviewed: undefined });
+  await c.f.m._autoMergeTicket(c.f.team, 't2', LANDED, ACCEPT);
+  assert.strictEqual(c.reverts.length, 1, 'the trunk ticket\'s red post-merge suite reverted its merge');
+});
+
+test('staging check asked twice back to back runs once; asked while it runs, the reply names the sha it reads', async () => {
+  let during = null;
+  const c = await checkFixture({ onSpawn: () => { during = c.ask(); } });
+  const tip = c.tip();
+  const [a, b] = await Promise.all([c.ask(), c.ask()]);
+  assert.deepStrictEqual([a, b], [
+    [`staging check of stage-1 at ${tip.slice(0, 12)} queued`],
+    [`staging check of stage-1 already waiting — it reads the tip when it starts (now ${tip.slice(0, 12)}); not queued again`],
+  ]);
+  await c.f.m._mergeChain;
+  assert.deepStrictEqual(await during, [`staging check of stage-1 already running at ${tip.slice(0, 12)} — not queued again`]);
+  assert.deepStrictEqual([c.spawned.length, c.told().length], [1, 1]);
+});
+
+test('staging check asked while a staging merge is in flight runs after it and reads the post-merge tip', async () => {
+  const c = await checkFixture();
+  const before = c.tip();
+  let release = null;
+  c.f.m._mergeChain = new Promise((r) => { release = r; });
+  const merge = c.f.m._queueAutoMerge(c.f.team, 't1', LANDED, ACCEPT);
+  assert.deepStrictEqual(await c.ask(), [`staging check of stage-1 at ${before.slice(0, 12)} queued`]);
+  assert.deepStrictEqual(c.f.m.inFlightMerges(), ['ticket t1 auto-merge and its post-merge suite (team team)', 'staging check of stage-1 queued behind it (team team)']);
+  release();
+  await merge;
+  await c.f.m._mergeChain;
+
+  const after = c.tip();
+  assert.notStrictEqual(after, before, 'ENTER: the merge moved stage-1');
+  assert.strictEqual(git(c.repo.dir, ['rev-parse', 'stage-1^2']), git(c.repo.dir, ['rev-parse', 'tl-1']));
+  assert.deepStrictEqual(c.told(), [`[staging check] stage-1 at ${after.slice(0, 12)}: green — 5/5 passing, 0 failing (exit 0)`]);
+  assert.strictEqual(c.record().sha, after);
+});
+
+test('staging check refusals: no staging branch, a checkout git will not make, a dirty staging checkout', async () => {
+  const none = await checkFixture();
+  delete none.f.team.staging;
+  assert.deepStrictEqual(await none.ask(), ['error: staging of team: none set — [agent:team staging <branch>] sets the branch a check runs on']);
+
+  const foreign = await checkFixture({ premint: false });
+  const fw = pathReal.join(mkTmpRoot('clodex-check-foreign-'), 'fw');
+  git(foreign.repo.dir, ['worktree', 'add', '-q', fw, 'stage-1']);
+  let refusal = null;
+  try { execFileSync('git', ['-C', foreign.repo.dir, 'worktree', 'add', foreign.tree, 'stage-1'], { encoding: 'utf8', stdio: 'pipe' }); } catch (e) { refusal = String(e.stderr).trim(); }
+  assert.ok(refusal, 'ENTER: git refuses a second checkout of stage-1');
+  assert.deepStrictEqual(await foreign.ask(), [`error: the checkout of the staging branch stage-1 at ${foreign.tree} could not be prepared: ${refusal}`]);
+
+  const dirty = await checkFixture();
+  fsReal.writeFileSync(pathReal.join(dirty.tree, 'scratch.txt'), 'x\n');
+  assert.deepStrictEqual(await dirty.ask(), [`error: the staging checkout ${dirty.tree} has uncommitted changes, so a suite there would not measure stage-1`]);
+
+  for (const c of [none, foreign, dirty]) {
+    await c.f.m._mergeChain;
+    assert.deepStrictEqual([c.spawned, c.told(), fsReal.existsSync(c.recordFile)], [[], [], false]);
+  }
+});
+
+test('bare [agent:team staging] counts commits ahead of the trunk, the unreviewed merges among them, and the last check', async () => {
+  const c = await checkFixture({ premint: false });
+  const { repo, f } = c;
+  const a = git(repo.dir, ['rev-parse', 'tl-1']);
+  const b = git(repo.dir, ['rev-parse', 'tl-2']);
+  git(repo.dir, ['merge', '-q', '--ff-only', 'tl-2']);
+  git(repo.dir, ['checkout', '-q', 'stage-1']);
+  git(repo.dir, ['merge', '-q', '--no-ff', '-m', 'Merge t1', 'tl-1']);
+  const m1 = git(repo.dir, ['rev-parse', 'HEAD']);
+  git(repo.dir, ['merge', '-q', '--no-ff', '-m', 'Merge t2', 'tl-2']);
+  git(repo.dir, ['checkout', '-q', 'master']);
+  const row = (id, over) => ({ id, state: 'done', staging: 'stage-1', unreviewed: true, rounds: [{ round: 1, headSha: a }], ...over });
+  f.tstore.save(repo.dir, [
+    row('t1'),
+    row('t2', { rounds: [{ round: 1, headSha: b }] }),
+    row('t3', { staging: 'stage-2' }),
+    row('t4', { unreviewed: undefined }),
+    row('t5', { rounds: [{ round: 1, headSha: git(repo.dir, ['rev-parse', 'master~1']) }] }),
+    row('t6', { team: 'other' }),
+  ]);
+  const status = async (m = f.m) => { const out = []; await m._handleTeamStaging(f.team, { branch: null }, (t) => out.push(t)); return out[0].split('\n').slice(1); };
+
+  assert.deepStrictEqual(await status(), ['3 commits ahead of master, 2 of them merges of unreviewed tickets (t1, t2)', 'last full check: never run']);
+  f.m._writeStagingCheck(f.team, { branch: 'stage-1', sha: m1, outcome: 'green', summary: '5/5 passing, 0 failing (exit 0)', at: '2026-12-07T08:00:00.000Z' });
+  assert.deepStrictEqual(await status(), ['3 commits ahead of master, 2 of them merges of unreviewed tickets (t1, t2)', `last full check: green at ${m1.slice(0, 12)}, 1 commit ago, 2h ago`]);
+  f.m._writeStagingCheck(f.team, { branch: 'stage-1', sha: b, outcome: 'red', summary: 'x', at: '2026-12-07T09:30:00.000Z' });
+  assert.deepStrictEqual((await status())[1], `last full check: red at ${b.slice(0, 12)}, 3 commits ago, 30m ago`);
+  const gone = commitOnBranch(repo.dir, 'tl-1', 'gone.txt', 'gone\n');
+  f.m._writeStagingCheck(f.team, { branch: 'stage-1', sha: gone, outcome: 'green', summary: 'x', at: '2026-12-07T09:59:00.000Z' });
+  assert.deepStrictEqual((await status())[1], `last full check: green at ${gone.slice(0, 12)}, on a commit no longer in the branch, 1m ago`);
+});
+
+test('the staging check record written by one manager is read by a fresh one', async () => {
+  const c = await checkFixture();
+  const tip = c.tip();
+  await c.ask();
+  await c.f.m._mergeChain;
+  const SessionManager = createSessionManager(c.f.deps);
+  const fresh = new SessionManager();
+  fresh._stagingCheckNow = () => CHECK_NOW + 3 * 3600_000;
+  assert.deepStrictEqual(fresh._readStagingCheck(c.f.team), { branch: 'stage-1', sha: tip, outcome: 'green', summary: '5/5 passing, 0 failing (exit 0)', at: '2026-12-07T10:00:00.000Z' });
+  const out = [];
+  await fresh._handleTeamStaging(c.f.team, { branch: null }, (t) => out.push(t));
+  assert.strictEqual(out[0].split('\n').pop(), `last full check: green at ${tip.slice(0, 12)}, the current tip, 3h ago`);
+});
+
+test('an unreviewed staging merge says so in its commit message; a reviewed trunk merge in the same fixture keeps rounds and verdict', async () => {
+  const c = await checkFixture();
+  addMergeTicket(c.f, c.repo, 't2', 'tl-2', { unreviewed: undefined });
+  await c.f.m._autoMergeTicket(c.f.team, 't1', LANDED, ACCEPT);
+  await c.f.m._autoMergeTicket(c.f.team, 't2', LANDED, ACCEPT);
+  assert.deepStrictEqual(c.f.esc(), []);
+  assert.strictEqual(git(c.repo.dir, ['log', '-1', '--format=%B', 'stage-1']),
+    'Merge t1: make the widget reentrant — tasks/merge-fixture\n\nBranch: tl-1\nUnreviewed staging merge: own-scope tests only.');
+  assert.strictEqual(git(c.repo.dir, ['log', '-1', '--format=%B', 'master']),
+    'Merge t2: make the widget reentrant — tasks/merge-fixture\n\nBranch: tl-2\nReview rounds: 1\nVerdict: ACCEPT (auto-merged by the ticket loop)');
+});
