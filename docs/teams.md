@@ -517,9 +517,16 @@ while an open ticket is stamped for it. `[agent:task add <role> staging]` (a
 position-free modifier like `park`; refused with no staging branch set or on a
 `done: report` team) stamps the ticket with the branch name at filing: its
 worktree is cut from the staging tip and it merges back there, so a later
-change of the team setting does not move it. The root checkout must be on the
-staging branch when such a ticket merges, as the merge gate refuses any other
-branch. `task list` marks the row `[staging]`. In this release a staging ticket
+change of the team setting does not move it. Such a ticket merges in the root
+when the root has the staging branch checked out, and otherwise in a worktree of
+that branch the loop creates at the first staging merge and reuses after (named
+`staging-<branch>`, beside the ticket worktrees), so the root stays on the trunk
+and trunk tickets keep merging there. The merge, its clean-tree and branch
+checks, the post-merge suite and a revert all run in that checkout; a branch
+checked out elsewhere escalates at `on-master` with git's refusal. Bare
+`[agent:team staging]` names that checkout; `off` or a change of branch removes
+it when clean and at the branch tip, and otherwise keeps it and names its
+path. `task list` marks the row `[staging]`. In this release a staging ticket
 still takes the full path: verify suite, cold review, merge and post-merge
 suite.
 
