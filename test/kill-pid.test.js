@@ -3,10 +3,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { killPid, killGroup } = require('./lib/kill-pid');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const BAD = [
   ['empty string', ''],
@@ -60,8 +60,7 @@ test('killGroup signals a detached sleeper group once, negated', async (t) => {
 });
 
 test('t2640: a marker read between creation and content signals group 0 by the old line and throws by the helper', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kill-pid-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = mkTmpRoot('kill-pid-');
   const marker = path.join(dir, 'running');
   fs.writeFileSync(marker, '');
   assert.ok(fs.existsSync(marker), 'ENTER: the old wait loop exits on existence alone');
