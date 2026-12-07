@@ -357,3 +357,157 @@ test('the ✎ button edits the body in place by FILENAME', async () => {
     assert.equal(findByClass(root, 'mv-unit-body')[0].textContent, 'a better body');
   });
 });
+
+test('unitMatches: every word must hit some field, case-insensitively', () => {
+  const { unitMatches } = viewer;
+  const u = { key: 'mem-9-keykey', id: 'mem-9-idid', scope: 'project', source: 'clodex-hand', body: 'Run the Suite before done' };
+  const rows = [
+    ['body hit', u, 'suite', true],
+    ['case-insensitive hit', u, 'SUITE', true],
+    ['two words in different fields', u, 'suite project', true],
+    ['two words, one absent', u, 'suite banana', false],
+    ['scope-only hit', u, 'proj', true],
+    ['key-only hit', u, 'keykey', true],
+    ['id-only hit', u, 'idid', true],
+    ['source-only hit', u, 'hand', true],
+    ['empty query', u, '', true],
+    ['whitespace-only query', u, '   \t ', true],
+    ['missing body and scope', { key: 'k1' }, 'k1', true],
+    ['missing body and scope, miss', { key: 'k1' }, 'zzz', false],
+  ];
+  for (const [name, unitRow, q, want] of rows) {
+    assert.equal(unitMatches(unitRow, q), want, name);
+  }
+});
+
+function typeQuery(root, q) {
+  const box = findByClass(root, 'mv-search')[0];
+  box.value = q;
+  for (const fn of box.listeners.input || []) fn();
+}
+
+const bodies = (root) => findByClass(root, 'mv-unit-body').map((b) => b.textContent);
+const searchCount = (root) => findByClass(root, 'mv-search-count')[0].textContent;
+const emptyText = (root) => findByClass(root, 'mv-empty').map((e) => e.textContent);
+
+const threeUnits = () => [
+  unit({ key: 'a', id: 'a', body: 'alpha apples' }),
+  unit({ key: 'b', id: 'b', body: 'beta bananas' }),
+  unit({ key: 'c', id: 'c', body: 'gamma grapes' }),
+];
+
+test('the search box filters the rendered list and counts N of M', async () => {
+  await withDom(threeUnits(), true, async ({ root }) => {
+    assert.equal(searchCount(root), '');
+    typeQuery(root, 'BANANAS');
+    assert.deepEqual(bodies(root), ['beta bananas']);
+    assert.equal(searchCount(root), '1 of 3');
+    typeQuery(root, '');
+    assert.deepEqual(bodies(root), ['alpha apples', 'beta bananas', 'gamma grapes']);
+    assert.equal(searchCount(root), '');
+  });
+});
+
+test('a query that matches nothing says so and draws no cards', async () => {
+  await withDom(threeUnits(), true, async ({ root }) => {
+    typeQuery(root, 'zzz');
+    assert.deepEqual(bodies(root), []);
+    assert.deepEqual(emptyText(root), ['No memories match "zzz".']);
+    assert.equal(searchCount(root), '0 of 3');
+  });
+});
+
+test('Escape in the search box clears the query and restores the list', async () => {
+  await withDom(threeUnits(), true, async ({ root }) => {
+    typeQuery(root, 'gamma');
+    assert.deepEqual(bodies(root), ['gamma grapes']);
+    const box = findByClass(root, 'mv-search')[0];
+    for (const fn of box.listeners.keydown) fn({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+    assert.equal(box.value, '');
+    assert.deepEqual(bodies(root), ['alpha apples', 'beta bananas', 'gamma grapes']);
+  });
+});
+
+test('the query is kept when another agent is selected', async () => {
+  const byAgent = {
+    one: [unit({ key: 'a', body: 'one deploy notes' }), unit({ key: 'b', body: 'one lunch' })],
+    two: [unit({ key: 'c', body: 'two deploy steps' }), unit({ key: 'd', body: 'two misc' }), unit({ key: 'e', body: 'two deploy rollback' })],
+  };
+  const made = makeRhost([]);
+  made.rhost.invoke = (method, ...args) => {
+    if (method === 'agents') return Promise.resolve({ ok: true, agents: ['one', 'two'].map((agent) => ({ agent, count: byAgent[agent].length, pinned: 0, live: false })) });
+    if (method === 'units') return Promise.resolve({ ok: true, agent: args[0], units: byAgent[args[0]] });
+    return Promise.resolve({ ok: false, error: 'no such method' });
+  };
+  const { root, restore } = fakeDom();
+  const teardown = viewer.activate(made.rhost);
+  try {
+    made.rhost._overlay.mount(root);
+    await made.rhost._overlay.onOpen();
+    await settle();
+    typeQuery(root, 'deploy');
+    assert.deepEqual(bodies(root), ['one deploy notes']);
+    assert.equal(searchCount(root), '1 of 2');
+    findByClass(root, 'mv-agent-row')[1].click();
+    await settle();
+    assert.equal(findByClass(root, 'mv-search')[0].value, 'deploy');
+    assert.deepEqual(bodies(root), ['two deploy steps', 'two deploy rollback']);
+    assert.equal(searchCount(root), '2 of 3');
+  } finally {
+    teardown();
+    restore();
+  }
+});
+
+test('deleting the last match under a filter shows the no-match line and recounts', async () => {
+  await withDom(threeUnits(), true, async ({ root }) => {
+    typeQuery(root, 'apples');
+    assert.deepEqual(bodies(root), ['alpha apples']);
+    await acceptDelete(findByClass(root, 'mv-delete')[0]);
+    assert.deepEqual(bodies(root), []);
+    assert.equal(searchCount(root), '0 of 2');
+    assert.deepEqual(emptyText(root), ['No memories match "apples".']);
+  });
+});
+
+test('an edit that no longer matches leaves the list once its editor closes', async () => {
+  await withDom(deployUnits(), true, async ({ root, rhost, invokes }) => {
+    stubWrites(rhost, invokes);
+    typeQuery(root, 'deploy');
+    assert.equal(searchCount(root), '3 of 3');
+    findByClass(root, 'mv-edit-btn')[1].click();
+    const ta = findByClass(root, 'mv-edit-text')[0];
+    ta.value = 'kiwi';
+    assert.equal(findByClass(root, 'mv-unit').length, 3, 'an open editor keeps its card');
+    findByClass(root, 'mv-edit-save')[0].click();
+    await settle();
+    assert.deepEqual(bodies(root), ['deploy alpha', 'deploy gamma']);
+    assert.equal(searchCount(root), '2 of 3');
+  });
+});
+
+const deployUnits = () => ['alpha', 'beta', 'gamma'].map((w) =>
+  unit({ key: `k-${w}`, id: `k-${w}`, scope: 'project', source: 'ops', body: `deploy ${w}` }));
+
+test('typing a query keeps an open editor and its unsaved text, even when its unit stops matching', async () => {
+  await withDom(deployUnits(), true, async ({ root, rhost, invokes }) => {
+    stubWrites(rhost, invokes);
+    findByClass(root, 'mv-edit-btn')[1].click();
+    const ta = findByClass(root, 'mv-edit-text')[0];
+    ta.value = 'half-typed';
+    typeQuery(root, 'gamma');
+    const editors = findByClass(root, 'mv-edit');
+    assert.equal(editors.length, 1, 'the open editor survives the filter');
+    assert.equal(findByClass(root, 'mv-edit-text')[0], ta);
+    assert.equal(ta.value, 'half-typed');
+    assert.deepEqual(bodies(root), ['deploy gamma']);
+    assert.equal(findByClass(root, 'mv-unit').length, 2);
+    assert.equal(searchCount(root), '1 of 3');
+    findByClass(root, 'mv-edit-save')[0].click();
+    await settle();
+    assert.equal(findByClass(root, 'mv-edit').length, 0);
+    assert.equal(findByClass(root, 'mv-unit').length, 1, 'the saved, non-matching card leaves');
+    assert.deepEqual(bodies(root), ['deploy gamma']);
+    assert.equal(searchCount(root), '1 of 3');
+  });
+});

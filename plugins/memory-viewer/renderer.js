@@ -79,8 +79,16 @@ function deleteErrorText(res) {
   return `Could not delete: ${raw}`;
 }
 
+function unitMatches(u, query) {
+  const words = String(query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const fields = [u.body, u.scope, u.key, u.id, u.source].map((v) => String(v ?? '').toLowerCase());
+  return words.every((w) => fields.some((f) => f.includes(w)));
+}
+
 module.exports.confirmText = confirmText;
 module.exports.deleteErrorText = deleteErrorText;
+module.exports.unitMatches = unitMatches;
 
 module.exports.activate = (rhost) => {
   let torn = false;
@@ -142,9 +150,18 @@ module.exports.activate = (rhost) => {
     const agentsPane = el('div', 'mv-agents');
     const mainPane = el('div', 'mv-main');
     const composeBar = el('div', 'mv-compose');
+    const searchBar = el('div', 'mv-searchbar');
+    const search = el('input', 'mv-search');
+    search.type = 'search';
+    search.placeholder = "Search this agent's memories";
+    search.setAttribute('aria-label', "Search this agent's memories");
+    const searchCount = el('span', 'mv-search-count', '');
+    searchBar.appendChild(search);
+    searchBar.appendChild(searchCount);
     const unitsPane = el('div', 'mv-units');
     body.appendChild(agentsPane);
     mainPane.appendChild(composeBar);
+    mainPane.appendChild(searchBar);
     mainPane.appendChild(unitsPane);
     body.appendChild(mainPane);
     modal.appendChild(topbar);
@@ -155,26 +172,80 @@ module.exports.activate = (rhost) => {
     let selectSeq = 0;
     let reloadSeq = 0;
     const counts = new Map();
+    let query = '';
+    let shownAgent = null;
+    let shownUnits = null;
+    let cardOf = new Map();
+    const openEditors = new Set();
 
     function countText(count, pinned) {
       return pinned > 0 ? `${count} · ${pinned} pinned` : String(count);
     }
 
-    function dropUnit(agent, u, card) {
+    function updateSearchCount() {
+      if (!query.trim() || !shownUnits) {
+        searchCount.textContent = '';
+        return;
+      }
+      const hits = shownUnits.filter((u) => unitMatches(u, query)).length;
+      searchCount.textContent = `${hits} of ${shownUnits.length}`;
+    }
+
+    function emptyLine(agent) {
+      return shownUnits && shownUnits.length
+        ? el('div', 'mv-empty', `No memories match "${query}".`)
+        : el('div', 'mv-empty', `No memories for ${agent}.`);
+    }
+
+    function paintUnits(agent) {
+      updateSearchCount();
+      unitsPane.innerHTML = '';
+      let any = false;
+      for (const u of shownUnits) {
+        if (!unitMatches(u, query) && !openEditors.has(u)) continue;
+        unitsPane.appendChild(cardOf.get(u));
+        any = true;
+      }
+      if (!any) unitsPane.appendChild(emptyLine(agent));
+    }
+
+    function repaintIfShown(u) {
+      if (shownUnits && shownUnits.includes(u)) paintUnits(shownAgent);
+    }
+
+    function setQuery(q) {
+      query = q;
+      if (shownUnits) paintUnits(shownAgent);
+      else updateSearchCount();
+    }
+
+    search.addEventListener('input', () => setQuery(String(search.value ?? '')));
+    search.addEventListener('search', () => setQuery(String(search.value ?? '')));
+    search.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !search.value) return;
+      e.preventDefault();
+      e.stopPropagation();
+      search.value = '';
+      setQuery('');
+    });
+
+    function dropUnit(agent, u) {
       const c = counts.get(agent);
       if (c) {
         c.count -= 1;
         if (u.operatorPinned) c.pinned -= 1;
         c.span.textContent = countText(c.count, c.pinned);
       }
-      if (card.parentNode !== unitsPane) return;
-      unitsPane.removeChild(card);
-      if (!unitsPane.children.length) {
-        unitsPane.appendChild(el('div', 'mv-empty', `No memories for ${agent}.`));
-      }
+      if (shownAgent !== agent || !shownUnits) return;
+      const i = shownUnits.indexOf(u);
+      if (i === -1) return;
+      shownUnits.splice(i, 1);
+      cardOf.delete(u);
+      openEditors.delete(u);
+      paintUnits(agent);
     }
 
-    async function deleteUnit(agent, u, btn, card) {
+    async function deleteUnit(agent, u, btn) {
       // Re-entrancy guard: a double-click would otherwise raise two dialogs and
       // fire a second forget that fails with `no unit`, reading as a broken
       // delete rather than a duplicate one.
@@ -199,7 +270,7 @@ module.exports.activate = (rhost) => {
           rhost.ui.showToast(deleteErrorText(res), { kind: 'error' });
           return;
         }
-        dropUnit(agent, u, card);
+        dropUnit(agent, u);
       } finally {
         if (alive() && btn.isConnected) btn.disabled = false;
       }
@@ -305,6 +376,8 @@ module.exports.activate = (rhost) => {
         if (editor.parentNode !== card) return;
         card.removeChild(editor);
         card.appendChild(bodyEl);
+        openEditors.delete(u);
+        repaintIfShown(u);
       };
       cancel.addEventListener('click', close);
       save.addEventListener('click', () => {
@@ -317,6 +390,7 @@ module.exports.activate = (rhost) => {
       for (const n of [text, actions]) editor.appendChild(n);
       card.removeChild(bodyEl);
       card.appendChild(editor);
+      openEditors.add(u);
     }
 
     async function saveEdit(agent, u, text, btn, done) {
@@ -343,11 +417,10 @@ module.exports.activate = (rhost) => {
     }
 
     function renderUnits(agent, units) {
-      unitsPane.innerHTML = '';
-      if (!units.length) {
-        unitsPane.appendChild(el('div', 'mv-empty', `No memories for ${agent}.`));
-        return;
-      }
+      shownAgent = agent;
+      shownUnits = units;
+      cardOf = new Map();
+      openEditors.clear();
       for (const u of units) {
         const card = el('div', u.operatorPinned ? 'mv-unit mv-pinned' : 'mv-unit');
         const head = el('div', 'mv-unit-head');
@@ -388,13 +461,14 @@ module.exports.activate = (rhost) => {
         // The promise is discarded, so it needs its own catch: an unhandled
         // rejection out of a click handler is invisible to the user.
         del.addEventListener('click', () => {
-          deleteUnit(agent, u, del, card).catch((e) => rhost.log.error('delete failed', e));
+          deleteUnit(agent, u, del).catch((e) => rhost.log.error('delete failed', e));
         });
         head.appendChild(del);
         card.appendChild(head);
         card.appendChild(bodyEl);
-        unitsPane.appendChild(card);
+        cardOf.set(u, card);
       }
+      paintUnits(agent);
     }
 
     async function selectAgent(agent) {
@@ -406,6 +480,8 @@ module.exports.activate = (rhost) => {
       for (const row of agentsPane.querySelectorAll('.mv-agent-row')) {
         row.classList.toggle('mv-selected', row.dataset.mvAgent === agent);
       }
+      shownUnits = null;
+      updateSearchCount();
       unitsPane.innerHTML = '';
       unitsPane.appendChild(el('div', 'mv-empty', 'Loading…'));
       let res;
@@ -428,6 +504,8 @@ module.exports.activate = (rhost) => {
     function renderAgents(agents) {
       agentsPane.innerHTML = '';
       counts.clear();
+      shownUnits = null;
+      updateSearchCount();
       if (!agents) {
         // Not the same as an empty store, and the difference is the whole
         // point: one says "nothing saved", the other says "do not believe me".
@@ -473,7 +551,11 @@ module.exports.activate = (rhost) => {
       renderAgents(agents);
     }
 
-    return reload;
+    return () => {
+      search.value = '';
+      query = '';
+      return reload();
+    };
   }
 
   // --- slot: footer button -------------------------------------------------
