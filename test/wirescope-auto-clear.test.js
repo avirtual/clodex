@@ -108,15 +108,10 @@ test('ui settings: defaults, stored false, and invalid ages', (t) => {
   const { initStores } = require('../stores');
   const cases = [
     { raw: {}, auto: true, age: '7d', sessions: '90d' },
-    { raw: { wirescopeAutoClear: false }, auto: false, age: '7d', sessions: '90d' },
-    { raw: { wirescopeAutoClear: 'no' }, auto: true, age: '7d', sessions: '90d' },
-    { raw: { wirescopeClearAge: '1h' }, auto: true, age: '7d', sessions: '90d' },
-    { raw: { wirescopeClearAge: 'junk' }, auto: true, age: '7d', sessions: '90d' },
-    { raw: { wirescopeClearAge: '30d' }, auto: true, age: '30d', sessions: '90d' },
-    { raw: { wirescopeSessionAge: 'never' }, auto: true, age: '7d', sessions: 'never' },
-    { raw: { wirescopeSessionAge: '365d' }, auto: true, age: '7d', sessions: '365d' },
+    { raw: { wirescopeAutoClear: false, wirescopeClearAge: '1h', wirescopeSessionAge: 'never' }, auto: false, age: '7d', sessions: 'never' },
+    { raw: { wirescopeAutoClear: 'no', wirescopeClearAge: 'junk', wirescopeSessionAge: 'junk' }, auto: true, age: '7d', sessions: '90d' },
+    { raw: { wirescopeClearAge: '30d', wirescopeSessionAge: '365d' }, auto: true, age: '30d', sessions: '365d' },
     { raw: { wirescopeSessionAge: '30d' }, auto: true, age: '7d', sessions: '90d' },
-    { raw: { wirescopeSessionAge: 'junk' }, auto: true, age: '7d', sessions: '90d' },
   ];
   for (const c of cases) {
     const dir = tmp(t);
