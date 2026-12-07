@@ -7134,6 +7134,7 @@ function createTicketMethods(deps, shared) {
             return;
           }
           runOpts.files = files;
+          runOpts.locked = !!sel.locked;
         }
         this._stampVerifyPhase(team, ticketId, { phase: 'suite', since: Date.now(), run: 1 });
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} verify: suite running on ${branch}` });
@@ -7692,8 +7693,8 @@ function createTicketMethods(deps, shared) {
       const files = opts && Array.isArray(opts.files) && opts.files.length ? opts.files.map(String) : null;
       const ownHeld = files && gated ? homeArchHold(team.testRunner, deps.hostArch) : null;
       if (ownHeld) {
-        const fallback = FALLBACK_CODES['arch-mismatch'].reason;
-        const why = 'the own-scope verify of a staging ticket runs only on the home machine';
+        const fallback = 'staging verify runs only at home';
+        const why = `a staging verify is never sent to the box; run it here with [agent:task verify ${ticket.id} home] <reason>, or drop the architecture requirement with [agent:team runner arch:any]`;
         return Object.assign(out, {
           held: true, decidedBy: null, fallback, fallbackCode: 'arch-mismatch', fallbackClass: FALLBACK_CODES['arch-mismatch'].class, fallbackWhy: why, holdWhy: ownHeld,
           error: `no box result (${fallback}): ${why}; not run on the home suite (${ownHeld})`,
@@ -7740,7 +7741,7 @@ function createTicketMethods(deps, shared) {
           child = childProcess.spawn(process.execPath, [runner, '--reporter=dot', ...(files || [])], {
             cwd,
             env: {
-              ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('CLODEX_SUITE_'))),
+              ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('CLODEX_SUITE_') && !(files && (k === 'CLODEX_TEST_LOCK' || k === 'CLODEX_TEST_SLOW_ADVISORY')))),
               ...localPhaseEnv(team.testRunner, opts && opts.merge ? 'post-merge' : 'verify'),
               // `process.execPath` is the Electron binary under the desktop app; without ELECTRON_RUN_AS_NODE the spawn is an app
               // launch, no tap is written and every ticket escalates.
@@ -7749,6 +7750,7 @@ function createTicketMethods(deps, shared) {
               // Wait for the lock, never refuse: a refusal escalates a ticket whose only fault was closing at a busy moment.
               CLODEX_TEST_LOCK_WAIT_MS: String(TICKET_SUITE_LOCK_WAIT_MS),
               CLODEX_TEST_LOCK_MERGE: opts && opts.merge ? '1' : '0',
+              ...(files ? (opts.locked ? { CLODEX_TEST_LOCK: '1' } : { CLODEX_TEST_SLOW_ADVISORY: '1' }) : {}),
               CLODEX_SUITE_LEDGER: ledgerFile,
               CLODEX_SUITE_KIND: opts && opts.merge ? 'post-merge' : 'verify',
               CLODEX_SUITE_TICKET: String(ticket.id),

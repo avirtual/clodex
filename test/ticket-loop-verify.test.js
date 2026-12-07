@@ -9626,8 +9626,42 @@ for (const [hostArch, held] of [['arm64', true], ['x64', false]]) {
     }
     assert.deepStrictEqual([s.argvs.length, s.f.created.length], [0, 0]);
     assert.deepStrictEqual({ ...t.verifyHold, at: typeof t.verifyHold.at }, {
-      step: 'verify: box', at: 'number', evidence: 'no runner of the required architecture: the own-scope verify of a staging ticket runs only on the home machine',
+      step: 'verify: box', at: 'number',
+      evidence: 'staging verify runs only at home: a staging verify is never sent to the box; run it here with [agent:task verify t1 home] <reason>, or drop the architecture requirement with [agent:team runner arch:any]',
       recovery: 'box', code: 'arch-mismatch', class: 'deterministic', holdWhy: 'the home machine is arm64, the team requires amd64',
     });
+    assert.deepStrictEqual(heldNotes(s.f), [
+      '[ticket t1 HELD] the box did not decide (staging verify runs only at home): a staging verify is never sent to the box; run it here with [agent:task verify t1 home] <reason>, or drop the architecture requirement with [agent:team runner arch:any]. Not run on the home suite (the home machine is arm64, the team requires amd64).\n'
+      + 'This will not clear by itself: fix the cause (staging verify runs only at home), then [agent:task verify t1].',
+    ]);
+  });
+}
+
+const LOCK_ENV_PROBE = (probe) => 'const fs = require("fs");\n'
+  + 'const e = {};\n'
+  + 'for (const k of ["CLODEX_TEST_LOCK", "CLODEX_TEST_SLOW_ADVISORY"]) if (k in process.env) e[k] = process.env[k];\n'
+  + `fs.writeFileSync(${JSON.stringify(probe)}, JSON.stringify(e));\n`
+  + 'console.log("TOTALS: 5 pass, 0 fail, 5 tests");\n';
+
+for (const [name, locked, staging, want] of [
+  ['a locked staging selection takes the suite lock', true, 'stage-1', { CLODEX_TEST_LOCK: '1' }],
+  ['an unlocked staging selection runs with advisory slow timings', false, 'stage-1', { CLODEX_TEST_SLOW_ADVISORY: '1' }],
+  ['a trunk ticket gets neither flag', true, null, {}],
+]) {
+  test(`t2630: ${name}`, async () => {
+    const s = stagingLoop({ sel: { ...ONE_FILE, locked } });
+    const probe = pathReal.join(s.p.b.repo.dir, 'lock-env.json');
+    fsReal.writeFileSync(s.runner, LOCK_ENV_PROBE(probe));
+    const saved = { CLODEX_TEST_LOCK: process.env.CLODEX_TEST_LOCK, CLODEX_TEST_SLOW_ADVISORY: process.env.CLODEX_TEST_SLOW_ADVISORY };
+    process.env.CLODEX_TEST_LOCK = 'inherited';
+    process.env.CLODEX_TEST_SLOW_ADVISORY = 'inherited';
+    try {
+      if (!staging) { delete process.env.CLODEX_TEST_LOCK; delete process.env.CLODEX_TEST_SLOW_ADVISORY; }
+      await s.run(staging);
+    } finally {
+      for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+    assert.strictEqual(s.argvs.length, 1, 'ENTER: the runner was spawned');
+    assert.deepStrictEqual(JSON.parse(fsReal.readFileSync(probe, 'utf8')), want);
   });
 }
