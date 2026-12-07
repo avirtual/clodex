@@ -159,7 +159,7 @@ test('24 h gate: no call 23 h after a success, a call at 24 h', async (t) => {
 test('setting off: no probe, no call', async (t) => {
   const r = rig(t, { settings: { wirescopeAutoClear: false } });
   await r.ac.tick();
-  assert.deepStrictEqual(r.calls, { probe: [], prune: [] });
+  assert.deepStrictEqual(r.calls, { probe: [], prune: [], pruneInfo: [] });
 });
 
 test('single flight: a second tick during an unresolved prune makes no second call', async (t) => {
