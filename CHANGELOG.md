@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.244.0 — 2026-12-07
+
 - Fixed: the release's DMG child probe could report a failure without the output the child printed; it now keeps that output until the report is written.
 - Added: Memory Viewer: a search box above an agent's memories filters them as you type. Every word must appear in the memory's text, scope, id or source; the query is kept when you switch agents.
 
