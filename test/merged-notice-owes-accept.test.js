@@ -340,7 +340,7 @@ const LOUD = [
   ['team env dropped', { envLine: 'team env not applied here: PATH (reserved)' }, '\nteam env not applied here: PATH (reserved)\n'],
   ['stamp', { ticket: { suiteRemeasured: { first: '1 failing', firstFailing: 'x' } } }, 're-measured'],
   ['accepted by someone else', { closeOut: { ok: true, closedOut: true, already: true, text: 'ticket t1 accepted — lead accepted it while the post-merge suite ran' } }, 'Closed out: lead accepted it'],
-  ['changelog owed', { changelog: { known: true, touched: false, present: true } }, 'is OWED'],
+  ['changelog owed', { changelog: { known: true, touched: false, present: true } }, 'This merge carried no CHANGELOG.md change — an entry is owed only if the change is user-visible (the merge never authors one itself).'],
   ['changelog unknown', { changelog: { known: false, error: 'boom' } }, 'UNKNOWN'],
   ['no changelog probe', { changelog: null }, 'UNKNOWN'],
 ];

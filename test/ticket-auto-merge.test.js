@@ -512,7 +512,7 @@ test('the lead is told the merge landed, and that a repo with NO changelog owes 
   // true of a notice that was never sent, and the three above establish one was.
   assert.match(notes[0].body, /This repo has no CHANGELOG\.md at its root — no entry is owed\./,
     'the notice says the repo carries no changelog');
-  assert.ok(!/entry is OWED/.test(notes[0].body), 'and bills no debt the repo cannot pay');
+  assert.ok(!/carried no CHANGELOG\.md change/.test(notes[0].body), 'and bills no debt the repo cannot pay');
   assert.ok(!/was CHANGED by this merge/.test(notes[0].body), 'and it does not claim the merge changed it');
 
   // The body carries a complete, ready-to-fire `[agent:task accept t1]`, inert
@@ -1369,7 +1369,7 @@ test('a repo that HAS a CHANGELOG.md is still told the entry is owed, verbatim',
   assert.ok(fsReal.existsSync(pathReal.join(repo.dir, 'CHANGELOG.md')),
     'ENTER: the root file really is there, or this is the other subject');
 
-  assert.match(notes[0].body, /A CHANGELOG\.md entry is OWED/,
+  assert.match(notes[0].body, /This merge carried no CHANGELOG\.md change — an entry is owed only if the change is user-visible \(the merge never authors one itself\)\./,
     'the debt is stated where the repo can actually pay it');
   assert.ok(!/no entry is owed/.test(notes[0].body),
     'and the absent arm does not swallow a repo that has the file');
@@ -1398,7 +1398,7 @@ test('a branch that ADDS the first CHANGELOG.md gets CHANGED, not the absent sen
     'the merge that carried the first entry says so');
   assert.ok(!/no entry is owed/.test(notes[0].body),
     'and does not report the repo as changelog-less over the entry it just landed');
-  assert.ok(!/entry is OWED/.test(notes[0].body), 'nor ask for a duplicate');
+  assert.ok(!/carried no CHANGELOG\.md change/.test(notes[0].body), 'nor ask for a duplicate');
 });
 
 test('a branch that WROTE a CHANGELOG entry is told the entry landed, not that one is owed', async () => {
@@ -1427,7 +1427,7 @@ test('a branch that WROTE a CHANGELOG entry is told the entry landed, not that o
   assert.match(notes[0].body, /Look before adding one/, 'and sends the lead to look rather than asserting nothing is owed');
   // PAIRED, because "does not ask" is also true of a notice never sent — the
   // three assertions above establish that one was.
-  assert.ok(!/entry is OWED/.test(notes[0].body), 'and does NOT ask the lead to write a duplicate');
+  assert.ok(!/carried no CHANGELOG\.md change/.test(notes[0].body), 'and does NOT ask the lead to write a duplicate');
   assert.ok(!/UNKNOWN/.test(notes[0].body), 'and does not hedge — the probe answered');
   // The CHANGED arm is a DISTINCT string from the other two, so it is a distinct
   // reflow risk, and it was the one arm no subject scanned.
@@ -1471,7 +1471,7 @@ test('a branch that wrote NO entry gets the debt stated, over a master that gain
   assert.ok(fsReal.existsSync(pathReal.join(repo.dir, 'CHANGELOG.md')),
     'ENTER: the file exists on master, so a PRESENCE check would also answer wrongly here');
 
-  assert.match(notes[0].body, /A CHANGELOG\.md entry is OWED/, 'the debt is stated');
+  assert.match(notes[0].body, /This merge carried no CHANGELOG\.md change — an entry is owed only if the change is user-visible \(the merge never authors one itself\)\./, 'the debt is stated');
   assert.ok(!/was CHANGED by this merge/.test(notes[0].body), 'and no change is claimed');
   assert.ok(!/UNKNOWN/.test(notes[0].body), 'and it does not hedge — the probe answered');
 });
@@ -1501,7 +1501,7 @@ test('a probe that could NOT run says so, and collapses into neither other answe
   // "an entry landed" is how a release ships with no notes; reported as "one is
   // owed" it trains the lead to ignore the line.
   assert.ok(!/was CHANGED by this merge/.test(notes[0].body), 'it does not claim the merge changed the file');
-  assert.ok(!/entry is OWED/.test(notes[0].body), 'and it does not claim one is owed');
+  assert.ok(!/carried no CHANGELOG\.md change/.test(notes[0].body), 'and it does not claim one is owed');
   // The EXPLICIT first-parent comparison, not `git show --stat`: it names the
   // question rather than depending on how git renders a merge commit.
   assert.match(notes[0].body, /diff --stat \S+\^1 \S+/,
@@ -1580,7 +1580,7 @@ test('a repo configured with diff.noprefix is still measured correctly', async (
   assert.strictEqual(notes.length, 1, 'ENTER: exactly one notice');
   assert.match(notes[0].body, /CHANGELOG\.md was CHANGED by this merge/,
     'the unprefixed header is matched — a prefix-dependent pattern reports OWED on every merge here');
-  assert.ok(!/entry is OWED/.test(notes[0].body), 'and does not state a debt that does not exist');
+  assert.ok(!/carried no CHANGELOG\.md change/.test(notes[0].body), 'and does not state a debt that does not exist');
 });
 
 test('a NESTED CHANGELOG.md is not read as the root file changing', async () => {
@@ -1605,7 +1605,7 @@ test('a NESTED CHANGELOG.md is not read as the root file changing', async () => 
 
   const notes = f.landed();
   assert.strictEqual(notes.length, 1, 'ENTER: exactly one notice');
-  assert.match(notes[0].body, /A CHANGELOG\.md entry is OWED/, 'the nested file does not satisfy the root claim');
+  assert.match(notes[0].body, /This merge carried no CHANGELOG\.md change — an entry is owed only if the change is user-visible \(the merge never authors one itself\)\./, 'the nested file does not satisfy the root claim');
   assert.ok(!/was CHANGED by this merge/.test(notes[0].body), 'and no change to the root file is claimed');
 });
 
@@ -1629,7 +1629,7 @@ test('a SIBLING file whose name merely ends in CHANGELOG.md is not the root file
 
   const notes = f.landed();
   assert.strictEqual(notes.length, 1, 'ENTER: exactly one notice');
-  assert.match(notes[0].body, /A CHANGELOG\.md entry is OWED/, 'a sibling filename is not the root file');
+  assert.match(notes[0].body, /This merge carried no CHANGELOG\.md change — an entry is owed only if the change is user-visible \(the merge never authors one itself\)\./, 'a sibling filename is not the root file');
   assert.ok(!/was CHANGED by this merge/.test(notes[0].body), 'and no change to the root file is claimed');
 });
 
@@ -1708,7 +1708,7 @@ test('text arriving with NO git headers is UNKNOWN, not a measured "no CHANGELOG
   assert.match(notes[0].body, /no git headers/, 'and the reason names the parse assumption that failed');
   // The pairing that matters: this branch DID write the entry, so the false
   // answer the guard prevents is specifically OWED.
-  assert.ok(!/entry is OWED/.test(notes[0].body), 'it does not report a debt it could not measure');
+  assert.ok(!/carried no CHANGELOG\.md change/.test(notes[0].body), 'it does not report a debt it could not measure');
   assert.ok(!/was CHANGED by this merge/.test(notes[0].body), 'nor a change it could not measure');
 });
 
@@ -1740,7 +1740,7 @@ test('the headerless guard is NOT a blanket: an empty diff still reads as OWED',
   assert.ok(sawEmpty, 'ENTER: the real diff was non-empty, so substituting empty text is a real substitution');
   const notes = f.landed();
   assert.strictEqual(notes.length, 1, 'ENTER: exactly one notice');
-  assert.match(notes[0].body, /A CHANGELOG\.md entry is OWED/, 'empty means nothing changed, and OWED is correct');
+  assert.match(notes[0].body, /This merge carried no CHANGELOG\.md change — an entry is owed only if the change is user-visible \(the merge never authors one itself\)\./, 'empty means nothing changed, and OWED is correct');
   assert.ok(!/UNKNOWN/.test(notes[0].body), 'the guard does not fire on emptiness');
 });
 
@@ -1761,7 +1761,7 @@ test('a hunk body quoting a diff header cannot spoof the probe', async () => {
 
   const notes = f.landed();
   assert.strictEqual(notes.length, 1, 'ENTER: exactly one notice');
-  assert.match(notes[0].body, /A CHANGELOG\.md entry is OWED/, 'the quoted header is not read as a touched file');
+  assert.match(notes[0].body, /This merge carried no CHANGELOG\.md change — an entry is owed only if the change is user-visible \(the merge never authors one itself\)\./, 'the quoted header is not read as a touched file');
   assert.ok(!/was CHANGED by this merge/.test(notes[0].body), 'and no change is claimed');
 });
 
@@ -1779,7 +1779,7 @@ test('a MALFORMED probe result is unknown too, not the OWED claim', () => {
     const notes = f.landed();
     assert.strictEqual(notes.length, 1, `ENTER: a notice was sent for ${JSON.stringify(bad)}`);
     assert.match(notes[0].body, /CHANGELOG\.md: UNKNOWN/, `${JSON.stringify(bad)} reads as unknown`);
-    assert.ok(!/entry is OWED/.test(notes[0].body), `${JSON.stringify(bad)} does not fall through to OWED`);
+    assert.ok(!/carried no CHANGELOG\.md change/.test(notes[0].body), `${JSON.stringify(bad)} does not fall through to OWED`);
     assert.ok(!/was CHANGED by this merge/.test(notes[0].body), `${JSON.stringify(bad)} does not claim a change`);
   }
 });
@@ -1858,7 +1858,7 @@ test('a caller that omits the probe result gets UNKNOWN, never a claim', () => {
   const notes = f.landed();
   assert.strictEqual(notes.length, 1, 'ENTER: the notice was sent');
   assert.match(notes[0].body, /CHANGELOG\.md: UNKNOWN/, 'an absent result is unknown');
-  assert.ok(!/was CHANGED by this merge/.test(notes[0].body) && !/entry is OWED/.test(notes[0].body),
+  assert.ok(!/was CHANGED by this merge/.test(notes[0].body) && !/carried no CHANGELOG\.md change/.test(notes[0].body),
     'and is neither claim');
   // The knife-edge holds on every arm, not just the two the older subject reached:
   // the CHANGELOG line is now built by a conditional, and a wording change on any

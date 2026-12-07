@@ -2523,7 +2523,7 @@ function createTicketMethods(deps, shared) {
             // `=== false`: a result carrying no `present` is not a measured absence.
             : changelog.present === false
               ? `This repo has no CHANGELOG.md at its root — no entry is owed.`
-              : `A CHANGELOG.md entry is OWED — the merge carried none (the merge never authors one itself).`)
+              : `This merge carried no CHANGELOG.md change — an entry is owed only if the change is user-visible (the merge never authors one itself).`)
           // Use diff --stat <sha>^1 <sha>, not show --stat, so the command does not depend on the lead's git config.
           // Wording stays apart from HOLD_RECOVERY's infra arm: hold-recovery-single-source.test.js reads a shared 5-gram as a copy.
           : `CHANGELOG.md: UNKNOWN — the probe did not answer (${oneLine((changelog && changelog.error) || 'no result')}). This is neither of the other two answers: run \`git -C ${team.root} diff --stat ${sha}^1 ${sha}\` before deciding, because a release shipped on the belief that an entry landed ships with no notes.`;
@@ -3438,6 +3438,7 @@ function createTicketMethods(deps, shared) {
           const e = this._linkWorktreeNodeModules(team.root, r.path);
           if (e) log.warn('worktree', `promotion tree ${r.path}: ${e}`);
         }
+        for (const w of this._linkSetupPaths(team, r.path)) log.warn('worktree', `promotion tree ${r.path}: ${w}`);
         const tickets = ticketsStore.load(team.root);
         const now = Date.now();
         const id = nextTicketId(tickets, Math.max(ticketsStore.readMeta(team.root).maxId, ticketsStore.archiveMaxId(team.root)));
@@ -6924,6 +6925,9 @@ function createTicketMethods(deps, shared) {
         const e = this._linkWorktreeNodeModules(team.root, r.dir);
         if (e) log.warn('worktree', `staging checkout ${r.dir}: ${e}`);
       }
+      if (r.ok && r.dir !== team.root) {
+        for (const w of this._linkSetupPaths(team, r.dir)) log.warn('worktree', `staging checkout ${r.dir}: ${w}`);
+      }
       return r;
     },
 
@@ -7641,6 +7645,47 @@ function createTicketMethods(deps, shared) {
           + `${path.join(rootDir, 'node_modules')} that was removed or is being reinstalled`;
       }
       return null;
+    },
+
+    _linkSetupPaths(team, treeDir) {
+      const setup = team && team.testRunner && team.testRunner.setup;
+      const paths = setup && Array.isArray(setup.paths) ? setup.paths : [];
+      if (!paths.length) return [];
+      const entry = (p) => { try { return fs.lstatSync(p); } catch { return null; } };
+      const warns = [];
+      let treeReal;
+      try { treeReal = fs.realpathSync(treeDir); } catch (e) { return [`setup paths not linked: ${e.message}`]; }
+      const inside = (p) => p === treeReal || p.startsWith(treeReal + path.sep);
+      const inRoot = !path.relative(team.root, treeDir).startsWith('..');
+      for (const rel of paths) {
+        if (typeof rel !== 'string' || !rel || path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..')) {
+          warns.push(`setup path ${JSON.stringify(rel)} refused: not a relative path inside the tree`);
+          continue;
+        }
+        const norm = path.normalize(rel);
+        if (norm === 'node_modules' || norm === '.') continue;
+        const link = path.join(treeDir, norm);
+        if (entry(link)) continue;
+        const src = path.join(team.root, norm);
+        if (!fs.existsSync(src)) { warns.push(`setup path ${rel} not linked: ${src} does not exist — install it in the team root`); continue; }
+        let parent = treeDir;
+        let refused = null;
+        for (const seg of path.dirname(norm).split(path.sep).filter((s) => s && s !== '.')) {
+          parent = path.join(parent, seg);
+          if (entry(parent)) {
+            let real = null;
+            try { real = fs.realpathSync(parent); } catch { real = null; }
+            if (!real || !inside(real)) { refused = `${parent} resolves outside the tree`; break; }
+          } else {
+            try { fs.mkdirSync(parent); } catch (e) { refused = e.message; break; }
+          }
+        }
+        if (refused) { warns.push(`setup path ${rel} refused: ${refused}`); continue; }
+        try { fs.symlinkSync(inRoot ? path.relative(path.dirname(link), src) : src, link); } catch (e) {
+          if (!entry(link)) warns.push(`could not link setup path ${rel} into the tree: ${e.message}`);
+        }
+      }
+      return warns;
     },
 
     _shadowBox(team) {
