@@ -16,6 +16,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
@@ -80,18 +81,101 @@ function mergeBase() {
 // that exists but does not decode as text is the one case we cannot count, and
 // it is reported rather than silently treated as 0 — a 0 there would let a file
 // gain unlimited comments by being unreadable.
-function baseSource(base, file) {
-  const r = tryGit(['show', `${base}:${file}`]);
-  if (!r.ok) {
-    const msg = String(r.err && r.err.stderr ? r.err.stderr : r.err);
-    if (/exists on disk, but not in|does not exist|unknown revision|invalid object|path .* does not exist/i.test(msg)) {
-      return { kind: 'absent' };
+function baseSources(repo, base, files) {
+  const out = new Map();
+  if (files.length === 0) return out;
+  const raw = execFileSync('git', ['cat-file', '--batch'], {
+    cwd: repo,
+    input: files.map((f) => `${base}:${f}\n`).join(''),
+    maxBuffer: 256 * 1024 * 1024,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let pos = 0;
+  for (const file of files) {
+    const nl = raw.indexOf(0x0a, pos);
+    const header = raw.toString('utf8', pos, nl);
+    pos = nl + 1;
+    const m = /^\S+ (\S+) (\d+)$/.exec(header);
+    if (!m) {
+      out.set(file, / missing$/.test(header) ? { kind: 'absent' } : { kind: 'unreadable', msg: header });
+      continue;
     }
-    return { kind: 'unreadable', msg };
+    const size = Number(m[2]);
+    const body = raw.subarray(pos, pos + size);
+    pos += size + 1;
+    if (m[1] !== 'blob') out.set(file, { kind: 'unreadable', msg: `${m[1]} object` });
+    else if (body.includes(0)) out.set(file, { kind: 'unreadable', msg: 'binary blob' });
+    else out.set(file, { kind: 'text', src: body.toString('utf8') });
   }
-  if (r.out.includes('\0')) return { kind: 'unreadable', msg: 'binary blob' };
-  return { kind: 'text', src: r.out };
+  return out;
 }
+
+function changedSince(repo, base) {
+  return new Set(git(['diff', '--no-renames', '--name-only', '-z', base], { cwd: repo })
+    .split('\0').filter(Boolean));
+}
+
+function ratchet(repo, base, files) {
+  const regressions = [];
+  const unreadable = [];
+
+  const changed = changedSince(repo, base);
+  // Tracked but deleted in the working tree: nothing to hold to the rule.
+  const toCheck = files.filter((f) => changed.has(f) && fs.existsSync(path.join(repo, f)));
+  const atBase = baseSources(repo, base, toCheck);
+
+  for (const file of toCheck) {
+    const now = countCommentLines(fs.readFileSync(path.join(repo, file), 'utf8'));
+    const at = atBase.get(file);
+
+    if (at.kind === 'unreadable') {
+      unreadable.push(`${file}: ${at.msg}`);
+      continue;
+    }
+
+    const before = at.kind === 'absent' ? 0 : countCommentLines(at.src);
+    if (now > before) {
+      regressions.push(
+        `${file}: ${before} -> ${now} (+${now - before})`
+        + (at.kind === 'absent' ? ' [new file: budget is 0]' : ''),
+      );
+    }
+  }
+  return { regressions, unreadable };
+}
+
+test('a scratch branch that renames, adds or edits a file with a new comment line is caught', () => {
+  const repo = mkTmpRoot('comment-ratchet-');
+  try {
+    const g = (...args) => git(['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: repo });
+    g('init', '-q', '-b', 'master');
+    fs.writeFileSync(path.join(repo, 'old.js'), '// one\nconst a = 1;\n');
+    fs.writeFileSync(path.join(repo, 'kept.js'), '// one\nconst k = 1;\n');
+    fs.writeFileSync(path.join(repo, 'same.js'), '// one\nconst s = 1;\n');
+    g('add', '.');
+    g('commit', '-q', '-m', 'base');
+    const base = g('rev-parse', 'HEAD').trim();
+    g('checkout', '-q', '-b', 'work');
+    g('mv', 'old.js', 'renamed.js');
+    fs.writeFileSync(path.join(repo, 'renamed.js'), '// one\n// two\nconst a = 1;\n');
+    fs.writeFileSync(path.join(repo, 'kept.js'), '// one\n// two\nconst k = 1;\n');
+    fs.writeFileSync(path.join(repo, 'fresh.js'), '// one\nconst f = 1;\n');
+    g('add', '.');
+    g('commit', '-q', '-m', 'work');
+
+    const files = ['fresh.js', 'kept.js', 'renamed.js', 'same.js'];
+    assert.deepStrictEqual(ratchet(repo, base, files), {
+      regressions: [
+        'fresh.js: 0 -> 1 (+1) [new file: budget is 0]',
+        'kept.js: 1 -> 2 (+1)',
+        'renamed.js: 0 -> 2 (+2) [new file: budget is 0]',
+      ],
+      unreadable: [],
+    });
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
 
 test('no tracked source file gains comment lines against the merge-base', () => {
   const { base, why } = mergeBase();
@@ -134,30 +218,7 @@ test('no tracked source file gains comment lines against the merge-base', () => 
     'a nested test tree must be out of scope too',
   );
 
-  const regressions = [];
-  const unreadable = [];
-
-  for (const file of files) {
-    const abs = path.join(REPO, file);
-    // Tracked but deleted in the working tree: nothing to hold to the rule.
-    if (!fs.existsSync(abs)) continue;
-
-    const now = countCommentLines(fs.readFileSync(abs, 'utf8'));
-    const at = baseSource(base, file);
-
-    if (at.kind === 'unreadable') {
-      unreadable.push(`${file}: ${at.msg}`);
-      continue;
-    }
-
-    const before = at.kind === 'absent' ? 0 : countCommentLines(at.src);
-    if (now > before) {
-      regressions.push(
-        `${file}: ${before} -> ${now} (+${now - before})`
-        + (at.kind === 'absent' ? ' [new file: budget is 0]' : ''),
-      );
-    }
-  }
+  const { regressions, unreadable } = ratchet(REPO, base, files);
 
   assert.deepStrictEqual(unreadable, [], `could not read these blobs at the base ${base}`);
 
