@@ -11662,8 +11662,8 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
               <select id="ws-logs-age" style="flex: none;">
                 <option value="180d">180 days</option>
                 <option value="90d">90 days</option>
-                <option value="30d" selected>30 days</option>
-                <option value="7d">7 days</option>
+                <option value="30d">30 days</option>
+                <option value="7d" selected>7 days</option>
                 <option value="1h">any (non-active)</option>
               </select>
             </label>
@@ -11673,6 +11673,17 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             <input type="checkbox" id="prefs-ws-auto-clear">
             <span>Clear automatically, once a day</span>
           </label>
+          <div class="prefs-row">
+            <label class="hint-text prefs-row" style="flex: none; gap: 6px;">Remove whole sessions older than
+              <select id="prefs-ws-session-age" style="flex: none;">
+                <option value="90d" selected>90 days</option>
+                <option value="180d">180 days</option>
+                <option value="365d">365 days</option>
+                <option value="never">never</option>
+              </select>
+            </label>
+            <span class="hint-text" style="flex: 1;">Cost and report detail for a removed session is no longer available; lifetime totals are kept.</span>
+          </div>
           <span id="ws-auto-clear-status" class="hint-text">—</span>
         </div>
       </details>
@@ -60978,6 +60989,7 @@ Click for live activity`;
       var wsLogsAge = document.getElementById("ws-logs-age");
       var wsLogsClearBtn = document.getElementById("ws-logs-clear-btn");
       var prefsWsAutoClear = document.getElementById("prefs-ws-auto-clear");
+      var prefsWsSessionAge = document.getElementById("prefs-ws-session-age");
       var wsAutoClearStatus = document.getElementById("ws-auto-clear-status");
       var prefsRemoteEnabled = document.getElementById("prefs-remote-enabled");
       var prefsRemoteBasePath = document.getElementById("prefs-remote-base-path");
@@ -61485,7 +61497,7 @@ Click for live activity`;
       var wsLogsTotalBytes = 0;
       var wsLogsPreviewSeq = 0;
       function wsSelectedAge() {
-        return wsLogsAge.value || "30d";
+        return wsLogsAge.value || "7d";
       }
       function wsAgeLabel() {
         const opt = wsLogsAge.options[wsLogsAge.selectedIndex];
@@ -61546,14 +61558,24 @@ Click for live activity`;
         window.api.setSettings({ wirescopeClearAge: wsLogsAge.value }).catch(() => {
         });
       });
+      var WS_SESSION_AGES = ["never", "365d", "180d", "90d"];
+      if (prefsWsSessionAge) {
+        prefsWsSessionAge.addEventListener("change", () => {
+          if (!WS_SESSION_AGES.includes(prefsWsSessionAge.value)) return;
+          window.api.setSettings({ wirescopeSessionAge: prefsWsSessionAge.value }).catch(() => {
+          });
+        });
+      }
       function wsAutoClearLine(st) {
         if (!st) return "Last automatic clear: status unavailable";
         if (st.enabled === false) return "Automatic clear is off";
         if (st.skipped === "external") return "Automatic clear not run: this proxy was not started by Clodex";
         if (st.skipped === "foreign-log-dir") return "Automatic clear not run: this proxy writes its logs outside the folder Clodex manages";
         if (st.error) return `Last automatic clear failed: ${st.error}`;
+        if (st.sessionError) return `Last automatic clear freed ${fmtBytes(st.bytesReclaimed || 0)}; removing old sessions failed: ${st.sessionError}`;
         if (!st.lastSuccessAt) return "Last automatic clear: never run yet";
-        return `Last automatic clear: ${new Date(st.lastSuccessAt).toLocaleString()}, freed ${fmtBytes(st.bytesReclaimed || 0)}`;
+        const sessions2 = Number.isFinite(st.sessionsRemoved) ? `; removed ${st.sessionsRemoved} sessions, ${fmtBytes(st.sessionBytesReclaimed || 0)}` : "";
+        return `Last automatic clear: ${new Date(st.lastSuccessAt).toLocaleString()}, freed ${fmtBytes(st.bytesReclaimed || 0)}${sessions2}`;
       }
       async function refreshWsAutoClear() {
         if (!wsAutoClearStatus) return;
@@ -64191,6 +64213,7 @@ ${res.stderr}` : "");
         if (prefsTerminalRemote) prefsTerminalRemote.checked = s.terminalRemote === "on";
         if (prefsWsAutoClear) prefsWsAutoClear.checked = s.wirescopeAutoClear !== false;
         if (WS_AUTO_CLEAR_AGES.includes(s.wirescopeClearAge)) wsLogsAge.value = s.wirescopeClearAge;
+        if (prefsWsSessionAge && WS_SESSION_AGES.includes(s.wirescopeSessionAge)) prefsWsSessionAge.value = s.wirescopeSessionAge;
         if (prefsSpillTickets) prefsSpillTickets.checked = s.spillTickets !== false;
         if (prefsSpillMessages) prefsSpillMessages.checked = s.spillMessages !== false;
         if (prefsSpillProse) prefsSpillProse.checked = s.spillProse !== false;

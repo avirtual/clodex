@@ -1353,8 +1353,8 @@
               <select id="ws-logs-age" style="flex: none;">
                 <option value="180d">180 days</option>
                 <option value="90d">90 days</option>
-                <option value="30d" selected>30 days</option>
-                <option value="7d">7 days</option>
+                <option value="30d">30 days</option>
+                <option value="7d" selected>7 days</option>
                 <option value="1h">any (non-active)</option>
               </select>
             </label>
@@ -1364,6 +1364,17 @@
             <input type="checkbox" id="prefs-ws-auto-clear">
             <span>Clear automatically, once a day</span>
           </label>
+          <div class="prefs-row">
+            <label class="hint-text prefs-row" style="flex: none; gap: 6px;">Remove whole sessions older than
+              <select id="prefs-ws-session-age" style="flex: none;">
+                <option value="90d" selected>90 days</option>
+                <option value="180d">180 days</option>
+                <option value="365d">365 days</option>
+                <option value="never">never</option>
+              </select>
+            </label>
+            <span class="hint-text" style="flex: 1;">Cost and report detail for a removed session is no longer available; lifetime totals are kept.</span>
+          </div>
           <span id="ws-auto-clear-status" class="hint-text">—</span>
         </div>
       </details>

@@ -247,8 +247,9 @@ const STUBS = {
   'wirescope:status': () => ({}),
   'wirescope:pruneInfo': () => ({}),
   'wirescope:autoClearStatus': () => ({
-    enabled: true, clearAge: '30d', skipped: null,
+    enabled: true, clearAge: '7d', sessionAge: '90d', skipped: null,
     lastSuccessAt: null, lastAttemptAt: null, age: null, filesDeleted: null, bytesReclaimed: null, error: null,
+    sessionsRemoved: null, sessionBytesReclaimed: null, sessionError: null,
   }),
   'remote:status': () => ({}),
   'help:index': () => ({ ok: true, sections: [] }),
