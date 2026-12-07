@@ -198,6 +198,29 @@ It rides the wirescope panel; a failed `pruneInfo` sets the size line to
 usable — Clear runs its own dry-run preview and confirm, which is the real
 guard. A failed preview disables Clear alone, and the age `change` re-runs it.
 
+**Capture logs are also cleared automatically, once a day** (`wirescope-auto-clear.js`,
+on by default; Preferences → capture logs, "Clear automatically, once a day").
+An hourly tick, first five minutes after start, runs when `wirescopeAutoClear`
+is on, no run is in flight and the last success is at least 24 h old. It probes
+the supervisor's `baseUrl()`; an unreachable proxy is skipped silently. A
+reachable one gets one `POST /_prune` with `older_than=<wirescopeClearAge>`
+(180d/90d/30d/7d, default 30d; the manual `any` age is never used
+automatically), `tier=receipts`, `scope=all`, no dry run, and a 30 minute
+timeout (the manual button keeps `PROXY_REPORT_TIMEOUT`). That removes the
+request and response bodies of sessions whose newest capture is older than the
+age, plus old probe-traffic files in `_no-session/`; the small receipts
+(`.response.json`, `_session.json`) and `_totals.json` stay, so cost history
+survives, and warm or held sessions are skipped by the proxy. The age is not a
+size ceiling: a busy month still accrues its bodies in full. Clodex never
+deletes a capture file itself. A proxy not started by Clodex (supervisor
+state other than `managed`, or a `GET /_prune` `log_dir` other than the
+supervisor's own) is never cleared automatically. The outcome is in
+`<userData>/wirescope/auto-clear.json` (`lastSuccessAt`, `lastAttemptAt`,
+`age`, `filesDeleted`, `bytesReclaimed`, `error`); a failure is recorded there
+and retried at the next tick, and the Preferences status line reads it through
+`wirescope:autoClearStatus`. A proxy with `ENDPOINT_TOKEN` set answers 401:
+`ProxyClient` sends no token, so both this run and the manual button fail there.
+
 **`popoverApi(name)`** is the local-vs-peer data seam: local sessions call
 the direct IPC (getProxyContext/Report/Bust, sessionFiles, filePeek,
 fileDiff); peer sessions route the same kinds through `peerQuery`, with

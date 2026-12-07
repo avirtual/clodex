@@ -123,7 +123,7 @@ function registerIpcHandlers(deps) {
     setRemoteToken, hasRemoteToken, refreshRemoteToken, listSpeakVoices,
     suiteRunnerState, applySuiteRunner, suiteClaimStatus, suiteActivity, suiteOutput,
     getBoxOffer, boxOfferForced, readStoredBoxOffer, getOfferFacts, readOfferFacts, offerDirectory, dialers, getSuiteEngine,
-    wirescope, workspaceOfSender,
+    wirescope, wirescopeAutoClear, workspaceOfSender,
     sessionScopeCtx, renameWorkspaceScope,
     templates, workspaces, promptLibrary, agentDefaults,
     agentLibrary, skillLibrary, execLibrary, mcpLibrary, notifications, uiSettings, envScopes, envDefaults, setupMarker,
@@ -1374,6 +1374,8 @@ function registerIpcHandlers(deps) {
       lastCustomProxyUrl: s.lastCustomProxyUrl,
       wirescopeDir: s.wirescopeDir,
       wirescopePort: s.wirescopePort,
+      wirescopeAutoClear: s.wirescopeAutoClear,
+      wirescopeClearAge: s.wirescopeClearAge,
       compactOnResume: s.compactOnResume,
       ctxReminderThresholds: s.ctxReminderThresholds,
       ctxThresholdDefaults: {
@@ -2172,6 +2174,7 @@ function registerIpcHandlers(deps) {
       return { ok: false, error: String((e && e.message) || e) };
     }
   });
+  handle('wirescope:autoClearStatus', () => wirescopeAutoClear.status());
   handle('wirescope:prune', async (_e, opts) => {
     const o = opts || {};
     if (!o.olderThan) return { ok: false, error: 'older_than required' };

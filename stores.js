@@ -9,6 +9,7 @@ const { loadEnvDefaults, planEnvSeed } = require('./env-defaults');
 const { parseAgentFrontmatter, BUILTIN_AGENTS } = require('./agents-util');
 const { parseSkillFrontmatter } = require('./skills-util');
 const { idleClearAfterMs } = require('./assistant-sleep');
+const { sanitizeAutoClear, sanitizeClearAge } = require('./wirescope-auto-clear');
 // The CLI's own context validator, entered by its PUBLIC door (validateEntry).
 // Reused rather than re-implemented so a peer's typed cloud transport and a CLI
 // context can never drift into two different ideas of a valid ssm block. The
@@ -181,6 +182,8 @@ const DEFAULT_UI_SETTINGS = {
   lastCustomProxyUrl: '',
   wirescopeDir: '',
   wirescopePort: 7800,
+  wirescopeAutoClear: true,
+  wirescopeClearAge: '30d',
   compactOnResume: false,
   // Operator overrides only. Empty by design: the shipped thresholds live in
   // ctx-reminder.js beside the decision, and copying them here would give the
@@ -1996,6 +1999,8 @@ function initStores(userDataPath, {
           lastCustomProxyUrl: typeof raw?.lastCustomProxyUrl === 'string' ? raw.lastCustomProxyUrl : DEFAULT_UI_SETTINGS.lastCustomProxyUrl,
           wirescopeDir: typeof raw?.wirescopeDir === 'string' ? raw.wirescopeDir : DEFAULT_UI_SETTINGS.wirescopeDir,
           wirescopePort: Number.isInteger(raw?.wirescopePort) ? raw.wirescopePort : DEFAULT_UI_SETTINGS.wirescopePort,
+          wirescopeAutoClear: sanitizeAutoClear(raw?.wirescopeAutoClear),
+          wirescopeClearAge: sanitizeClearAge(raw?.wirescopeClearAge),
           compactOnResume: typeof raw?.compactOnResume === 'boolean' ? raw.compactOnResume : DEFAULT_UI_SETTINGS.compactOnResume,
           ctxReminderThresholds: sanitizeCtxThresholds(raw?.ctxReminderThresholds),
           contextHints: typeof raw?.contextHints === 'boolean' ? raw.contextHints : DEFAULT_UI_SETTINGS.contextHints,
@@ -2090,6 +2095,8 @@ function initStores(userDataPath, {
         lastCustomProxyUrl: partial?.lastCustomProxyUrl ?? cur.lastCustomProxyUrl,
         wirescopeDir: partial?.wirescopeDir ?? cur.wirescopeDir,
         wirescopePort: partial?.wirescopePort ?? cur.wirescopePort,
+        wirescopeAutoClear: sanitizeAutoClear(partial?.wirescopeAutoClear ?? cur.wirescopeAutoClear),
+        wirescopeClearAge: sanitizeClearAge(partial?.wirescopeClearAge ?? cur.wirescopeClearAge),
         compactOnResume: partial?.compactOnResume ?? cur.compactOnResume,
         // Merged per row, not replaced: Preferences saves only the baseline, and a
         // whole-object write would silently discard a per-model override the UI

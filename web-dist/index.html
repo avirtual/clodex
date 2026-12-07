@@ -11669,6 +11669,11 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             </label>
             <button id="ws-logs-clear-btn" class="secondary" type="button" style="flex: none;" disabled>Clear…</button>
           </div>
+          <label class="prefs-check">
+            <input type="checkbox" id="prefs-ws-auto-clear">
+            <span>Clear automatically, once a day</span>
+          </label>
+          <span id="ws-auto-clear-status" class="hint-text">—</span>
         </div>
       </details>
       <details class="prefs-group" data-group="phone">
@@ -12377,6 +12382,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         { name: "wirescopeRestart", kind: "invoke", channel: "wirescope:restart" },
         { name: "wirescopePruneInfo", kind: "invoke", channel: "wirescope:pruneInfo" },
         { name: "wirescopePrune", kind: "invoke", channel: "wirescope:prune" },
+        { name: "wirescopeAutoClearStatus", kind: "invoke", channel: "wirescope:autoClearStatus" },
         // The drawer's clodexctl REPL (t214). Present in the contract on BOTH
         // surfaces because the contract is a binding table, not a permission list.
         { name: "ctlRun", kind: "invoke", channel: "ctl:run" },
@@ -60971,6 +60977,8 @@ Click for live activity`;
       var wsLogsSize = document.getElementById("ws-logs-size");
       var wsLogsAge = document.getElementById("ws-logs-age");
       var wsLogsClearBtn = document.getElementById("ws-logs-clear-btn");
+      var prefsWsAutoClear = document.getElementById("prefs-ws-auto-clear");
+      var wsAutoClearStatus = document.getElementById("ws-auto-clear-status");
       var prefsRemoteEnabled = document.getElementById("prefs-remote-enabled");
       var prefsRemoteBasePath = document.getElementById("prefs-remote-base-path");
       var prefsRemoteBasePathState = document.getElementById("prefs-remote-base-path-state");
@@ -61532,6 +61540,31 @@ Click for live activity`;
         wsLogsSize.textContent = line;
       }
       wsLogsAge.addEventListener("change", previewWsLogs);
+      var WS_AUTO_CLEAR_AGES = ["180d", "90d", "30d", "7d"];
+      wsLogsAge.addEventListener("change", () => {
+        if (!WS_AUTO_CLEAR_AGES.includes(wsLogsAge.value)) return;
+        window.api.setSettings({ wirescopeClearAge: wsLogsAge.value }).catch(() => {
+        });
+      });
+      function wsAutoClearLine(st) {
+        if (!st) return "Last automatic clear: status unavailable";
+        if (st.enabled === false) return "Automatic clear is off";
+        if (st.skipped === "external") return "Automatic clear not run: this proxy was not started by Clodex";
+        if (st.skipped === "foreign-log-dir") return "Automatic clear not run: this proxy writes its logs outside the folder Clodex manages";
+        if (st.error) return `Last automatic clear failed: ${st.error}`;
+        if (!st.lastSuccessAt) return "Last automatic clear: never run yet";
+        return `Last automatic clear: ${new Date(st.lastSuccessAt).toLocaleString()}, freed ${fmtBytes(st.bytesReclaimed || 0)}`;
+      }
+      async function refreshWsAutoClear() {
+        if (!wsAutoClearStatus) return;
+        let st;
+        try {
+          st = await window.api.wirescopeAutoClearStatus();
+        } catch {
+          st = null;
+        }
+        wsAutoClearStatus.textContent = wsAutoClearLine(st);
+      }
       var wsLogsClearBusy = false;
       wsLogsClearBtn.addEventListener("click", async () => {
         if (wsLogsClearBusy) return;
@@ -64156,6 +64189,8 @@ ${res.stderr}` : "");
         setCtxThresholds(s);
         setTerminalReports(s.terminalReports);
         if (prefsTerminalRemote) prefsTerminalRemote.checked = s.terminalRemote === "on";
+        if (prefsWsAutoClear) prefsWsAutoClear.checked = s.wirescopeAutoClear !== false;
+        if (WS_AUTO_CLEAR_AGES.includes(s.wirescopeClearAge)) wsLogsAge.value = s.wirescopeClearAge;
         if (prefsSpillTickets) prefsSpillTickets.checked = s.spillTickets !== false;
         if (prefsSpillMessages) prefsSpillMessages.checked = s.spillMessages !== false;
         if (prefsSpillProse) prefsSpillProse.checked = s.spillProse !== false;
@@ -64206,6 +64241,7 @@ ${res.stderr}` : "");
         prefsOverlay.classList.remove("hidden");
         refreshWsStatus();
         refreshWsLogs();
+        refreshWsAutoClear();
         if (wsPollTimer) clearInterval(wsPollTimer);
         wsPollTimer = setInterval(refreshWsStatus, 1500);
       }
@@ -64286,6 +64322,7 @@ ${res.stderr}` : "");
           ...prefsCtxNudge && prefsCtxEscalate ? { ctxReminderThresholds: { default: readCtxThresholdPair() } } : {},
           terminalReports: readTerminalReports(),
           terminalRemote: prefsTerminalRemote && prefsTerminalRemote.checked ? "on" : "off",
+          ...prefsWsAutoClear ? { wirescopeAutoClear: prefsWsAutoClear.checked } : {},
           ...prefsSpillTickets ? { spillTickets: prefsSpillTickets.checked } : {},
           ...prefsSpillMessages ? { spillMessages: prefsSpillMessages.checked } : {},
           ...prefsSpillProse ? { spillProse: prefsSpillProse.checked } : {},

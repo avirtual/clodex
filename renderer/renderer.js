@@ -6564,6 +6564,8 @@ const wsLogsBlock = document.getElementById('ws-logs-block');
 const wsLogsSize = document.getElementById('ws-logs-size');
 const wsLogsAge = document.getElementById('ws-logs-age');
 const wsLogsClearBtn = document.getElementById('ws-logs-clear-btn');
+const prefsWsAutoClear = document.getElementById('prefs-ws-auto-clear');
+const wsAutoClearStatus = document.getElementById('ws-auto-clear-status');
 const prefsRemoteEnabled = document.getElementById('prefs-remote-enabled');
 const prefsRemoteBasePath = document.getElementById('prefs-remote-base-path');
 const prefsRemoteBasePathState = document.getElementById('prefs-remote-base-path-state');
@@ -7055,6 +7057,29 @@ async function previewWsLogs() {
 }
 
 wsLogsAge.addEventListener('change', previewWsLogs);
+
+const WS_AUTO_CLEAR_AGES = ['180d', '90d', '30d', '7d'];
+wsLogsAge.addEventListener('change', () => {
+  if (!WS_AUTO_CLEAR_AGES.includes(wsLogsAge.value)) return;
+  window.api.setSettings({ wirescopeClearAge: wsLogsAge.value }).catch(() => {});
+});
+
+function wsAutoClearLine(st) {
+  if (!st) return 'Last automatic clear: status unavailable';
+  if (st.enabled === false) return 'Automatic clear is off';
+  if (st.skipped === 'external') return 'Automatic clear not run: this proxy was not started by Clodex';
+  if (st.skipped === 'foreign-log-dir') return 'Automatic clear not run: this proxy writes its logs outside the folder Clodex manages';
+  if (st.error) return `Last automatic clear failed: ${st.error}`;
+  if (!st.lastSuccessAt) return 'Last automatic clear: never run yet';
+  return `Last automatic clear: ${new Date(st.lastSuccessAt).toLocaleString()}, freed ${fmtBytes(st.bytesReclaimed || 0)}`;
+}
+
+async function refreshWsAutoClear() {
+  if (!wsAutoClearStatus) return;
+  let st;
+  try { st = await window.api.wirescopeAutoClearStatus(); } catch { st = null; }
+  wsAutoClearStatus.textContent = wsAutoClearLine(st);
+}
 
 let wsLogsClearBusy = false;
 wsLogsClearBtn.addEventListener('click', async () => {
@@ -9695,6 +9720,8 @@ async function openPrefs(group = null) {
   setCtxThresholds(s);
   setTerminalReports(s.terminalReports);
   if (prefsTerminalRemote) prefsTerminalRemote.checked = s.terminalRemote === 'on';
+  if (prefsWsAutoClear) prefsWsAutoClear.checked = s.wirescopeAutoClear !== false;
+  if (WS_AUTO_CLEAR_AGES.includes(s.wirescopeClearAge)) wsLogsAge.value = s.wirescopeClearAge;
   if (prefsSpillTickets) prefsSpillTickets.checked = s.spillTickets !== false;
   if (prefsSpillMessages) prefsSpillMessages.checked = s.spillMessages !== false;
   if (prefsSpillProse) prefsSpillProse.checked = s.spillProse !== false;
@@ -9739,6 +9766,7 @@ async function openPrefs(group = null) {
   prefsOverlay.classList.remove('hidden');
   refreshWsStatus();
   refreshWsLogs();
+  refreshWsAutoClear();
   if (wsPollTimer) clearInterval(wsPollTimer);
   wsPollTimer = setInterval(refreshWsStatus, 1500);
 }
@@ -9818,6 +9846,7 @@ async function writePrefsSettings() {
     ...(prefsCtxNudge && prefsCtxEscalate ? { ctxReminderThresholds: { default: readCtxThresholdPair() } } : {}),
     terminalReports: readTerminalReports(),
     terminalRemote: (prefsTerminalRemote && prefsTerminalRemote.checked) ? 'on' : 'off',
+    ...(prefsWsAutoClear ? { wirescopeAutoClear: prefsWsAutoClear.checked } : {}),
     ...(prefsSpillTickets ? { spillTickets: prefsSpillTickets.checked } : {}),
     ...(prefsSpillMessages ? { spillMessages: prefsSpillMessages.checked } : {}),
     ...(prefsSpillProse ? { spillProse: prefsSpillProse.checked } : {}),
