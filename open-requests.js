@@ -57,7 +57,14 @@ function coverageText({ open = 0, at = 0, blindSeats = [] } = {}) {
 
 function clampLimit(limit) {
   const raw = limit == null ? NaN : Number(limit);
-  return Number.isFinite(raw) ? Math.max(1, Math.min(200, Math.floor(raw))) : DEFAULT_LIMIT;
+  return Number.isFinite(raw) ? Math.max(1, Math.floor(raw)) : DEFAULT_LIMIT;
+}
+
+function pageOf(items, n, keep) {
+  const page = items.slice(0, n);
+  if (keep == null) return page;
+  const kept = items.findIndex((note, i) => i >= n && note.id === keep);
+  return kept === -1 ? page : [...page, items[kept]];
 }
 
 function createOpenRequests({ listSeatAttention, getNotifications, now = Date.now } = {}) {
@@ -101,14 +108,16 @@ function createOpenRequests({ listSeatAttention, getNotifications, now = Date.no
     return { at, requests, blindSeats, open };
   }
 
-  function snapshot({ limit = DEFAULT_LIMIT, workspaceId = null } = {}) {
-    const n = clampLimit(limit);
+  function snapshot({ limit = DEFAULT_LIMIT, limits = null, keep = null, workspaceId = null } = {}) {
+    const per = limits && typeof limits === 'object' ? limits : {};
+    const n = (key) => clampLimit(per[key] != null ? per[key] : limit);
     const { at, requests, blindSeats, open, parts } = assemble(workspaceId);
     return {
       at, requests, blindSeats, open,
-      shouts: parts.shouts,
-      other: parts.other,
-      resolved: { items: parts.resolved.slice(0, n), hasMore: parts.resolved.length > n },
+      shouts: pageOf(parts.shouts, n('shouts'), keep),
+      other: pageOf(parts.other, n('other'), keep),
+      resolved: { items: pageOf(parts.resolved, n('resolved'), keep), hasMore: parts.resolved.length > n('resolved') },
+      totals: { shouts: parts.shouts.length, other: parts.other.length, resolved: parts.resolved.length },
     };
   }
 

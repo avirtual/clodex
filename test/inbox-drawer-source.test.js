@@ -17,7 +17,7 @@ function fnBody(name) {
 }
 
 test('the drawer pulls one bounded open-requests snapshot, not the whole store', () => {
-  assert.ok(/openRequests\(\{ limit/.test(SRC), 'renderList asks for a bounded window');
+  assert.ok(/openRequests\(\{ limits/.test(SRC), 'renderList asks for a bounded window');
   assert.ok(!/listNotifications\(/.test(SRC), 'the unbounded listNotifications call is gone');
   assert.ok(!/pageNotifications\(/.test(SRC), 'the old notes-only page is gone');
 });
@@ -31,7 +31,7 @@ test('the badge counts open requests', () => {
 test('the drawer offers a Load older row that grows the window by 30', () => {
   assert.ok(/Load older/.test(SRC), 'the row is labelled Load older');
   assert.ok(/inbox-load-older/.test(SRC), 'the row carries the class the stylesheet targets');
-  assert.ok(/loaded \+= 30/.test(SRC), 'a click grows the window by 30');
+  assert.ok(/loaded\[key\] \+= 30/.test(SRC), 'a click grows the window by 30');
 });
 
 test('each note has an × that removes it', () => {

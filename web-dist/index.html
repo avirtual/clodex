@@ -34015,7 +34015,13 @@ ${m[2].replace(/^\r?\n/, "")}`;
       }
       function clampLimit(limit) {
         const raw = limit == null ? NaN : Number(limit);
-        return Number.isFinite(raw) ? Math.max(1, Math.min(200, Math.floor(raw))) : DEFAULT_LIMIT;
+        return Number.isFinite(raw) ? Math.max(1, Math.floor(raw)) : DEFAULT_LIMIT;
+      }
+      function pageOf(items, n, keep) {
+        const page = items.slice(0, n);
+        if (keep == null) return page;
+        const kept = items.findIndex((note, i) => i >= n && note.id === keep);
+        return kept === -1 ? page : [...page, items[kept]];
       }
       function createOpenRequests({ listSeatAttention, getNotifications, now = Date.now } = {}) {
         function seats() {
@@ -34055,17 +34061,19 @@ ${m[2].replace(/^\r?\n/, "")}`;
           const { at, requests, blindSeats, open } = assemble(workspaceId);
           return { at, requests, blindSeats, open };
         }
-        function snapshot({ limit = DEFAULT_LIMIT, workspaceId = null } = {}) {
-          const n = clampLimit(limit);
+        function snapshot({ limit = DEFAULT_LIMIT, limits = null, keep = null, workspaceId = null } = {}) {
+          const per = limits && typeof limits === "object" ? limits : {};
+          const n = (key) => clampLimit(per[key] != null ? per[key] : limit);
           const { at, requests, blindSeats, open, parts } = assemble(workspaceId);
           return {
             at,
             requests,
             blindSeats,
             open,
-            shouts: parts.shouts,
-            other: parts.other,
-            resolved: { items: parts.resolved.slice(0, n), hasMore: parts.resolved.length > n }
+            shouts: pageOf(parts.shouts, n("shouts"), keep),
+            other: pageOf(parts.other, n("other"), keep),
+            resolved: { items: pageOf(parts.resolved, n("resolved"), keep), hasMore: parts.resolved.length > n("resolved") },
+            totals: { shouts: parts.shouts.length, other: parts.other.length, resolved: parts.resolved.length }
           };
         }
         function count({ workspaceId = null } = {}) {
@@ -34094,7 +34102,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         const closeBtn = document.getElementById("inbox-close");
         const openBtn = document.getElementById("inbox-open");
         const countEl = document.getElementById("inbox-count");
-        let loaded = 30;
+        let loaded = { shouts: 30, other: 30, resolved: 30 };
         let otherOpen = false;
         let resolvedOpen = false;
         let openReply = null;
@@ -34373,7 +34381,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         async function renderList() {
           const gen = ++renderGen;
           const [snap, wsNames] = await Promise.all([
-            window.api.openRequests({ limit: loaded }).catch(() => null),
+            window.api.openRequests({ limits: { ...loaded }, keep: openReply }).catch(() => null),
             workspaceNames()
           ]);
           if (gen !== renderGen) return;
@@ -34391,7 +34399,13 @@ ${m[2].replace(/^\r?\n/, "")}`;
           const shouts = Array.isArray(snap.shouts) ? snap.shouts : [];
           const other = Array.isArray(snap.other) ? snap.other : [];
           const resolved = snap.resolved && Array.isArray(snap.resolved.items) ? snap.resolved.items : [];
-          const hasMore = !!(snap.resolved && snap.resolved.hasMore);
+          const totals = snap.totals && typeof snap.totals === "object" ? snap.totals : {};
+          const totalOf = (key, items) => Number.isFinite(totals[key]) ? totals[key] : items.length;
+          const resolvedTotal = Number.isFinite(totals.resolved) ? totals.resolved : `${resolved.length}${snap.resolved && snap.resolved.hasMore ? "+" : ""}`;
+          const loadOlder = (key) => button("inbox-load-older", "Load older", "", async () => {
+            loaded[key] += 30;
+            await renderList();
+          });
           const ids = new Set([...shouts, ...other, ...resolved].map((n) => n.id));
           if (openReply != null && !ids.has(openReply)) openReply = null;
           emptyEl.style.display = requests.length + shouts.length + other.length + resolved.length ? "none" : "";
@@ -34401,27 +34415,24 @@ ${m[2].replace(/^\r?\n/, "")}`;
             for (const req of requests) listEl.appendChild(renderRequest(req, wsNames));
           }
           if (shouts.length) {
-            listEl.appendChild(sectionHead("Shouts", shouts.length));
+            listEl.appendChild(sectionHead("Shouts", totalOf("shouts", shouts)));
             for (const note of shouts) listEl.appendChild(renderNote(note, wsNames, focusTarget));
+            if (totalOf("shouts", shouts) > shouts.length) listEl.appendChild(loadOlder("shouts"));
           }
           if (other.length) {
-            const d = fold("Other notes", other.length, otherOpen, (v) => {
+            const d = fold("Other notes", totalOf("other", other), otherOpen, (v) => {
               otherOpen = v;
             });
             for (const note of other) d.appendChild(renderNote(note, wsNames, focusTarget));
+            if (totalOf("other", other) > other.length) d.appendChild(loadOlder("other"));
             listEl.appendChild(d);
           }
           if (resolved.length) {
-            const d = fold("Resolved", `${resolved.length}${hasMore ? "+" : ""}`, resolvedOpen, (v) => {
+            const d = fold("Resolved", resolvedTotal, resolvedOpen, (v) => {
               resolvedOpen = v;
             });
             for (const note of resolved) d.appendChild(renderNote(note, wsNames, focusTarget));
-            if (hasMore) {
-              d.appendChild(button("inbox-load-older", "Load older", "", async () => {
-                loaded += 30;
-                await renderList();
-              }));
-            }
+            if (snap.resolved.hasMore) d.appendChild(loadOlder("resolved"));
             listEl.appendChild(d);
           }
           if (refocus && focusTarget.ta) {
@@ -34432,7 +34443,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         }
         function openDrawer() {
           drawer.classList.remove("hidden");
-          loaded = 30;
+          loaded = { shouts: 30, other: 30, resolved: 30 };
           otherOpen = false;
           resolvedOpen = false;
           clearInterval(tick);
