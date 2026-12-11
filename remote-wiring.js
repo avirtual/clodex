@@ -33,6 +33,7 @@ const { trackedSessionIds } = require('./session-info');
 const { SESSION_ID_RE } = require('./seat-import');
 const { briefPathFor, clientTokenPathFor, idleClearAfterMs, IDLE_CLEAR_MIN_MS } = require('./assistant-sleep');
 const { claudeProjectSlug } = require('./clodex-paths');
+const { RELAY_ROSTER_TTL_MS } = require('./relay-protocol');
 const { parseProfileYaml } = require('./memory-store');
 
 const crypto = require('crypto');
@@ -231,7 +232,9 @@ function createRemoteWiring(deps) {
     thumbnail,
     onSuiteActivity = () => {},
     startRunner = startSuiteRunner,
+    now = Date.now,
   } = deps;
+  const rosterLogged = new Map();
   const thumbPage = createThumbnailer(thumbnail, log);
 
   function argsProjection(base) {
@@ -1219,7 +1222,12 @@ function createRemoteWiring(deps) {
         receiveRoster: ({ via, roster }) => {
           manager._setRelayRoster(via, roster);
           if (roster.some((e) => e && e.origin === via)) manager._rememberDmOrigin(via);
-          log.info('peer', `relay roster from ${via}: ${roster.length} agent(s)`);
+          const at = now();
+          const prev = rosterLogged.get(via);
+          rosterLogged.set(via, { count: roster.length, at });
+          if (!prev || prev.count !== roster.length || at - prev.at > RELAY_ROSTER_TTL_MS) {
+            log.info('peer', `relay roster from ${via}: ${roster.length} agent(s)`);
+          }
         },
         ...offerCallbacks({ getBoxOffer, getOfferFacts, offerDirectory, dialers, getSuiteEngine: () => (closed ? null : getSuiteRunner()), onChange: () => manager._broadcast('offers-changed') }),
         // ---- Peer terminal (t219) ----

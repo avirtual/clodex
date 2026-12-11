@@ -118,7 +118,7 @@ test('an expired roster stops advertising the hub\'s own agents too', () => {
   assert.strictEqual(m._relayViaForOrigin(HUB), null);
 });
 
-function captureReceiveRoster(manager) {
+function captureReceiveRoster(manager, extra = {}) {
   const { createRemoteWiring } = require('../remote-wiring');
   let srv = null;
   const deps = {
@@ -150,6 +150,7 @@ function captureReceiveRoster(manager) {
     readRemoteEnvToken: () => null, resolveRemoteToken: (a, b) => a || b || null,
     appVersion: '9.9.9', isPackaged: () => false,
     getWebInfo: () => null, getWirescopeInfo: () => null,
+    ...extra,
   };
   const remoteMod = require('../remote');
   const orig = remoteMod.RemoteServer;
@@ -177,6 +178,39 @@ test('receiveRoster marks via as a dm origin, putting the outbox branch ahead of
     'once the hub advertises its OWN agents, the outbox route to it is the live one');
   assert.strictEqual(m._relayViaForOrigin(HUB), null,
     'and that origin is still refused the relay path, so the dm cannot take the dropping route');
+});
+
+test('an unchanged relay roster logs once; a changed count and a reconnect each log again', () => {
+  const m = mk();
+  m._rememberDmOrigin = () => {};
+  const lines = [];
+  let clock = 1000;
+  const receiveRoster = captureReceiveRoster(m, {
+    log: { info: (tag, msg) => lines.push(`${tag} ${msg}`), warn() {}, error() {} },
+    now: () => clock,
+  });
+  const one = [{ name: 'worker', origin: 'remote-linux', type: 'claude' }];
+  const two = [...one, { name: 'other', origin: 'remote-linux', type: 'claude' }];
+
+  for (let i = 0; i < 3; i++) { receiveRoster({ via: HUB, roster: one }); clock += 15000; }
+  assert.deepStrictEqual(lines, [`peer relay roster from ${HUB}: 1 agent(s)`]);
+
+  receiveRoster({ via: HUB, roster: two });
+  clock += 15000;
+  receiveRoster({ via: HUB, roster: two });
+  assert.deepStrictEqual(lines, [
+    `peer relay roster from ${HUB}: 1 agent(s)`,
+    `peer relay roster from ${HUB}: 2 agent(s)`,
+  ]);
+
+  clock += 120000;
+  receiveRoster({ via: HUB, roster: two });
+  assert.deepStrictEqual(lines, [
+    `peer relay roster from ${HUB}: 1 agent(s)`,
+    `peer relay roster from ${HUB}: 2 agent(s)`,
+    `peer relay roster from ${HUB}: 2 agent(s)`,
+  ]);
+  assert.strictEqual(m._relayRosterEntries().length, 2, 'every push still lands in the cache');
 });
 
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');

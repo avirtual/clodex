@@ -85,3 +85,9 @@ the warning `client token not stored`, never the token.
 
 ## setSuiteRunnerSlots
 The second writer of the `suiteRunner` record besides `suiteRunner:set` in ipc-handlers.js, because a headless host registers no IPC. It refuses a node whose runner is neither enabled in the record nor forced by `CLODEX_SUITE_RUNNER=1`, and a node with no record at all (a forced runner with no record runs at one slot).
+
+## rosterLogged
+
+The receiver sees no connect event for a roster pusher, so a push arriving more
+than `RELAY_ROSTER_TTL_MS` after the previous one from that `via` counts as the
+first after a reconnect and is logged even when the count is unchanged.

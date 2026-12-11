@@ -13,6 +13,9 @@ blocks a release.
 
 ## Unreleased
 
+- Fixed: A peer added by import now shares this node's agents with it by default, like a peer added by hand; peers imported earlier are unchanged, tick Share my agents with this peer on each.
+- Fixed: The log no longer repeats an unchanged relay roster line every 15 seconds per peer.
+
 ## 5.244.1 — 2026-12-11
 
 - Fixed: The Inbox loads 30 shouts and 30 other notes at a time, each with its own Load older button, instead of every unread note at once; headings and the badge still show the full counts.
