@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.244.1 — 2026-12-11
+
 - Fixed: The Inbox loads 30 shouts and 30 other notes at a time, each with its own Load older button, instead of every unread note at once; headings and the badge still show the full counts.
 
 ## 5.244.0 — 2026-12-07
