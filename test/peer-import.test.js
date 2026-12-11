@@ -189,6 +189,27 @@ test('peer-import: an integer remotePort is carried; a junk one is not', () => {
   assert.strictEqual('remotePort' in byName(cands, 'b').peer, false);
 });
 
+test('peer-import: an imported peer shares this node\'s agents, like one added by hand', () => {
+  const c = byName(collectCandidates(storeOf({
+    prod: { ssh: 'box1', token: 'tok' },
+  }), [], { makeId: ids() }), 'prod');
+  assert.deepStrictEqual(c.peer, { id: 'id-1', label: 'prod', sshHost: 'box1', token: 'tok', shareAgents: true });
+});
+
+test('peer-import: re-importing over an existing peer leaves its shareAgents as it was', () => {
+  const existing = [
+    { id: 'p1', label: 'off', sshHost: 'box1', shareAgents: false },
+    { id: 'p2', label: 'legacy', sshHost: 'box2' },
+  ];
+  const snapshot = JSON.parse(JSON.stringify(existing));
+  const cands = collectCandidates(storeOf({
+    off: { ssh: 'box1' }, legacy: { ssh: 'box2' }, fresh: { ssh: 'box3' },
+  }), existing, { makeId: ids() });
+  assert.deepStrictEqual(cands.map((c) => [c.name, c.action]), [['fresh', 'add'], ['legacy', 'skip'], ['off', 'skip']]);
+  const next = applyCandidates(existing, cands);
+  assert.deepStrictEqual(next, [...snapshot, { id: 'id-1', label: 'fresh', sshHost: 'box3', shareAgents: true }]);
+});
+
 test('peer-import: the context NAME becomes the peer label', () => {
   const c = byName(collectCandidates(storeOf({
     'prod-eu': { ssh: 'box1' },

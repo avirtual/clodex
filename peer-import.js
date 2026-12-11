@@ -156,6 +156,7 @@ function collectCandidates(store, peers, { makeId = () => crypto.randomUUID() } 
       ...transport,
       ...(Number.isInteger(entry.remotePort) ? { remotePort: entry.remotePort } : {}),
       ...(token ? { token } : {}),
+      shareAgents: true,
     };
     staged.push(peer);
     out.push({ name, kind, target, tokenState, action: 'add', reason: null, peer });
