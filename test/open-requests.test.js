@@ -157,3 +157,10 @@ test('snapshot keeps the note named by keep when it falls past its page', () => 
   assert.strictEqual(snap.shouts[30].id, 's56');
   assert.strictEqual(r.snapshot({ limits: { shouts: 30 }, keep: 's90' }).shouts.length, 30, 'a kept note already on the page is not doubled');
 });
+
+test('a section limit above 200 is honoured, so every note stays reachable', () => {
+  const notes = [];
+  for (let i = 1; i <= 250; i++) notes.push({ id: `s${i}`, from: 'alice', createdAt: i, readAt: null });
+  const r = rig([], notes);
+  assert.strictEqual(r.snapshot({ limits: { shouts: 250 } }).shouts.length, 250);
+});

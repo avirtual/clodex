@@ -258,3 +258,19 @@ test('Mark all read asks main to mark every note, not the loaded page', async (t
   await h.ids['inbox-mark-all'].fire('click');
   assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'markAllNotificationsRead'), [['markAllNotificationsRead']]);
 });
+
+test('Load older reaches all 250 shouts in 8 clicks, then the button is gone', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const h = harness({ snapshot: realSnapshot(shoutNotes(250)) });
+  h.drawer.openDrawer();
+  await flush();
+  let clicks = 0;
+  while (h.list.find('inbox-load-older').length && clicks < 20) {
+    await h.list.find('inbox-load-older')[0].fire('click');
+    await flush();
+    clicks++;
+  }
+  assert.strictEqual(clicks, 8);
+  assert.strictEqual(h.list.find('inbox-item').length, 250);
+  assert.strictEqual(h.list.find('inbox-load-older').length, 0);
+});

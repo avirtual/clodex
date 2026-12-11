@@ -57,7 +57,7 @@ function coverageText({ open = 0, at = 0, blindSeats = [] } = {}) {
 
 function clampLimit(limit) {
   const raw = limit == null ? NaN : Number(limit);
-  return Number.isFinite(raw) ? Math.max(1, Math.min(200, Math.floor(raw))) : DEFAULT_LIMIT;
+  return Number.isFinite(raw) ? Math.max(1, Math.floor(raw)) : DEFAULT_LIMIT;
 }
 
 function pageOf(items, n, keep) {
