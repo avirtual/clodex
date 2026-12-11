@@ -909,8 +909,8 @@ function registerIpcHandlers(deps) {
     return ws == null ? '' : ws;
   }
   handle('requests:snapshot', (e, opts) => {
-    const limit = opts && typeof opts === 'object' ? opts.limit : undefined;
-    return openRequests.snapshot({ limit, workspaceId: requestScope(e) });
+    const o = opts && typeof opts === 'object' ? opts : {};
+    return openRequests.snapshot({ limit: o.limit, limits: o.limits, keep: o.keep, workspaceId: requestScope(e) });
   });
   handle('requests:count', (e) => openRequests.count({ workspaceId: requestScope(e) }));
   handle('session:reveal', (_e, name) => (typeof revealSession === 'function'

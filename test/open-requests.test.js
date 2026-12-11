@@ -133,3 +133,27 @@ test('t1891: an inject-stuck seat is a request row carrying its kind; a permissi
     { name: 'perm', workspaceId: 'w1', ts: 60, message: 'Bash: ls', pending: 0 },
   ]);
 });
+
+test('snapshot pages shouts and other per section and reports each true total', () => {
+  const notes = [];
+  for (let i = 1; i <= 100; i++) notes.push({ id: `s${i}`, from: 'alice', createdAt: i, readAt: null });
+  for (let i = 1; i <= 40; i++) notes.push({ id: `o${i}`, from: 'plugin:weather', createdAt: i, readAt: null });
+  const r = rig([], notes);
+  const snap = r.snapshot({ limits: { shouts: 30, other: 60 } });
+  assert.strictEqual(snap.shouts.length, 30);
+  assert.strictEqual(snap.shouts[0].id, 's100', 'newest first');
+  assert.strictEqual(snap.other.length, 40);
+  assert.deepStrictEqual(snap.totals, { shouts: 100, other: 40, resolved: 0 });
+  assert.strictEqual(r.count().unread, 140, 'the count covers every unread note, not the page');
+  assert.strictEqual(r.count().open, 100);
+});
+
+test('snapshot keeps the note named by keep when it falls past its page', () => {
+  const notes = [];
+  for (let i = 1; i <= 100; i++) notes.push({ id: `s${i}`, from: 'alice', createdAt: i, readAt: null });
+  const r = rig([], notes);
+  const snap = r.snapshot({ limits: { shouts: 30 }, keep: 's56' });
+  assert.strictEqual(snap.shouts.length, 31);
+  assert.strictEqual(snap.shouts[30].id, 's56');
+  assert.strictEqual(r.snapshot({ limits: { shouts: 30 }, keep: 's90' }).shouts.length, 30, 'a kept note already on the page is not doubled');
+});

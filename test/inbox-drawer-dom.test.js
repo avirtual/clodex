@@ -65,14 +65,14 @@ function harness({ snapshot, focusSeat = () => false, reveal = { ok: true }, rep
   const subs = {};
   const sub = (name) => (fn) => { subs[name] = fn; };
   const api = {
-    openRequests: async (opts) => { calls.push(['openRequests', opts]); return snapshot(); },
+    openRequests: async (opts) => { calls.push(['openRequests', opts]); return snapshot(opts); },
     openRequestCount: async () => ({ open: snapshot().open }),
     listWorkspaces: async () => [],
     revealSession: async (name) => { calls.push(['revealSession', name]); return reveal; },
     replyNotification: async (id, text) => { calls.push(['replyNotification', id, text]); return reply(); },
     markNotificationRead: async (id) => { calls.push(['markNotificationRead', id]); },
     removeNotification: async () => {},
-    markAllNotificationsRead: async () => {},
+    markAllNotificationsRead: async (...a) => { calls.push(['markAllNotificationsRead', ...a]); },
     onIpcMessage: sub('ipc'),
     onNotificationsChanged: sub('notes'),
     onAttentionChanged: sub('attention'),
@@ -200,4 +200,61 @@ test('a repaint during an in-flight reply cannot send it twice, and a failure sh
   const status = h.list.find('inbox-reply-status')[0];
   assert.ok(status && /seat-a is no longer running/.test(status.textContent), 'the error is on the attached row');
   assert.strictEqual(h.list.find('inbox-reply-input')[0].value, 'once', 'the draft stays');
+});
+
+function shoutNotes(n, from = 1) {
+  const out = [];
+  for (let i = from; i < from + n; i++) out.push({ id: `s${i}`, from: 'seat-a', body: `note ${i}`, createdAt: i, readAt: null });
+  return out;
+}
+
+function realSnapshot(notes) {
+  const { createOpenRequests } = require('../open-requests');
+  const r = createOpenRequests({ listSeatAttention: () => [], getNotifications: () => ({ list: () => notes }) });
+  return (opts) => r.snapshot(opts);
+}
+
+test('100 shouts render 30 with a Load older button, 60 after one click; heading and badge count 100', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const h = harness({ snapshot: realSnapshot(shoutNotes(100)) });
+  h.drawer.openDrawer();
+  await flush();
+  assert.strictEqual(h.list.find('inbox-item').length, 30);
+  assert.ok(h.list.find('inbox-section')[0].textContent === 'Shouts (100)', 'the heading shows the true total');
+  assert.strictEqual(h.ids['inbox-count'].textContent, '100', 'the badge counts every unread shout');
+  const older = h.list.find('inbox-load-older');
+  assert.strictEqual(older.length, 1);
+  await older[0].fire('click');
+  await flush();
+  assert.strictEqual(h.list.find('inbox-item').length, 60);
+});
+
+test('a note open for reply stays rendered when newer notes push it to position 45', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const notes = shoutNotes(100);
+  const h = harness({ snapshot: realSnapshot(notes) });
+  h.drawer.openDrawer();
+  await flush();
+  const rows = h.list.find('inbox-item');
+  const target = rows.findIndex((el) => el.textContent.includes('note 81'));
+  assert.strictEqual(target, 19, 'ENTER: s81 is the 20th row');
+  await rows[target].find('inbox-reply-toggle')[0].fire('click');
+  await flush();
+  notes.push(...shoutNotes(25, 101));
+  h.subs.notes();
+  await flush();
+  const after = h.list.find('inbox-item');
+  const at = after.findIndex((el) => el.textContent.includes('note 81'));
+  assert.ok(at >= 30, `ENTER: s81 sits past the 30-row page edge (row ${at})`);
+  assert.strictEqual(after.length, 31);
+  assert.ok(after[at].find('inbox-reply-input')[0], 'its reply box is still open');
+});
+
+test('Mark all read asks main to mark every note, not the loaded page', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const h = harness({ snapshot: realSnapshot(shoutNotes(100)) });
+  h.drawer.openDrawer();
+  await flush();
+  await h.ids['inbox-mark-all'].fire('click');
+  assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'markAllNotificationsRead'), [['markAllNotificationsRead']]);
 });
