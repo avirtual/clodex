@@ -34015,7 +34015,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
       }
       function clampLimit(limit) {
         const raw = limit == null ? NaN : Number(limit);
-        return Number.isFinite(raw) ? Math.max(1, Math.min(200, Math.floor(raw))) : DEFAULT_LIMIT;
+        return Number.isFinite(raw) ? Math.max(1, Math.floor(raw)) : DEFAULT_LIMIT;
       }
       function pageOf(items, n, keep) {
         const page = items.slice(0, n);
