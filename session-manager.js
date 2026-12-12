@@ -2672,7 +2672,7 @@ function createSessionManager(deps) {
           try { if (this._holdKeeper && !session.forked) this._holdKeeper.endSession(priorSid); } catch { /* observer-grade */ }
           if (this._wireTelemetry) this._wireTelemetry.forgetSession(name);
           session._holdRearmed = false;
-          try { arm.onContextReset(name); } catch { /* observer-grade */ }
+          try { arm.onContextReset(name, this._armCtx(session)); } catch { /* observer-grade */ }
           // Refresh before the continuation: the clear discarded every delivered delta, so the gap is re-staged for the new
           // conversation's first turn. The CLI rebuilds its system block from its own snapshot, so the frozen prompt file is left alone.
           const snapshotSid = session.forked ? sessionId : priorSid;

@@ -593,9 +593,10 @@ const hintArm = createHintArm({
   personalAsk,
   withSharedTerm: withSharedHintTerm,
   loadState: (agent, id) => memoryLoad.stateOf(agent, id),
-  armHints: ({ base, route, id, text, ttl_s, turn_start_only, once }) =>
-    ProxyClient.armHints(base, route, [{ id, text, ttl_s, turn_start_only, once }]),
+  armHints: ({ base, route, id, text, ttl_s, turn_start_only, once, pop_at }) =>
+    ProxyClient.armHints(base, route, [{ id, text, ttl_s, turn_start_only, once, ...(pop_at ? { pop_at } : {}) }]),
   clearHints: ({ base, route, id }) => ProxyClient.clearHints(base, route, id),
+  turnEndPops: (base) => proxyPoller.hintsPopAtTurnEnd(base),
   log,
 });
 

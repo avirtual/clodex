@@ -279,6 +279,13 @@ function createProxyPoller({
       return result;
     }
 
+    hintsPopAtTurnEnd(base) {
+      const cached = this.probeCache.get(base);
+      if (!cached || Date.now() - cached.ts >= PROXY_PROBE_TTL) return false;
+      const caps = cached.result && cached.result.capabilities;
+      return !!(caps && caps.hints && caps.hints.pop_at === true);
+    }
+
     async _tick() {
       if (this._busy) return;
       for (const name of this.last.keys()) {

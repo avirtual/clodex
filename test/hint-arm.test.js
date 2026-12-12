@@ -1658,7 +1658,7 @@ function recorder() {
     onDraft: (key, draft, ctx, opts) => calls.push({ fn: 'onDraft', key, draft, ctx, opts }),
     disarm: (key, ctx) => calls.push({ fn: 'disarm', key, ctx }),
     onSubmit: (key) => calls.push({ fn: 'onSubmit', key }),
-    onContextReset: (agent) => calls.push({ fn: 'onContextReset', agent }),
+    onContextReset: (agent, ctx) => calls.push({ fn: 'onContextReset', agent, ctx }),
     forget: (key) => calls.push({ fn: 'forget', key }),
   };
 }
@@ -1828,7 +1828,7 @@ test('write: Ctrl-C disarms rather than arming', async () => {
 test('write: a clear (new sessionId) and a compact both end the offer cooldown', async () => {
   const rec = recorder();
   const h = mkManager({ hintArm: rec });
-  await spawned(h, 'a');
+  (await spawned(h, 'a')).proxyAgent = 'clodex-a-route';
   try {
     const w = h.watchers.find((x) => x.name === 'a');
     assert.ok(w, 'ENTER: the watcher callbacks must have been captured');
@@ -1842,6 +1842,9 @@ test('write: a clear (new sessionId) and a compact both end the offer cooldown',
     assert.strictEqual(rec.calls.filter((c) => c.fn === 'onContextReset').length, 1,
       'a changed session id is /clear — whatever was offered is no longer in front of the model');
     assert.strictEqual(rec.calls.filter((c) => c.fn === 'onContextReset').pop().agent, 'a');
+    const clearCtx = rec.calls.filter((c) => c.fn === 'onContextReset').pop().ctx;
+    assert.deepStrictEqual(clearCtx, h.m._armCtx(h.m.sessions.get('a')));
+    assert.strictEqual(clearCtx.route, 'clodex-a-route', 'the clear withdraws on the seat\'s own route');
     // The same id again is not a transition.
     w.onSessionId('sid-2');
     assert.strictEqual(rec.calls.filter((c) => c.fn === 'onContextReset').length, 1,
@@ -1851,6 +1854,8 @@ test('write: a clear (new sessionId) and a compact both end the offer cooldown',
     assert.strictEqual(rec.calls.filter((c) => c.fn === 'onContextReset').length, 2,
       'compaction ends the cooldown too — this fires for the CLI\'s own auto-compact, because the '
       + 'watcher reads the transcript rather than only knowing about compactions Clodex triggered');
+    assert.strictEqual(rec.calls.filter((c) => c.fn === 'onContextReset').pop().ctx, undefined,
+      'a compaction does not withdraw the hint');
   } finally { h.stop('a'); }
 });
 
