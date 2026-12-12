@@ -192,6 +192,7 @@ def _identity():
                       # EVERY request forever instead of once — the expensive
                       # failure, and invisible from the consumer side.
                       "pop": True,
+                      "pop_at": True,
                       "native": sorted(hints_native_mod.PROVIDERS),
                       "caps": {"total_chars": hints_mod.HINTS_MAX_CHARS,
                                "per_hint_chars": hints_mod.HINTS_MAX_ONE,

@@ -1820,7 +1820,7 @@ async def handler(request: Request) -> Response:
                     # agent_id + req_id carry the pop protocol: the raw subagent
                     # signal for the eligibility gate, and the key that lets
                     # receipts commit-or-roll-back this request's reservation.
-                    agent_id=agent_id, req_id=n)
+                    agent_id=agent_id, req_id=n, client_body=raw)
                 if th:
                     record["tail_hints"] = th
                     if th.get("hint_ids"):
