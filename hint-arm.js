@@ -217,6 +217,10 @@ function whyOf(r) {
   return `${r.id} on=${hits || '?'} score=${s}${c}`;
 }
 
+function proxyHintOf({ id, text, ttl_s, turn_start_only, once, pop_at }) {
+  return { id, text, ttl_s, turn_start_only, once, ...(pop_at ? { pop_at } : {}) };
+}
+
 function countTerms(draft, terms) {
   try { return terms(draft).length; } catch { return 0; }
 }
@@ -241,7 +245,7 @@ function createHintArm({
   // Applied AFTER every ranker and ledger, so it narrows what was already
   // admitted and can never widen it. Absent, the winner rides alone.
   selectWithinBudget = null, maxUnits = 3,
-  log = null, now = Date.now,
+  log = null, now = Date.now, turnEndPops = null,
   // Read per call, never captured: the setting is a live checkbox, so a value
   // sampled at construction would need an app restart to take effect.
   enabled = null,
@@ -259,6 +263,7 @@ function createHintArm({
   const genOf = (key) => gens.get(key) || 0;
 
   const debug = (msg) => { try { if (log && log.debug) log.debug('hint', msg); } catch {} };
+  const popsAtTurnEnd = (base) => { try { return !!(turnEndPops && turnEndPops(base) === true); } catch { return false; } };
 
   const stateOf = (agent, id) => {
     // A lookup that throws resolves to ABSENT, never to FULL. The asymmetry is
@@ -499,7 +504,9 @@ function createHintArm({
     st.lastIds = ids;
     let p;
     try {
-      p = armHints({ base, route, id: HINT_ID, text, ttl_s: TTL_S, turn_start_only: true, once: true });
+      const hint = { base, route, id: HINT_ID, text, ttl_s: TTL_S, turn_start_only: true, once: true };
+      if (popsAtTurnEnd(base)) hint.pop_at = 'turn_end';
+      p = armHints(hint);
     } catch (e) { st.lastIds = null; debug(`arm threw for ${route}: ${e.message}`); return; }
     const post = { draft, preArm, postedAt: now(), settled: false, late: false, void: false, submitted: false, promise: null };
     st.post = post;
@@ -631,7 +638,17 @@ function createHintArm({
     // Context cleared or compacted: whatever was offered is no longer in front
     // of the model, so the cooldown ends early. This is the "or until cleared,
     // whichever comes first" half of the rule.
-    onContextReset(agent) { offered.delete(agent); },
+    onContextReset(agent, ctx = null) {
+      offered.delete(agent);
+      const { base, route } = ctx || {};
+      if (!base || !route) return;
+      const st = armed.get(agent);
+      if (st) { st.lastIds = null; if (st.post) st.post.void = true; }
+      try {
+        Promise.resolve(clearHints({ base, route, id: HINT_ID }))
+          .catch((e) => debug(`reset clear failed for ${route}: ${e && e.message}`));
+      } catch (e) { debug(`reset clear threw for ${route}: ${e.message}`); }
+    },
 
     // Session teardown. The COOLDOWN LEDGER GOES WITH IT, because it is keyed by
     // agent while this is keyed by session — and a retired seat's name is reused
@@ -654,6 +671,6 @@ function createHintArm({
 }
 
 module.exports = {
-  foldDraft, createHintArm,
+  foldDraft, createHintArm, proxyHintOf,
   DRAFT_CAP, MIN_TERMS, COOLDOWN_MS, HINT_ID, TTL_S, DEBOUNCE_MS, HOLD_MAX_MS,
 };

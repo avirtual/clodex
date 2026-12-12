@@ -346,7 +346,7 @@
 ### Invariants
 
 - `purgeWorkspace` tears a workspace down over persistence, not the live map, because an archived seat is never spawned and so never appears in `listForWorkspace`.
-- `purgeWorkspace` calls `clearHintForRecord` before each remove, since dropping the record is the last moment the proxy route id is knowable and the hint table has no TTL.
+- `purgeWorkspace` calls `clearHintForRecord` before each remove, since dropping the record is the last moment the proxy route id is knowable and the spawner-hint override (`ProxyClient.spawnerHint`, not the `/_hints` registry, whose entries carry `ttl_s`) has no TTL.
 - `list` resolves a seat's role once per call and reuses it for the ticket badge, so the badge and the row's role cannot disagree about which role a seat holds.
 - `list` leaves role and ticket null for non-agent sessions by construction, since a bash session has no registry entry and cannot hold a role.
 - `ensureVoiceEngine` keeps exactly one engine per box by sharing the in-flight `_spawnVoiceEngine` promise and clearing it in finally.

@@ -14,4 +14,12 @@ Does not bump the generation: `_armSubmit` in session-manager.js calls the final
 
 ## lapse
 
-The proxy pops a `turn_start_only` hint on the first request of whatever turn is next, so a POST that lands after its Enter was released must be DELETEd, not left to its TTL: 4 of 9 measured late arms rode an unrelated later turn, two of them injected.
+The proxy latches a `turn_start_only` hint on the first request of whatever turn is next (with `pop_at: "turn_end"` it then rides that whole turn; on a proxy without `capabilities.hints.pop_at` it pops on that first 200), so a POST that lands after its Enter was released must be DELETEd, not left to its TTL: 4 of 9 measured late arms rode an unrelated later turn, two of them injected.
+
+## onContextReset
+
+Withdraws only when given a ctx: the clear branch passes the seat's, the compact branch passes none. After a compaction the proxy finds the latched boundary message gone and detaches the latch, which then rides nothing, per wirescope v0.6.88's continuation rule.
+
+## turnEndPops
+
+Sync and never awaited: `rank` reads it on the Enter path, so a lookup that waits on a probe would hold up the operator's message. engine.js answers it from `ProxyPoller.hintsPopAtTurnEnd`'s cache.

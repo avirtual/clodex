@@ -74,14 +74,17 @@ def anthropic(blob, *, n, ts, agent, role, model, session_id, session_key,
     # every agent on the box spends the same plan. A probe's 429 is a burst
     # collision, not the plan wall — quota files it apart from `last_429`.
     quota_mod.note(resp_headers, status_code=status_code, probe=probe)
-    # ONE-SHOT POP: commit on a 200, roll back on anything else. THIS is the
-    # confirmation point — 5.9% of forwarded requests never reach a 200 and
-    # failures come in runs up to 38, so a pop at injection would silently
-    # discard payloads. Rollback leaves the entry armed to ride the retry.
-    pop_log = hints_mod.commit_pops(n, status_code, session_id=session_id)
+    pop_log = None
     if is_messages:
         usage = billing_mod._parse_usage_from_sse(blob)
         meta = billing_mod._parse_response_meta(blob)
+        # ONE-SHOT POP: commit on a 200, roll back on anything else. THIS is the
+        # confirmation point — 5.9% of forwarded requests never reach a 200 and
+        # failures come in runs up to 38, so a pop at injection would silently
+        # discard payloads. Rollback leaves the entry armed to ride the retry.
+        pop_log = hints_mod.commit_pops(
+            n, status_code, session_id=session_id,
+            ends_turn=meta.get("stop_reason") not in (None, "tool_use"))
         # the title side-call's answer IS the session title — keep it
         if title_call and session_id and meta_mod._title_from_text(meta.get("text")):
             writer_mod._enqueue_meta(session_id,

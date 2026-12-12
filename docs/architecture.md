@@ -1008,6 +1008,12 @@ accept teardown removes.
   the operator types, pre-arm on a typing pause, re-arm on Enter. THE ARM MUST
   PRECEDE ENTER — a hint is `turn_start_only` + `once`, Enter reaches the CLI in
   ~0ms and a rank takes 190–320ms, so arming ON Enter always lands a turn late.
+  On a proxy whose `/_identity` advertises `capabilities.hints.pop_at` (read
+  from `ProxyPoller.hintsPopAtTurnEnd`'s cached probe, never fetched on Enter)
+  the hint also carries `pop_at: "turn_end"`: it rides every main-line request
+  of the turn it first lands in and pops when that turn ends. An older proxy,
+  or a cold cache, gets the plain `once` object, which pops on the first 200.
+  A `/clear` DELETEs it (`onContextReset` with the seat's ctx).
 - **hint-retrieve.js** — the lexical retriever behind the injector: rank records
   against a draft and pick the ones worth spending tail budget on. The
   `retrieve(draft, {agent, limit}) -> [record]` interface is deliberately not

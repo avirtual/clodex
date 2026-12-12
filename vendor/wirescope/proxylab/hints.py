@@ -56,8 +56,18 @@ current rate. So this ships on ECONOMICS (bounded tiny downside, positive EV
 under any plausible effect size), not on evidence, and every measurement report
 must carry its CI + the smallest detectable effect so an underpowered look is
 never recorded as a null. See CHANGELOG for the pre-registered arm design.
+
+TURN-SCOPED ONE-SHOTS (`once` + `pop_at:"turn_end"`, hints_contract.md § pop_at):
+the first ride LATCHES the turn (session, settled-boundary index L, hash of
+messages[L]); every later main-line request that still holds that message with
+no pure-text user message after it carries the hint, and it pops on the first
+200 whose stop_reason is not tool_use (receipts' `is_turn` rule). A new user
+turn drops it; a request that lacks messages[L] is
+detached and leaves it latched. The latch lives in `_LATCHED`, never on the
+registry entry.
 """
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -86,6 +96,8 @@ HINTS_MAX_CHARS = int(os.environ.get("HINTS_MAX_CHARS", "3500"))
 HINTS_MAX_ONE = int(os.environ.get("HINTS_MAX_ONE", "2500"))
 # Hard ceiling on registered hints per scope (registry hygiene, not wire cost).
 HINTS_MAX_PER_SCOPE = int(os.environ.get("HINTS_MAX_PER_SCOPE", "16"))
+HINTS_TURN_MAX_S = float(os.environ.get("HINTS_TURN_MAX_S", "3600"))
+_POP_AT = ("first_ok", "turn_end")
 # When a cache marker sits on the trailing role:"system" roster message, the last
 # USER message is no longer the deepest position, so a user-tail append would land
 # inside a cached segment. This falls back to appending after that marker instead
@@ -245,6 +257,13 @@ def _validate(payload, *, require_ttl):
             # is worse than none.
             return (f"hint {hid!r}: ttl_s is REQUIRED for once:true "
                     "(an armed payload with no expiry goes stale, not away)"), None
+        pop_at = it.get("pop_at")
+        if pop_at is not None and (not isinstance(pop_at, str) or pop_at not in _POP_AT):
+            return (f"hint {hid!r}: pop_at must be one of {list(_POP_AT)}, "
+                    f"got {pop_at!r}"), None
+        if pop_at is not None and not once:
+            return (f"hint {hid!r}: pop_at is valid only with once:true "
+                    "(it says when a one-shot pops)"), None
         total += len(text)
         entry = {"id": hid, "text": text.strip(), "ttl_s": ttl,
                  "set_at": time.time(), "turn_start_only": tso,
@@ -258,6 +277,8 @@ def _validate(payload, *, require_ttl):
                           "expect_session": xs.strip() if xs else None})
         if once:
             entry["armed_at"] = time.time()
+        if pop_at is not None:
+            entry["pop_at"] = pop_at
         out.append(entry)
     if total > HINTS_MAX_CHARS:
         # NAME THE CULPRIT. The total is shared across scopes, so one oversized
@@ -288,6 +309,7 @@ def set_hints(payload, *, agent=None, session=None, mode="merge"):
         return 400, ({"ok": False, **err} if isinstance(err, dict)
                      else {"ok": False, "reason": err})
     reg = _AGENT_HINTS if agent is not None else _SESSION_HINTS
+    kind = "agent" if agent is not None else "session"
     key = agent if agent is not None else session
     cur = {} if mode == "replace" else dict(reg.get(key) or {})
     if mode == "replace" and agent is not None:
@@ -298,6 +320,10 @@ def set_hints(payload, *, agent=None, session=None, mode="merge"):
         return 400, {"ok": False, "reason": f"scope would hold {len(cur)} hints "
                      f"(max {HINTS_MAX_PER_SCOPE}); clear some first"}
     reg[key] = cur
+    if mode == "replace":
+        _unlatch_scope(kind, key)
+    for h in hints:
+        _LATCHED.pop((kind, key, h["id"]), None)
     if agent is not None:
         for h in hints:
             _persist_agent(agent, h)
@@ -312,14 +338,17 @@ def clear_hints(*, agent=None, session=None, hint_id=None):
     absent hint is a success, so a consumer can clear unconditionally without a
     read-modify-write (clodex's ask: clearing as cheap as setting)."""
     reg = _AGENT_HINTS if agent is not None else _SESSION_HINTS
+    kind = "agent" if agent is not None else "session"
     key = agent if agent is not None else session
     removed = 0
     if hint_id:
+        _LATCHED.pop((kind, key, hint_id), None)
         if (reg.get(key) or {}).pop(hint_id, None) is not None:
             removed = 1
         if agent is not None:
             _unpersist_agent(agent, hint_id)
     else:
+        _unlatch_scope(kind, key)
         removed = len(reg.pop(key, {}) or {})
         if agent is not None:
             _unpersist_agent(agent)
@@ -372,7 +401,6 @@ _MODE_TALLY = {}
 
 
 # ---- one-shot pop: RESERVE at injection, COMMIT on a 200 --------------------
-# request-id -> [(scope_kind, scope_key, hint_id, session_id), ...]
 # WHY TWO PHASES: 5.9% of forwarded requests never reach a 200 (3.60% no response
 # at all, 1.19% 404, 0.86% 429, 0.21% 529), and failures CLUSTER — 1,160 failure
 # runs, median 1 but p90 6 and max 38 CONSECUTIVE. Popping at injection would
@@ -382,6 +410,127 @@ _MODE_TALLY = {}
 # entry armed to ride the retry with no re-POST.
 _RESERVED = {}
 _RESERVED_MAX = 512
+_LATCHED = {}
+_LATCHED_MAX = 512
+
+
+def _unlatch_scope(kind, key):
+    for lk in [lk for lk in _LATCHED if lk[0] == kind and lk[1] == key]:
+        _LATCHED.pop(lk, None)
+
+
+def _cc_free(o):
+    if isinstance(o, dict) and isinstance(o.get("content"), str):
+        o = {**o, "content": [{"type": "text", "text": o["content"]}]}
+    if isinstance(o, dict):
+        return {k: _cc_free(v) for k, v in o.items() if k != "cache_control"}
+    if isinstance(o, list):
+        return [_cc_free(x) for x in o]
+    return o
+
+
+def _msg_hash(m):
+    return hashlib.sha256(json.dumps(_cc_free(m), sort_keys=True,
+                                     default=str).encode()).hexdigest()
+
+
+def _turn_key(msgs):
+    try:
+        from . import transforms as transforms_mod
+        boundary = transforms_mod._settled_boundary(msgs)
+        if boundary < 0:
+            return None
+        return boundary, _msg_hash(msgs[boundary])
+    except Exception:
+        return None
+
+
+def _is_pure_text_user(m):
+    if not isinstance(m, dict) or m.get("role") != "user":
+        return False
+    c = m.get("content")
+    if isinstance(c, str):
+        return bool(c.strip())
+    if not isinstance(c, list):
+        return False
+    types = {b.get("type") for b in c if isinstance(b, dict)}
+    return "text" in types and "tool_result" not in types
+
+
+def _is_ping(obj):
+    try:
+        from . import meta as meta_mod
+        return bool(meta_mod._is_keepwarm_ping(obj))
+    except Exception:
+        return True
+
+
+def _client_messages(obj, gate_info):
+    gi = gate_info if gate_info is not None else {}
+    if "_client_msgs" not in gi:
+        msgs = None
+        raw = gi.get("client_body")
+        if raw is not None:
+            try:
+                body = json.loads(raw) if isinstance(raw, (bytes, str)) else raw
+                msgs = body.get("messages") if isinstance(body, dict) else None
+            except Exception:
+                msgs = None
+        if not isinstance(msgs, list):
+            msgs = (obj or {}).get("messages") or []
+        gi["_client_msgs"] = msgs
+    return gi["_client_msgs"]
+
+
+def _turn_verdict(latch, h, obj, session, agent_id, gate_info):
+    if _is_raw_subagent(obj, agent_id):
+        return "hold", "subagent"
+    if _is_ping(obj):
+        return "hold", "keepwarm"
+    want = h.get("expect_session")
+    if want and want != session:
+        return "hold", "session_mismatch"
+    if session != latch["session"]:
+        return "turn_changed", None
+    msgs = _client_messages(obj, gate_info)
+    at = latch["L"]
+    if at >= len(msgs) or _msg_hash(msgs[at]) != latch["H"]:
+        return "detached", None
+    if any(_is_pure_text_user(m) for m in msgs[at + 1:]):
+        return "turn_changed", None
+    return "carry", None
+
+
+def _evict_oldest_latch():
+    lk = min(_LATCHED, key=lambda k: _LATCHED[k]["latched_at"])
+    _LATCHED.pop(lk, None)
+    kind, scope, hid = lk
+    reg = _AGENT_HINTS if kind == "agent" else _SESSION_HINTS
+    (reg.get(scope) or {}).pop(hid, None)
+    if scope in reg and not reg[scope]:
+        reg.pop(scope, None)
+    print(f"[hints] DROP {hid} latch evicted (oldest of {_LATCHED_MAX})",
+          flush=True)
+
+
+def _ride_latches(hints, session_id):
+    riding = []
+    for h in hints:
+        lk = h.get("_latch")
+        if lk is None:
+            continue
+        latch = _LATCHED.get(lk)
+        if latch is None and h.get("_turn_key"):
+            while len(_LATCHED) >= _LATCHED_MAX:
+                _evict_oldest_latch()
+            at, digest = h["_turn_key"]
+            latch = _LATCHED[lk] = {"session": session_id, "L": at, "H": digest,
+                                    "latched_at": time.time(), "rides": 0}
+        if latch is None:
+            continue
+        latch["rides"] += 1
+        riding.append(h["id"])
+    return riding
 
 
 def _reserve_pops(req_id, hints, session_id):
@@ -393,15 +542,17 @@ def _reserve_pops(req_id, hints, session_id):
         return
     if len(_RESERVED) > _RESERVED_MAX:
         _RESERVED.clear()            # bound; an orphaned reservation just re-arms
-    _RESERVED[req_id] = [(h.get("source"), h.get("_scope"), h["id"], session_id)
+    _RESERVED[req_id] = [(h.get("source"), h.get("_scope"), h["id"], session_id,
+                          h.get("_latch"), _LATCHED.get(h.get("_latch")))
                          for h in items]
 
 
-def commit_pops(req_id, status_code, session_id=None):
+def commit_pops(req_id, status_code, session_id=None, ends_turn=True):
     """COMMIT (200) or ROLL BACK (anything else) the pops reserved for a request.
     Called from receipts.anthropic — the single turn-finalize convergence both
     wires already call, which has status_code/session_id/role/agent_header_id in
-    scope. Returns a small log dict for the receipt, or None."""
+    scope. Returns a small log dict for the receipt, or None.
+    `ends_turn` is receipts' `is_turn` stop rule: stop_reason not in (None, "tool_use")."""
     items = _RESERVED.pop(req_id, None)
     if not items:
         return None
@@ -411,13 +562,20 @@ def commit_pops(req_id, status_code, session_id=None):
         # never-delivered and delivered-unused.
         return {"popped": [], "rolled_back": [i[2] for i in items],
                 "status_code": status_code}
-    popped = []
-    for kind, scope, hid, sid in items:
+    popped, kept = [], []
+    for kind, scope, hid, sid, lk, latch in items:
         reg = _AGENT_HINTS if kind == "agent" else _SESSION_HINTS
         key = scope if kind == "agent" else sid
         entry = (reg.get(key) or {}).get(hid)
         if entry is None:
             continue
+        if lk is not None:
+            if latch is None or _LATCHED.get(lk) is not latch:
+                continue
+            if not ends_turn:
+                kept.append(hid)
+                continue
+            _LATCHED.pop(lk, None)
         entry["delivered_session"] = session_id or sid
         entry["delivered_at"] = time.time()
         reg[key].pop(hid, None)
@@ -428,8 +586,11 @@ def commit_pops(req_id, status_code, session_id=None):
         popped.append(hid)
         print(f"[hints] POP {hid} delivered to session="
               f"{str(session_id or sid)[:12]}… (200)", flush=True)
-    return {"popped": popped, "rolled_back": [], "status_code": status_code,
-            "delivered_session": session_id}
+    out = {"popped": popped, "rolled_back": [], "status_code": status_code,
+           "delivered_session": session_id}
+    if kept:
+        out["kept_tool_use"] = kept
+    return out
 
 
 def _note_injection(session_id, log):
@@ -481,11 +642,13 @@ def forget(session_id):
     _NATIVE_ON.pop(session_id, None)
     _LAST_INJECTION.pop(session_id, None)
     _MODE_TALLY.pop(session_id, None)
+    _unlatch_scope("session", session_id)
 
 
-def _live(h, now=None):
-    """False iff the hint has aged past its ttl."""
+def _live(h, now=None, latch=None):
     now = now or time.time()
+    if latch is not None:
+        return (now - latch["latched_at"]) < HINTS_TURN_MAX_S
     ttl = h.get("ttl_s")
     return ttl is None or (now - h["set_at"]) < ttl
 
@@ -495,9 +658,14 @@ def _expire(reg, key, now):
     cur = reg.get(key)
     if not cur:
         return []
-    dead = [hid for hid, h in cur.items() if not _live(h, now)]
+    kind = "agent" if reg is _AGENT_HINTS else "session"
+    dead = [hid for hid, h in cur.items()
+            if not _live(h, now, _LATCHED.get((kind, key, hid)))]
     for hid in dead:
         cur.pop(hid, None)
+        if _LATCHED.pop((kind, key, hid), None) is not None:
+            print(f"[hints] DROP {hid} latched past HINTS_TURN_MAX_S="
+                  f"{HINTS_TURN_MAX_S:g}s", flush=True)
     if not cur:
         reg.pop(key, None)
     return dead
@@ -531,6 +699,13 @@ def read_scope(*, agent=None, session=None):
                 h["armed"] = True
                 h["armed_age_s"] = (round(now - h["armed_at"], 1)
                                     if h.get("armed_at") else None)
+    for k, kind, key in (("agent_hints", "agent", agent),
+                         ("session_hints", "session", session)):
+        for h in out.get(k) or []:
+            latch = _LATCHED.get((kind, key, h["id"]))
+            if latch is not None:
+                h["latched_at"] = latch["latched_at"]
+                h["rides"] = latch["rides"]
     out["caps"] = {"total_chars": HINTS_MAX_CHARS, "per_hint_chars": HINTS_MAX_ONE,
                    "per_scope": HINTS_MAX_PER_SCOPE}
     out["enabled"] = HINTS
@@ -621,8 +796,11 @@ def _is_raw_subagent(obj, agent_id=None):
 
 def _pop_eligible(h, obj, session, agent_id):
     """(ok, reason) — may this request CONSUME this one-shot payload?"""
-    if h.get("main_line_only") and _is_raw_subagent(obj, agent_id):
+    turn_end = h.get("pop_at") == "turn_end"
+    if (h.get("main_line_only") or turn_end) and _is_raw_subagent(obj, agent_id):
         return False, "subagent"
+    if turn_end and obj is not None and _is_ping(obj):
+        return False, "keepwarm"
     want = h.get("expect_session")
     if want and want != session:
         # The guard that matters. A route name does NOT identify a conversation:
@@ -678,16 +856,46 @@ def effective(session, agent, obj=None, gate_info=None):
     if any(h.get("once") for h in hints):
         agent_id = (gate_info or {}).get("agent_id")
         keep, declined, armed = [], {}, []
+        detached, dropped = [], []
         for h in hints:
             if not h.get("once"):
                 keep.append(h)
                 continue
+            kind, scope = origin.get(h["id"], (h.get("source"), None))
+            lk = (kind, scope, h["id"])
+            latch = _LATCHED.get(lk) if obj is not None else None
+            if latch is not None:
+                act, why = _turn_verdict(latch, h, obj, session, agent_id,
+                                         gate_info)
+                if act == "carry":
+                    keep.append({**h, "_scope": scope, "source": kind,
+                                 "_latch": lk, "_riding": True})
+                    armed.append(h["id"])
+                elif act == "hold":
+                    declined[h["id"]] = why
+                elif act == "detached":
+                    detached.append(h["id"])
+                else:
+                    _LATCHED.pop(lk, None)
+                    reg = _AGENT_HINTS if kind == "agent" else _SESSION_HINTS
+                    (reg.get(scope) or {}).pop(h["id"], None)
+                    if scope in reg and not reg[scope]:
+                        reg.pop(scope, None)
+                    dropped.append(h["id"])
+                    print(f"[hints] DROP {h['id']} turn_changed (latched turn "
+                          f"ended without a pop) session={str(session)[:12]}…",
+                          flush=True)
+                continue
             ok, why = _pop_eligible(h, obj, session, agent_id)
             if ok:
-                kind, scope = origin.get(h["id"], (h.get("source"), None))
                 # a SHALLOW COPY carries the scope to the reserver without
                 # touching the registry entry itself.
-                keep.append({**h, "_scope": scope, "source": kind})
+                entry = {**h, "_scope": scope, "source": kind}
+                if h.get("pop_at") == "turn_end" and obj is not None:
+                    tk = _turn_key(_client_messages(obj, gate_info))
+                    if tk is not None:
+                        entry.update({"_latch": lk, "_turn_key": tk})
+                keep.append(entry)
                 armed.append(h["id"])
             else:
                 declined[h["id"]] = why
@@ -697,7 +905,12 @@ def effective(session, agent, obj=None, gate_info=None):
                 gate_info["pop_declined"] = declined
             if armed:
                 gate_info["pop_reserved"] = armed
-    gated = [h["id"] for h in hints if h.get("turn_start_only")]
+            if detached:
+                gate_info["detached"] = detached
+            if dropped:
+                gate_info["dropped_turn_changed"] = dropped
+    gated = [h["id"] for h in hints
+             if h.get("turn_start_only") and not h.get("_riding")]
     if gated and obj is not None:
         # FAIL OPEN on can't-judge (None): the gate is a COST optimization, not a
         # safety property, so an unjudgeable shape should still deliver. Silently
@@ -709,7 +922,8 @@ def effective(session, agent, obj=None, gate_info=None):
         if gate_info is not None:
             gate_info.update({"at_turn_start": at_start, "gated_ids": gated})
         if at_start is False:
-            hints = [h for h in hints if not h.get("turn_start_only")]
+            hints = [h for h in hints
+                     if not h.get("turn_start_only") or h.get("_riding")]
             if gate_info is not None:
                 gate_info["withheld"] = gated
     return hints
@@ -765,7 +979,8 @@ def _note_unmatched(session_id, agent):
     t["_seen_agent"] = agent          # the name that actually arrived on the wire
 
 
-def inject(obj, agent=None, session_id=None, agent_id=None, req_id=None):
+def inject(obj, agent=None, session_id=None, agent_id=None, req_id=None,
+           client_body=None):
     """Append the effective hint set as a NEW trailing text block on the last
     user message. Returns a log dict (for the request record) or None.
 
@@ -781,17 +996,21 @@ def inject(obj, agent=None, session_id=None, agent_id=None, req_id=None):
         return None
     if session_id is None:
         session_id = (writer_mod._session_ids(obj) or [None])[0]
-    gate = {"agent_id": agent_id}
+    gate = {"agent_id": agent_id, "client_body": client_body}
     hints = effective(session_id, agent, obj=obj, gate_info=gate)
+    turn = {k: gate[k] for k in ("detached", "dropped_turn_changed") if gate.get(k)}
     if not hints:
         if gate.get("pop_declined"):
             # a refused pop is the GUARD WORKING — never let it read as an
             # unmatched-scope misconfiguration (or as silence).
-            return {"declined": "pop_ineligible", "pop_declined": gate["pop_declined"]}
+            return {"declined": "pop_ineligible", "pop_declined": gate["pop_declined"],
+                    **turn}
         # A turn-start-gated hint withheld mid-loop is the gate WORKING, not a
         # misconfiguration — don't let it masquerade as an unmatched-scope error.
         if gate.get("withheld"):
-            return {"declined": "turn_start_gate", "withheld": gate["withheld"]}
+            return {"declined": "turn_start_gate", "withheld": gate["withheld"], **turn}
+        if turn:
+            return {"declined": "turn_latch", **turn}
         # Registry non-empty but nothing resolved -> misconfiguration, not rest.
         if _AGENT_HINTS or _SESSION_HINTS or _NATIVE_ON:
             _note_unmatched(session_id, agent)
@@ -857,10 +1076,13 @@ def inject(obj, agent=None, session_id=None, agent_id=None, req_id=None):
     if gate.get("pop_declined"):
         log["pop_declined"] = gate["pop_declined"]
     if gate.get("pop_reserved"):
-        # RESERVED, not popped: the entry stays armed until receipts.anthropic
-        # sees a 200. Only reserve once the payload is actually ON the request —
-        # every decline path above returns before this point.
+        # Only reserve once the payload is actually ON the request — every
+        # decline path above returns before this point.
         log["pop_reserved"] = gate["pop_reserved"]
+        riding = _ride_latches(hints, session_id)
+        if riding:
+            log["latched"] = riding
         _reserve_pops(req_id, hints, session_id)
+    log.update(turn)
     _note_injection(session_id, log)
     return log
