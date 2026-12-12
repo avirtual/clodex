@@ -28,8 +28,6 @@ async function mkProxy(identity) {
   const deletes = [];
   const hung = [];
   let identityHits = 0;
-  let onDelete = () => {};
-  const deleted = new Promise((r) => { onDelete = r; });
   const srv = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => { body += c; });
@@ -49,7 +47,6 @@ async function mkProxy(identity) {
         posts.push({ agent: url.searchParams.get('agent'), body: JSON.parse(body) });
       } else if (url.pathname === '/_hints' && req.method === 'DELETE') {
         deletes.push({ agent: url.searchParams.get('agent'), id: url.searchParams.get('id') });
-        onDelete();
       } else { res.writeHead(404); res.end(); return; }
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ ok: true, removed: 1 }));
@@ -62,7 +59,7 @@ async function mkProxy(identity) {
     srv.closeAllConnections();
     return new Promise((r) => srv.close(r));
   };
-  return { base, posts, deletes, deleted, identityHits: () => identityHits, close };
+  return { base, posts, deletes, identityHits: () => identityHits, close };
 }
 
 function mkPoller() {
@@ -79,7 +76,7 @@ function mkPoller() {
   return new ProxyPoller({ sessions: new Map() });
 }
 
-function mkWiredArm(poller) {
+function mkWiredArm(poller, clearing = []) {
   const store = mkStore();
   return createHintArm({
     retriever: createMemoryRetriever({ listUnits: (agent) => store.list(agent) }),
@@ -88,7 +85,7 @@ function mkWiredArm(poller) {
     loadState: () => 'absent',
     armHints: ({ base, route, id, text, ttl_s, turn_start_only, once, pop_at }) =>
       ProxyClient.armHints(base, route, [{ id, text, ttl_s, turn_start_only, once, ...(pop_at ? { pop_at } : {}) }]),
-    clearHints: ({ base, route, id }) => ProxyClient.clearHints(base, route, id),
+    clearHints: ({ base, route, id }) => { const r = ProxyClient.clearHints(base, route, id); clearing.push(r); return r; },
     turnEndPops: (base) => poller.hintsPopAtTurnEnd(base),
   });
 }
@@ -170,9 +167,10 @@ test('memory-context POST: a throwing capability lookup posts the old shape', as
 test('onContextReset with a ctx: one DELETE for memory-context on the route', async () => {
   const proxy = await mkProxy('pop_at');
   try {
-    const arm = mkWiredArm(mkPoller());
+    const clearing = [];
+    const arm = mkWiredArm(mkPoller(), clearing);
     arm.onContextReset('a', { agent: 'a', base: proxy.base, route: ROUTE });
-    await proxy.deleted;
+    await Promise.all(clearing);
     assert.deepStrictEqual(proxy.deletes, [{ agent: ROUTE, id: HINT_ID }]);
   } finally { await proxy.close(); }
 });
