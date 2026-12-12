@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Changed: The log now records how long a typed message waited for its memory attachment and whether a late attachment was actually withdrawn.
+
 ## 5.244.2 — 2026-12-12
 
 - Fixed: A peer added by import now shares this node's agents with it by default, like a peer added by hand; peers imported earlier are unchanged, tick Share my agents with this peer on each.
