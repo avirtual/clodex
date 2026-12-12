@@ -73,6 +73,8 @@ test('MEMORY carries the hint retraction guard', () => {
   assert.ok(/system-reminder/.test(p), 'the guard must name where the attached memory shows up');
   assert.ok(/NOT a reason to retract it as confabulation/.test(p),
     'without the exemption a seat retracts correct hint-fed answers it cannot source');
+  assert.ok(p.includes('a later step of the same turn or a later turn will not show its source, and that is NOT a reason to retract it as confabulation'),
+    'the attachment rides one request, so the next request of the same turn is where it goes missing first');
 });
 
 // The other half of the same failure. Retrieval is lexical and misses often, and

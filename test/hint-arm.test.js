@@ -678,6 +678,86 @@ test('arm: a draft that grows without changing the winner does not re-POST', asy
     'and it still must not re-POST once the first POST resolves and the ledger is written');
 });
 
+function mkGatedArm() {
+  const src = mkArm();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const posts = [];
+  const clears = [];
+  const arm = createHintArm({
+    retriever: createMemoryRetriever({ listUnits: (agent) => src.store.list(agent) }),
+    compose,
+    terms,
+    loadState: () => 'absent',
+    armHints: (p) => { posts.push(p); return gate.then(() => ({ status: 200 })); },
+    clearHints: (p) => { clears.push(p); return Promise.resolve({ status: 200 }); },
+    debounceMs: 5,
+  });
+  return { arm, posts, clears, release: () => release() };
+}
+
+test('t2666: an arm lapsed while its POST is in flight is withdrawn once it lands and never enters the cooldown', async () => {
+  const g = mkGatedArm();
+  g.arm.onDraft('s', DRAFT, CTX, { final: true });
+  g.arm.onSubmit('s');
+  await settle();
+  assert.strictEqual(g.posts.length, 1, 'ENTER: the final pass posted');
+  g.arm.lapse('s');
+  g.release();
+  await settle();
+  assert.deepStrictEqual({ clears: g.clears, offered: [...g.arm._offered('a').keys()] },
+    { clears: [{ base: CTX.base, route: CTX.route, id: HINT_ID }], offered: [] });
+});
+
+test('t2666: an arm lapsed before its rank posts is never posted', async () => {
+  const g = mkGatedArm();
+  g.arm.onDraft('s', DRAFT, CTX, { final: true });
+  g.arm.onSubmit('s');
+  g.arm.lapse('s');
+  await settle();
+  assert.deepStrictEqual({ posts: g.posts.length, clears: g.clears.length }, { posts: 0, clears: 0 });
+});
+
+test('t2666: an arm that lands in time is not withdrawn and enters the cooldown', async () => {
+  const g = mkGatedArm();
+  const p = g.arm.onDraft('s', DRAFT, CTX, { final: true });
+  g.arm.onSubmit('s');
+  await settle();
+  g.release();
+  await p;
+  g.arm.lapse('s');
+  await settle();
+  assert.deepStrictEqual({ clears: g.clears.length, offered: g.arm._offered('a').size > 0 }, { clears: 0, offered: true });
+});
+
+test('t2666: Enter after a pre-arm for the same draft waits on its POST while in flight and on nothing once it landed', async () => {
+  const g = mkGatedArm();
+  g.arm.onDraft('s', DRAFT, CTX);
+  await settle();
+  assert.strictEqual(g.posts.length, 1, 'ENTER: the pre-arm posted');
+  const inflight = g.arm.onDraft('s', DRAFT, CTX, { final: true });
+  assert.ok(inflight && typeof inflight.then === 'function', 'a pre-arm still in flight is what Enter waits on');
+  g.release();
+  await settle();
+  assert.strictEqual(g.posts.length, 1, 'Enter did not re-post the winner the pre-arm carries');
+  assert.ok(g.arm._offered('a').size > 0, 'the pre-arm that rode this Enter still enters the cooldown');
+
+  const h = mkArm();
+  h.arm.onDraft('s', DRAFT, CTX);
+  await settle();
+  assert.strictEqual(h.posts.length, 1, 'ENTER: the pre-arm landed');
+  assert.strictEqual(h.arm.onDraft('s', DRAFT, CTX, { final: true }), undefined, 'a landed arm leaves nothing to wait on');
+  h.arm.onSubmit('s');
+  await settle();
+  assert.deepStrictEqual({ posts: h.posts.length, clears: h.clears.length }, { posts: 1, clears: 0 });
+});
+
+test('t2666: a final pass on a seat with hints routed nowhere hands back nothing to wait on', () => {
+  const h = mkArm();
+  assert.strictEqual(h.arm.onDraft('s', DRAFT, { ...CTX, base: null }, { final: true }), undefined);
+  assert.strictEqual(h.posts.length, 0);
+});
+
 test('arm: a draft below the term floor never arms', async () => {
   // "wirescope registry" is TWO content terms and DOES rank — verified below —
   // so the ranker's own MIN_HITS cannot be what stops it. That matters: with a
