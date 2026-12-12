@@ -752,6 +752,16 @@ test('t2666: Enter after a pre-arm for the same draft waits on its POST while in
   assert.deepStrictEqual({ posts: h.posts.length, clears: h.clears.length }, { posts: 1, clears: 0 });
 });
 
+test('t2666: a landed pre-arm older than its TTL is not taken as armed by Enter', async () => {
+  const h = mkArm();
+  h.arm.onDraft('s', DRAFT, CTX);
+  await settle();
+  assert.strictEqual(h.posts.length, 1, 'ENTER: the pre-arm landed');
+  h.tick(TTL_S * 1000);
+  const p = h.arm.onDraft('s', DRAFT, CTX, { final: true });
+  assert.ok(p && typeof p.then === 'function', 'an expired hint is gone at the proxy, so Enter must rank again');
+});
+
 test('t2666: a final pass on a seat with hints routed nowhere hands back nothing to wait on', () => {
   const h = mkArm();
   assert.strictEqual(h.arm.onDraft('s', DRAFT, { ...CTX, base: null }, { final: true }), undefined);

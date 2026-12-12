@@ -3190,11 +3190,11 @@ function createSessionManager(deps) {
       this._rearmParkWake(name, 'typed input');
       this._lastOperatorInputAt = Date.now();
       const landed = this._armSubmit(s, body);
-      if (landed && typeof landed.then === 'function') this._awaitArm(s, landed, STREAM_ARM_WAIT_MS, () => this._streamReleaseHeld(s));
+      if (landed && typeof landed.then === 'function') this._awaitArm(s, landed, STREAM_ARM_WAIT_MS, () => this._streamReleaseHeld(s), () => !s.streamBusy && !this._streamStopped(s));
       return { ok: true, queued: this._streamEnqueue(s, { text: body, images: imgs, origin: 'operator' }) };
     }
 
-    _awaitArm(s, landed, capMs, release) {
+    _awaitArm(s, landed, capMs, release, sentAtCap = null) {
       const wait = { until: Date.now() + capMs, timer: null };
       s._armWait = wait;
       const done = (late) => {
@@ -3202,7 +3202,7 @@ function createSessionManager(deps) {
         s._armWait = null;
         if (wait.timer) relayClear(wait.timer);
         wait.timer = null;
-        if (late) { try { arm.lapse(s.name); } catch (e) { log.debug('hint', `lapse failed for ${s.name}: ${e.message}`); } }
+        if (late && (!sentAtCap || sentAtCap())) { try { arm.lapse(s.name); } catch (e) { log.debug('hint', `lapse failed for ${s.name}: ${e.message}`); } }
         release();
       };
       wait.timer = relayTimer(() => { wait.timer = null; done(true); }, capMs);
@@ -10772,7 +10772,7 @@ function createSessionManager(deps) {
           maxWaitMs: INJECT_QUIET_MAXWAIT,
           lastHumanInputAt: () => session.lastUserInputTs || 0,
           hintHeld: () => { try { return !!(arm.holding && arm.holding(session.name)); } catch { return false; } },
-          blocked: () => !!session._bootDialog,
+          blocked: () => !!session._bootDialog || !!session._enterHeld,
           // Dictation is its own input, not a lastUserInputTs stamp, which has other readers. A deferral that
           // cannot release wedges the seat, so absent evidence reads as not speaking.
           speaking: () => Date.now() - (session.lastVoiceRecordingTs || 0) < INJECT_SPEAKING_STALE_MS,

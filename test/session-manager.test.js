@@ -24305,6 +24305,37 @@ test('stream seat arm (b): a hold that never clears is capped and the message is
   assert.deepStrictEqual(seat.sent, [{ type: 'user', message: { role: 'user', content: 'what does foo do' } }]);
 });
 
+test('t2666: a stream arm past STREAM_ARM_WAIT_MS on a busy seat is not lapsed, since its message is still queued', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  let land;
+  const rec = mkArmRecorder({ landed: () => new Promise((r) => { land = r; }) });
+  const h = mkStreamSeatManager({ hintArm: rec.hintArm, selectionArm: rec.selectionArm });
+  t.after(() => h.stopAll());
+  await h.create('sa7');
+  const s = h.m.sessions.get('sa7');
+  s.streamBusy = true;
+  h.m.seatSend('sa7', 'what does foo do');
+  assert.strictEqual(s.outbox.length, 1, 'ENTER: the busy seat queued the operator message');
+  t.mock.timers.tick(1500);
+  land();
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual({ lapsed: rec.calls.filter((c) => c[0] === 'lapse'), queued: s.outbox.length }, { lapsed: [], queued: 1 });
+});
+
+test('t2666: a stream arm past STREAM_ARM_WAIT_MS on an idle seat is lapsed as its message is released', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const rec = mkArmRecorder({ landed: () => new Promise(() => {}) });
+  const h = mkStreamSeatManager({ hintArm: rec.hintArm, selectionArm: rec.selectionArm });
+  t.after(() => h.stopAll());
+  await h.create('sa8');
+  h.m.seatSend('sa8', 'what does foo do');
+  t.mock.timers.tick(999);
+  assert.deepStrictEqual(rec.calls.filter((c) => c[0] === 'lapse'), []);
+  t.mock.timers.tick(1);
+  assert.deepStrictEqual({ lapsed: rec.calls.filter((c) => c[0] === 'lapse'), sent: h.handles[0].sent },
+    { lapsed: [['lapse', 'sa8']], sent: [{ type: 'user', message: { role: 'user', content: 'what does foo do' } }] });
+});
+
 test('stream seat arm (b): seatSend waits for the final rank the arm returns, then delivers', async (t) => {
   let land;
   const rec = mkArmRecorder({ landed: () => new Promise((r) => { land = r; }) });
@@ -24397,6 +24428,8 @@ test('t2666: a pty Enter hold releases when the final arm fails', async (t) => {
   h.m.write('ph2', '\r');
   await drainMicrotasks();
   assert.deepStrictEqual(written, ['what does foo do']);
+  const q = h.m._injectQueueFor(h.m.sessions.get('ph2'));
+  assert.strictEqual(q._blocked(), true, 'an injection must not write into the CLI while the operator Enter is held');
   fail(new Error('proxy down'));
   await drainMicrotasks();
   assert.deepStrictEqual(written, ['what does foo do', '\r']);

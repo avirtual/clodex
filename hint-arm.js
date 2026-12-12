@@ -487,7 +487,7 @@ function createHintArm({
     const st = stateFor(key);
     // A draft that grows without changing the winner must not re-POST: the text
     // registered is a function of the result set, not of the keystroke count.
-    if (st.lastIds === ids) return;
+    if (st.lastIds === ids && !(st.post && now() - st.post.postedAt >= TTL_S * 1000)) return;
     if (st.lapsedGen === gen) { debug(`late arm for ${route} not posted`); return; }
     let text;
     try { text = compose(results); } catch (e) { debug(`compose failed: ${e.message}`); return; }
@@ -497,7 +497,7 @@ function createHintArm({
     try {
       p = armHints({ base, route, id: HINT_ID, text, ttl_s: TTL_S, turn_start_only: true, once: true });
     } catch (e) { st.lastIds = null; debug(`arm threw for ${route}: ${e.message}`); return; }
-    const post = { draft, preArm, settled: false, late: false, void: false, submitted: false, promise: null };
+    const post = { draft, preArm, postedAt: now(), settled: false, late: false, void: false, submitted: false, promise: null };
     st.post = post;
     post.promise = Promise.resolve(p).then((res) => {
       post.settled = true;
@@ -563,7 +563,7 @@ function createHintArm({
       if (final) {
         if (!ctx.base || !ctx.route || !ctx.agent) { gated(key, ctx); return; }
         const p = st.post;
-        if (p && p.preArm && !p.submitted && !p.void && p.draft === draft) return p.settled ? undefined : p.promise;
+        if (p && p.preArm && !p.submitted && !p.void && p.draft === draft && now() - p.postedAt < TTL_S * 1000) return p.settled ? undefined : p.promise;
         st.finalGen = genOf(key);
         return go(false);
       }
