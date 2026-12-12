@@ -487,8 +487,6 @@ function createHintArm({
     const st = stateFor(key);
     // A draft that grows without changing the winner must not re-POST: the text
     // registered is a function of the result set, not of the keystroke count.
-    // This is also what makes the Enter pass free after a pre-arm hit the same
-    // winner — the safety-net POST only fires when the pre-arm did not run.
     if (st.lastIds === ids) return;
     if (st.lapsedGen === gen) { debug(`late arm for ${route} not posted`); return; }
     let text;

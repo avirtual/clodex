@@ -15,6 +15,8 @@ blocks a release.
 
 - Fixed: A peer added by import now shares this node's agents with it by default, like a peer added by hand; peers imported earlier are unchanged, tick Share my agents with this peer on each.
 - Fixed: The log no longer repeats an unchanged relay roster line every 15 seconds per peer.
+- Fixed: A memory attached to a typed message could miss that message and arrive with a later, unrelated one: on terminal seats the message was sent before the attachment was ready. The send now waits for it, up to 1.2 seconds, and an attachment that is still late is dropped.
+- Fixed: A session could disown a fact it had just read from an attached memory when a later step of the same turn no longer showed the attachment; its instructions now cover that case.
 
 ## 5.244.1 — 2026-12-11
 

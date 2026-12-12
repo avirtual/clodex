@@ -772,7 +772,11 @@ stdin message.
   composer's typing pause pre-arms through `seat:draft` (`seatDraft`). While
   the arm holds (`holding`, or a final rank still landing, capped at
   `STREAM_ARM_WAIT_MS`), an idle seat parks new items in the outbox instead of
-  writing stdin, bounded by the hint hold cap.
+  writing stdin, bounded by the hint hold cap. A PTY seat's Enter waits the
+  same way: while its final arm is landing, the Enter chunk and every byte
+  typed after it are held (`_awaitArm`, capped at `PTY_ARM_WAIT_MS`) and then
+  written in order. An arm that misses either cap is lapsed (hint-arm `lapse`):
+  withdrawn with a DELETE once its POST lands, or never posted.
 
 - **Ordering:** operator items go to the head of the outbox, behind earlier
   operator items; system items append. That is the operator's only privilege —

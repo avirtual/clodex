@@ -118,3 +118,7 @@ An evicted victim needs no exclusion set: `archive` sets `s._archived` synchrono
 ## create
 
 Every type's name goes into `_creating` before the first await and leaves it only in the `finally`: a stream resume awaits `reapBeforeResume` before `sessions.set`, and a second `create()` that passed the guard in that window spawned a second process. Restore's `startedElsewhere` waits on the same set.
+
+## PTY_ARM_WAIT_MS
+
+1200 ms because, over 7 days on the lead route (2026-12-12), 9 of 10 final arms landed 0.15 to 1.16 s after their turn's first API request: an Enter written before its arm lands sends the turn without the hint, which then rides the next turn.
