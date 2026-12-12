@@ -678,23 +678,51 @@ test('arm: a draft that grows without changing the winner does not re-POST', asy
     'and it still must not re-POST once the first POST resolves and the ledger is written');
 });
 
-function mkGatedArm() {
+function mkGatedArm({ clearHints = null } = {}) {
   const src = mkArm();
   let release;
   const gate = new Promise((r) => { release = r; });
   const posts = [];
   const clears = [];
+  const logs = [];
   const arm = createHintArm({
     retriever: createMemoryRetriever({ listUnits: (agent) => src.store.list(agent) }),
     compose,
     terms,
     loadState: () => 'absent',
     armHints: (p) => { posts.push(p); return gate.then(() => ({ status: 200 })); },
-    clearHints: (p) => { clears.push(p); return Promise.resolve({ status: 200 }); },
+    clearHints: (p) => { clears.push(p); return clearHints ? clearHints(p) : Promise.resolve({ status: 200 }); },
+    log: { debug: (tag, msg) => logs.push([tag, msg]) },
     debounceMs: 5,
   });
-  return { arm, posts, clears, release: () => release() };
+  return { arm, posts, clears, logs, release: () => release() };
 }
+
+const drainImmediates = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+
+async function lateWithdraw(clearHints) {
+  const g = mkGatedArm({ clearHints });
+  const landed = g.arm.onDraft('s', DRAFT, CTX, { final: true });
+  g.arm.onSubmit('s');
+  await drainImmediates();
+  assert.strictEqual(g.posts.length, 1, 'ENTER: the final pass posted');
+  g.arm.lapse('s');
+  g.release();
+  await drainImmediates();
+  assert.strictEqual(g.clears.length, 1, 'ENTER: the late arm was withdrawn');
+  await assert.doesNotReject(Promise.resolve(landed), 'a failed DELETE never reaches the caller awaiting the arm');
+  return g.logs.filter(([, m]) => m.startsWith('late withdraw'));
+}
+
+test('t2669: a settled late withdrawal logs the seat, the route and the proxy removed count', async () => {
+  const lines = await lateWithdraw(() => Promise.resolve({ status: 200, json: { removed: 1 } }));
+  assert.deepStrictEqual(lines, [['hint', `late withdraw for s at ${CTX.route} -> 200 removed=1`]]);
+});
+
+test('t2669: a rejected late withdrawal logs its error text and does not throw into the caller', async () => {
+  const lines = await lateWithdraw(() => Promise.reject(new Error('ECONNREFUSED')));
+  assert.deepStrictEqual(lines, [['hint', `late withdraw failed for s at ${CTX.route}: ECONNREFUSED`]]);
+});
 
 test('t2666: an arm lapsed while its POST is in flight is withdrawn once it lands and never enters the cooldown', async () => {
   const g = mkGatedArm();

@@ -423,7 +423,11 @@ function createHintArm({
     debug(`late arm withdrawn for ${route}`);
     try {
       Promise.resolve(clearHints({ base, route, id: HINT_ID }))
-        .catch((e) => debug(`late withdraw failed for ${route}: ${e.message}`));
+        .then((res) => {
+          const removed = res && res.json && res.json.removed != null ? res.json.removed : '?';
+          debug(`late withdraw for ${key} at ${route} -> ${(res && res.status) || '?'} removed=${removed}`);
+        })
+        .catch((e) => debug(`late withdraw failed for ${key} at ${route}: ${e && e.message}`));
     } catch (e) { debug(`late withdraw threw for ${route}: ${e.message}`); }
   }
 

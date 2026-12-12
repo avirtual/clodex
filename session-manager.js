@@ -3195,19 +3195,21 @@ function createSessionManager(deps) {
     }
 
     _awaitArm(s, landed, capMs, release, sentAtCap = null) {
-      const wait = { until: Date.now() + capMs, timer: null };
+      const heldAt = Date.now();
+      const wait = { until: heldAt + capMs, timer: null };
       s._armWait = wait;
-      const done = (late) => {
+      const done = (late, how) => {
         if (s._armWait !== wait) return;
         s._armWait = null;
         if (wait.timer) relayClear(wait.timer);
         wait.timer = null;
+        try { log.debug('hint', `enter held for ${s.name}: ${how} after ${Date.now() - heldAt}ms`); } catch {}
         if (late && (!sentAtCap || sentAtCap())) { try { arm.lapse(s.name); } catch (e) { log.debug('hint', `lapse failed for ${s.name}: ${e.message}`); } }
         release();
       };
-      wait.timer = relayTimer(() => { wait.timer = null; done(true); }, capMs);
+      wait.timer = relayTimer(() => { wait.timer = null; done(true, 'cap'); }, capMs);
       if (wait.timer && typeof wait.timer.unref === 'function') wait.timer.unref();
-      Promise.resolve(landed).then(() => done(false), () => done(false));
+      Promise.resolve(landed).then(() => done(false, 'arm landed'), () => done(false, 'arm failed'));
     }
 
     seatCommands(name) {

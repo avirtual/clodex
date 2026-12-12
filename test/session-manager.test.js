@@ -24465,6 +24465,35 @@ test('t2666: a held pty Enter that is followed by a second Enter re-holds behind
   assert.deepStrictEqual(written, ['first question here', '\r', 'second question here', '\r', 'z']);
 });
 
+const holdLines = (h) => h.logs.filter((l) => l[0] === 'debug' && l[1] === 'hint' && l[2].startsWith('enter held'));
+
+for (const [how, settle, ms] of [
+  ['arm landed', (r) => r.resolve(), 300],
+  ['arm failed', (r) => r.reject(new Error('proxy down')), 50],
+  ['cap', null, 1200],
+]) {
+  test(`t2669: a held pty Enter logs once how its hold ended (${how}) and the ms held, from the injected clock`, async (t) => {
+    const r = {};
+    const { h, written } = await mkPtyArmHold(t, 'ph5', () => new Promise((resolve, reject) => { r.resolve = resolve; r.reject = reject; }));
+    h.m.write('ph5', 'what does foo do');
+    h.m.write('ph5', '\r');
+    t.mock.timers.tick(ms);
+    if (settle) settle(r);
+    await drainMicrotasks();
+    assert.deepStrictEqual(written, ['what does foo do', '\r'], 'ENTER: the hold released');
+    assert.deepStrictEqual(holdLines(h), [['debug', 'hint', `enter held for ph5: ${how} after ${ms}ms`]]);
+  });
+}
+
+test('t2669: an Enter with no arm in flight is not held and logs no hold line', async (t) => {
+  const { h, rec, written } = await mkPtyArmHold(t, 'ph6', () => undefined);
+  h.m.write('ph6', 'what does foo do');
+  h.m.write('ph6', '\r');
+  await drainMicrotasks();
+  assert.ok(rec.calls.some((c) => c[0] === 'onDraft' && c[3] && c[3].final), 'ENTER: the final arm ran');
+  assert.deepStrictEqual({ written, held: holdLines(h) }, { written: ['what does foo do', '\r'], held: [] });
+});
+
 test('t1171: a seat whose adapter declares no stream transport is refused by the adapter table, before anything spawns', async (t) => {
   const h = mkStreamSeatManager();
   t.after(() => h.stopAll());
