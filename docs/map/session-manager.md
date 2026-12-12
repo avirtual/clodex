@@ -160,7 +160,8 @@
 | `_loadLostExecRuns` | lazily reads the in-flight exec ledger once per process, keeping only well-formed name/seq/cmd rows | `this._lostExecRuns`, REGISTRY_DIR exec ledger file | `_execLedgerPath` | unpinned |
 | `deliverLostExecRuns` | on a new host, tells each live seat its in-flight exec run died, records it `lost`, keeps rows for persisted-not-live seats | `this._lostExecRuns`, `s.execRuns`, exec ledger file | `_loadLostExecRuns` `_writeExecLedger` `_injectText` | exec-run-lost-restart.test.js |
 | `deliverLostMonitors` | on restore, tells each live seat which of its clodex-monitor watches lost their watcher, in one `reboot` DM, and removes their state | monitors/<seat>/*.json | `_deliverMessage` | clodex-monitor.test.js |
-| `seatSend` | stream-seat composer send: arms the hint, holds idle delivery on its promise up to STREAM_ARM_WAIT_MS, enqueues as operator | `this._lastOperatorInputAt`, `s._armWait`, `s.outbox` | `_armSubmit` `_streamReleaseHeld` `_streamEnqueue` | seat-send-images.test.js session-manager.test.js api-contract.test.js |
+| `seatSend` | stream-seat composer send: arms the hint, holds idle delivery on its promise up to STREAM_ARM_WAIT_MS, enqueues as operator | `this._lastOperatorInputAt`, `s._armWait`, `s.outbox` | `_armSubmit` `_awaitArm` `_streamReleaseHeld` `_streamEnqueue` | seat-send-images.test.js session-manager.test.js api-contract.test.js |
+| `_awaitArm` | the one arm wait shared by stream and PTY submits: releases on the arm settling or at the cap, and lapses the arm at the cap only when `sentAtCap` says the message leaves then | `s._armWait` | `relayTimer` `relayClear` `arm.lapse` | unpinned |
 | `seatControl` | operator stop/compact/clear on a stream seat, refusing while a reload/compact/clear is in flight; wire context cmd over a slash cmd | `this._lastOperatorInputAt`, `s.outbox` | `seatInterrupt` `_executeCompact` `_sendContextCommand` | session-manager.test.js transcript-pull-outbox.test.js api-contract.test.js |
 | `_streamEnqueue` | single entry into a stream outbox: delivers at once when idle, unheld and the outbox is empty, else queues operator-first (a `ctxClear` item right after the operator items) with parkKey replace, carrying a resend's parkId, a producer's fallback and an onDivert and drains through `_streamTurnEnd` when idle, unheld and not init-stalled | `s.outbox`, `s.streamBusy`, `s._outboxRev` | `_streamHintHeld` `_streamDeliver` `_streamJoin` `_streamHoldPoll` `_streamTurnEnd` | session-manager.test.js stream-outbox-park.test.js |
 | `_parkStreamOutbox` | called by `_createReserved`'s onProcExit before `_cleanup`: re-parks every non-wire, non-operator, non-slash-command outbox item to `pending/<name>` with its parkId, parkKey and born = createdAt, an unproduced producer by its fallback text; logs operator and slash-command drops, dropped images, a producer with no fallback, and the whole outbox when `_dropHeld`; fires the item's onDivert after a park | `s.outbox`, pending store under PENDING_DIR | `parkDelivery` `_nextParkSeq` | stream-outbox-park.test.js |
@@ -188,15 +189,15 @@
 
 - `_streamTurnEnd` and `_streamEnqueue` call `_streamSent` whether or not `_streamDeliver` succeeded, so an item whose encodeUser yields nothing is consumed and its onSend still fires.
 - `seatPermission` clears attention of ANY kind when the last request is answered, while its stale branch and `_dropStreamPermissions` clear only kind permission, so an unrelated attention can be wiped.
-- `seatSend` chains `.finally` on the hint arm's promise with no catch, so a rejecting arm becomes an unhandled rejection.
 - `_onStreamEvent` calls `_repointStreamTranscript` gated only on transcriptPath and passes sessionId unchecked, so a claude-mode seat whose init lacks an id relinks to undefined.jsonl.
 
 ## Operator input, drafts, voice and focus — write … resize
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
-| `write` | operator keystrokes into a PTY seat: for human input on a live PTY seat stamps clocks, tracks paste/submit edges, ends a pending submit nudge and the stuck marker, clears attention, folds the draft | `this._lastOperatorInputAt`, `s.lastUserInputTs`, `s.lastUserSubmitTs`, `s._inPaste`, `s._injectStuck`, `s.needsAttention` | `_foldDraft` `_setAttention` `_clearSubmitNudge` `isHumanPtyInput` | hint-arm.test.js injected-turn-bit.test.js dictated-draft-protection.test.js |
-| `_foldDraft` | carries the PTY draft as line-editor state and drives the hint arm: disarm on clear, submit on Enter, onDraft otherwise | `s._draftState`, `s._draft` | `foldDraft` `_armSubmit` `_armCtx` | unpinned |
+| `write` | operator keystrokes into a PTY seat: for human input on a live PTY seat stamps clocks, tracks paste/submit edges, ends a pending submit nudge and the stuck marker, clears attention, folds the draft; a submit whose final arm is in flight queues itself and later bytes in `s._enterHeld` | `this._lastOperatorInputAt`, `s.lastUserInputTs`, `s.lastUserSubmitTs`, `s._inPaste`, `s._injectStuck`, `s.needsAttention`, `s._enterHeld` | `_foldDraft` `_awaitArm` `_releaseEnter` `_setAttention` `_clearSubmitNudge` `isHumanPtyInput` | hint-arm.test.js injected-turn-bit.test.js dictated-draft-protection.test.js |
+| `_releaseEnter` | ends a PTY Enter hold: writes the held Enter chunk, then replays every byte queued behind it through `write`, re-queuing the rest when a replayed Enter opens a new hold | `s._enterHeld` | `write` | unpinned |
+| `_foldDraft` | carries the PTY draft as line-editor state and drives the hint arm: disarm on clear, submit on Enter (returning the arm's landed value), onDraft otherwise | `s._draftState`, `s._draft` | `foldDraft` `_armSubmit` `_armCtx` | unpinned |
 | `_armSubmit` | submit edge shared by PTY and stream seats: final onDraft plus onSubmit, retires the selection queue, returns the arm's landed value | none (hint-arm and selection-arm module state) | `_armCtx` `_sendToSession` | unpinned |
 | `_armCtx` | the one hint-routing context {agent, base, route} every hint path is built from | none | `resolveProxyBase` | hint-arm.test.js selection-arm.test.js session-manager.test.js |
 | `noteVoiceRecording` | renderer's level report that a recorder is lit: stamps seat and box, stops narration on the rising edge | `s.lastVoiceRecordingTs`, `this._lastVoiceRecordingTs` | `speaker.interruptForRecorder` | speaking-defers-inject.test.js spoken-replies.test.js |
@@ -208,7 +209,7 @@
 ### Invariants
 
 - `write` folds the draft only inside the isHumanPtyInput gate, so injected dm, nudge and ticket text never reaches the hint accumulator.
-- `_foldDraft` is never awaited and swallows every error, so hint work can never stand between the operator's keystroke and the PTY write in `write`.
+- `_foldDraft` is never awaited and swallows every error; the only hint work that stands between a keystroke and the PTY write in `write` is a submit's final arm, held by `_awaitArm` for at most PTY_ARM_WAIT_MS.
 - `_armCtx` is the only place a hint base is resolved, using the live pref as a boolean and the spawn-captured base as the value, and preferring the exact proxyAgent route over the glob.
 - `_setMicTarget` is the only writer of the microphone target, and `voiceTap` calls it only after every `_voiceRoute` decline and before both the raise and the frame.
 - `noteVoiceRecording` keeps its own per-seat field plus a box-wide copy and computes the rising edge before stamping, so the lastUserInputTs readers are untouched.
@@ -218,7 +219,6 @@
 
 - `noteFocusedSession` moving the microphone on a per-window report without both box-wide focus facts would retarget dictation to a seat the operator cannot see.
 - `_voiceRoute` falls back to the focused seat only on an absent target; `voiceSelect` must keep its own empty-name check or an unset shell variable arms a seat nobody named.
-- `_armSubmit` returns the arm's landed promise, which `_foldDraft` discards and `seatSend` chains without a catch.
 
 ## kill, destroy, archive, rename: the record-droppers — kill … rename
 

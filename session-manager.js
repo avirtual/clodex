@@ -358,6 +358,7 @@ const STREAM_TOOL_DRAIN_MIN_MS = 2000;
 const STREAM_RESULT_HOLD_MS = 400;
 const SEAT_COST_FOLD_MS = 60000;
 const STREAM_ARM_WAIT_MS = 1000;
+const PTY_ARM_WAIT_MS = 1200;
 const SEAT_CONTROL_COMMANDS = Object.freeze([
   { name: '/compact', kind: 'control', description: 'Compact the context' },
   { name: '/clear', kind: 'control', description: 'Start a fresh context' },
@@ -963,7 +964,7 @@ function createSessionManager(deps) {
   const writeBundles = (writeBundlePlugins && getPluginBundles) ? writeBundlePlugins : () => [];
   const tiersOf = digestTiers || (() => null);
 
-  const NO_ARM = { onDraft() {}, disarm() {}, onSubmit() {}, onContextReset() {}, forget() {}, holding() { return false; } };
+  const NO_ARM = { onDraft() {}, disarm() {}, onSubmit() {}, lapse() {}, onContextReset() {}, forget() {}, holding() { return false; } };
   const arm = hintArm || NO_ARM;
   const subqDirFor = (n) => path.join(path.dirname(pathFor(REGISTRY_DIR, n, 'intentSocket')), 'subq');
   let subqSeq = 0;
@@ -3189,16 +3190,24 @@ function createSessionManager(deps) {
       this._rearmParkWake(name, 'typed input');
       this._lastOperatorInputAt = Date.now();
       const landed = this._armSubmit(s, body);
-      if (landed && typeof landed.then === 'function') {
-        const wait = { until: Date.now() + STREAM_ARM_WAIT_MS };
-        s._armWait = wait;
-        Promise.resolve(landed).finally(() => {
-          if (s._armWait !== wait) return;
-          s._armWait = null;
-          this._streamReleaseHeld(s);
-        });
-      }
+      if (landed && typeof landed.then === 'function') this._awaitArm(s, landed, STREAM_ARM_WAIT_MS, () => this._streamReleaseHeld(s), () => !s.streamBusy && !this._streamStopped(s));
       return { ok: true, queued: this._streamEnqueue(s, { text: body, images: imgs, origin: 'operator' }) };
+    }
+
+    _awaitArm(s, landed, capMs, release, sentAtCap = null) {
+      const wait = { until: Date.now() + capMs, timer: null };
+      s._armWait = wait;
+      const done = (late) => {
+        if (s._armWait !== wait) return;
+        s._armWait = null;
+        if (wait.timer) relayClear(wait.timer);
+        wait.timer = null;
+        if (late && (!sentAtCap || sentAtCap())) { try { arm.lapse(s.name); } catch (e) { log.debug('hint', `lapse failed for ${s.name}: ${e.message}`); } }
+        release();
+      };
+      wait.timer = relayTimer(() => { wait.timer = null; done(true); }, capMs);
+      if (wait.timer && typeof wait.timer.unref === 'function') wait.timer.unref();
+      Promise.resolve(landed).then(() => done(false), () => done(false));
     }
 
     seatCommands(name) {
@@ -3901,6 +3910,7 @@ function createSessionManager(deps) {
         }
         return;
       }
+      if (s._enterHeld) { s._enterHeld.push(data); return; }
       if (isHumanPtyInput(data)) {
         s.lastUserInputTs = Date.now();
         this._lastOperatorInputAt = s.lastUserInputTs;
@@ -3923,9 +3933,25 @@ function createSessionManager(deps) {
         if (s._bootNudgeArmed || s._submitStuckTimer) this._clearSubmitNudge(s);
         s._injectStuck = null;
         if (s.needsAttention) this._setAttention(s, null);
-        this._foldDraft(s, data, wasInPaste);
+        const landed = this._foldDraft(s, data, wasInPaste);
+        if (landed && typeof landed.then === 'function') {
+          s._enterHeld = [data];
+          this._awaitArm(s, landed, PTY_ARM_WAIT_MS, () => this._releaseEnter(s));
+          return;
+        }
       }
       try { s.pty.write(data); } catch {}
+    }
+
+    _releaseEnter(s) {
+      const held = s._enterHeld || [];
+      s._enterHeld = null;
+      if (s._dead || !s.pty || !held.length) return;
+      try { s.pty.write(held[0]); } catch {}
+      for (let i = 1; i < held.length; i++) {
+        if (s._enterHeld) { s._enterHeld.push(...held.slice(i)); return; }
+        this.write(s.name, held[i]);
+      }
     }
 
     _foldDraft(s, data, wasInPaste) {
@@ -3941,8 +3967,7 @@ function createSessionManager(deps) {
           const submitted = s._draft;
           s._draft = '';
           s._draftState = null;
-          this._armSubmit(s, submitted, r);
-          return;
+          return this._armSubmit(s, submitted, r);
         }
         arm.onDraft(key, s._draft, this._armCtx(s), { overflow: r.overflow, desync: r.desync });
       } catch (e) { log.debug('hint', `draft fold failed for ${s.name}: ${e.message}`); }
@@ -10747,7 +10772,7 @@ function createSessionManager(deps) {
           maxWaitMs: INJECT_QUIET_MAXWAIT,
           lastHumanInputAt: () => session.lastUserInputTs || 0,
           hintHeld: () => { try { return !!(arm.holding && arm.holding(session.name)); } catch { return false; } },
-          blocked: () => !!session._bootDialog,
+          blocked: () => !!session._bootDialog || !!session._enterHeld,
           // Dictation is its own input, not a lastUserInputTs stamp, which has other readers. A deferral that
           // cannot release wedges the seat, so absent evidence reads as not speaking.
           speaking: () => Date.now() - (session.lastVoiceRecordingTs || 0) < INJECT_SPEAKING_STALE_MS,

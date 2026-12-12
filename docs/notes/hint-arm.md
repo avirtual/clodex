@@ -11,3 +11,7 @@ Releases the hold only when `holdGen` matches the pass's generation: a stale pre
 ## onSubmit
 
 Does not bump the generation: `_armSubmit` in session-manager.js calls the final `onDraft` and then `onSubmit` synchronously, so a bump here cancels the Enter pass it follows. That final `onDraft` has already bumped past any older rank.
+
+## lapse
+
+The proxy pops a `turn_start_only` hint on the first request of whatever turn is next, so a POST that lands after its Enter was released must be DELETEd, not left to its TTL: 4 of 9 measured late arms rode an unrelated later turn, two of them injected.

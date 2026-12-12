@@ -299,6 +299,7 @@ function createHintArm({
     const st = armed.get(key);
     if (!st || !st.lastIds) return;
     st.lastIds = null;
+    if (st.post) st.post.void = true;
     const { base, route } = ctx || {};
     if (!base || !route) return;
     try {
@@ -408,13 +409,25 @@ function createHintArm({
   // a hold and stalling that session's deliveries for the whole cap.
   async function fire(key, draft, ctx, { preArm = false } = {}) {
     const gen = genOf(key);
-    try { await rank(key, draft, ctx, gen); } finally {
+    try { await rank(key, draft, ctx, gen, preArm); } finally {
       const st = armed.get(key);
       if (preArm && st && st.holdGen === gen && !st.lastIds) release(key);
     }
   }
 
-  async function rank(key, draft, ctx, gen) {
+  function withdraw(key, st, post, ids, ctx) {
+    post.void = true;
+    if (st.lastIds === ids) st.lastIds = null;
+    if (st.post !== post) return;
+    const { base, route } = ctx || {};
+    debug(`late arm withdrawn for ${route}`);
+    try {
+      Promise.resolve(clearHints({ base, route, id: HINT_ID }))
+        .catch((e) => debug(`late withdraw failed for ${route}: ${e.message}`));
+    } catch (e) { debug(`late withdraw threw for ${route}: ${e.message}`); }
+  }
+
+  async function rank(key, draft, ctx, gen, preArm = false) {
     const stale = () => genOf(key) !== gen;
     // The budget, not this, is what decides how many units ride — this only has
     // to be wide enough to give it a choice. Every ranker and both ledgers run
@@ -474,9 +487,8 @@ function createHintArm({
     const st = stateFor(key);
     // A draft that grows without changing the winner must not re-POST: the text
     // registered is a function of the result set, not of the keystroke count.
-    // This is also what makes the Enter pass free after a pre-arm hit the same
-    // winner — the safety-net POST only fires when the pre-arm did not run.
-    if (st.lastIds === ids) return;
+    if (st.lastIds === ids && !(st.post && now() - st.post.postedAt >= TTL_S * 1000)) return;
+    if (st.lapsedGen === gen) { debug(`late arm for ${route} not posted`); return; }
     let text;
     try { text = compose(results); } catch (e) { debug(`compose failed: ${e.message}`); return; }
     if (!text) { nothing(); return; }
@@ -485,16 +497,21 @@ function createHintArm({
     try {
       p = armHints({ base, route, id: HINT_ID, text, ttl_s: TTL_S, turn_start_only: true, once: true });
     } catch (e) { st.lastIds = null; debug(`arm threw for ${route}: ${e.message}`); return; }
-    return Promise.resolve(p).then((res) => {
+    const post = { draft, preArm, postedAt: now(), settled: false, late: false, void: false, submitted: false, promise: null };
+    st.post = post;
+    post.promise = Promise.resolve(p).then((res) => {
+      post.settled = true;
+      if (post.late) { withdraw(key, st, post, ids, ctx); return; }
       // Recorded on a successful POST, not on the rank: a unit the proxy never
       // accepted has not been offered, and burning its cooldown would suppress
       // the retry the failure exists to allow.
       if (res && res.status && res.status >= 400) {
+        post.void = true;
         if (st.lastIds === ids) st.lastIds = null;
         debug(`arm ${route} -> ${res.status}`);
         return;
       }
-      if (armed.get(key) !== st || st.lastIds !== ids) return;
+      if (armed.get(key) !== st || post.void || st.post !== post) return;
       if (!offered.has(agent)) offered.set(agent, new Map());
       const m = offered.get(agent);
       for (const r of results) m.set(r.id, now());
@@ -504,13 +521,20 @@ function createHintArm({
       // are safe to write. Dropping this is what made every judgement about
       // hint quality a guess.
       debug(`armed ${route} ${results.map(whyOf).join(' | ')}`);
-    }).catch((e) => { if (st.lastIds === ids) st.lastIds = null; debug(`arm failed for ${route}: ${e.message}`); });
+    }).catch((e) => {
+      post.settled = true;
+      if (post.late) { withdraw(key, st, post, ids, ctx); return; }
+      post.void = true;
+      if (st.lastIds === ids) st.lastIds = null;
+      debug(`arm failed for ${route}: ${e.message}`);
+    });
+    return post.promise;
   }
 
   return {
     // A keystroke cancels the pending pre-arm and reschedules it, so only a
-    // pause ranks. Enter (`final`) skips the debounce and re-POSTs — idempotent
-    // on the fixed hint id, and the safety net for a draft sent inside 300ms.
+    // pause ranks. Enter (`final`) skips the debounce: the safety net for a
+    // draft sent inside 300ms.
     onDraft(key, draft, ctx = {}, { final = false, overflow = false, desync = false } = {}) {
       cancelTimer(key);
       bump(key);
@@ -535,8 +559,14 @@ function createHintArm({
       // process on a daemon hiccup.
       const go = (preArm) => Promise.resolve(fire(key, draft, ctx, { preArm }))
         .catch((e) => debug(`fire failed: ${e && e.message}`));
-      if (final) return go(false);
       const st = stateFor(key);
+      if (final) {
+        if (!ctx.base || !ctx.route || !ctx.agent) { gated(key, ctx); return; }
+        const p = st.post;
+        if (p && p.preArm && !p.submitted && !p.void && p.draft === draft && now() - p.postedAt < TTL_S * 1000) return p.settled ? undefined : p.promise;
+        st.finalGen = genOf(key);
+        return go(false);
+      }
       // Held from the TIMER, not from the rank it starts: by the time the pause
       // elapses the operator has stopped typing, so the inject queue's own
       // typing-gate has already stopped covering this draft.
@@ -557,6 +587,7 @@ function createHintArm({
       const had = st.lastIds;
       st.lastIds = null;
       if (!had) return; // nothing was registered — the clear is free but pointless
+      if (st.post) st.post.void = true;
       const { base, route } = ctx;
       if (!base || !route) return;
       try {
@@ -573,6 +604,14 @@ function createHintArm({
       release(key);
       const st = stateFor(key);
       st.lastIds = null;
+      if (st.post) st.post.submitted = true;
+    },
+
+    lapse(key) {
+      const st = armed.get(key);
+      if (!st) return;
+      st.lapsedGen = st.finalGen;
+      if (st.post && !st.post.settled) st.post.late = true;
     },
 
     // True while a pre-armed hint waits for the draft that earned it. The inject

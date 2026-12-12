@@ -24243,6 +24243,7 @@ function mkArmRecorder({ held = () => false, landed = () => undefined } = {}) {
   const hintArm = {
     onDraft: (key, draft, ctx, opts) => { calls.push(['onDraft', key, draft, opts || null, ctx]); return landed(); },
     onSubmit: (key) => calls.push(['onSubmit', key]),
+    lapse: (key) => calls.push(['lapse', key]),
     disarm: (key, ctx) => calls.push(['disarm', key, ctx]),
     onContextReset: () => {}, forget: () => {},
     holding: () => held(),
@@ -24304,6 +24305,37 @@ test('stream seat arm (b): a hold that never clears is capped and the message is
   assert.deepStrictEqual(seat.sent, [{ type: 'user', message: { role: 'user', content: 'what does foo do' } }]);
 });
 
+test('t2666: a stream arm past STREAM_ARM_WAIT_MS on a busy seat is not lapsed, since its message is still queued', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  let land;
+  const rec = mkArmRecorder({ landed: () => new Promise((r) => { land = r; }) });
+  const h = mkStreamSeatManager({ hintArm: rec.hintArm, selectionArm: rec.selectionArm });
+  t.after(() => h.stopAll());
+  await h.create('sa7');
+  const s = h.m.sessions.get('sa7');
+  s.streamBusy = true;
+  h.m.seatSend('sa7', 'what does foo do');
+  assert.strictEqual(s.outbox.length, 1, 'ENTER: the busy seat queued the operator message');
+  t.mock.timers.tick(1500);
+  land();
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual({ lapsed: rec.calls.filter((c) => c[0] === 'lapse'), queued: s.outbox.length }, { lapsed: [], queued: 1 });
+});
+
+test('t2666: a stream arm past STREAM_ARM_WAIT_MS on an idle seat is lapsed as its message is released', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const rec = mkArmRecorder({ landed: () => new Promise(() => {}) });
+  const h = mkStreamSeatManager({ hintArm: rec.hintArm, selectionArm: rec.selectionArm });
+  t.after(() => h.stopAll());
+  await h.create('sa8');
+  h.m.seatSend('sa8', 'what does foo do');
+  t.mock.timers.tick(999);
+  assert.deepStrictEqual(rec.calls.filter((c) => c[0] === 'lapse'), []);
+  t.mock.timers.tick(1);
+  assert.deepStrictEqual({ lapsed: rec.calls.filter((c) => c[0] === 'lapse'), sent: h.handles[0].sent },
+    { lapsed: [['lapse', 'sa8']], sent: [{ type: 'user', message: { role: 'user', content: 'what does foo do' } }] });
+});
+
 test('stream seat arm (b): seatSend waits for the final rank the arm returns, then delivers', async (t) => {
   let land;
   const rec = mkArmRecorder({ landed: () => new Promise((r) => { land = r; }) });
@@ -24358,6 +24390,79 @@ test('stream seat arm (d): a pty seat Enter goes through the same final arm, sub
     ['selection.onSubmit', 'sa6'],
   ]);
   assert.deepStrictEqual(written, ['foo', '\r']);
+});
+
+async function mkPtyArmHold(t, name, landed) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const rec = mkArmRecorder();
+  rec.hintArm.onDraft = (key, draft, ctx, opts) => { rec.calls.push(['onDraft', key, draft, opts || null, ctx]); return opts && opts.final ? landed() : undefined; };
+  const written = [];
+  const fakePty = { pid: 8004, onData: () => {}, onExit: () => {}, write: (d) => written.push(d), resize: () => {}, kill: () => {} };
+  const h = mkStreamSeatManager({ fakePty, hintArm: rec.hintArm, selectionArm: rec.selectionArm, extraDeps: { InjectQueue: require('../inject-queue').InjectQueue } });
+  t.after(() => h.stopAll());
+  await h.create(name, null, 'pty');
+  return { h, rec, written };
+}
+const drainMicrotasks = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r)); };
+
+test('t2666: a pty Enter whose final arm is in flight is held until the arm lands, and bytes typed meanwhile follow it in order', async (t) => {
+  let land;
+  const { h, rec, written } = await mkPtyArmHold(t, 'ph1', () => new Promise((r) => { land = r; }));
+  h.m.write('ph1', 'what does foo do');
+  h.m.write('ph1', '\r');
+  h.m.write('ph1', 'n');
+  h.m.write('ph1', 'e');
+  await drainMicrotasks();
+  assert.deepStrictEqual(written, ['what does foo do'], 'the Enter and what followed it wait for the arm');
+  land();
+  await drainMicrotasks();
+  assert.deepStrictEqual(written, ['what does foo do', '\r', 'n', 'e']);
+  assert.deepStrictEqual(rec.calls.filter((c) => c[0] === 'lapse'), [], 'an arm that landed in time is not withdrawn');
+  assert.strictEqual(h.m.sessions.get('ph1')._draft, 'ne', 'the bytes typed during the hold still fold into the next draft');
+});
+
+test('t2666: a pty Enter hold releases when the final arm fails', async (t) => {
+  let fail;
+  const { h, written } = await mkPtyArmHold(t, 'ph2', () => new Promise((_, rej) => { fail = rej; }));
+  h.m.write('ph2', 'what does foo do');
+  h.m.write('ph2', '\r');
+  await drainMicrotasks();
+  assert.deepStrictEqual(written, ['what does foo do']);
+  const q = h.m._injectQueueFor(h.m.sessions.get('ph2'));
+  assert.strictEqual(q._blocked(), true, 'an injection must not write into the CLI while the operator Enter is held');
+  fail(new Error('proxy down'));
+  await drainMicrotasks();
+  assert.deepStrictEqual(written, ['what does foo do', '\r']);
+});
+
+test('t2666: a pty Enter hold is capped at 1200 ms, and the arm that missed it is lapsed', async (t) => {
+  const { h, rec, written } = await mkPtyArmHold(t, 'ph3', () => new Promise(() => {}));
+  h.m.write('ph3', 'what does foo do');
+  h.m.write('ph3', '\r');
+  h.m.write('ph3', 'x');
+  t.mock.timers.tick(1199);
+  await drainMicrotasks();
+  assert.deepStrictEqual({ written, lapsed: rec.calls.filter((c) => c[0] === 'lapse') }, { written: ['what does foo do'], lapsed: [] });
+  t.mock.timers.tick(1);
+  await drainMicrotasks();
+  assert.deepStrictEqual({ written, lapsed: rec.calls.filter((c) => c[0] === 'lapse') },
+    { written: ['what does foo do', '\r', 'x'], lapsed: [['lapse', 'ph3']] });
+});
+
+test('t2666: a held pty Enter that is followed by a second Enter re-holds behind the second arm, keeping order', async (t) => {
+  const lands = [];
+  const { h, written } = await mkPtyArmHold(t, 'ph4', () => new Promise((r) => { lands.push(r); }));
+  h.m.write('ph4', 'first question here');
+  h.m.write('ph4', '\r');
+  h.m.write('ph4', 'second question here');
+  h.m.write('ph4', '\r');
+  h.m.write('ph4', 'z');
+  lands[0]();
+  await drainMicrotasks();
+  assert.deepStrictEqual(written, ['first question here', '\r', 'second question here']);
+  lands[1]();
+  await drainMicrotasks();
+  assert.deepStrictEqual(written, ['first question here', '\r', 'second question here', '\r', 'z']);
 });
 
 test('t1171: a seat whose adapter declares no stream transport is refused by the adapter table, before anything spawns', async (t) => {
