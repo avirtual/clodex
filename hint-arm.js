@@ -428,7 +428,7 @@ function createHintArm({
           debug(`late withdraw for ${key} at ${route} -> ${(res && res.status) || '?'} removed=${removed}`);
         })
         .catch((e) => debug(`late withdraw failed for ${key} at ${route}: ${e && e.message}`));
-    } catch (e) { debug(`late withdraw threw for ${route}: ${e.message}`); }
+    } catch (e) { debug(`late withdraw threw for ${key} at ${route}: ${e.message}`); }
   }
 
   async function rank(key, draft, ctx, gen, preArm = false) {

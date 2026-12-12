@@ -24468,9 +24468,9 @@ test('t2666: a held pty Enter that is followed by a second Enter re-holds behind
 const holdLines = (h) => h.logs.filter((l) => l[0] === 'debug' && l[1] === 'hint' && l[2].startsWith('enter held'));
 
 for (const [how, settle, ms] of [
-  ['arm landed', (r) => r.resolve(), 300],
+  ['arm settled', (r) => r.resolve(), 300],
   ['arm failed', (r) => r.reject(new Error('proxy down')), 50],
-  ['cap', null, 1200],
+  ['cap', (r) => r.resolve(), 1200],
 ]) {
   test(`t2669: a held pty Enter logs once how its hold ended (${how}) and the ms held, from the injected clock`, async (t) => {
     const r = {};

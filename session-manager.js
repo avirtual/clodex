@@ -3209,7 +3209,7 @@ function createSessionManager(deps) {
       };
       wait.timer = relayTimer(() => { wait.timer = null; done(true, 'cap'); }, capMs);
       if (wait.timer && typeof wait.timer.unref === 'function') wait.timer.unref();
-      Promise.resolve(landed).then(() => done(false, 'arm landed'), () => done(false, 'arm failed'));
+      Promise.resolve(landed).then(() => done(false, 'arm settled'), () => done(false, 'arm failed'));
     }
 
     seatCommands(name) {
