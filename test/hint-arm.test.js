@@ -698,8 +698,6 @@ function mkGatedArm({ clearHints = null } = {}) {
   return { arm, posts, clears, logs, release: () => release() };
 }
 
-const drainImmediates = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
-
 async function lateWithdraw(clearHints) {
   const g = mkGatedArm({ clearHints });
   const landed = g.arm.onDraft('s', DRAFT, CTX, { final: true });
