@@ -775,7 +775,8 @@ stdin message.
   writing stdin, bounded by the hint hold cap. A PTY seat's Enter waits the
   same way: while its final arm is landing, the Enter chunk and every byte
   typed after it are held (`_awaitArm`, capped at `PTY_ARM_WAIT_MS`) and then
-  written in order. An arm that misses either cap is lapsed (hint-arm `lapse`):
+  written in order (1200 ms: over 7 days on the lead route, 9 of 10 final arms
+  landed 0.15 to 1.16 s after their turn's first API request). An arm that misses either cap is lapsed (hint-arm `lapse`):
   withdrawn with a DELETE once its POST lands, or never posted.
 
 - **Ordering:** operator items go to the head of the outbox, behind earlier
