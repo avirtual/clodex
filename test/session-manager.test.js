@@ -24398,7 +24398,7 @@ async function mkPtyArmHold(t, name, landed) {
   rec.hintArm.onDraft = (key, draft, ctx, opts) => { rec.calls.push(['onDraft', key, draft, opts || null, ctx]); return opts && opts.final ? landed() : undefined; };
   const written = [];
   const fakePty = { pid: 8004, onData: () => {}, onExit: () => {}, write: (d) => written.push(d), resize: () => {}, kill: () => {} };
-  const h = mkStreamSeatManager({ fakePty, hintArm: rec.hintArm, selectionArm: rec.selectionArm });
+  const h = mkStreamSeatManager({ fakePty, hintArm: rec.hintArm, selectionArm: rec.selectionArm, extraDeps: { InjectQueue: require('../inject-queue').InjectQueue } });
   t.after(() => h.stopAll());
   await h.create(name, null, 'pty');
   return { h, rec, written };
