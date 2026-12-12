@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.244.3 — 2026-12-13
+
 - Changed: The log now records how long a typed message waited for its memory attachment and whether a late attachment was actually withdrawn.
 - Fixed: A memory attached to a message now stays for every step of that turn. Before, it was visible only to the first step, so an answer written after a tool call never saw it.
 - Changed: Vendored wirescope v0.6.88.
