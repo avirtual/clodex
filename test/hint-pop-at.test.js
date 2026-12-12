@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const http = require('node:http');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { createHintArm, HINT_ID, TTL_S } = require('../hint-arm');
+const { createHintArm, proxyHintOf, HINT_ID, TTL_S } = require('../hint-arm');
 const { compose, terms, createMemoryRetriever } = require('../hint-retrieve');
 const { ProxyClient, createProxyPoller } = require('../wirescope-proxy');
 const { createMemoryStore } = require('../memory-store');
@@ -76,15 +76,15 @@ function mkPoller() {
   return new ProxyPoller({ sessions: new Map() });
 }
 
-function mkWiredArm(poller, clearing = []) {
+function mkWiredArm(poller, clearing = [], arming = [], debounceMs = 300) {
   const store = mkStore();
   return createHintArm({
     retriever: createMemoryRetriever({ listUnits: (agent) => store.list(agent) }),
     compose,
     terms,
     loadState: () => 'absent',
-    armHints: ({ base, route, id, text, ttl_s, turn_start_only, once, pop_at }) =>
-      ProxyClient.armHints(base, route, [{ id, text, ttl_s, turn_start_only, once, ...(pop_at ? { pop_at } : {}) }]),
+    armHints: (p) => { const r = ProxyClient.armHints(p.base, p.route, [proxyHintOf(p)]); arming.push(r); return r; },
+    debounceMs,
     clearHints: ({ base, route, id }) => { const r = ProxyClient.clearHints(base, route, id); clearing.push(r); return r; },
     turnEndPops: (base) => poller.hintsPopAtTurnEnd(base),
   });
@@ -229,4 +229,25 @@ test('the other hint ids keep their objects', () => {
   assert.deepStrictEqual(attach, {
     bytes: 5, truncated: false, id: ATTACH_ID, text: attach.text, ttl_s: ATTACH_TTL_S, once: false, turn_start_only: true,
   });
+});
+
+test('onContextReset with a ctx: Enter on the same pre-armed draft re-posts after the DELETE', async () => {
+  const proxy = await mkProxy('pop_at');
+  try {
+    const clearing = [];
+    const arming = [];
+    const arm = mkWiredArm(mkPoller(), clearing, arming, 0);
+    const ctx = { agent: 'a', base: proxy.base, route: ROUTE };
+    arm.onDraft('a', DRAFT, ctx);
+    for (let i = 0; i < 50 && !arming.length; i++) await new Promise((r) => setImmediate(r));
+    assert.strictEqual(arming.length, 1, 'ENTER: the typing pause pre-armed');
+    await Promise.all(arming);
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    assert.strictEqual(proxy.posts.length, 1, 'ENTER: the pre-arm landed');
+    arm.onContextReset('a', ctx);
+    await Promise.all(clearing);
+    await arm.onDraft('a', DRAFT, ctx, { final: true });
+    assert.strictEqual(proxy.posts.length, 2, 'Enter re-posted the hint the clear deleted');
+    assert.deepStrictEqual(proxy.deletes, [{ agent: ROUTE, id: HINT_ID }]);
+  } finally { await proxy.close(); }
 });

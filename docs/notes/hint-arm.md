@@ -19,3 +19,7 @@ The proxy latches a `turn_start_only` hint on the first request of whatever turn
 ## onContextReset
 
 Withdraws only when given a ctx: the clear branch passes the seat's, the compact branch passes none. After a compaction the proxy finds the latched boundary message gone and detaches the latch, which then rides nothing, per wirescope v0.6.88's continuation rule.
+
+## turnEndPops
+
+Sync and never awaited: `rank` reads it on the Enter path, so a lookup that waits on a probe would hold up the operator's message. engine.js answers it from `ProxyPoller.hintsPopAtTurnEnd`'s cache.

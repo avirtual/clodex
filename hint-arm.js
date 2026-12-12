@@ -217,6 +217,10 @@ function whyOf(r) {
   return `${r.id} on=${hits || '?'} score=${s}${c}`;
 }
 
+function proxyHintOf({ id, text, ttl_s, turn_start_only, once, pop_at }) {
+  return { id, text, ttl_s, turn_start_only, once, ...(pop_at ? { pop_at } : {}) };
+}
+
 function countTerms(draft, terms) {
   try { return terms(draft).length; } catch { return 0; }
 }
@@ -638,6 +642,8 @@ function createHintArm({
       offered.delete(agent);
       const { base, route } = ctx || {};
       if (!base || !route) return;
+      const st = armed.get(agent);
+      if (st) { st.lastIds = null; if (st.post) st.post.void = true; }
       try {
         Promise.resolve(clearHints({ base, route, id: HINT_ID }))
           .catch((e) => debug(`reset clear failed for ${route}: ${e && e.message}`));
@@ -665,6 +671,6 @@ function createHintArm({
 }
 
 module.exports = {
-  foldDraft, createHintArm,
+  foldDraft, createHintArm, proxyHintOf,
   DRAFT_CAP, MIN_TERMS, COOLDOWN_MS, HINT_ID, TTL_S, DEBOUNCE_MS, HOLD_MAX_MS,
 };

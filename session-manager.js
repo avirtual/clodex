@@ -4220,8 +4220,8 @@ function createSessionManager(deps) {
       const holdSid = this._holdSidFor(name);
       const worktree = entry && entry.worktree && entry.worktree.path ? entry.worktree : null;
       const wasLive = this.sessions.has(name);
-      // clearHintForRecord before remove: the record is the last place the route id exists and the hint
-      // table has no TTL. A live seat skips both because kill() already did them.
+      // clearHintForRecord before remove: the record is the last place the route id exists.
+      // A live seat skips both because kill() already did them.
       const dropRecord = () => {
         if (wasLive) return;
         this.clearHintForRecord(name);

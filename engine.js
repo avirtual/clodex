@@ -537,7 +537,7 @@ const { createMemoryLoad } = require('./memory-load');
 // Sibling of library/memory, not a child: entries under it enumerate as agents.
 const memoryLoad = createMemoryLoad({ logDir: path.join(REGISTRY_DIR, 'library', 'memory-loadlog') });
 
-const { createHintArm } = require('./hint-arm');
+const { createHintArm, proxyHintOf } = require('./hint-arm');
 const { createVoiceOriginArm } = require('./voice-origin-arm');
 const { createSelectionArm } = require('./selection-arm');
 const {
@@ -593,8 +593,7 @@ const hintArm = createHintArm({
   personalAsk,
   withSharedTerm: withSharedHintTerm,
   loadState: (agent, id) => memoryLoad.stateOf(agent, id),
-  armHints: ({ base, route, id, text, ttl_s, turn_start_only, once, pop_at }) =>
-    ProxyClient.armHints(base, route, [{ id, text, ttl_s, turn_start_only, once, ...(pop_at ? { pop_at } : {}) }]),
+  armHints: (p) => ProxyClient.armHints(p.base, p.route, [proxyHintOf(p)]),
   clearHints: ({ base, route, id }) => ProxyClient.clearHints(base, route, id),
   turnEndPops: (base) => proxyPoller.hintsPopAtTurnEnd(base),
   log,
