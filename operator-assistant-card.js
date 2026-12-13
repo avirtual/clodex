@@ -107,7 +107,7 @@ function build(scope, { records, root, now = Date.now(), topic = null }) {
   const unsettled = [...new Set(issues.map(unsettledLine))];
 
   const sections = [
-    `# ${name}\nDerived by code from ${held.size} records at ${utcMinute(now)}. Not authoritative: a record wins over this card.`,
+    `# ${name}\nDerived by code from ${held.size} records${now == null ? '' : ` at ${utcMinute(now)}`}. Not authoritative: a record wins over this card.`,
   ];
   for (const t of [...byTopic.keys()].sort()) sections.push(`## ${t}\n${byTopic.get(t).join('\n')}`);
   const add = (title, lines) => { if (lines.length) sections.push(`## ${title}\n${lines.join('\n')}`); };
