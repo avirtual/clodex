@@ -461,7 +461,7 @@ test('a message parked for a busy lead is followed: the turn that took it from t
   let atPark = null;
   let drained = null;
   try {
-    w.onWait = () => setImmediate(async () => {
+    w.onWait = (fire) => setImmediate(async () => {
       atPark = w.pendingFile().map((p) => [p.parked, p.deliveredAt, p.cursor]);
       w.rows = ['#100 Still on the earlier task.'];
       await svc.seatActivity('clodex-lead', 'idle', true);
@@ -470,6 +470,7 @@ test('a message parked for a busy lead is followed: the turn that took it from t
       fs.appendFileSync(file, `${JSON.stringify({ type: 'attachment', attachment: { type: 'hook_additional_context', content: [`[agent:from user] ${QUESTION}`] } })}\n`);
       w.rows = ['#900 Yes: t7 merged.'];
       await svc.seatActivity('clodex-lead', 'idle', true);
+      fire();
     });
     w.steps.push(async () => { results.push(await w.call('message_lead', { team: 'clodex', text: QUESTION })); return 'The lead says t7 merged.'; });
     await svc.send({ text: '@clodex ask the lead whether t7 is merged' });
@@ -494,10 +495,11 @@ for (const [name, step] of [
     const results = [];
     try {
       w.steps.push(step(w, svc, results));
-      await svc.send({ text: '@clodex ask the lead' });
-      for (let i = 0; i < 5; i += 1) await new Promise(setImmediate);
+      const sending = svc.send({ text: '@clodex ask the lead' });
+      for (let i = 0; i < 500 && !results.length; i += 1) await new Promise(setImmediate);
       const ref = (w.pendingFile()[0] || {}).ref;
       assert.deepStrictEqual(results, [{ ok: true, status: 'delivered', reply: lateText({ seat: 'clodex-lead', team: 'clodex', ref }) }]);
+      await sending;
       w.steps.push(async () => 'The lead answered after the stop.');
       const got = w.waitFor((e) => e.kind === 'answer' && e.followUp);
       w.rows = ['#640 Yes.'];
