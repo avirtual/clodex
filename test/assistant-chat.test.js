@@ -13,7 +13,7 @@ const { checkClodent, readKey } = require('../plugins/operator-assistant/launch.
 const { main } = require('../scripts/assistant-chat.js');
 const { localDay } = require('../plugins/operator-assistant/ledger.js');
 
-const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent.js');
+const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const FIXTURE_ROOT = path.join(__dirname, 'fixtures', 'assistant-records');
 const NOON = Date.parse('2026-12-14T12:00:00.000Z');
 const KEY = 'sk-ant-test-SECRET-123';
@@ -288,7 +288,7 @@ test('a settings file that is not JSON is refused without quoting it', () => {
   assert.deepStrictEqual(readKey(acct), { error: `${path.join(acct, 'settings.json')} is not valid JSON` });
 });
 
-test('the fake clodent run bare, as node --test runs every file under test/, exits at once and writes nothing', () => {
+test('the fake clodent run bare exits at once and writes nothing', () => {
   const dir = mkTmpRoot('assistant-chat-bare-');
   const r = spawnSync(process.execPath, [FAKE], { cwd: dir, env: { PATH: process.env.PATH }, input: '', timeout: 20000 });
   assert.strictEqual(r.status, 0);
