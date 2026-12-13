@@ -8,10 +8,10 @@ const { Readable, Writable } = require('node:stream');
 const { spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
-const { createChat } = require('../plugins/operator-assistant/chat.js');
-const { checkClodent, readKey } = require('../plugins/operator-assistant/launch.js');
+const { createChat } = require('../operator-assistant-chat.js');
+const { checkClodent, readKey } = require('../operator-assistant-launch.js');
 const { main } = require('../scripts/assistant-chat.js');
-const { localDay } = require('../plugins/operator-assistant/ledger.js');
+const { localDay } = require('../operator-assistant-ledger.js');
 
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const FIXTURE_ROOT = path.join(__dirname, 'fixtures', 'assistant-records');
@@ -125,7 +125,7 @@ test('set_messages precedes every turn and carries the prepared history; the con
   assert.deepStrictEqual(spawned.spawn, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--cache-ttl', '1h', '--budget', '25',
     '--disallowedTools', 'Read,Write,Edit,Bash,Grep,Glob,WebSearch,WebFetch',
-    '--system-prompt-file', path.join(__dirname, '..', 'plugins', 'operator-assistant', 'core.md'), '--session-id', sid,
+    '--system-prompt-file', path.join(__dirname, '..', 'resources', 'operator-assistant', 'core.md'), '--session-id', sid,
     '--settings', path.join(home, 'replay-settings.json')]);
   const saved = fs.readFileSync(path.join(home, 'topics', 'avh.json'), 'utf8');
   assert.ok(saved.includes('[operator] and the cap?'));

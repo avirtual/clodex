@@ -228,6 +228,18 @@ bundle), whose packaged form is the Docker image under
   `idleDecision` (the idle sweep's verdict), `pickMaxAwakeVictim`, and
   `briefPathFor`. SessionManager's `sleep`/`wake`/`_assistantSweep` and
   cli-hooks' `writeClaudeDigestFile` are its callers.
+- **operator-assistant-*.js** — the terminal assistant's engine, driven by
+  `scripts/assistant-chat.js` ([assistant-chat.md](assistant-chat.md)); its
+  system prompt is `resources/operator-assistant/core.md`.
+  **operator-assistant-chat.js** `createChat` (the conversation loop, `CORE_FILE`);
+  **operator-assistant-launch.js** argv parsing, key read, child env, clodent check;
+  **operator-assistant-proc.js** `createProc` (the clodent child, `argvFor`);
+  **operator-assistant-router.js** `route` (`@scope/topic` addressing);
+  **operator-assistant-card.js** a scope's card from its records;
+  **operator-assistant-context.js** a thread's seed and per-turn record context;
+  **operator-assistant-topics.js** per-topic thread history;
+  **operator-assistant-ledger.js** `createLedger` (the cost ledger);
+  **operator-assistant-oplog.js** `createOplog` (the operator log).
 - **idle-pause.js** — the idle question: `idleCandidates` (live sessions idle
   past the threshold, each pausable or exempt with one reason), `shouldAsk`
   (5 or more pausable, "Not now" memory) and `createIdlePauseAsker` (the automatic mode,

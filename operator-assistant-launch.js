@@ -4,8 +4,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { clodentVersion, MIN_VERSION } = require('./proc.js');
-const { SEED_MAX_BYTES } = require('./context.js');
+const { clodentVersion, MIN_VERSION } = require('./operator-assistant-proc.js');
+const { SEED_MAX_BYTES } = require('./operator-assistant-context.js');
 
 const FLAGS = { '--home': 'home', '--account-dir': 'accountDir', '--clodent': 'clodent', '--records': 'records', '--max-bytes': 'maxBytes' };
 
