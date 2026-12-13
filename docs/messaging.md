@@ -490,6 +490,22 @@ Claude's. The submit nudge stays Claude-only: clodent echoes a pasted unit as
 `[pasted text, N lines]`, not the `[Pasted text #N]` placeholder the echo check
 reads.
 
+**Operator delivery on the operator's behalf** — `deliverAsOperator(name, text, { ref, onWrite })`
+is the one core path that sends as `user` for an in-process caller (the
+Assistant service). The seat sees `[agent:from user] <text>` with no tag, the
+same bytes as the head of a `replyToNote` delivery, and a stream item carries
+`origin: 'operator'` and the non-enumerable `ref`. It refuses with
+`{ ok: false, code }`: `unknown` (no such seat), `gone` (dead, clone,
+non-agent, streamless stream seat), `held` (a permission dialog is open),
+`empty`, `delivery` (the call threw). Otherwise it returns
+`{ ok: true, io: 'pty'|'stream', ref, status: 'delivered'|'queued' }`, where
+`status` is the first `onWrite` disposition seen before it returns; later ones
+reach the caller's `onWrite` only. It never retries, does not stamp
+`_lastOperatorInputAt`, and decides no policy: the caller's gate does. Nothing
+reaches it from the plugin host, an intent, a peer route or renderer IPC
+(`test/deliver-as-operator.test.js`). The `onAttention(name, attn)` dep is
+called at the end of every `_setAttention`, `attn` being `null` on a clear.
+
 ## 4. DM federation (`name@origin`)
 
 The tunnel is one-way — the consumer dials the box, never the reverse — so
