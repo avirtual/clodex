@@ -251,6 +251,10 @@ bundle), whose packaged form is the Docker image under
   `message_lead`: the on/dry/off switch, the fsync'd operation claim in the oplog,
   one `deliverAsOperator` call per claimed operation);
   **operator-assistant-service.js** `createService` (the one object behind the assistant: config, single-holder lock, mandates, and the lazy build of supervisor, channel, tools, acts and conversation).
+  In the app, engine.js `createOpAssistant` builds the service and its `ports.local` from the
+  engine's own sources, behind the `enableOpAssistant` seam (`headless-main.js` and `web-host.js`
+  set it false), and `shutdown` disposes it; ipc-handlers.js serves it as the `opAssistant:*`
+  channels and `renderer/lib/assistant-console.js` is its console ([operator-assistant.md](operator-assistant.md)).
 - **idle-pause.js** — the idle question: `idleCandidates` (live sessions idle
   past the threshold, each pausable or exempt with one reason), `shouldAsk`
   (5 or more pausable, "Not now" memory) and `createIdlePauseAsker` (the automatic mode,

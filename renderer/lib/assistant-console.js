@@ -26,6 +26,8 @@ const NEEDS = {
   'clodent-version': 'clodent is too old',
   account: 'the api account is missing',
   key: 'the api account has no key',
+  'socket-path': 'its tool socket path is too long',
+  error: 'it could not start; see the log',
 };
 
 function hasAssistantApi(api) {
@@ -327,6 +329,13 @@ function applyPatch(list, p) {
   return true;
 }
 
+function settleClaim(list, e) {
+  const i = list.findIndex((x) => x && x.kind === 'act' && x.op === e.op && x.state === 'pending');
+  if (i < 0) return false;
+  list[i] = { ...list[i], ...e, ...(list[i].id ? { id: list[i].id } : {}) };
+  return true;
+}
+
 function localTime(iso) {
   const d = new Date(iso);
   if (!Number.isFinite(d.getTime())) return '';
@@ -403,7 +412,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
 
   const needs = el('div', 'assistant-needs');
   const needsMsg = el('span', 'assistant-needs-text');
-  const enable = button('assistant-enable', 'Enable', () => call('opAssistantSetConfig', { enabled: true }).then(refreshState));
+  const enable = button('assistant-enable', 'Enable', () => call('opAssistantSetConfig', { enabled: true }).then(() => Promise.all([refreshState(), loadLog()])));
   needs.append(needsMsg, enable);
 
   const card = el('div', 'assistant-card');
@@ -492,11 +501,23 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     entryCount.textContent = unseen ? String(unseen) : '';
     entryCount.hidden = !unseen;
     entryDot.hidden = !(st && st.proc === 'busy');
+    entryEl.hidden = !!st && typeof st.enabled !== 'boolean';
     entryEl.classList.toggle('active', up);
+  }
+
+  function paintViews() {
+    const off = !!st && st.enabled === false;
+    head.hidden = off;
+    composer.hidden = off;
+    cost.hidden = off;
+    if (off) card.hidden = true;
+    logView.hidden = off || view !== 'log';
+    actView.hidden = off || view !== 'activity';
   }
 
   function paintState() {
     const s = st || {};
+    paintViews();
     const msg = needsText(s);
     needsMsg.textContent = msg;
     needs.hidden = !msg;
@@ -536,7 +557,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
 
   function paintCard() {
     const c = digestCard(digest, cardActivity, { timeOf });
-    card.hidden = c.hidden;
+    card.hidden = c.hidden || (!!st && st.enabled === false);
     if (c.hidden) { card.replaceChildren(); return; }
     card.replaceChildren(
       el('div', 'assistant-card-title', 'While you were away'),
@@ -548,8 +569,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
 
   function setView(v) {
     view = v;
-    logView.hidden = v !== 'log';
-    actView.hidden = v !== 'activity';
+    paintViews();
     tabLog.classList.toggle('on', v === 'log');
     tabAct.classList.toggle('on', v === 'activity');
     if (v === 'activity') loadActivity(false);
@@ -609,6 +629,13 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
         continue;
       }
       if (e.id && entries.some((x) => x && x.id === e.id)) continue;
+      if (!e.id && e.kind === 'act' && typeof e.op === 'string' && e.state !== 'pending') {
+        const lists = [entries, activity, cardActivity].filter((l) => settleClaim(l, e));
+        if (lists.length) {
+          if (lists.some((l) => l !== entries)) activityTouched = true;
+          continue;
+        }
+      }
       entries.push(e);
       if (ACTIVITY_KINDS.includes(e.kind)) activityTouched = true;
       if (!up && countsTowardBadge(e)) unseen += 1;
