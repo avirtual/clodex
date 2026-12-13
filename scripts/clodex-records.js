@@ -534,7 +534,7 @@ function checkPayload(p, action) {
       || word(e.id, `${at}.id`) || word(e.clause, `${at}.clause`) || word(e.how, `${at}.how`)),
     () => p.depends_on == null ? null : checkList(p.depends_on, 'payload.depends_on', 16, word),
     () => p.names == null ? null : checkList(p.names, 'payload.names', 16, (e, at) => checkObject(e, at, ['term', 'means'], ['term', 'means'])
-      || line(e.term, `${at}.term`) || line(e.means, `${at}.means`) || (e.term.includes(' = ') ? `${at}.term: may not contain \` = \`` : null)),
+      || line(e.term, `${at}.term`) || line(e.means, `${at}.means`) || (e.term.includes('=') ? `${at}.term: may not contain =` : null)),
     () => p.sources == null ? null : checkList(p.sources, 'payload.sources', 16, (e, at) => checkObject(e, at, ['type', 'ref'], ['type', 'ref'])
       || word(e.type, `${at}.type`) || line(e.ref, `${at}.ref`)),
     () => checkList(p.clauses, 'payload.clauses', 8, (c, at) => checkObject(c, at, ['type', 'text', 'quote'], ['type', 'text'])
@@ -634,7 +634,7 @@ function refusalLine(r) {
 }
 
 function nodeName(env) {
-  return env.CLODEX_NODE_NAME || os.hostname();
+  return (typeof env.CLODEX_LABEL === 'string' ? env.CLODEX_LABEL.trim() : '') || os.hostname().replace(/\.local$/, '');
 }
 
 const EXEC_HELP = [
@@ -672,6 +672,7 @@ function runExec(input, { env = process.env, now, rand } = {}) {
     const r = addRecord(payload, { root, scope, writer: env.CLODEX_SEAT || '', node: nodeName(env), now, rand });
     return r.ok ? reply(0, `recorded ${r.id}`) : reply(1, refusalLine(r));
   }
+  if (action === 'check' && SCOPE_RE.test(scope) && !fs.existsSync(path.join(root, scope, 'records'))) return reply(0, `${unattestedLine(0)}\nconflicts: none`);
   const argv = action === 'check'
     ? ['check', scope, ...(payload.topic ? ['--topic', payload.topic] : []), '--root', root]
     : ['show', scope, payload.id, '--root', root];
@@ -761,7 +762,10 @@ function runCli(argv, { env = process.env, now, rand } = {}) {
 module.exports = { parseRecord, validateRecord, readRecord, loadScope, buildIndex, formatCheck, formatShow, runCli, runExec, addRecord, composeRecord, defaultRoot, HOWS, KINDS, CLAUSE_TYPES };
 if (require.main !== module) return;
 
-const res = process.argv.length > 2 ? runCli(process.argv.slice(2)) : runExec(fs.readFileSync(0, 'utf8'));
+let res;
+if (process.argv.length > 2) res = runCli(process.argv.slice(2));
+else if (process.stdin.isTTY) res = { code: 2, stdout: '', stderr: USAGE };
+else res = runExec(fs.readFileSync(0, 'utf8'));
 process.stdout.write(res.stdout);
 process.stderr.write(res.stderr);
 process.exitCode = res.code;

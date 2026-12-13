@@ -3,6 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { runExec, runCli } = require('../scripts/clodex-records.js');
@@ -35,7 +36,7 @@ function seeded() {
   return root;
 }
 
-const envOf = (home, over = {}) => ({ CLODEX_HOME: home, CLODEX_SEAT: 'avh-lead', CLODEX_TEAM: 'avh', CLODEX_NODE_NAME: 'murmur', ...over });
+const envOf = (home, over = {}) => ({ CLODEX_HOME: home, CLODEX_SEAT: 'avh-lead', CLODEX_TEAM: 'avh', CLODEX_LABEL: 'murmur', ...over });
 const randOf = (...xs) => () => xs.shift();
 const listing = (home, scope = 'avh') => fs.readdirSync(path.join(home, 'memory', scope, 'records')).sort();
 
@@ -51,6 +52,8 @@ const REFUSALS = [
   ['writer in the payload', { ...P7MA_ONLY, writer: 'operator' }, {}, 'refused schema: payload.writer: not allowed'],
   ['scope in the payload', { ...P7MA_ONLY, scope: 'other' }, {}, 'refused schema: payload.scope: not allowed'],
   ['node in the payload', { ...P7MA_ONLY, node: 'elsewhere' }, {}, 'refused schema: payload.node: not allowed'],
+  ['a term with an equals sign', { ...P7MA_ONLY, names: [{ term: 'a =', means: 'x' }] }, {}, 'refused schema: payload.names[0].term: may not contain ='],
+  ['a node label with a space', P7MA_ONLY, { CLODEX_LABEL: 'my node' }, 'refused no-node: the node name is unknown'],
   ['a clause spanning lines', { ...P7MA_ONLY, clauses: [{ type: 'statement', text: 'a\nc2 statement: b' }] }, {}, 'refused schema: payload.clauses[0].text: one line, no control characters, no leading or trailing space'],
   ['a topic with a space', { ...P7MA_ONLY, topics: ['ride xp'] }, {}, 'refused schema: payload.topics[0]: one word, no spaces or control characters'],
   ['no clauses key', { action: 'add', kind: 'decision', topics: ['ride-xp'], taken_by: 'self' }, {}, 'refused schema: payload.clauses: required'],
@@ -93,6 +96,20 @@ test('a seat on no team writes under its own name', () => {
   assert.deepStrictEqual(file.split('\n').slice(0, 4), ['id: solo-20261212-ab12', 'scope: solo', 'node: murmur', 'writer: solo']);
 });
 
+test('with no CLODEX_LABEL the node is the host name without .local, as the app labels itself', () => {
+  const home = seeded();
+  const env = envOf(home);
+  delete env.CLODEX_LABEL;
+  assert.strictEqual(runExec(JSON.stringify(P7MA_ONLY), { env, now: NOW, rand: randOf('nd01') }).stderr, 'recorded avh-20261212-nd01\n');
+  const file = fs.readFileSync(path.join(home, 'memory', 'avh', 'records', 'avh-20261212-nd01.md'), 'utf8');
+  assert.strictEqual(file.split('\n')[2], `node: ${os.hostname().replace(/\.local$/, '')}`);
+});
+
+test('check in a scope with no records yet answers empty, not a refusal', () => {
+  const home = mkTmpRoot('records-add-');
+  assert.deepStrictEqual(runExec('{"action":"check"}', { env: envOf(home) }), { code: 0, stdout: '', stderr: 'all 0 records are unattested: no host has vouched for any author\nconflicts: none\n' });
+});
+
 test('the mint skips an id a held record names and retries an id whose path is taken', () => {
   const home = seeded();
   writeScope(path.join(home, 'memory'), 'avh', {
@@ -107,7 +124,7 @@ test('from a shell, add <scope> --file writes with writer cli', () => {
   const home = seeded();
   const file = path.join(home, 'payload.json');
   fs.writeFileSync(file, JSON.stringify(PAYLOAD));
-  const res = runCli(['add', 'avh', '--file', file, '--root', path.join(home, 'memory')], { env: { CLODEX_NODE_NAME: 'murmur' }, now: NOW, rand: randOf('k3fq') });
+  const res = runCli(['add', 'avh', '--file', file, '--root', path.join(home, 'memory')], { env: { CLODEX_LABEL: 'murmur' }, now: NOW, rand: randOf('k3fq') });
   assert.deepStrictEqual(res, { code: 0, stdout: 'recorded avh-20261212-k3fq\n', stderr: '' });
   const want = text(K3FQ).replace('writer: avh-lead\n', 'writer: cli\n');
   assert.strictEqual(fs.readFileSync(path.join(home, 'memory', 'avh', 'records', 'avh-20261212-k3fq.md'), 'utf8'), want);

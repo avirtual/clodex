@@ -69,7 +69,7 @@ A seat writes through the `clodex-records` exec command, once the operator adds 
 
 The payload may span lines: the intent scanner keeps reading lines after the head until the JSON is complete (up to 64 KB, stopping at the next intent line), and the command caps the payload at 8192 bytes. Optional fields are `at`, `owner`, `due`, `depends_on` (ids), `names` (`{term, means}`) and `sources` (`{type, ref}`). `{"action":"help"}` lists them; `{"action":"check"}` (optional `topic`) and `{"action":"show","id":…}` read the seat's own scope.
 
-The host sets the header: `writer` is the seat (`CLODEX_SEAT`), `scope` the seat's team (`CLODEX_TEAM`) or, for a seat on no team, the seat, and `node` is `CLODEX_NODE_NAME` or else the machine's host name. A payload naming `writer`, `scope` or `node` is refused. The command mints the id, validates the file with the same rules `check` applies, and writes it once without overwriting anything; it replies `recorded <id>`.
+The host sets the header: `writer` is the seat (`CLODEX_SEAT`), `scope` the seat's team (`CLODEX_TEAM`) or, for a seat on no team, the seat, and `node` is this node's label, as the app names it: `CLODEX_LABEL` when set, else the host name without `.local`. A payload naming `writer`, `scope` or `node` is refused. The command mints the id, validates the file with the same rules `check` applies, and writes it once without overwriting anything; it replies `recorded <id>`.
 
 Each refusal is one line, `refused <code>: <detail>`:
 
@@ -79,9 +79,11 @@ Each refusal is one line, `refused <code>: <detail>`:
 - `already-targeted`: a clause another record already closed, unless the draft also supersedes that record with `all`;
 - any rule of the record format, by its code and line, such as `quote-not-principal`.
 
+The `already-targeted` check reads the scope once before the write and holds no lock, so two seats adding at the same moment can still both close one clause; `check` then shows it `unresolved`.
+
 From a shell, `node ~/.clodex/bin/clodex-records.js add <scope> --file <payload.json> [--root <dir>]` does the same with `writer: cli` and replies on stdout.
 
 ## The trust claim
 
-1. In this first step nothing attributes a record. `writer` on a record written through the exec command is the seat the host ran it for; a file placed by hand can name any writer, and nothing checks who said the words a quote carries.
-2. A seat without `protectCredentials` gets no sandbox, so it can read and write every file under `~/.clodex`, records included. A seat with `protectCredentials` is denied writes to each top-level entry of `~/.clodex` except `projects` that existed when its settings were built, `memory/` included, and is denied reads only of token and credential files: it can read every record, and it can write `memory/` if that directory was created after it launched. The exec command runs as a host child outside the seat's sandbox, so it writes for both kinds of seat. `test/records-lead-access.test.js` records this fact.
+1. A seat without `protectCredentials` gets no sandbox, so it can read and write every file under `~/.clodex`, records included. A seat with `protectCredentials` is denied writes to each top-level entry of `~/.clodex` except `projects` that existed when its settings were built, `memory/` included, and is denied reads only of token and credential files: it can read every record, and it can write `memory/` if that directory was created after it launched. The exec command runs as a host child outside the seat's sandbox, so it writes for both kinds of seat. `test/records-lead-access.test.js` records this fact.
+2. In this first step nothing attributes a record. `writer` on a record written through the exec command is the seat the host ran it for; a file placed by hand can name any writer, and nothing checks who said the words a quote carries.
