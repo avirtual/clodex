@@ -6,7 +6,7 @@
 
 The resolved team is the mandate's (or `message_lead`'s `team` argument checked against it); nothing a binding returns names the team or the seat.
 
-A claim found `pending` in the log at start is held as `unknown` and blocks the equal operation; no entry is ever replayed. Every claimed operation blocks its equal forever, including one whose delivery was refused: the promise is at-most-once dispatch. A `would` entry (dry) is not a claim.
+A claim found `pending` in the log at start is held as `unknown` and blocks the equal operation; no entry is ever replayed. A claim refused with a code in `NOT_SENT_CODES` (`deliverAsOperator` returned before writing anything) does not block, so a later request writes a new claim; `delivery` or an unlisted code blocks as `unknown`, until `clearUnknown` patches it `abandoned`. A `would` entry (dry) and a gate refusal (an `act` entry carrying `gate`) are not claims, and the loader skips the latter.
 
 ## operationId
 
