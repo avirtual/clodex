@@ -16,4 +16,4 @@ clodent gives up on an unanswered call after 500 s, and the socket's own timeout
 
 ## boardClass
 
-A `done` ticket counts as closed only once accepted (`acceptedAt`, `closedOut` or `loopClosedOut`) and with no `loopStep`, `verifyHold`, `verifyPhase` or `mergeWaiting`: the same test `archivable` in tickets-store.js applies. Anything else that is done is "in verify".
+A `done` ticket counts as closed only once accepted (`acceptedAt`, `closedOut` or `loopClosedOut`) and with no `loopStep`, `verifyPhase` or `mergeWaiting`, as `archivable` in tickets-store.js tests; the hold stamp is left unread here because hold-recovery-single-source.test.js pins its readers. Anything else that is done is "in verify".

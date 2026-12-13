@@ -94,7 +94,7 @@ const idNum = (t) => Number((/(\d+)$/.exec(String(t.id || '')) || [])[1] || 0);
 
 function boardClass(t) {
   if (t.state !== 'done' && t.state !== 'cancelled') return 'open';
-  if (t.loopStep || t.verifyHold || t.verifyPhase || t.mergeWaiting) return 'verify';
+  if (t.loopStep || t.verifyPhase || t.mergeWaiting) return 'verify';
   if (t.state === 'done' && !(t.acceptedAt || t.closedOut || t.loopClosedOut)) return 'verify';
   return 'closed';
 }
