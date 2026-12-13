@@ -344,7 +344,7 @@ function createConversation({
       if (!handle) throw Object.assign(new Error(`no ${job.proc} process`), { code: 'spawn' });
       await handle.setMessages(messages);
       sent = true;
-      result = await handle.turn(kept, ctx);
+      result = await handle.turn(kept, ctx, { retry: () => (job.calls || []).every((c) => READ_VERBS.includes(c.tool)) });
     } catch (err) {
       const msg = redact(err && err.message ? err.message : err);
       const aborted = err && err.code === 'aborted';

@@ -33,6 +33,10 @@ The switch in the header sets acting:
 
 A first **Enable** sets acting to **Dry**. A `stop` file in `~/.clodex/assistant/` forces **Off**. Every act and every refusal is listed in the **Activity** tab with its cause.
 
+## Seeing what it sends
+
+When the seat proxy is enabled (Preferences: `proxyEnabled`, `proxyUrl`) and answers its `/_identity` probe at the moment a process starts, the desk and the worker send their model requests through it as the routes `assistant-desk` and `assistant-worker`, so they appear in wirescope like any session. The proxy's standard rewrites apply to them as to every seat (tool sorting, cache-marker placement); Clodex adds no strip level, auto-compact or hold, since they are not sessions. With the proxy off or not answering, the process starts direct, as before; a changed setting applies at the next process start. If the proxy goes away mid-turn, the process is stopped and the turn is retried once on a fresh start (which checks again), unless the turn already made a call other than a read, in which case it fails with an error. Each start, and each such restart, is a line in the **Activity** tab.
+
 ## Files
 
 Under `~/.clodex/assistant/`:

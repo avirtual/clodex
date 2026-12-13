@@ -194,6 +194,12 @@ function opAssistantClodent(home, env, which, fsImpl = fs) {
   return (which && which(want)) || want;
 }
 
+async function opAssistantProxyBase(uiSettings, { resolve, probe }) {
+  const base = resolve(undefined, uiSettings);
+  if (!base) return null;
+  try { return (await probe(base)) ? base : null; } catch { return null; }
+}
+
 function opAssistantUnavailable(detail) {
   const no = () => ({ ok: false, code: 'error', detail });
   return {
@@ -210,7 +216,7 @@ function opAssistantUnavailable(detail) {
 
 function createOpAssistant({
   registryDir, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log,
-  env = process.env, which = null, fs: fsImpl = fs, createService = createOpAssistantService,
+  env = process.env, which = null, fs: fsImpl = fs, createService = createOpAssistantService, proxyBase = null,
 }) {
   const home = path.join(registryDir, 'assistant');
   const recordsRoot = path.join(registryDir, 'memory');
@@ -236,6 +242,7 @@ function createOpAssistant({
       ticketOf: (q) => local.ticket(q),
       hasTeam: (team) => !!manifestOf(team),
       broadcast: (entry) => manager._broadcast(OP_ASSISTANT_CHANGED, { entries: [entry], state: true }),
+      proxyBase,
       log,
     });
     const setConfig = (patch) => {
@@ -2423,7 +2430,7 @@ const toolCache = createToolCache({ whichBin });
   const accounts = createAccounts({ fs, path, os, clodexHome: REGISTRY_DIR });
 
   const opAssistant = enableOpAssistant
-    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, which: whichBin })
+    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }) })
     : null;
 
   try { materializeExecScripts({ root: REGISTRY_DIR, srcDir: __dirname, log }); } catch {}
@@ -2709,4 +2716,4 @@ const toolCache = createToolCache({ whichBin });
   };
 }
 
-module.exports = { createEngine, resolveRegistryDir, resolveSelfLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, OP_ASSISTANT_CHANGED };
+module.exports = { createEngine, resolveRegistryDir, resolveSelfLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, opAssistantProxyBase, OP_ASSISTANT_CHANGED };

@@ -102,13 +102,16 @@ test('a second service on the same home is read-only and names the holder', asyn
 
 test('a full send with one board call: the call is answered, and the key is in no return value, no broadcast and no written file', async () => {
   const w = world({ acting: 'dry', calls: [[{ tool: 'board', args: {} }, { tool: 'ticket', args: { id: KEY } }, { tool: 'message_lead', args: { team: 'clodex', text: `ping ${KEY}` } }]], replies: [`The key is ${KEY}.\n\nclaims: 1 answered`] });
-  const svc = createService(w.deps());
+  const svc = createService(w.deps({ proxyBase: async () => 'http://127.0.0.1:7800' }));
   const returned = [];
   try {
     returned.push(svc.state());
     const r = await svc.send({ text: '@clodex what is open?' });
     returned.push(r, svc.state(), svc.log({}), svc.activity({}));
     assert.strictEqual(r.ok, true, JSON.stringify(r));
+    assert.deepStrictEqual(svc.activity({}).entries.filter((e) => e.kind === 'route').map((e) => [e.proc, e.via, e.route]),
+      [['desk', 'wirescope', 'http://127.0.0.1:7800/agent/assistant-desk/anthropic']]);
+    assert.ok(w.fakeLog().find((l) => l.spawn).envKeys.includes('ANTHROPIC_BASE_URL'), 'ENTER: the child got the route');
     assert.match(r.id, /^e-\d{8}-0001$/);
     const answer = w.answers()[0];
     assert.strictEqual(answer.kind, 'answer', 'ENTER: the turn was answered');
@@ -480,3 +483,24 @@ test('a changed record carrying the key is redacted from the context sent with t
     svc.dispose();
   }
 });
+
+for (const [calls, retryable] of [[[{ tool: 'board', args: {} }], true], [[{ tool: 'board', args: {} }, { tool: 'message_lead', args: { team: 'clodex', text: 'hello' } }], false], [[{ tool: 'request_status', args: { ticket: 't7' } }], false]]) {
+  test(`a turn whose calls were ${calls.map((c) => c.tool).join('+')} is ${retryable ? '' : 'not '}retryable after a lost proxy`, async () => {
+    const w = world({ acting: 'dry', calls: [calls] });
+    const seen = [];
+    const createSupervisor2 = (o) => {
+      const s = createSupervisor(o);
+      const turn = s.procs.desk.turn;
+      s.procs.desk.turn = async (text, ctx, opts) => { const r = await turn(text, ctx, opts); seen.push(opts.retry()); return r; };
+      return s;
+    };
+    const svc = createService(w.deps({ createSupervisor: createSupervisor2 }));
+    try {
+      assert.strictEqual((await svc.send({ text: '@clodex chase it' })).ok, true);
+      assert.strictEqual(w.fakeLog().filter((l) => l.call).length, calls.length, 'ENTER: every call was made');
+      assert.deepStrictEqual(seen, [retryable]);
+    } finally {
+      svc.dispose();
+    }
+  });
+}

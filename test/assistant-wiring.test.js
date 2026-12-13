@@ -216,3 +216,68 @@ test('a service that fails to construct logs once and reads needs error', async 
   assert.deepStrictEqual(await svc.setConfig({ enabled: true }), refused);
   svc.dispose();
 });
+
+test('createOpAssistant hands the service exactly its deps, the proxy base among them and no manager', () => {
+  let got = null;
+  const proxyBase = async () => null;
+  const w = world();
+  createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; }, proxyBase }));
+  assert.deepStrictEqual(Object.keys(got).sort(), [
+    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'log', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'ticketOf',
+  ]);
+  assert.strictEqual(got.proxyBase, proxyBase);
+});
+
+test('the engine passes the seat proxy setting, checked by a probe, as the Assistant proxy base', () => {
+  assert.ok(src('engine.js').includes("which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }) })"));
+});
+
+test('opAssistantProxyBase: off or unanswered is null and direct; an answering proxy gives its base', async () => {
+  const { opAssistantProxyBase } = require('./lib/engine-isolation');
+  const { resolveProxyBase } = require('../statusline');
+  const ui = (s) => ({ get: () => s });
+  const probed = [];
+  const probe = (answer) => async (b) => { probed.push(b); if (answer === 'throw') throw new Error('ECONNREFUSED'); return answer; };
+  assert.strictEqual(await opAssistantProxyBase(ui({ proxyEnabled: false, proxyUrl: 'http://127.0.0.1:7800' }), { resolve: resolveProxyBase, probe: probe({ product: 'wirescope' }) }), null);
+  assert.deepStrictEqual(probed, []);
+  assert.strictEqual(await opAssistantProxyBase(ui({ proxyEnabled: true, proxyUrl: 'http://127.0.0.1:7800/' }), { resolve: resolveProxyBase, probe: probe(null) }), null);
+  assert.strictEqual(await opAssistantProxyBase(ui({ proxyEnabled: true, proxyUrl: 'http://127.0.0.1:7800' }), { resolve: resolveProxyBase, probe: probe('throw') }), null);
+  assert.strictEqual(await opAssistantProxyBase(ui({ proxyEnabled: true, proxyUrl: 'http://127.0.0.1:7800/' }), { resolve: resolveProxyBase, probe: probe({ product: 'wirescope' }) }), 'http://127.0.0.1:7800');
+  assert.deepStrictEqual(probed, ['http://127.0.0.1:7800', 'http://127.0.0.1:7800', 'http://127.0.0.1:7800']);
+});
+
+test('the Assistant processes are not sessions: their proxy routes fall outside the poller prefix that drives strip, auto-compact and hold', async () => {
+  const { PROXY_AGENT_PREFIX } = require('../proxy-util');
+  const { createSupervisor } = require('../operator-assistant-supervisor');
+  const { EventEmitter } = require('node:events');
+  const { PassThrough, Writable } = require('node:stream');
+  const w = world();
+  const envs = [];
+  const spawn = (cmd, args, opts) => {
+    envs.push(opts.env);
+    const c = new EventEmitter();
+    c.pid = 5000 + envs.length;
+    c.stdout = new PassThrough();
+    c.stderr = new PassThrough();
+    c.stdin = new Writable({ write(_c, _e, cb) { cb(); } });
+    c.kill = () => {};
+    setImmediate(() => c.stdout.write(`${JSON.stringify({ type: 'system', subtype: 'init', model: 'm', tools: [], instruction_files: [], clodent_version: '0.11.0' })}\n`));
+    return c;
+  };
+  const sup = createSupervisor({
+    home: w.home, accountDir: path.join(w.registryDir, 'accounts', 'api'), bin: '/fake/clodent', model: 'm', effort: 'low', coreFile: '/fake/core.md',
+    procs: ['desk', 'worker'], spawn, spawnSync: () => ({ stdout: 'clodent 0.11.0\n' }), isAlive: () => false, kernelStartTime: () => 1, groupKill: () => true,
+    env: { PATH: '/bin' }, proxyBase: async () => 'http://127.0.0.1:7800',
+  });
+  try {
+    await sup.procs.desk.ensure();
+    await sup.procs.worker.ensure();
+  } finally {
+    sup.dispose();
+  }
+  const agents = envs.map((e) => /\/agent\/([^/]+)\/anthropic$/.exec(e.ANTHROPIC_BASE_URL)[1]);
+  assert.deepStrictEqual(agents, ['assistant-desk', 'assistant-worker']);
+  for (const a of agents) assert.strictEqual(a.startsWith(PROXY_AGENT_PREFIX), false, a);
+  const assistantSrc = fs.readdirSync(ROOT).filter((f) => /^operator-assistant-.*\.js$/.test(f)).map((f) => src(f)).join('\n');
+  assert.doesNotMatch(assistantSrc, /require\(['"]\.\/(session-manager|wirescope-[\w-]+|statusline|stores|proxy-util)['"]\)|getPersistence/);
+});
