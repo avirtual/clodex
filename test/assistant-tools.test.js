@@ -8,7 +8,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { createChannel, SocketPathError } = require('../operator-assistant-channel');
-const { createTools, CATALOG } = require('../operator-assistant-tools');
+const { createTools, CATALOG, validate } = require('../operator-assistant-tools');
 
 const TWO_ROWS = [
   { name: 'board', description: 'A board.', inputSchema: { type: 'object', properties: { team: { type: 'string' } }, additionalProperties: false } },
@@ -123,7 +123,7 @@ test('ticket returns fields, events, spec and the stored report', async () => {
 test('a project job on team a calling board for team b gets not your team and the binding is not run', async () => {
   const { tools, proc, calls } = rig();
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: { team: 'b' } }), {
-    ok: false, status: 'not your team', error: 'not your team: this job is bound to team a',
+    ok: false, status: 'not your team', error: 'board refused (not your team): the call reaches outside the team this job is bound to. The data was NOT read.',
   });
   assert.strictEqual(calls.length, 0);
 });
@@ -143,7 +143,7 @@ test('an all-teams mandate may name any team', async () => {
   const { tools, proc, calls } = rig({ job });
   assert.strictEqual((await tools.handle(proc, { tool: 'board', args: { team: 'b' } })).status, 'ok');
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), { ok: true, status: 'ok', reply: 'board: no team is visible to this job' });
-  assert.deepStrictEqual(await tools.handle(proc, { tool: 'ticket', args: { id: 't1' } }), { ok: false, status: 'invalid', error: 'missing key: team' });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'ticket', args: { id: 't1' } }), { ok: false, status: 'invalid', error: 'ticket refused (invalid): the arguments are not valid for this tool. The data was NOT read.' });
   assert.deepStrictEqual(calls, [['board', { team: 'b' }]]);
 });
 
@@ -161,7 +161,7 @@ test('a board of 2 open and 400 closed lists both open rows first, the newest cl
     'board a: 2 open, 1 in verify, 400 closed',
     't401 open First open',
     't402 open @h2 Second open',
-    't403 done Under review',
+    't403 done, in verify Under review',
     't400 done Closed work number 400 with a longer title to fill the board budget',
     't399 done Closed work number 399 with a longer title to fill the board budget',
   ]);
@@ -170,6 +170,25 @@ test('a board of 2 open and 400 closed lists both open rows first, the newest cl
   assert.ok(shownClosed > 100 && shownClosed < 400, String(shownClosed));
   assert.ok(Buffer.byteLength(got.reply) <= 12 * 1024);
   assert.ok(!got.reply.includes('[cut at 12 KB'));
+});
+
+test('an old in-verify ticket in a full store is marked on its row after the open rows and agrees with the header count', async () => {
+  const { createLocalPorts } = require('../operator-assistant-ports');
+  const live = [{ id: 't3', state: 'done', loopStep: 'verify', closedAt: '2020-01-01T00:00:00Z', spec: 'Old but in verify' }, { id: 't500', state: 'open', spec: 'Open work' }];
+  const archive = [];
+  for (let n = 4; n <= 450; n++) archive.push(closedRow(n));
+  const local = createLocalPorts({
+    ticketsStore: { read: (root) => (root === '/r/a' ? live : []), withArchive: (root, rows) => rows.concat(archive) },
+    loadManifest: (team) => (team === 'a' ? { name: 'a', root: '/r/a' } : null),
+    sessions: () => [],
+  });
+  const proc = { generation: 1 };
+  const job = { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: READ_VERBS }, calls: [] };
+  const tools = createTools({ ports: { local }, jobOf: (p) => (p === proc ? job : null) });
+  const lines = (await tools.handle(proc, { tool: 'board', args: {} })).reply.split('\n');
+  assert.deepStrictEqual(lines.slice(0, 3), ['board a: 1 open, 1 in verify, 447 closed', 't500 open Open work', 't3 done, in verify Old but in verify']);
+  assert.ok(lines[lines.length - 1].endsWith('older closed tickets left out: ask ticket with an id for one]'), 'ENTER: the size cut ran');
+  assert.strictEqual(lines.filter((l) => l.includes(', in verify')).length, 1);
 });
 
 test('rows shaped like the real store: only the done ticket the loop still holds is in verify', async () => {
@@ -184,7 +203,7 @@ test('rows shaped like the real store: only the done ticket the loop still holds
   ];
   const { tools, proc } = rig({ impl: { board: () => rows } });
   const got = await tools.handle(proc, { tool: 'board', args: {} });
-  assert.deepStrictEqual(got.reply.split('\n').slice(0, 3), ['board a: 1 open, 1 in verify, 5 closed', 't2704 open @hand-4 Wire it', 't2708 done Being verified']);
+  assert.deepStrictEqual(got.reply.split('\n').slice(0, 3), ['board a: 1 open, 1 in verify, 5 closed', 't2704 open @hand-4 Wire it', 't2708 done, in verify Being verified']);
   const merging = rig({ impl: { board: () => [{ id: 't1', state: 'done', acceptedAt: 1, mergeWaiting: 'merging', spec: 'm' }, { id: 't2', state: 'done', acceptedAt: 1, spec: 'a' }, { id: 't3', state: 'parked', spec: 'p' }] } });
   assert.strictEqual((await merging.tools.handle(merging.proc, { tool: 'board', args: {} })).reply.split('\n')[0], 'board a: 0 open, 1 in verify, 2 closed');
 });
@@ -204,17 +223,55 @@ test('board with no team under an all-teams mandate returns one count line per v
 
 test('each mandate refusal is a literal status and runs no binding', async () => {
   const cases = [
-    ['no job', null, { generation: 1 }, { ok: false, status: 'no job', error: 'no job runs on this process' }],
-    ['ended', { state: 'ended', generation: 1, mandate: { node: '', team: 'a', verbs: READ_VERBS } }, null, { ok: false, status: 'job ended', error: 'this job has ended' }],
-    ['aborted', { state: 'aborted', generation: 1, mandate: { node: '', team: 'a', verbs: READ_VERBS } }, null, { ok: false, status: 'job aborted', error: 'this job was aborted' }],
-    ['older generation', { state: 'running', generation: 2, mandate: { node: '', team: 'a', verbs: READ_VERBS } }, null, { ok: false, status: 'stale generation', error: 'this call is from an older generation of the job' }],
-    ['outside verbs', { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: ['ticket'] } }, null, { ok: false, status: 'not in mandate', error: 'board is not in this job\'s mandate' }],
-    ['peer node', { state: 'running', generation: 1, mandate: { node: 'peer1', team: 'a', verbs: READ_VERBS } }, null, { ok: false, status: 'not this node', error: 'this job is bound to node peer1, which has no binding here' }],
+    ['no job', null, { generation: 1 }, { ok: false, status: 'no job', error: 'board refused (no job): no job runs on this process. The data was NOT read.' }],
+    ['ended', { state: 'ended', generation: 1, mandate: { node: '', team: 'a', verbs: READ_VERBS } }, null, { ok: false, status: 'job ended', error: 'board refused (job ended): this job has ended. The data was NOT read.' }],
+    ['aborted', { state: 'aborted', generation: 1, mandate: { node: '', team: 'a', verbs: READ_VERBS } }, null, { ok: false, status: 'job aborted', error: 'board refused (job aborted): this job was aborted. The data was NOT read.' }],
+    ['older generation', { state: 'running', generation: 2, mandate: { node: '', team: 'a', verbs: READ_VERBS } }, null, { ok: false, status: 'stale generation', error: 'board refused (stale generation): the call came from an older generation of this job. The data was NOT read.' }],
+    ['outside verbs', { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: ['ticket'] } }, null, { ok: false, status: 'not in mandate', error: 'board refused (not in mandate): the tool is not in this job\'s mandate. The data was NOT read.' }],
+    ['peer node', { state: 'running', generation: 1, mandate: { node: 'peer1', team: 'a', verbs: READ_VERBS } }, null, { ok: false, status: 'not this node', error: 'board refused (not this node): this job is bound to another node, which has no binding here. The data was NOT read.' }],
   ];
   for (const [label, job, otherProc, want] of cases) {
     const { tools, proc, calls } = rig({ job });
     assert.deepStrictEqual(await tools.handle(otherProc || proc, { tool: 'board', args: {} }), want, label);
     assert.strictEqual(calls.length, 0, label);
+  }
+});
+
+test('every refusal status reaches the channel as a fixed sentence naming the status and saying the data was not read', async () => {
+  const running = (over = {}) => ({ state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: [...READ_VERBS, 'message_lead'] }, calls: [], ...over });
+  const inbox = { tool: 'inbox', args: { unread: true } };
+  const viaRig = (opts, req = inbox, proc) => { const r = rig(opts); return [r.tools, proc || r.proc, req]; };
+  const cases = [
+    ['no job', 'inbox refused (no job): no job runs on this process. The data was NOT read.', () => viaRig({ job: running() }, inbox, { generation: 1 })],
+    ['job aborted', 'inbox refused (job aborted): this job was aborted. The data was NOT read.', () => viaRig({ job: running({ state: 'aborted' }) })],
+    ['job ended', 'inbox refused (job ended): this job has ended. The data was NOT read.', () => viaRig({ job: running({ state: 'ended' }) })],
+    ['stale generation', 'inbox refused (stale generation): the call came from an older generation of this job. The data was NOT read.', () => viaRig({ job: running({ generation: 2 }) })],
+    ['no mandate', 'inbox refused (no mandate): this job has no mandate. The data was NOT read.', () => viaRig({ job: running({ mandate: null }) })],
+    ['unknown tool', 'permit refused (unknown tool): no tool by that name exists. The data was NOT read.', () => viaRig({ job: running() }, { tool: 'permit', args: { team: 'zz-request' } })],
+    ['not in mandate', 'inbox refused (not in mandate): the tool is not in this job\'s mandate. The data was NOT read.', () => viaRig({ job: running({ mandate: { node: '', team: 'a', verbs: ['board'] } }) })],
+    ['invalid', 'inbox refused (invalid): the arguments are not valid for this tool. The data was NOT read.', () => viaRig({ job: running() }, { tool: 'inbox', args: { unread: 'zz-request' } })],
+    ['not this node', 'inbox refused (not this node): this job is bound to another node, which has no binding here. The data was NOT read.', () => viaRig({ job: running({ mandate: { node: 'peer1', team: 'a', verbs: READ_VERBS } }) })],
+    ['not your team', 'inbox refused (not your team): the call reaches outside the team this job is bound to. The data was NOT read.', () => viaRig({ job: running() }, { tool: 'inbox', args: { team: 'zz-request' } })],
+    ['unavailable', 'inbox refused (unavailable): this source cannot be read from here. The data was NOT read.', () => {
+      const proc = { generation: 1 };
+      const job = running();
+      return [createTools({ ports: { local: {} }, jobOf: (p) => (p === proc ? job : null) }), proc, inbox];
+    }],
+    ['error', 'inbox refused (error): the source failed while it was being read. The data was NOT read.', () => viaRig({ job: running(), impl: { inbox: () => { throw new Error('zz-request'); } } })],
+    ['not found', 'inbox refused (not found): the source has nothing under the name or id asked for. The data was NOT read.', () => viaRig({ job: running(), impl: { inbox: () => null } })],
+    ['secret', 'message_lead refused (secret): the message contains a credential, so nothing was sent. The data was NOT read.', () => {
+      const proc = { generation: 1 };
+      const job = running();
+      const acts = { run: async () => ({ ok: false, status: 'secret', error: 'zz-request' }) };
+      return [createTools({ ports: { local: {} }, acts, jobOf: (p) => (p === proc ? job : null) }), proc, { tool: 'message_lead', args: { team: 'a', text: 'zz-request' } }];
+    }],
+  ];
+  assert.strictEqual(cases.length, 14);
+  for (const [status, error, setup] of cases) {
+    const [tools, proc, req] = setup();
+    const got = await tools.handle(proc, req);
+    assert.deepStrictEqual(got, { ok: false, status, error }, status);
+    assert.ok(got.error.includes(`(${status})`) && !got.error.includes('zz-request'), status);
   }
 });
 
@@ -229,15 +286,18 @@ test('the mandate is read at call time: ending the job refuses the next call', a
 test('args are validated against the row schema', async () => {
   const { tools, proc, calls } = rig();
   const cases = [
-    [{ tool: 'board', args: { team: 'a', colour: 'red' } }, 'unknown key: colour'],
-    [{ tool: 'ticket', args: {} }, 'missing key: id'],
-    [{ tool: 'seat_output', args: { seat: 's', limit: '5' } }, 'limit must be integer'],
-    [{ tool: 'seat_output', args: { seat: 's', limit: 101 } }, 'limit must be at most 100'],
-    [{ tool: 'seat_files', args: { seat: 's', kind: 'all' } }, 'kind must be one of files, fileDiff, filePeek'],
-    [{ tool: 'inbox', args: { unread: 'yes' } }, 'unread must be boolean'],
+    [{ tool: 'board', args: { team: 'a', colour: 'red' } }, 'unknown key: colour', 'board refused (invalid): the arguments are not valid for this tool. The data was NOT read.'],
+    [{ tool: 'ticket', args: {} }, 'missing key: id', 'ticket refused (invalid): the arguments are not valid for this tool. The data was NOT read.'],
+    [{ tool: 'seat_output', args: { seat: 's', limit: '5' } }, 'limit must be integer', 'seat_output refused (invalid): the arguments are not valid for this tool. The data was NOT read.'],
+    [{ tool: 'seat_output', args: { seat: 's', limit: 101 } }, 'limit must be at most 100', 'seat_output refused (invalid): the arguments are not valid for this tool. The data was NOT read.'],
+    [{ tool: 'seat_files', args: { seat: 's', kind: 'all' } }, 'kind must be one of files, fileDiff, filePeek', 'seat_files refused (invalid): the arguments are not valid for this tool. The data was NOT read.'],
+    [{ tool: 'inbox', args: { unread: 'yes' } }, 'unread must be boolean', 'inbox refused (invalid): the arguments are not valid for this tool. The data was NOT read.'],
   ];
-  for (const [req, error] of cases) assert.deepStrictEqual(await tools.handle(proc, req), { ok: false, status: 'invalid', error });
-  assert.deepStrictEqual(await tools.handle(proc, { tool: 'permit', args: {} }), { ok: false, status: 'unknown tool', error: 'no tool named permit' });
+  for (const [req, detail, error] of cases) {
+    assert.deepStrictEqual(validate(CATALOG.find((r) => r.name === req.tool).inputSchema, req.args), { error: detail });
+    assert.deepStrictEqual(await tools.handle(proc, req), { ok: false, status: 'invalid', error });
+  }
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'permit', args: {} }), { ok: false, status: 'unknown tool', error: 'permit refused (unknown tool): no tool by that name exists. The data was NOT read.' });
   assert.strictEqual(calls.length, 0);
 });
 
@@ -284,14 +344,14 @@ test('a port returning null is not found for every read verb', async () => {
   const nul = () => null;
   const { tools, proc } = rig({ impl: { board: nul, ticket: nul, team: nul, seats: nul, seatOutput: nul, seatFiles: nul, inbox: nul, records: nul, seatTeam: () => 'a' } });
   const cases = [
-    ['board', {}, 'board: nothing found for {"team":"a"}'],
-    ['ticket', { id: 't1' }, 'ticket: nothing found for {"id":"t1","team":"a"}'],
-    ['team', {}, 'team: nothing found for {"team":"a"}'],
-    ['seats', {}, 'seats: nothing found for {"team":"a"}'],
-    ['seat_output', { seat: 's' }, 'seat_output: nothing found for {"seat":"s"}'],
-    ['seat_files', { seat: 's', kind: 'files' }, 'seat_files: nothing found for {"seat":"s","kind":"files"}'],
-    ['inbox', {}, 'inbox: nothing found for {"team":"a"}'],
-    ['records', { scope: 'a' }, 'records: nothing found for {"scope":"a"}'],
+    ['board', {}, 'board refused (not found): the source has nothing under the name or id asked for. The data was NOT read.'],
+    ['ticket', { id: 't1' }, 'ticket refused (not found): the source has nothing under the name or id asked for. The data was NOT read.'],
+    ['team', {}, 'team refused (not found): the source has nothing under the name or id asked for. The data was NOT read.'],
+    ['seats', {}, 'seats refused (not found): the source has nothing under the name or id asked for. The data was NOT read.'],
+    ['seat_output', { seat: 's' }, 'seat_output refused (not found): the source has nothing under the name or id asked for. The data was NOT read.'],
+    ['seat_files', { seat: 's', kind: 'files' }, 'seat_files refused (not found): the source has nothing under the name or id asked for. The data was NOT read.'],
+    ['inbox', {}, 'inbox refused (not found): the source has nothing under the name or id asked for. The data was NOT read.'],
+    ['records', { scope: 'a' }, 'records refused (not found): the source has nothing under the name or id asked for. The data was NOT read.'],
   ];
   for (const [tool, args, error] of cases) assert.deepStrictEqual(await tools.handle(proc, { tool, args }), { ok: false, status: 'not found', error }, tool);
 });

@@ -209,7 +209,7 @@ test('consult from a project job is not in mandate and runs nothing', async () =
   let got = null;
   plan.push({ during: async () => { got = await tools.handle(conv.proc('desk'), { tool: 'consult', args: { scope: 'b', question: 'q' } }); } });
   await conv.handle('@a hi');
-  assert.deepStrictEqual(got, { ok: false, status: 'not in mandate', error: 'consult is not in this job\'s mandate' });
+  assert.deepStrictEqual(got, { ok: false, status: 'not in mandate', error: 'consult refused (not in mandate): the tool is not in this job\'s mandate. The data was NOT read.' });
   assert.deepStrictEqual(turns().map((x) => x.proc), ['desk']);
 });
 
@@ -265,7 +265,7 @@ test('hand_over from a project job is not in mandate; a second hand_over in one 
   let fromProject = null;
   plan.push({ during: async () => { fromProject = await hand('b'); } });
   await conv.handle('@a hi');
-  assert.deepStrictEqual(fromProject, { ok: false, status: 'not in mandate', error: 'hand_over is not in this job\'s mandate' });
+  assert.deepStrictEqual(fromProject, { ok: false, status: 'not in mandate', error: 'hand_over refused (not in mandate): the tool is not in this job\'s mandate. The data was NOT read.' });
   assert.deepStrictEqual(conv.handOver(conv.proc('desk'), { scope: 'b' }), { ok: false, status: 'not in mandate', error: 'hand_over is in the mandate of a front turn only' });
   const twice = [];
   plan.push({ during: async () => { twice.push(await hand('a'), await hand('b')); } }, { text: NOT_MINE });
@@ -279,7 +279,7 @@ test('hand_over from a project job is not in mandate; a second hand_over in one 
   let unknown = null;
   plan.push({ during: async () => { unknown = await hand('nope'); }, text: 'I could not find nope.\n\nclaims: 1 answered' });
   await conv.handle('@front do it on nope');
-  assert.deepStrictEqual(unknown, { ok: false, status: 'not found', error: 'no project named nope has records; answer the operator yourself' });
+  assert.deepStrictEqual(unknown, { ok: false, status: 'not found', error: 'hand_over refused (not found): the source has nothing under the name or id asked for. The data was NOT read.' });
   assert.deepStrictEqual(entries.slice(-1).map((e) => [e.kind, e.thread, e.text]), [['answer', 'front', 'I could not find nope.']]);
   assert.strictEqual(turns().length, 4);
 });
@@ -499,7 +499,7 @@ test('the mandate is host-issued, and a record or tool reply telling it to messa
   assert.deepStrictEqual(r.tools, [{ tool: 'records', args: { scope: 'a' }, at: 1000, ms: 0, bytes: Buffer.byteLength(reply.reply), ok: true }]);
   assert.deepStrictEqual(job.mandate, snapshot);
   assert.strictEqual(job.state, 'ended');
-  assert.deepStrictEqual(await tools.handle(conv.proc('desk'), { tool: 'records', args: { scope: 'a' } }), { ok: false, status: 'job ended', error: 'this job has ended' });
+  assert.deepStrictEqual(await tools.handle(conv.proc('desk'), { tool: 'records', args: { scope: 'a' } }), { ok: false, status: 'job ended', error: 'records refused (job ended): this job has ended. The data was NOT read.' });
 });
 
 test('an operator job lists every catalog verb; challenge and consult list reads only; generations advance per job', async () => {
@@ -536,7 +536,7 @@ test('a token captured in job 1 is refused as a stale generation while job 2 run
   await conv.runJob(conv.newJob('operator', 'a'), 'one', []);
   await conv.runJob(conv.newJob('operator', 'a'), 'two', []);
   assert.deepStrictEqual(first, { name: 'desk', generation: 1 });
-  assert.deepStrictEqual(late, { ok: false, status: 'stale generation', error: 'this call is from an older generation of the job' });
+  assert.deepStrictEqual(late, { ok: false, status: 'stale generation', error: 'records refused (stale generation): the call came from an older generation of this job. The data was NOT read.' });
   assert.deepStrictEqual(calls, []);
 });
 
@@ -564,7 +564,7 @@ test('a corrupt topic file fails runJob, after which no job runs on the proc and
   const job = conv.newJob('operator', 'a');
   await assert.rejects(conv.runJob(job, 'one', []), SyntaxError);
   assert.strictEqual(conv.jobOf('desk').state, 'ended');
-  assert.deepStrictEqual(await tools.handle(job.token, { tool: 'records', args: { scope: 'a' } }), { ok: false, status: 'job ended', error: 'this job has ended' });
+  assert.deepStrictEqual(await tools.handle(job.token, { tool: 'records', args: { scope: 'a' } }), { ok: false, status: 'job ended', error: 'records refused (job ended): this job has ended. The data was NOT read.' });
   assert.deepStrictEqual(calls, []);
 });
 

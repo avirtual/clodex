@@ -159,8 +159,8 @@ test('the ports run through the real createTools handle with a team-a mandate', 
   assert.deepStrictEqual(await call('seats', {}), { ok: true, status: 'ok', reply: 'seats of a: 2\nlead-a lead working last 1s - -\nh1 hand idle last 3m permission t1' });
   assert.deepStrictEqual(await call('seat_output', { seat: 'h1' }), { ok: true, status: 'ok', reply: 'output of h1: 2 rows\n#10 working on it\n#30 done: t1' });
   assert.deepStrictEqual(await call('inbox', { limit: 1 }), { ok: true, status: 'ok', reply: `inbox: 1 note\nn2 lead-a 2026-01-02T00:00:00.000Z: ${'y'.repeat(400)}` });
-  assert.deepStrictEqual(await call('seat_output', { seat: 'x1' }), { ok: false, status: 'not your team', error: 'not your team: this job is bound to team a' });
-  assert.deepStrictEqual(await call('ticket', { id: 't9' }), { ok: false, status: 'not found', error: 'ticket: nothing found for {"id":"t9","team":"a"}' });
+  assert.deepStrictEqual(await call('seat_output', { seat: 'x1' }), { ok: false, status: 'not your team', error: 'seat_output refused (not your team): the call reaches outside the team this job is bound to. The data was NOT read.' });
+  assert.deepStrictEqual(await call('ticket', { id: 't9' }), { ok: false, status: 'not found', error: 'ticket refused (not found): the source has nothing under the name or id asked for. The data was NOT read.' });
   for (const [tool, args] of [['ticket', { id: 't1' }], ['team', {}], ['seat_files', { seat: 'h1', kind: 'files' }], ['records', { scope: 'a' }]]) {
     assert.strictEqual((await call(tool, args)).status, 'ok', tool);
   }

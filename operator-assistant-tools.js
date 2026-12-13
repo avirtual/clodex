@@ -70,8 +70,30 @@ function scalars(obj, skip) {
   return out;
 }
 
-function boardLine(t) {
-  return [t.id, t.state || '?', t.assignee ? `@${t.assignee}` : '', ticketTitle(t.spec || '')].filter(Boolean).join(' ');
+const REFUSED = Object.freeze({
+  'no job': 'no job runs on this process.',
+  'job aborted': 'this job was aborted.',
+  'job ended': 'this job has ended.',
+  'stale generation': 'the call came from an older generation of this job.',
+  'no mandate': 'this job has no mandate.',
+  'unknown tool': 'no tool by that name exists.',
+  'not in mandate': 'the tool is not in this job\'s mandate.',
+  invalid: 'the arguments are not valid for this tool.',
+  'not this node': 'this job is bound to another node, which has no binding here.',
+  'not your team': 'the call reaches outside the team this job is bound to.',
+  unavailable: 'this source cannot be read from here.',
+  error: 'the source failed while it was being read.',
+  'not found': 'the source has nothing under the name or id asked for.',
+  secret: 'the message contains a credential, so nothing was sent.',
+});
+
+function refusalText(tool, status) {
+  const name = typeof tool === 'string' && tool ? tool.slice(0, 64) : 'tool';
+  return `${name} refused (${status}): ${REFUSED[status]} The data was NOT read.`;
+}
+
+function boardLine(t, verify = false) {
+  return [t.id, verify ? `${t.state || '?'}, in verify` : t.state || '?', t.assignee ? `@${t.assignee}` : '', ticketTitle(t.spec || '')].filter(Boolean).join(' ');
 }
 
 function noteLine(n) {
@@ -114,7 +136,7 @@ function boardHead(team, by, state) {
 
 function boardText(rows, args) {
   const by = boardSplit(rows, args.state);
-  const lines = [boardHead(args.team, by, args.state), ...by.open.map(boardLine), ...by.verify.map(boardLine)];
+  const lines = [boardHead(args.team, by, args.state), ...by.open.map((t) => boardLine(t)), ...by.verify.map((t) => boardLine(t, true))];
   let bytes = Buffer.byteLength(lines.join('\n'));
   let shown = 0;
   for (const t of by.closed) {
@@ -195,6 +217,12 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
   const refuse = (status, error) => ({ ok: false, status, error });
 
   async function handle(proc, request, ctl) {
+    const out = await decide(proc, request, ctl);
+    if (!out || out.ok !== false || !Object.prototype.hasOwnProperty.call(REFUSED, out.status)) return out;
+    return refuse(out.status, refusalText(request && request.tool, out.status));
+  }
+
+  async function decide(proc, request, ctl) {
     const job = jobOf(proc);
     if (!job) return refuse('no job', 'no job runs on this process');
     if (job.state === 'aborted') return refuse('job aborted', 'this job was aborted');
