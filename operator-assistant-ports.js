@@ -9,6 +9,9 @@ const STATUS_ARGS = Object.freeze(['status', '--porcelain']);
 const STAT_ARGS = Object.freeze(['diff', '--stat']);
 const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const NO_SOURCE = Symbol('no source');
+const retrieve = require('./operator-assistant-retrieve.js');
+
+const { RECORDS_MAX_BYTES } = retrieve;
 
 function headBytes(text, cap) {
   const buf = Buffer.from(String(text), 'utf8');
@@ -206,26 +209,57 @@ function createLocalPorts({
     }));
   }
 
-  function firstLine(text) {
-    const s = String(text || '');
-    const gap = s.indexOf('\n\n');
-    const body = gap >= 0 ? s.slice(gap + 2) : s;
-    return body.split('\n').find((l) => l.trim()) || '';
+  function capped(parts, more) {
+    const out = [];
+    let used = 0;
+    for (const part of parts) {
+      const n = Buffer.byteLength(part) + 1;
+      if (used + n + Buffer.byteLength(more(parts.length - out.length)) + 1 > RECORDS_MAX_BYTES) break;
+      out.push(part);
+      used += n;
+    }
+    return { out, left: parts.length - out.length };
   }
 
-  async function records({ scope, id, text } = {}) {
+  function showIds(scope, loaded, index, ids) {
+    const found = ids.map((x) => loaded.records.find((e) => e.record.id === x)).filter(Boolean);
+    if (!found.length) return null;
+    const missing = ids.filter((x) => !found.some((e) => e.record.id === x));
+    const more = (n) => `[${n} record${n === 1 ? '' : 's'} not shown: the reply is capped at ${RECORDS_MAX_BYTES} bytes; ask for ${n === 1 ? 'it' : 'them'} by ids in another call]`;
+    const metas = retrieve.catalog(loaded.records, index.rows);
+    const show = (e) => {
+      const m = metas.get(e.record.id);
+      const mark = m.successors.length ? `${m.id} is superseded by ${m.ends.join(', ')}; read ${m.ends.join(', ')} for the current position.\n` : '';
+      return `${mark}${recordsLib.formatShow(e, loaded, index)}`;
+    };
+    const { out, left } = capped(found.map(show), more);
+    return [...out, ...(missing.length ? [`not found in ${scope}: ${missing.join(', ')}`] : []), ...(left ? [more(left)] : [])].join('\n');
+  }
+
+  async function records({ scope, id, ids, text, topic, since } = {}) {
     if (typeof scope !== 'string' || !SCOPE_RE.test(scope)) return null;
     if (!fs.existsSync(path.join(recordsRoot, scope, 'records'))) return null;
     let loaded;
     try { loaded = recordsLib.loadScope(recordsRoot, scope); } catch { return null; }
     const index = recordsLib.buildIndex(loaded.records.map((x) => x.record));
-    if (id !== undefined) {
-      const entry = loaded.records.find((x) => x.record.id === id);
-      return entry ? recordsLib.formatShow(entry, loaded, index) : null;
+    const wanted = [...new Set([...(id !== undefined ? [id] : []), ...(Array.isArray(ids) ? ids : [])])];
+    if (wanted.length) return showIds(scope, loaded, index, wanted);
+    const metas = retrieve.catalog(loaded.records, index.rows);
+    const { matches, words, most } = retrieve.search(metas, { text, topic, since });
+    const filters = [topic !== undefined ? `topic ${topic}` : '', since !== undefined ? `since ${since}` : ''].filter(Boolean).join(', ');
+    const where = filters ? ` (${filters})` : '';
+    let headLine = `records ${scope}${where}: ${matches.length} record${matches.length === 1 ? '' : 's'}, newest first; metadata only, read one whole with ids`;
+    if (text !== undefined) {
+      headLine = !words
+        ? `records ${scope}${where}: 0 matches; the text has no word to search for`
+        : `records ${scope}${where}: ${matches.length} match${matches.length === 1 ? '' : 'es'}${most < words && matches.length ? `, none with all ${words} words; these have ${most}` : ''}, best first; metadata only, read one whole with ids`;
     }
-    const needle = typeof text === 'string' ? text.toLowerCase() : '';
-    const hits = loaded.records.filter((x) => !needle || x.text.toLowerCase().includes(needle));
-    return [`records ${scope}: ${hits.length} match${hits.length === 1 ? '' : 'es'}`, ...hits.map((x) => `${x.record.id} ${firstLine(x.text)}`)].join('\n');
+    const lines = matches.map(retrieve.metaLine);
+    const shown = text !== undefined ? lines.slice(0, retrieve.SEARCH_LINES) : lines;
+    const more = (n) => `[${n} more not shown: narrow the call with text, topic or since]`;
+    const { out, left } = capped(shown, more);
+    const rest = left + lines.length - shown.length;
+    return [headLine, ...out, ...(rest ? [more(rest)] : [])].join('\n');
   }
 
   return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, seatTeam };

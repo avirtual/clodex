@@ -58,13 +58,14 @@ function issueIds(issue) {
   return [issue.clause.split('#')[0], issue.resolver];
 }
 
+const BRIEF_MAX_BYTES = 12000;
 const PLACEHOLDER_DUE = '2026-12-31T00:00:00Z';
 
 function dueText(rec) {
   return rec.due === PLACEHOLDER_DUE ? 'no due date' : `due ${rec.due}`;
 }
 
-function build(scope, { records, root, now = Date.now(), topic = null }) {
+function build(scope, { records, root, now = Date.now(), topic = null, brief = false }) {
   const name = topic ? `${scope}/${topic}` : scope;
   const loaded = readScope(records, root, scope);
   if (!loaded || (!loaded.records.length && !loaded.rejected.length)) {
@@ -109,14 +110,33 @@ function build(scope, { records, root, now = Date.now(), topic = null }) {
   const sections = [
     `# ${name}\nDerived by code from ${held.size} records${now == null ? '' : ` at ${utcMinute(now)}`}. Not authoritative: a record wins over this card.`,
   ];
-  for (const t of [...byTopic.keys()].sort()) sections.push(`## ${t}\n${byTopic.get(t).join('\n')}`);
   const add = (title, lines) => { if (lines.length) sections.push(`## ${title}\n${lines.join('\n')}`); };
-  add('Owed', owed);
-  add('Terms', terms);
-  add('Unknown', unknown);
-  add('Not settled', unsettled);
   const closedRecords = new Set(closed.map((r) => r.record)).size;
-  sections.push(`Closed and not listed: ${closed.length} clauses in ${closedRecords} records. Rejected files: ${loaded.rejected.length}.`);
+  const tally = `Closed and not listed: ${closed.length} clauses in ${closedRecords} records. Rejected files: ${loaded.rejected.length}.`;
+  if (brief) {
+    const perTopic = new Map();
+    for (const rec of held.values()) {
+      for (const t of rec.topics) {
+        const n = perTopic.get(t) || { records: 0, open: 0 };
+        n.records += 1;
+        if (openRecords.has(rec.id)) n.open += 1;
+        perTopic.set(t, n);
+      }
+    }
+    add('Topics', [...perTopic].sort((a, b) => b[1].records - a[1].records || (a[0] < b[0] ? -1 : 1)).map(([t, n]) => `- ${t}: ${n.records} records, ${n.open} open`));
+    const fixed = Buffer.byteLength(wrap(name, [...sections, '## Owed', ...unsettled, '## Not settled', tally].join('\n\n'))) + 128;
+    let kept = owed;
+    while (kept.length && Buffer.byteLength(kept.join('\n')) + fixed > BRIEF_MAX_BYTES) kept = kept.slice(0, -1);
+    add('Owed', kept.length < owed.length ? [...kept, `- ${owed.length - kept.length} more open questions and commitments are not listed here; the records tool finds them.`] : kept);
+    add('Not settled', unsettled);
+  } else {
+    for (const t of [...byTopic.keys()].sort()) sections.push(`## ${t}\n${byTopic.get(t).join('\n')}`);
+    add('Owed', owed);
+    add('Terms', terms);
+    add('Unknown', unknown);
+    add('Not settled', unsettled);
+  }
+  sections.push(tally);
 
   const text = wrap(name, sections.join('\n\n'));
   return {
@@ -126,4 +146,4 @@ function build(scope, { records, root, now = Date.now(), topic = null }) {
   };
 }
 
-module.exports = { build, isOpen, readScope, utcMinute, CLOSED_STATES };
+module.exports = { build, isOpen, readScope, utcMinute, CLOSED_STATES, BRIEF_MAX_BYTES };
