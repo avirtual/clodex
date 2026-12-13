@@ -1,6 +1,6 @@
 'use strict';
 
-const { test } = require('node:test');
+const { test, afterEach } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -106,8 +106,14 @@ function setup({ world = fakeWorld(), timers = manualTimers(), acct = account(),
   });
   const procFile = path.join(acct.home, 'proc.json');
   const procJson = () => (fs.existsSync(procFile) ? JSON.parse(fs.readFileSync(procFile, 'utf8')) : null);
+  opened.push(sup);
   return { sup, world, timers, acct, logs, procFile, procJson };
 }
+
+const opened = [];
+afterEach(() => {
+  for (const sup of opened.splice(0)) sup.dispose();
+});
 
 const tick = () => new Promise((r) => setImmediate(r));
 async function until(cond) {
