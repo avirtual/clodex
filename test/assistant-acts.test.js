@@ -159,7 +159,7 @@ test('a mode change to off between the first check and dispatch makes zero calls
   assert.deepStrictEqual(r.journal, []);
 });
 
-test('setMode is serialized with dispatch and turning acting back on replays nothing', async () => {
+test('setMode is serialized with dispatch: an off queued while the target resolves wins, and on replays nothing', async () => {
   const r = rig({ mode: 'dry' });
   await r.acts.run({ job: job(), generation: 1, verb: 'request_status', args: { ticket: 't5' } });
   await r.acts.setMode('off');
@@ -169,8 +169,10 @@ test('setMode is serialized with dispatch and turning acting back on replays not
   const order = rig();
   const run = order.acts.run({ job: job(), generation: 1, verb: 'request_status', args: { ticket: 't5' } });
   const off = order.acts.setMode('off');
-  await Promise.all([run, off]);
-  assert.deepStrictEqual(order.journal.map((j) => j[0] === 'append' ? j[1].state : j[0] === 'deliver' ? 'deliver' : j[1]), ['pending', 'deliver', 'delivered', 'off']);
+  const [ran] = await Promise.all([run, off]);
+  assert.deepStrictEqual(ran, { ok: false, status: 'acting is off', error: 'acting is off' });
+  assert.deepStrictEqual(order.journal, [['mode', 'off']]);
+  assert.deepStrictEqual(order.calls, []);
   assert.strictEqual(OFF_WORDING, 'Prevents new Assistant actions; work already accepted may complete.');
 });
 
