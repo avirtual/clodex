@@ -935,7 +935,7 @@ function createSessionManager(deps) {
     readSystemPromptBody,
     getPersistence, getTemplates, getUiSettings, getEnvScopes, getMcpLibrary, getAccounts, getPromptLibrary, getAgentLibrary, getRemoteServer, getPeerManager, getRemindScheduler, getReminders, getMisfires, getNotifications,
     getWorkspaces, readCtxFor,
-    getPluginHooks,
+    getPluginHooks, onAttention,
     getUserDataPath, openPath, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
     suiteRestartJobs, restartWaitState, hostHold,
     restartSession,
@@ -6295,6 +6295,7 @@ function createSessionManager(deps) {
       if (typeof scheduleTrayRefresh === 'function') scheduleTrayRefresh();
       if (!attn) this._maybeFlushInjectQueue(session);
       if (attn && attn.kind === 'permission') this._notePermissionInbox(session, attn);
+      if (typeof onAttention === 'function') { try { onAttention(session.name, attn); } catch {} }
     }
 
     _seatMessagesDirTrusted(name, workspaceId) {
@@ -7919,6 +7920,29 @@ function createSessionManager(deps) {
       }
       if (!stamped) return { ok: true, id, repliedAt: null, warn: 'delivered, but the note could not be marked resolved' };
       return { ok: true, id, repliedAt: stamped.repliedAt };
+    }
+
+    deliverAsOperator(name, text, { ref = null, onWrite = null } = {}) {
+      const s = this.sessions.get(name);
+      if (!s) return { ok: false, code: 'unknown' };
+      if (s._dead || !s.agentType || s.clone || (s.io === 'stream' && !s.stream)) return { ok: false, code: 'gone' };
+      if (s._assistant || this._assistantPolicy(name)) return { ok: false, code: 'not-replyable' };
+      if (s.needsAttention && s.needsAttention.kind === 'permission') return { ok: false, code: 'held' };
+      const body = String(text == null ? '' : text);
+      if (!body.trim()) return { ok: false, code: 'empty' };
+      const rid = typeof ref === 'string' && ref ? ref : null;
+      let first = null;
+      const fire = (disposition, why) => {
+        if (!first) first = disposition;
+        if (typeof onWrite === 'function') onWrite(disposition, why);
+      };
+      try {
+        this._deliverMessage(name, 'user', body, 'dm', '', fire, null, null, null, rid);
+      } catch (e) {
+        log.error('session', `operator delivery to ${name} failed: ${(e && e.message) || e}`);
+        return { ok: false, code: 'delivery' };
+      }
+      return { ok: true, io: s.io === 'stream' ? 'stream' : 'pty', ref: rid, status: first === 'injected' ? 'delivered' : 'queued' };
     }
 
     recordMisfire(session, kind, intent, detail) {
