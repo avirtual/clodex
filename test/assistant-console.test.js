@@ -1,0 +1,311 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+
+const {
+  hasAssistantApi, evidenceLine, rowOf, rowsOf, costLine, actingView, countsTowardBadge,
+  digestCard, mountAssistantConsole,
+} = require('../renderer/lib/assistant-console');
+
+const REPO = path.join(__dirname, '..');
+const timeOf = (iso) => iso.slice(11, 16);
+
+class FakeEl {
+  constructor(tag) {
+    this.tagName = tag;
+    this.children = [];
+    this.ownText = '';
+    this.className = '';
+    this.style = {};
+    this.dataset = {};
+    this.hidden = false;
+    this.value = '';
+    this.listeners = {};
+    const self = this;
+    this.classList = {
+      add: (c) => { self.classes().add(c); self.className = [...self.classes()].join(' '); },
+      remove: (c) => { const s = self.classes(); s.delete(c); self.className = [...s].join(' '); },
+      toggle: (c, on) => { const s = self.classes(); if (on === undefined ? !s.has(c) : on) s.add(c); else s.delete(c); self.className = [...s].join(' '); },
+      contains: (c) => self.classes().has(c),
+    };
+  }
+
+  classes() { return new Set(this.className.split(/\s+/).filter(Boolean)); }
+
+  set textContent(t) { this.ownText = String(t); this.children = []; }
+
+  get textContent() { return this.ownText + this.children.map((c) => c.textContent).join(''); }
+
+  append(...kids) { this.children.push(...kids); }
+
+  replaceChildren(...kids) { this.children = kids; this.ownText = ''; }
+
+  addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+
+  fire(type, ev = {}) { for (const fn of this.listeners[type] || []) fn({ preventDefault() {}, ...ev }); }
+
+  focus() { this.focused = true; }
+}
+
+function fakeDoc() {
+  const byId = {};
+  for (const id of ['assistant-entry', 'assistant-console', 'work-row', 'terminal-container']) {
+    byId[id] = new FakeEl('div');
+  }
+  byId['assistant-entry'].hidden = true;
+  byId['terminal-container'].offsetWidth = 640;
+  const calls = [];
+  return {
+    byId,
+    calls,
+    getElementById: (id) => { calls.push(id); return byId[id] || null; },
+    createElement: (tag) => new FakeEl(tag),
+  };
+}
+
+function findAll(root, pred, out = []) {
+  if (pred(root)) out.push(root);
+  for (const c of root.children) findAll(c, pred, out);
+  return out;
+}
+
+function fakeApi(over = {}) {
+  const calls = [];
+  const rec = (name, ret) => (...args) => { calls.push([name, ...args]); return Promise.resolve(typeof ret === 'function' ? ret(...args) : ret); };
+  const api = {
+    opAssistantState: rec('state', { enabled: true, acting: 'dry', proc: 'idle', scopes: [], spend: { usd: 0, turns: 0, allUsd: 0 } }),
+    opAssistantLog: rec('log', { entries: [], more: false }),
+    opAssistantSend: rec('send', { ok: true, id: 'e-1' }),
+    opAssistantSetConfig: rec('setConfig', { ok: true, problems: [] }),
+    opAssistantActivity: rec('activity', { entries: [], more: false }),
+    opAssistantDigest: rec('digest', { since: null, teams: [] }),
+    onOpAssistantChanged: (fn) => { api.changed = fn; },
+    ...over,
+  };
+  for (const [k, v] of Object.entries(over)) if (typeof v === 'function' && !k.startsWith('on')) api[k] = rec(k, v);
+  return { api, calls };
+}
+
+const flush = () => new Promise((r) => setImmediate(r));
+
+test('a window.api with no Assistant methods hides the entry and constructs nothing', () => {
+  const doc = fakeDoc();
+  const api = { createSession() {}, onPtyData() {} };
+  assert.strictEqual(hasAssistantApi(api), false);
+  assert.strictEqual(mountAssistantConsole({ api, doc }), null);
+  assert.deepStrictEqual(doc.calls, []);
+  assert.strictEqual(doc.byId['assistant-entry'].hidden, true);
+  assert.deepStrictEqual(doc.byId['assistant-console'].children, []);
+});
+
+test('with the Assistant methods the entry is shown above the list', () => {
+  const doc = fakeDoc();
+  const { api } = fakeApi();
+  const c = mountAssistantConsole({ api, doc, timeOf });
+  assert.ok(c);
+  assert.strictEqual(doc.byId['assistant-entry'].hidden, false);
+  assert.match(doc.byId['assistant-entry'].textContent, /^Assistant/);
+});
+
+test('an answer carries the evidence line of plan 3.3', () => {
+  const e = {
+    id: 'e-20261213-0007', at: '2026-12-13T10:52:10Z', kind: 'answer', thread: 'clodex', replyTo: 'e-20261213-0006',
+    text: 'Two notes wait on you.', claim: 'answered', usd: 0.0104, ms: 4810,
+    tools: [{ tool: 'board', args: {}, at: '2026-12-13T10:52:00Z' }, { tool: 'ticket', args: { id: 't2687' }, at: '2026-12-13T10:52:02Z' }],
+    evidence: {
+      records: { tier: 'all', loaded: 184, of: 184, newestAt: '2026-12-13T07:37:03Z' },
+      board: { readAt: '2026-12-13T10:52:10Z', newer: 3 },
+      journal: { newestAt: '2026-12-13T08:37:23Z', lines: 6 },
+      mirror: null, behind: true,
+    },
+  };
+  assert.deepStrictEqual(rowOf(e, { timeOf }), {
+    id: 'e-20261213-0007', kind: 'answer', time: '10:52', chip: 'clodex', text: 'Two notes wait on you.',
+    lines: [{ cls: 'evidence', text: 'clodex · 0.0104 USD · 4.8 s · 184 of 184 records, newest 3 h 15 m old · board read now (3 events newer) · journal 2 h 15 m · records behind · read: board now, ticket t2687' }],
+    actions: [], dim: false,
+  });
+});
+
+test('a remote mirror reads as its age and its node', () => {
+  const at = '2026-12-13T10:00:00Z';
+  assert.strictEqual(evidenceLine({ at, thread: 'avh', evidence: { mirror: { node: 'avh-team', at: '2026-12-13T09:56:00Z' } } }), 'avh · mirror of avh-team 4 m old');
+  assert.strictEqual(evidenceLine({ at, thread: 'avh', evidence: { mirror: { node: 'avh-team', at: '2026-12-13T07:00:00Z', offline: true } } }), 'avh · mirror 3 h old, avh-team offline');
+});
+
+test('a refusal, a decline with its button, an operator line and an unknown kind', () => {
+  const log = [
+    { id: 'e-1', at: '2026-12-13T09:00:00Z', kind: 'operator', text: '@clodex how is avh doing?', target: ['clodex'] },
+    { id: 'e-2', at: '2026-12-13T09:00:05Z', kind: 'decline', thread: 'clodex', replyTo: 'e-1', text: 'Not mine.', needs: 'avh' },
+    { id: 'e-3', at: '2026-12-13T09:01:00Z', kind: 'refused', thread: 'clodex', code: 'unknown-thread', detail: '@nope' },
+    { id: 'e-4', at: '2026-12-13T09:02:00Z', kind: 'mystery', x: 1 },
+  ];
+  assert.deepStrictEqual(rowsOf(log, { timeOf }), [
+    { id: 'e-1', kind: 'operator', time: '09:00', chip: '@clodex', text: '@clodex how is avh doing?', lines: [], actions: [], dim: false },
+    {
+      id: 'e-2', kind: 'decline', time: '09:00', chip: 'clodex', text: 'Not mine.',
+      lines: [{ cls: 'decline', text: 'clodex says this is not its topic' }],
+      actions: [{ label: 'Ask @avh', do: 'compose', text: '@avh how is avh doing? ' }], dim: false,
+    },
+    { id: 'e-3', kind: 'refused', time: '09:01', chip: 'clodex', text: 'Refused: unknown thread: @nope', lines: [], actions: [], dim: false, cls: 'refused' },
+    { id: 'e-4', kind: 'mystery', time: '09:02', chip: '', text: '{"id":"e-4","at":"2026-12-13T09:02:00Z","kind":"mystery","x":1}', lines: [], actions: [], dim: true },
+  ]);
+});
+
+test('the cost line shows unsettled reservations as their own figure and no limit', () => {
+  const st = { spend: { day: '2026-12-13', usd: 0.4213, unsettledUsd: 0.2, unsettled: 2, turns: 7, allUsd: 3.1 }, next: { thread: 'clodex', warm: false, bytes: 132096, usd: 0.38 } };
+  assert.strictEqual(costLine(st), 'today 0.42 USD · 7 turns · unsettled 2 (0.20 USD) · all time 3.10 USD · next: cold, loads 129 KB, about 0.38');
+  assert.strictEqual(costLine({ spend: { usd: 0, turns: 1, allUsd: 0 }, next: { warm: true, usd: 0.012 } }), 'today 0.00 USD · 1 turn · all time 0.00 USD · next: warm, about 0.01');
+});
+
+const JOB = {
+  id: 'e-20261214-0041', at: '2026-12-14T02:15:30Z', kind: 'job', job: 'j-20261214-0007', role: 'watch', team: 'clodex', node: '',
+  cause: { events: ['f-20261214-0031'], rule: null }, usd: 0.0112, ms: 18400,
+  tools: [{ tool: 'ticket', args: { id: 't2687' }, at: '2026-12-14T02:15:10Z', bytes: 2210 }], decision: 'answered 1, left 1', tag: { rev: 'a1b2c3d4' },
+};
+
+test('an act row shows cause, evidence, reason, outcome and the job cost', () => {
+  const act = {
+    id: 'e-20261214-0042', at: '2026-12-14T02:15:31Z', kind: 'act', job: 'j-20261214-0007', role: 'watch', team: 'clodex', node: '',
+    verb: 'answer_note', target: 'clodex', args: { id: 'n-881', text: 'Yes, 160 KB is final.' }, reason: 'answer_from_record',
+    disposition: 'reports', key: 'k', cause: ['f-20261214-0031'],
+    evidence: { records: ['clodex-20261213-a1b2'], reads: ['ticket t2687 02:15Z'], newestRecordAt: '2026-12-13T23:15:31Z' },
+    twin: "clodexctl dm clodex 'Yes, 160 KB is final.'", state: 'delivered', delivered: 'injected', reply: 'pending',
+  };
+  const rows = rowsOf([act, JOB], { timeOf });
+  assert.deepStrictEqual(rows[0], {
+    id: 'e-20261214-0042', kind: 'act', time: '02:15', chip: 'clodex',
+    head: 'watch · clodex · answer_note → clodex', text: 'Yes, 160 KB is final.',
+    lines: [
+      { cls: 'twin', text: "clodexctl dm clodex 'Yes, 160 KB is final.'" },
+      { cls: 'cause', text: 'cause: f-20261214-0031' },
+      { cls: 'evidence', text: 'evidence: records clodex-20261213-a1b2 · read ticket t2687 02:15Z · newest record 3 h old' },
+      { cls: 'reason', text: 'answer_from_record · reports' },
+      { cls: 'outcome', text: 'delivered (injected, reply pending)' },
+      { cls: 'cost', text: '0.0112 USD · 18.4 s · rev a1b2c3d4' },
+    ],
+    actions: [], dim: false, cls: '',
+  });
+  assert.deepStrictEqual(rows[1].lines, [{ cls: 'cost', text: '0.0112 USD · 18.4 s · rev a1b2c3d4' }, { cls: 'evidence', text: 'read: ticket t2687' }]);
+});
+
+test('a refused act names its gate; a relay names him', () => {
+  const row = rowOf({ id: 'e-9', at: '2026-12-14T03:00:00Z', kind: 'act', role: 'watch', team: 'avh', verb: 'message_lead', target: 'avh-lead', args: { text: 'ping' }, cause: 'relay', state: 'refused', gate: 'off' }, { timeOf });
+  assert.deepStrictEqual(row.lines, [{ cls: 'cause', text: 'cause: his relay' }, { cls: 'outcome', text: 'refused (by off)' }]);
+  assert.strictEqual(row.cls, 'refused');
+});
+
+test('a left row is one dim line', () => {
+  assert.deepStrictEqual(rowOf({ id: 'e-44', at: '2026-12-14T04:00:00Z', kind: 'left', job: 'j-1', team: 'clodex', cause: ['f-1', 'f-2'], why: 'done report, nothing due' }, { timeOf }), {
+    id: 'e-44', kind: 'left', time: '04:00', chip: 'clodex', text: 'nothing needed: done report, nothing due (2 events)', lines: [], actions: [], dim: true,
+  });
+});
+
+test('a held item offers its two actions; a resolved one offers none', () => {
+  const held = { id: 'e-43', at: '2026-12-14T05:00:00Z', kind: 'held', job: 'j-2', team: 'avh', about: 'n-902', question: 'Ship 1.4 tonight?', recommend: 'wait for the smoke run', evidence: [], state: 'open' };
+  assert.deepStrictEqual(rowOf(held, { timeOf }), {
+    id: 'e-43', kind: 'held', time: '05:00', chip: 'avh', head: 'held', text: 'Ship 1.4 tonight?',
+    lines: [{ cls: 'recommend', text: 'recommend: wait for the smoke run' }, { cls: 'about', text: 'about n-902' }],
+    actions: [{ label: 'Answer myself', do: 'compose', text: '@avh ' }, { label: 'Do as recommended', do: 'resolve', id: 'e-43', how: 'recommended' }],
+    dim: false,
+  });
+  assert.deepStrictEqual(rowOf({ ...held, state: 'resolved' }, { timeOf }).actions, []);
+});
+
+test('the badge counts reported and held entries only', () => {
+  const rows = [
+    { kind: 'held', id: 'h' }, { kind: 'act', id: 'a1', disposition: 'reports' }, { kind: 'act', id: 'a2', disposition: 'alone' },
+    { kind: 'answer', id: 'x' }, { kind: 'left', id: 'l' },
+  ];
+  assert.deepStrictEqual(rows.filter(countsTowardBadge).map((e) => e.id), ['h', 'a1']);
+});
+
+test('the away card lists team counts, reported acts and open held items', () => {
+  const card = digestCard(
+    { since: '2026-12-14T00:00:00Z', teams: [{ team: 'clodex', node: '', open: 3, waiting: 1, events: 12, acted: 2, held: 1 }] },
+    [
+      { id: 'a', at: '2026-12-14T01:00:00Z', kind: 'act', disposition: 'reports', verb: 'answer_note', target: 'clodex', state: 'delivered' },
+      { id: 'b', at: '2026-12-13T23:00:00Z', kind: 'act', disposition: 'reports', verb: 'answer_note', target: 'clodex', state: 'delivered' },
+      { id: 'h', at: '2026-12-14T02:00:00Z', kind: 'held', team: 'avh', question: 'q', state: 'open' },
+    ],
+    { timeOf },
+  );
+  assert.deepStrictEqual(card.lines, ['clodex: 3 open · 1 waiting on you · 12 events · 2 acted · 1 held']);
+  assert.deepStrictEqual(card.reported.map((r) => r.id), ['a']);
+  assert.deepStrictEqual(card.held.map((r) => r.id), ['h']);
+  assert.strictEqual(card.hidden, false);
+});
+
+test('the header control has three positions and Off says what it stops', () => {
+  assert.deepStrictEqual(actingView('dry').map((a) => [a.value, a.on]), [['on', false], ['dry', true], ['off', false]]);
+  assert.strictEqual(actingView('off')[2].tip, 'Prevents new Assistant actions; work already accepted may complete.');
+});
+
+test('clicking Off calls setConfig with the literal patch', async () => {
+  const doc = fakeDoc();
+  const { api, calls } = fakeApi();
+  mountAssistantConsole({ api, doc, timeOf });
+  const off = findAll(doc.byId['assistant-console'], (n) => n.dataset && n.dataset.value === 'off')[0];
+  assert.ok(off, 'ENTER: the Off button exists');
+  off.fire('click');
+  await flush();
+  assert.deepStrictEqual(calls.filter((c) => c[0] === 'setConfig'), [['setConfig', { acting: 'off' }]]);
+});
+
+test('Enter sends; a refusal keeps the text and shows inline', async () => {
+  const doc = fakeDoc();
+  const { api, calls } = fakeApi({ opAssistantSend: () => ({ ok: false, code: 'no-lead', detail: 'avh' }) });
+  mountAssistantConsole({ api, doc, timeOf });
+  const input = findAll(doc.byId['assistant-console'], (n) => n.tagName === 'textarea')[0];
+  input.value = '> ship it';
+  input.fire('keydown', { key: 'Enter', shiftKey: false });
+  await flush();
+  assert.deepStrictEqual(calls.filter((c) => c[0] === 'opAssistantSend'), [['opAssistantSend', { text: '> ship it' }]]);
+  assert.strictEqual(input.value, '> ship it');
+  const refusal = findAll(doc.byId['assistant-console'], (n) => n.className === 'assistant-refusal')[0];
+  assert.strictEqual(refusal.textContent, 'that scope has no lead: avh');
+  input.fire('keydown', { key: 'Enter', shiftKey: true });
+  await flush();
+  assert.strictEqual(calls.filter((c) => c[0] === 'opAssistantSend').length, 1);
+});
+
+test('show hides the terminals by class; hide removes it; arrivals while hidden count', async () => {
+  const doc = fakeDoc();
+  const { api } = fakeApi();
+  const c = mountAssistantConsole({ api, doc, timeOf });
+  api.changed({ entries: [{ id: 'h', kind: 'held', team: 'avh' }, { id: 'x', kind: 'answer', thread: 'clodex' }], state: false });
+  const count = findAll(doc.byId['assistant-entry'], (n) => n.className === 'assistant-entry-count')[0];
+  assert.strictEqual(count.textContent, '1');
+  c.show();
+  assert.strictEqual(doc.byId['work-row'].classList.contains('assistant-up'), true);
+  assert.strictEqual(doc.byId['assistant-console'].style.width, '640px');
+  assert.strictEqual(count.textContent, '');
+  c.hide();
+  assert.strictEqual(doc.byId['work-row'].classList.contains('assistant-up'), false);
+  assert.strictEqual(c.isUp(), false);
+  await flush();
+});
+
+test('the terminal container is hidden by visibility, never display:none', () => {
+  const css = fs.readFileSync(path.join(REPO, 'renderer/styles.css'), 'utf8');
+  const m = /#work-row\.assistant-up #terminal-container\s*\{([^}]*)\}/.exec(css);
+  assert.ok(m, 'ENTER: the rule exists');
+  assert.match(m[1], /visibility:\s*hidden/);
+  assert.doesNotMatch(m[1], /display/);
+  const html = fs.readFileSync(path.join(REPO, 'renderer/index.html'), 'utf8');
+  assert.ok(html.indexOf('id="assistant-entry"') < html.indexOf('id="session-list"'));
+  assert.match(html, /<div id="terminal-container"><\/div>\s*<div id="assistant-console"><\/div>/);
+});
+
+test('switchSession hides the console and updateSidebarActive marks no row while it is up', () => {
+  const src = fs.readFileSync(path.join(REPO, 'renderer/renderer.js'), 'utf8');
+  const sw = /\nfunction switchSession\(name\) \{\n([\s\S]*?)\n\}\n/.exec(src);
+  assert.ok(sw, 'ENTER: switchSession found');
+  const hide = sw[1].indexOf('assistantConsole.hide()');
+  assert.ok(hide > 0 && hide < sw[1].indexOf('activeSession = name'));
+  const usa = /\nfunction updateSidebarActive\(\) \{\n([\s\S]*?)\n\}\n/.exec(src);
+  assert.ok(usa, 'ENTER: updateSidebarActive found');
+  assert.match(usa[1], /assistantConsole\.isUp\(\)/);
+});

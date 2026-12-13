@@ -1,0 +1,664 @@
+'use strict';
+
+const REQUIRED_METHODS = ['opAssistantState', 'opAssistantLog', 'opAssistantSend'];
+const ACTIVITY_KINDS = ['job', 'act', 'held', 'left', 'throttled'];
+const LOG_PAGE = 200;
+
+const ACTING = [
+  { value: 'on', label: 'On', tip: 'Acts as its table allows.' },
+  { value: 'dry', label: 'Dry', tip: 'Logs every act as it would be done; delivers nothing.' },
+  { value: 'off', label: 'Off', tip: 'Prevents new Assistant actions; work already accepted may complete.' },
+];
+
+const REFUSALS = {
+  'no-thread': 'no thread: start with @scope',
+  'unknown-thread': 'unknown thread',
+  'too-many': 'too many addresses',
+  busy: 'a turn is running',
+  'read-only': 'read only',
+  'no-lead': 'that scope has no lead',
+  'peer-offline': 'the peer is offline',
+  'too-long': 'too long',
+};
+
+const NEEDS = {
+  clodent: 'clodent is not on PATH',
+  'clodent-version': 'clodent is too old',
+  account: 'the api account is missing',
+  key: 'the api account has no key',
+};
+
+function hasAssistantApi(api) {
+  return !!api && REQUIRED_METHODS.every((k) => typeof api[k] === 'function');
+}
+
+function ageText(fromIso, toIso) {
+  const a = Date.parse(fromIso);
+  const b = Date.parse(toIso);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return '';
+  const m = Math.round(Math.max(0, b - a) / 60000);
+  if (m < 1) return 'now';
+  if (m < 60) return `${m} m`;
+  const h = Math.floor(m / 60);
+  if (h >= 48) return `${Math.floor(h / 24)} d`;
+  return m % 60 ? `${h} h ${m % 60} m` : `${h} h`;
+}
+
+function usdText(usd) {
+  return `${Number(usd).toFixed(usd < 0.1 ? 4 : 2)} USD`;
+}
+
+function usd2(usd) {
+  return Number(usd || 0).toFixed(2);
+}
+
+function secText(ms) {
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
+function kbText(bytes) {
+  return `${Math.round((bytes || 0) / 1024)} KB`;
+}
+
+function refusalText(r) {
+  const code = r && r.code;
+  const head = REFUSALS[code] || code || 'refused';
+  return r && r.detail ? `${head}: ${r.detail}` : head;
+}
+
+function toolLabel(t, at) {
+  const args = t && t.args && typeof t.args === 'object' ? t.args : {};
+  const scalar = Object.values(args).find((v) => typeof v === 'string' || typeof v === 'number');
+  if (scalar !== undefined) return `${t.tool} ${scalar}`;
+  const age = ageText(t.at, at);
+  return age ? `${t.tool} ${age}` : String(t.tool);
+}
+
+function evidenceLine(e) {
+  const parts = [];
+  if (e.thread) parts.push(e.thread);
+  if (Number.isFinite(e.usd)) parts.push(usdText(e.usd));
+  if (Number.isFinite(e.ms)) parts.push(secText(e.ms));
+  const ev = e.evidence || {};
+  const r = ev.records;
+  if (r) {
+    const age = r.newestAt ? ageText(r.newestAt, e.at) : '';
+    parts.push(`${r.loaded} of ${r.of} records${age ? `, newest ${age === 'now' ? 'now' : `${age} old`}` : ''}`);
+  }
+  const b = ev.board;
+  if (b) {
+    const age = ageText(b.readAt, e.at);
+    parts.push(`board read ${age === 'now' ? 'now' : `${age} ago`}${b.newer ? ` (${b.newer} events newer)` : ''}`);
+  }
+  const j = ev.journal;
+  if (j && j.newestAt) parts.push(`journal ${ageText(j.newestAt, e.at)}`);
+  const mi = ev.mirror;
+  if (mi) {
+    const age = ageText(mi.at, e.at);
+    parts.push(mi.offline ? `mirror ${age} old, ${mi.node} offline` : `mirror of ${mi.node} ${age} old`);
+  }
+  if (ev.behind) parts.push('records behind');
+  if (Array.isArray(e.tools) && e.tools.length) parts.push(`read: ${e.tools.map((t) => toolLabel(t, e.at)).join(', ')}`);
+  return parts.join(' · ');
+}
+
+function stripAddresses(text) {
+  return String(text || '').replace(/^(\s*@\S+)+\s*/, '');
+}
+
+function causeText(cause, ctx) {
+  if (cause === 'relay') return 'his relay';
+  if (Array.isArray(cause)) return cause.join(', ');
+  if (cause && typeof cause === 'object') {
+    const events = Array.isArray(cause.events) ? cause.events : [];
+    return [...events, cause.rule ? `rule ${cause.rule}` : null].filter(Boolean).join(', ');
+  }
+  const op = cause && ctx.byId && ctx.byId.get(cause);
+  if (op && op.text) return `you: "${op.text}"`;
+  return cause ? String(cause) : '';
+}
+
+function outcomeText(e) {
+  const s = e.state || 'unknown';
+  const tail = [];
+  if (s === 'refused' && e.gate) tail.push(`by ${e.gate}`);
+  if (e.delivered) tail.push(e.delivered);
+  if (e.reply) tail.push(`reply ${e.reply}`);
+  if (s === 'would') return 'would do (dry)';
+  return tail.length ? `${s} (${tail.join(', ')})` : s;
+}
+
+function argsText(args) {
+  if (!args || typeof args !== 'object') return '';
+  if (typeof args.text === 'string') {
+    const rest = Object.keys(args).filter((k) => k !== 'text' && k !== 'id');
+    return rest.length ? `${args.text} ${JSON.stringify(Object.fromEntries(rest.map((k) => [k, args[k]])))}` : args.text;
+  }
+  return JSON.stringify(args);
+}
+
+function jobCost(job) {
+  if (!job) return null;
+  const parts = [];
+  if (Number.isFinite(job.usd)) parts.push(usdText(job.usd));
+  if (Number.isFinite(job.ms)) parts.push(secText(job.ms));
+  if (job.tag && job.tag.rev) parts.push(`rev ${job.tag.rev}`);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+function line(cls, text) {
+  return { cls, text };
+}
+
+function base(e, ctx, extra) {
+  return {
+    id: e.id || null,
+    kind: e.kind,
+    time: e.at ? (ctx.timeOf || localTime)(e.at) : '',
+    chip: '',
+    text: '',
+    lines: [],
+    actions: [],
+    dim: false,
+    ...extra,
+  };
+}
+
+function actRow(e, ctx) {
+  const job = e.job && ctx.jobs ? ctx.jobs.get(e.job) : null;
+  const lines = [];
+  if (e.twin) lines.push(line('twin', e.twin));
+  const cause = causeText(e.cause, ctx);
+  if (cause) lines.push(line('cause', `cause: ${cause}`));
+  const ev = e.evidence || {};
+  const evParts = [];
+  if (Array.isArray(ev.records) && ev.records.length) evParts.push(`records ${ev.records.join(', ')}`);
+  if (Array.isArray(ev.reads) && ev.reads.length) evParts.push(`read ${ev.reads.join(', ')}`);
+  if (ev.newestRecordAt) evParts.push(`newest record ${ageText(ev.newestRecordAt, e.at)} old`);
+  if (evParts.length) lines.push(line('evidence', `evidence: ${evParts.join(' · ')}`));
+  const why = [e.reason, e.disposition].filter(Boolean).join(' · ');
+  if (why) lines.push(line('reason', why));
+  lines.push(line('outcome', outcomeText(e)));
+  const cost = jobCost(job);
+  if (cost) lines.push(line('cost', cost));
+  return base(e, ctx, {
+    chip: e.team || '',
+    head: [e.role, e.team, `${e.verb} → ${e.target}`].filter(Boolean).join(' · '),
+    text: argsText(e.args),
+    lines,
+    cls: e.state === 'refused' ? 'refused' : (e.state === 'would' ? 'would' : ''),
+  });
+}
+
+function heldRow(e, ctx) {
+  const lines = [];
+  if (e.recommend) lines.push(line('recommend', `recommend: ${e.recommend}`));
+  if (e.about) lines.push(line('about', `about ${e.about}`));
+  const open = !e.state || e.state === 'open';
+  if (!open) lines.push(line('outcome', e.state));
+  const actions = open ? [
+    { label: 'Answer myself', do: 'compose', text: `@${e.team} ` },
+    { label: 'Do as recommended', do: 'resolve', id: e.id, how: 'recommended' },
+  ] : [];
+  return base(e, ctx, { chip: e.team || '', head: 'held', text: e.question || '', lines, actions });
+}
+
+function rowOf(e, ctx = {}) {
+  if (!e || typeof e !== 'object') return base({}, ctx, { kind: 'unknown', text: JSON.stringify(e), dim: true });
+  switch (e.kind) {
+    case 'operator':
+      return base(e, ctx, { chip: (e.target || []).map((t) => `@${t}`).join(' ') || 'you', text: e.text || '' });
+    case 'answer':
+      return base(e, ctx, { chip: e.thread || '', text: e.text || '', lines: [line('evidence', evidenceLine(e))] });
+    case 'decline': {
+      const op = e.replyTo && ctx.byId ? ctx.byId.get(e.replyTo) : null;
+      const actions = e.needs
+        ? [{ label: `Ask @${e.needs}`, do: 'compose', text: `@${e.needs} ${stripAddresses(op && op.text)}`.trimEnd() + ' ' }]
+        : [];
+      return base(e, ctx, { chip: e.thread || '', text: e.text || '', lines: [line('decline', `${e.thread} says this is not its topic`)], actions });
+    }
+    case 'refused':
+      return base(e, ctx, { chip: e.thread || '', text: `Refused: ${refusalText(e)}`, cls: 'refused' });
+    case 'error':
+      return base(e, ctx, { chip: e.thread || '', text: `Error: ${e.text || e.detail || e.message || ''}`, cls: 'refused' });
+    case 'aborted':
+      return base(e, ctx, { chip: e.thread || '', text: 'Stopped.', dim: true });
+    case 'lead-reply':
+      return base(e, ctx, {
+        chip: e.lead || e.thread || '',
+        text: e.text || '',
+        lines: [line('evidence', [e.replyTo && `reply to ${e.replyTo}`, e.proof && `proof: ${e.proof}`].filter(Boolean).join(' · '))],
+      });
+    case 'note':
+    case 'board':
+      return base(e, ctx, { chip: e.thread || e.team || e.kind, text: e.text || '' });
+    case 'act':
+      return actRow(e, ctx);
+    case 'held':
+      return heldRow(e, ctx);
+    case 'left': {
+      const n = Array.isArray(e.cause) ? e.cause.length : 0;
+      return base(e, ctx, { chip: e.team || '', text: `nothing needed: ${e.why || ''}${n ? ` (${n} event${n === 1 ? '' : 's'})` : ''}`, dim: true });
+    }
+    case 'job': {
+      const lines = [];
+      const cost = jobCost(e);
+      if (cost) lines.push(line('cost', cost));
+      if (Array.isArray(e.tools) && e.tools.length) lines.push(line('evidence', `read: ${e.tools.map((t) => toolLabel(t, e.at)).join(', ')}`));
+      return base(e, ctx, { chip: e.team || '', head: `job ${e.role || ''}`.trim(), text: e.decision || '', lines, dim: true });
+    }
+    case 'throttled':
+      return base(e, ctx, { chip: e.team || '', text: `throttled${e.why ? `: ${e.why}` : ''}`, dim: true });
+    default:
+      return base(e, ctx, { text: JSON.stringify(e), dim: true });
+  }
+}
+
+function contextOf(entries) {
+  const byId = new Map();
+  const jobs = new Map();
+  for (const e of entries) {
+    if (!e || !e.id) continue;
+    byId.set(e.id, e);
+    if (e.kind === 'job' && e.job) jobs.set(e.job, e);
+  }
+  return { byId, jobs };
+}
+
+function rowsOf(entries, ctx = {}) {
+  const c = { ...contextOf(entries), ...ctx };
+  return entries.map((e) => rowOf(e, c));
+}
+
+function countsTowardBadge(e) {
+  return !!e && (e.kind === 'held' || (e.kind === 'act' && e.disposition === 'reports'));
+}
+
+function costLine(state) {
+  const s = (state && state.spend) || null;
+  const n = (state && state.next) || null;
+  const parts = [];
+  if (s) {
+    parts.push(`today ${usd2(s.usd)} USD`);
+    parts.push(`${s.turns || 0} turn${s.turns === 1 ? '' : 's'}`);
+    if (s.unsettled) parts.push(`unsettled ${s.unsettled} (${usd2(s.unsettledUsd)} USD)`);
+    parts.push(`all time ${usd2(s.allUsd)} USD`);
+  }
+  if (n) parts.push(n.warm ? `next: warm, about ${usd2(n.usd)}` : `next: cold, loads ${kbText(n.bytes)}, about ${usd2(n.usd)}`);
+  return parts.join(' · ');
+}
+
+function actingView(acting) {
+  return ACTING.map((a) => ({ ...a, on: a.value === acting }));
+}
+
+function threadOptions(state) {
+  const out = [];
+  for (const s of (state && Array.isArray(state.scopes) ? state.scopes : [])) {
+    out.push({ value: s.scope, label: `@${s.scope}` });
+    for (const slug of (Array.isArray(s.slugs) ? s.slugs : [])) out.push({ value: `${s.scope}/${slug}`, label: `@${s.scope}/${slug}` });
+  }
+  return out;
+}
+
+function needsText(state) {
+  if (!state) return '';
+  if (state.enabled === false) return 'The Assistant is disabled.';
+  if (state.needs) return `The Assistant needs: ${NEEDS[state.needs] || state.needs}`;
+  return '';
+}
+
+function digestCard(digest, activity, ctx = {}) {
+  const teams = digest && Array.isArray(digest.teams) ? digest.teams : [];
+  const since = digest && digest.since;
+  const lines = teams.map((t) => `${t.team}${t.node ? `@${t.node}` : ''}: ${t.open || 0} open · ${t.waiting || 0} waiting on you · ${t.events || 0} events · ${t.acted || 0} acted · ${t.held || 0} held`);
+  const recent = (activity || []).filter((e) => !since || !e.at || e.at >= since);
+  const c = { ...contextOf(activity || []), ...ctx };
+  const reported = recent.filter((e) => e.kind === 'act' && e.disposition === 'reports').map((e) => rowOf(e, c));
+  const held = recent.filter((e) => e.kind === 'held' && (!e.state || e.state === 'open')).map((e) => rowOf(e, c));
+  return { hidden: !lines.length && !reported.length && !held.length, lines, reported, held };
+}
+
+function applyPatch(list, p) {
+  const i = list.findIndex((e) => e && e.id === p.patch);
+  if (i < 0) return false;
+  const { patch, ...fields } = p;
+  list[i] = { ...list[i], ...fields };
+  return true;
+}
+
+function localTime(iso) {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function entriesOf(r) {
+  return r && Array.isArray(r.entries) ? r.entries : [];
+}
+
+function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}, onHide = () => {} } = {}) {
+  if (!hasAssistantApi(api) || !doc) return null;
+  const entryEl = doc.getElementById('assistant-entry');
+  const root = doc.getElementById('assistant-console');
+  const workRow = doc.getElementById('work-row');
+  const term = doc.getElementById('terminal-container');
+  if (!entryEl || !root || !workRow) return null;
+
+  const call = (name, ...args) => (typeof api[name] === 'function'
+    ? Promise.resolve().then(() => api[name](...args)).catch((err) => ({ ok: false, code: 'error', detail: String(err && err.message || err) }))
+    : Promise.resolve(null));
+
+  const el = (tag, cls, text) => {
+    const n = doc.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const button = (cls, text, onClick, tip) => {
+    const b = el('button', cls, text);
+    b.type = 'button';
+    if (tip) b.title = tip;
+    b.addEventListener('click', onClick);
+    return b;
+  };
+
+  let up = false;
+  let loaded = false;
+  let view = 'log';
+  let st = null;
+  let entries = [];
+  let more = false;
+  let activity = [];
+  let activityMore = false;
+  let team = '';
+  let digest = null;
+  let unseen = 0;
+
+  entryEl.replaceChildren();
+  const entryLabel = el('span', 'assistant-entry-label', 'Assistant');
+  const entryDot = el('span', 'assistant-entry-dot');
+  const entryCount = el('span', 'assistant-entry-count');
+  entryEl.append(entryLabel, entryDot, entryCount);
+  entryEl.addEventListener('click', () => show());
+  entryEl.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); show(); }
+  });
+
+  const head = el('div', 'assistant-head');
+  const tabLog = button('assistant-tab', 'Conversation', () => setView('log'));
+  const tabAct = button('assistant-tab', 'Activity', () => setView('activity'));
+  const acting = el('div', 'assistant-acting');
+  const actingLabel = el('span', 'assistant-acting-label', 'Acting');
+  const actingButtons = ACTING.map((a) => {
+    const b = button('assistant-acting-opt', a.label, () => setActing(a.value), a.tip);
+    b.dataset.value = a.value;
+    return b;
+  });
+  acting.append(actingLabel, ...actingButtons);
+  const stop = button('assistant-stop', 'Stop', () => call('opAssistantAbort').then(refreshState));
+  head.append(tabLog, tabAct, acting, stop);
+
+  const needs = el('div', 'assistant-needs');
+  const needsMsg = el('span', 'assistant-needs-text');
+  const enable = button('assistant-enable', 'Enable', () => call('opAssistantSetConfig', { enabled: true }).then(refreshState));
+  needs.append(needsMsg, enable);
+
+  const card = el('div', 'assistant-card');
+  const logView = el('div', 'assistant-log');
+  const earlier = button('assistant-more', 'Earlier', () => loadEarlier());
+  const logList = el('div', 'assistant-list');
+  logView.append(earlier, logList);
+
+  const actView = el('div', 'assistant-activity');
+  const teamSel = el('select', 'assistant-team');
+  teamSel.addEventListener('change', () => { team = teamSel.value; loadActivity(false); });
+  const actList = el('div', 'assistant-list');
+  const older = button('assistant-more', 'Older', () => loadActivity(true));
+  actView.append(teamSel, actList, older);
+
+  const composer = el('div', 'assistant-composer');
+  const threadSel = el('select', 'assistant-thread');
+  threadSel.addEventListener('change', () => call('opAssistantSetCurrent', threadSel.value).then(refreshState));
+  const input = el('textarea', 'assistant-input');
+  input.placeholder = 'Ask the Assistant';
+  const refusal = el('div', 'assistant-refusal');
+  composer.append(threadSel, input, refusal);
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
+    ev.preventDefault();
+    send();
+  });
+
+  const cost = el('div', 'assistant-cost');
+  root.replaceChildren(head, needs, card, logView, actView, composer, cost);
+
+  function send() {
+    const text = input.value.trim();
+    if (!text) return Promise.resolve(null);
+    return call('opAssistantSend', { text }).then((r) => {
+      if (r && r.ok) { input.value = ''; refusal.textContent = ''; } else refusal.textContent = refusalText(r);
+      return r;
+    });
+  }
+
+  function setActing(value) {
+    return call('opAssistantSetConfig', { acting: value }).then((r) => {
+      refusal.textContent = r && r.ok === false ? `Acting not changed: ${(r.problems || []).join('; ') || refusalText(r)}` : '';
+      return refreshState();
+    });
+  }
+
+  function compose(text) {
+    input.value = text;
+    setView('log');
+    if (typeof input.focus === 'function') input.focus();
+  }
+
+  function runAction(a) {
+    if (a.do === 'compose') return compose(a.text);
+    if (a.do === 'resolve') {
+      return call('opAssistantResolveHeld', a.id, { how: a.how }).then((r) => {
+        if (r && r.ok === false) refusal.textContent = refusalText(r);
+        return loadActivity(false);
+      });
+    }
+    return null;
+  }
+
+  function renderRow(row) {
+    const n = el('div', `assistant-row kind-${row.kind}${row.cls ? ` ${row.cls}` : ''}${row.dim ? ' dim' : ''}`);
+    const h = el('div', 'assistant-row-head');
+    h.append(el('span', 'assistant-time', row.time), el('span', 'assistant-chip', row.chip));
+    if (row.head) h.append(el('span', 'assistant-row-what', row.head));
+    n.append(h, el('div', 'assistant-row-text', row.text));
+    for (const l of row.lines) n.append(el('div', `assistant-line ${l.cls}`, l.text));
+    if (row.actions.length) {
+      const bar = el('div', 'assistant-actions');
+      for (const a of row.actions) bar.append(button('assistant-action', a.label, () => runAction(a)));
+      n.append(bar);
+    }
+    return n;
+  }
+
+  function paintEntry() {
+    entryCount.textContent = unseen ? String(unseen) : '';
+    entryCount.hidden = !unseen;
+    entryDot.hidden = !(st && st.proc === 'busy');
+    entryEl.classList.toggle('active', up);
+  }
+
+  function paintState() {
+    const s = st || {};
+    const msg = needsText(s);
+    needsMsg.textContent = msg;
+    needs.hidden = !msg;
+    enable.hidden = s.enabled !== false;
+    for (const b of actingButtons) b.classList.toggle('on', b.dataset.value === s.acting);
+    stop.hidden = s.proc !== 'busy';
+    const opts = threadOptions(s);
+    threadSel.replaceChildren(...opts.map((o) => {
+      const op = el('option', '', o.label);
+      op.value = o.value;
+      return op;
+    }));
+    threadSel.value = s.current || '';
+    cost.textContent = costLine(s);
+    paintEntry();
+  }
+
+  function paintLog() {
+    earlier.hidden = !more;
+    logList.replaceChildren(...rowsOf(entries, { timeOf }).map(renderRow));
+  }
+
+  function paintActivity() {
+    older.hidden = !activityMore;
+    const teams = new Set();
+    for (const s of (st && st.scopes) || []) teams.add(s.scope);
+    for (const t of (digest && digest.teams) || []) teams.add(t.team);
+    const opts = [['', 'All teams'], ...[...teams].sort().map((t) => [t, t])];
+    teamSel.replaceChildren(...opts.map(([v, label]) => {
+      const op = el('option', '', label);
+      op.value = v;
+      return op;
+    }));
+    teamSel.value = team;
+    actList.replaceChildren(...rowsOf(activity, { timeOf }).map(renderRow));
+  }
+
+  function paintCard() {
+    const c = digestCard(digest, activity, { timeOf });
+    card.hidden = c.hidden;
+    if (c.hidden) { card.replaceChildren(); return; }
+    card.replaceChildren(
+      el('div', 'assistant-card-title', 'While you were away'),
+      ...c.lines.map((t) => el('div', 'assistant-line', t)),
+      ...c.reported.map(renderRow),
+      ...c.held.map(renderRow),
+    );
+  }
+
+  function setView(v) {
+    view = v;
+    logView.hidden = v !== 'log';
+    actView.hidden = v !== 'activity';
+    tabLog.classList.toggle('on', v === 'log');
+    tabAct.classList.toggle('on', v === 'activity');
+    if (v === 'activity') loadActivity(false);
+  }
+
+  function refreshState() {
+    return call('opAssistantState').then((s) => { st = s || {}; paintState(); });
+  }
+
+  function loadLog() {
+    return call('opAssistantLog', { limit: LOG_PAGE }).then((r) => { entries = entriesOf(r); more = !!(r && r.more); paintLog(); });
+  }
+
+  function loadEarlier() {
+    const first = entries.find((e) => e && e.id);
+    if (!first) return Promise.resolve();
+    return call('opAssistantLog', { before: first.id, limit: LOG_PAGE }).then((r) => {
+      entries = [...entriesOf(r), ...entries];
+      more = !!(r && r.more);
+      paintLog();
+    });
+  }
+
+  function loadActivity(page) {
+    const last = page ? activity[activity.length - 1] : null;
+    const q = { limit: LOG_PAGE };
+    if (last && last.id) q.before = last.id;
+    if (team) q.team = team;
+    return call('opAssistantActivity', q).then((r) => {
+      activity = page ? [...activity, ...entriesOf(r)] : entriesOf(r);
+      activityMore = !!(r && r.more);
+      paintActivity();
+      paintCard();
+    });
+  }
+
+  function loadDigest() {
+    return call('opAssistantDigest').then((d) => { digest = d; paintCard(); });
+  }
+
+  function onChanged(payload) {
+    const list = entriesOf(payload);
+    let activityTouched = false;
+    for (const e of list) {
+      if (!e || typeof e !== 'object') continue;
+      if (e.patch) {
+        applyPatch(entries, e);
+        if (applyPatch(activity, e)) activityTouched = true;
+        continue;
+      }
+      if (e.id && entries.some((x) => x && x.id === e.id)) continue;
+      entries.push(e);
+      if (ACTIVITY_KINDS.includes(e.kind)) activityTouched = true;
+      if (!up && countsTowardBadge(e)) unseen += 1;
+    }
+    if (up) {
+      paintLog();
+      if (activityTouched && view === 'activity') loadActivity(false);
+      if (activityTouched) loadDigest();
+    }
+    paintEntry();
+    if (payload && payload.state) refreshState();
+  }
+
+  function syncWidth() {
+    if (term && Number.isFinite(term.offsetWidth)) root.style.width = `${term.offsetWidth}px`;
+  }
+
+  function show() {
+    if (up) return;
+    up = true;
+    unseen = 0;
+    syncWidth();
+    workRow.classList.add('assistant-up');
+    paintEntry();
+    if (!loaded) {
+      loaded = true;
+      setView('log');
+      loadLog();
+      loadActivity(false);
+      loadDigest();
+    }
+    refreshState();
+    if (typeof input.focus === 'function') input.focus();
+    onShow();
+  }
+
+  function hide() {
+    if (!up) return;
+    up = false;
+    workRow.classList.remove('assistant-up');
+    paintEntry();
+    onHide();
+  }
+
+  if (term && typeof globalThis.ResizeObserver === 'function') new globalThis.ResizeObserver(syncWidth).observe(term);
+  if (typeof api.onOpAssistantChanged === 'function') api.onOpAssistantChanged(onChanged);
+  entryEl.hidden = false;
+  refreshState();
+
+  return { show, hide, isUp: () => up, onChanged, send, setActing };
+}
+
+module.exports = {
+  ACTING,
+  ACTIVITY_KINDS,
+  hasAssistantApi,
+  ageText,
+  evidenceLine,
+  rowOf,
+  rowsOf,
+  countsTowardBadge,
+  costLine,
+  actingView,
+  threadOptions,
+  needsText,
+  digestCard,
+  mountAssistantConsole,
+};
