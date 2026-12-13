@@ -125,5 +125,18 @@
       "required": ["team", "text"],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "consult",
+    "description": "Ask one project's thread a question from its records and reads; returns its answer and cost. At most three per turn. Front only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "scope": { "type": "string", "description": "Project scope, as listed in the front context." },
+        "question": { "type": "string", "description": "The question, in your own words." }
+      },
+      "required": ["scope", "question"],
+      "additionalProperties": false
+    }
   }
 ]

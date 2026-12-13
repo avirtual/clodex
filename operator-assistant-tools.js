@@ -127,8 +127,8 @@ const PORT_CALL = {
 
 const PORT_NAME = { seat_output: 'seatOutput', seat_files: 'seatFiles' };
 
-function createTools({ ports, jobOf, acts = null, log, now = Date.now, catalog = CATALOG }) {
-  const rows = new Map(catalog.filter((r) => PORT_CALL[r.name] || ACT_VERBS.includes(r.name)).map((r) => [r.name, r]));
+function createTools({ ports, jobOf, acts = null, consult = null, log, now = Date.now, catalog = CATALOG }) {
+  const rows = new Map(catalog.filter((r) => PORT_CALL[r.name] || ACT_VERBS.includes(r.name) || r.name === 'consult').map((r) => [r.name, r]));
 
   const refuse = (status, error) => ({ ok: false, status, error });
 
@@ -156,6 +156,21 @@ function createTools({ ports, jobOf, acts = null, log, now = Date.now, catalog =
     if (checked.error) return refuseCall('invalid', checked.error);
     const args = checked.args;
     if (mandate.node !== '') return refuseCall('not this node', `this job is bound to node ${mandate.node}, which has no binding here`);
+
+    if (tool === 'consult') {
+      if (typeof consult !== 'function') return refuseCall('unavailable', 'consult has no binding');
+      let out;
+      try {
+        out = await consult({ job, proc, args });
+      } catch (e) {
+        if (log) log.warn('assistant-tools', `consult: ${(e && e.message) || e}`);
+        return refuseCall('error', `consult failed: ${(e && e.message) || e}`);
+      }
+      if (!out || !out.ok) { record(false, 0); return out && out.status ? out : refuse('error', 'consult failed'); }
+      const reply = cutBytes(String(out.reply || ''), TEXT_CAP, NARROW_LINE);
+      record(true, Buffer.byteLength(reply));
+      return { ok: true, status: 'ok', reply };
+    }
 
     if (ACT_VERBS.includes(tool)) {
       if (!acts || typeof acts.run !== 'function') return refuseCall('unavailable', `${tool} has no act gate`);

@@ -18,16 +18,17 @@ function addresses(text) {
 function route(text, { current, resolve, maxFanout = MAX_FANOUT }) {
   const trimmed = text.trim();
   if (!trimmed) return { refuse: 'empty' };
+  const toFront = (signal) => ({ targets: [FRONT], signal, candidate: null, words: trimmed });
   const { tokens, words } = addresses(trimmed);
   if (!tokens.length) {
-    if (!current) return { refuse: 'no-thread' };
+    if (!current) return toFront('no-topic');
     return { targets: [current], signal: 'previous', candidate: current };
   }
-  if (tokens.length > maxFanout) return { refuse: 'too-many', detail: `at most ${maxFanout} topics per message` };
+  if (tokens.length > maxFanout) return toFront('too-many');
   const targets = [];
   for (const t of tokens) {
     const name = t.toLowerCase() === FRONT ? FRONT : resolve(t);
-    if (!name) return { refuse: 'unknown-thread', detail: t };
+    if (!name) return toFront('unknown');
     if (!targets.includes(name)) targets.push(name);
   }
   const candidate = targets.length === 1 ? targets[0] : current;
