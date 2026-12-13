@@ -2,7 +2,8 @@
 
 const CATALOG = require('./resources/operator-assistant/tools.json');
 const { ticketTitle, ticketInFlight } = require('./tickets-store');
-const { ACT_VERBS } = require('./operator-assistant-acts');
+const { ACT_VERBS, OFF_REASON } = require('./operator-assistant-acts');
+const { NO_SOURCE } = require('./operator-assistant-ports');
 
 const TEXT_CAP = 12 * 1024;
 const FIELD_CAP = 6 * 1024;
@@ -39,7 +40,7 @@ function validate(schema, args) {
   if (typeof args !== 'object' || Array.isArray(args)) return { error: 'args must be an object' };
   const props = schema.properties || {};
   for (const k of Object.keys(args)) {
-    if (!Object.prototype.hasOwnProperty.call(props, k)) return { error: `unknown key: ${k}` };
+    if (!Object.prototype.hasOwnProperty.call(props, k)) return { error: 'an argument this tool does not take' };
   }
   for (const k of schema.required || []) {
     if (args[k] === undefined) return { error: `missing key: ${k}` };
@@ -87,9 +88,22 @@ const REFUSED = Object.freeze({
   secret: 'the message contains a credential, so nothing was sent.',
 });
 
-function refusalText(tool, status) {
+const ACT_REFUSED = Object.freeze({
+  'no lead': 'the team has no running lead.',
+  [OFF_REASON]: 'acting is off for this job.',
+  'log unavailable': 'the act log could not be written.',
+});
+const DELIVERY_REFUSED = 'the seat refused the delivery; do not retry.';
+const HAND_OVER_TAIL = ' Answer the operator yourself.';
+
+const actRefusal = (status) => Object.prototype.hasOwnProperty.call(ACT_REFUSED, status) || /^refused \(/.test(status);
+const isRefusal = (status) => typeof status === 'string' && (Object.prototype.hasOwnProperty.call(REFUSED, status) || actRefusal(status));
+
+function refusalText(tool, status, detail) {
   const name = typeof tool === 'string' && tool ? tool.slice(0, 64) : 'tool';
-  return `${name} refused (${status}): ${REFUSED[status]} The data was NOT read.`;
+  if (actRefusal(status)) return `${name} refused (${status}): ${ACT_REFUSED[status] || DELIVERY_REFUSED} Nothing was sent.`;
+  const reason = status === 'invalid' && typeof detail === 'string' && detail ? `the arguments are not valid for this tool (${detail}).` : REFUSED[status];
+  return `${name} refused (${status}): ${reason} The data was NOT read.${name === 'hand_over' ? HAND_OVER_TAIL : ''}`;
 }
 
 function boardLine(t, verify = false) {
@@ -218,8 +232,8 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
 
   async function handle(proc, request, ctl) {
     const out = await decide(proc, request, ctl);
-    if (!out || out.ok !== false || !Object.prototype.hasOwnProperty.call(REFUSED, out.status)) return out;
-    return refuse(out.status, refusalText(request && request.tool, out.status));
+    if (!out || out.ok !== false || !isRefusal(out.status)) return out;
+    return refuse(out.status, refusalText(request && request.tool, out.status, out.error));
   }
 
   async function decide(proc, request, ctl) {
@@ -299,6 +313,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       if (tool === 'board' && args.team === undefined) text = await teamsSummary(local, args.state);
       else {
         const out = await PORT_CALL[tool](local, args);
+        if (out === NO_SOURCE) return refuseCall('unavailable', `${tool} has no source here`);
         text = out === null ? null : FORMAT[tool](out, args);
       }
     } catch (e) {

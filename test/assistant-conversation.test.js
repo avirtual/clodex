@@ -265,7 +265,7 @@ test('hand_over from a project job is not in mandate; a second hand_over in one 
   let fromProject = null;
   plan.push({ during: async () => { fromProject = await hand('b'); } });
   await conv.handle('@a hi');
-  assert.deepStrictEqual(fromProject, { ok: false, status: 'not in mandate', error: 'hand_over refused (not in mandate): the tool is not in this job\'s mandate. The data was NOT read.' });
+  assert.deepStrictEqual(fromProject, { ok: false, status: 'not in mandate', error: 'hand_over refused (not in mandate): the tool is not in this job\'s mandate. The data was NOT read. Answer the operator yourself.' });
   assert.deepStrictEqual(conv.handOver(conv.proc('desk'), { scope: 'b' }), { ok: false, status: 'not in mandate', error: 'hand_over is in the mandate of a front turn only' });
   const twice = [];
   plan.push({ during: async () => { twice.push(await hand('a'), await hand('b')); } }, { text: NOT_MINE });
@@ -279,7 +279,7 @@ test('hand_over from a project job is not in mandate; a second hand_over in one 
   let unknown = null;
   plan.push({ during: async () => { unknown = await hand('nope'); }, text: 'I could not find nope.\n\nclaims: 1 answered' });
   await conv.handle('@front do it on nope');
-  assert.deepStrictEqual(unknown, { ok: false, status: 'not found', error: 'hand_over refused (not found): the source has nothing under the name or id asked for. The data was NOT read.' });
+  assert.deepStrictEqual(unknown, { ok: false, status: 'not found', error: 'hand_over refused (not found): the source has nothing under the name or id asked for. The data was NOT read. Answer the operator yourself.' });
   assert.deepStrictEqual(entries.slice(-1).map((e) => [e.kind, e.thread, e.text]), [['answer', 'front', 'I could not find nope.']]);
   assert.strictEqual(turns().length, 4);
 });

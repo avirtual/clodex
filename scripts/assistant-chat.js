@@ -31,7 +31,7 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
   const { createService } = require('../operator-assistant-service.js');
   const { createTeamManifest } = require('../team-manifest.js');
   const { createTicketsStore } = require('../tickets-store.js');
-  const { createLocalPorts } = require('../operator-assistant-ports.js');
+  const { createLocalPorts, NO_SOURCE } = require('../operator-assistant-ports.js');
   const base = env.CLODEX_HOME || path.join(os.homedir(), '.clodex');
   let manifest;
   try { manifest = createTeamManifest({ fs, clodexHome: base }).loadManifest(team); } catch (err) { return fail(`--tools ${team}: ${err.message}`); }
@@ -39,7 +39,7 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
   const loadManifest = (name) => (name === team ? manifest : null);
   const local = {
     ...createLocalPorts({ ticketsStore, loadManifest, sessions: () => [], fs, path, recordsLib: records, recordsRoot: o.records }),
-    seats: async () => null, seatOutput: async () => null, seatFiles: async () => null, inbox: async () => null, seatTeam: () => null,
+    seats: async () => NO_SOURCE, seatOutput: async () => NO_SOURCE, seatFiles: async () => NO_SOURCE, inbox: async () => NO_SOURCE, seatTeam: () => null,
   };
   const live = new Set();
   const exited = [];

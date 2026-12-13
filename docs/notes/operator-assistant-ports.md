@@ -20,3 +20,7 @@ The deps the service injects, each an existing function:
 ## inbox
 
 With `team` given, a note is kept only when `teamOfSeat(note.from)` is that team, so a team-bound job sees no operator notes from other teams' seats or from non-seat senders.
+
+## NO_SOURCE
+
+A port returns `NO_SOURCE` when this host has no binding for the source at all (`seats` without `sessions`, `inbox` without `notifications`, the `--tools` stubs in `scripts/assistant-chat.js`); `createTools` refuses it as `unavailable`. `null` stays for a lookup that ran and found no such team, seat, ticket or scope (`not found`).

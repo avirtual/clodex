@@ -136,7 +136,7 @@ test('request_status: off refuses with zero calls, dry writes a would entry with
   const replies = () => w.fakeLog().filter((l) => l.call).map((l) => l.reply);
   try {
     assert.strictEqual((await svc.send({ text: '@clodex chase t7' })).ok, true);
-    assert.deepStrictEqual(replies()[0], { ok: false, status: 'acting is off', error: 'acting is off' });
+    assert.deepStrictEqual(replies()[0], { ok: false, status: 'acting is off', error: 'request_status refused (acting is off): acting is off for this job. Nothing was sent.' });
     assert.deepStrictEqual(w.delivered, []);
     assert.deepStrictEqual(await svc.setConfig({ acting: 'dry' }), { ok: true, problems: [] });
     await svc.send({ text: 'chase t7' });

@@ -143,7 +143,7 @@ test('an all-teams mandate may name any team', async () => {
   const { tools, proc, calls } = rig({ job });
   assert.strictEqual((await tools.handle(proc, { tool: 'board', args: { team: 'b' } })).status, 'ok');
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), { ok: true, status: 'ok', reply: 'board: no team is visible to this job' });
-  assert.deepStrictEqual(await tools.handle(proc, { tool: 'ticket', args: { id: 't1' } }), { ok: false, status: 'invalid', error: 'ticket refused (invalid): the arguments are not valid for this tool. The data was NOT read.' });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'ticket', args: { id: 't1' } }), { ok: false, status: 'invalid', error: 'ticket refused (invalid): the arguments are not valid for this tool (missing key: team). The data was NOT read.' });
   assert.deepStrictEqual(calls, [['board', { team: 'b' }]]);
 });
 
@@ -249,7 +249,7 @@ test('every refusal status reaches the channel as a fixed sentence naming the st
     ['no mandate', 'inbox refused (no mandate): this job has no mandate. The data was NOT read.', () => viaRig({ job: running({ mandate: null }) })],
     ['unknown tool', 'permit refused (unknown tool): no tool by that name exists. The data was NOT read.', () => viaRig({ job: running() }, { tool: 'permit', args: { team: 'zz-request' } })],
     ['not in mandate', 'inbox refused (not in mandate): the tool is not in this job\'s mandate. The data was NOT read.', () => viaRig({ job: running({ mandate: { node: '', team: 'a', verbs: ['board'] } }) })],
-    ['invalid', 'inbox refused (invalid): the arguments are not valid for this tool. The data was NOT read.', () => viaRig({ job: running() }, { tool: 'inbox', args: { unread: 'zz-request' } })],
+    ['invalid', 'inbox refused (invalid): the arguments are not valid for this tool (unread must be boolean). The data was NOT read.', () => viaRig({ job: running() }, { tool: 'inbox', args: { unread: 'zz-request' } })],
     ['not this node', 'inbox refused (not this node): this job is bound to another node, which has no binding here. The data was NOT read.', () => viaRig({ job: running({ mandate: { node: 'peer1', team: 'a', verbs: READ_VERBS } }) })],
     ['not your team', 'inbox refused (not your team): the call reaches outside the team this job is bound to. The data was NOT read.', () => viaRig({ job: running() }, { tool: 'inbox', args: { team: 'zz-request' } })],
     ['unavailable', 'inbox refused (unavailable): this source cannot be read from here. The data was NOT read.', () => {
@@ -275,6 +275,45 @@ test('every refusal status reaches the channel as a fixed sentence naming the st
   }
 });
 
+test('a source with no binding here is unavailable and a lookup that found nothing is not found, for seats and inbox', async () => {
+  const { createLocalPorts, NO_SOURCE } = require('../operator-assistant-ports');
+  const proc = { generation: 1 };
+  const job = { state: 'running', generation: 1, mandate: { node: '', team: '*', verbs: READ_VERBS }, calls: [] };
+  const toolsOver = (local) => createTools({ ports: { local }, jobOf: (p) => (p === proc ? job : null) });
+  const base = { ticketsStore: { read: () => [], withArchive: (r, rows) => rows }, loadManifest: (t) => (t === 'a' ? { name: 'a', root: '/r/a' } : null) };
+  const unbound = toolsOver(createLocalPorts(base));
+  const bound = toolsOver(createLocalPorts({ ...base, sessions: () => [], notifications: { list: () => [] } }));
+  const stubbed = toolsOver({ inbox: async () => NO_SOURCE, seats: async () => NO_SOURCE });
+  const looked = toolsOver({ inbox: async () => null, seats: async () => null });
+  const cases = [
+    ['seats unbound', unbound, { tool: 'seats', args: { team: 'a' } }, 'unavailable', 'seats refused (unavailable): this source cannot be read from here. The data was NOT read.'],
+    ['inbox unbound', unbound, { tool: 'inbox', args: {} }, 'unavailable', 'inbox refused (unavailable): this source cannot be read from here. The data was NOT read.'],
+    ['seats stub', stubbed, { tool: 'seats', args: { team: 'a' } }, 'unavailable', 'seats refused (unavailable): this source cannot be read from here. The data was NOT read.'],
+    ['inbox stub', stubbed, { tool: 'inbox', args: {} }, 'unavailable', 'inbox refused (unavailable): this source cannot be read from here. The data was NOT read.'],
+    ['seats of no such team', bound, { tool: 'seats', args: { team: 'zz' } }, 'not found', 'seats refused (not found): the source has nothing under the name or id asked for. The data was NOT read.'],
+    ['seats lookup null', looked, { tool: 'seats', args: { team: 'a' } }, 'not found', 'seats refused (not found): the source has nothing under the name or id asked for. The data was NOT read.'],
+    ['inbox lookup null', looked, { tool: 'inbox', args: {} }, 'not found', 'inbox refused (not found): the source has nothing under the name or id asked for. The data was NOT read.'],
+  ];
+  for (const [label, tools, req, status, error] of cases) assert.deepStrictEqual(await tools.handle(proc, req), { ok: false, status, error }, label);
+  assert.deepStrictEqual(await bound.handle(proc, { tool: 'inbox', args: {} }), { ok: true, status: 'ok', reply: 'inbox: 0 notes' });
+});
+
+test('act refusals outside the read table reach the channel as a fixed sentence saying nothing was sent', async () => {
+  const proc = { generation: 1 };
+  const job = { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: ['message_lead'] }, calls: [] };
+  const cases = [
+    ['no lead', 'message_lead refused (no lead): the team has no running lead. Nothing was sent.'],
+    ['acting is off', 'message_lead refused (acting is off): acting is off for this job. Nothing was sent.'],
+    ['log unavailable', 'message_lead refused (log unavailable): the act log could not be written. Nothing was sent.'],
+    ['refused (held)', 'message_lead refused (refused (held)): the seat refused the delivery; do not retry. Nothing was sent.'],
+  ];
+  for (const [status, error] of cases) {
+    const acts = { run: async () => ({ ok: false, status, error: 'zz-request' }) };
+    const tools = createTools({ ports: { local: {} }, acts, jobOf: (p) => (p === proc ? job : null) });
+    assert.deepStrictEqual(await tools.handle(proc, { tool: 'message_lead', args: { team: 'a', text: 'zz-request' } }), { ok: false, status, error }, status);
+  }
+});
+
 test('the mandate is read at call time: ending the job refuses the next call', async () => {
   const { tools, proc, job, calls } = rig();
   assert.strictEqual((await tools.handle(proc, { tool: 'board', args: {} })).status, 'ok');
@@ -286,16 +325,18 @@ test('the mandate is read at call time: ending the job refuses the next call', a
 test('args are validated against the row schema', async () => {
   const { tools, proc, calls } = rig();
   const cases = [
-    [{ tool: 'board', args: { team: 'a', colour: 'red' } }, 'unknown key: colour', 'board refused (invalid): the arguments are not valid for this tool. The data was NOT read.'],
-    [{ tool: 'ticket', args: {} }, 'missing key: id', 'ticket refused (invalid): the arguments are not valid for this tool. The data was NOT read.'],
-    [{ tool: 'seat_output', args: { seat: 's', limit: '5' } }, 'limit must be integer', 'seat_output refused (invalid): the arguments are not valid for this tool. The data was NOT read.'],
-    [{ tool: 'seat_output', args: { seat: 's', limit: 101 } }, 'limit must be at most 100', 'seat_output refused (invalid): the arguments are not valid for this tool. The data was NOT read.'],
-    [{ tool: 'seat_files', args: { seat: 's', kind: 'all' } }, 'kind must be one of files, fileDiff, filePeek', 'seat_files refused (invalid): the arguments are not valid for this tool. The data was NOT read.'],
-    [{ tool: 'inbox', args: { unread: 'yes' } }, 'unread must be boolean', 'inbox refused (invalid): the arguments are not valid for this tool. The data was NOT read.'],
+    [{ tool: 'board', args: { team: 'a', 'zz-colour': 'zz-red' } }, 'an argument this tool does not take', 'board refused (invalid): the arguments are not valid for this tool (an argument this tool does not take). The data was NOT read.'],
+    [{ tool: 'ticket', args: {} }, 'missing key: id', 'ticket refused (invalid): the arguments are not valid for this tool (missing key: id). The data was NOT read.'],
+    [{ tool: 'seat_output', args: { seat: 's', limit: '5' } }, 'limit must be integer', 'seat_output refused (invalid): the arguments are not valid for this tool (limit must be integer). The data was NOT read.'],
+    [{ tool: 'seat_output', args: { seat: 's', limit: 101 } }, 'limit must be at most 100', 'seat_output refused (invalid): the arguments are not valid for this tool (limit must be at most 100). The data was NOT read.'],
+    [{ tool: 'seat_files', args: { seat: 's', kind: 'all' } }, 'kind must be one of files, fileDiff, filePeek', 'seat_files refused (invalid): the arguments are not valid for this tool (kind must be one of files, fileDiff, filePeek). The data was NOT read.'],
+    [{ tool: 'inbox', args: { unread: 'yes' } }, 'unread must be boolean', 'inbox refused (invalid): the arguments are not valid for this tool (unread must be boolean). The data was NOT read.'],
   ];
   for (const [req, detail, error] of cases) {
     assert.deepStrictEqual(validate(CATALOG.find((r) => r.name === req.tool).inputSchema, req.args), { error: detail });
-    assert.deepStrictEqual(await tools.handle(proc, req), { ok: false, status: 'invalid', error });
+    const got = await tools.handle(proc, req);
+    assert.deepStrictEqual(got, { ok: false, status: 'invalid', error });
+    assert.ok(!got.error.includes('zz-'), error);
   }
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'permit', args: {} }), { ok: false, status: 'unknown tool', error: 'permit refused (unknown tool): no tool by that name exists. The data was NOT read.' });
   assert.strictEqual(calls.length, 0);

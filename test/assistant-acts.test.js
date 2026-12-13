@@ -286,7 +286,7 @@ test('act rows reach the gate through tools.handle, and without a gate they are 
   const r = rig();
   const tools = createTools({ ports: { local: {} }, jobOf: () => j, acts: r.acts, now: () => T0 });
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'request_status', args: { ticket: 't5' } }), { ok: true, status: 'delivered', reply: 'delivered to lead-a on team a (ref as-ref1); do not retry' });
-  assert.deepStrictEqual(await tools.handle(proc, { tool: 'message_lead', args: { team: 'a' } }), { ok: false, status: 'invalid', error: 'message_lead refused (invalid): the arguments are not valid for this tool. The data was NOT read.' });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'message_lead', args: { team: 'a' } }), { ok: false, status: 'invalid', error: 'message_lead refused (invalid): the arguments are not valid for this tool (missing key: text). The data was NOT read.' });
   assert.strictEqual(r.calls.length, 1);
   const bare = createTools({ ports: { local: {} }, jobOf: () => j, now: () => T0 });
   assert.deepStrictEqual(await bare.handle(proc, { tool: 'request_status', args: { ticket: 't5' } }), { ok: false, status: 'unavailable', error: 'request_status refused (unavailable): this source cannot be read from here. The data was NOT read.' });
