@@ -209,9 +209,9 @@ function createLocalPorts({
     }));
   }
 
-  function capped(parts, more) {
+  function capped(parts, more, reserve = 0) {
     const out = [];
-    let used = 0;
+    let used = reserve;
     for (const part of parts) {
       const n = Buffer.byteLength(part) + 1;
       if (used + n + Buffer.byteLength(more(parts.length - out.length)) + 1 > RECORDS_MAX_BYTES) break;
@@ -257,7 +257,7 @@ function createLocalPorts({
     const lines = matches.map(retrieve.metaLine);
     const shown = text !== undefined ? lines.slice(0, retrieve.SEARCH_LINES) : lines;
     const more = (n) => `[${n} more not shown: narrow the call with text, topic or since]`;
-    const { out, left } = capped(shown, more);
+    const { out, left } = capped(shown, more, Buffer.byteLength(headLine) + 1);
     const rest = left + lines.length - shown.length;
     return [headLine, ...out, ...(rest ? [more(rest)] : [])].join('\n');
   }

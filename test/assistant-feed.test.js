@@ -97,12 +97,12 @@ test('a 300-record head keeps its budgets: the newest open record whole, an old 
 test('the index and a search line carry no clause text, not even past the 100th character', async () => {
   const root = bigScope();
   const text = fs.readFileSync(path.join(FIXTURES, 'exception', 'records', 'exception-20261101-x1cp.md'), 'utf8');
-  fs.writeFileSync(path.join(root, 'big', 'records', 'big-20251101-x1cp.md'), text.replace(/exception/g, 'big').replace('2026-11-01', '2025-11-01'));
+  fs.writeFileSync(path.join(root, 'big', 'records', 'big-20260601-x1cp.md'), `${text.replace(/exception/g, 'big').replace('20261101', '20260601').replace('2026-11-01', '2026-06-01')}c2 reason: ${'The riders asked for this rule after the spring meeting. '.repeat(4).trim()}\n`);
   const h = context.head('big', { records, root });
-  assert.ok(h.text.includes('\nbig-20251101-x1cp 2025-11-01 rule [ride-xp] open\n'), 'ENTER: the record is in the index');
+  assert.ok(h.text.includes('\nbig-20260601-x1cp 2026-06-01 rule [ride-xp] open\n'), 'ENTER: the record is in the index');
   const ports = createLocalPorts({ fs, path, recordsLib: records, recordsRoot: root });
   const found = await ports.records({ scope: 'big', text: 'race days' });
-  assert.strictEqual(found, 'records big: 1 match, best first; metadata only, read one whole with ids\nbig-20251101-x1cp 2025-11-01 rule [ride-xp] open');
+  assert.strictEqual(found, 'records big: 1 match, best first; metadata only, read one whole with ids\nbig-20260601-x1cp 2026-06-01 rule [ride-xp] open');
   for (const part of ['Ride XP is paid', 'new ground', 'race days', 'paid at all']) assert.ok(!h.text.includes(part), part);
 });
 
@@ -118,7 +118,7 @@ test('the head is byte-identical across turns; the feed attaches the record of a
   assert.strictEqual(count(t2.text, '=== records/'), 1);
   assert.strictEqual(t3.text, '[operator] what about the zeppelin');
   const s = sets();
-  assert.strictEqual(Buffer.byteLength(s[0][0].content), 47483);
+  assert.strictEqual(Buffer.byteLength(s[0][0].content), 47432);
   assert.strictEqual(s[1][0].content, s[0][0].content);
   assert.strictEqual(s[2][0].content, s[0][0].content);
   assert.deepStrictEqual(entries.filter((e) => e.kind === 'answer').map((e) => e.delivered), [[], [bigId(10)], []]);
@@ -148,10 +148,13 @@ test('a superseded record whose successor cannot ride with it is not attached; o
   const root = mkTmpRoot('assistant-feed-pair-');
   const base = ['scope: pair', 'node: murmur', 'writer: pair-lead', 'kind: decision', 'topics: core', 'taken_by: self'];
   writeRecord(root, 'pair', 'pair-20261201-old1', ['id: pair-20261201-old1', ...base.slice(0, 3), 'recorded_at: 2026-12-01T10:00:00Z', ...base.slice(3), '', 'c1 statement: The zeppelin docks at noon.']);
-  writeRecord(root, 'pair', 'pair-20261202-new1', ['id: pair-20261202-new1', ...base.slice(0, 3), 'recorded_at: 2026-12-02T10:00:00Z', ...base.slice(3), 'supersedes: pair-20261201-old1 all replaces', '', `c1 statement: ${'w'.repeat(16000)}.`]);
-  const f = context.feed('pair', { records, root, text: 'zeppelin', messages: [] });
-  assert.deepStrictEqual(f.ids, []);
-  assert.strictEqual(f.block, `${FEED}pair-20261201-old1 is superseded by pair-20261202-new1; read pair-20261202-new1 before answering.\n`);
+  writeRecord(root, 'pair', 'pair-20261202-new1', ['id: pair-20261202-new1', ...base.slice(0, 3), 'recorded_at: 2026-12-02T10:00:00Z', ...base.slice(3), 'supersedes: pair-20261201-old1 all replaces', '', 'c1 statement: The airship moors at dusk.']);
+  const others = Array.from({ length: 7 }, (_, k) => `pair-20261203-d00${k + 1}`);
+  for (const id of others) writeRecord(root, 'pair', id, [`id: ${id}`, ...base.slice(0, 3), 'recorded_at: 2026-12-03T10:00:00Z', ...base.slice(3), '', 'c1 statement: The zeppelin docks at noon on the east tower.']);
+  const f = context.feed('pair', { records, root, text: 'zeppelin docks noon east tower', messages: [] });
+  assert.deepStrictEqual(f.ids, ['pair-20261203-d007', 'pair-20261203-d006', 'pair-20261203-d005', 'pair-20261203-d004', 'pair-20261203-d003', 'pair-20261203-d002', 'pair-20261203-d001']);
+  assert.ok(!f.block.includes('=== records/pair-20261201-old1.md'));
+  assert.ok(f.block.endsWith('\npair-20261201-old1 is superseded by pair-20261202-new1; read pair-20261202-new1 before answering.\n'));
 });
 
 test('records looks up several words in any order, ids whole, a topic, a date, and cuts with a host line', async () => {
@@ -172,13 +175,14 @@ test('records looks up several words in any order, ids whole, a topic, a date, a
   assert.ok(shown.includes(`\nrecord ${bigId(299)} (big/records/${bigId(299)}.md)\n`));
   assert.ok(shown.endsWith('\nnot found in big: big-20990101-zzzz'));
   assert.ok((await ports.records({ scope: 'big', ids: [bigId(50)] })).startsWith('big-20260220-n050 is superseded by big-20260531-n150; read big-20260531-n150 for the current position.\nrecord big-20260220-n050 '));
-  for (let i = 0; i < 8; i++) {
-    writeRecord(root, 'big', `big-20261201-w00${i}`, [`id: big-20261201-w00${i}`, 'scope: big', 'node: murmur', 'writer: big-lead', 'recorded_at: 2026-12-01T10:00:00Z', 'kind: decision', 'topics: wide', 'taken_by: self', '', `c1 statement: ${'v'.repeat(4000)}.`]);
+  const slugs = Array.from({ length: 4 }, (_, k) => `wide-${String(k).repeat(43)}`).join(' ');
+  for (let i = 0; i < 120; i++) {
+    const id = `big-20261201-w${String(i).padStart(3, '0')}`;
+    writeRecord(root, 'big', id, [`id: ${id}`, 'scope: big', 'node: murmur', 'writer: big-lead', 'recorded_at: 2026-12-01T10:00:00Z', 'kind: decision', `topics: ${slugs}`, 'taken_by: self', '', 'c1 statement: Wide.']);
   }
-  const wide = await ports.records({ scope: 'big', ids: Array.from({ length: 8 }, (_, i) => `big-20261201-w00${i}`) });
-  assert.ok(Buffer.byteLength(wide) <= 24000);
-  assert.strictEqual(count(wide, 'unattested: no host'), 5);
-  assert.ok(wide.endsWith('\n[3 records not shown: the reply is capped at 24000 bytes; ask for them by ids in another call]'));
+  const wide = (await ports.records({ scope: 'big', topic: `wide-${'0'.repeat(43)}` })).split('\n');
+  assert.ok(Buffer.byteLength(wide.join('\n')) <= 24000);
+  assert.deepStrictEqual([wide.length, wide[wide.length - 1]], [99, '[23 more not shown: narrow the call with text, topic or since]']);
 });
 
 test('a slug thread reaches a record outside its slug through the records tool, and a citation never read whole is marked', async () => {
@@ -220,9 +224,9 @@ test('ids takes at most 8 and since takes a date only', async () => {
   });
   await conv.handle('@slugs hello there');
   assert.deepStrictEqual(got.map((r) => r.error), [
-    'records refused (invalid): the arguments are not valid for this tool (ids must hold at most 8).',
-    'records refused (invalid): the arguments are not valid for this tool (since must match ^\\d{4}-\\d{2}-\\d{2}$).',
-    'records refused (invalid): the arguments are not valid for this tool (an argument this tool does not take).',
+    'records refused (invalid): the arguments are not valid for this tool (ids must hold at most 8). The data was NOT read.',
+    'records refused (invalid): the arguments are not valid for this tool (since must match ^\\d{4}-\\d{2}-\\d{2}$). The data was NOT read.',
+    'records refused (invalid): the arguments are not valid for this tool (an argument this tool does not take). The data was NOT read.',
   ]);
 });
 

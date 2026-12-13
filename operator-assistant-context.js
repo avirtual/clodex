@@ -232,12 +232,13 @@ function wholeIn(messages) {
 function feed(scope, { records, root, text, messages = [], fresh = [], stale = [] }) {
   const { metas } = scopeCatalog(records, root, scope);
   const changed = new Set(stale);
+  const later = new Set(fresh);
   const whole = new Set([...wholeIn(messages)].filter((id) => metas.has(id) && !changed.has(id)));
   const notes = [];
   const forced = [];
   for (const id of whole) {
     const m = metas.get(id);
-    if (!m.ends.length) continue;
+    if (!m.ends.some((end) => later.has(end) || !whole.has(end))) continue;
     notes.push(`${id}, shown above, has been superseded by ${m.ends.join(', ')}.`);
     for (const end of m.ends) if (!whole.has(end) && !forced.some((f) => f.end === end)) forced.push({ old: id, end });
   }

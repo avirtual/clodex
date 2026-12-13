@@ -451,7 +451,7 @@ test('a record written before a /challenge still rides in the next operator turn
   await conv.handle('@a two');
   const last = turns()[2];
   assert.strictEqual(last.text, '[operator] @a two');
-  assert.ok(last.ctx.includes('Records written or changed since this thread's head was built'));
+  assert.ok(last.ctx.includes('Records written or changed since this thread\'s head was built'));
   assert.ok(last.ctx.includes('a-20261210-bbbb'));
 });
 
