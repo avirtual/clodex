@@ -185,11 +185,14 @@ function createActs({
       claims.set(r.op, { at: new Date(claimedAt).toISOString(), ...claim, state: 'pending' });
       let res;
       let registered = false;
-      let early = false;
+      let early = null;
       const onWrite = (disposition) => {
-        if (disposition !== 'injected') return;
-        if (!registered) { early = true; return; }
-        try { watch.written(r.op); } catch (e) { if (log) log.warn('assistant-acts', `reply watch for ${r.op}: ${(e && e.message) || e}`); }
+        if (disposition !== 'injected' && disposition !== 'parked') return;
+        if (!registered) { if (early !== 'injected') early = disposition; return; }
+        try {
+          if (disposition === 'injected') watch.written(r.op);
+          else watch.parked(r.op);
+        } catch (e) { if (log) log.warn('assistant-acts', `reply watch for ${r.op}: ${(e && e.message) || e}`); }
       };
       try {
         res = deliverAsOperator(r.to.seat, r.payload, watch ? { ref, onWrite } : { ref });
@@ -209,7 +212,7 @@ function createActs({
         : { ok: true, status: 'delivered', reply: `delivered to ${r.to.seat} on team ${r.to.team} (ref ${ref}); do not retry` };
       if (!watch) return sent;
       try {
-        watch.sent({ op: r.op, ref, verb, to: r.to, payload: r.payload, job, written: early || outcome.state === 'delivered' });
+        watch.sent({ op: r.op, ref, verb, to: r.to, payload: r.payload, job, written: early === 'injected' || outcome.state === 'delivered', parked: early === 'parked' });
       } catch (e) {
         if (log) log.warn('assistant-acts', `reply watch for ${r.op} not registered: ${(e && e.message) || e}`);
         return sent;

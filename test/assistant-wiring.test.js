@@ -235,3 +235,13 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   w.manager.sessions.set('c', { _dead: true });
   assert.deepStrictEqual(['a', 'b', 'c', 'none'].map(got.seatState), ['busy', 'idle', 'gone', 'gone']);
 });
+
+test('a seat absent from the live sessions reads busy while its record is live or a context respawn holds it, gone once retired', () => {
+  const w = world();
+  const recs = { live: {}, dead: {}, archived: { archivedAt: 1 }, exited: { exitedAt: 2 } };
+  w.manager._ctxGapHold = (name) => (name === 'held' ? { respawn: true } : null);
+  let got = null;
+  createOpAssistant(w.deps({ persistence: { get: (n) => recs[n] || null }, createService: (o) => { got = o; return { dispose() {} }; } }));
+  w.manager.sessions.set('dead', { _dead: true });
+  assert.deepStrictEqual(['live', 'dead', 'held', 'archived', 'exited', 'none'].map(got.seatState), ['busy', 'busy', 'busy', 'gone', 'gone', 'gone']);
+});

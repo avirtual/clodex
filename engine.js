@@ -209,7 +209,7 @@ function opAssistantUnavailable(detail) {
 }
 
 function createOpAssistant({
-  registryDir, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log,
+  registryDir, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, persistence = null,
   env = process.env, which = null, fs: fsImpl = fs, createService = createOpAssistantService,
 }) {
   const home = path.join(registryDir, 'assistant');
@@ -241,8 +241,10 @@ function createOpAssistant({
       },
       seatState: (seat) => {
         const s = manager.sessions.get(seat);
-        if (!s || s._dead) return 'gone';
-        return (s.activityState || 'idle') === 'idle' ? 'idle' : 'busy';
+        if (s && !s._dead) return (s.activityState || 'idle') === 'idle' ? 'idle' : 'busy';
+        if (typeof manager._ctxGapHold === 'function' && manager._ctxGapHold(seat)) return 'busy';
+        const rec = persistence && typeof persistence.get === 'function' ? persistence.get(seat) : null;
+        return rec && !rec.archivedAt && !rec.exitedAt ? 'busy' : 'gone';
       },
       broadcast: (entry) => manager._broadcast(OP_ASSISTANT_CHANGED, { entries: [entry], state: true }),
       log,
@@ -2433,7 +2435,7 @@ const toolCache = createToolCache({ whichBin });
   const accounts = createAccounts({ fs, path, os, clodexHome: REGISTRY_DIR });
 
   const opAssistant = enableOpAssistant
-    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, which: whichBin })
+    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin })
     : null;
 
   try { materializeExecScripts({ root: REGISTRY_DIR, srcDir: __dirname, log }); } catch {}

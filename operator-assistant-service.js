@@ -13,7 +13,7 @@ const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, paths }
 const { createOplog, appendDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
 const { createLedger, localDay } = require('./operator-assistant-ledger');
 const { readKey: realReadKey } = require('./operator-assistant-launch');
-const { createReplies } = require('./operator-assistant-replies');
+const { createReplies, failedText } = require('./operator-assistant-replies');
 const headlessLock = require('./headless-lock');
 
 const CONFIG_FILE = 'config.json';
@@ -32,7 +32,7 @@ function createService({
   ports = { local: null }, deliverAsOperator, resolveLead, ticketOf, hasTeam = () => false,
   broadcast = () => {}, log = null, now = () => new Date(),
   fs = nodeFs, path = nodePath, net = nodeNet, crypto = nodeCrypto,
-  createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey,
+  createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey, makeTools = createTools,
   catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', maxBytes = null,
   seatCursor = null, seatState = null, replyOptions = {},
 }) {
@@ -112,7 +112,7 @@ function createService({
     locked = true;
     supervisor = makeSupervisor();
     try { supervisor.reapOrphan(); } catch (e) { if (log) log.warn('assistant-service', `reap failed: ${(e && e.message) || e}`); }
-    if (watching) replies = makeReplies();
+    if (watching) { replies = makeReplies(); replies.resume(); }
   }
 
   function loadSecret() {
@@ -124,7 +124,7 @@ function createService({
     let cur = null;
     if (cursor) { try { cur = seatCursor(seat); } catch { cur = null; } }
     const after = !cursor ? undefined : (cur && cur.file === cursor.file && cur.bytes >= cursor.bytes ? cursor.bytes - 1 : -1);
-    const rows = await ports.local.seatOutput({ seat, limit: after === undefined ? 1 : REPLY_ROWS, after });
+    const rows = await ports.local.seatOutput({ seat, limit: after === undefined || after < 0 ? 1 : REPLY_ROWS, after });
     if (!Array.isArray(rows)) return '';
     return rows.map((l) => String(l).replace(/^#\d+ /, '')).join('\n\n');
   }
@@ -144,14 +144,21 @@ function createService({
   async function drainFollowUps() {
     if (turning || disposed || !locked || !followUps.length) return;
     const { pending, notice } = followUps.shift();
+    const watch = replies;
     turning = true;
+    let answered = false;
     try {
       const b = await build();
-      await b.conv.followUp({ thread: pending.thread, text: notice, op: pending.op, replyTo: pending.replyTo });
+      const r = await b.conv.followUp({ thread: pending.thread, text: notice, op: pending.op, replyTo: pending.replyTo });
+      answered = !!r && (r.outcome === 'answer' || r.outcome === 'decline');
     } catch (e) {
       if (log) log.warn('assistant-service', `follow-up for ${pending.op} failed: ${(e && e.message) || e}`);
     } finally {
       turning = false;
+    }
+    if (answered || (!disposed && watch === replies)) {
+      if (!answered) noted({ kind: 'note', thread: pending.thread, replyTo: pending.replyTo, followUp: pending.op, text: failedText(pending) }, now().getTime());
+      try { watch.answer(pending.op); } catch (e) { if (log) log.warn('assistant-service', `follow-up for ${pending.op} not cleared: ${(e && e.message) || e}`); }
     }
     await drainFollowUps();
   }
@@ -159,11 +166,12 @@ function createService({
   function watchOf() {
     if (!watching) return null;
     return {
-      sent: ({ op, ref, verb, to, payload, job, written }) => {
+      sent: ({ op, ref, verb, to, payload, job, written, parked }) => {
         if (!replies) return;
-        replies.register({ op, ref, verb, team: to.team, seat: to.seat, thread: job.thread || job.seedOf, replyTo: job.replyTo || null, question: payload, written });
+        replies.register({ op, ref, verb, team: to.team, seat: to.seat, thread: job.thread || job.seedOf, replyTo: job.replyTo || null, question: payload, written, parked });
       },
       written: (op) => { if (replies) replies.written(op); },
+      parked: (op) => { if (replies) replies.parked(op); },
     };
   }
 
@@ -265,7 +273,7 @@ function createService({
         if (k && k.key) secret = k.key;
         const acts = makeActs();
         const parts = { acts, channels: {}, tools: null, conv: null };
-        parts.tools = createTools({
+        parts.tools = makeTools({
           ports, jobOf: (proc) => { const j = parts.conv && parts.conv.jobOf(proc); return j ? viewOf(j) : null; }, acts, log, catalog,
           consult: ({ proc, args }) => parts.conv.consult(proc, args),
           handOver: ({ proc, args }) => parts.conv.handOver(proc, args),
@@ -414,6 +422,7 @@ function createService({
       return redact(refuse(e && e.code === 'stopped' ? 'stopped' : 'error', String((e && e.message) || e)));
     } finally {
       turning = false;
+      if (replies) replies.release();
       drainFollowUps();
     }
   }
@@ -422,6 +431,7 @@ function createService({
     const g = guard({ write: true });
     if (g) return g;
     if (turning) abortPending = true;
+    if (replies) replies.release();
     if (built) await built.conv.abort();
     return { ok: true };
   }
