@@ -257,6 +257,16 @@ test('a slow binding extends the socket timeout', async () => {
   assert.deepStrictEqual(ext, [60000]);
 });
 
+test('consult extends the socket timeout to 480 s before its binding runs', async () => {
+  const proc = { generation: 1 };
+  const job = { state: 'running', generation: 1, mandate: { node: '', team: null, verbs: ['consult'] }, calls: [] };
+  const order = [];
+  const tools = createTools({ ports: { local: {} }, jobOf: (p) => (p === proc ? job : null), now: () => 1000, consult: async () => { order.push('consult'); return { ok: true, status: 'ok', reply: 'answer' }; } });
+  const r = await tools.handle(proc, { tool: 'consult', args: { scope: 'a', question: 'q' } }, { extend: (ms) => order.push(['extend', ms]) });
+  assert.deepStrictEqual(r, { ok: true, status: 'ok', reply: 'answer' });
+  assert.deepStrictEqual(order, [['extend', 480000], 'consult']);
+});
+
 test('the calls recorded on the job equal a literal array', async () => {
   let t = 100;
   const { tools, proc, job } = rig({ clock: () => (t += 10), impl: { inbox: () => [{ id: 'n1', text: 'hi' }], board: () => { throw new Error('store gone'); } } });

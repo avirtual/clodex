@@ -11,7 +11,7 @@ const FIELD_CUT_LINE = '[cut at 6 KB]';
 const ALL_TEAMS = '*';
 const DEFAULT_LIMIT = 20;
 const BOARD_BUDGET = TEXT_CAP - 256;
-const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 * 1000 };
+const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 * 1000, consult: 480 * 1000 };
 const TEAM_ARG_VERBS = new Set(['board', 'ticket', 'team', 'seats', 'inbox']);
 const SEAT_ARG_VERBS = new Set(['seat_output', 'seat_files']);
 const HOST_VERBS = ['consult', 'hand_over'];
@@ -222,6 +222,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     if (HOST_VERBS.includes(tool)) {
       const bound = hosted[tool];
       if (typeof bound !== 'function') return refuseCall('unavailable', `${tool} has no binding`);
+      if (EXTEND_MS[tool] && ctl && typeof ctl.extend === 'function') ctl.extend(EXTEND_MS[tool]);
       let out;
       try {
         out = await bound({ job, proc, args });
