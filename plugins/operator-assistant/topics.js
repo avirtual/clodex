@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 
 const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const COLD_AFTER_MS = 3300000;
 const CUT_AT_TOKENS = 20000;
 const CARRY_PAIRS = 3;
@@ -20,9 +21,10 @@ function defaultDir(env = process.env) {
   return path.join(env.CLODEX_HOME || path.join(os.homedir(), '.clodex'), 'assistant', 'topics');
 }
 
-function topicFile(scope, dir) {
-  if (!SCOPE_RE.test(scope)) throw new Error(`bad scope: ${scope}`);
-  return path.join(dir, `${scope}.json`);
+function topicFile(thread, dir) {
+  const [scope, slug, ...rest] = thread.split('/');
+  if (!SCOPE_RE.test(scope) || rest.length || (slug !== undefined && !SLUG_RE.test(slug))) throw new Error(`bad scope: ${thread}`);
+  return path.join(dir, slug === undefined ? `${scope}.json` : `${scope}~${slug}.json`);
 }
 
 function fresh(scope) {
@@ -84,10 +86,11 @@ function exchangesOf(messages) {
   return out;
 }
 
-function prepare(topic, { now = Date.now(), card, coldAfterMs = COLD_AFTER_MS, cutAtTokens = CUT_AT_TOKENS, carryPairs = CARRY_PAIRS, carryMaxBytes = CARRY_MAX_BYTES }) {
+function prepare(topic, { now = Date.now(), card, coldAfterMs = COLD_AFTER_MS, cutAtTokens = CUT_AT_TOKENS, carryPairs = CARRY_PAIRS, carryMaxBytes = CARRY_MAX_BYTES, reseed = false }) {
   const at = new Date(now).getTime();
   let reason = null;
   if (!topic.messages.length) reason = 'first';
+  else if (reseed && card.sha !== topic.cardSha) reason = 'records';
   else if (topic.lastTurnAt == null || at - Date.parse(topic.lastTurnAt) >= coldAfterMs) reason = 'cold';
   else if (topic.lastPromptTokens > cutAtTokens) reason = 'size';
   if (!reason) {

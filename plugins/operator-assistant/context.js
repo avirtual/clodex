@@ -1,5 +1,8 @@
 'use strict';
 
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { isOpen, readScope } = require('./card.js');
 
 const DEFAULT_MAX_BYTES = 32768;
@@ -65,4 +68,64 @@ function build(scope, { records, root, now = Date.now(), siblings = [], maxBytes
   return pick;
 }
 
-module.exports = { build, DEFAULT_MAX_BYTES };
+const SEED_MAX_BYTES = 400000;
+
+function recordsKey(root, scope, extra) {
+  const hash = crypto.createHash('sha256').update(`${extra}\n`);
+  const dir = path.join(root, scope, 'records');
+  let names = [];
+  try {
+    names = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort();
+  } catch (err) {
+    if (!err || err.code !== 'ENOENT') throw err;
+  }
+  for (const name of names) {
+    const bytes = fs.readFileSync(path.join(dir, name));
+    hash.update(`${name}\0${bytes.length}\0`).update(bytes);
+  }
+  return hash.digest('hex');
+}
+
+function otherTopicsSentence(scope, topic, loaded, rest) {
+  const counts = new Map();
+  for (const e of rest) for (const t of e.record.topics) counts.set(t, (counts.get(t) || 0) + 1);
+  const list = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([t, n]) => `${t} (${n})`);
+  const tail = list.length ? ` The scope's other topics exist and are not loaded in this thread: ${list.join(', ')}.` : '';
+  return `This thread holds only the records of ${scope} whose topics name ${topic} (${loaded} of ${loaded + rest.length}).${tail}\n`;
+}
+
+function seedRecords(scope, { records, root, topic = null, maxBytes = SEED_MAX_BYTES }) {
+  const name = topic ? `${scope}/${topic}` : scope;
+  const key = recordsKey(root, scope, `${topic || ''}\0${maxBytes}`);
+  const loaded = readScope(records, root, scope);
+  const every = loaded ? loaded.records : [];
+  const all = topic ? every.filter((e) => e.record.topics.includes(topic)) : every;
+  const prefix = topic ? [otherTopicsSentence(scope, topic, all.length, every.filter((e) => !e.record.topics.includes(topic)))] : [];
+  if (!all.length) {
+    const sentence = 'No records were attached to this dispatch.\n';
+    const text = prefix.join('\n');
+    return { text, sentence, attached: [], bytes: Buffer.byteLength(text), tier: 'all', key };
+  }
+  const { rows } = records.buildIndex(every.map((e) => e.record));
+  const openIds = new Set(rows.filter((r) => isOpen(r.state)).map((r) => r.record));
+  const tiers = [
+    ['all', all],
+    ['open', all.filter((e) => openIds.has(e.record.id))],
+    ['none', []],
+  ];
+  let pick = null;
+  for (const [tier, set] of tiers) {
+    const sentence = tierSentence(tier, name, all.length, set.length);
+    const text = [...prefix, ...set.map(recordText)].join('\n');
+    pick = { text, sentence, attached: set.map((e) => e.record.id), bytes: Buffer.byteLength(text), tier, key };
+    if (pick.bytes <= maxBytes) break;
+  }
+  return pick;
+}
+
+function turnContext(scope, { now = Date.now(), siblings = [], sentence }) {
+  const note = siblings.length ? [fanOutNote(scope, siblings)] : [];
+  return compose(now, [...note, sentence]);
+}
+
+module.exports = { build, seedRecords, turnContext, recordsKey, DEFAULT_MAX_BYTES, SEED_MAX_BYTES };
