@@ -8,22 +8,34 @@ const card = require('./operator-assistant-card.js');
 const context = require('./operator-assistant-context.js');
 const topics = require('./operator-assistant-topics.js');
 const router = require('./operator-assistant-router.js');
-const { createProc } = require('./operator-assistant-proc.js');
 const { createLedger, localDay } = require('./operator-assistant-ledger.js');
 const { createOplog } = require('./operator-assistant-oplog.js');
+const CATALOG = require('./resources/operator-assistant/tools.json');
 
 const MODEL = 'claude-sonnet-5-5';
 const EFFORT = 'medium';
-const BUDGET_FUSE_USD = 25;
 const CORE_FILE = path.join(__dirname, 'resources', 'operator-assistant', 'core.md');
-const SETTINGS = { statusLine: { type: 'command', command: 'true' } };
 const BYTES_PER_TOKEN = 3;
+const FRONT = router.FRONT;
+const ALL_TEAMS = '*';
+const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records'];
+const JOB_PROC = { operator: 'desk', challenge: 'desk', consult: 'worker', watch: 'worker' };
+const TAIL_MAX = 3;
+const TAIL_AGE_MS = 30 * 60 * 1000;
+const TAIL_ANSWER_BYTES = 600;
+const TAIL_BYTES = 3072;
+const TAIL_SCAN = 200;
+const TAIL_HEAD = '=== Earlier in this conversation, in other threads. Not your records. Use it only to resolve what the operator refers to.';
+const CHALLENGE = 'The operator asks to be argued with. Do not summarise and do not agree. From the records: name each ruling or decision this would reverse, with its id; each commitment it would break; each unknown it assumes settled. End with the one question he has not answered. If the records give no ground for objection, say so in one sentence.';
+const FRONT_CARD = { text: 'front has no card and no records: it answers what is not about one project.\n', sha: 'front' };
 
 const HELP = [
   'Type a question; it goes to the current topic.',
   '  @scope words        ask that scope and make it the current topic',
   '  @scope/topic words  ask only the records of one topic slug, as its own thread',
   '  @a @b words         ask each of up to three topics, one answer each; the current topic stays',
+  '  @front words        ask the front thread, which is about no one project',
+  '  /challenge words    have the current or addressed topic argue against you, from the seed alone',
   '  /topics             scopes and their topic slugs, with record counts',
   '  /cost               today\'s spend, the all-time total and any unsettled turns',
   '  /card               the current topic\'s card',
@@ -38,9 +50,6 @@ function paths(home) {
     log: path.join(home, 'log'),
     cost: path.join(home, 'cost'),
     topics: path.join(home, 'topics'),
-    clodentHome: path.join(home, 'clodent-home'),
-    work: path.join(home, 'work'),
-    settings: path.join(home, 'replay-settings.json'),
     state: path.join(home, 'state.json'),
   };
 }
@@ -57,30 +66,63 @@ function claimOf(text) {
   return { shown, claim: 'answered' };
 }
 
-function createChat({
-  home, recordsRoot, records, bin, childEnv, secret = null,
-  maxBytes = context.SEED_MAX_BYTES, now = () => new Date(), print = () => {}, spawn, procOptions = {},
+function cutBytes(text, cap) {
+  const buf = Buffer.from(text, 'utf8');
+  if (buf.length <= cap) return text;
+  let end = cap;
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end -= 1;
+  return buf.subarray(0, end).toString('utf8');
+}
+
+function renderEntry(e) {
+  const meta = () => ({ text: `${e.thread} · ${usd(e.usd)} · ${(e.ms / 1000).toFixed(1)}s · ${e.tier}`, dim: true });
+  if (e.kind === 'command' || e.kind === 'refused' || e.kind === 'note') return e.text ? [{ text: e.text }] : [];
+  if (e.kind === 'answer' || e.kind === 'decline') {
+    const head = e.fanned ? [{ text: `── ${e.thread} ──` }] : [];
+    const text = e.kind === 'decline' ? `${e.text}\n(${e.thread} says this is not its topic${e.needs ? `; try @${e.needs}` : ''})` : e.text;
+    return [...head, { text }, meta()];
+  }
+  if (e.kind === 'error') {
+    const line = { text: `${e.thread}: error: ${e.text}${e.budgetStop ? ' (the process budget is spent; it restarts with the next turn)' : ''}` };
+    return typeof e.usd === 'number' ? [line, meta()] : [line];
+  }
+  if (e.kind === 'aborted') return [{ text: `${e.thread}: aborted` }];
+  return [];
+}
+
+function createConversation({
+  home, recordsRoot, records, supervisor, secret = null, catalog = CATALOG,
+  maxBytes = context.SEED_MAX_BYTES, now = () => new Date(), onEntry = () => {}, feed = null, estimate = null, surface = 'terminal',
 }) {
   const p = paths(home);
-  for (const d of [home, p.clodentHome, p.work]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(p.settings, `${JSON.stringify(SETTINGS)}\n`, { mode: 0o600 });
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   const ledger = createLedger({ dir: p.cost });
   const oplog = createOplog({ dir: p.log });
-  const env = { ...childEnv, CLODENT_HOME: p.clodentHome };
   const redact = (s) => (secret ? String(s).split(secret).join('[key]') : String(s));
-  const out = (text, opts) => print(redact(text), opts || {});
-  const log = (entry) => oplog.append(JSON.parse(redact(JSON.stringify(entry))), now());
+  const emit = (entry) => {
+    const line = oplog.append(JSON.parse(redact(JSON.stringify(entry))), now());
+    onEntry(line);
+    return line;
+  };
+  const verbs = catalog.map((r) => r.name);
 
   let current = null;
   try { current = JSON.parse(fs.readFileSync(p.state, 'utf8')).current || null; } catch { }
-  let proc = null;
-  let procDay = null;
   let seq = 0;
+  let generation = 0;
+  const jobs = new Map();
+  const tokens = new Map();
 
   function saveState() {
     const tmp = `${p.state}.tmp`;
     fs.writeFileSync(tmp, `${JSON.stringify({ v: 1, current })}\n`, { mode: 0o600 });
     fs.renameSync(tmp, p.state);
+  }
+
+  function commitCurrent(next) {
+    if (!next || next === current) return;
+    current = next;
+    saveState();
   }
 
   function scopes() {
@@ -117,23 +159,41 @@ function createChat({
     return list.length ? `Scopes with records: ${list.map((x) => `${x.scope} (${x.count})`).join(', ')}.` : `No scope has records under ${recordsRoot}.`;
   }
 
-  async function ensureProc(today) {
-    if (proc && (procDay !== today || proc.state === 'down')) {
-      await proc.stop();
-      proc = null;
-    }
-    if (proc) return proc;
-    const next = createProc({ bin, env, workDir: p.work, coreFile: CORE_FILE, settingsFile: p.settings, model: MODEL, effort: EFFORT, budgetUsd: BUDGET_FUSE_USD, spawn, ...procOptions });
-    await next.start();
-    proc = next;
-    procDay = today;
-    return proc;
+  function procToken(name) {
+    if (!tokens.has(name)) tokens.set(name, { name, generation: 0 });
+    return tokens.get(name);
   }
 
-  async function turn(thread, text, siblings, fanned) {
-    const at = now();
-    const [scope, slug] = thread.split('/');
+  function newJob(kind, thread) {
+    if (!JOB_PROC[kind]) throw new Error(`unknown job kind: ${kind}`);
+    const team = thread === FRONT ? ALL_TEAMS : thread.split('/')[0];
+    const allowed = kind === 'operator' ? verbs : verbs.filter((v) => READ_VERBS.includes(v));
+    return {
+      kind,
+      role: kind === 'operator' ? (thread === FRONT ? 'front' : 'project') : kind,
+      team,
+      thread: kind === 'operator' || kind === 'challenge' ? thread : null,
+      seedOf: thread,
+      proc: JOB_PROC[kind],
+      mandate: Object.freeze({ node: '', team, verbs: Object.freeze([...allowed]) }),
+      generation: null,
+      state: 'new',
+      calls: [],
+    };
+  }
+
+  function jobOf(proc) {
+    const name = proc && typeof proc === 'object' ? proc.name : proc;
+    return jobs.get(name) || null;
+  }
+
+  function threadState(thread, at) {
     const topic = topics.load(thread, { dir: p.topics });
+    if (thread === FRONT) {
+      const prepared = topics.prepare(topic, { now: at, card: FRONT_CARD, reseed: true });
+      return { topic, prepared, seedCard: FRONT_CARD, base: { delivered: {}, files: {}, tier: 'none', cardSha: FRONT_CARD.sha }, delta: null, topicMeta: undefined, tier: 'none' };
+    }
+    const [scope, slug] = thread.split('/');
     const files = context.recordFiles(recordsRoot, scope);
     const built = card.build(scope, { records, root: recordsRoot, now: at, topic: slug || null });
     const seed = context.seedRecords(scope, { records, root: recordsRoot, topic: slug || null, maxBytes });
@@ -148,116 +208,203 @@ function createChat({
       : null;
     const delivered = { ...base.delivered };
     for (const n of changed) delivered[n] = files[n];
-    const topicMeta = { files: base.files, delivered, tier: base.tier };
-    const tier = base.tier;
+    return { topic, prepared, seedCard, base, delta, topicMeta: { files: base.files, delivered, tier: base.tier }, tier: base.tier };
+  }
+
+  function tailFor(thread, at, replyTo) {
+    const entries = oplog.log({ limit: TAIL_SCAN });
+    const ops = new Map(entries.filter((e) => e.kind === 'operator').map((e) => [e.id, e]));
+    const picked = [];
+    for (let i = entries.length - 1; i >= 0 && picked.length < TAIL_MAX; i--) {
+      const e = entries[i];
+      if (e.kind !== 'answer' || !e.thread || e.thread === thread || (replyTo && e.replyTo === replyTo)) continue;
+      if (at.getTime() - Date.parse(e.at) > TAIL_AGE_MS) break;
+      const op = ops.get(e.replyTo);
+      if (op) picked.unshift({ op, answer: e });
+    }
+    const blocks = picked.map(({ op, answer }) => ({
+      id: answer.id,
+      text: `[operator, to ${answer.thread}, ${op.at.slice(11, 16)}Z] ${op.text}\n[${answer.thread} answered] ${cutBytes(answer.text, TAIL_ANSWER_BYTES)}\n`,
+    }));
+    while (blocks.length && Buffer.byteLength(blocks.map((b) => b.text).join('')) > TAIL_BYTES) blocks.shift();
+    if (!blocks.length) return { ids: [], text: null };
+    return { ids: blocks.map((b) => b.id), text: `${TAIL_HEAD}\n${blocks.map((b) => b.text).join('')}` };
+  }
+
+  function contextFor(job, at, { siblings = [], delta = null, parts = [] }) {
+    const role = `Role this turn: ${job.role}, for ${job.team === ALL_TEAMS ? 'all teams' : job.team}.\n`;
+    const base = context.turnContext(job.seedOf, { now: at, siblings, records: delta && delta.text });
+    const extra = parts.filter(Boolean);
+    if (!extra.length) return `${role}${base}`;
+    return `${role}${base.endsWith('\n\n') ? base : `${base}\n`}${extra.join('\n')}`;
+  }
+
+  async function runJob(job, text, contextParts = [], { siblings = [], replyTo = null } = {}) {
+    const at = now();
+    generation += 1;
+    job.generation = generation;
+    job.state = 'running';
+    jobs.set(job.proc, job);
+    procToken(job.proc).generation = generation;
+    const finish = (state) => {
+      job.state = state;
+      return [...job.calls];
+    };
+    const st = threadState(job.seedOf, at);
+    const messages = job.kind === 'operator' ? st.prepared.messages : topics.seed(job.seedOf, st.seedCard.text);
+    const delta = job.kind === 'operator' ? st.delta : null;
+    const ctx = contextFor(job, at, { siblings, delta, parts: contextParts });
     const kept = `[operator] ${text}`;
-    const ctx = context.turnContext(thread, { now: at, siblings, records: delta && delta.text });
     const id = `t-${at.toISOString()}-${crypto.randomBytes(3).toString('hex')}-${seq++}`;
     const day = localDay(at);
-    ledger.dispatch({ id, now: at, topic: thread });
+    const topicName = job.thread || job.seedOf;
+    const handle = supervisor && supervisor.procs && supervisor.procs[job.proc];
+    const outcome = { thread: topicName, tier: st.tier, rebuilt: job.kind === 'operator' && st.prepared.rebuilt ? st.prepared.rebuilt.reason : null, delivered: delta ? delta.ids : [], context: ctx };
+    ledger.dispatch({ id, now: at, topic: topicName });
     let result;
     let sent = false;
     try {
-      const pr = await ensureProc(day);
-      await pr.setMessages(prepared.messages);
+      if (!handle) throw Object.assign(new Error(`no ${job.proc} process`), { code: 'spawn' });
+      await handle.setMessages(messages);
       sent = true;
-      result = await pr.turn(kept, ctx);
+      result = await handle.turn(kept, ctx);
     } catch (err) {
       const msg = redact(err && err.message ? err.message : err);
-      if (!sent) ledger.settle({ id, now: now(), day, topic: thread, model: MODEL, result: null, error: msg.slice(0, 300) });
-      log({ kind: 'error', topic: thread, text: msg });
-      out(`${thread}: error: ${msg}`);
-      if (proc && proc.state === 'down') proc = null;
-      return;
+      const aborted = err && err.code === 'aborted';
+      if (!sent) ledger.settle({ id, now: now(), day, topic: topicName, model: MODEL, result: null, error: msg.slice(0, 300) });
+      const tools = finish(aborted ? 'aborted' : 'ended');
+      return { ...outcome, outcome: aborted ? 'aborted' : 'error', text: msg, usd: null, ms: null, tools };
     }
-    ledger.settle({ id, now: now(), day, topic: thread, model: MODEL, result, error: result.isError ? redact(result.text).slice(0, 300) : null });
-    const secs = (result.ms / 1000).toFixed(1);
-    const meta = `${thread} · ${usd(result.costUsd)} · ${secs}s · ${tier}`;
-    if (result.isError) {
-      log({ kind: 'error', topic: thread, text: result.text, usd: result.costUsd, ms: result.ms });
-      out(`${thread}: error: ${result.text}${result.budgetStop ? ' (the process budget is spent; it restarts with the next turn)' : ''}`);
-      out(meta, { dim: true });
-      if (result.budgetStop) { await proc.stop(); proc = null; }
-      return;
-    }
+    const tools = finish('ended');
+    ledger.settle({
+      id, now: now(), day, topic: topicName, model: MODEL, result, error: result.isError ? redact(result.text).slice(0, 300) : null,
+      tag: { role: job.role, kind: job.kind, tools, requests: result.numRequests },
+    });
+    const done = { ...outcome, usd: result.costUsd, ms: result.ms, tools };
+    if (result.isError) return { ...done, outcome: 'error', text: result.text, budgetStop: !!result.budgetStop };
     const parsed = claimOf(result.text);
-    if (parsed.claim !== 'not-mine') {
-      topics.commit(topic, { prepared, kept, reply: result.text, usage: result.usage, now: now(), cardSha: base.cardSha, dir: p.topics, meta: topicMeta });
+    if (parsed.claim !== 'not-mine' && (job.kind === 'operator' || job.kind === 'challenge')) {
+      const target = job.kind === 'operator' ? st : threadState(job.thread, now());
+      topics.commit(target.topic, { prepared: target.prepared, kept, reply: result.text, usage: result.usage, now: now(), cardSha: target.base.cardSha, dir: p.topics, meta: target.topicMeta });
     }
-    log({ kind: parsed.claim === 'not-mine' ? 'decline' : 'answer', topic: thread, text: parsed.shown, claim: parsed.claim, needs: parsed.needs, usd: result.costUsd, ms: result.ms, tier, rebuilt: prepared.rebuilt && prepared.rebuilt.reason, delivered: delta ? delta.ids : [] });
-    if (fanned) out(`── ${thread} ──`);
-    out(parsed.claim === 'not-mine' ? `${parsed.shown}\n(${thread} says this is not its topic${parsed.needs ? `; try @${parsed.needs}` : ''})` : parsed.shown);
-    out(meta, { dim: true });
+    return { ...done, outcome: parsed.claim === 'not-mine' ? 'decline' : 'answer', text: parsed.shown, raw: result.text, claim: parsed.claim, needs: parsed.needs };
+  }
+
+  async function turn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [] }) {
+    const job = newJob(kind, thread);
+    const at = now();
+    const tail = tailFor(thread, at, replyTo);
+    const fed = feed ? feed(thread, at) : null;
+    const est = estimate ? estimate(thread, at) : null;
+    const extra = [fed, tail.text, ...parts];
+    const r = await runJob(job, text, extra, { siblings, replyTo });
+    const common = { thread, replyTo, job: kind, role: job.role, ...(fanned ? { fanned: true } : {}) };
+    const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
+    if (r.outcome === 'aborted') emit({ kind: 'aborted', ...common, text: r.text, tools: r.tools });
+    else if (r.outcome === 'error') {
+      emit({ kind: 'error', ...common, text: r.text, ...(r.usd === null ? {} : spend), ...(r.budgetStop ? { budgetStop: true } : {}), tools: r.tools });
+    } else {
+      emit({
+        kind: r.outcome, ...common, text: r.text, claim: r.claim, ...(r.outcome === 'decline' ? { needs: r.needs } : {}),
+        ...spend, rebuilt: r.rebuilt, delivered: r.delivered, tail: tail.ids, tools: r.tools, ...(est ? { estimate: est } : {}),
+      });
+    }
+    return r.outcome;
   }
 
   function command(name) {
-    if (name === 'help') return out(HELP);
+    if (name === 'help') return HELP;
     if (name === 'topics') {
       const list = scopes();
-      if (!list.length) return out(knownLine());
+      if (!list.length) return knownLine();
       const lines = [];
       for (const { scope, count } of list) {
         lines.push(`${scope === current ? '*' : ' '} ${scope} (${count})`);
         for (const [t, n] of slugsOf(scope)) lines.push(`${`${scope}/${t}` === current ? '*' : ' '}   ${t} (${n})`);
       }
       lines.push(current ? `Current topic: ${current}.` : 'No current topic.');
-      return out(lines.join('\n'));
+      return lines.join('\n');
     }
     if (name === 'cost') {
-      const at = now();
-      const d = ledger.day(localDay(at));
+      const d = ledger.day(localDay(now()));
       const all = ledger.total();
       const unsettled = (n) => (n ? `, ${n} unsettled` : '');
-      return out(`Today ${usd(d.usd)} (${d.turns} turn${d.turns === 1 ? '' : 's'}${unsettled(d.unsettled)}). All time ${usd(all.usd)}${all.unsettled ? ` (${all.unsettled} unsettled)` : ''}. Spend is tracked, not limited.`);
+      return `Today ${usd(d.usd)} (${d.turns} turn${d.turns === 1 ? '' : 's'}${unsettled(d.unsettled)}). All time ${usd(all.usd)}${all.unsettled ? ` (${all.unsettled} unsettled)` : ''}. Spend is tracked, not limited.`;
     }
     if (name === 'card') {
-      if (!current) return out(`No current topic. ${knownLine()}`);
+      if (!current) return `No current topic. ${knownLine()}`;
+      if (current === FRONT) return 'front has no card.';
       const [scope, slug] = current.split('/');
-      return out(card.build(scope, { records, root: recordsRoot, now: now(), topic: slug || null }).text.trimEnd());
+      return card.build(scope, { records, root: recordsRoot, now: now(), topic: slug || null }).text.trimEnd();
     }
-    return out(`Unknown command /${name}. /help lists them.`);
+    return `Unknown command /${name}. /help lists them.`;
+  }
+
+  function refusal(r) {
+    if (r.refuse === 'no-thread') return `No current topic. ${knownLine()} Start with @<scope>.`;
+    if (r.refuse === 'unknown-thread') return `Unknown topic @${r.detail}. ${knownLine()} Nothing was sent.`;
+    if (r.refuse === 'too-many') return `Too many topics: ${r.detail}. Nothing was sent.`;
+    return null;
   }
 
   async function handle(line) {
     const text = line.trim();
     if (!text) return {};
-    const cmd = /^\/([a-z]+)$/.exec(text);
+    const challenge = /^\/challenge(?:\s+([\s\S]*))?$/.exec(text);
+    const cmd = challenge ? null : /^\/([a-z]+)$/.exec(text);
     if (cmd) {
-      log({ kind: 'command', name: cmd[1] });
-      if (cmd[1] === 'quit') return { quit: true };
-      command(cmd[1]);
+      if (cmd[1] === 'quit') {
+        emit({ kind: 'command', name: 'quit' });
+        return { quit: true };
+      }
+      emit({ kind: 'command', name: cmd[1], text: command(cmd[1]) });
       return {};
     }
-    const r = router.route(text, { current, resolve });
-    log(r.refuse ? { kind: 'operator', text: line, refused: r.refuse } : { kind: 'operator', text: line, target: r.targets, signal: r.signal });
-    if (r.refuse === 'no-topic') { out(`No current topic. ${knownLine()} Start with @<scope>.`); return {}; }
-    if (r.refuse === 'unknown-topic') { out(`Unknown topic @${r.detail}. ${knownLine()} Nothing was sent.`); return {}; }
-    if (r.refuse === 'too-many') { out(`Too many topics: ${r.detail}. Nothing was sent.`); return {}; }
-    if (r.refuse) return {};
-    const switchTo = () => {
-      if (r.current === current) return;
-      current = r.current;
-      saveState();
-    };
+    const r = router.route(challenge ? (challenge[1] || '') : text, { current, resolve });
+    const op = emit(r.refuse ? { kind: 'operator', surface, text } : { kind: 'operator', surface, text, target: r.targets, signal: r.signal });
+    const refuse = (code, said) => { emit({ kind: 'refused', replyTo: op.id, code, text: said }); return {}; };
+    if (r.refuse) {
+      const said = refusal(r);
+      return said ? refuse(r.refuse, said) : {};
+    }
     if (!r.targets.length) {
-      switchTo();
-      out(`Current topic: ${current}.`);
+      if (challenge) return refuse('no-thread', '/challenge needs words. Nothing was sent.');
+      commitCurrent(r.candidate);
+      emit({ kind: 'note', replyTo: op.id, text: `Current topic: ${current}.`, current });
+      return {};
+    }
+    if (challenge) {
+      if (r.targets.length > 1) return refuse('too-many', 'A challenge goes to one topic. Nothing was sent.');
+      if (r.targets[0] === FRONT) return refuse('no-thread', '/challenge needs a project topic; front has no records. Nothing was sent.');
+      const outcome = await turn('challenge', r.targets[0], text, { replyTo: op.id, parts: [`${CHALLENGE}\n`] });
+      if (outcome === 'answer') commitCurrent(r.candidate);
       return {};
     }
     const fanned = r.targets.length > 1;
+    let outcome = null;
     for (const thread of r.targets) {
-      await turn(thread, text, r.targets.filter((t) => t !== thread), fanned);
+      outcome = await turn('operator', thread, text, { siblings: r.targets.filter((t) => t !== thread), fanned, replyTo: op.id });
     }
-    switchTo();
+    if (!fanned && outcome === 'answer') commitCurrent(r.candidate);
     return {};
   }
 
-  async function close() {
-    if (proc) await proc.stop();
-    proc = null;
+  async function abort() {
+    for (const [name, job] of jobs) {
+      if (job.state !== 'running') continue;
+      const h = supervisor && supervisor.procs && supervisor.procs[name];
+      if (h) await h.abort();
+    }
   }
 
-  return { handle, close, get current() { return current; } };
+  async function close() {
+    await abort();
+  }
+
+  return {
+    handle, close, abort, runJob, newJob, jobOf, proc: procToken, log: (o) => oplog.log(o), patch: (id, fields) => oplog.patch(id, fields, now()),
+    get current() { return current; },
+  };
 }
 
-module.exports = { createChat, claimOf, paths, HELP, MODEL, EFFORT, BUDGET_FUSE_USD, CORE_FILE };
+module.exports = { createConversation, renderEntry, claimOf, paths, HELP, MODEL, EFFORT, CORE_FILE, CHALLENGE, TAIL_HEAD, READ_VERBS, FRONT };
