@@ -176,7 +176,7 @@ function actRow(e, ctx) {
   if (Array.isArray(ev.reads) && ev.reads.length) evParts.push(`read ${ev.reads.join(', ')}`);
   if (ev.newestRecordAt) evParts.push(`newest record ${ageText(ev.newestRecordAt, e.at)} old`);
   if (evParts.length) lines.push(line('evidence', `evidence: ${evParts.join(' · ')}`));
-  const why = [e.reason, e.disposition].filter(Boolean).join(' · ');
+  const why = [e.reason, e.disposition, job && job.decision].filter(Boolean).join(' · ');
   if (why) lines.push(line('reason', why));
   lines.push(line('outcome', outcomeText(e)));
   const cost = jobCost(job);
@@ -371,6 +371,8 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   let more = false;
   let activity = [];
   let activityMore = false;
+  let cardActivity = [];
+  let sending = false;
   let team = '';
   let digest = null;
   let unseen = 0;
@@ -435,9 +437,14 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
 
   function send() {
     const text = input.value.trim();
-    if (!text) return Promise.resolve(null);
+    if (!text || sending) return Promise.resolve(null);
+    sending = true;
     return call('opAssistantSend', { text }).then((r) => {
-      if (r && r.ok) { input.value = ''; refusal.textContent = ''; } else refusal.textContent = refusalText(r);
+      sending = false;
+      if (r && r.ok) {
+        if (input.value.trim() === text) input.value = '';
+        refusal.textContent = '';
+      } else refusal.textContent = refusalText(r);
       return r;
     });
   }
@@ -528,7 +535,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   }
 
   function paintCard() {
-    const c = digestCard(digest, activity, { timeOf });
+    const c = digestCard(digest, cardActivity, { timeOf });
     card.hidden = c.hidden;
     if (c.hidden) { card.replaceChildren(); return; }
     card.replaceChildren(
@@ -575,8 +582,15 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
       activity = page ? [...activity, ...entriesOf(r)] : entriesOf(r);
       activityMore = !!(r && r.more);
       paintActivity();
+      if (team && !page) return loadCardActivity();
+      if (!page) cardActivity = activity;
       paintCard();
+      return null;
     });
+  }
+
+  function loadCardActivity() {
+    return call('opAssistantActivity', { limit: LOG_PAGE }).then((r) => { cardActivity = entriesOf(r); paintCard(); });
   }
 
   function loadDigest() {
@@ -591,6 +605,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
       if (e.patch) {
         applyPatch(entries, e);
         if (applyPatch(activity, e)) activityTouched = true;
+        if (applyPatch(cardActivity, e)) activityTouched = true;
         continue;
       }
       if (e.id && entries.some((x) => x && x.id === e.id)) continue;
@@ -600,8 +615,10 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     }
     if (up) {
       paintLog();
-      if (activityTouched && view === 'activity') loadActivity(false);
-      if (activityTouched) loadDigest();
+      if (activityTouched) {
+        loadActivity(false);
+        loadDigest();
+      }
     }
     paintEntry();
     if (payload && payload.state) refreshState();
@@ -622,9 +639,9 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
       loaded = true;
       setView('log');
       loadLog();
-      loadActivity(false);
-      loadDigest();
-    }
+    } else paintLog();
+    loadActivity(false);
+    loadDigest();
     refreshState();
     if (typeof input.focus === 'function') input.focus();
     onShow();
@@ -641,6 +658,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   if (term && typeof globalThis.ResizeObserver === 'function') new globalThis.ResizeObserver(syncWidth).observe(term);
   if (typeof api.onOpAssistantChanged === 'function') api.onOpAssistantChanged(onChanged);
   entryEl.hidden = false;
+  paintEntry();
   refreshState();
 
   return { show, hide, isUp: () => up, onChanged, send, setActing };

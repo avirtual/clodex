@@ -182,7 +182,7 @@ test('an act row shows cause, evidence, reason, outcome and the job cost', () =>
       { cls: 'twin', text: "clodexctl dm clodex 'Yes, 160 KB is final.'" },
       { cls: 'cause', text: 'cause: f-20261214-0031' },
       { cls: 'evidence', text: 'evidence: records clodex-20261213-a1b2 · read ticket t2687 02:15Z · newest record 3 h old' },
-      { cls: 'reason', text: 'answer_from_record · reports' },
+      { cls: 'reason', text: 'answer_from_record · reports · answered 1, left 1' },
       { cls: 'outcome', text: 'delivered (injected, reply pending)' },
       { cls: 'cost', text: '0.0112 USD · 18.4 s · rev a1b2c3d4' },
     ],
@@ -288,12 +288,52 @@ test('show hides the terminals by class; hide removes it; arrivals while hidden 
   await flush();
 });
 
+test('a second show paints what arrived while hidden and reloads the digest', async () => {
+  const doc = fakeDoc();
+  const { api, calls } = fakeApi();
+  const c = mountAssistantConsole({ api, doc, timeOf });
+  c.show();
+  await flush();
+  c.hide();
+  api.changed({ entries: [{ id: 'h2', kind: 'held', team: 'avh', question: 'q2' }] });
+  c.show();
+  await flush();
+  const list = findAll(doc.byId['assistant-console'], (n) => n.className === 'assistant-log')[0];
+  assert.ok(findAll(list, (n) => n.className === 'assistant-row-text' && n.textContent === 'q2').length, 'the held row is painted');
+  assert.strictEqual(calls.filter((x) => x[0] === 'digest').length, 2);
+});
+
+test('a second Enter while a send is in flight sends nothing; text typed meanwhile survives', async () => {
+  const doc = fakeDoc();
+  let resolve;
+  const { api, calls } = fakeApi({ opAssistantSend: () => new Promise((r) => { resolve = r; }) });
+  mountAssistantConsole({ api, doc, timeOf });
+  const input = findAll(doc.byId['assistant-console'], (n) => n.tagName === 'textarea')[0];
+  input.value = 'one';
+  input.fire('keydown', { key: 'Enter' });
+  input.fire('keydown', { key: 'Enter' });
+  await flush();
+  input.value = 'two';
+  resolve({ ok: true, id: 'e-1' });
+  await flush();
+  assert.strictEqual(calls.filter((x) => x[0] === 'opAssistantSend').length, 1);
+  assert.strictEqual(input.value, 'two');
+});
+
 test('the terminal container is hidden by visibility, never display:none', () => {
   const css = fs.readFileSync(path.join(REPO, 'renderer/styles.css'), 'utf8');
-  const m = /#work-row\.assistant-up #terminal-container\s*\{([^}]*)\}/.exec(css);
-  assert.ok(m, 'ENTER: the rule exists');
-  assert.match(m[1], /visibility:\s*hidden/);
-  assert.doesNotMatch(m[1], /display/);
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .map(([, sel, body]) => ({ sels: sel.split(',').map((s) => s.trim()), body }));
+  for (const sel of ['#work-row.assistant-up #terminal-container', '#work-row.assistant-up #terminal-container .terminal-wrapper.visible']) {
+    const hits = rules.filter((r) => r.sels.includes(sel));
+    assert.ok(hits.length, `ENTER: a rule for ${sel}`);
+    for (const r of hits) {
+      assert.match(r.body, /visibility:\s*hidden/);
+      assert.doesNotMatch(r.body, /display/);
+    }
+  }
+  const visibleRule = rules.find((r) => r.sels.includes('.terminal-wrapper.visible'));
+  assert.ok(visibleRule && /visibility:\s*visible/.test(visibleRule.body), 'ENTER: the wrapper rule the override must beat');
   const html = fs.readFileSync(path.join(REPO, 'renderer/index.html'), 'utf8');
   assert.ok(html.indexOf('id="assistant-entry"') < html.indexOf('id="session-list"'));
   assert.match(html, /<div id="terminal-container"><\/div>\s*<div id="assistant-console"><\/div>/);

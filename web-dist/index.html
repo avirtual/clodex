@@ -1510,7 +1510,8 @@ body {
   flex: 1;
   min-width: 0;
 }
-#work-row.assistant-up #terminal-container {
+#work-row.assistant-up #terminal-container,
+#work-row.assistant-up #terminal-container .terminal-wrapper.visible {
   visibility: hidden;
 }
 #main:has(#work-row.assistant-up) #empty-state {
@@ -46786,7 +46787,7 @@ void main() {
         if (Array.isArray(ev.reads) && ev.reads.length) evParts.push(`read ${ev.reads.join(", ")}`);
         if (ev.newestRecordAt) evParts.push(`newest record ${ageText(ev.newestRecordAt, e.at)} old`);
         if (evParts.length) lines.push(line("evidence", `evidence: ${evParts.join(" \xB7 ")}`));
-        const why = [e.reason, e.disposition].filter(Boolean).join(" \xB7 ");
+        const why = [e.reason, e.disposition, job && job.decision].filter(Boolean).join(" \xB7 ");
         if (why) lines.push(line("reason", why));
         lines.push(line("outcome", outcomeText(e)));
         const cost = jobCost(job);
@@ -46962,6 +46963,8 @@ void main() {
         let more = false;
         let activity = [];
         let activityMore = false;
+        let cardActivity = [];
+        let sending = false;
         let team = "";
         let digest = null;
         let unseen = 0;
@@ -47024,10 +47027,12 @@ void main() {
         root.replaceChildren(head, needs, card, logView, actView, composer, cost);
         function send() {
           const text = input.value.trim();
-          if (!text) return Promise.resolve(null);
+          if (!text || sending) return Promise.resolve(null);
+          sending = true;
           return call("opAssistantSend", { text }).then((r) => {
+            sending = false;
             if (r && r.ok) {
-              input.value = "";
+              if (input.value.trim() === text) input.value = "";
               refusal.textContent = "";
             } else refusal.textContent = refusalText(r);
             return r;
@@ -47111,7 +47116,7 @@ void main() {
           actList.replaceChildren(...rowsOf(activity, { timeOf }).map(renderRow));
         }
         function paintCard() {
-          const c = digestCard(digest, activity, { timeOf });
+          const c = digestCard(digest, cardActivity, { timeOf });
           card.hidden = c.hidden;
           if (c.hidden) {
             card.replaceChildren();
@@ -47163,6 +47168,15 @@ void main() {
             activity = page ? [...activity, ...entriesOf(r)] : entriesOf(r);
             activityMore = !!(r && r.more);
             paintActivity();
+            if (team && !page) return loadCardActivity();
+            if (!page) cardActivity = activity;
+            paintCard();
+            return null;
+          });
+        }
+        function loadCardActivity() {
+          return call("opAssistantActivity", { limit: LOG_PAGE }).then((r) => {
+            cardActivity = entriesOf(r);
             paintCard();
           });
         }
@@ -47180,6 +47194,7 @@ void main() {
             if (e.patch) {
               applyPatch(entries, e);
               if (applyPatch(activity, e)) activityTouched = true;
+              if (applyPatch(cardActivity, e)) activityTouched = true;
               continue;
             }
             if (e.id && entries.some((x) => x && x.id === e.id)) continue;
@@ -47189,8 +47204,10 @@ void main() {
           }
           if (up) {
             paintLog();
-            if (activityTouched && view === "activity") loadActivity(false);
-            if (activityTouched) loadDigest();
+            if (activityTouched) {
+              loadActivity(false);
+              loadDigest();
+            }
           }
           paintEntry();
           if (payload && payload.state) refreshState();
@@ -47209,9 +47226,9 @@ void main() {
             loaded = true;
             setView("log");
             loadLog();
-            loadActivity(false);
-            loadDigest();
-          }
+          } else paintLog();
+          loadActivity(false);
+          loadDigest();
           refreshState();
           if (typeof input.focus === "function") input.focus();
           onShow();
@@ -47226,6 +47243,7 @@ void main() {
         if (term && typeof globalThis.ResizeObserver === "function") new globalThis.ResizeObserver(syncWidth).observe(term);
         if (typeof api.onOpAssistantChanged === "function") api.onOpAssistantChanged(onChanged);
         entryEl.hidden = false;
+        paintEntry();
         refreshState();
         return { show, hide, isUp: () => up, onChanged, send, setActing };
       }
@@ -61506,7 +61524,7 @@ Click for live activity`;
           return;
         }
         if (e.key === "f" && !e.shiftKey) {
-          if (activeSession) {
+          if (activeSession && !(assistantConsole && assistantConsole.isUp())) {
             e.preventDefault();
             e.stopPropagation();
             openSearch();

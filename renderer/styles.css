@@ -1251,7 +1251,8 @@ html, body {
   min-width: 0;
 }
 
-#work-row.assistant-up #terminal-container { visibility: hidden; }
+#work-row.assistant-up #terminal-container,
+#work-row.assistant-up #terminal-container .terminal-wrapper.visible { visibility: hidden; }
 #main:has(#work-row.assistant-up) #empty-state { visibility: hidden; }
 
 #assistant-console {

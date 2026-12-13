@@ -6162,7 +6162,7 @@ document.addEventListener('keydown', (e) => {
   }
 
   if (e.key === 'f' && !e.shiftKey) {
-    if (activeSession) {
+    if (activeSession && !(assistantConsole && assistantConsole.isUp())) {
       e.preventDefault();
       e.stopPropagation();
       openSearch();
