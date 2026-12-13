@@ -496,7 +496,8 @@ Assistant service). The seat sees `[agent:from user] <text>` with no tag, the
 same bytes as the head of a `replyToNote` delivery, and a stream item carries
 `origin: 'operator'` and the non-enumerable `ref`. It refuses with
 `{ ok: false, code }`: `unknown` (no such seat), `gone` (dead, clone,
-non-agent, streamless stream seat), `held` (a permission dialog is open),
+non-agent, streamless stream seat), `not-replyable` (an assistant-class seat),
+`held` (a permission dialog is open),
 `empty`, `delivery` (the call threw). Otherwise it returns
 `{ ok: true, io: 'pty'|'stream', ref, status: 'delivered'|'queued' }`, where
 `status` is the first `onWrite` disposition seen before it returns; later ones

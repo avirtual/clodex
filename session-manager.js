@@ -7926,6 +7926,7 @@ function createSessionManager(deps) {
       const s = this.sessions.get(name);
       if (!s) return { ok: false, code: 'unknown' };
       if (s._dead || !s.agentType || s.clone || (s.io === 'stream' && !s.stream)) return { ok: false, code: 'gone' };
+      if (s._assistant || this._assistantPolicy(name)) return { ok: false, code: 'not-replyable' };
       if (s.needsAttention && s.needsAttention.kind === 'permission') return { ok: false, code: 'held' };
       const body = String(text == null ? '' : text);
       if (!body.trim()) return { ok: false, code: 'empty' };

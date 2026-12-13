@@ -73,8 +73,11 @@ test('deliverAsOperator reports parked through onWrite for a terminal seat being
   assert.deepStrictEqual(injected, []);
 });
 
-test('deliverAsOperator refuses without delivering: unknown, gone, held and empty', () => {
+test('deliverAsOperator refuses without delivering: unknown, gone, not-replyable, held and empty', () => {
+  const assistantRecord = { getPersistence: () => ({ list: () => [], get: (n) => (n === 'alice' ? { class: 'assistant' } : null) }) };
   const rows = [
+    { seat: { name: 'alice', agentType: 'claude', _assistant: true }, text: 'x', code: 'not-replyable' },
+    { seat: { name: 'alice', agentType: 'claude' }, deps: assistantRecord, text: 'x', code: 'not-replyable' },
     { seat: null, text: 'x', code: 'unknown' },
     { seat: { name: 'alice', agentType: 'claude', _dead: true }, text: 'x', code: 'gone' },
     { seat: { name: 'alice', agentType: 'claude', clone: true }, text: 'x', code: 'gone' },
@@ -84,7 +87,7 @@ test('deliverAsOperator refuses without delivering: unknown, gone, held and empt
     { seat: { name: 'alice', agentType: 'claude' }, text: '  ', code: 'empty' },
   ];
   for (const row of rows) {
-    const { m } = rig();
+    const { m } = rig(row.deps);
     const calls = [];
     m._deliverMessage = (...a) => calls.push(a);
     if (row.seat) m.sessions.set('alice', row.seat);
