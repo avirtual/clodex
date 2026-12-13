@@ -31,7 +31,7 @@ function createService({
   broadcast = () => {}, log = null, now = () => new Date(),
   fs = nodeFs, path = nodePath, net = nodeNet, crypto = nodeCrypto,
   createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey,
-  catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app',
+  catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', maxBytes = null,
 }) {
   const p = paths(home);
   const configFile = path.join(home, CONFIG_FILE);
@@ -189,7 +189,7 @@ function createService({
         const parts = { acts, channel: null, tools: null, conv: null };
         parts.tools = createTools({ ports, jobOf: (proc) => { const j = parts.conv && parts.conv.jobOf(proc); return j ? viewOf(j) : null; }, acts, log, catalog });
         parts.conv = createConversation({
-          home, recordsRoot, records, supervisor, secret, catalog, now, surface,
+          home, recordsRoot, records, supervisor, secret, catalog, now, surface, ...(maxBytes ? { maxBytes } : {}),
           onEntry: (e) => { if (firstId === null) firstId = e.id; push(e); },
         });
         parts.channel = await createChannel({

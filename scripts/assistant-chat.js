@@ -11,8 +11,89 @@ const { parseArgs, readKey, childEnvFor, checkClodent } = require('../operator-a
 
 const EXIT_WAIT_MS = 10000;
 
-async function main(argv, { input = process.stdin, output = process.stdout, errput = process.stderr, env = process.env } = {}) {
+function splitTools(argv) {
+  const i = argv.indexOf('--tools');
+  if (i < 0) return { argv, team: null };
+  const team = argv[i + 1];
+  if (team === undefined || team.startsWith('--')) return { error: '--tools needs a team name' };
+  return { argv: [...argv.slice(0, i), ...argv.slice(i + 2)], team };
+}
+
+function toolLines(e) {
+  if (e.kind === 'act') return [{ text: `act ${e.verb || '?'} ${e.state}${e.gate ? ` (${e.gate})` : ''}${e.to ? ` to ${e.to.seat}` : ''}`, dim: true }];
+  return (Array.isArray(e.tools) ? e.tools : []).map((t) => ({ text: `tool ${t.tool} · ${t.bytes} B · ${t.ok ? 'ok' : 'refused'}`, dim: true }));
+}
+
+async function runTools({ team, o, env, input, output, print, fail, tty, version }) {
+  const fs = require('fs');
+  const os = require('os');
+  const { createService } = require('../operator-assistant-service.js');
+  const { createTeamManifest } = require('../team-manifest.js');
+  const { createTicketsStore } = require('../tickets-store.js');
+  const { createLocalPorts } = require('../operator-assistant-ports.js');
+  const base = env.CLODEX_HOME || path.join(os.homedir(), '.clodex');
+  let manifest;
+  try { manifest = createTeamManifest({ fs, clodexHome: base }).loadManifest(team); } catch (err) { return fail(`--tools ${team}: ${err.message}`); }
+  const ticketsStore = createTicketsStore({ fs, path, clodexHome: base, warn: () => {} });
+  const loadManifest = (name) => (name === team ? manifest : null);
+  const local = {
+    ...createLocalPorts({ ticketsStore, loadManifest, sessions: () => [], fs, path, recordsLib: records, recordsRoot: o.records }),
+    seats: async () => null, seatOutput: async () => null, seatFiles: async () => null, inbox: async () => null, seatTeam: () => null,
+  };
+  const live = new Set();
+  const exited = [];
+  const service = createService({
+    home: o.home, accountDir: o.accountDir, bin: o.clodent, recordsRoot: o.records, records, maxBytes: o.maxBytes,
+    ports: { local },
+    deliverAsOperator: (seat, text, { ref } = {}) => { print(`would deliver to ${seat} (ref ${ref}): ${text}`, { dim: true }); return { ok: true, status: 'delivered' }; },
+    resolveLead: async (t) => (t === team ? manifest.lead || null : null),
+    ticketOf: (q) => local.ticket(q),
+    hasTeam: (t) => t === team,
+    broadcast: (e) => { for (const l of [...renderEntry(e), ...toolLines(e)]) print(l.text, l); },
+    force: { enabled: true, acting: 'dry' },
+    surface: 'terminal',
+    supervisorOptions: {
+      env,
+      log: (e) => {
+        if (e.kind === 'spawn') live.add(e.pid);
+        if (e.kind === 'exit') { live.delete(e.pid); exited.splice(0).forEach((r) => r()); }
+      },
+    },
+  });
+  const st = service.state();
+  if (st.readOnly) {
+    service.dispose();
+    return fail(`another assistant holds ${path.join(o.home, 'service.lock')} (pid ${st.holder && st.holder.pid}); stop it first`);
+  }
+  print(`Assistant (clodent ${version}) with tools for team ${team}, acting dry. /help for commands.${st.current ? ` Current topic: ${st.current}.` : ''}`, { dim: true });
+  const rl = readline.createInterface({ input, output, terminal: tty, prompt: '> ' });
+  if (tty) rl.prompt();
+  try {
+    for await (const line of rl) {
+      if (line.trim() === '/quit') break;
+      if (line.trim()) {
+        const r = await service.send({ text: line });
+        if (!r.ok) print(`refused: ${r.code}${r.detail ? ` (${r.detail})` : ''}`);
+      }
+      if (tty) rl.prompt();
+    }
+  } finally {
+    rl.close();
+    await service.abort();
+    service.dispose();
+    const deadline = Date.now() + EXIT_WAIT_MS;
+    while (live.size && Date.now() < deadline) {
+      await new Promise((r) => { exited.push(r); const t = setTimeout(r, deadline - Date.now()); t.unref(); });
+    }
+  }
+  return 0;
+}
+
+async function main(rawArgv, { input = process.stdin, output = process.stdout, errput = process.stderr, env = process.env } = {}) {
   const fail = (line) => { errput.write(`assistant-chat: ${line}\n`); return 1; };
+  const split = splitTools(rawArgv);
+  if (split.error) return fail(split.error);
+  const argv = split.argv;
   const args = parseArgs(argv, env);
   if (args.error) return fail(args.error);
   const o = args.options;
@@ -24,6 +105,7 @@ async function main(argv, { input = process.stdin, output = process.stdout, errp
   if (v.error) return fail(v.error);
   const tty = !!output.isTTY;
   const print = (text, { dim } = {}) => output.write(dim && tty ? `\x1b[2m${text}\x1b[0m\n` : `${text}\n`);
+  if (split.team) return runTools({ team: split.team, o, env, input, output, print, fail, tty, version: v.version });
   const live = new Set();
   const exited = [];
   const supervisor = createSupervisor({
