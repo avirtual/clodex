@@ -1,0 +1,136 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
+const COLD_AFTER_MS = 3300000;
+const CUT_AT_TOKENS = 20000;
+const CARRY_PAIRS = 3;
+const CARRY_MAX_BYTES = 12288;
+const CARRY_NOTICE_RE = /^\[host notice\] \d+ earlier exchanges of this thread are not shown to you; the operator's log holds them\.\n\n/;
+const CARD_NOTICE_RE = /^\[host notice\] The \S+ card was rebuilt from the records; this card replaces the one at the start of this thread\.\n\n[\s\S]*?\[end of host notice\]\n\n/;
+
+function carryNoticeText(dropped) {
+  return `[host notice] ${dropped} earlier exchanges of this thread are not shown to you; the operator's log holds them.\n\n`;
+}
+
+function defaultDir(env = process.env) {
+  return path.join(env.CLODEX_HOME || path.join(os.homedir(), '.clodex'), 'assistant', 'topics');
+}
+
+function topicFile(scope, dir) {
+  if (!SCOPE_RE.test(scope)) throw new Error(`bad scope: ${scope}`);
+  return path.join(dir, `${scope}.json`);
+}
+
+function fresh(scope) {
+  return { v: 1, scope, lastTurnAt: null, lastPromptTokens: 0, cardSha: null, rebuilt: null, messages: [] };
+}
+
+function checkMessages(messages) {
+  messages.forEach((m, i) => {
+    const role = i % 2 === 0 ? 'user' : 'assistant';
+    if (!m || m.role !== role || typeof m.content !== 'string' || Object.keys(m).length !== 2) {
+      throw new Error(`message ${i} must be {role:'${role}', content:<string>}`);
+    }
+  });
+  if (messages.length % 2 !== 0) throw new Error('messages end with an assistant message');
+}
+
+function load(scope, { dir = defaultDir() } = {}) {
+  let raw;
+  try {
+    raw = fs.readFileSync(topicFile(scope, dir), 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return fresh(scope);
+    throw err;
+  }
+  return JSON.parse(raw);
+}
+
+function save(topic, { dir = defaultDir() } = {}) {
+  checkMessages(topic.messages);
+  const file = topicFile(topic.scope, dir);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = `${file}.tmp.${process.pid}`;
+  try {
+    fs.writeFileSync(tmp, `${JSON.stringify(topic)}\n`);
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
+  return file;
+}
+
+function seed(scope, cardText) {
+  return [
+    { role: 'user', content: `[host] Start of thread \`${scope}\`. The scope card follows. It is derived from records and is never authoritative.\n\n${cardText}` },
+    { role: 'assistant', content: `Card for ${scope} received. Ready for dispatches.` },
+  ];
+}
+
+function cardNotice(scope, cardText) {
+  return `[host notice] The ${scope} card was rebuilt from the records; this card replaces the one at the start of this thread.\n\n${cardText}[end of host notice]\n\n`;
+}
+
+function exchangesOf(messages) {
+  const out = [];
+  for (let i = 2; i + 1 < messages.length; i += 2) {
+    out.push([messages[i].content.replace(CARRY_NOTICE_RE, '').replace(CARD_NOTICE_RE, ''), messages[i + 1].content]);
+  }
+  return out;
+}
+
+function prepare(topic, { now = Date.now(), card, coldAfterMs = COLD_AFTER_MS, cutAtTokens = CUT_AT_TOKENS, carryPairs = CARRY_PAIRS, carryMaxBytes = CARRY_MAX_BYTES }) {
+  const at = new Date(now).getTime();
+  let reason = null;
+  if (!topic.messages.length) reason = 'first';
+  else if (topic.lastTurnAt == null || at - Date.parse(topic.lastTurnAt) >= coldAfterMs) reason = 'cold';
+  else if (topic.lastPromptTokens > cutAtTokens) reason = 'size';
+  if (!reason) {
+    const notice = card.sha !== topic.cardSha ? cardNotice(topic.scope, card.text) : null;
+    return { messages: topic.messages, notice, rebuilt: null };
+  }
+  const exchanges = exchangesOf(topic.messages);
+  let carried = carryPairs > 0 ? exchanges.slice(-carryPairs) : [];
+  const size = (xs) => xs.reduce((n, [u, a]) => n + Buffer.byteLength(u) + Buffer.byteLength(a), 0);
+  while (carried.length && size(carried) > carryMaxBytes) carried = carried.slice(1);
+  const hiddenBefore = topic.rebuilt && topic.messages.length ? topic.rebuilt.dropped : 0;
+  const dropped = hiddenBefore + exchanges.length - carried.length;
+  const messages = seed(topic.scope, card.text);
+  const carryNotice = dropped > 0 ? carryNoticeText(dropped) : '';
+  carried.forEach(([u, a], i) => {
+    messages.push({ role: 'user', content: (i === 0 ? carryNotice : '') + u }, { role: 'assistant', content: a });
+  });
+  const notice = !carried.length && carryNotice ? carryNotice : null;
+  return { messages, notice, rebuilt: { at: new Date(at).toISOString(), reason, dropped } };
+}
+
+function promptTokens(usage = {}) {
+  return (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
+}
+
+function commit(topic, { prepared, kept, reply, usage, now = Date.now(), cardSha, dir }) {
+  if (!prepared || !Array.isArray(prepared.messages)) throw new Error('commit needs the result of prepare');
+  const rebuilt = prepared.rebuilt;
+  const base = rebuilt ? prepared.messages : topic.messages;
+  const next = {
+    v: 1,
+    scope: topic.scope,
+    lastTurnAt: new Date(now).toISOString(),
+    lastPromptTokens: promptTokens(usage),
+    cardSha,
+    rebuilt: rebuilt || topic.rebuilt,
+    messages: [...base, { role: 'user', content: kept }, { role: 'assistant', content: reply }],
+  };
+  save(next, { dir });
+  return next;
+}
+
+module.exports = {
+  load, save, seed, prepare, commit, fresh, defaultDir, promptTokens,
+  COLD_AFTER_MS, CUT_AT_TOKENS, CARRY_PAIRS, CARRY_MAX_BYTES,
+};

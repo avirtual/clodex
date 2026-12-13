@@ -1,0 +1,110 @@
+'use strict';
+
+const crypto = require('crypto');
+
+const CLOSED_STATES = new Set(['superseded', 'answered', 'fulfilled', 'dropped', 'withdrawn']);
+
+const isOpen = (state) => !CLOSED_STATES.has(state);
+
+function utcMinute(now) {
+  return new Date(now).toISOString().slice(0, 16) + 'Z';
+}
+
+function wrap(scope, body) {
+  return `=== cards/${scope}.md\n${body.trimEnd()}\n`;
+}
+
+function noCardText(scope) {
+  return wrap(scope, `# ${scope}: no card yet\n\nNo records have been written in this scope yet. Anything asked here is not recorded.`);
+}
+
+function cardSha(text) {
+  const kept = text.split('\n').filter((l) => !l.startsWith('Derived by code from ')).join('\n');
+  return crypto.createHash('sha256').update(kept).digest('hex');
+}
+
+function readScope(records, root, scope) {
+  try {
+    return records.loadScope(root, scope);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+function clauseLine(row, clause) {
+  const mark = row.state === 'live' ? '' : `(${row.state}) `;
+  const [id, cid] = row.clause.split('#');
+  return `- ${mark}${clause.text} [${id} ${cid}]`;
+}
+
+function sentence(text) {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+function unsettledLine(issue) {
+  if (issue.code === 'unresolved') return `- unresolved: ${issue.positions.map((p) => p.record).join(', ')}`;
+  if (issue.code === 'pending') return `- pending: ${issue.record} names ${issue.missing.join(', ')}, not held`;
+  if (issue.code === 'missing-clause') return `- missing-clause: ${issue.record} names ${issue.target}`;
+  if (issue.code === 'cycle') return `- cycle: ${issue.records.join(', ')}`;
+  return `- ${issue.code}: ${issue.resolver} on ${issue.clause}`;
+}
+
+function build(scope, { records, root, now = Date.now() }) {
+  const loaded = readScope(records, root, scope);
+  if (!loaded || (!loaded.records.length && !loaded.rejected.length)) {
+    const text = noCardText(scope);
+    return { text, sha: cardSha(text), counts: { records: 0, open: 0, closed: 0, closedRecords: 0, rejected: 0, issues: 0 } };
+  }
+  const held = new Map(loaded.records.map((e) => [e.record.id, e.record]));
+  const { rows, issues } = records.buildIndex(loaded.records.map((e) => e.record));
+  const clauseOf = (row) => held.get(row.record).clauses.find((c) => `${row.record}#${c.id}` === row.clause);
+  const open = rows.filter((r) => isOpen(r.state));
+  const closed = rows.filter((r) => !isOpen(r.state));
+  const openRecords = new Set(open.map((r) => r.record));
+
+  const byTopic = new Map();
+  for (const row of open) {
+    if (row.type !== 'statement') continue;
+    for (const t of held.get(row.record).topics) {
+      if (!byTopic.has(t)) byTopic.set(t, []);
+      byTopic.get(t).push(clauseLine(row, clauseOf(row)));
+    }
+  }
+  const owed = [];
+  for (const rec of held.values()) {
+    if (rec.kind !== 'commitment' && rec.kind !== 'question') continue;
+    const first = open.find((r) => r.record === rec.id);
+    if (!first) continue;
+    owed.push(`- ${rec.kind} ${rec.id}: ${sentence(clauseOf(first).text)} Owner ${rec.owner}, due ${rec.due}.`);
+  }
+  const terms = [];
+  for (const rec of held.values()) {
+    if (!openRecords.has(rec.id)) continue;
+    for (const n of rec.names) terms.push(`- ${n.term} = ${n.means} [${rec.id}]`);
+  }
+  terms.sort();
+  const unknown = open.filter((r) => r.type === 'unknown').map((r) => clauseLine(r, clauseOf(r)));
+  const unsettled = [...new Set(issues.map(unsettledLine))];
+
+  const sections = [
+    `# ${scope}\nDerived by code from ${loaded.records.length} records at ${utcMinute(now)}. Not authoritative: a record wins over this card.`,
+  ];
+  for (const t of [...byTopic.keys()].sort()) sections.push(`## ${t}\n${byTopic.get(t).join('\n')}`);
+  const add = (title, lines) => { if (lines.length) sections.push(`## ${title}\n${lines.join('\n')}`); };
+  add('Owed', owed);
+  add('Terms', terms);
+  add('Unknown', unknown);
+  add('Not settled', unsettled);
+  const closedRecords = new Set(closed.map((r) => r.record)).size;
+  sections.push(`Closed and not listed: ${closed.length} clauses in ${closedRecords} records. Rejected files: ${loaded.rejected.length}.`);
+
+  const text = wrap(scope, sections.join('\n\n'));
+  return {
+    text,
+    sha: cardSha(text),
+    counts: { records: loaded.records.length, open: open.length, closed: closed.length, closedRecords, rejected: loaded.rejected.length, issues: issues.length },
+  };
+}
+
+module.exports = { build, isOpen, readScope, utcMinute, CLOSED_STATES };
