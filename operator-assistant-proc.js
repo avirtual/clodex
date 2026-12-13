@@ -87,6 +87,7 @@ function createProc({
       return settle('resolve', {
         text, isError, stopReason: o.stop_reason || null, usage: o.usage || {}, costUsd,
         numRequests: o.num_turns || 0, ms: Date.now() - pending.t0, budgetStop: isError && text.startsWith('[clodent:budget]'),
+        network: isError && !!o.api_error && o.api_error.type === 'network_error',
       });
     }
   }

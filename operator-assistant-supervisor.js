@@ -29,12 +29,14 @@ function createSupervisor({
   procs = ['desk'], channelEnv = null, budgetFuseUsd = BUDGET_FUSE_USD, env: baseEnv = process.env, hostPid = process.pid,
   idleMs = { worker: WORKER_IDLE_MS }, turnTimeoutMs = TURN_TIMEOUT_MS, interruptWaitMs = INTERRUPT_WAIT_MS,
   killGraceMs = streamSeat.KILL_GRACE_MS, setTimer = setTimeout, clearTimer = clearTimeout, procOptions = {},
+  proxyBase = null,
 }) {
   const file = path.join(home, 'proc.json');
   const clodentHome = path.join(home, 'clodent-home');
   const workDir = path.join(home, 'work');
   const settingsFile = path.join(home, 'replay-settings.json');
   const live = {};
+  const routes = new WeakMap();
   let secret = null;
   const redact = (s) => (secret ? String(s).split(secret).join('[key]') : String(s));
   const say = (entry) => log(JSON.parse(redact(JSON.stringify(entry))));
@@ -106,6 +108,7 @@ function createSupervisor({
     let idleTimer = null;
     let aborting = null;
     let disposed = false;
+    let lastMessages = null;
 
     function clearIdle() {
       if (idleTimer) clearTimer(idleTimer);
@@ -153,7 +156,10 @@ function createSupervisor({
       for (const d of [home, clodentHome, workDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
       fs.writeFileSync(settingsFile, `${JSON.stringify(SETTINGS)}\n`, { mode: 0o600 });
       const chan = (channelEnv && channelEnv(name)) || {};
-      const childEnv = { ...pick(baseEnv), ...(chan.env || {}), CLODENT_HOME: clodentHome, ANTHROPIC_API_KEY: pre.key };
+      let base = null;
+      if (proxyBase) { try { base = await proxyBase(); } catch { base = null; } }
+      const route = typeof base === 'string' && base ? `${base}/agent/assistant-${name}/anthropic` : null;
+      const childEnv = { ...pick(baseEnv), ...(chan.env || {}), CLODENT_HOME: clodentHome, ANTHROPIC_API_KEY: pre.key, ...(route ? { ANTHROPIC_BASE_URL: route } : {}) };
       const next = createProc({
         bin, env: childEnv, workDir, coreFile, settingsFile, model, effort, budgetUsd, spawn,
         expectedTools: chan.tools || [], killGroup: groupKill, ...procOptions,
@@ -183,6 +189,8 @@ function createSupervisor({
         throw coded(redact(err && err.message ? err.message : err), 'spawn');
       }
       say({ kind: 'spawn', proc: name, pid, version, day, budgetUsd });
+      if (route) routes.set(next, route);
+      say(route ? { kind: 'route', proc: name, via: 'wirescope', route } : { kind: 'route', proc: name, via: 'direct' });
       scheduleIdle();
     }
 
@@ -212,7 +220,9 @@ function createSupervisor({
       busy += 1;
       clearIdle();
       try {
-        return await p.setMessages(messages);
+        const r = await p.setMessages(messages);
+        lastMessages = messages;
+        return r;
       } catch (err) {
         throw coded(redact(err && err.message ? err.message : err), 'set-messages');
       } finally {
@@ -227,8 +237,26 @@ function createSupervisor({
       return coded(`${name} turn aborted`, 'aborted');
     }
 
-    async function turn(text, context, { timeoutMs = turnTimeoutMs } = {}) {
+    async function turn(text, context, { timeoutMs = turnTimeoutMs, retry = null } = {}) {
       const p = await up(false);
+      const first = await runTurn(p, text, context, timeoutMs);
+      if (!(first.network && routes.has(p))) return first;
+      const again = !!(retry && retry());
+      say({ kind: 'route', proc: name, via: 'restart', retried: again });
+      await stopProc(p);
+      if (!again) return { ...first, text: `${name} lost its connection to wirescope mid-turn; not retried, since the turn made a call that may have acted` };
+      const p2 = await up(false);
+      clearIdle();
+      try {
+        if (lastMessages) await p2.setMessages(lastMessages);
+      } catch (err) {
+        throw coded(redact(err && err.message ? err.message : err), 'set-messages');
+      }
+      const second = await runTurn(p2, text, context, timeoutMs);
+      return { ...second, costUsd: Math.round((first.costUsd + second.costUsd) * 1e6) / 1e6 };
+    }
+
+    async function runTurn(p, text, context, timeoutMs) {
       if (inflight) throw coded(`${name} is busy`, 'busy');
       abortReason = null;
       aborting = null;
