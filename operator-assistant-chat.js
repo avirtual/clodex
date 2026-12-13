@@ -208,7 +208,7 @@ function createConversation({
       : null;
     const delivered = { ...base.delivered };
     for (const n of changed) delivered[n] = files[n];
-    return { topic, prepared, seedCard, base, delta, topicMeta: { files: base.files, delivered, tier: base.tier }, tier: base.tier };
+    return { topic, prepared, seedCard, base, delta, topicMeta: { files: base.files, delivered, tier: base.tier }, baseMeta: { files: base.files, delivered: base.delivered, tier: base.tier }, tier: base.tier };
   }
 
   function tailFor(thread, at, replyTo) {
@@ -285,7 +285,7 @@ function createConversation({
     const parsed = claimOf(result.text);
     if (parsed.claim !== 'not-mine' && (job.kind === 'operator' || job.kind === 'challenge')) {
       const target = job.kind === 'operator' ? st : threadState(job.thread, now());
-      topics.commit(target.topic, { prepared: target.prepared, kept, reply: result.text, usage: result.usage, now: now(), cardSha: target.base.cardSha, dir: p.topics, meta: target.topicMeta });
+      topics.commit(target.topic, { prepared: target.prepared, kept, reply: result.text, usage: result.usage, now: now(), cardSha: target.base.cardSha, dir: p.topics, meta: job.kind === 'operator' ? target.topicMeta : target.baseMeta });
     }
     return { ...done, outcome: parsed.claim === 'not-mine' ? 'decline' : 'answer', text: parsed.shown, raw: result.text, claim: parsed.claim, needs: parsed.needs };
   }

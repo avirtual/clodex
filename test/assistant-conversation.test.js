@@ -61,11 +61,12 @@ function setup() {
   const s = stub();
   const clock = { t: NOON };
   const entries = [];
-  const conv = createConversation({ home, recordsRoot: recordsRoot(), records, supervisor: s.supervisor, now: () => new Date(clock.t), onEntry: (e) => entries.push(e) });
+  const root = recordsRoot();
+  const conv = createConversation({ home, recordsRoot: root, records, supervisor: s.supervisor, now: () => new Date(clock.t), onEntry: (e) => entries.push(e) });
   const turns = () => s.seen.filter((x) => x.text !== undefined);
   const sets = () => s.seen.filter((x) => x.set);
   const topicFile = (t) => path.join(home, 'topics', `${t}.json`);
-  return { home, conv, clock, entries, turns, sets, plan: s.plan, topicFile };
+  return { home, root, conv, clock, entries, turns, sets, plan: s.plan, topicFile };
 }
 
 const kinds = (entries) => entries.map((e) => e.kind);
@@ -153,6 +154,18 @@ test('/challenge sends the seed alone, adds the literal paragraph to the context
   ]);
   assert.ok(!JSON.stringify(saved).includes('argued with'));
   assert.deepStrictEqual([entries[3].kind, entries[3].job, entries[3].role], ['answer', 'challenge', 'challenge']);
+});
+
+test('a record written before a /challenge still rides in the next operator turn of the thread', async () => {
+  const { conv, root, turns } = setup();
+  await conv.handle('@a one');
+  fs.writeFileSync(path.join(root, 'a', 'records', 'a-20261210-bbbb.md'), RECORD_A.replace('a-20261201-aaaa', 'a-20261210-bbbb').replace('2026-12-01T12', '2026-12-10T12'));
+  await conv.handle('/challenge x');
+  await conv.handle('@a two');
+  const last = turns()[2];
+  assert.strictEqual(last.text, '[operator] @a two');
+  assert.ok(last.ctx.includes('Records written since this thread was loaded'));
+  assert.ok(last.ctx.includes('a-20261210-bbbb'));
 });
 
 test('after a watch job on team a, the thread file of a is byte-identical to before', async () => {
