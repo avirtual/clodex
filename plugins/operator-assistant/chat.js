@@ -18,6 +18,27 @@ const DEFAULT_CEILING = 3.00;
 const CORE_FILE = path.join(__dirname, 'core.md');
 const SETTINGS = { statusLine: { type: 'command', command: 'true' } };
 const BYTES_PER_TOKEN = 3;
+const NOTICE_MAX_BYTES = 32768;
+const CACHE_WRITE_USD_PER_TOKEN = 6e-6;
+const CACHE_READ_USD_PER_TOKEN = 3e-7;
+const ANSWER_RESERVE_USD = 0.03;
+
+function bytesOf(messages) {
+  return messages.reduce((n, m) => n + Buffer.byteLength(m.content), 0);
+}
+
+function reserveFloor(prepared, cachedMessages) {
+  const cached = bytesOf(cachedMessages);
+  const written = bytesOf(prepared.messages) - cached;
+  const usdOf = (bytes, rate) => (bytes / BYTES_PER_TOKEN) * rate;
+  return usdOf(written, CACHE_WRITE_USD_PER_TOKEN) + usdOf(cached, CACHE_READ_USD_PER_TOKEN) + ANSWER_RESERVE_USD;
+}
+
+function recordsNotice(thread, delta, cardText) {
+  const n = delta.ids.length;
+  return `[host notice] ${n} record${n === 1 ? ' was' : 's were'} written for ${thread} after this thread's records were loaded. `
+    + `${n === 1 ? 'It follows' : 'They follow'}, then the rebuilt card, which replaces the earlier one.\n\n${delta.text}\n${cardText}[end of host notice]`;
+}
 
 const HELP = [
   'Type a question; it goes to the current topic.',
@@ -60,7 +81,7 @@ function claimOf(text) {
 
 function createChat({
   home, recordsRoot, records, bin, childEnv, secret = null, ceilingUsd = DEFAULT_CEILING,
-  maxBytes = context.SEED_MAX_BYTES, now = () => new Date(), print = () => {}, spawn,
+  maxBytes = context.SEED_MAX_BYTES, now = () => new Date(), print = () => {}, spawn, procOptions = {},
 }) {
   const p = paths(home);
   for (const d of [home, p.clodentHome, p.work]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
@@ -125,7 +146,7 @@ function createChat({
     }
     if (proc) return proc;
     const budgetUsd = Math.max(0.01, Math.floor((ceilingUsd - spent) * 100) / 100);
-    const next = createProc({ bin, env, workDir: p.work, coreFile: CORE_FILE, settingsFile: p.settings, model: MODEL, effort: EFFORT, budgetUsd, spawn });
+    const next = createProc({ bin, env, workDir: p.work, coreFile: CORE_FILE, settingsFile: p.settings, model: MODEL, effort: EFFORT, budgetUsd, spawn, ...procOptions });
     await next.start();
     proc = next;
     procDay = today;
@@ -134,22 +155,34 @@ function createChat({
 
   async function turn(thread, text, siblings, fanned) {
     const at = now();
-    const gate = ledger.ceiling(at, ceilingUsd);
+    const [scope, slug] = thread.split('/');
+    const topic = topics.load(thread, { dir: p.topics });
+    const files = context.recordFiles(recordsRoot, scope);
+    const prior = topic.meta && topic.meta.files;
+    const added = prior ? Object.keys(files).filter((n) => !(n in prior)) : [];
+    const broken = !prior || Object.keys(prior).some((n) => files[n] !== prior[n]);
+    const built = card.build(scope, { records, root: recordsRoot, now: at, topic: slug || null });
+    const delta = !broken && added.length
+      ? context.recordsText(scope, { records, root: recordsRoot, topic: slug || null, ids: added.map((n) => n.slice(0, -3)) })
+      : null;
+    const reseed = broken || (delta !== null && delta.bytes > NOTICE_MAX_BYTES);
+    const seed = context.seedRecords(scope, { records, root: recordsRoot, topic: slug || null, maxBytes });
+    const seedCard = { text: `${built.text}\n${seed.sentence}\n${seed.text}`, sha: reseed ? seed.key : topic.cardSha };
+    const cutAtTokens = topics.CUT_AT_TOKENS + Math.ceil(Buffer.byteLength(seedCard.text) / BYTES_PER_TOKEN);
+    let prepared = topics.prepare(topic, { now: at, card: seedCard, reseed: true, cutAtTokens });
+    if (prepared.notice) prepared = topics.withNotice(prepared, prepared.notice.trimEnd());
+    if (!prepared.rebuilt && delta && delta.ids.length) prepared = topics.withNotice(prepared, recordsNotice(thread, delta, built.text));
+    const tier = prepared.rebuilt || !topic.meta ? seed.tier : topic.meta.tier;
+    const topicMeta = { files, tier };
+    const gate = ledger.ceiling(at, ceilingUsd, reserveFloor(prepared, prepared.rebuilt ? [] : topic.messages));
     if (!gate.allowed) {
       const why = `refused: today ${usd(gate.usd)} + reserve ${usd(gate.reserve)} would pass the ${usd2(gate.ceilingUsd)} day ceiling. Raise it with --ceiling or wait for tomorrow.`;
       log({ kind: 'refused', topic: thread, code: 'day-ceiling', text: why });
       out(fanned ? `${thread}: ${why}` : why);
       return false;
     }
-    const [scope, slug] = thread.split('/');
-    const built = card.build(scope, { records, root: recordsRoot, now: at, topic: slug || null });
-    const seed = context.seedRecords(scope, { records, root: recordsRoot, topic: slug || null, maxBytes });
-    const seedCard = { text: `${built.text}\n${seed.text}`, sha: seed.key };
-    const topic = topics.load(thread, { dir: p.topics });
-    const cutAtTokens = topics.CUT_AT_TOKENS + Math.ceil(Buffer.byteLength(seedCard.text) / BYTES_PER_TOKEN);
-    const prepared = topics.prepare(topic, { now: at, card: seedCard, reseed: true, cutAtTokens });
-    const kept = `${prepared.notice || ''}[operator] ${text}`;
-    const ctx = context.turnContext(thread, { now: at, siblings, sentence: seed.sentence });
+    const kept = `[operator] ${text}`;
+    const ctx = context.turnContext(thread, { now: at, siblings });
     const id = `t-${at.toISOString()}-${crypto.randomBytes(3).toString('hex')}-${seq++}`;
     ledger.reserve({ id, now: at, topic: thread, usd: gate.reserve });
     let result;
@@ -169,7 +202,7 @@ function createChat({
     }
     ledger.settle({ id, now: now(), day: gate.day, topic: thread, model: MODEL, result, error: result.isError ? redact(result.text).slice(0, 300) : null });
     const secs = (result.ms / 1000).toFixed(1);
-    const meta = `${thread} · ${usd(result.costUsd)} · ${secs}s · ${seed.tier}`;
+    const meta = `${thread} · ${usd(result.costUsd)} · ${secs}s · ${tier}`;
     if (result.isError) {
       log({ kind: 'error', topic: thread, text: result.text, usd: result.costUsd, ms: result.ms });
       out(`${thread}: error: ${result.text}${result.budgetStop ? ' (the process budget is spent; it restarts with the next turn)' : ''}`);
@@ -179,9 +212,9 @@ function createChat({
     }
     const parsed = claimOf(result.text);
     if (parsed.claim !== 'not-mine') {
-      topics.commit(topic, { prepared, kept, reply: result.text, usage: result.usage, now: now(), cardSha: seed.key, dir: p.topics });
+      topics.commit(topic, { prepared, kept, reply: result.text, usage: result.usage, now: now(), cardSha: seedCard.sha, dir: p.topics, meta: topicMeta });
     }
-    log({ kind: parsed.claim === 'not-mine' ? 'decline' : 'answer', topic: thread, text: parsed.shown, claim: parsed.claim, needs: parsed.needs, usd: result.costUsd, ms: result.ms, tier: seed.tier, rebuilt: prepared.rebuilt && prepared.rebuilt.reason });
+    log({ kind: parsed.claim === 'not-mine' ? 'decline' : 'answer', topic: thread, text: parsed.shown, claim: parsed.claim, needs: parsed.needs, usd: result.costUsd, ms: result.ms, tier, rebuilt: prepared.rebuilt && prepared.rebuilt.reason });
     if (fanned) out(`── ${thread} ──`);
     out(parsed.claim === 'not-mine' ? `${parsed.shown}\n(${thread} says this is not its topic${parsed.needs ? `; try @${parsed.needs}` : ''})` : parsed.shown);
     out(meta, { dim: true });
@@ -220,6 +253,7 @@ function createChat({
     if (!text) return {};
     const cmd = /^\/([a-z]+)$/.exec(text);
     if (cmd) {
+      log({ kind: 'command', name: cmd[1] });
       if (cmd[1] === 'quit') return { quit: true };
       command(cmd[1]);
       return {};
@@ -230,16 +264,22 @@ function createChat({
     if (r.refuse === 'unknown-topic') { out(`Unknown topic @${r.detail}. ${knownLine()} Nothing was sent.`); return {}; }
     if (r.refuse === 'too-many') { out(`Too many topics: ${r.detail}. Nothing was sent.`); return {}; }
     if (r.refuse) return {};
-    if (r.current !== current) {
+    const switchTo = () => {
+      if (r.current === current) return;
       current = r.current;
       saveState();
-      if (!r.targets.length) out(`Current topic: ${current}.`);
+    };
+    if (!r.targets.length) {
+      switchTo();
+      out(`Current topic: ${current}.`);
+      return {};
     }
     const fanned = r.targets.length > 1;
     for (const thread of r.targets) {
       const ok = await turn(thread, text, r.targets.filter((t) => t !== thread), fanned);
-      if (!ok) break;
+      if (!ok) return {};
     }
+    switchTo();
     return {};
   }
 

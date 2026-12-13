@@ -80,10 +80,10 @@ function createLedger({ dir }) {
     return settled.reduce((m, t) => Math.max(m, Number(t.usd) || 0), 0);
   }
 
-  function ceiling(now, ceilingUsd) {
+  function ceiling(now, ceilingUsd, floorUsd = 0) {
     const d = localDay(now);
     const { usd } = day(d);
-    const reserveUsd = round6(Math.max(MIN_RESERVE, 2 * recentMax()));
+    const reserveUsd = round6(Math.max(MIN_RESERVE, 2 * recentMax(), floorUsd));
     return { day: d, usd, ceilingUsd, reserve: reserveUsd, allowed: usd + reserveUsd <= ceilingUsd };
   }
 

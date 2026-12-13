@@ -123,9 +123,30 @@ function seedRecords(scope, { records, root, topic = null, maxBytes = SEED_MAX_B
   return pick;
 }
 
-function turnContext(scope, { now = Date.now(), siblings = [], sentence }) {
-  const note = siblings.length ? [fanOutNote(scope, siblings)] : [];
-  return compose(now, [...note, sentence]);
+function recordFiles(root, scope) {
+  const dir = path.join(root, scope, 'records');
+  let names = [];
+  try {
+    names = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort();
+  } catch (err) {
+    if (!err || err.code !== 'ENOENT') throw err;
+  }
+  const files = {};
+  for (const name of names) files[name] = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, name))).digest('hex').slice(0, 16);
+  return files;
 }
 
-module.exports = { build, seedRecords, turnContext, recordsKey, DEFAULT_MAX_BYTES, SEED_MAX_BYTES };
+function recordsText(scope, { records, root, topic = null, ids }) {
+  const want = new Set(ids);
+  const loaded = readScope(records, root, scope);
+  const picked = (loaded ? loaded.records : []).filter((e) => want.has(e.record.id) && (!topic || e.record.topics.includes(topic)));
+  const text = picked.map(recordText).join('\n');
+  return { text, ids: picked.map((e) => e.record.id), bytes: Buffer.byteLength(text) };
+}
+
+function turnContext(scope, { now = Date.now(), siblings = [] }) {
+  const note = siblings.length ? [fanOutNote(scope, siblings)] : [];
+  return compose(now, note);
+}
+
+module.exports = { build, seedRecords, turnContext, recordsKey, recordFiles, recordsText, DEFAULT_MAX_BYTES, SEED_MAX_BYTES };

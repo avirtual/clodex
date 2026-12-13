@@ -22,7 +22,7 @@ const SEED_HEAD = '[host] Start of thread `avh`. The scope card follows. It is d
 const KNOWN = 'Scopes with records: avh (7), cameras (1), owed (4).';
 const CHILD_ENV = { PATH: process.env.PATH, HOME: '/home/op', TMPDIR: '/tmp', LANG: 'C', ANTHROPIC_API_KEY: KEY };
 
-function setup({ fake = {}, root = FIXTURE_ROOT, ceilingUsd } = {}) {
+function setup({ fake = {}, root = FIXTURE_ROOT, ceilingUsd, procOptions } = {}) {
   const home = mkTmpRoot('assistant-chat-');
   fs.mkdirSync(path.join(home, 'clodent-home'), { recursive: true });
   fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify(fake));
@@ -31,7 +31,7 @@ function setup({ fake = {}, root = FIXTURE_ROOT, ceilingUsd } = {}) {
   const make = () => {
     const c = createChat({
       home, recordsRoot: root, records, bin: FAKE, childEnv: CHILD_ENV, secret: KEY,
-      ceilingUsd, now: () => new Date(clock.t), print: (text, opts) => printed.push(opts.dim ? `[dim] ${text}` : text),
+      ceilingUsd, procOptions, now: () => new Date(clock.t), print: (text, opts) => printed.push(opts.dim ? `[dim] ${text}` : text),
     });
     opened.push({ chat: c, home });
     return {
@@ -108,6 +108,7 @@ test('set_messages precedes every turn and carries the prepared history; the con
   const first = seen[0].request.messages;
   assert.strictEqual(first.length, 2);
   assert.ok(first[0].content.startsWith(SEED_HEAD));
+  assert.ok(first[0].content.includes('\nAttached: every record of avh (6 of 6).\n\n=== records/'));
   assert.ok(first[0].content.includes('\n=== records/avh-20261201-p7ma.md\nid: avh-20261201-p7ma\n'));
   assert.deepStrictEqual(first[1], { role: 'assistant', content: 'Card for avh received. Ready for dispatches.' });
   const second = seen[2].request.messages;
@@ -116,7 +117,16 @@ test('set_messages precedes every turn and carries the prepared history; the con
     { role: 'user', content: '[operator] @avh how is ride xp paid' },
     { role: 'assistant', content: 'The answer.\n\nclaims: 1 answered' },
   ]);
-  assert.strictEqual(seen[1].turn_context, `${HEADER}\nAttached: every record of avh (6 of 6).\n`);
+  assert.strictEqual(seen[1].turn_context, `${HEADER}\n`);
+  const [spawned] = fakeLog(home).filter((l) => l.spawn);
+  assert.strictEqual(spawned.cwd, fs.realpathSync(path.join(home, 'work')));
+  const sid = spawned.spawn[spawned.spawn.indexOf('--session-id') + 1];
+  assert.match(sid, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  assert.deepStrictEqual(spawned.spawn, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+    '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--cache-ttl', '1h', '--budget', '3',
+    '--disallowedTools', 'Read,Write,Edit,Bash,Grep,Glob,WebSearch,WebFetch',
+    '--system-prompt-file', path.join(__dirname, '..', 'plugins', 'operator-assistant', 'core.md'), '--session-id', sid,
+    '--settings', path.join(home, 'replay-settings.json')]);
   const saved = fs.readFileSync(path.join(home, 'topics', 'avh.json'), 'utf8');
   assert.ok(saved.includes('[operator] and the cap?'));
   assert.ok(!saved.includes('[Dispatch context from the host'));
@@ -131,7 +141,7 @@ test('a two-scope message asks each scope once and leaves the current topic', as
   assert.strictEqual(chat.current, 'owed');
   const seen = inputs(home).filter((m) => m.type === 'user');
   assert.deepStrictEqual(seen.map((m) => m.message.content), ['[operator] @owed hello', '[operator] @avh @cameras both of you?', '[operator] @avh @cameras both of you?']);
-  assert.strictEqual(seen[2].turn_context, `${HEADER}\nThis message was sent to the topics cameras and avh. Answer the part that concerns cameras. The avh thread answers its own part; do not answer for it.\n\nAttached: every record of cameras (1 of 1).\n`);
+  assert.strictEqual(seen[2].turn_context, `${HEADER}\nThis message was sent to the topics cameras and avh. Answer the part that concerns cameras. The avh thread answers its own part; do not answer for it.\n`);
   assert.deepStrictEqual(printed.filter((l) => !l.startsWith('[dim]')), ['The answer.', '── avh ──', 'The answer.', '── cameras ──', 'The answer.']);
 });
 
@@ -164,23 +174,100 @@ test('a topic slug is its own thread holding only its records', async () => {
   assert.strictEqual(chat.current, 'owed/ladder');
 });
 
-test('the seed is rebuilt when the records change and kept while they do not', async () => {
+const EEEE = 'id: owed-20261205-eeee\nscope: owed\nnode: murmur\nwriter: owed-lead\nrecorded_at: 2026-12-05T10:00:00Z\nkind: decision\ntopics: ladder\ntaken_by: self\n\nc1 statement: The ladder has five bands.\n';
+
+function copiedOwed() {
   const root = mkTmpRoot('assistant-chat-records-');
   fs.cpSync(path.join(FIXTURE_ROOT, 'owed'), path.join(root, 'owed'), { recursive: true });
+  return root;
+}
+
+test('a new record arrives as a host notice pair and the seed and earlier history stay byte for byte', async () => {
+  const root = copiedOwed();
   const { home, chat } = setup({ root });
   await chat.handle('@owed one');
   await chat.handle('two');
-  fs.writeFileSync(path.join(root, 'owed', 'records', 'owed-20261205-eeee.md'),
-    'id: owed-20261205-eeee\nscope: owed\nnode: murmur\nwriter: owed-lead\nrecorded_at: 2026-12-05T10:00:00Z\nkind: decision\ntopics: ladder\ntaken_by: self\n\nc1 statement: The ladder has five bands.\n');
+  fs.writeFileSync(path.join(root, 'owed', 'records', 'owed-20261205-eeee.md'), EEEE);
   await chat.handle('three');
+  await chat.handle('four');
   await chat.close();
   const sets = inputs(home).filter((m) => m.type === 'control_request').map((m) => m.request.messages);
   assert.strictEqual(sets[1].length, 4);
-  assert.strictEqual(sets[1][0].content, sets[0][0].content);
   assert.ok(!sets[1][0].content.includes('owed-20261205-eeee'));
-  assert.strictEqual(sets[2].length, 6);
-  assert.ok(sets[2][0].content.includes('=== records/owed-20261205-eeee.md'));
+  assert.strictEqual(sets[2].length, 8);
+  assert.deepStrictEqual(sets[2].slice(0, 6), [...sets[1], { role: 'user', content: '[operator] two' }, { role: 'assistant', content: 'The answer.\n\nclaims: 1 answered' }]);
+  const notice = sets[2][6].content;
+  assert.ok(notice.startsWith(`[host notice] 1 record was written for owed after this thread's records were loaded. It follows, then the rebuilt card, which replaces the earlier one.\n\n=== records/owed-20261205-eeee.md\n${EEEE}\n=== cards/owed.md\n`));
+  assert.ok(notice.endsWith('[end of host notice]'));
+  assert.deepStrictEqual(sets[2][7], { role: 'assistant', content: 'Host notice received.' });
+  assert.deepStrictEqual(sets[3].slice(0, 8), sets[2]);
+  const users = inputs(home).filter((m) => m.type === 'user').map((m) => m.message.content);
+  assert.deepStrictEqual(users, ['[operator] @owed one', '[operator] two', '[operator] three', '[operator] four']);
+  const saved = JSON.parse(fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8'));
+  assert.strictEqual(saved.rebuilt.reason, 'first');
+  assert.strictEqual(saved.meta.files['owed-20261205-eeee.md'].length, 16);
+});
+
+test('a record whose bytes changed rebuilds the seed', async () => {
+  const root = copiedOwed();
+  const { home, chat } = setup({ root });
+  await chat.handle('@owed one');
+  const file = path.join(root, 'owed', 'records', 'owed-20261201-aaaa.md');
+  fs.writeFileSync(file, `${fs.readFileSync(file, 'utf8')}\n`);
+  fs.writeFileSync(path.join(root, 'owed', 'records', 'owed-20261205-eeee.md'), EEEE);
+  await chat.handle('two');
+  await chat.close();
+  const sets = inputs(home).filter((m) => m.type === 'control_request').map((m) => m.request.messages);
+  assert.ok(!sets[0][0].content.includes('owed-20261205-eeee'));
+  assert.ok(sets[1][0].content.includes('=== records/owed-20261205-eeee.md'));
+  assert.ok(!sets[1].some((m) => m.content.startsWith('[host notice] 1 record')));
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8')).rebuilt.reason, 'records');
+});
+
+test('the reservation covers writing a large seed', async () => {
+  const root = mkTmpRoot('assistant-chat-big-');
+  fs.mkdirSync(path.join(root, 'big', 'records'), { recursive: true });
+  const clauses = [1, 2, 3, 4, 5, 6, 7, 8].map((j) => `c${j} statement: ${'x'.repeat(290)}`).join('\n');
+  for (let i = 0; i < 120; i++) {
+    const id = `big-20261201-b${String.fromCharCode(97 + Math.floor(i / 26))}${String.fromCharCode(97 + (i % 26))}a`;
+    fs.writeFileSync(path.join(root, 'big', 'records', `${id}.md`),
+      `id: ${id}\nscope: big\nnode: murmur\nwriter: big-lead\nrecorded_at: 2026-12-01T10:00:00Z\nkind: observation\ntopics: size\ntaken_by: self\n\n${clauses}\n`);
+  }
+  const { home, chat } = setup({ root });
+  await chat.handle('@big how big');
+  await chat.close();
+  assert.deepStrictEqual(costLines(home).map((l) => [l.kind, l.usd]), [['reserve', 1.265844], ['turn', 0.019038]]);
+});
+
+test('a refused init kills its child and the next turn starts one fresh child', async () => {
+  const listeners = process.listenerCount('exit');
+  const { home, chat, printed } = setup({ fake: { tools: ['Read'] } });
+  await chat.handle('@avh one');
+  await chat.handle('two');
+  assert.deepStrictEqual(printed, ['avh: error: clodent init refused: tools ["Read"]', 'avh: error: clodent init refused: tools ["Read"]']);
+  assert.strictEqual(fakeLog(home).filter((l) => l.spawn).length, 2);
+  assert.deepStrictEqual(await noFakeLeft(home), []);
+  assert.strictEqual(process.listenerCount('exit'), listeners);
+});
+
+test('a clodent that never sends init is stopped after the init bound', async () => {
+  const { home, chat, printed } = setup({ fake: { silent: true }, procOptions: { initTimeoutMs: 50 } });
+  await chat.handle('@avh one');
+  assert.deepStrictEqual(printed, ['avh: error: clodent sent no init within 0.05 s']);
+  assert.deepStrictEqual(await noFakeLeft(home), []);
+});
+
+test('a refused turn leaves the current topic, and commands reach the operator log', async () => {
+  const spent = { at: '2026-12-14T08:00:00.000Z', day: '2026-12-14', id: 't-old', kind: 'turn', topic: 'avh', usd: 0.04 };
+  const { home, chat } = setup({ ceilingUsd: 0.12 });
+  fs.mkdirSync(path.join(home, 'cost'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'cost', '2026-12.jsonl'), `${JSON.stringify(spent)}\n`);
+  await chat.handle('@avh q');
+  await chat.handle('/cost');
+  await chat.close();
+  assert.strictEqual(chat.current, null);
+  const log = fs.readFileSync(path.join(home, 'log', '2026-12.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepStrictEqual(log.map((l) => [l.kind, l.name || l.code || null]), [['operator', null], ['refused', 'day-ceiling'], ['command', 'cost']]);
 });
 
 test('a reservation is written before the turn and settled by the real cost', async () => {

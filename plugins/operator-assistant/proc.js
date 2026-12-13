@@ -7,6 +7,9 @@ const { StringDecoder } = require('string_decoder');
 const MIN_VERSION = '0.11.0';
 const DISALLOWED = 'Read,Write,Edit,Bash,Grep,Glob,WebSearch,WebFetch';
 const STDERR_KEEP = 4096;
+const INIT_TIMEOUT_MS = 60000;
+const TURN_TIMEOUT_MS = 600000;
+const STOP_TIMEOUT_MS = 5000;
 
 function versionAtLeast(found, min = MIN_VERSION) {
   const a = String(found).split('.').map(Number);
@@ -37,7 +40,10 @@ function clodentVersion(bin, env, spawnSync = childProcess.spawnSync) {
   return { version: m[1], ok: versionAtLeast(m[1]) };
 }
 
-function createProc({ bin, env, workDir, coreFile, settingsFile, model, effort, budgetUsd, spawn = childProcess.spawn }) {
+function createProc({
+  bin, env, workDir, coreFile, settingsFile, model, effort, budgetUsd, spawn = childProcess.spawn,
+  initTimeoutMs = INIT_TIMEOUT_MS, turnTimeoutMs = TURN_TIMEOUT_MS, stopTimeoutMs = STOP_TIMEOUT_MS,
+}) {
   const sessionId = crypto.randomUUID();
   let child = null;
   let pending = null;
@@ -87,11 +93,21 @@ function createProc({ bin, env, workDir, coreFile, settingsFile, model, effort, 
     const [cmd, pre] = command(bin);
     const args = argvFor({ model, effort, budgetUsd, coreFile, settingsFile, sessionId });
     return new Promise((resolve, reject) => {
-      pending = { kind: 'init', resolve, reject };
-      const spawned = spawn(cmd, [...pre, ...args], { cwd: workDir, env, stdio: ['pipe', 'pipe', 'pipe'] });
+      let spawned = null;
+      let killOnHostExit = null;
+      let initTimer = null;
+      const fail = (err) => {
+        clearTimeout(initTimer);
+        if (killOnHostExit) process.removeListener('exit', killOnHostExit);
+        if (spawned) { try { spawned.kill('SIGTERM'); } catch { } }
+        reject(err);
+      };
+      pending = { kind: 'init', resolve: (v) => { clearTimeout(initTimer); resolve(v); }, reject: fail };
+      spawned = spawn(cmd, [...pre, ...args], { cwd: workDir, env, stdio: ['pipe', 'pipe', 'pipe'] });
       child = spawned;
-      const killOnHostExit = () => { try { spawned.kill('SIGKILL'); } catch { } };
+      killOnHostExit = () => { try { spawned.kill('SIGKILL'); } catch { } };
       process.on('exit', killOnHostExit);
+      initTimer = setTimeout(() => settle('reject', new Error(`clodent sent no init within ${initTimeoutMs / 1000} s`)), initTimeoutMs);
       state.value = 'starting';
       const dec = new StringDecoder('utf8');
       let buf = '';
@@ -124,9 +140,17 @@ function createProc({ bin, env, workDir, coreFile, settingsFile, model, effort, 
   function send(obj, kind, extra = {}) {
     if (!child || state.value !== 'up') return Promise.reject(new Error('clodent is not running'));
     if (pending) return Promise.reject(new Error('busy'));
+    const c = child;
+    const limitMs = kind === 'turn' ? turnTimeoutMs : initTimeoutMs;
     return new Promise((resolve, reject) => {
-      pending = { kind, resolve, reject, t0: Date.now(), ...extra };
-      child.stdin.write(`${JSON.stringify(obj)}\n`);
+      const timer = setTimeout(() => {
+        state.value = 'down';
+        try { c.kill('SIGTERM'); } catch { }
+        settle('reject', new Error(`clodent sent no ${kind === 'turn' ? 'result' : 'reply'} within ${limitMs / 1000} s`));
+      }, limitMs);
+      const done = (fn) => (v) => { clearTimeout(timer); fn(v); };
+      pending = { kind, resolve: done(resolve), reject: done(reject), t0: Date.now(), ...extra };
+      c.stdin.write(`${JSON.stringify(obj)}\n`);
     });
   }
 
@@ -144,8 +168,9 @@ function createProc({ bin, env, workDir, coreFile, settingsFile, model, effort, 
     if (!child) return Promise.resolve();
     const c = child;
     return new Promise((resolve) => {
-      const timer = setTimeout(() => c.kill('SIGTERM'), 5000);
-      c.once('exit', () => { clearTimeout(timer); resolve(); });
+      const term = setTimeout(() => c.kill('SIGTERM'), stopTimeoutMs);
+      const kill = setTimeout(() => c.kill('SIGKILL'), 2 * stopTimeoutMs);
+      c.once('exit', () => { clearTimeout(term); clearTimeout(kill); resolve(); });
       c.stdin.end();
     });
   }
