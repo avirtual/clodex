@@ -1,10 +1,17 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
 const pad = (n) => String(n).padStart(2, '0');
 const round6 = (x) => Math.round(x * 1e6) / 1e6;
+const sum = (xs) => xs.reduce((n, x) => n + x, 0);
+
+const RESERVE_FLOOR_USD = 0.10;
+const RESERVE_RECENT_TURNS = 50;
+const UNTAGGED = 'untagged';
+const COMPARE_BY = ['rev', 'role', 'kind'];
 
 function localDay(now) {
   const d = new Date(now);
@@ -14,6 +21,34 @@ function localDay(now) {
 function appendLine(dir, file, obj) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.appendFileSync(path.join(dir, file), `${JSON.stringify(obj)}\n`, { mode: 0o600 });
+}
+
+function rev({ core, catalogRev = '', config = {} }) {
+  const keys = { model: config.model ?? null, effort: config.effort ?? null, seedMaxBytes: config.seedMaxBytes ?? null, permit: config.permit ?? null };
+  if (typeof config.label === 'string' && config.label) keys.label = config.label;
+  return crypto.createHash('sha256')
+    .update(core).update('\0').update(String(catalogRev)).update('\0').update(JSON.stringify(keys))
+    .digest('hex').slice(0, 8);
+}
+
+function median(xs) {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+function p90(xs) {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.ceil(0.9 * s.length) - 1];
+}
+
+const toolCount = (tools) => (Array.isArray(tools) ? tools.length : Number(tools) || 0);
+
+function normTag(tag, requests) {
+  if (!tag) return undefined;
+  return { rev: tag.rev, role: tag.role, kind: tag.kind, tools: toolCount(tag.tools), requests: tag.requests ?? requests };
 }
 
 function createLedger({ dir }) {
@@ -49,31 +84,82 @@ function createLedger({ dir }) {
     return line;
   }
 
-  function dispatch({ id, now, topic }) {
-    return append({ at: new Date(now).toISOString(), day: localDay(now), id, kind: 'dispatch', topic });
+  function reservation(estimateUsd = 0) {
+    const settled = turns().filter((t) => t.kind === 'turn').sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+    const recent = settled.slice(-RESERVE_RECENT_TURNS).map((t) => Number(t.usd) || 0);
+    return round6(Math.max(RESERVE_FLOOR_USD, 2 * Math.max(0, ...recent), 1.5 * (Number(estimateUsd) || 0)));
   }
 
-  function settle({ id, now, day, topic, model, result, error = null }) {
+  function dispatch({ id, now, topic, estimateUsd = 0 }) {
+    const reservedUsd = reservation(estimateUsd);
+    return append({ at: new Date(now).toISOString(), day: localDay(now), id, kind: 'dispatch', topic, reservedUsd });
+  }
+
+  function settle({ id, now, day, topic, model, result, error = null, tag = null }) {
     const u = (result && result.usage) || {};
+    const requests = result ? result.numRequests : 0;
+    const t = normTag(tag, requests);
     return append({
       at: new Date(now).toISOString(), day, id, kind: 'turn', topic, model,
       usd: result ? result.costUsd : 0,
       in: u.input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, out: u.output_tokens || 0,
-      requests: result ? result.numRequests : 0, error,
+      requests, error, ...(t ? { tag: t } : {}),
     });
+  }
+
+  function settleByHand(id, usd, now = Date.now()) {
+    const open = turns().find((t) => t.id === id && t.kind === 'dispatch');
+    if (!open) return null;
+    return append({ at: new Date(now).toISOString(), day: open.day, id, kind: 'turn', topic: open.topic, usd: round6(Number(usd) || 0), byHand: true });
+  }
+
+  function unsettledOf(ts) {
+    const open = ts.filter((t) => t.kind === 'dispatch');
+    return { unsettled: open.length, unsettledUsd: round6(sum(open.map((t) => Number(t.reservedUsd) || 0))) };
   }
 
   function day(dayKey) {
     const ts = turns().filter((t) => t.day === dayKey);
-    return { usd: round6(ts.reduce((n, t) => n + (Number(t.usd) || 0), 0)), turns: ts.length, unsettled: ts.filter((t) => t.kind === 'dispatch').length };
+    return { usd: round6(sum(ts.map((t) => Number(t.usd) || 0))), turns: ts.length, ...unsettledOf(ts) };
   }
 
   function total() {
     const ts = turns();
-    return { usd: round6(ts.reduce((n, t) => n + (Number(t.usd) || 0), 0)), unsettled: ts.filter((t) => t.kind === 'dispatch').length };
+    return { usd: round6(sum(ts.map((t) => Number(t.usd) || 0))), ...unsettledOf(ts) };
   }
 
-  return { dispatch, settle, day, total, lines };
+  function compare({ by, days = null, now = Date.now() }) {
+    if (!COMPARE_BY.includes(by)) throw new Error(`compare: by must be one of ${COMPARE_BY.join(', ')}`);
+    let from = null;
+    if (days != null) {
+      const d = new Date(now);
+      d.setDate(d.getDate() - (days - 1));
+      from = localDay(d);
+    }
+    const groups = new Map();
+    for (const t of turns()) {
+      if (t.kind !== 'turn' || (from && t.day < from)) continue;
+      const key = (t.tag && t.tag[by]) || UNTAGGED;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(t);
+    }
+    const out = {};
+    for (const key of [...groups.keys()].sort()) {
+      const ts = groups.get(key);
+      const usd = ts.map((t) => Number(t.usd) || 0);
+      out[key] = {
+        turns: ts.length,
+        usd: round6(sum(usd)),
+        medianUsd: round6(median(usd)),
+        p90Usd: round6(p90(usd)),
+        medianTools: median(ts.map((t) => (t.tag ? toolCount(t.tag.tools) : 0))),
+        medianRequests: median(ts.map((t) => Number(t.tag ? t.tag.requests : t.requests) || 0)),
+      };
+    }
+    return out;
+  }
+
+  return { dispatch, settle, settleByHand, reservation, day, total, compare, turns, lines };
 }
 
-module.exports = { createLedger, localDay };
+module.exports = { createLedger, localDay, rev, RESERVE_FLOOR_USD, UNTAGGED };

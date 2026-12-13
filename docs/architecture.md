@@ -239,7 +239,8 @@ bundle), whose packaged form is the Docker image under
   **operator-assistant-card.js** a scope's card from its records;
   **operator-assistant-context.js** a thread's seed and per-turn record context;
   **operator-assistant-topics.js** per-topic thread history;
-  **operator-assistant-ledger.js** `createLedger` (the cost ledger);
+  **operator-assistant-ledger.js** `createLedger` (the cost ledger, `rev`, `compare`);
+  **operator-assistant-estimate.js** `createEstimate` (the next turn's cost estimate);
   **operator-assistant-oplog.js** `createOplog` (the operator log);
   **operator-assistant-channel.js** `createChannel` (one tool socket and its
   `mcp-tools.json` per clodent process, over `intent-socket.js` `createIntentSocketServer`);
@@ -1905,6 +1906,10 @@ and are not, which is why the judgement worth testing is pushed down here.
 - **served-banner.js** — the pure decision behind the sidebar notice that a peer
   has a shell open on this machine: given the seats being watched, is the notice
   shown and what does it say.
+- **assistant-console.js** — the Assistant view in the main window: the row
+  model per log entry kind, the cost line, the away card, and
+  `mountAssistantConsole`, which mounts nothing when `window.api` has no
+  Assistant methods.
 - **login-owed.js** — the pure decision behind the sidebar notice that the proxy
   can no longer refresh the Claude login (`proxy.auth_refresh.stalled`): given
   the proxy payloads, is the notice shown and what does it say; names the
