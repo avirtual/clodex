@@ -4,6 +4,7 @@ const { test, mock } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 
 const { mkPark } = require('./lib/session-fixtures');
 
@@ -105,7 +106,7 @@ test('deliverAsOperator passes the plan\'s exact _deliverMessage arguments and n
   assert.deepStrictEqual([...calls[0].slice(0, 5), ...calls[0].slice(6)], ['alice', 'user', 'ship it', 'dm', '', null, null, null, 'r-3']);
 });
 
-test('the attention tap receives a stream seat\'s permission request and null when it clears', () => {
+test('_setAttention: the attention tap receives a stream seat\'s permission request and null when it clears', () => {
   mock.timers.enable({ apis: ['Date'], now: 1000 });
   try {
     const taps = [];
@@ -123,16 +124,10 @@ test('the attention tap receives a stream seat\'s permission request and null wh
 });
 
 test('deliverAsOperator is reachable from no module but session-manager.js', () => {
-  const hits = [];
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (e.name === 'node_modules' || e.name === 'test' || e.name.startsWith('.') || e.name === 'web-dist') continue;
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) walk(p);
-      else if (e.name.endsWith('.js') && fs.readFileSync(p, 'utf8').includes('deliverAsOperator')) hits.push(path.relative(ROOT, p));
-    }
-  };
-  walk(ROOT);
+  const files = execFileSync('git', ['ls-files', '*.js'], { cwd: ROOT, encoding: 'utf-8' })
+    .split('\n').filter((f) => f && !f.startsWith('test/'));
+  assert.ok(files.includes('plugin-host-engine.js'));
+  const hits = files.filter((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').includes('deliverAsOperator'));
   assert.deepStrictEqual(hits, ['session-manager.js']);
 });
 
