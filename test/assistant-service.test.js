@@ -109,7 +109,7 @@ test('a full send with one board call: the call is answered, and the key is in n
     assert.match(r.id, /^e-\d{8}-0001$/);
     const answer = w.answers()[0];
     assert.strictEqual(answer.kind, 'answer', 'ENTER: the turn was answered');
-    assert.deepStrictEqual(toolRows(answer), [{ tool: 'board', args: {}, ok: true, bytes: 45 }]);
+    assert.deepStrictEqual(toolRows(answer), [{ tool: 'board', args: {}, ok: true, bytes: 44 }]);
     const call = w.fakeLog().find((l) => l.call);
     assert.deepStrictEqual(call.reply, { ok: true, status: 'ok', reply: 'board clodex: 1 ticket\nt7 open Fix the board' });
     assert.ok(w.broadcasts.length >= 2, 'ENTER: entries were broadcast');
@@ -162,7 +162,7 @@ test('mandates: message_lead in a challenge is not in mandate; a scope with no t
     assert.deepStrictEqual(w.answers().map((a) => [a.thread, toolRows(a)]), [
       ['clodex', [{ tool: 'message_lead', args: { team: 'clodex', text: 'merge it' }, ok: false, bytes: 0 }]],
       ['loose', [{ tool: 'board', args: {}, ok: false, bytes: 0 }]],
-      ['front', [{ tool: 'board', args: { team: 'clodex' }, ok: true, bytes: 45 }, { tool: 'message_lead', args: { team: 'clodex', text: 'x' }, ok: false, bytes: 0 }]],
+      ['front', [{ tool: 'board', args: { team: 'clodex' }, ok: true, bytes: 44 }, { tool: 'message_lead', args: { team: 'clodex', text: 'x' }, ok: false, bytes: 0 }]],
     ]);
     assert.deepStrictEqual(w.delivered, []);
   } finally {
