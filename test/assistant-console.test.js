@@ -26,7 +26,7 @@ class FakeEl {
     this.listeners = {};
     const self = this;
     this.classList = {
-      add: (c) => { self.classes().add(c); self.className = [...self.classes()].join(' '); },
+      add: (c) => { const s = self.classes(); s.add(c); self.className = [...s].join(' '); },
       remove: (c) => { const s = self.classes(); s.delete(c); self.className = [...s].join(' '); },
       toggle: (c, on) => { const s = self.classes(); if (on === undefined ? !s.has(c) : on) s.add(c); else s.delete(c); self.className = [...s].join(' '); },
       contains: (c) => self.classes().has(c),

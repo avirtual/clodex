@@ -1900,6 +1900,10 @@ and are not, which is why the judgement worth testing is pushed down here.
 - **served-banner.js** — the pure decision behind the sidebar notice that a peer
   has a shell open on this machine: given the seats being watched, is the notice
   shown and what does it say.
+- **assistant-console.js** — the Assistant view in the main window: the row
+  model per log entry kind, the cost line, the away card, and
+  `mountAssistantConsole`, which mounts nothing when `window.api` has no
+  Assistant methods.
 - **login-owed.js** — the pure decision behind the sidebar notice that the proxy
   can no longer refresh the Claude login (`proxy.auth_refresh.stalled`): given
   the proxy payloads, is the notice shown and what does it say; names the
