@@ -289,21 +289,29 @@ test('the DEFERRED first sweep fires on its own, before any interval tick', asyn
     'exactly the deferred sweep — the interval is 1s away and cannot have contributed');
 });
 
-test('the interval keeps sweeping after the first, and stop() ends it', async () => {
+test('the interval keeps sweeping after the first, and stop() ends it', async (t) => {
   // The second trigger. A first sweep with no re-arm would check for updates
   // once per launch and never again.
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const settle = () => new Promise((r) => setImmediate(r));
   const loader = countingLoader();
   const w = createPluginUpdateWatch({
     getLoader: () => loader, log: silent, firstRunDelayMs: 5, intervalMs: 15,
   });
   w.start();
-  await new Promise((r) => setTimeout(r, 90));
-  assert.ok(loader.asked.length >= 3,
+  t.mock.timers.tick(5);
+  await settle();
+  assert.strictEqual(loader.asked.length, 1, 'ENTER: the deferred first sweep ran');
+  t.mock.timers.tick(15);
+  await settle();
+  t.mock.timers.tick(15);
+  await settle();
+  assert.strictEqual(loader.asked.length, 3,
     `the poll must re-arm, not fire once — saw ${loader.asked.length} fetches`);
   w.stop();
-  const seen = loader.asked.length;
-  await new Promise((r) => setTimeout(r, 60));
-  assert.strictEqual(loader.asked.length, seen, 'stop() must end the polling too');
+  t.mock.timers.tick(60);
+  await settle();
+  assert.strictEqual(loader.asked.length, 3, 'stop() must end the polling too');
 });
 
 // ── drop(), the seam that clears a badge on the click ───────────────────────
