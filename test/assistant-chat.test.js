@@ -22,7 +22,6 @@ const ROLE = 'Role this turn: project, for avh.\n';
 const OWED = 'Role this turn: project, for owed.\n';
 const HEADER = '[Dispatch context from the host, for this turn only: it will not be in your history. Now: 2026-12-14 12:00Z.]\n';
 const SEED_HEAD = '[host] Start of thread `avh`. The scope card follows. It is derived from records and is never authoritative.\n\n=== cards/avh.md\n# avh\n';
-const KNOWN = 'Scopes with records: avh (7), cameras (1), owed (4).';
 const CHILD_ENV = { PATH: process.env.PATH, HOME: '/home/op', TMPDIR: '/tmp', LANG: 'C' };
 
 function setup({ fake = {}, root = FIXTURE_ROOT, procOptions } = {}) {
@@ -163,19 +162,26 @@ test('a two-scope message asks each scope once and leaves the current topic', as
   assert.deepStrictEqual(printed.filter((l) => !l.startsWith('[dim]')), ['The answer.', '── avh ──', 'The answer.', '── cameras ──', 'The answer.']);
 });
 
-test('an unknown scope, four scopes or no topic send nothing', async () => {
+test('no topic, an unknown scope or four scopes each reach front through the fake clodent, words intact', async () => {
   const { home, chat, printed } = setup();
   await chat.handle('what is open?');
   await chat.handle('@nope x');
   await chat.handle('@avh @cameras @owed @avh/ride-xp x');
   await chat.close();
-  assert.deepStrictEqual(printed, [
-    `No current topic. ${KNOWN} Start with @<scope>.`,
-    `Unknown topic @nope. ${KNOWN} Nothing was sent.`,
-    'Too many topics: at most 3 topics per message. Nothing was sent.',
-  ]);
-  assert.deepStrictEqual(fakeLog(home), []);
+  const seen = inputs(home).filter((m) => m.type === 'user');
+  assert.deepStrictEqual(seen.map((m) => m.message.content), ['[operator] what is open?', '[operator] @nope x', '[operator] @avh @cameras @owed @avh/ride-xp x']);
+  for (const m of seen) assert.ok(m.turn_context.startsWith('Role this turn: front, for all teams.\n'));
+  assert.ok(seen[0].turn_context.includes('\nProjects with records (3):\n- avh: 7 records; no team\n'));
+  assert.deepStrictEqual(printed.filter((l) => !l.startsWith('[dim]')), ['The answer.', 'The answer.', 'The answer.']);
+  assert.strictEqual(printed.filter((l) => l.startsWith('[dim] front · ')).length, 3);
   assert.strictEqual(chat.current, null);
+});
+
+test('no source path returns the old refusal strings', () => {
+  const files = ['operator-assistant-chat.js', 'operator-assistant-router.js', 'operator-assistant-service.js', 'scripts/assistant-chat.js', 'resources/operator-assistant/core.md'];
+  const src = files.map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
+  assert.ok(src.includes('Just type. I will work out which project you mean.'), 'ENTER: the sources were read');
+  for (const old of ['Start with @', 'Nothing was sent', 'Unknown topic @', 'Too many topics', 'about ten projects', 'Stay in your scope']) assert.ok(!src.includes(old), old);
 });
 
 test('a topic slug is its own thread holding only its records', async () => {

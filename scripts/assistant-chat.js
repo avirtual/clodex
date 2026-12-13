@@ -66,7 +66,7 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
     service.dispose();
     return fail(`another assistant holds ${path.join(o.home, 'service.lock')} (pid ${st.holder && st.holder.pid}); stop it first`);
   }
-  print(`Assistant (clodent ${version}) with tools for team ${team}, acting dry. /help for commands.${st.current ? ` Current topic: ${st.current}.` : ''}`, { dim: true });
+  print(`Assistant (clodent ${version}) with tools for team ${team}, acting dry. Just type; /help lists the commands.${st.current ? ` Current topic: ${st.current}.` : ''}`, { dim: true });
   const rl = readline.createInterface({ input, output, terminal: tty, prompt: '> ' });
   if (tty) rl.prompt();
   try {
@@ -124,7 +124,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
     home: o.home, recordsRoot: o.records, records, supervisor, secret: k.key, maxBytes: o.maxBytes,
     onEntry: (e) => { for (const l of renderEntry(e)) print(l.text, l); },
   });
-  print(`Assistant (clodent ${v.version}). /help for commands.${chat.current ? ` Current topic: ${chat.current}.` : ''}`, { dim: true });
+  print(`Assistant (clodent ${v.version}). Just type; /help lists the commands.${chat.current ? ` Current topic: ${chat.current}.` : ''}`, { dim: true });
   const rl = readline.createInterface({ input, output, terminal: tty, prompt: '> ' });
   if (tty) rl.prompt();
   try {

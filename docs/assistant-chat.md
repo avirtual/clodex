@@ -18,18 +18,18 @@ It needs clodent 0.11.0 or newer and the API account's key. Options:
 
 ## Asking
 
-A message goes to the same topic as the previous one.
+Just type. Every message except an empty one is answered: it goes to the current topic, and with no current topic to `front`, the general assistant. No syntax is needed.
 
-- `@clodex what is open?` asks scope `clodex` and makes it the current topic.
-- `@clodex/assistant what is open?` asks only the records whose `topics:` line names `assistant`, as a thread of its own, and makes it the current topic.
-- `@avh @cameras what changed?` asks each named topic, at most three, one turn each; the answers print one after another under their names. The current topic stays.
-- `@front what is waiting on me?` asks the front thread, which is about no one project and has no records; `@front` is reserved even if a scope of that name exists.
+- `front` takes whatever no topic owns: a message with no current topic, an unknown `@name` (the whole message, name included), or more than three `@` names. Each turn its dispatch context lists the projects that exist (scope, record count, team, the first lines of its card, at most 6 KB), the current topic, what is waiting when the host knows it, peers when a list is given, and whether tools are available. Its seed carries a capabilities block generated from its mandate, the commands and the acting mode.
+- With tools, `front` asks a project with `consult { scope, question }`, at most three times per turn (a fourth is refused `consult limit`). A consult runs on the worker process from that scope's seed alone, with reads only, and is not added to the scope's thread; its cost is tagged kind `consult`. When a front turn consulted exactly one scope, that scope becomes the current topic.
+- When a project thread answers "not mine", the same words go once to `front`; you see front's answer, and the log keeps the decline, linked from the answer by `handoverFrom`. A decline never changes the current topic.
+- Shortcuts: `@clodex what is open?` asks scope `clodex` and makes it the current topic; `@clodex/assistant what is open?` asks only the records whose `topics:` line names `assistant`, as a thread of its own; `@avh @cameras what changed?` asks each named topic, at most three, one turn each, and the current topic stays; `@front words` asks the general assistant (`@front` is reserved even if a scope of that name exists); a bare `@scope` switches the current topic.
 - `/challenge words` (or `/challenge @scope words`) asks the topic to argue against you. It runs from the seed alone, without the thread's history; the exchange is added to the thread afterwards.
-- A bare `@scope` switches the current topic. A message to one topic makes it current only when it is answered: an error, an abort or a "not mine" leaves the current topic where it was.
+- A message to one topic makes it current only when it is answered: an error or an abort leaves the current topic where it was.
 - A turn carries, in its dispatch context only, up to three recent exchanges from other topics (at most 30 minutes old, each answer cut to 600 bytes), so "which of those" can be resolved. They are not kept in the thread.
-- An unknown name sends nothing and lists the scopes that have records.
+- An optional `operator.md` under `--home`, at most 4 KB, rides at the top of every thread's seed as your standing preferences. It can shape tone and priorities; it never adds a tool or an act to any job.
 
-After each answer a dim line gives the topic, the turn's cost, its seconds and the record tier: `all` (every record), `open` (only records with an open clause), or `none` (records did not fit in `--max-bytes`).
+After each answer a dim line names who answered (`front`, the scope, or `front via <scope>`), the turn's cost, its seconds and the record tier: `all` (every record), `open` (only records with an open clause), or `none` (records did not fit in `--max-bytes`).
 
 ## Commands
 

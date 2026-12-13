@@ -93,8 +93,8 @@ test('a socket path over 103 bytes throws SocketPathError and writes nothing', a
   assert.strictEqual(fs.existsSync(dir), false);
 });
 
-test('the shipped catalog is exactly the eight read verbs and the two act verbs', () => {
-  assert.deepStrictEqual(CATALOG.map((r) => r.name), ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'request_status', 'message_lead']);
+test('the shipped catalog is exactly the eight read verbs, the two act verbs and consult', () => {
+  assert.deepStrictEqual(CATALOG.map((r) => r.name), ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'request_status', 'message_lead', 'consult']);
   for (const r of CATALOG) assert.deepStrictEqual(Object.keys(r), ['name', 'description', 'inputSchema']);
 });
 
