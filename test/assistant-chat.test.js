@@ -379,6 +379,7 @@ function filesHolding(home, needle) {
 test('a key in the model reply or the operator line is redacted from every file and from the next set_messages', async () => {
   const { home, chat } = setup({ fake: { replies: [`The key is ${KEY}.\n\nclaims: 1 answered`] } });
   await chat.handle(`@avh is ${KEY} the key`);
+  assert.deepStrictEqual(filesHolding(home, KEY), []);
   await chat.handle('and the cap?');
   await chat.close();
   assert.deepStrictEqual(filesHolding(home, KEY), []);
