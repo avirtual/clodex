@@ -88,7 +88,10 @@ function createProc({ bin, env, workDir, coreFile, settingsFile, model, effort, 
     const args = argvFor({ model, effort, budgetUsd, coreFile, settingsFile, sessionId });
     return new Promise((resolve, reject) => {
       pending = { kind: 'init', resolve, reject };
-      child = spawn(cmd, [...pre, ...args], { cwd: workDir, env, stdio: ['pipe', 'pipe', 'pipe'] });
+      const spawned = spawn(cmd, [...pre, ...args], { cwd: workDir, env, stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawned;
+      const killOnHostExit = () => { try { spawned.kill('SIGKILL'); } catch { } };
+      process.on('exit', killOnHostExit);
       state.value = 'starting';
       const dec = new StringDecoder('utf8');
       let buf = '';
@@ -108,6 +111,7 @@ function createProc({ bin, env, workDir, coreFile, settingsFile, model, effort, 
       child.stdin.on('error', () => {});
       child.on('error', (err) => settle('reject', new Error(`clodent failed to start: ${err.message}`)));
       child.on('exit', (code, signal) => {
+        process.removeListener('exit', killOnHostExit);
         state.value = 'down';
         child = null;
         const tail = stderr.split('\n').filter((l) => l.trim()).slice(-3).join(' | ');

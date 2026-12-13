@@ -5,6 +5,10 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
+const IDLE_EXIT_MS = 10000;
+
+if (!process.argv.includes('--version') && !process.argv.includes('--input-format')) process.exit(0);
+
 const home = process.env.CLODENT_HOME || process.cwd();
 let config = {};
 try { config = JSON.parse(fs.readFileSync(path.join(home, 'fake.json'), 'utf8')); } catch { }
@@ -17,13 +21,16 @@ if (process.argv.includes('--version')) {
   process.exit(0);
 }
 
-record({ spawn: process.argv.slice(2), cwd: process.cwd(), envKeys: Object.keys(process.env).filter((k) => !k.startsWith('__CF_')).sort(), keyPresent: !!process.env.ANTHROPIC_API_KEY });
+record({ spawn: process.argv.slice(2), pid: process.pid, cwd: process.cwd(), envKeys: Object.keys(process.env).filter((k) => !k.startsWith('__CF_')).sort(), keyPresent: !!process.env.ANTHROPIC_API_KEY });
 emit({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', tools: config.tools || [], instruction_files: [], clodent_version: version });
 
 let total = 0;
 let turns = 0;
+let idle = setTimeout(() => process.exit(4), IDLE_EXIT_MS);
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => {
+  clearTimeout(idle);
+  idle = setTimeout(() => process.exit(4), IDLE_EXIT_MS);
   const msg = JSON.parse(line);
   record({ in: msg });
   if (msg.type === 'control_request') {

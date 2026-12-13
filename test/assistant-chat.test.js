@@ -1,10 +1,11 @@
 'use strict';
 
-const { test } = require('node:test');
+const { test, afterEach } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Readable, Writable } = require('node:stream');
+const { spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
 const { createChat } = require('../plugins/operator-assistant/chat.js');
@@ -27,12 +28,52 @@ function setup({ fake = {}, root = FIXTURE_ROOT, ceilingUsd } = {}) {
   fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify(fake));
   const clock = { t: NOON };
   const printed = [];
-  const make = () => createChat({
-    home, recordsRoot: root, records, bin: FAKE, childEnv: CHILD_ENV, secret: KEY,
-    ceilingUsd, now: () => new Date(clock.t), print: (text, opts) => printed.push(opts.dim ? `[dim] ${text}` : text),
-  });
+  const make = () => {
+    const c = createChat({
+      home, recordsRoot: root, records, bin: FAKE, childEnv: CHILD_ENV, secret: KEY,
+      ceilingUsd, now: () => new Date(clock.t), print: (text, opts) => printed.push(opts.dim ? `[dim] ${text}` : text),
+    });
+    opened.push({ chat: c, home });
+    return {
+      handle: (line) => bounded(c.handle(line), `handle ${JSON.stringify(line)}`),
+      close: () => bounded(c.close(), 'close'),
+      get current() { return c.current; },
+    };
+  };
   return { home, clock, printed, chat: make(), make };
 }
+
+const BOUND_MS = 20000;
+const opened = [];
+
+function bounded(promise, what) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what}: no reply within ${BOUND_MS} ms`)), BOUND_MS);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+async function noFakeLeft(home) {
+  const pids = fakeLog(home).filter((l) => l.spawn).map((l) => l.pid);
+  for (let i = 0; i < 100 && pids.some(alive); i++) await new Promise((r) => setImmediate(r));
+  return pids.filter(alive);
+}
+
+afterEach(async () => {
+  const homes = opened.splice(0);
+  await Promise.all(homes.map(({ chat }) => bounded(chat.close(), 'close after test')));
+  for (const { home } of homes) assert.deepStrictEqual(await noFakeLeft(home), [], `fake clodent still running for ${home}`);
+});
 
 function fakeLog(home) {
   const file = path.join(home, 'clodent-home', 'fake-log.jsonl');
@@ -225,10 +266,11 @@ test('the key reaches the child and no written file or printed line', async () =
   fs.writeFileSync(path.join(acct, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: KEY } }));
   const output = sink();
   const errput = sink();
-  const code = await main(['--home', home, '--account-dir', acct, '--clodent', FAKE, '--records', FIXTURE_ROOT], {
+  const code = await bounded(main(['--home', home, '--account-dir', acct, '--clodent', FAKE, '--records', FIXTURE_ROOT], {
     input: Readable.from(['@avh how is ride xp paid\n', '/cost\n', '/quit\n']), output, errput, env: { PATH: process.env.PATH, HOME: '/home/op', TMPDIR: '/tmp', LANG: 'C' },
-  });
+  }), 'main');
   assert.strictEqual(code, 0);
+  assert.deepStrictEqual(await noFakeLeft(home), []);
   assert.strictEqual(errput.text(), '');
   const spawned = fakeLog(home).find((l) => l.spawn);
   assert.strictEqual(spawned.keyPresent, true);
@@ -244,4 +286,11 @@ test('a settings file that is not JSON is refused without quoting it', () => {
   const acct = mkTmpRoot('assistant-chat-acct-');
   fs.writeFileSync(path.join(acct, 'settings.json'), `{"env":{"ANTHROPIC_API_KEY":"${KEY}"`);
   assert.deepStrictEqual(readKey(acct), { error: `${path.join(acct, 'settings.json')} is not valid JSON` });
+});
+
+test('the fake clodent run bare, as node --test runs every file under test/, exits at once and writes nothing', () => {
+  const dir = mkTmpRoot('assistant-chat-bare-');
+  const r = spawnSync(process.execPath, [FAKE], { cwd: dir, env: { PATH: process.env.PATH }, input: '', timeout: 20000 });
+  assert.strictEqual(r.status, 0);
+  assert.deepStrictEqual(fs.readdirSync(dir), []);
 });
