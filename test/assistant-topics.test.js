@@ -99,6 +99,9 @@ test('a second rebuild counts every hidden exchange and does not repeat the noti
   assert.strictEqual(second.rebuilt.dropped, 3);
   assert.strictEqual(second.messages[2].content, "[host notice] 3 earlier exchanges of this thread are not shown to you; the operator's log holds them.\n\n[operator] question 4");
   assert.strictEqual(second.messages[4].content, '[operator] question 5');
+  const same = topics.prepare({ ...again, messages: first.messages }, { now: NOW, card: CARD });
+  assert.strictEqual(same.rebuilt.dropped, 2);
+  assert.strictEqual(same.messages[2].content, "[host notice] 2 earlier exchanges of this thread are not shown to you; the operator's log holds them.\n\n[operator] question 3");
 });
 
 test('a changed card on a warm topic gives the host notice and keeps the messages', () => {
