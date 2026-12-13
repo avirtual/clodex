@@ -56,10 +56,10 @@ function fakeSignalTty() {
   return { tty: { onSignal: (fn) => { sigL.add(fn); return () => sigL.delete(fn); } }, signal: () => [...sigL].forEach((fn) => fn()) };
 }
 
-async function cli(argv, port, extra = {}) {
+async function cli(argv, port, extra = {}, onStdout = () => {}) {
   let stdout = '', stderr = '';
   const code = await run([...argv, '--url', `http://127.0.0.1:${port}`, '--token', TOKEN], {
-    stdout: (s) => (stdout += s), stderr: (s) => (stderr += s),
+    stdout: (s) => { stdout += s; onStdout(stdout); }, stderr: (s) => (stderr += s),
     env: {}, contextsFile: path.join(os.tmpdir(), 'nonexistent-clodexctl', 'contexts.json'),
     ...extra,
   });
@@ -72,15 +72,20 @@ const pairsOf = (url) => [...new URL(url, 'http://x').searchParams.entries()];
 test('P6 logs -f --since <future>: the cursor comes from the unfiltered page, not the empty survivor set', async () => {
   const sig = fakeSignalTty();
   const OLD = rows(40, OLD_TS);
+  let events = null, resnapshotted = false;
+  const fireActivity = () => { if (events && resnapshotted) setImmediate(() => activity(events, 'bob')); };
   const { server, seen } = followStub({
-    onEventsOpen: (state) => {
-      setTimeout(() => activity(state.events, 'bob'), 40);
-      setTimeout(() => sig.signal(), 140);
+    onEventsOpen: (state) => { events = state.events; fireActivity(); },
+    transcript: (i) => {
+      if (i === 1) { resnapshotted = true; fireActivity(); }
+      return i <= 1 ? OLD : [...OLD, { role: 'assistant', text: 'brand new', ts: FUTURE }];
     },
-    transcript: (i) => (i <= 1 ? OLD : [...OLD, { role: 'assistant', text: 'brand new', ts: FUTURE }]),
   });
+  const bound = setTimeout(() => sig.signal(), 5000);
   const port = await listen(server);
-  const { code, stdout } = await cli(['logs', 'bob', '-f', '--since', FUTURE], port, { tty: sig.tty });
+  const { code, stdout } = await cli(['logs', 'bob', '-f', '--since', FUTURE], port, { tty: sig.tty },
+    (out) => { if (out.includes('brand new')) sig.signal(); });
+  clearTimeout(bound);
   try {
     assert.strictEqual(code, 0);
     const urls = transcriptUrls(seen);
