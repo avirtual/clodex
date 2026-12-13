@@ -208,6 +208,16 @@ Teams control plane. `scripts/clodex-team.js`, registry
 - Spawn has no verb on purpose: `[agent:spawn name:X template:Y]` already
   exists; duplicating it here would be ceremony.
 
+## clodex-records
+
+Project records. `scripts/clodex-records.js`, registry
+`~/.clodex/library/exec/clodex-records.json`; shipped, granted to no seat.
+`add` writes a record whose `writer` is `CLODEX_SEAT` and whose scope is
+`CLODEX_TEAM`, or `CLODEX_SEAT` when that is empty; the schema refuses
+`writer`, `scope` and `node` in the payload. `check` and `show` read the seat's
+scope. Replies and refusals come on stderr; a refusal exits 1 with one line.
+The payload may span lines. Format and refusal codes: docs/records.md.
+
 ## Granting a seat this tool
 
 Two spawn-time grants (both ride templates / persisted config):

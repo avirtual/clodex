@@ -81,7 +81,7 @@ Each refusal is one line, `refused <code>: <detail>`:
 
 From a shell, `node ~/.clodex/bin/clodex-records.js add <scope> --file <payload.json> [--root <dir>]` does the same with `writer: cli` and replies on stdout.
 
-## Who can write the store
+## The trust claim
 
 1. In this first step nothing attributes a record. `writer` on a record written through the exec command is the seat the host ran it for; a file placed by hand can name any writer, and nothing checks who said the words a quote carries.
 2. A seat without `protectCredentials` gets no sandbox, so it can read and write every file under `~/.clodex`, records included. A seat with `protectCredentials` is denied writes to each top-level entry of `~/.clodex` except `projects` that existed when its settings were built, `memory/` included, and is denied reads only of token and credential files: it can read every record, and it can write `memory/` if that directory was created after it launched. The exec command runs as a host child outside the seat's sandbox, so it writes for both kinds of seat. `test/records-lead-access.test.js` records this fact.
