@@ -40,7 +40,7 @@ function createService({
   const chanDir = path.join(home, 'chan', 'desk');
   const oplog = createOplog({ dir: p.log });
   const ledger = createLedger({ dir: p.cost });
-  const lockArgs = { fs, file: lockFile, ...lockOptions };
+  const lockArgs = { fs, file: lockFile, cmdline: () => null, ...lockOptions };
 
   let config = readConfig();
   let locked = false;
@@ -52,6 +52,8 @@ function createService({
   let turning = false;
   let secret = null;
   let firstId = null;
+  let abortPending = false;
+  let socketPathBad = false;
   const mandates = new WeakMap();
   const claimsByOp = new Map();
 
@@ -91,7 +93,8 @@ function createService({
   }
 
   function start() {
-    if (locked || holder) return;
+    if (locked) return;
+    holder = null;
     fs.mkdirSync(home, { recursive: true, mode: 0o700 });
     const verdict = headlessLock.acquireLock(lockArgs);
     if (verdict.action !== 'take') {
@@ -197,7 +200,11 @@ function createService({
           handle: (req, ctl) => parts.tools.handle(parts.conv.proc('desk'), req, ctl),
         });
         return parts;
-      })();
+      })().then((parts) => { socketPathBad = false; return parts; }, (e) => {
+        building = null;
+        socketPathBad = !!(e && e.name === 'SocketPathError');
+        throw e;
+      });
     }
     const b = await building;
     if (!locked || disposed) {
@@ -239,7 +246,7 @@ function createService({
       readOnly: !!config.enabled && !locked && !disposed,
       holder: holder ? { ...holder } : null,
       proc: st.proc,
-      needs: st.needs || null,
+      needs: socketPathBad ? 'socket-path' : (st.needs || null),
       current: currentThread(),
       acting: modeFrom(config.acting, stop),
       busy: turning,
@@ -303,8 +310,10 @@ function createService({
     if (turning) return refuse('busy', 'a turn is running');
     turning = true;
     firstId = null;
+    abortPending = false;
     try {
       const b = await build();
+      if (abortPending) return refuse('aborted', 'aborted before the turn was sent');
       await b.conv.handle(text);
       return firstId ? { ok: true, id: firstId } : refuse('empty', 'nothing to send');
     } catch (e) {
@@ -317,6 +326,7 @@ function createService({
   async function abort() {
     const g = guard({ write: true });
     if (g) return g;
+    if (turning) abortPending = true;
     if (built) await built.conv.abort();
     return { ok: true };
   }
@@ -333,13 +343,13 @@ function createService({
     if ('enabled' in patch && typeof patch.enabled !== 'boolean') problems.push('enabled must be true or false');
     if ('acting' in patch && !MODES.includes(patch.acting)) problems.push(`acting must be one of ${MODES.join(', ')}`);
     if (problems.length) return { ok: false, problems };
-    if (!config.enabled && !(keys.length === 1 && patch.enabled === true)) return refuse('disabled', 'the assistant is off; enable it first');
+    if (!config.enabled && patch.enabled !== true) return refuse('disabled', 'the assistant is off; enable it first');
+    if (patch.enabled === true) enable();
     if (config.enabled && holder) return refuse('read-only', `another assistant service holds ${lockFile} (pid ${holder.pid})`);
     if ('acting' in patch) {
       if (built) await built.acts.setMode(patch.acting);
       else writeConfig({ acting: patch.acting });
     }
-    if (patch.enabled === true) enable();
     if (patch.enabled === false) disable();
     return { ok: true, problems: [] };
   }
@@ -368,9 +378,13 @@ function createService({
   async function clearUnknown(op, { by } = {}) {
     const g = guard({ write: true });
     if (g) return g;
-    const acts = built ? built.acts : makeActs();
-    const r = await acts.clearUnknown(op, { by });
-    return r.ok ? { ok: true } : refuse('invalid', r.error);
+    try {
+      const acts = built ? built.acts : makeActs();
+      const r = await acts.clearUnknown(op, { by });
+      return r.ok ? { ok: true } : refuse('invalid', r.error);
+    } catch (e) {
+      return redact(refuse('error', String((e && e.message) || e)));
+    }
   }
 
   function dispose() {

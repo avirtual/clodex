@@ -4,7 +4,7 @@
 
 The supervisor is constructed when the service takes the lock, so `reapOrphan` runs before any send; constructing it spawns nothing. Channel, tools, acts and conversation are built at the first `send`, the channel before the first spawn, since the supervisor reads `channelEnv` only when it spawns.
 
-The lock is `headless-lock.js` `acquireLock` on `service.lock` under the home: a holder whose pid is dead, or alive with a different process identity, is taken over. A holder with no recorded identity falls back to the command-line check written for `headless-main`, which takes over any other live pid.
+The lock is `headless-lock.js` `acquireLock` on `service.lock` under the home: a holder whose pid is dead, or alive with a different process identity, is taken over. A live holder with no recorded identity is kept: `cmdline` defaults to `() => null`, so `headless-lock`'s command-line fallback refuses.
 
 ## viewOf
 

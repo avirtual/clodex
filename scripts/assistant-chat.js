@@ -8,6 +8,7 @@ const records = require('./clodex-records.js');
 const { createConversation, renderEntry, MODEL, EFFORT, CORE_FILE } = require('../operator-assistant-chat.js');
 const { createSupervisor } = require('../operator-assistant-supervisor.js');
 const { parseArgs, readKey, childEnvFor, checkClodent } = require('../operator-assistant-launch.js');
+const headlessLock = require('../headless-lock.js');
 
 const EXIT_WAIT_MS = 10000;
 
@@ -106,6 +107,10 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
   const tty = !!output.isTTY;
   const print = (text, { dim } = {}) => output.write(dim && tty ? `\x1b[2m${text}\x1b[0m\n` : `${text}\n`);
   if (split.team) return runTools({ team: split.team, o, env, input, output, print, fail, tty, version: v.version });
+  const lockArgs = { file: path.join(o.home, 'service.lock'), cmdline: () => null };
+  require('fs').mkdirSync(o.home, { recursive: true, mode: 0o700 });
+  const held = headlessLock.acquireLock(lockArgs);
+  if (held.action !== 'take') return fail(`another assistant holds ${lockArgs.file} (pid ${held.pid}); stop it first`);
   const live = new Set();
   const exited = [];
   const supervisor = createSupervisor({
@@ -134,6 +139,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
     const pid = supervisor.status().desk.pid;
     if (pid) live.add(pid);
     supervisor.dispose();
+    headlessLock.releaseLock(lockArgs);
     const deadline = Date.now() + EXIT_WAIT_MS;
     while (live.size && Date.now() < deadline) {
       await new Promise((r) => { exited.push(r); const t = setTimeout(r, deadline - Date.now()); t.unref(); });

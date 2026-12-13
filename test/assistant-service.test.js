@@ -8,6 +8,9 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
 const { createService } = require('../operator-assistant-service.js');
 const { createSupervisor } = require('../operator-assistant-supervisor.js');
+const { createChannel: realChannel, SocketPathError } = require('../operator-assistant-channel.js');
+const { main: chatMain } = require('../scripts/assistant-chat.js');
+const { Readable, Writable } = require('node:stream');
 
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const KEY = 'sk-ant-api03-FAKE-literal-key-9f8e7d';
@@ -97,8 +100,8 @@ test('a second service on the same home is read-only and names the holder', asyn
   assert.strictEqual(fs.existsSync(path.join(w.home, 'service.lock')), false);
 });
 
-test('a full send with one board call: the call is answered, and the key is in no return value and no broadcast', async () => {
-  const w = world({ calls: [[{ tool: 'board', args: {} }]] });
+test('a full send with one board call: the call is answered, and the key is in no return value, no broadcast and no written file', async () => {
+  const w = world({ calls: [[{ tool: 'board', args: {} }, { tool: 'ticket', args: { id: KEY } }]], replies: [`The key is ${KEY}.\n\nclaims: 1 answered`] });
   const svc = createService(w.deps());
   const returned = [];
   try {
@@ -109,12 +112,17 @@ test('a full send with one board call: the call is answered, and the key is in n
     assert.match(r.id, /^e-\d{8}-0001$/);
     const answer = w.answers()[0];
     assert.strictEqual(answer.kind, 'answer', 'ENTER: the turn was answered');
-    assert.deepStrictEqual(toolRows(answer), [{ tool: 'board', args: {}, ok: true, bytes: 44 }]);
+    assert.deepStrictEqual(toolRows(answer)[0], { tool: 'board', args: {}, ok: true, bytes: 44 });
+    assert.deepStrictEqual(toolRows(answer)[1].args, { id: '[key]' });
+    assert.ok(answer.text.includes('[key]'), answer.text);
     const call = w.fakeLog().find((l) => l.call);
     assert.deepStrictEqual(call.reply, { ok: true, status: 'ok', reply: 'board clodex: 1 ticket\nt7 open Fix the board' });
     assert.ok(w.broadcasts.length >= 2, 'ENTER: entries were broadcast');
     for (const v of [...returned, ...w.broadcasts]) assert.ok(!JSON.stringify(v).includes(KEY), JSON.stringify(v));
-    for (const f of ['config.json', 'service.lock']) assert.ok(!fs.readFileSync(path.join(w.home, f), 'utf8').includes(KEY));
+    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.isFile() ? [path.join(d, e.name)] : []));
+    const written = walk(w.home).filter((f) => !f.startsWith(path.join(w.home, 'clodent-home') + path.sep));
+    assert.ok(written.some((f) => f.endsWith('service.lock')), 'ENTER: the lock file was walked');
+    for (const f of written) assert.ok(!fs.readFileSync(f, 'utf8').includes(KEY), f);
   } finally {
     svc.dispose();
   }
@@ -267,4 +275,125 @@ test('dispose removes the socket and the lock and stops the process', async () =
   assert.strictEqual(fs.existsSync(path.join(w.home, 'service.lock')), false);
   assert.deepStrictEqual(await svc.send({ text: 'again' }), { ok: false, code: 'disposed', detail: 'the assistant service is disposed' });
   assert.strictEqual(w.supervisors[0].status().desk.proc, 'down');
+});
+
+test('a live holder with no recorded identity keeps the lock: the newcomer is read-only and the file is unchanged', () => {
+  const w = world();
+  fs.writeFileSync(path.join(w.home, 'service.lock'), String(process.pid));
+  const svc = createService(w.deps({ lockOptions: { platform: 'darwin', ownPid: 111, probe: () => {}, identity: (pid) => LOCK_ID[pid] || null } }));
+  try {
+    const st = svc.state();
+    assert.strictEqual(st.readOnly, true);
+    assert.deepStrictEqual(st.holder, { pid: process.pid });
+    assert.strictEqual(fs.readFileSync(path.join(w.home, 'service.lock'), 'utf8'), String(process.pid));
+    assert.strictEqual(w.supervisors.length, 0);
+  } finally {
+    svc.dispose();
+  }
+  assert.strictEqual(fs.readFileSync(path.join(w.home, 'service.lock'), 'utf8'), String(process.pid));
+});
+
+test('enable retries the lock once the holder is gone', async () => {
+  const w = world();
+  const first = createService(w.deps());
+  const second = createService(w.deps({ lockOptions: { platform: 'darwin', ownPid: 222, probe: () => {}, identity: (pid) => LOCK_ID[pid] || null, cmdline: () => null } }));
+  try {
+    assert.strictEqual(second.state().readOnly, true);
+    first.dispose();
+    assert.deepStrictEqual(second.enable(), { ok: true, readOnly: false, holder: null });
+    assert.strictEqual(fs.readFileSync(path.join(w.home, 'service.lock'), 'utf8'), '222\nutc:start-222');
+  } finally {
+    second.dispose();
+  }
+});
+
+const countTurns = (turns) => (o) => {
+  const s = createSupervisor(o);
+  const desk = s.procs.desk;
+  const turn = desk.turn;
+  desk.turn = (...a) => { turns.push(a[0]); return turn(...a); };
+  return s;
+};
+
+test('an abort during the build stops the turn: aborted, and zero turns reach the supervisor', async () => {
+  const w = world();
+  let open;
+  const gate = new Promise((r) => { open = r; });
+  const turns = [];
+  const svc = createService(w.deps({ createChannel: async (o) => { await gate; return realChannel(o); }, createSupervisor: countTurns(turns) }));
+  try {
+    const pending = svc.send({ text: '@clodex hi' });
+    assert.deepStrictEqual(await svc.abort(), { ok: true });
+    open();
+    assert.deepStrictEqual(await pending, { ok: false, code: 'aborted', detail: 'aborted before the turn was sent' });
+    assert.deepStrictEqual(turns, []);
+    assert.strictEqual((await svc.send({ text: '@clodex hi' })).ok, true);
+    assert.strictEqual(turns.length, 1, 'ENTER: the counter sees a turn');
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('a failed build is retried at the next send; a socket path too long reads needs socket-path', async () => {
+  const w = world();
+  let n = 0;
+  const svc = createService(w.deps({ createChannel: async (o) => { n += 1; if (n === 1) throw new SocketPathError('/very/long/sock'); return realChannel(o); } }));
+  try {
+    assert.strictEqual((await svc.send({ text: '@clodex hi' })).code, 'error');
+    assert.strictEqual(svc.state().needs, 'socket-path');
+    assert.strictEqual((await svc.send({ text: '@clodex hi' })).ok, true);
+    assert.strictEqual(n, 2);
+    assert.strictEqual(svc.state().needs, null);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('clearUnknown returns a refusal when the durable append throws', async () => {
+  const w = world();
+  const line = { at: '2026-12-14T10:00:02.000Z', kind: 'act', state: 'pending', op: 'op-b', verb: 'message_lead', to: { node: '', team: 'clodex', seat: 'clodex-lead' }, ref: 'as-2' };
+  const file = path.join(w.home, 'log', '2026-12.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(line)}\n`);
+  fs.chmodSync(file, 0o444);
+  const svc = createService(w.deps({ now: () => new Date('2026-12-14T12:00:00.000Z') }));
+  try {
+    const r = await svc.clearUnknown('op-b', { by: 'operator' });
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.code, 'error');
+    assert.match(r.detail, /EACCES|EPERM/);
+  } finally {
+    svc.dispose();
+    fs.chmodSync(file, 0o644);
+  }
+});
+
+test('setConfig with enabled true on a disabled service enables it and applies the other keys', async () => {
+  const w = world({ enabled: false, acting: 'on' });
+  const svc = createService(w.deps());
+  try {
+    assert.deepStrictEqual(await svc.setConfig({ enabled: true, acting: 'dry' }), { ok: true, problems: [] });
+    const st = svc.state();
+    assert.deepStrictEqual([st.enabled, st.readOnly, st.acting], [true, false, 'dry']);
+    const disk = JSON.parse(fs.readFileSync(path.join(w.home, 'config.json'), 'utf8'));
+    assert.deepStrictEqual([disk.enabled, disk.acting], [true, 'dry']);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('assistant-chat without --tools refuses while a live holder has the service lock, and spawns nothing', async () => {
+  const w = world();
+  const lock = path.join(w.home, 'service.lock');
+  fs.writeFileSync(lock, String(process.ppid));
+  let err = '';
+  const errput = new Writable({ write(c, _e, cb) { err += c; cb(); } });
+  const output = new Writable({ write(_c, _e, cb) { cb(); } });
+  const code = await chatMain(['--home', w.home, '--account-dir', path.join(w.root, 'acct'), '--clodent', FAKE, '--records', path.join(w.root, 'rec')], {
+    input: Readable.from(['/quit\n']), output, errput, env: { PATH: process.env.PATH },
+  });
+  assert.strictEqual(code, 1);
+  assert.strictEqual(err, `assistant-chat: another assistant holds ${lock} (pid ${process.ppid}); stop it first\n`);
+  assert.strictEqual(fs.readFileSync(lock, 'utf8'), String(process.ppid));
+  assert.deepStrictEqual(w.fakeLog().filter((l) => l.spawn), []);
 });
