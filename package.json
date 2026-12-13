@@ -66,6 +66,7 @@
       "scripts/clodex-monitor.js",
       "scripts/clodex-run-tests.js",
       "scripts/clodex-ctl-admin.js",
+      "scripts/clodex-records.js",
       "wire/**/*",
       "renderer/**/*",
       "plugins/**/*",
