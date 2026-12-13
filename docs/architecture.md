@@ -239,7 +239,8 @@ bundle), whose packaged form is the Docker image under
   **operator-assistant-card.js** a scope's card from its records;
   **operator-assistant-context.js** a thread's seed and per-turn record context;
   **operator-assistant-topics.js** per-topic thread history;
-  **operator-assistant-ledger.js** `createLedger` (the cost ledger);
+  **operator-assistant-ledger.js** `createLedger` (the cost ledger, `rev`, `compare`);
+  **operator-assistant-estimate.js** `createEstimate` (the next turn's cost estimate);
   **operator-assistant-oplog.js** `createOplog` (the operator log);
   **operator-assistant-channel.js** `createChannel` (one tool socket and its
   `mcp-tools.json` per clodent process, over `intent-socket.js` `createIntentSocketServer`);

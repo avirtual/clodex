@@ -134,3 +134,25 @@ test('a scope with no records gets the stage 2 sentence', () => {
   const c = context.build('nothing', opts);
   assert.deepStrictEqual(c, { text: `${HEADER}\nNo records were attached to this dispatch.\n`, attached: [], bytes: 154, tier: 'all' });
 });
+
+test('the seed cap is 160000 bytes', () => {
+  assert.strictEqual(context.SEED_MAX_BYTES, 160000);
+});
+
+test('a 200 KB scope seeds on tier open saying not loaded, and loadAll seeds it whole once under its own key', () => {
+  const big = mkTmpRoot('assistant-context-big-');
+  fs.cpSync(path.join(root, 'avh'), path.join(big, 'avh'), { recursive: true });
+  const id = (i) => `avh-20261220-b${String(i).padStart(3, '0')}`;
+  for (let i = 0; i < 90; i++) {
+    const head = [`id: ${id(i)}`, 'scope: avh', 'node: murmur', 'writer: avh-lead', `recorded_at: 2026-12-20T10:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z`, 'kind: decision', 'topics: ride-xp', 'taken_by: self'];
+    if (i) head.push(`supersedes: ${id(i - 1)} all replaces`);
+    const clauses = Array.from({ length: 8 }, (_, k) => `c${k + 1} statement: ${'x'.repeat(280)} ${i}.`);
+    fs.writeFileSync(path.join(big, 'avh', 'records', `${id(i)}.md`), `${[...head, '', ...clauses].join('\n')}\n`);
+  }
+  const capped = context.seedRecords('avh', { records, root: big });
+  assert.deepStrictEqual([capped.tier, capped.attached.includes(id(0)), capped.attached.includes(id(89)), /not loaded/.test(capped.sentence)], ['open', false, true, true]);
+  const whole = context.seedRecords('avh', { records, root: big, loadAll: true });
+  assert.deepStrictEqual([whole.tier, whole.attached.includes(id(0)), whole.bytes > 200000], ['all', true, true]);
+  assert.notStrictEqual(whole.key, capped.key);
+  assert.strictEqual(context.seedRecords('avh', { records, root: big }).key, capped.key);
+});

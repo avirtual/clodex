@@ -68,7 +68,7 @@ function build(scope, { records, root, now = Date.now(), siblings = [], maxBytes
   return pick;
 }
 
-const SEED_MAX_BYTES = 200000;
+const SEED_MAX_BYTES = 160000;
 
 function recordsKey(root, scope, extra) {
   const hash = crypto.createHash('sha256').update(`${extra}\n`);
@@ -94,9 +94,9 @@ function otherTopicsSentence(scope, topic, loaded, rest) {
   return `This thread holds only the records of ${scope} whose topics name ${topic} (${loaded} of ${loaded + rest.length}).${tail}\n`;
 }
 
-function seedRecords(scope, { records, root, topic = null, maxBytes = SEED_MAX_BYTES }) {
+function seedRecords(scope, { records, root, topic = null, maxBytes = SEED_MAX_BYTES, loadAll = false }) {
   const name = topic ? `${scope}/${topic}` : scope;
-  const key = recordsKey(root, scope, `${topic || ''}\0${maxBytes}`);
+  const key = recordsKey(root, scope, `${topic || ''}\0${maxBytes}${loadAll ? '\0all' : ''}`);
   const loaded = readScope(records, root, scope);
   const every = loaded ? loaded.records : [];
   const all = topic ? every.filter((e) => e.record.topics.includes(topic)) : every;
@@ -118,7 +118,7 @@ function seedRecords(scope, { records, root, topic = null, maxBytes = SEED_MAX_B
     const sentence = tierSentence(tier, name, all.length, set.length);
     const text = [...prefix, ...set.map(recordText)].join('\n');
     pick = { text, sentence, attached: set.map((e) => e.record.id), bytes: Buffer.byteLength(text), tier, key };
-    if (pick.bytes <= maxBytes) break;
+    if (loadAll || pick.bytes <= maxBytes) break;
   }
   return pick;
 }
