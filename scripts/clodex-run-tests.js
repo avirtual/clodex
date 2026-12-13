@@ -402,6 +402,7 @@ const OWN_TREE_READERS = [
   ]],
   ['tracked *.js outside test/', (rel) => rel.endsWith('.js') && !rel.startsWith('test/'), [
     'test/browser-detached.test.js',
+    'test/deliver-as-operator.test.js',
     'test/hold-recovery-single-source.test.js',
     'test/plugin-core-innocence.test.js',
     'test/record-dropper-census.test.js',

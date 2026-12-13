@@ -240,7 +240,11 @@ bundle), whose packaged form is the Docker image under
   **operator-assistant-topics.js** per-topic thread history;
   **operator-assistant-ledger.js** `createLedger` (the cost ledger, `rev`, `compare`);
   **operator-assistant-estimate.js** `createEstimate` (the next turn's cost estimate);
-  **operator-assistant-oplog.js** `createOplog` (the operator log).
+  **operator-assistant-oplog.js** `createOplog` (the operator log);
+  **operator-assistant-channel.js** `createChannel` (one tool socket and its
+  `mcp-tools.json` per clodent process, over `intent-socket.js` `createIntentSocketServer`);
+  **operator-assistant-tools.js** `createTools` (the read verbs of
+  `resources/operator-assistant/tools.json`, checked against the job's mandate).
 - **idle-pause.js** — the idle question: `idleCandidates` (live sessions idle
   past the threshold, each pausable or exempt with one reason), `shouldAsk`
   (5 or more pausable, "Not now" memory) and `createIdlePauseAsker` (the automatic mode,
