@@ -71,6 +71,12 @@ function boardLine(t) {
   return [t.id, t.state || '?', t.assignee ? `@${t.assignee}` : '', ticketTitle(t.spec || '')].filter(Boolean).join(' ');
 }
 
+function noteLine(n) {
+  if (typeof n === 'string') return n;
+  const head = [n && n.id, n && n.from, n && n.time].filter((v) => typeof v === 'string' && v).join(' ');
+  return `${head}: ${String((n && n.text) || '').replace(/\n/g, '\n  ')}`;
+}
+
 const FORMAT = {
   board(rows, args) {
     const list = (Array.isArray(rows) ? rows : []).filter((t) => t && (!args.state || t.state === args.state));
@@ -101,7 +107,7 @@ const FORMAT = {
   },
   inbox(rows) {
     const list = Array.isArray(rows) ? rows : [];
-    return [`inbox: ${list.length} note${list.length === 1 ? '' : 's'}`, ...list.map((n) => JSON.stringify(n))].join('\n');
+    return [`inbox: ${list.length} note${list.length === 1 ? '' : 's'}`, ...list.map(noteLine)].join('\n');
   },
   records(out) {
     return typeof out === 'string' ? out : JSON.stringify(out);
