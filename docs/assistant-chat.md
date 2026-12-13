@@ -14,7 +14,7 @@ It needs clodent 0.11.0 or newer and the API account's key. Options:
 | `--account-dir <dir>` | `~/.clodex/accounts/api` | where `settings.json` holds `env.ANTHROPIC_API_KEY` |
 | `--home <dir>` | `~/.clodex/assistant` | where the log, ledger and topic files live |
 | `--records <dir>` | `~/.clodex/memory` | the record store, `<scope>/records/<id>.md` |
-| `--max-bytes <n>` | `200000` | how many bytes of records a thread's seed may hold; above it only records with an open clause are loaded |
+| `--max-bytes <n>` | `600000` | how many bytes of records a thread's seed may hold; above it the seed is filled with every record that has an open clause, then the newest of the rest |
 
 ## Asking
 
@@ -29,7 +29,7 @@ A message goes to the same topic as the previous one.
 - A turn carries, in its dispatch context only, up to three recent exchanges from other topics (at most 30 minutes old, each answer cut to 600 bytes), so "which of those" can be resolved. They are not kept in the thread.
 - An unknown name sends nothing and lists the scopes that have records.
 
-After each answer a dim line gives the topic, the turn's cost, its seconds and the record tier: `all` (every record), `open` (only records with an open clause), or `none` (records did not fit in `--max-bytes`).
+After each answer a dim line gives the topic, the turn's cost, its seconds and the record tier: `all` (every record), `partial` (records with an open clause first, newest first, then the newest of the rest, each whole, until `--max-bytes` is reached; records superseded in full go last, and the seed names what is not loaded), or `none` (not even one record fits).
 
 ## Commands
 

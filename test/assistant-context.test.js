@@ -41,7 +41,7 @@ Closed and not listed: 6 clauses in 2 records. Rejected files: 1.
 
 const HEADER = '[Dispatch context from the host, for this turn only: it will not be in your history. Now: 2026-12-14 09:12Z.]\n';
 const ALL_SENTENCE = 'Attached: every record of avh (6 of 6).';
-const OPEN_SENTENCE = 'Attached: every record of avh that has a clause still open (5 of 6). Settled records exist and are not loaded: 1 of 6, every clause in them closed; their absence does not mean a thing was never decided. A question about how a position came about needs them, so say that instead of guessing.';
+const PARTIAL_SENTENCE = 'Attached: 5 of 6 records, every record with an open clause and none of the rest; 1 older record is not loaded and can be read with the records tool.';
 const NONE_SENTENCE = 'No record of avh is loaded for this dispatch: records exist and are not loaded, 6 of 6, as they do not fit. An answer that rests on them must say they are not loaded here, never that nothing was decided.';
 
 test('the card of the fixture scope is the literal card', () => {
@@ -90,13 +90,56 @@ test('tier all attaches every record whole in id order', () => {
   assert.strictEqual(c.bytes, 2368);
 });
 
-test('tier open drops the settled record and says how many are not loaded', () => {
+test('tier partial drops the settled record and says what is not loaded', () => {
   const c = context.build('avh', { ...opts, maxBytes: 2300 });
-  assert.strictEqual(c.tier, 'open');
+  assert.strictEqual(c.tier, 'partial');
   assert.deepStrictEqual(c.attached, ['avh-20261209-h4tn', 'avh-20261210-q9zx', 'avh-20261212-k3fq', 'avh-20261213-a1b2', 'avh-20261213-c3d4']);
-  assert.ok(c.text.startsWith(`${HEADER}\n${OPEN_SENTENCE}\n\n=== records/avh-20261209-h4tn.md\n`));
+  assert.ok(c.text.startsWith(`${HEADER}\n${PARTIAL_SENTENCE}\n\n=== records/avh-20261209-h4tn.md\n`));
   assert.ok(!c.text.includes('=== records/avh-20261201-p7ma.md'));
-  assert.strictEqual(c.bytes, 2089);
+  assert.strictEqual(c.bytes, 1947);
+});
+
+function fillScope() {
+  const dir = mkTmpRoot('assistant-context-fill-');
+  fs.mkdirSync(path.join(dir, 'fill', 'records'), { recursive: true });
+  const rec = (day, sfx, sup) => {
+    const id = `fill-202612${day}-${sfx}`;
+    const head = [`id: ${id}`, 'scope: fill', 'node: murmur', 'writer: fill-lead', `recorded_at: 2026-12-${day}T10:00:00Z`, 'kind: decision', 'topics: ladder', 'taken_by: self'];
+    if (sup) head.push(`supersedes: ${sup}`);
+    fs.writeFileSync(path.join(dir, 'fill', 'records', `${id}.md`), `${[...head, '', `c1 statement: The ladder has step ${sfx}.`].join('\n')}\n`);
+  };
+  rec('01', 'aaaa');
+  rec('02', 'bbbb', 'fill-20261201-aaaa c1 drops');
+  rec('03', 'cccc');
+  rec('04', 'dddd', 'fill-20261203-cccc c1 drops');
+  rec('05', 'eeee');
+  rec('06', 'ffff', 'fill-20261205-eeee all replaces');
+  rec('07', 'gggg');
+  rec('08', 'hhhh', 'fill-20261207-gggg c1 drops');
+  return dir;
+}
+
+test('a partial fill takes every open record, then the newest closed, and a record superseded in full last', () => {
+  const dir = fillScope();
+  const whole = context.seedRecords('fill', { records, root: dir });
+  assert.deepStrictEqual([whole.tier, whole.bytes], ['all', 1931]);
+  const six = context.seedRecords('fill', { records, root: dir, maxBytes: 1500 });
+  assert.deepStrictEqual([six.tier, six.bytes], ['partial', 1489]);
+  assert.deepStrictEqual(six.attached, ['fill-20261202-bbbb', 'fill-20261203-cccc', 'fill-20261204-dddd', 'fill-20261206-ffff', 'fill-20261207-gggg', 'fill-20261208-hhhh']);
+  assert.strictEqual(six.sentence, 'Attached: 6 of 8 records, every record with an open clause and the newest of the rest back to 2026-12-03; 2 records are not loaded and can be read with the records tool.\n');
+  const five = context.seedRecords('fill', { records, root: dir, maxBytes: 1488 });
+  assert.deepStrictEqual(five.attached, ['fill-20261202-bbbb', 'fill-20261204-dddd', 'fill-20261206-ffff', 'fill-20261207-gggg', 'fill-20261208-hhhh']);
+  assert.strictEqual(five.sentence, 'Attached: 5 of 8 records, every record with an open clause and the newest of the rest back to 2026-12-07; 3 older records are not loaded and can be read with the records tool.\n');
+  const one = context.seedRecords('fill', { records, root: dir, maxBytes: 300 });
+  assert.deepStrictEqual(one.attached, ['fill-20261208-hhhh']);
+  assert.strictEqual(one.sentence, 'Attached: 1 of 8 records, 1 of 4 records with an open clause and none of the rest; 7 older records are not loaded and can be read with the records tool.\n');
+});
+
+test('a budget smaller than the smallest record gives tier none', () => {
+  const dir = fillScope();
+  const none = context.seedRecords('fill', { records, root: dir, maxBytes: 200 });
+  assert.deepStrictEqual([none.tier, none.attached, none.text], ['none', [], '']);
+  assert.strictEqual(none.sentence, 'No record of fill is loaded for this dispatch: records exist and are not loaded, 8 of 8, as they do not fit. An answer that rests on them must say they are not loaded here, never that nothing was decided.\n');
 });
 
 test('tier none attaches no record and says they exist', () => {
@@ -106,8 +149,8 @@ test('tier none attaches no record and says they exist', () => {
   assert.strictEqual(c.text, `${HEADER}\n${NONE_SENTENCE}\n`);
 });
 
-test('the open and none texts say not loaded and never not recorded', () => {
-  for (const s of [OPEN_SENTENCE, NONE_SENTENCE]) {
+test('the partial and none texts say not loaded and never not recorded', () => {
+  for (const s of [PARTIAL_SENTENCE, NONE_SENTENCE]) {
     assert.ok(s.includes('not loaded'));
     assert.ok(!s.includes('not recorded'));
   }
@@ -135,24 +178,26 @@ test('a scope with no records gets the stage 2 sentence', () => {
   assert.deepStrictEqual(c, { text: `${HEADER}\nNo records were attached to this dispatch.\n`, attached: [], bytes: 154, tier: 'all' });
 });
 
-test('the seed cap is 160000 bytes', () => {
-  assert.strictEqual(context.SEED_MAX_BYTES, 160000);
+test('the seed cap is 600000 bytes', () => {
+  assert.strictEqual(context.SEED_MAX_BYTES, 600000);
 });
 
-test('a 200 KB scope seeds on tier open saying not loaded, and loadAll seeds it whole once under its own key', () => {
+test('a 172 KB scope seeds whole under the default, a lower cap fills part of it, and loadAll seeds it whole under its own key', () => {
   const big = mkTmpRoot('assistant-context-big-');
   fs.cpSync(path.join(root, 'avh'), path.join(big, 'avh'), { recursive: true });
   const id = (i) => `avh-20261220-b${String(i).padStart(3, '0')}`;
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 65; i++) {
     const head = [`id: ${id(i)}`, 'scope: avh', 'node: murmur', 'writer: avh-lead', `recorded_at: 2026-12-20T10:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z`, 'kind: decision', 'topics: ride-xp', 'taken_by: self'];
     if (i) head.push(`supersedes: ${id(i - 1)} all replaces`);
     const clauses = Array.from({ length: 8 }, (_, k) => `c${k + 1} statement: ${'x'.repeat(280)} ${i}.`);
     fs.writeFileSync(path.join(big, 'avh', 'records', `${id(i)}.md`), `${[...head, '', ...clauses].join('\n')}\n`);
   }
-  const capped = context.seedRecords('avh', { records, root: big });
-  assert.deepStrictEqual([capped.tier, capped.attached.includes(id(0)), capped.attached.includes(id(89)), /not loaded/.test(capped.sentence)], ['open', false, true, true]);
-  const whole = context.seedRecords('avh', { records, root: big, loadAll: true });
-  assert.deepStrictEqual([whole.tier, whole.attached.includes(id(0)), whole.bytes > 200000], ['all', true, true]);
+  const seeded = context.seedRecords('avh', { records, root: big });
+  assert.deepStrictEqual([seeded.tier, seeded.attached.length, seeded.bytes], ['all', 71, 171938]);
+  const capped = context.seedRecords('avh', { records, root: big, maxBytes: 100000 });
+  assert.deepStrictEqual([capped.tier, capped.attached.includes(id(0)), capped.attached.includes(id(64)), /not loaded/.test(capped.sentence)], ['partial', false, true, true]);
+  const whole = context.seedRecords('avh', { records, root: big, maxBytes: 100000, loadAll: true });
+  assert.deepStrictEqual([whole.tier, whole.attached.includes(id(0)), whole.bytes], ['all', true, seeded.bytes]);
   assert.notStrictEqual(whole.key, capped.key);
-  assert.strictEqual(context.seedRecords('avh', { records, root: big }).key, capped.key);
+  assert.strictEqual(context.seedRecords('avh', { records, root: big, maxBytes: 100000 }).key, capped.key);
 });
