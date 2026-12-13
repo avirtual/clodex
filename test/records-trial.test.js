@@ -3,9 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { runCli, trialRows, normalForm } = require('../scripts/records-trial');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const R1 = [
   'id: trial-20261207-aaaa', 'scope: trial', 'node: n1', 'writer: lead', 'recorded_at: 2026-12-07T10:01:00Z',
@@ -40,7 +40,7 @@ const LIST = [
 ];
 
 function week() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'records-trial-'));
+  const dir = mkTmpRoot('records-trial-');
   const recs = path.join(dir, 'memory', 'trial', 'records');
   fs.mkdirSync(recs, { recursive: true });
   for (const r of [R1, R2, R3]) fs.writeFileSync(path.join(recs, `${r[0].slice(4)}.md`), `${r.join('\n')}\n`);
