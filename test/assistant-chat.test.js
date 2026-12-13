@@ -8,7 +8,8 @@ const { Readable, Writable } = require('node:stream');
 const { spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
-const { createChat } = require('../operator-assistant-chat.js');
+const { createConversation, renderEntry, MODEL, EFFORT, CORE_FILE } = require('../operator-assistant-chat.js');
+const { createSupervisor } = require('../operator-assistant-supervisor.js');
 const { checkClodent, readKey } = require('../operator-assistant-launch.js');
 const { main } = require('../scripts/assistant-chat.js');
 const { localDay } = require('../operator-assistant-ledger.js');
@@ -17,26 +18,45 @@ const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const FIXTURE_ROOT = path.join(__dirname, 'fixtures', 'assistant-records');
 const NOON = Date.parse('2026-12-14T12:00:00.000Z');
 const KEY = 'sk-ant-test-SECRET-123';
+const ROLE = 'Role this turn: project, for avh.\n';
+const OWED = 'Role this turn: project, for owed.\n';
 const HEADER = '[Dispatch context from the host, for this turn only: it will not be in your history. Now: 2026-12-14 12:00Z.]\n';
 const SEED_HEAD = '[host] Start of thread `avh`. The scope card follows. It is derived from records and is never authoritative.\n\n=== cards/avh.md\n# avh\n';
 const KNOWN = 'Scopes with records: avh (7), cameras (1), owed (4).';
-const CHILD_ENV = { PATH: process.env.PATH, HOME: '/home/op', TMPDIR: '/tmp', LANG: 'C', ANTHROPIC_API_KEY: KEY };
+const CHILD_ENV = { PATH: process.env.PATH, HOME: '/home/op', TMPDIR: '/tmp', LANG: 'C' };
 
 function setup({ fake = {}, root = FIXTURE_ROOT, procOptions } = {}) {
   const home = mkTmpRoot('assistant-chat-');
   fs.mkdirSync(path.join(home, 'clodent-home'), { recursive: true });
   fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify(fake));
+  const accountDir = mkTmpRoot('assistant-chat-acct-');
+  fs.writeFileSync(path.join(accountDir, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: KEY } }));
   const clock = { t: NOON };
   const printed = [];
+  const exits = new Set();
+  const waiters = [];
+  const allExited = async () => {
+    while (fakeLog(home).some((l) => l.spawn && !exits.has(l.pid))) await new Promise((r) => waiters.push(r));
+  };
   const make = () => {
-    const c = createChat({
-      home, recordsRoot: root, records, bin: FAKE, childEnv: CHILD_ENV, secret: KEY,
-      procOptions, now: () => new Date(clock.t), print: (text, opts) => printed.push(opts.dim ? `[dim] ${text}` : text),
+    const sup = createSupervisor({
+      home, accountDir, bin: FAKE, model: MODEL, effort: EFFORT, coreFile: CORE_FILE, env: CHILD_ENV, now: () => new Date(clock.t), procOptions,
+      log: (e) => { if (e.kind === 'exit') { exits.add(e.pid); waiters.splice(0).forEach((r) => r()); } },
     });
-    opened.push({ chat: c, home });
+    const c = createConversation({
+      home, recordsRoot: root, records, supervisor: sup, secret: KEY, now: () => new Date(clock.t),
+      onEntry: (e) => { for (const l of renderEntry(e)) printed.push(l.dim ? `[dim] ${l.text}` : l.text); },
+    });
+    const close = async () => {
+      await c.close();
+      sup.dispose();
+      await allExited();
+    };
+    opened.push({ close, home });
     return {
       handle: (line) => bounded(c.handle(line), `handle ${JSON.stringify(line)}`),
-      close: () => bounded(c.close(), 'close'),
+      close: () => bounded(close(), 'close'),
+      exited: () => bounded(allExited(), 'every child exits'),
       get current() { return c.current; },
     };
   };
@@ -63,16 +83,14 @@ function alive(pid) {
   }
 }
 
-async function noFakeLeft(home) {
-  const pids = fakeLog(home).filter((l) => l.spawn).map((l) => l.pid);
-  for (let i = 0; i < 100 && pids.some(alive); i++) await new Promise((r) => setImmediate(r));
-  return pids.filter(alive);
+function fakeLeft(home) {
+  return fakeLog(home).filter((l) => l.spawn).map((l) => l.pid).filter(alive);
 }
 
 afterEach(async () => {
   const homes = opened.splice(0);
-  await Promise.all(homes.map(({ chat }) => bounded(chat.close(), 'close after test')));
-  for (const { home } of homes) assert.deepStrictEqual(await noFakeLeft(home), [], `fake clodent still running for ${home}`);
+  await Promise.all(homes.map(({ close }) => bounded(close(), 'close after test')));
+  for (const { home } of homes) assert.deepStrictEqual(fakeLeft(home), [], `fake clodent still running for ${home}`);
 });
 
 function fakeLog(home) {
@@ -117,13 +135,13 @@ test('set_messages precedes every turn and carries the prepared history; the con
     { role: 'user', content: '[operator] @avh how is ride xp paid' },
     { role: 'assistant', content: 'The answer.\n\nclaims: 1 answered' },
   ]);
-  assert.strictEqual(seen[1].turn_context, `${HEADER}\n`);
+  assert.strictEqual(seen[1].turn_context, `${ROLE}${HEADER}\n`);
   const [spawned] = fakeLog(home).filter((l) => l.spawn);
   assert.strictEqual(spawned.cwd, fs.realpathSync(path.join(home, 'work')));
   const sid = spawned.spawn[spawned.spawn.indexOf('--session-id') + 1];
   assert.match(sid, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.deepStrictEqual(spawned.spawn, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-    '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--cache-ttl', '1h', '--budget', '25',
+    '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--cache-ttl', '1h', '--budget', '50',
     '--disallowedTools', 'Read,Write,Edit,Bash,Grep,Glob,WebSearch,WebFetch',
     '--system-prompt-file', path.join(__dirname, '..', 'resources', 'operator-assistant', 'core.md'), '--session-id', sid,
     '--settings', path.join(home, 'replay-settings.json')]);
@@ -141,7 +159,7 @@ test('a two-scope message asks each scope once and leaves the current topic', as
   assert.strictEqual(chat.current, 'owed');
   const seen = inputs(home).filter((m) => m.type === 'user');
   assert.deepStrictEqual(seen.map((m) => m.message.content), ['[operator] @owed hello', '[operator] @avh @cameras both of you?', '[operator] @avh @cameras both of you?']);
-  assert.strictEqual(seen[2].turn_context, `${HEADER}\nThis message was sent to the topics cameras and avh. Answer the part that concerns cameras. The avh thread answers its own part; do not answer for it.\n`);
+  assert.strictEqual(seen[2].turn_context, `Role this turn: project, for cameras.\n${HEADER}\nThis message was sent to the topics cameras and avh. Answer the part that concerns cameras. The avh thread answers its own part; do not answer for it.\n\n=== Earlier in this conversation, in other threads. Not your records. Use it only to resolve what the operator refers to.\n[operator, to owed, 12:00Z] @owed hello\n[owed answered] The answer.\n`);
   assert.deepStrictEqual(printed.filter((l) => !l.startsWith('[dim]')), ['The answer.', '── avh ──', 'The answer.', '── cameras ──', 'The answer.']);
 });
 
@@ -196,9 +214,9 @@ test('a new record rides once in turn_context, stays out of the saved topic file
   assert.deepStrictEqual(sets[2], [...sets[1], { role: 'user', content: '[operator] two' }, { role: 'assistant', content: 'The answer.\n\nclaims: 1 answered' }]);
   const users = inputs(home).filter((m) => m.type === 'user');
   assert.deepStrictEqual(users.map((m) => m.message.content), ['[operator] @owed one', '[operator] two', '[operator] three', '[operator] four']);
-  assert.strictEqual(users[1].turn_context, `${HEADER}\n`);
-  assert.strictEqual(users[2].turn_context, `${HEADER}\nRecords written since this thread was loaded:\n\n=== records/owed-20261205-eeee.md\n${EEEE}`);
-  assert.strictEqual(users[3].turn_context, `${HEADER}\n`);
+  assert.strictEqual(users[1].turn_context, `${OWED}${HEADER}\n`);
+  assert.strictEqual(users[2].turn_context, `${OWED}${HEADER}\nRecords written since this thread was loaded:\n\n=== records/owed-20261205-eeee.md\n${EEEE}`);
+  assert.strictEqual(users[3].turn_context, `${OWED}${HEADER}\n`);
   const raw = fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8');
   assert.ok(raw.includes('[operator] four'));
   assert.ok(!raw.includes('The ladder has five bands.'));
@@ -219,10 +237,10 @@ test('a changed record rides again, and a cold rebuild takes the new records int
   await chat.handle('three');
   await chat.close();
   const users = inputs(home).filter((m) => m.type === 'user');
-  assert.ok(users[1].turn_context.startsWith(`${HEADER}\nRecords written since this thread was loaded:\n\n=== records/owed-20261201-aaaa.md\n`));
+  assert.ok(users[1].turn_context.startsWith(`${OWED}${HEADER}\nRecords written since this thread was loaded:\n\n=== records/owed-20261201-aaaa.md\n`));
   assert.ok(users[1].turn_context.includes('Ship the ladder table soon.'));
   assert.ok(users[1].turn_context.includes('\n=== records/owed-20261205-eeee.md\n'));
-  assert.strictEqual(users[2].turn_context, `${HEADER.replace('12:00Z', '12:55Z')}\n`);
+  assert.strictEqual(users[2].turn_context, `${OWED}${HEADER.replace('12:00Z', '12:55Z')}\n`);
   const sets = inputs(home).filter((m) => m.type === 'control_request').map((m) => m.request.messages);
   assert.ok(!sets[1][0].content.includes('=== records/owed-20261205-eeee.md'));
   assert.ok(sets[2][0].content.includes('=== records/owed-20261205-eeee.md'));
@@ -235,10 +253,11 @@ test('a refused init kills its child and the next turn starts one fresh child', 
   const listeners = process.listenerCount('exit');
   const { home, chat, printed } = setup({ fake: { tools: ['Read'] } });
   await chat.handle('@avh one');
-  await chat.handle('two');
+  await chat.handle('@avh two');
   assert.deepStrictEqual(printed, ['avh: error: clodent init refused: tools ["Read"]', 'avh: error: clodent init refused: tools ["Read"]']);
   assert.strictEqual(fakeLog(home).filter((l) => l.spawn).length, 2);
-  assert.deepStrictEqual(await noFakeLeft(home), []);
+  await chat.exited();
+  assert.deepStrictEqual(fakeLeft(home), []);
   assert.strictEqual(process.listenerCount('exit'), listeners);
 });
 
@@ -246,7 +265,8 @@ test('a clodent that never sends init is stopped after the init bound', async ()
   const { home, chat, printed } = setup({ fake: { silent: true }, procOptions: { initTimeoutMs: 50 } });
   await chat.handle('@avh one');
   assert.deepStrictEqual(printed, ['avh: error: clodent sent no init within 0.05 s']);
-  assert.deepStrictEqual(await noFakeLeft(home), []);
+  await chat.exited();
+  assert.deepStrictEqual(fakeLeft(home), []);
 });
 
 test('commands reach the operator log', async () => {
@@ -268,7 +288,7 @@ test('a dispatch line is written before the turn and settled by the real cost', 
   const strip = ({ id, at, ...rest }) => rest;
   assert.deepStrictEqual(lines.map(strip), [
     { day: '2026-12-14', kind: 'dispatch', topic: 'avh', reservedUsd: 0.1 },
-    { day: '2026-12-14', kind: 'turn', topic: 'avh', model: 'claude-sonnet-5-5', usd: 0.019038, in: 1630, cacheRead: 5210, cacheWrite: 581, out: 402, requests: 1, error: null },
+    { day: '2026-12-14', kind: 'turn', topic: 'avh', model: 'claude-sonnet-5-5', usd: 0.019038, in: 1630, cacheRead: 5210, cacheWrite: 581, out: 402, requests: 1, error: null, tag: { role: 'project', kind: 'operator', tools: 0, requests: 1 } },
   ]);
 });
 
@@ -339,7 +359,7 @@ test('the key reaches the child and no written file or printed line', async () =
     input: Readable.from(['@avh how is ride xp paid\n', '/cost\n', '/quit\n']), output, errput, env: { PATH: process.env.PATH, HOME: '/home/op', TMPDIR: '/tmp', LANG: 'C' },
   }), 'main');
   assert.strictEqual(code, 0);
-  assert.deepStrictEqual(await noFakeLeft(home), []);
+  assert.deepStrictEqual(fakeLeft(home), []);
   assert.strictEqual(errput.text(), '');
   const spawned = fakeLog(home).find((l) => l.spawn);
   assert.strictEqual(spawned.keyPresent, true);

@@ -2,6 +2,7 @@
 
 const MAX_FANOUT = 3;
 const ADDRESS_RE = /^@(\S+)(?:\s+|$)/;
+const FRONT = 'front';
 
 function addresses(text) {
   const tokens = [];
@@ -19,19 +20,19 @@ function route(text, { current, resolve, maxFanout = MAX_FANOUT }) {
   if (!trimmed) return { refuse: 'empty' };
   const { tokens, words } = addresses(trimmed);
   if (!tokens.length) {
-    if (!current) return { refuse: 'no-topic' };
-    return { targets: [current], signal: 'previous', current };
+    if (!current) return { refuse: 'no-thread' };
+    return { targets: [current], signal: 'previous', candidate: current };
   }
   if (tokens.length > maxFanout) return { refuse: 'too-many', detail: `at most ${maxFanout} topics per message` };
   const targets = [];
   for (const t of tokens) {
-    const name = resolve(t);
-    if (!name) return { refuse: 'unknown-topic', detail: t };
+    const name = t.toLowerCase() === FRONT ? FRONT : resolve(t);
+    if (!name) return { refuse: 'unknown-thread', detail: t };
     if (!targets.includes(name)) targets.push(name);
   }
-  const next = targets.length === 1 ? targets[0] : current;
-  if (!words.trim()) return { targets: [], signal: 'address', current: targets.length === 1 ? targets[0] : current };
-  return { targets, signal: 'address', current: next };
+  const candidate = targets.length === 1 ? targets[0] : current;
+  if (!words.trim()) return { targets: [], signal: 'address', candidate };
+  return { targets, signal: 'address', candidate, words };
 }
 
-module.exports = { route, addresses, MAX_FANOUT };
+module.exports = { route, addresses, MAX_FANOUT, FRONT };

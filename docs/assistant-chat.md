@@ -23,6 +23,10 @@ A message goes to the same topic as the previous one.
 - `@clodex what is open?` asks scope `clodex` and makes it the current topic.
 - `@clodex/assistant what is open?` asks only the records whose `topics:` line names `assistant`, as a thread of its own, and makes it the current topic.
 - `@avh @cameras what changed?` asks each named topic, at most three, one turn each; the answers print one after another under their names. The current topic stays.
+- `@front what is waiting on me?` asks the front thread, which is about no one project and has no records; `@front` is reserved even if a scope of that name exists.
+- `/challenge words` (or `/challenge @scope words`) asks the topic to argue against you. It runs from the seed alone, without the thread's history; the exchange is added to the thread afterwards.
+- A bare `@scope` switches the current topic. A message to one topic makes it current only when it is answered: an error, an abort or a "not mine" leaves the current topic where it was.
+- A turn carries, in its dispatch context only, up to three recent exchanges from other topics (at most 30 minutes old, each answer cut to 600 bytes), so "which of those" can be resolved. They are not kept in the thread.
 - An unknown name sends nothing and lists the scopes that have records.
 
 After each answer a dim line gives the topic, the turn's cost, its seconds and the record tier: `all` (every record), `open` (only records with an open clause), or `none` (records did not fit in `--max-bytes`).
@@ -34,12 +38,13 @@ After each answer a dim line gives the topic, the turn's cost, its seconds and t
 | `/topics` | scopes with record counts, the topic slugs under each, the current topic |
 | `/cost` | today's spend, the all-time total, any unsettled turns |
 | `/card` | the current topic's card |
+| `/challenge words` | the current or addressed topic argues against you |
 | `/help` | the commands |
 | `/quit` | leave |
 
 ## Spend
 
-Spend is tracked, not limited. Before a turn is sent the assistant writes one line to the cost ledger, and after it the real cost; a turn that never ends (a crash mid-turn) stays as an unsettled line, which `/cost` counts. clodent runs with `--budget 25` only as a fuse against a runaway process. The process restarts when the local date changes.
+Spend is tracked, not limited. Before a turn is sent the assistant writes one line to the cost ledger, and after it the real cost; a turn that never ends (a crash mid-turn) stays as an unsettled line, which `/cost` counts. clodent runs with `--budget 50` only as a fuse against a runaway process. The process restarts when the local date changes, checked before every turn.
 
 The first turn of a thread costs more: it writes the thread's card and records to the prompt cache, which holds them for an hour. A record written or changed later rides once, whole, in the next turn's dispatch context under "Records written since this thread was loaded", and is not kept in the thread's history; it joins the seed when the thread is next rebuilt, after 55 idle minutes or when the history grows past its size limit.
 
@@ -47,7 +52,8 @@ The first turn of a thread costs more: it writes the thread's card and records t
 
 Under `--home`:
 
-- `log/<yyyy-mm>.jsonl`: every operator line and every answer, with topic, time and cost.
+- `log/<yyyy-mm>.jsonl`: one entry per line, id `e-<UTC date>-<sequence>`: every operator line, answer, decline, refusal, error and command, with thread, time and cost; a later `{"patch":"<id>",…}` line amends an entry. The terminal prints what it renders from these entries.
+- `proc.json`: the running clodent process, while one runs.
 - `cost/<yyyy-mm>.jsonl`: one line when a turn is sent and one with its real cost when it ends.
 - `topics/<scope>.json`, `topics/<scope>~<slug>.json`: each thread's history.
 - `state.json`: the current topic.
