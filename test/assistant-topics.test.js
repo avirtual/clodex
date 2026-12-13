@@ -3,8 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const topics = require('../plugins/operator-assistant/topics.js');
 
 const CARD = { text: '=== cards/avh.md\n# avh\nbody one\n', sha: 'sha-one' };
@@ -29,7 +28,7 @@ function topicWith(n, { agoMs = 10 * MIN, tokens = 7421, cardSha = 'sha-one', si
 }
 
 function tmpDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'assistant-topics-'));
+  return mkTmpRoot('assistant-topics-');
 }
 
 test('seed is the two stage 2 messages, byte for byte', () => {
