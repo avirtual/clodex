@@ -58,6 +58,7 @@ function createActs({
   mintRef = () => `as-${crypto.randomBytes(8).toString('hex')}`,
   log = null,
   secretIn = null,
+  watch = null,
 }) {
   const claims = new Map();
   for (const e of read()) {
@@ -183,8 +184,18 @@ function createActs({
       }
       claims.set(r.op, { at: new Date(claimedAt).toISOString(), ...claim, state: 'pending' });
       let res;
+      let registered = false;
+      let early = null;
+      const onWrite = (disposition) => {
+        if (disposition !== 'injected' && disposition !== 'parked') return;
+        if (!registered) { if (early !== 'injected') early = disposition; return; }
+        try {
+          if (disposition === 'injected') watch.written(r.op);
+          else watch.parked(r.op);
+        } catch (e) { if (log) log.warn('assistant-acts', `reply watch for ${r.op}: ${(e && e.message) || e}`); }
+      };
       try {
-        res = deliverAsOperator(r.to.seat, r.payload, { ref });
+        res = deliverAsOperator(r.to.seat, r.payload, watch ? { ref, onWrite } : { ref });
       } catch {
         res = { ok: false, code: 'delivery' };
       }
@@ -196,8 +207,18 @@ function createActs({
         if (log) log.warn('assistant-acts', `outcome patch for ${r.op} not written: ${(e && e.message) || e}`);
       }
       if (outcome.state === 'refused') return refuse(`refused (${outcome.code})`, `${verb} to ${r.to.seat} was refused: ${outcome.code}; do not retry`);
-      if (outcome.state === 'queued') return { ok: true, status: 'queued', reply: `queued for ${r.to.seat} on team ${r.to.team} (ref ${ref}); it will be delivered when the seat is ready; do not retry` };
-      return { ok: true, status: 'delivered', reply: `delivered to ${r.to.seat} on team ${r.to.team} (ref ${ref}); do not retry` };
+      const sent = outcome.state === 'queued'
+        ? { ok: true, status: 'queued', reply: `queued for ${r.to.seat} on team ${r.to.team} (ref ${ref}); it will be delivered when the seat is ready; do not retry` }
+        : { ok: true, status: 'delivered', reply: `delivered to ${r.to.seat} on team ${r.to.team} (ref ${ref}); do not retry` };
+      if (!watch) return sent;
+      try {
+        watch.sent({ op: r.op, ref, verb, to: r.to, payload: r.payload, job, written: early === 'injected' || outcome.state === 'delivered', parked: early === 'parked' });
+      } catch (e) {
+        if (log) log.warn('assistant-acts', `reply watch for ${r.op} not registered: ${(e && e.message) || e}`);
+        return sent;
+      }
+      registered = true;
+      return { ...sent, op: r.op };
     });
   }
 

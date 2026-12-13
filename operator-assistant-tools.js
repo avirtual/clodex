@@ -12,7 +12,7 @@ const FIELD_CUT_LINE = '[cut at 6 KB]';
 const ALL_TEAMS = '*';
 const DEFAULT_LIMIT = 20;
 const BOARD_BUDGET = TEXT_CAP - 256;
-const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 * 1000, consult: 480 * 1000 };
+const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 * 1000, consult: 480 * 1000, request_status: 300 * 1000, message_lead: 300 * 1000 };
 const TEAM_ARG_VERBS = new Set(['board', 'ticket', 'team', 'seats', 'inbox']);
 const SEAT_ARG_VERBS = new Set(['seat_output', 'seat_files']);
 const HOST_VERBS = ['consult', 'hand_over'];
@@ -217,7 +217,7 @@ const PORT_CALL = {
 
 const PORT_NAME = { seat_output: 'seatOutput', seat_files: 'seatFiles' };
 
-function createTools({ ports, jobOf, acts = null, consult = null, handOver = null, teams = null, log, now = Date.now, catalog = CATALOG }) {
+function createTools({ ports, jobOf, acts = null, consult = null, handOver = null, awaitReply = null, teams = null, log, now = Date.now, catalog = CATALOG }) {
   const rows = new Map(catalog.filter((r) => PORT_CALL[r.name] || ACT_VERBS.includes(r.name) || HOST_VERBS.includes(r.name)).map((r) => [r.name, r]));
   const hosted = { consult, hand_over: handOver };
 
@@ -293,8 +293,19 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
         return refuseCall('error', `${tool} failed: ${(e && e.message) || e}`);
       }
       if (!out || !out.ok) { record(false, 0); return out && out.status ? out : refuse('error', `${tool} failed`); }
-      record(true, Buffer.byteLength(String(out.reply || '')));
-      return out;
+      const { op, ...shown } = out;
+      if (typeof op === 'string' && typeof awaitReply === 'function' && (shown.status === 'delivered' || shown.status === 'queued')) {
+        if (ctl && typeof ctl.extend === 'function') ctl.extend(EXTEND_MS[tool]);
+        let answer = null;
+        try {
+          answer = await awaitReply({ op });
+        } catch (e) {
+          if (log) log.warn('assistant-tools', `${tool} reply wait: ${(e && e.message) || e}`);
+        }
+        if (typeof answer === 'string' && answer) shown.reply = cutBytes(answer, TEXT_CAP, NARROW_LINE);
+      }
+      record(true, Buffer.byteLength(String(shown.reply || '')));
+      return shown;
     }
 
     const bound = mandate.team !== ALL_TEAMS;

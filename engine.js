@@ -215,7 +215,7 @@ function opAssistantUnavailable(detail) {
 }
 
 function createOpAssistant({
-  registryDir, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log,
+  registryDir, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, persistence = null,
   env = process.env, which = null, fs: fsImpl = fs, createService = createOpAssistantService, proxyBase = null,
 }) {
   const home = path.join(registryDir, 'assistant');
@@ -241,6 +241,17 @@ function createOpAssistant({
       },
       ticketOf: (q) => local.ticket(q),
       hasTeam: (team) => !!manifestOf(team),
+      seatCursor: (seat) => {
+        const file = fsImpl.realpathSync(pathFor(registryDir, seat, 'transcript'));
+        return { file, bytes: fsImpl.statSync(file).size };
+      },
+      seatState: (seat) => {
+        const s = manager.sessions.get(seat);
+        if (s && !s._dead) return (s.activityState || 'idle') === 'idle' ? 'idle' : 'busy';
+        if (typeof manager._ctxGapHold === 'function' && manager._ctxGapHold(seat)) return 'busy';
+        const rec = persistence && typeof persistence.get === 'function' ? persistence.get(seat) : null;
+        return rec && !rec.archivedAt && !rec.exitedAt ? 'busy' : 'gone';
+      },
       broadcast: (entry) => manager._broadcast(OP_ASSISTANT_CHANGED, { entries: [entry], state: true }),
       proxyBase,
       log,
@@ -1433,6 +1444,7 @@ const SessionManager = createSessionManager({
   suiteHoldNotice,
   restartSession: (...a) => restartSession(...a),
   getPluginHooks: () => (pluginHost ? pluginHost.hooks : null),
+  onActivity: (name, state, turnEnd) => { if (opAssistant && typeof opAssistant.seatActivity === 'function') opAssistant.seatActivity(name, state, turnEnd); },
 });
 const manager = new SessionManager();
 const { deleteCheck: teamDeleteCheck, deleteGated: teamDeleteGated } = createTeamDelete({
@@ -2430,7 +2442,7 @@ const toolCache = createToolCache({ whichBin });
   const accounts = createAccounts({ fs, path, os, clodexHome: REGISTRY_DIR });
 
   const opAssistant = enableOpAssistant
-    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }) })
+    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }) })
     : null;
 
   try { materializeExecScripts({ root: REGISTRY_DIR, srcDir: __dirname, log }); } catch {}

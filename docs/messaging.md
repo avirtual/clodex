@@ -505,7 +505,7 @@ reach the caller's `onWrite` only. It never retries, does not stamp
 `_lastOperatorInputAt`, and decides no policy: the caller's gate does. Nothing
 reaches it from the plugin host, an intent, a peer route or renderer IPC
 (`test/deliver-as-operator.test.js`). The `onAttention(name, attn)` dep is
-called at the end of every `_setAttention`, `attn` being `null` on a clear.
+called at the end of every `_setAttention`, `attn` being `null` on a clear; the `onActivity(name, state, turnEnd)` dep at every `_emitActivity`, `turnEnd` true only on a turn-end idle.
 
 ## 4. DM federation (`name@origin`)
 

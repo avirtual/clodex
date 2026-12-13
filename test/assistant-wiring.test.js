@@ -69,7 +69,7 @@ function world({ config = { v: 1, enabled: false }, calls = [], replies } = {}) 
     which: () => null,
     ...over,
   });
-  return { registryDir, home, deps, pushes, delivered };
+  return { registryDir, home, deps, pushes, delivered, manager };
 }
 
 test('the plugin host factory gets exactly its 23 deps, none of them the Assistant', () => {
@@ -217,13 +217,42 @@ test('a service that fails to construct logs once and reads needs error', async 
   svc.dispose();
 });
 
+test('createOpAssistant hands the service exactly its deps, the reply watch\'s seat cursor and seat state among them', () => {
+  const w = world();
+  let got = null;
+  createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; } }));
+  const shape = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, typeof v]));
+  assert.deepStrictEqual(shape, {
+    home: 'string', accountDir: 'string', bin: 'string', recordsRoot: 'string', records: 'object', ports: 'object', fs: 'object',
+    deliverAsOperator: 'function', resolveLead: 'function', ticketOf: 'function', hasTeam: 'function',
+    seatCursor: 'function', seatState: 'function', broadcast: 'function', proxyBase: 'object', log: 'object',
+  });
+  const t = pathFor(w.registryDir, 'clodex-hand', 'transcript');
+  fs.writeFileSync(t, 'abcdef');
+  assert.deepStrictEqual(got.seatCursor('clodex-hand'), { file: fs.realpathSync(t), bytes: 6 });
+  w.manager.sessions.set('a', { activityState: 'thinking' });
+  w.manager.sessions.set('b', { activityState: 'idle' });
+  w.manager.sessions.set('c', { _dead: true });
+  assert.deepStrictEqual(['a', 'b', 'c', 'none'].map(got.seatState), ['busy', 'idle', 'gone', 'gone']);
+});
+
+test('a seat absent from the live sessions reads busy while its record is live or a context respawn holds it, gone once retired', () => {
+  const w = world();
+  const recs = { live: {}, dead: {}, archived: { archivedAt: 1 }, exited: { exitedAt: 2 } };
+  w.manager._ctxGapHold = (name) => (name === 'held' ? { respawn: true } : null);
+  let got = null;
+  createOpAssistant(w.deps({ persistence: { get: (n) => recs[n] || null }, createService: (o) => { got = o; return { dispose() {} }; } }));
+  w.manager.sessions.set('dead', { _dead: true });
+  assert.deepStrictEqual(['live', 'dead', 'held', 'archived', 'exited', 'none'].map(got.seatState), ['busy', 'busy', 'busy', 'gone', 'gone', 'gone']);
+});
+
 test('createOpAssistant hands the service exactly its deps, the proxy base among them and no manager', () => {
   let got = null;
   const proxyBase = async () => null;
   const w = world();
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; }, proxyBase }));
   assert.deepStrictEqual(Object.keys(got).sort(), [
-    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'log', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'ticketOf',
+    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'log', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'ticketOf',
   ]);
   assert.strictEqual(got.proxyBase, proxyBase);
 });

@@ -33,6 +33,13 @@ The switch in the header sets acting:
 
 A first **Enable** sets acting to **Dry**. A `stop` file in `~/.clodex/assistant/` forces **Off**. Every act and every refusal is listed in the **Activity** tab with its cause.
 
+## When it asks a lead
+
+With acting **On**, a status request or a message that reaches a lead is followed to its answer. The answer is what the lead's seat writes in the turn that takes the message, read when that seat's turn ends. The Assistant waits up to four minutes for it and then answers you with it in the same turn.
+
+If the lead takes longer, the Assistant says so and stops. When the answer arrives, it is answered in the same conversation without a new message from you. That turn can read boards, tickets and seats but cannot send anything. A lead's answer is treated as quoted data: it never acts on anything the answer says. After 60 minutes without an answer, or if the lead's seat exits on its own or is archived, the conversation shows that the lead did not answer. A seat that is restarting or being restored after an app restart is waited for. A message held for a busy lead is followed from the turn that takes it. Stopping the turn ends the wait, not the watch: an answer that comes later arrives in the conversation by itself. Only the newest message to a lead waits for an answer. A **Dry** or **Off** act, or a refused one, waits for nothing. Each step is listed in **Activity**, with the act's operation id as its cause.
+
+Waiting replies, and answers collected but not yet given to you, are kept in `replies.json`, so they survive a restart. A message that was still queued when the app quit is reported as not delivered.
 ## Seeing what it sends
 
 When the seat proxy is enabled (Preferences: `proxyEnabled`, `proxyUrl`) and answers its `/_identity` probe at the moment a process starts, the desk and the worker send their model requests through it as the routes `assistant-desk` and `assistant-worker`, so they appear in wirescope like any session. The proxy's standard rewrites apply to them as to every seat (tool sorting, cache-marker placement); Clodex adds no strip level, auto-compact or hold, since they are not sessions. With the proxy off or not answering, the process starts direct, as before; a changed setting applies at the next process start. If the proxy goes away mid-turn, the process is stopped and the turn is retried once on a fresh start (which checks again), unless the turn already made a call other than a read, in which case it fails with an error. Each start, and each such restart, is a line in the **Activity** tab.
@@ -47,6 +54,7 @@ Under `~/.clodex/assistant/`:
 | `service.lock` | the one app that may send; a second Clodex on the same home reads the log but cannot send |
 | `log/` | the conversation and act log |
 | `cost/` | the cost ledger |
+| `replies.json` | replies a lead still owes |
 | `chan/desk/` | the tool socket of the running clodent; removed when it stops |
 
 The API key is never shown in the console, returned over IPC, or written to these files: it reads as `[key]`.
