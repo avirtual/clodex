@@ -165,3 +165,12 @@ test('the ports run through the real createTools handle with a team-a mandate', 
     assert.strictEqual((await call(tool, args)).status, 'ok', tool);
   }
 });
+
+test('an existing team with no tickets or seats reads as empty, not as not found', async () => {
+  const { ports } = rig({ sessions: [] });
+  const proc = { generation: 1 };
+  const job = { state: 'running', generation: 1, mandate: { node: '', team: 'b', verbs: READ_VERBS }, calls: [] };
+  const tools = createTools({ ports: { local: ports }, jobOf: (p) => (p === proc ? job : null) });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), { ok: true, status: 'ok', reply: 'board b: 0 tickets' });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'seats', args: {} }), { ok: true, status: 'ok', reply: 'seats of b: 0' });
+});

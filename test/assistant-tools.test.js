@@ -213,3 +213,19 @@ test('the calls recorded on the job equal a literal array', async () => {
     { tool: 'board', args: {}, at: 150, ms: 10, bytes: 0, ok: false },
   ]);
 });
+
+test('a port returning null is not found for every read verb', async () => {
+  const nul = () => null;
+  const { tools, proc } = rig({ impl: { board: nul, ticket: nul, team: nul, seats: nul, seatOutput: nul, seatFiles: nul, inbox: nul, records: nul, seatTeam: () => 'a' } });
+  const cases = [
+    ['board', {}, 'board: nothing found for {"team":"a"}'],
+    ['ticket', { id: 't1' }, 'ticket: nothing found for {"id":"t1","team":"a"}'],
+    ['team', {}, 'team: nothing found for {"team":"a"}'],
+    ['seats', {}, 'seats: nothing found for {"team":"a"}'],
+    ['seat_output', { seat: 's' }, 'seat_output: nothing found for {"seat":"s"}'],
+    ['seat_files', { seat: 's', kind: 'files' }, 'seat_files: nothing found for {"seat":"s","kind":"files"}'],
+    ['inbox', {}, 'inbox: nothing found for {"team":"a"}'],
+    ['records', { scope: 'a' }, 'records: nothing found for {"scope":"a"}'],
+  ];
+  for (const [tool, args, error] of cases) assert.deepStrictEqual(await tools.handle(proc, { tool, args }), { ok: false, status: 'not found', error }, tool);
+});

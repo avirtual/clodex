@@ -189,7 +189,8 @@ function createTools({ ports, jobOf, acts = null, log, now = Date.now, catalog =
     if (EXTEND_MS[tool] && ctl && typeof ctl.extend === 'function') ctl.extend(EXTEND_MS[tool]);
     let text;
     try {
-      text = FORMAT[tool](await PORT_CALL[tool](local, args), args);
+      const out = await PORT_CALL[tool](local, args);
+      text = out === null ? null : FORMAT[tool](out, args);
     } catch (e) {
       if (log) log.warn('assistant-tools', `${tool}: ${(e && e.message) || e}`);
       return refuseCall('error', `${tool} failed: ${(e && e.message) || e}`);
