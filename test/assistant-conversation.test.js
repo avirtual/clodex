@@ -8,7 +8,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
 const { createConversation, renderEntry, CHALLENGE } = require('../operator-assistant-chat.js');
 const { createTools, CATALOG } = require('../operator-assistant-tools.js');
-const { createOplog, appendDurable } = require('../operator-assistant-oplog.js');
+const { createOplog, appendDurable, readDurable } = require('../operator-assistant-oplog.js');
 const { createActs } = require('../operator-assistant-acts.js');
 
 const NOON = Date.parse('2026-12-14T12:00:00.000Z');
@@ -322,4 +322,23 @@ test('an answer, a pending act claim, its delivered patch by op and an id patch 
   ]);
   const acts = createActs({ dir, mode: () => 'on', resolveLead: async () => 'lead-a', ticketOf: async () => null, deliverAsOperator: () => ({ ok: true }) });
   assert.deepStrictEqual(acts.claims().map((c) => [c.op, c.state]), [['op-1', 'delivered']]);
+});
+
+test('a second writer on the same log dir does not make the first reuse an entry id', () => {
+  const dir = mkTmpRoot('assistant-conv-log-');
+  const a = createOplog({ dir });
+  const ids = [a.append({ kind: 'operator', text: 'x' }, NOON).id];
+  ids.push(createOplog({ dir }).append({ kind: 'act', gate: 'refused' }, NOON + 1000).id);
+  ids.push(a.append({ kind: 'answer', text: 'z' }, NOON + 2000).id);
+  assert.deepStrictEqual(ids, ['e-20261214-0001', 'e-20261214-0002', 'e-20261214-0003']);
+  assert.deepStrictEqual(createOplog({ dir }).log().map((e) => e.id), ids);
+});
+
+test('a patch line is written without the caller id or kind, so the durable reader never sees it', () => {
+  const dir = mkTmpRoot('assistant-conv-log-');
+  const oplog = createOplog({ dir });
+  const e = oplog.append({ kind: 'answer', text: 'a' }, NOON);
+  oplog.patch(e.id, { id: 'e-x', kind: 'act', op: 'op-1', state: 'delivered' }, NOON + 1000);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, '2026-12.jsonl'), 'utf8').trim().split('\n')[1]), { patch: 'e-20261214-0001', at: '2026-12-14T12:00:01.000Z', op: 'op-1', state: 'delivered' });
+  assert.deepStrictEqual(readDurable(dir), []);
 });

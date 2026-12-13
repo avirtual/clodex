@@ -9,6 +9,12 @@ const LOG_LIMIT = 50;
 function createOplog({ dir }) {
   let day = null;
   let seq = 0;
+  let lastFile = null;
+  let lastSize = -1;
+
+  function sizeOf(name) {
+    try { return fs.statSync(path.join(dir, name)).size; } catch { return -1; }
+  }
 
   function files() {
     try {
@@ -34,10 +40,11 @@ function createOplog({ dir }) {
 
   function nextId(at) {
     const d = at.slice(0, 10).replace(/-/g, '');
-    if (d !== day) {
+    const name = `${at.slice(0, 7)}.jsonl`;
+    if (d !== day || name !== lastFile || sizeOf(name) !== lastSize) {
       day = d;
       seq = 0;
-      for (const l of lines([`${at.slice(0, 7)}.jsonl`])) {
+      for (const l of lines([name])) {
         const m = ID_RE.exec(l && l.id);
         if (m && m[1] === d) seq = Math.max(seq, Number(m[2]));
       }
@@ -48,7 +55,10 @@ function createOplog({ dir }) {
 
   function write(at, line) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.appendFileSync(path.join(dir, `${at.slice(0, 7)}.jsonl`), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+    const name = `${at.slice(0, 7)}.jsonl`;
+    fs.appendFileSync(path.join(dir, name), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+    lastFile = name;
+    lastSize = sizeOf(name);
     return line;
   }
 
@@ -59,7 +69,8 @@ function createOplog({ dir }) {
 
   function patch(id, fields, now) {
     const at = new Date(now).toISOString();
-    return write(at, { patch: id, at, ...fields });
+    const { id: _id, kind: _kind, ...kept } = fields || {};
+    return write(at, { patch: id, at, ...kept });
   }
 
   function log({ before = null, limit = LOG_LIMIT } = {}) {
