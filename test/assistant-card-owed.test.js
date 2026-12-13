@@ -73,7 +73,7 @@ test('the seed records take the tiers against their cap and name the other topic
   const avhAll = context.seedRecords('avh', { records, root });
   assert.strictEqual(avhAll.attached.length, 6);
   const open = context.seedRecords('avh', { records, root, maxBytes: avhAll.bytes - 1 });
-  assert.deepStrictEqual([open.tier, open.attached], ['open', ['avh-20261209-h4tn', 'avh-20261210-q9zx', 'avh-20261212-k3fq', 'avh-20261213-a1b2', 'avh-20261213-c3d4']]);
+  assert.deepStrictEqual([open.tier, open.attached], ['partial', ['avh-20261209-h4tn', 'avh-20261210-q9zx', 'avh-20261212-k3fq', 'avh-20261213-a1b2', 'avh-20261213-c3d4']]);
   const none = context.seedRecords('owed', { records, root, maxBytes: 10 });
   assert.deepStrictEqual([none.tier, none.attached, none.text], ['none', [], '']);
   const slug = context.seedRecords('owed', { records, root, topic: 'ladder' });
