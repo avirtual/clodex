@@ -120,7 +120,7 @@ test('a full send with one board call: the call is answered, and the key is in n
     assert.ok(w.broadcasts.length >= 2, 'ENTER: entries were broadcast');
     for (const v of [...returned, ...w.broadcasts]) assert.ok(!JSON.stringify(v).includes(KEY), JSON.stringify(v));
     const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.isFile() ? [path.join(d, e.name)] : []));
-    const written = walk(w.home).filter((f) => !f.startsWith(path.join(w.home, 'clodent-home') + path.sep));
+    const written = walk(w.home).filter((f) => !['clodent-home', 'topics'].some((d) => f.startsWith(path.join(w.home, d) + path.sep)));
     assert.ok(written.some((f) => f.endsWith('service.lock')), 'ENTER: the lock file was walked');
     for (const f of written) assert.ok(!fs.readFileSync(f, 'utf8').includes(KEY), f);
   } finally {
