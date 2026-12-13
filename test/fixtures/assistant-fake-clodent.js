@@ -17,7 +17,7 @@ if (process.argv.includes('--version')) {
   process.exit(0);
 }
 
-record({ spawn: process.argv.slice(2), cwd: process.cwd(), envKeys: Object.keys(process.env).sort(), keyPresent: !!process.env.ANTHROPIC_API_KEY });
+record({ spawn: process.argv.slice(2), cwd: process.cwd(), envKeys: Object.keys(process.env).filter((k) => !k.startsWith('__CF_')).sort(), keyPresent: !!process.env.ANTHROPIC_API_KEY });
 emit({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', tools: config.tools || [], instruction_files: [], clodent_version: version });
 
 let total = 0;
