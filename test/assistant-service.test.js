@@ -14,7 +14,7 @@ const { Readable, Writable } = require('node:stream');
 
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const KEY = 'sk-ant-api03-FAKE-literal-key-9f8e7d';
-const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'request_status', 'message_lead'].map((n) => `mcp__clodex__${n}`);
+const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'request_status', 'message_lead', 'consult', 'hand_over'].map((n) => `mcp__clodex__${n}`);
 const RECORD = (scope) => `id: ${scope}-20261201-aaaa\nscope: ${scope}\nnode: murmur\nwriter: ${scope}-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n`;
 const TICKET = { id: 't7', state: 'open', spec: 'Fix the board\n\nbody', events: [{ kind: 'add' }] };
 const STATUS_TEXT = 'Status update requested on ticket t7 "Fix the board": where does it stand, and what is it waiting on?';
@@ -112,12 +112,12 @@ test('a full send with one board call: the call is answered, and the key is in n
     assert.match(r.id, /^e-\d{8}-0001$/);
     const answer = w.answers()[0];
     assert.strictEqual(answer.kind, 'answer', 'ENTER: the turn was answered');
-    assert.deepStrictEqual(toolRows(answer)[0], { tool: 'board', args: {}, ok: true, bytes: 44 });
+    assert.deepStrictEqual(toolRows(answer)[0], { tool: 'board', args: {}, ok: true, bytes: 65 });
     assert.deepStrictEqual(toolRows(answer)[1].args, { id: '[key]' });
     assert.ok(answer.text.includes('[key]'), answer.text);
     assert.ok(w.broadcasts.some((e) => e.kind === 'act' && e.state === 'refused' && e.gate === 'secret'), 'ENTER: the act carrying the key was refused');
     const call = w.fakeLog().find((l) => l.call);
-    assert.deepStrictEqual(call.reply, { ok: true, status: 'ok', reply: 'board clodex: 1 ticket\nt7 open Fix the board' });
+    assert.deepStrictEqual(call.reply, { ok: true, status: 'ok', reply: 'board clodex: 1 open, 0 in verify, 0 closed\nt7 open Fix the board' });
     assert.ok(w.broadcasts.length >= 2, 'ENTER: entries were broadcast');
     for (const v of [...returned, ...w.broadcasts]) assert.ok(!JSON.stringify(v).includes(KEY), JSON.stringify(v));
     const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.isFile() ? [path.join(d, e.name)] : []));
@@ -171,9 +171,31 @@ test('mandates: message_lead in a challenge is not in mandate; a scope with no t
     assert.deepStrictEqual(w.answers().map((a) => [a.thread, toolRows(a)]), [
       ['clodex', [{ tool: 'message_lead', args: { team: 'clodex', text: 'merge it' }, ok: false, bytes: 0 }]],
       ['loose', [{ tool: 'board', args: {}, ok: false, bytes: 0 }]],
-      ['front', [{ tool: 'board', args: { team: 'clodex' }, ok: true, bytes: 44 }, { tool: 'message_lead', args: { team: 'clodex', text: 'x' }, ok: false, bytes: 0 }]],
+      ['front', [{ tool: 'board', args: { team: 'clodex' }, ok: true, bytes: 65 }, { tool: 'message_lead', args: { team: 'clodex', text: 'x' }, ok: false, bytes: 0 }]],
     ]);
     assert.deepStrictEqual(w.delivered, []);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('front consults on the worker through its own channel: the consult job cannot consult, a project job cannot either, and the cost is tagged consult', async () => {
+  const consult = { tool: 'consult', args: { scope: 'clodex', question: 'what ships?' } };
+  const w = world({ calls: [[consult], [consult]] });
+  const svc = createService(w.deps());
+  try {
+    assert.strictEqual((await svc.send({ text: 'what ships on friday?' })).ok, true);
+    assert.strictEqual(svc.state().current, 'clodex');
+    await svc.send({ text: 'and after that?' });
+    const replies = w.fakeLog().filter((l) => l.call).map((l) => [l.call.tool, l.reply.ok, l.reply.status]);
+    assert.deepStrictEqual(replies, [['consult', false, 'not in mandate'], ['consult', true, 'ok'], ['consult', false, 'not in mandate']]);
+    const deskSeed = w.fakeLog().find((l) => l.in && l.in.type === 'control_request').in.request.messages[0].content;
+    for (const v of ['board', 'records', 'consult']) assert.ok(deskSeed.includes(`\n- ${v}: `), v);
+    assert.ok(!deskSeed.includes('- message_lead:'));
+    assert.deepStrictEqual(w.answers().map((a) => [a.thread, a.via || null]), [['front', ['clodex']], ['clodex', null]]);
+    const costDir = path.join(w.home, 'cost');
+    const ledger = fs.readdirSync(costDir).flatMap((f) => fs.readFileSync(path.join(costDir, f), 'utf8').trim().split('\n').map((l) => JSON.parse(l)));
+    assert.deepStrictEqual(ledger.filter((l) => l.kind === 'turn').map((l) => [l.topic, l.tag.kind]), [['clodex', 'consult'], ['front', 'operator'], ['clodex', 'operator']]);
   } finally {
     svc.dispose();
   }
@@ -343,7 +365,7 @@ test('a failed build is retried at the next send; a socket path too long reads n
     assert.strictEqual((await svc.send({ text: '@clodex hi' })).code, 'error');
     assert.strictEqual(svc.state().needs, 'socket-path');
     assert.strictEqual((await svc.send({ text: '@clodex hi' })).ok, true);
-    assert.strictEqual(n, 2);
+    assert.strictEqual(n, 3);
     assert.strictEqual(svc.state().needs, null);
   } finally {
     svc.dispose();

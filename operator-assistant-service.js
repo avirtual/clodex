@@ -37,7 +37,7 @@ function createService({
   const configFile = path.join(home, CONFIG_FILE);
   const lockFile = path.join(home, LOCK_FILE);
   const stopFile = path.join(home, STOP_FILE);
-  const chanDir = path.join(home, 'chan', 'desk');
+  const PROCS = ['desk', 'worker'];
   const oplog = createOplog({ dir: p.log });
   const ledger = createLedger({ dir: p.cost });
   const lockArgs = { fs, file: lockFile, cmdline: () => null, ...lockOptions };
@@ -111,7 +111,7 @@ function createService({
     const b = built;
     built = null;
     building = null;
-    if (b && b.channel) { try { b.channel.stop(); } catch { } }
+    for (const ch of b && b.channels ? Object.values(b.channels) : []) { try { ch.stop(); } catch { } }
     if (supervisor) { try { supervisor.dispose(); } catch { } }
     supervisor = null;
     if (locked) headlessLock.releaseLock(lockArgs);
@@ -119,8 +119,8 @@ function createService({
     holder = null;
   }
 
-  function channelEnv() {
-    const ch = built && built.channel;
+  function channelEnv(name) {
+    const ch = built && built.channels[name];
     if (!ch) return null;
     return { env: ch.env, tools: catalog.map((r) => `${TOOL_PREFIX}${r.name}`) };
   }
@@ -128,7 +128,7 @@ function createService({
   function makeSupervisor() {
     return createSupervisor({
       home, accountDir, bin, model: config.model || MODEL, effort: config.effort || EFFORT, coreFile: CORE_FILE,
-      procs: ['desk'], channelEnv, ...supervisorOptions,
+      procs: PROCS, channelEnv, ...supervisorOptions,
     });
   }
 
@@ -139,8 +139,14 @@ function createService({
     try { return hasTeam(team) ? team : null; } catch { return null; }
   }
 
+  function actingMode() {
+    let stop = false;
+    try { stop = fs.existsSync(stopFile); } catch { }
+    return modeFrom(config.acting, stop);
+  }
+
   function mandateFor(job) {
-    if (job.seedOf === FRONT) return { node: '', team: ALL_TEAMS, verbs: [...READ_VERBS] };
+    if (job.seedOf === FRONT) return { node: '', team: ALL_TEAMS, verbs: job.kind === 'operator' ? [...READ_VERBS, 'consult', 'hand_over'] : [...READ_VERBS] };
     const scope = String(job.seedOf || '').split('/')[0];
     const team = teamOf(scope);
     if (!team) return { node: '', team: scope || '-', verbs: [] };
@@ -190,16 +196,29 @@ function createService({
         const k = readKey(accountDir);
         if (k && k.key) secret = k.key;
         const acts = makeActs();
-        const parts = { acts, channel: null, tools: null, conv: null };
-        parts.tools = createTools({ ports, jobOf: (proc) => { const j = parts.conv && parts.conv.jobOf(proc); return j ? viewOf(j) : null; }, acts, log, catalog });
+        const parts = { acts, channels: {}, tools: null, conv: null };
+        parts.tools = createTools({
+          ports, jobOf: (proc) => { const j = parts.conv && parts.conv.jobOf(proc); return j ? viewOf(j) : null; }, acts, log, catalog,
+          consult: ({ proc, args }) => parts.conv.consult(proc, args),
+          handOver: ({ proc, args }) => parts.conv.handOver(proc, args),
+          teams: visibleTeams,
+        });
         parts.conv = createConversation({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface, ...(maxBytes ? { maxBytes } : {}),
+          tools: true, teamOf, frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode,
           onEntry: (e) => { if (firstId === null) firstId = e.id; push(e); },
         });
-        parts.channel = await createChannel({
-          net, fs, crypto, dir: chanDir, catalog, log,
-          handle: (req, ctl) => parts.tools.handle(parts.conv.proc('desk'), req, ctl),
-        });
+        try {
+          for (const name of PROCS) {
+            parts.channels[name] = await createChannel({
+              net, fs, crypto, dir: path.join(home, 'chan', name), catalog, log,
+              handle: (req, ctl) => parts.tools.handle(parts.conv.proc(name), req, ctl),
+            });
+          }
+        } catch (e) {
+          for (const ch of Object.values(parts.channels)) { try { ch.stop(); } catch { } }
+          throw e;
+        }
         return parts;
       })().then((parts) => { socketPathBad = false; return parts; }, (e) => {
         building = null;
@@ -209,7 +228,7 @@ function createService({
     }
     const b = await building;
     if (!locked || disposed) {
-      try { b.channel.stop(); } catch { }
+      for (const ch of Object.values(b.channels)) { try { ch.stop(); } catch { } }
       throw Object.assign(new Error('the service stopped while it was starting'), { code: 'stopped' });
     }
     built = b;
@@ -219,6 +238,11 @@ function createService({
   function currentThread() {
     if (built) return built.conv.current;
     try { return JSON.parse(fs.readFileSync(p.state, 'utf8')).current || null; } catch { return null; }
+  }
+
+  function visibleTeams() {
+    const names = [...scopes().map((s) => s.scope), ...Object.keys(config.scopes || {})];
+    return [...new Set(names.map(teamOf).filter(Boolean))].sort();
   }
 
   function scopes() {
