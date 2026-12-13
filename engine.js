@@ -12,6 +12,8 @@ const pty = require('node-pty');
 const { ensureDir, atomicWriteFileSync, readJsonSafe } = require('./fs-util');
 const { pathFor, runDirFor, defaultClodexHome, seatPathFor, claudeProjectSlug } = require('./clodex-paths');
 const { SEAT_IMAGE_FILE_PATTERN } = require('./seat-images');
+const { createTicketsStore } = require('./tickets-store');
+const { createTicketEvents } = require('./ticket-events');
 const { SEAT_FILE_FILE_PATTERN } = require('./seat-files');
 const { SEAT_MESSAGE_NAME_PATTERN, seatMsgFileName } = require('./seat-message-names');
 const { confine } = require('./path-confine');
@@ -1110,7 +1112,15 @@ const platformSkills = (adapter, opts) => {
 const clodentTools = createClodentTools({ log });
 const clodentToolList = () => clodentTools.list();
 const peekClodentTools = () => clodentTools.peek();
+const ticketsStore = createTicketsStore({ fs, path, clodexHome: REGISTRY_DIR, warn: (msg) => log.warn('tickets', msg) });
+const teamsOfRoot = (root) => {
+  let names;
+  try { names = listTeams(); } catch { return []; }
+  return names.filter((n) => { try { return loadManifest(n).root === root; } catch { return false; } });
+};
+const ticketEvents = createTicketEvents({ store: ticketsStore, teamsOfRoot, warn: (msg) => log.warn('tickets', msg) });
 const SessionManager = createSessionManager({
+    ticketsStore,
     clodentToolList,
     AGENT_NAME_RE,
     COMPACT_CONTINUATION_DELAY,
@@ -2612,6 +2622,7 @@ const toolCache = createToolCache({ whichBin });
     stripLevelOf, updateApplies, exportMarkdown, sshRun,
     probePeer, fixSessionName, buildDeployFixBriefing, classifyDeployFolder, resolveDeployFolder,
     forgetPeerAttached, forgetPeerControlled, rememberPeerControlled,
+    ticketEvents,
   };
 }
 

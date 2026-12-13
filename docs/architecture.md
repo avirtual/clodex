@@ -647,7 +647,7 @@ bundle), whose packaged form is the Docker image under
 
 ### Teams and tickets
 
-The ticket cluster is five modules and a mixin, and the split is by lifetime,
+The ticket cluster is six modules and a mixin, and the split is by lifetime,
 not by size:
 
 - **tickets-store.js** — the PROJECT ticket registry
@@ -655,7 +655,15 @@ not by size:
   record shape and the pure projections over it: `nextTicketId`, `ticketTitle`,
   `extractTaskDir`, `extractMustFix`, `countMustFix`, `ticketStarted`,
   `ticketInFlight`, `branchSlug`. Tickets FORMALIZE lead→member work as tracked
-  envelopes; they do not replace lifecycle-by-dm.
+  envelopes; they do not replace lifecycle-by-dm. `onSave(fn)` is the board's
+  one change hook: listeners run after a successful write, each in a try, so a
+  throwing listener never fails the save.
+- **ticket-events.js** — the change source over that hook. `createTicketEvents`
+  subscribes to the engine's store, counts each ticket's events per root and
+  hands every newly appended event, shaped with the ticket's `state`,
+  `assignee`, `title` and team, to `on(fn)` listeners. The first save seen for
+  a root seeds the counts and emits only events dated after start; a ticket
+  that leaves the board drops its count.
 - **tickets-migrate.js** — the one-time migration of each TEAM's board into the
   PROJECT board it is rooted at. Modelled on `legacy-sweep.js`: pure leaf whose
   entry point `runTicketsMigration` is called from `engine.js` inside a catch-and-log so a failure

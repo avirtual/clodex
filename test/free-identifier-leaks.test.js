@@ -130,6 +130,7 @@ const SCANNED_MODULES = [
   // caught by nothing else in this file. `fs`/`path` arrive as parameters, so
   // it is a pure leaf.
   'tickets-store.js',
+  'ticket-events.js',
   // The stall alarm's evidence reader (t322). `fs` arrives as a parameter and
   // the manager reads it through the deps object, so a `log.`/`path.` reaching
   // back into the coordinator scope from here would otherwise ship green —
