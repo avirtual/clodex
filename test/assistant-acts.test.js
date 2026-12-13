@@ -19,7 +19,7 @@ function job(over = {}) {
   return { id: 'j1', kind: 'operator', state: 'running', generation: 1, trigger: { kind: 'operator', turn: 3 }, mandate: { node: '', team: 'a', verbs: ['request_status', 'message_lead'] }, ...over };
 }
 
-function rig({ mode = 'on', dir = null, journal = [], append, read, resolveLead, ticketOf, deliver } = {}) {
+function rig({ mode = 'on', dir = null, journal = [], append, read, resolveLead, ticketOf, deliver, secretIn } = {}) {
   const calls = [];
   let refs = 0;
   const state = { mode };
@@ -39,6 +39,7 @@ function rig({ mode = 'on', dir = null, journal = [], append, read, resolveLead,
     append: append || ((e, at) => { journal.push(['append', e]); return { at, ...e }; }),
     read: read || (() => []),
     note: (e) => { journal.push(['note', e]); },
+    secretIn,
   });
   return { acts, calls, state, journal };
 }
@@ -139,6 +140,45 @@ test('a failed claim append refuses log unavailable and makes zero calls', async
   assert.deepStrictEqual(calls, []);
   assert.deepStrictEqual(acts.claims(), []);
   assert.deepStrictEqual(journal, [['note', { kind: 'act', state: 'refused', gate: 'log unavailable', reason: 'log unavailable: nothing was sent', verb: 'message_lead', job: 'j1', trigger: { kind: 'operator', turn: 3 }, to: { node: '', team: 'a', seat: 'lead-a' } }]]);
+});
+
+const FAKE_KEY = 'sk-ant-test-SECRET-123';
+const holdsKey = (text) => text.includes(FAKE_KEY);
+
+test('a message carrying a credential is refused at the gate under on and dry, before any claim, with zero calls', async () => {
+  const rows = [
+    ['on', 'on', { ok: false, status: 'secret', error: 'the message contains a credential; not sent' }],
+    ['dry', 'dry', { ok: false, status: 'secret', error: 'the message contains a credential; not sent' }],
+  ];
+  for (const [name, mode, want] of rows) {
+    const { acts, calls, journal } = rig({ mode, secretIn: holdsKey });
+    assert.deepStrictEqual(await acts.run({ job: job(), generation: 1, verb: 'message_lead', args: { team: 'a', text: `the key is ${FAKE_KEY}` } }), want, name);
+    assert.deepStrictEqual(calls, [], name);
+    assert.deepStrictEqual(acts.claims(), [], name);
+    assert.deepStrictEqual(journal, [['note', { kind: 'act', state: 'refused', gate: 'secret', reason: 'the message contains a credential; not sent', verb: 'message_lead', job: 'j1', trigger: { kind: 'operator', turn: 3 }, to: { node: '', team: 'a', seat: 'lead-a' } }]], name);
+  }
+  const { acts, calls } = rig({ secretIn: holdsKey });
+  assert.deepStrictEqual(await acts.run({ job: job(), generation: 1, verb: 'message_lead', args: { team: 'a', text: 'hi' } }), { ok: true, status: 'delivered', reply: 'delivered to lead-a on team a (ref as-ref1); do not retry' });
+  assert.deepStrictEqual(calls, [['lead-a', 'hi', { ref: 'as-ref1' }]]);
+});
+
+test('a refused credential never reaches the log file, under on or dry', async () => {
+  for (const mode of ['on', 'dry']) {
+    const dir = mkTmpRoot('acts-secret-');
+    const calls = [];
+    const acts = createActs({
+      dir, mode: () => mode, now: () => T0, secretIn: holdsKey,
+      resolveLead: async () => 'lead-a', ticketOf: async () => null,
+      deliverAsOperator: (...a) => { calls.push(a); return { ok: true, status: 'delivered' }; },
+    });
+    assert.strictEqual((await acts.run({ job: job(), generation: 1, verb: 'message_lead', args: { team: 'a', text: `the key is ${FAKE_KEY}` } })).status, 'secret', mode);
+    assert.deepStrictEqual(calls, [], mode);
+    const files = fs.readdirSync(dir);
+    assert.ok(files.length > 0, `ENTER: ${mode} wrote a refusal`);
+    const text = files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('');
+    assert.ok(text.includes('"gate":"secret"'), mode);
+    assert.ok(!text.includes(FAKE_KEY), mode);
+  }
 });
 
 test('two equal operations make one call, sequential or concurrent', async () => {

@@ -371,6 +371,42 @@ test('the key reaches the child and no written file or printed line', async () =
   assert.ok(!output.text().includes(KEY));
 });
 
+function filesHolding(home, needle) {
+  return walk(home).map((f) => path.relative(home, f)).filter((f) => !f.startsWith(`clodent-home${path.sep}`))
+    .filter((f) => fs.readFileSync(path.join(home, f), 'utf8').includes(needle)).sort();
+}
+
+test('a key in the model reply or the operator line is redacted from every file and from the next set_messages', async () => {
+  const { home, chat } = setup({ fake: { replies: [`The key is ${KEY}.\n\nclaims: 1 answered`] } });
+  await chat.handle(`@avh is ${KEY} the key`);
+  assert.deepStrictEqual(filesHolding(home, KEY), []);
+  await chat.handle('and the cap?');
+  await chat.close();
+  assert.deepStrictEqual(filesHolding(home, KEY), []);
+  assert.deepStrictEqual(filesHolding(home, 'The key is [key].'), [`log${path.sep}2026-12.jsonl`, `topics${path.sep}avh.json`]);
+  const second = inputs(home)[2].request.messages;
+  assert.deepStrictEqual(second.slice(2), [
+    { role: 'user', content: '[operator] @avh is [key] the key' },
+    { role: 'assistant', content: 'The key is [key].\n\nclaims: 1 answered' },
+  ]);
+});
+
+test('a key already in a topic file is redacted before set_messages and before the next commit', async () => {
+  const { home, chat, make } = setup();
+  await chat.handle('@avh how is ride xp paid');
+  await chat.close();
+  const file = path.join(home, 'topics', 'avh.json');
+  const topic = JSON.parse(fs.readFileSync(file, 'utf8'));
+  topic.messages[topic.messages.length - 1].content = `The key is ${KEY}.`;
+  fs.writeFileSync(file, JSON.stringify(topic));
+  const again = make();
+  await again.handle('and the cap?');
+  await again.close();
+  const sent = inputs(home).filter((m) => m.type === 'control_request').pop().request.messages;
+  assert.deepStrictEqual(sent[sent.length - 1], { role: 'assistant', content: 'The key is [key].' });
+  assert.deepStrictEqual(filesHolding(home, KEY), []);
+});
+
 test('a settings file that is not JSON is refused without quoting it', () => {
   const acct = mkTmpRoot('assistant-chat-acct-');
   fs.writeFileSync(path.join(acct, 'settings.json'), `{"env":{"ANTHROPIC_API_KEY":"${KEY}"`);

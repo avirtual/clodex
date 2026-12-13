@@ -9,6 +9,7 @@ const ACT_VERBS = Object.freeze(['request_status', 'message_lead']);
 const MODES = Object.freeze(['on', 'dry', 'off']);
 const ALL_TEAMS = '*';
 const OFF_REASON = 'acting is off';
+const SECRET_REASON = 'the message contains a credential; not sent';
 const OFF_WORDING = 'Prevents new Assistant actions; work already accepted may complete.';
 const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused', 'abandoned']);
 const NOT_SENT_CODES = new Set(['unknown', 'gone', 'held', 'empty', 'not-replyable']);
@@ -56,6 +57,7 @@ function createActs({
   note = (entry, at) => createOplog({ dir }).append(entry, at),
   mintRef = () => `as-${crypto.randomBytes(8).toString('hex')}`,
   log = null,
+  secretIn = null,
 }) {
   const claims = new Map();
   for (const e of read()) {
@@ -149,6 +151,7 @@ function createActs({
       return gateRefusal(job, verb, refuse('error', `${verb} failed: ${(e && e.message) || e}`));
     }
     if (r.refusal) return gateRefusal(job, verb, r.refusal);
+    if (secretIn && secretIn(r.payload)) return gateRefusal(job, verb, refuse('secret', SECRET_REASON), { to: r.to });
 
     return serial(() => {
       const last = precheck(job, generation, verb);

@@ -99,6 +99,7 @@ function createConversation({
   const ledger = createLedger({ dir: p.cost });
   const oplog = createOplog({ dir: p.log });
   const redact = (s) => (secret ? String(s).split(secret).join('[key]') : String(s));
+  const scrub = (v) => JSON.parse(redact(JSON.stringify(v)));
   const emit = (entry) => {
     const line = oplog.append(JSON.parse(redact(JSON.stringify(entry))), now());
     onEntry(line);
@@ -190,7 +191,7 @@ function createConversation({
     const topic = topics.load(thread, { dir: p.topics });
     if (thread === FRONT) {
       const prepared = topics.prepare(topic, { now: at, card: FRONT_CARD, reseed: true });
-      return { topic, prepared, seedCard: FRONT_CARD, base: { delivered: {}, files: {}, tier: 'none', cardSha: FRONT_CARD.sha }, delta: null, topicMeta: undefined, tier: 'none' };
+      return { topic, prepared: scrub(prepared), seedCard: FRONT_CARD, base: { delivered: {}, files: {}, tier: 'none', cardSha: FRONT_CARD.sha }, delta: null, topicMeta: undefined, tier: 'none' };
     }
     const [scope, slug] = thread.split('/');
     const files = context.recordFiles(recordsRoot, scope);
@@ -207,7 +208,7 @@ function createConversation({
       : null;
     const delivered = { ...base.delivered };
     for (const n of changed) delivered[n] = files[n];
-    return { topic, prepared, seedCard, base, delta, topicMeta: { files: base.files, delivered, tier: base.tier }, baseMeta: { files: base.files, delivered: base.delivered, tier: base.tier }, tier: base.tier };
+    return { topic, prepared: scrub(prepared), seedCard, base, delta, topicMeta: { files: base.files, delivered, tier: base.tier }, baseMeta: { files: base.files, delivered: base.delivered, tier: base.tier }, tier: base.tier };
   }
 
   function tailFor(thread, at, replyTo) {
@@ -227,7 +228,7 @@ function createConversation({
     }));
     while (blocks.length && Buffer.byteLength(blocks.map((b) => b.text).join('')) > TAIL_BYTES) blocks.shift();
     if (!blocks.length) return { ids: [], text: null };
-    return { ids: blocks.map((b) => b.id), text: `${TAIL_HEAD}\n${blocks.map((b) => b.text).join('')}` };
+    return { ids: blocks.map((b) => b.id), text: redact(`${TAIL_HEAD}\n${blocks.map((b) => b.text).join('')}`) };
   }
 
   function contextFor(job, at, { siblings = [], delta = null, parts = [] }) {
@@ -266,7 +267,7 @@ function createConversation({
     const messages = job.kind === 'operator' ? st.prepared.messages : topics.seed(job.seedOf, st.seedCard.text);
     const delta = job.kind === 'operator' ? st.delta : null;
     const ctx = contextFor(job, at, { siblings, delta, parts: contextParts });
-    const kept = `[operator] ${text}`;
+    const kept = redact(`[operator] ${text}`);
     const id = `t-${at.toISOString()}-${crypto.randomBytes(3).toString('hex')}-${seq++}`;
     const day = localDay(at);
     const topicName = job.thread || job.seedOf;
@@ -293,13 +294,14 @@ function createConversation({
       tag: { role: job.role, kind: job.kind, tools, requests: result.numRequests },
     });
     const done = { ...outcome, usd: result.costUsd, ms: result.ms, tools };
-    if (result.isError) return { ...done, outcome: 'error', text: result.text, budgetStop: !!result.budgetStop };
-    const parsed = claimOf(result.text);
+    const reply = typeof result.text === 'string' ? redact(result.text) : result.text;
+    if (result.isError) return { ...done, outcome: 'error', text: reply, budgetStop: !!result.budgetStop };
+    const parsed = claimOf(reply);
     if (parsed.claim !== 'not-mine' && (job.kind === 'operator' || job.kind === 'challenge')) {
       const target = job.kind === 'operator' ? st : threadState(job.thread, now());
-      topics.commit(target.topic, { prepared: target.prepared, kept, reply: result.text, usage: result.usage, now: now(), cardSha: target.base.cardSha, dir: p.topics, meta: job.kind === 'operator' ? target.topicMeta : target.baseMeta });
+      topics.commit(target.topic, { prepared: target.prepared, kept, reply, usage: result.usage, now: now(), cardSha: target.base.cardSha, dir: p.topics, meta: job.kind === 'operator' ? target.topicMeta : target.baseMeta });
     }
-    return { ...done, outcome: parsed.claim === 'not-mine' ? 'decline' : 'answer', text: parsed.shown, raw: result.text, claim: parsed.claim, needs: parsed.needs };
+    return { ...done, outcome: parsed.claim === 'not-mine' ? 'decline' : 'answer', text: parsed.shown, raw: reply, claim: parsed.claim, needs: parsed.needs };
   }
 
   async function turn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [] }) {
