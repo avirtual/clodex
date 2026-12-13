@@ -50,14 +50,33 @@ function unsettledLine(issue) {
   return `- ${issue.code}: ${issue.resolver} on ${issue.clause}`;
 }
 
-function build(scope, { records, root, now = Date.now() }) {
+function issueIds(issue) {
+  if (issue.code === 'pending') return [issue.record];
+  if (issue.code === 'missing-clause') return [issue.record, issue.target.split('#')[0]];
+  if (issue.code === 'cycle') return issue.records;
+  if (issue.code === 'unresolved') return [issue.clause.split('#')[0], ...issue.positions.map((p) => p.record)];
+  return [issue.clause.split('#')[0], issue.resolver];
+}
+
+const PLACEHOLDER_DUE = '2026-12-31T00:00:00Z';
+
+function dueText(rec) {
+  return rec.due === PLACEHOLDER_DUE ? 'no due date' : `due ${rec.due}`;
+}
+
+function build(scope, { records, root, now = Date.now(), topic = null }) {
+  const name = topic ? `${scope}/${topic}` : scope;
   const loaded = readScope(records, root, scope);
   if (!loaded || (!loaded.records.length && !loaded.rejected.length)) {
-    const text = noCardText(scope);
+    const text = noCardText(name);
     return { text, sha: cardSha(text), counts: { records: 0, open: 0, closed: 0, closedRecords: 0, rejected: 0, issues: 0 } };
   }
-  const held = new Map(loaded.records.map((e) => [e.record.id, e.record]));
-  const { rows, issues } = records.buildIndex(loaded.records.map((e) => e.record));
+  const all = new Map(loaded.records.map((e) => [e.record.id, e.record]));
+  const mine = (id) => all.has(id) && (!topic || all.get(id).topics.includes(topic));
+  const index = records.buildIndex(loaded.records.map((e) => e.record));
+  const rows = index.rows.filter((r) => mine(r.record));
+  const issues = index.issues.filter((i) => issueIds(i).some(mine));
+  const held = new Map([...all].filter(([id]) => mine(id)));
   const clauseOf = (row) => held.get(row.record).clauses.find((c) => `${row.record}#${c.id}` === row.clause);
   const open = rows.filter((r) => isOpen(r.state));
   const closed = rows.filter((r) => !isOpen(r.state));
@@ -74,9 +93,9 @@ function build(scope, { records, root, now = Date.now() }) {
   const owed = [];
   for (const rec of held.values()) {
     if (rec.kind !== 'commitment' && rec.kind !== 'question') continue;
-    const first = open.find((r) => r.record === rec.id);
+    const first = open.find((r) => r.record === rec.id && r.type === 'statement');
     if (!first) continue;
-    owed.push(`- ${rec.kind} ${rec.id}: ${sentence(clauseOf(first).text)} Owner ${rec.owner}, due ${rec.due}.`);
+    owed.push(`- ${rec.kind} ${rec.id}: ${sentence(clauseOf(first).text)} Owner ${rec.owner}, ${dueText(rec)}.`);
   }
   const terms = [];
   for (const rec of held.values()) {
@@ -88,7 +107,7 @@ function build(scope, { records, root, now = Date.now() }) {
   const unsettled = [...new Set(issues.map(unsettledLine))];
 
   const sections = [
-    `# ${scope}\nDerived by code from ${loaded.records.length} records at ${utcMinute(now)}. Not authoritative: a record wins over this card.`,
+    `# ${name}\nDerived by code from ${held.size} records at ${utcMinute(now)}. Not authoritative: a record wins over this card.`,
   ];
   for (const t of [...byTopic.keys()].sort()) sections.push(`## ${t}\n${byTopic.get(t).join('\n')}`);
   const add = (title, lines) => { if (lines.length) sections.push(`## ${title}\n${lines.join('\n')}`); };
@@ -99,11 +118,11 @@ function build(scope, { records, root, now = Date.now() }) {
   const closedRecords = new Set(closed.map((r) => r.record)).size;
   sections.push(`Closed and not listed: ${closed.length} clauses in ${closedRecords} records. Rejected files: ${loaded.rejected.length}.`);
 
-  const text = wrap(scope, sections.join('\n\n'));
+  const text = wrap(name, sections.join('\n\n'));
   return {
     text,
     sha: cardSha(text),
-    counts: { records: loaded.records.length, open: open.length, closed: closed.length, closedRecords, rejected: loaded.rejected.length, issues: issues.length },
+    counts: { records: held.size, open: open.length, closed: closed.length, closedRecords, rejected: loaded.rejected.length, issues: issues.length },
   };
 }
 

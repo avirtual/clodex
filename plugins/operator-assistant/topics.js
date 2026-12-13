@@ -5,12 +5,14 @@ const os = require('os');
 const path = require('path');
 
 const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const COLD_AFTER_MS = 3300000;
 const CUT_AT_TOKENS = 20000;
 const CARRY_PAIRS = 3;
 const CARRY_MAX_BYTES = 12288;
 const CARRY_NOTICE_RE = /^\[host notice\] \d+ earlier exchanges of this thread are not shown to you; the operator's log holds them\.\n\n/;
 const CARD_NOTICE_RE = /^\[host notice\] The \S+ card was rebuilt from the records; this card replaces the one at the start of this thread\.\n\n[\s\S]*?\[end of host notice\]\n\n/;
+const NOTICE_ACK = 'Host notice received.';
 
 function carryNoticeText(dropped) {
   return `[host notice] ${dropped} earlier exchanges of this thread are not shown to you; the operator's log holds them.\n\n`;
@@ -20,9 +22,10 @@ function defaultDir(env = process.env) {
   return path.join(env.CLODEX_HOME || path.join(os.homedir(), '.clodex'), 'assistant', 'topics');
 }
 
-function topicFile(scope, dir) {
-  if (!SCOPE_RE.test(scope)) throw new Error(`bad scope: ${scope}`);
-  return path.join(dir, `${scope}.json`);
+function topicFile(thread, dir) {
+  const [scope, slug, ...rest] = thread.split('/');
+  if (!SCOPE_RE.test(scope) || rest.length || (slug !== undefined && !SLUG_RE.test(slug))) throw new Error(`bad scope: ${thread}`);
+  return path.join(dir, slug === undefined ? `${scope}.json` : `${scope}~${slug}.json`);
 }
 
 function fresh(scope) {
@@ -79,15 +82,17 @@ function cardNotice(scope, cardText) {
 function exchangesOf(messages) {
   const out = [];
   for (let i = 2; i + 1 < messages.length; i += 2) {
+    if (messages[i + 1].content === NOTICE_ACK) continue;
     out.push([messages[i].content.replace(CARRY_NOTICE_RE, '').replace(CARD_NOTICE_RE, ''), messages[i + 1].content]);
   }
   return out;
 }
 
-function prepare(topic, { now = Date.now(), card, coldAfterMs = COLD_AFTER_MS, cutAtTokens = CUT_AT_TOKENS, carryPairs = CARRY_PAIRS, carryMaxBytes = CARRY_MAX_BYTES }) {
+function prepare(topic, { now = Date.now(), card, coldAfterMs = COLD_AFTER_MS, cutAtTokens = CUT_AT_TOKENS, carryPairs = CARRY_PAIRS, carryMaxBytes = CARRY_MAX_BYTES, reseed = false }) {
   const at = new Date(now).getTime();
   let reason = null;
   if (!topic.messages.length) reason = 'first';
+  else if (reseed && card.sha !== topic.cardSha) reason = 'records';
   else if (topic.lastTurnAt == null || at - Date.parse(topic.lastTurnAt) >= coldAfterMs) reason = 'cold';
   else if (topic.lastPromptTokens > cutAtTokens) reason = 'size';
   if (!reason) {
@@ -113,10 +118,14 @@ function promptTokens(usage = {}) {
   return (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
 }
 
-function commit(topic, { prepared, kept, reply, usage, now = Date.now(), cardSha, dir }) {
+function withNotice(prepared, text) {
+  return { ...prepared, messages: [...prepared.messages, { role: 'user', content: text }, { role: 'assistant', content: NOTICE_ACK }] };
+}
+
+function commit(topic, { prepared, kept, reply, usage, now = Date.now(), cardSha, dir, meta }) {
   if (!prepared || !Array.isArray(prepared.messages)) throw new Error('commit needs the result of prepare');
   const rebuilt = prepared.rebuilt;
-  const base = rebuilt ? prepared.messages : topic.messages;
+  const keptMeta = meta || topic.meta;
   const next = {
     v: 1,
     scope: topic.scope,
@@ -124,13 +133,14 @@ function commit(topic, { prepared, kept, reply, usage, now = Date.now(), cardSha
     lastPromptTokens: promptTokens(usage),
     cardSha,
     rebuilt: rebuilt || topic.rebuilt,
-    messages: [...base, { role: 'user', content: kept }, { role: 'assistant', content: reply }],
+    messages: [...prepared.messages, { role: 'user', content: kept }, { role: 'assistant', content: reply }],
+    ...(keptMeta ? { meta: keptMeta } : {}),
   };
   save(next, { dir });
   return next;
 }
 
 module.exports = {
-  load, save, seed, prepare, commit, fresh, defaultDir, promptTokens,
+  load, save, seed, prepare, commit, withNotice, fresh, defaultDir, promptTokens,
   COLD_AFTER_MS, CUT_AT_TOKENS, CARRY_PAIRS, CARRY_MAX_BYTES,
 };

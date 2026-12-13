@@ -30,6 +30,7 @@
         { "name": "exec-tools", "path": "docs/exec-tools.md" },
         { "name": "records", "path": "docs/records.md" },
         { "name": "records-trial", "path": "docs/records-trial.md" },
+        { "name": "assistant-chat", "path": "docs/assistant-chat.md" },
         { "name": "renderer-events", "path": "docs/renderer-events.md" },
         { "name": "file-view-api-contract", "path": "docs/file-view-api-contract.md" },
         { "name": "cli", "path": "cli/README.md" },
