@@ -37,9 +37,10 @@ function fakeWorld({ initTools = [], autoReply = true, answerInterrupt = false, 
     c.exited = true;
     setImmediate(() => c.emit('exit', code, sig));
   };
-  const result = (c, { text = 'ok', total = 0.01, budget = false, stopReason = 'end_turn' } = {}) => emit(c, {
-    type: 'result', subtype: 'success', is_error: budget, num_turns: 1, total_cost_usd: total,
+  const result = (c, { text = 'ok', total = 0.01, budget = false, stopReason = 'end_turn', network = false } = {}) => emit(c, {
+    type: 'result', subtype: 'success', is_error: budget || network, num_turns: 1, total_cost_usd: total,
     result: budget ? '[clodent:budget] spent' : text, stop_reason: stopReason, usage: {},
+    ...(network ? { api_error: { type: 'network_error', message: 'fetch failed' } } : {}),
   });
   function onIn(c, msg) {
     if (msg.type === 'control_request' && msg.request.subtype === 'set_messages') {
@@ -326,4 +327,71 @@ test('with the real fake clodent: a turn runs, proc.json names the child, and it
   }
   assert.strictEqual((await gone).signal, 'SIGTERM');
   assert.strictEqual(fs.existsSync(path.join(acct.home, 'proc.json')), false);
+});
+
+test('the child env, whole: with a proxy base it carries the desk route; with null it is exactly the direct env', async () => {
+  const routed = setup({ proxyBase: async () => 'http://127.0.0.1:7800' });
+  await routed.sup.procs.desk.ensure();
+  assert.deepStrictEqual(routed.world.children[0].opts.env, {
+    PATH: '/bin', HOME: '/home/op', CLODENT_HOME: path.join(routed.acct.home, 'clodent-home'), ANTHROPIC_API_KEY: KEY,
+    ANTHROPIC_BASE_URL: 'http://127.0.0.1:7800/agent/assistant-desk/anthropic',
+  });
+  assert.deepStrictEqual(routed.logs.filter((e) => e.kind === 'route'), [{ kind: 'route', proc: 'desk', via: 'wirescope', route: 'http://127.0.0.1:7800/agent/assistant-desk/anthropic' }]);
+  for (const proxyBase of [async () => null, async () => { throw new Error('probe down'); }, null]) {
+    const direct = setup({ proxyBase });
+    await direct.sup.procs.desk.ensure();
+    assert.deepStrictEqual(direct.world.children[0].opts.env, {
+      PATH: '/bin', HOME: '/home/op', CLODENT_HOME: path.join(direct.acct.home, 'clodent-home'), ANTHROPIC_API_KEY: KEY,
+    });
+    assert.deepStrictEqual(direct.logs.filter((e) => e.kind === 'route'), [{ kind: 'route', proc: 'desk', via: 'direct' }]);
+  }
+});
+
+test('the worker is named assistant-worker on the proxy', async () => {
+  const { sup, world } = setup({ procs: ['desk', 'worker'], proxyBase: async () => 'http://127.0.0.1:7800' });
+  await sup.procs.worker.ensure();
+  assert.strictEqual(world.children[0].opts.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:7800/agent/assistant-worker/anthropic');
+});
+
+test('a routed turn that loses the proxy is restarted with a fresh check, replays its messages and is retried once', async () => {
+  const bases = ['http://127.0.0.1:7800', null];
+  let checks = 0;
+  const { sup, world, logs } = setup({ proxyBase: async () => bases[checks++] });
+  const desk = sup.procs.desk;
+  await desk.setMessages([{ role: 'user', content: 'seed' }]);
+  world.children[0].nextReply = { network: true, total: 0.002 };
+  const r = await desk.turn('hi', 'ctx', { retry: () => true });
+  assert.strictEqual(checks, 2);
+  assert.strictEqual(world.children.length, 2);
+  assert.strictEqual('ANTHROPIC_BASE_URL' in world.children[1].opts.env, false);
+  const second = world.children[1].lines.map((l) => JSON.parse(l));
+  assert.deepStrictEqual(second.map((m) => m.type), ['control_request', 'user']);
+  assert.deepStrictEqual(second[0].request.messages, [{ role: 'user', content: 'seed' }]);
+  assert.deepStrictEqual([r.text, r.isError, r.network, r.costUsd], ['ok', false, false, 0.012]);
+  assert.deepStrictEqual(logs.filter((e) => e.kind === 'route').map((e) => e.via), ['wirescope', 'restart', 'direct']);
+  assert.strictEqual(logs.find((e) => e.via === 'restart').retried, true);
+});
+
+test('a routed turn that loses the proxy after a call that may have acted is not retried: the proc stops and the turn fails plainly', async () => {
+  const { sup, world, logs } = setup({ proxyBase: async () => 'http://127.0.0.1:7800' });
+  const desk = sup.procs.desk;
+  await desk.setMessages([]);
+  world.children[0].nextReply = { network: true };
+  const r = await desk.turn('hi', 'ctx', { retry: () => false });
+  assert.strictEqual(world.children.length, 1);
+  assert.strictEqual(world.children[0].lines.filter((l) => JSON.parse(l).type === 'user').length, 1);
+  assert.deepStrictEqual([r.isError, r.text], [true, 'desk lost its connection to wirescope mid-turn; not retried, since the turn made a call that may have acted']);
+  assert.strictEqual(desk.status().proc, 'down');
+  assert.deepStrictEqual(logs.filter((e) => e.kind === 'route').map((e) => [e.via, e.retried]), [['wirescope', undefined], ['restart', false]]);
+});
+
+test('a network error on a direct process is returned as is, with no restart', async () => {
+  const { sup, world, logs } = setup({ proxyBase: async () => null });
+  const desk = sup.procs.desk;
+  await desk.setMessages([]);
+  world.children[0].nextReply = { network: true, text: 'API error: fetch failed' };
+  const r = await desk.turn('hi', 'ctx', { retry: () => true });
+  assert.deepStrictEqual([r.isError, r.network, r.text], [true, true, 'API error: fetch failed']);
+  assert.strictEqual(world.children.length, 1);
+  assert.deepStrictEqual(logs.filter((e) => e.kind === 'route').map((e) => e.via), ['direct']);
 });
