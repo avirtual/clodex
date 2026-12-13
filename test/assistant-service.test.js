@@ -115,7 +115,7 @@ test('a full send with one board call: the call is answered, and the key is in n
     assert.deepStrictEqual(toolRows(answer)[0], { tool: 'board', args: {}, ok: true, bytes: 44 });
     assert.deepStrictEqual(toolRows(answer)[1].args, { id: '[key]' });
     assert.ok(answer.text.includes('[key]'), answer.text);
-    assert.ok(w.broadcasts.some((e) => e.kind === 'act' && e.state === 'would' && e.payload === 'ping [key]'), 'ENTER: the would entry carries the redacted text');
+    assert.ok(w.broadcasts.some((e) => e.kind === 'act' && e.state === 'refused' && e.gate === 'secret'), 'ENTER: the act carrying the key was refused');
     const call = w.fakeLog().find((l) => l.call);
     assert.deepStrictEqual(call.reply, { ok: true, status: 'ok', reply: 'board clodex: 1 ticket\nt7 open Fix the board' });
     assert.ok(w.broadcasts.length >= 2, 'ENTER: entries were broadcast');
