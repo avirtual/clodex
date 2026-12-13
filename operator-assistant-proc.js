@@ -3,6 +3,7 @@
 const childProcess = require('child_process');
 const crypto = require('crypto');
 const { StringDecoder } = require('string_decoder');
+const { groupKill } = require('./stream-seat.js');
 
 const MIN_VERSION = '0.11.0';
 const DISALLOWED = 'Read,Write,Edit,Bash,Grep,Glob,WebSearch,WebFetch';
@@ -43,8 +44,10 @@ function clodentVersion(bin, env, spawnSync = childProcess.spawnSync) {
 function createProc({
   bin, env, workDir, coreFile, settingsFile, model, effort, budgetUsd, spawn = childProcess.spawn,
   initTimeoutMs = INIT_TIMEOUT_MS, turnTimeoutMs = TURN_TIMEOUT_MS, stopTimeoutMs = STOP_TIMEOUT_MS,
+  expectedTools = [], killGroup = groupKill, randomId = crypto.randomUUID,
 }) {
-  const sessionId = crypto.randomUUID();
+  const sessionId = randomId();
+  const wantTools = JSON.stringify([...expectedTools].sort());
   let child = null;
   let pending = null;
   let lastTotal = 0;
@@ -63,7 +66,7 @@ function createProc({
     if (!pending) return;
     if (pending.kind === 'init' && o.type === 'system' && o.subtype === 'init') {
       const bad = [];
-      if (!Array.isArray(o.tools) || o.tools.length) bad.push(`tools ${JSON.stringify(o.tools)}`);
+      if (!Array.isArray(o.tools) || JSON.stringify([...o.tools].sort()) !== wantTools) bad.push(`tools ${JSON.stringify(o.tools)}`);
       if (!Array.isArray(o.instruction_files) || o.instruction_files.length) bad.push(`instruction_files ${JSON.stringify(o.instruction_files)}`);
       if (!versionAtLeast(o.clodent_version || '0')) bad.push(`clodent_version ${o.clodent_version}`);
       state.init = { model: o.model, version: o.clodent_version };
@@ -103,7 +106,7 @@ function createProc({
         reject(err);
       };
       pending = { kind: 'init', resolve: (v) => { clearTimeout(initTimer); resolve(v); }, reject: fail };
-      spawned = spawn(cmd, [...pre, ...args], { cwd: workDir, env, stdio: ['pipe', 'pipe', 'pipe'] });
+      spawned = spawn(cmd, [...pre, ...args], { cwd: workDir, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
       child = spawned;
       killOnHostExit = () => { try { spawned.kill('SIGKILL'); } catch { } };
       process.on('exit', killOnHostExit);
@@ -155,7 +158,7 @@ function createProc({
   }
 
   function setMessages(messages) {
-    const id = crypto.randomUUID();
+    const id = randomId();
     return send({ type: 'control_request', request_id: id, request: { subtype: 'set_messages', messages } }, 'control', { id });
   }
 
@@ -175,9 +178,21 @@ function createProc({
     });
   }
 
+  function interrupt() {
+    if (!child) return false;
+    child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: randomId(), request: { subtype: 'interrupt' } })}\n`);
+    return true;
+  }
+
+  function kill(sig = 'SIGTERM') {
+    return child ? killGroup(child.pid, sig) : false;
+  }
+
   return {
-    start, turn, setMessages, stop, sessionId,
+    start, turn, setMessages, stop, interrupt, kill, sessionId,
     get state() { return state.value; },
+    get pid() { return child ? child.pid : null; },
+    get init() { return state.init; },
     get skipped() { return skipped; },
     onExit: (fn) => exitHandlers.push(fn),
   };

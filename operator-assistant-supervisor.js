@@ -1,0 +1,308 @@
+'use strict';
+
+const childProcess = require('child_process');
+const nodeFs = require('fs');
+const nodePath = require('path');
+
+const { createProc, clodentVersion, MIN_VERSION } = require('./operator-assistant-proc.js');
+const streamSeat = require('./stream-seat.js');
+const { localDay } = require('./operator-assistant-ledger.js');
+
+const BUDGET_FUSE_USD = 50;
+const TURN_TIMEOUT_MS = 180000;
+const INTERRUPT_WAIT_MS = 3000;
+const WORKER_IDLE_MS = 600000;
+const SETTINGS = { statusLine: { type: 'command', command: 'true' } };
+const ENV_KEEP = ['PATH', 'HOME', 'TMPDIR', 'LANG'];
+
+function coded(message, code, extra = {}) {
+  const err = new Error(message);
+  err.code = code;
+  return Object.assign(err, extra);
+}
+
+function createSupervisor({
+  fs = nodeFs, path = nodePath, spawn = childProcess.spawn, spawnSync = childProcess.spawnSync,
+  home, accountDir, bin, model, effort, coreFile,
+  isAlive = streamSeat.isAlive, kernelStartTime = streamSeat.kernelStartTime, groupKill = streamSeat.groupKill,
+  now = () => new Date(), log = () => {},
+  procs = ['desk'], channelEnv = null, budgetFuseUsd = BUDGET_FUSE_USD, env: baseEnv = process.env, hostPid = process.pid,
+  idleMs = { worker: WORKER_IDLE_MS }, turnTimeoutMs = TURN_TIMEOUT_MS, interruptWaitMs = INTERRUPT_WAIT_MS,
+  killGraceMs = streamSeat.KILL_GRACE_MS, setTimer = setTimeout, clearTimer = clearTimeout, procOptions = {},
+}) {
+  const file = path.join(home, 'proc.json');
+  const clodentHome = path.join(home, 'clodent-home');
+  const workDir = path.join(home, 'work');
+  const settingsFile = path.join(home, 'replay-settings.json');
+  const live = {};
+  let secret = null;
+  const redact = (s) => (secret ? String(s).split(secret).join('[key]') : String(s));
+  const say = (entry) => log(JSON.parse(redact(JSON.stringify(entry))));
+
+  function readRows() {
+    try {
+      const o = JSON.parse(fs.readFileSync(file, 'utf8'));
+      return o && typeof o === 'object' ? o : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeRows() {
+    if (!Object.keys(live).length) {
+      try { fs.unlinkSync(file); } catch { }
+      return;
+    }
+    fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+    const tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify({ ...live, hostPid })}\n`, { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  }
+
+  function reapOrphan() {
+    const out = [];
+    for (const [name, row] of Object.entries(readRows())) {
+      if (name === 'hostPid' || !row || typeof row !== 'object') continue;
+      if (live[name] && live[name].pid === row.pid) continue;
+      const pid = Number.isInteger(row.pid) && row.pid > 0 ? row.pid : null;
+      const same = pid !== null && row.startTime != null && isAlive(pid) && kernelStartTime(pid) === row.startTime;
+      if (same) groupKill(pid, 'SIGTERM');
+      const entry = { proc: name, pid, action: same ? 'killed' : 'dropped' };
+      out.push(entry);
+      say({ kind: 'reap', ...entry });
+    }
+    writeRows();
+    return out;
+  }
+
+  function preflight(versionEnv) {
+    let isDir = false;
+    try { isDir = fs.statSync(accountDir).isDirectory(); } catch { }
+    if (!isDir) return { needs: 'account', message: `account dir not found: ${accountDir}` };
+    const settings = path.join(accountDir, 'settings.json');
+    let key = null;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(settings, 'utf8'));
+      key = parsed && parsed.env && parsed.env.ANTHROPIC_API_KEY;
+    } catch { }
+    if (typeof key !== 'string' || !key) return { needs: 'key', message: `${settings} has no env.ANTHROPIC_API_KEY` };
+    const v = clodentVersion(bin, versionEnv, spawnSync);
+    if (v.error) return { needs: 'clodent', message: v.error };
+    if (!v.ok) return { needs: 'clodent-version', message: `clodent ${v.version} at ${bin} is too old: the assistant needs ${MIN_VERSION} or newer.`, version: v.version };
+    return { key, version: v.version };
+  }
+
+  function makeHandle(name) {
+    let proc = null;
+    let procDay = null;
+    let procBudget = null;
+    let wantBudget = budgetFuseUsd;
+    let version = null;
+    let needs = null;
+    let ensuring = null;
+    let inflight = null;
+    let busy = 0;
+    let abortReason = null;
+    let idleTimer = null;
+
+    function clearIdle() {
+      if (idleTimer) clearTimer(idleTimer);
+      idleTimer = null;
+    }
+
+    function scheduleIdle() {
+      clearIdle();
+      const ms = idleMs && idleMs[name];
+      if (!ms || !proc || inflight || busy) return;
+      const p = proc;
+      idleTimer = setTimer(() => {
+        idleTimer = null;
+        if (proc !== p || inflight || busy) return;
+        say({ kind: 'idle-stop', proc: name, pid: p.pid });
+        stopProc(p);
+      }, ms);
+    }
+
+    function stopProc(p) {
+      if (proc === p) proc = null;
+      clearIdle();
+      return p.stop();
+    }
+
+    function killHard(p) {
+      if (proc === p) proc = null;
+      clearIdle();
+      if (!p.pid) return;
+      p.kill('SIGTERM');
+      const k = setTimer(() => p.kill('SIGKILL'), killGraceMs);
+      if (k && k.unref) k.unref();
+      p.onExit(() => clearTimer(k));
+    }
+
+    async function spawnProc(day, budgetUsd) {
+      const versionEnv = { ...pick(baseEnv), CLODENT_HOME: clodentHome };
+      const pre = preflight(versionEnv);
+      needs = pre.needs || null;
+      if (pre.version) version = pre.version;
+      if (pre.needs) throw coded(pre.message, 'needs', { needs: pre.needs });
+      secret = pre.key;
+      reapOrphan();
+      for (const d of [home, clodentHome, workDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(settingsFile, `${JSON.stringify(SETTINGS)}\n`, { mode: 0o600 });
+      const chan = (channelEnv && channelEnv(name)) || {};
+      const childEnv = { ...pick(baseEnv), ...(chan.env || {}), CLODENT_HOME: clodentHome, ANTHROPIC_API_KEY: pre.key };
+      const next = createProc({
+        bin, env: childEnv, workDir, coreFile, settingsFile, model, effort, budgetUsd, spawn,
+        expectedTools: chan.tools || [], killGroup: groupKill, ...procOptions,
+      });
+      const started = next.start();
+      const pid = next.pid;
+      if (pid) {
+        live[name] = { pid, startTime: kernelStartTime(pid) };
+        writeRows();
+      }
+      next.onExit((code, signal) => {
+        if (live[name] && live[name].pid === pid) {
+          delete live[name];
+          writeRows();
+        }
+        if (proc === next) proc = null;
+        say({ kind: 'exit', proc: name, pid, code, signal });
+      });
+      proc = next;
+      procDay = day;
+      procBudget = budgetUsd;
+      try {
+        const init = await started;
+        if (init && init.version) version = init.version;
+      } catch (err) {
+        if (proc === next) proc = null;
+        throw coded(redact(err && err.message ? err.message : err), 'spawn');
+      }
+      say({ kind: 'spawn', proc: name, pid, version, day, budgetUsd });
+      scheduleIdle();
+    }
+
+    function ensure({ day = localDay(now()), budgetUsd = budgetFuseUsd } = {}) {
+      wantBudget = budgetUsd;
+      if (ensuring) return ensuring;
+      ensuring = (async () => {
+        if (proc && (procDay !== day || procBudget !== budgetUsd || proc.state === 'down')) {
+          if (inflight || busy) throw coded(`${name} is busy`, 'busy');
+          await stopProc(proc);
+        }
+        if (!proc) await spawnProc(day, budgetUsd);
+        return status();
+      })().finally(() => { ensuring = null; });
+      return ensuring;
+    }
+
+    async function up() {
+      if (ensuring) await ensuring;
+      if (!proc || proc.state === 'down') await ensure({ budgetUsd: wantBudget });
+      return proc;
+    }
+
+    async function setMessages(messages) {
+      const p = await up();
+      busy += 1;
+      clearIdle();
+      try {
+        return await p.setMessages(messages);
+      } catch (err) {
+        throw coded(redact(err && err.message ? err.message : err), 'set-messages');
+      } finally {
+        busy -= 1;
+        scheduleIdle();
+      }
+    }
+
+    function abortedError() {
+      if (abortReason === 'timeout') return coded(`${name} turn ran past its time limit`, 'timeout');
+      if (abortReason === 'disposed') return coded(`${name} was disposed during the turn`, 'disposed');
+      return coded(`${name} turn aborted`, 'aborted');
+    }
+
+    async function turn(text, context, { timeoutMs = turnTimeoutMs } = {}) {
+      const p = await up();
+      if (inflight) throw coded(`${name} is busy`, 'busy');
+      abortReason = null;
+      clearIdle();
+      const run = p.turn(text, context);
+      inflight = { proc: p, settled: run.then(() => {}, () => {}) };
+      const timer = setTimer(() => { abortWith('timeout'); }, timeoutMs);
+      let result;
+      try {
+        result = await run;
+      } catch (err) {
+        if (abortReason) throw abortedError();
+        throw coded(redact(err && err.message ? err.message : err), 'turn-failed');
+      } finally {
+        clearTimer(timer);
+        inflight = null;
+        scheduleIdle();
+      }
+      if (abortReason) throw abortedError();
+      if (result.budgetStop) {
+        say({ kind: 'budget-stop', proc: name, pid: p.pid });
+        await stopProc(p);
+      }
+      return result;
+    }
+
+    async function abortWith(reason) {
+      const f = inflight;
+      if (!f || abortReason) return false;
+      abortReason = reason;
+      const p = f.proc;
+      p.interrupt();
+      say({ kind: 'abort', proc: name, reason, pid: p.pid });
+      let t = null;
+      await Promise.race([f.settled, new Promise((r) => { t = setTimer(r, interruptWaitMs); })]);
+      clearTimer(t);
+      killHard(p);
+      return true;
+    }
+
+    function status() {
+      let state = 'down';
+      if (proc && proc.state === 'starting') state = 'starting';
+      else if (proc && proc.state === 'up') state = inflight || busy ? 'busy' : 'idle';
+      return { proc: state, needs, version, pid: proc ? proc.pid : null };
+    }
+
+    function dispose() {
+      clearIdle();
+      const p = proc;
+      proc = null;
+      if (!p) return;
+      if (inflight && !abortReason) abortReason = 'disposed';
+      p.kill('SIGTERM');
+    }
+
+    return { ensure, setMessages, turn, abort: () => abortWith('aborted'), status, dispose };
+  }
+
+  const handles = {};
+  for (const name of procs) handles[name] = makeHandle(name);
+
+  function status() {
+    const out = {};
+    for (const name of procs) out[name] = handles[name].status();
+    return out;
+  }
+
+  function dispose() {
+    for (const name of procs) handles[name].dispose();
+  }
+
+  return { procs: handles, status, reapOrphan, dispose };
+}
+
+function pick(env) {
+  const out = {};
+  for (const k of ENV_KEEP) if (env[k] !== undefined) out[k] = env[k];
+  return out;
+}
+
+module.exports = { createSupervisor, BUDGET_FUSE_USD, TURN_TIMEOUT_MS, INTERRUPT_WAIT_MS, WORKER_IDLE_MS };

@@ -1,0 +1,302 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const { PassThrough, Writable } = require('node:stream');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+const { createSupervisor } = require('../operator-assistant-supervisor.js');
+
+const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
+const KEY = 'sk-ant-test-SUPERVISOR-SECRET-987';
+const INTERRUPT_WAIT = 3000;
+const IDLE = 1000;
+
+function manualTimers() {
+  const q = new Map();
+  let n = 0;
+  return {
+    setTimer: (fn, ms) => { n += 1; q.set(n, { fn, ms }); return n; },
+    clearTimer: (id) => { q.delete(id); },
+    fire(ms) {
+      for (const [id, t] of [...q]) if (t.ms === ms) { q.delete(id); t.fn(); }
+    },
+    pending: () => [...q.values()].map((t) => t.ms).sort((a, b) => a - b),
+  };
+}
+
+function fakeWorld({ initTools = [], autoReply = true, answerInterrupt = false, firstPid = 4242 } = {}) {
+  const children = [];
+  const kills = [];
+  const order = [];
+  const emit = (c, o) => c.stdout.write(`${JSON.stringify(o)}\n`);
+  const exit = (c, code, sig) => {
+    if (c.exited) return;
+    c.exited = true;
+    setImmediate(() => c.emit('exit', code, sig));
+  };
+  const result = (c, { text = 'ok', total = 0.01, budget = false, stopReason = 'end_turn' } = {}) => emit(c, {
+    type: 'result', subtype: 'success', is_error: budget, num_turns: 1, total_cost_usd: total,
+    result: budget ? '[clodent:budget] spent' : text, stop_reason: stopReason, usage: {},
+  });
+  function onIn(c, msg) {
+    if (msg.type === 'control_request' && msg.request.subtype === 'set_messages') {
+      emit(c, { type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { message_count: msg.request.messages.length } } });
+    }
+    if (msg.type === 'control_request' && msg.request.subtype === 'interrupt' && answerInterrupt) result(c, { text: '', stopReason: null });
+    if (msg.type === 'user' && autoReply) result(c, c.nextReply || {});
+  }
+  const spawn = (cmd, args, opts) => {
+    const c = new EventEmitter();
+    c.pid = firstPid + children.length;
+    c.cmd = cmd;
+    c.args = args;
+    c.opts = opts;
+    c.lines = [];
+    c.stdout = new PassThrough();
+    c.stderr = new PassThrough();
+    c.stdin = new Writable({
+      write(chunk, enc, cb) {
+        const line = chunk.toString();
+        c.lines.push(line);
+        order.push(`write ${line.trim()}`);
+        onIn(c, JSON.parse(line));
+        cb();
+      },
+      final(cb) { exit(c, 0, null); cb(); },
+    });
+    c.kill = (sig) => exit(c, null, sig);
+    children.push(c);
+    setImmediate(() => emit(c, { type: 'system', subtype: 'init', model: 'm', tools: initTools, instruction_files: [], clodent_version: '0.11.0' }));
+    return c;
+  };
+  const groupKill = (pid, sig) => {
+    kills.push({ pid, sig });
+    order.push(`kill ${pid} ${sig}`);
+    const c = children.find((x) => x.pid === pid);
+    if (c) exit(c, null, sig);
+    return true;
+  };
+  return { spawn, groupKill, children, kills, order, result, emit };
+}
+
+function account({ key = KEY, dir = true } = {}) {
+  const root = mkTmpRoot('assistant-sup-');
+  const accountDir = path.join(root, 'account');
+  if (dir) {
+    fs.mkdirSync(accountDir);
+    fs.writeFileSync(path.join(accountDir, 'settings.json'), JSON.stringify(key ? { env: { ANTHROPIC_API_KEY: key } } : { env: {} }));
+  }
+  return { root, home: path.join(root, 'assistant'), accountDir };
+}
+
+function setup({ world = fakeWorld(), timers = manualTimers(), acct = account(), ...over } = {}) {
+  const logs = [];
+  let ids = 0;
+  const sup = createSupervisor({
+    home: acct.home, accountDir: acct.accountDir, bin: '/fake/clodent', model: 'claude-sonnet-5-5', effort: 'medium',
+    coreFile: '/fake/core.md', spawn: world.spawn, spawnSync: () => ({ stdout: 'clodent 0.11.0\n' }),
+    isAlive: () => true, kernelStartTime: (pid) => pid * 10, groupKill: world.groupKill, hostPid: 99,
+    now: () => new Date(2026, 11, 14, 12), log: (e) => logs.push(e), env: { PATH: '/bin', HOME: '/home/op', SECRET_OTHER: 'x' },
+    setTimer: timers.setTimer, clearTimer: timers.clearTimer, idleMs: { worker: IDLE },
+    procOptions: { randomId: () => { ids += 1; return `id-${ids}`; } },
+    ...over,
+  });
+  const procFile = path.join(acct.home, 'proc.json');
+  const procJson = () => (fs.existsSync(procFile) ? JSON.parse(fs.readFileSync(procFile, 'utf8')) : null);
+  return { sup, world, timers, acct, logs, procFile, procJson };
+}
+
+const tick = () => new Promise((r) => setImmediate(r));
+async function until(cond) {
+  for (let i = 0; i < 200 && !cond(); i++) await tick();
+  assert.ok(cond(), 'condition never held');
+}
+
+test('proc.json holds the spawned row as a literal and is gone after exit', async () => {
+  const { sup, world, procJson } = setup();
+  const st = await sup.procs.desk.ensure();
+  assert.deepStrictEqual(st, { proc: 'idle', needs: null, version: '0.11.0', pid: 4242 });
+  assert.deepStrictEqual(procJson(), { desk: { pid: 4242, startTime: 42420 }, hostPid: 99 });
+  const [c] = world.children;
+  assert.strictEqual(c.opts.detached, true);
+  assert.deepStrictEqual(Object.keys(c.opts.env).sort(), ['ANTHROPIC_API_KEY', 'CLODENT_HOME', 'HOME', 'PATH']);
+  c.kill('SIGTERM');
+  await until(() => procJson() === null);
+  assert.deepStrictEqual(sup.status(), { desk: { proc: 'down', needs: null, version: '0.11.0', pid: null } });
+});
+
+test('a stale proc.json row with the same start time is group-killed, another start time only dropped', async () => {
+  const { sup, world, procFile, acct, procJson } = setup({ kernelStartTime: (pid) => ({ 5000: 111, 5001: 333 })[pid] });
+  fs.mkdirSync(acct.home, { recursive: true });
+  fs.writeFileSync(procFile, JSON.stringify({ desk: { pid: 5000, startTime: 111 }, worker: { pid: 5001, startTime: 222 }, hostPid: 1 }));
+  assert.deepStrictEqual(sup.reapOrphan(), [
+    { proc: 'desk', pid: 5000, action: 'killed' },
+    { proc: 'worker', pid: 5001, action: 'dropped' },
+  ]);
+  assert.deepStrictEqual(world.kills, [{ pid: 5000, sig: 'SIGTERM' }]);
+  assert.strictEqual(procJson(), null);
+});
+
+test('abort() during a turn writes the interrupt line before any signal, rejects with aborted, and the next turn spawns again', async () => {
+  const world = fakeWorld({ autoReply: false });
+  const { sup, timers } = setup({ world });
+  const desk = sup.procs.desk;
+  await desk.ensure();
+  const t = desk.turn('hi', 'ctx');
+  await tick();
+  assert.strictEqual(desk.status().proc, 'busy');
+  const aborting = desk.abort();
+  await tick();
+  assert.deepStrictEqual(world.order, [
+    'write {"type":"user","message":{"role":"user","content":"hi"},"turn_context":"ctx"}',
+    'write {"type":"control_request","request_id":"id-2","request":{"subtype":"interrupt"}}',
+  ]);
+  assert.ok(timers.pending().includes(INTERRUPT_WAIT));
+  timers.fire(INTERRUPT_WAIT);
+  assert.strictEqual(await aborting, true);
+  assert.deepStrictEqual(world.order.slice(2), ['kill 4242 SIGTERM']);
+  await assert.rejects(t, (err) => err.code === 'aborted');
+  const again = desk.turn('again', 'ctx');
+  await until(() => world.children.length === 2 && world.children[1].lines.length === 1);
+  world.result(world.children[1], { text: 'second' });
+  assert.strictEqual((await again).text, 'second');
+});
+
+test('an interrupted turn that returns a success result is still aborted by the supervisor flag', async () => {
+  const world = fakeWorld({ autoReply: false, answerInterrupt: true });
+  const { sup, timers } = setup({ world });
+  await sup.procs.desk.ensure();
+  const t = sup.procs.desk.turn('hi', 'ctx');
+  await tick();
+  assert.strictEqual(await sup.procs.desk.abort(), true);
+  await assert.rejects(t, (err) => err.code === 'aborted');
+  assert.deepStrictEqual(world.kills.slice(0, 1), [{ pid: 4242, sig: 'SIGTERM' }]);
+  assert.ok(!timers.pending().includes(INTERRUPT_WAIT));
+});
+
+test('dispose() signals the group at once and does not wait', async () => {
+  const { sup, world } = setup();
+  await sup.procs.desk.ensure();
+  assert.strictEqual(sup.dispose(), undefined);
+  assert.deepStrictEqual(world.kills, [{ pid: 4242, sig: 'SIGTERM' }]);
+  assert.strictEqual(world.children[0].exited, true);
+  assert.strictEqual(sup.status().desk.proc, 'down');
+});
+
+test('each missing prerequisite gives its needs and spawns nothing', async (t) => {
+  const cases = [
+    { name: 'account', acct: () => account({ dir: false }), needs: 'account' },
+    { name: 'key', acct: () => account({ key: null }), needs: 'key' },
+    { name: 'clodent', acct: () => account(), spawnSync: () => ({ error: Object.assign(new Error('nope'), { code: 'ENOENT' }) }), needs: 'clodent' },
+  ];
+  for (const c of cases) {
+    await t.test(c.name, async () => {
+      const world = fakeWorld();
+      const over = c.spawnSync ? { spawnSync: c.spawnSync } : {};
+      const { sup } = setup({ world, acct: c.acct(), ...over });
+      await assert.rejects(sup.procs.desk.ensure(), (err) => err.code === 'needs' && err.needs === c.needs);
+      assert.strictEqual(sup.status().desk.needs, c.needs);
+      assert.strictEqual(world.children.length, 0);
+    });
+  }
+});
+
+test('an old clodent gives needs clodent-version, read from the fake clodent --version', async () => {
+  const acct = account();
+  fs.mkdirSync(path.join(acct.home, 'clodent-home'), { recursive: true });
+  fs.writeFileSync(path.join(acct.home, 'clodent-home', 'fake.json'), JSON.stringify({ version: '0.10.0' }));
+  const world = fakeWorld();
+  const { sup } = setup({ world, acct, bin: FAKE, spawnSync: require('node:child_process').spawnSync, env: { PATH: process.env.PATH } });
+  await assert.rejects(sup.procs.desk.ensure(), (err) => err.code === 'needs' && err.needs === 'clodent-version');
+  assert.deepStrictEqual(sup.status().desk, { proc: 'down', needs: 'clodent-version', version: '0.10.0', pid: null });
+  assert.strictEqual(world.children.length, 0);
+});
+
+test('the key reaches only the child env: not status, proc.json, the log or an error message', async () => {
+  const world = fakeWorld({ autoReply: false });
+  const { sup, logs, procFile } = setup({ world });
+  await sup.procs.desk.ensure();
+  const [c] = world.children;
+  assert.strictEqual(c.opts.env.ANTHROPIC_API_KEY, KEY);
+  assert.ok(!JSON.stringify(sup.status()).includes(KEY));
+  assert.ok(!fs.readFileSync(procFile, 'utf8').includes(KEY));
+  const t = sup.procs.desk.turn('hi', 'ctx');
+  await tick();
+  c.stderr.write(`auth failed for ${KEY}\n`);
+  await tick();
+  c.kill('SIGTERM');
+  const err = await t.catch((e) => e);
+  assert.strictEqual(err.code, 'turn-failed');
+  assert.strictEqual(err.message, 'exited SIGTERM: auth failed for [key]');
+  assert.ok(logs.some((e) => e.kind === 'exit'));
+  assert.ok(!JSON.stringify(logs).includes(KEY));
+});
+
+test('the init tool list must equal the channel list exactly; the channel env reaches the child', async () => {
+  const chan = () => ({ env: { CLODEX_INTENT_SOCK: '/run/s.sock', CLODEX_INTENT_CRED: 'cred-1' }, tools: ['mcp__clodex__message_lead'] });
+  const extra = fakeWorld({ initTools: ['mcp__clodex__message_lead', 'mcp__clodex__extra'] });
+  const bad = setup({ world: extra, channelEnv: chan });
+  await assert.rejects(bad.sup.procs.desk.ensure(), (err) => err.code === 'spawn'
+    && err.message === 'clodent init refused: tools ["mcp__clodex__message_lead","mcp__clodex__extra"]');
+  const exact = fakeWorld({ initTools: ['mcp__clodex__message_lead'] });
+  const good = setup({ world: exact, channelEnv: chan });
+  assert.strictEqual((await good.sup.procs.desk.ensure()).proc, 'idle');
+  const env = exact.children[0].opts.env;
+  assert.deepStrictEqual([env.CLODEX_INTENT_SOCK, env.CLODEX_INTENT_CRED], ['/run/s.sock', 'cred-1']);
+});
+
+test('the worker stops after its idle time and proc.json loses its row', async () => {
+  const { sup, world, timers, procJson } = setup({ procs: ['desk', 'worker'] });
+  await sup.procs.desk.ensure();
+  await sup.procs.worker.ensure();
+  assert.deepStrictEqual(procJson(), { desk: { pid: 4242, startTime: 42420 }, worker: { pid: 4243, startTime: 42430 }, hostPid: 99 });
+  assert.deepStrictEqual(timers.pending(), [IDLE]);
+  timers.fire(IDLE);
+  await until(() => world.children[1].exited && procJson() && !procJson().worker);
+  assert.deepStrictEqual(procJson(), { desk: { pid: 4242, startTime: 42420 }, hostPid: 99 });
+  assert.strictEqual(world.children[0].exited, undefined);
+});
+
+test('a new local day and a budget stop each restart the process', async () => {
+  const world = fakeWorld();
+  const { sup } = setup({ world });
+  const desk = sup.procs.desk;
+  await desk.ensure({ day: '2026-12-13' });
+  await desk.ensure({ day: '2026-12-13' });
+  assert.strictEqual(world.children.length, 1);
+  await desk.ensure({ day: '2026-12-14' });
+  assert.strictEqual(world.children.length, 2);
+  assert.strictEqual(world.children[0].exited, true);
+  world.children[1].nextReply = { budget: true };
+  const r = await desk.turn('hi', 'ctx');
+  assert.strictEqual(r.budgetStop, true);
+  assert.strictEqual(desk.status().proc, 'down');
+  await desk.setMessages([]);
+  assert.strictEqual(world.children.length, 3);
+  assert.deepStrictEqual(world.children[2].args.slice(world.children[2].args.indexOf('--budget'), world.children[2].args.indexOf('--budget') + 2), ['--budget', '50']);
+});
+
+test('with the real fake clodent: a turn runs, proc.json names the child, and it is gone after dispose', async () => {
+  const acct = account();
+  let exited;
+  const gone = new Promise((r) => { exited = r; });
+  const sup = createSupervisor({
+    home: acct.home, accountDir: acct.accountDir, bin: FAKE, model: 'claude-sonnet-5-5', effort: 'medium',
+    coreFile: '/fake/core.md', env: { PATH: process.env.PATH }, log: (e) => { if (e.kind === 'exit') exited(e); },
+  });
+  try {
+    await sup.procs.desk.setMessages([]);
+    const r = await sup.procs.desk.turn('hi', 'ctx');
+    assert.strictEqual(r.text, 'The answer.\n\nclaims: 1 answered');
+    const row = JSON.parse(fs.readFileSync(path.join(acct.home, 'proc.json'), 'utf8'));
+    assert.strictEqual(row.desk.pid, sup.status().desk.pid);
+    assert.strictEqual(row.hostPid, process.pid);
+  } finally {
+    sup.dispose();
+  }
+  assert.strictEqual((await gone).signal, 'SIGTERM');
+  assert.strictEqual(fs.existsSync(path.join(acct.home, 'proc.json')), false);
+});
