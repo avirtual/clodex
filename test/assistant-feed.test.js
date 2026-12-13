@@ -40,12 +40,8 @@ function bigScope() {
 
 function copyScope(scope, only = null) {
   const root = mkTmpRoot('assistant-feed-fixture-');
-  const from = path.join(FIXTURES, scope, 'records');
-  for (const name of fs.readdirSync(from)) {
-    if (only && !only.includes(name.slice(0, -3))) continue;
-    fs.mkdirSync(path.join(root, scope, 'records'), { recursive: true });
-    fs.copyFileSync(path.join(from, name), path.join(root, scope, 'records', name));
-  }
+  const keep = (src) => !only || !src.endsWith('.md') || only.includes(path.basename(src, '.md'));
+  fs.cpSync(path.join(FIXTURES, scope), path.join(root, scope), { recursive: true, filter: keep });
   return root;
 }
 
@@ -128,9 +124,7 @@ test('a reversal written after the head is named each turn and its successor rid
   const root = copyScope('reversal', ['reversal-20261201-r0ld']);
   const { conv, turns } = setup(root);
   await conv.handle('@reversal when do tournament prize payouts go out');
-  for (const name of fs.readdirSync(path.join(FIXTURES, 'reversal', 'records'))) {
-    fs.copyFileSync(path.join(FIXTURES, 'reversal', 'records', name), path.join(root, 'reversal', 'records', name));
-  }
+  fs.cpSync(path.join(FIXTURES, 'reversal'), path.join(root, 'reversal'), { recursive: true });
   await conv.handle('and the tournament prize payouts this week?');
   await conv.handle('and the tournament prize payouts this week?');
   const [t1, t2, t3] = turns();
