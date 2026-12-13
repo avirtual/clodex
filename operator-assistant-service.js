@@ -253,13 +253,28 @@ function createService({
 
   const pageSize = (limit) => Math.max(1, Math.min(LOG_MAX, Number.isInteger(limit) ? limit : LOG_LIMIT));
 
+  function readEntries() {
+    const seen = new Map();
+    return oplog.log({ limit: Infinity, outcomes: true }).map((e) => {
+      if (typeof e.id === 'string') return e;
+      const base = `a-${e.at}-${e.op || e.kind}`;
+      const k = (seen.get(base) || 0) + 1;
+      seen.set(base, k);
+      return { ...e, id: k === 1 ? base : `${base}-${k}` };
+    });
+  }
+
   function logView({ before = null, limit = LOG_LIMIT } = {}) {
     const g = guard();
     if (g) return g;
     const n = pageSize(limit);
-    const got = oplog.log({ before, limit: n + 1, outcomes: true });
-    const more = got.length > n;
-    return redact({ entries: more ? got.slice(1) : got, more });
+    const list = readEntries();
+    let end = list.length;
+    if (before != null) {
+      const i = list.findIndex((e) => e.id === before);
+      end = i < 0 ? 0 : i;
+    }
+    return redact({ entries: list.slice(Math.max(0, end - n), end), more: end > n });
   }
 
   function teamOfEntry(e) {
@@ -269,14 +284,13 @@ function createService({
   function activity({ before = null, limit = LOG_LIMIT, team = null } = {}) {
     const g = guard();
     if (g) return g;
-    const keyOf = (e) => e.id || e.op || null;
-    const list = oplog.log({ limit: Infinity, outcomes: true })
+    const list = readEntries()
       .filter((e) => ACTIVITY_KINDS.includes(e.kind) && (!team || teamOfEntry(e) === team))
       .reverse();
     const n = pageSize(limit);
     let from = 0;
     if (before != null) {
-      const i = list.findIndex((e) => keyOf(e) === before);
+      const i = list.findIndex((e) => e.id === before);
       from = i < 0 ? list.length : i + 1;
     }
     return redact({ entries: list.slice(from, from + n), more: list.length > from + n });

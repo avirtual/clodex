@@ -211,6 +211,50 @@ test('log and activity fold act outcomes: delivered, unknown after a restart, ga
   }
 });
 
+test('activity and log page with limit 1 across a would and a claim sharing an op: every entry once', () => {
+  const w = world();
+  const to = { node: '', team: 'clodex', seat: 'clodex-lead' };
+  const lines = [
+    { at: '2026-12-14T10:00:01.000Z', kind: 'act', state: 'would', op: 'op-x', verb: 'request_status', to, text: 'status?' },
+    { at: '2026-12-14T10:00:02.000Z', kind: 'act', state: 'pending', op: 'op-x', verb: 'request_status', to, ref: 'as-1' },
+    { at: '2026-12-14T10:00:02.500Z', kind: 'act', op: 'op-x', state: 'delivered' },
+    { id: 'e-20261214-0009', at: '2026-12-14T10:00:03.000Z', kind: 'act', state: 'refused', gate: 'acting is off', reason: 'acting is off', verb: 'request_status', job: null, trigger: null },
+  ];
+  fs.mkdirSync(path.join(w.home, 'log'), { recursive: true });
+  fs.writeFileSync(path.join(w.home, 'log', '2026-12.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const svc = createService(w.deps());
+  try {
+    const pages = [];
+    let before = null;
+    for (let guardN = 0; guardN < 10; guardN++) {
+      const r = svc.activity({ limit: 1, before });
+      pages.push(...r.entries.map((e) => [e.id, e.state]));
+      if (!r.more) break;
+      before = r.entries[r.entries.length - 1].id;
+    }
+    assert.deepStrictEqual(pages, [
+      ['e-20261214-0009', 'refused'],
+      ['a-2026-12-14T10:00:02.000Z-op-x', 'delivered'],
+      ['a-2026-12-14T10:00:01.000Z-op-x', 'would'],
+    ]);
+    const back = [];
+    before = null;
+    for (let guardN = 0; guardN < 10; guardN++) {
+      const r = svc.log({ limit: 1, before });
+      back.unshift(...r.entries.map((e) => [e.id, e.state]));
+      if (!r.more) break;
+      before = r.entries[0].id;
+    }
+    assert.deepStrictEqual(back, [
+      ['a-2026-12-14T10:00:01.000Z-op-x', 'would'],
+      ['a-2026-12-14T10:00:02.000Z-op-x', 'delivered'],
+      ['e-20261214-0009', 'refused'],
+    ]);
+  } finally {
+    svc.dispose();
+  }
+});
+
 test('dispose removes the socket and the lock and stops the process', async () => {
   const w = world();
   const svc = createService(w.deps());
