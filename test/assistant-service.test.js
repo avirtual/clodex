@@ -101,7 +101,7 @@ test('a second service on the same home is read-only and names the holder', asyn
 });
 
 test('a full send with one board call: the call is answered, and the key is in no return value, no broadcast and no written file', async () => {
-  const w = world({ calls: [[{ tool: 'board', args: {} }, { tool: 'ticket', args: { id: KEY } }]], replies: [`The key is ${KEY}.\n\nclaims: 1 answered`] });
+  const w = world({ acting: 'dry', calls: [[{ tool: 'board', args: {} }, { tool: 'ticket', args: { id: KEY } }, { tool: 'message_lead', args: { team: 'clodex', text: `ping ${KEY}` } }]], replies: [`The key is ${KEY}.\n\nclaims: 1 answered`] });
   const svc = createService(w.deps());
   const returned = [];
   try {
@@ -115,6 +115,7 @@ test('a full send with one board call: the call is answered, and the key is in n
     assert.deepStrictEqual(toolRows(answer)[0], { tool: 'board', args: {}, ok: true, bytes: 44 });
     assert.deepStrictEqual(toolRows(answer)[1].args, { id: '[key]' });
     assert.ok(answer.text.includes('[key]'), answer.text);
+    assert.ok(w.broadcasts.some((e) => e.kind === 'act' && e.state === 'would' && e.payload === 'ping [key]'), 'ENTER: the would entry carries the redacted text');
     const call = w.fakeLog().find((l) => l.call);
     assert.deepStrictEqual(call.reply, { ok: true, status: 'ok', reply: 'board clodex: 1 ticket\nt7 open Fix the board' });
     assert.ok(w.broadcasts.length >= 2, 'ENTER: entries were broadcast');

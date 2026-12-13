@@ -155,7 +155,7 @@ function createService({
   }
 
   function durable(entry, at) {
-    const line = appendDurable(p.log, entry, at);
+    const line = appendDurable(p.log, redact(entry), at);
     if (typeof line.op === 'string' && line.verb !== undefined) {
       if (line.state === 'pending') claimsByOp.set(line.op, line);
       push(line);
@@ -168,7 +168,7 @@ function createService({
   }
 
   function noted(entry, at) {
-    const line = oplog.append(entry, at);
+    const line = oplog.append(redact(entry), at);
     push(line);
     return line;
   }
