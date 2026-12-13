@@ -7,6 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { pathFor } = require('../clodex-paths');
+const { createService: createOpAssistantService } = require('../operator-assistant-service');
 const { createEngine, createOpAssistant, OP_ASSISTANT_CHANGED } = require('./lib/engine-isolation');
 const { registerIpcHandlers } = require('../ipc-handlers');
 const { createWebHost } = require('../web-host');
@@ -44,12 +46,14 @@ function world({ config = { v: 1, enabled: false }, calls = [], replies } = {}) 
   fs.writeFileSync(path.join(accountDir, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: KEY } }));
   fs.mkdirSync(path.join(home, 'clodent-home'), { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify(config));
+  fs.mkdirSync(path.dirname(pathFor(registryDir, 'clodex-hand', 'transcript')), { recursive: true });
+  fs.writeFileSync(pathFor(registryDir, 'clodex-hand', 'transcript'), '');
   fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ tools: TOOLS, calls, ...(replies ? { replies } : {}) }));
   const pushes = [];
   const delivered = [];
   const manager = {
     sessions: new Map(),
-    list: () => [],
+    list: () => [{ name: 'clodex-hand' }],
     deliverAsOperator: (seat, text) => { delivered.push({ seat, text }); return { ok: true, status: 'delivered' }; },
     _broadcast: (ch, payload) => pushes.push({ ch, payload }),
   };
@@ -57,9 +61,9 @@ function world({ config = { v: 1, enabled: false }, calls = [], replies } = {}) 
     registryDir, manager,
     ticketsStore: { read: () => [TICKET], withArchive: (_root, rows) => rows },
     loadManifest: (t) => { if (t !== 'clodex') throw new Error(`no team ${t}`); return { name: 'clodex', root: '/p/clodex', lead: 'clodex-lead', roles: {}, roster: [] }; },
-    teamOfSeat: () => null,
+    teamOfSeat: (s) => (s === 'clodex-hand' ? { name: 'clodex', lead: 'clodex-lead', roster: [] } : null),
     notifications: { list: () => [] },
-    tailMessages: () => ({ ok: true, messages: [] }),
+    tailMessages: () => ({ ok: true, messages: [{ seq: 4, role: 'assistant', text: 'hand output line' }] }),
     log: silentLog,
     env: { PATH: process.env.PATH },
     which: () => null,
@@ -146,8 +150,12 @@ test('the service is reachable only through the engine getter and the desktop IP
 });
 
 test('a full send over IPC, enabled from the console: dry by default, scopes map to teams, and the key is in no return value and no push', async () => {
-  const w = world({ calls: [[{ tool: 'board', args: {} }, { tool: 'message_lead', args: { team: 'clodex', text: `ping ${KEY}` } }]], replies: [`The key is ${KEY}.\n\nclaims: 1 answered`] });
-  const svc = createOpAssistant(w.deps({ fs, which: (b) => (b === 'clodent' ? FAKE : null) }));
+  const w = world({ calls: [[{ tool: 'board', args: {} }, { tool: 'seat_output', args: { seat: 'clodex-hand' } }, { tool: 'message_lead', args: { team: 'clodex', text: `ping ${KEY}` } }]], replies: [`The key is ${KEY}.\n\nclaims: 1 answered`] });
+  let ports = null;
+  const createService = (o) => { ports = o.ports; return createOpAssistantService(o); };
+  const svc = createOpAssistant(w.deps({ fs, createService, which: (b) => (b === 'clodent' ? FAKE : null) }));
+  assert.strictEqual(ports.local.seatTeam('clodex-hand'), 'clodex');
+  assert.deepStrictEqual((await ports.local.seats({ team: 'clodex' })).map((r) => r.name), ['clodex-hand']);
   const h = register({ enableOpAssistant: true, getOpAssistant: () => svc });
   const returned = [];
   try {
@@ -172,6 +180,8 @@ test('a full send over IPC, enabled from the console: dry by default, scopes map
     const entries = w.pushes.map((p) => p.payload.entries[0]);
     assert.ok(entries.some((e) => e.kind === 'answer' && e.text.includes('[key]')), 'ENTER: the answer carried the redacted key');
     assert.ok(entries.some((e) => e.kind === 'act' && e.state === 'would'), 'ENTER: the act ran dry');
+    const answer = entries.find((e) => e.kind === 'answer');
+    assert.ok(answer.tools.some((c) => c.tool === 'seat_output' && c.ok === true), JSON.stringify(answer.tools));
     assert.deepStrictEqual(w.delivered, []);
     for (const v of [...returned, ...w.pushes]) assert.ok(!JSON.stringify(v).includes(KEY), JSON.stringify(v));
   } finally {

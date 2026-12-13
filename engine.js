@@ -217,7 +217,7 @@ function createOpAssistant({
   const manifestOf = (team) => { try { return loadManifest(team) || null; } catch { return null; } };
   try {
     const local = createLocalPorts({
-      ticketsStore, loadManifest, teamOfSeat,
+      ticketsStore, loadManifest, teamOfSeat: (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; },
       sessions: () => manager.list().map((r) => {
         const s = manager.sessions.get(r.name);
         return s ? { ...r, activityTs: s.activityTs } : r;
