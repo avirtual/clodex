@@ -2,7 +2,7 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
-const { appendDurable, readDurable } = require('./operator-assistant-oplog');
+const { appendDurable, readDurable, createOplog } = require('./operator-assistant-oplog');
 const { ticketTitle } = require('./tickets-store');
 
 const ACT_VERBS = Object.freeze(['request_status', 'message_lead']);
@@ -10,7 +10,15 @@ const MODES = Object.freeze(['on', 'dry', 'off']);
 const ALL_TEAMS = '*';
 const OFF_REASON = 'acting is off';
 const OFF_WORDING = 'Prevents new Assistant actions; work already accepted may complete.';
-const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused']);
+const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused', 'abandoned']);
+const NOT_SENT_CODES = new Set(['unknown', 'gone', 'held', 'empty', 'not-replyable']);
+
+function blockOf(claim) {
+  if (!claim || claim.state === 'abandoned') return null;
+  if (claim.state === 'refused') return NOT_SENT_CODES.has(claim.code) ? null : 'unknown';
+  if (claim.state === 'unknown') return 'unknown';
+  return 'duplicate';
+}
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -45,14 +53,18 @@ function createActs({
   now = Date.now,
   append = (entry, at) => appendDurable(dir, entry, at),
   read = () => readDurable(dir),
+  note = (entry, at) => createOplog({ dir }).append(entry, at),
   mintRef = () => `as-${crypto.randomBytes(8).toString('hex')}`,
   log = null,
 }) {
   const claims = new Map();
   for (const e of read()) {
-    if (e.kind !== 'act' || typeof e.op !== 'string') continue;
+    if (e.kind !== 'act' || typeof e.op !== 'string' || e.gate !== undefined) continue;
     if (e.state === 'pending') claims.set(e.op, { ...e, state: 'unknown' });
-    else if (OUTCOME_STATES.has(e.state) && claims.has(e.op)) claims.set(e.op, { ...claims.get(e.op), state: e.state, code: e.code });
+    else if (OUTCOME_STATES.has(e.state) && claims.has(e.op)) {
+      const { at, kind, op, ...patch } = e;
+      claims.set(op, { ...claims.get(op), ...patch });
+    }
   }
 
   let tail = Promise.resolve();
@@ -108,44 +120,65 @@ function createActs({
     return e;
   }
 
+  function gateRefusal(job, verb, refusal, extra = {}) {
+    const e = { kind: 'act', state: 'refused', gate: refusal.status, reason: refusal.error, verb: String(verb), job: job && job.id != null ? job.id : null, trigger: job && job.trigger != null ? job.trigger : null, ...extra };
+    try {
+      note(e, now());
+    } catch (err) {
+      if (log) log.warn('assistant-acts', `gate refusal not logged: ${(err && err.message) || err}`);
+    }
+    return extra.blocked ? { ...refusal, blocked: extra.blocked } : refusal;
+  }
+
+  function blockedRefusal(kind, prior) {
+    const blocked = { state: prior.state, at: prior.at || null, ref: prior.ref || null };
+    if (prior.code !== undefined) blocked.code = prior.code;
+    const error = kind === 'unknown'
+      ? `an earlier send at ${blocked.at} (ref ${blocked.ref}) has an unknown outcome (${prior.state === 'refused' ? `refused: ${prior.code}` : prior.state}); not sent, do not retry`
+      : `already asked at ${blocked.at} (ref ${blocked.ref}, ${prior.state}); not sent again`;
+    return { refusal: refuse(kind, error), blocked };
+  }
+
   async function run({ job, generation, verb, args = {} }) {
     const first = precheck(job, generation, verb);
-    if (first.refusal) return first.refusal;
+    if (first.refusal) return gateRefusal(job, verb, first.refusal);
     let r;
     try {
       r = await resolve(job, first.mandate, verb, args);
     } catch (e) {
-      return refuse('error', `${verb} failed: ${(e && e.message) || e}`);
+      return gateRefusal(job, verb, refuse('error', `${verb} failed: ${(e && e.message) || e}`));
     }
-    if (r.refusal) return r.refusal;
+    if (r.refusal) return gateRefusal(job, verb, r.refusal);
 
     return serial(() => {
       const last = precheck(job, generation, verb);
-      if (last.refusal) return last.refusal;
+      if (last.refusal) return gateRefusal(job, verb, last.refusal, { to: r.to });
       const mandate = last.mandate;
       const position = mode();
-      if (position === 'off') return refuse(OFF_REASON, OFF_REASON);
+      if (position === 'off') return gateRefusal(job, verb, refuse(OFF_REASON, OFF_REASON), { to: r.to });
       if (position === 'dry') {
         try {
           append(entryOf(job, mandate, verb, r, 'would', 'dry'), now());
         } catch {
-          return refuse('log unavailable', 'log unavailable: nothing was sent');
+          return gateRefusal(job, verb, refuse('log unavailable', 'log unavailable: nothing was sent'), { to: r.to });
         }
         return { ok: true, status: 'would', reply: `dry run: would have sent to ${r.to.seat} on team ${r.to.team}; nothing was sent` };
       }
       const prior = claims.get(r.op);
-      if (prior) {
-        if (prior.state === 'unknown') return refuse('unknown', 'an equal operation was claimed before a restart and its outcome is unknown; not sent, do not retry');
-        return refuse('duplicate', `duplicate: this operation was already claimed (${prior.state}); not sent again`);
+      const kind = blockOf(prior);
+      if (kind) {
+        const b = blockedRefusal(kind, prior);
+        return gateRefusal(job, verb, b.refusal, { to: r.to, blocked: b.blocked });
       }
       const ref = mintRef();
       const claim = entryOf(job, mandate, verb, r, 'pending', 'on', ref);
+      const claimedAt = now();
       try {
-        append(claim, now());
+        append(claim, claimedAt);
       } catch {
-        return refuse('log unavailable', 'log unavailable: nothing was sent');
+        return gateRefusal(job, verb, refuse('log unavailable', 'log unavailable: nothing was sent'), { to: r.to });
       }
-      claims.set(r.op, { ...claim, state: 'pending' });
+      claims.set(r.op, { at: new Date(claimedAt).toISOString(), ...claim, state: 'pending' });
       let res;
       try {
         res = deliverAsOperator(r.to.seat, r.payload, { ref });
@@ -174,7 +207,19 @@ function createActs({
     return [...claims.values()].map((c) => ({ ...c }));
   }
 
-  return { run, setMode, claims: listClaims, mode: () => mode() };
+  function clearUnknown(op, { by } = {}) {
+    return serial(() => {
+      if (typeof by !== 'string' || !by) return { ok: false, error: 'by is required' };
+      const c = claims.get(op);
+      if (blockOf(c) !== 'unknown') return { ok: false, error: `no unknown claim ${op}` };
+      const patch = { state: 'abandoned', by };
+      append({ kind: 'act', op, ...patch }, now());
+      claims.set(op, { ...c, ...patch });
+      return { ok: true };
+    });
+  }
+
+  return { run, setMode, clearUnknown, claims: listClaims, mode: () => mode() };
 }
 
 module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING };
