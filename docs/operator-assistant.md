@@ -17,6 +17,8 @@ A missing or older clodent, or a missing account or key, does not stop the app. 
 
 Just type: any sentence is answered, and the Assistant works out which project it is about. `@project` is an optional shortcut, read the way the [terminal assistant](assistant-chat.md) reads it: `@clodex what is open?` asks scope `clodex` and makes it the current topic; `@front` asks about no one project. A scope gets tools for a team when a local team of the same name exists; a scope with no team gets the records only.
 
+A project's conversation does not hold every record. It starts from the scope's card, the open and most recent records whole and a metadata index of the rest, at most 48000 bytes; each message adds up to 8 records ranked against its words, and the Assistant looks up the rest with its `records` tool (see [What a thread holds](assistant-chat.md#what-a-thread-holds)). An answer that cites a record it never read whole shows a dim line `cited without reading: <ids>`.
+
 One turn runs at a time. **Stop** ends the running turn.
 
 ## Acting

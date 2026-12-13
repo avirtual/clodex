@@ -212,7 +212,7 @@ function rowOf(e, ctx = {}) {
     case 'operator':
       return base(e, ctx, { chip: (e.target || []).map((t) => `@${t}`).join(' ') || 'you', text: e.text || '' });
     case 'answer':
-      return base(e, ctx, { chip: whoOf(e), text: e.text || '', lines: [line('evidence', evidenceLine(e))] });
+      return base(e, ctx, { chip: whoOf(e), text: e.text || '', lines: [line('evidence', evidenceLine(e)), ...(Array.isArray(e.unread) && e.unread.length ? [line('unread', `cited without reading: ${e.unread.join(', ')}`)] : [])] });
     case 'handover':
       return base(e, ctx, { chip: e.thread || '', text: `handed over to @${e.handedTo || '?'}`, dim: true });
     case 'decline': {

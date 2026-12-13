@@ -14,7 +14,6 @@ It needs clodent 0.11.0 or newer and the API account's key. Options:
 | `--account-dir <dir>` | `~/.clodex/accounts/api` | where `settings.json` holds `env.ANTHROPIC_API_KEY` |
 | `--home <dir>` | `~/.clodex/assistant` | where the log, ledger and topic files live |
 | `--records <dir>` | `~/.clodex/memory` | the record store, `<scope>/records/<id>.md` |
-| `--max-bytes <n>` | `600000` | how many bytes of records a thread's seed may hold; above it the seed is filled with every record that has an open clause, then the newest of the rest |
 
 ## Asking
 
@@ -31,7 +30,15 @@ Just type. Every message except an empty one is answered: it goes to the current
 - A turn carries, in its dispatch context only, up to three recent exchanges from other topics (at most 30 minutes old, each answer cut to 600 bytes), so "which of those" can be resolved. They are not kept in the thread.
 - An optional `operator.md` under `--home`, at most 4 KB, rides at the top of every thread's seed as your standing preferences. It can shape tone and priorities; it never adds a tool or an act to any job.
 
-After each answer a dim line names who answered (`front`, the scope, or `front via <scope>`), the turn's cost, its seconds and the record tier: `all` (every record), `partial` (records with an open clause first, newest first, then the newest of the rest, each whole, until `--max-bytes` is reached; records superseded in full go last, and the seed names what is not loaded), or `none` (not even one record fits).
+After each answer a dim line names who answered (`front`, the scope, or `front via <scope>`), the turn's cost, its seconds and the record tier: `all` (every record whole in the head), `partial` (some whole, the rest listed or left to the records tool), or `none` (no record whole). When the answer cites a record id that was not whole in the thread and was not read whole that turn, a second dim line says `cited without reading: <ids>`; the answer is shown as written.
+
+## What a thread holds
+
+A project thread never holds every record. Its first message, the head, is at most 48000 bytes: the scope's card (counts, topic slugs with record counts, open questions and commitments, at most 12000 bytes), then records whole, those with an open clause first and then the newest, until 24000 bytes of record text, then an index of the rest by metadata only (id, date, kind, topics, and open, closed or `superseded by <id>`), newest first, until the 48000 bytes, then one sentence saying what is loaded whole, what is listed and what is neither. A record is never cut; a superseded record is loaded only together with the end of its successor chain. A `@project/slug` thread fills its head from the slug's records first.
+
+Each message (and each consult question) is ranked against the scope's records, and up to 8 of the best, at most 16000 bytes, ride whole after your words under "Host-selected records for this message"; a record already whole in the thread is not attached again. The ranking is lexical: words shared with a record, weighted by how rare they are in the scope, with a small lift for a topic slug or record id typed literally and for an open record, a small drop for a superseded one, ties to the newest. A message that shares no word with any record attaches nothing. When a record shown in the thread is superseded later, each turn's dispatch context says so and its successor rides with the next message whatever its rank.
+
+The rest is looked up with `records`: `text` finds the records with the most of its words in any order (best 20, with the match count), `ids` returns up to 8 records whole, `topic` lists every record of a slug, `since` keeps those recorded on or after a date; a reply is at most 24000 bytes and ends with a line counting what was not shown.
 
 ## Commands
 
@@ -48,7 +55,7 @@ After each answer a dim line names who answered (`front`, the scope, or `front v
 
 Spend is tracked, not limited. Before a turn is sent the assistant writes one line to the cost ledger, and after it the real cost; a turn that never ends (a crash mid-turn) stays as an unsettled line, which `/cost` counts. clodent runs with `--budget 50` only as a fuse against a runaway process. The process restarts when the local date changes, checked before every turn.
 
-The first turn of a thread costs more: it writes the thread's card and records to the prompt cache, which holds them for an hour. A record written or changed later rides once, whole, in the next turn's dispatch context under "Records written since this thread was loaded", and is not kept in the thread's history; it joins the seed when the thread is next rebuilt, after 55 idle minutes or when the history grows past its size limit.
+The first turn of a thread costs more: it writes the thread's head to the prompt cache, which holds it for an hour; the head stays byte for byte the same until the thread is rebuilt. A record written or changed later is named by metadata in every turn's dispatch context until then, and rides whole when a message ranks it; it joins the head when the thread is next rebuilt, after 55 idle minutes or when the history past the head grows past 20000 tokens (60000 bytes at 3 bytes a token). A rebuild carries the last exchanges without the records attached to them, which can then be attached again.
 
 ## Files
 

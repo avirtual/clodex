@@ -89,13 +89,16 @@
   },
   {
     "name": "records",
-    "description": "A scope's records: one record whole by id, or the ids and first lines matching text.",
+    "description": "Look up a scope's records: what this thread holds is a selection, so search here before saying a record does not exist. With id or ids, records whole (up to 8); otherwise metadata lines (id, date, kind, topics, status), never what a record says: text finds the records with the most of its words in any order (best 20), topic lists every record of a slug, since keeps those recorded on or after a date.\nA line says what exists, not what was decided: read the record whole with ids before you answer from it.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "scope": { "type": "string", "description": "Record scope." },
         "id": { "type": "string", "description": "Record id." },
-        "text": { "type": "string", "description": "Text to match." }
+        "ids": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 8, "description": "Up to 8 record ids, each returned whole." },
+        "text": { "type": "string", "description": "Words to search for, in any order." },
+        "topic": { "type": "string", "description": "Topic slug: only records whose topics name it." },
+        "since": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Date YYYY-MM-DD: only records recorded on or after it." }
       },
       "required": ["scope"],
       "additionalProperties": false

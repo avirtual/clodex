@@ -31,7 +31,7 @@ function createService({
   broadcast = () => {}, log = null, now = () => new Date(),
   fs = nodeFs, path = nodePath, net = nodeNet, crypto = nodeCrypto,
   createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey,
-  catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', maxBytes = null, proxyBase = null,
+  catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null,
 }) {
   const p = paths(home);
   const configFile = path.join(home, CONFIG_FILE);
@@ -209,7 +209,7 @@ function createService({
           teams: visibleTeams,
         });
         parts.conv = createConversation({
-          home, recordsRoot, records, supervisor, secret, catalog, now, surface, ...(maxBytes ? { maxBytes } : {}),
+          home, recordsRoot, records, supervisor, secret, catalog, now, surface,
           tools: true, teamOf, frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode,
           onEntry: (e) => { if (firstId === null) firstId = e.id; push(e); },
         });

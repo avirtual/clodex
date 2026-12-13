@@ -5,9 +5,8 @@ const os = require('os');
 const path = require('path');
 
 const { clodentVersion, MIN_VERSION } = require('./operator-assistant-proc.js');
-const { SEED_MAX_BYTES } = require('./operator-assistant-context.js');
 
-const FLAGS = { '--home': 'home', '--account-dir': 'accountDir', '--clodent': 'clodent', '--records': 'records', '--max-bytes': 'maxBytes' };
+const FLAGS = { '--home': 'home', '--account-dir': 'accountDir', '--clodent': 'clodent', '--records': 'records' };
 
 function parseArgs(argv, env = process.env) {
   const base = env.CLODEX_HOME || path.join(os.homedir(), '.clodex');
@@ -16,7 +15,6 @@ function parseArgs(argv, env = process.env) {
     accountDir: path.join(base, 'accounts', 'api'),
     clodent: env.CLODEX_ASSISTANT_CLODENT || 'clodent',
     records: path.join(base, 'memory'),
-    maxBytes: SEED_MAX_BYTES,
   };
   for (let i = 0; i < argv.length; i++) {
     const key = FLAGS[argv[i]];
@@ -27,9 +25,6 @@ function parseArgs(argv, env = process.env) {
     i += 1;
   }
   if (o.clodent.includes('/')) o.clodent = path.resolve(o.clodent);
-  const n = Number(o.maxBytes);
-  if (!Number.isFinite(n) || n <= 0) return { error: '--max-bytes must be a positive number' };
-  o.maxBytes = n;
   return { options: o };
 }
 
