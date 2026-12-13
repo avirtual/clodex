@@ -1,7 +1,7 @@
 'use strict';
 
 const CATALOG = require('./resources/operator-assistant/tools.json');
-const { ticketTitle } = require('./tickets-store');
+const { ticketTitle, ticketInFlight } = require('./tickets-store');
 const { ACT_VERBS } = require('./operator-assistant-acts');
 
 const TEXT_CAP = 12 * 1024;
@@ -15,6 +15,7 @@ const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 *
 const TEAM_ARG_VERBS = new Set(['board', 'ticket', 'team', 'seats', 'inbox']);
 const SEAT_ARG_VERBS = new Set(['seat_output', 'seat_files']);
 const HOST_VERBS = ['consult', 'hand_over'];
+const MERGE_WAITS = ['suite-in-flight', 'queued', 'merging'];
 
 function cutBytes(text, cap, line) {
   const buf = Buffer.from(text, 'utf8');
@@ -93,9 +94,9 @@ function touched(t) {
 const idNum = (t) => Number((/(\d+)$/.exec(String(t.id || '')) || [])[1] || 0);
 
 function boardClass(t) {
-  if (t.state !== 'done' && t.state !== 'cancelled') return 'open';
-  if (t.loopStep || t.verifyPhase || t.mergeWaiting) return 'verify';
-  if (t.state === 'done' && !(t.acceptedAt || t.closedOut || t.loopClosedOut)) return 'verify';
+  if (t.state === 'open') return 'open';
+  if (t.state !== 'done' || t.closedOut) return 'closed';
+  if (ticketInFlight(t) || MERGE_WAITS.includes(t.mergeWaiting)) return 'verify';
   return 'closed';
 }
 

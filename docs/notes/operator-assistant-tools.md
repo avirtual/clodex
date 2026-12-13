@@ -16,4 +16,4 @@ clodent gives up on an unanswered call after 500 s, and the socket's own timeout
 
 ## boardClass
 
-A `done` ticket counts as closed only once accepted (`acceptedAt`, `closedOut` or `loopClosedOut`) and with no `loopStep`, `verifyPhase` or `mergeWaiting`, as `archivable` in tickets-store.js tests; the hold stamp is left unread here because hold-recovery-single-source.test.js pins its readers. Anything else that is done is "in verify".
+"In verify" is a `done` ticket not closed out that `ticketInFlight` (tickets-store.js) holds, or whose `mergeWaiting` is one of the waits `isWaiting` in team-tickets.js counts; every other non-open row is closed. On the real store (2708 rows, 2026-12-13) 250 done rows carry no verdict field at all, from non-loop roles and old tickets: a missing acceptance stamp does not mean in verify.

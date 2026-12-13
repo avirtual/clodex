@@ -155,7 +155,7 @@ test('the ports run through the real createTools handle with a team-a mandate', 
   const job = { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: READ_VERBS }, calls: [] };
   const tools = createTools({ ports: { local: ports }, jobOf: (p) => (p === proc ? job : null) });
   const call = (tool, args) => tools.handle(proc, { tool, args });
-  assert.deepStrictEqual(await call('board', {}), { ok: true, status: 'ok', reply: 'board a: 1 open, 1 in verify, 0 closed\nt1 open @h1 Fix the board\nt0 done Old work' });
+  assert.deepStrictEqual(await call('board', {}), { ok: true, status: 'ok', reply: 'board a: 1 open, 0 in verify, 1 closed\nt1 open @h1 Fix the board\nt0 done Old work' });
   assert.deepStrictEqual(await call('seats', {}), { ok: true, status: 'ok', reply: 'seats of a: 2\nlead-a lead working last 1s - -\nh1 hand idle last 3m permission t1' });
   assert.deepStrictEqual(await call('seat_output', { seat: 'h1' }), { ok: true, status: 'ok', reply: 'output of h1: 2 rows\n#10 working on it\n#30 done: t1' });
   assert.deepStrictEqual(await call('inbox', { limit: 1 }), { ok: true, status: 'ok', reply: `inbox: 1 note\nn2 lead-a 2026-01-02T00:00:00.000Z: ${'y'.repeat(400)}` });

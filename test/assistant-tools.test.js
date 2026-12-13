@@ -172,6 +172,23 @@ test('a board of 2 open and 400 closed lists both open rows first, the newest cl
   assert.ok(!got.reply.includes('[cut at 12 KB'));
 });
 
+test('rows shaped like the real store: only the done ticket the loop still holds is in verify', async () => {
+  const rows = [
+    { id: 't2704', state: 'open', assignee: 'hand-4', role: 'hand', spec: 'Wire it' },
+    { id: 't2700', state: 'done', role: 'hand', acceptedAt: '2026-12-13T10:00:00Z', closedOut: true, loopClosedOut: true, closedBy: 'hand-0', spec: 'Merged work' },
+    { id: 't2690', state: 'done', role: 'hand', acceptedAt: '2026-12-12T10:00:00Z', closedOut: true, closedBy: 'hand-9', spec: 'Accepted work' },
+    { id: 't2680', state: 'cancelled', spec: 'Dropped' },
+    { id: 't1702', state: 'done', role: 'designer', assignee: 'designer-1702', closedBy: 'designer-1702', reportedBy: 'designer-1702', rounds: 1, closedAt: '2026-11-01T10:00:00Z', spec: 'A design' },
+    { id: 't12', state: 'done', closedAt: '2026-01-01T10:00:00Z', spec: 'Old work' },
+    { id: 't2708', state: 'done', role: 'hand', loopStep: 'verify', verifyPhase: 'suite', closedBy: 'hand-8', spec: 'Being verified' },
+  ];
+  const { tools, proc } = rig({ impl: { board: () => rows } });
+  const got = await tools.handle(proc, { tool: 'board', args: {} });
+  assert.deepStrictEqual(got.reply.split('\n').slice(0, 3), ['board a: 1 open, 1 in verify, 5 closed', 't2704 open @hand-4 Wire it', 't2708 done Being verified']);
+  const merging = rig({ impl: { board: () => [{ id: 't1', state: 'done', acceptedAt: 1, mergeWaiting: 'merging', spec: 'm' }, { id: 't2', state: 'done', acceptedAt: 1, spec: 'a' }, { id: 't3', state: 'parked', spec: 'p' }] } });
+  assert.strictEqual((await merging.tools.handle(merging.proc, { tool: 'board', args: {} })).reply.split('\n')[0], 'board a: 0 open, 1 in verify, 2 closed');
+});
+
 test('board with no team under an all-teams mandate returns one count line per visible team', async () => {
   const job = { state: 'running', generation: 1, mandate: { node: '', team: '*', verbs: READ_VERBS }, calls: [] };
   const boards = {
@@ -180,7 +197,7 @@ test('board with no team under an all-teams mandate returns one count line per v
   };
   const { tools, proc, calls } = rig({ job, teams: () => ['b', 'a', 'a'], impl: { board: ({ team }) => boards[team] } });
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), {
-    ok: true, status: 'ok', reply: 'board a: 2 open, 1 in verify, 3 closed\nboard b: 0 open, 0 in verify, 1 closed',
+    ok: true, status: 'ok', reply: 'board a: 2 open, 0 in verify, 4 closed\nboard b: 0 open, 0 in verify, 1 closed',
   });
   assert.deepStrictEqual(calls, [['board', { team: 'a' }], ['board', { team: 'b' }]]);
 });
