@@ -126,7 +126,7 @@ test('_setAttention: the attention tap receives a stream seat\'s permission requ
   }
 });
 
-test('deliverAsOperator is reachable from no module but session-manager.js, the Assistant act gate, the service that injects it and the terminal script stub', () => {
+test('deliverAsOperator is reachable from no module but session-manager.js, the Assistant act gate, the engine and the service that inject it and the terminal script stub', () => {
   const files = execFileSync('git', ['ls-files', '*.js'], { cwd: ROOT, encoding: 'utf-8' })
     .split('\n').filter((f) => f && !f.startsWith('test/'));
   assert.ok(files.includes('plugin-host-engine.js'));
