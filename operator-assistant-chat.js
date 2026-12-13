@@ -4,18 +4,18 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const card = require('./card.js');
-const context = require('./context.js');
-const topics = require('./topics.js');
-const router = require('./router.js');
-const { createProc } = require('./proc.js');
-const { createLedger, localDay } = require('./ledger.js');
-const { createOplog } = require('./oplog.js');
+const card = require('./operator-assistant-card.js');
+const context = require('./operator-assistant-context.js');
+const topics = require('./operator-assistant-topics.js');
+const router = require('./operator-assistant-router.js');
+const { createProc } = require('./operator-assistant-proc.js');
+const { createLedger, localDay } = require('./operator-assistant-ledger.js');
+const { createOplog } = require('./operator-assistant-oplog.js');
 
 const MODEL = 'claude-sonnet-5-5';
 const EFFORT = 'medium';
 const BUDGET_FUSE_USD = 25;
-const CORE_FILE = path.join(__dirname, 'core.md');
+const CORE_FILE = path.join(__dirname, 'resources', 'operator-assistant', 'core.md');
 const SETTINGS = { statusLine: { type: 'command', command: 'true' } };
 const BYTES_PER_TOKEN = 3;
 

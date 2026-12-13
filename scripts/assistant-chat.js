@@ -5,8 +5,8 @@ const path = require('path');
 const readline = require('readline');
 
 const records = require('./clodex-records.js');
-const { createChat } = require('../plugins/operator-assistant/chat.js');
-const { parseArgs, readKey, childEnvFor, checkClodent } = require('../plugins/operator-assistant/launch.js');
+const { createChat } = require('../operator-assistant-chat.js');
+const { parseArgs, readKey, childEnvFor, checkClodent } = require('../operator-assistant-launch.js');
 
 async function main(argv, { input = process.stdin, output = process.stdout, errput = process.stderr, env = process.env } = {}) {
   const fail = (line) => { errput.write(`assistant-chat: ${line}\n`); return 1; };

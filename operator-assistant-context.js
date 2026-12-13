@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { isOpen, readScope } = require('./card.js');
+const { isOpen, readScope } = require('./operator-assistant-card.js');
 
 const DEFAULT_MAX_BYTES = 32768;
 

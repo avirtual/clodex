@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const topics = require('../plugins/operator-assistant/topics.js');
+const topics = require('../operator-assistant-topics.js');
 
 const CARD = { text: '=== cards/avh.md\n# avh\nbody one\n', sha: 'sha-one' };
 const CARD2 = { text: '=== cards/avh.md\n# avh\nbody two\n', sha: 'sha-two' };

@@ -6,8 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
-const card = require('../plugins/operator-assistant/card.js');
-const context = require('../plugins/operator-assistant/context.js');
+const card = require('../operator-assistant-card.js');
+const context = require('../operator-assistant-context.js');
 
 const root = path.join(__dirname, 'fixtures', 'assistant-records');
 const now = new Date('2026-12-14T09:12:44.102Z');

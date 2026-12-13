@@ -68,7 +68,6 @@ function isCommentLine(line, ext, state) {
 // build/build-web.js from plugins/*/manifest.json. It names every plugin with a
 // renderer half, generically. Deleting the pilot and rebuilding empties it.
 const GENERATED = path.join(ROOT, 'renderer', 'web', 'plugin-registry.js');
-const STANDALONE_PLUGIN_CLIS = new Set([path.join(ROOT, 'scripts', 'assistant-chat.js')]);
 
 function liveMentions() {
   const out = [];
@@ -127,7 +126,6 @@ test('W9 gate 3: no core file REQUIRES anything from plugins/', () => {
   const offenders = [];
   for (const file of walk(ROOT)) {
     if (file === GENERATED) continue; // the generated bundle map, by design
-    if (STANDALONE_PLUGIN_CLIS.has(file)) continue;
     const src = fs.readFileSync(file, 'utf8');
     for (const m of src.matchAll(/require\s*\(\s*['"]([^'"]*plugins\/[^'"]+)['"]\s*\)/g)) {
       offenders.push(`${path.relative(ROOT, file)}: require('${m[1]}')`);
