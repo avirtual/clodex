@@ -32,6 +32,7 @@ function typeOk(type, v) {
   if (type === 'boolean') return typeof v === 'boolean';
   if (type === 'integer') return Number.isInteger(v);
   if (type === 'number') return typeof v === 'number' && Number.isFinite(v);
+  if (type === 'array') return Array.isArray(v);
   return false;
 }
 
@@ -50,6 +51,10 @@ function validate(schema, args) {
     if (v === undefined) continue;
     if (!typeOk(p.type, v)) return { error: `${k} must be ${p.type}` };
     if (p.enum && !p.enum.includes(v)) return { error: `${k} must be one of ${p.enum.join(', ')}` };
+    if (p.items && !v.every((x) => typeOk(p.items.type, x))) return { error: `${k} must hold only ${p.items.type} values` };
+    if (typeof p.minItems === 'number' && v.length < p.minItems) return { error: `${k} must hold at least ${p.minItems}` };
+    if (typeof p.maxItems === 'number' && v.length > p.maxItems) return { error: `${k} must hold at most ${p.maxItems}` };
+    if (typeof p.pattern === 'string' && !new RegExp(p.pattern).test(v)) return { error: `${k} must match ${p.pattern}` };
     if (typeof p.minimum === 'number' && v < p.minimum) return { error: `${k} must be at least ${p.minimum}` };
     if (typeof p.maximum === 'number' && v > p.maximum) return { error: `${k} must be at most ${p.maximum}` };
   }
@@ -207,7 +212,7 @@ const PORT_CALL = {
   seat_output: (p, a) => p.seatOutput({ seat: a.seat, limit: a.limit || DEFAULT_LIMIT, after: a.after }),
   seat_files: (p, a) => p.seatFiles({ seat: a.seat, kind: a.kind, path: a.path }),
   inbox: (p, a) => p.inbox({ team: a.team, unread: a.unread === true, limit: a.limit || DEFAULT_LIMIT }),
-  records: (p, a) => p.records({ scope: a.scope, id: a.id, text: a.text }),
+  records: (p, a) => p.records({ scope: a.scope, id: a.id, ids: a.ids, text: a.text, topic: a.topic, since: a.since }),
 };
 
 const PORT_NAME = { seat_output: 'seatOutput', seat_files: 'seatFiles' };
@@ -332,7 +337,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       return refuseCall('error', `${tool} failed: ${(e && e.message) || e}`);
     }
     if (text === null) return refuseCall('not found', `${tool}: nothing found for ${JSON.stringify(args)}`);
-    const reply = cutBytes(String(text), TEXT_CAP, NARROW_LINE);
+    const reply = tool === 'records' ? String(text) : cutBytes(String(text), TEXT_CAP, NARROW_LINE);
     record(true, Buffer.byteLength(reply));
     return { ok: true, status: 'ok', reply };
   }

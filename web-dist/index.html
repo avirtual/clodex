@@ -46669,7 +46669,7 @@ void main() {
     "renderer/lib/assistant-console.js"(exports, module) {
       "use strict";
       var REQUIRED_METHODS = ["opAssistantState", "opAssistantLog", "opAssistantSend"];
-      var ACTIVITY_KINDS = ["job", "act", "held", "left", "throttled"];
+      var ACTIVITY_KINDS = ["job", "act", "held", "left", "throttled", "route"];
       var LOG_PAGE = 200;
       var SPEND_BY = [["role", "By role"], ["kind", "By kind"], ["rev", "By prompt revision"]];
       var ACTING = [
@@ -46858,7 +46858,7 @@ void main() {
           case "operator":
             return base(e, ctx, { chip: (e.target || []).map((t) => `@${t}`).join(" ") || "you", text: e.text || "" });
           case "answer":
-            return base(e, ctx, { chip: whoOf(e), text: e.text || "", lines: [line("evidence", evidenceLine(e))] });
+            return base(e, ctx, { chip: whoOf(e), text: e.text || "", lines: [line("evidence", evidenceLine(e)), ...Array.isArray(e.unread) && e.unread.length ? [line("unread", `cited without reading: ${e.unread.join(", ")}`)] : []] });
           case "handover":
             return base(e, ctx, { chip: e.thread || "", text: `handed over to @${e.handedTo || "?"}`, dim: true });
           case "decline": {
@@ -46898,9 +46898,17 @@ void main() {
           }
           case "throttled":
             return base(e, ctx, { chip: e.team || "", text: `throttled${e.why ? `: ${e.why}` : ""}`, dim: true });
+          case "route":
+            return base(e, ctx, { chip: e.proc || "", text: routeText(e), dim: true });
           default:
             return base(e, ctx, { text: `unknown entry: ${e.kind || "?"}`, dim: true });
         }
+      }
+      function routeText(e) {
+        if (e.via === "wirescope") return `started through wirescope${e.route ? ` (${e.route})` : ""}`;
+        if (e.via === "direct") return "started direct";
+        if (e.via === "restart") return e.retried ? "lost wirescope mid-turn; restarted and retried the turn once" : "lost wirescope mid-turn; stopped, turn not retried";
+        return `route: ${e.via || "?"}`;
       }
       function whoOf(e) {
         const via = Array.isArray(e.via) ? e.via.filter(Boolean) : [];

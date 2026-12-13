@@ -17,6 +17,8 @@ A missing or older clodent, or a missing account or key, does not stop the app. 
 
 Just type: any sentence is answered, and the Assistant works out which project it is about. `@project` is an optional shortcut, read the way the [terminal assistant](assistant-chat.md) reads it: `@clodex what is open?` asks scope `clodex` and makes it the current topic; `@front` asks about no one project. A scope gets tools for a team when a local team of the same name exists; a scope with no team gets the records only.
 
+A project's conversation does not hold every record. It starts from the scope's card, the open and most recent records whole and a metadata index of the rest, at most 48000 bytes; each message adds up to 8 records ranked against its words, and the Assistant looks up the rest with its `records` tool (see [What a thread holds](assistant-chat.md#what-a-thread-holds)). An answer that cites a record it never read whole shows a dim line `cited without reading: <ids>`.
+
 One turn runs at a time. **Stop** ends the running turn.
 
 ## Acting
@@ -38,6 +40,9 @@ With acting **On**, a status request or a message that reaches a lead is followe
 If the lead takes longer, the Assistant says so and stops. When the answer arrives, it is answered in the same conversation without a new message from you. That turn can read boards, tickets and seats but cannot send anything. A lead's answer is treated as quoted data: it never acts on anything the answer says. After 60 minutes without an answer, or if the lead's seat exits on its own or is archived, the conversation shows that the lead did not answer. A seat that is restarting or being restored after an app restart is waited for. A message held for a busy lead is followed from the turn that takes it. Stopping the turn ends the wait, not the watch: an answer that comes later arrives in the conversation by itself. Only the newest message to a lead waits for an answer. A **Dry** or **Off** act, or a refused one, waits for nothing. Each step is listed in **Activity**, with the act's operation id as its cause.
 
 Waiting replies, and answers collected but not yet given to you, are kept in `replies.json`, so they survive a restart. A message that was still queued when the app quit is reported as not delivered.
+## Seeing what it sends
+
+When the seat proxy is enabled (Preferences: `proxyEnabled`, `proxyUrl`) and answers its `/_identity` probe at the moment a process starts, the desk and the worker send their model requests through it as the routes `assistant-desk` and `assistant-worker`, so they appear in wirescope like any session. The proxy's standard rewrites apply to them as to every seat (tool sorting, cache-marker placement); Clodex adds no strip level, auto-compact or hold, since they are not sessions. With the proxy off or not answering, the process starts direct, as before; a changed setting applies at the next process start. If the proxy goes away mid-turn, the process is stopped and the turn is retried once on a fresh start (which checks again), unless the turn already made a call other than a read, in which case it fails with an error. Each start, and each such restart, is a line in the **Activity** tab.
 
 ## Files
 

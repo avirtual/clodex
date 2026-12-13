@@ -1,7 +1,7 @@
 'use strict';
 
 const REQUIRED_METHODS = ['opAssistantState', 'opAssistantLog', 'opAssistantSend'];
-const ACTIVITY_KINDS = ['job', 'act', 'held', 'left', 'throttled'];
+const ACTIVITY_KINDS = ['job', 'act', 'held', 'left', 'throttled', 'route'];
 const LOG_PAGE = 200;
 const SPEND_BY = [['role', 'By role'], ['kind', 'By kind'], ['rev', 'By prompt revision']];
 
@@ -212,7 +212,7 @@ function rowOf(e, ctx = {}) {
     case 'operator':
       return base(e, ctx, { chip: (e.target || []).map((t) => `@${t}`).join(' ') || 'you', text: e.text || '' });
     case 'answer':
-      return base(e, ctx, { chip: whoOf(e), text: e.text || '', lines: [line('evidence', evidenceLine(e))] });
+      return base(e, ctx, { chip: whoOf(e), text: e.text || '', lines: [line('evidence', evidenceLine(e)), ...(Array.isArray(e.unread) && e.unread.length ? [line('unread', `cited without reading: ${e.unread.join(', ')}`)] : [])] });
     case 'handover':
       return base(e, ctx, { chip: e.thread || '', text: `handed over to @${e.handedTo || '?'}`, dim: true });
     case 'decline': {
@@ -254,9 +254,18 @@ function rowOf(e, ctx = {}) {
     }
     case 'throttled':
       return base(e, ctx, { chip: e.team || '', text: `throttled${e.why ? `: ${e.why}` : ''}`, dim: true });
+    case 'route':
+      return base(e, ctx, { chip: e.proc || '', text: routeText(e), dim: true });
     default:
       return base(e, ctx, { text: `unknown entry: ${e.kind || '?'}`, dim: true });
   }
+}
+
+function routeText(e) {
+  if (e.via === 'wirescope') return `started through wirescope${e.route ? ` (${e.route})` : ''}`;
+  if (e.via === 'direct') return 'started direct';
+  if (e.via === 'restart') return e.retried ? 'lost wirescope mid-turn; restarted and retried the turn once' : 'lost wirescope mid-turn; stopped, turn not retried';
+  return `route: ${e.via || '?'}`;
 }
 
 function whoOf(e) {

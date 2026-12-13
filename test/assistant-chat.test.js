@@ -13,6 +13,7 @@ const { createSupervisor } = require('../operator-assistant-supervisor.js');
 const { checkClodent, readKey } = require('../operator-assistant-launch.js');
 const { main } = require('../scripts/assistant-chat.js');
 const { localDay } = require('../operator-assistant-ledger.js');
+const { FEED_HEAD } = require('../operator-assistant-topics.js');
 
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const FIXTURE_ROOT = path.join(__dirname, 'fixtures', 'assistant-records');
@@ -125,7 +126,7 @@ test('set_messages precedes every turn and carries the prepared history; the con
   const first = seen[0].request.messages;
   assert.strictEqual(first.length, 2);
   assert.ok(first[0].content.startsWith(SEED_HEAD));
-  assert.ok(first[0].content.includes('\nAttached: every record of avh (6 of 6).\n\n=== records/'));
+  assert.ok(first[0].content.endsWith('\nLoaded whole above: every record of avh (6 of 6). Records written later are named in the dispatch context; read them with the records tool.\n'));
   assert.ok(first[0].content.includes('\n=== records/avh-20261201-p7ma.md\nid: avh-20261201-p7ma\n'));
   assert.deepStrictEqual(first[1], { role: 'assistant', content: 'Card for avh received. Ready for dispatches.' });
   const second = seen[2].request.messages;
@@ -184,16 +185,16 @@ test('no source path returns the old refusal strings', () => {
   for (const old of ['Start with @', 'Nothing was sent', 'Unknown topic @', 'Too many topics', 'about ten projects', 'Stay in your scope']) assert.ok(!src.includes(old), old);
 });
 
-test('a topic slug is its own thread holding only its records', async () => {
+test('a topic slug is its own thread whose head starts from its records', async () => {
   const { home, chat } = setup();
   await chat.handle('@owed/ladder what is owed');
   await chat.close();
   const [set] = inputs(home);
   const seedText = set.request.messages[0].content;
   assert.ok(seedText.startsWith('[host] Start of thread `owed/ladder`.'));
-  assert.ok(seedText.includes('\nThis thread holds only the records of owed whose topics name ladder (3 of 4). The scope\'s other topics exist and are not loaded in this thread: runners (1).\n'));
-  assert.ok(seedText.includes('=== records/owed-20261201-aaaa.md'));
-  assert.ok(!seedText.includes('=== records/owed-20261204-dddd.md'));
+  assert.ok(seedText.includes('\nThis thread is about owed/ladder: its head starts from the 3 records whose topics name ladder; the host-selected records and the records tool reach the whole scope owed. '));
+  assert.ok(seedText.includes('=== records/owed-20261201-aaaa.md'), 'ENTER: the slug record is whole');
+  assert.ok(seedText.indexOf('=== records/owed-20261201-aaaa.md') < seedText.indexOf('=== records/owed-20261204-dddd.md'));
   assert.ok(fs.existsSync(path.join(home, 'topics', 'owed~ladder.json')));
   assert.strictEqual(chat.current, 'owed/ladder');
 });
@@ -206,7 +207,10 @@ function copiedOwed() {
   return root;
 }
 
-test('a new record rides once in turn_context, stays out of the saved topic file, and the seed and history stay byte for byte', async () => {
+const EEEE_LINE = 'owed-20261205-eeee 2026-12-05 decision [ladder] open';
+const FRESH_HEAD = 'Records written or changed since this thread\'s head was built, by metadata only (read one whole with the records tool):\n';
+
+test('a new record is named by metadata in every turn_context, stays out of the saved topic file, and the seed and history stay byte for byte', async () => {
   const root = copiedOwed();
   const { home, chat } = setup({ root });
   await chat.handle('@owed one');
@@ -221,17 +225,17 @@ test('a new record rides once in turn_context, stays out of the saved topic file
   const users = inputs(home).filter((m) => m.type === 'user');
   assert.deepStrictEqual(users.map((m) => m.message.content), ['[operator] @owed one', '[operator] two', '[operator] three', '[operator] four']);
   assert.strictEqual(users[1].turn_context, `${OWED}${HEADER}\n`);
-  assert.strictEqual(users[2].turn_context, `${OWED}${HEADER}\nRecords written since this thread was loaded:\n\n=== records/owed-20261205-eeee.md\n${EEEE}`);
-  assert.strictEqual(users[3].turn_context, `${OWED}${HEADER}\n`);
+  assert.strictEqual(users[2].turn_context, `${OWED}${HEADER}\n${FRESH_HEAD}${EEEE_LINE}\n`);
+  assert.strictEqual(users[3].turn_context, `${OWED}${HEADER}\n${FRESH_HEAD}${EEEE_LINE}\n`);
   const raw = fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8');
   assert.ok(raw.includes('[operator] four'));
   assert.ok(!raw.includes('The ladder has five bands.'));
   const saved = JSON.parse(raw);
   assert.strictEqual(saved.rebuilt.reason, 'first');
-  assert.deepStrictEqual(Object.keys(saved.meta.delivered), ['owed-20261205-eeee.md']);
+  assert.deepStrictEqual(Object.keys(saved.meta), ['files', 'tier']);
 });
 
-test('a changed record rides again, and a cold rebuild takes the new records into the seed', async () => {
+test('a changed record is named again, and a cold rebuild takes the new records into the seed', async () => {
   const root = copiedOwed();
   const { home, chat, clock } = setup({ root });
   await chat.handle('@owed one');
@@ -243,16 +247,14 @@ test('a changed record rides again, and a cold rebuild takes the new records int
   await chat.handle('three');
   await chat.close();
   const users = inputs(home).filter((m) => m.type === 'user');
-  assert.ok(users[1].turn_context.startsWith(`${OWED}${HEADER}\nRecords written since this thread was loaded:\n\n=== records/owed-20261201-aaaa.md\n`));
-  assert.ok(users[1].turn_context.includes('Ship the ladder table soon.'));
-  assert.ok(users[1].turn_context.includes('\n=== records/owed-20261205-eeee.md\n'));
+  assert.strictEqual(users[1].turn_context, `${OWED}${HEADER}\n${FRESH_HEAD}owed-20261201-aaaa 2026-12-01 commitment [ladder] open\n${EEEE_LINE}\n`);
   assert.strictEqual(users[2].turn_context, `${OWED}${HEADER.replace('12:00Z', '12:55Z')}\n`);
   const sets = inputs(home).filter((m) => m.type === 'control_request').map((m) => m.request.messages);
   assert.ok(!sets[1][0].content.includes('=== records/owed-20261205-eeee.md'));
   assert.ok(sets[2][0].content.includes('=== records/owed-20261205-eeee.md'));
   const saved = JSON.parse(fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8'));
   assert.strictEqual(saved.rebuilt.reason, 'cold');
-  assert.deepStrictEqual(saved.meta.delivered, {});
+  assert.strictEqual(Object.keys(saved.meta.files).length, 5);
 });
 
 test('a refused init kills its child and the next turn starts one fresh child', async () => {
@@ -447,7 +449,8 @@ test('each turn sends the previous request whole as its prefix, seed first, and 
     assert.deepStrictEqual(sets[k], [...sets[k - 1], { role: 'user', content: users[k - 1].message.content }, REPLY], `turn ${k + 1}`);
   }
   assert.ok(!sets[4][0].content.includes('owed-20261205-eeee'));
-  assert.strictEqual(users[4].turn_context, `${OWED}${HEADER.replace('12:00Z', '12:04Z')}\nRecords written since this thread was loaded:\n\n=== records/owed-20261205-eeee.md\n${EEEE}`);
+  assert.strictEqual(users[4].turn_context, `${OWED}${HEADER.replace('12:00Z', '12:04Z')}\n${FRESH_HEAD}${EEEE_LINE}\n`);
+  assert.strictEqual(users[4].message.content, `[operator] five\n\n${FEED_HEAD}\n=== records/owed-20261205-eeee.md\n${EEEE}`);
 });
 
 test('a cold rebuild with no record change sends the seed byte for byte as before', async () => {

@@ -6,6 +6,7 @@ const crypto = require('crypto');
 
 const card = require('./operator-assistant-card.js');
 const context = require('./operator-assistant-context.js');
+const retrieve = require('./operator-assistant-retrieve.js');
 const topics = require('./operator-assistant-topics.js');
 const router = require('./operator-assistant-router.js');
 const { createLedger, localDay } = require('./operator-assistant-ledger.js');
@@ -108,6 +109,15 @@ function cutBytes(text, cap) {
   return buf.subarray(0, end).toString('utf8');
 }
 
+function readIds(calls) {
+  return calls.filter((c) => c.tool === 'records' && c.ok).flatMap((c) => [c.args.id, ...(Array.isArray(c.args.ids) ? c.args.ids : [])]).filter((x) => typeof x === 'string');
+}
+
+function unreadCitations(text, read) {
+  const have = new Set(read);
+  return retrieve.citedIds(text).filter((id) => !have.has(id));
+}
+
 function renderEntry(e) {
   const who = Array.isArray(e.via) && e.via.length ? `${e.thread} via ${e.via.join(', ')}` : e.thread;
   const meta = () => ({ text: `${who} · ${usd(e.usd)} · ${(e.ms / 1000).toFixed(1)}s · ${e.tier}`, dim: true });
@@ -116,7 +126,8 @@ function renderEntry(e) {
   if (e.kind === 'answer' || e.kind === 'decline') {
     const head = e.fanned ? [{ text: `── ${e.thread} ──` }] : [];
     const text = e.kind === 'decline' ? `${e.text}\n(${e.thread} says this is not its topic${e.needs ? `; it may be one for ${e.needs}` : ''})` : e.text;
-    return [...head, { text }, meta()];
+    const unread = Array.isArray(e.unread) && e.unread.length ? [{ text: `cited without reading: ${e.unread.join(', ')}`, dim: true }] : [];
+    return [...head, { text }, meta(), ...unread];
   }
   if (e.kind === 'error') {
     const line = { text: `${e.thread}: error: ${e.text}${e.budgetStop ? ' (the process budget is spent; it restarts with the next turn)' : ''}` };
@@ -128,7 +139,7 @@ function renderEntry(e) {
 
 function createConversation({
   home, recordsRoot, records, supervisor, secret = null, catalog = CATALOG,
-  maxBytes = context.SEED_MAX_BYTES, now = () => new Date(), onEntry = () => {}, feed = null, estimate = null, surface = 'terminal',
+  now = () => new Date(), onEntry = () => {}, feed = null, estimate = null, surface = 'terminal',
   teamOf = () => null, tools = false, frontVerbs = null, acting = () => null, waiting = null, peers = null,
 }) {
   const p = paths(home);
@@ -247,23 +258,19 @@ function createConversation({
     if (thread === FRONT) {
       const fc = frontCard();
       const prepared = topics.prepare(topic, { now: at, card: fc, reseed: true });
-      return { topic, prepared: scrub(prepared), seedCard: fc, base: { delivered: {}, files: {}, tier: 'none', cardSha: fc.sha }, delta: null, topicMeta: undefined, tier: 'none' };
+      return { topic, prepared: scrub(prepared), seedCard: fc, base: { files: {}, tier: 'none', cardSha: fc.sha }, fresh: [], stale: [], topicMeta: undefined, tier: 'none' };
     }
     const [scope, slug] = thread.split('/');
     const files = context.recordFiles(recordsRoot, scope);
-    const built = card.build(scope, { records, root: recordsRoot, now: null, topic: slug || null });
-    const seed = context.seedRecords(scope, { records, root: recordsRoot, topic: slug || null, maxBytes });
-    const seedCard = { text: `${operatorNotes()}${built.text}\n${seed.sentence}\n${seed.text}`, sha: topic.meta ? topic.cardSha : seed.key };
+    const head = context.head(scope, { records, root: recordsRoot, topic: slug || null, notes: operatorNotes() });
+    const seedCard = { text: head.text, sha: topic.meta ? topic.cardSha : head.key };
     let prepared = topics.prepare(topic, { now: at, card: seedCard, reseed: true });
     if (prepared.notice) prepared = topics.withNotice(prepared, prepared.notice.trimEnd());
-    const base = prepared.rebuilt || !topic.meta ? { files, delivered: {}, tier: seed.tier, cardSha: seed.key } : { delivered: {}, ...topic.meta, cardSha: topic.cardSha };
-    const changed = Object.keys(files).filter((n) => files[n] !== base.files[n] && base.delivered[n] !== files[n]);
-    const delta = changed.length
-      ? context.recordsText(scope, { records, root: recordsRoot, topic: slug || null, ids: changed.map((n) => n.slice(0, -3)) })
-      : null;
-    const delivered = { ...base.delivered };
-    for (const n of changed) delivered[n] = files[n];
-    return { topic, prepared: scrub(prepared), seedCard, base, delta, topicMeta: { files: base.files, delivered, tier: base.tier }, baseMeta: { files: base.files, delivered: base.delivered, tier: base.tier }, tier: base.tier };
+    const base = prepared.rebuilt || !topic.meta ? { files, tier: head.tier, cardSha: head.key } : { files: topic.meta.files, tier: topic.meta.tier, cardSha: topic.cardSha };
+    const fresh = Object.keys(files).filter((n) => files[n] !== base.files[n]).map((n) => n.slice(0, -3));
+    const stale = fresh.filter((id) => base.files[`${id}.md`] !== undefined);
+    const meta = { files: base.files, tier: base.tier };
+    return { topic, prepared: scrub(prepared), seedCard, base, fresh, stale, topicMeta: meta, baseMeta: meta, tier: base.tier };
   }
 
   function tailFor(thread, at, replyTo) {
@@ -286,9 +293,9 @@ function createConversation({
     return { ids: blocks.map((b) => b.id), text: redact(`${TAIL_HEAD}\n${blocks.map((b) => b.text).join('')}`) };
   }
 
-  function contextFor(job, at, { siblings = [], delta = null, parts = [] }) {
+  function contextFor(job, at, { siblings = [], fresh = [], superseded = [], parts = [] }) {
     const role = `Role this turn: ${job.role}, for ${job.team === ALL_TEAMS ? 'all teams' : job.team}.\n`;
-    const base = context.turnContext(job.seedOf, { now: at, siblings, records: delta && delta.text });
+    const base = context.turnContext(job.seedOf, { now: at, siblings, fresh, superseded });
     const extra = parts.filter(Boolean);
     if (!extra.length) return `${role}${base}`;
     return `${role}${base.endsWith('\n\n') ? base : `${base}\n`}${extra.join('\n')}`;
@@ -321,14 +328,16 @@ function createConversation({
     const threaded = job.kind === 'operator' || job.kind === 'followup';
     const st = threadState(job.seedOf, at);
     const messages = threaded ? st.prepared.messages : topics.seed(job.seedOf, st.seedCard.text);
-    const delta = threaded ? st.delta : null;
-    const ctx = redact(contextFor(job, at, { siblings, delta, parts: contextParts }));
-    const kept = redact(`${PREFIX[job.kind] || '[operator]'} ${text}`);
+    const sel = job.seedOf === FRONT ? null : context.feed(job.seedOf.split('/')[0], {
+      records, root: recordsRoot, text, messages, fresh: threaded ? st.fresh : [], stale: threaded ? st.stale : [],
+    });
+    const ctx = redact(contextFor(job, at, { siblings, fresh: sel ? sel.fresh : [], superseded: sel ? sel.notes : [], parts: contextParts }));
+    const kept = redact(`${PREFIX[job.kind] || '[operator]'} ${text}${sel ? sel.block : ''}`);
     const id = `t-${at.toISOString()}-${crypto.randomBytes(3).toString('hex')}-${seq++}`;
     const day = localDay(at);
     const topicName = job.thread || job.seedOf;
     const handle = supervisor && supervisor.procs && supervisor.procs[job.proc];
-    const outcome = { thread: topicName, tier: st.tier, rebuilt: threaded && st.prepared.rebuilt ? st.prepared.rebuilt.reason : null, delivered: delta ? delta.ids : [], context: ctx };
+    const outcome = { thread: topicName, tier: st.tier, rebuilt: threaded && st.prepared.rebuilt ? st.prepared.rebuilt.reason : null, delivered: sel ? sel.ids : [], context: ctx };
     ledger.dispatch({ id, now: at, topic: topicName });
     let result;
     let sent = false;
@@ -336,7 +345,7 @@ function createConversation({
       if (!handle) throw Object.assign(new Error(`no ${job.proc} process`), { code: 'spawn' });
       await handle.setMessages(messages);
       sent = true;
-      result = await handle.turn(kept, ctx);
+      result = await handle.turn(kept, ctx, { retry: () => (job.calls || []).every((c) => READ_VERBS.includes(c.tool)) });
     } catch (err) {
       const msg = redact(err && err.message ? err.message : err);
       const aborted = err && err.code === 'aborted';
@@ -357,7 +366,8 @@ function createConversation({
       const target = threaded ? st : threadState(job.thread, now());
       topics.commit(target.topic, { prepared: target.prepared, kept, reply, usage: result.usage, now: now(), cardSha: target.base.cardSha, dir: p.topics, meta: threaded ? target.topicMeta : target.baseMeta });
     }
-    return { ...done, outcome: parsed.claim === 'not-mine' ? 'decline' : 'answer', text: parsed.shown, raw: reply, claim: parsed.claim, needs: parsed.needs };
+    const unread = sel ? unreadCitations(parsed.shown, [...context.wholeIn(messages), ...sel.ids, ...readIds(tools)]) : [];
+    return { ...done, outcome: parsed.claim === 'not-mine' ? 'decline' : 'answer', text: parsed.shown, raw: reply, claim: parsed.claim, needs: parsed.needs, unread };
   }
 
   function cardLines(scope, at) {
@@ -447,7 +457,7 @@ function createConversation({
       line = emit({
         kind: r.outcome, ...common, text: r.text, claim: r.claim, ...(r.outcome === 'decline' ? { needs: r.needs, ...(handover ? { handedTo: FRONT } : {}) } : {}),
         ...(via.length ? { via } : {}),
-        ...spend, rebuilt: r.rebuilt, delivered: r.delivered, tail: tail.ids, tools: r.tools, ...(est ? { estimate: est } : {}),
+        ...spend, rebuilt: r.rebuilt, delivered: r.delivered, ...(r.unread && r.unread.length ? { unread: r.unread } : {}), tail: tail.ids, tools: r.tools, ...(est ? { estimate: est } : {}),
       });
     }
     return { outcome: r.outcome, id: line.id, via };

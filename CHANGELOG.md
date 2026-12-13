@@ -14,6 +14,8 @@ blocks a release.
 ## Unreleased
 
 - Changed: The Assistant answers as your assistant whatever project the question concerns, and reports the result rather than how it was obtained.
+- Changed: The Assistant no longer loads every record of a project into each conversation. It starts from the open and most recent ones, adds the records relevant to each message, and looks up the rest when needed.
+- Changed: The Assistant's model requests go through wirescope when it is enabled and running, so they appear there like any session's; without it they go direct as before.
 - Changed: When the Assistant asks a team's lead something for you, it waits for the reply and gives you the answer; a late reply arrives in the conversation by itself.
 
 ## 5.245.0 — 2026-12-13

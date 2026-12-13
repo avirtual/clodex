@@ -22,7 +22,7 @@ const STOP_FILE = 'stop';
 const TOOL_PREFIX = 'mcp__clodex__';
 const LOG_MAX = 200;
 const ALL_TEAMS = '*';
-const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled']);
+const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled', 'route']);
 const CONFIG_KEYS = Object.freeze(['enabled', 'acting']);
 const NOT_BUILT = Object.freeze({ ok: false, code: 'not-built' });
 const REPLY_ROWS = 100;
@@ -33,7 +33,7 @@ function createService({
   broadcast = () => {}, log = null, now = () => new Date(),
   fs = nodeFs, path = nodePath, net = nodeNet, crypto = nodeCrypto,
   createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey, makeTools = createTools,
-  catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', maxBytes = null,
+  catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null,
   seatCursor = null, seatState = null, replyOptions = {},
 }) {
   const p = paths(home);
@@ -201,10 +201,15 @@ function createService({
     return { env: ch.env, tools: catalog.map((r) => `${TOOL_PREFIX}${r.name}`) };
   }
 
+  function routeNote(e) {
+    if (!e || e.kind !== 'route') return;
+    try { noted(e, now()); } catch (err) { if (log) log.warn('assistant-service', `route entry not logged: ${(err && err.message) || err}`); }
+  }
+
   function makeSupervisor() {
     return createSupervisor({
       home, accountDir, bin, model: config.model || MODEL, effort: config.effort || EFFORT, coreFile: CORE_FILE,
-      procs: PROCS, channelEnv, ...supervisorOptions,
+      procs: PROCS, channelEnv, proxyBase, log: routeNote, ...supervisorOptions,
     });
   }
 
@@ -281,7 +286,7 @@ function createService({
           teams: visibleTeams,
         });
         parts.conv = createConversation({
-          home, recordsRoot, records, supervisor, secret, catalog, now, surface, ...(maxBytes ? { maxBytes } : {}),
+          home, recordsRoot, records, supervisor, secret, catalog, now, surface,
           tools: true, teamOf, frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode,
           onEntry: (e) => { if (firstId === null) firstId = e.id; push(e); },
         });

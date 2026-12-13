@@ -343,11 +343,17 @@ test('args are validated against the row schema', async () => {
 });
 
 test('a 40 KB result is cut to 12 KB ending with the narrowing line', async () => {
-  const { tools, proc } = rig({ impl: { records: () => 'x'.repeat(40 * 1024) } });
-  const r = await tools.handle(proc, { tool: 'records', args: { scope: 'a', text: 'x' } });
+  const { tools, proc } = rig({ impl: { seatTeam: () => 'a', seatFiles: () => 'x'.repeat(40 * 1024) } });
+  const r = await tools.handle(proc, { tool: 'seat_files', args: { seat: 's', kind: 'files' } });
   assert.strictEqual(r.ok, true);
   assert.strictEqual(Buffer.byteLength(r.reply), 12288);
   assert.ok(r.reply.endsWith('\n[cut at 12 KB: narrow the call with state, id, limit, after, path or text for the rest]'));
+});
+
+test('a records reply passes the 12 KB cap whole: the records port caps its own reply at 24000 bytes', async () => {
+  const { tools, proc } = rig({ impl: { records: () => 'x'.repeat(20000) } });
+  const r = await tools.handle(proc, { tool: 'records', args: { scope: 'a', text: 'x' } });
+  assert.deepStrictEqual([r.ok, Buffer.byteLength(r.reply)], [true, 20000]);
 });
 
 test('a slow binding extends the socket timeout', async () => {

@@ -49,6 +49,7 @@ const SCANNED_MODULES = [
   'single-flight.js',
   'assistant-sleep.js',
   'operator-assistant-replies.js',
+  'operator-assistant-retrieve.js',
   'idle-pause.js',
   'loop-stall.js',
   'jsonl-scan.js',

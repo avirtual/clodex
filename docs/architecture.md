@@ -237,7 +237,8 @@ bundle), whose packaged form is the Docker image under
   **operator-assistant-supervisor.js** `createSupervisor` (the desk and worker clodent processes, `proc.json` orphan reap);
   **operator-assistant-router.js** `route` (`@scope/topic` addressing);
   **operator-assistant-card.js** a scope's card from its records;
-  **operator-assistant-context.js** a thread's seed and per-turn record context;
+  **operator-assistant-context.js** a thread's head (`head`), the per-message record feed (`feed`) and the per-turn context;
+  **operator-assistant-retrieve.js** the lexical record ranker (`rank`, `search`), metadata lines and cited ids, shared by the feed and the `records` lookup;
   **operator-assistant-topics.js** per-topic thread history;
   **operator-assistant-ledger.js** `createLedger` (the cost ledger, `rev`, `compare`);
   **operator-assistant-estimate.js** `createEstimate` (the next turn's cost estimate);
