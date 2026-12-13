@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const {
-  hasAssistantApi, evidenceLine, rowOf, rowsOf, costLine, actingView, countsTowardBadge,
+  hasAssistantApi, evidenceLine, rowOf, rowsOf, spendTable, costLine, actingView, countsTowardBadge,
   digestCard, mountAssistantConsole,
 } = require('../renderer/lib/assistant-console');
 
@@ -150,7 +150,7 @@ test('a refusal, a decline with its button, an operator line and an unknown kind
       actions: [{ label: 'Ask @avh', do: 'compose', text: '@avh how is avh doing? ' }], dim: false,
     },
     { id: 'e-3', kind: 'refused', time: '09:01', chip: 'clodex', text: 'Refused: unknown thread: @nope', lines: [], actions: [], dim: false, cls: 'refused' },
-    { id: 'e-4', kind: 'mystery', time: '09:02', chip: '', text: '{"id":"e-4","at":"2026-12-13T09:02:00Z","kind":"mystery","x":1}', lines: [], actions: [], dim: true },
+    { id: 'e-4', kind: 'mystery', time: '09:02', chip: '', text: 'unknown entry: mystery', lines: [], actions: [], dim: true },
   ]);
 });
 
@@ -394,4 +394,64 @@ test('an act outcome pushed without an id settles its pending claim in place', a
   const rows = findAll(doc.byId['assistant-console'], (n) => typeof n.className === 'string' && n.className.startsWith('assistant-row kind-act'));
   assert.strictEqual(rows.length, 1);
   assert.match(rows[0].textContent, /delivered/);
+});
+
+test('a handover entry is one dim line naming who handed over and to which scope', () => {
+  const e = { id: 'e-9', at: '2026-12-13T09:03:00Z', kind: 'handover', thread: 'front', replyTo: 'e-8', job: 'operator', role: 'front', text: 'Handed.', claim: 'answered', handedTo: 'avh', usd: 0.01, ms: 900, tier: 'all', tail: [], tools: [] };
+  assert.deepStrictEqual(rowOf(e, { timeOf }), {
+    id: 'e-9', kind: 'handover', time: '09:03', chip: 'front', text: 'handed over to @avh', lines: [], actions: [], dim: true,
+  });
+});
+
+test('an entry kind the console does not know is a dim label, never a JSON dump', () => {
+  const row = rowOf({ id: 'e-10', at: '2026-12-13T09:04:00Z', kind: 'zebra-crossing', secret: 'payload' }, { timeOf });
+  assert.deepStrictEqual(row, { id: 'e-10', kind: 'zebra-crossing', time: '09:04', chip: '', text: 'unknown entry: zebra-crossing', lines: [], actions: [], dim: true });
+});
+
+test('the answer chip names who answered for all four shapes', () => {
+  const cases = [
+    [{ kind: 'answer', thread: 'front', text: 'a' }, 'front'],
+    [{ kind: 'answer', thread: 'avh', text: 'a' }, 'avh'],
+    [{ kind: 'answer', thread: 'front', via: ['avh'], text: 'a' }, 'front via avh'],
+    [{ kind: 'answer', thread: 'avh', via: ['front'], handoverFrom: 'e-9', text: 'a' }, 'avh via front'],
+  ];
+  assert.deepStrictEqual(cases.map(([e]) => rowOf(e, { timeOf }).chip), cases.map(([, want]) => want));
+});
+
+test('the spend table has a row per compare group and a total row', () => {
+  const r = {
+    front: { turns: 3, usd: 0.03, medianUsd: 0.01, p90Usd: 0.012, medianTools: 1, medianRequests: 2 },
+    lead: { turns: 1, usd: 0.5, medianUsd: 0.5, p90Usd: 0.5, medianTools: 0, medianRequests: 4 },
+  };
+  assert.deepStrictEqual(spendTable(r), {
+    rows: [{ group: 'front', turns: 3, requests: 2, usd: 0.03 }, { group: 'lead', turns: 1, requests: 4, usd: 0.5 }],
+    total: { turns: 4, usd: 0.53 },
+  });
+  assert.deepStrictEqual(spendTable({}), { empty: 'No spend is recorded yet.', rows: [], total: null });
+  assert.deepStrictEqual(spendTable({ ok: false, code: 'read-only' }), { refusal: 'read only', rows: [], total: null });
+});
+
+test('the Spend tab calls compare by role and draws the table with its total', async () => {
+  const doc = fakeDoc();
+  const { api, calls } = fakeApi({ opAssistantCompare: () => ({ front: { turns: 2, usd: 0.25, medianRequests: 3 } }) });
+  mountAssistantConsole({ api, doc, timeOf });
+  const tab = findAll(doc.byId['assistant-console'], (n) => n.className === 'assistant-tab' && n.textContent === 'Spend')[0];
+  assert.ok(tab, 'ENTER: the Spend tab exists');
+  tab.fire('click');
+  await flush();
+  assert.deepStrictEqual(calls.filter((c) => c[0] === 'opAssistantCompare'), [['opAssistantCompare', { by: 'role' }]]);
+  const rows = findAll(doc.byId['assistant-console'], (n) => n.tagName === 'tr').map((r) => r.children.map((c) => c.textContent));
+  assert.deepStrictEqual(rows, [['Group', 'Turns', 'Median requests', 'USD'], ['front', '2', '3', '0.25 USD'], ['Total', '2', '', '0.25 USD']]);
+  const view = findAll(doc.byId['assistant-console'], (n) => n.className === 'assistant-spend')[0];
+  assert.strictEqual(view.hidden, false);
+});
+
+test('an empty compare draws one line saying no spend is recorded', async () => {
+  const doc = fakeDoc();
+  const { api } = fakeApi({ opAssistantCompare: () => ({}) });
+  mountAssistantConsole({ api, doc, timeOf });
+  findAll(doc.byId['assistant-console'], (n) => n.className === 'assistant-tab' && n.textContent === 'Spend')[0].fire('click');
+  await flush();
+  const body = findAll(doc.byId['assistant-console'], (n) => n.className === 'assistant-spend-body')[0];
+  assert.strictEqual(body.textContent, 'No spend is recorded yet.');
 });

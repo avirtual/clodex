@@ -1587,7 +1587,8 @@ body {
   margin-bottom: 4px;
 }
 .assistant-log,
-.assistant-activity {
+.assistant-activity,
+.assistant-spend {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -1640,9 +1641,32 @@ body {
   gap: 4px;
 }
 .assistant-thread,
-.assistant-team {
+.assistant-team,
+.assistant-spend-by {
   align-self: flex-start;
   font-size: var(--fs-sm);
+}
+.assistant-spend-table {
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.assistant-spend-table th,
+.assistant-spend-table td {
+  padding: 3px 10px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+}
+.assistant-spend-table th:first-child,
+.assistant-spend-table td:first-child {
+  text-align: left;
+}
+.assistant-spend-table th {
+  color: var(--text-tertiary);
+  font-weight: 500;
+}
+.assistant-spend-table tr.total td {
+  font-weight: 600;
+  border-bottom: none;
 }
 .assistant-input {
   min-height: 54px;
@@ -46647,6 +46671,7 @@ void main() {
       var REQUIRED_METHODS = ["opAssistantState", "opAssistantLog", "opAssistantSend"];
       var ACTIVITY_KINDS = ["job", "act", "held", "left", "throttled"];
       var LOG_PAGE = 200;
+      var SPEND_BY = [["role", "By role"], ["kind", "By kind"], ["rev", "By prompt revision"]];
       var ACTING = [
         { value: "on", label: "On", tip: "Acts as its table allows." },
         { value: "dry", label: "Dry", tip: "Logs every act as it would be done; delivers nothing." },
@@ -46828,12 +46853,14 @@ void main() {
         return base(e, ctx, { chip: e.team || "", head: "held", text: e.question || "", lines, actions });
       }
       function rowOf(e, ctx = {}) {
-        if (!e || typeof e !== "object") return base({}, ctx, { kind: "unknown", text: JSON.stringify(e), dim: true });
+        if (!e || typeof e !== "object") return base({}, ctx, { kind: "unknown", text: "unknown entry", dim: true });
         switch (e.kind) {
           case "operator":
             return base(e, ctx, { chip: (e.target || []).map((t) => `@${t}`).join(" ") || "you", text: e.text || "" });
           case "answer":
-            return base(e, ctx, { chip: e.thread || "", text: e.text || "", lines: [line("evidence", evidenceLine(e))] });
+            return base(e, ctx, { chip: whoOf(e), text: e.text || "", lines: [line("evidence", evidenceLine(e))] });
+          case "handover":
+            return base(e, ctx, { chip: e.thread || "", text: `handed over to @${e.handedTo || "?"}`, dim: true });
           case "decline": {
             const op = e.replyTo && ctx.byId ? ctx.byId.get(e.replyTo) : null;
             const actions = e.needs ? [{ label: `Ask @${e.needs}`, do: "compose", text: `@${e.needs} ${stripAddresses(op && op.text)}`.trimEnd() + " " }] : [];
@@ -46872,8 +46899,20 @@ void main() {
           case "throttled":
             return base(e, ctx, { chip: e.team || "", text: `throttled${e.why ? `: ${e.why}` : ""}`, dim: true });
           default:
-            return base(e, ctx, { text: JSON.stringify(e), dim: true });
+            return base(e, ctx, { text: `unknown entry: ${e.kind || "?"}`, dim: true });
         }
+      }
+      function whoOf(e) {
+        const via = Array.isArray(e.via) ? e.via.filter(Boolean) : [];
+        return via.length ? `${e.thread || ""} via ${via.join(", ")}` : e.thread || "";
+      }
+      function spendTable(r) {
+        if (r && r.ok === false) return { refusal: refusalText(r), rows: [], total: null };
+        const groups = r && typeof r === "object" ? Object.entries(r).filter(([, g]) => g && typeof g === "object") : [];
+        if (!groups.length) return { empty: "No spend is recorded yet.", rows: [], total: null };
+        const rows = groups.map(([group, g]) => ({ group, turns: g.turns || 0, requests: g.medianRequests || 0, usd: Number(g.usd) || 0 }));
+        const total = { turns: rows.reduce((a, x) => a + x.turns, 0), usd: rows.reduce((a, x) => a + x.usd, 0) };
+        return { rows, total };
       }
       function contextOf(entries) {
         const byId = /* @__PURE__ */ new Map();
@@ -46989,6 +47028,7 @@ void main() {
         let team = "";
         let digest = null;
         let unseen = 0;
+        let spendBy = SPEND_BY[0][0];
         entryEl.replaceChildren();
         const entryLabel = el("span", "assistant-entry-label", "Assistant");
         const entryDot = el("span", "assistant-entry-dot");
@@ -47012,8 +47052,9 @@ void main() {
           return b;
         });
         acting.append(actingLabel, ...actingButtons);
+        const tabSpend = button("assistant-tab", "Spend", () => setView("spend"));
         const stop = button("assistant-stop", "Stop", () => call("opAssistantAbort").then(refreshState));
-        head.append(tabLog, tabAct, acting, stop);
+        head.append(tabLog, tabAct, tabSpend, acting, stop);
         const needs = el("div", "assistant-needs");
         const needsMsg = el("span", "assistant-needs-text");
         const enable = button("assistant-enable", "Enable", () => call("opAssistantSetConfig", { enabled: true }).then(() => Promise.all([refreshState(), loadLog()])));
@@ -47032,6 +47073,20 @@ void main() {
         const actList = el("div", "assistant-list");
         const older = button("assistant-more", "Older", () => loadActivity(true));
         actView.append(teamSel, actList, older);
+        const spendView = el("div", "assistant-spend");
+        const bySel = el("select", "assistant-spend-by");
+        bySel.replaceChildren(...SPEND_BY.map(([v, label]) => {
+          const op = el("option", "", label);
+          op.value = v;
+          return op;
+        }));
+        bySel.value = spendBy;
+        bySel.addEventListener("change", () => {
+          spendBy = bySel.value;
+          loadSpend();
+        });
+        const spendBody = el("div", "assistant-spend-body");
+        spendView.append(bySel, spendBody);
         const composer = el("div", "assistant-composer");
         const threadSel = el("select", "assistant-thread");
         threadSel.addEventListener("change", () => call("opAssistantSetCurrent", threadSel.value).then(refreshState));
@@ -47045,7 +47100,7 @@ void main() {
           send();
         });
         const cost = el("div", "assistant-cost");
-        root.replaceChildren(head, needs, card, logView, actView, composer, cost);
+        root.replaceChildren(head, needs, card, logView, actView, spendView, composer, cost);
         function send() {
           const text = input.value.trim();
           if (!text || sending) return Promise.resolve(null);
@@ -47109,6 +47164,7 @@ void main() {
           if (off) card.hidden = true;
           logView.hidden = off || view !== "log";
           actView.hidden = off || view !== "activity";
+          spendView.hidden = off || view !== "spend";
         }
         function paintState() {
           const s = st || {};
@@ -47166,7 +47222,9 @@ void main() {
           paintViews();
           tabLog.classList.toggle("on", v === "log");
           tabAct.classList.toggle("on", v === "activity");
+          tabSpend.classList.toggle("on", v === "spend");
           if (v === "activity") loadActivity(false);
+          if (v === "spend") loadSpend();
         }
         function refreshState() {
           return call("opAssistantState").then((s) => {
@@ -47203,6 +47261,31 @@ void main() {
             if (!page) cardActivity = activity;
             paintCard();
             return null;
+          });
+        }
+        function paintSpend(r) {
+          const t = spendTable(r);
+          if (!t.rows.length) {
+            spendBody.replaceChildren(el("div", "assistant-line", t.refusal || t.empty));
+            return;
+          }
+          const tr = (cls, cells, tag = "td") => {
+            const n = el("tr", cls);
+            n.append(...cells.map((c) => el(tag, "", c)));
+            return n;
+          };
+          const table = el("table", "assistant-spend-table");
+          table.append(
+            tr("", ["Group", "Turns", "Median requests", "USD"], "th"),
+            ...t.rows.map((x) => tr("", [x.group, String(x.turns), String(x.requests), usdText(x.usd)])),
+            tr("total", ["Total", String(t.total.turns), "", usdText(t.total.usd)])
+          );
+          spendBody.replaceChildren(table);
+        }
+        function loadSpend() {
+          const by = spendBy;
+          return call("opAssistantCompare", { by }).then((r) => {
+            if (by === spendBy) paintSpend(r);
           });
         }
         function loadCardActivity() {
@@ -47293,6 +47376,7 @@ void main() {
         evidenceLine,
         rowOf,
         rowsOf,
+        spendTable,
         countsTowardBadge,
         costLine,
         actingView,

@@ -3,6 +3,7 @@
 const REQUIRED_METHODS = ['opAssistantState', 'opAssistantLog', 'opAssistantSend'];
 const ACTIVITY_KINDS = ['job', 'act', 'held', 'left', 'throttled'];
 const LOG_PAGE = 200;
+const SPEND_BY = [['role', 'By role'], ['kind', 'By kind'], ['rev', 'By prompt revision']];
 
 const ACTING = [
   { value: 'on', label: 'On', tip: 'Acts as its table allows.' },
@@ -206,12 +207,14 @@ function heldRow(e, ctx) {
 }
 
 function rowOf(e, ctx = {}) {
-  if (!e || typeof e !== 'object') return base({}, ctx, { kind: 'unknown', text: JSON.stringify(e), dim: true });
+  if (!e || typeof e !== 'object') return base({}, ctx, { kind: 'unknown', text: 'unknown entry', dim: true });
   switch (e.kind) {
     case 'operator':
       return base(e, ctx, { chip: (e.target || []).map((t) => `@${t}`).join(' ') || 'you', text: e.text || '' });
     case 'answer':
-      return base(e, ctx, { chip: e.thread || '', text: e.text || '', lines: [line('evidence', evidenceLine(e))] });
+      return base(e, ctx, { chip: whoOf(e), text: e.text || '', lines: [line('evidence', evidenceLine(e))] });
+    case 'handover':
+      return base(e, ctx, { chip: e.thread || '', text: `handed over to @${e.handedTo || '?'}`, dim: true });
     case 'decline': {
       const op = e.replyTo && ctx.byId ? ctx.byId.get(e.replyTo) : null;
       const actions = e.needs
@@ -252,8 +255,22 @@ function rowOf(e, ctx = {}) {
     case 'throttled':
       return base(e, ctx, { chip: e.team || '', text: `throttled${e.why ? `: ${e.why}` : ''}`, dim: true });
     default:
-      return base(e, ctx, { text: JSON.stringify(e), dim: true });
+      return base(e, ctx, { text: `unknown entry: ${e.kind || '?'}`, dim: true });
   }
+}
+
+function whoOf(e) {
+  const via = Array.isArray(e.via) ? e.via.filter(Boolean) : [];
+  return via.length ? `${e.thread || ''} via ${via.join(', ')}` : (e.thread || '');
+}
+
+function spendTable(r) {
+  if (r && r.ok === false) return { refusal: refusalText(r), rows: [], total: null };
+  const groups = r && typeof r === 'object' ? Object.entries(r).filter(([, g]) => g && typeof g === 'object') : [];
+  if (!groups.length) return { empty: 'No spend is recorded yet.', rows: [], total: null };
+  const rows = groups.map(([group, g]) => ({ group, turns: g.turns || 0, requests: g.medianRequests || 0, usd: Number(g.usd) || 0 }));
+  const total = { turns: rows.reduce((a, x) => a + x.turns, 0), usd: rows.reduce((a, x) => a + x.usd, 0) };
+  return { rows, total };
 }
 
 function contextOf(entries) {
@@ -385,6 +402,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   let team = '';
   let digest = null;
   let unseen = 0;
+  let spendBy = SPEND_BY[0][0];
 
   entryEl.replaceChildren();
   const entryLabel = el('span', 'assistant-entry-label', 'Assistant');
@@ -407,8 +425,9 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     return b;
   });
   acting.append(actingLabel, ...actingButtons);
+  const tabSpend = button('assistant-tab', 'Spend', () => setView('spend'));
   const stop = button('assistant-stop', 'Stop', () => call('opAssistantAbort').then(refreshState));
-  head.append(tabLog, tabAct, acting, stop);
+  head.append(tabLog, tabAct, tabSpend, acting, stop);
 
   const needs = el('div', 'assistant-needs');
   const needsMsg = el('span', 'assistant-needs-text');
@@ -428,6 +447,18 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   const older = button('assistant-more', 'Older', () => loadActivity(true));
   actView.append(teamSel, actList, older);
 
+  const spendView = el('div', 'assistant-spend');
+  const bySel = el('select', 'assistant-spend-by');
+  bySel.replaceChildren(...SPEND_BY.map(([v, label]) => {
+    const op = el('option', '', label);
+    op.value = v;
+    return op;
+  }));
+  bySel.value = spendBy;
+  bySel.addEventListener('change', () => { spendBy = bySel.value; loadSpend(); });
+  const spendBody = el('div', 'assistant-spend-body');
+  spendView.append(bySel, spendBody);
+
   const composer = el('div', 'assistant-composer');
   const threadSel = el('select', 'assistant-thread');
   threadSel.addEventListener('change', () => call('opAssistantSetCurrent', threadSel.value).then(refreshState));
@@ -442,7 +473,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   });
 
   const cost = el('div', 'assistant-cost');
-  root.replaceChildren(head, needs, card, logView, actView, composer, cost);
+  root.replaceChildren(head, needs, card, logView, actView, spendView, composer, cost);
 
   function send() {
     const text = input.value.trim();
@@ -513,6 +544,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     if (off) card.hidden = true;
     logView.hidden = off || view !== 'log';
     actView.hidden = off || view !== 'activity';
+    spendView.hidden = off || view !== 'spend';
   }
 
   function paintState() {
@@ -572,7 +604,9 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     paintViews();
     tabLog.classList.toggle('on', v === 'log');
     tabAct.classList.toggle('on', v === 'activity');
+    tabSpend.classList.toggle('on', v === 'spend');
     if (v === 'activity') loadActivity(false);
+    if (v === 'spend') loadSpend();
   }
 
   function refreshState() {
@@ -607,6 +641,28 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
       paintCard();
       return null;
     });
+  }
+
+  function paintSpend(r) {
+    const t = spendTable(r);
+    if (!t.rows.length) { spendBody.replaceChildren(el('div', 'assistant-line', t.refusal || t.empty)); return; }
+    const tr = (cls, cells, tag = 'td') => {
+      const n = el('tr', cls);
+      n.append(...cells.map((c) => el(tag, '', c)));
+      return n;
+    };
+    const table = el('table', 'assistant-spend-table');
+    table.append(
+      tr('', ['Group', 'Turns', 'Median requests', 'USD'], 'th'),
+      ...t.rows.map((x) => tr('', [x.group, String(x.turns), String(x.requests), usdText(x.usd)])),
+      tr('total', ['Total', String(t.total.turns), '', usdText(t.total.usd)]),
+    );
+    spendBody.replaceChildren(table);
+  }
+
+  function loadSpend() {
+    const by = spendBy;
+    return call('opAssistantCompare', { by }).then((r) => { if (by === spendBy) paintSpend(r); });
   }
 
   function loadCardActivity() {
@@ -699,6 +755,7 @@ module.exports = {
   evidenceLine,
   rowOf,
   rowsOf,
+  spendTable,
   countsTowardBadge,
   costLine,
   actingView,
