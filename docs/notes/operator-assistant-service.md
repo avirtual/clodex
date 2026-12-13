@@ -13,3 +13,7 @@ The mandate is set on a prototype view of the conversation's job, not on the job
 ## mandateFor
 
 Only an `operator` job in a scope whose team `hasTeam` accepts gets `request_status` and `message_lead`; a `challenge` gets the reads, `front` gets the reads over `'*'`, and a scope with no local team gets an empty verb list, so every call is `not in mandate`.
+
+## secretIn
+
+`secretIn` is true when `redact` changes the value, so the acts gate and the entry redaction match on the same key read in `build`; before `build` reads the key it is false.
