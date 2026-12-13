@@ -1,0 +1,226 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+const records = require('../scripts/clodex-records.js');
+const { createService } = require('../operator-assistant-service.js');
+const { createSupervisor } = require('../operator-assistant-supervisor.js');
+
+const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
+const KEY = 'sk-ant-api03-FAKE-literal-key-9f8e7d';
+const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'request_status', 'message_lead'].map((n) => `mcp__clodex__${n}`);
+const RECORD = (scope) => `id: ${scope}-20261201-aaaa\nscope: ${scope}\nnode: murmur\nwriter: ${scope}-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n`;
+const TICKET = { id: 't7', state: 'open', spec: 'Fix the board\n\nbody', events: [{ kind: 'add' }] };
+const STATUS_TEXT = 'Status update requested on ticket t7 "Fix the board": where does it stand, and what is it waiting on?';
+const LOCK_ID = { 111: 'utc:start-111', 222: 'utc:start-222' };
+
+function world({ enabled = true, acting = 'on', calls = [], replies } = {}) {
+  const root = mkTmpRoot('asvc-');
+  const home = path.join(root, 'h');
+  const accountDir = path.join(root, 'acct');
+  const recordsRoot = path.join(root, 'rec');
+  for (const s of ['clodex', 'loose']) {
+    fs.mkdirSync(path.join(recordsRoot, s, 'records'), { recursive: true });
+    fs.writeFileSync(path.join(recordsRoot, s, 'records', `${s}-20261201-aaaa.md`), RECORD(s));
+  }
+  fs.mkdirSync(accountDir, { recursive: true });
+  fs.writeFileSync(path.join(accountDir, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: KEY } }));
+  fs.mkdirSync(path.join(home, 'clodent-home'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled, acting }));
+  fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ tools: TOOLS, calls, ...(replies ? { replies } : {}) }));
+  const delivered = [];
+  const broadcasts = [];
+  const supervisors = [];
+  const deps = (over = {}) => ({
+    home, accountDir, bin: FAKE, recordsRoot, records,
+    ports: { local: { board: async () => [TICKET], seatTeam: () => null } },
+    deliverAsOperator: (seat, text, opts) => { delivered.push({ seat, text, ref: /^as-[0-9a-f]{16}$/.test(opts.ref) }); return { ok: true, status: 'delivered' }; },
+    resolveLead: async (team) => (team === 'clodex' ? 'clodex-lead' : null),
+    ticketOf: async ({ team, id }) => (team === 'clodex' && id === 't7' ? TICKET : null),
+    hasTeam: (t) => t === 'clodex',
+    broadcast: (e) => broadcasts.push(e),
+    createSupervisor: (o) => { const s = createSupervisor(o); supervisors.push(s); return s; },
+    supervisorOptions: { env: { PATH: process.env.PATH } },
+    lockOptions: { platform: 'darwin', ownPid: 111, probe: () => {}, identity: (pid) => LOCK_ID[pid] || null, cmdline: () => null },
+    ...over,
+  });
+  const fakeLog = () => {
+    try { return fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; }
+  };
+  const answers = () => broadcasts.filter((e) => e.kind === 'answer' || e.kind === 'error');
+  return { root, home, deps, delivered, broadcasts, supervisors, fakeLog, answers };
+}
+
+const toolRows = (entry) => entry.tools.map((t) => ({ tool: t.tool, args: t.args, ok: t.ok, bytes: t.bytes }));
+
+test('disabled: no lock file, no supervisor, no socket; every method but state and enable refuses disabled', async () => {
+  const w = world({ enabled: false });
+  const svc = createService(w.deps());
+  const refused = { ok: false, code: 'disabled', detail: 'the assistant is off; enable it first' };
+  assert.deepStrictEqual(await svc.send({ text: '@clodex hi' }), refused);
+  assert.deepStrictEqual(svc.log({}), refused);
+  assert.deepStrictEqual(svc.activity({}), refused);
+  assert.deepStrictEqual(await svc.abort(), refused);
+  assert.deepStrictEqual(svc.compare({ by: 'role' }), refused);
+  assert.deepStrictEqual(await svc.clearUnknown('op', { by: 'me' }), refused);
+  assert.deepStrictEqual(svc.disable(), refused);
+  assert.deepStrictEqual(await svc.setConfig({ acting: 'on' }), refused);
+  assert.deepStrictEqual(svc.digest(), { ok: false, code: 'not-built' });
+  const st = svc.state();
+  assert.strictEqual(st.enabled, false);
+  assert.strictEqual(st.proc, 'down');
+  assert.deepStrictEqual(fs.readdirSync(w.home).sort(), ['clodent-home', 'config.json']);
+  assert.strictEqual(w.supervisors.length, 0);
+  assert.deepStrictEqual(w.fakeLog(), []);
+  svc.dispose();
+});
+
+test('a second service on the same home is read-only and names the holder', async () => {
+  const w = world();
+  const first = createService(w.deps());
+  const second = createService(w.deps({ lockOptions: { platform: 'darwin', ownPid: 222, probe: () => {}, identity: (pid) => LOCK_ID[pid] || null, cmdline: () => null } }));
+  try {
+    assert.strictEqual(fs.readFileSync(path.join(w.home, 'service.lock'), 'utf8'), '111\nutc:start-111');
+    const st = second.state();
+    assert.strictEqual(st.readOnly, true);
+    assert.deepStrictEqual(st.holder, { pid: 111 });
+    assert.deepStrictEqual(await second.send({ text: '@clodex hi' }), { ok: false, code: 'read-only', detail: `another assistant service holds ${path.join(w.home, 'service.lock')} (pid 111)` });
+    assert.strictEqual(first.state().readOnly, false);
+    assert.strictEqual(w.supervisors.length, 1);
+  } finally {
+    second.dispose();
+    first.dispose();
+  }
+  assert.strictEqual(fs.existsSync(path.join(w.home, 'service.lock')), false);
+});
+
+test('a full send with one board call: the call is answered, and the key is in no return value and no broadcast', async () => {
+  const w = world({ calls: [[{ tool: 'board', args: {} }]] });
+  const svc = createService(w.deps());
+  const returned = [];
+  try {
+    returned.push(svc.state());
+    const r = await svc.send({ text: '@clodex what is open?' });
+    returned.push(r, svc.state(), svc.log({}), svc.activity({}));
+    assert.strictEqual(r.ok, true, JSON.stringify(r));
+    assert.match(r.id, /^e-\d{8}-0001$/);
+    const answer = w.answers()[0];
+    assert.strictEqual(answer.kind, 'answer', 'ENTER: the turn was answered');
+    assert.deepStrictEqual(toolRows(answer), [{ tool: 'board', args: {}, ok: true, bytes: 45 }]);
+    const call = w.fakeLog().find((l) => l.call);
+    assert.deepStrictEqual(call.reply, { ok: true, status: 'ok', reply: 'board clodex: 1 ticket\nt7 open Fix the board' });
+    assert.ok(w.broadcasts.length >= 2, 'ENTER: entries were broadcast');
+    for (const v of [...returned, ...w.broadcasts]) assert.ok(!JSON.stringify(v).includes(KEY), JSON.stringify(v));
+    for (const f of ['config.json', 'service.lock']) assert.ok(!fs.readFileSync(path.join(w.home, f), 'utf8').includes(KEY));
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('request_status: off refuses with zero calls, dry writes a would entry with zero calls, on sends the host text once', async () => {
+  const rs = { tool: 'request_status', args: { ticket: 't7' } };
+  const w = world({ acting: 'off', calls: [[rs], [rs], [rs]] });
+  const svc = createService(w.deps());
+  const replies = () => w.fakeLog().filter((l) => l.call).map((l) => l.reply);
+  try {
+    assert.strictEqual((await svc.send({ text: '@clodex chase t7' })).ok, true);
+    assert.deepStrictEqual(replies()[0], { ok: false, status: 'acting is off', error: 'acting is off' });
+    assert.deepStrictEqual(w.delivered, []);
+    assert.deepStrictEqual(await svc.setConfig({ acting: 'dry' }), { ok: true, problems: [] });
+    await svc.send({ text: 'chase t7' });
+    assert.deepStrictEqual(replies()[1], { ok: true, status: 'would', reply: 'dry run: would have sent to clodex-lead on team clodex; nothing was sent' });
+    assert.deepStrictEqual(w.delivered, []);
+    const would = svc.log({}).entries.filter((e) => e.kind === 'act' && e.state === 'would');
+    assert.deepStrictEqual(would.map((e) => [e.verb, e.to, e.payload, e.disposition]), [['request_status', { node: '', team: 'clodex', seat: 'clodex-lead' }, STATUS_TEXT, 'dry']]);
+    assert.deepStrictEqual(await svc.setConfig({ acting: 'on' }), { ok: true, problems: [] });
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(w.home, 'config.json'), 'utf8')).acting, 'on');
+    assert.deepStrictEqual(w.delivered, []);
+    await svc.send({ text: 'chase t7' });
+    assert.strictEqual(replies()[2].status, 'delivered');
+    assert.deepStrictEqual(w.delivered, [{ seat: 'clodex-lead', text: STATUS_TEXT, ref: true }]);
+    const acts = svc.activity({}).entries.filter((e) => e.kind === 'act').map((e) => [e.state, e.gate || null]);
+    assert.deepStrictEqual(acts, [['delivered', null], ['would', null], ['refused', 'acting is off']]);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('mandates: message_lead in a challenge is not in mandate; a scope with no team gets no tools; front reads all teams and cannot act', async () => {
+  const w = world({
+    calls: [[{ tool: 'message_lead', args: { team: 'clodex', text: 'merge it' } }], [{ tool: 'board', args: {} }], [{ tool: 'board', args: { team: 'clodex' } }, { tool: 'message_lead', args: { team: 'clodex', text: 'x' } }]],
+  });
+  const svc = createService(w.deps());
+  try {
+    await svc.send({ text: '/challenge @clodex ship it' });
+    await svc.send({ text: '@loose anything?' });
+    await svc.send({ text: '@front anything?' });
+    const replies = w.fakeLog().filter((l) => l.call).map((l) => [l.call.tool, l.reply.ok, l.reply.status]);
+    assert.deepStrictEqual(replies, [['message_lead', false, 'not in mandate'], ['board', false, 'not in mandate'], ['board', true, 'ok'], ['message_lead', false, 'not in mandate']]);
+    assert.deepStrictEqual(w.answers().map((a) => [a.thread, toolRows(a)]), [
+      ['clodex', [{ tool: 'message_lead', args: { team: 'clodex', text: 'merge it' }, ok: false, bytes: 0 }]],
+      ['loose', [{ tool: 'board', args: {}, ok: false, bytes: 0 }]],
+      ['front', [{ tool: 'board', args: { team: 'clodex' }, ok: true, bytes: 45 }, { tool: 'message_lead', args: { team: 'clodex', text: 'x' }, ok: false, bytes: 0 }]],
+    ]);
+    assert.deepStrictEqual(w.delivered, []);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('a send during a turn is busy', async () => {
+  const w = world();
+  const svc = createService(w.deps());
+  try {
+    const first = svc.send({ text: '@clodex one' });
+    assert.deepStrictEqual(await svc.send({ text: '@clodex two' }), { ok: false, code: 'busy', detail: 'a turn is running' });
+    assert.strictEqual((await first).ok, true);
+    assert.strictEqual((await svc.send({ text: 'three' })).ok, true);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('log and activity fold act outcomes: delivered, unknown after a restart, gate refusals with gate and reason', () => {
+  const w = world();
+  const lines = [
+    { id: 'e-20261214-0001', at: '2026-12-14T10:00:00.000Z', kind: 'operator', surface: 'app', text: 'chase' },
+    { at: '2026-12-14T10:00:01.000Z', kind: 'act', state: 'pending', op: 'op-a', verb: 'request_status', to: { node: '', team: 'clodex', seat: 'clodex-lead' }, ref: 'as-1' },
+    { at: '2026-12-14T10:00:01.500Z', kind: 'act', op: 'op-a', state: 'delivered' },
+    { at: '2026-12-14T10:00:02.000Z', kind: 'act', state: 'pending', op: 'op-b', verb: 'message_lead', to: { node: '', team: 'clodex', seat: 'clodex-lead' }, ref: 'as-2' },
+    { id: 'e-20261214-0002', at: '2026-12-14T10:00:03.000Z', kind: 'act', state: 'refused', gate: 'acting is off', reason: 'acting is off', verb: 'request_status', job: null, trigger: null },
+  ];
+  fs.mkdirSync(path.join(w.home, 'log'), { recursive: true });
+  fs.writeFileSync(path.join(w.home, 'log', '2026-12.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const svc = createService(w.deps());
+  try {
+    const log = svc.log({});
+    assert.deepStrictEqual(log.entries.map((e) => [e.kind, e.op || e.id, e.state || null, e.gate || null, e.reason || null]), [
+      ['operator', 'e-20261214-0001', null, null, null],
+      ['act', 'op-a', 'delivered', null, null],
+      ['act', 'op-b', 'unknown', null, null],
+      ['act', 'e-20261214-0002', 'refused', 'acting is off', 'acting is off'],
+    ]);
+    assert.strictEqual(log.more, false);
+    assert.deepStrictEqual(svc.activity({ team: 'clodex' }).entries.map((e) => [e.op, e.state]), [['op-b', 'unknown'], ['op-a', 'delivered']]);
+    assert.deepStrictEqual(svc.activity({ limit: 1 }).more, true);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('dispose removes the socket and the lock and stops the process', async () => {
+  const w = world();
+  const svc = createService(w.deps());
+  const sock = path.join(w.home, 'chan', 'desk', 'tools.sock');
+  await svc.send({ text: '@clodex hi' });
+  assert.strictEqual(fs.existsSync(sock), true, 'ENTER: the socket was up');
+  assert.strictEqual(fs.existsSync(path.join(w.home, 'service.lock')), true);
+  svc.dispose();
+  assert.strictEqual(fs.existsSync(sock), false);
+  assert.strictEqual(fs.existsSync(path.join(w.home, 'service.lock')), false);
+  assert.deepStrictEqual(await svc.send({ text: 'again' }), { ok: false, code: 'disposed', detail: 'the assistant service is disposed' });
+  assert.strictEqual(w.supervisors[0].status().desk.proc, 'down');
+});

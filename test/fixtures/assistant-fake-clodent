@@ -28,7 +28,21 @@ let total = 0;
 let turns = 0;
 let idle = setTimeout(() => process.exit(4), IDLE_EXIT_MS);
 const rl = readline.createInterface({ input: process.stdin });
-rl.on('line', (line) => {
+function callTool(call) {
+  return new Promise((resolve) => {
+    const sock = require('net').connect(process.env.CLODEX_INTENT_SOCK || '');
+    let buf = '';
+    sock.on('data', (d) => { buf += d; });
+    sock.on('error', (e) => resolve({ ok: false, error: e.code || e.message }));
+    sock.on('close', () => { try { resolve(JSON.parse(buf)); } catch { resolve({ ok: false, error: 'bad reply' }); } });
+    sock.write(`${JSON.stringify({ cred: process.env.CLODEX_INTENT_CRED, tool: call.tool, args: call.args })}\n`);
+  });
+}
+
+let chain = Promise.resolve();
+rl.on('line', (line) => { chain = chain.then(() => onLine(line)); });
+
+async function onLine(line) {
   clearTimeout(idle);
   idle = setTimeout(() => process.exit(4), IDLE_EXIT_MS);
   const msg = JSON.parse(line);
@@ -40,6 +54,7 @@ rl.on('line', (line) => {
   if (msg.type !== 'user') return;
   turns += 1;
   if (config.crashOnTurn === turns) process.exit(3);
+  for (const call of (config.calls && config.calls[turns - 1]) || []) record({ call, reply: await callTool(call) });
   const costs = config.costs || [0.019038];
   total = Math.round((total + costs[(turns - 1) % costs.length]) * 1e6) / 1e6;
   const replies = config.replies || ['The answer.\n\nclaims: 1 answered'];
@@ -49,5 +64,5 @@ rl.on('line', (line) => {
     type: 'result', subtype: 'success', is_error: false, num_turns: 1, result, total_cost_usd: total, stop_reason: 'end_turn',
     usage: { input_tokens: 1630, cache_read_input_tokens: 5210, cache_creation_input_tokens: 581, output_tokens: 402 },
   });
-});
+}
 rl.on('close', () => process.exit(0));

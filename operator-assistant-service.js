@@ -1,0 +1,376 @@
+'use strict';
+
+const nodeFs = require('fs');
+const nodePath = require('path');
+const nodeNet = require('net');
+const nodeCrypto = require('crypto');
+
+const { createSupervisor: realSupervisor } = require('./operator-assistant-supervisor');
+const { createChannel: realChannel } = require('./operator-assistant-channel');
+const { createTools, CATALOG } = require('./operator-assistant-tools');
+const { createActs, fileMode, modeFrom, ACT_VERBS, MODES } = require('./operator-assistant-acts');
+const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, paths } = require('./operator-assistant-chat');
+const { createOplog, appendDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
+const { createLedger, localDay } = require('./operator-assistant-ledger');
+const { readKey: realReadKey } = require('./operator-assistant-launch');
+const headlessLock = require('./headless-lock');
+
+const CONFIG_FILE = 'config.json';
+const LOCK_FILE = 'service.lock';
+const STOP_FILE = 'stop';
+const TOOL_PREFIX = 'mcp__clodex__';
+const LOG_MAX = 200;
+const ALL_TEAMS = '*';
+const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled']);
+const CONFIG_KEYS = Object.freeze(['enabled', 'acting']);
+const NOT_BUILT = Object.freeze({ ok: false, code: 'not-built' });
+
+function createService({
+  home, accountDir, bin, recordsRoot, records,
+  ports = { local: null }, deliverAsOperator, resolveLead, ticketOf, hasTeam = () => false,
+  broadcast = () => {}, log = null, now = () => new Date(),
+  fs = nodeFs, path = nodePath, net = nodeNet, crypto = nodeCrypto,
+  createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey,
+  catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app',
+}) {
+  const p = paths(home);
+  const configFile = path.join(home, CONFIG_FILE);
+  const lockFile = path.join(home, LOCK_FILE);
+  const stopFile = path.join(home, STOP_FILE);
+  const chanDir = path.join(home, 'chan', 'desk');
+  const oplog = createOplog({ dir: p.log });
+  const ledger = createLedger({ dir: p.cost });
+  const lockArgs = { fs, file: lockFile, ...lockOptions };
+
+  let config = readConfig();
+  let locked = false;
+  let holder = null;
+  let disposed = false;
+  let supervisor = null;
+  let built = null;
+  let building = null;
+  let turning = false;
+  let secret = null;
+  let firstId = null;
+  const mandates = new WeakMap();
+  const claimsByOp = new Map();
+
+  const redact = (v) => {
+    if (!secret) return v;
+    const s = JSON.stringify(v);
+    return s === undefined || !s.includes(secret) ? v : JSON.parse(s.split(secret).join('[key]'));
+  };
+  const refuse = (code, detail) => ({ ok: false, code, detail });
+  const push = (entry) => {
+    try { broadcast(redact(entry)); } catch (e) { if (log) log.warn('assistant-service', `broadcast failed: ${(e && e.message) || e}`); }
+  };
+
+  function readConfig() {
+    let o = {};
+    try { o = JSON.parse(fs.readFileSync(configFile, 'utf8')) || {}; } catch { o = {}; }
+    return { v: 1, enabled: false, ...(o && typeof o === 'object' ? o : {}), ...force };
+  }
+
+  function writeConfig(next) {
+    fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+    const { ...kept } = next;
+    for (const k of Object.keys(force)) delete kept[k];
+    let onDisk = {};
+    try { onDisk = JSON.parse(fs.readFileSync(configFile, 'utf8')) || {}; } catch { onDisk = {}; }
+    const tmp = `${configFile}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify({ ...onDisk, ...kept })}\n`, { mode: 0o600 });
+    fs.renameSync(tmp, configFile);
+    config = { ...config, ...next, ...force };
+  }
+
+  function guard({ write = false } = {}) {
+    if (disposed) return refuse('disposed', 'the assistant service is disposed');
+    if (!config.enabled) return refuse('disabled', 'the assistant is off; enable it first');
+    if (write && !locked) return refuse('read-only', `another assistant service holds ${lockFile}${holder ? ` (pid ${holder.pid})` : ''}`);
+    return null;
+  }
+
+  function start() {
+    if (locked || holder) return;
+    fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+    const verdict = headlessLock.acquireLock(lockArgs);
+    if (verdict.action !== 'take') {
+      holder = { pid: verdict.pid };
+      return;
+    }
+    locked = true;
+    supervisor = makeSupervisor();
+    try { supervisor.reapOrphan(); } catch (e) { if (log) log.warn('assistant-service', `reap failed: ${(e && e.message) || e}`); }
+  }
+
+  function teardown() {
+    const b = built;
+    built = null;
+    building = null;
+    if (b && b.channel) { try { b.channel.stop(); } catch { } }
+    if (supervisor) { try { supervisor.dispose(); } catch { } }
+    supervisor = null;
+    if (locked) headlessLock.releaseLock(lockArgs);
+    locked = false;
+    holder = null;
+  }
+
+  function channelEnv() {
+    const ch = built && built.channel;
+    if (!ch) return null;
+    return { env: ch.env, tools: catalog.map((r) => `${TOOL_PREFIX}${r.name}`) };
+  }
+
+  function makeSupervisor() {
+    return createSupervisor({
+      home, accountDir, bin, model: config.model || MODEL, effort: config.effort || EFFORT, coreFile: CORE_FILE,
+      procs: ['desk'], channelEnv, ...supervisorOptions,
+    });
+  }
+
+  function teamOf(scope) {
+    const row = config.scopes && config.scopes[scope];
+    if (row && row.node) return null;
+    const team = (row && row.team) || scope;
+    try { return hasTeam(team) ? team : null; } catch { return null; }
+  }
+
+  function mandateFor(job) {
+    if (job.seedOf === FRONT) return { node: '', team: ALL_TEAMS, verbs: [...READ_VERBS] };
+    const scope = String(job.seedOf || '').split('/')[0];
+    const team = teamOf(scope);
+    if (!team) return { node: '', team: scope || '-', verbs: [] };
+    return { node: '', team, verbs: job.kind === 'operator' ? [...READ_VERBS, ...ACT_VERBS] : [...READ_VERBS] };
+  }
+
+  function viewOf(job) {
+    if (!mandates.has(job)) {
+      const m = mandateFor(job);
+      mandates.set(job, Object.freeze({ node: m.node, team: m.team, verbs: Object.freeze(m.verbs) }));
+    }
+    return Object.create(job, { mandate: { value: mandates.get(job), enumerable: true } });
+  }
+
+  function durable(entry, at) {
+    const line = appendDurable(p.log, entry, at);
+    if (typeof line.op === 'string' && line.verb !== undefined) {
+      if (line.state === 'pending') claimsByOp.set(line.op, line);
+      push(line);
+    } else if (typeof line.op === 'string') {
+      const { at: _at, kind: _kind, op: _op, ...fields } = line;
+      const claim = claimsByOp.get(line.op);
+      push(claim ? { ...claim, ...fields } : line);
+    } else push(line);
+    return line;
+  }
+
+  function noted(entry, at) {
+    const line = oplog.append(entry, at);
+    push(line);
+    return line;
+  }
+
+  function makeActs() {
+    return createActs({
+      dir: p.log, deliverAsOperator, resolveLead, ticketOf,
+      mode: fileMode({ acting: () => config.acting, stopFile, fsImpl: fs }),
+      writeMode: (m) => writeConfig({ acting: m }),
+      now: () => now().getTime(), append: durable, note: noted, log,
+    });
+  }
+
+  async function build() {
+    if (built) return built;
+    if (!building) {
+      building = (async () => {
+        const k = readKey(accountDir);
+        if (k && k.key) secret = k.key;
+        const acts = makeActs();
+        const parts = { acts, channel: null, tools: null, conv: null };
+        parts.tools = createTools({ ports, jobOf: (proc) => { const j = parts.conv && parts.conv.jobOf(proc); return j ? viewOf(j) : null; }, acts, log, catalog });
+        parts.conv = createConversation({
+          home, recordsRoot, records, supervisor, secret, catalog, now, surface,
+          onEntry: (e) => { if (firstId === null) firstId = e.id; push(e); },
+        });
+        parts.channel = await createChannel({
+          net, fs, crypto, dir: chanDir, catalog, log,
+          handle: (req, ctl) => parts.tools.handle(parts.conv.proc('desk'), req, ctl),
+        });
+        return parts;
+      })();
+    }
+    const b = await building;
+    if (!locked || disposed) {
+      try { b.channel.stop(); } catch { }
+      throw Object.assign(new Error('the service stopped while it was starting'), { code: 'stopped' });
+    }
+    built = b;
+    return b;
+  }
+
+  function currentThread() {
+    if (built) return built.conv.current;
+    try { return JSON.parse(fs.readFileSync(p.state, 'utf8')).current || null; } catch { return null; }
+  }
+
+  function scopes() {
+    let names = [];
+    try { names = fs.readdirSync(recordsRoot).sort(); } catch { return []; }
+    const out = [];
+    for (const name of names) {
+      let n = 0;
+      try { n = fs.readdirSync(path.join(recordsRoot, name, 'records')).filter((f) => f.endsWith('.md')).length; } catch { continue; }
+      if (!n) continue;
+      const row = config.scopes && config.scopes[name];
+      out.push({ scope: name, count: n, node: (row && row.node) || '', team: teamOf(name) });
+    }
+    return out;
+  }
+
+  function state() {
+    const st = supervisor ? supervisor.status().desk : { proc: 'down', needs: null };
+    const at = now();
+    const d = ledger.day(localDay(at));
+    const all = ledger.total();
+    let stop = false;
+    try { stop = fs.existsSync(stopFile); } catch { }
+    return redact({
+      enabled: !!config.enabled,
+      readOnly: !!config.enabled && !locked && !disposed,
+      holder: holder ? { ...holder } : null,
+      proc: st.proc,
+      needs: st.needs || null,
+      current: currentThread(),
+      acting: modeFrom(config.acting, stop),
+      busy: turning,
+      scopes: config.enabled ? scopes() : [],
+      spend: { day: localDay(at), usd: d.usd, turns: d.turns, unsettled: d.unsettled, unsettledUsd: d.unsettledUsd, allUsd: all.usd },
+      next: null,
+      procs: { desk: st.proc, worker: null },
+      watch: null, away: null, held: 0, queue: 0,
+    });
+  }
+
+  const pageSize = (limit) => Math.max(1, Math.min(LOG_MAX, Number.isInteger(limit) ? limit : LOG_LIMIT));
+
+  function logView({ before = null, limit = LOG_LIMIT } = {}) {
+    const g = guard();
+    if (g) return g;
+    const n = pageSize(limit);
+    const got = oplog.log({ before, limit: n + 1, outcomes: true });
+    const more = got.length > n;
+    return redact({ entries: more ? got.slice(1) : got, more });
+  }
+
+  function teamOfEntry(e) {
+    return e.team || (e.to && e.to.team) || (e.mandate && e.mandate.team) || null;
+  }
+
+  function activity({ before = null, limit = LOG_LIMIT, team = null } = {}) {
+    const g = guard();
+    if (g) return g;
+    const keyOf = (e) => e.id || e.op || null;
+    const list = oplog.log({ limit: Infinity, outcomes: true })
+      .filter((e) => ACTIVITY_KINDS.includes(e.kind) && (!team || teamOfEntry(e) === team))
+      .reverse();
+    const n = pageSize(limit);
+    let from = 0;
+    if (before != null) {
+      const i = list.findIndex((e) => keyOf(e) === before);
+      from = i < 0 ? list.length : i + 1;
+    }
+    return redact({ entries: list.slice(from, from + n), more: list.length > from + n });
+  }
+
+  async function send({ text } = {}) {
+    const g = guard({ write: true });
+    if (g) return g;
+    if (typeof text !== 'string' || !text.trim()) return refuse('empty', 'nothing to send');
+    if (turning) return refuse('busy', 'a turn is running');
+    turning = true;
+    firstId = null;
+    try {
+      const b = await build();
+      await b.conv.handle(text);
+      return firstId ? { ok: true, id: firstId } : refuse('empty', 'nothing to send');
+    } catch (e) {
+      return redact(refuse(e && e.code === 'stopped' ? 'stopped' : 'error', String((e && e.message) || e)));
+    } finally {
+      turning = false;
+    }
+  }
+
+  async function abort() {
+    const g = guard({ write: true });
+    if (g) return g;
+    if (built) await built.conv.abort();
+    return { ok: true };
+  }
+
+  async function setConfig(patch) {
+    if (disposed) return refuse('disposed', 'the assistant service is disposed');
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return { ok: false, problems: ['patch must be an object'] };
+    const keys = Object.keys(patch);
+    const problems = [];
+    for (const k of keys) {
+      if (!CONFIG_KEYS.includes(k)) problems.push(`unknown key: ${k}`);
+      else if (Object.prototype.hasOwnProperty.call(force, k)) problems.push(`${k} is fixed in this mode`);
+    }
+    if ('enabled' in patch && typeof patch.enabled !== 'boolean') problems.push('enabled must be true or false');
+    if ('acting' in patch && !MODES.includes(patch.acting)) problems.push(`acting must be one of ${MODES.join(', ')}`);
+    if (problems.length) return { ok: false, problems };
+    if (!config.enabled && !(keys.length === 1 && patch.enabled === true)) return refuse('disabled', 'the assistant is off; enable it first');
+    if (config.enabled && holder) return refuse('read-only', `another assistant service holds ${lockFile} (pid ${holder.pid})`);
+    if ('acting' in patch) {
+      if (built) await built.acts.setMode(patch.acting);
+      else writeConfig({ acting: patch.acting });
+    }
+    if (patch.enabled === true) enable();
+    if (patch.enabled === false) disable();
+    return { ok: true, problems: [] };
+  }
+
+  function enable() {
+    if (disposed) return refuse('disposed', 'the assistant service is disposed');
+    if (!config.enabled) writeConfig({ enabled: true });
+    start();
+    return { ok: true, readOnly: !locked, holder: holder ? { ...holder } : null };
+  }
+
+  function disable() {
+    const g = guard({ write: true });
+    if (g) return g;
+    teardown();
+    writeConfig({ enabled: false });
+    return { ok: true };
+  }
+
+  function compare({ by, days = null } = {}) {
+    const g = guard();
+    if (g) return g;
+    try { return ledger.compare({ by, days, now: now().getTime() }); } catch (e) { return refuse('invalid', String((e && e.message) || e)); }
+  }
+
+  async function clearUnknown(op, { by } = {}) {
+    const g = guard({ write: true });
+    if (g) return g;
+    const acts = built ? built.acts : makeActs();
+    const r = await acts.clearUnknown(op, { by });
+    return r.ok ? { ok: true } : refuse('invalid', r.error);
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    teardown();
+  }
+
+  if (config.enabled) start();
+
+  return {
+    state, log: logView, send, abort, setConfig, activity, compare, clearUnknown, enable, disable, dispose,
+    digest: () => NOT_BUILT, resolveHeld: () => NOT_BUILT, setAway: () => NOT_BUILT, setCurrent: () => NOT_BUILT,
+  };
+}
+
+module.exports = { createService, CONFIG_FILE, LOCK_FILE, STOP_FILE, TOOL_PREFIX, ACTIVITY_KINDS, NOT_BUILT };
