@@ -13,3 +13,7 @@ A mandate whose `team` is `'*'` may name any team; any other value binds the job
 ## EXTEND_MS
 
 clodent gives up on an unanswered call after 500 s, and the socket's own timeout is 10 s, so the verbs that read the disk or the records index extend it before the binding runs.
+
+## boardClass
+
+A `done` ticket counts as closed only once accepted (`acceptedAt`, `closedOut` or `loopClosedOut`) and with no `loopStep`, `verifyHold`, `verifyPhase` or `mergeWaiting`: the same test `archivable` in tickets-store.js applies. Anything else that is done is "in verify".

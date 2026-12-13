@@ -155,7 +155,7 @@ test('the ports run through the real createTools handle with a team-a mandate', 
   const job = { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: READ_VERBS }, calls: [] };
   const tools = createTools({ ports: { local: ports }, jobOf: (p) => (p === proc ? job : null) });
   const call = (tool, args) => tools.handle(proc, { tool, args });
-  assert.deepStrictEqual(await call('board', {}), { ok: true, status: 'ok', reply: 'board a: 2 tickets\nt1 open @h1 Fix the board\nt0 done Old work' });
+  assert.deepStrictEqual(await call('board', {}), { ok: true, status: 'ok', reply: 'board a: 1 open, 1 in verify, 0 closed\nt1 open @h1 Fix the board\nt0 done Old work' });
   assert.deepStrictEqual(await call('seats', {}), { ok: true, status: 'ok', reply: 'seats of a: 2\nlead-a lead working last 1s - -\nh1 hand idle last 3m permission t1' });
   assert.deepStrictEqual(await call('seat_output', { seat: 'h1' }), { ok: true, status: 'ok', reply: 'output of h1: 2 rows\n#10 working on it\n#30 done: t1' });
   assert.deepStrictEqual(await call('inbox', { limit: 1 }), { ok: true, status: 'ok', reply: `inbox: 1 note\nn2 lead-a 2026-01-02T00:00:00.000Z: ${'y'.repeat(400)}` });
@@ -171,6 +171,6 @@ test('an existing team with no tickets or seats reads as empty, not as not found
   const proc = { generation: 1 };
   const job = { state: 'running', generation: 1, mandate: { node: '', team: 'b', verbs: READ_VERBS }, calls: [] };
   const tools = createTools({ ports: { local: ports }, jobOf: (p) => (p === proc ? job : null) });
-  assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), { ok: true, status: 'ok', reply: 'board b: 0 tickets' });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), { ok: true, status: 'ok', reply: 'board b: 0 open, 0 in verify, 0 closed' });
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'seats', args: {} }), { ok: true, status: 'ok', reply: 'seats of b: 0' });
 });

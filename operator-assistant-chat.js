@@ -378,7 +378,7 @@ function createConversation({
       : 'Projects with records: none yet. A project gets records once its team writes them; until then, answer from what the operator tells you.';
     const cur = current ? `Current topic: ${current}.` : 'No current topic.';
     const toolLine = tools
-      ? `Tools: available. consult { scope, question } asks one project, at most ${MAX_CONSULTS} times this turn; the read tools cover every team.`
+      ? `Tools: available. consult { scope, question } asks one project, at most ${MAX_CONSULTS} times this turn; hand_over { scope } gives his message to that project to do; the read tools cover every team.`
       : 'Tools: none in this mode. Answer from this context alone; when a project could answer, name it in plain words.';
     const lines = [FRONT_HEAD, projects, cur];
     const w = waiting ? waiting(at) : null;

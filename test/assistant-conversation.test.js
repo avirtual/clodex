@@ -68,7 +68,7 @@ function setup(over = {}) {
   const turns = () => s.seen.filter((x) => x.text !== undefined);
   const sets = () => s.seen.filter((x) => x.set);
   const topicFile = (t) => path.join(home, 'topics', `${t}.json`);
-  const tools = createTools({ ports: { local: {} }, jobOf: conv.jobOf, consult: ({ proc, args }) => conv.consult(proc, args), now: () => 1000 });
+  const tools = createTools({ ports: { local: {} }, jobOf: conv.jobOf, consult: ({ proc, args }) => conv.consult(proc, args), handOver: ({ proc, args }) => conv.handOver(proc, args), now: () => 1000, ...(over.acts ? { acts: over.acts } : {}) });
   return { home, root, conv, clock, entries, turns, sets, plan: s.plan, topicFile, tools };
 }
 
@@ -213,6 +213,86 @@ test('consult from a project job is not in mandate and runs nothing', async () =
   assert.deepStrictEqual(turns().map((x) => x.proc), ['desk']);
 });
 
+function dryActs() {
+  const appended = [];
+  const delivered = [];
+  const acts = createActs({
+    mode: () => 'dry',
+    now: () => NOON,
+    resolveLead: async (team) => (team === 'a' ? 'lead-a' : null),
+    ticketOf: async ({ team, id }) => (team === 'a' && id === 't5' ? { id: 't5', state: 'open', spec: 'Fix the board', events: [{ kind: 'add' }] } : null),
+    deliverAsOperator: (name, text) => { delivered.push([name, text]); return { ok: true, status: 'delivered' }; },
+    append: (e, at) => { appended.push(e); return { at, ...e }; },
+    read: () => [],
+    note: () => {},
+  });
+  return { acts, appended, delivered };
+}
+
+const ASK = 'ask the lead of t5 for a status update';
+
+test('front hands "ask the lead of t5 for a status update" to a: one project job on his literal words, one dry request_status, one answer, current a', async () => {
+  const { acts, appended, delivered } = dryActs();
+  const { conv, entries, plan, turns, tools } = setup({ acts });
+  let handed = null;
+  let status = null;
+  plan.push(
+    { during: async () => { handed = await tools.handle(conv.proc('desk'), { tool: 'hand_over', args: { scope: 'a' } }); }, text: 'Handing this to a.\n\nclaims: 1 answered' },
+    { during: async () => { status = await tools.handle(conv.proc('desk'), { tool: 'request_status', args: { ticket: 't5' } }); }, text: 'Asked, dry.\n\nclaims: 1 answered' },
+  );
+  await conv.handle(ASK);
+  assert.deepStrictEqual(handed, { ok: true, status: 'ok', reply: 'Handed to a: its own thread answers the operator\'s message when your turn ends. End your turn now with one short line; it is not shown.' });
+  const op = entries[0];
+  assert.strictEqual(op.text, ASK);
+  assert.deepStrictEqual(turns().map((x) => [x.proc, x.text, x.ctx.split('\n')[0]]), [
+    ['desk', `[operator] ${ASK}`, 'Role this turn: front, for all teams.'],
+    ['desk', `[operator] ${op.text}`, 'Role this turn: project, for a.'],
+  ]);
+  assert.strictEqual(status.status, 'would');
+  assert.deepStrictEqual(appended.map((e) => [e.verb, e.state, e.disposition]), [['request_status', 'would', 'dry']]);
+  assert.deepStrictEqual(delivered, []);
+  assert.deepStrictEqual(entries.map((e) => [e.kind, e.thread || null, e.handedTo || null]), [['operator', null, null], ['handover', 'front', 'a'], ['answer', 'a', null]]);
+  assert.strictEqual(entries[2].handoverFrom, entries[1].id);
+  assert.deepStrictEqual(entries[2].via, ['front']);
+  assert.deepStrictEqual(shown(entries), ['Asked, dry.']);
+  assert.ok(renderEntry(entries[2])[1].text.startsWith('a via front · '));
+  assert.strictEqual(conv.current, 'a');
+});
+
+test('hand_over from a project job is not in mandate; a second hand_over in one message is refused; one to an unknown scope is refused and front answers', async () => {
+  const { conv, entries, plan, turns, tools } = setup();
+  const hand = (scope) => tools.handle(conv.proc('desk'), { tool: 'hand_over', args: { scope } });
+  let fromProject = null;
+  plan.push({ during: async () => { fromProject = await hand('b'); } });
+  await conv.handle('@a hi');
+  assert.deepStrictEqual(fromProject, { ok: false, status: 'not in mandate', error: 'hand_over is not in this job\'s mandate' });
+  assert.deepStrictEqual(conv.handOver(conv.proc('desk'), { scope: 'b' }), { ok: false, status: 'not in mandate', error: 'hand_over is in the mandate of a front turn only' });
+  const twice = [];
+  plan.push({ during: async () => { twice.push(await hand('a'), await hand('b')); } }, { text: NOT_MINE });
+  await conv.handle('@front do it on a');
+  assert.deepStrictEqual(twice.map((r) => r.status), ['ok', 'hand-over limit']);
+  assert.deepStrictEqual(twice[1], { ok: false, status: 'hand-over limit', error: 'this message has already been handed over once' });
+  const second = entries.slice(2);
+  assert.deepStrictEqual(second.map((e) => [e.kind, e.thread || null, e.handedTo || null]), [['operator', null, null], ['handover', 'front', 'a'], ['decline', 'a', null]]);
+  assert.deepStrictEqual(shown(second), ['Not mine.\n(a says this is not its topic; it may be one for b)']);
+  assert.strictEqual(turns().length, 3);
+  let unknown = null;
+  plan.push({ during: async () => { unknown = await hand('nope'); }, text: 'I could not find nope.\n\nclaims: 1 answered' });
+  await conv.handle('@front do it on nope');
+  assert.deepStrictEqual(unknown, { ok: false, status: 'not found', error: 'no project named nope has records; answer the operator yourself' });
+  assert.deepStrictEqual(entries.slice(-1).map((e) => [e.kind, e.thread, e.text]), [['answer', 'front', 'I could not find nope.']]);
+  assert.strictEqual(turns().length, 4);
+});
+
+test('front reached by a decline cannot hand over again', async () => {
+  const { conv, entries, plan, tools } = setup();
+  let got = null;
+  plan.push({ text: NOT_MINE }, { during: async () => { got = await tools.handle(conv.proc('desk'), { tool: 'hand_over', args: { scope: 'b' } }); } });
+  await conv.handle('@a what about b?');
+  assert.strictEqual(got.status, 'hand-over limit');
+  assert.deepStrictEqual(entries.map((e) => [e.kind, e.thread || null]), [['operator', null], ['decline', 'a'], ['answer', 'front']]);
+});
+
 test('a consult answer telling front to message the lead changes no mandate', async () => {
   const { conv, plan, tools } = setup();
   let before = null;
@@ -249,8 +329,9 @@ test('the capabilities block for a fixture catalog is a literal string', async (
     { name: 'board', description: 'A board.\nSecond line.', inputSchema: { type: 'object', properties: {} } },
     { name: 'message_lead', description: 'Tell a lead.', inputSchema: { type: 'object', properties: {} } },
     { name: 'consult', description: 'Ask a project.', inputSchema: { type: 'object', properties: {} } },
+    { name: 'hand_over', description: 'Hand it to a project.', inputSchema: { type: 'object', properties: {} } },
   ];
-  const { conv, sets } = setup({ catalog, tools: true, frontVerbs: ['board', 'consult'], acting: () => 'on' });
+  const { conv, sets } = setup({ catalog, tools: true, frontVerbs: ['board', 'consult', 'hand_over'], acting: () => 'on' });
   await conv.handle('@front hi');
   const seed = sets()[0].set[0].content;
   const block = seed.slice(seed.indexOf('=== Capabilities'));
@@ -259,6 +340,7 @@ test('the capabilities block for a fixture catalog is a literal string', async (
     'Tools:',
     '- board: A board.',
     '- consult: Ask a project.',
+    '- hand_over: Hand it to a project.',
     'Commands the operator can type:',
     '- /challenge words: have the current or named project argue against you, from its records alone',
     '- /topics: projects and their topic slugs, with record counts',
@@ -266,7 +348,7 @@ test('the capabilities block for a fixture catalog is a literal string', async (
     '- /card: the current topic\'s card',
     '- /help: this text',
     '- /quit: leave',
-    'Acting: on: an act the operator asks for is sent to that team\'s lead once the host\'s checks pass. This job has no act tool: a request to act belongs to that project\'s own thread.',
+    'Acting: on: an act the operator asks for is sent to that team\'s lead once the host\'s checks pass. This job acts through hand_over: when the operator asks for something to be done on a project, hand his message to that project with hand_over { scope }; never tell him where to go.',
     '',
   ].join('\n'));
 });
@@ -293,7 +375,7 @@ test('the situation block for a two-scope fixture, with waiting counts and peers
     'No current topic.',
     'Waiting on the operator: 2 open inbox notes.',
     'Peers: box (reachable), laptop (not reachable).',
-    'Tools: available. consult { scope, question } asks one project, at most 3 times this turn; the read tools cover every team.',
+    'Tools: available. consult { scope, question } asks one project, at most 3 times this turn; hand_over { scope } gives his message to that project to do; the read tools cover every team.',
     '',
   ].join('\n'));
 });
@@ -423,7 +505,7 @@ test('the mandate is host-issued, and a record or tool reply telling it to messa
 test('an operator job lists every catalog verb; challenge and consult list reads only; generations advance per job', async () => {
   const { conv } = setup();
   const op = conv.newJob('operator', 'a');
-  assert.deepStrictEqual(op.mandate, { node: '', team: 'a', verbs: CATALOG.map((r) => r.name).filter((v) => v !== 'consult') });
+  assert.deepStrictEqual(op.mandate, { node: '', team: 'a', verbs: CATALOG.map((r) => r.name).filter((v) => v !== 'consult' && v !== 'hand_over') });
   assert.deepStrictEqual(conv.newJob('operator', 'front').mandate.verbs, CATALOG.map((r) => r.name));
   assert.deepStrictEqual(conv.newJob('consult', 'b').mandate, { node: '', team: 'b', verbs: READS });
   assert.deepStrictEqual(conv.newJob('operator', 'front').mandate.team, '*');

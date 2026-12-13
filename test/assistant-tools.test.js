@@ -38,13 +38,13 @@ function spyPorts(impl = {}) {
   return { ports: { local }, calls };
 }
 
-function rig({ job, impl, clock } = {}) {
+function rig({ job, impl, clock, teams } = {}) {
   const proc = { generation: 1 };
   const j = job === undefined ? { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: READ_VERBS }, calls: [] } : job;
   const { ports, calls } = spyPorts(impl);
   let t = 1000;
   const now = clock || (() => (t += 5));
-  const tools = createTools({ ports, jobOf: (p) => (p === proc ? j : null), now });
+  const tools = createTools({ ports, jobOf: (p) => (p === proc ? j : null), now, teams });
   return { tools, proc, job: j, calls };
 }
 
@@ -93,22 +93,22 @@ test('a socket path over 103 bytes throws SocketPathError and writes nothing', a
   assert.strictEqual(fs.existsSync(dir), false);
 });
 
-test('the shipped catalog is exactly the eight read verbs, the two act verbs and consult', () => {
-  assert.deepStrictEqual(CATALOG.map((r) => r.name), ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'request_status', 'message_lead', 'consult']);
+test('the shipped catalog is exactly the eight read verbs, the two act verbs, consult and hand_over', () => {
+  assert.deepStrictEqual(CATALOG.map((r) => r.name), ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'request_status', 'message_lead', 'consult', 'hand_over']);
   for (const r of CATALOG) assert.deepStrictEqual(Object.keys(r), ['name', 'description', 'inputSchema']);
 });
 
 test('board for a fixture store returns one open and one closed ticket as literal text', async () => {
   const { tools, proc, calls } = rig({ impl: { board: () => [
     { id: 't1', state: 'open', assignee: 'hand-1', spec: 'Fix the board\nmore lines' },
-    { id: 't2', state: 'done', spec: '\n  Old work\n', report: 'done' },
+    { id: 't2', state: 'done', acceptedAt: 5, spec: '\n  Old work\n', report: 'done' },
   ] } });
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), {
-    ok: true, status: 'ok', reply: 'board a: 2 tickets\nt1 open @hand-1 Fix the board\nt2 done Old work',
+    ok: true, status: 'ok', reply: 'board a: 1 open, 0 in verify, 1 closed\nt1 open @hand-1 Fix the board\nt2 done Old work',
   });
   assert.deepStrictEqual(calls, [['board', { team: 'a' }]]);
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: { state: 'open' } }), {
-    ok: true, status: 'ok', reply: 'board a: 1 ticket (open)\nt1 open @hand-1 Fix the board',
+    ok: true, status: 'ok', reply: 'board a: 1 open, 0 in verify, 0 closed (open)\nt1 open @hand-1 Fix the board',
   });
 });
 
@@ -142,8 +142,47 @@ test('an all-teams mandate may name any team', async () => {
   const job = { state: 'running', generation: 1, mandate: { node: '', team: '*', verbs: READ_VERBS }, calls: [] };
   const { tools, proc, calls } = rig({ job });
   assert.strictEqual((await tools.handle(proc, { tool: 'board', args: { team: 'b' } })).status, 'ok');
-  assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), { ok: false, status: 'invalid', error: 'missing key: team' });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), { ok: true, status: 'ok', reply: 'board: no team is visible to this job' });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'ticket', args: { id: 't1' } }), { ok: false, status: 'invalid', error: 'missing key: team' });
   assert.deepStrictEqual(calls, [['board', { team: 'b' }]]);
+});
+
+const closedRow = (n) => ({ id: `t${n}`, state: 'done', acceptedAt: 1000 + n, spec: `Closed work number ${n} with a longer title to fill the board budget` });
+
+test('a board of 2 open and 400 closed lists both open rows first, the newest closed next, and the literal omitted-count line', async () => {
+  const rows = [];
+  for (let n = 1; n <= 400; n++) rows.push(closedRow(n));
+  rows.splice(17, 0, { id: 't401', state: 'open', spec: 'First open' });
+  rows.push({ id: 't402', state: 'open', assignee: 'h2', spec: 'Second open' }, { id: 't403', state: 'done', loopStep: 'review', spec: 'Under review' });
+  const { tools, proc } = rig({ impl: { board: () => rows } });
+  const got = await tools.handle(proc, { tool: 'board', args: {} });
+  const lines = got.reply.split('\n');
+  assert.deepStrictEqual(lines.slice(0, 6), [
+    'board a: 2 open, 1 in verify, 400 closed',
+    't401 open First open',
+    't402 open @h2 Second open',
+    't403 done Under review',
+    't400 done Closed work number 400 with a longer title to fill the board budget',
+    't399 done Closed work number 399 with a longer title to fill the board budget',
+  ]);
+  const shownClosed = lines.filter((l) => / done Closed work/.test(l)).length;
+  assert.strictEqual(lines[lines.length - 1], `[${400 - shownClosed} older closed tickets left out: ask ticket with an id for one]`);
+  assert.ok(shownClosed > 100 && shownClosed < 400, String(shownClosed));
+  assert.ok(Buffer.byteLength(got.reply) <= 12 * 1024);
+  assert.ok(!got.reply.includes('[cut at 12 KB'));
+});
+
+test('board with no team under an all-teams mandate returns one count line per visible team', async () => {
+  const job = { state: 'running', generation: 1, mandate: { node: '', team: '*', verbs: READ_VERBS }, calls: [] };
+  const boards = {
+    a: [{ id: 't1', state: 'open', spec: 'x' }, { id: 't2', state: 'open', spec: 'y' }, { id: 't3', state: 'done', spec: 'z' }, ...[4, 5, 6].map(closedRow)],
+    b: [{ id: 't9', state: 'cancelled', spec: 'gone' }],
+  };
+  const { tools, proc, calls } = rig({ job, teams: () => ['b', 'a', 'a'], impl: { board: ({ team }) => boards[team] } });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), {
+    ok: true, status: 'ok', reply: 'board a: 2 open, 1 in verify, 3 closed\nboard b: 0 open, 0 in verify, 1 closed',
+  });
+  assert.deepStrictEqual(calls, [['board', { team: 'a' }], ['board', { team: 'b' }]]);
 });
 
 test('each mandate refusal is a literal status and runs no binding', async () => {
