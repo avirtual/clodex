@@ -8,6 +8,8 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
 const { createConversation, renderEntry, CHALLENGE } = require('../operator-assistant-chat.js');
 const { createTools, CATALOG } = require('../operator-assistant-tools.js');
+const { createOplog, appendDurable } = require('../operator-assistant-oplog.js');
+const { createActs } = require('../operator-assistant-acts.js');
 
 const NOON = Date.parse('2026-12-14T12:00:00.000Z');
 const ANSWER = 'The answer.\n\nclaims: 1 answered';
@@ -304,4 +306,20 @@ test('entries get ids; a patch is applied on read and log({ before, limit }) pag
   assert.strictEqual(all[1].note, 'seen');
   assert.strictEqual(all[1].at, entries[1].at);
   assert.deepStrictEqual(conv.log({ before: 'e-20261214-0004', limit: 2 }).map((e) => e.id), ['e-20261214-0002', 'e-20261214-0003']);
+});
+
+test('an answer, a pending act claim, its delivered patch by op and an id patch on the answer read back as two entries, and the acts loader still sees the claim delivered', () => {
+  const dir = mkTmpRoot('assistant-conv-log-');
+  const oplog = createOplog({ dir });
+  const answer = oplog.append({ kind: 'answer', thread: 'a', text: 'The answer.' }, NOON);
+  const claim = { kind: 'act', state: 'pending', op: 'op-1', verb: 'message_lead', job: 'j1', to: { node: '', team: 'a', seat: 'lead-a' }, payload: 'hi', disposition: 'on', ref: 'as-r1' };
+  appendDurable(dir, claim, NOON + 1000);
+  appendDurable(dir, { kind: 'act', op: 'op-1', state: 'delivered' }, NOON + 2000);
+  oplog.patch(answer.id, { note: 'seen' }, NOON + 3000);
+  assert.deepStrictEqual(oplog.log(), [
+    { id: 'e-20261214-0001', at: '2026-12-14T12:00:00.000Z', kind: 'answer', thread: 'a', text: 'The answer.', note: 'seen' },
+    { at: '2026-12-14T12:00:01.000Z', kind: 'act', state: 'pending', op: 'op-1', verb: 'message_lead', job: 'j1', to: { node: '', team: 'a', seat: 'lead-a' }, payload: 'hi', disposition: 'on', ref: 'as-r1' },
+  ]);
+  const acts = createActs({ dir, mode: () => 'on', resolveLead: async () => 'lead-a', ticketOf: async () => null, deliverAsOperator: () => ({ ok: true }) });
+  assert.deepStrictEqual(acts.claims().map((c) => [c.op, c.state]), [['op-1', 'delivered']]);
 });
