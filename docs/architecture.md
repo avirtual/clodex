@@ -231,7 +231,7 @@ bundle), whose packaged form is the Docker image under
 - **operator-assistant-*.js** — the terminal assistant's engine, driven by
   `scripts/assistant-chat.js` ([assistant-chat.md](assistant-chat.md)); its
   system prompt is `resources/operator-assistant/core.md`.
-  **operator-assistant-chat.js** `createChat` (the conversation loop, `CORE_FILE`);
+  **operator-assistant-chat.js** `createConversation` (the conversation loop, `CORE_FILE`);
   **operator-assistant-launch.js** argv parsing, key read, child env, clodent check;
   **operator-assistant-proc.js** `createProc` (the clodent child, `argvFor`);
   **operator-assistant-supervisor.js** `createSupervisor` (the desk and worker clodent processes, `proc.json` orphan reap);
@@ -249,7 +249,8 @@ bundle), whose packaged form is the Docker image under
   **operator-assistant-ports.js** `createLocalPorts` (the `ports.local` read sources those verbs call);
   **operator-assistant-acts.js** `createActs` (the act gate for `request_status` and
   `message_lead`: the on/dry/off switch, the fsync'd operation claim in the oplog,
-  one `deliverAsOperator` call per claimed operation).
+  one `deliverAsOperator` call per claimed operation);
+  **operator-assistant-service.js** `createService` (the one object behind the assistant: config, single-holder lock, mandates, and the lazy build of supervisor, channel, tools, acts and conversation).
 - **idle-pause.js** — the idle question: `idleCandidates` (live sessions idle
   past the threshold, each pausable or exempt with one reason), `shouldAsk`
   (5 or more pausable, "Not now" memory) and `createIdlePauseAsker` (the automatic mode,

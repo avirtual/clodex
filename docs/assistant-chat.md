@@ -61,8 +61,21 @@ Under `--home`:
 
 The key is read at launch, passed to clodent in its environment, and written nowhere.
 
+## With tools
+
+    node scripts/assistant-chat.js --tools <team> [options above]
+
+Runs the same conversation through the assistant service, with the read tools and the two acts offered to clodent. `<team>` is a team with a manifest under `~/.clodex/teams/<team>/`; a scope of the same name gets that team's tools.
+
+- The reads come from disk: `board` and `ticket` from the team's ticket store, `team` from its manifest, `records` from `--records`. `seats`, `seat_output`, `seat_files` and `inbox` answer "nothing found".
+- Acting is forced to `dry`: `request_status` and `message_lead` write a `would` entry to the log and send nothing.
+- After each answer one dim line per tool call: `tool <name> · <bytes> B · ok|refused`; each act entry prints as `act <verb> <state>`.
+- It takes the service lock `service.lock` under `--home`; while another assistant holds it, it refuses to start and names the holder's pid.
+
+clodent finds the tools through its environment: `CLODEX_INTENT_SOCK` is the socket `chan/desk/tools.sock` under `--home`, `CLODEX_INTENT_CRED` the credential each call carries, and the tool catalog is `mcp-tools.json` beside the socket. clodent must report the catalog's tools as `mcp__clodex__<name>` in its init line, or the process is refused at start.
+
 ## Not yet
 
-- Answers only: it proposes and sends nothing to a lead.
+- Without `--tools`, answers only: it proposes and sends nothing to a lead. With `--tools`, acts stay dry.
 - No pane in the app and no stop file; a question about two topics gets two answers, never a joined one.
 - The record store is read as it is; nothing here writes records.

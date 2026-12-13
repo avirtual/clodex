@@ -73,9 +73,10 @@ function createOplog({ dir }) {
     return write(at, { patch: id, at, ...kept });
   }
 
-  function log({ before = null, limit = LOG_LIMIT } = {}) {
+  function log({ before = null, limit = LOG_LIMIT, outcomes = false } = {}) {
     const order = [];
     const byId = new Map();
+    const claims = new Map();
     for (const l of lines()) {
       if (!l || typeof l !== 'object') continue;
       if (typeof l.patch === 'string') {
@@ -87,10 +88,19 @@ function createOplog({ dir }) {
         const e = { ...l };
         byId.set(l.id, e);
         order.push(e);
-      } else if (l.id === undefined && DURABLE_KINDS.includes(l.kind) && !(typeof l.op === 'string' && l.verb === undefined)) {
-        order.push({ ...l });
+      } else if (l.id === undefined && DURABLE_KINDS.includes(l.kind)) {
+        const outcome = typeof l.op === 'string' && l.verb === undefined;
+        if (outcome && outcomes && claims.has(l.op)) {
+          const { at: _at, kind: _kind, op: _op, ...fields } = l;
+          Object.assign(claims.get(l.op), fields);
+        } else if (!outcome) {
+          const e = { ...l };
+          order.push(e);
+          if (outcomes && e.kind === 'act' && typeof e.op === 'string' && e.state === 'pending') claims.set(e.op, e);
+        }
       }
     }
+    for (const c of claims.values()) if (c.state === 'pending') c.state = 'unknown';
     let end = order.length;
     if (before !== null) {
       const i = order.findIndex((e) => e.id === before);
