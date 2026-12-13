@@ -147,6 +147,15 @@ with the spec's `tasks/…` pointer by `team-cost.js` `resolveTaskDir`). One
 project can be worked by several teams, and a board that moved with the team
 would split its own history.
 
+Every write of the board through the app's ticket store is also a change
+event: `ticket-events.js` compares each saved board with the last one it saw
+for that project and reports every newly appended ticket event — `kind`, `by`,
+`at`, its scalars, and the ticket's `state`, `assignee`, `title` and team — to
+whatever subscribed in the engine, so nothing has to poll `tickets.json`. A
+write that bypasses the store (the tickets-viewer plugin's own edits, the
+`tickets-migrate.js` pass on its separate store instance) is not reported
+when it happens; an event it appended surfaces with the next store write.
+
 One rule covers all four kinds: a name written without a colon — a role's
 `prompt`, its `template`, an `appendPromptFiles` stem, an `execCommands` name —
 resolves against this directory first and the shared library second. A name

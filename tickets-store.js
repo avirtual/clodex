@@ -106,6 +106,17 @@ function createTicketsStore({ fs = require('fs'), path = require('path'), clodex
     atomicWriteFileSync(file, JSON.stringify(tickets, null, 2));
     const key = statKey(file);
     if (key) boardCache.set(file, { key, tickets: null });
+    for (const fn of [...saveListeners]) {
+      try { fn(projectRoot, tickets); } catch (e) { warn(`tickets onSave listener failed: ${(e && e.message) || e}`); }
+    }
+  }
+
+  const saveListeners = new Set();
+
+  function onSave(fn) {
+    if (typeof fn !== 'function') throw new Error('onSave: listener must be a function');
+    saveListeners.add(fn);
+    return () => { saveListeners.delete(fn); };
   }
 
   function archivePath(projectRoot) {
@@ -282,7 +293,7 @@ function createTicketsStore({ fs = require('fs'), path = require('path'), clodex
     return { moved: picked.length, remaining: eligible.length - picked.length, ms: Date.now() - started };
   }
 
-  return { load, read, save, ticketsPath, archivePath, metaPath, readArchive, archivedOffBoard, archiveMaxId, appendArchive, appendRestore, restore, withArchive, readMeta, writeMeta, archiveOldTickets };
+  return { load, read, save, onSave, ticketsPath, archivePath, metaPath, readArchive, archivedOffBoard, archiveMaxId, appendArchive, appendRestore, restore, withArchive, readMeta, writeMeta, archiveOldTickets };
 }
 
 const ARCHIVE_MIN_AGE_MS = 7 * 24 * 60 * 60 * 1000;
