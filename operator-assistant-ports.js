@@ -8,6 +8,7 @@ const GIT_TIMEOUT_MS = 5000;
 const STATUS_ARGS = Object.freeze(['status', '--porcelain']);
 const STAT_ARGS = Object.freeze(['diff', '--stat']);
 const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
+const NO_SOURCE = Symbol('no source');
 
 function headBytes(text, cap) {
   const buf = Buffer.from(String(text), 'utf8');
@@ -96,6 +97,7 @@ function createLocalPorts({
   }
 
   async function seats({ team } = {}) {
+    if (typeof sessions !== 'function') return NO_SOURCE;
     if (!manifestOf(team)) return null;
     const nowMs = now();
     return liveRows().filter((r) => teamOfRow(r) === team).map((r) => ({
@@ -185,6 +187,7 @@ function createLocalPorts({
 
   async function inbox({ team, unread = false, limit = 20 } = {}) {
     let all;
+    if (!notifications || typeof notifications.list !== 'function') return NO_SOURCE;
     try { all = notifications.list(); } catch { return []; }
     let list = (Array.isArray(all) ? all : []).filter((n) => n && typeof n.id === 'string');
     if (unread) list = list.filter((n) => n.readAt == null);
@@ -228,4 +231,4 @@ function createLocalPorts({
   return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, seatTeam };
 }
 
-module.exports = { createLocalPorts, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, OUTPUT_CAP, NOTE_CAP };
+module.exports = { createLocalPorts, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, OUTPUT_CAP, NOTE_CAP };

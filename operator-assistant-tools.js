@@ -2,7 +2,8 @@
 
 const CATALOG = require('./resources/operator-assistant/tools.json');
 const { ticketTitle, ticketInFlight } = require('./tickets-store');
-const { ACT_VERBS } = require('./operator-assistant-acts');
+const { ACT_VERBS, OFF_REASON } = require('./operator-assistant-acts');
+const { NO_SOURCE } = require('./operator-assistant-ports');
 
 const TEXT_CAP = 12 * 1024;
 const FIELD_CAP = 6 * 1024;
@@ -39,7 +40,7 @@ function validate(schema, args) {
   if (typeof args !== 'object' || Array.isArray(args)) return { error: 'args must be an object' };
   const props = schema.properties || {};
   for (const k of Object.keys(args)) {
-    if (!Object.prototype.hasOwnProperty.call(props, k)) return { error: `unknown key: ${k}` };
+    if (!Object.prototype.hasOwnProperty.call(props, k)) return { error: 'an argument this tool does not take' };
   }
   for (const k of schema.required || []) {
     if (args[k] === undefined) return { error: `missing key: ${k}` };
@@ -70,8 +71,43 @@ function scalars(obj, skip) {
   return out;
 }
 
-function boardLine(t) {
-  return [t.id, t.state || '?', t.assignee ? `@${t.assignee}` : '', ticketTitle(t.spec || '')].filter(Boolean).join(' ');
+const REFUSED = Object.freeze({
+  'no job': 'no job runs on this process.',
+  'job aborted': 'this job was aborted.',
+  'job ended': 'this job has ended.',
+  'stale generation': 'the call came from an older generation of this job.',
+  'no mandate': 'this job has no mandate.',
+  'unknown tool': 'no tool by that name exists.',
+  'not in mandate': 'the tool is not in this job\'s mandate.',
+  invalid: 'the arguments are not valid for this tool.',
+  'not this node': 'this job is bound to another node, which has no binding here.',
+  'not your team': 'the call reaches outside the team this job is bound to.',
+  unavailable: 'this source cannot be read from here.',
+  error: 'the source failed while it was being read.',
+  'not found': 'the source has nothing under the name or id asked for.',
+  secret: 'the message contains a credential, so nothing was sent.',
+});
+
+const ACT_REFUSED = Object.freeze({
+  'no lead': 'the team has no running lead.',
+  [OFF_REASON]: 'acting is off for this job.',
+  'log unavailable': 'the act log could not be written.',
+});
+const DELIVERY_REFUSED = 'the seat refused the delivery; do not retry.';
+const HAND_OVER_TAIL = ' Answer the operator yourself.';
+
+const actRefusal = (status) => Object.prototype.hasOwnProperty.call(ACT_REFUSED, status) || /^refused \(/.test(status);
+const isRefusal = (status) => typeof status === 'string' && (Object.prototype.hasOwnProperty.call(REFUSED, status) || actRefusal(status));
+
+function refusalText(tool, status, detail) {
+  const name = typeof tool === 'string' && tool ? tool.slice(0, 64) : 'tool';
+  if (actRefusal(status)) return `${name} refused (${status}): ${ACT_REFUSED[status] || DELIVERY_REFUSED} Nothing was sent.`;
+  const reason = status === 'invalid' && typeof detail === 'string' && detail ? `the arguments are not valid for this tool (${detail}).` : REFUSED[status];
+  return `${name} refused (${status}): ${reason} The data was NOT read.${name === 'hand_over' ? HAND_OVER_TAIL : ''}`;
+}
+
+function boardLine(t, verify = false) {
+  return [t.id, verify ? `${t.state || '?'}, in verify` : t.state || '?', t.assignee ? `@${t.assignee}` : '', ticketTitle(t.spec || '')].filter(Boolean).join(' ');
 }
 
 function noteLine(n) {
@@ -114,7 +150,7 @@ function boardHead(team, by, state) {
 
 function boardText(rows, args) {
   const by = boardSplit(rows, args.state);
-  const lines = [boardHead(args.team, by, args.state), ...by.open.map(boardLine), ...by.verify.map(boardLine)];
+  const lines = [boardHead(args.team, by, args.state), ...by.open.map((t) => boardLine(t)), ...by.verify.map((t) => boardLine(t, true))];
   let bytes = Buffer.byteLength(lines.join('\n'));
   let shown = 0;
   for (const t of by.closed) {
@@ -195,6 +231,12 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
   const refuse = (status, error) => ({ ok: false, status, error });
 
   async function handle(proc, request, ctl) {
+    const out = await decide(proc, request, ctl);
+    if (!out || out.ok !== false || !isRefusal(out.status)) return out;
+    return refuse(out.status, refusalText(request && request.tool, out.status, out.error));
+  }
+
+  async function decide(proc, request, ctl) {
     const job = jobOf(proc);
     if (!job) return refuse('no job', 'no job runs on this process');
     if (job.state === 'aborted') return refuse('job aborted', 'this job was aborted');
@@ -271,6 +313,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       if (tool === 'board' && args.team === undefined) text = await teamsSummary(local, args.state);
       else {
         const out = await PORT_CALL[tool](local, args);
+        if (out === NO_SOURCE) return refuseCall('unavailable', `${tool} has no source here`);
         text = out === null ? null : FORMAT[tool](out, args);
       }
     } catch (e) {

@@ -46,7 +46,7 @@ A `consult` job is the project role asked a question by front: answer from this 
 
 ## Tools
 
-Reads are free to use. An act is refused by the host when the role, the switch or the table forbids it, and a refusal is final for this turn. Never repeat an act whose result was `unconfirmed`.
+Reads are free to use. A refused or failed read is reported to the operator as "could not read <what>", never as an empty result. An act is refused by the host when the role, the switch or the table forbids it, and a refusal is final for this turn. Never repeat an act whose result was `unconfirmed`.
 
 ## Acting for the operator
 
