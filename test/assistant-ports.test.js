@@ -39,8 +39,8 @@ function rig(over = {}) {
     existsSync: (p) => !!files[p],
   };
   const recs = [
-    { record: { id: 'a-20260101-aaaa' }, file: 'a/records/a-20260101-aaaa.md', text: 'id: a-20260101-aaaa\nscope: a\n\nstatement: ship the board\n' },
-    { record: { id: 'a-20260102-bbbb' }, file: 'a/records/a-20260102-bbbb.md', text: 'id: a-20260102-bbbb\nscope: a\n\nstatement: drop the inbox\n' },
+    { record: { id: 'a-20260101-aaaa', recorded_at: '2026-01-01T10:00:00Z', kind: 'decision', topics: ['core'], clauses: [{ id: 'c1', type: 'statement', text: 'ship the board' }], names: [] }, file: 'a/records/a-20260101-aaaa.md', text: 'id: a-20260101-aaaa\nscope: a\n\nstatement: ship the board\n' },
+    { record: { id: 'a-20260102-bbbb', recorded_at: '2026-01-02T10:00:00Z', kind: 'decision', topics: ['core'], clauses: [{ id: 'c1', type: 'statement', text: 'drop the inbox' }], names: [] }, file: 'a/records/a-20260102-bbbb.md', text: 'id: a-20260102-bbbb\nscope: a\n\nstatement: drop the inbox\n' },
   ];
   const ports = createLocalPorts({
     ticketsStore: { read: (root) => boards[root], withArchive: (root, rows) => rows.concat(archived[root]) },
@@ -60,7 +60,7 @@ function rig(over = {}) {
     notifications,
     recordsLib: {
       loadScope: (root, scope) => { assert.strictEqual(root, '/mem'); assert.strictEqual(scope, 'a'); return { records: recs, rejected: [] }; },
-      buildIndex: (rs) => ({ n: rs.length }),
+      buildIndex: (rs) => ({ n: rs.length, rows: [] }),
       formatShow: (entry, loaded, index) => `show ${entry.record.id} of ${loaded.records.length} (${index.n})`,
     },
     recordsRoot: '/mem',
@@ -103,7 +103,7 @@ test('each method returns a literal for the fixture', async () => {
     { id: 'n3', from: 'x1', time: '2026-01-03T00:00:00.000Z', text: 'other team' },
     { id: 'n2', from: 'lead-a', time: '2026-01-02T00:00:00.000Z', text: 'y'.repeat(400) },
   ]);
-  assert.strictEqual(await ports.records({ scope: 'a', text: 'inbox' }), 'records a: 1 match\na-20260102-bbbb statement: drop the inbox');
+  assert.strictEqual(await ports.records({ scope: 'a', text: 'inbox' }), 'records a: 1 match, best first; metadata only, read one whole with ids\na-20260102-bbbb 2026-01-02 decision [core] closed');
   assert.strictEqual(await ports.records({ scope: 'a', id: 'a-20260101-aaaa' }), 'show a-20260101-aaaa of 2 (2)');
   assert.strictEqual(ports.seatTeam('h1'), 'a');
 });

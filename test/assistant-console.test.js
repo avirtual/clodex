@@ -455,3 +455,9 @@ test('an empty compare draws one line saying no spend is recorded', async () => 
   const body = findAll(doc.byId['assistant-console'], (n) => n.className === 'assistant-spend-body')[0];
   assert.strictEqual(body.textContent, 'No spend is recorded yet.');
 });
+
+test('an answer that cites a record it never read whole carries one dim line naming the ids', () => {
+  const row = rowOf({ id: 'e-7', at: '2026-12-13T10:52:00Z', kind: 'answer', thread: 'avh', text: 'Paid per lap.', usd: 0.01, ms: 1000, unread: ['avh-20261130-zz99'] }, { timeOf });
+  assert.deepStrictEqual(row.lines.slice(-1), [{ cls: 'unread', text: 'cited without reading: avh-20261130-zz99' }]);
+  assert.strictEqual(rowOf({ id: 'e-8', at: '2026-12-13T10:52:00Z', kind: 'answer', thread: 'avh', text: 'x', usd: 0.01, ms: 1000 }, { timeOf }).lines.length, 1);
+});

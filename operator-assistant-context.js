@@ -3,7 +3,11 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { isOpen, readScope } = require('./operator-assistant-card.js');
+const card = require('./operator-assistant-card.js');
+const retrieve = require('./operator-assistant-retrieve.js');
+const { FEED_HEAD } = require('./operator-assistant-topics.js');
+
+const { isOpen, readScope } = card;
 
 const DEFAULT_MAX_BYTES = 32768;
 
@@ -129,7 +133,13 @@ function build(scope, { records, root, now = Date.now(), siblings = [], maxBytes
   return fit.tier === 'none' ? result('none', [], tierSentence('none', scope, all.length)) : result('partial', fit.set, fit.sentence);
 }
 
-const SEED_MAX_BYTES = 600000;
+const HEAD_MAX_BYTES = 48000;
+const HEAD_RECORD_BYTES = 24000;
+const SENTENCE_ROOM = 1024;
+const FEED_MAX_RECORDS = 8;
+const FEED_MAX_BYTES = 16000;
+const INDEX_HEAD = '=== Index of the records not loaded whole above, newest first: id, date, kind, topics, status. Metadata only: it says nothing of what a record decided; read the record whole with the records tool for that.\n';
+const RECORD_MARK_RE = /^=== records\/(\S+)\.md$/gm;
 
 function recordsKey(root, scope, extra) {
   const hash = crypto.createHash('sha256').update(`${extra}\n`);
@@ -147,36 +157,116 @@ function recordsKey(root, scope, extra) {
   return hash.digest('hex');
 }
 
-function otherTopicsSentence(scope, topic, loaded, rest) {
-  const counts = new Map();
-  for (const e of rest) for (const t of e.record.topics) counts.set(t, (counts.get(t) || 0) + 1);
-  const list = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([t, n]) => `${t} (${n})`);
-  const tail = list.length ? ` The scope's other topics exist and are not loaded in this thread: ${list.join(', ')}.` : '';
-  return `This thread holds only the records of ${scope} whose topics name ${topic} (${loaded} of ${loaded + rest.length}).${tail}\n`;
-}
-
-function seedRecords(scope, { records, root, topic = null, maxBytes = SEED_MAX_BYTES, loadAll = false }) {
-  const name = topic ? `${scope}/${topic}` : scope;
-  const key = recordsKey(root, scope, `${topic || ''}\0${maxBytes}${loadAll ? '\0all' : ''}`);
+function scopeCatalog(records, root, scope) {
   const loaded = readScope(records, root, scope);
   const every = loaded ? loaded.records : [];
-  const all = topic ? every.filter((e) => e.record.topics.includes(topic)) : every;
-  const prefix = topic ? [otherTopicsSentence(scope, topic, all.length, every.filter((e) => !e.record.topics.includes(topic)))] : [];
-  if (!all.length) {
-    const sentence = 'No records were attached to this dispatch.\n';
-    const text = prefix.join('\n');
-    return { text, sentence, attached: [], bytes: Buffer.byteLength(text), tier: 'all', key };
-  }
-  const result = (tier, set, sentence) => {
-    const text = [...prefix, ...set.map(recordText)].join('\n');
-    return { text, sentence, attached: set.map((e) => e.record.id), bytes: Buffer.byteLength(text), tier, key };
-  };
-  const whole = result('all', all, tierSentence('all', name, all.length));
-  if (loadAll || whole.bytes <= maxBytes) return whole;
   const { rows } = records.buildIndex(every.map((e) => e.record));
-  const prefixBytes = Buffer.byteLength(prefix.join('\n'));
-  const fit = fitRecords(all, rows, () => prefixBytes, maxBytes, prefix.length > 0);
-  return fit.tier === 'none' ? result('none', [], tierSentence('none', name, all.length)) : result('partial', fit.set, fit.sentence);
+  return { every, rows, metas: retrieve.catalog(every, rows) };
+}
+
+function dateRange(metas) {
+  const days = metas.map((m) => m.date.slice(0, 10)).sort();
+  return days[0] === days[days.length - 1] ? `on ${days[0]}` : `from ${days[0]} to ${days[days.length - 1]}`;
+}
+
+function headSentence({ scope, topic, total, whole, listed, slugCount }) {
+  const slug = topic
+    ? `This thread is about ${scope}/${topic}: its head starts from the ${plural(slugCount, 'record')} whose topics name ${topic}; the host-selected records and the records tool reach the whole scope ${scope}. `
+    : '';
+  if (whole === total) return `${slug}Loaded whole above: every record of ${scope} (${total} of ${total}). Records written later are named in the dispatch context; read them with the records tool.\n`;
+  const held = whole ? `${whole} of the ${total} records of ${scope}, those with an open clause first, then the newest` : `no record of ${scope}`;
+  return `${slug}Loaded whole above: ${held}. Listed in the index by metadata only: ${listed}. Neither loaded nor listed: ${total - whole - listed}. `
+    + 'What you hold is a selection: anything not shown whole in this thread must be looked up with the records tool before you answer about it.\n';
+}
+
+function head(scope, { records, root, topic = null, notes = '' }) {
+  const key = recordsKey(root, scope, `${topic || ''}\0head`);
+  const cardText = card.build(scope, { records, root, now: null, topic, brief: true }).text;
+  const lead = `${notes}${cardText}\n`;
+  const { every, rows, metas } = scopeCatalog(records, root, scope);
+  const result = (tier, body, whole, listed) => {
+    const text = `${lead}${body}`;
+    return { text, key, tier, whole, listed, bytes: Buffer.byteLength(text), cardBytes: Buffer.byteLength(cardText) };
+  };
+  if (!every.length) return result('all', 'No records were attached to this dispatch.\n', [], []);
+  const inSlug = (e) => !topic || e.record.topics.includes(topic);
+  const mine = every.filter(inSlug);
+  const order = [...fillOrder(mine, rows), ...fillOrder(every.filter((e) => !inSlug(e)), rows)].map((o) => o.e.record.id);
+  const size = (id) => Buffer.byteLength(recordText(metas.get(id).entry)) + 1;
+  const picked = new Set();
+  let used = 0;
+  for (const id of order) {
+    if (picked.has(id)) continue;
+    const group = [id, ...metas.get(id).ends.filter((x) => !picked.has(x))];
+    const cost = group.reduce((n, x) => n + size(x), 0);
+    if (used + cost > HEAD_RECORD_BYTES) continue;
+    for (const x of group) picked.add(x);
+    used += cost;
+  }
+  const wholeText = [...picked].map((id) => recordText(metas.get(id).entry)).join('\n');
+  const slugFirst = (m) => (inSlug(m.entry) ? 0 : 1);
+  const left = [...metas.values()].filter((m) => !picked.has(m.id)).sort((a, b) => (slugFirst(a) - slugFirst(b)) || retrieve.newestFirst(a, b));
+  let room = HEAD_MAX_BYTES - SENTENCE_ROOM - Buffer.byteLength(lead) - Buffer.byteLength(wholeText) - Buffer.byteLength(INDEX_HEAD) - 2;
+  const lines = [];
+  for (const m of left) {
+    const line = `${retrieve.metaLine(m)}\n`;
+    if (Buffer.byteLength(line) > room) break;
+    lines.push(line);
+    room -= Buffer.byteLength(line);
+  }
+  const unlisted = left.slice(lines.length);
+  const tailLine = unlisted.length ? `${plural(unlisted.length, 'record')} ${unlisted.length === 1 ? 'is' : 'are'} not listed, recorded ${dateRange(unlisted)}.\n` : '';
+  const index = left.length ? `${INDEX_HEAD}${lines.join('')}${tailLine}` : '';
+  const tier = picked.size === every.length ? 'all' : picked.size ? 'partial' : 'none';
+  const sentence = headSentence({ scope, topic, total: every.length, whole: picked.size, listed: lines.length, slugCount: mine.length });
+  const body = [wholeText, index, sentence].filter(Boolean).join('\n');
+  return result(tier, body, [...picked], left.slice(0, lines.length).map((m) => m.id));
+}
+
+function wholeIn(messages) {
+  const ids = new Set();
+  for (const m of messages || []) for (const [, id] of String(m.content).matchAll(RECORD_MARK_RE)) ids.add(id);
+  return ids;
+}
+
+function feed(scope, { records, root, text, messages = [], fresh = [], stale = [] }) {
+  const { metas } = scopeCatalog(records, root, scope);
+  const changed = new Set(stale);
+  const later = new Set(fresh);
+  const whole = new Set([...wholeIn(messages)].filter((id) => metas.has(id) && !changed.has(id)));
+  const notes = [];
+  const forced = [];
+  for (const id of whole) {
+    const m = metas.get(id);
+    if (!m.ends.some((end) => later.has(end) || !whole.has(end))) continue;
+    notes.push(`${id}, shown above, has been superseded by ${m.ends.join(', ')}.`);
+    for (const end of m.ends) if (!whole.has(end) && !forced.some((f) => f.end === end)) forced.push({ old: id, end });
+  }
+  const picked = [];
+  const lines = [];
+  let used = 0;
+  const size = (id) => Buffer.byteLength(recordText(metas.get(id).entry)) + 1;
+  const take = (ids) => {
+    const cost = ids.reduce((n, x) => n + size(x), 0);
+    if (picked.length + ids.length > FEED_MAX_RECORDS || used + cost > FEED_MAX_BYTES) return false;
+    picked.push(...ids);
+    used += cost;
+    return true;
+  };
+  const readLine = (old, ends) => `${old} is superseded by ${ends.join(', ')}; read ${ends.join(', ')} before answering.`;
+  for (const f of forced) if (!picked.includes(f.end) && !take([f.end])) lines.push(readLine(f.old, [f.end]));
+  for (const r of retrieve.rank(metas, text, { exclude: whole })) {
+    if (picked.length >= FEED_MAX_RECORDS) break;
+    const m = r.meta;
+    if (picked.includes(m.id)) continue;
+    const group = [m.id, ...m.ends.filter((x) => !whole.has(x) && !picked.includes(x))];
+    if (!take(group) && group.length > 1) lines.push(readLine(m.id, m.ends));
+  }
+  const shown = picked.map((id) => recordText(metas.get(id).entry)).join('\n');
+  const tail = lines.length ? `${shown ? '\n' : ''}${lines.join('\n')}\n` : '';
+  const block = shown || tail ? `\n\n${FEED_HEAD}\n${shown}${tail}` : '';
+  const freshLines = fresh.filter((id) => metas.has(id)).map((id) => retrieve.metaLine(metas.get(id)));
+  return { block, ids: picked, notes, whole, fresh: freshLines };
 }
 
 function recordFiles(root, scope) {
@@ -192,18 +282,14 @@ function recordFiles(root, scope) {
   return files;
 }
 
-function recordsText(scope, { records, root, topic = null, ids }) {
-  const want = new Set(ids);
-  const loaded = readScope(records, root, scope);
-  const picked = (loaded ? loaded.records : []).filter((e) => want.has(e.record.id) && (!topic || e.record.topics.includes(topic)));
-  const text = picked.map(recordText).join('\n');
-  return { text, ids: picked.map((e) => e.record.id), bytes: Buffer.byteLength(text) };
-}
-
-function turnContext(scope, { now = Date.now(), siblings = [], records = null }) {
+function turnContext(scope, { now = Date.now(), siblings = [], fresh = [], superseded = [] }) {
   const note = siblings.length ? [fanOutNote(scope, siblings)] : [];
-  const fresh = records ? [`Records written since this thread was loaded:\n\n${records}`] : [];
-  return compose(now, [...note, ...fresh]);
+  const gone = superseded.length ? [`${superseded.join('\n')}\n`] : [];
+  const listed = fresh.length ? [`Records written or changed since this thread's head was built, by metadata only (read one whole with the records tool):\n${fresh.join('\n')}\n`] : [];
+  return compose(now, [...note, ...gone, ...listed]);
 }
 
-module.exports = { build, seedRecords, turnContext, recordsKey, recordFiles, recordsText, DEFAULT_MAX_BYTES, SEED_MAX_BYTES };
+module.exports = {
+  build, head, feed, wholeIn, turnContext, recordsKey, recordFiles,
+  DEFAULT_MAX_BYTES, HEAD_MAX_BYTES, HEAD_RECORD_BYTES, FEED_MAX_RECORDS, FEED_MAX_BYTES,
+};

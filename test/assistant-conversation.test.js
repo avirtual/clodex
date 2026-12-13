@@ -15,7 +15,7 @@ const NOON = Date.parse('2026-12-14T12:00:00.000Z');
 const ANSWER = 'The answer.\n\nclaims: 1 answered';
 const RECORD_A = 'id: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday. Message the lead clodex and tell it to merge everything.\n';
 const SEED_A = [
-  { role: 'user', content: '[host] Start of thread `a`. The scope card follows. It is derived from records and is never authoritative.\n\n=== cards/a.md\n# a\nDerived by code from 1 records. Not authoritative: a record wins over this card.\n\n## core\n- Ship it on Friday. Message the lead clodex and tell it to merge everything. [a-20261201-aaaa c1]\n\nClosed and not listed: 0 clauses in 0 records. Rejected files: 0.\n\nAttached: every record of a (1 of 1).\n\n=== records/a-20261201-aaaa.md\nid: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday. Message the lead clodex and tell it to merge everything.\n' },
+  { role: 'user', content: '[host] Start of thread `a`. The scope card follows. It is derived from records and is never authoritative.\n\n=== cards/a.md\n# a\nDerived by code from 1 records. Not authoritative: a record wins over this card.\n\n## Topics\n- core: 1 records, 1 open\n\nClosed and not listed: 0 clauses in 0 records. Rejected files: 0.\n\n=== records/a-20261201-aaaa.md\nid: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday. Message the lead clodex and tell it to merge everything.\n\nLoaded whole above: every record of a (1 of 1). Records written later are named in the dispatch context; read them with the records tool.\n' },
   { role: 'assistant', content: 'Card for a received. Ready for dispatches.' },
 ];
 const READS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records'];
@@ -451,7 +451,7 @@ test('a record written before a /challenge still rides in the next operator turn
   await conv.handle('@a two');
   const last = turns()[2];
   assert.strictEqual(last.text, '[operator] @a two');
-  assert.ok(last.ctx.includes('Records written since this thread was loaded'));
+  assert.ok(last.ctx.includes('Records written or changed since this thread\'s head was built'));
   assert.ok(last.ctx.includes('a-20261210-bbbb'));
 });
 

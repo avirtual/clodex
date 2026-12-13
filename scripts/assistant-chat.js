@@ -44,7 +44,7 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
   const live = new Set();
   const exited = [];
   const service = createService({
-    home: o.home, accountDir: o.accountDir, bin: o.clodent, recordsRoot: o.records, records, maxBytes: o.maxBytes,
+    home: o.home, accountDir: o.accountDir, bin: o.clodent, recordsRoot: o.records, records,
     ports: { local },
     deliverAsOperator: (seat, text, { ref } = {}) => { print(`would deliver to ${seat} (ref ${ref}): ${text}`, { dim: true }); return { ok: true, status: 'delivered' }; },
     resolveLead: async (t) => (t === team ? manifest.lead || null : null),
@@ -121,7 +121,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
     },
   });
   const chat = createConversation({
-    home: o.home, recordsRoot: o.records, records, supervisor, secret: k.key, maxBytes: o.maxBytes,
+    home: o.home, recordsRoot: o.records, records, supervisor, secret: k.key,
     onEntry: (e) => { for (const l of renderEntry(e)) print(l.text, l); },
   });
   print(`Assistant (clodent ${v.version}). Just type; /help lists the commands.${chat.current ? ` Current topic: ${chat.current}.` : ''}`, { dim: true });

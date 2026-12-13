@@ -469,7 +469,7 @@ test('a changed record carrying the key is redacted from the context sent with t
   try {
     assert.strictEqual((await svc.send({ text: '@clodex hi' })).ok, true);
     fs.writeFileSync(path.join(w.root, 'rec', 'clodex', 'records', 'clodex-20261201-aaaa.md'), RECORD('clodex').replace('Ship it on Friday.', `Ship it with ${KEY}.`));
-    assert.strictEqual((await svc.send({ text: '@clodex again' })).ok, true);
+    assert.strictEqual((await svc.send({ text: '@clodex ship it again' })).ok, true);
     const turns = w.fakeLog().filter((l) => l.in && l.in.type === 'user');
     assert.strictEqual(turns.length, 2, 'ENTER: two turns were sent');
     const sent = JSON.stringify(turns[1]);

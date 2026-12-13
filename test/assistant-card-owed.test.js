@@ -66,18 +66,13 @@ Closed and not listed: 0 clauses in 0 records. Rejected files: 0.
 `);
 });
 
-test('the seed records take the tiers against their cap and name the other topics of a slug', () => {
-  const all = context.seedRecords('owed', { records, root });
-  assert.deepStrictEqual([all.tier, all.attached], ['all', ['owed-20261201-aaaa', 'owed-20261202-bbbb', 'owed-20261203-cccc', 'owed-20261204-dddd']]);
-  assert.strictEqual(all.sentence, 'Attached: every record of owed (4 of 4).\n');
-  const avhAll = context.seedRecords('avh', { records, root });
-  assert.strictEqual(avhAll.attached.length, 6);
-  const open = context.seedRecords('avh', { records, root, maxBytes: avhAll.bytes - 1 });
-  assert.deepStrictEqual([open.tier, open.attached], ['partial', ['avh-20261209-h4tn', 'avh-20261210-q9zx', 'avh-20261212-k3fq', 'avh-20261213-a1b2', 'avh-20261213-c3d4']]);
-  const none = context.seedRecords('owed', { records, root, maxBytes: 10 });
-  assert.deepStrictEqual([none.tier, none.attached, none.text], ['none', [], '']);
-  const slug = context.seedRecords('owed', { records, root, topic: 'ladder' });
-  assert.ok(slug.text.startsWith('This thread holds only the records of owed whose topics name ladder (3 of 4). The scope\'s other topics exist and are not loaded in this thread: runners (1).\n\n=== records/owed-20261201-aaaa.md\n'));
-  assert.strictEqual(slug.sentence, 'Attached: every record of owed/ladder (3 of 3).\n');
+test('a small scope\'s head holds every record whole, open first, and a slug head starts from its slug', () => {
+  const all = context.head('owed', { records, root });
+  assert.deepStrictEqual([all.tier, all.whole, all.listed], ['all', ['owed-20261204-dddd', 'owed-20261203-cccc', 'owed-20261202-bbbb', 'owed-20261201-aaaa'], []]);
+  assert.ok(all.text.endsWith('\nLoaded whole above: every record of owed (4 of 4). Records written later are named in the dispatch context; read them with the records tool.\n'));
+  const slug = context.head('owed', { records, root, topic: 'ladder' });
+  assert.deepStrictEqual(slug.whole, ['owed-20261203-cccc', 'owed-20261202-bbbb', 'owed-20261201-aaaa', 'owed-20261204-dddd']);
+  assert.ok(slug.text.startsWith('=== cards/owed/ladder.md\n# owed/ladder\n'));
+  assert.ok(slug.text.endsWith('\nThis thread is about owed/ladder: its head starts from the 3 records whose topics name ladder; the host-selected records and the records tool reach the whole scope owed. Loaded whole above: every record of owed (4 of 4). Records written later are named in the dispatch context; read them with the records tool.\n'));
   assert.notStrictEqual(slug.key, all.key);
 });
