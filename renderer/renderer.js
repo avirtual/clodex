@@ -98,6 +98,7 @@ const { initTooltips } = require('./tooltip');
 const { initReportPanel } = require('./popovers/report-panel');
 const { initHelpPanel } = require('./popovers/help-panel');
 const { createPopoverGroup } = require('./lib/popover-group');
+const { mountAssistantConsole } = require('./lib/assistant-console');
 const { initCostPopover } = require('./popovers/cost-popover');
 const { initBustPopover } = require('./popovers/bust-popover');
 const { initSessionInfoPopover } = require('./popovers/session-info-popover');
@@ -300,6 +301,7 @@ document.addEventListener('pointerdown', () => sidebarHold.unhold('menu'), true)
 document.addEventListener('keydown', () => sidebarHold.unhold('menu'), true);
 const terminalContainer = document.getElementById('terminal-container');
 const emptyState = document.getElementById('empty-state');
+const assistantConsole = mountAssistantConsole({ api: window.api, doc: document, onShow: () => updateSidebarActive() });
 const dialogOverlay = document.getElementById('dialog-overlay');
 const inputName = document.getElementById('input-name');
 const inputType = document.getElementById('input-type');
@@ -1424,7 +1426,7 @@ function removeSessionFromSidebar(name) {
 
 function updateSidebarActive() {
   for (const el of sessionList.querySelectorAll('.session-item')) {
-    el.classList.toggle('active', el.dataset.name === activeSession);
+    el.classList.toggle('active', el.dataset.name === activeSession && !(assistantConsole && assistantConsole.isUp()));
   }
 }
 
@@ -2858,6 +2860,7 @@ function remeasureReadonlyPeer(entry) {
 
 function switchSession(name) {
   if (!sessions.has(name)) return;
+  if (assistantConsole) assistantConsole.hide();
 
   if (isSearchOpen()) closeSearch();
   // No subagent teardown here on purpose: the Activity feed survives a session
@@ -6159,7 +6162,7 @@ document.addEventListener('keydown', (e) => {
   }
 
   if (e.key === 'f' && !e.shiftKey) {
-    if (activeSession) {
+    if (activeSession && !(assistantConsole && assistantConsole.isUp())) {
       e.preventDefault();
       e.stopPropagation();
       openSearch();
