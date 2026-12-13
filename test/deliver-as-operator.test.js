@@ -126,12 +126,12 @@ test('_setAttention: the attention tap receives a stream seat\'s permission requ
   }
 });
 
-test('deliverAsOperator is reachable from no module but session-manager.js', () => {
+test('deliverAsOperator is reachable from no module but session-manager.js and the Assistant act gate', () => {
   const files = execFileSync('git', ['ls-files', '*.js'], { cwd: ROOT, encoding: 'utf-8' })
     .split('\n').filter((f) => f && !f.startsWith('test/'));
   assert.ok(files.includes('plugin-host-engine.js'));
   const hits = files.filter((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').includes('deliverAsOperator'));
-  assert.deepStrictEqual(hits, ['session-manager.js']);
+  assert.deepStrictEqual(hits, ['operator-assistant-acts.js', 'session-manager.js']);
 });
 
 test('the plugin host\'s dep key list is unchanged', () => {

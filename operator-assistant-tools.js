@@ -2,6 +2,7 @@
 
 const CATALOG = require('./resources/operator-assistant/tools.json');
 const { ticketTitle } = require('./tickets-store');
+const { ACT_VERBS } = require('./operator-assistant-acts');
 
 const TEXT_CAP = 12 * 1024;
 const FIELD_CAP = 6 * 1024;
@@ -120,8 +121,8 @@ const PORT_CALL = {
 
 const PORT_NAME = { seat_output: 'seatOutput', seat_files: 'seatFiles' };
 
-function createTools({ ports, jobOf, log, now = Date.now, catalog = CATALOG }) {
-  const rows = new Map(catalog.filter((r) => PORT_CALL[r.name]).map((r) => [r.name, r]));
+function createTools({ ports, jobOf, acts = null, log, now = Date.now, catalog = CATALOG }) {
+  const rows = new Map(catalog.filter((r) => PORT_CALL[r.name] || ACT_VERBS.includes(r.name)).map((r) => [r.name, r]));
 
   const refuse = (status, error) => ({ ok: false, status, error });
 
@@ -149,6 +150,20 @@ function createTools({ ports, jobOf, log, now = Date.now, catalog = CATALOG }) {
     if (checked.error) return refuseCall('invalid', checked.error);
     const args = checked.args;
     if (mandate.node !== '') return refuseCall('not this node', `this job is bound to node ${mandate.node}, which has no binding here`);
+
+    if (ACT_VERBS.includes(tool)) {
+      if (!acts || typeof acts.run !== 'function') return refuseCall('unavailable', `${tool} has no act gate`);
+      let out;
+      try {
+        out = await acts.run({ job, generation: proc.generation, verb: tool, args });
+      } catch (e) {
+        if (log) log.warn('assistant-tools', `${tool}: ${(e && e.message) || e}`);
+        return refuseCall('error', `${tool} failed: ${(e && e.message) || e}`);
+      }
+      if (!out || !out.ok) { record(false, 0); return out && out.status ? out : refuse('error', `${tool} failed`); }
+      record(true, Buffer.byteLength(String(out.reply || '')));
+      return out;
+    }
 
     const bound = mandate.team !== ALL_TEAMS;
     const local = ports && ports.local;

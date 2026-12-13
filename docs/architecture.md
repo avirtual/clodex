@@ -245,7 +245,10 @@ bundle), whose packaged form is the Docker image under
   **operator-assistant-channel.js** `createChannel` (one tool socket and its
   `mcp-tools.json` per clodent process, over `intent-socket.js` `createIntentSocketServer`);
   **operator-assistant-tools.js** `createTools` (the read verbs of
-  `resources/operator-assistant/tools.json`, checked against the job's mandate).
+  `resources/operator-assistant/tools.json`, checked against the job's mandate);
+  **operator-assistant-acts.js** `createActs` (the act gate for `request_status` and
+  `message_lead`: the on/dry/off switch, the fsync'd operation claim in the oplog,
+  one `deliverAsOperator` call per claimed operation).
 - **idle-pause.js** — the idle question: `idleCandidates` (live sessions idle
   past the threshold, each pausable or exempt with one reason), `shouldAsk`
   (5 or more pausable, "Not now" memory) and `createIdlePauseAsker` (the automatic mode,
