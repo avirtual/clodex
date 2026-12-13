@@ -165,6 +165,10 @@ function pastesOf(text) {
   return { text: marked.trim(), pastes };
 }
 
+function unwrapPastes(text) {
+  return { text: text.replace(PASTE_RE, (_, id, body) => body).trim(), pastes: [] };
+}
+
 function tsOf(rec) {
   const t = Date.parse(rec.timestamp);
   return Number.isFinite(t) ? t : null;
@@ -274,7 +278,7 @@ function injectedPaste(text) {
   return INBOUND_RE.test(body) || RUNTIME_RE.test(body) ? body : null;
 }
 
-function userRecords(rec, base, tools, spawned) {
+function userRecords(rec, base, tools, spawned, full = false) {
   const content = rec.message.content;
   if (Array.isArray(content)) {
     for (const b of content) {
@@ -315,9 +319,9 @@ function userRecords(rec, base, tools, spawned) {
     const rest = user ? ((viaLead ? lead[0] : '') + tagged.text).replace(TAIL_IMAGE_LABEL_RE, '') : tagged.text;
     const att = ATTACHED_RE.exec(rest);
     const ticket = ticketOf(rest);
-    const pasted = user ? pastesOf(rest) : { text: rest, pastes: [] };
+    const pasted = user ? (full ? unwrapPastes(rest) : pastesOf(rest)) : { text: rest, pastes: [] };
     const images = user ? imagesOf(content, rest) : [];
-    const card = capped({ ...base, kind: 'inbound', from: from[1], ...(client ? { client } : {}), ...(ticket ? { ticket } : {}) }, 'text', pasted.text, PROMPT_CAP);
+    const card = capped({ ...base, kind: 'inbound', from: from[1], ...(client ? { client } : {}), ...(ticket ? { ticket } : {}) }, 'text', pasted.text, full ? Infinity : PROMPT_CAP);
     const extra = { ...(pasted.pastes.length ? { pastes: pasted.pastes } : {}), ...(images.length ? { images } : {}) };
     return [att ? { ...card, ...extra, attached: { path: att[2], bytes: Number(att[1]) } } : { ...card, ...extra }];
   }
@@ -330,8 +334,8 @@ function userRecords(rec, base, tools, spawned) {
     return [capped({ ...base, kind: 'reply', verb, glyph, label, ...(ticket ? { ticket } : {}) }, 'text', said, PROMPT_CAP)];
   }
   const fields = { ...base, kind: 'prompt' };
-  const pasted = pastesOf(text);
-  const out = capped(fields, 'text', pasted.text, PROMPT_CAP);
+  const pasted = full ? unwrapPastes(text) : pastesOf(text);
+  const out = capped(fields, 'text', pasted.text, full ? Infinity : PROMPT_CAP);
   const source = rec.promptSource === 'queued' ? 'queued' : 'typed';
   const prompt = pasted.pastes.length ? { ...out, source, pastes: pasted.pastes } : { ...out, source };
   const images = imagesOf(content, text);
@@ -481,11 +485,11 @@ function systemRecords(rec, base) {
   return [];
 }
 
-function midTurnRecords(rec, base, tools, spawned) {
+function midTurnRecords(rec, base, tools, spawned, full = false) {
   const a = rec.attachment;
   if (!a || a.type !== 'queued_command' || !a.origin || a.origin.kind !== 'human') return [];
   const user = { type: 'user', uuid: rec.uuid, timestamp: rec.timestamp, message: { role: 'user', content: a.prompt } };
-  return userRecords(user, base, tools, spawned).map((r) => (r.kind === 'prompt' ? { ...r, source: 'mid-turn', state: 'delivered' } : { ...r, source: 'mid-turn' }));
+  return userRecords(user, base, tools, spawned, full).map((r) => (r.kind === 'prompt' ? { ...r, source: 'mid-turn', state: 'delivered' } : { ...r, source: 'mid-turn' }));
 }
 
 function isSpawn(name) {
@@ -556,16 +560,7 @@ function queueStep(queued, rec, n) {
   return queued.filter((_, i) => i !== (at < 0 ? 0 : at));
 }
 
-function recordsOf(text, max = RECORD_CAP) {
-  const tools = new Map();
-  const spawned = new Set();
-  const all = [];
-  let turn = 0;
-  let typedPrompt = null;
-  let unread = [];
-  let queued = [];
-  let enqueues = 0;
-  let pushed = 0;
+function shapedLines(text) {
   const lines = [];
   for (const line of String(text).split('\n')) {
     if (!line.trim()) continue;
@@ -576,6 +571,40 @@ function recordsOf(text, max = RECORD_CAP) {
       if (one && typeof one === 'object') lines.push(...claudeShaped(one));
     }
   }
+  return lines;
+}
+
+function humanRowsOf(text) {
+  const tools = new Map();
+  const spawned = new Set();
+  const out = [];
+  let k = 0;
+  for (const rec of shapedLines(text)) {
+    if (rec.isSidechain) continue;
+    const base = { id: rec.uuid || `human:${k}`, kind: '', ts: tsOf(rec), turn: 0 };
+    k += 1;
+    const produced = rec.type === 'attachment' ? midTurnRecords(rec, base, tools, spawned, true)
+      : rec.type === 'user' && rec.message ? userRecords(rec, base, tools, spawned, true) : [];
+    for (const r of produced) {
+      const shape = r.kind === 'prompt' ? 'typed' : r.kind === 'inbound' && r.from === 'user' && !r.via ? 'from-user' : null;
+      if (!shape) continue;
+      out.push({ id: r.id, ts: r.ts, conversation: typeof rec.sessionId === 'string' ? rec.sessionId : null, shape, client: r.client || null, text: r.text });
+    }
+  }
+  return out;
+}
+
+function recordsOf(text, max = RECORD_CAP) {
+  const tools = new Map();
+  const spawned = new Set();
+  const all = [];
+  let turn = 0;
+  let typedPrompt = null;
+  let unread = [];
+  let queued = [];
+  let enqueues = 0;
+  let pushed = 0;
+  const lines = shapedLines(text);
   for (const rec of lines) {
     if (rec.isSidechain) continue;
     if (rec.type === 'queue-operation') {
@@ -615,4 +644,4 @@ function recordsOf(text, max = RECORD_CAP) {
   return { records: cutOnTurn(all, max) };
 }
 
-module.exports = { RECORD_CAP, PROMPT_CAP, PROSE_CAP, THINKING_CAP, IMAGE_CAP, imagesOf, clientTagOf, recordsOf, segmentsOf, toolInputLine, isInternalRow, ticketOf };
+module.exports = { RECORD_CAP, PROMPT_CAP, PROSE_CAP, THINKING_CAP, IMAGE_CAP, imagesOf, clientTagOf, recordsOf, humanRowsOf, segmentsOf, toolInputLine, isInternalRow, ticketOf };
