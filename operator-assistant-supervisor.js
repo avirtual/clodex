@@ -108,6 +108,7 @@ function createSupervisor({
     let idleTimer = null;
     let aborting = null;
     let disposed = false;
+    let restarting = false;
     let lastMessages = null;
 
     function clearIdle() {
@@ -158,6 +159,7 @@ function createSupervisor({
       const chan = (channelEnv && channelEnv(name)) || {};
       let base = null;
       if (proxyBase) { try { base = await proxyBase(); } catch { base = null; } }
+      if (disposed) throw coded(`${name} is disposed`, 'disposed');
       const route = typeof base === 'string' && base ? `${base}/agent/assistant-${name}/anthropic` : null;
       const childEnv = { ...pick(baseEnv), ...(chan.env || {}), CLODENT_HOME: clodentHome, ANTHROPIC_API_KEY: pre.key, ...(route ? { ANTHROPIC_BASE_URL: route } : {}) };
       const next = createProc({
@@ -241,19 +243,29 @@ function createSupervisor({
       const p = await up(false);
       const first = await runTurn(p, text, context, timeoutMs);
       if (!(first.network && routes.has(p))) return first;
-      const again = !!(retry && retry());
-      say({ kind: 'route', proc: name, via: 'restart', retried: again });
-      await stopProc(p);
-      if (!again) return { ...first, text: `${name} lost its connection to wirescope mid-turn; not retried, since the turn made a call that may have acted` };
-      const p2 = await up(false);
-      clearIdle();
+      restarting = true;
+      let p2;
       try {
-        if (lastMessages) await p2.setMessages(lastMessages);
-      } catch (err) {
-        throw coded(redact(err && err.message ? err.message : err), 'set-messages');
+        const again = !!(retry && retry());
+        say({ kind: 'route', proc: name, via: 'restart', retried: again });
+        await stopProc(p);
+        if (!again) return { ...first, text: `${name} lost its connection to wirescope mid-turn; not retried, since the turn made a call that may have acted` };
+        if (abortReason) throw abortedError();
+        p2 = await up(false);
+        if (abortReason) throw abortedError();
+        clearIdle();
+        try {
+          if (lastMessages) await p2.setMessages(lastMessages);
+        } catch (err) {
+          throw coded(redact(err && err.message ? err.message : err), 'set-messages');
+        }
+        if (abortReason) throw abortedError();
+      } finally {
+        restarting = false;
+        scheduleIdle();
       }
       const second = await runTurn(p2, text, context, timeoutMs);
-      return { ...second, costUsd: Math.round((first.costUsd + second.costUsd) * 1e6) / 1e6 };
+      return { ...second, costUsd: Math.round((first.costUsd + second.costUsd) * 1e6) / 1e6, numRequests: first.numRequests + second.numRequests };
     }
 
     async function runTurn(p, text, context, timeoutMs) {
@@ -287,6 +299,11 @@ function createSupervisor({
 
     function abortWith(reason) {
       const f = inflight;
+      if (!f && restarting && !abortReason) {
+        abortReason = reason;
+        say({ kind: 'abort', proc: name, reason, pid: proc ? proc.pid : null });
+        return Promise.resolve(true);
+      }
       if (!f || abortReason) return Promise.resolve(false);
       abortReason = reason;
       const p = f.proc;

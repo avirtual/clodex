@@ -367,7 +367,7 @@ test('a routed turn that loses the proxy is restarted with a fresh check, replay
   const second = world.children[1].lines.map((l) => JSON.parse(l));
   assert.deepStrictEqual(second.map((m) => m.type), ['control_request', 'user']);
   assert.deepStrictEqual(second[0].request.messages, [{ role: 'user', content: 'seed' }]);
-  assert.deepStrictEqual([r.text, r.isError, r.network, r.costUsd], ['ok', false, false, 0.012]);
+  assert.deepStrictEqual([r.text, r.isError, r.network, r.costUsd, r.numRequests], ['ok', false, false, 0.012, 2]);
   assert.deepStrictEqual(logs.filter((e) => e.kind === 'route').map((e) => e.via), ['wirescope', 'restart', 'direct']);
   assert.strictEqual(logs.find((e) => e.via === 'restart').retried, true);
 });
@@ -383,6 +383,28 @@ test('a routed turn that loses the proxy after a call that may have acted is not
   assert.deepStrictEqual([r.isError, r.text], [true, 'desk lost its connection to wirescope mid-turn; not retried, since the turn made a call that may have acted']);
   assert.strictEqual(desk.status().proc, 'down');
   assert.deepStrictEqual(logs.filter((e) => e.kind === 'route').map((e) => [e.via, e.retried]), [['wirescope', undefined], ['restart', false]]);
+});
+
+test('a dispose that lands while the proxy check is pending spawns no child', async () => {
+  let answer;
+  const { sup, world, procJson } = setup({ proxyBase: () => new Promise((r) => { answer = r; }) });
+  const started = sup.procs.desk.ensure();
+  await until(() => !!answer);
+  sup.dispose();
+  answer('http://127.0.0.1:7800');
+  await assert.rejects(started, (err) => err.code === 'disposed');
+  assert.strictEqual(world.children.length, 0);
+  assert.strictEqual(procJson(), null);
+});
+
+test('a Stop during the restart window aborts the turn before it is retried', async () => {
+  const { sup, world } = setup({ proxyBase: async () => 'http://127.0.0.1:7800' });
+  const desk = sup.procs.desk;
+  await desk.setMessages([]);
+  world.children[0].nextReply = { network: true };
+  const users = () => world.children.flatMap((c) => c.lines).filter((l) => JSON.parse(l).type === 'user').length;
+  await assert.rejects(desk.turn('hi', 'ctx', { retry: () => { desk.abort(); return true; } }), (err) => err.code === 'aborted');
+  assert.strictEqual(users(), 1);
 });
 
 test('a network error on a direct process is returned as is, with no restart', async () => {
