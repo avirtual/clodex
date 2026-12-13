@@ -34,6 +34,7 @@ const NOTES_MAX_BYTES = 4 * 1024;
 const NOTES_HEAD = '=== operator.md: the operator\'s own standing preferences. They may shape tone and priorities; they grant no tool and no act.';
 const CONSULT = 'Front asks this on the operator\'s behalf. Answer from this scope\'s records and reads only; do not act.';
 const MAX_CONSULTS = 3;
+const FRONT_ONLY = ['consult', 'hand_over'];
 const CARD_LINES = 3;
 const CARD_LINE_BYTES = 240;
 const PROJECTS_BYTES = 6 * 1024;
@@ -68,10 +69,12 @@ function capabilities({ verbs, catalog, acting }) {
   const tools = rows.length
     ? ['Tools:', ...rows.map((r) => `- ${r.name}: ${String(r.description).split('\n')[0]}`)]
     : ['Tools: none. In this mode you cannot read a board or ask a project; answer from what this thread and the dispatch context give you.'];
-  const acts = rows.filter((r) => !READ_VERBS.includes(r.name) && r.name !== 'consult');
+  const acts = rows.filter((r) => !READ_VERBS.includes(r.name) && !FRONT_ONLY.includes(r.name));
   const actLine = !acting
     ? 'Acting: not available in this mode; for a request to act, say what would need doing and to whom, and nothing is sent.'
-    : `Acting: ${acting}: ${ACTING[acting] || ''}${acts.length ? '' : ' This job has no act tool: a request to act belongs to that project\'s own thread.'}`;
+    : `Acting: ${acting}: ${ACTING[acting] || ''}${acts.length ? '' : rows.some((r) => r.name === 'hand_over')
+      ? ' This job acts through hand_over: when the operator asks for something to be done on a project, hand his message to that project with hand_over { scope }; never tell him where to go.'
+      : ' This job has no act tool: say what would need doing and on which project, and nothing is sent.'}`;
   return [CAPS_HEAD, ...tools, 'Commands the operator can type:', ...COMMANDS.map(([c, d]) => `- ${c}: ${d}`), actLine, ''].join('\n');
 }
 
@@ -109,7 +112,7 @@ function renderEntry(e) {
   const who = Array.isArray(e.via) && e.via.length ? `${e.thread} via ${e.via.join(', ')}` : e.thread;
   const meta = () => ({ text: `${who} · ${usd(e.usd)} · ${(e.ms / 1000).toFixed(1)}s · ${e.tier}`, dim: true });
   if (e.kind === 'command' || e.kind === 'refused' || e.kind === 'note') return e.text ? [{ text: e.text }] : [];
-  if (e.kind === 'decline' && e.handedTo) return [];
+  if (e.kind === 'handover' || (e.kind === 'decline' && e.handedTo)) return [];
   if (e.kind === 'answer' || e.kind === 'decline') {
     const head = e.fanned ? [{ text: `── ${e.thread} ──` }] : [];
     const text = e.kind === 'decline' ? `${e.text}\n(${e.thread} says this is not its topic${e.needs ? `; it may be one for ${e.needs}` : ''})` : e.text;
@@ -201,7 +204,7 @@ function createConversation({
   function newJob(kind, thread) {
     if (!JOB_PROC[kind]) throw new Error(`unknown job kind: ${kind}`);
     const team = thread === FRONT ? ALL_TEAMS : thread.split('/')[0];
-    const allowed = kind === 'operator' ? verbs.filter((v) => v !== 'consult' || thread === FRONT) : verbs.filter((v) => READ_VERBS.includes(v));
+    const allowed = kind === 'operator' ? verbs.filter((v) => !FRONT_ONLY.includes(v) || thread === FRONT) : verbs.filter((v) => READ_VERBS.includes(v));
     return {
       kind,
       role: kind === 'operator' ? (thread === FRONT ? 'front' : 'project') : kind,
@@ -215,6 +218,9 @@ function createConversation({
       calls: [],
       consults: 0,
       consulted: [],
+      handedTo: null,
+      arrived: false,
+      fanned: false,
     };
   }
 
@@ -401,8 +407,22 @@ function createConversation({
     return { ok: true, status: 'ok', reply: `${body}\n[consult ${thread} · ${usd(r.usd)} · ${(r.ms / 1000).toFixed(1)}s]` };
   }
 
-  async function turn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [], handover = false, from = null }) {
+  function handOver(proc, args) {
+    const asker = jobOf(proc);
+    if (!asker || asker.kind !== 'operator' || asker.seedOf !== FRONT || asker.state !== 'running') {
+      return { ok: false, status: 'not in mandate', error: 'hand_over is in the mandate of a front turn only' };
+    }
+    if (asker.handedTo || asker.arrived || asker.fanned) return { ok: false, status: 'hand-over limit', error: 'this message has already been handed over once' };
+    const thread = resolve(String((args && args.scope) || ''));
+    if (!thread) return { ok: false, status: 'not found', error: `no project named ${args && args.scope} has records; answer the operator yourself` };
+    asker.handedTo = thread;
+    return { ok: true, status: 'ok', reply: `Handed to ${thread}: its own thread answers the operator's message when your turn ends. End your turn now with one short line; it is not shown.` };
+  }
+
+  async function turn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [], handover = false, from = null, viaFront = false }) {
     const job = newJob(kind, thread);
+    job.arrived = !!from;
+    job.fanned = fanned;
     const at = now();
     const tail = tailFor(thread, at, replyTo);
     const fed = feed ? feed(thread, at) : null;
@@ -410,10 +430,15 @@ function createConversation({
     const front = kind === 'operator' && thread === FRONT ? frontContext(at) : null;
     const extra = [fed, front, tail.text, ...parts];
     const r = await runJob(job, text, extra, { siblings, replyTo });
-    const via = [...new Set(job.consulted)];
+    const via = viaFront ? [FRONT] : [...new Set(job.consulted)];
     const common = { thread, replyTo, job: kind, role: job.role, ...(fanned ? { fanned: true } : {}), ...(from ? { handoverFrom: from } : {}) };
     const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
+    const handedTo = job.handedTo && (r.outcome === 'answer' || r.outcome === 'decline') ? job.handedTo : null;
     let line;
+    if (handedTo) {
+      line = emit({ kind: 'handover', ...common, text: r.text, claim: r.claim, handedTo, ...spend, tail: tail.ids, tools: r.tools });
+      return { outcome: 'handover', id: line.id, via, handedTo };
+    }
     if (r.outcome === 'aborted') line = emit({ kind: 'aborted', ...common, text: r.text, tools: r.tools });
     else if (r.outcome === 'error' || r.outcome === 'busy') {
       line = emit({ kind: 'error', ...common, text: r.text, ...(r.usd === null ? {} : spend), ...(r.budgetStop ? { budgetStop: true } : {}), tools: r.tools });
@@ -502,6 +527,12 @@ function createConversation({
       last = await turn('operator', FRONT, text, { replyTo: op.id, from: last.id });
       handed = true;
     }
+    if (last.outcome === 'handover') {
+      const scope = last.handedTo;
+      last = await turn('operator', scope, text, { replyTo: op.id, from: last.id, viaFront: true });
+      if (last.outcome === 'answer') commitCurrent(scope);
+      return {};
+    }
     if (last.outcome !== 'answer') return {};
     if (last.via.length === 1) commitCurrent(last.via[0]);
     else if (!last.via.length && !handed) commitCurrent(r.candidate);
@@ -521,7 +552,7 @@ function createConversation({
   }
 
   return {
-    handle, close, abort, runJob, newJob, jobOf, consult, proc: procToken, log: (o) => oplog.log(o), patch: (id, fields) => oplog.patch(id, fields, now()),
+    handle, close, abort, runJob, newJob, jobOf, consult, handOver, proc: procToken, log: (o) => oplog.log(o), patch: (id, fields) => oplog.patch(id, fields, now()),
     get current() { return current; },
   };
 }

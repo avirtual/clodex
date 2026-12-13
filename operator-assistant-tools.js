@@ -10,9 +10,11 @@ const NARROW_LINE = '[cut at 12 KB: narrow the call with state, id, limit, after
 const FIELD_CUT_LINE = '[cut at 6 KB]';
 const ALL_TEAMS = '*';
 const DEFAULT_LIMIT = 20;
+const BOARD_BUDGET = TEXT_CAP - 256;
 const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 * 1000 };
 const TEAM_ARG_VERBS = new Set(['board', 'ticket', 'team', 'seats', 'inbox']);
 const SEAT_ARG_VERBS = new Set(['seat_output', 'seat_files']);
+const HOST_VERBS = ['consult', 'hand_over'];
 
 function cutBytes(text, cap, line) {
   const buf = Buffer.from(text, 'utf8');
@@ -77,11 +79,57 @@ function noteLine(n) {
   return `${head}: ${String((n && n.text) || '').replace(/\n/g, '\n  ')}`;
 }
 
+const stampOf = (v) => (typeof v === 'number' ? v : typeof v === 'string' ? Date.parse(v) : NaN);
+
+function touched(t) {
+  let max = -Infinity;
+  for (const v of [t.closedAt, t.acceptedAt, ...(Array.isArray(t.events) ? t.events.map((e) => e && e.at) : [])]) {
+    const ms = stampOf(v);
+    if (Number.isFinite(ms) && ms > max) max = ms;
+  }
+  return max;
+}
+
+const idNum = (t) => Number((/(\d+)$/.exec(String(t.id || '')) || [])[1] || 0);
+
+function boardClass(t) {
+  if (t.state !== 'done' && t.state !== 'cancelled') return 'open';
+  if (t.loopStep || t.verifyHold || t.verifyPhase || t.mergeWaiting) return 'verify';
+  if (t.state === 'done' && !(t.acceptedAt || t.closedOut || t.loopClosedOut)) return 'verify';
+  return 'closed';
+}
+
+function boardSplit(rows, state) {
+  const list = (Array.isArray(rows) ? rows : []).filter((t) => t && (!state || t.state === state));
+  const by = { open: [], verify: [], closed: [] };
+  for (const t of list) by[boardClass(t)].push(t);
+  by.closed.sort((x, y) => touched(y) - touched(x) || idNum(y) - idNum(x));
+  return by;
+}
+
+function boardHead(team, by, state) {
+  return `board ${team}: ${by.open.length} open, ${by.verify.length} in verify, ${by.closed.length} closed${state ? ` (${state})` : ''}`;
+}
+
+function boardText(rows, args) {
+  const by = boardSplit(rows, args.state);
+  const lines = [boardHead(args.team, by, args.state), ...by.open.map(boardLine), ...by.verify.map(boardLine)];
+  let bytes = Buffer.byteLength(lines.join('\n'));
+  let shown = 0;
+  for (const t of by.closed) {
+    const line = boardLine(t);
+    if (bytes + 1 + Buffer.byteLength(line) > BOARD_BUDGET) break;
+    lines.push(line);
+    bytes += 1 + Buffer.byteLength(line);
+    shown += 1;
+  }
+  const left = by.closed.length - shown;
+  if (left) lines.push(`[${left} older closed ticket${left === 1 ? '' : 's'} left out: ask ticket with an id for one]`);
+  return lines.join('\n');
+}
+
 const FORMAT = {
-  board(rows, args) {
-    const list = (Array.isArray(rows) ? rows : []).filter((t) => t && (!args.state || t.state === args.state));
-    return [`board ${args.team}: ${list.length} ticket${list.length === 1 ? '' : 's'}${args.state ? ` (${args.state})` : ''}`, ...list.map(boardLine)].join('\n');
-  },
+  board: boardText,
   ticket(t, args) {
     if (!t) return null;
     const lines = [`ticket ${args.id} on team ${args.team}`, `fields: ${JSON.stringify(scalars(t, ['spec', 'report']))}`, 'events:'];
@@ -127,8 +175,21 @@ const PORT_CALL = {
 
 const PORT_NAME = { seat_output: 'seatOutput', seat_files: 'seatFiles' };
 
-function createTools({ ports, jobOf, acts = null, consult = null, log, now = Date.now, catalog = CATALOG }) {
-  const rows = new Map(catalog.filter((r) => PORT_CALL[r.name] || ACT_VERBS.includes(r.name) || r.name === 'consult').map((r) => [r.name, r]));
+function createTools({ ports, jobOf, acts = null, consult = null, handOver = null, teams = null, log, now = Date.now, catalog = CATALOG }) {
+  const rows = new Map(catalog.filter((r) => PORT_CALL[r.name] || ACT_VERBS.includes(r.name) || HOST_VERBS.includes(r.name)).map((r) => [r.name, r]));
+  const hosted = { consult, hand_over: handOver };
+
+  async function teamsSummary(local, state) {
+    let names = [];
+    try { names = typeof teams === 'function' ? [...new Set(teams() || [])].sort() : []; } catch { names = []; }
+    if (!names.length) return 'board: no team is visible to this job';
+    const lines = [];
+    for (const team of names) {
+      const rows = await local.board({ team });
+      lines.push(rows === null ? `board ${team}: no board` : boardHead(team, boardSplit(rows, state), state));
+    }
+    return lines.join('\n');
+  }
 
   const refuse = (status, error) => ({ ok: false, status, error });
 
@@ -157,16 +218,17 @@ function createTools({ ports, jobOf, acts = null, consult = null, log, now = Dat
     const args = checked.args;
     if (mandate.node !== '') return refuseCall('not this node', `this job is bound to node ${mandate.node}, which has no binding here`);
 
-    if (tool === 'consult') {
-      if (typeof consult !== 'function') return refuseCall('unavailable', 'consult has no binding');
+    if (HOST_VERBS.includes(tool)) {
+      const bound = hosted[tool];
+      if (typeof bound !== 'function') return refuseCall('unavailable', `${tool} has no binding`);
       let out;
       try {
-        out = await consult({ job, proc, args });
+        out = await bound({ job, proc, args });
       } catch (e) {
-        if (log) log.warn('assistant-tools', `consult: ${(e && e.message) || e}`);
-        return refuseCall('error', `consult failed: ${(e && e.message) || e}`);
+        if (log) log.warn('assistant-tools', `${tool}: ${(e && e.message) || e}`);
+        return refuseCall('error', `${tool} failed: ${(e && e.message) || e}`);
       }
-      if (!out || !out.ok) { record(false, 0); return out && out.status ? out : refuse('error', 'consult failed'); }
+      if (!out || !out.ok) { record(false, 0); return out && out.status ? out : refuse('error', `${tool} failed`); }
       const reply = cutBytes(String(out.reply || ''), TEXT_CAP, NARROW_LINE);
       record(true, Buffer.byteLength(reply));
       return { ok: true, status: 'ok', reply };
@@ -191,7 +253,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, log, now = Dat
     if (TEAM_ARG_VERBS.has(tool)) {
       if (args.team === undefined && bound) args.team = mandate.team;
       if (bound && args.team !== mandate.team) return refuseCall('not your team', `not your team: this job is bound to team ${mandate.team}`);
-      if (args.team === undefined && tool !== 'inbox') return refuseCall('invalid', 'missing key: team');
+      if (args.team === undefined && tool !== 'inbox' && tool !== 'board') return refuseCall('invalid', 'missing key: team');
     } else if (tool === 'records') {
       if (bound && args.scope !== mandate.team) return refuseCall('not your team', `not your team: this job is bound to team ${mandate.team}`);
     } else if (SEAT_ARG_VERBS.has(tool) && bound) {
@@ -204,8 +266,11 @@ function createTools({ ports, jobOf, acts = null, consult = null, log, now = Dat
     if (EXTEND_MS[tool] && ctl && typeof ctl.extend === 'function') ctl.extend(EXTEND_MS[tool]);
     let text;
     try {
-      const out = await PORT_CALL[tool](local, args);
-      text = out === null ? null : FORMAT[tool](out, args);
+      if (tool === 'board' && args.team === undefined) text = await teamsSummary(local, args.state);
+      else {
+        const out = await PORT_CALL[tool](local, args);
+        text = out === null ? null : FORMAT[tool](out, args);
+      }
     } catch (e) {
       if (log) log.warn('assistant-tools', `${tool}: ${(e && e.message) || e}`);
       return refuseCall('error', `${tool} failed: ${(e && e.message) || e}`);

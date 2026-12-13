@@ -146,7 +146,7 @@ function createService({
   }
 
   function mandateFor(job) {
-    if (job.seedOf === FRONT) return { node: '', team: ALL_TEAMS, verbs: job.kind === 'operator' ? [...READ_VERBS, 'consult'] : [...READ_VERBS] };
+    if (job.seedOf === FRONT) return { node: '', team: ALL_TEAMS, verbs: job.kind === 'operator' ? [...READ_VERBS, 'consult', 'hand_over'] : [...READ_VERBS] };
     const scope = String(job.seedOf || '').split('/')[0];
     const team = teamOf(scope);
     if (!team) return { node: '', team: scope || '-', verbs: [] };
@@ -200,6 +200,8 @@ function createService({
         parts.tools = createTools({
           ports, jobOf: (proc) => { const j = parts.conv && parts.conv.jobOf(proc); return j ? viewOf(j) : null; }, acts, log, catalog,
           consult: ({ proc, args }) => parts.conv.consult(proc, args),
+          handOver: ({ proc, args }) => parts.conv.handOver(proc, args),
+          teams: visibleTeams,
         });
         parts.conv = createConversation({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface, ...(maxBytes ? { maxBytes } : {}),
@@ -236,6 +238,11 @@ function createService({
   function currentThread() {
     if (built) return built.conv.current;
     try { return JSON.parse(fs.readFileSync(p.state, 'utf8')).current || null; } catch { return null; }
+  }
+
+  function visibleTeams() {
+    const names = [...scopes().map((s) => s.scope), ...Object.keys(config.scopes || {})];
+    return [...new Set(names.map(teamOf).filter(Boolean))].sort();
   }
 
   function scopes() {
