@@ -15,7 +15,7 @@ A missing or older clodent, or a missing account or key, does not stop the app. 
 
 ## Asking
 
-Messages are addressed the way the [terminal assistant](assistant-chat.md) reads them: `@clodex what is open?` asks scope `clodex` and makes it the current topic; a message without an address goes to the current topic; `@front` asks about no one project. A scope gets tools for a team when a local team of the same name exists; a scope with no team gets the records only.
+Just type: any sentence is answered, and the Assistant works out which project it is about. `@project` is an optional shortcut, read the way the [terminal assistant](assistant-chat.md) reads it: `@clodex what is open?` asks scope `clodex` and makes it the current topic; `@front` asks about no one project. A scope gets tools for a team when a local team of the same name exists; a scope with no team gets the records only.
 
 One turn runs at a time. **Stop** ends the running turn.
 

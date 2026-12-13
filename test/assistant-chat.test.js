@@ -425,3 +425,39 @@ test('the fake clodent run bare exits at once and writes nothing', () => {
   assert.strictEqual(r.status, 0);
   assert.deepStrictEqual(fs.readdirSync(dir), []);
 });
+
+const BIG_TURN = { usage: { input_tokens: 124, cache_read_input_tokens: 131502, cache_creation_input_tokens: 121526, output_tokens: 596 }, requests: 2 };
+const REPLY = { role: 'assistant', content: 'The answer.\n\nclaims: 1 answered' };
+
+test('each turn sends the previous request whole as its prefix, seed first, and a new record rides after it', async () => {
+  const root = copiedOwed();
+  const { home, chat, clock } = setup({ root, fake: BIG_TURN });
+  for (const [i, line] of ['@owed one', 'two', 'three', 'four', 'five'].entries()) {
+    clock.t = NOON + i * 60000;
+    if (line === 'five') fs.writeFileSync(path.join(root, 'owed', 'records', 'owed-20261205-eeee.md'), EEEE);
+    await chat.handle(line);
+  }
+  await chat.close();
+  const sets = inputs(home).filter((m) => m.type === 'control_request').map((m) => m.request.messages);
+  const users = inputs(home).filter((m) => m.type === 'user');
+  assert.strictEqual(sets.length, 5);
+  assert.ok(sets[0][0].content.includes('\nDerived by code from 4 records. Not authoritative: a record wins over this card.\n'));
+  for (let k = 1; k < sets.length; k++) {
+    assert.strictEqual(sets[k][0].content, sets[0][0].content, `seed of turn ${k + 1}`);
+    assert.deepStrictEqual(sets[k], [...sets[k - 1], { role: 'user', content: users[k - 1].message.content }, REPLY], `turn ${k + 1}`);
+  }
+  assert.ok(!sets[4][0].content.includes('owed-20261205-eeee'));
+  assert.strictEqual(users[4].turn_context, `${OWED}${HEADER.replace('12:00Z', '12:04Z')}\nRecords written since this thread was loaded:\n\n=== records/owed-20261205-eeee.md\n${EEEE}`);
+});
+
+test('a cold rebuild with no record change sends the seed byte for byte as before', async () => {
+  const { home, chat, clock } = setup({ root: copiedOwed() });
+  await chat.handle('@owed one');
+  clock.t = NOON + 3300000;
+  await chat.handle('two');
+  await chat.close();
+  const sets = inputs(home).filter((m) => m.type === 'control_request').map((m) => m.request.messages);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8')).rebuilt.reason, 'cold');
+  assert.strictEqual(sets[1][0].content, sets[0][0].content);
+  assert.deepStrictEqual(sets[1][1], sets[0][1]);
+});

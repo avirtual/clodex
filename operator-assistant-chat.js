@@ -15,7 +15,6 @@ const CATALOG = require('./resources/operator-assistant/tools.json');
 const MODEL = 'claude-sonnet-5-5';
 const EFFORT = 'medium';
 const CORE_FILE = path.join(__dirname, 'resources', 'operator-assistant', 'core.md');
-const BYTES_PER_TOKEN = 3;
 const FRONT = router.FRONT;
 const ALL_TEAMS = '*';
 const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records'];
@@ -73,8 +72,8 @@ function capabilities({ verbs, catalog, acting }) {
   const acts = rows.filter((r) => !READ_VERBS.includes(r.name) && !FRONT_ONLY.includes(r.name));
   const actLine = !acting
     ? 'Acting: not available in this mode; for a request to act, say what would need doing and to whom, and nothing is sent.'
-    : `Acting: ${acting}: ${ACTING[acting] || ''}${acts.length ? '' : rows.some((r) => r.name === 'hand_over')
-      ? ' This job acts through hand_over: when the operator asks for something to be done on a project, hand his message to that project with hand_over { scope }; never tell him where to go.'
+    : `Acting: ${acting}: ${ACTING[acting] || ''}${acts.length ? ' Before sending a question to a lead, answer it from what you can read: records, board, ticket, seat output. A lead is asked only for what cannot be read.' : rows.some((r) => r.name === 'hand_over')
+      ? ' This job acts through hand_over: when the operator asks for something to be done on a project, hand the operator\'s message to that project with hand_over { scope }; never tell the operator where to go.'
       : ' This job has no act tool: say what would need doing and on which project, and nothing is sent.'}`;
   return [CAPS_HEAD, ...tools, 'Commands the operator can type:', ...COMMANDS.map(([c, d]) => `- ${c}: ${d}`), actLine, ''].join('\n');
 }
@@ -252,11 +251,10 @@ function createConversation({
     }
     const [scope, slug] = thread.split('/');
     const files = context.recordFiles(recordsRoot, scope);
-    const built = card.build(scope, { records, root: recordsRoot, now: at, topic: slug || null });
+    const built = card.build(scope, { records, root: recordsRoot, now: null, topic: slug || null });
     const seed = context.seedRecords(scope, { records, root: recordsRoot, topic: slug || null, maxBytes });
     const seedCard = { text: `${operatorNotes()}${built.text}\n${seed.sentence}\n${seed.text}`, sha: topic.meta ? topic.cardSha : seed.key };
-    const cutAtTokens = topics.CUT_AT_TOKENS + Math.ceil(Buffer.byteLength(seedCard.text) / BYTES_PER_TOKEN);
-    let prepared = topics.prepare(topic, { now: at, card: seedCard, reseed: true, cutAtTokens });
+    let prepared = topics.prepare(topic, { now: at, card: seedCard, reseed: true });
     if (prepared.notice) prepared = topics.withNotice(prepared, prepared.notice.trimEnd());
     const base = prepared.rebuilt || !topic.meta ? { files, delivered: {}, tier: seed.tier, cardSha: seed.key } : { delivered: {}, ...topic.meta, cardSha: topic.cardSha };
     const changed = Object.keys(files).filter((n) => files[n] !== base.files[n] && base.delivered[n] !== files[n]);

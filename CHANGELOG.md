@@ -13,6 +13,7 @@ blocks a release.
 
 ## Unreleased
 
+- Changed: The Assistant answers as your assistant whatever project the question concerns, and reports the result rather than how it was obtained.
 - Changed: When the Assistant asks a team's lead something for you, it waits for the reply and gives you the answer; a late reply arrives in the conversation by itself.
 
 ## 5.245.0 — 2026-12-13
