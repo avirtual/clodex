@@ -1,0 +1,22 @@
+# operator-assistant-ports notes
+
+## createLocalPorts
+
+The deps the service injects, each an existing function:
+
+- `ticketsStore`: a `tickets-store.js` `createTicketsStore` instance; `board` and `ticket` call its `read` then `withArchive`.
+- `loadManifest`: `team-manifest.js` `loadManifest` (throws on a missing team; caught here as `null`). `team` returns only name, root, lead, role template/dispatch and roster seat/role, so a manifest's suite `env` never leaves.
+- `teamOfSeat`: `team-manifest.js` `teamOfSeat`; the session row's `team` is the fallback.
+- `sessions`: `session-manager.js` `list()` rows, joined with each session's `activityTs` (the rows lack it, and `seats` shows `-` without it). Only name, role, activity, attention and ticket are copied out, never env or args.
+- `transcriptPath` + `tailMessages`: `transcript.js` `tailMessages` over the path `session-manager.js` reads as `fs.realpathSync(pathFor(REGISTRY_DIR, name, 'transcript'))`.
+- `execFile`: `child_process.execFile`. No existing runner does `git status --porcelain` + `git diff --stat` for a seat cwd (`engine.js` `fetchFileDiff` does one file), so the two calls are written here.
+- `notifications`: the `stores.js` `notifications` store; only `list()` is called.
+- `recordsLib`: `scripts/clodex-records.js` `loadScope`, `buildIndex`, `formatShow`; `recordsRoot` is its `defaultRoot()`. The text match over record files is written here.
+
+## seatOutput
+
+`team` is optional and `createTools` does not pass it: its own `seatTeam` check is the refusal there. With `team` given, a seat of another team returns `null`.
+
+## inbox
+
+With `team` given, a note is kept only when `teamOfSeat(note.from)` is that team, so a team-bound job sees no operator notes from other teams' seats or from non-seat senders.
