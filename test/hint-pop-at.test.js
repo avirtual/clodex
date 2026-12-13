@@ -15,6 +15,11 @@ const { buildSelectionHint, PEEK_ID, ATTACH_ID, PEEK_TTL_S, ATTACH_TTL_S } = req
 const DRAFT = 'how does the wirescope tail hint registry expire a slot';
 const ROUTE = 'clodex-a-deadbeef';
 
+async function until(pred, ms = 4000) {
+  const deadline = Date.now() + ms;
+  while (!pred() && Date.now() < deadline) await new Promise((r) => setImmediate(r));
+}
+
 function mkStore() {
   const store = createMemoryStore(path.join(mkTmpRoot('clx-popat-'), 'library', 'memory'));
   store.remember('a', { text: 'The wirescope tail hint registry keeps one slot per route and expires it by ttl.', scope: '' });
@@ -137,7 +142,7 @@ test('memory-context POST: Enter does not wait on a probe that is still in fligh
   try {
     const poller = mkPoller();
     const probing = poller._probe(proxy.base);
-    for (let i = 0; i < 50 && proxy.identityHits() === 0; i++) await new Promise((r) => setImmediate(r));
+    await until(() => proxy.identityHits() > 0);
     assert.strictEqual(proxy.identityHits(), 1, 'ENTER: the poller probe is hanging at /_identity');
     const arm = mkWiredArm(poller);
     await arm.onDraft('s', DRAFT, { agent: 'a', base: proxy.base, route: ROUTE }, { final: true });
@@ -205,7 +210,7 @@ test('onContextReset: a rejected or throwing DELETE does not throw', async () =>
       });
       assert.doesNotThrow(() => arm.onContextReset('a', { agent: 'a', base: 'http://b', route: ROUTE }));
     }
-    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    await until(() => logged.length >= 2);
     assert.deepStrictEqual(unhandled, []);
     assert.deepStrictEqual(logged, [
       `reset clear threw for ${ROUTE}: sync boom`,
@@ -239,10 +244,10 @@ test('onContextReset with a ctx: Enter on the same pre-armed draft re-posts afte
     const arm = mkWiredArm(mkPoller(), clearing, arming, 0);
     const ctx = { agent: 'a', base: proxy.base, route: ROUTE };
     arm.onDraft('a', DRAFT, ctx);
-    for (let i = 0; i < 50 && !arming.length; i++) await new Promise((r) => setImmediate(r));
+    await until(() => arming.length > 0);
     assert.strictEqual(arming.length, 1, 'ENTER: the typing pause pre-armed');
     await Promise.all(arming);
-    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    await until(() => proxy.posts.length >= 1);
     assert.strictEqual(proxy.posts.length, 1, 'ENTER: the pre-arm landed');
     arm.onContextReset('a', ctx);
     await Promise.all(clearing);
