@@ -26,6 +26,7 @@ function recordsRoot() {
   };
   put('a', RECORD_A);
   for (const s of ['b', 'front']) put(s, RECORD_A.replace(/\ba-/g, `${s}-`).replace('scope: a', `scope: ${s}`));
+  fs.renameSync(path.join(root, 'front'), path.join(root, 'Front'));
   return root;
 }
 
