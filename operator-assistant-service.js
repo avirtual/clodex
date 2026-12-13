@@ -62,6 +62,7 @@ function createService({
     const s = JSON.stringify(v);
     return s === undefined || !s.includes(secret) ? v : JSON.parse(s.split(secret).join('[key]'));
   };
+  const secretIn = (v) => redact(v) !== v;
   const refuse = (code, detail) => ({ ok: false, code, detail });
   const push = (entry) => {
     try { broadcast(redact(entry)); } catch (e) { if (log) log.warn('assistant-service', `broadcast failed: ${(e && e.message) || e}`); }
@@ -184,7 +185,7 @@ function createService({
       dir: p.log, deliverAsOperator, resolveLead, ticketOf,
       mode: fileMode({ acting: () => config.acting, stopFile, fsImpl: fs }),
       writeMode: (m) => writeConfig({ acting: m }),
-      now: () => now().getTime(), append: durable, note: noted, log,
+      now: () => now().getTime(), append: durable, note: noted, log, secretIn,
     });
   }
 

@@ -316,7 +316,7 @@ function createConversation({
     const st = threadState(job.seedOf, at);
     const messages = job.kind === 'operator' ? st.prepared.messages : topics.seed(job.seedOf, st.seedCard.text);
     const delta = job.kind === 'operator' ? st.delta : null;
-    const ctx = contextFor(job, at, { siblings, delta, parts: contextParts });
+    const ctx = redact(contextFor(job, at, { siblings, delta, parts: contextParts }));
     const kept = redact(`${job.kind === 'consult' ? '[front]' : '[operator]'} ${text}`);
     const id = `t-${at.toISOString()}-${crypto.randomBytes(3).toString('hex')}-${seq++}`;
     const day = localDay(at);
