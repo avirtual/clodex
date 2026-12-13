@@ -64,9 +64,9 @@ test('a 59-minute-old topic rebuilds and a 10-minute-old one does not', () => {
   assert.strictEqual(warm.messages, warmTopic.messages);
 });
 
-test('a topic at 20001 prompt tokens rebuilds and at 20000 does not', () => {
-  assert.strictEqual(topics.prepare(topicWith(1, { tokens: 20001 }), { now: NOW, card: CARD }).rebuilt.reason, 'size');
-  assert.strictEqual(topics.prepare(topicWith(1, { tokens: 20000 }), { now: NOW, card: CARD }).rebuilt, null);
+test('a history past the seed of 60001 bytes rebuilds and of 60000 does not, whatever the last prompt cost', () => {
+  assert.strictEqual(topics.prepare(topicWith(1, { size: 59972, tokens: 0 }), { now: NOW, card: CARD }).rebuilt.reason, 'size');
+  assert.strictEqual(topics.prepare(topicWith(1, { size: 59971, tokens: 400000 }), { now: NOW, card: CARD }).rebuilt, null);
 });
 
 test('a rebuild carries whole exchanges and says how many it dropped', () => {

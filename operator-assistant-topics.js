@@ -8,6 +8,7 @@ const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const COLD_AFTER_MS = 3300000;
 const CUT_AT_TOKENS = 20000;
+const BYTES_PER_TOKEN = 3;
 const CARRY_PAIRS = 3;
 const CARRY_MAX_BYTES = 12288;
 const CARRY_NOTICE_RE = /^\[host notice\] \d+ earlier exchanges of this thread are not shown to you; the operator's log holds them\.\n\n/;
@@ -79,6 +80,10 @@ function cardNotice(scope, cardText) {
   return `[host notice] The ${scope} card was rebuilt from the records; this card replaces the one at the start of this thread.\n\n${cardText}[end of host notice]\n\n`;
 }
 
+function historyTokens(messages) {
+  return Math.ceil(messages.slice(2).reduce((n, m) => n + Buffer.byteLength(m.content), 0) / BYTES_PER_TOKEN);
+}
+
 function exchangesOf(messages) {
   const out = [];
   for (let i = 2; i + 1 < messages.length; i += 2) {
@@ -94,7 +99,7 @@ function prepare(topic, { now = Date.now(), card, coldAfterMs = COLD_AFTER_MS, c
   if (!topic.messages.length) reason = 'first';
   else if (reseed && card.sha !== topic.cardSha) reason = 'records';
   else if (topic.lastTurnAt == null || at - Date.parse(topic.lastTurnAt) >= coldAfterMs) reason = 'cold';
-  else if (topic.lastPromptTokens > cutAtTokens) reason = 'size';
+  else if (historyTokens(topic.messages) > cutAtTokens) reason = 'size';
   if (!reason) {
     const notice = card.sha !== topic.cardSha ? cardNotice(topic.scope, card.text) : null;
     return { messages: topic.messages, notice, rebuilt: null };

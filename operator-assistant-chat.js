@@ -15,7 +15,6 @@ const CATALOG = require('./resources/operator-assistant/tools.json');
 const MODEL = 'claude-sonnet-5-5';
 const EFFORT = 'medium';
 const CORE_FILE = path.join(__dirname, 'resources', 'operator-assistant', 'core.md');
-const BYTES_PER_TOKEN = 3;
 const FRONT = router.FRONT;
 const ALL_TEAMS = '*';
 const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records'];
@@ -251,11 +250,10 @@ function createConversation({
     }
     const [scope, slug] = thread.split('/');
     const files = context.recordFiles(recordsRoot, scope);
-    const built = card.build(scope, { records, root: recordsRoot, now: at, topic: slug || null });
+    const built = card.build(scope, { records, root: recordsRoot, now: null, topic: slug || null });
     const seed = context.seedRecords(scope, { records, root: recordsRoot, topic: slug || null, maxBytes });
     const seedCard = { text: `${operatorNotes()}${built.text}\n${seed.sentence}\n${seed.text}`, sha: topic.meta ? topic.cardSha : seed.key };
-    const cutAtTokens = topics.CUT_AT_TOKENS + Math.ceil(Buffer.byteLength(seedCard.text) / BYTES_PER_TOKEN);
-    let prepared = topics.prepare(topic, { now: at, card: seedCard, reseed: true, cutAtTokens });
+    let prepared = topics.prepare(topic, { now: at, card: seedCard, reseed: true });
     if (prepared.notice) prepared = topics.withNotice(prepared, prepared.notice.trimEnd());
     const base = prepared.rebuilt || !topic.meta ? { files, delivered: {}, tier: seed.tier, cardSha: seed.key } : { delivered: {}, ...topic.meta, cardSha: topic.cardSha };
     const changed = Object.keys(files).filter((n) => files[n] !== base.files[n] && base.delivered[n] !== files[n]);

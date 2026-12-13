@@ -61,8 +61,8 @@ async function onLine(line) {
   const result = replies[(turns - 1) % replies.length];
   emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: result }] } });
   emit({
-    type: 'result', subtype: 'success', is_error: false, num_turns: 1, result, total_cost_usd: total, stop_reason: 'end_turn',
-    usage: { input_tokens: 1630, cache_read_input_tokens: 5210, cache_creation_input_tokens: 581, output_tokens: 402 },
+    type: 'result', subtype: 'success', is_error: false, num_turns: config.requests || 1, result, total_cost_usd: total, stop_reason: 'end_turn',
+    usage: config.usage || { input_tokens: 1630, cache_read_input_tokens: 5210, cache_creation_input_tokens: 581, output_tokens: 402 },
   });
 }
 rl.on('close', () => process.exit(0));
