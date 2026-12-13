@@ -121,7 +121,7 @@ test('a late reply starts a read-only follow-up job in the same thread whose ans
   const results = [];
   const inFollowUp = [];
   try {
-    w.onWait = (fire) => fire();
+    w.onWait = (fire) => setImmediate(fire);
     w.steps.push(ask(w, results));
     await svc.send({ text: '@clodex ask the lead whether t7 is merged' });
     const ref = results[0].reply.match(/\(ref (as-[0-9a-f]{16})\)/)[1];
@@ -159,7 +159,7 @@ test('a late reply while a turn runs queues behind it: the follow-up turn starts
   const svc = createService(w.deps());
   const results = [];
   try {
-    w.onWait = (fire) => fire();
+    w.onWait = (fire) => setImmediate(fire);
     w.steps.push(ask(w, results));
     await svc.send({ text: '@clodex ask the lead' });
     let during = null;
@@ -187,7 +187,7 @@ test('the key inside a reply is redacted in the tool result, the follow-up notic
     const svc = createService(w.deps());
     const results = [];
     try {
-      w.onWait = late ? (fire) => fire() : () => { w.rows = [`#640 the key is ${KEY}`]; setImmediate(() => svc.seatActivity('clodex-lead', 'idle', true)); };
+      w.onWait = late ? (fire) => setImmediate(fire) : () => { w.rows = [`#640 the key is ${KEY}`]; setImmediate(() => svc.seatActivity('clodex-lead', 'idle', true)); };
       w.steps.push(ask(w, results));
       await svc.send({ text: '@clodex ask the lead' });
       if (late) {
@@ -212,7 +212,7 @@ test('a pending reply expires after 60 minutes with one host note in the thread'
   const w = world();
   const svc = createService(w.deps());
   try {
-    w.onWait = (fire) => fire();
+    w.onWait = (fire) => setImmediate(fire);
     w.steps.push(ask(w, []));
     await svc.send({ text: '@clodex ask the lead' });
     const op = w.replyLines()[0][1];
@@ -237,7 +237,7 @@ test('a seat that is gone while a reply is pending ends the watch with one host 
   const w = world();
   const svc = createService(w.deps());
   try {
-    w.onWait = (fire) => fire();
+    w.onWait = (fire) => setImmediate(fire);
     w.steps.push(ask(w, []));
     await svc.send({ text: '@clodex ask the lead' });
     const op = w.replyLines()[0][1];
@@ -274,7 +274,7 @@ test('dry, off and a refused send register nothing and never wait', async () => 
 test('a restart with a pending reply on disk resumes the watch and answers late', async () => {
   const w = world();
   const first = createService(w.deps());
-  w.onWait = (fire) => fire();
+  w.onWait = (fire) => setImmediate(fire);
   w.steps.push(ask(w, []));
   await first.send({ text: '@clodex ask the lead' });
   first.dispose();
@@ -364,4 +364,41 @@ test('the conversation issues a follow-up job the read verbs only', () => {
   assert.deepStrictEqual(JSON.parse(JSON.stringify(job.mandate)), { node: '', team: 'clodex', verbs: READS });
   assert.strictEqual(Object.isFrozen(job.mandate.verbs), true);
   assert.deepStrictEqual([job.proc, job.role, job.thread], ['desk', 'followup', 'clodex']);
+});
+
+test('the act gate hands a real send to its watch with the write seen, and returns the op; without a watch nothing changes', async () => {
+  const { createActs } = require('../operator-assistant-acts.js');
+  const job = { id: 'j1', state: 'running', generation: 1, thread: 'clodex', mandate: { node: '', team: 'clodex', verbs: ['message_lead'] } };
+  const build = (watch, deliver) => createActs({
+    dir: null, mode: () => 'on', now: () => T0, mintRef: () => 'as-ref1', resolveLead: async () => 'clodex-lead', ticketOf: async () => null,
+    deliverAsOperator: deliver, append: (e, at) => ({ at, ...e }), read: () => [], note: () => {}, watch,
+  });
+  const seen = [];
+  const watch = { sent: (x) => seen.push(['sent', { ...x, job: x.job.id }]), written: (op) => seen.push(['written', op]) };
+  let later = null;
+  const queued = build(watch, (seat, text, opts) => { later = opts.onWrite; return { ok: true, status: 'queued' }; });
+  const out = await queued.run({ job, generation: 1, verb: 'message_lead', args: { team: 'clodex', text: QUESTION } });
+  assert.deepStrictEqual(out, { ok: true, status: 'queued', reply: 'queued for clodex-lead on team clodex (ref as-ref1); it will be delivered when the seat is ready; do not retry', op: seen[0][1].op });
+  later('injected');
+  assert.deepStrictEqual(seen, [
+    ['sent', { op: out.op, ref: 'as-ref1', verb: 'message_lead', to: { node: '', team: 'clodex', seat: 'clodex-lead' }, payload: QUESTION, job: 'j1', written: false }],
+    ['written', out.op],
+  ]);
+  const opts = [];
+  const bare = build(null, (seat, text, o) => { opts.push(o); return { ok: true, status: 'delivered' }; });
+  assert.deepStrictEqual(await bare.run({ job, generation: 1, verb: 'message_lead', args: { team: 'clodex', text: QUESTION } }), { ok: true, status: 'delivered', reply: 'delivered to clodex-lead on team clodex (ref as-ref1); do not retry' });
+  assert.deepStrictEqual(opts, [{ ref: 'as-ref1' }]);
+});
+
+test('_emitActivity hands every activity edge to the onActivity dep with its turn-end flag', () => {
+  const { mkPark } = require('./lib/session-fixtures');
+  const taps = [];
+  const { m } = mkPark({ onActivity: (name, state, turnEnd) => taps.push([name, state, turnEnd]) });
+  m._sendToSession = () => {};
+  m.windowForSession = () => null;
+  m.sessions.set('alice', { name: 'alice', agentType: 'claude', activityState: 'idle' });
+  m._emitActivity('alice', 'thinking', false);
+  m._emitActivity('alice', 'idle', false);
+  m._emitActivity('alice', 'idle', true);
+  assert.deepStrictEqual(taps, [['alice', 'thinking', false], ['alice', 'idle', false], ['alice', 'idle', true]]);
 });

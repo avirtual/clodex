@@ -133,9 +133,9 @@ function createService({
     return createReplies({
       home, fs, path, now: () => now().getTime(), log,
       cursorOf: seatCursor, seatState, readAfter: readReply,
-      activity: (e) => noted(e),
+      activity: (e) => noted(e, now().getTime()),
       onLate: (pending, notice) => { followUps.push({ pending, notice }); drainFollowUps(); },
-      onEnded: (pending, text) => noted({ kind: 'note', thread: pending.thread, replyTo: pending.replyTo, followUp: pending.op, text }),
+      onEnded: (pending, text) => noted({ kind: 'note', thread: pending.thread, replyTo: pending.replyTo, followUp: pending.op, text }, now().getTime()),
       redact: (s) => { loadSecret(); return redact(s); },
       ...replyOptions,
     });
