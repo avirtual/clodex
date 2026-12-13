@@ -234,6 +234,7 @@ bundle), whose packaged form is the Docker image under
   **operator-assistant-chat.js** `createChat` (the conversation loop, `CORE_FILE`);
   **operator-assistant-launch.js** argv parsing, key read, child env, clodent check;
   **operator-assistant-proc.js** `createProc` (the clodent child, `argvFor`);
+  **operator-assistant-supervisor.js** `createSupervisor` (the desk and worker clodent processes, `proc.json` orphan reap);
   **operator-assistant-router.js** `route` (`@scope/topic` addressing);
   **operator-assistant-card.js** a scope's card from its records;
   **operator-assistant-context.js** a thread's seed and per-turn record context;
