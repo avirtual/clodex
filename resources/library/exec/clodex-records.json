@@ -1,0 +1,80 @@
+{
+  "argv": ["/usr/bin/env", "node", "${CLODEX_BIN}/clodex-records.js"],
+  "description": "Write a project record (action add) when you take a decision, get a ruling, make or close a commitment, or are corrected. The payload may span lines; {\"action\":\"help\"} lists its fields.",
+  "timeoutMs": 10000,
+  "maxBytes": 8192,
+  "replyStderr": true,
+  "replyMaxBytes": 12000,
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["action"],
+    "properties": {
+      "action": { "type": "string", "enum": ["add", "check", "show", "help"] },
+      "kind": { "type": "string", "enum": ["decision", "rule", "commitment", "question", "outcome", "observation"] },
+      "topics": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "type": "string", "minLength": 1, "maxLength": 48 } },
+      "taken_by": { "type": "string", "enum": ["principal", "self"] },
+      "at": { "type": "string", "maxLength": 20 },
+      "owner": { "type": "string", "minLength": 1, "maxLength": 200 },
+      "due": { "type": "string", "maxLength": 20 },
+      "supersedes": {
+        "type": "array",
+        "maxItems": 16,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "clause", "how"],
+          "properties": {
+            "id": { "type": "string", "maxLength": 100 },
+            "clause": { "type": "string", "maxLength": 8 },
+            "how": { "type": "string", "enum": ["replaces", "reverses", "narrows", "answers", "fulfils", "drops", "withdraws"] }
+          }
+        }
+      },
+      "depends_on": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 100 } },
+      "names": {
+        "type": "array",
+        "maxItems": 16,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["term", "means"],
+          "properties": {
+            "term": { "type": "string", "minLength": 1, "maxLength": 48 },
+            "means": { "type": "string", "minLength": 1, "maxLength": 160 }
+          }
+        }
+      },
+      "sources": {
+        "type": "array",
+        "maxItems": 16,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "ref"],
+          "properties": {
+            "type": { "type": "string", "enum": ["log", "inbox", "ticket", "file"] },
+            "ref": { "type": "string", "minLength": 1, "maxLength": 500 }
+          }
+        }
+      },
+      "clauses": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "text"],
+          "properties": {
+            "type": { "type": "string", "enum": ["statement", "reason", "rejected", "unknown"] },
+            "text": { "type": "string", "minLength": 1, "maxLength": 300 },
+            "quote": { "type": "string", "minLength": 1, "maxLength": 400 }
+          }
+        }
+      },
+      "topic": { "type": "string", "maxLength": 48 },
+      "id": { "type": "string", "maxLength": 100 }
+    }
+  }
+}
