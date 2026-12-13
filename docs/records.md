@@ -46,7 +46,7 @@ Header lines are `key: value`, then one empty line, then the clauses. UTF-8, LF 
 - `superseded` (replaces, reverses, narrows), `answered`, `fulfilled`, `dropped`, `withdrawn`: closed by the records listed.
 - `pending`: the record names a record that is not held; its edges wait.
 - `unresolved`: two records close the same clause in different ways. Neither wins by date or id. Only a later record that supersedes both and states its own outcome for that clause clears it.
-- A cycle, two records each superseding the other whole, leaves both unresolved.
+- A cycle, records superseding each other whole in a loop of any length, leaves every record in it unresolved.
 
 A clause with a quote is shown as `quoted`; one without is the writer's reading.
 
@@ -57,3 +57,33 @@ A clause with a quote is shown as `quoted`; one without is the writer's reading.
     node ~/.clodex/bin/clodex-records.js show <scope> [<id>] [--root <dir>] [--json]
 
 `check` lists rejected files with the reason and line, then per topic the live clauses and the closed ones with the record that closed each, then every conflict with the text of each position. It exits 1 when a file was rejected. `show` prints a record as written, the state of each clause, its sources, its history (what it closed, what closes it or claims to, what it depends on and what depends on it) and the conflicts it is part of; with a scope and no id it shows every record of the scope. Neither writes anything.
+
+## Writing records
+
+A seat writes through the `clodex-records` exec command, once the operator adds `clodex-records` to that seat's `execCommands`. Nothing ships granted.
+
+    [agent:exec clodex-records] {"action":"add","kind":"decision","topics":["ride-xp"],"taken_by":"principal",
+      "supersedes":[{"id":"avh-20261201-p7ma","clause":"all","how":"replaces"}],
+      "clauses":[{"type":"statement","text":"A horse earns ride XP for at most 2 hours of riding a day.",
+                  "quote":"a horse earns ride xp for at most 2 hours of riding a day"}]}
+
+The payload may span lines: the intent scanner keeps reading lines after the head until the JSON is complete (up to 64 KB, stopping at the next intent line), and the command caps the payload at 8192 bytes. Optional fields are `at`, `owner`, `due`, `depends_on` (ids), `names` (`{term, means}`) and `sources` (`{type, ref}`). `{"action":"help"}` lists them; `{"action":"check"}` (optional `topic`) and `{"action":"show","id":…}` read the seat's own scope.
+
+The host sets the header: `writer` is the seat (`CLODEX_SEAT`), `scope` the seat's team (`CLODEX_TEAM`) or, for a seat on no team, the seat, and `node` is this node's label, as the app names it: `CLODEX_LABEL` when set, else the host name without `.local`. A payload naming `writer`, `scope` or `node` is refused. The command mints the id, validates the file with the same rules `check` applies, and writes it once without overwriting anything; it replies `recorded <id>`.
+
+Each refusal is one line, `refused <code>: <detail>`:
+
+- `schema`: a field that is not allowed, missing, of the wrong type, or not one line;
+- `not-held`: a `supersedes` or `depends_on` id that is not a record of the scope;
+- `missing-clause`: a `supersedes` edge onto a clause the target does not have;
+- `already-targeted`: a clause another record already closed, unless the draft also supersedes that record with `all`;
+- any rule of the record format, by its code and line, such as `quote-not-principal`.
+
+The `already-targeted` check reads the scope once before the write and holds no lock, so two seats adding at the same moment can still both close one clause; `check` then shows it `unresolved`.
+
+From a shell, `node ~/.clodex/bin/clodex-records.js add <scope> --file <payload.json> [--root <dir>]` does the same with `writer: cli` and replies on stdout.
+
+## The trust claim
+
+1. A seat without `protectCredentials` gets no sandbox, so it can read and write every file under `~/.clodex`, records included. A seat with `protectCredentials` is denied writes to each top-level entry of `~/.clodex` except `projects` that existed when its settings were built, `memory/` included, and is denied reads only of token and credential files: it can read every record, and it can write `memory/` if that directory was created after it launched. The exec command runs as a host child outside the seat's sandbox, so it writes for both kinds of seat. `test/records-lead-access.test.js` records this fact.
+2. In this first step nothing attributes a record. `writer` on a record written through the exec command is the seat the host ran it for; a file placed by hand can name any writer, and nothing checks who said the words a quote carries.

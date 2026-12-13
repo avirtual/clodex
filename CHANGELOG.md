@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Added: Project records. A record is a plain text file under ~/.clodex/memory/<team>/records/ stating one decision in numbered clauses. `node ~/.clodex/bin/clodex-records.js check <team>` lists what is currently live, what was superseded and by which record, and what conflicts; `show <id>` prints one record with its sources and history. Every record is shown as unattested.
+- Added: The clodex-records exec command. A session you grant it to can write project records as it works. Records written this way name the session that wrote them; nothing yet checks who said the words a record quotes.
 
 ## 5.244.3 — 2026-12-13
 

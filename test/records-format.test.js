@@ -141,5 +141,5 @@ test('parseRecord alone keeps grammar and leaves field values to validateRecord'
 test('the script has no local require, so its flat copy into ~/.clodex/bin runs', () => {
   const src = fs.readFileSync(SCRIPT, 'utf8');
   const requires = [...src.matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]).sort();
-  assert.deepStrictEqual(requires, ['fs', 'os', 'path']);
+  assert.deepStrictEqual(requires, ['crypto', 'fs', 'os', 'path']);
 });

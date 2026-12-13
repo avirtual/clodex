@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { readRecord, buildIndex } = require('../scripts/clodex-records.js');
+const { readRecord, buildIndex, formatCheck } = require('../scripts/clodex-records.js');
 const { FIXTURE } = require('./lib/records-fixture');
 
 function rec({ id, kind = 'decision', taken_by = 'self', supersedes = [], depends_on = [], clauses = ['statement: It is so.'] }) {
@@ -125,6 +125,35 @@ test('two records each superseding the other are a cycle and both are unresolved
     ],
     issues: [{ code: 'cycle', records: ['avh-20261211-aaaa', 'avh-20261211-bbbb'] }],
   });
+});
+
+test('three records superseding each other in a loop are one cycle and all three are unresolved', () => {
+  const records = [
+    rec({ id: 'avh-20261211-aaaa', supersedes: ['avh-20261211-bbbb all replaces'] }),
+    rec({ id: 'avh-20261211-bbbb', supersedes: ['avh-20261211-cccc all replaces'] }),
+    rec({ id: 'avh-20261211-cccc', supersedes: ['avh-20261211-aaaa all replaces'] }),
+  ];
+  const index = buildIndex(records);
+  assert.deepStrictEqual(index, {
+    rows: [
+      row('avh-20261211-aaaa#c1', 'statement', false, 'unresolved', ['avh-20261211-bbbb', 'avh-20261211-cccc']),
+      row('avh-20261211-bbbb#c1', 'statement', false, 'unresolved', ['avh-20261211-aaaa', 'avh-20261211-cccc']),
+      row('avh-20261211-cccc#c1', 'statement', false, 'unresolved', ['avh-20261211-aaaa', 'avh-20261211-bbbb']),
+    ],
+    issues: [{ code: 'cycle', records: ['avh-20261211-aaaa', 'avh-20261211-bbbb', 'avh-20261211-cccc'] }],
+  });
+  const text = formatCheck({ records: records.map((record) => ({ record, file: `avh/records/${record.id}.md`, text: '' })), rejected: [] }, index, null);
+  assert.ok(text.includes('  cycle avh-20261211-aaaa, avh-20261211-bbbb and avh-20261211-cccc supersede each other in a loop\n'), text);
+});
+
+test('a chain that does not close is no cycle', () => {
+  const index = buildIndex([
+    rec({ id: 'avh-20261211-aaaa', supersedes: ['avh-20261211-bbbb all replaces'] }),
+    rec({ id: 'avh-20261211-bbbb', supersedes: ['avh-20261211-cccc all replaces'] }),
+    rec({ id: 'avh-20261211-cccc' }),
+  ]);
+  assert.deepStrictEqual(index.issues, []);
+  assert.deepStrictEqual(index.rows.map((r) => r.state), ['live', 'superseded', 'superseded']);
 });
 
 test('an edge onto a clause the target does not have is reported and not applied', () => {
