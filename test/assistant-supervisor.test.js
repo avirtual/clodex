@@ -135,12 +135,13 @@ test('proc.json holds the spawned row as a literal and is gone after exit', asyn
 });
 
 test('a stale proc.json row with the same start time is group-killed, another start time only dropped', async () => {
-  const { sup, world, procFile, acct, procJson } = setup({ kernelStartTime: (pid) => ({ 5000: 111, 5001: 333 })[pid] });
+  const { sup, world, procFile, acct, procJson } = setup({ kernelStartTime: (pid) => ({ 5000: 111, 5001: 333, 5002: null })[pid] });
   fs.mkdirSync(acct.home, { recursive: true });
-  fs.writeFileSync(procFile, JSON.stringify({ desk: { pid: 5000, startTime: 111 }, worker: { pid: 5001, startTime: 222 }, hostPid: 1 }));
+  fs.writeFileSync(procFile, JSON.stringify({ desk: { pid: 5000, startTime: 111 }, worker: { pid: 5001, startTime: 222 }, spare: { pid: 5002, startTime: null }, hostPid: 1 }));
   assert.deepStrictEqual(sup.reapOrphan(), [
     { proc: 'desk', pid: 5000, action: 'killed' },
     { proc: 'worker', pid: 5001, action: 'dropped' },
+    { proc: 'spare', pid: 5002, action: 'dropped' },
   ]);
   assert.deepStrictEqual(world.kills, [{ pid: 5000, sig: 'SIGTERM' }]);
   assert.strictEqual(procJson(), null);
@@ -190,6 +191,26 @@ test('dispose() signals the group at once and does not wait', async () => {
   assert.deepStrictEqual(world.kills, [{ pid: 4242, sig: 'SIGTERM' }]);
   assert.strictEqual(world.children[0].exited, true);
   assert.strictEqual(sup.status().desk.proc, 'down');
+  await assert.rejects(sup.procs.desk.turn('hi', 'ctx'), (err) => err.code === 'disposed');
+  assert.strictEqual(world.children.length, 1);
+});
+
+test('a turn sent from the catch of an answered-interrupt abort goes to a fresh process', async () => {
+  const world = fakeWorld({ autoReply: false, answerInterrupt: true });
+  const { sup } = setup({ world });
+  const desk = sup.procs.desk;
+  await desk.ensure();
+  const t = desk.turn('hi', 'ctx');
+  const again = t.catch((err) => {
+    assert.strictEqual(err.code, 'aborted');
+    return desk.turn('again', 'ctx');
+  });
+  await tick();
+  desk.abort();
+  await until(() => world.children.length === 2 && world.children[1].lines.length === 1);
+  assert.deepStrictEqual(world.children[0].lines.map((l) => JSON.parse(l).type), ['user', 'control_request']);
+  world.result(world.children[1], { text: 'second' });
+  assert.strictEqual((await again).text, 'second');
 });
 
 test('each missing prerequisite gives its needs and spawns nothing', async (t) => {

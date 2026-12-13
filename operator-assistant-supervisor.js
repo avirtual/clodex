@@ -104,6 +104,8 @@ function createSupervisor({
     let busy = 0;
     let abortReason = null;
     let idleTimer = null;
+    let aborting = null;
+    let disposed = false;
 
     function clearIdle() {
       if (idleTimer) clearTimer(idleTimer);
@@ -140,6 +142,7 @@ function createSupervisor({
     }
 
     async function spawnProc(day, budgetUsd) {
+      if (disposed) throw coded(`${name} is disposed`, 'disposed');
       const versionEnv = { ...pick(baseEnv), CLODENT_HOME: clodentHome };
       const pre = preflight(versionEnv);
       needs = pre.needs || null;
@@ -197,14 +200,15 @@ function createSupervisor({
       return ensuring;
     }
 
-    async function up() {
+    async function up(dayCheck) {
       if (ensuring) await ensuring;
-      if (!proc || proc.state === 'down') await ensure({ budgetUsd: wantBudget });
+      if (dayCheck || !proc || proc.state === 'down') await ensure({ budgetUsd: wantBudget });
+      if (!proc) throw coded(`${name} is not running`, 'spawn');
       return proc;
     }
 
     async function setMessages(messages) {
-      const p = await up();
+      const p = await up(true);
       busy += 1;
       clearIdle();
       try {
@@ -224,9 +228,10 @@ function createSupervisor({
     }
 
     async function turn(text, context, { timeoutMs = turnTimeoutMs } = {}) {
-      const p = await up();
+      const p = await up(false);
       if (inflight) throw coded(`${name} is busy`, 'busy');
       abortReason = null;
+      aborting = null;
       clearIdle();
       const run = p.turn(text, context);
       inflight = { proc: p, settled: run.then(() => {}, () => {}) };
@@ -235,14 +240,16 @@ function createSupervisor({
       try {
         result = await run;
       } catch (err) {
-        if (abortReason) throw abortedError();
-        throw coded(redact(err && err.message ? err.message : err), 'turn-failed');
+        if (!abortReason) throw coded(redact(err && err.message ? err.message : err), 'turn-failed');
       } finally {
         clearTimer(timer);
         inflight = null;
         scheduleIdle();
       }
-      if (abortReason) throw abortedError();
+      if (abortReason) {
+        if (aborting) await aborting;
+        throw abortedError();
+      }
       if (result.budgetStop) {
         say({ kind: 'budget-stop', proc: name, pid: p.pid });
         await stopProc(p);
@@ -250,18 +257,21 @@ function createSupervisor({
       return result;
     }
 
-    async function abortWith(reason) {
+    function abortWith(reason) {
       const f = inflight;
-      if (!f || abortReason) return false;
+      if (!f || abortReason) return Promise.resolve(false);
       abortReason = reason;
       const p = f.proc;
       p.interrupt();
       say({ kind: 'abort', proc: name, reason, pid: p.pid });
-      let t = null;
-      await Promise.race([f.settled, new Promise((r) => { t = setTimer(r, interruptWaitMs); })]);
-      clearTimer(t);
-      killHard(p);
-      return true;
+      aborting = (async () => {
+        let t = null;
+        await Promise.race([f.settled, new Promise((r) => { t = setTimer(r, interruptWaitMs); })]);
+        clearTimer(t);
+        killHard(p);
+        return true;
+      })();
+      return aborting;
     }
 
     function status() {
@@ -272,6 +282,7 @@ function createSupervisor({
     }
 
     function dispose() {
+      disposed = true;
       clearIdle();
       const p = proc;
       proc = null;

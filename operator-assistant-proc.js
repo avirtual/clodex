@@ -108,7 +108,7 @@ function createProc({
       pending = { kind: 'init', resolve: (v) => { clearTimeout(initTimer); resolve(v); }, reject: fail };
       spawned = spawn(cmd, [...pre, ...args], { cwd: workDir, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
       child = spawned;
-      killOnHostExit = () => { try { spawned.kill('SIGKILL'); } catch { } };
+      killOnHostExit = () => { killGroup(spawned.pid, 'SIGKILL'); };
       process.on('exit', killOnHostExit);
       initTimer = setTimeout(() => settle('reject', new Error(`clodent sent no init within ${initTimeoutMs / 1000} s`)), initTimeoutMs);
       state.value = 'starting';
