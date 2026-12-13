@@ -223,7 +223,7 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
   const w = world();
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; }, proxyBase }));
   assert.deepStrictEqual(Object.keys(got).sort(), [
-    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'log', 'ports', 'proxyBase', 'recordsRoot', 'records', 'resolveLead', 'ticketOf',
+    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'log', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'ticketOf',
   ]);
   assert.strictEqual(got.proxyBase, proxyBase);
 });
