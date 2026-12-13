@@ -571,7 +571,7 @@
 | `handle:drawer:inspectSelection` | the armed selection for a seat | none | manager.inspectSelection | unpinned |
 | `handle:drawer:releaseSelection` | releases the armed selection | seat route hints via manager | manager.releaseSelection | drawer-services-seam.test.js |
 | `obj` | a plain-object argument, else `{}` | none | none | unpinned |
-| `viaAssistant` | wraps an Assistant handler: the `unavailable` refusal with no service, a thrown error as `{ ok: false, code: 'error' }` | none | getOpAssistant | assistant-wiring.test.js |
+| `viaAssistant` | wraps an Assistant handler: the `unavailable` refusal with no service, a thrown error as `{ ok: false, code: 'error' }` | none | getOpAssistant | unpinned |
 | `handle:opAssistant:state` | the Assistant's state | none | svc.state | assistant-wiring.test.js |
 | `handle:opAssistant:log` | a page of the conversation log | none | svc.log | assistant-wiring.test.js |
 | `handle:opAssistant:send` | sends one message as a turn | assistant home | svc.send | assistant-wiring.test.js |

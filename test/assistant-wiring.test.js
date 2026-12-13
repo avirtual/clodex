@@ -33,7 +33,7 @@ function register(deps) {
 const opChannels = (handlers) => [...handlers.keys()].filter((c) => c.startsWith('opAssistant:'));
 
 function world({ config = { v: 1, enabled: false }, calls = [], replies } = {}) {
-  const registryDir = mkTmpRoot('awire-');
+  const registryDir = mkTmpRoot('w-');
   const home = path.join(registryDir, 'assistant');
   const accountDir = path.join(registryDir, 'accounts', 'api');
   for (const s of ['clodex', 'loose']) {

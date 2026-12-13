@@ -8,9 +8,9 @@
 | `resolveRegistryDir` | the `~/.clodex` root: `seams.registryDir` if given, a throw under `node --test`, else `defaultClodexHome()` | none (pure; reads NODE_TEST_CONTEXT) | clodex-paths.defaultClodexHome | engine-registry-dir-seam.test.js |
 | `wireSafeHostname` | the hostname minus `.local` if `validOrigin` accepts it, else normalised by `boxLabel`; `clodex` plus one warn when `validOrigin` still rejects it | none (pure) | sandbox.boxLabel, peer-outbox.validOrigin | instance-label.test.js |
 | `resolveSelfLabel` | this box's peer wire label: a trimmed `CLODEX_LABEL` that `validOrigin` accepts, else `wireSafeHostname` | none (pure) | wireSafeHostname, peer-outbox.validOrigin | instance-label.test.js |
-| `readOpAssistantConfig` | the Assistant's `config.json` as an object, `{}` when absent or unparsable | none (reads the file) | none | assistant-wiring.test.js |
-| `opAssistantClodent` | the clodent binary: config `clodent`, else `CLODEX_ASSISTANT_CLODENT`, else `clodent`, resolved on PATH when found | none | readOpAssistantConfig | assistant-wiring.test.js |
-| `opAssistantUnavailable` | the stand-in service after a failed construction: state with `needs: 'error'`, every method an `error` refusal | none (pure) | none | assistant-wiring.test.js |
+| `readOpAssistantConfig` | the Assistant's `config.json` as an object, `{}` when absent or unparsable | none (reads the file) | none | unpinned |
+| `opAssistantClodent` | the clodent binary: config `clodent`, else `CLODEX_ASSISTANT_CLODENT`, else `clodent`, resolved on PATH when found | none | readOpAssistantConfig | unpinned |
+| `opAssistantUnavailable` | the stand-in service after a failed construction: state with `needs: 'error'`, every method an `error` refusal | none (pure) | none | unpinned |
 | `createOpAssistant` | the Assistant service over the engine's sources (ports.local, `deliverAsOperator`, lead, ticket, team lookup, `opAssistant:changed` push), first enable defaulting acting to dry | the service | operator-assistant-service.createService, operator-assistant-ports.createLocalPorts | assistant-wiring.test.js |
 | `diagWarning` | the single highest-priority startup banner text for a diagnostics object, or null | none (pure) | none | diag-tools.test.js |
 | `diagLines` | the diagnostics object rendered as the console block, ending with the `diagWarning` text | none (pure) | diagWarning | deploy-visible.test.js |
