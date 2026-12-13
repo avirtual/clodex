@@ -40,9 +40,9 @@ After each answer a dim line gives the topic, the turn's cost, its seconds and t
 
 ## Spend
 
-The day ceiling is a soft limit per local day. Before a turn the assistant writes a reservation of the larger of 0.10 USD and twice the dearest of the last 50 turns, and refuses the turn when today's spend plus that reservation would pass the ceiling. After the turn the reservation is replaced by the real cost. A reservation with no result (a crash mid-turn) keeps counting at the reserved amount. clodent also runs with `--budget` set to what is left of the day when it starts. The process restarts when the local date changes.
+The day ceiling is a soft limit per local day. Before a turn the assistant writes a reservation of the largest of 0.10 USD, twice the dearest of the last 50 turns, and an estimate from the bytes the turn writes to and reads from the prompt cache, and refuses the turn when today's spend plus that reservation would pass the ceiling. After the turn the reservation is replaced by the real cost. A reservation with no result (a crash mid-turn) keeps counting at the reserved amount. clodent also runs with `--budget` set to what is left of the day when it starts. The process restarts when the local date changes.
 
-The first turn of a thread costs more: it writes the thread's records to the prompt cache, which holds them for an hour.
+The first turn of a thread costs more: it writes the thread's card and records to the prompt cache, which holds them for an hour. A record written later is appended to the thread as a host notice, so the cached history stays as it was; a record whose bytes changed, or a batch of new records over 32768 bytes, rebuilds the thread instead. A thread also rebuilds after 55 idle minutes.
 
 ## Files
 
