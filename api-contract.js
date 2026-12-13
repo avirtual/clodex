@@ -504,6 +504,19 @@ const API_CONTRACT = [
   { name: 'accountsSetApiKey', kind: 'invoke', channel: 'accounts:setApiKey' },
   { name: 'accountsClearApiKey', kind: 'invoke', channel: 'accounts:clearApiKey' },
   { name: 'accountsMoveByModel', kind: 'invoke', channel: 'accounts:move-by-model' },
+  { name: 'opAssistantState', kind: 'invoke', channel: 'opAssistant:state' },
+  { name: 'opAssistantLog', kind: 'invoke', channel: 'opAssistant:log' },
+  { name: 'opAssistantSend', kind: 'invoke', channel: 'opAssistant:send' },
+  { name: 'opAssistantAbort', kind: 'invoke', channel: 'opAssistant:abort' },
+  { name: 'opAssistantSetConfig', kind: 'invoke', channel: 'opAssistant:setConfig' },
+  { name: 'opAssistantActivity', kind: 'invoke', channel: 'opAssistant:activity' },
+  { name: 'opAssistantCompare', kind: 'invoke', channel: 'opAssistant:compare' },
+  { name: 'opAssistantClearUnknown', kind: 'invoke', channel: 'opAssistant:clearUnknown' },
+  { name: 'opAssistantDigest', kind: 'invoke', channel: 'opAssistant:digest' },
+  { name: 'opAssistantResolveHeld', kind: 'invoke', channel: 'opAssistant:resolveHeld' },
+  { name: 'opAssistantSetAway', kind: 'invoke', channel: 'opAssistant:setAway' },
+  { name: 'opAssistantSetCurrent', kind: 'invoke', channel: 'opAssistant:setCurrent' },
+  { name: 'onOpAssistantChanged', kind: 'on', channel: 'opAssistant:changed' },
   // Plugin transport. EXACTLY these five rows —
   // the whole plugin surface, for every plugin, forever. `pluginInvoke` is ONE
   // multiplexed channel over an engine-owned dispatch Map: the injected

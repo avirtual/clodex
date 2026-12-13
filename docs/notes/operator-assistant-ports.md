@@ -6,7 +6,7 @@ The deps the service injects, each an existing function:
 
 - `ticketsStore`: a `tickets-store.js` `createTicketsStore` instance; `board` and `ticket` call its `read` then `withArchive`.
 - `loadManifest`: `team-manifest.js` `loadManifest` (throws on a missing team; caught here as `null`). `team` returns only name, root, lead, role template/dispatch and roster seat/role, so a manifest's suite `env` never leaves.
-- `teamOfSeat`: `team-manifest.js` `teamOfSeat`; the session row's `team` is the fallback.
+- `teamOfSeat`: a seat name to its team name (a string, or `null`). `team-manifest.js` `teamOfSeat` returns the manifest object, so `engine.js` `createOpAssistant` passes its `.name`; the session row's `team` is the fallback.
 - `sessions`: `session-manager.js` `list()` rows, joined with each session's `activityTs` (the rows lack it, and `seats` shows `-` without it). Only name, role, activity, attention and ticket are copied out, never env or args.
 - `transcriptPath` + `tailMessages`: `transcript.js` `tailMessages` over the path `session-manager.js` reads as `fs.realpathSync(pathFor(REGISTRY_DIR, name, 'transcript'))`.
 - `execFile`: `child_process.execFile`. No existing runner does `git status --porcelain` + `git diff --stat` for a seat cwd (`engine.js` `fetchFileDiff` does one file), so the two calls are written here.

@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Added: `node scripts/assistant-chat.js` is a terminal assistant that answers questions about your projects from their project records, one clodent session behind it, with its spend tracked per day. Experimental.
+- Added: The Assistant (experimental, off by default): a conversation in the main window that answers questions about your projects from their records and from what it reads live (the board, a ticket, a seat's last output, your inbox), and can ask a ticket's lead for a status update as you. A switch sets acting to on, dry or off; every action and refusal is listed with its cause. Needs clodent 0.11.0 or newer and an API account.
 
 ## 5.244.4 — 2026-12-13
 
