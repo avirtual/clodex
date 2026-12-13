@@ -8,6 +8,10 @@
 | `resolveRegistryDir` | the `~/.clodex` root: `seams.registryDir` if given, a throw under `node --test`, else `defaultClodexHome()` | none (pure; reads NODE_TEST_CONTEXT) | clodex-paths.defaultClodexHome | engine-registry-dir-seam.test.js |
 | `wireSafeHostname` | the hostname minus `.local` if `validOrigin` accepts it, else normalised by `boxLabel`; `clodex` plus one warn when `validOrigin` still rejects it | none (pure) | sandbox.boxLabel, peer-outbox.validOrigin | instance-label.test.js |
 | `resolveSelfLabel` | this box's peer wire label: a trimmed `CLODEX_LABEL` that `validOrigin` accepts, else `wireSafeHostname` | none (pure) | wireSafeHostname, peer-outbox.validOrigin | instance-label.test.js |
+| `readOpAssistantConfig` | the Assistant's `config.json` as an object, `{}` when absent or unparsable | none (reads the file) | none | assistant-wiring.test.js |
+| `opAssistantClodent` | the clodent binary: config `clodent`, else `CLODEX_ASSISTANT_CLODENT`, else `clodent`, resolved on PATH when found | none | readOpAssistantConfig | assistant-wiring.test.js |
+| `opAssistantUnavailable` | the stand-in service after a failed construction: state with `needs: 'error'`, every method an `error` refusal | none (pure) | none | assistant-wiring.test.js |
+| `createOpAssistant` | the Assistant service over the engine's sources (ports.local, `deliverAsOperator`, lead, ticket, team lookup, `opAssistant:changed` push), first enable defaulting acting to dry | the service | operator-assistant-service.createService, operator-assistant-ports.createLocalPorts | assistant-wiring.test.js |
 | `diagWarning` | the single highest-priority startup banner text for a diagnostics object, or null | none (pure) | none | diag-tools.test.js |
 | `diagLines` | the diagnostics object rendered as the console block, ending with the `diagWarning` text | none (pure) | diagWarning | deploy-visible.test.js |
 
@@ -42,6 +46,7 @@ seams.enableCtl           —                                  —              
 seams.enableLocalTerminal —                                  —                                       true
 seams.enableConsole       —                                  —                                       true
 seams.enableAccounts      —                                  —                                       true
+seams.enableOpAssistant   —                                  false                                   true
 seams.webInfo             —                                  () => webHost ? webHost.info : null     () => null
 seams.registryDir         — (tests only)                     — (tests only)                          defaultClodexHome(); throws under node --test
 seams.noSeed              — (tests only)                     — (tests only)                          false; true throws outside node --test
@@ -394,7 +399,7 @@ seams.skillLister         — (tests only)                     — (tests only) 
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
-| `shutdown` | idempotent teardown: timers, pollers, scheduler, remote, peers, tunnels, ctl, drawer ptys, bash-live, then kill all seats, then speech | `didShutdown` and every stopped singleton | session-manager killAll, speaker stop | engine-web-info-seam.test.js drawer-pty.test.js ctl-service.test.js |
+| `shutdown` | idempotent teardown: timers, pollers, scheduler, remote, peers, tunnels, ctl, drawer ptys, bash-live, the Assistant service, then kill all seats, then speech | `didShutdown` and every stopped singleton | session-manager killAll, speaker stop | engine-web-info-seam.test.js drawer-pty.test.js ctl-service.test.js |
 | `listSpeakVoices` | the TTS voices from the engine's voice catalog | `voiceCatalog` | speaker.createVoiceCatalog | unpinned |
 | `getBashLive` | the live-console registry of in-flight Bash output | `bashLive` | bash-live.createBashLive | unpinned |
 
@@ -405,10 +410,10 @@ primary      manager, stores, syncRemoteServer, syncPeerManager, restoreSessions
 infra        REGISTRY_DIR, proxyPoller, wirescope, ProxyClient, pty, accounts, sessionMeta, sessionInfo
 accessors    getRemoteServer, getRemoteError, getPeerManager, getTunnelManager, getWebTunnelManager,
              getSandbox, getSandboxManager, getCtlService, getBashLive, getDrawerPtys, getPluginHost,
-             getPluginLoader, getPluginUpdates, refreshPluginUpdates, getHelpCorpus, checkTools, invalidateToolCache
+             getPluginLoader, getPluginUpdates, refreshPluginUpdates, getHelpCorpus, checkTools, invalidateToolCache, getOpAssistant
 remote       refreshRemoteToken, setRemoteToken, hasRemoteToken, openPeerWeb, closePeerWeb,
              forgetPeerAttached, forgetPeerControlled, rememberPeerControlled
-host flags   enableDrawerServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts
+host flags   enableDrawerServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts, enableOpAssistant
 session      restartClodex (= seams.restartHost), restartUnavailable, restartSession, waitForSessionExit,
              readSessionArgs, applySessionArgs, readSkillCatalog, applySessionSkills, moveAccountByModel,
              sessionScopeCtx, readSessionMeta, claudeProjectDir, rebuildAllStatusScripts, syncTerminalReports
