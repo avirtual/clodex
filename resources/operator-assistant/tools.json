@@ -1,7 +1,7 @@
 [
   {
     "name": "board",
-    "description": "A team's tickets, one line each: id, state, assignee, title. Archived tickets included. Omit team to use your job's team.",
+    "description": "A team's tickets, one line each: id, state, assignee, title. The first line counts open, in verify and closed; then every open ticket, those in verify or merging, and the most recently closed until 12 KB. Omit team to use your job's team; front gets one count line per team.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -123,6 +123,31 @@
         "text": { "type": "string", "description": "The message, sent verbatim." }
       },
       "required": ["team", "text"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "consult",
+    "description": "Ask one project's thread a question from its records and reads; returns its answer and cost. At most three per turn. Front only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "scope": { "type": "string", "description": "Project scope, as listed in the front context." },
+        "question": { "type": "string", "description": "The question, in your own words." }
+      },
+      "required": ["scope", "question"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "hand_over",
+    "description": "Hand the operator's message, unchanged, to one project's own thread, which answers it with its own tools and acts; that project becomes the current topic. Use it when he asks for something to be done on a project. Ends your turn: after it, write nothing more. Once per message. Front only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "scope": { "type": "string", "description": "Project scope, as listed in the front context." }
+      },
+      "required": ["scope"],
       "additionalProperties": false
     }
   }
