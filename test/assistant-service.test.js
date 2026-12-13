@@ -115,7 +115,7 @@ test('a full send with one board call: the call is answered, and the key is in n
     assert.deepStrictEqual(toolRows(answer)[0], { tool: 'board', args: {}, ok: true, bytes: 44 });
     assert.deepStrictEqual(toolRows(answer)[1].args, { id: '[key]' });
     assert.ok(answer.text.includes('[key]'), answer.text);
-    assert.ok(w.broadcasts.some((e) => e.kind === 'act' && e.state === 'would' && e.payload === 'ping [key]'), 'ENTER: the would entry carries the redacted text');
+    assert.ok(w.broadcasts.some((e) => e.kind === 'act' && e.state === 'refused' && e.gate === 'secret'), 'ENTER: the act carrying the key was refused');
     const call = w.fakeLog().find((l) => l.call);
     assert.deepStrictEqual(call.reply, { ok: true, status: 'ok', reply: 'board clodex: 1 ticket\nt7 open Fix the board' });
     assert.ok(w.broadcasts.length >= 2, 'ENTER: entries were broadcast');
@@ -397,4 +397,64 @@ test('assistant-chat without --tools refuses while a live holder has the service
   assert.strictEqual(err, `assistant-chat: another assistant holds ${lock} (pid ${process.ppid}); stop it first\n`);
   assert.strictEqual(fs.readFileSync(lock, 'utf8'), String(process.ppid));
   assert.deepStrictEqual(w.fakeLog().filter((l) => l.spawn), []);
+});
+
+const keyFiles = (home) => {
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.isFile() ? [path.join(d, e.name)] : []));
+  const files = walk(home).filter((f) => !f.startsWith(path.join(home, 'clodent-home') + path.sep));
+  assert.ok(files.some((f) => f.endsWith('service.lock')), 'ENTER: the lock file was walked');
+  return files.filter((f) => fs.readFileSync(f, 'utf8').includes(KEY));
+};
+
+for (const acting of ['on', 'dry']) {
+  test(`message_lead carrying the key under ${acting} is refused with gate secret, nothing is delivered and no file holds the key`, async () => {
+    const w = world({ acting, calls: [[{ tool: 'message_lead', args: { team: 'clodex', text: `the key is ${KEY}` } }]] });
+    const svc = createService(w.deps());
+    try {
+      assert.strictEqual((await svc.send({ text: '@clodex tell the lead' })).ok, true);
+      const call = w.fakeLog().find((l) => l.call);
+      assert.deepStrictEqual([call.reply.ok, call.reply.status], [false, 'secret']);
+      assert.deepStrictEqual(w.delivered, []);
+      const refused = svc.activity({}).entries.filter((e) => e.kind === 'act').map((e) => [e.state, e.gate, e.reason]);
+      assert.deepStrictEqual(refused, [['refused', 'secret', 'the message contains a credential; not sent']]);
+      assert.deepStrictEqual(keyFiles(w.home), []);
+    } finally {
+      svc.dispose();
+    }
+  });
+}
+
+test('a tool reply carrying the key reaches no written file and not the next set_messages', async () => {
+  const w = world({ calls: [[{ tool: 'board', args: {} }], []] });
+  const ticket = { ...TICKET, spec: `Fix the board ${KEY}\n\nbody` };
+  const svc = createService(w.deps({ ports: { local: { board: async () => [ticket], seatTeam: () => null } } }));
+  try {
+    assert.strictEqual((await svc.send({ text: '@clodex what is open?' })).ok, true);
+    assert.ok(w.fakeLog().find((l) => l.call).reply.reply.includes(KEY), 'ENTER: the tool reply carried the key');
+    assert.strictEqual((await svc.send({ text: '@clodex and now?' })).ok, true);
+    const sets = w.fakeLog().filter((l) => l.in && l.in.type === 'control_request');
+    assert.strictEqual(sets.length, 2, 'ENTER: the second turn set messages');
+    assert.ok(!JSON.stringify(sets[1]).includes(KEY), JSON.stringify(sets[1]));
+    assert.deepStrictEqual(keyFiles(w.home), []);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('a changed record carrying the key is redacted from the context sent with the turn', async () => {
+  const w = world();
+  const svc = createService(w.deps());
+  try {
+    assert.strictEqual((await svc.send({ text: '@clodex hi' })).ok, true);
+    fs.writeFileSync(path.join(w.root, 'rec', 'clodex', 'records', 'clodex-20261201-aaaa.md'), RECORD('clodex').replace('Ship it on Friday.', `Ship it with ${KEY}.`));
+    assert.strictEqual((await svc.send({ text: '@clodex again' })).ok, true);
+    const turns = w.fakeLog().filter((l) => l.in && l.in.type === 'user');
+    assert.strictEqual(turns.length, 2, 'ENTER: two turns were sent');
+    const sent = JSON.stringify(turns[1]);
+    assert.ok(sent.includes('Ship it with [key].'), sent);
+    assert.ok(!sent.includes(KEY), sent);
+    assert.deepStrictEqual(keyFiles(w.home), []);
+  } finally {
+    svc.dispose();
+  }
 });
