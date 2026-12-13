@@ -259,7 +259,7 @@ test('a slow binding extends the socket timeout', async () => {
 
 test('consult extends the socket timeout to 480 s before its binding runs', async () => {
   const proc = { generation: 1 };
-  const job = { state: 'running', generation: 1, mandate: { node: '', team: null, verbs: ['consult'] }, calls: [] };
+  const job = { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: ['consult'] }, calls: [] };
   const order = [];
   const tools = createTools({ ports: { local: {} }, jobOf: (p) => (p === proc ? job : null), now: () => 1000, consult: async () => { order.push('consult'); return { ok: true, status: 'ok', reply: 'answer' }; } });
   const r = await tools.handle(proc, { tool: 'consult', args: { scope: 'a', question: 'q' } }, { extend: (ms) => order.push(['extend', ms]) });
