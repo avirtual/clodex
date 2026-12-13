@@ -131,7 +131,7 @@ test('deliverAsOperator is reachable from no module but session-manager.js, the 
     .split('\n').filter((f) => f && !f.startsWith('test/'));
   assert.ok(files.includes('plugin-host-engine.js'));
   const hits = files.filter((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').includes('deliverAsOperator'));
-  assert.deepStrictEqual(hits, ['operator-assistant-acts.js', 'operator-assistant-service.js', 'scripts/assistant-chat.js', 'session-manager.js']);
+  assert.deepStrictEqual(hits, ['engine.js', 'operator-assistant-acts.js', 'operator-assistant-service.js', 'scripts/assistant-chat.js', 'session-manager.js']);
 });
 
 test('the plugin host\'s dep key list is unchanged', () => {

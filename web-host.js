@@ -277,6 +277,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     enableCtl: true,
     enableConsole: true,
     enableAccounts: true,
+    enableOpAssistant: false,
     secureTransportOfSender: (e) => (e && e.sender && e.sender.conn && e.sender.conn.secureTransport) === true,
   };
   (registerHandlers || require('./ipc-handlers').registerIpcHandlers)(deps);
