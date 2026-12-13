@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Changed: When the Assistant asks a team's lead something for you, it waits for the reply and gives you the answer; a late reply arrives in the conversation by itself.
+
 ## 5.245.0 — 2026-12-13
 
 - Added: `node scripts/assistant-chat.js` is a terminal assistant that answers questions about your projects from their project records, one clodent session behind it, with its spend tracked per day. Experimental.
