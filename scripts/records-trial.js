@@ -39,12 +39,16 @@ function rowsOfTranscript(text, conversation) {
   return [...human, ...prose];
 }
 
-function trialRows(transcripts, since, until) {
+function trialRows(transcripts, since, until, tally = {}) {
   const out = [];
+  const seen = new Set();
+  tally.dropped = 0;
   for (const t of transcripts) {
     for (const r of rowsOfTranscript(t.text, t.conversation)) {
       if (!Number.isFinite(r.ts) || r.ts < since || r.ts >= until) continue;
-      if (showsRecords(r.text)) continue;
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
+      if (showsRecords(r.text)) { tally.dropped += 1; continue; }
       out.push(r);
     }
   }
@@ -55,8 +59,17 @@ function seatTranscripts(seat, home, projects) {
   const seatFile = path.join(home, 'sessions', seat, 'seat.json');
   const entry = JSON.parse(fs.readFileSync(seatFile, 'utf8'));
   const ids = [...new Set([...(Array.isArray(entry.sessionIds) ? entry.sessionIds : []), entry.sessionId].filter((s) => typeof s === 'string' && s))];
-  const dir = path.join(projects, String(entry.cwd || '').replace(/[/.]/g, '-'));
-  return ids.map((sid) => path.join(dir, `${sid}.jsonl`)).filter((f) => fs.existsSync(f));
+  const cwd = String(entry.cwd || '');
+  const dirs = [...new Set([cwd.replace(/[/.]/g, '-'), cwd.replace(/[^A-Za-z0-9]/g, '-')])].map((slug) => path.join(projects, slug));
+  const files = [];
+  const missing = [];
+  for (const sid of ids) {
+    const tried = dirs.map((d) => path.join(d, `${sid}.jsonl`));
+    const hit = tried.find((f) => fs.existsSync(f));
+    if (hit) files.push(hit);
+    else missing.push({ sid, tried });
+  }
+  return { files, missing };
 }
 
 function readJsonLines(text, what) {
@@ -72,9 +85,15 @@ function readJsonLines(text, what) {
 }
 
 function checkList(items) {
+  const ns = new Set();
   items.forEach((it, i) => {
+    if (!Number.isInteger(it.n) || it.n < 1 || ns.has(it.n)) throw new Error(`list line ${i + 1}: n is a unique positive integer`);
+    ns.add(it.n);
     if (!CLASSES.includes(it.class)) throw new Error(`list line ${i + 1}: class is one of ${CLASSES.join(', ')}`);
     if (typeof it.row !== 'string' || !it.row) throw new Error(`list line ${i + 1}: row is a row id`);
+  });
+  items.forEach((it, i) => {
+    if (it.corrects != null && !ns.has(it.corrects)) throw new Error(`list line ${i + 1}: corrects names no n in the list`);
   });
   return items;
 }
@@ -263,9 +282,14 @@ function runCli(argv, { env = process.env } = {}) {
       if (!Number.isFinite(since) || !Number.isFinite(until)) return usage('rows needs --since and --until as ISO times');
       const home = opts.home || env.CLODEX_HOME || path.join(os.homedir(), '.clodex');
       const projects = opts.claudeProjects || path.join(os.homedir(), '.claude', 'projects');
-      const files = opts.transcript.length ? opts.transcript : seatTranscripts(subject, home, projects);
-      const transcripts = files.map((f) => ({ conversation: path.basename(f, '.jsonl'), text: fs.readFileSync(f, 'utf8') }));
-      return ok(trialRows(transcripts, since, until).map((r) => `${JSON.stringify(r)}\n`).join(''));
+      const found = opts.transcript.length ? { files: opts.transcript, missing: [] } : seatTranscripts(subject, home, projects);
+      const warn = found.missing.map((m) => `records-trial: no transcript for session ${m.sid} (tried ${m.tried.join(', ')})\n`).join('');
+      if (!found.files.length) return { stdout: '', stderr: `${warn}records-trial: no transcript found for ${subject}\n`, code: 1 };
+      const transcripts = found.files.map((f) => ({ conversation: path.basename(f, '.jsonl'), text: fs.readFileSync(f, 'utf8') }));
+      const tally = {};
+      const rows = trialRows(transcripts, since, until, tally);
+      const dropped = tally.dropped ? `records-trial: dropped ${tally.dropped} rows that show the records command or its reply\n` : '';
+      return { stdout: rows.map((r) => `${JSON.stringify(r)}\n`).join(''), stderr: `${warn}${dropped}`, code: 0 };
     }
     if (verb === 'reconcile') {
       if (!opts.rows || !opts.list) return usage('reconcile needs --rows and --list');

@@ -100,6 +100,40 @@ test('a list item of an unknown class is refused with its line', (t) => {
   assert.deepStrictEqual([res.code, res.stdout, res.stderr], [1, '', 'records-trial: list line 2: class is one of ruling, decision, commitment, closure, correction\n']);
 });
 
+const REFUSED = [
+  ['a repeated n', [LIST[0], { ...LIST[1], n: 1 }], 'list line 2: n is a unique positive integer'],
+  ['a missing n', [LIST[0], { row: 'h2', class: 'ruling', text: 'x', corrects: null }], 'list line 2: n is a unique positive integer'],
+  ['a corrects naming no n', [LIST[0], { ...LIST[2], corrects: 9 }], 'list line 2: corrects names no n in the list'],
+];
+
+for (const [name, items, message] of REFUSED) {
+  test(`a list with ${name} is refused with its line`, (t) => {
+    const w = week();
+    t.after(() => fs.rmSync(w.dir, { recursive: true, force: true }));
+    fs.writeFileSync(w.list, items.map((x) => `${JSON.stringify(x)}\n`).join(''));
+    const res = runCli(['reconcile', 'trial', '--rows', w.rows, '--list', w.list, '--root', w.root]);
+    assert.deepStrictEqual([res.code, res.stdout, res.stderr], [1, '', `records-trial: ${message}\n`]);
+  });
+}
+
+test('rows names every tracked session with no transcript, and fails when none is found', (t) => {
+  const w = week();
+  t.after(() => fs.rmSync(w.dir, { recursive: true, force: true }));
+  const home = path.join(w.dir, 'home');
+  const projects = path.join(w.dir, 'projects');
+  fs.mkdirSync(path.join(home, 'sessions', 'lead'), { recursive: true });
+  fs.mkdirSync(path.join(projects, '-w-p'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'sessions', 'lead', 'seat.json'), JSON.stringify({ name: 'lead', cwd: '/w/p', sessionIds: ['gone'], sessionId: 'here' }));
+  const args = ['rows', 'lead', '--since', at(0), '--until', at(60), '--home', home, '--claude-projects', projects];
+  const tried = path.join(projects, '-w-p', 'gone.jsonl');
+  const none = runCli(args);
+  assert.deepStrictEqual([none.code, none.stdout, none.stderr], [1, '', `records-trial: no transcript for session gone (tried ${tried})\nrecords-trial: no transcript for session here (tried ${path.join(projects, '-w-p', 'here.jsonl')})\nrecords-trial: no transcript found for lead\n`]);
+  fs.writeFileSync(path.join(projects, '-w-p', 'here.jsonl'), `${typed('h1', 0, 'go')}\n`);
+  const some = runCli(args);
+  assert.deepStrictEqual([some.code, some.stderr], [0, `records-trial: no transcript for session gone (tried ${tried})\n`]);
+  assert.deepStrictEqual(some.stdout.trim().split('\n').map((l) => JSON.parse(l).id), ['h1']);
+});
+
 test('stats counts records per day, kind and taken_by, quoted clauses and edges', (t) => {
   const w = week();
   t.after(() => fs.rmSync(w.dir, { recursive: true, force: true }));
@@ -134,8 +168,10 @@ test('rows keeps human and prose rows in the window and drops every records requ
     typed('peer', 5, '[agent:from bob] hi'),
     typed('after', 60, 'too late'),
   ].join('\n');
-  const rows = trialRows([{ conversation: 'file-sid', text }], Date.parse(at(0)), Date.parse(at(60)));
+  const tally = {};
+  const rows = trialRows([{ conversation: 'file-sid', text }, { conversation: 'resumed', text }], Date.parse(at(0)), Date.parse(at(60)), tally);
   assert.ok(rows.some((r) => r.id === 'h1'), 'ENTER: the in-window typed row is present');
+  assert.strictEqual(tally.dropped, 2);
   assert.deepStrictEqual(rows, [
     { id: 'h1', ts: at(0), conversation: 'conv-a', shape: 'typed', client: null, text: 'use postgres for the store' },
     { id: 'p2', ts: at(4), conversation: 'file-sid', shape: 'prose', client: null, text: 'Done.' },

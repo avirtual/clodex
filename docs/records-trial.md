@@ -28,12 +28,23 @@ grader.
    The seat's transcripts are found through `~/.clodex/sessions/<seat>/seat.json`
    (`cwd` and every session id the seat has held) under `~/.claude/projects/`.
    `--transcript <file>` (repeatable) names the files instead; `--home` and
-   `--claude-projects` move the two roots. Claude transcripts only.
+   `--claude-projects` move the two roots. Claude transcripts only. Each tracked
+   session with no transcript is named on stderr with the paths tried, and `rows`
+   fails when it finds none: a seat on another account (`CLAUDE_CONFIG_DIR`) or a
+   session resumed from another directory needs `--transcript`. A row id seen in
+   an earlier file is kept once.
+
+   A long `[agent:from user]` message delivered as a file is only its pointer,
+   `Message (N bytes) attached: @path`, in the row: its words are neither
+   readable nor matchable, so the grader counts an item there as an omission
+   cause, not a writer miss.
 
    Every row that contains `[agent:exec clodex-records]` (the request) or
    `[agent:exec] clodex-records` (the reply line) is dropped, so the reader cannot
    see the records. Exec replies are never human or prose rows, so they are also
-   dropped by shape; the text rule covers a reply that lands inside another row.
+   dropped by shape; the text rule covers a reply that lands inside another row,
+   and drops that row whole, operator text included. stderr gives the number of
+   rows dropped this way.
    The reply line shape is taken from `docs/exec-tools.md` and pinned by a
    fixture; **to be confirmed on the first live run**: check that `rows.jsonl`
    carries no record text, and that a call made through the MCP `exec` tool
@@ -46,7 +57,7 @@ grader.
        { "n": 1, "row": "<row id>", "class": "ruling", "text": "…", "corrects": null }
 
    `class` is one of `ruling`, `decision`, `commitment`, `closure`, `correction`.
-   `corrects` is the `n` of the item a `correction` corrects, or `null`.
+   `corrects` is the `n` of the item a `correction` corrects, or `null`. `reconcile` refuses a list whose `n` is not a unique positive integer, or whose `corrects` names no `n` in it.
 
 3. Reconcile:
 
