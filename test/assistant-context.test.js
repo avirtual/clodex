@@ -41,7 +41,7 @@ Closed and not listed: 6 clauses in 2 records. Rejected files: 1.
 
 const HEADER = '[Dispatch context from the host, for this turn only: it will not be in your history. Now: 2026-12-14 09:12Z.]\n';
 const ALL_SENTENCE = 'Attached: every record of avh (6 of 6).';
-const PARTIAL_SENTENCE = 'Attached: 5 of 6 records, every record with an open clause and none of the rest; 1 older record is not loaded and can be read with the records tool.';
+const PARTIAL_SENTENCE = 'Attached: 5 of 6 records, every record with an open clause and none of the 1 record superseded in full; 1 older record is not loaded and can be read with the records tool.';
 const NONE_SENTENCE = 'No record of avh is loaded for this dispatch: records exist and are not loaded, 6 of 6, as they do not fit. An answer that rests on them must say they are not loaded here, never that nothing was decided.';
 
 test('the card of the fixture scope is the literal card', () => {
@@ -96,7 +96,7 @@ test('tier partial drops the settled record and says what is not loaded', () => 
   assert.deepStrictEqual(c.attached, ['avh-20261209-h4tn', 'avh-20261210-q9zx', 'avh-20261212-k3fq', 'avh-20261213-a1b2', 'avh-20261213-c3d4']);
   assert.ok(c.text.startsWith(`${HEADER}\n${PARTIAL_SENTENCE}\n\n=== records/avh-20261209-h4tn.md\n`));
   assert.ok(!c.text.includes('=== records/avh-20261201-p7ma.md'));
-  assert.strictEqual(c.bytes, 1947);
+  assert.strictEqual(c.bytes, 1970);
 });
 
 function fillScope() {
@@ -126,13 +126,24 @@ test('a partial fill takes every open record, then the newest closed, and a reco
   const six = context.seedRecords('fill', { records, root: dir, maxBytes: 1500 });
   assert.deepStrictEqual([six.tier, six.bytes], ['partial', 1489]);
   assert.deepStrictEqual(six.attached, ['fill-20261202-bbbb', 'fill-20261203-cccc', 'fill-20261204-dddd', 'fill-20261206-ffff', 'fill-20261207-gggg', 'fill-20261208-hhhh']);
-  assert.strictEqual(six.sentence, 'Attached: 6 of 8 records, every record with an open clause and the newest of the rest back to 2026-12-03; 2 records are not loaded and can be read with the records tool.\n');
+  assert.strictEqual(six.sentence, 'Attached: 6 of 8 records, every record with an open clause, the newest of the rest back to 2026-12-03 and none of the 1 record superseded in full; 2 records are not loaded and can be read with the records tool.\n');
   const five = context.seedRecords('fill', { records, root: dir, maxBytes: 1488 });
   assert.deepStrictEqual(five.attached, ['fill-20261202-bbbb', 'fill-20261204-dddd', 'fill-20261206-ffff', 'fill-20261207-gggg', 'fill-20261208-hhhh']);
-  assert.strictEqual(five.sentence, 'Attached: 5 of 8 records, every record with an open clause and the newest of the rest back to 2026-12-07; 3 older records are not loaded and can be read with the records tool.\n');
+  assert.strictEqual(five.sentence, 'Attached: 5 of 8 records, every record with an open clause, the newest of the rest back to 2026-12-07 and none of the 1 record superseded in full; 3 records are not loaded and can be read with the records tool.\n');
   const one = context.seedRecords('fill', { records, root: dir, maxBytes: 300 });
   assert.deepStrictEqual(one.attached, ['fill-20261208-hhhh']);
-  assert.strictEqual(one.sentence, 'Attached: 1 of 8 records, 1 of 4 records with an open clause and none of the rest; 7 older records are not loaded and can be read with the records tool.\n');
+  assert.strictEqual(one.sentence, 'Attached: 1 of 8 records, 1 of 4 records with an open clause, none of the rest and none of the 1 record superseded in full; 7 older records are not loaded and can be read with the records tool.\n');
+});
+
+test('a newer closed record skipped for its size is named as a gap in the run of the rest', () => {
+  const dir = fillScope();
+  const write = (id, sup, clause) => fs.writeFileSync(path.join(dir, 'fill', 'records', `${id}.md`), `${[`id: ${id}`, 'scope: fill', 'node: murmur', 'writer: fill-lead', `recorded_at: 2026-12-${id.slice(11, 13)}T10:00:00Z`, 'kind: decision', 'topics: ladder', 'taken_by: self', ...(sup ? [`supersedes: ${sup}`] : []), '', `c1 statement: ${clause}`].join('\n')}\n`);
+  write('fill-20261209-kbig', null, `${'y'.repeat(280)}.`);
+  write('fill-20261210-mmmm', 'fill-20261209-kbig c1 drops', 'The ladder has step mmmm.');
+  const gap = context.seedRecords('fill', { records, root: dir, maxBytes: 1760 });
+  assert.deepStrictEqual([gap.tier, gap.bytes], ['partial', 1750]);
+  assert.deepStrictEqual(gap.attached, ['fill-20261202-bbbb', 'fill-20261203-cccc', 'fill-20261204-dddd', 'fill-20261206-ffff', 'fill-20261207-gggg', 'fill-20261208-hhhh', 'fill-20261210-mmmm']);
+  assert.strictEqual(gap.sentence, 'Attached: 7 of 10 records, every record with an open clause, the newest of the rest back to 2026-12-03 except 1 newer record that does not fit whole and none of the 1 record superseded in full; 3 records are not loaded and can be read with the records tool.\n');
 });
 
 test('a budget smaller than the smallest record gives tier none', () => {

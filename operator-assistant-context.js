@@ -66,19 +66,27 @@ function fill(order, room, lead) {
 function partialSentence(order, picked) {
   const open = order.filter((o) => o.rank === 0);
   const openIn = open.filter((o) => picked.has(o.e)).length;
-  const restIn = order.filter((o) => o.rank > 0 && picked.has(o.e));
+  const rest = order.filter((o) => o.rank === 1);
+  const restIn = rest.filter((o) => picked.has(o.e));
+  const gone = order.filter((o) => o.rank === 2);
+  const goneIn = gone.filter((o) => picked.has(o.e)).length;
   const out = order.filter((o) => !picked.has(o.e));
   const parts = [];
   if (open.length) parts.push(openIn === open.length ? 'every record with an open clause' : `${openIn} of ${plural(open.length, 'record')} with an open clause`);
-  let oldest = null;
   if (restIn.length) {
-    oldest = restIn.map((o) => o.e.record.recorded_at).sort()[0];
-    parts.push(`the newest ${open.length ? 'of the rest ' : ''}back to ${oldest.slice(0, 10)}`);
-  } else if (open.length) {
+    const oldest = restIn.map((o) => o.e.record.recorded_at).sort()[0];
+    const gap = rest.filter((o) => !picked.has(o.e) && o.e.record.recorded_at > oldest).length;
+    const except = gap ? ` except ${plural(gap, 'newer record')} that ${gap === 1 ? 'does' : 'do'} not fit whole` : '';
+    parts.push(`the newest ${open.length ? 'of the rest ' : ''}back to ${oldest.slice(0, 10)}${except}`);
+  } else if (rest.length) {
     parts.push('none of the rest');
   }
+  if (gone.length) {
+    const which = goneIn === gone.length ? 'every record' : `${goneIn ? goneIn : 'none'} of the ${plural(gone.length, 'record')}`;
+    parts.push(`${which} superseded in full`);
+  }
   const attached = order.filter((o) => picked.has(o.e)).map((o) => o.e.record.recorded_at).sort()[0];
-  const older = out.every((o) => o.e.record.recorded_at <= (oldest || attached));
+  const older = out.every((o) => o.e.record.recorded_at < attached);
   return `Attached: ${picked.size} of ${plural(order.length, 'record')}, ${andList(parts)}; `
     + `${out.length} ${older ? 'older ' : ''}${out.length === 1 ? 'record is' : 'records are'} not loaded and can be read with the records tool.\n`;
 }
