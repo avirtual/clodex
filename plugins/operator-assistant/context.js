@@ -1,6 +1,6 @@
 'use strict';
 
-const { isOpen } = require('./card.js');
+const { isOpen, readScope } = require('./card.js');
 
 const DEFAULT_MAX_BYTES = 32768;
 
@@ -43,12 +43,7 @@ function compose(now, parts) {
 
 function build(scope, { records, root, now = Date.now(), siblings = [], maxBytes = DEFAULT_MAX_BYTES }) {
   const note = siblings.length ? [fanOutNote(scope, siblings)] : [];
-  let loaded = null;
-  try {
-    loaded = records.loadScope(root, scope);
-  } catch (err) {
-    if (!err || err.code !== 'ENOENT') throw err;
-  }
+  const loaded = readScope(records, root, scope);
   const all = loaded ? loaded.records : [];
   if (!all.length) {
     const text = `${header(now)}\n${[...note, 'No records were attached to this dispatch.\n'].join('\n')}`;

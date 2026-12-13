@@ -10,6 +10,11 @@ const CUT_AT_TOKENS = 20000;
 const CARRY_PAIRS = 3;
 const CARRY_MAX_BYTES = 12288;
 const CARRY_NOTICE_RE = /^\[host notice\] \d+ earlier exchanges of this thread are not shown to you; the operator's log holds them\.\n\n/;
+const CARD_NOTICE_RE = /^\[host notice\] The \S+ card was rebuilt from the records; this card replaces the one at the start of this thread\.\n\n[\s\S]*?\[end of host notice\]\n\n/;
+
+function carryNoticeText(dropped) {
+  return `[host notice] ${dropped} earlier exchanges of this thread are not shown to you; the operator's log holds them.\n\n`;
+}
 
 function defaultDir(env = process.env) {
   return path.join(env.CLODEX_HOME || path.join(os.homedir(), '.clodex'), 'assistant', 'topics');
@@ -50,8 +55,13 @@ function save(topic, { dir = defaultDir() } = {}) {
   const file = topicFile(topic.scope, dir);
   fs.mkdirSync(dir, { recursive: true });
   const tmp = `${file}.tmp.${process.pid}`;
-  fs.writeFileSync(tmp, `${JSON.stringify(topic)}\n`);
-  fs.renameSync(tmp, file);
+  try {
+    fs.writeFileSync(tmp, `${JSON.stringify(topic)}\n`);
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
   return file;
 }
 
@@ -69,7 +79,7 @@ function cardNotice(scope, cardText) {
 function exchangesOf(messages) {
   const out = [];
   for (let i = 2; i + 1 < messages.length; i += 2) {
-    out.push([messages[i].content.replace(CARRY_NOTICE_RE, ''), messages[i + 1].content]);
+    out.push([messages[i].content.replace(CARRY_NOTICE_RE, '').replace(CARD_NOTICE_RE, ''), messages[i + 1].content]);
   }
   return out;
 }
@@ -91,21 +101,21 @@ function prepare(topic, { now = Date.now(), card, coldAfterMs = COLD_AFTER_MS, c
   const hiddenBefore = topic.rebuilt && topic.messages.length ? topic.rebuilt.dropped : 0;
   const dropped = hiddenBefore + exchanges.length - carried.length;
   const messages = seed(topic.scope, card.text);
+  const carryNotice = dropped > 0 ? carryNoticeText(dropped) : '';
   carried.forEach(([u, a], i) => {
-    const prefix = i === 0 && dropped > 0
-      ? `[host notice] ${dropped} earlier exchanges of this thread are not shown to you; the operator's log holds them.\n\n`
-      : '';
-    messages.push({ role: 'user', content: prefix + u }, { role: 'assistant', content: a });
+    messages.push({ role: 'user', content: (i === 0 ? carryNotice : '') + u }, { role: 'assistant', content: a });
   });
-  return { messages, notice: null, rebuilt: { at: new Date(at).toISOString(), reason, dropped } };
+  const notice = !carried.length && carryNotice ? carryNotice : null;
+  return { messages, notice, rebuilt: { at: new Date(at).toISOString(), reason, dropped } };
 }
 
 function promptTokens(usage = {}) {
   return (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
 }
 
-function commit(topic, { prepared = null, kept, reply, usage, now = Date.now(), cardSha, dir }) {
-  const rebuilt = prepared && prepared.rebuilt;
+function commit(topic, { prepared, kept, reply, usage, now = Date.now(), cardSha, dir }) {
+  if (!prepared || !Array.isArray(prepared.messages)) throw new Error('commit needs the result of prepare');
+  const rebuilt = prepared.rebuilt;
   const base = rebuilt ? prepared.messages : topic.messages;
   const next = {
     v: 1,

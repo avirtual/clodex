@@ -103,6 +103,30 @@ test('a second rebuild counts every hidden exchange and does not repeat the noti
   assert.strictEqual(same.messages[2].content, "[host notice] 2 earlier exchanges of this thread are not shown to you; the operator's log holds them.\n\n[operator] question 3");
 });
 
+test('a topic exactly 55 minutes old is cold', () => {
+  assert.strictEqual(topics.prepare(topicWith(1, { agoMs: 55 * MIN }), { now: NOW, card: CARD }).rebuilt.reason, 'cold');
+  assert.strictEqual(topics.prepare(topicWith(1, { agoMs: 55 * MIN - 1 }), { now: NOW, card: CARD }).rebuilt, null);
+});
+
+test('a rebuild does not carry a stored card notice', () => {
+  const t = topicWith(1, { agoMs: 59 * MIN });
+  t.messages.push(
+    { role: 'user', content: '[host notice] The avh card was rebuilt from the records; this card replaces the one at the start of this thread.\n\n=== cards/avh.md\n# avh\nbody two\n[end of host notice]\n\n[operator] q' },
+    { role: 'assistant', content: 'a' },
+  );
+  const p = topics.prepare(t, { now: NOW, card: CARD });
+  assert.strictEqual(p.messages[0].content, SEED_USER);
+  assert.strictEqual(p.messages[4].content, '[operator] q');
+  assert.ok(!p.messages.some((m) => m.content.includes('body two')));
+});
+
+test('a rebuild that carries nothing hands the dropped count over as the notice', () => {
+  const p = topics.prepare(topicWith(2, { agoMs: 59 * MIN, size: 20000 }), { now: NOW, card: CARD });
+  assert.deepStrictEqual(p.messages, [{ role: 'user', content: SEED_USER }, { role: 'assistant', content: SEED_ASSISTANT }]);
+  assert.strictEqual(p.notice, "[host notice] 2 earlier exchanges of this thread are not shown to you; the operator's log holds them.\n\n");
+  assert.strictEqual(p.rebuilt.dropped, 2);
+});
+
 test('a changed card on a warm topic gives the host notice and keeps the messages', () => {
   const t = topicWith(2);
   const before = structuredClone(t.messages);
@@ -150,6 +174,7 @@ test('save refuses a messages array set_messages would not take', () => {
     const odd = { ...topics.fresh('avh'), messages: [{ role: 'user', content: 'x' }] };
     assert.throws(() => topics.save(odd, { dir }), /end with an assistant/);
     assert.throws(() => topics.load('..', { dir }), /bad scope/);
+    assert.throws(() => topics.commit(topics.fresh('avh'), { kept: 'k', reply: 'r', usage: {}, now: NOW, cardSha: 's', dir }), /result of prepare/);
     assert.deepStrictEqual(fs.readdirSync(dir), []);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

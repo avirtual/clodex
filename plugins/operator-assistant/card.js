@@ -107,4 +107,4 @@ function build(scope, { records, root, now = Date.now() }) {
   };
 }
 
-module.exports = { build, isOpen, utcMinute, CLOSED_STATES };
+module.exports = { build, isOpen, readScope, utcMinute, CLOSED_STATES };

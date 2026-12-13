@@ -2,7 +2,9 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
 const path = require('node:path');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
 const card = require('../plugins/operator-assistant/card.js');
 const context = require('../plugins/operator-assistant/context.js');
@@ -58,6 +60,17 @@ test('a superseded clause is left out while an open clause of the same record is
 test('a scope that does not exist gets the no-card-yet text', () => {
   assert.strictEqual(card.build('nothing', opts).text, '=== cards/nothing.md\n# nothing: no card yet\n\nNo records have been written in this scope yet. Anything asked here is not recorded.\n');
   assert.strictEqual(card.build('clodex', opts).text, '=== cards/clodex.md\n# clodex: no card yet\n\nNo records have been written in this scope yet. Anything asked here is not recorded.\n');
+});
+
+test('a scope whose records dir holds no record file gets the no-card-yet text', () => {
+  const empty = mkTmpRoot('assistant-card-');
+  try {
+    fs.mkdirSync(path.join(empty, 'quiet', 'records'), { recursive: true });
+    fs.writeFileSync(path.join(empty, 'quiet', 'records', 'notes.txt'), 'x\n');
+    assert.strictEqual(card.build('quiet', { ...opts, root: empty }).text, '=== cards/quiet.md\n# quiet: no card yet\n\nNo records have been written in this scope yet. Anything asked here is not recorded.\n');
+  } finally {
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
 });
 
 test('the card sha ignores the derived-at line and follows the rest', () => {
