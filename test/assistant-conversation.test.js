@@ -228,6 +228,72 @@ test('an operator job lists every catalog verb; challenge and consult list reads
   assert.deepStrictEqual([op.generation, second.generation, conv.proc('desk').generation], [1, 2, 2]);
 });
 
+function toolRig() {
+  const calls = [];
+  const ports = { local: { records: async (args) => { calls.push(args); return 'r'; } } };
+  const plan = [];
+  const desk = { setMessages: async () => {}, turn: async () => { const step = plan.shift(); if (step) await step(); return { text: ANSWER, costUsd: 0, ms: 1, usage: {}, numRequests: 1 }; } };
+  const home = mkTmpRoot('assistant-conv-');
+  const conv = createConversation({ home, recordsRoot: recordsRoot(), records, supervisor: { procs: { desk } }, now: () => new Date(NOON) });
+  const tools = createTools({ ports, jobOf: conv.jobOf, now: () => 1000 });
+  return { home, conv, tools, calls, plan };
+}
+
+test('a token captured in job 1 is refused as a stale generation while job 2 runs on the same proc, and the binding is not run', async () => {
+  const { conv, tools, calls, plan } = toolRig();
+  let first = null;
+  let late = null;
+  plan.push(async () => { first = conv.proc('desk'); });
+  plan.push(async () => { late = await tools.handle(first, { tool: 'records', args: { scope: 'a' } }); });
+  await conv.runJob(conv.newJob('operator', 'a'), 'one', []);
+  await conv.runJob(conv.newJob('operator', 'a'), 'two', []);
+  assert.deepStrictEqual(first, { name: 'desk', generation: 1 });
+  assert.deepStrictEqual(late, { ok: false, status: 'stale generation', error: 'this call is from an older generation of the job' });
+  assert.deepStrictEqual(calls, []);
+});
+
+test('a second runJob on a proc whose job is running returns busy and leaves the registry and the token alone', async () => {
+  const { conv, plan } = toolRig();
+  const first = conv.newJob('operator', 'a');
+  let busy = null;
+  let seen = null;
+  plan.push(async () => {
+    const before = JSON.parse(JSON.stringify(conv.jobOf('desk').mandate));
+    busy = await conv.runJob(conv.newJob('challenge', 'b'), 'x', []);
+    seen = { mandate: conv.jobOf('desk').mandate, before, token: conv.proc('desk'), same: conv.jobOf('desk') === first };
+  });
+  await conv.runJob(first, 'one', []);
+  assert.deepStrictEqual(busy, { thread: 'b', outcome: 'busy', text: 'desk is busy with a operator job. Nothing was sent.', usd: null, ms: null, tools: [] });
+  assert.deepStrictEqual(seen.mandate, seen.before);
+  assert.deepStrictEqual(seen.token, { name: 'desk', generation: 1 });
+  assert.strictEqual(seen.same, true);
+});
+
+test('a corrupt topic file fails runJob, after which no job runs on the proc and its token is refused', async () => {
+  const { home, conv, tools, calls } = toolRig();
+  fs.mkdirSync(path.join(home, 'topics'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'topics', 'a.json'), '{ not json');
+  const job = conv.newJob('operator', 'a');
+  await assert.rejects(conv.runJob(job, 'one', []), SyntaxError);
+  assert.strictEqual(conv.jobOf('desk').state, 'ended');
+  assert.deepStrictEqual(await tools.handle(job.token, { tool: 'records', args: { scope: 'a' } }), { ok: false, status: 'job ended', error: 'this job has ended' });
+  assert.deepStrictEqual(calls, []);
+});
+
+test('a bare /challenge is refused with the needs-words line', async () => {
+  const { conv, entries, turns } = setup();
+  await conv.handle('/challenge');
+  assert.deepStrictEqual(entries.map((e) => [e.kind, e.text]), [['operator', '/challenge'], ['refused', '/challenge needs words. Nothing was sent.']]);
+  assert.deepStrictEqual(turns(), []);
+});
+
+test('a patch cannot change an entry id or kind', async () => {
+  const { conv } = setup();
+  await conv.handle('@a one');
+  conv.patch('e-20261214-0001', { id: 'e-x', kind: 'answer', note: 'n' });
+  assert.deepStrictEqual(conv.log().map((e) => [e.id, e.kind, e.note]).slice(0, 1), [['e-20261214-0001', 'operator', 'n']]);
+});
+
 test('entries get ids; a patch is applied on read and log({ before, limit }) pages back', async () => {
   const { conv, entries } = setup();
   await conv.handle('@a one');

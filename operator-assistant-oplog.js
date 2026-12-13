@@ -70,7 +70,7 @@ function createOplog({ dir }) {
       if (typeof l.patch === 'string') {
         const e = byId.get(l.patch);
         if (!e) continue;
-        const { patch: _p, at: _at, ...fields } = l;
+        const { patch: _p, at: _at, id: _id, kind: _kind, ...fields } = l;
         Object.assign(e, fields);
       } else if (typeof l.id === 'string' && !byId.has(l.id)) {
         const e = { ...l };

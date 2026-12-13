@@ -160,8 +160,7 @@ function createConversation({
   }
 
   function procToken(name) {
-    if (!tokens.has(name)) tokens.set(name, { name, generation: 0 });
-    return tokens.get(name);
+    return Object.freeze({ name, generation: tokens.get(name) || 0 });
   }
 
   function newJob(kind, thread) {
@@ -239,13 +238,26 @@ function createConversation({
     return `${role}${base.endsWith('\n\n') ? base : `${base}\n`}${extra.join('\n')}`;
   }
 
-  async function runJob(job, text, contextParts = [], { siblings = [], replyTo = null } = {}) {
-    const at = now();
+  async function runJob(job, text, contextParts = [], opts = {}) {
+    const holder = jobs.get(job.proc);
+    if (holder && holder.state === 'running') {
+      return { thread: job.thread || job.seedOf, outcome: 'busy', text: `${job.proc} is busy with a ${holder.kind} job. Nothing was sent.`, usd: null, ms: null, tools: [] };
+    }
     generation += 1;
     job.generation = generation;
+    job.token = Object.freeze({ name: job.proc, generation });
     job.state = 'running';
     jobs.set(job.proc, job);
-    procToken(job.proc).generation = generation;
+    tokens.set(job.proc, generation);
+    try {
+      return await runningJob(job, text, contextParts, opts);
+    } finally {
+      if (job.state === 'running') job.state = 'ended';
+    }
+  }
+
+  async function runningJob(job, text, contextParts, { siblings = [], replyTo = null }) {
+    const at = now();
     const finish = (state) => {
       job.state = state;
       return [...job.calls];
@@ -301,7 +313,7 @@ function createConversation({
     const common = { thread, replyTo, job: kind, role: job.role, ...(fanned ? { fanned: true } : {}) };
     const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
     if (r.outcome === 'aborted') emit({ kind: 'aborted', ...common, text: r.text, tools: r.tools });
-    else if (r.outcome === 'error') {
+    else if (r.outcome === 'error' || r.outcome === 'busy') {
       emit({ kind: 'error', ...common, text: r.text, ...(r.usd === null ? {} : spend), ...(r.budgetStop ? { budgetStop: true } : {}), tools: r.tools });
     } else {
       emit({
@@ -352,6 +364,11 @@ function createConversation({
     if (!text) return {};
     const challenge = /^\/challenge(?:\s+([\s\S]*))?$/.exec(text);
     const cmd = challenge ? null : /^\/([a-z]+)$/.exec(text);
+    if (challenge && !(challenge[1] || '').trim()) {
+      const bare = emit({ kind: 'operator', surface, text });
+      emit({ kind: 'refused', replyTo: bare.id, code: 'no-thread', text: '/challenge needs words. Nothing was sent.' });
+      return {};
+    }
     if (cmd) {
       if (cmd[1] === 'quit') {
         emit({ kind: 'command', name: 'quit' });
