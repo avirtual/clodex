@@ -235,6 +235,15 @@ function createOpAssistant({
       },
       ticketOf: (q) => local.ticket(q),
       hasTeam: (team) => !!manifestOf(team),
+      seatCursor: (seat) => {
+        const file = fsImpl.realpathSync(pathFor(registryDir, seat, 'transcript'));
+        return { file, bytes: fsImpl.statSync(file).size };
+      },
+      seatState: (seat) => {
+        const s = manager.sessions.get(seat);
+        if (!s || s._dead) return 'gone';
+        return (s.activityState || 'idle') === 'idle' ? 'idle' : 'busy';
+      },
       broadcast: (entry) => manager._broadcast(OP_ASSISTANT_CHANGED, { entries: [entry], state: true }),
       log,
     });
@@ -1426,6 +1435,7 @@ const SessionManager = createSessionManager({
   suiteHoldNotice,
   restartSession: (...a) => restartSession(...a),
   getPluginHooks: () => (pluginHost ? pluginHost.hooks : null),
+  onActivity: (name, state, turnEnd) => { if (opAssistant && typeof opAssistant.seatActivity === 'function') opAssistant.seatActivity(name, state, turnEnd); },
 });
 const manager = new SessionManager();
 const { deleteCheck: teamDeleteCheck, deleteGated: teamDeleteGated } = createTeamDelete({

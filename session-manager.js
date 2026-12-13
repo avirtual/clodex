@@ -935,7 +935,7 @@ function createSessionManager(deps) {
     readSystemPromptBody,
     getPersistence, getTemplates, getUiSettings, getEnvScopes, getMcpLibrary, getAccounts, getPromptLibrary, getAgentLibrary, getRemoteServer, getPeerManager, getRemindScheduler, getReminders, getMisfires, getNotifications,
     getWorkspaces, readCtxFor,
-    getPluginHooks, onAttention,
+    getPluginHooks, onAttention, onActivity,
     getUserDataPath, openPath, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
     suiteRestartJobs, restartWaitState, hostHold,
     restartSession,
@@ -6154,6 +6154,7 @@ function createSessionManager(deps) {
       // notify marks turn-end; idle also fires mid-turn (wire gap-idle, jsonl text flush), so a consumer
       // acting on state alone acts in the middle of turns.
       this._sendToSession(name, 'session-activity', name, state, !!notify);
+      if (typeof onActivity === 'function') { try { onActivity(name, state, !!notify); } catch {} }
       if (getRemoteServer()) { try { getRemoteServer().notifyActivity(name, state, notify, s && typeof s.activityTs === 'number' ? s.activityTs : null); } catch {} }
       if (!notify || (s && s.turnFailed)) return;
       const owningWin = this.windowForSession(name);

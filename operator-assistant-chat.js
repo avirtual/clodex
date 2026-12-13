@@ -19,7 +19,8 @@ const BYTES_PER_TOKEN = 3;
 const FRONT = router.FRONT;
 const ALL_TEAMS = '*';
 const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records'];
-const JOB_PROC = { operator: 'desk', challenge: 'desk', consult: 'worker', watch: 'worker' };
+const JOB_PROC = { operator: 'desk', challenge: 'desk', followup: 'desk', consult: 'worker', watch: 'worker' };
+const PREFIX = { consult: '[front]', followup: '[host]' };
 const TAIL_MAX = 3;
 const TAIL_AGE_MS = 30 * 60 * 1000;
 const TAIL_ANSWER_BYTES = 600;
@@ -209,7 +210,7 @@ function createConversation({
       kind,
       role: kind === 'operator' ? (thread === FRONT ? 'front' : 'project') : kind,
       team,
-      thread: kind === 'operator' || kind === 'challenge' ? thread : null,
+      thread: kind === 'operator' || kind === 'challenge' || kind === 'followup' ? thread : null,
       seedOf: thread,
       proc: JOB_PROC[kind],
       mandate: Object.freeze({ node: '', team, verbs: Object.freeze([...allowed]) }),
@@ -319,16 +320,17 @@ function createConversation({
       job.state = state;
       return [...job.calls];
     };
+    const threaded = job.kind === 'operator' || job.kind === 'followup';
     const st = threadState(job.seedOf, at);
-    const messages = job.kind === 'operator' ? st.prepared.messages : topics.seed(job.seedOf, st.seedCard.text);
-    const delta = job.kind === 'operator' ? st.delta : null;
+    const messages = threaded ? st.prepared.messages : topics.seed(job.seedOf, st.seedCard.text);
+    const delta = threaded ? st.delta : null;
     const ctx = redact(contextFor(job, at, { siblings, delta, parts: contextParts }));
-    const kept = redact(`${job.kind === 'consult' ? '[front]' : '[operator]'} ${text}`);
+    const kept = redact(`${PREFIX[job.kind] || '[operator]'} ${text}`);
     const id = `t-${at.toISOString()}-${crypto.randomBytes(3).toString('hex')}-${seq++}`;
     const day = localDay(at);
     const topicName = job.thread || job.seedOf;
     const handle = supervisor && supervisor.procs && supervisor.procs[job.proc];
-    const outcome = { thread: topicName, tier: st.tier, rebuilt: job.kind === 'operator' && st.prepared.rebuilt ? st.prepared.rebuilt.reason : null, delivered: delta ? delta.ids : [], context: ctx };
+    const outcome = { thread: topicName, tier: st.tier, rebuilt: threaded && st.prepared.rebuilt ? st.prepared.rebuilt.reason : null, delivered: delta ? delta.ids : [], context: ctx };
     ledger.dispatch({ id, now: at, topic: topicName });
     let result;
     let sent = false;
@@ -353,9 +355,9 @@ function createConversation({
     const reply = typeof result.text === 'string' ? redact(result.text) : result.text;
     if (result.isError) return { ...done, outcome: 'error', text: reply, budgetStop: !!result.budgetStop };
     const parsed = claimOf(reply);
-    if (parsed.claim !== 'not-mine' && (job.kind === 'operator' || job.kind === 'challenge')) {
-      const target = job.kind === 'operator' ? st : threadState(job.thread, now());
-      topics.commit(target.topic, { prepared: target.prepared, kept, reply, usage: result.usage, now: now(), cardSha: target.base.cardSha, dir: p.topics, meta: job.kind === 'operator' ? target.topicMeta : target.baseMeta });
+    if (parsed.claim !== 'not-mine' && (threaded || job.kind === 'challenge')) {
+      const target = threaded ? st : threadState(job.thread, now());
+      topics.commit(target.topic, { prepared: target.prepared, kept, reply, usage: result.usage, now: now(), cardSha: target.base.cardSha, dir: p.topics, meta: threaded ? target.topicMeta : target.baseMeta });
     }
     return { ...done, outcome: parsed.claim === 'not-mine' ? 'decline' : 'answer', text: parsed.shown, raw: reply, claim: parsed.claim, needs: parsed.needs };
   }
@@ -419,10 +421,11 @@ function createConversation({
     return { ok: true, status: 'ok', reply: `Handed to ${thread}: its own thread answers the operator's message when your turn ends. End your turn now with one short line; it is not shown.` };
   }
 
-  async function turn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [], handover = false, from = null, viaFront = false }) {
+  async function turn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [], handover = false, from = null, viaFront = false, followUp = null }) {
     const job = newJob(kind, thread);
     job.arrived = !!from;
     job.fanned = fanned;
+    job.replyTo = replyTo || null;
     const at = now();
     const tail = tailFor(thread, at, replyTo);
     const fed = feed ? feed(thread, at) : null;
@@ -431,7 +434,7 @@ function createConversation({
     const extra = [fed, front, tail.text, ...parts];
     const r = await runJob(job, text, extra, { siblings, replyTo });
     const via = viaFront ? [FRONT] : [...new Set(job.consulted)];
-    const common = { thread, replyTo, job: kind, role: job.role, ...(fanned ? { fanned: true } : {}), ...(from ? { handoverFrom: from } : {}) };
+    const common = { thread, replyTo, job: kind, role: job.role, ...(fanned ? { fanned: true } : {}), ...(from ? { handoverFrom: from } : {}), ...(followUp ? { followUp } : {}) };
     const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
     const handedTo = job.handedTo && (r.outcome === 'answer' || r.outcome === 'decline') ? job.handedTo : null;
     let line;
@@ -450,6 +453,11 @@ function createConversation({
       });
     }
     return { outcome: r.outcome, id: line.id, via };
+  }
+
+  async function followUp({ thread, text, op, replyTo = null }) {
+    const r = await turn('followup', thread, String(text || ''), { replyTo, followUp: String(op || '') || null });
+    return { outcome: r.outcome, id: r.id };
   }
 
   function command(name) {
@@ -552,7 +560,7 @@ function createConversation({
   }
 
   return {
-    handle, close, abort, runJob, newJob, jobOf, consult, handOver, proc: procToken, log: (o) => oplog.log(o), patch: (id, fields) => oplog.patch(id, fields, now()),
+    handle, close, abort, runJob, newJob, jobOf, consult, handOver, followUp, proc: procToken, log: (o) => oplog.log(o), patch: (id, fields) => oplog.patch(id, fields, now()),
     get current() { return current; },
   };
 }
