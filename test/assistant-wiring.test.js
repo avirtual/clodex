@@ -16,7 +16,7 @@ const { createWebHost } = require('../web-host');
 const ROOT = path.join(__dirname, '..');
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const KEY = 'sk-ant-api03-FAKE-wiring-key-1a2b3c';
-const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'request_status', 'message_lead'].map((n) => `mcp__clodex__${n}`);
+const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'request_status', 'message_lead', 'consult', 'hand_over'].map((n) => `mcp__clodex__${n}`);
 const RECORD = (scope) => `id: ${scope}-20261201-aaaa\nscope: ${scope}\nnode: murmur\nwriter: ${scope}-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n`;
 const TICKET = { id: 't7', state: 'open', spec: 'Fix the board\n\nbody', events: [{ kind: 'add' }] };
 const CHANNELS = [
@@ -150,7 +150,7 @@ test('the service is reachable only through the engine getter and the desktop IP
 });
 
 test('a full send over IPC, enabled from the console: dry by default, scopes map to teams, and the key is in no return value and no push', async () => {
-  const w = world({ calls: [[{ tool: 'board', args: {} }, { tool: 'seat_output', args: { seat: 'clodex-hand' } }, { tool: 'message_lead', args: { team: 'clodex', text: `ping ${KEY}` } }]], replies: [`The key is ${KEY}.\n\nclaims: 1 answered`] });
+  const w = world({ calls: [[{ tool: 'board', args: {} }, { tool: 'seat_output', args: { seat: 'clodex-hand' } }, { tool: 'message_lead', args: { team: 'clodex', text: 'ping' } }, { tool: 'message_lead', args: { team: 'clodex', text: `ping ${KEY}` } }]], replies: [`The key is ${KEY}.\n\nclaims: 1 answered`] });
   let ports = null;
   const createService = (o) => { ports = o.ports; return createOpAssistantService(o); };
   const svc = createOpAssistant(w.deps({ fs, createService, which: (b) => (b === 'clodent' ? FAKE : null) }));
@@ -180,6 +180,7 @@ test('a full send over IPC, enabled from the console: dry by default, scopes map
     const entries = w.pushes.map((p) => p.payload.entries[0]);
     assert.ok(entries.some((e) => e.kind === 'answer' && e.text.includes('[key]')), 'ENTER: the answer carried the redacted key');
     assert.ok(entries.some((e) => e.kind === 'act' && e.state === 'would'), 'ENTER: the act ran dry');
+    assert.ok(entries.some((e) => e.kind === 'act' && e.state === 'refused' && e.gate === 'secret'), 'ENTER: the keyed act was refused');
     const answer = entries.find((e) => e.kind === 'answer');
     assert.ok(answer.tools.some((c) => c.tool === 'seat_output' && c.ok === true), JSON.stringify(answer.tools));
     assert.deepStrictEqual(w.delivered, []);
