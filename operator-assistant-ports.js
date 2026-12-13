@@ -1,0 +1,231 @@
+'use strict';
+
+const OUTPUT_CAP = 8 * 1024;
+const GIT_CAP = 6 * 1024;
+const PEEK_CAP = 6 * 1024;
+const NOTE_CAP = 400;
+const GIT_TIMEOUT_MS = 5000;
+const STATUS_ARGS = Object.freeze(['status', '--porcelain']);
+const STAT_ARGS = Object.freeze(['diff', '--stat']);
+const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
+
+function headBytes(text, cap) {
+  const buf = Buffer.from(String(text), 'utf8');
+  if (buf.length <= cap) return String(text);
+  let end = cap;
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end -= 1;
+  return buf.subarray(0, end).toString('utf8');
+}
+
+function tailBytes(text, cap) {
+  const buf = Buffer.from(String(text), 'utf8');
+  if (buf.length <= cap) return String(text);
+  let start = buf.length - cap;
+  while (start < buf.length && (buf[start] & 0xc0) === 0x80) start += 1;
+  return buf.subarray(start).toString('utf8');
+}
+
+function idleText(ts, nowMs) {
+  if (typeof ts !== 'number' || !Number.isFinite(ts)) return null;
+  const s = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (s < 60) return `last ${s}s`;
+  if (s < 3600) return `last ${Math.floor(s / 60)}m`;
+  return `last ${Math.floor(s / 3600)}h`;
+}
+
+function ticketId(t) {
+  if (t && typeof t === 'object') return typeof t.id === 'string' ? t.id : null;
+  return typeof t === 'string' ? t : null;
+}
+
+function createLocalPorts({
+  ticketsStore, loadManifest, teamOfSeat = null, sessions, transcriptPath, tailMessages,
+  execFile, fs, path, notifications, recordsLib, recordsRoot, now = Date.now,
+}) {
+  const manifestOf = (team) => {
+    if (typeof team !== 'string' || !team) return null;
+    try { return loadManifest(team) || null; } catch { return null; }
+  };
+
+  const liveRows = () => {
+    let rows;
+    try { rows = sessions(); } catch { return []; }
+    return Array.isArray(rows) ? rows.filter((r) => r && typeof r.name === 'string') : [];
+  };
+
+  const rowOf = (seat) => (typeof seat === 'string' && seat ? liveRows().find((r) => r.name === seat) || null : null);
+
+  const teamOfRow = (row) => {
+    let t = null;
+    if (typeof teamOfSeat === 'function') { try { t = teamOfSeat(row.name); } catch { t = null; } }
+    return t || (typeof row.team === 'string' && row.team ? row.team : null);
+  };
+
+  function seatTeam(seat) {
+    const row = rowOf(seat);
+    return row ? teamOfRow(row) : null;
+  }
+
+  function boardRows(team) {
+    const m = manifestOf(team);
+    if (!m || typeof m.root !== 'string') return null;
+    const rows = ticketsStore.withArchive(m.root, ticketsStore.read(m.root));
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async function board({ team } = {}) {
+    return boardRows(team);
+  }
+
+  async function ticket({ team, id } = {}) {
+    const rows = boardRows(team);
+    if (!rows) return null;
+    return rows.find((t) => t && t.id === id) || null;
+  }
+
+  async function teamView({ team } = {}) {
+    const m = manifestOf(team);
+    if (!m) return null;
+    const roles = {};
+    for (const [name, def] of Object.entries(m.roles || {})) {
+      const d = def || {};
+      roles[name] = { template: d.template || null, dispatch: d.dispatch || null };
+    }
+    const roster = (Array.isArray(m.roster) ? m.roster : []).map((r) => ({ seat: r && r.seat, role: r && r.role }));
+    return { name: m.name, root: m.root, lead: m.lead, roles, roster };
+  }
+
+  async function seats({ team } = {}) {
+    if (!manifestOf(team)) return null;
+    const nowMs = now();
+    return liveRows().filter((r) => teamOfRow(r) === team).map((r) => ({
+      name: r.name,
+      role: typeof r.role === 'string' ? r.role : null,
+      team,
+      state: typeof r.activity === 'string' ? r.activity : null,
+      activity: idleText(r.activityTs, nowMs),
+      attention: typeof r.attention === 'string' ? r.attention : (r.attention && typeof r.attention.kind === 'string' ? r.attention.kind : null),
+      ticket: ticketId(r.ticket),
+    }));
+  }
+
+  async function seatOutput({ seat, team, limit = 20, after } = {}) {
+    const row = rowOf(seat);
+    if (!row) return null;
+    if (team !== undefined && teamOfRow(row) !== team) return null;
+    let file;
+    try { file = transcriptPath(seat); } catch { file = null; }
+    if (!file) return null;
+    const tail = tailMessages(file);
+    if (!tail || !tail.ok || !Array.isArray(tail.messages)) return null;
+    const cursor = after === undefined ? null : Number(after);
+    let list = tail.messages.filter((m) => m && m.role === 'assistant' && typeof m.text === 'string' && m.text && !m.interim);
+    if (cursor !== null && Number.isFinite(cursor)) list = list.filter((m) => m.seq > cursor);
+    list = list.slice(-Math.max(1, limit));
+    const out = [];
+    let room = OUTPUT_CAP;
+    for (let i = list.length - 1; i >= 0 && room > 0; i -= 1) {
+      const line = `#${list[i].seq} ${list[i].text}`;
+      const bytes = Buffer.byteLength(line);
+      if (bytes <= room) { out.unshift(line); room -= bytes; continue; }
+      if (!out.length) out.unshift(tailBytes(line, room));
+      break;
+    }
+    return out;
+  }
+
+  function git(cwd, args) {
+    return new Promise((resolve) => {
+      execFile('git', [...args], { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+        resolve(err ? null : String(stdout));
+      });
+    });
+  }
+
+  function insideCwd(cwd, rel) {
+    if (typeof rel !== 'string' || !rel || path.isAbsolute(rel)) return null;
+    const base = path.resolve(cwd);
+    const full = path.resolve(base, rel);
+    if (full !== base && !full.startsWith(base + path.sep)) return null;
+    let real;
+    let realBase;
+    try { real = fs.realpathSync(full); realBase = fs.realpathSync(base); } catch { return null; }
+    if (real !== realBase && !real.startsWith(realBase + path.sep)) return null;
+    return { full: real, rel: path.relative(realBase, real) };
+  }
+
+  async function seatFiles({ seat, team, kind, path: rel } = {}) {
+    const row = rowOf(seat);
+    if (!row || typeof row.cwd !== 'string' || !row.cwd) return null;
+    if (team !== undefined && teamOfRow(row) !== team) return null;
+    const cwd = row.cwd;
+    if (kind === 'files') {
+      const status = await git(cwd, STATUS_ARGS);
+      if (status === null) return null;
+      const stat = await git(cwd, STAT_ARGS);
+      return [`changed files of ${seat}:`, headBytes(status, GIT_CAP).trimEnd() || '(clean)', 'diff --stat:', headBytes(stat || '', GIT_CAP).trimEnd() || '(none)'].join('\n');
+    }
+    const at = insideCwd(cwd, rel);
+    if (!at) return null;
+    if (kind === 'fileDiff') {
+      const diff = await git(cwd, ['diff', '--no-color', '--', at.rel]);
+      if (diff === null) return null;
+      return [`diff of ${at.rel}:`, headBytes(diff, GIT_CAP).trimEnd() || '(no unstaged change)'].join('\n');
+    }
+    if (kind === 'filePeek') {
+      let text;
+      try {
+        if (!fs.statSync(at.full).isFile()) return null;
+        text = fs.readFileSync(at.full, 'utf8');
+      } catch { return null; }
+      return [`${at.rel}:`, headBytes(text, PEEK_CAP)].join('\n');
+    }
+    return null;
+  }
+
+  async function inbox({ team, unread = false, limit = 20 } = {}) {
+    let all;
+    try { all = notifications.list(); } catch { return []; }
+    let list = (Array.isArray(all) ? all : []).filter((n) => n && typeof n.id === 'string');
+    if (unread) list = list.filter((n) => n.readAt == null);
+    if (team !== undefined) {
+      list = list.filter((n) => {
+        if (typeof teamOfSeat !== 'function' || typeof n.from !== 'string') return false;
+        try { return teamOfSeat(n.from) === team; } catch { return false; }
+      });
+    }
+    list = list.map((n, i) => ({ n, i })).sort((a, b) => ((b.n.createdAt || 0) - (a.n.createdAt || 0)) || (b.i - a.i)).map((e) => e.n);
+    return list.slice(0, Math.max(1, limit)).map((n) => ({
+      id: n.id,
+      from: typeof n.from === 'string' ? n.from : null,
+      time: Number.isFinite(n.createdAt) ? new Date(n.createdAt).toISOString() : null,
+      text: headBytes(String(n.body == null ? '' : n.body), NOTE_CAP),
+    }));
+  }
+
+  function firstLine(text) {
+    const s = String(text || '');
+    const gap = s.indexOf('\n\n');
+    const body = gap >= 0 ? s.slice(gap + 2) : s;
+    return body.split('\n').find((l) => l.trim()) || '';
+  }
+
+  async function records({ scope, id, text } = {}) {
+    if (typeof scope !== 'string' || !SCOPE_RE.test(scope)) return null;
+    if (!fs.existsSync(path.join(recordsRoot, scope, 'records'))) return null;
+    let loaded;
+    try { loaded = recordsLib.loadScope(recordsRoot, scope); } catch { return null; }
+    const index = recordsLib.buildIndex(loaded.records.map((x) => x.record));
+    if (id !== undefined) {
+      const entry = loaded.records.find((x) => x.record.id === id);
+      return entry ? recordsLib.formatShow(entry, loaded, index) : null;
+    }
+    const needle = typeof text === 'string' ? text.toLowerCase() : '';
+    const hits = loaded.records.filter((x) => !needle || x.text.toLowerCase().includes(needle));
+    return [`records ${scope}: ${hits.length} match${hits.length === 1 ? '' : 'es'}`, ...hits.map((x) => `${x.record.id} ${firstLine(x.text)}`)].join('\n');
+  }
+
+  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, seatTeam };
+}
+
+module.exports = { createLocalPorts, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, OUTPUT_CAP, NOTE_CAP };

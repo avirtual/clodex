@@ -246,6 +246,7 @@ bundle), whose packaged form is the Docker image under
   `mcp-tools.json` per clodent process, over `intent-socket.js` `createIntentSocketServer`);
   **operator-assistant-tools.js** `createTools` (the read verbs of
   `resources/operator-assistant/tools.json`, checked against the job's mandate);
+  **operator-assistant-ports.js** `createLocalPorts` (the `ports.local` read sources those verbs call);
   **operator-assistant-acts.js** `createActs` (the act gate for `request_status` and
   `message_lead`: the on/dry/off switch, the fsync'd operation claim in the oplog,
   one `deliverAsOperator` call per claimed operation);
