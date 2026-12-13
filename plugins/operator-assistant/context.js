@@ -68,7 +68,7 @@ function build(scope, { records, root, now = Date.now(), siblings = [], maxBytes
   return pick;
 }
 
-const SEED_MAX_BYTES = 400000;
+const SEED_MAX_BYTES = 200000;
 
 function recordsKey(root, scope, extra) {
   const hash = crypto.createHash('sha256').update(`${extra}\n`);
@@ -144,9 +144,10 @@ function recordsText(scope, { records, root, topic = null, ids }) {
   return { text, ids: picked.map((e) => e.record.id), bytes: Buffer.byteLength(text) };
 }
 
-function turnContext(scope, { now = Date.now(), siblings = [] }) {
+function turnContext(scope, { now = Date.now(), siblings = [], records = null }) {
   const note = siblings.length ? [fanOutNote(scope, siblings)] : [];
-  return compose(now, note);
+  const fresh = records ? [`Records written since this thread was loaded:\n\n${records}`] : [];
+  return compose(now, [...note, ...fresh]);
 }
 
 module.exports = { build, seedRecords, turnContext, recordsKey, recordFiles, recordsText, DEFAULT_MAX_BYTES, SEED_MAX_BYTES };

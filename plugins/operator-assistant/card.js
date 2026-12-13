@@ -58,11 +58,10 @@ function issueIds(issue) {
   return [issue.clause.split('#')[0], issue.resolver];
 }
 
-const PLACEHOLDER_DUE_RE = /the due field is a placeholder/i;
+const PLACEHOLDER_DUE = '2026-12-31T00:00:00Z';
 
 function dueText(rec) {
-  const placeholder = rec.clauses.some((c) => c.type === 'unknown' && PLACEHOLDER_DUE_RE.test(c.text));
-  return placeholder ? 'no due date' : `due ${rec.due}`;
+  return rec.due === PLACEHOLDER_DUE ? 'no due date' : `due ${rec.due}`;
 }
 
 function build(scope, { records, root, now = Date.now(), topic = null }) {

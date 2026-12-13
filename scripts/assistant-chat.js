@@ -24,7 +24,7 @@ async function main(argv, { input = process.stdin, output = process.stdout, errp
   const print = (text, { dim } = {}) => output.write(dim && tty ? `\x1b[2m${text}\x1b[0m\n` : `${text}\n`);
   const chat = createChat({
     home: o.home, recordsRoot: o.records, records, bin: o.clodent, childEnv, secret: k.key,
-    ceilingUsd: o.ceiling, maxBytes: o.maxBytes, print,
+    maxBytes: o.maxBytes, print,
   });
   print(`Assistant (clodent ${v.version}). /help for commands.${chat.current ? ` Current topic: ${chat.current}.` : ''}`, { dim: true });
   const rl = readline.createInterface({ input, output, terminal: tty, prompt: '> ' });

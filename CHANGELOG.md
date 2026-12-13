@@ -13,7 +13,7 @@ blocks a release.
 
 ## Unreleased
 
-- Added: `node scripts/assistant-chat.js` is a terminal assistant that answers questions about your projects from their project records, one clodent session behind it, with a daily spend limit. Experimental.
+- Added: `node scripts/assistant-chat.js` is a terminal assistant that answers questions about your projects from their project records, one clodent session behind it, with its spend tracked per day. Experimental.
 
 ## 5.244.4 — 2026-12-13
 

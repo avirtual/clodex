@@ -5,10 +5,9 @@ const os = require('os');
 const path = require('path');
 
 const { clodentVersion, MIN_VERSION } = require('./proc.js');
-const { DEFAULT_CEILING } = require('./chat.js');
 const { SEED_MAX_BYTES } = require('./context.js');
 
-const FLAGS = { '--home': 'home', '--account-dir': 'accountDir', '--clodent': 'clodent', '--ceiling': 'ceiling', '--records': 'records', '--max-bytes': 'maxBytes' };
+const FLAGS = { '--home': 'home', '--account-dir': 'accountDir', '--clodent': 'clodent', '--records': 'records', '--max-bytes': 'maxBytes' };
 
 function parseArgs(argv, env = process.env) {
   const base = env.CLODEX_HOME || path.join(os.homedir(), '.clodex');
@@ -16,7 +15,6 @@ function parseArgs(argv, env = process.env) {
     home: path.join(base, 'assistant'),
     accountDir: path.join(base, 'accounts', 'api'),
     clodent: env.CLODEX_ASSISTANT_CLODENT || 'clodent',
-    ceiling: DEFAULT_CEILING,
     records: path.join(base, 'memory'),
     maxBytes: SEED_MAX_BYTES,
   };
@@ -29,11 +27,9 @@ function parseArgs(argv, env = process.env) {
     i += 1;
   }
   if (o.clodent.includes('/')) o.clodent = path.resolve(o.clodent);
-  for (const k of ['ceiling', 'maxBytes']) {
-    const n = Number(o[k]);
-    if (!Number.isFinite(n) || n <= 0) return { error: `--${k === 'ceiling' ? 'ceiling' : 'max-bytes'} must be a positive number` };
-    o[k] = n;
-  }
+  const n = Number(o.maxBytes);
+  if (!Number.isFinite(n) || n <= 0) return { error: '--max-bytes must be a positive number' };
+  o.maxBytes = n;
   return { options: o };
 }
 

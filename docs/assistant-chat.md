@@ -14,8 +14,7 @@ It needs clodent 0.11.0 or newer and the API account's key. Options:
 | `--account-dir <dir>` | `~/.clodex/accounts/api` | where `settings.json` holds `env.ANTHROPIC_API_KEY` |
 | `--home <dir>` | `~/.clodex/assistant` | where the log, ledger and topic files live |
 | `--records <dir>` | `~/.clodex/memory` | the record store, `<scope>/records/<id>.md` |
-| `--ceiling <usd>` | `3.00` | the day ceiling |
-| `--max-bytes <n>` | `400000` | how many bytes of records a thread's seed may hold |
+| `--max-bytes <n>` | `200000` | how many bytes of records a thread's seed may hold; above it only records with an open clause are loaded |
 
 ## Asking
 
@@ -33,23 +32,23 @@ After each answer a dim line gives the topic, the turn's cost, its seconds and t
 | Command | What it does |
 |---|---|
 | `/topics` | scopes with record counts, the topic slugs under each, the current topic |
-| `/cost` | today's spend, the ceiling, the all-time total |
+| `/cost` | today's spend, the all-time total, any unsettled turns |
 | `/card` | the current topic's card |
 | `/help` | the commands |
 | `/quit` | leave |
 
 ## Spend
 
-The day ceiling is a soft limit per local day. Before a turn the assistant writes a reservation of the largest of 0.10 USD, twice the dearest of the last 50 turns, and an estimate from the bytes the turn writes to and reads from the prompt cache, and refuses the turn when today's spend plus that reservation would pass the ceiling. After the turn the reservation is replaced by the real cost. A reservation with no result (a crash mid-turn) keeps counting at the reserved amount. clodent also runs with `--budget` set to what is left of the day when it starts. The process restarts when the local date changes.
+Spend is tracked, not limited. Before a turn is sent the assistant writes one line to the cost ledger, and after it the real cost; a turn that never ends (a crash mid-turn) stays as an unsettled line, which `/cost` counts. clodent runs with `--budget 25` only as a fuse against a runaway process. The process restarts when the local date changes.
 
-The first turn of a thread costs more: it writes the thread's card and records to the prompt cache, which holds them for an hour. A record written later is appended to the thread as a host notice, so the cached history stays as it was; a record whose bytes changed, or a batch of new records over 32768 bytes, rebuilds the thread instead. A thread also rebuilds after 55 idle minutes.
+The first turn of a thread costs more: it writes the thread's card and records to the prompt cache, which holds them for an hour. A record written or changed later rides once, whole, in the next turn's dispatch context under "Records written since this thread was loaded", and is not kept in the thread's history; it joins the seed when the thread is next rebuilt, after 55 idle minutes or when the history grows past its size limit.
 
 ## Files
 
 Under `--home`:
 
 - `log/<yyyy-mm>.jsonl`: every operator line and every answer, with topic, time and cost.
-- `cost/<yyyy-mm>.jsonl`: reservations and turn costs.
+- `cost/<yyyy-mm>.jsonl`: one line when a turn is sent and one with its real cost when it ends.
 - `topics/<scope>.json`, `topics/<scope>~<slug>.json`: each thread's history.
 - `state.json`: the current topic.
 - `clodent-home/`: clodent's own home, with no hooks; `work/`: its empty working directory.

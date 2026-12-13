@@ -3,9 +3,6 @@
 const fs = require('fs');
 const path = require('path');
 
-const MIN_RESERVE = 0.10;
-const RECENT = 50;
-
 const pad = (n) => String(n).padStart(2, '0');
 const round6 = (x) => Math.round(x * 1e6) / 1e6;
 
@@ -52,8 +49,8 @@ function createLedger({ dir }) {
     return line;
   }
 
-  function reserve({ id, now, topic, usd }) {
-    return append({ at: new Date(now).toISOString(), day: localDay(now), id, kind: 'reserve', topic, usd });
+  function dispatch({ id, now, topic }) {
+    return append({ at: new Date(now).toISOString(), day: localDay(now), id, kind: 'dispatch', topic });
   }
 
   function settle({ id, now, day, topic, model, result, error = null }) {
@@ -68,26 +65,15 @@ function createLedger({ dir }) {
 
   function day(dayKey) {
     const ts = turns().filter((t) => t.day === dayKey);
-    return { usd: round6(ts.reduce((n, t) => n + (Number(t.usd) || 0), 0)), turns: ts.length, reserved: ts.filter((t) => t.kind === 'reserve').length };
+    return { usd: round6(ts.reduce((n, t) => n + (Number(t.usd) || 0), 0)), turns: ts.length, unsettled: ts.filter((t) => t.kind === 'dispatch').length };
   }
 
   function total() {
-    return round6(turns().reduce((n, t) => n + (Number(t.usd) || 0), 0));
+    const ts = turns();
+    return { usd: round6(ts.reduce((n, t) => n + (Number(t.usd) || 0), 0)), unsettled: ts.filter((t) => t.kind === 'dispatch').length };
   }
 
-  function recentMax(n = RECENT) {
-    const settled = turns().filter((t) => t.kind === 'turn').slice(-n);
-    return settled.reduce((m, t) => Math.max(m, Number(t.usd) || 0), 0);
-  }
-
-  function ceiling(now, ceilingUsd, floorUsd = 0) {
-    const d = localDay(now);
-    const { usd } = day(d);
-    const reserveUsd = round6(Math.max(MIN_RESERVE, 2 * recentMax(), floorUsd));
-    return { day: d, usd, ceilingUsd, reserve: reserveUsd, allowed: usd + reserveUsd <= ceilingUsd };
-  }
-
-  return { reserve, settle, day, total, recentMax, ceiling, lines };
+  return { dispatch, settle, day, total, lines };
 }
 
-module.exports = { createLedger, localDay, MIN_RESERVE };
+module.exports = { createLedger, localDay };

@@ -22,7 +22,7 @@ const SEED_HEAD = '[host] Start of thread `avh`. The scope card follows. It is d
 const KNOWN = 'Scopes with records: avh (7), cameras (1), owed (4).';
 const CHILD_ENV = { PATH: process.env.PATH, HOME: '/home/op', TMPDIR: '/tmp', LANG: 'C', ANTHROPIC_API_KEY: KEY };
 
-function setup({ fake = {}, root = FIXTURE_ROOT, ceilingUsd, procOptions } = {}) {
+function setup({ fake = {}, root = FIXTURE_ROOT, procOptions } = {}) {
   const home = mkTmpRoot('assistant-chat-');
   fs.mkdirSync(path.join(home, 'clodent-home'), { recursive: true });
   fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify(fake));
@@ -31,7 +31,7 @@ function setup({ fake = {}, root = FIXTURE_ROOT, ceilingUsd, procOptions } = {})
   const make = () => {
     const c = createChat({
       home, recordsRoot: root, records, bin: FAKE, childEnv: CHILD_ENV, secret: KEY,
-      ceilingUsd, procOptions, now: () => new Date(clock.t), print: (text, opts) => printed.push(opts.dim ? `[dim] ${text}` : text),
+      procOptions, now: () => new Date(clock.t), print: (text, opts) => printed.push(opts.dim ? `[dim] ${text}` : text),
     });
     opened.push({ chat: c, home });
     return {
@@ -123,7 +123,7 @@ test('set_messages precedes every turn and carries the prepared history; the con
   const sid = spawned.spawn[spawned.spawn.indexOf('--session-id') + 1];
   assert.match(sid, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.deepStrictEqual(spawned.spawn, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-    '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--cache-ttl', '1h', '--budget', '3',
+    '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--cache-ttl', '1h', '--budget', '25',
     '--disallowedTools', 'Read,Write,Edit,Bash,Grep,Glob,WebSearch,WebFetch',
     '--system-prompt-file', path.join(__dirname, '..', 'plugins', 'operator-assistant', 'core.md'), '--session-id', sid,
     '--settings', path.join(home, 'replay-settings.json')]);
@@ -182,7 +182,7 @@ function copiedOwed() {
   return root;
 }
 
-test('a new record arrives as a host notice pair and the seed and earlier history stay byte for byte', async () => {
+test('a new record rides once in turn_context, stays out of the saved topic file, and the seed and history stay byte for byte', async () => {
   const root = copiedOwed();
   const { home, chat } = setup({ root });
   await chat.handle('@owed one');
@@ -192,51 +192,43 @@ test('a new record arrives as a host notice pair and the seed and earlier histor
   await chat.handle('four');
   await chat.close();
   const sets = inputs(home).filter((m) => m.type === 'control_request').map((m) => m.request.messages);
-  assert.strictEqual(sets[1].length, 4);
   assert.ok(!sets[1][0].content.includes('owed-20261205-eeee'));
-  assert.strictEqual(sets[2].length, 8);
-  assert.deepStrictEqual(sets[2].slice(0, 6), [...sets[1], { role: 'user', content: '[operator] two' }, { role: 'assistant', content: 'The answer.\n\nclaims: 1 answered' }]);
-  const notice = sets[2][6].content;
-  assert.ok(notice.startsWith(`[host notice] 1 record was written for owed after this thread's records were loaded. It follows, then the rebuilt card, which replaces the earlier one.\n\n=== records/owed-20261205-eeee.md\n${EEEE}\n=== cards/owed.md\n`));
-  assert.ok(notice.endsWith('[end of host notice]'));
-  assert.deepStrictEqual(sets[2][7], { role: 'assistant', content: 'Host notice received.' });
-  assert.deepStrictEqual(sets[3].slice(0, 8), sets[2]);
-  const users = inputs(home).filter((m) => m.type === 'user').map((m) => m.message.content);
-  assert.deepStrictEqual(users, ['[operator] @owed one', '[operator] two', '[operator] three', '[operator] four']);
-  const saved = JSON.parse(fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8'));
+  assert.deepStrictEqual(sets[2], [...sets[1], { role: 'user', content: '[operator] two' }, { role: 'assistant', content: 'The answer.\n\nclaims: 1 answered' }]);
+  const users = inputs(home).filter((m) => m.type === 'user');
+  assert.deepStrictEqual(users.map((m) => m.message.content), ['[operator] @owed one', '[operator] two', '[operator] three', '[operator] four']);
+  assert.strictEqual(users[1].turn_context, `${HEADER}\n`);
+  assert.strictEqual(users[2].turn_context, `${HEADER}\nRecords written since this thread was loaded:\n\n=== records/owed-20261205-eeee.md\n${EEEE}`);
+  assert.strictEqual(users[3].turn_context, `${HEADER}\n`);
+  const raw = fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8');
+  assert.ok(raw.includes('[operator] four'));
+  assert.ok(!raw.includes('The ladder has five bands.'));
+  const saved = JSON.parse(raw);
   assert.strictEqual(saved.rebuilt.reason, 'first');
-  assert.strictEqual(saved.meta.files['owed-20261205-eeee.md'].length, 16);
+  assert.deepStrictEqual(Object.keys(saved.meta.delivered), ['owed-20261205-eeee.md']);
 });
 
-test('a record whose bytes changed rebuilds the seed', async () => {
+test('a changed record rides again, and a cold rebuild takes the new records into the seed', async () => {
   const root = copiedOwed();
-  const { home, chat } = setup({ root });
+  const { home, chat, clock } = setup({ root });
   await chat.handle('@owed one');
   const file = path.join(root, 'owed', 'records', 'owed-20261201-aaaa.md');
-  fs.writeFileSync(file, `${fs.readFileSync(file, 'utf8')}\n`);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('Ship the ladder table.', 'Ship the ladder table soon.'));
   fs.writeFileSync(path.join(root, 'owed', 'records', 'owed-20261205-eeee.md'), EEEE);
   await chat.handle('two');
+  clock.t = NOON + 3300000;
+  await chat.handle('three');
   await chat.close();
+  const users = inputs(home).filter((m) => m.type === 'user');
+  assert.ok(users[1].turn_context.startsWith(`${HEADER}\nRecords written since this thread was loaded:\n\n=== records/owed-20261201-aaaa.md\n`));
+  assert.ok(users[1].turn_context.includes('Ship the ladder table soon.'));
+  assert.ok(users[1].turn_context.includes('\n=== records/owed-20261205-eeee.md\n'));
+  assert.strictEqual(users[2].turn_context, `${HEADER.replace('12:00Z', '12:55Z')}\n`);
   const sets = inputs(home).filter((m) => m.type === 'control_request').map((m) => m.request.messages);
-  assert.ok(!sets[0][0].content.includes('owed-20261205-eeee'));
-  assert.ok(sets[1][0].content.includes('=== records/owed-20261205-eeee.md'));
-  assert.ok(!sets[1].some((m) => m.content.startsWith('[host notice] 1 record')));
-  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8')).rebuilt.reason, 'records');
-});
-
-test('the reservation covers writing a large seed', async () => {
-  const root = mkTmpRoot('assistant-chat-big-');
-  fs.mkdirSync(path.join(root, 'big', 'records'), { recursive: true });
-  const clauses = [1, 2, 3, 4, 5, 6, 7, 8].map((j) => `c${j} statement: ${'x'.repeat(290)}`).join('\n');
-  for (let i = 0; i < 120; i++) {
-    const id = `big-20261201-b${String.fromCharCode(97 + Math.floor(i / 26))}${String.fromCharCode(97 + (i % 26))}a`;
-    fs.writeFileSync(path.join(root, 'big', 'records', `${id}.md`),
-      `id: ${id}\nscope: big\nnode: murmur\nwriter: big-lead\nrecorded_at: 2026-12-01T10:00:00Z\nkind: observation\ntopics: size\ntaken_by: self\n\n${clauses}\n`);
-  }
-  const { home, chat } = setup({ root });
-  await chat.handle('@big how big');
-  await chat.close();
-  assert.deepStrictEqual(costLines(home).map((l) => [l.kind, l.usd]), [['reserve', 1.265844], ['turn', 0.019038]]);
+  assert.ok(!sets[1][0].content.includes('=== records/owed-20261205-eeee.md'));
+  assert.ok(sets[2][0].content.includes('=== records/owed-20261205-eeee.md'));
+  const saved = JSON.parse(fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8'));
+  assert.strictEqual(saved.rebuilt.reason, 'cold');
+  assert.deepStrictEqual(saved.meta.delivered, {});
 });
 
 test('a refused init kills its child and the next turn starts one fresh child', async () => {
@@ -257,20 +249,16 @@ test('a clodent that never sends init is stopped after the init bound', async ()
   assert.deepStrictEqual(await noFakeLeft(home), []);
 });
 
-test('a refused turn leaves the current topic, and commands reach the operator log', async () => {
-  const spent = { at: '2026-12-14T08:00:00.000Z', day: '2026-12-14', id: 't-old', kind: 'turn', topic: 'avh', usd: 0.04 };
-  const { home, chat } = setup({ ceilingUsd: 0.12 });
-  fs.mkdirSync(path.join(home, 'cost'), { recursive: true });
-  fs.writeFileSync(path.join(home, 'cost', '2026-12.jsonl'), `${JSON.stringify(spent)}\n`);
-  await chat.handle('@avh q');
+test('commands reach the operator log', async () => {
+  const { home, chat } = setup();
   await chat.handle('/cost');
+  await chat.handle('@avh q');
   await chat.close();
-  assert.strictEqual(chat.current, null);
   const log = fs.readFileSync(path.join(home, 'log', '2026-12.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepStrictEqual(log.map((l) => [l.kind, l.name || l.code || null]), [['operator', null], ['refused', 'day-ceiling'], ['command', 'cost']]);
+  assert.deepStrictEqual(log.map((l) => [l.kind, l.name || null]), [['command', 'cost'], ['operator', null], ['answer', null]]);
 });
 
-test('a reservation is written before the turn and settled by the real cost', async () => {
+test('a dispatch line is written before the turn and settled by the real cost', async () => {
   const { home, chat } = setup();
   await chat.handle('@avh how is ride xp paid');
   await chat.close();
@@ -279,40 +267,34 @@ test('a reservation is written before the turn and settled by the real cost', as
   assert.strictEqual(lines[0].id, lines[1].id);
   const strip = ({ id, at, ...rest }) => rest;
   assert.deepStrictEqual(lines.map(strip), [
-    { day: '2026-12-14', kind: 'reserve', topic: 'avh', usd: 0.1 },
+    { day: '2026-12-14', kind: 'dispatch', topic: 'avh' },
     { day: '2026-12-14', kind: 'turn', topic: 'avh', model: 'claude-sonnet-5-5', usd: 0.019038, in: 1630, cacheRead: 5210, cacheWrite: 581, out: 402, requests: 1, error: null },
   ]);
 });
 
-test('a reservation left by a crash keeps counting at the reserved amount', async () => {
+test('a dispatch left by a crash shows as unsettled', async () => {
   const { home, chat, printed, make } = setup({ fake: { crashOnTurn: 1 } });
   await chat.handle('@avh how is ride xp paid');
   await chat.handle('/cost');
   await chat.close();
-  assert.deepStrictEqual(costLines(home).map((l) => l.kind), ['reserve']);
-  assert.deepStrictEqual(printed, ['avh: error: exited 3', 'Today 0.1000 USD of the 3.00 USD ceiling (1 turn, 1 unsettled reservation counted). All time 0.1000 USD.']);
+  assert.deepStrictEqual(costLines(home).map((l) => l.kind), ['dispatch']);
+  const COST = 'Today 0.0000 USD (1 turn, 1 unsettled). All time 0.0000 USD (1 unsettled). Spend is tracked, not limited.';
+  assert.deepStrictEqual(printed, ['avh: error: exited 3', COST]);
   const restarted = make();
   printed.length = 0;
   await restarted.handle('/cost');
-  assert.deepStrictEqual(printed, ['Today 0.1000 USD of the 3.00 USD ceiling (1 turn, 1 unsettled reservation counted). All time 0.1000 USD.']);
+  assert.deepStrictEqual(printed, [COST]);
 });
 
-test('the day ceiling refuses a turn with the figures and starts no process', async () => {
-  const spent = { at: '2026-12-14T08:00:00.000Z', day: '2026-12-14', id: 't-old', kind: 'turn', topic: 'avh', usd: 0.04 };
-  const allowed = setup({ ceilingUsd: 0.14 });
-  fs.mkdirSync(path.join(allowed.home, 'cost'), { recursive: true });
-  fs.writeFileSync(path.join(allowed.home, 'cost', '2026-12.jsonl'), `${JSON.stringify(spent)}\n`);
-  await allowed.chat.handle('@avh q');
-  await allowed.chat.close();
-  assert.deepStrictEqual(allowed.printed.filter((l) => !l.startsWith('[dim]')), ['The answer.']);
-
-  const refused = setup({ ceilingUsd: 0.12 });
-  fs.mkdirSync(path.join(refused.home, 'cost'), { recursive: true });
-  fs.writeFileSync(path.join(refused.home, 'cost', '2026-12.jsonl'), `${JSON.stringify(spent)}\n`);
-  await refused.chat.handle('@avh q');
-  await refused.chat.close();
-  assert.deepStrictEqual(refused.printed, ['refused: today 0.0400 USD + reserve 0.1000 USD would pass the 0.12 USD day ceiling. Raise it with --ceiling or wait for tomorrow.']);
-  assert.deepStrictEqual(fakeLog(refused.home), []);
+test('spend is not limited: a day past any old ceiling still answers', async () => {
+  const spent = { at: '2026-12-14T08:00:00.000Z', day: '2026-12-14', id: 't-old', kind: 'turn', topic: 'avh', usd: 40 };
+  const { home, chat, printed } = setup();
+  fs.mkdirSync(path.join(home, 'cost'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'cost', '2026-12.jsonl'), `${JSON.stringify(spent)}\n`);
+  await chat.handle('@avh q');
+  await chat.handle('/cost');
+  await chat.close();
+  assert.deepStrictEqual(printed.filter((l) => !l.startsWith('[dim]')), ['The answer.', 'Today 40.0190 USD (2 turns). All time 40.0190 USD. Spend is tracked, not limited.']);
 });
 
 test('a new local day restarts the process once', async () => {

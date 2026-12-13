@@ -14,31 +14,10 @@ const { createOplog } = require('./oplog.js');
 
 const MODEL = 'claude-sonnet-5-5';
 const EFFORT = 'medium';
-const DEFAULT_CEILING = 3.00;
+const BUDGET_FUSE_USD = 25;
 const CORE_FILE = path.join(__dirname, 'core.md');
 const SETTINGS = { statusLine: { type: 'command', command: 'true' } };
 const BYTES_PER_TOKEN = 3;
-const NOTICE_MAX_BYTES = 32768;
-const CACHE_WRITE_USD_PER_TOKEN = 6e-6;
-const CACHE_READ_USD_PER_TOKEN = 3e-7;
-const ANSWER_RESERVE_USD = 0.03;
-
-function bytesOf(messages) {
-  return messages.reduce((n, m) => n + Buffer.byteLength(m.content), 0);
-}
-
-function reserveFloor(prepared, cachedMessages) {
-  const cached = bytesOf(cachedMessages);
-  const written = bytesOf(prepared.messages) - cached;
-  const usdOf = (bytes, rate) => (bytes / BYTES_PER_TOKEN) * rate;
-  return usdOf(written, CACHE_WRITE_USD_PER_TOKEN) + usdOf(cached, CACHE_READ_USD_PER_TOKEN) + ANSWER_RESERVE_USD;
-}
-
-function recordsNotice(thread, delta, cardText) {
-  const n = delta.ids.length;
-  return `[host notice] ${n} record${n === 1 ? ' was' : 's were'} written for ${thread} after this thread's records were loaded. `
-    + `${n === 1 ? 'It follows' : 'They follow'}, then the rebuilt card, which replaces the earlier one.\n\n${delta.text}\n${cardText}[end of host notice]`;
-}
 
 const HELP = [
   'Type a question; it goes to the current topic.',
@@ -46,11 +25,11 @@ const HELP = [
   '  @scope/topic words  ask only the records of one topic slug, as its own thread',
   '  @a @b words         ask each of up to three topics, one answer each; the current topic stays',
   '  /topics             scopes and their topic slugs, with record counts',
-  '  /cost               today\'s spend, the day ceiling and the all-time total',
+  '  /cost               today\'s spend, the all-time total and any unsettled turns',
   '  /card               the current topic\'s card',
   '  /help               this text',
   '  /quit               leave',
-  'The day ceiling is a soft limit: a turn is refused when today\'s spend plus a reserve would pass it.',
+  'Spend is tracked, not limited.',
 ].join('\n');
 
 function paths(home) {
@@ -67,7 +46,6 @@ function paths(home) {
 }
 
 const usd = (x) => `${x.toFixed(4)} USD`;
-const usd2 = (x) => `${x.toFixed(2)} USD`;
 
 function claimOf(text) {
   const lines = text.trimEnd().split('\n');
@@ -80,7 +58,7 @@ function claimOf(text) {
 }
 
 function createChat({
-  home, recordsRoot, records, bin, childEnv, secret = null, ceilingUsd = DEFAULT_CEILING,
+  home, recordsRoot, records, bin, childEnv, secret = null,
   maxBytes = context.SEED_MAX_BYTES, now = () => new Date(), print = () => {}, spawn, procOptions = {},
 }) {
   const p = paths(home);
@@ -139,14 +117,13 @@ function createChat({
     return list.length ? `Scopes with records: ${list.map((x) => `${x.scope} (${x.count})`).join(', ')}.` : `No scope has records under ${recordsRoot}.`;
   }
 
-  async function ensureProc(today, spent) {
+  async function ensureProc(today) {
     if (proc && (procDay !== today || proc.state === 'down')) {
       await proc.stop();
       proc = null;
     }
     if (proc) return proc;
-    const budgetUsd = Math.max(0.01, Math.floor((ceilingUsd - spent) * 100) / 100);
-    const next = createProc({ bin, env, workDir: p.work, coreFile: CORE_FILE, settingsFile: p.settings, model: MODEL, effort: EFFORT, budgetUsd, spawn, ...procOptions });
+    const next = createProc({ bin, env, workDir: p.work, coreFile: CORE_FILE, settingsFile: p.settings, model: MODEL, effort: EFFORT, budgetUsd: BUDGET_FUSE_USD, spawn, ...procOptions });
     await next.start();
     proc = next;
     procDay = today;
@@ -158,49 +135,42 @@ function createChat({
     const [scope, slug] = thread.split('/');
     const topic = topics.load(thread, { dir: p.topics });
     const files = context.recordFiles(recordsRoot, scope);
-    const prior = topic.meta && topic.meta.files;
-    const added = prior ? Object.keys(files).filter((n) => !(n in prior)) : [];
-    const broken = !prior || Object.keys(prior).some((n) => files[n] !== prior[n]);
     const built = card.build(scope, { records, root: recordsRoot, now: at, topic: slug || null });
-    const delta = !broken && added.length
-      ? context.recordsText(scope, { records, root: recordsRoot, topic: slug || null, ids: added.map((n) => n.slice(0, -3)) })
-      : null;
-    const reseed = broken || (delta !== null && delta.bytes > NOTICE_MAX_BYTES);
     const seed = context.seedRecords(scope, { records, root: recordsRoot, topic: slug || null, maxBytes });
-    const seedCard = { text: `${built.text}\n${seed.sentence}\n${seed.text}`, sha: reseed ? seed.key : topic.cardSha };
+    const seedCard = { text: `${built.text}\n${seed.sentence}\n${seed.text}`, sha: topic.meta ? topic.cardSha : seed.key };
     const cutAtTokens = topics.CUT_AT_TOKENS + Math.ceil(Buffer.byteLength(seedCard.text) / BYTES_PER_TOKEN);
     let prepared = topics.prepare(topic, { now: at, card: seedCard, reseed: true, cutAtTokens });
     if (prepared.notice) prepared = topics.withNotice(prepared, prepared.notice.trimEnd());
-    if (!prepared.rebuilt && delta && delta.ids.length) prepared = topics.withNotice(prepared, recordsNotice(thread, delta, built.text));
-    const tier = prepared.rebuilt || !topic.meta ? seed.tier : topic.meta.tier;
-    const topicMeta = { files, tier };
-    const gate = ledger.ceiling(at, ceilingUsd, reserveFloor(prepared, prepared.rebuilt ? [] : topic.messages));
-    if (!gate.allowed) {
-      const why = `refused: today ${usd(gate.usd)} + reserve ${usd(gate.reserve)} would pass the ${usd2(gate.ceilingUsd)} day ceiling. Raise it with --ceiling or wait for tomorrow.`;
-      log({ kind: 'refused', topic: thread, code: 'day-ceiling', text: why });
-      out(fanned ? `${thread}: ${why}` : why);
-      return false;
-    }
+    const base = prepared.rebuilt || !topic.meta ? { files, delivered: {}, tier: seed.tier, cardSha: seed.key } : { delivered: {}, ...topic.meta, cardSha: topic.cardSha };
+    const changed = Object.keys(files).filter((n) => files[n] !== base.files[n] && base.delivered[n] !== files[n]);
+    const delta = changed.length
+      ? context.recordsText(scope, { records, root: recordsRoot, topic: slug || null, ids: changed.map((n) => n.slice(0, -3)) })
+      : null;
+    const delivered = { ...base.delivered };
+    for (const n of changed) delivered[n] = files[n];
+    const topicMeta = { files: base.files, delivered, tier: base.tier };
+    const tier = base.tier;
     const kept = `[operator] ${text}`;
-    const ctx = context.turnContext(thread, { now: at, siblings });
+    const ctx = context.turnContext(thread, { now: at, siblings, records: delta && delta.text });
     const id = `t-${at.toISOString()}-${crypto.randomBytes(3).toString('hex')}-${seq++}`;
-    ledger.reserve({ id, now: at, topic: thread, usd: gate.reserve });
+    const day = localDay(at);
+    ledger.dispatch({ id, now: at, topic: thread });
     let result;
     let sent = false;
     try {
-      const pr = await ensureProc(gate.day, gate.usd);
+      const pr = await ensureProc(day);
       await pr.setMessages(prepared.messages);
       sent = true;
       result = await pr.turn(kept, ctx);
     } catch (err) {
       const msg = redact(err && err.message ? err.message : err);
-      if (!sent) ledger.settle({ id, now: now(), day: gate.day, topic: thread, model: MODEL, result: null, error: msg.slice(0, 300) });
+      if (!sent) ledger.settle({ id, now: now(), day, topic: thread, model: MODEL, result: null, error: msg.slice(0, 300) });
       log({ kind: 'error', topic: thread, text: msg });
       out(`${thread}: error: ${msg}`);
       if (proc && proc.state === 'down') proc = null;
-      return true;
+      return;
     }
-    ledger.settle({ id, now: now(), day: gate.day, topic: thread, model: MODEL, result, error: result.isError ? redact(result.text).slice(0, 300) : null });
+    ledger.settle({ id, now: now(), day, topic: thread, model: MODEL, result, error: result.isError ? redact(result.text).slice(0, 300) : null });
     const secs = (result.ms / 1000).toFixed(1);
     const meta = `${thread} · ${usd(result.costUsd)} · ${secs}s · ${tier}`;
     if (result.isError) {
@@ -208,17 +178,16 @@ function createChat({
       out(`${thread}: error: ${result.text}${result.budgetStop ? ' (the process budget is spent; it restarts with the next turn)' : ''}`);
       out(meta, { dim: true });
       if (result.budgetStop) { await proc.stop(); proc = null; }
-      return true;
+      return;
     }
     const parsed = claimOf(result.text);
     if (parsed.claim !== 'not-mine') {
-      topics.commit(topic, { prepared, kept, reply: result.text, usage: result.usage, now: now(), cardSha: seedCard.sha, dir: p.topics, meta: topicMeta });
+      topics.commit(topic, { prepared, kept, reply: result.text, usage: result.usage, now: now(), cardSha: base.cardSha, dir: p.topics, meta: topicMeta });
     }
-    log({ kind: parsed.claim === 'not-mine' ? 'decline' : 'answer', topic: thread, text: parsed.shown, claim: parsed.claim, needs: parsed.needs, usd: result.costUsd, ms: result.ms, tier, rebuilt: prepared.rebuilt && prepared.rebuilt.reason });
+    log({ kind: parsed.claim === 'not-mine' ? 'decline' : 'answer', topic: thread, text: parsed.shown, claim: parsed.claim, needs: parsed.needs, usd: result.costUsd, ms: result.ms, tier, rebuilt: prepared.rebuilt && prepared.rebuilt.reason, delivered: delta ? delta.ids : [] });
     if (fanned) out(`── ${thread} ──`);
     out(parsed.claim === 'not-mine' ? `${parsed.shown}\n(${thread} says this is not its topic${parsed.needs ? `; try @${parsed.needs}` : ''})` : parsed.shown);
     out(meta, { dim: true });
-    return true;
   }
 
   function command(name) {
@@ -237,8 +206,9 @@ function createChat({
     if (name === 'cost') {
       const at = now();
       const d = ledger.day(localDay(at));
-      const reserved = d.reserved ? `, ${d.reserved} unsettled reservation${d.reserved === 1 ? '' : 's'} counted` : '';
-      return out(`Today ${usd(d.usd)} of the ${usd2(ceilingUsd)} ceiling (${d.turns} turn${d.turns === 1 ? '' : 's'}${reserved}). All time ${usd(ledger.total())}.`);
+      const all = ledger.total();
+      const unsettled = (n) => (n ? `, ${n} unsettled` : '');
+      return out(`Today ${usd(d.usd)} (${d.turns} turn${d.turns === 1 ? '' : 's'}${unsettled(d.unsettled)}). All time ${usd(all.usd)}${all.unsettled ? ` (${all.unsettled} unsettled)` : ''}. Spend is tracked, not limited.`);
     }
     if (name === 'card') {
       if (!current) return out(`No current topic. ${knownLine()}`);
@@ -276,8 +246,7 @@ function createChat({
     }
     const fanned = r.targets.length > 1;
     for (const thread of r.targets) {
-      const ok = await turn(thread, text, r.targets.filter((t) => t !== thread), fanned);
-      if (!ok) return {};
+      await turn(thread, text, r.targets.filter((t) => t !== thread), fanned);
     }
     switchTo();
     return {};
@@ -291,4 +260,4 @@ function createChat({
   return { handle, close, get current() { return current; } };
 }
 
-module.exports = { createChat, claimOf, paths, HELP, MODEL, EFFORT, DEFAULT_CEILING, CORE_FILE };
+module.exports = { createChat, claimOf, paths, HELP, MODEL, EFFORT, BUDGET_FUSE_USD, CORE_FILE };
