@@ -1,0 +1,104 @@
+[
+  {
+    "name": "board",
+    "description": "A team's tickets, one line each: id, state, assignee, title. Archived tickets included. Omit team to use your job's team.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "team": { "type": "string", "description": "Team name." },
+        "state": { "type": "string", "description": "Only tickets in this state, e.g. open or done." }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ticket",
+    "description": "One ticket whole: fields, events, spec and report (each cut at 6 KB).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "team": { "type": "string", "description": "Team name." },
+        "id": { "type": "string", "description": "Ticket id, e.g. t42." }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "team",
+    "description": "A team's manifest: lead, seats, roles, root.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "team": { "type": "string", "description": "Team name." }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "seats",
+    "description": "The team's seats: name, role, state, activity, attention, ticket.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "team": { "type": "string", "description": "Team name." }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "seat_output",
+    "description": "The last transcript rows of one seat.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "seat": { "type": "string", "description": "Seat name." },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Rows, default 20." },
+        "after": { "type": "string", "description": "Only rows after this cursor." }
+      },
+      "required": ["seat"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "seat_files",
+    "description": "A seat's working files: the changed list, one file's diff, or a peek at one file.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "seat": { "type": "string", "description": "Seat name." },
+        "kind": { "type": "string", "enum": ["files", "fileDiff", "filePeek"] },
+        "path": { "type": "string", "description": "File path, for fileDiff and filePeek." }
+      },
+      "required": ["seat", "kind"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "inbox",
+    "description": "The operator's inbox notes, newest first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "team": { "type": "string", "description": "Team name." },
+        "unread": { "type": "boolean", "description": "Only unread notes." },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Notes, default 20." }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "records",
+    "description": "A scope's records: one record whole by id, or the ids and first lines matching text.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "scope": { "type": "string", "description": "Record scope." },
+        "id": { "type": "string", "description": "Record id." },
+        "text": { "type": "string", "description": "Text to match." }
+      },
+      "required": ["scope"],
+      "additionalProperties": false
+    }
+  }
+]
