@@ -570,20 +570,6 @@
 | `handle:drawer:armSelection` | arms the drawer selection as a tail hint on a seat's next request, text capped at 64 KiB | seat route hints via manager | manager.armSelection | drawer-services-seam.test.js |
 | `handle:drawer:inspectSelection` | the armed selection for a seat | none | manager.inspectSelection | unpinned |
 | `handle:drawer:releaseSelection` | releases the armed selection | seat route hints via manager | manager.releaseSelection | drawer-services-seam.test.js |
-| `obj` | a plain-object argument, else `{}` | none | none | unpinned |
-| `viaAssistant` | wraps an Assistant handler: the `unavailable` refusal with no service, a thrown error as `{ ok: false, code: 'error' }` | none | getOpAssistant | unpinned |
-| `handle:opAssistant:state` | the Assistant's state | none | svc.state | assistant-wiring.test.js |
-| `handle:opAssistant:log` | a page of the conversation log | none | svc.log | assistant-wiring.test.js |
-| `handle:opAssistant:send` | sends one message as a turn | assistant home | svc.send | assistant-wiring.test.js |
-| `handle:opAssistant:abort` | stops the running turn | none | svc.abort | unpinned |
-| `handle:opAssistant:setConfig` | applies an `enabled`/`acting` patch | assistant config.json | svc.setConfig | assistant-wiring.test.js |
-| `handle:opAssistant:activity` | a page of acts, jobs and held items, newest first | none | svc.activity | assistant-wiring.test.js |
-| `handle:opAssistant:compare` | the cost comparison table | none | svc.compare | unpinned |
-| `handle:opAssistant:clearUnknown` | abandons an act claim whose outcome is unknown | assistant log | svc.clearUnknown | unpinned |
-| `handle:opAssistant:digest` | the away digest | none | svc.digest | unpinned |
-| `handle:opAssistant:resolveHeld` | resolves a held item | none | svc.resolveHeld | unpinned |
-| `handle:opAssistant:setAway` | sets or clears away | none | svc.setAway | unpinned |
-| `handle:opAssistant:setCurrent` | switches the current topic | none | svc.setCurrent | unpinned |
 | `handle:console:read` | a bash seat's console records since a cursor, with name and cursor validated | none (reads registry console) | bash-console.readBashConsole | drawer-services-seam.test.js bash-console.test.js |
 | `handle:console:live` | a bash seat's live console lines | none | getBashLive | drawer-services-seam.test.js |
 | `wtermWorkspace` | the strict workspace id of the sender for local drawer terminals | none | workspaceOfSenderStrict | unpinned |
@@ -595,7 +581,6 @@
 
 ### Invariants
 - The drawer channels from `handle:drawer:armSelection` to `handle:drawer:releaseSelection` are gated at registration by enableDrawerServices, which web-host sets false, because a registered channel is reachable by name.
-- The `handle:opAssistant:state` … `handle:opAssistant:setCurrent` channels register only under enableOpAssistant, which web-host sets false, so `handle:opAssistant:setConfig` and `handle:opAssistant:clearUnknown` are reachable from the desktop renderer only.
 - `handle:wterm:spawn` sits under enableLocalTerminal, not the drawer gate, because `handle:session:create` already hands a web client a shell on this box.
 - `wtermWorkspace` resolves strictly and the wterm handlers refuse an unresolved sender, so a closing window's keystroke never lands in another workspace's shell.
 - `handle:workspace:new` upserts the record itself, since the web host stubs createWindow.

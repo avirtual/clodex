@@ -401,7 +401,6 @@ const OWN_TREE_READERS = [
     'test/suite-runner-setting.test.js',
   ]],
   ['tracked *.js outside test/', (rel) => rel.endsWith('.js') && !rel.startsWith('test/'), [
-    'test/assistant-wiring.test.js',
     'test/browser-detached.test.js',
     'test/deliver-as-operator.test.js',
     'test/hold-recovery-single-source.test.js',

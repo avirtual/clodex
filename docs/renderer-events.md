@@ -1,12 +1,12 @@
 # Renderer event push surface — the other half of the browser contract
 
 The contract map for every event the main process pushes at a renderer.
-`preload.js` invoke/send is the request half of `window.api` (305 endpoints);
+`preload.js` invoke/send is the request half of `window.api` (293 endpoints);
 THIS is the push half. A browser frontend must receive each of these over WS
 exactly as the Electron renderer receives them over `ipcRenderer.on`.
 
 **Authoritative receiver list**: the `ipcRenderer.on(channel, …)` calls in
-`preload.js` (80 channels). This doc maps each to its emission point, its
+`preload.js` (79 channels). This doc maps each to its emission point, its
 payload shape (field NAMES, not full types), and the interception point a web
 host subscribes to.
 
@@ -91,7 +91,6 @@ Every live window; a web host fans to every connection.
 | `plugin-event` | `pluginId, t, payload` — scope `all` broadcasts; a `{session}` scope goes via `_sendToSession`, a `{workspace}` scope by **direct handle** | plugin-host-engine |
 | `attention:changed` | `{name, workspaceId, attn}` — a seat's needs-attention fact set (`attn` object `{kind, ts}`; the tool preview stays on the per-window `session-attention` row) or cleared (`attn` null), including a dying seat's fact cleared at `_cleanup`. The broadcast sibling of the per-window `session-attention` row in A: every window and web connection hears it, so a drawer can re-pull the open-requests list | session-manager `_setAttention` |
 | `notifications:changed` | `payload` `{kind, id?, unread, note?}` — an operator-inbox mutation, from ANY surface including a phone over `/api/inbox`. Distinct from the `ipc-message` `{type:'notify'}` row above, which fires on ARRIVAL only: a note marked read off-box produces no `notify`, and without this the desktop badge keeps counting it | remote-wiring `watchInbox` (the notifications store's `onChange`) |
-| `opAssistant:changed` | `{entries, state}` — `entries` holds one Assistant log entry (an answer, a job, an act or its outcome merged onto its claim), redacted of the api key; `state: true` asks the console to re-read `opAssistant:state`. Desktop only: `headless-main.js` constructs no service (`enableOpAssistant: false`), and the web host registers no `opAssistant:*` channel | engine `createOpAssistant` (the service's `broadcast` dep) |
 | `idle-pause:ask` | `ask` `{id, hours, thresholdMs, pausable, exempt, memBytesTotal}` — the idle question; each row `{name, type, idleMs, idle, reason, memBytes}` (`reason` null when pausable; `memBytes` is the RSS of the session's process tree, null when unknown; `memBytesTotal` sums the pausable rows, null when none is known) | engine `createIdlePauseAsker` (idle-pause.js) |
 | `idle-pause:closed` | `{id}` — the question was answered in some window; the others drop the dialog | idle-pause.js `answer` |
 | `idle-pause:auto` | `{names, hours, memBytes}` — an automatic pass (`idlePauseAuto` on) paused these sessions, `memBytes` their summed process-tree RSS sampled before pausing (null when unknown); the renderer shows a toast. Not sent when nothing was paused | idle-pause.js `createIdlePauseAsker` `check` |

@@ -131,7 +131,7 @@ function registerIpcHandlers(deps) {
     getUpdateInfo, getReleasesCache,
     getWebTunnelManager, openPeerWeb, closePeerWeb,
     getSandbox, getSandboxManager,
-    enableDrawerServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts, enableOpAssistant, getOpAssistant, getCtlService, getBashLive, getDrawerPtys, workspaceOfSenderStrict,
+    enableDrawerServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts, getCtlService, getBashLive, getDrawerPtys, workspaceOfSenderStrict,
     accounts, moveAccountByModel,
     syncTerminalReports,
     getPluginHost, getPluginLoader, listAllTemplates, listAllPrompts, surfaceOfSender, secureTransportOfSender,
@@ -2886,28 +2886,6 @@ function registerIpcHandlers(deps) {
       await manager.inspectSelection(String(name || ''))
     ));
     handle('drawer:releaseSelection', async (_e, name) => await manager.releaseSelection(String(name || '')));
-  }
-
-  if (enableOpAssistant) {
-    const absent = { ok: false, code: 'unavailable', detail: 'the Assistant is not available on this host' };
-    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
-    const viaAssistant = (fn) => (_e, ...args) => {
-      const svc = typeof getOpAssistant === 'function' ? getOpAssistant() : null;
-      if (!svc) return absent;
-      return Promise.resolve().then(() => fn(svc, ...args)).catch((err) => ({ ok: false, code: 'error', detail: String((err && err.message) || err) }));
-    };
-    handle('opAssistant:state', viaAssistant((s) => s.state()));
-    handle('opAssistant:log', viaAssistant((s, q) => s.log(obj(q))));
-    handle('opAssistant:send', viaAssistant((s, q) => s.send(obj(q))));
-    handle('opAssistant:abort', viaAssistant((s) => s.abort()));
-    handle('opAssistant:setConfig', viaAssistant((s, patch) => s.setConfig(patch)));
-    handle('opAssistant:activity', viaAssistant((s, q) => s.activity(obj(q))));
-    handle('opAssistant:compare', viaAssistant((s, q) => s.compare(obj(q))));
-    handle('opAssistant:clearUnknown', viaAssistant((s, op, q) => s.clearUnknown(op, obj(q))));
-    handle('opAssistant:digest', viaAssistant((s) => s.digest()));
-    handle('opAssistant:resolveHeld', viaAssistant((s, id, q) => s.resolveHeld(id, obj(q))));
-    handle('opAssistant:setAway', viaAssistant((s, v) => s.setAway(v)));
-    handle('opAssistant:setCurrent', viaAssistant((s, thread) => s.setCurrent(thread)));
   }
 
   if (enableConsole) {

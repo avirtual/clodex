@@ -42,9 +42,6 @@ const { createSessionMetaReader } = require('./jsonl-scan');
 // Module-level, not inside createEngine: sweepSpilledMessages is module-level and a
 // closure require would not be in scope there.
 const { allParkedTexts } = require('./pending-store');
-const { createService: createOpAssistantService, CONFIG_FILE: OP_ASSISTANT_CONFIG } = require('./operator-assistant-service');
-const { createLocalPorts } = require('./operator-assistant-ports');
-const clodexRecords = require('./scripts/clodex-records');
 
 function diagWarning(d = {}) {
   const expectedArch = process.arch === 'x64' ? 'x86_64' : process.arch;
@@ -179,77 +176,6 @@ function resolveSelfLabel(env, hostname, log) {
   return trimmed;
 }
 
-const OP_ASSISTANT_CHANGED = 'opAssistant:changed';
-
-function readOpAssistantConfig(home, fsImpl = fs) {
-  try {
-    const o = JSON.parse(fsImpl.readFileSync(path.join(home, OP_ASSISTANT_CONFIG), 'utf8'));
-    return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
-  } catch { return {}; }
-}
-
-function opAssistantClodent(home, env, which, fsImpl = fs) {
-  const c = readOpAssistantConfig(home, fsImpl).clodent;
-  const want = (typeof c === 'string' && c) || env.CLODEX_ASSISTANT_CLODENT || 'clodent';
-  return (which && which(want)) || want;
-}
-
-function opAssistantUnavailable(detail) {
-  const no = () => ({ ok: false, code: 'error', detail });
-  return {
-    state: () => ({
-      enabled: true, readOnly: true, holder: null, proc: 'down', needs: 'error', current: null, acting: 'off', busy: false, scopes: [],
-      spend: { day: null, usd: 0, turns: 0, unsettled: 0, unsettledUsd: 0, allUsd: 0 },
-      next: null, procs: { desk: 'down', worker: null }, watch: null, away: null, held: 0, queue: 0,
-    }),
-    log: no, send: async () => no(), abort: async () => no(), setConfig: async () => no(), activity: no, compare: no,
-    clearUnknown: async () => no(), enable: no, disable: no, digest: no, resolveHeld: no, setAway: no, setCurrent: no,
-    dispose: () => {},
-  };
-}
-
-function createOpAssistant({
-  registryDir, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log,
-  env = process.env, which = null, fs: fsImpl = fs, createService = createOpAssistantService,
-}) {
-  const home = path.join(registryDir, 'assistant');
-  const recordsRoot = path.join(registryDir, 'memory');
-  const manifestOf = (team) => { try { return loadManifest(team) || null; } catch { return null; } };
-  try {
-    const local = createLocalPorts({
-      ticketsStore, loadManifest, teamOfSeat: (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; },
-      sessions: () => manager.list().map((r) => {
-        const s = manager.sessions.get(r.name);
-        return s ? { ...r, activityTs: s.activityTs } : r;
-      }),
-      transcriptPath: (name) => fsImpl.realpathSync(pathFor(registryDir, name, 'transcript')),
-      tailMessages, execFile, fs: fsImpl, path, notifications, recordsLib: clodexRecords, recordsRoot,
-    });
-    const svc = createService({
-      home, accountDir: path.join(registryDir, 'accounts', 'api'), bin: opAssistantClodent(home, env, which, fsImpl),
-      recordsRoot, records: clodexRecords, ports: { local }, fs: fsImpl,
-      deliverAsOperator: (seat, text, opts) => manager.deliverAsOperator(seat, text, opts),
-      resolveLead: async (team) => {
-        const m = manifestOf(team);
-        return m && typeof m.lead === 'string' && m.lead ? m.lead : null;
-      },
-      ticketOf: (q) => local.ticket(q),
-      hasTeam: (team) => !!manifestOf(team),
-      broadcast: (entry) => manager._broadcast(OP_ASSISTANT_CHANGED, { entries: [entry], state: true }),
-      log,
-    });
-    const setConfig = (patch) => {
-      const dry = patch && typeof patch === 'object' && patch.enabled === true && !('acting' in patch)
-        && !('acting' in readOpAssistantConfig(home, fsImpl));
-      return svc.setConfig(dry ? { ...patch, acting: 'dry' } : patch);
-    };
-    return { ...svc, setConfig };
-  } catch (e) {
-    try { log.warn('assistant', `service not constructed: ${(e && e.message) || e}`); } catch {}
-    return opAssistantUnavailable('the Assistant could not start on this host; see the log');
-  }
-}
-
 function createEngine({ userDataPath, seams = {}, log }) {
   const openPath = seams.openPath || (() => {});
   const openExternalSeam = seams.openExternal || ((url) => { log.info('seam', `openExternal (no host browser): ${String(url).split(/[?#]/)[0]}`); });
@@ -287,8 +213,6 @@ function createEngine({ userDataPath, seams = {}, log }) {
   const enableConsole = seams.enableConsole !== false;
 
   const enableAccounts = seams.enableAccounts !== false;
-
-  const enableOpAssistant = seams.enableOpAssistant !== false;
 
   // A getter: web-host.js starts after createEngine returns, so nothing exists to pass now.
   // Electron omits the seam and reports null (no web host).
@@ -2422,10 +2346,6 @@ const toolCache = createToolCache({ whichBin });
 
   const accounts = createAccounts({ fs, path, os, clodexHome: REGISTRY_DIR });
 
-  const opAssistant = enableOpAssistant
-    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, which: whichBin })
-    : null;
-
   try { materializeExecScripts({ root: REGISTRY_DIR, srcDir: __dirname, log }); } catch {}
   setSeatLookup({ record: (seat) => persistence.get(seat), live: (seat) => !!(manager && manager.sessions.has(seat)) });
   try { synthesiseRosters(persistence.list()); } catch (e) { log.error('team', `roster synthesis failed: ${e.message}`); }
@@ -2637,7 +2557,6 @@ const toolCache = createToolCache({ whichBin });
     if (drawerPtys) { try { drawerPtys.dispose(); } catch {} }
     termWaiters.clear();
     try { bashLive.stopAll(); } catch {}
-    if (opAssistant) { try { opAssistant.dispose(); } catch {} }
     manager.killAll();
     try { speaker.stop(); } catch {}
   }
@@ -2669,8 +2588,6 @@ const toolCache = createToolCache({ whichBin });
     enableLocalTerminal,
     enableConsole,
     enableAccounts,
-    enableOpAssistant,
-    getOpAssistant: () => opAssistant,
     syncTerminalReports,
     getCtlService: () => ctlService,
     getBashLive: () => bashLive,
@@ -2709,4 +2626,4 @@ const toolCache = createToolCache({ whichBin });
   };
 }
 
-module.exports = { createEngine, resolveRegistryDir, resolveSelfLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE, createOpAssistant, OP_ASSISTANT_CHANGED };
+module.exports = { createEngine, resolveRegistryDir, resolveSelfLabel, diagWarning, diagLines, sweepSpilledMessages, sweepSeatMessages, IMG_MAX_AGE };
