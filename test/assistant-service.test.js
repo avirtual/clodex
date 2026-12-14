@@ -513,3 +513,35 @@ for (const [calls, retryable] of [[[{ tool: 'board', args: {} }], true], [[{ too
     }
   });
 }
+
+test('two members run as two processes, each with its own prompt file, work dir and socket; state().pool lists them without a key; acting off stops them all', async () => {
+  const w = world({ acting: 'dry', replies: [`Mine ${KEY}.\n\nclaims: 1 answered`] });
+  const svc = createService(w.deps());
+  try {
+    assert.strictEqual((await svc.send({ text: '@clodex hi' })).ok, true);
+    assert.strictEqual((await svc.send({ text: '@loose hi' })).ok, true);
+    const spawns = w.fakeLog().filter((l) => l.spawn);
+    const prompt = (l) => l.spawn[l.spawn.indexOf('--system-prompt-file') + 1];
+    assert.deepStrictEqual(spawns.map((l) => [prompt(l), l.cwd]), [
+      [path.join(w.home, 'members', 'clodex', 'system.md'), fs.realpathSync(path.join(w.home, 'members', 'clodex', 'work'))],
+      [path.join(w.home, 'members', 'loose', 'system.md'), fs.realpathSync(path.join(w.home, 'members', 'loose', 'work'))],
+    ]);
+    for (const s of ['clodex', 'loose']) {
+      const text = fs.readFileSync(path.join(w.home, 'members', s, 'system.md'), 'utf8');
+      assert.ok(text.startsWith('# Clodex Assistant: core\n'), 'ENTER: the core text leads');
+      assert.ok(text.includes(`[host] Start of thread \`${s}\`.`), s);
+      assert.ok(!text.includes(KEY));
+      assert.strictEqual(fs.statSync(path.join(w.home, 'members', s, 'system.md')).mode & 0o777, 0o600);
+      assert.strictEqual(fs.existsSync(path.join(w.home, 'chan', s, 'tools.sock')), true);
+    }
+    const st = svc.state();
+    assert.deepStrictEqual(st.pool.map((r) => [r.member, r.state, r.lastWokenBy, typeof r.pid, /^[0-9a-f]{16}$/.test(r.promptSha)]), [['clodex', 'warm', 'operator', 'number', true], ['loose', 'warm', 'operator', 'number', true]]);
+    assert.deepStrictEqual(Object.keys(st.pool[0]), ['member', 'state', 'lastTurnAt', 'lastWokenBy', 'pid', 'promptSha']);
+    assert.ok(!JSON.stringify(st).includes(KEY));
+    assert.deepStrictEqual(await svc.setConfig({ acting: 'off' }), { ok: true, problems: [] });
+    assert.deepStrictEqual(svc.state().pool.map((r) => r.state), ['cold', 'cold']);
+    assert.deepStrictEqual(Object.values(w.supervisors[0].members()).map((s) => s.proc), ['down', 'down']);
+  } finally {
+    svc.dispose();
+  }
+});

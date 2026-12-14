@@ -302,3 +302,62 @@ test('appendDurable writes an fsynced line and refuses a kind it does not own', 
   assert.throws(() => appendDurable(dir, { kind: 'chat' }, T0), /kind must be one of act, held/);
   assert.deepStrictEqual(readDurable(dir), [{ at: '2026-12-13T10:00:00.000Z', kind: 'held', team: 'a' }]);
 });
+
+test('two members present the same request_status at the same instant: one claim, one dispatch, the second is told it was already asked', async () => {
+  const dir = mkTmpRoot('aacts-pool-');
+  const { acts, calls } = rig({ dir, append: (e, at) => appendDurable(dir, e, at), read: () => readDurable(dir) });
+  const a = job({ id: null, incarnation: 'i-a' });
+  const b = job({ id: null, incarnation: 'i-b' });
+  const out = await Promise.all([
+    acts.run({ job: a, generation: 1, incarnation: 'i-a', verb: 'request_status', args: { ticket: 't5' } }),
+    acts.run({ job: b, generation: 1, incarnation: 'i-b', verb: 'request_status', args: { ticket: 't5' } }),
+  ]);
+  assert.strictEqual(calls.length, 1);
+  assert.deepStrictEqual(out.map((o) => o.status), ['delivered', 'duplicate']);
+  assert.deepStrictEqual(readDurable(dir).map((e) => [e.op, e.state]), [[OP_STATUS, 'pending'], [OP_STATUS, 'delivered']]);
+});
+
+test('two different ops from two members at the same instant: both dispatched, every entry whole, op ids differ', async () => {
+  const dir = mkTmpRoot('aacts-pool-');
+  const { acts, calls } = rig({ dir, append: (e, at) => appendDurable(dir, e, at), read: () => readDurable(dir) });
+  const a = job({ id: null, incarnation: 'i-a' });
+  const b = job({ id: null, incarnation: 'i-b', mandate: { node: '', team: 'b', verbs: ['request_status', 'message_lead'] } });
+  const out = await Promise.all([
+    acts.run({ job: a, generation: 1, incarnation: 'i-a', verb: 'message_lead', args: { team: 'a', text: 'one' } }),
+    acts.run({ job: b, generation: 1, incarnation: 'i-b', verb: 'message_lead', args: { team: 'b', text: 'two' } }),
+  ]);
+  assert.deepStrictEqual(out.map((o) => o.status), ['delivered', 'delivered']);
+  assert.deepStrictEqual(calls.map((c) => [c[0], c[1]]), [['lead-a', 'one'], ['lead-b', 'two']]);
+  const lines = fs.readdirSync(dir).flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').trim().split('\n'));
+  assert.strictEqual(lines.length, 4);
+  for (const l of lines) JSON.parse(l);
+  const claims = readDurable(dir).filter((e) => e.state === 'pending');
+  assert.deepStrictEqual(claims.map((e) => e.to.seat), ['lead-a', 'lead-b']);
+  assert.notStrictEqual(claims[0].op, claims[1].op);
+});
+
+test('a Stop that lands between the claim fsync and the delivery sends nothing, marks the claim not dispatched, and a retry may send', async () => {
+  const dir = mkTmpRoot('aacts-pool-');
+  const j = job({ incarnation: 'i-a' });
+  const append = (e, at) => {
+    const line = appendDurable(dir, e, at);
+    if (e.state === 'pending') j.state = 'aborted';
+    return line;
+  };
+  const { acts, calls } = rig({ dir, append, read: () => readDurable(dir) });
+  const out = await acts.run({ job: j, generation: 1, incarnation: 'i-a', verb: 'request_status', args: { ticket: 't5' } });
+  assert.deepStrictEqual(out, { ok: false, status: 'job ended', error: 'this job has ended or is from an older generation: claimed, not dispatched; nothing was sent' });
+  assert.strictEqual(calls.length, 0);
+  assert.deepStrictEqual(readDurable(dir).map((e) => [e.state, e.code || null]), [['pending', null], ['refused', 'not-dispatched']]);
+  const again = createActs({ dir, mode: () => 'on', now: () => T0, mintRef: () => 'as-ref9', resolveLead: async () => 'lead-a', ticketOf: async () => TICKET, deliverAsOperator: (n, t, o) => { calls.push([n, t]); return { ok: true, ref: o.ref, status: 'delivered' }; }, append: (e, at) => appendDurable(dir, e, at), read: () => readDurable(dir), note: () => {} });
+  const retry = await again.run({ job: job({ incarnation: 'i-b' }), generation: 1, incarnation: 'i-b', verb: 'request_status', args: { ticket: 't5' } });
+  assert.strictEqual(retry.status, 'delivered');
+  assert.strictEqual(calls.length, 1);
+});
+
+test('an act from an old incarnation of the member is refused job ended and sends nothing', async () => {
+  const { acts, calls } = rig();
+  const out = await acts.run({ job: job({ incarnation: 'i-2' }), generation: 1, incarnation: 'i-1', verb: 'request_status', args: { ticket: 't5' } });
+  assert.deepStrictEqual(out, { ok: false, status: 'job ended', error: 'this job has ended or is from an older generation' });
+  assert.strictEqual(calls.length, 0);
+});
