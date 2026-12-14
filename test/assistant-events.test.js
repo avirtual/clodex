@@ -245,6 +245,18 @@ test('an answer naming t123 surfaces t123 only', async () => {
   assert.deepStrictEqual(c.q.counts(), { a: { undelivered: 0, unsurfaced: 3 } });
 });
 
+test('an answer naming an inspected ticket surfaces it on a turn with no new events', async () => {
+  const c = chat();
+  c.q.add(ev('t123', 0, 'merged', NOW - MIN));
+  c.plan.push({ text: 'Nothing on that yet.\n\nclaims: 1 answered' });
+  await c.conv.handle('@a anything else');
+  assert.deepStrictEqual(c.q.counts(), { a: { undelivered: 0, unsurfaced: 1 } });
+  c.plan.push({ text: 't123 merged an hour ago.\n\nclaims: 1 answered' });
+  await c.conv.handle('@a what about t123');
+  assert.deepStrictEqual(c.lines().filter((l) => l.t === 'surfaced').map((l) => l.ids), [['a:t123:0']]);
+  assert.deepStrictEqual(c.q.counts(), {});
+});
+
 test('a host-woken turn advances inspected and never surfaced', async () => {
   const c = chat();
   c.q.add(ev('t123', 0, 'merged', NOW - MIN));

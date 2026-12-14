@@ -182,9 +182,9 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   }
 
   function commit(batch, { text = '', operator = false } = {}) {
-    if (!batch || !Number.isInteger(batch.upTo)) return;
+    if (!batch || typeof batch.member !== 'string') return;
     const { member, upTo } = batch;
-    if (upTo > (cursor.get(member) || 0)) {
+    if (Number.isInteger(upTo) && upTo > (cursor.get(member) || 0)) {
       append({ t: 'inspected', member, upTo, at: now() });
       cursor.set(member, upTo);
     }

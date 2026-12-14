@@ -450,7 +450,7 @@ function createConversation({
     const batch = events && (kind === 'operator' || kind === 'followup') ? events.take(thread, at) : null;
     const extra = [fed, front, batch && batch.text, tail.text, ...parts];
     const r = await runJob(job, text, extra, { siblings, replyTo });
-    if (batch && r.outcome === 'answer') events.commit(batch, { text: r.text, operator: kind === 'operator' });
+    if (events && (kind === 'operator' || kind === 'followup') && r.outcome === 'answer') events.commit(batch || { member: thread, upTo: null }, { text: r.text, operator: kind === 'operator' });
     const via = viaFront ? [FRONT] : [...new Set(job.consulted)];
     const common = { thread, replyTo, job: kind, role: job.role, ...(fanned ? { fanned: true } : {}), ...(from ? { handoverFrom: from } : {}), ...(followUp ? { followUp } : {}) };
     const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
