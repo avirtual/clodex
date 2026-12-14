@@ -650,7 +650,7 @@ test('every role is prompted as the operator\'s assistant and never as a project
 
 test('every role is prompted to date what it holds and to read a live source for what changes', async () => {
   const core = fs.readFileSync(require('../operator-assistant-chat.js').CORE_FILE, 'utf8');
-  const { conv, turns, sets } = setup({ tools: true, acting: () => 'on' });
+  const { conv, turns, sets } = setup({ tools: true, frontVerbs: [...READS, 'consult', 'hand_over'], acting: () => 'on' });
   await conv.handle('@a one');
   await conv.handle('/challenge x');
   await conv.handle('@front hi');
