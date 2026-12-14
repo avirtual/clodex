@@ -129,7 +129,8 @@ test('a fifth member stops the least recently used idle one first', async () => 
   clock.t += 1000;
   (await pool.wake('b', { prompt: 'b' }));
   pool.release('b');
-  await pool.wake('e', { prompt: 'e' });
+  pool.wake('e', { prompt: 'e' });
+  await settle();
   assert.deepStrictEqual(sup.events, [['stop', '@a']]);
   assert.deepStrictEqual(pool.rows().map((r) => [r.member, r.state]), [['a', 'cold'], ['b', 'warm'], ['c', 'warm'], ['d', 'warm'], ['e', 'working']]);
 });
@@ -221,10 +222,13 @@ test('a tool call carrying an old incarnation, or arriving on another member\'s 
 test('abort marks the running member job aborted before it interrupts, and the member is released for the next wake', async () => {
   const { sup, conv, entries, pool } = convRig();
   await conv.handle('@a one');
-  sup.handle('@a').plan.push({ hang: true, onHang: () => { conv.abort(); } });
+  const tools = createTools({ ports: { local: { board: async () => [] } }, jobOf: conv.jobOf, now: () => 1000 });
+  let late = null;
+  sup.handle('@a').plan.push({ hang: true, onHang: () => { const token = conv.proc('@a', sup.handle('@a').incarnation()); conv.abort(); late = tools.handle(token, { tool: 'board', args: { team: 'a' } }); } });
   await conv.handle('@a two');
   assert.deepStrictEqual(entries.map((e) => e.kind).slice(-2), ['operator', 'aborted']);
   assert.deepStrictEqual(sup.events.slice(1), [['abort', '@a']]);
+  assert.strictEqual((await late).status, 'job aborted');
   assert.deepStrictEqual(pool.rows().map((r) => [r.member, r.state]), [['a', 'cold']]);
   await conv.handle('@a three');
   assert.deepStrictEqual(entries.map((e) => e.kind).slice(-1), ['answer']);
