@@ -225,7 +225,7 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   assert.deepStrictEqual(shape, {
     home: 'string', accountDir: 'string', bin: 'string', recordsRoot: 'string', records: 'object', ports: 'object', fs: 'object',
     deliverAsOperator: 'function', resolveLead: 'function', ticketOf: 'function', hasTeam: 'function',
-    seatCursor: 'function', seatState: 'function', broadcast: 'function', proxyBase: 'object', log: 'object',
+    seatCursor: 'function', seatState: 'function', broadcast: 'function', proxyBase: 'object', onTicketEvent: 'function', log: 'object',
   });
   const t = pathFor(w.registryDir, 'clodex-hand', 'transcript');
   fs.writeFileSync(t, 'abcdef');
@@ -252,9 +252,23 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
   const w = world();
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; }, proxyBase }));
   assert.deepStrictEqual(Object.keys(got).sort(), [
-    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'log', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'ticketOf',
+    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'log', 'onTicketEvent', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'ticketOf',
   ]);
   assert.strictEqual(got.proxyBase, proxyBase);
+});
+
+test('createOpAssistant subscribes the service to the engine\'s ticket change source, and the engine hands it over', () => {
+  const subscribed = [];
+  const ticketEvents = { on: (fn) => { subscribed.push(fn); return () => 'unsubscribed'; } };
+  let got = null;
+  const w = world();
+  createOpAssistant(w.deps({ ticketEvents, createService: (o) => { got = o; return { dispose() {} }; } }));
+  const fn = () => {};
+  assert.strictEqual(got.onTicketEvent(fn)(), 'unsubscribed');
+  assert.deepStrictEqual(subscribed, [fn]);
+  createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; } }));
+  assert.strictEqual(typeof got.onTicketEvent(fn), 'function');
+  assert.ok(src('engine.js').includes('createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, ticketEvents,'));
 });
 
 test('the engine passes the seat proxy setting, checked by a probe, as the Assistant proxy base', () => {
