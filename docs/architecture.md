@@ -253,6 +253,7 @@ bundle), whose packaged form is the Docker image under
   one `deliverAsOperator` call per claimed operation);
   **operator-assistant-replies.js** `createReplies` (the reply watch: a lead's reply to a
   sent act, collected at the lead's next turn end, waited for in the turn or answered late);
+  **operator-assistant-events.js** `createPool` (the ticket-event queue: per-member durable queue under `events/`, routing to a scope or `front`, the per-turn events block and its `inspected`/`surfaced` cursors);
   **operator-assistant-service.js** `createService` (the one object behind the assistant: config, single-holder lock, mandates, and the lazy build of supervisor, channel, tools, acts and conversation).
   In the app, engine.js `createOpAssistant` builds the service and its `ports.local` from the
   engine's own sources, behind the `enableOpAssistant` seam (`headless-main.js` and `web-host.js`
