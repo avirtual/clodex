@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Fixed: In the Assistant console a sent message leaves the input at once and shows as working, and your messages carry the same icon as in a session's view.
+
 ## 5.245.1 — 2026-12-14
 
 - Changed: The Assistant answers as your assistant whatever project the question concerns, and reports the result rather than how it was obtained.
