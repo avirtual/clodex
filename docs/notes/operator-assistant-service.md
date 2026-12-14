@@ -17,3 +17,11 @@ Only an `operator` job in a scope whose team `hasTeam` accepts gets `request_sta
 ## secretIn
 
 `secretIn` is true when `redact` changes the value, so the acts gate and the entry redaction match on the same key read in `build`; before `build` reads the key it is false.
+
+## chanDir
+
+A member's tool socket is `chan/<encoded member>/tools.sock`, not under `members/`: the socket path limit (`SOCK_PATH_MAX`, 103 bytes) is measured, and in the suite's tmpdir `chan/@clodex/tools.sock` was already 104 bytes. A member past the limit fails to start with `needs: socket-path`. A member named like a fixed process (`worker`) gets `chan/@worker`.
+
+## channelEnv
+
+A member's channel is made per process start and bound to that start's incarnation, so a call still in flight from a stopped process carries the old incarnation and is refused `job ended`. The worker's channel is made once at build and carries no incarnation.
