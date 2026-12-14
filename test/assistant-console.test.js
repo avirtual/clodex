@@ -461,3 +461,141 @@ test('an answer that cites a record it never read whole carries one dim line nam
   assert.deepStrictEqual(row.lines.slice(-1), [{ cls: 'unread', text: 'cited without reading: avh-20261130-zz99' }]);
   assert.strictEqual(rowOf({ id: 'e-8', at: '2026-12-13T10:52:00Z', kind: 'answer', thread: 'avh', text: 'x', usd: 0.01, ms: 1000 }, { timeOf }).lines.length, 1);
 });
+
+function held(over = {}) {
+  const sends = [];
+  const { api, calls } = fakeApi({ opAssistantSend: (q) => new Promise((r) => { sends.push({ q, r }); }), ...over });
+  const doc = fakeDoc();
+  const c = mountAssistantConsole({ api, doc, timeOf });
+  const root = doc.byId['assistant-console'];
+  const input = findAll(root, (n) => n.tagName === 'textarea')[0];
+  const enter = (text) => { input.value = text; input.fire('keydown', { key: 'Enter' }); };
+  const rows = (cls) => findAll(root, (n) => n.classList.contains('assistant-row') && n.classList.contains(cls));
+  const sent = () => calls.filter((x) => x[0] === 'opAssistantSend').map((x) => x[1].text);
+  return { api, c, root, input, enter, rows, sent, sends };
+}
+
+const rowText = (n) => findAll(n, (k) => k.className === 'assistant-row-text')[0].textContent;
+
+test('Enter clears the input and draws a pending row and a working line before the send resolves', async () => {
+  const h = held();
+  h.enter('  how is avh?  ');
+  assert.strictEqual(h.input.value, '');
+  assert.deepStrictEqual(h.rows('pending').map(rowText), ['how is avh?']);
+  assert.strictEqual(h.rows('assistant-working').length, 1);
+  await flush();
+  assert.deepStrictEqual(h.sent(), ['how is avh?']);
+  assert.strictEqual(h.sends.length, 1, 'the send is still open');
+  h.sends[0].r({ ok: true, id: 'e-1' });
+  await flush();
+  assert.strictEqual(h.rows('assistant-working').length, 0);
+});
+
+test('the logged operator entry replaces the pending row instead of adding a second one', async () => {
+  const h = held();
+  h.c.show();
+  await flush();
+  h.enter('status?');
+  await flush();
+  h.api.changed({ entries: [{ id: 'e-9', at: '2026-12-14T10:00:00Z', kind: 'operator', text: 'status?', target: ['clodex'] }] });
+  const all = () => findAll(h.root, (n) => n.classList.contains('assistant-row') && n.children.length && rowText(n) === 'status?');
+  assert.strictEqual(all().length, 1);
+  assert.strictEqual(h.rows('local').length, 0);
+  assert.strictEqual(h.rows('assistant-working').length, 1, 'still working until the turn ends');
+  h.sends[0].r({ ok: true, id: 'e-9' });
+  await flush();
+  assert.strictEqual(all().length, 1);
+});
+
+test('Enter during a turn queues one message; a third Enter only nudges and keeps its text', async () => {
+  const h = held();
+  h.enter('one');
+  await flush();
+  h.enter('two');
+  assert.strictEqual(h.input.value, '');
+  assert.deepStrictEqual(h.rows('queued').map(rowText), ['two']);
+  h.enter('three');
+  await flush();
+  assert.strictEqual(h.input.value, 'three');
+  assert.deepStrictEqual(h.rows('queued').map(rowText), ['two']);
+  assert.strictEqual(h.rows('queued')[0].classList.contains('nudge'), true);
+  assert.deepStrictEqual(h.sent(), ['one']);
+  h.sends[0].r({ ok: true, id: 'e-1' });
+  await flush();
+  await flush();
+  assert.deepStrictEqual(h.sent(), ['one', 'two']);
+  assert.strictEqual(h.rows('queued').length, 0);
+});
+
+test('a busy refusal keeps the message queued and sends it once the state says the turn ended', async () => {
+  let n = 0;
+  const h = held({ opAssistantSend: () => (n++ ? { ok: true, id: 'e-2' } : { ok: false, code: 'busy', detail: 'a turn is running' }) });
+  h.enter('later');
+  await flush();
+  assert.deepStrictEqual(h.rows('queued').map(rowText), ['later']);
+  h.api.changed({ entries: [], state: true });
+  await flush();
+  await flush();
+  assert.deepStrictEqual(h.sent(), ['later', 'later']);
+  assert.strictEqual(h.rows('queued').length, 0);
+});
+
+test('whitespace never sends and draws nothing', async () => {
+  const h = held();
+  h.enter('  \n\t ');
+  await flush();
+  assert.deepStrictEqual(h.sent(), []);
+  assert.strictEqual(h.rows('local').length, 0);
+});
+
+test('a send that throws turns the pending row into an error row and puts the text back', async () => {
+  const h = held({ opAssistantSend: () => { throw new Error('boom'); } });
+  h.enter('ask');
+  assert.strictEqual(h.input.value, '');
+  await flush();
+  assert.strictEqual(h.input.value, 'ask');
+  const err = h.rows('refused');
+  assert.deepStrictEqual(err.map(rowText), ['ask']);
+  assert.strictEqual(findAll(err[0], (n) => n.className === 'assistant-line error')[0].textContent, 'not sent: error: boom');
+  assert.strictEqual(h.rows('pending').length, 0);
+});
+
+test('Stop clears the working line and returns a queued message to the input unsent', async () => {
+  const h = held();
+  h.enter('one');
+  await flush();
+  h.enter('two');
+  findAll(h.root, (n) => n.className === 'assistant-stop')[0].fire('click');
+  assert.strictEqual(h.input.value, 'two');
+  assert.strictEqual(h.rows('assistant-working').length, 0);
+  assert.strictEqual(h.rows('queued').length, 0);
+  h.sends[0].r({ ok: false, code: 'stopped', detail: 'stopped' });
+  await flush();
+  await flush();
+  assert.deepStrictEqual(h.sent(), ['one']);
+});
+
+test('operator rows carry the session view operator badge and answer rows do not', async () => {
+  const h = held({
+    opAssistantLog: () => ({ entries: [
+      { id: 'e-1', at: '2026-12-14T10:00:00Z', kind: 'operator', text: 'q', target: ['clodex'] },
+      { id: 'e-2', at: '2026-12-14T10:00:05Z', kind: 'answer', thread: 'clodex', text: 'a' },
+    ], more: false }),
+  });
+  h.c.show();
+  await flush();
+  const badge = (row) => findAll(row, (n) => n.classList.contains('tr-sender-operator'));
+  const op = h.rows('kind-operator');
+  const ans = h.rows('kind-answer');
+  assert.strictEqual(op.length, 1, 'ENTER: the operator row is drawn');
+  assert.strictEqual(ans.length, 1, 'ENTER: the answer row is drawn');
+  assert.strictEqual(badge(op[0]).length, 1);
+  assert.strictEqual(findAll(badge(op[0])[0], (n) => n.className === 'tr-sender-glyph')[0].textContent, '●');
+  assert.strictEqual(badge(ans[0]).length, 0);
+});
+
+test('a follow-up answer carries a dim line saying it answers the earlier question', () => {
+  const row = rowOf({ id: 'e-5', at: '2026-12-14T10:00:00Z', kind: 'answer', thread: 'clodex', text: 'Done now.', followUp: 'e-3' }, { timeOf });
+  assert.deepStrictEqual(row.lines[0], { cls: 'followup', text: 'answers your earlier question' });
+  assert.strictEqual(rowOf({ id: 'e-6', at: '2026-12-14T10:00:00Z', kind: 'answer', thread: 'clodex', text: 'x' }, { timeOf }).lines.some((l) => l.cls === 'followup'), false);
+});

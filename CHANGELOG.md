@@ -13,6 +13,7 @@ blocks a release.
 
 ## Unreleased
 
+- Fixed: In the Assistant console a sent message leaves the input at once and shows as working, and your messages carry the same icon as in a session's view.
 - Changed: The Assistant knows how old its information is. For things that change, such as a version or a ticket's state, it checks a live source before answering, or tells you the date of what it has.
 
 ## 5.245.1 — 2026-12-14
