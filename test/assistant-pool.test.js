@@ -83,6 +83,7 @@ function rig(over = {}) {
 }
 
 const promptPath = (home, enc) => path.join(home, 'members', enc, 'system.md');
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 
 test('member names encode as the topic files do; the route uses a dot, since wirescope refuses ~', () => {
   assert.deepStrictEqual(['front', 'a', 'a/core', 'my.proj_x-1/slug-2'].map((t) => [encode(t), memberKey(t), routeOf(t)]), [
@@ -142,11 +143,11 @@ test('with four members working nothing is evicted: a fifth wake queues, an oper
   await new Promise((r) => setImmediate(r));
   assert.deepStrictEqual([order, pool.queued(), sup.events], [[], 2, []]);
   pool.release('a');
-  await op;
+  await settle();
   assert.deepStrictEqual([order, sup.events], [['front'], [['stop', '@a']]]);
   sup.handle('@front').up();
   pool.release('b');
-  await host;
+  await settle();
   assert.deepStrictEqual([order, sup.events], [['front', 'e'], [['stop', '@a'], ['stop', '@b']]]);
 });
 
