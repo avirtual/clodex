@@ -9,7 +9,7 @@ const { COLD_AFTER_MS } = require('./operator-assistant-topics.js');
 const MAX_MEMBERS = 4;
 const MEMBERS_DIR = 'members';
 const PROMPT_FILE = 'system.md';
-const THREAD_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}(?:\/[a-z0-9][a-z0-9-]{0,63})?$/;
+const THREAD_RE = /^(?!\.+(?:\/|$))[a-zA-Z0-9._-]{1,64}(?:\/[a-z0-9][a-z0-9-]{0,63})?$/;
 const BY = Object.freeze(['operator', 'host']);
 
 function coded(message, code) {

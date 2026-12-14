@@ -472,14 +472,14 @@ test('abort on a member interrupts its turn only; a stale member row is reaped l
   const b = sup.member('@b', memberOpts(acct, 'b', 'assistant-b'));
   await a.ensure();
   await b.ensure();
-  const ta = a.turn('one', 'ctx');
+  const ta = a.turn('one', 'ctx').catch((e) => e);
   const tb = b.turn('two', 'ctx');
   await tick();
   const aborting = a.abort();
   await tick();
   world.result(world.children[1], { text: 'b done' });
   assert.strictEqual((await tb).text, 'b done');
-  assert.strictEqual((await ta.catch((e) => e)).code, 'aborted');
+  assert.strictEqual((await ta).code, 'aborted');
   await aborting;
   assert.ok(world.children[0].lines.some((l) => l.includes('"interrupt"')));
   assert.ok(!world.children[1].lines.some((l) => l.includes('"interrupt"')));

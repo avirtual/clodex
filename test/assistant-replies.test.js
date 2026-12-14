@@ -35,7 +35,7 @@ function world({ acting = 'on', home = null, deliver = null } = {}) {
     const hit = w.broadcasts.find(pred);
     if (hit) resolve(hit); else w.listeners.push({ pred, resolve });
   });
-  w.call = (tool, args) => w.handles['@clodex']({ tool, args }, { extend: (ms) => w.extends.push([tool, ms]) });
+  w.call = (tool, args) => w.handles.clodex({ tool, args }, { extend: (ms) => w.extends.push([tool, ms]) });
   const proc = (name) => ({
     async setMessages() {},
     async turn(text) {
