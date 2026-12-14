@@ -29,7 +29,16 @@ function fanOutNote(scope, siblings) {
 }
 
 function recordText(entry) {
-  return `=== records/${entry.record.id}.md\n${entry.text.trimEnd()}\n`;
+  return `=== records/${entry.record.id}.md, dated ${retrieve.recordDate(entry.record)}\n${entry.text.trimEnd()}\n`;
+}
+
+function ageWords(ms) {
+  const min = Math.max(0, Math.floor(ms / 60000));
+  if (min < 1) return 'less than a minute';
+  if (min < 60) return plural(min, 'minute');
+  const hours = Math.floor(min / 60);
+  if (hours < 48) return plural(hours, 'hour');
+  return plural(Math.floor(hours / 24), 'day');
 }
 
 function tierSentence(tier, scope, total) {
@@ -139,7 +148,7 @@ const SENTENCE_ROOM = 1024;
 const FEED_MAX_RECORDS = 8;
 const FEED_MAX_BYTES = 16000;
 const INDEX_HEAD = '=== Index of the records not loaded whole above, newest first: id, date, kind, topics, status. Metadata only: it says nothing of what a record decided; read the record whole with the records tool for that.\n';
-const RECORD_MARK_RE = /^=== records\/(\S+)\.md$/gm;
+const RECORD_MARK_RE = /^=== records\/(\S+)\.md(?:, dated [^\n]*)?$/gm;
 
 function recordsKey(root, scope, extra) {
   const hash = crypto.createHash('sha256').update(`${extra}\n`);
@@ -169,14 +178,15 @@ function dateRange(metas) {
   return days[0] === days[days.length - 1] ? `on ${days[0]}` : `from ${days[0]} to ${days[days.length - 1]}`;
 }
 
-function headSentence({ scope, topic, total, whole, listed, slugCount }) {
+function headSentence({ scope, topic, total, whole, listed, slugCount, newest }) {
   const slug = topic
     ? `This thread is about ${scope}/${topic}: its head starts from the ${plural(slugCount, 'record')} whose topics name ${topic}; the host-selected records and the records tool reach the whole scope ${scope}. `
     : '';
-  if (whole === total) return `${slug}Loaded whole above: every record of ${scope} (${total} of ${total}). Records written later are named in the dispatch context; read them with the records tool.\n`;
+  const dated = ` The newest record here is from ${retrieve.minuteText(newest)}.`;
+  if (whole === total) return `${slug}Loaded whole above: every record of ${scope} (${total} of ${total}). Records written later are named in the dispatch context; read them with the records tool.${dated}\n`;
   const held = whole ? `${whole} of the ${total} records of ${scope}, those with an open clause first, then the newest` : `no record of ${scope}`;
   return `${slug}Loaded whole above: ${held}. Listed in the index by metadata only: ${listed}. Neither loaded nor listed: ${total - whole - listed}. `
-    + 'What you hold is a selection: anything not shown whole in this thread must be looked up with the records tool before you answer about it.\n';
+    + `What you hold is a selection: anything not shown whole in this thread must be looked up with the records tool before you answer about it.${dated}\n`;
 }
 
 function head(scope, { records, root, topic = null, notes = '' }) {
@@ -218,7 +228,7 @@ function head(scope, { records, root, topic = null, notes = '' }) {
   const tailLine = unlisted.length ? `${plural(unlisted.length, 'record')} ${unlisted.length === 1 ? 'is' : 'are'} not listed, recorded ${dateRange(unlisted)}.\n` : '';
   const index = left.length ? `${INDEX_HEAD}${lines.join('')}${tailLine}` : '';
   const tier = picked.size === every.length ? 'all' : picked.size ? 'partial' : 'none';
-  const sentence = headSentence({ scope, topic, total: every.length, whole: picked.size, listed: lines.length, slugCount: mine.length });
+  const sentence = headSentence({ scope, topic, total: every.length, whole: picked.size, listed: lines.length, slugCount: mine.length, newest: retrieve.newestRecorded(every.map((e) => e.record)) });
   const body = [wholeText, index, sentence].filter(Boolean).join('\n');
   return result(tier, body, [...picked], left.slice(0, lines.length).map((m) => m.id));
 }
@@ -266,7 +276,8 @@ function feed(scope, { records, root, text, messages = [], fresh = [], stale = [
   const tail = lines.length ? `${shown ? '\n' : ''}${lines.join('\n')}\n` : '';
   const block = shown || tail ? `\n\n${FEED_HEAD}\n${shown}${tail}` : '';
   const freshLines = fresh.filter((id) => metas.has(id)).map((id) => retrieve.metaLine(metas.get(id)));
-  return { block, ids: picked, notes, whole, fresh: freshLines };
+  const newest = retrieve.newestRecorded([...metas.values()].map((m) => m.entry.record));
+  return { block, ids: picked, notes, whole, fresh: freshLines, newest };
 }
 
 function recordFiles(root, scope) {
@@ -282,8 +293,14 @@ function recordFiles(root, scope) {
   return files;
 }
 
-function turnContext(scope, { now = Date.now(), siblings = [], fresh = [], superseded = [] }) {
-  const note = siblings.length ? [fanOutNote(scope, siblings)] : [];
+function ageLine(scope, newest, now) {
+  if (!newest) return [];
+  const age = ageWords(new Date(now).getTime() - Date.parse(newest));
+  return [`The newest record of ${scope.split('/')[0]} is ${age} old (recorded ${retrieve.minuteText(newest)}).\n`];
+}
+
+function turnContext(scope, { now = Date.now(), siblings = [], fresh = [], superseded = [], newest = null }) {
+  const note = [...ageLine(scope, newest, now), ...(siblings.length ? [fanOutNote(scope, siblings)] : [])];
   const gone = superseded.length ? [`${superseded.join('\n')}\n`] : [];
   const listed = fresh.length ? [`Records written or changed since this thread's head was built, by metadata only (read one whole with the records tool):\n${fresh.join('\n')}\n`] : [];
   return compose(now, [...note, ...gone, ...listed]);
