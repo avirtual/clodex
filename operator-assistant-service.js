@@ -13,7 +13,7 @@ const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, paths }
 const { createOplog, appendDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
 const { createLedger, localDay } = require('./operator-assistant-ledger');
 const { readKey: realReadKey } = require('./operator-assistant-launch');
-const { createPool, encode, MEMBERS_DIR } = require('./operator-assistant-pool');
+const { createPool, encode } = require('./operator-assistant-pool');
 const { createReplies, failedText } = require('./operator-assistant-replies');
 const headlessLock = require('./headless-lock');
 
@@ -202,6 +202,7 @@ function createService({
   }
 
   const toolNames = () => catalog.map((r) => `${TOOL_PREFIX}${r.name}`);
+  const chanDir = (enc) => (PROCS.includes(enc) ? `@${enc}` : enc);
 
   function stopMemberChannel(name) {
     const ch = memberChannels.get(name);
@@ -220,7 +221,7 @@ function createService({
     let ch;
     try {
       ch = await createChannel({
-        net, fs, crypto, dir: path.join(home, MEMBERS_DIR, encode(name.slice(1)), 'chan'), catalog, log,
+        net, fs, crypto, dir: path.join(home, 'chan', chanDir(encode(name.slice(1)))), catalog, log,
         handle: (req, ctl) => parts.tools.handle(parts.conv.proc(name, incarnation), req, ctl),
       });
     } catch (e) {
