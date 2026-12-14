@@ -135,7 +135,7 @@ test('set_messages precedes every turn and carries the prepared history; the con
     { role: 'user', content: '[operator] @avh how is ride xp paid' },
     { role: 'assistant', content: 'The answer.\n\nclaims: 1 answered' },
   ]);
-  assert.strictEqual(seen[1].turn_context, `${ROLE}${HEADER}\n`);
+  assert.strictEqual(seen[1].turn_context, `${ROLE}${HEADER}\nThe newest record of avh is 27 hours old (recorded 2026-12-13 08:30Z).\n`);
   const [spawned] = fakeLog(home).filter((l) => l.spawn);
   assert.strictEqual(spawned.cwd, fs.realpathSync(path.join(home, 'work')));
   const sid = spawned.spawn[spawned.spawn.indexOf('--session-id') + 1];
@@ -172,7 +172,7 @@ test('no topic, an unknown scope or four scopes each reach front through the fak
   const seen = inputs(home).filter((m) => m.type === 'user');
   assert.deepStrictEqual(seen.map((m) => m.message.content), ['[operator] what is open?', '[operator] @nope x', '[operator] @avh @cameras @owed @avh/ride-xp x']);
   for (const m of seen) assert.ok(m.turn_context.startsWith('Role this turn: front, for all teams.\n'));
-  assert.ok(seen[0].turn_context.includes('\nProjects with records (3):\n- avh: 7 records; no team\n'));
+  assert.ok(seen[0].turn_context.includes('\nProjects with records (3):\n- avh: 7 records, newest recorded 2026-12-13 08:30Z; no team\n'));
   assert.deepStrictEqual(printed.filter((l) => !l.startsWith('[dim]')), ['The answer.', 'The answer.', 'The answer.']);
   assert.strictEqual(printed.filter((l) => l.startsWith('[dim] front · ')).length, 3);
   assert.strictEqual(chat.current, null);
@@ -225,7 +225,7 @@ test('a new record is named by metadata in every turn_context, stays out of the 
   const users = inputs(home).filter((m) => m.type === 'user');
   assert.deepStrictEqual(users.map((m) => m.message.content), ['[operator] @owed one', '[operator] two', '[operator] three', '[operator] four']);
   assert.strictEqual(users[1].turn_context, `${OWED}${HEADER}\nThe newest record of owed is 10 days old (recorded 2026-12-04 10:00Z).\n`);
-  assert.strictEqual(users[2].turn_context, `${OWED}${HEADER}\n${FRESH_HEAD}${EEEE_LINE}\n`);
+  assert.strictEqual(users[2].turn_context, `${OWED}${HEADER}\nThe newest record of owed is 9 days old (recorded 2026-12-05 10:00Z).\n\n${FRESH_HEAD}${EEEE_LINE}\n`);
   assert.strictEqual(users[3].turn_context, `${OWED}${HEADER}\n${FRESH_HEAD}${EEEE_LINE}\n`);
   const raw = fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8');
   assert.ok(raw.includes('[operator] four'));
@@ -248,7 +248,7 @@ test('a changed record is named again, and a cold rebuild takes the new records 
   await chat.close();
   const users = inputs(home).filter((m) => m.type === 'user');
   assert.strictEqual(users[1].turn_context, `${OWED}${HEADER}\nThe newest record of owed is 9 days old (recorded 2026-12-05 10:00Z).\n\n${FRESH_HEAD}owed-20261201-aaaa 2026-12-01 commitment [ladder] open\n${EEEE_LINE}\n`);
-  assert.strictEqual(users[2].turn_context, `${OWED}${HEADER.replace('12:00Z', '12:55Z')}\n`);
+  assert.strictEqual(users[2].turn_context, `${OWED}${HEADER.replace('12:00Z', '12:55Z')}\nThe newest record of owed is 9 days old (recorded 2026-12-05 10:00Z).\n`);
   const sets = inputs(home).filter((m) => m.type === 'control_request').map((m) => m.request.messages);
   assert.ok(!sets[1][0].content.includes('=== records/owed-20261205-eeee.md'));
   assert.ok(sets[2][0].content.includes('=== records/owed-20261205-eeee.md'));

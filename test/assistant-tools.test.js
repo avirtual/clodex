@@ -280,7 +280,7 @@ test('a source with no binding here is unavailable and a lookup that found nothi
   const { createLocalPorts, NO_SOURCE } = require('../operator-assistant-ports');
   const proc = { generation: 1 };
   const job = { state: 'running', generation: 1, mandate: { node: '', team: '*', verbs: READ_VERBS }, calls: [] };
-  const toolsOver = (local) => createTools({ ports: { local }, jobOf: (p) => (p === proc ? job : null) });
+  const toolsOver = (local) => createTools({ ports: { local }, jobOf: (p) => (p === proc ? job : null), now: () => 1000 });
   const base = { ticketsStore: { read: () => [], withArchive: (r, rows) => rows }, loadManifest: (t) => (t === 'a' ? { name: 'a', root: '/r/a' } : null) };
   const unbound = toolsOver(createLocalPorts(base));
   const bound = toolsOver(createLocalPorts({ ...base, sessions: () => [], notifications: { list: () => [] } }));
