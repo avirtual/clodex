@@ -129,7 +129,7 @@ function withNotice(prepared, text) {
   return { ...prepared, messages: [...prepared.messages, { role: 'user', content: text }, { role: 'assistant', content: NOTICE_ACK }] };
 }
 
-function commit(topic, { prepared, kept, reply, usage, now = Date.now(), cardSha, dir, meta }) {
+function commit(topic, { prepared, kept, reply, usage, now = Date.now(), cardSha, dir, meta, promptSha = null }) {
   if (!prepared || !Array.isArray(prepared.messages)) throw new Error('commit needs the result of prepare');
   const rebuilt = prepared.rebuilt;
   const keptMeta = meta || topic.meta;
@@ -142,6 +142,7 @@ function commit(topic, { prepared, kept, reply, usage, now = Date.now(), cardSha
     rebuilt: rebuilt || topic.rebuilt,
     messages: [...prepared.messages, { role: 'user', content: kept }, { role: 'assistant', content: reply }],
     ...(keptMeta ? { meta: keptMeta } : {}),
+    ...(promptSha ? { promptSha } : {}),
   };
   save(next, { dir });
   return next;

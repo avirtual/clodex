@@ -94,8 +94,11 @@ function createSupervisor({
     return { key, version: v.version };
   }
 
-  function makeHandle(name) {
+  let spawns = 0;
+
+  function makeHandle(name, { coreFile: promptFile = coreFile, workDir: procDir = workDir, route: routeName = `assistant-${name}`, idleMs: idle = idleMs && idleMs[name] } = {}) {
     let proc = null;
+    let incarnation = null;
     let procDay = null;
     let procBudget = null;
     let wantBudget = budgetFuseUsd;
@@ -118,7 +121,7 @@ function createSupervisor({
 
     function scheduleIdle() {
       clearIdle();
-      const ms = idleMs && idleMs[name];
+      const ms = idle;
       if (!ms || !proc || inflight || busy) return;
       const p = proc;
       idleTimer = setTimer(() => {
@@ -130,13 +133,13 @@ function createSupervisor({
     }
 
     function stopProc(p) {
-      if (proc === p) proc = null;
+      if (proc === p) { proc = null; incarnation = null; }
       clearIdle();
       return p.stop();
     }
 
     function killHard(p) {
-      if (proc === p) proc = null;
+      if (proc === p) { proc = null; incarnation = null; }
       clearIdle();
       if (!p.pid) return;
       p.kill('SIGTERM');
@@ -154,16 +157,19 @@ function createSupervisor({
       if (pre.needs) throw coded(pre.message, 'needs', { needs: pre.needs });
       secret = pre.key;
       reapOrphan();
-      for (const d of [home, clodentHome, workDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+      for (const d of [home, clodentHome, procDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
       fs.writeFileSync(settingsFile, `${JSON.stringify(SETTINGS)}\n`, { mode: 0o600 });
-      const chan = (channelEnv && channelEnv(name)) || {};
+      spawns += 1;
+      const minted = `${hostPid}.${spawns}`;
+      const chan = (channelEnv && await channelEnv(name, minted)) || {};
+      if (disposed) throw coded(`${name} is disposed`, 'disposed');
       let base = null;
       if (proxyBase) { try { base = await proxyBase(); } catch { base = null; } }
       if (disposed) throw coded(`${name} is disposed`, 'disposed');
-      const route = typeof base === 'string' && base ? `${base}/agent/assistant-${name}/anthropic` : null;
+      const route = typeof base === 'string' && base ? `${base}/agent/${routeName}/anthropic` : null;
       const childEnv = { ...pick(baseEnv), ...(chan.env || {}), CLODENT_HOME: clodentHome, ANTHROPIC_API_KEY: pre.key, ...(route ? { ANTHROPIC_BASE_URL: route } : {}) };
       const next = createProc({
-        bin, env: childEnv, workDir, coreFile, settingsFile, model, effort, budgetUsd, spawn,
+        bin, env: childEnv, workDir: procDir, coreFile: promptFile, settingsFile, model, effort, budgetUsd, spawn,
         expectedTools: chan.tools || [], killGroup: groupKill, ...procOptions,
       });
       const started = next.start();
@@ -177,17 +183,18 @@ function createSupervisor({
           delete live[name];
           writeRows();
         }
-        if (proc === next) proc = null;
+        if (proc === next) { proc = null; incarnation = null; }
         say({ kind: 'exit', proc: name, pid, code, signal });
       });
       proc = next;
+      incarnation = minted;
       procDay = day;
       procBudget = budgetUsd;
       try {
         const init = await started;
         if (init && init.version) version = init.version;
       } catch (err) {
-        if (proc === next) proc = null;
+        if (proc === next) { proc = null; incarnation = null; }
         throw coded(redact(err && err.message ? err.message : err), 'spawn');
       }
       say({ kind: 'spawn', proc: name, pid, version, day, budgetUsd });
@@ -239,7 +246,7 @@ function createSupervisor({
       return coded(`${name} turn aborted`, 'aborted');
     }
 
-    async function turn(text, context, { timeoutMs = turnTimeoutMs, retry = null } = {}) {
+    async function turn(text, context, { timeoutMs = turnTimeoutMs, retry = null, rebind = null } = {}) {
       const p = await up(false);
       const first = await runTurn(p, text, context, timeoutMs);
       if (!(first.network && routes.has(p))) return first;
@@ -253,6 +260,7 @@ function createSupervisor({
         if (abortReason) throw abortedError();
         p2 = await up(false);
         if (abortReason) throw abortedError();
+        if (rebind) rebind(incarnation);
         clearIdle();
         try {
           if (lastMessages) await p2.setMessages(lastMessages);
@@ -331,16 +339,30 @@ function createSupervisor({
       clearIdle();
       const p = proc;
       proc = null;
+      incarnation = null;
       if (!p) return;
       if (inflight && !abortReason) abortReason = 'disposed';
       p.kill('SIGTERM');
     }
 
-    return { ensure, setMessages, turn, abort: () => abortWith('aborted'), status, dispose };
+    async function stop() {
+      if (inflight || busy || ensuring || restarting) return false;
+      if (proc) await stopProc(proc);
+      return true;
+    }
+
+    return { ensure, setMessages, turn, abort: () => abortWith('aborted'), status, dispose, stop, incarnation: () => incarnation };
   }
 
   const handles = {};
   for (const name of procs) handles[name] = makeHandle(name);
+  const members = new Map();
+
+  function member(name, opts) {
+    if (procs.includes(name)) throw new Error(`${name} is a fixed process`);
+    if (!members.has(name)) members.set(name, makeHandle(name, opts));
+    return members.get(name);
+  }
 
   function status() {
     const out = {};
@@ -348,11 +370,18 @@ function createSupervisor({
     return out;
   }
 
-  function dispose() {
-    for (const name of procs) handles[name].dispose();
+  function memberStatus() {
+    const out = {};
+    for (const [name, h] of members) out[name] = h.status();
+    return out;
   }
 
-  return { procs: handles, status, reapOrphan, dispose };
+  function dispose() {
+    for (const name of procs) handles[name].dispose();
+    for (const h of members.values()) h.dispose();
+  }
+
+  return { procs: handles, status, reapOrphan, dispose, member, members: memberStatus, handle: (name) => handles[name] || members.get(name) || null };
 }
 
 function pick(env) {

@@ -9,6 +9,7 @@ const context = require('./operator-assistant-context.js');
 const retrieve = require('./operator-assistant-retrieve.js');
 const topics = require('./operator-assistant-topics.js');
 const router = require('./operator-assistant-router.js');
+const { memberKey } = require('./operator-assistant-pool.js');
 const { createLedger, localDay } = require('./operator-assistant-ledger.js');
 const { createOplog } = require('./operator-assistant-oplog.js');
 const CATALOG = require('./resources/operator-assistant/tools.json');
@@ -20,6 +21,7 @@ const FRONT = router.FRONT;
 const ALL_TEAMS = '*';
 const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host'];
 const JOB_PROC = { operator: 'desk', challenge: 'desk', followup: 'desk', consult: 'worker', watch: 'worker' };
+const MEMBER_KINDS = ['operator', 'followup'];
 const PREFIX = { consult: '[front]', followup: '[host]' };
 const TAIL_MAX = 3;
 const TAIL_AGE_MS = 30 * 60 * 1000;
@@ -90,6 +92,7 @@ function paths(home) {
 }
 
 const usd = (x) => `${x.toFixed(4)} USD`;
+const readCore = () => fs.readFileSync(CORE_FILE, 'utf8');
 
 function claimOf(text) {
   const lines = text.trimEnd().split('\n');
@@ -140,7 +143,7 @@ function renderEntry(e) {
 function createConversation({
   home, recordsRoot, records, supervisor, secret = null, catalog = CATALOG,
   now = () => new Date(), onEntry = () => {}, feed = null, estimate = null, surface = 'terminal',
-  teamOf = () => null, tools = false, frontVerbs = null, acting = () => null, waiting = null, peers = null,
+  teamOf = () => null, tools = false, frontVerbs = null, acting = () => null, waiting = null, peers = null, pool = null, coreText = null,
 }) {
   const p = paths(home);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -208,8 +211,20 @@ function createConversation({
     return list.length ? `Scopes with records: ${list.map((x) => `${x.scope} (${x.count})`).join(', ')}.` : `No scope has records under ${recordsRoot}.`;
   }
 
-  function procToken(name) {
-    return Object.freeze({ name, generation: tokens.get(name) || 0 });
+  function procToken(name, incarnation) {
+    return Object.freeze({ name, generation: tokens.get(name) || 0, ...(incarnation === undefined ? {} : { incarnation }) });
+  }
+
+  function procOf(kind, thread) {
+    if (!pool) return JOB_PROC[kind];
+    if (MEMBER_KINDS.includes(kind)) return memberKey(thread);
+    return 'worker';
+  }
+
+  function handleOf(name) {
+    if (!supervisor) return null;
+    if (typeof supervisor.handle === 'function') return supervisor.handle(name);
+    return (supervisor.procs && supervisor.procs[name]) || null;
   }
 
   function newJob(kind, thread) {
@@ -222,7 +237,7 @@ function createConversation({
       team,
       thread: kind === 'operator' || kind === 'challenge' || kind === 'followup' ? thread : null,
       seedOf: thread,
-      proc: JOB_PROC[kind],
+      proc: procOf(kind, thread),
       mandate: Object.freeze({ node: '', team, verbs: Object.freeze([...allowed]) }),
       generation: null,
       state: 'new',
@@ -336,17 +351,26 @@ function createConversation({
     const id = `t-${at.toISOString()}-${crypto.randomBytes(3).toString('hex')}-${seq++}`;
     const day = localDay(at);
     const topicName = job.thread || job.seedOf;
-    const handle = supervisor && supervisor.procs && supervisor.procs[job.proc];
+    const member = !!pool && MEMBER_KINDS.includes(job.kind);
     const outcome = { thread: topicName, tier: st.tier, rebuilt: threaded && st.prepared.rebuilt ? st.prepared.rebuilt.reason : null, delivered: sel ? sel.ids : [], context: ctx };
     ledger.dispatch({ id, now: at, topic: topicName });
     let result;
     let sent = false;
+    let woken = false;
     try {
+      let handle;
+      if (member) {
+        handle = await pool.wake(job.seedOf, { by: job.kind === 'followup' ? 'host' : 'operator', prompt: `${(coreText || readCore)()}\n${messages[0].content}` });
+        woken = true;
+      } else handle = handleOf(job.proc);
       if (!handle) throw Object.assign(new Error(`no ${job.proc} process`), { code: 'spawn' });
-      await handle.setMessages(messages);
+      await handle.setMessages(member ? messages.slice(2) : messages);
+      if (typeof handle.incarnation === 'function') job.incarnation = handle.incarnation();
+      if (job.state === 'aborted') throw Object.assign(new Error(`${job.proc} turn aborted`), { code: 'aborted' });
       sent = true;
-      result = await handle.turn(kept, ctx, { retry: () => (job.calls || []).every((c) => READ_VERBS.includes(c.tool)) });
+      result = await handle.turn(kept, ctx, { retry: () => (job.calls || []).every((c) => READ_VERBS.includes(c.tool)), rebind: (inc) => { job.incarnation = inc; } });
     } catch (err) {
+      if (woken) pool.release(job.seedOf, { turned: false });
       const msg = redact(err && err.message ? err.message : err);
       const aborted = err && err.code === 'aborted';
       if (!sent) ledger.settle({ id, now: now(), day, topic: topicName, model: MODEL, result: null, error: msg.slice(0, 300) });
@@ -354,6 +378,7 @@ function createConversation({
       return { ...outcome, outcome: aborted ? 'aborted' : 'error', text: msg, usd: null, ms: null, tools };
     }
     const tools = finish('ended');
+    if (woken) pool.release(job.seedOf);
     ledger.settle({
       id, now: now(), day, topic: topicName, model: MODEL, result, error: result.isError ? redact(result.text).slice(0, 300) : null,
       tag: { role: job.role, kind: job.kind, tools, requests: result.numRequests },
@@ -364,7 +389,8 @@ function createConversation({
     const parsed = claimOf(reply);
     if (parsed.claim !== 'not-mine' && (threaded || job.kind === 'challenge')) {
       const target = threaded ? st : threadState(job.thread, now());
-      topics.commit(target.topic, { prepared: target.prepared, kept, reply, usage: result.usage, now: now(), cardSha: target.base.cardSha, dir: p.topics, meta: threaded ? target.topicMeta : target.baseMeta });
+      const sha = member ? pool.promptSha(job.seedOf) : null;
+      topics.commit(target.topic, { prepared: target.prepared, kept, reply, usage: result.usage, now: now(), cardSha: target.base.cardSha, dir: p.topics, meta: threaded ? target.topicMeta : target.baseMeta, ...(sha ? { promptSha: sha } : {}) });
     }
     const unread = sel ? unreadCitations(parsed.shown, [...context.wholeIn(messages), ...sel.ids, ...readIds(tools)]) : [];
     return { ...done, outcome: parsed.claim === 'not-mine' ? 'decline' : 'answer', text: parsed.shown, raw: reply, claim: parsed.claim, needs: parsed.needs, unread };
@@ -566,7 +592,8 @@ function createConversation({
   async function abort() {
     for (const [name, job] of jobs) {
       if (job.state !== 'running') continue;
-      const h = supervisor && supervisor.procs && supervisor.procs[name];
+      job.state = 'aborted';
+      const h = handleOf(name);
       if (h) await h.abort();
     }
   }

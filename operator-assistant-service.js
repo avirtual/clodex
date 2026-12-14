@@ -13,6 +13,7 @@ const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, paths }
 const { createOplog, appendDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
 const { createLedger, localDay } = require('./operator-assistant-ledger');
 const { readKey: realReadKey } = require('./operator-assistant-launch');
+const { createPool, encode, MEMBERS_DIR } = require('./operator-assistant-pool');
 const { createReplies, failedText } = require('./operator-assistant-replies');
 const headlessLock = require('./headless-lock');
 
@@ -40,7 +41,7 @@ function createService({
   const configFile = path.join(home, CONFIG_FILE);
   const lockFile = path.join(home, LOCK_FILE);
   const stopFile = path.join(home, STOP_FILE);
-  const PROCS = ['desk', 'worker'];
+  const PROCS = ['worker'];
   const oplog = createOplog({ dir: p.log });
   const ledger = createLedger({ dir: p.cost });
   const lockArgs = { fs, file: lockFile, cmdline: () => null, ...lockOptions };
@@ -50,6 +51,8 @@ function createService({
   let holder = null;
   let disposed = false;
   let supervisor = null;
+  let pool = null;
+  const memberChannels = new Map();
   let built = null;
   let building = null;
   let turning = false;
@@ -111,6 +114,7 @@ function createService({
     }
     locked = true;
     supervisor = makeSupervisor();
+    pool = createPool({ supervisor, home, fs, path, crypto, now });
     try { supervisor.reapOrphan(); } catch (e) { if (log) log.warn('assistant-service', `reap failed: ${(e && e.message) || e}`); }
     if (watching) { replies = makeReplies(); replies.resume(); }
   }
@@ -185,6 +189,8 @@ function createService({
     built = null;
     building = null;
     for (const ch of b && b.channels ? Object.values(b.channels) : []) { try { ch.stop(); } catch { } }
+    for (const name of [...memberChannels.keys()]) stopMemberChannel(name);
+    pool = null;
     if (replies) { try { replies.dispose(); } catch { } }
     replies = null;
     followUps.length = 0;
@@ -195,10 +201,39 @@ function createService({
     holder = null;
   }
 
-  function channelEnv(name) {
-    const ch = built && built.channels[name];
-    if (!ch) return null;
-    return { env: ch.env, tools: catalog.map((r) => `${TOOL_PREFIX}${r.name}`) };
+  const toolNames = () => catalog.map((r) => `${TOOL_PREFIX}${r.name}`);
+
+  function stopMemberChannel(name) {
+    const ch = memberChannels.get(name);
+    memberChannels.delete(name);
+    if (ch) { try { ch.stop(); } catch { } }
+  }
+
+  async function channelEnv(name, incarnation) {
+    if (!name.startsWith('@')) {
+      const ch = built && built.channels[name];
+      return ch ? { env: ch.env, tools: toolNames() } : null;
+    }
+    const parts = built;
+    if (!parts) return null;
+    stopMemberChannel(name);
+    let ch;
+    try {
+      ch = await createChannel({
+        net, fs, crypto, dir: path.join(home, MEMBERS_DIR, encode(name.slice(1)), 'chan'), catalog, log,
+        handle: (req, ctl) => parts.tools.handle(parts.conv.proc(name, incarnation), req, ctl),
+      });
+    } catch (e) {
+      socketPathBad = !!(e && e.name === 'SocketPathError');
+      throw e;
+    }
+    socketPathBad = false;
+    if (built !== parts || disposed) {
+      try { ch.stop(); } catch { }
+      throw Object.assign(new Error('the service stopped while it was starting'), { code: 'stopped' });
+    }
+    memberChannels.set(name, ch);
+    return { env: ch.env, tools: toolNames() };
   }
 
   function routeNote(e) {
@@ -287,7 +322,7 @@ function createService({
         });
         parts.conv = createConversation({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface,
-          tools: true, teamOf, frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode,
+          pool, tools: true, teamOf, frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode,
           onEntry: (e) => { if (firstId === null) firstId = e.id; push(e); },
         });
         try {
@@ -342,7 +377,11 @@ function createService({
   }
 
   function state() {
-    const st = supervisor ? supervisor.status().desk : { proc: 'down', needs: null };
+    const cur = currentThread();
+    const statuses = supervisor ? [...Object.values(supervisor.members()), ...Object.values(supervisor.status())] : [];
+    const shown = supervisor && cur ? supervisor.handle(`@${cur}`) : null;
+    const st = { proc: shown ? shown.status().proc : 'down', needs: (statuses.find((s) => s.needs) || {}).needs || null };
+    const worker = supervisor ? supervisor.status().worker.proc : null;
     const at = now();
     const d = ledger.day(localDay(at));
     const all = ledger.total();
@@ -354,13 +393,14 @@ function createService({
       holder: holder ? { ...holder } : null,
       proc: st.proc,
       needs: socketPathBad ? 'socket-path' : (st.needs || null),
-      current: currentThread(),
+      current: cur,
       acting: modeFrom(config.acting, stop),
       busy: turning,
       scopes: config.enabled ? scopes() : [],
       spend: { day: localDay(at), usd: d.usd, turns: d.turns, unsettled: d.unsettled, unsettledUsd: d.unsettledUsd, allUsd: all.usd },
       next: null,
-      procs: { desk: st.proc, worker: null },
+      procs: { worker },
+      pool: pool ? pool.rows() : [],
       watch: null, away: null, held: 0, queue: 0,
     });
   }
@@ -459,6 +499,11 @@ function createService({
     if ('acting' in patch) {
       if (built) await built.acts.setMode(patch.acting);
       else writeConfig({ acting: patch.acting });
+      if (patch.acting === 'off' && built) {
+        if (turning) abortPending = true;
+        await built.conv.abort();
+        if (pool) await pool.stopAll();
+      }
     }
     if (patch.enabled === false) disable();
     return { ok: true, problems: [] };

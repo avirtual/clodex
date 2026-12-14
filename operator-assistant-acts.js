@@ -12,7 +12,7 @@ const OFF_REASON = 'acting is off';
 const SECRET_REASON = 'the message contains a credential; not sent';
 const OFF_WORDING = 'Prevents new Assistant actions; work already accepted may complete.';
 const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused', 'abandoned']);
-const NOT_SENT_CODES = new Set(['unknown', 'gone', 'held', 'empty', 'not-replyable']);
+const NOT_SENT_CODES = new Set(['unknown', 'gone', 'held', 'empty', 'not-replyable', 'not-dispatched']);
 
 function blockOf(claim) {
   if (!claim || claim.state === 'abandoned') return null;
@@ -78,7 +78,7 @@ function createActs({
   }
 
   const refuse = (status, error) => ({ ok: false, status, error });
-  const alive = (job, generation) => !!job && job.state === 'running' && job.generation === generation;
+  const alive = (job, generation, incarnation) => !!job && job.state === 'running' && job.generation === generation && (incarnation === undefined || job.incarnation === incarnation);
 
   function mandateOf(job) {
     const m = job && job.mandate;
@@ -86,8 +86,8 @@ function createActs({
     return { node: typeof m.node === 'string' ? m.node : '', team: m.team, verbs: m.verbs.map(String) };
   }
 
-  function precheck(job, generation, verb) {
-    if (!alive(job, generation)) return { refusal: refuse('job ended', 'this job has ended or is from an older generation') };
+  function precheck(job, generation, verb, incarnation) {
+    if (!alive(job, generation, incarnation)) return { refusal: refuse('job ended', 'this job has ended or is from an older generation') };
     const mandate = mandateOf(job);
     if (!mandate) return { refusal: refuse('no mandate', 'this job has no mandate') };
     if (!ACT_VERBS.includes(verb)) return { refusal: refuse('unknown tool', `no act named ${verb}`) };
@@ -142,8 +142,8 @@ function createActs({
     return { refusal: refuse(kind, error), blocked };
   }
 
-  async function run({ job, generation, verb, args = {} }) {
-    const first = precheck(job, generation, verb);
+  async function run({ job, generation, incarnation, verb, args = {} }) {
+    const first = precheck(job, generation, verb, incarnation);
     if (first.refusal) return gateRefusal(job, verb, first.refusal);
     let r;
     try {
@@ -155,7 +155,7 @@ function createActs({
     if (secretIn && secretIn(r.payload)) return gateRefusal(job, verb, refuse('secret', SECRET_REASON), { to: r.to });
 
     return serial(() => {
-      const last = precheck(job, generation, verb);
+      const last = precheck(job, generation, verb, incarnation);
       if (last.refusal) return gateRefusal(job, verb, last.refusal, { to: r.to });
       const mandate = last.mandate;
       const position = mode();
@@ -183,6 +183,17 @@ function createActs({
         return gateRefusal(job, verb, refuse('log unavailable', 'log unavailable: nothing was sent'), { to: r.to });
       }
       claims.set(r.op, { at: new Date(claimedAt).toISOString(), ...claim, state: 'pending' });
+      const after = precheck(job, generation, verb, incarnation);
+      if (after.refusal) {
+        const dropped = { state: 'refused', code: 'not-dispatched' };
+        claims.set(r.op, { ...claims.get(r.op), ...dropped });
+        try {
+          append({ kind: 'act', op: r.op, ...dropped }, now());
+        } catch (e) {
+          if (log) log.warn('assistant-acts', `outcome patch for ${r.op} not written: ${(e && e.message) || e}`);
+        }
+        return refuse(after.refusal.status, `${after.refusal.error}: claimed, not dispatched; nothing was sent`);
+      }
       let res;
       let registered = false;
       let early = null;

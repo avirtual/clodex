@@ -259,6 +259,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     if (!job) return refuse('no job', 'no job runs on this process');
     if (job.state === 'aborted') return refuse('job aborted', 'this job was aborted');
     if (job.state !== 'running') return refuse('job ended', 'this job has ended');
+    if (proc && proc.incarnation !== undefined && proc.incarnation !== job.incarnation) return refuse('job ended', 'this call is from a process that has been replaced');
     if (!proc || proc.generation !== job.generation) return refuse('stale generation', 'this call is from an older generation of the job');
     const mandate = mandateOf(job);
     if (!mandate) return refuse('no mandate', 'this job has no mandate');
@@ -300,7 +301,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       if (!acts || typeof acts.run !== 'function') return refuseCall('unavailable', `${tool} has no act gate`);
       let out;
       try {
-        out = await acts.run({ job, generation: proc.generation, verb: tool, args });
+        out = await acts.run({ job, generation: proc.generation, incarnation: proc.incarnation, verb: tool, args });
       } catch (e) {
         if (log) log.warn('assistant-tools', `${tool}: ${(e && e.message) || e}`);
         return refuseCall('error', `${tool} failed: ${(e && e.message) || e}`);
