@@ -1,5 +1,7 @@
 'use strict';
 
+const { OPERATOR_GLYPH } = require('./sender-class');
+
 const REQUIRED_METHODS = ['opAssistantState', 'opAssistantLog', 'opAssistantSend'];
 const ACTIVITY_KINDS = ['job', 'act', 'held', 'left', 'throttled', 'route'];
 const LOG_PAGE = 200;
@@ -20,6 +22,11 @@ const REFUSALS = {
   'no-lead': 'that scope has no lead',
   'peer-offline': 'the peer is offline',
   'too-long': 'too long',
+};
+
+const LOCAL_LINES = {
+  pending: 'sending',
+  queued: 'queued: sent when the running turn ends',
 };
 
 const NEEDS = {
@@ -212,7 +219,7 @@ function rowOf(e, ctx = {}) {
     case 'operator':
       return base(e, ctx, { chip: (e.target || []).map((t) => `@${t}`).join(' ') || 'you', text: e.text || '' });
     case 'answer':
-      return base(e, ctx, { chip: whoOf(e), text: e.text || '', lines: [line('evidence', evidenceLine(e)), ...(Array.isArray(e.unread) && e.unread.length ? [line('unread', `cited without reading: ${e.unread.join(', ')}`)] : [])] });
+      return base(e, ctx, { chip: whoOf(e), text: e.text || '', lines: [...(e.followUp ? [line('followup', 'answers your earlier question')] : []), line('evidence', evidenceLine(e)), ...(Array.isArray(e.unread) && e.unread.length ? [line('unread', `cited without reading: ${e.unread.join(', ')}`)] : [])] });
     case 'handover':
       return base(e, ctx, { chip: e.thread || '', text: `handed over to @${e.handedTo || '?'}`, dim: true });
     case 'decline': {
@@ -407,7 +414,11 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   let activity = [];
   let activityMore = false;
   let cardActivity = [];
-  let sending = false;
+  let local = [];
+  let inFlight = null;
+  let queued = null;
+  let queuedEl = null;
+  let working = false;
   let team = '';
   let digest = null;
   let unseen = 0;
@@ -435,7 +446,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   });
   acting.append(actingLabel, ...actingButtons);
   const tabSpend = button('assistant-tab', 'Spend', () => setView('spend'));
-  const stop = button('assistant-stop', 'Stop', () => call('opAssistantAbort').then(refreshState));
+  const stop = button('assistant-stop', 'Stop', () => { stopLocal(); return call('opAssistantAbort').then(refreshState); });
   head.append(tabLog, tabAct, tabSpend, acting, stop);
 
   const needs = el('div', 'assistant-needs');
@@ -486,16 +497,80 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
 
   function send() {
     const text = input.value.trim();
-    if (!text || sending) return Promise.resolve(null);
-    sending = true;
-    return call('opAssistantSend', { text }).then((r) => {
-      sending = false;
-      if (r && r.ok) {
-        if (input.value.trim() === text) input.value = '';
-        refusal.textContent = '';
-      } else refusal.textContent = refusalText(r);
+    if (!text) return Promise.resolve(null);
+    if (queued) { nudge(); return Promise.resolve(null); }
+    input.value = '';
+    refusal.textContent = '';
+    local = local.filter((p) => p.state !== 'error');
+    const row = { text, state: 'queued', at: new Date().toISOString(), id: null };
+    local.push(row);
+    let out = Promise.resolve(null);
+    if (inFlight) queued = row;
+    else out = dispatch(row);
+    paintLog();
+    scrollToEnd();
+    return out;
+  }
+
+  function dispatch(row) {
+    row.state = 'pending';
+    if (queued === row) queued = null;
+    inFlight = row;
+    working = true;
+    return call('opAssistantSend', { text: row.text }).then((r) => {
+      if (inFlight === row) { inFlight = null; working = false; }
+      if (r && r.ok) settle(row, r.id);
+      else if (r && r.code === 'busy' && !queued) { row.state = 'queued'; queued = row; }
+      else fail(row, r);
+      if (queued && !inFlight && queued !== row) dispatch(queued);
+      paintLog();
       return r;
     });
+  }
+
+  function settle(row, id) {
+    if (!local.includes(row)) return;
+    if (id && !entries.some((x) => x && x.id === id)) row.id = id;
+    else local = local.filter((p) => p !== row);
+  }
+
+  function fail(row, r) {
+    row.state = 'error';
+    row.reason = refusalText(r);
+    refusal.textContent = row.reason;
+    if (!input.value.trim()) input.value = row.text;
+  }
+
+  function flushQueued() {
+    if (queued && !inFlight && !(st && st.busy)) dispatch(queued);
+  }
+
+  function stopLocal() {
+    working = false;
+    if (queued) {
+      const q = queued;
+      queued = null;
+      local = local.filter((p) => p !== q);
+      input.value = input.value.trim() ? `${q.text}\n${input.value}` : q.text;
+    }
+    paintLog();
+  }
+
+  function nudge() {
+    if (!queuedEl) return;
+    queuedEl.classList.remove('nudge');
+    void queuedEl.offsetWidth;
+    queuedEl.classList.add('nudge');
+  }
+
+  function scrollToEnd() {
+    if (Number.isFinite(logView.scrollHeight)) logView.scrollTop = logView.scrollHeight;
+  }
+
+  function matchLocal(e) {
+    if (!e || e.kind !== 'operator') return;
+    const i = local.findIndex((p) => p.state === 'pending' && (p.id ? p.id === e.id : p.text === e.text));
+    if (i >= 0) local.splice(i, 1);
   }
 
   function setActing(value) {
@@ -524,17 +599,34 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
 
   function renderRow(row) {
     const n = el('div', `assistant-row kind-${row.kind}${row.cls ? ` ${row.cls}` : ''}${row.dim ? ' dim' : ''}`);
+    const body = row.kind === 'operator' ? el('div', 'assistant-row-body') : n;
+    if (body !== n) n.append(operatorBadge(), body);
     const h = el('div', 'assistant-row-head');
     h.append(el('span', 'assistant-time', row.time), el('span', 'assistant-chip', row.chip));
     if (row.head) h.append(el('span', 'assistant-row-what', row.head));
-    n.append(h, el('div', 'assistant-row-text', row.text));
-    for (const l of row.lines) n.append(el('div', `assistant-line ${l.cls}`, l.text));
+    body.append(h, el('div', 'assistant-row-text', row.text));
+    for (const l of row.lines) body.append(el('div', `assistant-line ${l.cls}`, l.text));
     if (row.actions.length) {
       const bar = el('div', 'assistant-actions');
       for (const a of row.actions) bar.append(button('assistant-action', a.label, () => runAction(a)));
-      n.append(bar);
+      body.append(bar);
     }
     return n;
+  }
+
+  function operatorBadge() {
+    const badge = el('span', 'tr-sender tr-sender-operator');
+    badge.title = 'You';
+    badge.append(el('span', 'tr-sender-glyph', OPERATOR_GLYPH));
+    return badge;
+  }
+
+  function localRow(p) {
+    const text = p.state === 'error' ? `not sent: ${p.reason}` : LOCAL_LINES[p.state];
+    return renderRow({
+      id: null, kind: 'operator', time: timeOf(p.at), chip: 'you', text: p.text,
+      lines: [line(p.state, text)], actions: [], dim: false, cls: p.state === 'error' ? 'local refused' : `local ${p.state}`,
+    });
   }
 
   function paintEntry() {
@@ -578,7 +670,10 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
 
   function paintLog() {
     earlier.hidden = !more;
-    logList.replaceChildren(...rowsOf(entries, { timeOf }).map(renderRow));
+    const sent = local.filter((p) => p !== queued).map(localRow);
+    const tail = working ? [el('div', 'assistant-row assistant-working', 'Working…')] : [];
+    queuedEl = queued ? localRow(queued) : null;
+    logList.replaceChildren(...rowsOf(entries, { timeOf }).map(renderRow), ...sent, ...tail, ...(queuedEl ? [queuedEl] : []));
   }
 
   function paintActivity() {
@@ -619,7 +714,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   }
 
   function refreshState() {
-    return call('opAssistantState').then((s) => { st = s || {}; paintState(); });
+    return call('opAssistantState').then((s) => { st = s || {}; paintState(); flushQueued(); });
   }
 
   function loadLog() {
@@ -694,6 +789,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
         continue;
       }
       if (e.id && entries.some((x) => x && x.id === e.id)) continue;
+      matchLocal(e);
       if (!e.id && e.kind === 'act' && typeof e.op === 'string' && e.state !== 'pending') {
         const lists = [entries, activity, cardActivity].filter((l) => settleClaim(l, e));
         if (lists.length) {

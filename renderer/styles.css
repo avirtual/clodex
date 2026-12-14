@@ -1293,6 +1293,17 @@ html, body {
 .assistant-list { display: flex; flex-direction: column; gap: 8px; }
 .assistant-row { padding: 6px 8px; border-radius: var(--radius-md); background: var(--surface-raised); }
 .assistant-row.dim { opacity: 0.6; }
+.assistant-row.kind-operator { display: flex; align-items: flex-start; gap: 4px; background: color-mix(in srgb, var(--accent) 10%, transparent); border-left: 2px solid var(--accent); }
+.assistant-row.kind-operator > .tr-sender { flex: none; }
+.assistant-row-body { flex: 1; min-width: 0; }
+.assistant-row.local.pending { opacity: 0.75; }
+.assistant-row.local.queued { border-left: 2px dashed var(--text-tertiary); }
+.assistant-row.nudge { animation: assistant-nudge 0.3s ease-in-out; }
+@keyframes assistant-nudge {
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+.assistant-working { background: none; color: var(--text-tertiary); font-size: var(--fs-sm); animation: tr-pulse 1.2s ease-in-out infinite; }
 .assistant-row.refused .assistant-row-text { color: var(--accent); }
 .assistant-row-head { display: flex; gap: 8px; color: var(--text-tertiary); font-size: var(--fs-xs); }
 .assistant-chip { color: var(--text-secondary); }
