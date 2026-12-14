@@ -44,7 +44,7 @@ function ticketId(t) {
 
 function createLocalPorts({
   ticketsStore, loadManifest, teamOfSeat = null, sessions, transcriptPath, tailMessages,
-  execFile, fs, path, notifications, recordsLib, recordsRoot, now = Date.now,
+  execFile, fs, path, notifications, recordsLib, recordsRoot, hostInfo = null, now = Date.now,
 }) {
   const manifestOf = (team) => {
     if (typeof team !== 'string' || !team) return null;
@@ -230,7 +230,10 @@ function createLocalPorts({
     const show = (e) => {
       const m = metas.get(e.record.id);
       const mark = m.successors.length ? `${m.id} is superseded by ${m.ends.join(', ')}; read ${m.ends.join(', ')} for the current position.\n` : '';
-      return `${mark}${recordsLib.formatShow(e, loaded, index)}`;
+      const shown = recordsLib.formatShow(e, loaded, index);
+      const cut = shown.indexOf('\n');
+      const first = cut < 0 ? shown : shown.slice(0, cut);
+      return `${mark}${first}, dated ${retrieve.recordDate(e.record)}${cut < 0 ? '' : shown.slice(cut)}`;
     };
     const { out, left } = capped(found.map(show), more);
     return [...out, ...(missing.length ? [`not found in ${scope}: ${missing.join(', ')}`] : []), ...(left ? [more(left)] : [])].join('\n');
@@ -262,7 +265,21 @@ function createLocalPorts({
     return [headLine, ...out, ...(rest ? [more(rest)] : [])].join('\n');
   }
 
-  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, seatTeam };
+  async function host() {
+    if (typeof hostInfo !== 'function') return NO_SOURCE;
+    const h = hostInfo() || {};
+    const text = (v) => (typeof v === 'string' && v ? v : null);
+    return {
+      name: text(h.name),
+      version: text(h.version),
+      startedAt: Number.isFinite(h.startedAt) ? h.startedAt : null,
+      node: text(h.node),
+      packaged: h.packaged === true,
+      note: text(h.note),
+    };
+  }
+
+  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, host, seatTeam };
 }
 
 module.exports = { createLocalPorts, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, OUTPUT_CAP, NOTE_CAP };

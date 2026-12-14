@@ -16,7 +16,7 @@ const { createWebHost } = require('../web-host');
 const ROOT = path.join(__dirname, '..');
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const KEY = 'sk-ant-api03-FAKE-wiring-key-1a2b3c';
-const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'request_status', 'message_lead', 'consult', 'hand_over'].map((n) => `mcp__clodex__${n}`);
+const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'consult', 'hand_over'].map((n) => `mcp__clodex__${n}`);
 const RECORD = (scope) => `id: ${scope}-20261201-aaaa\nscope: ${scope}\nnode: murmur\nwriter: ${scope}-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n`;
 const TICKET = { id: 't7', state: 'open', spec: 'Fix the board\n\nbody', events: [{ kind: 'add' }] };
 const CHANNELS = [
@@ -258,7 +258,17 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
 });
 
 test('the engine passes the seat proxy setting, checked by a probe, as the Assistant proxy base', () => {
-  assert.ok(src('engine.js').includes("which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }) })"));
+  assert.ok(src('engine.js').includes("which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }),"));
+});
+
+test('the engine passes the running app as the Assistant host dep, and the ports read it whole', async () => {
+  assert.ok(src('engine.js').includes("hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }) })"));
+  let got = null;
+  const hostInfo = () => ({ name: 'Clodex', version: '5.245.1', startedAt: Date.UTC(2026, 11, 14, 9, 0), node: 'murmur', packaged: true, path: '/Applications/Clodex.app' });
+  createOpAssistant(world().deps({ hostInfo, createService: (o) => { got = o; return { dispose() {} }; } }));
+  assert.deepStrictEqual(await got.ports.local.host(), { name: 'Clodex', version: '5.245.1', startedAt: Date.UTC(2026, 11, 14, 9, 0), node: 'murmur', packaged: true, note: null });
+  createOpAssistant(world().deps({ createService: (o) => { got = o; return { dispose() {} }; } }));
+  assert.strictEqual(await got.ports.local.host(), require('../operator-assistant-ports').NO_SOURCE);
 });
 
 test('opAssistantProxyBase: off or unanswered is null and direct; an answering proxy gives its base', async () => {

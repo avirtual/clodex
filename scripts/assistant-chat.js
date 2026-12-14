@@ -37,8 +37,9 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
   try { manifest = createTeamManifest({ fs, clodexHome: base }).loadManifest(team); } catch (err) { return fail(`--tools ${team}: ${err.message}`); }
   const ticketsStore = createTicketsStore({ fs, path, clodexHome: base, warn: () => {} });
   const loadManifest = (name) => (name === team ? manifest : null);
+  const checkoutHost = { name: 'Clodex', version: require('../package.json').version, startedAt: Date.now(), node: os.hostname(), packaged: false, note: 'this checkout, not a running app' };
   const local = {
-    ...createLocalPorts({ ticketsStore, loadManifest, sessions: () => [], fs, path, recordsLib: records, recordsRoot: o.records }),
+    ...createLocalPorts({ ticketsStore, loadManifest, sessions: () => [], fs, path, recordsLib: records, recordsRoot: o.records, hostInfo: () => checkoutHost }),
     seats: async () => NO_SOURCE, seatOutput: async () => NO_SOURCE, seatFiles: async () => NO_SOURCE, inbox: async () => NO_SOURCE, seatTeam: () => null,
   };
   const live = new Set();

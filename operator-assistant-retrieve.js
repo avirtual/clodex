@@ -58,6 +58,19 @@ function status(m) {
   return m.open ? 'open' : 'closed';
 }
 
+function minuteText(value) {
+  const iso = new Date(value).toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}Z`;
+}
+
+function recordDate(rec) {
+  return minuteText(rec.at || rec.recorded_at);
+}
+
+function newestRecorded(recs) {
+  return recs.reduce((best, r) => (best === null || r.recorded_at > best ? r.recorded_at : best), null);
+}
+
 function metaLine(m) {
   return `${m.id} ${m.date.slice(0, 10)} ${m.kind} [${m.topics.join(', ')}] ${status(m)}`;
 }
@@ -111,4 +124,4 @@ function citedIds(text) {
   return [...out];
 }
 
-module.exports = { catalog, rank, search, status, metaLine, newestFirst, citedIds, SEARCH_LINES, RECORDS_MAX_BYTES };
+module.exports = { catalog, rank, search, status, metaLine, minuteText, recordDate, newestRecorded, newestFirst, citedIds, SEARCH_LINES, RECORDS_MAX_BYTES };

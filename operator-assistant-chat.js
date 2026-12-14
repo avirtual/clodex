@@ -18,7 +18,7 @@ const EFFORT = 'medium';
 const CORE_FILE = path.join(__dirname, 'resources', 'operator-assistant', 'core.md');
 const FRONT = router.FRONT;
 const ALL_TEAMS = '*';
-const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records'];
+const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host'];
 const JOB_PROC = { operator: 'desk', challenge: 'desk', followup: 'desk', consult: 'worker', watch: 'worker' };
 const PREFIX = { consult: '[front]', followup: '[host]' };
 const TAIL_MAX = 3;
@@ -74,7 +74,7 @@ function capabilities({ verbs, catalog, acting }) {
   const actLine = !acting
     ? 'Acting: not available in this mode; for a request to act, say what would need doing and to whom, and nothing is sent.'
     : `Acting: ${acting}: ${ACTING[acting] || ''}${acts.length ? ' Before sending a question to a lead, answer it from what you can read: records, board, ticket, seat output. A lead is asked only for what cannot be read.' : rows.some((r) => r.name === 'hand_over')
-      ? ' This job acts through hand_over: when the operator asks for something to be done on a project, hand the operator\'s message to that project with hand_over { scope }; never tell the operator where to go.'
+      ? ' This job acts through hand_over: when the operator asks for something to be done on a project, hand the operator\'s message to that project with hand_over { scope }; never tell the operator where to go. A question that needs a lead\'s answer is handed to that project with hand_over in this same turn, and that project asks its lead; do not offer to ask.'
       : ' This job has no act tool: say what would need doing and on which project, and nothing is sent.'}`;
   return [CAPS_HEAD, ...tools, 'Commands the operator can type:', ...COMMANDS.map(([c, d]) => `- ${c}: ${d}`), actLine, ''].join('\n');
 }
@@ -293,9 +293,9 @@ function createConversation({
     return { ids: blocks.map((b) => b.id), text: redact(`${TAIL_HEAD}\n${blocks.map((b) => b.text).join('')}`) };
   }
 
-  function contextFor(job, at, { siblings = [], fresh = [], superseded = [], parts = [] }) {
+  function contextFor(job, at, { siblings = [], fresh = [], superseded = [], parts = [], newest = null }) {
     const role = `Role this turn: ${job.role}, for ${job.team === ALL_TEAMS ? 'all teams' : job.team}.\n`;
-    const base = context.turnContext(job.seedOf, { now: at, siblings, fresh, superseded });
+    const base = context.turnContext(job.seedOf, { now: at, siblings, fresh, superseded, newest });
     const extra = parts.filter(Boolean);
     if (!extra.length) return `${role}${base}`;
     return `${role}${base.endsWith('\n\n') ? base : `${base}\n`}${extra.join('\n')}`;
@@ -331,7 +331,7 @@ function createConversation({
     const sel = job.seedOf === FRONT ? null : context.feed(job.seedOf.split('/')[0], {
       records, root: recordsRoot, text, messages, fresh: threaded ? st.fresh : [], stale: threaded ? st.stale : [],
     });
-    const ctx = redact(contextFor(job, at, { siblings, fresh: sel ? sel.fresh : [], superseded: sel ? sel.notes : [], parts: contextParts }));
+    const ctx = redact(contextFor(job, at, { siblings, fresh: sel ? sel.fresh : [], superseded: sel ? sel.notes : [], parts: contextParts, newest: sel ? sel.newest : null }));
     const kept = redact(`${PREFIX[job.kind] || '[operator]'} ${text}${sel ? sel.block : ''}`);
     const id = `t-${at.toISOString()}-${crypto.randomBytes(3).toString('hex')}-${seq++}`;
     const day = localDay(at);
@@ -376,11 +376,19 @@ function createConversation({
     return text.split('\n').filter((l) => l.trim() && !/^(===|# |Derived by code)/.test(l)).slice(0, CARD_LINES).map((l) => `    ${cutBytes(l, CARD_LINE_BYTES)}`);
   }
 
+  function newestOf(scope) {
+    let loaded = null;
+    try { loaded = card.readScope(records, recordsRoot, scope); } catch { return null; }
+    return loaded ? retrieve.newestRecorded(loaded.records.map((e) => e.record)) : null;
+  }
+
   function frontContext(at) {
     const list = scopes();
     let block = list.map(({ scope, count }) => {
       const team = teamOf(scope);
-      return [`- ${scope}: ${count} record${count === 1 ? '' : 's'}; ${team ? `team ${team}` : 'no team'}`, ...cardLines(scope, at)].join('\n');
+      const newest = newestOf(scope);
+      const dated = newest ? `, newest recorded ${retrieve.minuteText(newest)}` : '';
+      return [`- ${scope}: ${count} record${count === 1 ? '' : 's'}${dated}; ${team ? `team ${team}` : 'no team'}`, ...cardLines(scope, at)].join('\n');
     }).join('\n');
     if (Buffer.byteLength(block) > PROJECTS_BYTES) block = `${cutBytes(block, PROJECTS_BYTES).replace(/\n[^\n]*$/, '')}\n[more cut at 6 KB]`;
     const projects = list.length

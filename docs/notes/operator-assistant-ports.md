@@ -24,3 +24,7 @@ With `team` given, a note is kept only when `teamOfSeat(note.from)` is that team
 ## NO_SOURCE
 
 A port returns `NO_SOURCE` when this host has no binding for the source at all (`seats` without `sessions`, `inbox` without `notifications`, the `--tools` stubs in `scripts/assistant-chat.js`); `createTools` refuses it as `unavailable`. `null` stays for a lookup that ran and found no such team, seat, ticket or scope (`not found`).
+
+## host
+
+`hostInfo` is the only source: `engine.js` `createEngine` passes the app version, its own start time, `SELF_LABEL` and `isPackaged()`; `scripts/assistant-chat.js` `--tools` passes the checkout's package.json version with a note saying so. Only the six fields are copied out, so a dep that carries a path or env never reaches the model. The latest published release is not read here: it needs the network.

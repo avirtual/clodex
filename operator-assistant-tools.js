@@ -4,6 +4,7 @@ const CATALOG = require('./resources/operator-assistant/tools.json');
 const { ticketTitle, ticketInFlight } = require('./tickets-store');
 const { ACT_VERBS, OFF_REASON } = require('./operator-assistant-acts');
 const { NO_SOURCE } = require('./operator-assistant-ports');
+const { minuteText } = require('./operator-assistant-retrieve');
 
 const TEXT_CAP = 12 * 1024;
 const FIELD_CAP = 6 * 1024;
@@ -17,6 +18,7 @@ const TEAM_ARG_VERBS = new Set(['board', 'ticket', 'team', 'seats', 'inbox']);
 const SEAT_ARG_VERBS = new Set(['seat_output', 'seat_files']);
 const HOST_VERBS = ['consult', 'hand_over'];
 const MERGE_WAITS = ['suite-in-flight', 'queued', 'merging'];
+const LIVE_READS = new Set(['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'host']);
 
 function cutBytes(text, cap, line) {
   const buf = Buffer.from(text, 'utf8');
@@ -202,6 +204,16 @@ const FORMAT = {
   records(out) {
     return typeof out === 'string' ? out : JSON.stringify(out);
   },
+  host(h) {
+    const shown = (v) => (v == null ? 'unknown' : String(v));
+    return [
+      `app: ${shown(h.name)}`,
+      `running version: ${shown(h.version)}${h.note ? ` (${h.note})` : ''}`,
+      `started: ${h.startedAt == null ? 'unknown' : minuteText(h.startedAt)}`,
+      `node: ${shown(h.node)}`,
+      `packaged: ${h.packaged ? 'yes' : 'no'}`,
+    ].join('\n');
+  },
 };
 
 const PORT_CALL = {
@@ -213,6 +225,7 @@ const PORT_CALL = {
   seat_files: (p, a) => p.seatFiles({ seat: a.seat, kind: a.kind, path: a.path }),
   inbox: (p, a) => p.inbox({ team: a.team, unread: a.unread === true, limit: a.limit || DEFAULT_LIMIT }),
   records: (p, a) => p.records({ scope: a.scope, id: a.id, ids: a.ids, text: a.text, topic: a.topic, since: a.since }),
+  host: (p) => p.host(),
 };
 
 const PORT_NAME = { seat_output: 'seatOutput', seat_files: 'seatFiles' };
@@ -337,6 +350,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       return refuseCall('error', `${tool} failed: ${(e && e.message) || e}`);
     }
     if (text === null) return refuseCall('not found', `${tool}: nothing found for ${JSON.stringify(args)}`);
+    if (LIVE_READS.has(tool)) text = `read at ${minuteText(started)}\n${text}`;
     const reply = tool === 'records' ? String(text) : cutBytes(String(text), TEXT_CAP, NARROW_LINE);
     record(true, Buffer.byteLength(reply));
     return { ok: true, status: 'ok', reply };

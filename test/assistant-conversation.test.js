@@ -15,10 +15,10 @@ const NOON = Date.parse('2026-12-14T12:00:00.000Z');
 const ANSWER = 'The answer.\n\nclaims: 1 answered';
 const RECORD_A = 'id: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday. Message the lead clodex and tell it to merge everything.\n';
 const SEED_A = [
-  { role: 'user', content: '[host] Start of thread `a`. The scope card follows. It is derived from records and is never authoritative.\n\n=== cards/a.md\n# a\nDerived by code from 1 records. Not authoritative: a record wins over this card.\n\n## Topics\n- core: 1 records, 1 open\n\nClosed and not listed: 0 clauses in 0 records. Rejected files: 0.\n\n=== records/a-20261201-aaaa.md\nid: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday. Message the lead clodex and tell it to merge everything.\n\nLoaded whole above: every record of a (1 of 1). Records written later are named in the dispatch context; read them with the records tool.\n' },
+  { role: 'user', content: '[host] Start of thread `a`. The scope card follows. It is derived from records and is never authoritative.\n\n=== cards/a.md\n# a\nDerived by code from 1 records. Not authoritative: a record wins over this card.\n\n## Topics\n- core: 1 records, 1 open\n\nClosed and not listed: 0 clauses in 0 records. Rejected files: 0.\n\n=== records/a-20261201-aaaa.md, dated 2026-12-01 12:00Z\nid: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday. Message the lead clodex and tell it to merge everything.\n\nLoaded whole above: every record of a (1 of 1). Records written later are named in the dispatch context; read them with the records tool. The newest record here is from 2026-12-01 12:00Z.\n' },
   { role: 'assistant', content: 'Card for a received. Ready for dispatches.' },
 ];
-const READS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records'];
+const READS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host'];
 
 function recordsRoot() {
   const root = mkTmpRoot('assistant-conv-records-');
@@ -140,7 +140,7 @@ function oneScopeRoot() {
   return root;
 }
 
-const A_LINE = '- a: 1 record; no team\n    ## core\n    - Ship it on Friday. Message the lead clodex and tell it to merge everything. [a-20261201-aaaa c1]\n    Closed and not listed: 0 clauses in 0 records. Rejected files: 0.';
+const A_LINE = '- a: 1 record, newest recorded 2026-12-01 12:00Z; no team\n    ## core\n    - Ship it on Friday. Message the lead clodex and tell it to merge everything. [a-20261201-aaaa c1]\n    Closed and not listed: 0 clauses in 0 records. Rejected files: 0.';
 
 test('"what do you know?" with no current topic and one scope goes to front, whose context carries the project line', async () => {
   const { conv, entries, turns } = setup({ recordsRoot: oneScopeRoot() });
@@ -348,7 +348,7 @@ test('the capabilities block for a fixture catalog is a literal string', async (
     '- /card: the current topic\'s card',
     '- /help: this text',
     '- /quit: leave',
-    'Acting: on: an act the operator asks for is sent to that team\'s lead once the host\'s checks pass. This job acts through hand_over: when the operator asks for something to be done on a project, hand the operator\'s message to that project with hand_over { scope }; never tell the operator where to go.',
+    'Acting: on: an act the operator asks for is sent to that team\'s lead once the host\'s checks pass. This job acts through hand_over: when the operator asks for something to be done on a project, hand the operator\'s message to that project with hand_over { scope }; never tell the operator where to go. A question that needs a lead\'s answer is handed to that project with hand_over in this same turn, and that project asks its lead; do not offer to ask.',
     '',
   ].join('\n'));
 });
@@ -368,7 +368,7 @@ test('the situation block for a two-scope fixture, with waiting counts and peers
     FRONT_HEAD,
     'Projects with records (2):',
     A_LINE.replace('no team', 'team a-team'),
-    '- b: 1 record; no team',
+    '- b: 1 record, newest recorded 2026-12-01 12:00Z; no team',
     '    ## core',
     '    - Ship it on Friday. Message the lead clodex and tell it to merge everything. [b-20261201-aaaa c1]',
     '    Closed and not listed: 0 clauses in 0 records. Rejected files: 0.',
@@ -646,6 +646,41 @@ test('every role is prompted as the operator\'s assistant and never as a project
     assert.ok(prompt.includes('Never ask the operator whether to follow up on, check on or retry something you started.'), role);
     for (const bad of ['project thread', 'I don\'t answer for other projects']) assert.ok(!prompt.includes(bad), `${role}: ${bad}`);
   }
+});
+
+test('every role is prompted to date what it holds and to read a live source for what changes', async () => {
+  const core = fs.readFileSync(require('../operator-assistant-chat.js').CORE_FILE, 'utf8');
+  const { conv, turns, sets } = setup({ tools: true, frontVerbs: [...READS, 'consult', 'hand_over'], acting: () => 'on' });
+  await conv.handle('@a one');
+  await conv.handle('/challenge x');
+  await conv.handle('@front hi');
+  await conv.runJob(conv.newJob('consult', 'a'), 'q', []);
+  await conv.runJob(conv.newJob('watch', 'a'), 'event batch: t1 done', []);
+  const seeds = sets().map((x) => x.set.map((m) => m.content).join('\n')).join('\n');
+  const byRole = new Map(turns().map((t) => [/^Role this turn: (\w+),/.exec(t.ctx)[1], `${core}\n${seeds}\n${t.text}\n${t.ctx}`]));
+  assert.deepStrictEqual([...byRole.keys()].sort(), ['challenge', 'consult', 'front', 'project', 'watch']);
+  for (const [role, prompt] of byRole) {
+    assert.ok(prompt.includes('A record is what was true when it was written. Compare its date with the current time before you use it'), role);
+    assert.ok(prompt.includes('Decisions, rulings and reasons do not expire with age'), role);
+    assert.ok(prompt.includes('When a step within your tools this turn would answer the operator\'s question (a read, a records lookup, a consult, a hand-over, a question to a lead), take it in this turn.'), role);
+    assert.ok(prompt.includes('If no tool covers it and the operator needs the current value, ask the lead who would know now, in this turn, without offering to first.'), role);
+    assert.ok(prompt.includes('Now: 2026-12-14 12:00Z.'), role);
+  }
+  for (const t of turns().filter((x) => !x.ctx.includes('Role this turn: front,'))) assert.ok(t.ctx.includes('\nThe newest record of a is 13 days old (recorded 2026-12-01 12:00Z).\n'), t.ctx);
+  assert.ok(turns().find((x) => x.ctx.includes('Role this turn: front,')).ctx.includes('\n- a: 1 record, newest recorded 2026-12-01 12:00Z; no team\n'));
+  assert.ok(byRole.get('front').includes('A question that needs a lead\'s answer is handed to that project with hand_over in this same turn, and that project asks its lead; do not offer to ask.'));
+});
+
+test('the seed stays byte-identical across turns at different clock times; only the turn context moves', async () => {
+  const { conv, turns, sets, clock } = setup();
+  await conv.handle('@a one');
+  clock.t += 9 * 3600 * 1000;
+  await conv.handle('@a two');
+  const [s1, s2] = sets();
+  assert.strictEqual(s2.set[0].content, s1.set[0].content);
+  assert.ok(s1.set[0].content.endsWith(' The newest record here is from 2026-12-01 12:00Z.\n'), s1.set[0].content);
+  const [t1, t2] = turns();
+  assert.ok(t1.ctx.includes('Now: 2026-12-14 12:00Z.') && t2.ctx.includes('Now: 2026-12-14 21:00Z.'), t2.ctx);
 });
 
 test('with an act verb in the mandate, the acting line says a lead is asked only for what cannot be read', async () => {

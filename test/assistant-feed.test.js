@@ -80,14 +80,14 @@ const count = (text, needle) => text.split(needle).length - 1;
 test('a 300-record head keeps its budgets: the newest open record whole, an old closed one listed by metadata only', () => {
   const root = bigScope();
   const h = context.head('big', { records, root });
-  assert.deepStrictEqual([h.bytes, h.tier, h.whole.length, h.listed.length], [47322, 'partial', 48, 217]);
+  assert.deepStrictEqual([h.bytes, h.tier, h.whole.length, h.listed.length], [47376, 'partial', 46, 214]);
   assert.ok(h.bytes <= context.HEAD_MAX_BYTES);
-  assert.ok(h.text.includes(`=== records/${bigId(299)}.md\n`), 'ENTER: the newest open record is whole');
+  assert.ok(h.text.includes(`=== records/${bigId(299)}.md, dated ${day(299)} 10:00Z\n`), 'ENTER: the newest open record is whole');
   assert.ok(h.text.includes('\nbig-20260210-n040 2026-02-10 decision [ladder] closed\n'));
   assert.ok(!h.text.includes(`=== records/${bigId(40)}.md`));
   assert.ok(h.text.includes('\nbig-20260220-n050 2026-02-20 decision [ladder] superseded by big-20260531-n150\n'));
-  assert.ok(h.text.includes('\n35 records are not listed, recorded from 2026-01-01 to 2026-02-04.\n'));
-  assert.ok(h.text.endsWith('\nLoaded whole above: 48 of the 300 records of big, those with an open clause first, then the newest. Listed in the index by metadata only: 217. Neither loaded nor listed: 35. What you hold is a selection: anything not shown whole in this thread must be looked up with the records tool before you answer about it.\n'));
+  assert.ok(h.text.includes('\n40 records are not listed, recorded from 2026-01-01 to 2026-02-09.\n'));
+  assert.ok(h.text.endsWith('\nLoaded whole above: 46 of the 300 records of big, those with an open clause first, then the newest. Listed in the index by metadata only: 214. Neither loaded nor listed: 40. What you hold is a selection: anything not shown whole in this thread must be looked up with the records tool before you answer about it. The newest record here is from 2026-10-27 10:00Z.\n'));
 });
 
 test('the index and a search line carry no clause text, not even past the 100th character', async () => {
@@ -110,11 +110,11 @@ test('the head is byte-identical across turns; the feed attaches the record of a
   await conv.handle('what about the zeppelin');
   const [t1, t2, t3] = turns();
   assert.strictEqual(t1.text, '[operator] @big hello there');
-  assert.ok(t2.text.startsWith(`[operator] what about the zeppelin${FEED}=== records/${bigId(10)}.md\nid: ${bigId(10)}\n`));
+  assert.ok(t2.text.startsWith(`[operator] what about the zeppelin${FEED}=== records/${bigId(10)}.md, dated 2026-01-11 10:00Z\nid: ${bigId(10)}\n`));
   assert.strictEqual(count(t2.text, '=== records/'), 1);
   assert.strictEqual(t3.text, '[operator] what about the zeppelin');
   const s = sets();
-  assert.strictEqual(Buffer.byteLength(s[0][0].content), 47432);
+  assert.strictEqual(Buffer.byteLength(s[0][0].content), 47486);
   assert.strictEqual(s[1][0].content, s[0][0].content);
   assert.strictEqual(s[2][0].content, s[0][0].content);
   assert.deepStrictEqual(entries.filter((e) => e.kind === 'answer').map((e) => e.delivered), [[], [bigId(10)], []]);
@@ -131,7 +131,7 @@ test('a reversal written after the head is named each turn and its successor rid
   const gone = '\nreversal-20261201-r0ld, shown above, has been superseded by reversal-20261210-r2nw.\n';
   assert.ok(!t1.ctx.includes('superseded'));
   assert.ok(t2.ctx.includes(gone));
-  assert.ok(t2.text.startsWith(`[operator] and the tournament prize payouts this week?${FEED}=== records/reversal-20261210-r2nw.md\n`));
+  assert.ok(t2.text.startsWith(`[operator] and the tournament prize payouts this week?${FEED}=== records/reversal-20261210-r2nw.md, dated 2026-12-10 10:00Z\n`));
   assert.ok(t2.text.includes('c1 statement: Winners receive their money each Monday through the wallet app.\n'));
   assert.strictEqual(count(t2.text, '=== records/'), 8);
   assert.ok(t3.ctx.includes(gone));
@@ -165,8 +165,8 @@ test('records looks up several words in any order, ids whole, a topic, a date, a
   const many = (await ports.records({ scope: 'big', text: 'rung' })).split('\n');
   assert.deepStrictEqual([many.length, many[21]], [22, '[280 more not shown: narrow the call with text, topic or since]']);
   const shown = await ports.records({ scope: 'big', ids: [bigId(40), bigId(299), 'big-20990101-zzzz'] });
-  assert.ok(shown.startsWith(`record ${bigId(40)} (big/records/${bigId(40)}.md)\n`));
-  assert.ok(shown.includes(`\nrecord ${bigId(299)} (big/records/${bigId(299)}.md)\n`));
+  assert.ok(shown.startsWith(`record ${bigId(40)} (big/records/${bigId(40)}.md), dated 2026-02-10 10:00Z\n`));
+  assert.ok(shown.includes(`\nrecord ${bigId(299)} (big/records/${bigId(299)}.md), dated ${day(299)} 10:00Z\n`));
   assert.ok(shown.endsWith('\nnot found in big: big-20990101-zzzz'));
   assert.ok((await ports.records({ scope: 'big', ids: [bigId(50)] })).startsWith('big-20260220-n050 is superseded by big-20260531-n150; read big-20260531-n150 for the current position.\nrecord big-20260220-n050 '));
   const slugs = Array.from({ length: 4 }, (_, k) => `wide-${String(k).repeat(43)}`).join(' ');

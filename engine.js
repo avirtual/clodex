@@ -216,7 +216,7 @@ function opAssistantUnavailable(detail) {
 
 function createOpAssistant({
   registryDir, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, persistence = null,
-  env = process.env, which = null, fs: fsImpl = fs, createService = createOpAssistantService, proxyBase = null,
+  env = process.env, which = null, fs: fsImpl = fs, createService = createOpAssistantService, proxyBase = null, hostInfo = null,
 }) {
   const home = path.join(registryDir, 'assistant');
   const recordsRoot = path.join(registryDir, 'memory');
@@ -229,7 +229,7 @@ function createOpAssistant({
         return s ? { ...r, activityTs: s.activityTs } : r;
       }),
       transcriptPath: (name) => fsImpl.realpathSync(pathFor(registryDir, name, 'transcript')),
-      tailMessages, execFile, fs: fsImpl, path, notifications, recordsLib: clodexRecords, recordsRoot,
+      tailMessages, execFile, fs: fsImpl, path, notifications, recordsLib: clodexRecords, recordsRoot, hostInfo,
     });
     const svc = createService({
       home, accountDir: path.join(registryDir, 'accounts', 'api'), bin: opAssistantClodent(home, env, which, fsImpl),
@@ -269,6 +269,7 @@ function createOpAssistant({
 }
 
 function createEngine({ userDataPath, seams = {}, log }) {
+  const engineStartedAt = Date.now();
   const openPath = seams.openPath || (() => {});
   const openExternalSeam = seams.openExternal || ((url) => { log.info('seam', `openExternal (no host browser): ${String(url).split(/[?#]/)[0]}`); });
   const openRemoteWindow = seams.openRemoteWindow || ((_key, url) => openExternalSeam(url));
@@ -2442,7 +2443,7 @@ const toolCache = createToolCache({ whichBin });
   const accounts = createAccounts({ fs, path, os, clodexHome: REGISTRY_DIR });
 
   const opAssistant = enableOpAssistant
-    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }) })
+    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }), hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }) })
     : null;
 
   try { materializeExecScripts({ root: REGISTRY_DIR, srcDir: __dirname, log }); } catch {}

@@ -6,7 +6,8 @@ const path = require('node:path');
 const { createLocalPorts } = require('../operator-assistant-ports');
 const { createTools } = require('../operator-assistant-tools');
 
-const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records'];
+const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host'];
+const READ_AT = 'read at 1970-01-01 00:01Z\n';
 
 function rig(over = {}) {
   const gitCalls = [];
@@ -69,9 +70,9 @@ function rig(over = {}) {
   return { ports, gitCalls, storeCalls };
 }
 
-test('createLocalPorts returns the nine methods', () => {
+test('createLocalPorts returns the ten methods', () => {
   const { ports } = rig();
-  assert.deepStrictEqual(Object.keys(ports).sort(), ['board', 'inbox', 'records', 'seatFiles', 'seatOutput', 'seatTeam', 'seats', 'team', 'ticket']);
+  assert.deepStrictEqual(Object.keys(ports).sort(), ['board', 'host', 'inbox', 'records', 'seatFiles', 'seatOutput', 'seatTeam', 'seats', 'team', 'ticket']);
 });
 
 test('each method returns a literal for the fixture', async () => {
@@ -104,7 +105,7 @@ test('each method returns a literal for the fixture', async () => {
     { id: 'n2', from: 'lead-a', time: '2026-01-02T00:00:00.000Z', text: 'y'.repeat(400) },
   ]);
   assert.strictEqual(await ports.records({ scope: 'a', text: 'inbox' }), 'records a: 1 match, best first; metadata only, read one whole with ids\na-20260102-bbbb 2026-01-02 decision [core] closed');
-  assert.strictEqual(await ports.records({ scope: 'a', id: 'a-20260101-aaaa' }), 'show a-20260101-aaaa of 2 (2)');
+  assert.strictEqual(await ports.records({ scope: 'a', id: 'a-20260101-aaaa' }), 'show a-20260101-aaaa of 2 (2), dated 2026-01-01 10:00Z');
   assert.strictEqual(ports.seatTeam('h1'), 'a');
 });
 
@@ -153,12 +154,12 @@ test('the ports run through the real createTools handle with a team-a mandate', 
   const { ports } = rig();
   const proc = { generation: 1 };
   const job = { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: READ_VERBS }, calls: [] };
-  const tools = createTools({ ports: { local: ports }, jobOf: (p) => (p === proc ? job : null) });
+  const tools = createTools({ ports: { local: ports }, jobOf: (p) => (p === proc ? job : null), now: () => 100000 });
   const call = (tool, args) => tools.handle(proc, { tool, args });
-  assert.deepStrictEqual(await call('board', {}), { ok: true, status: 'ok', reply: 'board a: 1 open, 0 in verify, 1 closed\nt1 open @h1 Fix the board\nt0 done Old work' });
-  assert.deepStrictEqual(await call('seats', {}), { ok: true, status: 'ok', reply: 'seats of a: 2\nlead-a lead working last 1s - -\nh1 hand idle last 3m permission t1' });
-  assert.deepStrictEqual(await call('seat_output', { seat: 'h1' }), { ok: true, status: 'ok', reply: 'output of h1: 2 rows\n#10 working on it\n#30 done: t1' });
-  assert.deepStrictEqual(await call('inbox', { limit: 1 }), { ok: true, status: 'ok', reply: `inbox: 1 note\nn2 lead-a 2026-01-02T00:00:00.000Z: ${'y'.repeat(400)}` });
+  assert.deepStrictEqual(await call('board', {}), { ok: true, status: 'ok', reply: READ_AT + 'board a: 1 open, 0 in verify, 1 closed\nt1 open @h1 Fix the board\nt0 done Old work' });
+  assert.deepStrictEqual(await call('seats', {}), { ok: true, status: 'ok', reply: READ_AT + 'seats of a: 2\nlead-a lead working last 1s - -\nh1 hand idle last 3m permission t1' });
+  assert.deepStrictEqual(await call('seat_output', { seat: 'h1' }), { ok: true, status: 'ok', reply: READ_AT + 'output of h1: 2 rows\n#10 working on it\n#30 done: t1' });
+  assert.deepStrictEqual(await call('inbox', { limit: 1 }), { ok: true, status: 'ok', reply: READ_AT + `inbox: 1 note\nn2 lead-a 2026-01-02T00:00:00.000Z: ${'y'.repeat(400)}` });
   assert.deepStrictEqual(await call('seat_output', { seat: 'x1' }), { ok: false, status: 'not your team', error: 'seat_output refused (not your team): the call reaches outside the team this job is bound to. The data was NOT read.' });
   assert.deepStrictEqual(await call('ticket', { id: 't9' }), { ok: false, status: 'not found', error: 'ticket refused (not found): the source has nothing under the name or id asked for. The data was NOT read.' });
   for (const [tool, args] of [['ticket', { id: 't1' }], ['team', {}], ['seat_files', { seat: 'h1', kind: 'files' }], ['records', { scope: 'a' }]]) {
@@ -170,7 +171,7 @@ test('an existing team with no tickets or seats reads as empty, not as not found
   const { ports } = rig({ sessions: [] });
   const proc = { generation: 1 };
   const job = { state: 'running', generation: 1, mandate: { node: '', team: 'b', verbs: READ_VERBS }, calls: [] };
-  const tools = createTools({ ports: { local: ports }, jobOf: (p) => (p === proc ? job : null) });
-  assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), { ok: true, status: 'ok', reply: 'board b: 0 open, 0 in verify, 0 closed' });
-  assert.deepStrictEqual(await tools.handle(proc, { tool: 'seats', args: {} }), { ok: true, status: 'ok', reply: 'seats of b: 0' });
+  const tools = createTools({ ports: { local: ports }, jobOf: (p) => (p === proc ? job : null), now: () => 100000 });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), { ok: true, status: 'ok', reply: READ_AT + 'board b: 0 open, 0 in verify, 0 closed' });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'seats', args: {} }), { ok: true, status: 'ok', reply: READ_AT + 'seats of b: 0' });
 });
