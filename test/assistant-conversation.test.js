@@ -348,7 +348,7 @@ test('the capabilities block for a fixture catalog is a literal string', async (
     '- /card: the current topic\'s card',
     '- /help: this text',
     '- /quit: leave',
-    'Acting: on: an act the operator asks for is sent to that team\'s lead once the host\'s checks pass. This job acts through hand_over: when the operator asks for something to be done on a project, hand the operator\'s message to that project with hand_over { scope }; never tell the operator where to go.',
+    'Acting: on: an act the operator asks for is sent to that team\'s lead once the host\'s checks pass. This job acts through hand_over: when the operator asks for something to be done on a project, hand the operator\'s message to that project with hand_over { scope }; never tell the operator where to go. A question that needs a lead\'s answer is handed to that project with hand_over in this same turn, and that project asks its lead; do not offer to ask.',
     '',
   ].join('\n'));
 });
@@ -662,10 +662,13 @@ test('every role is prompted to date what it holds and to read a live source for
   for (const [role, prompt] of byRole) {
     assert.ok(prompt.includes('A record is what was true when it was written. Compare its date with the current time before you use it'), role);
     assert.ok(prompt.includes('Decisions, rulings and reasons do not expire with age'), role);
+    assert.ok(prompt.includes('When a step within your tools this turn would answer the operator\'s question (a read, a records lookup, a consult, a hand-over, a question to a lead), take it in this turn.'), role);
+    assert.ok(prompt.includes('If no tool covers it and the operator needs the current value, ask the lead who would know now, in this turn, without offering to first.'), role);
     assert.ok(prompt.includes('Now: 2026-12-14 12:00Z.'), role);
   }
   for (const t of turns().filter((x) => !x.ctx.includes('Role this turn: front,'))) assert.ok(t.ctx.includes('\nThe newest record of a is 13 days old (recorded 2026-12-01 12:00Z).\n'), t.ctx);
   assert.ok(turns().find((x) => x.ctx.includes('Role this turn: front,')).ctx.includes('\n- a: 1 record, newest recorded 2026-12-01 12:00Z; no team\n'));
+  assert.ok(byRole.get('front').includes('A question that needs a lead\'s answer is handed to that project with hand_over in this same turn, and that project asks its lead; do not offer to ask.'));
 });
 
 test('the seed stays byte-identical across turns at different clock times; only the turn context moves', async () => {

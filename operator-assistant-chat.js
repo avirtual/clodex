@@ -74,7 +74,7 @@ function capabilities({ verbs, catalog, acting }) {
   const actLine = !acting
     ? 'Acting: not available in this mode; for a request to act, say what would need doing and to whom, and nothing is sent.'
     : `Acting: ${acting}: ${ACTING[acting] || ''}${acts.length ? ' Before sending a question to a lead, answer it from what you can read: records, board, ticket, seat output. A lead is asked only for what cannot be read.' : rows.some((r) => r.name === 'hand_over')
-      ? ' This job acts through hand_over: when the operator asks for something to be done on a project, hand the operator\'s message to that project with hand_over { scope }; never tell the operator where to go.'
+      ? ' This job acts through hand_over: when the operator asks for something to be done on a project, hand the operator\'s message to that project with hand_over { scope }; never tell the operator where to go. A question that needs a lead\'s answer is handed to that project with hand_over in this same turn, and that project asks its lead; do not offer to ask.'
       : ' This job has no act tool: say what would need doing and on which project, and nothing is sent.'}`;
   return [CAPS_HEAD, ...tools, 'Commands the operator can type:', ...COMMANDS.map(([c, d]) => `- ${c}: ${d}`), actLine, ''].join('\n');
 }
