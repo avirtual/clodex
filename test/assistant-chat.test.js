@@ -226,7 +226,7 @@ test('a new record is named by metadata in every turn_context, stays out of the 
   assert.deepStrictEqual(users.map((m) => m.message.content), ['[operator] @owed one', '[operator] two', '[operator] three', '[operator] four']);
   assert.strictEqual(users[1].turn_context, `${OWED}${HEADER}\nThe newest record of owed is 10 days old (recorded 2026-12-04 10:00Z).\n`);
   assert.strictEqual(users[2].turn_context, `${OWED}${HEADER}\nThe newest record of owed is 9 days old (recorded 2026-12-05 10:00Z).\n\n${FRESH_HEAD}${EEEE_LINE}\n`);
-  assert.strictEqual(users[3].turn_context, `${OWED}${HEADER}\n${FRESH_HEAD}${EEEE_LINE}\n`);
+  assert.strictEqual(users[3].turn_context, `${OWED}${HEADER}\nThe newest record of owed is 9 days old (recorded 2026-12-05 10:00Z).\n\n${FRESH_HEAD}${EEEE_LINE}\n`);
   const raw = fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8');
   assert.ok(raw.includes('[operator] four'));
   assert.ok(!raw.includes('The ladder has five bands.'));

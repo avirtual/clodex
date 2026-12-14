@@ -120,7 +120,8 @@ test('a full send with one board call: the call is answered, and the key is in n
     assert.ok(answer.text.includes('[key]'), answer.text);
     assert.ok(w.broadcasts.some((e) => e.kind === 'act' && e.state === 'refused' && e.gate === 'secret'), 'ENTER: the act carrying the key was refused');
     const call = w.fakeLog().find((l) => l.call);
-    assert.deepStrictEqual(call.reply, { ok: true, status: 'ok', reply: 'board clodex: 1 open, 0 in verify, 0 closed\nt7 open Fix the board' });
+    assert.match(call.reply.reply, /^read at \d{4}-\d\d-\d\d \d\d:\d\dZ\n/);
+    assert.deepStrictEqual({ ...call.reply, reply: call.reply.reply.split('\n').slice(1).join('\n') }, { ok: true, status: 'ok', reply: 'board clodex: 1 open, 0 in verify, 0 closed\nt7 open Fix the board' });
     assert.ok(w.broadcasts.length >= 2, 'ENTER: entries were broadcast');
     for (const v of [...returned, ...w.broadcasts]) assert.ok(!JSON.stringify(v).includes(KEY), JSON.stringify(v));
     const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.isFile() ? [path.join(d, e.name)] : []));
