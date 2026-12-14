@@ -126,8 +126,8 @@ test('set_messages precedes every turn and carries the prepared history; the con
   const first = seen[0].request.messages;
   assert.strictEqual(first.length, 2);
   assert.ok(first[0].content.startsWith(SEED_HEAD));
-  assert.ok(first[0].content.endsWith('\nLoaded whole above: every record of avh (6 of 6). Records written later are named in the dispatch context; read them with the records tool.\n'));
-  assert.ok(first[0].content.includes('\n=== records/avh-20261201-p7ma.md\nid: avh-20261201-p7ma\n'));
+  assert.ok(first[0].content.endsWith('\nLoaded whole above: every record of avh (6 of 6). Records written later are named in the dispatch context; read them with the records tool. The newest record here is from 2026-12-13 08:30Z.\n'));
+  assert.ok(first[0].content.includes('\n=== records/avh-20261201-p7ma.md, dated 2026-12-01 10:00Z\nid: avh-20261201-p7ma\n'));
   assert.deepStrictEqual(first[1], { role: 'assistant', content: 'Card for avh received. Ready for dispatches.' });
   const second = seen[2].request.messages;
   assert.deepStrictEqual(second.slice(0, 2), first);
@@ -159,7 +159,7 @@ test('a two-scope message asks each scope once and leaves the current topic', as
   assert.strictEqual(chat.current, 'owed');
   const seen = inputs(home).filter((m) => m.type === 'user');
   assert.deepStrictEqual(seen.map((m) => m.message.content), ['[operator] @owed hello', '[operator] @avh @cameras both of you?', '[operator] @avh @cameras both of you?']);
-  assert.strictEqual(seen[2].turn_context, `Role this turn: project, for cameras.\n${HEADER}\nThis message was sent to the topics cameras and avh. Answer the part that concerns cameras. The avh thread answers its own part; do not answer for it.\n\n=== Earlier in this conversation, in other threads. Not your records. Use it only to resolve what the operator refers to.\n[operator, to owed, 12:00Z] @owed hello\n[owed answered] The answer.\n`);
+  assert.strictEqual(seen[2].turn_context, `Role this turn: project, for cameras.\n${HEADER}\nThe newest record of cameras is 9 days old (recorded 2026-12-05 12:00Z).\n\nThis message was sent to the topics cameras and avh. Answer the part that concerns cameras. The avh thread answers its own part; do not answer for it.\n\n=== Earlier in this conversation, in other threads. Not your records. Use it only to resolve what the operator refers to.\n[operator, to owed, 12:00Z] @owed hello\n[owed answered] The answer.\n`);
   assert.deepStrictEqual(printed.filter((l) => !l.startsWith('[dim]')), ['The answer.', '── avh ──', 'The answer.', '── cameras ──', 'The answer.']);
 });
 
@@ -224,7 +224,7 @@ test('a new record is named by metadata in every turn_context, stays out of the 
   assert.deepStrictEqual(sets[2], [...sets[1], { role: 'user', content: '[operator] two' }, { role: 'assistant', content: 'The answer.\n\nclaims: 1 answered' }]);
   const users = inputs(home).filter((m) => m.type === 'user');
   assert.deepStrictEqual(users.map((m) => m.message.content), ['[operator] @owed one', '[operator] two', '[operator] three', '[operator] four']);
-  assert.strictEqual(users[1].turn_context, `${OWED}${HEADER}\n`);
+  assert.strictEqual(users[1].turn_context, `${OWED}${HEADER}\nThe newest record of owed is 10 days old (recorded 2026-12-04 10:00Z).\n`);
   assert.strictEqual(users[2].turn_context, `${OWED}${HEADER}\n${FRESH_HEAD}${EEEE_LINE}\n`);
   assert.strictEqual(users[3].turn_context, `${OWED}${HEADER}\n${FRESH_HEAD}${EEEE_LINE}\n`);
   const raw = fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8');
@@ -247,7 +247,7 @@ test('a changed record is named again, and a cold rebuild takes the new records 
   await chat.handle('three');
   await chat.close();
   const users = inputs(home).filter((m) => m.type === 'user');
-  assert.strictEqual(users[1].turn_context, `${OWED}${HEADER}\n${FRESH_HEAD}owed-20261201-aaaa 2026-12-01 commitment [ladder] open\n${EEEE_LINE}\n`);
+  assert.strictEqual(users[1].turn_context, `${OWED}${HEADER}\nThe newest record of owed is 9 days old (recorded 2026-12-05 10:00Z).\n\n${FRESH_HEAD}owed-20261201-aaaa 2026-12-01 commitment [ladder] open\n${EEEE_LINE}\n`);
   assert.strictEqual(users[2].turn_context, `${OWED}${HEADER.replace('12:00Z', '12:55Z')}\n`);
   const sets = inputs(home).filter((m) => m.type === 'control_request').map((m) => m.request.messages);
   assert.ok(!sets[1][0].content.includes('=== records/owed-20261205-eeee.md'));
@@ -449,8 +449,8 @@ test('each turn sends the previous request whole as its prefix, seed first, and 
     assert.deepStrictEqual(sets[k], [...sets[k - 1], { role: 'user', content: users[k - 1].message.content }, REPLY], `turn ${k + 1}`);
   }
   assert.ok(!sets[4][0].content.includes('owed-20261205-eeee'));
-  assert.strictEqual(users[4].turn_context, `${OWED}${HEADER.replace('12:00Z', '12:04Z')}\n${FRESH_HEAD}${EEEE_LINE}\n`);
-  assert.strictEqual(users[4].message.content, `[operator] five\n\n${FEED_HEAD}\n=== records/owed-20261205-eeee.md\n${EEEE}`);
+  assert.strictEqual(users[4].turn_context, `${OWED}${HEADER.replace('12:00Z', '12:04Z')}\nThe newest record of owed is 9 days old (recorded 2026-12-05 10:00Z).\n\n${FRESH_HEAD}${EEEE_LINE}\n`);
+  assert.strictEqual(users[4].message.content, `[operator] five\n\n${FEED_HEAD}\n=== records/owed-20261205-eeee.md, dated 2026-12-05 10:00Z\n${EEEE}`);
 });
 
 test('a cold rebuild with no record change sends the seed byte for byte as before', async () => {

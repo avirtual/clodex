@@ -15,7 +15,8 @@ const TWO_ROWS = [
   { name: 'ticket', description: 'One ticket.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
 ];
 
-const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records'];
+const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host'];
+const READ_AT = 'read at 1970-01-01 00:00Z\n';
 
 function send(sockPath, obj) {
   return new Promise((resolve, reject) => {
@@ -93,8 +94,8 @@ test('a socket path over 103 bytes throws SocketPathError and writes nothing', a
   assert.strictEqual(fs.existsSync(dir), false);
 });
 
-test('the shipped catalog is exactly the eight read verbs, the two act verbs, consult and hand_over', () => {
-  assert.deepStrictEqual(CATALOG.map((r) => r.name), ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'request_status', 'message_lead', 'consult', 'hand_over']);
+test('the shipped catalog is exactly the nine read verbs, the two act verbs, consult and hand_over', () => {
+  assert.deepStrictEqual(CATALOG.map((r) => r.name), ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'consult', 'hand_over']);
   for (const r of CATALOG) assert.deepStrictEqual(Object.keys(r), ['name', 'description', 'inputSchema']);
 });
 
@@ -104,11 +105,11 @@ test('board for a fixture store returns one open and one closed ticket as litera
     { id: 't2', state: 'done', acceptedAt: 5, spec: '\n  Old work\n', report: 'done' },
   ] } });
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), {
-    ok: true, status: 'ok', reply: 'board a: 1 open, 0 in verify, 1 closed\nt1 open @hand-1 Fix the board\nt2 done Old work',
+    ok: true, status: 'ok', reply: `${READ_AT}board a: 1 open, 0 in verify, 1 closed\nt1 open @hand-1 Fix the board\nt2 done Old work`,
   });
   assert.deepStrictEqual(calls, [['board', { team: 'a' }]]);
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: { state: 'open' } }), {
-    ok: true, status: 'ok', reply: 'board a: 1 open, 0 in verify, 0 closed (open)\nt1 open @hand-1 Fix the board',
+    ok: true, status: 'ok', reply: `${READ_AT}board a: 1 open, 0 in verify, 0 closed (open)\nt1 open @hand-1 Fix the board`,
   });
 });
 
@@ -116,7 +117,7 @@ test('ticket returns fields, events, spec and the stored report', async () => {
   const { tools, proc } = rig({ impl: { ticket: () => ({ id: 't2', state: 'done', events: [{ at: 1, kind: 'done', by: 'h' }], spec: 'Do it', report: 'Did it' }) } });
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'ticket', args: { id: 't2' } }), {
     ok: true, status: 'ok',
-    reply: 'ticket t2 on team a\nfields: {"id":"t2","state":"done"}\nevents:\n  {"at":1,"kind":"done","by":"h"}\nspec:\nDo it\nreport:\nDid it',
+    reply: READ_AT + 'ticket t2 on team a\nfields: {"id":"t2","state":"done"}\nevents:\n  {"at":1,"kind":"done","by":"h"}\nspec:\nDo it\nreport:\nDid it',
   });
 });
 
@@ -142,7 +143,7 @@ test('an all-teams mandate may name any team', async () => {
   const job = { state: 'running', generation: 1, mandate: { node: '', team: '*', verbs: READ_VERBS }, calls: [] };
   const { tools, proc, calls } = rig({ job });
   assert.strictEqual((await tools.handle(proc, { tool: 'board', args: { team: 'b' } })).status, 'ok');
-  assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), { ok: true, status: 'ok', reply: 'board: no team is visible to this job' });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), { ok: true, status: 'ok', reply: `${READ_AT}board: no team is visible to this job` });
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'ticket', args: { id: 't1' } }), { ok: false, status: 'invalid', error: 'ticket refused (invalid): the arguments are not valid for this tool (missing key: team). The data was NOT read.' });
   assert.deepStrictEqual(calls, [['board', { team: 'b' }]]);
 });
@@ -156,7 +157,7 @@ test('a board of 2 open and 400 closed lists both open rows first, the newest cl
   rows.push({ id: 't402', state: 'open', assignee: 'h2', spec: 'Second open' }, { id: 't403', state: 'done', loopStep: 'review', spec: 'Under review' });
   const { tools, proc } = rig({ impl: { board: () => rows } });
   const got = await tools.handle(proc, { tool: 'board', args: {} });
-  const lines = got.reply.split('\n');
+  const lines = got.reply.split('\n').slice(1);
   assert.deepStrictEqual(lines.slice(0, 6), [
     'board a: 2 open, 1 in verify, 400 closed',
     't401 open First open',
@@ -185,7 +186,7 @@ test('an old in-verify ticket in a full store is marked on its row after the ope
   const proc = { generation: 1 };
   const job = { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: READ_VERBS }, calls: [] };
   const tools = createTools({ ports: { local }, jobOf: (p) => (p === proc ? job : null) });
-  const lines = (await tools.handle(proc, { tool: 'board', args: {} })).reply.split('\n');
+  const lines = (await tools.handle(proc, { tool: 'board', args: {} })).reply.split('\n').slice(1);
   assert.deepStrictEqual(lines.slice(0, 3), ['board a: 1 open, 1 in verify, 447 closed', 't500 open Open work', 't3 done, in verify Old but in verify']);
   assert.ok(lines[lines.length - 1].endsWith('older closed tickets left out: ask ticket with an id for one]'), 'ENTER: the size cut ran');
   assert.strictEqual(lines.filter((l) => l.includes(', in verify')).length, 1);
@@ -203,9 +204,9 @@ test('rows shaped like the real store: only the done ticket the loop still holds
   ];
   const { tools, proc } = rig({ impl: { board: () => rows } });
   const got = await tools.handle(proc, { tool: 'board', args: {} });
-  assert.deepStrictEqual(got.reply.split('\n').slice(0, 3), ['board a: 1 open, 1 in verify, 5 closed', 't2704 open @hand-4 Wire it', 't2708 done, in verify Being verified']);
+  assert.deepStrictEqual(got.reply.split('\n').slice(1, 4), ['board a: 1 open, 1 in verify, 5 closed', 't2704 open @hand-4 Wire it', 't2708 done, in verify Being verified']);
   const merging = rig({ impl: { board: () => [{ id: 't1', state: 'done', acceptedAt: 1, mergeWaiting: 'merging', spec: 'm' }, { id: 't2', state: 'done', acceptedAt: 1, spec: 'a' }, { id: 't3', state: 'parked', spec: 'p' }] } });
-  assert.strictEqual((await merging.tools.handle(merging.proc, { tool: 'board', args: {} })).reply.split('\n')[0], 'board a: 0 open, 1 in verify, 2 closed');
+  assert.strictEqual((await merging.tools.handle(merging.proc, { tool: 'board', args: {} })).reply.split('\n')[1], 'board a: 0 open, 1 in verify, 2 closed');
 });
 
 test('board with no team under an all-teams mandate returns one count line per visible team', async () => {
@@ -216,7 +217,7 @@ test('board with no team under an all-teams mandate returns one count line per v
   };
   const { tools, proc, calls } = rig({ job, teams: () => ['b', 'a', 'a'], impl: { board: ({ team }) => boards[team] } });
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), {
-    ok: true, status: 'ok', reply: 'board a: 2 open, 0 in verify, 4 closed\nboard b: 0 open, 0 in verify, 1 closed',
+    ok: true, status: 'ok', reply: `${READ_AT}board a: 2 open, 0 in verify, 4 closed\nboard b: 0 open, 0 in verify, 1 closed`,
   });
   assert.deepStrictEqual(calls, [['board', { team: 'a' }], ['board', { team: 'b' }]]);
 });
@@ -295,7 +296,7 @@ test('a source with no binding here is unavailable and a lookup that found nothi
     ['inbox lookup null', looked, { tool: 'inbox', args: {} }, 'not found', 'inbox refused (not found): the source has nothing under the name or id asked for. The data was NOT read.'],
   ];
   for (const [label, tools, req, status, error] of cases) assert.deepStrictEqual(await tools.handle(proc, req), { ok: false, status, error }, label);
-  assert.deepStrictEqual(await bound.handle(proc, { tool: 'inbox', args: {} }), { ok: true, status: 'ok', reply: 'inbox: 0 notes' });
+  assert.deepStrictEqual(await bound.handle(proc, { tool: 'inbox', args: {} }), { ok: true, status: 'ok', reply: `${READ_AT}inbox: 0 notes` });
 });
 
 test('act refusals outside the read table reach the channel as a fixed sentence saying nothing was sent', async () => {
@@ -359,7 +360,7 @@ test('a records reply passes the 12 KB cap whole: the records port caps its own 
 test('a slow binding extends the socket timeout', async () => {
   const { tools, proc } = rig({ impl: { seatTeam: () => 'a', seatFiles: () => 'a.js' } });
   const ext = [];
-  assert.deepStrictEqual(await tools.handle(proc, { tool: 'seat_files', args: { seat: 's', kind: 'files' } }, { extend: (ms) => ext.push(ms) }), { ok: true, status: 'ok', reply: 'a.js' });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'seat_files', args: { seat: 's', kind: 'files' } }, { extend: (ms) => ext.push(ms) }), { ok: true, status: 'ok', reply: `${READ_AT}a.js` });
   await tools.handle(proc, { tool: 'board', args: {} }, { extend: (ms) => ext.push(ms) });
   assert.deepStrictEqual(ext, [60000]);
 });
@@ -381,7 +382,7 @@ test('the calls recorded on the job equal a literal array', async () => {
   await tools.handle(proc, { tool: 'board', args: { team: 'b' } });
   await tools.handle(proc, { tool: 'board', args: {} });
   assert.deepStrictEqual(job.calls, [
-    { tool: 'inbox', args: { limit: 5 }, at: 110, ms: 10, bytes: 20, ok: true },
+    { tool: 'inbox', args: { limit: 5 }, at: 110, ms: 10, bytes: 46, ok: true },
     { tool: 'board', args: { team: 'b' }, at: 130, ms: 10, bytes: 0, ok: false },
     { tool: 'board', args: {}, at: 150, ms: 10, bytes: 0, ok: false },
   ]);
@@ -401,4 +402,33 @@ test('a port returning null is not found for every read verb', async () => {
     ['records', { scope: 'a' }, 'records refused (not found): the source has nothing under the name or id asked for. The data was NOT read.'],
   ];
   for (const [tool, args, error] of cases) assert.deepStrictEqual(await tools.handle(proc, { tool, args }), { ok: false, status: 'not found', error }, tool);
+});
+
+test('every live read begins with the host-written read-at line; a records reply does not', async () => {
+  const clock = () => Date.UTC(2026, 11, 14, 12, 7, 30);
+  const { tools, proc } = rig({ clock, impl: { seatTeam: () => 'a', ticket: () => ({ id: 't1' }), team: () => ({ name: 'a' }), seatFiles: () => 'a.js', records: () => 'records a: 0 records', host: () => ({}) } });
+  const cases = [['board', {}], ['ticket', { id: 't1' }], ['team', {}], ['seats', {}], ['seat_output', { seat: 's' }], ['seat_files', { seat: 's', kind: 'files' }], ['inbox', {}]];
+  for (const [tool, args] of cases) {
+    const r = await tools.handle(proc, { tool, args });
+    assert.ok(r.reply.startsWith('read at 2026-12-14 12:07Z\n'), `${tool}: ${r.reply}`);
+  }
+  assert.strictEqual((await tools.handle(proc, { tool: 'records', args: { scope: 'a' } })).reply, 'records a: 0 records');
+});
+
+test('host reports the running app as a literal, is unavailable without its dep and refuses an argument', async () => {
+  const { createLocalPorts } = require('../operator-assistant-ports');
+  const proc = { generation: 1 };
+  const job = { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: READ_VERBS }, calls: [] };
+  const hostInfo = () => ({ name: 'Clodex', version: '5.245.1', startedAt: Date.UTC(2026, 11, 14, 9, 0, 12), node: 'murmur', packaged: true, env: { HOME: '/Users/x' }, path: '/Applications/Clodex.app' });
+  const now = () => Date.UTC(2026, 11, 14, 12, 7, 30);
+  const tools = createTools({ ports: { local: createLocalPorts({ hostInfo }) }, jobOf: (p) => (p === proc ? job : null), now });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'host', args: {} }), {
+    ok: true, status: 'ok', reply: 'read at 2026-12-14 12:07Z\napp: Clodex\nrunning version: 5.245.1\nstarted: 2026-12-14 09:00Z\nnode: murmur\npackaged: yes',
+  });
+  const checkout = () => ({ name: 'Clodex', version: '5.245.1', startedAt: Date.UTC(2026, 11, 14, 12, 0), node: 'murmur', packaged: false, note: 'this checkout, not a running app' });
+  const script = createTools({ ports: { local: createLocalPorts({ hostInfo: checkout }) }, jobOf: (p) => (p === proc ? job : null), now });
+  assert.strictEqual((await script.handle(proc, { tool: 'host', args: {} })).reply, 'read at 2026-12-14 12:07Z\napp: Clodex\nrunning version: 5.245.1 (this checkout, not a running app)\nstarted: 2026-12-14 12:00Z\nnode: murmur\npackaged: no');
+  const bare = createTools({ ports: { local: createLocalPorts({}) }, jobOf: (p) => (p === proc ? job : null), now });
+  assert.deepStrictEqual(await bare.handle(proc, { tool: 'host', args: {} }), { ok: false, status: 'unavailable', error: 'host refused (unavailable): this source cannot be read from here. The data was NOT read.' });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'host', args: { latest: true } }), { ok: false, status: 'invalid', error: 'host refused (invalid): the arguments are not valid for this tool (an argument this tool does not take). The data was NOT read.' });
 });

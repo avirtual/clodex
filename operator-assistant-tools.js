@@ -350,7 +350,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       return refuseCall('error', `${tool} failed: ${(e && e.message) || e}`);
     }
     if (text === null) return refuseCall('not found', `${tool}: nothing found for ${JSON.stringify(args)}`);
-    if (LIVE_READS.has(tool)) text = `read at ${minuteText(now())}\n${text}`;
+    if (LIVE_READS.has(tool)) text = `read at ${minuteText(started)}\n${text}`;
     const reply = tool === 'records' ? String(text) : cutBytes(String(text), TEXT_CAP, NARROW_LINE);
     record(true, Buffer.byteLength(reply));
     return { ok: true, status: 'ok', reply };

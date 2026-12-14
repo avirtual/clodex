@@ -21,6 +21,12 @@ A project's conversation does not hold every record. It starts from the scope's 
 
 One turn runs at a time. **Stop** ends the running turn.
 
+## How current its answers are
+
+A record is what was true when it was written. Every record the Assistant holds whole is dated on its first line (when the thing happened, else when it was recorded), the start of a conversation says how new its newest record is, and each message tells it the current time in UTC and how old the project's newest record is. Every live read (a board, a ticket, a team, seats, a seat's output or files, the inbox, the running app) begins with the time it was read.
+
+For anything that changes, such as a version, a ticket's state or who is working on what, it reads a live source before answering. The `host` read gives the name and version of the Clodex that is running, when it started, its node name and whether it is the packaged app; it does not know the latest published release, which needs the network, so for that it asks the lead. When it answers from a record about something that may have changed, it gives the record's date. Decisions and rulings are not hedged with dates: they change only when a later record supersedes them.
+
 ## Acting
 
 The switch in the header sets acting:

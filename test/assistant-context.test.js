@@ -85,8 +85,8 @@ test('tier all attaches every record whole in id order', () => {
   const c = context.build('avh', { ...opts, maxBytes: 100000 });
   assert.strictEqual(c.tier, 'all');
   assert.deepStrictEqual(c.attached, ['avh-20261201-p7ma', 'avh-20261209-h4tn', 'avh-20261210-q9zx', 'avh-20261212-k3fq', 'avh-20261213-a1b2', 'avh-20261213-c3d4']);
-  assert.ok(c.text.startsWith(`${HEADER}\n${ALL_SENTENCE}\n\n=== records/avh-20261201-p7ma.md\nid: avh-20261201-p7ma\n`));
-  assert.ok(c.text.endsWith('=== records/avh-20261213-c3d4.md\nid: avh-20261213-c3d4\nscope: avh\nnode: murmur\nwriter: avh-lead\nrecorded_at: 2026-12-13T08:30:00Z\nkind: decision\ntopics: ride-xp\ntaken_by: self\nsupersedes: avh-20261210-q9zx c1 drops\n\nc1 statement: The ladder is no longer needed.\n'));
+  assert.ok(c.text.startsWith(`${HEADER}\n${ALL_SENTENCE}\n\n=== records/avh-20261201-p7ma.md, dated 2026-12-01 10:00Z\nid: avh-20261201-p7ma\n`));
+  assert.ok(c.text.endsWith('=== records/avh-20261213-c3d4.md, dated 2026-12-13 08:30Z\nid: avh-20261213-c3d4\nscope: avh\nnode: murmur\nwriter: avh-lead\nrecorded_at: 2026-12-13T08:30:00Z\nkind: decision\ntopics: ride-xp\ntaken_by: self\nsupersedes: avh-20261210-q9zx c1 drops\n\nc1 statement: The ladder is no longer needed.\n'));
   assert.strictEqual(c.bytes, 2368);
 });
 
@@ -94,7 +94,7 @@ test('tier partial drops the settled record and says what is not loaded', () => 
   const c = context.build('avh', { ...opts, maxBytes: 2300 });
   assert.strictEqual(c.tier, 'partial');
   assert.deepStrictEqual(c.attached, ['avh-20261209-h4tn', 'avh-20261210-q9zx', 'avh-20261212-k3fq', 'avh-20261213-a1b2', 'avh-20261213-c3d4']);
-  assert.ok(c.text.startsWith(`${HEADER}\n${PARTIAL_SENTENCE}\n\n=== records/avh-20261209-h4tn.md\n`));
+  assert.ok(c.text.startsWith(`${HEADER}\n${PARTIAL_SENTENCE}\n\n=== records/avh-20261209-h4tn.md, dated 2026-12-09 20:35Z\n`));
   assert.ok(!c.text.includes('=== records/avh-20261201-p7ma.md'));
   assert.strictEqual(c.bytes, 1970);
 });
@@ -133,4 +133,28 @@ test('a fan-out note follows the header when siblings are named', () => {
 test('a scope with no records gets the stage 2 sentence', () => {
   const c = context.build('nothing', opts);
   assert.deepStrictEqual(c, { text: `${HEADER}\nNo records were attached to this dispatch.\n`, attached: [], bytes: 154, tier: 'all' });
+});
+
+test('a whole record shows on its first line the date it happened: at when present, else recorded_at', () => {
+  const { writeScope, text } = require('./lib/records-fixture');
+  const tmp = mkTmpRoot('assistant-dated-');
+  const base = (id, extra) => text([`id: ${id}`, 'scope: dated', 'node: murmur', 'writer: dated-lead', 'recorded_at: 2026-12-13T03:10:44Z', 'kind: outcome', 'topics: core', 'taken_by: self', ...extra, '', 'c1 statement: The release went out.']);
+  writeScope(tmp, 'dated', { 'dated-20261213-at01': base('dated-20261213-at01', ['at: 2026-12-12T21:45:00Z']), 'dated-20261213-rec1': base('dated-20261213-rec1', []) });
+  const h = context.head('dated', { records, root: tmp });
+  assert.ok(h.text.includes('\n=== records/dated-20261213-at01.md, dated 2026-12-12 21:45Z\nid: dated-20261213-at01\n'), h.text);
+  assert.ok(h.text.includes('\n=== records/dated-20261213-rec1.md, dated 2026-12-13 03:10Z\nid: dated-20261213-rec1\n'), h.text);
+  assert.deepStrictEqual([...context.wholeIn([{ content: h.text }])].sort(), ['dated-20261213-at01', 'dated-20261213-rec1']);
+  assert.ok(h.text.endsWith('read them with the records tool. The newest record here is from 2026-12-13 03:10Z.\n'), h.text);
+});
+
+test('the head holds no clock: two builds at different times are byte-identical, and the time is in the turn context only', () => {
+  const a = context.head('avh', { records, root });
+  const b = context.head('avh', { records, root });
+  assert.strictEqual(a.text, b.text);
+  assert.ok(a.text.endsWith(' The newest record here is from 2026-12-13 08:30Z.\n'), a.text);
+  const t1 = context.turnContext('avh', { now: new Date('2026-12-13T17:30:00Z'), newest: '2026-12-13T08:30:00Z' });
+  const t2 = context.turnContext('avh', { now: new Date('2026-12-16T09:00:00Z'), newest: '2026-12-13T08:30:00Z' });
+  assert.ok(!a.text.includes('2026-12-16') && !a.text.includes('Now:'));
+  assert.strictEqual(t1, '[Dispatch context from the host, for this turn only: it will not be in your history. Now: 2026-12-13 17:30Z.]\n\nThe newest record of avh is 9 hours old (recorded 2026-12-13 08:30Z).\n');
+  assert.strictEqual(t2, '[Dispatch context from the host, for this turn only: it will not be in your history. Now: 2026-12-16 09:00Z.]\n\nThe newest record of avh is 3 days old (recorded 2026-12-13 08:30Z).\n');
 });

@@ -69,10 +69,10 @@ Closed and not listed: 0 clauses in 0 records. Rejected files: 0.
 test('a small scope\'s head holds every record whole, open first, and a slug head starts from its slug', () => {
   const all = context.head('owed', { records, root });
   assert.deepStrictEqual([all.tier, all.whole, all.listed], ['all', ['owed-20261204-dddd', 'owed-20261203-cccc', 'owed-20261202-bbbb', 'owed-20261201-aaaa'], []]);
-  assert.ok(all.text.endsWith('\nLoaded whole above: every record of owed (4 of 4). Records written later are named in the dispatch context; read them with the records tool.\n'));
+  assert.ok(all.text.endsWith('\nLoaded whole above: every record of owed (4 of 4). Records written later are named in the dispatch context; read them with the records tool. The newest record here is from 2026-12-04 10:00Z.\n'));
   const slug = context.head('owed', { records, root, topic: 'ladder' });
   assert.deepStrictEqual(slug.whole, ['owed-20261203-cccc', 'owed-20261202-bbbb', 'owed-20261201-aaaa', 'owed-20261204-dddd']);
   assert.ok(slug.text.startsWith('=== cards/owed/ladder.md\n# owed/ladder\n'));
-  assert.ok(slug.text.endsWith('\nThis thread is about owed/ladder: its head starts from the 3 records whose topics name ladder; the host-selected records and the records tool reach the whole scope owed. Loaded whole above: every record of owed (4 of 4). Records written later are named in the dispatch context; read them with the records tool.\n'));
+  assert.ok(slug.text.endsWith('\nThis thread is about owed/ladder: its head starts from the 3 records whose topics name ladder; the host-selected records and the records tool reach the whole scope owed. Loaded whole above: every record of owed (4 of 4). Records written later are named in the dispatch context; read them with the records tool. The newest record here is from 2026-12-04 10:00Z.\n'));
   assert.notStrictEqual(slug.key, all.key);
 });

@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Changed: The Assistant knows how old its information is. For things that change, such as a version or a ticket's state, it checks a live source before answering, or tells you the date of what it has.
+
 ## 5.245.1 — 2026-12-14
 
 - Changed: The Assistant answers as your assistant whatever project the question concerns, and reports the result rather than how it was obtained.
