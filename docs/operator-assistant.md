@@ -19,7 +19,15 @@ Just type: any sentence is answered, and the Assistant works out which project i
 
 A project's conversation does not hold every record. It starts from the scope's card, the open and most recent records whole and a metadata index of the rest, at most 48000 bytes; each message adds up to 8 records ranked against its words, and the Assistant looks up the rest with its `records` tool (see [What a thread holds](assistant-chat.md#what-a-thread-holds)). An answer that cites a record it never read whole shows a dim line `cited without reading: <ids>`.
 
-One turn runs at a time. **Stop** ends the running turn.
+One turn runs at a time. **Stop** ends the running turn. Switching acting to **Off** also stops every member.
+
+## The pool
+
+The Assistant is a pool of members, one per conversation: `front`, the general one, and one per project (`clodex`) or project topic (`clodex/assistant`). Each member is its own clodent process, started when a message for it arrives and stopped after 55 minutes without a turn. At most four members run at once: starting a fifth stops the one used least recently that is not answering; when all four are answering, the fifth waits, and a message from you goes ahead of a turn the host started. Consults and `/challenge` run on a separate worker process, as before.
+
+A member's system prompt is the fixed core text followed by its conversation's head (for a project: its card, the records loaded whole and the index of the rest). It is written when the member starts, to `members/<name>/system.md`, and is not touched while the member runs, so every turn reuses the cached prompt. A record written while a member runs reaches it the usual way: named in each message's context, and attached when it matches the words. The prompt takes it in at the member's next start.
+
+`state()` lists the members in `pool`: name, `cold`, `warm` or `working`, the last turn, whether you or the host woke it last, its pid and the hash of its prompt.
 
 ## How current its answers are
 
@@ -48,7 +56,7 @@ If the lead takes longer, the Assistant says so and stops. When the answer arriv
 Waiting replies, and answers collected but not yet given to you, are kept in `replies.json`, so they survive a restart. A message that was still queued when the app quit is reported as not delivered.
 ## Seeing what it sends
 
-When the seat proxy is enabled (Preferences: `proxyEnabled`, `proxyUrl`) and answers its `/_identity` probe at the moment a process starts, the desk and the worker send their model requests through it as the routes `assistant-desk` and `assistant-worker`, so they appear in wirescope like any session. The proxy's standard rewrites apply to them as to every seat (tool sorting, cache-marker placement); Clodex adds no strip level, auto-compact or hold, since they are not sessions. With the proxy off or not answering, the process starts direct, as before; a changed setting applies at the next process start. If the proxy goes away mid-turn, the process is stopped and the turn is retried once on a fresh start (which checks again), unless the turn already made a call other than a read, in which case it fails with an error. Each start, and each such restart, is a line in the **Activity** tab.
+When the seat proxy is enabled (Preferences: `proxyEnabled`, `proxyUrl`) and answers its `/_identity` probe at the moment a process starts, each member and the worker send their model requests through it as the routes `assistant-<member>` (a topic as `assistant-clodex.assistant`) and `assistant-worker`, so they appear in wirescope like any session. The proxy's standard rewrites apply to them as to every seat (tool sorting, cache-marker placement); Clodex adds no strip level, auto-compact or hold, since they are not sessions. With the proxy off or not answering, the process starts direct, as before; a changed setting applies at the next process start. If the proxy goes away mid-turn, the process is stopped and the turn is retried once on a fresh start (which checks again), unless the turn already made a call other than a read, in which case it fails with an error. Each start, and each such restart, is a line in the **Activity** tab.
 
 ## Files
 
@@ -61,6 +69,7 @@ Under `~/.clodex/assistant/`:
 | `log/` | the conversation and act log |
 | `cost/` | the cost ledger |
 | `replies.json` | replies a lead still owes |
-| `chan/desk/` | the tool socket of the running clodent; removed when it stops |
+| `chan/<member>/`, `chan/worker/` | the tool socket of each running clodent; removed when it stops |
+| `members/<member>/` | a member's system prompt (`system.md`) and work dir |
 
 The API key is never shown in the console, returned over IPC, or written to these files: it reads as `[key]`.

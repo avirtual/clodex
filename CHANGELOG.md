@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Changed: The Assistant keeps one background conversation per project and one general one, each started when needed and stopped when idle.
+
 ## 5.245.2 — 2026-12-14
 
 - Fixed: In the Assistant console a sent message leaves the input at once and shows as working, and your messages carry the same icon as in a session's view.

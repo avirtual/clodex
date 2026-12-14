@@ -81,7 +81,7 @@ Runs the same conversation through the assistant service, with the read tools an
 - After each answer one dim line per tool call: `tool <name> · <bytes> B · ok|refused`; each act entry prints as `act <verb> <state>`.
 - It takes the service lock `service.lock` under `--home`; while another assistant holds it, it refuses to start and names the holder's pid.
 
-clodent finds the tools through its environment: `CLODEX_INTENT_SOCK` is the socket `chan/desk/tools.sock` under `--home`, `CLODEX_INTENT_CRED` the credential each call carries, and the tool catalog is `mcp-tools.json` beside the socket. clodent must report the catalog's tools as `mcp__clodex__<name>` in its init line, or the process is refused at start.
+clodent finds the tools through its environment: `CLODEX_INTENT_SOCK` is the socket `chan/<member>/tools.sock` under `--home`, one per pool member (see [The pool](operator-assistant.md#the-pool)), `CLODEX_INTENT_CRED` the credential each call carries, and the tool catalog is `mcp-tools.json` beside the socket. clodent must report the catalog's tools as `mcp__clodex__<name>` in its init line, or the process is refused at start.
 
 ## Not yet
 
