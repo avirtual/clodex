@@ -749,7 +749,7 @@ test('Stop pressed while the router is deciding ends the message: no member turn
   try {
     const sent = svc.send({ text: 'tell the lead to stop' });
     await routerAsked;
-    assert.deepStrictEqual(await svc.abort(), { ok: true });
+    assert.deepStrictEqual(await svc.abort(), { ok: true, member: null });
     release({ text: '{"member":"clodex","confidence":"high"}', isError: false, costUsd: 0.0004 });
     assert.strictEqual((await sent).ok, true);
     assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'operator' || e.kind === 'aborted' || e.kind === 'answer').map((e) => [e.kind, e.thread || null]), [['operator', null], ['aborted', 'clodex']]);

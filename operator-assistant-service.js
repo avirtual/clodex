@@ -4,6 +4,7 @@ const nodeFs = require('fs');
 const nodePath = require('path');
 const nodeNet = require('net');
 const nodeCrypto = require('crypto');
+const { AsyncLocalStorage } = require('async_hooks');
 
 const { createSupervisor: realSupervisor } = require('./operator-assistant-supervisor');
 const { createChannel: realChannel } = require('./operator-assistant-channel');
@@ -59,7 +60,7 @@ function createService({
   let building = null;
   let turns = 0;
   let secret = null;
-  let firstId = null;
+  const firstEntry = new AsyncLocalStorage();
   const starting = new Set();
   let socketPathBad = false;
   const mandates = new WeakMap();
@@ -350,7 +351,7 @@ function createService({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface, routing,
           pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []),
           pool, tools: true, teamOf, frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: eventsQueue,
-          onEntry: (e) => { if (firstId === null) firstId = e.id; push(e); },
+          onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; push(e); },
         });
         try {
           for (const name of PROCS) {
@@ -493,11 +494,9 @@ function createService({
       b = await build();
       starting.delete(pending);
       if (pending.aborted) return refuse('aborted', 'aborted before the turn was sent');
-      firstId = null;
-      const run = b.conv.handle(text);
-      const id = firstId;
-      await run;
-      return id ? { ok: true, id } : refuse('empty', 'nothing to send');
+      const slot = { id: null };
+      await firstEntry.run(slot, () => b.conv.handle(text));
+      return slot.id ? { ok: true, id: slot.id } : refuse('empty', 'nothing to send');
     } catch (e) {
       return redact(refuse(e && e.code === 'stopped' ? 'stopped' : 'error', String((e && e.message) || e)));
     } finally {
