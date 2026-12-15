@@ -126,6 +126,19 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     return stored;
   }
 
+  function addPeer(ev) {
+    const kind = kindOf(ev);
+    if (!kind || kind === 'review-verdict' || typeof ev.source !== 'string' || !ev.source || !NAME_RE.test(String(ev.team)) || !NAME_RE.test(String(ev.peer)) || !TICKET_RE.test(String(ev.ticket))) return null;
+    const id = `${ev.source}:${ev.ticket}:s${seq + 1}`;
+    const member = typeof ev.member === 'string' && ev.member ? ev.member : FRONT;
+    const line = { t: 'event', seq: seq + 1, id, member, at: Number.isFinite(ev.at) ? ev.at : now(), kind, team: ev.team, peer: ev.peer, ticket: ev.ticket, source: ev.source };
+    const stored = append(line);
+    seq = stored.seq;
+    ids.add(id);
+    events.push(stored);
+    return stored;
+  }
+
   const undelivered = (member) => events.filter((e) => e.member === member && e.seq > (cursor.get(member) || 0));
   const unsurfaced = (member, at) => events.filter((e) => e.member === member && e.seq <= (cursor.get(member) || 0) && !surfaced.has(e.id) && e.at >= at - MAX_AGE_MS);
 
@@ -153,7 +166,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   function groupLines(list) {
     const groups = new Map();
     for (const e of list) {
-      const k = `${e.team}\u0000${e.ticket}`;
+      const k = `${e.source || e.team}\u0000${e.ticket}`;
       const g = groups.get(k) || { events: [] };
       groups.delete(k);
       g.events.push(e);
@@ -163,7 +176,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
       const last = g.events[g.events.length - 1];
       const earlier = g.events.length - 1;
       const tail = earlier ? `, after ${plural(earlier, 'earlier event', 'earlier events')}` : '';
-      return { events: g.events, text: `- ${minute(last.at)} ${last.team} ${last.ticket}: ${stateText(last)}${tail}` };
+      return { events: g.events, text: `- ${minute(last.at)} ${last.peer ? `${last.team} on ${last.peer}` : last.team} ${last.ticket}: ${stateText(last)}${tail}` };
     });
   }
 
@@ -215,7 +228,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   }
 
   load();
-  return { add, take, commit, counts, drop };
+  return { add, addPeer, take, commit, counts, drop };
 }
 
 function memberOf(team, { scopes = () => [], scopeRows = () => null, topicsDir = null, fs = nodeFs } = {}) {
@@ -249,6 +262,7 @@ function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.n
   const unsubscribe = typeof subscribe === 'function' ? subscribe(add) : null;
   return {
     add,
+    addPeer: (ev) => { try { return events.addPeer(ev); } catch (e) { warn('event not queued', e); return null; } },
     take: (member, at) => { try { return events.take(member, at); } catch (e) { warn('events not delivered', e); return null; } },
     commit: (batch, opts) => { try { events.commit(batch, opts); } catch (e) { warn('cursor not advanced', e); } },
     counts: () => { try { return events.counts(); } catch (e) { warn('counts not read', e); return {}; } },
