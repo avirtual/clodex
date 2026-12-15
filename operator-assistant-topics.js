@@ -95,11 +95,12 @@ function exchangesOf(messages) {
   return out;
 }
 
-function prepare(topic, { now = Date.now(), card, coldAfterMs = COLD_AFTER_MS, cutAtTokens = CUT_AT_TOKENS, carryPairs = CARRY_PAIRS, carryMaxBytes = CARRY_MAX_BYTES, reseed = false }) {
+function prepare(topic, { now = Date.now(), card, coldAfterMs = COLD_AFTER_MS, cutAtTokens = CUT_AT_TOKENS, carryPairs = CARRY_PAIRS, carryMaxBytes = CARRY_MAX_BYTES, reseed = false, aged = false }) {
   const at = new Date(now).getTime();
   let reason = null;
   if (!topic.messages.length) reason = 'first';
   else if (reseed && card.sha !== topic.cardSha) reason = 'records';
+  else if (aged) reason = 'age';
   else if (topic.lastTurnAt == null || at - Date.parse(topic.lastTurnAt) >= coldAfterMs) reason = 'cold';
   else if (historyTokens(topic.messages) > cutAtTokens) reason = 'size';
   if (!reason) {

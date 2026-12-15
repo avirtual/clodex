@@ -11,7 +11,7 @@ const ALL_TEAMS = '*';
 const OFF_REASON = 'acting is off';
 const WHICH_TEAM = 'which team';
 const SECRET_REASON = 'the message contains a credential; not sent';
-const OFF_WORDING = 'Prevents new Assistant actions; work already accepted may complete.';
+const OFF_WORDING = 'Prevents new Assistant actions and stops every running answer.';
 const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused', 'abandoned']);
 const NOT_SENT_CODES = new Set(['unknown', 'gone', 'held', 'empty', 'not-replyable', 'not-dispatched']);
 

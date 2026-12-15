@@ -10,7 +10,7 @@ const SPEND_BY = [['role', 'By role'], ['kind', 'By kind'], ['rev', 'By prompt r
 const ACTING = [
   { value: 'on', label: 'On', tip: 'Acts as its table allows.' },
   { value: 'dry', label: 'Dry', tip: 'Logs every act as it would be done; delivers nothing.' },
-  { value: 'off', label: 'Off', tip: 'Prevents new Assistant actions; work already accepted may complete.' },
+  { value: 'off', label: 'Off', tip: 'Prevents new Assistant actions and stops every running answer.' },
 ];
 
 const REFUSALS = {
@@ -26,7 +26,6 @@ const REFUSALS = {
 
 const LOCAL_LINES = {
   pending: 'sending',
-  queued: 'queued: sent when the running turn ends',
 };
 
 const NEEDS = {
@@ -219,7 +218,7 @@ function rowOf(e, ctx = {}) {
     case 'operator':
       return base(e, ctx, { chip: (e.target || []).map((t) => `@${t}`).join(' ') || 'you', text: e.text || '' });
     case 'answer':
-      return base(e, ctx, { chip: whoOf(e), text: e.text || '', lines: [...(e.followUp ? [line('followup', 'answers your earlier question')] : []), line('evidence', evidenceLine(e)), ...(Array.isArray(e.unread) && e.unread.length ? [line('unread', `cited without reading: ${e.unread.join(', ')}`)] : [])] });
+      return base(e, ctx, { chip: whoOf(e), text: e.text || '', lines: [...(e.followUp ? [line('followup', 'answers your earlier question')] : []), ...(e.automation ? [line('automation', 'automation: written without a new message from you')] : []),line('evidence', evidenceLine(e)), ...(Array.isArray(e.unread) && e.unread.length ? [line('unread', `cited without reading: ${e.unread.join(', ')}`)] : [])] });
     case 'handover':
       return base(e, ctx, { chip: e.thread || '', text: `handed over to @${e.handedTo || '?'}`, dim: true });
     case 'decline': {
@@ -336,6 +335,17 @@ function threadOptions(state) {
   return out;
 }
 
+function workingMembers(state) {
+  const pool = state && Array.isArray(state.pool) ? state.pool : [];
+  return pool.filter((r) => r && r.state === 'working').map((r) => r.member);
+}
+
+function workingMarks(state, sending = false) {
+  const names = workingMembers(state);
+  if (names.length) return names.map((m) => `@${m} working…`);
+  return sending ? ['Working…'] : [];
+}
+
 function needsText(state) {
   if (!state) return '';
   if (state.enabled === false) return 'The Assistant is disabled.';
@@ -435,10 +445,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   let activityMore = false;
   let cardActivity = [];
   let local = [];
-  let inFlight = null;
-  let queued = null;
-  let queuedEl = null;
-  let working = false;
+  const inFlight = new Set();
   let team = '';
   let digest = null;
   let unseen = 0;
@@ -467,7 +474,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   acting.append(actingLabel, ...actingButtons);
   const tabSpend = button('assistant-tab', 'Spend', () => setView('spend'));
   const tabMembers = button('assistant-tab', 'Members', () => setView('members'));
-  const stop = button('assistant-stop', 'Stop', () => { stopLocal(); return call('opAssistantAbort').then(refreshState); });
+  const stop = button('assistant-stop', 'Stop', () => stopShown());
   head.append(tabLog, tabAct, tabSpend, tabMembers, acting, stop);
 
   const needs = el('div', 'assistant-needs');
@@ -522,31 +529,23 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   function send() {
     const text = input.value.trim();
     if (!text) return Promise.resolve(null);
-    if (queued) { nudge(); return Promise.resolve(null); }
     input.value = '';
     refusal.textContent = '';
     local = local.filter((p) => p.state !== 'error');
-    const row = { text, state: 'queued', at: new Date().toISOString(), id: null };
+    const row = { text, state: 'pending', at: new Date().toISOString(), id: null };
     local.push(row);
-    let out = Promise.resolve(null);
-    if (inFlight) queued = row;
-    else out = dispatch(row);
+    const out = dispatch(row);
     paintLog();
     scrollToEnd();
     return out;
   }
 
   function dispatch(row) {
-    row.state = 'pending';
-    if (queued === row) queued = null;
-    inFlight = row;
-    working = true;
+    inFlight.add(row);
     return call('opAssistantSend', { text: row.text }).then((r) => {
-      if (inFlight === row) { inFlight = null; working = false; }
+      inFlight.delete(row);
       if (r && r.ok) settle(row, r.id);
-      else if (r && r.code === 'busy' && !queued) { row.state = 'queued'; queued = row; }
       else fail(row, r);
-      if (queued && !inFlight && queued !== row) dispatch(queued);
       paintLog();
       return r;
     });
@@ -565,26 +564,14 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     if (!input.value.trim()) input.value = row.text;
   }
 
-  function flushQueued() {
-    if (queued && !inFlight && !(st && st.busy)) dispatch(queued);
+  function stopShown() {
+    const shown = threadSel.value || (st && st.current) || null;
+    const working = workingMembers(st);
+    return stopMember(working.includes(shown) ? shown : null);
   }
 
-  function stopLocal() {
-    working = false;
-    if (queued) {
-      const q = queued;
-      queued = null;
-      local = local.filter((p) => p !== q);
-      input.value = input.value.trim() ? `${q.text}\n${input.value}` : q.text;
-    }
-    paintLog();
-  }
-
-  function nudge() {
-    if (!queuedEl) return;
-    queuedEl.classList.remove('nudge');
-    void queuedEl.offsetWidth;
-    queuedEl.classList.add('nudge');
+  function stopMember(member) {
+    return call('opAssistantAbort', { member }).then(refreshState);
   }
 
   function scrollToEnd() {
@@ -695,10 +682,15 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
 
   function paintLog() {
     earlier.hidden = !more;
-    const sent = local.filter((p) => p !== queued).map(localRow);
-    const tail = working ? [el('div', 'assistant-row assistant-working', 'Working…')] : [];
-    queuedEl = queued ? localRow(queued) : null;
-    logList.replaceChildren(...rowsOf(entries, { timeOf }).map(renderRow), ...sent, ...tail, ...(queuedEl ? [queuedEl] : []));
+    const marks = workingMarks(st, inFlight.size > 0);
+    const working = workingMembers(st);
+    const tail = marks.map((t, i) => {
+      if (!working[i]) return el('div', 'assistant-row assistant-working', t);
+      const row = el('div', 'assistant-row assistant-working');
+      row.append(el('span', 'assistant-working-text', t), button('assistant-stop-member', 'Stop', () => stopMember(working[i])));
+      return row;
+    });
+    logList.replaceChildren(...rowsOf(entries, { timeOf }).map(renderRow), ...local.map(localRow), ...tail);
   }
 
   function paintActivity() {
@@ -741,7 +733,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   }
 
   function refreshState() {
-    return call('opAssistantState').then((s) => { st = s || {}; paintState(); flushQueued(); });
+    return call('opAssistantState').then((s) => { st = s || {}; paintState(); paintLog(); });
   }
 
   function loadLog() {
@@ -968,6 +960,7 @@ module.exports = {
   actingView,
   threadOptions,
   needsText,
+  workingMarks,
   digestCard,
   membersModel,
   mountAssistantConsole,

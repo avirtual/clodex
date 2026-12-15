@@ -20,7 +20,7 @@ Only an `operator` job of a member that covers at least one live local team gets
 
 ## chanDir
 
-A member's tool socket is `chan/<encoded member>/tools.sock`, not under `members/`: the socket path limit (`SOCK_PATH_MAX`, 103 bytes) is measured, and in the suite's tmpdir `chan/@clodex/tools.sock` was already 104 bytes. A member past the limit fails to start with `needs: socket-path`. A member named like a fixed process (`worker`) gets `chan/@worker`.
+A member's tool socket is `chan/<6 hex of sha256(encoded member)>/tools.sock`, not under `members/`: the socket path limit (`SOCK_PATH_MAX`, 103 bytes) is measured, and in the suite's tmpdir `chan/m-b8237cf3/tools.sock` was already 107 bytes. The fixed-length name keeps a 64-byte scope plus slug from failing to start with `needs: socket-path`; hex never collides with `worker`.
 
 ## channelEnv
 
@@ -29,3 +29,11 @@ A member's channel is made per process start and bound to that start's incarnati
 ## teamStamp
 
 engine.js passes the birth time of the team's folder, not of `team.json`: every manifest edit rewrites `team.json` by temp file and rename, which gives it a new birth time, and the manifest carries no id or creation stamp. With no birth time the stamp is 0 and a team is known by its name only.
+
+## send
+
+`send` reads `firstId` right after calling `conv.handle` and before awaiting it: with several sends running at once this is correct only while `handle` emits its first entry before its first `await`.
+
+## trackMemberChannel
+
+A member's socket is closed on `exit` or `idle-stop` only when the event's pid is the one recorded at that channel's `spawn`: an old process's exit can land after the next spawn has opened a fresh channel.

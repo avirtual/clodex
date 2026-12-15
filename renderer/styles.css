@@ -1274,7 +1274,7 @@ html, body {
 #work-row.assistant-up #assistant-console { display: flex; }
 #assistant-console [hidden] { display: none; }
 .assistant-head { display: flex; align-items: center; gap: 6px; }
-.assistant-tab, .assistant-acting-opt, .assistant-stop, .assistant-more, .assistant-action, .assistant-enable {
+.assistant-tab, .assistant-acting-opt, .assistant-stop, .assistant-stop-member, .assistant-more, .assistant-action, .assistant-enable {
   height: var(--control-h-sm);
   padding: 0 8px;
   border: 1px solid var(--border-strong);
@@ -1303,6 +1303,7 @@ html, body {
   25% { transform: translateX(-4px); }
   75% { transform: translateX(4px); }
 }
+.assistant-stop-member { margin-left: 8px; animation: none; }
 .assistant-working { background: none; color: var(--text-tertiary); font-size: var(--fs-sm); animation: tr-pulse 1.2s ease-in-out infinite; }
 .assistant-row.refused .assistant-row-text { color: var(--accent); }
 .assistant-row-head { display: flex; gap: 8px; color: var(--text-tertiary); font-size: var(--fs-xs); }
