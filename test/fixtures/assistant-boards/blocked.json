@@ -42,21 +42,20 @@
       "events": [
         {
           "at": 1797240000000,
-          "kind": "clodex"
+          "kind": "add",
+          "by": "clodex"
         },
         {
           "at": 1797240060000,
-          "kind": "clodex",
-          "by": {
-            "to": "clodex-hand-9110"
-          }
+          "kind": "start",
+          "by": "clodex",
+          "to": "clodex-hand-9110"
         },
         {
           "at": 1797240900000,
-          "kind": "permission",
-          "by": {
-            "seat": "clodex-hand-9110"
-          }
+          "kind": "permission-hold",
+          "by": "permission",
+          "seat": "clodex-hand-9110"
         }
       ]
     },
@@ -93,43 +92,39 @@
       "events": [
         {
           "at": 1797240120000,
-          "kind": "clodex"
+          "kind": "add",
+          "by": "clodex"
         },
         {
           "at": 1797240180000,
-          "kind": "clodex",
-          "by": {
-            "to": "clodex-hand-9111"
-          }
+          "kind": "start",
+          "by": "clodex",
+          "to": "clodex-hand-9111"
         },
         {
           "at": 1797241920000,
-          "kind": "clodex-hand-9111",
-          "by": {
-            "round": 1
-          }
+          "kind": "done",
+          "by": "clodex-hand-9111",
+          "round": 1
         },
         {
           "at": 1797242520000,
-          "kind": "clodex-reviewer-9111-r1",
-          "by": {
-            "verdict": "ACCEPT",
-            "round": 1
-          }
+          "kind": "verdict",
+          "by": "clodex-reviewer-9111-r1",
+          "verdict": "ACCEPT",
+          "round": 1
         },
         {
           "at": 1797242820000,
-          "kind": "ticket-loop",
-          "by": {
-            "closedOut": true
-          }
+          "kind": "accept",
+          "by": "ticket-loop",
+          "closedOut": true
         },
         {
           "at": 1797242820100,
-          "kind": "ticket-loop",
-          "by": {
-            "sha": "4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70"
-          }
+          "kind": "merged",
+          "by": "ticket-loop",
+          "sha": "4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70"
         }
       ]
     }

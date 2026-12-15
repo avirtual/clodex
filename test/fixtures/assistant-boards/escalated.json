@@ -47,43 +47,39 @@
       "events": [
         {
           "at": 1797240000000,
-          "kind": "clodex"
+          "kind": "add",
+          "by": "clodex"
         },
         {
           "at": 1797240060000,
-          "kind": "clodex",
-          "by": {
-            "to": "clodex-hand-9100"
-          }
+          "kind": "start",
+          "by": "clodex",
+          "to": "clodex-hand-9100"
         },
         {
           "at": 1797241800000,
-          "kind": "clodex-hand-9100",
-          "by": {
-            "round": 1
-          }
+          "kind": "done",
+          "by": "clodex-hand-9100",
+          "round": 1
         },
         {
           "at": 1797242400000,
-          "kind": "clodex-reviewer-9100-r1",
-          "by": {
-            "verdict": "ACCEPT",
-            "round": 1
-          }
+          "kind": "verdict",
+          "by": "clodex-reviewer-9100-r1",
+          "verdict": "ACCEPT",
+          "round": 1
         },
         {
           "at": 1797242700000,
-          "kind": "ticket-loop",
-          "by": {
-            "closedOut": true
-          }
+          "kind": "accept",
+          "by": "ticket-loop",
+          "closedOut": true
         },
         {
           "at": 1797242700100,
-          "kind": "ticket-loop",
-          "by": {
-            "sha": "8c1e2f3a4b5c6d7e8f9012345678abcdef012345"
-          }
+          "kind": "merged",
+          "by": "ticket-loop",
+          "sha": "8c1e2f3a4b5c6d7e8f9012345678abcdef012345"
         }
       ]
     },
@@ -115,28 +111,26 @@
       "events": [
         {
           "at": 1797240600000,
-          "kind": "clodex"
+          "kind": "add",
+          "by": "clodex"
         },
         {
           "at": 1797240660000,
-          "kind": "clodex",
-          "by": {
-            "to": "clodex-hand-9101"
-          }
+          "kind": "start",
+          "by": "clodex",
+          "to": "clodex-hand-9101"
         },
         {
           "at": 1797243600000,
-          "kind": "clodex-hand-9101",
-          "by": {
-            "round": 1
-          }
+          "kind": "done",
+          "by": "clodex-hand-9101",
+          "round": 1
         },
         {
           "at": 1797244200000,
-          "kind": "ticket-loop",
-          "by": {
-            "step": "review: spawn"
-          }
+          "kind": "escalated",
+          "by": "ticket-loop",
+          "step": "review: spawn"
         }
       ]
     },
@@ -168,14 +162,14 @@
       "events": [
         {
           "at": 1797243000000,
-          "kind": "clodex"
+          "kind": "add",
+          "by": "clodex"
         },
         {
           "at": 1797243060000,
-          "kind": "clodex",
-          "by": {
-            "to": "clodex-hand-9102"
-          }
+          "kind": "start",
+          "by": "clodex",
+          "to": "clodex-hand-9102"
         }
       ]
     }

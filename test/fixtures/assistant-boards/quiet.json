@@ -42,43 +42,39 @@
       "events": [
         {
           "at": 1797240000000,
-          "kind": "clodex"
+          "kind": "add",
+          "by": "clodex"
         },
         {
           "at": 1797240060000,
-          "kind": "clodex",
-          "by": {
-            "to": "clodex-hand-9120"
-          }
+          "kind": "start",
+          "by": "clodex",
+          "to": "clodex-hand-9120"
         },
         {
           "at": 1797241800000,
-          "kind": "clodex-hand-9120",
-          "by": {
-            "round": 1
-          }
+          "kind": "done",
+          "by": "clodex-hand-9120",
+          "round": 1
         },
         {
           "at": 1797242400000,
-          "kind": "clodex-reviewer-9120-r1",
-          "by": {
-            "verdict": "ACCEPT",
-            "round": 1
-          }
+          "kind": "verdict",
+          "by": "clodex-reviewer-9120-r1",
+          "verdict": "ACCEPT",
+          "round": 1
         },
         {
           "at": 1797242700000,
-          "kind": "ticket-loop",
-          "by": {
-            "closedOut": true
-          }
+          "kind": "accept",
+          "by": "ticket-loop",
+          "closedOut": true
         },
         {
           "at": 1797242700100,
-          "kind": "ticket-loop",
-          "by": {
-            "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9001122334"
-          }
+          "kind": "merged",
+          "by": "ticket-loop",
+          "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9001122334"
         }
       ]
     },
@@ -115,43 +111,39 @@
       "events": [
         {
           "at": 1797240300000,
-          "kind": "clodex"
+          "kind": "add",
+          "by": "clodex"
         },
         {
           "at": 1797240360000,
-          "kind": "clodex",
-          "by": {
-            "to": "clodex-hand-9121"
-          }
+          "kind": "start",
+          "by": "clodex",
+          "to": "clodex-hand-9121"
         },
         {
           "at": 1797242100000,
-          "kind": "clodex-hand-9121",
-          "by": {
-            "round": 1
-          }
+          "kind": "done",
+          "by": "clodex-hand-9121",
+          "round": 1
         },
         {
           "at": 1797242700000,
-          "kind": "clodex-reviewer-9121-r1",
-          "by": {
-            "verdict": "ACCEPT",
-            "round": 1
-          }
+          "kind": "verdict",
+          "by": "clodex-reviewer-9121-r1",
+          "verdict": "ACCEPT",
+          "round": 1
         },
         {
           "at": 1797243000000,
-          "kind": "ticket-loop",
-          "by": {
-            "closedOut": true
-          }
+          "kind": "accept",
+          "by": "ticket-loop",
+          "closedOut": true
         },
         {
           "at": 1797243000100,
-          "kind": "ticket-loop",
-          "by": {
-            "sha": "b2c3d4e5f60718293a4b5c6d7e8f900112233445"
-          }
+          "kind": "merged",
+          "by": "ticket-loop",
+          "sha": "b2c3d4e5f60718293a4b5c6d7e8f900112233445"
         }
       ]
     },
@@ -188,43 +180,39 @@
       "events": [
         {
           "at": 1797240540000,
-          "kind": "clodex"
+          "kind": "add",
+          "by": "clodex"
         },
         {
           "at": 1797240600000,
-          "kind": "clodex",
-          "by": {
-            "to": "clodex-hand-9122"
-          }
+          "kind": "start",
+          "by": "clodex",
+          "to": "clodex-hand-9122"
         },
         {
           "at": 1797242340000,
-          "kind": "clodex-hand-9122",
-          "by": {
-            "round": 1
-          }
+          "kind": "done",
+          "by": "clodex-hand-9122",
+          "round": 1
         },
         {
           "at": 1797242940000,
-          "kind": "clodex-reviewer-9122-r1",
-          "by": {
-            "verdict": "ACCEPT",
-            "round": 1
-          }
+          "kind": "verdict",
+          "by": "clodex-reviewer-9122-r1",
+          "verdict": "ACCEPT",
+          "round": 1
         },
         {
           "at": 1797243240000,
-          "kind": "ticket-loop",
-          "by": {
-            "closedOut": true
-          }
+          "kind": "accept",
+          "by": "ticket-loop",
+          "closedOut": true
         },
         {
           "at": 1797243240100,
-          "kind": "ticket-loop",
-          "by": {
-            "sha": "c3d4e5f60718293a4b5c6d7e8f90011223344556"
-          }
+          "kind": "merged",
+          "by": "ticket-loop",
+          "sha": "c3d4e5f60718293a4b5c6d7e8f90011223344556"
         }
       ]
     },
@@ -265,28 +253,26 @@
       "events": [
         {
           "at": 1797241200000,
-          "kind": "clodex"
+          "kind": "add",
+          "by": "clodex"
         },
         {
           "at": 1797241260000,
-          "kind": "clodex",
-          "by": {
-            "to": "clodex-hand-9123"
-          }
+          "kind": "start",
+          "by": "clodex",
+          "to": "clodex-hand-9123"
         },
         {
           "at": 1797244800000,
-          "kind": "clodex-hand-9123",
-          "by": {
-            "round": 1
-          }
+          "kind": "done",
+          "by": "clodex-hand-9123",
+          "round": 1
         },
         {
           "at": 1797245100000,
-          "kind": "ticket-loop",
-          "by": {
-            "step": "verify: box"
-          }
+          "kind": "verify-hold",
+          "by": "ticket-loop",
+          "step": "verify: box"
         }
       ]
     }
