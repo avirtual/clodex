@@ -9,6 +9,7 @@ const context = require('./operator-assistant-context.js');
 const retrieve = require('./operator-assistant-retrieve.js');
 const topics = require('./operator-assistant-topics.js');
 const router = require('./operator-assistant-router.js');
+const { createRouting } = require('./operator-assistant-routing.js');
 const { memberKey } = require('./operator-assistant-pool.js');
 const { createLedger, localDay } = require('./operator-assistant-ledger.js');
 const { createOplog } = require('./operator-assistant-oplog.js');
@@ -144,9 +145,11 @@ function createConversation({
   home, recordsRoot, records, supervisor, secret = null, catalog = CATALOG,
   now = () => new Date(), onEntry = () => {}, feed = null, estimate = null, surface = 'terminal',
   teamOf = () => null, tools = false, frontVerbs = null, acting = () => null, waiting = null, peers = null, pool = null, coreText = null, events = null,
+  routing = null, pending = null,
 }) {
   const p = paths(home);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  const picker = routing || createRouting({ home, now: () => now() });
   const ledger = createLedger({ dir: p.cost });
   const oplog = createOplog({ dir: p.log });
   const redact = (s) => (secret ? String(s).split(secret).join('[key]') : String(s));
@@ -163,6 +166,7 @@ function createConversation({
   let seq = 0;
   let generation = 0;
   const jobs = new Map();
+  let aborts = 0;
   const tokens = new Map();
 
   function saveState() {
@@ -204,6 +208,28 @@ function createConversation({
     if (slug === undefined) return hit.scope;
     const found = slugsOf(hit.scope).find(([t]) => t === slug.toLowerCase());
     return found ? `${hit.scope}/${found[0]}` : null;
+  }
+
+  function completedExchanges() {
+    const entries = oplog.log({ limit: TAIL_SCAN });
+    const ops = new Map(entries.filter((e) => e.kind === 'operator').map((e) => [e.id, e]));
+    const out = [];
+    for (const e of entries) {
+      if (e.kind !== 'answer' || e.job !== 'operator' || !e.thread) continue;
+      const op = ops.get(e.replyTo);
+      if (op && typeof op.text === 'string') out.push({ sentence: redact(op.text), member: e.thread, at: Date.parse(e.at) });
+    }
+    return out;
+  }
+
+  function routingSnapshot(sentence) {
+    const members = [{ id: FRONT }, ...scopes().map(({ scope, count }) => ({
+      id: scope, project: scope, team: teamOf(scope), topics: slugsOf(scope).map(([t]) => t), newest: newestOf(scope), records: count,
+    }))];
+    const done = completedExchanges();
+    let waits = [];
+    try { waits = pending ? pending() : []; } catch { waits = []; }
+    return { sentence: redact(sentence), members, recent: done.slice(-TAIL_MAX), last: done.length ? done[done.length - 1] : null, pending: Array.isArray(waits) ? waits : [] };
   }
 
   function knownLine() {
@@ -551,9 +577,21 @@ function createConversation({
       emit({ kind: 'command', name: cmd[1], text: command(cmd[1]) });
       return {};
     }
-    const r = router.route(challenge ? (challenge[1] || '') : text, { current, resolve });
+    const words = challenge ? (challenge[1] || '') : text;
+    let r = router.route(words, { current: challenge ? current : null, resolve });
     if (r.refuse) return {};
+    let decision = null;
+    const abortsBefore = aborts;
+    if (!challenge && !router.addresses(words.trim()).tokens.length) {
+      decision = await picker.submit(routingSnapshot(text));
+      r = { targets: [decision.member], signal: decision.how, candidate: decision.member === FRONT ? null : decision.member };
+    }
     const op = emit({ kind: 'operator', surface, text, target: r.targets, signal: r.signal });
+    if (!challenge) picker.record(op.id, decision || { how: 'address', member: r.candidate, members: r.targets.length ? r.targets : [r.candidate] });
+    if (aborts !== abortsBefore) {
+      emit({ kind: 'aborted', thread: r.targets[0] || FRONT, replyTo: op.id, job: 'operator', text: 'aborted before the turn was sent' });
+      return {};
+    }
     const refuse = (code, said) => { emit({ kind: 'refused', replyTo: op.id, code, text: said }); return {}; };
     if (!r.targets.length) {
       if (challenge) return refuse('no-thread', needsWords);
@@ -576,10 +614,12 @@ function createConversation({
     if (fanned) return {};
     let handed = false;
     if (last.outcome === 'decline' && r.targets[0] !== FRONT) {
+      picker.handedOver(op.id);
       last = await turn('operator', FRONT, text, { replyTo: op.id, from: last.id });
       handed = true;
     }
     if (last.outcome === 'handover') {
+      if (!handed) picker.handedOver(op.id);
       const scope = last.handedTo;
       last = await turn('operator', scope, text, { replyTo: op.id, from: last.id, viaFront: true });
       if (last.outcome === 'answer') commitCurrent(scope);
@@ -592,6 +632,7 @@ function createConversation({
   }
 
   async function abort() {
+    aborts += 1;
     for (const [name, job] of jobs) {
       if (job.state !== 'running') continue;
       job.state = 'aborted';

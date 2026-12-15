@@ -96,7 +96,7 @@ function createSupervisor({
 
   let spawns = 0;
 
-  function makeHandle(name, { coreFile: promptFile = coreFile, workDir: procDir = workDir, route: routeName = `assistant-${name}`, idleMs: idle = idleMs && idleMs[name] } = {}) {
+  function makeHandle(name, { coreFile: promptFile = coreFile, workDir: procDir = workDir, route: routeName = `assistant-${name}`, idleMs: idle = idleMs && idleMs[name], model: procModel = model } = {}) {
     let proc = null;
     let incarnation = null;
     let procDay = null;
@@ -169,7 +169,7 @@ function createSupervisor({
       const route = typeof base === 'string' && base ? `${base}/agent/${routeName}/anthropic` : null;
       const childEnv = { ...pick(baseEnv), ...(chan.env || {}), CLODENT_HOME: clodentHome, ANTHROPIC_API_KEY: pre.key, ...(route ? { ANTHROPIC_BASE_URL: route } : {}) };
       const next = createProc({
-        bin, env: childEnv, workDir: procDir, coreFile: promptFile, settingsFile, model, effort, budgetUsd, spawn,
+        bin, env: childEnv, workDir: procDir, coreFile: promptFile, settingsFile, model: procModel, effort, budgetUsd, spawn,
         expectedTools: chan.tools || [], killGroup: groupKill, ...procOptions,
       });
       const started = next.start();

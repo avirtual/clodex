@@ -2,7 +2,7 @@
 
 const CATALOG = require('./resources/operator-assistant/tools.json');
 const { ticketTitle, ticketInFlight } = require('./tickets-store');
-const { ACT_VERBS, OFF_REASON } = require('./operator-assistant-acts');
+const { ACT_VERBS, OFF_REASON, WHICH_TEAM } = require('./operator-assistant-acts');
 const { NO_SOURCE } = require('./operator-assistant-ports');
 const { minuteText } = require('./operator-assistant-retrieve');
 
@@ -98,6 +98,7 @@ const REFUSED = Object.freeze({
 const ACT_REFUSED = Object.freeze({
   'no lead': 'the team has no running lead.',
   [OFF_REASON]: 'acting is off for this job.',
+  [WHICH_TEAM]: 'this job reads several teams and nothing in the operator\'s message names the one to send to; ask the operator which team.',
   'log unavailable': 'the act log could not be written.',
 });
 const DELIVERY_REFUSED = 'the seat refused the delivery; do not retry.';

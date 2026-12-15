@@ -14,12 +14,13 @@ It needs clodent 0.11.0 or newer and the API account's key. Options:
 | `--account-dir <dir>` | `~/.clodex/accounts/api` | where `settings.json` holds `env.ANTHROPIC_API_KEY` |
 | `--home <dir>` | `~/.clodex/assistant` | where the log, ledger and topic files live |
 | `--records <dir>` | `~/.clodex/memory` | the record store, `<scope>/records/<id>.md` |
+| `--no-router` | off | ask no router: a message goes to the member that last answered within 10 minutes when it names no project, else to `front` |
 
 ## Asking
 
-Just type. Every message except an empty one is answered: it goes to the current topic, and with no current topic to `front`, the general assistant. No syntax is needed.
+Just type. Every message except an empty one is answered: the router picks the project whose subject it is, the way the app does (see [Who answers a message](operator-assistant.md#who-answers-a-message)), and an unclear one goes to `front`, the general assistant. No syntax is needed.
 
-- `front` takes whatever no topic owns: a message with no current topic, an unknown `@name` (the whole message, name included), or more than three `@` names. Each turn its dispatch context lists the projects that exist (scope, record count, team, the first lines of its card, at most 6 KB), the current topic, what is waiting when the host knows it, peers when a list is given, and whether tools are available. Its seed carries a capabilities block generated from its mandate, the commands and the acting mode.
+- `front` takes whatever no topic owns: a message no project is chosen for, an unknown `@name` (the whole message, name included), or more than three `@` names. Each turn its dispatch context lists the projects that exist (scope, record count, team, the first lines of its card, at most 6 KB), the current topic, what is waiting when the host knows it, peers when a list is given, and whether tools are available. Its seed carries a capabilities block generated from its mandate, the commands and the acting mode.
 - With tools, `front` asks a project with `consult { scope, question }`, at most three times per turn (a fourth is refused `consult limit`). A consult runs on the worker process from that scope's seed alone, with reads only, and is not added to the scope's thread; its cost is tagged kind `consult`. When a front turn consulted exactly one scope, that scope becomes the current topic.
 - When you ask `front` for something to be done on a project, it hands your message to that project with `hand_over { scope }`: the host sends your own words, unchanged, as an ordinary turn of that project's thread, with that thread's mandate (acts included when the scope has a team), and makes the project the current topic. You see one answer, labelled `<scope> via front`; the log keeps front's `handover` entry, linked from the answer by `handoverFrom`. One hop only: a second `hand_over` in one message, or one from a front turn that was itself reached by a decline, is refused `hand-over limit`, and a project reached by hand-over that answers "not mine" is shown as it is.
 - `board` lists every open ticket first, then those in verify or merging, then the most recently closed until 12 KB, and ends with a line counting the closed tickets left out; its first line counts open, in verify and closed. Without a team, `front` gets one count line per team it can see.
@@ -63,6 +64,7 @@ Under `--home`:
 
 - `log/<yyyy-mm>.jsonl`: one entry per line, id `e-<UTC date>-<sequence>`: every operator line, answer, decline, refusal, error and command, with thread, time and cost; a later `{"patch":"<id>",…}` line amends an entry. The terminal prints what it renders from these entries.
 - `proc.json`: the running clodent process, while one runs.
+- `log/routes.jsonl`: who answered each message and how it was chosen; no message text.
 - `cost/<yyyy-mm>.jsonl`: one line when a turn is sent and one with its real cost when it ends.
 - `topics/<scope>.json`, `topics/<scope>~<slug>.json`: each thread's history.
 - `state.json`: the current topic.
@@ -88,3 +90,9 @@ clodent finds the tools through its environment: `CLODEX_INTENT_SOCK` is the soc
 - Without `--tools`, answers only: it proposes and sends nothing to a lead. With `--tools`, acts stay dry.
 - No pane in the app and no stop file; a question about two topics gets two answers, never a joined one.
 - The record store is read as it is; nothing here writes records.
+
+## Checking the router
+
+    node scripts/assistant-route-check.js --clodent <path> --home <scratch home> [--account-dir <dir>] [--model <id>] [--fixture <file>]
+
+Sends each sentence of the routing replay set (`test/fixtures/assistant-routing-replay.json`, the rows decided by the router or by the name check) to a real router process and prints one tab-separated line per sentence: the sentence, the expected member, the member chosen (with the rule when it was not the router's own choice), the router's confidence and its time in ms, then how many matched and the cost. It exits 2 when any sentence went elsewhere. It takes the home's lock, so pass a scratch `--home` while the Assistant runs. The suite does not run it against a real model.

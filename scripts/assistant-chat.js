@@ -9,8 +9,10 @@ const { createConversation, renderEntry, MODEL, EFFORT, CORE_FILE } = require('.
 const { createSupervisor } = require('../operator-assistant-supervisor.js');
 const { parseArgs, readKey, childEnvFor, checkClodent } = require('../operator-assistant-launch.js');
 const headlessLock = require('../headless-lock.js');
+const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('../operator-assistant-routing.js');
 
 const EXIT_WAIT_MS = 10000;
+const NO_ROUTER = '--no-router';
 
 function splitTools(argv) {
   const i = argv.indexOf('--tools');
@@ -25,7 +27,7 @@ function toolLines(e) {
   return (Array.isArray(e.tools) ? e.tools : []).map((t) => ({ text: `tool ${t.tool} · ${t.bytes} B · ${t.ok ? 'ok' : 'refused'}`, dim: true }));
 }
 
-async function runTools({ team, o, env, input, output, print, fail, tty, version }) {
+async function runTools({ team, o, env, input, output, print, fail, tty, version, noRouter }) {
   const fs = require('fs');
   const os = require('os');
   const { createService } = require('../operator-assistant-service.js');
@@ -53,6 +55,7 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
     hasTeam: (t) => t === team,
     broadcast: (e) => { for (const l of [...renderEntry(e), ...toolLines(e)]) print(l.text, l); },
     force: { enabled: true, acting: 'dry' },
+    routerOptions: noRouter ? { ask: null } : {},
     surface: 'terminal',
     supervisorOptions: {
       env,
@@ -95,7 +98,8 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
   const fail = (line) => { errput.write(`assistant-chat: ${line}\n`); return 1; };
   const split = splitTools(rawArgv);
   if (split.error) return fail(split.error);
-  const argv = split.argv;
+  const noRouter = split.argv.includes(NO_ROUTER);
+  const argv = split.argv.filter((a) => a !== NO_ROUTER);
   const args = parseArgs(argv, env);
   if (args.error) return fail(args.error);
   const o = args.options;
@@ -107,7 +111,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
   if (v.error) return fail(v.error);
   const tty = !!output.isTTY;
   const print = (text, { dim } = {}) => output.write(dim && tty ? `\x1b[2m${text}\x1b[0m\n` : `${text}\n`);
-  if (split.team) return runTools({ team: split.team, o, env, input, output, print, fail, tty, version: v.version });
+  if (split.team) return runTools({ team: split.team, o, env, input, output, print, fail, tty, version: v.version, noRouter });
   const lockArgs = { file: path.join(o.home, 'service.lock'), cmdline: () => null };
   require('fs').mkdirSync(o.home, { recursive: true, mode: 0o700 });
   const held = headlessLock.acquireLock(lockArgs);
@@ -121,8 +125,12 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
       if (e.kind === 'exit') { live.delete(e.pid); exited.splice(0).forEach((r) => r()); }
     },
   });
+  const routing = createRouting({
+    home: o.home, ask: noRouter ? null : processAsk(() => routerHandle(supervisor, { home: o.home, model: ROUTER_MODEL })),
+  });
+  if (!noRouter) startRouter(supervisor, { home: o.home, model: ROUTER_MODEL });
   const chat = createConversation({
-    home: o.home, recordsRoot: o.records, records, supervisor, secret: k.key,
+    home: o.home, recordsRoot: o.records, records, supervisor, secret: k.key, routing,
     onEntry: (e) => { for (const l of renderEntry(e)) print(l.text, l); },
   });
   print(`Assistant (clodent ${v.version}). Just type; /help lists the commands.${chat.current ? ` Current topic: ${chat.current}.` : ''}`, { dim: true });

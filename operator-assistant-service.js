@@ -16,6 +16,7 @@ const { readKey: realReadKey } = require('./operator-assistant-launch');
 const { createPool, encode } = require('./operator-assistant-pool');
 const { createReplies, failedText } = require('./operator-assistant-replies');
 const { createPool: createEventsPool } = require('./operator-assistant-events');
+const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('./operator-assistant-routing');
 const headlessLock = require('./headless-lock');
 
 const CONFIG_FILE = 'config.json';
@@ -36,7 +37,7 @@ function createService({
   fs = nodeFs, path = nodePath, net = nodeNet, crypto = nodeCrypto,
   createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey, makeTools = createTools,
   catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null,
-  seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null,
+  seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null, routerOptions = {},
 }) {
   const p = paths(home);
   const configFile = path.join(home, CONFIG_FILE);
@@ -118,6 +119,10 @@ function createService({
     supervisor = makeSupervisor();
     pool = createPool({ supervisor, home, fs, path, crypto, now });
     try { supervisor.reapOrphan(); } catch (e) { if (log) log.warn('assistant-service', `reap failed: ${(e && e.message) || e}`); }
+    if (routerOptions.ask !== null) {
+      const sup = supervisor;
+      setImmediate(() => { if (supervisor === sup) startRouter(sup, { home, model: config.routerModel || ROUTER_MODEL, path }, log); });
+    }
     if (watching) { replies = makeReplies(); replies.resume(); }
     eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact: (s) => { loadSecret(); return redact(s); }, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log });
   }
@@ -325,8 +330,16 @@ function createService({
           awaitReply: watching ? ({ op }) => (replies ? replies.wait(op) : Promise.resolve(null)) : null,
           teams: visibleTeams,
         });
+        const routerModel = config.routerModel || ROUTER_MODEL;
+        const sup = supervisor;
+        const routing = createRouting({
+          home, model: routerModel, now, log, fs, path, crypto,
+          ask: processAsk(() => (supervisor === sup && sup ? routerHandle(sup, { home, model: routerModel, path }) : null)),
+          ...routerOptions,
+        });
         parts.conv = createConversation({
-          home, recordsRoot, records, supervisor, secret, catalog, now, surface,
+          home, recordsRoot, records, supervisor, secret, catalog, now, surface, routing,
+          pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []),
           pool, tools: true, teamOf, frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: eventsQueue,
           onEntry: (e) => { if (firstId === null) firstId = e.id; push(e); },
         });

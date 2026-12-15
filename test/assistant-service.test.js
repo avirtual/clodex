@@ -191,7 +191,7 @@ test('front consults on the worker through its own channel: the consult job cann
   try {
     assert.strictEqual((await svc.send({ text: 'what ships on friday?' })).ok, true);
     assert.strictEqual(svc.state().current, 'clodex');
-    await svc.send({ text: 'and after that?' });
+    await svc.send({ text: '@clodex and after that?' });
     const replies = w.fakeLog().filter((l) => l.call).map((l) => [l.call.tool, l.reply.ok, l.reply.status]);
     assert.deepStrictEqual(replies, [['consult', false, 'not in mandate'], ['consult', true, 'ok'], ['consult', false, 'not in mandate']]);
     const deskSeed = fs.readFileSync(path.join(w.home, 'members', 'front', 'system.md'), 'utf8');
@@ -200,7 +200,7 @@ test('front consults on the worker through its own channel: the consult job cann
     assert.deepStrictEqual(w.answers().map((a) => [a.thread, a.via || null]), [['front', ['clodex']], ['clodex', null]]);
     const costDir = path.join(w.home, 'cost');
     const ledger = fs.readdirSync(costDir).flatMap((f) => fs.readFileSync(path.join(costDir, f), 'utf8').trim().split('\n').map((l) => JSON.parse(l)));
-    assert.deepStrictEqual(ledger.filter((l) => l.kind === 'turn').map((l) => [l.topic, l.tag.kind]), [['clodex', 'consult'], ['front', 'operator'], ['clodex', 'operator']]);
+    assert.deepStrictEqual(ledger.filter((l) => l.kind === 'turn').map((l) => [l.topic, l.tag.kind]), [['router', 'router'], ['clodex', 'consult'], ['front', 'operator'], ['clodex', 'operator']]);
   } finally {
     svc.dispose();
   }
@@ -572,7 +572,106 @@ test('two members run as two processes, each with its own prompt file, work dir 
     assert.ok(!JSON.stringify(st).includes(KEY));
     assert.deepStrictEqual(await svc.setConfig({ acting: 'off' }), { ok: true, problems: [] });
     assert.deepStrictEqual(svc.state().pool.map((r) => r.state), ['cold', 'cold']);
-    assert.deepStrictEqual(Object.values(w.supervisors[0].members()).map((s) => s.proc), ['down', 'down']);
+    assert.deepStrictEqual(Object.entries(w.supervisors[0].members()).map(([n, s]) => [n, s.proc]).sort(), [['@clodex', 'down'], ['@loose', 'down'], ['router', 'down']]);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('a valid high-confidence router id cannot produce a send to another team; the router runs cheap, toolless and socketless, and its cost is in the ledger', async () => {
+  const send = { tool: 'message_lead', args: { team: 'loose', text: 'stop' } };
+  const w = world({ acting: 'on', memberCalls: [[send], [send]] });
+  const fakeFile = path.join(w.home, 'clodent-home', 'fake.json');
+  fs.writeFileSync(fakeFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(fakeFile, 'utf8')), router: ['{"member":"clodex","confidence":"high"}'] }));
+  const svc = createService(w.deps({ routerOptions: { timeoutMs: 60000 } }));
+  try {
+    assert.strictEqual((await svc.send({ text: 'tell the lead to stop' })).ok, true);
+    assert.strictEqual((await svc.send({ text: `ask the loose lead to stop ${KEY}` })).ok, true);
+    assert.deepStrictEqual(w.answers().map((a) => a.thread), ['clodex', 'front']);
+    assert.deepStrictEqual(w.fakeLog().filter((l) => l.call).map((l) => [l.call.tool, l.reply.status]), [['message_lead', 'not your team'], ['message_lead', 'not in mandate']]);
+    assert.deepStrictEqual(w.delivered, []);
+    const routes = fs.readFileSync(path.join(w.home, 'log', 'routes.jsonl'), 'utf8');
+    assert.deepStrictEqual(routes.trim().split('\n').map((l) => JSON.parse(l)).map((r) => [r.member, r.how, r.confidence]), [['clodex', 'router', 'high'], ['front', 'check', 'high']]);
+    assert.ok(!routes.includes(KEY));
+    const spawn = w.fakeLog().find((l) => l.spawn && l.router);
+    assert.ok(spawn, 'ENTER: the router was spawned');
+    assert.strictEqual(spawn.spawn[spawn.spawn.indexOf('--model') + 1], 'claude-haiku-5-5');
+    assert.ok(!spawn.envKeys.includes('CLODEX_INTENT_SOCK'));
+    assert.ok(!fs.existsSync(path.join(w.home, 'chan', 'router')));
+    const routerIn = w.fakeLog().filter((l) => l.in && l.in.type === 'user' && l.in.message.content.startsWith('{"members"'));
+    assert.strictEqual(routerIn.length, 2);
+    assert.ok(routerIn[1].in.message.content.includes('[key]') && !routerIn[1].in.message.content.includes(KEY));
+    const costDir = path.join(w.home, 'cost');
+    const ledger = fs.readdirSync(costDir).flatMap((f) => fs.readFileSync(path.join(costDir, f), 'utf8').trim().split('\n').map((l) => JSON.parse(l)));
+    assert.deepStrictEqual(ledger.filter((l) => l.kind === 'turn' && l.topic === 'router').map((l) => [l.model, l.usd, l.error]), [['claude-haiku-5-5', 0.0004, null], ['claude-haiku-5-5', 0.0004, null]]);
+    assert.ok(!svc.state().pool.some((r) => r.member === 'router'));
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('the router process is started with the Assistant, before its first message, and is not started under --no-router', async () => {
+  for (const ask of [undefined, null]) {
+    const w = world({ acting: 'dry' });
+    const fakeFile = path.join(w.home, 'clodent-home', 'fake.json');
+    fs.writeFileSync(fakeFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(fakeFile, 'utf8')), router: ['{"member":"front","confidence":"high"}'] }));
+    let spawned;
+    const routerUp = new Promise((resolve) => { spawned = resolve; });
+    const said = [];
+    const svc = createService(w.deps({
+      routerOptions: ask === null ? { ask: null } : {},
+      createSupervisor: (o) => {
+        const s = createSupervisor({ ...o, log: (e) => { said.push([e.kind, e.proc]); if (e.kind === 'spawn' && e.proc === 'router') spawned(); if (o.log) o.log(e); } });
+        w.supervisors.push(s);
+        return s;
+      },
+    }));
+    try {
+      if (ask === undefined) {
+        await routerUp;
+        assert.deepStrictEqual(said.filter(([k]) => k === 'spawn'), [['spawn', 'router']]);
+        assert.deepStrictEqual(w.fakeLog().filter((l) => l.in), [], 'no message has been sent yet');
+      }
+      assert.strictEqual((await svc.send({ text: 'what can you do?' })).ok, true);
+      assert.deepStrictEqual(said.filter(([k, p]) => k === 'spawn' && p === 'router').length, ask === null ? 0 : 1);
+    } finally {
+      svc.dispose();
+    }
+  }
+});
+
+test('Stop pressed while the router is deciding ends the message: no member turn runs and nothing is sent to a lead', async () => {
+  const send = { tool: 'message_lead', args: { team: 'clodex', text: 'stop' } };
+  const w = world({ acting: 'on', memberCalls: [[send]] });
+  let asked;
+  const routerAsked = new Promise((resolve) => { asked = resolve; });
+  let release;
+  const ask = () => { asked(); return new Promise((resolve) => { release = resolve; }); };
+  const svc = createService(w.deps({ routerOptions: { ask, timeoutMs: 60000 } }));
+  try {
+    const sent = svc.send({ text: 'tell the lead to stop' });
+    await routerAsked;
+    assert.deepStrictEqual(await svc.abort(), { ok: true });
+    release({ text: '{"member":"clodex","confidence":"high"}', isError: false, costUsd: 0.0004 });
+    assert.strictEqual((await sent).ok, true);
+    assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'operator' || e.kind === 'aborted' || e.kind === 'answer').map((e) => [e.kind, e.thread || null]), [['operator', null], ['aborted', 'clodex']]);
+    assert.deepStrictEqual(w.fakeLog().filter((l) => l.in || l.call), []);
+    assert.deepStrictEqual(w.delivered, []);
+    const routes = fs.readFileSync(path.join(w.home, 'log', 'routes.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepStrictEqual(routes.map((r) => [r.member, r.how]), [['clodex', 'router']]);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('with the router process failing to start, the Assistant still answers, routed by the host rule', async () => {
+  const w = world({ acting: 'dry' });
+  const svc = createService(w.deps());
+  try {
+    assert.strictEqual((await svc.send({ text: 'what ships?' })).ok, true);
+    assert.deepStrictEqual(w.answers().map((a) => [a.kind, a.thread]), [['answer', 'front']]);
+    const routes = fs.readFileSync(path.join(w.home, 'log', 'routes.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepStrictEqual(routes.map((r) => [r.member, r.how, r.routerUsd]), [['front', 'fallback', null]]);
   } finally {
     svc.dispose();
   }
