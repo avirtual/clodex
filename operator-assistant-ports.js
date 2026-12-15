@@ -8,7 +8,7 @@ const GIT_TIMEOUT_MS = 5000;
 const RELEASE_GIT_TIMEOUT_MS = 2000;
 const RELEASE_TAGS = 'v[0-9]*';
 const SHA_RE = /^[0-9a-f]{7,64}$/i;
-const UNAVAILABLE = 'unavailable';
+const NOT_READ = 'unavailable';
 const STATUS_ARGS = Object.freeze(['status', '--porcelain']);
 const STAT_ARGS = Object.freeze(['diff', '--stat']);
 const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
@@ -277,14 +277,14 @@ function createLocalPorts({
   }
 
   async function releasedIn(root, sha) {
-    if (!root || typeof sha !== 'string' || !SHA_RE.test(sha)) return UNAVAILABLE;
+    if (!root || typeof sha !== 'string' || !SHA_RE.test(sha)) return NOT_READ;
     const out = await git(root, ['tag', '--list', RELEASE_TAGS, '--sort=v:refname', '--contains', sha], RELEASE_GIT_TIMEOUT_MS);
-    if (out === null) return UNAVAILABLE;
+    if (out === null) return NOT_READ;
     return out.split('\n').map((s) => s.trim()).find(Boolean) || 'not released';
   }
 
   async function releaseFacts(root) {
-    const none = { releaseTag: UNAVAILABLE, releaseDate: UNAVAILABLE, mergesSinceRelease: UNAVAILABLE };
+    const none = { releaseTag: NOT_READ, releaseDate: NOT_READ, mergesSinceRelease: NOT_READ };
     if (!root) return none;
     const described = await git(root, ['describe', '--tags', '--abbrev=0', '--match', RELEASE_TAGS, 'HEAD'], RELEASE_GIT_TIMEOUT_MS);
     const tag = described === null ? '' : described.trim();
@@ -295,8 +295,8 @@ function createLocalPorts({
     const n = count === null ? NaN : Number(count.trim());
     return {
       releaseTag: tag,
-      releaseDate: date && date.trim() ? date.trim() : UNAVAILABLE,
-      mergesSinceRelease: count !== null && count.trim() && Number.isInteger(n) ? n : UNAVAILABLE,
+      releaseDate: date && date.trim() ? date.trim() : NOT_READ,
+      mergesSinceRelease: count !== null && count.trim() && Number.isInteger(n) ? n : NOT_READ,
     };
   }
 
