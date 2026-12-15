@@ -132,7 +132,7 @@ test('each gate refusal is a literal result, leaves one refused entry and zero d
 
 test('dry writes the would entry and makes zero calls', async () => {
   const { acts, calls, journal } = rig({ mode: 'dry' });
-  assert.deepStrictEqual(await acts.run({ job: job(), generation: 1, verb: 'request_status', args: { ticket: 't5' } }), { ok: true, status: 'would', reply: 'dry run: would have sent to lead-a on team a; nothing was sent' });
+  assert.deepStrictEqual(await acts.run({ job: job(), generation: 1, verb: 'request_status', args: { ticket: 't5' } }), { ok: true, status: 'would', reply: 'acting is set to dry run, so nothing was sent; it would have gone to lead-a on team a' });
   assert.deepStrictEqual(calls, []);
   assert.deepStrictEqual(journal, [
     ['append', { kind: 'act', state: 'would', op: OP_STATUS, verb: 'request_status', job: 'j1', mandate: { node: '', team: 'a', verbs: ['request_status', 'message_lead'] }, trigger: { kind: 'operator', turn: 3 }, to: { node: '', team: 'a', seat: 'lead-a' }, payload: TEMPLATE, disposition: 'dry', subject: { ticket: 't5', version: 'open#2' } }],

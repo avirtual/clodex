@@ -212,7 +212,7 @@ function createActs({
         }
         markAsked(verb, turnKey);
         sentTo(job, r.to, false);
-        return { ok: true, status: 'would', reply: `dry run: would have sent to ${r.to.seat} on team ${r.to.team}; nothing was sent` };
+        return { ok: true, status: 'would', reply: `acting is set to dry run, so nothing was sent; it would have gone to ${r.to.seat} on team ${r.to.team}` };
       }
       const prior = claims.get(r.op);
       const kind = blockOf(prior);

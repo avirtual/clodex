@@ -144,7 +144,7 @@ test('request_status: off refuses with zero calls, dry writes a would entry with
     assert.deepStrictEqual(w.delivered, []);
     assert.deepStrictEqual(await svc.setConfig({ acting: 'dry' }), { ok: true, problems: [] });
     await svc.send({ text: 'chase t7' });
-    assert.deepStrictEqual(replies()[1], { ok: true, status: 'would', reply: 'dry run: would have sent to clodex-lead on team clodex; nothing was sent' });
+    assert.deepStrictEqual(replies()[1], { ok: true, status: 'would', reply: 'acting is set to dry run, so nothing was sent; it would have gone to clodex-lead on team clodex' });
     assert.deepStrictEqual(w.delivered, []);
     const would = svc.log({}).entries.filter((e) => e.kind === 'act' && e.state === 'would');
     assert.deepStrictEqual(would.map((e) => [e.verb, e.to, e.payload, e.disposition]), [['request_status', { node: '', team: 'clodex', seat: 'clodex-lead', source: `${JSON.parse(fs.readFileSync(path.join(w.home, 'node.json'), 'utf8')).id}:1:clodex@0` }, STATUS_TEXT, 'dry']]);
@@ -1095,6 +1095,25 @@ test('a stopped turn that already sent to a lead: the send stands and the stoppe
     assert.deepStrictEqual([row.requestId, row.text], ['sent-0001', 'Stopped. It had already sent a message to the lead of clodex; that message stays sent.']);
   } finally {
     g.open(0);
+    svc.dispose();
+  }
+});
+
+test('a message to a lead not sent reads differently under dry run and under off, so the member can name the switch', async () => {
+  const ml = { tool: 'message_lead', args: { team: 'clodex', text: 'In the Members view, what does the add peer team button do?' } };
+  const w = world({ acting: 'dry', calls: [[ml], [ml]] });
+  const svc = createService(w.deps());
+  const replies = () => w.fakeLog().filter((l) => l.call).map((l) => l.reply);
+  try {
+    await svc.send({ text: '@clodex what does add peer team do?' });
+    assert.deepStrictEqual(await svc.setConfig({ acting: 'off' }), { ok: true, problems: [] });
+    await svc.send({ text: '@clodex what does add peer team do?' });
+    assert.deepStrictEqual(replies(), [
+      { ok: true, status: 'would', reply: 'acting is set to dry run, so nothing was sent; it would have gone to clodex-lead on team clodex' },
+      { ok: false, status: 'acting is off', error: 'message_lead refused (acting is off): acting is off for this job. Nothing was sent.' },
+    ]);
+    assert.deepStrictEqual(w.delivered, []);
+  } finally {
     svc.dispose();
   }
 });
