@@ -704,7 +704,8 @@ test('a member still starting when acting goes off is stopped once its start com
     assert.strictEqual(st().proc, 'starting', 'ENTER: the member was still starting when Off returned');
     const exited = new Promise((resolve) => child.once('exit', resolve));
     fs.writeFileSync(gate, '');
-    assert.strictEqual((await sending).ok, false);
+    assert.strictEqual((await sending).ok, true);
+    assert.deepStrictEqual(w.broadcasts.filter((e) => ['operator', 'aborted', 'answer', 'act'].includes(e.kind)).map((e) => [e.kind, e.thread || null]), [['operator', null], ['aborted', 'clodex']]);
     assert.strictEqual(st().proc, 'down');
     assert.deepStrictEqual(svc.state().pool.map((r) => [r.member, r.state]), [['clodex', 'cold']]);
     await exited;
