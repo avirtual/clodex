@@ -234,6 +234,7 @@ const FORMAT = {
       `newest version tag on the project checkout: ${shown(h.releaseTag)}`,
       `that tag's commit date: ${shown(h.releaseDate)}`,
       `merges on the checkout since that tag: ${shown(h.mergesSinceRelease)}`,
+      ...(h.releaseWhy ? [`release facts unavailable: ${h.releaseWhy}`] : []),
     ].join('\n');
   },
 };
