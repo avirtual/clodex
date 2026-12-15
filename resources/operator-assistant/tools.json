@@ -14,7 +14,7 @@
   },
   {
     "name": "ticket",
-    "description": "One ticket whole: fields, events, spec and report (each cut at 6 KB).",
+    "description": "One ticket whole: fields, events, spec and report (each cut at 6 KB). A merged local ticket carries releasedIn, read now from the project checkout: the first version tag containing its merge commit, 'not released', or 'unavailable'.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -113,10 +113,12 @@
   },
   {
     "name": "host",
-    "description": "This app as it runs now: its name, the version running on this machine, when it started, the node name and whether it is the packaged app. It does not know the latest published release, which needs the network: for that, ask the lead.",
+    "description": "This app as it runs now: its name, the version running on this machine, when it started, the node name and whether it is the packaged app. From the team's project checkout, read now: the newest version tag on its HEAD, that tag's commit date and how many merges landed after it (merged work not yet in a tag); each is 'unavailable' when there is no checkout or git fails. It does not know a release published but not in the checkout, which needs the network: for that, ask the lead. Omit team to use your job's team.",
     "inputSchema": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "team": { "type": "string", "description": "Team whose project checkout gives the release facts." }
+      },
       "additionalProperties": false
     }
   },

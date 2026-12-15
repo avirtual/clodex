@@ -19,7 +19,7 @@ const ALL_TEAMS = '*';
 const DEFAULT_LIMIT = 20;
 const BOARD_BUDGET = TEXT_CAP - 256;
 const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 * 1000, consult: 480 * 1000, request_status: 300 * 1000, message_lead: 300 * 1000 };
-const TEAM_ARG_VERBS = new Set(['board', 'ticket', 'team', 'seats', 'inbox']);
+const TEAM_ARG_VERBS = new Set(['board', 'ticket', 'team', 'seats', 'inbox', 'host']);
 const SEAT_ARG_VERBS = new Set(['seat_output', 'seat_files']);
 const HOST_VERBS = ['consult', 'hand_over', 'propose_assignment'];
 const MERGE_WAITS = ['suite-in-flight', 'queued', 'merging'];
@@ -231,6 +231,9 @@ const FORMAT = {
       `started: ${h.startedAt == null ? 'unknown' : minuteText(h.startedAt)}`,
       `node: ${shown(h.node)}`,
       `packaged: ${h.packaged ? 'yes' : 'no'}`,
+      `newest version tag on the project checkout: ${shown(h.releaseTag)}`,
+      `that tag's commit date: ${shown(h.releaseDate)}`,
+      `merges on the checkout since that tag: ${shown(h.mergesSinceRelease)}`,
     ].join('\n');
   },
 };
@@ -244,7 +247,7 @@ const PORT_CALL = {
   seat_files: (p, a) => p.seatFiles({ seat: a.seat, kind: a.kind, path: a.path }),
   inbox: (p, a) => p.inbox({ team: a.team, unread: a.unread === true, limit: a.limit || DEFAULT_LIMIT }),
   records: (p, a) => p.records({ scope: a.scope, id: a.id, ids: a.ids, text: a.text, topic: a.topic, since: a.since }),
-  host: (p) => p.host(),
+  host: (p, a) => p.host({ team: a.team }),
 };
 
 const PORT_NAME = { seat_output: 'seatOutput', seat_files: 'seatFiles' };
@@ -418,7 +421,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     if (TEAM_ARG_VERBS.has(tool)) {
       if (args.team === undefined && bound && allowed.length === 1 && !(tool === 'board' && mandate.peers.length)) args.team = allowed[0];
       if (bound && args.team !== undefined && !allowed.includes(args.team)) return notYours();
-      if (args.team === undefined && (bound ? tool !== 'board' : tool !== 'inbox' && tool !== 'board')) return refuseCall('invalid', 'missing key: team');
+      if (args.team === undefined && tool !== 'host' && (bound ? tool !== 'board' : tool !== 'inbox' && tool !== 'board')) return refuseCall('invalid', 'missing key: team');
     } else if (tool === 'records') {
       if (bound && args.scope !== (mandate.scope || mandate.team)) return notYours();
     } else if (SEAT_ARG_VERBS.has(tool) && bound) {

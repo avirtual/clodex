@@ -175,3 +175,79 @@ test('an existing team with no tickets or seats reads as empty, not as not found
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: {} }), { ok: true, status: 'ok', reply: READ_AT + 'board b: 0 open, 0 in verify, 0 closed' });
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'seats', args: {} }), { ok: true, status: 'ok', reply: READ_AT + 'seats of b: 0' });
 });
+
+function releaseRig(gitOut, { root = '/r/a', events = null } = {}) {
+  const calls = [];
+  const tickets = [
+    { id: 't5', state: 'done', events: [{ kind: 'merged', sha: 'abc1234def' }] },
+    { id: 't6', state: 'done', events: [{ kind: 'merged', sha: '--upload-pack=x' }] },
+    { id: 't7', state: 'open', events: events || [] },
+  ];
+  const ports = createLocalPorts({
+    ticketsStore: { read: () => tickets, withArchive: (r, rows) => rows },
+    loadManifest: (name) => (name === 'a' ? { name: 'a', root } : null),
+    execFile: (cmd, args, opts, cb) => { calls.push([cmd, args, opts]); const o = gitOut[args.join(' ')]; cb(o === undefined ? new Error('git') : null, o || ''); },
+    hostInfo: () => ({ name: 'Clodex', version: '5.246.0', startedAt: 1000, node: 'murmur', packaged: true }),
+    fs: {}, path,
+  });
+  return { ports, calls };
+}
+
+const DESCRIBE = 'describe --tags --abbrev=0 --match v[0-9]* HEAD';
+const TAG_DATE = 'log -1 --format=%cI refs/tags/v5.246.0';
+const MERGES = 'rev-list --count --merges refs/tags/v5.246.0..HEAD';
+const CONTAINS = 'tag --list v[0-9]* --sort=v:refname --contains abc1234def';
+const APP = { name: 'Clodex', version: '5.246.0', startedAt: 1000, node: 'murmur', packaged: true, note: null };
+
+test('host reads the newest version tag, its date and the merges after it from the team checkout, through execFile with an array and a 2 s timeout', async () => {
+  const { ports, calls } = releaseRig({ [DESCRIBE]: 'v5.246.0\n', [TAG_DATE]: '2026-12-15T08:00:00+00:00\n', [MERGES]: '3\n' });
+  assert.deepStrictEqual(await ports.host({ team: 'a' }), { ...APP, releaseTag: 'v5.246.0', releaseDate: '2026-12-15T08:00:00+00:00', mergesSinceRelease: 3 });
+  assert.deepStrictEqual(calls, [
+    ['git', ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', 'HEAD'], { cwd: '/r/a', timeout: 2000, maxBuffer: 1024 * 1024 }],
+    ['git', ['log', '-1', '--format=%cI', 'refs/tags/v5.246.0'], { cwd: '/r/a', timeout: 2000, maxBuffer: 1024 * 1024 }],
+    ['git', ['rev-list', '--count', '--merges', 'refs/tags/v5.246.0..HEAD'], { cwd: '/r/a', timeout: 2000, maxBuffer: 1024 * 1024 }],
+  ]);
+});
+
+test('host release facts are unavailable, never absent, when git fails or there is no checkout', async () => {
+  const none = { ...APP, releaseTag: 'unavailable', releaseDate: 'unavailable', mergesSinceRelease: 'unavailable' };
+  const failing = releaseRig({});
+  assert.deepStrictEqual(await failing.ports.host({ team: 'a' }), none);
+  assert.strictEqual(failing.calls.length, 1);
+  const partly = releaseRig({ [DESCRIBE]: 'v5.246.0\n' });
+  assert.deepStrictEqual(await partly.ports.host({ team: 'a' }), { ...none, releaseTag: 'v5.246.0' });
+  const noTeam = releaseRig({ [DESCRIBE]: 'v5.246.0\n' });
+  assert.deepStrictEqual(await noTeam.ports.host({}), none);
+  assert.deepStrictEqual(await noTeam.ports.host({ team: 'zz' }), none);
+  assert.deepStrictEqual(noTeam.calls, []);
+});
+
+test('a merged ticket carries releasedIn: the first version tag containing its merge commit, not released, or unavailable', async () => {
+  const contained = releaseRig({ [CONTAINS]: 'v5.246.0\nv5.247.0\n' });
+  assert.deepStrictEqual(await contained.ports.ticket({ team: 'a', id: 't5' }), { id: 't5', state: 'done', events: [{ kind: 'merged', sha: 'abc1234def' }], releasedIn: 'v5.246.0' });
+  assert.deepStrictEqual(contained.calls, [['git', ['tag', '--list', 'v[0-9]*', '--sort=v:refname', '--contains', 'abc1234def'], { cwd: '/r/a', timeout: 2000, maxBuffer: 1024 * 1024 }]]);
+  const uncontained = releaseRig({ [CONTAINS]: '' });
+  assert.strictEqual((await uncontained.ports.ticket({ team: 'a', id: 't5' })).releasedIn, 'not released');
+  const failing = releaseRig({});
+  assert.strictEqual((await failing.ports.ticket({ team: 'a', id: 't5' })).releasedIn, 'unavailable');
+  const noCheckout = releaseRig({ [CONTAINS]: 'v5.246.0\n' }, { root: '' });
+  assert.strictEqual((await noCheckout.ports.ticket({ team: 'a', id: 't5' })).releasedIn, 'unavailable');
+  assert.deepStrictEqual(noCheckout.calls, []);
+});
+
+test('a non-hex merge sha makes no git call, and an unmerged ticket has no releasedIn', async () => {
+  const { ports, calls } = releaseRig({});
+  assert.strictEqual((await ports.ticket({ team: 'a', id: 't6' })).releasedIn, 'unavailable');
+  assert.deepStrictEqual(await ports.ticket({ team: 'a', id: 't7' }), { id: 't7', state: 'open', events: [] });
+  assert.deepStrictEqual(calls, []);
+});
+
+test('the host tool shows the release facts of the job team checkout', async () => {
+  const { ports, calls } = releaseRig({ [DESCRIBE]: 'v5.246.0\n', [TAG_DATE]: '2026-12-15T08:00:00+00:00\n', [MERGES]: '3\n' });
+  const proc = { generation: 1 };
+  const job = { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: READ_VERBS }, calls: [] };
+  const tools = createTools({ ports: { local: ports }, jobOf: (p) => (p === proc ? job : null), now: () => 100000 });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'host', args: {} }), { ok: true, status: 'ok', reply: READ_AT + 'app: Clodex\nrunning version: 5.246.0\nstarted: 1970-01-01 00:00Z\nnode: murmur\npackaged: yes\nnewest version tag on the project checkout: v5.246.0\nthat tag\'s commit date: 2026-12-15T08:00:00+00:00\nmerges on the checkout since that tag: 3' });
+  assert.strictEqual(calls[0][2].cwd, '/r/a');
+  assert.strictEqual((await tools.handle(proc, { tool: 'host', args: { team: 'b' } })).status, 'not your team');
+});

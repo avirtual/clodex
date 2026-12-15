@@ -81,6 +81,8 @@ A record is what was true when it was written. Every record the Assistant holds 
 
 For anything that changes, such as a version, a ticket's state or who is working on what, it reads a live source before answering. The `host` read gives the name and version of the Clodex that is running, when it started, its node name and whether it is the packaged app; it does not know the latest published release, which needs the network, so for that it asks the lead. When it answers from a record about something that may have changed, it gives the record's date. Decisions and rulings are not hedged with dates: they change only when a later record supersedes them.
 
+What it can tell about releases is read from the team's project checkout, without the network, each time it is asked. `host` adds the newest version tag on the checkout's HEAD, that tag's commit date and how many merges landed after it, which is merged work no release contains yet. `ticket` adds `releasedIn` to a merged ticket: the first version tag that contains its merge commit, or `not released`. Each git call is bounded at 2 seconds; with no checkout, or when git fails, those fields say `unavailable`. Before it calls work released, unreleased or the newest, it reads them in that turn. A release published from a checkout this app cannot see is still a question for the lead.
+
 ## Acting
 
 The switch in the header sets acting:
