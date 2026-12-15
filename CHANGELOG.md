@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Added: The Assistant notes ticket events as they happen (opened, done, reviewed, merged, escalated) and brings up the ones that matter with your next message.
+
 ## 5.245.2 — 2026-12-14
 
 - Fixed: In the Assistant console a sent message leaves the input at once and shows as working, and your messages carry the same icon as in a session's view.

@@ -50,6 +50,7 @@ const SCANNED_MODULES = [
   'assistant-sleep.js',
   'operator-assistant-replies.js',
   'operator-assistant-retrieve.js',
+  'operator-assistant-events.js',
   'idle-pause.js',
   'loop-stall.js',
   'jsonl-scan.js',

@@ -140,7 +140,7 @@ function renderEntry(e) {
 function createConversation({
   home, recordsRoot, records, supervisor, secret = null, catalog = CATALOG,
   now = () => new Date(), onEntry = () => {}, feed = null, estimate = null, surface = 'terminal',
-  teamOf = () => null, tools = false, frontVerbs = null, acting = () => null, waiting = null, peers = null,
+  teamOf = () => null, tools = false, frontVerbs = null, acting = () => null, waiting = null, peers = null, events = null,
 }) {
   const p = paths(home);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -447,8 +447,10 @@ function createConversation({
     const fed = feed ? feed(thread, at) : null;
     const est = estimate ? estimate(thread, at) : null;
     const front = kind === 'operator' && thread === FRONT ? frontContext(at) : null;
-    const extra = [fed, front, tail.text, ...parts];
+    const batch = events && (kind === 'operator' || kind === 'followup') ? events.take(thread, at) : null;
+    const extra = [fed, front, batch && batch.text, tail.text, ...parts];
     const r = await runJob(job, text, extra, { siblings, replyTo });
+    if (events && (kind === 'operator' || kind === 'followup') && r.outcome === 'answer') events.commit(batch || { member: thread, upTo: null }, { text: r.text, operator: kind === 'operator' });
     const via = viaFront ? [FRONT] : [...new Set(job.consulted)];
     const common = { thread, replyTo, job: kind, role: job.role, ...(fanned ? { fanned: true } : {}), ...(from ? { handoverFrom: from } : {}), ...(followUp ? { followUp } : {}) };
     const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
