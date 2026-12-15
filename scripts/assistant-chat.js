@@ -10,7 +10,7 @@ const { createSupervisor } = require('../operator-assistant-supervisor.js');
 const { parseArgs, readKey, childEnvFor, checkClodent } = require('../operator-assistant-launch.js');
 const headlessLock = require('../headless-lock.js');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('../operator-assistant-routing.js');
-const { BOX_HOLD_STEP } = require('../operator-assistant-events.js');
+const { BOX_HOLD_STEP, NAME_RE: TEAM_RE } = require('../operator-assistant-events.js');
 
 const EXIT_WAIT_MS = 10000;
 const TICKET_POLL_MS = 30 * 1000;
@@ -25,13 +25,69 @@ const BENCH_EVENTS = Object.freeze({
   'box-hold': { kind: 'verify-hold', step: BOX_HOLD_STEP },
 });
 const SUBMIT_POLL_MS = 500;
+const BOARD_NO_SEAT_OUTPUT = 'a bench board has no live seats, so no seat output is read';
+const BOARD_NO_SEAT_FILES = 'a bench board has no live seats, so no seat files are read';
+const BOARD_NO_INBOX = 'a bench board has no inbox';
+
+function splitOption(argv, flag, what) {
+  const i = argv.indexOf(flag);
+  if (i < 0) return { argv, value: null };
+  const value = argv[i + 1];
+  if (value === undefined || value.startsWith('--')) return { error: `${flag} needs ${what}` };
+  return { argv: [...argv.slice(0, i), ...argv.slice(i + 2)], value };
+}
 
 function splitTools(argv) {
-  const i = argv.indexOf('--tools');
-  if (i < 0) return { argv, team: null };
-  const team = argv[i + 1];
-  if (team === undefined || team.startsWith('--')) return { error: '--tools needs a team name' };
-  return { argv: [...argv.slice(0, i), ...argv.slice(i + 2)], team };
+  const tools = splitOption(argv, '--tools', 'a team name');
+  if (tools.error) return tools;
+  const board = splitOption(tools.argv, '--board', 'a board file');
+  if (board.error) return board;
+  if (tools.value !== null && board.value !== null) return { error: '--board and --tools cannot be used together' };
+  return { argv: board.argv, team: tools.value, board: board.value };
+}
+
+function readBoard(file, fs) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (err) { return { error: `--board ${file}: ${err.code || err.message}` }; }
+  let b;
+  try { b = JSON.parse(text); } catch { return { error: `--board ${file}: not JSON` }; }
+  if (!b || typeof b !== 'object' || typeof b.team !== 'string' || !TEAM_RE.test(b.team)) return { error: `--board ${file}: no team name` };
+  if (!Array.isArray(b.tickets)) return { error: `--board ${file}: no tickets list` };
+  return { board: b };
+}
+
+const TIME_KEY_RE = /^(at|[a-zA-Z]+At)$/;
+
+function shiftTimes(v, by) {
+  if (Array.isArray(v)) return v.map((x) => shiftTimes(x, by));
+  if (!v || typeof v !== 'object') return v;
+  const out = {};
+  for (const [k, x] of Object.entries(v)) out[k] = TIME_KEY_RE.test(k) && Number.isFinite(x) ? x + by : shiftTimes(x, by);
+  return out;
+}
+
+function toNow(tickets, nowMs) {
+  const ats = tickets.flatMap((t) => (Array.isArray(t.events) ? t.events : [])).map((e) => e && e.at).filter(Number.isFinite);
+  return ats.length ? shiftTimes(tickets, nowMs - Math.max(...ats)) : tickets;
+}
+
+function boardSource(board, root, nowMs) {
+  const rows = toNow(board.tickets.filter((t) => t && typeof t === 'object' && !Array.isArray(t)), nowMs);
+  const seats = (Array.isArray(board.seats) ? board.seats : []).filter((s) => s && typeof s.name === 'string').map((s) => ({ ...s, team: board.team }));
+  const manifest = { name: board.team, root, lead: typeof board.lead === 'string' ? board.lead : null, roles: {}, roster: seats.map((s) => ({ seat: s.name, role: typeof s.role === 'string' ? s.role : null })) };
+  const ticketsStore = { read: (r) => (r === root ? rows : []), withArchive: (_r, list) => list };
+  return { manifest, rows, ticketsStore, sessions: () => seats };
+}
+
+function boardEvents(manifest, rows) {
+  const seen = [];
+  let save = null;
+  const { createTicketEvents } = require('../ticket-events.js');
+  const events = createTicketEvents({ store: { onSave: (fn) => { save = fn; return () => {}; } }, teamsOfRoot: () => [manifest.name], now: () => 0 });
+  events.on((ev) => seen.push(ev));
+  save(manifest.root, rows);
+  events.dispose();
+  return seen.sort((a, b) => a.at - b.at);
 }
 
 function toolLines(e) {
@@ -41,37 +97,60 @@ function toolLines(e) {
 
 const SCRIPT_LEAVES_OUT = Object.freeze(['teamOfSeat', 'transcriptPath', 'tailMessages', 'notifications']);
 
-function localPortDeps({ ticketsStore, loadManifest, fs, recordsRoot, hostInfo }) {
-  return { ticketsStore, loadManifest, sessions: () => [], execFile: require('child_process').execFile, fs, path, recordsLib: records, recordsRoot, hostInfo };
+function localPortDeps({ ticketsStore, loadManifest, fs, recordsRoot, hostInfo, sessions = () => [] }) {
+  return { ticketsStore, loadManifest, sessions, execFile: require('child_process').execFile, fs, path, recordsLib: records, recordsRoot, hostInfo };
 }
 
-async function runTools({ team, o, env, input, output, print, fail, tty, version, noRouter, pollTimers }) {
+async function runTools({ team: toolsTeam, boardFile, o, env, input, output, print, fail, tty, version, noRouter, pollTimers, openStore }) {
   const fs = require('fs');
   const os = require('os');
   const { createService } = require('../operator-assistant-service.js');
   const { createTeamManifest } = require('../team-manifest.js');
-  const { createTicketsStore } = require('../tickets-store.js');
-  const { createLocalPorts, NO_SOURCE } = require('../operator-assistant-ports.js');
+  const { createLocalPorts, NO_SOURCE, unavailable } = require('../operator-assistant-ports.js');
   const { createTicketEvents } = require('../ticket-events.js');
-  const base = env.CLODEX_HOME || path.join(os.homedir(), '.clodex');
-  let manifest;
-  try { manifest = createTeamManifest({ fs, clodexHome: base }).loadManifest(team); } catch (err) { return fail(`--tools ${team}: ${err.message}`); }
-  const ticketsStore = createTicketsStore({ fs, path, clodexHome: base, warn: () => {} });
-  const loadManifest = (name) => (name === team ? manifest : null);
   const checkoutHost = { name: 'Clodex', version: require('../package.json').version, startedAt: Date.now(), node: os.hostname(), packaged: false, note: 'this checkout, not a running app' };
-  const local = {
-    ...createLocalPorts(localPortDeps({ ticketsStore, loadManifest, fs, recordsRoot: o.records, hostInfo: () => checkoutHost })),
-    seats: async () => NO_SOURCE, seatOutput: async () => NO_SOURCE, seatFiles: async () => NO_SOURCE, inbox: async () => NO_SOURCE, seatTeam: () => null,
+  let team;
+  let manifest;
+  let local;
+  let seed = [];
+  let ticketEvents = null;
+  let poller = null;
+  if (boardFile !== null) {
+    const read = readBoard(boardFile, fs);
+    if (read.error) return fail(read.error);
+    const src = boardSource(read.board, path.resolve(__dirname, '..'), Date.now());
+    team = read.board.team;
+    manifest = src.manifest;
+    const loadManifest = (name) => (name === team ? manifest : null);
+    local = {
+      ...createLocalPorts(localPortDeps({ ticketsStore: src.ticketsStore, loadManifest, fs, recordsRoot: o.records, hostInfo: () => checkoutHost, sessions: src.sessions })),
+      seatOutput: async () => unavailable(BOARD_NO_SEAT_OUTPUT), seatFiles: async () => unavailable(BOARD_NO_SEAT_FILES), inbox: async () => unavailable(BOARD_NO_INBOX),
+    };
+    seed = boardEvents(manifest, src.rows);
+  } else {
+    team = toolsTeam;
+    const base = env.CLODEX_HOME || path.join(os.homedir(), '.clodex');
+    try { manifest = createTeamManifest({ fs, clodexHome: base }).loadManifest(team); } catch (err) { return fail(`--tools ${team}: ${err.message}`); }
+    const ticketsStore = openStore({ fs, path, clodexHome: base, warn: () => {} });
+    const loadManifest = (name) => (name === team ? manifest : null);
+    local = {
+      ...createLocalPorts(localPortDeps({ ticketsStore, loadManifest, fs, recordsRoot: o.records, hostInfo: () => checkoutHost })),
+      seats: async () => NO_SOURCE, seatOutput: async () => NO_SOURCE, seatFiles: async () => NO_SOURCE, inbox: async () => NO_SOURCE, seatTeam: () => null,
+    };
+    const saved = new Set();
+    ticketEvents = createTicketEvents({ store: { onSave: (fn) => { saved.add(fn); return () => saved.delete(fn); } }, teamsOfRoot: (root) => (root === manifest.root ? [team] : []) });
+    const pollBoard = () => {
+      const rows = ticketsStore.read(manifest.root);
+      for (const fn of [...saved]) fn(manifest.root, rows);
+    };
+    pollBoard();
+    poller = pollTimers.setInterval(pollBoard, TICKET_POLL_MS);
+    if (poller && typeof poller.unref === 'function') poller.unref();
+  }
+  const stopLive = () => {
+    if (poller !== null) pollTimers.clearInterval(poller);
+    if (ticketEvents) ticketEvents.dispose();
   };
-  const saved = new Set();
-  const ticketEvents = createTicketEvents({ store: { onSave: (fn) => { saved.add(fn); return () => saved.delete(fn); } }, teamsOfRoot: (root) => (root === manifest.root ? [team] : []) });
-  const pollBoard = () => {
-    const rows = ticketsStore.read(manifest.root);
-    for (const fn of [...saved]) fn(manifest.root, rows);
-  };
-  pollBoard();
-  const poller = pollTimers.setInterval(pollBoard, TICKET_POLL_MS);
-  if (poller && typeof poller.unref === 'function') poller.unref();
   const live = new Set();
   const exited = [];
   const bench = new Set();
@@ -89,7 +168,7 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
     ticketOf: (q) => local.ticket(q),
     hasTeam: (t) => t === team,
     listTeams: () => [team],
-    onTicketEvent: (fn) => { bench.add(fn); const off = ticketEvents.on(fn); return () => { bench.delete(fn); off(); }; },
+    onTicketEvent: (fn) => { bench.add(fn); const off = ticketEvents ? ticketEvents.on(fn) : () => {}; return () => { bench.delete(fn); off(); }; },
     broadcast: (e) => { for (const l of [...renderEntry(e), ...toolLines(e)]) print(l.text, l); },
     force: { enabled: true, acting: 'dry', phone: true },
     routerOptions: noRouter ? { ask: null } : {},
@@ -104,12 +183,15 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
   });
   const st = service.state();
   if (st.readOnly) {
-    pollTimers.clearInterval(poller);
-    ticketEvents.dispose();
+    stopLive();
     service.dispose();
     return fail(`another assistant holds ${path.join(o.home, 'service.lock')} (pid ${st.holder && st.holder.pid}); stop it first`);
   }
   print(`Assistant (clodent ${version}) with tools for team ${team}, acting dry. Just type; /help lists the commands.${st.current ? ` Current topic: ${st.current}.` : ''}`, { dim: true });
+  if (boardFile !== null) {
+    for (const ev of seed) for (const fn of [...bench]) fn(ev);
+    print(`board ${boardFile}: team ${team}, ${seed.length} ticket events offered to the queue`, { dim: true });
+  }
   const rl = readline.createInterface({ input, output, terminal: tty, prompt: '> ' });
   if (tty) rl.prompt();
   const sent = [];
@@ -143,8 +225,7 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
     while ((service.phoneSnapshot().busy || []).length) await new Promise((r) => setTimeout(r, SUBMIT_POLL_MS));
   } finally {
     rl.close();
-    pollTimers.clearInterval(poller);
-    ticketEvents.dispose();
+    stopLive();
     await service.abort();
     service.dispose();
     const deadline = Date.now() + EXIT_WAIT_MS;
@@ -155,10 +236,11 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
   return 0;
 }
 
-async function main(rawArgv, { input = process.stdin, output = process.stdout, errput = process.stderr, env = process.env, pollTimers = { setInterval, clearInterval } } = {}) {
+async function main(rawArgv, { input = process.stdin, output = process.stdout, errput = process.stderr, env = process.env, pollTimers = { setInterval, clearInterval }, openStore = (deps) => require('../tickets-store.js').createTicketsStore(deps) } = {}) {
   const fail = (line) => { errput.write(`assistant-chat: ${line}\n`); return 1; };
   const split = splitTools(rawArgv);
   if (split.error) return fail(split.error);
+  if (split.board !== null && !split.argv.includes('--home')) return fail('--board needs --home: a bench board must not queue events in the app\'s own home');
   const noRouter = split.argv.includes(NO_ROUTER);
   const argv = split.argv.filter((a) => a !== NO_ROUTER);
   const args = parseArgs(argv, env);
@@ -172,7 +254,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
   if (v.error) return fail(v.error);
   const tty = !!output.isTTY;
   const print = (text, { dim } = {}) => output.write(dim && tty ? `\x1b[2m${text}\x1b[0m\n` : `${text}\n`);
-  if (split.team) return runTools({ team: split.team, o, env, input, output, print, fail, tty, version: v.version, noRouter, pollTimers });
+  if (split.team !== null || split.board !== null) return runTools({ team: split.team, boardFile: split.board, o, env, input, output, print, fail, tty, version: v.version, noRouter, pollTimers, openStore });
   const lockArgs = { file: path.join(o.home, 'service.lock'), cmdline: () => null };
   require('fs').mkdirSync(o.home, { recursive: true, mode: 0o700 });
   const held = headlessLock.acquireLock(lockArgs);
