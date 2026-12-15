@@ -32,7 +32,7 @@ const CONFIG_KEYS = Object.freeze(['enabled', 'acting', 'phone']);
 const PHONE_FILE = 'phone-requests.jsonl';
 const PHONE_KEEP = 500;
 const PHONE_PAGE = 50;
-const PHONE_KINDS = Object.freeze(['operator', 'answer', 'note']);
+const PHONE_KINDS = Object.freeze(['operator', 'answer', 'note', 'aborted']);
 const REQUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const SURFACE_RE = /^[a-z]{1,16}$/;
 const SUBMIT_MAX = 64 * 1024;
@@ -213,6 +213,9 @@ function createService({
   };
   const phoneFile = path.join(home, PHONE_FILE);
   const phoneBusy = new Set();
+  const liveRequests = new Map();
+  const endedRequests = new Map();
+  const stoppedRequests = new Map();
   const phoneTicks = { rows: -1, n: 0, sig: '' };
   let phoneRows = null;
   let seenRequests = null;
@@ -654,7 +657,11 @@ function createService({
         if (!t || typeof t.assignee !== 'string' || !t.assignee || !local || typeof local.seatTeam !== 'function') return team;
         try { return local.seatTeam(t.assignee) || team; } catch { return team; }
       },
-      onSent: (job, to) => { const m = memberOfJob(job); if (m && m !== FRONT) anchors.set(m, to.team); },
+      onSent: (job, to, sent) => {
+        const m = memberOfJob(job);
+        if (m && m !== FRONT) anchors.set(m, to.team);
+        if (sent && Array.isArray(job.sent)) job.sent.push(to.team);
+      },
     });
   }
 
@@ -818,7 +825,7 @@ function createService({
   }
 
   async function send({ text } = {}) {
-    return sendTurn(text, {});
+    return sendTurn(text, { requestId: `d${crypto.randomBytes(8).toString('hex')}` });
   }
 
   async function sendTurn(text, origin) {
@@ -826,20 +833,25 @@ function createService({
     if (g) return g;
     if (typeof text !== 'string' || !text.trim()) return refuse('empty', 'nothing to send');
     turns += 1;
-    const pending = { aborted: false };
+    const pending = { aborted: false, stop: false, conv: null };
     starting.add(pending);
+    liveRequests.set(origin.requestId, pending);
     let b = null;
     try {
       b = await build();
       starting.delete(pending);
       if (pending.aborted) return refuse('aborted', 'aborted before the turn was sent');
       const slot = { id: null };
-      await firstEntry.run(slot, () => b.conv.handle(text, origin));
+      pending.conv = b.conv;
+      await firstEntry.run(slot, () => b.conv.handle(text, pending.stop ? { ...origin, stopped: true } : origin));
+      pending.done = true;
       return slot.id ? { ok: true, id: slot.id } : refuse('empty', 'nothing to send');
     } catch (e) {
       return redact(refuse(e && e.code === 'stopped' ? 'stopped' : 'error', String((e && e.message) || e)));
     } finally {
       starting.delete(pending);
+      liveRequests.delete(origin.requestId);
+      keepRequest(endedRequests, origin.requestId, true);
       turns -= 1;
       if (replies) replies.release((thread) => !!b && b.conv.busy(thread));
       drainFollowUps();
@@ -1047,6 +1059,12 @@ function createService({
     return (m && m.label) || id;
   }
 
+  function stoppedText(sent) {
+    const teams = Array.isArray(sent) ? sent.filter((t) => typeof t === 'string' && t) : [];
+    if (!teams.length) return 'Stopped.';
+    return `Stopped. It had already sent a message to the lead of ${teams.join(', ')}; that message stays sent.`;
+  }
+
   function phoneEntry(e, requestOf, v) {
     const operator = e.kind === 'operator';
     return {
@@ -1054,9 +1072,10 @@ function createService({
       at: e.at,
       role: operator ? 'operator' : 'assistant',
       member: operator ? null : phoneLabel(e.thread, v),
-      text: typeof e.text === 'string' ? e.text : '',
+      text: e.kind === 'aborted' ? stoppedText(e.sent) : typeof e.text === 'string' ? e.text : '',
       automation: e.automation === true || !!e.followUp,
       requestId: (operator ? e.requestId : requestOf.get(e.replyTo)) || null,
+      stopped: e.kind === 'aborted',
     };
   }
 
@@ -1131,6 +1150,32 @@ function createService({
     return { ok: true, requestId, status: 'accepted' };
   }
 
+  function keepRequest(map, id, value) {
+    map.delete(id);
+    map.set(id, value);
+    while (map.size > PHONE_KEEP) map.delete(map.keys().next().value);
+  }
+
+  async function stopRequest({ requestId, surface: from = 'web' } = {}) {
+    if (typeof requestId !== 'string' || !REQUEST_ID_RE.test(requestId)) return refuse('invalid', 'the request id must be 8 to 64 characters of A-Z, a-z, 0-9, _ and -');
+    if (typeof from !== 'string' || !SURFACE_RE.test(from)) return refuse('invalid', 'the surface must be a lowercase word');
+    const g = guard({ write: true });
+    if (g) return g;
+    const first = stoppedRequests.get(requestId);
+    if (first) return { ok: true, requestId, status: first };
+    const pending = liveRequests.get(requestId);
+    let status = 'unknown';
+    if (pending) status = pending.done ? 'finished' : 'stopped';
+    else if (endedRequests.has(requestId) || seenIds().has(requestId)) status = 'finished';
+    if (status !== 'unknown') keepRequest(stoppedRequests, requestId, status);
+    noted({ kind: 'stop', requestId, surface: from, status }, now());
+    if (status !== 'stopped') return { ok: true, requestId, status };
+    pending.stop = true;
+    const hit = pending.conv ? await pending.conv.stopRequest(requestId) : null;
+    if (hit && hit.threads.length && replies) replies.release((thread) => !hit.threads.includes(thread));
+    return { ok: true, requestId, status };
+  }
+
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -1141,7 +1186,7 @@ function createService({
 
   return {
     state, log: logView, send, abort, setConfig, activity, compare, clearUnknown, enable, disable, dispose, seatActivity,
-    members: membersView, membersApply, membersDismiss, review: reviewNow, pollPeers, phoneOn, phoneSnapshot, submit,
+    members: membersView, membersApply, membersDismiss, review: reviewNow, pollPeers, phoneOn, phoneSnapshot, submit, stopRequest,
     membersRefresh: async () => { if (guard()) return membersView(); await refreshPeers(); dropStale(members.view()); return membersView(); },
     digest: () => NOT_BUILT, resolveHeld: () => NOT_BUILT, setAway: () => NOT_BUILT, setCurrent: () => NOT_BUILT,
   };

@@ -184,7 +184,7 @@ function createActs({
         } catch {
           return gateRefusal(job, verb, refuse('log unavailable', 'log unavailable: nothing was sent'), { to: r.to });
         }
-        sentTo(job, r.to);
+        sentTo(job, r.to, false);
         return { ok: true, status: 'would', reply: `dry run: would have sent to ${r.to.seat} on team ${r.to.team}; nothing was sent` };
       }
       const prior = claims.get(r.op);
@@ -240,7 +240,7 @@ function createActs({
       const sent = outcome.state === 'queued'
         ? { ok: true, status: 'queued', reply: `queued for ${r.to.seat} on team ${r.to.team} (ref ${ref}); it will be delivered when the seat is ready; do not retry` }
         : { ok: true, status: 'delivered', reply: `delivered to ${r.to.seat} on team ${r.to.team} (ref ${ref}); do not retry` };
-      sentTo(job, r.to);
+      sentTo(job, r.to, true);
       if (!watch) return sent;
       try {
         watch.sent({ op: r.op, ref, verb, to: r.to, payload: r.payload, job, written: early === 'injected' || outcome.state === 'delivered', parked: early === 'parked' });
@@ -253,9 +253,9 @@ function createActs({
     });
   }
 
-  function sentTo(job, to) {
+  function sentTo(job, to, sent) {
     if (!onSent) return;
-    try { onSent(job, to); } catch (e) { if (log) log.warn('assistant-acts', `send anchor not kept: ${(e && e.message) || e}`); }
+    try { onSent(job, to, sent); } catch (e) { if (log) log.warn('assistant-acts', `send anchor not kept: ${(e && e.message) || e}`); }
   }
 
   function dropSource(source, { by } = {}) {

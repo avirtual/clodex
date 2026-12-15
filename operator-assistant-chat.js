@@ -177,6 +177,7 @@ function createConversation({
   const tokens = new Map();
   const lanes = new Map();
   const asking = new Map();
+  const requests = new Map();
 
   function saveState() {
     const tmp = `${p.state}.tmp`;
@@ -291,6 +292,8 @@ function createConversation({
       handedTo: null,
       arrived: false,
       fanned: false,
+      request: null,
+      sent: [],
     };
   }
 
@@ -504,7 +507,9 @@ function createConversation({
     asker.consults += 1;
     const thread = resolve(String((args && args.scope) || ''));
     if (!thread) return { ok: false, status: 'not found', error: `no project named ${args && args.scope} has records` };
-    const r = await runJob(newJob('consult', thread), String((args && args.question) || ''), [`${CONSULT}\n`]);
+    const sub = newJob('consult', thread);
+    sub.request = asker.request;
+    const r = await runJob(sub, String((args && args.question) || ''), [`${CONSULT}\n`]);
     if (r.outcome === 'busy') return { ok: false, status: 'busy', error: r.text };
     if (r.outcome !== 'answer' && r.outcome !== 'decline') return { ok: false, status: 'error', error: `${thread}: ${r.text}` };
     if (r.outcome === 'answer') asker.consulted.push(thread);
@@ -524,37 +529,58 @@ function createConversation({
     return { ok: true, status: 'ok', reply: `Handed to ${thread}: its own thread answers the operator's message when your turn ends. End your turn now with one short line; it is not shown.` };
   }
 
-  async function inLane(thread, fn) {
+  async function inLane(thread, fn, q = null) {
     const before = lanes.get(thread) || Promise.resolve();
     let leave;
     const mine = new Promise((r) => { leave = r; });
     const tail = before.then(() => mine);
     lanes.set(thread, tail);
-    await before;
+    let wake = null;
+    let ran = false;
+    if (q) {
+      await Promise.race([before.then(() => { ran = true; }), new Promise((r) => { wake = r; q.wake.add(r); })]);
+      q.wake.delete(wake);
+    } else {
+      await before;
+      ran = true;
+    }
     try {
       return await fn();
     } finally {
       leave();
-      if (lanes.get(thread) === tail) lanes.delete(thread);
+      if (ran) {
+        if (lanes.get(thread) === tail) lanes.delete(thread);
+      } else {
+        tail.then(() => { if (lanes.get(thread) === tail) lanes.delete(thread); });
+      }
     }
   }
 
+  function stoppedTurn(kind, thread, { replyTo = null }) {
+    const line = emit({ kind: 'aborted', thread, replyTo, job: kind, text: 'aborted before the turn was sent' });
+    return { outcome: 'aborted', id: line.id, via: [] };
+  }
+
   function turn(kind, thread, text, opts) {
+    const q = opts.request || null;
+    if (q && q.stopped) return Promise.resolve(stoppedTurn(kind, thread, opts));
     if (!pool || !(MEMBER_KINDS.includes(kind) || kind === 'challenge')) return laneTurn(kind, thread, text, opts);
     if (!ASKING_KINDS.includes(kind)) return inLane(thread, () => laneTurn(kind, thread, text, opts));
     asking.set(thread, (asking.get(thread) || 0) + 1);
     stopCheck(thread);
-    return inLane(thread, () => laneTurn(kind, thread, text, opts)).finally(() => {
+    const run = () => (q && q.stopped ? stoppedTurn(kind, thread, opts) : laneTurn(kind, thread, text, opts));
+    return inLane(thread, run, q).finally(() => {
       const left = asking.get(thread) - 1;
       if (left > 0) asking.set(thread, left);
       else asking.delete(thread);
     });
   }
 
-  async function laneTurn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [], handover = false, from = null, viaFront = false, followUp = null }) {
+  async function laneTurn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [], handover = false, from = null, viaFront = false, followUp = null, request = null }) {
     const job = newJob(kind, thread);
     job.arrived = !!from;
     job.fanned = fanned;
+    job.request = request;
     job.replyTo = replyTo || null;
     job.sentence = kind === 'operator' ? text : null;
     const at = now();
@@ -575,7 +601,7 @@ function createConversation({
       line = emit({ kind: 'handover', ...common, text: r.text, claim: r.claim, handedTo, ...spend, tail: tail.ids, tools: r.tools });
       return { outcome: 'handover', id: line.id, via, handedTo };
     }
-    if (r.outcome === 'aborted') line = emit({ kind: 'aborted', ...common, text: r.text, tools: r.tools });
+    if (r.outcome === 'aborted') line = emit({ kind: 'aborted', ...common, text: r.text, ...(job.sent.length ? { sent: [...new Set(job.sent)] } : {}), tools: r.tools });
     else if (r.outcome === 'error' || r.outcome === 'busy') {
       line = emit({ kind: 'error', ...common, text: r.text, ...(r.usd === null ? {} : spend), ...(r.budgetStop ? { budgetStop: true } : {}), tools: r.tools });
     } else {
@@ -663,7 +689,18 @@ function createConversation({
     return `Unknown command /${name}. /help lists them.`;
   }
 
-  async function handle(line, { surface: from = surface, requestId = null } = {}) {
+  async function handle(line, { surface: from = surface, requestId = null, stopped = false } = {}) {
+    if (!requestId) return handleLine(line, from, null, null);
+    const q = { stopped: !!stopped, wake: new Set() };
+    requests.set(requestId, q);
+    try {
+      return await handleLine(line, from, requestId, q);
+    } finally {
+      if (requests.get(requestId) === q) requests.delete(requestId);
+    }
+  }
+
+  async function handleLine(line, from, requestId, q) {
     const text = line.trim();
     if (!text) return {};
     const origin = { surface: from, ...(requestId ? { requestId } : {}) };
@@ -688,13 +725,14 @@ function createConversation({
     if (r.refuse) return {};
     let decision = null;
     const abortsBefore = abortLog.length;
-    if (!challenge && !router.addresses(words.trim()).tokens.length) {
+    const early = !!(q && q.stopped);
+    if (!early && !challenge && !router.addresses(words.trim()).tokens.length) {
       decision = await picker.submit(routingSnapshot(text));
       r = { targets: [decision.member], signal: decision.how, candidate: decision.member === FRONT ? null : decision.member };
     }
     const op = emit({ kind: 'operator', ...origin, text, target: r.targets, signal: r.signal });
-    if (!challenge) picker.record(op.id, decision || { how: 'address', member: r.candidate, members: r.targets.length ? r.targets : [r.candidate] });
-    if (abortLog.slice(abortsBefore).some((m) => m === null || r.targets.includes(m) || (!r.targets.length && m === FRONT))) {
+    if (!challenge && !early) picker.record(op.id, decision || { how: 'address', member: r.candidate, members: r.targets.length ? r.targets : [r.candidate] });
+    if ((q && q.stopped) || abortLog.slice(abortsBefore).some((m) => m === null || r.targets.includes(m) || (!r.targets.length && m === FRONT))) {
       emit({ kind: 'aborted', thread: r.targets[0] || FRONT, replyTo: op.id, job: 'operator', text: 'aborted before the turn was sent' });
       return {};
     }
@@ -708,26 +746,26 @@ function createConversation({
     if (challenge) {
       if (r.targets.length > 1) return refuse('too-many', 'A challenge argues from one project at a time: name one.');
       if (r.targets[0] === FRONT) return refuse('no-thread', 'A challenge argues from one project\'s records, and no project is in this conversation yet: ask about one first, or name it after /challenge.');
-      const done = await turn('challenge', r.targets[0], text, { replyTo: op.id, parts: [`${CHALLENGE}\n`] });
+      const done = await turn('challenge', r.targets[0], text, { replyTo: op.id, parts: [`${CHALLENGE}\n`], request: q });
       if (done.outcome === 'answer') commitCurrent(r.candidate);
       return {};
     }
     const fanned = r.targets.length > 1;
     let last = null;
     for (const thread of r.targets) {
-      last = await turn('operator', thread, text, { siblings: r.targets.filter((t) => t !== thread), fanned, replyTo: op.id, handover: !fanned && thread !== FRONT });
+      last = await turn('operator', thread, text, { siblings: r.targets.filter((t) => t !== thread), fanned, replyTo: op.id, handover: !fanned && thread !== FRONT, request: q });
     }
     if (fanned) return {};
     let handed = false;
     if (last.outcome === 'decline' && r.targets[0] !== FRONT) {
       picker.handedOver(op.id);
-      last = await turn('operator', FRONT, text, { replyTo: op.id, from: last.id });
+      last = await turn('operator', FRONT, text, { replyTo: op.id, from: last.id, request: q });
       handed = true;
     }
     if (last.outcome === 'handover') {
       if (!handed) picker.handedOver(op.id);
       const scope = last.handedTo;
-      last = await turn('operator', scope, text, { replyTo: op.id, from: last.id, viaFront: true });
+      last = await turn('operator', scope, text, { replyTo: op.id, from: last.id, viaFront: true, request: q });
       if (last.outcome === 'answer') commitCurrent(scope);
       return {};
     }
@@ -757,12 +795,28 @@ function createConversation({
     }
   }
 
+  async function stopRequest(id) {
+    const q = requests.get(id);
+    if (!q) return null;
+    q.stopped = true;
+    for (const wake of [...q.wake]) wake();
+    const threads = [];
+    for (const [name, job] of jobs) {
+      if (job.state !== 'running' || job.request !== q) continue;
+      job.state = 'aborted';
+      if (job.kind !== 'consult') threads.push(job.thread || job.seedOf);
+      const h = handleOf(name);
+      if (h) await h.abort();
+    }
+    return { threads };
+  }
+
   async function close() {
     await abort();
   }
 
   return {
-    handle, close, abort, busy, runJob, newJob, jobOf, consult, handOver, followUp, review, proc: procToken, log: (o) => oplog.log(o), patch: (id, fields) => oplog.patch(id, fields, now()),
+    handle, close, abort, stopRequest, busy, runJob, newJob, jobOf, consult, handOver, followUp, review, proc: procToken, log: (o) => oplog.log(o), patch: (id, fields) => oplog.patch(id, fields, now()),
     get current() { return current; },
   };
 }

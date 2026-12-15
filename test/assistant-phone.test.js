@@ -21,9 +21,9 @@ const SENT = 'PRIVATE-SENTINEL';
 const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
 const RECORD = 'id: clodex-20261201-aaaa\nscope: clodex\nnode: murmur\nwriter: clodex-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n';
 const LOCK_ID = { 111: 'utc:start-111' };
-const ROUTES = ['GET /api/assistant/snapshot', 'POST /api/assistant/message'];
+const ROUTES = ['GET /api/assistant/snapshot', 'POST /api/assistant/message', 'POST /api/assistant/stop'];
 const SEEDED_AT = '2026-12-14T10:00:00.000Z';
-const EXCLUDED_KINDS = ['job', 'left', 'throttled', 'route', 'review', 'refused', 'error', 'aborted', 'handover', 'command', 'decline', 'board', 'lead-reply'];
+const EXCLUDED_KINDS = ['job', 'left', 'throttled', 'route', 'review', 'refused', 'error', 'stop', 'handover', 'command', 'decline', 'board', 'lead-reply'];
 
 function world({ phone = true, calls = [], config = {} } = {}) {
   const root = mkTmpRoot('aphone-');
@@ -121,7 +121,8 @@ function seed(home) {
   const op = log.append({ kind: 'operator', surface: SENT, text: '@clodex seeded question', target: [SENT], signal: SENT }, at);
   const answer = log.append({ kind: 'answer', thread: 'clodex', replyTo: op.id, job: 'operator', role: SENT, text: 'Seeded answer.', claim: SENT, usd: SENT, cost: SENT, holder: SENT, error: SENT, mandate: { team: SENT }, tools: [{ tool: 'ticket', args: { id: SENT }, ok: true, bytes: 1 }] }, at);
   const note = log.append({ kind: 'note', thread: 'clodex', replyTo: op.id, text: 'Seeded note.', current: SENT, followUp: SENT }, at);
-  return { op, answer, note };
+  const stopped = log.append({ kind: 'aborted', thread: 'clodex', replyTo: op.id, job: 'operator', role: SENT, text: SENT, detail: SENT, tools: [{ tool: 'ticket', args: { id: SENT }, ok: true, bytes: 1 }] }, at);
+  return { op, answer, note, stopped };
 }
 
 test('over a socket: with the phone setting off both routes are 404; on, a POST runs the turn, the snapshot shows the message then the answer, and the desktop log has surface web', async () => {
@@ -132,6 +133,7 @@ test('over a socket: with the phone setting off both routes are 404; on, a POST 
     assert.strictEqual(svc.state().phone, false);
     assert.strictEqual((await req(server, 'GET', '/api/assistant/snapshot')).status, 404);
     assert.strictEqual((await req(server, 'POST', '/api/assistant/message', { id: 'req-00000001', text: '@clodex hi' })).status, 404);
+    assert.strictEqual((await req(server, 'POST', '/api/assistant/stop', { id: 'req-00000001' })).status, 404);
     assert.deepStrictEqual(w.changes, []);
     assert.deepStrictEqual(await svc.setConfig({ phone: 'yes' }), { ok: false, problems: ['phone must be true or false'] });
     assert.deepStrictEqual(await svc.setConfig({ phone: true }), { ok: true, problems: [] });
@@ -160,35 +162,40 @@ test('over a socket: with the phone setting off both routes are 404; on, a POST 
   }
 });
 
-test('the projected entry is exactly id, at, role, member, text, automation and requestId', () => {
+test('the projected entry is exactly id, at, role, member, text, automation, requestId and stopped', () => {
   const w = world();
   const s = seed(w.home);
   const svc = createService(w.deps());
   try {
     const snap = svc.phoneSnapshot();
-    assert.deepStrictEqual(snap.entries.map((e) => e.id), [s.op.id, s.answer.id, s.note.id]);
-    assert.deepStrictEqual(snap.entries[1], { id: s.answer.id, at: SEEDED_AT, role: 'assistant', member: 'clodex', text: 'Seeded answer.', automation: false, requestId: null });
-    assert.deepStrictEqual(snap.entries[0], { id: s.op.id, at: SEEDED_AT, role: 'operator', member: null, text: '@clodex seeded question', requestId: null, automation: false });
+    assert.deepStrictEqual(snap.entries.map((e) => e.id), [s.op.id, s.answer.id, s.note.id, s.stopped.id]);
+    assert.deepStrictEqual(snap.entries[1], { id: s.answer.id, at: SEEDED_AT, role: 'assistant', member: 'clodex', text: 'Seeded answer.', automation: false, requestId: null, stopped: false });
+    assert.deepStrictEqual(snap.entries[0], { id: s.op.id, at: SEEDED_AT, role: 'operator', member: null, text: '@clodex seeded question', requestId: null, automation: false, stopped: false });
+    assert.deepStrictEqual(snap.entries[3], { id: s.stopped.id, at: SEEDED_AT, role: 'assistant', member: 'clodex', text: 'Stopped.', automation: false, requestId: null, stopped: true });
     assert.strictEqual(snap.entries[2].automation, true);
     assert.deepStrictEqual(Object.keys(snap), ['available', 'readOnly', 'acting', 'rev', 'busy', 'entries']);
-    assert.strictEqual(snap.rev, 3000);
-    assert.deepStrictEqual(svc.phoneSnapshot({ after: 2000 }).entries.map((e) => e.id), [s.note.id]);
-    assert.deepStrictEqual(svc.phoneSnapshot({ after: 3000 }).entries, []);
-    assert.deepStrictEqual(svc.phoneSnapshot({ after: 99000 }).entries.map((e) => e.id), [s.op.id, s.answer.id, s.note.id]);
+    assert.strictEqual(snap.rev, 4000);
+    assert.deepStrictEqual(svc.phoneSnapshot({ after: 2000 }).entries.map((e) => e.id), [s.note.id, s.stopped.id]);
+    assert.deepStrictEqual(svc.phoneSnapshot({ after: 4000 }).entries, []);
+    assert.deepStrictEqual(svc.phoneSnapshot({ after: 99000 }).entries.map((e) => e.id), [s.op.id, s.answer.id, s.note.id, s.stopped.id]);
   } finally {
     svc.dispose();
   }
 });
 
-test('wire content: no excluded entry kind and no excluded field reaches a snapshot body or an SSE frame, while the desktop log and push carry them', async () => {
-  const w = world({ calls: [[{ tool: 'ticket', args: { id: SENT } }]], config: { memo: SENT } });
+test('wire content: no excluded entry kind and no excluded field reaches a snapshot body, a stop response or an SSE frame, while the desktop log and push carry them', async () => {
+  const w = world({ calls: [[{ tool: 'ticket', args: { id: SENT } }], [{ tool: 'board', args: {} }]], config: { memo: SENT } });
   seed(w.home);
-  const svc = createService(w.deps());
+  let reached = false;
+  let open = null;
+  const held = new Promise((r) => { open = r; });
+  const board = async () => { reached = true; w.wake(); await held; return []; };
+  const svc = createService(w.deps({ ports: { local: { board, seatTeam: () => null } }, supervisorOptions: { env: { PATH: process.env.PATH }, interruptWaitMs: 0 } }));
   const server = await serve(svc);
   let events = null;
   try {
     const desk = svc.log({ limit: 200 }).entries;
-    for (const k of [...EXCLUDED_KINDS, 'act', 'held', 'operator', 'answer', 'note']) {
+    for (const k of [...EXCLUDED_KINDS, 'act', 'held', 'operator', 'answer', 'note', 'aborted']) {
       assert.ok(desk.some((e) => e.kind === k && JSON.stringify(e).includes(SENT)), `ENTER: the seeded ${k} row is in the desktop log with the sentinel`);
     }
     events = await stream(server, w.wake);
@@ -197,16 +204,28 @@ test('wire content: no excluded entry kind and no excluded field reaches a snaps
     assert.strictEqual(post.status, 200);
     await w.until(() => svc.phoneSnapshot().busy.length === 0);
     assert.ok(w.broadcasts.some((e) => e.kind === 'answer' && JSON.stringify(e).includes(SENT)), 'ENTER: the desktop push carried the sentinel in the answer');
+    assert.strictEqual((await req(server, 'POST', '/api/assistant/message', { id: 'wire-00000002', text: '@clodex hold on' })).status, 200);
+    await w.until(() => reached);
+    const stop = await req(server, 'POST', '/api/assistant/stop', { id: 'wire-00000002' });
+    assert.deepStrictEqual([stop.status, stop.json], [200, { ok: true, requestId: 'wire-00000002', status: 'stopped' }]);
+    await w.until(() => svc.phoneSnapshot().busy.length === 0);
+    const done = await req(server, 'POST', '/api/assistant/stop', { id: 'wire-00000001' });
+    assert.deepStrictEqual([done.status, done.json], [200, { ok: true, requestId: 'wire-00000001', status: 'finished' }]);
+    const bad = await req(server, 'POST', '/api/assistant/stop', { id: 'short' });
+    assert.deepStrictEqual([bad.status, bad.json.code], [400, 'invalid']);
+    assert.ok(desk.length && svc.log({ limit: 200 }).entries.some((e) => e.kind === 'stop' && e.requestId === 'wire-00000002' && e.surface === 'web'), 'ENTER: the stop is in the desktop log');
     const snap = await req(server, 'GET', '/api/assistant/snapshot');
-    assert.deepStrictEqual(snap.json.entries.map((e) => e.text), ['@clodex seeded question', 'Seeded answer.', 'Seeded note.', '@clodex read the ticket', 'The answer.']);
+    assert.deepStrictEqual(snap.json.entries.map((e) => [e.text, e.stopped]), [
+      ['@clodex seeded question', false], ['Seeded answer.', false], ['Seeded note.', false], ['Stopped.', true],
+      ['@clodex read the ticket', false], ['The answer.', false], ['@clodex hold on', false], ['Stopped.', true],
+    ]);
     await w.until(() => frames(events.raw).some((f) => f === `event: assistant\ndata: {"rev":${snap.json.rev}}`));
-    assert.ok(!snap.raw.includes(SENT), snap.raw);
-    assert.ok(!(await req(server, 'GET', '/api/assistant/snapshot?after=0')).raw.includes(SENT));
-    assert.ok(!events.raw.includes(SENT), events.raw);
+    for (const raw of [snap.raw, stop.raw, done.raw, bad.raw, (await req(server, 'GET', '/api/assistant/snapshot?after=0')).raw, events.raw]) assert.ok(!raw.includes(SENT), raw);
     const got = frames(events.raw);
     assert.ok(got.length >= 3, 'ENTER: frames arrived');
     for (const f of got) assert.match(f, /^event: assistant\ndata: \{"rev":\d+\}$/);
   } finally {
+    open();
     if (events) events.req.destroy();
     server.stop();
     svc.dispose();
@@ -290,16 +309,16 @@ test('an invalid id, an oversized text and an oversized body are refused with no
   }
 });
 
-test('the /api/assistant/ routes the server answers are exactly snapshot and message; a suite-scoped token gets 403 on both', async () => {
+test('the /api/assistant/ routes the server answers are exactly snapshot, message and stop; a suite-scoped token gets 403 on each', async () => {
   const literals = [...fs.readFileSync(path.join(ROOT, 'remote.js'), 'utf8').matchAll(/'(\/api\/assistant\/[^']*)'/g)].map((m) => m[1]);
-  assert.deepStrictEqual([...new Set(literals)].sort(), ['/api/assistant/', '/api/assistant/message', '/api/assistant/snapshot']);
+  assert.deepStrictEqual([...new Set(literals)].sort(), ['/api/assistant/', '/api/assistant/message', '/api/assistant/snapshot', '/api/assistant/stop']);
   const w = world();
   const svc = createService(w.deps());
   const server = await serve(svc, { token: 'operator-token-0001', suiteToken: 'suite-token-0001' });
   const op = { authorization: 'Bearer operator-token-0001' };
   const suite = { authorization: 'Bearer suite-token-0001' };
   try {
-    const names = ['snapshot', 'message', 'state', 'log', 'activity', 'setConfig', 'abort', 'clearUnknown', 'members', 'membersApply', 'membersDismiss', 'compare', 'review', 'send'];
+    const names = ['snapshot', 'message', 'state', 'log', 'activity', 'setConfig', 'abort', 'clearUnknown', 'members', 'membersApply', 'membersDismiss', 'compare', 'review', 'send', 'stop', 'stopRequest'];
     const answered = [];
     for (const name of names) {
       for (const method of ['GET', 'POST', 'PUT', 'DELETE']) {
@@ -374,6 +393,7 @@ function pageRetryHarness({ post }) {
     let aFetching = false, aAgain = false, aFetchSeq = 0;
     let aRetryTimer = null, aRetryMs = 2000;
     let aPending = [{ id: 'pretry0001', text: 'hello', state: 'retry' }];
+    const aMine = new Set(), aStopping = new Set();
     const input = { value: '', style: {} };
     function savePending() {}
     function renderList() {}

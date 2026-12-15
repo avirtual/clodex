@@ -865,3 +865,188 @@ test('with the router process failing to start, the Assistant still answers, rou
     svc.dispose();
   }
 });
+
+function phoneWatch() {
+  const waiters = [];
+  const phoneChanged = () => { for (const f of waiters.splice(0)) f(); };
+  const until = async (pred) => { while (!pred()) await new Promise((r) => waiters.push(r)); };
+  return { phoneChanged, until };
+}
+
+const stopOf = (svc, requestId) => svc.stopRequest({ requestId, surface: 'web' });
+const opOf = (w, requestId) => w.broadcasts.find((e) => e.kind === 'operator' && e.requestId === requestId);
+
+test('stopRequest on one of two members running at once stops that turn only; the other answers in full', async () => {
+  const w = world({ acting: 'dry', memberCalls: [[{ tool: 'board', args: {} }], [{ tool: 'board', args: {} }]], replies: ['Full answer.\n\nclaims: 1 answered'] });
+  const g = gatedBoard();
+  g.hold();
+  g.hold();
+  const pw = phoneWatch();
+  const svc = createService(w.deps({ phoneChanged: pw.phoneChanged, ports: { local: { board: g.board, seatTeam: () => null } }, supervisorOptions: { env: { PATH: process.env.PATH }, interruptWaitMs: 0 } }));
+  try {
+    await svc.setConfig({ phone: true });
+    assert.strictEqual(svc.submit({ requestId: 'stop-a-0001', text: '@clodex one' }).status, 'accepted');
+    await g.reached(1);
+    assert.strictEqual(svc.submit({ requestId: 'stop-b-0001', text: '@front two' }).status, 'accepted');
+    await g.reached(2);
+    assert.deepStrictEqual(await stopOf(svc, 'stop-a-0001'), { ok: true, requestId: 'stop-a-0001', status: 'stopped' });
+    await pw.until(() => svc.phoneSnapshot().busy.join() === 'stop-b-0001');
+    g.open(1);
+    await pw.until(() => svc.phoneSnapshot().busy.length === 0);
+    assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'aborted').map((e) => [e.thread, e.replyTo]), [['clodex', opOf(w, 'stop-a-0001').id]]);
+    assert.deepStrictEqual(w.answers().map((e) => [e.kind, e.thread, e.text, e.replyTo]), [['answer', 'front', 'Full answer.', opOf(w, 'stop-b-0001').id]]);
+    assert.deepStrictEqual(svc.phoneSnapshot().entries.filter((e) => e.role === 'assistant').map((e) => [e.requestId, e.text, e.stopped]), [['stop-a-0001', 'Stopped.', true], ['stop-b-0001', 'Full answer.', false]]);
+  } finally {
+    g.open(0);
+    svc.dispose();
+  }
+});
+
+test('two turns on one member: stopping the waiting second removes it from the lane at once and the first finishes; a third sent after it still waits for the first', async () => {
+  const w = world({ acting: 'dry', memberCalls: [[{ tool: 'board', args: {} }], []], replies: ['First.\n\nclaims: 1 answered', 'Third.\n\nclaims: 1 answered'] });
+  const g = gatedBoard();
+  g.hold();
+  const pw = phoneWatch();
+  const svc = createService(w.deps({ phoneChanged: pw.phoneChanged, ports: { local: { board: g.board, seatTeam: () => null } } }));
+  try {
+    await svc.setConfig({ phone: true });
+    svc.submit({ requestId: 'lane-a-0001', text: '@clodex one' });
+    await g.reached(1);
+    svc.submit({ requestId: 'lane-b-0001', text: '@clodex two' });
+    await pw.until(() => !!opOf(w, 'lane-b-0001'));
+    assert.deepStrictEqual(await stopOf(svc, 'lane-b-0001'), { ok: true, requestId: 'lane-b-0001', status: 'stopped' });
+    await pw.until(() => svc.phoneSnapshot().busy.join() === 'lane-a-0001');
+    assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'aborted').map((e) => [e.thread, e.replyTo]), [['clodex', opOf(w, 'lane-b-0001').id]]);
+    assert.deepStrictEqual(w.answers(), []);
+    svc.submit({ requestId: 'lane-c-0001', text: '@clodex three' });
+    await pw.until(() => !!opOf(w, 'lane-c-0001'));
+    for (let i = 0; i < 20; i++) await new Promise((res) => setImmediate(res));
+    assert.strictEqual(w.fakeLog().filter((l) => l.in && l.in.type === 'user').length, 1);
+    g.open(0);
+    await pw.until(() => svc.phoneSnapshot().busy.length === 0);
+    assert.deepStrictEqual(w.answers().map((e) => [e.text, e.replyTo]), [['First.', opOf(w, 'lane-a-0001').id], ['Third.', opOf(w, 'lane-c-0001').id]]);
+    assert.strictEqual(w.fakeLog().filter((l) => l.in && l.in.type === 'user').length, 2);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('two turns on one member: stopping the running first lets the waiting second run and answer', async () => {
+  const w = world({ acting: 'dry', memberCalls: [[{ tool: 'board', args: {} }], []], replies: ['First.\n\nclaims: 1 answered', 'Second.\n\nclaims: 1 answered'] });
+  const g = gatedBoard();
+  g.hold();
+  const pw = phoneWatch();
+  const svc = createService(w.deps({ phoneChanged: pw.phoneChanged, ports: { local: { board: g.board, seatTeam: () => null } }, supervisorOptions: { env: { PATH: process.env.PATH }, interruptWaitMs: 0 } }));
+  try {
+    await svc.setConfig({ phone: true });
+    svc.submit({ requestId: 'lane-a-0002', text: '@clodex one' });
+    await g.reached(1);
+    svc.submit({ requestId: 'lane-b-0002', text: '@clodex two' });
+    await pw.until(() => !!opOf(w, 'lane-b-0002'));
+    assert.deepStrictEqual(await stopOf(svc, 'lane-a-0002'), { ok: true, requestId: 'lane-a-0002', status: 'stopped' });
+    await pw.until(() => svc.phoneSnapshot().busy.length === 0);
+    assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'aborted').map((e) => e.replyTo), [opOf(w, 'lane-a-0002').id]);
+    assert.deepStrictEqual(w.answers().map((e) => [e.kind, e.text, e.replyTo]), [['answer', 'Second.', opOf(w, 'lane-b-0002').id]]);
+  } finally {
+    g.open(0);
+    svc.dispose();
+  }
+});
+
+test('a request stopped while the router is placing it never reaches a member and sends nothing', async () => {
+  const send = { tool: 'message_lead', args: { team: 'clodex', text: 'stop' } };
+  const w = world({ acting: 'on', memberCalls: [[send]] });
+  const r = heldRouter();
+  const pw = phoneWatch();
+  const svc = createService(w.deps({ phoneChanged: pw.phoneChanged, routerOptions: { ask: r.ask, timeoutMs: 60000 } }));
+  try {
+    await svc.setConfig({ phone: true });
+    svc.submit({ requestId: 'route-0001', text: 'tell the lead to stop' });
+    await r.asked(1);
+    assert.deepStrictEqual(await stopOf(svc, 'route-0001'), { ok: true, requestId: 'route-0001', status: 'stopped' });
+    r.place(0, 'clodex');
+    await pw.until(() => svc.phoneSnapshot().busy.length === 0);
+    assert.deepStrictEqual(turnsOf(w), [['operator', null], ['aborted', 'clodex']]);
+    assert.deepStrictEqual(w.fakeLog().filter((l) => l.in || l.call), []);
+    assert.deepStrictEqual(w.delivered, []);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('the phone stops its own request on a member a desktop turn waits on: the desktop turn runs and its answer arrives', async () => {
+  const w = world({ acting: 'dry', memberCalls: [[{ tool: 'board', args: {} }], []], replies: ['Phone.\n\nclaims: 1 answered', 'Desk answer.\n\nclaims: 1 answered'] });
+  const g = gatedBoard();
+  g.hold();
+  const pw = phoneWatch();
+  const svc = createService(w.deps({ phoneChanged: pw.phoneChanged, ports: { local: { board: g.board, seatTeam: () => null } }, supervisorOptions: { env: { PATH: process.env.PATH }, interruptWaitMs: 0 } }));
+  try {
+    await svc.setConfig({ phone: true });
+    svc.submit({ requestId: 'phone-0001', text: '@clodex from the phone' });
+    await g.reached(1);
+    const desk = svc.send({ text: '@clodex from the desk' });
+    await pw.until(() => w.broadcasts.filter((e) => e.kind === 'operator').length === 2);
+    const deskOp = w.broadcasts.filter((e) => e.kind === 'operator')[1];
+    assert.match(deskOp.requestId, /^d[0-9a-f]{16}$/);
+    assert.deepStrictEqual(await stopOf(svc, 'phone-0001'), { ok: true, requestId: 'phone-0001', status: 'stopped' });
+    assert.strictEqual((await desk).ok, true);
+    assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'aborted').map((e) => e.replyTo), [opOf(w, 'phone-0001').id]);
+    assert.deepStrictEqual(w.answers().map((e) => [e.kind, e.text, e.replyTo]), [['answer', 'Desk answer.', deskOp.id]]);
+  } finally {
+    g.open(0);
+    svc.dispose();
+  }
+});
+
+test('stopRequest codes: unknown, finished, a repeated stop returns its first code, and each first stop is in the log with its surface', async () => {
+  const w = world({ acting: 'dry', memberCalls: [[{ tool: 'board', args: {} }], []] });
+  const g = gatedBoard();
+  g.hold();
+  const pw = phoneWatch();
+  const svc = createService(w.deps({ phoneChanged: pw.phoneChanged, ports: { local: { board: g.board, seatTeam: () => null } }, supervisorOptions: { env: { PATH: process.env.PATH }, interruptWaitMs: 0 } }));
+  try {
+    await svc.setConfig({ phone: true });
+    assert.deepStrictEqual(await stopOf(svc, 'never-0001'), { ok: true, requestId: 'never-0001', status: 'unknown' });
+    assert.deepStrictEqual((await svc.stopRequest({ requestId: 'short', surface: 'web' })).code, 'invalid');
+    svc.submit({ requestId: 'codes-0001', text: '@clodex held' });
+    await g.reached(1);
+    assert.deepStrictEqual(await stopOf(svc, 'codes-0001'), { ok: true, requestId: 'codes-0001', status: 'stopped' });
+    assert.deepStrictEqual(await stopOf(svc, 'codes-0001'), { ok: true, requestId: 'codes-0001', status: 'stopped' });
+    await pw.until(() => svc.phoneSnapshot().busy.length === 0);
+    assert.deepStrictEqual(await stopOf(svc, 'codes-0001'), { ok: true, requestId: 'codes-0001', status: 'stopped' });
+    svc.submit({ requestId: 'codes-0002', text: '@clodex quick' });
+    await pw.until(() => svc.phoneSnapshot().busy.length === 0);
+    assert.deepStrictEqual(w.answers().map((e) => e.kind), ['answer']);
+    assert.deepStrictEqual(await stopOf(svc, 'codes-0002'), { ok: true, requestId: 'codes-0002', status: 'finished' });
+    assert.deepStrictEqual(await svc.stopRequest({ requestId: 'codes-0002', surface: 'terminal' }), { ok: true, requestId: 'codes-0002', status: 'finished' });
+    assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'aborted').length, 1);
+    const stops = svc.log({ limit: 200 }).entries.filter((e) => e.kind === 'stop');
+    assert.deepStrictEqual(stops.map((e) => [e.requestId, e.surface, e.status]), [['never-0001', 'web', 'unknown'], ['codes-0001', 'web', 'stopped'], ['codes-0002', 'web', 'finished']]);
+    for (const e of stops) assert.match(e.at, /^\d{4}-\d\d-\d\dT/);
+  } finally {
+    g.open(0);
+    svc.dispose();
+  }
+});
+
+test('a stopped turn that already sent to a lead: the send stands and the stopped row says so', async () => {
+  const w = world({ acting: 'on', memberCalls: [[{ tool: 'message_lead', args: { team: 'clodex', text: 'please look' } }, { tool: 'board', args: {} }]] });
+  const g = gatedBoard();
+  g.hold();
+  const pw = phoneWatch();
+  const svc = createService(w.deps({ phoneChanged: pw.phoneChanged, ports: { local: { board: g.board, seatTeam: () => null } }, supervisorOptions: { env: { PATH: process.env.PATH }, interruptWaitMs: 0 } }));
+  try {
+    await svc.setConfig({ phone: true });
+    svc.submit({ requestId: 'sent-0001', text: '@clodex ask the lead' });
+    await g.reached(1);
+    assert.strictEqual((await stopOf(svc, 'sent-0001')).status, 'stopped');
+    await pw.until(() => svc.phoneSnapshot().busy.length === 0);
+    assert.deepStrictEqual(w.delivered.map((d) => [d.seat, d.text]), [['clodex-lead', 'please look']]);
+    assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'aborted').map((e) => e.sent), [['clodex']]);
+    const row = svc.phoneSnapshot().entries.find((e) => e.stopped);
+    assert.deepStrictEqual([row.requestId, row.text], ['sent-0001', 'Stopped. It had already sent a message to the lead of clodex; that message stays sent.']);
+  } finally {
+    g.open(0);
+    svc.dispose();
+  }
+});
