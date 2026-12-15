@@ -95,7 +95,7 @@ test('a socket path over 103 bytes throws SocketPathError and writes nothing', a
 });
 
 test('the shipped catalog is exactly the nine read verbs, the two act verbs, consult and hand_over', () => {
-  assert.deepStrictEqual(CATALOG.map((r) => r.name), ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'consult', 'hand_over']);
+  assert.deepStrictEqual(CATALOG.map((r) => r.name), ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'consult', 'hand_over', 'propose_assignment']);
   for (const r of CATALOG) assert.deepStrictEqual(Object.keys(r), ['name', 'description', 'inputSchema']);
 });
 

@@ -14,7 +14,7 @@ const { Readable, Writable } = require('node:stream');
 
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const KEY = 'sk-ant-api03-FAKE-literal-key-9f8e7d';
-const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'consult', 'hand_over'].map((n) => `mcp__clodex__${n}`);
+const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
 const RECORD = (scope) => `id: ${scope}-20261201-aaaa\nscope: ${scope}\nnode: murmur\nwriter: ${scope}-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n`;
 const TICKET = { id: 't7', state: 'open', spec: 'Fix the board\n\nbody', events: [{ kind: 'add' }] };
 const STATUS_TEXT = 'Status update requested on ticket t7 "Fix the board": where does it stand, and what is it waiting on?';
@@ -147,7 +147,7 @@ test('request_status: off refuses with zero calls, dry writes a would entry with
     assert.deepStrictEqual(replies()[1], { ok: true, status: 'would', reply: 'dry run: would have sent to clodex-lead on team clodex; nothing was sent' });
     assert.deepStrictEqual(w.delivered, []);
     const would = svc.log({}).entries.filter((e) => e.kind === 'act' && e.state === 'would');
-    assert.deepStrictEqual(would.map((e) => [e.verb, e.to, e.payload, e.disposition]), [['request_status', { node: '', team: 'clodex', seat: 'clodex-lead' }, STATUS_TEXT, 'dry']]);
+    assert.deepStrictEqual(would.map((e) => [e.verb, e.to, e.payload, e.disposition]), [['request_status', { node: '', team: 'clodex', seat: 'clodex-lead', source: `${JSON.parse(fs.readFileSync(path.join(w.home, 'node.json'), 'utf8')).id}:1:clodex@0` }, STATUS_TEXT, 'dry']]);
     assert.deepStrictEqual(await svc.setConfig({ acting: 'on' }), { ok: true, problems: [] });
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(w.home, 'config.json'), 'utf8')).acting, 'on');
     assert.deepStrictEqual(w.delivered, []);

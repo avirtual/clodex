@@ -73,15 +73,16 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
   print(`Assistant (clodent ${version}) with tools for team ${team}, acting dry. Just type; /help lists the commands.${st.current ? ` Current topic: ${st.current}.` : ''}`, { dim: true });
   const rl = readline.createInterface({ input, output, terminal: tty, prompt: '> ' });
   if (tty) rl.prompt();
+  const sent = [];
   try {
     for await (const line of rl) {
       if (line.trim() === '/quit') break;
       if (line.trim()) {
-        const r = await service.send({ text: line });
-        if (!r.ok) print(`refused: ${r.code}${r.detail ? ` (${r.detail})` : ''}`);
+        sent.push(service.send({ text: line }).then((r) => { if (!r.ok) print(`refused: ${r.code}${r.detail ? ` (${r.detail})` : ''}`); }));
       }
       if (tty) rl.prompt();
     }
+    await Promise.all(sent);
   } finally {
     rl.close();
     await service.abort();
@@ -137,11 +138,13 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
   const rl = readline.createInterface({ input, output, terminal: tty, prompt: '> ' });
   if (tty) rl.prompt();
   try {
+    const sent = [];
     for await (const line of rl) {
-      const r = await chat.handle(line);
-      if (r.quit) break;
+      if (line.trim() === '/quit') { await chat.handle(line); break; }
+      sent.push(chat.handle(line));
       if (tty) rl.prompt();
     }
+    await Promise.all(sent);
   } finally {
     rl.close();
     await chat.close();

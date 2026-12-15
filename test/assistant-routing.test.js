@@ -41,7 +41,7 @@ test('the replay set: every row reaches its labelled member by its labelled rule
     const last = row.last ? { member: row.last[0], at: NOON - row.last[1] * 60000 } : null;
     const decided = h.routing.submit({ sentence: row.sentence, members: row.home ? REPLAY.homes[row.home] : REPLAY.members, recent: last ? [{ sentence: row.prior || 'earlier', ...last }] : [], last });
     await tick();
-    if (row.router === 'timeout') { h.clock.t += 2500; h.fire(0); } else if (row.router === 'fail') h.asks[0].reject(new Error('exited 3'));
+    if (row.router === 'timeout') { h.clock.t += 4000; h.fire(0); } else if (row.router === 'fail') h.asks[0].reject(new Error('exited 3'));
     else if (row.router === 'error') h.asks[0].resolve({ ...reply('boom'), isError: true });
     else if (row.router !== 'absent') { h.clock.t += 400; h.asks[0].resolve(reply(row.router)); }
     const d = await decided;
@@ -56,10 +56,10 @@ test('the replay set: every row reaches its labelled member by its labelled rule
   assert.deepStrictEqual(got, REPLAY.rows.map((r) => [r.label, r.expect, r.how]));
   assert.ok(REPLAY.rows.length >= 14);
   for (const how of ['router', 'check', 'recency', 'fallback']) assert.ok(got.some((g) => g[2] === how), `ENTER: a row decided by ${how}`);
-  assert.strictEqual(REPLAY.rows.filter((r) => r.today !== r.expect).length, 18);
+  assert.strictEqual(REPLAY.rows.filter((r) => r.today !== r.expect).length, 19);
   for (const home of ['one', 'two']) assert.ok(REPLAY.rows.filter((r) => r.home === home && r.expect !== 'front').length >= 4, `ENTER: unnamed work questions reach a project member in the ${home}-project home`);
   assert.strictEqual(got.filter((g, i) => g[1] !== REPLAY.rows[i].expect).length, 0);
-  assert.strictEqual(Math.max(...ms.filter((x) => x !== null)), 2500);
+  assert.strictEqual(Math.max(...ms.filter((x) => x !== null)), 4000);
 });
 
 test('two messages submitted together behind one router process route in submission order, and a late result is discarded', async () => {
@@ -101,7 +101,7 @@ test('a label outside the safe charset is dropped from the directory; an unsafe 
   ]), [
     { id: 'front', kind: 'generalist' },
     { id: 'avh', kind: 'project', topics: ['ride-xp', 'pay'], about: 'Project avh.' },
-    { id: 'cameras', kind: 'project', project: 'cameras', team: 'cam-team', newest: '2026-12-05', about: 'Project cameras, team cam-team, newest record 2026-12-05.' },
+    { id: 'cameras', kind: 'project', project: 'cameras', team: ['cam-team'], newest: '2026-12-05', about: 'Project cameras, team cam-team, newest record 2026-12-05.' },
   ]);
 });
 
@@ -114,7 +114,7 @@ test('a project member carries its twelve most used topics and a host-built abou
   ]), [
     { id: 'front', kind: 'generalist' },
     {
-      id: 'clodex', kind: 'project', project: 'clodex', team: 'clodex',
+      id: 'clodex', kind: 'project', project: 'clodex', team: ['clodex'],
       topics: ['t01', 't02', 't03', 't04', 't05', 't06', 't07', 't08', 't09', 't10', 't11', 't12'],
       newest: '2026-12-14', about: 'Project clodex, team clodex, 275 records, newest record 2026-12-14.',
     },
