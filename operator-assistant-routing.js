@@ -71,7 +71,7 @@ function directory(rows) {
   return out;
 }
 
-function routerInput({ members, recent = [], pending = [], message, now }) {
+function routerInput({ members, recent = [], pending = [], waiting = [], message, now }) {
   const ids = new Set(members.map((m) => m.id));
   const known = (id) => typeof id === 'string' && ids.has(id);
   return JSON.stringify({
@@ -79,6 +79,7 @@ function routerInput({ members, recent = [], pending = [], message, now }) {
     recent: recent.filter((x) => x && typeof x.sentence === 'string' && safe(MEMBER_RE, x.member) && Number.isFinite(x.at)).slice(-RECENT_MAX)
       .map((x) => ({ sentence: x.sentence.slice(0, SENTENCE_MAX), member: x.member, ageMinutes: Math.max(0, Math.floor((now - x.at) / 60000)) })),
     pending: pending.filter((x) => x && known(x.member) && safe(LABEL_RE, x.id)).map((x) => ({ member: x.member, id: x.id })),
+    waiting: waiting.filter((x) => x && known(x.member) && Number.isSafeInteger(x.count) && x.count > 0).map((x) => ({ member: x.member, count: x.count })),
     message: String(message),
   });
 }
@@ -184,11 +185,11 @@ function createRouting({
     });
   }
 
-  function submit({ sentence, members, recent = [], last = null, pending = [] }) {
+  function submit({ sentence, members, recent = [], last = null, pending = [], waiting = [] }) {
     const at = clock();
-    const snap = { members: directory(members), recent: recent.map((x) => ({ ...x })), last: last ? { ...last } : null, pending: pending.map((x) => ({ ...x })) };
+    const snap = { members: directory(members), recent: recent.map((x) => ({ ...x })), last: last ? { ...last } : null, pending: pending.map((x) => ({ ...x })), waiting: waiting.map((x) => ({ ...x })) };
     const named = namedProjects(sentence, snap.members);
-    const input = routerInput({ members: snap.members, recent: snap.recent, pending: snap.pending, message: sentence, now: at });
+    const input = routerInput({ members: snap.members, recent: snap.recent, pending: snap.pending, waiting: snap.waiting, message: sentence, now: at });
     const decided = new Promise((resolve) => {
       let settled = false;
       let timer = null;

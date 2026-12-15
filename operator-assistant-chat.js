@@ -243,7 +243,8 @@ function createConversation({
     const done = completedExchanges();
     let waits = [];
     try { waits = pending ? pending() : []; } catch { waits = []; }
-    return { sentence: redact(sentence), members, recent: done.slice(-TAIL_MAX), last: done.length ? done[done.length - 1] : null, pending: Array.isArray(waits) ? waits : [] };
+    const held = events && typeof events.waiting === 'function' ? events.waiting() : [];
+    return { sentence: redact(sentence), members, recent: done.slice(-TAIL_MAX), last: done.length ? done[done.length - 1] : null, pending: Array.isArray(waits) ? waits : [], waiting: Array.isArray(held) ? held : [] };
   }
 
   function knownLine() {
@@ -550,7 +551,7 @@ function createConversation({
     const fed = feed ? feed(thread, at) : null;
     const est = estimate ? estimate(thread, at) : null;
     const front = kind === 'operator' && thread === FRONT ? frontContext(at) : null;
-    const batch = events && (kind === 'operator' || kind === 'followup') ? events.take(thread, at) : null;
+    const batch = events && (kind === 'operator' || kind === 'followup') ? events.take(thread, at, { earlier: kind === 'operator' }) : null;
     const extra = [fed, front, batch && batch.text, tail.text, ...parts];
     const r = await runJob(job, text, extra, { siblings, replyTo });
     if (events && (kind === 'operator' || kind === 'followup') && r.outcome === 'answer') events.commit(batch || { member: thread, upTo: null }, { text: r.text, operator: kind === 'operator' });
