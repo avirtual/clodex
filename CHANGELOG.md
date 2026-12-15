@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Changed: a node's startup diagnostics are written to stderr, not stdout.
+
 ## 5.247.1 — 2026-12-15
 
 - Added: on the phone page you can stop a reply you asked for. It stops that reply only; anything it already sent stays sent.

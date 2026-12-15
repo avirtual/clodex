@@ -100,7 +100,7 @@ seams.skillLister         — (tests only)                     — (tests only) 
 | `detectRosetta` | whether this darwin process runs translated under Rosetta; any failure reads false | none | child_process.execSync | unpinned |
 | `collectSystemDiagnostics` | the diagnostics object: arch, Rosetta, versions, claude/codex on PATH, the PATH-merge seam, helper existence/exec bit/arch | none | whichBin, spawnHelperPath, machoArch, detectRosetta | diag-tools.test.js |
 | `diagSummary` | a one-line proc/helper/version summary for logs | none | collectSystemDiagnostics | session-manager.test.js |
-| `logStartupDiagnostics` | prints `diagLines` to stdout at bootstrap and returns the diagnostics object | stdout | collectSystemDiagnostics, diagLines | unpinned |
+| `logStartupDiagnostics` | prints `diagLines` to stderr at bootstrap and returns the diagnostics object | stderr | collectSystemDiagnostics, diagLines | unpinned |
 
 ### Invariants
 
