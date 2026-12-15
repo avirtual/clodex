@@ -116,7 +116,3 @@ Seat file attachments (`file-<stamp>-<n>-<name>`) share the image 24 h class and
 ## createEngine
 
 `seams.noSeed` skips seeding the shipped library, skills and env defaults; it throws outside `NODE_TEST_CONTEXT` because production must never build an unseeded engine.
-
-## createOpAssistant
-
-`teamStamp` reads the birth time of the team's folder, not of `team.json`: every manifest edit rewrites `team.json` by temp file and rename, which gives it a new birth time. The manifest itself carries no id or creation stamp. On a filesystem with no birth time the stamp is 0 and a team is known by its name only.
