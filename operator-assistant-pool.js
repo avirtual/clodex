@@ -164,8 +164,12 @@ function createPool({
     return Promise.all(up.map((h) => h.stop()));
   }
 
+  function invalidate(member) {
+    for (const r of rows.values()) if (r.thread === member || r.thread.startsWith(`${member}/`)) r.promptSha = null;
+  }
+
   return {
-    wake, release, stopAll, rows: list, queued: () => waiters.length, lastWoken: () => lastWoken,
+    wake, release, stopAll, invalidate, rows: list, queued: () => waiters.length, lastWoken: () => lastWoken,
     promptSha: (thread) => (rows.has(thread) ? rows.get(thread).promptSha : null),
     promptAt: (thread) => (rows.has(thread) ? rows.get(thread).promptAt : null),
   };

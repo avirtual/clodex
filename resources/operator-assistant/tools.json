@@ -162,5 +162,18 @@
       "required": ["scope"],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "propose_assignment",
+    "description": "Propose that one local team be covered by one member, when the operator asks for it. Changes nothing: the host resolves the member and the team, stores the proposal and shows it to the operator in the Members view, where only he can confirm it. One team per call.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "member": { "type": "string", "pattern": "^(?!\\.+$)[a-zA-Z0-9._-]{1,64}$", "description": "The member id that should cover the team." },
+        "team": { "type": "string", "pattern": "^(?!\\.+$)[a-zA-Z0-9._-]{1,64}$", "description": "The name of a local team." }
+      },
+      "required": ["member", "team"],
+      "additionalProperties": false
+    }
   }
 ]

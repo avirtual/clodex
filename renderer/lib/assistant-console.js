@@ -379,6 +379,26 @@ function settleClaim(list, e) {
   return true;
 }
 
+function proposalText(p) {
+  return p.from ? `Proposal: move team ${p.team} from ${p.from} to ${p.to}` : `Proposal: add team ${p.team} to ${p.to}`;
+}
+
+function membersModel(r) {
+  if (!r || r.ok === false) return { refusal: refusalText(r || { code: 'error' }), members: [], unassigned: [], proposals: [] };
+  return {
+    rev: r.rev,
+    front: 'The general assistant reads every team, assigned or not.',
+    members: (r.members || []).map((m) => ({
+      id: m.id,
+      title: `${m.label}${m.label !== m.id ? ` (${m.id})` : ''} · ${m.state}`,
+      teams: m.sources.map((s) => ({ key: s.key, text: s.live ? s.team : `${s.team} (gone)` })),
+      none: m.sources.length ? '' : 'no team: records only',
+    })),
+    unassigned: (r.unassigned || []).map((u) => u.team),
+    proposals: (r.proposals || []).map((p) => ({ id: p.id, rev: p.rev, change: p.change, text: proposalText(p), stale: !!p.stale })),
+  };
+}
+
 function localTime(iso) {
   const d = new Date(iso);
   if (!Number.isFinite(d.getTime())) return '';
@@ -453,8 +473,9 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   });
   acting.append(actingLabel, ...actingButtons);
   const tabSpend = button('assistant-tab', 'Spend', () => setView('spend'));
+  const tabMembers = button('assistant-tab', 'Members', () => setView('members'));
   const stop = button('assistant-stop', 'Stop', () => stopShown());
-  head.append(tabLog, tabAct, tabSpend, acting, stop);
+  head.append(tabLog, tabAct, tabSpend, tabMembers, acting, stop);
 
   const needs = el('div', 'assistant-needs');
   const needsMsg = el('span', 'assistant-needs-text');
@@ -486,6 +507,9 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   const spendBody = el('div', 'assistant-spend-body');
   spendView.append(bySel, spendBody);
 
+  const membersView = el('div', 'assistant-spend assistant-members');
+  let membersData = null;
+
   const composer = el('div', 'assistant-composer');
   const threadSel = el('select', 'assistant-thread');
   threadSel.addEventListener('change', () => call('opAssistantSetCurrent', threadSel.value).then(refreshState));
@@ -500,7 +524,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   });
 
   const cost = el('div', 'assistant-cost');
-  root.replaceChildren(head, needs, card, logView, actView, spendView, composer, cost);
+  root.replaceChildren(head, needs, card, logView, actView, spendView, membersView, composer, cost);
 
   function send() {
     const text = input.value.trim();
@@ -633,6 +657,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     logView.hidden = off || view !== 'log';
     actView.hidden = off || view !== 'activity';
     spendView.hidden = off || view !== 'spend';
+    membersView.hidden = off || view !== 'members';
   }
 
   function paintState() {
@@ -701,8 +726,10 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     tabLog.classList.toggle('on', v === 'log');
     tabAct.classList.toggle('on', v === 'activity');
     tabSpend.classList.toggle('on', v === 'spend');
+    tabMembers.classList.toggle('on', v === 'members');
     if (v === 'activity') loadActivity(false);
     if (v === 'spend') loadSpend();
+    if (v === 'members') loadMembers();
   }
 
   function refreshState() {
@@ -761,6 +788,80 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     return call('opAssistantCompare', { by }).then((r) => { if (by === spendBy) paintSpend(r); });
   }
 
+  function loadMembers() {
+    return call('opAssistantMembers').then((r) => { membersData = membersModel(r); paintMembers(); });
+  }
+
+  function applyMember(change, proposal) {
+    const m = membersData || {};
+    const q = proposal ? { rev: proposal.rev, change: proposal.change, proposal: proposal.id } : { rev: m.rev, change };
+    return call('opAssistantMembersApply', q).then((r) => {
+      if (r && r.ok === false && proposal) proposal.stale = r.code === 'stale' || proposal.stale;
+      return loadMembers().then(() => {
+        if (r && r.ok === false) membersView.append(el('div', 'assistant-line assistant-refusal', r.code === 'stale' ? 'The table changed: refresh and try again.' : refusalText(r)));
+        return r;
+      });
+    });
+  }
+
+  function picker(values, first) {
+    const s = el('select', 'assistant-team');
+    s.replaceChildren(...[first, ...values].filter((v) => v !== null).map((v) => { const op = el('option', '', v); op.value = v; return op; }));
+    if (values.length) s.value = values[0];
+    return s;
+  }
+
+  function memberBlock(m, all) {
+    const box = el('div', 'assistant-row');
+    box.append(el('div', 'assistant-row-text', m.title));
+    if (m.none) box.append(el('div', 'assistant-line', m.none));
+    for (const t of m.teams) {
+      const line = el('div', 'assistant-line', t.text);
+      const to = picker(all.filter((id) => id !== m.id), null);
+      line.append(
+        button('assistant-more', 'Remove', () => applyMember({ kind: 'remove-source', id: m.id, key: t.key })),
+        to,
+        button('assistant-more', 'Move', () => (to.value ? applyMember({ kind: 'move-source', key: t.key, from: m.id, to: to.value }) : null)),
+      );
+      box.append(line);
+    }
+    const add = picker(membersData.unassigned, null);
+    const label = el('input', 'assistant-team');
+    label.placeholder = 'label';
+    box.append(
+      add,
+      button('assistant-more', 'Add team', () => (add.value ? applyMember({ kind: 'add-source', id: m.id, team: add.value }) : null)),
+      label,
+      button('assistant-more', 'Rename', () => (label.value.trim() ? applyMember({ kind: 'rename-label', id: m.id, label: label.value.trim() }) : null)),
+      button('assistant-more', 'Remove member', () => applyMember({ kind: 'remove-member', id: m.id })),
+    );
+    return box;
+  }
+
+  function paintMembers() {
+    const m = membersData;
+    if (!m || m.refusal) { membersView.replaceChildren(el('div', 'assistant-line', m ? m.refusal : '')); return; }
+    const all = m.members.map((x) => x.id);
+    const proposals = m.proposals.map((p) => {
+      const row = el('div', 'assistant-row');
+      row.append(el('div', 'assistant-row-text', p.text));
+      if (p.stale) row.append(el('div', 'assistant-line', 'The table changed since this was proposed: refresh.'), button('assistant-more', 'Refresh', () => loadMembers()));
+      else row.append(button('assistant-more', 'Confirm', () => applyMember(null, p)));
+      row.append(button('assistant-more', 'Dismiss', () => call('opAssistantMembersDismiss', p.id).then(loadMembers)));
+      return row;
+    });
+    const newId = el('input', 'assistant-team');
+    newId.placeholder = 'new member id';
+    membersView.replaceChildren(
+      el('div', 'assistant-line', m.front),
+      ...proposals,
+      ...m.members.map((x) => memberBlock(x, all)),
+      el('div', 'assistant-line', m.unassigned.length ? `Unassigned teams: ${m.unassigned.join(', ')}` : 'Every team is assigned.'),
+      newId,
+      button('assistant-more', 'Add member', () => (newId.value.trim() ? applyMember({ kind: 'add-member', id: newId.value.trim() }) : null)),
+    );
+  }
+
   function loadCardActivity() {
     return call('opAssistantActivity', { limit: LOG_PAGE }).then((r) => { cardActivity = entriesOf(r); paintCard(); });
   }
@@ -802,6 +903,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     }
     paintEntry();
     if (payload && payload.state) refreshState();
+    if (up && view === 'members') loadMembers();
   }
 
   function syncWidth() {
@@ -860,5 +962,6 @@ module.exports = {
   needsText,
   workingMarks,
   digestCard,
+  membersModel,
   mountAssistantConsole,
 };

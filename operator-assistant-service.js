@@ -18,6 +18,7 @@ const { createPool, encode } = require('./operator-assistant-pool');
 const { createReplies, failedText } = require('./operator-assistant-replies');
 const { createPool: createEventsPool } = require('./operator-assistant-events');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('./operator-assistant-routing');
+const { createMembers, keyOf, PROPOSE_VERB } = require('./operator-assistant-members');
 const headlessLock = require('./headless-lock');
 
 const CONFIG_FILE = 'config.json';
@@ -30,6 +31,7 @@ const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled',
 const CONFIG_KEYS = Object.freeze(['enabled', 'acting']);
 const NOT_BUILT = Object.freeze({ ok: false, code: 'not-built' });
 const REPLY_ROWS = 100;
+const PROPOSALS_MAX = 20;
 
 function createService({
   home, accountDir, bin, recordsRoot, records,
@@ -39,6 +41,7 @@ function createService({
   createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey, makeTools = createTools,
   catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null,
   seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null, routerOptions = {},
+  listTeams = null, teamStamp = () => null, leadOf = null,
 }) {
   const p = paths(home);
   const configFile = path.join(home, CONFIG_FILE);
@@ -68,6 +71,15 @@ function createService({
   const followUps = [];
   let replies = null;
   let eventsQueue = null;
+  const anchors = new Map();
+  const proposals = [];
+  let proposalSeq = 0;
+  const members = createMembers({
+    home, fs, path, crypto, log,
+    scopes: () => scopeNames(),
+    teams: () => localTeams().map((name) => { let stamp = null; try { stamp = teamStamp(name); } catch { stamp = null; } return { name, stamp }; }),
+    defaultTeam: (scope) => legacyTeamOf(scope),
+  });
   const watching = typeof seatCursor === 'function' && typeof seatState === 'function'
     && !!(ports && ports.local && typeof ports.local.seatOutput === 'function');
 
@@ -125,7 +137,7 @@ function createService({
       setImmediate(() => { if (supervisor === sup) startRouter(sup, { home, model: config.routerModel || ROUTER_MODEL, path }, log); });
     }
     if (watching) { replies = makeReplies(); replies.resume(); }
-    eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact: (s) => { loadSecret(); return redact(s); }, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log });
+    eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact: (s) => { loadSecret(); return redact(s); }, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log, owner: eventOwner });
   }
 
   function loadSecret() {
@@ -268,11 +280,37 @@ function createService({
     });
   }
 
-  function teamOf(scope) {
+  function legacyTeamOf(scope) {
     const row = config.scopes && config.scopes[scope];
     if (row && row.node) return null;
     const team = (row && row.team) || scope;
     try { return hasTeam(team) ? team : null; } catch { return null; }
+  }
+
+  function scopeNames() {
+    let names = [];
+    try { names = fs.readdirSync(recordsRoot).sort(); } catch { return []; }
+    return names.filter((name) => {
+      try { return fs.readdirSync(path.join(recordsRoot, name, 'records')).some((f) => f.endsWith('.md')); } catch { return false; }
+    });
+  }
+
+  function localTeams() {
+    if (typeof listTeams === 'function') {
+      try { return [...new Set(listTeams() || [])].filter((t) => { try { return hasTeam(t); } catch { return false; } }).sort(); } catch { return []; }
+    }
+    return [...new Set([...scopeNames(), ...Object.keys(config.scopes || {})].map(legacyTeamOf).filter(Boolean))].sort();
+  }
+
+  function teamOf(scope) {
+    return members.teamsOf(scope)[0] || null;
+  }
+
+  function eventOwner(team) {
+    const v = members.view();
+    const o = members.ownerOfTeam(team, v);
+    if (!o) return null;
+    return { member: o.member || (v.file ? null : undefined), key: o.key };
   }
 
   function actingMode() {
@@ -281,20 +319,45 @@ function createService({
     return modeFrom(config.acting, stop);
   }
 
-  function mandateFor(job) {
-    if (job.seedOf === FRONT) return { node: '', team: ALL_TEAMS, verbs: job.kind === 'operator' ? [...READ_VERBS, 'consult', 'hand_over'] : [...READ_VERBS] };
-    const scope = String(job.seedOf || '').split('/')[0];
-    const team = teamOf(scope);
-    if (!team) return { node: '', team: scope || '-', verbs: [] };
-    return { node: '', team, verbs: job.kind === 'operator' ? [...READ_VERBS, ...ACT_VERBS] : [...READ_VERBS] };
+  const memberOfJob = (job) => String((job && job.seedOf) || '').split('/')[0];
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const mentions = (text, name) => typeof name === 'string' && !!name && new RegExp(`(?<![A-Za-z0-9_-])${escapeRe(name)}(?![A-Za-z0-9_-])`, 'i').test(text);
+
+  function sendTarget(job, member, names) {
+    if (names.length === 1) return names[0];
+    const said = String(job.sentence || '').trim().replace(/^(?:@\S+\s+)+/, '');
+    const lead = (team) => { try { return leadOf ? leadOf(team) : null; } catch { return null; } };
+    const hit = names.filter((n) => mentions(said, n) || mentions(said, lead(n)));
+    if (hit.length) return hit.length === 1 ? hit[0] : '';
+    const a = anchors.get(member);
+    return a && names.includes(a) ? a : '';
+  }
+
+  function mandateFor(job, v = members.view()) {
+    if (job.seedOf === FRONT) return { node: '', team: ALL_TEAMS, verbs: job.kind === 'operator' ? [...READ_VERBS, 'consult', 'hand_over', PROPOSE_VERB] : [...READ_VERBS] };
+    const scope = memberOfJob(job);
+    const names = members.teamsOf(scope, v);
+    if (!names.length) return { node: '', team: scope || '-', verbs: [] };
+    const verbs = job.kind === 'operator' ? [...READ_VERBS, ...ACT_VERBS, PROPOSE_VERB] : [...READ_VERBS];
+    return { node: '', team: sendTarget(job, scope, names), teams: names, scope, verbs };
   }
 
   function viewOf(job) {
-    if (!mandates.has(job)) {
-      const m = mandateFor(job);
-      mandates.set(job, Object.freeze({ node: m.node, team: m.team, verbs: Object.freeze(m.verbs) }));
+    const v = members.view();
+    const stamp = `${v.rev}:${v.file}`;
+    const held = mandates.get(job);
+    if (!held || held.stamp !== stamp) {
+      const m = mandateFor(job, v);
+      mandates.set(job, { stamp, mandate: Object.freeze({ ...m, verbs: Object.freeze(m.verbs), ...(m.teams ? { teams: Object.freeze(m.teams) } : {}) }) });
     }
-    return Object.create(job, { mandate: { value: mandates.get(job), enumerable: true } });
+    return Object.create(job, { mandate: { value: mandates.get(job).mandate, enumerable: true } });
+  }
+
+  function stillOwns(job, to) {
+    const m = mandateFor(job);
+    if (m.team !== to.team) return false;
+    const o = members.ownerOfTeam(to.team);
+    return !!o && o.member === memberOfJob(job) && (!to.source || o.key === to.source);
   }
 
   function durable(entry, at) {
@@ -322,6 +385,14 @@ function createService({
       mode: fileMode({ acting: () => config.acting, stopFile, fsImpl: fs }),
       writeMode: (m) => writeConfig({ acting: m }),
       now: () => now().getTime(), append: durable, note: noted, log, secretIn, watch: watchOf(),
+      sourceOf: (team) => { const o = members.ownerOfTeam(team); return o ? o.key : null; },
+      revalidate: stillOwns,
+      ticketTeam: (t, team) => {
+        const local = ports && ports.local;
+        if (!t || typeof t.assignee !== 'string' || !t.assignee || !local || typeof local.seatTeam !== 'function') return team;
+        try { return local.seatTeam(t.assignee) || team; } catch { return team; }
+      },
+      onSent: (job, to) => { const m = memberOfJob(job); if (m && m !== FRONT) anchors.set(m, to.team); },
     });
   }
 
@@ -337,6 +408,7 @@ function createService({
           ports, jobOf: (proc) => { const j = parts.conv && parts.conv.jobOf(proc); return j ? viewOf(j) : null; }, acts, log, catalog,
           consult: ({ proc, args }) => parts.conv.consult(proc, args),
           handOver: ({ proc, args }) => parts.conv.handOver(proc, args),
+          propose: ({ job, args }) => propose(job, args),
           awaitReply: watching ? ({ op }) => (replies ? replies.wait(op) : Promise.resolve(null)) : null,
           teams: visibleTeams,
         });
@@ -350,7 +422,7 @@ function createService({
         parts.conv = createConversation({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface, routing,
           pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []),
-          pool, tools: true, teamOf, frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: eventsQueue,
+          pool, tools: true, teamOf, teamsOf: (id) => members.teamsOf(id), memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: eventsQueue,
           onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; push(e); },
         });
         try {
@@ -386,8 +458,7 @@ function createService({
   }
 
   function visibleTeams() {
-    const names = [...scopes().map((s) => s.scope), ...Object.keys(config.scopes || {})];
-    return [...new Set(names.map(teamOf).filter(Boolean))].sort();
+    return [...members.view().live.keys()].sort();
   }
 
   function scopes() {
@@ -580,6 +651,91 @@ function createService({
     }
   }
 
+  function propose(job, args) {
+    const v = members.view();
+    if (!v.members[args.member]) return { ok: false, status: 'not found', error: `no member ${args.member}` };
+    const src = v.live.get(args.team);
+    if (!src) return { ok: false, status: 'not found', error: `no local team ${args.team}` };
+    const key = keyOf(src);
+    const from = v.owner.get(key) || null;
+    if (from === args.member) return { ok: false, status: 'not found', error: `${args.member} already covers ${args.team}` };
+    const change = from ? { kind: 'move-source', key, from, to: args.member } : { kind: 'add-source', id: args.member, team: args.team, key };
+    const same = proposals.find((x) => x.state === 'pending' && x.rev === v.rev && JSON.stringify(x.change) === JSON.stringify(change));
+    const p = same || { id: `p${++proposalSeq}`, rev: v.rev, member: args.member, team: args.team, from, to: args.member, change, by: memberOfJob(job) || FRONT, at: now().toISOString(), state: 'pending' };
+    if (!same) {
+      proposals.push(p);
+      while (proposals.length > PROPOSALS_MAX) proposals.shift();
+    }
+    const what = from ? `move team ${args.team} from ${from} to ${args.member}` : `add team ${args.team} to ${args.member}`;
+    return { ok: true, reply: `Proposal ${p.id} stored: ${what}. Nothing changes until the operator confirms it in the Members view.` };
+  }
+
+  function membersView() {
+    const g = guard();
+    if (g) return g;
+    const v = members.view();
+    const rows = pool ? pool.rows() : [];
+    const stateOf = (id) => {
+      const own = rows.filter((r) => r.member === id || r.member.startsWith(`${id}/`)).map((r) => r.state);
+      return own.includes('working') ? 'working' : own.includes('warm') ? 'warm' : 'cold';
+    };
+    return redact({
+      ok: true, rev: v.rev, file: v.file, invalid: v.invalid, table: members.stored(), default: members.computed(),
+      front: { reads: 'every team' },
+      members: Object.values(v.members).map((m) => ({
+        id: m.id, label: m.label, scope: m.scope || null, stored: m.stored, state: stateOf(m.id),
+        sources: m.sources.map((s) => ({ team: s.name, key: s.key, live: s.live })),
+      })),
+      unassigned: v.unassigned.map((u) => ({ team: u.name, key: u.key })),
+      proposals: proposals.filter((x) => x.state === 'pending' || x.state === 'stale').map((x) => ({
+        id: x.id, rev: x.rev, member: x.member, team: x.team, from: x.from, to: x.to, change: { ...x.change }, stale: x.state === 'stale' || x.rev !== v.rev,
+      })),
+    });
+  }
+
+  async function membersApply({ rev, change, proposal } = {}) {
+    const g = guard({ write: true });
+    if (g) return g;
+    let p = null;
+    if (proposal !== undefined) {
+      p = proposals.find((x) => x.id === proposal && (x.state === 'pending' || x.state === 'stale'));
+      if (!p) return refuse('invalid', `no open proposal ${proposal}`);
+      if (rev !== p.rev || JSON.stringify(change) !== JSON.stringify(p.change)) return refuse('invalid', 'the confirmation does not match the proposal');
+    }
+    const r = members.apply({ rev, change });
+    if (!r.ok) {
+      if (p && r.code === 'stale') p.state = 'stale';
+      return refuse(r.code, r.detail);
+    }
+    if (p) p.state = 'applied';
+    const lostKeys = new Set(r.lost.map((x) => x.key));
+    for (const { member, key } of r.lost) {
+      if (eventsQueue) eventsQueue.drop({ member, source: key });
+      const a = anchors.get(member);
+      const was = a ? members.view().live.get(a) : null;
+      if (a && (!was || lostKeys.has(keyOf(was)))) anchors.delete(member);
+    }
+    for (const id of r.touched) if (pool) pool.invalidate(id);
+    if (lostKeys.size) {
+      try {
+        const acts = built ? built.acts : makeActs();
+        for (const key of lostKeys) await acts.dropSource(key, { by: 'members' });
+      } catch (e) {
+        if (log) log.warn('assistant-service', `claims not dropped: ${(e && e.message) || e}`);
+      }
+    }
+    return { ok: true, rev: r.rev };
+  }
+
+  function membersDismiss(id) {
+    const g = guard({ write: true });
+    if (g) return g;
+    const p = proposals.find((x) => x.id === id && (x.state === 'pending' || x.state === 'stale'));
+    if (!p) return refuse('invalid', `no open proposal ${id}`);
+    p.state = 'dismissed';
+    return { ok: true };
+  }
+
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -590,6 +746,7 @@ function createService({
 
   return {
     state, log: logView, send, abort, setConfig, activity, compare, clearUnknown, enable, disable, dispose, seatActivity,
+    members: membersView, membersApply, membersDismiss,
     digest: () => NOT_BUILT, resolveHeld: () => NOT_BUILT, setAway: () => NOT_BUILT, setCurrent: () => NOT_BUILT,
   };
 }

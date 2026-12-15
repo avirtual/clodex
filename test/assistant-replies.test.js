@@ -645,7 +645,7 @@ test('the follow-up job runs under the service mandate the tools enforce: the re
     await got;
     const [kind, mandate] = seen[seen.length - 1];
     assert.strictEqual(kind, 'followup');
-    assert.deepStrictEqual(JSON.parse(JSON.stringify(mandate)), { node: '', team: 'clodex', verbs: READS });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(mandate)), { node: '', team: 'clodex', teams: ['clodex'], scope: 'clodex', verbs: READS });
     assert.strictEqual(Object.isFrozen(mandate) && Object.isFrozen(mandate.verbs), true);
   } finally {
     svc.dispose();

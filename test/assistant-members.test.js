@@ -1,0 +1,340 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+const records = require('../scripts/clodex-records.js');
+const { createMembers, keyOf, validTable } = require('../operator-assistant-members.js');
+const { createEvents } = require('../operator-assistant-events.js');
+const { createActs } = require('../operator-assistant-acts.js');
+const { createTools, CATALOG } = require('../operator-assistant-tools.js');
+const { createService } = require('../operator-assistant-service.js');
+const { createSupervisor } = require('../operator-assistant-supervisor.js');
+
+const NODE = 'n0123456789abcdef';
+const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
+const KEY = 'sk-ant-api03-FAKE-members-key-5a6b7c';
+const TOOLS = CATALOG.map((r) => `mcp__clodex__${r.name}`);
+const RECORD = (scope) => `id: ${scope}-20261201-aaaa\nscope: ${scope}\nnode: murmur\nwriter: ${scope}-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n`;
+const LEADS = { clodex: 'clodex-lead', other: 'other-lead' };
+
+function table({ scopes = ['alpha', 'beta', 'front'], teams = [{ name: 'alpha', stamp: 1700000000000 }, { name: 'gamma', stamp: null }, { name: 'delta', stamp: 5 }], defaultTeam = (s) => (s === 'beta' ? 'gamma' : s) } = {}) {
+  const home = mkTmpRoot('amem-');
+  fs.writeFileSync(path.join(home, 'node.json'), JSON.stringify({ id: NODE, gen: 1 }));
+  const live = { teams };
+  const m = createMembers({ home, scopes: () => scopes, teams: () => live.teams, defaultTeam });
+  return { home, m, live };
+}
+
+const src = (team) => ({ node: NODE, nodeGen: 1, team });
+const key = (team) => keyOf(src(team));
+
+test('with no file the table is computed, not written: one member per records scope with its local team, front left out', () => {
+  const { home, m } = table();
+  assert.deepStrictEqual(m.computed(), {
+    rev: 0,
+    members: {
+      alpha: { label: 'alpha', scope: 'alpha', sources: [src('alpha@1700000000000')] },
+      beta: { label: 'beta', scope: 'beta', sources: [src('gamma@0')] },
+    },
+  });
+  const v = m.view();
+  assert.deepStrictEqual([v.rev, v.file, v.unassigned], [0, false, [{ name: 'delta', key: key('delta@5') }]]);
+  assert.deepStrictEqual(m.teamsOf('beta'), ['gamma']);
+  assert.ok(!fs.existsSync(path.join(home, 'members.json')));
+});
+
+test('each change kind bumps the revision by one, and a stale revision is refused without a write', () => {
+  const { home, m } = table();
+  const file = path.join(home, 'members.json');
+  const steps = [
+    { kind: 'add-member', id: 'ops', label: 'Ops' },
+    { kind: 'rename-label', id: 'alpha', label: 'Alpha-app' },
+    { kind: 'add-source', id: 'ops', team: 'delta' },
+    { kind: 'move-source', key: key('gamma@0'), from: 'beta', to: 'ops' },
+    { kind: 'remove-source', id: 'ops', key: key('delta@5') },
+    { kind: 'remove-member', id: 'ops' },
+  ];
+  const lost = [];
+  steps.forEach((change, rev) => {
+    const r = m.apply({ rev, change });
+    assert.strictEqual(r.ok, true, change.kind);
+    assert.strictEqual(r.rev, rev + 1);
+    lost.push(...r.lost);
+    assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).rev, rev + 1);
+  });
+  assert.deepStrictEqual(lost, [{ member: 'beta', key: key('gamma@0') }, { member: 'ops', key: key('delta@5') }, { member: 'ops', key: key('gamma@0') }]);
+  const before = fs.readFileSync(file, 'utf8');
+  assert.deepStrictEqual(m.apply({ rev: 3, change: { kind: 'add-member', id: 'late' } }), { ok: false, code: 'stale', detail: 'the table is at revision 6; refresh and try again' });
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), before);
+  assert.deepStrictEqual(JSON.parse(before), { rev: 6, members: { alpha: { label: 'Alpha-app', scope: 'alpha', sources: [src('alpha@1700000000000')] }, beta: { label: 'beta', scope: 'beta', sources: [] } } });
+  assert.deepStrictEqual(m.view().unassigned.map((u) => u.name), ['delta', 'gamma']);
+});
+
+test('a source cannot be in two members: adding an owned team is refused, and a table holding one twice is invalid', () => {
+  const { m } = table();
+  assert.deepStrictEqual(m.apply({ rev: 0, change: { kind: 'add-source', id: 'beta', team: 'alpha' } }), { ok: false, code: 'invalid', detail: 'team alpha belongs to alpha; move it instead' });
+  const twice = { rev: 1, members: { a: { label: 'a', sources: [src('x@1')] }, b: { label: 'b', sources: [src('x@1')] } } };
+  assert.strictEqual(validTable(twice), false);
+  assert.strictEqual(validTable({ ...twice, members: { a: twice.members.a } }), true);
+});
+
+test('a team recreated under the same name is a new source: its key changes and the old one is no longer live', () => {
+  const { m, live } = table();
+  assert.strictEqual(m.apply({ rev: 0, change: { kind: 'rename-label', id: 'alpha', label: 'Alpha' } }).ok, true);
+  const before = m.ownerOfTeam('alpha');
+  live.teams = [{ name: 'alpha', stamp: 1800000000000 }];
+  assert.deepStrictEqual([before.member, m.ownerOfTeam('alpha')], ['alpha', { member: null, key: key('alpha@1800000000000') }]);
+  assert.deepStrictEqual(m.view().members.alpha.sources.map((s) => s.live), [false]);
+});
+
+test('two teams with the same ticket id stay apart in events, keyed by source, and a recreated team does not collide', () => {
+  const dir = mkTmpRoot('amem-ev-');
+  const keys = { a: key('a@1'), b: key('b@2') };
+  const ev = createEvents({ dir, now: () => 1000, memberOf: (t) => t, sourceOf: (t) => keys[t] });
+  const one = ev.add({ kind: 'add', team: 'a', ticket: 't1', index: 0 });
+  const two = ev.add({ kind: 'add', team: 'b', ticket: 't1', index: 0 });
+  keys.a = key('a@3');
+  const three = ev.add({ kind: 'add', team: 'a', ticket: 't1', index: 0 });
+  assert.deepStrictEqual([one.id, two.id, three.id], [`${key('a@1')}:t1:0`, `${key('b@2')}:t1:0`, `${key('a@3')}:t1:0`]);
+  assert.deepStrictEqual([one.source, two.source], [key('a@1'), key('b@2')]);
+});
+
+test('dropping a source removes its queued events for that member, and the drop survives a reload', () => {
+  const dir = mkTmpRoot('amem-drop-');
+  const mk = () => createEvents({ dir, now: () => 1000, memberOf: () => 'm', sourceOf: (t) => key(`${t}@1`) });
+  const ev = mk();
+  ev.add({ kind: 'add', team: 'a', ticket: 't1', index: 0 });
+  ev.add({ kind: 'add', team: 'b', ticket: 't2', index: 0 });
+  ev.drop({ member: 'm', source: key('a@1') });
+  const kept = (e) => e.take('m', 2000).text.split('\n').filter((l) => l.startsWith('- '));
+  assert.deepStrictEqual(kept(ev), ['- 1970-01-01 00:00Z b t2: opened']);
+  assert.deepStrictEqual(kept(mk()), ['- 1970-01-01 00:00Z b t2: opened']);
+});
+
+function actsRig({ owns = () => true, ticket = null, ticketTeam = null } = {}) {
+  const delivered = [];
+  const acts = createActs({
+    dir: null, mode: () => 'on', now: () => 1000, mintRef: () => 'as-ref',
+    resolveLead: async (team) => `${team}-lead`,
+    ticketOf: async ({ id }) => ticket || ({ id, state: 'open', spec: 'Same id\n', events: [] }),
+    deliverAsOperator: (seat) => { delivered.push(seat); return { ok: true, status: 'delivered' }; },
+    append: (e, at) => ({ at, ...e }), read: () => [], note: () => {},
+    sourceOf: (team) => key(`${team}@1`),
+    revalidate: (job, to) => owns(job, to),
+    ticketTeam,
+  });
+  return { acts, delivered };
+}
+
+const actJob = (team, over = {}) => ({ id: 'j1', kind: 'operator', state: 'running', generation: 1, mandate: { node: '', team, verbs: ['request_status', 'message_lead'] }, ...over });
+
+test('two teams with the same ticket id stay apart in claims: the source key is part of the operation', async () => {
+  const { acts, delivered } = actsRig();
+  const a = await acts.run({ job: actJob('a'), generation: 1, verb: 'request_status', args: { ticket: 't1' } });
+  const b = await acts.run({ job: actJob('b'), generation: 1, verb: 'request_status', args: { ticket: 't1' } });
+  assert.deepStrictEqual([a.status, b.status, delivered], ['delivered', 'delivered', ['a-lead', 'b-lead']]);
+  assert.deepStrictEqual(acts.claims().map((c) => c.to.source), [key('a@1'), key('b@1')]);
+  assert.notStrictEqual(acts.claims()[0].op, acts.claims()[1].op);
+});
+
+test('a send on a mandate made before its source was removed is refused when it is revalidated before dispatch', async () => {
+  const table = { a: 'm' };
+  const { acts, delivered } = actsRig({ owns: (job, to) => table[to.team] === 'm' });
+  delete table.a;
+  const r = await acts.run({ job: actJob('a'), generation: 1, verb: 'message_lead', args: { team: 'a', text: 'merge it' } });
+  assert.deepStrictEqual(r, { ok: false, status: 'not your team', error: 'not your team: team a is no longer assigned to this member' });
+  assert.deepStrictEqual(delivered, []);
+});
+
+test('a multi-source mandate with no destination refuses a send with which team', async () => {
+  const { acts, delivered } = actsRig();
+  const r = await acts.run({ job: actJob('', { mandate: { node: '', team: '', teams: ['a', 'b'], verbs: ['message_lead'] } }), generation: 1, verb: 'message_lead', args: { team: 'a', text: 'x' } });
+  assert.deepStrictEqual([r.status, delivered], ['which team', []]);
+});
+
+test('a ticket read whose ticket is assigned to another team\'s seat is refused, even when the model names its own team', async () => {
+  const ticket = { id: 't5', state: 'open', assignee: 'b-hand', spec: 'Shared root\n' };
+  const job = { kind: 'operator', state: 'running', generation: 1, calls: [], mandate: { node: '', team: 'a', teams: ['a'], scope: 'a', verbs: ['ticket', 'board'] } };
+  const local = { ticket: async () => ticket, board: async () => [ticket, { id: 't6', state: 'open', spec: 'Mine\n' }], seatTeam: (s) => (s === 'b-hand' ? 'b' : null) };
+  const tools = createTools({ ports: { local }, jobOf: () => job, log: null });
+  const r = await tools.handle({ generation: 1 }, { tool: 'ticket', args: { team: 'a', id: 't5' } });
+  assert.deepStrictEqual([r.ok, r.status], [false, 'not your team']);
+  const board = await tools.handle({ generation: 1 }, { tool: 'board', args: { team: 'a' } });
+  assert.match(board.reply, /board a: 1 open/);
+  assert.ok(!board.reply.includes('t5'));
+});
+
+test('a status request on a ticket assigned to another team\'s seat is refused and nothing is sent', async () => {
+  const ticket = { id: 't5', state: 'open', assignee: 'b-hand', spec: 'Shared root\n', events: [] };
+  const { acts, delivered } = actsRig({ ticket, ticketTeam: (t, team) => (t.assignee === 'b-hand' ? 'b' : team) });
+  const r = await acts.run({ job: actJob('a'), generation: 1, verb: 'request_status', args: { ticket: 't5' } });
+  assert.deepStrictEqual([r.ok, r.status, delivered], [false, 'not your team', []]);
+  assert.deepStrictEqual(acts.claims(), []);
+});
+
+test('a combined board keeps each source labelled and an unavailable source shown as unavailable', async () => {
+  const job = { kind: 'operator', state: 'running', generation: 1, calls: [], mandate: { node: '', team: '', teams: ['a', 'b'], scope: 'a', verbs: ['board'] } };
+  const local = { board: async ({ team }) => { if (team === 'b') throw new Error('offline'); return [{ id: 't1', state: 'open', spec: 'x\n' }]; } };
+  const tools = createTools({ ports: { local }, jobOf: () => job, log: null });
+  const r = await tools.handle({ generation: 1 }, { tool: 'board', args: {} });
+  assert.deepStrictEqual(r.reply.split('\n').slice(1), ['board a: 1 open, 0 in verify, 0 closed', 'board b: unavailable']);
+});
+
+test('no tool reaches the members table: members, membersApply and membersDismiss are unknown tools', async () => {
+  for (const n of ['members', 'membersApply', 'membersDismiss']) assert.ok(!CATALOG.some((r) => r.name === n), n);
+  const job = { kind: 'operator', state: 'running', generation: 1, calls: [], mandate: { node: '', team: '*', verbs: ['membersApply'] } };
+  const tools = createTools({ ports: { local: {} }, jobOf: () => job, log: null });
+  assert.strictEqual((await tools.handle({ generation: 1 }, { tool: 'membersApply', args: {} })).status, 'unknown tool');
+});
+
+function world({ calls = [], acting = 'dry', ticketOf = async () => null, seatTeam = () => null } = {}) {
+  const root = mkTmpRoot('amem-svc-');
+  const home = path.join(root, 'h');
+  const accountDir = path.join(root, 'acct');
+  const recordsRoot = path.join(root, 'rec');
+  for (const s of ['clodex', 'loose']) {
+    fs.mkdirSync(path.join(recordsRoot, s, 'records'), { recursive: true });
+    fs.writeFileSync(path.join(recordsRoot, s, 'records', `${s}-20261201-aaaa.md`), RECORD(s));
+  }
+  fs.mkdirSync(accountDir, { recursive: true });
+  fs.writeFileSync(path.join(accountDir, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: KEY } }));
+  fs.mkdirSync(path.join(home, 'clodent-home'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'node.json'), JSON.stringify({ id: NODE, gen: 1 }));
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting }));
+  fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ tools: TOOLS, calls }));
+  const subs = [];
+  const svc = createService({
+    home, accountDir, bin: FAKE, recordsRoot, records,
+    ports: { local: { board: async () => [], seatTeam } },
+    deliverAsOperator: () => ({ ok: true, status: 'delivered' }),
+    resolveLead: async (team) => LEADS[team] || null,
+    ticketOf,
+    hasTeam: (t) => t in LEADS,
+    listTeams: () => Object.keys(LEADS),
+    teamStamp: () => 7,
+    leadOf: (t) => LEADS[t] || null,
+    onTicketEvent: (fn) => { subs.push(fn); return () => {}; },
+    routerOptions: { ask: null },
+    createSupervisor: (o) => createSupervisor(o),
+    supervisorOptions: { env: { PATH: process.env.PATH } },
+    lockOptions: { platform: 'darwin', ownPid: 111, probe: () => {}, identity: () => 'utc:start-111', cmdline: () => null },
+  });
+  const replies = () => {
+    try { return fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.call).map((l) => [l.call.tool, l.reply.status]); } catch { return []; }
+  };
+  return { home, svc, subs, replies };
+}
+
+test('the service reads today\'s default: each records scope with its same-named team, the rest unassigned, the general assistant reading every team', () => {
+  const w = world();
+  try {
+    assert.deepStrictEqual(w.svc.members(), {
+      ok: true, rev: 0, file: false, invalid: false, table: null,
+      default: { rev: 0, members: { clodex: { label: 'clodex', scope: 'clodex', sources: [src('clodex@7')] }, loose: { label: 'loose', scope: 'loose', sources: [] } } },
+      front: { reads: 'every team' },
+      members: [
+        { id: 'clodex', label: 'clodex', scope: 'clodex', stored: true, state: 'cold', sources: [{ team: 'clodex', key: key('clodex@7'), live: true }] },
+        { id: 'loose', label: 'loose', scope: 'loose', stored: true, state: 'cold', sources: [] },
+      ],
+      unassigned: [{ team: 'other', key: key('other@7') }],
+      proposals: [],
+    });
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a member with two teams is refused a send that names neither, sends where the sentence names a team lead, then keeps that lead as its anchor', async () => {
+  const ml = (team) => [{ tool: 'message_lead', args: { team, text: 'merge it' } }];
+  const w = world({ calls: [ml('clodex'), ml('other'), [...ml('other'), ...ml('clodex')]] });
+  try {
+    assert.deepStrictEqual(await w.svc.membersApply({ rev: 0, change: { kind: 'add-source', id: 'clodex', team: 'other' } }), { ok: true, rev: 1 });
+    await w.svc.send({ text: '@clodex tell the lead to merge' });
+    await w.svc.send({ text: '@clodex tell other-lead to merge' });
+    await w.svc.send({ text: '@clodex and the same again' });
+    assert.deepStrictEqual(w.replies(), [['message_lead', 'which team'], ['message_lead', 'would'], ['message_lead', 'would'], ['message_lead', 'not your team']]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a proposal is stored with its resolved diff, is never applied without Confirm, and goes stale after another edit', async () => {
+  const pa = (member, team) => [{ tool: 'propose_assignment', args: { member, team } }];
+  const w = world({ calls: [pa('loose', 'other'), pa('nobody', 'other'), pa('loose', 'clodex')] });
+  try {
+    await w.svc.send({ text: '@clodex let loose handle other' });
+    await w.svc.send({ text: '@clodex and nobody too' });
+    assert.deepStrictEqual(w.replies(), [['propose_assignment', 'ok'], ['propose_assignment', 'not found']]);
+    const first = { id: 'p1', rev: 0, member: 'loose', team: 'other', from: null, to: 'loose', change: { kind: 'add-source', id: 'loose', team: 'other', key: key('other@7') }, stale: false };
+    assert.deepStrictEqual(w.svc.members().proposals, [first]);
+    assert.ok(!fs.existsSync(path.join(w.home, 'members.json')));
+    assert.deepStrictEqual(await w.svc.membersApply({ rev: 0, change: { kind: 'rename-label', id: 'loose', label: 'Loose' } }), { ok: true, rev: 1 });
+    assert.deepStrictEqual(w.svc.members().proposals, [{ ...first, stale: true }]);
+    assert.deepStrictEqual(await w.svc.membersApply({ rev: 0, change: first.change, proposal: 'p1' }), { ok: false, code: 'stale', detail: 'the table is at revision 1; refresh and try again' });
+    await w.svc.send({ text: '@clodex move clodex to loose' });
+    const second = w.svc.members().proposals.find((p) => p.id === 'p2');
+    assert.deepStrictEqual(second, { id: 'p2', rev: 1, member: 'loose', team: 'clodex', from: 'clodex', to: 'loose', change: { kind: 'move-source', key: key('clodex@7'), from: 'clodex', to: 'loose' }, stale: false });
+    assert.deepStrictEqual(w.svc.members().members.find((m) => m.id === 'clodex').sources.map((s) => s.team), ['clodex']);
+    assert.deepStrictEqual(await w.svc.membersApply({ rev: 1, change: second.change, proposal: 'p2' }), { ok: true, rev: 2 });
+    assert.deepStrictEqual(w.svc.members().members.map((m) => [m.id, m.sources.map((s) => s.team)]), [['clodex', []], ['loose', ['clodex']]]);
+    assert.deepStrictEqual(w.svc.membersDismiss('p1'), { ok: true });
+    assert.deepStrictEqual(w.svc.members().proposals, []);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('the service refuses a status request whose ticket is assigned to another team\'s seat on the same root', async () => {
+  const rs = [{ tool: 'request_status', args: { ticket: 't5' } }];
+  const tickets = { t5: 'other-hand', t6: 'clodex-hand' };
+  const w = world({
+    calls: [rs, [{ tool: 'request_status', args: { ticket: 't6' } }]],
+    ticketOf: async ({ id }) => ({ id, state: 'open', assignee: tickets[id], spec: 'Shared root\n', events: [] }),
+    seatTeam: (s) => ({ 'other-hand': 'other', 'clodex-hand': 'clodex' })[s] || null,
+  });
+  try {
+    await w.svc.send({ text: '@clodex ask for the status of t5' });
+    await w.svc.send({ text: '@clodex and of t6' });
+    assert.deepStrictEqual(w.replies(), [['request_status', 'not your team'], ['request_status', 'would']]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a member id that only exists on Object.prototype is not found: no proposal is stored and no label is written', async () => {
+  const pa = (member) => [{ tool: 'propose_assignment', args: { member, team: 'other' } }];
+  const w = world({ calls: [pa('constructor'), pa('toString')] });
+  try {
+    await w.svc.send({ text: '@clodex let constructor handle other' });
+    await w.svc.send({ text: '@clodex and toString' });
+    assert.deepStrictEqual(w.replies(), [['propose_assignment', 'not found'], ['propose_assignment', 'not found']]);
+    assert.deepStrictEqual(w.svc.members().proposals, []);
+    assert.deepStrictEqual(await w.svc.membersApply({ rev: 0, change: { kind: 'rename-label', id: 'constructor', label: 'x' } }), { ok: false, code: 'invalid', detail: 'no member constructor' });
+    assert.deepStrictEqual(await w.svc.membersApply({ rev: 0, change: { kind: 'add-member', id: '__proto__' } }), { ok: false, code: 'invalid', detail: 'id must be a safe name and not front' });
+    assert.strictEqual(Object.label, undefined);
+    assert.strictEqual(validTable({ rev: 1, members: JSON.parse('{"__proto__":{"label":"x","sources":[]}}') }), false);
+    assert.ok(!fs.existsSync(path.join(w.home, 'members.json')));
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('removing a source drops the member\'s queued events for it, and the API key reaches none of the new files', async () => {
+  const w = world();
+  try {
+    w.subs[0]({ kind: 'add', team: 'clodex', ticket: 't1', index: 0, at: Date.now() });
+    w.subs[0]({ kind: 'add', team: 'other', ticket: 't1', index: 0, at: Date.now() });
+    const queue = () => fs.readFileSync(path.join(w.home, 'events', 'queue.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepStrictEqual(queue().map((l) => [l.id, l.member]), [[`${key('clodex@7')}:t1:0`, 'clodex'], [`${key('other@7')}:t1:0`, 'front']]);
+    assert.deepStrictEqual((await w.svc.membersApply({ rev: 0, change: { kind: 'remove-source', id: 'clodex', key: key('clodex@7') } })).ok, true);
+    assert.deepStrictEqual(queue().slice(2).map((l) => [l.t, l.member, l.source]), [['dropped', 'clodex', key('clodex@7')]]);
+    const ev = createEvents({ dir: path.join(w.home, 'events'), now: () => Date.now() });
+    assert.strictEqual(ev.take('clodex'), null);
+    for (const f of ['members.json', 'node.json', 'events/queue.jsonl']) assert.ok(!fs.readFileSync(path.join(w.home, f), 'utf8').includes(KEY), f);
+  } finally {
+    w.svc.dispose();
+  }
+});

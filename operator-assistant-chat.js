@@ -14,6 +14,7 @@ const { memberKey } = require('./operator-assistant-pool.js');
 const { createLedger, localDay } = require('./operator-assistant-ledger.js');
 const { createOplog } = require('./operator-assistant-oplog.js');
 const CATALOG = require('./resources/operator-assistant/tools.json');
+const { PROPOSE_VERB } = require('./operator-assistant-members.js');
 
 const MODEL = 'claude-sonnet-5-5';
 const EFFORT = 'medium';
@@ -74,7 +75,7 @@ function capabilities({ verbs, catalog, acting }) {
   const tools = rows.length
     ? ['Tools:', ...rows.map((r) => `- ${r.name}: ${String(r.description).split('\n')[0]}`)]
     : ['Tools: none. In this mode you cannot read a board or ask a project; answer from what this thread and the dispatch context give you.'];
-  const acts = rows.filter((r) => !READ_VERBS.includes(r.name) && !FRONT_ONLY.includes(r.name));
+  const acts = rows.filter((r) => !READ_VERBS.includes(r.name) && !FRONT_ONLY.includes(r.name) && r.name !== PROPOSE_VERB);
   const actLine = !acting
     ? 'Acting: not available in this mode; for a request to act, say what would need doing and to whom, and nothing is sent.'
     : `Acting: ${acting}: ${ACTING[acting] || ''}${acts.length ? ' Before sending a question to a lead, answer it from what you can read: records, board, ticket, seat output. A lead is asked only for what cannot be read.' : rows.some((r) => r.name === 'hand_over')
@@ -146,7 +147,7 @@ function createConversation({
   home, recordsRoot, records, supervisor, secret = null, catalog = CATALOG,
   now = () => new Date(), onEntry = () => {}, feed = null, estimate = null, surface = 'terminal',
   teamOf = () => null, tools = false, frontVerbs = null, acting = () => null, waiting = null, peers = null, pool = null, coreText = null, events = null,
-  routing = null, pending = null,
+  routing = null, pending = null, teamsOf = null, memberIds = null,
 }) {
   const p = paths(home);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -195,6 +196,14 @@ function createConversation({
     return outList;
   }
 
+  function withMembers() {
+    const list = scopes();
+    let ids = [];
+    try { ids = memberIds ? memberIds() : []; } catch { ids = []; }
+    const extra = ids.filter((id) => id !== FRONT && !list.some((x) => x.scope === id)).sort().map((scope) => ({ scope, count: 0 }));
+    return [...list, ...extra];
+  }
+
   function slugsOf(scope) {
     const loaded = card.readScope(records, recordsRoot, scope);
     const counts = new Map();
@@ -205,7 +214,7 @@ function createConversation({
   function resolve(token) {
     const [s, slug, ...rest] = token.split('/');
     if (rest.length) return null;
-    const hit = scopes().find((x) => x.scope.toLowerCase() === s.toLowerCase());
+    const hit = withMembers().find((x) => x.scope.toLowerCase() === s.toLowerCase());
     if (!hit) return null;
     if (slug === undefined) return hit.scope;
     const found = slugsOf(hit.scope).find(([t]) => t === slug.toLowerCase());
@@ -225,8 +234,8 @@ function createConversation({
   }
 
   function routingSnapshot(sentence) {
-    const members = [{ id: FRONT }, ...scopes().map(({ scope, count }) => ({
-      id: scope, project: scope, team: teamOf(scope), topics: slugsOf(scope).map(([t]) => t), newest: newestOf(scope), records: count,
+    const members = [{ id: FRONT }, ...withMembers().map(({ scope, count }) => ({
+      id: scope, project: scope, team: teamsOf ? teamsOf(scope) : teamOf(scope), topics: slugsOf(scope).map(([t]) => t), newest: newestOf(scope), records: count,
     }))];
     const done = completedExchanges();
     let waits = [];
@@ -453,10 +462,10 @@ function createConversation({
   function frontContext(at) {
     const list = scopes();
     let block = list.map(({ scope, count }) => {
-      const team = teamOf(scope);
+      const team = teamsOf ? teamsOf(scope).join(', ') : teamOf(scope);
       const newest = newestOf(scope);
       const dated = newest ? `, newest recorded ${retrieve.minuteText(newest)}` : '';
-      return [`- ${scope}: ${count} record${count === 1 ? '' : 's'}${dated}; ${team ? `team ${team}` : 'no team'}`, ...cardLines(scope, at)].join('\n');
+      return [`- ${scope}: ${count} record${count === 1 ? '' : 's'}${dated}; ${team ? `${team.includes(', ') ? 'teams' : 'team'} ${team}` : 'no team'}`, ...cardLines(scope, at)].join('\n');
     }).join('\n');
     if (Buffer.byteLength(block) > PROJECTS_BYTES) block = `${cutBytes(block, PROJECTS_BYTES).replace(/\n[^\n]*$/, '')}\n[more cut at 6 KB]`;
     const projects = list.length
@@ -530,6 +539,7 @@ function createConversation({
     job.arrived = !!from;
     job.fanned = fanned;
     job.replyTo = replyTo || null;
+    job.sentence = kind === 'operator' ? text : null;
     const at = now();
     const tail = tailFor(thread, at, replyTo);
     const fed = feed ? feed(thread, at) : null;

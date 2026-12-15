@@ -47,7 +47,7 @@ function stateText(e) {
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, memberOf = () => FRONT }) {
+function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, memberOf = () => FRONT, sourceOf = null }) {
   const file = path.join(dir, QUEUE_FILE);
   const events = [];
   const ids = new Set();
@@ -72,6 +72,8 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
         cursor.set(l.member, Math.max(cursor.get(l.member) || 0, l.upTo));
       } else if (l.t === 'surfaced' && Array.isArray(l.ids)) {
         for (const id of l.ids) surfaced.add(id);
+      } else if (l.t === 'dropped' && typeof l.member === 'string' && typeof l.source === 'string' && Number.isInteger(l.upTo)) {
+        forget(l);
       }
     }
   }
@@ -89,15 +91,31 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     return out;
   }
 
+  function forget({ member, source, upTo }) {
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      const e = events[i];
+      if (e.member === member && e.source === source && e.seq <= upTo) events.splice(i, 1);
+    }
+  }
+
+  function drop({ member, source }) {
+    if (typeof member !== 'string' || typeof source !== 'string') return;
+    const line = { t: 'dropped', member, source, upTo: seq, at: now() };
+    append(line);
+    forget(line);
+  }
+
   function add(ev) {
     const kind = kindOf(ev);
     if (!kind || !NAME_RE.test(String(ev.team)) || !TICKET_RE.test(String(ev.ticket))) return null;
     const at = Number.isFinite(ev.at) ? ev.at : now();
-    const id = Number.isInteger(ev.index) ? `${ev.team}:${ev.ticket}:${ev.index}` : `${ev.team}:${ev.ticket}:s${seq + 1}`;
+    const source = sourceOf ? sourceOf(ev.team) : null;
+    const prefix = source || ev.team;
+    const id = Number.isInteger(ev.index) ? `${prefix}:${ev.ticket}:${ev.index}` : `${prefix}:${ev.ticket}:s${seq + 1}`;
     if (ids.has(id)) return null;
     const member = memberOf(ev.team) || FRONT;
     const line = {
-      t: 'event', seq: seq + 1, id, member, at, kind, team: ev.team, ticket: ev.ticket,
+      t: 'event', seq: seq + 1, id, member, at, kind, team: ev.team, ticket: ev.ticket, ...(source ? { source } : {}),
       ...(kind === 'review-verdict' ? { verdict: ev.verdict } : {}),
       ...(Number.isInteger(ev.round) && (kind === 'ticket-done' || kind === 'review-verdict') ? { round: ev.round } : {}),
     };
@@ -197,7 +215,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   }
 
   load();
-  return { add, take, commit, counts };
+  return { add, take, commit, counts, drop };
 }
 
 function memberOf(team, { scopes = () => [], scopeRows = () => null, topicsDir = null, fs = nodeFs } = {}) {
@@ -218,9 +236,15 @@ function memberOf(team, { scopes = () => [], scopeRows = () => null, topicsDir =
   return FRONT;
 }
 
-function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, scopes, scopeRows, subscribe = null, log = null }) {
+function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, scopes, scopeRows, subscribe = null, log = null, owner = null }) {
   const warn = (what, e) => { if (log) log.warn('assistant-events', `${what}: ${(e && e.message) || e}`); };
-  const events = createEvents({ dir, fs, path, now, redact, memberOf: (team) => memberOf(team, { scopes, scopeRows, topicsDir, fs }) });
+  const legacy = (team) => memberOf(team, { scopes, scopeRows, topicsDir, fs });
+  const owned = (team) => { try { return owner(team); } catch { return null; } };
+  const events = createEvents({
+    dir, fs, path, now, redact,
+    memberOf: owner ? (team) => { const o = owned(team); return o && o.member !== undefined ? o.member || FRONT : legacy(team); } : legacy,
+    sourceOf: owner ? (team) => { const o = owned(team); return o && typeof o.key === 'string' ? o.key : null; } : null,
+  });
   const add = (ev) => { try { return events.add(ev); } catch (e) { warn('event not queued', e); return null; } };
   const unsubscribe = typeof subscribe === 'function' ? subscribe(add) : null;
   return {
@@ -228,6 +252,7 @@ function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.n
     take: (member, at) => { try { return events.take(member, at); } catch (e) { warn('events not delivered', e); return null; } },
     commit: (batch, opts) => { try { events.commit(batch, opts); } catch (e) { warn('cursor not advanced', e); } },
     counts: () => { try { return events.counts(); } catch (e) { warn('counts not read', e); return {}; } },
+    drop: (q) => { try { events.drop(q); } catch (e) { warn('events not dropped', e); } },
     dispose: () => { if (typeof unsubscribe === 'function') unsubscribe(); },
   };
 }

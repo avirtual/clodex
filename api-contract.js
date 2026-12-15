@@ -516,6 +516,9 @@ const API_CONTRACT = [
   { name: 'opAssistantResolveHeld', kind: 'invoke', channel: 'opAssistant:resolveHeld' },
   { name: 'opAssistantSetAway', kind: 'invoke', channel: 'opAssistant:setAway' },
   { name: 'opAssistantSetCurrent', kind: 'invoke', channel: 'opAssistant:setCurrent' },
+  { name: 'opAssistantMembers', kind: 'invoke', channel: 'opAssistant:members' },
+  { name: 'opAssistantMembersApply', kind: 'invoke', channel: 'opAssistant:membersApply' },
+  { name: 'opAssistantMembersDismiss', kind: 'invoke', channel: 'opAssistant:membersDismiss' },
   { name: 'onOpAssistantChanged', kind: 'on', channel: 'opAssistant:changed' },
   // Plugin transport. EXACTLY these five rows —
   // the whole plugin surface, for every plugin, forever. `pluginInvoke` is ONE

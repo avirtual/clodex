@@ -16,7 +16,7 @@ const BOARD_BUDGET = TEXT_CAP - 256;
 const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 * 1000, consult: 480 * 1000, request_status: 300 * 1000, message_lead: 300 * 1000 };
 const TEAM_ARG_VERBS = new Set(['board', 'ticket', 'team', 'seats', 'inbox']);
 const SEAT_ARG_VERBS = new Set(['seat_output', 'seat_files']);
-const HOST_VERBS = ['consult', 'hand_over'];
+const HOST_VERBS = ['consult', 'hand_over', 'propose_assignment'];
 const MERGE_WAITS = ['suite-in-flight', 'queued', 'merging'];
 const LIVE_READS = new Set(['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'host']);
 
@@ -65,8 +65,17 @@ function validate(schema, args) {
 
 function mandateOf(job) {
   const m = job && job.mandate;
-  if (!m || typeof m !== 'object' || typeof m.team !== 'string' || !m.team || !Array.isArray(m.verbs)) return null;
-  return Object.freeze({ node: typeof m.node === 'string' ? m.node : '', team: m.team, verbs: Object.freeze(m.verbs.map(String)) });
+  const teams = m && Array.isArray(m.teams) ? m.teams.filter((t) => typeof t === 'string' && t) : null;
+  if (!m || typeof m !== 'object' || typeof m.team !== 'string' || (!m.team && !teams) || !Array.isArray(m.verbs)) return null;
+  return Object.freeze({
+    node: typeof m.node === 'string' ? m.node : '', team: m.team, verbs: Object.freeze(m.verbs.map(String)),
+    ...(teams ? { teams: Object.freeze(teams) } : {}), ...(typeof m.scope === 'string' ? { scope: m.scope } : {}),
+  });
+}
+
+function allowedOf(mandate) {
+  if (mandate.team === ALL_TEAMS) return null;
+  return mandate.teams || [mandate.team];
 }
 
 function scalars(obj, skip) {
@@ -231,20 +240,34 @@ const PORT_CALL = {
 
 const PORT_NAME = { seat_output: 'seatOutput', seat_files: 'seatFiles' };
 
-function createTools({ ports, jobOf, acts = null, consult = null, handOver = null, awaitReply = null, teams = null, log, now = Date.now, catalog = CATALOG }) {
+function createTools({ ports, jobOf, acts = null, consult = null, handOver = null, propose = null, awaitReply = null, teams = null, log, now = Date.now, catalog = CATALOG }) {
   const rows = new Map(catalog.filter((r) => PORT_CALL[r.name] || ACT_VERBS.includes(r.name) || HOST_VERBS.includes(r.name)).map((r) => [r.name, r]));
-  const hosted = { consult, hand_over: handOver };
+  const hosted = { consult, hand_over: handOver, propose_assignment: propose };
 
-  async function teamsSummary(local, state) {
+  async function teamsSummary(local, state, allowed) {
     let names = [];
-    try { names = typeof teams === 'function' ? [...new Set(teams() || [])].sort() : []; } catch { names = []; }
+    try { names = allowed ? [...allowed].sort() : typeof teams === 'function' ? [...new Set(teams() || [])].sort() : []; } catch { names = []; }
     if (!names.length) return 'board: no team is visible to this job';
     const lines = [];
     for (const team of names) {
-      const rows = await local.board({ team });
-      lines.push(rows === null ? `board ${team}: no board` : boardHead(team, boardSplit(rows, state), state));
+      let rows;
+      try { rows = await local.board({ team }); } catch { rows = NO_SOURCE; }
+      if (rows === NO_SOURCE) lines.push(`board ${team}: unavailable`);
+      else lines.push(rows === null ? `board ${team}: no board` : boardHead(team, boardSplit(inTeams(local, rows, allowed, team), state), state));
     }
     return lines.join('\n');
+  }
+
+  function ticketTeam(local, t, team) {
+    if (!t || typeof t.assignee !== 'string' || !t.assignee || typeof local.seatTeam !== 'function') return team;
+    let owner = null;
+    try { owner = local.seatTeam(t.assignee); } catch { owner = null; }
+    return owner || team;
+  }
+
+  function inTeams(local, list, allowed, team) {
+    if (!allowed || !Array.isArray(list)) return list;
+    return list.filter((t) => allowed.includes(ticketTeam(local, t, team || allowed[0])));
   }
 
   const refuse = (status, error) => ({ ok: false, status, error });
@@ -323,17 +346,20 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       return shown;
     }
 
-    const bound = mandate.team !== ALL_TEAMS;
+    const allowed = allowedOf(mandate);
+    const bound = !!allowed;
+    const bindings = allowed ? allowed.join(', ') : '';
+    const notYours = () => refuseCall('not your team', `not your team: this job is bound to team ${bindings}`);
     const local = ports && ports.local;
     if (TEAM_ARG_VERBS.has(tool)) {
-      if (args.team === undefined && bound) args.team = mandate.team;
-      if (bound && args.team !== mandate.team) return refuseCall('not your team', `not your team: this job is bound to team ${mandate.team}`);
-      if (args.team === undefined && tool !== 'inbox' && tool !== 'board') return refuseCall('invalid', 'missing key: team');
+      if (args.team === undefined && bound && allowed.length === 1) args.team = allowed[0];
+      if (bound && args.team !== undefined && !allowed.includes(args.team)) return notYours();
+      if (args.team === undefined && (bound ? tool !== 'board' : tool !== 'inbox' && tool !== 'board')) return refuseCall('invalid', 'missing key: team');
     } else if (tool === 'records') {
-      if (bound && args.scope !== mandate.team) return refuseCall('not your team', `not your team: this job is bound to team ${mandate.team}`);
+      if (bound && args.scope !== (mandate.scope || mandate.team)) return notYours();
     } else if (SEAT_ARG_VERBS.has(tool) && bound) {
       const seatTeam = local && typeof local.seatTeam === 'function' ? local.seatTeam(args.seat) : null;
-      if (seatTeam !== mandate.team) return refuseCall('not your team', `not your team: this job is bound to team ${mandate.team}`);
+      if (!allowed.includes(seatTeam)) return notYours();
     }
 
     const portName = PORT_NAME[tool] || tool;
@@ -341,10 +367,12 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     if (EXTEND_MS[tool] && ctl && typeof ctl.extend === 'function') ctl.extend(EXTEND_MS[tool]);
     let text;
     try {
-      if (tool === 'board' && args.team === undefined) text = await teamsSummary(local, args.state);
+      if (tool === 'board' && args.team === undefined) text = await teamsSummary(local, args.state, allowed);
       else {
-        const out = await PORT_CALL[tool](local, args);
+        let out = await PORT_CALL[tool](local, args);
         if (out === NO_SOURCE) return refuseCall('unavailable', `${tool} has no source here`);
+        if (tool === 'ticket' && out && allowed && !allowed.includes(ticketTeam(local, out, args.team))) return notYours();
+        if (tool === 'board') out = inTeams(local, out, allowed, args.team);
         text = out === null ? null : FORMAT[tool](out, args);
       }
     } catch (e) {

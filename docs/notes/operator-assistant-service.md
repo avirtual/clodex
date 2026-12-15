@@ -12,7 +12,7 @@ The mandate is set on a prototype view of the conversation's job, not on the job
 
 ## mandateFor
 
-Only an `operator` job in a scope whose team `hasTeam` accepts gets `request_status` and `message_lead`; a `challenge` gets the reads, `front` gets the reads over `'*'`, and a scope with no local team gets an empty verb list, so every call is `not in mandate`.
+Only an `operator` job of a member that covers at least one live local team gets `request_status` and `message_lead`; a `challenge` gets the reads, `front` gets the reads over `'*'`, and a scope with no local team gets an empty verb list, so every call is `not in mandate`.
 
 ## secretIn
 
@@ -25,6 +25,10 @@ A member's tool socket is `chan/<6 hex of sha256(encoded member)>/tools.sock`, n
 ## channelEnv
 
 A member's channel is made per process start and bound to that start's incarnation, so a call still in flight from a stopped process carries the old incarnation and is refused `job ended`. The worker's channel is made once at build and carries no incarnation.
+
+## teamStamp
+
+engine.js passes the birth time of the team's folder, not of `team.json`: every manifest edit rewrites `team.json` by temp file and rename, which gives it a new birth time, and the manifest carries no id or creation stamp. With no birth time the stamp is 0 and a team is known by its name only.
 
 ## send
 
