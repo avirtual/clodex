@@ -1401,8 +1401,13 @@ anything else leaves it running.
   agents with this peer", on for a newly added peer; a row without the key
   follows `relayAllowed`), so a dialed node lists the dialer's own agents
   without relay and its other peers' agents only under relay on both rows.
+  The shared list leaves out the seats a team makes for one ticket or one
+  review (a ticket seat, a cold reviewer, an `[agent:team-review]` seat: the
+  persisted record's `ephemeral: true`); leads, standing seats, operator-made
+  seats and `[agent:spawn]` children are listed.
   Sharing controls visibility, not delivery: a peer that already knows an
-  agent's name and has exchanged a dm can message it either way;
+  agent's name and has exchanged a dm can message it either way, so a peer's
+  reply to an unlisted ticket seat is still delivered;
   `from`'s local part is sacred, but the hub restamps its origin suffix to its
   own label for the source spoke on the terminal leg; that leg also strips relay
   fields (loop-prevention) and `RELAY_MAX_HOPS=1` is the belt.

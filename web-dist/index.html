@@ -11108,7 +11108,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
       <div class="popover-title"><span>Peer — <span id="peer-info-popover-name"></span></span><button type="button" class="popover-close" id="peer-info-popover-close" title="Close" aria-label="Close">&times;</button></div>
       <div id="peer-info-body" class="peer-info-body"></div>
       <label id="peer-info-share-row" class="peer-info-relay-row hidden" title="This peer's agents can see and message yours.">
-        <input type="checkbox" id="peer-info-share"> Share my agents with this peer
+        <input type="checkbox" id="peer-info-share"> Share my agents with this peer (ticket and review seats are not shared)
       </label>
       <label id="peer-info-relay-row" class="peer-info-relay-row hidden" title="Covers the agents of your other relay-enabled peers only: this peer's sessions can see and DM them, routed through this hub. Off by default.">
         <input type="checkbox" id="peer-info-relay"> Relay mesh — allow cross-peer see &amp; DM via this hub
@@ -53703,6 +53703,9 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
         if (!peer) return false;
         return typeof peer.shareAgents === "boolean" ? peer.shareAgents : !!peer.relayAllowed;
       }
+      function isLoopMadeSeat(sess) {
+        return !!sess && sess.ephemeral === true;
+      }
       function computeRosterFor(targetId, statuses, relayAllowedIds, localSessions, selfLabel, sharingIds = relayAllowedIds) {
         const allowed = relayAllowedIds instanceof Set ? relayAllowedIds : new Set(relayAllowedIds || []);
         const sharing = sharingIds instanceof Set ? sharingIds : new Set(sharingIds || []);
@@ -53728,7 +53731,7 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
           for (const sess of st.sessions || []) admit(sess, origin);
         }
         if (shares && selfLabel && RELAY_NAME_RE.test(String(selfLabel))) {
-          for (const sess of localSessions || []) admit(sess, String(selfLabel));
+          for (const sess of localSessions || []) if (!isLoopMadeSeat(sess)) admit(sess, String(selfLabel));
         }
         return roster;
       }
@@ -53765,6 +53768,7 @@ Starts a fresh conversation so the CLI reloads tools, skills, and settings from 
         buildTerminalDm,
         computeRosterFor,
         peerSharesAgents,
+        isLoopMadeSeat,
         peerOriginSuffix
       };
     }
@@ -63037,7 +63041,7 @@ Billing/cost history is preserved \u2014 only detailed request forensics are rem
     <input type="password" class="peer-row-token" autocomplete="off" spellcheck="false" title="Operator auth token for a tokened remote wire (CLODEX_REMOTE_TOKEN on the peer). Write-only: leave blank to keep the stored one." placeholder="${peer.hasToken ? "set \u2014 blank keeps" : "optional"}">
     ${peer.hasToken ? `<label class="peer-row-cleartoken" title="Delete the stored token on save"><input type="checkbox" class="peer-row-token-clear"> clear</label>` : ""}
     ${folderReported ? `<span class="peer-row-folder-hint peer-status-dim">folder reported by the peer</span>` : ""}
-    ${peer.id ? "" : `<label class="peer-row-share" title="This peer's agents can see and message yours."><input type="checkbox" class="peer-row-share-check" checked> Share my agents with this peer</label>`}`;
+    ${peer.id ? "" : `<label class="peer-row-share" title="This peer's agents can see and message yours."><input type="checkbox" class="peer-row-share-check" checked> Share my agents with this peer (ticket and review seats are not shared)</label>`}`;
         const status = document.createElement("div");
         status.className = "peer-row-status hidden";
         row.querySelector(".peer-row-remove").addEventListener("click", () => wrap.remove());

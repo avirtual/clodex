@@ -7200,7 +7200,7 @@ function addPeerRow(peer, { expanded = false } = {}) {
     <input type="password" class="peer-row-token" autocomplete="off" spellcheck="false" title="Operator auth token for a tokened remote wire (CLODEX_REMOTE_TOKEN on the peer). Write-only: leave blank to keep the stored one." placeholder="${peer.hasToken ? 'set — blank keeps' : 'optional'}">
     ${peer.hasToken ? `<label class="peer-row-cleartoken" title="Delete the stored token on save"><input type="checkbox" class="peer-row-token-clear"> clear</label>` : ''}
     ${folderReported ? `<span class="peer-row-folder-hint peer-status-dim">folder reported by the peer</span>` : ''}
-    ${peer.id ? '' : `<label class="peer-row-share" title="This peer's agents can see and message yours."><input type="checkbox" class="peer-row-share-check" checked> Share my agents with this peer</label>`}`;
+    ${peer.id ? '' : `<label class="peer-row-share" title="This peer's agents can see and message yours."><input type="checkbox" class="peer-row-share-check" checked> Share my agents with this peer (ticket and review seats are not shared)</label>`}`;
   const status = document.createElement('div');
   status.className = 'peer-row-status hidden';
   row.querySelector('.peer-row-remove').addEventListener('click', () => wrap.remove());
