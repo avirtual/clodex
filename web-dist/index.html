@@ -49665,6 +49665,8 @@ void main() {
     "renderer/lib/selection-view.js"(exports, module) {
       "use strict";
       var MEMORY_HINT_ID = "memory-context";
+      var MEMORY_NEXT_HINT_ID = "memory-context-next";
+      var MEMORY_IDS = [MEMORY_HINT_ID, MEMORY_NEXT_HINT_ID];
       var PEEK_HINT_ID = "operator-selection";
       function bytes(n) {
         if (!Number.isFinite(n)) return "";
@@ -49743,8 +49745,7 @@ void main() {
             warn: false
           });
         }
-        const mem = byId.get(MEMORY_HINT_ID);
-        if (mem) {
+        for (const mem of MEMORY_IDS.map((id) => byId.get(id)).filter(Boolean)) {
           rows.push({
             kind: "memory",
             title: "Memory hint",
@@ -49755,7 +49756,7 @@ void main() {
           });
         }
         for (const h of proxyHints) {
-          if (h.id === PEEK_HINT_ID || h.id === MEMORY_HINT_ID) continue;
+          if (h.id === PEEK_HINT_ID || MEMORY_IDS.includes(h.id)) continue;
           rows.push({
             kind: "other",
             title: h.id,
@@ -49780,7 +49781,7 @@ void main() {
         const queued = Array.isArray(data.queued) ? data.queued.length : 0;
         return hints + queued;
       }
-      module.exports = { buildRows, liveCount, bytes, remainingS, fmtLeft, MEMORY_HINT_ID, PEEK_HINT_ID };
+      module.exports = { buildRows, liveCount, bytes, remainingS, fmtLeft, MEMORY_HINT_ID, MEMORY_NEXT_HINT_ID, PEEK_HINT_ID };
     }
   });
 

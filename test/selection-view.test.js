@@ -13,7 +13,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-const { buildRows, liveCount, remainingS, PEEK_HINT_ID, MEMORY_HINT_ID } = require('../renderer/lib/selection-view');
+const { buildRows, liveCount, remainingS, PEEK_HINT_ID, MEMORY_HINT_ID, MEMORY_NEXT_HINT_ID } = require('../renderer/lib/selection-view');
 
 const hint = (id, over = {}) => ({
   id, text: `body of ${id}`, ttlS: 120, ageS: 10, turnStartOnly: true, ...over,
@@ -174,4 +174,12 @@ test('the badge counts what would arrive now — proxy plus file, not the memo',
   assert.strictEqual(liveCount(d), 3);
   assert.strictEqual(liveCount(data({ enabled: false, queued: ['x'] })), 0);
   assert.strictEqual(liveCount(null), 0);
+});
+
+test('the next draft\'s memory hint is labelled as a memory row, not an unknown id', () => {
+  const d = data({ proxy: { routed: true, hints: [hint(MEMORY_HINT_ID), hint(MEMORY_NEXT_HINT_ID)], error: null } });
+  const { rows } = buildRows(d);
+  assert.strictEqual(MEMORY_NEXT_HINT_ID, 'memory-context-next');
+  assert.deepStrictEqual(rows.filter((r) => r.kind === 'memory').map((r) => r.title), ['Memory hint', 'Memory hint']);
+  assert.deepStrictEqual(rows.filter((r) => r.kind === 'other'), []);
 });
