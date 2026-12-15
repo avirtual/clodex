@@ -30,10 +30,10 @@ const MESSAGES = [{ role: 'assistant', text: 'working on it', seq: 10 }, { role:
 
 function fakeConn(over = {}) {
   const c = {
-    label: 'murmur', online: true, _token: TOKEN, sessions: [SEAT, { ...SEAT, name: 'x9', team: 'other' }], fail: null, asked: [],
-    answer(field, value, cb) { cb(c.fail ? { ok: false, code: c.fail, error: `murmur: ${c.fail}` } : { ok: true, value }); },
+    label: 'murmur', online: true, _token: TOKEN, sessions: [{ name: 'h1', activity: 'idle', activityTs: null, cwd: '/r/a' }, { name: 'x9', activity: 'busy', activityTs: null, cwd: '/r/x' }], fail: null, asked: [],
+    answer(field, value, cb) { if (!c.online) return cb({ ok: false, code: 'offline', error: 'murmur is not connected' }); cb(c.fail ? { ok: false, code: c.fail, error: `murmur: ${c.fail}` } : { ok: true, value }); },
     teams(cb) { c.asked.push('teams'); c.answer('teams', c.teamList, cb); },
-    tickets(q, cb) { c.asked.push(['tickets', q]); c.answer('tickets', c.board.filter((t) => t.team === q.team), cb); },
+    tickets(q, cb) { c.asked.push(['tickets', q]); c.answer('tickets', c.board.filter((t) => t.team === q.team && (q.state === 'all' || t.state === q.state)), cb); },
     ticket(q, cb) { const t = c.board.find((x) => x.id === q.id && x.team === q.team); if (!t && !c.fail) return cb({ ok: false, code: 'not found' }); c.answer('ticket', t, cb); },
     teamGet(name, cb) { c.answer('team', { ...MANIFEST, activity: { busy: 1 } }, cb); },
     transcript(name, o, cb) { c.answer('messages', MESSAGES, cb); },
@@ -60,7 +60,7 @@ test('the peer client reads teams, a board and a ticket, and every failure is a 
   const server = http.createServer((req, res) => {
     assert.strictEqual(req.headers.authorization, `Bearer ${TOKEN}`);
     if (mode === '500') { res.writeHead(500); return res.end('{"ok":false}'); }
-    if (mode === '401') { res.writeHead(401); return res.end('{"ok":false}'); }
+    if (mode === '401') { res.writeHead(401, { 'Content-Type': 'text/plain' }); return res.end('unauthorized'); }
     if (mode === 'junk') { res.writeHead(200); return res.end('not json'); }
     if (mode === 'shape') { res.writeHead(200); return res.end('{"ok":true,"teams":{}}'); }
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -104,8 +104,11 @@ test('each read through a peer port returns the local port\'s shape, cut to the 
   assert.deepStrictEqual(await peer.ticket({ ...q, id: 't1' }), await local.ticket({ team: 'alpha', id: 't1' }));
   assert.deepStrictEqual(await peer.team(q), await local.team({ team: 'alpha' }));
   assert.deepStrictEqual(await peer.team(q), { name: 'alpha', root: '/r/alpha', lead: 'lead-a', roles: { hand: { template: 'hand', dispatch: 'worktree' } }, roster: [{ seat: 'h1', role: 'hand' }] });
-  assert.deepStrictEqual(await peer.seats(q), await local.seats({ team: 'alpha' }));
-  assert.deepStrictEqual((await peer.seats(q))[0], { name: 'h1', role: 'hand', team: 'alpha', state: 'idle', activity: null, attention: 'permission', ticket: 't1' });
+  assert.deepStrictEqual(Object.keys((await peer.seats(q))[0]), Object.keys((await local.seats({ team: 'alpha' }))[0]));
+  assert.deepStrictEqual(await peer.seats(q), [{ name: 'h1', role: 'hand', team: 'alpha', state: 'idle', activity: null, attention: null, ticket: 't1' }]);
+  conn.board = [{ ...TICKET, state: 'done', team: 'alpha' }];
+  assert.deepStrictEqual(await peer.seats(q), [{ name: 'h1', role: 'hand', team: 'alpha', state: 'idle', activity: null, attention: null, ticket: null }]);
+  conn.board = [{ ...TICKET, team: 'alpha', extra: { leak: TOKEN } }];
   assert.deepStrictEqual(await peer.seatOutput({ ...q, seat: 'h1' }), await local.seatOutput({ seat: 'h1' }));
   assert.deepStrictEqual(await peer.seatOutput({ ...q, seat: 'h1' }), ['#10 working on it', '#30 done']);
   assert.strictEqual(await peer.seatOutput({ ...q, seat: 'x9' }), null);
@@ -140,6 +143,18 @@ test('offline, 500, malformed, refused and a removed peer each read as unavailab
   assert.deepStrictEqual(one, { ok: false, status: 'unavailable', error: 'board refused (unavailable): this source cannot be read from here. Why: team alpha on murmur: unreachable: murmur: unreachable. The data was NOT read.' });
 });
 
+test('a long peer ticket keeps its closing fence, and a label two peers share is refused', async () => {
+  const conn = fakeConn({ board: [{ id: 't1', state: 'open', spec: `${'x'.repeat(30000)}\n`, team: 'alpha' }] });
+  const job = { kind: 'operator', state: 'running', generation: 1, calls: [], mandate: { node: '', team: '', teams: [], scope: 'm', verbs: ['ticket'], peers: [{ peer: 'murmur', team: 'alpha', node: PEER, key: 'k' }] } };
+  const tools = createTools({ ports: { local: localPorts(), peer: createPeerPorts({ connection: () => conn }) }, jobOf: () => job, log: null });
+  const r = await tools.handle({ generation: 1 }, { tool: 'ticket', args: { team: 'alpha', id: 't1', peer: 'murmur' } });
+  assert.strictEqual(r.status, 'ok');
+  assert.ok(r.reply.endsWith('\n>>>'), r.reply.slice(-200));
+  job.mandate.peers.push({ peer: 'murmur', team: 'alpha', node: 'c0ffee00-0000-4000-8000-00000000bb02', key: 'k2' });
+  const two = await tools.handle({ generation: 1 }, { tool: 'ticket', args: { team: 'alpha', id: 't1', peer: 'murmur' } });
+  assert.deepStrictEqual([two.ok, two.status], [false, 'invalid']);
+});
+
 test('the same team name and ticket id on this node and on a peer stay apart in reads and events', async () => {
   const conn = fakeConn({ board: [{ id: 't1', state: 'done', spec: 'Peer work\n', team: 'alpha' }] });
   const peer = createPeerPorts({ connection: () => conn });
@@ -164,7 +179,7 @@ test('the same team name and ticket id on this node and on a peer stay apart in 
 test('a peer row whose url or token changes, or that is deleted and re-added under its label, makes its sources stale', () => {
   const home = mkTmpRoot('apeer-gen-');
   fs.writeFileSync(path.join(home, 'node.json'), JSON.stringify({ id: NODE, gen: 1 }));
-  const rows = [{ id: PEER, label: 'murmur', url: 'http://m:7900', token: TOKEN, online: true, teams: ['alpha'] }];
+  const rows = [{ id: PEER, label: 'murmur', dest: 'url http://m:7900 ', token: TOKEN, online: true, teams: ['alpha'] }];
   const m = createMembers({ home, peers: () => rows });
   const src = { node: PEER, nodeGen: 1, team: 'alpha@0', peer: true };
   assert.deepStrictEqual(m.apply({ rev: 0, change: { kind: 'add-member', id: 'mm' } }).ok, true);
@@ -176,14 +191,14 @@ test('a peer row whose url or token changes, or that is deleted and re-added und
   assert.deepStrictEqual(state(), [[keyOf(src), false, true]]);
   assert.deepStrictEqual(m.apply({ rev: 2, change: { kind: 'remove-source', id: 'mm', key: keyOf(src) } }).ok, true);
   assert.deepStrictEqual(m.apply({ rev: 3, change: { kind: 'add-source', id: 'mm', team: 'alpha', peer: PEER } }, { desktop: true }).ok, true);
-  rows[0] = { ...rows[0], url: 'http://m2:7900' };
+  rows[0] = { ...rows[0], dest: 'url http://m2:7900 ' };
   assert.deepStrictEqual(state(), [[keyOf({ ...src, nodeGen: 2 }), false, true]]);
   assert.deepStrictEqual(m.apply({ rev: 4, change: { kind: 'remove-source', id: 'mm', key: keyOf({ ...src, nodeGen: 2 }) } }).ok, true);
   assert.deepStrictEqual(m.apply({ rev: 5, change: { kind: 'add-source', id: 'mm', team: 'alpha', peer: PEER } }, { desktop: true }).ok, true);
   assert.deepStrictEqual(state(), [[keyOf({ ...src, nodeGen: 3 }), true, false]]);
   rows.length = 0;
   m.view();
-  rows.push({ id: 'c0ffee00-0000-4000-8000-00000000bb02', label: 'murmur', url: 'http://m2:7900', token: 'rotated-token', online: true, teams: ['alpha'] });
+  rows.push({ id: 'c0ffee00-0000-4000-8000-00000000bb02', label: 'murmur', dest: 'url http://m2:7900 ', token: 'rotated-token', online: true, teams: ['alpha'] });
   assert.deepStrictEqual(state(), [[keyOf({ ...src, nodeGen: 3 }), false, true]]);
   const file = fs.readFileSync(path.join(home, 'peers.json'), 'utf8');
   assert.ok(!file.includes(TOKEN) && !file.includes('rotated-token'), file);
@@ -209,7 +224,7 @@ test('the router directory lists a member\'s peer team as <team> on <peer label>
   assert.strictEqual(rows[1].about, 'Project mm, teams alpha, alpha on murmur, 1 record.');
 });
 
-function world({ calls = [], memberCalls = null, conn = fakeConn(), table = null } = {}) {
+function world({ calls = [], memberCalls = null, conn = fakeConn(), table = null, peerRow = null } = {}) {
   const root = mkTmpRoot('apeer-svc-');
   const home = path.join(root, 'h');
   const accountDir = path.join(root, 'acct');
@@ -223,7 +238,7 @@ function world({ calls = [], memberCalls = null, conn = fakeConn(), table = null
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting: 'on' }));
   fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ tools: TOOLS, calls, ...(memberCalls ? { memberCalls } : {}) }));
   if (table) fs.writeFileSync(path.join(home, 'members.json'), JSON.stringify(table));
-  const rows = [{ id: PEER, label: 'murmur', url: 'http://m:7900', token: TOKEN }];
+  const rows = [peerRow || { id: PEER, label: 'murmur', url: 'http://m:7900', token: TOKEN }];
   const delivered = [];
   const timers = [];
   const svc = createService({
@@ -342,10 +357,29 @@ test('the poll: the first sets the snapshot and emits nothing, a state change em
     assert.deepStrictEqual(w.queue().slice(1).map((l) => [l.t, l.member, l.source]), [['dropped', 'mm', keyOf(PEER_SRC)]]);
     assert.strictEqual(createEvents({ dir: path.join(w.home, 'events'), now: () => Date.now() }).take('mm'), null);
     assert.deepStrictEqual(w.svc.members().members[0].sources.map((s) => s.stale), [true]);
-    for (const f of ['members.json', 'peers.json', 'peer-snapshots.json', 'events/queue.jsonl']) {
+    const extra = (d, pick) => { try { return fs.readdirSync(path.join(w.home, d)).map(pick).filter((f) => f && fs.existsSync(path.join(w.home, f)) && fs.statSync(path.join(w.home, f)).isFile()); } catch { return []; } };
+    for (const f of ['members.json', 'peers.json', 'peer-snapshots.json', 'events/queue.jsonl', ...extra('log', (n) => `log/${n}`), ...extra('members', (n) => `members/${n}/system.md`)]) {
       const text = fs.readFileSync(path.join(w.home, f), 'utf8');
       assert.ok(!text.includes(TOKEN) && !text.includes('rotated') && !text.includes(KEY), f);
     }
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a peer reached over ssh under the label bogdan@mini is listed, assigned, polled and reported, and goes stale when its host changes', async () => {
+  const peerRow = { id: PEER, label: 'bogdan@mini', sshHost: 'bogdan@mini', remotePort: 7900, token: TOKEN };
+  const w = world({ peerRow });
+  try {
+    const v = await w.svc.membersRefresh();
+    assert.deepStrictEqual(v.peers, [{ id: PEER, label: 'bogdan-mini', online: true, teams: 2 }]);
+    assert.deepStrictEqual(await w.svc.membersApply({ rev: 0, change: { kind: 'add-source', id: 'mm', team: 'alpha', peer: PEER } }, { desktop: true }), { ok: true, rev: 1 });
+    assert.deepStrictEqual(await w.svc.pollPeers(), { ok: true, polled: 1 });
+    w.conn.board = [{ ...TICKET, state: 'done', team: 'alpha' }];
+    await w.svc.pollPeers();
+    assert.deepStrictEqual(w.queue().map((e) => [e.kind, e.team, e.peer, e.ticket, e.source]), [['ticket-done', 'alpha', 'bogdan-mini', 't1', keyOf(PEER_SRC)]]);
+    w.rows[0] = { ...peerRow, sshHost: 'bogdan@other' };
+    assert.deepStrictEqual(w.svc.members().members[0].sources.map((s) => [s.peer, s.stale]), [['bogdan-mini', true]]);
   } finally {
     w.svc.dispose();
   }

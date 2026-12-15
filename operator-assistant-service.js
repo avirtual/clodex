@@ -18,7 +18,7 @@ const { createPool, encode } = require('./operator-assistant-pool');
 const { createReplies, failedText } = require('./operator-assistant-replies');
 const { createPool: createEventsPool } = require('./operator-assistant-events');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('./operator-assistant-routing');
-const { createMembers, keyOf, PROPOSE_VERB, PEER_ONLY, LABEL_RE } = require('./operator-assistant-members');
+const { createMembers, keyOf, PROPOSE_VERB, PEER_ONLY, peerLabelOf, peerDest } = require('./operator-assistant-members');
 const headlessLock = require('./headless-lock');
 
 const CONFIG_FILE = 'config.json';
@@ -84,7 +84,7 @@ function createService({
     defaultTeam: (scope) => legacyTeamOf(scope),
     peers: () => configuredPeers().map((r) => {
       const c = connOf(r.id);
-      return { id: r.id, label: r.label, url: r.url, token: r.token, online: !!c && c.online === true, teams: c && c.online === true ? peerTeams.get(r.id) || null : null };
+      return { id: r.id, label: r.label, dest: r.dest, token: r.token, online: !!c && c.online === true, teams: c && c.online === true ? peerTeams.get(r.id) || null : null };
     }),
   });
   const peerTeams = new Map();
@@ -95,8 +95,8 @@ function createService({
   function configuredPeers() {
     let rows = [];
     try { rows = typeof peerRows === 'function' ? peerRows() || [] : []; } catch { rows = []; }
-    return (Array.isArray(rows) ? rows : []).filter((r) => r && !r.disabled && typeof r.id === 'string' && r.id && r.url)
-      .map((r) => ({ id: String(r.id), label: String(r.label || r.id), url: String(r.url), token: typeof r.token === 'string' ? r.token : '' }));
+    return (Array.isArray(rows) ? rows : []).filter((r) => r && !r.disabled && typeof r.id === 'string' && r.id)
+      .map((r) => ({ id: String(r.id), label: peerLabelOf(r.label, r.id), dest: peerDest(r), token: typeof r.token === 'string' ? r.token : '' }));
   }
 
   function connOf(id) {
@@ -527,7 +527,7 @@ function createService({
         parts.conv = createConversation({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface, routing,
           pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []),
-          pool, tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).filter((s) => LABEL_RE.test(s.peerLabel)).map((s) => `${s.name} on ${s.peerLabel}`)]; }, memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: eventsQueue,
+          pool, tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).map((s) => `${s.name} on ${s.peerLabel}`)]; }, memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: eventsQueue,
           onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; push(e); },
         });
         try {

@@ -284,6 +284,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     if (tool !== 'seat_output' && args.team === undefined) return refuseCall('invalid', 'missing key: team');
     const srcs = tool === 'seat_output' ? mine : mine.filter((s) => s.team === args.team);
     if (!srcs.length) return refuseCall('not your team', `not your team: ${args.team === undefined ? 'no team' : `team ${args.team}`} on ${args.peer} is assigned to this job`);
+    if (new Set(srcs.map((s) => s.node)).size > 1) return refuseCall('invalid', `two peers are labelled ${args.peer}; the operator renames one in Settings`);
     if (srcs.every((s) => s.stale)) return refuseCall('unavailable', PEER_STALE, PEER_STALE);
     const peer = ports && ports.peer;
     const portName = PORT_NAME[tool] || tool;
@@ -308,7 +309,8 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     if (isUnavailable(out)) { const why = `team ${src.team} on ${src.peer}: ${out.reason}`; return refuseCall('unavailable', why, why); }
     const text = out === null ? null : FORMAT[tool](out, { ...args, team: `${src.team} on ${src.peer}` });
     if (text === null) return { notFound: true };
-    return { text: `read at ${minuteText(started)}\n${peerRule(src)}\n<<<\n${fence(text)}\n>>>` };
+    const head = `read at ${minuteText(started)}\n${peerRule(src)}\n<<<\n`;
+    return { text: `${head}${cutBytes(fence(text), TEXT_CAP - Buffer.byteLength(head) - 4, NARROW_LINE)}\n>>>` };
   }
 
   function ticketTeam(local, t, team) {

@@ -128,7 +128,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
 
   function addPeer(ev) {
     const kind = kindOf(ev);
-    if (!kind || kind === 'review-verdict' || typeof ev.source !== 'string' || !ev.source || !NAME_RE.test(String(ev.team)) || !NAME_RE.test(String(ev.peer)) || !TICKET_RE.test(String(ev.ticket))) return null;
+    if (!kind || kind === 'review-verdict' || typeof ev.source !== 'string' || !ev.source || !NAME_RE.test(String(ev.team)) || typeof ev.peer !== 'string' || !ev.peer || !TICKET_RE.test(String(ev.ticket))) return null;
     const id = `${ev.source}:${ev.ticket}:s${seq + 1}`;
     const member = typeof ev.member === 'string' && ev.member ? ev.member : FRONT;
     const line = { t: 'event', seq: seq + 1, id, member, at: Number.isFinite(ev.at) ? ev.at : now(), kind, team: ev.team, peer: ev.peer, ticket: ev.ticket, source: ev.source };

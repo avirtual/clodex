@@ -41,8 +41,21 @@ function validSource(s) {
     && typeof s.team === 'string' && !!nameOf(s.team) && LABEL_RE.test(nameOf(s.team));
 }
 
-function fingerprint(url, token, crypto = nodeCrypto) {
-  return crypto.createHash('sha256').update(`${String(url || '')}\n${String(token || '')}`).digest('hex').slice(0, 16);
+function fingerprint(dest, token, crypto = nodeCrypto) {
+  return crypto.createHash('sha256').update(`${String(dest || '')}\n${String(token || '')}`).digest('hex').slice(0, 16);
+}
+
+function peerLabelOf(raw, id) {
+  const s = String(raw || '').replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 64);
+  return LABEL_RE.test(s) ? s : `peer-${String(id || '').replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 8)}`;
+}
+
+function peerDest(r) {
+  const port = r.remotePort === undefined || r.remotePort === null ? '' : String(r.remotePort);
+  if (typeof r.url === 'string' && r.url) return `url ${r.url} ${port}`;
+  if (typeof r.sshHost === 'string' && r.sshHost) return `ssh ${r.sshHost} ${port}`;
+  const blocks = Object.keys(r).filter((k) => r[k] && typeof r[k] === 'object' && !Array.isArray(r[k])).sort().map((k) => `${k} ${JSON.stringify(r[k])}`);
+  return `cloud ${blocks.join(' ')} ${port}`;
 }
 
 function validTable(t) {
@@ -104,7 +117,7 @@ function createMembers({
       if (fresh.includes(g.label)) { g.gen += 1; bumped.push(id); }
     }
     for (const [id, p] of now) {
-      const fp = fingerprint(p.url, p.token, crypto);
+      const fp = fingerprint(p.dest, p.token, crypto);
       const g = gens[id];
       if (!g) gens[id] = { gen: 1, fp, label: String(p.label || ''), present: true };
       else {
@@ -335,4 +348,4 @@ function createMembers({
   return { node, view, table, computed, teamsOf, peerSourcesOf, peerSources, ownerOfTeam, apply, observe, stored: () => read().table, file: tableFile };
 }
 
-module.exports = { createMembers, keyOf, teamIdOf, nameOf, validTable, fingerprint, TABLE_FILE, NODE_FILE, PEERS_FILE, CHANGES, PROPOSE_VERB, LABEL_RE, PEER_ONLY };
+module.exports = { createMembers, keyOf, teamIdOf, nameOf, validTable, fingerprint, TABLE_FILE, NODE_FILE, PEERS_FILE, CHANGES, PROPOSE_VERB, LABEL_RE, PEER_ONLY, peerLabelOf, peerDest };

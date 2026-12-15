@@ -142,19 +142,34 @@ function createPeerPorts({ connection, now = Date.now }) {
     return scrub(conn, teamShape(r.value));
   }
 
+  async function teamSeats(node, team) {
+    const { conn, r } = await ask(node, (c, cb) => c.teamGet(team, cb));
+    if (!r.ok) return { conn, out: r.code === 'not found' ? null : unavailable(why(r)) };
+    if (!r.value || typeof r.value !== 'object') return { conn, out: unavailable('malformed: the peer sent a team that is not an object') };
+    const m = teamShape(r.value);
+    const out = m.roster.filter((x) => typeof x.seat === 'string' && x.seat).map((x) => ({ seat: x.seat, role: typeof x.role === 'string' ? x.role : null }));
+    if (typeof m.lead === 'string' && m.lead && !out.some((x) => x.seat === m.lead)) out.unshift({ seat: m.lead, role: 'lead' });
+    return { conn, out };
+  }
+
   async function seats({ node, team } = {}) {
-    const conn = connOf(node);
-    if (!conn) return unavailable('gone: this peer is no longer configured');
-    if (!conn.online) return unavailable(`offline: ${conn.label} is not connected`);
+    const { conn, out: roster } = await teamSeats(node, team);
+    if (!Array.isArray(roster)) return roster;
+    const live = new Map(liveSessions(conn).map((r) => [r.name, r]));
+    const { r: open } = await ask(node, (c, cb) => c.tickets({ team, state: 'open' }, cb));
+    const held = new Map();
+    if (open.ok && Array.isArray(open.value)) for (const t of open.value) if (t && t.team === team && typeof t.id === 'string' && typeof t.assignee === 'string' && !held.has(t.assignee)) held.set(t.assignee, t.id);
     const nowMs = now();
-    return scrub(conn, liveSessions(conn).filter((r) => r.team === team).map((r) => seatRow(r, team, nowMs)));
+    return scrub(conn, roster.filter((x) => live.has(x.seat)).map((x) => {
+      const s = live.get(x.seat);
+      return seatRow({ name: x.seat, role: x.role, activity: s.activity, activityTs: s.activityTs, ticket: held.get(x.seat) || null }, team, nowMs);
+    }));
   }
 
   async function seatOutput({ node, team, seat, limit = 20, after } = {}) {
-    const conn = connOf(node);
-    if (!conn) return unavailable('gone: this peer is no longer configured');
-    if (!conn.online) return unavailable(`offline: ${conn.label} is not connected`);
-    if (!liveSessions(conn).some((r) => r.name === seat && r.team === team)) return null;
+    const { conn, out: roster } = await teamSeats(node, team);
+    if (!Array.isArray(roster)) return roster;
+    if (!roster.some((x) => x.seat === seat) || !liveSessions(conn).some((r) => r.name === seat)) return null;
     const { r } = await ask(node, (c, cb) => c.transcript(seat, { limit: 500 }, cb));
     if (!r.ok) return r.code === 'not found' ? null : unavailable(why(r));
     return scrub(conn, outputLines(r.value, limit, after));

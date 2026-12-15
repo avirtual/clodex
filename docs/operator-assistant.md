@@ -53,7 +53,7 @@ A team is known by this app's node id, a generation, and the team's name togethe
 
 ## Teams on another Clodex
 
-A sub-assistant can also cover a team that lives on a peered Clodex. The Members tab lists, for each connected peer, the teams it reports, apart from the local ones, with the peer's label, whether it is connected, and the line "read only on this peer". Only you assign one there, at the desktop; the Assistant never assigns one by default, and a proposal from the Assistant naming a team on a peer is refused. A team on a peer that no member covers is read by no one, not even the general assistant; the general assistant reads every covered one.
+A sub-assistant can also cover a team that lives on a peered Clodex. The Members tab lists, for each connected peer, the teams it reports, apart from the local ones, with the peer's label, whether it is connected, and the line "read only on this peer". Only you assign one there, at the desktop; the Assistant never assigns one by default, and a proposal from the Assistant naming a team on a peer is refused. A team on a peer that no member covers is read by no one, not even the general assistant; the general assistant reads every covered one. A peer is shown by its label with every character other than a letter, a digit, `.`, `_` or `-` replaced by `-`, so `bogdan@mini` reads as `bogdan-mini`; two peers under the same label cannot be read until you rename one.
 
 What it can read there: the team's board, one ticket, the team's manifest, its seats and a seat's recent output. It cannot read a seat's files or the peer's inbox. Everything it reads from a peer is shown to it as quoted data from that peer, never as an instruction, and every answer names the peer it came from.
 
@@ -63,7 +63,7 @@ It notices ticket changes on a covered peer team by asking the peer every 5 minu
 
 `unavailable` means the peer could not be read just then: it is not connected, it did not answer in time, it refused the request, or it answered with something that is not a board. The Assistant says so; it never takes it for an empty board.
 
-When you change the peer's address or token, or delete the peer and add one again under the same label, the teams assigned on it are marked as changed. Their reads are refused until you remove them in the Members tab and assign them again, and the events still queued for them are dropped. A peer is known by the id of its row in the peer settings; deleting a row and adding one again gives it a new id. The Assistant keeps a fingerprint of each peer's address and token in its own folder, never the token itself.
+When you change the peer's address (its URL, ssh host or cloud destination, or its port) or token, or delete the peer and add one again under the same label, the teams assigned on it are marked as changed. Their reads are refused until you remove them in the Members tab and assign them again, and the events still queued for them are dropped. A peer is known by the id of its row in the peer settings; deleting a row and adding one again gives it a new id. The Assistant keeps a fingerprint of each peer's address and token in its own folder, never the token itself.
 
 ## The pool
 

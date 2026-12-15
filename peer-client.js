@@ -631,15 +631,16 @@ class PeerConnection {
   readJson(path, field, cb) {
     if (!this.online) return cb({ ok: false, code: 'offline', error: `${this.label} is not connected` });
     this._request('GET', path, null, (err, body, status) => {
+      if (Number.isInteger(status) && (status < 200 || status >= 300)) {
+        const code = status === 401 || status === 403 ? 'refused' : status === 404 ? 'not found' : 'http';
+        return cb({ ok: false, code, status, error: `${this.label} answered ${status}` });
+      }
       if (err) {
         const msg = String((err && err.message) || err);
         const code = msg === 'timeout' ? 'timeout' : msg === 'bad response' ? 'malformed' : 'unreachable';
         return cb({ ok: false, code, error: `${this.label}: ${msg}` });
       }
-      if (!Number.isInteger(status) || status < 200 || status >= 300) {
-        const code = status === 401 || status === 403 ? 'refused' : status === 404 ? 'not found' : 'http';
-        return cb({ ok: false, code, status, error: `${this.label} answered ${status}` });
-      }
+      if (!Number.isInteger(status)) return cb({ ok: false, code: 'malformed', error: `${this.label} sent no status` });
       if (!body || typeof body !== 'object' || body.ok !== true || body[field] === undefined || body[field] === null) {
         return cb({ ok: false, code: 'malformed', error: `${this.label} sent a body without ${field}` });
       }
