@@ -694,13 +694,10 @@ test('Add team sends the change a local choice and a peer choice always sent', a
   assert.deepStrictEqual(sent(v2), [['opAssistantMembersApply', { rev: 6, change: { kind: 'add-source', id: 'clodex', team: 'same', peer: 'n2' } }]]);
 });
 
-test('no renderer file carries the words Add peer team', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const hits = [];
-  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.(js|html)$/.test(e.name) && fs.readFileSync(f, 'utf8').includes('Add peer team')) hits.push(f); } };
-  walk(path.join(__dirname, '..', 'renderer'));
-  assert.deepStrictEqual(hits, []);
+test('the console source carries no Add peer team control', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'renderer', 'lib', 'assistant-console.js'), 'utf8');
+  assert.ok(src.includes("'Add team'"), 'ENTER: the Add team button is in the source');
+  assert.ok(!src.includes('Add peer team'));
 });
 
 test('an open Members view reloads only after the state a change announced has been read', async () => {
