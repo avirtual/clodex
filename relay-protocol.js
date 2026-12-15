@@ -132,6 +132,10 @@ function peerSharesAgents(peer) {
   return typeof peer.shareAgents === 'boolean' ? peer.shareAgents : !!peer.relayAllowed;
 }
 
+function isLoopMadeSeat(sess) {
+  return !!sess && sess.ephemeral === true;
+}
+
 // Compute the relay roster the HUB pushes to one spoke `targetId` — the agents
 // it may reach on the hub's OTHER peers and on the HUB ITSELF. Pure: takes the
 // hub's peer statuses (PeerManager.statuses() shape: {id,label,online,caps,
@@ -168,7 +172,7 @@ function computeRosterFor(targetId, statuses, relayAllowedIds, localSessions, se
     for (const sess of (st.sessions || [])) admit(sess, origin);
   }
   if (shares && selfLabel && RELAY_NAME_RE.test(String(selfLabel))) {
-    for (const sess of (localSessions || [])) admit(sess, String(selfLabel));
+    for (const sess of (localSessions || [])) if (!isLoopMadeSeat(sess)) admit(sess, String(selfLabel));
   }
   return roster;
 }
@@ -224,5 +228,6 @@ module.exports = {
   buildTerminalDm,
   computeRosterFor,
   peerSharesAgents,
+  isLoopMadeSeat,
   peerOriginSuffix,
 };

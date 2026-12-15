@@ -6,8 +6,8 @@ The hub's OWN sessions are a roster source alongside its peers', gated by the
 target row's sharing tick (`peerSharesAgents`), not by relay: a node that dials
 a peer directly shares nothing relayed, so it must not need relay to be listed.
 A row without `shareAgents` follows its `relayAllowed`, which keeps every row
-written before the tick existed exactly as it was. There is no per-session
-opt-out.
+written before the tick existed exactly as it was. The only per-session
+exclusion is `isLoopMadeSeat`.
 
 Two of the five gates do not reach the local rows, and neither is an oversight.
 Split-horizon cannot suppress them: it drops the target's own agents from what
@@ -40,3 +40,12 @@ name for a connection bound to ONE workspace. The peer wire is bound to no
 workspace, and a hub whose roster were workspace-scoped would advertise a
 different set of its own agents depending on which window happened to be
 focused. Cross-workspace is the correct scope here.
+
+## isLoopMadeSeat
+
+Reads the `ephemeral` field of a `manager.list()` row, which is the persisted
+record's `ephemeral: true`, stamped only by `_spawnTicketSeat` (any ticket seat,
+dispatch spawn or worktree) and `_handleTeamReview` (the cold reviewer and an
+`[agent:team-review]` seat). It filters only the hub's own rows in
+`computeRosterFor`; delivery never consults the roster, so a peer's reply to an
+unlisted seat still lands (`_deliverClaimedDms` resolves `m.to` by name).
