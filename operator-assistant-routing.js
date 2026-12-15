@@ -11,7 +11,7 @@ const ROUTER_MODEL = 'claude-haiku-5-5';
 const ROUTER_FILE = nodePath.join(__dirname, 'resources', 'operator-assistant', 'router.md');
 const ROUTER_ROUTE = 'assistant-router';
 const ROUTER_CONTEXT = 'Pick the member for the message in this turn. Reply with the JSON object only.';
-const ROUTER_TIMEOUT_MS = 2500;
+const ROUTER_TIMEOUT_MS = 4000;
 const ROUTER_TURN_TIMEOUT_MS = 30000;
 const SENTENCE_MAX = 300;
 const RECENCY_MS = 10 * 60 * 1000;
@@ -41,7 +41,7 @@ function dateOf(v) {
 
 function aboutOf(row, count) {
   const parts = [`Project ${row.project || scopeOf(row.id)}`];
-  if (row.team) parts.push(`team ${row.team}`);
+  if (row.team) parts.push(`${row.team.length === 1 ? 'team' : 'teams'} ${row.team.join(', ')}`);
   if (Number.isSafeInteger(count) && count >= 0) parts.push(`${count} ${count === 1 ? 'record' : 'records'}`);
   if (row.newest) parts.push(`newest record ${row.newest}`);
   return `${parts.join(', ')}.`;
@@ -57,8 +57,8 @@ function directory(rows) {
     const row = { id, kind: id === GENERALIST ? 'generalist' : 'project' };
     const project = safe(LABEL_RE, r.project);
     if (project && row.kind === 'project') row.project = project;
-    const team = safe(LABEL_RE, r.team);
-    if (team && row.kind === 'project') row.team = team;
+    const team = (Array.isArray(r.team) ? r.team : [r.team]).filter((t) => safe(LABEL_RE, t));
+    if (team.length && row.kind === 'project') row.team = [...new Set(team)];
     const topics = (Array.isArray(r.topics) ? r.topics : []).filter((t) => safe(SLUG_RE, t)).slice(0, TOPICS_MAX);
     if (topics.length) row.topics = topics;
     const newest = dateOf(r.newest);
@@ -97,7 +97,7 @@ function namedProjects(sentence, members) {
   const hits = new Set();
   for (const m of members) {
     if (m.kind !== 'project') continue;
-    for (const label of new Set([scopeOf(m.id), m.project, m.team].filter(Boolean))) {
+    for (const label of new Set([scopeOf(m.id), m.project, ...(m.team || [])].filter(Boolean))) {
       if (new RegExp(`(?<![A-Za-z0-9_-])${escapeRe(label)}(?![A-Za-z0-9_-])`, 'i').test(text)) hits.add(scopeOf(m.id));
     }
   }

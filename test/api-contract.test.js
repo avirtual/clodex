@@ -169,7 +169,8 @@ const PINNED_NAMES = [
   'accountsList', 'accountsAdd', 'accountsRemove', 'accountsResync', 'accountsSetApiKey', 'accountsClearApiKey',
   'accountsMoveByModel',
   'opAssistantState', 'opAssistantLog', 'opAssistantSend', 'opAssistantAbort', 'opAssistantSetConfig', 'opAssistantActivity', 'opAssistantCompare',
-  'opAssistantClearUnknown', 'opAssistantDigest', 'opAssistantResolveHeld', 'opAssistantSetAway', 'opAssistantSetCurrent', 'onOpAssistantChanged',
+  'opAssistantClearUnknown', 'opAssistantDigest', 'opAssistantResolveHeld', 'opAssistantSetAway', 'opAssistantSetCurrent',
+  'opAssistantMembers', 'opAssistantMembersApply', 'opAssistantMembersDismiss', 'onOpAssistantChanged',
   // Plugin transport (plugin-plan.md [internal design doc, not in this repo] §1) — the five rows that carry EVERY
   // plugin, present and future, plus the intent catalog moving from a static
   // renderer require to an IPC read (§2.3 R-INT-4).

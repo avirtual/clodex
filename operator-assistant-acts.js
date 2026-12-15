@@ -60,6 +60,9 @@ function createActs({
   log = null,
   secretIn = null,
   watch = null,
+  sourceOf = null,
+  revalidate = null,
+  onSent = null,
 }) {
   const claims = new Map();
   for (const e of read()) {
@@ -83,11 +86,11 @@ function createActs({
 
   function mandateOf(job) {
     const m = job && job.mandate;
-    if (!m || typeof m.team !== 'string' || !m.team || !Array.isArray(m.verbs)) return null;
+    if (!m || typeof m.team !== 'string' || (!m.team && !Array.isArray(m.teams)) || !Array.isArray(m.verbs)) return null;
     return { node: typeof m.node === 'string' ? m.node : '', team: m.team, verbs: m.verbs.map(String) };
   }
 
-  function precheck(job, generation, verb, incarnation) {
+  function precheck(job, generation, verb, incarnation, to = null) {
     if (!alive(job, generation, incarnation)) return { refusal: refuse('job ended', 'this job has ended or is from an older generation') };
     const mandate = mandateOf(job);
     if (!mandate) return { refusal: refuse('no mandate', 'this job has no mandate') };
@@ -95,27 +98,31 @@ function createActs({
     if (!mandate.verbs.includes(verb)) return { refusal: refuse('not in mandate', `${verb} is not in this job's mandate`) };
     if (mandate.node !== '') return { refusal: refuse('not this node', `this job is bound to node ${mandate.node}, which has no binding here`) };
     if (mode() === 'off') return { refusal: refuse(OFF_REASON, OFF_REASON) };
+    if (to && revalidate && !revalidate(job, to)) return { refusal: refuse('not your team', `not your team: team ${to.team} is no longer assigned to this member`) };
     return { mandate };
   }
 
   async function resolve(job, mandate, verb, args) {
     if (mandate.team === ALL_TEAMS && verb === 'request_status') return { refusal: refuse('invalid', 'request_status needs a job bound to one team') };
-    if (mandate.team === ALL_TEAMS) return { refusal: refuse(WHICH_TEAM, 'this job reads several teams and nothing names the one to send to; ask the operator which team') };
+    if (mandate.team === ALL_TEAMS || !mandate.team) return { refusal: refuse(WHICH_TEAM, 'this job reads several teams and nothing names the one to send to; ask the operator which team') };
     const team = verb === 'message_lead' ? args.team : mandate.team;
     if (typeof team !== 'string' || !team) return { refusal: refuse('invalid', 'missing key: team') };
     if (mandate.team !== ALL_TEAMS && team !== mandate.team) return { refusal: refuse('not your team', `not your team: this job is bound to team ${mandate.team}`) };
     const seat = await resolveLead(team);
     if (typeof seat !== 'string' || !seat) return { refusal: refuse('no lead', `team ${team} has no running lead`) };
-    const to = { node: mandate.node, team, seat };
+    const source = sourceOf ? sourceOf(team) : null;
+    if (sourceOf && !source) return { refusal: refuse('not your team', `not your team: team ${team} is not a live source`) };
+    const to = { node: mandate.node, team, seat, ...(source ? { source } : {}) };
+    const dest = source ? [source, to.seat] : [to.node, to.team, to.seat];
     if (verb === 'request_status') {
       const t = await ticketOf({ team, id: args.ticket });
       if (!t) return { refusal: refuse('not found', `request_status: no ticket ${args.ticket} on team ${team}`) };
       const version = ticketVersion(t);
-      return { to, payload: statusTemplate(args.ticket, ticketTitle(t.spec || '')), op: operationId(verb, [to.node, to.team, to.seat, args.ticket, version]), subject: { ticket: args.ticket, version } };
+      return { to, payload: statusTemplate(args.ticket, ticketTitle(t.spec || '')), op: operationId(verb, [...dest, args.ticket, version]), subject: { ticket: args.ticket, version } };
     }
     const text = String(args.text == null ? '' : args.text);
     if (!text.trim()) return { refusal: refuse('invalid', 'text must not be empty') };
-    return { to, payload: text, op: operationId(verb, [to.node, to.team, to.seat, String(job.id || ''), sha(text)]), subject: null };
+    return { to, payload: text, op: operationId(verb, [...dest, String(job.id || ''), sha(text)]), subject: null };
   }
 
   function entryOf(job, mandate, verb, r, state, disposition, ref) {
@@ -157,7 +164,7 @@ function createActs({
     if (secretIn && secretIn(r.payload)) return gateRefusal(job, verb, refuse('secret', SECRET_REASON), { to: r.to });
 
     return serial(() => {
-      const last = precheck(job, generation, verb, incarnation);
+      const last = precheck(job, generation, verb, incarnation, r.to);
       if (last.refusal) return gateRefusal(job, verb, last.refusal, { to: r.to });
       const mandate = last.mandate;
       const position = mode();
@@ -168,6 +175,7 @@ function createActs({
         } catch {
           return gateRefusal(job, verb, refuse('log unavailable', 'log unavailable: nothing was sent'), { to: r.to });
         }
+        sentTo(job, r.to);
         return { ok: true, status: 'would', reply: `dry run: would have sent to ${r.to.seat} on team ${r.to.team}; nothing was sent` };
       }
       const prior = claims.get(r.op);
@@ -185,7 +193,7 @@ function createActs({
         return gateRefusal(job, verb, refuse('log unavailable', 'log unavailable: nothing was sent'), { to: r.to });
       }
       claims.set(r.op, { at: new Date(claimedAt).toISOString(), ...claim, state: 'pending' });
-      const after = precheck(job, generation, verb, incarnation);
+      const after = precheck(job, generation, verb, incarnation, r.to);
       if (after.refusal) {
         const dropped = { state: 'refused', code: 'not-dispatched' };
         claims.set(r.op, { ...claims.get(r.op), ...dropped });
@@ -223,6 +231,7 @@ function createActs({
       const sent = outcome.state === 'queued'
         ? { ok: true, status: 'queued', reply: `queued for ${r.to.seat} on team ${r.to.team} (ref ${ref}); it will be delivered when the seat is ready; do not retry` }
         : { ok: true, status: 'delivered', reply: `delivered to ${r.to.seat} on team ${r.to.team} (ref ${ref}); do not retry` };
+      sentTo(job, r.to);
       if (!watch) return sent;
       try {
         watch.sent({ op: r.op, ref, verb, to: r.to, payload: r.payload, job, written: early === 'injected' || outcome.state === 'delivered', parked: early === 'parked' });
@@ -232,6 +241,25 @@ function createActs({
       }
       registered = true;
       return { ...sent, op: r.op };
+    });
+  }
+
+  function sentTo(job, to) {
+    if (!onSent) return;
+    try { onSent(job, to); } catch (e) { if (log) log.warn('assistant-acts', `send anchor not kept: ${(e && e.message) || e}`); }
+  }
+
+  function dropSource(source, { by } = {}) {
+    return serial(() => {
+      const dropped = [];
+      for (const [op, c] of claims) {
+        if (!c.to || c.to.source !== source || !['pending', 'unknown'].includes(c.state)) continue;
+        const patch = { state: 'abandoned', by };
+        append({ kind: 'act', op, ...patch }, now());
+        claims.set(op, { ...c, ...patch });
+        dropped.push(op);
+      }
+      return dropped;
     });
   }
 
@@ -256,7 +284,7 @@ function createActs({
     });
   }
 
-  return { run, setMode, clearUnknown, claims: listClaims, mode: () => mode() };
+  return { run, setMode, clearUnknown, dropSource, claims: listClaims, mode: () => mode() };
 }
 
 module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM };

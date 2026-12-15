@@ -160,7 +160,11 @@ function createPool({
     return Promise.all(up.map((h) => h.stop()));
   }
 
-  return { wake, release, stopAll, rows: list, promptSha: (thread) => (rows.has(thread) ? rows.get(thread).promptSha : null), queued: () => waiters.length };
+  function invalidate(member) {
+    for (const r of rows.values()) if (r.thread === member || r.thread.startsWith(`${member}/`)) r.promptSha = null;
+  }
+
+  return { wake, release, stopAll, invalidate, rows: list, promptSha: (thread) => (rows.has(thread) ? rows.get(thread).promptSha : null), queued: () => waiters.length };
 }
 
 module.exports = { createPool, encode, memberKey, routeOf, MAX_MEMBERS, MEMBERS_DIR, PROMPT_FILE };

@@ -211,6 +211,7 @@ function opAssistantUnavailable(detail) {
     }),
     log: no, send: async () => no(), abort: async () => no(), setConfig: async () => no(), activity: no, compare: no,
     clearUnknown: async () => no(), enable: no, disable: no, digest: no, resolveHeld: no, setAway: no, setCurrent: no,
+    members: no, membersApply: async () => no(), membersDismiss: no,
     dispose: () => {},
   };
 }
@@ -218,7 +219,7 @@ function opAssistantUnavailable(detail) {
 function createOpAssistant({
   registryDir, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, persistence = null,
   env = process.env, which = null, fs: fsImpl = fs, createService = createOpAssistantService, proxyBase = null, hostInfo = null,
-  ticketEvents = null,
+  ticketEvents = null, listTeams = null, teamsDir = null,
 }) {
   const home = path.join(registryDir, 'assistant');
   const recordsRoot = path.join(registryDir, 'memory');
@@ -243,6 +244,9 @@ function createOpAssistant({
       },
       ticketOf: (q) => local.ticket(q),
       hasTeam: (team) => !!manifestOf(team),
+      listTeams,
+      teamStamp: (team) => { if (!teamsDir) return null; const ms = fsImpl.statSync(path.join(teamsDir, team)).birthtimeMs; return Number.isFinite(ms) && ms > 0 ? Math.floor(ms) : null; },
+      leadOf: (team) => { const m = manifestOf(team); return m && typeof m.lead === 'string' ? m.lead : null; },
       seatCursor: (seat) => {
         const file = fsImpl.realpathSync(pathFor(registryDir, seat, 'transcript'));
         return { file, bytes: fsImpl.statSync(file).size };
@@ -2446,7 +2450,7 @@ const toolCache = createToolCache({ whichBin });
   const accounts = createAccounts({ fs, path, os, clodexHome: REGISTRY_DIR });
 
   const opAssistant = enableOpAssistant
-    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, ticketEvents, loadManifest, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }), hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }) })
+    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, ticketEvents, loadManifest, listTeams, teamsDir, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }), hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }) })
     : null;
 
   try { materializeExecScripts({ root: REGISTRY_DIR, srcDir: __dirname, log }); } catch {}

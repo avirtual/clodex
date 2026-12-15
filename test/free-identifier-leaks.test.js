@@ -53,6 +53,7 @@ const SCANNED_MODULES = [
   'operator-assistant-retrieve.js',
   'operator-assistant-events.js',
   'operator-assistant-routing.js',
+  'operator-assistant-members.js',
   'idle-pause.js',
   'loop-stall.js',
   'jsonl-scan.js',
