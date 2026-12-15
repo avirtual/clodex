@@ -4,6 +4,7 @@ const nodeFs = require('fs');
 const nodePath = require('path');
 const nodeNet = require('net');
 const nodeCrypto = require('crypto');
+const { AsyncLocalStorage } = require('async_hooks');
 
 const { createSupervisor: realSupervisor } = require('./operator-assistant-supervisor');
 const { createChannel: realChannel } = require('./operator-assistant-channel');
@@ -57,10 +58,10 @@ function createService({
   const memberChannels = new Map();
   let built = null;
   let building = null;
-  let turning = false;
+  let turns = 0;
   let secret = null;
-  let firstId = null;
-  let abortPending = false;
+  const firstEntry = new AsyncLocalStorage();
+  const starting = new Set();
   let socketPathBad = false;
   const mandates = new WeakMap();
   const claimsByOp = new Map();
@@ -153,11 +154,13 @@ function createService({
     });
   }
 
-  async function drainFollowUps() {
-    if (turning || disposed || !locked || !followUps.length) return;
-    const { pending, notice } = followUps.shift();
+  function drainFollowUps() {
+    while (!disposed && locked && followUps.length) runFollowUp(followUps.shift());
+  }
+
+  async function runFollowUp({ pending, notice }) {
     const watch = replies;
-    turning = true;
+    turns += 1;
     let answered = false;
     try {
       const b = await build();
@@ -166,13 +169,12 @@ function createService({
     } catch (e) {
       if (log) log.warn('assistant-service', `follow-up for ${pending.op} failed: ${(e && e.message) || e}`);
     } finally {
-      turning = false;
+      turns -= 1;
     }
     if (answered || (!disposed && watch === replies)) {
       if (!answered) noted({ kind: 'note', thread: pending.thread, replyTo: pending.replyTo, followUp: pending.op, text: failedText(pending) }, now().getTime());
       try { watch.answer(pending.op); } catch (e) { if (log) log.warn('assistant-service', `follow-up for ${pending.op} not cleared: ${(e && e.message) || e}`); }
     }
-    await drainFollowUps();
   }
 
   function watchOf() {
@@ -211,12 +213,19 @@ function createService({
   }
 
   const toolNames = () => catalog.map((r) => `${TOOL_PREFIX}${r.name}`);
-  const chanDir = (enc) => (PROCS.includes(enc) ? `@${enc}` : enc);
+  const chanDir = (name) => crypto.createHash('sha256').update(encode(name)).digest('hex').slice(0, 6);
 
   function stopMemberChannel(name) {
-    const ch = memberChannels.get(name);
+    const row = memberChannels.get(name);
     memberChannels.delete(name);
-    if (ch) { try { ch.stop(); } catch { } }
+    if (row) { try { row.ch.stop(); } catch { } }
+  }
+
+  function trackMemberChannel(e) {
+    const row = e && typeof e.proc === 'string' ? memberChannels.get(e.proc) : null;
+    if (!row) return;
+    if (e.kind === 'spawn' && row.pid === null) row.pid = e.pid;
+    else if ((e.kind === 'exit' || e.kind === 'idle-stop') && row.pid !== null && row.pid === e.pid) stopMemberChannel(e.proc);
   }
 
   async function channelEnv(name, incarnation) {
@@ -230,7 +239,7 @@ function createService({
     let ch;
     try {
       ch = await createChannel({
-        net, fs, crypto, dir: path.join(home, 'chan', chanDir(encode(name.slice(1)))), catalog, log,
+        net, fs, crypto, dir: path.join(home, 'chan', chanDir(name.slice(1))), catalog, log,
         handle: (req, ctl) => parts.tools.handle(parts.conv.proc(name, incarnation), req, ctl),
       });
     } catch (e) {
@@ -242,11 +251,12 @@ function createService({
       try { ch.stop(); } catch { }
       throw Object.assign(new Error('the service stopped while it was starting'), { code: 'stopped' });
     }
-    memberChannels.set(name, ch);
+    memberChannels.set(name, { ch, pid: null });
     return { env: ch.env, tools: toolNames() };
   }
 
   function routeNote(e) {
+    trackMemberChannel(e);
     if (!e || e.kind !== 'route') return;
     try { noted(e, now()); } catch (err) { if (log) log.warn('assistant-service', `route entry not logged: ${(err && err.message) || err}`); }
   }
@@ -341,7 +351,7 @@ function createService({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface, routing,
           pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []),
           pool, tools: true, teamOf, frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: eventsQueue,
-          onEntry: (e) => { if (firstId === null) firstId = e.id; push(e); },
+          onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; push(e); },
         });
         try {
           for (const name of PROCS) {
@@ -399,7 +409,9 @@ function createService({
     const statuses = supervisor ? [...Object.values(supervisor.members()), ...Object.values(supervisor.status())] : [];
     const shown = supervisor && cur ? supervisor.handle(`@${cur}`) : null;
     const busy = statuses.some((s) => s.proc === 'busy') || (!!pool && pool.rows().some((r) => r.state === 'working'));
-    const st = { proc: busy ? 'busy' : shown ? shown.status().proc : 'down', needs: (statuses.find((s) => s.needs) || {}).needs || null };
+    const tried = pool && pool.lastWoken() ? supervisor.handle(`@${pool.lastWoken()}`) : null;
+    const needsOf = [...(tried ? [tried.status()] : []), ...(supervisor ? Object.values(supervisor.status()) : [])];
+    const st = { proc: busy ? 'busy' : shown ? shown.status().proc : 'down', needs: (needsOf.find((s) => s.needs) || {}).needs || null };
     const worker = supervisor ? supervisor.status().worker.proc : null;
     const at = now();
     const d = ledger.day(localDay(at));
@@ -414,7 +426,7 @@ function createService({
       needs: socketPathBad ? 'socket-path' : (st.needs || null),
       current: cur,
       acting: modeFrom(config.acting, stop),
-      busy: turning,
+      busy: turns > 0,
       scopes: config.enabled ? scopes() : [],
       spend: { day: localDay(at), usd: d.usd, turns: d.turns, unsettled: d.unsettled, unsettledUsd: d.unsettledUsd, allUsd: all.usd },
       next: null,
@@ -474,31 +486,37 @@ function createService({
     const g = guard({ write: true });
     if (g) return g;
     if (typeof text !== 'string' || !text.trim()) return refuse('empty', 'nothing to send');
-    if (turning) return refuse('busy', 'a turn is running');
-    turning = true;
-    firstId = null;
-    abortPending = false;
+    turns += 1;
+    const pending = { aborted: false };
+    starting.add(pending);
+    let b = null;
     try {
-      const b = await build();
-      if (abortPending) return refuse('aborted', 'aborted before the turn was sent');
-      await b.conv.handle(text);
-      return firstId ? { ok: true, id: firstId } : refuse('empty', 'nothing to send');
+      b = await build();
+      starting.delete(pending);
+      if (pending.aborted) return refuse('aborted', 'aborted before the turn was sent');
+      const slot = { id: null };
+      await firstEntry.run(slot, () => b.conv.handle(text));
+      return slot.id ? { ok: true, id: slot.id } : refuse('empty', 'nothing to send');
     } catch (e) {
       return redact(refuse(e && e.code === 'stopped' ? 'stopped' : 'error', String((e && e.message) || e)));
     } finally {
-      turning = false;
-      if (replies) replies.release();
+      starting.delete(pending);
+      turns -= 1;
+      if (replies) replies.release((thread) => !!b && b.conv.busy(thread));
       drainFollowUps();
     }
   }
 
-  async function abort() {
+  async function abort({ member = null } = {}) {
     const g = guard({ write: true });
     if (g) return g;
-    if (turning) abortPending = true;
-    if (replies) replies.release();
-    if (built) await built.conv.abort();
-    return { ok: true };
+    if (member !== null && (typeof member !== 'string' || !member)) return refuse('invalid', 'member must be a member name');
+    const shown = currentThread() || null;
+    const target = member || (shown && built && built.conv.busy(shown) ? shown : null);
+    for (const s of starting) s.aborted = true;
+    if (replies) replies.release((thread) => target !== null && thread !== target);
+    if (built) await built.conv.abort(target);
+    return { ok: true, member: target };
   }
 
   async function setConfig(patch) {
@@ -520,7 +538,7 @@ function createService({
       if (built) await built.acts.setMode(patch.acting);
       else writeConfig({ acting: patch.acting });
       if (patch.acting === 'off' && built) {
-        if (turning) abortPending = true;
+        for (const s of starting) s.aborted = true;
         await built.conv.abort();
         if (pool) await pool.stopAll();
       }

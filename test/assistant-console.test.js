@@ -7,7 +7,7 @@ const path = require('path');
 
 const {
   hasAssistantApi, evidenceLine, rowOf, rowsOf, spendTable, costLine, actingView, countsTowardBadge,
-  digestCard, mountAssistantConsole,
+  digestCard, mountAssistantConsole, workingMarks,
 } = require('../renderer/lib/assistant-console');
 
 const REPO = path.join(__dirname, '..');
@@ -240,7 +240,7 @@ test('the away card lists team counts, reported acts and open held items', () =>
 
 test('the header control has three positions and Off says what it stops', () => {
   assert.deepStrictEqual(actingView('dry').map((a) => [a.value, a.on]), [['on', false], ['dry', true], ['off', false]]);
-  assert.strictEqual(actingView('off')[2].tip, 'Prevents new Assistant actions; work already accepted may complete.');
+  assert.strictEqual(actingView('off')[2].tip, 'Prevents new Assistant actions and stops every running answer.');
 });
 
 test('clicking Off calls setConfig with the literal patch', async () => {
@@ -472,7 +472,7 @@ function held(over = {}) {
   const enter = (text) => { input.value = text; input.fire('keydown', { key: 'Enter' }); };
   const rows = (cls) => findAll(root, (n) => n.classList.contains('assistant-row') && n.classList.contains(cls));
   const sent = () => calls.filter((x) => x[0] === 'opAssistantSend').map((x) => x[1].text);
-  return { api, c, root, input, enter, rows, sent, sends };
+  return { api, calls, c, root, input, enter, rows, sent, sends };
 }
 
 const rowText = (n) => findAll(n, (k) => k.className === 'assistant-row-text')[0].textContent;
@@ -507,37 +507,32 @@ test('the logged operator entry replaces the pending row instead of adding a sec
   assert.strictEqual(all().length, 1);
 });
 
-test('Enter during a turn queues one message; a third Enter only nudges and keeps its text', async () => {
+test('Enter during a turn sends the next message at once; both stay pending until each send resolves', async () => {
   const h = held();
   h.enter('one');
   await flush();
   h.enter('two');
-  assert.strictEqual(h.input.value, '');
-  assert.deepStrictEqual(h.rows('queued').map(rowText), ['two']);
-  h.enter('three');
   await flush();
-  assert.strictEqual(h.input.value, 'three');
-  assert.deepStrictEqual(h.rows('queued').map(rowText), ['two']);
-  assert.strictEqual(h.rows('queued')[0].classList.contains('nudge'), true);
-  assert.deepStrictEqual(h.sent(), ['one']);
+  assert.strictEqual(h.input.value, '');
+  assert.deepStrictEqual(h.sent(), ['one', 'two']);
+  assert.deepStrictEqual(h.rows('pending').map(rowText), ['one', 'two']);
+  h.sends[1].r({ ok: true, id: 'e-2' });
+  await flush();
+  assert.strictEqual(h.rows('assistant-working').length, 1, 'one still running');
   h.sends[0].r({ ok: true, id: 'e-1' });
   await flush();
-  await flush();
-  assert.deepStrictEqual(h.sent(), ['one', 'two']);
-  assert.strictEqual(h.rows('queued').length, 0);
+  assert.strictEqual(h.rows('assistant-working').length, 0);
 });
 
-test('a busy refusal keeps the message queued and sends it once the state says the turn ended', async () => {
-  let n = 0;
-  const h = held({ opAssistantSend: () => (n++ ? { ok: true, id: 'e-2' } : { ok: false, code: 'busy', detail: 'a turn is running' }) });
-  h.enter('later');
+test('each working member in state().pool draws its own working mark', async () => {
+  assert.deepStrictEqual(workingMarks({ pool: [{ member: 'clodex', state: 'working' }, { member: 'front', state: 'warm' }, { member: 'loose', state: 'working' }] }, true), ['@clodex working…', '@loose working…']);
+  assert.deepStrictEqual(workingMarks({ pool: [{ member: 'front', state: 'warm' }] }, true), ['Working…']);
+  assert.deepStrictEqual(workingMarks({ pool: [] }, false), []);
+  const pool = [{ member: 'clodex', state: 'working' }, { member: 'front', state: 'working' }];
+  const h = held({ opAssistantState: () => ({ enabled: true, acting: 'dry', proc: 'busy', scopes: [], pool }) });
+  h.c.show();
   await flush();
-  assert.deepStrictEqual(h.rows('queued').map(rowText), ['later']);
-  h.api.changed({ entries: [], state: true });
-  await flush();
-  await flush();
-  assert.deepStrictEqual(h.sent(), ['later', 'later']);
-  assert.strictEqual(h.rows('queued').length, 0);
+  assert.deepStrictEqual(h.rows('assistant-working').map((n) => findAll(n, (x) => x.className === 'assistant-working-text')[0].textContent), ['@clodex working…', '@front working…']);
 });
 
 test('whitespace never sends and draws nothing', async () => {
@@ -560,19 +555,45 @@ test('a send that throws turns the pending row into an error row and puts the te
   assert.strictEqual(h.rows('pending').length, 0);
 });
 
-test('Stop clears the working line and returns a queued message to the input unsent', async () => {
-  const h = held();
-  h.enter('one');
+test('Stop asks to stop the member the operator is looking at, and only that one', async () => {
+  const h = held({
+    opAssistantState: () => ({ enabled: true, acting: 'dry', proc: 'busy', current: 'loose', scopes: [{ scope: 'clodex', count: 1 }, { scope: 'loose', count: 1 }], pool: [{ member: 'loose', state: 'working' }] }),
+    opAssistantAbort: () => ({ ok: true, member: 'loose' }),
+  });
+  h.c.show();
   await flush();
-  h.enter('two');
   findAll(h.root, (n) => n.className === 'assistant-stop')[0].fire('click');
-  assert.strictEqual(h.input.value, 'two');
-  assert.strictEqual(h.rows('assistant-working').length, 0);
-  assert.strictEqual(h.rows('queued').length, 0);
-  h.sends[0].r({ ok: false, code: 'stopped', detail: 'stopped' });
   await flush();
+  const { calls } = h;
+  assert.deepStrictEqual(calls.filter((c) => c[0] === 'opAssistantAbort'), [['opAssistantAbort', { member: 'loose' }]]);
+});
+
+test('Stop while busy with no member working, as while the router places a message or a challenge runs, names no member', async () => {
+  const h = held({
+    opAssistantState: () => ({ enabled: true, acting: 'on', proc: 'busy', current: 'clodex', scopes: [{ scope: 'clodex', count: 1 }], pool: [{ member: 'clodex', state: 'warm' }] }),
+    opAssistantAbort: () => ({ ok: true, member: null }),
+  });
+  h.c.show();
   await flush();
-  assert.deepStrictEqual(h.sent(), ['one']);
+  findAll(h.root, (n) => n.className === 'assistant-stop')[0].fire('click');
+  await flush();
+  assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'opAssistantAbort'), [['opAssistantAbort', { member: null }]]);
+});
+
+test('each working mark stops its own member, and Stop with an idle current topic names none', async () => {
+  const h = held({
+    opAssistantState: () => ({ enabled: true, acting: 'dry', proc: 'busy', current: 'clodex', scopes: [{ scope: 'clodex', count: 1 }], pool: [{ member: 'clodex', state: 'warm' }, { member: 'front', state: 'working' }] }),
+    opAssistantAbort: () => ({ ok: true, member: null }),
+  });
+  h.c.show();
+  await flush();
+  const marks = h.rows('assistant-working');
+  assert.deepStrictEqual(marks.map((m) => findAll(m, (n) => n.className === 'assistant-stop-member').length), [1]);
+  findAll(marks[0], (n) => n.className === 'assistant-stop-member')[0].fire('click');
+  await flush();
+  findAll(h.root, (n) => n.className === 'assistant-stop')[0].fire('click');
+  await flush();
+  assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'opAssistantAbort'), [['opAssistantAbort', { member: 'front' }], ['opAssistantAbort', { member: null }]]);
 });
 
 test('operator rows carry the session view operator badge and answer rows do not', async () => {
@@ -598,4 +619,10 @@ test('a follow-up answer carries a dim line saying it answers the earlier questi
   const row = rowOf({ id: 'e-5', at: '2026-12-14T10:00:00Z', kind: 'answer', thread: 'clodex', text: 'Done now.', followUp: 'e-3' }, { timeOf });
   assert.deepStrictEqual(row.lines[0], { cls: 'followup', text: 'answers your earlier question' });
   assert.strictEqual(rowOf({ id: 'e-6', at: '2026-12-14T10:00:00Z', kind: 'answer', thread: 'clodex', text: 'x' }, { timeOf }).lines.some((l) => l.cls === 'followup'), false);
+});
+
+test('a host-woken answer is shown as automation, apart from an answer to the operator', () => {
+  const auto = rowOf({ id: 'e-5', at: '2026-12-14T10:00:00Z', kind: 'answer', thread: 'clodex', text: 'Done now.', followUp: 'e-3', automation: true }, { timeOf });
+  assert.deepStrictEqual(auto.lines.slice(0, 2), [{ cls: 'followup', text: 'answers your earlier question' }, { cls: 'automation', text: 'automation: written without a new message from you' }]);
+  assert.strictEqual(rowOf({ id: 'e-6', at: '2026-12-14T10:00:00Z', kind: 'answer', thread: 'clodex', text: 'x' }, { timeOf }).lines.some((l) => l.cls === 'automation'), false);
 });

@@ -16,6 +16,7 @@ blocks a release.
 - Added: The Assistant notes ticket events as they happen (opened, done, reviewed, merged, escalated) and brings up the ones that matter with your next message.
 - Changed: The Assistant keeps one background conversation per project and one general one, each started when needed and stopped when idle.
 - Changed: Assistant: you no longer need to address a project by name. Each message is routed to the sub-assistant whose subject it is; an unclear one goes to the general assistant.
+- Changed: Assistant: sub-assistants answer at the same time, Stop ends only the answer you are looking at, and a running sub-assistant sees records written after it started.
 
 ## 5.245.2 — 2026-12-14
 

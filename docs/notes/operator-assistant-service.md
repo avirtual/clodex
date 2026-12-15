@@ -20,8 +20,16 @@ Only an `operator` job in a scope whose team `hasTeam` accepts gets `request_sta
 
 ## chanDir
 
-A member's tool socket is `chan/<encoded member>/tools.sock`, not under `members/`: the socket path limit (`SOCK_PATH_MAX`, 103 bytes) is measured, and in the suite's tmpdir `chan/@clodex/tools.sock` was already 104 bytes. A member past the limit fails to start with `needs: socket-path`. A member named like a fixed process (`worker`) gets `chan/@worker`.
+A member's tool socket is `chan/<6 hex of sha256(encoded member)>/tools.sock`, not under `members/`: the socket path limit (`SOCK_PATH_MAX`, 103 bytes) is measured, and in the suite's tmpdir `chan/m-b8237cf3/tools.sock` was already 107 bytes. The fixed-length name keeps a 64-byte scope plus slug from failing to start with `needs: socket-path`; hex never collides with `worker`.
 
 ## channelEnv
 
 A member's channel is made per process start and bound to that start's incarnation, so a call still in flight from a stopped process carries the old incarnation and is refused `job ended`. The worker's channel is made once at build and carries no incarnation.
+
+## send
+
+`send` reads `firstId` right after calling `conv.handle` and before awaiting it: with several sends running at once this is correct only while `handle` emits its first entry before its first `await`.
+
+## trackMemberChannel
+
+A member's socket is closed on `exit` or `idle-stop` only when the event's pid is the one recorded at that channel's `spawn`: an old process's exit can land after the next spawn has opened a fresh channel.
