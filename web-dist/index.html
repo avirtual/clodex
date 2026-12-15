@@ -47053,18 +47053,25 @@ void main() {
       function proposalText(p) {
         return p.from ? `Proposal: move team ${p.team} from ${p.from} to ${p.to}` : `Proposal: add team ${p.team} to ${p.to}`;
       }
+      function peerTeamText(s) {
+        const state = s.stale ? "this peer changed: remove and assign it again" : s.online ? "connected" : "not connected";
+        return `${s.team} on ${s.peer} \xB7 ${state} \xB7 read only on this peer`;
+      }
       function membersModel(r) {
         if (!r || r.ok === false) return { refusal: refusalText(r || { code: "error" }), members: [], unassigned: [], proposals: [] };
         return {
           rev: r.rev,
-          front: "The general assistant reads every team, assigned or not.",
+          front: (r.peers || []).length ? "The general assistant reads every team, assigned or not, and every team on a peer that is assigned to a member." : "The general assistant reads every team, assigned or not.",
           members: (r.members || []).map((m) => ({
             id: m.id,
             title: `${m.label}${m.label !== m.id ? ` (${m.id})` : ""} \xB7 ${m.state}`,
-            teams: m.sources.map((s) => ({ key: s.key, text: s.live ? s.team : `${s.team} (gone)` })),
+            teams: m.sources.filter((s) => !s.peer).map((s) => ({ key: s.key, text: s.live ? s.team : `${s.team} (gone)` })),
+            peerTeams: m.sources.filter((s) => s.peer).map((s) => ({ key: s.key, text: peerTeamText(s) })),
             none: m.sources.length ? "" : "no team: records only"
           })),
           unassigned: (r.unassigned || []).map((u) => u.team),
+          peers: (r.peers || []).map((p) => `${p.label}: ${p.online ? "connected" : "not connected"}`),
+          peerUnassigned: (r.peerUnassigned || []).map((u) => ({ key: u.key, node: u.node, team: u.team, text: `${u.team} on ${u.peer}` })),
           proposals: (r.proposals || []).map((p) => ({ id: p.id, rev: p.rev, change: p.change, text: proposalText(p), stale: !!p.stale }))
         };
       }
@@ -47488,6 +47495,23 @@ void main() {
             );
             box.append(line2);
           }
+          for (const t of m.peerTeams) {
+            const line2 = el("div", "assistant-line assistant-peer-team", t.text);
+            line2.append(button("assistant-more", "Remove", () => applyMember({ kind: "remove-source", id: m.id, key: t.key })));
+            box.append(line2);
+          }
+          if (membersData.peerUnassigned.length) {
+            const peerAdd = el("select", "assistant-team");
+            peerAdd.replaceChildren(...membersData.peerUnassigned.map((u) => {
+              const op = el("option", "", u.text);
+              op.value = u.key;
+              return op;
+            }));
+            box.append(peerAdd, button("assistant-more", "Add peer team", () => {
+              const u = membersData.peerUnassigned.find((x) => x.key === peerAdd.value);
+              return u ? applyMember({ kind: "add-source", id: m.id, team: u.team, peer: u.node }) : null;
+            }));
+          }
           const add = picker(membersData.unassigned, null);
           const label = el("input", "assistant-team");
           label.placeholder = "label";
@@ -47522,6 +47546,10 @@ void main() {
             ...proposals,
             ...m.members.map((x) => memberBlock(x, all)),
             el("div", "assistant-line", m.unassigned.length ? `Unassigned teams: ${m.unassigned.join(", ")}` : "Every team is assigned."),
+            ...m.peers.length ? [
+              el("div", "assistant-line", `Peers: ${m.peers.join("; ")}`),
+              el("div", "assistant-line", m.peerUnassigned.length ? `Teams on peers, read only on this peer, assigned to no one and read by no one: ${m.peerUnassigned.map((u) => u.text).join(", ")}` : "No unassigned team on a peer.")
+            ] : [],
             newId,
             button("assistant-more", "Add member", () => newId.value.trim() ? applyMember({ kind: "add-member", id: newId.value.trim() }) : null)
           );
