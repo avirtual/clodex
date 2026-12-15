@@ -10,7 +10,7 @@ const { createTicketsStore } = require('../tickets-store');
 const { createTicketEvents } = require('../ticket-events');
 const { createConversation } = require('../operator-assistant-chat.js');
 const { createService } = require('../operator-assistant-service.js');
-const { createEvents, createPool, memberOf, EVENTS_HEAD, OTHERS_HEAD } = require('../operator-assistant-events.js');
+const { createEvents, createPool, memberOf, EVENTS_HEAD, EARLIER_HEAD, OTHERS_HEAD } = require('../operator-assistant-events.js');
 const { createRouting } = require('../operator-assistant-routing.js');
 
 const NOW = Date.parse('2026-12-15T12:00:00.000Z');
@@ -267,7 +267,7 @@ test('an event appended mid-turn is neither acknowledged nor lost: the next turn
   await c.conv.handle('@a two');
   const [first, second] = c.ctxs();
   assert.ok(first.includes('a t1: opened') && !first.includes('a t2'), first);
-  assert.ok(second.includes('a t2: opened') && !second.includes('a t1'), second);
+  assert.ok(second.includes('a t2: opened') && !second.split(EARLIER_HEAD)[0].includes('a t1') && second.includes(`${EARLIER_HEAD}\n- 2026-12-15 11:58Z a t1: opened\n`), second);
 });
 
 test('an answer naming t123 surfaces t123 only', async () => {
@@ -369,4 +369,66 @@ test('the routing snapshot carries the queue\'s waiting counts for known members
   await c.conv.handle('anything new since then?');
   assert.deepStrictEqual(JSON.parse(input).waiting, [{ member: 'a', count: 2 }]);
   assert.ok(c.ctxs()[0].includes('a t2: merged'), 'ENTER: the turn went to a');
+});
+
+test('after a review says NOTHING, the next operator turn shows the event under the earlier heading, naming it surfaces it, and the turn after no longer shows it', async () => {
+  const c = chat();
+  c.q.add(ev('t1', 0, 'merged', NOW - 2 * MIN));
+  c.plan.push({ text: 'NOTHING' });
+  assert.strictEqual((await c.conv.review({ thread: 'a' })).outcome, 'nothing');
+  c.q.add(ev('t2', 0, 'add', NOW - MIN));
+  c.plan.push({ text: 'NOTHING' });
+  assert.strictEqual((await c.conv.review({ thread: 'a' })).outcome, 'nothing');
+  c.plan.push({ text: 'Still waiting on the lead.\n\nclaims: 1 answered' });
+  await c.conv.followUp({ thread: 'a', text: 'the lead answered', op: 'op-1' });
+  c.plan.push({ text: 't1 merged two minutes ago.\n\nclaims: 1 answered' });
+  await c.conv.handle('@a anything new since then?');
+  await c.conv.handle('@a and now?');
+  const [review1, review2, followup, op1, op2] = c.ctxs();
+  assert.ok(review1.includes(`${EVENTS_HEAD}\n- 2026-12-15 11:58Z a t1: merged\n`), review1);
+  assert.ok(review2.includes(`${EVENTS_HEAD}\n- 2026-12-15 11:59Z a t2: opened\n`) && !review2.includes('a t1'), review2);
+  assert.ok(!review2.includes(EARLIER_HEAD) && !followup.includes(EARLIER_HEAD), followup);
+  assert.ok(op1.includes(`${EARLIER_HEAD}\n- 2026-12-15 11:59Z a t2: opened\n- 2026-12-15 11:58Z a t1: merged\n`), op1);
+  assert.ok(!op1.includes(EVENTS_HEAD), op1);
+  assert.deepStrictEqual(c.lines().filter((l) => l.t === 'surfaced').map((l) => l.ids), [['a:t1:0']]);
+  assert.ok(op2.includes(`${EARLIER_HEAD}\n- 2026-12-15 11:59Z a t2: opened\n`) && !op2.includes('a t1'), op2);
+  assert.deepStrictEqual(c.lines().filter((l) => l.t === 'inspected').map((l) => l.upTo), [1, 2]);
+});
+
+test('the earlier part shows at most 10 lines, newest first, then how many more', () => {
+  const { q } = queue();
+  for (let i = 1; i <= 13; i += 1) q.add(ev(`t${i}`, 0, 'add', NOW - (14 - i) * MIN));
+  q.commit(q.take('a'), { text: 'nothing named', operator: true });
+  assert.strictEqual(q.take('a'), null);
+  assert.strictEqual(q.take('a', NOW, { earlier: true }).text, [
+    EARLIER_HEAD,
+    '- 2026-12-15 11:59Z a t13: opened',
+    '- 2026-12-15 11:58Z a t12: opened',
+    '- 2026-12-15 11:57Z a t11: opened',
+    '- 2026-12-15 11:56Z a t10: opened',
+    '- 2026-12-15 11:55Z a t9: opened',
+    '- 2026-12-15 11:54Z a t8: opened',
+    '- 2026-12-15 11:53Z a t7: opened',
+    '- 2026-12-15 11:52Z a t6: opened',
+    '- 2026-12-15 11:51Z a t5: opened',
+    '- 2026-12-15 11:50Z a t4: opened',
+    '- and 3 more',
+    '',
+  ].join('\n'));
+});
+
+test('under the size bound the earlier part folds before any new event', () => {
+  const { q } = queue();
+  for (let i = 0; i < 150; i += 1) q.add(ev(`t${2000 + i}`, 0, 'add', NOW - DAY + i * 1000));
+  q.commit(q.take('a'), { text: 'nothing named', operator: true });
+  for (let i = 0; i < 90; i += 1) q.add(ev(`t${3000 + i}`, 0, 'add', NOW - (90 - i) * 1000));
+  const text = q.take('a', NOW, { earlier: true }).text;
+  assert.ok(Buffer.byteLength(text) <= 4000, `${Buffer.byteLength(text)} bytes`);
+  const [fresh, earlier] = text.split(EARLIER_HEAD);
+  for (let i = 0; i < 90; i += 1) assert.ok(fresh.includes(` a t${3000 + i}: opened\n`), `t${3000 + i}`);
+  const shown = earlier.split('\n').filter((l) => / a t2\d{3}: opened$/.test(l));
+  const more = /\n- and (\d+) more\n$/.exec(earlier);
+  assert.ok(shown.length > 0 && shown.length < 10, earlier);
+  assert.strictEqual(Number(more[1]) + shown.length, 150);
+  assert.strictEqual(shown[0], '- 2026-12-14 12:02Z a t2149: opened');
 });
