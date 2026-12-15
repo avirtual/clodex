@@ -57,6 +57,12 @@ const HOLDS = [
   ['a ticket waiting its turn to merge',
     { id: 't10', state: 'done', mergeWaiting: 'queued' },
     'waiting on:\n  waiting its turn to merge (queued)'],
+  ['an open ticket whose spec was never confirmed delivered',
+    { id: 't11', state: 'open', assignee: 'h', events: [{ at: T0, kind: 'start', by: 'lead', to: 'h' }, { at: T1, kind: 'escalated', by: 'ticket-loop', step: 'spec-undelivered' }] },
+    'waiting on:\n  escalated to its lead; the loop stopped at step "spec-undelivered", 2026-12-14 10:05Z'],
+  ['an open ticket whose rework was never confirmed delivered',
+    { id: 't12', state: 'open', assignee: 'h', events: [{ at: T0, kind: 'reject', by: 'lead' }, { at: T1, kind: 'escalated', by: 'ticket-loop', step: 'redirect-undelivered' }] },
+    'waiting on:\n  escalated to its lead; the loop stopped at step "redirect-undelivered", 2026-12-14 10:05Z'],
 ];
 
 for (const [name, row, want] of HOLDS) {
@@ -68,6 +74,7 @@ for (const [name, row, want] of HOLDS) {
 test('a healthy ticket, an answered permission and a resolved escalation say waiting on nothing in one line', async () => {
   const none = 'waiting on: nothing; no hold, escalation, park or permission question is recorded on this ticket';
   assert.strictEqual(await block({ id: 't20', state: 'open', assignee: 'hand-1', events: [{ at: T0, kind: 'start', by: 'lead' }] }), none);
+  assert.strictEqual(await block({ id: 't23', state: 'open', assignee: 'h', events: [{ at: T0, kind: 'escalated', by: 'ticket-loop', step: 'spec-undelivered' }, { at: T1, kind: 'assign', by: 'lead', to: 'h' }] }), none);
   assert.strictEqual(await block({ id: 't21', state: 'open', events: [{ at: T0, kind: 'permission-hold', by: 'permission', seat: 'h' }, { at: T1, kind: 'permission-released', by: 'permission', seat: 'h' }] }), none);
   assert.strictEqual(await block({ id: 't22', state: 'done', events: [{ at: T0, kind: 'escalated', by: 'ticket-loop', step: 'review: spawn' }, { at: T1, kind: 'verdict', by: 'r', verdict: 'ACCEPT' }] }), none);
 });
@@ -127,6 +134,7 @@ const BOARD = [
   [{ id: 't54', state: 'open', assignee: 'h4', events: [{ at: T0, kind: 'permission-hold', by: 'permission', seat: 'h4' }], spec: 'Blocked work' }, 't54 open, blocked @h4 Blocked work'],
   [{ id: 't55', state: 'open', parked: true, spec: 'Parked work' }, 't55 open, parked Parked work'],
   [{ id: 't56', state: 'open', assignee: 'h6', spec: 'Healthy work' }, 't56 open @h6 Healthy work'],
+  [{ id: 't57', state: 'open', assignee: 'h7', events: [{ at: T0, kind: 'start', by: 'lead' }, { at: T1, kind: 'escalated', by: 'ticket-loop', step: 'spec-undelivered' }], spec: 'Undelivered spec' }, 't57 open, escalated @h7 Undelivered spec'],
 ];
 
 test('the board row carries one word for a stuck ticket', async () => {
