@@ -116,17 +116,17 @@ Events that happen while the Assistant is off or the app is closed are not noted
 
 Every 30 minutes, the app looks at each sub-assistant that has ticket events it has not seen yet. A sub-assistant with nothing queued is skipped and costs nothing. Each one with events gets one check, one at a time: it reads what it needs (a ticket, a board, a seat's output) and either says nothing or writes you a short note saying what needs you and why, with the ticket ids. The app decides when a check runs, not the model.
 
-- When nothing needs you, nothing is shown; the events count as seen, and the check is a dim line in **Activity**.
-- A note is posted in the conversation with the "automation" line, and the tickets it names count as raised with you. It also puts one entry in your Inbox, with the member's label and the start of the note; at most one Inbox entry per member per hour, the other notes still reach the conversation.
+- When nothing needs you, nothing is shown; the events count as seen, and the check is a dim line in **Activity**. The check leaves nothing in the member's own conversation, so later turns do not carry it.
+- A note is posted in the conversation with the "automation" line, and the tickets it names count as raised with you. The member's own conversation keeps only that note, marked as automated, not the check's instructions. It also puts one entry in your Inbox, with the member's label and the start of the note; at most one Inbox entry per member per hour, the other notes still reach the conversation.
 - A check that fails or is stopped marks nothing as seen; the events come up again at the next check.
 - In a check the sub-assistant can only read: asking a lead, sending to a lead, proposing a change, consulting or handing over are all refused. It does not change the current topic or who answers your next message.
-- No check runs while the Assistant is disabled, or on a member that is answering you; that member waits for the next check. Acting **Off** does not stop the checks: they only read.
+- No check runs while the Assistant is disabled, or on a member that is answering you or has your message waiting; that member waits for the next check. A message of yours never waits behind a check: a check running on the member it goes to is stopped, its events stay unseen, and it runs again at the next check. Acting **Off** does not stop the checks: they only read.
 
-Each night, at 4 in the morning local time, every member's prompt is marked to be rebuilt from its records when it next wakes; a member that is not running is not started for it. The rebuild is the same as any other: a record keeps the writer and `taken_by` it was written with.
+Each night, at 4 in the morning local time, every member's prompt is marked to be rebuilt from its records when it next wakes; a member that is not running is not started for it. The rebuild is the same as any other: a record keeps the writer and `taken_by` it was written with. At the same mark, `events/queue.jsonl` drops every event that every member has already seen and that is older than 7 days; the file is rewritten through a temporary file, so a crash leaves the old one whole.
 
 Two settings in `config.json`: `reviewEveryMin` (minutes between checks, default 30, at most 1440; `0` turns the checks off, a larger value uses 30) and `rebuildAtHour` (the local hour of the nightly rebuild, 0 to 23, default 4). They are read when the app starts.
 
-The Members tab shows the time and result of each member's last check (nothing for you, wrote to you, or failed); `state()` has them under `reviews`. Check turns are in the cost ledger with the marker `review` beside the member. `node scripts/assistant-chat.js --tools <team>` takes `/review` to run one check now.
+The Members tab shows the time and result of each member's last check (nothing for you, wrote to you, put off, or failed); `state()` has them under `reviews` as `nothing`, `posted`, `deferred` or `failed`. A check stopped because you sent its member a message is `deferred` ("put off, you were talking to it"): it raises no Inbox entry, is not a failure, and runs again at the next scheduled time. A check that errors is `failed`. Check turns are in the cost ledger with the marker `review` beside the member. `node scripts/assistant-chat.js --tools <team>` takes `/review` to run one check now.
 
 ## From the phone
 

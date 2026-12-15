@@ -28,6 +28,8 @@ const THREADED = ['operator', 'followup', 'review'];
 const PREFIX = { consult: '[front]', followup: '[host]', review: '[host]' };
 const REVIEW_FILE = path.join(__dirname, 'resources', 'operator-assistant', 'review.md');
 const NOTHING_RE = /^nothing$/i;
+const CHECK_NOTE = '[host] Automated: your scheduled check sent the operator the note that follows.';
+const ASKING_KINDS = ['operator', 'challenge'];
 const TAIL_MAX = 3;
 const TAIL_AGE_MS = 30 * 60 * 1000;
 const TAIL_ANSWER_BYTES = 600;
@@ -174,6 +176,7 @@ function createConversation({
   const abortLog = [];
   const tokens = new Map();
   const lanes = new Map();
+  const asking = new Map();
 
   function saveState() {
     const tmp = `${p.state}.tmp`;
@@ -444,11 +447,12 @@ function createConversation({
     const reply = typeof result.text === 'string' ? redact(result.text) : result.text;
     if (result.isError) return { ...done, outcome: 'error', text: reply, budgetStop: !!result.budgetStop };
     const parsed = claimOf(reply);
-    if (parsed.claim !== 'not-mine' && (threaded || job.kind === 'challenge')) {
-      const target = threaded ? st : threadState(job.thread, now());
+    const save = (target, user, said) => {
       const sha = member ? pool.promptSha(job.seedOf) : null;
-      topics.commit(target.topic, { prepared: target.prepared, kept, reply, usage: result.usage, now: now(), cardSha: target.base.cardSha, dir: p.topics, meta: threaded ? target.topicMeta : target.baseMeta, ...(sha ? { promptSha: sha } : {}) });
-    }
+      topics.commit(target.topic, { prepared: target.prepared, kept: user, reply: said, usage: result.usage, now: now(), cardSha: target.base.cardSha, dir: p.topics, meta: threaded ? target.topicMeta : target.baseMeta, ...(sha ? { promptSha: sha } : {}) });
+    };
+    if (job.kind === 'review') job.keep = (said) => save(st, CHECK_NOTE, said);
+    else if (parsed.claim !== 'not-mine' && (threaded || job.kind === 'challenge')) save(threaded ? st : threadState(job.thread, now()), kept, reply);
     const unread = sel ? unreadCitations(parsed.shown, [...context.wholeIn(messages), ...sel.ids, ...readIds(tools)]) : [];
     return { ...done, outcome: parsed.claim === 'not-mine' ? 'decline' : 'answer', text: parsed.shown, raw: reply, claim: parsed.claim, needs: parsed.needs, unread };
   }
@@ -536,8 +540,15 @@ function createConversation({
   }
 
   function turn(kind, thread, text, opts) {
-    if (pool && (MEMBER_KINDS.includes(kind) || kind === 'challenge')) return inLane(thread, () => laneTurn(kind, thread, text, opts));
-    return laneTurn(kind, thread, text, opts);
+    if (!pool || !(MEMBER_KINDS.includes(kind) || kind === 'challenge')) return laneTurn(kind, thread, text, opts);
+    if (!ASKING_KINDS.includes(kind)) return inLane(thread, () => laneTurn(kind, thread, text, opts));
+    asking.set(thread, (asking.get(thread) || 0) + 1);
+    stopCheck(thread);
+    return inLane(thread, () => laneTurn(kind, thread, text, opts)).finally(() => {
+      const left = asking.get(thread) - 1;
+      if (left > 0) asking.set(thread, left);
+      else asking.delete(thread);
+    });
   }
 
   async function laneTurn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [], handover = false, from = null, viaFront = false, followUp = null }) {
@@ -589,9 +600,11 @@ function createConversation({
     const r = await runJob(job, fs.readFileSync(REVIEW_FILE, 'utf8').trim(), [batch.text]);
     const common = { thread, job: 'review', role: job.role };
     const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
-    if (r.outcome !== 'answer' && r.outcome !== 'decline') {
-      const line = emit({ kind: 'review', ...common, outcome: 'failed', text: r.text, ...(r.usd === null ? {} : spend), tools: r.tools });
-      return { outcome: 'failed', id: line.id };
+    if (job.stopped || (r.outcome !== 'answer' && r.outcome !== 'decline')) {
+      const outcome = job.stopped ? 'deferred' : 'failed';
+      const text = job.stopped ? `${job.proc} check stopped for an operator turn` : r.text;
+      const line = emit({ kind: 'review', ...common, outcome, text, ...(r.usd === null ? {} : spend), tools: r.tools });
+      return { outcome, id: line.id };
     }
     const said = String(r.text || '').trim();
     if (r.outcome === 'decline' || NOTHING_RE.test(said)) {
@@ -600,13 +613,26 @@ function createConversation({
       return { outcome: 'nothing', id: line.id };
     }
     events.commit(batch, { text: said, operator: true });
+    if (job.keep) job.keep(said);
     const line = emit({ kind: 'answer', ...common, automation: true, text: said, claim: r.claim, ...spend, rebuilt: r.rebuilt, delivered: r.delivered, tail: [], tools: r.tools });
     return { outcome: 'posted', id: line.id, text: line.text };
   }
 
   function review({ thread }) {
-    if (pool) return inLane(thread, () => reviewTurn(thread));
-    return reviewTurn(thread);
+    if (!pool) return reviewTurn(thread);
+    const skipped = { outcome: 'idle', id: null };
+    if (asking.get(thread)) return Promise.resolve(skipped);
+    return inLane(thread, () => (asking.get(thread) ? skipped : reviewTurn(thread)));
+  }
+
+  function stopCheck(thread) {
+    for (const [name, job] of jobs) {
+      if (job.kind !== 'review' || job.state !== 'running' || job.seedOf !== thread) continue;
+      job.stopped = true;
+      job.state = 'aborted';
+      const h = handleOf(name);
+      if (h) Promise.resolve(h.abort()).catch(() => {});
+    }
   }
 
   function command(name) {

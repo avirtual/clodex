@@ -13,6 +13,10 @@ blocks a release.
 
 ## Unreleased
 
+- Fixed: the Assistant's scheduled checks no longer fill a project's conversation: a check with nothing to say leaves no trace, and one that writes to you leaves only its note.
+- Fixed: a message to the Assistant no longer waits for a scheduled check on the same project; the check is stopped and runs again at its next time.
+- Fixed: the Assistant's list of noticed ticket events no longer grows without end; events older than 7 days that every project has seen are dropped each night.
+- Fixed: the Assistant no longer reports an empty Inbox when the Inbox could not be read.
 - Fixed: the release's packaged-app probe could report a failure for an app that passed, when its watchdog cleaned up too early.
 - Added: the Assistant can be reached from the phone page: read the conversation and send a message. Off until you turn it on in the Assistant's settings.
 
