@@ -871,8 +871,11 @@ test('the stamp is read in team-tickets.js and tickets-store.js only, and ticket
   // satisfy the containment claim below while proving the opposite.
   assert.ok(found.includes('team-tickets.js'),
     `ENTER: the walk reached the producer (found: ${found.join(', ') || 'nothing'})`);
-  assert.deepStrictEqual(found.sort(), ['team-tickets.js', 'tickets-store.js'],
-    'the readers are team-tickets.js and tickets-store.js — a new reader cannot reach holdRecoveryText; export it deliberately, then widen this scan');
+  assert.deepStrictEqual(found.sort(), ['operator-assistant-tools.js', 'team-tickets.js', 'tickets-store.js'],
+    'the readers are operator-assistant-tools.js, team-tickets.js and tickets-store.js — a new reader cannot reach holdRecoveryText; export it deliberately, then widen this scan');
+  const assistantSrc = fs.readFileSync(path.join(root, 'operator-assistant-tools.js'), 'utf8');
+  assert.ok(assistantSrc.includes('t.verifyHold'), 'ENTER: the assistant tools read the stamp');
+  assert.strictEqual(/\brecovery\b/.test(assistantSrc), false, 'the assistant tools must not read or print a hold\'s recovery class: that sentence is holdRecoveryText\'s');
   const storeReads = fs.readFileSync(path.join(root, 'tickets-store.js'), 'utf8').split('\n').filter((l) => l.includes('verifyHold'));
   assert.ok(storeReads.length >= 1, 'ENTER: tickets-store.js reads the stamp');
   assert.deepStrictEqual(storeReads.filter((l) => /verifyHold\s*\.|verifyHold\s*\[|\$\{[^}]*verifyHold|['"`][^'"`]*verifyHold/.test(l)), [],

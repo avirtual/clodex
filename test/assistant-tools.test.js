@@ -117,7 +117,7 @@ test('ticket returns fields, events, spec and the stored report', async () => {
   const { tools, proc } = rig({ impl: { ticket: () => ({ id: 't2', state: 'done', events: [{ at: 1, kind: 'done', by: 'h' }], spec: 'Do it', report: 'Did it' }) } });
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'ticket', args: { id: 't2' } }), {
     ok: true, status: 'ok',
-    reply: READ_AT + 'ticket t2 on team a\nfields: {"id":"t2","state":"done"}\nevents:\n  {"at":1,"kind":"done","by":"h"}\nspec:\nDo it\nreport:\nDid it',
+    reply: READ_AT + 'ticket t2 on team a\nwaiting on: nothing; no hold, escalation, park or permission question is recorded on this ticket\nfields: {"id":"t2","state":"done"}\nevents:\n  {"at":1,"kind":"done","by":"h"}\nspec:\nDo it\nreport:\nDid it',
   });
 });
 
