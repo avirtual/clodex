@@ -373,7 +373,7 @@ test('the key reaches the child and no written file or printed line', async () =
   assert.strictEqual(spawned.keyPresent, true);
   assert.deepStrictEqual(spawned.envKeys, ['ANTHROPIC_API_KEY', 'CLODENT_HOME', 'HOME', 'LANG', 'PATH', 'TMPDIR']);
   const files = walk(home).map((f) => path.relative(home, f)).sort();
-  assert.deepStrictEqual(files, ['clodent-home/fake-log.jsonl', `cost/${localDay(new Date()).slice(0, 7)}.jsonl`, `log/${new Date().toISOString().slice(0, 7)}.jsonl`, 'replay-settings.json', 'state.json', 'topics/avh.json'].sort());
+  assert.deepStrictEqual(files, ['clodent-home/fake-log.jsonl', `cost/${localDay(new Date()).slice(0, 7)}.jsonl`, `log/${new Date().toISOString().slice(0, 7)}.jsonl`, 'log/routes.jsonl', 'replay-settings.json', 'state.json', 'topics/avh.json'].sort());
   for (const f of files) assert.ok(!fs.readFileSync(path.join(home, f), 'utf8').includes(KEY), f);
   assert.ok(output.text().includes('The answer.'));
   assert.ok(!output.text().includes(KEY));

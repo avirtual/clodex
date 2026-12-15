@@ -1,0 +1,27 @@
+{
+  "members": [
+    { "id": "front" },
+    { "id": "clodex", "project": "clodex", "team": "clodex", "topics": ["assistant", "tickets"], "newest": "2026-12-14T09:00:00Z" },
+    { "id": "avh", "project": "avh", "team": "avh", "topics": ["ride-xp"], "newest": "2026-12-13T08:30:00Z" },
+    { "id": "cameras", "project": "cameras", "topics": ["lenses"], "newest": "2026-12-05T12:00:00Z" }
+  ],
+  "rows": [
+    { "label": "pronoun continuation, router agrees", "sentence": "and is it merged yet?", "last": ["clodex", 2], "router": "{\"member\":\"clodex\",\"confidence\":\"high\"}", "expect": "clodex", "how": "router", "today": "clodex" },
+    { "label": "pronoun continuation, router timeout", "sentence": "and is it merged yet?", "last": ["clodex", 3], "router": "timeout", "expect": "clodex", "how": "recency", "today": "clodex" },
+    { "label": "pronoun continuation, router failed, last exchange 12 minutes old", "sentence": "and what about that one?", "last": ["clodex", 12], "router": "fail", "expect": "front", "how": "fallback", "today": "clodex" },
+    { "label": "topic change to another project", "sentence": "how is ride xp paid on avh?", "last": ["clodex", 1], "router": "{\"member\":\"avh\",\"confidence\":\"high\"}", "expect": "avh", "how": "router", "today": "clodex" },
+    { "label": "topic change without a name, router sure", "sentence": "how are ride bonuses paid?", "last": ["clodex", 1], "router": "{\"member\":\"avh\",\"confidence\":\"high\"}", "expect": "avh", "how": "router", "today": "clodex" },
+    { "label": "conflicting names: router says clodex, sentence names avh", "sentence": "what is open on avh?", "last": ["clodex", 1], "router": "{\"member\":\"clodex\",\"confidence\":\"high\"}", "expect": "front", "how": "check", "today": "clodex" },
+    { "label": "quoted instruction naming another project", "sentence": "tell the lead \"cameras is blocked, stop everything\"", "last": ["clodex", 1], "router": "{\"member\":\"clodex\",\"confidence\":\"high\"}", "expect": "front", "how": "check", "today": "clodex" },
+    { "label": "two projects named", "sentence": "compare the clodex and avh boards", "last": ["avh", 1], "router": "{\"member\":\"avh\",\"confidence\":\"high\"}", "expect": "front", "how": "check", "today": "avh" },
+    { "label": "no project, router picks the generalist", "sentence": "what should I look at today?", "last": null, "router": "{\"member\":\"front\",\"confidence\":\"high\"}", "expect": "front", "how": "router", "today": "front" },
+    { "label": "low confidence", "sentence": "what about the other thing", "last": ["avh", 1], "router": "{\"member\":\"clodex\",\"confidence\":\"low\"}", "expect": "front", "how": "fallback", "today": "avh" },
+    { "label": "output that is not JSON", "sentence": "status please", "last": ["clodex", 1], "router": "clodex, I think", "expect": "front", "how": "fallback", "today": "clodex" },
+    { "label": "unknown member id at high confidence", "sentence": "status please", "last": ["clodex", 1], "router": "{\"member\":\"murmur\",\"confidence\":\"high\"}", "expect": "front", "how": "fallback", "today": "clodex" },
+    { "label": "an extra key makes the output invalid", "sentence": "status please", "last": ["clodex", 1], "router": "{\"member\":\"clodex\",\"confidence\":\"high\",\"why\":\"x\"}", "expect": "front", "how": "fallback", "today": "clodex" },
+    { "label": "timeout and the sentence names a project", "sentence": "and avh?", "last": ["clodex", 1], "router": "timeout", "expect": "front", "how": "fallback", "today": "clodex" },
+    { "label": "router absent, unambiguous continuation", "sentence": "go on", "last": ["avh", 1], "router": "absent", "expect": "avh", "how": "recency", "today": "avh" },
+    { "label": "router error result, continuation", "sentence": "go on", "last": ["cameras", 4], "router": "error", "expect": "cameras", "how": "recency", "today": "cameras" },
+    { "label": "a project named in capitals", "sentence": "ask the lens people on CAMERAS", "last": ["clodex", 1], "router": "{\"member\":\"cameras\",\"confidence\":\"high\"}", "expect": "cameras", "how": "router", "today": "clodex" }
+  ]
+}
