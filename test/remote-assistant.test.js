@@ -913,3 +913,13 @@ for (const row of [
     assert.deepStrictEqual(h.sent, row.sent);
   });
 }
+
+test('getAssistant reads the engine\'s Assistant per call, and is null on a host with none', () => {
+  let svc = null;
+  const h = makeDeps();
+  const opts = captureOptions({ ...h.deps, getOpAssistant: () => svc });
+  assert.strictEqual(opts.getAssistant(), null);
+  svc = { phoneOn: () => true };
+  assert.strictEqual(opts.getAssistant(), svc);
+  assert.strictEqual(captureOptions(makeDeps().deps).getAssistant(), null);
+});

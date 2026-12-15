@@ -128,6 +128,14 @@ Two settings in `config.json`: `reviewEveryMin` (minutes between checks, default
 
 The Members tab shows the time and result of each member's last check (nothing for you, wrote to you, put off, or failed); `state()` has them under `reviews` as `nothing`, `posted`, `deferred` or `failed`. A check stopped because you sent its member a message is `deferred` ("put off, you were talking to it"): it raises no Inbox entry, is not a failure, and runs again at the next scheduled time. A check that errors is `failed`. Check turns are in the cost ledger with the marker `review` beside the member. `node scripts/assistant-chat.js --tools <team>` takes `/review` to run one check now.
 
+## From the phone
+
+The phone page (the remote server, Preferences `remoteEnabled`) shows an **Assistant** row once you tick **Reachable from the phone** in the console's header; off by default, stored as `phone` in `config.json`. It shows the conversation (your messages, the answers, the automation notes) and sends a message. It has no Stop, no settings and no Members view, and it shows no activity, actions, costs or errors: those stay on the desktop.
+
+A message from the phone runs exactly like one typed at the desktop: the same routing and acting rules. The page makes a request id before it sends and, after a failed or uncertain send, retries with the same id; an id already seen (the newest 500, kept in `phone-requests.jsonl`) is answered `known` and never runs again, also after a restart. The log marks such a message `surface: web` with its `requestId`. `node scripts/assistant-chat.js --tools <team>` takes `/submit <id> <text>` to send one the same way.
+
+Who can reach it: anyone holding the remote server's token (on a loopback bind with no token, any local client the server already trusts), which includes a peer Clodex that dials this one with that token. A suite-scoped token cannot. With the setting off, both routes answer 404 and nothing about the Assistant goes out on the event stream; with it on, the stream carries only a revision number, and the page fetches the conversation itself.
+
 ## Seeing what it sends
 
 When the seat proxy is enabled (Preferences: `proxyEnabled`, `proxyUrl`) and answers its `/_identity` probe at the moment a process starts, each member and the worker send their model requests through it as the routes `assistant-<member>` (a topic as `assistant-clodex.assistant`) and `assistant-worker`, so they appear in wirescope like any session. The proxy's standard rewrites apply to them as to every seat (tool sorting, cache-marker placement); Clodex adds no strip level, auto-compact or hold, since they are not sessions. With the proxy off or not answering, the process starts direct, as before; a changed setting applies at the next process start. If the proxy goes away mid-turn, the process is stopped and the turn is retried once on a fresh start (which checks again), unless the turn already made a call other than a read, in which case it fails with an error. Each start, and each such restart, is a line in the **Activity** tab.
@@ -138,7 +146,7 @@ Under `~/.clodex/assistant/`:
 
 | Path | What it holds |
 |---|---|
-| `config.json` | `enabled`, `acting`, an optional `clodent` path, and `reviewEveryMin` and `rebuildAtHour` |
+| `config.json` | `enabled`, `acting`, `phone`, an optional `clodent` path, and `reviewEveryMin` and `rebuildAtHour` |
 | `service.lock` | the one app that may send; a second Clodex on the same home reads the log but cannot send |
 | `log/` | the conversation and act log |
 | `cost/` | the cost ledger |
@@ -150,5 +158,6 @@ Under `~/.clodex/assistant/`:
 | `log/routes.jsonl` | who answered each message and how it was chosen |
 | `members.json` | which teams each member covers, with its revision; written by the first change in the Members tab |
 | `node.json` | this app's node id and generation, which name its teams |
+| `phone-requests.jsonl` | the request ids of messages sent from the phone, newest 500, with no text |
 
 The API key is never shown in the console, returned over IPC, or written to these files: it reads as `[key]`.

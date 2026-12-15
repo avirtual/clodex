@@ -1287,6 +1287,7 @@ html, body {
 .assistant-tab.on, .assistant-acting-opt.on { background: var(--accent-soft); color: var(--text-primary); border-color: var(--accent); }
 .assistant-acting { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .assistant-acting-label { color: var(--text-tertiary); font-size: var(--fs-sm); }
+.assistant-phone { display: flex; align-items: center; gap: 4px; color: var(--text-tertiary); font-size: var(--fs-sm); }
 .assistant-needs, .assistant-card { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); }
 .assistant-card-title { font-weight: 600; margin-bottom: 4px; }
 .assistant-log, .assistant-activity, .assistant-spend { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }

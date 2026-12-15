@@ -143,9 +143,11 @@ const DM_CLIENT_RE = /^[a-z][a-z0-9-]{0,15}$/;
 const DM_REF_MAX = 128;
 const DM_CLIENT_REF_RE = new RegExp(`^[A-Za-z0-9._:-]{1,${DM_REF_MAX}}$`);
 const REPLY_STATUS = { empty: 400, 'too-long': 400, 'not-replyable': 400, unknown: 404 };
+const ASSISTANT_STATUS = { off: 404, invalid: 400, empty: 400, 'too-large': 413, disabled: 409, 'read-only': 409, disposed: 409, error: 500 };
 const TICKET_STATES = ['open', 'done', 'cancelled', 'all'];
 const MAX_BODY = 64 * 1024;          // matches the IPC message cap
 const DM_MAX_BODY = SEAT_IMAGE_MAX * Math.ceil(SEAT_IMAGE_MAX_BYTES / 3) * 4 + MAX_BODY;
+const ASSISTANT_MAX_BODY = 4 * MAX_BODY;
 const IMPORT_ID_RE = /^[0-9a-f]{16}$/;
 const CONTENT_RANGE_RE = /^bytes\s+(\d+)-(\d+)\/\*$/i;
 const SSE_HEARTBEAT_MS = 25000;
@@ -196,6 +198,7 @@ class RemoteServer {
                 deliverDm, claimDms, listDmOrigins, receiveRoster, offerFor, receiveOffers, listOffers, listTestjobs, readTestjobOutput, setTestjobSlots, setTestjobExclusive, setTestjobBoxArgs, noteDialer,
                 notifications, openRequests, replyNote,
                 wtermOpen, wtermInput, wtermResize, wtermClose, onWtermStreams,
+                getAssistant,
                 suiteRunner, suiteRunnerError, suiteDesk, suiteToken, token, insecure }) {
     this._port = port;
     this._host = host || '127.0.0.1';
@@ -277,6 +280,7 @@ class RemoteServer {
     this._notifications = notifications || null;
     this._openRequests = openRequests || null;
     this._replyNote = replyNote || null;
+    this._getAssistant = typeof getAssistant === 'function' ? getAssistant : null;
     // The peer terminal (t219). Four callbacks that are passed together or not
     // at all: remote-wiring supplies them only while some peer holds the grant,
     // and their ABSENCE is the capability gate — the endpoints 501 and `shell`
@@ -504,6 +508,43 @@ class RemoteServer {
 
   notifyFiled(name) {
     this._broadcast('filed', { name });
+  }
+
+  notifyAssistant(rev) {
+    if (!this._phoneAssistant() || !Number.isSafeInteger(rev)) return;
+    this._broadcast('assistant', { rev });
+  }
+
+  _phoneAssistant() {
+    if (!this._getAssistant) return null;
+    let svc = null;
+    try { svc = this._getAssistant(); } catch { return null; }
+    try { return svc && typeof svc.phoneOn === 'function' && svc.phoneOn() === true ? svc : null; } catch { return null; }
+  }
+
+  _handleAssistant(req, res, p, url) {
+    const svc = this._phoneAssistant();
+    if (!svc) return this._json(res, 404, { ok: false, error: 'not found' });
+    const refused = (out) => this._json(res, ASSISTANT_STATUS[out.code] || 409, { ok: false, code: out.code, error: out.detail || 'refused' });
+    if (req.method === 'GET' && p === '/api/assistant/snapshot') {
+      const raw = url.searchParams.get('after');
+      if (raw !== null && !/^\d{1,15}$/.test(raw)) return this._json(res, 400, { ok: false, error: 'bad after (expected a revision)' });
+      const out = svc.phoneSnapshot({ after: raw === null ? null : Number(raw) });
+      if (!out || out.ok === false) return refused(out || { code: 'error' });
+      return this._json(res, 200, { ok: true, ...out });
+    }
+    if (req.method === 'POST' && p === '/api/assistant/message') {
+      if (!this._jsonBody(req, res)) return;
+      return this._readBody(req, res, (body) => {
+        const msg = parseJsonObject(body);
+        if (!msg) return this._json(res, 400, { ok: false, error: 'bad JSON' });
+        let out;
+        try { out = svc.submit({ requestId: msg.id, text: msg.text, seenRev: msg.seenRev, surface: 'web' }); } catch { out = null; }
+        if (!out || out.ok !== true) return refused(out || { code: 'error' });
+        return this._json(res, 200, { ok: true, requestId: out.requestId, status: out.status });
+      }, ASSISTANT_MAX_BODY);
+    }
+    return this._json(res, 404, { ok: false, error: 'not found' });
   }
 
   pushOutput(name, chunk) {
@@ -1297,6 +1338,7 @@ class RemoteServer {
       }));
       return this._json(res, 200, { ok: true, workspaces });
     }
+    if (p.startsWith('/api/assistant/')) return this._handleAssistant(req, res, p, url);
     if (req.method === 'GET' && p === '/api/events') {
       return this._sse(req, res);
     }

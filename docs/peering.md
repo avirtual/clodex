@@ -176,6 +176,14 @@ OTHER relay-enabled peers; see messaging.md §4a) and the operator inbox —
 (idempotent, 404 unknown), `POST /api/inbox/read-all` (`marked`),
 `POST /api/inbox/remove/:id` (404 unknown) — all five under the `inbox` cap,
 which is present only when the notifications store is injected.
+The desktop Assistant, for the phone page: `GET /api/assistant/snapshot?after=<rev>`
+(`{ok, available, readOnly, acting, rev, busy, entries}`) and `POST /api/assistant/message`
+body `{id, text, seenRev}` (`{ok, requestId, status: 'accepted'|'known'}`; 400 bad id,
+413 text over 65536 characters or body over 256 KiB). Both answer 404 unless the
+Assistant's "Reachable from the phone" setting is on; no hello cap. Any holder of
+the remote token reaches them, a peer included; a suite-scoped token gets 403.
+The SSE stream then carries `assistant` with `{rev}` only. See
+[operator-assistant.md](operator-assistant.md).
 Under the `requests` cap (present only when the store, `openRequests` and
 `replyNote` are all wired) the inbox gains three additive pieces: `GET
 /api/inbox` adds `requests` (open permission dialogs `{name, workspaceId, ts,

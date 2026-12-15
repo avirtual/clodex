@@ -68,6 +68,9 @@
   .msg.assistant.interim {
     background: none; border-style: dashed; color: var(--dim); font-size: 12px;
   }
+  .msg.pending { opacity: 0.6; }
+  .msg-who { font-size: 11px; color: var(--dim); margin-bottom: 2px; }
+  .assistant-note { color: var(--dim); font-size: 12px; text-align: center; padding: 6px 12px; }
   #thinking { display: none; color: var(--dim); font-size: 13px; padding: 2px 12px 10px; }
   #thinking.on { display: block; }
 
@@ -133,6 +136,13 @@
   let pending = [];          // sent texts not yet visible in the transcript
   let burstTimers = [];
   let lastProgressBurst = 0;   // coalescing clock for the progress SSE nudge
+  const A_PENDING = 'clodex.assistant.pending';
+  let assistantOn = false;
+  let assistantOpen = false;
+  let aSnap = null;
+  let aFetching = false, aAgain = false, aFetchSeq = 0;
+  let aRetryTimer = null, aRetryMs = 2000;
+  let aPending = loadPending();
 
   // --- data ---
 
@@ -204,7 +214,161 @@
     loadTranscript();
   }
 
+  function loadPending() {
+    try {
+      const v = JSON.parse(localStorage.getItem(A_PENDING) || '[]');
+      return Array.isArray(v)
+        ? v.filter(p => p && typeof p.id === 'string' && typeof p.text === 'string').map(p => ({ id: p.id, text: p.text, state: 'retry' }))
+        : [];
+    } catch { return []; }
+  }
+
+  function savePending() {
+    try { localStorage.setItem(A_PENDING, JSON.stringify(aPending.map(p => ({ id: p.id, text: p.text })))); } catch {}
+  }
+
+  function newRequestId() {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    return 'p' + Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function loadAssistant() {
+    if (aFetching) { aAgain = true; return; }
+    aFetching = true;
+    const seq = ++aFetchSeq;
+    try {
+      const r = await fetch('api/assistant/snapshot', { cache: 'no-store' });
+      if (r.status === 404) setAssistantOn(false);
+      else {
+        const j = await r.json();
+        if (j.ok) {
+          aSnap = j;
+          settlePending(seq);
+          setAssistantOn(true);
+          renderAssistant();
+        }
+      }
+    } catch {}
+    aFetching = false;
+    if (aAgain) { aAgain = false; loadAssistant(); }
+  }
+
+  function setAssistantOn(on) {
+    const was = assistantOn;
+    assistantOn = on;
+    if (!on && assistantOpen) closeSession();
+    else if (was !== on && !open) renderList();
+    if (on && !was) retryPending();
+  }
+
+  function settlePending(seq) {
+    const shown = new Set(aSnap.entries.filter(e => e.role === 'operator' && e.requestId).map(e => e.requestId));
+    const busy = new Set(aSnap.busy);
+    aPending = aPending.filter(p => !shown.has(p.id) && !(p.state === 'sent' && p.sentSeq < seq && !busy.has(p.id)));
+    savePending();
+  }
+
+  function sendAssistant() {
+    const text = input.value.trim();
+    if (!text) return;
+    const p = { id: newRequestId(), text, state: 'sending' };
+    aPending.push(p);
+    savePending();
+    input.value = '';
+    input.style.height = 'auto';
+    renderAssistant();
+    scrollDown();
+    postPending(p);
+  }
+
+  async function postPending(p) {
+    p.state = 'sending';
+    let r = null, j = null;
+    try {
+      r = await fetch('api/assistant/message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: p.id, text: p.text, seenRev: aSnap ? aSnap.rev : null }),
+      });
+      try { j = await r.json(); } catch { j = null; }
+    } catch { r = null; }
+    if (!aPending.includes(p)) return;
+    if (r && j && j.ok) {
+      p.state = 'sent';
+      p.sentSeq = aFetchSeq;
+      aRetryMs = 2000;
+    } else if (r && (r.status === 400 || r.status === 413 || r.status === 415)) {
+      aPending = aPending.filter(x => x !== p);
+      if (!input.value.trim()) input.value = p.text;
+      alert((j && j.error) || 'send refused');
+    } else {
+      p.state = 'retry';
+      scheduleRetry();
+    }
+    savePending();
+    renderAssistant();
+    loadAssistant();
+  }
+
+  function scheduleRetry() {
+    if (aRetryTimer) return;
+    aRetryTimer = setTimeout(() => { aRetryTimer = null; retryPending(); }, aRetryMs);
+    aRetryMs = Math.min(aRetryMs * 2, 30000);
+  }
+
+  function retryPending() {
+    if (!assistantOn) return;
+    for (const p of aPending) if (p.state === 'retry') postPending(p);
+  }
+
+  function renderAssistant() {
+    if (!assistantOpen) return;
+    const atBottom = mainEl.scrollHeight - mainEl.scrollTop - mainEl.clientHeight < 60;
+    chatEl.replaceChildren();
+    if (aSnap && !aSnap.available) {
+      const n = document.createElement('div');
+      n.className = 'assistant-note';
+      n.textContent = aSnap.readOnly ? 'The Assistant is read-only on the desktop.' : 'The Assistant is not running on the desktop.';
+      chatEl.appendChild(n);
+    }
+    for (const e of (aSnap ? aSnap.entries : [])) {
+      const d = document.createElement('div');
+      d.className = 'msg ' + (e.role === 'operator' ? 'user' : 'assistant') + (e.automation ? ' interim' : '');
+      if (e.role !== 'operator' && e.member) {
+        const who = document.createElement('div');
+        who.className = 'msg-who';
+        who.textContent = e.member;
+        d.appendChild(who);
+      }
+      d.appendChild(document.createTextNode(e.text));
+      chatEl.appendChild(d);
+    }
+    for (const p of aPending) {
+      const d = document.createElement('div');
+      d.className = 'msg user pending';
+      d.textContent = p.text;
+      chatEl.appendChild(d);
+    }
+    thinkingEl.className = aSnap && aSnap.busy.length ? 'on' : '';
+    if (atBottom) scrollDown();
+  }
+
+  function openAssistant() {
+    open = null;
+    assistantOpen = true;
+    titleEl.textContent = 'Assistant';
+    listEl.style.display = 'none';
+    chatEl.style.display = 'block';
+    composer.style.display = 'flex';
+    backBtn.style.display = 'block';
+    hdrStats.textContent = '';
+    renderAssistant();
+    loadAssistant().then(scrollDown);
+  }
+
   async function send() {
+    if (assistantOpen) return sendAssistant();
     const text = input.value.trim();
     if (!text || !open) return;
     sendBtn.disabled = true;
@@ -233,6 +397,22 @@
 
   function renderList() {
     listEl.innerHTML = '';
+    if (assistantOn) {
+      const row = document.createElement('div');
+      row.className = 'session-row';
+      const info = document.createElement('div');
+      info.className = 'session-info';
+      const nm = document.createElement('div');
+      nm.className = 'session-name';
+      nm.textContent = 'Assistant';
+      const meta = document.createElement('div');
+      meta.className = 'session-meta';
+      meta.textContent = 'the Assistant on the desktop';
+      info.appendChild(nm); info.appendChild(meta);
+      row.appendChild(info);
+      row.addEventListener('click', openAssistant);
+      listEl.appendChild(row);
+    }
     if (!sessions.length) {
       const d = document.createElement('div');
       d.className = 'empty';
@@ -308,6 +488,7 @@
 
   function closeSession() {
     open = null;
+    assistantOpen = false;
     chat = [];
     cursor = null;
     titleEl.textContent = 'Clodex';
@@ -403,11 +584,13 @@
       burstFetch();
     });
     es.addEventListener('sessions', () => loadSessions());
+    es.addEventListener('assistant', () => loadAssistant());
   }
 
   function refresh() {
     loadSessions();
     if (open) loadTranscript();
+    loadAssistant();
   }
 
   document.addEventListener('visibilitychange', () => {

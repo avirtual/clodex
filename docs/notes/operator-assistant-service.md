@@ -37,3 +37,11 @@ engine.js passes the birth time of the team's folder, not of `team.json`: every 
 ## trackMemberChannel
 
 A member's socket is closed on `exit` or `idle-stop` only when the event's pid is the one recorded at that channel's `spawn`: an old process's exit can land after the next spawn has opened a fresh channel.
+
+## phoneSnapshot
+
+`rev` is conversation rows × 1000 plus a counter of state changes (available, read-only, acting, busy) since the last row, capped at 999. A row's revision is its 1-based position among the conversation rows × 1000, so `after` stays valid across a restart; the counter is in memory, so `rev` can drop after a restart while no row was added. An `after` above the current `rev` is read as absent.
+
+## submit
+
+The request id is written to `PHONE_FILE` before the turn starts, so an id is never run twice even after a crash mid-turn. The desktop `send` has no text cap; `SUBMIT_MAX` is the remote server's `MAX_BODY` in characters.

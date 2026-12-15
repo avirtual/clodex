@@ -14,6 +14,8 @@ const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = r
 const EXIT_WAIT_MS = 10000;
 const TICKET_POLL_MS = 30 * 1000;
 const NO_ROUTER = '--no-router';
+const SUBMIT_RE = /^\/submit\s+(\S+)\s+([\s\S]+)$/;
+const SUBMIT_POLL_MS = 500;
 
 function splitTools(argv) {
   const i = argv.indexOf('--tools');
@@ -73,7 +75,7 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
     listTeams: () => [team],
     onTicketEvent: (fn) => ticketEvents.on(fn),
     broadcast: (e) => { for (const l of [...renderEntry(e), ...toolLines(e)]) print(l.text, l); },
-    force: { enabled: true, acting: 'dry' },
+    force: { enabled: true, acting: 'dry', phone: true },
     routerOptions: noRouter ? { ask: null } : {},
     surface: 'terminal',
     supervisorOptions: {
@@ -98,7 +100,11 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
   try {
     for await (const line of rl) {
       if (line.trim() === '/quit') break;
-      if (line.trim() === '/review') {
+      const submitted = SUBMIT_RE.exec(line.trim());
+      if (submitted) {
+        const r = service.submit({ requestId: submitted[1], text: submitted[2], surface: 'web' });
+        print(r.ok ? `submit ${r.requestId}: ${r.status}` : `refused: ${r.code}${r.detail ? ` (${r.detail})` : ''}`, { dim: true });
+      } else if (line.trim() === '/review') {
         sent.push(service.review().then((r) => {
           if (!r.ok) print(`refused: ${r.code}${r.detail ? ` (${r.detail})` : ''}`);
           else if (!r.reviewed.length) print('review: no member has queued events', { dim: true });
@@ -110,6 +116,7 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
       if (tty) rl.prompt();
     }
     await Promise.all(sent);
+    while ((service.phoneSnapshot().busy || []).length) await new Promise((r) => setTimeout(r, SUBMIT_POLL_MS));
   } finally {
     rl.close();
     pollTimers.clearInterval(poller);
