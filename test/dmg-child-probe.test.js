@@ -99,6 +99,13 @@ for (const [rc, out, cls] of [[0, 'nothing', 'no CXB-OK line'], [0, 'CXB-OK unde
   });
 }
 
+test('dmg child probe: the watchdog is forked with no EXIT trap to inherit', () => {
+  const src = fs.readFileSync(PROBE, 'utf-8');
+  assert.match(src, /^trap - EXIT\n\( trap 'kill "\$s"[^\n]*&\nwatchdog=\$!\ntrap cleanup EXIT$/m,
+    'the trap reset is not redundant beside the cleanup guard: a watchdog TERMed before it resets its own traps '
+    + 'runs the inherited cleanup, and on bash 5.3 the guard\'s || branch is skipped there, removing the capture');
+});
+
 test('dmg child probe: a DMG with no .app fails and still detaches', () => {
   const r = runProbe(0, 'CXB-OK function', { noApp: true });
   assert.strictEqual(r.status, 1, r.stdout);
