@@ -557,7 +557,7 @@ test('a send that throws turns the pending row into an error row and puts the te
 
 test('Stop asks to stop the member the operator is looking at, and only that one', async () => {
   const h = held({
-    opAssistantState: () => ({ enabled: true, acting: 'dry', proc: 'busy', current: 'loose', scopes: [{ scope: 'clodex', count: 1 }, { scope: 'loose', count: 1 }] }),
+    opAssistantState: () => ({ enabled: true, acting: 'dry', proc: 'busy', current: 'loose', scopes: [{ scope: 'clodex', count: 1 }, { scope: 'loose', count: 1 }], pool: [{ member: 'loose', state: 'working' }] }),
     opAssistantAbort: () => ({ ok: true, member: 'loose' }),
   });
   h.c.show();
@@ -566,6 +566,18 @@ test('Stop asks to stop the member the operator is looking at, and only that one
   await flush();
   const { calls } = h;
   assert.deepStrictEqual(calls.filter((c) => c[0] === 'opAssistantAbort'), [['opAssistantAbort', { member: 'loose' }]]);
+});
+
+test('Stop while busy with no member working, as while the router places a message or a challenge runs, names no member', async () => {
+  const h = held({
+    opAssistantState: () => ({ enabled: true, acting: 'on', proc: 'busy', current: 'clodex', scopes: [{ scope: 'clodex', count: 1 }], pool: [{ member: 'clodex', state: 'warm' }] }),
+    opAssistantAbort: () => ({ ok: true, member: null }),
+  });
+  h.c.show();
+  await flush();
+  findAll(h.root, (n) => n.className === 'assistant-stop')[0].fire('click');
+  await flush();
+  assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'opAssistantAbort'), [['opAssistantAbort', { member: null }]]);
 });
 
 test('each working mark stops its own member, and Stop with an idle current topic names none', async () => {

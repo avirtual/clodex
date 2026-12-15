@@ -47202,7 +47202,7 @@ void main() {
         function stopShown() {
           const shown = threadSel.value || st && st.current || null;
           const working = workingMembers(st);
-          return stopMember(!working.length || working.includes(shown) ? shown : null);
+          return stopMember(working.includes(shown) ? shown : null);
         }
         function stopMember(member) {
           return call("opAssistantAbort", { member }).then(refreshState);

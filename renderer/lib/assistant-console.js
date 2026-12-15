@@ -543,7 +543,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   function stopShown() {
     const shown = threadSel.value || (st && st.current) || null;
     const working = workingMembers(st);
-    return stopMember(!working.length || working.includes(shown) ? shown : null);
+    return stopMember(working.includes(shown) ? shown : null);
   }
 
   function stopMember(member) {

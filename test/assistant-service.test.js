@@ -808,6 +808,28 @@ test('Stop for clodex while the router is placing a message that lands on loose 
   }
 });
 
+test('Stop with no member named, while the current topic clodex is idle and the router places a message on loose, ends it: no turn, no act', async () => {
+  const send = { tool: 'message_lead', args: { team: 'loose', text: 'stop' } };
+  const w = world({ acting: 'on', memberCalls: [[], [send]] });
+  const r = heldRouter();
+  const svc = createService(w.deps({ routerOptions: { ask: r.ask, timeoutMs: 60000 } }));
+  try {
+    const first = svc.send({ text: '@clodex hi' });
+    assert.strictEqual((await first).ok, true);
+    assert.strictEqual(svc.state().current, 'clodex');
+    const sent = svc.send({ text: 'tell the lead to stop' });
+    await r.asked(1);
+    assert.deepStrictEqual(await svc.abort(), { ok: true, member: null });
+    r.place(0, 'loose');
+    assert.strictEqual((await sent).ok, true);
+    assert.deepStrictEqual(turnsOf(w), [['operator', null], ['answer', 'clodex'], ['operator', null], ['aborted', 'loose']]);
+    assert.deepStrictEqual(w.fakeLog().filter((l) => l.call), []);
+    assert.deepStrictEqual(w.delivered, []);
+  } finally {
+    svc.dispose();
+  }
+});
+
 test('Stop for all while two messages are with the router ends both: neither runs a turn', async () => {
   const send = { tool: 'message_lead', args: { team: 'clodex', text: 'stop' } };
   const w = world({ acting: 'on', memberCalls: [[send], [send]] });
