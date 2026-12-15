@@ -31,3 +31,7 @@ Sync and never awaited: `rank` reads it on the Enter path, so a lookup that wait
 ## disarm
 
 A Ctrl-C that interrupts a `turn_end` turn sends no DELETE. The proxy has already latched the hint on the turn's first request, and wirescope's `_turn_verdict` drops a latched hint as `turn_changed` on the first request that carries a newer user message. So the arm never reaches the next message.
+
+## NEXT_HINT_ID
+
+On a `turn_end` proxy, a draft arms under the id that the last submitted turn's arm (`turnId`) did not use. wirescope v0.6.88 `set_hints` unlatches only the ids it is given, and `clear_hints` with an id drops only that id. Its `effective` keeps a `turn_start_only` hint that has not latched out of every request after the turn start, so the draft's hint neither replaces the running turn's latched hint nor rides that turn's tool loop. Posting both arms under one id made the draft's POST drop the running turn's latch, which stripped the attachment from the rest of that turn.
