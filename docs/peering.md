@@ -1256,6 +1256,8 @@ answer 501.
 - SSE `suite-mail` `{origin}` on `/api/events` (`notifySuiteMail`) rings when a
   call is queued. It is a doorbell only, separate from `dm-mail`.
 
+**Reads for the Assistant.** `PeerConnection.teams(cb)`, `tickets({team, state}, cb)`, `ticket({team, id}, cb)`, `teamGet(name, cb)` and `transcript(name, {limit}, cb)` wrap `GET /api/teams`, `/api/tickets?team=&state=`, `/api/tickets/:id?team=`, `/api/teams/:name` and `/api/sessions/:name/transcript` through `readJson`, which answers `{ok: true, value}` or `{ok: false, code, error}` with `code` one of `offline` (not connected; no request is made), `timeout`, `unreachable`, `malformed` (a body that is not JSON, not `ok`, or lacks the field), `refused` (401/403), `not found` (404) or `http` (any other non-2xx). A failure is never an empty list. `PeerManager.get(id)` is the lookup by peer row id.
+
 ## 4. Settings reconciliation (peer-wiring.js)
 
 `syncPeerManager` lazily constructs both managers, then reconciles from

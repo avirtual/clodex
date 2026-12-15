@@ -240,6 +240,8 @@ test('the service reads today\'s default: each records scope with its same-named
         { id: 'loose', label: 'loose', scope: 'loose', stored: true, state: 'cold', sources: [] },
       ],
       unassigned: [{ team: 'other', key: key('other@7') }],
+      peers: [],
+      peerUnassigned: [],
       proposals: [],
     });
   } finally {

@@ -2908,8 +2908,8 @@ function registerIpcHandlers(deps) {
     handle('opAssistant:resolveHeld', viaAssistant((s, id, q) => s.resolveHeld(id, obj(q))));
     handle('opAssistant:setAway', viaAssistant((s, v) => s.setAway(v)));
     handle('opAssistant:setCurrent', viaAssistant((s, thread) => s.setCurrent(thread)));
-    handle('opAssistant:members', viaAssistant((s) => s.members()));
-    handle('opAssistant:membersApply', viaAssistant((s, q) => s.membersApply(obj(q))));
+    handle('opAssistant:members', viaAssistant((s) => (typeof s.membersRefresh === 'function' ? s.membersRefresh() : s.members())));
+    handle('opAssistant:membersApply', (e, q) => viaAssistant((s) => s.membersApply(obj(q), { desktop: (typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) === 'desktop' }))(e));
     handle('opAssistant:membersDismiss', viaAssistant((s, id) => s.membersDismiss(id)));
   }
 

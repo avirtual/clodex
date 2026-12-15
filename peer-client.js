@@ -628,6 +628,47 @@ class PeerConnection {
     }, QUERY_TIMEOUT_MS, kind === 'filePeek' ? FILE_PEEK_REPLY_MAX_BYTES : REPLY_MAX_BYTES);
   }
 
+  readJson(path, field, cb) {
+    if (!this.online) return cb({ ok: false, code: 'offline', error: `${this.label} is not connected` });
+    this._request('GET', path, null, (err, body, status) => {
+      if (Number.isInteger(status) && (status < 200 || status >= 300)) {
+        const code = status === 401 || status === 403 ? 'refused' : status === 404 ? 'not found' : 'http';
+        return cb({ ok: false, code, status, error: `${this.label} answered ${status}` });
+      }
+      if (err) {
+        const msg = String((err && err.message) || err);
+        const code = msg === 'timeout' ? 'timeout' : msg === 'bad response' ? 'malformed' : 'unreachable';
+        return cb({ ok: false, code, error: `${this.label}: ${msg}` });
+      }
+      if (!Number.isInteger(status)) return cb({ ok: false, code: 'malformed', error: `${this.label} sent no status` });
+      if (!body || typeof body !== 'object' || body.ok !== true || body[field] === undefined || body[field] === null) {
+        return cb({ ok: false, code: 'malformed', error: `${this.label} sent a body without ${field}` });
+      }
+      cb({ ok: true, value: body[field] });
+    });
+  }
+
+  teams(cb) {
+    this.readJson('/api/teams', 'teams', (r) => cb(r.ok && !Array.isArray(r.value) ? { ok: false, code: 'malformed', error: `${this.label} sent teams that are not a list` } : r));
+  }
+
+  tickets({ team, state = 'all' } = {}, cb) {
+    const q = new URLSearchParams({ team: String(team), state: String(state) });
+    this.readJson(`/api/tickets?${q}`, 'tickets', (r) => cb(r.ok && !Array.isArray(r.value) ? { ok: false, code: 'malformed', error: `${this.label} sent tickets that are not a list` } : r));
+  }
+
+  ticket({ team, id } = {}, cb) {
+    this.readJson(`/api/tickets/${encodeURIComponent(String(id))}?${new URLSearchParams({ team: String(team) })}`, 'ticket', cb);
+  }
+
+  teamGet(name, cb) {
+    this.readJson(`/api/teams/${encodeURIComponent(String(name))}`, 'team', cb);
+  }
+
+  transcript(name, { limit = 100 } = {}, cb) {
+    this.readJson(`/api/sessions/${encodeURIComponent(String(name))}/transcript?${new URLSearchParams({ limit: String(limit) })}`, 'messages', (r) => cb(r.ok && !Array.isArray(r.value) ? { ok: false, code: 'malformed', error: `${this.label} sent messages that are not a list` } : r));
+  }
+
   resize(name, cols, rows, cb) {
     const att = this._attachments.get(name);
     if (!att || !att.token) return cb({ ok: false, error: 'not in control' });

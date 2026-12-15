@@ -10,6 +10,12 @@ const MODES = Object.freeze(['on', 'dry', 'off']);
 const ALL_TEAMS = '*';
 const OFF_REASON = 'acting is off';
 const WHICH_TEAM = 'which team';
+const READ_ONLY = 'read only';
+const peerTarget = (job, args) => {
+  const m = job && job.mandate;
+  if (args && args.peer !== undefined) return true;
+  return !!m && !m.team && !(Array.isArray(m.teams) && m.teams.length) && Array.isArray(m.peers) && m.peers.length > 0;
+};
 const SECRET_REASON = 'the message contains a credential; not sent';
 const OFF_WORDING = 'Prevents new Assistant actions and stops every running answer.';
 const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused', 'abandoned']);
@@ -156,6 +162,7 @@ function createActs({
   async function run({ job, generation, incarnation, verb, args = {} }) {
     const first = precheck(job, generation, verb, incarnation);
     if (first.refusal) return gateRefusal(job, verb, first.refusal);
+    if (peerTarget(job, args)) return gateRefusal(job, verb, refuse(READ_ONLY, 'teams on another Clodex are read only; nothing was sent'));
     let r;
     try {
       r = await resolve(job, first.mandate, verb, args);
@@ -289,4 +296,4 @@ function createActs({
   return { run, setMode, clearUnknown, dropSource, claims: listClaims, mode: () => mode() };
 }
 
-module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM };
+module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY };

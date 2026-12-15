@@ -23,6 +23,7 @@ const GENERALIST = 'front';
 const HOW = Object.freeze(['address', 'router', 'check', 'recency', 'fallback']);
 const CONFIDENCE = Object.freeze(['high', 'low']);
 const LABEL_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
+const PEER_TEAM_RE = /^(?!\.+ )[a-zA-Z0-9._-]{1,64} on (?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const MEMBER_RE = /^(?!\.+(?:\/|$))[a-zA-Z0-9._-]{1,64}(?:\/[a-z0-9][a-z0-9-]{0,63})?$/;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const STAMP_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z)?$/;
@@ -57,7 +58,7 @@ function directory(rows) {
     const row = { id, kind: id === GENERALIST ? 'generalist' : 'project' };
     const project = safe(LABEL_RE, r.project);
     if (project && row.kind === 'project') row.project = project;
-    const team = (Array.isArray(r.team) ? r.team : [r.team]).filter((t) => safe(LABEL_RE, t));
+    const team = (Array.isArray(r.team) ? r.team : [r.team]).filter((t) => safe(LABEL_RE, t) || safe(PEER_TEAM_RE, t));
     if (team.length && row.kind === 'project') row.team = [...new Set(team)];
     const topics = (Array.isArray(r.topics) ? r.topics : []).filter((t) => safe(SLUG_RE, t)).slice(0, TOPICS_MAX);
     if (topics.length) row.topics = topics;
