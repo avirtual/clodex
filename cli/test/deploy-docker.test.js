@@ -258,7 +258,7 @@ test('deploy docker --dry-run: composes but spawns nothing, saves nothing', asyn
   assert.strictEqual(spawned, false);
   assert.match(stdout, /dry-run — would run docker to birth "n"/);
   assert.match(stdout, /DOCKER_HOST=ssh:\/\/user@box/);
-  assert.match(stdout, /docker run -d --name clodexctl-n/);
+  assert.match(stdout, /docker run -d --init --name clodexctl-n/);
   assert.strictEqual(fs.existsSync(contextsFile), false);
 });
 
