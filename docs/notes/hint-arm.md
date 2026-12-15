@@ -2,7 +2,7 @@
 
 ## rank
 
-Each await in `rank` is followed by a generation check (`stale`), because `onDraft`, `disarm` and `forget` bump the key's generation while a rank is parked on `semantic.rank` or the `setImmediate` yield. Dropping a post-await check lets a discarded draft arm its hint, a forgotten seat re-create its `armed`/`offered` state, or an older draft that finishes last overwrite the newer hint on the fixed `HINT_ID`.
+Each await in `rank` is followed by a generation check (`stale`), because `onDraft`, `disarm` and `forget` bump the key's generation while a rank is parked on `semantic.rank` or the `setImmediate` yield. Dropping a post-await check lets a discarded draft arm its hint, a forgotten seat re-create its `armed`/`offered` state, or an older draft that finishes last overwrite the newer hint on the same id.
 
 ## fire
 
@@ -14,7 +14,7 @@ Does not bump the generation: `_armSubmit` in session-manager.js calls the final
 
 ## lastIds
 
-Holds only a draft's own arm. On a `pop_at: "turn_end"` proxy the Enter pass leaves it null, because that pass settles after `onSubmit` and the next draft's `clearArmed`/`disarm` would DELETE a hint the proxy is still riding for the turn. On the first-pop shape the Enter pass still sets it: the hint has popped on request 1, so the next draft's DELETE finds nothing unless it beats that request.
+Holds only a draft's own arm. On a `pop_at: "turn_end"` proxy the Enter pass leaves it null, because that pass settles after `onSubmit` and the next draft's `clearArmed`/`disarm` would DELETE a hint the proxy is still riding for the turn. On the first-pop shape the Enter pass still sets it: the hint has popped on request 1, so the next draft's DELETE finds nothing unless it beats that request. When the Enter pass replaces the draft's own pre-arm (`replaces`), it posts under that pre-arm's id. `onSubmit` has already recorded that id as `turnId`, so flipping to the other id would leave the superseded pre-arm riding the turn alongside the Enter arm.
 
 ## lapse
 
