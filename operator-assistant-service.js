@@ -27,11 +27,16 @@ const STOP_FILE = 'stop';
 const TOOL_PREFIX = 'mcp__clodex__';
 const LOG_MAX = 200;
 const ALL_TEAMS = '*';
-const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled', 'route']);
+const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled', 'route', 'review']);
 const CONFIG_KEYS = Object.freeze(['enabled', 'acting']);
 const NOT_BUILT = Object.freeze({ ok: false, code: 'not-built' });
 const REPLY_ROWS = 100;
 const PROPOSALS_MAX = 20;
+const REVIEW_EVERY_MIN = 30;
+const REVIEW_EVERY_MAX = 24 * 60;
+const REBUILD_AT_HOUR = 4;
+const INBOX_EVERY_MS = 60 * 60 * 1000;
+const INBOX_CHARS = 200;
 const PEER_POLL_MS = 5 * 60 * 1000;
 const SNAPSHOT_FILE = 'peer-snapshots.json';
 const PEER_KIND = Object.freeze({ open: 'add', done: 'done', cancelled: 'cancel' });
@@ -44,7 +49,7 @@ function createService({
   createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey, makeTools = createTools,
   catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null,
   seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null, routerOptions = {},
-  listTeams = null, teamStamp = () => null, leadOf = null, peerRows = null, peerConnection = null, peerTimers = { setInterval, clearInterval },
+  listTeams = null, teamStamp = () => null, leadOf = null, notify = null, timers = { setTimeout, clearTimeout }, peerRows = null, peerConnection = null, peerTimers = { setInterval, clearInterval },
 }) {
   const p = paths(home);
   const configFile = path.join(home, CONFIG_FILE);
@@ -77,6 +82,12 @@ function createService({
   const anchors = new Map();
   const proposals = [];
   let proposalSeq = 0;
+  const reviews = new Map();
+  const inboxAt = new Map();
+  let reviewing = null;
+  let reviewTimer = null;
+  let rebuildTimer = null;
+  let rebuiltDay = null;
   const members = createMembers({
     home, fs, path, crypto, log,
     scopes: () => scopeNames(),
@@ -240,6 +251,135 @@ function createService({
       peerTimer = peerTimers.setInterval(() => { pollPeers().catch((e) => { if (log) log.warn('assistant-service', `peer poll failed: ${(e && e.message) || e}`); }); }, ms);
       if (peerTimer && typeof peerTimer.unref === 'function') peerTimer.unref();
     }
+    scheduleReview();
+    scheduleRebuild();
+  }
+
+  function setting(v, fallback, max) {
+    return Number.isInteger(v) && v >= 0 && v <= max ? v : fallback;
+  }
+
+  function later(fn, ms) {
+    const h = timers.setTimeout(fn, ms);
+    if (h && typeof h.unref === 'function') h.unref();
+    return h;
+  }
+
+  function unschedule() {
+    if (reviewTimer !== null) timers.clearTimeout(reviewTimer);
+    if (rebuildTimer !== null) timers.clearTimeout(rebuildTimer);
+    reviewTimer = null;
+    rebuildTimer = null;
+  }
+
+  function scheduleReview() {
+    const every = setting(config.reviewEveryMin, REVIEW_EVERY_MIN, REVIEW_EVERY_MAX);
+    if (!every || !locked || disposed || reviewTimer !== null) return;
+    reviewTimer = later(() => {
+      reviewTimer = null;
+      return reviewTick().then(scheduleReview, scheduleReview);
+    }, every * 60 * 1000);
+  }
+
+  function scheduleRebuild() {
+    if (!locked || disposed) return;
+    const at = now();
+    const next = new Date(at.getTime());
+    next.setHours(setting(config.rebuildAtHour, REBUILD_AT_HOUR, 23), 0, 0, 0);
+    if (next.getTime() <= at.getTime()) next.setDate(next.getDate() + 1);
+    rebuildTimer = later(() => {
+      rebuildTimer = null;
+      nightly();
+      scheduleRebuild();
+    }, next.getTime() - at.getTime());
+  }
+
+  function nightly() {
+    const day = localDay(now());
+    if (!pool || rebuiltDay === day) return false;
+    rebuiltDay = day;
+    pool.markRebuild(now().getTime());
+    return true;
+  }
+
+  function reviewable() {
+    return !disposed && locked && !!config.enabled && !!eventsQueue;
+  }
+
+  function reviewTick() {
+    if (!reviewing) reviewing = runReviews().finally(() => { reviewing = null; });
+    return reviewing;
+  }
+
+  async function runReviews() {
+    const out = [];
+    if (!reviewable()) return out;
+    const due = Object.entries(eventsQueue.counts()).filter(([, c]) => c.undelivered > 0).map(([m]) => m);
+    for (const member of due) {
+      if (!reviewable()) break;
+      let b;
+      try { b = await build(); } catch (e) {
+        if (log) log.warn('assistant-service', `review not started: ${(e && e.message) || e}`);
+        break;
+      }
+      if (b.conv.busy(member)) continue;
+      const outcome = await reviewOne(b, member);
+      if (outcome) out.push({ member, outcome });
+    }
+    return out;
+  }
+
+  async function reviewOne(b, member) {
+    turns += 1;
+    let r = null;
+    let why = '';
+    try {
+      r = await b.conv.review({ thread: member });
+    } catch (e) {
+      why = String((e && e.message) || e);
+      if (log) log.warn('assistant-service', `review of ${member} failed: ${why}`);
+    } finally {
+      turns -= 1;
+    }
+    if (r && r.outcome === 'idle') return null;
+    const outcome = r && (r.outcome === 'nothing' || r.outcome === 'posted') ? r.outcome : 'failed';
+    if (!r || !r.id) {
+      noteReview(member, 'failed');
+      noted({ kind: 'review', thread: member, job: 'review', outcome: 'failed', text: why }, now());
+    }
+    if (outcome === 'posted') raiseInbox(member, r.text);
+    return outcome;
+  }
+
+  function noteReview(member, outcome) {
+    reviews.set(member, { at: now().toISOString(), outcome });
+  }
+
+  function onReviewEntry(e) {
+    if (!e || e.job !== 'review' || typeof e.thread !== 'string') return;
+    if (e.kind === 'answer') noteReview(e.thread, 'posted');
+    else if (e.kind === 'review') noteReview(e.thread, e.outcome === 'nothing' ? 'nothing' : 'failed');
+  }
+
+  function raiseInbox(member, text) {
+    if (typeof notify !== 'function') return;
+    const at = now().getTime();
+    const last = inboxAt.get(member);
+    if (last !== undefined && at - last < INBOX_EVERY_MS) return;
+    inboxAt.set(member, at);
+    loadSecret();
+    const m = members.view().members[member.split('/')[0]];
+    const said = String(redact(String(text || ''))).slice(0, INBOX_CHARS);
+    const label = (m && m.label) || (member === FRONT ? 'General assistant' : member);
+    try { notify(redact({ from: `Assistant · ${label}`, body: said })); } catch (e) {
+      if (log) log.warn('assistant-service', `inbox entry not raised: ${(e && e.message) || e}`);
+    }
+  }
+
+  async function reviewNow() {
+    const g = guard({ write: true });
+    if (g) return g;
+    return { ok: true, reviewed: await reviewTick() };
   }
 
   function loadSecret() {
@@ -318,6 +458,7 @@ function createService({
     if (replies) { try { replies.dispose(); } catch { } }
     replies = null;
     followUps.length = 0;
+    unschedule();
     if (eventsQueue) { eventsQueue.dispose(); eventsQueue = null; }
     if (peerTimer) { try { peerTimers.clearInterval(peerTimer); } catch { } peerTimer = null; }
     if (supervisor) { try { supervisor.dispose(); } catch { } }
@@ -528,7 +669,7 @@ function createService({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface, routing,
           pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []),
           pool, tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).map((s) => `${s.name} on ${s.peerLabel}`)]; }, memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: eventsQueue,
-          onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; push(e); },
+          onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; onReviewEntry(e); push(e); },
         });
         try {
           for (const name of PROCS) {
@@ -610,6 +751,7 @@ function createService({
       pool: pool ? pool.rows() : [],
       watch: null, away: null, held: 0, queue: 0,
       events: eventsQueue ? eventsQueue.counts() : {},
+      reviews: Object.fromEntries([...reviews].map(([m, r]) => [m, { ...r }])),
     });
   }
 
@@ -854,7 +996,7 @@ function createService({
 
   return {
     state, log: logView, send, abort, setConfig, activity, compare, clearUnknown, enable, disable, dispose, seatActivity,
-    members: membersView, membersApply, membersDismiss, pollPeers,
+    members: membersView, membersApply, membersDismiss, review: reviewNow, pollPeers,
     membersRefresh: async () => { if (guard()) return membersView(); await refreshPeers(); dropStale(members.view()); return membersView(); },
     digest: () => NOT_BUILT, resolveHeld: () => NOT_BUILT, setAway: () => NOT_BUILT, setCurrent: () => NOT_BUILT,
   };

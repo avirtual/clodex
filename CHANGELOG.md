@@ -13,6 +13,7 @@ blocks a release.
 
 ## Unreleased
 
+- Assistant: every 30 minutes each sub-assistant looks at the ticket changes that queued up and writes to you only when something needs you, with a note in your Inbox. It cannot send anything on its own in that check.
 - Added: Assistant: a sub-assistant can cover a team on a peered Clodex. It reads that team's board, tickets and seats and notices ticket changes; it cannot send anything there.
 
 ## 5.246.0 — 2026-12-15

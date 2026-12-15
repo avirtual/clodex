@@ -110,6 +110,22 @@ An event counts as seen only when the answer that carried it completes; after a 
 
 Events that happen while the Assistant is off or the app is closed are not noted. Edits made through the tickets viewer plugin, and tickets copied in by the board migration, are not noted when they are written.
 
+## What it does while you are away
+
+Every 30 minutes, the app looks at each sub-assistant that has ticket events it has not seen yet. A sub-assistant with nothing queued is skipped and costs nothing. Each one with events gets one check, one at a time: it reads what it needs (a ticket, a board, a seat's output) and either says nothing or writes you a short note saying what needs you and why, with the ticket ids. The app decides when a check runs, not the model.
+
+- When nothing needs you, nothing is shown; the events count as seen, and the check is a dim line in **Activity**.
+- A note is posted in the conversation with the "automation" line, and the tickets it names count as raised with you. It also puts one entry in your Inbox, with the member's label and the start of the note; at most one Inbox entry per member per hour, the other notes still reach the conversation.
+- A check that fails or is stopped marks nothing as seen; the events come up again at the next check.
+- In a check the sub-assistant can only read: asking a lead, sending to a lead, proposing a change, consulting or handing over are all refused. It does not change the current topic or who answers your next message.
+- No check runs while the Assistant is disabled, or on a member that is answering you; that member waits for the next check. Acting **Off** does not stop the checks: they only read.
+
+Each night, at 4 in the morning local time, every member's prompt is marked to be rebuilt from its records when it next wakes; a member that is not running is not started for it. The rebuild is the same as any other: a record keeps the writer and `taken_by` it was written with.
+
+Two settings in `config.json`: `reviewEveryMin` (minutes between checks, default 30, at most 1440; `0` turns the checks off, a larger value uses 30) and `rebuildAtHour` (the local hour of the nightly rebuild, 0 to 23, default 4). They are read when the app starts.
+
+The Members tab shows the time and result of each member's last check (nothing for you, wrote to you, or failed); `state()` has them under `reviews`. Check turns are in the cost ledger with the marker `review` beside the member. `node scripts/assistant-chat.js --tools <team>` takes `/review` to run one check now.
+
 ## Seeing what it sends
 
 When the seat proxy is enabled (Preferences: `proxyEnabled`, `proxyUrl`) and answers its `/_identity` probe at the moment a process starts, each member and the worker send their model requests through it as the routes `assistant-<member>` (a topic as `assistant-clodex.assistant`) and `assistant-worker`, so they appear in wirescope like any session. The proxy's standard rewrites apply to them as to every seat (tool sorting, cache-marker placement); Clodex adds no strip level, auto-compact or hold, since they are not sessions. With the proxy off or not answering, the process starts direct, as before; a changed setting applies at the next process start. If the proxy goes away mid-turn, the process is stopped and the turn is retried once on a fresh start (which checks again), unless the turn already made a call other than a read, in which case it fails with an error. Each start, and each such restart, is a line in the **Activity** tab.
@@ -120,7 +136,7 @@ Under `~/.clodex/assistant/`:
 
 | Path | What it holds |
 |---|---|
-| `config.json` | `enabled`, `acting`, and an optional `clodent` path |
+| `config.json` | `enabled`, `acting`, an optional `clodent` path, and `reviewEveryMin` and `rebuildAtHour` |
 | `service.lock` | the one app that may send; a second Clodex on the same home reads the log but cannot send |
 | `log/` | the conversation and act log |
 | `cost/` | the cost ledger |
