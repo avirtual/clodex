@@ -15,6 +15,7 @@ blocks a release.
 
 - Changed: a node's startup diagnostics are written to stderr, not stdout.
 - Added: the Assistant now hears when the ticket loop gives up on a ticket for any reason, and when a seat is waiting on a permission answer, and tells you in its scheduled check.
+- Changed: in the Assistant's Members view, teams on another Clodex are in the same Add team list, marked read only.
 
 ## 5.247.1 — 2026-12-15
 
