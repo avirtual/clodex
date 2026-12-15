@@ -48,6 +48,7 @@ function world({ acting = 'on', home = null, deliver = null } = {}) {
   });
   w.deps = (over = {}) => ({
     home: h, accountDir, bin: '/nonexistent/clodent', recordsRoot, records,
+    routerOptions: { ask: null },
     now: () => new Date(w.clock.t),
     ports: {
       local: {

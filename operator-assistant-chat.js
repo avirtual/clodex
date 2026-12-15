@@ -582,7 +582,7 @@ function createConversation({
     let decision = null;
     if (!challenge && !router.addresses(words.trim()).tokens.length) {
       decision = await picker.submit(routingSnapshot(text));
-      r = { targets: [decision.member], signal: decision.how, candidate: decision.member };
+      r = { targets: [decision.member], signal: decision.how, candidate: decision.member === FRONT ? null : decision.member };
     }
     const op = emit({ kind: 'operator', surface, text, target: r.targets, signal: r.signal });
     if (!challenge) picker.record(op.id, decision || { how: 'address', member: r.candidate, members: r.targets.length ? r.targets : [r.candidate] });

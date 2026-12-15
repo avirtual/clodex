@@ -191,7 +191,7 @@ test('front consults on the worker through its own channel: the consult job cann
   try {
     assert.strictEqual((await svc.send({ text: 'what ships on friday?' })).ok, true);
     assert.strictEqual(svc.state().current, 'clodex');
-    await svc.send({ text: 'and after that?' });
+    await svc.send({ text: '@clodex and after that?' });
     const replies = w.fakeLog().filter((l) => l.call).map((l) => [l.call.tool, l.reply.ok, l.reply.status]);
     assert.deepStrictEqual(replies, [['consult', false, 'not in mandate'], ['consult', true, 'ok'], ['consult', false, 'not in mandate']]);
     const deskSeed = fs.readFileSync(path.join(w.home, 'members', 'front', 'system.md'), 'utf8');
