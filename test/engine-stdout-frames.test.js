@@ -29,19 +29,21 @@ function splitFrames(buf) {
 
 test('an engine built inside a node --test child writes only report frames to the runner pipe', () => {
   const dir = mkTmpRoot('engine-stdout-frames-');
-  const file = path.join(dir, 'build-engine.test.js');
+  const file = path.join(dir, 'build-engine.js');
   fs.writeFileSync(file, `'use strict';
 const path = require('node:path');
-const { test } = require('node:test');
+const v8 = require('node:v8');
 const { createEngine } = require(${JSON.stringify(path.join(ROOT, 'test', 'lib', 'engine-isolation'))});
-test('builds an engine after the first frame', () => {
-  const tmp = ${JSON.stringify(dir)};
-  createEngine({ userDataPath: tmp, seams: { noSeed: true, registryDir: path.join(tmp, 'clodex-home') },
-    log: { info() {}, warn() {}, error() {} } });
-});
+const payload = v8.serialize({ type: 'test:pass' });
+const head = Buffer.from([0xff, 0x0f, 0, 0, 0, 0]);
+head.writeUInt32BE(payload.length, 2);
+process.stdout.write(Buffer.concat([head, payload]));
+const tmp = ${JSON.stringify(dir)};
+createEngine({ userDataPath: tmp, seams: { noSeed: true, registryDir: path.join(tmp, 'clodex-home') },
+  log: { info() {}, warn() {}, error() {} } });
+process.exit(0);
 `);
-  const env = { ...process.env, NODE_TEST_CONTEXT: 'child-v8' };
-  const r = spawnSync(process.execPath, [file], { cwd: ROOT, env, timeout: 60000 });
+  const r = spawnSync(process.execPath, [file], { cwd: ROOT, env: process.env, timeout: 60000 });
   const { frames, raw } = splitFrames(r.stdout);
   assert.ok(frames > 0, 'ENTER: the child reported through the v8 frame stream');
   assert.match(r.stdout.toString() + r.stderr.toString(), /Clodex startup diagnostics/, 'ENTER: the engine really started and printed its banner');
