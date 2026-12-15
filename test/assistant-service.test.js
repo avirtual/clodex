@@ -887,14 +887,14 @@ test('stopRequest on one of two members running at once stops that turn only; th
     await svc.setConfig({ phone: true });
     assert.strictEqual(svc.submit({ requestId: 'stop-a-0001', text: '@clodex one' }).status, 'accepted');
     await g.reached(1);
-    assert.strictEqual(svc.submit({ requestId: 'stop-b-0001', text: '@loose two' }).status, 'accepted');
+    assert.strictEqual(svc.submit({ requestId: 'stop-b-0001', text: '@front two' }).status, 'accepted');
     await g.reached(2);
     assert.deepStrictEqual(await stopOf(svc, 'stop-a-0001'), { ok: true, requestId: 'stop-a-0001', status: 'stopped' });
     await pw.until(() => svc.phoneSnapshot().busy.join() === 'stop-b-0001');
     g.open(1);
     await pw.until(() => svc.phoneSnapshot().busy.length === 0);
     assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'aborted').map((e) => [e.thread, e.replyTo]), [['clodex', opOf(w, 'stop-a-0001').id]]);
-    assert.deepStrictEqual(w.answers().map((e) => [e.kind, e.thread, e.text, e.replyTo]), [['answer', 'loose', 'Full answer.', opOf(w, 'stop-b-0001').id]]);
+    assert.deepStrictEqual(w.answers().map((e) => [e.kind, e.thread, e.text, e.replyTo]), [['answer', 'front', 'Full answer.', opOf(w, 'stop-b-0001').id]]);
     assert.deepStrictEqual(svc.phoneSnapshot().entries.filter((e) => e.role === 'assistant').map((e) => [e.requestId, e.text, e.stopped]), [['stop-a-0001', 'Stopped.', true], ['stop-b-0001', 'Full answer.', false]]);
   } finally {
     g.open(0);

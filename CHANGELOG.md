@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Added: on the phone page you can stop a reply you asked for. It stops that reply only; anything it already sent stays sent.
+
 ## 5.247.0 — 2026-12-15
 
 - Fixed: the Assistant's scheduled checks no longer fill a project's conversation: a check with nothing to say leaves no trace, and one that writes to you leaves only its note.
