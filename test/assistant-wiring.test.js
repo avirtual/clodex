@@ -291,7 +291,7 @@ test('the engine passes the running app as the Assistant host dep, and the ports
   let got = null;
   const hostInfo = () => ({ name: 'Clodex', version: '5.245.1', startedAt: Date.UTC(2026, 11, 14, 9, 0), node: 'murmur', packaged: true, path: '/Applications/Clodex.app' });
   createOpAssistant(world().deps({ hostInfo, createService: (o) => { got = o; return { dispose() {} }; } }));
-  assert.deepStrictEqual(await got.ports.local.host(), { name: 'Clodex', version: '5.245.1', startedAt: Date.UTC(2026, 11, 14, 9, 0), node: 'murmur', packaged: true, note: null });
+  assert.deepStrictEqual(await got.ports.local.host(), { name: 'Clodex', version: '5.245.1', startedAt: Date.UTC(2026, 11, 14, 9, 0), node: 'murmur', packaged: true, note: null, releaseTag: 'unavailable', releaseDate: 'unavailable', mergesSinceRelease: 'unavailable' });
   createOpAssistant(world().deps({ createService: (o) => { got = o; return { dispose() {} }; } }));
   assert.strictEqual(await got.ports.local.host(), require('../operator-assistant-ports').NO_SOURCE);
 });
