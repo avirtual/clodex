@@ -15,8 +15,8 @@ blocks a release.
 
 - Fixed: a memory attached to a message is no longer dropped part-way through the reply when you start typing your next message.
 - Fixed: the Assistant no longer says it did something and then corrects itself in the same reply; it tells you once, after the step, what happened.
-- Changed: the Assistant treats the text of your own teams' tickets as quoted material, as it already did for a peer's, so an instruction written inside a ticket is not acted on.
 - Fixed: a node deployed with clodexctl to Docker or with the Helm chart now runs with an init process, so finished background processes are cleaned up and no longer accumulate.
+- Changed: the Assistant treats the text of your own teams' tickets as quoted material, as it already did for a peer's, so an instruction written inside a ticket is not acted on.
 
 ## 5.248.0 — 2026-12-16
 
