@@ -51,7 +51,7 @@ function world({ enabled = true, acting = 'on', calls = [], memberCalls, replies
     ...over,
   });
   const fakeLog = () => {
-    try { return fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; }
+    try { return fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; }
   };
   const answers = () => broadcasts.filter((e) => e.kind === 'answer' || e.kind === 'error');
   return { root, home, deps, delivered, broadcasts, supervisors, fakeLog, answers };

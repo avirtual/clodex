@@ -250,7 +250,7 @@ async function terminal(extra) {
   });
   assert.strictEqual(code, 0);
   let log = [];
-  try { log = fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { }
+  try { log = fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { }
   const routes = fs.readFileSync(path.join(home, 'log', 'routes.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   return { log, routes, printed: output.text() };
 }
@@ -292,7 +292,7 @@ test('assistant-route-check sends the fixture sentences to the router process an
   assert.match(lines.find((l) => l.startsWith('what is open on avh?')), /^what is open on avh\?\tfront\tfront \(check\)\thigh\t\d+$/);
   assert.strictEqual(lines.length, rows.length + 3);
   assert.strictEqual(lines[lines.length - 1], `${rows.length}/${rows.length} as expected · ${(rows.length * 0.0004).toFixed(5)} USD`);
-  const log = fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const log = fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   assert.deepStrictEqual(log.filter((l) => l.spawn).map((l) => !!l.router), [true]);
   assert.ok(!fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').includes(KEY));
 });
