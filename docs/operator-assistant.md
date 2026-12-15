@@ -29,13 +29,27 @@ You never need to say which project a message is about. The app decides who answ
 2. Otherwise a small, cheap model (the router) is asked which member's subject the message is. A question about work (a decision, a ticket, a release, a record, a team or its seats) goes to the project it fits even when you do not name it, and with a single project it goes to that project; the general assistant keeps questions about itself, small talk, a question that fits several projects and one that fits none. The router sees only the list of members (their names, teams, twelve most used topic names, record count and the date of their newest record), your last three messages with who answered each and how long ago, which members are waiting on a lead's answer, and the new message. It never sees an answer, a record or anything a lead wrote, and it can only name a member that exists.
 3. Before its choice is taken, the app checks the message itself: when it names two projects, or names a project other than the one chosen, the general assistant answers.
 4. A sure choice is taken. An unsure one, or a reply that is not a member, goes to the general assistant.
-5. When the router does not answer within 2.5 seconds or fails, the member that last answered you, within the last 10 minutes, keeps the conversation, unless the message names a project; otherwise the general assistant answers.
+5. When the router does not answer within 4 seconds or fails, the member that last answered you, within the last 10 minutes, keeps the conversation, unless the message names a project; otherwise the general assistant answers.
 
 A member that gets a message that is not its subject passes it to the general assistant, which may hand it on. The console shows only who answered.
 
-Routing never decides where a message to a lead goes. Each project member can send only to its own team's lead; the general assistant sends to no lead, and a member that reads several teams is refused a send unless it is told which one.
+Routing never decides where a message to a lead goes. A project member sends only to a lead of a team it covers (see [Which teams a sub-assistant covers](#which-teams-a-sub-assistant-covers)); the general assistant sends to no lead.
 
 The router is its own clodent process (`router`): no tools, no socket, not counted among the four members, model `claude-haiku-5-5` unless `routerModel` is set in `config.json`. It starts with the Assistant and stays up while the Assistant runs, so the first message does not wait for it to start. Its cost is in the ledger under `router`. Each message gets one line in `log/routes.jsonl`: the turn id, the time, who was chosen, how (`address`, `router`, `check`, `recency` or `fallback`), the router's confidence, time and cost; later lines with the same turn id add `handedOver` when the answer was passed on and `readdressedWithin2m` when you named another member with `@` within two minutes. It holds no message text.
+
+## Which teams a sub-assistant covers
+
+Each project member covers a set of local teams: it reads their boards, tickets, seats and inbox notes, gets their ticket events, and may send to their leads. The general assistant reads every team, covered or not, and sends to none.
+
+With no setup, each project with records covers the team of the same name, as before, and every other team is read by the general assistant only. Nothing is written until you change something.
+
+The **Members** tab of the console lists each member with its label, whether it is cold, warm or working, and its teams; the teams no member covers; and any proposals. There you can add a member, rename its label, remove it, add a team to it, remove a team from it, or move a team to another member. One change at a time; if the table changed since you opened the tab, the change is refused and you refresh. A team belongs to at most one member. A member without a team still answers from its records.
+
+You can also ask the Assistant ("let rides handle avh"). It does not change anything: it stores a proposal naming the member and the team, which the Members tab shows with the member that covers the team now and the one that would. **Confirm** applies exactly that change; if the table changed meanwhile, the proposal says to refresh. **Dismiss** drops it. Proposals are kept until the app quits.
+
+Coverage is checked on what is actually read: a ticket assigned to a seat of another team, or a seat of another team, is refused even when the request names a covered team. A member that covers several teams sends to a lead only when your message names that team or its lead, or when it already sent to that lead in this conversation; otherwise it asks you which team.
+
+A team is known by this app's node id, a generation, and the team's name together with the time its folder was created, so a team deleted and created again under the same name is a new team. Removing or moving a team drops the events still queued for it on the old member, abandons that member's sends to it whose outcome is unknown, and starts the member's next turn on a fresh process. What already happened stays where it was written: the conversation and act log, the route log and the events seen earlier still name the team.
 
 ## The pool
 
@@ -100,5 +114,7 @@ Under `~/.clodex/assistant/`:
 | `members/<member>/` | a member's system prompt (`system.md`) and work dir |
 | `router/work/` | the router's empty work dir |
 | `log/routes.jsonl` | who answered each message and how it was chosen |
+| `members.json` | which teams each member covers, with its revision; written by the first change in the Members tab |
+| `node.json` | this app's node id and generation, which name its teams |
 
 The API key is never shown in the console, returned over IPC, or written to these files: it reads as `[key]`.
