@@ -62,6 +62,7 @@ const COOLDOWN_MS = 10 * 60 * 1000;
 
 // Fixed id so a re-arm OVERWRITES rather than accreting entries in the scope.
 const HINT_ID = 'memory-context';
+const NEXT_HINT_ID = 'memory-context-next';
 const TTL_S = 180;
 
 const PASTE_START = '\x1b[200~';
@@ -295,10 +296,11 @@ function createHintArm({
   const release = (key) => { const st = armed.get(key); if (st) st.holdSince = 0; };
   const releaseIfIdle = (key) => { if (!(armed.get(key) || {}).lastIds) release(key); };
   const gated = (key, ctx) => { clearArmed(key, ctx); releaseIfIdle(key); };
+  const idOf = (st) => (st && st.post && st.post.id) || HINT_ID;
 
   // THE REGISTER IS LAST-WRITE-WINS, AND THE EMPTY WRITE IS THE ONE THAT WAS
-  // MISSING. Re-ranking a changed draft already overwrites the hint on the fixed
-  // id, but a draft that edits its way out of matching ANYTHING used to leave the
+  // MISSING. Re-ranking a changed draft already overwrites the hint, but a
+  // draft that edits its way out of matching ANYTHING used to leave the
   // previous winner registered, so it rode a turn it no longer described.
   function clearArmed(key, ctx) {
     const st = armed.get(key);
@@ -308,7 +310,7 @@ function createHintArm({
     const { base, route } = ctx || {};
     if (!base || !route) return;
     try {
-      Promise.resolve(clearHints({ base, route, id: HINT_ID }))
+      Promise.resolve(clearHints({ base, route, id: idOf(st) }))
         .catch((e) => debug(`stale clear failed for ${route}: ${e.message}`));
     } catch (e) { debug(`stale clear threw for ${route}: ${e.message}`); }
   }
@@ -427,7 +429,7 @@ function createHintArm({
     const { base, route } = ctx || {};
     debug(`late arm withdrawn for ${route}`);
     try {
-      Promise.resolve(clearHints({ base, route, id: HINT_ID }))
+      Promise.resolve(clearHints({ base, route, id: post.id }))
         .then((res) => {
           const removed = res && res.json && res.json.removed != null ? res.json.removed : '?';
           debug(`late withdraw for ${key} at ${route} -> ${(res && res.status) || '?'} removed=${removed}`);
@@ -501,14 +503,18 @@ function createHintArm({
     let text;
     try { text = compose(results); } catch (e) { debug(`compose failed: ${e.message}`); return; }
     if (!text) { nothing(); return; }
-    st.lastIds = ids;
+    const turnEnd = popsAtTurnEnd(base);
+    const own = !preArm && turnEnd && st.replaces && st.replaces.turnEnd ? st.replaces.id : null;
+    const id = own || (turnEnd && st.turnId === HINT_ID ? NEXT_HINT_ID : HINT_ID);
+    if (preArm || !turnEnd) st.lastIds = ids;
+    else st.turnId = id;
     let p;
     try {
-      const hint = { base, route, id: HINT_ID, text, ttl_s: TTL_S, turn_start_only: true, once: true };
-      if (popsAtTurnEnd(base)) hint.pop_at = 'turn_end';
+      const hint = { base, route, id, text, ttl_s: TTL_S, turn_start_only: true, once: true };
+      if (turnEnd) hint.pop_at = 'turn_end';
       p = armHints(hint);
     } catch (e) { st.lastIds = null; debug(`arm threw for ${route}: ${e.message}`); return; }
-    const post = { draft, preArm, postedAt: now(), settled: false, late: false, void: false, submitted: false, promise: null };
+    const post = { id, turnEnd, draft, preArm, postedAt: now(), settled: false, late: false, void: false, submitted: false, promise: null };
     st.post = post;
     post.promise = Promise.resolve(p).then((res) => {
       post.settled = true;
@@ -575,6 +581,7 @@ function createHintArm({
         if (!ctx.base || !ctx.route || !ctx.agent) { gated(key, ctx); return; }
         const p = st.post;
         if (p && p.preArm && !p.submitted && !p.void && p.draft === draft && now() - p.postedAt < TTL_S * 1000) return p.settled ? undefined : p.promise;
+        st.replaces = p && p.preArm && !p.submitted && !p.void ? p : null;
         st.finalGen = genOf(key);
         return go(false);
       }
@@ -602,7 +609,7 @@ function createHintArm({
       const { base, route } = ctx;
       if (!base || !route) return;
       try {
-        Promise.resolve(clearHints({ base, route, id: HINT_ID }))
+        Promise.resolve(clearHints({ base, route, id: idOf(st) }))
           .catch((e) => debug(`disarm failed for ${route}: ${e.message}`));
       } catch (e) { debug(`disarm threw for ${route}: ${e.message}`); }
     },
@@ -616,6 +623,7 @@ function createHintArm({
       const st = stateFor(key);
       st.lastIds = null;
       if (st.post) st.post.submitted = true;
+      if (st.post && st.post.turnEnd && !st.post.void) st.turnId = st.post.id;
     },
 
     lapse(key) {
@@ -644,10 +652,12 @@ function createHintArm({
       if (!base || !route) return;
       const st = armed.get(agent);
       if (st) { st.lastIds = null; if (st.post) st.post.void = true; }
-      try {
-        Promise.resolve(clearHints({ base, route, id: HINT_ID }))
-          .catch((e) => debug(`reset clear failed for ${route}: ${e && e.message}`));
-      } catch (e) { debug(`reset clear threw for ${route}: ${e.message}`); }
+      for (const id of st && st.turnId ? [HINT_ID, NEXT_HINT_ID] : [HINT_ID]) {
+        try {
+          Promise.resolve(clearHints({ base, route, id }))
+            .catch((e) => debug(`reset clear failed for ${route}: ${e && e.message}`));
+        } catch (e) { debug(`reset clear threw for ${route}: ${e.message}`); }
+      }
     },
 
     // Session teardown. The COOLDOWN LEDGER GOES WITH IT, because it is keyed by
@@ -672,5 +682,5 @@ function createHintArm({
 
 module.exports = {
   foldDraft, createHintArm, proxyHintOf,
-  DRAFT_CAP, MIN_TERMS, COOLDOWN_MS, HINT_ID, TTL_S, DEBOUNCE_MS, HOLD_MAX_MS,
+  DRAFT_CAP, MIN_TERMS, COOLDOWN_MS, HINT_ID, NEXT_HINT_ID, TTL_S, DEBOUNCE_MS, HOLD_MAX_MS,
 };

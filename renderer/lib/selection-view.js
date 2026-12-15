@@ -26,6 +26,8 @@
 // hint-arm's channel. Named here so the inspector can label it rather than
 // showing a raw id, and so a selection row is never confused for a memory one.
 const MEMORY_HINT_ID = 'memory-context';
+const MEMORY_NEXT_HINT_ID = 'memory-context-next';
+const MEMORY_IDS = [MEMORY_HINT_ID, MEMORY_NEXT_HINT_ID];
 const PEEK_HINT_ID = 'operator-selection';
 
 function bytes(n) {
@@ -136,8 +138,7 @@ function buildRows(data) {
   // Not this feature's channel, and shown anyway: both land in the same
   // uncached tail on the same request, neither knows about the other, and the
   // operator has had no way to see them together.
-  const mem = byId.get(MEMORY_HINT_ID);
-  if (mem) {
+  for (const mem of MEMORY_IDS.map((id) => byId.get(id)).filter(Boolean)) {
     rows.push({
       kind: 'memory',
       title: 'Memory hint',
@@ -152,7 +153,7 @@ function buildRows(data) {
   // rather than hidden: an unexplained hint riding the operator's requests is
   // exactly what they opened this to find.
   for (const h of proxyHints) {
-    if (h.id === PEEK_HINT_ID || h.id === MEMORY_HINT_ID) continue;
+    if (h.id === PEEK_HINT_ID || MEMORY_IDS.includes(h.id)) continue;
     rows.push({
       kind: 'other',
       title: h.id,
@@ -183,4 +184,4 @@ function liveCount(data) {
   return hints + queued;
 }
 
-module.exports = { buildRows, liveCount, bytes, remainingS, fmtLeft, MEMORY_HINT_ID, PEEK_HINT_ID };
+module.exports = { buildRows, liveCount, bytes, remainingS, fmtLeft, MEMORY_HINT_ID, MEMORY_NEXT_HINT_ID, PEEK_HINT_ID };
