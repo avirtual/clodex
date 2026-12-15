@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Fixed: the release's packaged-app probe could report a failure for an app that passed, when its watchdog cleaned up too early.
+
 ## 5.246.1 — 2026-12-15
 
 - Assistant: every 30 minutes each sub-assistant looks at the ticket changes that queued up and writes to you only when something needs you, with a note in your Inbox. It cannot send anything on its own in that check.

@@ -53,8 +53,10 @@ JS
 rc=0
 (unset ELECTRON_RUN_AS_NODE; exec "$EXE" "--clodex-electron-child=$PROBE") >"$OUT" 2>"$ERR" &
 pid=$!
+trap - EXIT
 ( trap 'kill "$s" 2>/dev/null; exit 0' TERM; sleep 10 & s=$!; wait "$s"; kill -9 "$pid" ) >/dev/null 2>&1 &
 watchdog=$!
+trap cleanup EXIT
 wait "$pid" || rc=$?
 kill "$watchdog" 2>/dev/null || true
 wait "$watchdog" 2>/dev/null || true
