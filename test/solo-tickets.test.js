@@ -422,3 +422,21 @@ test('solo: a spec the seat never turned on is redelivered at the deadline', () 
   assert.ok(f.gated.some((g) => g.target === 'worker' && /REPLAY/.test(g.body)),
     `the spec is redelivered to the seat: ${JSON.stringify(f.gated)}`);
 });
+
+test('t2750: a spec still unconfirmed after its redelivery writes an escalated event and the Assistant queues exactly one ticket-escalated', () => {
+  const { tapAssistant } = require('./lib/assistant-tap');
+  const f = mkSolo();
+  const s = f.seat('solo');
+  const worker = f.seat('worker');
+  f.m._handleTask(s, { type: 'task', sub: 'add', who: null, id: null, body: 'work' });
+  f.m._handleTask(s, { type: 'task', sub: 'assign', who: 'worker', id: 't1', body: '' });
+  const tap = tapAssistant(f.tstore, 'solo');
+  worker._specUnconfirmed = { ticketId: 't1', kind: 'spec', retried: true, since: 0, at: Date.now() };
+  f.gated.length = 0;
+  f.m._checkSpecConfirm(worker);
+  assert.ok(f.gated.some((g) => /\[ticket t1 ESCALATED\] the loop stopped at: spec-undelivered/.test(g.body)), `ENTER: it escalated: ${JSON.stringify(f.gated)}`);
+  const rows = f.one('t1').events.filter((e) => e.kind === 'escalated').map(({ at, ...e }) => ({ ...e, at: typeof at }));
+  assert.deepStrictEqual(rows, [{ kind: 'escalated', by: 'ticket-loop', step: 'spec-undelivered', at: 'number' }]);
+  assert.deepStrictEqual(tap.kinds('t1'), ['ticket-escalated']);
+  tap.dispose();
+});

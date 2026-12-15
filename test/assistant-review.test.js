@@ -97,7 +97,7 @@ function world({ acting = 'on', replies = ['NOTHING'], memberCalls, crashOnTurn,
     lockOptions: { platform: 'darwin', ownPid: 111, probe: () => {}, identity: () => 'utc:start-111', cmdline: () => null },
     ...over,
   });
-  const fire = (team, ticket, index, kind = 'verify-hold') => { for (const fn of listeners) fn({ root: `/p/${team}`, team, ticket, index, kind, by: 'ticket-loop', at: clock.t - MIN }); };
+  const fire = (team, ticket, index, kind = 'escalated') => { for (const fn of listeners) fn({ root: `/p/${team}`, team, ticket, index, kind, by: 'ticket-loop', at: clock.t - MIN }); };
   const queue = () => { try { return fs.readFileSync(path.join(home, 'events', 'queue.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
   const logLines = () => {
     const dir = path.join(home, 'log');

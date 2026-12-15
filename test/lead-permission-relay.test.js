@@ -5,6 +5,11 @@ const assert = require('node:assert');
 
 const { parseIntent } = require('../intent-scanner');
 const { mk } = require('./lib/session-fixtures');
+const { createTicketsStore } = require('../tickets-store');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+const { tapAssistant } = require('./lib/assistant-tap');
+
+const ROOT = '/p/tm';
 
 const CHOICES = {
   claude: [{ id: 'allow', label: 'Allow', kind: 'allow' }, { id: 'deny', label: 'Deny', kind: 'deny' }],
@@ -12,11 +17,12 @@ const CHOICES = {
   muse: [{ id: 'c-once', label: 'Allow once', kind: 'allow' }, { id: 'c-always', label: 'Always', kind: 'allow-always' }, { id: 'c-abort', label: 'Abort', kind: 'deny' }],
 };
 
-function mkRig({ io = 'stream', choices = CHOICES.claude } = {}) {
+function mkRig({ io = 'stream', choices = CHOICES.claude, store = null } = {}) {
   const warns = [];
   const m = mk({
     log: { info: () => {}, warn: (tag, msg) => warns.push([tag, msg]), error: () => {}, debug: () => {} },
     getPersistence: () => ({ list: () => [], get: (n) => (n === 'hand-9' ? { ticketId: 't9' } : null) }),
+    ...(store ? { ticketsStore: store } : {}),
   });
   const dms = [];
   const injected = [];
@@ -30,7 +36,7 @@ function mkRig({ io = 'stream', choices = CHOICES.claude } = {}) {
   m._sendToSession = () => {};
   m._streamSend = () => {};
   m.windowForSession = () => null;
-  m._teamOfOrNull = (s) => (s && (s.name === 'hand-9' || s.name === 'L') ? { name: 'tm', lead: 'L' } : null);
+  m._teamOfOrNull = (s) => (s && (s.name === 'hand-9' || s.name === 'L') ? { name: 'tm', lead: 'L', ...(store ? { root: ROOT } : {}) } : null);
   const realSeatPermission = m.seatPermission.bind(m);
   m.seatPermission = (name, id, choiceId) => { answered.push([name, id, choiceId]); return realSeatPermission(name, id, choiceId); };
   const hand = {
@@ -252,3 +258,46 @@ test('a spawner that no longer leads a team loses the relay', () => {
   r.m._teamOfOrNull = (s) => (s && s.name === 'L' ? { name: 'tm', lead: 'L2' } : null);
   assert.strictEqual(r.m._seatTicketLead(r.m.sessions.get('kid')), null);
 });
+
+function heldRig() {
+  const store = createTicketsStore({ clodexHome: mkTmpRoot('perm-hold-'), warn: () => {} });
+  store.save(ROOT, [{ id: 't8', state: 'open', events: [] }, { id: 't9', state: 'open', events: [] }]);
+  const tap = tapAssistant(store, 'tm');
+  const r = mkRig({ store });
+  const permEvents = (id) => (store.load(ROOT).find((t) => t.id === id).events || [])
+    .filter((e) => e.kind.startsWith('permission-')).map(({ at, ...e }) => ({ ...e, at: typeof at }));
+  return { ...r, store, tap, permEvents };
+}
+
+test('t2750: a held request writes permission-hold, its answer writes permission-released, and the Assistant queues ticket-blocked then ticket-unblocked for that ticket', async () => {
+  const r = heldRig();
+  r.raise('req-h1');
+  r.raise('req-h2');
+  assert.strictEqual(r.dms.length, 2, 'ENTER: both requests were relayed');
+  assert.deepStrictEqual(r.permEvents('t9'), [{ kind: 'permission-hold', by: 'permission', seat: 'hand-9', at: 'number' }]);
+  await r.m._handleIntent('L', parseIntent('[agent:permit hand-9 req-h1 allow]'));
+  assert.strictEqual(r.permEvents('t9').length, 1, 'one request still waits, so the seat is still held');
+  await r.m._handleIntent('L', parseIntent('[agent:permit hand-9 req-h2 deny]'));
+  assert.deepStrictEqual(r.answered.map((a) => a[1]), ['req-h1', 'req-h2'], 'ENTER: both answers went through seatPermission');
+  assert.deepStrictEqual(r.permEvents('t9'), [
+    { kind: 'permission-hold', by: 'permission', seat: 'hand-9', at: 'number' },
+    { kind: 'permission-released', by: 'permission', seat: 'hand-9', at: 'number' },
+  ]);
+  assert.deepStrictEqual(r.tap.kinds('t9'), ['ticket-blocked', 'ticket-unblocked']);
+  assert.deepStrictEqual(r.tap.kinds('t8'), []);
+  r.tap.dispose();
+});
+
+for (const [label, clear] of [
+  ['the CLI cancels the request', (r) => r.m._cancelStreamPermission(r.hand, 'req-g')],
+  ['the seat goes away', (r) => r.m._dropStreamPermissions(r.hand)],
+]) {
+  test(`t2750: a held request is released when ${label}`, () => {
+    const r = heldRig();
+    r.raise('req-g');
+    assert.deepStrictEqual(r.tap.kinds('t9'), ['ticket-blocked'], 'ENTER: the seat is held');
+    clear(r);
+    assert.deepStrictEqual(r.tap.kinds('t9'), ['ticket-blocked', 'ticket-unblocked']);
+    r.tap.dispose();
+  });
+}

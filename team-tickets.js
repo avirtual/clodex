@@ -5035,6 +5035,13 @@ function createTicketMethods(deps, shared) {
         const owner = this._seatTicketLead(seat);
         if (!owner) return;
         sent.add(id);
+        if (owner.ticketId && seat._permHold) seat._permHold.ids.add(id);
+        else if (owner.ticketId) {
+          const team = this._teamOfOrNull(seat);
+          if (team && team.root && this._recordTicketEvent(team.root, owner.ticketId, { kind: 'permission-hold', by: 'permission', seat: seat.name })) {
+            seat._permHold = { root: team.root, ticketId: owner.ticketId, ids: new Set([id]) };
+          }
+        }
         const flat = (v) => maskSecrets(String(v || '')).replace(/\r\n|[\n\v\f\r\x85\p{Zl}\p{Zp}]/gu, ' ⏎ ');
         const tag = `[permission ${seat.name} ${flat(id)}]`;
         const preview = flat(rec.preview || rec.displayName).slice(0, 300);
@@ -5049,6 +5056,29 @@ function createTicketMethods(deps, shared) {
         }
       } catch (e) {
         this._shadowLog({ type: 'permission-relay-error', seat: seat && seat.name, id, error: e.message });
+      }
+    },
+
+    _releasePermissionHold(seat) {
+      const hold = seat && seat._permHold;
+      if (!hold) return;
+      const live = seat.streamPermissions;
+      if (live && [...hold.ids].some((id) => live.has(id))) return;
+      seat._permHold = null;
+      this._recordTicketEvent(hold.root, hold.ticketId, { kind: 'permission-released', by: 'permission', seat: seat.name });
+    },
+
+    _recordTicketEvent(root, ticketId, ev) {
+      try {
+        const tickets = ticketsStore.load(root);
+        const rec = tickets.find((t) => t.id === ticketId);
+        if (!rec) return false;
+        recordEvent(rec, ev);
+        ticketsStore.save(root, tickets);
+        return true;
+      } catch (e) {
+        log.error('ticket', `${ev.kind} event for ${ticketId} not recorded: ${e.message}`);
+        return false;
       }
     },
 
@@ -9507,6 +9537,7 @@ function createTicketMethods(deps, shared) {
     // keepHold is for arms whose reviewer seat is live: releasing the hold there makes its later verdict fail `_landVerdictOnTicket`'s guard.
     _escalateTicket(team, ticketId, step, evidence, tried, { keepHold = false, recovery = null } = {}) {
       try {
+        this._recordTicketEvent(team.root, ticketId, { kind: 'escalated', by: 'ticket-loop', step: String(step) });
         const body = [
           `[ticket ${ticketId} ESCALATED] the loop stopped at: ${step}`,
           '',

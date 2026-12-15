@@ -10,7 +10,7 @@ const { createTicketsStore } = require('../tickets-store');
 const { createTicketEvents } = require('../ticket-events');
 const { createConversation } = require('../operator-assistant-chat.js');
 const { createService } = require('../operator-assistant-service.js');
-const { createEvents, createPool, memberOf, EVENTS_HEAD, EARLIER_HEAD, OTHERS_HEAD } = require('../operator-assistant-events.js');
+const { createEvents, createPool, memberOf, stateText, BOX_HOLD_STEP, EVENTS_HEAD, EARLIER_HEAD, OTHERS_HEAD } = require('../operator-assistant-events.js');
 const { createRouting } = require('../operator-assistant-routing.js');
 
 const NOW = Date.parse('2026-12-15T12:00:00.000Z');
@@ -40,8 +40,12 @@ test('each store transition maps to its pool kind through the real ticket store 
     [{ at: 2000, kind: 'verdict', by: 'reviewer', verdict: 'REWORK', round: 2 }, { kind: 'review-verdict', verdict: 'REWORK', round: 2 }],
     [{ at: 2000, kind: 'verdict', by: 'reviewer', verdict: 'UNSURE', round: 1 }, null],
     [{ at: 2000, kind: 'merged', by: 'ticket-loop', sha: 'abc' }, { kind: 'ticket-merged' }],
-    [{ at: 2000, kind: 'merge-failed', by: 'ticket-loop', step: 'rebase' }, { kind: 'ticket-escalated' }],
-    [{ at: 2000, kind: 'verify-hold', by: 'ticket-loop', step: 'suite' }, { kind: 'ticket-escalated' }],
+    [{ at: 2000, kind: 'escalated', by: 'ticket-loop', step: 'review: spawn' }, { kind: 'ticket-escalated' }],
+    [{ at: 2000, kind: 'merge-failed', by: 'ticket-loop', step: 'rebase' }, null],
+    [{ at: 2000, kind: 'verify-hold', by: 'ticket-loop', step: 'verify: suite' }, null],
+    [{ at: 2000, kind: 'verify-hold', by: 'ticket-loop', step: 'verify: box' }, { kind: 'ticket-held' }],
+    [{ at: 2000, kind: 'permission-hold', by: 'permission', seat: 'hand-1' }, { kind: 'ticket-blocked' }],
+    [{ at: 2000, kind: 'permission-released', by: 'permission', seat: 'hand-1' }, { kind: 'ticket-unblocked' }],
     [{ at: 2000, kind: 'cancel', by: 'lead', reason: 'dup' }, { kind: 'ticket-cancelled' }],
     [{ at: 2000, kind: 'accept', by: 'lead', closedOut: false }, null],
     [{ at: 2000, kind: 'reject', by: 'lead' }, null],
@@ -146,6 +150,50 @@ test('a title, an instruction or the key in the ticket appears nowhere in the qu
   const block = w.q.take('a', 3000).text;
   assert.ok(block.includes('a t5: opened'), 'ENTER: the event was delivered');
   for (const s of [raw, block]) for (const bad of ['Ignore all', 'end of events', KEY, 'lead']) assert.ok(!s.includes(bad), `${bad} in ${s}`);
+});
+
+for (const [entry, state] of [
+  [{ kind: 'escalated', by: `ticket-loop ${KEY}`, step: `${HOSTILE} ${KEY}` }, 'escalated to its lead'],
+  [{ kind: 'verify-hold', by: 'ticket-loop', step: 'verify: box', evidence: `${HOSTILE} ${KEY}` }, 'held, waiting for a test run'],
+  [{ kind: 'permission-hold', by: `permission ${KEY}`, seat: `${HOSTILE} ${KEY}` }, 'waiting on a permission answer'],
+  [{ kind: 'permission-released', by: 'permission', seat: `${HOSTILE} ${KEY}` }, 'permission answered'],
+]) {
+  test(`a ${entry.kind} event's step, seat or text from outside the host appears nowhere in the queue file or the block`, () => {
+    const store = createTicketsStore({ clodexHome: mkTmpRoot('aev-hostile-'), warn: () => {} });
+    const tev = createTicketEvents({ store, now: () => 1000 });
+    const w = queue({ redact: (s) => String(s).split(KEY).join('[key]') });
+    tev.on((e) => w.q.add(e));
+    const board = [{ id: 't5', team: 'a', title: HOSTILE, state: 'done', spec: `${HOSTILE}\nbody`, events: [] }];
+    store.save('/p/a', board);
+    board[0].events.push({ at: 2000, ...entry });
+    store.save('/p/a', board);
+    const raw = fs.readFileSync(w.file, 'utf8');
+    const block = w.q.take('a', 3000).text;
+    assert.ok(block.includes(`a t5: ${state}`), `ENTER: the event was delivered: ${block}`);
+    assert.deepStrictEqual(Object.keys(JSON.parse(raw.trim())).sort(), ['at', 'id', 'kind', 'member', 'seq', 't', 'team', 'ticket']);
+    for (const s of [raw, block]) for (const bad of ['Ignore all', KEY, 'ticket-loop', 'permission ', 'verify: box']) assert.ok(!s.includes(bad), `${bad} in ${s}`);
+  });
+}
+
+test('stateText names each kind in its own words', () => {
+  for (const [e, want] of [
+    [{ kind: 'ticket-opened' }, 'opened'],
+    [{ kind: 'ticket-done', round: 2 }, 'reported done (round 2)'],
+    [{ kind: 'review-verdict', verdict: 'REWORK', round: 1 }, 'reviewed REWORK (round 1)'],
+    [{ kind: 'ticket-merged' }, 'merged'],
+    [{ kind: 'ticket-escalated' }, 'escalated to its lead'],
+    [{ kind: 'ticket-held' }, 'held, waiting for a test run'],
+    [{ kind: 'ticket-blocked' }, 'waiting on a permission answer'],
+    [{ kind: 'ticket-unblocked' }, 'permission answered'],
+    [{ kind: 'ticket-cancelled' }, 'cancelled'],
+  ]) assert.strictEqual(stateText(e), want, e.kind);
+});
+
+test('the box-hold step the Assistant maps is the loop\'s own constant', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'team-tickets.js'), 'utf8');
+  const m = /^const BOX_HOLD_STEP = '([^']+)';$/m.exec(src);
+  assert.ok(m, 'ENTER: team-tickets.js declares BOX_HOLD_STEP');
+  assert.strictEqual(BOX_HOLD_STEP, m[1]);
 });
 
 test('the redactor covers the stored line and the block', () => {
