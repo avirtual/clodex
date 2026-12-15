@@ -18,7 +18,7 @@ function createOplog({ dir }) {
 
   function files() {
     try {
-      return fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort();
+      return fs.readdirSync(dir).filter((f) => /^\d{4}-\d{2}\.jsonl$/.test(f)).sort();
     } catch (err) {
       if (!err || err.code !== 'ENOENT') throw err;
       return [];
