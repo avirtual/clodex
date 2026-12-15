@@ -184,7 +184,7 @@ function createActs({
   }
 
   async function run({ job, generation, incarnation, verb, args = {} }) {
-    const turnKey = JSON.stringify([String((job && (job.seedOf || job.thread)) || ''), generation, incarnation === undefined ? null : incarnation]);
+    const turnKey = JSON.stringify([String((job && (job.seedOf || job.thread)) || ''), generation]);
     const first = precheck(job, generation, verb, incarnation);
     if (first.refusal) return gateRefusal(job, verb, first.refusal);
     if (peerTarget(job, args)) return gateRefusal(job, verb, refuse(READ_ONLY, 'teams on another Clodex are read only; nothing was sent'));

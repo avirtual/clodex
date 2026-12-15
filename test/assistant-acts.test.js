@@ -311,7 +311,7 @@ test('appendDurable writes an fsynced line and refuses a kind it does not own', 
 test('two members present the same request_status at the same instant: one claim, one dispatch, the second is told it was already asked', async () => {
   const dir = mkTmpRoot('aacts-pool-');
   const { acts, calls } = rig({ dir, append: (e, at) => appendDurable(dir, e, at), read: () => readDurable(dir) });
-  const a = job({ id: null, incarnation: 'i-a' });
+  const a = job({ id: null, incarnation: 'i-a', seedOf: 'a' });
   const b = job({ id: null, incarnation: 'i-b' });
   const out = await Promise.all([
     acts.run({ job: a, generation: 1, incarnation: 'i-a', verb: 'request_status', args: { ticket: 't5' } }),
@@ -325,8 +325,8 @@ test('two members present the same request_status at the same instant: one claim
 test('two different ops from two members at the same instant: both dispatched, every entry whole, op ids differ', async () => {
   const dir = mkTmpRoot('aacts-pool-');
   const { acts, calls } = rig({ dir, append: (e, at) => appendDurable(dir, e, at), read: () => readDurable(dir) });
-  const a = job({ id: null, incarnation: 'i-a' });
-  const b = job({ id: null, incarnation: 'i-b', mandate: { node: '', team: 'b', verbs: ['request_status', 'message_lead'] } });
+  const a = job({ id: null, incarnation: 'i-a', seedOf: 'a' });
+  const b = job({ id: null, incarnation: 'i-b', seedOf: 'b', mandate: { node: '', team: 'b', verbs: ['request_status', 'message_lead'] } });
   const out = await Promise.all([
     acts.run({ job: a, generation: 1, incarnation: 'i-a', verb: 'message_lead', args: { team: 'a', text: 'one' } }),
     acts.run({ job: b, generation: 1, incarnation: 'i-b', verb: 'message_lead', args: { team: 'b', text: 'two' } }),
