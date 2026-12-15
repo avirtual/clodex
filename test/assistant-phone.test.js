@@ -347,3 +347,56 @@ test('the remote server emits no assistant frame while the phone setting is off,
     svc.dispose();
   }
 });
+
+function pageRetryHarness({ post }) {
+  const html = fs.readFileSync(PAGE, 'utf8');
+  const start = html.indexOf('  async function loadAssistant() {');
+  const end = html.indexOf('  function renderAssistant() {');
+  assert.ok(start > 0 && end > start, 'ENTER: the page still has loadAssistant .. retryPending before renderAssistant');
+  const calls = { posts: 0, timers: [] };
+  let halted = false;
+  const sandbox = {
+    calls,
+    halt: () => { halted = true; },
+    fetch: (url, opts) => {
+      if (halted) return new Promise(() => {});
+      if (opts && opts.method === 'POST') {
+        calls.posts++;
+        return Promise.resolve({ status: post.status, json: async () => post.body });
+      }
+      return Promise.resolve({ status: 200, json: async () => ({ ok: true, available: false, readOnly: true, acting: false, rev: 1, busy: [], entries: [] }) });
+    },
+    setTimeout: (fn, ms) => { calls.timers.push({ fn, ms }); return calls.timers.length; },
+    alert: () => {},
+  };
+  const src = `
+    let open = null, assistantOn = false, assistantOpen = false, aSnap = null;
+    let aFetching = false, aAgain = false, aFetchSeq = 0;
+    let aRetryTimer = null, aRetryMs = 2000;
+    let aPending = [{ id: 'pretry0001', text: 'hello', state: 'retry' }];
+    const input = { value: '', style: {} };
+    function savePending() {}
+    function renderList() {}
+    function closeSession() {}
+    function scrollDown() {}
+    ${html.slice(start, end)}
+    this.page = { loadAssistant, pending: () => aPending };
+  `;
+  require('node:vm').runInNewContext(src, sandbox);
+  return { page: sandbox.page, calls, halt: sandbox.halt };
+}
+
+async function flush(rounds) {
+  for (let i = 0; i < rounds; i++) await new Promise((r) => setImmediate(r));
+}
+
+test('the phone page retries a refused POST only on its backed-off timer, not on every snapshot that answers 200', async () => {
+  const { page, calls, halt } = pageRetryHarness({ post: { status: 409, body: { ok: false, error: 'read-only' } } });
+  await page.loadAssistant();
+  await flush(50);
+  const posts = calls.posts;
+  halt();
+  assert.strictEqual(posts, 1, 'one POST when the view turns on; a 409 followed by a 200 snapshot must not POST again at once');
+  assert.deepStrictEqual(calls.timers.map((t) => t.ms), [2000]);
+  assert.deepStrictEqual(page.pending().map((p) => [p.id, p.state]), [['pretry0001', 'retry']]);
+});

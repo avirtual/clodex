@@ -259,7 +259,7 @@
     assistantOn = on;
     if (!on && assistantOpen) closeSession();
     else if (was !== on && !open) renderList();
-    if (on) retryPending();
+    if (on && !was) retryPending();
   }
 
   function settlePending(seq) {
