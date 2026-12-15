@@ -276,12 +276,20 @@ test('the release reads work through the real git in this checkout and in the ma
   const here = path.join(__dirname, '..');
   const common = path.resolve(here, execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: here, encoding: 'utf8' }).trim());
   const rootCommit = execFileSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { cwd: here, encoding: 'utf8' }).trim().split('\n')[0];
-  for (const root of [here, path.dirname(common)]) {
+  let tagged = true;
+  try { execFileSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*', 'HEAD'], { cwd: here, stdio: 'ignore' }); } catch { tagged = false; }
+  const roots = [...new Set([here, path.dirname(common)])];
+  for (const root of roots) {
     const ports = createLocalPorts({
       ticketsStore: { read: () => [{ id: 't1', state: 'done', events: [{ kind: 'merged', sha: rootCommit }] }], withArchive: (r, rows) => rows },
       loadManifest: () => ({ name: 'a', root }), execFile, hostInfo: () => ({}), fs: {}, path,
     });
     const h = await ports.host({ team: 'a' });
+    if (!tagged) {
+      assert.strictEqual(h.releaseTag, 'unavailable', root);
+      assert.ok(typeof h.releaseWhy === 'string' && h.releaseWhy.length > 0, root);
+      continue;
+    }
     assert.match(h.releaseTag, /^v\d+\.\d+\.\d+$/, root);
     assert.ok(Number.isInteger(h.mergesSinceRelease), root);
     assert.match((await ports.ticket({ team: 'a', id: 't1' })).releasedIn, /^v\d+\.\d+\.\d+$/, root);
