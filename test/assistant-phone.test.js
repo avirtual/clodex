@@ -379,6 +379,7 @@ function pageRetryHarness({ post }) {
     function renderList() {}
     function closeSession() {}
     function scrollDown() {}
+    function renderAssistant() {}
     ${html.slice(start, end)}
     this.page = { loadAssistant, pending: () => aPending };
   `;
@@ -398,5 +399,5 @@ test('the phone page retries a refused POST only on its backed-off timer, not on
   halt();
   assert.strictEqual(posts, 1, 'one POST when the view turns on; a 409 followed by a 200 snapshot must not POST again at once');
   assert.deepStrictEqual(calls.timers.map((t) => t.ms), [2000]);
-  assert.deepStrictEqual(page.pending().map((p) => [p.id, p.state]), [['pretry0001', 'retry']]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(page.pending().map((p) => [p.id, p.state]))), [['pretry0001', 'retry']]);
 });
