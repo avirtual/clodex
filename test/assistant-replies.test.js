@@ -409,7 +409,7 @@ test('the act gate reports a parked send to its watch, before and after the gate
     append: (e, at) => ({ at, ...e }), read: () => [], note: () => {}, watch,
   });
   const a = await acts.run({ job, generation: 1, verb: 'message_lead', args: { team: 'clodex', text: 'now' } });
-  const b = await acts.run({ job, generation: 1, verb: 'message_lead', args: { team: 'clodex', text: 'later' } });
+  const b = await acts.run({ job: { ...job, generation: 2 }, generation: 2, verb: 'message_lead', args: { team: 'clodex', text: 'later' } });
   later('parked');
   later('injected');
   assert.deepStrictEqual(seen, [['sent', false, true], ['sent', false, false], ['parked', b.op], ['written', b.op]]);
