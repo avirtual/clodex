@@ -430,7 +430,7 @@ test('t2750: a spec still unconfirmed after its redelivery writes an escalated e
   const worker = f.seat('worker');
   f.m._handleTask(s, { type: 'task', sub: 'add', who: null, id: null, body: 'work' });
   f.m._handleTask(s, { type: 'task', sub: 'assign', who: 'worker', id: 't1', body: '' });
-  const tap = tapAssistant(f.tstore, 'solo');
+  const tap = tapAssistant(f.tstore, f.repo, 'solo');
   worker._specUnconfirmed = { ticketId: 't1', kind: 'spec', retried: true, since: 0, at: Date.now() };
   f.gated.length = 0;
   f.m._checkSpecConfirm(worker);

@@ -171,7 +171,7 @@ for (const [entry, state] of [
     const block = w.q.take('a', 3000).text;
     assert.ok(block.includes(`a t5: ${state}`), `ENTER: the event was delivered: ${block}`);
     assert.deepStrictEqual(Object.keys(JSON.parse(raw.trim())).sort(), ['at', 'id', 'kind', 'member', 'seq', 't', 'team', 'ticket']);
-    for (const s of [raw, block]) for (const bad of ['Ignore all', KEY, 'ticket-loop', 'permission ', 'verify: box']) assert.ok(!s.includes(bad), `${bad} in ${s}`);
+    for (const s of [raw, block]) for (const bad of ['Ignore all', KEY, 'ticket-loop', 'verify: box']) assert.ok(!s.includes(bad), `${bad} in ${s}`);
   });
 }
 

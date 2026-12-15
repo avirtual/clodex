@@ -9693,7 +9693,7 @@ test('t2750: a review spawn refusal writes an escalated event and the Assistant 
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const f = mkLoop({ repo, noReviewerRole: true });
   f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
-  const tap = tapAssistant(f.tstore, f.team.name);
+  const tap = tapAssistant(f.tstore, f.team.root, f.team.name);
   await f.m._runTicketLoop(f.team, 't1');
   await new Promise((r) => setImmediate(r));
   assert.match((f.esc()[0] || {}).body || '', /stopped at: review: spawn/, 'ENTER: the spawn refusal escalated');
@@ -9708,7 +9708,7 @@ test('t2750: a throw at the review step writes an escalated event and the Assist
   const f = mkLoop({ repo });
   f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
   f.m._spawnTicketReview = () => { throw new Error('spawn exploded'); };
-  const tap = tapAssistant(f.tstore, f.team.name);
+  const tap = tapAssistant(f.tstore, f.team.root, f.team.name);
   await f.m._runTicketLoop(f.team, 't1');
   await new Promise((r) => setImmediate(r));
   assert.match((f.esc()[0] || {}).body || '', /spawn exploded/, 'ENTER: the throw escalated');
@@ -9721,7 +9721,7 @@ test('t2750: a verify hold that escalates writes verify-hold and escalated, and 
   const repo = mkRepo();
   const f = mkLoop({ repo });
   f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
-  const tap = tapAssistant(f.tstore, f.team.name);
+  const tap = tapAssistant(f.tstore, f.team.root, f.team.name);
   await f.m._runTicketLoop(f.team, 't1');
   const kinds = (f.one().events || []).map((e) => e.kind);
   assert.ok(kinds.includes('verify-hold') && kinds.includes('escalated'), `ENTER: both events were written: ${kinds}`);
@@ -9733,7 +9733,7 @@ test('t2750: a box hold reads as held, waiting for a test run, and is not escala
   const p = provenanceLoop({ testRunner: GATE_HOLD, box: true });
   p.b.f.m._runnerPeerStatus = () => null;
   p.seed();
-  const tap = tapAssistant(p.b.f.tstore, p.b.f.team.name);
+  const tap = tapAssistant(p.b.f.tstore, p.b.f.team.root, p.b.f.team.name);
   await p.loop();
   assert.strictEqual(p.b.f.one().verifyHold.step, 'verify: box', 'ENTER: the ticket is box-held');
   assert.deepStrictEqual(tap.kinds('t1'), ['ticket-held']);

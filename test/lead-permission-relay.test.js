@@ -262,7 +262,7 @@ test('a spawner that no longer leads a team loses the relay', () => {
 function heldRig() {
   const store = createTicketsStore({ clodexHome: mkTmpRoot('perm-hold-'), warn: () => {} });
   store.save(ROOT, [{ id: 't8', state: 'open', events: [] }, { id: 't9', state: 'open', events: [] }]);
-  const tap = tapAssistant(store, 'tm');
+  const tap = tapAssistant(store, ROOT, 'tm');
   const r = mkRig({ store });
   const permEvents = (id) => (store.load(ROOT).find((t) => t.id === id).events || [])
     .filter((e) => e.kind.startsWith('permission-')).map(({ at, ...e }) => ({ ...e, at: typeof at }));

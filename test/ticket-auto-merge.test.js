@@ -5958,7 +5958,7 @@ test('t2750: a merge failure writes merge-failed and escalated, and the Assistan
   git(repo.dir, ['add', 'base.txt']);
   git(repo.dir, ['commit', '-q', '-m', 'master moved']);
   const f = mkMerge({ repo });
-  const tap = tapAssistant(f.tstore, f.team.name);
+  const tap = tapAssistant(f.tstore, f.team.root, f.team.name);
   await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
   assert.strictEqual(f.esc().length, 1, 'ENTER: the merge failure escalated');
   const evs = f.one().events.filter((e) => e.kind === 'merge-failed' || e.kind === 'escalated').map((e) => [e.kind, e.step]);
