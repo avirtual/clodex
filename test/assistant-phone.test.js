@@ -476,3 +476,24 @@ test('the phone page takes a snapshot whose revision is lower than the one it ho
   halt();
   assert.deepStrictEqual(JSON.parse(JSON.stringify([page.snap().rev, page.snap().entries.map((e) => e.text)])), [4001, ['After the restart.']]);
 });
+
+test('a second Clodex reading the same home read-only never writes the phone revision', async () => {
+  const w = world();
+  seed(w.home);
+  const holder = createService(w.deps());
+  const reader = createService(w.deps({ lockOptions: { platform: 'darwin', ownPid: 222, probe: () => {}, identity: (pid) => LOCK_ID[pid] || null, cmdline: () => null } }));
+  const file = path.join(w.home, 'phone-rev.json');
+  try {
+    holder.phoneSnapshot();
+    await holder.setConfig({ acting: 'on' });
+    holder.phoneSnapshot();
+    const held = fs.readFileSync(file, 'utf8');
+    const snap = reader.phoneSnapshot();
+    assert.strictEqual(snap.readOnly, true, 'ENTER: the second service is read-only');
+    reader.phoneSnapshot();
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), held);
+  } finally {
+    reader.dispose();
+    holder.dispose();
+  }
+});

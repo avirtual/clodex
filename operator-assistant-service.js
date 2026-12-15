@@ -1100,7 +1100,7 @@ function createService({
     if (rows > phoneTicks.rows) Object.assign(phoneTicks, { rows, n: 0, sig });
     else if (sig !== phoneTicks.sig) Object.assign(phoneTicks, { n: Math.min(phoneTicks.n + 1, REV_STEP - 1), sig });
     const rev = phoneTicks.rows * REV_STEP + phoneTicks.n;
-    if (rev !== was) writePhoneTicks();
+    if (rev !== was && locked) writePhoneTicks();
     return rev;
   }
 

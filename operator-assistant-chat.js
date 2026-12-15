@@ -125,7 +125,8 @@ function readIds(calls) {
 }
 
 const BODY_START_RE = /^(=== records\/\S+\.md(, dated .*)?|record \S+ \(\S+\.md\), dated .*)$/;
-const HOST_LINE_RE = /^(=== |\S+ is superseded by .+; read .+\.$|not found in \S+: |\[\d+ records? not shown)/;
+const HOST_LINE_RE = /^(=== |\S+ is superseded by .+; read .+\.$|\[\d+ records? not shown)/;
+const NOT_FOUND_RE = /^not found in \S+: /;
 
 function namedIn(texts) {
   const host = new Set();
@@ -133,6 +134,10 @@ function namedIn(texts) {
   for (const text of texts) {
     let body = false;
     for (const line of String(text || '').split('\n')) {
+      if (NOT_FOUND_RE.test(line)) {
+        body = false;
+        continue;
+      }
       if (BODY_START_RE.test(line)) body = true;
       else if (HOST_LINE_RE.test(line)) body = false;
       for (const id of retrieve.namedIds(line)) (body ? mentioned : host).add(id);

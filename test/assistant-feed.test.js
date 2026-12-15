@@ -212,7 +212,7 @@ test('a citation of an id the host named outside a record is not marked, one nam
     'records big: 1 match, best first; metadata only, read one whole with ids\nbig-20261128-srch 2026-11-28 decision [x] open',
   ];
   const text = 'Per [big-20261213-own1 c1], [big-20261201-read c1], [big-20261130-ment c1], [big-20261101-list], [big-20261129-tmen], [big-20261203-next], [big-20261128-srch], [big-20261127-gone] and [big-20990101-none].';
-  assert.deepStrictEqual(citationsOf(text, ['big-20261201-read', 'big-20261202-tool'], given), { unread: ['big-20990101-none'], mentioned: ['big-20261130-ment', 'big-20261129-tmen'] });
+  assert.deepStrictEqual(citationsOf(text, ['big-20261201-read', 'big-20261202-tool'], given), { unread: ['big-20261127-gone', 'big-20990101-none'], mentioned: ['big-20261130-ment', 'big-20261129-tmen'] });
   assert.deepStrictEqual(renderEntry({ kind: 'answer', thread: 'big', text: 'x', usd: 0, ms: 0, tier: 'all', unread: ['big-20990101-none'], mentioned: ['big-20261130-ment'] }).slice(-1), [{ text: 'cited without reading: big-20990101-none; cited from a mention, not read: big-20261130-ment', dim: true }]);
 });
 
