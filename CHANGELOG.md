@@ -11,7 +11,7 @@ release. Text after `## Unreleased —` becomes the release subtitle. An empty o
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
-
+## Unreleased
 - Changed: a node's startup diagnostics are written to stderr, not stdout.
 
 ## 5.247.1 — 2026-12-15
