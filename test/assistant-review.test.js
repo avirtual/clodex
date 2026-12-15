@@ -272,7 +272,7 @@ test('a check stopped because the operator spoke records deferred and shows as p
   let aborted;
   const stopped = new Promise((r) => { aborted = r; });
   const w = world({ replies: ['NOTHING'] });
-  const a = createService(w.deps({ hold, holdOn: 'Scheduled review', onTurn: (row) => { if (row.text.startsWith('Scheduled review')) entered(); }, onAbort: () => aborted() }));
+  const a = createService(w.deps({ hold, holdOn: 'Scheduled review', onTurn: (row) => { if (row.text.includes('Scheduled review')) entered(); }, onAbort: () => aborted() }));
   try {
     w.fire('clodex', 't1', 0);
     const checking = a.review();
