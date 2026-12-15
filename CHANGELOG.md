@@ -18,6 +18,7 @@ blocks a release.
 - Changed: Assistant: you no longer need to address a project by name. Each message is routed to the sub-assistant whose subject it is; an unclear one goes to the general assistant.
 - Changed: Assistant: sub-assistants answer at the same time, Stop ends only the answer you are looking at, and a running sub-assistant sees records written after it started.
 - Added: Assistant: a Members view shows each sub-assistant and the teams it covers, and lets you assign a team to one. The Assistant can propose an assignment; nothing changes until you confirm it.
+- Added: Assistant: a sub-assistant can cover a team on a peered Clodex. It reads that team's board, tickets and seats and notices ticket changes; it cannot send anything there.
 
 ## 5.245.2 — 2026-12-14
 
