@@ -483,3 +483,44 @@ test('assistant-chat --tools polls the board for changes another process wrote, 
   assert.ok(out.includes('review: clodex nothing'), out);
   assert.deepStrictEqual(w.logLines().filter((e) => e.kind === 'review').map((e) => [e.thread, e.outcome]), [['clodex', 'nothing']]);
 });
+
+test('a check that says NOTHING leaves the member thread untouched; a posted check leaves only its note, marked as automation', async () => {
+  const w = world({ replies: ['NOTHING', NOTE, 'The answer.\n\nclaims: 1 answered'] });
+  const svc = createService(w.deps());
+  const thread = () => { try { return JSON.parse(fs.readFileSync(path.join(w.home, 'topics', 'clodex.json'), 'utf8')).messages; } catch { return null; } };
+  try {
+    w.fire('clodex', 't1', 0);
+    assert.deepStrictEqual((await svc.review()).reviewed, [{ member: 'clodex', outcome: 'nothing' }]);
+    assert.strictEqual(thread(), null);
+    assert.deepStrictEqual(marks(w), [{ t: 'inspected', member: 'clodex', upTo: 1 }]);
+    w.fire('clodex', 't2', 0);
+    assert.deepStrictEqual((await svc.review()).reviewed, [{ member: 'clodex', outcome: 'posted' }]);
+    assert.deepStrictEqual(thread().slice(2), [
+      { role: 'user', content: '[host] Automated: your scheduled check sent the operator the note that follows.' },
+      { role: 'assistant', content: NOTE },
+    ]);
+    assert.strictEqual((await svc.send({ text: '@clodex and now?' })).ok, true);
+    const sets = w.fakeLog().filter((l) => l.in && l.in.type === 'control_request' && l.in.request.subtype === 'set_messages');
+    const last = JSON.stringify(sets[sets.length - 1].in.request.messages);
+    assert.ok(last.includes(NOTE) && !last.includes('Scheduled review'), last);
+    assert.strictEqual(thread().length, 6);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('the nightly mark trims the event queue of events every member has seen that are older than 7 days', async () => {
+  const t0 = new Date(2026, 11, 15, 3, 30).getTime();
+  const w = world({ t: t0, config: { reviewEveryMin: 0 } });
+  const svc = createService(w.deps());
+  try {
+    w.fire('clodex', 't1', 0);
+    assert.deepStrictEqual((await svc.review()).reviewed, [{ member: 'clodex', outcome: 'nothing' }]);
+    assert.strictEqual(w.queue().filter((l) => l.t === 'event').length, 1, 'ENTER: one event queued');
+    w.clock.t = t0 + 8 * 24 * 60 * MIN + 30 * MIN;
+    await w.timers.fire(30 * MIN);
+    assert.deepStrictEqual(w.queue().map((l) => l.t), ['mark', 'inspected']);
+  } finally {
+    svc.dispose();
+  }
+});

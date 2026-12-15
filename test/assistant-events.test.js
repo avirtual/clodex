@@ -449,3 +449,94 @@ test('a review and a late lead reply on the generalist get only its own new even
   assert.deepStrictEqual(c.lines().filter((l) => l.t === 'surfaced'), []);
   assert.deepStrictEqual(c.q.waiting(), [{ member: 'b', count: 1 }, { member: 'front', count: 2 }]);
 });
+
+test('the nightly trim drops only events past every cursor and older than 7 days; cursors, raised marks and the sequence survive a reload', () => {
+  const w = queue();
+  w.q.add(ev('t1', 0, 'add', NOW - 10 * DAY));
+  w.q.add(ev('t2', 0, 'add', NOW - 9 * DAY));
+  w.q.add({ ...ev('t4', 0, 'add', NOW - 8 * DAY), team: 'b' });
+  w.q.add(ev('t3', 0, 'add', NOW - DAY));
+  w.q.add({ ...ev('t5', 0, 'add', NOW - 9 * DAY), team: 'b' });
+  w.q.commit({ member: 'a', upTo: 4 }, { text: 't3 and t1', operator: true });
+  w.q.commit({ member: 'front', upTo: 3 });
+  const view = (q) => [q.take('a', NOW), q.take('front', NOW), q.take('a', NOW, { earlier: true }), q.waiting(NOW)];
+  const before = view(w.q);
+  assert.strictEqual(before[1].upTo, 5, 'ENTER: front still has seq 5 undelivered');
+  assert.strictEqual(w.q.trim(NOW), 3);
+  assert.deepStrictEqual(w.lines().map((l) => (l.t === 'event' ? `event ${l.seq}` : l)), [
+    { t: 'mark', seq: 5, at: NOW }, 'event 4', 'event 5',
+    { t: 'inspected', member: 'a', upTo: 4, at: NOW }, { t: 'inspected', member: 'front', upTo: 3, at: NOW },
+    { t: 'surfaced', member: 'a', ids: ['a:t3:0'], at: NOW },
+  ]);
+  assert.deepStrictEqual(view(w.q), before);
+  const again = w.mk();
+  assert.deepStrictEqual(view(again), before);
+  assert.strictEqual(again.add(ev('t6', 0, 'add', NOW)).seq, 6);
+});
+
+test('a trim that takes the newest event keeps the sequence, so the next event is still past the cursor', () => {
+  const w = queue();
+  w.q.add(ev('t1', 0, 'add', NOW - 10 * DAY));
+  w.q.commit(w.q.take('a', NOW - 10 * DAY));
+  assert.strictEqual(w.q.trim(NOW), 1);
+  const again = w.mk();
+  again.add(ev('t2', 0, 'add', NOW));
+  assert.strictEqual(again.take('a', NOW).upTo, 2);
+});
+
+test('a trim that dies before its rename leaves the old queue whole and no temp file', () => {
+  const w = queue({ fs: { ...fs, renameSync: () => { throw new Error('crash'); } } });
+  w.q.add(ev('t1', 0, 'add', NOW - 10 * DAY));
+  w.q.add(ev('t2', 0, 'add', NOW - DAY));
+  w.q.commit(w.q.take('a', NOW));
+  const text = fs.readFileSync(w.file, 'utf8');
+  assert.throws(() => w.q.trim(NOW), /crash/);
+  assert.strictEqual(fs.readFileSync(w.file, 'utf8'), text);
+  assert.deepStrictEqual(fs.readdirSync(w.dir), ['queue.jsonl']);
+  assert.deepStrictEqual(w.mk().waiting(NOW), [{ member: 'a', count: 1 }]);
+});
+
+test('an operator turn stops a running check on its member without advancing its cursor, and no check starts behind an operator turn', async () => {
+  const seen = [];
+  let releaseCheck = null;
+  let releaseAsk = null;
+  let aborts = 0;
+  const handle = {
+    async setMessages() {},
+    async turn(text, ctx) {
+      seen.push({ text, ctx });
+      if (text.includes('Scheduled review')) {
+        await new Promise((r) => { releaseCheck = r; });
+        throw Object.assign(new Error('@a turn aborted'), { code: 'aborted' });
+      }
+      if (text.includes('hold')) await new Promise((r) => { releaseAsk = r; });
+      return { text: ANSWER, isError: false, costUsd: 0.01, ms: 1200, usage: {}, numRequests: 1 };
+    },
+    async abort() { aborts += 1; if (releaseCheck) releaseCheck(); return true; },
+  };
+  const pool = { wake: async () => handle, release: () => {}, promptSha: () => null, promptAt: () => null, rebuildBefore: () => null };
+  const c = chat({}, { pool, supervisor: { handle: (name) => (name === '@a' ? handle : null) } });
+  const tick = async (until) => { for (let i = 0; i < 50 && !until(); i += 1) await new Promise(setImmediate); };
+  c.q.add(ev('t1', 0, 'add', NOW - MIN));
+  const checking = c.conv.review({ thread: 'a' });
+  await tick(() => releaseCheck);
+  assert.ok(releaseCheck, 'ENTER: the check turn is in flight');
+  const asking = c.conv.handle('@a anything new?');
+  await tick(() => seen.some((s) => s.text.includes('anything new?')));
+  const reached = seen.some((s) => s.text.includes('anything new?'));
+  if (releaseCheck) releaseCheck();
+  assert.strictEqual(reached, true, 'the operator turn waited behind the check');
+  assert.strictEqual((await checking).outcome, 'failed');
+  await asking;
+  assert.strictEqual(aborts, 1);
+  assert.ok(seen[1].ctx.includes(`${EVENTS_HEAD}\n- 2026-12-15 11:59Z a t1: opened\n`), seen[1].ctx);
+  assert.deepStrictEqual(c.lines().filter((l) => l.t === 'inspected').map((l) => l.upTo), [1]);
+  c.q.add(ev('t2', 0, 'add', NOW - MIN));
+  const held = c.conv.handle('@a hold on');
+  await tick(() => releaseAsk);
+  assert.ok(releaseAsk, 'ENTER: the operator turn is in flight');
+  assert.deepStrictEqual(await c.conv.review({ thread: 'a' }), { outcome: 'idle', id: null });
+  releaseAsk();
+  await held;
+  assert.strictEqual(seen.filter((s) => s.text.includes('Scheduled review')).length, 1);
+});
