@@ -178,7 +178,7 @@ test('the generalist gets the events not yet raised on every other member, by me
   q.add({ ...ev('t9', 0, 'cancel', NOW - 4 * MIN), team: 'other' });
   q.commit(q.take('a'), { text: 'nothing named', operator: true });
   q.add(ev('t4', 0, 'add', NOW - 2 * MIN));
-  const text = q.take('front').text;
+  const text = q.take('front', NOW, { earlier: true }).text;
   assert.strictEqual(text, [
     EVENTS_HEAD,
     '- 2026-12-15 11:56Z other t9: cancelled',
@@ -202,10 +202,10 @@ test('the generalist\'s block holds its bound over many events and says how many
   const { q } = queue(TWO);
   for (let i = 0; i < 250; i += 1) q.add(ev(`t${1000 + i}`, 0, 'add', NOW - (250 - i) * 1000));
   for (let i = 0; i < 3; i += 1) q.add({ ...ev(`t${10 + i}`, 0, 'merged', NOW - (10 - i) * MIN), team: 'b' });
-  const batch = q.take('front');
+  const batch = q.take('front', NOW, { earlier: true });
   const lines = batch.text.split('\n');
   assert.ok(Buffer.byteLength(batch.text) <= 4000, `${Buffer.byteLength(batch.text)} bytes`);
-  const more = lines.map((l) => /^- and (\d+) more on a$/.exec(l)).filter(Boolean);
+  const more = lines.map((l) => /^- and (\d+) more events on a$/.exec(l)).filter(Boolean);
   assert.strictEqual(more.length, 1, batch.text);
   const shownA = batch.shown.find((s) => s.member === 'a').ids;
   assert.ok(shownA.length > 50, 'ENTER: most of the block is a\'s newest events');
@@ -412,7 +412,7 @@ test('the earlier part shows at most 10 lines, newest first, then how many more'
     '- 2026-12-15 11:52Z a t6: opened',
     '- 2026-12-15 11:51Z a t5: opened',
     '- 2026-12-15 11:50Z a t4: opened',
-    '- and 3 more',
+    '- and 3 more events',
     '',
   ].join('\n'));
 });
@@ -427,8 +427,25 @@ test('under the size bound the earlier part folds before any new event', () => {
   const [fresh, earlier] = text.split(EARLIER_HEAD);
   for (let i = 0; i < 90; i += 1) assert.ok(fresh.includes(` a t${3000 + i}: opened\n`), `t${3000 + i}`);
   const shown = earlier.split('\n').filter((l) => / a t2\d{3}: opened$/.test(l));
-  const more = /\n- and (\d+) more\n$/.exec(earlier);
+  const more = /\n- and (\d+) more events\n$/.exec(earlier);
   assert.ok(shown.length > 0 && shown.length < 10, earlier);
   assert.strictEqual(Number(more[1]) + shown.length, 150);
   assert.strictEqual(shown[0], '- 2026-12-14 12:02Z a t2149: opened');
+});
+
+test('a review and a late lead reply on the generalist get only its own new events, never the other members\' block', async () => {
+  const c = chat(TWO);
+  c.q.add({ ...ev('t7', 0, 'verdict', NOW - 3 * MIN, { verdict: 'REWORK', round: 1 }), team: 'b' });
+  c.q.add({ ...ev('t9', 0, 'cancel', NOW - 2 * MIN), team: 'other' });
+  c.plan.push({ text: 'NOTHING' });
+  assert.strictEqual((await c.conv.review({ thread: 'front' })).outcome, 'nothing');
+  c.q.add({ ...ev('t8', 0, 'merged', NOW - MIN), team: 'other' });
+  c.plan.push({ text: 'b t7 went back for rework.\n\nclaims: 1 answered' });
+  await c.conv.followUp({ thread: 'front', text: 'the lead answered', op: 'op-1' });
+  const [review, followup] = c.ctxs();
+  assert.ok(review.includes(`${EVENTS_HEAD}\n- 2026-12-15 11:58Z other t9: cancelled\n`), review);
+  assert.ok(followup.includes(`${EVENTS_HEAD}\n- 2026-12-15 11:59Z other t8: merged\n`), followup);
+  for (const ctx of [review, followup]) assert.ok(!ctx.includes(OTHERS_HEAD) && !ctx.includes('b t7'), ctx);
+  assert.deepStrictEqual(c.lines().filter((l) => l.t === 'surfaced'), []);
+  assert.deepStrictEqual(c.q.waiting(), [{ member: 'b', count: 1 }, { member: 'front', count: 2 }]);
 });
