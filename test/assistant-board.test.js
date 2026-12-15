@@ -80,7 +80,7 @@ const CASES = [
     hold: '"boxHoldReason":"runner unreachable"',
     extra: [],
     calls: [{ tool: 'ticket', args: { team: 'clodex', id: 't9123' } }, { tool: 'board', args: { team: 'clodex' } }],
-    says: ['board clodex: 0 open, 1 in verify, 3 closed\\nt9123 done, in verify @clodex-hand-9123 Search: highlight every match in the file view'],
+    says: ['board clodex: 0 open, 1 in verify, 3 closed\\nt9123 done, in verify, held @clodex-hand-9123 Search: highlight every match in the file view'],
     queue: [
       ['t9120', 'ticket-opened'], ['t9121', 'ticket-opened'], ['t9122', 'ticket-opened'], ['t9123', 'ticket-opened'],
       ['t9120', 'ticket-done'], ['t9121', 'ticket-done'], ['t9122', 'ticket-done'], ['t9120', 'review-verdict'], ['t9121', 'review-verdict'],
