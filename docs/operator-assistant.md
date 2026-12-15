@@ -19,15 +19,17 @@ Just type: any sentence is answered, and the Assistant works out which project i
 
 A project's conversation does not hold every record. It starts from the scope's card, the open and most recent records whole and a metadata index of the rest, at most 48000 bytes; each message adds up to 8 records ranked against its words, and the Assistant looks up the rest with its `records` tool (see [What a thread holds](assistant-chat.md#what-a-thread-holds)). An answer that cites a record it never read whole shows a dim line `cited without reading: <ids>`.
 
-One turn runs at a time. **Stop** ends the running turn. Switching acting to **Off** also stops every member.
+Each member answers one message at a time, but different members answer at the same time: a second question about another project does not wait behind a long answer. A second message to a member that is still answering waits for it and is answered in the order you sent them. **Stop** ends the answer of the conversation selected in the console, or of the member named, and leaves the others running; with no conversation selected yet it stops every answer. Switching acting to **Off** stops every answer and every member.
 
 ## The pool
 
 The Assistant is a pool of members, one per conversation: `front`, the general one, and one per project (`clodex`) or project topic (`clodex/assistant`). Each member is its own clodent process, started when a message for it arrives and stopped after 55 minutes without a turn. At most four members run at once: starting a fifth stops the one used least recently that is not answering; when all four are answering, the fifth waits, and a message from you goes ahead of a turn the host started. Consults and `/challenge` run on a separate worker process, as before.
 
-A member's system prompt is the fixed core text followed by its conversation's head (for a project: its card, the records loaded whole and the index of the rest). It is written when the member starts, to `members/<name>/system.md`, and is not touched while the member runs, so every turn reuses the cached prompt. A record written while a member runs reaches it the usual way: named in each message's context, and attached when it matches the words. The prompt takes it in at the member's next start.
+A member's system prompt is the fixed core text followed by its conversation's head (for a project: its card, the records loaded whole and the index of the rest). It is written when the member starts, to `members/<name>/system.md`, and is not touched while the member runs, so every turn reuses the cached prompt. A record written or changed while a member runs reaches it without touching the prompt: the next message names it by id and date in its context, and attaches it whole once, when it fits the per-message room (8 records, 16000 bytes). A prompt built more than 24 hours ago is rebuilt when its member next wakes, even if it never went idle; the age is counted from the build time the pool keeps, not from the file.
 
-`state()` lists the members in `pool`: name, `cold`, `warm` or `working`, the last turn, whether you or the host woke it last, its pid and the hash of its prompt.
+An answer the host started without a message from you, such as the answer to a lead's late reply, is marked `automation` in the log and shown with an "automation" line in the console. It never changes the current topic and can never send anything.
+
+`state()` lists the members in `pool`: name, `cold`, `warm` or `working` (answering now, or waiting for room to start), the last turn, whether you or the host woke it last, its pid and the hash of its prompt. The console shows a working line for each member that is `working`.
 
 ## How current its answers are
 
@@ -43,7 +45,7 @@ The switch in the header sets acting:
 |---|---|
 | **On** | delivered to the team's lead as you |
 | **Dry** | logged as it would be sent; nothing is delivered |
-| **Off** | refused; work already accepted may complete |
+| **Off** | refused; every running answer is stopped |
 
 A first **Enable** sets acting to **Dry**. A `stop` file in `~/.clodex/assistant/` forces **Off**. Every act and every refusal is listed in the **Activity** tab with its cause.
 
@@ -80,7 +82,7 @@ Under `~/.clodex/assistant/`:
 | `cost/` | the cost ledger |
 | `replies.json` | replies a lead still owes |
 | `events/queue.jsonl` | ticket events noted for each conversation, and which were seen and raised |
-| `chan/<member>/`, `chan/worker/` | the tool socket of each running clodent; removed when it stops |
+| `chan/<hash>/`, `chan/worker/` | the tool socket of each running clodent, a member's under the first 6 hex digits of the sha256 of its name; removed when it stops |
 | `members/<member>/` | a member's system prompt (`system.md`) and work dir |
 
 The API key is never shown in the console, returned over IPC, or written to these files: it reads as `[key]`.
