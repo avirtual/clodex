@@ -90,17 +90,17 @@ function createLedger({ dir }) {
     return round6(Math.max(RESERVE_FLOOR_USD, 2 * Math.max(0, ...recent), 1.5 * (Number(estimateUsd) || 0)));
   }
 
-  function dispatch({ id, now, topic, estimateUsd = 0 }) {
+  function dispatch({ id, now, topic, marker = null, estimateUsd = 0 }) {
     const reservedUsd = reservation(estimateUsd);
-    return append({ at: new Date(now).toISOString(), day: localDay(now), id, kind: 'dispatch', topic, reservedUsd });
+    return append({ at: new Date(now).toISOString(), day: localDay(now), id, kind: 'dispatch', topic, ...(marker ? { marker } : {}), reservedUsd });
   }
 
-  function settle({ id, now, day, topic, model, result, error = null, tag = null }) {
+  function settle({ id, now, day, topic, marker = null, model, result, error = null, tag = null }) {
     const u = (result && result.usage) || {};
     const requests = result ? result.numRequests : 0;
     const t = normTag(tag, requests);
     return append({
-      at: new Date(now).toISOString(), day, id, kind: 'turn', topic, model,
+      at: new Date(now).toISOString(), day, id, kind: 'turn', topic, ...(marker ? { marker } : {}), model,
       usd: result ? result.costUsd : 0,
       in: u.input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, out: u.output_tokens || 0,
       requests, error, ...(t ? { tag: t } : {}),

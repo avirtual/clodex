@@ -226,7 +226,7 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   assert.deepStrictEqual(shape, {
     home: 'string', accountDir: 'string', bin: 'string', recordsRoot: 'string', records: 'object', ports: 'object', fs: 'object',
     deliverAsOperator: 'function', resolveLead: 'function', ticketOf: 'function', hasTeam: 'function', listTeams: 'object', teamStamp: 'function', leadOf: 'function',
-    seatCursor: 'function', seatState: 'function', broadcast: 'function', proxyBase: 'object', onTicketEvent: 'function', log: 'object', peerRows: 'object', peerConnection: 'object',
+    seatCursor: 'function', seatState: 'function', broadcast: 'function', proxyBase: 'object', onTicketEvent: 'function', notify: 'function', log: 'object', peerRows: 'object', peerConnection: 'object',
   });
   const t = pathFor(w.registryDir, 'clodex-hand', 'transcript');
   fs.writeFileSync(t, 'abcdef');
@@ -253,9 +253,19 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
   const w = world();
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; }, proxyBase }));
   assert.deepStrictEqual(Object.keys(got).sort(), [
-    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'log', 'onTicketEvent', 'peerConnection', 'peerRows', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
+    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'log', 'notify', 'onTicketEvent', 'peerConnection', 'peerRows', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
   ]);
   assert.strictEqual(got.proxyBase, proxyBase);
+});
+
+test('createOpAssistant binds the review note to the operator inbox store', () => {
+  const added = [];
+  let got = null;
+  const w = world();
+  createOpAssistant(w.deps({ notifications: { list: () => [], add: (n) => { added.push(n); return { id: 'n1' }; } }, createService: (o) => { got = o; return { dispose() {} }; } }));
+  got.notify({ from: 'Assistant · clodex', body: 't1 needs you' });
+  assert.deepStrictEqual(added, [{ from: 'Assistant · clodex', workspaceId: null, body: 't1 needs you' }]);
+  assert.strictEqual(require('../open-requests.js').annotate(added[0]).replyable, false);
 });
 
 test('createOpAssistant subscribes the service to the engine\'s ticket change source, and the engine hands it over', () => {

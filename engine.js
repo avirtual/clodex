@@ -207,11 +207,11 @@ function opAssistantUnavailable(detail) {
       enabled: true, readOnly: true, holder: null, proc: 'down', needs: 'error', current: null, acting: 'off', busy: false, scopes: [],
       spend: { day: null, usd: 0, turns: 0, unsettled: 0, unsettledUsd: 0, allUsd: 0 },
       next: null, procs: { desk: 'down', worker: null }, watch: null, away: null, held: 0, queue: 0,
-      events: {},
+      events: {}, reviews: {},
     }),
     log: no, send: async () => no(), abort: async () => no(), setConfig: async () => no(), activity: no, compare: no,
     clearUnknown: async () => no(), enable: no, disable: no, digest: no, resolveHeld: no, setAway: no, setCurrent: no,
-    members: no, membersApply: async () => no(), membersDismiss: no,
+    members: no, membersApply: async () => no(), membersDismiss: no, review: async () => no(),
     dispose: () => {},
   };
 }
@@ -263,6 +263,7 @@ function createOpAssistant({
       broadcast: (entry) => manager._broadcast(OP_ASSISTANT_CHANGED, { entries: [entry], state: true }),
       proxyBase,
       onTicketEvent: (fn) => (ticketEvents ? ticketEvents.on(fn) : () => {}),
+      notify: ({ from, body }) => { if (notifications) notifications.add({ from, workspaceId: null, body }); },
       log,
     });
     const setConfig = (patch) => {
