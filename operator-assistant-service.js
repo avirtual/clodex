@@ -299,6 +299,7 @@ function createService({
     if (!pool || rebuiltDay === day) return false;
     rebuiltDay = day;
     pool.markRebuild(now().getTime());
+    if (eventsQueue) eventsQueue.trim(now().getTime());
     return true;
   }
 

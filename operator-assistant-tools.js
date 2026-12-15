@@ -439,6 +439,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       else {
         let out = await PORT_CALL[tool](local, args);
         if (out === NO_SOURCE) return refuseCall('unavailable', `${tool} has no source here`);
+        if (isUnavailable(out)) return refuseCall('unavailable', out.reason, out.reason);
         if (tool === 'ticket' && out && allowed && !allowed.includes(ticketTeam(local, out, args.team))) return notYours();
         if (tool === 'board') out = inTeams(local, out, allowed, args.team);
         text = out === null ? null : FORMAT[tool](out, args);

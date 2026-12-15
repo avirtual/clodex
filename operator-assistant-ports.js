@@ -369,7 +369,7 @@ function createLocalPorts({
   async function inbox({ team, unread = false, limit = 20 } = {}) {
     let all;
     if (!notifications || typeof notifications.list !== 'function') return NO_SOURCE;
-    try { all = notifications.list(); } catch { return []; }
+    try { all = notifications.list(); } catch (e) { return unavailable(`the inbox could not be read: ${(e && e.message) || e}`); }
     let list = (Array.isArray(all) ? all : []).filter((n) => n && typeof n.id === 'string');
     if (unread) list = list.filter((n) => n.readAt == null);
     if (team !== undefined) {
