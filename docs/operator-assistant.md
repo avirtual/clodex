@@ -21,6 +21,22 @@ A project's conversation does not hold every record. It starts from the scope's 
 
 One turn runs at a time. **Stop** ends the running turn. Switching acting to **Off** also stops every member.
 
+## Who answers a message
+
+You never need to say which project a message is about. The app decides who answers, in this order:
+
+1. A message that starts with `@name` goes to that name, and nothing else is asked.
+2. Otherwise a small, cheap model (the router) is asked which member's subject the message is. It sees only the list of members (their names, teams, most used topic names and the date of their newest record), your last three messages with who answered each and how long ago, which members are waiting on a lead's answer, and the new message. It never sees an answer, a record or anything a lead wrote, and it can only name a member that exists.
+3. Before its choice is taken, the app checks the message itself: when it names two projects, or names a project other than the one chosen, the general assistant answers.
+4. A sure choice is taken. An unsure one, or a reply that is not a member, goes to the general assistant.
+5. When the router does not answer within 2.5 seconds or fails, the member that last answered you, within the last 10 minutes, keeps the conversation, unless the message names a project; otherwise the general assistant answers.
+
+A member that gets a message that is not its subject passes it to the general assistant, which may hand it on. The console shows only who answered.
+
+Routing never decides where a message to a lead goes. Each project member can send only to its own team's lead; the general assistant sends to no lead, and a member that reads several teams is refused a send unless it is told which one.
+
+The router is its own clodent process (`router`): no tools, no socket, not counted among the four members, model `claude-haiku-5-5` unless `routerModel` is set in `config.json`. Its cost is in the ledger under `router`. Each message gets one line in `log/routes.jsonl`: the turn id, the time, who was chosen, how (`address`, `router`, `check`, `recency` or `fallback`), the router's confidence, time and cost; later lines with the same turn id add `handedOver` when the answer was passed on and `readdressedWithin2m` when you named another member with `@` within two minutes. It holds no message text.
+
 ## The pool
 
 The Assistant is a pool of members, one per conversation: `front`, the general one, and one per project (`clodex`) or project topic (`clodex/assistant`). Each member is its own clodent process, started when a message for it arrives and stopped after 55 minutes without a turn. At most four members run at once: starting a fifth stops the one used least recently that is not answering; when all four are answering, the fifth waits, and a message from you goes ahead of a turn the host started. Consults and `/challenge` run on a separate worker process, as before.
@@ -82,5 +98,7 @@ Under `~/.clodex/assistant/`:
 | `events/queue.jsonl` | ticket events noted for each conversation, and which were seen and raised |
 | `chan/<member>/`, `chan/worker/` | the tool socket of each running clodent; removed when it stops |
 | `members/<member>/` | a member's system prompt (`system.md`) and work dir |
+| `router/work/` | the router's empty work dir |
+| `log/routes.jsonl` | who answered each message and how it was chosen |
 
 The API key is never shown in the console, returned over IPC, or written to these files: it reads as `[key]`.
