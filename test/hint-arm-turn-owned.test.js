@@ -145,7 +145,7 @@ function mkUnitArm() {
   const steps = [];
   const calls = [];
   const arm = createHintArm({
-    retriever: { retrieve: (d) => [{ id: { a: 'uA', z: 'uB' }[String(d)[0]] || 'uC', evidence: { hits: ['x'], score: 1 } }] },
+    retriever: { retrieve: (d) => [{ id: String(d).endsWith('omicron') ? 'uE' : { a: 'uA', z: 'uB' }[String(d)[0]] || 'uC', evidence: { hits: ['x'], score: 1 } }] },
     compose: (rs) => rs.map((r) => `UNIT-${r.id}`).join('\n'),
     terms: (t) => String(t).split(/\s+/).filter(Boolean),
     loadState: () => 'absent',
@@ -232,4 +232,50 @@ test('turn_end: the turn after next arms back on the first id', async () => {
       ['DELETE', 'memory-context'],
     ]);
   } finally { mock.timers.reset(); }
+});
+
+for (const prior of [null, 'memory-context']) {
+  test(`turn_end on the vendored proxy: Enter on a draft changed after its pre-arm replaces that pre-arm (prior turn: ${prior || 'none'})`, async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const { arm, steps, calls } = mkUnitArm();
+      const want = prior ? 'memory-context-next' : 'memory-context';
+      if (prior) {
+        const a = arm.onDraft('s', DRAFT_B, CTX, { final: true });
+        arm.onSubmit('s');
+        await a;
+        await settle();
+        steps.push(['send', 'a1', ['uA']], ['commit', 'a1', true]);
+      }
+      arm.onDraft('s', 'alpha beta gamma delta', CTX);
+      mock.timers.tick(0);
+      await settle();
+      assert.strictEqual(arm._armedIds('s'), 'uA', 'ENTER: the draft pre-armed uA');
+      const landed = arm.onDraft('s', 'alpha beta gamma delta omicron', CTX, { final: true });
+      arm.onSubmit('s');
+      await landed;
+      await settle();
+      assert.deepStrictEqual(calls, [
+        ...(prior ? [['POST', 'memory-context', 'UNIT-uB']] : []),
+        ['POST', want, 'UNIT-uA'],
+        ['POST', want, 'UNIT-uE'],
+      ]);
+      steps.push(['send', 't1', prior ? ['uA', 'aA', 'uB'] : ['uB']]);
+      const w = wire(steps);
+      assert.ok(w.t1.includes('UNIT-uE'), 'the submitted turn carries the final draft\'s uE');
+      assert.ok(!w.t1.includes('UNIT-uA'), 'and not the superseded pre-arm\'s uA');
+      assert.ok(!w.t1.includes('UNIT-uB'), 'nor the prior turn\'s uB');
+    } finally { mock.timers.reset(); }
+  });
+}
+
+test('turn_end: a context reset after a turn arm clears both memory ids', async () => {
+  const { arm, calls } = mkUnitArm();
+  const a = arm.onDraft('s', DRAFT, CTX, { final: true });
+  arm.onSubmit('s');
+  await a;
+  await settle();
+  arm.onContextReset('s', CTX);
+  await settle();
+  assert.deepStrictEqual(calls, [['POST', 'memory-context', 'UNIT-uA'], ['DELETE', 'memory-context'], ['DELETE', 'memory-context-next']]);
 });

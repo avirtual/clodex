@@ -299,8 +299,8 @@ function createHintArm({
   const idOf = (st) => (st && st.post && st.post.id) || HINT_ID;
 
   // THE REGISTER IS LAST-WRITE-WINS, AND THE EMPTY WRITE IS THE ONE THAT WAS
-  // MISSING. Re-ranking a changed draft already overwrites the hint on the fixed
-  // id, but a draft that edits its way out of matching ANYTHING used to leave the
+  // MISSING. Re-ranking a changed draft already overwrites the hint, but a
+  // draft that edits its way out of matching ANYTHING used to leave the
   // previous winner registered, so it rode a turn it no longer described.
   function clearArmed(key, ctx) {
     const st = armed.get(key);
@@ -504,7 +504,8 @@ function createHintArm({
     try { text = compose(results); } catch (e) { debug(`compose failed: ${e.message}`); return; }
     if (!text) { nothing(); return; }
     const turnEnd = popsAtTurnEnd(base);
-    const id = turnEnd && st.turnId === HINT_ID ? NEXT_HINT_ID : HINT_ID;
+    const own = !preArm && turnEnd && st.replaces && st.replaces.turnEnd ? st.replaces.id : null;
+    const id = own || (turnEnd && st.turnId === HINT_ID ? NEXT_HINT_ID : HINT_ID);
     if (preArm || !turnEnd) st.lastIds = ids;
     else st.turnId = id;
     let p;
@@ -580,6 +581,7 @@ function createHintArm({
         if (!ctx.base || !ctx.route || !ctx.agent) { gated(key, ctx); return; }
         const p = st.post;
         if (p && p.preArm && !p.submitted && !p.void && p.draft === draft && now() - p.postedAt < TTL_S * 1000) return p.settled ? undefined : p.promise;
+        st.replaces = p && p.preArm && !p.submitted && !p.void ? p : null;
         st.finalGen = genOf(key);
         return go(false);
       }
@@ -650,10 +652,12 @@ function createHintArm({
       if (!base || !route) return;
       const st = armed.get(agent);
       if (st) { st.lastIds = null; if (st.post) st.post.void = true; }
-      try {
-        Promise.resolve(clearHints({ base, route, id: idOf(st) }))
-          .catch((e) => debug(`reset clear failed for ${route}: ${e && e.message}`));
-      } catch (e) { debug(`reset clear threw for ${route}: ${e.message}`); }
+      for (const id of st && st.turnId ? [HINT_ID, NEXT_HINT_ID] : [HINT_ID]) {
+        try {
+          Promise.resolve(clearHints({ base, route, id }))
+            .catch((e) => debug(`reset clear failed for ${route}: ${e && e.message}`));
+        } catch (e) { debug(`reset clear threw for ${route}: ${e.message}`); }
+      }
     },
 
     // Session teardown. The COOLDOWN LEDGER GOES WITH IT, because it is keyed by
