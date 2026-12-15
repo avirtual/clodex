@@ -526,7 +526,7 @@ test('an operator turn stops a running check on its member without advancing its
   const reached = seen.some((s) => s.text.includes('anything new?'));
   if (releaseCheck) releaseCheck();
   assert.strictEqual(reached, true, 'the operator turn waited behind the check');
-  assert.strictEqual((await checking).outcome, 'failed');
+  assert.strictEqual((await checking).outcome, 'deferred');
   await asking;
   assert.strictEqual(aborts, 1);
   assert.ok(seen[1].ctx.includes(`${EVENTS_HEAD}\n- 2026-12-15 11:59Z a t1: opened\n`), seen[1].ctx);

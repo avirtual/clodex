@@ -126,7 +126,7 @@ Each night, at 4 in the morning local time, every member's prompt is marked to b
 
 Two settings in `config.json`: `reviewEveryMin` (minutes between checks, default 30, at most 1440; `0` turns the checks off, a larger value uses 30) and `rebuildAtHour` (the local hour of the nightly rebuild, 0 to 23, default 4). They are read when the app starts.
 
-The Members tab shows the time and result of each member's last check (nothing for you, wrote to you, or failed); `state()` has them under `reviews`. Check turns are in the cost ledger with the marker `review` beside the member. `node scripts/assistant-chat.js --tools <team>` takes `/review` to run one check now.
+The Members tab shows the time and result of each member's last check (nothing for you, wrote to you, put off, or failed); `state()` has them under `reviews` as `nothing`, `posted`, `deferred` or `failed`. A check stopped because you sent its member a message is `deferred` ("put off, you were talking to it"): it raises no Inbox entry, is not a failure, and runs again at the next scheduled time. A check that errors is `failed`. Check turns are in the cost ledger with the marker `review` beside the member. `node scripts/assistant-chat.js --tools <team>` takes `/review` to run one check now.
 
 ## Seeing what it sends
 

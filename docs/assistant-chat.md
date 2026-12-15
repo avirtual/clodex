@@ -81,7 +81,7 @@ Runs the same conversation through the assistant service, with the read tools an
 - The reads come from disk: `board` and `ticket` from the team's ticket store, `team` from its manifest, `records` from `--records`. `seats`, `seat_output`, `seat_files` and `inbox` answer "nothing found".
 - Acting is forced to `dry`: `request_status` and `message_lead` write a `would` entry to the log and send nothing.
 - After each answer one dim line per tool call: `tool <name> · <bytes> B · ok|refused`; each act entry prints as `act <verb> <state>`.
-- `/review` runs one scheduled review now (see [What it does while you are away](operator-assistant.md#what-it-does-while-you-are-away)) on the events queued under `--home`, and prints one dim line per member reviewed: `review: <member> nothing|posted|failed`.
+- `/review` runs one scheduled review now (see [What it does while you are away](operator-assistant.md#what-it-does-while-you-are-away)) on the events queued under `--home`, and prints one dim line per member reviewed: `review: <member> nothing|posted|deferred|failed`.
 - It takes the service lock `service.lock` under `--home`; while another assistant holds it, it refuses to start and names the holder's pid.
 
 clodent finds the tools through its environment: `CLODEX_INTENT_SOCK` is the socket `chan/<member>/tools.sock` under `--home`, one per pool member (see [The pool](operator-assistant.md#the-pool)), `CLODEX_INTENT_CRED` the credential each call carries, and the tool catalog is `mcp-tools.json` beside the socket. clodent must report the catalog's tools as `mcp__clodex__<name>` in its init line, or the process is refused at start.

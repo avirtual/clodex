@@ -261,7 +261,7 @@ function rowOf(e, ctx = {}) {
     case 'throttled':
       return base(e, ctx, { chip: e.team || '', text: `throttled${e.why ? `: ${e.why}` : ''}`, dim: true });
     case 'review':
-      return base(e, ctx, { chip: e.thread || '', text: `scheduled review: ${e.outcome === 'nothing' ? 'nothing for you' : `failed${e.text ? `: ${e.text}` : ''}`}`, dim: true });
+      return base(e, ctx, { chip: e.thread || '', text: `scheduled review: ${e.outcome === 'nothing' || e.outcome === 'deferred' ? REVIEW_WORDS[e.outcome] : `failed${e.text ? `: ${e.text}` : ''}`}`, dim: true });
     case 'route':
       return base(e, ctx, { chip: e.proc || '', text: routeText(e), dim: true });
     default:
@@ -385,7 +385,7 @@ function proposalText(p) {
   return p.from ? `Proposal: move team ${p.team} from ${p.from} to ${p.to}` : `Proposal: add team ${p.team} to ${p.to}`;
 }
 
-const REVIEW_WORDS = { nothing: 'nothing for you', posted: 'wrote to you', failed: 'failed' };
+const REVIEW_WORDS = { nothing: 'nothing for you', posted: 'wrote to you', deferred: 'put off, you were talking to it', failed: 'failed' };
 
 function reviewText(rv, timeOf) {
   return rv && rv.at ? `last review ${timeOf(rv.at)}: ${REVIEW_WORDS[rv.outcome] || rv.outcome}` : 'no review yet';

@@ -84,8 +84,10 @@ function world({ acting = 'on', replies = ['NOTHING'], memberCalls, crashOnTurn,
             const row = { member: name, text: a[0], ctx: a[1], open: true };
             turns.push(row);
             if (over.onTurn) over.onTurn(row);
-            try { return await (over.hold && a[0].includes('hold') ? over.hold.then(() => turn(...a)) : turn(...a)); } finally { row.open = false; }
+            try { return await (over.hold && a[0].includes(over.holdOn || 'hold') ? over.hold.then(() => turn(...a)) : turn(...a)); } finally { row.open = false; }
           };
+          const abort = h.abort;
+          h.abort = (...a) => { if (over.onAbort) over.onAbort(name); return abort(...a); };
         }
         return h;
       };
@@ -259,6 +261,46 @@ test('a review that throws advances no cursor, posts nothing and records failed 
   } finally {
     fault.mock.restore();
     svc.dispose();
+  }
+});
+
+test('a check stopped because the operator spoke records deferred and shows as put off; a check that fails records failed; neither raises an Inbox entry', async () => {
+  let open;
+  const hold = new Promise((r) => { open = r; });
+  let entered;
+  const inFlight = new Promise((r) => { entered = r; });
+  let aborted;
+  const stopped = new Promise((r) => { aborted = r; });
+  const w = world({ replies: ['NOTHING'] });
+  const a = createService(w.deps({ hold, holdOn: 'Scheduled review', onTurn: (row) => { if (row.text.startsWith('Scheduled review')) entered(); }, onAbort: () => aborted() }));
+  try {
+    w.fire('clodex', 't1', 0);
+    const checking = a.review();
+    await inFlight;
+    const sending = a.send({ text: '@clodex anything new?' });
+    await stopped;
+    open();
+    assert.deepStrictEqual((await checking).reviewed, [{ member: 'clodex', outcome: 'deferred' }]);
+    await sending;
+    assert.strictEqual(a.state().reviews.clodex.outcome, 'deferred');
+    assert.deepStrictEqual(w.logLines().filter((e) => e.kind === 'review').map((e) => [e.thread, e.outcome]), [['clodex', 'deferred']]);
+    assert.deepStrictEqual(w.notes, []);
+    const m = membersModel({ ok: true, rev: 1, members: [{ id: 'clodex', label: 'clodex', state: 'warm', sources: [] }], unassigned: [], proposals: [] }, a.state().reviews, (iso) => iso.slice(11, 16));
+    assert.deepStrictEqual(m.members.map((x) => x.review), ['last review 12:00: put off, you were talking to it']);
+  } finally {
+    a.dispose();
+  }
+  const f = world({ crashOnTurn: 1 });
+  const b = createService(f.deps());
+  try {
+    f.fire('clodex', 't1', 0);
+    assert.deepStrictEqual((await b.review()).reviewed, [{ member: 'clodex', outcome: 'failed' }]);
+    assert.strictEqual(b.state().reviews.clodex.outcome, 'failed');
+    assert.deepStrictEqual(f.notes, []);
+    const m = membersModel({ ok: true, rev: 1, members: [{ id: 'clodex', label: 'clodex', state: 'warm', sources: [] }], unassigned: [], proposals: [] }, b.state().reviews, (iso) => iso.slice(11, 16));
+    assert.deepStrictEqual(m.members.map((x) => x.review), ['last review 12:00: failed']);
+  } finally {
+    b.dispose();
   }
 });
 
@@ -449,6 +491,7 @@ test('the console shows each member\'s last review in the Members view and a rev
   assert.strictEqual(m.frontReview, 'General assistant: last review 11:00: nothing for you');
   const row = rowOf({ id: 'a1', kind: 'review', thread: 'clodex', outcome: 'failed', text: 'exited 3', at: '2026-12-15T12:00:00.000Z' }, { timeOf: (iso) => iso });
   assert.strictEqual(row.text, 'scheduled review: failed: exited 3');
+  assert.strictEqual(rowOf({ id: 'a2', kind: 'review', thread: 'clodex', outcome: 'deferred', text: '@clodex check stopped for an operator turn', at: '2026-12-15T12:00:00.000Z' }, { timeOf: (iso) => iso }).text, 'scheduled review: put off, you were talking to it');
 });
 
 test('assistant-chat --tools polls the board for changes another process wrote, and /review then runs one review turn on the member covering that team', async () => {

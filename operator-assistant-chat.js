@@ -601,9 +601,10 @@ function createConversation({
     const common = { thread, job: 'review', role: job.role };
     const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
     if (job.stopped || (r.outcome !== 'answer' && r.outcome !== 'decline')) {
+      const outcome = job.stopped ? 'deferred' : 'failed';
       const text = job.stopped ? `${job.proc} check stopped for an operator turn` : r.text;
-      const line = emit({ kind: 'review', ...common, outcome: 'failed', text, ...(r.usd === null ? {} : spend), tools: r.tools });
-      return { outcome: 'failed', id: line.id };
+      const line = emit({ kind: 'review', ...common, outcome, text, ...(r.usd === null ? {} : spend), tools: r.tools });
+      return { outcome, id: line.id };
     }
     const said = String(r.text || '').trim();
     if (r.outcome === 'decline' || NOTHING_RE.test(said)) {
