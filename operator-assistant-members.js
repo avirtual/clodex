@@ -15,6 +15,7 @@ const PROPOSE_VERB = 'propose_assignment';
 
 const coded = (code, detail) => ({ ok: false, code, detail });
 const label = (v) => typeof v === 'string' && LABEL_RE.test(v);
+const memberId = (v) => label(v) && v !== FRONT && v !== '__proto__';
 
 function teamIdOf(name, stamp) {
   return `${name}@${Number.isSafeInteger(stamp) && stamp > 0 ? stamp : 0}`;
@@ -40,7 +41,7 @@ function validTable(t) {
   if (!t.members || typeof t.members !== 'object' || Array.isArray(t.members)) return false;
   const keys = new Set();
   for (const [id, m] of Object.entries(t.members)) {
-    if (!label(id) || id === FRONT || !m || typeof m !== 'object') return false;
+    if (!memberId(id) || !m || typeof m !== 'object') return false;
     if (!label(m.label)) return false;
     if (m.scope !== undefined && m.scope !== id) return false;
     if (!Array.isArray(m.sources)) return false;
@@ -100,7 +101,7 @@ function createMembers({
   }
 
   function scopeNames() {
-    try { return [...new Set((scopes() || []).filter(label))].sort(); } catch { return []; }
+    try { return [...new Set((scopes() || []).filter(memberId))].sort(); } catch { return []; }
   }
 
   function computed() {
@@ -141,17 +142,18 @@ function createMembers({
     const live = liveTeams();
     const liveKeys = new Map([...live].map(([name, s]) => [keyOf(s), name]));
     const owner = new Map();
-    const members = {};
+    const members = Object.create(null);
     const ids = new Set(Object.keys(t.members));
     if (t.file) for (const s of scopeNames()) if (s !== FRONT) ids.add(s);
     for (const id of [...ids].sort()) {
-      const m = t.members[id] || { label: id, scope: id, sources: [] };
+      const has = Object.hasOwn(t.members, id);
+      const m = has ? t.members[id] : { label: id, scope: id, sources: [] };
       const sources = m.sources.map((s) => {
         const key = keyOf(s);
         owner.set(key, id);
         return { ...s, key, name: nameOf(s.team), live: liveKeys.has(key) };
       });
-      members[id] = { id, label: m.label, ...(m.scope ? { scope: m.scope } : {}), stored: !!t.members[id] || !t.file, sources };
+      members[id] = { id, label: m.label, ...(m.scope ? { scope: m.scope } : {}), stored: has || !t.file, sources };
     }
     const unassigned = [...live].sort((x, y) => (x[0] < y[0] ? -1 : 1)).filter(([, s]) => !owner.has(keyOf(s))).map(([name, s]) => ({ name, key: keyOf(s) }));
     return { rev: t.rev, file: t.file, invalid: t.invalid, members, owner, live, unassigned };
@@ -174,7 +176,7 @@ function createMembers({
     const base = r.table || computed();
     if (rev !== base.rev) return coded('stale', `the table is at revision ${base.rev}; refresh and try again`);
     const v = view();
-    const members = {};
+    const members = Object.create(null);
     for (const [id, m] of Object.entries(base.members)) members[id] = { ...m, sources: m.sources.map((s) => ({ ...s })) };
     const lost = [];
     const touched = new Set();
@@ -184,7 +186,7 @@ function createMembers({
     };
     const k = change.kind;
     if (k === 'add-member') {
-      if (!label(change.id) || change.id === FRONT) return coded('invalid', 'id must be a safe name and not front');
+      if (!memberId(change.id)) return coded('invalid', 'id must be a safe name and not front');
       if (members[change.id] || v.members[change.id]) return coded('invalid', `member ${change.id} exists`);
       const lab = change.label === undefined ? change.id : change.label;
       if (!label(lab)) return coded('invalid', 'label must be a safe name');

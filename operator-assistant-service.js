@@ -377,6 +377,11 @@ function createService({
       now: () => now().getTime(), append: durable, note: noted, log, secretIn, watch: watchOf(),
       sourceOf: (team) => { const o = members.ownerOfTeam(team); return o ? o.key : null; },
       revalidate: stillOwns,
+      ticketTeam: (t, team) => {
+        const local = ports && ports.local;
+        if (!t || typeof t.assignee !== 'string' || !t.assignee || !local || typeof local.seatTeam !== 'function') return team;
+        try { return local.seatTeam(t.assignee) || team; } catch { return team; }
+      },
       onSent: (job, to) => { const m = memberOfJob(job); if (m && m !== FRONT) anchors.set(m, to.team); },
     });
   }

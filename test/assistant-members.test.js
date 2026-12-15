@@ -114,16 +114,17 @@ test('dropping a source removes its queued events for that member, and the drop 
   assert.deepStrictEqual(kept(mk()), ['- 1970-01-01 00:00Z b t2: opened']);
 });
 
-function actsRig({ owns = () => true } = {}) {
+function actsRig({ owns = () => true, ticket = null, ticketTeam = null } = {}) {
   const delivered = [];
   const acts = createActs({
     dir: null, mode: () => 'on', now: () => 1000, mintRef: () => 'as-ref',
     resolveLead: async (team) => `${team}-lead`,
-    ticketOf: async ({ id }) => ({ id, state: 'open', spec: 'Same id\n', events: [] }),
+    ticketOf: async ({ id }) => ticket || ({ id, state: 'open', spec: 'Same id\n', events: [] }),
     deliverAsOperator: (seat) => { delivered.push(seat); return { ok: true, status: 'delivered' }; },
     append: (e, at) => ({ at, ...e }), read: () => [], note: () => {},
     sourceOf: (team) => key(`${team}@1`),
     revalidate: (job, to) => owns(job, to),
+    ticketTeam,
   });
   return { acts, delivered };
 }
@@ -166,6 +167,14 @@ test('a ticket read whose ticket is assigned to another team\'s seat is refused,
   assert.ok(!board.reply.includes('t5'));
 });
 
+test('a status request on a ticket assigned to another team\'s seat is refused and nothing is sent', async () => {
+  const ticket = { id: 't5', state: 'open', assignee: 'b-hand', spec: 'Shared root\n', events: [] };
+  const { acts, delivered } = actsRig({ ticket, ticketTeam: (t, team) => (t.assignee === 'b-hand' ? 'b' : team) });
+  const r = await acts.run({ job: actJob('a'), generation: 1, verb: 'request_status', args: { ticket: 't5' } });
+  assert.deepStrictEqual([r.ok, r.status, delivered], [false, 'not your team', []]);
+  assert.deepStrictEqual(acts.claims(), []);
+});
+
 test('a combined board keeps each source labelled and an unavailable source shown as unavailable', async () => {
   const job = { kind: 'operator', state: 'running', generation: 1, calls: [], mandate: { node: '', team: '', teams: ['a', 'b'], scope: 'a', verbs: ['board'] } };
   const local = { board: async ({ team }) => { if (team === 'b') throw new Error('offline'); return [{ id: 't1', state: 'open', spec: 'x\n' }]; } };
@@ -181,7 +190,7 @@ test('no tool reaches the members table: members, membersApply and membersDismis
   assert.strictEqual((await tools.handle({ generation: 1 }, { tool: 'membersApply', args: {} })).status, 'unknown tool');
 });
 
-function world({ calls = [], acting = 'dry' } = {}) {
+function world({ calls = [], acting = 'dry', ticketOf = async () => null, seatTeam = () => null } = {}) {
   const root = mkTmpRoot('amem-svc-');
   const home = path.join(root, 'h');
   const accountDir = path.join(root, 'acct');
@@ -199,10 +208,10 @@ function world({ calls = [], acting = 'dry' } = {}) {
   const subs = [];
   const svc = createService({
     home, accountDir, bin: FAKE, recordsRoot, records,
-    ports: { local: { board: async () => [], seatTeam: () => null } },
+    ports: { local: { board: async () => [], seatTeam } },
     deliverAsOperator: () => ({ ok: true, status: 'delivered' }),
     resolveLead: async (team) => LEADS[team] || null,
-    ticketOf: async () => null,
+    ticketOf,
     hasTeam: (t) => t in LEADS,
     listTeams: () => Object.keys(LEADS),
     teamStamp: () => 7,
@@ -273,6 +282,41 @@ test('a proposal is stored with its resolved diff, is never applied without Conf
     assert.deepStrictEqual(w.svc.members().members.map((m) => [m.id, m.sources.map((s) => s.team)]), [['clodex', []], ['loose', ['clodex']]]);
     assert.deepStrictEqual(w.svc.membersDismiss('p1'), { ok: true });
     assert.deepStrictEqual(w.svc.members().proposals, []);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('the service refuses a status request whose ticket is assigned to another team\'s seat on the same root', async () => {
+  const rs = [{ tool: 'request_status', args: { ticket: 't5' } }];
+  const tickets = { t5: 'other-hand', t6: 'clodex-hand' };
+  const w = world({
+    calls: [rs, [{ tool: 'request_status', args: { ticket: 't6' } }]],
+    ticketOf: async ({ id }) => ({ id, state: 'open', assignee: tickets[id], spec: 'Shared root\n', events: [] }),
+    seatTeam: (s) => ({ 'other-hand': 'other', 'clodex-hand': 'clodex' })[s] || null,
+  });
+  try {
+    await w.svc.send({ text: '@clodex ask for the status of t5' });
+    await w.svc.send({ text: '@clodex and of t6' });
+    assert.deepStrictEqual(w.replies(), [['request_status', 'not your team'], ['request_status', 'would']]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a member id that only exists on Object.prototype is not found: no proposal is stored and no label is written', async () => {
+  const pa = (member) => [{ tool: 'propose_assignment', args: { member, team: 'other' } }];
+  const w = world({ calls: [pa('constructor'), pa('toString')] });
+  try {
+    await w.svc.send({ text: '@clodex let constructor handle other' });
+    await w.svc.send({ text: '@clodex and toString' });
+    assert.deepStrictEqual(w.replies(), [['propose_assignment', 'not found'], ['propose_assignment', 'not found']]);
+    assert.deepStrictEqual(w.svc.members().proposals, []);
+    assert.deepStrictEqual(await w.svc.membersApply({ rev: 0, change: { kind: 'rename-label', id: 'constructor', label: 'x' } }), { ok: false, code: 'invalid', detail: 'no member constructor' });
+    assert.deepStrictEqual(await w.svc.membersApply({ rev: 0, change: { kind: 'add-member', id: '__proto__' } }), { ok: false, code: 'invalid', detail: 'id must be a safe name and not front' });
+    assert.strictEqual(Object.label, undefined);
+    assert.strictEqual(validTable({ rev: 1, members: JSON.parse('{"__proto__":{"label":"x","sources":[]}}') }), false);
+    assert.ok(!fs.existsSync(path.join(w.home, 'members.json')));
   } finally {
     w.svc.dispose();
   }

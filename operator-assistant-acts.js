@@ -62,6 +62,7 @@ function createActs({
   watch = null,
   sourceOf = null,
   revalidate = null,
+  ticketTeam = null,
   onSent = null,
 }) {
   const claims = new Map();
@@ -117,6 +118,7 @@ function createActs({
     if (verb === 'request_status') {
       const t = await ticketOf({ team, id: args.ticket });
       if (!t) return { refusal: refuse('not found', `request_status: no ticket ${args.ticket} on team ${team}`) };
+      if (ticketTeam && ticketTeam(t, team) !== team) return { refusal: refuse('not your team', `not your team: ticket ${args.ticket} belongs to another team`) };
       const version = ticketVersion(t);
       return { to, payload: statusTemplate(args.ticket, ticketTitle(t.spec || '')), op: operationId(verb, [...dest, args.ticket, version]), subject: { ticket: args.ticket, version } };
     }
