@@ -200,7 +200,7 @@ test('front consults on the worker through its own channel: the consult job cann
     assert.deepStrictEqual(w.answers().map((a) => [a.thread, a.via || null]), [['front', ['clodex']], ['clodex', null]]);
     const costDir = path.join(w.home, 'cost');
     const ledger = fs.readdirSync(costDir).flatMap((f) => fs.readFileSync(path.join(costDir, f), 'utf8').trim().split('\n').map((l) => JSON.parse(l)));
-    assert.deepStrictEqual(ledger.filter((l) => l.kind === 'turn').map((l) => [l.topic, l.tag.kind]), [['clodex', 'consult'], ['front', 'operator'], ['clodex', 'operator']]);
+    assert.deepStrictEqual(ledger.filter((l) => l.kind === 'turn').map((l) => [l.topic, l.tag.kind]), [['router', 'router'], ['clodex', 'consult'], ['front', 'operator'], ['clodex', 'operator']]);
   } finally {
     svc.dispose();
   }
@@ -573,6 +573,51 @@ test('two members run as two processes, each with its own prompt file, work dir 
     assert.deepStrictEqual(await svc.setConfig({ acting: 'off' }), { ok: true, problems: [] });
     assert.deepStrictEqual(svc.state().pool.map((r) => r.state), ['cold', 'cold']);
     assert.deepStrictEqual(Object.values(w.supervisors[0].members()).map((s) => s.proc), ['down', 'down']);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('a valid high-confidence router id cannot produce a send to another team; the router runs cheap, toolless and socketless, and its cost is in the ledger', async () => {
+  const send = { tool: 'message_lead', args: { team: 'loose', text: 'stop' } };
+  const w = world({ acting: 'on', memberCalls: [[send], [send]] });
+  const fakeFile = path.join(w.home, 'clodent-home', 'fake.json');
+  fs.writeFileSync(fakeFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(fakeFile, 'utf8')), router: ['{"member":"clodex","confidence":"high"}'] }));
+  const svc = createService(w.deps({ routerOptions: { timeoutMs: 60000 } }));
+  try {
+    assert.strictEqual((await svc.send({ text: 'tell the lead to stop' })).ok, true);
+    assert.strictEqual((await svc.send({ text: `ask the loose lead to stop ${KEY}` })).ok, true);
+    assert.deepStrictEqual(w.answers().map((a) => a.thread), ['clodex', 'front']);
+    assert.deepStrictEqual(w.fakeLog().filter((l) => l.call).map((l) => [l.call.tool, l.reply.status]), [['message_lead', 'not your team'], ['message_lead', 'not in mandate']]);
+    assert.deepStrictEqual(w.delivered, []);
+    const routes = fs.readFileSync(path.join(w.home, 'log', 'routes.jsonl'), 'utf8');
+    assert.deepStrictEqual(routes.trim().split('\n').map((l) => JSON.parse(l)).map((r) => [r.member, r.how, r.confidence]), [['clodex', 'router', 'high'], ['front', 'check', 'high']]);
+    assert.ok(!routes.includes(KEY));
+    const spawn = w.fakeLog().find((l) => l.spawn && l.router);
+    assert.ok(spawn, 'ENTER: the router was spawned');
+    assert.strictEqual(spawn.spawn[spawn.spawn.indexOf('--model') + 1], 'claude-haiku-5-5');
+    assert.ok(!spawn.envKeys.includes('CLODEX_INTENT_SOCK'));
+    assert.ok(!fs.existsSync(path.join(w.home, 'chan', 'router')));
+    const routerIn = w.fakeLog().filter((l) => l.in && l.in.type === 'user' && l.in.message.content.startsWith('{"members"'));
+    assert.strictEqual(routerIn.length, 2);
+    assert.ok(routerIn[1].in.message.content.includes('[key]') && !routerIn[1].in.message.content.includes(KEY));
+    const costDir = path.join(w.home, 'cost');
+    const ledger = fs.readdirSync(costDir).flatMap((f) => fs.readFileSync(path.join(costDir, f), 'utf8').trim().split('\n').map((l) => JSON.parse(l)));
+    assert.deepStrictEqual(ledger.filter((l) => l.kind === 'turn' && l.topic === 'router').map((l) => [l.model, l.usd, l.error]), [['claude-haiku-5-5', 0.0004, null], ['claude-haiku-5-5', 0.0004, null]]);
+    assert.ok(!svc.state().pool.some((r) => r.member === 'router'));
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('with the router process failing to start, the Assistant still answers, routed by the host rule', async () => {
+  const w = world({ acting: 'dry' });
+  const svc = createService(w.deps());
+  try {
+    assert.strictEqual((await svc.send({ text: 'what ships?' })).ok, true);
+    assert.deepStrictEqual(w.answers().map((a) => [a.kind, a.thread]), [['answer', 'front']]);
+    const routes = fs.readFileSync(path.join(w.home, 'log', 'routes.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepStrictEqual(routes.map((r) => [r.member, r.how, r.routerUsd]), [['front', 'fallback', null]]);
   } finally {
     svc.dispose();
   }

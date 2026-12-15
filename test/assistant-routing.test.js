@@ -126,7 +126,7 @@ function conversation({ replies = [], absent = false, routing = true } = {}) {
   const root = mkTmpRoot('assistant-routing-rec-');
   for (const scope of ['clodex', 'bad$scope']) {
     fs.mkdirSync(path.join(root, scope, 'records'), { recursive: true });
-    fs.writeFileSync(path.join(root, scope, 'records', 'x-20261201-aaaa.md'), `id: x-20261201-aaaa\nscope: ${scope}\nnode: murmur\nwriter: lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: RECORD-BODY-MARKER ship it.\n`);
+    fs.writeFileSync(path.join(root, scope, 'records', `${scope}-20261201-aaaa.md`), `id: ${scope}-20261201-aaaa\nscope: ${scope}\nnode: murmur\nwriter: lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: RECORD-BODY-MARKER ship it.\n`);
   }
   const clock = { t: NOON };
   const turns = [];
@@ -198,7 +198,7 @@ test('with no router the Assistant still answers: front by fallback, then the me
   await c.send('and after that?');
   assert.deepStrictEqual(c.entries.filter((e) => e.kind === 'answer').map((e) => e.thread), ['front', 'clodex', 'clodex']);
   const routes = fs.readFileSync(path.join(c.home, 'log', 'routes.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepStrictEqual(routes.map((r) => [r.member, r.how]), [['front', 'fallback'], ['clodex', 'address'], ['clodex', 'recency']]);
+  assert.deepStrictEqual(routes.map((r) => [r.member || null, r.how || null, r.readdressedWithin2m || false]), [['front', 'fallback', false], ['clodex', 'address', false], [null, null, true], ['clodex', 'recency', false]]);
 });
 
 function sink() {
