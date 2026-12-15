@@ -2899,7 +2899,7 @@ function registerIpcHandlers(deps) {
     handle('opAssistant:state', viaAssistant((s) => s.state()));
     handle('opAssistant:log', viaAssistant((s, q) => s.log(obj(q))));
     handle('opAssistant:send', viaAssistant((s, q) => s.send(obj(q))));
-    handle('opAssistant:abort', viaAssistant((s) => s.abort()));
+    handle('opAssistant:abort', viaAssistant((s, q) => s.abort(obj(q))));
     handle('opAssistant:setConfig', viaAssistant((s, patch) => s.setConfig(patch)));
     handle('opAssistant:activity', viaAssistant((s, q) => s.activity(obj(q))));
     handle('opAssistant:compare', viaAssistant((s, q) => s.compare(obj(q))));

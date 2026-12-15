@@ -42,6 +42,7 @@ function createPool({
   const working = new Set();
   const holding = new Set();
   const waiters = [];
+  let lastWoken = null;
 
   const dirOf = (thread) => path.join(home, MEMBERS_DIR, encode(thread));
   const fileOf = (thread) => path.join(dirOf(thread), PROMPT_FILE);
@@ -110,7 +111,7 @@ function createPool({
     fs.renameSync(tmp, file);
   }
 
-  async function wake(thread, { by = 'operator', prompt }) {
+  async function wake(thread, { by = 'operator', prompt, builtAt = null }) {
     if (!BY.includes(by)) throw new Error(`by must be one of ${BY.join(', ')}`);
     if (typeof prompt !== 'string' || !prompt) throw new Error('wake needs the member prompt');
     if (working.has(thread)) throw coded(`${thread} is busy`, 'busy');
@@ -124,9 +125,10 @@ function createPool({
         await room(thread, by);
         writePrompt(thread, prompt);
         row.promptSha = sha;
-        row.promptAt = clock();
+        row.promptAt = Number.isFinite(builtAt) ? builtAt : clock();
       }
       row.lastWokenBy = by;
+      lastWoken = thread;
       row.used = clock();
       return h;
     } catch (e) {
@@ -160,7 +162,11 @@ function createPool({
     return Promise.all(up.map((h) => h.stop()));
   }
 
-  return { wake, release, stopAll, rows: list, promptSha: (thread) => (rows.has(thread) ? rows.get(thread).promptSha : null), queued: () => waiters.length };
+  return {
+    wake, release, stopAll, rows: list, queued: () => waiters.length, lastWoken: () => lastWoken,
+    promptSha: (thread) => (rows.has(thread) ? rows.get(thread).promptSha : null),
+    promptAt: (thread) => (rows.has(thread) ? rows.get(thread).promptAt : null),
+  };
 }
 
 module.exports = { createPool, encode, memberKey, routeOf, MAX_MEMBERS, MEMBERS_DIR, PROMPT_FILE };

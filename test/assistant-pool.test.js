@@ -7,7 +7,7 @@ const path = require('node:path');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
 const { createPool, encode, memberKey, routeOf, MAX_MEMBERS } = require('../operator-assistant-pool.js');
-const { createConversation } = require('../operator-assistant-chat.js');
+const { createConversation, TAIL_HEAD } = require('../operator-assistant-chat.js');
 const { createTools } = require('../operator-assistant-tools.js');
 
 const NOON = Date.parse('2026-12-14T12:00:00.000Z');
@@ -127,12 +127,25 @@ test('a fifth member stops the least recently used idle one first', async () => 
     pool.release(t);
   }
   clock.t += 1000;
-  (await pool.wake('b', { prompt: 'b' }));
-  pool.release('b');
+  (await pool.wake('a', { prompt: 'a' }));
+  pool.release('a');
   pool.wake('e', { prompt: 'e' });
   await settle();
-  assert.deepStrictEqual(sup.events, [['stop', '@a']]);
-  assert.deepStrictEqual(pool.rows().map((r) => [r.member, r.state]), [['a', 'cold'], ['b', 'warm'], ['c', 'warm'], ['d', 'warm'], ['e', 'working']]);
+  assert.deepStrictEqual(sup.events, [['stop', '@b']]);
+  assert.deepStrictEqual(pool.rows().map((r) => [r.member, r.state]), [['a', 'warm'], ['b', 'cold'], ['c', 'warm'], ['d', 'warm'], ['e', 'working']]);
+});
+
+test('with room for two and both working, a third wake evicts neither and waits until one is released', async () => {
+  const { sup, pool } = rig({ maxMembers: 2 });
+  for (const t of ['a', 'b']) (await pool.wake(t, { prompt: t })).up();
+  let woke = false;
+  pool.wake('c', { prompt: 'c' }).then(() => { woke = true; });
+  await settle();
+  assert.deepStrictEqual([woke, pool.queued(), sup.events], [false, 1, []]);
+  assert.deepStrictEqual(pool.rows().map((r) => [r.member, r.state]), [['a', 'working'], ['b', 'working'], ['c', 'working']]);
+  pool.release('b');
+  await settle();
+  assert.deepStrictEqual([woke, sup.events], [true, [['stop', '@b']]]);
 });
 
 test('with four members working nothing is evicted: a fifth wake queues, an operator wake ahead of an earlier host wake', async () => {
@@ -242,4 +255,100 @@ test('abort marks the running member job aborted before it interrupts, and the m
   assert.deepStrictEqual(pool.rows().map((r) => [r.member, r.state]), [['a', 'cold']]);
   await conv.handle('@a three');
   assert.deepStrictEqual(entries.map((e) => e.kind).slice(-1), ['answer']);
+});
+
+const CHANGED_A = RECORD_A.replace('Ship it on Friday.', 'Ship it on Thursday.');
+
+test('records written or changed after the prompt was built reach the next message whole, once, and the prompt file stays byte-identical', async () => {
+  const { home, clock, sup, root, conv } = convRig();
+  await conv.handle('@a one');
+  const before = fs.readFileSync(promptPath(home, 'a'));
+  fs.writeFileSync(path.join(root, 'a', 'records', 'a-20261210-bbbb.md'), RECORD_B);
+  fs.writeFileSync(path.join(root, 'a', 'records', 'a-20261201-aaaa.md'), CHANGED_A);
+  clock.t += 10 * 60000;
+  await conv.handle('@a two');
+  clock.t += 10 * 60000;
+  await conv.handle('@a three');
+  const a = sup.handle('@a');
+  assert.ok(fs.readFileSync(promptPath(home, 'a')).equals(before));
+  assert.deepStrictEqual(sup.events.map((e) => e.slice(0, 3)), [['spawn', '@a', 'i1']]);
+  assert.ok(a.turns[1].text.includes(`=== records/a-20261210-bbbb.md, dated 2026-12-10 12:00Z\n${RECORD_B}`), a.turns[1].text);
+  assert.ok(a.turns[1].text.includes(`=== records/a-20261201-aaaa.md, dated 2026-12-01 12:00Z\n${CHANGED_A}`), a.turns[1].text);
+  assert.ok(a.turns[1].ctx.includes('by metadata only (read one whole with the records tool):\na-20261201-aaaa'), a.turns[1].ctx);
+  assert.ok(!a.turns[2].text.includes('=== records/'), a.turns[2].text);
+});
+
+test('a warm member whose prompt was built 24 hours ago is rebuilt at its next wake, and not before', async () => {
+  const { home, clock, sup, root, conv, entries } = convRig();
+  await conv.handle('@a one');
+  const before = fs.readFileSync(promptPath(home, 'a'), 'utf8');
+  fs.writeFileSync(path.join(root, 'a', 'records', 'a-20261210-bbbb.md'), RECORD_B);
+  for (let i = 0; i < 28; i++) {
+    clock.t += 50 * 60000;
+    await conv.handle('@a more');
+  }
+  assert.strictEqual(fs.readFileSync(promptPath(home, 'a'), 'utf8'), before);
+  assert.deepStrictEqual(sup.events.map((e) => e.slice(0, 2)), [['spawn', '@a']]);
+  clock.t += 50 * 60000;
+  await conv.handle('@a more');
+  assert.deepStrictEqual(sup.events.map((e) => e.slice(0, 3)), [['spawn', '@a', 'i1'], ['stop', '@a'], ['spawn', '@a', 'i2']]);
+  assert.ok(fs.readFileSync(promptPath(home, 'a'), 'utf8').includes('=== records/a-20261210-bbbb.md, dated 2026-12-10 12:00Z\n'));
+  assert.deepStrictEqual(entries.filter((e) => e.kind === 'answer').map((e) => e.rebuilt).filter(Boolean), ['first', 'age']);
+});
+
+test('a host-woken answer is marked automation, leaves the current topic, cannot send, and later reads as the member\'s own automated note', async () => {
+  const { sup, conv, entries, pool } = convRig();
+  const tools = createTools({ ports: { local: { board: async () => [] } }, jobOf: conv.jobOf, now: () => 1000 });
+  await conv.handle('@a one');
+  await conv.handle('@b hi');
+  const seen = [];
+  sup.handle('@a').plan.push({ during: async () => { seen.push(await tools.handle(conv.proc('@a', sup.handle('@a').incarnation()), { tool: 'message_lead', args: { team: 'a', text: 'hello' } })); } });
+  const r = await conv.followUp({ thread: 'a', text: '[host] the lead answered', op: 'op-1', replyTo: entries[0].id });
+  const e = entries.find((x) => x.id === r.id);
+  assert.deepStrictEqual([r.outcome, e.kind, e.automation, e.job], ['answer', 'answer', true, 'followup']);
+  assert.strictEqual(entries.filter((x) => x.automation).length, 1);
+  assert.strictEqual(conv.current, 'b');
+  assert.deepStrictEqual([seen[0].ok, seen[0].status], [false, 'not in mandate']);
+  assert.deepStrictEqual(pool.rows().map((x) => [x.member, x.lastWokenBy]), [['a', 'host'], ['b', 'operator']]);
+  await conv.handle('@b again');
+  const ctx = sup.handle('@b').turns[1].ctx;
+  assert.ok(ctx.includes(`${TAIL_HEAD}\n[operator, to a, 12:00Z] @a one\n[a answered] The answer.\n[a, its own automated note, 12:00Z] The answer.\n`), ctx);
+});
+
+test('a second message for a member that is answering waits for it, and a message for another member does not', async () => {
+  const { sup, conv, entries } = convRig();
+  await conv.handle('@a zero');
+  let release;
+  sup.handle('@a').plan.push({ during: () => new Promise((r) => { release = r; }) });
+  const one = conv.handle('@a one');
+  await settle();
+  const two = conv.handle('@a two');
+  await conv.handle('@b hi');
+  await settle();
+  assert.deepStrictEqual(entries.filter((e) => e.kind === 'answer').map((e) => e.thread), ['a', 'b']);
+  assert.strictEqual(sup.handle('@a').turns.length, 2);
+  release();
+  await Promise.all([one, two]);
+  const ops = entries.filter((e) => e.kind === 'operator').map((e) => [e.text, e.id]);
+  assert.deepStrictEqual(entries.filter((e) => e.kind === 'answer').map((e) => [e.thread, ops.find((o) => o[1] === e.replyTo)[0]]), [['a', '@a zero'], ['b', '@b hi'], ['a', '@a one'], ['a', '@a two']]);
+});
+
+test('Stop on one member aborts its turn only; the other member\'s job stays running', async () => {
+  const { sup, conv, entries } = convRig();
+  await conv.handle('@b warm');
+  let releaseB;
+  sup.handle('@b').plan.push({ during: () => new Promise((r) => { releaseB = r; }) });
+  await conv.handle('@a warm');
+  sup.handle('@a').plan.push({ hang: true });
+  const a = conv.handle('@a slow');
+  const b = conv.handle('@b slow');
+  await settle();
+  await conv.abort('a');
+  await a;
+  assert.deepStrictEqual(sup.events.filter((e) => e[0] === 'abort'), [['abort', '@a']]);
+  assert.strictEqual(conv.jobOf('@b').state, 'running');
+  assert.strictEqual(conv.busy('b'), true);
+  releaseB();
+  await b;
+  assert.deepStrictEqual(entries.filter((e) => e.kind === 'aborted' || e.kind === 'answer').slice(-2).map((e) => [e.kind, e.thread]), [['aborted', 'a'], ['answer', 'b']]);
 });

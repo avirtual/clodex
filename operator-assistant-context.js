@@ -239,7 +239,7 @@ function wholeIn(messages) {
   return ids;
 }
 
-function feed(scope, { records, root, text, messages = [], fresh = [], stale = [] }) {
+function feed(scope, { records, root, text, messages = [], fresh = [], stale = [], attachFresh = false }) {
   const { metas } = scopeCatalog(records, root, scope);
   const changed = new Set(stale);
   const later = new Set(fresh);
@@ -265,6 +265,10 @@ function feed(scope, { records, root, text, messages = [], fresh = [], stale = [
   };
   const readLine = (old, ends) => `${old} is superseded by ${ends.join(', ')}; read ${ends.join(', ')} before answering.`;
   for (const f of forced) if (!picked.includes(f.end) && !take([f.end])) lines.push(readLine(f.old, [f.end]));
+  if (attachFresh) {
+    const sent = wholeIn(messages.slice(2));
+    for (const id of fresh) if (metas.has(id) && !sent.has(id) && !picked.includes(id)) take([id]);
+  }
   for (const r of retrieve.rank(metas, text, { exclude: whole })) {
     if (picked.length >= FEED_MAX_RECORDS) break;
     const m = r.meta;

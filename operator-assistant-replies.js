@@ -287,9 +287,10 @@ function createReplies({
     });
   }
 
-  function release() {
+  function release(keep = () => false) {
     for (const op of [...waiters.keys()]) {
       const p = byOp(op);
+      if (p && keep(p.thread)) continue;
       settle(op, p ? lateText(p) : null);
     }
   }

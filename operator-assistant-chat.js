@@ -28,6 +28,7 @@ const TAIL_AGE_MS = 30 * 60 * 1000;
 const TAIL_ANSWER_BYTES = 600;
 const TAIL_BYTES = 3072;
 const TAIL_SCAN = 200;
+const PROMPT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const TAIL_HEAD = '=== Earlier in this conversation, in other threads. Not your records. Use it only to resolve what the operator refers to.';
 const CHALLENGE = 'The operator asks to be argued with. Do not summarise and do not agree. From the records: name each ruling or decision this would reverse, with its id; each commitment it would break; each unknown it assumes settled. End with the one question he has not answered. If the records give no ground for objection, say so in one sentence.';
 const FRONT_HEAD = '=== Front context, built by the host for this turn.';
@@ -164,6 +165,7 @@ function createConversation({
   let generation = 0;
   const jobs = new Map();
   const tokens = new Map();
+  const lanes = new Map();
 
   function saveState() {
     const tmp = `${p.state}.tmp`;
@@ -268,18 +270,30 @@ function createConversation({
     return { text, sha: `front-${crypto.createHash('sha256').update(text).digest('hex').slice(0, 12)}` };
   }
 
+  function promptAged(thread, topic, at) {
+    if (!pool) return false;
+    const built = pool.promptAt(thread) ?? (topic.rebuilt ? Date.parse(topic.rebuilt.at) : null);
+    return Number.isFinite(built) && at.getTime() - built >= PROMPT_MAX_AGE_MS;
+  }
+
+  function builtAtOf(st) {
+    const rebuilt = st.prepared.rebuilt || st.topic.rebuilt;
+    return rebuilt ? Date.parse(rebuilt.at) : null;
+  }
+
   function threadState(thread, at) {
     const topic = topics.load(thread, { dir: p.topics });
+    const aged = promptAged(thread, topic, at);
     if (thread === FRONT) {
       const fc = frontCard();
-      const prepared = topics.prepare(topic, { now: at, card: fc, reseed: true });
+      const prepared = topics.prepare(topic, { now: at, card: fc, reseed: true, aged });
       return { topic, prepared: scrub(prepared), seedCard: fc, base: { files: {}, tier: 'none', cardSha: fc.sha }, fresh: [], stale: [], topicMeta: undefined, tier: 'none' };
     }
     const [scope, slug] = thread.split('/');
     const files = context.recordFiles(recordsRoot, scope);
     const head = context.head(scope, { records, root: recordsRoot, topic: slug || null, notes: operatorNotes() });
     const seedCard = { text: head.text, sha: topic.meta ? topic.cardSha : head.key };
-    let prepared = topics.prepare(topic, { now: at, card: seedCard, reseed: true });
+    let prepared = topics.prepare(topic, { now: at, card: seedCard, reseed: true, aged });
     if (prepared.notice) prepared = topics.withNotice(prepared, prepared.notice.trimEnd());
     const base = prepared.rebuilt || !topic.meta ? { files, tier: head.tier, cardSha: head.key } : { files: topic.meta.files, tier: topic.meta.tier, cardSha: topic.cardSha };
     const fresh = Object.keys(files).filter((n) => files[n] !== base.files[n]).map((n) => n.slice(0, -3));
@@ -297,11 +311,13 @@ function createConversation({
       if (e.kind !== 'answer' || !e.thread || e.thread === thread || (replyTo && e.replyTo === replyTo)) continue;
       if (at.getTime() - Date.parse(e.at) > TAIL_AGE_MS) break;
       const op = ops.get(e.replyTo);
-      if (op) picked.unshift({ op, answer: e });
+      if (op || e.automation) picked.unshift({ op, answer: e });
     }
     const blocks = picked.map(({ op, answer }) => ({
       id: answer.id,
-      text: `[operator, to ${answer.thread}, ${op.at.slice(11, 16)}Z] ${op.text}\n[${answer.thread} answered] ${cutBytes(answer.text, TAIL_ANSWER_BYTES)}\n`,
+      text: answer.automation
+        ? `[${answer.thread}, its own automated note, ${answer.at.slice(11, 16)}Z] ${cutBytes(answer.text, TAIL_ANSWER_BYTES)}\n`
+        : `[operator, to ${answer.thread}, ${op.at.slice(11, 16)}Z] ${op.text}\n[${answer.thread} answered] ${cutBytes(answer.text, TAIL_ANSWER_BYTES)}\n`,
     }));
     while (blocks.length && Buffer.byteLength(blocks.map((b) => b.text).join('')) > TAIL_BYTES) blocks.shift();
     if (!blocks.length) return { ids: [], text: null };
@@ -343,15 +359,15 @@ function createConversation({
     const threaded = job.kind === 'operator' || job.kind === 'followup';
     const st = threadState(job.seedOf, at);
     const messages = threaded ? st.prepared.messages : topics.seed(job.seedOf, st.seedCard.text);
+    const member = !!pool && MEMBER_KINDS.includes(job.kind);
     const sel = job.seedOf === FRONT ? null : context.feed(job.seedOf.split('/')[0], {
-      records, root: recordsRoot, text, messages, fresh: threaded ? st.fresh : [], stale: threaded ? st.stale : [],
+      records, root: recordsRoot, text, messages, fresh: threaded ? st.fresh : [], stale: threaded ? st.stale : [], attachFresh: member,
     });
     const ctx = redact(contextFor(job, at, { siblings, fresh: sel ? sel.fresh : [], superseded: sel ? sel.notes : [], parts: contextParts, newest: sel ? sel.newest : null }));
     const kept = redact(`${PREFIX[job.kind] || '[operator]'} ${text}${sel ? sel.block : ''}`);
     const id = `t-${at.toISOString()}-${crypto.randomBytes(3).toString('hex')}-${seq++}`;
     const day = localDay(at);
     const topicName = job.thread || job.seedOf;
-    const member = !!pool && MEMBER_KINDS.includes(job.kind);
     const outcome = { thread: topicName, tier: st.tier, rebuilt: threaded && st.prepared.rebuilt ? st.prepared.rebuilt.reason : null, delivered: sel ? sel.ids : [], context: ctx };
     ledger.dispatch({ id, now: at, topic: topicName });
     let result;
@@ -360,7 +376,7 @@ function createConversation({
     try {
       let handle;
       if (member) {
-        handle = await pool.wake(job.seedOf, { by: job.kind === 'followup' ? 'host' : 'operator', prompt: `${(coreText || readCore)()}\n${messages[0].content}` });
+        handle = await pool.wake(job.seedOf, { by: job.kind === 'followup' ? 'host' : 'operator', prompt: `${(coreText || readCore)()}\n${messages[0].content}`, builtAt: builtAtOf(st) });
         woken = true;
       } else handle = handleOf(job.proc);
       if (!handle) throw Object.assign(new Error(`no ${job.proc} process`), { code: 'spawn' });
@@ -463,7 +479,27 @@ function createConversation({
     return { ok: true, status: 'ok', reply: `Handed to ${thread}: its own thread answers the operator's message when your turn ends. End your turn now with one short line; it is not shown.` };
   }
 
-  async function turn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [], handover = false, from = null, viaFront = false, followUp = null }) {
+  async function inLane(thread, fn) {
+    const before = lanes.get(thread) || Promise.resolve();
+    let leave;
+    const mine = new Promise((r) => { leave = r; });
+    const tail = before.then(() => mine);
+    lanes.set(thread, tail);
+    await before;
+    try {
+      return await fn();
+    } finally {
+      leave();
+      if (lanes.get(thread) === tail) lanes.delete(thread);
+    }
+  }
+
+  function turn(kind, thread, text, opts) {
+    if (pool && MEMBER_KINDS.includes(kind)) return inLane(thread, () => laneTurn(kind, thread, text, opts));
+    return laneTurn(kind, thread, text, opts);
+  }
+
+  async function laneTurn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [], handover = false, from = null, viaFront = false, followUp = null }) {
     const job = newJob(kind, thread);
     job.arrived = !!from;
     job.fanned = fanned;
@@ -478,7 +514,7 @@ function createConversation({
     const r = await runJob(job, text, extra, { siblings, replyTo });
     if (events && (kind === 'operator' || kind === 'followup') && r.outcome === 'answer') events.commit(batch || { member: thread, upTo: null }, { text: r.text, operator: kind === 'operator' });
     const via = viaFront ? [FRONT] : [...new Set(job.consulted)];
-    const common = { thread, replyTo, job: kind, role: job.role, ...(fanned ? { fanned: true } : {}), ...(from ? { handoverFrom: from } : {}), ...(followUp ? { followUp } : {}) };
+    const common = { thread, replyTo, job: kind, role: job.role, ...(fanned ? { fanned: true } : {}), ...(from ? { handoverFrom: from } : {}), ...(followUp ? { followUp } : {}), ...(kind === 'followup' ? { automation: true } : {}) };
     const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
     const handedTo = job.handedTo && (r.outcome === 'answer' || r.outcome === 'decline') ? job.handedTo : null;
     let line;
@@ -591,9 +627,19 @@ function createConversation({
     return {};
   }
 
-  async function abort() {
+  function aborts(job, member) {
+    if (member === undefined || member === null) return true;
+    if (job.proc !== 'worker') return (job.thread || job.seedOf) === member;
+    return job.kind === 'consult' ? member === FRONT : job.thread === member;
+  }
+
+  function busy(thread) {
+    return lanes.has(thread) || [...jobs.values()].some((j) => j.state === 'running' && (j.thread || j.seedOf) === thread);
+  }
+
+  async function abort(member) {
     for (const [name, job] of jobs) {
-      if (job.state !== 'running') continue;
+      if (job.state !== 'running' || !aborts(job, member)) continue;
       job.state = 'aborted';
       const h = handleOf(name);
       if (h) await h.abort();
@@ -605,7 +651,7 @@ function createConversation({
   }
 
   return {
-    handle, close, abort, runJob, newJob, jobOf, consult, handOver, followUp, proc: procToken, log: (o) => oplog.log(o), patch: (id, fields) => oplog.patch(id, fields, now()),
+    handle, close, abort, busy, runJob, newJob, jobOf, consult, handOver, followUp, proc: procToken, log: (o) => oplog.log(o), patch: (id, fields) => oplog.patch(id, fields, now()),
     get current() { return current; },
   };
 }

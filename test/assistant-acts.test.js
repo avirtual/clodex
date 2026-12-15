@@ -266,7 +266,7 @@ test('setMode is serialized with dispatch: an off queued while the target resolv
   assert.deepStrictEqual(ran, { ok: false, status: 'acting is off', error: 'acting is off' });
   assert.deepStrictEqual(order.journal.map((j) => j[0] === 'note' ? j[1].gate : j[1]), ['off', 'acting is off']);
   assert.deepStrictEqual(order.calls, []);
-  assert.strictEqual(OFF_WORDING, 'Prevents new Assistant actions; work already accepted may complete.');
+  assert.strictEqual(OFF_WORDING, 'Prevents new Assistant actions and stops every running answer.');
 });
 
 test('text inside a tool reply naming another team does not change the resolved target', async () => {
