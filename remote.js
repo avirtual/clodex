@@ -544,6 +544,17 @@ class RemoteServer {
         return this._json(res, 200, { ok: true, requestId: out.requestId, status: out.status });
       }, ASSISTANT_MAX_BODY);
     }
+    if (req.method === 'POST' && p === '/api/assistant/stop') {
+      if (!this._jsonBody(req, res)) return;
+      return this._readBody(req, res, async (body) => {
+        const msg = parseJsonObject(body);
+        if (!msg) return this._json(res, 400, { ok: false, error: 'bad JSON' });
+        let out;
+        try { out = await svc.stopRequest({ requestId: msg.id, surface: 'web' }); } catch { out = null; }
+        if (!out || out.ok !== true) return refused(out || { code: 'error' });
+        return this._json(res, 200, { ok: true, requestId: out.requestId, status: out.status });
+      }, ASSISTANT_MAX_BODY);
+    }
     return this._json(res, 404, { ok: false, error: 'not found' });
   }
 

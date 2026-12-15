@@ -233,7 +233,9 @@ function rowOf(e, ctx = {}) {
     case 'error':
       return base(e, ctx, { chip: e.thread || '', text: `Error: ${e.text || e.detail || e.message || ''}`, cls: 'refused' });
     case 'aborted':
-      return base(e, ctx, { chip: e.thread || '', text: 'Stopped.', dim: true });
+      return base(e, ctx, { chip: e.thread || '', text: stoppedText(e.sent), dim: true });
+    case 'stop':
+      return base(e, ctx, { chip: e.surface || '', text: `Stop for request ${e.requestId}: ${e.status}`, dim: true });
     case 'lead-reply':
       return base(e, ctx, {
         chip: e.lead || e.thread || '',
@@ -267,6 +269,12 @@ function rowOf(e, ctx = {}) {
     default:
       return base(e, ctx, { text: `unknown entry: ${e.kind || '?'}`, dim: true });
   }
+}
+
+function stoppedText(sent) {
+  const teams = Array.isArray(sent) ? sent.filter((t) => typeof t === 'string' && t) : [];
+  if (!teams.length) return 'Stopped.';
+  return `Stopped. It had already sent a message to the lead of ${teams.join(', ')}; that message stays sent.`;
 }
 
 function routeText(e) {

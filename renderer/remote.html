@@ -70,6 +70,7 @@
   }
   .msg.pending { opacity: 0.6; }
   .msg-who { font-size: 11px; color: var(--dim); margin-bottom: 2px; }
+  .stop-reply { display: block; margin-top: 6px; font-size: 13px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: inherit; }
   .assistant-note { color: var(--dim); font-size: 12px; text-align: center; padding: 6px 12px; }
   #thinking { display: none; color: var(--dim); font-size: 13px; padding: 2px 12px 10px; }
   #thinking.on { display: block; }
@@ -143,6 +144,8 @@
   let aFetching = false, aAgain = false, aFetchSeq = 0;
   let aRetryTimer = null, aRetryMs = 2000;
   let aPending = loadPending();
+  const aMine = new Set();
+  const aStopping = new Set();
 
   // --- data ---
 
@@ -284,6 +287,7 @@
 
   async function postPending(p) {
     p.state = 'sending';
+    aMine.add(p.id);
     let r = null, j = null;
     try {
       r = await fetch('api/assistant/message', {
@@ -342,6 +346,14 @@
         d.appendChild(who);
       }
       d.appendChild(document.createTextNode(e.text));
+      if (e.role === 'operator' && e.requestId && aMine.has(e.requestId) && aSnap.busy.includes(e.requestId)) {
+        const b = document.createElement('button');
+        b.className = 'stop-reply';
+        b.textContent = 'Stop reply';
+        b.disabled = aStopping.has(e.requestId);
+        b.addEventListener('click', () => stopReply(e.requestId));
+        d.appendChild(b);
+      }
       chatEl.appendChild(d);
     }
     for (const p of aPending) {
@@ -352,6 +364,24 @@
     }
     thinkingEl.className = aSnap && aSnap.busy.length ? 'on' : '';
     if (atBottom) scrollDown();
+  }
+
+  async function stopReply(id) {
+    if (aStopping.has(id)) return;
+    aStopping.add(id);
+    renderAssistant();
+    let ok = false;
+    try {
+      const r = await fetch('api/assistant/stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      ok = r.ok;
+    } catch {}
+    if (!ok) aStopping.delete(id);
+    renderAssistant();
+    loadAssistant();
   }
 
   function openAssistant() {

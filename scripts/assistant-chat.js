@@ -15,6 +15,7 @@ const EXIT_WAIT_MS = 10000;
 const TICKET_POLL_MS = 30 * 1000;
 const NO_ROUTER = '--no-router';
 const SUBMIT_RE = /^\/submit\s+(\S+)\s+([\s\S]+)$/;
+const STOP_RE = /^\/stop\s+(\S+)$/;
 const SUBMIT_POLL_MS = 500;
 
 function splitTools(argv) {
@@ -101,7 +102,12 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
     for await (const line of rl) {
       if (line.trim() === '/quit') break;
       const submitted = SUBMIT_RE.exec(line.trim());
-      if (submitted) {
+      const stopping = STOP_RE.exec(line.trim());
+      if (stopping) {
+        sent.push(service.stopRequest({ requestId: stopping[1], surface: 'terminal' }).then((r) => {
+          print(r.ok ? `stop ${r.requestId}: ${r.status}` : `refused: ${r.code}${r.detail ? ` (${r.detail})` : ''}`, { dim: true });
+        }));
+      } else if (submitted) {
         const r = service.submit({ requestId: submitted[1], text: submitted[2], surface: 'web' });
         print(r.ok ? `submit ${r.requestId}: ${r.status}` : `refused: ${r.code}${r.detail ? ` (${r.detail})` : ''}`, { dim: true });
       } else if (line.trim() === '/review') {
