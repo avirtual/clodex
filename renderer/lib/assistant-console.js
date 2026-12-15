@@ -427,7 +427,7 @@ function membersModel(r, reviews = {}, timeOf = localTime) {
     })),
     unassigned: (r.unassigned || []).map((u) => u.team),
     peers: (r.peers || []).map((p) => `${p.label}: ${p.online ? 'connected' : 'not connected'}`),
-    peerUnassigned: (r.peerUnassigned || []).map((u) => ({ key: u.key, node: u.node, team: u.team, text: `${u.team} on ${u.peer}` })),
+    peerUnassigned: (r.peerUnassigned || []).map((u) => ({ key: u.key, node: u.node, team: u.team, peer: u.peer, text: `${u.team} on ${u.peer}` })),
     proposals: (r.proposals || []).map((p) => ({ id: p.id, rev: p.rev, change: p.change, text: proposalText(p), stale: !!p.stale })),
   };
 }
@@ -877,20 +877,21 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
       line.append(button('assistant-more', 'Remove', () => applyMember({ kind: 'remove-source', id: m.id, key: t.key })));
       box.append(line);
     }
-    if (membersData.peerUnassigned.length) {
-      const peerAdd = el('select', 'assistant-team');
-      peerAdd.replaceChildren(...membersData.peerUnassigned.map((u) => { const op = el('option', '', u.text); op.value = u.key; return op; }));
-      box.append(peerAdd, button('assistant-more', 'Add peer team', () => {
-        const u = membersData.peerUnassigned.find((x) => x.key === peerAdd.value);
-        return u ? applyMember({ kind: 'add-source', id: m.id, team: u.team, peer: u.node }) : null;
-      }));
-    }
-    const add = picker(membersData.unassigned, null);
+    const choices = [
+      ...membersData.unassigned.map((team) => ({ value: `local:${team}`, text: team, change: { kind: 'add-source', id: m.id, team } })),
+      ...membersData.peerUnassigned.map((u) => ({ value: `peer:${u.key}`, text: `${u.team} on ${u.peer}, read only`, change: { kind: 'add-source', id: m.id, team: u.team, peer: u.node } })),
+    ];
+    const add = el('select', 'assistant-team');
+    add.replaceChildren(...choices.map((c) => { const op = el('option', '', c.text); op.value = c.value; return op; }));
+    if (choices.length) add.value = choices[0].value;
     const label = el('input', 'assistant-team');
     label.placeholder = 'label';
     box.append(
       add,
-      button('assistant-more', 'Add team', () => (add.value ? applyMember({ kind: 'add-source', id: m.id, team: add.value }) : null)),
+      button('assistant-more', 'Add team', () => {
+        const c = choices.find((x) => x.value === add.value);
+        return c ? applyMember(c.change) : null;
+      }),
       label,
       button('assistant-more', 'Rename', () => (label.value.trim() ? applyMember({ kind: 'rename-label', id: m.id, label: label.value.trim() }) : null)),
       button('assistant-more', 'Remove member', () => applyMember({ kind: 'remove-member', id: m.id })),

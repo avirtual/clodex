@@ -648,6 +648,58 @@ test('the Members view lists each member with its teams, says the general assist
   assert.deepStrictEqual(calls.filter((x) => x[0] === 'opAssistantMembersApply'), [['opAssistantMembersApply', { rev: 4, change, proposal: 'p3' }]]);
 });
 
+async function openMembers(members) {
+  const doc = fakeDoc();
+  const { api, calls } = fakeApi({ opAssistantMembers: () => members, opAssistantMembersApply: () => ({ ok: true, rev: 5 }) });
+  const c = mountAssistantConsole({ api, doc, timeOf });
+  c.show();
+  await flush();
+  const root = doc.byId['assistant-console'];
+  findAll(root, (k) => k.tagName === 'button' && k.textContent === 'Members')[0].fire('click');
+  await flush();
+  return { root, calls, buttons: (t) => findAll(root, (k) => k.tagName === 'button' && k.textContent === t), selects: () => findAll(root, (k) => k.tagName === 'select') };
+}
+
+const teamsAndPeers = {
+  ok: true, rev: 6,
+  members: [{ id: 'clodex', label: 'clodex', state: 'warm', sources: [{ team: 'far', peer: 'mini', key: 'n2:1:far@7', live: true, online: true }] }],
+  unassigned: [{ team: 'same', key: 'n1:1:same@7' }, { team: 'spare', key: 'n1:1:spare@7' }],
+  peers: [{ label: 'mini', online: true }],
+  peerUnassigned: [{ key: 'n2:1:same@9', node: 'n2', team: 'same', peer: 'mini' }],
+  proposals: [],
+};
+
+test('a Members row has one Add team control: local teams first, then peer teams marked read only, same-named ones distinct', async () => {
+  const v = await openMembers(teamsAndPeers);
+  assert.strictEqual(v.buttons('Add team').length, 1);
+  assert.strictEqual(v.buttons('Add peer team').length, 0);
+  const add = v.selects().find((s) => s.children.some((o) => o.textContent === 'spare'));
+  assert.deepStrictEqual(add.children.map((o) => o.textContent), ['same', 'spare', 'same on mini, read only']);
+  assert.ok(v.root.textContent.includes('far on mini · connected · read only on this peer'));
+});
+
+test('Add team sends the change a local choice and a peer choice always sent', async () => {
+  const v = await openMembers(teamsAndPeers);
+  const add = v.selects().find((s) => s.children.some((o) => o.textContent === 'spare'));
+  add.value = add.children[1].value;
+  v.buttons('Add team')[0].fire('click');
+  await flush();
+  const v2 = await openMembers(teamsAndPeers);
+  const add2 = v2.selects().find((s) => s.children.some((o) => o.textContent === 'spare'));
+  add2.value = add2.children[2].value;
+  v2.buttons('Add team')[0].fire('click');
+  await flush();
+  const sent = (x) => x.calls.filter((c) => c[0] === 'opAssistantMembersApply');
+  assert.deepStrictEqual(sent(v), [['opAssistantMembersApply', { rev: 6, change: { kind: 'add-source', id: 'clodex', team: 'spare' } }]]);
+  assert.deepStrictEqual(sent(v2), [['opAssistantMembersApply', { rev: 6, change: { kind: 'add-source', id: 'clodex', team: 'same', peer: 'n2' } }]]);
+});
+
+test('the console source carries no Add peer team control', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'renderer', 'lib', 'assistant-console.js'), 'utf8');
+  assert.ok(src.includes("'Add team'"), 'ENTER: the Add team button is in the source');
+  assert.ok(!src.includes('Add peer team'));
+});
+
 test('an open Members view reloads only after the state a change announced has been read', async () => {
   let release = null;
   let held = false;
