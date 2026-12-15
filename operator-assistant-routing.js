@@ -5,7 +5,6 @@ const nodePath = require('path');
 const nodeCrypto = require('crypto');
 
 const { createLedger, localDay } = require('./operator-assistant-ledger.js');
-const { COLD_AFTER_MS } = require('./operator-assistant-topics.js');
 
 const ROUTER_NAME = 'router';
 const ROUTER_MODEL = 'claude-haiku-5-5';
@@ -16,7 +15,7 @@ const ROUTER_TIMEOUT_MS = 2500;
 const RECENCY_MS = 10 * 60 * 1000;
 const READDRESS_MS = 2 * 60 * 1000;
 const RECENT_MAX = 3;
-const TOPICS_MAX = 5;
+const TOPICS_MAX = 12;
 const ROUTES_FILE = 'routes.jsonl';
 const GENERALIST = 'front';
 const HOW = Object.freeze(['address', 'router', 'check', 'recency', 'fallback']);
@@ -38,6 +37,14 @@ function dateOf(v) {
   return s.slice(0, 10);
 }
 
+function aboutOf(row, count) {
+  const parts = [`Project ${row.project || scopeOf(row.id)}`];
+  if (row.team) parts.push(`team ${row.team}`);
+  if (Number.isSafeInteger(count) && count >= 0) parts.push(`${count} ${count === 1 ? 'record' : 'records'}`);
+  if (row.newest) parts.push(`newest record ${row.newest}`);
+  return `${parts.join(', ')}.`;
+}
+
 function directory(rows) {
   const out = [];
   const seen = new Set();
@@ -54,6 +61,7 @@ function directory(rows) {
     if (topics.length) row.topics = topics;
     const newest = dateOf(r.newest);
     if (newest) row.newest = newest;
+    if (row.kind === 'project') row.about = aboutOf(row, r.records);
     out.push(row);
   }
   if (!seen.has(GENERALIST)) out.unshift({ id: GENERALIST, kind: 'generalist' });
@@ -117,8 +125,17 @@ function processAsk(getHandle) {
 
 function routerHandle(supervisor, { home, model = ROUTER_MODEL, path = nodePath }) {
   return supervisor.member(ROUTER_NAME, {
-    coreFile: ROUTER_FILE, workDir: path.join(home, ROUTER_NAME, 'work'), route: ROUTER_ROUTE, idleMs: COLD_AFTER_MS, model,
+    coreFile: ROUTER_FILE, workDir: path.join(home, ROUTER_NAME, 'work'), route: ROUTER_ROUTE, idleMs: 0, model,
   });
+}
+
+function startRouter(supervisor, opts, log = null) {
+  const warn = (e) => { if (log) log.warn('assistant-routing', `router not started: ${(e && e.message) || e}`); return false; };
+  try {
+    return Promise.resolve(routerHandle(supervisor, opts).ensure()).then(() => true, warn);
+  } catch (e) {
+    return Promise.resolve(warn(e));
+  }
 }
 
 function createRouting({
@@ -241,6 +258,6 @@ function createRouting({
 }
 
 module.exports = {
-  createRouting, routerHandle, processAsk, directory, routerInput, parseVerdict, namedProjects, decide,
+  createRouting, routerHandle, startRouter, processAsk, directory, routerInput, parseVerdict, namedProjects, decide,
   ROUTER_NAME, ROUTER_MODEL, ROUTER_FILE, ROUTER_ROUTE, ROUTER_CONTEXT, ROUTER_TIMEOUT_MS, RECENCY_MS, READDRESS_MS, ROUTES_FILE, HOW, GENERALIST,
 };

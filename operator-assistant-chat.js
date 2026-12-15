@@ -222,8 +222,8 @@ function createConversation({
   }
 
   function routingSnapshot(sentence) {
-    const members = [{ id: FRONT }, ...scopes().map(({ scope }) => ({
-      id: scope, project: scope, team: teamOf(scope), topics: slugsOf(scope).map(([t]) => t), newest: newestOf(scope),
+    const members = [{ id: FRONT }, ...scopes().map(({ scope, count }) => ({
+      id: scope, project: scope, team: teamOf(scope), topics: slugsOf(scope).map(([t]) => t), newest: newestOf(scope), records: count,
     }))];
     const done = completedExchanges();
     let waits = [];

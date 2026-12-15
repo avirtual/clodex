@@ -5,6 +5,17 @@
     { "id": "avh", "project": "avh", "team": "avh", "topics": ["ride-xp"], "newest": "2026-12-13T08:30:00Z" },
     { "id": "cameras", "project": "cameras", "topics": ["lenses"], "newest": "2026-12-05T12:00:00Z" }
   ],
+  "homes": {
+    "one": [
+      { "id": "front" },
+      { "id": "clodex", "project": "clodex", "team": "clodex", "topics": ["assistant", "test-runners", "releases", "records", "team-process", "peers", "attachments", "ui", "sessions", "storage", "browser"], "newest": "2026-12-14T09:00:00Z", "records": 275 }
+    ],
+    "two": [
+      { "id": "front" },
+      { "id": "clodex", "project": "clodex", "team": "clodex", "topics": ["assistant", "test-runners", "releases", "records", "team-process", "peers", "attachments", "ui", "sessions", "storage", "browser"], "newest": "2026-12-14T09:00:00Z", "records": 275 },
+      { "id": "avh", "project": "avh", "team": "avh", "topics": ["ride-xp", "driver-payouts", "dispatch", "pricing"], "newest": "2026-12-13T08:30:00Z", "records": 60 }
+    ]
+  },
   "rows": [
     { "label": "pronoun continuation, router agrees", "sentence": "and is it merged yet?", "last": ["clodex", 2], "router": "{\"member\":\"clodex\",\"confidence\":\"high\"}", "expect": "clodex", "how": "router", "today": "clodex" },
     { "label": "pronoun continuation, router timeout", "sentence": "and is it merged yet?", "last": ["clodex", 3], "router": "timeout", "expect": "clodex", "how": "recency", "today": "clodex" },
@@ -22,6 +33,18 @@
     { "label": "timeout and the sentence names a project", "sentence": "and avh?", "last": ["clodex", 1], "router": "timeout", "expect": "front", "how": "fallback", "today": "clodex" },
     { "label": "router absent, unambiguous continuation", "sentence": "go on", "last": ["avh", 1], "router": "absent", "expect": "avh", "how": "recency", "today": "avh" },
     { "label": "router error result, continuation", "sentence": "go on", "last": ["cameras", 4], "router": "error", "expect": "cameras", "how": "recency", "today": "cameras" },
-    { "label": "a project named in capitals", "sentence": "ask the lens people on CAMERAS", "last": ["clodex", 1], "router": "{\"member\":\"cameras\",\"confidence\":\"high\"}", "expect": "cameras", "how": "router", "today": "clodex" }
+    { "label": "a project named in capitals", "sentence": "ask the lens people on CAMERAS", "last": ["clodex", 1], "router": "{\"member\":\"cameras\",\"confidence\":\"high\"}", "expect": "cameras", "how": "router", "today": "clodex" },
+    { "label": "one-project home: a decision question names no project", "home": "one", "sentence": "what did we decide about wirescope and the assistant?", "last": null, "router": "{\"member\":\"clodex\",\"confidence\":\"high\"}", "expect": "clodex", "how": "router", "today": "front" },
+    { "label": "one-project home: ticket status", "home": "one", "sentence": "which tickets are still open?", "last": null, "router": "{\"member\":\"clodex\",\"confidence\":\"high\"}", "expect": "clodex", "how": "router", "today": "front" },
+    { "label": "one-project home: a release question", "home": "one", "sentence": "is the newest release the one running here?", "last": null, "router": "{\"member\":\"clodex\",\"confidence\":\"high\"}", "expect": "clodex", "how": "router", "today": "front" },
+    { "label": "one-project home: a continuation by pronoun after a project answer", "home": "one", "sentence": "and who may turn acting on?", "last": ["clodex", 1], "prior": "what did we decide about wirescope and the assistant?", "router": "{\"member\":\"clodex\",\"confidence\":\"high\"}", "expect": "clodex", "how": "router", "today": "clodex" },
+    { "label": "one-project home: the assistant itself", "home": "one", "sentence": "what can you do for me?", "last": null, "router": "{\"member\":\"front\",\"confidence\":\"high\"}", "expect": "front", "how": "router", "today": "front" },
+    { "label": "one-project home: a question that fits no project", "home": "one", "sentence": "what is a good name for a cat?", "last": null, "router": "{\"member\":\"front\",\"confidence\":\"high\"}", "expect": "front", "how": "router", "today": "front" },
+    { "label": "two-project home: a decision question fitting one project", "home": "two", "sentence": "what did we decide about driver payouts?", "last": null, "router": "{\"member\":\"avh\",\"confidence\":\"high\"}", "expect": "avh", "how": "router", "today": "front" },
+    { "label": "two-project home: ticket status fitting one project", "home": "two", "sentence": "is the test runner ticket merged yet?", "last": null, "router": "{\"member\":\"clodex\",\"confidence\":\"high\"}", "expect": "clodex", "how": "router", "today": "front" },
+    { "label": "two-project home: a release question fitting one project", "home": "two", "sentence": "is the newest release the one running here?", "last": null, "router": "{\"member\":\"clodex\",\"confidence\":\"high\"}", "expect": "clodex", "how": "router", "today": "front" },
+    { "label": "two-project home: a continuation by pronoun after a project answer", "home": "two", "sentence": "and who approved that?", "last": ["avh", 1], "prior": "what did we decide about driver payouts?", "router": "{\"member\":\"avh\",\"confidence\":\"high\"}", "expect": "avh", "how": "router", "today": "avh" },
+    { "label": "two-project home: a question fitting both projects", "home": "two", "sentence": "which tickets are still open?", "last": null, "router": "{\"member\":\"front\",\"confidence\":\"high\"}", "expect": "front", "how": "router", "today": "front" },
+    { "label": "two-project home: a question that fits none", "home": "two", "sentence": "what is a good name for a cat?", "last": null, "router": "{\"member\":\"front\",\"confidence\":\"high\"}", "expect": "front", "how": "router", "today": "front" }
   ]
 }

@@ -9,7 +9,7 @@ const { createConversation, renderEntry, MODEL, EFFORT, CORE_FILE } = require('.
 const { createSupervisor } = require('../operator-assistant-supervisor.js');
 const { parseArgs, readKey, childEnvFor, checkClodent } = require('../operator-assistant-launch.js');
 const headlessLock = require('../headless-lock.js');
-const { createRouting, routerHandle, processAsk, ROUTER_MODEL } = require('../operator-assistant-routing.js');
+const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('../operator-assistant-routing.js');
 
 const EXIT_WAIT_MS = 10000;
 const NO_ROUTER = '--no-router';
@@ -128,6 +128,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
   const routing = createRouting({
     home: o.home, ask: noRouter ? null : processAsk(() => routerHandle(supervisor, { home: o.home, model: ROUTER_MODEL })),
   });
+  if (!noRouter) startRouter(supervisor, { home: o.home, model: ROUTER_MODEL });
   const chat = createConversation({
     home: o.home, recordsRoot: o.records, records, supervisor, secret: k.key, routing,
     onEntry: (e) => { for (const l of renderEntry(e)) print(l.text, l); },

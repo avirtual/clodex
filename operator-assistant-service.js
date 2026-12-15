@@ -16,7 +16,7 @@ const { readKey: realReadKey } = require('./operator-assistant-launch');
 const { createPool, encode } = require('./operator-assistant-pool');
 const { createReplies, failedText } = require('./operator-assistant-replies');
 const { createPool: createEventsPool } = require('./operator-assistant-events');
-const { createRouting, routerHandle, processAsk, ROUTER_MODEL } = require('./operator-assistant-routing');
+const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('./operator-assistant-routing');
 const headlessLock = require('./headless-lock');
 
 const CONFIG_FILE = 'config.json';
@@ -119,6 +119,7 @@ function createService({
     supervisor = makeSupervisor();
     pool = createPool({ supervisor, home, fs, path, crypto, now });
     try { supervisor.reapOrphan(); } catch (e) { if (log) log.warn('assistant-service', `reap failed: ${(e && e.message) || e}`); }
+    if (routerOptions.ask !== null) startRouter(supervisor, { home, model: config.routerModel || ROUTER_MODEL, path }, log);
     if (watching) { replies = makeReplies(); replies.resume(); }
     eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact: (s) => { loadSecret(); return redact(s); }, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log });
   }

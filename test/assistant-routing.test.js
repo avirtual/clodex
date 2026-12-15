@@ -39,7 +39,7 @@ test('the replay set: every row reaches its labelled member by its labelled rule
   for (const row of REPLAY.rows) {
     const h = harness({ absent: row.router === 'absent' });
     const last = row.last ? { member: row.last[0], at: NOON - row.last[1] * 60000 } : null;
-    const decided = h.routing.submit({ sentence: row.sentence, members: REPLAY.members, recent: last ? [{ sentence: 'earlier', ...last }] : [], last });
+    const decided = h.routing.submit({ sentence: row.sentence, members: row.home ? REPLAY.homes[row.home] : REPLAY.members, recent: last ? [{ sentence: row.prior || 'earlier', ...last }] : [], last });
     await tick();
     if (row.router === 'timeout') { h.clock.t += 2500; h.fire(0); } else if (row.router === 'fail') h.asks[0].reject(new Error('exited 3'));
     else if (row.router === 'error') h.asks[0].resolve({ ...reply('boom'), isError: true });
@@ -56,7 +56,8 @@ test('the replay set: every row reaches its labelled member by its labelled rule
   assert.deepStrictEqual(got, REPLAY.rows.map((r) => [r.label, r.expect, r.how]));
   assert.ok(REPLAY.rows.length >= 14);
   for (const how of ['router', 'check', 'recency', 'fallback']) assert.ok(got.some((g) => g[2] === how), `ENTER: a row decided by ${how}`);
-  assert.strictEqual(REPLAY.rows.filter((r) => r.today !== r.expect).length, 12);
+  assert.strictEqual(REPLAY.rows.filter((r) => r.today !== r.expect).length, 18);
+  for (const home of ['one', 'two']) assert.ok(REPLAY.rows.filter((r) => r.home === home && r.expect !== 'front').length >= 4, `ENTER: unnamed work questions reach a project member in the ${home}-project home`);
   assert.strictEqual(got.filter((g, i) => g[1] !== REPLAY.rows[i].expect).length, 0);
   assert.strictEqual(Math.max(...ms.filter((x) => x !== null)), 2500);
 });
@@ -99,9 +100,33 @@ test('a label outside the safe charset is dropped from the directory; an unsafe 
     { id: 'cameras', project: 'cameras', team: 'cam-team', newest: '2026-12-05T12:00:00Z' },
   ]), [
     { id: 'front', kind: 'generalist' },
-    { id: 'avh', kind: 'project', topics: ['ride-xp', 'pay'] },
-    { id: 'cameras', kind: 'project', project: 'cameras', team: 'cam-team', newest: '2026-12-05' },
+    { id: 'avh', kind: 'project', topics: ['ride-xp', 'pay'], about: 'Project avh.' },
+    { id: 'cameras', kind: 'project', project: 'cameras', team: 'cam-team', newest: '2026-12-05', about: 'Project cameras, team cam-team, newest record 2026-12-05.' },
   ]);
+});
+
+test('a project member carries its twelve most used topics and a host-built about line of name, team, record count and newest date', () => {
+  const topics = ['t01', 't02', 't03', 't04', 't05', 't06', 't07', 't08', 't09', 't10', 't11', 't12', 't13'];
+  assert.deepStrictEqual(directory([
+    { id: 'front', project: 'ignored', records: 9 },
+    { id: 'clodex', project: 'clodex', team: 'clodex', topics, newest: '2026-12-14T09:00:00Z', records: 275 },
+    { id: 'avh', project: 'avh', records: 1.5 },
+  ]), [
+    { id: 'front', kind: 'generalist' },
+    {
+      id: 'clodex', kind: 'project', project: 'clodex', team: 'clodex',
+      topics: ['t01', 't02', 't03', 't04', 't05', 't06', 't07', 't08', 't09', 't10', 't11', 't12'],
+      newest: '2026-12-14', about: 'Project clodex, team clodex, 275 records, newest record 2026-12-14.',
+    },
+    { id: 'avh', kind: 'project', project: 'avh', about: 'Project avh.' },
+  ]);
+});
+
+test('the router prompt sends an unnamed work question to a project member and a lone project member every work question', () => {
+  const prompt = fs.readFileSync(path.join(__dirname, '..', 'resources', 'operator-assistant', 'router.md'), 'utf8');
+  assert.ok(prompt.includes('A question about any of that belongs to a project member even when it names no project.'));
+  assert.ok(prompt.includes('when only one project member exists, every message about work goes to it with confidence `high`'));
+  assert.ok(!prompt.includes('about none -> generalist') && !/several projects, about none/.test(prompt));
 });
 
 test('the route log: one line per message, re-addressing within 2 minutes and a hand-over filled in afterwards by turn id', () => {
@@ -167,7 +192,7 @@ test('the router input is host data only: no answer text, no record body, no lea
   c.clock.t += 120000;
   await c.send(`and the key ${KEY}?`, '{"member":"clodex","confidence":"high"}');
   assert.strictEqual(input, JSON.stringify({
-    members: [{ id: 'front', kind: 'generalist' }, { id: 'clodex', kind: 'project', project: 'clodex', topics: ['core'], newest: '2026-12-01' }],
+    members: [{ id: 'front', kind: 'generalist' }, { id: 'clodex', kind: 'project', project: 'clodex', topics: ['core'], newest: '2026-12-01', about: 'Project clodex, 1 record, newest record 2026-12-01.' }],
     recent: [{ sentence: '@clodex first', member: 'clodex', ageMinutes: 2 }],
     pending: [{ member: 'clodex', id: 'op-1' }],
     message: 'and the key [key]?',
