@@ -599,3 +599,30 @@ test('a follow-up answer carries a dim line saying it answers the earlier questi
   assert.deepStrictEqual(row.lines[0], { cls: 'followup', text: 'answers your earlier question' });
   assert.strictEqual(rowOf({ id: 'e-6', at: '2026-12-14T10:00:00Z', kind: 'answer', thread: 'clodex', text: 'x' }, { timeOf }).lines.some((l) => l.cls === 'followup'), false);
 });
+
+test('the Members view lists each member with its teams, says the general assistant reads every team, and Confirm sends the proposal\'s own diff and revision', async () => {
+  const change = { kind: 'move-source', key: 'n1:1:avh@7', from: 'clodex', to: 'avh' };
+  const members = {
+    ok: true, rev: 4,
+    members: [
+      { id: 'clodex', label: 'clodex', state: 'warm', sources: [{ team: 'avh', key: 'n1:1:avh@7', live: true }] },
+      { id: 'avh', label: 'Rides', state: 'cold', sources: [] },
+    ],
+    unassigned: [{ team: 'spare', key: 'n1:1:spare@7' }],
+    proposals: [{ id: 'p3', rev: 4, member: 'avh', team: 'avh', from: 'clodex', to: 'avh', change, stale: false }],
+  };
+  const doc = fakeDoc();
+  const { api, calls } = fakeApi({ opAssistantMembers: () => members, opAssistantMembersApply: () => ({ ok: true, rev: 5 }) });
+  const c = mountAssistantConsole({ api, doc, timeOf });
+  c.show();
+  await flush();
+  const root = doc.byId['assistant-console'];
+  const buttonNamed = (t) => findAll(root, (k) => k.tagName === 'button' && k.textContent === t);
+  buttonNamed('Members')[0].fire('click');
+  await flush();
+  const text = root.children.find((k) => k.className.includes('assistant-members')).textContent;
+  for (const s of ['The general assistant reads every team, assigned or not.', 'Proposal: move team avh from clodex to avh', 'clodex · warm', 'Rides (avh) · cold', 'no team: records only', 'Unassigned teams: spare']) assert.ok(text.includes(s), s);
+  buttonNamed('Confirm')[0].fire('click');
+  await flush();
+  assert.deepStrictEqual(calls.filter((x) => x[0] === 'opAssistantMembersApply'), [['opAssistantMembersApply', { rev: 4, change, proposal: 'p3' }]]);
+});

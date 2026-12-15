@@ -315,7 +315,7 @@ function createService({
 
   function sendTarget(job, member, names) {
     if (names.length === 1) return names[0];
-    const said = String(job.sentence || '');
+    const said = String(job.sentence || '').trim().replace(/^(?:@\S+\s+)+/, '');
     const lead = (team) => { try { return leadOf ? leadOf(team) : null; } catch { return null; } };
     const hit = names.filter((n) => mentions(said, n) || mentions(said, lead(n)));
     if (hit.length) return hit.length === 1 ? hit[0] : '';

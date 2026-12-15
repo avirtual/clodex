@@ -153,7 +153,7 @@ function createMembers({
       });
       members[id] = { id, label: m.label, ...(m.scope ? { scope: m.scope } : {}), stored: !!t.members[id] || !t.file, sources };
     }
-    const unassigned = [...live].filter(([, s]) => !owner.has(keyOf(s))).map(([name, s]) => ({ name, key: keyOf(s) }));
+    const unassigned = [...live].sort((x, y) => (x[0] < y[0] ? -1 : 1)).filter(([, s]) => !owner.has(keyOf(s))).map(([name, s]) => ({ name, key: keyOf(s) }));
     return { rev: t.rev, file: t.file, invalid: t.invalid, members, owner, live, unassigned };
   }
 

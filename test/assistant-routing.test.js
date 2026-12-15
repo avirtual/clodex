@@ -289,7 +289,7 @@ test('assistant-route-check sends the fixture sentences to the router process an
   assert.strictEqual(code, 0, output.text());
   assert.strictEqual(lines[1], 'sentence\texpected\tgot\tconfidence\tms');
   assert.match(lines.find((l) => l.startsWith('what did we decide about wirescope')), /^what did we decide about wirescope and the assistant\?\tclodex\tclodex\thigh\t\d+$/);
-  assert.match(lines.find((l) => l.startsWith('what is open on avh?')), /^what is open on avh\?\tfront\tfront \(check\)\thigh\t\d+$/);
+  assert.match(lines.find((l) => l.startsWith('what is open on avh?')), /^what is open on avh\?\tavh\tavh\thigh\t\d+$/);
   assert.strictEqual(lines.length, rows.length + 3);
   assert.strictEqual(lines[lines.length - 1], `${rows.length}/${rows.length} as expected · ${(rows.length * 0.0004).toFixed(5)} USD`);
   const log = fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
