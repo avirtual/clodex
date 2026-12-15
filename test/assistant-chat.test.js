@@ -96,7 +96,7 @@ afterEach(async () => {
 function fakeLog(home) {
   const file = path.join(home, 'clodent-home', 'fake-log.jsonl');
   if (!fs.existsSync(file)) return [];
-  return fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 }
 const inputs = (home) => fakeLog(home).filter((l) => l.in).map((l) => l.in);
 const costLines = (home) => fs.readFileSync(path.join(home, 'cost', '2026-12.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
@@ -275,6 +275,16 @@ test('a clodent that never sends init is stopped after the init bound', async ()
   assert.deepStrictEqual(printed, ['avh: error: clodent sent no init within 0.05 s']);
   await chat.exited();
   assert.deepStrictEqual(fakeLeft(home), []);
+});
+
+test('a silent clodent that logged its pid is gone after the init bound', async () => {
+  const { home, chat, printed } = setup({ fake: { silent: true }, procOptions: { initTimeoutMs: 500 } });
+  await chat.handle('@avh one');
+  assert.deepStrictEqual(printed, ['avh: error: clodent sent no init within 0.5 s']);
+  const pids = fakeLog(home).filter((l) => l.spawn).map((l) => l.pid);
+  assert.strictEqual(pids.length, 1);
+  await chat.exited();
+  assert.deepStrictEqual(pids.filter(alive), []);
 });
 
 test('commands reach the operator log', async () => {
