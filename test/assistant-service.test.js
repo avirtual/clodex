@@ -385,7 +385,7 @@ test('activity and log page with limit 1 across a would and a claim sharing an o
 test('dispose removes the socket and the lock and stops the process', async () => {
   const w = world();
   const svc = createService(w.deps());
-  const sock = path.join(w.home, 'chan', 'clodex', 'tools.sock');
+  const sock = path.join(w.home, 'chan', 'b8237c', 'tools.sock');
   await svc.send({ text: '@clodex hi' });
   assert.strictEqual(fs.existsSync(sock), true, 'ENTER: the socket was up');
   assert.strictEqual(fs.existsSync(path.join(w.home, 'service.lock')), true);
@@ -451,7 +451,7 @@ test('an abort during the build stops the turn: aborted, and zero turns reach th
   const svc = createService(w.deps({ createChannel: async (o) => { await gate; return realChannel(o); }, createSupervisor: countTurns(turns) }));
   try {
     const pending = svc.send({ text: '@clodex hi' });
-    assert.deepStrictEqual(await svc.abort(), { ok: true, member: 'front' });
+    assert.deepStrictEqual(await svc.abort(), { ok: true, member: null });
     open();
     assert.deepStrictEqual(await pending, { ok: false, code: 'aborted', detail: 'aborted before the turn was sent' });
     assert.deepStrictEqual(turns, []);
@@ -634,7 +634,7 @@ test('two members run as two processes, each with its own prompt file, work dir 
       [path.join(w.home, 'members', 'clodex', 'system.md'), fs.realpathSync(path.join(w.home, 'members', 'clodex', 'work'))],
       [path.join(w.home, 'members', 'loose', 'system.md'), fs.realpathSync(path.join(w.home, 'members', 'loose', 'work'))],
     ]);
-    const CHAN = { clodex: 'm-b8237cf3', loose: 'm-b5e0eee6' };
+    const CHAN = { clodex: 'b8237c', loose: 'b5e0ee' };
     for (const s of ['clodex', 'loose']) {
       const text = fs.readFileSync(path.join(w.home, 'members', s, 'system.md'), 'utf8');
       assert.ok(text.startsWith('# Clodex Assistant: core\n'), 'ENTER: the core text leads');

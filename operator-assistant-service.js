@@ -207,7 +207,7 @@ function createService({
   }
 
   const toolNames = () => catalog.map((r) => `${TOOL_PREFIX}${r.name}`);
-  const chanDir = (name) => `m-${crypto.createHash('sha256').update(encode(name)).digest('hex').slice(0, 8)}`;
+  const chanDir = (name) => crypto.createHash('sha256').update(encode(name)).digest('hex').slice(0, 6);
 
   function stopMemberChannel(name) {
     const row = memberChannels.get(name);
@@ -499,9 +499,9 @@ function createService({
     const g = guard({ write: true });
     if (g) return g;
     if (member !== null && (typeof member !== 'string' || !member)) return refuse('invalid', 'member must be a member name');
-    const target = member || currentThread() || FRONT;
+    const target = member || currentThread() || null;
     for (const s of starting) s.aborted = true;
-    if (replies) replies.release((thread) => thread !== target);
+    if (replies) replies.release((thread) => target !== null && thread !== target);
     if (built) await built.conv.abort(target);
     return { ok: true, member: target };
   }
