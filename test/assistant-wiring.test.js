@@ -141,11 +141,11 @@ test('the web host and the headless host never register the Assistant channels',
   assert.match(src('headless-main.js'), /\n {4}enableOpAssistant: false,\n/);
 });
 
-test('the service is reachable only through the engine getter and the desktop IPC handlers', () => {
+test('the service is reachable only through the engine getter, the desktop IPC handlers and the remote wiring', () => {
   const files = execFileSync('git', ['ls-files', '*.js'], { cwd: ROOT, encoding: 'utf-8' }).split('\n').filter((f) => f && !f.startsWith('test/'));
   assert.ok(files.includes('remote.js'), 'ENTER: the tracked list is the repo');
   const having = (needle) => files.filter((f) => src(f).includes(needle));
-  assert.deepStrictEqual(having('getOpAssistant'), ['engine.js', 'ipc-handlers.js']);
+  assert.deepStrictEqual(having('getOpAssistant'), ['engine.js', 'ipc-handlers.js', 'remote-wiring.js']);
   assert.deepStrictEqual(having('createOpAssistant('), ['engine.js']);
   assert.deepStrictEqual(having("'opAssistant:"), ['api-contract.js', 'engine.js', 'ipc-handlers.js']);
 });
@@ -226,7 +226,7 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   assert.deepStrictEqual(shape, {
     home: 'string', accountDir: 'string', bin: 'string', recordsRoot: 'string', records: 'object', ports: 'object', fs: 'object',
     deliverAsOperator: 'function', resolveLead: 'function', ticketOf: 'function', hasTeam: 'function', listTeams: 'object', teamStamp: 'function', leadOf: 'function',
-    seatCursor: 'function', seatState: 'function', broadcast: 'function', proxyBase: 'object', onTicketEvent: 'function', notify: 'function', log: 'object', peerRows: 'object', peerConnection: 'object',
+    seatCursor: 'function', seatState: 'function', broadcast: 'function', proxyBase: 'object', onTicketEvent: 'function', notify: 'function', log: 'object', peerRows: 'object', peerConnection: 'object', phoneChanged: 'object',
   });
   const t = pathFor(w.registryDir, 'clodex-hand', 'transcript');
   fs.writeFileSync(t, 'abcdef');
@@ -253,7 +253,7 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
   const w = world();
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; }, proxyBase }));
   assert.deepStrictEqual(Object.keys(got).sort(), [
-    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'log', 'notify', 'onTicketEvent', 'peerConnection', 'peerRows', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
+    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'log', 'notify', 'onTicketEvent', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
   ]);
   assert.strictEqual(got.proxyBase, proxyBase);
 });
@@ -287,7 +287,7 @@ test('the engine passes the seat proxy setting, checked by a probe, as the Assis
 });
 
 test('the engine passes the running app as the Assistant host dep, and the ports read it whole', async () => {
-  assert.ok(src('engine.js').includes("hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }) })"));
+  assert.ok(src('engine.js').includes("hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }), phoneChanged: (rev) => { if (remoteServer) remoteServer.notifyAssistant(rev); } })"));
   let got = null;
   const hostInfo = () => ({ name: 'Clodex', version: '5.245.1', startedAt: Date.UTC(2026, 11, 14, 9, 0), node: 'murmur', packaged: true, path: '/Applications/Clodex.app' });
   createOpAssistant(world().deps({ hostInfo, createService: (o) => { got = o; return { dispose() {} }; } }));
