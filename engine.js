@@ -219,7 +219,7 @@ function opAssistantUnavailable(detail) {
 function createOpAssistant({
   registryDir, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, persistence = null,
   env = process.env, which = null, fs: fsImpl = fs, createService = createOpAssistantService, proxyBase = null, hostInfo = null,
-  ticketEvents = null, listTeams = null, teamsDir = null, getPeerManager = null, peerRows = null,
+  ticketEvents = null, listTeams = null, teamsDir = null, getPeerManager = null, peerRows = null, phoneChanged = null,
 }) {
   const home = path.join(registryDir, 'assistant');
   const recordsRoot = path.join(registryDir, 'memory');
@@ -264,6 +264,7 @@ function createOpAssistant({
       proxyBase,
       onTicketEvent: (fn) => (ticketEvents ? ticketEvents.on(fn) : () => {}),
       notify: ({ from, body }) => { if (notifications) notifications.add({ from, workspaceId: null, body }); },
+      phoneChanged,
       log,
     });
     const setConfig = (patch) => {
@@ -2066,6 +2067,7 @@ const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerS
   getMemoryStore: () => memoryStore,
   getReminders: () => reminders,
   getAccounts: () => accounts,
+  getOpAssistant: () => opAssistant,
   getRemoteServer: () => remoteServer,
   // A getter because drawerPtys is built below this call and is null on a host with
   // drawer services off; the peer terminal must inherit that refusal.
@@ -2453,7 +2455,7 @@ const toolCache = createToolCache({ whichBin });
   const accounts = createAccounts({ fs, path, os, clodexHome: REGISTRY_DIR });
 
   const opAssistant = enableOpAssistant
-    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, ticketEvents, loadManifest, listTeams, teamsDir, getPeerManager: () => peerManager, peerRows: () => { const s = uiSettings.get(); return (s && Array.isArray(s.peers)) ? s.peers : []; }, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }), hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }) })
+    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, ticketEvents, loadManifest, listTeams, teamsDir, getPeerManager: () => peerManager, peerRows: () => { const s = uiSettings.get(); return (s && Array.isArray(s.peers)) ? s.peers : []; }, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }), hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }), phoneChanged: (rev) => { if (remoteServer) remoteServer.notifyAssistant(rev); } })
     : null;
 
   try { materializeExecScripts({ root: REGISTRY_DIR, srcDir: __dirname, log }); } catch {}

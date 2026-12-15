@@ -28,7 +28,15 @@ const TOOL_PREFIX = 'mcp__clodex__';
 const LOG_MAX = 200;
 const ALL_TEAMS = '*';
 const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled', 'route', 'review']);
-const CONFIG_KEYS = Object.freeze(['enabled', 'acting']);
+const CONFIG_KEYS = Object.freeze(['enabled', 'acting', 'phone']);
+const PHONE_FILE = 'phone-requests.jsonl';
+const PHONE_KEEP = 500;
+const PHONE_PAGE = 50;
+const PHONE_KINDS = Object.freeze(['operator', 'answer', 'note']);
+const REQUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+const SURFACE_RE = /^[a-z]{1,16}$/;
+const SUBMIT_MAX = 64 * 1024;
+const REV_STEP = 1000;
 const NOT_BUILT = Object.freeze({ ok: false, code: 'not-built' });
 const REPLY_ROWS = 100;
 const PROPOSALS_MAX = 20;
@@ -50,6 +58,7 @@ function createService({
   catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null,
   seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null, routerOptions = {},
   listTeams = null, teamStamp = () => null, leadOf = null, notify = null, timers = { setTimeout, clearTimeout }, peerRows = null, peerConnection = null, peerTimers = { setInterval, clearInterval },
+  phoneChanged = null,
 }) {
   const p = paths(home);
   const configFile = path.join(home, CONFIG_FILE);
@@ -200,7 +209,13 @@ function createService({
   const refuse = (code, detail) => ({ ok: false, code, detail });
   const push = (entry) => {
     try { broadcast(redact(entry)); } catch (e) { if (log) log.warn('assistant-service', `broadcast failed: ${(e && e.message) || e}`); }
+    phoneSaw(entry);
   };
+  const phoneFile = path.join(home, PHONE_FILE);
+  const phoneBusy = new Set();
+  const phoneTicks = { rows: -1, n: 0, sig: '' };
+  let phoneRows = null;
+  let seenRequests = null;
 
   function readConfig() {
     let o = {};
@@ -737,6 +752,7 @@ function createService({
     try { stop = fs.existsSync(stopFile); } catch { }
     return redact({
       enabled: !!config.enabled,
+      phone: config.phone === true,
       readOnly: !!config.enabled && !locked && !disposed,
       holder: holder ? { ...holder } : null,
       proc: st.proc,
@@ -801,6 +817,10 @@ function createService({
   }
 
   async function send({ text } = {}) {
+    return sendTurn(text, {});
+  }
+
+  async function sendTurn(text, origin) {
     const g = guard({ write: true });
     if (g) return g;
     if (typeof text !== 'string' || !text.trim()) return refuse('empty', 'nothing to send');
@@ -813,7 +833,7 @@ function createService({
       starting.delete(pending);
       if (pending.aborted) return refuse('aborted', 'aborted before the turn was sent');
       const slot = { id: null };
-      await firstEntry.run(slot, () => b.conv.handle(text));
+      await firstEntry.run(slot, () => b.conv.handle(text, origin));
       return slot.id ? { ok: true, id: slot.id } : refuse('empty', 'nothing to send');
     } catch (e) {
       return redact(refuse(e && e.code === 'stopped' ? 'stopped' : 'error', String((e && e.message) || e)));
@@ -848,6 +868,7 @@ function createService({
     }
     if ('enabled' in patch && typeof patch.enabled !== 'boolean') problems.push('enabled must be true or false');
     if ('acting' in patch && !MODES.includes(patch.acting)) problems.push(`acting must be one of ${MODES.join(', ')}`);
+    if ('phone' in patch && typeof patch.phone !== 'boolean') problems.push('phone must be true or false');
     if (problems.length) return { ok: false, problems };
     if (!config.enabled && patch.enabled !== true) return refuse('disabled', 'the assistant is off; enable it first');
     if (patch.enabled === true) enable();
@@ -861,6 +882,8 @@ function createService({
         if (pool) await pool.stopAll();
       }
     }
+    if ('phone' in patch) writeConfig({ phone: patch.phone });
+    if ('phone' in patch || 'acting' in patch || patch.enabled === true) phoneNotify();
     if (patch.enabled === false) disable();
     return { ok: true, problems: [] };
   }
@@ -986,6 +1009,127 @@ function createService({
     return { ok: true };
   }
 
+  function phoneOn() {
+    return !disposed && !!config.enabled && config.phone === true;
+  }
+
+  const isPhoneRow = (e) => !!e && typeof e.id === 'string' && PHONE_KINDS.includes(e.kind);
+
+  function phoneSig() {
+    return JSON.stringify([!!config.enabled && locked && !disposed, !!config.enabled && !locked && !disposed, actingMode(), [...phoneBusy]]);
+  }
+
+  function phoneRev(rows, sig) {
+    if (rows > phoneTicks.rows) Object.assign(phoneTicks, { rows, n: 0, sig });
+    else if (sig !== phoneTicks.sig) Object.assign(phoneTicks, { n: Math.min(phoneTicks.n + 1, REV_STEP - 1), sig });
+    return phoneTicks.rows * REV_STEP + phoneTicks.n;
+  }
+
+  function phoneNotify() {
+    if (!phoneOn() || typeof phoneChanged !== 'function') return;
+    if (phoneRows === null) phoneRows = readEntries().filter(isPhoneRow).length;
+    const rev = phoneRev(phoneRows, phoneSig());
+    try { phoneChanged(rev); } catch (e) { if (log) log.warn('assistant-service', `phone change not sent: ${(e && e.message) || e}`); }
+  }
+
+  function phoneSaw(entry) {
+    if (!isPhoneRow(entry)) return;
+    if (phoneRows !== null) phoneRows += 1;
+    phoneNotify();
+  }
+
+  function phoneLabel(thread, v) {
+    if (typeof thread !== 'string' || !thread) return null;
+    if (thread === FRONT) return 'General assistant';
+    const id = thread.split('/')[0];
+    const m = v.members[id];
+    return (m && m.label) || id;
+  }
+
+  function phoneEntry(e, requestOf, v) {
+    const operator = e.kind === 'operator';
+    return {
+      id: e.id,
+      at: e.at,
+      role: operator ? 'operator' : 'assistant',
+      member: operator ? null : phoneLabel(e.thread, v),
+      text: typeof e.text === 'string' ? e.text : '',
+      automation: e.automation === true || !!e.followUp,
+      requestId: (operator ? e.requestId : requestOf.get(e.replyTo)) || null,
+    };
+  }
+
+  function phoneSnapshot({ after = null } = {}) {
+    if (!phoneOn()) return refuse('off', 'the Assistant is not reachable from the phone');
+    const rows = readEntries().filter(isPhoneRow);
+    phoneRows = rows.length;
+    const rev = phoneRev(rows.length, phoneSig());
+    const requestOf = new Map(rows.filter((e) => e.kind === 'operator' && typeof e.requestId === 'string').map((e) => [e.id, e.requestId]));
+    const since = Number.isSafeInteger(after) && after >= 0 && after <= rev ? rows.filter((e, i) => (i + 1) * REV_STEP > after) : rows;
+    const v = members.view();
+    return redact({
+      available: !!config.enabled && locked && !disposed,
+      readOnly: !!config.enabled && !locked && !disposed,
+      acting: actingMode(),
+      rev,
+      busy: [...phoneBusy],
+      entries: since.slice(-PHONE_PAGE).map((e) => phoneEntry(e, requestOf, v)),
+    });
+  }
+
+  function seenIds() {
+    if (seenRequests) return seenRequests;
+    seenRequests = new Map();
+    let raw = '';
+    try { raw = fs.readFileSync(phoneFile, 'utf8'); } catch { raw = ''; }
+    for (const l of raw.split('\n')) {
+      let r = null;
+      try { r = l ? JSON.parse(l) : null; } catch { r = null; }
+      if (r && typeof r.id === 'string') { seenRequests.delete(r.id); seenRequests.set(r.id, r); }
+    }
+    while (seenRequests.size > PHONE_KEEP) seenRequests.delete(seenRequests.keys().next().value);
+    return seenRequests;
+  }
+
+  function rememberRequest(rec) {
+    const seen = seenIds();
+    fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+    fs.appendFileSync(phoneFile, `${JSON.stringify(rec)}\n`, { mode: 0o600 });
+    seen.set(rec.id, rec);
+    if (seen.size <= PHONE_KEEP) return;
+    while (seen.size > PHONE_KEEP) seen.delete(seen.keys().next().value);
+    fs.writeFileSync(`${phoneFile}.tmp`, [...seen.values()].map((r) => `${JSON.stringify(r)}\n`).join(''), { mode: 0o600 });
+    fs.renameSync(`${phoneFile}.tmp`, phoneFile);
+  }
+
+  function submit({ requestId, text, surface: from = 'web', seenRev = null } = {}) {
+    if (!phoneOn()) return refuse('off', 'the Assistant is not reachable from the phone');
+    if (typeof requestId !== 'string' || !REQUEST_ID_RE.test(requestId)) return refuse('invalid', 'the request id must be 8 to 64 characters of A-Z, a-z, 0-9, _ and -');
+    if (typeof from !== 'string' || !SURFACE_RE.test(from)) return refuse('invalid', 'the surface must be a lowercase word');
+    if (seenIds().has(requestId)) return { ok: true, requestId, status: 'known' };
+    if (typeof text !== 'string' || !text.trim()) return refuse('empty', 'nothing to send');
+    if (text.length > SUBMIT_MAX) return refuse('too-large', `a message is at most ${SUBMIT_MAX} characters`);
+    const g = guard({ write: true });
+    if (g) return g;
+    try {
+      rememberRequest({ id: requestId, at: now().toISOString(), surface: from, seenRev: Number.isSafeInteger(seenRev) ? seenRev : null });
+    } catch (e) {
+      if (log) log.warn('assistant-service', `phone request not recorded: ${(e && e.message) || e}`);
+      return refuse('error', 'the request could not be recorded');
+    }
+    phoneBusy.add(requestId);
+    phoneNotify();
+    sendTurn(text, { surface: from, requestId }).then((r) => {
+      if (r && r.ok === false && log) log.warn('assistant-service', `phone request ${requestId} ended ${r.code}`);
+    }, (e) => {
+      if (log) log.warn('assistant-service', `phone request ${requestId} failed: ${(e && e.message) || e}`);
+    }).finally(() => {
+      phoneBusy.delete(requestId);
+      phoneNotify();
+    });
+    return { ok: true, requestId, status: 'accepted' };
+  }
+
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -996,10 +1140,10 @@ function createService({
 
   return {
     state, log: logView, send, abort, setConfig, activity, compare, clearUnknown, enable, disable, dispose, seatActivity,
-    members: membersView, membersApply, membersDismiss, review: reviewNow, pollPeers,
+    members: membersView, membersApply, membersDismiss, review: reviewNow, pollPeers, phoneOn, phoneSnapshot, submit,
     membersRefresh: async () => { if (guard()) return membersView(); await refreshPeers(); dropStale(members.view()); return membersView(); },
     digest: () => NOT_BUILT, resolveHeld: () => NOT_BUILT, setAway: () => NOT_BUILT, setCurrent: () => NOT_BUILT,
   };
 }
 
-module.exports = { createService, CONFIG_FILE, LOCK_FILE, STOP_FILE, TOOL_PREFIX, ACTIVITY_KINDS, NOT_BUILT };
+module.exports = { createService, CONFIG_FILE, LOCK_FILE, STOP_FILE, TOOL_PREFIX, ACTIVITY_KINDS, NOT_BUILT, PHONE_FILE, PHONE_KEEP, SUBMIT_MAX };

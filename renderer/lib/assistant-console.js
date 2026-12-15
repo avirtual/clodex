@@ -490,10 +490,15 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     return b;
   });
   acting.append(actingLabel, ...actingButtons);
+  const phone = el('label', 'assistant-phone', 'Reachable from the phone');
+  const phoneBox = el('input', 'assistant-phone-box');
+  phoneBox.type = 'checkbox';
+  phoneBox.addEventListener('change', () => setPhone(phoneBox.checked === true));
+  phone.append(phoneBox);
   const tabSpend = button('assistant-tab', 'Spend', () => setView('spend'));
   const tabMembers = button('assistant-tab', 'Members', () => setView('members'));
   const stop = button('assistant-stop', 'Stop', () => stopShown());
-  head.append(tabLog, tabAct, tabSpend, tabMembers, acting, stop);
+  head.append(tabLog, tabAct, tabSpend, tabMembers, acting, phone, stop);
 
   const needs = el('div', 'assistant-needs');
   const needsMsg = el('span', 'assistant-needs-text');
@@ -609,6 +614,13 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     });
   }
 
+  function setPhone(on) {
+    return call('opAssistantSetConfig', { phone: on }).then((r) => {
+      refusal.textContent = r && r.ok === false ? `Phone setting not changed: ${(r.problems || []).join('; ') || refusalText(r)}` : '';
+      return refreshState();
+    });
+  }
+
   function compose(text) {
     input.value = text;
     setView('log');
@@ -686,6 +698,8 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     needs.hidden = !msg;
     enable.hidden = s.enabled !== false;
     for (const b of actingButtons) b.classList.toggle('on', b.dataset.value === s.acting);
+    phoneBox.checked = s.phone === true;
+    phone.hidden = s.enabled !== true;
     stop.hidden = s.proc !== 'busy';
     const opts = threadOptions(s);
     threadSel.replaceChildren(...opts.map((o) => {

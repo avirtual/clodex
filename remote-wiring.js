@@ -216,7 +216,7 @@ function createRemoteWiring(deps) {
     fetchSessionFiles, fetchFilePeek, fetchFileDiff,
     CLAUDE_TOOLS, getPromptLibrary, getAgentLibrary, getSkillLibrary, getHelpCorpus,
     getPersistence, getUiSettings, getWorkspaces, getNotifications, openRequests, getMemoryStore,
-    getReminders, getAccounts,
+    getReminders, getAccounts, getOpAssistant,
     getRemoteServer, setRemoteServer, setRemoteError, getDrawerPtys,
     readRemoteEnvToken, resolveRemoteToken,
     appVersion, isPackaged,
@@ -884,6 +884,7 @@ function createRemoteWiring(deps) {
         notifications: (getNotifications && getNotifications()) || null,
         openRequests: openRequests || null,
         replyNote: (id, text, client = null) => manager.replyToNote(id, text, clientTag(client)),
+        getAssistant: () => (typeof getOpAssistant === 'function' ? getOpAssistant() : null),
         // Agents AND bash: bash sessions are IPC-private (no registry/socket/who)
         // but ARE exposed on the peer surface for visibility/attach/control. The
         // wire payload carries sess.type so the viewer buckets bash like a local

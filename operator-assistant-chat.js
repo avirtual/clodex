@@ -637,14 +637,15 @@ function createConversation({
     return `Unknown command /${name}. /help lists them.`;
   }
 
-  async function handle(line) {
+  async function handle(line, { surface: from = surface, requestId = null } = {}) {
     const text = line.trim();
     if (!text) return {};
+    const origin = { surface: from, ...(requestId ? { requestId } : {}) };
     const challenge = /^\/challenge(?:\s+([\s\S]*))?$/.exec(text);
     const cmd = challenge ? null : /^\/([a-z]+)$/.exec(text);
     const needsWords = '/challenge needs words: say what I should argue against.';
     if (challenge && !(challenge[1] || '').trim()) {
-      const bare = emit({ kind: 'operator', surface, text });
+      const bare = emit({ kind: 'operator', ...origin, text });
       emit({ kind: 'refused', replyTo: bare.id, code: 'no-thread', text: needsWords });
       return {};
     }
@@ -665,7 +666,7 @@ function createConversation({
       decision = await picker.submit(routingSnapshot(text));
       r = { targets: [decision.member], signal: decision.how, candidate: decision.member === FRONT ? null : decision.member };
     }
-    const op = emit({ kind: 'operator', surface, text, target: r.targets, signal: r.signal });
+    const op = emit({ kind: 'operator', ...origin, text, target: r.targets, signal: r.signal });
     if (!challenge) picker.record(op.id, decision || { how: 'address', member: r.candidate, members: r.targets.length ? r.targets : [r.candidate] });
     if (abortLog.slice(abortsBefore).some((m) => m === null || r.targets.includes(m) || (!r.targets.length && m === FRONT))) {
       emit({ kind: 'aborted', thread: r.targets[0] || FRONT, replyTo: op.id, job: 'operator', text: 'aborted before the turn was sent' });
