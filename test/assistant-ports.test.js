@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { createLocalPorts } = require('../operator-assistant-ports');
+const { createLocalPorts, isUnavailable } = require('../operator-assistant-ports');
 const { createTools } = require('../operator-assistant-tools');
 
 const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host'];
@@ -58,7 +58,7 @@ function rig(over = {}) {
     execFile: (cmd, args, opts, cb) => { gitCalls.push([cmd, args, opts]); const o = gitOut[args.join(' ')]; cb(o === undefined ? new Error('git') : null, o || ''); },
     fs: fakeFs,
     path,
-    notifications,
+    notifications: over.notifications || notifications,
     recordsLib: {
       loadScope: (root, scope) => { assert.strictEqual(root, '/mem'); assert.strictEqual(scope, 'a'); return { records: recs, rejected: [] }; },
       buildIndex: (rs) => ({ n: rs.length, rows: [] }),
@@ -141,6 +141,19 @@ test('inbox makes zero write calls on the store', async () => {
   const rows = await ports.inbox({ unread: true, limit: 1 });
   assert.deepStrictEqual(rows.map((r) => r.id), ['n3']);
   assert.deepStrictEqual(storeCalls, []);
+});
+
+test('an inbox list that throws reads as unavailable with its reason, never as an empty inbox', async () => {
+  const { ports } = rig({ notifications: { list: () => { throw new Error('store locked'); } } });
+  const out = await ports.inbox({ unread: true, limit: 20 });
+  assert.strictEqual(isUnavailable(out), true);
+  assert.strictEqual(out.reason, 'the inbox could not be read: store locked');
+  const proc = { generation: 1 };
+  const job = { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: READ_VERBS }, calls: [] };
+  const tools = createTools({ ports: { local: ports }, jobOf: (p) => (p === proc ? job : null), now: () => 100000 });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'inbox', args: {} }), {
+    ok: false, status: 'unavailable', error: 'inbox refused (unavailable): this source cannot be read from here. Why: the inbox could not be read: store locked. The data was NOT read.',
+  });
 });
 
 test('a session row carrying env and args yields seats and team results without them', async () => {

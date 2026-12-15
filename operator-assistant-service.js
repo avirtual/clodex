@@ -299,6 +299,7 @@ function createService({
     if (!pool || rebuiltDay === day) return false;
     rebuiltDay = day;
     pool.markRebuild(now().getTime());
+    if (eventsQueue) eventsQueue.trim(now().getTime());
     return true;
   }
 
@@ -342,7 +343,7 @@ function createService({
       turns -= 1;
     }
     if (r && r.outcome === 'idle') return null;
-    const outcome = r && (r.outcome === 'nothing' || r.outcome === 'posted') ? r.outcome : 'failed';
+    const outcome = r && (r.outcome === 'nothing' || r.outcome === 'posted' || r.outcome === 'deferred') ? r.outcome : 'failed';
     if (!r || !r.id) {
       noteReview(member, 'failed');
       noted({ kind: 'review', thread: member, job: 'review', outcome: 'failed', text: why }, now());
@@ -358,7 +359,7 @@ function createService({
   function onReviewEntry(e) {
     if (!e || e.job !== 'review' || typeof e.thread !== 'string') return;
     if (e.kind === 'answer') noteReview(e.thread, 'posted');
-    else if (e.kind === 'review') noteReview(e.thread, e.outcome === 'nothing' ? 'nothing' : 'failed');
+    else if (e.kind === 'review') noteReview(e.thread, e.outcome === 'nothing' || e.outcome === 'deferred' ? e.outcome : 'failed');
   }
 
   function raiseInbox(member, text) {

@@ -70,6 +70,8 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
         ids.add(l.id);
         events.push(l);
         seq = Math.max(seq, l.seq);
+      } else if (l.t === 'mark' && Number.isInteger(l.seq)) {
+        seq = Math.max(seq, l.seq);
       } else if (l.t === 'inspected' && typeof l.member === 'string' && Number.isInteger(l.upTo)) {
         cursor.set(l.member, Math.max(cursor.get(l.member) || 0, l.upTo));
       } else if (l.t === 'surfaced' && Array.isArray(l.ids)) {
@@ -263,8 +265,42 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     }
   }
 
+  function trim(at = now()) {
+    const members = [...new Set(events.map((e) => e.member))];
+    if (!members.length) return 0;
+    const low = Math.min(...members.map((m) => cursor.get(m) || 0));
+    const gone = new Set(events.filter((e) => e.seq <= low && e.at < at - MAX_AGE_MS));
+    if (!gone.size) return 0;
+    const keep = events.filter((e) => !gone.has(e));
+    const shown = new Map();
+    for (const e of keep) if (surfaced.has(e.id)) shown.set(e.member, [...(shown.get(e.member) || []), e.id]);
+    const lines = [
+      { t: 'mark', seq, at },
+      ...keep,
+      ...[...cursor].map(([member, upTo]) => ({ t: 'inspected', member, upTo, at })),
+      ...[...shown].map(([member, list]) => ({ t: 'surfaced', member, ids: list, at })),
+    ];
+    const tmp = `${file}.tmp`;
+    try {
+      const fd = fs.openSync(tmp, 'w', 0o600);
+      try {
+        fs.writeSync(fd, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(tmp, file);
+    } catch (e) {
+      try { fs.rmSync(tmp, { force: true }); } catch { }
+      throw e;
+    }
+    events.splice(0, events.length, ...keep);
+    for (const e of gone) { ids.delete(e.id); surfaced.delete(e.id); }
+    return gone.size;
+  }
+
   load();
-  return { add, addPeer, take, commit, counts, waiting, drop };
+  return { add, addPeer, take, commit, counts, waiting, drop, trim };
 }
 
 function memberOf(team, { scopes = () => [], scopeRows = () => null, topicsDir = null, fs = nodeFs } = {}) {
@@ -304,6 +340,7 @@ function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.n
     counts: () => { try { return events.counts(); } catch (e) { warn('counts not read', e); return {}; } },
     waiting: () => { try { return events.waiting(); } catch (e) { warn('waiting not read', e); return []; } },
     drop: (q) => { try { events.drop(q); } catch (e) { warn('events not dropped', e); } },
+    trim: (at) => { try { return events.trim(at); } catch (e) { warn('queue not trimmed', e); return 0; } },
     dispose: () => { if (typeof unsubscribe === 'function') unsubscribe(); },
   };
 }

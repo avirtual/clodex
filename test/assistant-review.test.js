@@ -84,8 +84,10 @@ function world({ acting = 'on', replies = ['NOTHING'], memberCalls, crashOnTurn,
             const row = { member: name, text: a[0], ctx: a[1], open: true };
             turns.push(row);
             if (over.onTurn) over.onTurn(row);
-            try { return await (over.hold && a[0].includes('hold') ? over.hold.then(() => turn(...a)) : turn(...a)); } finally { row.open = false; }
+            try { return await (over.hold && a[0].includes(over.holdOn || 'hold') ? over.hold.then(() => turn(...a)) : turn(...a)); } finally { row.open = false; }
           };
+          const abort = h.abort;
+          h.abort = (...a) => { if (over.onAbort) over.onAbort(name); return abort(...a); };
         }
         return h;
       };
@@ -259,6 +261,46 @@ test('a review that throws advances no cursor, posts nothing and records failed 
   } finally {
     fault.mock.restore();
     svc.dispose();
+  }
+});
+
+test('a check stopped because the operator spoke records deferred and shows as put off; a check that fails records failed; neither raises an Inbox entry', async () => {
+  let open;
+  const hold = new Promise((r) => { open = r; });
+  let entered;
+  const inFlight = new Promise((r) => { entered = r; });
+  let aborted;
+  const stopped = new Promise((r) => { aborted = r; });
+  const w = world({ replies: ['NOTHING'] });
+  const a = createService(w.deps({ hold, holdOn: 'Scheduled review', onTurn: (row) => { if (row.text.includes('Scheduled review')) entered(); }, onAbort: () => aborted() }));
+  try {
+    w.fire('clodex', 't1', 0);
+    const checking = a.review();
+    await inFlight;
+    const sending = a.send({ text: '@clodex anything new?' });
+    await stopped;
+    open();
+    assert.deepStrictEqual((await checking).reviewed, [{ member: 'clodex', outcome: 'deferred' }]);
+    await sending;
+    assert.strictEqual(a.state().reviews.clodex.outcome, 'deferred');
+    assert.deepStrictEqual(w.logLines().filter((e) => e.kind === 'review').map((e) => [e.thread, e.outcome]), [['clodex', 'deferred']]);
+    assert.deepStrictEqual(w.notes, []);
+    const m = membersModel({ ok: true, rev: 1, members: [{ id: 'clodex', label: 'clodex', state: 'warm', sources: [] }], unassigned: [], proposals: [] }, a.state().reviews, (iso) => iso.slice(11, 16));
+    assert.deepStrictEqual(m.members.map((x) => x.review), ['last review 12:00: put off, you were talking to it']);
+  } finally {
+    a.dispose();
+  }
+  const f = world({ crashOnTurn: 1 });
+  const b = createService(f.deps());
+  try {
+    f.fire('clodex', 't1', 0);
+    assert.deepStrictEqual((await b.review()).reviewed, [{ member: 'clodex', outcome: 'failed' }]);
+    assert.strictEqual(b.state().reviews.clodex.outcome, 'failed');
+    assert.deepStrictEqual(f.notes, []);
+    const m = membersModel({ ok: true, rev: 1, members: [{ id: 'clodex', label: 'clodex', state: 'warm', sources: [] }], unassigned: [], proposals: [] }, b.state().reviews, (iso) => iso.slice(11, 16));
+    assert.deepStrictEqual(m.members.map((x) => x.review), ['last review 12:00: failed']);
+  } finally {
+    b.dispose();
   }
 });
 
@@ -449,6 +491,7 @@ test('the console shows each member\'s last review in the Members view and a rev
   assert.strictEqual(m.frontReview, 'General assistant: last review 11:00: nothing for you');
   const row = rowOf({ id: 'a1', kind: 'review', thread: 'clodex', outcome: 'failed', text: 'exited 3', at: '2026-12-15T12:00:00.000Z' }, { timeOf: (iso) => iso });
   assert.strictEqual(row.text, 'scheduled review: failed: exited 3');
+  assert.strictEqual(rowOf({ id: 'a2', kind: 'review', thread: 'clodex', outcome: 'deferred', text: '@clodex check stopped for an operator turn', at: '2026-12-15T12:00:00.000Z' }, { timeOf: (iso) => iso }).text, 'scheduled review: put off, you were talking to it');
 });
 
 test('assistant-chat --tools polls the board for changes another process wrote, and /review then runs one review turn on the member covering that team', async () => {
@@ -482,4 +525,45 @@ test('assistant-chat --tools polls the board for changes another process wrote, 
   assert.strictEqual(await running, 0, out);
   assert.ok(out.includes('review: clodex nothing'), out);
   assert.deepStrictEqual(w.logLines().filter((e) => e.kind === 'review').map((e) => [e.thread, e.outcome]), [['clodex', 'nothing']]);
+});
+
+test('a check that says NOTHING leaves the member thread untouched; a posted check leaves only its note, marked as automation', async () => {
+  const w = world({ replies: ['NOTHING', NOTE, 'The answer.\n\nclaims: 1 answered'] });
+  const svc = createService(w.deps());
+  const thread = () => { try { return JSON.parse(fs.readFileSync(path.join(w.home, 'topics', 'clodex.json'), 'utf8')).messages; } catch { return null; } };
+  try {
+    w.fire('clodex', 't1', 0);
+    assert.deepStrictEqual((await svc.review()).reviewed, [{ member: 'clodex', outcome: 'nothing' }]);
+    assert.strictEqual(thread(), null);
+    assert.deepStrictEqual(marks(w), [{ t: 'inspected', member: 'clodex', upTo: 1 }]);
+    w.fire('clodex', 't2', 0);
+    assert.deepStrictEqual((await svc.review()).reviewed, [{ member: 'clodex', outcome: 'posted' }]);
+    assert.deepStrictEqual(thread().slice(2), [
+      { role: 'user', content: '[host] Automated: your scheduled check sent the operator the note that follows.' },
+      { role: 'assistant', content: NOTE },
+    ]);
+    assert.strictEqual((await svc.send({ text: '@clodex and now?' })).ok, true);
+    const sets = w.fakeLog().filter((l) => l.in && l.in.type === 'control_request' && l.in.request.subtype === 'set_messages');
+    const last = JSON.stringify(sets[sets.length - 1].in.request.messages);
+    assert.ok(last.includes(NOTE) && !last.includes('Scheduled review'), last);
+    assert.strictEqual(thread().length, 6);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('the nightly mark trims the event queue of events every member has seen that are older than 7 days', async () => {
+  const t0 = new Date(2026, 11, 15, 3, 30).getTime();
+  const w = world({ t: t0, config: { reviewEveryMin: 0 } });
+  const svc = createService(w.deps());
+  try {
+    w.fire('clodex', 't1', 0);
+    assert.deepStrictEqual((await svc.review()).reviewed, [{ member: 'clodex', outcome: 'nothing' }]);
+    assert.strictEqual(w.queue().filter((l) => l.t === 'event').length, 1, 'ENTER: one event queued');
+    w.clock.t = t0 + 8 * 24 * 60 * MIN + 30 * MIN;
+    await w.timers.fire(30 * MIN);
+    assert.deepStrictEqual(w.queue().map((l) => l.t), ['mark', 'inspected']);
+  } finally {
+    svc.dispose();
+  }
 });
