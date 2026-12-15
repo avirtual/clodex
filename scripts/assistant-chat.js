@@ -77,7 +77,13 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
   try {
     for await (const line of rl) {
       if (line.trim() === '/quit') break;
-      if (line.trim()) {
+      if (line.trim() === '/review') {
+        sent.push(service.review().then((r) => {
+          if (!r.ok) print(`refused: ${r.code}${r.detail ? ` (${r.detail})` : ''}`);
+          else if (!r.reviewed.length) print('review: no member has queued events', { dim: true });
+          else for (const x of r.reviewed) print(`review: ${x.member} ${x.outcome}`, { dim: true });
+        }));
+      } else if (line.trim()) {
         sent.push(service.send({ text: line }).then((r) => { if (!r.ok) print(`refused: ${r.code}${r.detail ? ` (${r.detail})` : ''}`); }));
       }
       if (tty) rl.prompt();

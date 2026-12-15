@@ -43,6 +43,7 @@ function createPool({
   const holding = new Set();
   const waiters = [];
   let lastWoken = null;
+  let rebuildBefore = null;
 
   const dirOf = (thread) => path.join(home, MEMBERS_DIR, encode(thread));
   const fileOf = (thread) => path.join(dirOf(thread), PROMPT_FILE);
@@ -168,8 +169,12 @@ function createPool({
     for (const r of rows.values()) if (r.thread === member || r.thread.startsWith(`${member}/`)) r.promptSha = null;
   }
 
+  function markRebuild(at) {
+    if (Number.isFinite(at)) rebuildBefore = Math.max(rebuildBefore ?? at, at);
+  }
+
   return {
-    wake, release, stopAll, invalidate, rows: list, queued: () => waiters.length, lastWoken: () => lastWoken,
+    wake, release, stopAll, invalidate, markRebuild, rebuildBefore: () => rebuildBefore, rows: list, queued: () => waiters.length, lastWoken: () => lastWoken,
     promptSha: (thread) => (rows.has(thread) ? rows.get(thread).promptSha : null),
     promptAt: (thread) => (rows.has(thread) ? rows.get(thread).promptAt : null),
   };

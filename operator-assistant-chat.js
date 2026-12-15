@@ -22,9 +22,12 @@ const CORE_FILE = path.join(__dirname, 'resources', 'operator-assistant', 'core.
 const FRONT = router.FRONT;
 const ALL_TEAMS = '*';
 const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host'];
-const JOB_PROC = { operator: 'desk', challenge: 'desk', followup: 'desk', consult: 'worker', watch: 'worker' };
-const MEMBER_KINDS = ['operator', 'followup'];
-const PREFIX = { consult: '[front]', followup: '[host]' };
+const JOB_PROC = { operator: 'desk', challenge: 'desk', followup: 'desk', review: 'desk', consult: 'worker', watch: 'worker' };
+const MEMBER_KINDS = ['operator', 'followup', 'review'];
+const THREADED = ['operator', 'followup', 'review'];
+const PREFIX = { consult: '[front]', followup: '[host]', review: '[host]' };
+const REVIEW_FILE = path.join(__dirname, 'resources', 'operator-assistant', 'review.md');
+const NOTHING_RE = /^nothing$/i;
 const TAIL_MAX = 3;
 const TAIL_AGE_MS = 30 * 60 * 1000;
 const TAIL_ANSWER_BYTES = 600;
@@ -272,7 +275,7 @@ function createConversation({
       kind,
       role: kind === 'operator' ? (thread === FRONT ? 'front' : 'project') : kind,
       team,
-      thread: kind === 'operator' || kind === 'challenge' || kind === 'followup' ? thread : null,
+      thread: THREADED.includes(kind) || kind === 'challenge' ? thread : null,
       seedOf: thread,
       proc: procOf(kind, thread),
       mandate: Object.freeze({ node: '', team, verbs: Object.freeze([...allowed]) }),
@@ -308,7 +311,8 @@ function createConversation({
   function promptAged(thread, topic, at) {
     if (!pool) return false;
     const built = pool.promptAt(thread) ?? (topic.rebuilt ? Date.parse(topic.rebuilt.at) : null);
-    return Number.isFinite(built) && at.getTime() - built >= PROMPT_MAX_AGE_MS;
+    const mark = typeof pool.rebuildBefore === 'function' ? pool.rebuildBefore() : null;
+    return Number.isFinite(built) && (at.getTime() - built >= PROMPT_MAX_AGE_MS || (Number.isFinite(mark) && built < mark));
   }
 
   function builtAtOf(st) {
@@ -391,7 +395,7 @@ function createConversation({
       job.state = state;
       return [...job.calls];
     };
-    const threaded = job.kind === 'operator' || job.kind === 'followup';
+    const threaded = THREADED.includes(job.kind);
     const st = threadState(job.seedOf, at);
     const messages = threaded ? st.prepared.messages : topics.seed(job.seedOf, st.seedCard.text);
     const member = !!pool && MEMBER_KINDS.includes(job.kind);
@@ -404,14 +408,15 @@ function createConversation({
     const day = localDay(at);
     const topicName = job.thread || job.seedOf;
     const outcome = { thread: topicName, tier: st.tier, rebuilt: threaded && st.prepared.rebuilt ? st.prepared.rebuilt.reason : null, delivered: sel ? sel.ids : [], context: ctx };
-    ledger.dispatch({ id, now: at, topic: topicName });
+    const marker = job.kind === 'review' ? { marker: 'review' } : {};
+    ledger.dispatch({ id, now: at, topic: topicName, ...marker });
     let result;
     let sent = false;
     let woken = false;
     try {
       let handle;
       if (member) {
-        handle = await pool.wake(job.seedOf, { by: job.kind === 'followup' ? 'host' : 'operator', prompt: `${(coreText || readCore)()}\n${messages[0].content}`, builtAt: builtAtOf(st) });
+        handle = await pool.wake(job.seedOf, { by: job.kind === 'operator' ? 'operator' : 'host', prompt: `${(coreText || readCore)()}\n${messages[0].content}`, builtAt: builtAtOf(st) });
         woken = true;
       } else handle = handleOf(job.proc);
       if (!handle) throw Object.assign(new Error(`no ${job.proc} process`), { code: 'spawn' });
@@ -424,14 +429,14 @@ function createConversation({
       if (woken) pool.release(job.seedOf, { turned: false });
       const msg = redact(err && err.message ? err.message : err);
       const aborted = err && err.code === 'aborted';
-      if (!sent) ledger.settle({ id, now: now(), day, topic: topicName, model: MODEL, result: null, error: msg.slice(0, 300) });
+      if (!sent) ledger.settle({ id, now: now(), day, topic: topicName, ...marker, model: MODEL, result: null, error: msg.slice(0, 300) });
       const tools = finish(aborted ? 'aborted' : 'ended');
       return { ...outcome, outcome: aborted ? 'aborted' : 'error', text: msg, usd: null, ms: null, tools };
     }
     const tools = finish('ended');
     if (woken) pool.release(job.seedOf);
     ledger.settle({
-      id, now: now(), day, topic: topicName, model: MODEL, result, error: result.isError ? redact(result.text).slice(0, 300) : null,
+      id, now: now(), day, topic: topicName, ...marker, model: MODEL, result, error: result.isError ? redact(result.text).slice(0, 300) : null,
       tag: { role: job.role, kind: job.kind, tools, requests: result.numRequests },
     });
     const done = { ...outcome, usd: result.costUsd, ms: result.ms, tools };
@@ -576,6 +581,33 @@ function createConversation({
     return { outcome: r.outcome, id: r.id };
   }
 
+  async function reviewTurn(thread) {
+    const batch = events ? events.take(thread, now()) : null;
+    if (!batch || !Number.isInteger(batch.upTo)) return { outcome: 'idle', id: null };
+    const job = newJob('review', thread);
+    const r = await runJob(job, fs.readFileSync(REVIEW_FILE, 'utf8').trim(), [batch.text]);
+    const common = { thread, job: 'review', role: job.role };
+    const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
+    if (r.outcome !== 'answer' && r.outcome !== 'decline') {
+      const line = emit({ kind: 'review', ...common, outcome: 'failed', text: r.text, ...(r.usd === null ? {} : spend), tools: r.tools });
+      return { outcome: 'failed', id: line.id };
+    }
+    const said = String(r.text || '').trim();
+    if (NOTHING_RE.test(said)) {
+      events.commit(batch, { operator: false });
+      const line = emit({ kind: 'review', ...common, outcome: 'nothing', ...spend, delivered: r.delivered, tools: r.tools });
+      return { outcome: 'nothing', id: line.id };
+    }
+    events.commit(batch, { text: said, operator: true });
+    const line = emit({ kind: 'answer', ...common, automation: true, text: said, claim: r.claim, ...spend, rebuilt: r.rebuilt, delivered: r.delivered, tail: [], tools: r.tools });
+    return { outcome: 'posted', id: line.id, text: line.text };
+  }
+
+  function review({ thread }) {
+    if (pool) return inLane(thread, () => reviewTurn(thread));
+    return reviewTurn(thread);
+  }
+
   function command(name) {
     if (name === 'help') return HELP;
     if (name === 'topics') {
@@ -702,7 +734,7 @@ function createConversation({
   }
 
   return {
-    handle, close, abort, busy, runJob, newJob, jobOf, consult, handOver, followUp, proc: procToken, log: (o) => oplog.log(o), patch: (id, fields) => oplog.patch(id, fields, now()),
+    handle, close, abort, busy, runJob, newJob, jobOf, consult, handOver, followUp, review, proc: procToken, log: (o) => oplog.log(o), patch: (id, fields) => oplog.patch(id, fields, now()),
     get current() { return current; },
   };
 }

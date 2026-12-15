@@ -3,7 +3,7 @@
 const { OPERATOR_GLYPH } = require('./sender-class');
 
 const REQUIRED_METHODS = ['opAssistantState', 'opAssistantLog', 'opAssistantSend'];
-const ACTIVITY_KINDS = ['job', 'act', 'held', 'left', 'throttled', 'route'];
+const ACTIVITY_KINDS = ['job', 'act', 'held', 'left', 'throttled', 'route', 'review'];
 const LOG_PAGE = 200;
 const SPEND_BY = [['role', 'By role'], ['kind', 'By kind'], ['rev', 'By prompt revision']];
 
@@ -260,6 +260,8 @@ function rowOf(e, ctx = {}) {
     }
     case 'throttled':
       return base(e, ctx, { chip: e.team || '', text: `throttled${e.why ? `: ${e.why}` : ''}`, dim: true });
+    case 'review':
+      return base(e, ctx, { chip: e.thread || '', text: `scheduled review: ${e.outcome === 'nothing' ? 'nothing for you' : `failed${e.text ? `: ${e.text}` : ''}`}`, dim: true });
     case 'route':
       return base(e, ctx, { chip: e.proc || '', text: routeText(e), dim: true });
     default:
@@ -383,16 +385,24 @@ function proposalText(p) {
   return p.from ? `Proposal: move team ${p.team} from ${p.from} to ${p.to}` : `Proposal: add team ${p.team} to ${p.to}`;
 }
 
-function membersModel(r) {
+const REVIEW_WORDS = { nothing: 'nothing for you', posted: 'wrote to you', failed: 'failed' };
+
+function reviewText(rv, timeOf) {
+  return rv && rv.at ? `last review ${timeOf(rv.at)}: ${REVIEW_WORDS[rv.outcome] || rv.outcome}` : 'no review yet';
+}
+
+function membersModel(r, reviews = {}, timeOf = localTime) {
   if (!r || r.ok === false) return { refusal: refusalText(r || { code: 'error' }), members: [], unassigned: [], proposals: [] };
   return {
     rev: r.rev,
     front: 'The general assistant reads every team, assigned or not.',
+    frontReview: `General assistant: ${reviewText(reviews.front, timeOf)}`,
     members: (r.members || []).map((m) => ({
       id: m.id,
       title: `${m.label}${m.label !== m.id ? ` (${m.id})` : ''} · ${m.state}`,
       teams: m.sources.map((s) => ({ key: s.key, text: s.live ? s.team : `${s.team} (gone)` })),
       none: m.sources.length ? '' : 'no team: records only',
+      review: reviewText(reviews[m.id], timeOf),
     })),
     unassigned: (r.unassigned || []).map((u) => u.team),
     proposals: (r.proposals || []).map((p) => ({ id: p.id, rev: p.rev, change: p.change, text: proposalText(p), stale: !!p.stale })),
@@ -690,7 +700,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
       row.append(el('span', 'assistant-working-text', t), button('assistant-stop-member', 'Stop', () => stopMember(working[i])));
       return row;
     });
-    logList.replaceChildren(...rowsOf(entries, { timeOf }).map(renderRow), ...local.map(localRow), ...tail);
+    logList.replaceChildren(...rowsOf(entries.filter((e) => !e || e.kind !== 'review'), { timeOf }).map(renderRow), ...local.map(localRow), ...tail);
   }
 
   function paintActivity() {
@@ -789,7 +799,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   }
 
   function loadMembers() {
-    return call('opAssistantMembers').then((r) => { membersData = membersModel(r); paintMembers(); });
+    return call('opAssistantMembers').then((r) => { membersData = membersModel(r, (st && st.reviews) || {}, timeOf); paintMembers(); });
   }
 
   function applyMember(change, proposal) {
@@ -813,7 +823,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
 
   function memberBlock(m, all) {
     const box = el('div', 'assistant-row');
-    box.append(el('div', 'assistant-row-text', m.title));
+    box.append(el('div', 'assistant-row-text', m.title), el('div', 'assistant-line', m.review));
     if (m.none) box.append(el('div', 'assistant-line', m.none));
     for (const t of m.teams) {
       const line = el('div', 'assistant-line', t.text);
@@ -854,6 +864,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     newId.placeholder = 'new member id';
     membersView.replaceChildren(
       el('div', 'assistant-line', m.front),
+      el('div', 'assistant-line', m.frontReview),
       ...proposals,
       ...m.members.map((x) => memberBlock(x, all)),
       el('div', 'assistant-line', m.unassigned.length ? `Unassigned teams: ${m.unassigned.join(', ')}` : 'Every team is assigned.'),

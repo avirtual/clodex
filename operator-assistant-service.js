@@ -27,11 +27,15 @@ const STOP_FILE = 'stop';
 const TOOL_PREFIX = 'mcp__clodex__';
 const LOG_MAX = 200;
 const ALL_TEAMS = '*';
-const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled', 'route']);
+const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled', 'route', 'review']);
 const CONFIG_KEYS = Object.freeze(['enabled', 'acting']);
 const NOT_BUILT = Object.freeze({ ok: false, code: 'not-built' });
 const REPLY_ROWS = 100;
 const PROPOSALS_MAX = 20;
+const REVIEW_EVERY_MIN = 30;
+const REBUILD_AT_HOUR = 4;
+const INBOX_EVERY_MS = 60 * 60 * 1000;
+const INBOX_CHARS = 200;
 
 function createService({
   home, accountDir, bin, recordsRoot, records,
@@ -41,7 +45,7 @@ function createService({
   createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey, makeTools = createTools,
   catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null,
   seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null, routerOptions = {},
-  listTeams = null, teamStamp = () => null, leadOf = null,
+  listTeams = null, teamStamp = () => null, leadOf = null, notify = null, timers = { setTimeout, clearTimeout },
 }) {
   const p = paths(home);
   const configFile = path.join(home, CONFIG_FILE);
@@ -74,6 +78,12 @@ function createService({
   const anchors = new Map();
   const proposals = [];
   let proposalSeq = 0;
+  const reviews = new Map();
+  const inboxAt = new Map();
+  let reviewing = null;
+  let reviewTimer = null;
+  let rebuildTimer = null;
+  let rebuiltDay = null;
   const members = createMembers({
     home, fs, path, crypto, log,
     scopes: () => scopeNames(),
@@ -138,6 +148,117 @@ function createService({
     }
     if (watching) { replies = makeReplies(); replies.resume(); }
     eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact: (s) => { loadSecret(); return redact(s); }, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log, owner: eventOwner });
+    scheduleReview();
+    scheduleRebuild();
+  }
+
+  function setting(v, fallback, max) {
+    return Number.isInteger(v) && v >= 0 && v <= max ? v : fallback;
+  }
+
+  function later(fn, ms) {
+    const h = timers.setTimeout(fn, ms);
+    if (h && typeof h.unref === 'function') h.unref();
+    return h;
+  }
+
+  function unschedule() {
+    if (reviewTimer !== null) timers.clearTimeout(reviewTimer);
+    if (rebuildTimer !== null) timers.clearTimeout(rebuildTimer);
+    reviewTimer = null;
+    rebuildTimer = null;
+  }
+
+  function scheduleReview() {
+    const every = setting(config.reviewEveryMin, REVIEW_EVERY_MIN, Number.MAX_SAFE_INTEGER);
+    if (!every || !locked || disposed) return;
+    reviewTimer = later(() => {
+      reviewTimer = null;
+      reviewTick().then(scheduleReview, scheduleReview);
+    }, every * 60 * 1000);
+  }
+
+  function scheduleRebuild() {
+    if (!locked || disposed) return;
+    const at = now();
+    const next = new Date(at.getTime());
+    next.setHours(setting(config.rebuildAtHour, REBUILD_AT_HOUR, 23), 0, 0, 0);
+    if (next.getTime() <= at.getTime()) next.setDate(next.getDate() + 1);
+    rebuildTimer = later(() => {
+      rebuildTimer = null;
+      nightly();
+      scheduleRebuild();
+    }, next.getTime() - at.getTime());
+  }
+
+  function nightly() {
+    const day = localDay(now());
+    if (!pool || rebuiltDay === day) return false;
+    rebuiltDay = day;
+    pool.markRebuild(now().getTime());
+    return true;
+  }
+
+  function reviewable() {
+    return !disposed && locked && !!config.enabled && !!eventsQueue && actingMode() !== 'off';
+  }
+
+  function reviewTick() {
+    if (!reviewing) reviewing = runReviews().finally(() => { reviewing = null; });
+    return reviewing;
+  }
+
+  async function runReviews() {
+    const out = [];
+    if (!reviewable()) return out;
+    const due = Object.entries(eventsQueue.counts()).filter(([, c]) => c.undelivered > 0).map(([m]) => m);
+    for (const member of due) {
+      if (!reviewable()) break;
+      let b;
+      try { b = await build(); } catch (e) {
+        if (log) log.warn('assistant-service', `review not started: ${(e && e.message) || e}`);
+        break;
+      }
+      if (b.conv.busy(member)) continue;
+      out.push({ member, outcome: await reviewOne(b, member) });
+    }
+    return out;
+  }
+
+  async function reviewOne(b, member) {
+    turns += 1;
+    let r = null;
+    try {
+      r = await b.conv.review({ thread: member });
+    } catch (e) {
+      if (log) log.warn('assistant-service', `review of ${member} failed: ${(e && e.message) || e}`);
+    } finally {
+      turns -= 1;
+    }
+    const outcome = r && (r.outcome === 'nothing' || r.outcome === 'posted') ? r.outcome : 'failed';
+    reviews.set(member, { at: now().toISOString(), outcome });
+    if (outcome === 'posted') raiseInbox(member, r.text);
+    return outcome;
+  }
+
+  function raiseInbox(member, text) {
+    if (typeof notify !== 'function') return;
+    const at = now().getTime();
+    const last = inboxAt.get(member);
+    if (last !== undefined && at - last < INBOX_EVERY_MS) return;
+    inboxAt.set(member, at);
+    loadSecret();
+    const m = members.view().members[member.split('/')[0]];
+    const said = String(redact(String(text || ''))).slice(0, INBOX_CHARS);
+    try { notify(redact({ from: 'assistant', body: `${(m && m.label) || member}: ${said}` })); } catch (e) {
+      if (log) log.warn('assistant-service', `inbox entry not raised: ${(e && e.message) || e}`);
+    }
+  }
+
+  async function reviewNow() {
+    const g = guard({ write: true });
+    if (g) return g;
+    return { ok: true, reviewed: await reviewTick() };
   }
 
   function loadSecret() {
@@ -216,6 +337,7 @@ function createService({
     if (replies) { try { replies.dispose(); } catch { } }
     replies = null;
     followUps.length = 0;
+    unschedule();
     if (eventsQueue) { eventsQueue.dispose(); eventsQueue = null; }
     if (supervisor) { try { supervisor.dispose(); } catch { } }
     supervisor = null;
@@ -505,6 +627,7 @@ function createService({
       pool: pool ? pool.rows() : [],
       watch: null, away: null, held: 0, queue: 0,
       events: eventsQueue ? eventsQueue.counts() : {},
+      reviews: Object.fromEntries([...reviews].map(([m, r]) => [m, { ...r }])),
     });
   }
 
@@ -746,7 +869,7 @@ function createService({
 
   return {
     state, log: logView, send, abort, setConfig, activity, compare, clearUnknown, enable, disable, dispose, seatActivity,
-    members: membersView, membersApply, membersDismiss,
+    members: membersView, membersApply, membersDismiss, review: reviewNow,
     digest: () => NOT_BUILT, resolveHeld: () => NOT_BUILT, setAway: () => NOT_BUILT, setCurrent: () => NOT_BUILT,
   };
 }
