@@ -78,12 +78,18 @@ function createProc({
       if (o.response.subtype !== 'success') return settle('reject', new Error(`set_messages failed: ${o.response.error}`));
       return settle('resolve', { count: o.response.response && o.response.response.message_count });
     }
+    if (pending.kind === 'turn' && o.type === 'assistant' && o.message && Array.isArray(o.message.content)) {
+      const said = o.message.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('');
+      if (said.trim()) pending.said = said;
+      return;
+    }
     if (pending.kind === 'turn' && o.type === 'result') {
       const total = Number(o.total_cost_usd) || 0;
       const costUsd = Math.round((total - lastTotal) * 1e6) / 1e6;
       lastTotal = total;
-      const text = typeof o.result === 'string' ? o.result : '';
       const isError = !!o.is_error;
+      const final = typeof o.result === 'string' ? o.result : '';
+      const text = !isError && !final.trim() && pending.said ? pending.said : final;
       return settle('resolve', {
         text, isError, stopReason: o.stop_reason || null, usage: o.usage || {}, costUsd,
         numRequests: o.num_turns || 0, ms: Date.now() - pending.t0, budgetStop: isError && text.startsWith('[clodent:budget]'),
