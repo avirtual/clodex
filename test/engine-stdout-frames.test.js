@@ -17,7 +17,7 @@ function splitFrames(buf) {
   while (i < buf.length) {
     if (buf[i] === 0xff && buf[i + 1] === 0x0f && i + 6 <= buf.length) {
       const end = i + 6 + buf.readUInt32BE(i + 2);
-      if (end <= buf.length && buf[i + 6] === 0xff && buf[i + 7] === 0x0f) { frames += 1; i = end; continue; }
+      if (end <= buf.length && buf[i + 6] === 0xff) { frames += 1; i = end; continue; }
     }
     const next = buf.indexOf(Buffer.from([0xff, 0x0f]), i + 1);
     const stop = next === -1 ? buf.length : next;
