@@ -5,6 +5,19 @@ const GIT_CAP = 6 * 1024;
 const PEEK_CAP = 6 * 1024;
 const NOTE_CAP = 400;
 const GIT_TIMEOUT_MS = 5000;
+const RELEASE_GIT_TIMEOUT_MS = 2000;
+const RELEASE_TAGS = 'v[0-9]*';
+const SHA_RE = /^[0-9a-f]{7,64}$/i;
+const NOT_READ = 'unavailable';
+const RELEASE_WHY = Object.freeze({
+  runner: 'no git runner is wired here',
+  noCheckout: 'the team has no project checkout here',
+  checkout: 'the team root is not a git checkout',
+  noTag: 'no version tag is reachable from HEAD',
+  sha: 'the merge sha is not a commit id',
+  timeout: `git timed out after ${RELEASE_GIT_TIMEOUT_MS / 1000} s`,
+  failed: 'git failed',
+});
 const STATUS_ARGS = Object.freeze(['status', '--porcelain']);
 const STAT_ARGS = Object.freeze(['diff', '--stat']);
 const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
@@ -224,7 +237,11 @@ function createLocalPorts({
   async function ticket({ team, id } = {}) {
     const rows = boardRows(team);
     if (!rows) return null;
-    return rows.find((t) => t && t.id === id) || null;
+    const t = rows.find((r) => r && r.id === id) || null;
+    if (!t) return null;
+    const merges = (Array.isArray(t.events) ? t.events : []).filter((ev) => ev && ev.kind === 'merged' && typeof ev.sha === 'string' && ev.sha);
+    if (!merges.length) return t;
+    return { ...t, ...(await releasedIn(checkoutOf(team), merges[merges.length - 1].sha)) };
   }
 
   async function teamView({ team } = {}) {
@@ -258,6 +275,54 @@ function createLocalPorts({
         resolve(err ? null : String(stdout));
       });
     });
+  }
+
+  function checkoutOf(team) {
+    const m = manifestOf(team);
+    return m && typeof m.root === 'string' && m.root ? m.root : null;
+  }
+
+  function releaseGit(root, args) {
+    return new Promise((resolve) => {
+      if (typeof execFile !== 'function') { resolve({ why: RELEASE_WHY.runner }); return; }
+      try {
+        execFile('git', [...args], { cwd: root, timeout: RELEASE_GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+          if (!err) { resolve({ out: String(stdout).trim() }); return; }
+          const said = `${err.message || ''} ${stderr || ''}`;
+          if (err.killed || err.signal) resolve({ why: RELEASE_WHY.timeout });
+          else if (err.code === 'ENOENT' || /not a git repository/i.test(said)) resolve({ why: RELEASE_WHY.checkout });
+          else if (/no names found|cannot describe/i.test(said)) resolve({ why: RELEASE_WHY.noTag });
+          else resolve({ why: RELEASE_WHY.failed });
+        });
+      } catch { resolve({ why: RELEASE_WHY.failed }); }
+    });
+  }
+
+  async function releasedIn(root, sha) {
+    if (typeof sha !== 'string' || !SHA_RE.test(sha)) return { releasedIn: NOT_READ, releasedInWhy: RELEASE_WHY.sha };
+    if (!root) return { releasedIn: NOT_READ, releasedInWhy: RELEASE_WHY.noCheckout };
+    const r = await releaseGit(root, ['tag', '--list', RELEASE_TAGS, '--sort=v:refname', '--contains', sha]);
+    if (r.why) return { releasedIn: NOT_READ, releasedInWhy: r.why };
+    return { releasedIn: r.out.split('\n').map((s) => s.trim()).find(Boolean) || 'not released' };
+  }
+
+  async function releaseFacts(root) {
+    const none = (why) => ({ releaseTag: NOT_READ, releaseDate: NOT_READ, mergesSinceRelease: NOT_READ, releaseWhy: why });
+    if (!root) return none(RELEASE_WHY.noCheckout);
+    const described = await releaseGit(root, ['describe', '--tags', '--abbrev=0', '--match', RELEASE_TAGS, 'HEAD']);
+    if (described.why) return none(described.why);
+    if (!described.out) return none(RELEASE_WHY.noTag);
+    const ref = `refs/tags/${described.out}`;
+    const date = await releaseGit(root, ['log', '-1', '--format=%cI', ref]);
+    const count = await releaseGit(root, ['rev-list', '--count', '--merges', `${ref}..HEAD`]);
+    const n = count.why ? NaN : Number(count.out);
+    const facts = {
+      releaseTag: described.out,
+      releaseDate: date.why || !date.out ? NOT_READ : date.out,
+      mergesSinceRelease: count.out && Number.isInteger(n) ? n : NOT_READ,
+    };
+    const why = date.why || count.why || (facts.releaseDate === NOT_READ || facts.mergesSinceRelease === NOT_READ ? RELEASE_WHY.failed : null);
+    return why ? { ...facts, releaseWhy: why } : facts;
   }
 
   function insideCwd(cwd, rel) {
@@ -378,7 +443,7 @@ function createLocalPorts({
     return [headLine, ...out, ...(rest ? [more(rest)] : [])].join('\n');
   }
 
-  async function host() {
+  async function host({ team } = {}) {
     if (typeof hostInfo !== 'function') return NO_SOURCE;
     const h = hostInfo() || {};
     const text = (v) => (typeof v === 'string' && v ? v : null);
@@ -389,10 +454,11 @@ function createLocalPorts({
       node: text(h.node),
       packaged: h.packaged === true,
       note: text(h.note),
+      ...(await releaseFacts(checkoutOf(team))),
     };
   }
 
   return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, host, seatTeam };
 }
 
-module.exports = { createLocalPorts, createPeerPorts, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, OUTPUT_CAP, NOTE_CAP };
+module.exports = { createLocalPorts, createPeerPorts, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };

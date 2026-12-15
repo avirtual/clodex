@@ -423,11 +423,11 @@ test('host reports the running app as a literal, is unavailable without its dep 
   const now = () => Date.UTC(2026, 11, 14, 12, 7, 30);
   const tools = createTools({ ports: { local: createLocalPorts({ hostInfo }) }, jobOf: (p) => (p === proc ? job : null), now });
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'host', args: {} }), {
-    ok: true, status: 'ok', reply: 'read at 2026-12-14 12:07Z\napp: Clodex\nrunning version: 5.245.1\nstarted: 2026-12-14 09:00Z\nnode: murmur\npackaged: yes',
+    ok: true, status: 'ok', reply: 'read at 2026-12-14 12:07Z\napp: Clodex\nrunning version: 5.245.1\nstarted: 2026-12-14 09:00Z\nnode: murmur\npackaged: yes\nnewest version tag on the project checkout: unavailable\nthat tag\'s commit date: unavailable\nmerges on the checkout since that tag: unavailable\nrelease facts unavailable: the team has no project checkout here',
   });
   const checkout = () => ({ name: 'Clodex', version: '5.245.1', startedAt: Date.UTC(2026, 11, 14, 12, 0), node: 'murmur', packaged: false, note: 'this checkout, not a running app' });
   const script = createTools({ ports: { local: createLocalPorts({ hostInfo: checkout }) }, jobOf: (p) => (p === proc ? job : null), now });
-  assert.strictEqual((await script.handle(proc, { tool: 'host', args: {} })).reply, 'read at 2026-12-14 12:07Z\napp: Clodex\nrunning version: 5.245.1 (this checkout, not a running app)\nstarted: 2026-12-14 12:00Z\nnode: murmur\npackaged: no');
+  assert.strictEqual((await script.handle(proc, { tool: 'host', args: {} })).reply, 'read at 2026-12-14 12:07Z\napp: Clodex\nrunning version: 5.245.1 (this checkout, not a running app)\nstarted: 2026-12-14 12:00Z\nnode: murmur\npackaged: no\nnewest version tag on the project checkout: unavailable\nthat tag\'s commit date: unavailable\nmerges on the checkout since that tag: unavailable\nrelease facts unavailable: the team has no project checkout here');
   const bare = createTools({ ports: { local: createLocalPorts({}) }, jobOf: (p) => (p === proc ? job : null), now });
   assert.deepStrictEqual(await bare.handle(proc, { tool: 'host', args: {} }), { ok: false, status: 'unavailable', error: 'host refused (unavailable): this source cannot be read from here. The data was NOT read.' });
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'host', args: { latest: true } }), { ok: false, status: 'invalid', error: 'host refused (invalid): the arguments are not valid for this tool (an argument this tool does not take). The data was NOT read.' });

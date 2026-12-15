@@ -28,6 +28,12 @@ function toolLines(e) {
   return (Array.isArray(e.tools) ? e.tools : []).map((t) => ({ text: `tool ${t.tool} · ${t.bytes} B · ${t.ok ? 'ok' : 'refused'}`, dim: true }));
 }
 
+const SCRIPT_LEAVES_OUT = Object.freeze(['teamOfSeat', 'transcriptPath', 'tailMessages', 'notifications']);
+
+function localPortDeps({ ticketsStore, loadManifest, fs, recordsRoot, hostInfo }) {
+  return { ticketsStore, loadManifest, sessions: () => [], execFile: require('child_process').execFile, fs, path, recordsLib: records, recordsRoot, hostInfo };
+}
+
 async function runTools({ team, o, env, input, output, print, fail, tty, version, noRouter, pollTimers }) {
   const fs = require('fs');
   const os = require('os');
@@ -43,7 +49,7 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
   const loadManifest = (name) => (name === team ? manifest : null);
   const checkoutHost = { name: 'Clodex', version: require('../package.json').version, startedAt: Date.now(), node: os.hostname(), packaged: false, note: 'this checkout, not a running app' };
   const local = {
-    ...createLocalPorts({ ticketsStore, loadManifest, sessions: () => [], fs, path, recordsLib: records, recordsRoot: o.records, hostInfo: () => checkoutHost }),
+    ...createLocalPorts(localPortDeps({ ticketsStore, loadManifest, fs, recordsRoot: o.records, hostInfo: () => checkoutHost })),
     seats: async () => NO_SOURCE, seatOutput: async () => NO_SOURCE, seatFiles: async () => NO_SOURCE, inbox: async () => NO_SOURCE, seatTeam: () => null,
   };
   const saved = new Set();
@@ -190,4 +196,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { main };
+module.exports = { main, localPortDeps, SCRIPT_LEAVES_OUT };
