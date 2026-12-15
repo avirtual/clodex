@@ -670,7 +670,46 @@ test('two members run as two processes, each with its own prompt file, work dir 
     assert.deepStrictEqual(await svc.setConfig({ acting: 'off' }), { ok: true, problems: [] });
     assert.deepStrictEqual(svc.state().pool.map((r) => r.state), ['cold', 'cold']);
     assert.deepStrictEqual(Object.values(CHAN).map((d) => fs.existsSync(path.join(w.home, 'chan', d, 'tools.sock'))), [false, false]);
-    assert.deepStrictEqual(Object.entries(w.supervisors[0].members()).map(([n, s]) => [n, s.proc]).sort(), [['@clodex', 'down'], ['@loose', 'down'], ['router', 'down']]);
+    assert.deepStrictEqual(Object.entries(w.supervisors[0].members()).filter(([n]) => n.startsWith('@')).map(([n, s]) => [n, s.proc]).sort(), [['@clodex', 'down'], ['@loose', 'down']]);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('a member still starting when acting goes off is stopped once its start completes: down, cold, its process gone, and no turn reaches it', async () => {
+  const w = world({ acting: 'dry' });
+  const gate = path.join(w.root, 'init-gate');
+  const fakeFile = path.join(w.home, 'clodent-home', 'fake.json');
+  fs.writeFileSync(fakeFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(fakeFile, 'utf8')), memberInitGate: gate }));
+  let spawned;
+  const memberChild = new Promise((resolve) => { spawned = resolve; });
+  const svc = createService(w.deps({
+    createSupervisor: (o) => {
+      const spawn = (cmd, args, opts) => {
+        const child = (o.spawn || require('node:child_process').spawn)(cmd, args, opts);
+        if (args.some((a) => a.includes(`${path.sep}members${path.sep}`))) spawned(child);
+        return child;
+      };
+      const s = createSupervisor({ ...o, spawn });
+      w.supervisors.push(s);
+      return s;
+    },
+  }));
+  try {
+    const sending = svc.send({ text: '@clodex hi' });
+    const child = await memberChild;
+    const st = () => w.supervisors[0].members()['@clodex'];
+    assert.deepStrictEqual([st().proc, st().pid], ['starting', child.pid], 'ENTER: the member is starting');
+    assert.deepStrictEqual(await svc.setConfig({ acting: 'off' }), { ok: true, problems: [] });
+    assert.strictEqual(st().proc, 'starting', 'ENTER: the member was still starting when Off returned');
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    fs.writeFileSync(gate, '');
+    assert.strictEqual((await sending).ok, false);
+    assert.strictEqual(st().proc, 'down');
+    assert.deepStrictEqual(svc.state().pool.map((r) => [r.member, r.state]), [['clodex', 'cold']]);
+    await exited;
+    assert.throws(() => process.kill(child.pid, 0), { code: 'ESRCH' });
+    assert.deepStrictEqual(w.fakeLog().filter((l) => l.in && l.in.type === 'user'), []);
   } finally {
     svc.dispose();
   }
@@ -732,6 +771,14 @@ test('the router process is started with the Assistant, before its first message
       }
       assert.strictEqual((await svc.send({ text: 'what can you do?' })).ok, true);
       assert.deepStrictEqual(said.filter(([k, p]) => k === 'spawn' && p === 'router').length, ask === null ? 0 : 1);
+      if (ask === undefined) {
+        const before = w.supervisors[0].members().router;
+        assert.strictEqual(before.proc, 'idle', 'ENTER: the router is up');
+        assert.ok(Number.isInteger(before.pid), 'ENTER: the router has a pid');
+        assert.deepStrictEqual(await svc.setConfig({ acting: 'off' }), { ok: true, problems: [] });
+        assert.deepStrictEqual(w.supervisors[0].members().router, before);
+        assert.doesNotThrow(() => process.kill(before.pid, 0));
+      }
     } finally {
       svc.dispose();
     }

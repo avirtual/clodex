@@ -44,6 +44,7 @@ function createPool({
   const waiters = [];
   let lastWoken = null;
   let rebuildBefore = null;
+  let generation = 0;
 
   const dirOf = (thread) => path.join(home, MEMBERS_DIR, encode(thread));
   const fileOf = (thread) => path.join(dirOf(thread), PROMPT_FILE);
@@ -118,6 +119,7 @@ function createPool({
     if (working.has(thread)) throw coded(`${thread} is busy`, 'busy');
     const row = rowOf(thread);
     working.add(thread);
+    row.generation = generation;
     try {
       const sha = promptSha(crypto, prompt);
       const h = handleOf(thread);
@@ -148,7 +150,9 @@ function createPool({
     const row = rowOf(thread);
     row.used = clock();
     if (turned) row.lastTurnAt = new Date(row.used).toISOString();
+    const stale = row.generation !== generation ? existing(thread) : null;
     drain();
+    return stale ? stale.stop() : undefined;
   }
 
   function list() {
@@ -161,6 +165,7 @@ function createPool({
   }
 
   async function stopAll() {
+    generation += 1;
     const up = [...rows.keys()].map(existing).filter(Boolean);
     return Promise.all(up.map((h) => h.stop()));
   }
