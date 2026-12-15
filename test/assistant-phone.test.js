@@ -232,6 +232,42 @@ test('wire content: no excluded entry kind and no excluded field reaches a snaps
   }
 });
 
+test('the phone revision never goes backwards when the service is rebuilt on the same home, and after the old revision returns every row added since', async () => {
+  const w = world();
+  seed(w.home);
+  let svc = createService(w.deps());
+  let old;
+  try {
+    assert.strictEqual(svc.phoneSnapshot().rev, 4000);
+    await svc.setConfig({ acting: 'on' });
+    await svc.setConfig({ acting: 'dry' });
+    old = svc.phoneSnapshot().rev;
+    assert.ok(old > 4000, `ENTER: state changes raised the revision past the row count: ${old}`);
+  } finally {
+    svc.dispose();
+  }
+  svc = createService(w.deps());
+  let mid;
+  try {
+    const snap = svc.phoneSnapshot();
+    mid = snap.rev;
+    assert.ok(mid >= old, `rev after a restart ${mid} is not below ${old}`);
+    assert.deepStrictEqual(svc.phoneSnapshot({ after: old }).entries, []);
+  } finally {
+    svc.dispose();
+  }
+  const added = createOplog({ dir: paths(w.home).log }).append({ kind: 'note', thread: 'clodex', text: 'Added while down.' }, Date.parse(SEEDED_AT));
+  svc = createService(w.deps());
+  try {
+    const snap = svc.phoneSnapshot();
+    assert.ok(snap.rev >= mid, `rev after the second restart ${snap.rev} is not below ${mid}`);
+    assert.deepStrictEqual(svc.phoneSnapshot({ after: old }).entries.map((e) => [e.id, e.text]), [[added.id, 'Added while down.']]);
+    assert.deepStrictEqual(svc.phoneSnapshot({ after: mid }).entries.map((e) => e.id), [added.id]);
+  } finally {
+    svc.dispose();
+  }
+});
+
 test('the same request id posted twice runs one turn, and still one after the service is rebuilt on the same home', async () => {
   const w = world();
   let svc = createService(w.deps());
@@ -367,7 +403,7 @@ test('the remote server emits no assistant frame while the phone setting is off,
   }
 });
 
-function pageRetryHarness({ post }) {
+function pageRetryHarness({ post, snaps = [] }) {
   const html = fs.readFileSync(PAGE, 'utf8');
   const start = html.indexOf('  async function loadAssistant() {');
   const end = html.indexOf('  function renderAssistant() {');
@@ -383,7 +419,8 @@ function pageRetryHarness({ post }) {
         if (++calls.posts >= 5) halted = true;
         return Promise.resolve({ status: post.status, json: async () => post.body });
       }
-      return Promise.resolve({ status: 200, json: async () => ({ ok: true, available: false, readOnly: true, acting: false, rev: 1, busy: [], entries: [] }) });
+      const snap = snaps.length ? snaps.shift() : { ok: true, available: false, readOnly: true, acting: false, rev: 1, busy: [], entries: [] };
+      return Promise.resolve({ status: 200, json: async () => snap });
     },
     setTimeout: (fn, ms) => { calls.timers.push({ fn, ms }); return calls.timers.length; },
     alert: () => {},
@@ -401,7 +438,7 @@ function pageRetryHarness({ post }) {
     function scrollDown() {}
     function renderAssistant() {}
     ${html.slice(start, end)}
-    this.page = { loadAssistant, pending: () => aPending };
+    this.page = { loadAssistant, pending: () => aPending, snap: () => aSnap };
   `;
   require('node:vm').runInNewContext(src, sandbox);
   return { page: sandbox.page, calls, halt: sandbox.halt };
@@ -420,4 +457,22 @@ test('the phone page retries a refused POST only on its backed-off timer, not on
   assert.strictEqual(posts, 1, 'one POST when the view turns on; a 409 followed by a 200 snapshot must not POST again at once');
   assert.deepStrictEqual(calls.timers.map((t) => t.ms), [2000]);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(page.pending().map((p) => [p.id, p.state]))), [['pretry0001', 'retry']]);
+});
+
+test('the phone page takes a snapshot whose revision is lower than the one it holds as a full reload', async () => {
+  const row = (id, text) => ({ id, at: SEEDED_AT, role: 'assistant', member: 'clodex', text, automation: false, requestId: null, stopped: false });
+  const before = { ok: true, available: true, readOnly: false, acting: 'dry', rev: 5003, busy: [], entries: [row('e-1', 'Before the restart.')] };
+  const snaps = [
+    before,
+    before,
+    { ok: true, available: true, readOnly: false, acting: 'dry', rev: 4001, busy: [], entries: [row('e-2', 'After the restart.')] },
+  ];
+  const { page, halt } = pageRetryHarness({ post: { status: 200, body: { ok: true, status: 'known' } }, snaps });
+  await page.loadAssistant();
+  await flush(20);
+  assert.strictEqual(page.snap().rev, 5003, 'ENTER: the page holds the higher revision first');
+  await page.loadAssistant();
+  await flush(20);
+  halt();
+  assert.deepStrictEqual(JSON.parse(JSON.stringify([page.snap().rev, page.snap().entries.map((e) => e.text)])), [4001, ['After the restart.']]);
 });

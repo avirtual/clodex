@@ -206,7 +206,7 @@ function world({ calls = [], acting = 'dry', ticketOf = async () => null, seatTe
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting }));
   fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ tools: TOOLS, calls }));
   const subs = [];
-  const svc = createService({
+  const opts = {
     home, accountDir, bin: FAKE, recordsRoot, records,
     ports: { local: { board: async () => [], seatTeam } },
     deliverAsOperator: () => ({ ok: true, status: 'delivered' }),
@@ -221,11 +221,12 @@ function world({ calls = [], acting = 'dry', ticketOf = async () => null, seatTe
     createSupervisor: (o) => createSupervisor(o),
     supervisorOptions: { env: { PATH: process.env.PATH } },
     lockOptions: { platform: 'darwin', ownPid: 111, probe: () => {}, identity: () => 'utc:start-111', cmdline: () => null },
-  });
+  };
+  const svc = createService(opts);
   const replies = () => {
     try { return fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.call).map((l) => [l.call.tool, l.reply.status]); } catch { return []; }
   };
-  return { home, svc, subs, replies };
+  return { home, svc, subs, replies, opts };
 }
 
 test('the service reads today\'s default: each records scope with its same-named team, the rest unassigned, the general assistant reading every team', () => {
@@ -286,6 +287,75 @@ test('a proposal is stored with its resolved diff, is never applied without Conf
     assert.deepStrictEqual(w.svc.members().proposals, []);
   } finally {
     w.svc.dispose();
+  }
+});
+
+test('a pending proposal survives a rebuild of the service on the same home, and confirm and dismiss remove it from the file', async () => {
+  const pa = (member, team) => [{ tool: 'propose_assignment', args: { member, team } }];
+  const w = world({ calls: [pa('loose', 'other'), pa('loose', 'clodex'), pa('loose', 'other')] });
+  const file = path.join(w.home, 'proposals.json');
+  const first = { id: 'p1', rev: 0, member: 'loose', team: 'other', from: null, to: 'loose', change: { kind: 'add-source', id: 'loose', team: 'other', key: key('other@7') }, stale: false };
+  const second = { id: 'p2', rev: 0, member: 'loose', team: 'clodex', from: 'clodex', to: 'loose', change: { kind: 'move-source', key: key('clodex@7'), from: 'clodex', to: 'loose' }, stale: false };
+  try {
+    await w.svc.send({ text: '@clodex let loose handle other' });
+    await w.svc.send({ text: '@clodex and clodex too' });
+    assert.deepStrictEqual(w.svc.members().proposals, [first, second], 'ENTER: both proposals are pending before the restart');
+  } finally {
+    w.svc.dispose();
+  }
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepStrictEqual(stored.proposals.map((p) => Object.keys(p)), [first, second].map(() => ['id', 'rev', 'member', 'team', 'from', 'to', 'change', 'by', 'at', 'state']));
+  assert.deepStrictEqual(stored.proposals.map((p) => [p.by, p.state]), [['clodex', 'pending'], ['clodex', 'pending']]);
+  let svc = createService(w.opts);
+  try {
+    assert.deepStrictEqual(svc.members().proposals, [first, second]);
+    assert.deepStrictEqual(await svc.membersApply({ rev: 0, change: second.change, proposal: 'p2' }), { ok: true, rev: 1 });
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).proposals.map((p) => p.id), ['p1']);
+  } finally {
+    svc.dispose();
+  }
+  svc = createService(w.opts);
+  try {
+    assert.deepStrictEqual(svc.members().proposals, [{ ...first, stale: true }]);
+    assert.deepStrictEqual(await svc.membersApply({ rev: 0, change: first.change, proposal: 'p1' }), { ok: false, code: 'stale', detail: 'the table is at revision 1; refresh and try again' });
+    await svc.send({ text: '@clodex let loose handle other again' });
+    assert.deepStrictEqual(svc.members().proposals.map((p) => [p.id, p.rev, p.stale]), [['p1', 0, true], ['p3', 1, false]]);
+    assert.deepStrictEqual(svc.membersDismiss('p1'), { ok: true });
+    assert.deepStrictEqual(svc.membersDismiss('p3'), { ok: true });
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).proposals, []);
+  } finally {
+    svc.dispose();
+  }
+  svc = createService(w.opts);
+  try {
+    assert.deepStrictEqual(svc.members().proposals, []);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('a corrupt proposals file loads as no proposals with one log line, and a long one loads its newest 50', () => {
+  const w = world();
+  w.svc.dispose();
+  const file = path.join(w.home, 'proposals.json');
+  const warns = [];
+  const log = { warn: (...a) => warns.push(a.join(' ')), info: () => {}, error: () => {} };
+  fs.writeFileSync(file, '{"proposals": [');
+  let svc = createService({ ...w.opts, log });
+  try {
+    assert.deepStrictEqual(svc.members().proposals, []);
+    assert.deepStrictEqual(warns.filter((l) => l.includes('proposals.json')), ['assistant-service proposals.json is not readable; no proposals loaded']);
+  } finally {
+    svc.dispose();
+  }
+  const row = (i) => ({ id: `p${i}`, rev: 0, member: 'loose', team: 'other', from: null, to: 'loose', change: { kind: 'add-source', id: 'loose', team: 'other', key: key('other@7') }, by: 'clodex', at: '2026-12-01T10:00:00.000Z', state: 'pending' });
+  fs.writeFileSync(file, JSON.stringify({ v: 1, proposals: Array.from({ length: 55 }, (_, i) => row(i + 1)) }));
+  svc = createService({ ...w.opts, log });
+  try {
+    const ids = svc.members().proposals.map((p) => p.id);
+    assert.deepStrictEqual([ids.length, ids[0], ids[49]], [50, 'p6', 'p55']);
+  } finally {
+    svc.dispose();
   }
 });
 
