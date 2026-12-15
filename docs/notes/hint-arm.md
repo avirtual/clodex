@@ -27,3 +27,7 @@ Withdraws only when given a ctx: the clear branch passes the seat's, the compact
 ## turnEndPops
 
 Sync and never awaited: `rank` reads it on the Enter path, so a lookup that waits on a probe would hold up the operator's message. engine.js answers it from `ProxyPoller.hintsPopAtTurnEnd`'s cache.
+
+## disarm
+
+A Ctrl-C that interrupts a `turn_end` turn sends no DELETE. The proxy has already latched the hint on the turn's first request, and wirescope's `_turn_verdict` drops a latched hint as `turn_changed` on the first request that carries a newer user message. So the arm never reaches the next message.
