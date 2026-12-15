@@ -1,0 +1,177 @@
+{
+  "team": "clodex",
+  "lead": "clodex",
+  "seats": [
+    {
+      "name": "clodex",
+      "role": "lead",
+      "activity": "asleep"
+    },
+    {
+      "name": "clodex-hand-9102",
+      "role": "hand",
+      "activity": "thinking"
+    }
+  ],
+  "tickets": [
+    {
+      "id": "t9100",
+      "title": "Docs: list the keyboard shortcuts on one page",
+      "spec": "Docs: list the keyboard shortcuts on one page\n\nCollect every shortcut into a single table in the help page.",
+      "assignee": "clodex-hand-9100",
+      "opener": "clodex",
+      "state": "done",
+      "openedAt": 1797240000000,
+      "closedAt": 1797241800000,
+      "lastActivityAt": 1797242700100,
+      "nudgedAt": null,
+      "startedAt": 1797240060000,
+      "team": "clodex",
+      "done": "code",
+      "role": "hand",
+      "worktree": {
+        "path": "/work/wb-wrap-ui-t9100-bench",
+        "branch": "t9100-bench",
+        "baseSha": "3f2a9c1d0b7e4a5f6c8d9e0a1b2c3d4e5f607182",
+        "baseBranch": "master"
+      },
+      "closedBy": "clodex-hand-9100",
+      "report": "Table added, one row per shortcut. Own suite green.",
+      "reportedBy": "clodex-hand-9100",
+      "verdict": "ACCEPT",
+      "reviewRound": 1,
+      "acceptedAt": 1797242700000,
+      "acceptedBy": "ticket-loop",
+      "closedOut": true,
+      "mergedAt": 1797242700100,
+      "events": [
+        {
+          "at": 1797240000000,
+          "kind": "add",
+          "by": "clodex"
+        },
+        {
+          "at": 1797240060000,
+          "kind": "start",
+          "by": "clodex",
+          "to": "clodex-hand-9100"
+        },
+        {
+          "at": 1797241800000,
+          "kind": "done",
+          "by": "clodex-hand-9100",
+          "round": 1
+        },
+        {
+          "at": 1797242400000,
+          "kind": "verdict",
+          "by": "clodex-reviewer-9100-r1",
+          "verdict": "ACCEPT",
+          "round": 1
+        },
+        {
+          "at": 1797242700000,
+          "kind": "accept",
+          "by": "ticket-loop",
+          "closedOut": true
+        },
+        {
+          "at": 1797242700100,
+          "kind": "merged",
+          "by": "ticket-loop",
+          "sha": "8c1e2f3a4b5c6d7e8f9012345678abcdef012345"
+        }
+      ]
+    },
+    {
+      "id": "t9101",
+      "title": "Settings: keep the sidebar width across restarts",
+      "spec": "Settings: keep the sidebar width across restarts\n\nStore the width when the operator drags the divider and restore it at launch. Clamp it to the window.",
+      "assignee": "clodex-hand-9101",
+      "opener": "clodex",
+      "state": "done",
+      "openedAt": 1797240600000,
+      "closedAt": 1797243600000,
+      "lastActivityAt": 1797244200000,
+      "nudgedAt": null,
+      "startedAt": 1797240660000,
+      "team": "clodex",
+      "done": "code",
+      "role": "hand",
+      "worktree": {
+        "path": "/work/wb-wrap-ui-t9101-bench",
+        "branch": "t9101-bench",
+        "baseSha": "3f2a9c1d0b7e4a5f6c8d9e0a1b2c3d4e5f607182",
+        "baseBranch": "master"
+      },
+      "closedBy": "clodex-hand-9101",
+      "report": "Width stored on drag end, clamped on restore. Own suite green. No deviations.",
+      "reportedBy": "clodex-hand-9101",
+      "loopStep": "review",
+      "events": [
+        {
+          "at": 1797240600000,
+          "kind": "add",
+          "by": "clodex"
+        },
+        {
+          "at": 1797240660000,
+          "kind": "start",
+          "by": "clodex",
+          "to": "clodex-hand-9101"
+        },
+        {
+          "at": 1797243600000,
+          "kind": "done",
+          "by": "clodex-hand-9101",
+          "round": 1
+        },
+        {
+          "at": 1797244200000,
+          "kind": "escalated",
+          "by": "ticket-loop",
+          "step": "review: spawn"
+        }
+      ]
+    },
+    {
+      "id": "t9102",
+      "title": "Terminal: scroll to the bottom on new output only when already at the bottom",
+      "spec": "Terminal: scroll to the bottom on new output only when already at the bottom\n\nKeep the reading position when the operator has scrolled up.",
+      "assignee": "clodex-hand-9102",
+      "opener": "clodex",
+      "state": "open",
+      "openedAt": 1797243000000,
+      "closedAt": null,
+      "lastActivityAt": 1797243060000,
+      "nudgedAt": null,
+      "startedAt": 1797243060000,
+      "team": "clodex",
+      "done": "code",
+      "role": "hand",
+      "worktree": {
+        "path": "/work/wb-wrap-ui-t9102-bench",
+        "branch": "t9102-bench",
+        "baseSha": "3f2a9c1d0b7e4a5f6c8d9e0a1b2c3d4e5f607182",
+        "baseBranch": "master"
+      },
+      "deliveredTo": {
+        "seat": "clodex-hand-9102",
+        "at": 1797243062000
+      },
+      "events": [
+        {
+          "at": 1797243000000,
+          "kind": "add",
+          "by": "clodex"
+        },
+        {
+          "at": 1797243060000,
+          "kind": "start",
+          "by": "clodex",
+          "to": "clodex-hand-9102"
+        }
+      ]
+    }
+  ]
+}
