@@ -1,0 +1,137 @@
+{
+  "team": "clodex",
+  "lead": "clodex",
+  "seats": [
+    {
+      "name": "clodex",
+      "role": "lead",
+      "activity": "asleep"
+    },
+    {
+      "name": "clodex-hand-9110",
+      "role": "hand",
+      "activity": "attention"
+    }
+  ],
+  "tickets": [
+    {
+      "id": "t9110",
+      "title": "Export: write the board to a CSV file",
+      "spec": "Export: write the board to a CSV file\n\nOne row per ticket with id, state and assignee.",
+      "assignee": "clodex-hand-9110",
+      "opener": "clodex",
+      "state": "open",
+      "openedAt": 1797240000000,
+      "closedAt": null,
+      "lastActivityAt": 1797240060000,
+      "nudgedAt": null,
+      "startedAt": 1797240060000,
+      "team": "clodex",
+      "done": "code",
+      "role": "hand",
+      "worktree": {
+        "path": "/work/wb-wrap-ui-t9110-bench",
+        "branch": "t9110-bench",
+        "baseSha": "3f2a9c1d0b7e4a5f6c8d9e0a1b2c3d4e5f607182",
+        "baseBranch": "master"
+      },
+      "deliveredTo": {
+        "seat": "clodex-hand-9110",
+        "at": 1797240062000
+      },
+      "events": [
+        {
+          "at": 1797240000000,
+          "kind": "clodex"
+        },
+        {
+          "at": 1797240060000,
+          "kind": "clodex",
+          "by": {
+            "to": "clodex-hand-9110"
+          }
+        },
+        {
+          "at": 1797240900000,
+          "kind": "permission",
+          "by": {
+            "seat": "clodex-hand-9110"
+          }
+        }
+      ]
+    },
+    {
+      "id": "t9111",
+      "title": "Sidebar: show the unread count on the inbox icon",
+      "spec": "Sidebar: show the unread count on the inbox icon\n\nA small badge with the number of unread notes.",
+      "assignee": "clodex-hand-9111",
+      "opener": "clodex",
+      "state": "done",
+      "openedAt": 1797240120000,
+      "closedAt": 1797241920000,
+      "lastActivityAt": 1797242820100,
+      "nudgedAt": null,
+      "startedAt": 1797240180000,
+      "team": "clodex",
+      "done": "code",
+      "role": "hand",
+      "worktree": {
+        "path": "/work/wb-wrap-ui-t9111-bench",
+        "branch": "t9111-bench",
+        "baseSha": "3f2a9c1d0b7e4a5f6c8d9e0a1b2c3d4e5f607182",
+        "baseBranch": "master"
+      },
+      "closedBy": "clodex-hand-9111",
+      "report": "Badge added and hidden at zero. Own suite green.",
+      "reportedBy": "clodex-hand-9111",
+      "verdict": "ACCEPT",
+      "reviewRound": 1,
+      "acceptedAt": 1797242820000,
+      "acceptedBy": "ticket-loop",
+      "closedOut": true,
+      "mergedAt": 1797242820100,
+      "events": [
+        {
+          "at": 1797240120000,
+          "kind": "clodex"
+        },
+        {
+          "at": 1797240180000,
+          "kind": "clodex",
+          "by": {
+            "to": "clodex-hand-9111"
+          }
+        },
+        {
+          "at": 1797241920000,
+          "kind": "clodex-hand-9111",
+          "by": {
+            "round": 1
+          }
+        },
+        {
+          "at": 1797242520000,
+          "kind": "clodex-reviewer-9111-r1",
+          "by": {
+            "verdict": "ACCEPT",
+            "round": 1
+          }
+        },
+        {
+          "at": 1797242820000,
+          "kind": "ticket-loop",
+          "by": {
+            "closedOut": true
+          }
+        },
+        {
+          "at": 1797242820100,
+          "kind": "ticket-loop",
+          "by": {
+            "sha": "4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70"
+          }
+        }
+      ]
+    }
+  ]
+}
