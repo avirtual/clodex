@@ -762,6 +762,75 @@ test('Stop pressed while the router is deciding ends the message: no member turn
   }
 });
 
+function heldRouter() {
+  const releases = [];
+  const waiters = [];
+  const ask = () => new Promise((resolve) => { releases.push(resolve); for (const w of waiters.splice(0)) w(); });
+  const asked = async (n) => { while (releases.length < n) await new Promise((r) => waiters.push(r)); };
+  const place = (i, member) => releases[i]({ text: `{"member":"${member}","confidence":"high"}`, isError: false, costUsd: 0.0004 });
+  return { ask, asked, place };
+}
+
+const turnsOf = (w) => w.broadcasts.filter((e) => ['operator', 'aborted', 'answer', 'act'].includes(e.kind)).map((e) => [e.kind, e.thread || null]);
+
+test('Stop for clodex while the router is placing a message that lands on clodex ends it: no turn, no act, operator then aborted', async () => {
+  const send = { tool: 'message_lead', args: { team: 'clodex', text: 'stop' } };
+  const w = world({ acting: 'on', memberCalls: [[send]] });
+  const r = heldRouter();
+  const svc = createService(w.deps({ routerOptions: { ask: r.ask, timeoutMs: 60000 } }));
+  try {
+    const sent = svc.send({ text: 'tell the lead to stop' });
+    await r.asked(1);
+    assert.deepStrictEqual(await svc.abort({ member: 'clodex' }), { ok: true, member: 'clodex' });
+    r.place(0, 'clodex');
+    assert.strictEqual((await sent).ok, true);
+    assert.deepStrictEqual(turnsOf(w), [['operator', null], ['aborted', 'clodex']]);
+    assert.deepStrictEqual(w.fakeLog().filter((l) => l.in || l.call), []);
+    assert.deepStrictEqual(w.delivered, []);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('Stop for clodex while the router is placing a message that lands on loose leaves it running on loose', async () => {
+  const w = world({ acting: 'dry' });
+  const r = heldRouter();
+  const svc = createService(w.deps({ routerOptions: { ask: r.ask, timeoutMs: 60000 } }));
+  try {
+    const sent = svc.send({ text: 'how is the loose work going?' });
+    await r.asked(1);
+    assert.deepStrictEqual(await svc.abort({ member: 'clodex' }), { ok: true, member: 'clodex' });
+    r.place(0, 'loose');
+    assert.strictEqual((await sent).ok, true);
+    assert.deepStrictEqual(turnsOf(w), [['operator', null], ['answer', 'loose']]);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('Stop for all while two messages are with the router ends both: neither runs a turn', async () => {
+  const send = { tool: 'message_lead', args: { team: 'clodex', text: 'stop' } };
+  const w = world({ acting: 'on', memberCalls: [[send], [send]] });
+  const r = heldRouter();
+  const svc = createService(w.deps({ routerOptions: { ask: r.ask, timeoutMs: 60000 } }));
+  try {
+    const one = svc.send({ text: 'tell the lead to stop' });
+    const two = svc.send({ text: 'and tell the loose lead too' });
+    await r.asked(1);
+    for (let i = 0; i < 20; i++) await new Promise((res) => setImmediate(res));
+    assert.deepStrictEqual(await svc.abort(), { ok: true, member: null });
+    r.place(0, 'clodex');
+    await r.asked(2);
+    r.place(1, 'loose');
+    assert.deepStrictEqual([(await one).ok, (await two).ok], [true, true]);
+    assert.deepStrictEqual(turnsOf(w), [['operator', null], ['aborted', 'clodex'], ['operator', null], ['aborted', 'loose']]);
+    assert.deepStrictEqual(w.fakeLog().filter((l) => l.in || l.call), []);
+    assert.deepStrictEqual(w.delivered, []);
+  } finally {
+    svc.dispose();
+  }
+});
+
 test('with the router process failing to start, the Assistant still answers, routed by the host rule', async () => {
   const w = world({ acting: 'dry' });
   const svc = createService(w.deps());
