@@ -335,9 +335,13 @@ function threadOptions(state) {
   return out;
 }
 
-function workingMarks(state, sending = false) {
+function workingMembers(state) {
   const pool = state && Array.isArray(state.pool) ? state.pool : [];
-  const names = pool.filter((r) => r && r.state === 'working').map((r) => r.member);
+  return pool.filter((r) => r && r.state === 'working').map((r) => r.member);
+}
+
+function workingMarks(state, sending = false) {
+  const names = workingMembers(state);
   if (names.length) return names.map((m) => `@${m} working…`);
   return sending ? ['Working…'] : [];
 }
@@ -537,7 +541,13 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   }
 
   function stopShown() {
-    return call('opAssistantAbort', { member: threadSel.value || (st && st.current) || null }).then(refreshState);
+    const shown = threadSel.value || (st && st.current) || null;
+    const working = workingMembers(st);
+    return stopMember(!working.length || working.includes(shown) ? shown : null);
+  }
+
+  function stopMember(member) {
+    return call('opAssistantAbort', { member }).then(refreshState);
   }
 
   function scrollToEnd() {
@@ -648,7 +658,13 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   function paintLog() {
     earlier.hidden = !more;
     const marks = workingMarks(st, inFlight.size > 0);
-    const tail = marks.map((t) => el('div', 'assistant-row assistant-working', t));
+    const working = workingMembers(st);
+    const tail = marks.map((t, i) => {
+      const row = el('div', 'assistant-row assistant-working');
+      row.append(el('span', 'assistant-working-text', t));
+      if (working[i]) row.append(button('assistant-stop-member', 'Stop', () => stopMember(working[i])));
+      return row;
+    });
     logList.replaceChildren(...rowsOf(entries, { timeOf }).map(renderRow), ...local.map(localRow), ...tail);
   }
 

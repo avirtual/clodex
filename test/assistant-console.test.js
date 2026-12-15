@@ -532,7 +532,7 @@ test('each working member in state().pool draws its own working mark', async () 
   const h = held({ opAssistantState: () => ({ enabled: true, acting: 'dry', proc: 'busy', scopes: [], pool }) });
   h.c.show();
   await flush();
-  assert.deepStrictEqual(h.rows('assistant-working').map((n) => n.textContent), ['@clodex working…', '@front working…']);
+  assert.deepStrictEqual(h.rows('assistant-working').map((n) => findAll(n, (x) => x.className === 'assistant-working-text')[0].textContent), ['@clodex working…', '@front working…']);
 });
 
 test('whitespace never sends and draws nothing', async () => {
@@ -566,6 +566,22 @@ test('Stop asks to stop the member the operator is looking at, and only that one
   await flush();
   const { calls } = h;
   assert.deepStrictEqual(calls.filter((c) => c[0] === 'opAssistantAbort'), [['opAssistantAbort', { member: 'loose' }]]);
+});
+
+test('each working mark stops its own member, and Stop with an idle current topic names none', async () => {
+  const h = held({
+    opAssistantState: () => ({ enabled: true, acting: 'dry', proc: 'busy', current: 'clodex', scopes: [{ scope: 'clodex', count: 1 }], pool: [{ member: 'clodex', state: 'warm' }, { member: 'front', state: 'working' }] }),
+    opAssistantAbort: () => ({ ok: true, member: null }),
+  });
+  h.c.show();
+  await flush();
+  const marks = h.rows('assistant-working');
+  assert.deepStrictEqual(marks.map((m) => findAll(m, (n) => n.className === 'assistant-stop-member').length), [1]);
+  findAll(marks[0], (n) => n.className === 'assistant-stop-member')[0].fire('click');
+  await flush();
+  findAll(h.root, (n) => n.className === 'assistant-stop')[0].fire('click');
+  await flush();
+  assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'opAssistantAbort'), [['opAssistantAbort', { member: 'front' }], ['opAssistantAbort', { member: null }]]);
 });
 
 test('operator rows carry the session view operator badge and answer rows do not', async () => {

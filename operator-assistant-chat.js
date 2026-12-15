@@ -495,7 +495,7 @@ function createConversation({
   }
 
   function turn(kind, thread, text, opts) {
-    if (pool && MEMBER_KINDS.includes(kind)) return inLane(thread, () => laneTurn(kind, thread, text, opts));
+    if (pool && (MEMBER_KINDS.includes(kind) || kind === 'challenge')) return inLane(thread, () => laneTurn(kind, thread, text, opts));
     return laneTurn(kind, thread, text, opts);
   }
 

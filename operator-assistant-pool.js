@@ -126,6 +126,8 @@ function createPool({
         writePrompt(thread, prompt);
         row.promptSha = sha;
         row.promptAt = Number.isFinite(builtAt) ? builtAt : clock();
+      } else if (Number.isFinite(builtAt)) {
+        row.promptAt = Math.max(row.promptAt ?? 0, builtAt);
       }
       row.lastWokenBy = by;
       lastWoken = thread;

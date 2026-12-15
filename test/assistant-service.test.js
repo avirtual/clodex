@@ -295,6 +295,26 @@ test('Stop on one member ends only its turn: the other member keeps running and 
   }
 });
 
+test('Stop with no member named, while the current topic clodex is idle and front is working, ends the front turn', async () => {
+  const w = world({ memberCalls: [[], [{ tool: 'board', args: {} }]] });
+  const g = gatedBoard();
+  const svc = createService(w.deps({ ports: { local: { board: g.board, seatTeam: () => null } }, supervisorOptions: { env: { PATH: process.env.PATH }, interruptWaitMs: 0 } }));
+  try {
+    assert.strictEqual((await svc.send({ text: '@clodex hi' })).ok, true);
+    g.hold();
+    const b = svc.send({ text: '@front what is open?' });
+    await g.reached(1);
+    assert.strictEqual(svc.state().current, 'clodex');
+    assert.deepStrictEqual(await svc.abort(), { ok: true, member: null });
+    assert.strictEqual((await b).ok, true);
+    assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'aborted').map((e) => e.thread), ['front']);
+    assert.deepStrictEqual(w.answers().map((e) => e.thread), ['clodex']);
+  } finally {
+    g.open(0);
+    svc.dispose();
+  }
+});
+
 test('a turn on front while the current topic is clodex reads proc busy', async () => {
   const w = world({ memberCalls: [[], [{ tool: 'board', args: {} }]] });
   const seen = [];

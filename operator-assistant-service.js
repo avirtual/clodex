@@ -499,7 +499,8 @@ function createService({
     const g = guard({ write: true });
     if (g) return g;
     if (member !== null && (typeof member !== 'string' || !member)) return refuse('invalid', 'member must be a member name');
-    const target = member || currentThread() || null;
+    const shown = currentThread() || null;
+    const target = member || (shown && built && built.conv.busy(shown) ? shown : null);
     for (const s of starting) s.aborted = true;
     if (replies) replies.release((thread) => target !== null && thread !== target);
     if (built) await built.conv.abort(target);

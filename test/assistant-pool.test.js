@@ -30,7 +30,7 @@ function fakeSupervisor() {
       turns: [],
       plan: [],
       async setMessages(messages) {
-        if (!inc) { spawns += 1; inc = `i${spawns}`; events.push(['spawn', name, inc, fs.readFileSync(opts.coreFile, 'utf8')]); }
+        if (!inc) { spawns += 1; inc = `i${spawns}`; events.push(['spawn', name, inc, opts.coreFile ? fs.readFileSync(opts.coreFile, 'utf8') : null]); }
         h.sets.push(JSON.parse(JSON.stringify(messages)));
       },
       async turn(text, ctx) {
@@ -54,12 +54,13 @@ function fakeSupervisor() {
     };
     return h;
   };
+  const procs = { worker: make('worker', {}) };
   return {
     events,
     member: (name, opts) => { if (!members.has(name)) members.set(name, make(name, opts)); return members.get(name); },
-    handle: (name) => members.get(name) || null,
+    handle: (name) => members.get(name) || procs[name] || null,
     members: () => Object.fromEntries([...members].map(([k, h]) => [k, h.status()])),
-    procs: { worker: make('worker', {}) },
+    procs,
   };
 }
 
@@ -296,6 +297,20 @@ test('a warm member whose prompt was built 24 hours ago is rebuilt at its next w
   assert.deepStrictEqual(entries.filter((e) => e.kind === 'answer').map((e) => e.rebuilt).filter(Boolean), ['first', 'age']);
 });
 
+test('a warm member past 24 hours with no record change is rebuilt for age once, keeps its process, and the next messages are not rebuilt', async () => {
+  const { home, clock, sup, conv, entries } = convRig();
+  await conv.handle('@a one');
+  const before = fs.readFileSync(promptPath(home, 'a'), 'utf8');
+  clock.t += 25 * 3600000;
+  for (let i = 0; i < 4; i++) {
+    clock.t += 60000;
+    await conv.handle('@a more');
+  }
+  assert.strictEqual(fs.readFileSync(promptPath(home, 'a'), 'utf8'), before);
+  assert.deepStrictEqual(sup.events.map((e) => e.slice(0, 2)), [['spawn', '@a']]);
+  assert.deepStrictEqual(entries.filter((e) => e.kind === 'answer').map((e) => e.rebuilt || null), ['first', 'age', null, null, null]);
+});
+
 test('a host-woken answer is marked automation, leaves the current topic, cannot send, and later reads as the member\'s own automated note', async () => {
   const { sup, conv, entries, pool } = convRig();
   const tools = createTools({ ports: { local: { board: async () => [] } }, jobOf: conv.jobOf, now: () => 1000 });
@@ -331,6 +346,23 @@ test('a second message for a member that is answering waits for it, and a messag
   await Promise.all([one, two]);
   const ops = entries.filter((e) => e.kind === 'operator').map((e) => [e.text, e.id]);
   assert.deepStrictEqual(entries.filter((e) => e.kind === 'answer').map((e) => [e.thread, ops.find((o) => o[1] === e.replyTo)[0]]), [['a', '@a zero'], ['b', '@b hi'], ['a', '@a one'], ['a', '@a two']]);
+});
+
+test('a challenge sent while that member is answering waits for it, and both exchanges stay in the topic', async () => {
+  const { sup, conv } = convRig();
+  await conv.handle('@a zero');
+  let release;
+  sup.handle('@a').plan.push({ during: () => new Promise((r) => { release = r; }) });
+  const one = conv.handle('@a one');
+  await settle();
+  const two = conv.handle('/challenge @a ship it');
+  await settle();
+  assert.strictEqual(sup.procs.worker.turns.length, 0);
+  release();
+  await Promise.all([one, two]);
+  await conv.handle('@a three');
+  const set = sup.handle('@a').sets.at(-1).filter((m) => m.role === 'user').map((m) => m.content.split('\n')[0]);
+  assert.deepStrictEqual(set, ['[operator] @a zero', '[operator] @a one', '[operator] /challenge @a ship it']);
 });
 
 test('Stop on one member aborts its turn only; the other member\'s job stays running', async () => {
