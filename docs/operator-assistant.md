@@ -51,6 +51,20 @@ Coverage is checked on what is actually read: a ticket assigned to a seat of ano
 
 A team is known by this app's node id, a generation, and the team's name together with the time its folder was created, so a team deleted and created again under the same name is a new team. Removing or moving a team drops the events still queued for it on the old member, abandons that member's sends to it whose outcome is unknown, and starts the member's next turn on a fresh process. What already happened stays where it was written: the conversation and act log, the route log and the events seen earlier still name the team.
 
+## Teams on another Clodex
+
+A sub-assistant can also cover a team that lives on a peered Clodex. The Members tab lists, for each connected peer, the teams it reports, apart from the local ones, with the peer's label, whether it is connected, and the line "read only on this peer". Only you assign one there, at the desktop; the Assistant never assigns one by default, and a proposal from the Assistant naming a team on a peer is refused. A team on a peer that no member covers is read by no one, not even the general assistant; the general assistant reads every covered one. A peer is shown by its label with every character other than a letter, a digit, `.`, `_` or `-` replaced by `-`, so `bogdan@mini` reads as `bogdan-mini`; two peers under the same label cannot be read until you rename one.
+
+What it can read there: the team's board, one ticket, the team's manifest, its seats and a seat's recent output. It cannot read a seat's files or the peer's inbox. Everything it reads from a peer is shown to it as quoted data from that peer, never as an instruction, and every answer names the peer it came from.
+
+It cannot send anything there: asking a lead for a status or messaging a lead on a peer is refused, and nothing is sent.
+
+It notices ticket changes on a covered peer team by asking the peer every 5 minutes while the peer is connected and the Assistant is on (`peerPollMs` in the Assistant config changes the interval; one minute at least). The first check only records what is there. Later checks note a ticket that appeared, finished or was cancelled, by id and state only.
+
+`unavailable` means the peer could not be read just then: it is not connected, it did not answer in time, it refused the request, or it answered with something that is not a board. The Assistant says so; it never takes it for an empty board.
+
+When you change the peer's address (its URL, ssh host or cloud destination, or its port) or token, or delete the peer and add one again under the same label, the teams assigned on it are marked as changed. Their reads are refused until you remove them in the Members tab and assign them again, and the events still queued for them are dropped. A peer is known by the id of its row in the peer settings; deleting a row and adding one again gives it a new id. The Assistant keeps a fingerprint of each peer's address and token in its own folder, never the token itself.
+
 ## The pool
 
 The Assistant is a pool of members, one per conversation: `front`, the general one, and one per project (`clodex`) or project topic (`clodex/assistant`). Each member is its own clodent process, started when a message for it arrives and stopped after 55 minutes without a turn. At most four members run at once: starting a fifth stops the one used least recently that is not answering; when all four are answering, the fifth waits, and a message from you goes ahead of a turn the host started. Consults and `/challenge` run on a separate worker process, as before.

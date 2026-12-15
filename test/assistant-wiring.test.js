@@ -226,7 +226,7 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   assert.deepStrictEqual(shape, {
     home: 'string', accountDir: 'string', bin: 'string', recordsRoot: 'string', records: 'object', ports: 'object', fs: 'object',
     deliverAsOperator: 'function', resolveLead: 'function', ticketOf: 'function', hasTeam: 'function', listTeams: 'object', teamStamp: 'function', leadOf: 'function',
-    seatCursor: 'function', seatState: 'function', broadcast: 'function', proxyBase: 'object', onTicketEvent: 'function', log: 'object',
+    seatCursor: 'function', seatState: 'function', broadcast: 'function', proxyBase: 'object', onTicketEvent: 'function', log: 'object', peerRows: 'object', peerConnection: 'object',
   });
   const t = pathFor(w.registryDir, 'clodex-hand', 'transcript');
   fs.writeFileSync(t, 'abcdef');
@@ -253,7 +253,7 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
   const w = world();
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; }, proxyBase }));
   assert.deepStrictEqual(Object.keys(got).sort(), [
-    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'log', 'onTicketEvent', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
+    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'log', 'onTicketEvent', 'peerConnection', 'peerRows', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
   ]);
   assert.strictEqual(got.proxyBase, proxyBase);
 });

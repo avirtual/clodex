@@ -43,7 +43,7 @@ const { createSessionMetaReader } = require('./jsonl-scan');
 // closure require would not be in scope there.
 const { allParkedTexts } = require('./pending-store');
 const { createService: createOpAssistantService, CONFIG_FILE: OP_ASSISTANT_CONFIG } = require('./operator-assistant-service');
-const { createLocalPorts } = require('./operator-assistant-ports');
+const { createLocalPorts, createPeerPorts } = require('./operator-assistant-ports');
 const clodexRecords = require('./scripts/clodex-records');
 
 function diagWarning(d = {}) {
@@ -219,12 +219,13 @@ function opAssistantUnavailable(detail) {
 function createOpAssistant({
   registryDir, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, persistence = null,
   env = process.env, which = null, fs: fsImpl = fs, createService = createOpAssistantService, proxyBase = null, hostInfo = null,
-  ticketEvents = null, listTeams = null, teamsDir = null,
+  ticketEvents = null, listTeams = null, teamsDir = null, getPeerManager = null, peerRows = null,
 }) {
   const home = path.join(registryDir, 'assistant');
   const recordsRoot = path.join(registryDir, 'memory');
   const manifestOf = (team) => { try { return loadManifest(team) || null; } catch { return null; } };
   try {
+    const peerConnection = typeof getPeerManager === 'function' ? (id) => { const pm = getPeerManager(); return pm ? pm.get(id) : null; } : null;
     const local = createLocalPorts({
       ticketsStore, loadManifest, teamOfSeat: (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; },
       sessions: () => manager.list().map((r) => {
@@ -236,7 +237,8 @@ function createOpAssistant({
     });
     const svc = createService({
       home, accountDir: path.join(registryDir, 'accounts', 'api'), bin: opAssistantClodent(home, env, which, fsImpl),
-      recordsRoot, records: clodexRecords, ports: { local }, fs: fsImpl,
+      recordsRoot, records: clodexRecords, ports: { local, peer: peerConnection ? createPeerPorts({ connection: peerConnection }) : null }, fs: fsImpl,
+      peerRows, peerConnection,
       deliverAsOperator: (seat, text, opts) => manager.deliverAsOperator(seat, text, opts),
       resolveLead: async (team) => {
         const m = manifestOf(team);
@@ -2450,7 +2452,7 @@ const toolCache = createToolCache({ whichBin });
   const accounts = createAccounts({ fs, path, os, clodexHome: REGISTRY_DIR });
 
   const opAssistant = enableOpAssistant
-    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, ticketEvents, loadManifest, listTeams, teamsDir, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }), hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }) })
+    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, ticketEvents, loadManifest, listTeams, teamsDir, getPeerManager: () => peerManager, peerRows: () => { const s = uiSettings.get(); return (s && Array.isArray(s.peers)) ? s.peers : []; }, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }), hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }) })
     : null;
 
   try { materializeExecScripts({ root: REGISTRY_DIR, srcDir: __dirname, log }); } catch {}

@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Added: Assistant: a sub-assistant can cover a team on a peered Clodex. It reads that team's board, tickets and seats and notices ticket changes; it cannot send anything there.
+
 ## 5.246.0 — 2026-12-15
 
 - Added: The Assistant notes ticket events as they happen (opened, done, reviewed, merged, escalated) and brings up the ones that matter with your next message.
