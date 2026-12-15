@@ -17,6 +17,7 @@ blocks a release.
 - Fixed: a team assignment the Assistant proposed is still there after a restart.
 - Fixed: the phone page no longer misses messages after Clodex restarts.
 - Changed: the Assistant no longer marks a record it cites as "cited without reading" when the record was named in what it was given; a record named only inside another record it read shows "cited from a mention, not read".
+- Fixed: switching the Assistant's acting Off now also stops a sub-assistant that was still starting.
 
 ## 5.247.0 — 2026-12-15
 

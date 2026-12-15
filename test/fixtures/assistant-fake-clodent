@@ -25,9 +25,14 @@ const promptFile = process.argv[process.argv.indexOf('--system-prompt-file') + 1
 const routerProc = path.basename(promptFile) === 'router.md';
 if (routerProc && !Array.isArray(config.router)) process.exit(5);
 record({ spawn: process.argv.slice(2), pid: process.pid, cwd: process.cwd(), envKeys: Object.keys(process.env).filter((k) => !k.startsWith('__CF_')).sort(), keyPresent: !!process.env.ANTHROPIC_API_KEY, ...(routerProc ? { router: true } : {}) });
-if (!config.silent) emit({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', tools: routerProc ? [] : config.tools || [], instruction_files: [], clodent_version: version });
-
 const member = promptFile.includes(`${path.sep}members${path.sep}`);
+const init = () => emit({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', tools: routerProc ? [] : config.tools || [], instruction_files: [], clodent_version: version });
+if (!config.silent) {
+  if (member && config.memberInitGate) {
+    const gate = setInterval(() => { if (fs.existsSync(config.memberInitGate)) { clearInterval(gate); init(); } }, 10);
+  } else init();
+}
+
 let total = 0;
 let turns = 0;
 let idle = setTimeout(() => process.exit(4), IDLE_EXIT_MS);
