@@ -651,3 +651,37 @@ test('the follow-up job runs under the service mandate the tools enforce: the re
     svc.dispose();
   }
 });
+
+test('a phone stop of a front turn whose consult on clodex runs leaves a desktop reply wait on clodex pending, and its answer is the reply', async () => {
+  const w = world();
+  const svc = createService(w.deps());
+  const results = [];
+  let waiting;
+  const waited = new Promise((r) => { waiting = r; });
+  let reached;
+  const inConsult = new Promise((r) => { reached = r; });
+  let freeConsult = null;
+  try {
+    await svc.setConfig({ phone: true });
+    w.onWait = () => waiting();
+    w.steps.push(ask(w, results));
+    const desk = svc.send({ text: '@clodex ask the lead whether t7 is merged' });
+    await waited;
+    w.steps.push(async () => { await w.handles['2d8d69']({ tool: 'consult', args: { scope: 'clodex', question: 'what ships?' } }, { extend() {} }); return 'Front.'; });
+    w.steps.push(() => new Promise((r) => { freeConsult = () => r('Consulted.'); reached(); }));
+    assert.strictEqual(svc.submit({ requestId: 'phone-cons-01', text: '@front what ships?' }).status, 'accepted');
+    await inConsult;
+    assert.deepStrictEqual(await svc.stopRequest({ requestId: 'phone-cons-01', surface: 'web' }), { ok: true, requestId: 'phone-cons-01', status: 'stopped' });
+    freeConsult();
+    for (let i = 0; i < 20; i++) await new Promise((res) => setImmediate(res));
+    assert.deepStrictEqual(results, []);
+    w.rows = ['#640 Yes: t7 merged at 10:02.'];
+    await svc.seatActivity('clodex-lead', 'idle', true);
+    assert.strictEqual((await desk).ok, true);
+    const ref = results[0].reply.match(/\(ref (as-[0-9a-f]{16})\)/)[1];
+    assert.deepStrictEqual(results, [{ ok: true, status: 'delivered', reply: replyText({ seat: 'clodex-lead', team: 'clodex', ref }, 'Yes: t7 merged at 10:02.') }]);
+  } finally {
+    if (freeConsult) freeConsult();
+    svc.dispose();
+  }
+});

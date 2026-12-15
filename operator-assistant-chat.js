@@ -804,7 +804,7 @@ function createConversation({
     for (const [name, job] of jobs) {
       if (job.state !== 'running' || job.request !== q) continue;
       job.state = 'aborted';
-      threads.push(job.thread || job.seedOf);
+      if (job.kind !== 'consult') threads.push(job.thread || job.seedOf);
       const h = handleOf(name);
       if (h) await h.abort();
     }
