@@ -139,7 +139,7 @@ test('two teams with the same ticket id stay apart in claims: the source key is 
   assert.notStrictEqual(acts.claims()[0].op, acts.claims()[1].op);
 });
 
-test('a send on a mandate made before its source was removed is refused when it is revalidated before dispatch, and the open claim is dropped', async () => {
+test('a send on a mandate made before its source was removed is refused when it is revalidated before dispatch', async () => {
   const table = { a: 'm' };
   const { acts, delivered } = actsRig({ owns: (job, to) => table[to.team] === 'm' });
   delete table.a;
