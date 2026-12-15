@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Fixed: a memory attached to a message is no longer dropped part-way through the reply when you start typing your next message.
+- Fixed: the Assistant no longer says it did something and then corrects itself in the same reply; it tells you once, after the step, what happened.
 
 ## 5.248.0 — 2026-12-16
 
