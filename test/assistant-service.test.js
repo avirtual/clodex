@@ -902,8 +902,8 @@ test('stopRequest on one of two members running at once stops that turn only; th
   }
 });
 
-test('two turns on one member: stopping the waiting second removes it from the lane at once and the first finishes', async () => {
-  const w = world({ acting: 'dry', memberCalls: [[{ tool: 'board', args: {} }], []], replies: ['First.\n\nclaims: 1 answered', 'Second.\n\nclaims: 1 answered'] });
+test('two turns on one member: stopping the waiting second removes it from the lane at once and the first finishes; a third sent after it still waits for the first', async () => {
+  const w = world({ acting: 'dry', memberCalls: [[{ tool: 'board', args: {} }], []], replies: ['First.\n\nclaims: 1 answered', 'Third.\n\nclaims: 1 answered'] });
   const g = gatedBoard();
   g.hold();
   const pw = phoneWatch();
@@ -918,10 +918,14 @@ test('two turns on one member: stopping the waiting second removes it from the l
     await pw.until(() => svc.phoneSnapshot().busy.join() === 'lane-a-0001');
     assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'aborted').map((e) => [e.thread, e.replyTo]), [['clodex', opOf(w, 'lane-b-0001').id]]);
     assert.deepStrictEqual(w.answers(), []);
+    svc.submit({ requestId: 'lane-c-0001', text: '@clodex three' });
+    await pw.until(() => !!opOf(w, 'lane-c-0001'));
+    for (let i = 0; i < 20; i++) await new Promise((res) => setImmediate(res));
+    assert.strictEqual(w.fakeLog().filter((l) => l.in && l.in.type === 'user').length, 1);
     g.open(0);
     await pw.until(() => svc.phoneSnapshot().busy.length === 0);
-    assert.deepStrictEqual(w.answers().map((e) => [e.text, e.replyTo]), [['First.', opOf(w, 'lane-a-0001').id]]);
-    assert.strictEqual(w.fakeLog().filter((l) => l.in && l.in.type === 'user').length, 1);
+    assert.deepStrictEqual(w.answers().map((e) => [e.text, e.replyTo]), [['First.', opOf(w, 'lane-a-0001').id], ['Third.', opOf(w, 'lane-c-0001').id]]);
+    assert.strictEqual(w.fakeLog().filter((l) => l.in && l.in.type === 'user').length, 2);
   } finally {
     svc.dispose();
   }
