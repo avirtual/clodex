@@ -244,7 +244,7 @@ test('a changed record is named again, and a cold rebuild takes the new records 
   fs.writeFileSync(path.join(root, 'owed', 'records', 'owed-20261205-eeee.md'), EEEE);
   await chat.handle('two');
   clock.t = NOON + 3300000;
-  await chat.handle('three');
+  await chat.handle('@owed three');
   await chat.close();
   const users = inputs(home).filter((m) => m.type === 'user');
   assert.strictEqual(users[1].turn_context, `${OWED}${HEADER}\nThe newest record of owed is 9 days old (recorded 2026-12-05 10:00Z).\n\n${FRESH_HEAD}owed-20261201-aaaa 2026-12-01 commitment [ladder] open\n${EEEE_LINE}\n`);
@@ -373,7 +373,7 @@ test('the key reaches the child and no written file or printed line', async () =
   assert.strictEqual(spawned.keyPresent, true);
   assert.deepStrictEqual(spawned.envKeys, ['ANTHROPIC_API_KEY', 'CLODENT_HOME', 'HOME', 'LANG', 'PATH', 'TMPDIR']);
   const files = walk(home).map((f) => path.relative(home, f)).sort();
-  assert.deepStrictEqual(files, ['clodent-home/fake-log.jsonl', `cost/${localDay(new Date()).slice(0, 7)}.jsonl`, `log/${new Date().toISOString().slice(0, 7)}.jsonl`, 'replay-settings.json', 'state.json', 'topics/avh.json'].sort());
+  assert.deepStrictEqual(files, ['clodent-home/fake-log.jsonl', `cost/${localDay(new Date()).slice(0, 7)}.jsonl`, `log/${new Date().toISOString().slice(0, 7)}.jsonl`, 'log/routes.jsonl', 'replay-settings.json', 'state.json', 'topics/avh.json'].sort());
   for (const f of files) assert.ok(!fs.readFileSync(path.join(home, f), 'utf8').includes(KEY), f);
   assert.ok(output.text().includes('The answer.'));
   assert.ok(!output.text().includes(KEY));
@@ -457,7 +457,7 @@ test('a cold rebuild with no record change sends the seed byte for byte as befor
   const { home, chat, clock } = setup({ root: copiedOwed() });
   await chat.handle('@owed one');
   clock.t = NOON + 3300000;
-  await chat.handle('two');
+  await chat.handle('@owed two');
   await chat.close();
   const sets = inputs(home).filter((m) => m.type === 'control_request').map((m) => m.request.messages);
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(home, 'topics', 'owed.json'), 'utf8')).rebuilt.reason, 'cold');

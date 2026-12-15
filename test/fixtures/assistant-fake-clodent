@@ -21,10 +21,12 @@ if (process.argv.includes('--version')) {
   process.exit(0);
 }
 
-record({ spawn: process.argv.slice(2), pid: process.pid, cwd: process.cwd(), envKeys: Object.keys(process.env).filter((k) => !k.startsWith('__CF_')).sort(), keyPresent: !!process.env.ANTHROPIC_API_KEY });
-if (!config.silent) emit({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', tools: config.tools || [], instruction_files: [], clodent_version: version });
-
 const promptFile = process.argv[process.argv.indexOf('--system-prompt-file') + 1] || '';
+const routerProc = path.basename(promptFile) === 'router.md';
+if (routerProc && !Array.isArray(config.router)) process.exit(5);
+record({ spawn: process.argv.slice(2), pid: process.pid, cwd: process.cwd(), envKeys: Object.keys(process.env).filter((k) => !k.startsWith('__CF_')).sort(), keyPresent: !!process.env.ANTHROPIC_API_KEY, ...(routerProc ? { router: true } : {}) });
+if (!config.silent) emit({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', tools: routerProc ? [] : config.tools || [], instruction_files: [], clodent_version: version });
+
 const member = promptFile.includes(`${path.sep}members${path.sep}`);
 let total = 0;
 let turns = 0;
@@ -55,6 +57,12 @@ async function onLine(line) {
   }
   if (msg.type !== 'user') return;
   turns += 1;
+  if (routerProc) {
+    const result = config.router[(turns - 1) % config.router.length];
+    total = Math.round((total + 0.0004) * 1e6) / 1e6;
+    emit({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, result, total_cost_usd: total, stop_reason: 'end_turn', usage: { input_tokens: 900, output_tokens: 12 } });
+    return;
+  }
   if (member) {
     const counter = path.join(home, 'fake-member-turns');
     let n = 0;

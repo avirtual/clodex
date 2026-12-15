@@ -9,6 +9,7 @@ const ACT_VERBS = Object.freeze(['request_status', 'message_lead']);
 const MODES = Object.freeze(['on', 'dry', 'off']);
 const ALL_TEAMS = '*';
 const OFF_REASON = 'acting is off';
+const WHICH_TEAM = 'which team';
 const SECRET_REASON = 'the message contains a credential; not sent';
 const OFF_WORDING = 'Prevents new Assistant actions and stops every running answer.';
 const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused', 'abandoned']);
@@ -99,6 +100,7 @@ function createActs({
 
   async function resolve(job, mandate, verb, args) {
     if (mandate.team === ALL_TEAMS && verb === 'request_status') return { refusal: refuse('invalid', 'request_status needs a job bound to one team') };
+    if (mandate.team === ALL_TEAMS) return { refusal: refuse(WHICH_TEAM, 'this job reads several teams and nothing names the one to send to; ask the operator which team') };
     const team = verb === 'message_lead' ? args.team : mandate.team;
     if (typeof team !== 'string' || !team) return { refusal: refuse('invalid', 'missing key: team') };
     if (mandate.team !== ALL_TEAMS && team !== mandate.team) return { refusal: refuse('not your team', `not your team: this job is bound to team ${mandate.team}`) };
@@ -257,4 +259,4 @@ function createActs({
   return { run, setMode, clearUnknown, claims: listClaims, mode: () => mode() };
 }
 
-module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING };
+module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM };
