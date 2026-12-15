@@ -1547,6 +1547,7 @@ body {
 .assistant-tab,
 .assistant-acting-opt,
 .assistant-stop,
+.assistant-stop-member,
 .assistant-more,
 .assistant-action,
 .assistant-enable {
@@ -1639,6 +1640,10 @@ body {
   75% {
     transform: translateX(4px);
   }
+}
+.assistant-stop-member {
+  margin-left: 8px;
+  animation: none;
 }
 .assistant-working {
   background: none;
@@ -47004,9 +47009,12 @@ void main() {
         }
         return out;
       }
-      function workingMarks(state, sending = false) {
+      function workingMembers(state) {
         const pool = state && Array.isArray(state.pool) ? state.pool : [];
-        const names = pool.filter((r) => r && r.state === "working").map((r) => r.member);
+        return pool.filter((r) => r && r.state === "working").map((r) => r.member);
+      }
+      function workingMarks(state, sending = false) {
+        const names = workingMembers(state);
         if (names.length) return names.map((m) => `@${m} working\u2026`);
         return sending ? ["Working\u2026"] : [];
       }
@@ -47192,7 +47200,12 @@ void main() {
           if (!input.value.trim()) input.value = row.text;
         }
         function stopShown() {
-          return call("opAssistantAbort", { member: threadSel.value || st && st.current || null }).then(refreshState);
+          const shown = threadSel.value || st && st.current || null;
+          const working = workingMembers(st);
+          return stopMember(!working.length || working.includes(shown) ? shown : null);
+        }
+        function stopMember(member) {
+          return call("opAssistantAbort", { member }).then(refreshState);
         }
         function scrollToEnd() {
           if (Number.isFinite(logView.scrollHeight)) logView.scrollTop = logView.scrollHeight;
@@ -47298,7 +47311,13 @@ void main() {
         function paintLog() {
           earlier.hidden = !more;
           const marks = workingMarks(st, inFlight.size > 0);
-          const tail = marks.map((t) => el("div", "assistant-row assistant-working", t));
+          const working = workingMembers(st);
+          const tail = marks.map((t, i) => {
+            if (!working[i]) return el("div", "assistant-row assistant-working", t);
+            const row = el("div", "assistant-row assistant-working");
+            row.append(el("span", "assistant-working-text", t), button("assistant-stop-member", "Stop", () => stopMember(working[i])));
+            return row;
+          });
           logList.replaceChildren(...rowsOf(entries, { timeOf }).map(renderRow), ...local.map(localRow), ...tail);
         }
         function paintActivity() {

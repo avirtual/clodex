@@ -660,9 +660,9 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     const marks = workingMarks(st, inFlight.size > 0);
     const working = workingMembers(st);
     const tail = marks.map((t, i) => {
+      if (!working[i]) return el('div', 'assistant-row assistant-working', t);
       const row = el('div', 'assistant-row assistant-working');
-      row.append(el('span', 'assistant-working-text', t));
-      if (working[i]) row.append(button('assistant-stop-member', 'Stop', () => stopMember(working[i])));
+      row.append(el('span', 'assistant-working-text', t), button('assistant-stop-member', 'Stop', () => stopMember(working[i])));
       return row;
     });
     logList.replaceChildren(...rowsOf(entries, { timeOf }).map(renderRow), ...local.map(localRow), ...tail);
