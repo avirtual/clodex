@@ -94,7 +94,7 @@ An event of team T is kept for the project of the same name, when that project h
 
 An event counts as seen only when the answer that carried it completes; after a failed or stopped answer it is given again. It counts as raised with you when an answer to your message names its ticket. An event seen but not raised is not given again; it stays counted for 7 days. A late lead reply answered without a message from you marks events seen but never raised.
 
-Events that happen while the Assistant is off or the app is closed are not noted.
+Events that happen while the Assistant is off or the app is closed are not noted. Edits made through the tickets viewer plugin, and tickets copied in by the board migration, are not noted when they are written.
 
 ## What it does while you are away
 
@@ -108,9 +108,9 @@ Every 30 minutes, the app looks at each sub-assistant that has ticket events it 
 
 Each night, at 4 in the morning local time, every member's prompt is marked to be rebuilt from its records when it next wakes; a member that is not running is not started for it. The rebuild is the same as any other: a record keeps the writer and `taken_by` it was written with.
 
-Two settings in `config.json`: `reviewEveryMin` (minutes between checks, default 30; `0` turns the checks off) and `rebuildAtHour` (the local hour of the nightly rebuild, 0 to 23, default 4). They are read when the app starts.
+Two settings in `config.json`: `reviewEveryMin` (minutes between checks, default 30, at most 1440; `0` turns the checks off, a larger value uses 30) and `rebuildAtHour` (the local hour of the nightly rebuild, 0 to 23, default 4). They are read when the app starts.
 
-The Members tab shows the time and result of each member's last check (nothing for you, wrote to you, or failed); `state()` has them under `reviews`. Check turns are in the cost ledger with the marker `review` beside the member. `node scripts/assistant-chat.js --tools <team>` takes `/review` to run one check now. Edits made through the tickets viewer plugin, and tickets copied in by the board migration, are not noted when they are written.
+The Members tab shows the time and result of each member's last check (nothing for you, wrote to you, or failed); `state()` has them under `reviews`. Check turns are in the cost ledger with the marker `review` beside the member. `node scripts/assistant-chat.js --tools <team>` takes `/review` to run one check now.
 
 ## Seeing what it sends
 

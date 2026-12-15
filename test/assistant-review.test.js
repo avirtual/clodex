@@ -9,6 +9,7 @@ const records = require('../scripts/clodex-records.js');
 const { createService } = require('../operator-assistant-service.js');
 const { createSupervisor } = require('../operator-assistant-supervisor.js');
 const { membersModel, rowOf } = require('../renderer/lib/assistant-console.js');
+const { annotate } = require('../open-requests.js');
 
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const KEY = 'sk-ant-api03-FAKE-review-key-1a2b3c';
@@ -169,7 +170,8 @@ test('a message is posted as automation, surfaces only the named ids, and raises
     const posted = w.broadcasts.filter((e) => e.kind === 'answer');
     assert.deepStrictEqual(posted.map((e) => [e.thread, e.job, e.automation, e.text]), [['clodex', 'review', true, NOTE]]);
     assert.deepStrictEqual(marks(w).map((l) => ({ ...l, ...(l.ids ? { ids: l.ids.map((id) => id.replace(/^.*:(t\d+:\d+)$/, '$1')) } : {}) })), [{ t: 'inspected', member: 'clodex', upTo: 2 }, { t: 'surfaced', member: 'clodex', ids: ['t1:0'] }]);
-    assert.deepStrictEqual(w.notes, [{ from: 'assistant', body: `clodex: ${NOTE}` }]);
+    assert.deepStrictEqual(w.notes, [{ from: 'Assistant · clodex', body: `clodex: ${NOTE}` }]);
+    assert.deepStrictEqual([annotate(w.notes[0]).kind, annotate(w.notes[0]).replyable], ['other', false]);
     w.clock.t += 59 * MIN;
     w.fire('clodex', 't1', 1);
     assert.deepStrictEqual((await svc.review()).reviewed, [{ member: 'clodex', outcome: 'posted' }]);
@@ -192,7 +194,7 @@ test('the inbox entry is the label and the first 200 characters, redacted, and t
     w.fire('clodex', 't1', 0);
     await svc.review();
     const said = long.split(KEY).join('[key]').slice(0, 200);
-    assert.deepStrictEqual(w.notes, [{ from: 'assistant', body: `clodex: ${said}` }]);
+    assert.deepStrictEqual(w.notes, [{ from: 'Assistant · clodex', body: `clodex: ${said}` }]);
     const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.isFile() ? [path.join(d, e.name)] : []));
     const files = walk(w.home).filter((f) => !f.startsWith(path.join(w.home, 'clodent-home') + path.sep));
     assert.ok(files.some((f) => f.endsWith('queue.jsonl')), 'ENTER: the queue was walked');
@@ -215,6 +217,35 @@ test('a failed review turn advances no cursor and records failed', async () => {
     assert.deepStrictEqual(w.notes, []);
   } finally {
     svc.dispose();
+  }
+});
+
+test('the state a broadcast handler reads at the review entry already carries that review\'s outcome', async () => {
+  for (const [opts, kind, outcome] of [[{ replies: ['NOTHING'] }, 'review', 'nothing'], [{ replies: [NOTE] }, 'answer', 'posted'], [{ crashOnTurn: 1 }, 'review', 'failed']]) {
+    const w = world(opts);
+    const seen = [];
+    let svc = null;
+    svc = createService(w.deps({ broadcast: (e) => { if (e.job === 'review') seen.push([e.kind, svc.state().reviews.clodex]); } }));
+    try {
+      w.fire('clodex', 't1', 0);
+      await svc.review();
+      assert.deepStrictEqual(seen, [[kind, { at: new Date(NOON).toISOString(), outcome }]]);
+    } finally {
+      svc.dispose();
+    }
+  }
+});
+
+test('a reviewEveryMin past one day falls back to the default period, and one day is kept', async () => {
+  for (const [every, ms] of [[35792, 30 * MIN], [24 * 60 + 1, 30 * MIN], [24 * 60, 24 * 60 * MIN]]) {
+    const w = world({ config: { reviewEveryMin: every, rebuildAtHour: 4 }, t: new Date(2026, 11, 15, 12, 0).getTime() });
+    const svc = createService(w.deps());
+    try {
+      w.fire('clodex', 't1', 0);
+      assert.deepStrictEqual(w.timers.pending.map((h) => h.ms).sort((a, b) => a - b), [ms, 16 * 60 * MIN].sort((a, b) => a - b));
+    } finally {
+      svc.dispose();
+    }
   }
 });
 

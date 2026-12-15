@@ -588,7 +588,7 @@ function createConversation({
     const r = await runJob(job, fs.readFileSync(REVIEW_FILE, 'utf8').trim(), [batch.text]);
     const common = { thread, job: 'review', role: job.role };
     const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
-    if (r.outcome !== 'answer' && r.outcome !== 'decline') {
+    if (r.outcome !== 'answer') {
       const line = emit({ kind: 'review', ...common, outcome: 'failed', text: r.text, ...(r.usd === null ? {} : spend), tools: r.tools });
       return { outcome: 'failed', id: line.id };
     }

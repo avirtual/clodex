@@ -913,8 +913,9 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
       }
     }
     paintEntry();
-    if (payload && payload.state) refreshState();
-    if (up && view === 'members') loadMembers();
+    const members = () => { if (up && view === 'members') return loadMembers(); };
+    if (payload && payload.state) refreshState().then(members, members);
+    else members();
   }
 
   function syncWidth() {

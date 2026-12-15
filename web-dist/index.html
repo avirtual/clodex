@@ -47579,8 +47579,11 @@ void main() {
             }
           }
           paintEntry();
-          if (payload && payload.state) refreshState();
-          if (up && view === "members") loadMembers();
+          const members = () => {
+            if (up && view === "members") return loadMembers();
+          };
+          if (payload && payload.state) refreshState().then(members, members);
+          else members();
         }
         function syncWidth() {
           if (term && Number.isFinite(term.offsetWidth)) root.style.width = `${term.offsetWidth}px`;

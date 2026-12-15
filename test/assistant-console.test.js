@@ -648,6 +648,33 @@ test('the Members view lists each member with its teams, says the general assist
   assert.deepStrictEqual(calls.filter((x) => x[0] === 'opAssistantMembersApply'), [['opAssistantMembersApply', { rev: 4, change, proposal: 'p3' }]]);
 });
 
+test('an open Members view reloads only after the state a change announced has been read', async () => {
+  let release = null;
+  let held = false;
+  const base = { enabled: true, acting: 'dry', proc: 'idle', scopes: [], spend: { usd: 0, turns: 0, allUsd: 0 } };
+  const doc = fakeDoc();
+  const { api, calls } = fakeApi({
+    opAssistantState: () => (held ? new Promise((r) => { release = () => r(base); }) : base),
+    opAssistantMembers: () => ({ ok: true, rev: 1, members: [], unassigned: [], proposals: [] }),
+  });
+  const c = mountAssistantConsole({ api, doc, timeOf });
+  c.show();
+  await flush();
+  findAll(doc.byId['assistant-console'], (k) => k.tagName === 'button' && k.textContent === 'Members')[0].fire('click');
+  await flush();
+  const loads = () => calls.filter((x) => x[0] === 'opAssistantMembers').length;
+  const before = loads();
+  assert.ok(before >= 1, 'ENTER: the Members view loaded once');
+  held = true;
+  api.changed({ entries: [{ id: 'e-9', kind: 'review', thread: 'clodex', job: 'review', outcome: 'nothing' }], state: true });
+  await flush();
+  assert.ok(release, 'ENTER: the state read is in flight');
+  assert.strictEqual(loads(), before);
+  release();
+  await flush();
+  assert.strictEqual(loads(), before + 1);
+});
+
 test('a host-woken answer is shown as automation, apart from an answer to the operator', () => {
   const auto = rowOf({ id: 'e-5', at: '2026-12-14T10:00:00Z', kind: 'answer', thread: 'clodex', text: 'Done now.', followUp: 'e-3', automation: true }, { timeOf });
   assert.deepStrictEqual(auto.lines.slice(0, 2), [{ cls: 'followup', text: 'answers your earlier question' }, { cls: 'automation', text: 'automation: written without a new message from you' }]);

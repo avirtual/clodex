@@ -33,6 +33,7 @@ const NOT_BUILT = Object.freeze({ ok: false, code: 'not-built' });
 const REPLY_ROWS = 100;
 const PROPOSALS_MAX = 20;
 const REVIEW_EVERY_MIN = 30;
+const REVIEW_EVERY_MAX = 24 * 60;
 const REBUILD_AT_HOUR = 4;
 const INBOX_EVERY_MS = 60 * 60 * 1000;
 const INBOX_CHARS = 200;
@@ -170,8 +171,8 @@ function createService({
   }
 
   function scheduleReview() {
-    const every = setting(config.reviewEveryMin, REVIEW_EVERY_MIN, Number.MAX_SAFE_INTEGER);
-    if (!every || !locked || disposed) return;
+    const every = setting(config.reviewEveryMin, REVIEW_EVERY_MIN, REVIEW_EVERY_MAX);
+    if (!every || !locked || disposed || reviewTimer !== null) return;
     reviewTimer = later(() => {
       reviewTimer = null;
       return reviewTick().then(scheduleReview, scheduleReview);
@@ -236,9 +237,22 @@ function createService({
       turns -= 1;
     }
     const outcome = r && (r.outcome === 'nothing' || r.outcome === 'posted') ? r.outcome : 'failed';
-    reviews.set(member, { at: now().toISOString(), outcome });
+    if (!r || !r.id) {
+      noteReview(member, 'failed');
+      push({ kind: 'review', thread: member, job: 'review', outcome: 'failed' });
+    }
     if (outcome === 'posted') raiseInbox(member, r.text);
     return outcome;
+  }
+
+  function noteReview(member, outcome) {
+    reviews.set(member, { at: now().toISOString(), outcome });
+  }
+
+  function onReviewEntry(e) {
+    if (!e || e.job !== 'review' || typeof e.thread !== 'string') return;
+    if (e.kind === 'answer') noteReview(e.thread, 'posted');
+    else if (e.kind === 'review') noteReview(e.thread, e.outcome === 'nothing' ? 'nothing' : 'failed');
   }
 
   function raiseInbox(member, text) {
@@ -250,7 +264,8 @@ function createService({
     loadSecret();
     const m = members.view().members[member.split('/')[0]];
     const said = String(redact(String(text || ''))).slice(0, INBOX_CHARS);
-    try { notify(redact({ from: 'assistant', body: `${(m && m.label) || member}: ${said}` })); } catch (e) {
+    const label = (m && m.label) || (member === FRONT ? 'General assistant' : member);
+    try { notify(redact({ from: `Assistant · ${label}`, body: `${label}: ${said}` })); } catch (e) {
       if (log) log.warn('assistant-service', `inbox entry not raised: ${(e && e.message) || e}`);
     }
   }
@@ -545,7 +560,7 @@ function createService({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface, routing,
           pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []),
           pool, tools: true, teamOf, teamsOf: (id) => members.teamsOf(id), memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: eventsQueue,
-          onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; push(e); },
+          onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; onReviewEntry(e); push(e); },
         });
         try {
           for (const name of PROCS) {
