@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Fixed: a memory attached to a message is no longer dropped part-way through the reply when you start typing your next message.
+- Fixed: a node deployed with clodexctl to Docker or with the Helm chart now runs with an init process, so finished background processes are cleaned up and no longer accumulate.
 
 ## 5.248.0 — 2026-12-16
 

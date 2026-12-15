@@ -333,7 +333,7 @@ function dockerHostToSshDest(dockerHost) {
 function dockerRunArgs({ name, port = DEFAULT_PORT, image, envFile = null, volumes = [], noWirescope = false } = {}) {
   const cname = CONTAINER_PREFIX + name;
   const argv = [
-    'run', '-d',
+    'run', '-d', '--init',
     '--name', cname,
     '--hostname', name,
     '--restart', 'unless-stopped',

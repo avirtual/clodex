@@ -34,7 +34,7 @@ test('dockerHostToSshDest: only ssh:// hosts, :port stripped, non-ssh → empty'
 test('dockerRunArgs: exact argv — name/hostname/loopback publish/data volume', () => {
   const a = D.dockerRunArgs({ name: 'mybox', port: 7900, image: 'ghcr.io/avirtual/clodex:latest' });
   assert.deepStrictEqual(a, [
-    'run', '-d',
+    'run', '-d', '--init',
     '--name', 'clodexctl-mybox',
     '--hostname', 'mybox',
     '--restart', 'unless-stopped',
@@ -56,6 +56,7 @@ test('dockerRunArgs: --no-wirescope adds -e CLODEX_WIRESCOPE=off (T49); absent b
 test('dockerRunArgs: env-file + repeated volumes ride in order, image last', () => {
   const a = D.dockerRunArgs({ name: 'n', port: 8100, image: 'img:1', envFile: '/secrets/x.env', volumes: ['/host:/c:ro', 'vol:/d'] });
   assert.strictEqual(a[a.length - 1], 'img:1');
+  assert.strictEqual(a.filter((x) => x === '--init').length, 1);
   assert.ok(a.includes('--env-file') && a.includes('/secrets/x.env'));
   assert.match(a.join(' '), /-p 127\.0\.0\.1:8100:7900/);
   // both -v passthroughs present after the data volume

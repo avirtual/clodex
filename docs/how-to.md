@@ -136,7 +136,7 @@ The published image is self-configuring: `ghcr.io/avirtual/clodex:latest` boots
 dir at `/data`. A plain `docker run` — the shape `clodexctl` itself generates:
 
 ```sh
-docker run -d --name clodexctl-edge --hostname edge \
+docker run -d --init --name clodexctl-edge --hostname edge \
   --restart unless-stopped \
   -p 127.0.0.1:7900:7900 \
   -v clodexctl-edge-data:/data \
@@ -146,7 +146,13 @@ docker run -d --name clodexctl-edge --hostname edge \
 
 The wire port binds loopback only; reach it over a tunnel. Secrets
 (`CLODEX_REMOTE_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`) go in the env-file, never on
-the command line. The one-command form does all of the above and saves a
+the command line. `--init` matters: the image has no init of its own, and
+without one `headless-main.js` runs as PID 1, which does not reap, so every
+finished background process stays a zombie for the life of the container. A
+container started before you added it keeps running without one until it is
+removed and run again (`clodexctl upgrade` refuses docker nodes; use
+`undeploy node <name> --keep-data`, then `deploy node <name> --docker`). The
+one-command form does all of the above and saves a
 context; it mints no token — the wire token is whatever your env-file sets:
 
 ```sh

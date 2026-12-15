@@ -84,7 +84,7 @@ yourself over a Session Manager shell and point a typed context at its loopback:
 
 ```sh
 aws ssm start-session --target i-INSTANCE
-$ docker run -d --name clodex-ec2ssm --restart unless-stopped \
+$ docker run -d --init --name clodex-ec2ssm --restart unless-stopped \
     -p 127.0.0.1:7900:7900 -v clodex-ec2ssm-data:/data \
     -e CLODEX_REMOTE_TOKEN=<minted> ghcr.io/avirtual/clodex:VERSION
 ```
