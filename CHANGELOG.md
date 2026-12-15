@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Assistant: every 30 minutes each sub-assistant looks at the ticket changes that queued up and writes to you only when something needs you, with a note in your Inbox. It cannot send anything on its own in that check.
+
 ## 5.246.0 — 2026-12-15
 
 - Added: The Assistant notes ticket events as they happen (opened, done, reviewed, merged, escalated) and brings up the ones that matter with your next message.

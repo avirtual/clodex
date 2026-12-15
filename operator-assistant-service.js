@@ -174,7 +174,7 @@ function createService({
     if (!every || !locked || disposed) return;
     reviewTimer = later(() => {
       reviewTimer = null;
-      reviewTick().then(scheduleReview, scheduleReview);
+      return reviewTick().then(scheduleReview, scheduleReview);
     }, every * 60 * 1000);
   }
 
