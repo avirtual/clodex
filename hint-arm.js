@@ -501,11 +501,12 @@ function createHintArm({
     let text;
     try { text = compose(results); } catch (e) { debug(`compose failed: ${e.message}`); return; }
     if (!text) { nothing(); return; }
-    st.lastIds = ids;
+    const turnEnd = popsAtTurnEnd(base);
+    if (preArm || !turnEnd) st.lastIds = ids;
     let p;
     try {
       const hint = { base, route, id: HINT_ID, text, ttl_s: TTL_S, turn_start_only: true, once: true };
-      if (popsAtTurnEnd(base)) hint.pop_at = 'turn_end';
+      if (turnEnd) hint.pop_at = 'turn_end';
       p = armHints(hint);
     } catch (e) { st.lastIds = null; debug(`arm threw for ${route}: ${e.message}`); return; }
     const post = { draft, preArm, postedAt: now(), settled: false, late: false, void: false, submitted: false, promise: null };
