@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Fixed: the release's packaged-app probe could report a failure for an app that passed, when its watchdog cleaned up too early.
+- Added: the Assistant can be reached from the phone page: read the conversation and send a message. Off until you turn it on in the Assistant's settings.
 
 ## 5.246.1 — 2026-12-15
 
