@@ -97,10 +97,11 @@ function createMembers({
       if (!p || !PEER_ID_RE.test(String(p.id)) || NODE_RE.test(String(p.id)) || now.has(String(p.id))) continue;
       now.set(String(p.id), p);
     }
+    const fresh = [...now].filter(([id]) => !gens[id]).map(([, p]) => String(p.label || ''));
     for (const [id, g] of Object.entries(gens)) {
-      if (now.has(id) || !g.present) continue;
+      if (now.has(id)) continue;
       g.present = false;
-      if ([...now.values()].some((p) => String(p.label) === g.label)) { g.gen += 1; bumped.push(id); }
+      if (fresh.includes(g.label)) { g.gen += 1; bumped.push(id); }
     }
     for (const [id, p] of now) {
       const fp = fingerprint(p.url, p.token, crypto);
