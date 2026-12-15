@@ -351,4 +351,4 @@ function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.n
   };
 }
 
-module.exports = { createEvents, createPool, memberOf, kindOf, stateText, BOX_HOLD_STEP, STORE_KINDS, KINDS, EVENTS_HEAD, EARLIER_HEAD, OTHERS_HEAD, EARLIER_LINES, MAX_UNDELIVERED, BLOCK_BYTES, MAX_AGE_MS, QUEUE_FILE };
+module.exports = { NAME_RE, createEvents, createPool, memberOf, kindOf, stateText, BOX_HOLD_STEP, STORE_KINDS, KINDS, EVENTS_HEAD, EARLIER_HEAD, OTHERS_HEAD, EARLIER_LINES, MAX_UNDELIVERED, BLOCK_BYTES, MAX_AGE_MS, QUEUE_FILE };

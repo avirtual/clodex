@@ -10,7 +10,7 @@ const { createSupervisor } = require('../operator-assistant-supervisor.js');
 const { parseArgs, readKey, childEnvFor, checkClodent } = require('../operator-assistant-launch.js');
 const headlessLock = require('../headless-lock.js');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('../operator-assistant-routing.js');
-const { BOX_HOLD_STEP } = require('../operator-assistant-events.js');
+const { BOX_HOLD_STEP, NAME_RE: TEAM_RE } = require('../operator-assistant-events.js');
 
 const EXIT_WAIT_MS = 10000;
 const TICKET_POLL_MS = 30 * 1000;
@@ -25,7 +25,6 @@ const BENCH_EVENTS = Object.freeze({
   'box-hold': { kind: 'verify-hold', step: BOX_HOLD_STEP },
 });
 const SUBMIT_POLL_MS = 500;
-const TEAM_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const BOARD_NO_SEAT_OUTPUT = 'a bench board has no live seats, so no seat output is read';
 const BOARD_NO_SEAT_FILES = 'a bench board has no live seats, so no seat files are read';
 const BOARD_NO_INBOX = 'a bench board has no inbox';
@@ -57,8 +56,23 @@ function readBoard(file, fs) {
   return { board: b };
 }
 
-function boardSource(board, root) {
-  const rows = board.tickets.filter((t) => t && typeof t === 'object' && !Array.isArray(t));
+const TIME_KEY_RE = /^(at|[a-zA-Z]+At)$/;
+
+function shiftTimes(v, by) {
+  if (Array.isArray(v)) return v.map((x) => shiftTimes(x, by));
+  if (!v || typeof v !== 'object') return v;
+  const out = {};
+  for (const [k, x] of Object.entries(v)) out[k] = TIME_KEY_RE.test(k) && Number.isFinite(x) ? x + by : shiftTimes(x, by);
+  return out;
+}
+
+function toNow(tickets, nowMs) {
+  const ats = tickets.flatMap((t) => (Array.isArray(t.events) ? t.events : [])).map((e) => e && e.at).filter(Number.isFinite);
+  return ats.length ? shiftTimes(tickets, nowMs - Math.max(...ats)) : tickets;
+}
+
+function boardSource(board, root, nowMs) {
+  const rows = toNow(board.tickets.filter((t) => t && typeof t === 'object' && !Array.isArray(t)), nowMs);
   const seats = (Array.isArray(board.seats) ? board.seats : []).filter((s) => s && typeof s.name === 'string').map((s) => ({ ...s, team: board.team }));
   const manifest = { name: board.team, root, lead: typeof board.lead === 'string' ? board.lead : null, roles: {}, roster: seats.map((s) => ({ seat: s.name, role: typeof s.role === 'string' ? s.role : null })) };
   const ticketsStore = { read: (r) => (r === root ? rows : []), withArchive: (_r, list) => list };
@@ -104,7 +118,7 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
   if (boardFile !== null) {
     const read = readBoard(boardFile, fs);
     if (read.error) return fail(read.error);
-    const src = boardSource(read.board, path.resolve(__dirname, '..'));
+    const src = boardSource(read.board, path.resolve(__dirname, '..'), Date.now());
     team = read.board.team;
     manifest = src.manifest;
     const loadManifest = (name) => (name === team ? manifest : null);
@@ -226,6 +240,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
   const fail = (line) => { errput.write(`assistant-chat: ${line}\n`); return 1; };
   const split = splitTools(rawArgv);
   if (split.error) return fail(split.error);
+  if (split.board !== null && !split.argv.includes('--home')) return fail('--board needs --home: a bench board must not queue events in the app\'s own home');
   const noRouter = split.argv.includes(NO_ROUTER);
   const argv = split.argv.filter((a) => a !== NO_ROUTER);
   const args = parseArgs(argv, env);

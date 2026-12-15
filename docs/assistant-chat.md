@@ -91,9 +91,10 @@ clodent finds the tools through its environment: `CLODEX_INTENT_SOCK` is the soc
 
     node scripts/assistant-chat.js --board <file.json> [options above]
 
-Runs the same tool session as `--tools`, but on a board read from a file, so a scheduled check can be tried on tickets that really read as stuck. `--board` and `--tools` cannot be used together. Nothing here is reachable from the app or the service.
+Runs the same tool session as `--tools`, but on a board read from a file, so a scheduled check can be tried on tickets that really read as stuck. `--board` and `--tools` cannot be used together, and `--board` is refused without `--home`, so the invented events never reach the app's own queue. Nothing here is reachable from the app or the service.
 
 - The file is JSON: `team` (the team name, which also picks the member whose scope has that name), optional `lead`, optional `seats` (`name`, `role`, `activity`), and `tickets`, a list of records in the ticket store's own shape. A file that does not parse, or has no team or no tickets list, is refused with one line and exit 1.
+- At load, every time field on the tickets and their events (`at` and any `…At`, nested ones included) is moved by the same amount so that the newest event is now. The spacing is kept, and the queue's 7-day limit never drops a fixture's events.
 - `board`, `ticket`, `team` and `seats` read from the file through the same local ports as the app (`createLocalPorts`), so the member sees a ticket exactly as the app would show it. The team's checkout is this repository, so `host` keeps working. `seat_output`, `seat_files` and `inbox` answer unavailable with a reason. The live ticket store and team manifests are not opened.
 - At start, every event already on the file's tickets is offered once, oldest first, to the event queue under `--home`, through the same path live events take; only the kinds the queue maps are kept, and each carries ids and states only. A dim line says how many were offered. `/event` and `/review` work as with `--tools`.
 
