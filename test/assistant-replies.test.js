@@ -35,7 +35,7 @@ function world({ acting = 'on', home = null, deliver = null } = {}) {
     const hit = w.broadcasts.find(pred);
     if (hit) resolve(hit); else w.listeners.push({ pred, resolve });
   });
-  w.call = (tool, args) => w.handles.desk({ tool, args }, { extend: (ms) => w.extends.push([tool, ms]) });
+  w.call = (tool, args) => w.handles.clodex({ tool, args }, { extend: (ms) => w.extends.push([tool, ms]) });
   const proc = (name) => ({
     async setMessages() {},
     async turn(text) {
@@ -69,7 +69,25 @@ function world({ acting = 'on', home = null, deliver = null } = {}) {
       w.broadcasts.push(e);
       for (const l of [...w.listeners]) if (l.pred(e)) { w.listeners.splice(w.listeners.indexOf(l), 1); l.resolve(e); }
     },
-    createSupervisor: () => ({ reapOrphan() {}, dispose() {}, status: () => ({ desk: { proc: 'up', needs: null } }), procs: { desk: proc('desk'), worker: proc('worker') } }),
+    createSupervisor: (o) => {
+      const worker = proc('worker');
+      const members = new Map();
+      const member = (name) => {
+        if (members.has(name)) return members.get(name);
+        const h = proc(name);
+        let inc = null;
+        h.setMessages = async () => { if (!inc) { inc = `i-${name}`; await o.channelEnv(name, inc); } };
+        h.incarnation = () => inc;
+        h.status = () => ({ proc: inc ? 'idle' : 'down', needs: null, pid: null });
+        h.stop = async () => { inc = null; return true; };
+        members.set(name, h);
+        return h;
+      };
+      return {
+        reapOrphan() {}, dispose() {}, status: () => ({ worker: { proc: 'up', needs: null } }), procs: { worker },
+        member, members: () => ({}), handle: (name) => (name === 'worker' ? worker : members.get(name) || null),
+      };
+    },
     createChannel: async ({ dir, handle }) => { w.handles[path.basename(dir)] = handle; return { env: {}, stop() {} }; },
     seatCursor: () => ({ ...CURSOR }),
     seatState: () => w.seat,

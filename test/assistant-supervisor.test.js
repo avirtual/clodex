@@ -417,3 +417,73 @@ test('a network error on a direct process is returned as is, with no restart', a
   assert.strictEqual(world.children.length, 1);
   assert.deepStrictEqual(logs.filter((e) => e.kind === 'route').map((e) => e.via), ['direct']);
 });
+
+const memberOpts = (acct, enc, route) => ({ coreFile: path.join(acct.home, 'members', enc, 'system.md'), workDir: path.join(acct.home, 'members', enc, 'work'), route, idleMs: 5000 });
+
+test('a member is its own process: its prompt file, its work dir, its route, its proc.json row and a fresh incarnation per start', async () => {
+  const seen = [];
+  const { sup, world, acct, procJson, logs } = setup({ proxyBase: async () => 'http://127.0.0.1:7800', channelEnv: (name, inc) => { seen.push([name, inc]); return { env: { CLODEX_INTENT_SOCK: `/s/${name}` }, tools: [] }; } });
+  const a = sup.member('@a/core', memberOpts(acct, 'a~core', 'assistant-a.core'));
+  const front = sup.member('@front', memberOpts(acct, 'front', 'assistant-front'));
+  assert.strictEqual(sup.member('@a/core'), a);
+  await a.ensure();
+  await front.ensure();
+  const [ca, cf] = world.children;
+  assert.deepStrictEqual([ca.opts.cwd, ca.args[ca.args.indexOf('--system-prompt-file') + 1]], [path.join(acct.home, 'members', 'a~core', 'work'), path.join(acct.home, 'members', 'a~core', 'system.md')]);
+  assert.deepStrictEqual([cf.opts.cwd, cf.args[cf.args.indexOf('--system-prompt-file') + 1]], [path.join(acct.home, 'members', 'front', 'work'), path.join(acct.home, 'members', 'front', 'system.md')]);
+  assert.deepStrictEqual([ca.opts.env.ANTHROPIC_BASE_URL, cf.opts.env.ANTHROPIC_BASE_URL], ['http://127.0.0.1:7800/agent/assistant-a.core/anthropic', 'http://127.0.0.1:7800/agent/assistant-front/anthropic']);
+  assert.deepStrictEqual([ca.opts.env.CLODEX_INTENT_SOCK, cf.opts.env.CLODEX_INTENT_SOCK], ['/s/@a/core', '/s/@front']);
+  assert.deepStrictEqual(seen, [['@a/core', '99.1'], ['@front', '99.2']]);
+  assert.deepStrictEqual([a.incarnation(), front.incarnation()], ['99.1', '99.2']);
+  assert.deepStrictEqual(procJson(), { '@a/core': { pid: 4242, startTime: 42420 }, '@front': { pid: 4243, startTime: 42430 }, hostPid: 99 });
+  assert.deepStrictEqual(sup.members(), { '@a/core': { proc: 'idle', needs: null, version: '0.11.0', pid: 4242 }, '@front': { proc: 'idle', needs: null, version: '0.11.0', pid: 4243 } });
+  assert.deepStrictEqual(sup.status(), { desk: { proc: 'down', needs: null, version: null, pid: null } });
+  assert.strictEqual(await a.stop(), true);
+  assert.strictEqual(a.incarnation(), null);
+  await a.ensure();
+  assert.strictEqual(a.incarnation(), '99.3');
+  assert.deepStrictEqual(logs.filter((e) => e.kind === 'route').map((e) => e.route), ['http://127.0.0.1:7800/agent/assistant-a.core/anthropic', 'http://127.0.0.1:7800/agent/assistant-front/anthropic', 'http://127.0.0.1:7800/agent/assistant-a.core/anthropic']);
+});
+
+test('a member goes cold after its idle time; stop refuses during a turn; dispose kills every member', async () => {
+  const world = fakeWorld({ autoReply: false });
+  const { sup, timers, acct, procJson } = setup({ world });
+  const a = sup.member('@a', memberOpts(acct, 'a', 'assistant-a'));
+  const b = sup.member('@b', memberOpts(acct, 'b', 'assistant-b'));
+  await a.ensure();
+  await b.ensure();
+  assert.deepStrictEqual(timers.pending(), [5000, 5000]);
+  const t = b.turn('hi', 'ctx');
+  await tick();
+  assert.strictEqual(await b.stop(), false);
+  timers.fire(5000);
+  await until(() => world.children[0].exited && procJson() && !procJson()['@a']);
+  assert.deepStrictEqual(sup.members()['@a'].proc, 'down');
+  assert.deepStrictEqual(sup.members()['@b'].proc, 'busy');
+  sup.dispose();
+  assert.strictEqual((await t.catch((e) => e)).code, 'disposed');
+  assert.deepStrictEqual(world.kills, [{ pid: 4243, sig: 'SIGTERM' }]);
+});
+
+test('abort on a member interrupts its turn only; a stale member row is reaped like any other', async () => {
+  const world = fakeWorld({ autoReply: false, answerInterrupt: true });
+  const { sup, acct, procFile } = setup({ world, kernelStartTime: (pid) => pid * 10 });
+  const a = sup.member('@a', memberOpts(acct, 'a', 'assistant-a'));
+  const b = sup.member('@b', memberOpts(acct, 'b', 'assistant-b'));
+  await a.ensure();
+  await b.ensure();
+  const ta = a.turn('one', 'ctx').catch((e) => e);
+  const tb = b.turn('two', 'ctx');
+  await tick();
+  const aborting = a.abort();
+  await tick();
+  world.result(world.children[1], { text: 'b done' });
+  assert.strictEqual((await tb).text, 'b done');
+  assert.strictEqual((await ta).code, 'aborted');
+  await aborting;
+  assert.ok(world.children[0].lines.some((l) => l.includes('"interrupt"')));
+  assert.ok(!world.children[1].lines.some((l) => l.includes('"interrupt"')));
+  sup.dispose();
+  fs.writeFileSync(procFile, JSON.stringify({ '@a': { pid: 7000, startTime: 70000 }, hostPid: 1 }));
+  assert.deepStrictEqual(sup.reapOrphan(), [{ proc: '@a', pid: 7000, action: 'killed' }]);
+});

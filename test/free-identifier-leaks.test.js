@@ -48,6 +48,7 @@ const SCANNED_MODULES = [
   'dev-reload.js',
   'single-flight.js',
   'assistant-sleep.js',
+  'operator-assistant-pool.js',
   'operator-assistant-replies.js',
   'operator-assistant-retrieve.js',
   'operator-assistant-events.js',

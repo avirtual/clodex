@@ -20,7 +20,7 @@ const TICKET = { id: 't7', state: 'open', spec: 'Fix the board\n\nbody', events:
 const STATUS_TEXT = 'Status update requested on ticket t7 "Fix the board": where does it stand, and what is it waiting on?';
 const LOCK_ID = { 111: 'utc:start-111', 222: 'utc:start-222' };
 
-function world({ enabled = true, acting = 'on', calls = [], replies } = {}) {
+function world({ enabled = true, acting = 'on', calls = [], memberCalls, replies } = {}) {
   const root = mkTmpRoot('asvc-');
   const home = path.join(root, 'h');
   const accountDir = path.join(root, 'acct');
@@ -33,7 +33,7 @@ function world({ enabled = true, acting = 'on', calls = [], replies } = {}) {
   fs.writeFileSync(path.join(accountDir, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: KEY } }));
   fs.mkdirSync(path.join(home, 'clodent-home'), { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled, acting }));
-  fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ tools: TOOLS, calls, ...(replies ? { replies } : {}) }));
+  fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ tools: TOOLS, calls, ...(memberCalls ? { memberCalls } : {}), ...(replies ? { replies } : {}) }));
   const delivered = [];
   const broadcasts = [];
   const supervisors = [];
@@ -110,7 +110,7 @@ test('a full send with one board call: the call is answered, and the key is in n
     returned.push(r, svc.state(), svc.log({}), svc.activity({}));
     assert.strictEqual(r.ok, true, JSON.stringify(r));
     assert.deepStrictEqual(svc.activity({}).entries.filter((e) => e.kind === 'route').map((e) => [e.proc, e.via, e.route]),
-      [['desk', 'wirescope', 'http://127.0.0.1:7800/agent/assistant-desk/anthropic']]);
+      [['@clodex', 'wirescope', 'http://127.0.0.1:7800/agent/assistant-clodex/anthropic']]);
     assert.ok(w.fakeLog().find((l) => l.spawn).envKeys.includes('ANTHROPIC_BASE_URL'), 'ENTER: the child got the route');
     assert.match(r.id, /^e-\d{8}-0001$/);
     const answer = w.answers()[0];
@@ -163,7 +163,8 @@ test('request_status: off refuses with zero calls, dry writes a would entry with
 
 test('mandates: message_lead in a challenge is not in mandate; a scope with no team gets no tools; front reads all teams and cannot act', async () => {
   const w = world({
-    calls: [[{ tool: 'message_lead', args: { team: 'clodex', text: 'merge it' } }], [{ tool: 'board', args: {} }], [{ tool: 'board', args: { team: 'clodex' } }, { tool: 'message_lead', args: { team: 'clodex', text: 'x' } }]],
+    calls: [[{ tool: 'message_lead', args: { team: 'clodex', text: 'merge it' } }]],
+    memberCalls: [[{ tool: 'board', args: {} }], [{ tool: 'board', args: { team: 'clodex' } }, { tool: 'message_lead', args: { team: 'clodex', text: 'x' } }]],
   });
   const svc = createService(w.deps());
   try {
@@ -193,7 +194,7 @@ test('front consults on the worker through its own channel: the consult job cann
     await svc.send({ text: 'and after that?' });
     const replies = w.fakeLog().filter((l) => l.call).map((l) => [l.call.tool, l.reply.ok, l.reply.status]);
     assert.deepStrictEqual(replies, [['consult', false, 'not in mandate'], ['consult', true, 'ok'], ['consult', false, 'not in mandate']]);
-    const deskSeed = w.fakeLog().find((l) => l.in && l.in.type === 'control_request').in.request.messages[0].content;
+    const deskSeed = fs.readFileSync(path.join(w.home, 'members', 'front', 'system.md'), 'utf8');
     for (const v of ['board', 'records', 'consult']) assert.ok(deskSeed.includes(`\n- ${v}: `), v);
     assert.ok(!deskSeed.includes('- message_lead:'));
     assert.deepStrictEqual(w.answers().map((a) => [a.thread, a.via || null]), [['front', ['clodex']], ['clodex', null]]);
@@ -213,6 +214,21 @@ test('a send during a turn is busy', async () => {
     assert.deepStrictEqual(await svc.send({ text: '@clodex two' }), { ok: false, code: 'busy', detail: 'a turn is running' });
     assert.strictEqual((await first).ok, true);
     assert.strictEqual((await svc.send({ text: 'three' })).ok, true);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('a turn on front while the current topic is clodex reads proc busy', async () => {
+  const w = world({ memberCalls: [[], [{ tool: 'board', args: {} }]] });
+  const seen = [];
+  let svc = null;
+  svc = createService(w.deps({ ports: { local: { board: async () => { seen.push([svc.state().proc, svc.state().current]); return [TICKET]; }, seatTeam: () => null } } }));
+  try {
+    assert.strictEqual((await svc.send({ text: '@clodex hi' })).ok, true);
+    assert.strictEqual(svc.state().proc, 'idle');
+    assert.strictEqual((await svc.send({ text: '@front what is open?' })).ok, true);
+    assert.deepStrictEqual(seen, [['busy', 'clodex']]);
   } finally {
     svc.dispose();
   }
@@ -293,7 +309,7 @@ test('activity and log page with limit 1 across a would and a claim sharing an o
 test('dispose removes the socket and the lock and stops the process', async () => {
   const w = world();
   const svc = createService(w.deps());
-  const sock = path.join(w.home, 'chan', 'desk', 'tools.sock');
+  const sock = path.join(w.home, 'chan', 'clodex', 'tools.sock');
   await svc.send({ text: '@clodex hi' });
   assert.strictEqual(fs.existsSync(sock), true, 'ENTER: the socket was up');
   assert.strictEqual(fs.existsSync(path.join(w.home, 'service.lock')), true);
@@ -301,7 +317,7 @@ test('dispose removes the socket and the lock and stops the process', async () =
   assert.strictEqual(fs.existsSync(sock), false);
   assert.strictEqual(fs.existsSync(path.join(w.home, 'service.lock')), false);
   assert.deepStrictEqual(await svc.send({ text: 'again' }), { ok: false, code: 'disposed', detail: 'the assistant service is disposed' });
-  assert.strictEqual(w.supervisors[0].status().desk.proc, 'down');
+  assert.strictEqual(w.supervisors[0].members()['@clodex'].proc, 'down');
 });
 
 test('a live holder with no recorded identity keeps the lock: the newcomer is read-only and the file is unchanged', () => {
@@ -334,13 +350,22 @@ test('enable retries the lock once the holder is gone', async () => {
   }
 });
 
-const countTurns = (turns) => (o) => {
+const onMembers = (wrap) => (o) => {
   const s = createSupervisor(o);
-  const desk = s.procs.desk;
-  const turn = desk.turn;
-  desk.turn = (...a) => { turns.push(a[0]); return turn(...a); };
+  const member = s.member;
+  const wrapped = new Set();
+  s.member = (name, opts) => {
+    const h = member(name, opts);
+    if (!wrapped.has(h)) { wrapped.add(h); wrap(h); }
+    return h;
+  };
   return s;
 };
+
+const countTurns = (turns) => onMembers((h) => {
+  const turn = h.turn;
+  h.turn = (...a) => { turns.push(a[0]); return turn(...a); };
+});
 
 test('an abort during the build stops the turn: aborted, and zero turns reach the supervisor', async () => {
   const w = world();
@@ -484,17 +509,32 @@ test('a changed record carrying the key is redacted from the context sent with t
     svc.dispose();
   }
 });
+test('a record carrying the key before the first wake is redacted in the member prompt file and the pool rows', async () => {
+  const w = world();
+  fs.writeFileSync(path.join(w.root, 'rec', 'clodex', 'records', 'clodex-20261201-aaaa.md'), RECORD('clodex').replace('Ship it on Friday.', `Ship it with ${KEY}.`));
+  const svc = createService(w.deps());
+  try {
+    assert.strictEqual((await svc.send({ text: '@clodex hi' })).ok, true);
+    const text = fs.readFileSync(path.join(w.home, 'members', 'clodex', 'system.md'), 'utf8');
+    assert.ok(text.includes('Ship it with [key].'), text);
+    assert.ok(!text.includes(KEY), text);
+    assert.deepStrictEqual(keyFiles(w.home), []);
+    const pool = svc.state().pool;
+    assert.deepStrictEqual(pool.map((r) => r.member), ['clodex']);
+    assert.ok(!JSON.stringify(pool).includes(KEY));
+  } finally {
+    svc.dispose();
+  }
+});
 
 for (const [calls, retryable] of [[[{ tool: 'board', args: {} }], true], [[{ tool: 'board', args: {} }, { tool: 'message_lead', args: { team: 'clodex', text: 'hello' } }], false], [[{ tool: 'request_status', args: { ticket: 't7' } }], false]]) {
   test(`a turn whose calls were ${calls.map((c) => c.tool).join('+')} is ${retryable ? '' : 'not '}retryable after a lost proxy`, async () => {
     const w = world({ acting: 'dry', calls: [calls] });
     const seen = [];
-    const createSupervisor2 = (o) => {
-      const s = createSupervisor(o);
-      const turn = s.procs.desk.turn;
-      s.procs.desk.turn = async (text, ctx, opts) => { const r = await turn(text, ctx, opts); seen.push(opts.retry()); return r; };
-      return s;
-    };
+    const createSupervisor2 = onMembers((h) => {
+      const turn = h.turn;
+      h.turn = async (text, ctx, opts) => { const r = await turn(text, ctx, opts); seen.push(opts.retry()); return r; };
+    });
     const svc = createService(w.deps({ createSupervisor: createSupervisor2 }));
     try {
       assert.strictEqual((await svc.send({ text: '@clodex chase it' })).ok, true);
@@ -505,3 +545,35 @@ for (const [calls, retryable] of [[[{ tool: 'board', args: {} }], true], [[{ too
     }
   });
 }
+
+test('two members run as two processes, each with its own prompt file, work dir and socket; state().pool lists them without a key; acting off stops them all', async () => {
+  const w = world({ acting: 'dry', replies: [`Mine ${KEY}.\n\nclaims: 1 answered`] });
+  const svc = createService(w.deps());
+  try {
+    assert.strictEqual((await svc.send({ text: '@clodex hi' })).ok, true);
+    assert.strictEqual((await svc.send({ text: '@loose hi' })).ok, true);
+    const spawns = w.fakeLog().filter((l) => l.spawn);
+    const prompt = (l) => l.spawn[l.spawn.indexOf('--system-prompt-file') + 1];
+    assert.deepStrictEqual(spawns.map((l) => [prompt(l), l.cwd]), [
+      [path.join(w.home, 'members', 'clodex', 'system.md'), fs.realpathSync(path.join(w.home, 'members', 'clodex', 'work'))],
+      [path.join(w.home, 'members', 'loose', 'system.md'), fs.realpathSync(path.join(w.home, 'members', 'loose', 'work'))],
+    ]);
+    for (const s of ['clodex', 'loose']) {
+      const text = fs.readFileSync(path.join(w.home, 'members', s, 'system.md'), 'utf8');
+      assert.ok(text.startsWith('# Clodex Assistant: core\n'), 'ENTER: the core text leads');
+      assert.ok(text.includes(`[host] Start of thread \`${s}\`.`), s);
+      assert.ok(!text.includes(KEY));
+      assert.strictEqual(fs.statSync(path.join(w.home, 'members', s, 'system.md')).mode & 0o777, 0o600);
+      assert.strictEqual(fs.existsSync(path.join(w.home, 'chan', s, 'tools.sock')), true);
+    }
+    const st = svc.state();
+    assert.deepStrictEqual(st.pool.map((r) => [r.member, r.state, r.lastWokenBy, typeof r.pid, /^[0-9a-f]{16}$/.test(r.promptSha)]), [['clodex', 'warm', 'operator', 'number', true], ['loose', 'warm', 'operator', 'number', true]]);
+    assert.deepStrictEqual(Object.keys(st.pool[0]), ['member', 'state', 'lastTurnAt', 'lastWokenBy', 'pid', 'promptSha']);
+    assert.ok(!JSON.stringify(st).includes(KEY));
+    assert.deepStrictEqual(await svc.setConfig({ acting: 'off' }), { ok: true, problems: [] });
+    assert.deepStrictEqual(svc.state().pool.map((r) => r.state), ['cold', 'cold']);
+    assert.deepStrictEqual(Object.values(w.supervisors[0].members()).map((s) => s.proc), ['down', 'down']);
+  } finally {
+    svc.dispose();
+  }
+});

@@ -24,6 +24,8 @@ if (process.argv.includes('--version')) {
 record({ spawn: process.argv.slice(2), pid: process.pid, cwd: process.cwd(), envKeys: Object.keys(process.env).filter((k) => !k.startsWith('__CF_')).sort(), keyPresent: !!process.env.ANTHROPIC_API_KEY });
 if (!config.silent) emit({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', tools: config.tools || [], instruction_files: [], clodent_version: version });
 
+const promptFile = process.argv[process.argv.indexOf('--system-prompt-file') + 1] || '';
+const member = promptFile.includes(`${path.sep}members${path.sep}`);
 let total = 0;
 let turns = 0;
 let idle = setTimeout(() => process.exit(4), IDLE_EXIT_MS);
@@ -53,8 +55,16 @@ async function onLine(line) {
   }
   if (msg.type !== 'user') return;
   turns += 1;
+  if (member) {
+    const counter = path.join(home, 'fake-member-turns');
+    let n = 0;
+    try { n = Number(fs.readFileSync(counter, 'utf8')) || 0; } catch { }
+    turns = n + 1;
+    fs.writeFileSync(counter, String(turns));
+  }
   if (config.crashOnTurn === turns) process.exit(3);
-  for (const call of (config.calls && config.calls[turns - 1]) || []) record({ call, reply: await callTool(call) });
+  const plan = member && config.memberCalls ? config.memberCalls : config.calls;
+  for (const call of (plan && plan[turns - 1]) || []) record({ call, reply: await callTool(call) });
   const costs = config.costs || [0.019038];
   total = Math.round((total + costs[(turns - 1) % costs.length]) * 1e6) / 1e6;
   const replies = config.replies || ['The answer.\n\nclaims: 1 answered'];
