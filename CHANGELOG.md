@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.247.1 — 2026-12-15
+
 - Added: on the phone page you can stop a reply you asked for. It stops that reply only; anything it already sent stays sent.
 - Fixed: a team assignment the Assistant proposed is still there after a restart.
 - Fixed: the phone page no longer misses messages after Clodex restarts.
