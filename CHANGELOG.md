@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.248.0 — 2026-12-16
+
 - Changed: a node's startup diagnostics are written to stderr, not stdout.
 - Added: the Assistant now hears when the ticket loop gives up on a ticket for any reason, and when a seat is waiting on a permission answer, and tells you in its scheduled check.
 - Changed: when the Assistant's records do not answer a question about a project, it asks that team's lead and brings you the answer, and no longer stops at what it could find.
