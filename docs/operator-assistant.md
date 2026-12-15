@@ -118,7 +118,7 @@ Every 30 minutes, the app looks at each sub-assistant that has ticket events it 
 - A note is posted in the conversation with the "automation" line, and the tickets it names count as raised with you. It also puts one entry in your Inbox, with the member's label and the start of the note; at most one Inbox entry per member per hour, the other notes still reach the conversation.
 - A check that fails or is stopped marks nothing as seen; the events come up again at the next check.
 - In a check the sub-assistant can only read: asking a lead, sending to a lead, proposing a change, consulting or handing over are all refused. It does not change the current topic or who answers your next message.
-- No check runs while the Assistant is disabled, while acting is **Off**, or on a member that is answering you; that member waits for the next check.
+- No check runs while the Assistant is disabled, or on a member that is answering you; that member waits for the next check. Acting **Off** does not stop the checks: they only read.
 
 Each night, at 4 in the morning local time, every member's prompt is marked to be rebuilt from its records when it next wakes; a member that is not running is not started for it. The rebuild is the same as any other: a record keeps the writer and `taken_by` it was written with.
 
