@@ -408,7 +408,7 @@ function diagSummary(d = collectSystemDiagnostics()) {
 
 
 function logStartupDiagnostics(d = collectSystemDiagnostics()) {
-  console.log(diagLines(d).join('\n'));
+  console.error(diagLines(d).join('\n'));
   return d;
 }
 
