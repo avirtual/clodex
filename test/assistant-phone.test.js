@@ -361,7 +361,7 @@ function pageRetryHarness({ post }) {
     fetch: (url, opts) => {
       if (halted) return new Promise(() => {});
       if (opts && opts.method === 'POST') {
-        calls.posts++;
+        if (++calls.posts >= 5) halted = true;
         return Promise.resolve({ status: post.status, json: async () => post.body });
       }
       return Promise.resolve({ status: 200, json: async () => ({ ok: true, available: false, readOnly: true, acting: false, rev: 1, busy: [], entries: [] }) });
