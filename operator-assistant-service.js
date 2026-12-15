@@ -657,6 +657,7 @@ function createService({
       now: () => now().getTime(), append: durable, note: noted, log, secretIn, watch: watchOf(),
       sourceOf: (team) => { const o = members.ownerOfTeam(team); return o ? o.key : null; },
       revalidate: stillOwns,
+      waitingFor: (seat) => (replies ? replies.pending().find((x) => x.seat === seat) || null : null),
       ticketTeam: (t, team) => {
         const local = ports && ports.local;
         if (!t || typeof t.assignee !== 'string' || !t.assignee || !local || typeof local.seatTeam !== 'function') return team;

@@ -11,6 +11,13 @@ const ALL_TEAMS = '*';
 const OFF_REASON = 'acting is off';
 const WHICH_TEAM = 'which team';
 const READ_ONLY = 'read only';
+const ONE_PER_TURN = 'one per turn';
+const WAITING = 'waiting';
+const ASKED_KEEP = 256;
+const sameQuestion = (a, b) => {
+  const norm = (s) => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\s?.!]+$/, '');
+  return norm(a) !== '' && norm(a) === norm(b);
+};
 const peerTarget = (job, args) => {
   const m = job && job.mandate;
   if (args && args.peer !== undefined) return true;
@@ -70,8 +77,25 @@ function createActs({
   revalidate = null,
   ticketTeam = null,
   onSent = null,
+  waitingFor = null,
 }) {
   const claims = new Map();
+  const asked = new Set();
+  const askedThisTurn = (verb, key) => verb === 'message_lead' && asked.has(key);
+  const markAsked = (verb, key) => {
+    if (verb !== 'message_lead') return;
+    asked.add(key);
+    if (asked.size > ASKED_KEEP) asked.delete(asked.values().next().value);
+  };
+  const onePerTurn = () => refuse(ONE_PER_TURN, 'this turn already sent a question to a lead; only one is sent per turn');
+  function stillWaiting(verb, r) {
+    if (verb !== 'message_lead' || typeof waitingFor !== 'function') return null;
+    let p = null;
+    try { p = waitingFor(r.to.seat); } catch { p = null; }
+    if (!p || !sameQuestion(p.question, r.payload)) return null;
+    const at = Number.isFinite(p.sentAt) ? new Date(p.sentAt).toISOString() : null;
+    return refuse(WAITING, `${r.to.seat} on team ${r.to.team} has not yet answered the same question${at ? `, asked at ${at}` : ''}${p.ref ? ` (ref ${p.ref})` : ''}; not sent again`);
+  }
   for (const e of read()) {
     if (e.kind !== 'act' || typeof e.op !== 'string' || e.gate !== undefined) continue;
     if (e.state === 'pending') claims.set(e.op, { ...e, state: 'unknown' });
@@ -160,6 +184,7 @@ function createActs({
   }
 
   async function run({ job, generation, incarnation, verb, args = {} }) {
+    const turnKey = JSON.stringify([String((job && (job.seedOf || job.thread)) || ''), generation]);
     const first = precheck(job, generation, verb, incarnation);
     if (first.refusal) return gateRefusal(job, verb, first.refusal);
     if (peerTarget(job, args)) return gateRefusal(job, verb, refuse(READ_ONLY, 'teams on another Clodex are read only; nothing was sent'));
@@ -179,13 +204,15 @@ function createActs({
       const position = mode();
       if (position === 'off') return gateRefusal(job, verb, refuse(OFF_REASON, OFF_REASON), { to: r.to });
       if (position === 'dry') {
+        if (askedThisTurn(verb, turnKey)) return gateRefusal(job, verb, onePerTurn(), { to: r.to });
         try {
           append(entryOf(job, mandate, verb, r, 'would', 'dry'), now());
         } catch {
           return gateRefusal(job, verb, refuse('log unavailable', 'log unavailable: nothing was sent'), { to: r.to });
         }
+        markAsked(verb, turnKey);
         sentTo(job, r.to, false);
-        return { ok: true, status: 'would', reply: `dry run: would have sent to ${r.to.seat} on team ${r.to.team}; nothing was sent` };
+        return { ok: true, status: 'would', reply: `acting is set to dry run, so nothing was sent; it would have gone to ${r.to.seat} on team ${r.to.team}` };
       }
       const prior = claims.get(r.op);
       const kind = blockOf(prior);
@@ -193,6 +220,9 @@ function createActs({
         const b = blockedRefusal(kind, prior);
         return gateRefusal(job, verb, b.refusal, { to: r.to, blocked: b.blocked });
       }
+      const waiting = stillWaiting(verb, r);
+      if (waiting) return gateRefusal(job, verb, waiting, { to: r.to });
+      if (askedThisTurn(verb, turnKey)) return gateRefusal(job, verb, onePerTurn(), { to: r.to });
       const ref = mintRef();
       const claim = entryOf(job, mandate, verb, r, 'pending', 'on', ref);
       const claimedAt = now();
@@ -237,6 +267,7 @@ function createActs({
         if (log) log.warn('assistant-acts', `outcome patch for ${r.op} not written: ${(e && e.message) || e}`);
       }
       if (outcome.state === 'refused') return refuse(`refused (${outcome.code})`, `${verb} to ${r.to.seat} was refused: ${outcome.code}; do not retry`);
+      markAsked(verb, turnKey);
       const sent = outcome.state === 'queued'
         ? { ok: true, status: 'queued', reply: `queued for ${r.to.seat} on team ${r.to.team} (ref ${ref}); it will be delivered when the seat is ready; do not retry` }
         : { ok: true, status: 'delivered', reply: `delivered to ${r.to.seat} on team ${r.to.team} (ref ${ref}); do not retry` };
@@ -296,4 +327,4 @@ function createActs({
   return { run, setMode, clearUnknown, dropSource, claims: listClaims, mode: () => mode() };
 }
 
-module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY };
+module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, ONE_PER_TURN, WAITING };

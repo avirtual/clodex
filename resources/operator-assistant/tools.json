@@ -137,7 +137,7 @@
   },
   {
     "name": "message_lead",
-    "description": "Send your text to a team's lead as the operator. Only in a job the operator asked for. Never retry a result.",
+    "description": "Send your text to a team's lead as the operator: a message the operator asked for, or one self-contained question when your records and live reads do not answer the operator's question about that project. At most one per turn. Never retry a result.",
     "inputSchema": {
       "type": "object",
       "properties": {

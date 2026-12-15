@@ -409,7 +409,7 @@ test('the act gate reports a parked send to its watch, before and after the gate
     append: (e, at) => ({ at, ...e }), read: () => [], note: () => {}, watch,
   });
   const a = await acts.run({ job, generation: 1, verb: 'message_lead', args: { team: 'clodex', text: 'now' } });
-  const b = await acts.run({ job, generation: 1, verb: 'message_lead', args: { team: 'clodex', text: 'later' } });
+  const b = await acts.run({ job: { ...job, generation: 2 }, generation: 2, verb: 'message_lead', args: { team: 'clodex', text: 'later' } });
   later('parked');
   later('injected');
   assert.deepStrictEqual(seen, [['sent', false, true], ['sent', false, false], ['parked', b.op], ['written', b.op]]);
@@ -682,6 +682,57 @@ test('a phone stop of a front turn whose consult on clodex runs leaves a desktop
     assert.deepStrictEqual(results, [{ ok: true, status: 'delivered', reply: replyText({ seat: 'clodex-lead', team: 'clodex', ref }, 'Yes: t7 merged at 10:02.') }]);
   } finally {
     if (freeConsult) freeConsult();
+    svc.dispose();
+  }
+});
+
+const ON_MEMBERS = '@clodex on members what is the difference between add peer team and add team?';
+const BUTTONS = 'In the Members view, what is the difference between the "add peer team" and the "add team" buttons?';
+
+for (const [acting, first] of [['on', 'delivered'], ['dry', 'would']]) test(`an ordinary question turn under acting ${acting} may ask one lead question: a peer team is refused, a second question in the same turn is refused`, async () => {
+  const w = world({ acting });
+  const svc = createService(w.deps());
+  const got = [];
+  try {
+    w.onWait = (fire) => setImmediate(fire);
+    w.steps.push(async () => {
+      for (const args of [{ team: 'clodex', peer: 'mini', text: BUTTONS }, { team: 'clodex', text: BUTTONS }, { team: 'clodex', text: 'And who added the peer team button?' }]) {
+        const r = await w.call('message_lead', args);
+        got.push([r.ok, r.status, r.ok ? null : r.error]);
+      }
+      return 'Not confirmed; I have asked the team\'s lead.';
+    });
+    assert.strictEqual((await svc.send({ text: ON_MEMBERS })).ok, true);
+    assert.deepStrictEqual(got, [
+      [false, 'read only', 'message_lead refused (read only): teams on another Clodex are read only: the Assistant reads them but cannot send anything there. Nothing was sent.'],
+      [true, first, null],
+      [false, 'one per turn', 'message_lead refused (one per turn): this turn already sent a question to a lead, and only one is sent per turn; tell the operator what is still open. Nothing was sent.'],
+    ]);
+    assert.deepStrictEqual(w.delivered.map((d) => d.text), acting === 'on' ? [BUTTONS] : []);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('the same question to the same lead while its answer is pending is not sent again; another question in a later turn is', async () => {
+  const w = world();
+  const svc = createService(w.deps());
+  const results = [];
+  try {
+    w.onWait = (fire) => setImmediate(fire);
+    w.steps.push(ask(w, results));
+    await svc.send({ text: '@clodex is t7 merged?' });
+    assert.strictEqual(results[0].status, 'delivered');
+    assert.deepStrictEqual(w.pendingFile().map((p) => p.question), [QUESTION]);
+    w.steps.push(ask(w, results, '  is T7 merged  '));
+    await svc.send({ text: '@clodex so is t7 merged or not' });
+    assert.deepStrictEqual([results[1].ok, results[1].status], [false, 'waiting']);
+    assert.strictEqual(results[1].error, 'message_lead refused (waiting): the same question to this lead is still waiting for its answer; tell the operator it is waiting and that the answer will follow. Nothing was sent.');
+    w.steps.push(ask(w, results, 'Is t9 merged?'));
+    await svc.send({ text: '@clodex and t9?' });
+    assert.strictEqual(results[2].status, 'delivered');
+    assert.deepStrictEqual(w.delivered.map((d) => d.text), [QUESTION, 'Is t9 merged?']);
+  } finally {
     svc.dispose();
   }
 });
