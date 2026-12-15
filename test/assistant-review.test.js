@@ -527,6 +527,34 @@ test('assistant-chat --tools polls the board for changes another process wrote, 
   assert.deepStrictEqual(w.logLines().filter((e) => e.kind === 'review').map((e) => [e.thread, e.outcome]), [['clodex', 'nothing']]);
 });
 
+test('t2750: assistant-chat --tools queues a bench event for a ticket with /event, host side, and refuses an unknown one', async () => {
+  const { PassThrough, Writable } = require('node:stream');
+  const { main: chatMain } = require('../scripts/assistant-chat.js');
+  const w = world();
+  const clodexHome = path.join(w.root, 'clodex-home');
+  const teamRoot = path.join(w.root, 'proj');
+  fs.mkdirSync(path.join(clodexHome, 'teams', 'clodex'), { recursive: true });
+  fs.mkdirSync(teamRoot, { recursive: true });
+  fs.writeFileSync(path.join(clodexHome, 'teams', 'clodex', 'team.json'), JSON.stringify({ root: teamRoot, lead: 'clodex-lead', roles: { lead: { template: 'fable-lead' } } }));
+  const pollTimers = { setInterval: () => ({}), clearInterval: () => {} };
+  const input = new PassThrough();
+  let out = '';
+  const output = new Writable({ write(c, _e, cb) { out += c; cb(); } });
+  const running = chatMain(['--home', w.home, '--account-dir', path.join(w.root, 'acct'), '--clodent', FAKE, '--records', w.recordsRoot, '--tools', 'clodex', '--no-router'], {
+    input, output, errput: output, env: { PATH: process.env.PATH, CLODEX_HOME: clodexHome }, pollTimers,
+  });
+  input.write('/event escalated t7\n');
+  input.write('/event permission-hold t8\n');
+  input.write('/event box-hold t9\n');
+  input.write('/event merged-badly t7\n');
+  input.end('/quit\n');
+  assert.strictEqual(await running, 0, out);
+  assert.ok(out.includes('event: escalated queued for clodex t7'), out);
+  assert.ok(out.includes('event: one of escalated, permission-hold, permission-released, box-hold'), out);
+  assert.deepStrictEqual(w.queue().filter((l) => l.t === 'event').map((l) => [l.team, l.ticket, l.kind]),
+    [['clodex', 't7', 'ticket-escalated'], ['clodex', 't8', 'ticket-blocked'], ['clodex', 't9', 'ticket-held']]);
+});
+
 test('a check that says NOTHING leaves the member thread untouched; a posted check leaves only its note, marked as automation', async () => {
   const w = world({ replies: ['NOTHING', NOTE, 'The answer.\n\nclaims: 1 answered'] });
   const svc = createService(w.deps());
