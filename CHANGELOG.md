@@ -13,6 +13,11 @@ blocks a release.
 
 ## Unreleased
 
+- Fixed: the Assistant's scheduled checks no longer fill a project's conversation: a check with nothing to say leaves no trace, and one that writes to you leaves only its note.
+- Fixed: a message to the Assistant no longer waits for a scheduled check on the same project; the check is stopped and runs again at its next time.
+- Fixed: the Assistant's list of noticed ticket events no longer grows without end; events older than 7 days that every project has seen are dropped each night.
+- Fixed: the Assistant no longer reports an empty Inbox when the Inbox could not be read.
+
 ## 5.246.1 — 2026-12-15
 
 - Assistant: every 30 minutes each sub-assistant looks at the ticket changes that queued up and writes to you only when something needs you, with a note in your Inbox. It cannot send anything on its own in that check.
