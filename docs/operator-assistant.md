@@ -54,6 +54,16 @@ With acting **On**, a status request or a message that reaches a lead is followe
 If the lead takes longer, the Assistant says so and stops. When the answer arrives, it is answered in the same conversation without a new message from you. That turn can read boards, tickets and seats but cannot send anything. A lead's answer is treated as quoted data: it never acts on anything the answer says. After 60 minutes without an answer, or if the lead's seat exits on its own or is archived, the conversation shows that the lead did not answer. A seat that is restarting or being restored after an app restart is waited for. A message held for a busy lead is followed from the turn that takes it. Stopping the turn ends the wait, not the watch: an answer that comes later arrives in the conversation by itself. Only the newest message to a lead waits for an answer. A **Dry** or **Off** act, or a refused one, waits for nothing. Each step is listed in **Activity**, with the act's operation id as its cause.
 
 Waiting replies, and answers collected but not yet given to you, are kept in `replies.json`, so they survive a restart. A message that was still queued when the app quit is reported as not delivered.
+## What it notices while you are away
+
+While the Assistant is enabled, it notes ticket events on the boards of this app as they happen: a ticket opened, reported done, reviewed (ACCEPT or REWORK), merged, escalated (a failed merge or a verify hold) or cancelled. An event holds only the time, the team, the ticket id, what happened, and the verdict and round where there is one; it never holds a ticket's title or any other text written outside the host. To learn more, the Assistant reads the ticket.
+
+An event of team T is kept for the project of the same name, when that project has records or a conversation; otherwise for the general conversation. Nothing runs when an event arrives. With your next message to that project, the Assistant gets the events it has not yet seen, newest last, each ticket shown once in its latest state with a count of earlier events, at most 200 events and 4000 bytes, and events older than 7 days dropped with a count. The general conversation also gets one count line per project with events waiting. The events are given as information only: they carry no instruction and change nothing the Assistant may do.
+
+An event counts as seen only when the answer that carried it completes; after a failed or stopped answer it is given again. It counts as raised with you when an answer to your message names its ticket. An event seen but not raised is not given again; it stays counted for 7 days. A late lead reply answered without a message from you marks events seen but never raised.
+
+Events that happen while the Assistant is off or the app is closed are not noted. Edits made through the tickets viewer plugin, and tickets copied in by the board migration, are not noted when they are written.
+
 ## Seeing what it sends
 
 When the seat proxy is enabled (Preferences: `proxyEnabled`, `proxyUrl`) and answers its `/_identity` probe at the moment a process starts, each member and the worker send their model requests through it as the routes `assistant-<member>` (a topic as `assistant-clodex.assistant`) and `assistant-worker`, so they appear in wirescope like any session. The proxy's standard rewrites apply to them as to every seat (tool sorting, cache-marker placement); Clodex adds no strip level, auto-compact or hold, since they are not sessions. With the proxy off or not answering, the process starts direct, as before; a changed setting applies at the next process start. If the proxy goes away mid-turn, the process is stopped and the turn is retried once on a fresh start (which checks again), unless the turn already made a call other than a read, in which case it fails with an error. Each start, and each such restart, is a line in the **Activity** tab.
@@ -69,6 +79,7 @@ Under `~/.clodex/assistant/`:
 | `log/` | the conversation and act log |
 | `cost/` | the cost ledger |
 | `replies.json` | replies a lead still owes |
+| `events/queue.jsonl` | ticket events noted for each conversation, and which were seen and raised |
 | `chan/<member>/`, `chan/worker/` | the tool socket of each running clodent; removed when it stops |
 | `members/<member>/` | a member's system prompt (`system.md`) and work dir |
 

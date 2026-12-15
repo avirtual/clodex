@@ -15,6 +15,7 @@ const { createLedger, localDay } = require('./operator-assistant-ledger');
 const { readKey: realReadKey } = require('./operator-assistant-launch');
 const { createPool, encode } = require('./operator-assistant-pool');
 const { createReplies, failedText } = require('./operator-assistant-replies');
+const { createPool: createEventsPool } = require('./operator-assistant-events');
 const headlessLock = require('./headless-lock');
 
 const CONFIG_FILE = 'config.json';
@@ -35,7 +36,7 @@ function createService({
   fs = nodeFs, path = nodePath, net = nodeNet, crypto = nodeCrypto,
   createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey, makeTools = createTools,
   catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null,
-  seatCursor = null, seatState = null, replyOptions = {},
+  seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null,
 }) {
   const p = paths(home);
   const configFile = path.join(home, CONFIG_FILE);
@@ -64,6 +65,7 @@ function createService({
   const claimsByOp = new Map();
   const followUps = [];
   let replies = null;
+  let eventsQueue = null;
   const watching = typeof seatCursor === 'function' && typeof seatState === 'function'
     && !!(ports && ports.local && typeof ports.local.seatOutput === 'function');
 
@@ -117,6 +119,7 @@ function createService({
     pool = createPool({ supervisor, home, fs, path, crypto, now });
     try { supervisor.reapOrphan(); } catch (e) { if (log) log.warn('assistant-service', `reap failed: ${(e && e.message) || e}`); }
     if (watching) { replies = makeReplies(); replies.resume(); }
+    eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact: (s) => { loadSecret(); return redact(s); }, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log });
   }
 
   function loadSecret() {
@@ -194,6 +197,7 @@ function createService({
     if (replies) { try { replies.dispose(); } catch { } }
     replies = null;
     followUps.length = 0;
+    if (eventsQueue) { eventsQueue.dispose(); eventsQueue = null; }
     if (supervisor) { try { supervisor.dispose(); } catch { } }
     supervisor = null;
     if (locked) headlessLock.releaseLock(lockArgs);
@@ -323,7 +327,7 @@ function createService({
         });
         parts.conv = createConversation({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface,
-          pool, tools: true, teamOf, frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode,
+          pool, tools: true, teamOf, frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: eventsQueue,
           onEntry: (e) => { if (firstId === null) firstId = e.id; push(e); },
         });
         try {
@@ -404,6 +408,7 @@ function createService({
       procs: { worker },
       pool: pool ? pool.rows() : [],
       watch: null, away: null, held: 0, queue: 0,
+      events: eventsQueue ? eventsQueue.counts() : {},
     });
   }
 

@@ -13,6 +13,7 @@ blocks a release.
 
 ## Unreleased
 
+- Added: The Assistant notes ticket events as they happen (opened, done, reviewed, merged, escalated) and brings up the ones that matter with your next message.
 - Changed: The Assistant keeps one background conversation per project and one general one, each started when needed and stopped when idle.
 
 ## 5.245.2 — 2026-12-14
