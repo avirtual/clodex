@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Added: Assistant: a sub-assistant can cover a team on a peered Clodex. It reads that team's board, tickets and seats and notices ticket changes; it cannot send anything there.
+- Fixed: asked what is new, the general assistant now says what changed on each project instead of saying that changes are waiting.
 
 ## 5.246.0 — 2026-12-15
 

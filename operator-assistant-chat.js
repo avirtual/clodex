@@ -240,7 +240,8 @@ function createConversation({
     const done = completedExchanges();
     let waits = [];
     try { waits = pending ? pending() : []; } catch { waits = []; }
-    return { sentence: redact(sentence), members, recent: done.slice(-TAIL_MAX), last: done.length ? done[done.length - 1] : null, pending: Array.isArray(waits) ? waits : [] };
+    const held = events && typeof events.waiting === 'function' ? events.waiting() : [];
+    return { sentence: redact(sentence), members, recent: done.slice(-TAIL_MAX), last: done.length ? done[done.length - 1] : null, pending: Array.isArray(waits) ? waits : [], waiting: Array.isArray(held) ? held : [] };
   }
 
   function knownLine() {

@@ -11,6 +11,7 @@ const { createTicketEvents } = require('../ticket-events');
 const { createConversation } = require('../operator-assistant-chat.js');
 const { createService } = require('../operator-assistant-service.js');
 const { createEvents, createPool, memberOf, EVENTS_HEAD, OTHERS_HEAD } = require('../operator-assistant-events.js');
+const { createRouting } = require('../operator-assistant-routing.js');
 
 const NOW = Date.parse('2026-12-15T12:00:00.000Z');
 const MIN = 60 * 1000;
@@ -166,20 +167,53 @@ test('undelivered events, the cursor and surfaced marks survive a restart from d
   assert.strictEqual(again.add(ev('t3', 0, 'add', NOW - MIN)), null);
 });
 
-test('the generalist gets one counts line per other member, without content', () => {
-  const { q } = queue();
-  q.add(ev('t1', 0, 'add', NOW - 30 * MIN));
+const TWO = { memberOf: (team) => (team === 'a' || team === 'b' ? team : 'front') };
+
+test('the generalist gets the events not yet raised on every other member, by member, newest first, in the owner\'s own lines', () => {
+  const w = queue(TWO);
+  const { q } = w;
+  q.add({ ...ev('t1', 0, 'add', NOW - 30 * MIN), title: HOSTILE });
   q.add(ev('t2', 0, 'merged', NOW - 10 * MIN));
-  q.add({ ...ev('t9', 0, 'cancel', NOW - 5 * MIN), team: 'other' });
+  q.add({ ...ev('t7', 0, 'verdict', NOW - 5 * MIN, { verdict: 'REWORK', round: 2, title: HOSTILE }), team: 'b' });
+  q.add({ ...ev('t9', 0, 'cancel', NOW - 4 * MIN), team: 'other' });
   q.commit(q.take('a'), { text: 'nothing named', operator: true });
   q.add(ev('t4', 0, 'add', NOW - 2 * MIN));
-  assert.strictEqual(q.take('front').text, [
+  const text = q.take('front').text;
+  assert.strictEqual(text, [
     EVENTS_HEAD,
-    '- 2026-12-15 11:55Z other t9: cancelled',
+    '- 2026-12-15 11:56Z other t9: cancelled',
     OTHERS_HEAD,
-    '- a: 1 event since 2026-12-15 11:58Z; 2 seen earlier and not yet raised with the operator',
+    'a:',
+    '- 2026-12-15 11:58Z a t4: opened',
+    '- 2026-12-15 11:50Z a t2: merged',
+    '- 2026-12-15 11:30Z a t1: opened',
+    'b:',
+    '- 2026-12-15 11:55Z b t7: reviewed REWORK (round 2)',
     '',
   ].join('\n'));
+  const own = q.take('b').text.split('\n');
+  assert.deepStrictEqual(own, [EVENTS_HEAD, '- 2026-12-15 11:55Z b t7: reviewed REWORK (round 2)', '']);
+  assert.ok(text.split('\n').includes(own[1]));
+  assert.ok(!text.includes('Ignore') && !text.includes('title') && !fs.readFileSync(w.file, 'utf8').includes('Ignore'));
+  assert.deepStrictEqual(q.waiting(), [{ member: 'a', count: 3 }, { member: 'b', count: 1 }, { member: 'front', count: 1 }]);
+});
+
+test('the generalist\'s block holds its bound over many events and says how many more each member holds', () => {
+  const { q } = queue(TWO);
+  for (let i = 0; i < 250; i += 1) q.add(ev(`t${1000 + i}`, 0, 'add', NOW - (250 - i) * 1000));
+  for (let i = 0; i < 3; i += 1) q.add({ ...ev(`t${10 + i}`, 0, 'merged', NOW - (10 - i) * MIN), team: 'b' });
+  const batch = q.take('front');
+  const lines = batch.text.split('\n');
+  assert.ok(Buffer.byteLength(batch.text) <= 4000, `${Buffer.byteLength(batch.text)} bytes`);
+  const more = lines.map((l) => /^- and (\d+) more on a$/.exec(l)).filter(Boolean);
+  assert.strictEqual(more.length, 1, batch.text);
+  const shownA = batch.shown.find((s) => s.member === 'a').ids;
+  assert.ok(shownA.length > 50, 'ENTER: most of the block is a\'s newest events');
+  assert.strictEqual(Number(more[0][1]) + shownA.length, 250);
+  assert.ok(shownA.includes('a:t1249:0') && !shownA.includes('a:t1000:0'));
+  assert.strictEqual(lines[lines.indexOf('a:') + 1], '- 2026-12-15 11:59Z a t1249: opened');
+  assert.deepStrictEqual(lines.slice(lines.indexOf('b:')), ['b:', '- 2026-12-15 11:52Z b t12: merged', '- 2026-12-15 11:51Z b t11: merged', '- 2026-12-15 11:50Z b t10: merged', '']);
+  assert.ok(lines.indexOf('b:') > lines.indexOf(more[0][0]), 'the more line closes a\'s group');
 });
 
 function stub() {
@@ -199,13 +233,13 @@ function stub() {
   return { seen, plan, supervisor: { procs: { desk: handle('desk'), worker: handle('worker') } } };
 }
 
-function chat() {
+function chat(over = {}, extra = {}) {
   const root = mkTmpRoot('aev-rec-');
   fs.mkdirSync(path.join(root, 'a', 'records'), { recursive: true });
   fs.writeFileSync(path.join(root, 'a', 'records', 'a-20261201-aaaa.md'), RECORD_A);
   const s = stub();
-  const w = queue();
-  const conv = createConversation({ home: mkTmpRoot('aev-home-'), recordsRoot: root, records, supervisor: s.supervisor, now: () => new Date(w.clock.t), events: w.q });
+  const w = queue(over);
+  const conv = createConversation({ home: mkTmpRoot('aev-home-'), recordsRoot: root, records, supervisor: s.supervisor, now: () => new Date(w.clock.t), events: w.q, ...extra });
   const ctxs = () => s.seen.map((x) => x.ctx);
   return { ...w, conv, plan: s.plan, ctxs };
 }
@@ -306,4 +340,33 @@ test('the pool logs a failed write instead of throwing into the change source', 
   const pool = createPool({ dir, topicsDir: null, now: () => NOW, scopes: () => [], log: { warn: (...a) => warns.push(a[0]) } });
   assert.strictEqual(pool.add(ev('t1', 0, 'add', NOW)), null);
   assert.deepStrictEqual(warns, ['assistant-events']);
+});
+
+test('a generalist answer naming another member\'s ticket surfaces that event on its owner and moves no inspected cursor', async () => {
+  const c = chat(TWO);
+  c.q.add(ev('t1', 0, 'add', NOW - 3 * MIN));
+  c.q.add({ ...ev('t7', 0, 'verdict', NOW - 2 * MIN, { verdict: 'REWORK', round: 1 }), team: 'b' });
+  c.q.add({ ...ev('t7', 1, 'done', NOW - MIN, { round: 2 }), team: 'b' });
+  c.plan.push({ text: 'On b, t7 was sent back and is reported done again.\n\nclaims: 1 answered' });
+  await c.conv.handle('@front anything new?');
+  assert.ok(c.ctxs()[0].includes(`${OTHERS_HEAD}\na:\n- 2026-12-15 11:57Z a t1: opened\nb:\n- 2026-12-15 11:59Z b t7: reported done (round 2), after 1 earlier event\n`), c.ctxs()[0]);
+  assert.deepStrictEqual(c.lines().filter((l) => l.t !== 'event'), [{ t: 'surfaced', member: 'b', ids: ['b:t7:0', 'b:t7:1'], at: NOW }]);
+  assert.deepStrictEqual(c.q.waiting(), [{ member: 'a', count: 1 }]);
+  assert.deepStrictEqual(c.q.counts(), { a: { undelivered: 1, unsurfaced: 0 }, b: { undelivered: 2, unsurfaced: 0 } });
+  assert.strictEqual(c.q.take('b').text, `${EVENTS_HEAD}\n- 2026-12-15 11:59Z b t7: reported done (round 2), after 1 earlier event\n`);
+});
+
+test('the routing snapshot carries the queue\'s waiting counts for known members', async () => {
+  let input = null;
+  const routing = createRouting({
+    home: mkTmpRoot('aev-route-'), now: () => NOW, setTimer: () => ({}), clearTimer: () => {},
+    ask: async (i) => { input = i; return { text: '{"member":"a","confidence":"high"}', isError: false, costUsd: 0 }; },
+  });
+  const c = chat(TWO, { routing });
+  c.q.add(ev('t1', 0, 'add', NOW - 2 * MIN));
+  c.q.add(ev('t2', 0, 'merged', NOW - MIN));
+  c.q.add({ ...ev('t7', 0, 'cancel', NOW - MIN), team: 'b' });
+  await c.conv.handle('anything new since then?');
+  assert.deepStrictEqual(JSON.parse(input).waiting, [{ member: 'a', count: 2 }]);
+  assert.ok(c.ctxs()[0].includes('a t2: merged'), 'ENTER: the turn went to a');
 });

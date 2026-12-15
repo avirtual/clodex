@@ -69,7 +69,7 @@ async function main(rawArgv, { output = process.stdout, errput = process.stderr,
       const members = row.home ? fixture.homes[row.home] : fixture.members;
       const at = now();
       const last = row.last ? { member: row.last[0], at: at - row.last[1] * 60000 } : null;
-      const d = await routing.submit({ sentence: row.sentence, members, recent: last ? [{ sentence: row.prior || 'earlier', ...last }] : [], last });
+      const d = await routing.submit({ sentence: row.sentence, members, recent: last ? [{ sentence: row.prior || 'earlier', ...last }] : [], last, waiting: row.waiting || [] });
       if (d.member === row.expect) matched += 1;
       if (typeof d.routerUsd === 'number') usd += d.routerUsd;
       const got = d.how === 'router' ? d.member : `${d.member} (${d.how})`;
