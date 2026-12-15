@@ -16,6 +16,7 @@ spec:
       labels: {{- include "clodex.selectorLabels" . | nindent 8 }}
     spec:
       serviceAccountName: {{ include "clodex.serviceAccountName" . }}
+      shareProcessNamespace: true
       {{- if .Values.persistence.enabled }}
       # The image runs as user clodex (uid 1000); fsGroup makes the PVC
       # writable for it without an initContainer chown.
