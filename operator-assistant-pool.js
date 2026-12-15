@@ -90,7 +90,7 @@ function createPool({
 
   async function room(thread, by) {
     for (;;) {
-      if (occupied(thread).length < maxMembers) return;
+      if (occupied(thread).length < maxMembers) { holding.add(thread); return; }
       const victim = evictable(thread)[0];
       if (victim) {
         const h = existing(victim);
@@ -122,7 +122,6 @@ function createPool({
       if (isUp(h) && row.promptSha !== sha) await h.stop();
       if (!isUp(h)) {
         await room(thread, by);
-        holding.add(thread);
         writePrompt(thread, prompt);
         row.promptSha = sha;
         row.promptAt = clock();

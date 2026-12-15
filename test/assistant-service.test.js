@@ -219,6 +219,21 @@ test('a send during a turn is busy', async () => {
   }
 });
 
+test('a turn on front while the current topic is clodex reads proc busy', async () => {
+  const w = world({ memberCalls: [[], [{ tool: 'board', args: {} }]] });
+  const seen = [];
+  let svc = null;
+  svc = createService(w.deps({ ports: { local: { board: async () => { seen.push([svc.state().proc, svc.state().current]); return [TICKET]; }, seatTeam: () => null } } }));
+  try {
+    assert.strictEqual((await svc.send({ text: '@clodex hi' })).ok, true);
+    assert.strictEqual(svc.state().proc, 'idle');
+    assert.strictEqual((await svc.send({ text: '@front what is open?' })).ok, true);
+    assert.deepStrictEqual(seen, [['busy', 'clodex']]);
+  } finally {
+    svc.dispose();
+  }
+});
+
 test('log and activity fold act outcomes: delivered, unknown after a restart, gate refusals with gate and reason', () => {
   const w = world();
   const lines = [
@@ -490,6 +505,23 @@ test('a changed record carrying the key is redacted from the context sent with t
     assert.ok(sent.includes('Ship it with [key].'), sent);
     assert.ok(!sent.includes(KEY), sent);
     assert.deepStrictEqual(keyFiles(w.home), []);
+  } finally {
+    svc.dispose();
+  }
+});
+test('a record carrying the key before the first wake is redacted in the member prompt file and the pool rows', async () => {
+  const w = world();
+  fs.writeFileSync(path.join(w.root, 'rec', 'clodex', 'records', 'clodex-20261201-aaaa.md'), RECORD('clodex').replace('Ship it on Friday.', `Ship it with ${KEY}.`));
+  const svc = createService(w.deps());
+  try {
+    assert.strictEqual((await svc.send({ text: '@clodex hi' })).ok, true);
+    const text = fs.readFileSync(path.join(w.home, 'members', 'clodex', 'system.md'), 'utf8');
+    assert.ok(text.includes('Ship it with [key].'), text);
+    assert.ok(!text.includes(KEY), text);
+    assert.deepStrictEqual(keyFiles(w.home), []);
+    const pool = svc.state().pool;
+    assert.deepStrictEqual(pool.map((r) => r.member), ['clodex']);
+    assert.ok(!JSON.stringify(pool).includes(KEY));
   } finally {
     svc.dispose();
   }

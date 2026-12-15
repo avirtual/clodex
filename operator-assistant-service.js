@@ -381,7 +381,8 @@ function createService({
     const cur = currentThread();
     const statuses = supervisor ? [...Object.values(supervisor.members()), ...Object.values(supervisor.status())] : [];
     const shown = supervisor && cur ? supervisor.handle(`@${cur}`) : null;
-    const st = { proc: shown ? shown.status().proc : 'down', needs: (statuses.find((s) => s.needs) || {}).needs || null };
+    const busy = statuses.some((s) => s.proc === 'busy') || (!!pool && pool.rows().some((r) => r.state === 'working'));
+    const st = { proc: busy ? 'busy' : shown ? shown.status().proc : 'down', needs: (statuses.find((s) => s.needs) || {}).needs || null };
     const worker = supervisor ? supervisor.status().worker.proc : null;
     const at = now();
     const d = ledger.day(localDay(at));

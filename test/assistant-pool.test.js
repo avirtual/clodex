@@ -152,6 +152,16 @@ test('with four members working nothing is evicted: a fifth wake queues, an oper
   assert.deepStrictEqual([order, sup.events], [['front', 'e'], [['stop', '@a'], ['stop', '@b']]]);
 });
 
+test('two cold wakes in the same tick with three members working: one proceeds, the other waits', async () => {
+  const { sup, pool } = rig();
+  for (const t of ['a', 'b', 'c']) (await pool.wake(t, { prompt: t })).up();
+  const done = [];
+  pool.wake('x', { prompt: 'x' }).then(() => done.push('x'));
+  pool.wake('y', { prompt: 'y' }).then(() => done.push('y'));
+  await settle();
+  assert.deepStrictEqual([done, pool.queued(), sup.events], [['x'], 1, []]);
+});
+
 function convRig(over = {}) {
   const r = rig();
   const root = over.recordsRoot || oneScope();
