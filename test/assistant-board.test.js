@@ -97,7 +97,7 @@ for (const c of CASES) {
     assert.ok(reads.mock.calls.some((x) => x.arguments[0] === file), 'ENTER: the fixture file was read');
     assert.strictEqual(r.clodexHomeMade, false);
     assert.deepStrictEqual(w.queue().filter((l) => l.t === 'event').map((l) => [l.team, l.ticket, l.kind]), c.queue.map(([id, kind]) => ['clodex', id, kind]));
-    for (const l of w.queue().filter((x) => x.t === 'event')) assert.deepStrictEqual(Object.keys(l).sort(), ['at', 'id', 'kind', 'member', 'seq', 't', 'team', 'ticket', ...(l.kind === 'review-verdict' ? ['verdict', 'round'] : l.kind === 'ticket-done' ? ['round'] : [])].sort());
+    for (const l of w.queue().filter((x) => x.t === 'event')) assert.deepStrictEqual(Object.keys(l).sort(), ['at', 'id', 'kind', 'member', 'seq', 'source', 't', 'team', 'ticket', ...(l.kind === 'review-verdict' ? ['verdict', 'round'] : l.kind === 'ticket-done' ? ['round'] : [])].sort());
     const replies = w.fakeLog().filter((l) => l.call);
     assert.deepStrictEqual(replies.map((l) => l.call.tool), c.calls.map((x) => x.tool));
     const ticket = replies[0].reply;
