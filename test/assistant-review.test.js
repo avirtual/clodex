@@ -1,6 +1,6 @@
 'use strict';
 
-const { test } = require('node:test');
+const { test, mock } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -170,7 +170,7 @@ test('a message is posted as automation, surfaces only the named ids, and raises
     const posted = w.broadcasts.filter((e) => e.kind === 'answer');
     assert.deepStrictEqual(posted.map((e) => [e.thread, e.job, e.automation, e.text]), [['clodex', 'review', true, NOTE]]);
     assert.deepStrictEqual(marks(w).map((l) => ({ ...l, ...(l.ids ? { ids: l.ids.map((id) => id.replace(/^.*:(t\d+:\d+)$/, '$1')) } : {}) })), [{ t: 'inspected', member: 'clodex', upTo: 2 }, { t: 'surfaced', member: 'clodex', ids: ['t1:0'] }]);
-    assert.deepStrictEqual(w.notes, [{ from: 'Assistant · clodex', body: `clodex: ${NOTE}` }]);
+    assert.deepStrictEqual(w.notes, [{ from: 'Assistant · clodex', body: NOTE }]);
     assert.deepStrictEqual([annotate(w.notes[0]).kind, annotate(w.notes[0]).replyable], ['other', false]);
     w.clock.t += 59 * MIN;
     w.fire('clodex', 't1', 1);
@@ -194,7 +194,7 @@ test('the inbox entry is the label and the first 200 characters, redacted, and t
     w.fire('clodex', 't1', 0);
     await svc.review();
     const said = long.split(KEY).join('[key]').slice(0, 200);
-    assert.deepStrictEqual(w.notes, [{ from: 'Assistant · clodex', body: `clodex: ${said}` }]);
+    assert.deepStrictEqual(w.notes, [{ from: 'Assistant · clodex', body: said }]);
     const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.isFile() ? [path.join(d, e.name)] : []));
     const files = walk(w.home).filter((f) => !f.startsWith(path.join(w.home, 'clodent-home') + path.sep));
     assert.ok(files.some((f) => f.endsWith('queue.jsonl')), 'ENTER: the queue was walked');
@@ -216,6 +216,32 @@ test('a failed review turn advances no cursor and records failed', async () => {
     assert.deepStrictEqual(svc.state().events, { clodex: { undelivered: 1, unsurfaced: 0 } });
     assert.deepStrictEqual(w.notes, []);
   } finally {
+    svc.dispose();
+  }
+});
+
+test('a review that throws advances no cursor, posts nothing and records failed in the broadcast it sends', async () => {
+  const w = world({ replies: [NOTE] });
+  const seen = [];
+  let svc = null;
+  svc = createService(w.deps({ broadcast: (e) => { w.broadcasts.push(e); if (e.job === 'review') seen.push([e.kind, e.outcome, svc.state().reviews.clodex]); } }));
+  const read = fs.readFileSync;
+  const fault = mock.method(fs, 'readFileSync', function (f, ...rest) {
+    if (typeof f === 'string' && f.endsWith(path.join('operator-assistant', 'review.md'))) throw new Error('review instruction unreadable');
+    return read.call(this, f, ...rest);
+  });
+  try {
+    w.fire('clodex', 't1', 0);
+    assert.deepStrictEqual((await svc.review()).reviewed, [{ member: 'clodex', outcome: 'failed' }]);
+    assert.ok(fault.mock.calls.some((c) => String(c.arguments[0]).endsWith('review.md')), 'ENTER: the review path read its instruction');
+    assert.deepStrictEqual(marks(w), []);
+    assert.deepStrictEqual(svc.state().events, { clodex: { undelivered: 1, unsurfaced: 0 } });
+    assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'answer'), []);
+    assert.deepStrictEqual(w.turns, []);
+    assert.deepStrictEqual(w.notes, []);
+    assert.deepStrictEqual(seen, [['review', 'failed', { at: new Date(NOON).toISOString(), outcome: 'failed' }]]);
+  } finally {
+    fault.mock.restore();
     svc.dispose();
   }
 });
@@ -249,7 +275,7 @@ test('a reviewEveryMin past one day falls back to the default period, and one da
   }
 });
 
-test('in a review turn each act verb, propose, consult and hand_over is refused at the gate and no claim is written', async () => {
+for (const acting of ['on', 'off']) test(`in a review turn under acting ${acting} each act verb, propose, consult and hand_over is refused at the gate and no claim is written`, async () => {
   const calls = [
     { tool: 'ticket', args: { team: 'clodex', id: 't1' } },
     { tool: 'request_status', args: { team: 'clodex', ticket: 't1' } },
@@ -258,7 +284,7 @@ test('in a review turn each act verb, propose, consult and hand_over is refused 
     { tool: 'consult', args: { scope: 'loose', question: 'q' } },
     { tool: 'hand_over', args: { scope: 'loose' } },
   ];
-  const w = world({ memberCalls: [calls, calls], replies: ['NOTHING'] });
+  const w = world({ acting, memberCalls: [calls, calls], replies: ['NOTHING'] });
   const svc = createService(w.deps());
   try {
     w.fire('clodex', 't1', 0);
@@ -294,13 +320,13 @@ test('a review turn leaves recency unchanged, writes no route line and wakes its
   }
 });
 
-test('no review while acting is off, while the Assistant is disabled, or while the member is answering', async () => {
+test('a review runs while acting is off; none while the Assistant is disabled or while the member is answering', async () => {
   const off = world({ acting: 'off' });
   const a = createService(off.deps());
   try {
     off.fire('clodex', 't1', 0);
-    assert.deepStrictEqual(await a.review(), { ok: true, reviewed: [] });
-    assert.deepStrictEqual(off.turns, []);
+    assert.deepStrictEqual(await a.review(), { ok: true, reviewed: [{ member: 'clodex', outcome: 'nothing' }] });
+    assert.deepStrictEqual(off.turns.map((r) => r.member), ['@clodex']);
   } finally {
     a.dispose();
   }
@@ -407,4 +433,37 @@ test('the console shows each member\'s last review in the Members view and a rev
   assert.strictEqual(m.frontReview, 'General assistant: last review 11:00: nothing for you');
   const row = rowOf({ id: 'a1', kind: 'review', thread: 'clodex', outcome: 'failed', text: 'exited 3', at: '2026-12-15T12:00:00.000Z' }, { timeOf: (iso) => iso });
   assert.strictEqual(row.text, 'scheduled review: failed: exited 3');
+});
+
+test('assistant-chat --tools polls the board for changes another process wrote, and /review then runs one review turn on the member covering that team', async () => {
+  const { PassThrough, Writable } = require('node:stream');
+  const { main: chatMain } = require('../scripts/assistant-chat.js');
+  const { createTicketsStore } = require('../tickets-store.js');
+  const w = world();
+  const clodexHome = path.join(w.root, 'clodex-home');
+  const teamRoot = path.join(w.root, 'proj');
+  fs.mkdirSync(path.join(clodexHome, 'teams', 'clodex'), { recursive: true });
+  fs.mkdirSync(teamRoot, { recursive: true });
+  fs.writeFileSync(path.join(clodexHome, 'teams', 'clodex', 'team.json'), JSON.stringify({ root: teamRoot, lead: 'clodex-lead', roles: { lead: { template: 'fable-lead' } } }));
+  const board = createTicketsStore({ clodexHome, warn: () => {} }).ticketsPath(teamRoot);
+  const ticks = [];
+  let started = null;
+  const polling = new Promise((r) => { started = r; });
+  const pollTimers = { setInterval: (fn, ms) => { ticks.push({ fn, ms }); started(); return { ms }; }, clearInterval: () => {} };
+  const input = new PassThrough();
+  let out = '';
+  const output = new Writable({ write(c, _e, cb) { out += c; cb(); } });
+  const running = chatMain(['--home', w.home, '--account-dir', path.join(w.root, 'acct'), '--clodent', FAKE, '--records', w.recordsRoot, '--tools', 'clodex', '--no-router'], {
+    input, output, errput: output, env: { PATH: process.env.PATH, CLODEX_HOME: clodexHome }, pollTimers,
+  });
+  await polling;
+  assert.deepStrictEqual(ticks.map((t) => t.ms), [30 * 1000]);
+  fs.mkdirSync(path.dirname(board), { recursive: true });
+  fs.writeFileSync(board, JSON.stringify([{ id: 't1', state: 'open', spec: 'Ship it\n\nbody', events: [{ kind: 'add', by: 'clodex-lead', at: Date.now() }] }]));
+  ticks[0].fn();
+  input.write('/review\n');
+  input.end('/quit\n');
+  assert.strictEqual(await running, 0, out);
+  assert.ok(out.includes('review: clodex nothing'), out);
+  assert.deepStrictEqual(w.logLines().filter((e) => e.kind === 'review').map((e) => [e.thread, e.outcome]), [['clodex', 'nothing']]);
 });

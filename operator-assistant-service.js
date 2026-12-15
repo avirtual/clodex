@@ -303,7 +303,7 @@ function createService({
   }
 
   function reviewable() {
-    return !disposed && locked && !!config.enabled && !!eventsQueue && actingMode() !== 'off';
+    return !disposed && locked && !!config.enabled && !!eventsQueue;
   }
 
   function reviewTick() {
@@ -367,7 +367,7 @@ function createService({
     const m = members.view().members[member.split('/')[0]];
     const said = String(redact(String(text || ''))).slice(0, INBOX_CHARS);
     const label = (m && m.label) || (member === FRONT ? 'General assistant' : member);
-    try { notify(redact({ from: `Assistant · ${label}`, body: `${label}: ${said}` })); } catch (e) {
+    try { notify(redact({ from: `Assistant · ${label}`, body: said })); } catch (e) {
       if (log) log.warn('assistant-service', `inbox entry not raised: ${(e && e.message) || e}`);
     }
   }

@@ -12,6 +12,7 @@ const headlessLock = require('../headless-lock.js');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('../operator-assistant-routing.js');
 
 const EXIT_WAIT_MS = 10000;
+const TICKET_POLL_MS = 30 * 1000;
 const NO_ROUTER = '--no-router';
 
 function splitTools(argv) {
@@ -27,13 +28,14 @@ function toolLines(e) {
   return (Array.isArray(e.tools) ? e.tools : []).map((t) => ({ text: `tool ${t.tool} · ${t.bytes} B · ${t.ok ? 'ok' : 'refused'}`, dim: true }));
 }
 
-async function runTools({ team, o, env, input, output, print, fail, tty, version, noRouter }) {
+async function runTools({ team, o, env, input, output, print, fail, tty, version, noRouter, pollTimers }) {
   const fs = require('fs');
   const os = require('os');
   const { createService } = require('../operator-assistant-service.js');
   const { createTeamManifest } = require('../team-manifest.js');
   const { createTicketsStore } = require('../tickets-store.js');
   const { createLocalPorts, NO_SOURCE } = require('../operator-assistant-ports.js');
+  const { createTicketEvents } = require('../ticket-events.js');
   const base = env.CLODEX_HOME || path.join(os.homedir(), '.clodex');
   let manifest;
   try { manifest = createTeamManifest({ fs, clodexHome: base }).loadManifest(team); } catch (err) { return fail(`--tools ${team}: ${err.message}`); }
@@ -44,6 +46,15 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
     ...createLocalPorts({ ticketsStore, loadManifest, sessions: () => [], fs, path, recordsLib: records, recordsRoot: o.records, hostInfo: () => checkoutHost }),
     seats: async () => NO_SOURCE, seatOutput: async () => NO_SOURCE, seatFiles: async () => NO_SOURCE, inbox: async () => NO_SOURCE, seatTeam: () => null,
   };
+  const saved = new Set();
+  const ticketEvents = createTicketEvents({ store: { onSave: (fn) => { saved.add(fn); return () => saved.delete(fn); } }, teamsOfRoot: (root) => (root === manifest.root ? [team] : []) });
+  const pollBoard = () => {
+    const rows = ticketsStore.read(manifest.root);
+    for (const fn of [...saved]) fn(manifest.root, rows);
+  };
+  pollBoard();
+  const poller = pollTimers.setInterval(pollBoard, TICKET_POLL_MS);
+  if (poller && typeof poller.unref === 'function') poller.unref();
   const live = new Set();
   const exited = [];
   const service = createService({
@@ -53,6 +64,8 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
     resolveLead: async (t) => (t === team ? manifest.lead || null : null),
     ticketOf: (q) => local.ticket(q),
     hasTeam: (t) => t === team,
+    listTeams: () => [team],
+    onTicketEvent: (fn) => ticketEvents.on(fn),
     broadcast: (e) => { for (const l of [...renderEntry(e), ...toolLines(e)]) print(l.text, l); },
     force: { enabled: true, acting: 'dry' },
     routerOptions: noRouter ? { ask: null } : {},
@@ -67,6 +80,8 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
   });
   const st = service.state();
   if (st.readOnly) {
+    pollTimers.clearInterval(poller);
+    ticketEvents.dispose();
     service.dispose();
     return fail(`another assistant holds ${path.join(o.home, 'service.lock')} (pid ${st.holder && st.holder.pid}); stop it first`);
   }
@@ -91,6 +106,8 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
     await Promise.all(sent);
   } finally {
     rl.close();
+    pollTimers.clearInterval(poller);
+    ticketEvents.dispose();
     await service.abort();
     service.dispose();
     const deadline = Date.now() + EXIT_WAIT_MS;
@@ -101,7 +118,7 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
   return 0;
 }
 
-async function main(rawArgv, { input = process.stdin, output = process.stdout, errput = process.stderr, env = process.env } = {}) {
+async function main(rawArgv, { input = process.stdin, output = process.stdout, errput = process.stderr, env = process.env, pollTimers = { setInterval, clearInterval } } = {}) {
   const fail = (line) => { errput.write(`assistant-chat: ${line}\n`); return 1; };
   const split = splitTools(rawArgv);
   if (split.error) return fail(split.error);
@@ -118,7 +135,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
   if (v.error) return fail(v.error);
   const tty = !!output.isTTY;
   const print = (text, { dim } = {}) => output.write(dim && tty ? `\x1b[2m${text}\x1b[0m\n` : `${text}\n`);
-  if (split.team) return runTools({ team: split.team, o, env, input, output, print, fail, tty, version: v.version, noRouter });
+  if (split.team) return runTools({ team: split.team, o, env, input, output, print, fail, tty, version: v.version, noRouter, pollTimers });
   const lockArgs = { file: path.join(o.home, 'service.lock'), cmdline: () => null };
   require('fs').mkdirSync(o.home, { recursive: true, mode: 0o700 });
   const held = headlessLock.acquireLock(lockArgs);
