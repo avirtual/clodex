@@ -572,7 +572,7 @@ test('two members run as two processes, each with its own prompt file, work dir 
     assert.ok(!JSON.stringify(st).includes(KEY));
     assert.deepStrictEqual(await svc.setConfig({ acting: 'off' }), { ok: true, problems: [] });
     assert.deepStrictEqual(svc.state().pool.map((r) => r.state), ['cold', 'cold']);
-    assert.deepStrictEqual(Object.values(w.supervisors[0].members()).map((s) => s.proc), ['down', 'down']);
+    assert.deepStrictEqual(Object.entries(w.supervisors[0].members()).map(([n, s]) => [n, s.proc]).sort(), [['@clodex', 'down'], ['@loose', 'down'], ['router', 'down']]);
   } finally {
     svc.dispose();
   }
@@ -607,6 +607,36 @@ test('a valid high-confidence router id cannot produce a send to another team; t
     assert.ok(!svc.state().pool.some((r) => r.member === 'router'));
   } finally {
     svc.dispose();
+  }
+});
+
+test('the router process is started with the Assistant, before its first message, and is not started under --no-router', async () => {
+  for (const ask of [undefined, null]) {
+    const w = world({ acting: 'dry' });
+    const fakeFile = path.join(w.home, 'clodent-home', 'fake.json');
+    fs.writeFileSync(fakeFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(fakeFile, 'utf8')), router: ['{"member":"front","confidence":"high"}'] }));
+    let spawned;
+    const routerUp = new Promise((resolve) => { spawned = resolve; });
+    const said = [];
+    const svc = createService(w.deps({
+      routerOptions: ask === null ? { ask: null } : {},
+      createSupervisor: (o) => {
+        const s = createSupervisor({ ...o, log: (e) => { said.push([e.kind, e.proc]); if (e.kind === 'spawn' && e.proc === 'router') spawned(); if (o.log) o.log(e); } });
+        w.supervisors.push(s);
+        return s;
+      },
+    }));
+    try {
+      if (ask === undefined) {
+        await routerUp;
+        assert.deepStrictEqual(said.filter(([k]) => k === 'spawn'), [['spawn', 'router']]);
+        assert.deepStrictEqual(w.fakeLog().filter((l) => l.in), [], 'no message has been sent yet');
+      }
+      assert.strictEqual((await svc.send({ text: 'what can you do?' })).ok, true);
+      assert.deepStrictEqual(said.filter(([k, p]) => k === 'spawn' && p === 'router').length, ask === null ? 0 : 1);
+    } finally {
+      svc.dispose();
+    }
   }
 });
 

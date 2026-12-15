@@ -270,3 +270,29 @@ test('assistant-chat routes through the router process; --no-router forces the h
   assert.ok(!off.log.some((l) => l.router), 'no router process with --no-router');
   assert.deepStrictEqual(off.routes.map((r) => [r.member, r.how]), [['front', 'fallback']]);
 });
+
+test('assistant-route-check sends the fixture sentences to the router process and prints sentence, expected, got, confidence and ms', async () => {
+  const { main: check, checkedRows } = require('../scripts/assistant-route-check.js');
+  const rows = checkedRows(REPLAY);
+  assert.ok(rows.some((r) => r.label === 'one-project home: a decision question names no project'), 'ENTER: an unnamed work row is checked');
+  assert.ok(!rows.some((r) => r.label === 'pronoun continuation, router timeout'), 'a host-fault row is not sent');
+  const base = mkTmpRoot('assistant-route-check-');
+  const home = path.join(base, 'home');
+  const acct = path.join(base, 'acct');
+  fs.mkdirSync(path.join(home, 'clodent-home'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ router: rows.map((r) => r.router) }));
+  fs.mkdirSync(acct);
+  fs.writeFileSync(path.join(acct, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: KEY } }));
+  const output = sink();
+  const code = await check(['--home', home, '--account-dir', acct, '--clodent', FAKE], { output, errput: sink(), env: { PATH: process.env.PATH, HOME: '/home/op', TMPDIR: '/tmp', LANG: 'C' } });
+  const lines = output.text().trim().split('\n');
+  assert.strictEqual(code, 0, output.text());
+  assert.strictEqual(lines[1], 'sentence\texpected\tgot\tconfidence\tms');
+  assert.match(lines.find((l) => l.startsWith('what did we decide about wirescope')), /^what did we decide about wirescope and the assistant\?\tclodex\tclodex\thigh\t\d+$/);
+  assert.match(lines.find((l) => l.startsWith('what is open on avh?')), /^what is open on avh\?\tfront\tfront \(check\)\thigh\t\d+$/);
+  assert.strictEqual(lines.length, rows.length + 3);
+  assert.strictEqual(lines[lines.length - 1], `${rows.length}/${rows.length} as expected · ${(rows.length * 0.0004).toFixed(5)} USD`);
+  const log = fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepStrictEqual(log.filter((l) => l.spawn).map((l) => !!l.router), [true]);
+  assert.ok(!fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').includes(KEY));
+});

@@ -5,3 +5,6 @@ The 2500 ms limit runs from submission, not from when the router process takes t
 
 ## ROUTER_MODEL
 `claude-haiku-5-5` is the cheapest model in `wire/billing.js`; the router answers one short JSON object per message.
+
+## startRouter
+The router process is spawned at service start and has no idle stop, because the 2500 ms limit in `submit` would otherwise include a process start for the first message.

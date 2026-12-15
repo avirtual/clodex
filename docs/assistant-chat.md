@@ -90,3 +90,9 @@ clodent finds the tools through its environment: `CLODEX_INTENT_SOCK` is the soc
 - Without `--tools`, answers only: it proposes and sends nothing to a lead. With `--tools`, acts stay dry.
 - No pane in the app and no stop file; a question about two topics gets two answers, never a joined one.
 - The record store is read as it is; nothing here writes records.
+
+## Checking the router
+
+    node scripts/assistant-route-check.js --clodent <path> --home <scratch home> [--account-dir <dir>] [--model <id>] [--fixture <file>]
+
+Sends each sentence of the routing replay set (`test/fixtures/assistant-routing-replay.json`, the rows decided by the router or by the name check) to a real router process and prints one tab-separated line per sentence: the sentence, the expected member, the member chosen (with the rule when it was not the router's own choice), the router's confidence and its time in ms, then how many matched and the cost. It exits 2 when any sentence went elsewhere. It takes the home's lock, so pass a scratch `--home` while the Assistant runs. The suite does not run it against a real model.
