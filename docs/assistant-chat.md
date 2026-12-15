@@ -31,7 +31,7 @@ Just type. Every message except an empty one is answered: the router picks the p
 - A turn carries, in its dispatch context only, up to three recent exchanges from other topics (at most 30 minutes old, each answer cut to 600 bytes), so "which of those" can be resolved. They are not kept in the thread.
 - An optional `operator.md` under `--home`, at most 4 KB, rides at the top of every thread's seed as your standing preferences. It can shape tone and priorities; it never adds a tool or an act to any job.
 
-After each answer a dim line names who answered (`front`, the scope, or `front via <scope>`), the turn's cost, its seconds and the record tier: `all` (every record whole in the head), `partial` (some whole, the rest listed or left to the records tool), or `none` (no record whole). When the answer cites a record id that was not whole in the thread and was not read whole that turn, a second dim line says `cited without reading: <ids>`; the answer is shown as written.
+After each answer a dim line names who answered (`front`, the scope, or `front via <scope>`), the turn's cost, its seconds and the record tier: `all` (every record whole in the head), `partial` (some whole, the rest listed or left to the records tool), or `none` (no record whole). When the answer cites a record id that the host did not name to it anywhere in the thread or that turn (outside the text of a record), a second dim line says `cited without reading: <ids>`, or `cited from a mention, not read: <ids>` for an id named only inside a record it read; the answer is shown as written.
 
 ## What a thread holds
 

@@ -14,6 +14,9 @@ blocks a release.
 ## Unreleased
 
 - Added: on the phone page you can stop a reply you asked for. It stops that reply only; anything it already sent stays sent.
+- Fixed: a team assignment the Assistant proposed is still there after a restart.
+- Fixed: the phone page no longer misses messages after Clodex restarts.
+- Changed: the Assistant no longer marks a record it cites as "cited without reading" when the record was named in what it was given; a record named only inside another record it read shows "cited from a mention, not read".
 
 ## 5.247.0 — 2026-12-15
 
