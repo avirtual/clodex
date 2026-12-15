@@ -318,7 +318,7 @@ test('a pending proposal survives a rebuild of the service on the same home, and
   try {
     assert.deepStrictEqual(svc.members().proposals, [{ ...first, stale: true }]);
     assert.deepStrictEqual(await svc.membersApply({ rev: 0, change: first.change, proposal: 'p1' }), { ok: false, code: 'stale', detail: 'the table is at revision 1; refresh and try again' });
-    await svc.send({ text: '@clodex let loose handle other again' });
+    await svc.send({ text: '@loose take other as well' });
     assert.deepStrictEqual(svc.members().proposals.map((p) => [p.id, p.rev, p.stale]), [['p1', 0, true], ['p3', 1, false]]);
     assert.deepStrictEqual(svc.membersDismiss('p1'), { ok: true });
     assert.deepStrictEqual(svc.membersDismiss('p3'), { ok: true });

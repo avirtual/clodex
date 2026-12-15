@@ -159,6 +159,13 @@ function line(cls, text) {
   return { cls, text };
 }
 
+function citedText(e) {
+  const parts = [];
+  if (Array.isArray(e.unread) && e.unread.length) parts.push(`cited without reading: ${e.unread.join(', ')}`);
+  if (Array.isArray(e.mentioned) && e.mentioned.length) parts.push(`cited from a mention, not read: ${e.mentioned.join(', ')}`);
+  return parts.join('; ');
+}
+
 function base(e, ctx, extra) {
   return {
     id: e.id || null,
@@ -218,7 +225,7 @@ function rowOf(e, ctx = {}) {
     case 'operator':
       return base(e, ctx, { chip: (e.target || []).map((t) => `@${t}`).join(' ') || 'you', text: e.text || '' });
     case 'answer':
-      return base(e, ctx, { chip: whoOf(e), text: e.text || '', lines: [...(e.followUp ? [line('followup', 'answers your earlier question')] : []), ...(e.automation ? [line('automation', 'automation: written without a new message from you')] : []),line('evidence', evidenceLine(e)), ...(Array.isArray(e.unread) && e.unread.length ? [line('unread', `cited without reading: ${e.unread.join(', ')}`)] : [])] });
+      return base(e, ctx, { chip: whoOf(e), text: e.text || '', lines: [...(e.followUp ? [line('followup', 'answers your earlier question')] : []), ...(e.automation ? [line('automation', 'automation: written without a new message from you')] : []),line('evidence', evidenceLine(e)), ...(citedText(e) ? [line('unread', citedText(e))] : [])] });
     case 'handover':
       return base(e, ctx, { chip: e.thread || '', text: `handed over to @${e.handedTo || '?'}`, dim: true });
     case 'decline': {
