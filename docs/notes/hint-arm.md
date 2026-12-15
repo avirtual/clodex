@@ -12,6 +12,10 @@ Releases the hold only when `holdGen` matches the pass's generation: a stale pre
 
 Does not bump the generation: `_armSubmit` in session-manager.js calls the final `onDraft` and then `onSubmit` synchronously, so a bump here cancels the Enter pass it follows. That final `onDraft` has already bumped past any older rank.
 
+## lastIds
+
+Holds only a draft's own arm. On a `pop_at: "turn_end"` proxy the Enter pass leaves it null, because that pass settles after `onSubmit` and the next draft's `clearArmed`/`disarm` would DELETE a hint the proxy is still riding for the turn. On the first-pop shape the Enter pass still sets it: the hint has popped on request 1, so the next draft's DELETE finds nothing unless it beats that request.
+
 ## lapse
 
 The proxy latches a `turn_start_only` hint on the first request of whatever turn is next (with `pop_at: "turn_end"` it then rides that whole turn; on a proxy without `capabilities.hints.pop_at` it pops on that first 200), so a POST that lands after its Enter was released must be DELETEd, not left to its TTL: 4 of 9 measured late arms rode an unrelated later turn, two of them injected.

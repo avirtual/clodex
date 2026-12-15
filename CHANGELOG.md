@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Fixed: a memory attached to a message is no longer dropped part-way through the reply when you start typing your next message.
+
 ## 5.248.0 — 2026-12-16
 
 - Changed: a node's startup diagnostics are written to stderr, not stdout.
