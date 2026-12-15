@@ -208,8 +208,8 @@ function waitingOn(t, peer) {
   const hold = isObj(t.verifyHold) ? t.verifyHold : null;
   if (hold) {
     const at = hold.at != null ? hold.at : (lastEvent(t, 'verify-hold') || {}).at;
-    if (t.boxHoldReason || hold.recovery === 'box') lines.push(`  a box hold: waiting for a test run, not for a person (${t.boxHoldReason || 'reason not recorded'}), ${atText(at)}`);
-    else lines.push(`  a verify hold at step ${JSON.stringify(String(hold.step || '?'))}, fixed by ${typeof hold.recovery === 'string' && hold.recovery ? hold.recovery : 'not recorded'}, ${atText(at)}`);
+    if (t.boxHoldReason || hold.step === 'verify: box') lines.push(`  a box hold: waiting for a test run, not for a person (${t.boxHoldReason || 'reason not recorded'}), ${atText(at)}`);
+    else lines.push(`  a verify hold at step ${JSON.stringify(String(hold.step || '?'))}, ${atText(at)}`);
     const ev = String(hold.evidence == null ? '' : hold.evidence).slice(0, EVIDENCE_CHARS);
     if (ev) lines.push(`  ${EVIDENCE_RULE}`, '<<<', fence(ev), '>>>');
   } else if (t.boxHoldReason) lines.push(`  a box hold: waiting for a test run, not for a person (${t.boxHoldReason}), time not recorded`);
