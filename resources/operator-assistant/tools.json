@@ -14,7 +14,7 @@
   },
   {
     "name": "ticket",
-    "description": "One ticket whole: fields, events, spec and report (each cut at 6 KB). A merged local ticket carries releasedIn, read now from the project checkout: the first version tag containing its merge commit, 'not released', or 'unavailable' with releasedInWhy.",
+    "description": "One ticket whole: what it is waiting on, fields, events, spec and report (each cut at 6 KB). A merged local ticket carries releasedIn, read now from the project checkout: the first version tag containing its merge commit, 'not released', or 'unavailable' with releasedInWhy.",
     "inputSchema": {
       "type": "object",
       "properties": {
