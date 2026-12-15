@@ -458,7 +458,7 @@
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
-| `_escalateTicket` | the loop's one channel to the lead: deliver an ESCALATED body, then release, watch or keep the loopStep hold by delivery outcome | tickets.json loopStep or escalationUndelivered, lead `_parkedEscalations` | _gatedDeliver, _setLoopStep, _watchParkedEscalation, _stampEscalationUndelivered | ticket-loop-verify.test.js reviewer-round-end.test.js ticket-auto-merge.test.js |
+| `_escalateTicket` | the loop's one channel to the lead: record an `escalated` event, deliver an ESCALATED body, then release, watch or keep the loopStep hold by delivery outcome | tickets.json `escalated` event, loopStep or escalationUndelivered, lead `_parkedEscalations` | _recordTicketEvent, _gatedDeliver, _setLoopStep, _watchParkedEscalation, _stampEscalationUndelivered | ticket-loop-verify.test.js reviewer-round-end.test.js ticket-auto-merge.test.js |
 | `_watchParkedEscalation` | record a parked escalation's ticket and step on the live lead session, or under the lead's name while it is in a reload gap, so the hold can be released once the parked text drains | lead session `_parkedEscalations` Map, manager `_gapEscalations` | ticketsStore.read, _ctxGapHold | unpinned |
 | `_releaseDrainedEscalations` | for one session, clear loopStep on each watched escalation whose ESCALATED tag is no longer in its parked texts | session `_parkedEscalations`, tickets.json loopStep | parkedTexts, _setLoopStep | unpinned |
 | `_costSeatResolve` | decide which seat's ledger a closing ticket's cost belongs to, as seatName, entry and attribution, preferring a declared unknown to a guess | none (reads persistence records) | mintedForTicket, matchSeatRole, getPersistence | unpinned |

@@ -675,7 +675,8 @@ function escRig(h) {
     told: () => h.written.join('\n').split('[ticket t9 ESCALATED]').length - 1,
     state: (watches) => {
       const rec = tstore.load(team.root).find((t) => t.id === 't9');
-      return { ...rec, lastActivityAt: typeof rec.lastActivityAt, watched: [...(watches || new Map()).keys()] };
+      const events = rec.events && rec.events.map((ev) => ({ ...ev, at: typeof ev.at }));
+      return { ...rec, lastActivityAt: typeof rec.lastActivityAt, ...(events ? { events } : {}), watched: [...(watches || new Map()).keys()] };
     },
   };
 }

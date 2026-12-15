@@ -3685,6 +3685,7 @@ function createSessionManager(deps) {
       const had = !!(s.streamPermissions && s.streamPermissions.size);
       if (had) {
         s.streamPermissions.clear();
+        this._releasePermissionHold(s);
         s._streamPermRev = (s._streamPermRev || 0) + 1;
       }
       if (s.needsAttention && s.needsAttention.kind === 'permission') this._setAttention(s, null);
@@ -3693,6 +3694,7 @@ function createSessionManager(deps) {
 
     _cancelStreamPermission(s, id) {
       if (!s.streamPermissions || !s.streamPermissions.delete(id)) return;
+      this._releasePermissionHold(s);
       s._streamPermRev = (s._streamPermRev || 0) + 1;
       if (!s.streamPermissions.size && s.needsAttention && s.needsAttention.kind === 'permission') this._setAttention(s, null);
       this._sendToSession(s.name, 'transcript-changed', s.name);
@@ -3706,6 +3708,7 @@ function createSessionManager(deps) {
       if (!s.streamCodec || typeof s.streamCodec.encodePermission !== 'function') return { ok: false, error: 'codec cannot answer' };
       const wire = s.streamCodec.encodePermission(id, choiceId);
       s.streamPermissions.delete(id);
+      this._releasePermissionHold(s);
       s._streamPermRev = (s._streamPermRev || 0) + 1;
       if (wire == null) {
         if (!s.streamPermissions.size && s.needsAttention && s.needsAttention.kind === 'permission') this._setAttention(s, null);

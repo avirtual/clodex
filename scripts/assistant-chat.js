@@ -10,12 +10,20 @@ const { createSupervisor } = require('../operator-assistant-supervisor.js');
 const { parseArgs, readKey, childEnvFor, checkClodent } = require('../operator-assistant-launch.js');
 const headlessLock = require('../headless-lock.js');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('../operator-assistant-routing.js');
+const { BOX_HOLD_STEP } = require('../operator-assistant-events.js');
 
 const EXIT_WAIT_MS = 10000;
 const TICKET_POLL_MS = 30 * 1000;
 const NO_ROUTER = '--no-router';
 const SUBMIT_RE = /^\/submit\s+(\S+)\s+([\s\S]+)$/;
 const STOP_RE = /^\/stop\s+(\S+)$/;
+const EVENT_RE = /^\/event\s+(\S+)\s+(t\d+)$/;
+const BENCH_EVENTS = Object.freeze({
+  escalated: { step: 'review: spawn' },
+  'permission-hold': { seat: 'bench' },
+  'permission-released': { seat: 'bench' },
+  'box-hold': { kind: 'verify-hold', step: BOX_HOLD_STEP },
+});
 const SUBMIT_POLL_MS = 500;
 
 function splitTools(argv) {
@@ -66,6 +74,13 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
   if (poller && typeof poller.unref === 'function') poller.unref();
   const live = new Set();
   const exited = [];
+  const bench = new Set();
+  const benchEvent = (name, ticket) => {
+    if (!Object.prototype.hasOwnProperty.call(BENCH_EVENTS, name)) return `event: one of ${Object.keys(BENCH_EVENTS).join(', ')}`;
+    const ev = { root: manifest.root, team, ticket, kind: name, by: 'bench', at: Date.now(), ...BENCH_EVENTS[name] };
+    for (const fn of [...bench]) fn(ev);
+    return `event: ${ev.kind} queued for ${team} ${ticket}`;
+  };
   const service = createService({
     home: o.home, accountDir: o.accountDir, bin: o.clodent, recordsRoot: o.records, records,
     ports: { local },
@@ -74,7 +89,7 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
     ticketOf: (q) => local.ticket(q),
     hasTeam: (t) => t === team,
     listTeams: () => [team],
-    onTicketEvent: (fn) => ticketEvents.on(fn),
+    onTicketEvent: (fn) => { bench.add(fn); const off = ticketEvents.on(fn); return () => { bench.delete(fn); off(); }; },
     broadcast: (e) => { for (const l of [...renderEntry(e), ...toolLines(e)]) print(l.text, l); },
     force: { enabled: true, acting: 'dry', phone: true },
     routerOptions: noRouter ? { ask: null } : {},
@@ -103,7 +118,10 @@ async function runTools({ team, o, env, input, output, print, fail, tty, version
       if (line.trim() === '/quit') break;
       const submitted = SUBMIT_RE.exec(line.trim());
       const stopping = STOP_RE.exec(line.trim());
-      if (stopping) {
+      const benched = EVENT_RE.exec(line.trim());
+      if (benched) {
+        print(benchEvent(benched[1], benched[2]), { dim: true });
+      } else if (stopping) {
         sent.push(service.stopRequest({ requestId: stopping[1], surface: 'terminal' }).then((r) => {
           print(r.ok ? `stop ${r.requestId}: ${r.status}` : `refused: ${r.code}${r.detail ? ` (${r.detail})` : ''}`, { dim: true });
         }));

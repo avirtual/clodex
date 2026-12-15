@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Changed: a node's startup diagnostics are written to stderr, not stdout.
+- Added: the Assistant now hears when the ticket loop gives up on a ticket for any reason, and when a seat is waiting on a permission answer, and tells you in its scheduled check.
 
 ## 5.247.1 — 2026-12-15
 

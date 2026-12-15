@@ -5949,3 +5949,20 @@ test('t2633: a second promotion after a green one ranges from the previous tip',
   assert.strictEqual(f.one('t5').title, 'Promote stage-1 into master: 2 commits, 1 unreviewed merge (t4)');
   await p.settle();
 });
+
+test('t2750: a merge failure writes merge-failed and escalated, and the Assistant queues exactly one ticket-escalated', async () => {
+  const { tapAssistant } = require('./lib/assistant-tap');
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'base.txt', 'the branch version\n');
+  fsReal.writeFileSync(pathReal.join(repo.dir, 'base.txt'), 'the master version\n');
+  git(repo.dir, ['add', 'base.txt']);
+  git(repo.dir, ['commit', '-q', '-m', 'master moved']);
+  const f = mkMerge({ repo });
+  const tap = tapAssistant(f.tstore, f.team.root, f.team.name);
+  await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
+  assert.strictEqual(f.esc().length, 1, 'ENTER: the merge failure escalated');
+  const evs = f.one().events.filter((e) => e.kind === 'merge-failed' || e.kind === 'escalated').map((e) => [e.kind, e.step]);
+  assert.deepStrictEqual(evs, [['merge-failed', 'merge'], ['escalated', 'merge: merge']]);
+  assert.deepStrictEqual(tap.kinds('t1'), ['ticket-escalated']);
+  tap.dispose();
+});
