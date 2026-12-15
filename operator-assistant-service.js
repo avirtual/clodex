@@ -323,7 +323,8 @@ function createService({
         break;
       }
       if (b.conv.busy(member)) continue;
-      out.push({ member, outcome: await reviewOne(b, member) });
+      const outcome = await reviewOne(b, member);
+      if (outcome) out.push({ member, outcome });
     }
     return out;
   }
@@ -331,17 +332,20 @@ function createService({
   async function reviewOne(b, member) {
     turns += 1;
     let r = null;
+    let why = '';
     try {
       r = await b.conv.review({ thread: member });
     } catch (e) {
-      if (log) log.warn('assistant-service', `review of ${member} failed: ${(e && e.message) || e}`);
+      why = String((e && e.message) || e);
+      if (log) log.warn('assistant-service', `review of ${member} failed: ${why}`);
     } finally {
       turns -= 1;
     }
+    if (r && r.outcome === 'idle') return null;
     const outcome = r && (r.outcome === 'nothing' || r.outcome === 'posted') ? r.outcome : 'failed';
     if (!r || !r.id) {
       noteReview(member, 'failed');
-      push({ kind: 'review', thread: member, job: 'review', outcome: 'failed' });
+      noted({ kind: 'review', thread: member, job: 'review', outcome: 'failed', text: why }, now());
     }
     if (outcome === 'posted') raiseInbox(member, r.text);
     return outcome;

@@ -263,8 +263,8 @@ test('createOpAssistant binds the review note to the operator inbox store', () =
   let got = null;
   const w = world();
   createOpAssistant(w.deps({ notifications: { list: () => [], add: (n) => { added.push(n); return { id: 'n1' }; } }, createService: (o) => { got = o; return { dispose() {} }; } }));
-  got.notify({ from: 'Assistant · clodex', body: 'clodex: t1 needs you' });
-  assert.deepStrictEqual(added, [{ from: 'Assistant · clodex', workspaceId: null, body: 'clodex: t1 needs you' }]);
+  got.notify({ from: 'Assistant · clodex', body: 't1 needs you' });
+  assert.deepStrictEqual(added, [{ from: 'Assistant · clodex', workspaceId: null, body: 't1 needs you' }]);
   assert.strictEqual(require('../open-requests.js').annotate(added[0]).replyable, false);
 });
 

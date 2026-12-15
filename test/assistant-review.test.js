@@ -205,6 +205,21 @@ test('the inbox entry is the label and the first 200 characters, redacted, and t
   }
 });
 
+test('a review the member declines counts as nothing: inspected advances, nothing is posted or raised', async () => {
+  const w = world({ replies: [`${NOTE}\n\nclaims: 1 not mine; needs front`] });
+  const svc = createService(w.deps());
+  try {
+    w.fire('clodex', 't1', 0);
+    assert.deepStrictEqual((await svc.review()).reviewed, [{ member: 'clodex', outcome: 'nothing' }]);
+    assert.deepStrictEqual(marks(w), [{ t: 'inspected', member: 'clodex', upTo: 1 }]);
+    assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'answer'), []);
+    assert.deepStrictEqual(w.notes, []);
+    assert.strictEqual(svc.state().reviews.clodex.outcome, 'nothing');
+  } finally {
+    svc.dispose();
+  }
+});
+
 test('a failed review turn advances no cursor and records failed', async () => {
   const w = world({ crashOnTurn: 1 });
   const svc = createService(w.deps());
@@ -240,6 +255,7 @@ test('a review that throws advances no cursor, posts nothing and records failed 
     assert.deepStrictEqual(w.turns, []);
     assert.deepStrictEqual(w.notes, []);
     assert.deepStrictEqual(seen, [['review', 'failed', { at: new Date(NOON).toISOString(), outcome: 'failed' }]]);
+    assert.deepStrictEqual(w.logLines().filter((e) => e.kind === 'review').map((e) => [e.thread, e.outcome, e.text]), [['clodex', 'failed', 'review instruction unreadable']]);
   } finally {
     fault.mock.restore();
     svc.dispose();

@@ -588,12 +588,12 @@ function createConversation({
     const r = await runJob(job, fs.readFileSync(REVIEW_FILE, 'utf8').trim(), [batch.text]);
     const common = { thread, job: 'review', role: job.role };
     const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
-    if (r.outcome !== 'answer') {
+    if (r.outcome !== 'answer' && r.outcome !== 'decline') {
       const line = emit({ kind: 'review', ...common, outcome: 'failed', text: r.text, ...(r.usd === null ? {} : spend), tools: r.tools });
       return { outcome: 'failed', id: line.id };
     }
     const said = String(r.text || '').trim();
-    if (NOTHING_RE.test(said)) {
+    if (r.outcome === 'decline' || NOTHING_RE.test(said)) {
       events.commit(batch, { operator: false });
       const line = emit({ kind: 'review', ...common, outcome: 'nothing', ...spend, delivered: r.delivered, tools: r.tools });
       return { outcome: 'nothing', id: line.id };
