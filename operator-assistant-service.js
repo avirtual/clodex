@@ -119,7 +119,10 @@ function createService({
     supervisor = makeSupervisor();
     pool = createPool({ supervisor, home, fs, path, crypto, now });
     try { supervisor.reapOrphan(); } catch (e) { if (log) log.warn('assistant-service', `reap failed: ${(e && e.message) || e}`); }
-    if (routerOptions.ask !== null) startRouter(supervisor, { home, model: config.routerModel || ROUTER_MODEL, path }, log);
+    if (routerOptions.ask !== null) {
+      const sup = supervisor;
+      setImmediate(() => { if (supervisor === sup) startRouter(sup, { home, model: config.routerModel || ROUTER_MODEL, path }, log); });
+    }
     if (watching) { replies = makeReplies(); replies.resume(); }
     eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact: (s) => { loadSecret(); return redact(s); }, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log });
   }

@@ -640,6 +640,30 @@ test('the router process is started with the Assistant, before its first message
   }
 });
 
+test('Stop pressed while the router is deciding ends the message: no member turn runs and nothing is sent to a lead', async () => {
+  const send = { tool: 'message_lead', args: { team: 'clodex', text: 'stop' } };
+  const w = world({ acting: 'on', memberCalls: [[send]] });
+  let asked;
+  const routerAsked = new Promise((resolve) => { asked = resolve; });
+  let release;
+  const ask = () => { asked(); return new Promise((resolve) => { release = resolve; }); };
+  const svc = createService(w.deps({ routerOptions: { ask, timeoutMs: 60000 } }));
+  try {
+    const sent = svc.send({ text: 'tell the lead to stop' });
+    await routerAsked;
+    assert.deepStrictEqual(await svc.abort(), { ok: true });
+    release({ text: '{"member":"clodex","confidence":"high"}', isError: false, costUsd: 0.0004 });
+    assert.strictEqual((await sent).ok, true);
+    assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'operator' || e.kind === 'aborted' || e.kind === 'answer').map((e) => [e.kind, e.thread || null]), [['operator', null], ['aborted', 'clodex']]);
+    assert.deepStrictEqual(w.fakeLog().filter((l) => l.in || l.call), []);
+    assert.deepStrictEqual(w.delivered, []);
+    const routes = fs.readFileSync(path.join(w.home, 'log', 'routes.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepStrictEqual(routes.map((r) => [r.member, r.how]), [['clodex', 'router']]);
+  } finally {
+    svc.dispose();
+  }
+});
+
 test('with the router process failing to start, the Assistant still answers, routed by the host rule', async () => {
   const w = world({ acting: 'dry' });
   const svc = createService(w.deps());

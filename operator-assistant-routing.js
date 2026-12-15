@@ -12,6 +12,8 @@ const ROUTER_FILE = nodePath.join(__dirname, 'resources', 'operator-assistant', 
 const ROUTER_ROUTE = 'assistant-router';
 const ROUTER_CONTEXT = 'Pick the member for the message in this turn. Reply with the JSON object only.';
 const ROUTER_TIMEOUT_MS = 2500;
+const ROUTER_TURN_TIMEOUT_MS = 30000;
+const SENTENCE_MAX = 300;
 const RECENCY_MS = 10 * 60 * 1000;
 const READDRESS_MS = 2 * 60 * 1000;
 const RECENT_MAX = 3;
@@ -74,7 +76,7 @@ function routerInput({ members, recent = [], pending = [], message, now }) {
   return JSON.stringify({
     members,
     recent: recent.filter((x) => x && typeof x.sentence === 'string' && safe(MEMBER_RE, x.member) && Number.isFinite(x.at)).slice(-RECENT_MAX)
-      .map((x) => ({ sentence: x.sentence, member: x.member, ageMinutes: Math.max(0, Math.floor((now - x.at) / 60000)) })),
+      .map((x) => ({ sentence: x.sentence.slice(0, SENTENCE_MAX), member: x.member, ageMinutes: Math.max(0, Math.floor((now - x.at) / 60000)) })),
     pending: pending.filter((x) => x && known(x.member) && safe(LABEL_RE, x.id)).map((x) => ({ member: x.member, id: x.id })),
     message: String(message),
   });
@@ -119,7 +121,7 @@ function processAsk(getHandle) {
     const h = getHandle();
     if (!h) throw new Error('no router process');
     await h.setMessages([]);
-    return h.turn(input, ROUTER_CONTEXT);
+    return h.turn(input, ROUTER_CONTEXT, { timeoutMs: ROUTER_TURN_TIMEOUT_MS });
   };
 }
 
@@ -259,5 +261,5 @@ function createRouting({
 
 module.exports = {
   createRouting, routerHandle, startRouter, processAsk, directory, routerInput, parseVerdict, namedProjects, decide,
-  ROUTER_NAME, ROUTER_MODEL, ROUTER_FILE, ROUTER_ROUTE, ROUTER_CONTEXT, ROUTER_TIMEOUT_MS, RECENCY_MS, READDRESS_MS, ROUTES_FILE, HOW, GENERALIST,
+  ROUTER_NAME, ROUTER_MODEL, ROUTER_FILE, ROUTER_ROUTE, ROUTER_CONTEXT, ROUTER_TIMEOUT_MS, ROUTER_TURN_TIMEOUT_MS, SENTENCE_MAX, RECENCY_MS, READDRESS_MS, ROUTES_FILE, HOW, GENERALIST,
 };

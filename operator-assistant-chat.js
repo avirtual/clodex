@@ -166,6 +166,7 @@ function createConversation({
   let seq = 0;
   let generation = 0;
   const jobs = new Map();
+  let aborts = 0;
   const tokens = new Map();
 
   function saveState() {
@@ -580,12 +581,17 @@ function createConversation({
     let r = router.route(words, { current: challenge ? current : null, resolve });
     if (r.refuse) return {};
     let decision = null;
+    const abortsBefore = aborts;
     if (!challenge && !router.addresses(words.trim()).tokens.length) {
       decision = await picker.submit(routingSnapshot(text));
       r = { targets: [decision.member], signal: decision.how, candidate: decision.member === FRONT ? null : decision.member };
     }
     const op = emit({ kind: 'operator', surface, text, target: r.targets, signal: r.signal });
     if (!challenge) picker.record(op.id, decision || { how: 'address', member: r.candidate, members: r.targets.length ? r.targets : [r.candidate] });
+    if (aborts !== abortsBefore) {
+      emit({ kind: 'aborted', thread: r.targets[0] || FRONT, replyTo: op.id, job: 'operator', text: 'aborted before the turn was sent' });
+      return {};
+    }
     const refuse = (code, said) => { emit({ kind: 'refused', replyTo: op.id, code, text: said }); return {}; };
     if (!r.targets.length) {
       if (challenge) return refuse('no-thread', needsWords);
@@ -626,6 +632,7 @@ function createConversation({
   }
 
   async function abort() {
+    aborts += 1;
     for (const [name, job] of jobs) {
       if (job.state !== 'running') continue;
       job.state = 'aborted';

@@ -8,7 +8,7 @@ const { Readable, Writable } = require('node:stream');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
 const { createConversation } = require('../operator-assistant-chat.js');
-const { createRouting, directory } = require('../operator-assistant-routing.js');
+const { createRouting, directory, routerInput } = require('../operator-assistant-routing.js');
 const { main } = require('../scripts/assistant-chat.js');
 const REPLAY = require('./fixtures/assistant-routing-replay.json');
 
@@ -295,4 +295,9 @@ test('assistant-route-check sends the fixture sentences to the router process an
   const log = fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepStrictEqual(log.filter((l) => l.spawn).map((l) => !!l.router), [true]);
   assert.ok(!fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').includes(KEY));
+});
+
+test('a long earlier sentence rides in the router input cut to 300 characters', () => {
+  const input = JSON.parse(routerInput({ members: directory([]), recent: [{ sentence: 'x'.repeat(5000), member: 'front', at: NOON }], message: 'go on', now: NOON }));
+  assert.deepStrictEqual(input.recent, [{ sentence: 'x'.repeat(300), member: 'front', ageMinutes: 0 }]);
 });
