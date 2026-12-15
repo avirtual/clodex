@@ -124,9 +124,40 @@ function readIds(calls) {
   return calls.filter((c) => c.tool === 'records' && c.ok).flatMap((c) => [c.args.id, ...(Array.isArray(c.args.ids) ? c.args.ids : [])]).filter((x) => typeof x === 'string');
 }
 
-function unreadCitations(text, read) {
+const BODY_START_RE = /^(=== records\/\S+\.md(, dated .*)?|record \S+ \(\S+\.md\), dated .*)$/;
+const HOST_LINE_RE = /^(=== |\S+ is superseded by .+; read .+\.$|\[\d+ records? not shown)/;
+const NOT_FOUND_RE = /^not found in \S+: /;
+
+function namedIn(texts) {
+  const host = new Set();
+  const mentioned = new Set();
+  for (const text of texts) {
+    let body = false;
+    for (const line of String(text || '').split('\n')) {
+      if (NOT_FOUND_RE.test(line)) {
+        body = false;
+        continue;
+      }
+      if (BODY_START_RE.test(line)) body = true;
+      else if (HOST_LINE_RE.test(line)) body = false;
+      for (const id of retrieve.namedIds(line)) (body ? mentioned : host).add(id);
+    }
+  }
+  return { host, mentioned };
+}
+
+function citationsOf(text, read, given) {
   const have = new Set(read);
-  return retrieve.citedIds(text).filter((id) => !have.has(id));
+  const { host, mentioned } = namedIn(given);
+  const open = retrieve.citedIds(text).filter((id) => !have.has(id) && !host.has(id));
+  return { unread: open.filter((id) => !mentioned.has(id)), mentioned: open.filter((id) => mentioned.has(id)) };
+}
+
+function citationLine(e) {
+  const parts = [];
+  if (Array.isArray(e.unread) && e.unread.length) parts.push(`cited without reading: ${e.unread.join(', ')}`);
+  if (Array.isArray(e.mentioned) && e.mentioned.length) parts.push(`cited from a mention, not read: ${e.mentioned.join(', ')}`);
+  return parts.join('; ');
 }
 
 function renderEntry(e) {
@@ -137,7 +168,8 @@ function renderEntry(e) {
   if (e.kind === 'answer' || e.kind === 'decline') {
     const head = e.fanned ? [{ text: `── ${e.thread} ──` }] : [];
     const text = e.kind === 'decline' ? `${e.text}\n(${e.thread} says this is not its topic${e.needs ? `; it may be one for ${e.needs}` : ''})` : e.text;
-    const unread = Array.isArray(e.unread) && e.unread.length ? [{ text: `cited without reading: ${e.unread.join(', ')}`, dim: true }] : [];
+    const cited = citationLine(e);
+    const unread = cited ? [{ text: cited, dim: true }] : [];
     return [...head, { text }, meta(), ...unread];
   }
   if (e.kind === 'error') {
@@ -456,8 +488,9 @@ function createConversation({
     };
     if (job.kind === 'review') job.keep = (said) => save(st, CHECK_NOTE, said);
     else if (parsed.claim !== 'not-mine' && (threaded || job.kind === 'challenge')) save(threaded ? st : threadState(job.thread, now()), kept, reply);
-    const unread = sel ? unreadCitations(parsed.shown, [...context.wholeIn(messages), ...sel.ids, ...readIds(tools)]) : [];
-    return { ...done, outcome: parsed.claim === 'not-mine' ? 'decline' : 'answer', text: parsed.shown, raw: reply, claim: parsed.claim, needs: parsed.needs, unread };
+    const given = [...messages.filter((m) => m.role !== 'assistant').map((m) => m.content), kept, ctx, ...(Array.isArray(job.given) ? job.given : [])];
+    const { unread, mentioned } = sel ? citationsOf(parsed.shown, [...context.wholeIn(messages), ...sel.ids, ...readIds(tools)], given) : { unread: [], mentioned: [] };
+    return { ...done, outcome: parsed.claim === 'not-mine' ? 'decline' : 'answer', text: parsed.shown, raw: reply, claim: parsed.claim, needs: parsed.needs, unread, mentioned };
   }
 
   function cardLines(scope, at) {
@@ -608,7 +641,7 @@ function createConversation({
       line = emit({
         kind: r.outcome, ...common, text: r.text, claim: r.claim, ...(r.outcome === 'decline' ? { needs: r.needs, ...(handover ? { handedTo: FRONT } : {}) } : {}),
         ...(via.length ? { via } : {}),
-        ...spend, rebuilt: r.rebuilt, delivered: r.delivered, ...(r.unread && r.unread.length ? { unread: r.unread } : {}), tail: tail.ids, tools: r.tools, ...(est ? { estimate: est } : {}),
+        ...spend, rebuilt: r.rebuilt, delivered: r.delivered, ...(r.unread && r.unread.length ? { unread: r.unread } : {}), ...(r.mentioned && r.mentioned.length ? { mentioned: r.mentioned } : {}), tail: tail.ids, tools: r.tools, ...(est ? { estimate: est } : {}),
       });
     }
     return { outcome: r.outcome, id: line.id, via };
@@ -821,4 +854,4 @@ function createConversation({
   };
 }
 
-module.exports = { createConversation, renderEntry, claimOf, paths, HELP, MODEL, EFFORT, CORE_FILE, CHALLENGE, TAIL_HEAD, READ_VERBS, FRONT, FRONT_HEAD, MAX_CONSULTS };
+module.exports = { createConversation, renderEntry, citationsOf, claimOf, paths, HELP, MODEL, EFFORT, CORE_FILE, CHALLENGE, TAIL_HEAD, READ_VERBS, FRONT, FRONT_HEAD, MAX_CONSULTS };

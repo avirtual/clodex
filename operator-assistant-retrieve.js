@@ -10,6 +10,7 @@ const SUPERSEDED_PENALTY = 1;
 const SEARCH_LINES = 20;
 const RECORDS_MAX_BYTES = 24000;
 const ID_TOKEN_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*-\d{8}-[a-z0-9]{4}$/;
+const ID_NAMED_RE = /(?<![A-Za-z0-9._-])[A-Za-z0-9][A-Za-z0-9._-]*-\d{8}-[a-z0-9]{4}(?![A-Za-z0-9_-])/g;
 
 function newestFirst(a, b) {
   if (a.date !== b.date) return a.date < b.date ? 1 : -1;
@@ -124,4 +125,8 @@ function citedIds(text) {
   return [...out];
 }
 
-module.exports = { catalog, rank, search, status, metaLine, minuteText, recordDate, newestRecorded, newestFirst, citedIds, SEARCH_LINES, RECORDS_MAX_BYTES };
+function namedIds(text) {
+  return [...new Set(String(text || '').match(ID_NAMED_RE) || [])];
+}
+
+module.exports = { catalog, rank, search, status, metaLine, minuteText, recordDate, newestRecorded, newestFirst, citedIds, namedIds, SEARCH_LINES, RECORDS_MAX_BYTES };

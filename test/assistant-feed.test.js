@@ -8,7 +8,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
 const context = require('../operator-assistant-context.js');
 const topics = require('../operator-assistant-topics.js');
-const { createConversation, renderEntry } = require('../operator-assistant-chat.js');
+const { createConversation, renderEntry, citationsOf } = require('../operator-assistant-chat.js');
 const { createLocalPorts } = require('../operator-assistant-ports.js');
 const { createTools } = require('../operator-assistant-tools.js');
 
@@ -203,6 +203,38 @@ test('a record read whole with ids this turn is not marked; one only listed is',
   });
   await conv.handle('@big hello there');
   assert.deepStrictEqual(entries.find((e) => e.kind === 'answer').unread, [bigId(6)]);
+});
+
+test('a citation of an id the host named outside a record is not marked, one named only inside a record it read is a mention, one named nowhere is unread', () => {
+  const given = [
+    '[host] Start of thread `big`.\n## Owed\n- question big-20261213-own1: debian waits for the operator.\n=== records/big-20261201-read.md, dated 2026-12-01 10:00Z\nid: big-20261201-read\nc1 statement: As big-20261130-ment said.\n=== Index of the records not loaded whole above, newest first\nbig-20261101-list 2026-11-01 decision [x] open\n',
+    'big-20261202-tool is superseded by big-20261203-next; read big-20261203-next for the current position.\nrecord big-20261202-tool (big/records/big-20261202-tool.md), dated 2026-12-02 10:00Z\nc1 statement: As big-20261129-tmen said.\nnot found in big: big-20261127-gone',
+    'records big: 1 match, best first; metadata only, read one whole with ids\nbig-20261128-srch 2026-11-28 decision [x] open',
+  ];
+  const text = 'Per [big-20261213-own1 c1], [big-20261201-read c1], [big-20261130-ment c1], [big-20261101-list], [big-20261129-tmen], [big-20261203-next], [big-20261128-srch], [big-20261127-gone] and [big-20990101-none].';
+  assert.deepStrictEqual(citationsOf(text, ['big-20261201-read', 'big-20261202-tool'], given), { unread: ['big-20261127-gone', 'big-20990101-none'], mentioned: ['big-20261130-ment', 'big-20261129-tmen'] });
+  assert.deepStrictEqual(renderEntry({ kind: 'answer', thread: 'big', text: 'x', usd: 0, ms: 0, tier: 'all', unread: ['big-20990101-none'], mentioned: ['big-20261130-ment'] }).slice(-1), [{ text: 'cited without reading: big-20990101-none; cited from a mention, not read: big-20261130-ment', dim: true }]);
+});
+
+test('an id the thread head names on its card or index is not marked when cited, and one named only inside a record read this turn is marked as a mention', async () => {
+  const root = bigScope();
+  const { conv, tools, plan, entries, sets } = setup(root);
+  const step = { text: ANSWER };
+  let listed = null;
+  step.during = async () => {
+    const head = sets()[0][0].content;
+    const whole = context.wholeIn([{ content: head }]);
+    const index = head.slice(head.indexOf('=== Index'));
+    listed = (/^(big-\d{8}-n\d{3}) /m.exec(index) || [])[1] || null;
+    assert.ok(listed && !whole.has(listed), `ENTER: the head lists ${listed} by metadata only`);
+    assert.ok(!head.includes(bigId(5)), 'ENTER: the head never names the record only mentioned');
+    await tools.handle(conv.proc('desk'), { tool: 'records', args: { scope: 'big', ids: [bigId(105)] } });
+    step.text = `Per [${listed} c1], [${bigId(105)} c1] and [${bigId(5)} c1].\n\nclaims: 1 answered`;
+  };
+  plan.push(step);
+  await conv.handle('@big hello there');
+  const answer = entries.find((e) => e.kind === 'answer');
+  assert.deepStrictEqual([answer.unread, answer.mentioned], [undefined, [bigId(5)]]);
 });
 
 test('ids takes at most 8 and since takes a date only', async () => {

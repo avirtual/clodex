@@ -17,7 +17,7 @@ A missing or older clodent, or a missing account or key, does not stop the app. 
 
 Just type: any sentence is answered, and the Assistant works out which project it is about. `@project` is an optional shortcut, read the way the [terminal assistant](assistant-chat.md) reads it: `@clodex what is open?` asks scope `clodex` and makes it the current topic; `@front` asks about no one project. A scope gets tools for a team when a local team of the same name exists; a scope with no team gets the records only.
 
-A project's conversation does not hold every record. It starts from the scope's card, the open and most recent records whole and a metadata index of the rest, at most 48000 bytes; each message adds up to 8 records ranked against its words, and the Assistant looks up the rest with its `records` tool (see [What a thread holds](assistant-chat.md#what-a-thread-holds)). An answer that cites a record it never read whole shows a dim line `cited without reading: <ids>`.
+A project's conversation does not hold every record. It starts from the scope's card, the open and most recent records whole and a metadata index of the rest, at most 48000 bytes; each message adds up to 8 records ranked against its words, and the Assistant looks up the rest with its `records` tool (see [What a thread holds](assistant-chat.md#what-a-thread-holds)). An answer that cites a record the host never named to it in this conversation (its prompt, its messages, the results of its tools) shows a dim line `cited without reading: <ids>`; one named only inside the text of another record it read shows `cited from a mention, not read: <ids>`, on the same line.
 
 Each member answers one message at a time, but different members answer at the same time: a second question about another project does not wait behind a long answer. A second message to a member that is still answering waits for it and is answered in the order you sent them. **Stop** ends the answer of the conversation selected in the console, or of the member named, and leaves the others running; when the selected conversation is not answering, it stops every answer that is running. Each working mark has its own **Stop** for that member. A `/challenge` about a project waits for that project's answer in progress, like a second message. Switching acting to **Off** stops every answer and every member.
 
@@ -45,7 +45,7 @@ With no setup, each project with records covers the team of the same name, as be
 
 The **Members** tab of the console lists each member with its label, whether it is cold, warm or working, and its teams; the teams no member covers; and any proposals. There you can add a member, rename its label, remove it, add a team to it, remove a team from it, or move a team to another member. One change at a time; if the table changed since you opened the tab, the change is refused and you refresh. A team belongs to at most one member. A member without a team still answers from its records.
 
-You can also ask the Assistant ("let rides handle avh"). It does not change anything: it stores a proposal naming the member and the team, which the Members tab shows with the member that covers the team now and the one that would. **Confirm** applies exactly that change; if the table changed meanwhile, the proposal says to refresh. **Dismiss** drops it. Proposals are kept until the app quits.
+You can also ask the Assistant ("let rides handle avh"). It does not change anything: it stores a proposal naming the member and the team, which the Members tab shows with the member that covers the team now and the one that would. **Confirm** applies exactly that change; if the table changed meanwhile, the proposal says to refresh. **Dismiss** drops it. Open proposals, the newest 50, are kept in `proposals.json` and survive a restart; one made against an older table is still shown and checked against the current table when confirmed.
 
 Coverage is checked on what is actually read: a ticket assigned to a seat of another team, or a seat of another team, is refused even when the request names a covered team. A member that covers several teams sends to a lead only when your message names that team or its lead, or when it already sent to that lead in this conversation; otherwise it asks you which team.
 
@@ -161,5 +161,7 @@ Under `~/.clodex/assistant/`:
 | `members.json` | which teams each member covers, with its revision; written by the first change in the Members tab |
 | `node.json` | this app's node id and generation, which name its teams |
 | `phone-requests.jsonl` | the request ids of messages sent from the phone, newest 500, with no text |
+| `phone-rev.json` | the last revision the phone page was given, so it never goes backwards after a restart |
+| `proposals.json` | open team assignment proposals, the newest 50: member, team, the change and the table revision it was made against |
 
 The API key is never shown in the console, returned over IPC, or written to these files: it reads as `[key]`.

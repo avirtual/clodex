@@ -39,7 +39,9 @@ const SUBMIT_MAX = 64 * 1024;
 const REV_STEP = 1000;
 const NOT_BUILT = Object.freeze({ ok: false, code: 'not-built' });
 const REPLY_ROWS = 100;
-const PROPOSALS_MAX = 20;
+const PROPOSALS_MAX = 50;
+const PROPOSALS_FILE = 'proposals.json';
+const PHONE_REV_FILE = 'phone-rev.json';
 const REVIEW_EVERY_MIN = 30;
 const REVIEW_EVERY_MAX = 24 * 60;
 const REBUILD_AT_HOUR = 4;
@@ -89,8 +91,10 @@ function createService({
   let replies = null;
   let eventsQueue = null;
   const anchors = new Map();
-  const proposals = [];
-  let proposalSeq = 0;
+  const proposalsFile = path.join(home, PROPOSALS_FILE);
+  const loadedProposals = readProposals();
+  const proposals = loadedProposals.list;
+  let proposalSeq = loadedProposals.seq;
   const reviews = new Map();
   const inboxAt = new Map();
   let reviewing = null;
@@ -216,7 +220,8 @@ function createService({
   const liveRequests = new Map();
   const endedRequests = new Map();
   const stoppedRequests = new Map();
-  const phoneTicks = { rows: -1, n: 0, sig: '' };
+  const phoneRevFile = path.join(home, PHONE_REV_FILE);
+  const phoneTicks = { ...readPhoneTicks(), sig: '' };
   let phoneRows = null;
   let seenRequests = null;
 
@@ -934,6 +939,44 @@ function createService({
     }
   }
 
+  function proposalOf(x) {
+    if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !/^p\d{1,9}$/.test(x.id) || !Number.isSafeInteger(x.rev) || x.rev < 0) return null;
+    if (typeof x.member !== 'string' || typeof x.team !== 'string' || typeof x.to !== 'string' || (x.from !== null && typeof x.from !== 'string')) return null;
+    if ((x.state !== 'pending' && x.state !== 'stale') || typeof x.by !== 'string' || typeof x.at !== 'string') return null;
+    const c = x.change;
+    if (!c || typeof c !== 'object' || typeof c.key !== 'string') return null;
+    let change = null;
+    if (c.kind === 'add-source' && typeof c.id === 'string' && typeof c.team === 'string') change = { kind: c.kind, id: c.id, team: c.team, key: c.key };
+    if (c.kind === 'move-source' && typeof c.from === 'string' && typeof c.to === 'string') change = { kind: c.kind, key: c.key, from: c.from, to: c.to };
+    if (!change) return null;
+    return { id: x.id, rev: x.rev, member: x.member, team: x.team, from: x.from, to: x.to, change, by: x.by, at: x.at, state: x.state };
+  }
+
+  function readProposals() {
+    let raw;
+    try { raw = fs.readFileSync(proposalsFile, 'utf8'); } catch { return { list: [], seq: 0 }; }
+    let o = null;
+    try { o = JSON.parse(raw); } catch { o = null; }
+    const list = o && typeof o === 'object' && Array.isArray(o.proposals) ? o.proposals.map(proposalOf) : null;
+    if (!list || list.includes(null)) {
+      if (log) log.warn('assistant-service', `${PROPOSALS_FILE} is not readable; no proposals loaded`);
+      return { list: [], seq: 0 };
+    }
+    const seq = list.reduce((n, x) => Math.max(n, Number(x.id.slice(1))), Number.isSafeInteger(o.seq) && o.seq > 0 ? o.seq : 0);
+    return { list: list.slice(-PROPOSALS_MAX), seq };
+  }
+
+  function writeProposals() {
+    const open = proposals.filter((x) => x.state === 'pending' || x.state === 'stale').slice(-PROPOSALS_MAX).map(proposalOf);
+    try {
+      fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(`${proposalsFile}.tmp`, `${JSON.stringify({ v: 1, seq: proposalSeq, proposals: open })}\n`, { mode: 0o600 });
+      fs.renameSync(`${proposalsFile}.tmp`, proposalsFile);
+    } catch (e) {
+      if (log) log.warn('assistant-service', `proposals not written: ${(e && e.message) || e}`);
+    }
+  }
+
   function propose(job, args) {
     const v = members.view();
     if (args.peer !== undefined || (!v.live.has(args.team) && [...v.peerLive.values()].some((s) => s.name === args.team))) return { ok: false, status: 'not assignable', error: PEER_ONLY };
@@ -949,6 +992,7 @@ function createService({
     if (!same) {
       proposals.push(p);
       while (proposals.length > PROPOSALS_MAX) proposals.shift();
+      writeProposals();
     }
     const what = from ? `move team ${args.team} from ${from} to ${args.member}` : `add team ${args.team} to ${args.member}`;
     return { ok: true, reply: `Proposal ${p.id} stored: ${what}. Nothing changes until the operator confirms it in the Members view.` };
@@ -990,10 +1034,10 @@ function createService({
     }
     const r = members.apply({ rev, change }, { desktop: desktop === true && proposal === undefined });
     if (!r.ok) {
-      if (p && r.code === 'stale') p.state = 'stale';
+      if (p && r.code === 'stale') { p.state = 'stale'; writeProposals(); }
       return refuse(r.code, r.detail);
     }
-    if (p) p.state = 'applied';
+    if (p) { p.state = 'applied'; writeProposals(); }
     const lostKeys = new Set(r.lost.map((x) => x.key));
     for (const { member, key } of r.lost) {
       if (eventsQueue) eventsQueue.drop({ member, source: key });
@@ -1019,6 +1063,7 @@ function createService({
     const p = proposals.find((x) => x.id === id && (x.state === 'pending' || x.state === 'stale'));
     if (!p) return refuse('invalid', `no open proposal ${id}`);
     p.state = 'dismissed';
+    writeProposals();
     return { ok: true };
   }
 
@@ -1032,10 +1077,31 @@ function createService({
     return JSON.stringify([!!config.enabled && locked && !disposed, !!config.enabled && !locked && !disposed, actingMode(), [...phoneBusy]]);
   }
 
+  function readPhoneTicks() {
+    try {
+      const o = JSON.parse(fs.readFileSync(phoneRevFile, 'utf8'));
+      if (o && Number.isSafeInteger(o.rows) && o.rows >= 0 && Number.isSafeInteger(o.n) && o.n >= 0 && o.n < REV_STEP) return { rows: o.rows, n: o.n };
+    } catch { }
+    return { rows: -1, n: 0 };
+  }
+
+  function writePhoneTicks() {
+    try {
+      fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(`${phoneRevFile}.tmp`, `${JSON.stringify({ v: 1, rows: phoneTicks.rows, n: phoneTicks.n })}\n`, { mode: 0o600 });
+      fs.renameSync(`${phoneRevFile}.tmp`, phoneRevFile);
+    } catch (e) {
+      if (log) log.warn('assistant-service', `phone revision not written: ${(e && e.message) || e}`);
+    }
+  }
+
   function phoneRev(rows, sig) {
+    const was = phoneTicks.rows * REV_STEP + phoneTicks.n;
     if (rows > phoneTicks.rows) Object.assign(phoneTicks, { rows, n: 0, sig });
     else if (sig !== phoneTicks.sig) Object.assign(phoneTicks, { n: Math.min(phoneTicks.n + 1, REV_STEP - 1), sig });
-    return phoneTicks.rows * REV_STEP + phoneTicks.n;
+    const rev = phoneTicks.rows * REV_STEP + phoneTicks.n;
+    if (rev !== was && locked) writePhoneTicks();
+    return rev;
   }
 
   function phoneNotify() {

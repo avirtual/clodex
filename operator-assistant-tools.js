@@ -452,6 +452,8 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     if (LIVE_READS.has(tool)) text = `read at ${minuteText(started)}\n${text}`;
     const reply = tool === 'records' ? String(text) : cutBytes(String(text), TEXT_CAP, NARROW_LINE);
     record(true, Buffer.byteLength(reply));
+    if (!Array.isArray(job.given)) job.given = [];
+    job.given.push(reply);
     return { ok: true, status: 'ok', reply };
   }
 
