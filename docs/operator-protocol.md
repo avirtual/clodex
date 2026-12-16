@@ -8,7 +8,8 @@ decides what that client may read: per client, per team, per verb.
 
 - Store: `operator-clients.js` `createOperatorClients`, file
   `<registry>/operator-clients.json`, mode 0600, written atomically. A row is
-  `{ id, label, hash, created, revoked, grants: [{ team, verbs }] }`.
+  `{ id, label, hash, created, revoked, grants: [{ team, verbs }], records: [scope], inbox }`;
+  a row stored without `records` or `inbox` reads as no scope and no inbox.
 - A token is `opc_` + 32 random bytes in hex. It is returned once, in the reply
   of the desktop IPC call `opClients:create`; the file keeps only its sha256.
   No other reply, log, broadcast or error carries it.
@@ -23,29 +24,40 @@ decides what that client may read: per client, per team, per verb.
 ## Scope model
 
 - Grants are client x team x verb. Read verbs: `board`, `ticket`, `team`,
-  `seats`, `seat_output`, `events`. Act verbs: `message_lead`,
+  `seats`, `seat_output`, `seat_files`, `events`. Act verbs: `message_lead`,
   `request_status` (see Acts below).
 - No wildcard team: `*` and empty team names are refused. A team with no grant
   row is refused, including a team created after the grant was written.
 - Every request reads the store as it is at that moment: a grant removed or a
   client revoked takes effect on the next request, with no restart.
+- Two grants are not per team. `records: [scope]` lists project-record scopes
+  (a record scope is not a team; `*` and empty names are refused), and
+  `inbox: true` is one node-level flag for the node's inbox. A scope not
+  listed is refused, including one created later.
+- `setGrants(id, grants, { records, inbox })` over IPC `opClients:setGrants`:
+  a key left out of the third argument keeps its stored value.
 
 ## Routes
 
 All `GET`, under `/api/op/v1/`. A client lacking the grant gets
-`403 { ok:false, error:'not granted', team, verb }`.
+`403 { ok:false, error:'not granted', team, verb }` (`scope, verb:'records'` or `verb:'inbox'`
+for the two node-level grants).
 
 | Route | Verb | Answer |
 |---|---|---|
-| `hello` | none | `{ protocol: 1, node, bootId, version, client: { id, label }, grants }` |
+| `hello` | none | `{ protocol: 1, node, bootId, version, startedAt, packaged, client: { id, label }, grants, records, inbox }` |
 | `teams/:team/board` | `board` | the team's tickets |
 | `teams/:team/tickets/:id` | `ticket` | one ticket of that team, else 404 |
 | `teams/:team` | `team` | the team manifest view |
 | `teams/:team/seats` | `seats` | live seats of that team only |
 | `teams/:team/seats/:seat/output?limit=` | `seat_output` | the seat transcript page; 404 for a seat of another team or of none |
+| `teams/:team/seats/:seat/files` | `seat_files` | the seat's changed files; with `?path=<absolute>` a peek of that file, confined by remote-wiring.js `confineRemotePath` as the phone's `filePeek` query is (403 `outside` past it); 404 for a seat of another team |
+| `records/:scope?q=&limit=` | `records` grant on `scope` | `{ total, records }`, newest first, metadata only; `q` keeps records holding every word; 404 for a scope with no records |
+| `records/:scope/:id` | `records` grant on `scope` | one record with its `text`; 404 for an id of another scope |
+| `inbox?limit=&before=` | `inbox` flag | `{ notes, unread }`, read only |
 | `events?after=<cursor>` | `events`, per event | an SSE stream; see Event stream |
 
-The operator token reads these routes at full scope (`client` and `grants` are
+The operator token reads these routes at full scope (`client`, `grants`, `records` and `inbox` are
 `null` in its `hello`), so one client library serves both. The suite token is
 refused here as on every non-suite route.
 
