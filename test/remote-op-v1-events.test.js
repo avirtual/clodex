@@ -118,6 +118,7 @@ test('store kinds map to the nine ticket kinds and attention to seat-attention, 
   assert.deepStrictEqual({ ...att, cursor: null, seq: null }, { cursor: null, seq: null, kind: 'seat-attention', team: 'a', seat: 'a-hand', attention: 'permission', at: 7 });
   assert.strictEqual(ev.pushAttention('a-hand', 'a', null).attention, null);
   assert.strictEqual(ev.pushAttention('a-hand', null, { kind: 'permission' }), null);
+  assert.strictEqual(ev.pushTicket({ kind: 'add', team: null, ticket: 't1' }), null);
 });
 
 test('an event of a team the client holds no events grant on is never sent', async () => {

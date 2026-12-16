@@ -30,7 +30,7 @@ function createOperatorEvents({ crypto, now = Date.now, ringSize = RING_SIZE, bo
 
   function pushTicket(ev) {
     const kind = kindOf(ev);
-    if (!kind || !NAME_RE.test(String(ev.team)) || !TICKET_RE.test(String(ev.ticket))) return null;
+    if (!kind || typeof ev.team !== 'string' || !NAME_RE.test(ev.team) || typeof ev.ticket !== 'string' || !TICKET_RE.test(ev.ticket)) return null;
     return push({
       kind,
       team: ev.team,
@@ -42,7 +42,7 @@ function createOperatorEvents({ crypto, now = Date.now, ringSize = RING_SIZE, bo
   }
 
   function pushAttention(seat, team, attn) {
-    if (!NAME_RE.test(String(seat)) || !NAME_RE.test(String(team))) return null;
+    if (typeof seat !== 'string' || !NAME_RE.test(seat) || typeof team !== 'string' || !NAME_RE.test(team)) return null;
     const attention = attn && ATTENTION_RE.test(String(attn.kind)) ? attn.kind : null;
     if (attn && !attention) return null;
     return push({ kind: SEAT_ATTENTION, team, seat, attention, at: now() });
