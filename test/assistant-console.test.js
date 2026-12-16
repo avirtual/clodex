@@ -694,6 +694,45 @@ test('Add team sends the change a local choice and a peer choice always sent', a
   assert.deepStrictEqual(sent(v2), [['opAssistantMembersApply', { rev: 6, change: { kind: 'add-source', id: 'clodex', team: 'same', peer: 'n2' } }]]);
 });
 
+test('a peer with a token shows what its team allows in words; Connect sends the pasted token once, clears the field and never draws it', async () => {
+  const TOKEN = `opc_${'cd34'.repeat(16)}`;
+  let connected = false;
+  const members = () => ({
+    ok: true, rev: 6,
+    members: [{ id: 'clodex', label: 'clodex', state: 'warm', sources: [{ team: 'far', peer: 'mini', node: 'n2', key: 'n2:1:far@7', live: true, online: true, ...(connected ? { client: true, allows: ['board', 'message_lead', 'request_status'], observedAt: '2026-12-17T09:05:00Z', unencrypted: true } : { client: false }) }] }],
+    unassigned: [],
+    peers: [{ id: 'n2', label: 'mini', online: true, client: connected, unencrypted: true }],
+    peerUnassigned: [{ key: 'n2:1:near@9', node: 'n2', team: 'near', peer: 'mini', ...(connected ? { client: true, allows: ['board'], observedAt: '2026-12-17T09:05:00Z', unencrypted: true } : { client: false }) }],
+    proposals: [],
+  });
+  const doc = fakeDoc();
+  const { api, calls } = fakeApi({ opAssistantMembers: members, opAssistantNodeConnect: () => { connected = true; return { ok: true, node: 'n2' }; }, opAssistantNodeDisconnect: () => { connected = false; return { ok: true, node: 'n2', cleared: true }; } });
+  const c = mountAssistantConsole({ api, doc, timeOf });
+  c.show();
+  await flush();
+  const root = doc.byId['assistant-console'];
+  const buttons = (t) => findAll(root, (k) => k.tagName === 'button' && k.textContent === t);
+  buttons('Members')[0].fire('click');
+  await flush();
+  assert.ok(root.textContent.includes('far on mini · connected · read only on this peer'), 'ENTER: no token reads as today');
+  assert.ok(root.textContent.includes('mini: connected · the link is not encrypted'));
+  const input = findAll(root, (k) => k.tagName === 'input' && k.type === 'password')[0];
+  input.value = `  ${TOKEN} `;
+  buttons('Connect…')[0].fire('click');
+  await flush();
+  await flush();
+  assert.deepStrictEqual(calls.filter((x) => x[0] === 'opAssistantNodeConnect'), [['opAssistantNodeConnect', { node: 'n2', token: TOKEN }]]);
+  assert.strictEqual(input.value, '');
+  assert.ok(root.textContent.includes('far on mini · connected · can message the lead, can ask for status (as of 09:05) · the link is not encrypted'), root.textContent);
+  assert.ok(root.textContent.includes('near on mini (read only on that machine (as of 09:05) · the link is not encrypted)'));
+  assert.ok(!JSON.stringify(findAll(root, () => true).map((k) => [k.textContent, k.value])).includes(TOKEN));
+  buttons('Disconnect')[0].fire('click');
+  await flush();
+  await flush();
+  assert.deepStrictEqual(calls.filter((x) => x[0] === 'opAssistantNodeDisconnect'), [['opAssistantNodeDisconnect', { node: 'n2' }]]);
+  assert.ok(root.textContent.includes('far on mini · connected · read only on this peer'));
+});
+
 test('the console source carries no Add peer team control', () => {
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'renderer', 'lib', 'assistant-console.js'), 'utf8');
   assert.ok(src.includes("'Add team'"), 'ENTER: the Add team button is in the source');

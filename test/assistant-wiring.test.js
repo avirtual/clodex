@@ -22,7 +22,7 @@ const TICKET = { id: 't7', state: 'open', spec: 'Fix the board\n\nbody', events:
 const CHANNELS = [
   'opAssistant:state', 'opAssistant:log', 'opAssistant:send', 'opAssistant:abort', 'opAssistant:setConfig', 'opAssistant:activity',
   'opAssistant:compare', 'opAssistant:clearUnknown', 'opAssistant:digest', 'opAssistant:resolveHeld', 'opAssistant:setAway', 'opAssistant:setCurrent',
-  'opAssistant:members', 'opAssistant:membersApply', 'opAssistant:membersDismiss',
+  'opAssistant:members', 'opAssistant:membersApply', 'opAssistant:membersDismiss', 'opAssistant:nodeConnect', 'opAssistant:nodeDisconnect',
 ];
 const silentLog = { info() {}, warn() {}, error() {}, debug() {} };
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -111,7 +111,7 @@ test('enableOpAssistant false builds no service', () => {
   assert.strictEqual(eng.getOpAssistant(), null);
 });
 
-test('no opAssistant channel is registered with the flag off; with it on, exactly the fifteen', async () => {
+test('no opAssistant channel is registered with the flag off; with it on, exactly the seventeen', async () => {
   assert.deepStrictEqual(opChannels(register({ enableOpAssistant: false, getOpAssistant: () => ({}) })), []);
   const on = register({ enableOpAssistant: true, getOpAssistant: () => null });
   assert.deepStrictEqual(opChannels(on), CHANNELS);
