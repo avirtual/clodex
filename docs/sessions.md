@@ -543,6 +543,26 @@ reminder file) and `attn.jsonl` (Notification hook → attention state); stream
 seats derive the same numbers from the assistant usage of each turn (no ctxwarn
 file).
 
+**Codex startup prompts.** A codex PTY seat's output is scanned for Codex's own
+state sequence, OSC 7501 (`scanCodexState`, attention.js, fed from the pty data
+handler by `_scanCodexState`; a sequence split across chunks is carried, an
+unknown field is ignored, a malformed one dropped). `state=blocked` with an `id`
+(`startup/hooks`, `startup/trust`, `startup/update`: hook review, folder trust,
+update) starts a block (`_beginCodexPrompt`): `_codexPrompt` and a codex
+`_bootDialog` are set, the seat gets a screen-sourced `permission` attention that
+an operator key does not clear, and its ticket lead gets one `permission` dm per
+block (a leadless seat goes to the operator inbox, like a shout). While blocked
+nothing Clodex originates reaches the pty: `_injectHoldReason` answers
+`codex-prompt`, `_gatedDeliver` queues instead of bouncing, and the inject
+queue's `blocked()` gate holds any unit already in it; the held units are written
+in order once the block ends. `who` and the roster read `blocked on a permission
+dialog (Codex startup prompt: <label>)`; `[agent:permit]` aimed at the seat is
+refused, since only the operator can answer the prompt in the seat's terminal;
+`_checkSpecConfirm` re-arms instead of redelivering, and the window restarts when
+the block ends. The block ends on `state=clear` or any later non-blocked state
+(`_endCodexPrompt`), on process exit, and on a restart (a new session object). A
+Codex build that sends no OSC 7501 behaves as before. Claude seats are not scanned.
+
 A `[agent:context clear]` on a claude seat whose prompt delta is pending
 (`_promptDeltaPending`: the freshly assembled realIpc differs from the running
 prompt `ipc-prompt-cache` records, or a `delta.md` is staged) does NOT type

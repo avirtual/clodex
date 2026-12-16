@@ -110,7 +110,7 @@ then a "Hooks need review" dialog (measured, 0.155.1 — trust is per project, s
 even the loop's own trusted hook script is "new" there), and the SessionStart
 hook runs only past both; persisting hook trust for a throwaway project in the
 operator's config was declined. A Codex `session_meta` written at boot, before
-or after the arm, classifies as no turn, so the same probe covers it.
+or after the arm, classifies as no turn, so the same probe covers it. Codex's startup prompts (update, folder trust, hook review) announce themselves by OSC 7501, and typed characters answer them (a digit picks an option): see docs/notes/attention.md `scanCodexState`.
 
 The committed snapshot under the widened profile (run 2) keeps the filesystem
 read-only: `filesystem.mode: managed`, rules `:minimal` / `:root` /

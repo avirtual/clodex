@@ -15,6 +15,7 @@ blocks a release.
 
 - Changed: when a name is refused because a stopped agent still holds it, the message now says so and how to free it.
 - Changed: a Codex agent no longer needs its hook approved again in every new folder, and Clodex no longer leaves a `.codex/hooks.json` file in the agent's folder. Codex asks once to trust Clodex's hook; after that new folders start without the question.
+- Fixed: a Codex agent stopped at one of Codex's own startup questions (hook review, folder trust, update) now shows as blocked and its lead is told; Clodex no longer types a waiting message into that question, which could answer it by accident.
 
 ## 5.248.2 — 2026-12-16
 
