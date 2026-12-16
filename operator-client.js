@@ -205,10 +205,10 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
     return fail('error', error, { status: x.status });
   }
 
-  function forNode(node, baseUrl) {
+  function forNode(node, baseUrl, { token: given = null } = {}) {
     const base = String(baseUrl == null ? '' : baseUrl).replace(/\/+$/, '');
     const withToken = (fn) => {
-      const token = tokenOf(node);
+      const token = given == null ? tokenOf(node) : (typeof given === 'string' && TOKEN_RE.test(given) ? given : null);
       if (!token) return Promise.resolve(fail('no token', 'no client token is stored for this node'));
       return Promise.resolve().then(() => fn(token)).catch((e) => fail('error', scrub(e && e.message, token)));
     };

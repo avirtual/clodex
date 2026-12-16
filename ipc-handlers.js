@@ -2923,6 +2923,8 @@ function registerIpcHandlers(deps) {
     handle('opAssistant:members', viaAssistant((s) => (typeof s.membersRefresh === 'function' ? s.membersRefresh() : s.members())));
     handle('opAssistant:membersApply', (e, q) => viaAssistant((s) => s.membersApply(obj(q), { desktop: (typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) === 'desktop' }))(e));
     handle('opAssistant:membersDismiss', viaAssistant((s, id) => s.membersDismiss(id)));
+    handle('opAssistant:nodeConnect', (e, q) => viaAssistant((s) => s.nodeConnect(obj(q), { desktop: (typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) === 'desktop' }))(e));
+    handle('opAssistant:nodeDisconnect', (e, q) => viaAssistant((s) => s.nodeDisconnect(obj(q), { desktop: (typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) === 'desktop' }))(e));
   }
 
   if (enableConsole) {

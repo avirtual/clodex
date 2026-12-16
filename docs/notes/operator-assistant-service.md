@@ -45,3 +45,7 @@ A member's socket is closed on `exit` or `idle-stop` only when the event's pid i
 ## submit
 
 The request id is written to `PHONE_FILE` before the turn starts, so an id is never run twice even after a crash mid-turn. The desktop `send` has no text cap; `SUBMIT_MAX` is the remote server's `MAX_BODY` in characters.
+
+## nodeConnect
+
+`hello` runs with the pasted token before `setToken`, so a token the node refuses is never written. The reply and the Members rows carry the node's grants, never the token; `allows` comes only from the last `hello` the node answered (`refreshHellos`), not from any local setting. A peer row with an `http:` url is marked `unencrypted`; ssh and cloud peers ride their tunnel and are not.

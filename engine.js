@@ -43,7 +43,8 @@ const { createSessionMetaReader } = require('./jsonl-scan');
 // closure require would not be in scope there.
 const { allParkedTexts } = require('./pending-store');
 const { createService: createOpAssistantService, CONFIG_FILE: OP_ASSISTANT_CONFIG } = require('./operator-assistant-service');
-const { createLocalPorts, createPeerPorts } = require('./operator-assistant-ports');
+const { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts } = require('./operator-assistant-ports');
+const { createOperatorClient } = require('./operator-client');
 const clodexRecords = require('./scripts/clodex-records');
 
 function diagWarning(d = {}) {
@@ -211,7 +212,7 @@ function opAssistantUnavailable(detail) {
     }),
     log: no, send: async () => no(), abort: async () => no(), setConfig: async () => no(), activity: no, compare: no,
     clearUnknown: async () => no(), enable: no, disable: no, digest: no, resolveHeld: no, setAway: no, setCurrent: no,
-    members: no, membersApply: async () => no(), membersDismiss: no, review: async () => no(),
+    members: no, membersApply: async () => no(), membersDismiss: no, review: async () => no(), nodeConnect: async () => no(), nodeDisconnect: no,
     dispose: () => {},
   };
 }
@@ -235,9 +236,12 @@ function createOpAssistant({
       transcriptPath: (name) => fsImpl.realpathSync(pathFor(registryDir, name, 'transcript')),
       tailMessages, execFile, fs: fsImpl, path, notifications, recordsLib: clodexRecords, recordsRoot, hostInfo,
     });
+    const opClient = peerConnection ? createOperatorClient({ home, fs: fsImpl }) : null;
+    const peerBase = (id) => { const c = peerConnection(id); return c && typeof c.url === 'string' ? c.url : null; };
+    const peer = peerConnection ? choosePeerPorts({ peer: createPeerPorts({ connection: peerConnection }), remote: createRemotePorts({ client: opClient, baseUrlOf: peerBase }), connected: (id) => opClient.has(id) }) : null;
     const svc = createService({
       home, accountDir: path.join(registryDir, 'accounts', 'api'), bin: opAssistantClodent(home, env, which, fsImpl),
-      recordsRoot, records: clodexRecords, ports: { local, peer: peerConnection ? createPeerPorts({ connection: peerConnection }) : null }, fs: fsImpl,
+      recordsRoot, records: clodexRecords, ports: { local, peer }, fs: fsImpl, opClient,
       peerRows, peerConnection,
       deliverAsOperator: (seat, text, opts) => manager.deliverAsOperator(seat, text, opts),
       resolveLead: async (team) => {
