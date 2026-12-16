@@ -235,6 +235,7 @@ const API_CONTRACT = [
   { name: 'onRequestOpenPreferences', kind: 'on', channel: 'request-open-preferences' },
   { name: 'onRequestOpenHelp', kind: 'on', channel: 'request-open-help' },
   { name: 'onRequestOpenPeersDialog', kind: 'on', channel: 'request-open-peers-dialog' },
+  { name: 'onRequestOpenOperatorClients', kind: 'on', channel: 'request-open-operator-clients' },
   // T5: the Plugins menu's "Manage Plugins…". A core menu→renderer open request,
   // exactly like the peers row above — NOT a plugin transport row (the plugin
   // transport is the five plugin:* rows, frozen; a plugin never sees this

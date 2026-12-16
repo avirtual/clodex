@@ -1069,6 +1069,11 @@ function createAppMenus(deps) {
       const peerList = allStatuses.filter((st) => !boxIds.has(st.id));
       const boxList = allStatuses.filter((st) => boxIds.has(st.id));
 
+      wsMenu.submenu.push({ type: 'separator' }, {
+        label: 'Operator Clients…',
+        click: () => sendToFocused('request-open-operator-clients'),
+      });
+
       // Peers section: genuine remote Clodexes. "Manage Peered Clodexes…" owns the
       // add/edit/remove UI that used to sit in Preferences.
       wsMenu.submenu.push({ type: 'separator' }, { label: 'Peers', enabled: false });

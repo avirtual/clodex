@@ -1930,6 +1930,10 @@ and are not, which is why the judgement worth testing is pushed down here.
   model per log entry kind, the cost line, the away card, and
   `mountAssistantConsole`, which mounts nothing when `window.api` has no
   Assistant methods.
+- **operator-clients-dialog.js** — Window ▸ Operator Clients…: lists, creates and
+  revokes operator clients and edits each one's per-team grants, record scopes and
+  inbox flag through the `opClients:*` channels. The created key lives only in
+  the open dialog and is dropped when its panel or the dialog closes.
 - **login-owed.js** — the pure decision behind the sidebar notice that the proxy
   can no longer refresh the Claude login (`proxy.auth_refresh.stalled`): given
   the proxy payloads, is the notice shown and what does it say; names the

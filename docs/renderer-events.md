@@ -174,6 +174,8 @@ them.
 
 - **Menu → open a drawer/dialog** (app-menus.js): `request-open-new-dialog`,
   `request-open-preferences`, `request-open-peers-dialog`,
+  `request-open-operator-clients` (Window ▸ Operator Clients…; the browser menu
+  bar has no route to it, since the `opClients:*` channels answer the desktop only),
   `request-open-peer-session` (`id, name`), `request-open-exec-drawer`
   (`name`), `request-open-mcp-drawer` (`name`), `request-open-inbox-drawer`, `request-open-ipc-log`,
   `request-rename-workspace`, `request-switch-session` (`name` — session-manager

@@ -17,6 +17,7 @@ blocks a release.
 - Operator clients: ticket and seat-attention events for granted teams are available as a stream.
 - Operator clients: a client granted it for a team can message that team's lead or ask it for status. Each request carries an operation id, so a repeated request is not delivered twice and its outcome can be looked up.
 - Operator clients: project records, a seat's files and the inbox can be granted for reading.
+- Settings: Operator clients. Create a token for an outside client, choose per team what it may read and whether it may message that team's lead, and revoke it.
 
 ## 5.249.1 — 2026-12-16
 

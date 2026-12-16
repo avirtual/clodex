@@ -99,6 +99,7 @@ const { initReportPanel } = require('./popovers/report-panel');
 const { initHelpPanel } = require('./popovers/help-panel');
 const { createPopoverGroup } = require('./lib/popover-group');
 const { mountAssistantConsole } = require('./lib/assistant-console');
+const { createOperatorClientsDialog } = require('./lib/operator-clients-dialog');
 const { initCostPopover } = require('./popovers/cost-popover');
 const { initBustPopover } = require('./popovers/bust-popover');
 const { initSessionInfoPopover } = require('./popovers/session-info-popover');
@@ -7729,6 +7730,8 @@ document.getElementById('btn-peers-save').addEventListener('click', async () => 
 });
 peersOverlay.addEventListener('mousedown', (e) => { if (e.target === peersOverlay) closePeersDialog(); });
 window.api.onRequestOpenPeersDialog(() => openPeersDialog());
+const operatorClientsDialog = createOperatorClientsDialog({ api: window.api, doc: document, clipboard: navigator.clipboard });
+window.api.onRequestOpenOperatorClients(() => operatorClientsDialog.open());
 
 // Reads `plugins.status`, not `catalog()`: catalog lists what successfully registered, which
 // by definition excludes the plugin you came here to fix.
