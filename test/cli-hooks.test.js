@@ -1850,13 +1850,10 @@ test('Codex SessionStart hook: the output is emitted even when the transcript re
 test('cleanupCodexHook: a Clodex body from another registry dir is ours, so the user backup is restored over it', () => {
   const cwd = tmp();
   const h1 = mk(tmp());
-  const h2 = mk(tmp());
-  const hooksPath = path.join(cwd, '.codex', 'hooks.json');
+  const R2 = tmp();
+  const h2 = mk(R2);
+  const hooksPath = legacyCodexHooks(R2, cwd, '{"v":1}');
   const backup = hooksPath + '.wb-wrap-backup';
-  fs.mkdirSync(path.join(cwd, '.codex'), { recursive: true });
-  fs.writeFileSync(hooksPath, '{"v":1}');
-  h1.setupCodexHook('cx', cwd);
-  h2.setupCodexHook('cy', cwd);
   assert.match(fs.readFileSync(hooksPath, 'utf8'), /codex-session-hook\.sh/);
   assert.strictEqual(fs.readFileSync(backup, 'utf8'), '{"v":1}');
   h1.cleanupCodexHook('cx', cwd);
