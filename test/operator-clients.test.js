@@ -31,7 +31,7 @@ test('create returns a token once and the file holds only its hash', (t) => {
   assert.strictEqual(countIn(bytes, made.token), 0);
   assert.strictEqual(countIn(bytes, made.token.slice(4)), 0);
   assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
-  assert.deepStrictEqual(clients.list(), [{ id: made.id, label: 'phone', created: 1000, revoked: null, grants: [] }]);
+  assert.deepStrictEqual(clients.list(), [{ id: made.id, label: 'phone', created: 1000, revoked: null, grants: [], records: [], inbox: false }]);
   assert.strictEqual(countIn(JSON.stringify(clients.list()), made.token), 0);
 });
 
@@ -39,12 +39,12 @@ test('identify matches the token only, and a revoked client identifies as nobody
   const { clients } = store(t);
   const a = clients.create({ label: 'a' });
   const b = clients.create({ label: 'b' });
-  assert.deepStrictEqual(clients.identify(a.token), { id: a.id, label: 'a', created: 1000, revoked: null, grants: [] });
+  assert.deepStrictEqual(clients.identify(a.token), { id: a.id, label: 'a', created: 1000, revoked: null, grants: [], records: [], inbox: false });
   assert.strictEqual(clients.identify(b.token).id, b.id);
   assert.strictEqual(clients.identify(`opc_${'0'.repeat(64)}`), null);
   assert.strictEqual(clients.identify(a.token.slice(4)), null);
   assert.strictEqual(clients.identify(null), null);
-  assert.deepStrictEqual(clients.revoke(a.id), { ok: true, client: { id: a.id, label: 'a', created: 1000, revoked: 1002, grants: [] } });
+  assert.deepStrictEqual(clients.revoke(a.id), { ok: true, client: { id: a.id, label: 'a', created: 1000, revoked: 1002, grants: [], records: [], inbox: false } });
   assert.strictEqual(clients.identify(a.token), null);
   assert.strictEqual(clients.identify(b.token).id, b.id);
 });
@@ -57,7 +57,7 @@ test('setGrants refuses a wildcard or empty team and an unknown verb, and stores
   assert.deepStrictEqual(clients.setGrants(id, [{ team: 'a', verbs: ['input'] }]), { ok: false, error: 'unknown verb: "input"' });
   assert.deepStrictEqual(clients.list()[0].grants, []);
   const set = clients.setGrants(id, [{ team: 'a', verbs: ['seats', 'board', 'message_lead'] }, { team: 'b', verbs: [] }]);
-  assert.deepStrictEqual(set, { ok: true, client: { id, label: 'x', created: 1000, revoked: null, grants: [{ team: 'a', verbs: ['board', 'seats', 'message_lead'] }, { team: 'b', verbs: [] }] } });
+  assert.deepStrictEqual(set, { ok: true, client: { id, label: 'x', created: 1000, revoked: null, grants: [{ team: 'a', verbs: ['board', 'seats', 'message_lead'] }, { team: 'b', verbs: [] }], records: [], inbox: false } });
   assert.deepStrictEqual(clients.list(), [set.client]);
 });
 
@@ -112,7 +112,7 @@ test('the desktop creates, grants, lists and revokes through the four channels',
   assert.match(made.token, /^opc_/);
   assert.deepStrictEqual(f.call('opClients:setGrants', made.id, [{ team: 'a', verbs: ['board'] }]).ok, true);
   assert.deepStrictEqual(f.call('opClients:revoke', made.id).ok, true);
-  assert.deepStrictEqual(f.call('opClients:list'), { ok: true, clients: [{ id: made.id, label: 'assistant', created: 1000, revoked: 1001, grants: [{ team: 'a', verbs: ['board'] }] }] });
+  assert.deepStrictEqual(f.call('opClients:list'), { ok: true, clients: [{ id: made.id, label: 'assistant', created: 1000, revoked: 1001, grants: [{ team: 'a', verbs: ['board'] }], records: [], inbox: false }] });
 });
 
 test('an unparseable file is never overwritten, and a row this build cannot read survives a write', (t) => {
@@ -127,4 +127,39 @@ test('an unparseable file is never overwritten, and a row this build cannot read
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).clients[0], future);
   assert.deepStrictEqual(clients.list().map((r) => r.id), [made.id]);
   assert.strictEqual(clients.allows(future.id, 'a', 'board'), false);
+});
+
+test('setGrants validates records and inbox, keeps them when omitted, and allowsRecords/allowsInbox read them', (t) => {
+  const { clients } = store(t);
+  const { id } = clients.create({ label: 'x' });
+  assert.deepStrictEqual(clients.setGrants(id, [], { records: ['*'] }), { ok: false, error: 'bad record scope: "*"' });
+  assert.deepStrictEqual(clients.setGrants(id, [], { records: [''] }), { ok: false, error: 'bad record scope: ""' });
+  assert.deepStrictEqual(clients.setGrants(id, [], { records: 'avh' }), { ok: false, error: 'records must be a list of scopes' });
+  assert.deepStrictEqual(clients.setGrants(id, [], { inbox: 'yes' }), { ok: false, error: 'inbox must be true or false' });
+  const set = clients.setGrants(id, [{ team: 'a', verbs: ['seat_files'] }], { records: ['avh', 'avh', 'ops'], inbox: true });
+  assert.deepStrictEqual(set, { ok: true, client: { id, label: 'x', created: 1000, revoked: null, grants: [{ team: 'a', verbs: ['seat_files'] }], records: ['avh', 'ops'], inbox: true } });
+  const rows = [['avh', true], ['ops', true], ['other', false], ['*', false]];
+  assert.deepStrictEqual(rows.map(([s]) => clients.allowsRecords(id, s)), [true, true, false, false]);
+  assert.strictEqual(clients.allowsInbox(id), true);
+  assert.deepStrictEqual(clients.setGrants(id, [{ team: 'a', verbs: ['board'] }]).client.records, ['avh', 'ops']);
+  clients.setGrants(id, [], { records: [], inbox: false });
+  assert.deepStrictEqual([clients.allowsRecords(id, 'avh'), clients.allowsInbox(id)], [false, false]);
+  clients.setGrants(id, [], { records: ['avh'], inbox: true });
+  clients.revoke(id);
+  assert.deepStrictEqual([clients.allowsRecords(id, 'avh'), clients.allowsInbox(id)], [false, false]);
+});
+
+test('a stored row without records or inbox reads as no records and no inbox', (t) => {
+  const { clients, file } = store(t);
+  const old = { id: 'opc-00000000000000aa', label: 'old', hash: 'b'.repeat(64), created: 1, revoked: null, grants: [{ team: 'a', verbs: ['board'] }] };
+  fs.writeFileSync(file, JSON.stringify({ v: 1, clients: [old] }));
+  assert.deepStrictEqual(clients.get(old.id), { id: old.id, label: 'old', created: 1, revoked: null, grants: [{ team: 'a', verbs: ['board'] }], records: [], inbox: false });
+  assert.deepStrictEqual([clients.allowsRecords(old.id, 'a'), clients.allowsInbox(old.id)], [false, false]);
+});
+
+test('opClients:setGrants carries records and inbox from the desktop', (t) => {
+  const f = ipc(t, 'desktop');
+  const made = f.call('opClients:create', { label: 'assistant' });
+  const out = f.call('opClients:setGrants', made.id, [], { records: ['avh'], inbox: true });
+  assert.deepStrictEqual([out.ok, out.client.records, out.client.inbox], [true, ['avh'], true]);
 });
