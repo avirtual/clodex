@@ -290,79 +290,54 @@ test('setupClaudeHook: wireBase opts in to gateway hint headers; a seat with no 
   assert.strictEqual(bare.env, undefined);
 });
 
-test('setupCodexHook: writes a WB_WRAP_NAME-routed script + project hooks.json, backing up an existing one', () => {
+function legacyCodexHooks(REGISTRY_DIR, cwd, userBytes = null) {
+  const hooksPath = path.join(cwd, '.codex', 'hooks.json');
+  fs.mkdirSync(path.dirname(hooksPath), { recursive: true });
+  if (userBytes !== null) fs.writeFileSync(hooksPath + '.wb-wrap-backup', userBytes);
+  fs.writeFileSync(hooksPath, JSON.stringify({ hooks: { SessionStart: [{ matcher: '', hooks: [{ type: 'command', command: path.join(REGISTRY_DIR, 'codex-session-hook.sh') }] }] } }));
+  return hooksPath;
+}
+
+test('setupCodexHook: writes the WB_WRAP_NAME-routed script and returns the -c hook override; the cwd is never touched', () => {
   const REGISTRY_DIR = tmp();
   const cwd = tmp();
   const h = mk(REGISTRY_DIR);
   fs.mkdirSync(path.join(cwd, '.codex'), { recursive: true });
   fs.writeFileSync(path.join(cwd, '.codex', 'hooks.json'), '{"orig":true}');
 
-  h.setupCodexHook('cx', cwd);
+  const arg = h.setupCodexHook('cx', cwd);
   const script = fs.readFileSync(path.join(REGISTRY_DIR, 'codex-session-hook.sh'), 'utf-8');
   assert.match(script, /WB_WRAP_NAME/);
+  assert.strictEqual(arg, `hooks.SessionStart=[{matcher="",hooks=[{type="command",command="${REGISTRY_DIR}/codex-session-hook.sh"}]}]`);
+  assert.deepStrictEqual(fs.readdirSync(path.join(cwd, '.codex')), ['hooks.json']);
+  assert.strictEqual(fs.readFileSync(path.join(cwd, '.codex', 'hooks.json'), 'utf-8'), '{"orig":true}');
 
-  const hooks = JSON.parse(fs.readFileSync(path.join(cwd, '.codex', 'hooks.json'), 'utf-8'));
-  assert.ok(Array.isArray(hooks.hooks.SessionStart));
-  const backup = JSON.parse(fs.readFileSync(path.join(cwd, '.codex', 'hooks.json.wb-wrap-backup'), 'utf-8'));
-  assert.strictEqual(backup.orig, true);
+  const empty = tmp();
+  h.setupCodexHook('cx', empty);
+  assert.deepStrictEqual(fs.readdirSync(empty), []);
 });
 
-test('setupCodexHook: refuses to back up a hooks.json that is already OUR config', () => {
+test('cleanupCodexHook: a leftover hooks.json an older build wrote is removed with its dir; a file Clodex did not write is kept', () => {
   const REGISTRY_DIR = tmp();
-  const cwd = tmp();
   const h = mk(REGISTRY_DIR);
-  const hooksPath = path.join(cwd, '.codex', 'hooks.json');
-  const backupPath = hooksPath + '.wb-wrap-backup';
+  const ours = tmp();
+  legacyCodexHooks(REGISTRY_DIR, ours);
+  h.cleanupCodexHook('cx', ours);
+  assert.deepStrictEqual(fs.readdirSync(ours), []);
 
-  // The state a quit that skipped cleanup leaves behind: our hook on disk, no
-  // backup slot. Produced by a real setup rather than hand-written bytes, so the
-  // subject cannot drift away from what setupCodexHook actually writes.
-  h.setupCodexHook('cx', cwd);
-  fs.rmSync(backupPath, { force: true });
-  const ours = fs.readFileSync(hooksPath, 'utf8');
-
-  h.setupCodexHook('cx', cwd);
-
-  assert.ok(!fs.existsSync(backupPath),
-    'our own hook config must never be preserved as if it were the user\'s');
-  assert.strictEqual(fs.readFileSync(hooksPath, 'utf8'), ours);
-});
-
-test('setupCodexHook: removes a backup slot that already holds our config', () => {
-  const REGISTRY_DIR = tmp();
-  const cwd = tmp();
-  const h = mk(REGISTRY_DIR);
-  const hooksPath = path.join(cwd, '.codex', 'hooks.json');
-  const backupPath = hooksPath + '.wb-wrap-backup';
-  fs.mkdirSync(path.join(cwd, '.codex'), { recursive: true });
-  fs.writeFileSync(hooksPath, '{"orig":true}');
-
-  h.setupCodexHook('cx', cwd);
-  // Poison the slot the way a second setup over an unbacked-up hook did: the
-  // user's file is gone from it and ours sits there instead.
-  fs.copyFileSync(hooksPath, backupPath);
-
-  // ENTER: the poisoned state must really be poisoned — a backup slot holding
-  // the user's '{"orig":true}' would make the removal below the wrong assertion.
-  assert.strictEqual(fs.readFileSync(backupPath, 'utf8'), fs.readFileSync(hooksPath, 'utf8'));
-
-  h.setupCodexHook('cx', cwd);
-  assert.ok(!fs.existsSync(backupPath), 'a backup slot holding our own bytes must be dropped');
-
-  // The consequence the repair exists for: cleanup now removes our hook instead
-  // of restoring it as the user's config.
-  h.cleanupCodexHook('cx', cwd);
-  assert.ok(!fs.existsSync(hooksPath), 'cleanup must not leave our hook behind as the user\'s config');
+  const theirs = tmp();
+  fs.mkdirSync(path.join(theirs, '.codex'));
+  fs.writeFileSync(path.join(theirs, '.codex', 'hooks.json'), '{"orig":true}');
+  h.cleanupCodexHook('cx', theirs);
+  assert.strictEqual(fs.readFileSync(path.join(theirs, '.codex', 'hooks.json'), 'utf-8'), '{"orig":true}');
 });
 
 test('cleanupCodexHook: restores the backed-up hooks.json', () => {
   const REGISTRY_DIR = tmp();
   const cwd = tmp();
   const h = mk(REGISTRY_DIR);
-  fs.mkdirSync(path.join(cwd, '.codex'), { recursive: true });
-  fs.writeFileSync(path.join(cwd, '.codex', 'hooks.json'), '{"orig":true}');
+  legacyCodexHooks(REGISTRY_DIR, cwd, '{"orig":true}');
 
-  h.setupCodexHook('cx', cwd);
   h.cleanupCodexHook('cx', cwd);
   const restored = JSON.parse(fs.readFileSync(path.join(cwd, '.codex', 'hooks.json'), 'utf-8'));
   assert.strictEqual(restored.orig, true);
@@ -374,14 +349,8 @@ test('reconcileCodexHooks: a persisted codex cwd with no live seat gets its own 
   const orphan = tmp();
   const liveCwd = tmp();
   const h = mk(REGISTRY_DIR);
-  for (const cwd of [orphan, liveCwd]) {
-    fs.mkdirSync(path.join(cwd, '.codex'), { recursive: true });
-    fs.writeFileSync(path.join(cwd, '.codex', 'hooks.json'), '{"orig":true}');
-    h.setupCodexHook('cx', cwd);
-  }
+  for (const cwd of [orphan, liveCwd]) legacyCodexHooks(REGISTRY_DIR, cwd, '{"orig":true}');
   const ours = fs.readFileSync(path.join(orphan, '.codex', 'hooks.json'), 'utf-8');
-  assert.ok(fs.existsSync(path.join(orphan, '.codex', 'hooks.json.wb-wrap-backup')), 'ENTER: the swap is on disk');
-  assert.notStrictEqual(ours, '{"orig":true}', 'ENTER: hooks.json holds our config');
 
   h.reconcileCodexHooks([
     { name: 'gone', type: 'codex', cwd: orphan },
@@ -1605,41 +1574,25 @@ test('cleanupCodexHook: a hooks.json that no longer holds our bytes is never ove
   const REGISTRY_DIR = tmp();
   const cwd = tmp();
   const h = mk(REGISTRY_DIR);
-  const hooksPath = path.join(cwd, '.codex', 'hooks.json');
+  const hooksPath = legacyCodexHooks(REGISTRY_DIR, cwd, '{"v":1}');
   const backup = hooksPath + '.wb-wrap-backup';
-  fs.mkdirSync(path.join(cwd, '.codex'), { recursive: true });
-  fs.writeFileSync(hooksPath, '{"v":1}');
-  h.setupCodexHook('cx', cwd);
   fs.writeFileSync(hooksPath, '{"v":2}');
-  assert.strictEqual(fs.readFileSync(backup, 'utf8'), '{"v":1}');
   h.cleanupCodexHook('cx', cwd);
   assert.strictEqual(fs.readFileSync(hooksPath, 'utf8'), '{"v":2}');
   assert.ok(!fs.existsSync(backup));
 
-  fs.writeFileSync(hooksPath, '{"v":1}');
-  h.setupCodexHook('cx', cwd);
-  fs.writeFileSync(hooksPath, '{"v":2}');
-  h.setupCodexHook('cx', cwd);
-  h.cleanupCodexHook('cx', cwd);
-  assert.strictEqual(fs.readFileSync(hooksPath, 'utf8'), '{"v":2}');
-
-  fs.writeFileSync(hooksPath, '{"v":1}');
-  h.setupCodexHook('cx', cwd);
+  legacyCodexHooks(REGISTRY_DIR, cwd, '{"v":1}');
   fs.unlinkSync(hooksPath);
   h.cleanupCodexHook('cx', cwd);
   assert.strictEqual(fs.readFileSync(hooksPath, 'utf8'), '{"v":1}');
 });
 
-test('setupCodexHook: a crash-left Clodex body from another build never overwrites the user backup', () => {
+test('cleanupCodexHook: a crash-left Clodex body from another build gives the user backup back', () => {
   const REGISTRY_DIR = tmp();
   const cwd = tmp();
   const h = mk(REGISTRY_DIR);
-  const hooksPath = path.join(cwd, '.codex', 'hooks.json');
-  fs.mkdirSync(path.join(cwd, '.codex'), { recursive: true });
-  fs.writeFileSync(hooksPath, '{"v":1}');
-  h.setupCodexHook('cx', cwd);
-  const foreign = JSON.stringify({ hooks: { SessionStart: [{ matcher: '', hooks: [{ type: 'command', command: '/elsewhere/codex-session-hook.sh' }] }] } });
-  fs.writeFileSync(hooksPath, foreign);
+  const hooksPath = legacyCodexHooks(REGISTRY_DIR, cwd, '{"v":1}');
+  fs.writeFileSync(hooksPath, JSON.stringify({ hooks: { SessionStart: [{ matcher: '', hooks: [{ type: 'command', command: '/elsewhere/codex-session-hook.sh' }] }] } }));
   h.setupCodexHook('cx', cwd);
   assert.strictEqual(fs.readFileSync(hooksPath + '.wb-wrap-backup', 'utf8'), '{"v":1}');
   h.cleanupCodexHook('cx', cwd);
@@ -1650,7 +1603,7 @@ test('cleanupCodexHook: a failing backup restore does not throw out of the teard
   const REGISTRY_DIR = tmp();
   const cwd = tmp();
   const h = mk(REGISTRY_DIR);
-  h.setupCodexHook('cy', cwd);
+  legacyCodexHooks(REGISTRY_DIR, cwd);
   const backup = path.join(cwd, '.codex', 'hooks.json.wb-wrap-backup');
   fs.mkdirSync(path.join(backup, 'x'), { recursive: true });
   assert.ok(fs.statSync(backup).isDirectory());

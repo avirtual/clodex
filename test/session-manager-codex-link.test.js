@@ -6,17 +6,18 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createSessionManager } = require('../session-manager');
+const { createCliHooks } = require('../cli-hooks');
 const { pathFor, runDirFor } = require('../clodex-paths');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const { isHumanPtyInput, draftChunkSignal } = require('../proxy-util');
 
 const RESUME_ID = '01a0da2a-6469-7632-88a4-67b6ba1a041a';
 
-function mkCodex({ pollMs = 1, deadlineMs = 60000, slowPollMs = 5000 } = {}) {
-  const root = mkTmpRoot('clx-codex-link-');
+function mkCodex({ pollMs = 1, deadlineMs = 60000, slowPollMs = 5000, rootPrefix = 'clx-codex-link-', realHooks = false } = {}) {
+  const root = mkTmpRoot(rootPrefix);
   const userData = mkTmpRoot('clx-codex-link-ud-');
   const home = path.join(root, 'codex-home');
-  const work = fs.realpathSync(mkTmpRoot('clx-codex-link-work-'));
+  const work = fs.realpathSync(mkTmpRoot(`${rootPrefix}work-`));
   fs.mkdirSync(home, { recursive: true });
   const spawns = [];
   const warns = [];
@@ -51,7 +52,7 @@ function mkCodex({ pollMs = 1, deadlineMs = 60000, slowPollMs = 5000 } = {}) {
     log: { info: () => {}, warn: (scope, msg) => warns.push([scope, msg]), error: () => {}, debug: () => {} },
     resolveProxyAgentId: ({ name }) => name,
     getPromptLibrary: () => ({ list: () => [], get: () => null, raw: () => null }),
-    setupCodexHook: (n) => fs.mkdirSync(runDirFor(root, n), { recursive: true }),
+    setupCodexHook: realHooks ? createCliHooks({ REGISTRY_DIR: root, memoryStore: { list: () => [] }, getUiSettings: () => ({ get: () => ({}) }), nodeInterp: process.execPath }).setupCodexHook : (n) => fs.mkdirSync(runDirFor(root, n), { recursive: true }),
     cleanupCodexHook: () => {},
     buildIpcPrompt: () => '',
     readAppendBodies: () => [],
@@ -86,7 +87,7 @@ function mkCodex({ pollMs = 1, deadlineMs = 60000, slowPollMs = 5000 } = {}) {
     return p;
   };
   const link = (name) => pathFor(root, name, 'transcript');
-  return { m, home, work, spawns, warns, create, stop, writeRollout, link };
+  return { m, root, home, work, spawns, warns, create, stop, writeRollout, link };
 }
 
 const today = () => new Date().toISOString().slice(0, 10).replace(/-/g, '/');
@@ -214,5 +215,72 @@ test('t1207: terminal auto-replies written to an untyped seat do not count as it
     assert.strictEqual(s.firstInputAt, undefined);
     assert.strictEqual(outcome, null);
     assert.throws(() => fs.lstatSync(f.link('cx')), /ENOENT/);
+  } finally { f.stop('cx'); }
+});
+
+function parseTomlInline(src) {
+  let i = 0;
+  const ws = () => { while (src[i] === ' ') i += 1; };
+  const str = () => {
+    let j = i + 1;
+    while (src[j] !== '"') j += src[j] === '\\' ? 2 : 1;
+    const out = JSON.parse(src.slice(i, j + 1));
+    i = j + 1;
+    return out;
+  };
+  const key = () => {
+    if (src[i] === '"') return str();
+    const k = /^[A-Za-z0-9_-]+/.exec(src.slice(i))[0];
+    i += k.length;
+    return k;
+  };
+  const list = (close, item) => {
+    i += 1; ws();
+    while (src[i] !== close) { item(); ws(); if (src[i] === ',') { i += 1; ws(); } }
+    i += 1;
+  };
+  const value = () => {
+    ws();
+    if (src[i] === '"') return str();
+    if (src[i] === '[') { const out = []; list(']', () => out.push(value())); return out; }
+    if (src[i] === '{') {
+      const out = {};
+      list('}', () => { const k = key(); ws(); assert.strictEqual(src[i], '='); i += 1; out[k] = value(); });
+      return out;
+    }
+    throw new Error(`unexpected ${src[i]} at ${i}`);
+  };
+  const v = value();
+  assert.strictEqual(i, src.length, 'the whole value parsed');
+  return v;
+}
+
+test('t2773: a fresh and a resumed codex pty seat carry the hook as a -c override and the update check off, and leave no .codex/hooks.json in the cwd', async () => {
+  const f = mkCodex({ realHooks: true });
+  await f.create('cx');
+  await f.create('cy', RESUME_ID);
+  try {
+    const hook = `hooks.SessionStart=[{matcher="",hooks=[{type="command",command="${f.root}/codex-session-hook.sh"}]}]`;
+    const head = ['--enable', 'hooks', '-c', hook, '--no-alt-screen', '-c', 'check_for_update_on_startup=false', '-c', '', '--add-dir', path.join(f.root, 'messages')];
+    assert.deepStrictEqual(f.spawns.map((s) => s.args), [
+      [...head, '-c', `model_instructions_file=${f.root}/run/cx/instructions.md`],
+      [...head, '-c', `model_instructions_file=${f.root}/run/cy/instructions.md`, 'resume', RESUME_ID],
+    ]);
+    for (const { args } of f.spawns) {
+      assert.deepStrictEqual(args.filter((a) => /^hooks\.SessionStart=|^check_for_update_on_startup=|bypass-hook-trust|bypass_hook_trust/.test(a)), [hook, 'check_for_update_on_startup=false']);
+    }
+    assert.deepStrictEqual(fs.readdirSync(f.work), []);
+  } finally { f.stop('cx'); f.stop('cy'); }
+});
+
+test('t2773: a registry path with a space and both quotes round-trips through the hook override value', async () => {
+  const f = mkCodex({ realHooks: true, rootPrefix: 'clx codex "q\'s\\ ' });
+  await f.create('cx');
+  try {
+    assert.match(f.root, / codex "q's\\ /, 'ENTER: the fixture path carries the hostile characters');
+    const [, value] = f.spawns[0].args.find((a) => a.startsWith('hooks.SessionStart=')).match(/^hooks\.SessionStart=(.*)$/s);
+    assert.deepStrictEqual(parseTomlInline(value), [{ matcher: '', hooks: [{ type: 'command', command: path.join(f.root, 'codex-session-hook.sh') }] }]);
+    assert.ok(fs.existsSync(path.join(f.root, 'codex-session-hook.sh')));
+    assert.deepStrictEqual(fs.readdirSync(f.work), []);
   } finally { f.stop('cx'); }
 });

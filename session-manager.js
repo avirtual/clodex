@@ -2263,9 +2263,13 @@ function createSessionManager(deps) {
             args = stripped.args;
             if (stripped.dropped.length) log.info('session', `stream ${name}: codex app-server refuses ${[...new Set(stripped.dropped)].join(' ')}; posture and model ride the codec`);
           }
-          setupCodexHook(name, cwd);
+          const codexHookArg = setupCodexHook(name, cwd);
           if (!args.includes('hooks') && !args.includes('codex_hooks')) args.push('--enable', 'hooks');
+          if (codexHookArg) args.push('-c', codexHookArg);
           if (!streamIo && !args.includes('--no-alt-screen')) args.push('--no-alt-screen');
+          if (!streamIo && !args.some((a) => typeof a === 'string' && a.startsWith('check_for_update_on_startup='))) {
+            args.push('-c', 'check_for_update_on_startup=false');
+          }
           if (!streamIo && !args.some(a => a.startsWith('tui.status_line'))) {
             args.push('-c', codexStatusLineArg(getUiSettings()));
           }

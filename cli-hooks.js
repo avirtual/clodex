@@ -35,6 +35,18 @@ function holdsOurs(p, body) {
   } catch { return false; }
 }
 
+function tomlString(s) {
+  return JSON.stringify(String(s)).replace(/\x7f/g, '\\u007f');
+}
+
+function tomlInline(v) {
+  if (Array.isArray(v)) return `[${v.map(tomlInline).join(',')}]`;
+  if (v && typeof v === 'object') {
+    return `{${Object.entries(v).map(([k, x]) => `${/^[A-Za-z0-9_-]+$/.test(k) ? k : tomlString(k)}=${tomlInline(x)}`).join(',')}}`;
+  }
+  return tomlString(v);
+}
+
 // `composeRoster` is injected rather than imported: this module must stay
 // electron-free and free of session state, and resolving a team needs both a cwd
 // and the live seat list. Absent (or returning null) it simply contributes
@@ -984,7 +996,7 @@ exit 0
     return settingsPath;
   }
 
-  function setupCodexHook(name, cwd) {
+  function setupCodexHook(name) {
     ensureSeatLink({ root: REGISTRY_DIR, name, kind: 'run', fs });
     ensureDir(runDirFor(REGISTRY_DIR, name));
     const scriptPath = path.join(REGISTRY_DIR, 'codex-session-hook.sh');
@@ -1022,33 +1034,19 @@ OUTPUT="\${RUNDIR}/hook-output.json"
 [ -f "$OUTPUT" ] && cat "$OUTPUT" || exit 0
 `;
     fs.writeFileSync(scriptPath, script, { mode: 0o700 });
+    return codexHookOverride(scriptPath);
+  }
 
-    const codexDir = path.join(cwd, '.codex');
-    const hooksPath = path.join(codexDir, 'hooks.json');
-    const backupPath = hooksPath + '.wb-wrap-backup';
-
-    fs.mkdirSync(codexDir, { recursive: true });
-    const body = codexHooksBody(scriptPath);
-    // Our bytes in either slot are not a user config: backing them up hands the
-    // next cleanup our hook to restore as theirs.
-    if (holdsOurs(backupPath, body)) {
-      try { fs.unlinkSync(backupPath); } catch {}
-    }
-    if (fs.existsSync(hooksPath) && !holdsOurs(hooksPath, body)) {
-      fs.copyFileSync(hooksPath, backupPath);
-    }
-    fs.writeFileSync(hooksPath, body);
+  function codexSessionStart(scriptPath) {
+    return [{ matcher: '', hooks: [{ type: 'command', command: scriptPath }] }];
   }
 
   function codexHooksBody(scriptPath) {
-    return JSON.stringify({
-      hooks: {
-        SessionStart: [{
-          matcher: '',
-          hooks: [{ type: 'command', command: scriptPath }]
-        }]
-      }
-    });
+    return JSON.stringify({ hooks: { SessionStart: codexSessionStart(scriptPath) } });
+  }
+
+  function codexHookOverride(scriptPath) {
+    return `hooks.SessionStart=${tomlInline(codexSessionStart(scriptPath))}`;
   }
 
   // rmSync on a symlink removes the LINK, so the real dir is named first or exit

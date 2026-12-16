@@ -4,7 +4,6 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { createCliHooks } = require('../cli-hooks');
 const { createEngine } = require('./lib/engine-isolation');
 
 test('engine reconcileCodexSwaps: a live codex session in the cwd blocks the restore; once gone, the restore runs', () => {
@@ -19,11 +18,8 @@ test('engine reconcileCodexSwaps: a live codex session in the cwd blocks the res
   try {
     const cwd = mkTmpRoot('clodex-codexrec-cwd-');
     fs.mkdirSync(path.join(cwd, '.codex'), { recursive: true });
-    fs.writeFileSync(path.join(cwd, '.codex', 'hooks.json'), '{"orig":true}');
-    createCliHooks({
-      REGISTRY_DIR: eng.REGISTRY_DIR, memoryStore: { list: () => [] },
-      getUiSettings: () => ({ get: () => ({}) }), nodeInterp: process.execPath,
-    }).setupCodexHook('cx', cwd);
+    fs.writeFileSync(path.join(cwd, '.codex', 'hooks.json.wb-wrap-backup'), '{"orig":true}');
+    fs.writeFileSync(path.join(cwd, '.codex', 'hooks.json'), JSON.stringify({ hooks: { SessionStart: [{ matcher: '', hooks: [{ type: 'command', command: path.join(eng.REGISTRY_DIR, 'codex-session-hook.sh') }] }] } }));
     const hooks = path.join(cwd, '.codex', 'hooks.json');
     assert.notStrictEqual(fs.readFileSync(hooks, 'utf8'), '{"orig":true}', 'ENTER: the swap is on disk');
 
