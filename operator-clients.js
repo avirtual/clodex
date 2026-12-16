@@ -8,7 +8,7 @@ const TOKEN_PREFIX = 'opc_';
 const TEAM_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const ID_RE = /^opc-[0-9a-f]{16}$/;
 const HASH_RE = /^[0-9a-f]{64}$/;
-const READ_VERBS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seat_output', 'events']);
+const READ_VERBS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'events']);
 const ACT_VERBS = Object.freeze(['message_lead', 'request_status']);
 const VERBS = Object.freeze([...READ_VERBS, ...ACT_VERBS]);
 const LABEL_MAX = 80;
@@ -24,13 +24,29 @@ function publicRow(r) {
     created: r.created,
     revoked: r.revoked,
     grants: r.grants.map((g) => ({ team: g.team, verbs: g.verbs.slice() })),
+    records: Array.isArray(r.records) ? r.records.slice() : [],
+    inbox: r.inbox === true,
   };
 }
 
 function validRow(r) {
   return !!r && typeof r === 'object' && ID_RE.test(r.id) && typeof r.label === 'string'
     && HASH_RE.test(r.hash) && Array.isArray(r.grants)
-    && r.grants.every((g) => g && TEAM_RE.test(g.team) && Array.isArray(g.verbs) && g.verbs.every((v) => VERBS.includes(v)));
+    && r.grants.every((g) => g && TEAM_RE.test(g.team) && Array.isArray(g.verbs) && g.verbs.every((v) => VERBS.includes(v)))
+    && (r.records === undefined || (Array.isArray(r.records) && r.records.every((s) => typeof s === 'string' && TEAM_RE.test(s))))
+    && (r.inbox === undefined || typeof r.inbox === 'boolean');
+}
+
+function normalizeRecords(records) {
+  if (!Array.isArray(records)) return { error: 'records must be a list of scopes' };
+  const out = [];
+  for (const s of records) {
+    if (typeof s !== 'string' || s === '' || s.includes('*') || !TEAM_RE.test(s)) {
+      return { error: `bad record scope: ${JSON.stringify(s)}` };
+    }
+    if (!out.includes(s)) out.push(s);
+  }
+  return { records: out };
 }
 
 function normalizeGrants(grants) {
@@ -124,14 +140,24 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now }) {
     });
   }
 
-  function setGrants(id, grants) {
+  function setGrants(id, grants, extra) {
     return mutate((rows, valid) => {
       const row = valid.find((r) => r.id === id);
       if (!row) return { ok: false, error: 'no such client' };
       if (row.revoked != null) return { ok: false, error: 'client is revoked' };
       const n = normalizeGrants(grants);
       if (n.error) return { ok: false, error: n.error };
+      const more = extra && typeof extra === 'object' ? extra : {};
+      let records = null;
+      if (more.records !== undefined) {
+        const r = normalizeRecords(more.records);
+        if (r.error) return { ok: false, error: r.error };
+        records = r.records;
+      }
+      if (more.inbox !== undefined && typeof more.inbox !== 'boolean') return { ok: false, error: 'inbox must be true or false' };
       row.grants = n.grants;
+      if (records) row.records = records;
+      if (more.inbox !== undefined) row.inbox = more.inbox;
       write(rows);
       return { ok: true, client: publicRow(row) };
     });
@@ -160,7 +186,18 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now }) {
     return !!g && g.verbs.includes(verb);
   }
 
-  return { create, list, revoke, setGrants, identify, get, allows, on };
+  function allowsRecords(id, scope) {
+    if (!TEAM_RE.test(String(scope))) return false;
+    const row = get(id);
+    return !!row && row.records.includes(scope);
+  }
+
+  function allowsInbox(id) {
+    const row = get(id);
+    return !!row && row.inbox === true;
+  }
+
+  return { create, list, revoke, setGrants, identify, get, allows, allowsRecords, allowsInbox, on };
 }
 
 module.exports = { createOperatorClients, isClientToken, READ_VERBS, ACT_VERBS, TOKEN_PREFIX, FILE_NAME };
