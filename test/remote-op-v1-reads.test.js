@@ -223,7 +223,7 @@ test('seatTeamLookup reads each team manifest once however many seats it resolve
   const home = mkTmpRoot('op-v1-reads-teams-');
   for (const [name, lead] of [['a', 'a-lead'], ['b', 'b-lead']]) {
     fs.mkdirSync(path.join(home, 'teams', name), { recursive: true });
-    fs.writeFileSync(path.join(home, 'teams', name, 'team.json'), JSON.stringify({ version: 3, lead, root: mkTmpRoot('op-v1-reads-root-'), roles: {} }));
+    fs.writeFileSync(path.join(home, 'teams', name, 'team.json'), JSON.stringify({ version: 3, lead, root: mkTmpRoot('op-v1-reads-root-'), roles: { lead: { brief: 'lead' } } }));
   }
   const reads = [];
   const counting = { ...fs, readFileSync: (p, ...a) => { if (String(p).endsWith('team.json')) reads.push(p); return fs.readFileSync(p, ...a); } };
