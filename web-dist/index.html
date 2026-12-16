@@ -47180,8 +47180,9 @@ void main() {
         if (!s.client) return "read only on this peer";
         const link = s.unencrypted ? " \xB7 the link is not encrypted" : "";
         if (!Array.isArray(s.allows)) return `access not read yet${link}`;
-        const acts = s.allows.filter((v) => ACT_WORDS[v]).map((v) => ACT_WORDS[v]);
         const seen = s.observedAt ? timeOf(s.observedAt) : "";
+        if (s.revoked) return `that machine no longer accepts the Assistant${seen ? ` (as of ${seen})` : ""}${link}`;
+        const acts = s.allows.filter((v) => ACT_WORDS[v]).map((v) => ACT_WORDS[v]);
         return `${acts.length ? acts.join(", ") : "read only on that machine"}${seen ? ` (as of ${seen})` : ""}${link}`;
       }
       function peerTeamText(s, timeOf) {

@@ -45,6 +45,7 @@ const { allParkedTexts } = require('./pending-store');
 const { createService: createOpAssistantService, CONFIG_FILE: OP_ASSISTANT_CONFIG } = require('./operator-assistant-service');
 const { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts } = require('./operator-assistant-ports');
 const { createOperatorClient } = require('./operator-client');
+const { peerDest } = require('./operator-assistant-members');
 const clodexRecords = require('./scripts/clodex-records');
 
 function diagWarning(d = {}) {
@@ -236,7 +237,8 @@ function createOpAssistant({
       transcriptPath: (name) => fsImpl.realpathSync(pathFor(registryDir, name, 'transcript')),
       tailMessages, execFile, fs: fsImpl, path, notifications, recordsLib: clodexRecords, recordsRoot, hostInfo,
     });
-    const opClient = peerConnection ? createOperatorClient({ home, fs: fsImpl }) : null;
+    const peerRowOf = (id) => { const rows = typeof peerRows === 'function' ? peerRows() : null; return (Array.isArray(rows) ? rows : []).find((r) => r && !r.disabled && r.id === id) || null; };
+    const opClient = peerConnection ? createOperatorClient({ home, fs: fsImpl, destOf: (id) => { const r = peerRowOf(id); return r ? peerDest(r) : null; } }) : null;
     const peerBase = (id) => { const c = peerConnection(id); return c && typeof c.url === 'string' ? c.url : null; };
     const peer = peerConnection ? choosePeerPorts({ peer: createPeerPorts({ connection: peerConnection }), remote: createRemotePorts({ client: opClient, baseUrlOf: peerBase }), connected: (id) => opClient.has(id) }) : null;
     const svc = createService({

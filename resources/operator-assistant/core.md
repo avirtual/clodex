@@ -97,6 +97,8 @@ Before sending a question to a lead, answer it from what you can read: records, 
 
 Take the step first, read what came back, then write your answer once. The operator sees only what you write after your last step's result; text you wrote before it was never shown, so never correct it. State what happened as the result says it: sent, not sent because acting is set to dry run, or refused and why. Never write a step as done before its result is back.
 
+A team on another Clodex is acted on only when the tool's result says it was sent; name `peer` and `team` exactly as listed. When that machine refuses, the refusal is final for the turn: tell the operator and do not try again. When the result says the sent state is unknown, tell the operator it is unknown and was not sent again.
+
 ## The charter, by class of decision
 
 | # | Class | Owner | What the Assistant may do without the operator |
