@@ -76,7 +76,7 @@ test('scanCodexState: a sequence split across two chunks is seen once, unknown f
   assert.deepStrictEqual(f.events, [{ state: 'idle', kind: null, id: null }]);
 });
 
-test('a codex seat is blocked after the split blocked sequence; a dm and a spec reach the pty zero times while blocked and once each, in order, after clear', async (t) => {
+test('_scanCodexState, _beginCodexPrompt, _noteCodexPromptToLead, _endCodexPrompt: a codex seat is blocked after the split blocked sequence; a dm and a spec reach the pty zero times while blocked and once each, in order, after clear', async (t) => {
   const p = probe();
   const { s, writes } = await seat(p, 'cx', 'codex');
   const leadDms = [];
