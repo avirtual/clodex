@@ -1225,6 +1225,9 @@ const teamsOfRoot = (root) => {
   return names.filter((n) => { try { return loadManifest(n).root === root; } catch { return false; } });
 };
 const ticketEvents = createTicketEvents({ store: ticketsStore, teamsOfRoot, warn: (msg) => log.warn('tickets', msg) });
+const { createOperatorEvents } = require('./operator-events');
+const operatorEvents = createOperatorEvents({ crypto });
+ticketEvents.on((ev) => operatorEvents.pushTicket(ev));
 const SessionManager = createSessionManager({
     ticketsStore,
     clodentToolList,
@@ -1457,6 +1460,7 @@ const SessionManager = createSessionManager({
   restartSession: (...a) => restartSession(...a),
   getPluginHooks: () => (pluginHost ? pluginHost.hooks : null),
   onActivity: (name, state, turnEnd) => { if (opAssistant && typeof opAssistant.seatActivity === 'function') opAssistant.seatActivity(name, state, turnEnd); },
+  onAttention: (name, attn) => { const t = teamOfSeat(name); if (t && typeof t.name === 'string') operatorEvents.pushAttention(name, t.name, attn); },
 });
 const manager = new SessionManager();
 const { deleteCheck: teamDeleteCheck, deleteGated: teamDeleteGated } = createTeamDelete({
@@ -2048,7 +2052,7 @@ const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerS
   parseCtxFile, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
   claimOutbox, listOutboxOrigins,
   manager, proxyPoller, loadManifest, listTeams, gitWorktree,
-  operatorClients,
+  operatorClients, operatorEvents,
   teamOfSeat: (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; },
   getPeerManager: () => peerManager,
   getTunnelManager: () => tunnelManager,
