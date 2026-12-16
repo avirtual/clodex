@@ -1,0 +1,414 @@
+'use strict';
+
+const { test, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert');
+const http = require('node:http');
+const net = require('node:net');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
+const { RemoteServer } = require('../remote');
+const { createOperatorClients } = require('../operator-clients');
+const { createOperatorOps, OP_RE } = require('../operator-ops');
+const { createOperatorEvents } = require('../operator-events');
+const { createOperatorClient, FILE_NAME } = require('../operator-client');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+
+const PAGE = path.join(__dirname, '..', 'renderer', 'remote.html');
+const OP = 'op-secret-made-up-0003';
+const BOOT = 'abcdef0123456789';
+const NODE = 'peer-x';
+
+let dir, clients, events, server, port, base;
+let reader, actor, gone, streamer;
+const delivered = [];
+const outputs = [];
+const SECRETS = [];
+
+function trackedRequest(log, hook = null) {
+  return (opts, onRes) => {
+    const { secure, ...rest } = opts;
+    log.push({ method: opts.method, path: opts.path, headers: { ...opts.headers } });
+    if (hook) {
+      const out = hook(opts, onRes, rest);
+      if (out) return out;
+    }
+    return http.request(rest, onRes);
+  };
+}
+
+function mkClient(extra = {}) {
+  const home = mkTmpRoot('op-client-home-');
+  const c = createOperatorClient({ home: path.join(home, 'assistant'), fs, now: () => 4242, ...extra });
+  return { c, home: path.join(home, 'assistant') };
+}
+
+const record = (x) => { outputs.push(JSON.stringify(x)); return x; };
+
+before(async () => {
+  dir = mkTmpRoot('op-client-node-');
+  clients = createOperatorClients({ dir, fs, crypto, now: () => 1 });
+  reader = clients.create({ label: 'reader' });
+  clients.setGrants(reader.id, [{ team: 'a', verbs: ['board', 'ticket', 'seats', 'seat_output', 'seat_files', 'message_lead'] }]);
+  actor = clients.create({ label: 'actor' });
+  clients.setGrants(actor.id, [{ team: 'a', verbs: ['board', 'message_lead', 'request_status'] }]);
+  gone = clients.create({ label: 'gone' });
+  clients.setGrants(gone.id, [{ team: 'a', verbs: ['board'] }]);
+  clients.revoke(gone.id);
+  streamer = clients.create({ label: 'streamer' });
+  clients.setGrants(streamer.id, [{ team: 'a', verbs: ['events'] }]);
+  SECRETS.push(reader.token, actor.token, gone.token, streamer.token);
+  const ops = createOperatorOps({ dir, fs, now: () => 1000 });
+  fs.writeFileSync(path.join(dir, 'operator-ops.jsonl'), JSON.stringify({
+    client: actor.id, op: 'stale-op-0001', team: 'a', verb: 'message_lead', hash: ops.hashOf('hi'), len: 2, state: 'accepted', reason: null, time: 900,
+  }) + '\n', { mode: 0o600 });
+  events = createOperatorEvents({ crypto, now: () => 5000, ringSize: 3, bootId: BOOT });
+  server = new RemoteServer({
+    port: 0, host: '127.0.0.1', pagePath: PAGE, token: OP,
+    hostLabel: 'node-x', version: '9.9.9', warn: () => {},
+    getSessions: () => [{ name: 'a-hand', type: 'claude' }],
+    getTranscript: async (name) => ({ ok: true, messages: [{ seq: 7, role: 'assistant', seat: name }] }),
+    send: () => ({ ok: true }),
+    getTeam: (name) => (name === 'a' ? { name, roles: [] } : null),
+    listTickets: () => [{ id: 't1', team: 'a', state: 'open', spec: 'A\n' }],
+    opClients: clients, opEvents: events, opOps: ops,
+    resolveLead: async (team) => (team === 'a' ? 'a-lead' : null),
+    deliverOperatorAct: (...args) => { delivered.push(args); return { ok: true }; },
+    teamOfSeat: (seat) => (seat === 'a-hand' ? 'a' : null),
+  });
+  await server.start();
+  port = server.port;
+  base = `http://127.0.0.1:${port}`;
+});
+
+after(() => {
+  server.stop();
+  const all = outputs.join('\n');
+  for (const s of SECRETS) assert.ok(!all.includes(s), 'a token leaked into a return value');
+});
+
+beforeEach(() => { delivered.length = 0; });
+
+test('the token file is 0600 in a 0700 dir, takes only the opc_ shape, and exposes presence only', () => {
+  const { c, home } = mkClient();
+  assert.deepStrictEqual(Object.keys(c).sort(), ['clearToken', 'forNode', 'has', 'setToken']);
+  assert.strictEqual(c.has(NODE), false);
+  const bad = record(c.setToken(NODE, `${reader.token}0`));
+  assert.strictEqual(bad.ok, false);
+  assert.ok(!fs.existsSync(path.join(home, FILE_NAME)));
+  for (const shape of ['opc_' + 'A'.repeat(64), 'opc_123', reader.token.slice(4), 42, null]) {
+    assert.strictEqual(c.setToken(NODE, shape).ok, false, String(shape));
+  }
+  assert.deepStrictEqual(record(c.setToken(NODE, reader.token)), { ok: true });
+  assert.strictEqual(fs.statSync(home).mode & 0o777, 0o700);
+  assert.strictEqual(fs.statSync(path.join(home, FILE_NAME)).mode & 0o777, 0o600);
+  const doc = JSON.parse(fs.readFileSync(path.join(home, FILE_NAME), 'utf8'));
+  assert.deepStrictEqual(doc, { v: 1, nodes: { [NODE]: { token: reader.token, added: 4242 } } });
+  assert.strictEqual(c.has(NODE), true);
+  const api = c.forNode(NODE, base);
+  assert.deepStrictEqual(Object.keys(api).sort(), ['act', 'events', 'get', 'hello', 'outcome']);
+  assert.deepStrictEqual(record(c.clearToken(NODE)), { ok: true, cleared: true });
+  assert.strictEqual(c.has(NODE), false);
+});
+
+test('a token file open to other users is refused for reads and writes', async () => {
+  const { c, home } = mkClient();
+  assert.strictEqual(c.setToken(NODE, reader.token).ok, true);
+  fs.chmodSync(path.join(home, FILE_NAME), 0o644);
+  assert.strictEqual(c.has(NODE), false);
+  const w = record(c.setToken('other', actor.token));
+  assert.strictEqual(w.ok, false);
+  assert.match(w.error, /0600/);
+  assert.strictEqual(c.clearToken(NODE).ok, false);
+  const r = record(await c.forNode(NODE, base).hello());
+  assert.strictEqual(r.code, 'no token');
+});
+
+test('an unparseable token file reads as no tokens and refuses every write', () => {
+  const { c, home } = mkClient();
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(home, FILE_NAME), '{ nope', { mode: 0o600 });
+  assert.strictEqual(c.has(NODE), false);
+  assert.strictEqual(record(c.setToken(NODE, reader.token)).ok, false);
+  assert.strictEqual(c.clearToken(NODE).ok, false);
+  assert.strictEqual(fs.readFileSync(path.join(home, FILE_NAME), 'utf8'), '{ nope');
+});
+
+test('the token travels in the Authorization header only, never in the path or query', async () => {
+  const log = [];
+  const { c } = mkClient({ request: trackedRequest(log) });
+  c.setToken(NODE, reader.token);
+  const api = c.forNode(NODE, base);
+  const hello = record(await api.hello());
+  assert.strictEqual(hello.ok, true);
+  assert.deepStrictEqual(hello.value.client, { id: reader.id, label: 'reader' });
+  assert.strictEqual(record(await api.get('teams/a/board', { limit: 5 })).ok, true);
+  assert.strictEqual(record(await api.get('hello', { token: 'x' })).code, 'malformed');
+  assert.strictEqual(log.length, 2);
+  for (const row of log) {
+    assert.strictEqual(row.headers.Authorization, `Bearer ${reader.token}`);
+    assert.ok(!row.path.includes(reader.token) && !/token/i.test(row.path), row.path);
+  }
+});
+
+test('each failure resolves to its code: no token, unreachable, denied, unauthorized, not found, malformed, error', async () => {
+  const { c } = mkClient();
+  c.setToken(NODE, reader.token);
+  c.setToken('revoked', gone.token);
+  const closed = net.createServer();
+  await new Promise((r) => closed.listen(0, '127.0.0.1', r));
+  const deadPort = closed.address().port;
+  await new Promise((r) => closed.close(r));
+  const api = c.forNode(NODE, base);
+  const rows = [
+    ['no token', () => c.forNode('nobody', base).hello()],
+    ['unreachable', () => c.forNode(NODE, `http://127.0.0.1:${deadPort}`).hello()],
+    ['denied', () => api.get('teams/b/board')],
+    ['unauthorized', () => c.forNode('revoked', base).hello()],
+    ['not found', () => api.get('teams/a/tickets/t9')],
+    ['malformed', () => api.act('a', { verb: 'nope', text: 'x' })],
+    ['error', () => api.get('teams/a/seats/a-hand/files')],
+  ];
+  for (const [code, run] of rows) {
+    const out = record(await run());
+    assert.strictEqual(out.ok, false, code);
+    assert.strictEqual(out.code, code, `${code}: ${JSON.stringify(out)}`);
+    assert.strictEqual(typeof out.error, 'string', code);
+  }
+  const denied = record(await api.get('teams/b/board'));
+  assert.deepStrictEqual({ team: denied.team, verb: denied.verb }, { team: 'b', verb: 'board' });
+  const page = record(await api.get('teams/a/seats/a-hand/output', { limit: 10 }));
+  assert.strictEqual(page.value.messages[0].seq, 7);
+});
+
+test('a reply that never comes is unreachable after the timeout', async () => {
+  const pending = [];
+  const timers = { setTimeout: (fn, ms) => { pending.push({ fn, ms }); return pending.length; }, clearTimeout: () => {} };
+  const silent = net.createServer(() => {});
+  const conn = new Promise((r) => silent.once('connection', r));
+  await new Promise((r) => silent.listen(0, '127.0.0.1', r));
+  const { c } = mkClient({ timers });
+  c.setToken(NODE, reader.token);
+  const call = c.forNode(NODE, `http://127.0.0.1:${silent.address().port}`).hello();
+  await conn;
+  assert.deepStrictEqual(pending.map((p) => p.ms), [8000]);
+  pending[0].fn();
+  const out = record(await call);
+  assert.strictEqual(out.code, 'unreachable');
+  await new Promise((r) => silent.close(r));
+});
+
+test('an act is delivered once and its outcome passes through, unknown included', async () => {
+  const { c } = mkClient();
+  c.setToken(NODE, actor.token);
+  const api = c.forNode(NODE, base);
+  const out = record(await api.act('a', { verb: 'message_lead', text: 'hello lead' }));
+  assert.strictEqual(out.ok, true);
+  assert.match(out.value.op, OP_RE);
+  assert.deepStrictEqual({ ...out.value, op: null }, { op: null, team: 'a', verb: 'message_lead', state: 'delivered', reason: null });
+  assert.deepStrictEqual(delivered, [['a-lead', 'hello lead']]);
+  const again = record(await api.outcome(out.value.op));
+  assert.strictEqual(again.value.state, 'delivered');
+  const stale = record(await api.act('a', { op: 'stale-op-0001', verb: 'message_lead', text: 'hi' }));
+  assert.strictEqual(stale.ok, true);
+  assert.strictEqual(stale.value.state, 'unknown');
+  assert.strictEqual(delivered.length, 1);
+});
+
+test('a lost act reply is resolved by outcome lookup on the same op, with one POST and one delivery', async () => {
+  const log = [];
+  let drop = true;
+  const request = trackedRequest(log, (opts, onRes, rest) => {
+    if (opts.method !== 'POST' || !drop) return null;
+    drop = false;
+    const req = http.request(rest, (res) => {
+      res.resume();
+      res.on('end', () => req.emit('error', Object.assign(new Error(`socket hang up ${actor.token}`), { code: 'ECONNRESET' })));
+    });
+    return req;
+  });
+  const { c } = mkClient({ request });
+  c.setToken(NODE, actor.token);
+  const out = record(await c.forNode(NODE, base).act('a', { op: 'lost-op-0001', verb: 'message_lead', text: 'once' }));
+  assert.strictEqual(out.ok, true, JSON.stringify(out));
+  assert.strictEqual(out.value.state, 'delivered');
+  assert.strictEqual(out.value.op, 'lost-op-0001');
+  assert.deepStrictEqual(log.map((r) => `${r.method} ${r.path}`), [
+    'POST /api/op/v1/teams/a/acts',
+    'GET /api/op/v1/ops/lost-op-0001',
+  ]);
+  assert.strictEqual(delivered.length, 1);
+});
+
+test('lookups that all fail give unreachable with sent unknown after three tries a second apart', async () => {
+  const log = [];
+  const waits = [];
+  const request = trackedRequest(log, (opts, onRes, rest) => {
+    const req = http.request(rest, (res) => {
+      res.resume();
+      res.on('end', () => req.emit('error', new Error('socket hang up')));
+    });
+    return req;
+  });
+  const { c } = mkClient({ request, sleepFn: async (ms) => { waits.push(ms); } });
+  c.setToken(NODE, actor.token);
+  const out = record(await c.forNode(NODE, base).act('a', { op: 'lost-op-0002', verb: 'message_lead', text: 'twice?' }));
+  assert.deepStrictEqual({ ...out, error: null }, { ok: false, code: 'unreachable', error: null, op: 'lost-op-0002', sent: 'unknown' });
+  assert.deepStrictEqual(log.map((r) => r.method), ['POST', 'GET', 'GET', 'GET']);
+  assert.ok(log.slice(1).every((r) => r.path === '/api/op/v1/ops/lost-op-0002'));
+  assert.deepStrictEqual(waits, [1000, 1000]);
+  assert.strictEqual(delivered.length, 1);
+});
+
+test('an act refused at connect is not looked up, and a 403 is returned once and never retried', async () => {
+  const log = [];
+  const { c } = mkClient({ request: trackedRequest(log) });
+  c.setToken(NODE, reader.token);
+  c.setToken('dead', reader.token);
+  const closed = net.createServer();
+  await new Promise((r) => closed.listen(0, '127.0.0.1', r));
+  const deadPort = closed.address().port;
+  await new Promise((r) => closed.close(r));
+  const cut = record(await c.forNode('dead', `http://127.0.0.1:${deadPort}`).act('a', { op: 'dead-op-0001', verb: 'message_lead', text: 'x' }));
+  assert.deepStrictEqual({ code: cut.code, sent: cut.sent }, { code: 'unreachable', sent: 'no' });
+  const denied = record(await c.forNode(NODE, base).act('a', { op: 'deny-op-0001', verb: 'request_status', ticket: 't1' }));
+  assert.deepStrictEqual({ code: denied.code, team: denied.team, verb: denied.verb }, { code: 'denied', team: 'a', verb: 'request_status' });
+  assert.deepStrictEqual(log.map((r) => r.method), ['POST', 'POST']);
+  assert.strictEqual(delivered.length, 0);
+});
+
+test('no error text carries the token, even one the transport echoed', async () => {
+  const request = () => {
+    const req = new EventEmitter();
+    req.write = () => {};
+    req.destroy = () => {};
+    req.end = () => setImmediate(() => req.emit('error', new Error(`boom Bearer ${reader.token}`)));
+    return req;
+  };
+  const { c } = mkClient({ request });
+  c.setToken(NODE, reader.token);
+  const out = record(await c.forNode(NODE, base).hello());
+  assert.strictEqual(out.code, 'unreachable');
+  assert.ok(!out.error.includes(reader.token), out.error);
+  assert.match(out.error, /boom/);
+});
+
+function fakeStream(chunks) {
+  const log = [];
+  const request = (opts, onRes) => {
+    log.push(opts.path);
+    const req = new EventEmitter();
+    req.write = () => {};
+    req.destroy = () => {};
+    req.end = () => setImmediate(() => {
+      const res = new PassThrough();
+      res.statusCode = 200;
+      onRes(res);
+      for (const ch of chunks) res.write(ch);
+    });
+    return req;
+  };
+  return { request, log };
+}
+
+test('the event reader parses frames split across chunks and multi-line data; a ping moves lastSeen only', async () => {
+  const { request } = fakeStream([
+    'id: b.1\nevent: ticket-op',
+    'ened\ndata: {"cursor":"b.1",\ndata: "kind":"ticket-opened","team":"a"}\n',
+    '\nevent: ping\ndata: {"cursor":"b.9"}\n\n',
+  ]);
+  let at = 10;
+  const { c } = mkClient({ request, now: () => at });
+  c.setToken(NODE, streamer.token);
+  const seen = [];
+  const done = new Promise((resolve) => {
+    const h = c.forNode(NODE, base).events({ onEvent: (name, data) => { seen.push([name, data]); at = 20; } });
+    const tick = () => (h.lastSeen() === 20 ? resolve(h) : setImmediate(tick));
+    tick();
+  });
+  const h = await done;
+  assert.deepStrictEqual(seen, [['ticket-opened', { cursor: 'b.1', kind: 'ticket-opened', team: 'a' }]]);
+  assert.strictEqual(h.cursor(), 'b.1');
+  h.close();
+});
+
+function waitFor(pred) {
+  return new Promise((resolve) => { const tick = () => (pred() ? resolve() : setImmediate(tick)); tick(); });
+}
+
+test('a gap reaches onGap before any later event, with the cursor to continue from', async () => {
+  const first = events.pushTicket({ team: 'a', ticket: 't1', kind: 'add', at: 1 });
+  for (let i = 0; i < 4; i++) events.pushTicket({ team: 'a', ticket: 't1', kind: 'done', at: 2 });
+  const now = events.cursor();
+  const { c } = mkClient();
+  c.setToken(NODE, streamer.token);
+  const order = [];
+  let closed = null;
+  const h = c.forNode(NODE, base).events({ after: first.cursor, onGap: (cur) => order.push(`gap ${cur}`), onEvent: (name, d) => order.push(`${name} ${d.cursor}`), onClose: (r) => { closed = r; } });
+  await waitFor(() => h.lastSeen() != null);
+  const next = events.pushTicket({ team: 'a', ticket: 't1', kind: 'merged', at: 3 });
+  await waitFor(() => order.length === 2);
+  assert.deepStrictEqual(order, [`gap ${now}`, `ticket-merged ${next.cursor}`]);
+  assert.strictEqual(h.cursor(), next.cursor);
+  h.close();
+  assert.strictEqual(closed, 'closed');
+});
+
+test('a dropped stream reconnects after a backoff and resumes from the last cursor without repeats', async () => {
+  const log = [];
+  let release = null;
+  const waits = [];
+  const sleepFn = (ms) => { waits.push(ms); return new Promise((r) => { release = r; }); };
+  const { c } = mkClient({ request: trackedRequest(log), sleepFn });
+  c.setToken(NODE, streamer.token);
+  const seen = [];
+  const h = c.forNode(NODE, base).events({ onEvent: (name, d) => seen.push(d.cursor) });
+  await waitFor(() => h.lastSeen() != null);
+  const one = events.pushTicket({ team: 'a', ticket: 't1', kind: 'add', at: 1 });
+  await waitFor(() => seen.length === 1);
+  for (const close of [...server._opStreams]) close();
+  await waitFor(() => release != null);
+  const two = events.pushTicket({ team: 'a', ticket: 't1', kind: 'done', at: 2 });
+  release();
+  await waitFor(() => seen.length === 2);
+  assert.deepStrictEqual(seen, [one.cursor, two.cursor]);
+  assert.deepStrictEqual(log.map((r) => r.path), ['/api/op/v1/events', `/api/op/v1/events?after=${encodeURIComponent(one.cursor)}`]);
+  assert.deepStrictEqual(waits, [1000]);
+  h.close();
+});
+
+test('reconnect backoff doubles from 1 s to a 60 s ceiling while the node is down', async () => {
+  const closed = net.createServer();
+  await new Promise((r) => closed.listen(0, '127.0.0.1', r));
+  const deadPort = closed.address().port;
+  await new Promise((r) => closed.close(r));
+  const waits = [];
+  let h = null;
+  const sleepFn = async (ms) => { waits.push(ms); if (waits.length === 9) h.close(); };
+  const { c } = mkClient({ sleepFn });
+  c.setToken(NODE, streamer.token);
+  let closedWith = null;
+  h = c.forNode(NODE, `http://127.0.0.1:${deadPort}`).events({ onClose: (r) => { closedWith = r; } });
+  await waitFor(() => closedWith != null);
+  assert.deepStrictEqual(waits, [1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000]);
+  assert.strictEqual(closedWith, 'closed');
+});
+
+test('a revoked client stream stops for good with onClose unauthorized', async () => {
+  const extra = clients.create({ label: 'to-revoke' });
+  clients.setGrants(extra.id, [{ team: 'a', verbs: ['events'] }]);
+  SECRETS.push(extra.token);
+  const log = [];
+  const { c } = mkClient({ request: trackedRequest(log), sleepFn: async () => {} });
+  c.setToken(NODE, extra.token);
+  let closedWith = null;
+  const h = c.forNode(NODE, base).events({ onClose: (r) => { closedWith = r; } });
+  await waitFor(() => h.lastSeen() != null);
+  clients.revoke(extra.id);
+  await waitFor(() => closedWith != null);
+  assert.strictEqual(closedWith, 'unauthorized');
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(log.length, 2);
+});
