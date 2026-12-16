@@ -228,6 +228,7 @@ bundle), whose packaged form is the Docker image under
   `idleDecision` (the idle sweep's verdict), `pickMaxAwakeVictim`, and
   `briefPathFor`. SessionManager's `sleep`/`wake`/`_assistantSweep` and
   cli-hooks' `writeClaudeDigestFile` are its callers.
+- **operator-client.js** `createOperatorClient` — the client half of the operator protocol: a per-node token store (`op-tokens.json`, 0600), reads, acts resolved by outcome lookup when the reply is lost, and an event-stream reader that resumes from its cursor and surfaces `gap`; not wired yet; see [operator-protocol.md](operator-protocol.md).
 - **operator-clients.js** `createOperatorClients` — the operator-client credential store (sha256 of each `opc_` token, client x team x verb grants) behind `/api/op/v1/*`; see [operator-protocol.md](operator-protocol.md).
 - **operator-events.js** `createOperatorEvents` — the in-memory ring (last 500, per-boot cursor) of ticket and seat-attention events behind `/api/op/v1/events`; see [operator-protocol.md](operator-protocol.md).
 - **operator-ops.js** `createOperatorOps` — the durable operation log (`operator-ops.jsonl`) that dedupes operator-client acts by client and operation id and answers outcome lookups; see [operator-protocol.md](operator-protocol.md).
