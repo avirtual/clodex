@@ -205,6 +205,11 @@ test('seats are filtered to the team, and another team\'s or a teamless seat is 
   }
 });
 
+test('a ticket of another team is 404 under a granted team\'s path', async () => {
+  const r = await req('/api/op/v1/teams/a/tickets/t2', { headers: bearer(full.token) });
+  assert.deepStrictEqual([r.status, r.json], [404, { ok: false, error: 'Ticket not found' }]);
+});
+
 test('with no operator token on loopback, a client token is still scoped and a revoked one is 401', async () => {
   const open = new RemoteServer({
     port: 0, host: '127.0.0.1', pagePath: PAGE,
@@ -220,8 +225,9 @@ test('with no operator token on loopback, a client token is still scoped and a r
       (await req('/api/op/v1/teams/b/board', { headers: bearer(full.token) })).status,
       (await req('/api/op/v1/teams/a/board', { headers: bearer(revoked.token) })).status,
       (await req(`/api/op/v1/teams/a/board?token=${full.token}`)).status,
+      (await req('/api/op/v1/teams/a/board', { headers: { cookie: `clodex_remote_token=${full.token}` } })).status,
       (await req('/api/op/v1/teams/b/board')).status,
-    ], [403, 403, 401, 401, 200]);
+    ], [403, 403, 401, 401, 401, 200]);
   } finally {
     port = was;
     open.stop();

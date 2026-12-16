@@ -54,6 +54,9 @@ refused here as on every non-suite route.
   the `clodex_remote_token` cookie it is 401, and it never seeds that cookie.
 - A revoked or unknown `opc_` token is 401, even on a loopback node with no
   operator token.
+- A non-loopback node with no operator token and no insecure override answers
+  503 to a client token too: that fail-closed refusal runs before any client
+  is identified.
 - Every route outside `/api/op/v1/*` answers
   `403 { ok:false, error:'this token is scoped to the operator protocol' }`:
   it cannot dm, type into, control or restart a seat, restart the node, open

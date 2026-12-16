@@ -114,3 +114,17 @@ test('the desktop creates, grants, lists and revokes through the four channels',
   assert.deepStrictEqual(f.call('opClients:revoke', made.id).ok, true);
   assert.deepStrictEqual(f.call('opClients:list'), { ok: true, clients: [{ id: made.id, label: 'assistant', created: 1000, revoked: 1001, grants: [{ team: 'a', verbs: ['board'] }] }] });
 });
+
+test('an unparseable file is never overwritten, and a row this build cannot read survives a write', (t) => {
+  const { clients, file } = store(t);
+  fs.writeFileSync(file, '{"clients": [');
+  assert.deepStrictEqual(clients.create({ label: 'x' }), { ok: false, error: 'operator-clients.json is unreadable; refusing to overwrite it' });
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), '{"clients": [');
+  const future = { id: 'opc-00000000000000ff', label: 'later', hash: 'a'.repeat(64), created: 1, revoked: null, grants: [{ team: 'a', verbs: ['future_verb'] }] };
+  fs.writeFileSync(file, JSON.stringify({ v: 1, clients: [future] }));
+  const made = clients.create({ label: 'now' });
+  assert.strictEqual(made.ok, true);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).clients[0], future);
+  assert.deepStrictEqual(clients.list().map((r) => r.id), [made.id]);
+  assert.strictEqual(clients.allows(future.id, 'a', 'board'), false);
+});

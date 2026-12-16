@@ -58,11 +58,19 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now }) {
   const file = path.join(dir, FILE_NAME);
   const sha256 = (s) => crypto.createHash('sha256').update(String(s), 'utf8').digest('hex');
 
-  function read() {
+  function load() {
+    let raw;
+    try { raw = fs.readFileSync(file, 'utf8'); } catch (e) {
+      return e && e.code === 'ENOENT' ? { ok: true, rows: [] } : { ok: false, rows: [] };
+    }
     let parsed;
-    try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return []; }
-    const rows = parsed && Array.isArray(parsed.clients) ? parsed.clients : [];
-    return rows.filter(validRow);
+    try { parsed = JSON.parse(raw); } catch { return { ok: false, rows: [] }; }
+    if (!parsed || !Array.isArray(parsed.clients)) return { ok: false, rows: [] };
+    return { ok: true, rows: parsed.clients };
+  }
+
+  function read() {
+    return load().rows.filter(validRow);
   }
 
   function write(rows) {
@@ -70,17 +78,24 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now }) {
     try { fs.chmodSync(file, 0o600); } catch {}
   }
 
+  function mutate(fn) {
+    const state = load();
+    if (!state.ok) return { ok: false, error: `${FILE_NAME} is unreadable; refusing to overwrite it` };
+    return fn(state.rows, state.rows.filter(validRow));
+  }
+
   function create(q) {
     const label = q && typeof q.label === 'string' ? q.label.trim() : '';
     if (!label || label.length > LABEL_MAX || /[\x00-\x1f\x7f]/.test(label)) {
       return { ok: false, error: `label must be 1-${LABEL_MAX} printable characters` };
     }
-    const rows = read();
-    const id = `opc-${crypto.randomBytes(8).toString('hex')}`;
-    const token = TOKEN_PREFIX + crypto.randomBytes(32).toString('hex');
-    rows.push({ id, label, hash: sha256(token), created: now(), revoked: null, grants: [] });
-    write(rows);
-    return { ok: true, id, token };
+    return mutate((rows) => {
+      const id = `opc-${crypto.randomBytes(8).toString('hex')}`;
+      const token = TOKEN_PREFIX + crypto.randomBytes(32).toString('hex');
+      rows.push({ id, label, hash: sha256(token), created: now(), revoked: null, grants: [] });
+      write(rows);
+      return { ok: true, id, token };
+    });
   }
 
   function list() {
@@ -88,26 +103,28 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now }) {
   }
 
   function revoke(id) {
-    const rows = read();
-    const row = rows.find((r) => r.id === id);
-    if (!row) return { ok: false, error: 'no such client' };
-    if (row.revoked == null) {
-      row.revoked = now();
-      write(rows);
-    }
-    return { ok: true, client: publicRow(row) };
+    return mutate((rows, valid) => {
+      const row = valid.find((r) => r.id === id);
+      if (!row) return { ok: false, error: 'no such client' };
+      if (row.revoked == null) {
+        row.revoked = now();
+        write(rows);
+      }
+      return { ok: true, client: publicRow(row) };
+    });
   }
 
   function setGrants(id, grants) {
-    const rows = read();
-    const row = rows.find((r) => r.id === id);
-    if (!row) return { ok: false, error: 'no such client' };
-    if (row.revoked != null) return { ok: false, error: 'client is revoked' };
-    const n = normalizeGrants(grants);
-    if (n.error) return { ok: false, error: n.error };
-    row.grants = n.grants;
-    write(rows);
-    return { ok: true, client: publicRow(row) };
+    return mutate((rows, valid) => {
+      const row = valid.find((r) => r.id === id);
+      if (!row) return { ok: false, error: 'no such client' };
+      if (row.revoked != null) return { ok: false, error: 'client is revoked' };
+      const n = normalizeGrants(grants);
+      if (n.error) return { ok: false, error: n.error };
+      row.grants = n.grants;
+      write(rows);
+      return { ok: true, client: publicRow(row) };
+    });
   }
 
   function identify(token) {
