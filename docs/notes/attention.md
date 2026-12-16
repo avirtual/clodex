@@ -8,3 +8,9 @@ Strings read from the Claude Code 2.1.332 bundle, never seen on a boot screen: t
 
 OSC 7501 is Codex's own state sequence (codex-cli 0.177.4 and 0.178.0): `state=blocked:app=codex:kind=<permission|question>:id=startup/<trust|hooks|update>`, `state=clear:id=…`, `state=idle:app=codex`, `state=working:app=codex`, terminated by `ESC \`. Codex emits it with no tui or notification config and under a stripped env.
 Prompts seen (0.177.4): "Update available" (`id=startup/update`, `kind=question`), "Folder access / Trust this folder?" (`startup/trust`), "Hooks need review" (`startup/hooks`), each `kind=permission` but the update. Their pickers read typed characters as keys: a digit picks an option, `t` trusts in the hooks browser, so a spec typed into one granted hook trust or ran the self-updater. Codex turns bracketed paste on before any prompt, so mode 2004 is no readiness signal for it.
+Composer signal (0.177.4): `state=idle:app=codex` is the first sequence once the composer is drawn (0.159 s after spawn in a trusted home, 21 ms after the last startup prompt's `clear`); `state=working` follows only a submitted turn. A `clear` is no readiness signal: the next startup prompt's `blocked` follows it 20 to 25 ms later (folder trust, then hook review).
+The first sequence arrived 0.103 to 0.159 s after spawn in every capture. The sign-in picker of a Codex home with no login sends no sequence at all, so with no sequence a seat cannot tell an older Codex from that picker.
+
+## CODEX_NOT_READY_REASON
+
+Shown when a seat that has sent a state sequence then stays silent with no composer state and no open prompt (the sign-in picker after folder trust).

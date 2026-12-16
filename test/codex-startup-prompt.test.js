@@ -170,10 +170,32 @@ const BLOCKED_TRUST = '\x1b]7501;state=blocked:app=codex:kind=permission:id=star
 const CLEAR_TRUST = '\x1b]7501;state=clear:id=startup/trust\x1b\\';
 const NOT_READY = 'Codex has not reached its prompt; it may be waiting for sign-in or another question in its terminal';
 
+function codexRegistry() {
+  const root = mkTmpRoot('clodex-codex-ready-');
+  const paths = require('../clodex-paths');
+  return {
+    REGISTRY_DIR: root,
+    MSG_DIR: require('node:path').join(root, 'messages'),
+    pathFor: paths.pathFor,
+    runDirFor: paths.runDirFor,
+    ensureDir: (d) => require('node:fs').mkdirSync(d, { recursive: true }),
+    deliverSkills: () => null,
+    registry: { register: () => {}, unregister: () => {} },
+    Transport: class { start() {} stop() {} },
+    JsonlWatcher: class { start() {} stop() {} },
+    setupCodexHook: (n) => { require('node:fs').mkdirSync(paths.runDirFor(root, n), { recursive: true }); return null; },
+  };
+}
+
 function codexProbe() {
   const p = probe({
     mergeCodexInstructions: require('../argv-merge').mergeCodexInstructions,
-    setupCodexHook: () => null,
+    resolveProxyAgentId: () => null,
+    readAppendBodies: () => [],
+    buildIpcPrompt: () => 'ipc',
+    pluginGrammarLines: () => [],
+    path: require('node:path'),
+    ...codexRegistry(),
     codexStatusLineArg: () => 'tui.status_line=[]',
   });
   const leadDms = [];

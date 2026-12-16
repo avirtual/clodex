@@ -17,6 +17,7 @@ blocks a release.
 - Changed: a Codex agent no longer needs its hook approved again in every new folder, and Clodex no longer leaves a `.codex/hooks.json` file in the agent's folder. Codex asks once to trust Clodex's hook; after that new folders start without the question.
 - Fixed: a Codex agent stopped at one of Codex's own startup questions (hook review, folder trust, update) now shows as blocked and its lead is told; Clodex no longer types a waiting message into that question, which could answer it by accident.
 
+- Fixed: Clodex now waits until a Codex agent has reached its prompt before typing a message into it, so text can no longer land in a second startup question or a sign-in screen.
 ## 5.248.2 — 2026-12-16
 
 - Fixed: the Assistant no longer reports a long-finished ticket as escalated because of an old merge error left on it.

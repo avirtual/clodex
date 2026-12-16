@@ -6766,6 +6766,7 @@ function createSessionManager(deps) {
         log.warn('session', `${session.name}: Codex sent no state sequence within ${CODEX_READY_FALLBACK_MS}ms of spawn — writing without waiting for its prompt`);
         this._codexReady(session, 'no state sequence');
       }, CODEX_READY_FALLBACK_MS);
+      if (w.fallbackTimer.unref) w.fallbackTimer.unref();
       return w;
     }
 
@@ -6800,6 +6801,7 @@ function createSessionManager(deps) {
         w.due = true;
         this._checkCodexStall(session);
       }, CODEX_READY_STALL_MS);
+      if (w.stallTimer.unref) w.stallTimer.unref();
     }
 
     _checkCodexStall(session) {
