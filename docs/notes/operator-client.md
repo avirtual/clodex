@@ -15,3 +15,7 @@ so neither the stored token nor any `opc_` string reaches a caller.
 
 The node pings every 25 s (`_handleOpEvents`); 90 s of silence is read as a
 half-open socket and the stream is reopened from the cursor.
+
+## forNode
+
+A `token` option replaces the stored token for that handle, for the `hello` that must succeed before `setToken` stores it; an invalid one is treated as no token rather than falling back to the stored one.

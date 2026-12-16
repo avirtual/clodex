@@ -28,3 +28,11 @@ A port returns `NO_SOURCE` when this host has no binding for the source at all (
 ## host
 
 `hostInfo` is the only source: `engine.js` `createEngine` passes the app version, its own start time, `SELF_LABEL` and `isPackaged()`; `scripts/assistant-chat.js` `--tools` passes the checkout's package.json version with a note saying so. Only the six fields are copied out, so a dep that carries a path or env never reaches the model. The latest published release is not read here: it needs the network.
+
+## createRemotePorts
+
+`seatOutput` asks the node's transcript route with `since` = `after` + 1 (the route's `since` is inclusive, `after` is exclusive) and does not filter by seq again. Refusal reasons are fixed words per client code; the node's own error text is never passed on, since it is peer-written. `seatFiles` serves `files` and `filePeek` only: op/v1 has no file diff route.
+
+## choosePeerPorts
+
+The token store is read on every call (`connected`), so a token removed at the desktop takes effect on the next read with no rebuild; a node with no token goes to `createPeerPorts` unchanged.

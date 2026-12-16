@@ -226,7 +226,7 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   assert.deepStrictEqual(shape, {
     home: 'string', accountDir: 'string', bin: 'string', recordsRoot: 'string', records: 'object', ports: 'object', fs: 'object',
     deliverAsOperator: 'function', resolveLead: 'function', ticketOf: 'function', hasTeam: 'function', listTeams: 'object', teamStamp: 'function', leadOf: 'function',
-    seatCursor: 'function', seatState: 'function', broadcast: 'function', proxyBase: 'object', onTicketEvent: 'function', notify: 'function', log: 'object', peerRows: 'object', peerConnection: 'object', phoneChanged: 'object',
+    seatCursor: 'function', seatState: 'function', broadcast: 'function', proxyBase: 'object', onTicketEvent: 'function', notify: 'function', log: 'object', peerRows: 'object', peerConnection: 'object', phoneChanged: 'object', opClient: 'object',
   });
   const t = pathFor(w.registryDir, 'clodex-hand', 'transcript');
   fs.writeFileSync(t, 'abcdef');
@@ -253,9 +253,21 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
   const w = world();
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; }, proxyBase }));
   assert.deepStrictEqual(Object.keys(got).sort(), [
-    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'log', 'notify', 'onTicketEvent', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
+    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'log', 'notify', 'onTicketEvent', 'opClient', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
   ]);
   assert.strictEqual(got.proxyBase, proxyBase);
+});
+
+test('with a peer manager, the peer ports choose per node by the client token store under the assistant home', () => {
+  let got = null;
+  const w = world();
+  createOpAssistant(w.deps({ getPeerManager: () => ({ get: () => null }), createService: (o) => { got = o; return { dispose() {} }; } }));
+  assert.deepStrictEqual(Object.keys(got.ports.peer).sort(), ['board', 'connected', 'inbox', 'seatFiles', 'seatOutput', 'seats', 'team', 'ticket']);
+  assert.deepStrictEqual(Object.keys(got.opClient).sort(), ['clearToken', 'forNode', 'has', 'setToken']);
+  assert.strictEqual(got.opClient.setToken('p1', `opc_${'0'.repeat(64)}`).ok, true);
+  assert.ok(fs.existsSync(path.join(w.registryDir, 'assistant', 'op-tokens.json')));
+  assert.strictEqual(got.ports.peer.connected('p1'), true);
+  assert.strictEqual(got.ports.peer.connected('p2'), false);
 });
 
 test('createOpAssistant binds the review note to the operator inbox store', () => {
