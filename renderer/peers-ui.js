@@ -1364,6 +1364,8 @@ function initPeersUi({
       peerInfoShareRow.classList.remove('hidden');
       peerInfoShareCheck.onchange = () => {
         window.api.peerSetShareAgents(id, peerInfoShareCheck.checked).catch(() => {});
+        const rowBox = document.querySelector(`.peer-row[data-peer-id="${String(id).replace(/"/g, '')}"] .peer-row-share-live`);
+        if (rowBox) rowBox.checked = peerInfoShareCheck.checked;
       };
       peerInfoRelayRow.classList.remove('hidden');
       peerInfoRelayCheck.onchange = () => {

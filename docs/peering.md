@@ -1399,7 +1399,8 @@ anything else leaves it running.
   (`relayAllowed`, default OFF, symmetric both-ends gate); distinct `relay` cap;
   the hub's own agents ride a separate per-peer tick, `shareAgents` ("Share my
   agents with this peer", on for a newly added peer; a row without the key
-  follows `relayAllowed`), so a dialed node lists the dialer's own agents
+  follows `relayAllowed`; the Peers dialog shows the tick on every row and writes it
+  through `peer:setShareAgents`, as the info popover does), so a dialed node lists the dialer's own agents
   without relay and its other peers' agents only under relay on both rows.
   The shared list leaves out the seats a team makes for one ticket or one
   review (a ticket seat, a cold reviewer, an `[agent:team-review]` seat: the

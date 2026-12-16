@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Fixed: the Assistant no longer reports a long-finished ticket as escalated because of an old merge error left on it.
+- Changed: each peer in the Peers dialog now shows whether you share your agents with it, and you can change it there.
 
 ## 5.248.1 — 2026-12-16
 
