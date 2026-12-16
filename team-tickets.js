@@ -1,7 +1,7 @@
 const { nextTicketId, recordEvent, titleLine, ticketTitle, extractTaskDir, extractMustFix, scanVerdict, countMustFix, mustFixTitles, ticketStarted, ticketInFlight, branchSlug, appendReworkReason, suiteProvenanceOf } = require('./tickets-store');
 const teamCost = require('./team-cost');
 const { defuseSenderLines } = require('./review-gate');
-const { bootDialogNote } = require('./attention');
+const { bootDialogNote, CODEX_PERMIT_REFUSAL } = require('./attention');
 const { isReservedSenderName, reservedSenderError } = require('./system-senders');
 const { isReservedSeatName, reservedSeatError } = require('./pending-store');
 const { buildReviewScope, reviewBeginLine } = require('./ticket-review-scope');
@@ -5089,6 +5089,7 @@ function createTicketMethods(deps, shared) {
       const owner = seat ? this._seatTicketLead(seat) : null;
       if (!owner || owner.lead !== session.name) { reply(`permit: only ${name}'s lead can answer its requests`); return; }
       const say = (what) => reply(`[agent:permit] ${name} ${intent.id}: ${what}`);
+      if (seat._codexPrompt) { say(CODEX_PERMIT_REFUSAL); return; }
       if (seat.io !== 'stream') { say('not a stream seat'); return; }
       const rec = seat.streamPermissions && seat.streamPermissions.get(intent.id);
       if (!rec) { say('request is stale'); return; }
@@ -5694,7 +5695,7 @@ function createTicketMethods(deps, shared) {
       if (!u || session._dead) return;
       // Re-arm uncapped: the operator may answer at any time and a seat that never woke is still worth
       // catching later; the timer is unref'd and cleanup clears it.
-      if (session.needsAttention && session.needsAttention.kind === 'permission') {
+      if (session._codexPrompt || (session.needsAttention && session.needsAttention.kind === 'permission')) {
         this._armSpecConfirmTimer(session);
         return;
       }

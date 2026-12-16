@@ -302,7 +302,7 @@ const { createMemoryLoad } = require('./memory-load');
 const { foldDraft, HOLD_MAX_MS: HINT_HOLD_MAX_MS } = require('./hint-arm');
 const { didGrow, parsePsRows, descendantPids } = require('./stall-evidence');
 const { seatHasPlugin } = require('./plugin-api');
-const { classifyBootScreen, bootDialogNote } = require('./attention');
+const { classifyBootScreen, bootDialogNote, scanCodexState, codexPromptLabel, CODEX_PERMIT_REFUSAL } = require('./attention');
 const BOOT_SCREEN_TAIL = 16 * 1024;
 const { readTeamJson } = require('./team-prompt-dir');
 const { ensureSeatLink, renameSeat, removeSeat, renameTargets, pathInUse, seatMessagesDirRefusal } = require('./seat-layout');
@@ -2906,6 +2906,7 @@ function createSessionManager(deps) {
           session._bootScreenText = ((session._bootScreenText || '') + data).slice(-BOOT_SCREEN_TAIL);
           this._scanBootScreen(session);
         }
+        if (!streamIo && session.agentType === 'codex') this._scanCodexState(session, data);
         if (!session._bootDialog) {
           if (session._pasteModeOn && !session._bootReadySeen) {
             session._bootReadySeen = true;
@@ -2933,6 +2934,7 @@ function createSessionManager(deps) {
         // Mark dead first: after exit any node-pty write/resize/kill throws an uncaught Napi::Error that aborts the app (SIGABRT),
         // so deferred ops bail on _dead.
         session._dead = true;
+        if (session._codexPrompt) this._endCodexPrompt(session, 'process exit');
         clearTimeout(session._sigkillTimer);
         this._scratchCloneOnExit(session);
         log.info('session', `exit ${name} code=${exitCode}${signal ? ` signal=${signal}` : ''}`);
@@ -3937,7 +3939,7 @@ function createSessionManager(deps) {
         s.lastMainStop = null;
         if (s._bootNudgeArmed || s._submitStuckTimer) this._clearSubmitNudge(s);
         s._injectStuck = null;
-        if (s.needsAttention) this._setAttention(s, null);
+        if (s.needsAttention && !s._codexPrompt) this._setAttention(s, null);
         const landed = this._foldDraft(s, data, wasInPaste);
         if (landed && typeof landed.then === 'function') {
           s._enterHeld = [data];
@@ -5297,7 +5299,7 @@ function createSessionManager(deps) {
             state: s.activityState || 'idle',
             idleMs: Date.now() - (s.activityTs || Date.now()),
             payload: this._proxyPoller ? this._proxyPoller.snapshot(s.name) : null,
-            attention: s.needsAttention ? s.needsAttention.kind : null,
+            attention: s._codexPrompt ? 'permission' : s.needsAttention ? s.needsAttention.kind : null, dialog: s._codexPrompt ? codexPromptLabel(s._codexPrompt.id) : null,
             agentType: s.agentType, turnFailed: !!s.turnFailed,
           });
         } catch { label = null; }
@@ -6403,6 +6405,7 @@ function createSessionManager(deps) {
       if (session._compactGuard) return 'compact-window';
       const ctx = this._ctxHoldReason(session, passGen);
       if (ctx) return ctx;
+      if (session._codexPrompt) return 'codex-prompt';
       if (session.needsAttention && session.needsAttention.kind === 'permission') return 'dialog';
       if (session.activityState === 'thinking') return 'busy';
       return null;
@@ -6677,6 +6680,7 @@ function createSessionManager(deps) {
     }
 
     _bootDialogOf(session) {
+      if (session && session._codexPrompt) return { kind: 'codex-prompt', path: null, codex: session._codexPrompt.id };
       if (!session || !session._bootScreenWatch || typeof session._bootScreenText !== 'string' || !session._bootScreenText) return null;
       return classifyBootScreen(session._bootScreenText.replace(TERM_ESCAPE_RE, ''));
     }
@@ -6718,6 +6722,73 @@ function createSessionManager(deps) {
         kind: 'permission', source: 'screen', ts: session._bootDialogTs, path: dialog.path,
         message: `Claude Code boot dialog (${dialog.kind})${dialog.path ? `: ${dialog.path}` : ''} — answer it in the seat terminal`,
       });
+    }
+
+    _scanCodexState(session, data) {
+      const { events, carry } = scanCodexState(session._codexStateCarry, data);
+      session._codexStateCarry = carry;
+      for (const ev of events) {
+        if (ev.state === 'blocked') this._beginCodexPrompt(session, ev);
+        else if (session._codexPrompt) this._endCodexPrompt(session, `state=${ev.state}`);
+      }
+    }
+
+    _beginCodexPrompt(session, ev) {
+      if (session._codexPrompt && session._codexPrompt.id === ev.id) return;
+      const ts = Date.now();
+      session._codexPrompt = { id: ev.id, kind: ev.kind, ts };
+      const dialog = this._bootDialogOf(session);
+      session._bootDialog = dialog;
+      session._bootDialogTs = ts;
+      if (session._bootDrainTimer) {
+        clearTimeout(session._bootDrainTimer);
+        session._bootDrainTimer = null;
+        session._bootReadySeen = false;
+      }
+      log.warn('session', `${session.name}: ${bootDialogNote(dialog)} (${ev.id}${ev.kind ? `, ${ev.kind}` : ''}) — holding every write until it is answered`);
+      this._setAttention(session, {
+        kind: 'permission', source: 'screen', ts, path: null, codex: ev.id,
+        message: `Codex startup prompt (${codexPromptLabel(ev.id)}) — answer it in the seat terminal`,
+      });
+      this._noteCodexPromptToLead(session, dialog);
+    }
+
+    _endCodexPrompt(session, why) {
+      const prev = session._codexPrompt;
+      if (!prev) return;
+      session._codexPrompt = null;
+      if (session._bootDialog && session._bootDialog.codex) {
+        session._bootDialog = null;
+        session._bootDialogTs = null;
+      }
+      log.info('session', `${session.name}: Codex startup prompt (${prev.id}) ended (${why})`);
+      if (session.needsAttention && session.needsAttention.codex) this._setAttention(session, null);
+      else this._maybeFlushInjectQueue(session);
+      if (session._specUnconfirmed && !session._dead) {
+        clearTimeout(session._specConfirmTimer);
+        this._armSpecConfirmTimer(session);
+      }
+    }
+
+    _noteCodexPromptToLead(session, dialog) {
+      try {
+        const owner = this._seatTicketLead(session);
+        if (owner) {
+          const tag = `[permission ${session.name} ${dialog.codex}]`;
+          const r = this._gatedDeliver(owner.lead, 'permission',
+            `${tag} ${owner.ticketId ? `ticket ${owner.ticketId}` : 'spawned by you'}: ${bootDialogNote(dialog)}. Nothing is typed into it; ${CODEX_PERMIT_REFUSAL}`,
+            false, tag);
+          if (r && r.error) log.warn('session', `codex prompt notice for ${session.name} to ${owner.lead} failed: ${r.error}`);
+          return;
+        }
+        const store = getNotifications && getNotifications();
+        if (!store) return;
+        const text = `Seat ${session.name} cannot start: ${bootDialogNote(dialog)}. Answer it in that terminal; nothing is typed into it until you do.`;
+        store.add({ from: session.name, workspaceId: session.workspaceId || null, body: text });
+        this._raiseNote(session.name, text);
+      } catch (e) {
+        this._shadowLog({ type: 'codex-prompt-notice-error', agent: session && session.name, error: e.message });
+      }
     }
 
     _bootTrustDirFor(session, dialog) {
@@ -6788,7 +6859,7 @@ function createSessionManager(deps) {
       session._injectHoldTimer = setTimeout(() => {
         session._injectHoldTimer = null;
         const reason = this._injectHoldReason(session);
-        if (this._ctxHoldReason(session)) {
+        if (this._ctxHoldReason(session) || reason === 'codex-prompt') {
           log.info('inject', `inject hold ${session.name}: ${reason} — held until the transition completes`);
           return;
         }
@@ -7628,7 +7699,7 @@ function createSessionManager(deps) {
               state: s.activityState || 'idle',
               idleMs: Date.now() - (s.activityTs || Date.now()),
               payload: this._proxyPoller ? this._proxyPoller.snapshot(s.name) : null,
-              attention: s.needsAttention ? s.needsAttention.kind : null,
+              attention: s._codexPrompt ? 'permission' : s.needsAttention ? s.needsAttention.kind : null, dialog: s._codexPrompt ? codexPromptLabel(s._codexPrompt.id) : null,
               agentType: s.agentType, turnFailed: !!s.turnFailed,
             }), nudged: this._submitNudgesRecent(s), waiting: countPending(PENDING_DIR, s.name) }));
           const externalNames = (await registry.listPeers())
@@ -9710,7 +9781,7 @@ function createSessionManager(deps) {
         state: target.activityState || 'idle',
         idleMs: Date.now() - (target.activityTs || Date.now()),
         payload: this._proxyPoller ? this._proxyPoller.snapshot(targetName) : null,
-        attention: target.needsAttention ? target.needsAttention.kind : null,
+        attention: target.needsAttention && !target._codexPrompt ? target.needsAttention.kind : null,
       });
       if (verdict.hold && (verdict.noUrgent || adapterFor(target.agentType)?.caps.park === true)) {
         const canPark = adapterFor(target.agentType)?.caps.park === true && !target._dead;

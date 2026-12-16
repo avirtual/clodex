@@ -120,7 +120,70 @@ function classifyVariant(s) {
 }
 
 function bootDialogNote(dialog) {
+  if (dialog && dialog.codex) return `Codex's own startup prompt (${codexPromptLabel(dialog.codex)}) is up in its terminal`;
   return `a Claude Code boot dialog is up in its terminal${dialog && dialog.path ? `: ${dialog.path}` : ''}`;
 }
 
-module.exports = { classifyNotification, classifyBootScreen, bootDialogNote };
+const CODEX_OSC = '\x1b]7501;';
+const CODEX_STATE_CARRY_MAX = 512;
+const CODEX_STATES = new Set(['blocked', 'clear', 'idle', 'working']);
+const CODEX_FIELD_RE = /^[A-Za-z0-9._/-]{1,80}$/;
+const CODEX_PROMPT_LABELS = { 'startup/hooks': 'hook review', 'startup/trust': 'folder trust', 'startup/update': 'update' };
+const CODEX_PERMIT_REFUSAL = "a permit cannot answer Codex's own startup prompt: the operator must answer it in the seat's terminal.";
+
+function codexPromptLabel(id) {
+  return CODEX_PROMPT_LABELS[id] || String(id);
+}
+
+function parseCodexStateBody(body) {
+  const fields = {};
+  for (const part of String(body).split(':')) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq);
+    const value = part.slice(eq + 1);
+    if (!CODEX_FIELD_RE.test(key) || !CODEX_FIELD_RE.test(value)) continue;
+    if (!(key in fields)) fields[key] = value;
+  }
+  if (!CODEX_STATES.has(fields.state)) return null;
+  if (fields.state === 'blocked' && !fields.id) return null;
+  return { state: fields.state, kind: fields.kind || null, id: fields.id || null };
+}
+
+function scanCodexState(carry, data) {
+  const buf = (typeof carry === 'string' ? carry : '') + String(data == null ? '' : data);
+  const events = [];
+  let at = 0;
+  let rest = '';
+  for (;;) {
+    const start = buf.indexOf(CODEX_OSC, at);
+    if (start < 0) { rest = buf.slice(at); break; }
+    const from = start + CODEX_OSC.length;
+    let end = -1;
+    let termLen = 0;
+    for (let i = from; i < buf.length; i++) {
+      const c = buf[i];
+      if (c === '\x07') { end = i; termLen = 1; break; }
+      if (c === '\x1b') {
+        if (i + 1 >= buf.length) break;
+        end = i; termLen = buf[i + 1] === '\\' ? 2 : 0;
+        break;
+      }
+    }
+    if (end < 0) {
+      const open = buf.slice(start);
+      return { events, carry: open.length <= CODEX_STATE_CARRY_MAX ? open : '' };
+    }
+    if (termLen) {
+      const ev = parseCodexStateBody(buf.slice(from, end));
+      if (ev) events.push(ev);
+    }
+    at = end + (termLen || 0);
+  }
+  for (let k = Math.min(CODEX_OSC.length - 1, rest.length); k > 0; k--) {
+    if (rest.endsWith(CODEX_OSC.slice(0, k))) return { events, carry: CODEX_OSC.slice(0, k) };
+  }
+  return { events, carry: '' };
+}
+
+module.exports = { classifyNotification, classifyBootScreen, bootDialogNote, scanCodexState, codexPromptLabel, CODEX_PERMIT_REFUSAL };

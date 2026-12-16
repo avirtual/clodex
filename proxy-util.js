@@ -279,8 +279,8 @@ function fmtIdle(ms) {
   return `${Math.floor(h / 24)}d`;
 }
 
-function peerStatusLabel({ state, idleMs, payload, attention = null, agentType = null, turnFailed = false, now = Date.now() }) {
-  if (attention === 'permission') return 'blocked on a permission dialog';
+function peerStatusLabel({ state, idleMs, payload, attention = null, dialog = null, agentType = null, turnFailed = false, now = Date.now() }) {
+  if (attention === 'permission') return dialog ? `blocked on a permission dialog (Codex startup prompt: ${dialog})` : 'blocked on a permission dialog';
   if (state === 'thinking') return 'working';
   const w = agentType === 'codex' ? null : warmthNow(payload, now);
   let label = `idle ${fmtIdle(idleMs)}`;
