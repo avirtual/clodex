@@ -3,15 +3,14 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { createOperatorClients, FILE_NAME } = require('../operator-clients');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const { registerIpcHandlers } = require('../ipc-handlers');
 
 function store(t, start = 1000) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opc-store-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = mkTmpRoot('opc-store-');
   let clock = start;
   const clients = createOperatorClients({ dir, fs, crypto, now: () => clock++ });
   return { dir, clients, file: path.join(dir, FILE_NAME) };

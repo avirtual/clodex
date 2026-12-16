@@ -208,7 +208,7 @@ function createRemoteWiring(deps) {
     parseCtxFile, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
     claimOutbox, listOutboxOrigins,
     manager, proxyPoller, loadManifest, listTeams, gitWorktree,
-    operatorClients = null, teamOfSeat = null,
+    operatorClients, teamOfSeat,
     getPeerManager, getTunnelManager, getWebTunnelManager, getSandboxManager,
     restartClodex, restartClodexWhenIdle, restartUnavailable, restartSession, peerProxyView,
     readSessionArgs, applySessionArgs,

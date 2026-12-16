@@ -32,6 +32,7 @@
         { "name": "records-trial", "path": "docs/records-trial.md" },
         { "name": "assistant-chat", "path": "docs/assistant-chat.md" },
         { "name": "operator-assistant", "path": "docs/operator-assistant.md" },
+        { "name": "operator-protocol", "path": "docs/operator-protocol.md" },
         { "name": "renderer-events", "path": "docs/renderer-events.md" },
         { "name": "file-view-api-contract", "path": "docs/file-view-api-contract.md" },
         { "name": "cli", "path": "cli/README.md" },

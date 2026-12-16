@@ -4,11 +4,11 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { RemoteServer } = require('../remote');
 const { createOperatorClients } = require('../operator-clients');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const PAGE = path.join(__dirname, '..', 'renderer', 'remote.html');
 const OP = 'op-secret-made-up-0001';
@@ -45,7 +45,7 @@ function req(pathname, { method = 'GET', headers = {}, body } = {}) {
 const bearer = (token) => ({ authorization: `Bearer ${token}` });
 
 before(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'op-v1-'));
+  dir = mkTmpRoot('op-v1-');
   clients = createOperatorClients({ dir, fs, crypto, now: () => 1 });
   full = clients.create({ label: 'full-a' });
   clients.setGrants(full.id, [{ team: 'a', verbs: ['board', 'ticket', 'team', 'seats', 'seat_output'] }]);
@@ -81,7 +81,6 @@ before(async () => {
 after(() => {
   sse.destroy();
   server.stop();
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('a client token reads the six op routes of its granted team', async () => {

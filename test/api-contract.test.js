@@ -259,8 +259,8 @@ test('no duplicate names and no duplicate channels', () => {
   assert.equal(new Set(channels).size, channels.length, 'channels are unique');
 });
 
-test('contract covers exactly the pinned 388-method surface', () => {
-  assert.equal(PINNED_NAMES.length, 388, 'pinned list is the full 388-method surface');
+test('contract covers exactly the pinned 392-method surface', () => {
+  assert.equal(PINNED_NAMES.length, 392, 'pinned list is the full 392-method surface');
   const contractNames = new Set(API_CONTRACT.map((r) => r.name));
   const pinned = new Set(PINNED_NAMES);
   const missing = [...pinned].filter((n) => !contractNames.has(n));
@@ -284,7 +284,7 @@ test('preload builds exactly the pinned window.api surface by looping the table'
     delete require.cache[require.resolve('../preload.js')];
     require('../preload.js');
     const generated = Object.keys(global.window.api);
-    assert.equal(generated.length, 388, 'window.api has exactly 388 methods');
+    assert.equal(generated.length, 392, 'window.api has exactly 392 methods');
     assert.deepEqual(new Set(generated), new Set(PINNED_NAMES), 'generated surface === pinned surface');
     for (const name of generated) {
       assert.equal(typeof global.window.api[name], 'function', `${name} is a function`);
