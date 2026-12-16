@@ -2038,6 +2038,8 @@ const getBoxOffer = () => (envBoxOffer !== undefined ? envBoxOffer : uiSettings.
 const getOfferFacts = () => hostFacts({ osModule: os, platform: process.platform, arch: process.arch, runtime: runtimeProbe.current() });
 const { createSuiteDesk } = require('./suite-desk');
 const suiteDesk = createSuiteDesk({ notify: (origin) => { if (remoteServer) remoteServer.notifySuiteMail(origin); }, log: (m) => log.info('suite-desk', m) });
+const { createOperatorClients } = require('./operator-clients');
+const operatorClients = createOperatorClients({ dir: REGISTRY_DIR, fs, crypto, now: Date.now });
 const { createRemoteWiring } = require('./remote-wiring');
 const { readRemoteEnvToken, writeRemoteEnvToken, hasRemoteEnvToken, resolveRemoteToken } = require('./remote-token');
 const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerState, applySuiteRunner, suiteActivity, suiteActivityNow, refreshSuiteActivity, suiteOutput, getSuiteEngine, fenceSuiteRunner, suiteRestartJobs } = createRemoteWiring({
@@ -2046,6 +2048,8 @@ const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerS
   parseCtxFile, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
   claimOutbox, listOutboxOrigins,
   manager, proxyPoller, loadManifest, listTeams, gitWorktree,
+  operatorClients,
+  teamOfSeat: (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; },
   getPeerManager: () => peerManager,
   getTunnelManager: () => tunnelManager,
   getWebTunnelManager: () => webTunnelManager,
@@ -2703,6 +2707,7 @@ const toolCache = createToolCache({ whichBin });
     enableAccounts,
     enableOpAssistant,
     getOpAssistant: () => opAssistant,
+    operatorClients,
     syncTerminalReports,
     getCtlService: () => ctlService,
     getBashLive: () => bashLive,

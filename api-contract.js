@@ -520,6 +520,10 @@ const API_CONTRACT = [
   { name: 'opAssistantMembersApply', kind: 'invoke', channel: 'opAssistant:membersApply' },
   { name: 'opAssistantMembersDismiss', kind: 'invoke', channel: 'opAssistant:membersDismiss' },
   { name: 'onOpAssistantChanged', kind: 'on', channel: 'opAssistant:changed' },
+  { name: 'opClientsList', kind: 'invoke', channel: 'opClients:list' },
+  { name: 'opClientsCreate', kind: 'invoke', channel: 'opClients:create' },
+  { name: 'opClientsRevoke', kind: 'invoke', channel: 'opClients:revoke' },
+  { name: 'opClientsSetGrants', kind: 'invoke', channel: 'opClients:setGrants' },
   // Plugin transport. EXACTLY these five rows —
   // the whole plugin surface, for every plugin, forever. `pluginInvoke` is ONE
   // multiplexed channel over an engine-owned dispatch Map: the injected

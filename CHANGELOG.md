@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Remote server: an operator client can be given its own token, limited to named teams and named reads. Such a token opens only the new /api/op/v1 routes and cannot message or type into a seat. Clients are created from the desktop only (no screen yet).
+
 ## 5.249.1 — 2026-12-16
 
 - Fixed: Clodex now waits until a Codex agent has reached its prompt before typing a message into it, so text can no longer land in a second startup question.

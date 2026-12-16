@@ -1,0 +1,130 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { createOperatorClients, FILE_NAME } = require('../operator-clients');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+const { registerIpcHandlers } = require('../ipc-handlers');
+
+function store(t, start = 1000) {
+  const dir = mkTmpRoot('opc-store-');
+  let clock = start;
+  const clients = createOperatorClients({ dir, fs, crypto, now: () => clock++ });
+  return { dir, clients, file: path.join(dir, FILE_NAME) };
+}
+
+function countIn(hay, needle) {
+  return hay.split(needle).length - 1;
+}
+
+test('create returns a token once and the file holds only its hash', (t) => {
+  const { clients, file } = store(t);
+  const made = clients.create({ label: 'phone' });
+  assert.strictEqual(made.ok, true);
+  assert.match(made.token, /^opc_[0-9a-f]{64}$/);
+  assert.match(made.id, /^opc-[0-9a-f]{16}$/);
+  const bytes = fs.readFileSync(file, 'utf8');
+  assert.ok(bytes.includes(made.id), 'ENTER: the written file carries the created row');
+  assert.strictEqual(countIn(bytes, made.token), 0);
+  assert.strictEqual(countIn(bytes, made.token.slice(4)), 0);
+  assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
+  assert.deepStrictEqual(clients.list(), [{ id: made.id, label: 'phone', created: 1000, revoked: null, grants: [] }]);
+  assert.strictEqual(countIn(JSON.stringify(clients.list()), made.token), 0);
+});
+
+test('identify matches the token only, and a revoked client identifies as nobody', (t) => {
+  const { clients } = store(t);
+  const a = clients.create({ label: 'a' });
+  const b = clients.create({ label: 'b' });
+  assert.deepStrictEqual(clients.identify(a.token), { id: a.id, label: 'a', created: 1000, revoked: null, grants: [] });
+  assert.strictEqual(clients.identify(b.token).id, b.id);
+  assert.strictEqual(clients.identify(`opc_${'0'.repeat(64)}`), null);
+  assert.strictEqual(clients.identify(a.token.slice(4)), null);
+  assert.strictEqual(clients.identify(null), null);
+  assert.deepStrictEqual(clients.revoke(a.id), { ok: true, client: { id: a.id, label: 'a', created: 1000, revoked: 1002, grants: [] } });
+  assert.strictEqual(clients.identify(a.token), null);
+  assert.strictEqual(clients.identify(b.token).id, b.id);
+});
+
+test('setGrants refuses a wildcard or empty team and an unknown verb, and stores a valid table', (t) => {
+  const { clients } = store(t);
+  const { id } = clients.create({ label: 'x' });
+  assert.deepStrictEqual(clients.setGrants(id, [{ team: '*', verbs: ['board'] }]), { ok: false, error: 'bad team name: "*"' });
+  assert.deepStrictEqual(clients.setGrants(id, [{ team: '', verbs: ['board'] }]), { ok: false, error: 'bad team name: ""' });
+  assert.deepStrictEqual(clients.setGrants(id, [{ team: 'a', verbs: ['input'] }]), { ok: false, error: 'unknown verb: "input"' });
+  assert.deepStrictEqual(clients.list()[0].grants, []);
+  const set = clients.setGrants(id, [{ team: 'a', verbs: ['seats', 'board', 'message_lead'] }, { team: 'b', verbs: [] }]);
+  assert.deepStrictEqual(set, { ok: true, client: { id, label: 'x', created: 1000, revoked: null, grants: [{ team: 'a', verbs: ['board', 'seats', 'message_lead'] }, { team: 'b', verbs: [] }] } });
+  assert.deepStrictEqual(clients.list(), [set.client]);
+});
+
+test('allows answers per team and verb from the file as it stands, and nothing after revoke', (t) => {
+  const { clients } = store(t);
+  const { id } = clients.create({ label: 'x' });
+  clients.setGrants(id, [{ team: 'a', verbs: ['board'] }]);
+  const rows = [['a', 'board', true], ['a', 'seats', false], ['b', 'board', false], ['c', 'board', false]];
+  assert.deepStrictEqual(rows.map(([team, verb]) => clients.allows(id, team, verb)), rows.map((r) => r[2]));
+  clients.setGrants(id, []);
+  assert.strictEqual(clients.allows(id, 'a', 'board'), false);
+  clients.setGrants(id, [{ team: 'a', verbs: ['board'] }]);
+  assert.strictEqual(clients.allows(id, 'a', 'board'), true);
+  clients.revoke(id);
+  assert.strictEqual(clients.allows(id, 'a', 'board'), false);
+  assert.deepStrictEqual(clients.setGrants(id, [{ team: 'a', verbs: ['board'] }]), { ok: false, error: 'client is revoked' });
+});
+
+function ipc(t, surface) {
+  const { clients, file } = store(t);
+  const handlers = new Map();
+  registerIpcHandlers({
+    handle: (ch, fn) => handlers.set(ch, fn),
+    on: (ch, fn) => handlers.set(ch, fn),
+    log: { info() {}, warn() {}, error() {} },
+    notifications: { list: () => [], onChange() {} },
+    operatorClients: clients,
+    surfaceOfSender: () => surface,
+  });
+  return { clients, file, call: (ch, ...a) => handlers.get(ch)({ id: 'sender' }, ...a) };
+}
+
+test('the four opClients channels refuse a non-desktop caller and write nothing', (t) => {
+  for (const surface of ['web', undefined]) {
+    const f = ipc(t, surface);
+    const seeded = f.clients.create({ label: 'seed' });
+    const before = fs.readFileSync(f.file, 'utf8');
+    const refusal = { ok: false, error: 'operator clients are managed from the desktop app only' };
+    assert.deepStrictEqual([
+      f.call('opClients:list'),
+      f.call('opClients:create', { label: 'web' }),
+      f.call('opClients:revoke', seeded.id),
+      f.call('opClients:setGrants', seeded.id, [{ team: 'a', verbs: ['board'] }]),
+    ], [refusal, refusal, refusal, refusal], String(surface));
+    assert.strictEqual(fs.readFileSync(f.file, 'utf8'), before);
+  }
+});
+
+test('the desktop creates, grants, lists and revokes through the four channels', (t) => {
+  const f = ipc(t, 'desktop');
+  const made = f.call('opClients:create', { label: 'assistant' });
+  assert.match(made.token, /^opc_/);
+  assert.deepStrictEqual(f.call('opClients:setGrants', made.id, [{ team: 'a', verbs: ['board'] }]).ok, true);
+  assert.deepStrictEqual(f.call('opClients:revoke', made.id).ok, true);
+  assert.deepStrictEqual(f.call('opClients:list'), { ok: true, clients: [{ id: made.id, label: 'assistant', created: 1000, revoked: 1001, grants: [{ team: 'a', verbs: ['board'] }] }] });
+});
+
+test('an unparseable file is never overwritten, and a row this build cannot read survives a write', (t) => {
+  const { clients, file } = store(t);
+  fs.writeFileSync(file, '{"clients": [');
+  assert.deepStrictEqual(clients.create({ label: 'x' }), { ok: false, error: 'operator-clients.json is unreadable; refusing to overwrite it' });
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), '{"clients": [');
+  const future = { id: 'opc-00000000000000ff', label: 'later', hash: 'a'.repeat(64), created: 1, revoked: null, grants: [{ team: 'a', verbs: ['future_verb'] }] };
+  fs.writeFileSync(file, JSON.stringify({ v: 1, clients: [future] }));
+  const made = clients.create({ label: 'now' });
+  assert.strictEqual(made.ok, true);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).clients[0], future);
+  assert.deepStrictEqual(clients.list().map((r) => r.id), [made.id]);
+  assert.strictEqual(clients.allows(future.id, 'a', 'board'), false);
+});
