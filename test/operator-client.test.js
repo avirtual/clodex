@@ -346,11 +346,11 @@ test('a gap reaches onGap before any later event, with the cursor to continue fr
   c.setToken(NODE, streamer.token);
   const order = [];
   let closed = null;
-  const h = c.forNode(NODE, base).events({ after: first.cursor, onGap: (cur) => order.push(`gap ${cur}`), onEvent: (name, d) => order.push(`${name} ${d.cursor}`), onClose: (r) => { closed = r; } });
+  const h = c.forNode(NODE, base).events({ after: first.cursor, onGap: (cur) => order.push(`onGap ${cur}`), onEvent: (name, d) => order.push(`${name} ${d.cursor}`), onClose: (r) => { closed = r; } });
   await waitFor(() => h.lastSeen() != null);
   const next = events.pushTicket({ team: 'a', ticket: 't1', kind: 'merged', at: 3 });
   await waitFor(() => order.length === 2);
-  assert.deepStrictEqual(order, [`gap ${now}`, `ticket-merged ${next.cursor}`]);
+  assert.deepStrictEqual(order, [`onGap ${now}`, `ticket-merged ${next.cursor}`]);
   assert.strictEqual(h.cursor(), next.cursor);
   h.close();
   assert.strictEqual(closed, 'closed');
