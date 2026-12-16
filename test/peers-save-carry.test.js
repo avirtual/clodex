@@ -247,9 +247,46 @@ test('the dialog collects the new-row share tick, and an existing row carries no
   });
 });
 
-test('only a new row draws the share tick, and it starts ticked', () => {
-  const line = src.split('\n').find((l) => l.includes('peer-row-share-check'));
-  assert.ok(line, 'ENTER: the add-peer template draws a share tick');
-  assert.match(line, /\$\{peer\.id \? '' : `<label class="peer-row-share"/);
-  assert.match(line, /class="peer-row-share-check" checked>/);
+function shareHtml(peer) {
+  const start = src.indexOf('function peerShareRowHtml(');
+  assert.ok(start > 0, 'ENTER: peerShareRowHtml was located');
+  const ctx = { peerSharesAgents: require('../relay-protocol').peerSharesAgents };
+  vm.createContext(ctx);
+  vm.runInContext(src.slice(start, src.indexOf('\n}\n', start) + 2), ctx);
+  ctx.peer = peer;
+  return vm.runInContext('peerShareRowHtml(peer)', ctx);
+}
+
+test('a new row draws the share tick ticked, under the collected class', () => {
+  const html = shareHtml({});
+  assert.match(html, /<input type="checkbox" class="peer-row-share-check" checked> Share my agents with this peer \(ticket and review seats are not shared\)/);
+});
+
+test('an existing row draws the share tick at its effective value under the live class', () => {
+  const unchecked = (h) => /class="peer-row-share-live"> Share my agents/.test(h);
+  assert.ok(unchecked(shareHtml({ id: 'p1' })), 'no key, no relay: unchecked');
+  assert.ok(unchecked(shareHtml({ id: 'p1', shareAgents: false, relayAllowed: true })));
+  assert.match(shareHtml({ id: 'p1', shareAgents: true }), /class="peer-row-share-live" checked> Share my agents with this peer \(ticket and review seats are not shared\)/);
+  assert.match(shareHtml({ id: 'p1', relayAllowed: true }), /peer-row-share-live" checked>/);
+});
+
+test('toggling an existing row tick calls peerSetShareAgents with the row id and new value', () => {
+  const start = src.indexOf("const liveShare = row.querySelector('.peer-row-share-live');");
+  assert.ok(start > 0, 'ENTER: the live-tick wiring was located');
+  const body = src.slice(start, src.indexOf('\n  }\n', start) + 5);
+  const calls = [];
+  let onChange;
+  const box = { checked: false, addEventListener: (_, f) => { onChange = f; } };
+  const popCheck = { checked: true };
+  const ctx = {
+    row: { querySelector: (sel) => (sel === '.peer-row-share-live' ? box : null) },
+    peer: { id: 'p9' },
+    window: { api: { peerSetShareAgents: (...a) => { calls.push(a); return Promise.resolve(); } } },
+    document: { getElementById: (id) => (id === 'peer-info-popover' ? { dataset: { peerId: 'p9' } } : popCheck) },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(body, ctx);
+  onChange();
+  assert.deepStrictEqual(calls, [['p9', false]]);
+  assert.strictEqual(popCheck.checked, false, 'the open popover follows the row');
 });

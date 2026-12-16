@@ -473,3 +473,20 @@ test('the peer popover shows the share tick at its effective value and writes it
   try { share.onchange(); } finally { restore(); }
   assert.deepStrictEqual(calls.filter((c) => c.fn === 'peerSetShareAgents').map((c) => c.args), [['p1', false]]);
 });
+
+test('the popover share tick also sets the open Peers dialog row tick', async () => {
+  const peers = [{ id: 'p1', label: 'laptop', sshHost: 'laptop.local' }];
+  const { ui, byId, doc, install, peerStatuses } = mkPeersUi({ api: { getSettings: async () => ({ peers }) } });
+  peerStatuses.set('p1', { id: 'p1', label: 'laptop', online: true, version: '0.0.0', caps: [] });
+  ui.openPeerInfoPopover('p1', byId('anchor'));
+  await settle();
+  const rowBox = { checked: true };
+  const seen = [];
+  doc.querySelector = (sel) => { seen.push(sel); return rowBox; };
+  const share = byId('peer-info-share');
+  share.checked = false;
+  const restore = install();
+  try { share.onchange(); } finally { restore(); }
+  assert.strictEqual(rowBox.checked, false);
+  assert.deepStrictEqual(seen, ['.peer-row[data-peer-id="p1"] .peer-row-share-live']);
+});

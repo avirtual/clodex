@@ -112,6 +112,7 @@ const { initTeamRolesPopover } = require('./popovers/team-roles-popover');
 const { initContextPopover } = require('./popovers/context-popover');
 const { initSessionMenus } = require('./popovers/session-menus');
 const { initPeersUi } = require('./peers-ui');
+const { peerSharesAgents } = require('../relay-protocol');
 const { initPluginHost } = require('./plugin-host');
 
 
@@ -7163,6 +7164,12 @@ function collapsePeerRow(wrap) {
   wrap.classList.add('collapsed');
 }
 
+function peerShareRowHtml(peer) {
+  const cls = peer.id ? 'peer-row-share-live' : 'peer-row-share-check';
+  const on = !peer.id || peerSharesAgents(peer);
+  return `<label class="peer-row-share" title="This peer's agents can see and message yours."><input type="checkbox" class="${cls}"${on ? ' checked' : ''}> Share my agents with this peer (ticket and review seats are not shared)</label>`;
+}
+
 function addPeerRow(peer, { expanded = false } = {}) {
   const emptyHint = peersListBox.querySelector('.peers-empty');
   if (emptyHint) emptyHint.remove();
@@ -7200,10 +7207,19 @@ function addPeerRow(peer, { expanded = false } = {}) {
     <input type="password" class="peer-row-token" autocomplete="off" spellcheck="false" title="Operator auth token for a tokened remote wire (CLODEX_REMOTE_TOKEN on the peer). Write-only: leave blank to keep the stored one." placeholder="${peer.hasToken ? 'set — blank keeps' : 'optional'}">
     ${peer.hasToken ? `<label class="peer-row-cleartoken" title="Delete the stored token on save"><input type="checkbox" class="peer-row-token-clear"> clear</label>` : ''}
     ${folderReported ? `<span class="peer-row-folder-hint peer-status-dim">folder reported by the peer</span>` : ''}
-    ${peer.id ? '' : `<label class="peer-row-share" title="This peer's agents can see and message yours."><input type="checkbox" class="peer-row-share-check" checked> Share my agents with this peer (ticket and review seats are not shared)</label>`}`;
+    ${peerShareRowHtml(peer)}`;
   const status = document.createElement('div');
   status.className = 'peer-row-status hidden';
   row.querySelector('.peer-row-remove').addEventListener('click', () => wrap.remove());
+  const liveShare = row.querySelector('.peer-row-share-live');
+  if (liveShare) {
+    liveShare.addEventListener('change', () => {
+      window.api.peerSetShareAgents(peer.id, liveShare.checked).catch(() => {});
+      const pop = document.getElementById('peer-info-popover');
+      const popCheck = document.getElementById('peer-info-share');
+      if (pop && popCheck && pop.dataset.peerId === String(peer.id)) popCheck.checked = liveShare.checked;
+    });
+  }
   row.querySelector('.peer-row-test').addEventListener('click', () => peerTestAndSetUp(row, status));
   const destInput = row.querySelector('.peer-row-dest');
   destInput.addEventListener('input', () => updatePeerDestBadge(row));
