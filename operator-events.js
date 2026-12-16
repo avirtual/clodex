@@ -1,0 +1,73 @@
+'use strict';
+
+const { kindOf } = require('./operator-assistant-events');
+
+const RING_SIZE = 500;
+const NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
+const TICKET_RE = /^t\d+$/;
+const ATTENTION_RE = /^[a-z][a-z-]{0,31}$/;
+const CURSOR_RE = /^([0-9a-f]{16})\.(\d{1,15})$/;
+const SEAT_ATTENTION = 'seat-attention';
+
+function createOperatorEvents({ crypto, now = Date.now, ringSize = RING_SIZE, bootId = null } = {}) {
+  const boot = bootId || crypto.randomBytes(8).toString('hex');
+  const ring = [];
+  const listeners = new Set();
+  let seq = 0;
+
+  const cursorOf = (n) => `${boot}.${n}`;
+
+  function push(fields) {
+    seq += 1;
+    const ev = { cursor: cursorOf(seq), seq, ...fields };
+    ring.push(ev);
+    if (ring.length > ringSize) ring.splice(0, ring.length - ringSize);
+    for (const fn of [...listeners]) {
+      try { fn(ev); } catch {}
+    }
+    return ev;
+  }
+
+  function pushTicket(ev) {
+    const kind = kindOf(ev);
+    if (!kind || !NAME_RE.test(String(ev.team)) || !TICKET_RE.test(String(ev.ticket))) return null;
+    return push({
+      kind,
+      team: ev.team,
+      ticket: ev.ticket,
+      at: Number.isFinite(ev.at) ? ev.at : now(),
+      ...(kind === 'review-verdict' ? { verdict: ev.verdict } : {}),
+      ...(Number.isInteger(ev.round) && (kind === 'ticket-done' || kind === 'review-verdict') ? { round: ev.round } : {}),
+    });
+  }
+
+  function pushAttention(seat, team, attn) {
+    if (!NAME_RE.test(String(seat)) || !NAME_RE.test(String(team))) return null;
+    const attention = attn && ATTENTION_RE.test(String(attn.kind)) ? attn.kind : null;
+    if (attn && !attention) return null;
+    return push({ kind: SEAT_ATTENTION, team, seat, attention, at: now() });
+  }
+
+  function parseCursor(raw) {
+    const m = CURSOR_RE.exec(String(raw));
+    return m ? { boot: m[1], seq: Number(m[2]) } : null;
+  }
+
+  function since(raw) {
+    if (raw == null) return { gap: false, events: [] };
+    const c = parseCursor(raw);
+    if (!c || c.boot !== boot || c.seq > seq) return { gap: true, events: [] };
+    const first = ring.length ? ring[0].seq : seq + 1;
+    if (c.seq < first - 1) return { gap: true, events: [] };
+    return { gap: false, events: ring.filter((e) => e.seq > c.seq) };
+  }
+
+  function on(fn) {
+    listeners.add(fn);
+    return () => { listeners.delete(fn); };
+  }
+
+  return { pushTicket, pushAttention, since, on, parseCursor, cursor: () => cursorOf(seq), bootId: boot };
+}
+
+module.exports = { createOperatorEvents, RING_SIZE, SEAT_ATTENTION, CURSOR_RE };
