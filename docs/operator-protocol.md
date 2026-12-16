@@ -23,8 +23,8 @@ decides what that client may read: per client, per team, per verb.
 ## Scope model
 
 - Grants are client x team x verb. Read verbs: `board`, `ticket`, `team`,
-  `seats`, `seat_output`. Act verbs (`message_lead`, `request_status`) are
-  stored now and served by a later protocol step.
+  `seats`, `seat_output`. Act verbs: `message_lead`, `request_status` (see
+  Acts below).
 - No wildcard team: `*` and empty team names are refused. A team with no grant
   row is refused, including a team created after the grant was written.
 - Every request reads the store as it is at that moment: a grant removed or a
@@ -63,3 +63,38 @@ refused here as on every non-suite route.
   the events stream, load the viewer page or reach `/api/assistant/*`.
 - It cannot be widened by anything in a request: the token alone names the
   client.
+
+## Acts
+
+`POST /api/op/v1/teams/:team/acts`, JSON body, served by remote.js
+`_handleOpV1Act` with the store `operator-ops.js` `createOperatorOps`.
+
+| Verb | Body | Delivered text |
+|---|---|---|
+| `message_lead` | `{ op, verb, text }`, text at most 16 KB (413 above) | `text` |
+| `request_status` | `{ op, verb, ticket }`, the ticket must be on `:team` | the fixed status request the local Assistant sends for that ticket |
+
+- The node picks the recipient: the team manifest's lead, delivered through
+  `manager.deliverAsOperator`, so the lead sees `[agent:from user]`. A body
+  with `seat`, `to` or `lead` is 400; any other unknown key is 400.
+- `op` is client-chosen, `[A-Za-z0-9_-]{8,64}`, and keyed per client (the
+  operator token acts as client `operator`). A grant miss at entry is
+  `403 not granted` and writes nothing.
+- Order: grant check, append `accepted` (fsync), resolve the lead, recheck
+  that the client is not revoked and still holds the grant, deliver, append
+  the outcome. A grant removed or a client revoked in between gives
+  `refused` with reason `not granted` or `client revoked`.
+- Outcome reply: `200 { ok, op, team, verb, state, reason[, ticket] }`,
+  `state` is `delivered` or `refused`. No lead, a lead not running or a
+  delivery refusal is `refused` with the reason; nothing is queued for later.
+- The same client and `op` again: no second delivery, the stored outcome is
+  answered, also after a restart. Same `op` with another team, verb or text:
+  `409 operation id reused`. An op accepted but with no recorded outcome (the
+  node stopped mid-dispatch) answers `state: accepted` and is never
+  dispatched again; the client uses a new `op`.
+- `GET /api/op/v1/ops/:op` returns the caller's own outcome, else 404.
+- Store: `<registry>/operator-ops.jsonl`, append-only, mode 0600, one row per
+  state: `{ client, op, team, verb, hash, len, state, reason, time[, ticket] }`.
+  It keeps the sha256 and byte length of the text, never the text or a token.
+  Rows older than 30 days are dropped on load, so an `op` is deduped for 30
+  days.
