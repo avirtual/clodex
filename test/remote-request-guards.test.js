@@ -72,7 +72,7 @@ test('a JSON null body is a 400 on every body route, never an uncaught throw', a
     notifications: { list: () => [], markRead: () => false, remove: () => false }, replyNote: ok,
     suiteRunner: { submit: ok, commit: ok },
     suiteDesk: { claim: ok, reply: ok }, restartApp: ok, setTestjobSlots: ok, setTestjobBoxArgs: ok,
-    getAssistant: () => ({ phoneOn: () => true }),
+    getAssistant: () => ({ phoneOn: () => true }), opOps: { lookup: () => null },
   }, async (server) => {
     server._wterm.set('seat', new Set([{}]));
     const rows = [
@@ -84,7 +84,7 @@ test('a JSON null body is a 400 on every body route, never an uncaught throw', a
       ['PUT', '/api/sessions/alpha/client-token'], ['POST', '/api/import/begin'], ['POST', '/api/sessions'],
       ['POST', '/api/inbox/reply/n1'], ['POST', '/api/suite/jobs'], ['POST', '/api/suite/jobs/j1/commit'],
       ['POST', '/api/suite-desk/claim'], ['POST', '/api/suite-desk/calls/0123456789abcdef/reply'], ['POST', '/api/restart'],
-      ['POST', '/api/testjobs/slots'], ['POST', '/api/testjobs/box-args'], ['POST', '/api/assistant/message'], ['POST', '/api/assistant/stop'],
+      ['POST', '/api/testjobs/slots'], ['POST', '/api/testjobs/box-args'], ['POST', '/api/assistant/message'], ['POST', '/api/assistant/stop'], ['POST', '/api/op/v1/teams/a/acts'],
     ];
     const src = fs.readFileSync(path.join(__dirname, '..', 'remote.js'), 'utf8');
     const suiteRows = rows.filter(([, p]) => p.startsWith('/api/suite/'));
