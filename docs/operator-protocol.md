@@ -17,9 +17,15 @@ decides what that client may read: per client, per team, per verb.
   channels `opClients:list`, `opClients:create`, `opClients:revoke`,
   `opClients:setGrants`. A non-desktop caller (the web frontend) is refused.
   No remote route, clodexctl verb, agent intent or Assistant tool writes them.
-- A headless node builds the store but has no way to write it yet: it has no
-  desktop renderer, so no client can be created there until the local owner
-  command lands.
+- A headless node is managed by its owner with a local command on that box,
+  which writes the store file directly (no network, no socket):
+  `node scripts/operator-client.js --registry <dir> list | create <label> |
+  grant <id> <team> <verb,verb> | records <id> <scope,scope> | inbox <id> on|off |
+  revoke <id>`. `create` prints the new token once on stdout; no other verb
+  prints a token or hash. `grant` sets one team's verbs and keeps the others.
+  Teams, scopes and verbs outside the known set (and `*`) are refused. The
+  store reads its file on every call, so a running node honours a grant or
+  revoke written by this command on its next request.
 
 ## Scope model
 
