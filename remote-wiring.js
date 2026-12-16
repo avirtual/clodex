@@ -10,6 +10,7 @@ const { spillDirFor } = require('./intent-spill');
 const { durableMessageCopyOf } = require('./file-resolve');
 const { planRemoteRestart } = require('./restart-waiter');
 const { createTicketsStore } = require('./tickets-store');
+const { createOperatorOps } = require('./operator-ops');
 const { ledgerPicks } = require('./suite-client');
 const { sanitizeSuiteRunner } = require('./stores');
 const { boxArgsRefusal, boxArgsLabelRefusal, boxCustom, customName } = require('./box-args');
@@ -235,6 +236,7 @@ function createRemoteWiring(deps) {
     startRunner = startSuiteRunner,
     now = Date.now,
   } = deps;
+  const operatorOps = REGISTRY_DIR ? createOperatorOps({ dir: REGISTRY_DIR, fs }) : null;
   const rosterLogged = new Map();
   const thumbPage = createThumbnailer(thumbnail, log);
 
@@ -901,6 +903,9 @@ function createRemoteWiring(deps) {
         listWorkspaces: () => getWorkspaces().list(),
         ...resourceCallbacks(),
         opClients: operatorClients,
+        opOps: operatorOps,
+        resolveLead: (team) => { try { const m = loadManifest(team); return m && typeof m.lead === 'string' && m.lead ? m.lead : null; } catch { return null; } },
+        deliverOperatorAct: (seat, text) => manager.deliverAsOperator(seat, text),
         teamOfSeat,
         getTranscript: async (name, limit, since, after = null) => {
           const sess = manager.sessions.get(name);
