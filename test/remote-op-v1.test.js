@@ -374,9 +374,12 @@ test('a new server over the same file still dedupes, and an accepted act with no
     const again = await act(actor.token, 'a', { op: 'op-restart-0001', verb: 'message_lead', text: 'before restart' });
     assert.deepStrictEqual([again.status, again.json], [200, first.json]);
     const cut = await act(actor.token, 'a', { op: 'op-crashed-0001', verb: 'message_lead', text: 'cut off' });
-    assert.deepStrictEqual([cut.status, cut.json], [200, {
-      ok: true, op: 'op-crashed-0001', team: 'a', verb: 'message_lead', state: 'accepted', reason: 'outcome not recorded; it will not be dispatched again',
-    }]);
+    const unknown = {
+      ok: true, op: 'op-crashed-0001', team: 'a', verb: 'message_lead', state: 'unknown', reason: 'accepted before the node restarted; delivery not confirmed; it will never be sent',
+    };
+    assert.deepStrictEqual([cut.status, cut.json], [200, unknown]);
+    const look = await req('/api/op/v1/ops/op-crashed-0001', { headers: bearer(actor.token) });
+    assert.deepStrictEqual([look.status, look.json], [200, unknown]);
     assert.deepStrictEqual(delivered, []);
   } finally {
     port = was;

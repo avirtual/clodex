@@ -9,6 +9,7 @@ const OP_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const TEXT_MAX = 16 * 1024;
 const STATES = Object.freeze(['accepted', 'delivered', 'refused']);
+const UNKNOWN_REASON = 'accepted before the node restarted; delivery not confirmed; it will never be sent';
 
 function statusText(id, title) {
   return `Status update requested on ticket ${id} "${title}": where does it stand, and what is it waiting on?`;
@@ -55,6 +56,9 @@ function createOperatorOps({ dir, fs, crypto = nodeCrypto, now = Date.now }) {
     if (pruned) {
       atomicWriteFileSync(file, kept.length ? kept.join('\n') + '\n' : '');
       try { fs.chmodSync(file, 0o600); } catch {}
+    }
+    for (const e of entries.values()) {
+      if (e.accepted && !e.outcome) e.outcome = { ...e.accepted, state: 'unknown', reason: UNKNOWN_REASON };
     }
     loaded = true;
   }

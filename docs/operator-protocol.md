@@ -85,13 +85,18 @@ refused here as on every non-suite route.
   the outcome. A grant removed or a client revoked in between gives
   `refused` with reason `not granted` or `client revoked`.
 - Outcome reply: `200 { ok, op, team, verb, state, reason[, ticket] }`,
-  `state` is `delivered` or `refused`. No lead, a lead not running or a
-  delivery refusal is `refused` with the reason; nothing is queued for later.
+  `state` is one of:
+  - `accepted`: taken by the running node and still being dispatched.
+  - `delivered`: the lead took it.
+  - `refused`: not sent. No lead, a lead not running or a delivery refusal
+    is `refused` with the reason; nothing is queued for later.
+  - `unknown`: accepted before the node last started, with no recorded
+    outcome. Delivery is not confirmed and it will never be sent; the client
+    uses a new `op` if it still wants it. The ops file is not rewritten: the
+    load marks such an op as `unknown` in memory.
 - The same client and `op` again: no second delivery, the stored outcome is
   answered, also after a restart. Same `op` with another team, verb or text:
-  `409 operation id reused`. An op accepted but with no recorded outcome (the
-  node stopped mid-dispatch) answers `state: accepted` and is never
-  dispatched again; the client uses a new `op`.
+  `409 operation id reused`.
 - `GET /api/op/v1/ops/:op` returns the caller's own outcome, else 404.
 - Store: `<registry>/operator-ops.jsonl`, append-only, mode 0600, one row per
   state: `{ client, op, team, verb, hash, len, state, reason, time[, ticket] }`.
