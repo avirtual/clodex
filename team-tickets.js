@@ -5702,7 +5702,7 @@ function createTicketMethods(deps, shared) {
       if (!u || session._dead) return;
       // Re-arm uncapped: the operator may answer at any time and a seat that never woke is still worth
       // catching later; the timer is unref'd and cleanup clears it.
-      if (session._codexPrompt || (session.needsAttention && session.needsAttention.kind === 'permission')) {
+      if (session._codexPrompt || session._codexWait || (session.needsAttention && session.needsAttention.kind === 'permission')) {
         this._armSpecConfirmTimer(session);
         return;
       }
