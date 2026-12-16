@@ -195,6 +195,113 @@ function createPeerPorts({ connection, now = Date.now }) {
   };
 }
 
+const REMOTE_WHY = Object.freeze({
+  denied: 'that machine does not allow this',
+  unauthorized: 'this machine no longer accepts the Assistant; the operator reconnects it',
+  unreachable: 'unreachable',
+  'no token': 'no client token is stored for that machine',
+  malformed: 'malformed: that machine sent an answer that could not be read',
+});
+const REMOTE_NO_DIFF = 'that machine does not serve a file diff; ask for files or filePeek';
+const PEER_PORTS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seatOutput', 'seatFiles', 'inbox']);
+
+function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
+  async function get(node, route, query) {
+    let base = null;
+    try { base = baseUrlOf(node) || null; } catch { base = null; }
+    if (!base) return { ok: false, code: 'unreachable' };
+    try {
+      const r = await client.forNode(node, base).get(route, query);
+      return r && typeof r === 'object' ? r : { ok: false, code: 'malformed' };
+    } catch { return { ok: false, code: 'error' }; }
+  }
+  const miss = (r) => (r.code === 'not found' ? null : unavailable(REMOTE_WHY[r.code] || `${r.code || 'error'}: that machine answered${r.status ? ` status ${r.status}` : ' with an error'}`));
+  const malformed = () => unavailable(REMOTE_WHY.malformed);
+  const listOf = (v, key) => (v && Array.isArray(v[key]) ? v[key] : null);
+
+  async function board({ node, team } = {}) {
+    const r = await get(node, ['teams', team, 'board']);
+    if (!r.ok) return miss(r);
+    const rows = listOf(r.value, 'tickets');
+    return rows ? rows.filter((t) => t && t.team === team).map(cutTicket).filter(Boolean) : malformed();
+  }
+
+  async function ticket({ node, team, id } = {}) {
+    const r = await get(node, ['teams', team, 'tickets', id]);
+    if (!r.ok) return miss(r);
+    const t = r.value && r.value.ticket;
+    return t && t.team === team ? cutTicket(t) : null;
+  }
+
+  async function teamView({ node, team } = {}) {
+    const r = await get(node, ['teams', team]);
+    if (!r.ok) return miss(r);
+    const m = r.value && r.value.team;
+    return m && typeof m === 'object' && !Array.isArray(m) ? teamShape(m) : malformed();
+  }
+
+  async function seats({ node, team } = {}) {
+    const r = await get(node, ['teams', team, 'seats']);
+    if (!r.ok) return miss(r);
+    const rows = listOf(r.value, 'seats');
+    if (!rows) return malformed();
+    const roles = new Map();
+    const m = await get(node, ['teams', team]);
+    if (m.ok && m.value && m.value.team && typeof m.value.team === 'object') {
+      const shape = teamShape(m.value.team);
+      for (const x of shape.roster) if (typeof x.seat === 'string' && typeof x.role === 'string') roles.set(x.seat, x.role);
+      if (typeof shape.lead === 'string' && shape.lead && !roles.has(shape.lead)) roles.set(shape.lead, 'lead');
+    }
+    const held = new Map();
+    const b = await get(node, ['teams', team, 'board']);
+    for (const t of (b.ok && listOf(b.value, 'tickets')) || []) if (t && t.team === team && t.state === 'open' && typeof t.id === 'string' && typeof t.assignee === 'string' && !held.has(t.assignee)) held.set(t.assignee, t.id);
+    const nowMs = now();
+    return rows.filter((s) => s && typeof s.name === 'string').map((s) => seatRow({ name: s.name, role: roles.get(s.name) || null, activity: s.activity, activityTs: s.activityTs, ticket: held.get(s.name) || null }, team, nowMs));
+  }
+
+  async function seatOutput({ node, team, seat, limit = 20, after } = {}) {
+    const query = { limit: 500 };
+    const cursor = after === undefined || after === null ? NaN : Number(after);
+    if (Number.isFinite(cursor)) query.since = Math.max(0, Math.floor(cursor) + 1);
+    const r = await get(node, ['teams', team, 'seats', seat, 'output'], query);
+    if (!r.ok) return miss(r);
+    const messages = listOf(r.value, 'messages');
+    return messages ? outputLines(messages, limit) : malformed();
+  }
+
+  async function seatFiles({ node, team, seat, kind, path: at } = {}) {
+    if (kind === 'fileDiff') return unavailable(REMOTE_NO_DIFF);
+    if (kind !== 'files' && kind !== 'filePeek') return null;
+    const r = await get(node, ['teams', team, 'seats', seat, 'files'], kind === 'filePeek' ? { path: at } : null);
+    if (!r.ok) return miss(r);
+    return headBytes(`${kind === 'files' ? 'changed files' : 'file'} of ${seat} on that machine: ${JSON.stringify(r.value)}`, GIT_CAP * 2);
+  }
+
+  async function inbox({ node, unread = false, limit = 20 } = {}) {
+    const r = await get(node, ['inbox'], { limit: Math.max(1, Math.min(200, Number(limit) || 20)) });
+    if (!r.ok) return miss(r);
+    let notes = listOf(r.value, 'notes');
+    if (!notes) return malformed();
+    notes = notes.filter((n) => n && typeof n.id === 'string');
+    if (unread) notes = notes.filter((n) => n.readAt == null);
+    return notes.map((n) => ({
+      id: n.id,
+      from: typeof n.from === 'string' ? n.from : null,
+      time: Number.isFinite(n.createdAt) ? new Date(n.createdAt).toISOString() : null,
+      text: headBytes(String(n.body == null ? '' : n.body), NOTE_CAP),
+    }));
+  }
+
+  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox };
+}
+
+function choosePeerPorts({ peer, remote, connected }) {
+  const has = (node) => { try { return connected(node) === true; } catch { return false; } };
+  const out = { connected: has };
+  for (const k of PEER_PORTS) out[k] = (q = {}) => (has(q.node) ? remote : peer)[k](q);
+  return out;
+}
+
 function createLocalPorts({
   ticketsStore, loadManifest, teamOfSeat = null, sessions, transcriptPath, tailMessages,
   execFile, fs, path, notifications, recordsLib, recordsRoot, hostInfo = null, now = Date.now,
@@ -461,4 +568,4 @@ function createLocalPorts({
   return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, host, seatTeam };
 }
 
-module.exports = { createLocalPorts, createPeerPorts, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };
+module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };

@@ -20,6 +20,7 @@ const { createPool: createEventsPool } = require('./operator-assistant-events');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('./operator-assistant-routing');
 const { createMembers, keyOf, PROPOSE_VERB, PEER_ONLY, peerLabelOf, peerDest } = require('./operator-assistant-members');
 const headlessLock = require('./headless-lock');
+const { TOKEN_RE } = require('./operator-client');
 
 const CONFIG_FILE = 'config.json';
 const LOCK_FILE = 'service.lock';
@@ -50,6 +51,13 @@ const INBOX_CHARS = 200;
 const PEER_POLL_MS = 5 * 60 * 1000;
 const SNAPSHOT_FILE = 'peer-snapshots.json';
 const PEER_KIND = Object.freeze({ open: 'add', done: 'done', cancelled: 'cancel' });
+const NODE_DESKTOP_ONLY = 'a client token is given or removed only by the operator, at the desktop';
+const CONNECT_WHY = Object.freeze({
+  unauthorized: 'that machine does not accept this token',
+  unreachable: 'unreachable',
+  malformed: 'that machine sent an answer that could not be read',
+  'not found': 'that machine does not serve the operator protocol',
+});
 
 function createService({
   home, accountDir, bin, recordsRoot, records,
@@ -60,7 +68,7 @@ function createService({
   catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null,
   seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null, routerOptions = {},
   listTeams = null, teamStamp = () => null, leadOf = null, notify = null, timers = { setTimeout, clearTimeout }, peerRows = null, peerConnection = null, peerTimers = { setInterval, clearInterval },
-  phoneChanged = null,
+  phoneChanged = null, opClient = null,
 }) {
   const p = paths(home);
   const configFile = path.join(home, CONFIG_FILE);
@@ -120,14 +128,86 @@ function createService({
     let rows = [];
     try { rows = typeof peerRows === 'function' ? peerRows() || [] : []; } catch { rows = []; }
     return (Array.isArray(rows) ? rows : []).filter((r) => r && !r.disabled && typeof r.id === 'string' && r.id)
-      .map((r) => ({ id: String(r.id), label: peerLabelOf(r.label, r.id), dest: peerDest(r), token: typeof r.token === 'string' ? r.token : '' }));
+      .map((r) => ({ id: String(r.id), label: peerLabelOf(r.label, r.id), dest: peerDest(r), token: typeof r.token === 'string' ? r.token : '', plain: peerDest(r).startsWith('url ') && /^http:/i.test(r.url) }));
   }
 
   function connOf(id) {
     try { return typeof peerConnection === 'function' ? peerConnection(id) || null : null; } catch { return null; }
   }
 
+  const hellos = new Map();
+
+  function clientOf(id) {
+    try { return !!opClient && opClient.has(id) === true; } catch { return false; }
+  }
+
+  function baseOf(id) {
+    const c = connOf(id);
+    return c && typeof c.url === 'string' && c.url ? c.url : null;
+  }
+
+  function sawHello(id, v) {
+    const grants = (Array.isArray(v && v.grants) ? v.grants : []).filter((g) => g && typeof g.team === 'string' && Array.isArray(g.verbs))
+      .map((g) => ({ team: g.team, verbs: g.verbs.filter((x) => typeof x === 'string') }));
+    const out = { grants, records: Array.isArray(v && v.records) ? v.records.filter((x) => typeof x === 'string') : [], inbox: !!(v && v.inbox === true), observedAt: now().toISOString() };
+    hellos.set(id, out);
+    return out;
+  }
+
+  async function refreshHellos() {
+    await Promise.all(configuredPeers().filter((r) => clientOf(r.id)).map(async (r) => {
+      const base = baseOf(r.id);
+      if (!base) return;
+      let res = null;
+      try { res = await opClient.forNode(r.id, base).hello(); } catch { res = null; }
+      if (res && res.ok) sawHello(r.id, res.value);
+    }));
+  }
+
+  function clientFields(id, team, plain) {
+    if (!opClient) return {};
+    if (!clientOf(id)) return { client: false };
+    const h = hellos.get(id);
+    const g = h ? h.grants.find((x) => x.team === team) : null;
+    return { client: true, allows: h ? (g ? [...g.verbs] : []) : null, observedAt: h ? h.observedAt : null, unencrypted: plain === true };
+  }
+
+  async function nodeConnect({ node, token } = {}, { desktop = false } = {}) {
+    if (desktop !== true) return refuse('refused', NODE_DESKTOP_ONLY);
+    const g = guard({ write: true });
+    if (g) return g;
+    if (!opClient) return refuse('unavailable', 'this host keeps no client tokens');
+    const row = configuredPeers().find((r) => r.id === node);
+    if (!row) return refuse('invalid', 'no configured peer with that id');
+    if (typeof token !== 'string' || !TOKEN_RE.test(token)) return refuse('invalid', 'not a client token (opc_ and 64 hex digits)');
+    const base = baseOf(node);
+    if (!base) return refuse('unreachable', 'that machine has no address here');
+    let res = null;
+    try { res = await opClient.forNode(node, base, { token }).hello(); } catch { res = null; }
+    if (!res || !res.ok) {
+      const code = res && typeof res.code === 'string' ? res.code : 'error';
+      return refuse(code, CONNECT_WHY[code] || `that machine answered ${code}`);
+    }
+    const set = opClient.setToken(node, token);
+    if (!set.ok) return refuse('error', 'the token could not be stored');
+    const h = sawHello(node, res.value);
+    return { ok: true, node, grants: h.grants, records: h.records, inbox: h.inbox };
+  }
+
+  function nodeDisconnect({ node } = {}, { desktop = false } = {}) {
+    if (desktop !== true) return refuse('refused', NODE_DESKTOP_ONLY);
+    const g = guard({ write: true });
+    if (g) return g;
+    if (!opClient) return refuse('unavailable', 'this host keeps no client tokens');
+    if (typeof node !== 'string' || !node) return refuse('invalid', 'no peer named');
+    const r = opClient.clearToken(node);
+    if (!r.ok) return refuse('error', 'the token could not be removed');
+    hellos.delete(node);
+    return { ok: true, node, cleared: r.cleared === true };
+  }
+
   async function refreshPeers() {
+    if (opClient) await refreshHellos();
     await Promise.all(configuredPeers().map((r) => new Promise((resolve) => {
       const c = connOf(r.id);
       if (!c || c.online !== true || typeof c.teams !== 'function') { peerTeams.delete(r.id); return resolve(); }
@@ -1008,16 +1088,17 @@ function createService({
       const own = rows.filter((r) => r.member === id || r.member.startsWith(`${id}/`)).map((r) => r.state);
       return own.includes('working') ? 'working' : own.includes('warm') ? 'warm' : 'cold';
     };
+    const plain = new Map(configuredPeers().map((r) => [r.id, r.plain]));
     return redact({
       ok: true, rev: v.rev, file: v.file, invalid: v.invalid, table: members.stored(), default: members.computed(),
       front: { reads: 'every team' },
       members: Object.values(v.members).map((m) => ({
         id: m.id, label: m.label, scope: m.scope || null, stored: m.stored, state: stateOf(m.id),
-        sources: m.sources.map((s) => (s.peer ? { team: s.name, key: s.key, live: s.live, peer: s.peerLabel, node: s.node, online: s.online, stale: s.stale } : { team: s.name, key: s.key, live: s.live })),
+        sources: m.sources.map((s) => (s.peer ? { team: s.name, key: s.key, live: s.live, peer: s.peerLabel, node: s.node, online: s.online, stale: s.stale, ...clientFields(s.node, s.name, plain.get(s.node)) } : { team: s.name, key: s.key, live: s.live })),
       })),
       unassigned: v.unassigned.map((u) => ({ team: u.name, key: u.key })),
-      peers: v.peerNodes.map((n) => ({ id: n.id, label: n.label, online: n.online, teams: n.teams ? n.teams.length : null })),
-      peerUnassigned: v.peerUnassigned.map((u) => ({ team: u.name, key: u.key, node: u.node, peer: u.peerLabel, online: u.online })),
+      peers: v.peerNodes.map((n) => ({ id: n.id, label: n.label, online: n.online, teams: n.teams ? n.teams.length : null, ...(opClient ? { client: clientOf(n.id), unencrypted: plain.get(n.id) === true } : {}) })),
+      peerUnassigned: v.peerUnassigned.map((u) => ({ team: u.name, key: u.key, node: u.node, peer: u.peerLabel, online: u.online, ...clientFields(u.node, u.name, plain.get(u.node)) })),
       proposals: proposals.filter((x) => x.state === 'pending' || x.state === 'stale').map((x) => ({
         id: x.id, rev: x.rev, member: x.member, team: x.team, from: x.from, to: x.to, change: { ...x.change }, stale: x.state === 'stale' || x.rev !== v.rev,
       })),
@@ -1253,7 +1334,7 @@ function createService({
 
   return {
     state, log: logView, send, abort, setConfig, activity, compare, clearUnknown, enable, disable, dispose, seatActivity,
-    members: membersView, membersApply, membersDismiss, review: reviewNow, pollPeers, phoneOn, phoneSnapshot, submit, stopRequest,
+    members: membersView, membersApply, membersDismiss, review: reviewNow, pollPeers, phoneOn, phoneSnapshot, submit, stopRequest, nodeConnect, nodeDisconnect,
     membersRefresh: async () => { if (guard()) return membersView(); await refreshPeers(); dropStale(members.view()); return membersView(); },
     digest: () => NOT_BUILT, resolveHeld: () => NOT_BUILT, setAway: () => NOT_BUILT, setCurrent: () => NOT_BUILT,
   };

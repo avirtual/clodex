@@ -520,6 +520,8 @@ const API_CONTRACT = [
   { name: 'opAssistantMembers', kind: 'invoke', channel: 'opAssistant:members' },
   { name: 'opAssistantMembersApply', kind: 'invoke', channel: 'opAssistant:membersApply' },
   { name: 'opAssistantMembersDismiss', kind: 'invoke', channel: 'opAssistant:membersDismiss' },
+  { name: 'opAssistantNodeConnect', kind: 'invoke', channel: 'opAssistant:nodeConnect' },
+  { name: 'opAssistantNodeDisconnect', kind: 'invoke', channel: 'opAssistant:nodeDisconnect' },
   { name: 'onOpAssistantChanged', kind: 'on', channel: 'opAssistant:changed' },
   { name: 'opClientsList', kind: 'invoke', channel: 'opClients:list' },
   { name: 'opClientsCreate', kind: 'invoke', channel: 'opClients:create' },
