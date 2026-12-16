@@ -315,6 +315,24 @@ test('_checkCodexStall: a sequence then silence with a write queued blocks the s
   assert.ok(a > 0 && b > a, JSON.stringify(writes));
 });
 
+test('the spec-undelivered check re-arms while a codex seat has not reached its prompt', async (t) => {
+  const p = codexProbe();
+  const { s } = await codexSeat(t, p);
+  p.fire(BLOCKED_TRUST);
+  p.fire(CLEAR_TRUST);
+  assert.ok(s._codexWait, 'not ready after a clear');
+  s._specUnconfirmed = { ticketId: 't9', kind: 'spec', at: 0, since: 0 };
+  const escalated = [];
+  let armed = 0;
+  p.m._escalateTicket = (...a) => escalated.push(a);
+  p.m._seatTranscriptHas = () => false;
+  p.m._armSpecConfirmTimer = () => { armed++; };
+  p.m._checkSpecConfirm(s);
+  assert.deepStrictEqual(escalated, []);
+  assert.strictEqual(armed, 1);
+  assert.ok(s._specUnconfirmed);
+});
+
 test('a claude seat fed the same bytes is unaffected', async () => {
   const p = probe();
   const { s } = await seat(p, 'cl', 'claude');
