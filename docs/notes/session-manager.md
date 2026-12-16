@@ -118,11 +118,3 @@ An evicted victim needs no exclusion set: `archive` sets `s._archived` synchrono
 ## create
 
 Every type's name goes into `_creating` before the first await and leaves it only in the `finally`: a stream resume awaits `reapBeforeResume` before `sessions.set`, and a second `create()` that passed the guard in that window spawned a second process. Restore's `startedElsewhere` waits on the same set.
-
-## CODEX_READY_FALLBACK_MS
-
-5000 ms: about 30 times the slowest first state sequence measured after spawn (0.159 s, codex 0.177.4), so a loaded machine still sees it. A Codex that sends none in that time is treated as one too old to send any and is written to as before the readiness gate.
-
-## CODEX_READY_STALL_MS
-
-15000 ms of silence after the last state sequence, with no composer state and no open prompt, while writes are queued. Measured gaps between a `clear` and the next sequence are 20 to 25 ms, so only a screen that sends nothing (the sign-in picker) reaches it. The stall only marks the seat; no timer releases it.
