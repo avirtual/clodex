@@ -72,6 +72,10 @@ that exact shape, and it was right — the record is a snapshot, and a successor
 can write between the read and the unlink. The pin caught a flaw in the
 reasoning, not a typo.
 
+## Requirements: python3, nothing else
+
+The tests that run the vendored wirescope proxy code (`hint-arm-turn-owned.test.js`) need `python3` on PATH and fail, never skip, without it. They run it as `python3 -I -S` with site-packages entries dropped and a stand-in `httpx` in `sys.modules`, so no installed Python package is needed or used.
+
 ## Not a quota
 
 None of these is a blanket requirement, and there is no `ENTER:` count to
