@@ -128,7 +128,7 @@ test('hold evidence reaches the member only as its first 200 characters inside t
 
 const BOARD = [
   [{ id: 't50', state: 'done', events: [{ at: T0, kind: 'escalated', by: 'ticket-loop', step: 'review: spawn' }], spec: 'Escalated work' }, 't50 done, escalated <<< Escalated work >>>'],
-  [{ id: 't51', state: 'done', mergeError: 'merge: conflict', spec: 'Failed merge' }, 't51 done, escalated <<< Failed merge >>>'],
+  [{ id: 't51', state: 'done', mergeError: 'merge: conflict', events: [{ at: T0, kind: 'merge-failed', by: 'ticket-loop', step: 'merge: conflict' }], spec: 'Failed merge' }, 't51 done, escalated <<< Failed merge >>>'],
   [{ id: 't52', state: 'done', verifyHold: { step: 'verify: suite' }, spec: 'Verify hold' }, 't52 done, escalated <<< Verify hold >>>'],
   [{ id: 't53', state: 'done', loopStep: 'verify', boxHoldReason: 'runner unreachable', verifyHold: { step: 'verify: box' }, spec: 'Box hold' }, 't53 done, in verify, held <<< Box hold >>>'],
   [{ id: 't54', state: 'open', assignee: 'h4', events: [{ at: T0, kind: 'permission-hold', by: 'permission', seat: 'h4' }], spec: 'Blocked work' }, 't54 open, blocked @h4 <<< Blocked work >>>'],
@@ -150,4 +150,33 @@ test('the review instruction says a permission question goes to the lead first a
   assert.ok(text.includes('say the seat is waiting on a permission answer from its lead, naming the lead when the team tool gives it'), text);
   assert.ok(text.includes('Do not tell him he must act.'), text);
   assert.ok(!text.includes('can\'t continue until you'), text);
+});
+
+const STALE = { id: 't375', state: 'done', verdict: 'ACCEPT', closedAt: T0, acceptedAt: T1, mergeError: 'suite', spec: 'Finished long ago' };
+
+test('a done ticket with an old merge error and no live escalation is an ordinary closed row, behind a live merge failure', async () => {
+  assert.strictEqual(STALE.mergeError, 'suite');
+  const live = { id: 't376', state: 'done', closedAt: T0, mergeError: 'merge: conflict', events: [{ at: T0, kind: 'merge-failed', by: 'ticket-loop', step: 'merge: conflict' }, { at: T0, kind: 'escalated', by: 'ticket-loop', step: 'merge: conflict' }], spec: 'Merge needs a person' };
+  const plain = { id: 't374', state: 'done', acceptedAt: T0, spec: 'Plain closed' };
+  const { tools, proc } = rig([plain, STALE, live]);
+  const r = await tools.handle(proc, { tool: 'board', args: {} });
+  const lines = r.reply.split('\n');
+  assert.deepStrictEqual(lines.slice(lines.findIndex((l) => l.startsWith('board ')) + 2), [
+    't376 done, escalated <<< Merge needs a person >>>',
+    't375 done <<< Finished long ago >>>',
+    't374 done <<< Plain closed >>>',
+  ]);
+});
+
+test('the ticket tool waits on nothing for an old merge error and still shows it in the fields', async () => {
+  assert.strictEqual(await block(STALE), 'waiting on: nothing; no hold, escalation, park or permission question is recorded on this ticket');
+  const { tools, proc } = rig(STALE);
+  const r = await tools.handle(proc, { tool: 'ticket', args: { id: 't375' } });
+  assert.ok(r.reply.split('\n').some((l) => l.startsWith('fields: ') && l.includes('"mergeError":"suite"')), r.reply);
+});
+
+test('a merge failure the lead answered with a reject no longer reads escalated', async () => {
+  const row = { id: 't377', state: 'done', mergeError: 'merge: conflict', events: [{ at: T0, kind: 'merge-failed', by: 'ticket-loop', step: 'merge: conflict' }, { at: T1, kind: 'reject', by: 'lead' }], spec: 'Sent back' };
+  const { tools, proc } = rig([row]);
+  assert.strictEqual((await tools.handle(proc, { tool: 'board', args: {} })).reply.split('\n')[3], 't377 done <<< Sent back >>>');
 });
