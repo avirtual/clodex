@@ -130,6 +130,7 @@ const CODEX_STATES = new Set(['blocked', 'clear', 'idle', 'working']);
 const CODEX_FIELD_RE = /^[A-Za-z0-9._/-]{1,80}$/;
 const CODEX_PROMPT_LABELS = { 'startup/hooks': 'hook review', 'startup/trust': 'folder trust', 'startup/update': 'update' };
 const CODEX_PERMIT_REFUSAL = "a permit cannot answer Codex's own startup prompt: the operator must answer it in the seat's terminal.";
+const CODEX_NOT_READY_REASON = 'Codex has not reached its prompt; it may be waiting for sign-in or another question in its terminal';
 
 function codexPromptLabel(id) {
   return CODEX_PROMPT_LABELS[id] || String(id);
@@ -186,4 +187,4 @@ function scanCodexState(carry, data) {
   return { events, carry: '' };
 }
 
-module.exports = { classifyNotification, classifyBootScreen, bootDialogNote, scanCodexState, codexPromptLabel, CODEX_PERMIT_REFUSAL };
+module.exports = { classifyNotification, classifyBootScreen, bootDialogNote, scanCodexState, codexPromptLabel, CODEX_PERMIT_REFUSAL, CODEX_NOT_READY_REASON };

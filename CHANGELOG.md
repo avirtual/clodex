@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Fixed: Clodex now waits until a Codex agent has reached its prompt before typing a message into it, so text can no longer land in a second startup question.
+
 ## 5.249.0 — 2026-12-16
 
 - Changed: when a name is refused because a stopped agent still holds it, the message now says so and how to free it.
