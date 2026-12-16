@@ -131,7 +131,7 @@ function registerIpcHandlers(deps) {
     getUpdateInfo, getReleasesCache,
     getWebTunnelManager, openPeerWeb, closePeerWeb,
     getSandbox, getSandboxManager,
-    enableDrawerServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts, enableOpAssistant, getOpAssistant, getCtlService, getBashLive, getDrawerPtys, workspaceOfSenderStrict,
+    enableDrawerServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts, enableOpAssistant, getOpAssistant, operatorClients, getCtlService, getBashLive, getDrawerPtys, workspaceOfSenderStrict,
     accounts, moveAccountByModel,
     syncTerminalReports,
     getPluginHost, getPluginLoader, listAllTemplates, listAllPrompts, surfaceOfSender, secureTransportOfSender,
@@ -2887,6 +2887,18 @@ function registerIpcHandlers(deps) {
     ));
     handle('drawer:releaseSelection', async (_e, name) => await manager.releaseSelection(String(name || '')));
   }
+
+  const viaOpClients = (fn) => (e, ...args) => {
+    if ((typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) !== 'desktop') {
+      return { ok: false, error: 'operator clients are managed from the desktop app only' };
+    }
+    if (!operatorClients) return { ok: false, error: 'operator clients are not available on this host' };
+    try { return fn(operatorClients, ...args); } catch (err) { return { ok: false, error: String((err && err.message) || err) }; }
+  };
+  handle('opClients:list', viaOpClients((c) => ({ ok: true, clients: c.list() })));
+  handle('opClients:create', viaOpClients((c, q) => c.create(q && typeof q === 'object' ? q : {})));
+  handle('opClients:revoke', viaOpClients((c, id) => c.revoke(String(id || ''))));
+  handle('opClients:setGrants', viaOpClients((c, id, grants) => c.setGrants(String(id || ''), grants)));
 
   if (enableOpAssistant) {
     const absent = { ok: false, code: 'unavailable', detail: 'the Assistant is not available on this host' };

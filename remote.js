@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const { relayVersionOk, isQualifiedSender, isDoneTaskEnvelope, isSandboxEnvelope } = require('./relay-protocol');
 const { isAgentType } = require('./cli-adapters');
 const { makeTokenGate, isLoopbackHost, originRefusal, originMismatch } = require('./auth-token');
+const { isClientToken } = require('./operator-clients');
 const { BOX_ID_RE } = require('./sandbox');
 const { maskSecrets } = require('./log-mask');
 const { IMPORT_CHUNK_MAX } = require('./seat-import');
@@ -32,6 +33,11 @@ function parseJsonObject(body) {
 
 function decodeSeg(s) {
   try { return decodeURIComponent(s); } catch { return null; }
+}
+
+function bearerOf(req) {
+  const m = /^Bearer\s+(.+)$/i.exec((req.headers && req.headers['authorization']) || '');
+  return m ? m[1] : null;
 }
 
 const REMOTE_BASE_PATH_ENV = 'CLODEX_REMOTE_BASE_PATH';
@@ -138,6 +144,7 @@ const VERB_CALLBACK = {
 
 const NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const TICKET_ID_RE = /^t\d+$/;
+const OP_V1_PREFIX = '/api/op/v1/';
 const TESTJOB_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const DM_CLIENT_RE = /^[a-z][a-z0-9-]{0,15}$/;
 const DM_REF_MAX = 128;
@@ -188,7 +195,7 @@ class RemoteServer {
                 hostLabel, version, srcDir, voiceCapable, getWebInfo, getWirescopeInfo, getAttachInfo, sendInput, resizePty, onControlChange,
                 query, createSession, killSession, restartSession, getCatalogs, nodeLogFile,
                 seatImport, importCreate, setClientToken,
-                listPeers, getPeer, listTeams, getTeam, listTickets,
+                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamOfSeat,
                 listSandboxes, getSandbox, listAgents, getAgent, listWorktrees,
                 listDocs, getDoc, getDocSection, searchDocs,
                 getSessionArgs, setSessionArgs, describeSession,
@@ -242,6 +249,8 @@ class RemoteServer {
     this._listTeams = listTeams || null;
     this._getTeam = getTeam || null;
     this._listTickets = listTickets || null;
+    this._opClients = opClients || null;
+    this._teamOfSeat = typeof teamOfSeat === 'function' ? teamOfSeat : null;
     this._listSandboxes = listSandboxes || null;
     this._getSandbox = getSandbox || null;
     this._listAgents = listAgents || null;
@@ -817,24 +826,39 @@ class RemoteServer {
       req.suiteScoped = true;
       return true;
     }
+    if (this._opClients) {
+      const bearer = bearerOf(req);
+      const client = isClientToken(bearer) ? this._opClients.identify(bearer) : null;
+      if (client) {
+        req.opClient = { id: client.id };
+        return true;
+      }
+      if ((isClientToken(bearer) || isClientToken(provided)) && !(this._gate.configured && this._gate.check(provided))) {
+        return this._unauthorized(res);
+      }
+    }
     if (!this._gate.check(provided)) {
       if (this._suiteGate.configured && this._suiteGate.check(provided)) {
         req.suiteScoped = true;
         return true;
       }
-      res.writeHead(401, {
-        'Content-Type': 'text/plain; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'WWW-Authenticate': 'Bearer',
-      });
-      res.end('unauthorized');
-      return false;
+      return this._unauthorized(res);
     }
     // Bookmark path: a valid ?token= seeds an HttpOnly cookie so the viewer's
     // later XHR + EventSource authenticate without page JS ever touching the
     // token (EventSource can't set headers — the cookie is the mechanism).
     if (this._gate.configured) this._maybeSetTokenCookie(req, res);
     return true;
+  }
+
+  _unauthorized(res) {
+    res.writeHead(401, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'WWW-Authenticate': 'Bearer',
+    });
+    res.end('unauthorized');
+    return false;
   }
 
   _maybeSetTokenCookie(req, res) {
@@ -844,6 +868,74 @@ class RemoteServer {
     const proto = String((req.headers && req.headers['x-forwarded-proto']) || '');
     const secure = /https/i.test(proto) ? '; Secure' : '';
     res.setHeader('Set-Cookie', `clodex_remote_token=${encodeURIComponent(q)}; HttpOnly; SameSite=Strict; Path=/${secure}`);
+  }
+
+  _liveSessions() {
+    return (this._getSessions() || []).map(s => ({ ...s, activity: this.activityFor(s.name) }));
+  }
+
+  _ticketRows(team) {
+    const tickets = this._listTickets() || [];
+    return team != null ? tickets.filter((t) => t && t.team === team) : tickets;
+  }
+
+  _ticketHits(id, team) {
+    const hits = (this._listTickets() || []).filter((t) => t && t.id === id);
+    return team != null ? hits.filter((t) => t.team === team) : hits;
+  }
+
+  _seatTeam(name) {
+    try { return this._teamOfSeat(name) || null; } catch { return null; }
+  }
+
+  _handleOpV1(req, res, p, url) {
+    if (req.method !== 'GET') return this._json(res, 405, { ok: false, error: 'method not allowed' });
+    const segs = p.slice(OP_V1_PREFIX.length).split('/').map(decodeSeg);
+    if (segs.some((s) => s == null)) return this._json(res, 400, { ok: false, error: 'bad path' });
+    const client = req.opClient ? this._opClients.get(req.opClient.id) : null;
+    if (req.opClient && !client) return this._unauthorized(res);
+    if (segs.length === 1 && segs[0] === 'hello') {
+      return this._json(res, 200, {
+        ok: true, protocol: 1, node: this._hostLabel, bootId: BOOT_ID, version: this._version,
+        client: client ? { id: client.id, label: client.label } : null,
+        grants: client ? client.grants : null,
+      });
+    }
+    if (segs[0] !== 'teams' || segs.length < 2) return this._json(res, 404, { ok: false, error: 'not found' });
+    const team = segs[1];
+    if (!NAME_RE.test(team)) return this._json(res, 400, { ok: false, error: 'bad team name' });
+    const sub = segs.slice(2);
+    let verb = null;
+    if (sub.length === 0) verb = 'team';
+    else if (sub.length === 1 && sub[0] === 'board') verb = 'board';
+    else if (sub.length === 2 && sub[0] === 'tickets') verb = 'ticket';
+    else if (sub.length === 1 && sub[0] === 'seats') verb = 'seats';
+    else if (sub.length === 3 && sub[0] === 'seats' && sub[2] === 'output') verb = 'seat_output';
+    if (!verb) return this._json(res, 404, { ok: false, error: 'not found' });
+    if (client && !this._opClients.allows(client.id, team, verb)) {
+      return this._json(res, 403, { ok: false, error: 'not granted', team, verb });
+    }
+    if (verb === 'team') {
+      if (!this._getTeam) return this._json(res, 501, { ok: false, error: 'teams not available' });
+      const row = this._getTeam(team);
+      if (!row) return this._json(res, 404, { ok: false, error: 'Team not found' });
+      return this._json(res, 200, { ok: true, team: row });
+    }
+    if (verb === 'board' || verb === 'ticket') {
+      if (!this._listTickets) return this._json(res, 501, { ok: false, error: 'tickets not available' });
+      if (verb === 'board') return this._json(res, 200, { ok: true, team, tickets: this._ticketRows(team) });
+      if (!TICKET_ID_RE.test(sub[1])) return this._json(res, 400, { ok: false, error: 'bad ticket id' });
+      const hits = this._ticketHits(sub[1], team);
+      if (!hits.length) return this._json(res, 404, { ok: false, error: 'Ticket not found' });
+      return this._json(res, 200, { ok: true, ticket: hits[0] });
+    }
+    if (!this._teamOfSeat) return this._json(res, 501, { ok: false, error: 'seats not available' });
+    if (verb === 'seats') {
+      return this._json(res, 200, { ok: true, team, seats: this._liveSessions().filter((s) => s && this._seatTeam(s.name) === team) });
+    }
+    const seat = sub[1];
+    if (!NAME_RE.test(seat) || this._seatTeam(seat) !== team) return this._json(res, 404, { ok: false, error: 'Seat not found' });
+    return this._handleTranscript(seat, url, res);
   }
 
   _sessionView(name) {
@@ -1293,6 +1385,10 @@ class RemoteServer {
     if (req.suiteScoped && !(req.method === 'GET' && p === '/api/peer/hello') && !p.startsWith('/api/suite/')) {
       return this._json(res, 403, { ok: false, error: 'this token is scoped to suite jobs' });
     }
+    if (req.opClient && !p.startsWith(OP_V1_PREFIX)) {
+      return this._json(res, 403, { ok: false, error: 'this token is scoped to the operator protocol' });
+    }
+    if (p.startsWith(OP_V1_PREFIX)) return this._handleOpV1(req, res, p, url);
     if (p.startsWith('/api/suite/')) return this._handleSuite(req, res, p, url);
 
     if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
@@ -1305,7 +1401,7 @@ class RemoteServer {
       const state = url.searchParams.get('state');
       if (state !== null && state !== 'asleep' && state !== 'all') return this._json(res, 400, { ok: false, error: 'bad state (expected asleep or all)' });
       const want = url.searchParams.get('workspace');
-      const live = state === 'asleep' ? [] : (this._getSessions() || []).map(s => ({ ...s, activity: this.activityFor(s.name) }));
+      const live = state === 'asleep' ? [] : this._liveSessions();
       const asleep = state === null ? [] : ((this._listSleepers && this._listSleepers()) || []).map(s => ({ ...s, activity: 'asleep' }));
       let sessions = live.concat(asleep);
       if (want) sessions = sessions.filter(s => s && (s.workspace === want || s.workspaceId === want));
@@ -1822,8 +1918,7 @@ class RemoteServer {
       if (!TICKET_STATES.includes(state)) {
         return this._json(res, 400, { ok: false, error: `bad state "${state}" — one of ${TICKET_STATES.join(', ')}` });
       }
-      let tickets = this._listTickets() || [];
-      if (team != null) tickets = tickets.filter((t) => t && t.team === team);
+      let tickets = this._ticketRows(team);
       if (state !== 'all') tickets = tickets.filter((t) => t && t.state === state);
       return this._json(res, 200, { ok: true, tickets });
     }
@@ -1834,8 +1929,7 @@ class RemoteServer {
       if (!TICKET_ID_RE.test(id)) return this._json(res, 400, { ok: false, error: 'bad ticket id' });
       const team = url.searchParams.get('team');
       if (team != null && !NAME_RE.test(team)) return this._json(res, 400, { ok: false, error: 'bad team name' });
-      let hits = (this._listTickets() || []).filter((t) => t && t.id === id);
-      if (team != null) hits = hits.filter((t) => t.team === team);
+      const hits = this._ticketHits(id, team);
       if (hits.length > 1) {
         return this._json(res, 400, {
           ok: false, error: 'ambiguous ticket id', candidates: hits.map((t) => t.team),
