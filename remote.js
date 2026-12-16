@@ -206,6 +206,7 @@ class RemoteServer {
                 notifications, openRequests, replyNote,
                 wtermOpen, wtermInput, wtermResize, wtermClose, onWtermStreams,
                 getAssistant,
+                opEvents, opEventsPingMs,
                 suiteRunner, suiteRunnerError, suiteDesk, suiteToken, token, insecure }) {
     this._port = port;
     this._host = host || '127.0.0.1';
@@ -251,6 +252,9 @@ class RemoteServer {
     this._listTickets = listTickets || null;
     this._opClients = opClients || null;
     this._teamOfSeat = typeof teamOfSeat === 'function' ? teamOfSeat : null;
+    this._opEvents = opEvents || null;
+    this._opEventsPingMs = opEventsPingMs || SSE_HEARTBEAT_MS;
+    this._opStreams = new Set();
     this._listSandboxes = listSandboxes || null;
     this._getSandbox = getSandbox || null;
     this._listAgents = listAgents || null;
@@ -432,6 +436,7 @@ class RemoteServer {
     this._heartbeat = null;
     for (const res of this._clients) { try { res.end(); } catch {} }
     this._clients.clear();
+    for (const close of [...this._opStreams]) close();
     for (const name of [...this._control.keys()]) this._setControl(name, null);
     for (const set of this._attach.values()) {
       for (const res of set) { try { res.end(); } catch {} }
@@ -888,12 +893,62 @@ class RemoteServer {
     try { return this._teamOfSeat(name) || null; } catch { return null; }
   }
 
+  _handleOpEvents(req, res, client, url) {
+    const events = this._opEvents;
+    if (!events) return this._json(res, 501, { ok: false, error: 'events not available' });
+    const after = url.searchParams.get('after');
+    if (after != null && !events.parseCursor(after)) return this._json(res, 400, { ok: false, error: 'bad after cursor' });
+    const ops = this._opClients;
+    const id = client ? client.id : null;
+    const live = () => id == null || !!ops.get(id);
+    let closed = false;
+    let offEvents = null;
+    let offClients = null;
+    let timer = null;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      if (offEvents) offEvents();
+      if (offClients) offClients();
+      clearInterval(timer);
+      this._opStreams.delete(close);
+      try { res.end(); } catch {}
+    };
+    const frame = (name, data, cursor) => {
+      if (closed) return;
+      try { res.write(`${cursor ? `id: ${cursor}\n` : ''}event: ${name}\ndata: ${JSON.stringify(data)}\n\n`); } catch {}
+    };
+    const send = (ev) => {
+      if (closed) return;
+      if (!live()) return close();
+      if (id != null && !ops.allows(id, ev.team, 'events')) return;
+      const { seq, ...out } = ev;
+      frame(ev.kind, out, ev.cursor);
+    };
+    const ping = () => {
+      if (!live()) return close();
+      frame('ping', { cursor: events.cursor() });
+    };
+    this._sseRaw(req, res);
+    this._opStreams.add(close);
+    req.on('close', close);
+    const backlog = events.since(after);
+    if (backlog.gap) frame('gap', { cursor: events.cursor() });
+    for (const ev of backlog.events) send(ev);
+    ping();
+    if (closed) return;
+    offEvents = events.on(send);
+    if (id != null && typeof ops.on === 'function') offClients = ops.on(() => { if (!live()) close(); });
+    timer = setInterval(ping, this._opEventsPingMs);
+  }
+
   _handleOpV1(req, res, p, url) {
     if (req.method !== 'GET') return this._json(res, 405, { ok: false, error: 'method not allowed' });
     const segs = p.slice(OP_V1_PREFIX.length).split('/').map(decodeSeg);
     if (segs.some((s) => s == null)) return this._json(res, 400, { ok: false, error: 'bad path' });
     const client = req.opClient ? this._opClients.get(req.opClient.id) : null;
     if (req.opClient && !client) return this._unauthorized(res);
+    if (segs.length === 1 && segs[0] === 'events') return this._handleOpEvents(req, res, client, url);
     if (segs.length === 1 && segs[0] === 'hello') {
       return this._json(res, 200, {
         ok: true, protocol: 1, node: this._hostLabel, bootId: BOOT_ID, version: this._version,

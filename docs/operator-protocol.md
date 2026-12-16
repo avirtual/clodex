@@ -23,7 +23,7 @@ decides what that client may read: per client, per team, per verb.
 ## Scope model
 
 - Grants are client x team x verb. Read verbs: `board`, `ticket`, `team`,
-  `seats`, `seat_output`. Act verbs (`message_lead`, `request_status`) are
+  `seats`, `seat_output`, `events`. Act verbs (`message_lead`, `request_status`) are
   stored now and served by a later protocol step.
 - No wildcard team: `*` and empty team names are refused. A team with no grant
   row is refused, including a team created after the grant was written.
@@ -43,10 +43,36 @@ All `GET`, under `/api/op/v1/`. A client lacking the grant gets
 | `teams/:team` | `team` | the team manifest view |
 | `teams/:team/seats` | `seats` | live seats of that team only |
 | `teams/:team/seats/:seat/output?limit=` | `seat_output` | the seat transcript page; 404 for a seat of another team or of none |
+| `events?after=<cursor>` | `events`, per event | an SSE stream; see Event stream |
 
 The operator token reads these routes at full scope (`client` and `grants` are
 `null` in its `hello`), so one client library serves both. The suite token is
 refused here as on every non-suite route.
+
+## Event stream
+
+`GET /api/op/v1/events?after=<cursor>` is a server-sent event stream fed by
+`operator-events.js` (`createOperatorEvents`), which engine.js fills from the
+ticket store's events and from each seat's attention changes.
+
+- Event names: `ticket-opened`, `ticket-done`, `review-verdict`,
+  `ticket-merged`, `ticket-escalated`, `ticket-held`, `ticket-blocked`,
+  `ticket-unblocked`, `ticket-cancelled`, `seat-attention`, plus `gap` and
+  `ping`. Each event frame carries `id: <cursor>`.
+- Data holds host-made fields only: `cursor`, `kind`, `team`, `at`, and
+  `ticket` (with `verdict` ACCEPT|REWORK and an integer `round` where they
+  apply) or `seat` and `attention` (the attention kind, `null` when cleared).
+  No title, spec, message or other free text.
+- Each event is checked against the client's `events` grant on its team when
+  it is sent. A grant removed mid-stream stops that team's events on the open
+  stream; revoking the client closes the stream.
+- The cursor is `<bootId>.<seq>`; the node keeps the last 500 events in
+  memory. An `after` from another boot, ahead of the node or older than that
+  ring answers a first `gap` event: re-read the boards, then continue from the
+  `gap`'s cursor. A malformed `after` is 400. Without `after` the stream starts
+  at now.
+- `ping` carries the current cursor, once on open (after any replay) and every
+  25 s. Silence is never evidence that nothing happened.
 
 ## What a client token cannot do
 
@@ -60,6 +86,6 @@ refused here as on every non-suite route.
 - Every route outside `/api/op/v1/*` answers
   `403 { ok:false, error:'this token is scoped to the operator protocol' }`:
   it cannot dm, type into, control or restart a seat, restart the node, open
-  the events stream, load the viewer page or reach `/api/assistant/*`.
+  the `/api/events` stream, load the viewer page or reach `/api/assistant/*`.
 - It cannot be widened by anything in a request: the token alone names the
   client.

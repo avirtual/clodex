@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Remote server: an operator client can be given its own token, limited to named teams and named reads. Such a token opens only the new /api/op/v1 routes and cannot message or type into a seat. Clients are created from the desktop only (no screen yet).
+- Operator clients: ticket and seat-attention events for granted teams are available as a stream.
 
 ## 5.249.1 — 2026-12-16
 

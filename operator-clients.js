@@ -8,7 +8,7 @@ const TOKEN_PREFIX = 'opc_';
 const TEAM_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const ID_RE = /^opc-[0-9a-f]{16}$/;
 const HASH_RE = /^[0-9a-f]{64}$/;
-const READ_VERBS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seat_output']);
+const READ_VERBS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seat_output', 'events']);
 const ACT_VERBS = Object.freeze(['message_lead', 'request_status']);
 const VERBS = Object.freeze([...READ_VERBS, ...ACT_VERBS]);
 const LABEL_MAX = 80;
@@ -73,9 +73,19 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now }) {
     return load().rows.filter(validRow);
   }
 
+  const listeners = new Set();
+
   function write(rows) {
     atomicWriteFileSync(file, JSON.stringify({ v: 1, clients: rows }, null, 2) + '\n');
     try { fs.chmodSync(file, 0o600); } catch {}
+    for (const fn of [...listeners]) {
+      try { fn(); } catch {}
+    }
+  }
+
+  function on(fn) {
+    listeners.add(fn);
+    return () => { listeners.delete(fn); };
   }
 
   function mutate(fn) {
@@ -150,7 +160,7 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now }) {
     return !!g && g.verbs.includes(verb);
   }
 
-  return { create, list, revoke, setGrants, identify, get, allows };
+  return { create, list, revoke, setGrants, identify, get, allows, on };
 }
 
 module.exports = { createOperatorClients, isClientToken, READ_VERBS, ACT_VERBS, TOKEN_PREFIX, FILE_NAME };
