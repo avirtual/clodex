@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Changed: when a name is refused because a stopped agent still holds it, the message now says so and how to free it.
+
 ## 5.248.2 — 2026-12-16
 
 - Fixed: the Assistant no longer reports a long-finished ticket as escalated because of an old merge error left on it.

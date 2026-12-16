@@ -2784,15 +2784,25 @@ function createSessionManager(deps) {
           stop('linked');
         };
         const poll = setInterval(tick, this._codexLinkPollMs ?? CODEX_LINK_POLL_MS);
-        const deadline = setTimeout(() => {
-          clearInterval(poll);
-          if (this.sessions.get(name) !== session) { stop('gone'); return; }
-          log.warn('codex', `${name}: no rollout under ${path.join(codexLink.home, 'sessions')} after ${CODEX_LINK_DEADLINE_MS / 1000} s — still polling every ${CODEX_LINK_SLOW_POLL_MS / 1000} s`);
-          slow = setInterval(tick, this._codexLinkSlowPollMs ?? CODEX_LINK_SLOW_POLL_MS);
-          if (slow.unref) slow.unref();
-        }, this._codexLinkDeadlineMs ?? CODEX_LINK_DEADLINE_MS);
+        const deadlineMs = this._codexLinkDeadlineMs ?? CODEX_LINK_DEADLINE_MS;
+        let deadline = null;
+        const armDeadline = (ms) => {
+          deadline = setTimeout(() => {
+            if (this.sessions.get(name) !== session) { clearInterval(poll); stop('gone'); return; }
+            if (!codexLink.sessionId) {
+              if (!session.firstInputAt) { armDeadline(deadlineMs); return; }
+              const left = session.firstInputAt + deadlineMs - Date.now();
+              if (left > 0) { armDeadline(left); return; }
+            }
+            clearInterval(poll);
+            log.warn('codex', `${name}: no rollout under ${path.join(codexLink.home, 'sessions')} after ${CODEX_LINK_DEADLINE_MS / 1000} s — still polling every ${CODEX_LINK_SLOW_POLL_MS / 1000} s`);
+            slow = setInterval(tick, this._codexLinkSlowPollMs ?? CODEX_LINK_SLOW_POLL_MS);
+            if (slow.unref) slow.unref();
+          }, ms);
+          if (deadline.unref) deadline.unref();
+        };
+        armDeadline(deadlineMs);
         if (poll.unref) poll.unref();
-        if (deadline.unref) deadline.unref();
       }
 
       if (runsClaudeHooks(agentType)) {

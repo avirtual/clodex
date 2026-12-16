@@ -623,6 +623,10 @@ function createTicketMethods(deps, shared) {
       if (isReservedSeatName(name)) return { ok: false, error: reservedSeatError(name) };
       if (isReservedSenderName(name)) return { ok: false, error: reservedSenderError(name) };
       if (this.sessions.has(name) || getPersistence().get(name)) {
+        const rec = this.sessions.has(name) ? null : getPersistence().get(name);
+        if (rec && rec.exitedAt) {
+          return { ok: false, error: `name taken "${name}" — it belongs to a stopped agent (stopped ${runnerBoxSince(rec.exitedAt)}); resuming it, or removing it (Delete Session, forget, retire with discard), frees the name` };
+        }
         return { ok: false, error: `name taken "${name}"` };
       }
       return { ok: true };
@@ -5127,6 +5131,9 @@ function createTicketMethods(deps, shared) {
     },
 
     _assigneeMissText(team, who) {
+      let stopped = null;
+      try { stopped = this.sessions.has(who) ? null : getPersistence().get(who); } catch { stopped = null; }
+      if (stopped && stopped.exitedAt) return `"${who}" is a seat on ${team && team.name} but it is stopped — it can be resumed, then assigned to`;
       return ((team && team.solo)
         ? `"${who}" is not a live session in ${team.name} — with no team, an assignee is a live session name`
         : `"${who}" is neither a team role nor a live seat on ${team.name}`)
