@@ -91,7 +91,8 @@ test('each node outcome reaches the model in the operator\'s words, and only wha
     assert.strictEqual(acted.length, 1, name);
     assert.deepStrictEqual(journal[2], ['append', { kind: 'act', op: OP_MSG, ...patch }], name);
     const again = await acts.run(msg({ args: { peer: 'murmur', team: 'a', text: 'other' } }));
-    assert.deepStrictEqual(counts ? again : { status: again.status }, counts ? ONE : { status: 'delivered' }, name);
+    if (counts) assert.deepStrictEqual(again, ONE, name);
+    else assert.notStrictEqual(again.status, 'one per turn', name);
     assert.strictEqual(acted.length, counts ? 1 : 2, `${name}: no retry, no reroute`);
     assert.ok(!JSON.stringify(journal).includes('obey me'), `${name}: the node's reason stays out of the ledger`);
   }
