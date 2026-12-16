@@ -352,7 +352,7 @@ test('with a token, a peer act goes once to the node for the assigned team; with
     assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST').map((h) => [h.path, h.host]), [['/api/op/v1/teams/alpha/acts', 'm']]);
     const seen = JSON.stringify([r, w.pushes, w.logs, w.svc.state()]);
     assert.ok(!seen.includes(OPC));
-    for (const f of everyFile(w.home).filter((f) => f !== w.tokenFile)) assert.ok(!fs.readFileSync(f, 'utf8').includes(OPC), f);
+    for (const f of everyFile(w.home).filter((f) => f !== w.tokenFile && fs.statSync(f).isFile())) assert.ok(!fs.readFileSync(f, 'utf8').includes(OPC), f);
   } finally {
     w.svc.dispose();
   }
