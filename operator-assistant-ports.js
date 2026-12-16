@@ -277,14 +277,26 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     return headBytes(`${kind === 'files' ? 'changed files' : 'file'} of ${seat} on that machine: ${JSON.stringify(r.value)}`, GIT_CAP * 2);
   }
 
-  async function inbox({ node, unread = false, limit = 20 } = {}) {
-    const r = await get(node, ['inbox'], { limit: Math.max(1, Math.min(200, Number(limit) || 20)) });
+  async function inbox({ node, team, unread = false, limit = 20 } = {}) {
+    const cap = Math.max(1, Math.min(200, Number(limit) || 20));
+    let members = null;
+    if (team !== undefined) {
+      const m = await get(node, ['teams', team]);
+      if (!m.ok) return miss(m);
+      const t = m.value && m.value.team;
+      if (!t || typeof t !== 'object' || Array.isArray(t)) return malformed();
+      const shape = teamShape(t);
+      members = new Set(shape.roster.map((x) => x.seat).filter((s) => typeof s === 'string'));
+      if (typeof shape.lead === 'string' && shape.lead) members.add(shape.lead);
+    }
+    const r = await get(node, ['inbox'], { limit: members ? 200 : cap });
     if (!r.ok) return miss(r);
     let notes = listOf(r.value, 'notes');
     if (!notes) return malformed();
     notes = notes.filter((n) => n && typeof n.id === 'string');
+    if (members) notes = notes.filter((n) => typeof n.from === 'string' && members.has(n.from));
     if (unread) notes = notes.filter((n) => n.readAt == null);
-    return notes.map((n) => ({
+    return notes.slice(0, cap).map((n) => ({
       id: n.id,
       from: typeof n.from === 'string' ? n.from : null,
       time: Number.isFinite(n.createdAt) ? new Date(n.createdAt).toISOString() : null,

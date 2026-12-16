@@ -150,7 +150,27 @@ test('seat_files and inbox on a peer reach the node only when it has a token; wi
   const i = await run('inbox', inbox);
   assert.strictEqual(i.status, 'ok');
   assert.match(i.reply, /\n<<<\ninbox: 2 notes\n/);
-  assert.deepStrictEqual(asked.map((a) => a.route), ['teams/alpha/seats/h1/files', 'inbox']);
+  assert.deepStrictEqual(asked.map((a) => a.route), ['teams/alpha/seats/h1/files', 'teams/alpha', 'inbox']);
+});
+
+test('a remote inbox read for a team keeps only notes from that team\'s roster seats and lead, and refuses when the team cannot be read', async () => {
+  const notes = [
+    { id: 'n1', from: 'h1', createdAt: 0, body: 'alpha seat', readAt: null },
+    { id: 'n2', from: 'hb', createdAt: 1, body: 'beta seat', readAt: null },
+    { id: 'n3', from: 'operator', createdAt: 2, body: 'not a seat', readAt: null },
+    { id: 'n4', from: 'lead-a', createdAt: 3, body: 'alpha lead', readAt: null },
+  ];
+  const { ports } = remoteOf({ inbox: { ok: true, value: { notes } } });
+  const got = await ports.inbox({ node: PEER, team: 'alpha' });
+  assert.deepStrictEqual(got.map((n) => n.id), ['n1', 'n4']);
+  assert.deepStrictEqual((await ports.inbox({ node: PEER })).map((n) => n.id), ['n1', 'n2', 'n3', 'n4']);
+  const denied = remoteOf({ 'teams/alpha': { ok: false, code: 'denied', status: 403 }, inbox: { ok: true, value: { notes } } });
+  const v = await denied.ports.inbox({ node: PEER, team: 'alpha' });
+  assert.ok(isUnavailable(v));
+  assert.strictEqual(v.reason, 'that machine does not allow this');
+  assert.deepStrictEqual(denied.asked.map((a) => a.route), ['teams/alpha']);
+  const bad = remoteOf({ 'teams/alpha': { ok: true, value: { team: null } }, inbox: { ok: true, value: { notes } } });
+  assert.ok(isUnavailable(await bad.ports.inbox({ node: PEER, team: 'alpha' })));
 });
 
 test('a peer ticket read through a token is fenced as peer text is today', async () => {
