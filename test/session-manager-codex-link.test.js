@@ -157,6 +157,7 @@ test('t1205: the slow poll ends as gone when the seat goes, with no link', async
   const f = mkCodex({ deadlineMs: 5, slowPollMs: 3 });
   await f.create('cx');
   const s = f.m.sessions.get('cx');
+  f.m.write('cx', 'hi');
   await until(() => f.warns.length > 0);
   f.stop('cx');
   assert.strictEqual(await s._codexLinkDone, 'gone');
