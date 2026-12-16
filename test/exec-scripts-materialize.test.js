@@ -108,7 +108,8 @@ test('.dockerignore re-includes exactly the EXEC_SCRIPTS the image must ship', (
     'ENTER: EXEC_SCRIPTS still names at least three helpers — the list this pins against');
   const lines = fs.readFileSync(path.join(ROOT, '.dockerignore'), 'utf8').split('\n').map((l) => l.trim());
   const reincluded = lines.filter((l) => l.startsWith('!scripts/')).sort();
-  const expected = EXEC_SCRIPTS.map((f) => `!${f}`).sort();
+  const OWNER_SCRIPTS = ['scripts/operator-client.js'];
+  const expected = [...EXEC_SCRIPTS, ...OWNER_SCRIPTS].map((f) => `!${f}`).sort();
   assert.deepStrictEqual(reincluded, expected,
     'every EXEC_SCRIPTS entry must be negated back in, or the image ships without it and the exec dies as module-not-found');
 });

@@ -18,6 +18,7 @@ blocks a release.
 - Operator clients: a client granted it for a team can message that team's lead or ask it for status. Each request carries an operation id, so a repeated request is not delivered twice and its outcome can be looked up.
 - Operator clients: project records, a seat's files and the inbox can be granted for reading.
 - Settings: Operator clients. Create a token for an outside client, choose per team what it may read and whether it may message that team's lead, and revoke it.
+- A headless Clodex can give an operator client scoped access from a local owner command.
 
 ## 5.249.1 — 2026-12-16
 
