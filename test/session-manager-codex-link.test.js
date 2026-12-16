@@ -141,6 +141,18 @@ test('t1205: a codex pty seat with no rollout by the deadline warns once, keeps 
   } finally { f.stop('cx'); }
 });
 
+test('a fresh codex seat nobody has written to logs no rollout warning past the deadline', async () => {
+  const f = mkCodex({ deadlineMs: 10, slowPollMs: 3 });
+  await f.create('cx');
+  try {
+    await new Promise((r) => setTimeout(r, 60));
+    assert.deepStrictEqual(f.warns, []);
+    f.m.write('cx', 'hi');
+    await until(() => f.warns.length > 0);
+    assert.strictEqual(f.warns.length, 1, 'ENTER: the warning arrives once a write has aged past the deadline');
+  } finally { f.stop('cx'); }
+});
+
 test('t1205: the slow poll ends as gone when the seat goes, with no link', async () => {
   const f = mkCodex({ deadlineMs: 5, slowPollMs: 3 });
   await f.create('cx');

@@ -3216,6 +3216,25 @@ test('t782 _validateSeatName: the five verdicts, with the error strings the spaw
   assert.deepStrictEqual(m2._validateSeatName('shop-lead'), { ok: true });
 });
 
+test('_validateSeatName: a stopped agent\'s record names who holds the name, when it stopped and what frees it', () => {
+  const m2 = mk({
+    AGENT_NAME_RE: AGENT_NAME_RE_T,
+    getPersistence: () => ({ list: () => [], get: (n) => (n === 'gone' ? { name: n, exitedAt: Date.UTC(2026, 11, 16, 9, 5) } : null) }),
+  });
+  m2.sessions.set('live', { name: 'live', type: 'claude', agentType: 'claude' });
+  assert.deepStrictEqual(m2._validateSeatName('gone'), { ok: false, error: 'name taken "gone" — it belongs to a stopped agent (stopped 2026-12-16 09:05 UTC); resuming it, or removing it (Delete Session, forget, retire with discard), frees the name' });
+  assert.deepStrictEqual(m2._validateSeatName('live'), { ok: false, error: 'name taken "live"' });
+});
+
+test('_assigneeMissText: a stopped seat\'s name says it is stopped, an unknown name keeps the old sentence', () => {
+  const m2 = mk({
+    getPersistence: () => ({ list: () => [], get: (n) => (n === 'gone' ? { name: n, exitedAt: 5 } : null) }),
+  });
+  const team = { name: 'acme' };
+  assert.strictEqual(m2._assigneeMissText(team, 'gone'), '"gone" is a seat on acme but it is stopped — it can be resumed, then assigned to');
+  assert.strictEqual(m2._assigneeMissText(team, 'ghost'), '"ghost" is neither a team role nor a live seat on acme');
+});
+
 test('t782 _handleSpawnIntent: opts.onReply diverts the reply, and the spawner is told nothing', async () => {
   const f = mkLeadSpawn();
   const diverted = [];
