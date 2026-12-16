@@ -229,6 +229,7 @@ test('a board past the budget keeps 3 open rows and an old held row whole, drops
   assert.strictEqual(lines[lines.length - 2], `t234 done <<< ${longTitle(234, 150)} >>>`);
   assert.strictEqual(lines[lines.length - 1], '[233 older closed tickets left out: ask ticket with an id for one]');
   assert.ok(Buffer.byteLength(got.reply) <= 12 * 1024, String(Buffer.byteLength(got.reply)));
+  assert.ok(!got.reply.includes('[cut at 12 KB'));
 });
 
 test('a title past 160 characters is cut inside its fence with a visible mark and the fence closes', async () => {
@@ -250,6 +251,7 @@ test('open rows that alone pass the budget are all kept in short form, with the 
     '[1 older closed ticket left out: ask ticket with an id for one]',
   ]);
   assert.ok(Buffer.byteLength(got.reply) <= 12 * 1024, String(Buffer.byteLength(got.reply)));
+  assert.ok(!got.reply.includes('[cut at 12 KB'));
 });
 
 test('open rows that pass the budget even in short form are all kept without titles', async () => {
@@ -259,6 +261,35 @@ test('open rows that pass the budget even in short form are all kept without tit
   const lines = (await tools.handle(proc, { tool: 'board', args: {} })).reply.split('\n').slice(1);
   assert.deepStrictEqual([lines[2], lines[301], lines.length], ['t1 open @hand', 't300 open @hand', 303]);
   assert.strictEqual(lines[302], '[the 300 open, in-verify and held tickets do not fit in full: each is shown as id, state and assignee; ask ticket with an id for one in full]');
+});
+
+test('a short-form live block that fits alone but not with its host lines falls to the next form, and both host lines arrive whole', async () => {
+  const rows = [];
+  for (let n = 1; n <= 200; n++) rows.push({ id: `t${1000 + n}`, state: 'done', acceptedAt: n, spec: 'Closed' });
+  for (let n = 1; n <= 149; n++) rows.push({ id: `t${n}`, state: 'open', assignee: n === 1 ? `hand${'y'.repeat(38)}` : 'hand', spec: longTitle(n, 150) });
+  const { tools, proc } = rig({ impl: { board: () => rows } });
+  const got = await tools.handle(proc, { tool: 'board', args: {} });
+  const lines = got.reply.split('\n').slice(1);
+  assert.deepStrictEqual(lines.slice(-3), [
+    't149 open @hand',
+    '[the 149 open, in-verify and held tickets do not fit in full: each is shown as id, state and assignee; ask ticket with an id for one in full]',
+    '[200 older closed tickets left out: ask ticket with an id for one]',
+  ]);
+  assert.ok(Buffer.byteLength(got.reply) <= 12 * 1024, String(Buffer.byteLength(got.reply)));
+  assert.ok(!got.reply.includes('[cut at 12 KB'));
+});
+
+test('open rows that pass the budget even without titles keep whole rows and the host line counts the rows not shown', async () => {
+  const rows = [];
+  for (let n = 1; n <= 1000; n++) rows.push({ id: `t${n}`, state: 'open', assignee: 'hand', spec: 'Open' });
+  const { tools, proc } = rig({ impl: { board: () => rows } });
+  const got = await tools.handle(proc, { tool: 'board', args: {} });
+  const lines = got.reply.split('\n').slice(1);
+  assert.deepStrictEqual(lines.slice(-2), [
+    't711 open @hand',
+    '[the 1000 open, in-verify and held tickets do not fit in full: each is shown as id, state and assignee, and the last 289 are not shown; ask ticket with an id for one in full]',
+  ]);
+  assert.ok(!got.reply.includes('[cut at 12 KB'));
 });
 
 test('an old in-verify ticket in a full store is marked on its row after the open rows and agrees with the header count', async () => {

@@ -266,19 +266,27 @@ function boardText(rows, args) {
   const by = boardSplit(rows, args.state);
   const peer = typeof args.peer === 'string';
   const rule = peer || !(by.open.length + by.verify.length + by.closed.length) ? [] : [BOARD_RULE];
-  const stuck = peer ? [] : by.closed.filter(stuckOn);
-  const rest = by.closed.filter((t) => !stuck.includes(t));
-  const live = [...by.open.map((t) => [t, false]), ...by.verify.map((t) => [t, true]), ...stuck.map((t) => [t, false])];
+  const stuck = new Set(peer ? [] : by.closed.filter(stuckOn));
+  const rest = by.closed.filter((t) => !stuck.has(t));
+  const live = [...by.open.map((t) => [t, false]), ...by.verify.map((t) => [t, true]), ...[...stuck].map((t) => [t, false])];
+  const fits = (l) => Buffer.byteLength(l.join('\n')) <= BOARD_BUDGET;
+  const tail = (max, hidden) => [
+    `[the ${live.length} open, in-verify and held tickets do not fit in full: each is shown as id, state and assignee${max ? `, title cut at ${max} characters` : ''}${hidden ? `, and the last ${hidden} are not shown` : ''}; ask ticket with an id for one in full]`,
+    ...(rest.length ? [leftOutLine(rest.length)] : []),
+  ];
   let lines;
   let max;
   for (max of peer ? [TITLE_MAX] : [TITLE_MAX, SHORT_TITLE, 0]) {
     lines = [boardHead(args.team, by, args.state), ...rule, ...live.map(([t, verify]) => boardLine(t, verify, peer, max))];
-    if (Buffer.byteLength(lines.join('\n')) <= BOARD_BUDGET) break;
+    if (fits(max === TITLE_MAX ? lines : lines.concat(tail(max, 0)))) break;
   }
   if (max !== TITLE_MAX) {
-    lines.push(`[the ${live.length} open, in-verify and held tickets do not fit in full: each is shown as id, state and assignee${max ? `, title cut at ${max} characters` : ''}; ask ticket with an id for one in full]`);
-    if (rest.length) lines.push(`[${rest.length} older closed ticket${rest.length === 1 ? '' : 's'} left out: ask ticket with an id for one]`);
-    return lines.join('\n');
+    let hidden = 0;
+    while (hidden < live.length && !fits(lines.concat(tail(max, hidden)))) {
+      lines.pop();
+      hidden += 1;
+    }
+    return lines.concat(tail(max, hidden)).join('\n');
   }
   let bytes = Buffer.byteLength(lines.join('\n'));
   let shown = 0;
@@ -290,8 +298,12 @@ function boardText(rows, args) {
     shown += 1;
   }
   const left = rest.length - shown;
-  if (left) lines.push(`[${left} older closed ticket${left === 1 ? '' : 's'} left out: ask ticket with an id for one]`);
+  if (left) lines.push(leftOutLine(left));
   return lines.join('\n');
+}
+
+function leftOutLine(n) {
+  return `[${n} older closed ticket${n === 1 ? '' : 's'} left out: ask ticket with an id for one]`;
 }
 
 const fenced = (text) => ['<<<', fence(text), '>>>'];
