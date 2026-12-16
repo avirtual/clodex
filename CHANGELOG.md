@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Changed: a Codex agent no longer needs its hook approved again in every new folder, and Clodex no longer leaves a `.codex/hooks.json` file in the agent's folder. Codex asks once to trust Clodex's hook; after that new folders start without the question.
+
 ## 5.248.2 — 2026-12-16
 
 - Fixed: the Assistant no longer reports a long-finished ticket as escalated because of an old merge error left on it.

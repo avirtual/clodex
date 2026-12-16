@@ -62,8 +62,11 @@ against codex-cli 0.155.1 (`codex exec --enable hooks -s read-only -c
 approval_policy="never" --add-dir <dir>` in a scratch dir carrying the loop's
 `.codex/hooks.json`, `WB_WRAP_NAME` set): the SessionStart hook fired and
 `run/<name>/transcript.jsonl` landed although `hooks.state` in `config.toml`
-held no entry for that path — trust followed the already-trusted hook hash, and
-no entry was written; `--add-dir` under `read-only` is NOT writable (`touch`:
+held no entry for that path. That no longer holds: on 0.177.4 `codex exec` and
+`codex app-server` without bypass silently skip an untrusted hook (no prompt, no
+run), and trust is keyed by the hook source's path (`<abs>/.codex/hooks.json`, or
+`/<session-flags>/config.toml` for the `-c hooks.SessionStart=` override Clodex
+now passes); `--add-dir` under `read-only` is NOT writable (`touch`:
 Operation not permitted), the cwd is not either, and outbound network is off
 (DNS fails). `exec` rejects `--ask-for-approval`; the TUI the seat boots takes
 it.

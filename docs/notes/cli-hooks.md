@@ -66,3 +66,7 @@ The caller passes `1h` only for a clodent seat whose persistence record is not `
 ## messageCacheTtl
 
 The caller passes `5m` only beside `cacheTtl: 1h` for a stream seat whose idle clear is 600000 ms or less; a PTY seat is never idle-cleared, so its long in-conversation gaps would make the 5m message cache cost more. Measured on one seat's 24 h (988 requests): 1h preamble + 5m messages 5,252 input-token-equivalents per request, 1h for both 5,781, 5m for both 5,701.
+
+## codexHookOverride
+
+Codex 0.177.4 keys hook trust by the hook source: a project `.codex/hooks.json` by its absolute path (a new key, and a "Hooks need review" prompt, per cwd), a `-c hooks.SessionStart=` override by `/<session-flags>/config.toml:session_start:0:0`, the same for every cwd, so one acceptance per `CODEX_HOME` covers all folders. The trusted hash covers the parsed handler, so changing a field (even adding `timeout`) asks again.
