@@ -286,8 +286,8 @@ test('open rows that pass the budget even without titles keep whole rows and the
   const got = await tools.handle(proc, { tool: 'board', args: {} });
   const lines = got.reply.split('\n').slice(1);
   assert.deepStrictEqual(lines.slice(-2), [
-    't711 open @hand',
-    '[the 1000 open, in-verify and held tickets do not fit in full: each is shown as id, state and assignee, and the last 289 are not shown; ask ticket with an id for one in full]',
+    't736 open @hand',
+    '[the 1000 open, in-verify and held tickets do not fit in full: each is shown as id, state and assignee, and the last 264 are not shown; ask ticket with an id for one in full]',
   ]);
   assert.ok(!got.reply.includes('[cut at 12 KB'));
 });
