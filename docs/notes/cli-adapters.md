@@ -112,6 +112,15 @@ even the loop's own trusted hook script is "new" there), and the SessionStart
 hook runs only past both; persisting hook trust for a throwaway project in the
 operator's config was declined. A Codex `session_meta` written at boot, before
 or after the arm, classifies as no turn, so the same probe covers it.
+Measured on codex-cli 0.177.4 (strings identical in 0.178.0): the TUI's startup
+prompts ("Update available", "Folder access / Trust this folder?", "Hooks need
+review") each write `ESC ] 7501;state=blocked:app=codex:kind=<permission|question>:id=startup/<update|trust|hooks> ESC \`
+when shown and `ESC ] 7501;state=clear:id=…` when answered, then `state=idle:app=codex`
+once the composer is ready; the pickers read typed characters as keys (a digit
+picks an option, `t` trusts in the hooks browser), so a spec typed into one can
+grant hook trust or run the self-updater. Codex turns bracketed paste on before
+any prompt, so mode 2004 is no readiness signal for it. The seat-side handling
+is in docs/sessions.md, "Codex startup prompts".
 
 The committed snapshot under the widened profile (run 2) keeps the filesystem
 read-only: `filesystem.mode: managed`, rules `:minimal` / `:root` /

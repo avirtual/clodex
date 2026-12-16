@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Fixed: a Codex agent stopped at one of Codex's own startup questions (hook review, folder trust, update) now shows as blocked and its lead is told; Clodex no longer types a waiting message into that question, which could answer it by accident.
+
 ## 5.248.2 — 2026-12-16
 
 - Fixed: the Assistant no longer reports a long-finished ticket as escalated because of an old merge error left on it.
