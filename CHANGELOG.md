@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Fixed: the Assistant no longer reports a long-finished ticket as escalated because of an old merge error left on it.
+
 ## 5.248.1 — 2026-12-16
 
 - Fixed: a memory attached to a message is no longer dropped part-way through the reply when you start typing your next message.

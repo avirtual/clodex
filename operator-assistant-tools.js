@@ -202,8 +202,22 @@ function permissionHolds(t) {
 const lastEvent = (t, kind) => eventsOf(t).filter((e) => e.kind === kind).pop() || null;
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
+function openMergeFailure(t) {
+  if (typeof t.mergeError !== 'string' || !t.mergeError || !['open', 'done'].includes(t.state) || t.closedOut) return null;
+  let open = null;
+  for (const e of eventsOf(t)) {
+    if (e.kind === 'merge-failed') open = e;
+    else if (ESCALATION_ENDS.has(e.kind)) open = null;
+  }
+  return open;
+}
+
+function needsPerson(t) {
+  return !!(openEscalation(t) || openMergeFailure(t) || (isObj(t.verifyHold) && !t.boxHoldReason));
+}
+
 function waitingWord(t) {
-  if (openEscalation(t) || (typeof t.mergeError === 'string' && t.mergeError) || (isObj(t.verifyHold) && !t.boxHoldReason)) return 'escalated';
+  if (needsPerson(t)) return 'escalated';
   if (permissionHolds(t).length) return 'blocked';
   if (t.boxHoldReason || isObj(t.verifyHold)) return 'held';
   if (t.parked === true) return 'parked';
@@ -219,10 +233,8 @@ function waitingOn(t, peer) {
   const esc = openEscalation(t);
   if (esc) lines.push(`  escalated to its lead; the loop stopped at step ${JSON.stringify(String(esc.step || '?'))}, ${atText(esc.at)}`);
   if (typeof t.loopStep === 'string' && t.loopStep) lines.push(`  the loop is at step ${JSON.stringify(t.loopStep)}`);
-  if (typeof t.mergeError === 'string' && t.mergeError) {
-    const ev = lastEvent(t, 'merge-failed');
-    lines.push(`  a merge failure at step ${JSON.stringify(t.mergeError)}, ${atText(ev && ev.at)}`);
-  }
+  const failed = openMergeFailure(t);
+  if (failed) lines.push(`  a merge failure at step ${JSON.stringify(t.mergeError)}, ${atText(failed.at)}`);
   if (isObj(t.escalationUndelivered)) lines.push(`  the escalation at step ${JSON.stringify(String(t.escalationUndelivered.step || '?'))} was not delivered to the lead`);
   const hold = isObj(t.verifyHold) ? t.verifyHold : null;
   if (hold) {
