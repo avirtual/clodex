@@ -209,6 +209,58 @@ test('a board of 2 open and 400 closed lists both open rows first, the newest cl
   assert.ok(!got.reply.includes('[cut at 12 KB'));
 });
 
+const longTitle = (n, size) => `Work ${n} `.padEnd(size, 'x');
+
+test('a board past the budget keeps 3 open rows and an old held row whole, drops only closed rows by whole rows and states the literal count', async () => {
+  const rows = [];
+  for (let n = 1; n <= 300; n++) rows.push({ id: `t${n}`, state: 'done', acceptedAt: 1000 + n, spec: longTitle(n, 150) });
+  rows.push({ id: 't0', state: 'done', acceptedAt: 1, boxHoldReason: 'box down', spec: 'Old but held' });
+  for (const n of [901, 902, 903]) rows.push({ id: `t${n}`, state: 'open', assignee: `h${n}`, spec: longTitle(n, 120) });
+  const { tools, proc } = rig({ impl: { board: () => rows } });
+  const got = await tools.handle(proc, { tool: 'board', args: {} });
+  const lines = got.reply.split('\n').slice(1);
+  assert.deepStrictEqual(lines.slice(2, 6), [
+    `t901 open @h901 <<< ${longTitle(901, 120)} >>>`,
+    `t902 open @h902 <<< ${longTitle(902, 120)} >>>`,
+    `t903 open @h903 <<< ${longTitle(903, 120)} >>>`,
+    't0 done, held <<< Old but held >>>',
+  ]);
+  assert.strictEqual(lines[6], `t300 done <<< ${longTitle(300, 150)} >>>`);
+  assert.strictEqual(lines[lines.length - 2], `t240 done <<< ${longTitle(240, 150)} >>>`);
+  assert.strictEqual(lines[lines.length - 1], '[239 older closed tickets left out: ask ticket with an id for one]');
+  assert.ok(Buffer.byteLength(got.reply) <= 12 * 1024, String(Buffer.byteLength(got.reply)));
+});
+
+test('a title past 160 characters is cut inside its fence with a visible mark and the fence closes', async () => {
+  const title = `${'a'.repeat(158)}>>>${'b'.repeat(60)}`;
+  const { tools, proc } = rig({ impl: { board: () => [{ id: 't1', state: 'open', spec: title }] } });
+  assert.strictEqual((await tools.handle(proc, { tool: 'board', args: {} })).reply.split('\n').pop(), `t1 open <<< ${'a'.repeat(158)}>>… [title cut] >>>`);
+});
+
+test('open rows that alone pass the budget are all kept in short form, with the host line saying so', async () => {
+  const rows = [{ id: 't9999', state: 'done', acceptedAt: 5, spec: 'Closed' }];
+  for (let n = 1; n <= 120; n++) rows.push({ id: `t${n}`, state: 'open', assignee: 'hand', spec: longTitle(n, 150) });
+  const { tools, proc } = rig({ impl: { board: () => rows } });
+  const got = await tools.handle(proc, { tool: 'board', args: {} });
+  const lines = got.reply.split('\n').slice(1);
+  assert.strictEqual(lines[2], `t1 open @hand <<< ${longTitle(1, 40)}… [title cut] >>>`);
+  assert.strictEqual(lines[121], `t120 open @hand <<< ${longTitle(120, 40)}… [title cut] >>>`);
+  assert.deepStrictEqual(lines.slice(122), [
+    '[the 120 open, in-verify and held tickets do not fit in full: each is shown as id, state and assignee, title cut at 40 characters; ask ticket with an id for one in full]',
+    '[1 older closed ticket left out: ask ticket with an id for one]',
+  ]);
+  assert.ok(Buffer.byteLength(got.reply) <= 12 * 1024, String(Buffer.byteLength(got.reply)));
+});
+
+test('open rows that pass the budget even in short form are all kept without titles', async () => {
+  const rows = [];
+  for (let n = 1; n <= 300; n++) rows.push({ id: `t${n}`, state: 'open', assignee: 'hand', spec: longTitle(n, 150) });
+  const { tools, proc } = rig({ impl: { board: () => rows } });
+  const lines = (await tools.handle(proc, { tool: 'board', args: {} })).reply.split('\n').slice(1);
+  assert.deepStrictEqual([lines[2], lines[301], lines.length], ['t1 open @hand', 't300 open @hand', 303]);
+  assert.strictEqual(lines[302], '[the 300 open, in-verify and held tickets do not fit in full: each is shown as id, state and assignee; ask ticket with an id for one in full]');
+});
+
 test('an old in-verify ticket in a full store is marked on its row after the open rows and agrees with the header count', async () => {
   const { createLocalPorts } = require('../operator-assistant-ports');
   const live = [{ id: 't3', state: 'done', loopStep: 'verify', closedAt: '2020-01-01T00:00:00Z', spec: 'Old but in verify' }, { id: 't500', state: 'open', spec: 'Open work' }];
