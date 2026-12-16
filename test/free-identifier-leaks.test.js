@@ -525,6 +525,7 @@ const RENDERER_SCANNED_MODULES = [
   'renderer/plugin-host.js',
   'renderer/peers-ui.js',
   'renderer/lib/sidebar-filter-fold.js',
+  'renderer/lib/operator-clients-dialog.js',
 ];
 
 // Justified survivors of imperfect stripping. Format: module -> Set of names.

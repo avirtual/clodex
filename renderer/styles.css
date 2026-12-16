@@ -7186,3 +7186,24 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main { top: var(--rail-t
   margin: 0;
   user-select: text;
 }
+
+.opclients-dialog { width: 860px; max-height: calc(100vh - 32px); overflow: auto; }
+.opclients-create { display: flex; gap: 8px; }
+.opclients-token { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+.opclients-token.hidden { display: none; }
+.opclients-token-value { font-family: var(--mono-font, monospace); }
+.opclients-status:empty { display: none; }
+.opclients-row { border-top: 1px solid var(--border); padding: 8px 0; }
+.opclients-row.revoked { opacity: 0.6; }
+.opclients-row-head { display: flex; align-items: center; gap: 10px; }
+.opclients-row-head .hint-text { flex: 1; }
+.opclients-spacer { flex: 1; }
+.opclients-confirm { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.opclients-editor { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.opclients-grants { border-collapse: collapse; font-size: 12px; }
+.opclients-grants th, .opclients-grants td { padding: 3px 6px; text-align: center; border-bottom: 1px solid var(--border); }
+.opclients-grants td:first-child, .opclients-grants th:first-child { text-align: left; }
+.opclients-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.opclients-check { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.opclients-check input { width: auto; }
+.opclients-grants input { width: auto; padding: 0; }

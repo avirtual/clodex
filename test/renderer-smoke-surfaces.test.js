@@ -11,11 +11,12 @@ const openChannels = [...new Set(API_CONTRACT
   .filter((e) => e.kind === 'on' && e.channel.startsWith('request-open-'))
   .map((e) => e.channel))];
 
-test('the smoke opens the nine menu dialogs by their contract channel', () => {
+test('the smoke opens the ten menu dialogs by their contract channel', () => {
   assert.deepStrictEqual(SURFACES.map((s) => [s.name, s.channel]), [
     ['New Session', 'request-open-new-dialog'],
     ['Sandbox', 'request-open-sandbox-dialog'],
     ['Peers', 'request-open-peers-dialog'],
+    ['Operator Clients', 'request-open-operator-clients'],
     ['Discovery', 'request-open-discovery'],
     ['Plugins', 'request-open-plugins-dialog'],
     ['Create Team', 'request-open-team-create'],
