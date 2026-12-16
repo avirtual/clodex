@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.248.1 — 2026-12-16
+
 - Fixed: a memory attached to a message is no longer dropped part-way through the reply when you start typing your next message.
 - Fixed: the Assistant no longer says it did something and then corrects itself in the same reply; it tells you once, after the step, what happened.
 - Fixed: a node deployed with clodexctl to Docker or with the Helm chart now runs with an init process, so finished background processes are cleaned up and no longer accumulate.
