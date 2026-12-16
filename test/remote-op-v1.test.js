@@ -217,3 +217,26 @@ test('no client token appears in any reply, header, log line or broadcast of thi
     assert.strictEqual(all.split(tok.slice(4)).length - 1, 0);
   }
 });
+
+test('with no operator token on loopback, a client token is still scoped and a revoked one is 401', async () => {
+  const open = new RemoteServer({
+    port: 0, host: '127.0.0.1', pagePath: PAGE,
+    getSessions: () => [], getTranscript: async () => ({ ok: true, messages: [] }), send: () => ({ ok: true }),
+    listTickets: () => TICKETS, opClients: clients, teamOfSeat: (seat) => SEAT_TEAM[seat] || null,
+  });
+  await open.start();
+  const was = port;
+  port = open.port;
+  try {
+    assert.deepStrictEqual([
+      (await req('/api/sessions', { headers: bearer(full.token) })).status,
+      (await req('/api/op/v1/teams/b/board', { headers: bearer(full.token) })).status,
+      (await req('/api/op/v1/teams/a/board', { headers: bearer(revoked.token) })).status,
+      (await req(`/api/op/v1/teams/a/board?token=${full.token}`)).status,
+      (await req('/api/op/v1/teams/b/board')).status,
+    ], [403, 403, 401, 401, 200]);
+  } finally {
+    port = was;
+    open.stop();
+  }
+});
