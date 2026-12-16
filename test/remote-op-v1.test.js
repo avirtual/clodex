@@ -206,18 +206,6 @@ test('seats are filtered to the team, and another team\'s or a teamless seat is 
   }
 });
 
-test('no client token appears in any reply, header, log line or broadcast of this file', async () => {
-  server.notifySessions();
-  await new Promise((r) => setImmediate(r));
-  const all = seen.concat(warned).join('\n');
-  assert.ok(seen.length > 40, `ENTER: ${seen.length} captured outputs`);
-  assert.ok(all.includes(full.id), 'ENTER: the capture holds client replies');
-  for (const tok of [full.token, boardOnly.token, revoked.token]) {
-    assert.strictEqual(all.split(tok).length - 1, 0);
-    assert.strictEqual(all.split(tok.slice(4)).length - 1, 0);
-  }
-});
-
 test('with no operator token on loopback, a client token is still scoped and a revoked one is 401', async () => {
   const open = new RemoteServer({
     port: 0, host: '127.0.0.1', pagePath: PAGE,
@@ -238,5 +226,17 @@ test('with no operator token on loopback, a client token is still scoped and a r
   } finally {
     port = was;
     open.stop();
+  }
+});
+
+test('no client token appears in any reply, header, log line or broadcast of this file', async () => {
+  server.notifySessions();
+  await new Promise((r) => setImmediate(r));
+  const all = seen.concat(warned).join('\n');
+  assert.ok(seen.length > 40, `ENTER: ${seen.length} captured outputs`);
+  assert.ok(all.includes(full.id), 'ENTER: the capture holds client replies');
+  for (const tok of [full.token, boardOnly.token, revoked.token]) {
+    assert.strictEqual(all.split(tok).length - 1, 0);
+    assert.strictEqual(all.split(tok.slice(4)).length - 1, 0);
   }
 });
