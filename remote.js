@@ -9,7 +9,9 @@ const crypto = require('crypto');
 const { relayVersionOk, isQualifiedSender, isDoneTaskEnvelope, isSandboxEnvelope } = require('./relay-protocol');
 const { isAgentType } = require('./cli-adapters');
 const { makeTokenGate, isLoopbackHost, originRefusal, originMismatch } = require('./auth-token');
-const { isClientToken } = require('./operator-clients');
+const { isClientToken, ACT_VERBS: OP_ACT_VERBS } = require('./operator-clients');
+const { statusText: opStatusText, OP_RE, TEXT_MAX: OP_TEXT_MAX } = require('./operator-ops');
+const { ticketTitle } = require('./tickets-store');
 const { BOX_ID_RE } = require('./sandbox');
 const { maskSecrets } = require('./log-mask');
 const { IMPORT_CHUNK_MAX } = require('./seat-import');
@@ -195,7 +197,7 @@ class RemoteServer {
                 hostLabel, version, srcDir, voiceCapable, getWebInfo, getWirescopeInfo, getAttachInfo, sendInput, resizePty, onControlChange,
                 query, createSession, killSession, restartSession, getCatalogs, nodeLogFile,
                 seatImport, importCreate, setClientToken,
-                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamOfSeat,
+                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamOfSeat, opOps, resolveLead, deliverOperatorAct,
                 listSandboxes, getSandbox, listAgents, getAgent, listWorktrees,
                 listDocs, getDoc, getDocSection, searchDocs,
                 getSessionArgs, setSessionArgs, describeSession,
@@ -255,6 +257,10 @@ class RemoteServer {
     this._opEvents = opEvents || null;
     this._opEventsPingMs = opEventsPingMs || SSE_HEARTBEAT_MS;
     this._opStreams = new Set();
+    this._opOps = opOps || null;
+    this._resolveLead = typeof resolveLead === 'function' ? resolveLead : null;
+    this._deliverOperatorAct = typeof deliverOperatorAct === 'function' ? deliverOperatorAct : null;
+    this._opInflight = new Map();
     this._listSandboxes = listSandboxes || null;
     this._getSandbox = getSandbox || null;
     this._listAgents = listAgents || null;
@@ -993,6 +999,105 @@ class RemoteServer {
     return this._handleTranscript(seat, url, res);
   }
 
+  _isOpV1ActRoute(req, p) {
+    const segs = p.slice(OP_V1_PREFIX.length).split('/');
+    if (segs.length === 3 && segs[0] === 'teams' && segs[2] === 'acts') return true;
+    return req.method === 'GET' && segs.length === 2 && segs[0] === 'ops';
+  }
+
+  _opReply(entry, inflight) {
+    const row = entry.outcome || entry.accepted;
+    const out = { ok: true, op: row.op, team: row.team, verb: row.verb, state: row.state, reason: row.reason };
+    if (row.ticket) out.ticket = row.ticket;
+    if (!entry.outcome && !inflight) out.reason = 'outcome not recorded; it will not be dispatched again';
+    return out;
+  }
+
+  _handleOpV1Act(req, res, p) {
+    const segs = p.slice(OP_V1_PREFIX.length).split('/').map(decodeSeg);
+    if (segs.some((s) => s == null)) return this._json(res, 400, { ok: false, error: 'bad path' });
+    const client = req.opClient ? this._opClients.get(req.opClient.id) : null;
+    if (req.opClient && !client) return this._unauthorized(res);
+    if (!this._opOps) return this._json(res, 501, { ok: false, error: 'acts not available' });
+    const who = client ? client.id : 'operator';
+    if (segs[0] === 'ops') {
+      if (!OP_RE.test(segs[1])) return this._json(res, 400, { ok: false, error: 'bad operation id' });
+      let hit;
+      try { hit = this._opOps.lookup(who, segs[1]); } catch (e) { return this._json(res, 500, { ok: false, error: e.message }); }
+      if (!hit) return this._json(res, 404, { ok: false, error: 'Operation not found' });
+      return this._json(res, 200, this._opReply(hit, this._opInflight.has(`${who}\n${segs[1]}`)));
+    }
+    if (req.method !== 'POST') return this._json(res, 405, { ok: false, error: 'method not allowed' });
+    const team = segs[1];
+    if (!NAME_RE.test(team)) return this._json(res, 400, { ok: false, error: 'bad team name' });
+    if (!this._jsonBody(req, res)) return;
+    return this._readBody(req, res, (body) => {
+      this._opAct(who, client, team, body)
+        .then(([code, obj]) => this._json(res, code, obj), (e) => this._json(res, 500, { ok: false, error: e.message }));
+    });
+  }
+
+  async _opAct(who, client, team, body) {
+    const msg = parseJsonObject(body);
+    if (!msg) return [400, { ok: false, error: 'bad JSON' }];
+    const steer = ['seat', 'to', 'lead'].find((k) => Object.prototype.hasOwnProperty.call(msg, k));
+    if (steer) return [400, { ok: false, error: 'the destination is chosen by the node, not the client', key: steer }];
+    const extra = Object.keys(msg).find((k) => !['op', 'verb', 'text', 'ticket'].includes(k));
+    if (extra) return [400, { ok: false, error: `unknown key: ${extra}` }];
+    const { op, verb } = msg;
+    if (typeof op !== 'string' || !OP_RE.test(op)) return [400, { ok: false, error: 'bad operation id' }];
+    if (!OP_ACT_VERBS.includes(verb)) return [400, { ok: false, error: 'unknown verb' }];
+    let subject;
+    let len = 0;
+    if (verb === 'message_lead') {
+      if (msg.ticket !== undefined) return [400, { ok: false, error: 'message_lead takes no ticket' }];
+      if (typeof msg.text !== 'string' || !msg.text.trim()) return [400, { ok: false, error: 'text must be a non-empty string' }];
+      len = Buffer.byteLength(msg.text, 'utf8');
+      if (len > OP_TEXT_MAX) return [413, { ok: false, error: 'text too large' }];
+      subject = msg.text;
+    } else {
+      if (msg.text !== undefined) return [400, { ok: false, error: 'request_status takes no text' }];
+      if (typeof msg.ticket !== 'string' || !TICKET_ID_RE.test(msg.ticket)) return [400, { ok: false, error: 'bad ticket id' }];
+      subject = `ticket:${msg.ticket}`;
+    }
+    if (client && !this._opClients.allows(client.id, team, verb)) return [403, { ok: false, error: 'not granted', team, verb }];
+    const key = `${who}\n${op}`;
+    if (this._opInflight.has(key)) await this._opInflight.get(key).catch(() => {});
+    const prior = this._opOps.lookup(who, op);
+    if (prior) {
+      const row = prior.accepted || prior.outcome;
+      if (row.team !== team || row.verb !== verb || row.hash !== this._opOps.hashOf(subject)) return [409, { ok: false, error: 'operation id reused' }];
+      return [200, this._opReply(prior, this._opInflight.has(key))];
+    }
+    const run = this._opDispatch(who, client, team, verb, op, subject, len, msg);
+    this._opInflight.set(key, run);
+    let entry;
+    try { entry = await run; } finally { this._opInflight.delete(key); }
+    return [200, this._opReply(entry, false)];
+  }
+
+  async _opDispatch(who, client, team, verb, op, subject, len, msg) {
+    const ticket = verb === 'request_status' ? msg.ticket : null;
+    const accepted = this._opOps.accept({ client: who, op, team, verb, subject, len, ticket });
+    const done = (state, reason) => ({ accepted, outcome: this._opOps.finish(accepted, state, reason) });
+    let seat = null;
+    try { seat = this._resolveLead ? await this._resolveLead(team) : null; } catch { seat = null; }
+    if (client && !this._opClients.get(client.id)) return done('refused', 'client revoked');
+    if (client && !this._opClients.allows(client.id, team, verb)) return done('refused', 'not granted');
+    if (typeof seat !== 'string' || !seat) return done('refused', `team ${team} has no lead`);
+    let payload = msg.text;
+    if (ticket) {
+      const t = this._listTickets ? this._ticketHits(ticket, team)[0] : null;
+      if (!t) return done('refused', `no ticket ${ticket} on team ${team}`);
+      payload = opStatusText(ticket, ticketTitle(t.spec || ''));
+    }
+    if (!this._deliverOperatorAct) return done('refused', 'delivery not available');
+    let out = null;
+    try { out = this._deliverOperatorAct(seat, payload); } catch { out = null; }
+    if (!out || !out.ok) return done('refused', `the lead did not take it: ${(out && out.code) || 'delivery'}`);
+    return done('delivered', null);
+  }
+
   _sessionView(name) {
     const row = this._getSession(name);
     if (row) return { ...row, activity: this.activityFor(name) };
@@ -1443,6 +1548,7 @@ class RemoteServer {
     if (req.opClient && !p.startsWith(OP_V1_PREFIX)) {
       return this._json(res, 403, { ok: false, error: 'this token is scoped to the operator protocol' });
     }
+    if (p.startsWith(OP_V1_PREFIX) && this._isOpV1ActRoute(req, p)) return this._handleOpV1Act(req, res, p);
     if (p.startsWith(OP_V1_PREFIX)) return this._handleOpV1(req, res, p, url);
     if (p.startsWith('/api/suite/')) return this._handleSuite(req, res, p, url);
 

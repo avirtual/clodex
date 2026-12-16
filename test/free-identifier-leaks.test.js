@@ -45,6 +45,7 @@ const MAIN_SCOPE = ['main.js', 'engine.js'];
 const SCANNED_MODULES = [
   'operator-clients.js',
   'operator-events.js',
+  'operator-ops.js',
   'git-safe.js',
   'browser-launch.js',
   'dev-reload.js',

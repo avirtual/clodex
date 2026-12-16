@@ -8,6 +8,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { RemoteServer } = require('../remote');
 const { createOperatorClients } = require('../operator-clients');
+const { createOperatorOps, RETENTION_MS } = require('../operator-ops');
+const { statusTemplate } = require('../operator-assistant-acts');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const PAGE = path.join(__dirname, '..', 'renderer', 'remote.html');
@@ -22,7 +24,11 @@ const TICKETS = [
 const seen = [];
 const warned = [];
 let dir, clients, server, port, sse;
-let full, boardOnly, revoked;
+let full, boardOnly, revoked, actor;
+const LEADS = { a: 'a-lead', b: 'b-lead' };
+const delivered = [];
+let leadHook = null;
+let deliverResult = { ok: true, status: 'delivered' };
 
 function req(pathname, { method = 'GET', headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
@@ -44,6 +50,36 @@ function req(pathname, { method = 'GET', headers = {}, body } = {}) {
 
 const bearer = (token) => ({ authorization: `Bearer ${token}` });
 
+function actDeps() {
+  return {
+    opOps: createOperatorOps({ dir, fs, now: () => 1000 }),
+    resolveLead: async (team) => {
+      if (leadHook) await leadHook(team);
+      return LEADS[team] || null;
+    },
+    deliverOperatorAct: (...args) => {
+      delivered.push(args);
+      return deliverResult;
+    },
+  };
+}
+
+const act = (token, team, body) => req(`/api/op/v1/teams/${team}/acts`, {
+  method: 'POST', headers: { ...bearer(token), 'content-type': 'application/json' }, body: JSON.stringify(body),
+});
+
+const opsRows = () => {
+  let raw = '';
+  try { raw = fs.readFileSync(path.join(dir, 'operator-ops.jsonl'), 'utf8'); } catch {}
+  return raw.split('\n').filter(Boolean).map((l) => JSON.parse(l));
+};
+
+const reset = () => {
+  delivered.length = 0;
+  leadHook = null;
+  deliverResult = { ok: true, status: 'delivered' };
+};
+
 before(async () => {
   dir = mkTmpRoot('op-v1-');
   clients = createOperatorClients({ dir, fs, crypto, now: () => 1 });
@@ -54,6 +90,8 @@ before(async () => {
   revoked = clients.create({ label: 'gone' });
   clients.setGrants(revoked.id, [{ team: 'a', verbs: ['board'] }]);
   clients.revoke(revoked.id);
+  actor = clients.create({ label: 'actor' });
+  clients.setGrants(actor.id, [{ team: 'a', verbs: ['board', 'message_lead', 'request_status'] }, { team: 'nolead', verbs: ['message_lead'] }]);
   server = new RemoteServer({
     port: 0, host: '127.0.0.1', pagePath: PAGE, token: OP, suiteToken: SUITE,
     hostLabel: 'node-x', version: '9.9.9',
@@ -66,6 +104,7 @@ before(async () => {
     listTickets: () => TICKETS,
     opClients: clients,
     teamOfSeat: (seat) => SEAT_TEAM[seat] || null,
+    ...actDeps(),
   });
   await server.start();
   port = server.port;
@@ -234,13 +273,174 @@ test('with no operator token on loopback, a client token is still scoped and a r
   }
 });
 
+test('a granted message_lead delivers once to the team lead the node resolves, and request_status sends the status text', async () => {
+  reset();
+  const r = await act(actor.token, 'a', { op: 'op-first-0001', verb: 'message_lead', text: 'hello lead' });
+  assert.deepStrictEqual([r.status, r.json], [200, { ok: true, op: 'op-first-0001', team: 'a', verb: 'message_lead', state: 'delivered', reason: null }]);
+  const s = await act(actor.token, 'a', { op: 'op-status-0001', verb: 'request_status', ticket: 't1' });
+  assert.deepStrictEqual([s.status, s.json], [200, { ok: true, op: 'op-status-0001', team: 'a', verb: 'request_status', state: 'delivered', reason: null, ticket: 't1' }]);
+  assert.deepStrictEqual(delivered, [
+    ['a-lead', 'hello lead'],
+    ['a-lead', 'Status update requested on ticket t1 "A": where does it stand, and what is it waiting on?'],
+  ]);
+  assert.strictEqual(delivered[1][1], statusTemplate('t1', 'A'));
+});
+
+test('a replayed act is not delivered again and answers the first outcome; the lookup returns it to its own client only', async () => {
+  reset();
+  const body = { op: 'op-replay-0001', verb: 'message_lead', text: 'only once' };
+  const first = await act(actor.token, 'a', body);
+  const again = await act(actor.token, 'a', body);
+  const both = await Promise.all([act(actor.token, 'a', body), act(actor.token, 'a', body)]);
+  assert.strictEqual(first.json.state, 'delivered');
+  assert.deepStrictEqual([again.json, both[0].json, both[1].json], [first.json, first.json, first.json]);
+  assert.deepStrictEqual(delivered, [['a-lead', 'only once']]);
+  const look = await req('/api/op/v1/ops/op-replay-0001', { headers: bearer(actor.token) });
+  assert.deepStrictEqual([look.status, look.json], [200, first.json]);
+  const other = await req('/api/op/v1/ops/op-replay-0001', { headers: bearer(full.token) });
+  assert.deepStrictEqual([other.status, other.json], [404, { ok: false, error: 'Operation not found' }]);
+});
+
+test('an operation id reused with another text, verb or team is 409 and delivers nothing', async () => {
+  reset();
+  await act(actor.token, 'a', { op: 'op-reuse-0001', verb: 'message_lead', text: 'one' });
+  delivered.length = 0;
+  const rows = [
+    ['a', { op: 'op-reuse-0001', verb: 'message_lead', text: 'two' }],
+    ['a', { op: 'op-reuse-0001', verb: 'request_status', ticket: 't1' }],
+    ['nolead', { op: 'op-reuse-0001', verb: 'message_lead', text: 'one' }],
+  ];
+  for (const [team, body] of rows) {
+    const r = await act(actor.token, team, body);
+    assert.deepStrictEqual([r.status, r.json], [409, { ok: false, error: 'operation id reused' }], JSON.stringify(body));
+  }
+  assert.deepStrictEqual(delivered, []);
+});
+
+test('a grant removed after the act is accepted refuses it at dispatch', async () => {
+  reset();
+  const c = clients.create({ label: 'ungranted-mid' });
+  clients.setGrants(c.id, [{ team: 'a', verbs: ['message_lead'] }]);
+  leadHook = () => {
+    assert.deepStrictEqual(opsRows().filter((x) => x.client === c.id).map((x) => x.state), ['accepted']);
+    clients.setGrants(c.id, []);
+  };
+  const r = await act(c.token, 'a', { op: 'op-ungrant-0001', verb: 'message_lead', text: 'late' });
+  assert.deepStrictEqual([r.status, r.json], [200, { ok: true, op: 'op-ungrant-0001', team: 'a', verb: 'message_lead', state: 'refused', reason: 'not granted' }]);
+  assert.deepStrictEqual(delivered, []);
+  assert.deepStrictEqual(opsRows().filter((x) => x.client === c.id).map((x) => x.state), ['accepted', 'refused']);
+});
+
+test('a client revoked after the act is accepted is refused at dispatch', async () => {
+  reset();
+  const c = clients.create({ label: 'revoked-mid' });
+  clients.setGrants(c.id, [{ team: 'a', verbs: ['message_lead'] }]);
+  leadHook = () => { clients.revoke(c.id); };
+  const r = await act(c.token, 'a', { op: 'op-revoke-0001', verb: 'message_lead', text: 'late' });
+  assert.deepStrictEqual([r.status, r.json], [200, { ok: true, op: 'op-revoke-0001', team: 'a', verb: 'message_lead', state: 'refused', reason: 'client revoked' }]);
+  assert.deepStrictEqual(delivered, []);
+});
+
+test('a read-only grant is 403 on both act verbs and writes no row', async () => {
+  reset();
+  for (const body of [
+    { op: 'op-readonly-0001', verb: 'message_lead', text: 'hi' },
+    { op: 'op-readonly-0002', verb: 'request_status', ticket: 't1' },
+  ]) {
+    const r = await act(boardOnly.token, 'a', body);
+    assert.deepStrictEqual([r.status, r.json], [403, { ok: false, error: 'not granted', team: 'a', verb: body.verb }]);
+  }
+  const b = await act(actor.token, 'b', { op: 'op-readonly-0003', verb: 'message_lead', text: 'hi' });
+  assert.deepStrictEqual([b.status, b.json], [403, { ok: false, error: 'not granted', team: 'b', verb: 'message_lead' }]);
+  assert.deepStrictEqual(delivered, []);
+  assert.deepStrictEqual(opsRows().filter((x) => x.client === boardOnly.id || x.op === 'op-readonly-0003'), []);
+});
+
+test('a new server over the same file still dedupes, and an accepted act with no outcome is never dispatched again', async () => {
+  reset();
+  const first = await act(actor.token, 'a', { op: 'op-restart-0001', verb: 'message_lead', text: 'before restart' });
+  createOperatorOps({ dir, fs, now: () => 1000 }).accept({ client: actor.id, op: 'op-crashed-0001', team: 'a', verb: 'message_lead', subject: 'cut off', len: 7 });
+  delivered.length = 0;
+  const next = new RemoteServer({
+    port: 0, host: '127.0.0.1', pagePath: PAGE, token: OP,
+    getSessions: () => [], getTranscript: async () => ({ ok: true, messages: [] }), send: () => ({ ok: true }),
+    listTickets: () => TICKETS, opClients: clients, teamOfSeat: (seat) => SEAT_TEAM[seat] || null,
+    ...actDeps(),
+  });
+  await next.start();
+  const was = port;
+  port = next.port;
+  try {
+    const again = await act(actor.token, 'a', { op: 'op-restart-0001', verb: 'message_lead', text: 'before restart' });
+    assert.deepStrictEqual([again.status, again.json], [200, first.json]);
+    const cut = await act(actor.token, 'a', { op: 'op-crashed-0001', verb: 'message_lead', text: 'cut off' });
+    const unknown = {
+      ok: true, op: 'op-crashed-0001', team: 'a', verb: 'message_lead', state: 'unknown', reason: 'accepted before the node restarted; delivery not confirmed; it will never be sent',
+    };
+    assert.deepStrictEqual([cut.status, cut.json], [200, unknown]);
+    const look = await req('/api/op/v1/ops/op-crashed-0001', { headers: bearer(actor.token) });
+    assert.deepStrictEqual([look.status, look.json], [200, unknown]);
+    assert.deepStrictEqual(delivered, []);
+  } finally {
+    port = was;
+    next.stop();
+  }
+});
+
+test('a body naming a seat, to or lead is 400 and the destination stays the node\'s choice', async () => {
+  reset();
+  for (const key of ['seat', 'to', 'lead']) {
+    const r = await act(actor.token, 'a', { op: `op-steer-${key}-01`, verb: 'message_lead', text: 'hi', [key]: 'b-lead' });
+    assert.deepStrictEqual([r.status, r.json], [400, { ok: false, error: 'the destination is chosen by the node, not the client', key }]);
+  }
+  assert.deepStrictEqual(delivered, []);
+  assert.deepStrictEqual(opsRows().filter((x) => x.op.startsWith('op-steer-')), []);
+});
+
+test('no lead, a refused delivery, a bad op id and an oversized text are answered without a queue', async () => {
+  reset();
+  const none = await act(actor.token, 'nolead', { op: 'op-nolead-0001', verb: 'message_lead', text: 'hi' });
+  assert.deepStrictEqual(none.json, { ok: true, op: 'op-nolead-0001', team: 'nolead', verb: 'message_lead', state: 'refused', reason: 'team nolead has no lead' });
+  deliverResult = { ok: false, code: 'gone' };
+  const gone = await act(actor.token, 'a', { op: 'op-gone-0001', verb: 'message_lead', text: 'hi' });
+  assert.deepStrictEqual(gone.json, { ok: true, op: 'op-gone-0001', team: 'a', verb: 'message_lead', state: 'refused', reason: 'the lead did not take it: gone' });
+  deliverResult = { ok: true, status: 'delivered' };
+  const retry = await act(actor.token, 'a', { op: 'op-gone-0001', verb: 'message_lead', text: 'hi' });
+  assert.deepStrictEqual(retry.json, gone.json);
+  assert.deepStrictEqual(delivered, [['a-lead', 'hi']]);
+  const bad = await act(actor.token, 'a', { op: 'short', verb: 'message_lead', text: 'hi' });
+  assert.deepStrictEqual([bad.status, bad.json], [400, { ok: false, error: 'bad operation id' }]);
+  const big = await act(actor.token, 'a', { op: 'op-big-00001', verb: 'message_lead', text: 'x'.repeat(16 * 1024 + 1) });
+  assert.deepStrictEqual([big.status, big.json], [413, { ok: false, error: 'text too large' }]);
+  const fits = await act(actor.token, 'a', { op: 'op-fits-00001', verb: 'message_lead', text: 'x'.repeat(16 * 1024) });
+  assert.strictEqual(fits.json.state, 'delivered');
+});
+
+test('the ops file holds no act text and no token, and rows older than 30 days are pruned on load', () => {
+  const raw = fs.readFileSync(path.join(dir, 'operator-ops.jsonl'), 'utf8');
+  assert.ok(raw.includes('op-first-0001'), 'ENTER: the file holds the act rows');
+  for (const needle of ['hello lead', 'only once', 'before restart', 'cut off', 'xxxxxxxx', actor.token, full.token, actor.token.slice(4)]) {
+    assert.strictEqual(raw.includes(needle), false, needle);
+  }
+  const pdir = mkTmpRoot('op-ops-prune-');
+  const t0 = 5 * RETENTION_MS;
+  const old = createOperatorOps({ dir: pdir, fs, now: () => t0 - RETENTION_MS - 1 });
+  old.accept({ client: 'c', op: 'op-old-00001', team: 'a', verb: 'message_lead', subject: 's', len: 1 });
+  const edge = createOperatorOps({ dir: pdir, fs, now: () => t0 - RETENTION_MS });
+  edge.accept({ client: 'c', op: 'op-edge-00001', team: 'a', verb: 'message_lead', subject: 's', len: 1 });
+  const later = createOperatorOps({ dir: pdir, fs, now: () => t0 });
+  assert.deepStrictEqual([later.lookup('c', 'op-old-00001'), !!later.lookup('c', 'op-edge-00001')], [null, true]);
+  const kept = fs.readFileSync(path.join(pdir, 'operator-ops.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).op);
+  assert.deepStrictEqual(kept, ['op-edge-00001']);
+});
+
 test('no client token appears in any reply, header, log line or broadcast of this file', async () => {
   server.notifySessions();
   await new Promise((r) => setImmediate(r));
   const all = seen.concat(warned).join('\n');
   assert.ok(seen.length > 40, `ENTER: ${seen.length} captured outputs`);
   assert.ok(all.includes(full.id), 'ENTER: the capture holds client replies');
-  for (const tok of [full.token, boardOnly.token, revoked.token]) {
+  for (const tok of [full.token, boardOnly.token, revoked.token, actor.token]) {
     assert.strictEqual(all.split(tok).length - 1, 0);
     assert.strictEqual(all.split(tok.slice(4)).length - 1, 0);
   }
