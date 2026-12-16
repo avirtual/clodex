@@ -476,7 +476,8 @@ test('the peer popover shows the share tick at its effective value and writes it
 
 test('the popover share tick also sets the open Peers dialog row tick', async () => {
   const peers = [{ id: 'p1', label: 'laptop', sshHost: 'laptop.local' }];
-  const { ui, byId, doc, install } = mkPeersUi({ api: { getSettings: async () => ({ peers }) } });
+  const { ui, byId, doc, install, peerStatuses } = mkPeersUi({ api: { getSettings: async () => ({ peers }) } });
+  peerStatuses.set('p1', { id: 'p1', label: 'laptop', online: true, version: '0.0.0', caps: [] });
   ui.openPeerInfoPopover('p1', byId('anchor'));
   await settle();
   const rowBox = { checked: true };
