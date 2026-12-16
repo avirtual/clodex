@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.249.1 — 2026-12-16
+
 - Fixed: Clodex now waits until a Codex agent has reached its prompt before typing a message into it, so text can no longer land in a second startup question.
 
 ## 5.249.0 — 2026-12-16
