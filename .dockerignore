@@ -42,6 +42,7 @@ scripts/*
 !scripts/clodex-run-tests.js
 !scripts/clodex-ctl-admin.js
 !scripts/clodex-records.js
+!scripts/operator-client.js
 
 # Scratch / local artifacts.
 .DS_Store

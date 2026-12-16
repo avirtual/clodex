@@ -11,11 +11,12 @@ decides what that client may read: per client, per team, per verb.
   `{ id, label, hash, created, revoked, grants: [{ team, verbs }], records: [scope], inbox }`;
   a row stored without `records` or `inbox` reads as no scope and no inbox.
 - A token is `opc_` + 32 random bytes in hex. It is returned once, in the reply
-  of the desktop IPC call `opClients:create`; the file keeps only its sha256.
-  No other reply, log, broadcast or error carries it.
+  of the desktop IPC call `opClients:create` or on stdout of the owner command
+  `create` (below); the file keeps only its sha256. No other reply, log,
+  broadcast or error carries it.
 - Clients and grants are written only through the desktop renderer IPC
   channels `opClients:list`, `opClients:create`, `opClients:revoke`,
-  `opClients:setGrants`. A non-desktop caller (the web frontend) is refused.
+  `opClients:setGrants`, or the local owner command (below). A non-desktop caller (the web frontend) is refused.
   No remote route, clodexctl verb, agent intent or Assistant tool writes them.
 - A headless node is managed by its owner with a local command on that box,
   which writes the store file directly (no network, no socket):
@@ -23,7 +24,7 @@ decides what that client may read: per client, per team, per verb.
   grant <id> <team> <verb,verb> | records <id> <scope,scope> | inbox <id> on|off |
   revoke <id>`. `create` prints the new token once on stdout; no other verb
   prints a token or hash. `grant` sets one team's verbs and keeps the others.
-  Teams, scopes and verbs outside the known set (and `*`) are refused. The
+  Unknown verbs, and malformed or `*` team and scope names, are refused. The
   store reads its file on every call, so a running node honours a grant or
   revoke written by this command on its next request.
 
