@@ -102,7 +102,12 @@ test('first_ok proxy: a gated keystroke after Enter keeps its old DELETE', async
 });
 
 const WIRE_PY = `
-import sys, json, copy
+import sys, json, copy, types
+sys.path[:] = [p for p in sys.path if 'site-packages' not in p and 'dist-packages' not in p]
+httpx = types.ModuleType('httpx')
+httpx.AsyncClient = lambda *a, **k: None
+httpx.Timeout = lambda *a, **k: None
+sys.modules['httpx'] = httpx
 sys.path.insert(0, sys.argv[1])
 from proxylab import hints as H
 H._persist_agent = lambda *a, **k: None
@@ -134,8 +139,9 @@ function wire(steps) {
   const { spawnSync } = require('node:child_process');
   const path = require('node:path');
   const { mkTmpRoot } = require('./lib/tmp-roots');
-  const r = spawnSync('python3', ['-I', '-c', WIRE_PY, path.join(__dirname, '..', 'vendor', 'wirescope'), JSON.stringify(steps)],
+  const r = spawnSync('python3', ['-I', '-S', '-c', WIRE_PY, path.join(__dirname, '..', 'vendor', 'wirescope'), JSON.stringify(steps)],
     { encoding: 'utf8', env: { ...process.env, HOME: mkTmpRoot('clx-turn-owned-') } });
+  assert.ok(!r.error, 'python3 is required on PATH to run the vendored wirescope proxy tests: ' + (r.error && r.error.message));
   assert.strictEqual(r.status, 0, r.stderr);
   return JSON.parse(r.stdout.trim().split('\n').pop());
 }
