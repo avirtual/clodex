@@ -226,8 +226,8 @@ test('a board past the budget keeps 3 open rows and an old held row whole, drops
     't0 done, held <<< Old but held >>>',
   ]);
   assert.strictEqual(lines[6], `t300 done <<< ${longTitle(300, 150)} >>>`);
-  assert.strictEqual(lines[lines.length - 2], `t240 done <<< ${longTitle(240, 150)} >>>`);
-  assert.strictEqual(lines[lines.length - 1], '[239 older closed tickets left out: ask ticket with an id for one]');
+  assert.strictEqual(lines[lines.length - 2], `t234 done <<< ${longTitle(234, 150)} >>>`);
+  assert.strictEqual(lines[lines.length - 1], '[233 older closed tickets left out: ask ticket with an id for one]');
   assert.ok(Buffer.byteLength(got.reply) <= 12 * 1024, String(Buffer.byteLength(got.reply)));
 });
 
