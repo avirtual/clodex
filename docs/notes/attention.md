@@ -11,6 +11,7 @@ Prompts seen (0.177.4): "Update available" (`id=startup/update`, `kind=question`
 Composer signal (0.177.4): `state=idle:app=codex` is the first sequence once the composer is drawn (0.159 s after spawn in a trusted home, 21 ms after the last startup prompt's `clear`); `state=working` follows only a submitted turn. A `clear` is no readiness signal: the next startup prompt's `blocked` follows it 20 to 25 ms later (folder trust, then hook review).
 The first sequence arrived 0.103 to 0.159 s after spawn in every capture. The sign-in picker of a Codex home with no login sends no sequence at all, so with no sequence a seat cannot tell an older Codex from that picker.
 Session-manager bounds derived from these: `CODEX_READY_FALLBACK_MS` 5000 ms (about 30 times the slowest first sequence) before a seat that sent nothing is written to as before; `CODEX_READY_STALL_MS` 15000 ms of silence after the last sequence (gaps measured 20 to 25 ms) before a seat with queued writes is shown as not at its prompt.
+Open case: a Codex home that is not signed in, started in a plain folder, sends no sequence at all, so `CODEX_READY_FALLBACK_MS` releases the seat after 5000 ms and text can still be typed into the sign-in picker; only a sequence followed by silence (folder trust, then sign-in) is caught.
 
 ## CODEX_NOT_READY_REASON
 
