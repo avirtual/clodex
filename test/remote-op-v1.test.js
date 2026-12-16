@@ -136,9 +136,9 @@ test('a client token reads the six op routes of its granted team', async () => {
   assert.deepStrictEqual(got, rows);
   const hello = (await req('/api/op/v1/hello', { headers: bearer(full.token) })).json;
   assert.deepStrictEqual({ ...hello, bootId: typeof hello.bootId }, {
-    ok: true, protocol: 1, node: 'node-x', bootId: 'string', version: '9.9.9',
+    ok: true, protocol: 1, node: 'node-x', bootId: 'string', version: '9.9.9', startedAt: null, packaged: false,
     client: { id: full.id, label: 'full-a' },
-    grants: [{ team: 'a', verbs: ['board', 'ticket', 'team', 'seats', 'seat_output'] }],
+    grants: [{ team: 'a', verbs: ['board', 'ticket', 'team', 'seats', 'seat_output'] }], records: [], inbox: false,
   });
   assert.deepStrictEqual((await req('/api/op/v1/teams/a/board', { headers: bearer(full.token) })).json.tickets.map((t) => t.id), ['t1']);
   assert.deepStrictEqual((await req('/api/op/v1/teams/a/seats/a-hand/output?limit=5', { headers: bearer(full.token) })).json.messages, [{ seat: 'a-hand', limit: 5 }]);

@@ -2898,7 +2898,7 @@ function registerIpcHandlers(deps) {
   handle('opClients:list', viaOpClients((c) => ({ ok: true, clients: c.list() })));
   handle('opClients:create', viaOpClients((c, q) => c.create(q && typeof q === 'object' ? q : {})));
   handle('opClients:revoke', viaOpClients((c, id) => c.revoke(String(id || ''))));
-  handle('opClients:setGrants', viaOpClients((c, id, grants) => c.setGrants(String(id || ''), grants)));
+  handle('opClients:setGrants', viaOpClients((c, id, grants, extra) => c.setGrants(String(id || ''), grants, extra)));
 
   if (enableOpAssistant) {
     const absent = { ok: false, code: 'unavailable', detail: 'the Assistant is not available on this host' };

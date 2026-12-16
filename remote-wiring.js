@@ -209,7 +209,7 @@ function createRemoteWiring(deps) {
     parseCtxFile, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
     claimOutbox, listOutboxOrigins,
     manager, proxyPoller, loadManifest, listTeams, gitWorktree,
-    operatorClients, operatorEvents, teamOfSeat,
+    operatorClients, operatorEvents, operatorRecords, teamOfSeat, seatTeams, opStartedAt,
     getPeerManager, getTunnelManager, getWebTunnelManager, getSandboxManager,
     restartClodex, restartClodexWhenIdle, restartUnavailable, restartSession, peerProxyView,
     readSessionArgs, applySessionArgs,
@@ -908,6 +908,10 @@ function createRemoteWiring(deps) {
         resolveLead: (team) => { try { const m = loadManifest(team); return m && typeof m.lead === 'string' && m.lead ? m.lead : null; } catch { return null; } },
         deliverOperatorAct: (seat, text) => manager.deliverAsOperator(seat, text),
         teamOfSeat,
+        seatTeams,
+        opRecords: operatorRecords || null,
+        startedAt: opStartedAt,
+        packaged: !!isPackaged(),
         getTranscript: async (name, limit, since, after = null) => {
           const sess = manager.sessions.get(name);
           if (!sess || !sess.agentType) {

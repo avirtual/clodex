@@ -1,0 +1,43 @@
+'use strict';
+
+const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
+const LIMIT_DEFAULT = 50;
+const LIMIT_MAX = 200;
+
+function meta(e) {
+  const r = e.record;
+  return {
+    id: r.id, kind: r.kind, topics: r.topics.slice(), taken_by: r.taken_by,
+    writer: r.writer, recorded_at: r.recorded_at, at: r.at || null,
+  };
+}
+
+function createOperatorRecords({ fs, path, recordsLib, root }) {
+  function load(scope) {
+    if (typeof scope !== 'string' || !SCOPE_RE.test(scope)) return null;
+    if (!fs.existsSync(path.join(root, scope, 'records'))) return null;
+    try { return recordsLib.loadScope(root, scope); } catch { return null; }
+  }
+
+  function list(scope, { q = null, limit = LIMIT_DEFAULT } = {}) {
+    const loaded = load(scope);
+    if (!loaded) return null;
+    const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = loaded.records
+      .filter((e) => { const t = e.text.toLowerCase(); return words.every((w) => t.includes(w)); })
+      .sort((a, b) => (a.record.recorded_at < b.record.recorded_at ? 1 : a.record.recorded_at > b.record.recorded_at ? -1 : 0));
+    const n = Number.isFinite(limit) ? Math.max(1, Math.min(LIMIT_MAX, Math.floor(limit))) : LIMIT_DEFAULT;
+    return { total: hits.length, records: hits.slice(0, n).map(meta) };
+  }
+
+  function get(scope, id) {
+    const loaded = load(scope);
+    if (!loaded || typeof id !== 'string') return null;
+    const e = loaded.records.find((x) => x.record.id === id);
+    return e ? { ...meta(e), text: e.text } : null;
+  }
+
+  return { list, get };
+}
+
+module.exports = { createOperatorRecords, LIMIT_DEFAULT, LIMIT_MAX };

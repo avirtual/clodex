@@ -197,7 +197,7 @@ class RemoteServer {
                 hostLabel, version, srcDir, voiceCapable, getWebInfo, getWirescopeInfo, getAttachInfo, sendInput, resizePty, onControlChange,
                 query, createSession, killSession, restartSession, getCatalogs, nodeLogFile,
                 seatImport, importCreate, setClientToken,
-                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamOfSeat, opOps, resolveLead, deliverOperatorAct,
+                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamOfSeat, seatTeams, opRecords, opOps, resolveLead, deliverOperatorAct,
                 listSandboxes, getSandbox, listAgents, getAgent, listWorktrees,
                 listDocs, getDoc, getDocSection, searchDocs,
                 getSessionArgs, setSessionArgs, describeSession,
@@ -209,6 +209,7 @@ class RemoteServer {
                 wtermOpen, wtermInput, wtermResize, wtermClose, onWtermStreams,
                 getAssistant,
                 opEvents, opEventsPingMs,
+                startedAt, packaged,
                 suiteRunner, suiteRunnerError, suiteDesk, suiteToken, token, insecure }) {
     this._port = port;
     this._host = host || '127.0.0.1';
@@ -254,6 +255,10 @@ class RemoteServer {
     this._listTickets = listTickets || null;
     this._opClients = opClients || null;
     this._teamOfSeat = typeof teamOfSeat === 'function' ? teamOfSeat : null;
+    this._seatTeams = typeof seatTeams === 'function' ? seatTeams : null;
+    this._opRecords = opRecords || null;
+    this._startedAt = Number.isFinite(startedAt) ? startedAt : null;
+    this._packaged = packaged === true;
     this._opEvents = opEvents || null;
     this._opEventsPingMs = opEventsPingMs || SSE_HEARTBEAT_MS;
     this._opStreams = new Set();
@@ -899,6 +904,50 @@ class RemoteServer {
     try { return this._teamOfSeat(name) || null; } catch { return null; }
   }
 
+  _seatTeamLookup() {
+    let of = null;
+    if (this._seatTeams) { try { of = this._seatTeams(); } catch { of = null; } }
+    if (typeof of !== 'function') return (name) => this._seatTeam(name);
+    return (name) => { try { return of(name) || null; } catch { return null; } };
+  }
+
+  _handleOpV1Node(req, res, client, segs, url) {
+    if (segs[0] === 'inbox' && segs.length === 1) {
+      if (client && !this._opClients.allowsInbox(client.id)) return this._json(res, 403, { ok: false, error: 'not granted', verb: 'inbox' });
+      if (!this._notifications) return this._json(res, 501, { ok: false, error: 'inbox not available' });
+      const rawLimit = parseInt(url.searchParams.get('limit'), 10);
+      const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, rawLimit)) : 50;
+      const rawBefore = parseInt(url.searchParams.get('before'), 10);
+      const before = Number.isFinite(rawBefore) ? rawBefore : null;
+      const page = this._notifications.page({ limit, before });
+      return this._json(res, 200, { ok: true, notes: page.items, unread: this._notifications.unreadCount() });
+    }
+    if (segs[0] !== 'records' || segs.length < 2 || segs.length > 3) return this._json(res, 404, { ok: false, error: 'not found' });
+    const scope = segs[1];
+    if (!NAME_RE.test(scope)) return this._json(res, 400, { ok: false, error: 'bad record scope' });
+    if (client && !this._opClients.allowsRecords(client.id, scope)) return this._json(res, 403, { ok: false, error: 'not granted', scope, verb: 'records' });
+    if (!this._opRecords) return this._json(res, 501, { ok: false, error: 'records not available' });
+    if (segs.length === 3) {
+      const rec = this._opRecords.get(scope, segs[2]);
+      if (!rec) return this._json(res, 404, { ok: false, error: 'Record not found' });
+      return this._json(res, 200, { ok: true, scope, record: rec });
+    }
+    const rawLimit = parseInt(url.searchParams.get('limit'), 10);
+    const out = this._opRecords.list(scope, { q: url.searchParams.get('q'), limit: Number.isFinite(rawLimit) ? rawLimit : undefined });
+    if (!out) return this._json(res, 404, { ok: false, error: 'Scope not found' });
+    return this._json(res, 200, { ok: true, scope, total: out.total, records: out.records });
+  }
+
+  _handleOpV1SeatFiles(res, team, seat, url) {
+    if (!this._query) return this._json(res, 501, { ok: false, error: 'query not available' });
+    if (!NAME_RE.test(seat) || this._seatTeam(seat) !== team) return this._json(res, 404, { ok: false, error: 'Seat not found' });
+    const at = url.searchParams.get('path');
+    return Promise.resolve()
+      .then(() => (at ? this._query(seat, 'filePeek', { path: at }) : this._query(seat, 'files', {})))
+      .then((out) => this._json(res, out && out.ok ? 200 : queryErrorStatus(out), out || { ok: false, error: 'query failed' }))
+      .catch((e) => this._json(res, 500, { ok: false, error: e.message }));
+  }
+
   _handleOpEvents(req, res, client, url) {
     const events = this._opEvents;
     if (!events) return this._json(res, 501, { ok: false, error: 'events not available' });
@@ -958,10 +1007,14 @@ class RemoteServer {
     if (segs.length === 1 && segs[0] === 'hello') {
       return this._json(res, 200, {
         ok: true, protocol: 1, node: this._hostLabel, bootId: BOOT_ID, version: this._version,
+        startedAt: this._startedAt, packaged: this._packaged,
         client: client ? { id: client.id, label: client.label } : null,
         grants: client ? client.grants : null,
+        records: client ? client.records : null,
+        inbox: client ? client.inbox : null,
       });
     }
+    if (segs[0] === 'records' || segs[0] === 'inbox') return this._handleOpV1Node(req, res, client, segs, url);
     if (segs[0] !== 'teams' || segs.length < 2) return this._json(res, 404, { ok: false, error: 'not found' });
     const team = segs[1];
     if (!NAME_RE.test(team)) return this._json(res, 400, { ok: false, error: 'bad team name' });
@@ -972,6 +1025,7 @@ class RemoteServer {
     else if (sub.length === 2 && sub[0] === 'tickets') verb = 'ticket';
     else if (sub.length === 1 && sub[0] === 'seats') verb = 'seats';
     else if (sub.length === 3 && sub[0] === 'seats' && sub[2] === 'output') verb = 'seat_output';
+    else if (sub.length === 3 && sub[0] === 'seats' && sub[2] === 'files') verb = 'seat_files';
     if (!verb) return this._json(res, 404, { ok: false, error: 'not found' });
     if (client && !this._opClients.allows(client.id, team, verb)) {
       return this._json(res, 403, { ok: false, error: 'not granted', team, verb });
@@ -992,8 +1046,10 @@ class RemoteServer {
     }
     if (!this._teamOfSeat) return this._json(res, 501, { ok: false, error: 'seats not available' });
     if (verb === 'seats') {
-      return this._json(res, 200, { ok: true, team, seats: this._liveSessions().filter((s) => s && this._seatTeam(s.name) === team) });
+      const teamOf = this._seatTeamLookup();
+      return this._json(res, 200, { ok: true, team, seats: this._liveSessions().filter((s) => s && teamOf(s.name) === team) });
     }
+    if (verb === 'seat_files') return this._handleOpV1SeatFiles(res, team, sub[1], url);
     const seat = sub[1];
     if (!NAME_RE.test(seat) || this._seatTeam(seat) !== team) return this._json(res, 404, { ok: false, error: 'Seat not found' });
     return this._handleTranscript(seat, url, res);

@@ -900,7 +900,7 @@ const { parkDelivery, drainPending, hasPending, hasActivePending, countPending, 
 const { createTeamDelete } = require('./team-delete');
 const { createTeamManifest } = require('./team-manifest');
 const {
-  findProjectRoot, resolveTeam, teamOf, teamOfSeat, teamsOfCwd, bindSeat, unbindSeat, dropSeatRows, renameSeatRow, rosterOf, pruneStaleRows, synthesiseRosters, setSeatLookup,
+  findProjectRoot, resolveTeam, teamOf, teamOfSeat, seatTeamLookup, teamsOfCwd, bindSeat, unbindSeat, dropSeatRows, renameSeatRow, rosterOf, pruneStaleRows, synthesiseRosters, setSeatLookup,
   createTeam, addRole, listTeams, loadManifest,
   setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, setTeamStaging, setTeamDone, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, teamsDir, deleteTeam,
   kitCatalog, resolveKit,
@@ -2044,6 +2044,8 @@ const { createSuiteDesk } = require('./suite-desk');
 const suiteDesk = createSuiteDesk({ notify: (origin) => { if (remoteServer) remoteServer.notifySuiteMail(origin); }, log: (m) => log.info('suite-desk', m) });
 const { createOperatorClients } = require('./operator-clients');
 const operatorClients = createOperatorClients({ dir: REGISTRY_DIR, fs, crypto, now: Date.now });
+const { createOperatorRecords } = require('./operator-records');
+const operatorRecords = createOperatorRecords({ fs, path, recordsLib: clodexRecords, root: path.join(REGISTRY_DIR, 'memory') });
 const { createRemoteWiring } = require('./remote-wiring');
 const { readRemoteEnvToken, writeRemoteEnvToken, hasRemoteEnvToken, resolveRemoteToken } = require('./remote-token');
 const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerState, applySuiteRunner, suiteActivity, suiteActivityNow, refreshSuiteActivity, suiteOutput, getSuiteEngine, fenceSuiteRunner, suiteRestartJobs } = createRemoteWiring({
@@ -2052,8 +2054,10 @@ const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerS
   parseCtxFile, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
   claimOutbox, listOutboxOrigins,
   manager, proxyPoller, loadManifest, listTeams, gitWorktree,
-  operatorClients, operatorEvents,
+  operatorClients, operatorEvents, operatorRecords,
   teamOfSeat: (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; },
+  seatTeams: () => { const of = seatTeamLookup(); return (seat) => { const t = of(seat); return (t && typeof t.name === 'string' && t.name) || null; }; },
+  opStartedAt: engineStartedAt,
   getPeerManager: () => peerManager,
   getTunnelManager: () => tunnelManager,
   getWebTunnelManager: () => webTunnelManager,

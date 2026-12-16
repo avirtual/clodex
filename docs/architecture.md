@@ -231,6 +231,7 @@ bundle), whose packaged form is the Docker image under
 - **operator-clients.js** `createOperatorClients` — the operator-client credential store (sha256 of each `opc_` token, client x team x verb grants) behind `/api/op/v1/*`; see [operator-protocol.md](operator-protocol.md).
 - **operator-events.js** `createOperatorEvents` — the in-memory ring (last 500, per-boot cursor) of ticket and seat-attention events behind `/api/op/v1/events`; see [operator-protocol.md](operator-protocol.md).
 - **operator-ops.js** `createOperatorOps` — the durable operation log (`operator-ops.jsonl`) that dedupes operator-client acts by client and operation id and answers outcome lookups; see [operator-protocol.md](operator-protocol.md).
+- **operator-records.js** `createOperatorRecords` — reads one project-record scope through `scripts/clodex-records.js` `loadScope` for `/api/op/v1/records`; see [operator-protocol.md](operator-protocol.md).
 - **operator-assistant-*.js** — the terminal assistant's engine, driven by
   `scripts/assistant-chat.js` ([assistant-chat.md](assistant-chat.md)); its
   system prompt is `resources/operator-assistant/core.md`.

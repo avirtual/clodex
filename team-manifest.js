@@ -1137,6 +1137,15 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     return claim && claim.team ? claim.team : null;
   }
 
+  function seatTeamLookup() {
+    const loaded = loadAll();
+    return (seat) => {
+      if (!seat) return null;
+      const claim = seatClaim(seat, loaded);
+      return claim && claim.team ? claim.team : null;
+    };
+  }
+
   function teamOf({ name, cwd } = {}) {
     const loaded = loadAll();
     if (name) {
@@ -1888,7 +1897,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
   }
 
   return {
-    resolveTeam: teamOfCwd, teamOfCwd, teamsOfCwd, teamOfSeat, teamOf, findProjectRoot, loadManifest, listTeams, cwdInProject,
+    resolveTeam: teamOfCwd, teamOfCwd, teamsOfCwd, teamOfSeat, seatTeamLookup, teamOf, findProjectRoot, loadManifest, listTeams, cwdInProject,
     bindSeat, unbindSeat, dropSeatRows, renameSeatRow, rosterOf, pruneStaleRows, synthesiseRosters, setSeatLookup,
     createTeam, deleteTeam, addRole, setRole, removeRole, renameRole, setTeamWatchdog, setTeamTrunk, setTeamStaging, setTeamDone, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, setLead,
     listKits, kitCatalog, resolveKit,
