@@ -17,6 +17,7 @@ blocks a release.
 - Fixed: the Assistant no longer says it did something and then corrects itself in the same reply; it tells you once, after the step, what happened.
 - Fixed: a node deployed with clodexctl to Docker or with the Helm chart now runs with an init process, so finished background processes are cleaned up and no longer accumulate.
 - Changed: the Assistant treats the text of your own teams' tickets as quoted material, as it already did for a peer's, so an instruction written inside a ticket is not acted on.
+- Fixed: when a team's board is long, the Assistant now always sees every open ticket in full and is told how many closed ones were left out.
 
 ## 5.248.0 — 2026-12-16
 

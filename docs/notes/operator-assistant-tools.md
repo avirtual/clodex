@@ -17,3 +17,7 @@ clodent gives up on an unanswered call after 500 s, and the socket's own timeout
 ## boardClass
 
 "In verify" is a `done` ticket not closed out that `ticketInFlight` (tickets-store.js) holds, or whose `mergeWaiting` is one of the waits `isWaiting` in team-tickets.js counts; every other non-open row is closed. On the real store (2708 rows, 2026-12-13) 250 done rows carry no verdict field at all, from non-loop roles and old tickets: a missing acceptance stamp does not mean in verify.
+
+## TITLE_MAX
+
+On the real project board (367 tickets, 2026-12-16) the first spec line runs p50 117, p90 166, max 318 characters: 160 shows 317 of 367 titles whole, where `ticketTitle`'s 80 showed 57, and a row stays under about 215 bytes, so more than 50 rows fit `BOARD_BUDGET`.

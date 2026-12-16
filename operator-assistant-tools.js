@@ -1,7 +1,7 @@
 'use strict';
 
 const CATALOG = require('./resources/operator-assistant/tools.json');
-const { ticketTitle, ticketInFlight } = require('./tickets-store');
+const { titleLine, ticketTitle, ticketInFlight } = require('./tickets-store');
 const { ACT_VERBS, OFF_REASON, WHICH_TEAM, READ_ONLY, ONE_PER_TURN, WAITING } = require('./operator-assistant-acts');
 const { NO_SOURCE, isUnavailable, PEER_NO_FILES, PEER_NO_INBOX } = require('./operator-assistant-ports');
 const { minuteText } = require('./operator-assistant-retrieve');
@@ -18,6 +18,9 @@ const FIELD_CUT_LINE = '[cut at 6 KB]';
 const ALL_TEAMS = '*';
 const DEFAULT_LIMIT = 20;
 const BOARD_BUDGET = TEXT_CAP - 256;
+const TITLE_MAX = 160;
+const SHORT_TITLE = 40;
+const TITLE_CUT = '… [title cut]';
 const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 * 1000, consult: 480 * 1000, request_status: 300 * 1000, message_lead: 300 * 1000 };
 const TEAM_ARG_VERBS = new Set(['board', 'ticket', 'team', 'seats', 'inbox', 'host']);
 const SEAT_ARG_VERBS = new Set(['seat_output', 'seat_files']);
@@ -134,9 +137,15 @@ function refusalText(tool, status, detail, why = null) {
   return `${name} refused (${status}): ${reason}${typeof why === 'string' && why ? ` Why: ${why}.` : ''} The data was NOT read.${name === 'hand_over' ? HAND_OVER_TAIL : ''}`;
 }
 
-function boardLine(t, verify = false, peer = false) {
+function rowTitle(spec, max) {
+  const chars = Array.from(titleLine(spec || ''));
+  if (!chars.length) return '(untitled)';
+  return chars.length > max ? `${chars.slice(0, max).join('')}${TITLE_CUT}` : chars.join('');
+}
+
+function boardLine(t, verify = false, peer = false, max = TITLE_MAX) {
   const word = waitingWord(t);
-  const title = ticketTitle(t.spec || '');
+  const title = peer ? ticketTitle(t.spec || '') : max ? rowTitle(t.spec, max) : '';
   return [t.id, [t.state || '?', verify ? 'in verify' : '', word].filter(Boolean).join(', '), t.assignee ? `@${t.assignee}` : '', peer || !title ? title : `<<< ${fence(title)} >>>`].filter(Boolean).join(' ');
 }
 
@@ -201,6 +210,10 @@ function waitingWord(t) {
   return null;
 }
 
+function stuckOn(t) {
+  return t.state !== 'cancelled' && !t.closedOut && ['escalated', 'blocked', 'held'].includes(waitingWord(t));
+}
+
 function waitingOn(t, peer) {
   const lines = [];
   const esc = openEscalation(t);
@@ -253,19 +266,44 @@ function boardText(rows, args) {
   const by = boardSplit(rows, args.state);
   const peer = typeof args.peer === 'string';
   const rule = peer || !(by.open.length + by.verify.length + by.closed.length) ? [] : [BOARD_RULE];
-  const lines = [boardHead(args.team, by, args.state), ...rule, ...by.open.map((t) => boardLine(t, false, peer)), ...by.verify.map((t) => boardLine(t, true, peer))];
+  const stuck = new Set(peer ? [] : by.closed.filter(stuckOn));
+  const rest = by.closed.filter((t) => !stuck.has(t));
+  const live = [...by.open.map((t) => [t, false]), ...by.verify.map((t) => [t, true]), ...[...stuck].map((t) => [t, false])];
+  const fits = (l) => Buffer.byteLength(l.join('\n')) <= BOARD_BUDGET;
+  const tail = (max, hidden) => [
+    `[the ${live.length} open, in-verify and held tickets do not fit in full: each is shown as id, state and assignee${max ? `, title cut at ${max} characters` : ''}${hidden ? `, and the last ${hidden} are not shown` : ''}; ask ticket with an id for one in full]`,
+    ...(rest.length ? [leftOutLine(rest.length)] : []),
+  ];
+  let lines;
+  let max;
+  for (max of peer ? [TITLE_MAX] : [TITLE_MAX, SHORT_TITLE, 0]) {
+    lines = [boardHead(args.team, by, args.state), ...rule, ...live.map(([t, verify]) => boardLine(t, verify, peer, max))];
+    if (fits(max === TITLE_MAX ? lines : lines.concat(tail(max, 0)))) break;
+  }
+  if (max !== TITLE_MAX) {
+    let hidden = 0;
+    while (hidden < live.length && !fits(lines.concat(tail(max, hidden)))) {
+      lines.pop();
+      hidden += 1;
+    }
+    return lines.concat(tail(max, hidden)).join('\n');
+  }
   let bytes = Buffer.byteLength(lines.join('\n'));
   let shown = 0;
-  for (const t of by.closed) {
+  for (const t of rest) {
     const line = boardLine(t, false, peer);
     if (bytes + 1 + Buffer.byteLength(line) > BOARD_BUDGET) break;
     lines.push(line);
     bytes += 1 + Buffer.byteLength(line);
     shown += 1;
   }
-  const left = by.closed.length - shown;
-  if (left) lines.push(`[${left} older closed ticket${left === 1 ? '' : 's'} left out: ask ticket with an id for one]`);
+  const left = rest.length - shown;
+  if (left) lines.push(leftOutLine(left));
   return lines.join('\n');
+}
+
+function leftOutLine(n) {
+  return `[${n} older closed ticket${n === 1 ? '' : 's'} left out: ask ticket with an id for one]`;
 }
 
 const fenced = (text) => ['<<<', fence(text), '>>>'];
