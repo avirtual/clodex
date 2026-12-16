@@ -406,9 +406,25 @@ function reviewText(rv, timeOf) {
   return rv && rv.at ? `last review ${timeOf(rv.at)}: ${REVIEW_WORDS[rv.outcome] || rv.outcome}` : 'no review yet';
 }
 
-function peerTeamText(s) {
+const ACT_WORDS = { message_lead: 'can message the lead', request_status: 'can ask for status' };
+
+function allowsText(s, timeOf) {
+  if (!s.client) return 'read only on this peer';
+  const link = s.unencrypted ? ' · the link is not encrypted' : '';
+  if (!Array.isArray(s.allows)) return `access not read yet${link}`;
+  const acts = s.allows.filter((v) => ACT_WORDS[v]).map((v) => ACT_WORDS[v]);
+  const seen = s.observedAt ? timeOf(s.observedAt) : '';
+  return `${acts.length ? acts.join(', ') : 'read only on that machine'}${seen ? ` (as of ${seen})` : ''}${link}`;
+}
+
+function peerTeamText(s, timeOf) {
   const state = s.stale ? 'this peer changed: remove and assign it again' : s.online ? 'connected' : 'not connected';
-  return `${s.team} on ${s.peer} · ${state} · read only on this peer`;
+  return `${s.team} on ${s.peer} · ${state} · ${allowsText(s, timeOf)}`;
+}
+
+function peerText(p) {
+  const state = p.online ? 'connected' : 'not connected';
+  return `${p.label}: ${state}${p.client ? ' · the Assistant has its own access' : ''}${p.unencrypted ? ' · the link is not encrypted' : ''}`;
 }
 
 function membersModel(r, reviews = {}, timeOf = localTime) {
@@ -421,13 +437,13 @@ function membersModel(r, reviews = {}, timeOf = localTime) {
       id: m.id,
       title: `${m.label}${m.label !== m.id ? ` (${m.id})` : ''} · ${m.state}`,
       teams: m.sources.filter((s) => !s.peer).map((s) => ({ key: s.key, text: s.live ? s.team : `${s.team} (gone)` })),
-      peerTeams: m.sources.filter((s) => s.peer).map((s) => ({ key: s.key, text: peerTeamText(s) })),
+      peerTeams: m.sources.filter((s) => s.peer).map((s) => ({ key: s.key, text: peerTeamText(s, timeOf) })),
       none: m.sources.length ? '' : 'no team: records only',
       review: reviewText(reviews[m.id], timeOf),
     })),
     unassigned: (r.unassigned || []).map((u) => u.team),
-    peers: (r.peers || []).map((p) => `${p.label}: ${p.online ? 'connected' : 'not connected'}`),
-    peerUnassigned: (r.peerUnassigned || []).map((u) => ({ key: u.key, node: u.node, team: u.team, peer: u.peer, text: `${u.team} on ${u.peer}` })),
+    peers: (r.peers || []).map((p) => ({ id: p.id, label: p.label, client: p.client, text: peerText(p) })),
+    peerUnassigned: (r.peerUnassigned || []).map((u) => ({ key: u.key, node: u.node, team: u.team, peer: u.peer, text: `${u.team} on ${u.peer}${u.client ? ` (${allowsText(u, timeOf)})` : ''}`, access: u.client ? allowsText(u, timeOf) : 'read only' })),
     proposals: (r.proposals || []).map((p) => ({ id: p.id, rev: p.rev, change: p.change, text: proposalText(p), stale: !!p.stale })),
   };
 }
@@ -879,7 +895,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     }
     const choices = [
       ...membersData.unassigned.map((team) => ({ value: `local:${team}`, text: team, change: { kind: 'add-source', id: m.id, team } })),
-      ...membersData.peerUnassigned.map((u) => ({ value: `peer:${u.key}`, text: `${u.team} on ${u.peer}, read only`, change: { kind: 'add-source', id: m.id, team: u.team, peer: u.node } })),
+      ...membersData.peerUnassigned.map((u) => ({ value: `peer:${u.key}`, text: `${u.team} on ${u.peer}, ${u.access}`, change: { kind: 'add-source', id: m.id, team: u.team, peer: u.node } })),
     ];
     const add = el('select', 'assistant-team');
     add.replaceChildren(...choices.map((c) => { const op = el('option', '', c.text); op.value = c.value; return op; }));
@@ -897,6 +913,30 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
       button('assistant-more', 'Remove member', () => applyMember({ kind: 'remove-member', id: m.id })),
     );
     return box;
+  }
+
+  function afterNodeCall(r) {
+    return loadMembers().then(() => {
+      if (r && r.ok === false) membersView.append(el('div', 'assistant-line assistant-refusal', refusalText(r)));
+      return r;
+    });
+  }
+
+  function nodeAccess(p) {
+    const line = el('div', 'assistant-line assistant-node-access', `${p.label}: `);
+    if (p.client) {
+      line.append(button('assistant-more', 'Disconnect', () => call('opAssistantNodeDisconnect', { node: p.id }).then(afterNodeCall)));
+      return line;
+    }
+    const input = el('input', 'assistant-team assistant-node-token');
+    input.type = 'password';
+    input.placeholder = 'client token from that machine';
+    line.append(input, button('assistant-more', 'Connect…', () => {
+      const token = String(input.value || '').trim();
+      input.value = '';
+      return token ? call('opAssistantNodeConnect', { node: p.id, token }).then(afterNodeCall) : null;
+    }));
+    return line;
   }
 
   function paintMembers() {
@@ -920,8 +960,9 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
       ...m.members.map((x) => memberBlock(x, all)),
       el('div', 'assistant-line', m.unassigned.length ? `Unassigned teams: ${m.unassigned.join(', ')}` : 'Every team is assigned.'),
       ...(m.peers.length ? [
-        el('div', 'assistant-line', `Peers: ${m.peers.join('; ')}`),
-        el('div', 'assistant-line', m.peerUnassigned.length ? `Teams on peers, read only on this peer, assigned to no one and read by no one: ${m.peerUnassigned.map((u) => u.text).join(', ')}` : 'No unassigned team on a peer.'),
+        el('div', 'assistant-line', `Peers: ${m.peers.map((p) => p.text).join('; ')}`),
+        ...m.peers.filter((p) => typeof p.client === 'boolean' && p.id).map(nodeAccess),
+        el('div', 'assistant-line', m.peerUnassigned.length ? `Teams on peers, ${m.peerUnassigned.some((u) => u.access !== 'read only') ? '' : 'read only on this peer, '}assigned to no one and read by no one: ${m.peerUnassigned.map((u) => u.text).join(', ')}` : 'No unassigned team on a peer.'),
       ] : []),
       newId,
       button('assistant-more', 'Add member', () => (newId.value.trim() ? applyMember({ kind: 'add-member', id: newId.value.trim() }) : null)),
