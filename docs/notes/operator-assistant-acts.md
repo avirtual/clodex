@@ -19,3 +19,9 @@ A claim found `pending` in the log at start is held as `unknown` and blocks the 
 ## fileMode
 
 The stop file forces `off`; an `acting` value other than `on`, `dry` or `off`, unset included, reads as `off`.
+
+## peerRun
+A peer act's node and team come from the member's assigned sources, rechecked inside `serial` before the claim and again after it; the args only select among them. `peer-*` codes in `NOT_SENT_CODES` are outcomes where the node sent nothing, so an equal request may claim again; any other peer failure blocks it as unknown. A 403 or `refused: not granted` counts as the turn's one send.
+
+## peerOutcome
+The node's `accepted` state (still dispatching) is stored as `unknown`, like `unknown` and a lost reply whose lookup failed.

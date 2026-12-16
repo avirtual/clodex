@@ -19,3 +19,6 @@ half-open socket and the stream is reopened from the cursor.
 ## forNode
 
 A `token` option replaces the stored token for that handle, for the `hello` that must succeed before `setToken` stores it; an invalid one is treated as no token rather than falling back to the stored one.
+
+## fingerprint
+A token is stored with the sha256 of `destOf(node)` (engine: the peer row's `peerDest`, not the dial url, which can move with a tunnel). A row whose destination changed, or a token stored without a fingerprint while `destOf` is wired, reads as no token, so the token is never sent to the new destination.

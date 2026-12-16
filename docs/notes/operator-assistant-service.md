@@ -49,3 +49,9 @@ The request id is written to `PHONE_FILE` before the turn starts, so an id is ne
 ## nodeConnect
 
 `hello` runs with the pasted token before `setToken`, so a token the node refuses is never written. The reply and the Members rows carry the node's grants, never the token; `allows` comes only from the last `hello` the node answered (`refreshHellos`), not from any local setting. A peer row with an `http:` url is marked `unencrypted`; ssh and cloud peers ride their tunnel and are not.
+
+## peerAnswer
+The lead's output cursor is read after the node answered `delivered`, not before the send: a lead's answer takes a model turn, so nothing is missed in practice. It polls every `PEER_REPLY_GAP_MS` for `PEER_REPLY_TRIES`, inside the 300 s the act verbs extend the call by.
+
+## refreshHellos
+A hello result is kept only if `linkGen` for that node is unchanged since the request started; connect and disconnect bump it.
