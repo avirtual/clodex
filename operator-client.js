@@ -29,8 +29,10 @@ function scrub(text, token) {
 
 function scrubValue(value, token) {
   const raw = JSON.stringify(value);
-  if (raw === undefined || !/opc_[0-9a-fA-F]/.test(raw)) return value;
-  return JSON.parse(scrub(raw, token));
+  if (raw === undefined) return value;
+  let s = token ? raw.split(token).join('[token]') : raw;
+  s = s.replace(/opc_[0-9a-f]{64}/g, '[token]');
+  return s === raw ? value : JSON.parse(s);
 }
 
 function validNode(node) {
@@ -84,6 +86,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
   function write(nodes, token) {
     try {
       fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+      if ((fs.statSync(home).mode & 0o077) !== 0) fs.chmodSync(home, 0o700);
       atomicWriteFileSync(file, JSON.stringify({ v: 1, nodes }, null, 2) + '\n');
       fs.chmodSync(file, 0o600);
       return { ok: true };
@@ -239,6 +242,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
         if (i) await sleep(LOOKUP_GAP_MS);
         const r = await lookup(token, op);
         if (r.ok) return r;
+        if (r.code === 'unauthorized') return { ...r, op, sent: 'unknown' };
       }
       return fail('unreachable', 'the reply was lost and the outcome could not be read', { op, sent: 'unknown' });
     });
@@ -275,8 +279,8 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
       const frame = (name, data) => {
         if (stopped || !data || typeof data !== 'object') return;
         lastSeen = now();
-        delay = BACKOFF_MIN_MS;
         if (name === 'ping') return;
+        delay = BACKOFF_MIN_MS;
         if (typeof data.cursor === 'string') cursor = data.cursor;
         if (name === 'gap') return call(onGap, cursor);
         call(onEvent, name, data);
