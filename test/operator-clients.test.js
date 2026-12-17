@@ -57,7 +57,7 @@ test('setGrants refuses a wildcard or empty team and an unknown verb, and stores
   assert.deepStrictEqual(clients.setGrants(id, [{ team: 'a', verbs: ['input'] }]), { ok: false, error: 'unknown verb: "input"' });
   assert.deepStrictEqual(clients.list()[0].grants, []);
   const set = clients.setGrants(id, [{ team: 'a', verbs: ['seats', 'board', 'message_lead'] }, { team: 'b', verbs: [] }]);
-  assert.deepStrictEqual(set, { ok: true, client: { id, label: 'x', created: 1000, revoked: null, grants: [{ team: 'a', verbs: ['board', 'seats', 'message_lead'] }, { team: 'b', verbs: [] }], records: [], inbox: false } });
+  assert.deepStrictEqual(set, { ok: true, client: { id, label: 'x', created: 1000, revoked: null, grants: [{ team: 'a', verbs: ['board', 'seats', 'message_lead'], teamId: null }, { team: 'b', verbs: [], teamId: null }], records: [], inbox: false } });
   assert.deepStrictEqual(clients.list(), [set.client]);
 });
 
@@ -112,7 +112,7 @@ test('the desktop creates, grants, lists and revokes through the four channels',
   assert.match(made.token, /^opc_/);
   assert.deepStrictEqual(f.call('opClients:setGrants', made.id, [{ team: 'a', verbs: ['board'] }]).ok, true);
   assert.deepStrictEqual(f.call('opClients:revoke', made.id).ok, true);
-  assert.deepStrictEqual(f.call('opClients:list'), { ok: true, clients: [{ id: made.id, label: 'assistant', created: 1000, revoked: 1001, grants: [{ team: 'a', verbs: ['board'] }], records: [], inbox: false }] });
+  assert.deepStrictEqual(f.call('opClients:list'), { ok: true, clients: [{ id: made.id, label: 'assistant', created: 1000, revoked: 1001, grants: [{ team: 'a', verbs: ['board'], teamId: null, gone: false }], records: [], inbox: false }] });
 });
 
 test('an unparseable file is never overwritten, and a row this build cannot read survives a write', (t) => {
@@ -137,7 +137,7 @@ test('setGrants validates records and inbox, keeps them when omitted, and allows
   assert.deepStrictEqual(clients.setGrants(id, [], { records: 'avh' }), { ok: false, error: 'records must be a list of scopes' });
   assert.deepStrictEqual(clients.setGrants(id, [], { inbox: 'yes' }), { ok: false, error: 'inbox must be true or false' });
   const set = clients.setGrants(id, [{ team: 'a', verbs: ['seat_files'] }], { records: ['avh', 'avh', 'ops'], inbox: true });
-  assert.deepStrictEqual(set, { ok: true, client: { id, label: 'x', created: 1000, revoked: null, grants: [{ team: 'a', verbs: ['seat_files'] }], records: ['avh', 'ops'], inbox: true } });
+  assert.deepStrictEqual(set, { ok: true, client: { id, label: 'x', created: 1000, revoked: null, grants: [{ team: 'a', verbs: ['seat_files'], teamId: null }], records: ['avh', 'ops'], inbox: true } });
   const rows = [['avh', true], ['ops', true], ['other', false], ['*', false]];
   assert.deepStrictEqual(rows.map(([s]) => clients.allowsRecords(id, s)), [true, true, false, false]);
   assert.strictEqual(clients.allowsInbox(id), true);
@@ -153,7 +153,7 @@ test('a stored row without records or inbox reads as no records and no inbox', (
   const { clients, file } = store(t);
   const old = { id: 'opc-00000000000000aa', label: 'old', hash: 'b'.repeat(64), created: 1, revoked: null, grants: [{ team: 'a', verbs: ['board'] }] };
   fs.writeFileSync(file, JSON.stringify({ v: 1, clients: [old] }));
-  assert.deepStrictEqual(clients.get(old.id), { id: old.id, label: 'old', created: 1, revoked: null, grants: [{ team: 'a', verbs: ['board'] }], records: [], inbox: false });
+  assert.deepStrictEqual(clients.get(old.id), { id: old.id, label: 'old', created: 1, revoked: null, grants: [{ team: 'a', verbs: ['board'], teamId: null }], records: [], inbox: false });
   assert.deepStrictEqual([clients.allowsRecords(old.id, 'a'), clients.allowsInbox(old.id)], [false, false]);
 });
 
