@@ -72,7 +72,7 @@ Waits for any running gap re-read first, so a check never reports from a board t
 A node with an entry in `streams` is read only while its stream was heard within `STREAM_FRESH_MS`; a hello or a board read never makes it read, since the hello and board routes can answer while the events route fails. Until then `pollOnce` reads its boards, and an event the poll queued is not queued again when the reopened stream replays it (`polledDown`, cleared by a re-read).
 
 ## troubleOf
-The ticket store's event `at` is the `at` the node streams for the same escalation (ticket-events.js `shape`), so an escalation heard on the stream is matched on the re-read by `at`. A permission hold is found from the board's `permission-hold` events, which only a stream-io seat with a ticket records, and from the seats route's `attention`, which a terminal seat's dialog sets.
+The ticket store's event `at` is the `at` the node streams for the same escalation (ticket-events.js `shape`), so an escalation heard on the stream is matched on the re-read by `at`. A permission hold is found from the board's `permission-hold` events, which only a stream-io seat with a ticket records, and from the seats route's `attention`, which a terminal seat's dialog sets. Trouble is queued at the re-read's time, not the board event's, so it sorts after the re-read's open line for the same ticket and is the state the prompt shows; the board event's `at` lives only in the ref.
 
 ## streamClosed
 On `malformed` the stored cursor is dropped and the stream reopened at once only if the failed request carried a cursor, so a node that refuses even a cursorless open is retried by the next poll, not in a loop.
