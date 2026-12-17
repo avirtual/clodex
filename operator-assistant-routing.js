@@ -95,15 +95,16 @@ function parseVerdict(text, members) {
 }
 
 const namesIn = (text, label) => new RegExp(`(?<![A-Za-z0-9_-])${escapeRe(label)}(?![A-Za-z0-9_-])`, 'i').test(text);
+const sourceNamed = (text, label) => new RegExp(`(?<![A-Za-z0-9_'\u2019-])${escapeRe(label)}(?![A-Za-z0-9_'\u2019-])`, 'i').test(text);
 const peerParts = (team) => (PEER_TEAM_RE.test(team) ? team.split(' on ') : []);
+const SOURCE_MIN = 3;
 
 function namedProjects(sentence, members) {
   const text = String(sentence || '');
   const hits = new Set();
   for (const m of members) {
     if (m.kind !== 'project') continue;
-    const teams = m.team || [];
-    for (const label of new Set([scopeOf(m.id), m.project, ...teams, ...teams.flatMap(peerParts)].filter(Boolean))) {
+    for (const label of new Set([scopeOf(m.id), m.project, ...(m.team || [])].filter(Boolean))) {
       if (namesIn(text, label)) hits.add(scopeOf(m.id));
     }
   }
@@ -116,6 +117,7 @@ function heldPeerSource(sentence, members) {
   for (const m of members) {
     if (m.kind !== 'project') continue;
     for (const label of new Set((m.team || []).flatMap(peerParts))) {
+      if (label.length < SOURCE_MIN) continue;
       const key = label.toLowerCase();
       if (!holders.has(key)) holders.set(key, new Set());
       holders.get(key).add(m.id);
@@ -123,16 +125,15 @@ function heldPeerSource(sentence, members) {
   }
   const held = new Set();
   for (const [label, ids] of holders) {
-    if (!namesIn(text, label)) continue;
+    if (!sourceNamed(text, label)) continue;
     if (ids.size !== 1) return null;
     held.add([...ids][0]);
   }
   return held.size === 1 ? [...held][0] : null;
 }
 
-function decide({ verdict, named, held = null, last, now }) {
+function byRouter({ verdict, named, last, now }) {
   const front = (how, confidence = null) => ({ member: GENERALIST, how, confidence });
-  if (held && [...named].every((s) => s === scopeOf(held))) return { member: held, how: 'source', confidence: verdict.state === 'ok' ? verdict.confidence : null };
   if (verdict.state === 'ok') {
     if (named.size > 1 || (named.size === 1 && !named.has(scopeOf(verdict.member)))) return front('check', verdict.confidence);
     if (verdict.confidence === 'high') return { member: verdict.member, how: 'router', confidence: 'high' };
@@ -141,6 +142,13 @@ function decide({ verdict, named, held = null, last, now }) {
   if (verdict.state === 'invalid') return front('fallback');
   if (!named.size && last && safe(MEMBER_RE, last.member) && now - last.at <= RECENCY_MS) return { member: last.member, how: 'recency', confidence: null };
   return front('fallback');
+}
+
+function decide({ verdict, named, held = null, last, now }) {
+  const confident = verdict.state === 'ok' && verdict.confidence === 'high' && verdict.member !== GENERALIST;
+  if (held && !(confident && scopeOf(verdict.member) !== scopeOf(held))) return { member: held, how: 'source', confidence: verdict.state === 'ok' ? verdict.confidence : null };
+  const d = byRouter({ verdict, named, last, now });
+  return held ? { ...d, sourceSkipped: held } : d;
 }
 
 function processAsk(getHandle) {
@@ -250,6 +258,7 @@ function createRouting({
       routerMs: decision.routerMs == null ? null : decision.routerMs, routerUsd: decision.routerUsd == null ? null : decision.routerUsd,
     };
     if (targets.length > 1) line.members = targets;
+    if (decision.sourceSkipped) line.sourceSkipped = decision.sourceSkipped;
     append(line);
     if (decision.how === 'address') {
       if (lastRouted && !targets.includes(lastRouted.member) && at - lastRouted.at <= READDRESS_MS) {

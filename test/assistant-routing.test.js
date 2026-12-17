@@ -323,7 +323,7 @@ test('a sentence naming a machine or a team on it that one member holds goes to 
     [sentence, '{"member":"front","confidence":"high"}', 'ops', 'source'],
     [sentence, 'absent', 'ops', 'source'],
     ['what is open on OPTEST?', '{"member":"front","confidence":"low"}', 'ops', 'source'],
-    ['compare debian with the clodex board', '{"member":"ops","confidence":"high"}', 'front', 'check'],
+    ['what does the clodex board say about debian?', '{"member":"clodex","confidence":"high"}', 'clodex', 'router'],
   ];
   const got = [];
   for (const [said, router] of rows) {
@@ -339,4 +339,26 @@ test('a sentence naming a machine or a team on it that one member holds goes to 
   const h = harness({ absent: true });
   const d = await h.routing.submit({ sentence: 'what is optest doing?', members: shared, recent: [], last: null });
   assert.deepStrictEqual([d.member, d.how], ['front', 'fallback']);
+});
+
+test('a peer named by a common word does not beat a confident router pick, and the skipped name is logged; short labels and words inside I\'m never match', async () => {
+  const members = [{ id: 'front' }, { id: 'avh', project: 'avh', team: 'avh' }, { id: 'ops', project: 'ops', team: ['optest on work'] }, { id: 'tiny', project: 'tiny', team: ['x on m'] }];
+  const rows = [
+    ['I have work to do on the avh billing page', '{"member":"avh","confidence":"high"}', 'avh', 'router', 'ops'],
+    ['I have work to do on the avh billing page', '{"member":"front","confidence":"high"}', 'ops', 'source', null],
+    ['ask the work machine\'s lead', '{"member":"front","confidence":"high"}', 'ops', 'source', null],
+    ['I\'m done', '{"member":"front","confidence":"high"}', 'front', 'router', null],
+    ['the co-work plan', '{"member":"front","confidence":"high"}', 'front', 'router', null],
+  ];
+  const got = [];
+  for (const [said, router] of rows) {
+    const h = harness();
+    const decided = h.routing.submit({ sentence: said, members, recent: [], last: null });
+    await tick();
+    h.asks[0].resolve(reply(router));
+    const d = await decided;
+    h.routing.record('o1', d);
+    got.push([said, router, d.member, d.how, h.routing.routes()[0].sourceSkipped || null]);
+  }
+  assert.deepStrictEqual(got, rows);
 });
