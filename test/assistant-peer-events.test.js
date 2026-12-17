@@ -227,7 +227,7 @@ test('a seat waiting on a permission answer queues the permission hold of its ti
     w.send('ticket-blocked', ev(8, 'ticket-blocked', { ticket: 't1' }));
     w.send('seat-attention', ev(9, 'seat-attention', { seat: 'h1', attention: null }));
     w.send('ticket-unblocked', ev(10, 'ticket-unblocked', { ticket: 't1' }));
-    await until(() => w.cursors()[PEER] === `${BOOT}.10`, 'the last event');
+    await until(() => (w.cursors() || {})[PEER] === `${BOOT}.10`, 'the last event');
     assert.deepStrictEqual(w.queued().map((l) => [l.kind, l.ticket]), [['ticket-blocked', 't1'], ['ticket-unblocked', 't1']]);
   } finally {
     w.svc.dispose();
@@ -352,7 +352,7 @@ test('the Members view paints while a node\'s hello hangs, and a changed hello t
     w.state.hello = () => new Promise((resolve) => { release = resolve; });
     const v = await w.svc.membersRefresh();
     assert.deepStrictEqual(v.members[0].sources[0].allows, ['board'], 'painted with the hello it had');
-    assert.ok(release, 'ENTER: the hello is hanging');
+    await until(() => release, 'ENTER: the hello is hanging');
     release({ status: 200, body: { ok: true, grants: [{ team: 'alpha', verbs: ['board', 'message_lead'] }], records: [], inbox: false } });
     await until(() => w.signals.length === 2, 'the members signal');
     assert.deepStrictEqual(w.svc.members().members[0].sources[0].allows, ['board', 'message_lead']);
