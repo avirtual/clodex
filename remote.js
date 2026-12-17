@@ -47,7 +47,7 @@ function peerForm(req, provided) {
   try { q = new URL(req.url, 'http://localhost').searchParams.get('token'); } catch { q = null; }
   if (q) return false;
   const b = bearerOf(req);
-  return b != null ? b === provided : provided == null;
+  return b != null ? !isClientToken(b) && b === provided : provided == null;
 }
 
 const REMOTE_BASE_PATH_ENV = 'CLODEX_REMOTE_BASE_PATH';

@@ -353,6 +353,24 @@ test('with no operator token on loopback, a client token is still scoped and a r
   }
 });
 
+test('with no operator token and no client store, a client token in the bearer is not served as the peer', async () => {
+  const bare = new RemoteServer({
+    port: 0, host: '127.0.0.1', pagePath: PAGE,
+    getSessions: () => [], getTranscript: async () => ({ ok: true, messages: [] }), send: () => ({ ok: true }),
+    listTickets: () => TICKETS, teamOfSeat: (seat) => SEAT_TEAM[seat] || null,
+  });
+  await bare.start();
+  const was = port;
+  port = bare.port;
+  try {
+    const hello = (await req('/api/op/v1/hello', { headers: bearer(`opc_${'e'.repeat(64)}`) })).json;
+    assert.deepStrictEqual([hello.client, Object.hasOwn(hello, 'unscoped')], [null, false]);
+  } finally {
+    port = was;
+    bare.stop();
+  }
+});
+
 test('a granted message_lead delivers once to the team lead the node resolves, and request_status sends the status text', async () => {
   reset();
   const r = await act(actor.token, 'a', { op: 'op-first-0001', verb: 'message_lead', text: 'hello lead' });
