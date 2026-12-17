@@ -342,7 +342,7 @@ function nodeAt({ output = null, hello = () => ({ status: 200, body: { ok: true,
   };
 }
 
-const ACT_CALLS = [[{ tool: 'message_lead', args: { team: 'alpha', peer: 'murmur', text: 'merge it' } }, { tool: 'request_status', args: { ticket: 't1', peer: 'murmur' } }]];
+const ACT_CALLS = [[{ tool: 'message_lead', args: { team: 'alpha', peer: 'murmur', text: 'merge it' } }, { tool: 'request_status', args: { ticket: 't1', team: 'beta', peer: 'murmur' } }]];
 
 test('with a token, a peer act goes once to the node for the assigned team; with seat_output refused the member says it cannot read the answer', async () => {
   const w = world({ memberCalls: ACT_CALLS, answer: nodeAt() });
@@ -353,7 +353,7 @@ test('with a token, a peer act goes once to the node for the assigned team; with
     w.http.length = 0;
     await w.svc.send({ text: '@mm tell the murmur lead to merge' });
     const r = w.replies();
-    assert.deepStrictEqual(r.map((l) => [l.call.tool, l.reply.status]), [['message_lead', 'delivered'], ['request_status', 'invalid']]);
+    assert.deepStrictEqual(r.map((l) => [l.call.tool, l.reply.status]), [['message_lead', 'delivered'], ['request_status', 'not your team']]);
     assert.match(r[0].reply.reply, /^delivered to the lead of alpha on murmur \(ref as-[0-9a-f]+\); do not retry; sent; I cannot read that lead's answer from here$/);
     assert.deepStrictEqual(w.delivered, []);
     assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST').map((h) => [h.path, h.host]), [['/api/op/v1/teams/alpha/acts', 'm']]);
