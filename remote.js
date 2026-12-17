@@ -204,7 +204,7 @@ class RemoteServer {
                 hostLabel, version, srcDir, voiceCapable, getWebInfo, getWirescopeInfo, getAttachInfo, sendInput, resizePty, onControlChange,
                 query, createSession, killSession, restartSession, getCatalogs, nodeLogFile,
                 seatImport, importCreate, setClientToken,
-                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamOfSeat, seatTeams, attentionOf, opRecords, opOps, resolveLead, deliverOperatorAct,
+                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamIdentity, teamOfSeat, seatTeams, attentionOf, opRecords, opOps, resolveLead, deliverOperatorAct,
                 listSandboxes, getSandbox, listAgents, getAgent, listWorktrees,
                 listDocs, getDoc, getDocSection, searchDocs,
                 getSessionArgs, setSessionArgs, describeSession,
@@ -261,6 +261,7 @@ class RemoteServer {
     this._getTeam = getTeam || null;
     this._listTickets = listTickets || null;
     this._opClients = opClients || null;
+    this._teamIdentity = typeof teamIdentity === 'function' ? teamIdentity : null;
     this._teamOfSeat = typeof teamOfSeat === 'function' ? teamOfSeat : null;
     this._seatTeams = typeof seatTeams === 'function' ? seatTeams : null;
     this._attentionKind = typeof attentionOf === 'function' ? attentionOf : null;
@@ -1020,11 +1021,12 @@ class RemoteServer {
     if (req.opClient && !client) return this._unauthorized(res);
     if (segs.length === 1 && segs[0] === 'events') return this._handleOpEvents(req, res, client, url);
     if (segs.length === 1 && segs[0] === 'hello') {
+      const seen = client && typeof this._opClients.view === 'function' ? this._opClients.view(client.id) || client : client;
       return this._json(res, 200, {
         ok: true, protocol: 1, node: this._hostLabel, bootId: BOOT_ID, version: this._version,
         startedAt: this._startedAt, packaged: this._packaged,
         client: client ? { id: client.id, label: client.label } : null,
-        grants: client ? client.grants : null,
+        grants: seen ? seen.grants : null,
         records: client ? client.records : null,
         inbox: client ? client.inbox : null,
       });
@@ -1049,7 +1051,9 @@ class RemoteServer {
       if (!this._getTeam) return this._json(res, 501, { ok: false, error: 'teams not available' });
       const row = this._getTeam(team);
       if (!row) return this._json(res, 404, { ok: false, error: 'Team not found' });
-      return this._json(res, 200, { ok: true, team: client ? opTeamView(row) : row });
+      let teamId = null;
+      try { teamId = this._teamIdentity ? this._teamIdentity(team) || null : null; } catch { teamId = null; }
+      return this._json(res, 200, { ok: true, team: { ...(client ? opTeamView(row) : row), teamId } });
     }
     if (verb === 'board' || verb === 'ticket') {
       if (!this._listTickets) return this._json(res, 501, { ok: false, error: 'tickets not available' });

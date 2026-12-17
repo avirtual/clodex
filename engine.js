@@ -910,7 +910,7 @@ const {
   findProjectRoot, resolveTeam, teamOf, teamOfSeat, seatTeamLookup, teamsOfCwd, bindSeat, unbindSeat, dropSeatRows, renameSeatRow, rosterOf, pruneStaleRows, synthesiseRosters, setSeatLookup,
   createTeam, addRole, listTeams, loadManifest,
   setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, setTeamStaging, setTeamDone, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, setTeamUnionPaths, teamsDir, deleteTeam,
-  kitCatalog, resolveKit,
+  kitCatalog, resolveKit, teamIdentity,
   // clodexHome is passed, not defaulted: defaultClodexHome reads CLODEX_HOME and
   // would put teams on a different tree than every other subsystem.
 } = createTeamManifest({ fs, clodexHome: REGISTRY_DIR, log });
@@ -2051,7 +2051,7 @@ const getOfferFacts = () => hostFacts({ osModule: os, platform: process.platform
 const { createSuiteDesk } = require('./suite-desk');
 const suiteDesk = createSuiteDesk({ notify: (origin) => { if (remoteServer) remoteServer.notifySuiteMail(origin); }, log: (m) => log.info('suite-desk', m) });
 const { createOperatorClients } = require('./operator-clients');
-const operatorClients = createOperatorClients({ dir: REGISTRY_DIR, fs, crypto, now: Date.now });
+const operatorClients = createOperatorClients({ dir: REGISTRY_DIR, fs, crypto, now: Date.now, identityOf: teamIdentity });
 const { createOperatorRecords } = require('./operator-records');
 const operatorRecords = createOperatorRecords({ fs, path, recordsLib: clodexRecords, root: path.join(REGISTRY_DIR, 'memory') });
 const { createRemoteWiring } = require('./remote-wiring');
@@ -2062,7 +2062,7 @@ const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerS
   parseCtxFile, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
   claimOutbox, listOutboxOrigins,
   manager, proxyPoller, loadManifest, listTeams, gitWorktree,
-  operatorClients, operatorEvents, operatorRecords,
+  operatorClients, operatorEvents, operatorRecords, teamIdentity,
   teamOfSeat: (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; },
   seatTeams: () => { const of = seatTeamLookup(); return (seat) => { const t = of(seat); return (t && typeof t.name === 'string' && t.name) || null; }; },
   opStartedAt: engineStartedAt,

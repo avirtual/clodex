@@ -139,12 +139,27 @@ test('the verb columns are exactly the verbs the store accepts, acts last and un
 test('a team on this node with no grant shows unticked; a granted team gone from the node is still listed', () => {
   const rows = grantTable(['beta', 'alpha'], { grants: [{ team: 'alpha', verbs: ['message_lead', 'board'] }, { team: 'gone', verbs: ['events'] }] });
   assert.deepStrictEqual(rows, [
-    { team: 'alpha', onNode: true, verbs: ['board', 'message_lead'] },
-    { team: 'beta', onNode: true, verbs: [] },
-    { team: 'gone', onNode: false, verbs: ['events'] },
+    { team: 'alpha', onNode: true, gone: false, verbs: ['board', 'message_lead'] },
+    { team: 'beta', onNode: true, gone: false, verbs: [] },
+    { team: 'gone', onNode: false, gone: false, verbs: ['events'] },
   ]);
   assert.deepStrictEqual(grantsOf(rows), [{ team: 'alpha', verbs: ['board', 'message_lead'] }, { team: 'gone', verbs: ['events'] }]);
   assert.deepStrictEqual(parseScopes(' notes, alpha  notes,,'), ['notes', 'alpha']);
+});
+
+test('a grant for a replaced team is its own row; it is kept unless the new team is ticked, which rebinds the name', () => {
+  const rows = grantTable(['alpha'], { grants: [{ team: 'alpha', verbs: ['board'], gone: true }] });
+  assert.deepStrictEqual(rows, [
+    { team: 'alpha', onNode: true, gone: false, verbs: [] },
+    { team: 'alpha', onNode: false, gone: true, verbs: ['board'] },
+  ]);
+  assert.deepStrictEqual(grantsOf(rows), [{ team: 'alpha', verbs: ['board'] }]);
+  rows[0].verbs = ['team'];
+  assert.deepStrictEqual(grantsOf(rows), [{ team: 'alpha', verbs: ['team'], rebind: true }]);
+  rows[1].verbs = [];
+  assert.deepStrictEqual(grantsOf(rows), [{ team: 'alpha', verbs: ['team'], rebind: true }]);
+  rows[0].verbs = [];
+  assert.deepStrictEqual(grantsOf(rows), []);
 });
 
 test('the key is on screen after create and gone from the dialog, the store and every call once it closes', async () => {
@@ -199,7 +214,7 @@ test('the grant table round-trips through the store, and a team added later show
 
   const [stored] = h.clients.list();
   assert.deepStrictEqual({ grants: stored.grants, records: stored.records, inbox: stored.inbox }, {
-    grants: [{ team: 'alpha', verbs: ['board', 'events', 'message_lead'] }], records: ['notes', 'alpha'], inbox: true,
+    grants: [{ team: 'alpha', verbs: ['board', 'events', 'message_lead'], teamId: null, gone: false }], records: ['notes', 'alpha'], inbox: true,
   });
 
   h.nodeTeams.push('beta');
