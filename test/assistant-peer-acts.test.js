@@ -25,7 +25,7 @@ function job(over = {}) {
   return { id: 'j1', kind: 'operator', state: 'running', generation: 1, seedOf: 'mm/x', trigger: TRIGGER, mandate: { node: '', team: '', teams: [], peers: [SRC], verbs: ['request_status', 'message_lead'] }, ...over };
 }
 
-function rig({ mode = 'on', links = { p1: 'ok' }, answer = null, sources = null, client = null, secretIn = null, local = false } = {}) {
+function rig({ mode = 'on', links = { p1: 'ok' }, answer = null, sources = null, client = null, secretIn = null, local = false, confirm = null } = {}) {
   const journal = [];
   const acted = [];
   const linked = [];
@@ -49,7 +49,7 @@ function rig({ mode = 'on', links = { p1: 'ok' }, answer = null, sources = null,
     peerLink: (node) => {
       linked.push(node);
       const s = state.links[node] || 'none';
-      return s === 'ok' ? { state: 'ok', client: client || fake } : { state: s };
+      return s === 'ok' ? { state: 'ok', client: client || fake, ...(confirm ? { confirm } : {}) } : { state: s };
     },
     peerSources: sources,
     peerWatch: { sent: (w) => watched.push(w) },
@@ -255,4 +255,25 @@ test('a refusal at the link gate is logged with the destination it was meant for
     assert.strictEqual((await acts.run(msg())).status, status, state);
     assert.deepStrictEqual(journal.map((j) => [j[0], j[1].state, j[1].gate, j[1].to]), [['note', 'refused', status, { node: 'p1', peer: 'murmur', team: 'a', source: 'p1:1:a@0' }]], state);
   }
+});
+
+const REPLACED = { ok: false, status: 'replaced', error: 'team a on murmur: that team was replaced on that machine by a new team of the same name, so it is no longer followed: the operator removes it in Members and assigns the team again; nothing was sent' };
+
+test('a team replaced on its node is refused at entry: nothing is claimed and nothing is sent', async () => {
+  const asked = [];
+  const { acts, journal, acted } = rig({ confirm: async (key) => { asked.push(key); return 'replaced'; } });
+  assert.deepStrictEqual(await acts.run(msg()), REPLACED);
+  assert.deepStrictEqual(asked, ['p1:1:a@0']);
+  assert.deepStrictEqual(acted, []);
+  assert.deepStrictEqual(journal.map((j) => [j[0], j[1].state]), [['note', 'refused']]);
+});
+
+test('a team replaced between entry and dispatch is refused at dispatch: the claim is closed as not sent and the turn keeps its one send', async () => {
+  const verdicts = ['ok', 'replaced', 'ok', 'ok'];
+  const { acts, journal, acted } = rig({ confirm: async () => verdicts.shift() });
+  assert.deepStrictEqual(await acts.run(msg()), REPLACED);
+  assert.deepStrictEqual(acted, []);
+  assert.deepStrictEqual(journal.map((j) => [j[0], j[1].state, j[1].code]), [['append', 'pending', undefined], ['append', 'refused', 'peer-replaced']]);
+  assert.strictEqual((await acts.run(msg({ args: { peer: 'murmur', team: 'a', text: 'again' } }))).status, 'delivered');
+  assert.strictEqual(acted.length, 1);
 });

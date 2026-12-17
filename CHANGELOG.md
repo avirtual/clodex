@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Operator clients: access given for a team no longer carries over to a new team created under the same name.
+- Assistant: a team on another machine that was replaced by a new team of the same name is no longer followed; it asks you to assign it again.
 
 ## 5.250.1 — 2026-12-17
 

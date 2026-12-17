@@ -219,7 +219,7 @@ function createService({
     for (const k of PEER_PORTS) {
       if (typeof peer[k] !== 'function') continue;
       out[k] = async (q = {}) => {
-        if (opClient && q && typeof q.team === 'string' && clientOf(q.node)) {
+        if (q && typeof q.team === 'string') {
           const s = members.peerSources(members.view()).find((x) => x.node === q.node && x.name === q.team && !x.stale);
           if (s && (await confirmPeer(q.node, s.key, { shared: true })) === 'replaced') return unavailable(PEER_REPLACED);
         }
