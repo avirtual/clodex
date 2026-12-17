@@ -48,10 +48,22 @@ The request id is written to `PHONE_FILE` before the turn starts, so an id is ne
 
 ## nodeConnect
 
-`hello` runs with the pasted token before `setToken`, so a token the node refuses is never written. The reply and the Members rows carry the node's grants, never the token; `allows` comes only from the last `hello` the node answered (`refreshHellos`), not from any local setting. A peer row with an `http:` url is marked `unencrypted`; ssh and cloud peers ride their tunnel and are not.
+`hello` runs with the pasted token before `setToken`, so a token the node refuses is never written. The reply and the Members rows carry the node's grants, never the token; `allows` comes only from the last `hello` the node answered (`refreshHellos`), not from any local setting. A peer row with an `http:` url is marked `unencrypted` only when `destinationOf` finds no ssh host or complete cloud block, the same verdict peer-wiring.js uses for `direct`.
 
 ## peerAnswer
-The lead's output cursor is read after the node answered `delivered`, not before the send: a lead's answer takes a model turn, so nothing is missed in practice. It polls every `PEER_REPLY_GAP_MS` for `PEER_REPLY_TRIES`, inside the 300 s the act verbs extend the call by.
+The lead's output cursor is read after the node answered `delivered`, not before the send: a lead's answer takes a model turn, so nothing is missed in practice. It stops at `PEER_REPLY_DEADLINE_MS` after it started, so with one read of up to 8 s past it the wait stays inside the 300 s the act verbs extend the call by, and as soon as acting reads off.
 
 ## refreshHellos
 A hello result is kept only if `linkGen` for that node is unchanged since the request started; connect and disconnect bump it.
+
+## helloRefresh
+`membersRefresh` does not wait for it: a dead node's hello would hold the view for the client timeout. It signals `membersChanged` only when `helloSig` changed, because the console reloads the view on that signal and the reload calls `membersRefresh` again.
+
+## openStream
+One stream per node, for the teams whose hello grants `events`; other teams stay on the board poll, which skips streamed teams so a transition is not queued twice. The cursor is written after the event is queued: a crash in between replays the event, and the event id built from the cursor drops the replay.
+
+## peerEvent
+The node sends a permission hold twice, as `ticket-blocked` from the ticket store and as `seat-attention`; the per-stream `blocked` set queues the first only. A release is queued only for a hold this stream queued.
+
+## runReviews
+Waits for any running gap re-read first, so a check never reports from a board that a gap left out of date.
