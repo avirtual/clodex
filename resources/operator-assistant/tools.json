@@ -129,7 +129,7 @@
       "type": "object",
       "properties": {
         "ticket": { "type": "string", "description": "Ticket id, e.g. t42." },
-        "team": { "type": "string", "description": "Team name; required with peer, ignored for a local team, which is your job's team." },
+        "team": { "type": "string", "description": "Team name; ignored for a local team, which is your job's team." },
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." }
       },
       "required": ["ticket"],
@@ -142,11 +142,11 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "team": { "type": "string", "description": "Team name." },
+        "team": { "type": "string", "description": "Team name; may be omitted when only one of your teams fits." },
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
         "text": { "type": "string", "description": "The message, sent verbatim." }
       },
-      "required": ["team", "text"],
+      "required": ["text"],
       "additionalProperties": false
     }
   },
@@ -156,7 +156,7 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "scope": { "type": "string", "description": "Project scope, as listed in the front context." },
+        "scope": { "type": "string", "description": "Member id as listed in the front context, or a team name or peer label that one member holds." },
         "question": { "type": "string", "description": "The question, in your own words." }
       },
       "required": ["scope", "question"],
@@ -169,7 +169,7 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "scope": { "type": "string", "description": "Project scope, as listed in the front context." }
+        "scope": { "type": "string", "description": "Member id as listed in the front context, or a team name or peer label that one member holds." }
       },
       "required": ["scope"],
       "additionalProperties": false

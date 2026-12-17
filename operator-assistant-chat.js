@@ -260,6 +260,28 @@ function createConversation({
     return found ? `${hit.scope}/${found[0]}` : null;
   }
 
+  function sourcesOf(scope) {
+    let list = [];
+    try { list = teamsOf ? teamsOf(scope) || [] : [teamOf(scope)]; } catch { list = []; }
+    return list.filter((t) => typeof t === 'string' && t);
+  }
+
+  function resolveScope(raw) {
+    const asked = String(raw || '');
+    const hit = resolve(asked);
+    if (hit) return { thread: hit };
+    const key = asked.toLowerCase();
+    const rows = withMembers().filter((x) => x.scope.toLowerCase() !== FRONT).map((x) => ({ id: x.scope, sources: sourcesOf(x.scope) }));
+    const listing = (head, list) => `${head}; members: ${list.slice(0, 20).map((r) => `${r.id} (${r.sources.length ? r.sources.join(', ') : 'no source'})`).join('; ') || 'none'}`;
+    const fits = [(t) => t.split(' on ')[0].toLowerCase() === key, (t) => t.split(' on ')[1] !== undefined && t.split(' on ')[1].toLowerCase() === key];
+    for (const fit of fits) {
+      const held = rows.filter((r) => r.sources.some(fit));
+      if (held.length === 1) return { thread: held[0].id };
+      if (held.length > 1) return { why: listing(`${held.length} members hold ${asked}`, held) };
+    }
+    return { why: listing(`no member holds ${asked}`, rows) };
+  }
+
   function completedExchanges() {
     const entries = oplog.log({ limit: TAIL_SCAN });
     const ops = new Map(entries.filter((e) => e.kind === 'operator').map((e) => [e.id, e]));
@@ -538,8 +560,8 @@ function createConversation({
     }
     if (asker.consults >= MAX_CONSULTS) return { ok: false, status: 'consult limit', error: `at most ${MAX_CONSULTS} consults per turn` };
     asker.consults += 1;
-    const thread = resolve(String((args && args.scope) || ''));
-    if (!thread) return { ok: false, status: 'not found', error: `no project named ${args && args.scope} has records` };
+    const { thread, why } = resolveScope(args && args.scope);
+    if (!thread) return { ok: false, status: 'not found', error: `no project named ${args && args.scope} has records`, why };
     const sub = newJob('consult', thread);
     sub.request = asker.request;
     const r = await runJob(sub, String((args && args.question) || ''), [`${CONSULT}\n`]);
@@ -556,8 +578,8 @@ function createConversation({
       return { ok: false, status: 'not in mandate', error: 'hand_over is in the mandate of a front turn only' };
     }
     if (asker.handedTo || asker.arrived || asker.fanned) return { ok: false, status: 'hand-over limit', error: 'this message has already been handed over once' };
-    const thread = resolve(String((args && args.scope) || ''));
-    if (!thread) return { ok: false, status: 'not found', error: `no project named ${args && args.scope} has records; answer the operator yourself` };
+    const { thread, why } = resolveScope(args && args.scope);
+    if (!thread) return { ok: false, status: 'not found', error: `no project named ${args && args.scope} has records; answer the operator yourself`, why };
     asker.handedTo = thread;
     return { ok: true, status: 'ok', reply: `Handed to ${thread}: its own thread answers the operator's message when your turn ends. End your turn now with one short line; it is not shown.` };
   }

@@ -25,6 +25,12 @@ const peerTarget = (job, args) => {
   if (args && args.peer !== undefined) return true;
   return !!m && !m.team && !(Array.isArray(m.teams) && m.teams.length) && Array.isArray(m.peers) && m.peers.length > 0;
 };
+const onePeerTeam = (job, args) => {
+  const m = job && job.mandate;
+  if (!m || !args || args.peer !== undefined || typeof args.team !== 'string' || !args.team) return false;
+  if (args.team === m.team || (Array.isArray(m.teams) && m.teams.includes(args.team))) return false;
+  return peerList(m.peers).filter((s) => s.team === args.team).length === 1;
+};
 const SECRET_REASON = 'the message contains a credential; not sent';
 const OFF_WORDING = 'Prevents new Assistant actions and stops every running answer.';
 const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused', 'abandoned']);
@@ -164,7 +170,7 @@ function createActs({
   async function resolve(job, mandate, verb, args) {
     if (mandate.team === ALL_TEAMS && verb === 'request_status') return { refusal: refuse('invalid', 'request_status needs a job bound to one team') };
     if (mandate.team === ALL_TEAMS || !mandate.team) return { refusal: refuse(WHICH_TEAM, 'this job reads several teams and nothing names the one to send to; ask the operator which team') };
-    const team = verb === 'message_lead' ? args.team : mandate.team;
+    const team = verb === 'message_lead' && args.team !== undefined ? args.team : mandate.team;
     if (typeof team !== 'string' || !team) return { refusal: refuse('invalid', 'missing key: team') };
     if (mandate.team !== ALL_TEAMS && team !== mandate.team) return { refusal: refuse('not your team', `not your team: this job is bound to team ${mandate.team}`) };
     const seat = await resolveLead(team);
@@ -215,7 +221,7 @@ function createActs({
     const turnKey = JSON.stringify([String((job && (job.seedOf || job.thread)) || ''), generation]);
     const first = precheck(job, generation, verb, incarnation);
     if (first.refusal) return gateRefusal(job, verb, first.refusal);
-    if (peerTarget(job, args)) return peerRun({ job, generation, incarnation, verb, args, turnKey });
+    if (peerTarget(job, args) || onePeerTeam(job, args)) return peerRun({ job, generation, incarnation, verb, args, turnKey });
     let r;
     try {
       r = await resolve(job, first.mandate, verb, args);
@@ -362,8 +368,21 @@ function createActs({
     return refuse('sent state unknown', `${verb} to the lead of ${to.team} on ${to.peer} failed (${outcome.code}); it is not known whether it was delivered; it was not sent again`);
   }
 
-  async function peerRun({ job, generation, incarnation, verb, args, turnKey }) {
+  function fillPeer(assigned, args) {
+    const given = (v) => typeof v === 'string' && v !== '';
+    if (given(args.peer) && given(args.team)) return { args };
+    const fits = assigned.filter((s) => (!given(args.peer) || s.peer === args.peer) && (!given(args.team) || s.team === args.team));
+    const names = [...new Set(fits.map((s) => `${s.team} on ${s.peer}`))];
+    if (names.length === 1) return { args: { ...args, peer: fits[0].peer, team: fits[0].team } };
+    if (names.length > 1) return { refusal: refuse('invalid', `missing key: ${given(args.peer) ? 'team' : 'peer'}; several fit: ${names.join(', ')}`) };
+    return { args };
+  }
+
+  async function peerRun({ job, generation, incarnation, verb, args: called, turnKey }) {
     const assigned = peerList(job.mandate.peers);
+    const filled = fillPeer(assigned, called);
+    if (filled.refusal) return gateRefusal(job, verb, filled.refusal);
+    const { args } = filled;
     const named = typeof args.peer === 'string' ? assigned.filter((s) => s.peer === args.peer) : assigned;
     if (!named.some((s) => linkOf(s.node).state !== 'none')) return gateRefusal(job, verb, readOnly());
     if (typeof args.peer !== 'string' || !args.peer) return gateRefusal(job, verb, refuse('invalid', 'missing key: peer'));
