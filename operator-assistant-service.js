@@ -8,7 +8,7 @@ const { AsyncLocalStorage } = require('async_hooks');
 
 const { createSupervisor: realSupervisor } = require('./operator-assistant-supervisor');
 const { createChannel: realChannel } = require('./operator-assistant-channel');
-const { createTools, CATALOG } = require('./operator-assistant-tools');
+const { createTools, CATALOG, openEscalation, permissionHolds } = require('./operator-assistant-tools');
 const { createActs, fileMode, modeFrom, ACT_VERBS, MODES } = require('./operator-assistant-acts');
 const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, paths } = require('./operator-assistant-chat');
 const { createOplog, appendDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
@@ -56,6 +56,7 @@ const PEER_REPLY_GAP_MS = 10 * 1000;
 const PEER_REPLY_TRIES = 27;
 const PEER_REPLY_DEADLINE_MS = 280 * 1000;
 const SNAPSHOT_FILE = 'peer-snapshots.json';
+const HEARD = '#heard';
 const CURSOR_FILE = 'op-cursors.json';
 const STREAM_FRESH_MS = 90 * 1000;
 const PERMISSION = 'permission';
@@ -296,6 +297,8 @@ function createService({
     bumpLink(node);
     hellos.delete(node);
     closeStream(node);
+    heardAt.delete(node);
+    dropCursors((id) => id !== node);
     signalMembers();
     return { ok: true, node, cleared: r.cleared === true };
   }
@@ -353,7 +356,7 @@ function createService({
     try { writeSnapshots(snapshots()); } catch (e) { if (log) log.warn('assistant-service', `peer snapshots not written: ${(e && e.message) || e}`); }
   }
 
-  async function readBoard(s) {
+  async function readBoard(s, { down = false } = {}) {
     let rows;
     try { rows = await ports.peer.board({ node: s.node, team: s.name }); } catch { rows = null; }
     if (!Array.isArray(rows)) {
@@ -361,19 +364,71 @@ function createService({
       return false;
     }
     noteRead(s.node, true);
-    if (!eventsQueue) return true;
+    if (!eventsQueue) return rows;
     const snaps = snapshots();
     const next = {};
     for (const t of rows) if (t && typeof t.id === 'string' && typeof t.state === 'string') next[t.id] = t.state;
     const prev = snaps[s.key];
     snaps[s.key] = next;
-    if (!prev || typeof prev !== 'object') return true;
+    if (!prev || typeof prev !== 'object') return rows;
     const at = now().getTime();
     for (const [id, state] of Object.entries(next)) {
       if (prev[id] === state || !PEER_KIND[state]) continue;
-      eventsQueue.addPeer({ source: s.key, member: s.member, team: s.name, peer: s.peerLabel, ticket: id, kind: PEER_KIND[state], at });
+      const line = eventsQueue.addPeer({ source: s.key, member: s.member, team: s.name, peer: s.peerLabel, ticket: id, kind: PEER_KIND[state], at });
+      if (line && down) {
+        if (!polledDown.has(s.node)) polledDown.set(s.node, new Set());
+        polledDown.get(s.node).add(`${s.name}:${id}:${line.kind}`);
+      }
     }
-    return true;
+    return rows;
+  }
+
+  function heardOf(s) {
+    const snaps = snapshots();
+    const k = `${s.key}${HEARD}`;
+    if (!snaps[k] || typeof snaps[k] !== 'object' || Array.isArray(snaps[k])) snaps[k] = {};
+    return snaps[k];
+  }
+
+  async function heldSeats(s) {
+    const h = hellos.get(s.node);
+    if (!h || !h.grants.some((g) => g.team === s.name && g.verbs.includes('seats'))) return [];
+    let rows;
+    try { rows = await ports.peer.seats({ node: s.node, team: s.name }); } catch { rows = null; }
+    return Array.isArray(rows) ? rows.filter((r) => r && r.attention === PERMISSION && typeof r.name === 'string' && typeof r.ticket === 'string') : [];
+  }
+
+  async function troubleOf(st, s, rows) {
+    if (!eventsQueue) return;
+    const heard = heardOf(s);
+    const add = (kind, ticket, at, ref) => eventsQueue.addPeer({ kind, ticket, source: s.key, member: s.member, team: s.name, peer: s.peerLabel, at, ref });
+    const holds = new Map();
+    for (const t of rows) {
+      if (!t || typeof t.id !== 'string') continue;
+      const esc = openEscalation(t);
+      if (!esc) delete heard[`esc:${t.id}`];
+      else if (heard[`esc:${t.id}`] !== esc.at) {
+        const at = Number.isFinite(esc.at) ? esc.at : now().getTime();
+        add('ticket-escalated', t.id, at, `esc.${at}`);
+        heard[`esc:${t.id}`] = esc.at;
+      }
+      const hold = t.state === 'open' ? permissionHolds(t)[0] : null;
+      if (hold) holds.set(t.id, Number.isFinite(hold.at) ? hold.at : now().getTime());
+    }
+    for (const r of await heldSeats(s)) {
+      st.held.set(r.name, r.ticket);
+      if (!holds.has(r.ticket)) holds.set(r.ticket, now().getTime());
+    }
+    for (const k of Object.keys(heard)) {
+      const id = k.startsWith('hold:') ? k.slice(5) : null;
+      if (id && !holds.has(id)) { delete heard[k]; st.blocked.delete(`${s.name}:${id}`); }
+    }
+    for (const [id, at] of holds) {
+      const key = `${s.name}:${id}`;
+      if (!st.blocked.has(key) && !heard[`hold:${id}`]) add('ticket-blocked', id, at, `hold.${at}`);
+      st.blocked.add(key);
+      heard[`hold:${id}`] = true;
+    }
   }
 
   async function pollOnce() {
@@ -383,22 +438,24 @@ function createService({
     dropStale(v);
     const snaps = snapshots();
     let polled = 0;
-    const streamed = new Set([...streams.keys()].flatMap((node) => streamTeams(node, v).map((s) => s.key)));
+    const streamed = new Set([...streams.keys()].filter((node) => coverageOf(node).reachable).flatMap((node) => streamTeams(node, v).map((s) => s.key)));
     const assigned = members.peerSources(v).filter((s) => !s.stale && !streamed.has(s.key));
     for (const s of assigned) {
       const c = connOf(s.node);
       if (!c || c.online !== true) { noteRead(s.node, false, 'unreachable'); continue; }
       if (!ports || !ports.peer) continue;
-      if (await readBoard(s)) polled += 1;
+      if (await readBoard(s, { down: streams.has(s.node) })) polled += 1;
     }
     const keep = new Set(members.peerSources(v).map((s) => s.key));
-    for (const k of Object.keys(snaps)) if (!keep.has(k)) delete snaps[k];
+    for (const k of Object.keys(snaps)) if (!keep.has(k.endsWith(HEARD) ? k.slice(0, -HEARD.length) : k)) delete snaps[k];
     saveSnapshots();
     return { ok: true, polled };
   }
 
   const streams = new Map();
   const coverage = new Map();
+  const heardAt = new Map();
+  const polledDown = new Map();
   const stamp = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')}Z`;
 
   function noteRead(node, ok, why = 'unreachable', seen = null) {
@@ -407,14 +464,20 @@ function createService({
     coverage.set(node, ok ? { reachable: true, observedAt: now().getTime(), why: null } : { reachable: false, observedAt: Number.isFinite(last) ? last : null, why });
   }
 
-  function coverageOf(node) {
-    const base = coverage.get(node) || { reachable: false, observedAt: null, why: 'not read yet' };
+  function lastHeard(node) {
     const st = streams.get(node);
     let seen = null;
     try { seen = st ? st.handle.lastSeen() : null; } catch { seen = null; }
-    if (!Number.isFinite(seen) || (base.observedAt !== null && seen < base.observedAt)) return { ...base };
-    const fresh = now().getTime() - seen <= STREAM_FRESH_MS;
-    return { reachable: fresh, observedAt: seen, why: fresh ? null : 'unreachable' };
+    const was = heardAt.get(node);
+    const last = Math.max(Number.isFinite(seen) ? seen : -Infinity, Number.isFinite(was) ? was : -Infinity);
+    return Number.isFinite(last) ? last : null;
+  }
+
+  function coverageOf(node) {
+    if (!streams.has(node)) return { ...(coverage.get(node) || { reachable: false, observedAt: null, why: 'not read yet' }) };
+    const seen = lastHeard(node);
+    const fresh = seen !== null && now().getTime() - seen <= STREAM_FRESH_MS;
+    return { reachable: fresh, observedAt: seen, why: fresh ? null : 'events unreachable', heard: true };
   }
 
   function unreadNodes(member) {
@@ -423,7 +486,7 @@ function createService({
     for (const s of members.peerSources(v)) {
       if (s.stale || out.has(s.node) || (member && member !== FRONT && s.member !== member)) continue;
       const c = coverageOf(s.node);
-      if (!c.reachable) out.set(s.node, `${s.peerLabel} (${c.why}, last read ${c.observedAt === null ? 'never' : stamp(c.observedAt)})`);
+      if (!c.reachable) out.set(s.node, `${s.peerLabel} (${c.why}, ${c.heard ? 'events last heard' : 'last read'} ${c.observedAt === null ? 'never' : stamp(c.observedAt)})`);
     }
     return [...out.values()];
   }
@@ -434,7 +497,7 @@ function createService({
       ...q,
       take: (member, at, opts) => {
         const batch = q.take(member, at, opts);
-        if (!batch) return batch;
+        if (!batch || !opts || opts.across !== true) return batch;
         const unread = unreadNodes(String(member).split('/')[0]);
         if (!unread.length) return batch;
         const list = unread.join('; ');
@@ -450,15 +513,27 @@ function createService({
     } catch { return {}; }
   }
 
-  function writeCursor(node, cursor) {
+  function writeCursors(nodes) {
     try {
       fs.mkdirSync(home, { recursive: true, mode: 0o700 });
       const file = path.join(home, CURSOR_FILE);
-      fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ v: 1, nodes: { ...readCursors(), [node]: cursor } })}\n`, { mode: 0o600 });
+      fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ v: 1, nodes })}\n`, { mode: 0o600 });
       fs.renameSync(`${file}.tmp`, file);
     } catch (e) {
       if (log) log.warn('assistant-service', `event cursor not written: ${(e && e.message) || e}`);
     }
+  }
+
+  function writeCursor(st, cursor) {
+    if (streams.get(st.node) === st) writeCursors({ ...readCursors(), [st.node]: cursor });
+  }
+
+  function dropCursors(keep) {
+    const nodes = readCursors();
+    const gone = Object.keys(nodes).filter((node) => !keep(node));
+    if (!gone.length) return;
+    for (const node of gone) delete nodes[node];
+    writeCursors(nodes);
   }
 
   function streamTeams(node, v = members.view()) {
@@ -470,14 +545,17 @@ function createService({
   function syncStreams() {
     const live = !!opClient && !disposed && !!config.enabled && locked && !!eventsQueue && !!ports && !!ports.peer;
     const v = members.view();
-    const want = new Set(live ? configuredPeers().filter((r) => clientOf(r.id) && baseOf(r.id) && streamTeams(r.id, v).length).map((r) => r.id) : []);
+    const peers = configuredPeers();
+    const want = new Set(live ? peers.filter((r) => clientOf(r.id) && baseOf(r.id) && streamTeams(r.id, v).length).map((r) => r.id) : []);
     for (const node of [...streams.keys()]) if (!want.has(node)) closeStream(node);
     for (const node of want) if (!streams.has(node)) openStream(node);
+    if (opClient) dropCursors((node) => peers.some((r) => r.id === node && clientOf(node)));
   }
 
   function closeStream(node) {
     const st = streams.get(node);
     streams.delete(node);
+    polledDown.delete(node);
     if (st && st.handle) { try { st.handle.close(); } catch { } }
   }
 
@@ -504,15 +582,25 @@ function createService({
     streams.delete(st.node);
     let seen = null;
     try { seen = st.handle.lastSeen(); } catch { seen = null; }
-    if (reason === 'unauthorized') markRevoked(st.node);
-    else noteRead(st.node, false, 'unreachable', seen);
+    if (Number.isFinite(seen)) heardAt.set(st.node, Math.max(seen, heardAt.get(st.node) || -Infinity));
+    if (reason === 'unauthorized') return markRevoked(st.node);
+    noteRead(st.node, false, 'unreachable', seen);
+    if (reason !== 'malformed') return;
+    let sent = null;
+    try { sent = st.handle.cursor(); } catch { sent = null; }
+    dropCursors((node) => node !== st.node);
+    if (typeof sent === 'string') syncStreams();
   }
 
   async function resync(st, cursor) {
-    for (const s of streamTeams(st.node)) await readBoard(s);
+    polledDown.delete(st.node);
+    for (const s of streamTeams(st.node)) {
+      const rows = await readBoard(s);
+      if (rows && streams.get(st.node) === st) await troubleOf(st, s, rows);
+    }
     saveSnapshots();
     const c = typeof cursor === 'string' ? cursor : st.handle.cursor();
-    if (typeof c === 'string') writeCursor(st.node, c);
+    if (typeof c === 'string') writeCursor(st, c);
   }
 
   async function attentionEvent(st, s, data) {
@@ -541,16 +629,20 @@ function createService({
       if (st.blocked.has(held)) ev = null;
       else st.blocked.add(held);
     } else if (ev && ev.kind === 'ticket-unblocked' && !st.blocked.delete(held)) ev = null;
+    const down = polledDown.get(st.node);
+    if (ev && down && down.delete(`${held}:${ev.kind}`)) ev = null;
     if (ev && eventsQueue) {
+      const heard = heardOf(s);
+      if (ev.kind === 'ticket-escalated') heard[`esc:${ev.ticket}`] = Number.isFinite(data.at) ? data.at : true;
+      else if (ev.kind === 'ticket-blocked') heard[`hold:${ev.ticket}`] = true;
+      else if (ev.kind === 'ticket-unblocked') delete heard[`hold:${ev.ticket}`];
       const ref = typeof data.cursor === 'string' ? data.cursor : undefined;
       eventsQueue.addPeer({ ...ev, source: s.key, member: s.member, team: s.name, peer: s.peerLabel, at: Number.isFinite(data.at) ? data.at : now().getTime(), ref });
       const snaps = snapshots();
-      if (SNAPSHOT_STATE[ev.kind] && snaps[s.key] && typeof snaps[s.key] === 'object') {
-        snaps[s.key][ev.ticket] = SNAPSHOT_STATE[ev.kind];
-        saveSnapshots();
-      }
+      if (SNAPSHOT_STATE[ev.kind] && snaps[s.key] && typeof snaps[s.key] === 'object') snaps[s.key][ev.ticket] = SNAPSHOT_STATE[ev.kind];
+      saveSnapshots();
     }
-    if (typeof data.cursor === 'string') writeCursor(st.node, data.cursor);
+    if (typeof data.cursor === 'string') writeCursor(st, data.cursor);
   }
 
   function pollPeers() {

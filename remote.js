@@ -328,6 +328,7 @@ class RemoteServer {
     this._attach = new Map();        // name -> Set of SSE responses (attach feeds)
     this._control = new Map();       // name -> { token, client } single holder
     this._activity = new Map();      // name -> 'thinking' | 'idle'
+    this._attention = new Map();
     this._heartbeat = null;
     this._resizePending = new Map(); // name -> { cols, rows, timer }
     this._resizeLast = new Map();    // name -> 'colsxrows' last flushed
@@ -485,6 +486,8 @@ class RemoteServer {
   }
 
   notifyAttention(name, workspaceId, attn) {
+    if (attn && typeof attn.kind === 'string' && attn.kind) this._attention.set(name, attn.kind);
+    else this._attention.delete(name);
     this._broadcast('attention', {
       name,
       workspaceId: workspaceId == null ? null : workspaceId,
@@ -497,6 +500,9 @@ class RemoteServer {
     const live = new Set((this._getSessions() || []).map(s => s.name));
     for (const name of this._activity.keys()) {
       if (!live.has(name)) this._activity.delete(name);
+    }
+    for (const name of this._attention.keys()) {
+      if (!live.has(name)) this._attention.delete(name);
     }
     for (const name of this._attach.keys()) {
       if (!live.has(name)) this._dropAttach(name);
@@ -1047,7 +1053,7 @@ class RemoteServer {
     if (!this._teamOfSeat) return this._json(res, 501, { ok: false, error: 'seats not available' });
     if (verb === 'seats') {
       const teamOf = this._seatTeamLookup();
-      return this._json(res, 200, { ok: true, team, seats: this._liveSessions().filter((s) => s && teamOf(s.name) === team) });
+      return this._json(res, 200, { ok: true, team, seats: this._liveSessions().filter((s) => s && teamOf(s.name) === team).map((s) => ({ ...s, attention: this._attention.get(s.name) || null })) });
     }
     if (verb === 'seat_files') return this._handleOpV1SeatFiles(res, team, sub[1], url);
     const seat = sub[1];

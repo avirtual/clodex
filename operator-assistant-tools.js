@@ -617,4 +617,4 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
   return { handle };
 }
 
-module.exports = { createTools, validate, cutBytes, CATALOG, TEXT_CAP, NARROW_LINE, ALL_TEAMS, EXTEND_MS };
+module.exports = { createTools, validate, cutBytes, openEscalation, permissionHolds, CATALOG, TEXT_CAP, NARROW_LINE, ALL_TEAMS, EXTEND_MS };
