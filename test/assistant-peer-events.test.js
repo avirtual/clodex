@@ -58,8 +58,9 @@ function nodeRequest(state) {
       state.http.push({ method: opts.method, path: opts.path });
       if (opts.path.startsWith('/api/op/v1/events')) {
         const res = new PassThrough();
-        if (opts.headers.Authorization !== `Bearer ${OPC}` || state.streamStatus !== 200) {
-          res.statusCode = state.streamStatus === 200 ? 401 : state.streamStatus;
+        const status = state.rejectAfter && opts.path.endsWith(`after=${state.rejectAfter}`) ? 400 : state.streamStatus;
+        if (opts.headers.Authorization !== `Bearer ${OPC}` || status !== 200) {
+          res.statusCode = status === 200 ? 401 : status;
           onRes(res);
           res.end('');
           return;
@@ -85,7 +86,8 @@ function nodeAnswer(state) {
   return (o) => {
     if (o.headers.Authorization !== `Bearer ${OPC}`) return { status: 401, body: 'unauthorized' };
     if (o.path === '/api/op/v1/hello') return state.hello();
-    if (o.path === '/api/op/v1/teams/alpha/board') { state.boardReads += 1; return { status: 200, body: { ok: true, team: 'alpha', tickets: state.board.map((t) => ({ ...t, team: 'alpha' })) } }; }
+    if (o.path === '/api/op/v1/teams/alpha/board') { state.boardReads += 1; return state.boardWait().then(() => ({ status: 200, body: { ok: true, team: 'alpha', tickets: state.board.map((t) => ({ ...t, team: 'alpha' })) } })); }
+    if (o.path === '/api/op/v1/teams/alpha/seats') return { status: 200, body: { ok: true, team: 'alpha', seats: state.seats } };
     if (o.method === 'POST' && o.path === '/api/op/v1/teams/alpha/acts') return state.act();
     if (o.path === '/api/op/v1/teams/alpha') return { status: 200, body: { ok: true, team: MANIFEST } };
     if (o.path.startsWith('/api/op/v1/teams/alpha/seats/lead-a/output')) return state.output(o);
@@ -109,7 +111,8 @@ function world({ grants = GRANTS, replies, memberCalls, rows: given = null, time
   fs.writeFileSync(path.join(home, 'members.json'), JSON.stringify(ASSIGNED));
   const clock = { t: T0 };
   const state = {
-    http: [], streams: [], streamStatus: 200, boardReads: 0, board: [{ id: 't1', state: 'open', assignee: 'h1' }],
+    http: [], streams: [], streamStatus: 200, rejectAfter: null, boardReads: 0, board: [{ id: 't1', state: 'open', assignee: 'h1' }], seats: [],
+    boardWait: () => Promise.resolve(), sleep: () => Promise.resolve(),
     hello: () => ({ status: 200, body: { ok: true, protocol: 1, node: 'murmur', bootId: BOOT, grants, records: [], inbox: false } }),
     act: () => ({ status: 200, body: { ok: true, op: 'x', team: 'alpha', verb: 'message_lead', state: 'delivered', reason: null } }),
     output: () => ({ status: 200, body: { ok: true, messages: [] } }),
@@ -118,7 +121,7 @@ function world({ grants = GRANTS, replies, memberCalls, rows: given = null, time
   const conn = fakeConn();
   const rows = given || [{ id: PEER, label: 'murmur', url: 'http://m:7900', token: WIRE }];
   const opClient = createOperatorClient({
-    home, fs, now: () => clock.t, request: nodeRequest(state), sleepFn: () => Promise.resolve(),
+    home, fs, now: () => clock.t, request: nodeRequest(state), sleepFn: () => state.sleep(),
     timers: { setTimeout: () => 1, clearTimeout: () => {} }, destOf: (id) => { const r = rows.find((x) => x.id === id); return r ? peerDest(r) : null; },
   });
   const signals = [];
@@ -262,12 +265,12 @@ test('with an assigned node unread the scheduled check names it with its last re
     assert.deepStrictEqual((await w.svc.review()).reviewed, [{ member: 'mm', outcome: 'posted' }]);
     const said = JSON.stringify(w.fakeLog().filter((l) => l.in && l.in.type === 'user'));
     assert.ok(said.includes('Machines the host could not read'), 'the check was told');
-    assert.ok(said.includes('murmur (unreachable, last read 2026-12-17 10:00Z)'), said.slice(-600));
+    assert.ok(said.includes('murmur (events stream down, events last heard 2026-12-17 10:00Z)'), said.slice(-600));
     const acted = w.fakeLog().filter((l) => l.call && l.call.tool === 'message_lead');
     assert.deepStrictEqual(acted.map((l) => l.reply.status === 'delivered'), [false], 'a check started by a peer event cannot act');
     assert.deepStrictEqual(w.state.http.filter((h) => h.method === 'POST'), []);
     const posted = w.svc.log().entries.filter((e) => e.kind === 'answer');
-    assert.match(posted[posted.length - 1].text, /^Could not read murmur \(unreachable, last read 2026-12-17 10:00Z\)/);
+    assert.match(posted[posted.length - 1].text, /^Could not read murmur \(events stream down, events last heard 2026-12-17 10:00Z\)/);
     w.send('ticket-done', ev(6, 'ticket-done', { ticket: 't1' }));
     await until(() => w.queued().length === 2, 'the second event');
     const before = w.fakeLog().length;
@@ -419,4 +422,142 @@ test('the console says a revoked node no longer accepts the Assistant, and reque
   assert.deepStrictEqual(membersModel(r).peers.map((p) => p.text), ['murmur: connected · that machine no longer accepts the Assistant', 'other: connected · the Assistant has its own access']);
   const row = CATALOG.find((c) => c.name === 'request_status');
   assert.match(row.description, /sent at most once per ticket version, or once per job for a team on another Clodex\./);
+});
+
+test('a node whose events route keeps failing while hello answers is listed as not read with when its events were last heard, its board is polled meanwhile, and the replay of a polled change is not queued again', async () => {
+  const w = world({ replies: ['NOTHING'] });
+  try {
+    await connected(w);
+    w.send('ping', { cursor: `${BOOT}.3` });
+    await settle();
+    let wake = null;
+    let sleeps = 0;
+    w.state.sleep = () => (sleeps++ === 0 ? Promise.resolve() : new Promise((resolve) => { wake = resolve; }));
+    w.state.streamStatus = 503;
+    w.open()[0].res.destroy();
+    await until(() => wake !== null, 'the failed reopen to back off');
+    w.clock.t = T0 + 5 * 60 * 1000;
+    w.state.board = [{ id: 't1', state: 'done', assignee: 'h1' }];
+    const reads = w.state.boardReads;
+    assert.deepStrictEqual(await w.svc.pollPeers(), { ok: true, polled: 1 });
+    assert.ok(w.state.http.some((h) => h.path === '/api/op/v1/hello' && h.method === 'GET'), 'ENTER: hello was asked');
+    assert.strictEqual(w.state.boardReads, reads + 1);
+    assert.deepStrictEqual(w.queued().map((l) => [l.kind, l.ticket]), [['ticket-done', 't1']]);
+    assert.deepStrictEqual((await w.svc.review()).reviewed, [{ member: 'mm', outcome: 'posted' }]);
+    const said = JSON.stringify(w.fakeLog().filter((l) => l.in && l.in.type === 'user'));
+    assert.ok(said.includes('murmur (events stream down, events last heard 2026-12-17 10:00Z)'), said.slice(-600));
+    w.state.streamStatus = 200;
+    wake();
+    await until(() => w.open().length === 1, 'the stream to reopen');
+    w.send('ticket-done', ev(4, 'ticket-done', { ticket: 't1' }));
+    await until(() => (w.cursors() || {})[PEER] === `${BOOT}.4`, 'the replayed event');
+    assert.deepStrictEqual(w.queued().map((l) => [l.kind, l.ticket]), [['ticket-done', 't1']]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a first open and a gap re-read queue an open escalation and a permission hold from the board or the seats route once, and not one already heard on the stream', async () => {
+  const w = world({ grants: [{ team: 'alpha', verbs: ['board', 'events', 'seats', 'team'] }] });
+  const escalated = (at) => ({ kind: 'escalated', by: 'ticket-loop', step: 'merge: red', at });
+  try {
+    w.state.board = [{ id: 't1', state: 'open', assignee: 'h1', events: [escalated(T0 - 9000)] }];
+    await connected(w);
+    assert.deepStrictEqual(w.queued().map((l) => [l.kind, l.ticket]), [['ticket-escalated', 't1']], 'the first open');
+    w.send('ticket-escalated', ev(5, 'ticket-escalated', { ticket: 't2', at: T0 - 5000 }));
+    await until(() => w.queued().length === 2, 'the streamed escalation');
+    w.state.board = [
+      { id: 't1', state: 'open', assignee: 'h1', events: [escalated(T0 - 9000)] },
+      { id: 't2', state: 'open', assignee: 'h2', events: [escalated(T0 - 5000)] },
+      { id: 't3', state: 'open', assignee: 'h3', events: [{ kind: 'permission-hold', by: 'permission', seat: 'h3', at: T0 - 4000 }] },
+      { id: 't4', state: 'open', assignee: 'h4' },
+    ];
+    w.state.seats = [{ name: 'h3', type: 'claude', attention: null }, { name: 'h4', type: 'claude', attention: 'permission' }];
+    w.send('gap', { cursor: 'fedcba9876543210.0' });
+    await until(() => (w.cursors() || {})[PEER] === 'fedcba9876543210.0', 'the gap cursor');
+    const kinds = () => w.queued().map((l) => [l.kind, l.ticket]);
+    assert.deepStrictEqual(kinds(), [['ticket-escalated', 't1'], ['ticket-escalated', 't2'], ['ticket-opened', 't3'], ['ticket-opened', 't4'], ['ticket-blocked', 't3'], ['ticket-blocked', 't4']]);
+    w.send('gap', { cursor: 'fedcba9876543210.1' });
+    await until(() => (w.cursors() || {})[PEER] === 'fedcba9876543210.1', 'the second gap cursor');
+    assert.strictEqual(w.queued().length, 6);
+    w.send('seat-attention', ev(6, 'seat-attention', { seat: 'h4', attention: null }));
+    await until(() => w.queued().length === 7, 'the release');
+    assert.deepStrictEqual(kinds()[6], ['ticket-unblocked', 't4']);
+    assert.ok(!JSON.stringify(w.queued()).includes('merge: red'));
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a stored cursor the node rejects as malformed is dropped and the stream reopens from now with a re-read, never with that cursor again', async () => {
+  const w = world();
+  try {
+    fs.writeFileSync(path.join(w.home, 'op-cursors.json'), JSON.stringify({ v: 1, nodes: { [PEER]: 'bad' } }));
+    w.state.rejectAfter = 'bad';
+    await connected(w);
+    const opens = () => w.state.http.filter((h) => h.path.startsWith('/api/op/v1/events')).map((h) => h.path);
+    assert.deepStrictEqual(opens(), ['/api/op/v1/events?after=bad', '/api/op/v1/events']);
+    assert.strictEqual(w.state.boardReads, 1);
+    assert.deepStrictEqual(w.cursors(), {});
+    await w.svc.pollPeers();
+    assert.deepStrictEqual(opens(), ['/api/op/v1/events?after=bad', '/api/op/v1/events']);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a node\'s cursor entry is dropped on disconnect and on peer removal, and a cursor write landing after the close does not recreate it', async () => {
+  const removals = {
+    disconnect: (w) => w.svc.nodeDisconnect({ node: PEER }, { desktop: true }),
+    'peer removal': (w) => { w.rows.length = 0; return w.svc.pollPeers(); },
+  };
+  for (const [name, remove] of Object.entries(removals)) {
+    const w = world();
+    try {
+      await connected(w);
+      w.send('ticket-escalated', ev(5, 'ticket-escalated', { ticket: 't1' }));
+      await until(() => (w.cursors() || {})[PEER] === `${BOOT}.5`, `${name}: the cursor`);
+      await remove(w);
+      assert.deepStrictEqual(w.cursors(), {}, name);
+    } finally {
+      w.svc.dispose();
+    }
+  }
+  const w = world();
+  try {
+    await connected(w);
+    let release = null;
+    w.state.boardWait = () => new Promise((resolve) => { release = resolve; });
+    w.send('seat-attention', ev(7, 'seat-attention', { seat: 'h1', attention: 'permission' }));
+    await until(() => release !== null, 'the board read of the hold');
+    assert.strictEqual((await w.svc.nodeDisconnect({ node: PEER }, { desktop: true })).ok, true);
+    release();
+    await settle();
+    assert.ok(!Object.prototype.hasOwnProperty.call(w.cursors() || {}, PEER), JSON.stringify(w.cursors()));
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('the coverage line reaches a generalist turn and a check, and not an operator turn on one member', async () => {
+  const w = world({ replies: ['ok', 'ok', 'NOTHING'] });
+  try {
+    await connected(w);
+    w.send('ticket-escalated', ev(5, 'ticket-escalated', { ticket: 't1' }));
+    await until(() => w.queued().length === 1, 'the event');
+    w.clock.t = T0 + 5 * 60 * 1000;
+    const turnText = async (text) => {
+      const before = w.fakeLog().length;
+      await w.svc.send({ text });
+      return JSON.stringify(w.fakeLog().slice(before).filter((l) => l.in && l.in.type === 'user'));
+    };
+    const front = await turnText('@front what needs me?');
+    assert.ok(front.includes('t1'), 'ENTER: the generalist saw the event');
+    assert.ok(front.includes('Machines the host could not read'));
+    const member = await turnText('@mm what changed?');
+    assert.ok(member.includes('t1'), 'ENTER: the member saw the event');
+    assert.ok(!member.includes('Machines the host could not read'), member.slice(-600));
+  } finally {
+    w.svc.dispose();
+  }
 });
