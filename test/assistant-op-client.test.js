@@ -254,6 +254,12 @@ function world({ table = ASSIGNED, memberCalls = null, answer = null, timers = u
   return { home, svc, conn, rows, http, state, pushes, logs, delivered, replies, tokenFile, opClient };
 }
 
+async function refreshed(w) {
+  await w.svc.membersRefresh();
+  for (let i = 0; i < 40; i++) await new Promise((resolve) => setImmediate(resolve));
+  return w.svc.members();
+}
+
 function everyFile(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? everyFile(path.join(dir, d.name)) : [path.join(dir, d.name)]));
 }
@@ -310,7 +316,7 @@ test('Members rows carry presence and what the node answered it allows, never th
     assert.deepStrictEqual(v.peerUnassigned.map((u) => [u.team, u.client, u.allows]), [['beta', true, ['board']]]);
     assert.deepStrictEqual(v.peers.map((p) => [p.client, p.unencrypted]), [[true, true]]);
     w.state.answer = () => ({ status: 200, body: { ok: true, ...HELLO, grants: [{ team: 'alpha', verbs: ['board'] }] } });
-    const later = await w.svc.membersRefresh();
+    const later = await refreshed(w);
     assert.deepStrictEqual(later.members[0].sources[0].allows, ['board']);
     assert.deepStrictEqual(later.peerUnassigned[0].allows, []);
     w.rows[0] = { ...w.rows[0], url: 'https://m:7900' };
@@ -376,9 +382,9 @@ test('a hello answered unauthorized marks the machine as no longer accepting the
   const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: nodeAt() });
   try {
     await w.svc.nodeConnect({ node: PEER, token: OPC }, { desktop: true });
-    assert.deepStrictEqual((await w.svc.membersRefresh()).members[0].sources[0].allows, ['board', 'message_lead'], 'ENTER: allowed before the revoke');
+    assert.deepStrictEqual((await refreshed(w)).members[0].sources[0].allows, ['board', 'message_lead'], 'ENTER: allowed before the revoke');
     w.state.answer = nodeAt({ hello: () => ({ status: 401, body: 'unauthorized' }) });
-    const src = (await w.svc.membersRefresh()).members[0].sources[0];
+    const src = (await refreshed(w)).members[0].sources[0];
     assert.deepStrictEqual([src.client, src.allows, src.revoked], [true, [], true]);
     w.http.length = 0;
     await w.svc.send({ text: '@mm tell the murmur lead to merge' });
@@ -406,6 +412,7 @@ test('a hello refresh still running across a disconnect and reconnect does not o
     assert.strictEqual((await w.svc.nodeConnect({ node: PEER, token: OPC }, { desktop: true })).ok, true);
     release();
     await pending;
+    for (let i = 0; i < 40; i++) await new Promise((resolve) => setImmediate(resolve));
     const src = w.svc.members().members[0].sources[0];
     assert.deepStrictEqual([src.client, src.allows, src.revoked], [true, ['board', 'message_lead'], undefined]);
   } finally {

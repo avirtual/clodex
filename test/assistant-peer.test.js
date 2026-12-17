@@ -138,7 +138,7 @@ test('offline, 500, malformed, refused and a removed peer each read as unavailab
   const job = { kind: 'operator', state: 'running', generation: 1, calls: [], mandate: { node: '', team: '', teams: ['alpha'], scope: 'm', verbs: ['board'], peers: [{ peer: 'murmur', team: 'alpha', node: PEER, key: 'k' }] } };
   const tools = createTools({ ports: { local: localPorts(), peer }, jobOf: () => job, log: null });
   const r = await tools.handle({ generation: 1 }, { tool: 'board', args: {} });
-  assert.deepStrictEqual(r.reply.split('\n').slice(1), ['board alpha: 1 open, 0 in verify, 0 closed', 'board alpha on murmur: unavailable (unreachable: murmur: unreachable)']);
+  assert.deepStrictEqual(r.reply.split('\n').slice(1), ['board alpha: 1 open, 0 in verify, 0 closed', 'board alpha on murmur: unavailable (unreachable: murmur: unreachable, last read never)', 'Not every machine could be read: name the ones above as unread and do not conclude that nothing needs the operator.']);
   const one = await tools.handle({ generation: 1 }, { tool: 'board', args: { team: 'alpha', peer: 'murmur' } });
   assert.deepStrictEqual(one, { ok: false, status: 'unavailable', error: 'board refused (unavailable): this source cannot be read from here. Why: team alpha on murmur: unreachable: murmur: unreachable. The data was NOT read.' });
 });
