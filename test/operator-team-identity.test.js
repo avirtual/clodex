@@ -83,9 +83,10 @@ test('a team gets an identity at creation, keeps it, and a recreation under the 
   t.after(() => { fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }); });
   const m = createTeamManifest({ fs, clodexHome: home });
   m.createTeam({ name: 'crew', root, lead: 'crew-lead' });
+  const written = JSON.parse(fs.readFileSync(path.join(home, 'teams', 'crew', 'team.json'), 'utf8')).id;
+  assert.match(written, TEAM_ID_RE);
   const first = m.teamIdentity('crew');
-  assert.match(first, TEAM_ID_RE);
-  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(home, 'teams', 'crew', 'team.json'), 'utf8')).id, first);
+  assert.strictEqual(first, written);
   assert.strictEqual(m.teamIdentity('crew'), first);
   m.deleteTeam('crew');
   assert.strictEqual(m.teamIdentity('crew'), null);
@@ -213,9 +214,9 @@ test('the owner command stamps the identity on grant, lists a replaced team and 
   assert.strictEqual(run(['--registry', reg, 'list'], io), 0);
   assert.match(out[0], /grants: oa=board\(team no longer exists\)/);
   assert.ok(!out[0].includes(id('e')));
-  out.length = 0;
-  assert.strictEqual(run(['--registry', reg, 'ungrant', cid, 'oa'], io), 0);
-  assert.deepStrictEqual(rows(), []);
   assert.strictEqual(run(['--registry', reg, 'grant', cid, 'oa', 'board'], io), 0);
   assert.deepStrictEqual(rows(), [{ team: 'oa', verbs: ['board'], teamId: id('0') }]);
+  assert.strictEqual(run(['--registry', reg, 'ungrant', cid, 'oa'], io), 0);
+  assert.deepStrictEqual(rows(), []);
+  assert.notStrictEqual(run(['--registry', reg, 'ungrant', cid, 'oa'], io), 0);
 });
