@@ -12,6 +12,7 @@ const READ_VERBS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seat_outp
 const ACT_VERBS = Object.freeze(['message_lead', 'request_status']);
 const VERBS = Object.freeze([...READ_VERBS, ...ACT_VERBS]);
 const LABEL_MAX = 80;
+const WATCH_MS = 1000;
 
 function isClientToken(v) {
   return typeof v === 'string' && v.startsWith(TOKEN_PREFIX);
@@ -70,7 +71,7 @@ function normalizeGrants(grants) {
   return { grants: out };
 }
 
-function createOperatorClients({ dir, fs, crypto, now = Date.now }) {
+function createOperatorClients({ dir, fs, crypto, now = Date.now, pollMs = WATCH_MS, setIntervalFn = setInterval, clearIntervalFn = clearInterval }) {
   const file = path.join(dir, FILE_NAME);
   const sha256 = (s) => crypto.createHash('sha256').update(String(s), 'utf8').digest('hex');
 
@@ -90,18 +91,50 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now }) {
   }
 
   const listeners = new Set();
+  let watcher = null;
+  let seen = null;
 
-  function write(rows) {
-    atomicWriteFileSync(file, JSON.stringify({ v: 1, clients: rows }, null, 2) + '\n');
-    try { fs.chmodSync(file, 0o600); } catch {}
+  function signature() {
+    try {
+      const st = fs.statSync(file);
+      return `${st.ino}:${st.size}:${st.mtimeMs}`;
+    } catch { return 'absent'; }
+  }
+
+  function fire() {
     for (const fn of [...listeners]) {
       try { fn(); } catch {}
     }
   }
 
+  function poll() {
+    const sig = signature();
+    if (sig === seen) return;
+    seen = sig;
+    fire();
+  }
+
+  function write(rows) {
+    atomicWriteFileSync(file, JSON.stringify({ v: 1, clients: rows }, null, 2) + '\n');
+    try { fs.chmodSync(file, 0o600); } catch {}
+    if (watcher) seen = signature();
+    fire();
+  }
+
   function on(fn) {
     listeners.add(fn);
-    return () => { listeners.delete(fn); };
+    if (!watcher && pollMs > 0) {
+      seen = signature();
+      watcher = setIntervalFn(poll, pollMs);
+      if (watcher && typeof watcher.unref === 'function') watcher.unref();
+    }
+    return () => {
+      listeners.delete(fn);
+      if (listeners.size === 0 && watcher) {
+        clearIntervalFn(watcher);
+        watcher = null;
+      }
+    };
   }
 
   function mutate(fn) {

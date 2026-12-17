@@ -55,7 +55,7 @@ for the two node-level grants).
 | `hello` | none | `{ protocol: 1, node, bootId, version, startedAt, packaged, client: { id, label }, grants, records, inbox }` |
 | `teams/:team/board` | `board` | the team's tickets |
 | `teams/:team/tickets/:id` | `ticket` | one ticket of that team, else 404 |
-| `teams/:team` | `team` | the team manifest view |
+| `teams/:team` | `team` | the team manifest view for a client token: names, roles, roster and state, no filesystem paths |
 | `teams/:team/seats` | `seats` | live seats of that team only, each with `attention`: the kind of attention the seat is waiting on (`permission` and the like), `null` when none |
 | `teams/:team/seats/:seat/output?limit=` | `seat_output` | the seat transcript page; 404 for a seat of another team or of none |
 | `teams/:team/seats/:seat/files` | `seat_files` | the seat's changed files; with `?path=<absolute>` a peek of that file, confined by remote-wiring.js `confineRemotePath` as the phone's `filePeek` query is (403 `outside` past it); 404 for a seat of another team |
@@ -84,8 +84,8 @@ ticket store's events and from each seat's attention changes.
   No title, spec, message or other free text.
 - Each event is checked against the client's `events` grant on its team when
   it is sent. A grant removed mid-stream stops that team's events on the open
-  stream; revoking the client closes the stream.
-- The cursor is `<bootId>.<seq>`; the node keeps the last 500 events in
+  stream; revoking the client closes the stream. A grant change or revoke made with the owner command (another process) is noticed within about a second.
+- A cursor is opaque: store it and send it back unchanged, never parse it or compare it to hello's `bootId`. It is made of the event stream's own boot id (not hello's `bootId`, which names the node process) and a sequence number. The node keeps the last 500 events in
   memory. An `after` from another boot, ahead of the node or older than that
   ring answers a first `gap` event: re-read the boards, then continue from the
   `gap`'s cursor. A malformed `after` is 400. Without `after` the stream starts

@@ -22,6 +22,7 @@ blocks a release.
 - Assistant: a peer Clodex can give the Assistant its own scoped access; Members shows what each peer team allows.
 - Assistant: can message the lead of a team on another Clodex, when that Clodex has allowed it.
 - Assistant: escalations and permission holds on peer teams reach it at once, and are found again after a peer restarts; it says when it stopped hearing a machine, and says it only in checks and questions across projects.
+- Operator clients: revoking a client from the command line closes its open event stream at once.
 
 ## 5.249.1 — 2026-12-16
 
