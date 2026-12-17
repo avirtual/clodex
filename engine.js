@@ -909,7 +909,7 @@ const { createTeamManifest } = require('./team-manifest');
 const {
   findProjectRoot, resolveTeam, teamOf, teamOfSeat, seatTeamLookup, teamsOfCwd, bindSeat, unbindSeat, dropSeatRows, renameSeatRow, rosterOf, pruneStaleRows, synthesiseRosters, setSeatLookup,
   createTeam, addRole, listTeams, loadManifest,
-  setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, setTeamStaging, setTeamDone, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, teamsDir, deleteTeam,
+  setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, setTeamStaging, setTeamDone, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, setTeamUnionPaths, teamsDir, deleteTeam,
   kitCatalog, resolveKit,
   // clodexHome is passed, not defaulted: defaultClodexHome reads CLODEX_HOME and
   // would put teams on a different tree than every other subsystem.
@@ -1346,6 +1346,7 @@ const SessionManager = createSessionManager({
     setTeamMaxHands,
     setTeamTestRunner,
     setTeamTestRoots,
+    setTeamUnionPaths,
     getSuiteClient: () => suiteClient,
     getSuiteDesk: () => suiteDesk,
     setLead,
