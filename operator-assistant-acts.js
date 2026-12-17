@@ -382,35 +382,35 @@ function createActs({
       return g.refusal ? g : { mandate: p.mandate, link: g.link };
     };
 
-    return serial(async () => {
+    const claimed = await serial(() => {
       const last = recheck();
-      if (last.refusal) return gateRefusal(job, verb, last.refusal, { to });
+      if (last.refusal) return { done: gateRefusal(job, verb, last.refusal, { to }) };
       const position = mode();
-      if (position === 'off') return gateRefusal(job, verb, refuse(OFF_REASON, OFF_REASON), { to });
+      if (position === 'off') return { done: gateRefusal(job, verb, refuse(OFF_REASON, OFF_REASON), { to }) };
       if (position === 'dry') {
-        if (askedThisTurn(verb, turnKey)) return gateRefusal(job, verb, onePerTurn(), { to });
+        if (askedThisTurn(verb, turnKey)) return { done: gateRefusal(job, verb, onePerTurn(), { to }) };
         try {
           append(entryOf(job, last.mandate, verb, r, 'would', 'dry'), now());
         } catch {
-          return gateRefusal(job, verb, refuse('log unavailable', 'log unavailable: nothing was sent'), { to });
+          return { done: gateRefusal(job, verb, refuse('log unavailable', 'log unavailable: nothing was sent'), { to }) };
         }
         markAsked(verb, turnKey);
         sentTo(job, to, false);
-        return { ok: true, status: 'would', reply: `acting is set to dry run, so nothing was sent; it would have gone to the lead of ${to.team} on ${to.peer}` };
+        return { done: { ok: true, status: 'would', reply: `acting is set to dry run, so nothing was sent; it would have gone to the lead of ${to.team} on ${to.peer}` } };
       }
       const prior = claims.get(r.op);
       const kind = blockOf(prior);
       if (kind) {
         const b = blockedRefusal(kind, prior);
-        return gateRefusal(job, verb, b.refusal, { to, blocked: b.blocked });
+        return { done: gateRefusal(job, verb, b.refusal, { to, blocked: b.blocked }) };
       }
-      if (askedThisTurn(verb, turnKey)) return gateRefusal(job, verb, onePerTurn(), { to });
+      if (askedThisTurn(verb, turnKey)) return { done: gateRefusal(job, verb, onePerTurn(), { to }) };
       const ref = mintRef();
       const claimedAt = now();
       try {
         append(entryOf(job, last.mandate, verb, r, 'pending', 'on', ref), claimedAt);
       } catch {
-        return gateRefusal(job, verb, refuse('log unavailable', 'log unavailable: nothing was sent'), { to });
+        return { done: gateRefusal(job, verb, refuse('log unavailable', 'log unavailable: nothing was sent'), { to }) };
       }
       claims.set(r.op, { at: new Date(claimedAt).toISOString(), ...entryOf(job, last.mandate, verb, r, 'pending', 'on', ref) });
       const after = recheck();
@@ -422,14 +422,21 @@ function createActs({
         } catch (e) {
           if (log) log.warn('assistant-acts', `outcome patch for ${r.op} not written: ${(e && e.message) || e}`);
         }
-        return refuse(after.refusal.status, `${after.refusal.error}: claimed, not dispatched; nothing was sent`);
+        return { done: refuse(after.refusal.status, `${after.refusal.error}: claimed, not dispatched; nothing was sent`) };
       }
-      let res;
-      try {
-        res = await after.link.client.act(to.team, { op: r.op, verb, ...(verb === 'request_status' ? { ticket: args.ticket } : { text: payload }) });
-      } catch {
-        res = { ok: false, code: 'error' };
-      }
+      const marked = verb === 'message_lead' && !asked.has(turnKey);
+      markAsked(verb, turnKey);
+      return { ref, client: after.link.client, marked };
+    });
+    if (claimed.done) return claimed.done;
+    const { ref } = claimed;
+    let res;
+    try {
+      res = await claimed.client.act(to.team, { op: r.op, verb, ...(verb === 'request_status' ? { ticket: args.ticket } : { text: payload }) });
+    } catch {
+      res = { ok: false, code: 'error' };
+    }
+    return serial(() => {
       const outcome = peerOutcome(res);
       const { reason, ...stored } = outcome;
       claims.set(r.op, { ...claims.get(r.op), ...stored });
@@ -438,7 +445,8 @@ function createActs({
       } catch (e) {
         if (log) log.warn('assistant-acts', `outcome patch for ${r.op} not written: ${(e && e.message) || e}`);
       }
-      if (outcome.state === 'delivered' || outcome.state === 'unknown' || outcome.code === 'peer-denied') markAsked(verb, turnKey);
+      const counts = outcome.state === 'delivered' || outcome.state === 'unknown' || outcome.code === 'peer-denied';
+      if (!counts && claimed.marked) asked.delete(turnKey);
       if (outcome.state !== 'delivered') return peerReply(verb, to, outcome);
       sentTo(job, to, true);
       const sent = { ok: true, status: 'delivered', reply: `delivered to the lead of ${to.team} on ${to.peer} (ref ${ref}); do not retry` };

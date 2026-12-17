@@ -53,6 +53,7 @@ function rig({ mode = 'on', links = { p1: 'ok' }, answer = null, sources = null,
     },
     peerSources: sources,
     peerWatch: { sent: (w) => watched.push(w) },
+    writeMode: (next) => { state.mode = next; },
   });
   return { acts, journal, acted, linked, watched, state };
 }
@@ -157,6 +158,25 @@ test('a late-reply, scheduled or review turn has no act verb, so a peer act is r
     assert.deepStrictEqual(out, { ok: false, status: 'not in mandate', error: "message_lead is not in this job's mandate" }, kind);
     assert.deepStrictEqual([acted, linked], [[], []], kind);
   }
+});
+
+test('a peer act waiting on the node does not hold the stop switch: off lands at once and an act queued after it sends nothing', async () => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const { acts, acted } = rig({ answer: () => held });
+  const first = acts.run(msg());
+  await new Promise(setImmediate);
+  assert.strictEqual(acted.length, 1);
+  const order = [];
+  acts.setMode('off').then((m) => order.push(`mode ${m}`));
+  first.then(() => order.push('first'));
+  for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+  assert.deepStrictEqual(order, ['mode off']);
+  assert.deepStrictEqual(await acts.run(msg({ args: { peer: 'murmur', team: 'a', text: 'other' } })), { ok: false, status: 'acting is off', error: 'acting is off' });
+  assert.strictEqual(acted.length, 1);
+  release({ ok: true, value: { op: OP_MSG, team: 'a', verb: 'message_lead', state: 'delivered', reason: null } });
+  assert.strictEqual((await first).status, 'delivered');
+  assert.deepStrictEqual(order, ['mode off', 'first']);
 });
 
 test('one lead message per turn holds across a local and a peer team, in either order', async () => {
