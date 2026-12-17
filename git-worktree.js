@@ -1136,15 +1136,17 @@ function unionHunks(merged) {
   const open = '<'.repeat(UNION_MARKER);
   const sep = '='.repeat(UNION_MARKER);
   const close = '>'.repeat(UNION_MARKER);
+  const base = '|'.repeat(UNION_MARKER);
   const out = [];
   let ours = null;
   let theirs = null;
   for (const line of merged.split('\n')) {
+    if (line.startsWith(base)) return null;
     if (ours === null) {
       if (line.startsWith(open)) ours = [];
       else out.push(line);
     } else if (theirs === null) {
-      if (line === sep) theirs = [];
+      if (line.replace(/\r$/, '') === sep) theirs = [];
       else ours.push(line);
     } else if (line.startsWith(close)) {
       const left = new Map();
@@ -1164,7 +1166,7 @@ function unionHunks(merged) {
 }
 
 async function unionTextStages(repo, texts) {
-  const markerLine = new RegExp(`^(<{${UNION_MARKER}}|={${UNION_MARKER}}$|>{${UNION_MARKER}})`, 'm');
+  const markerLine = new RegExp(`^(<{${UNION_MARKER}}|={${UNION_MARKER}}$|>{${UNION_MARKER}}|\\|{${UNION_MARKER}})`, 'm');
   if (Object.values(texts).some((t) => markerLine.test(t))) return { ok: false, reason: 'a side already carries a line the union uses as its hunk marker' };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clodex-union-'));
   try {
@@ -1173,10 +1175,10 @@ async function unionTextStages(repo, texts) {
       fs.writeFileSync(p, texts[n]);
       return p;
     });
-    const mf = await git(repo, ['merge-file', '-p', `--marker-size=${UNION_MARKER}`, ...files], { maxBuffer: 32 * 1024 * 1024 });
+    const mf = await git(repo, ['-c', 'merge.conflictStyle=merge', 'merge-file', '-p', `--marker-size=${UNION_MARKER}`, ...files], { maxBuffer: 32 * 1024 * 1024 });
     if (mf.code == null || mf.code > 127) return { ok: false, reason: `git merge-file exited ${mf.code}: ${(mf.stderr || '').trim()}` };
     const text = unionHunks(mf.stdout || '');
-    return text == null ? { ok: false, reason: 'git merge-file left an unterminated conflict hunk' } : { ok: true, text };
+    return text == null ? { ok: false, reason: 'git merge-file left a conflict hunk the union cannot read (unterminated, or with a base section)' } : { ok: true, text };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -1198,6 +1200,11 @@ function jsSyntaxError(text, ext) {
 
 async function resolveListedConflict(repo, file) {
   const no = (reason) => ({ ok: false, reason });
+  const staged = await git(repo, ['ls-files', '-u', '-z', '--', `:(literal)${file}`]);
+  if (!staged.ok) return no(`could not read the stage modes: ${(staged.stderr || '').trim() || `exit ${staged.code}`}`);
+  const modes = (staged.stdout || '').split('\0').filter(Boolean).map((l) => l.split(' ')[0]);
+  const odd = modes.find((m) => m !== '100644' && m !== '100755');
+  if (odd) return no(`a stage has mode ${odd}, not a regular file, so it is not unioned`);
   const texts = {};
   for (const n of [1, 2, 3]) {
     const s = await git(repo, ['rev-parse', '--verify', '--quiet', `:${n}:${file}`]);
@@ -1222,7 +1229,7 @@ async function resolveListedConflict(repo, file) {
     if (!u.ok) return no(u.reason);
     text = u.text;
   }
-  if (text.split('\n').some((l) => /^(<{7}|={7}$|>{7})/.test(l))) {
+  if (text.split('\n').some((l) => /^(<{7}|={7}$|>{7}|\|{7})/.test(l))) {
     return no('the union output still carries a conflict marker');
   }
   if (ext === '.json') {

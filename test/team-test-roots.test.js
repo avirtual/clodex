@@ -215,6 +215,9 @@ test('_handleTeamUnionPaths: a missing file, a directory, an absolute path, .., 
     [`[agent:team] error: union path "nope.json" is not a file in ${f.root}`]);
   assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths data]'),
     [`[agent:team] error: union path "data" is not a file in ${f.root}`]);
+  fs.symlinkSync(path.join(f.root, 'log.md'), path.join(f.root, 'link.md'));
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths link.md]'),
+    [`[agent:team] error: union path "link.md" is not a file in ${f.root}`]);
   assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths /etc/hosts]'), shape('/etc/hosts'));
   assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths ../log.md]'), shape('../log.md'));
   assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths data/*.json]'), shape('data/*.json'));

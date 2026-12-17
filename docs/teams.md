@@ -675,11 +675,15 @@ A listed file is resolved by its type:
   output keeps the trunk file's indentation and trailing newline. Never a line
   union: a list whose last item has no trailing comma becomes invalid JSON.
 - any other file: both sides of each conflict hunk, the trunk's lines first,
-  then the branch's, a line identical on both sides kept once.
+  then the branch's, a line identical on both sides kept once. The hunks are
+  read with `merge.conflictStyle=merge` forced, whatever the operator's git
+  config says.
 
-Then the result must hold: no conflict-marker line, `.json` must parse, and
-`.js`/`.cjs`/`.mjs` must pass `node --check`. A file without all three stages
-(added on both sides, or deleted on one) is not resolvable. Any failure
+Then the result must hold: no conflict-marker line (`<<<<<<<`, `|||||||`,
+`=======` or `>>>>>>>`), `.json` must parse, and `.js`/`.cjs`/`.mjs` must pass
+`node --check`. A file without all three stages (added on both sides, or
+deleted on one), or with a stage that is not a regular file (a symlink, a
+submodule), is not resolvable; the verb also refuses a symlink. Any failure
 escalates with the reason named per file (`(union-paths union not applied:
 <file>: <reason>)`) and restores the checkout. The post-merge suite runs behind
 a union merge as behind any merge, and the `[ticket MERGED]` notice names every

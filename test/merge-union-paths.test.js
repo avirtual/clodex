@@ -16,7 +16,7 @@ const SKIP = { skip: !gitAvailable() };
 const run = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
 const gitOut = (dir, args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
 const read = (dir, f) => fs.readFileSync(path.join(dir, f), 'utf8');
-const MARKER = /^(<{7}|={7}$|>{7})/m;
+const MARKER = /^(<{7}|={7}$|>{7}|\|{7})/m;
 
 function makeRepo(files) {
   const dir = mkTmpRoot('clodex-union-');
@@ -102,6 +102,43 @@ test('a listed text file appended on both sides keeps both lines, the trunk\'s f
   const committed = `${gitOut(dir, ['show', `${r.sha}:docs/log.md`])}\n`;
   assert.strictEqual(committed, '# Log\n\n- one\n- trunk\n- branch\n- same\n', 'a line identical on both sides is kept once');
   assert.ok(!MARKER.test(committed), 'no conflict marker in the committed file');
+});
+
+test('a listed text file merges the same under merge.conflictStyle zdiff3 and diff3: no base section, no marker', SKIP, async () => {
+  for (const style of ['zdiff3', 'diff3']) {
+    const dir = makeRepo({ 'docs/log.md': '# Log\n\n- one\n' });
+    run(dir, 'config', 'merge.conflictStyle', style);
+    commitOn(dir, 'tl-1', { 'docs/log.md': '# Log\n\n- one\n- branch\n- same\n' }, 'branch line');
+    commitOn(dir, 'master', { 'docs/log.md': '# Log\n\n- one\n- trunk\n- same\n' }, 'trunk line');
+    assert.match(proveConflict(dir, 'tl-1'), /CONFLICT[^\n]*docs\/log\.md/, `ENTER: git refuses this merge (${style})`);
+
+    const r = await wt.mergeNoFf(dir, 'tl-1', msgFile(), { unionPaths: ['docs/log.md'] });
+
+    assert.strictEqual(r.ok, true, r.error);
+    const committed = `${gitOut(dir, ['show', `${r.sha}:docs/log.md`])}\n`;
+    assert.strictEqual(committed, '# Log\n\n- one\n- trunk\n- branch\n- same\n', style);
+    assert.ok(!MARKER.test(committed), `no conflict marker in the committed file (${style})`);
+  }
+});
+
+test('CHANGELOG.md and a listed file conflicting together land in one merge commit, both named', SKIP, async () => {
+  const CL = '# Changelog\n\n## Unreleased\n\n- old\n\n## 1.0.0\n';
+  const under = (line) => CL.replace('## Unreleased\n\n', `## Unreleased\n\n${line}\n`);
+  const dir = makeRepo({ 'CHANGELOG.md': CL, 'data/list.json': LIST_BASE });
+  commitOn(dir, 'tl-1', { 'CHANGELOG.md': under('- B'), 'data/list.json': listWith('branch') }, 'branch');
+  commitOn(dir, 'master', { 'CHANGELOG.md': under('- A'), 'data/list.json': listWith('trunk') }, 'trunk');
+  const probe = proveConflict(dir, 'tl-1');
+  assert.match(probe, /CONFLICT[^\n]*CHANGELOG\.md/, 'ENTER: CHANGELOG.md conflicts');
+  assert.match(probe, /CONFLICT[^\n]*data\/list\.json/, 'ENTER: and so does the listed file');
+  const before = gitOut(dir, ['rev-parse', 'HEAD']);
+
+  const r = await wt.mergeNoFf(dir, 'tl-1', msgFile(), { unionPaths: ['data/list.json'] });
+
+  assert.deepStrictEqual({ ok: r.ok, unioned: r.unioned, unionedPaths: r.unionedPaths }, { ok: true, unioned: 'CHANGELOG.md', unionedPaths: ['data/list.json'] });
+  assert.strictEqual(gitOut(dir, ['rev-parse', `${r.sha}^1`]), before);
+  assert.strictEqual(`${gitOut(dir, ['show', `${r.sha}:CHANGELOG.md`])}\n`, CL.replace('## Unreleased\n\n', '## Unreleased\n\n- A\n- B\n'));
+  assert.strictEqual(`${gitOut(dir, ['show', `${r.sha}:data/list.json`])}\n`, listWith('trunk', 'branch'));
+  assert.strictEqual(gitOut(dir, ['status', '--porcelain']), '');
 });
 
 test('a conflict that also touches an unlisted file escalates and resolves nothing', SKIP, async () => {

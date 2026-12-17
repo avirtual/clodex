@@ -3618,7 +3618,7 @@ function createTicketMethods(deps, shared) {
           return;
         }
         let isFile = false;
-        try { isFile = fs.statSync(path.join(team.root, n[0])).isFile(); } catch { isFile = false; }
+        try { isFile = fs.lstatSync(path.join(team.root, n[0])).isFile(); } catch { isFile = false; }
         if (!isFile) {
           reply(`error: union path "${n[0]}" is not a file in ${team.root}`);
           return;
