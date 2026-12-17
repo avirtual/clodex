@@ -165,7 +165,7 @@ test('the same team name and ticket id on this node and on a peer stay apart in 
   assert.match(mine.reply, /"state":"open"/);
   assert.doesNotMatch(mine.reply, /murmur/);
   assert.match(theirs.reply, /"state":"done"/);
-  assert.match(theirs.reply, /^read at .*\nsource: team alpha on murmur, another Clodex, read only\. .*\n<<<\nticket t1 on team alpha on murmur\n/);
+  assert.match(theirs.reply, /^read at .*\nsource: team alpha on murmur, another Clodex\. .*\n<<<\nticket t1 on team alpha on murmur\n/);
   const dir = mkTmpRoot('apeer-ev-');
   const ev = createEvents({ dir, now: () => Date.now(), sourceOf: () => `${NODE}:1:alpha@7`, memberOf: () => 'm' });
   const a = ev.add({ kind: 'add', team: 'alpha', ticket: 't1', index: 0, at: Date.now() });
@@ -320,9 +320,9 @@ test('every act verb on a peer source is refused read only, nothing is sent and 
     await w.svc.membersRefresh();
     await w.svc.send({ text: '@mm tell the murmur lead to merge' });
     assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status, l.reply.error]), [
-      ['message_lead', 'read only', 'message_lead refused (read only): teams on another Clodex are read only: the Assistant reads them but cannot send anything there. Nothing was sent.'],
-      ['request_status', 'read only', 'request_status refused (read only): teams on another Clodex are read only: the Assistant reads them but cannot send anything there. Nothing was sent.'],
-      ['request_status', 'read only', 'request_status refused (read only): teams on another Clodex are read only: the Assistant reads them but cannot send anything there. Nothing was sent.'],
+      ['message_lead', 'read only', 'message_lead refused (read only): this client has no access to that Clodex; nothing was sent. Nothing was sent.'],
+      ['request_status', 'read only', 'request_status refused (read only): this client has no access to that Clodex; nothing was sent. Nothing was sent.'],
+      ['request_status', 'read only', 'request_status refused (read only): this client has no access to that Clodex; nothing was sent. Nothing was sent.'],
     ]);
     assert.deepStrictEqual(w.delivered, []);
     const durable = fs.readdirSync(path.join(w.home, 'log')).flatMap((f) => fs.readFileSync(path.join(w.home, 'log', f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));

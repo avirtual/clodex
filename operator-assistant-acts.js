@@ -308,7 +308,7 @@ function createActs({
     });
   }
 
-  const readOnly = () => refuse(READ_ONLY, 'teams on another Clodex are read only; nothing was sent');
+  const readOnly = () => refuse(READ_ONLY, 'this client has no access to that Clodex; nothing was sent');
 
   function linkOf(node) {
     if (typeof peerLink !== 'function') return { state: 'none' };
@@ -355,8 +355,9 @@ function createActs({
     const first = pickPeer(assigned, args);
     if (first.refusal) return gateRefusal(job, verb, first.refusal);
     const src = first.src;
+    const to = { node: src.node, peer: src.peer, team: src.team, ...(typeof src.key === 'string' ? { source: src.key } : {}) };
     const gate = linkGate(src);
-    if (gate.refusal) return gateRefusal(job, verb, gate.refusal);
+    if (gate.refusal) return gateRefusal(job, verb, gate.refusal, { to });
     let payload;
     let subject = null;
     let parts;
@@ -370,7 +371,6 @@ function createActs({
       if (!payload.trim()) return gateRefusal(job, verb, refuse('invalid', 'text must not be empty'));
       parts = [String(job.id || ''), sha(payload)];
     }
-    const to = { node: src.node, peer: src.peer, team: src.team, ...(typeof src.key === 'string' ? { source: src.key } : {}) };
     const r = { to, payload, subject, op: operationId(verb, ['peer', src.node, src.team, ...parts]) };
     if (secretIn && secretIn(payload)) return gateRefusal(job, verb, refuse('secret', SECRET_REASON), { to });
     const recheck = () => {

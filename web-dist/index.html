@@ -47182,6 +47182,7 @@ void main() {
         if (!Array.isArray(s.allows)) return `access not read yet${link}`;
         const seen = s.observedAt ? timeOf(s.observedAt) : "";
         if (s.revoked) return `that machine no longer accepts the Assistant${seen ? ` (as of ${seen})` : ""}${link}`;
+        if (!s.allows.length) return `not allowed by that machine${seen ? ` (as of ${seen})` : ""}${link}`;
         const acts = s.allows.filter((v) => ACT_WORDS[v]).map((v) => ACT_WORDS[v]);
         return `${acts.length ? acts.join(", ") : "read only on that machine"}${seen ? ` (as of ${seen})` : ""}${link}`;
       }

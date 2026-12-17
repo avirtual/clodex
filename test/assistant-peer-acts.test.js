@@ -17,7 +17,7 @@ const OP_ONCE = 'edb3386d4319953a4fbe2480a0957e1f';
 const OPC = `opc_${'cd34'.repeat(16)}`;
 const SRC = { peer: 'murmur', team: 'a', node: 'p1', key: 'p1:1:a@0' };
 const TRIGGER = { kind: 'operator', turn: 3 };
-const READ_ONLY = { ok: false, status: 'read only', error: 'teams on another Clodex are read only; nothing was sent' };
+const READ_ONLY = { ok: false, status: 'read only', error: 'this client has no access to that Clodex; nothing was sent' };
 const DENIED = { ok: false, status: 'not allowed', error: 'that machine does not allow this; nothing was sent' };
 const ONE = { ok: false, status: 'one per turn', error: 'this turn already sent a question to a lead; only one is sent per turn' };
 
@@ -247,4 +247,12 @@ test('a lost act reply is resolved by outcome lookup on the same op: one deliver
   assert.strictEqual(client.has('p1'), false);
   assert.deepStrictEqual(await client.forNode('p1', 'http://elsewhere:7900').act('a', { verb: 'message_lead', text: 'x' }), { ok: false, code: 'no token', error: 'no client token is stored for this node' });
   assert.strictEqual(node.log.length, 2, 'the token never reaches the new destination');
+});
+
+test('a refusal at the link gate is logged with the destination it was meant for', async () => {
+  for (const [state, status] of [['revoked', 'not accepted'], ['unreachable', 'unreachable']]) {
+    const { acts, journal } = rig({ links: { p1: state } });
+    assert.strictEqual((await acts.run(msg())).status, status, state);
+    assert.deepStrictEqual(journal.map((j) => [j[0], j[1].state, j[1].gate, j[1].to]), [['note', 'refused', status, { node: 'p1', peer: 'murmur', team: 'a', source: 'p1:1:a@0' }]], state);
+  }
 });

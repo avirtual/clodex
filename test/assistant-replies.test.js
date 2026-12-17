@@ -704,7 +704,7 @@ for (const [acting, first] of [['on', 'delivered'], ['dry', 'would']]) test(`an 
     });
     assert.strictEqual((await svc.send({ text: ON_MEMBERS })).ok, true);
     assert.deepStrictEqual(got, [
-      [false, 'read only', 'message_lead refused (read only): teams on another Clodex are read only: the Assistant reads them but cannot send anything there. Nothing was sent.'],
+      [false, 'read only', 'message_lead refused (read only): this client has no access to that Clodex; nothing was sent. Nothing was sent.'],
       [true, first, null],
       [false, 'one per turn', 'message_lead refused (one per turn): this turn already sent a question to a lead, and only one is sent per turn; tell the operator what is still open. Nothing was sent.'],
     ]);
