@@ -59,8 +59,10 @@ function queryString(query) {
 }
 
 const fail = (code, error, extra = {}) => ({ ok: false, code, error, ...extra });
+const authOf = (token) => (token ? { Authorization: `Bearer ${token}` } : {});
+const LINK_GONE = 'the connection to that machine was removed or changed; nothing was sent';
 
-function createOperatorClient({ home, fs, request = null, now = Date.now, timers = null, sleepFn = null, timeoutMs = TIMEOUT_MS, idleMs = IDLE_MS, destOf = null } = {}) {
+function createOperatorClient({ home, fs, request = null, now = Date.now, timers = null, sleepFn = null, timeoutMs = TIMEOUT_MS, idleMs = IDLE_MS, destOf = null, connection = null } = {}) {
   const file = path.join(home, FILE_NAME);
   const fingerprint = (node) => {
     if (typeof destOf !== 'function') return null;
@@ -112,6 +114,58 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
     return row.token;
   }
 
+  function stored(node) {
+    if (!validNode(node)) return false;
+    const r = read();
+    return !r.ok || Object.prototype.hasOwnProperty.call(r.nodes, node);
+  }
+
+  function linkOf(node) {
+    if (typeof connection !== 'function' || !validNode(node)) return null;
+    let c = null;
+    try { c = connection(node) || null; } catch { c = null; }
+    return c && typeof c.url === 'string' && c.url ? c : null;
+  }
+
+  function peerCredential(node) {
+    const pin = linkOf(node);
+    const url = pin ? pin.url : null;
+    return () => {
+      const c = linkOf(node);
+      if (!pin || c !== pin || c.url !== url) return null;
+      return { base: String(url).replace(/\/+$/, ''), token: typeof c._token === 'string' && c._token ? c._token : null };
+    };
+  }
+
+  const probes = new WeakMap();
+  const versionOf = (c) => (c.hello && typeof c.hello.version === 'string' ? c.hello.version : null);
+
+  function probe(node) {
+    const c = linkOf(node);
+    if (!c || stored(node)) return Promise.resolve({ state: 'none' });
+    const hit = probes.get(c);
+    if (hit && hit.url === c.url && hit.version === versionOf(c)) return hit.run;
+    const entry = { url: c.url, version: versionOf(c), state: null, run: null };
+    entry.run = forNode(node, c.url).hello().then((r) => {
+      if (r && r.ok) return { state: r.value && r.value.unscoped === true ? 'unscoped' : 'old', value: r.value };
+      const code = r && typeof r.code === 'string' ? r.code : 'error';
+      return { state: code === 'unreachable' || code === 'gone' || code === 'error' ? 'unreachable' : 'old' };
+    }, () => ({ state: 'unreachable' })).then((out) => {
+      entry.state = out.state;
+      if (out.state === 'unreachable' && probes.get(c) === entry) probes.delete(c);
+      return out;
+    });
+    probes.set(c, entry);
+    return entry.run;
+  }
+
+  function probed(node) {
+    const c = linkOf(node);
+    if (!c || stored(node)) return null;
+    const hit = probes.get(c);
+    return hit && hit.url === c.url && hit.version === versionOf(c) ? hit.state : null;
+  }
+
   function setToken(node, token) {
     if (!validNode(node)) return { ok: false, error: 'bad node id' };
     if (typeof token !== 'string' || !TOKEN_RE.test(token)) return { ok: false, error: 'not a client token (opc_ and 64 hex digits)' };
@@ -150,7 +204,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
       let d;
       try { d = dialOptions(base, p); } catch { return finish({ status: 0, error: 'bad node url', badUrl: true }); }
       const body = payload == null ? null : Buffer.from(JSON.stringify(payload), 'utf8');
-      const headers = { Accept: 'application/json', Authorization: `Bearer ${token}` };
+      const headers = { Accept: 'application/json', ...authOf(token) };
       if (body) {
         headers['Content-Type'] = 'application/json';
         headers['Content-Length'] = body.length;
@@ -217,28 +271,42 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
   }
 
   function forNode(node, baseUrl, { token: given = null } = {}) {
-    const base = String(baseUrl == null ? '' : baseUrl).replace(/\/+$/, '');
-    const withToken = (fn) => {
+    const fixed = String(baseUrl == null ? '' : baseUrl).replace(/\/+$/, '');
+    const viaPeer = given == null && typeof connection === 'function' && !stored(node);
+    const cred = viaPeer ? peerCredential(node) : null;
+    const resolve = () => {
+      if (cred) {
+        const c = cred();
+        return c ? { ok: true, token: c.token, base: c.base } : fail('gone', LINK_GONE);
+      }
       const token = given == null ? tokenOf(node) : (typeof given === 'string' && TOKEN_RE.test(given) ? given : null);
-      if (!token) return Promise.resolve(fail('no token', 'no client token is stored for this node'));
-      return Promise.resolve().then(() => fn(token)).catch((e) => fail('error', scrub(e && e.message, token)));
+      return token ? { ok: true, token, base: fixed } : fail('no token', 'no client token is stored for this node');
+    };
+    const withToken = (fn) => {
+      const c = resolve();
+      if (!c.ok) return Promise.resolve(c);
+      return Promise.resolve().then(() => fn(c.token, c.base)).catch((e) => fail('error', scrub(e && e.message, c.token)));
     };
 
-    const get = (route, query) => withToken(async (token) => {
+    const get = (route, query) => withToken(async (token, base) => {
       const p = routePath(route);
       const q = queryString(query);
       if (p == null || q == null) return fail('malformed', 'bad route or query');
       return reply(await exchange(token, base, 'GET', p + q, null), token);
     });
 
-    const lookup = (token, op) => exchange(token, base, 'GET', `${API}ops/${op}`, null).then((x) => reply(x, token));
+    const lookup = (op) => {
+      const c = resolve();
+      if (!c.ok) return Promise.resolve(c);
+      return exchange(c.token, c.base, 'GET', `${API}ops/${op}`, null).then((x) => reply(x, c.token));
+    };
 
-    const outcome = (op) => withToken(async (token) => {
+    const outcome = (op) => withToken(async () => {
       if (typeof op !== 'string' || !OP_RE.test(op)) return fail('malformed', 'bad operation id');
-      return lookup(token, op);
+      return lookup(op);
     });
 
-    const act = (team, args) => withToken(async (token) => {
+    const act = (team, args) => withToken(async (token, base) => {
       const a = args && typeof args === 'object' ? args : {};
       const op = a.op == null ? nodeCrypto.randomBytes(16).toString('hex') : a.op;
       if (typeof op !== 'string' || !OP_RE.test(op)) return fail('malformed', 'bad operation id');
@@ -251,9 +319,9 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
       if (!x.connected) return { ...reply(x, token), op, sent: 'no' };
       for (let i = 0; i < LOOKUP_TRIES; i++) {
         if (i) await sleep(LOOKUP_GAP_MS);
-        const r = await lookup(token, op);
+        const r = await lookup(op);
         if (r.ok) return r;
-        if (r.code === 'unauthorized') return { ...r, op, sent: 'unknown' };
+        if (r.code === 'unauthorized' || r.code === 'gone' || r.code === 'no token') return { ...r, op, sent: 'unknown' };
       }
       return fail('unreachable', 'the reply was lost and the outcome could not be read', { op, sent: 'unknown' });
     });
@@ -300,10 +368,11 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
         call(onEvent, name, data);
       };
       const open = () => {
-        const token = tokenOf(node);
-        if (!token) return stop('no token');
+        const c = resolve();
+        if (!c.ok) return stop(c.code);
+        const token = c.token;
         let d;
-        try { d = dialOptions(base, `${API}events${cursor ? `?after=${encodeURIComponent(cursor)}` : ''}`); } catch { return stop('malformed'); }
+        try { d = dialOptions(c.base, `${API}events${cursor ? `?after=${encodeURIComponent(cursor)}` : ''}`); } catch { return stop('malformed'); }
         let ended = false;
         let r = null;
         const end = (fn) => {
@@ -318,7 +387,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
           timer = t.setTimeout(() => { timer = null; lost(); }, ms);
         };
         try {
-          r = send({ secure: d.secure, hostname: d.hostname, port: d.port, path: d.path, method: 'GET', headers: { Accept: 'text/event-stream', Authorization: `Bearer ${token}` }, agent: false }, (res) => {
+          r = send({ secure: d.secure, hostname: d.hostname, port: d.port, path: d.path, method: 'GET', headers: { Accept: 'text/event-stream', ...authOf(token) }, agent: false }, (res) => {
             if (ended || stopped) { res.resume(); return; }
             if (res.statusCode === 401) { res.resume(); return end(() => stop('unauthorized')); }
             if (res.statusCode === 400) { res.resume(); return end(() => stop('malformed')); }
@@ -350,7 +419,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
     return { hello: () => get('hello'), get, act, outcome, events };
   }
 
-  return { setToken, clearToken, has: (node) => !!tokenOf(node), forNode };
+  return { setToken, clearToken, has: (node) => !!tokenOf(node), stored, probe, probed, forNode };
 }
 
 module.exports = { createOperatorClient, FILE_NAME, TOKEN_RE };

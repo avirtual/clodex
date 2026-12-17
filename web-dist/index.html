@@ -47177,8 +47177,10 @@ void main() {
         return rv && rv.at ? `last review ${timeOf(rv.at)}: ${REVIEW_WORDS[rv.outcome] || rv.outcome}` : "no review yet";
       }
       var ACT_WORDS = { message_lead: "can message the lead", request_status: "can ask for status" };
+      var OLDER_TEXT = "read only: that machine runs an older Clodex";
+      var MISFIT_TEXT = "not used: the client token does not fit this connection";
       function allowsText(s, timeOf) {
-        if (!s.client) return "read only on this peer";
+        if (!s.client) return s.misfit ? MISFIT_TEXT : s.older ? OLDER_TEXT : "access not read yet";
         const link = s.unencrypted ? " \xB7 the link is not encrypted" : "";
         if (!Array.isArray(s.allows)) return `access not read yet${link}`;
         const seen = s.observedAt ? timeOf(s.observedAt) : "";
@@ -47193,8 +47195,8 @@ void main() {
       }
       function peerText(p) {
         const state = p.online ? "connected" : "not connected";
-        const access = p.revoked ? " \xB7 that machine no longer accepts the Assistant" : " \xB7 the Assistant has its own access";
-        return `${p.label}: ${state}${p.client ? access : ""}${p.unencrypted ? " \xB7 the link is not encrypted" : ""}`;
+        const access = p.client ? p.revoked ? " \xB7 that machine no longer accepts the Assistant" : p.misfit ? ` \xB7 ${MISFIT_TEXT}` : " \xB7 limited by a client token" : p.unscoped ? " \xB7 the Assistant acts over this connection" : p.older ? ` \xB7 ${OLDER_TEXT}` : "";
+        return `${p.label}: ${state}${access}${p.unencrypted ? " \xB7 the link is not encrypted" : ""}`;
       }
       function membersModel(r, reviews = {}, timeOf = localTime) {
         if (!r || r.ok === false) return { refusal: refusalText(r || { code: "error" }), members: [], unassigned: [], proposals: [] };
@@ -47212,7 +47214,7 @@ void main() {
           })),
           unassigned: (r.unassigned || []).map((u) => u.team),
           peers: (r.peers || []).map((p) => ({ id: p.id, label: p.label, client: p.client, text: peerText(p) })),
-          peerUnassigned: (r.peerUnassigned || []).map((u) => ({ key: u.key, node: u.node, team: u.team, peer: u.peer, text: `${u.team} on ${u.peer}${u.client ? ` (${allowsText(u, timeOf)})` : ""}`, access: u.client ? allowsText(u, timeOf) : "read only" })),
+          peerUnassigned: (r.peerUnassigned || []).map((u) => ({ key: u.key, node: u.node, team: u.team, peer: u.peer, text: `${u.team} on ${u.peer}${u.client ? ` (${allowsText(u, timeOf)})` : ""}`, access: allowsText(u, timeOf) })),
           proposals: (r.proposals || []).map((p) => ({ id: p.id, rev: p.rev, change: p.change, text: proposalText(p), stale: !!p.stale }))
         };
       }
@@ -47688,17 +47690,21 @@ void main() {
         function nodeAccess(p) {
           const line2 = el("div", "assistant-line assistant-node-access", `${p.label}: `);
           if (p.client) {
-            line2.append(button("assistant-more", "Disconnect", () => call("opAssistantNodeDisconnect", { node: p.id }).then(afterNodeCall)));
+            line2.append(button("assistant-more", "Remove client token", () => call("opAssistantNodeDisconnect", { node: p.id }).then(afterNodeCall)));
             return line2;
           }
-          const input2 = el("input", "assistant-team assistant-node-token");
-          input2.type = "password";
-          input2.placeholder = "client token from that machine";
-          line2.append(input2, button("assistant-more", "Connect\u2026", () => {
-            const token = String(input2.value || "").trim();
-            input2.value = "";
-            return token ? call("opAssistantNodeConnect", { node: p.id, token }).then(afterNodeCall) : null;
+          const box = el("span", "assistant-node-limit");
+          box.append(button("assistant-more", "Limit with a client token\u2026", () => {
+            const input2 = el("input", "assistant-team assistant-node-token");
+            input2.type = "password";
+            input2.placeholder = "client token from that machine";
+            box.replaceChildren(input2, button("assistant-more", "Connect\u2026", () => {
+              const token = String(input2.value || "").trim();
+              input2.value = "";
+              return token ? call("opAssistantNodeConnect", { node: p.id, token }).then(afterNodeCall) : null;
+            }));
           }));
+          line2.append(box);
           return line2;
         }
         function paintMembers() {
@@ -47727,7 +47733,7 @@ void main() {
             ...m.peers.length ? [
               el("div", "assistant-line", `Peers: ${m.peers.map((p) => p.text).join("; ")}`),
               ...m.peers.filter((p) => typeof p.client === "boolean" && p.id).map(nodeAccess),
-              el("div", "assistant-line", m.peerUnassigned.length ? `Teams on peers, ${m.peerUnassigned.some((u) => u.access !== "read only") ? "" : "read only on this peer, "}assigned to no one and read by no one: ${m.peerUnassigned.map((u) => u.text).join(", ")}` : "No unassigned team on a peer.")
+              el("div", "assistant-line", m.peerUnassigned.length ? `Teams on peers, assigned to no one and read by no one: ${m.peerUnassigned.map((u) => u.text).join(", ")}` : "No unassigned team on a peer.")
             ] : [],
             newId,
             button("assistant-more", "Add member", () => newId.value.trim() ? applyMember({ kind: "add-member", id: newId.value.trim() }) : null)

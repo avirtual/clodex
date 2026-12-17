@@ -202,7 +202,7 @@ function fakeRequest(log, answer) {
 
 const ASSIGNED = { rev: 1, members: { mm: { label: 'mm', scope: 'mm', sources: [{ node: PEER, nodeGen: 1, team: 'alpha@0', peer: true }] } } };
 
-function world({ table = ASSIGNED, memberCalls = null, answer = null, timers = undefined } = {}) {
+function world({ table = ASSIGNED, memberCalls = null, answer = null, timers = undefined, peer = false } = {}) {
   const root = mkTmpRoot('aopc-svc-');
   const home = path.join(root, 'h');
   const accountDir = path.join(root, 'acct');
@@ -220,7 +220,8 @@ function world({ table = ASSIGNED, memberCalls = null, answer = null, timers = u
   const rows = [{ id: PEER, label: 'murmur', url: 'http://m:7900', token: WIRE }];
   const http = [];
   const state = { answer: answer || ((opts) => (opts.headers.Authorization === `Bearer ${OPC}` ? { status: 200, body: { ok: true, ...HELLO } } : { status: 401, body: 'unauthorized' })) };
-  const opClient = createOperatorClient({ home, fs, request: fakeRequest(http, (o) => state.answer(o)), timers: { setTimeout: () => 1, clearTimeout: () => {} }, destOf: (id) => { const r = rows.find((x) => x.id === id); return r ? peerDest(r) : null; } });
+  const links = { [PEER]: conn };
+  const opClient = createOperatorClient({ home, fs, request: fakeRequest(http, (o) => state.answer(o)), timers: { setTimeout: () => 1, clearTimeout: () => {} }, destOf: (id) => { const r = rows.find((x) => x.id === id); return r ? peerDest(r) : null; }, ...(peer ? { connection: (id) => links[id] || null, sleepFn: async () => {} } : {}) });
   const pushes = [];
   const logs = [];
   const log = { info: (...a) => logs.push(a), warn: (...a) => logs.push(a), error: (...a) => logs.push(a), debug: () => {} };
@@ -228,7 +229,7 @@ function world({ table = ASSIGNED, memberCalls = null, answer = null, timers = u
   const peerPorts = createPeerPorts({ connection: (id) => (id === PEER ? conn : null) });
   const svc = createService({
     home, accountDir, bin: FAKE, recordsRoot, records, log, opClient,
-    ports: { local: { board: async () => [], seatTeam: () => null }, peer: choosePeerPorts({ peer: peerPorts, remote: createRemotePorts({ client: opClient, baseUrlOf: () => 'http://m:7900' }), connected: (id) => opClient.has(id) }) },
+    ports: { local: { board: async () => [], seatTeam: () => null }, peer: choosePeerPorts({ peer: peerPorts, remote: createRemotePorts({ client: opClient, baseUrlOf: () => 'http://m:7900' }), connected: peer ? (id) => opClient.stored(id) || opClient.probed(id) === 'unscoped' : (id) => opClient.has(id) }) },
     deliverAsOperator: (...a) => { delivered.push(a); return { ok: true, status: 'delivered' }; },
     resolveLead: async () => 'lead-a',
     ticketOf: async () => ({ id: 't1', state: 'open', spec: 'x\n', events: [] }),
@@ -238,7 +239,7 @@ function world({ table = ASSIGNED, memberCalls = null, answer = null, timers = u
     leadOf: () => 'lead-a',
     broadcast: (e) => pushes.push(e),
     peerRows: () => rows,
-    peerConnection: (id) => (id === PEER ? conn : null),
+    peerConnection: (id) => links[id] || null,
     peerTimers: { setInterval: () => 1, clearInterval: () => {} },
     onTicketEvent: () => () => {},
     routerOptions: { ask: null },
@@ -251,7 +252,7 @@ function world({ table = ASSIGNED, memberCalls = null, answer = null, timers = u
     try { return fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.call); } catch { return []; }
   };
   const tokenFile = path.join(home, FILE_NAME);
-  return { home, svc, conn, rows, http, state, pushes, logs, delivered, replies, tokenFile, opClient };
+  return { home, svc, conn, rows, http, state, pushes, logs, delivered, replies, tokenFile, opClient, links };
 }
 
 async function refreshed(w) {
@@ -420,8 +421,8 @@ test('a hello refresh still running across a disconnect and reconnect does not o
   }
 });
 
-test('a peer row that now points elsewhere reads as no token: read only, and the token is never sent to the new destination', async () => {
-  const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: nodeAt() });
+test('a peer row that now points elsewhere does not fit its stored token: read only, the token is never sent to the new destination and nothing falls back to the peer link', async () => {
+  const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: nodeAt(), peer: true });
   try {
     await w.svc.nodeConnect({ node: PEER, token: OPC }, { desktop: true });
     assert.strictEqual(w.opClient.has(PEER), true, 'ENTER: the node has a token');
@@ -429,9 +430,9 @@ test('a peer row that now points elsewhere reads as no token: read only, and the
     assert.strictEqual(w.opClient.has(PEER), false);
     w.http.length = 0;
     const v = await w.svc.membersRefresh();
-    assert.strictEqual(v.members[0].sources[0].client, false);
+    assert.deepStrictEqual([v.members[0].sources[0].client, v.members[0].sources[0].misfit], [false, true]);
     await w.svc.send({ text: '@mm tell the murmur lead to merge' });
-    assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status]), [['message_lead', 'read only']]);
+    assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status]), [['message_lead', 'not your team']]);
     assert.deepStrictEqual(w.http, []);
   } finally {
     w.svc.dispose();
@@ -455,4 +456,105 @@ test('no tool, phone route or web host names the connect calls', () => {
   const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   assert.ok(src('ipc-handlers.js').includes("'opAssistant:nodeConnect'"), 'ENTER: the channel is registered');
   for (const f of ['remote.js', 'remote-wiring.js', 'web-host.js', 'operator-assistant-tools.js']) assert.ok(!/nodeConnect|nodeDisconnect/.test(src(f)), f);
+});
+
+const EVERY = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'events', 'message_lead', 'request_status'];
+const PEER_HELLO = { protocol: 1, node: 'murmur', bootId: 'b', version: '2', startedAt: 1, packaged: false, client: { id: 'peer', label: 'peer link' }, unscoped: true, grants: [{ team: 'alpha', verbs: EVERY, teamId: null, gone: false }], records: [], inbox: true };
+
+function peerAt({ hello = () => ({ status: 200, body: { ok: true, ...PEER_HELLO } }), act = null } = {}) {
+  return (o) => {
+    if (o.headers.Authorization === `Bearer ${OPC}`) return act ? act(o) : nodeAt()(o);
+    if (o.headers.Authorization !== `Bearer ${WIRE}`) return { status: 401, body: 'unauthorized' };
+    if (o.path === '/api/op/v1/hello') return hello();
+    if (o.method === 'POST' && o.path === '/api/op/v1/teams/alpha/acts') return { status: 200, body: { ok: true, op: 'x', team: 'alpha', verb: 'message_lead', state: 'delivered', reason: null } };
+    if (o.path === '/api/op/v1/teams/alpha') return { status: 200, body: { ok: true, team: MANIFEST } };
+    return { status: 404, body: { ok: false, error: 'not found' } };
+  };
+}
+
+test('with no client token and an unscoped hello the act goes once over the peer connection, and the peer credential is in no reply, push, log, view or file', async () => {
+  const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: peerAt(), peer: true });
+  try {
+    const v = await refreshed(w);
+    const src = v.members[0].sources[0];
+    assert.deepStrictEqual([src.client, src.unscoped, src.allows], [true, true, EVERY]);
+    assert.deepStrictEqual(v.peers.map((p) => [p.client, p.unscoped]), [[false, true]]);
+    w.http.length = 0;
+    await w.svc.send({ text: '@mm tell the murmur lead to merge' });
+    assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status]), [['message_lead', 'delivered']]);
+    assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST').map((h) => [h.path, h.host, h.auth]), [['/api/op/v1/teams/alpha/acts', 'm', `Bearer ${WIRE}`]]);
+    assert.ok(!fs.existsSync(w.tokenFile));
+    const seen = JSON.stringify([w.replies(), w.pushes, w.logs, w.svc.state(), w.svc.members()]);
+    assert.ok(!seen.includes(WIRE));
+    for (const f of everyFile(w.home).filter((f) => fs.statSync(f).isFile())) assert.ok(!fs.readFileSync(f, 'utf8').includes(WIRE), f);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a machine whose hello is not unscoped stays read only: the act is refused as an older Clodex and nothing is posted', async () => {
+  for (const hello of [() => ({ status: 200, body: { ok: true, ...HELLO, client: null, grants: null } }), () => ({ status: 404, body: { ok: false, error: 'not found' } }), () => ({ status: 401, body: 'unauthorized' })]) {
+    const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: peerAt({ hello }), peer: true });
+    try {
+      const v = await refreshed(w);
+      assert.deepStrictEqual([v.members[0].sources[0].client, v.members[0].sources[0].older, v.peers[0].older], [false, true, true]);
+      await w.svc.send({ text: '@mm tell the murmur lead to merge' });
+      assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status, l.reply.error]), [['message_lead', 'older Clodex', 'message_lead refused (older Clodex): that machine runs an older Clodex and can only be read; nothing was sent. Nothing was sent.']]);
+      assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST'), []);
+      assert.deepStrictEqual(w.http.filter((h) => h.path === '/api/op/v1/hello').length, 1, 'probed once per connection');
+    } finally {
+      w.svc.dispose();
+    }
+  }
+});
+
+test('a machine probed as older and then upgraded under the same connection is probed again, and the act goes once', async () => {
+  let unscoped = false;
+  const hello = () => ({ status: 200, body: unscoped ? { ok: true, ...PEER_HELLO } : { ok: true, ...HELLO, client: null, grants: null } });
+  const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: peerAt({ hello }), peer: true });
+  try {
+    const v0 = await refreshed(w);
+    assert.strictEqual(v0.peers[0].older, true);
+    unscoped = true;
+    w.conn.hello = { version: '2' };
+    w.http.length = 0;
+    await w.svc.send({ text: '@mm tell the murmur lead to merge' });
+    assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status]), [['message_lead', 'delivered']]);
+    assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST').map((h) => h.path), ['/api/op/v1/teams/alpha/acts']);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a stored client token still scopes: a verb it lacks is refused and no request goes out under the peer credential', async () => {
+  const calls = [[{ tool: 'request_status', args: { team: 'alpha', peer: 'murmur', ticket: 't1' } }]];
+  const act = (o) => (o.method === 'POST' ? { status: 403, body: { ok: false, error: 'not granted', team: 'alpha', verb: 'request_status' } } : nodeAt()(o));
+  const w = world({ memberCalls: calls, answer: peerAt({ act }), peer: true });
+  try {
+    await w.svc.nodeConnect({ node: PEER, token: OPC }, { desktop: true });
+    await refreshed(w);
+    w.http.length = 0;
+    await w.svc.send({ text: '@mm ask murmur for the status of t1' });
+    assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status]), [['request_status', 'not allowed']]);
+    assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST').map((h) => h.auth), [`Bearer ${OPC}`]);
+    assert.deepStrictEqual(w.http.filter((h) => h.auth !== `Bearer ${OPC}`), []);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a revoked stored token is final: the act is refused and nothing is sent under the peer credential', async () => {
+  const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: peerAt(), peer: true });
+  try {
+    await w.svc.nodeConnect({ node: PEER, token: OPC }, { desktop: true });
+    w.state.answer = peerAt({ act: () => ({ status: 401, body: 'unauthorized' }) });
+    await refreshed(w);
+    w.http.length = 0;
+    await w.svc.send({ text: '@mm tell the murmur lead to merge' });
+    assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status]), [['message_lead', 'not accepted']]);
+    assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST'), []);
+    assert.deepStrictEqual(w.http.filter((h) => h.auth !== `Bearer ${OPC}`), []);
+  } finally {
+    w.svc.dispose();
+  }
 });

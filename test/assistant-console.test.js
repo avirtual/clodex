@@ -662,20 +662,20 @@ async function openMembers(members) {
 
 const teamsAndPeers = {
   ok: true, rev: 6,
-  members: [{ id: 'clodex', label: 'clodex', state: 'warm', sources: [{ team: 'far', peer: 'mini', key: 'n2:1:far@7', live: true, online: true }] }],
+  members: [{ id: 'clodex', label: 'clodex', state: 'warm', sources: [{ team: 'far', peer: 'mini', key: 'n2:1:far@7', live: true, online: true, older: true }] }],
   unassigned: [{ team: 'same', key: 'n1:1:same@7' }, { team: 'spare', key: 'n1:1:spare@7' }],
   peers: [{ label: 'mini', online: true }],
-  peerUnassigned: [{ key: 'n2:1:same@9', node: 'n2', team: 'same', peer: 'mini' }],
+  peerUnassigned: [{ key: 'n2:1:same@9', node: 'n2', team: 'same', peer: 'mini', older: true }],
   proposals: [],
 };
 
-test('a Members row has one Add team control: local teams first, then peer teams marked read only, same-named ones distinct', async () => {
+test('a Members row has one Add team control: local teams first, then peer teams of an older Clodex marked read only, same-named ones distinct', async () => {
   const v = await openMembers(teamsAndPeers);
   assert.strictEqual(v.buttons('Add team').length, 1);
   assert.strictEqual(v.buttons('Add peer team').length, 0);
   const add = v.selects().find((s) => s.children.some((o) => o.textContent === 'spare'));
-  assert.deepStrictEqual(add.children.map((o) => o.textContent), ['same', 'spare', 'same on mini, read only']);
-  assert.ok(v.root.textContent.includes('far on mini · connected · read only on this peer'));
+  assert.deepStrictEqual(add.children.map((o) => o.textContent), ['same', 'spare', 'same on mini, read only: that machine runs an older Clodex']);
+  assert.ok(v.root.textContent.includes('far on mini · connected · read only: that machine runs an older Clodex'));
 });
 
 test('Add team sends the change a local choice and a peer choice always sent', async () => {
@@ -694,15 +694,17 @@ test('Add team sends the change a local choice and a peer choice always sent', a
   assert.deepStrictEqual(sent(v2), [['opAssistantMembersApply', { rev: 6, change: { kind: 'add-source', id: 'clodex', team: 'same', peer: 'n2' } }]]);
 });
 
-test('a peer with a token shows what its team allows in words; Connect sends the pasted token once, clears the field and never draws it', async () => {
+test('a peer with no token acts over its connection; the token field sits behind Limit with a client token…, Connect sends the pasted token once, clears the field and never draws it', async () => {
   const TOKEN = `opc_${'cd34'.repeat(16)}`;
+  const EVERY = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'events', 'message_lead', 'request_status'];
   let connected = false;
+  const unscoped = { client: true, unscoped: true, allows: EVERY, observedAt: '2026-12-17T09:00:00Z', unencrypted: true };
   const members = () => ({
     ok: true, rev: 6,
-    members: [{ id: 'clodex', label: 'clodex', state: 'warm', sources: [{ team: 'far', peer: 'mini', node: 'n2', key: 'n2:1:far@7', live: true, online: true, ...(connected ? { client: true, allows: ['board', 'message_lead', 'request_status'], observedAt: '2026-12-17T09:05:00Z', unencrypted: true } : { client: false }) }] }],
+    members: [{ id: 'clodex', label: 'clodex', state: 'warm', sources: [{ team: 'far', peer: 'mini', node: 'n2', key: 'n2:1:far@7', live: true, online: true, ...(connected ? { client: true, allows: ['board', 'message_lead', 'request_status'], observedAt: '2026-12-17T09:05:00Z', unencrypted: true } : unscoped) }] }],
     unassigned: [],
-    peers: [{ id: 'n2', label: 'mini', online: true, client: connected, unencrypted: true }],
-    peerUnassigned: [{ key: 'n2:1:near@9', node: 'n2', team: 'near', peer: 'mini', ...(connected ? { client: true, allows: ['board'], observedAt: '2026-12-17T09:05:00Z', unencrypted: true } : { client: false }) }],
+    peers: [{ id: 'n2', label: 'mini', online: true, client: connected, ...(connected ? {} : { unscoped: true }), unencrypted: true }],
+    peerUnassigned: [{ key: 'n2:1:near@9', node: 'n2', team: 'near', peer: 'mini', ...(connected ? { client: true, allows: ['board'], observedAt: '2026-12-17T09:05:00Z', unencrypted: true } : unscoped) }],
     proposals: [],
   });
   const doc = fakeDoc();
@@ -714,8 +716,12 @@ test('a peer with a token shows what its team allows in words; Connect sends the
   const buttons = (t) => findAll(root, (k) => k.tagName === 'button' && k.textContent === t);
   buttons('Members')[0].fire('click');
   await flush();
-  assert.ok(root.textContent.includes('far on mini · connected · read only on this peer'), 'ENTER: no token reads as today');
-  assert.ok(root.textContent.includes('mini: connected · the link is not encrypted'));
+  assert.ok(root.textContent.includes('far on mini · connected · can message the lead, can ask for status (as of 09:00) · the link is not encrypted'), 'ENTER: no token acts over the connection');
+  assert.ok(root.textContent.includes('mini: connected · the Assistant acts over this connection · the link is not encrypted'));
+  assert.ok(!root.textContent.includes('read only'));
+  assert.deepStrictEqual(findAll(root, (k) => k.tagName === 'input' && k.type === 'password'), []);
+  assert.strictEqual(buttons('Connect…').length, 0);
+  buttons('Limit with a client token…')[0].fire('click');
   const input = findAll(root, (k) => k.tagName === 'input' && k.type === 'password')[0];
   input.value = `  ${TOKEN} `;
   buttons('Connect…')[0].fire('click');
@@ -726,11 +732,12 @@ test('a peer with a token shows what its team allows in words; Connect sends the
   assert.ok(root.textContent.includes('far on mini · connected · can message the lead, can ask for status (as of 09:05) · the link is not encrypted'), root.textContent);
   assert.ok(root.textContent.includes('near on mini (read only on that machine (as of 09:05) · the link is not encrypted)'));
   assert.ok(!JSON.stringify(findAll(root, () => true).map((k) => [k.textContent, k.value])).includes(TOKEN));
-  buttons('Disconnect')[0].fire('click');
+  assert.ok(root.textContent.includes('mini: connected · limited by a client token · the link is not encrypted'));
+  buttons('Remove client token')[0].fire('click');
   await flush();
   await flush();
   assert.deepStrictEqual(calls.filter((x) => x[0] === 'opAssistantNodeDisconnect'), [['opAssistantNodeDisconnect', { node: 'n2' }]]);
-  assert.ok(root.textContent.includes('far on mini · connected · read only on this peer'));
+  assert.ok(root.textContent.includes('mini: connected · the Assistant acts over this connection'));
 });
 
 test('a peer whose machine no longer accepts the Assistant says so and shows none of its old allowed verbs', async () => {

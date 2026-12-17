@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const { relayVersionOk, isQualifiedSender, isDoneTaskEnvelope, isSandboxEnvelope } = require('./relay-protocol');
 const { isAgentType } = require('./cli-adapters');
 const { makeTokenGate, isLoopbackHost, originRefusal, originMismatch } = require('./auth-token');
-const { isClientToken, ACT_VERBS: OP_ACT_VERBS } = require('./operator-clients');
+const { isClientToken, READ_VERBS: OP_READ_VERBS, ACT_VERBS: OP_ACT_VERBS } = require('./operator-clients');
 const { statusText: opStatusText, OP_RE, TEXT_MAX: OP_TEXT_MAX } = require('./operator-ops');
 const { ticketTitle } = require('./tickets-store');
 const { BOX_ID_RE } = require('./sandbox');
@@ -40,6 +40,14 @@ function decodeSeg(s) {
 function bearerOf(req) {
   const m = /^Bearer\s+(.+)$/i.exec((req.headers && req.headers['authorization']) || '');
   return m ? m[1] : null;
+}
+
+function peerForm(req, provided) {
+  let q = null;
+  try { q = new URL(req.url, 'http://localhost').searchParams.get('token'); } catch { q = null; }
+  if (q) return false;
+  const b = bearerOf(req);
+  return b != null ? !isClientToken(b) && b === provided : provided == null;
 }
 
 const REMOTE_BASE_PATH_ENV = 'CLODEX_REMOTE_BASE_PATH';
@@ -873,6 +881,7 @@ class RemoteServer {
     // later XHR + EventSource authenticate without page JS ever touching the
     // token (EventSource can't set headers — the cookie is the mechanism).
     if (this._gate.configured) this._maybeSetTokenCookie(req, res);
+    req.opPeer = peerForm(req, provided);
     return true;
   }
 
@@ -1013,6 +1022,17 @@ class RemoteServer {
     timer = setInterval(ping, this._opEventsPingMs);
   }
 
+  _peerGrants() {
+    let rows = [];
+    try { rows = this._listTeams ? this._listTeams() || [] : []; } catch { rows = []; }
+    const verbs = [...OP_READ_VERBS, ...OP_ACT_VERBS];
+    return rows.filter((t) => t && typeof t.name === 'string' && NAME_RE.test(t.name)).map((t) => {
+      let teamId = null;
+      try { teamId = this._teamIdentity ? this._teamIdentity(t.name) || null : null; } catch { teamId = null; }
+      return { team: t.name, verbs: [...verbs], teamId, gone: false };
+    });
+  }
+
   _handleOpV1(req, res, p, url) {
     if (req.method !== 'GET') return this._json(res, 405, { ok: false, error: 'method not allowed' });
     const segs = p.slice(OP_V1_PREFIX.length).split('/').map(decodeSeg);
@@ -1020,6 +1040,16 @@ class RemoteServer {
     const client = req.opClient ? this._opClients.get(req.opClient.id) : null;
     if (req.opClient && !client) return this._unauthorized(res);
     if (segs.length === 1 && segs[0] === 'events') return this._handleOpEvents(req, res, client, url);
+    if (segs.length === 1 && segs[0] === 'hello' && !client && req.opPeer === true) {
+      return this._json(res, 200, {
+        ok: true, protocol: 1, node: this._hostLabel, bootId: BOOT_ID, version: this._version,
+        startedAt: this._startedAt, packaged: this._packaged,
+        client: { id: 'peer', label: 'peer link' }, unscoped: true,
+        grants: this._peerGrants(),
+        records: this._opRecords && typeof this._opRecords.scopes === 'function' ? this._opRecords.scopes() : [],
+        inbox: true,
+      });
+    }
     if (segs.length === 1 && segs[0] === 'hello') {
       const seen = client && typeof this._opClients.view === 'function' ? this._opClients.view(client.id) || client : client;
       return this._json(res, 200, {
@@ -1094,7 +1124,7 @@ class RemoteServer {
     const client = req.opClient ? this._opClients.get(req.opClient.id) : null;
     if (req.opClient && !client) return this._unauthorized(res);
     if (!this._opOps) return this._json(res, 501, { ok: false, error: 'acts not available' });
-    const who = client ? client.id : 'operator';
+    const who = client ? client.id : req.opPeer === true ? 'peer' : 'operator';
     if (segs[0] === 'ops') {
       if (!OP_RE.test(segs[1])) return this._json(res, 400, { ok: false, error: 'bad operation id' });
       let hit;

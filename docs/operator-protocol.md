@@ -84,9 +84,39 @@ for the two node-level grants).
 | `inbox?limit=&before=` | `inbox` flag | `{ notes, unread }`, read only |
 | `events?after=<cursor>` | `events`, per event | an SSE stream; see Event stream |
 
-The operator token reads these routes at full scope (`client`, `grants`, `records` and `inbox` are
-`null` in its `hello`), so one client library serves both. The suite token is
-refused here as on every non-suite route.
+The suite token is refused here as on every non-suite route.
+
+## Peer principal
+
+- A request that authenticates with the node's ordinary peer credential (the
+  remote token in the `Authorization: Bearer` header, or no credential at all on
+  a node configured with none) is served as the principal `peer`
+  (remote.js `peerForm`). A peer link is unscoped by design: it can already
+  type into any seat on that node, so it gets every team, every read verb, both
+  act verbs and the events of every team.
+- Its `hello` answers `client: { id: 'peer', label: 'peer link' }`,
+  `unscoped: true`, `grants` listing every team with all verbs and its
+  `teamId`, `records` listing every record scope on the node and `inbox: true`.
+  It reads every record scope, as the unscoped operator path did before; the
+  inbox is served, as `/api/inbox` already is.
+- The same token from the `?token=` query or the `clodex_remote_token` cookie
+  (the viewer and phone forms) is not the peer principal: its `hello` keeps
+  `client`, `grants`, `records` and `inbox` `null` and carries no `unscoped`,
+  as before. A web-frontend token or any other secret is 401.
+- In this mode the receiving machine cannot tell the Assistant from any other
+  holder of its peer credential. A client token is how an owner limits one
+  client.
+- The Assistant (operator-client.js `probe`) asks `hello` once per peer
+  connection when no client token is stored for that node: `unscoped: true`
+  selects these routes with the connection's own credential; anything else
+  keeps the read-only peer wire, and an act there is refused. A stored client
+  token always wins, and every failure on it (401, 403, a token that does not
+  fit the destination) is final: nothing falls back to the peer credential.
+  The credential and destination are resolved from the peer connection at each
+  request; a connection removed or changed after the act was claimed ends it
+  `refused` with nothing sent, and a lost reply is looked up on the same
+  connection only. The peer credential is never written to the Assistant's
+  token store.
 
 ## Event stream
 
@@ -148,7 +178,8 @@ ticket store's events and from each seat's attention changes.
   `manager.deliverAsOperator`, so the lead sees `[agent:from user]`. A body
   with `seat`, `to` or `lead` is 400; any other unknown key is 400.
 - `op` is client-chosen, `[A-Za-z0-9_-]{8,64}`, and keyed per client (the
-  operator token acts as client `operator`). A grant miss at entry is
+  peer principal acts as client `peer`, and the remote token from a cookie or
+  `?token=` as client `operator`; `client` is never taken from the request). A grant miss at entry is
   `403 not granted` and writes nothing.
 - Order: grant check, append `accepted` (fsync), resolve the lead, recheck
   that the client is not revoked and still holds the grant, deliver, append

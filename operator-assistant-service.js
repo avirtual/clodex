@@ -152,8 +152,34 @@ function createService({
   const linkGen = new Map();
   const bumpLink = (id) => linkGen.set(id, (linkGen.get(id) || 0) + 1);
 
+  function storedOf(id) {
+    if (!opClient) return false;
+    try { return typeof opClient.stored === 'function' ? opClient.stored(id) === true : opClient.has(id) === true; } catch { return true; }
+  }
+
+  function probedOf(id) {
+    if (!opClient || typeof opClient.probed !== 'function' || storedOf(id)) return null;
+    try { return opClient.probed(id) || null; } catch { return null; }
+  }
+
+  function misfitOf(id) {
+    if (!storedOf(id)) return false;
+    try { return opClient.has(id) !== true; } catch { return true; }
+  }
+
+  function unscopedOf(id) {
+    return probedOf(id) === 'unscoped';
+  }
+
   function clientOf(id) {
-    try { return !!opClient && opClient.has(id) === true; } catch { return false; }
+    return storedOf(id) || unscopedOf(id);
+  }
+
+  async function probeNow(id) {
+    if (!opClient || typeof opClient.probe !== 'function' || storedOf(id)) return { state: 'none' };
+    let out = null;
+    try { out = await opClient.probe(id); } catch { out = null; }
+    return out && typeof out.state === 'string' ? out : { state: 'unreachable' };
   }
 
   function baseOf(id) {
@@ -189,7 +215,7 @@ function createService({
       try { res = await opClient.forNode(node, base).hello(); } catch { res = null; }
       if ((linkGen.get(node) || 0) !== gen) return { ok: false, code: 'unreachable' };
       const before = helloSig();
-      if (res && res.ok) { sawHello(node, res.value); noteRead(node, true); } else if (res && res.code === 'unauthorized') markRevoked(node);
+      if (res && res.ok) { sawHello(node, res.value); noteRead(node, true); } else if (res && res.code === 'unauthorized' && storedOf(node)) markRevoked(node);
       if (helloSig() !== before) signalMembers();
       return res && typeof res === 'object' ? res : { ok: false, code: 'error' };
     })();
@@ -230,14 +256,18 @@ function createService({
   }
 
   async function refreshHellos() {
-    await Promise.all(configuredPeers().filter((r) => clientOf(r.id)).map(async (r) => {
+    await Promise.all(configuredPeers().map(async (r) => {
       const base = baseOf(r.id);
       if (!base) return;
       const gen = linkGen.get(r.id) || 0;
+      if (!storedOf(r.id) && (await probeNow(r.id)).state !== 'unscoped') {
+        if (hellos.has(r.id) && (linkGen.get(r.id) || 0) === gen) hellos.delete(r.id);
+        return;
+      }
       let res = null;
       try { res = await opClient.forNode(r.id, base).hello(); } catch { res = null; }
       if ((linkGen.get(r.id) || 0) !== gen) return;
-      if (res && res.ok) { sawHello(r.id, res.value); noteRead(r.id, true); } else if (res && res.code === 'unauthorized') markRevoked(r.id);
+      if (res && res.ok) { sawHello(r.id, res.value); noteRead(r.id, true); } else if (res && res.code === 'unauthorized' && storedOf(r.id)) markRevoked(r.id);
       else if (res && res.code === 'unreachable') noteRead(r.id, false, 'unreachable');
     }));
   }
@@ -266,20 +296,26 @@ function createService({
 
   function clientFields(id, team, plain) {
     if (!opClient) return {};
-    if (!clientOf(id)) return { client: false };
+    if (misfitOf(id)) return { client: false, misfit: true };
+    if (!clientOf(id)) return { client: false, ...(probedOf(id) === 'old' ? { older: true } : {}) };
     const h = hellos.get(id);
     const g = h ? h.grants.find((x) => x.team === team) : null;
-    return { client: true, allows: h ? (g ? [...g.verbs] : []) : null, observedAt: h ? h.observedAt : null, unencrypted: plain === true, ...(h && h.revoked ? { revoked: true } : {}) };
+    return { client: true, allows: h ? (g ? [...g.verbs] : []) : null, observedAt: h ? h.observedAt : null, unencrypted: plain === true, ...(unscopedOf(id) ? { unscoped: true } : {}), ...(h && h.revoked ? { revoked: true } : {}) };
   }
 
   function peerLink(node) {
-    if (!opClient || !clientOf(node)) return { state: 'none' };
+    if (!opClient) return { state: 'none' };
+    if (!storedOf(node)) {
+      const s = probedOf(node);
+      if (s === 'old') return { state: 'old' };
+      if (s !== 'unscoped') return typeof opClient.probe === 'function' ? { state: 'probing', wait: probeNow(node) } : { state: 'none' };
+    } else if (misfitOf(node)) return { state: 'misfit' };
     const h = hellos.get(node);
     if (h && h.revoked) return { state: 'revoked' };
     const base = baseOf(node);
     if (!base) return { state: 'unreachable' };
     const gen = linkGen.get(node) || 0;
-    return { state: 'ok', client: opClient.forNode(node, base), confirm: (key) => confirmPeer(node, key), revoked:() => { if ((linkGen.get(node) || 0) === gen && clientOf(node)) markRevoked(node); } };
+    return { state: 'ok', client: opClient.forNode(node, base), confirm: (key) => confirmPeer(node, key), revoked:() => { if ((linkGen.get(node) || 0) === gen && storedOf(node)) markRevoked(node); } };
   }
 
   const peerWaits = new Map();
@@ -611,7 +647,7 @@ function createService({
     const want = new Set(live ? peers.filter((r) => clientOf(r.id) && baseOf(r.id) && streamTeams(r.id, v).length).map((r) => r.id) : []);
     for (const node of [...streams.keys()]) if (!want.has(node)) closeStream(node);
     for (const node of want) if (!streams.has(node)) openStream(node);
-    if (opClient) dropCursors((node) => peers.some((r) => r.id === node && clientOf(node)));
+    if (opClient) dropCursors((node) => peers.some((r) => r.id === node && (clientOf(node) || probedOf(node) !== 'old')));
   }
 
   function closeStream(node) {
@@ -785,7 +821,7 @@ function createService({
       peerTimer = peerTimers.setInterval(() => { pollPeers().catch((e) => { if (log) log.warn('assistant-service', `peer poll failed: ${(e && e.message) || e}`); }); }, ms);
       if (peerTimer && typeof peerTimer.unref === 'function') peerTimer.unref();
     }
-    if (opClient && configuredPeers().some((r) => clientOf(r.id))) helloRefresh();
+    if (opClient && configuredPeers().length) helloRefresh();
     scheduleReview();
     scheduleRebuild();
   }
@@ -1536,7 +1572,7 @@ function createService({
         sources: m.sources.map((s) => (s.peer ? { team: s.name, key: s.key, live: s.live, peer: s.peerLabel, node: s.node, online: s.online, stale: s.stale, ...(s.replaced ? { replaced: true } : {}), ...clientFields(s.node, s.name, plain.get(s.node)) } : { team: s.name, key: s.key, live: s.live })),
       })),
       unassigned: v.unassigned.map((u) => ({ team: u.name, key: u.key })),
-      peers: v.peerNodes.map((n) => ({ id: n.id, label: n.label, online: n.online, teams: n.teams ? n.teams.length : null, ...(opClient ? { client: clientOf(n.id), unencrypted: plain.get(n.id) === true, ...(clientOf(n.id) && hellos.get(n.id) && hellos.get(n.id).revoked ? { revoked: true } : {}) } : {}) })),
+      peers: v.peerNodes.map((n) => ({ id: n.id, label: n.label, online: n.online, teams: n.teams ? n.teams.length : null, ...(opClient ? { client: storedOf(n.id), ...(misfitOf(n.id) ? { misfit: true } : {}), ...(unscopedOf(n.id) ? { unscoped: true } : {}), ...(probedOf(n.id) === 'old' ? { older: true } : {}), unencrypted: plain.get(n.id) === true, ...(storedOf(n.id) && hellos.get(n.id) && hellos.get(n.id).revoked ? { revoked: true } : {}) } : {}) })),
       peerUnassigned: v.peerUnassigned.map((u) => ({ team: u.name, key: u.key, node: u.node, peer: u.peerLabel, online: u.online, ...clientFields(u.node, u.name, plain.get(u.node)) })),
       proposals: proposals.filter((x) => x.state === 'pending' || x.state === 'stale').map((x) => ({
         id: x.id, rev: x.rev, member: x.member, team: x.team, from: x.from, to: x.to, change: { ...x.change }, stale: x.state === 'stale' || x.rev !== v.rev,

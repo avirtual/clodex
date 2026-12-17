@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Assistant: acts on a team on another machine over the connection you already have; no client token is needed. A client token is now only a way to limit what one client may do.
+
 ## 5.251.2 — 2026-12-17
 
 - A seat spawned by another seat inherits that seat's tool denies; the spawn reply now names the ones added beyond the template, so a missing tool is explained at spawn time.

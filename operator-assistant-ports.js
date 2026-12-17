@@ -199,7 +199,7 @@ const REMOTE_WHY = Object.freeze({
   denied: 'that machine does not allow this',
   unauthorized: 'this machine no longer accepts the Assistant; the operator reconnects it',
   unreachable: 'unreachable',
-  'no token': 'no client token is stored for that machine',
+  'no token': 'the client token for that machine was removed or does not fit this connection',
   malformed: 'malformed: that machine sent an answer that could not be read',
 });
 const REMOTE_NO_PATH = 'invalid: filePeek needs the path of a file';
