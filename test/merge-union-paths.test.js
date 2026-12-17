@@ -179,6 +179,23 @@ test('a listed .json change that is not an append escalates, the path named', SK
   assertRefused(dir2, r2, before2, { 'data/list.json': `${JSON.stringify({ name: 'x', items: ['trunk'] }, null, 2)}\n` });
 });
 
+test('a listed .json whose trunk would not survive a re-serialise (1.0, \\u00e9) escalates instead of merging', SKIP, async () => {
+  for (const [label, odd] of [['number', '1.0'], ['escape', '"caf\\u00e9"']]) {
+    const base = `{\n  "v": ${odd},\n  "items": [\n    "a"\n  ]\n}\n`;
+    const withItem = (item) => base.replace('"a"\n', `"a",\n    "${item}"\n`);
+    const dir = makeRepo({ 'data/list.json': base });
+    commitOn(dir, 'tl-1', { 'data/list.json': withItem('branch') }, 'branch item');
+    commitOn(dir, 'master', { 'data/list.json': withItem('trunk') }, 'trunk item');
+    assert.match(proveConflict(dir, 'tl-1'), /CONFLICT[^\n]*data\/list\.json/, `ENTER ${label}: git refuses this merge`);
+    const before = gitOut(dir, ['rev-parse', 'HEAD']);
+
+    const r = await wt.mergeNoFf(dir, 'tl-1', msgFile(), { unionPaths: ['data/list.json'] });
+
+    assert.match(r.error, /data\/list\.json: not resolvable: data\/list\.json would be rewritten by the merge \(the trunk side/, label);
+    assertRefused(dir, r, before, { 'data/list.json': withItem('trunk') });
+  }
+});
+
 test('a listed .js whose union does not parse escalates with the syntax error', SKIP, async () => {
   const BASE = 'module.exports = {\n  a: 1\n};\n';
   const dir = makeRepo({ 'lib/table.js': BASE });

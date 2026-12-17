@@ -674,6 +674,7 @@ A listed file is resolved by its type:
   is not resolvable. An item inserted before the end counts as a change. The
   output keeps the trunk file's indentation and trailing newline. Never a line
   union: a list whose last item has no trailing comma becomes invalid JSON.
+  A side (trunk, base or branch) that `JSON.stringify` with its own indentation and trailing newline does not reproduce byte for byte (`1.0`, `\u00e9`, compact or odd spacing) is not resolvable: the file "would be rewritten by the merge".
 - any other file: both sides of each conflict hunk, the trunk's lines first,
   then the branch's, a line identical on both sides kept once. The hunks are
   read with `merge.conflictStyle=merge` forced, whatever the operator's git

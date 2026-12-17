@@ -1220,6 +1220,12 @@ async function resolveListedConflict(repo, file) {
     for (const [n, side] of [[1, 'base'], [2, 'trunk'], [3, 'branch']]) {
       try { parsed[n] = JSON.parse(texts[n]); } catch (e) { return no(`the ${side} side does not parse as JSON (${e.message})`); }
     }
+    for (const [n, side] of [[2, 'trunk'], [1, 'base'], [3, 'branch']]) {
+      const { indent, eol } = jsonLayout(texts[n]);
+      if (JSON.stringify(parsed[n], null, indent) + eol !== texts[n]) {
+        return no(`not resolvable: ${file} would be rewritten by the merge (the ${side} side does not re-serialise byte for byte)`);
+      }
+    }
     const merged = mergeJson3(parsed[1], parsed[2], parsed[3]);
     if (!merged.ok) return no(`not resolvable as a JSON merge: ${merged.reason}`);
     const { indent, eol } = jsonLayout(texts[2]);
