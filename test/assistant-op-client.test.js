@@ -513,8 +513,8 @@ test('a machine probed as older and then upgraded under the same connection is p
   const hello = () => ({ status: 200, body: unscoped ? { ok: true, ...PEER_HELLO } : { ok: true, ...HELLO, client: null, grants: null } });
   const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: peerAt({ hello }), peer: true });
   try {
-    w.conn.hello = { version: '1' };
-    assert.strictEqual((await refreshed(w)).peers[0].older, true);
+    const v0 = await refreshed(w);
+    assert.strictEqual(v0.peers[0].older, true);
     unscoped = true;
     w.conn.hello = { version: '2' };
     w.http.length = 0;
