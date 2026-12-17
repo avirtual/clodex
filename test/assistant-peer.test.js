@@ -320,9 +320,9 @@ test('every act verb on a peer source is refused read only, nothing is sent and 
     await w.svc.membersRefresh();
     await w.svc.send({ text: '@mm tell the murmur lead to merge' });
     assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status, l.reply.error]), [
-      ['message_lead', 'read only', 'message_lead refused (read only): teams on another Clodex are read only: the Assistant reads them but cannot send anything there. Nothing was sent.'],
-      ['request_status', 'read only', 'request_status refused (read only): teams on another Clodex are read only: the Assistant reads them but cannot send anything there. Nothing was sent.'],
-      ['request_status', 'read only', 'request_status refused (read only): teams on another Clodex are read only: the Assistant reads them but cannot send anything there. Nothing was sent.'],
+      ['message_lead', 'read only', 'message_lead refused (read only): this client has no access to that Clodex; nothing was sent. Nothing was sent.'],
+      ['request_status', 'read only', 'request_status refused (read only): this client has no access to that Clodex; nothing was sent. Nothing was sent.'],
+      ['request_status', 'read only', 'request_status refused (read only): this client has no access to that Clodex; nothing was sent. Nothing was sent.'],
     ]);
     assert.deepStrictEqual(w.delivered, []);
     const durable = fs.readdirSync(path.join(w.home, 'log')).flatMap((f) => fs.readFileSync(path.join(w.home, 'log', f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));

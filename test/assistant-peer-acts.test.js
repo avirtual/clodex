@@ -17,7 +17,7 @@ const OP_ONCE = 'edb3386d4319953a4fbe2480a0957e1f';
 const OPC = `opc_${'cd34'.repeat(16)}`;
 const SRC = { peer: 'murmur', team: 'a', node: 'p1', key: 'p1:1:a@0' };
 const TRIGGER = { kind: 'operator', turn: 3 };
-const READ_ONLY = { ok: false, status: 'read only', error: 'teams on another Clodex are read only; nothing was sent' };
+const READ_ONLY = { ok: false, status: 'read only', error: 'this client has no access to that Clodex; nothing was sent' };
 const DENIED = { ok: false, status: 'not allowed', error: 'that machine does not allow this; nothing was sent' };
 const ONE = { ok: false, status: 'one per turn', error: 'this turn already sent a question to a lead; only one is sent per turn' };
 

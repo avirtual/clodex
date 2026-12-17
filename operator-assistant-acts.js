@@ -308,7 +308,7 @@ function createActs({
     });
   }
 
-  const readOnly = () => refuse(READ_ONLY, 'teams on another Clodex are read only; nothing was sent');
+  const readOnly = () => refuse(READ_ONLY, 'this client has no access to that Clodex; nothing was sent');
 
   function linkOf(node) {
     if (typeof peerLink !== 'function') return { state: 'none' };
