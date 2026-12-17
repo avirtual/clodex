@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.252.0 — 2026-12-18
+
 - Assistant: acts on a team on another machine over the connection you already have; no client token is needed. A client token is now only a way to limit what one client may do.
 
 ## 5.251.2 — 2026-12-17
