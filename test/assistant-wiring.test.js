@@ -264,7 +264,7 @@ test('with a peer manager, the peer ports choose per node by the client token st
   const rows = [{ id: 'p1', label: 'm', url: 'http://m:7900' }];
   createOpAssistant(w.deps({ getPeerManager: () => ({ get: () => null }), peerRows: () => rows, createService: (o) => { got = o; return { dispose() {} }; } }));
   assert.deepStrictEqual(Object.keys(got.ports.peer).sort(), ['board', 'connected', 'inbox', 'seatFiles', 'seatOutput', 'seats', 'team', 'ticket']);
-  assert.deepStrictEqual(Object.keys(got.opClient).sort(), ['clearToken', 'forNode', 'has', 'setToken']);
+  assert.deepStrictEqual(Object.keys(got.opClient).sort(), ['clearToken', 'forNode', 'has', 'probe', 'probed', 'setToken', 'stored']);
   assert.strictEqual(got.opClient.setToken('p1', `opc_${'0'.repeat(64)}`).ok, true);
   assert.ok(fs.existsSync(path.join(w.registryDir, 'assistant', 'op-tokens.json')));
   assert.strictEqual(got.ports.peer.connected('p1'), true);

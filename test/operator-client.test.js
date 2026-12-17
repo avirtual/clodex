@@ -101,7 +101,7 @@ beforeEach(() => { delivered.length = 0; });
 
 test('the token file is 0600 in a 0700 dir, takes only the opc_ shape, and exposes presence only', () => {
   const { c, home } = mkClient();
-  assert.deepStrictEqual(Object.keys(c).sort(), ['clearToken', 'forNode', 'has', 'setToken']);
+  assert.deepStrictEqual(Object.keys(c).sort(), ['clearToken', 'forNode', 'has', 'probe', 'probed', 'setToken', 'stored']);
   assert.strictEqual(c.has(NODE), false);
   const bad = record(c.setToken(NODE, `${reader.token}0`));
   assert.strictEqual(bad.ok, false);

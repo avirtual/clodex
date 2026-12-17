@@ -123,7 +123,7 @@ test('peer gate refusals send nothing: wrong team, unassigned at dispatch, two p
     ['no team named', { job: job(), generation: 1, verb: 'request_status', args: { peer: 'murmur', ticket: 't5' } }, {}, { ok: false, status: 'invalid', error: 'missing key: team' }],
     ['secret', msg({ args: { peer: 'murmur', team: 'a', text: `use ${OPC}` } }), { secretIn: (s) => s.includes('opc_') }, { ok: false, status: 'secret', error: 'the message contains a credential; not sent' }],
     ['no operator link on that node', msg(), { links: { p2: 'ok' } }, READ_ONLY],
-    ['an older Clodex on that node', msg(), { links: { p1: 'old' } }, { ok: false, status: 'read only', error: 'that machine runs an older Clodex and can only be read; nothing was sent' }],
+    ['an older Clodex on that node', msg(), { links: { p1: 'old' } }, { ok: false, status: 'older Clodex', error: 'that machine runs an older Clodex and can only be read; nothing was sent' }],
     ['a stored token that does not fit the connection', msg(), { links: { p1: 'misfit' } }, { ok: false, status: 'read only', error: 'the client token stored for that machine does not fit this connection; nothing was sent; the operator removes or replaces it in Members' }],
     ['no operator link, peer-only, no peer named', msg({ args: { team: 'a', text: 'hi' } }), { links: {} }, READ_ONLY],
   ];

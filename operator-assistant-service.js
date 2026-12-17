@@ -647,7 +647,7 @@ function createService({
     const want = new Set(live ? peers.filter((r) => clientOf(r.id) && baseOf(r.id) && streamTeams(r.id, v).length).map((r) => r.id) : []);
     for (const node of [...streams.keys()]) if (!want.has(node)) closeStream(node);
     for (const node of want) if (!streams.has(node)) openStream(node);
-    if (opClient) dropCursors((node) => peers.some((r) => r.id === node && clientOf(node)));
+    if (opClient) dropCursors((node) => peers.some((r) => r.id === node && (clientOf(node) || probedOf(node) !== 'old')));
   }
 
   function closeStream(node) {

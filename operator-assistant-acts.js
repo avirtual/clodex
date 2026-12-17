@@ -12,6 +12,7 @@ const ALL_TEAMS = '*';
 const OFF_REASON = 'acting is off';
 const WHICH_TEAM = 'which team';
 const READ_ONLY = 'read only';
+const OLDER = 'older Clodex';
 const ONE_PER_TURN = 'one per turn';
 const WAITING = 'waiting';
 const ASKED_KEEP = 256;
@@ -333,7 +334,7 @@ function createActs({
   function linkGate(src) {
     const link = linkOf(src.node);
     if (link.state === 'none') return { refusal: readOnly() };
-    if (link.state === 'old') return { refusal: refuse(READ_ONLY, PEER_OLD) };
+    if (link.state === 'old') return { refusal: refuse(OLDER, PEER_OLD) };
     if (link.state === 'misfit') return { refusal: refuse(READ_ONLY, PEER_MISFIT) };
     if (link.state === 'revoked') return { refusal: refuse('not accepted', PEER_REVOKED) };
     if (link.state !== 'ok' || !link.client || typeof link.client.act !== 'function') return { refusal: refuse('unreachable', `could not reach ${src.peer}; nothing was sent`) };
@@ -532,4 +533,4 @@ function createActs({
   return { run, setMode, clearUnknown, dropSource, claims: listClaims, mode: () => mode() };
 }
 
-module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, ONE_PER_TURN, WAITING, PEER_REPLACED };
+module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING, PEER_REPLACED };

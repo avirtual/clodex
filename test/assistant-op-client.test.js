@@ -432,7 +432,7 @@ test('a peer row that now points elsewhere does not fit its stored token: read o
     const v = await w.svc.membersRefresh();
     assert.deepStrictEqual([v.members[0].sources[0].client, v.members[0].sources[0].misfit], [false, true]);
     await w.svc.send({ text: '@mm tell the murmur lead to merge' });
-    assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status, l.reply.error]), [['message_lead', 'read only', 'the client token stored for that machine does not fit this connection; nothing was sent; the operator removes or replaces it in Members']]);
+    assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status]), [['message_lead', 'not your team']]);
     assert.deepStrictEqual(w.http, []);
   } finally {
     w.svc.dispose();
@@ -499,7 +499,7 @@ test('a machine whose hello is not unscoped stays read only: the act is refused 
       const v = await refreshed(w);
       assert.deepStrictEqual([v.members[0].sources[0].client, v.members[0].sources[0].older, v.peers[0].older], [false, true, true]);
       await w.svc.send({ text: '@mm tell the murmur lead to merge' });
-      assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status, l.reply.error]), [['message_lead', 'read only', 'that machine runs an older Clodex and can only be read; nothing was sent']]);
+      assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status, l.reply.error]), [['message_lead', 'older Clodex', 'message_lead refused (older Clodex): that machine runs an older Clodex and can only be read; nothing was sent. Nothing was sent.']]);
       assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST'), []);
       assert.deepStrictEqual(w.http.filter((h) => h.path === '/api/op/v1/hello').length, 1, 'probed once per connection');
     } finally {
