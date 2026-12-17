@@ -69,7 +69,7 @@ test('grant keeps other teams, replaces the named one, and records/inbox keep gr
   cli(dir, 'grant', id, 'alpha', 'seats');
   cli(dir, 'inbox', id, 'on');
   const row = createOperatorClients({ dir, fs, crypto }).list()[0];
-  assert.deepStrictEqual(row.grants, [{ team: 'beta', verbs: ['team'] }, { team: 'alpha', verbs: ['seats'] }]);
+  assert.deepStrictEqual(row.grants, [{ team: 'beta', verbs: ['team'], teamId: null, gone: false }, { team: 'alpha', verbs: ['seats'], teamId: null, gone: false }]);
   assert.strictEqual(row.inbox, true);
 });
 

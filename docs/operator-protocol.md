@@ -8,7 +8,7 @@ decides what that client may read: per client, per team, per verb.
 
 - Store: `operator-clients.js` `createOperatorClients`, file
   `<registry>/operator-clients.json`, mode 0600, written atomically. A row is
-  `{ id, label, hash, created, revoked, grants: [{ team, verbs }], records: [scope], inbox }`;
+  `{ id, label, hash, created, revoked, grants: [{ team, verbs, teamId }], records: [scope], inbox }`;
   a row stored without `records` or `inbox` reads as no scope and no inbox.
 - A token is `opc_` + 32 random bytes in hex. It is returned once, in the reply
   of the desktop IPC call `opClients:create` or on stdout of the owner command
@@ -21,9 +21,11 @@ decides what that client may read: per client, per team, per verb.
 - A headless node is managed by its owner with a local command on that box,
   which writes the store file directly (no network, no socket):
   `node scripts/operator-client.js --registry <dir> list | create <label> |
-  grant <id> <team> <verb,verb> | records <id> <scope,scope> | inbox <id> on|off |
-  revoke <id>`. `create` prints the new token once on stdout; no other verb
-  prints a token or hash. `grant` sets one team's verbs and keeps the others.
+  grant <id> <team> <verb,verb> | ungrant <id> <team> | records <id> <scope,scope> |
+  inbox <id> on|off | revoke <id>`. `create` prints the new token once on stdout; no other verb
+  prints a token or hash. `grant` sets one team's verbs, binds them to the team
+  now carrying that name, and keeps the others; `ungrant` removes one team's grant.
+  `list` marks a grant whose team was replaced `(team no longer exists)`.
   Unknown verbs, and malformed or `*` team and scope names, are refused. The
   store reads its file on every call, so a running node honours a grant or
   revoke written by this command on its next request.
@@ -35,6 +37,24 @@ decides what that client may read: per client, per team, per verb.
   `request_status` (see Acts below).
 - No wildcard team: `*` and empty team names are refused. A team with no grant
   row is refused, including a team created after the grant was written.
+- A grant belongs to the team it was given for, not to the name. Each team has
+  an identity, `id` in its `team.json` (`tm-` and 32 hex digits, made at
+  creation; a manifest without one gets it on first read,
+  team-manifest.js `teamIdentity`). A grant stores the identity of the team
+  carrying the name when it is written. Every check (reads, acts at entry and
+  at dispatch, each event) passes only while the team now carrying that name
+  has that identity; a team deleted and recreated under the same name is
+  refused as `not granted`, and the grant shows as `gone: true` in
+  `opClients:list`, in the desktop dialog and in `hello`, until the owner
+  removes it or grants the new team. The identity is not a credential.
+- A save keeps each grant's stored identity; only a grant for a team not
+  granted before, or an entry with `rebind: true` (the dialog sends it when
+  the new team of a replaced name is ticked; the owner command's `grant`
+  always does), takes the identity of the team now carrying the name. An
+  identity in a request is ignored.
+- A grant written before identities existed, or for a name with no team when
+  it was written, binds to the team carrying that name at its first use (or
+  `hello`, or the next save), once; it is never re-bound after that.
 - Every request reads the store as it is at that moment: a grant removed or a
   client revoked takes effect on the next request, with no restart.
 - Two grants are not per team. `records: [scope]` lists project-record scopes
@@ -52,10 +72,10 @@ for the two node-level grants).
 
 | Route | Verb | Answer |
 |---|---|---|
-| `hello` | none | `{ protocol: 1, node, bootId, version, startedAt, packaged, client: { id, label }, grants, records, inbox }` |
+| `hello` | none | `{ protocol: 1, node, bootId, version, startedAt, packaged, client: { id, label }, grants, records, inbox }`; each grant is `{ team, verbs, teamId, gone }`, `teamId` the team's identity (`null` when `gone` or not yet bound) |
 | `teams/:team/board` | `board` | the team's tickets |
 | `teams/:team/tickets/:id` | `ticket` | one ticket of that team, else 404 |
-| `teams/:team` | `team` | the team manifest view for a client token: names, roles, roster and state, no filesystem paths |
+| `teams/:team` | `team` | the team manifest view for a client token: names, roles, roster and state, no filesystem paths, and `teamId`, the team's identity |
 | `teams/:team/seats` | `seats` | live seats of that team only, each with `attention`: the kind of attention the seat is waiting on (`permission` and the like), `null` when none |
 | `teams/:team/seats/:seat/output?limit=` | `seat_output` | the seat transcript page; 404 for a seat of another team or of none |
 | `teams/:team/seats/:seat/files` | `seat_files` | the seat's changed files; with `?path=<absolute>` a peek of that file, confined by remote-wiring.js `confineRemotePath` as the phone's `filePeek` query is (403 `outside` past it); 404 for a seat of another team |

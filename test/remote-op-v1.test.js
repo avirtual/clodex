@@ -124,7 +124,7 @@ after(() => {
 
 test('the team route gives a client names, roles and roster and no filesystem path; the operator token sees the manifest as before', async () => {
   const r = await req('/api/op/v1/teams/a', { headers: bearer(full.token) });
-  assert.deepStrictEqual(r.json, { ok: true, team: { name: 'a', roles: [], lead: 'a-lead', roster: [{ seat: 'a-lead', role: 'lead' }] } });
+  assert.deepStrictEqual(r.json, { ok: true, team: { name: 'a', roles: [], lead: 'a-lead', roster: [{ seat: 'a-lead', role: 'lead' }], teamId: null } });
   assert.ok(!/\/abs/.test(JSON.stringify(r.json)));
   const op = await req('/api/op/v1/teams/a', { headers: bearer(OP) });
   assert.strictEqual(op.json.team.root, '/abs/root');
@@ -146,7 +146,7 @@ test('a client token reads the six op routes of its granted team', async () => {
   assert.deepStrictEqual({ ...hello, bootId: typeof hello.bootId }, {
     ok: true, protocol: 1, node: 'node-x', bootId: 'string', version: '9.9.9', startedAt: null, packaged: false,
     client: { id: full.id, label: 'full-a' },
-    grants: [{ team: 'a', verbs: ['board', 'ticket', 'team', 'seats', 'seat_output'] }], records: [], inbox: false,
+    grants: [{ team: 'a', verbs: ['board', 'ticket', 'team', 'seats', 'seat_output'], teamId: null, gone: false }], records: [], inbox: false,
   });
   assert.deepStrictEqual((await req('/api/op/v1/teams/a/board', { headers: bearer(full.token) })).json.tickets.map((t) => t.id), ['t1']);
   assert.deepStrictEqual((await req('/api/op/v1/teams/a/seats/a-hand/output?limit=5', { headers: bearer(full.token) })).json.messages, [{ seat: 'a-hand', limit: 5 }]);

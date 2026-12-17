@@ -80,3 +80,7 @@ stale, which covers the gap between a restart's kill and `_preserveAcrossRestart
 manifest accepts is one the runner accepts; the runner also refuses its base env keys and `CLODEX_*`,
 which the manifest does not check. An invalid setting is dropped whole into `droppedFields` with
 `role: null, status: 'invalid'`, which `retiredFieldLines` and the version warns skip.
+
+## teamIdentity
+
+The backfill is a read-modify-write of `team.json` and the other setters here are too: a setter that read the file before the backfill wrote it drops the `id`, and the next read mints another, so a grant bound to the lost one is refused (fail closed) until the owner grants the team again. It re-reads after its write and returns what is on disk, so two processes backfilling at once agree on the winner.

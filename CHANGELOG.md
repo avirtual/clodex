@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Operator clients: access given for a team no longer carries over to a new team created under the same name.
+
 ## 5.250.1 — 2026-12-17
 
 - Test runs: each run now keeps its own failure log, so another seat's run can no longer replace it before it is read.
