@@ -270,7 +270,7 @@ test('with a peer manager, the peer ports choose per node by the client token st
   assert.strictEqual(got.ports.peer.connected('p1'), true);
   assert.strictEqual(got.ports.peer.connected('p2'), false);
   rows[0] = { ...rows[0], url: 'http://elsewhere:7900' };
-  assert.strictEqual(got.ports.peer.connected('p1'), false);
+  assert.deepStrictEqual([got.opClient.has('p1'), got.ports.peer.connected('p1')], [false, true], 'a stored token that no longer fits keeps the scoped path, where it is refused');
 });
 
 test('createOpAssistant binds the review note to the operator inbox store', () => {
