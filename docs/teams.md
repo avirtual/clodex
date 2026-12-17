@@ -403,7 +403,7 @@ run that SUCCEEDED loses its report and keeps holding whatever lock it took.
 
 ### 3. The merge gate wants `scripts/run-tests.js`
 
-A merge precheck comes first: `git merge-tree` against the trunk, and a branch that does not merge cleanly is rejected to its hand with the conflicting paths before any suite runs (a CHANGELOG-only conflict passes, since the merge unions it); the traffic rows are `verify: merge check against <trunk>` and, on a conflict, `verify: merge conflict — rejected`.
+A merge precheck comes first: `git merge-tree` against the trunk, and a branch that does not merge cleanly is rejected to its hand with the conflicting paths before any suite runs (a CHANGELOG-only conflict passes, since the merge unions it, as does one confined to CHANGELOG.md and the team's union paths); the traffic rows are `verify: merge check against <trunk>` and, on a conflict, `verify: merge conflict — rejected`.
 Before a closed ticket reaches a reviewer, the loop runs the branch's own test
 suite — a full run, in the ticket's worktree. Order is deliberate: a cold
 review is expensive, and paying it for a branch that fails its own suite is the
@@ -647,6 +647,43 @@ keeps both — the trunk's bullet above the branch's — completes the merge com
 says so in the `[ticket MERGED]` notice, so you read `## Unreleased` once before
 a release. Any other conflict except the release-stamp case below, in that file or any other, still escalates on the
 first try.
+
+**Union paths: other append-only files the loop resolves.** The lead can name
+more files that every ticket appends to (a registry list, a log):
+`"unionPaths": ["data/list.json", "docs/log.md"]` in team.json — 1 to 32
+repo-relative files, the same grammar and refusals as `testRoots` plus no glob
+character; an invalid value is dropped with a warning (`{ field: 'unionPaths',
+status: 'invalid' }` on the loaded team). Set it with
+`[agent:team union-paths <file> [<file> …]]` (lead only; each must be a file in
+the root), clear it with `[agent:team union-paths off]`, and bare
+`[agent:team union-paths]` shows the list. Only the lead's verb writes it.
+
+When every conflicted path at the merge is CHANGELOG.md or on that list, the
+merge precheck passes it and the merge step resolves each file and concludes
+the merge commit; one conflicted path outside that set and the merge escalates
+exactly as with no list, nothing resolved and the checkout restored. A team
+with no list behaves exactly as before. CHANGELOG.md keeps its own rules above.
+A listed file is resolved by its type:
+
+- `.json`: a structural three-way merge of base, trunk and branch. Objects
+  merge per key (a key added by one side is kept; by both, kept once if equal).
+  An array is base's items in order, then the trunk's appended items, then the
+  branch's, an item appended by both kept once. A removal or change of an
+  existing item while the other side also changed the array, a key removed by
+  one side and changed by the other, or a scalar changed differently by both,
+  is not resolvable. An item inserted before the end counts as a change. The
+  output keeps the trunk file's indentation and trailing newline. Never a line
+  union: a list whose last item has no trailing comma becomes invalid JSON.
+- any other file: both sides of each conflict hunk, the trunk's lines first,
+  then the branch's, a line identical on both sides kept once.
+
+Then the result must hold: no conflict-marker line, `.json` must parse, and
+`.js`/`.cjs`/`.mjs` must pass `node --check`. A file without all three stages
+(added on both sides, or deleted on one) is not resolvable. Any failure
+escalates with the reason named per file (`(union-paths union not applied:
+<file>: <reason>)`) and restores the checkout. The post-merge suite runs behind
+a union merge as behind any merge, and the `[ticket MERGED]` notice names every
+file resolved this way.
 
 **A branch cut before a release keeps its CHANGELOG line in Unreleased.** When
 the trunk stamped a release after the branch was cut (a `## ` heading the merge
