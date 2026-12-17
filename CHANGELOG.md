@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Test runs: each run now keeps its own failure log, so another seat's run can no longer replace it before it is read.
+
 ## 5.250.0 — 2026-12-17 — Operator clients: scoped access for an outside assistant, and the Assistant acting on other machines
 
 - Remote server: an operator client can be given its own token, limited to named teams and named reads. Such a token opens only the new /api/op/v1 routes and can never type into a seat.

@@ -14,41 +14,35 @@ trailing duration would be lost on the runs most worth timing.
 
 ## preserve
 
-Writes the same two fixed paths `scripts/test-digest.sh` does, under
-`${CLODEX_HOME:-~/.clodex}/test-failures/`. The two are alternative front ends
-to the same box's suite — this one the SHIPPED grant
-(`resources/library/exec/clodex-run-tests.json`, materialized by
-`bin-materialize.js`), the `.sh` one the clodex team's own — so a box can have
-both, and they share those paths deliberately: one location is read regardless
-of which grant produced the failure.
+Each failing run writes its own file,
+`${CLODEX_HOME:-~/.clodex}/test-failures/<seat>/<runId>.txt`, and the reply
+names that exact path. `<runId>` is the ledger id of the run
+(`logs/suite-runs.jsonl`): this bin mints it and hands it to the runner as
+`CLODEX_SUITE_RUN_ID` on a local run, and takes the host's `runId` on a remote
+one (`suite-client.js` sends the ledger record's id). A seat name failing the
+session name check goes to the `@none` folder, as does a run with no seat.
 
-They cannot collide mid-run against the same checkout. `test-digest.sh` takes
-`<root>/.test-digest.lock` itself; this bin does not, but the runner it spawns
-takes the same dir via `CLODEX_TEST_LOCK_DIR`, so both serialize on one mutex.
+A fixed shared path was what let another seat's failing run replace a log
+before its seat read it, and any seat's green run remove it.
+`scripts/test-digest.sh` keys its log the same way, with `<utc stamp>-<pid>`
+for the run, since it writes no ledger row.
 
-NOT serialized is this bin's own write: the lock belongs to the child, gone by
-the time `preserve` runs, so two runs finishing together can publish the same
-path. That needs the front ends to resolve different lock roots, which they can
-— both take it from cwd — so it is rare rather than impossible.
-
-The staging name carries the writer's pid (`${KEEP}.<pid>.tmp` here,
-`$keep.$$.tmp` in `test-digest.sh`), so concurrent writers never share a tmp and
-each `rename` publishes one run's whole body. Pid alone is enough: a name is
-contended only between live processes, and a pid is unique among those, across
-both front ends. A reused pid implies its predecessor is gone and each writer
-truncates its tmp, so a leaked name is rewritten, not spliced into. A bounded
-name space also leaves the no-cleanup SIGKILL path one file per pid.
-
-Last-writer-wins on the published path survives deliberately: the second run's
-dump replaces the first before anyone reads it, the same cost the `.sh` header
-records and tolerable for the same reason — a real dump is attributable on sight
-from its `# tree:`, `# head:` and `# start:` headers.
+The staging name carries the writer's pid, so each `rename` publishes one
+run's whole body.
 
 The failing arm names the path BEFORE the failing names, even though the names
 are the more valuable half: the line is cut at 180 and the file holds every
 failing row, so a truncated name is recoverable from it and a truncated path
 from nothing. The no-TOTALS arm needs the dump most and has no `Failed tests:`
 block, hence the raw tail.
+
+## pruneSeatKeep
+
+Keeps the newest `KEEP_PER_SEAT` (5) `.txt` logs of the writing seat's folder,
+by mtime, and never the file just written, even when its mtime is older. It
+never reads another seat's folder. A green run writes and removes nothing: a
+seat's earlier red log stays until pruning ages it out, since the ticket loop
+re-measures a red on the same commit and that log is the only account of why.
 
 ## reexecInMeasured
 
@@ -62,16 +56,8 @@ tree with no copy runs here, unchanged.
 
 ## lockRefusal
 
-A refusal is answered before the preserved files are touched: it measured
-nothing, so preserving overwrites the last real failure and retiring destroys it.
-
-## retireKeep
-
-`rename`, not `unlink`, and on the green arm only. A green run does make the
-dump older than the verdict just printed — but the ticket loop re-measures a red
-on the SAME commit seconds later, so unlinking there destroys the only account
-of why. Neither name reaches the green digest line: both describe a run that is
-not the one being reported.
+A refusal is answered before any log is written: it measured nothing, so a log
+of it would only push a real failure out of the seat's pruning window.
 
 ## OWN_SCANNERS
 
