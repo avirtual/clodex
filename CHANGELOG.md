@@ -20,6 +20,7 @@ blocks a release.
 - Settings: Operator clients. Create a token for an outside client, choose per team what it may read and whether it may message that team's lead, and revoke it.
 - A headless Clodex can give an operator client scoped access from a local owner command.
 - Assistant: a peer Clodex can give the Assistant its own scoped access; Members shows what each peer team allows.
+- Assistant: can message the lead of a team on another Clodex, when that Clodex has allowed it.
 
 ## 5.249.1 — 2026-12-16
 

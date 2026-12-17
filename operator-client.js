@@ -60,8 +60,14 @@ function queryString(query) {
 
 const fail = (code, error, extra = {}) => ({ ok: false, code, error, ...extra });
 
-function createOperatorClient({ home, fs, request = null, now = Date.now, timers = null, sleepFn = null, timeoutMs = TIMEOUT_MS, idleMs = IDLE_MS } = {}) {
+function createOperatorClient({ home, fs, request = null, now = Date.now, timers = null, sleepFn = null, timeoutMs = TIMEOUT_MS, idleMs = IDLE_MS, destOf = null } = {}) {
   const file = path.join(home, FILE_NAME);
+  const fingerprint = (node) => {
+    if (typeof destOf !== 'function') return null;
+    let d = null;
+    try { d = destOf(node); } catch { d = null; }
+    return typeof d === 'string' && d ? nodeCrypto.createHash('sha256').update(d).digest('hex') : '';
+  };
   const t = timers || { setTimeout, clearTimeout };
   const sleep = sleepFn || ((ms) => new Promise((resolve) => t.setTimeout(resolve, ms)));
   const send = request || ((opts, onRes) => {
@@ -100,15 +106,20 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
     const r = read();
     if (!r.ok || !Object.prototype.hasOwnProperty.call(r.nodes, node)) return null;
     const row = r.nodes[node];
-    return row && typeof row.token === 'string' && TOKEN_RE.test(row.token) ? row.token : null;
+    if (!row || typeof row.token !== 'string' || !TOKEN_RE.test(row.token)) return null;
+    const fp = fingerprint(node);
+    if (fp !== null && (!fp || row.dest !== fp)) return null;
+    return row.token;
   }
 
   function setToken(node, token) {
     if (!validNode(node)) return { ok: false, error: 'bad node id' };
     if (typeof token !== 'string' || !TOKEN_RE.test(token)) return { ok: false, error: 'not a client token (opc_ and 64 hex digits)' };
+    const fp = fingerprint(node);
+    if (fp === '') return { ok: false, error: 'that machine has no destination here' };
     const r = read();
     if (!r.ok) return { ok: false, error: r.error };
-    const nodes = { ...r.nodes, [node]: { token, added: now() } };
+    const nodes = { ...r.nodes, [node]: { token, added: now(), ...(fp ? { dest: fp } : {}) } };
     return write(nodes, token);
   }
 

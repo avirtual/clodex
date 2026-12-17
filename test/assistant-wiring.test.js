@@ -261,13 +261,16 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
 test('with a peer manager, the peer ports choose per node by the client token store under the assistant home', () => {
   let got = null;
   const w = world();
-  createOpAssistant(w.deps({ getPeerManager: () => ({ get: () => null }), createService: (o) => { got = o; return { dispose() {} }; } }));
+  const rows = [{ id: 'p1', label: 'm', url: 'http://m:7900' }];
+  createOpAssistant(w.deps({ getPeerManager: () => ({ get: () => null }), peerRows: () => rows, createService: (o) => { got = o; return { dispose() {} }; } }));
   assert.deepStrictEqual(Object.keys(got.ports.peer).sort(), ['board', 'connected', 'inbox', 'seatFiles', 'seatOutput', 'seats', 'team', 'ticket']);
   assert.deepStrictEqual(Object.keys(got.opClient).sort(), ['clearToken', 'forNode', 'has', 'setToken']);
   assert.strictEqual(got.opClient.setToken('p1', `opc_${'0'.repeat(64)}`).ok, true);
   assert.ok(fs.existsSync(path.join(w.registryDir, 'assistant', 'op-tokens.json')));
   assert.strictEqual(got.ports.peer.connected('p1'), true);
   assert.strictEqual(got.ports.peer.connected('p2'), false);
+  rows[0] = { ...rows[0], url: 'http://elsewhere:7900' };
+  assert.strictEqual(got.ports.peer.connected('p1'), false);
 });
 
 test('createOpAssistant binds the review note to the operator inbox store', () => {

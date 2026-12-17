@@ -129,6 +129,7 @@
       "type": "object",
       "properties": {
         "ticket": { "type": "string", "description": "Ticket id, e.g. t42." },
+        "team": { "type": "string", "description": "Team name; required with peer, ignored for a local team, which is your job's team." },
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." }
       },
       "required": ["ticket"],
