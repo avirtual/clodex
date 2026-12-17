@@ -21,7 +21,7 @@ blocks a release.
 - A headless Clodex can give an operator client scoped access from a local owner command.
 - Assistant: a peer Clodex can give the Assistant its own scoped access; Members shows what each peer team allows.
 - Assistant: can message the lead of a team on another Clodex, when that Clodex has allowed it.
-- Assistant: escalations and permission holds on peer teams reach it at once, and it says when a machine could not be read.
+- Assistant: escalations and permission holds on peer teams reach it at once, and are found again after a peer restarts; it says when it stopped hearing a machine, and says it only in checks and questions across projects.
 
 ## 5.249.1 — 2026-12-16
 

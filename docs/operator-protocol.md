@@ -56,7 +56,7 @@ for the two node-level grants).
 | `teams/:team/board` | `board` | the team's tickets |
 | `teams/:team/tickets/:id` | `ticket` | one ticket of that team, else 404 |
 | `teams/:team` | `team` | the team manifest view |
-| `teams/:team/seats` | `seats` | live seats of that team only |
+| `teams/:team/seats` | `seats` | live seats of that team only, each with `attention`: the kind of attention the seat is waiting on (`permission` and the like), `null` when none |
 | `teams/:team/seats/:seat/output?limit=` | `seat_output` | the seat transcript page; 404 for a seat of another team or of none |
 | `teams/:team/seats/:seat/files` | `seat_files` | the seat's changed files; with `?path=<absolute>` a peek of that file, confined by remote-wiring.js `confineRemotePath` as the phone's `filePeek` query is (403 `outside` past it); 404 for a seat of another team |
 | `records/:scope?q=&limit=` | `records` grant on `scope` | `{ total, records }`, newest first, metadata only; `q` keeps records holding every word; 404 for a scope with no records |

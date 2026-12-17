@@ -60,10 +60,19 @@ A hello result is kept only if `linkGen` for that node is unchanged since the re
 `membersRefresh` does not wait for it: a dead node's hello would hold the view for the client timeout. It signals `membersChanged` only when `helloSig` changed, because the console reloads the view on that signal and the reload calls `membersRefresh` again.
 
 ## openStream
-One stream per node, for the teams whose hello grants `events`; other teams stay on the board poll, which skips streamed teams so a transition is not queued twice. The cursor is written after the event is queued: a crash in between replays the event, and the event id built from the cursor drops the replay. With no stored cursor, `resync` writes the cursor the node's first ping gave only if that ping landed before the board reads finished; otherwise a restart before the first event re-reads the boards again.
+One stream per node, for the teams whose hello grants `events`; other teams stay on the board poll, which skips streamed teams while their stream is heard (see `coverageOf`). The cursor is written after the event is queued: a crash in between replays the event, and the event id built from the cursor drops the replay. With no stored cursor, `resync` writes the cursor the node's first ping gave only if that ping landed before the board reads finished; otherwise a restart before the first event re-reads the boards again.
 
 ## peerEvent
 The node sends a permission hold twice, as `ticket-blocked` from the ticket store and as `seat-attention`; the per-stream `blocked` set queues the first only. A release is queued only for a hold this stream queued.
 
 ## runReviews
 Waits for any running gap re-read first, so a check never reports from a board that a gap left out of date.
+
+## coverageOf
+A node with an entry in `streams` is read only while its stream was heard within `STREAM_FRESH_MS`; a hello or a board read never makes it read, since the hello and board routes can answer while the events route fails. Until then `pollOnce` reads its boards, and an event the poll queued is not queued again when the reopened stream replays it (`polledDown`, cleared by a re-read).
+
+## troubleOf
+The ticket store's event `at` is the `at` the node streams for the same escalation (ticket-events.js `shape`), so an escalation heard on the stream is matched on the re-read by `at`. A permission hold is found from the board's `permission-hold` events, which only a stream-io seat with a ticket records, and from the seats route's `attention`, which a terminal seat's dialog sets. Trouble is queued at the re-read's time, not the board event's, so it sorts after the re-read's open line for the same ticket and is the state the prompt shows; the board event's `at` lives only in the ref.
+
+## streamClosed
+On `malformed` the stored cursor is dropped and the stream reopened at once only if the failed request carried a cursor, so a node that refuses even a cursorless open is retried by the next poll, not in a loop.

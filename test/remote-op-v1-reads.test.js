@@ -27,6 +27,7 @@ const pages = [];
 const lookups = { factory: 0, perSeat: 0 };
 let registry, cwd, outside, clients, server, port;
 let full, bare;
+const HAND = { name: 'a-hand', agentType: 'claude', cwd: null, needsAttention: null };
 
 function req(pathname, headers = {}) {
   return new Promise((resolve, reject) => {
@@ -49,7 +50,7 @@ const bearer = (token) => ({ authorization: `Bearer ${token}` });
 
 function wiredQuery() {
   const sessions = new Map([
-    ['a-hand', { name: 'a-hand', agentType: 'claude', cwd }],
+    ['a-hand', HAND],
     ['b-lead', { name: 'b-lead', agentType: 'claude', cwd: outside }],
   ]);
   let srv = null;
@@ -86,7 +87,7 @@ function wiredQuery() {
     return { start: () => Promise.resolve(), stop() {}, port: 0, notifySessions() {}, setWtermCallbacks() {} };
   };
   try { createRemoteWiring(deps).syncRemoteServer(); } finally { remoteMod.RemoteServer = orig; }
-  return opts.query;
+  return opts;
 }
 
 before(async () => {
@@ -103,6 +104,9 @@ before(async () => {
   clients.setGrants(full.id, [{ team: 'a', verbs: ['seats', 'seat_files'] }], { records: ['avh', 'nothing-here'], inbox: true });
   bare = clients.create({ label: 'bare' });
   clients.setGrants(bare.id, [{ team: 'a', verbs: ['seats'] }]);
+  HAND.cwd = cwd;
+  HAND.needsAttention = { kind: 'permission', ts: 1, message: 'rm -rf the secret thing' };
+  const wired = wiredQuery();
   server = new RemoteServer({
     port: 0, host: '127.0.0.1', pagePath: PAGE, token: OP,
     hostLabel: 'node-r', version: '9.9.9', startedAt: 1234, packaged: true,
@@ -117,7 +121,8 @@ before(async () => {
       page: (q) => { pages.push(q); return { items: NOTES.slice(0, q.limit) }; },
       unreadCount: () => 2,
     },
-    query: wiredQuery(),
+    query: wired.query,
+    attentionOf: wired.attentionOf,
   });
   await server.start();
   port = server.port;
@@ -241,4 +246,13 @@ test('no client token appears in any reply or header of this file', () => {
     assert.strictEqual(all.includes(tok), false);
     assert.strictEqual(all.includes(tok.slice(4)), false);
   }
+});
+
+test('the seats route names a seat already held when the server was built, read from the session itself, by kind only, and clears it on release', async () => {
+  const held = await req('/api/op/v1/teams/a/seats', bearer(full.token));
+  assert.deepStrictEqual(held.json.seats.map((s) => [s.name, s.attention]), [['a-lead', null], ['a-hand', 'permission']]);
+  assert.ok(!JSON.stringify(held.json).includes('secret thing'));
+  HAND.needsAttention = null;
+  const released = (await req('/api/op/v1/teams/a/seats', bearer(full.token))).json;
+  assert.deepStrictEqual(released.seats.map((s) => [s.name, s.attention]), [['a-lead', null], ['a-hand', null]]);
 });

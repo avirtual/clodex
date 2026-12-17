@@ -257,7 +257,7 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     const b = await get(node, ['teams', team, 'board']);
     for (const t of (b.ok && listOf(b.value, 'tickets')) || []) if (t && t.team === team && t.state === 'open' && typeof t.id === 'string' && typeof t.assignee === 'string' && !held.has(t.assignee)) held.set(t.assignee, t.id);
     const nowMs = now();
-    return rows.filter((s) => s && typeof s.name === 'string').map((s) => seatRow({ name: s.name, role: roles.get(s.name) || null, activity: s.activity, activityTs: s.activityTs, ticket: held.get(s.name) || null }, team, nowMs));
+    return rows.filter((s) => s && typeof s.name === 'string').map((s) => seatRow({ name: s.name, role: roles.get(s.name) || null, activity: s.activity, activityTs: s.activityTs, attention: s.attention, ticket: held.get(s.name) || null }, team, nowMs));
   }
 
   async function seatOutput({ node, team, seat, limit = 20, after } = {}) {

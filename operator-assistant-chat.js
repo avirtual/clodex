@@ -621,7 +621,7 @@ function createConversation({
     const fed = feed ? feed(thread, at) : null;
     const est = estimate ? estimate(thread, at) : null;
     const front = kind === 'operator' && thread === FRONT ? frontContext(at) : null;
-    const batch = events && (kind === 'operator' || kind === 'followup') ? events.take(thread, at, { earlier: kind === 'operator' }) : null;
+    const batch = events && (kind === 'operator' || kind === 'followup') ? events.take(thread, at, { earlier: kind === 'operator', across: kind === 'operator' && (thread === FRONT || fanned) }) : null;
     const extra = [fed, front, batch && batch.text, tail.text, ...parts];
     const r = await runJob(job, text, extra, { siblings, replyTo });
     if (events && (kind === 'operator' || kind === 'followup') && r.outcome === 'answer') events.commit(batch || { member: thread, upTo: null }, { text: r.text, operator: kind === 'operator' });
@@ -653,7 +653,7 @@ function createConversation({
   }
 
   async function reviewTurn(thread) {
-    const batch = events ? events.take(thread, now()) : null;
+    const batch = events ? events.take(thread, now(), { across: true }) : null;
     if (!batch || !Number.isInteger(batch.upTo)) return { outcome: 'idle', id: null };
     const job = newJob('review', thread);
     const r = await runJob(job, fs.readFileSync(REVIEW_FILE, 'utf8').trim(), [batch.text]);
