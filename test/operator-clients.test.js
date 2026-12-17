@@ -163,3 +163,41 @@ test('opClients:setGrants carries records and inbox from the desktop', (t) => {
   const out = f.call('opClients:setGrants', made.id, [], { records: ['avh'], inbox: true });
   assert.deepStrictEqual([out.ok, out.client.records, out.client.inbox], [true, ['avh'], true]);
 });
+
+function fakeTimers() {
+  const t = { started: [], cleared: [], fns: [] };
+  t.setIntervalFn = (fn, ms) => { const h = { ms, unref() {} }; t.started.push(h); t.fns.push(fn); return h; };
+  t.clearIntervalFn = (h) => { t.cleared.push(h); };
+  t.tick = () => { for (const fn of t.fns) fn(); };
+  return t;
+}
+
+test('a write by another store instance on the same file fires the listeners on the next poll; no timer without a listener', () => {
+  const dir = mkTmpRoot('opc-watch-');
+  const timers = fakeTimers();
+  const node = createOperatorClients({ dir, fs, crypto, now: () => 1, pollMs: 1000, setIntervalFn: timers.setIntervalFn, clearIntervalFn: timers.clearIntervalFn });
+  const owner = createOperatorClients({ dir, fs, crypto, now: () => 2 });
+  const made = owner.create({ label: 'watched' });
+  assert.deepStrictEqual(timers.started, [], 'no listener, no timer');
+  let fired = 0;
+  const off = node.on(() => { fired += 1; });
+  assert.strictEqual(timers.started.length, 1);
+  assert.strictEqual(timers.started[0].ms, 1000);
+  timers.tick();
+  assert.strictEqual(fired, 0, 'an unchanged file does not fire');
+  assert.ok(node.identify(made.token));
+  owner.revoke(made.id);
+  assert.strictEqual(fired, 0, 'nothing fires before the poll');
+  timers.tick();
+  assert.strictEqual(fired, 1);
+  assert.strictEqual(node.identify(made.token), null);
+  timers.tick();
+  assert.strictEqual(fired, 1, 'one change fires once');
+  node.create({ label: 'own write' });
+  assert.strictEqual(fired, 2, 'an own write fires at once');
+  timers.tick();
+  assert.strictEqual(fired, 2, 'and is not fired again by the poll');
+  off();
+  assert.strictEqual(timers.cleared.length, 1);
+  assert.strictEqual(timers.cleared[0], timers.started[0]);
+});

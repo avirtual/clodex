@@ -100,7 +100,7 @@ before(async () => {
     getTranscript: async (name, limit) => ({ ok: true, messages: [{ seat: name, limit }] }),
     send: () => ({ ok: true }),
     listTeams: () => [{ name: 'a' }, { name: 'b' }],
-    getTeam: (name) => (name === 'a' || name === 'b' ? { name, roles: [] } : null),
+    getTeam: (name) => (name === 'a' || name === 'b' ? { name, roles: [], lead: 'a-lead', roster: [{ seat: 'a-lead', role: 'lead' }], root: '/abs/root', file: '/abs/team.json', dir: '/abs', sharedRoot: '/abs/shared', kit: { dir: '/abs/kit' } } : null),
     listTickets: () => TICKETS,
     opClients: clients,
     teamOfSeat: (seat) => SEAT_TEAM[seat] || null,
@@ -120,6 +120,14 @@ before(async () => {
 after(() => {
   sse.destroy();
   server.stop();
+});
+
+test('the team route gives a client names, roles and roster and no filesystem path; the operator token sees the manifest as before', async () => {
+  const r = await req('/api/op/v1/teams/a', { headers: bearer(full.token) });
+  assert.deepStrictEqual(r.json, { ok: true, team: { name: 'a', roles: [], lead: 'a-lead', roster: [{ seat: 'a-lead', role: 'lead' }] } });
+  assert.ok(!/\/abs/.test(JSON.stringify(r.json)));
+  const op = await req('/api/op/v1/teams/a', { headers: bearer(OP) });
+  assert.strictEqual(op.json.team.root, '/abs/root');
 });
 
 test('a client token reads the six op routes of its granted team', async () => {

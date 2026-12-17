@@ -158,6 +158,45 @@ test('revoking a client closes its open stream at once', async () => {
   assert.strictEqual(await s.ended, true);
 });
 
+test('a revoke or grant change written by another store instance closes or filters an open stream', async () => {
+  const wdir = mkTmpRoot('op-v1-events-watch-');
+  const timers = { fns: [] };
+  const mine = createOperatorClients({
+    dir: wdir, fs, crypto, now: () => 1, pollMs: 1000,
+    setIntervalFn: (fn) => { timers.fns.push(fn); return { unref() {} }; }, clearIntervalFn: () => {},
+  });
+  const owner = createOperatorClients({ dir: wdir, fs, crypto, now: () => 2 });
+  const ev = createOperatorEvents({ crypto, now: () => 5000, ringSize: 3, bootId: BOOT });
+  const srv = new RemoteServer({
+    port: 0, host: '127.0.0.1', pagePath: PAGE, token: OP, hostLabel: 'node-w', version: '9.9.9', warn: () => {},
+    getSessions: () => [], send: () => ({ ok: true }), opClients: mine, opEvents: ev, teamOfSeat: () => null,
+  });
+  await srv.start();
+  const savedPort = port;
+  port = srv.port;
+  try {
+    const c = owner.create({ label: 'outside' });
+    owner.setGrants(c.id, [{ team: 'a', verbs: ['events'] }, { team: 'b', verbs: ['events'] }]);
+    const s = openStream(c.token);
+    await s.ready;
+    owner.setGrants(c.id, [{ team: 'b', verbs: ['events'] }]);
+    for (const fn of timers.fns) fn();
+    ev.pushTicket(ticket('a', 31, 'add'));
+    ev.pushTicket(ticket('b', 32, 'add'));
+    await s.waitFor((f) => f.data && f.data.ticket === 't32');
+    assert.deepStrictEqual(s.frames.filter((f) => f.data && f.data.ticket === 't31'), []);
+    const before = srv._opStreams.size;
+    owner.revoke(c.id);
+    assert.strictEqual(srv._opStreams.size, before, 'not closed before the poll');
+    for (const fn of timers.fns) fn();
+    assert.strictEqual(srv._opStreams.size, before - 1);
+    assert.strictEqual(await s.ended, true);
+  } finally {
+    port = savedPort;
+    srv.stop();
+  }
+});
+
 test('a cursor older than the ring or from another boot answers gap first; a served cursor replays without gap', async () => {
   const c = mkClient('ev-gap', [{ team: 'a', verbs: ['events'] }]);
   const first = events.pushTicket(ticket('a', 31, 'add'));

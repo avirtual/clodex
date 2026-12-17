@@ -147,6 +147,13 @@ const VERB_CALLBACK = {
 const NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const TICKET_ID_RE = /^t\d+$/;
 const OP_V1_PREFIX = '/api/op/v1/';
+const OP_TEAM_FIELDS = Object.freeze(['name', 'lead', 'sandboxed', 'roles', 'roster', 'activity', 'version']);
+
+function opTeamView(row) {
+  const out = {};
+  for (const k of OP_TEAM_FIELDS) if (row && row[k] !== undefined) out[k] = row[k];
+  return out;
+}
 const TESTJOB_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const DM_CLIENT_RE = /^[a-z][a-z0-9-]{0,15}$/;
 const DM_REF_MAX = 128;
@@ -1042,7 +1049,7 @@ class RemoteServer {
       if (!this._getTeam) return this._json(res, 501, { ok: false, error: 'teams not available' });
       const row = this._getTeam(team);
       if (!row) return this._json(res, 404, { ok: false, error: 'Team not found' });
-      return this._json(res, 200, { ok: true, team: row });
+      return this._json(res, 200, { ok: true, team: client ? opTeamView(row) : row });
     }
     if (verb === 'board' || verb === 'ticket') {
       if (!this._listTickets) return this._json(res, 501, { ok: false, error: 'tickets not available' });
