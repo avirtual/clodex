@@ -65,6 +65,7 @@ is refused a privileged flag and value its spawner's own args (or a lead's may-g
 spawner's `protectCredentials` (a Codex or Muse child that would inherit a non-empty list is refused, since only Claude and clodent seats enforce it), and takes a `template:<path>` only from under
 `~/.clodex/library/templates/` or the team's `templates/` dir. A clodent template that wants plan mode spells it
 `--read-only`: `--permission-mode` is a privileged flag, refused when the spawner's args lack it.
+A seat-spawned child also inherits its spawner's `disabledTools`, `denyBuiltins` and `shellDeny` on top of the template's, and the spawn reply names the tools and agents added beyond the template (shell rules by count only); the operator door inherits none.
 
 `[agent:spawn name:<name>-lead cwd:<root>]` with no `template:` boots the lead
 on the lead role's template, which the kit picks (`clodex-team-lead` in the

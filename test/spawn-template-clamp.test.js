@@ -326,6 +326,32 @@ test('denyBuiltins, disabledTools and shellDeny are the union of the template\'s
   assert.deepStrictEqual([bare.calls[0][DISABLED_TOOLS], bare.calls[0][DENY_BUILTINS], bare.calls[0][SHELL_DENY]], [[], [], null]);
 });
 
+test('the spawn reply names exactly the tool denies inherited beyond the template, and counts shell rules', async () => {
+  const h = harness({ rec: {
+    disabledTools: ['Skill', 'WebFetch', 'WebSearch'], denyBuiltins: ['Explore', 'Plan', 'claude'], shellDeny: ['curl secret-host', 'wget'],
+  } });
+  await spawn(h, h.writeTpl({ disabledTools: ['Skill'], denyBuiltins: ['Explore'], shellDeny: ['wget'] }));
+  assert.strictEqual(h.calls.length, 1, `ENTER: create was called (${JSON.stringify(h.replies)})`);
+  assert.strictEqual(h.replies.length, 1);
+  assert.ok(h.replies[0].includes(' — inherited from spawner beyond the template, denied on child: WebFetch, WebSearch; agents: Plan, claude; and 1 shell rule'
+    + ' — a seat cannot give a child a tool it is denied; the operator can enable them on the child'), h.replies[0]);
+  assert.ok(!/Skill|Explore/.test(h.replies[0]), h.replies[0]);
+  assert.ok(!/curl|secret-host/.test(h.replies[0]), h.replies[0]);
+});
+
+test('the spawn reply carries no inherited-deny note when the spawner adds nothing or the operator spawns', async () => {
+  const same = harness({ rec: { disabledTools: ['Skill'], denyBuiltins: ['Explore'] } });
+  await spawn(same, same.writeTpl({ disabledTools: ['Skill'], denyBuiltins: ['Explore'] }));
+  assert.strictEqual(same.calls.length, 1, `ENTER: create was called (${JSON.stringify(same.replies)})`);
+  assert.match(same.replies[0], /ok: spawned "child"/);
+  assert.ok(!same.replies[0].includes('inherited from'), same.replies[0]);
+  const op = harness({ rec: { disabledTools: ['WebFetch'], denyBuiltins: ['Plan'], shellDeny: ['curl'] } });
+  await spawn(op, op.writeTpl({ disabledTools: ['Skill'] }), { operator: true, onReply: (r) => op.replies.push(r) });
+  assert.strictEqual(op.calls.length, 1, `ENTER: create was called (${JSON.stringify(op.replies)})`);
+  assert.match(op.replies[0], /ok: spawned "child"/);
+  assert.ok(!op.replies[0].includes('inherited from'), op.replies[0]);
+});
+
 test('a clodent child spawns carrying the denies its spawner and template hold', async () => {
   for (const [rec, tpl, col, want] of [
     [{ disabledTools: ['WebFetch'] }, {}, DISABLED_TOOLS, ['WebFetch']],
