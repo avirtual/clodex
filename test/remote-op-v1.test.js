@@ -216,7 +216,7 @@ test('revoked, query-string and cookie client tokens are 401, and no cookie is e
   assert.deepStrictEqual([ok.status, ok.headers['set-cookie']], [200, undefined]);
 });
 
-test('the operator token reads op routes at full scope; the suite token stays suite-scoped', async () => {
+test('the peer credential reads op routes as the unscoped peer principal; the same token from a cookie gets nothing new; the suite token stays suite-scoped', async () => {
   const op = [
     ['/api/op/v1/hello', 200],
     ['/api/op/v1/teams/b/board', 200],
@@ -227,10 +227,81 @@ test('the operator token reads op routes at full scope; the suite token stays su
   for (const [p] of op) got.push([p, (await req(p, { headers: bearer(OP) })).status]);
   assert.deepStrictEqual(got, op);
   const hello = (await req('/api/op/v1/hello', { headers: bearer(OP) })).json;
-  assert.deepStrictEqual([hello.client, hello.grants], [null, null]);
+  const every = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'events', 'message_lead', 'request_status'];
+  assert.deepStrictEqual([hello.client, hello.unscoped, hello.grants, hello.records, hello.inbox], [
+    { id: 'peer', label: 'peer link' }, true,
+    [{ team: 'a', verbs: every, teamId: null, gone: false }, { team: 'b', verbs: every, teamId: null, gone: false }],
+    [], true,
+  ]);
+  const cookie = (await req('/api/op/v1/hello', { headers: { cookie: `clodex_remote_token=${OP}` } })).json;
+  assert.deepStrictEqual([cookie.client, cookie.grants, Object.hasOwn(cookie, 'unscoped')], [null, null, false]);
+  const query = (await req(`/api/op/v1/hello?token=${OP}`)).json;
+  assert.deepStrictEqual([query.client, Object.hasOwn(query, 'unscoped')], [null, false]);
   const suite = await req('/api/op/v1/teams/a/board', { headers: bearer(SUITE) });
   assert.deepStrictEqual([suite.status, suite.json], [403, { ok: false, error: 'this token is scoped to suite jobs' }]);
   assert.strictEqual((await req('/api/sessions', { headers: bearer(OP) })).status, 200);
+});
+
+test('a web or other credential that is not the peer credential is 401 on op routes and acts', async () => {
+  reset();
+  const web = 'web-secret-made-up-0001';
+  assert.deepStrictEqual([
+    (await req('/api/op/v1/hello', { headers: bearer(web) })).status,
+    (await req('/api/op/v1/teams/a/board', { headers: { cookie: `clodex_remote_token=${web}` } })).status,
+    (await act(web, 'a', { op: 'op-web-00001', verb: 'message_lead', text: 'web' })).status,
+  ], [401, 401, 401]);
+  assert.deepStrictEqual(delivered, []);
+});
+
+test('the peer principal delivers both act verbs on any team, dedupes by op id, answers 409 on reuse and records peer in the ops file', async () => {
+  reset();
+  const body = { op: 'op-peer-00001', verb: 'message_lead', text: 'from the peer link' };
+  const first = await act(OP, 'b', body);
+  const again = await act(OP, 'b', body);
+  const status = await act(OP, 'a', { op: 'op-peer-00002', verb: 'request_status', ticket: 't1' });
+  assert.deepStrictEqual([first.json, again.json], [
+    { ok: true, op: 'op-peer-00001', team: 'b', verb: 'message_lead', state: 'delivered', reason: null },
+    { ok: true, op: 'op-peer-00001', team: 'b', verb: 'message_lead', state: 'delivered', reason: null },
+  ]);
+  assert.strictEqual(status.json.state, 'delivered');
+  assert.deepStrictEqual(delivered, [['b-lead', 'from the peer link'], ['a-lead', statusTemplate('t1', 'A')]]);
+  const reused = await act(OP, 'b', { ...body, text: 'other' });
+  assert.deepStrictEqual([reused.status, reused.json], [409, { ok: false, error: 'operation id reused' }]);
+  const named = await act(OP, 'b', { ...body, op: 'op-peer-00003', client: 'actor' });
+  assert.deepStrictEqual([named.status, named.json], [400, { ok: false, error: 'unknown key: client' }]);
+  assert.strictEqual(delivered.length, 2);
+  const look = await req('/api/op/v1/ops/op-peer-00001', { headers: bearer(OP) });
+  assert.deepStrictEqual([look.status, look.json], [200, first.json]);
+  assert.strictEqual((await req('/api/op/v1/ops/op-peer-00001', { headers: bearer(actor.token) })).status, 404);
+  const rows = opsRows().filter((r) => r.op.startsWith('op-peer-'));
+  assert.deepStrictEqual(rows.map((r) => [r.client, r.op, r.state]), [
+    ['peer', 'op-peer-00001', 'accepted'], ['peer', 'op-peer-00001', 'delivered'],
+    ['peer', 'op-peer-00002', 'accepted'], ['peer', 'op-peer-00002', 'delivered'],
+  ]);
+});
+
+test('the peer principal is refused project records, and client administration is no route at all', async () => {
+  assert.deepStrictEqual((await req('/api/op/v1/records/a', { headers: bearer(OP) })).json, { ok: false, error: 'not granted', scope: 'a', verb: 'records' });
+  const before = JSON.stringify(clients.list());
+  for (const [method, p] of [['GET', '/api/op/v1/clients'], ['POST', '/api/op/v1/clients'], ['POST', '/api/op/v1/clients/x/grants'], ['POST', '/api/op/v1/clients/x/revoke']]) {
+    const r = await req(p, { method, headers: { ...bearer(OP), 'content-type': 'application/json' }, body: method === 'POST' ? '{}' : undefined });
+    assert.ok(r.status === 404 || r.status === 405, `${method} ${p} ${r.status}`);
+  }
+  assert.strictEqual(JSON.stringify(clients.list()), before);
+});
+
+test('a revoked or unknown client token is 401 on an op route and on an ordinary peer route, never served as the peer', async () => {
+  reset();
+  const dm = (t) => req('/api/dm', { method: 'POST', headers: { ...bearer(t), 'content-type': 'application/json' }, body: '{"to":"a-lead","from":"x","body":"hi"}' });
+  for (const t of [revoked.token, `opc_${'e'.repeat(64)}`]) {
+    assert.deepStrictEqual([
+      (await req('/api/op/v1/hello', { headers: bearer(t) })).status,
+      (await act(t, 'a', { op: 'op-revoked-01', verb: 'message_lead', text: 'x' })).status,
+      (await dm(t)).status,
+    ], [401, 401, 401]);
+  }
+  assert.strictEqual((await dm(full.token)).status, 403);
+  assert.deepStrictEqual(delivered, []);
 });
 
 test('a grant removed between two requests refuses the second without a restart', async () => {
@@ -275,6 +346,8 @@ test('with no operator token on loopback, a client token is still scoped and a r
       (await req('/api/op/v1/teams/a/board', { headers: { cookie: `clodex_remote_token=${full.token}` } })).status,
       (await req('/api/op/v1/teams/b/board')).status,
     ], [403, 403, 401, 401, 401, 200]);
+    const hello = (await req('/api/op/v1/hello')).json;
+    assert.deepStrictEqual([hello.client, hello.unscoped], [{ id: 'peer', label: 'peer link' }, true]);
   } finally {
     port = was;
     open.stop();
