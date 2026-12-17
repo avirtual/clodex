@@ -271,7 +271,7 @@ function createConversation({
     const hit = resolve(asked);
     if (hit) return { thread: hit };
     const key = asked.toLowerCase();
-    const rows = withMembers().filter((x) => x.scope !== FRONT).map((x) => ({ id: x.scope, sources: sourcesOf(x.scope) }));
+    const rows = withMembers().filter((x) => x.scope.toLowerCase() !== FRONT).map((x) => ({ id: x.scope, sources: sourcesOf(x.scope) }));
     const listing = (head, list) => `${head}; members: ${list.slice(0, 20).map((r) => `${r.id} (${r.sources.length ? r.sources.join(', ') : 'no source'})`).join('; ') || 'none'}`;
     const fits = [(t) => t.split(' on ')[0].toLowerCase() === key, (t) => t.split(' on ')[1] !== undefined && t.split(' on ')[1].toLowerCase() === key];
     for (const fit of fits) {

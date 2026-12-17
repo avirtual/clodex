@@ -372,9 +372,9 @@ function createActs({
     return { args };
   }
 
-  async function peerRun({ job, generation, incarnation, verb, args: asked, turnKey }) {
+  async function peerRun({ job, generation, incarnation, verb, args: called, turnKey }) {
     const assigned = peerList(job.mandate.peers);
-    const filled = fillPeer(assigned, asked);
+    const filled = fillPeer(assigned, called);
     if (filled.refusal) return gateRefusal(job, verb, filled.refusal);
     const { args } = filled;
     const named = typeof args.peer === 'string' ? assigned.filter((s) => s.peer === args.peer) : assigned;

@@ -723,7 +723,7 @@ test('consult and hand_over take a team or a peer label for scope and reach the 
   const got = [];
   plan.push({ during: async () => { got.push(await ask('optest'), await ask('debian')); } });
   await conv.handle('@front when does the tide table ship?');
-  assert.deepStrictEqual(got.map((r) => r.reply), ['The answer.\n[consult ops · 0.0100 USD · 1.2s]', null]);
+  assert.deepStrictEqual(got.map((r) => r.reply), ['The answer.\n[consult ops · 0.0100 USD · 1.2s]', undefined]);
   assert.deepStrictEqual(got[1], { ok: false, status: 'not found', error: 'consult refused (not found): the source has nothing under the name or id asked for. Why: 2 members hold debian; members: ops (optest on debian); twin (tide on debian). The data was NOT read.' });
   assert.deepStrictEqual(turns().filter((x) => x.proc === 'worker').map((x) => x.ctx.split('\n')[0]), ['Role this turn: consult, for ops.']);
   held.twin = [];
