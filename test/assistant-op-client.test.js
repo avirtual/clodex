@@ -145,7 +145,7 @@ test('seat_files and inbox on a peer reach the node only when it has a token; wi
   tokens.add(PEER);
   const f = await run('seat_files', files);
   assert.strictEqual(f.status, 'ok');
-  assert.match(f.reply, /source: team alpha on murmur, another Clodex, read only\. .*\n<<<\nchanged files of h1 on that machine: /);
+  assert.match(f.reply, /source: team alpha on murmur, another Clodex\. .*\n<<<\nchanged files of h1 on that machine: /);
   assert.ok(f.reply.endsWith('\n>>>'));
   const i = await run('inbox', inbox);
   assert.strictEqual(i.status, 'ok');

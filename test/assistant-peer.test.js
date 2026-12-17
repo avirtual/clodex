@@ -165,7 +165,7 @@ test('the same team name and ticket id on this node and on a peer stay apart in 
   assert.match(mine.reply, /"state":"open"/);
   assert.doesNotMatch(mine.reply, /murmur/);
   assert.match(theirs.reply, /"state":"done"/);
-  assert.match(theirs.reply, /^read at .*\nsource: team alpha on murmur, another Clodex, read only\. .*\n<<<\nticket t1 on team alpha on murmur\n/);
+  assert.match(theirs.reply, /^read at .*\nsource: team alpha on murmur, another Clodex\. .*\n<<<\nticket t1 on team alpha on murmur\n/);
   const dir = mkTmpRoot('apeer-ev-');
   const ev = createEvents({ dir, now: () => Date.now(), sourceOf: () => `${NODE}:1:alpha@7`, memberOf: () => 'm' });
   const a = ev.add({ kind: 'add', team: 'alpha', ticket: 't1', index: 0, at: Date.now() });
