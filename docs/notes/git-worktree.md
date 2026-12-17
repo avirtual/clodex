@@ -82,3 +82,11 @@ A failed version read is not cached, so a transient spawn failure refuses only t
 ## createWorktree
 
 `baseSha` is read once, before `worktree add`, and that sha is the start point: a second read of a moving `HEAD` after the add stamped a merge that landed during the checkout (DIAG t2476). An existing branch gets `baseSha: null`, since its tip already carries its own commits; the ticket caller carries the recorded fork point instead.
+
+## unionHunks
+
+`unionTextStages` runs `git merge-file` with `--marker-size=40` (`UNION_MARKER`) so a file's own seven-character `=======` or `<<<<<<<` lines are never read as hunk boundaries; a side that already carries a 40-character marker line is refused rather than parsed.
+
+## jsSyntaxError
+
+`process.execPath` is the Electron binary under the desktop app, so the `--check` spawn needs `ELECTRON_RUN_AS_NODE=1`; the temp file keeps the listed file's extension so `.mjs` checks as a module and a `.js` with `import` passes through Node's syntax detection.

@@ -15,6 +15,7 @@ blocks a release.
 
 - Operator clients: access given for a team no longer carries over to a new team created under the same name.
 - Assistant: a team on another machine that was replaced by a new team of the same name is no longer followed; it asks you to assign it again.
+- Teams: the lead can name append-only files (`[agent:team union-paths …]`) whose merge conflicts between two tickets are resolved by keeping both sides, as CHANGELOG.md already is.
 
 ## 5.250.1 — 2026-12-17
 

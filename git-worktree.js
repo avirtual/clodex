@@ -12,6 +12,7 @@ const os = require('os');
 const fs = require('fs');
 const { execFile, execFileSync, spawn } = require('child_process');
 const { safeGitArgs, safeGitArgsFor } = require('./git-safe');
+const { isDeepStrictEqual } = require('util');
 
 const FETCH_TIMEOUT_MS = 60_000;
 
@@ -959,9 +960,13 @@ async function rehomeAfterCleanMerge(repo, headBefore, sha) {
   return placed.count ? { sha: newSha, rehomed: { file: 'CHANGELOG.md', lines: placed.count } } : { sha: newSha };
 }
 
-async function commitResolvedMerge(repo, messageFile, headBefore, no) {
-  const add = await git(repo, ['add', 'CHANGELOG.md']);
-  if (!add.ok) return no(`\`git add CHANGELOG.md\` failed: ${(add.stderr || add.stdout || '').trim() || `exit ${add.code}`}`);
+async function commitResolvedMerge(repo, messageFile, headBefore, no, files = ['CHANGELOG.md']) {
+  for (const file of files) {
+    const add = file === 'CHANGELOG.md'
+      ? await git(repo, ['add', 'CHANGELOG.md'])
+      : await git(repo, ['add', '--', `:(literal)${file}`]);
+    if (!add.ok) return no(`\`git add ${file}\` failed: ${(add.stderr || add.stdout || '').trim() || `exit ${add.code}`}`);
+  }
   const ci = await git(repo, ['commit', '--no-edit', '-F', String(messageFile)]);
   if (!ci.ok) return no(`the merge commit failed: ${(ci.stderr || ci.stdout || '').trim() || `exit ${ci.code}`}`);
   const after = await git(repo, ['rev-parse', 'HEAD']);
@@ -974,15 +979,48 @@ async function commitResolvedMerge(repo, messageFile, headBefore, no) {
   return { ok: true, sha, moved: true, headBefore };
 }
 
-async function unionChangelogConflict(repo, messageFile, headBefore) {
+async function unionChangelogConflict(repo, messageFile, headBefore, unionPaths = []) {
   const conflicted = await git(repo, ['diff', '--name-only', '--diff-filter=U']);
   if (!conflicted.ok) return { ok: false, reason: `could not list the conflicted paths: ${(conflicted.stderr || '').trim() || `exit ${conflicted.code}`}` };
   const paths = (conflicted.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
   if (paths.length === 0) return { ok: false, reason: 'the merge failed with no conflicted path, so there is no content conflict to resolve' };
   const no = (reason) => ({ ok: false, conflict: true, reason });
-  if (paths.length !== 1 || paths[0] !== 'CHANGELOG.md') {
+  const listed = new Set(Array.isArray(unionPaths) ? unionPaths : []);
+  if (!listed.size && (paths.length !== 1 || paths[0] !== 'CHANGELOG.md')) {
     return no(`the conflict is not CHANGELOG.md alone (conflicted: ${paths.join(', ')})`);
   }
+  const outside = paths.filter((p) => p !== 'CHANGELOG.md' && !listed.has(p));
+  if (outside.length) {
+    return no(`${outside.join(', ')} conflicted and ${outside.length === 1 ? 'is' : 'are'} neither CHANGELOG.md nor on the team's union-paths (conflicted: ${paths.join(', ')})`);
+  }
+  const resolved = [];
+  const failed = [];
+  let changelog = null;
+  for (const file of paths) {
+    if (file === 'CHANGELOG.md') {
+      changelog = await changelogResolution(repo, no);
+      if (!changelog.ok) return changelog;
+      resolved.push({ file, text: changelog.text });
+      continue;
+    }
+    const r = await resolveListedConflict(repo, file);
+    if (r.ok) resolved.push({ file, text: r.text });
+    else failed.push(`${file}: ${r.reason}`);
+  }
+  if (failed.length) return no(failed.join('; '));
+  for (const { file, text } of resolved) fs.writeFileSync(path.join(repo, file), text);
+  const done = await commitResolvedMerge(repo, messageFile, headBefore, no, resolved.map((r) => r.file));
+  if (!done.ok) return done;
+  const unionedPaths = resolved.map((r) => r.file).filter((f) => f !== 'CHANGELOG.md');
+  return {
+    ...done,
+    ...(changelog && changelog.unioned ? { unioned: 'CHANGELOG.md' } : {}),
+    ...(changelog && changelog.rehomed ? { rehomed: changelog.rehomed } : {}),
+    ...(unionedPaths.length ? { unionedPaths } : {}),
+  };
+}
+
+async function changelogResolution(repo, no) {
   const stages = {};
   for (const n of [1, 2, 3]) {
     const s = await git(repo, ['rev-parse', '--verify', '--quiet', `:${n}:CHANGELOG.md`]);
@@ -994,7 +1032,7 @@ async function unionChangelogConflict(repo, messageFile, headBefore) {
   const oursText = await showText(repo, stages[2]);
   if (baseText == null || oursText == null) return no('could not read the base or ours stage of CHANGELOG.md');
   if (headingsAdded(baseText, oursText).length) {
-    return rehomeChangelogConflict(repo, messageFile, headBefore, stages, baseText, oursText, no);
+    return rehomeChangelogConflict(repo, stages, baseText, oursText, no);
   }
   for (const [n, side] of [[2, 'ours'], [3, 'theirs']]) {
     const ns = await git(repo, ['diff', '--numstat', stages[1], stages[n]]);
@@ -1028,25 +1066,186 @@ async function unionChangelogConflict(repo, messageFile, headBefore) {
     if ((mf.stdout || '').split('\n').some((l) => /^(<{7} |={7}$|>{7} )/.test(l))) {
       return no('the union output still carries a conflict marker');
     }
-    fs.writeFileSync(path.join(repo, 'CHANGELOG.md'), mf.stdout);
+    return { ok: true, text: mf.stdout, unioned: true };
   } finally {
     for (const p of tmp) { try { fs.unlinkSync(p); } catch {} }
   }
-  const done = await commitResolvedMerge(repo, messageFile, headBefore, no);
-  return done.ok ? { ...done, unioned: 'CHANGELOG.md' } : done;
 }
 
-async function rehomeChangelogConflict(repo, messageFile, headBefore, stages, baseText, oursText, no) {
+async function rehomeChangelogConflict(repo, stages, baseText, oursText, no) {
   const ins = await blobInsertions(repo, stages[1], stages[3], baseText);
   if (!ins.ok) {
     return no(`ours inserted a \`## \` heading (a release stamp) and theirs ${ins.reason}, so its CHANGELOG.md change is not only lines added inside the merge base's \`## Unreleased\` and cannot be moved under the current one`);
   }
   const placed = placeUnderUnreleased(oursText, ins.added);
   if (!placed.ok) return no(placed.reason);
-  fs.writeFileSync(path.join(repo, 'CHANGELOG.md'), placed.text);
-  const done = await commitResolvedMerge(repo, messageFile, headBefore, no);
-  if (!done.ok || !placed.count) return done;
-  return { ...done, rehomed: { file: 'CHANGELOG.md', lines: placed.count } };
+  return { ok: true, text: placed.text, rehomed: placed.count ? { file: 'CHANGELOG.md', lines: placed.count } : null };
+}
+
+const isJsonObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const hasKey = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+function mergeJson3(base, ours, theirs, at = '$') {
+  const no = (reason) => ({ ok: false, reason });
+  if (isDeepStrictEqual(ours, theirs)) return { ok: true, value: ours };
+  if (isDeepStrictEqual(base, ours)) return { ok: true, value: theirs };
+  if (isDeepStrictEqual(base, theirs)) return { ok: true, value: ours };
+  if (Array.isArray(base) && Array.isArray(ours) && Array.isArray(theirs)) {
+    const keepsBase = (side) => side.length >= base.length && base.every((v, i) => isDeepStrictEqual(v, side[i]));
+    if (!keepsBase(ours)) return no(`${at}: the trunk removed or changed an existing item, and the branch changed the array too`);
+    if (!keepsBase(theirs)) return no(`${at}: the branch removed or changed an existing item, and the trunk changed the array too`);
+    const trunkAdded = ours.slice(base.length);
+    const value = [...ours];
+    for (const v of theirs.slice(base.length)) if (!trunkAdded.some((a) => isDeepStrictEqual(a, v))) value.push(v);
+    return { ok: true, value };
+  }
+  if (isJsonObject(base) && isJsonObject(ours) && isJsonObject(theirs)) {
+    const value = {};
+    const put = (k, v) => Object.defineProperty(value, k, { value: v, enumerable: true, writable: true, configurable: true });
+    const keys = [...Object.keys(ours), ...Object.keys(theirs).filter((k) => !hasKey(ours, k))];
+    for (const k of keys) {
+      const where = `${at}.${k}`;
+      const inBase = hasKey(base, k);
+      const inOurs = hasKey(ours, k);
+      const inTheirs = hasKey(theirs, k);
+      if (inOurs && inTheirs) {
+        const r = mergeJson3(inBase ? base[k] : undefined, ours[k], theirs[k], where);
+        if (!r.ok) return r;
+        put(k, r.value);
+      } else if (!inBase) {
+        put(k, inOurs ? ours[k] : theirs[k]);
+      } else if (!isDeepStrictEqual(base[k], inOurs ? ours[k] : theirs[k])) {
+        return no(`${where}: one side removed it and the other changed it`);
+      }
+    }
+    return { ok: true, value };
+  }
+  return no(`${at}: changed differently on both sides`);
+}
+
+function jsonLayout(text) {
+  const m = /^\s*[[{][ \t]*\r?\n([ \t]+)\S/.exec(text);
+  const indent = m ? m[1] : (text.trim().includes('\n') ? 2 : 0);
+  const eol = /\r?\n$/.exec(text);
+  return { indent, eol: eol ? eol[0] : '' };
+}
+
+const UNION_MARKER = 40;
+
+function unionHunks(merged) {
+  const open = '<'.repeat(UNION_MARKER);
+  const sep = '='.repeat(UNION_MARKER);
+  const close = '>'.repeat(UNION_MARKER);
+  const base = '|'.repeat(UNION_MARKER);
+  const out = [];
+  let ours = null;
+  let theirs = null;
+  for (const line of merged.split('\n')) {
+    if (line.startsWith(base)) return null;
+    if (ours === null) {
+      if (line.startsWith(open)) ours = [];
+      else out.push(line);
+    } else if (theirs === null) {
+      if (line.replace(/\r$/, '') === sep) theirs = [];
+      else ours.push(line);
+    } else if (line.startsWith(close)) {
+      const left = new Map();
+      for (const l of ours) left.set(l, (left.get(l) || 0) + 1);
+      out.push(...ours);
+      for (const l of theirs) {
+        if (left.get(l)) left.set(l, left.get(l) - 1);
+        else out.push(l);
+      }
+      ours = null;
+      theirs = null;
+    } else {
+      theirs.push(line);
+    }
+  }
+  return ours === null ? out.join('\n') : null;
+}
+
+async function unionTextStages(repo, texts) {
+  const markerLine = new RegExp(`^(<{${UNION_MARKER}}|={${UNION_MARKER}}$|>{${UNION_MARKER}}|\\|{${UNION_MARKER}})`, 'm');
+  if (Object.values(texts).some((t) => markerLine.test(t))) return { ok: false, reason: 'a side already carries a line the union uses as its hunk marker' };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clodex-union-'));
+  try {
+    const files = [[2, 'ours'], [1, 'base'], [3, 'theirs']].map(([n, label]) => {
+      const p = path.join(dir, label);
+      fs.writeFileSync(p, texts[n]);
+      return p;
+    });
+    const mf = await git(repo, ['-c', 'merge.conflictStyle=merge', 'merge-file', '-p', `--marker-size=${UNION_MARKER}`, ...files], { maxBuffer: 32 * 1024 * 1024 });
+    if (mf.code == null || mf.code > 127) return { ok: false, reason: `git merge-file exited ${mf.code}: ${(mf.stderr || '').trim()}` };
+    const text = unionHunks(mf.stdout || '');
+    return text == null ? { ok: false, reason: 'git merge-file left a conflict hunk the union cannot read (unterminated, or with a base section)' } : { ok: true, text };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function jsSyntaxError(text, ext) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clodex-union-check-'));
+  const file = path.join(dir, `check${ext}`);
+  fs.writeFileSync(file, text);
+  return new Promise((resolve) => {
+    execFile(process.execPath, ['--check', file], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 30_000 }, (err, _stdout, stderr) => {
+      fs.rmSync(dir, { recursive: true, force: true });
+      if (!err) { resolve(null); return; }
+      const line = String(stderr || '').split('\n').map((l) => l.trim()).find((l) => /Error/.test(l));
+      resolve(line || err.message || 'the syntax check failed');
+    });
+  });
+}
+
+async function resolveListedConflict(repo, file) {
+  const no = (reason) => ({ ok: false, reason });
+  const staged = await git(repo, ['ls-files', '-u', '-z', '--', `:(literal)${file}`]);
+  if (!staged.ok) return no(`could not read the stage modes: ${(staged.stderr || '').trim() || `exit ${staged.code}`}`);
+  const modes = (staged.stdout || '').split('\0').filter(Boolean).map((l) => l.split(' ')[0]);
+  const odd = modes.find((m) => m !== '100644' && m !== '100755');
+  if (odd) return no(`a stage has mode ${odd}, not a regular file, so it is not unioned`);
+  const texts = {};
+  for (const n of [1, 2, 3]) {
+    const s = await git(repo, ['rev-parse', '--verify', '--quiet', `:${n}:${file}`]);
+    const blob = s.ok ? s.stdout.trim() : '';
+    if (!blob) return no(`no stage-${n} blob (an add/add or add/delete conflict), so there is no three-way merge to make`);
+    texts[n] = await showText(repo, blob);
+    if (texts[n] == null) return no(`could not read stage ${n}`);
+  }
+  const ext = path.extname(file).toLowerCase();
+  let text;
+  if (ext === '.json') {
+    const parsed = {};
+    for (const [n, side] of [[1, 'base'], [2, 'trunk'], [3, 'branch']]) {
+      try { parsed[n] = JSON.parse(texts[n]); } catch (e) { return no(`the ${side} side does not parse as JSON (${e.message})`); }
+    }
+    for (const [n, side] of [[2, 'trunk'], [1, 'base'], [3, 'branch']]) {
+      const { indent, eol } = jsonLayout(texts[n]);
+      if (JSON.stringify(parsed[n], null, indent) + eol !== texts[n]) {
+        return no(`not resolvable: ${file} would be rewritten by the merge (the ${side} side does not re-serialise byte for byte)`);
+      }
+    }
+    const merged = mergeJson3(parsed[1], parsed[2], parsed[3]);
+    if (!merged.ok) return no(`not resolvable as a JSON merge: ${merged.reason}`);
+    const { indent, eol } = jsonLayout(texts[2]);
+    text = JSON.stringify(merged.value, null, indent) + eol;
+  } else {
+    const u = await unionTextStages(repo, texts);
+    if (!u.ok) return no(u.reason);
+    text = u.text;
+  }
+  if (text.split('\n').some((l) => /^(<{7}|={7}$|>{7}|\|{7})/.test(l))) {
+    return no('the union output still carries a conflict marker');
+  }
+  if (ext === '.json') {
+    try { JSON.parse(text); } catch (e) { return no(`the union does not parse as JSON (${e.message})`); }
+  }
+  if (ext === '.js' || ext === '.cjs' || ext === '.mjs') {
+    const err = await jsSyntaxError(text, ext);
+    if (err) return no(`the union fails the syntax check: ${err}`);
+  }
+  return { ok: true, text };
 }
 
 // Merge `branch` into whatever the checkout at `cwd` has checked out, always
@@ -1074,7 +1273,7 @@ async function rehomeChangelogConflict(repo, messageFile, headBefore, stages, ba
 // are needed because `--no-ff` on an already-merged branch prints "Already up
 // to date", exits 0, and creates NO commit — reading `ok` alone would report a
 // merge that never happened.
-async function mergeNoFf(cwd, branch, messageFile) {
+async function mergeNoFf(cwd, branch, messageFile, { unionPaths = [] } = {}) {
   const repo = await repoToplevel(cwd);
   if (!repo) return { ok: false, sha: null, moved: false, error: 'not a git repository' };
   if (!branch) return { ok: false, sha: null, moved: false, error: 'no branch given' };
@@ -1084,7 +1283,7 @@ async function mergeNoFf(cwd, branch, messageFile) {
   const r = await git(repo, ['merge', '--no-ff', '--no-edit', '-F', String(messageFile), branch]);
   if (!r.ok) {
     const output = `${r.stdout || ''}${r.stderr || ''}`.trim() || `git merge exited ${r.code}`;
-    const union = await unionChangelogConflict(repo, messageFile, headBefore)
+    const union = await unionChangelogConflict(repo, messageFile, headBefore, unionPaths)
       .catch((e) => ({ ok: false, reason: e && e.message ? e.message : String(e) }));
     if (union.ok) return union;
     const ab = await git(repo, ['merge', '--abort']);
@@ -1093,7 +1292,8 @@ async function mergeNoFf(cwd, branch, messageFile) {
     // genuinely half-applied merge does.
     const mh = await git(repo, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']);
     const wedged = mh.ok && !!mh.stdout.trim();
-    const base = union.conflict ? `${output}\n(CHANGELOG-only union not applied: ${union.reason})` : output;
+    const label = unionPaths && unionPaths.length ? 'union-paths union' : 'CHANGELOG-only union';
+    const base = union.conflict ? `${output}\n(${label} not applied: ${union.reason})` : output;
     return {
       ok: false, sha: null, moved: false, aborted: ab.ok, wedged, headBefore,
       error: wedged
@@ -1113,7 +1313,7 @@ async function mergeNoFf(cwd, branch, messageFile) {
   };
 }
 
-async function mergeCheck(cwd, target, branch) {
+async function mergeCheck(cwd, target, branch, { unionPaths = [] } = {}) {
   if (!target) return { ok: false, error: 'no merge target given' };
   if (!branch) return { ok: false, error: 'no branch given' };
   const r = await git(cwd, ['merge-tree', '--write-tree', '--name-only', target, branch]);
@@ -1125,6 +1325,10 @@ async function mergeCheck(cwd, target, branch) {
     const conflicted = [...new Set(lines.slice(1, end === -1 ? undefined : end).map((s) => s.trim()).filter(Boolean))];
     if (conflicted.length === 1 && conflicted[0] === 'CHANGELOG.md') {
       return { ok: true, clean: true, changelogOnly: true, tree, conflicted };
+    }
+    const listed = new Set(Array.isArray(unionPaths) ? unionPaths : []);
+    if (listed.size && conflicted.every((p) => p === 'CHANGELOG.md' || listed.has(p))) {
+      return { ok: true, clean: true, unionOnly: true, tree, conflicted };
     }
     return { ok: true, clean: false, tree, conflicted };
   }

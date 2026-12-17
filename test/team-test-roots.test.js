@@ -136,6 +136,7 @@ function mkVerbFixture(manifestExtra = {}) {
     teamsDir: path.join(home, 'teams'),
     refreshAppMenu: () => {},
     setTeamTestRoots: tm.setTeamTestRoots,
+    setTeamUnionPaths: tm.setTeamUnionPaths,
   };
   const SessionManager = createSessionManager(deps);
   const m = new SessionManager();
@@ -186,6 +187,53 @@ test('_handleTeamTestRoots: a missing directory, a bad shape, too many, and a no
   assert.deepStrictEqual(await f.verb('hand-1', '[agent:team test-roots off]'),
     ['[agent:team] error: only the team lead (lead) can edit team metadata']);
   assert.deepStrictEqual(disk(f.file).testRoots, ['test']);
+});
+
+test('_handleTeamUnionPaths: bare shows none, a set stores the files, bare shows them, off clears', async () => {
+  const f = mkVerbFixture();
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths]'),
+    ['[agent:team] union paths of team: none (not set — only a CHANGELOG.md conflict is resolved at the merge; [agent:team union-paths <path> …] sets it)']);
+  fs.mkdirSync(path.join(f.root, 'data'));
+  fs.writeFileSync(path.join(f.root, 'data', 'list.json'), '[]\n');
+  fs.writeFileSync(path.join(f.root, 'log.md'), '# log\n');
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths data/list.json log.md]'),
+    ['[agent:team] union paths of team set to data/list.json log.md — a merge conflict confined to CHANGELOG.md and these files is now resolved by keeping both sides']);
+  assert.deepStrictEqual(disk(f.file).unionPaths, ['data/list.json', 'log.md']);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths]'),
+    ['[agent:team] union paths of team: data/list.json log.md (set in team.json; a merge conflict confined to CHANGELOG.md and these files is resolved by keeping both sides)']);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths off]'),
+    ['[agent:team] union paths of team cleared — only a CHANGELOG.md conflict is resolved at the merge']);
+  assert.strictEqual('unionPaths' in disk(f.file), false);
+});
+
+test('_handleTeamUnionPaths: a missing file, a directory, an absolute path, .., a glob and a non-lead are refused and nothing is written', async () => {
+  const f = mkVerbFixture({ unionPaths: ['log.md'] });
+  fs.writeFileSync(path.join(f.root, 'log.md'), '# log\n');
+  fs.mkdirSync(path.join(f.root, 'data'));
+  const shape = (p) => [`[agent:team] error: union path "${p}" is not a repo-relative file — at most 200 characters, no .., empty or dot segment, no whitespace, no glob character and no leading / or -`];
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths log.md nope.json]'),
+    [`[agent:team] error: union path "nope.json" is not a file in ${f.root}`]);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths data]'),
+    [`[agent:team] error: union path "data" is not a file in ${f.root}`]);
+  fs.symlinkSync(path.join(f.root, 'log.md'), path.join(f.root, 'link.md'));
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths link.md]'),
+    [`[agent:team] error: union path "link.md" is not a file in ${f.root}`]);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths /etc/hosts]'), shape('/etc/hosts'));
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths ../log.md]'), shape('../log.md'));
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team union-paths data/*.json]'), shape('data/*.json'));
+  assert.deepStrictEqual(await f.verb('hand-1', '[agent:team union-paths off]'),
+    ['[agent:team] error: only the team lead (lead) can edit team metadata']);
+  assert.deepStrictEqual(disk(f.file).unionPaths, ['log.md']);
+});
+
+test('loadManifest: an invalid unionPaths is dropped and reported, a valid one loads', () => {
+  const ok = mkHome({ unionPaths: ['data/list.json'] });
+  assert.deepStrictEqual(ok.tm.loadManifest('team').unionPaths, ['data/list.json']);
+  const bad = mkHome({ unionPaths: ['data/*.json'] });
+  const team = bad.tm.loadManifest('team');
+  assert.strictEqual('unionPaths' in team, false);
+  assert.deepStrictEqual(team.droppedFields.filter((d) => d.field === 'unionPaths'),
+    [{ role: null, field: 'unionPaths', status: 'invalid', remedy: null }]);
 });
 
 function execEnvFor(team) {

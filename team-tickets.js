@@ -26,7 +26,7 @@ const { OUTPUT_UNREAD_NOTICE, phaseEnv, localPhaseEnv, localPhaseDropped, envDro
 const { cleanCustom, customName } = require('./box-args');
 const {
   matchSeatRole, nameRole, defaultLeadSeat, ROLE_RE, RESERVED_ROLE_KEYS, STOCK_ROLE_DEFS,
-  DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, effectiveHandCap, DONE_VALUES, normalizeDone, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
+  DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, effectiveHandCap, DONE_VALUES, normalizeDone, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
   TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS,
 } = require('./team-manifest');
 const {
@@ -2347,7 +2347,7 @@ function createTicketMethods(deps, shared) {
           return;
         }
         const mergeStartedAt = Date.now();
-        merged = await gitWorktree.mergeNoFf(site, reviewedSha, msgFile)
+        merged = await gitWorktree.mergeNoFf(site, reviewedSha, msgFile, { unionPaths: team.unionPaths || [] })
           .catch((e) => ({ ok: false, error: e.message }));
         if (!merged.ok) {
           // Report off `wedged`, never `aborted`: a merge that failed before it started also fails to
@@ -2471,7 +2471,7 @@ function createTicketMethods(deps, shared) {
         const mergedTip = await gitWorktree.revParse(team.root, `${merged.sha}^2`).catch(() => null);
         const branchTip = await gitWorktree.revParse(team.root, branch).catch(() => null);
         this._notifyMergeLanded(team, ticketId, {
-          branch, target, sha: merged.sha, rounds, summary: suite ? `${suite.summary}${this._suiteWhere(suite)}` : null, changelog, unioned: merged.unioned, rehomed: merged.rehomed, rehomeFailed: merged.rehomeFailed, closeOut, mergedTip, branchTip,
+          branch, target, sha: merged.sha, rounds, summary: suite ? `${suite.summary}${this._suiteWhere(suite)}` : null, changelog, unioned: merged.unioned, unionedPaths: merged.unionedPaths, rehomed: merged.rehomed, rehomeFailed: merged.rehomeFailed, closeOut, mergedTip, branchTip,
           slow: slowPass ? suite.slow.filter((n) => !mergeSlowOwned.includes(n)) : null,
           slowOwned: slowPass ? mergeSlowOwned : null, late: suite ? this._suiteLateRed(suite) : null, envLine: suite ? envDroppedLine(suite.envDropped) : null, staged,
         });
@@ -2512,7 +2512,7 @@ function createTicketMethods(deps, shared) {
       }
     },
 
-    _notifyMergeLanded(team, ticketId, { branch, target = null, sha, rounds, summary, changelog, unioned, rehomed = null, rehomeFailed = null, closeOut = null, slow = null, slowOwned = null, mergedTip = null, branchTip = null, late = null, envLine = null, staged = false }) {
+    _notifyMergeLanded(team, ticketId, { branch, target = null, sha, rounds, summary, changelog, unioned, unionedPaths = null, rehomed = null, rehomeFailed = null, closeOut = null, slow = null, slowOwned = null, mergedTip = null, branchTip = null, late = null, envLine = null, staged = false }) {
       try {
         const into = target || gitWorktree.mergeTargetForSync(team, this._loadTicket(team, ticketId));
         const collapse = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
@@ -2546,7 +2546,7 @@ function createTicketMethods(deps, shared) {
               + `The loop could not close it out: ${wideLine(closeOutDetail(ticketId, (closeOut && closeOut.text) || 'it did not run'))}`;
         const quiet = closedOutOk && !closeOut.already
           && !(mergedTip && branchTip && mergedTip !== branchTip)
-          && !(slow && slow.length) && !(slowOwned && slowOwned.length) && !unioned && !rehomed && !rehomeFailed && !stamp && !bypassed && !late && !envLine
+          && !(slow && slow.length) && !(slowOwned && slowOwned.length) && !unioned && !(unionedPaths && unionedPaths.length) && !rehomed && !rehomeFailed && !stamp && !bypassed && !late && !envLine
           && measured && (changelog.touched === true || changelog.present === false);
         const unchecked = `No cold review and no suite on ${into} after the merge: staging tickets are checked when the branch is.`;
         const body = quiet
@@ -2566,6 +2566,7 @@ function createTicketMethods(deps, shared) {
           ...(slowOwned && slowOwned.length ? [`slow gate tripped by tests this diff touched (load-only, 0 failing; merge kept): ${defuseSenderLines(wideLine(slowOwned.join('; ')))}`] : []),
           ...(slow && slow.length ? [`slow gate tripped by tests outside this diff: ${defuseSenderLines(wideLine(slow.join('; ')))}`] : []),
           ...(unioned ? [`${unioned} conflicted with a bullet another ticket merged first; the loop kept BOTH (the earlier one above this ticket's). Read ## Unreleased once before the next release.`] : []),
+          ...(unionedPaths && unionedPaths.length ? [`${defuseSenderLines(unionedPaths.join(', '))} conflicted with a change another ticket merged first; the file(s) are on the team's union-paths, so the loop kept BOTH sides (the earlier ticket's first).`] : []),
           ...(rehomed ? [`${rehomed.file}: a release stamped the section this branch wrote into, so the loop moved its ${rehomed.lines} added line(s) under the current ## Unreleased, after the bullets already there.`] : []),
           ...(rehomeFailed ? [`CHANGELOG.md: this branch's added line(s) are still under a release heading stamped after it was cut — the loop could not move them under ## Unreleased (${defuseSenderLines(oneLine(rehomeFailed))}). Move them by hand before the next release.`] : []),
           ...(stamp ? [`Verify suite was re-measured. First run: ${defuseSenderLines(oneLine(stamp.first)) || 'unrecorded'} (${defuseSenderLines(wideLine(stamp.firstFailing)) || 'no names recorded'}).`] : []),
@@ -3153,6 +3154,10 @@ function createTicketMethods(deps, shared) {
             this._handleTeamTestRoots(team, intent, reply);
             return;
           }
+          case 'union-paths': {
+            this._handleTeamUnionPaths(team, intent, reply);
+            return;
+          }
           case 'done': {
             this._handleTeamDone(team, intent, reply);
             return;
@@ -3177,7 +3182,7 @@ function createTicketMethods(deps, shared) {
             return;
           }
           default:
-            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | staging | test-roots | done | worktrees | hands | runner`);
+            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | staging | test-roots | union-paths | done | worktrees | hands | runner`);
         }
       } catch (err) {
         reply(`error: ${err.message}`);
@@ -3586,6 +3591,42 @@ function createTicketMethods(deps, shared) {
       }
       const m = deps.setTeamTestRoots(team.name, picked);
       reply(`test roots of ${team.name} set to ${m.testRoots.join(' ')} — a hand's own test run now finds the tests for its changed code there`);
+    },
+
+    _handleTeamUnionPaths(team, intent, reply) {
+      const paths = Array.isArray(intent.paths) ? intent.paths : [];
+      if (!paths.length) {
+        reply(team.unionPaths
+          ? `union paths of ${team.name}: ${team.unionPaths.join(' ')} (set in team.json; a merge conflict confined to CHANGELOG.md and these files is resolved by keeping both sides)`
+          : `union paths of ${team.name}: none (not set — only a CHANGELOG.md conflict is resolved at the merge; [agent:team union-paths <path> …] sets it)`);
+        return;
+      }
+      if (paths.length === 1 && paths[0] === 'off') {
+        deps.setTeamUnionPaths(team.name, null);
+        reply(`union paths of ${team.name} cleared — only a CHANGELOG.md conflict is resolved at the merge`);
+        return;
+      }
+      if (paths.length > UNION_PATHS_MAX) {
+        reply(`error: union-paths takes 1 to ${UNION_PATHS_MAX} files — got ${paths.length}`);
+        return;
+      }
+      const picked = [];
+      for (const p of paths) {
+        const n = normalizeUnionPaths([p]);
+        if (!n) {
+          reply(`error: union path "${p.slice(0, 80)}" is not a repo-relative file — at most 200 characters, no .., empty or dot segment, no whitespace, no glob character and no leading / or -`);
+          return;
+        }
+        let isFile = false;
+        try { isFile = fs.lstatSync(path.join(team.root, n[0])).isFile(); } catch { isFile = false; }
+        if (!isFile) {
+          reply(`error: union path "${n[0]}" is not a file in ${team.root}`);
+          return;
+        }
+        picked.push(n[0]);
+      }
+      const m = deps.setTeamUnionPaths(team.name, picked);
+      reply(`union paths of ${team.name} set to ${m.unionPaths.join(' ')} — a merge conflict confined to CHANGELOG.md and these files is now resolved by keeping both sides`);
     },
 
     _handleTeamDone(team, intent, reply) {
@@ -7402,7 +7443,7 @@ function createTicketMethods(deps, shared) {
           return;
         }
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} verify: merge check against ${target}` });
-        const mc = await gitWorktree.mergeCheck(team.root, target, branch)
+        const mc = await gitWorktree.mergeCheck(team.root, target, branch, { unionPaths: team.unionPaths || [] })
           .catch((e) => ({ ok: false, error: e && e.message ? e.message : String(e) }));
         if (!current(this._loadTicket(team, ticketId))) return;
         if (!mc.ok) {

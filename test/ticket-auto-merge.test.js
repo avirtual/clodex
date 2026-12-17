@@ -4216,11 +4216,10 @@ test('no code path in the merge can push, and none stages with -A', () => {
   // the CHANGELOG union has to stage the file it just resolved before it can
   // commit the merge. A single literal pathspec is what makes that safe — it
   // stages that one path and nothing else, so a sibling seat's uncommitted work
-  // is unreachable from it, which is the property the ban was protecting. Any
-  // other add shape, including a second pathspec or a variable, still reds.
+  // is unreachable from it, which is the property the ban was protecting.
   for (const m of gw.match(/\['add'[^\]]*\]/g) || []) {
-    assert.strictEqual(m, "['add', 'CHANGELOG.md']",
-      `git-worktree.js may stage only the unioned CHANGELOG.md by literal path, not ${m}`);
+    assert.ok(["['add', 'CHANGELOG.md']", "['add', '--', `:(literal)${file}`]"].includes(m),
+      `git-worktree.js may stage only the unioned CHANGELOG.md or one resolved union-paths file by literal pathspec, not ${m}`);
   }
   assert.match(gw, /\['add', 'CHANGELOG\.md'\]/,
     'ENTER: the one permitted add is really present, or the loop above vacuously passes over a module that stages nothing');
