@@ -420,7 +420,7 @@ function allowsText(s, timeOf) {
 }
 
 function peerTeamText(s, timeOf) {
-  const state = s.stale ? 'this peer changed: remove and assign it again' : s.online ? 'connected' : 'not connected';
+  const state = s.stale ? 'this peer changed: remove and assign it again' : s.replaced ? 'the team was replaced on that machine by a new team of the same name: remove it and add the team again' : s.online ? 'connected' : 'not connected';
   return `${s.team} on ${s.peer} · ${state} · ${allowsText(s, timeOf)}`;
 }
 

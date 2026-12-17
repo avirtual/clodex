@@ -13,6 +13,7 @@ const NODE_RE = /^n[0-9a-f]{16}$/;
 const PEER_ID_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const PEER_ONLY = 'a team on another Clodex is assigned only by the operator, at the desktop';
 const TEAM_ID_RE = /^((?!\.+@)[a-zA-Z0-9._-]{1,64})@(\d{1,16})$/;
+const PEER_TEAM_RE = /^[a-zA-Z0-9._:-]{1,128}$/;
 const CHANGES = Object.freeze(['add-member', 'rename-label', 'remove-member', 'add-source', 'remove-source', 'move-source']);
 const PROPOSE_VERB = 'propose_assignment';
 
@@ -36,6 +37,7 @@ function keyOf(source) {
 function validSource(s) {
   if (!s || typeof s !== 'object') return false;
   if (s.peer !== undefined && s.peer !== true) return false;
+  if (s.teamId !== undefined && (s.peer !== true || !PEER_TEAM_RE.test(String(s.teamId)))) return false;
   const nodeOk = s.peer ? PEER_ID_RE.test(String(s.node)) && !NODE_RE.test(String(s.node)) : NODE_RE.test(String(s.node));
   return nodeOk && Number.isSafeInteger(s.nodeGen) && s.nodeGen > 0
     && typeof s.team === 'string' && !!nameOf(s.team) && LABEL_RE.test(nameOf(s.team));
@@ -132,7 +134,8 @@ function createMembers({
     const live = new Map();
     for (const [id, p] of now) {
       const names = Array.isArray(p.teams) ? [...new Set(p.teams.filter(label))].sort() : null;
-      live.set(id, { id, label: String(p.label || id), gen: gens[id].gen, online: p.online === true, teams: names });
+      const ids = p.ids && typeof p.ids === 'object' ? p.ids : null;
+      live.set(id, { id, label: String(p.label || id), gen: gens[id].gen, online: p.online === true, teams: names, ids });
     }
     return { gens, live, bumped };
   }
@@ -220,7 +223,8 @@ function createMembers({
     for (const p of seen.live.values()) {
       for (const name of p.teams || []) {
         const s = { node: p.id, nodeGen: p.gen, team: teamIdOf(name, 0), peer: true };
-        peerLive.set(keyOf(s), { ...s, name, peerLabel: p.label, online: p.online });
+        const reported = p.ids && Object.hasOwn(p.ids, name) && PEER_TEAM_RE.test(String(p.ids[name])) ? String(p.ids[name]) : null;
+        peerLive.set(keyOf(s), { ...s, name, peerLabel: p.label, online: p.online, reported });
       }
     }
     const owner = new Map();
@@ -236,8 +240,10 @@ function createMembers({
         if (!s.peer) return { ...s, key, name: nameOf(s.team), live: liveKeys.has(key) };
         const g = seen.gens[s.node];
         const p = seen.live.get(s.node);
+        const now = peerLive.get(key);
         return {
           ...s, key, name: nameOf(s.team), live: peerLive.has(key), stale: !g || g.gen !== s.nodeGen,
+          replaced: typeof s.teamId === 'string' && !!now && !!now.reported && now.reported !== s.teamId,
           peerLabel: p ? p.label : (g && g.label) || s.node, online: !!p && p.online, configured: !!p,
         };
       });
@@ -309,7 +315,7 @@ function createMembers({
       if (change.peer !== undefined && !desktop) return coded('refused', PEER_ONLY);
       const peerSrc = change.peer !== undefined && label(change.team) ? [...v.peerLive.values()].find((s) => s.node === change.peer && s.name === change.team) : null;
       const src = change.peer !== undefined
-        ? (peerSrc ? { node: peerSrc.node, nodeGen: peerSrc.nodeGen, team: peerSrc.team, peer: true } : null)
+        ? (peerSrc ? { node: peerSrc.node, nodeGen: peerSrc.nodeGen, team: peerSrc.team, peer: true, ...(peerSrc.reported ? { teamId: peerSrc.reported } : {}) } : null)
         : label(change.team) ? v.live.get(change.team) : null;
       if (!src) return coded('invalid', change.peer !== undefined ? `no team ${change.team} on a connected peer ${change.peer}` : `no local team ${change.team}`);
       if (change.key !== undefined && change.key !== keyOf(src)) return coded('stale', `team ${change.team} changed; refresh and try again`);
@@ -345,7 +351,19 @@ function createMembers({
     return { ok: true, rev: next.rev, lost, touched: [...touched].sort() };
   }
 
-  return { node, view, table, computed, teamsOf, peerSourcesOf, peerSources, ownerOfTeam, apply, observe, stored: () => read().table, file: tableFile };
+  function bindPeer(key, teamId) {
+    const r = read();
+    if (!r.table) return null;
+    const s = Object.values(r.table.members).flatMap((m) => m.sources).find((x) => x.peer === true && keyOf(x) === key);
+    if (!s) return null;
+    if (typeof s.teamId === 'string') return s.teamId;
+    if (!PEER_TEAM_RE.test(String(teamId))) return null;
+    s.teamId = String(teamId);
+    writeAtomic(tableFile, r.table);
+    return s.teamId;
+  }
+
+  return { node, view, table, computed, teamsOf, peerSourcesOf, peerSources, ownerOfTeam, apply, observe, bindPeer, stored: () => read().table, file: tableFile };
 }
 
-module.exports = { createMembers, keyOf, teamIdOf, nameOf, validTable, fingerprint, TABLE_FILE, NODE_FILE, PEERS_FILE, CHANGES, PROPOSE_VERB, LABEL_RE, PEER_ONLY, peerLabelOf, peerDest };
+module.exports = { createMembers, keyOf, teamIdOf, nameOf, validTable, fingerprint, TABLE_FILE, NODE_FILE, PEERS_FILE, CHANGES, PROPOSE_VERB, LABEL_RE, PEER_ONLY, PEER_TEAM_RE, peerLabelOf, peerDest };
