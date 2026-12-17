@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Assistant: a question that names a machine or a team now reaches the member that holds it; before, the generalist could answer that it found nothing.
+
 ## 5.252.0 — 2026-12-18
 
 - Assistant: acts on a team on another machine over the connection you already have; no client token is needed. A client token is now only a way to limit what one client may do.
