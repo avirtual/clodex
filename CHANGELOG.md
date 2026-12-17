@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A seat spawned by another seat inherits that seat's tool denies; the spawn reply now names the ones added beyond the template, so a missing tool is explained at spawn time.
+
 ## 5.251.1 — 2026-12-17
 
 - Teams: a listed JSON file is merged by adding the new entries as written, so a hand-formatted file is no longer refused.

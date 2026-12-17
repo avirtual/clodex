@@ -803,6 +803,19 @@ function createTicketMethods(deps, shared) {
       const disabledTools = inherited('disabledTools');
       const shellDenyList = operator ? [] : inherited('shellDeny');
       const shellDeny = shellDenyList.length ? shellDenyList : null;
+      const beyondTemplate = (key, list) => {
+        const own = Array.isArray(tpl && tpl[key]) ? tpl[key] : [];
+        return list.filter((x) => !own.includes(x));
+      };
+      const toolsAdded = beyondTemplate('disabledTools', disabledTools);
+      const builtinsAdded = beyondTemplate('denyBuiltins', denyBuiltins);
+      const shellAdded = beyondTemplate('shellDeny', shellDenyList).length;
+      const inheritedNote = (toolsAdded.length || builtinsAdded.length)
+        ? ` — inherited from ${spawner.name} beyond the template, denied on ${name}: `
+          + [toolsAdded.join(', '), builtinsAdded.length ? `agents: ${builtinsAdded.join(', ')}` : ''].filter(Boolean).join('; ')
+          + (shellAdded ? `; and ${shellAdded} shell rule${shellAdded === 1 ? '' : 's'}` : '')
+          + ' — a seat cannot give a child a tool it is denied; the operator can enable them on the child'
+        : '';
       const seatGrants = clampToSpawner(tpl && tpl.execCommands, 'execCommands');
       const mcpServers = clampToSpawner(tpl && tpl.mcpServers, 'mcpServers').map(String);
       const execDropped = Array.isArray(tpl && tpl.execCommands)
@@ -959,6 +972,7 @@ function createTicketMethods(deps, shared) {
             + (coreDropped.length ? ` — privileged intents are operator grants a template cannot carry, dropped: ${coreDropped.join(', ')}` : '')
             + (pluginDropped.length ? ` — plugin intents ${spawner.name} does not hold, dropped: ${pluginDropped.join(', ')} (the operator grants them in the seat's Intents checklist)` : '')
             + (execDropped.length ? ` — exec commands ${spawner.name} does not hold, dropped: ${execDropped.join(', ')}` : '')
+            + inheritedNote
             + (envDropped.length ? ` — env keys not allowed, dropped: ${envDropped.join(', ')}` : '')
             + (envClamped.length ? ` — env ${envClamped.join(', ')} is neither ${spawner.name}'s own value nor a registered account dir, dropped` : '')
             + (envBadType.length ? ` — env keys [${envBadType.join(', ')}] are allowed but their values are not strings — dropped (quote the value in the template)` : ''));
