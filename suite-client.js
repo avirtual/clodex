@@ -1773,7 +1773,7 @@ function createChannelHost({
     }
     return say({
       ...(box ? { box: { isolation: ran.isolation || null, imageId: (ran.box && ran.box.imageId) || null } } : {}),
-      run: 'remote', runner: inflight.name, status: r.status, signal: r.signal, stdout: r.stdout, stderr: r.stderr,
+      run: 'remote', runner: inflight.name, ...(out.record && out.record.id ? { runId: out.record.id } : {}), status: r.status, signal: r.signal, stdout: r.stdout, stderr: r.stderr,
       error: null, unknown: null, treeHash: r.treeHash, note: [note, askedNote, aloneNote(out.record), pooled, recorded ? null : r.notice].filter(Boolean).join(' ') || note, ...(out.rerouted ? { rerouted: out.rerouted } : {}),
       ...(r.output ? { output: r.output } : {}),
       ...(recorded ? { recorded } : {}),

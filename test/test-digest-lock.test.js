@@ -30,6 +30,7 @@ const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'test-digest.sh');
+delete process.env.CLODEX_SEAT;
 
 // A spawn that never returned an ANSWER, told apart from one that answered
 // wrongly — and the distinction is the whole point.
@@ -804,7 +805,7 @@ test('lock: npm test reclaims a lock whose holder is dead, and releases on exit'
 // contain that string" — a spawn error naming the fixture path satisfies any
 // substring grep, and does it in the case where the script emitted nothing.
 function runDigest({
-  tap, exit, cwd, seed, holdLock, then, home: homeIn,
+  tap, exit, cwd, seed, holdLock, then, home: homeIn, seat,
 }) {
   const root = mkTmpRoot('d-');
   fs.mkdirSync(path.join(root, 'scripts'));
@@ -832,26 +833,40 @@ function runDigest({
     ...process.env,
     PATH: `${path.join(root, 'bin')}${path.delimiter}${process.env.PATH}`,
     CLODEX_HOME: home,
+    HOME: path.dirname(home),
   };
   delete env.NODE_TEST_CONTEXT;
-  const keep = path.join(home, 'test-failures', 'last.txt');
+  delete env.CLODEX_SEAT;
+  if (seat !== undefined) env.CLODEX_SEAT = seat;
+  const seatDir = path.join(home, 'test-failures', seatDirOf(seat));
   const lastFile = path.join(root, '.test-digest.last');
+  const seedFile = path.join(seatDir, 'seed.txt');
   if (seed !== undefined) {
-    fs.mkdirSync(path.dirname(keep), { recursive: true });
-    fs.writeFileSync(keep, seed);
+    fs.mkdirSync(seatDir, { recursive: true });
+    fs.writeFileSync(seedFile, seed);
+    const past = Date.now() / 1000 - 60;
+    fs.utimesSync(seedFile, past, past);
   }
-  const keepRed = path.join(home, 'test-failures', 'last-red.txt');
-  const spawnOne = () => withRetry('runDigest', () => spawnSync(
-    '/bin/sh', [path.join(root, 'scripts', 'test-digest.sh')],
-    { encoding: 'utf-8', cwd: cwd || root, timeout: 60000, env },
-  ));
+  const spawnOne = () => {
+    const before = new Set(seatLogs(seatDir));
+    const res = withRetry('runDigest', () => spawnSync(
+      '/bin/sh', [path.join(root, 'scripts', 'test-digest.sh')],
+      { encoding: 'utf-8', cwd: cwd || root, timeout: 60000, env },
+    ));
+    const fresh = seatLogs(seatDir).filter((n) => !before.has(n));
+    return { res, keep: path.join(seatDir, fresh.length === 1 ? fresh[0] : '<no new log>') };
+  };
+  const readIf = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf-8') : null);
+  const showOf = (p) => `~${p.slice(path.dirname(home).length)}`;
   try {
-    let res = spawnOne();
+    let { res, keep } = spawnOne();
     let firstDigest;
+    let firstKeep = null;
     if (then) {
       firstDigest = (res.stderr || '').split('\n').filter((l) => l.trim() !== '').pop();
+      firstKeep = keep;
       stubNode(then.tap, then.exit);
-      res = spawnOne();
+      ({ res, keep } = spawnOne());
     }
     const lines = (res.stderr || '').split('\n').filter((l) => l.trim() !== '');
     return {
@@ -861,12 +876,23 @@ function runDigest({
       digest: lines[lines.length - 1],
       code: res.status,
       keep,
-      keepRed,
-      kept: fs.existsSync(keep) ? fs.readFileSync(keep, 'utf-8') : null,
-      keptRed: fs.existsSync(keepRed) ? fs.readFileSync(keepRed, 'utf-8') : null,
-      last: fs.existsSync(lastFile) ? fs.readFileSync(lastFile, 'utf-8') : null,
+      shown: showOf(keep),
+      firstShown: firstKeep && showOf(firstKeep),
+      kept: readIf(keep),
+      firstKept: firstKeep && readIf(firstKeep),
+      seedKept: readIf(seedFile),
+      logs: seatLogs(seatDir),
+      last: readIf(lastFile),
     };
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
+function seatDirOf(seat) {
+  return seat === undefined ? '@none' : seat;
+}
+
+function seatLogs(dir) {
+  try { return fs.readdirSync(dir).filter((n) => n.endsWith('.txt')).sort(); } catch { return []; }
 }
 
 // The digest carries the run's own wall time, which is elapsed real time and so
@@ -924,7 +950,7 @@ test('digest: every line the digest can emit names the tree it measured', () => 
     // that never ran, which every assertion below would then be about nothing.
     assert.ok(r.lines.length > 0,
       `ENTER: ${c.what}: the script wrote nothing to stderr, so there is no digest to check`);
-    assertDigest(r.digest, c.digest(r.tree, r.keep),
+    assertDigest(r.digest, c.digest(r.tree, r.shown),
       `${c.what}: the whole digest line, tree marker included — a number with no statement of `
       + 'what it measured is the false-green this marker exists to prevent');
     assert.strictEqual(r.code, c.code,
@@ -1135,7 +1161,7 @@ test('keep: the digest NAMES the preserved file, or nobody can find it', () => {
   // The WHOLE line. A substring check for the path would also pass on a line
   // that lost the failing NAMES to it — and the names are the half worth more.
   assertDigest(r.digest,
-    `[${r.tree}] 2/4 green, 2 failing (${r.keep}) (${WALL}): the failing subtest; outer suite`,
+    `[${r.tree}] 2/4 green, 2 failing (${r.shown}) (${WALL}): the failing subtest; outer suite`,
     'the digest must name the file AND keep the failing names — a file nothing points at is '
     + 'as good as discarded, and a path that evicts the names makes the line worse');
   assert.strictEqual(r.code, 1, 'preserving the output must not change the verdict');
@@ -1152,31 +1178,24 @@ test('keep: a GREEN run writes nothing at all', () => {
 
 const SENTINEL = 'not ok 1 - A FAILURE FROM AN EARLIER RUN\n';
 
-test('keep: a green run removes the dump an earlier failure left', () => {
-  // The dump is one fixed file with no expiry, so after a green run it holds a
-  // failure OLDER than the verdict just printed. An agent cats it as evidence
-  // about the run it just made and reads a regression that is already fixed —
-  // twice on t654/t655. The green arm is where the file stops being true.
+test('keep: a green run leaves the seat\'s earlier failure log in place', () => {
   const r = runDigest({ ...PASS_CASE, seed: SENTINEL });
   assertDigest(r.digest, `[${r.tree}] 3/3 green (${WALL})`,
     'ENTER: the green arm did not run, so nothing below is about a green run');
-  assert.strictEqual(r.kept, null,
-    'a green run left the older failure dump in place, which the next reader takes for evidence '
-    + 'about this run');
+  assert.strictEqual(r.kept, null, 'the green run wrote a failure log');
+  assert.strictEqual(r.seedKept, SENTINEL, 'the green run moved or rewrote the earlier log');
 });
 
-test('keep: the red run a green re-measure follows keeps its evidence under the sibling name', () => {
+test('keep: the red run a green re-measure follows keeps its evidence at the path its digest named', () => {
   const r = runDigest({ ...RICH_FAIL_CASE, then: PASS_CASE });
-  assertDigest(r.firstDigest || '', `[${r.tree}] 2/4 green, 2 failing (${r.keep}) (${WALL}): `
-    + 'the failing subtest; outer suite',
-  'ENTER: the first run was not red, so the green arm below had no evidence to preserve');
+  assert.ok(r.firstKept !== null, 'ENTER: the first run preserved nothing');
+  assert.ok(r.firstShown && (r.firstDigest || '').includes(`(${r.firstShown})`),
+    `ENTER: the first digest does not name the first run's log: ${r.firstDigest}`);
   assertDigest(r.digest, `[${r.tree}] 3/3 green (${WALL})`,
     'ENTER: the second run was not green, so this is not the re-measure case');
-  assert.ok(r.keptRed !== null, 'the green re-measure destroyed the red run it followed: its '
-    + 'evidence is the only account of why a re-measure happened');
-  assert.match(r.keptRed, /^ *not ok 1 - the failing subtest$/m,
-    'the preserved red holds no failing row, so it names nothing a reader can act on');
-  assert.match(r.keptRed, /Expected values to be strictly deep-equal/,
+  assert.match(r.firstKept, /^ *not ok 1 - the failing subtest$/m,
+    'the green re-measure destroyed the red run it followed');
+  assert.match(r.firstKept, /Expected values to be strictly deep-equal/,
     'the failing ROW survived but the assertion text did not — that is the half worth keeping');
 });
 
@@ -1184,33 +1203,79 @@ test('keep: the green digest names only its own run, never the red it just prese
   const r = runDigest({ ...RICH_FAIL_CASE, then: PASS_CASE });
   assertDigest(r.digest, `[${r.tree}] 3/3 green (${WALL})`,
     'the green line gained a path: it points at evidence that is not about this run');
-  assert.strictEqual(r.kept, null,
-    'the current-run name still holds the older failure, which the next reader takes for evidence '
-    + 'about the green run');
+  assert.strictEqual(r.kept, null, 'the green run wrote a failure log');
 });
 
-test('keep: the preserved red is ONE file, overwritten, not a growing set', () => {
-  const home = mkTmpRoot('clx-t916-home-');
+test('keep: two seats\' failing runs each keep their own log, at the path each digest names', () => {
+  const home = mkTmpRoot('clx-t2797-home-');
   try {
-    const first = runDigest({ ...RICH_FAIL_CASE, then: PASS_CASE, home });
-    assert.ok(first.keptRed !== null, 'ENTER: the first cycle preserved nothing to overwrite');
-    const second = runDigest({ ...ALT_FAIL_CASE, then: PASS_CASE, home });
-    assert.match(String(second.keptRed), /not ok 1 - a different failing subtest/,
-      'the second cycle did not overwrite the first: the name now holds stale evidence');
-    assert.deepStrictEqual(fs.readdirSync(path.join(home, 'test-failures')).sort(), ['last-red.txt'],
-      'the dump directory grew a file per cycle — one fixed name is what bounds it without a prune');
+    const a = runDigest({ ...RICH_FAIL_CASE, home, seat: 'seat-a' });
+    const b = runDigest({ ...ALT_FAIL_CASE, home, seat: 'seat-b' });
+    assert.ok(a.digest.includes(`(${a.shown})`) && b.digest.includes(`(${b.shown})`),
+      `ENTER: a digest does not name its run's log: ${a.digest} / ${b.digest}`);
+    assert.match(a.keep, /\/test-failures\/seat-a\/\d{8}T\d{6}Z-\d+\.txt$/);
+    const aNow = fs.readFileSync(a.keep, 'utf-8');
+    assert.match(aNow, /^ *not ok 1 - the failing subtest$/m, 'seat A\'s log lost its own failure');
+    assert.ok(!aNow.includes('a different failing subtest'), 'seat B\'s run replaced seat A\'s log');
+    assert.match(aNow, /^# seat: {2}seat-a$/m);
+    assert.match(fs.readFileSync(b.keep, 'utf-8'), /not ok 1 - a different failing subtest/);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test('keep: a failing run OVERWRITES the older dump rather than being cleared', () => {
-  // CONTROL for the green clear: the removal must be the green arm's, not a
-  // blanket wipe that costs a failing run the evidence it just captured.
+test('keep: a green run by seat B leaves seat A\'s log in place', () => {
+  const home = mkTmpRoot('clx-t2797-home-');
+  try {
+    const a = runDigest({ ...RICH_FAIL_CASE, home, seat: 'seat-a' });
+    assert.ok(a.kept !== null, 'ENTER: seat A preserved nothing');
+    const b = runDigest({ ...PASS_CASE, home, seat: 'seat-b' });
+    assertDigest(b.digest, `[${b.tree}] 3/3 green (${WALL})`, 'ENTER: seat B was not green');
+    assert.strictEqual(fs.existsSync(a.keep) ? fs.readFileSync(a.keep, 'utf-8') : null, a.kept,
+      'seat B\'s green run moved or rewrote seat A\'s log');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+for (const seat of ['../escape', '..', '.', 'a/b', 'x'.repeat(65), 'sp ace']) {
+  test(`keep: an unsafe seat name ${JSON.stringify(seat.slice(0, 12))} lands in the @none folder`, () => {
+    const home = mkTmpRoot('clx-t2797-home-');
+    try {
+      const r = runDigest({ ...RICH_FAIL_CASE, home, seat });
+      assert.match(r.digest, /test-failures\/@none\/\d{8}T\d{6}Z-\d+\.txt\)/, r.digest);
+      assert.deepStrictEqual(fs.readdirSync(home), ['test-failures'], 'a file landed outside test-failures');
+      assert.deepStrictEqual(fs.readdirSync(path.join(home, 'test-failures')), ['@none']);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
+}
+
+test('keep: a failing run prunes its own seat folder to the newest 5, keeping the file it wrote', () => {
+  const home = mkTmpRoot('clx-t2797-home-');
+  try {
+    const fails = path.join(home, 'test-failures');
+    const future = Date.now() / 1000 + 3600;
+    for (const s of ['seat-a', 'seat-b']) {
+      fs.mkdirSync(path.join(fails, s), { recursive: true });
+      for (let i = 0; i < 6; i += 1) {
+        const p = path.join(fails, s, `old-${i}.txt`);
+        fs.writeFileSync(p, `old ${i}\n`);
+        fs.utimesSync(p, future + i, future + i);
+      }
+    }
+    fs.writeFileSync(path.join(fails, 'seat-a', 'notes.md'), 'not a log\n');
+    const r = runDigest({ ...RICH_FAIL_CASE, home, seat: 'seat-a' });
+    assert.ok(r.kept !== null, `ENTER: nothing preserved: ${r.digest}`);
+    assert.deepStrictEqual(fs.readdirSync(path.join(fails, 'seat-a')).sort(),
+      [path.basename(r.keep), 'notes.md', 'old-2.txt', 'old-3.txt', 'old-4.txt', 'old-5.txt'].sort(),
+      'seat A\'s folder is not its newest four plus the file just written, older by mtime than all of them');
+    assert.strictEqual(fs.readdirSync(path.join(fails, 'seat-b')).length, 6, 'the prune reached another seat\'s folder');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('keep: a failing run writes its own file and leaves the seat\'s earlier one', () => {
   const r = runDigest({ ...RICH_FAIL_CASE, seed: SENTINEL });
   assert.ok(r.kept !== null, 'ENTER: the failing run preserved nothing, so there is nothing to judge');
-  assert.match(r.kept, /^ *not ok 1 - the failing subtest$/m,
-    'the current failure is not in the file — the clear reached the failing arm');
-  assert.ok(!r.kept.includes('A FAILURE FROM AN EARLIER RUN'),
-    'the older dump survived alongside the current one');
+  assert.match(r.kept, /^ *not ok 1 - the failing subtest$/m, 'the current failure is not in its file');
+  assert.ok(!r.kept.includes('A FAILURE FROM AN EARLIER RUN'), 'the earlier log leaked into this run\'s file');
+  assert.strictEqual(r.seedKept, SENTINEL, 'the failing run rewrote the earlier log');
+  assert.deepStrictEqual(r.logs, [path.basename(r.keep), 'seed.txt'].sort(), 'a staging file was left behind');
 });
 
 test('keep: a lock refusal leaves the older dump untouched', () => {
@@ -1220,46 +1285,10 @@ test('keep: a lock refusal leaves the older dump untouched', () => {
   const r = runDigest({ ...PASS_CASE, seed: SENTINEL, holdLock: true });
   assert.match(r.digest || '', /not starting a second/,
     'ENTER: the run was not refused, so this is not exercising the refusal arm at all');
-  assert.strictEqual(r.kept, SENTINEL,
+  assert.strictEqual(r.seedKept, SENTINEL,
     'a refused run changed the dump: it ran no tests, so anything it does to the file replaces '
     + 'real evidence with none');
-});
-
-test('keep: a stale dump from an earlier failure is replaced, not appended to', () => {
-  // Bounding by SHAPE rather than by a sweep: one fixed file, overwritten. This
-  // is what makes it impossible to grow a second t187 (a log measured at
-  // 1.16 MB/day). If it ever appends, it grows forever with nothing to prune it.
-  const root = mkTmpRoot('clx-t363-');
-  try {
-    fs.mkdirSync(path.join(root, 'scripts'));
-    fs.copyFileSync(SCRIPT, path.join(root, 'scripts', 'test-digest.sh'));
-    fs.mkdirSync(path.join(root, 'bin'));
-    fs.writeFileSync(path.join(root, 'bin', 'node'),
-      `#!/bin/sh\ncat <<'CLX_TAP'\n${RICH_FAIL_TAP}\nCLX_TAP\nexit 1\n`, { mode: 0o755 });
-    const home = path.join(root, 'home');
-    const keep = path.join(home, 'test-failures', 'last.txt');
-    fs.mkdirSync(path.dirname(keep), { recursive: true });
-    const stale = 'not ok 1 - A FAILURE FROM LAST WEEK\n'.repeat(50);
-    fs.writeFileSync(keep, stale);
-    const env = {
-      ...process.env,
-      PATH: `${path.join(root, 'bin')}${path.delimiter}${process.env.PATH}`,
-      CLODEX_HOME: home,
-    };
-    delete env.NODE_TEST_CONTEXT;
-    withRetry('stale-dump run', () => spawnSync(
-      '/bin/sh', [path.join(root, 'scripts', 'test-digest.sh')],
-      { encoding: 'utf-8', cwd: root, timeout: 60000, env },
-    ));
-    const after = fs.readFileSync(keep, 'utf-8');
-    assert.match(after, /^ *not ok 1 - the failing subtest$/m,
-      'ENTER: the current failure is not in the file, so what follows would be about nothing');
-    assert.ok(!after.includes('A FAILURE FROM LAST WEEK'),
-      'the previous dump survived: this file accumulates, so it grows without bound and a reader '
-      + 'cannot tell which failure is the current one');
-    assert.ok(!fs.existsSync(`${keep}.tmp`),
-      'the staging file was left behind — it is written next to the real one and would accumulate');
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  assert.deepStrictEqual(r.logs, ['seed.txt'], 'a refused run wrote a log');
 });
 
 test('keep: the dump lands outside the measured tree, even when that is a worktree', () => {
@@ -1267,14 +1296,15 @@ test('keep: the dump lands outside the measured tree, even when that is a worktr
   // REMOVED (with the evidence in it), and their checkout is not ours to dirty.
   const { base, root, wt } = mkRepo();
   const home = path.join(base, 'h');
-  const env = { ...stubNode(base, { tap: RICH_FAIL_TAP, exit: 1 }), CLODEX_HOME: home };
+  const env = { ...stubNode(base, { tap: RICH_FAIL_TAP, exit: 1 }), CLODEX_HOME: home, HOME: base };
   try {
     const r = runWithPayload(root, JSON.stringify({ tree: wt }), env);
-    const keep = path.join(home, 'test-failures', 'last.txt');
+    const logs = seatLogs(path.join(home, 'test-failures', '@none'));
+    const keep = path.join(home, 'test-failures', '@none', logs.length === 1 ? logs[0] : '<no log>');
     assert.ok(fs.existsSync(keep),
       'ENTER: nothing was preserved when measuring a worktree, so the assertions below are vacuous');
     assertDigest(r.digest,
-      `[${path.basename(wt)}] 2/4 green, 2 failing (${keep}) (${WALL}): the failing subtest; outer suite`);
+      `[${path.basename(wt)}] 2/4 green, 2 failing (~${keep.slice(base.length)}) (${WALL}): the failing subtest; outer suite`);
     const kept = fs.readFileSync(keep, 'utf-8');
     assert.match(kept, /^ *not ok 1 - the failing subtest$/m,
       'ENTER: the failing row did not survive, so the header check below proves nothing');
@@ -1368,7 +1398,8 @@ function keepFor(tap, exit = 1) {
       '/bin/sh', [path.join(root, 'scripts', 'test-digest.sh')],
       { encoding: 'utf-8', cwd: root, timeout: 60000, env },
     ));
-    const keep = path.join(home, 'test-failures', 'last.txt');
+    const logs = seatLogs(path.join(home, 'test-failures', '@none'));
+    const keep = path.join(home, 'test-failures', '@none', logs.length === 1 ? logs[0] : '<no log>');
     return fs.existsSync(keep) ? fs.readFileSync(keep, 'utf-8') : null;
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }
@@ -1486,12 +1517,14 @@ test('keep: the digest shows the home-relative path a reader can actually type',
     ));
     const lines = (res.stderr || '').split('\n').filter((l) => l.trim() !== '');
     assert.ok(lines.length > 0, 'ENTER: the script wrote nothing to stderr');
+    const logs = seatLogs(path.join(home, '.clodex', 'test-failures', '@none'));
+    assert.strictEqual(logs.length, 1, `ENTER: one log expected, got ${logs.join(', ')}`);
     assertDigest(lines[lines.length - 1],
-      `[${path.basename(root)}] 2/4 green, 2 failing (~/.clodex/test-failures/last.txt) (${WALL}): `
+      `[${path.basename(root)}] 2/4 green, 2 failing (~/.clodex/test-failures/@none/${logs[0]}) (${WALL}): `
       + 'the failing subtest; outer suite',
       'under $HOME the digest must abbreviate to ~ — it is the only form users see, and the raw '
       + 'form spends ~20 more chars of a 180-char line that the failing names are competing for');
-    assert.ok(fs.existsSync(path.join(home, '.clodex', 'test-failures', 'last.txt')),
+    assert.ok(fs.existsSync(path.join(home, '.clodex', 'test-failures', '@none', logs[0])),
       'and the abbreviated path must be where the file actually is, not a cosmetic string');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

@@ -57,9 +57,7 @@ included.
 - Once you have emitted `clodex-run-tests`, its digest is the authority. Never
   run or delegate a suite glob: a raw run beside the granted one deadlocks on
   the suite lock, and a refusal means another run holds it — wait, never route
-  around it. A green digest names no file, and
-  `~/.clodex/test-failures/last.txt` is written only by failing runs, so after
-  a green it holds an older failure.
+  around it. A failing digest names its own run's log: read that file, no other.
 - Red-proofs, and any single test-file run, go through the granted monitor —
   never your own shell, never a subagent such as
   `clodex-agents:clodex-redproof`:

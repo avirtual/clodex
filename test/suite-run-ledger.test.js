@@ -199,10 +199,14 @@ test('ledger: the digest script hands the runner kind hand, the seat and the led
   delete env.CLODEX_RUN_TESTS_REEXEC;
   const res = spawnSync(process.execPath, [DIGEST], { cwd: root, input: '{}', encoding: 'utf8', timeout: 60000, env });
   assert.ok(fs.existsSync(probe), `ENTER: the stub runner ran (${res.stderr})`);
-  assert.deepStrictEqual(JSON.parse(fs.readFileSync(probe, 'utf8')), {
+  const got = JSON.parse(fs.readFileSync(probe, 'utf8'));
+  assert.match(String(got.CLODEX_SUITE_RUN_ID), /^[0-9a-f]{8}-[0-9a-f-]{27}$/,
+    'the bin mints the run id its failure log is named by; an inherited one names another run');
+  assert.deepStrictEqual(got, {
     CLODEX_SUITE_LEDGER: path.join(home, 'logs', 'suite-runs.jsonl'),
     CLODEX_SUITE_KIND: 'hand',
     CLODEX_SUITE_SEAT: 'hand-7',
+    CLODEX_SUITE_RUN_ID: got.CLODEX_SUITE_RUN_ID,
   });
 });
 

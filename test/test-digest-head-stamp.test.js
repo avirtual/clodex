@@ -73,6 +73,7 @@ function runDigest(dir) {
   // executes — so the mid-run commit never lands and the subject asserts about a
   // sha that could not have moved. Caught here by the ENTER guard below.
   const env = { ...process.env, CLODEX_HOME: home };
+  delete env.CLODEX_SEAT;
   delete env.NODE_TEST_CONTEXT;
   const res = spawnSync('/bin/sh', [path.join(dir, 'scripts', 'test-digest.sh')], {
     cwd: dir,
@@ -86,7 +87,8 @@ function runDigest(dir) {
   // reads only the dump would report "the script wrote no header" and send the
   // reader to diff a script that is not at fault.
   if (res.error) assert.fail(`the fixture never got an answer from the script: ${res.error.code || res.error.message}`);
-  const dump = path.join(home, 'test-failures', 'last.txt');
+  const seatDir = path.join(home, 'test-failures', '@none');
+  const dump = path.join(seatDir, (fs.existsSync(seatDir) ? fs.readdirSync(seatDir) : []).find((n) => n.endsWith('.txt')) || 'none');
   assert.ok(fs.existsSync(dump),
     `ENTER: the failing run preserved a dump to read the header off (stderr: ${String(res.stderr).slice(0, 300)})`);
   return fs.readFileSync(dump, 'utf8');
