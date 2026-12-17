@@ -202,7 +202,8 @@ const REMOTE_WHY = Object.freeze({
   'no token': 'no client token is stored for that machine',
   malformed: 'malformed: that machine sent an answer that could not be read',
 });
-const REMOTE_NO_DIFF = 'that machine does not serve a file diff; ask for files or filePeek';
+const REMOTE_NO_PATH = 'invalid: filePeek needs the path of a file';
+const REMOTE_NO_DIFF ='that machine does not serve a file diff; ask for files or filePeek';
 const PEER_PORTS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seatOutput', 'seatFiles', 'inbox']);
 
 function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
@@ -272,6 +273,7 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
   async function seatFiles({ node, team, seat, kind, path: at } = {}) {
     if (kind === 'fileDiff') return unavailable(REMOTE_NO_DIFF);
     if (kind !== 'files' && kind !== 'filePeek') return null;
+    if (kind === 'filePeek' && (typeof at !== 'string' || !at)) return unavailable(REMOTE_NO_PATH);
     const r = await get(node, ['teams', team, 'seats', seat, 'files'], kind === 'filePeek' ? { path: at } : null);
     if (!r.ok) return miss(r);
     return headBytes(`${kind === 'files' ? 'changed files' : 'file'} of ${seat} on that machine: ${JSON.stringify(r.value)}`, GIT_CAP * 2);

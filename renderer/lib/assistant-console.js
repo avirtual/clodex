@@ -425,7 +425,8 @@ function peerTeamText(s, timeOf) {
 
 function peerText(p) {
   const state = p.online ? 'connected' : 'not connected';
-  return `${p.label}: ${state}${p.client ? ' · the Assistant has its own access' : ''}${p.unencrypted ? ' · the link is not encrypted' : ''}`;
+  const access = p.revoked ? ' · that machine no longer accepts the Assistant' : ' · the Assistant has its own access';
+  return `${p.label}: ${state}${p.client ? access : ''}${p.unencrypted ? ' · the link is not encrypted' : ''}`;
 }
 
 function membersModel(r, reviews = {}, timeOf = localTime) {

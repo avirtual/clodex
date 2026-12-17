@@ -124,7 +124,7 @@
   },
   {
     "name": "request_status",
-    "description": "Ask the lead of your job's team, as the operator, for a status update on one ticket. The host writes the message from the ticket; sent at most once per ticket version. Never retry a result.",
+    "description": "Ask the lead of your job's team, as the operator, for a status update on one ticket. The host writes the message from the ticket; sent at most once per ticket version, or once per job for a team on another Clodex. Never retry a result.",
     "inputSchema": {
       "type": "object",
       "properties": {
