@@ -38,8 +38,20 @@ function envDroppedLine(raw) {
   const shown = d.envDropped.filter((x) => x && typeof x.name === 'string' && typeof x.why === 'string').map((x) => `${x.name} (${x.why})`);
   return shown.length ? `team env not applied here: ${shown.join(', ')}${d.envDroppedCut === true ? ', …' : ''}` : '';
 }
-const KEEP = path.join(KEEP_DIR, 'last.txt');
-const KEEP_RED = path.join(KEEP_DIR, 'last-red.txt');
+const SAFE_NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
+const NO_SEAT_DIR = '@none';
+const KEEP_PER_SEAT = 5;
+function seatFolder(seat) {
+  return typeof seat === 'string' && SAFE_NAME_RE.test(seat) ? seat : NO_SEAT_DIR;
+}
+const SEAT_KEEP_DIR = path.join(KEEP_DIR, seatFolder(process.env.CLODEX_SEAT));
+let runId = require('crypto').randomUUID();
+function adoptRunId(id) {
+  if (typeof id === 'string' && SAFE_NAME_RE.test(id)) runId = id;
+}
+function keepPath() {
+  return path.join(SEAT_KEEP_DIR, `${runId}.txt`);
+}
 const FAIL_CAP = 2000;
 const DIAG_CAP = 400;
 const RAW_CAP = 400;
@@ -48,8 +60,28 @@ const UNKNOWN_DIGEST_MAX = 1200;
 const REPLY_LINE_MAX = 200;
 
 function keepShow() {
+  const keep = keepPath();
   const home = os.homedir();
-  return home && KEEP.startsWith(`${home}${path.sep}`) ? `~${KEEP.slice(home.length)}` : KEEP;
+  return home && keep.startsWith(`${home}${path.sep}`) ? `~${keep.slice(home.length)}` : keep;
+}
+
+function pruneSeatKeep(written) {
+  let entries = [];
+  try { entries = fs.readdirSync(SEAT_KEEP_DIR); } catch { return; }
+  const logs = [];
+  for (const name of entries) {
+    if (!name.endsWith('.txt')) continue;
+    const full = path.join(SEAT_KEEP_DIR, name);
+    if (full === written) continue;
+    try {
+      const st = fs.lstatSync(full);
+      if (st.isFile()) logs.push({ full, at: st.mtimeMs });
+    } catch {}
+  }
+  logs.sort((a, b) => b.at - a.at);
+  for (const { full } of logs.slice(KEEP_PER_SEAT - 1)) {
+    try { fs.rmSync(full, { force: true }); } catch {}
+  }
 }
 
 function headCap(lines, cap) {
@@ -105,13 +137,13 @@ function nowIso() {
 function preserve({
   measure, head, startedIso, count, hay, structured,
 }) {
-  try { fs.mkdirSync(KEEP_DIR, { recursive: true }); } catch { return false; }
+  try { fs.mkdirSync(SEAT_KEEP_DIR, { recursive: true }); } catch { return false; }
   const lines = hay.split('\n');
   const sections = structured ? failureSections(lines) : null;
   const out = [
     '# clodex clodex-run-tests — preserved output of a FAILING run.',
-    '# Fixed names, overwritten: last.txt by the next failing run on this box,',
-    '# last-red.txt by the next green run that follows one.',
+    `# seat:  ${path.basename(SEAT_KEEP_DIR)}`,
+    `# run:   ${runId}`,
     `# tree:  ${measure}`,
     `# head:  ${head}`,
     `# start: ${startedIso}`,
@@ -135,20 +167,17 @@ function preserve({
     if (structured) out.push('## no `Failed tests:` block matched — raw tail follows');
     out.push(...tailCap(lines, RAW_CAP));
   }
-  const tmp = `${KEEP}.${process.pid}.tmp`;
+  const keep = keepPath();
+  const tmp = `${keep}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(tmp, `${out.join('\n')}\n`);
-    fs.renameSync(tmp, KEEP);
-    return true;
+    fs.renameSync(tmp, keep);
   } catch {
     try { fs.rmSync(tmp, { force: true }); } catch {}
     return false;
   }
-}
-
-function retireKeep() {
-  try { fs.renameSync(KEEP, KEEP_RED); return; } catch {}
-  try { fs.rmSync(KEEP, { force: true }); } catch {}
+  pruneSeatKeep(keep);
+  return true;
 }
 
 let headSuffix = '';
@@ -769,7 +798,7 @@ const TAG = named ? `named: ${named.files.length} file${named.files.length === 1
 
 function nothingSelected() {
   const at = new Date().toISOString();
-  const id = require('crypto').randomUUID();
+  const id = runId;
   const ledger = path.join(HOME_DIR, 'logs', 'suite-runs.jsonl');
   const rows = [{
     id,
@@ -814,6 +843,7 @@ function runLocal(routeEnv, teamEnv = {}) {
     CLODEX_TEST_LOCK_DIR: path.join(ROOT, '.test-digest.lock'),
     CLODEX_TEST_LOCK_WAIT_MS: String(LOCK_WAIT_MS),
     CLODEX_TEST_LOCK_NOTE_FD: '3',
+    CLODEX_SUITE_RUN_ID: runId,
   };
   if (selected && selected.locked) childEnv.CLODEX_TEST_LOCK = '1';
   else delete childEnv.CLODEX_TEST_LOCK;
@@ -888,6 +918,7 @@ function askHost() {
       if (typeof m.note === 'string' && m.note) headSuffix += ` ${m.note}`;
       emit(`[${LEAF}] ${TAG}result unknown — the suite did not complete on runner ${m.runner || '?'}: ${m.unknown || `unexpected reply ${JSON.stringify(m.run)}`}`, 1, UNKNOWN_DIGEST_MAX);
     }
+    adoptRunId(m.runId);
     const hops = Array.isArray(m.moved) && m.moved.length ? [m.moved[0].from, ...m.moved.map((x) => x.to)].join(' -> ') : null;
     const via = m.rerouted && m.rerouted.from ? `(rerouted from ${m.rerouted.from} to ${m.rerouted.to})`
       : hops && m.runner ? `(runner ${m.runner}, moved ${hops})` : m.runner ? `(runner ${m.runner})` : null;
@@ -973,7 +1004,6 @@ function digest(res, wallMs, note, advisoryNote) {
   }
 
   if (code === 0 && fail === 0) {
-    retireKeep();
     const breakdown = selected && selected.counts ? ` — ${selected.counts}` : '';
     const ADVISORY_RE = /^SLOW \(advisory, unlocked run\): (\d+)ms (.+)$/gm;
     const advised = [];

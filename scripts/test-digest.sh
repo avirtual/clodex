@@ -5,7 +5,7 @@
 # LAST stderr line (200-char slice) on both the success and failure paths, so
 # the whole digest lives on a single bounded line.
 #   pass: "[wb-wrap-ui] 811/811 green (1m 14s)"
-#   fail: "[wb-wrap-ui] 798/811 green, 13 failing (~/.clodex/test-failures/last.txt) (1m 14s): name1; …"
+#   fail: "[wb-wrap-ui] 798/811 green, 13 failing (~/.clodex/test-failures/<seat>/<run>.txt) (1m 14s): name1; …"
 # Dependency-free: sh + awk + git only. The TAP reporter is forced so the
 # summary grammar ("# pass N") doesn't shift with TTY detection across node
 # versions.
@@ -364,23 +364,16 @@ fail=$(printf '%s\n' "$out" | awk '$1=="#" && $2=="fail" {n=$3} END{print n+0}')
 # root dir, deliberately not under `run/<name>/` — that one is rm -rf'd on every
 # exit path (clodex-paths.js's header is the authority on the split, and names
 # putting must-survive data under the run dir as the recurring bug).
-#
-# BOUNDED BY SHAPE, NOT BY A SWEEP. Two fixed files: `last.txt`, which every
-# failing run overwrites, and `last-red.txt`, which the green arm below renames
-# it to rather than unlinking it, so one red survives the next green. The body
-# is line-capped in awk below, so neither can grow and there is nothing to prune
-# later — t187 exists because a log grew at 1.16 MB/day.
-#
-# The cost of a fixed path is that a second tree's failure clobbers the first
-# before anyone reads it. The box-wide lock above already serializes runs, and
-# the header written below names the tree, the commit and the time, so a
-# foreign dump is detectable on sight rather than silently misread — which holds
-# only while each publish is one run's WHOLE body, hence the per-pid staging
-# name below: the two published names are fixed, the tmp is not.
-keep_dir=${CLODEX_HOME:-$HOME/.clodex}/test-failures
-keep=$keep_dir/last.txt
-keep_red=$keep_dir/last-red.txt
+keep_seat=@none
+case ${CLODEX_SEAT:-} in
+  ''|*[!a-zA-Z0-9._-]*) ;;
+  *[!.]*) if [ "${#CLODEX_SEAT}" -le 64 ]; then keep_seat=$CLODEX_SEAT; fi ;;
+esac
+keep_dir=${CLODEX_HOME:-$HOME/.clodex}/test-failures/$keep_seat
+keep_run=$(date -u '+%Y%m%dT%H%M%SZ' 2>/dev/null)-$$
+keep=$keep_dir/$keep_run.txt
 keep_tmp=$keep.$$.tmp
+keep_per_seat=5
 # Display form for the digest line, which is capped at 180 chars and where the
 # failing NAMES are the more valuable half. Empty $HOME would make the pattern
 # `/*` and match everything, so the guard is not decorative.
@@ -397,8 +390,8 @@ save_failing_output() {
   mkdir -p "$keep_dir" 2>/dev/null || return 1
   {
     printf '# clodex test-digest — preserved output of a FAILING run.\n'
-    printf '# Fixed names, overwritten: last.txt by the next failing run on this box,\n'
-    printf '# last-red.txt by the next green run that follows one.\n'
+    printf '# seat:  %s\n' "$keep_seat"
+    printf '# run:   %s\n' "$keep_run"
     printf '# tree:  %s\n' "$measure"
     printf '# head:  %s %s\n' "$head_branch" "$head_commit"
     printf '# start: %s\n' "$run_started"
@@ -480,6 +473,10 @@ save_failing_output() {
   # Rename, because the reader is an agent running `cat` outside this script's
   # lock: writing in place lets it read a half-written dump as the whole truth.
   mv "$keep_tmp" "$keep" 2>/dev/null || { rm -f "$keep_tmp" 2>/dev/null; return 1; }
+  ls -t "$keep_dir" 2>/dev/null \
+    | awk -v self="$keep_run.txt" -v n="$keep_per_seat" '/\.txt$/ && $0 != self { k++; if (k >= n) print }' \
+    | while IFS= read -r f; do rm -f "$keep_dir/$f" 2>/dev/null; done
+  return 0
 }
 
 if [ "$tests" -eq 0 ]; then
@@ -502,21 +499,6 @@ fi
 write_last_run_ms "$wall_ms"
 
 if [ "$code" -eq 0 ] && [ "$fail" -eq 0 ]; then
-  # A green run makes any dump on disk older than the verdict just printed, and
-  # the reader is an agent who cats it as evidence about the run it just made.
-  # So $keep must not survive a green run — but the loop re-measures a red on
-  # the SAME commit seconds later, so unlinking it destroys the only copy of the
-  # evidence that re-measure exists to explain. Renaming clears the name a
-  # reader mistakes for current while keeping the body under one they cannot:
-  # `rm -f` here cost t915 three subagents and 49 runs re-hunting a name this
-  # script had already written down. The `|| rm -f` is for the ordinary case of
-  # no dump to move; without it a mv failure would leave $keep in place.
-  # Only the green arm: a refusal measured nothing, so it must not destroy the
-  # last real failure.
-  mv "$keep" "$keep_red" 2>/dev/null || rm -f "$keep" 2>/dev/null
-  # NOT named on this line: it describes a run that is not the one this digest
-  # just reported green, and the digest is what an agent reads before deciding
-  # what to open.
   printf '[%s] %s/%s green (%s)\n' "$tree" "$pass" "$tests" "$wall_show" 1>&2
   exit 0
 fi
