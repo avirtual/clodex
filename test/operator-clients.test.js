@@ -58,7 +58,7 @@ test('setGrants refuses a wildcard or empty team and an unknown verb, and stores
   assert.deepStrictEqual(clients.list()[0].grants, []);
   const set = clients.setGrants(id, [{ team: 'a', verbs: ['seats', 'board', 'message_lead'] }, { team: 'b', verbs: [] }]);
   assert.deepStrictEqual(set, { ok: true, client: { id, label: 'x', created: 1000, revoked: null, grants: [{ team: 'a', verbs: ['board', 'seats', 'message_lead'], teamId: null }, { team: 'b', verbs: [], teamId: null }], records: [], inbox: false } });
-  assert.deepStrictEqual(clients.list(), [set.client]);
+  assert.deepStrictEqual(clients.list(), [{ ...set.client, grants: set.client.grants.map((g) => ({ ...g, gone: false })) }]);
 });
 
 test('allows answers per team and verb from the file as it stands, and nothing after revoke', (t) => {
