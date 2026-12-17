@@ -175,12 +175,12 @@ test('host: an unknown result is passed on as unknown with the runner name', asy
 
 test('t2480: a remote run whose output could not be read carries the runner\'s recorded totals to the hand, not the notice', async () => {
   const res = { status: 1, signal: null, stdout: '', stderr: '', treeHash: TREE, output: 'unavailable', notice: "the runner's output could not be read; the verdict and counts are the runner's own record" };
-  const record = { outcome: 'fail', pass: 6, fail: 1, tests: 7, output: 'unavailable' };
+  const record = { id: 'ledger-run-7', outcome: 'fail', pass: 6, fail: 1, tests: 7, output: 'unavailable' };
   const client = stubClient({ result: { unknown: null, res, record } });
   const f = hostFor({ client });
   f.host.onMessage(ask(f.dir));
   assert.deepStrictEqual(await f.done, {
-    run: 'remote', runner: 'runner-1', status: 1, signal: null, stdout: '', stderr: '',
+    run: 'remote', runner: 'runner-1', runId: 'ledger-run-7', status: 1, signal: null, stdout: '', stderr: '',
     error: null, unknown: null, treeHash: TREE, note: null, output: 'unavailable',
     recorded: { outcome: 'fail', pass: 6, fail: 1, tests: 7 },
   });
@@ -364,19 +364,21 @@ function mkRoot(captured, envKeys = null) {
 function baseEnv(home) {
   const env = { ...process.env, HOME: home, CLODEX_HOME: path.join(home, '.clodex') };
   for (const k of Object.keys(env)) if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_') || k === 'CLODEX_RUN_TESTS_REEXEC') delete env[k];
+  delete env.CLODEX_SEAT;
   delete env.NODE_TEST_CONTEXT;
   return env;
 }
 
 function outcome(root, home, code, stderr) {
   const lines = String(stderr).split('\n').filter((l) => l.trim());
-  const keep = path.join(home, '.clodex', 'test-failures', 'last.txt');
+  const named = /\(~\/\.clodex\/(test-failures\/[^()\s]+\.txt)\)/.exec(lines.length ? lines[lines.length - 1] : '');
+  const keep = named ? path.join(home, '.clodex', named[1]) : null;
   const rec = path.join(root, ARGV_FILE);
   return {
     code,
     digest: lines.length ? lines[lines.length - 1] : '',
     lines,
-    kept: fs.existsSync(keep) ? fs.readFileSync(keep, 'utf8') : null,
+    kept: keep && fs.existsSync(keep) ? fs.readFileSync(keep, 'utf8') : null,
     ran: fs.existsSync(rec) ? JSON.parse(fs.readFileSync(rec, 'utf8')) : null,
   };
 }
@@ -416,11 +418,11 @@ const CAPTURED = {
 const PREFIX = {
   green: '3/3 green (',
   red: '2/3 green, 1 failing (',
-  slow: '3/3 green, 0 failing (~/.clodex/test-failures/last.txt) — SLOW GATE (not a test failure): test/slow.test.js 7001ms',
+  slow: '3/3 green, 0 failing (<KEEP>) — SLOW GATE (not a test failure): test/slow.test.js 7001ms',
 };
 
-const wall = (s) => String(s).replace(/\d+m \d{2}s/g, '<WALL>');
-const stamps = (s) => String(s).replace(/^# (start|when): .*$/gm, '# $1: <STAMP>');
+const wall = (s) => String(s).replace(/\d+m \d{2}s/g, '<WALL>').replace(/~\/\.clodex\/test-failures\/@none\/[A-Za-z0-9._-]+\.txt/g, '<KEEP>');
+const stamps = (s) => String(s).replace(/^# (start|when|run): .*$/gm, '# $1: <STAMP>');
 
 for (const name of Object.keys(CAPTURED)) {
   test(`both arms: one captured ${name} output gives the same digest line, the remote one naming its runner${name === 'red' ? ' and failing-output file' : ''}`, async () => {
@@ -435,7 +437,7 @@ for (const name of Object.keys(CAPTURED)) {
       { run: 'remote', runner: 'runner-1', ...captured, signal: null, error: null, unknown: null, treeHash: TREE, note: null },
     ]);
     assert.strictEqual(remote.ran, null, 'the remote arm never started the local runner');
-    assert.ok(local.digest.startsWith(`[${leaf}] ${PREFIX[name]}`), `ENTER: ${local.digest}`);
+    assert.ok(wall(local.digest).startsWith(`[${leaf}] ${PREFIX[name]}`), `ENTER: ${local.digest}`);
     assert.strictEqual(wall(remote.digest), `${wall(local.digest)} (runner runner-1)`);
     assert.strictEqual(remote.code, local.code);
     assert.ok(remote.lines.includes('runner runner-1: job running'), 'progress reached stderr');
@@ -455,8 +457,28 @@ test('t2425: a failing remote named run whose output names no failing test drops
   const r = await runWithHost(root, '{"files":["test/a.test.js"]}', path.join(root, 'h'), () => [
     { run: 'remote', runner: 'avh', ...captured, signal: null, error: null, unknown: null, treeHash: TREE, note: null, box: { isolation: 'container', imageId: 'sha256:0123456789abcdef' } },
   ]);
-  assert.strictEqual(wall(r.digest), `[${leaf}] named: 1 file: 2/3 green, 1 failing (<WALL>) (~/.clodex/test-failures/last.txt) (runner avh) (box container, image 0123456789ab)`);
+  assert.strictEqual(wall(r.digest), `[${leaf}] named: 1 file: 2/3 green, 1 failing (<WALL>) (<KEEP>) (runner avh) (box container, image 0123456789ab)`);
 });
+
+for (const [label, runId, file] of [
+  ['names its failure log by the ledger run id the host replies with', 'ledger-run-7', 'ledger-run-7.txt'],
+  ['falls back to its own id when the host replies with an unsafe one', '../x', null],
+]) {
+  test(`a failing remote run ${label}`, async () => {
+    const root = mkRoot(CAPTURED.red);
+    const home = path.join(root, 'h');
+    const r = await runWithHost(root, '{}', home, () => [
+      { run: 'remote', runner: 'runner-1', runId, ...CAPTURED.red, signal: null, error: null, unknown: null, treeHash: TREE, note: null },
+    ]);
+    const dir = path.join(home, '.clodex', 'test-failures', '@none');
+    const names = fs.readdirSync(dir);
+    assert.strictEqual(names.length, 1, `ENTER: one log expected, got ${names.join(', ')}`);
+    if (file) assert.deepStrictEqual(names, [file]);
+    else assert.match(names[0], /^[0-9a-f-]{36}\.txt$/);
+    assert.ok(r.digest.includes(`(~/.clodex/test-failures/@none/${names[0]})`), r.digest);
+    assert.match(r.kept, /✖ b \(1\.5ms\)/);
+  });
+}
 
 test('unknown: the digest says unknown and why, exits non-zero, and no local run starts; a local answer starts exactly one', async () => {
   const root = mkRoot(CAPTURED.green);
@@ -567,9 +589,9 @@ test('a tree changed during a remote run appends the note to the digest', async 
 
 const UNREAD_ROWS = [
   ['a green record', 0, { outcome: 'pass', pass: 7, fail: 0, tests: 7 }, 0, '7/7 green (<WALL>) (output unavailable; the counts are the runner\'s record) (runner runner-1)'],
-  ['a red record', 1, { outcome: 'fail', pass: 6, fail: 1, tests: 7 }, 1, '6/7 green, 1 failing (<WALL>) (~/.clodex/test-failures/last.txt) (output unavailable; the counts are the runner\'s record) (runner runner-1)'],
-  ['a red record on exit 0', 0, { outcome: 'fail', pass: 6, fail: 1, tests: 7 }, 1, '6/7 green, 1 failing (<WALL>) (~/.clodex/test-failures/last.txt) (output unavailable; the counts are the runner\'s record) (runner runner-1)'],
-  ['a fail outcome with 0 failing on exit 0', 0, { outcome: 'fail', pass: 7, fail: 0, tests: 7 }, 1, '7/7 green, 0 failing (<WALL>) (~/.clodex/test-failures/last.txt) (output unavailable; the counts are the runner\'s record) (runner runner-1)'],
+  ['a red record', 1, { outcome: 'fail', pass: 6, fail: 1, tests: 7 }, 1, '6/7 green, 1 failing (<WALL>) (<KEEP>) (output unavailable; the counts are the runner\'s record) (runner runner-1)'],
+  ['a red record on exit 0', 0, { outcome: 'fail', pass: 6, fail: 1, tests: 7 }, 1, '6/7 green, 1 failing (<WALL>) (<KEEP>) (output unavailable; the counts are the runner\'s record) (runner runner-1)'],
+  ['a fail outcome with 0 failing on exit 0', 0, { outcome: 'fail', pass: 7, fail: 0, tests: 7 }, 1, '7/7 green, 0 failing (<WALL>) (<KEEP>) (output unavailable; the counts are the runner\'s record) (runner runner-1)'],
 ];
 for (const [name, status, recorded, wantCode, want] of UNREAD_ROWS) {
   test(`t2480: a remote hand run with unreadable output and ${name} digests the recorded counts`, async () => {
@@ -590,7 +612,7 @@ test('t2480: a remote hand run with unreadable output and no usable record keeps
   const r = await runWithHost(root, '{}', path.join(root, 'h'), () => [
     { run: 'remote', runner: 'runner-1', status: 0, signal: null, stdout: '', stderr: '', error: null, unknown: null, treeHash: TREE, note: null, output: 'unavailable', recorded: { outcome: 'pass', pass: 5, fail: 3, tests: 7 } },
   ]);
-  assert.strictEqual(r.digest, `[${leaf}] no "TOTALS: <n> pass, <n> fail, <n> tests" line (exit 0) (~/.clodex/test-failures/last.txt); last:  (runner runner-1)`);
+  assert.strictEqual(wall(r.digest), `[${leaf}] no "TOTALS: <n> pass, <n> fail, <n> tests" line (exit 0) (<KEEP>); last:  (runner runner-1)`);
   assert.strictEqual(r.code, 1);
 });
 

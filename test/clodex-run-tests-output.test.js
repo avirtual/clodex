@@ -24,12 +24,13 @@ function env(root) {
   const home = path.join(root, 'h');
   const e = { ...process.env, HOME: home, CLODEX_HOME: path.join(home, '.clodex') };
   for (const k of Object.keys(e)) if (k.startsWith('CLODEX_SUITE_') || k.startsWith('CLODEX_TEST_') || k === 'CLODEX_RUN_TESTS_REEXEC') delete e[k];
+  delete e.CLODEX_SEAT;
   delete e.NODE_TEST_CONTEXT;
   return e;
 }
 
 const lastLine = (s) => String(s).split('\n').filter((l) => l.trim()).pop() || '';
-const wall = (s) => s.replace(WALL, '(<WALL>)');
+const wall = (s) => s.replace(WALL, '(<WALL>)').replace(/~\/\.clodex\/test-failures\/@none\/[0-9a-f-]{36}\.txt/, '<KEEP>');
 
 function runLocal(root, payload) {
   const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: env(root), input: payload, encoding: 'utf8', timeout: 60000 });
@@ -85,7 +86,7 @@ test('a failing run with output writes the file too', () => {
     const r = runLocal(root, '{"output":"tail.txt"}');
     assert.deepStrictEqual([r.code, r.digest, read(path.join(root, 'tail.txt'))], [
       1,
-      `[${path.basename(root)}] 0/1 green, 1 failing (<WALL>) (~/.clodex/test-failures/last.txt) (output tail.txt, 41 B)`,
+      `[${path.basename(root)}] 0/1 green, 1 failing (<WALL>) (<KEEP>) (output tail.txt, 41 B)`,
       'RED-LINE\nTOTALS: 0 pass, 1 fail, 1 tests\n',
     ]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }

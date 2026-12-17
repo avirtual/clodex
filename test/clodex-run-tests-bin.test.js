@@ -51,10 +51,32 @@ function writeStub(root, { body, exit }) {
   ].join('\n'));
 }
 
-function run(root, payload, { home = path.join(root, 'home'), env = {} } = {}) {
+function listLogs(dir) {
+  const out = {};
+  const walk = (d, rel) => {
+    let names = [];
+    try { names = fs.readdirSync(d); } catch { return; }
+    for (const n of names) {
+      const p = path.join(d, n);
+      if (fs.statSync(p).isDirectory()) walk(p, `${rel}${n}/`);
+      else out[`${rel}${n}`] = fs.readFileSync(p, 'utf8');
+    }
+  };
+  walk(dir, '');
+  return out;
+}
+
+function namedKeep(digest, home) {
+  const m = /\(~\/\.clodex\/(test-failures\/[^()\s]+\.txt)\)/.exec(String(digest));
+  return m ? path.join(home, '.clodex', m[1]) : null;
+}
+
+function run(root, payload, { home = path.join(root, 'home'), env = {}, seat = null } = {}) {
   const base = { ...process.env, HOME: home, CLODEX_HOME: path.join(home, '.clodex') };
   delete base.CLODEX_RUN_TESTS_REEXEC;
   delete base.CLODEX_TEST_SLOW_ADVISORY;
+  delete base.CLODEX_SEAT;
+  if (seat !== null) base.CLODEX_SEAT = seat;
   const res = spawnSync(process.execPath, [SCRIPT], {
     cwd: root,
     input: payload,
@@ -64,19 +86,22 @@ function run(root, payload, { home = path.join(root, 'home'), env = {} } = {}) {
   });
   const lines = String(res.stderr || '').split('\n').filter((l) => l.trim());
   const dir = path.join(home, '.clodex', 'test-failures');
-  const readIf = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
+  const digest = lines.length ? lines[lines.length - 1] : '';
+  const keptPath = namedKeep(digest, home);
   return {
     code: res.status,
-    digest: lines.length ? lines[lines.length - 1] : '',
+    digest,
     stderr: String(res.stderr || ''),
     stdout: res.stdout,
     keepDir: dir,
-    kept: readIf(path.join(dir, 'last.txt')),
-    keptRed: readIf(path.join(dir, 'last-red.txt')),
+    keptPath,
+    kept: keptPath && fs.existsSync(keptPath) ? fs.readFileSync(keptPath, 'utf8') : null,
+    logs: listLogs(dir),
   };
 }
 
-const KEEP_SHOW = '~/.clodex/test-failures/last.txt';
+const KEEP_SHOW = '<KEEP>';
+const KEEP_RE = '~/\\.clodex/test-failures/@none/[0-9a-f-]{36}\\.txt';
 
 function stubRecord(root) {
   const p = path.join(root, ARGV_FILE);
@@ -99,7 +124,7 @@ const WALL_RE = '\\d+m \\d{2}s';
 function assertDigest(actual, expected, message) {
   const pattern = expected
     .split(WALL)
-    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .map((w) => w.split(KEEP_SHOW).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(KEEP_RE))
     .join(WALL_RE);
   assert.match(String(actual), new RegExp(`^${pattern}$`), message);
 }
@@ -307,10 +332,10 @@ test('a slow-gate trip PRESERVES its run, so the offenders the digest cut are st
     const r = run(root, '{}');
     assert.ok(r.digest.includes('; +1 more'),
       `ENTER: fewer than four offenders and the digest cuts nothing, so this pins no loss; got: ${r.digest}`);
-    assert.ok(r.digest.includes(`(${KEEP_SHOW})`),
+    assert.match(r.digest, new RegExp(`\\(${KEEP_RE}\\)`),
       'the arm tells the hand to NAME the offenders while cutting them from its own line — without the '
       + `kept-at suffix the cut ones are readable nowhere; got: ${r.digest}`);
-    assert.ok(r.kept, 'and last.txt must actually exist: a path named for a file nobody wrote is worse than none');
+    assert.ok(r.kept, 'and the named file must actually exist: a path named for a file nobody wrote is worse than none');
     assert.ok(r.kept.includes(names[3]), 'the preserved body carries the offender the digest dropped');
     assert.strictEqual(r.code, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
@@ -384,7 +409,7 @@ test('a runner that prints no TOTALS is reported as "nothing measured", never as
     const r = run(root, '{}');
     assert.strictEqual(r.code, 7, 'the runner\'s own exit code is the verdict');
     assert.ok(r.digest.startsWith(`[${path.basename(root)}] no "TOTALS:`), r.digest);
-    assert.ok(r.digest.includes(`(${KEEP_SHOW})`),
+    assert.match(r.digest, new RegExp(`\\(${KEEP_RE}\\)`),
       `the arm with the least information most needs the dump named; got ${r.digest}`);
     assert.ok(r.digest.includes('boom: cannot start'),
       'the runner\'s last line is the only diagnosis the seat gets');
@@ -439,7 +464,7 @@ test('a long failing list is CUT, so the digest fits what the dispatcher returns
     assert.strictEqual(r.code, 1);
     assert.strictEqual(r.digest.length, 180, `the failing line is cut to 180, got ${r.digest.length}`);
     assert.ok(new RegExp(`^\\[${path.basename(root)}\\] 0/40 green, 40 failing \\(${WALL_RE}\\) `
-      + `\\(${KEEP_SHOW.replace(/[.]/g, '\\.')}\\): failing-test-name-0`).test(r.digest),
+      + `\\(${KEEP_RE}\\): failing-test-name-0`).test(r.digest),
     'the counts, the duration and the preserved PATH survive the cut — a truncated name is still '
       + 'recoverable from the file, a truncated path from nothing');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
@@ -486,57 +511,110 @@ test('keep: the dump lands outside the measured tree, under CLODEX_HOME', () => 
     assert.ok(r.kept !== null, 'ENTER: nothing was preserved, so there is no location to judge');
     assert.ok(!fs.existsSync(path.join(root, 'test-failures')),
       'the dump landed INSIDE the measured tree, which is a worktree the loop removes under it');
-    assert.ok(r.digest.includes(`(${KEEP_SHOW})`),
+    assert.match(r.digest, new RegExp(`\\(${KEEP_RE}\\)`),
       `the digest must name the file or nobody can find it; got ${r.digest}`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('keep: a green run retires the red it followed rather than destroying it', () => {
+test('keep: a green run leaves the red it followed in place and names no file', () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: DOT_RED, exit: 1 });
     const red = run(root, '{}');
     assert.ok(red.kept !== null, 'ENTER: the red run preserved nothing, so the green arm below '
-      + 'has no evidence to retire');
+      + 'has no evidence to keep');
 
     writeStub(root, { body: "console.log('TOTALS: 6 pass, 0 fail, 6 tests');", exit: 0 });
     const green = run(root, '{}');
     assertDigest(green.digest, `[${path.basename(root)}] 6/6 green (${WALL})`,
       'the green line gained a path: it would point at evidence about a DIFFERENT run');
-    assert.strictEqual(green.kept, null,
-      'the current-run name still holds the older failure, which the next reader takes for '
-      + 'evidence about the green run');
-    assert.ok(green.keptRed !== null, 'the green run destroyed the red it followed');
-    assert.match(green.keptRed, /Expected values to be strictly deep-equal/,
-      'the retired file lost the assertion text, which is what made it worth keeping');
+    assert.strictEqual(fs.readFileSync(red.keptPath, 'utf8'), red.kept,
+      'the green run moved or rewrote the log the red run named');
+    assert.deepStrictEqual(green.logs, red.logs, 'the green run touched the failure logs');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('keep: the preserved files are TWO fixed names, overwritten, never a growing set', () => {
+function redBody(name) {
+  return [
+    "console.log('Failed tests:');",
+    `console.log(' ✖ ${name} (1.0ms)');`,
+    "console.log('TOTALS: 5 pass, 1 fail, 6 tests');",
+  ].join('\n');
+}
+
+test('keep: two seats\' failing runs each keep their own log, at the path each reply names', () => {
   const root = mkRoot();
   const home = path.join(root, 'shared-home');
   try {
-    writeStub(root, { body: DOT_RED, exit: 1 });
-    run(root, '{}', { home });
-    writeStub(root, { body: "console.log('TOTALS: 6 pass, 0 fail, 6 tests');", exit: 0 });
-    const first = run(root, '{}', { home });
-    assert.ok(first.keptRed !== null, 'ENTER: the first cycle retired nothing to overwrite');
+    writeStub(root, { body: redBody('ALPHA seat-a own failure'), exit: 1 });
+    const a = run(root, '{}', { home, seat: 'seat-a' });
+    writeStub(root, { body: redBody('BRAVO seat-b own failure'), exit: 1 });
+    const b = run(root, '{}', { home, seat: 'seat-b' });
+    assert.ok(a.keptPath && b.keptPath, `ENTER: a reply named no file: ${a.digest} / ${b.digest}`);
+    assert.notStrictEqual(a.keptPath, b.keptPath, 'both replies named the same file');
+    assert.match(a.keptPath, /\/test-failures\/seat-a\/[0-9a-f-]{36}\.txt$/);
+    assert.match(b.keptPath, /\/test-failures\/seat-b\/[0-9a-f-]{36}\.txt$/);
+    const aNow = fs.readFileSync(a.keptPath, 'utf8');
+    assert.match(aNow, /ALPHA seat-a own failure/, 'seat A\'s named file lost its own failure');
+    assert.doesNotMatch(aNow, /BRAVO/, 'seat B\'s run replaced seat A\'s log');
+    assert.match(aNow, /^# seat: {2}seat-a$/m);
+    assert.match(fs.readFileSync(b.keptPath, 'utf8'), /BRAVO seat-b own failure/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 
-    writeStub(root, {
-      body: [
-        "console.log('Failed tests:');",
-        "console.log(' ✖ a different failing subtest (1.0ms)');",
-        "console.log('TOTALS: 5 pass, 1 fail, 6 tests');",
-      ].join('\n'),
-      exit: 1,
-    });
-    run(root, '{}', { home });
+test('keep: a green run by seat B leaves seat A\'s log where A\'s reply named it', () => {
+  const root = mkRoot();
+  const home = path.join(root, 'shared-home');
+  try {
+    writeStub(root, { body: redBody('ALPHA seat-a own failure'), exit: 1 });
+    const a = run(root, '{}', { home, seat: 'seat-a' });
+    assert.ok(a.kept !== null, `ENTER: seat A preserved nothing: ${a.digest}`);
     writeStub(root, { body: "console.log('TOTALS: 6 pass, 0 fail, 6 tests');", exit: 0 });
-    const second = run(root, '{}', { home });
-    assert.match(String(second.keptRed), /a different failing subtest/,
-      'the second cycle did not overwrite the first: the name now holds stale evidence');
-    assert.deepStrictEqual(fs.readdirSync(second.keepDir).sort(), ['last-red.txt'],
-      'the dump directory grew a file per cycle — fixed names are what bound it without a prune');
+    const b = run(root, '{}', { home, seat: 'seat-b' });
+    assert.match(b.digest, /6\/6 green/, 'ENTER: seat B\'s run was not green');
+    assert.ok(fs.existsSync(a.keptPath), 'seat B\'s green run removed seat A\'s log');
+    assert.strictEqual(fs.readFileSync(a.keptPath, 'utf8'), a.kept, 'seat B\'s green run rewrote seat A\'s log');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+for (const seat of ['../escape', '..', '.', 'a/b', 'x'.repeat(65), 'sp ace']) {
+  test(`keep: an unsafe seat name ${JSON.stringify(seat.slice(0, 12))} lands in the @none folder, never joined raw`, () => {
+    const root = mkRoot();
+    const home = path.join(root, 'shared-home');
+    try {
+      writeStub(root, { body: DOT_RED, exit: 1 });
+      const r = run(root, '{}', { home, seat });
+      assert.ok(r.keptPath, `ENTER: nothing named: ${r.digest}`);
+      assert.strictEqual(path.dirname(r.keptPath), path.join(home, '.clodex', 'test-failures', '@none'));
+      assert.deepStrictEqual(fs.readdirSync(path.join(home, '.clodex')).filter((n) => n !== 'logs'), ['test-failures'],
+        'a file landed outside test-failures');
+      assert.deepStrictEqual(fs.readdirSync(r.keepDir), ['@none']);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+}
+
+test('keep: a failing run prunes its own seat folder to the newest 5, keeping the file it wrote', () => {
+  const root = mkRoot();
+  const home = path.join(root, 'shared-home');
+  try {
+    const fails = path.join(home, '.clodex', 'test-failures');
+    const future = Date.now() / 1000 + 3600;
+    for (const s of ['seat-a', 'seat-b']) {
+      fs.mkdirSync(path.join(fails, s), { recursive: true });
+      for (let i = 0; i < 6; i += 1) {
+        const p = path.join(fails, s, `old-${i}.txt`);
+        fs.writeFileSync(p, `old ${i}\n`);
+        fs.utimesSync(p, future + i, future + i);
+      }
+    }
+    fs.writeFileSync(path.join(fails, 'seat-a', 'notes.md'), 'not a log\n');
+    writeStub(root, { body: DOT_RED, exit: 1 });
+    const r = run(root, '{}', { home, seat: 'seat-a' });
+    assert.ok(r.kept !== null, `ENTER: nothing preserved: ${r.digest}`);
+    assert.deepStrictEqual(fs.readdirSync(path.join(fails, 'seat-a')).sort(),
+      [path.basename(r.keptPath), 'notes.md', 'old-2.txt', 'old-3.txt', 'old-4.txt', 'old-5.txt'].sort(),
+      'seat A\'s folder is not its newest four plus the file just written, older by mtime than all of them');
+    assert.strictEqual(fs.readdirSync(path.join(fails, 'seat-b')).length, 6, 'the prune reached another seat\'s folder');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -553,10 +631,9 @@ test('keep: a lock refusal preserves nothing and destroys nothing — it measure
     writeStub(root, { body: `console.error(${JSON.stringify(refusal)});`, exit: 1 });
     const r = run(root, '{}', { home });
     assert.ok(r.digest.includes('it queues behind the holder'), 'ENTER: this is not the refusal arm');
-    assert.strictEqual(r.kept, red.kept,
-      'a refused run rewrote the dump: it ran no tests, so anything it writes replaces real '
+    assert.deepStrictEqual(r.logs, red.logs,
+      'a refused run rewrote the logs: it ran no tests, so anything it writes replaces real '
       + 'evidence with the text of a run that never started');
-    assert.strictEqual(r.keptRed, null, 'and it must not retire one either');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
