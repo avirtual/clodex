@@ -84,7 +84,8 @@ test('each node outcome reaches the model in the operator\'s words, and only wha
     ['node unknown', (t, a) => ({ ok: true, value: { op: a.op, team: t, verb: a.verb, state: 'unknown', reason: null } }), { ok: false, status: 'sent state unknown', error: 'it is not known whether murmur delivered this; it was not sent again' }, { state: 'unknown' }, true],
     ['lost, lookup failed', () => ({ ok: false, code: 'unreachable', error: 'x', op: OP_MSG, sent: 'unknown' }), { ok: false, status: 'sent state unknown', error: 'it is not known whether murmur delivered this; it was not sent again' }, { state: 'unknown' }, true],
     ['unreachable before sending', () => ({ ok: false, code: 'unreachable', error: 'connect ECONNREFUSED', op: OP_MSG, sent: 'no' }), { ok: false, status: 'unreachable', error: 'could not reach murmur; nothing was sent' }, { state: 'refused', code: 'peer-unreached' }, false],
-    ['token cleared before the call', () => ({ ok: false, code: 'no token', error: 'no client token is stored for this node' }), { ok: false, status: 'read only', error: 'murmur has no token for the Assistant now; nothing was sent' }, { state: 'refused', code: 'peer-no-token' }, false],
+    ['token cleared before the call', () => ({ ok: false, code: 'no token', error: 'no client token is stored for this node' }), { ok: false, status: 'read only', error: 'the client token for murmur was removed or no longer fits that machine; nothing was sent' }, { state: 'refused', code: 'peer-no-token' }, false],
+    ['peer connection removed or changed before the call', () => ({ ok: false, code: 'gone', error: 'x' }), { ok: false, status: 'unreachable', error: 'the connection to murmur was removed or changed; nothing was sent' }, { state: 'refused', code: 'peer-gone' }, false],
     ['200 with an unreadable body', () => ({ ok: false, code: 'malformed', status: 200, error: 'x' }), { ok: false, status: 'sent state unknown', error: 'it is not known whether murmur delivered this; it was not sent again' }, { state: 'unknown' }, true],
     ['401 on the act', () => ({ ok: false, code: 'unauthorized', status: 401, op: OP_MSG }), { ok: false, status: 'not accepted', error: 'that machine no longer accepts the Assistant; nothing was sent' }, { state: 'refused', code: 'peer-unauthorized' }, false],
   ];
@@ -121,8 +122,10 @@ test('peer gate refusals send nothing: wrong team, unassigned at dispatch, two p
     ['no peer named', msg({ args: { team: 'a', text: 'hi' } }), {}, { ok: false, status: 'invalid', error: 'missing key: peer' }],
     ['no team named', { job: job(), generation: 1, verb: 'request_status', args: { peer: 'murmur', ticket: 't5' } }, {}, { ok: false, status: 'invalid', error: 'missing key: team' }],
     ['secret', msg({ args: { peer: 'murmur', team: 'a', text: `use ${OPC}` } }), { secretIn: (s) => s.includes('opc_') }, { ok: false, status: 'secret', error: 'the message contains a credential; not sent' }],
-    ['no token on that node', msg(), { links: { p2: 'ok' } }, READ_ONLY],
-    ['no token, peer-only, no peer named', msg({ args: { team: 'a', text: 'hi' } }), { links: {} }, READ_ONLY],
+    ['no operator link on that node', msg(), { links: { p2: 'ok' } }, READ_ONLY],
+    ['an older Clodex on that node', msg(), { links: { p1: 'old' } }, { ok: false, status: 'read only', error: 'that machine runs an older Clodex and can only be read; nothing was sent' }],
+    ['a stored token that does not fit the connection', msg(), { links: { p1: 'misfit' } }, { ok: false, status: 'read only', error: 'the client token stored for that machine does not fit this connection; nothing was sent; the operator removes or replaces it in Members' }],
+    ['no operator link, peer-only, no peer named', msg({ args: { team: 'a', text: 'hi' } }), { links: {} }, READ_ONLY],
   ];
   for (const [name, call, opts, want] of rows) {
     const { acts, journal, acted } = rig(opts);
@@ -193,11 +196,11 @@ test('one lead message per turn holds across a local and a peer team, in either 
   assert.deepStrictEqual(second.journal.filter((j) => j[0] === 'deliver'), []);
 });
 
-function fakeNode() {
+function fakeNode({ drop = true, onDrop = null } = {}) {
   const outcomes = new Map();
   const log = [];
   const delivered = [];
-  let dropNext = true;
+  let dropNext = drop;
   const request = (opts, onRes) => {
     const req = new EventEmitter();
     let body = '';
@@ -216,7 +219,7 @@ function fakeNode() {
       if (opts.method === 'POST') {
         const b = JSON.parse(body);
         if (!outcomes.has(b.op)) { delivered.push(b.text); outcomes.set(b.op, { op: b.op, team: 'a', verb: b.verb, state: 'delivered', reason: null }); }
-        if (dropNext) { dropNext = false; return req.emit('error', new Error('socket hang up')); }
+        if (dropNext) { dropNext = false; if (onDrop) onDrop(); return req.emit('error', new Error('socket hang up')); }
         return reply(200, { ok: true, ...outcomes.get(b.op) });
       }
       const op = opts.path.split('/').pop();
@@ -247,6 +250,47 @@ test('a lost act reply is resolved by outcome lookup on the same op: one deliver
   assert.strictEqual(client.has('p1'), false);
   assert.deepStrictEqual(await client.forNode('p1', 'http://elsewhere:7900').act('a', { verb: 'message_lead', text: 'x' }), { ok: false, code: 'no token', error: 'no client token is stored for this node' });
   assert.strictEqual(node.log.length, 2, 'the token never reaches the new destination');
+});
+
+const WIRE = 'peer-wire-secret-0001';
+
+function peerClient(node, links) {
+  const home = path.join(mkTmpRoot('peer-acts-wire-'), 'assistant');
+  return createOperatorClient({ home, fs, request: node.request, connection: (id) => links[id] || null, sleepFn: async () => {} });
+}
+
+test('with no client token an act goes over the peer connection: one delivery, a lost reply looked up on the same link, the credential never in the ledger', async () => {
+  const node = fakeNode();
+  const links = { p1: { url: 'http://m:7900', _token: WIRE } };
+  const client = peerClient(node, links);
+  const { acts, journal } = rig({ client: client.forNode('p1', 'http://m:7900') });
+  const out = await acts.run(msg({ args: { peer: 'murmur', team: 'a', text: 'once' } }));
+  assert.strictEqual(out.status, 'delivered');
+  assert.deepStrictEqual(node.log, [`POST m:7900/api/op/v1/teams/a/acts Bearer ${WIRE}`, `GET m:7900/api/op/v1/ops/${OP_ONCE} Bearer ${WIRE}`]);
+  assert.deepStrictEqual(node.delivered, ['once']);
+  assert.ok(!JSON.stringify([out, journal]).includes(WIRE));
+});
+
+test('a peer link removed or replaced between the claim and the dispatch ends refused with nothing sent', async () => {
+  for (const [name, swap] of [['removed', (links) => { delete links.p1; }], ['replaced', (links) => { links.p1 = { url: 'http://elsewhere:7900', _token: 'other-wire' }; }], ['repointed', (links) => { links.p1.url = 'http://elsewhere:7900'; }]]) {
+    const node = fakeNode({ drop: false });
+    const links = { p1: { url: 'http://m:7900', _token: WIRE } };
+    const client = peerClient(node, links);
+    const verdicts = ['ok', 'ok'];
+    const { acts, journal } = rig({ client: client.forNode('p1', 'http://m:7900'), confirm: async () => { if (verdicts.length === 1) swap(links); return verdicts.shift(); } });
+    assert.deepStrictEqual(await acts.run(msg()), { ok: false, status: 'unreachable', error: 'the connection to murmur was removed or changed; nothing was sent' }, name);
+    assert.deepStrictEqual(node.log, [], name);
+    assert.deepStrictEqual(journal.map((j) => [j[0], j[1].state, j[1].code]), [['append', 'pending', undefined], ['append', 'refused', 'peer-gone']], name);
+  }
+});
+
+test('a lost reply after the peer link changed is not looked up elsewhere and not sent again: the outcome is unknown', async () => {
+  const links = { p1: { url: 'http://m:7900', _token: WIRE } };
+  const node = fakeNode({ onDrop: () => { links.p1 = { url: 'http://elsewhere:7900', _token: 'other-wire' }; } });
+  const client = peerClient(node, links);
+  const { acts } = rig({ client: client.forNode('p1', 'http://m:7900') });
+  assert.strictEqual((await acts.run(msg())).status, 'sent state unknown');
+  assert.deepStrictEqual(node.log, [`POST m:7900/api/op/v1/teams/a/acts Bearer ${WIRE}`]);
 });
 
 test('a refusal at the link gate is logged with the destination it was meant for', async () => {

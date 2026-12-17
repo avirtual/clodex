@@ -31,7 +31,8 @@ const NOT_SENT_CODES = new Set(['unknown', 'gone', 'held', 'empty', 'not-replyab
 const PEER_STALE = 'this peer changed; confirm the assignment again';
 const PEER_DENIED = 'that machine does not allow this; nothing was sent';
 const PEER_OLD = 'that machine runs an older Clodex and can only be read; nothing was sent';
-const PEER_REVOKED ='that machine no longer accepts the Assistant; nothing was sent';
+const PEER_MISFIT = 'the client token stored for that machine does not fit this connection; nothing was sent; the operator removes or replaces it in Members';
+const PEER_REVOKED = 'that machine no longer accepts the Assistant; nothing was sent';
 const PEER_REPLACED = 'that team was replaced on that machine by a new team of the same name, so it is no longer followed: the operator removes it in Members and assigns the team again';
 const PEER_CODES = Object.freeze({ 'no token': 'peer-no-token', gone: 'peer-gone', denied: 'peer-denied', unauthorized: 'peer-unauthorized', malformed: 'peer-malformed', 'not found': 'peer-not-found', replaced: 'peer-replaced' });
 const peerList = (list) => (Array.isArray(list) ? list : []).filter((s) => s && typeof s.peer === 'string' && typeof s.team === 'string' && typeof s.node === 'string');
@@ -333,6 +334,7 @@ function createActs({
     const link = linkOf(src.node);
     if (link.state === 'none') return { refusal: readOnly() };
     if (link.state === 'old') return { refusal: refuse(READ_ONLY, PEER_OLD) };
+    if (link.state === 'misfit') return { refusal: refuse(READ_ONLY, PEER_MISFIT) };
     if (link.state === 'revoked') return { refusal: refuse('not accepted', PEER_REVOKED) };
     if (link.state !== 'ok' || !link.client || typeof link.client.act !== 'function') return { refusal: refuse('unreachable', `could not reach ${src.peer}; nothing was sent`) };
     return { link };

@@ -420,7 +420,7 @@ test('a remote filePeek with no path is invalid and never asks the files route',
 
 test('the console says a revoked node no longer accepts the Assistant, and request_status names the per-job limit for a peer team', () => {
   const r = { ok: true, rev: 1, members: [], unassigned: [], proposals: [], peers: [{ id: PEER, label: 'murmur', online: true, client: true, revoked: true }, { id: 'p2', label: 'other', online: true, client: true }] };
-  assert.deepStrictEqual(membersModel(r).peers.map((p) => p.text), ['murmur: connected · that machine no longer accepts the Assistant', 'other: connected · the Assistant has its own access']);
+  assert.deepStrictEqual(membersModel(r).peers.map((p) => p.text), ['murmur: connected · that machine no longer accepts the Assistant', 'other: connected · limited by a client token']);
   const row = CATALOG.find((c) => c.name === 'request_status');
   assert.match(row.description, /sent at most once per ticket version, or once per job for a team on another Clodex\./);
 });

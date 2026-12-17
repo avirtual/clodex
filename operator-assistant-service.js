@@ -162,6 +162,11 @@ function createService({
     try { return opClient.probed(id) || null; } catch { return null; }
   }
 
+  function misfitOf(id) {
+    if (!storedOf(id)) return false;
+    try { return opClient.has(id) !== true; } catch { return true; }
+  }
+
   function unscopedOf(id) {
     return probedOf(id) === 'unscoped';
   }
@@ -291,6 +296,7 @@ function createService({
 
   function clientFields(id, team, plain) {
     if (!opClient) return {};
+    if (misfitOf(id)) return { client: false, misfit: true };
     if (!clientOf(id)) return { client: false, ...(probedOf(id) === 'old' ? { older: true } : {}) };
     const h = hellos.get(id);
     const g = h ? h.grants.find((x) => x.team === team) : null;
@@ -303,7 +309,7 @@ function createService({
       const s = probedOf(node);
       if (s === 'old') return { state: 'old' };
       if (s !== 'unscoped') return typeof opClient.probe === 'function' ? { state: 'probing', wait: probeNow(node) } : { state: 'none' };
-    }
+    } else if (misfitOf(node)) return { state: 'misfit' };
     const h = hellos.get(node);
     if (h && h.revoked) return { state: 'revoked' };
     const base = baseOf(node);
@@ -1566,7 +1572,7 @@ function createService({
         sources: m.sources.map((s) => (s.peer ? { team: s.name, key: s.key, live: s.live, peer: s.peerLabel, node: s.node, online: s.online, stale: s.stale, ...(s.replaced ? { replaced: true } : {}), ...clientFields(s.node, s.name, plain.get(s.node)) } : { team: s.name, key: s.key, live: s.live })),
       })),
       unassigned: v.unassigned.map((u) => ({ team: u.name, key: u.key })),
-      peers: v.peerNodes.map((n) => ({ id: n.id, label: n.label, online: n.online, teams: n.teams ? n.teams.length : null, ...(opClient ? { client: storedOf(n.id), ...(unscopedOf(n.id) ? { unscoped: true } : {}), ...(probedOf(n.id) === 'old' ? { older: true } : {}), unencrypted: plain.get(n.id) === true, ...(storedOf(n.id) && hellos.get(n.id) && hellos.get(n.id).revoked ? { revoked: true } : {}) } : {}) })),
+      peers: v.peerNodes.map((n) => ({ id: n.id, label: n.label, online: n.online, teams: n.teams ? n.teams.length : null, ...(opClient ? { client: storedOf(n.id), ...(misfitOf(n.id) ? { misfit: true } : {}), ...(unscopedOf(n.id) ? { unscoped: true } : {}), ...(probedOf(n.id) === 'old' ? { older: true } : {}), unencrypted: plain.get(n.id) === true, ...(storedOf(n.id) && hellos.get(n.id) && hellos.get(n.id).revoked ? { revoked: true } : {}) } : {}) })),
       peerUnassigned: v.peerUnassigned.map((u) => ({ team: u.name, key: u.key, node: u.node, peer: u.peerLabel, online: u.online, ...clientFields(u.node, u.name, plain.get(u.node)) })),
       proposals: proposals.filter((x) => x.state === 'pending' || x.state === 'stale').map((x) => ({
         id: x.id, rev: x.rev, member: x.member, team: x.team, from: x.from, to: x.to, change: { ...x.change }, stale: x.state === 'stale' || x.rev !== v.rev,
