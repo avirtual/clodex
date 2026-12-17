@@ -47191,7 +47191,8 @@ void main() {
       }
       function peerText(p) {
         const state = p.online ? "connected" : "not connected";
-        return `${p.label}: ${state}${p.client ? " \xB7 the Assistant has its own access" : ""}${p.unencrypted ? " \xB7 the link is not encrypted" : ""}`;
+        const access = p.revoked ? " \xB7 that machine no longer accepts the Assistant" : " \xB7 the Assistant has its own access";
+        return `${p.label}: ${state}${p.client ? access : ""}${p.unencrypted ? " \xB7 the link is not encrypted" : ""}`;
       }
       function membersModel(r, reviews = {}, timeOf = localTime) {
         if (!r || r.ok === false) return { refusal: refusalText(r || { code: "error" }), members: [], unassigned: [], proposals: [] };
