@@ -242,3 +242,13 @@ test('no client token appears in any reply or header of this file', () => {
     assert.strictEqual(all.includes(tok.slice(4)), false);
   }
 });
+
+test('the seats route names a seat held on a permission answer by its attention kind only, and clears it on release', async () => {
+  server.notifyAttention('a-hand', null, { kind: 'permission', ts: 1, message: 'rm -rf the secret thing' });
+  const held = await req('/api/op/v1/teams/a/seats', bearer(full.token));
+  assert.deepStrictEqual(held.json.seats.map((s) => [s.name, s.attention]), [['a-lead', null], ['a-hand', 'permission']]);
+  assert.ok(!JSON.stringify(held.json).includes('secret thing'));
+  server.notifyAttention('a-hand', null, null);
+  const released = (await req('/api/op/v1/teams/a/seats', bearer(full.token))).json;
+  assert.deepStrictEqual(released.seats.map((s) => [s.name, s.attention]), [['a-lead', null], ['a-hand', null]]);
+});
