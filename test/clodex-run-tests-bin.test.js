@@ -219,7 +219,7 @@ test('exit 1 with nothing failing and SLOW lines is named a slow-gate trip, not 
   try {
     writeStub(root, { body: SLOW_GATE_BODY, exit: 1 });
     const r = run(root, '{}');
-    assert.strictEqual(
+    assertDigest(
       r.digest,
       `[${path.basename(root)}] 3/3 green, 0 failing (${KEEP_SHOW}) — SLOW GATE (not a test failure): `
       + 'alpha waits on a real timer 7400ms — a test outside your diff tripping the bar is box load: '
@@ -284,7 +284,7 @@ test('a stale-allowlist-only trip is named a slow-gate trip too, not left as bar
       exit: 1,
     });
     const r = run(root, '{}');
-    assert.strictEqual(
+    assertDigest(
       r.digest,
       `[${path.basename(root)}] 3/3 green, 0 failing (${KEEP_SHOW}) — SLOW GATE (not a test failure): `
       + 'stale allowlist entry gamma sleeps — a test outside your diff tripping the bar is box load: '
@@ -444,7 +444,7 @@ test('a runner that executed ZERO tests is a failure, not a 0/0 green', () => {
     writeStub(root, { body: "console.log('TOTALS: 0 pass, 0 fail, 0 tests');", exit: 0 });
     const r = run(root, '{}');
     assert.strictEqual(r.code, 1, 'exit 0 here would report a green over a run that verified nothing');
-    assert.strictEqual(r.digest,
+    assertDigest(r.digest,
       `[${path.basename(root)}] runner executed ZERO tests (exit 0) (${KEEP_SHOW})`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

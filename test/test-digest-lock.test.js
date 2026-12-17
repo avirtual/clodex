@@ -833,6 +833,7 @@ function runDigest({
     ...process.env,
     PATH: `${path.join(root, 'bin')}${path.delimiter}${process.env.PATH}`,
     CLODEX_HOME: home,
+    HOME: path.dirname(home),
   };
   delete env.NODE_TEST_CONTEXT;
   delete env.CLODEX_SEAT;
@@ -856,6 +857,7 @@ function runDigest({
     return { res, keep: path.join(seatDir, fresh.length === 1 ? fresh[0] : '<no new log>') };
   };
   const readIf = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf-8') : null);
+  const showOf = (p) => `~${p.slice(path.dirname(home).length)}`;
   try {
     let { res, keep } = spawnOne();
     let firstDigest;
@@ -874,6 +876,8 @@ function runDigest({
       digest: lines[lines.length - 1],
       code: res.status,
       keep,
+      shown: showOf(keep),
+      firstShown: firstKeep && showOf(firstKeep),
       kept: readIf(keep),
       firstKept: firstKeep && readIf(firstKeep),
       seedKept: readIf(seedFile),
@@ -946,7 +950,7 @@ test('digest: every line the digest can emit names the tree it measured', () => 
     // that never ran, which every assertion below would then be about nothing.
     assert.ok(r.lines.length > 0,
       `ENTER: ${c.what}: the script wrote nothing to stderr, so there is no digest to check`);
-    assertDigest(r.digest, c.digest(r.tree, r.keep),
+    assertDigest(r.digest, c.digest(r.tree, r.shown),
       `${c.what}: the whole digest line, tree marker included — a number with no statement of `
       + 'what it measured is the false-green this marker exists to prevent');
     assert.strictEqual(r.code, c.code,
@@ -1157,7 +1161,7 @@ test('keep: the digest NAMES the preserved file, or nobody can find it', () => {
   // The WHOLE line. A substring check for the path would also pass on a line
   // that lost the failing NAMES to it — and the names are the half worth more.
   assertDigest(r.digest,
-    `[${r.tree}] 2/4 green, 2 failing (${r.keep}) (${WALL}): the failing subtest; outer suite`,
+    `[${r.tree}] 2/4 green, 2 failing (${r.shown}) (${WALL}): the failing subtest; outer suite`,
     'the digest must name the file AND keep the failing names — a file nothing points at is '
     + 'as good as discarded, and a path that evicts the names makes the line worse');
   assert.strictEqual(r.code, 1, 'preserving the output must not change the verdict');
@@ -1185,8 +1189,8 @@ test('keep: a green run leaves the seat\'s earlier failure log in place', () => 
 test('keep: the red run a green re-measure follows keeps its evidence at the path its digest named', () => {
   const r = runDigest({ ...RICH_FAIL_CASE, then: PASS_CASE });
   assert.ok(r.firstKept !== null, 'ENTER: the first run preserved nothing');
-  assert.ok((r.firstDigest || '').includes(`(${r.logs.length === 1 ? path.join(path.dirname(r.keep), r.logs[0]) : '?'})`),
-    `ENTER: the first digest does not name the one log: ${r.firstDigest}`);
+  assert.ok(r.firstShown && (r.firstDigest || '').includes(`(${r.firstShown})`),
+    `ENTER: the first digest does not name the first run's log: ${r.firstDigest}`);
   assertDigest(r.digest, `[${r.tree}] 3/3 green (${WALL})`,
     'ENTER: the second run was not green, so this is not the re-measure case');
   assert.match(r.firstKept, /^ *not ok 1 - the failing subtest$/m,
@@ -1207,7 +1211,7 @@ test('keep: two seats\' failing runs each keep their own log, at the path each d
   try {
     const a = runDigest({ ...RICH_FAIL_CASE, home, seat: 'seat-a' });
     const b = runDigest({ ...ALT_FAIL_CASE, home, seat: 'seat-b' });
-    assert.ok(a.digest.includes(`(${a.keep})`) && b.digest.includes(`(${b.keep})`),
+    assert.ok(a.digest.includes(`(${a.shown})`) && b.digest.includes(`(${b.shown})`),
       `ENTER: a digest does not name its run's log: ${a.digest} / ${b.digest}`);
     assert.match(a.keep, /\/test-failures\/seat-a\/\d{8}T\d{6}Z-\d+\.txt$/);
     const aNow = fs.readFileSync(a.keep, 'utf-8');
@@ -1292,7 +1296,7 @@ test('keep: the dump lands outside the measured tree, even when that is a worktr
   // REMOVED (with the evidence in it), and their checkout is not ours to dirty.
   const { base, root, wt } = mkRepo();
   const home = path.join(base, 'h');
-  const env = { ...stubNode(base, { tap: RICH_FAIL_TAP, exit: 1 }), CLODEX_HOME: home };
+  const env = { ...stubNode(base, { tap: RICH_FAIL_TAP, exit: 1 }), CLODEX_HOME: home, HOME: base };
   try {
     const r = runWithPayload(root, JSON.stringify({ tree: wt }), env);
     const logs = seatLogs(path.join(home, 'test-failures', '@none'));
@@ -1300,7 +1304,7 @@ test('keep: the dump lands outside the measured tree, even when that is a worktr
     assert.ok(fs.existsSync(keep),
       'ENTER: nothing was preserved when measuring a worktree, so the assertions below are vacuous');
     assertDigest(r.digest,
-      `[${path.basename(wt)}] 2/4 green, 2 failing (${keep}) (${WALL}): the failing subtest; outer suite`);
+      `[${path.basename(wt)}] 2/4 green, 2 failing (~${keep.slice(base.length)}) (${WALL}): the failing subtest; outer suite`);
     const kept = fs.readFileSync(keep, 'utf-8');
     assert.match(kept, /^ *not ok 1 - the failing subtest$/m,
       'ENTER: the failing row did not survive, so the header check below proves nothing');
