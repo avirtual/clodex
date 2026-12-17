@@ -471,19 +471,25 @@ test('a first open and a gap re-read queue an open escalation and a permission h
       { id: 't2', state: 'open', assignee: 'h2', events: [escalated(T0 - 5000)] },
       { id: 't3', state: 'open', assignee: 'h3', events: [{ kind: 'permission-hold', by: 'permission', seat: 'h3', at: T0 - 4000 }] },
       { id: 't4', state: 'open', assignee: 'h4' },
+      { id: 't5', state: 'open', assignee: 'h5', events: [escalated(T0 - 3000)] },
     ];
     w.state.seats = [{ name: 'h3', type: 'claude', attention: null }, { name: 'h4', type: 'claude', attention: 'permission' }];
     w.send('gap', { cursor: 'fedcba9876543210.0' });
     await until(() => (w.cursors() || {})[PEER] === 'fedcba9876543210.0', 'the gap cursor');
     const kinds = () => w.queued().map((l) => [l.kind, l.ticket]);
-    assert.deepStrictEqual(kinds(), [['ticket-escalated', 't1'], ['ticket-escalated', 't2'], ['ticket-opened', 't2'], ['ticket-opened', 't3'], ['ticket-opened', 't4'], ['ticket-blocked', 't3'], ['ticket-blocked', 't4']]);
+    assert.deepStrictEqual(kinds(), [['ticket-escalated', 't1'], ['ticket-escalated', 't2'], ['ticket-opened', 't2'], ['ticket-opened', 't3'], ['ticket-opened', 't4'], ['ticket-opened', 't5'], ['ticket-escalated', 't5'], ['ticket-blocked', 't3'], ['ticket-blocked', 't4']]);
     w.send('gap', { cursor: 'fedcba9876543210.1' });
     await until(() => (w.cursors() || {})[PEER] === 'fedcba9876543210.1', 'the second gap cursor');
-    assert.strictEqual(w.queued().length, 7);
+    assert.strictEqual(w.queued().length, 9);
     w.send('seat-attention', ev(6, 'seat-attention', { seat: 'h4', attention: null }));
-    await until(() => w.queued().length === 8, 'the release');
-    assert.deepStrictEqual(kinds()[7], ['ticket-unblocked', 't4']);
+    await until(() => w.queued().length === 10, 'the release');
+    assert.deepStrictEqual(kinds()[9], ['ticket-unblocked', 't4']);
     assert.ok(!JSON.stringify(w.queued()).includes('merge: red'));
+    await w.svc.review();
+    const said = JSON.stringify(w.fakeLog().filter((l) => l.in && l.in.type === 'user'));
+    assert.ok(said.includes('t3: waiting on a permission answer'), said.slice(-800));
+    assert.ok(said.includes('t5: escalated to its lead'), said.slice(-800));
+    assert.ok(said.includes('t4: permission answered'), said.slice(-800));
   } finally {
     w.svc.dispose();
   }

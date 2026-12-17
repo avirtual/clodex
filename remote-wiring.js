@@ -909,6 +909,7 @@ function createRemoteWiring(deps) {
         deliverOperatorAct: (seat, text) => manager.deliverAsOperator(seat, text),
         teamOfSeat,
         seatTeams,
+        attentionOf: (name) => { const sess = manager.sessions.get(name); const a = sess && !sess._dead ? sess.needsAttention : null; return a && typeof a.kind === 'string' && a.kind ? a.kind : null; },
         opRecords: operatorRecords || null,
         startedAt: opStartedAt,
         packaged: !!isPackaged(),

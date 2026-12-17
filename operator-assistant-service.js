@@ -408,8 +408,8 @@ function createService({
       const esc = openEscalation(t);
       if (!esc) delete heard[`esc:${t.id}`];
       else if (heard[`esc:${t.id}`] !== esc.at) {
-        const at = Number.isFinite(esc.at) ? esc.at : now().getTime();
-        add('ticket-escalated', t.id, at, `esc.${at}`);
+        const ref = Number.isFinite(esc.at) ? esc.at : now().getTime();
+        add('ticket-escalated', t.id, now().getTime(), `esc.${ref}`);
         heard[`esc:${t.id}`] = esc.at;
       }
       const hold = t.state === 'open' ? permissionHolds(t)[0] : null;
@@ -425,7 +425,7 @@ function createService({
     }
     for (const [id, at] of holds) {
       const key = `${s.name}:${id}`;
-      if (!st.blocked.has(key) && !heard[`hold:${id}`]) add('ticket-blocked', id, at, `hold.${at}`);
+      if (!st.blocked.has(key) && !heard[`hold:${id}`]) add('ticket-blocked', id, now().getTime(), `hold.${at}`);
       st.blocked.add(key);
       heard[`hold:${id}`] = true;
     }

@@ -197,7 +197,7 @@ class RemoteServer {
                 hostLabel, version, srcDir, voiceCapable, getWebInfo, getWirescopeInfo, getAttachInfo, sendInput, resizePty, onControlChange,
                 query, createSession, killSession, restartSession, getCatalogs, nodeLogFile,
                 seatImport, importCreate, setClientToken,
-                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamOfSeat, seatTeams, opRecords, opOps, resolveLead, deliverOperatorAct,
+                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamOfSeat, seatTeams, attentionOf, opRecords, opOps, resolveLead, deliverOperatorAct,
                 listSandboxes, getSandbox, listAgents, getAgent, listWorktrees,
                 listDocs, getDoc, getDocSection, searchDocs,
                 getSessionArgs, setSessionArgs, describeSession,
@@ -256,6 +256,7 @@ class RemoteServer {
     this._opClients = opClients || null;
     this._teamOfSeat = typeof teamOfSeat === 'function' ? teamOfSeat : null;
     this._seatTeams = typeof seatTeams === 'function' ? seatTeams : null;
+    this._attentionKind = typeof attentionOf === 'function' ? attentionOf : null;
     this._opRecords = opRecords || null;
     this._startedAt = Number.isFinite(startedAt) ? startedAt : null;
     this._packaged = packaged === true;
@@ -328,7 +329,6 @@ class RemoteServer {
     this._attach = new Map();        // name -> Set of SSE responses (attach feeds)
     this._control = new Map();       // name -> { token, client } single holder
     this._activity = new Map();      // name -> 'thinking' | 'idle'
-    this._attention = new Map();
     this._heartbeat = null;
     this._resizePending = new Map(); // name -> { cols, rows, timer }
     this._resizeLast = new Map();    // name -> 'colsxrows' last flushed
@@ -486,8 +486,6 @@ class RemoteServer {
   }
 
   notifyAttention(name, workspaceId, attn) {
-    if (attn && typeof attn.kind === 'string' && attn.kind) this._attention.set(name, attn.kind);
-    else this._attention.delete(name);
     this._broadcast('attention', {
       name,
       workspaceId: workspaceId == null ? null : workspaceId,
@@ -500,9 +498,6 @@ class RemoteServer {
     const live = new Set((this._getSessions() || []).map(s => s.name));
     for (const name of this._activity.keys()) {
       if (!live.has(name)) this._activity.delete(name);
-    }
-    for (const name of this._attention.keys()) {
-      if (!live.has(name)) this._attention.delete(name);
     }
     for (const name of this._attach.keys()) {
       if (!live.has(name)) this._dropAttach(name);
@@ -910,6 +905,13 @@ class RemoteServer {
     try { return this._teamOfSeat(name) || null; } catch { return null; }
   }
 
+  _attentionOf(name) {
+    if (!this._attentionKind) return null;
+    let kind = null;
+    try { kind = this._attentionKind(name); } catch { kind = null; }
+    return typeof kind === 'string' && kind ? kind : null;
+  }
+
   _seatTeamLookup() {
     let of = null;
     if (this._seatTeams) { try { of = this._seatTeams(); } catch { of = null; } }
@@ -1053,7 +1055,7 @@ class RemoteServer {
     if (!this._teamOfSeat) return this._json(res, 501, { ok: false, error: 'seats not available' });
     if (verb === 'seats') {
       const teamOf = this._seatTeamLookup();
-      return this._json(res, 200, { ok: true, team, seats: this._liveSessions().filter((s) => s && teamOf(s.name) === team).map((s) => ({ ...s, attention: this._attention.get(s.name) || null })) });
+      return this._json(res, 200, { ok: true, team, seats: this._liveSessions().filter((s) => s && teamOf(s.name) === team).map((s) => ({ ...s, attention: this._attentionOf(s.name) })) });
     }
     if (verb === 'seat_files') return this._handleOpV1SeatFiles(res, team, sub[1], url);
     const seat = sub[1];
