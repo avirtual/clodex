@@ -248,3 +248,11 @@ test('a lost act reply is resolved by outcome lookup on the same op: one deliver
   assert.deepStrictEqual(await client.forNode('p1', 'http://elsewhere:7900').act('a', { verb: 'message_lead', text: 'x' }), { ok: false, code: 'no token', error: 'no client token is stored for this node' });
   assert.strictEqual(node.log.length, 2, 'the token never reaches the new destination');
 });
+
+test('a refusal at the link gate is logged with the destination it was meant for', async () => {
+  for (const [state, status] of [['revoked', 'not accepted'], ['unreachable', 'unreachable']]) {
+    const { acts, journal } = rig({ links: { p1: state } });
+    assert.strictEqual((await acts.run(msg())).status, status, state);
+    assert.deepStrictEqual(journal.map((j) => [j[0], j[1].state, j[1].gate, j[1].to]), [['note', 'refused', status, { node: 'p1', peer: 'murmur', team: 'a', source: 'p1:1:a@0' }]], state);
+  }
+});
