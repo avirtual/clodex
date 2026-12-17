@@ -22,19 +22,31 @@ const ALL_VERBS = Object.freeze(VERB_GROUPS.flatMap((g) => g.verbs));
 
 function grantTable(teamNames, client) {
   const onNode = (Array.isArray(teamNames) ? teamNames : []).filter((s) => typeof s === 'string' && s);
-  const granted = new Map(((client && client.grants) || []).map((g) => [g.team, g.verbs || []]));
+  const all = (client && client.grants) || [];
+  const granted = new Map(all.filter((g) => !g.gone).map((g) => [g.team, g.verbs || []]));
   const names = [...new Set([...onNode, ...granted.keys()])].sort();
-  return names.map((team) => ({
+  const rows = names.map((team) => ({
     team,
     onNode: onNode.includes(team),
+    gone: false,
     verbs: ALL_VERBS.filter((v) => (granted.get(team) || []).includes(v)),
   }));
+  for (const g of all.filter((x) => x.gone)) {
+    rows.push({ team: g.team, onNode: false, gone: true, verbs: ALL_VERBS.filter((v) => (g.verbs || []).includes(v)) });
+  }
+  return rows.sort((a, b) => (a.team < b.team ? -1 : a.team > b.team ? 1 : Number(a.gone) - Number(b.gone)));
 }
 
 function grantsOf(rows) {
+  const picked = new Set(rows.filter((r) => !r.gone && r.verbs.length > 0).map((r) => r.team));
+  const replaced = new Set(rows.filter((r) => r.gone).map((r) => r.team));
   return rows
-    .filter((r) => r.verbs.length > 0)
-    .map((r) => ({ team: r.team, verbs: ALL_VERBS.filter((v) => r.verbs.includes(v)) }));
+    .filter((r) => r.verbs.length > 0 && (!r.gone || !picked.has(r.team)))
+    .map((r) => ({
+      team: r.team,
+      verbs: ALL_VERBS.filter((v) => r.verbs.includes(v)),
+      ...(!r.gone && replaced.has(r.team) ? { rebind: true } : {}),
+    }));
 }
 
 function parseScopes(text) {
@@ -116,9 +128,10 @@ function createOperatorClientsDialog({ api, doc, clipboard, fmtTime = (ms) => ne
         for (const v of ALL_VERBS) verbRow.append(el('th', { textContent: VERB_LABELS[v] }));
         const body = el('tbody');
         for (const row of rows) {
-          const tr = el('tr', {}, el('td', { textContent: row.onNode ? row.team : `${row.team} (no longer on this Clodex)` }));
+          const name = row.gone ? `${row.team} (given for a team that no longer exists)` : row.onNode ? row.team : `${row.team} (no longer on this Clodex)`;
+          const tr = el('tr', {}, el('td', { textContent: name }));
           for (const v of ALL_VERBS) {
-            const cb = el('input', { type: 'checkbox', checked: row.verbs.includes(v), data: { team: row.team, verb: v } });
+            const cb = el('input', { type: 'checkbox', checked: row.verbs.includes(v), data: { team: row.team, verb: v, ...(row.gone ? { gone: '1' } : {}) } });
             cb.addEventListener('change', () => {
               const has = row.verbs.filter((x) => x !== v);
               row.verbs = cb.checked ? [...has, v] : has;

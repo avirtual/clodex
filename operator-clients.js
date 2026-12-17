@@ -8,6 +8,7 @@ const TOKEN_PREFIX = 'opc_';
 const TEAM_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const ID_RE = /^opc-[0-9a-f]{16}$/;
 const HASH_RE = /^[0-9a-f]{64}$/;
+const TEAM_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const READ_VERBS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'events']);
 const ACT_VERBS = Object.freeze(['message_lead', 'request_status']);
 const VERBS = Object.freeze([...READ_VERBS, ...ACT_VERBS]);
@@ -24,7 +25,7 @@ function publicRow(r) {
     label: r.label,
     created: r.created,
     revoked: r.revoked,
-    grants: r.grants.map((g) => ({ team: g.team, verbs: g.verbs.slice() })),
+    grants: r.grants.map((g) => ({ team: g.team, verbs: g.verbs.slice(), teamId: g.teamId || null })),
     records: Array.isArray(r.records) ? r.records.slice() : [],
     inbox: r.inbox === true,
   };
@@ -33,7 +34,8 @@ function publicRow(r) {
 function validRow(r) {
   return !!r && typeof r === 'object' && ID_RE.test(r.id) && typeof r.label === 'string'
     && HASH_RE.test(r.hash) && Array.isArray(r.grants)
-    && r.grants.every((g) => g && TEAM_RE.test(g.team) && Array.isArray(g.verbs) && g.verbs.every((v) => VERBS.includes(v)))
+    && r.grants.every((g) => g && TEAM_RE.test(g.team) && Array.isArray(g.verbs) && g.verbs.every((v) => VERBS.includes(v))
+      && (g.teamId === undefined || (typeof g.teamId === 'string' && TEAM_ID_RE.test(g.teamId))))
     && (r.records === undefined || (Array.isArray(r.records) && r.records.every((s) => typeof s === 'string' && TEAM_RE.test(s))))
     && (r.inbox === undefined || typeof r.inbox === 'boolean');
 }
@@ -61,19 +63,35 @@ function normalizeGrants(grants) {
     }
     if (out.some((x) => x.team === team)) return { error: `team listed twice: ${team}` };
     if (!Array.isArray(g.verbs)) return { error: `verbs for ${team} must be a list` };
+    if (g.rebind !== undefined && typeof g.rebind !== 'boolean') return { error: `rebind for ${team} must be true or false` };
     const verbs = [];
     for (const v of g.verbs) {
       if (!VERBS.includes(v)) return { error: `unknown verb: ${JSON.stringify(v)}` };
       if (!verbs.includes(v)) verbs.push(v);
     }
-    out.push({ team, verbs: VERBS.filter((v) => verbs.includes(v)) });
+    out.push({ team, verbs: VERBS.filter((v) => verbs.includes(v)), rebind: g.rebind === true });
   }
   return { grants: out };
 }
 
-function createOperatorClients({ dir, fs, crypto, now = Date.now, pollMs = WATCH_MS, setIntervalFn = setInterval, clearIntervalFn = clearInterval }) {
+function createOperatorClients({ dir, fs, crypto, now = Date.now, pollMs = WATCH_MS, setIntervalFn = setInterval, clearIntervalFn = clearInterval, identityOf = null }) {
   const file = path.join(dir, FILE_NAME);
   const sha256 = (s) => crypto.createHash('sha256').update(String(s), 'utf8').digest('hex');
+  const wired = typeof identityOf === 'function';
+
+  function currentOf(team) {
+    if (!wired) return null;
+    let v = null;
+    try { v = identityOf(team); } catch { v = null; }
+    return typeof v === 'string' && TEAM_ID_RE.test(v) ? v : null;
+  }
+
+  function annotate(g) {
+    if (!wired) return { ...g, gone: false };
+    const cur = currentOf(g.team);
+    if (g.teamId == null) return { ...g, teamId: null, gone: false };
+    return cur === g.teamId ? { ...g, gone: false } : { ...g, teamId: null, gone: true };
+  }
 
   function load() {
     let raw;
@@ -158,7 +176,7 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now, pollMs = WATCH
   }
 
   function list() {
-    return read().map(publicRow);
+    return read().map((r) => { const p = publicRow(r); return { ...p, grants: p.grants.map(annotate) }; });
   }
 
   function revoke(id) {
@@ -188,7 +206,11 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now, pollMs = WATCH
         records = r.records;
       }
       if (more.inbox !== undefined && typeof more.inbox !== 'boolean') return { ok: false, error: 'inbox must be true or false' };
-      row.grants = n.grants;
+      row.grants = n.grants.map(({ team, verbs, rebind }) => {
+        const prev = row.grants.find((x) => x.team === team);
+        const teamId = !rebind && prev && prev.teamId ? prev.teamId : currentOf(team);
+        return teamId ? { team, verbs, teamId } : { team, verbs };
+      });
       if (records) row.records = records;
       if (more.inbox !== undefined) row.inbox = more.inbox;
       write(rows);
@@ -211,12 +233,44 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now, pollMs = WATCH
     return row ? publicRow(row) : null;
   }
 
+  function bindLegacy(id, team) {
+    if (!wired) return;
+    mutate((rows, valid) => {
+      const row = valid.find((r) => r.id === id && r.revoked == null);
+      if (!row) return { ok: false };
+      let changed = false;
+      for (const g of row.grants) {
+        if (g.teamId !== undefined || (team != null && g.team !== team)) continue;
+        const cur = currentOf(g.team);
+        if (cur) { g.teamId = cur; changed = true; }
+      }
+      if (changed) write(rows);
+      return { ok: true };
+    });
+  }
+
+  function grantOf(id, team) {
+    const row = get(id);
+    return row ? row.grants.find((x) => x.team === team) || null : null;
+  }
+
   function allows(id, team, verb) {
     if (!VERBS.includes(verb) || !TEAM_RE.test(String(team))) return false;
+    let g = grantOf(id, team);
+    if (!g || !g.verbs.includes(verb)) return false;
+    if (!wired) return true;
+    if (g.teamId == null) {
+      bindLegacy(id, team);
+      g = grantOf(id, team);
+      if (!g || !g.verbs.includes(verb)) return false;
+    }
+    return g.teamId != null && currentOf(team) === g.teamId;
+  }
+
+  function view(id) {
+    bindLegacy(id, null);
     const row = get(id);
-    if (!row) return false;
-    const g = row.grants.find((x) => x.team === team);
-    return !!g && g.verbs.includes(verb);
+    return row ? { ...row, grants: row.grants.map(annotate) } : null;
   }
 
   function allowsRecords(id, scope) {
@@ -230,7 +284,7 @@ function createOperatorClients({ dir, fs, crypto, now = Date.now, pollMs = WATCH
     return !!row && row.inbox === true;
   }
 
-  return { create, list, revoke, setGrants, identify, get, allows, allowsRecords, allowsInbox, on };
+  return { create, list, revoke, setGrants, identify, get, view, allows, allowsRecords, allowsInbox, on };
 }
 
 module.exports = { createOperatorClients, isClientToken, READ_VERBS, ACT_VERBS, TOKEN_PREFIX, FILE_NAME };

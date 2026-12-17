@@ -3,6 +3,7 @@
 'use strict';
 
 const path = require('path');
+const nodeCrypto = require('crypto');
 const { ensureDir, atomicWriteFileSync } = require('./fs-util');
 const { defaultClodexHome } = require('./clodex-paths');
 const { createTicketsStore } = require('./tickets-store');
@@ -12,6 +13,7 @@ const { idleClearAfterMs } = require('./assistant-sleep');
 const { dockerArchOf } = require('./suite-box');
 
 const TEAM_FILE = 'team.json';
+const TEAM_ID_RE = /^tm-[0-9a-f]{32}$/;
 const ROSTER_FILE = 'roster.json';
 const ROSTER_VERSION = 1;
 const ROSTER_BAD_PREFIX = `${ROSTER_FILE}.bad-`;
@@ -351,7 +353,7 @@ function effectiveHandCap({ maxHands, inBox, cpuMax, cpus } = {}) {
   return { cap, source: `box default (${vcpu} vCPU → ${cap})` };
 }
 
-function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now() } = {}) {
+function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now(), crypto = nodeCrypto } = {}) {
   const home = clodexHome || defaultClodexHome();
   const teamsDir = path.join(home, 'teams');
   const kitsDir = path.join(home, 'library', 'kits');
@@ -1450,6 +1452,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     }
     const manifest = {
       version: MANIFEST_VERSION,
+      id: mintTeamId(),
       lead,
       root: resolvedRoot,
       ...(sandboxed === true ? { sandboxed: true } : {}),
@@ -1686,6 +1689,26 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     return loadManifest(teamName);
   }
 
+  function mintTeamId() {
+    return `tm-${crypto.randomBytes(16).toString('hex')}`;
+  }
+
+  function teamIdentity(teamName) {
+    if (typeof teamName !== 'string' || !NAME_RE.test(teamName)) return null;
+    const file = path.join(teamsDir, teamName, TEAM_FILE);
+    const readId = () => {
+      let raw;
+      try { raw = JSON.parse(fs.readFileSync(file, 'utf-8')); } catch { return { raw: null, id: null }; }
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { raw: null, id: null };
+      return { raw, id: typeof raw.id === 'string' && TEAM_ID_RE.test(raw.id) ? raw.id : null };
+    };
+    const first = readId();
+    if (!first.raw || first.id) return first.id;
+    first.raw.id = mintTeamId();
+    try { atomicWrite(file, JSON.stringify(first.raw, null, 2)); } catch { return null; }
+    return readId().id;
+  }
+
   function deleteTeam(teamName) {
     assertTeamName(teamName);
     const dir = path.join(teamsDir, teamName);
@@ -1900,7 +1923,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     resolveTeam: teamOfCwd, teamOfCwd, teamsOfCwd, teamOfSeat, seatTeamLookup, teamOf, findProjectRoot, loadManifest, listTeams, cwdInProject,
     bindSeat, unbindSeat, dropSeatRows, renameSeatRow, rosterOf, pruneStaleRows, synthesiseRosters, setSeatLookup,
     createTeam, deleteTeam, addRole, setRole, removeRole, renameRole, setTeamWatchdog, setTeamTrunk, setTeamStaging, setTeamDone, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, setLead,
-    listKits, kitCatalog, resolveKit,
+    listKits, kitCatalog, resolveKit, teamIdentity,
     teamsDir, TEAM_FILE, ROSTER_FILE,
   };
 }
@@ -2075,5 +2098,5 @@ module.exports = {
   // the test would keep passing over a field added here and never warned about.
   ROLE_KEYS, CUT_ROLE_FIELDS, HONORED_CUT_FIELDS, EDITABLE_ROLE_FIELDS, UNREACHABLE_ROLE_FIELDS, MANIFEST_VERSION,
   ROLE_DISPATCH_VALUES, DEFAULT_ROLE_DISPATCH, normalizeTrunk, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, TEST_ROOT_LEN_MAX, DONE_VALUES, DEFAULT_DONE, normalizeDone, WORKTREES_VALUES, normalizeWorktrees, normalizeMaxHands, effectiveHandCap, normalizeTestRunner, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE, TEST_RUNNER_WIRE_PUSH, TEST_RUNNER_POOL_MAX, TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_PHASE_ENV_KEYS, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS,
-  ROLE_RE, RESERVED_ROLE_KEYS, RESERVED_ROLE_PATCH_FIELDS, NAME_RE,
+  ROLE_RE, RESERVED_ROLE_KEYS, RESERVED_ROLE_PATCH_FIELDS, NAME_RE, TEAM_ID_RE,
 };
