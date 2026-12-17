@@ -477,7 +477,7 @@ function createService({
     if (!streams.has(node)) return { ...(coverage.get(node) || { reachable: false, observedAt: null, why: 'not read yet' }) };
     const seen = lastHeard(node);
     const fresh = seen !== null && now().getTime() - seen <= STREAM_FRESH_MS;
-    return { reachable: fresh, observedAt: seen, why: fresh ? null : 'events unreachable', heard: true };
+    return { reachable: fresh, observedAt: seen, why: fresh ? null : 'events stream down', heard: true };
   }
 
   function unreadNodes(member) {

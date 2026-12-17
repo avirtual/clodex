@@ -476,13 +476,13 @@ test('a first open and a gap re-read queue an open escalation and a permission h
     w.send('gap', { cursor: 'fedcba9876543210.0' });
     await until(() => (w.cursors() || {})[PEER] === 'fedcba9876543210.0', 'the gap cursor');
     const kinds = () => w.queued().map((l) => [l.kind, l.ticket]);
-    assert.deepStrictEqual(kinds(), [['ticket-escalated', 't1'], ['ticket-escalated', 't2'], ['ticket-opened', 't3'], ['ticket-opened', 't4'], ['ticket-blocked', 't3'], ['ticket-blocked', 't4']]);
+    assert.deepStrictEqual(kinds(), [['ticket-escalated', 't1'], ['ticket-escalated', 't2'], ['ticket-opened', 't2'], ['ticket-opened', 't3'], ['ticket-opened', 't4'], ['ticket-blocked', 't3'], ['ticket-blocked', 't4']]);
     w.send('gap', { cursor: 'fedcba9876543210.1' });
     await until(() => (w.cursors() || {})[PEER] === 'fedcba9876543210.1', 'the second gap cursor');
-    assert.strictEqual(w.queued().length, 6);
+    assert.strictEqual(w.queued().length, 7);
     w.send('seat-attention', ev(6, 'seat-attention', { seat: 'h4', attention: null }));
-    await until(() => w.queued().length === 7, 'the release');
-    assert.deepStrictEqual(kinds()[6], ['ticket-unblocked', 't4']);
+    await until(() => w.queued().length === 8, 'the release');
+    assert.deepStrictEqual(kinds()[7], ['ticket-unblocked', 't4']);
     assert.ok(!JSON.stringify(w.queued()).includes('merge: red'));
   } finally {
     w.svc.dispose();
