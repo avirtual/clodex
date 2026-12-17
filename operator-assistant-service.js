@@ -226,7 +226,7 @@ function createService({
     const w = peerWaits.get(op);
     peerWaits.delete(op);
     const until = now().getTime() + PEER_REPLY_DEADLINE_MS;
-    const head =`delivered to the lead of ${w.team} on ${w.peer} (ref ${w.ref}); do not retry`;
+    const head = `delivered to the lead of ${w.team} on ${w.peer} (ref ${w.ref}); do not retry`;
     const noWait = `${head}; sent; I cannot read that lead's answer from here`;
     const peer = ports && ports.peer;
     if (!peer || peerLink(w.node).state !== 'ok') return noWait;
@@ -697,7 +697,7 @@ function createService({
     if (!reviewable()) return out;
     await Promise.all([...streams.values()].map((st) => st.resync).filter(Boolean));
     if (!reviewable()) return out;
-    const due =Object.entries(eventsQueue.counts()).filter(([, c]) => c.undelivered > 0).map(([m]) => m);
+    const due = Object.entries(eventsQueue.counts()).filter(([, c]) => c.undelivered > 0).map(([m]) => m);
     for (const member of due) {
       if (!reviewable()) break;
       let b;

@@ -203,7 +203,7 @@ const REMOTE_WHY = Object.freeze({
   malformed: 'malformed: that machine sent an answer that could not be read',
 });
 const REMOTE_NO_PATH = 'invalid: filePeek needs the path of a file';
-const REMOTE_NO_DIFF ='that machine does not serve a file diff; ask for files or filePeek';
+const REMOTE_NO_DIFF = 'that machine does not serve a file diff; ask for files or filePeek';
 const PEER_PORTS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seatOutput', 'seatFiles', 'inbox']);
 
 function createRemotePorts({ client, baseUrlOf, now = Date.now }) {

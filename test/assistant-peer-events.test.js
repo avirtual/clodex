@@ -189,6 +189,24 @@ test('a peer event over the stream is queued once with ids and state only, the c
   }
 });
 
+test('a stream that has only been pinged reopens after a drop from the ping\'s cursor, not from now', async () => {
+  const w = world();
+  try {
+    await connected(w);
+    assert.strictEqual(w.state.streams[0].path, '/api/op/v1/events', 'ENTER: the first open carries no cursor');
+    w.send('ping', { cursor: `${BOOT}.3` });
+    await settle();
+    w.open()[0].res.destroy();
+    await until(() => w.state.streams.length === 2 && w.open().length === 1, 'the stream to reopen');
+    assert.strictEqual(w.state.streams[1].path, `/api/op/v1/events?after=${BOOT}.3`);
+    w.send('ticket-escalated', ev(4, 'ticket-escalated', { ticket: 't1' }));
+    await until(() => w.queued().length === 1, 'the event missed during the drop to queue');
+    assert.deepStrictEqual(w.queued().map((l) => [l.kind, l.ticket]), [['ticket-escalated', 't1']]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
 test('a gap re-reads the boards of that node, queues what changed against the snapshot and continues from the gap cursor', async () => {
   const w = world();
   try {
