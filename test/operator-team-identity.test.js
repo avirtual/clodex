@@ -175,6 +175,7 @@ test('a grant row written before identities binds at first use, once, and refuse
   assert.strictEqual((await req('/api/op/v1/teams/la/board', { token })).status, 200);
   assert.deepStrictEqual(storedGrants('opc-00000000000000cd'), [{ team: 'la', verbs: ['board'], teamId: id('a') }]);
   IDS.la = id('b');
+  assert.deepStrictEqual((await req('/api/op/v1/hello', { token })).json.grants, [{ team: 'la', verbs: ['board'], teamId: null, gone: true }]);
   assert.strictEqual((await req('/api/op/v1/teams/la/board', { token })).status, 403);
   assert.strictEqual((await req('/api/op/v1/teams/la/board', { token })).status, 403);
   assert.deepStrictEqual(storedGrants('opc-00000000000000cd'), [{ team: 'la', verbs: ['board'], teamId: id('a') }]);
