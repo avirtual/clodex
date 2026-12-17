@@ -179,21 +179,122 @@ test('a listed .json change that is not an append escalates, the path named', SK
   assertRefused(dir2, r2, before2, { 'data/list.json': `${JSON.stringify({ name: 'x', items: ['trunk'] }, null, 2)}\n` });
 });
 
-test('a listed .json whose trunk would not survive a re-serialise (1.0, \\u00e9) escalates instead of merging', SKIP, async () => {
+test('a listed .json with a 1.0 or a \\u00e9 elsewhere merges an append by splice, those bytes kept', SKIP, async () => {
   for (const [label, odd] of [['number', '1.0'], ['escape', '"caf\\u00e9"']]) {
     const base = `{\n  "v": ${odd},\n  "items": [\n    "a"\n  ]\n}\n`;
     const withItem = (item) => base.replace('"a"\n', `"a",\n    "${item}"\n`);
-    const dir = makeRepo({ 'data/list.json': base });
-    commitOn(dir, 'tl-1', { 'data/list.json': withItem('branch') }, 'branch item');
-    commitOn(dir, 'master', { 'data/list.json': withItem('trunk') }, 'trunk item');
-    assert.match(proveConflict(dir, 'tl-1'), /CONFLICT[^\n]*data\/list\.json/, `ENTER ${label}: git refuses this merge`);
-    const before = gitOut(dir, ['rev-parse', 'HEAD']);
+    assert.notStrictEqual(`${JSON.stringify(JSON.parse(base), null, 2)}\n`, base, `ENTER ${label}: a re-serialise would rewrite this file`);
+    const { r } = await mergeListed({ base, trunk: withItem('trunk'), branch: withItem('branch') });
 
-    const r = await wt.mergeNoFf(dir, 'tl-1', msgFile(), { unionPaths: ['data/list.json'] });
-
-    assert.match(r.error, /data\/list\.json: not resolvable: data\/list\.json would be rewritten by the merge \(the trunk side/, label);
-    assertRefused(dir, r, before, { 'data/list.json': withItem('trunk') });
+    assert.strictEqual(r.ok, true, r.error);
+    assert.strictEqual(r.text, `{\n  "v": ${odd},\n  "items": [\n    "a",\n    "trunk",\n    "branch"\n  ]\n}\n`, label);
   }
+});
+
+async function mergeListed({ base, trunk, branch, file = 'data/list.json' }) {
+  const dir = makeRepo({ [file]: base });
+  commitOn(dir, 'tl-1', { [file]: branch }, 'branch');
+  commitOn(dir, 'master', { [file]: trunk }, 'trunk');
+  assert.match(proveConflict(dir, 'tl-1'), /CONFLICT[^\n]*data\/list\.json/, 'ENTER: git refuses this merge on the list');
+  const before = gitOut(dir, ['rev-parse', 'HEAD']);
+  const r = await wt.mergeNoFf(dir, 'tl-1', msgFile(), { unionPaths: [file] });
+  if (r.ok) {
+    r.text = execFileSync('git', ['-C', dir, 'show', `${r.sha}:${file}`], { encoding: 'utf8' });
+    assert.strictEqual(read(dir, file), r.text, 'the worktree holds the committed text');
+    assert.strictEqual(gitOut(dir, ['status', '--porcelain']), '');
+  }
+  return { dir, r, before };
+}
+
+test('a hand-formatted list with blocks and one-line entries takes two appends in their own text, the trunk\'s first', SKIP, async () => {
+  const base = '{\n  "entries": [\n    {\n      "id": "a",\n      "tags": ["x", "y"]\n    },\n    { "id": "b" },\n    {\n      "id": "c"\n    }\n  ]\n}\n';
+  const trunk = base.replace('      "id": "c"\n    }\n', '      "id": "c"\n    },\n    {\n      "id": "t",\n      "n": 2\n    }\n');
+  const branch = base.replace('      "id": "c"\n    }\n', '      "id": "c"\n    },\n    {"id":"br", "n": 1.0}\n');
+  assert.notStrictEqual(`${JSON.stringify(JSON.parse(base), null, 2)}\n`, base, 'ENTER: a re-serialise would rewrite this file');
+
+  const { r } = await mergeListed({ base, trunk, branch });
+
+  assert.strictEqual(r.ok, true, r.error);
+  assert.deepStrictEqual(r.unionedPaths, ['data/list.json']);
+  assert.strictEqual(r.text, '{\n  "entries": [\n    {\n      "id": "a",\n      "tags": ["x", "y"]\n    },\n    { "id": "b" },\n    {\n      "id": "c"\n    },\n    {\n      "id": "t",\n      "n": 2\n    },\n    {"id":"br", "n": 1.0}\n  ]\n}\n');
+});
+
+test('a splice appends into a nested array and adds a key, every other byte of the trunk kept', SKIP, async () => {
+  const base = '{\n  "groups": {\n    "g1": {\n      "members": [\n        "a",\n        "b"\n      ]\n    },\n    "g2": { "members": ["z"] }\n  }\n}\n';
+  const trunk = base.replace('        "b"\n', '        "b",\n        "t"\n');
+  const branch = base.replace('        "b"\n      ]\n    },', '        "b",\n        "br"\n      ],\n      "lead": "q"\n    },');
+
+  const { r } = await mergeListed({ base, trunk, branch });
+
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.text, '{\n  "groups": {\n    "g1": {\n      "members": [\n        "a",\n        "b",\n        "t",\n        "br"\n      ],\n      "lead": "q"\n    },\n    "g2": { "members": ["z"] }\n  }\n}\n');
+});
+
+test('an item appended by both sides is kept once, as the trunk\'s text', SKIP, async () => {
+  const base = '{\n  "items": [\n    { "k": 0 },\n    { "k": 1 }\n  ]\n}\n';
+  const trunk = base.replace('    { "k": 1 }\n', '    { "k": 1 },\n    { "k": 2 },\n    { "k": 3 }\n');
+  const branch = base.replace('    { "k": 1 }\n', '    { "k": 1 },\n    {"k":2},\n    {"k":4}\n');
+
+  const { r } = await mergeListed({ base, trunk, branch });
+
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.text, '{\n  "items": [\n    { "k": 0 },\n    { "k": 1 },\n    { "k": 2 },\n    { "k": 3 },\n    {"k":4}\n  ]\n}\n');
+});
+
+test('an empty trunk array takes the branch\'s inner text; a one-item trunk array takes the branch\'s separator', SKIP, async () => {
+  const empty = await mergeListed({
+    base: '{\n  "items": []\n}\n',
+    trunk: '{\n  "items": [],\n  "t": 1\n}\n',
+    branch: '{\n  "items": [\n      "b1",  "b2"\n  ]\n}\n',
+  });
+  assert.strictEqual(empty.r.ok, true, empty.r.error);
+  assert.strictEqual(empty.r.text, '{\n  "items": [\n      "b1",  "b2"\n  ],\n  "t": 1\n}\n');
+
+  const one = await mergeListed({
+    base: '{\n  "items": [\n    "a"\n  ]\n}\n',
+    trunk: '{\n  "items": [\n    "a"\n  ],\n  "t": 1\n}\n',
+    branch: '{\n  "items": [\n    "a" ,  "b"\n  ]\n}\n',
+  });
+  assert.strictEqual(one.r.ok, true, one.r.error);
+  assert.strictEqual(one.r.text, '{\n  "items": [\n    "a" ,  "b"\n  ],\n  "t": 1\n}\n');
+});
+
+test('a CRLF list keeps CRLF for the inserted item, whatever the branch\'s line endings', SKIP, async () => {
+  const crlf = (s) => s.replace(/\n/g, '\r\n');
+  const base = '{\n  "items": [\n    "a",\n    "b"\n  ]\n}\n';
+  const trunk = base.replace('    "b"\n', '    "b",\n    "t"\n');
+  const branch = base.replace('    "b"\n', '    "b",\n    {\n      "id": "br"\n    }\n');
+  for (const branchEol of ['crlf', 'lf']) {
+    const { r } = await mergeListed({ base: crlf(base), trunk: crlf(trunk), branch: branchEol === 'crlf' ? crlf(branch) : branch });
+
+    assert.strictEqual(r.ok, true, r.error);
+    assert.strictEqual(r.text, crlf('{\n  "items": [\n    "a",\n    "b",\n    "t",\n    {\n      "id": "br"\n    }\n  ]\n}\n'), branchEol);
+  }
+});
+
+test('a listed .json insert before the end still escalates through the structural merge', SKIP, async () => {
+  const base = '{\n  "items": [\n    "a"\n  ]\n}\n';
+  const trunk = '{\n  "items": [\n    "a",\n    "t"\n  ]\n}\n';
+  const branch = '{\n  "items": [\n    "b",\n    "a"\n  ]\n}\n';
+
+  const { dir, r, before } = await mergeListed({ base, trunk, branch });
+
+  assert.match(r.error, /data\/list\.json: not resolvable as a JSON merge: \$\.items: the branch removed or changed an existing item/);
+  assertRefused(dir, r, before, { 'data/list.json': trunk });
+});
+
+test('a changed existing value takes the structural merge: re-serialised when stable, refused when not', SKIP, async () => {
+  const base = '{\n  "list": [\n    "x"\n  ],\n  "a": 1\n}\n';
+  const trunk = '{\n  "list": [\n    "x"\n  ],\n  "a": 2\n}\n';
+  const branch = '{\n  "list": [\n    "x"\n  ],\n  "a": 1,\n  "b": 3\n}\n';
+  const stable = await mergeListed({ base, trunk, branch });
+  assert.strictEqual(stable.r.ok, true, stable.r.error);
+  assert.strictEqual(stable.r.text, '{\n  "list": [\n    "x"\n  ],\n  "a": 2,\n  "b": 3\n}\n');
+
+  const hand = (s) => s.replace('[\n    "x"\n  ]', '["x"]');
+  const { dir, r, before } = await mergeListed({ base: hand(base), trunk: hand(trunk), branch: hand(branch) });
+  assert.match(r.error, /data\/list\.json: not resolvable: data\/list\.json would be rewritten by the merge \(the trunk side/);
+  assertRefused(dir, r, before, { 'data/list.json': hand(trunk) });
 });
 
 test('a listed .js whose union does not parse escalates with the syntax error', SKIP, async () => {
