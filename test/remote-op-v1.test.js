@@ -280,8 +280,7 @@ test('the peer principal delivers both act verbs on any team, dedupes by op id, 
   ]);
 });
 
-test('the peer principal is refused project records, and client administration is no route at all', async () => {
-  assert.deepStrictEqual((await req('/api/op/v1/records/a', { headers: bearer(OP) })).json, { ok: false, error: 'not granted', scope: 'a', verb: 'records' });
+test('for the peer principal client administration is no route at all', async () => {
   const before = JSON.stringify(clients.list());
   for (const [method, p] of [['GET', '/api/op/v1/clients'], ['POST', '/api/op/v1/clients'], ['POST', '/api/op/v1/clients/x/grants'], ['POST', '/api/op/v1/clients/x/revoke']]) {
     const r = await req(p, { method, headers: { ...bearer(OP), 'content-type': 'application/json' }, body: method === 'POST' ? '{}' : undefined });

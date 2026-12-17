@@ -950,7 +950,7 @@ class RemoteServer {
     if (segs[0] !== 'records' || segs.length < 2 || segs.length > 3) return this._json(res, 404, { ok: false, error: 'not found' });
     const scope = segs[1];
     if (!NAME_RE.test(scope)) return this._json(res, 400, { ok: false, error: 'bad record scope' });
-    if ((client && !this._opClients.allowsRecords(client.id, scope)) || (!client && req.opPeer === true)) return this._json(res, 403, { ok: false, error: 'not granted', scope, verb: 'records' });
+    if (client && !this._opClients.allowsRecords(client.id, scope)) return this._json(res, 403, { ok: false, error: 'not granted', scope, verb: 'records' });
     if (!this._opRecords) return this._json(res, 501, { ok: false, error: 'records not available' });
     if (segs.length === 3) {
       const rec = this._opRecords.get(scope, segs[2]);
@@ -1045,7 +1045,9 @@ class RemoteServer {
         ok: true, protocol: 1, node: this._hostLabel, bootId: BOOT_ID, version: this._version,
         startedAt: this._startedAt, packaged: this._packaged,
         client: { id: 'peer', label: 'peer link' }, unscoped: true,
-        grants: this._peerGrants(), records: [], inbox: true,
+        grants: this._peerGrants(),
+        records: this._opRecords && typeof this._opRecords.scopes === 'function' ? this._opRecords.scopes() : [],
+        inbox: true,
       });
     }
     if (segs.length === 1 && segs[0] === 'hello') {

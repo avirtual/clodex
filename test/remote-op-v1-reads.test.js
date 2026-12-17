@@ -193,8 +193,27 @@ test('records list newest first with q and limit; another scope\'s record is 404
   assert.deepStrictEqual([zedOne.status, zedOne.json], [403, { ok: false, error: 'not granted', scope: 'zed', verb: 'records' }]);
   const empty = await req('/api/op/v1/records/nothing-here', bearer(full.token));
   assert.deepStrictEqual([empty.status, empty.json], [404, { ok: false, error: 'Scope not found' }]);
-  assert.deepStrictEqual((await req('/api/op/v1/records/zed', bearer(OP))).json, { ok: false, error: 'not granted', scope: 'zed', verb: 'records' }, 'the peer principal reads no records');
+  const peerZed = await req('/api/op/v1/records/zed', bearer(OP));
+  assert.deepStrictEqual([peerZed.status, peerZed.json.records.map((r) => r.id)], [200, ['zed-20261201-p7ma']]);
+  const peerOne = await req('/api/op/v1/records/zed/zed-20261201-p7ma', bearer(OP));
+  assert.deepStrictEqual([peerOne.status, peerOne.json.record.id], [200, 'zed-20261201-p7ma']);
   assert.strictEqual((await req('/api/op/v1/records/zed', { cookie: `clodex_remote_token=${OP}` })).status, 200);
+});
+
+test('a stored client token lacking a record scope stays 403 although the peer credential reads it', async () => {
+  const rows = [
+    [bearer(OP), 200],
+    [bearer(full.token), 403],
+    [bearer(bare.token), 403],
+  ];
+  const got = [];
+  for (const [h] of rows) got.push([h, (await req('/api/op/v1/records/zed', h)).status]);
+  assert.deepStrictEqual(got, rows);
+});
+
+test('the peer principal hello lists every record scope the node has', async () => {
+  const hello = (await req('/api/op/v1/hello', bearer(OP))).json;
+  assert.deepStrictEqual([hello.client, hello.records], [{ id: 'peer', label: 'peer link' }, ['avh', 'zed']]);
 });
 
 test('the inbox pages with limit and before, read only', async () => {

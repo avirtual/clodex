@@ -96,9 +96,9 @@ The suite token is refused here as on every non-suite route.
   act verbs and the events of every team.
 - Its `hello` answers `client: { id: 'peer', label: 'peer link' }`,
   `unscoped: true`, `grants` listing every team with all verbs and its
-  `teamId`, `records: []` and `inbox: true`. Project records are refused
-  (`403 not granted`), since the peer wire serves no records; the inbox is
-  served, as `/api/inbox` already is.
+  `teamId`, `records` listing every record scope on the node and `inbox: true`.
+  It reads every record scope, as the unscoped operator path did before; the
+  inbox is served, as `/api/inbox` already is.
 - The same token from the `?token=` query or the `clodex_remote_token` cookie
   (the viewer and phone forms) is not the peer principal: its `hello` keeps
   `client`, `grants`, `records` and `inbox` `null` and carries no `unscoped`,

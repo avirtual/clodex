@@ -37,7 +37,13 @@ function createOperatorRecords({ fs, path, recordsLib, root }) {
     return e ? { ...meta(e), text: e.text } : null;
   }
 
-  return { list, get };
+  function scopes() {
+    let names;
+    try { names = fs.readdirSync(root); } catch { return []; }
+    return names.filter((s) => SCOPE_RE.test(s) && fs.existsSync(path.join(root, s, 'records'))).sort();
+  }
+
+  return { list, get, scopes };
 }
 
 module.exports = { createOperatorRecords, LIMIT_DEFAULT, LIMIT_MAX };
