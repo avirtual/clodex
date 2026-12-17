@@ -84,6 +84,8 @@ test('each node outcome reaches the model in the operator\'s words, and only wha
     ['node unknown', (t, a) => ({ ok: true, value: { op: a.op, team: t, verb: a.verb, state: 'unknown', reason: null } }), { ok: false, status: 'sent state unknown', error: 'it is not known whether murmur delivered this; it was not sent again' }, { state: 'unknown' }, true],
     ['lost, lookup failed', () => ({ ok: false, code: 'unreachable', error: 'x', op: OP_MSG, sent: 'unknown' }), { ok: false, status: 'sent state unknown', error: 'it is not known whether murmur delivered this; it was not sent again' }, { state: 'unknown' }, true],
     ['unreachable before sending', () => ({ ok: false, code: 'unreachable', error: 'connect ECONNREFUSED', op: OP_MSG, sent: 'no' }), { ok: false, status: 'unreachable', error: 'could not reach murmur; nothing was sent' }, { state: 'refused', code: 'peer-unreached' }, false],
+    ['token cleared before the call', () => ({ ok: false, code: 'no token', error: 'no client token is stored for this node' }), { ok: false, status: 'read only', error: 'murmur has no token for the Assistant now; nothing was sent' }, { state: 'refused', code: 'peer-no-token' }, false],
+    ['200 with an unreadable body', () => ({ ok: false, code: 'malformed', status: 200, error: 'x' }), { ok: false, status: 'sent state unknown', error: 'it is not known whether murmur delivered this; it was not sent again' }, { state: 'unknown' }, true],
     ['401 on the act', () => ({ ok: false, code: 'unauthorized', status: 401, op: OP_MSG }), { ok: false, status: 'not accepted', error: 'that machine no longer accepts the Assistant; nothing was sent' }, { state: 'refused', code: 'peer-unauthorized' }, false],
   ];
   for (const [name, answer, want, patch, counts] of rows) {

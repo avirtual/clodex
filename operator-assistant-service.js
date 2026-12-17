@@ -802,7 +802,7 @@ function createService({
       onSent: (job, to, sent) => {
         const m = memberOfJob(job);
         if (m && m !== FRONT && !to.node) anchors.set(m, to.team);
-        if (sent && Array.isArray(job.sent)) job.sent.push(to.team);
+        if (sent && Array.isArray(job.sent)) job.sent.push(to.node ? `${to.team} on ${to.peer}` : to.team);
       },
     });
   }
