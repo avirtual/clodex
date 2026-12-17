@@ -25,6 +25,12 @@ const peerTarget = (job, args) => {
   if (args && args.peer !== undefined) return true;
   return !!m && !m.team && !(Array.isArray(m.teams) && m.teams.length) && Array.isArray(m.peers) && m.peers.length > 0;
 };
+const onePeerTeam = (job, args) => {
+  const m = job && job.mandate;
+  if (!m || !args || args.peer !== undefined || typeof args.team !== 'string' || !args.team) return false;
+  if (args.team === m.team || (Array.isArray(m.teams) && m.teams.includes(args.team))) return false;
+  return peerList(m.peers).filter((s) => s.team === args.team).length === 1;
+};
 const SECRET_REASON = 'the message contains a credential; not sent';
 const OFF_WORDING = 'Prevents new Assistant actions and stops every running answer.';
 const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused', 'abandoned']);
@@ -215,7 +221,7 @@ function createActs({
     const turnKey = JSON.stringify([String((job && (job.seedOf || job.thread)) || ''), generation]);
     const first = precheck(job, generation, verb, incarnation);
     if (first.refusal) return gateRefusal(job, verb, first.refusal);
-    if (peerTarget(job, args)) return peerRun({ job, generation, incarnation, verb, args, turnKey });
+    if (peerTarget(job, args) || onePeerTeam(job, args)) return peerRun({ job, generation, incarnation, verb, args, turnKey });
     let r;
     try {
       r = await resolve(job, first.mandate, verb, args);

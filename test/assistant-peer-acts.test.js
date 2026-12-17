@@ -333,4 +333,8 @@ test('message_lead without a peer goes to the one peer source that fits, once; t
   const refused = await two.acts.run(ask([OPS, { ...OPS, peer: 'murmur', node: 'p2', key: 'p2:1:optest@0' }]));
   assert.deepStrictEqual(refused, { ok: false, status: 'invalid', error: 'missing key: peer; several fit: optest on debian, optest on murmur' });
   assert.deepStrictEqual(two.acted, []);
+  const mixed = rig({ local: true });
+  const viaPeer = await mixed.acts.run({ job: job({ mandate: { node: '', team: 'loc', teams: ['loc'], peers: [OPS], verbs: ['message_lead'] } }), generation: 1, verb: 'message_lead', args: { team: 'optest', text: 'when does the tide table ship?' } });
+  assert.deepStrictEqual([viaPeer.status, viaPeer.reply], ['delivered', 'delivered to the lead of optest on debian (ref as-ref1); do not retry']);
+  assert.deepStrictEqual(mixed.acted.map(([t]) => t), ['optest']);
 });

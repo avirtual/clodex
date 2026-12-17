@@ -726,6 +726,12 @@ test('consult and hand_over take a team or a peer label for scope and reach the 
   assert.deepStrictEqual(got.map((r) => r.reply), ['The answer.\n[consult ops · 0.0100 USD · 1.2s]', undefined]);
   assert.deepStrictEqual(got[1], { ok: false, status: 'not found', error: 'consult refused (not found): the source has nothing under the name or id asked for. Why: 2 members hold debian; members: ops (optest on debian); twin (tide on debian). The data was NOT read.' });
   assert.deepStrictEqual(turns().filter((x) => x.proc === 'worker').map((x) => x.ctx.split('\n')[0]), ['Role this turn: consult, for ops.']);
+  held.twin = ['optest on murmur'];
+  let twice = null;
+  plan.push({ during: async () => { twice = await ask('optest'); } });
+  await conv.handle('@front when does the tide table ship?');
+  assert.deepStrictEqual(twice, { ok: false, status: 'not found', error: 'consult refused (not found): the source has nothing under the name or id asked for. Why: 2 members hold optest; members: ops (optest on debian); twin (optest on murmur). The data was NOT read.' });
+  assert.strictEqual(turns().filter((x) => x.proc === 'worker').length, 1);
   held.twin = [];
   let handed = null;
   plan.push({ during: async () => { handed = await tools.handle(conv.proc('desk'), { tool: 'hand_over', args: { scope: 'debian' } }); } });
