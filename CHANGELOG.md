@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.251.1 — 2026-12-17
+
 - Teams: a listed JSON file is merged by adding the new entries as written, so a hand-formatted file is no longer refused.
 
 ## 5.251.0 — 2026-12-17
