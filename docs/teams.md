@@ -665,7 +665,21 @@ exactly as with no list, nothing resolved and the checkout restored. A team
 with no list behaves exactly as before. CHANGELOG.md keeps its own rules above.
 A listed file is resolved by its type:
 
-- `.json`: a structural three-way merge of base, trunk and branch. Objects
+- `.json`, first by splice: when every difference between base and each side
+  is items appended at the end of an array or keys added to an object, at any
+  depth, and no existing value differs on either side (compared by parsed
+  value), the output is the trunk file byte for byte with the branch's new
+  items (or keys) inserted after the trunk's last item of that array (or
+  object), each as the exact text it has in the branch file. An item or key
+  added by both sides, equal by value, is kept once as the trunk's text. The
+  separator before each inserted item is the one between the trunk array's last
+  two items; with one item in the trunk it is the branch's own separator, and an
+  empty trunk array takes the branch's inner text whole. Line endings follow the
+  trunk's. So hand-written one-line entries, `1.0` or `\u00e9` elsewhere in the
+  file do not block an append. A splice must parse, equal by value what the
+  structural merge makes of the same three sides, and leave every trunk byte
+  outside its insertion points unchanged, or it is not resolvable.
+- `.json`, otherwise the structural three-way merge of base, trunk and branch. Objects
   merge per key (a key added by one side is kept; by both, kept once if equal).
   An array is base's items in order, then the trunk's appended items, then the
   branch's, an item appended by both kept once. A removal or change of an
@@ -674,7 +688,7 @@ A listed file is resolved by its type:
   is not resolvable. An item inserted before the end counts as a change. The
   output keeps the trunk file's indentation and trailing newline. Never a line
   union: a list whose last item has no trailing comma becomes invalid JSON.
-  A side (trunk, base or branch) that `JSON.stringify` with its own indentation and trailing newline does not reproduce byte for byte (`1.0`, `\u00e9`, compact or odd spacing) is not resolvable: the file "would be rewritten by the merge".
+  On this path a side (trunk, base or branch) that `JSON.stringify` with its own indentation and trailing newline does not reproduce byte for byte (`1.0`, `\u00e9`, compact or odd spacing) is not resolvable: the file "would be rewritten by the merge".
 - any other file: both sides of each conflict hunk, the trunk's lines first,
   then the branch's, a line identical on both sides kept once. The hunks are
   read with `merge.conflictStyle=merge` forced, whatever the operator's git

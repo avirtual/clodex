@@ -1123,6 +1123,168 @@ function mergeJson3(base, ours, theirs, at = '$') {
   return no(`${at}: changed differently on both sides`);
 }
 
+const JSON_NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+
+function scanJson(text) {
+  let i = 0;
+  const fail = (what) => { throw new Error(`${what} at offset ${i}`); };
+  const ws = () => { while (i < text.length && ' \t\n\r'.includes(text[i])) i++; };
+  const str = () => {
+    const s = i++;
+    for (;;) {
+      const ch = text[i];
+      if (ch === undefined) fail('unterminated string');
+      if (ch === '"') { i++; break; }
+      if (ch === '\\') { i += 2; continue; }
+      if (ch < ' ') fail('control character in a string');
+      i++;
+    }
+    return JSON.parse(text.slice(s, i));
+  };
+  const value = () => {
+    ws();
+    const start = i;
+    const c = text[i];
+    if (c === '[' || c === '{') {
+      const isArray = c === '[';
+      const close = isArray ? ']' : '}';
+      const kids = [];
+      const keys = new Set();
+      i++;
+      ws();
+      if (text[i] === close) i++;
+      else {
+        for (;;) {
+          ws();
+          if (isArray) kids.push(value());
+          else {
+            if (text[i] !== '"') fail('expected a key');
+            const keyStart = i;
+            const key = str();
+            if (keys.has(key)) fail(`duplicate key ${JSON.stringify(key)}`);
+            keys.add(key);
+            ws();
+            if (text[i] !== ':') fail('expected a colon');
+            i++;
+            const v = value();
+            kids.push({ key, start: keyStart, end: v.end, node: v });
+          }
+          ws();
+          if (text[i] === ',') { i++; continue; }
+          if (text[i] === close) { i++; break; }
+          fail(`expected a comma or ${close}`);
+        }
+      }
+      let v;
+      if (isArray) v = kids.map((k) => k.value);
+      else {
+        v = {};
+        for (const k of kids) Object.defineProperty(v, k.key, { value: k.node.value, enumerable: true, writable: true, configurable: true });
+      }
+      return { type: isArray ? 'array' : 'object', start, end: i, kids, value: v };
+    }
+    if (c === '"') { const v = str(); return { type: 'scalar', start, end: i, value: v }; }
+    for (const lit of ['true', 'false', 'null']) {
+      if (text.startsWith(lit, i)) { i += lit.length; return { type: 'scalar', start, end: i, value: JSON.parse(lit) }; }
+    }
+    JSON_NUMBER.lastIndex = i;
+    const m = JSON_NUMBER.exec(text);
+    if (!m || !m[0]) fail('expected a value');
+    i += m[0].length;
+    return { type: 'scalar', start, end: i, value: JSON.parse(m[0]) };
+  };
+  const root = value();
+  ws();
+  if (i !== text.length) fail('trailing text');
+  return root;
+}
+
+function toEol(text, crlf) {
+  const lf = text.replace(/\r\n/g, '\n');
+  return crlf ? lf.replace(/\n/g, '\r\n') : lf;
+}
+
+function spliceEdit(t, r, extra, ctx) {
+  const tk = t.kids;
+  const rk = r.kids;
+  if (!tk.length) {
+    ctx.edits.push({ start: t.start + 1, end: t.end - 1, text: toEol(ctx.branch.slice(r.start + 1, r.end - 1), ctx.crlf) });
+    return;
+  }
+  let sep;
+  if (tk.length >= 2) sep = ctx.trunk.slice(tk[tk.length - 2].end, tk[tk.length - 1].start);
+  else {
+    const k = rk.indexOf(extra[0]);
+    if (k >= 1) sep = ctx.branch.slice(rk[k - 1].end, rk[k].start);
+    else if (rk.length >= 2) sep = ctx.branch.slice(rk[0].end, rk[1].start);
+    else sep = `,${ctx.trunk.slice(t.start + 1, tk[0].start)}`;
+  }
+  const at = tk[tk.length - 1].end;
+  ctx.edits.push({ start: at, end: at, text: toEol(extra.map((n) => sep + ctx.branch.slice(n.start, n.end)).join(''), ctx.crlf) });
+}
+
+function spliceWalk(b, t, r, ctx) {
+  if (b.type !== t.type || b.type !== r.type) return false;
+  if (b.type === 'scalar') return isDeepStrictEqual(b.value, t.value) && isDeepStrictEqual(b.value, r.value);
+  let extra;
+  if (b.type === 'array') {
+    const n = b.kids.length;
+    if (t.kids.length < n || r.kids.length < n) return false;
+    for (let i = 0; i < n; i++) if (!spliceWalk(b.kids[i], t.kids[i], r.kids[i], ctx)) return false;
+    const trunkAdded = t.kids.slice(n);
+    extra = r.kids.slice(n).filter((v) => !trunkAdded.some((a) => isDeepStrictEqual(a.value, v.value)));
+  } else {
+    const byKey = (node) => new Map(node.kids.map((m) => [m.key, m]));
+    const bk = byKey(b);
+    const tk = byKey(t);
+    const rk = byKey(r);
+    for (const [key, bm] of bk) {
+      const tm = tk.get(key);
+      const rm = rk.get(key);
+      if (!tm || !rm || !spliceWalk(bm.node, tm.node, rm.node, ctx)) return false;
+    }
+    extra = [];
+    for (const rm of r.kids) {
+      if (bk.has(rm.key)) continue;
+      const tm = tk.get(rm.key);
+      if (!tm) extra.push(rm);
+      else if (!isDeepStrictEqual(tm.node.value, rm.node.value)) return false;
+    }
+  }
+  if (extra.length) spliceEdit(t, r, extra, ctx);
+  return true;
+}
+
+function spliceJson3(texts, parsed) {
+  let nodes;
+  try { nodes = [1, 2, 3].map((n) => scanJson(texts[n])); } catch { return null; }
+  if (nodes.some((node, i) => !isDeepStrictEqual(node.value, parsed[i + 1]))) return null;
+  const ctx = { trunk: texts[2], branch: texts[3], crlf: texts[2].includes('\r\n'), edits: [] };
+  if (!spliceWalk(nodes[0], nodes[1], nodes[2], ctx)) return null;
+  const edits = ctx.edits.sort((x, y) => x.start - y.start);
+  let text = '';
+  let pos = 0;
+  for (const e of edits) {
+    text += ctx.trunk.slice(pos, e.start) + e.text;
+    pos = e.end;
+  }
+  return { text: text + ctx.trunk.slice(pos), edits };
+}
+
+function spliceKeepsTrunk(trunk, text, edits) {
+  let pos = 0;
+  let o = 0;
+  for (const e of edits) {
+    const kept = trunk.slice(pos, e.start);
+    if (text.slice(o, o + kept.length) !== kept) return false;
+    o += kept.length;
+    if (text.slice(o, o + e.text.length) !== e.text || /\S/.test(trunk.slice(e.start, e.end))) return false;
+    o += e.text.length;
+    pos = e.end;
+  }
+  return text.slice(o) === trunk.slice(pos);
+}
+
 function jsonLayout(text) {
   const m = /^\s*[[{][ \t]*\r?\n([ \t]+)\S/.exec(text);
   const indent = m ? m[1] : (text.trim().includes('\n') ? 2 : 0);
@@ -1220,6 +1382,16 @@ async function resolveListedConflict(repo, file) {
     for (const [n, side] of [[1, 'base'], [2, 'trunk'], [3, 'branch']]) {
       try { parsed[n] = JSON.parse(texts[n]); } catch (e) { return no(`the ${side} side does not parse as JSON (${e.message})`); }
     }
+    const splice = spliceJson3(texts, parsed);
+    if (splice) {
+      let out;
+      try { out = JSON.parse(splice.text); } catch (e) { return no(`not resolvable: the splice of ${file} does not parse as JSON (${e.message})`); }
+      const merged = mergeJson3(parsed[1], parsed[2], parsed[3]);
+      if (!merged.ok) return no(`not resolvable: the splice of ${file} has no structural merge to match (${merged.reason})`);
+      if (!isDeepStrictEqual(out, merged.value)) return no(`not resolvable: the splice of ${file} differs by value from the structural merge`);
+      if (!spliceKeepsTrunk(texts[2], splice.text, splice.edits)) return no(`not resolvable: the splice of ${file} changed a byte of the trunk file outside its insertion points`);
+      return finishListed(splice.text, ext);
+    }
     for (const [n, side] of [[2, 'trunk'], [1, 'base'], [3, 'branch']]) {
       const { indent, eol } = jsonLayout(texts[n]);
       if (JSON.stringify(parsed[n], null, indent) + eol !== texts[n]) {
@@ -1235,6 +1407,11 @@ async function resolveListedConflict(repo, file) {
     if (!u.ok) return no(u.reason);
     text = u.text;
   }
+  return finishListed(text, ext);
+}
+
+async function finishListed(text, ext) {
+  const no = (reason) => ({ ok: false, reason });
   if (text.split('\n').some((l) => /^(<{7}|={7}$|>{7}|\|{7})/.test(l))) {
     return no('the union output still carries a conflict marker');
   }
