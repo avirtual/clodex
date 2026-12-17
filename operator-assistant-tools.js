@@ -577,6 +577,17 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     const bindings = allowed ? allowed.join(', ') : '';
     const notYours = () => refuseCall('not your team', `not your team: this job is bound to team ${bindings}`);
     const local = ports && ports.local;
+    if (tool === 'board' && typeof args.team === 'string' && Array.isArray(mandate.peers)) {
+      let localNames = [];
+      try { localNames = allowed || (typeof teams === 'function' ? teams() || [] : []); } catch { localNames = []; }
+      const onPeer = localNames.includes(args.team) ? [] : mandate.peers.filter((s) => typeof s.peer === 'string' && s.peer.toLowerCase() === args.team.toLowerCase());
+      if (onPeer.length) {
+        if (EXTEND_MS[tool] && ctl && typeof ctl.extend === 'function') ctl.extend(EXTEND_MS[tool]);
+        const reply = cutBytes(`read at ${minuteText(started)}\n${await teamsSummary(local, args.state, [], onPeer)}`, TEXT_CAP, NARROW_LINE);
+        record(true, Buffer.byteLength(reply));
+        return { ok: true, status: 'ok', reply };
+      }
+    }
     if (TEAM_ARG_VERBS.has(tool)) {
       if (args.team === undefined && bound && allowed.length === 1 && !(tool === 'board' && mandate.peers.length)) args.team = allowed[0];
       if (bound && args.team !== undefined && !allowed.includes(args.team)) return notYours();

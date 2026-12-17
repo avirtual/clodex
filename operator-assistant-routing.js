@@ -20,7 +20,7 @@ const RECENT_MAX = 3;
 const TOPICS_MAX = 12;
 const ROUTES_FILE = 'routes.jsonl';
 const GENERALIST = 'front';
-const HOW = Object.freeze(['address', 'router', 'check', 'recency', 'fallback']);
+const HOW = Object.freeze(['address', 'router', 'source', 'check', 'recency', 'fallback']);
 const CONFIDENCE = Object.freeze(['high', 'low']);
 const LABEL_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const PEER_TEAM_RE = /^(?!\.+ )[a-zA-Z0-9._-]{1,64} on (?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
@@ -94,20 +94,45 @@ function parseVerdict(text, members) {
   return { state: 'ok', member: o.member, confidence: o.confidence };
 }
 
+const namesIn = (text, label) => new RegExp(`(?<![A-Za-z0-9_-])${escapeRe(label)}(?![A-Za-z0-9_-])`, 'i').test(text);
+const peerParts = (team) => (PEER_TEAM_RE.test(team) ? team.split(' on ') : []);
+
 function namedProjects(sentence, members) {
   const text = String(sentence || '');
   const hits = new Set();
   for (const m of members) {
     if (m.kind !== 'project') continue;
-    for (const label of new Set([scopeOf(m.id), m.project, ...(m.team || [])].filter(Boolean))) {
-      if (new RegExp(`(?<![A-Za-z0-9_-])${escapeRe(label)}(?![A-Za-z0-9_-])`, 'i').test(text)) hits.add(scopeOf(m.id));
+    const teams = m.team || [];
+    for (const label of new Set([scopeOf(m.id), m.project, ...teams, ...teams.flatMap(peerParts)].filter(Boolean))) {
+      if (namesIn(text, label)) hits.add(scopeOf(m.id));
     }
   }
   return hits;
 }
 
-function decide({ verdict, named, last, now }) {
+function heldPeerSource(sentence, members) {
+  const text = String(sentence || '');
+  const holders = new Map();
+  for (const m of members) {
+    if (m.kind !== 'project') continue;
+    for (const label of new Set((m.team || []).flatMap(peerParts))) {
+      const key = label.toLowerCase();
+      if (!holders.has(key)) holders.set(key, new Set());
+      holders.get(key).add(m.id);
+    }
+  }
+  const held = new Set();
+  for (const [label, ids] of holders) {
+    if (!namesIn(text, label)) continue;
+    if (ids.size !== 1) return null;
+    held.add([...ids][0]);
+  }
+  return held.size === 1 ? [...held][0] : null;
+}
+
+function decide({ verdict, named, held = null, last, now }) {
   const front = (how, confidence = null) => ({ member: GENERALIST, how, confidence });
+  if (held && [...named].every((s) => s === scopeOf(held))) return { member: held, how: 'source', confidence: verdict.state === 'ok' ? verdict.confidence : null };
   if (verdict.state === 'ok') {
     if (named.size > 1 || (named.size === 1 && !named.has(scopeOf(verdict.member)))) return front('check', verdict.confidence);
     if (verdict.confidence === 'high') return { member: verdict.member, how: 'router', confidence: 'high' };
@@ -189,6 +214,7 @@ function createRouting({
     const at = clock();
     const snap = { members: directory(members), recent: recent.map((x) => ({ ...x })), last: last ? { ...last } : null, pending: pending.map((x) => ({ ...x })), waiting: waiting.map((x) => ({ ...x })) };
     const named = namedProjects(sentence, snap.members);
+    const held = heldPeerSource(sentence, snap.members);
     const input = routerInput({ members: snap.members, recent: snap.recent, pending: snap.pending, waiting: snap.waiting, message: sentence, now: at });
     const decided = new Promise((resolve) => {
       let settled = false;
@@ -197,7 +223,7 @@ function createRouting({
         if (settled) return;
         settled = true;
         if (timer) clearTimer(timer);
-        const d = decide({ verdict, named, last: snap.last, now: at });
+        const d = decide({ verdict, named, held, last: snap.last, now: at });
         resolve({ ...d, routerMs: verdict.why === 'absent' ? null : clock() - at, routerUsd: usd === undefined ? null : usd, verdict: verdict.state, input });
       };
       if (!ask) { finish({ state: 'failed', why: 'absent' }); return; }
@@ -262,6 +288,6 @@ function createRouting({
 }
 
 module.exports = {
-  createRouting, routerHandle, startRouter, processAsk, directory, routerInput, parseVerdict, namedProjects, decide,
+  createRouting, routerHandle, startRouter, processAsk, directory, routerInput, parseVerdict, namedProjects, heldPeerSource, decide,
   ROUTER_NAME, ROUTER_MODEL, ROUTER_FILE, ROUTER_ROUTE, ROUTER_CONTEXT, ROUTER_TIMEOUT_MS, ROUTER_TURN_TIMEOUT_MS, SENTENCE_MAX, RECENCY_MS, READDRESS_MS, ROUTES_FILE, HOW, GENERALIST,
 };

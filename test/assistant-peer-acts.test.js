@@ -119,8 +119,8 @@ test('peer gate refusals send nothing: wrong team, unassigned at dispatch, two p
     ['stale', msg({ job: job({ mandate: { node: '', team: '', teams: [], peers: [{ ...SRC, stale: true }], verbs: ['message_lead'] } }) }), {}, { ok: false, status: 'not your team', error: 'this peer changed; confirm the assignment again' }],
     ['revoked', msg(), { links: { p1: 'revoked' } }, { ok: false, status: 'not accepted', error: 'that machine no longer accepts the Assistant; nothing was sent' }],
     ['no address', msg(), { links: { p1: 'unreachable' } }, { ok: false, status: 'unreachable', error: 'could not reach murmur; nothing was sent' }],
-    ['no peer named', msg({ args: { team: 'a', text: 'hi' } }), {}, { ok: false, status: 'invalid', error: 'missing key: peer' }],
-    ['no team named', { job: job(), generation: 1, verb: 'request_status', args: { peer: 'murmur', ticket: 't5' } }, {}, { ok: false, status: 'invalid', error: 'missing key: team' }],
+    ['no peer named', msg({ args: { team: 'b', text: 'hi' } }), {}, { ok: false, status: 'invalid', error: 'missing key: peer' }],
+    ['no team named, two teams fit', { job: job({ mandate: { node: '', team: '', teams: [], peers: [SRC, { ...SRC, team: 'b', key: 'p1:1:b@0' }], verbs: ['request_status'] } }), generation: 1, verb: 'request_status', args: { peer: 'murmur', ticket: 't5' } }, {}, { ok: false, status: 'invalid', error: 'missing key: team; several fit: a on murmur, b on murmur' }],
     ['secret', msg({ args: { peer: 'murmur', team: 'a', text: `use ${OPC}` } }), { secretIn: (s) => s.includes('opc_') }, { ok: false, status: 'secret', error: 'the message contains a credential; not sent' }],
     ['no operator link on that node', msg(), { links: { p2: 'ok' } }, READ_ONLY],
     ['an older Clodex on that node', msg(), { links: { p1: 'old' } }, { ok: false, status: 'older Clodex', error: 'that machine runs an older Clodex and can only be read; nothing was sent' }],
@@ -320,4 +320,17 @@ test('a team replaced between entry and dispatch is refused at dispatch: the cla
   assert.deepStrictEqual(journal.map((j) => [j[0], j[1].state, j[1].code]), [['append', 'pending', undefined], ['append', 'refused', 'peer-replaced']]);
   assert.strictEqual((await acts.run(msg({ args: { peer: 'murmur', team: 'a', text: 'again' } }))).status, 'delivered');
   assert.strictEqual(acted.length, 1);
+});
+
+test('message_lead without a peer goes to the one peer source that fits, once; two that fit are refused with both named', async () => {
+  const OPS = { peer: 'debian', team: 'optest', node: 'p1', key: 'p1:1:optest@0' };
+  const one = rig();
+  const ask = (peers) => ({ job: job({ mandate: { node: '', team: '', teams: [], peers, verbs: ['message_lead'] } }), generation: 1, verb: 'message_lead', args: { team: 'optest', text: 'when does the tide table ship?' } });
+  const sent = await one.acts.run(ask([OPS]));
+  assert.deepStrictEqual([sent.status, sent.reply], ['delivered', 'delivered to the lead of optest on debian (ref as-ref1); do not retry']);
+  assert.deepStrictEqual(one.acted.map(([t, a]) => [t, a.text]), [['optest', 'when does the tide table ship?']]);
+  const two = rig({ links: { p1: 'ok', p2: 'ok' } });
+  const refused = await two.acts.run(ask([OPS, { ...OPS, peer: 'murmur', node: 'p2', key: 'p2:1:optest@0' }]));
+  assert.deepStrictEqual(refused, { ok: false, status: 'invalid', error: 'missing key: peer; several fit: optest on debian, optest on murmur' });
+  assert.deepStrictEqual(two.acted, []);
 });

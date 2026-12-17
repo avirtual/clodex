@@ -279,7 +279,7 @@ test('hand_over from a project job is not in mandate; a second hand_over in one 
   let unknown = null;
   plan.push({ during: async () => { unknown = await hand('nope'); }, text: 'I could not find nope.\n\nclaims: 1 answered' });
   await conv.handle('@front do it on nope');
-  assert.deepStrictEqual(unknown, { ok: false, status: 'not found', error: 'hand_over refused (not found): the source has nothing under the name or id asked for. The data was NOT read. Answer the operator yourself.' });
+  assert.deepStrictEqual(unknown, { ok: false, status: 'not found', error: 'hand_over refused (not found): the source has nothing under the name or id asked for. Why: no member holds nope; members: a (no source); b (no source). The data was NOT read. Answer the operator yourself.' });
   assert.deepStrictEqual(entries.slice(-1).map((e) => [e.kind, e.thread, e.text]), [['answer', 'front', 'I could not find nope.']]);
   assert.strictEqual(turns().length, 4);
 });
@@ -714,4 +714,25 @@ test('core.md carries the rule that an unanswered question about a project goes 
   assert.ok(!/another Clodex[^.]*cannot ask/.test(core));
   const row = CATALOG.find((r) => r.name === 'message_lead');
   assert.strictEqual(row.description, 'Send your text to a team\'s lead as the operator: a message the operator asked for, or one self-contained question when your records and live reads do not answer the operator\'s question about that project. At most one per turn. Never retry a result.');
+});
+
+test('consult and hand_over take a team or a peer label for scope and reach the one member holding it; two holders are refused with both named', async () => {
+  const held = { a: ['a'], b: ['b'], ops: ['optest on debian'], twin: ['tide on debian'], tide: [] };
+  const { conv, plan, turns, tools } = setup({ memberIds: () => ['ops', 'twin'], teamsOf: (id) => held[id] || [] });
+  const ask = (scope) => tools.handle(conv.proc('desk'), { tool: 'consult', args: { scope, question: 'when does the tide table ship?' } });
+  const got = [];
+  plan.push({ during: async () => { got.push(await ask('optest'), await ask('debian')); } });
+  await conv.handle('@front when does the tide table ship?');
+  assert.deepStrictEqual(got.map((r) => r.reply), ['The answer.\n[consult ops · 0.0100 USD · 1.2s]', null]);
+  assert.deepStrictEqual(got[1], { ok: false, status: 'not found', error: 'consult refused (not found): the source has nothing under the name or id asked for. Why: 2 members hold debian; members: ops (optest on debian); twin (tide on debian). The data was NOT read.' });
+  assert.deepStrictEqual(turns().filter((x) => x.proc === 'worker').map((x) => x.ctx.split('\n')[0]), ['Role this turn: consult, for ops.']);
+  held.twin = [];
+  let handed = null;
+  plan.push({ during: async () => { handed = await tools.handle(conv.proc('desk'), { tool: 'hand_over', args: { scope: 'debian' } }); } });
+  await conv.handle('@front the debian team would know');
+  assert.strictEqual(handed.reply, 'Handed to ops: its own thread answers the operator\'s message when your turn ends. End your turn now with one short line; it is not shown.');
+  let none = null;
+  plan.push({ during: async () => { none = await tools.handle(conv.proc('desk'), { tool: 'hand_over', args: { scope: 'nope' } }); } });
+  await conv.handle('@front do it on nope');
+  assert.strictEqual(none.error, 'hand_over refused (not found): the source has nothing under the name or id asked for. Why: no member holds nope; members: a (a); b (b); ops (optest on debian); twin (no source). The data was NOT read. Answer the operator yourself.');
 });

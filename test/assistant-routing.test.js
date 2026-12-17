@@ -315,3 +315,28 @@ test('the router input carries waiting as member ids and counts the host counted
   const input = JSON.parse(routerInput({ members, waiting, message: 'anything new?', now: NOON }));
   assert.deepStrictEqual(input.waiting, [{ member: 'clodex', count: 2 }]);
 });
+
+test('a sentence naming a machine or a team on it that one member holds goes to that member, whatever the router said', async () => {
+  const members = [{ id: 'front' }, { id: 'clodex', project: 'clodex', team: 'clodex' }, { id: 'ops', project: 'ops', team: ['optest on debian'] }];
+  const sentence = 'When does the tide table ship and what is blocking it? The debian team would know.';
+  const rows = [
+    [sentence, '{"member":"front","confidence":"high"}', 'ops', 'source'],
+    [sentence, 'absent', 'ops', 'source'],
+    ['what is open on OPTEST?', '{"member":"front","confidence":"low"}', 'ops', 'source'],
+    ['compare debian with the clodex board', '{"member":"ops","confidence":"high"}', 'front', 'check'],
+  ];
+  const got = [];
+  for (const [said, router] of rows) {
+    const h = harness({ absent: router === 'absent' });
+    const decided = h.routing.submit({ sentence: said, members, recent: [], last: null });
+    await tick();
+    if (router !== 'absent') h.asks[0].resolve(reply(router));
+    const d = await decided;
+    got.push([said, router, d.member, d.how]);
+  }
+  assert.deepStrictEqual(got, rows);
+  const shared = [...members, { id: 'twin', project: 'twin', team: ['optest on murmur'] }];
+  const h = harness({ absent: true });
+  const d = await h.routing.submit({ sentence: 'what is optest doing?', members: shared, recent: [], last: null });
+  assert.deepStrictEqual([d.member, d.how], ['front', 'fallback']);
+});

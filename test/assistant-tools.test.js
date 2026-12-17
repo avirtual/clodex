@@ -556,3 +556,13 @@ test('a peer read header does not call the team read only', () => {
   assert.ok(!PEER_RULE.includes('read only'));
   assert.ok(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'operator-assistant-tools.js'), 'utf8').includes('another Clodex. What follows between'));
 });
+
+test('board names a peer label as its team: the answer is that peer\'s teams, not a refusal', async () => {
+  const peer = { board: async (q) => (q.team === 'optest' ? [] : null) };
+  const job = { state: 'running', generation: 1, calls: [], mandate: { node: '', team: '*', verbs: READ_VERBS, peers: [{ peer: 'debian', team: 'optest', node: 'n1', key: 'k' }] } };
+  const proc = { generation: 1 };
+  const { ports, calls } = spyPorts();
+  const tools = createTools({ ports: { local: ports.local, peer }, jobOf: () => job, now: () => 0, teams: () => ['clodex'] });
+  assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: { team: 'debian' } }), { ok: true, status: 'ok', reply: `${READ_AT}board optest on debian: 0 open, 0 in verify, 0 closed` });
+  assert.deepStrictEqual(calls, []);
+});
