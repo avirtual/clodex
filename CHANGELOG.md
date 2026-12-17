@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.250.1 — 2026-12-17
+
 - Test runs: each run now keeps its own failure log, so another seat's run can no longer replace it before it is read.
 
 ## 5.250.0 — 2026-12-17 — Operator clients: scoped access for an outside assistant, and the Assistant acting on other machines
