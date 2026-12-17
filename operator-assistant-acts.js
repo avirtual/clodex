@@ -428,7 +428,7 @@ function createActs({
       }
       const marked = verb === 'message_lead' && !asked.has(turnKey);
       markAsked(verb, turnKey);
-      return { ref, client: after.link.client, marked };
+      return { ref, client: after.link.client, revoked: after.link.revoked, marked };
     });
     if (claimed.done) return claimed.done;
     const { ref } = claimed;
@@ -446,6 +446,9 @@ function createActs({
         append({ kind: 'act', op: r.op, ...stored }, now());
       } catch (e) {
         if (log) log.warn('assistant-acts', `outcome patch for ${r.op} not written: ${(e && e.message) || e}`);
+      }
+      if (outcome.code === 'peer-unauthorized' && typeof claimed.revoked === 'function') {
+        try { claimed.revoked(); } catch (e) { if (log) log.warn('assistant-acts', `revoked link not recorded: ${(e && e.message) || e}`); }
       }
       const counts = outcome.state === 'delivered' || outcome.state === 'unknown' || outcome.code === 'peer-denied';
       if (!counts && claimed.marked) asked.delete(turnKey);

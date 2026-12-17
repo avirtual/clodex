@@ -137,11 +137,17 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   }
 
   function addPeer(ev) {
-    const kind = kindOf(ev);
-    if (!kind || kind === 'review-verdict' || typeof ev.source !== 'string' || !ev.source || !NAME_RE.test(String(ev.team)) || typeof ev.peer !== 'string' || !ev.peer || !TICKET_RE.test(String(ev.ticket))) return null;
-    const id = `${ev.source}:${ev.ticket}:s${seq + 1}`;
+    const kind = ev && KINDS.includes(ev.kind) ? ev.kind : kindOf(ev);
+    if (!kind || (kind === 'review-verdict' && !VERDICTS.includes(ev.verdict)) || typeof ev.source !== 'string' || !ev.source || !NAME_RE.test(String(ev.team)) || typeof ev.peer !== 'string' || !ev.peer || !TICKET_RE.test(String(ev.ticket))) return null;
+    const ref = typeof ev.ref === 'string' && ev.ref ? ev.ref : null;
+    const id = ref ? `${ev.source}:${ev.ticket}:${ref}` : `${ev.source}:${ev.ticket}:s${seq + 1}`;
+    if (ids.has(id)) return null;
     const member = typeof ev.member === 'string' && ev.member ? ev.member : FRONT;
-    const line = { t: 'event', seq: seq + 1, id, member, at: Number.isFinite(ev.at) ? ev.at : now(), kind, team: ev.team, peer: ev.peer, ticket: ev.ticket, source: ev.source };
+    const line = {
+      t: 'event', seq: seq + 1, id, member, at: Number.isFinite(ev.at) ? ev.at : now(), kind, team: ev.team, peer: ev.peer, ticket: ev.ticket, source: ev.source,
+      ...(kind === 'review-verdict' ? { verdict: ev.verdict } : {}),
+      ...(Number.isInteger(ev.round) && (kind === 'ticket-done' || kind === 'review-verdict') ? { round: ev.round } : {}),
+    };
     const stored = append(line);
     seq = stored.seq;
     ids.add(id);

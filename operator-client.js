@@ -290,7 +290,10 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
       const frame = (name, data) => {
         if (stopped || !data || typeof data !== 'object') return;
         lastSeen = now();
-        if (name === 'ping') return;
+        if (name === 'ping') {
+          if (cursor === null && typeof data.cursor === 'string') cursor = data.cursor;
+          return;
+        }
         delay = BACKOFF_MIN_MS;
         if (typeof data.cursor === 'string') cursor = data.cursor;
         if (name === 'gap') return call(onGap, cursor);

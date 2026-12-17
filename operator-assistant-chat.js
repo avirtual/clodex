@@ -665,8 +665,9 @@ function createConversation({
       const line = emit({ kind: 'review', ...common, outcome, text, ...(r.usd === null ? {} : spend), tools: r.tools });
       return { outcome, id: line.id };
     }
-    const said = String(r.text || '').trim();
-    if (r.outcome === 'decline' || NOTHING_RE.test(said)) {
+    const quiet = r.outcome === 'decline' || NOTHING_RE.test(String(r.text || '').trim());
+    const said = quiet && batch.unread ? batch.unread : String(r.text || '').trim();
+    if (quiet && !batch.unread) {
       events.commit(batch, { operator: false });
       const line = emit({ kind: 'review', ...common, outcome: 'nothing', ...spend, delivered: r.delivered, tools: r.tools });
       return { outcome: 'nothing', id: line.id };

@@ -267,6 +267,7 @@ function createOpAssistant({
         return rec && !rec.archivedAt && !rec.exitedAt ? 'busy' : 'gone';
       },
       broadcast: (entry) => manager._broadcast(OP_ASSISTANT_CHANGED, { entries: [entry], state: true }),
+      membersChanged: () => manager._broadcast(OP_ASSISTANT_CHANGED, { entries: [], state: true }),
       proxyBase,
       onTicketEvent: (fn) => (ticketEvents ? ticketEvents.on(fn) : () => {}),
       notify: ({ from, body }) => { if (notifications) notifications.add({ from, workspaceId: null, body }); },

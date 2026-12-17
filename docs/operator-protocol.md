@@ -92,6 +92,11 @@ ticket store's events and from each seat's attention changes.
   at now.
 - `ping` carries the current cursor, once on open (after any replay) and every
   25 s. Silence is never evidence that nothing happened.
+- The Assistant (operator-assistant-service.js `openStream`) keeps one stream
+  per node that grants `events` on an assigned team, stores the cursor in
+  `<assistant home>/op-cursors.json` (0600) after it queues each event, and on
+  a `gap` or a first connect re-reads that node's assigned boards before it
+  reports. Teams without the grant stay on the 5-minute board poll.
 
 ## What a client token cannot do
 
