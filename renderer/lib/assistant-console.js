@@ -407,9 +407,10 @@ function reviewText(rv, timeOf) {
 }
 
 const ACT_WORDS = { message_lead: 'can message the lead', request_status: 'can ask for status' };
+const OLDER_TEXT = 'read only: that machine runs an older Clodex';
 
 function allowsText(s, timeOf) {
-  if (!s.client) return 'read only on this peer';
+  if (!s.client) return s.older ? OLDER_TEXT : 'access not read yet';
   const link = s.unencrypted ? ' · the link is not encrypted' : '';
   if (!Array.isArray(s.allows)) return `access not read yet${link}`;
   const seen = s.observedAt ? timeOf(s.observedAt) : '';
@@ -426,8 +427,9 @@ function peerTeamText(s, timeOf) {
 
 function peerText(p) {
   const state = p.online ? 'connected' : 'not connected';
-  const access = p.revoked ? ' · that machine no longer accepts the Assistant' : ' · the Assistant has its own access';
-  return `${p.label}: ${state}${p.client ? access : ''}${p.unencrypted ? ' · the link is not encrypted' : ''}`;
+  const access = p.client ? (p.revoked ? ' · that machine no longer accepts the Assistant' : ' · limited by a client token')
+    : p.unscoped ? ' · the Assistant acts over this connection' : p.older ? ` · ${OLDER_TEXT}` : '';
+  return `${p.label}: ${state}${access}${p.unencrypted ? ' · the link is not encrypted' : ''}`;
 }
 
 function membersModel(r, reviews = {}, timeOf = localTime) {
@@ -446,7 +448,7 @@ function membersModel(r, reviews = {}, timeOf = localTime) {
     })),
     unassigned: (r.unassigned || []).map((u) => u.team),
     peers: (r.peers || []).map((p) => ({ id: p.id, label: p.label, client: p.client, text: peerText(p) })),
-    peerUnassigned: (r.peerUnassigned || []).map((u) => ({ key: u.key, node: u.node, team: u.team, peer: u.peer, text: `${u.team} on ${u.peer}${u.client ? ` (${allowsText(u, timeOf)})` : ''}`, access: u.client ? allowsText(u, timeOf) : 'read only' })),
+    peerUnassigned: (r.peerUnassigned || []).map((u) => ({ key: u.key, node: u.node, team: u.team, peer: u.peer, text: `${u.team} on ${u.peer}${u.client ? ` (${allowsText(u, timeOf)})` : ''}`, access: allowsText(u, timeOf) })),
     proposals: (r.proposals || []).map((p) => ({ id: p.id, rev: p.rev, change: p.change, text: proposalText(p), stale: !!p.stale })),
   };
 }
@@ -928,17 +930,21 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   function nodeAccess(p) {
     const line = el('div', 'assistant-line assistant-node-access', `${p.label}: `);
     if (p.client) {
-      line.append(button('assistant-more', 'Disconnect', () => call('opAssistantNodeDisconnect', { node: p.id }).then(afterNodeCall)));
+      line.append(button('assistant-more', 'Remove client token', () => call('opAssistantNodeDisconnect', { node: p.id }).then(afterNodeCall)));
       return line;
     }
-    const input = el('input', 'assistant-team assistant-node-token');
-    input.type = 'password';
-    input.placeholder = 'client token from that machine';
-    line.append(input, button('assistant-more', 'Connect…', () => {
-      const token = String(input.value || '').trim();
-      input.value = '';
-      return token ? call('opAssistantNodeConnect', { node: p.id, token }).then(afterNodeCall) : null;
+    const box = el('span', 'assistant-node-limit');
+    box.append(button('assistant-more', 'Limit with a client token…', () => {
+      const input = el('input', 'assistant-team assistant-node-token');
+      input.type = 'password';
+      input.placeholder = 'client token from that machine';
+      box.replaceChildren(input, button('assistant-more', 'Connect…', () => {
+        const token = String(input.value || '').trim();
+        input.value = '';
+        return token ? call('opAssistantNodeConnect', { node: p.id, token }).then(afterNodeCall) : null;
+      }));
     }));
+    line.append(box);
     return line;
   }
 
@@ -965,7 +971,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
       ...(m.peers.length ? [
         el('div', 'assistant-line', `Peers: ${m.peers.map((p) => p.text).join('; ')}`),
         ...m.peers.filter((p) => typeof p.client === 'boolean' && p.id).map(nodeAccess),
-        el('div', 'assistant-line', m.peerUnassigned.length ? `Teams on peers, ${m.peerUnassigned.some((u) => u.access !== 'read only') ? '' : 'read only on this peer, '}assigned to no one and read by no one: ${m.peerUnassigned.map((u) => u.text).join(', ')}` : 'No unassigned team on a peer.'),
+        el('div', 'assistant-line', m.peerUnassigned.length ? `Teams on peers, assigned to no one and read by no one: ${m.peerUnassigned.map((u) => u.text).join(', ')}` : 'No unassigned team on a peer.'),
       ] : []),
       newId,
       button('assistant-more', 'Add member', () => (newId.value.trim() ? applyMember({ kind: 'add-member', id: newId.value.trim() }) : null)),
