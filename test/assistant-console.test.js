@@ -751,6 +751,25 @@ test('a peer whose machine no longer accepts the Assistant says so and shows non
   assert.ok(!root.textContent.includes('read only on that machine'));
 });
 
+test('a peer team its machine grants this client nothing is listed as not allowed by that machine', async () => {
+  const members = () => ({
+    ok: true, rev: 6,
+    members: [{ id: 'clodex', label: 'clodex', state: 'warm', sources: [] }],
+    unassigned: [], peers: [{ id: 'n2', label: 'mini', online: true, client: true, unencrypted: false }],
+    peerUnassigned: [{ key: 'n2:1:none@9', node: 'n2', team: 'none', peer: 'mini', client: true, allows: [], observedAt: '2026-12-17T09:05:00Z', unencrypted: false }], proposals: [],
+  });
+  const doc = fakeDoc();
+  const { api } = fakeApi({ opAssistantMembers: members });
+  const c = mountAssistantConsole({ api, doc, timeOf });
+  c.show();
+  await flush();
+  const root = doc.byId['assistant-console'];
+  findAll(root, (k) => k.tagName === 'button' && k.textContent === 'Members')[0].fire('click');
+  await flush();
+  assert.ok(root.textContent.includes('none on mini (not allowed by that machine (as of 09:05))'), root.textContent);
+  assert.ok(!root.textContent.includes('read only on that machine'));
+});
+
 test('the console source carries no Add peer team control', () => {
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'renderer', 'lib', 'assistant-console.js'), 'utf8');
   assert.ok(src.includes("'Add team'"), 'ENTER: the Add team button is in the source');

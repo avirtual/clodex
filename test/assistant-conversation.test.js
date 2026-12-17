@@ -710,6 +710,8 @@ test('core.md carries the rule that an unanswered question about a project goes 
   assert.ok(core.indexOf('\n## When your records do not answer\n') < core.indexOf('\n## What you hold is a selection\n'), 'the ask rule is read before the records rule');
   assert.ok(core.includes('\n- If no record covers what is asked, say so as "What you hold is a selection" sets out, and get the rest of the answer as "When your records do not answer" sets out. '));
   assert.ok(!core.includes('say what would be needed to answer'));
+  assert.ok(!core.includes('say you cannot ask that lead yet'));
+  assert.ok(!/another Clodex[^.]*cannot ask/.test(core));
   const row = CATALOG.find((r) => r.name === 'message_lead');
   assert.strictEqual(row.description, 'Send your text to a team\'s lead as the operator: a message the operator asked for, or one self-contained question when your records and live reads do not answer the operator\'s question about that project. At most one per turn. Never retry a result.');
 });

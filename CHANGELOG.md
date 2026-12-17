@@ -23,6 +23,7 @@ blocks a release.
 - Assistant: can message the lead of a team on another Clodex, when that Clodex has allowed it.
 - Assistant: escalations and permission holds on peer teams reach it at once, and are found again after a peer restarts; it says when it stopped hearing a machine, and says it only in checks and questions across projects.
 - Operator clients: revoking a client from the command line closes its open event stream at once.
+- Assistant: a project member now asks the lead of a team on another machine when that machine allows messaging its lead, and says so when it does not; the Members tab marks a peer team that machine grants this client nothing as "not allowed by that machine", and a refusal at the link check is logged with its destination.
 
 ## 5.249.1 — 2026-12-16
 
