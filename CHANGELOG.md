@@ -11,7 +11,9 @@ release. Text after `## Unreleased —` becomes the release subtitle. An empty o
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
-## Unreleased — Operator clients: scoped access for an outside assistant, and the Assistant acting on other machines
+## Unreleased
+
+## 5.250.0 — 2026-12-17 — Operator clients: scoped access for an outside assistant, and the Assistant acting on other machines
 
 - Remote server: an operator client can be given its own token, limited to named teams and named reads. Such a token opens only the new /api/op/v1 routes and can never type into a seat.
 - Operator clients: ticket and seat-attention events for granted teams are available as a stream.
