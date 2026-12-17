@@ -193,7 +193,8 @@ test('records list newest first with q and limit; another scope\'s record is 404
   assert.deepStrictEqual([zedOne.status, zedOne.json], [403, { ok: false, error: 'not granted', scope: 'zed', verb: 'records' }]);
   const empty = await req('/api/op/v1/records/nothing-here', bearer(full.token));
   assert.deepStrictEqual([empty.status, empty.json], [404, { ok: false, error: 'Scope not found' }]);
-  assert.strictEqual((await req('/api/op/v1/records/zed', bearer(OP))).status, 200);
+  assert.deepStrictEqual((await req('/api/op/v1/records/zed', bearer(OP))).json, { ok: false, error: 'not granted', scope: 'zed', verb: 'records' }, 'the peer principal reads no records');
+  assert.strictEqual((await req('/api/op/v1/records/zed', { cookie: `clodex_remote_token=${OP}` })).status, 200);
 });
 
 test('the inbox pages with limit and before, read only', async () => {
