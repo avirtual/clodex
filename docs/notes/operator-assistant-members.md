@@ -7,3 +7,7 @@ Once `members.json` exists it is the whole assignment: a records scope created l
 ## keyOf
 
 `node:nodeGen:name@stamp`. `:` cannot occur in a node id, a generation or a team name, and `@` cannot occur in a team name, so the key splits back unambiguously.
+
+## bindPeer
+
+The one write to `members.json` outside the desktop IPC: it only stamps the identity the node reports on a peer source that has none, never replaces one, and leaves `rev` alone. `teamId` stays out of `keyOf`, so an assignment made before identities keeps its key.

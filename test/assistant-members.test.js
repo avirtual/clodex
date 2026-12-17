@@ -410,3 +410,15 @@ test('removing a source drops the member\'s queued events for it, and the API ke
     w.svc.dispose();
   }
 });
+
+test('bindPeer stamps a peer source that has no identity once and never replaces it, leaving the revision alone', () => {
+  const home = mkTmpRoot('amem-bind-');
+  const src = { node: 'p1', nodeGen: 1, team: 'alpha@0', peer: true };
+  fs.writeFileSync(path.join(home, 'members.json'), JSON.stringify({ rev: 4, members: { mm: { label: 'mm', sources: [src] } } }));
+  const m = createMembers({ home });
+  const key = keyOf(src);
+  assert.strictEqual(m.bindPeer(key, 'tm-a'), 'tm-a');
+  assert.strictEqual(m.bindPeer(key, 'tm-b'), 'tm-a');
+  assert.strictEqual(m.bindPeer('p1:1:other@0', 'tm-b'), null);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(home, 'members.json'), 'utf8')), { rev: 4, members: { mm: { label: 'mm', sources: [{ ...src, teamId: 'tm-a' }] } } });
+});

@@ -9,19 +9,19 @@ const { AsyncLocalStorage } = require('async_hooks');
 const { createSupervisor: realSupervisor } = require('./operator-assistant-supervisor');
 const { createChannel: realChannel } = require('./operator-assistant-channel');
 const { createTools, CATALOG, openEscalation, permissionHolds } = require('./operator-assistant-tools');
-const { createActs, fileMode, modeFrom, ACT_VERBS, MODES } = require('./operator-assistant-acts');
+const { createActs, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
 const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, paths } = require('./operator-assistant-chat');
 const { createOplog, appendDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
 const { createLedger, localDay } = require('./operator-assistant-ledger');
 const { readKey: realReadKey } = require('./operator-assistant-launch');
 const { createPool, encode } = require('./operator-assistant-pool');
 const { createReplies, failedText, fence } = require('./operator-assistant-replies');
-const { isUnavailable } = require('./operator-assistant-ports');
+const { isUnavailable, unavailable, PEER_PORTS } = require('./operator-assistant-ports');
 const { createPool: createEventsPool, KINDS: EVENT_KINDS } = require('./operator-assistant-events');
 const { SEAT_ATTENTION } = require('./operator-events');
 const { destinationOf } = require('./tunnel-supervisor');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('./operator-assistant-routing');
-const { createMembers, keyOf, PROPOSE_VERB, PEER_ONLY, peerLabelOf, peerDest } = require('./operator-assistant-members');
+const { createMembers, keyOf, PROPOSE_VERB, PEER_ONLY, PEER_TEAM_RE, peerLabelOf, peerDest } = require('./operator-assistant-members');
 const headlessLock = require('./headless-lock');
 const { TOKEN_RE } = require('./operator-client');
 
@@ -73,7 +73,7 @@ const CONNECT_WHY = Object.freeze({
 
 function createService({
   home, accountDir, bin, recordsRoot, records,
-  ports = { local: null }, deliverAsOperator, resolveLead, ticketOf, hasTeam = () => false,
+  ports: givenPorts = { local: null }, deliverAsOperator, resolveLead, ticketOf, hasTeam = () => false,
   broadcast = () => {}, log = null, now = () => new Date(),
   fs = nodeFs, path = nodePath, net = nodeNet, crypto = nodeCrypto,
   createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey, makeTools = createTools,
@@ -83,6 +83,7 @@ function createService({
   phoneChanged = null, opClient = null, membersChanged = null,
 }) {
   const p = paths(home);
+  const ports = givenPorts && givenPorts.peer ? { ...givenPorts, peer: guardPeer(givenPorts.peer) } : givenPorts;
   const configFile = path.join(home, CONFIG_FILE);
   const lockFile = path.join(home, LOCK_FILE);
   const stopFile = path.join(home, STOP_FILE);
@@ -128,7 +129,7 @@ function createService({
     defaultTeam: (scope) => legacyTeamOf(scope),
     peers: () => configuredPeers().map((r) => {
       const c = connOf(r.id);
-      return { id: r.id, label: r.label, dest: r.dest, token: r.token, online: !!c && c.online === true, teams: c && c.online === true ? peerTeams.get(r.id) || null : null };
+      return { id: r.id, label: r.label, dest: r.dest, token: r.token, online: !!c && c.online === true, teams: c && c.online === true ? peerTeams.get(r.id) || null : null, ids: clientOf(r.id) && hellos.get(r.id) ? hellos.get(r.id).ids || null : null };
     }),
   });
   const peerTeams = new Map();
@@ -163,8 +164,68 @@ function createService({
   function sawHello(id, v) {
     const grants = (Array.isArray(v && v.grants) ? v.grants : []).filter((g) => g && typeof g.team === 'string' && Array.isArray(g.verbs))
       .map((g) => ({ team: g.team, verbs: g.verbs.filter((x) => typeof x === 'string') }));
-    const out = { grants, records: Array.isArray(v && v.records) ? v.records.filter((x) => typeof x === 'string') : [], inbox: !!(v && v.inbox === true), observedAt: now().toISOString() };
+    const out = { grants, records: Array.isArray(v && v.records) ? v.records.filter((x) => typeof x === 'string') : [], inbox: !!(v && v.inbox === true), observedAt: now().toISOString(), ids: idsOf(v) };
     hellos.set(id, out);
+    return out;
+  }
+
+  function idsOf(v) {
+    const ids = Object.create(null);
+    for (const g of Array.isArray(v && v.grants) ? v.grants : []) {
+      if (g && typeof g.team === 'string' && typeof g.teamId === 'string' && PEER_TEAM_RE.test(g.teamId) && !Object.hasOwn(ids, g.team)) ids[g.team] = g.teamId;
+    }
+    return ids;
+  }
+
+  const helloFlights = new Map();
+
+  function helloNow(node, shared) {
+    if (shared && helloFlights.has(node)) return helloFlights.get(node);
+    const base = baseOf(node);
+    const gen = linkGen.get(node) || 0;
+    const run = (async () => {
+      if (!base) return { ok: false, code: 'unreachable' };
+      let res = null;
+      try { res = await opClient.forNode(node, base).hello(); } catch { res = null; }
+      if ((linkGen.get(node) || 0) !== gen) return { ok: false, code: 'unreachable' };
+      const before = helloSig();
+      if (res && res.ok) { sawHello(node, res.value); noteRead(node, true); } else if (res && res.code === 'unauthorized') markRevoked(node);
+      if (helloSig() !== before) signalMembers();
+      return res && typeof res === 'object' ? res : { ok: false, code: 'error' };
+    })();
+    if (shared) {
+      helloFlights.set(node, run);
+      run.finally(() => { if (helloFlights.get(node) === run) helloFlights.delete(node); });
+    }
+    return run;
+  }
+
+  async function confirmPeer(node, key, { shared = false } = {}) {
+    const s = members.peerSources(members.view()).find((x) => x.key === key && x.node === node && !x.stale);
+    if (!s) return 'unassigned';
+    if (!opClient || !clientOf(node)) return 'ok';
+    const res = await helloNow(node, shared);
+    if (!res.ok) return res.code === 'unauthorized' ? 'unauthorized' : 'unreachable';
+    const ids = idsOf(res.value);
+    const reported = Object.hasOwn(ids, s.name) ? ids[s.name] : null;
+    if (!reported) return 'ok';
+    const held = typeof s.teamId === 'string' ? s.teamId : members.bindPeer(s.key, reported);
+    if (!held) return 'unassigned';
+    return held === reported ? 'ok' : 'replaced';
+  }
+
+  function guardPeer(peer) {
+    const out = { ...peer };
+    for (const k of PEER_PORTS) {
+      if (typeof peer[k] !== 'function') continue;
+      out[k] = async (q = {}) => {
+        if (q && typeof q.team === 'string') {
+          const s = members.peerSources(members.view()).find((x) => x.node === q.node && x.name === q.team && !x.stale);
+          if (s && (await confirmPeer(q.node, s.key, { shared: true })) === 'replaced') return unavailable(PEER_REPLACED);
+        }
+        return peer[k](q);
+      };
+    }
     return out;
   }
 
@@ -187,7 +248,7 @@ function createService({
     closeStream(id);
   }
 
-  const helloSig = () => JSON.stringify([...hellos].map(([id, h]) => [id, h.revoked === true, h.grants, h.records, h.inbox]).sort());
+  const helloSig = () => JSON.stringify([...hellos].map(([id, h]) => [id, h.revoked === true, h.grants, h.records, h.inbox, h.ids || null]).sort());
   let refreshingHellos = null;
 
   function helloRefresh() {
@@ -218,7 +279,7 @@ function createService({
     const base = baseOf(node);
     if (!base) return { state: 'unreachable' };
     const gen = linkGen.get(node) || 0;
-    return { state: 'ok', client: opClient.forNode(node, base), revoked: () => { if ((linkGen.get(node) || 0) === gen && clientOf(node)) markRevoked(node); } };
+    return { state: 'ok', client: opClient.forNode(node, base), confirm: (key) => confirmPeer(node, key), revoked:() => { if ((linkGen.get(node) || 0) === gen && clientOf(node)) markRevoked(node); } };
   }
 
   const peerWaits = new Map();
@@ -359,6 +420,7 @@ function createService({
   async function readBoard(s, { down = false } = {}) {
     let rows;
     try { rows = await ports.peer.board({ node: s.node, team: s.name }); } catch { rows = null; }
+    if (isUnavailable(rows) && rows.reason === PEER_REPLACED) return false;
     if (!Array.isArray(rows)) {
       noteRead(s.node, false, 'unreachable');
       return false;
@@ -620,7 +682,8 @@ function createService({
 
   async function peerEvent(st, name, data) {
     if (!data || typeof data !== 'object') return;
-    const s = typeof data.team === 'string' ? streamTeams(st.node).find((x) => x.name === data.team) : null;
+    let s = typeof data.team === 'string' ? streamTeams(st.node).find((x) => x.name === data.team) : null;
+    if (s && (await confirmPeer(st.node, s.key, { shared: true })) === 'replaced') s = null;
     let ev = null;
     if (s && name === SEAT_ATTENTION) ev = await attentionEvent(st, s, data);
     else if (s && EVENT_KINDS.includes(name) && typeof data.ticket === 'string') ev = { kind: name, ticket: data.ticket, verdict: data.verdict, round: data.round };
@@ -1470,7 +1533,7 @@ function createService({
       front: { reads: 'every team' },
       members: Object.values(v.members).map((m) => ({
         id: m.id, label: m.label, scope: m.scope || null, stored: m.stored, state: stateOf(m.id),
-        sources: m.sources.map((s) => (s.peer ? { team: s.name, key: s.key, live: s.live, peer: s.peerLabel, node: s.node, online: s.online, stale: s.stale, ...clientFields(s.node, s.name, plain.get(s.node)) } : { team: s.name, key: s.key, live: s.live })),
+        sources: m.sources.map((s) => (s.peer ? { team: s.name, key: s.key, live: s.live, peer: s.peerLabel, node: s.node, online: s.online, stale: s.stale, ...(s.replaced ? { replaced: true } : {}), ...clientFields(s.node, s.name, plain.get(s.node)) } : { team: s.name, key: s.key, live: s.live })),
       })),
       unassigned: v.unassigned.map((u) => ({ team: u.name, key: u.key })),
       peers: v.peerNodes.map((n) => ({ id: n.id, label: n.label, online: n.online, teams: n.teams ? n.teams.length : null, ...(opClient ? { client: clientOf(n.id), unencrypted: plain.get(n.id) === true, ...(clientOf(n.id) && hellos.get(n.id) && hellos.get(n.id).revoked ? { revoked: true } : {}) } : {}) })),

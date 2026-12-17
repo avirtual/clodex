@@ -27,11 +27,12 @@ const peerTarget = (job, args) => {
 const SECRET_REASON = 'the message contains a credential; not sent';
 const OFF_WORDING = 'Prevents new Assistant actions and stops every running answer.';
 const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused', 'abandoned']);
-const NOT_SENT_CODES = new Set(['unknown', 'gone', 'held', 'empty', 'not-replyable', 'not-dispatched', 'peer-no-token', 'peer-denied', 'peer-refused', 'peer-unreached', 'peer-unauthorized', 'peer-malformed', 'peer-not-found']);
+const NOT_SENT_CODES = new Set(['unknown', 'gone', 'held', 'empty', 'not-replyable', 'not-dispatched', 'peer-no-token', 'peer-denied', 'peer-refused', 'peer-unreached', 'peer-unauthorized', 'peer-malformed', 'peer-not-found', 'peer-replaced']);
 const PEER_STALE = 'this peer changed; confirm the assignment again';
 const PEER_DENIED = 'that machine does not allow this; nothing was sent';
 const PEER_REVOKED = 'that machine no longer accepts the Assistant; nothing was sent';
-const PEER_CODES = Object.freeze({ 'no token': 'peer-no-token', denied: 'peer-denied', unauthorized: 'peer-unauthorized', malformed: 'peer-malformed', 'not found': 'peer-not-found' });
+const PEER_REPLACED = 'that team was replaced on that machine by a new team of the same name, so it is no longer followed: the operator removes it in Members and assigns the team again';
+const PEER_CODES = Object.freeze({ 'no token': 'peer-no-token', denied: 'peer-denied', unauthorized: 'peer-unauthorized', malformed: 'peer-malformed', 'not found': 'peer-not-found', replaced: 'peer-replaced' });
 const peerList = (list) => (Array.isArray(list) ? list : []).filter((s) => s && typeof s.peer === 'string' && typeof s.team === 'string' && typeof s.node === 'string');
 
 function peerOutcome(res) {
@@ -335,7 +336,16 @@ function createActs({
     return { link };
   }
 
+  async function confirmed(confirm, src) {
+    if (typeof confirm !== 'function') return 'ok';
+    try {
+      const v = await confirm(src.key);
+      return v === 'ok' || v === 'replaced' || v === 'unauthorized' ? v : 'unreachable';
+    } catch { return 'unreachable'; }
+  }
+
   function peerReply(verb, to, outcome) {
+    if (outcome.code === 'peer-replaced') return refuse('replaced', `team ${to.team} on ${to.peer}: ${PEER_REPLACED}; nothing was sent`);
     if (outcome.state === 'unknown') return refuse('sent state unknown', `it is not known whether ${to.peer} delivered this; it was not sent again`);
     if (outcome.code === 'peer-denied') return refuse('not allowed', PEER_DENIED);
     if (outcome.code === 'peer-unauthorized') return refuse('not accepted', PEER_REVOKED);
@@ -373,6 +383,8 @@ function createActs({
     }
     const r = { to, payload, subject, op: operationId(verb, ['peer', src.node, src.team, ...parts]) };
     if (secretIn && secretIn(payload)) return gateRefusal(job, verb, refuse('secret', SECRET_REASON), { to });
+    const entry = typeof gate.link.confirm === 'function' ? await confirmed(gate.link.confirm, src) : 'ok';
+    if (entry !== 'ok') return gateRefusal(job, verb, peerReply(verb, to, peerOutcome({ ok: false, code: entry })), { to });
     const recheck = () => {
       const p = precheck(job, generation, verb, incarnation);
       if (p.refusal) return p;
@@ -428,15 +440,19 @@ function createActs({
       }
       const marked = verb === 'message_lead' && !asked.has(turnKey);
       markAsked(verb, turnKey);
-      return { ref, client: after.link.client, revoked: after.link.revoked, marked };
+      return { ref, client: after.link.client, revoked: after.link.revoked, confirm: after.link.confirm, marked };
     });
     if (claimed.done) return claimed.done;
     const { ref } = claimed;
     let res;
-    try {
-      res = await claimed.client.act(to.team, { op: r.op, verb, ...(verb === 'request_status' ? { ticket: args.ticket } : { text: payload }) });
-    } catch {
-      res = { ok: false, code: 'error' };
+    const dispatch = typeof claimed.confirm === 'function' ? await confirmed(claimed.confirm, src) : 'ok';
+    if (dispatch !== 'ok') res = { ok: false, code: dispatch };
+    else {
+      try {
+        res = await claimed.client.act(to.team, { op: r.op, verb, ...(verb === 'request_status' ? { ticket: args.ticket } : { text: payload }) });
+      } catch {
+        res = { ok: false, code: 'error' };
+      }
     }
     return serial(() => {
       const outcome = peerOutcome(res);
@@ -509,4 +525,4 @@ function createActs({
   return { run, setMode, clearUnknown, dropSource, claims: listClaims, mode: () => mode() };
 }
 
-module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, ONE_PER_TURN, WAITING };
+module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, ONE_PER_TURN, WAITING, PEER_REPLACED };
