@@ -138,13 +138,14 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
   }
 
   const probes = new WeakMap();
+  const versionOf = (c) => (c.hello && typeof c.hello.version === 'string' ? c.hello.version : null);
 
   function probe(node) {
     const c = linkOf(node);
     if (!c || stored(node)) return Promise.resolve({ state: 'none' });
     const hit = probes.get(c);
-    if (hit && hit.url === c.url) return hit.run;
-    const entry = { url: c.url, state: null, run: null };
+    if (hit && hit.url === c.url && hit.version === versionOf(c)) return hit.run;
+    const entry = { url: c.url, version: versionOf(c), state: null, run: null };
     entry.run = forNode(node, c.url).hello().then((r) => {
       if (r && r.ok) return { state: r.value && r.value.unscoped === true ? 'unscoped' : 'old', value: r.value };
       const code = r && typeof r.code === 'string' ? r.code : 'error';
@@ -162,7 +163,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
     const c = linkOf(node);
     if (!c || stored(node)) return null;
     const hit = probes.get(c);
-    return hit && hit.url === c.url ? hit.state : null;
+    return hit && hit.url === c.url && hit.version === versionOf(c) ? hit.state : null;
   }
 
   function setToken(node, token) {

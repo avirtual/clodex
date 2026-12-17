@@ -508,6 +508,24 @@ test('a machine whose hello is not unscoped stays read only: the act is refused 
   }
 });
 
+test('a machine probed as older and then upgraded under the same connection is probed again, and the act goes once', async () => {
+  let unscoped = false;
+  const hello = () => ({ status: 200, body: unscoped ? { ok: true, ...PEER_HELLO } : { ok: true, ...HELLO, client: null, grants: null } });
+  const w = world({ memberCalls: [ACT_CALLS[0].slice(0, 1)], answer: peerAt({ hello }), peer: true });
+  try {
+    w.conn.hello = { version: '1' };
+    assert.strictEqual((await refreshed(w)).peers[0].older, true);
+    unscoped = true;
+    w.conn.hello = { version: '2' };
+    w.http.length = 0;
+    await w.svc.send({ text: '@mm tell the murmur lead to merge' });
+    assert.deepStrictEqual(w.replies().map((l) => [l.call.tool, l.reply.status]), [['message_lead', 'delivered']]);
+    assert.deepStrictEqual(w.http.filter((h) => h.method === 'POST').map((h) => h.path), ['/api/op/v1/teams/alpha/acts']);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
 test('a stored client token still scopes: a verb it lacks is refused and no request goes out under the peer credential', async () => {
   const calls = [[{ tool: 'request_status', args: { team: 'alpha', peer: 'murmur', ticket: 't1' } }]];
   const act = (o) => (o.method === 'POST' ? { status: 403, body: { ok: false, error: 'not granted', team: 'alpha', verb: 'request_status' } } : nodeAt()(o));
