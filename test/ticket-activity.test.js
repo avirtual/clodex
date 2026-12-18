@@ -244,6 +244,16 @@ test('the activity head lists the live seats of the team, lead first, with their
   assert.ok(!none.includes('live seats'), none);
 });
 
+test('the prompt and the tool descriptions send "what is a seat doing" to seat_output and an INCOMPLETE activity reply to the next page', () => {
+  const core = require('node:fs').readFileSync(path.join(__dirname, '..', 'resources', 'operator-assistant', 'core.md'), 'utf8');
+  assert.ok(core.includes("Asked what a seat is doing now, a lead or any other, read that seat's `mcp__clodex__seat_output` this turn"), 'core.md');
+  assert.ok(core.includes('An `activity` reply with an INCOMPLETE line does not cover its period.'), 'core.md');
+  const desc = (n) => CATALOG.find((r) => r.name === n).description;
+  assert.match(desc('seat_output'), /Read it when asked what a seat, a lead or a hand, is doing now\./);
+  assert.match(desc('seats'), /It does not say what a seat is doing: for that, read seat_output of the seat\./);
+  assert.match(desc('activity'), /INCOMPLETE line with the after value that continues: until you read on, your answer does not cover the period\./);
+});
+
 test('the activity tool states the host counts and the full rows; cost states what it covers and what it does not', async () => {
   const { call } = toolRig();
   const a = await call('activity', { ...WEEK, kind: 'held' });

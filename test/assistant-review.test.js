@@ -632,3 +632,53 @@ test('since "last" moves only on operator turns: the first resolves to the defau
     svc.dispose();
   }
 });
+
+function lastReadWorld(memberCalls) {
+  const w = world({ memberCalls, replies: ['Read it.\n\nclaims: 1 answered'] });
+  const asked = [];
+  const ACT = { kind: null, from: 0, total: 0, truncated: false, next: null, mode: 'full', counts: {}, rows: [] };
+  const activity = async (q) => { asked.push(q); return { ...ACT, since: q.since, until: q.until }; };
+  const svc = createService(w.deps({ ports: { local: { board: async () => [TICKET], ticket: async () => TICKET, seatTeam: () => null, activity } } }));
+  const reads = () => w.fakeLog().filter((l) => l.call && l.call.tool === 'activity').map((l) => l.reply);
+  return { w, svc, asked, reads, file: path.join(w.home, 'activity-marks.json') };
+}
+
+test('since "last" read by a second member resolves to the first member\'s read of the same team, and the mark names no member', async () => {
+  const read = { tool: 'activity', args: { team: 'clodex', since: 'last' } };
+  const { w, svc, asked, reads, file } = lastReadWorld([[read], [read]]);
+  try {
+    assert.strictEqual((await svc.send({ text: '@clodex what happened?' })).ok, true);
+    const mark = JSON.parse(fs.readFileSync(file, 'utf8')).marks.clodex;
+    assert.ok(Number.isFinite(mark), 'ENTER: the first read left a mark');
+    w.clock.t += 5 * MIN;
+    assert.strictEqual((await svc.send({ text: '@front what is new since I last asked?' })).ok, true);
+    assert.deepStrictEqual(w.turns.map((r) => r.member), ['@clodex', '@front']);
+    const second = reads()[1];
+    assert.ok(second.reply.includes(`since "last" resolved to ${new Date(mark).toISOString()}, when this conversation last read the activity of team clodex`), second.reply);
+    assert.strictEqual(asked[1].since, new Date(mark).toISOString());
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepStrictEqual([saved.v, Object.keys(saved.marks)], [2, ['clodex']]);
+    assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('a per-member marks file migrates to the newest instant per team', async () => {
+  const read = { tool: 'activity', args: { team: 'clodex', since: 'last' } };
+  const { w, svc, asked, file } = lastReadWorld([[read]]);
+  const older = NOON - 3 * 60 * MIN;
+  const newer = NOON - 60 * MIN;
+  fs.writeFileSync(file, `${JSON.stringify({ v: 1, marks: { 'clodex clodex': older, 'front clodex': newer, 'front loose@murmur': older } })}\n`, { mode: 0o600 });
+  try {
+    assert.strictEqual((await svc.send({ text: '@front what is new?' })).ok, true);
+    assert.strictEqual(asked[0].since, new Date(newer).toISOString());
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.strictEqual(saved.v, 2);
+    assert.deepStrictEqual(Object.keys(saved.marks).sort(), ['clodex', 'loose@murmur']);
+    assert.strictEqual(saved.marks['loose@murmur'], older);
+    assert.ok(saved.marks.clodex > newer, JSON.stringify(saved));
+  } finally {
+    svc.dispose();
+  }
+});
