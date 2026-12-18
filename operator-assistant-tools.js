@@ -3,7 +3,7 @@
 const CATALOG = require('./resources/operator-assistant/tools.json');
 const { titleLine, ticketTitle, ticketInFlight } = require('./tickets-store');
 const { ACT_VERBS, machineRead, OFF_REASON, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING } = require('./operator-assistant-acts');
-const { NO_SOURCE, isUnavailable, PEER_NO_FILES, PEER_NO_INBOX, PEER_NOT_YET } = require('./operator-assistant-ports');
+const { NO_SOURCE, isUnavailable, PEER_NO_FILES, PEER_NO_INBOX } = require('./operator-assistant-ports');
 const { minuteText } = require('./operator-assistant-retrieve');
 const { fence } = require('./operator-assistant-replies');
 const { parseWindow, WINDOW_ERRORS, MAX_WINDOW_MS } = require('./ticket-activity');
@@ -534,7 +534,6 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     const client = !!(ports && ports.peer && typeof ports.peer.connected === 'function') && mine.some((s) => ports.peer.connected(s.node));
     if (tool === 'seat_files' && !client) return refuseCall('unavailable', PEER_NO_FILES, PEER_NO_FILES);
     if (tool === 'inbox' && !client) return refuseCall('unavailable', PEER_NO_INBOX, PEER_NO_INBOX);
-    if (WINDOW_READS.has(tool) && !client) return refuseCall('unavailable', PEER_NOT_YET, PEER_NOT_YET);
     if (!PEER_READS.has(tool) && !CLIENT_READS.has(tool)) return refuseCall('invalid', `${tool} does not read a peer`);
     const bySeat = SEAT_ARG_VERBS.has(tool);
     if (!bySeat && args.team === undefined && mine.length === 1) args.team = mine[0].team;

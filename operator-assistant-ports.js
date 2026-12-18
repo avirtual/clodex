@@ -102,7 +102,6 @@ const TICKET_FIELDS = Object.freeze(['id', 'state', 'assignee', 'role', 'spec', 
 const PEER_NO_FILES = 'the files of a seat on another Clodex are not read from here';
 const PEER_NO_INBOX = 'the inbox of another Clodex is not read from here';
 const NOT_YET = 'that machine cannot answer that yet: it runs an older Clodex that does not serve this read';
-const PEER_NOT_YET = 'that machine cannot answer that yet: this read needs a client token for it, and the peer link alone does not serve it';
 const RECORDS_WHY = Object.freeze({
   offline: 'that machine is offline',
   old: 'that machine runs an older Clodex that does not serve records',
@@ -224,8 +223,8 @@ function createPeerPorts({ connection, now = Date.now }) {
     board, ticket, team: teamView, seats, seatOutput,
     seatFiles: async () => unavailable(PEER_NO_FILES),
     inbox: async () => unavailable(PEER_NO_INBOX),
-    activity: async () => unavailable(PEER_NOT_YET),
-    cost: async () => unavailable(PEER_NOT_YET),
+    activity: async () => unavailable(NOT_YET),
+    cost: async () => unavailable(NOT_YET),
     records: async () => unavailable(RECORDS_WHY.link),
   };
 }
@@ -456,10 +455,21 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
   return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, activity, cost };
 }
 
-function choosePeerPorts({ peer, remote, connected }) {
+const PROBED_PORTS = new Set(['activity', 'cost']);
+
+function choosePeerPorts({ peer, remote, connected, probe = null }) {
   const has = (node) => { try { return connected(node) === true; } catch { return false; } };
+  const reach = async (node) => {
+    if (has(node)) return true;
+    if (typeof probe !== 'function') return false;
+    try { return (await probe(node)) === true; } catch { return false; }
+  };
   const out = { connected: has };
-  for (const k of PEER_PORTS) out[k] = (q = {}) => (has(q.node) ? remote : peer)[k](q);
+  for (const k of PEER_PORTS) {
+    out[k] = PROBED_PORTS.has(k)
+      ? async (q = {}) => ((await reach(q.node)) ? remote : peer)[k](q)
+      : (q = {}) => (has(q.node) ? remote : peer)[k](q);
+  }
   return out;
 }
 
@@ -728,4 +738,4 @@ function createLocalPorts({
   return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, hasRecords, host, seatTeam, activity, cost };
 }
 
-module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, PEER_NOT_YET, NOT_YET, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };
+module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NOT_YET, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };
