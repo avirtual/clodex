@@ -16,6 +16,9 @@ const { createOplog } = require('./operator-assistant-oplog.js');
 const CATALOG = require('./resources/operator-assistant/tools.json');
 const { PROPOSE_VERB } = require('./operator-assistant-members.js');
 const { callName } = require('./operator-assistant-channel.js');
+const { REFUSED_TEXT } = require('./operator-assistant-proc.js');
+
+const TIMED_OUT_TEXT = 'I could not answer this: I ran out of time before finishing.';
 
 const MODEL = 'claude-sonnet-5-5';
 const EFFORT = 'medium';
@@ -524,7 +527,7 @@ function createConversation({
     const topicName = job.thread || job.seedOf;
     const outcome = { thread: topicName, tier: st.tier, rebuilt: threaded && st.prepared.rebuilt ? st.prepared.rebuilt.reason : null, delivered: sel ? sel.ids : [], context: ctx };
     const marker = job.kind === 'review' ? { marker: 'review' } : {};
-    ledger.dispatch({ id, now: at, topic: topicName, ...marker });
+    const booked = ledger.dispatch({ id, now: at, topic: topicName, ...marker });
     let result;
     let sent = false;
     let woken = false;
@@ -544,9 +547,16 @@ function createConversation({
       if (woken) pool.release(job.seedOf, { turned: false });
       const msg = redact(err && err.message ? err.message : err);
       const aborted = err && err.code === 'aborted';
-      if (!sent) ledger.settle({ id, now: now(), day, topic: topicName, ...marker, model: MODEL, result: null, error: msg.slice(0, 300) });
       const tools = finish(aborted ? 'aborted' : 'ended');
-      return { ...outcome, outcome: aborted ? 'aborted' : 'error', text: msg, usd: null, ms: null, tools };
+      const got = (err && err.result) || null;
+      const partial = (err && err.partial) || null;
+      const settled = { id, now: now(), day, topic: topicName, ...marker, model: MODEL, error: msg.slice(0, 300) };
+      if (!sent) ledger.settle({ ...settled, result: null });
+      else if (got) ledger.settle({ ...settled, result: got, tag: { role: job.role, kind: job.kind, tools, requests: got.numRequests } });
+      else ledger.settle({ ...settled, result: partial && { usage: partial.usage, numRequests: partial.numRequests }, costUnknown: true, reservedUsd: booked.reservedUsd, tag: { role: job.role, kind: job.kind, tools, requests: partial ? partial.numRequests : 0 } });
+      const refused = !!((got && got.refused) || (partial && partial.refused > 0));
+      const text = err && err.code === 'timeout' ? (refused ? REFUSED_TEXT : TIMED_OUT_TEXT) : msg;
+      return { ...outcome, outcome: aborted ? 'aborted' : 'error', text, usd: got ? got.costUsd : null, ms: got ? got.ms : null, tools };
     }
     const tools = finish('ended');
     if (woken) pool.release(job.seedOf);
