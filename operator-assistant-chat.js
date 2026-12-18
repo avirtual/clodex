@@ -128,7 +128,7 @@ function readIds(calls) {
   return calls.filter((c) => c.tool === 'records' && c.ok).flatMap((c) => [c.args.id, ...(Array.isArray(c.args.ids) ? c.args.ids : [])]).filter((x) => typeof x === 'string');
 }
 
-const BODY_START_RE = /^(=== records\/\S+\.md(, dated .*)?|record \S+ \(\S+\.md\), dated .*)$/;
+const BODY_START_RE = /^(=== records\/\S+\.md(, dated .*)?|record \S+(?: \(\S+\.md\))?, dated .*)$/;
 const HOST_LINE_RE = /^(=== |\S+ is superseded by .+; read .+\.$|\[\d+ records? not shown)/;
 const NOT_FOUND_RE = /^not found in \S+: /;
 
