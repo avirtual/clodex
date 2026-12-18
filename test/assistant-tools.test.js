@@ -171,7 +171,7 @@ test('a seat or records scope of another team is not your team', async () => {
   }
   assert.strictEqual(calls.length, 0);
   assert.strictEqual((await tools.handle(proc, { tool: 'seat_output', args: { seat: 'mine' } })).status, 'ok');
-  assert.deepStrictEqual(calls, [['seatOutput', { seat: 'mine', limit: 20, after: undefined }]]);
+  assert.deepStrictEqual(calls, [['seatOutput', { seat: 'mine', limit: 20, after: undefined, times: true }]]);
 });
 
 test('an all-teams mandate may name any team', async () => {
