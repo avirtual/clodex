@@ -270,7 +270,7 @@ function createOpAssistant({
       membersChanged: () => manager._broadcast(OP_ASSISTANT_CHANGED, { entries: [], state: true }),
       proxyBase,
       onTicketEvent: (fn) => (ticketEvents ? ticketEvents.on(fn) : () => {}),
-      localHolds: (team) => manager.permissionHoldRows().filter((h) => { const t = h && teamOfSeat(h.seat); return !!t && t.name === team; }),
+      localHolds: (team) => manager.permissionHoldRows({ team, roleOf: seatTeamName }),
       answerLocal: (seat, id, fingerprint, answer) => manager.operatorPermit(seat, id, fingerprint, answer),
       onHoldEvent: (fn) => (opEvents ? opEvents.on(fn) : () => {}),
       notify: ({ from, body }) => { if (notifications) notifications.add({ from, workspaceId: null, body }); },
@@ -1238,6 +1238,7 @@ const ticketEvents = createTicketEvents({ store: ticketsStore, teamsOfRoot, warn
 const { createOperatorEvents } = require('./operator-events');
 const operatorEvents = createOperatorEvents({ crypto });
 ticketEvents.on((ev) => operatorEvents.pushTicket(ev));
+const seatTeamName = (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; };
 const SessionManager = createSessionManager({
     ticketsStore,
     clodentToolList,
@@ -1472,7 +1473,7 @@ const SessionManager = createSessionManager({
   getPluginHooks: () => (pluginHost ? pluginHost.hooks : null),
   onActivity: (name, state, turnEnd) => { if (opAssistant && typeof opAssistant.seatActivity === 'function') opAssistant.seatActivity(name, state, turnEnd); },
   onAttention: (name, attn) => { const t = teamOfSeat(name); if (t && typeof t.name === 'string') operatorEvents.pushAttention(name, t.name, attn); },
-  onPermissionHold: (name, ev) => { const t = teamOfSeat(name); if (t && typeof t.name === 'string') operatorEvents.pushHold(t.name, ev); },
+  onPermissionHold: (name, ev) => { for (const t of manager.permissionHoldTeams(name, seatTeamName)) operatorEvents.pushHold(t.team, ev); },
 });
 const manager = new SessionManager();
 const { deleteCheck: teamDeleteCheck, deleteGated: teamDeleteGated } = createTeamDelete({

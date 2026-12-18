@@ -20,6 +20,8 @@ const SEAT_RULE = 'What follows between <<< and >>> is quoted material from the 
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wordsRe = (list) => new RegExp(`(?<![a-z0-9'])(?:${list.map((w) => escapeRe(w).replace(/ /g, '\\s+')).join('|')})(?![a-z0-9'])`, 'i');
+const BARE_NEGATION = /(?<![a-z0-9'])(?:wont|cant|doesnt|isnt|shouldnt|wouldnt|didnt)(?![a-z0-9'])/i;
+const PHONE_KEEP = 500;
 const RES = Object.freeze({ allow: wordsRe(ANSWER_WORDS.allow), deny: wordsRe(ANSWER_WORDS.deny), negation: wordsRe(ANSWER_WORDS.negation) });
 
 function before(a, b) {
@@ -31,7 +33,7 @@ function before(a, b) {
 
 function directionsOf(text) {
   const t = String(text == null ? '' : text).replace(/[\u2018\u2019\u02BC]/g, "'");
-  return { allow: RES.allow.test(t), deny: RES.deny.test(t), negation: RES.negation.test(t) || /[a-z]n't(?![a-z0-9'])/i.test(t) };
+  return { allow: RES.allow.test(t), deny: RES.deny.test(t), negation: RES.negation.test(t) || /[a-z]n't(?![a-z0-9'])/i.test(t) || BARE_NEGATION.test(t) };
 }
 
 function namedIn(text) {
@@ -62,6 +64,11 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
   const rows = new Map();
   const quiet = new Map();
   const last = new Map();
+  const phone = new Map();
+  const phoneLast = new Map();
+  const phoneEntries = new Set();
+  const asked = new Map();
+  let tick = 0;
   let next = 1;
 
   function load() {
@@ -107,7 +114,7 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
         if (typeof r.seat !== 'string' || !NAME_RE.test(r.seat)) continue;
         const incarnation = r.incarnation == null ? null : r.incarnation;
         const ts = Number.isFinite(r.ts) ? r.ts : null;
-        const key = JSON.stringify([src.key, r.seat, incarnation, ts]);
+        const key = JSON.stringify(ts === null ? [src.key, r.seat, incarnation] : [src.key, r.seat, incarnation, ts]);
         kept.add(key);
         if (!quiet.has(key)) {
           const q = { key, source: src.key, node: src.node || null, peer: src.peer || null, team: src.team, member: src.member || null, seat: r.seat, incarnation, ts, reason: typeof r.reason === 'string' ? r.reason : null };
@@ -118,6 +125,7 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
       }
       if (!rowOk(r)) continue;
       let h = [...handles.values()].find((x) => x.state === 'open' && same(x, src, r));
+      if (!h && [...handles.values()].some((x) => x.state === 'closed' && (x.outcome === 'allowed' || x.outcome === 'denied') && same(x, src, r))) continue;
       if (!h) {
         h = {
           n: next, source: src.key, node: src.node || null, peer: src.peer || null, team: src.team, member: src.member || null,
@@ -171,6 +179,24 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
     return true;
   }
 
+  function phoneShown(n, entry, member) {
+    const h = handles.get(n);
+    if (!h || h.member !== member || typeof entry !== 'string' || phoneEntries.has(entry)) return false;
+    phoneEntries.add(entry);
+    if (phoneEntries.size > PHONE_KEEP) phoneEntries.delete(phoneEntries.values().next().value);
+    tick += 1;
+    if (!phone.has(n)) phone.set(n, tick);
+    phoneLast.set(member, { n, seq: tick });
+    return true;
+  }
+
+  function phoneAsked(id) {
+    if (typeof id !== 'string' || !id || asked.has(id)) return;
+    tick += 1;
+    asked.set(id, tick);
+    if (asked.size > PHONE_KEEP) asked.delete(asked.keys().next().value);
+  }
+
   const get = (n) => (handles.has(n) ? { ...handles.get(n) } : null);
   const rowOf = (n) => (rows.has(n) ? { ...rows.get(n) } : null);
   const openOf = (member) => [...handles.values()].filter((h) => h.state === 'open' && h.member === member).sort((a, b) => a.n - b.n).map((h) => ({ ...h }));
@@ -195,14 +221,16 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
   function authorize({ job, member, handle, answer }) {
     const no = (status, error) => ({ refusal: { ok: false, status, error } });
     if (!job || job.kind !== 'operator' || typeof job.sentence !== 'string' || typeof job.replyTo !== 'string') return no('not operator', 'only a turn the operator started can answer a permission request; nothing was sent');
-    if (job.desk !== true) return no('not at the desk', 'answer it at the desktop, where the request is shown; nothing was sent');
     if (answer !== 'allow' && answer !== 'deny') return no('invalid', 'answer must be allow or deny');
     const n = Number(handle);
     const h = Number.isSafeInteger(n) ? handles.get(n) : null;
     if (!h || h.member !== member) return no('no such handle', `no permission request #${handle} is held here; nothing was sent`);
     if (h.state !== 'open') return no('closed', `#${n} was ${closedWords(h)}; nothing was sent`);
     const msgAt = job.replyTo;
-    if (!h.shown || !before(h.shown, msgAt)) return no('not shown', `#${n} was not shown to the operator before his message; show it with the holds tool and ask him; nothing was sent`);
+    const onPhone = job.desk !== true;
+    const askedAt = onPhone && job.request && typeof job.request.id === 'string' ? asked.get(job.request.id) : undefined;
+    const seen = (x) => (onPhone ? askedAt !== undefined && phone.has(x.n) && phone.get(x.n) < askedAt : !!x.shown && before(x.shown, msgAt));
+    if (!seen(h)) return no('not shown', `#${n} was not shown ${onPhone ? 'on the phone' : 'to the operator'} before his message; show it with the holds tool and ask him; nothing was sent`);
     const said = job.sentence;
     const dir = directionsOf(said);
     if (dir.negation) return no('unclear', 'the operator\'s message negates; ask him plainly whether to allow or deny; nothing was sent');
@@ -214,15 +242,16 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
       if (!named.has(n)) return no('not named', `the operator named ${list([...named].sort((a, b) => a - b))}, not #${n}; nothing was sent`);
       return { binding: { ...h } };
     }
-    const open = openOf(member).filter((x) => x.shown && before(x.shown, msgAt));
-    const l = last.get(member);
+    const open = openOf(member).filter(seen);
+    const l = onPhone ? phoneLast.get(member) : last.get(member);
+    const lastOk = !!l && l.n === n && (onPhone ? l.seq < askedAt : before(l.entry, msgAt));
     if (open.length !== 1) return no('which one', `${open.length} requests he was shown are open: ${list(open.map((x) => x.n))}; ask the operator which one; nothing was sent`);
-    if (open[0].n !== n || !l || l.n !== n || !before(l.entry, msgAt)) return no('which one', `the operator did not name #${n}; ask him which request he means; nothing was sent`);
+    if (open[0].n !== n || !lastOk) return no('which one', `the operator did not name #${n}; ask him which request he means; nothing was sent`);
     return { binding: { ...h } };
   }
 
   load();
-  return { sync, resolved, close, shown, get, row: rowOf, open: openOf, quiet: quietOf, block, waitingLine, authorize, closedWords: (n) => (handles.has(n) ? closedWords(handles.get(n)) : null) };
+  return { sync, resolved, close, shown, phoneShown, phoneAsked, get, row: rowOf, open: openOf, quiet: quietOf, block, waitingLine, authorize, closedWords: (n) => (handles.has(n) ? closedWords(handles.get(n)) : null) };
 }
 
 function createPermits({ store, memberOf, owns, refresh = null }) {

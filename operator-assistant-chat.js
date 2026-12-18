@@ -818,7 +818,7 @@ function createConversation({
 
   async function handle(line, { surface: from = surface, requestId = null, stopped = false } = {}) {
     if (!requestId) return handleLine(line, from, null, null);
-    const q = { stopped: !!stopped, wake: new Set() };
+    const q = { stopped: !!stopped, wake: new Set(), id: requestId };
     requests.set(requestId, q);
     try {
       return await handleLine(line, from, requestId, q);

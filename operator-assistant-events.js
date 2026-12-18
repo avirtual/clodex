@@ -167,7 +167,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     if (e.peer !== undefined && (typeof e.peer !== 'string' || !e.peer)) return null;
     const incarnation = e.incarnation == null ? null : e.incarnation;
     const ts = Number.isFinite(e.ts) ? e.ts : null;
-    const id = numbered ? `${e.source}:hold:${e.handle}` : `${e.source}:hold:${JSON.stringify([e.seat, incarnation, ts])}`;
+    const id = numbered ? `${e.source}:hold:${e.handle}` : `${e.source}:hold:${JSON.stringify(ts === null ? [e.seat, incarnation] : [e.seat, incarnation, ts])}`;
     if (ids.has(id)) return null;
     const line = { t: 'event', seq: seq + 1, id, member: e.member, at: Number.isFinite(e.at) ? e.at : now(), kind: HOLD_KIND, team: e.team, ...(e.peer ? { peer: e.peer } : {}), seat: e.seat, ...(numbered ? { handle: e.handle } : { incarnation, ts }), source: e.source };
     const stored = append(line);

@@ -15,7 +15,8 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const PAGE = path.join(__dirname, '..', 'renderer', 'remote.html');
 const OP = 'op-secret-made-up-holds';
-const SEAT_TEAM = { 'a-lead': 'a', 'a-hand': 'a', cx: 'a', 'b-hand': 'b' };
+const SEAT_TEAM = { 'a-lead': 'a', 'a-hand': 'a', cx: 'a', 'b-hand': 'b', 'b-lead': 'b' };
+const PERSISTED = { 'a-hand': { ticketId: 't9' }, 'a-worker': { spawnedBy: 'a-lead' }, 'b-worker': { spawnedBy: 'b-lead' } };
 const BOOT = '0123456789abcdef';
 const CODEX_REASON = "a permit cannot answer Codex's own startup prompt: the operator must answer it in the seat's terminal.";
 const PLAIN = [{ id: 'allow', label: 'Allow', kind: 'allow' }, { id: 'allow-always', label: 'Always allow Bash(ls)', kind: 'allow-always' }, { id: 'deny', label: 'Deny', kind: 'deny' }];
@@ -29,7 +30,7 @@ let rig = null;
 function mkRig() {
   const m = mk({
     log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
-    getPersistence: () => ({ list: () => [], get: (n) => (n === 'a-hand' ? { ticketId: 't9' } : null) }),
+    getPersistence: () => ({ list: () => [], get: (n) => PERSISTED[n] || null }),
     onPermissionHold: (name, ev) => { if (SEAT_TEAM[name]) events.pushHold(SEAT_TEAM[name], ev); },
   });
   const sends = [];
@@ -41,7 +42,7 @@ function mkRig() {
   m._sendToSession = () => {};
   m._streamSend = (s, obj) => sends.push([s.name, obj]);
   m.windowForSession = () => null;
-  m._teamOfOrNull = (s) => (s && SEAT_TEAM[s.name] === 'a' ? { name: 'a', lead: 'a-lead' } : null);
+  m._teamOfOrNull = (s) => (s && SEAT_TEAM[s.name] ? { name: SEAT_TEAM[s.name], lead: `${SEAT_TEAM[s.name]}-lead` } : null);
   const seat = (name, extra = {}) => {
     const s = {
       name, agentType: 'claude', io: 'stream', incarnation: `inc-${name}-1`,
@@ -106,6 +107,7 @@ before(async () => {
     opOps: createOperatorOps({ dir, fs, now: () => 1000 }),
     teamOfSeat: (seat) => SEAT_TEAM[seat] || null,
     permissionHolds: () => rig.m.permissionHoldRows(),
+    permissionHoldTeams: (...a) => rig.m.permissionHoldTeams(...a),
     answerPermission: (...a) => rig.m.operatorPermit(...a),
   });
   await server.start();
@@ -127,7 +129,7 @@ test('holds lists a pending request with every field, only for seats on the team
     detail: '{\n  "command": "ls"\n}', truncated: false,
     choices: [{ id: 'allow', label: 'Allow' }, { id: 'allow-always', label: 'Always allow Bash(ls)' }, { id: 'deny', label: 'Deny' }],
     ts, fingerprint: sha('{"id":"req-1","incarnation":"inc-1","input":{"command":"ls"},"seat":"a-hand","toolName":"Bash"}'),
-    answerable: true,
+    answerable: true, via: 'role',
   });
   assert.deepStrictEqual(r.json.holds.map((h) => [h.seat, h.id]).sort(), [['a-hand', 'req-1'], ['a-lead', 'lead-1']]);
   assert.deepStrictEqual((await holds(answerer.token, 'b')).json.holds.map((h) => h.id), ['b-1']);
@@ -322,4 +324,36 @@ test('a Codex-prompt seat is listed unanswerable, an answer is refused and nothi
   const s = await answer(answerer.token, { op: 'op-cx-0002', seat: 'a-hand', id: 'req-cx', fingerprint: h.fingerprint, answer: 'allow' });
   assert.deepStrictEqual(s.json, outcome('op-cx-0002', 'refused', CODEX_REASON));
   assert.deepStrictEqual(rig.sends, []);
+});
+
+test('a seat its team\'s lead spawned outside a role is listed for that team only, with via lead, and is answerable; one spawned by another team\'s lead is refused here', async () => {
+  rig = mkRig();
+  const worker = rig.seat('a-worker');
+  rig.seat('b-lead');
+  const stranger = rig.seat('b-worker');
+  rig.raise(worker, 'w-1');
+  rig.raise(stranger, 'bw-1');
+  const listed = await holds(answerer.token);
+  assert.deepStrictEqual(listed.json.holds.map((h) => [h.seat, h.id, h.via]), [['a-worker', 'w-1', 'lead']]);
+  assert.deepStrictEqual((await holds(answerer.token, 'b')).json.holds.map((h) => [h.seat, h.id, h.via]), [['b-worker', 'bw-1', 'lead']]);
+  const fp = (s, id) => rig.m._holdFingerprint(s, s.streamPermissions.get(id));
+  const refused = await answer(answerer.token, { op: 'op-lead-0001', seat: 'b-worker', id: 'bw-1', fingerprint: fp(stranger, 'bw-1'), answer: 'allow' });
+  assert.deepStrictEqual(refused.json, outcome('op-lead-0001', 'refused', 'seat b-worker is not on team a'));
+  assert.deepStrictEqual(rig.sends, []);
+  const sent = await answer(answerer.token, { op: 'op-lead-0002', seat: 'a-worker', id: 'w-1', fingerprint: fp(worker, 'w-1'), answer: 'allow' });
+  assert.deepStrictEqual(sent.json, outcome('op-lead-0002', 'delivered', null));
+  assert.deepStrictEqual(rig.sends.map(([name]) => name), ['a-worker']);
+});
+
+test('the rule is one predicate: a role seat is via role, a lead-spawned seat via lead, a seat with neither is on no team', () => {
+  rig = mkRig();
+  rig.seat('a-worker');
+  rig.seat('b-lead');
+  rig.seat('loose');
+  const roleOf = (s) => SEAT_TEAM[s] || null;
+  assert.deepStrictEqual(['a-hand', 'a-worker', 'loose'].map((s) => [s, rig.m.permissionHoldTeams(s, roleOf)]), [
+    ['a-hand', [{ team: 'a', via: 'role' }]],
+    ['a-worker', [{ team: 'a', via: 'lead' }]],
+    ['loose', []],
+  ]);
 });

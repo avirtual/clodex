@@ -91,7 +91,7 @@ test('a request whose block was put in the log only after the operator\'s messag
 });
 
 test('the direction must match: a deny word never allows, an allow word never denies, both or a negation answer nothing', async () => {
-  for (const [said, a, status] of [['deny', 'allow', 'not asked'], ['allow #1', 'deny', 'not asked'], ['yes allow, no wait deny', 'allow', 'unclear'], ['yes allow, no wait deny', 'deny', 'unclear'], ["don't allow #1", 'allow', 'unclear'], ['don\u2019t allow #1', 'allow', 'unclear'], ['won\u2019t you allow #1', 'allow', 'unclear'], ['what is #1 about?', 'allow', 'not asked']]) {
+  for (const [said, a, status] of [['deny', 'allow', 'not asked'], ['allow #1', 'deny', 'not asked'], ['yes allow, no wait deny', 'allow', 'unclear'], ['yes allow, no wait deny', 'deny', 'unclear'], ["don't allow #1", 'allow', 'unclear'], ['don\u2019t allow #1', 'allow', 'unclear'], ['won\u2019t you allow #1', 'allow', 'unclear'], ['wont you allow #1', 'allow', 'unclear'], ['cant hurt, allow #1', 'allow', 'unclear'], ['what is #1 about?', 'allow', 'not asked']]) {
     const r = rig();
     r.holds.sync(SRC, [row('r1', FA)]);
     r.holds.shown(1, e(2), 'mm');
@@ -219,6 +219,18 @@ test('the queued item and the turn\'s host line carry no tool, title or detail t
 
 const SCREEN = { seat: 'alpha-boss', incarnation: 'i2', id: null, ts: 5, answerable: false, reason: 'a dialog on the seat screen: answer it in the seat terminal' };
 
+test('a numberless hold with a null ts is heard once across two fetches and keyed without the ts', () => {
+  const dir = mkTmpRoot('aholds-nullts-');
+  const holds = createHolds({ dir, now: () => T0 });
+  const q = createEvents({ dir, now: () => T0 });
+  const bare = { ...SCREEN, ts: null };
+  assert.deepStrictEqual(holds.sync(SRC, [bare]).quiet.map((x) => [x.key, x.ts]), [[JSON.stringify([SRC.key, 'alpha-boss', 'i2']), null]]);
+  assert.deepStrictEqual(holds.sync(SRC, [bare]).quiet, []);
+  const ev = { member: 'mm', source: SRC.key, team: 'alpha', seat: 'alpha-boss', incarnation: 'i2', ts: null, at: T0 };
+  assert.strictEqual(q.addHold(ev).id, `${SRC.key}:hold:["alpha-boss","i2"]`);
+  assert.strictEqual(q.addHold(ev), null);
+});
+
 test('a hold the machine cannot answer gets no number, queues one item across two fetches and a restart, and is listed after the numbered ones', () => {
   const dir = mkTmpRoot('aholds-quiet-');
   const holds = createHolds({ dir, now: () => T0 });
@@ -241,10 +253,26 @@ test('a hold the machine cannot answer gets no number, queues one item across tw
   assert.ok(!fs.readFileSync(path.join(dir, FILE_NAME), 'utf8').includes('alpha-boss'), 'no handle was stored for it');
 });
 
-test('a turn whose message did not come from the desktop answers nothing, even "allow #1" on a shown request', async () => {
+test('a phone message answers only a block delivered to the phone before it: desk-only, delivered after, or no request id answer nothing', async () => {
+  const phone = (id) => ({ desk: false, request: { id } });
   const r = rig();
   r.holds.sync(SRC, [row('r1', FA)]);
   r.holds.shown(1, e(2), 'mm');
-  assert.deepStrictEqual(await answer(r, job('allow #1', e(3), { desk: false }), 1, 'allow'), { ok: false, status: 'not at the desk', error: 'answer it at the desktop, where the request is shown; nothing was sent' });
+  r.holds.phoneAsked('req-desk-only');
+  assert.deepStrictEqual(await answer(r, job('allow #1', e(3), phone('req-desk-only')), 1, 'allow'), { ok: false, status: 'not shown', error: '#1 was not shown on the phone before his message; show it with the holds tool and ask him; nothing was sent' });
+  assert.strictEqual(r.holds.phoneShown(1, e(2), 'mm'), true);
+  assert.strictEqual((await answer(r, job('allow #1', e(4), phone('req-desk-only')), 1, 'allow')).status, 'not shown');
+  assert.strictEqual((await answer(r, job('allow #1', e(4), { desk: false }), 1, 'allow')).status, 'not shown');
+  assert.deepStrictEqual(r.sent, []);
+  r.holds.phoneAsked('req-after');
+  assert.strictEqual((await answer(r, job('allow it', e(5), phone('req-after')), 1, 'allow')).status, 'delivered');
+  assert.deepStrictEqual(r.sent, [['alpha-hand', 'r1', FA, 'allow']]);
+});
+
+test('the phone and the desk do not authorize each other: a block delivered only to the phone does not let the desk answer', async () => {
+  const r = rig();
+  r.holds.sync(SRC, [row('r1', FA)]);
+  assert.strictEqual(r.holds.phoneShown(1, e(2), 'mm'), true);
+  assert.strictEqual((await answer(r, job('allow #1', e(3)), 1, 'allow')).status, 'not shown');
   assert.deepStrictEqual(r.sent, []);
 });

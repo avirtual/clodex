@@ -37,7 +37,7 @@ const CONFIG_KEYS = Object.freeze(['enabled', 'acting', 'phone']);
 const PHONE_FILE = 'phone-requests.jsonl';
 const PHONE_KEEP = 500;
 const PHONE_PAGE = 50;
-const PHONE_KINDS = Object.freeze(['operator', 'answer', 'note', 'aborted']);
+const PHONE_KINDS = Object.freeze(['operator', 'answer', 'note', 'aborted', 'hold']);
 const REQUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const SURFACE_RE = /^[a-z]{1,16}$/;
 const SUBMIT_MAX = 64 * 1024;
@@ -1811,6 +1811,15 @@ function createService({
 
   function phoneEntry(e, requestOf, v) {
     const operator = e.kind === 'operator';
+    if (e.kind === 'hold') {
+      return {
+        id: e.id, at: e.at, role: 'host', member: phoneLabel(e.thread, v), text: '', automation: false, requestId: null, stopped: false,
+        hold: {
+          handle: e.handle, machine: e.machine, team: e.team, seat: e.seat, tool: e.tool == null ? null : e.tool, title: e.title == null ? null : e.title,
+          detail: typeof e.detail === 'string' ? e.detail : '', cut: e.truncated === true ? `(cut; full text: ask for #${e.handle})` : null,
+        },
+      };
+    }
     return {
       id: e.id,
       at: e.at,
@@ -1831,14 +1840,17 @@ function createService({
     const requestOf = new Map(rows.filter((e) => e.kind === 'operator' && typeof e.requestId === 'string').map((e) => [e.id, e.requestId]));
     const since = Number.isSafeInteger(after) && after >= 0 && after <= rev ? rows.filter((e, i) => (i + 1) * REV_STEP > after) : rows;
     const v = members.view();
-    return redact({
+    const page = since.slice(-PHONE_PAGE);
+    const out = redact({
       available: !!config.enabled && locked && !disposed,
       readOnly: !!config.enabled && !locked && !disposed,
       acting: actingMode(),
       rev,
       busy: [...phoneBusy],
-      entries: since.slice(-PHONE_PAGE).map((e) => phoneEntry(e, requestOf, v)),
+      entries: page.map((e) => phoneEntry(e, requestOf, v)),
     });
+    if (holds) for (const e of page) if (e.kind === 'hold') holds.phoneShown(e.handle, e.id, String(e.thread || '').split('/')[0]);
+    return out;
   }
 
   function seenIds() {
@@ -1881,6 +1893,7 @@ function createService({
       if (log) log.warn('assistant-service', `phone request not recorded: ${(e && e.message) || e}`);
       return refuse('error', 'the request could not be recorded');
     }
+    if (holds) holds.phoneAsked(requestId);
     phoneBusy.add(requestId);
     phoneNotify();
     sendTurn(text, { surface: from, requestId }).then((r) => {
