@@ -147,7 +147,7 @@ test('the board row carries one word for a stuck ticket', async () => {
 
 test('the review instruction says a permission question goes to the lead first and does not tell the operator he must act', () => {
   const text = fs.readFileSync(path.join(__dirname, '..', 'resources', 'operator-assistant', 'review.md'), 'utf8');
-  assert.ok(text.includes('say the seat is waiting on a permission answer from its lead, naming the lead when the team tool gives it'), text);
+  assert.ok(text.includes('say the seat is waiting on a permission answer from its lead, naming the lead when `mcp__clodex__team` gives it'), text);
   assert.ok(text.includes('Do not tell him he must act.'), text);
   assert.ok(!text.includes('can\'t continue until you'), text);
 });

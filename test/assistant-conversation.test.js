@@ -767,7 +767,7 @@ test('a member holding 13 sources is told 12 of them and how many more', async (
   const { conv, turns } = holdSetup({ ops: names.map((team) => ({ team })) });
   await conv.handle('@ops what is open?');
   const [line] = holdLineOf(turns()[0].ctx);
-  assert.ok(line.includes(`; team t12 here (${MAY}); and 1 more; use the board tool to list them.`), line);
+  assert.ok(line.includes(`; team t12 here (${MAY}); and 1 more; use mcp__clodex__board to list them.`), line);
   assert.ok(!line.includes('t13'), line);
   assert.strictEqual(line.split('; team ').length, 12);
 });
