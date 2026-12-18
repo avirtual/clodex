@@ -1832,7 +1832,7 @@ function createService({
     };
   }
 
-  function phoneSnapshot({ after = null } = {}) {
+  function phoneSnapshot({ after = null, deliver = false } = {}) {
     if (!phoneOn()) return refuse('off', 'the Assistant is not reachable from the phone');
     const rows = readEntries().filter(isPhoneRow);
     phoneRows = rows.length;
@@ -1849,7 +1849,7 @@ function createService({
       busy: [...phoneBusy],
       entries: page.map((e) => phoneEntry(e, requestOf, v)),
     });
-    if (holds) for (const e of page) if (e.kind === 'hold') holds.phoneShown(e.handle, e.id, String(e.thread || '').split('/')[0]);
+    if (holds && deliver) for (const e of page) if (e.kind === 'hold') holds.phoneShown(e.handle, e.id, String(e.thread || '').split('/')[0]);
     return out;
   }
 

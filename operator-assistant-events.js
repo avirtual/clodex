@@ -191,7 +191,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     return out;
   }
 
-  const unraised = (m, at) => events.filter((e) => e.member === m && !surfaced.has(e.id) && e.at >= at - MAX_AGE_MS)
+  const unraised = (m, at) => events.filter((e) => e.member === m && !surfaced.has(e.id) && e.at >= at - MAX_AGE_MS && holdLive(e))
     .sort((a, b) => a.at - b.at || a.seq - b.seq);
 
   function waiting(at = now()) {

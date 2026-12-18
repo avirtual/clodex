@@ -88,7 +88,7 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
 
   function save() {
     const closed = [...handles.values()].filter((h) => h.state === 'closed').sort((a, b) => a.n - b.n);
-    for (const h of closed.slice(0, Math.max(0, closed.length - CLOSED_KEEP))) { handles.delete(h.n); rows.delete(h.n); }
+    for (const h of closed.slice(0, Math.max(0, closed.length - CLOSED_KEEP))) { handles.delete(h.n); rows.delete(h.n); phone.delete(h.n); }
     const body = { v: 1, next, handles: [...handles.values()].sort((a, b) => a.n - b.n), last: Object.fromEntries(last) };
     const tmp = `${file}.tmp`;
     try {

@@ -162,13 +162,27 @@ test('an answer sent from the phone for a block shown only at the desk is refuse
   }
 });
 
+test('a snapshot read off the phone route does not deliver the block: a later phone "allow #1" is refused and nothing is sent', async () => {
+  const w = world({ calls: [[{ tool: 'holds', args: {} }], [{ tool: 'answer_permission', args: { handle: 1, answer: 'allow' } }]], rows: [row('r1', FA, '{"command":"make"}')] });
+  try {
+    await w.svc.send({ text: '@clodex show me what is waiting' });
+    assert.ok(w.svc.phoneSnapshot().entries.some((e) => e.hold && e.hold.handle === 1), 'ENTER: the read carried the block');
+    assert.deepStrictEqual(w.svc.submit({ requestId: 'req-00000003', text: '@clodex allow #1' }), { ok: true, requestId: 'req-00000003', status: 'accepted' });
+    await w.until(() => w.svc.phoneSnapshot().busy.length === 0);
+    assert.deepStrictEqual(w.replies(), [['holds', 'ok'], ['answer_permission', 'not shown']]);
+    assert.deepStrictEqual(w.answered, []);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
 test('a block delivered to the phone lets a phone "allow #1" answer it once; the phone entry carries the block and no credential or state key', async () => {
   const w = world({ calls: [[{ tool: 'holds', args: {} }], [{ tool: 'answer_permission', args: { handle: 1, answer: 'allow' } }]], rows: [{ ...row('r1', FA, '{"command":"make"}'), truncated: true }] });
   try {
     await w.svc.send({ text: '@clodex show me what is waiting' });
     const block = w.svc.log({}).entries.find((e) => e.kind === 'hold');
     assert.ok(block, 'ENTER: the host wrote the block');
-    const entry = w.svc.phoneSnapshot().entries.find((e) => e.id === block.id);
+    const entry = w.svc.phoneSnapshot({ deliver: true }).entries.find((e) => e.id === block.id);
     assert.deepStrictEqual(entry, {
       id: block.id, at: block.at, role: 'host', member: 'clodex', text: '', automation: false, requestId: null, stopped: false,
       hold: { handle: 1, machine: 'this machine', team: 'clodex', seat: 'clodex-hand', tool: 'Bash', title: 'Run a command', detail: '{"command":"make"}', cut: '(cut; full text: ask for #1)' },

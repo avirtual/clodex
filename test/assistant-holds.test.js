@@ -231,6 +231,18 @@ test('a numberless hold with a null ts is heard once across two fetches and keye
   assert.strictEqual(q.addHold(ev), null);
 });
 
+test('a queued hold whose handle closed is not counted as waiting for its member', () => {
+  const closed = new Set();
+  const q = createEvents({ dir: mkTmpRoot('aholds-waiting-'), now: () => T0, holdOpen: (ev) => !closed.has(ev.handle) });
+  q.addHold({ member: 'mm', source: SRC.key, team: 'alpha', seat: 'alpha-hand', handle: 1, at: T0 });
+  q.addHold({ member: 'mm', source: SRC.key, team: 'alpha', seat: 'alpha-hand', handle: 2, at: T0 });
+  assert.deepStrictEqual(q.waiting(T0), [{ member: 'mm', count: 2 }]);
+  closed.add(2);
+  assert.deepStrictEqual(q.waiting(T0), [{ member: 'mm', count: 1 }]);
+  closed.add(1);
+  assert.deepStrictEqual(q.waiting(T0), []);
+});
+
 test('a hold the machine cannot answer gets no number, queues one item across two fetches and a restart, and is listed after the numbered ones', () => {
   const dir = mkTmpRoot('aholds-quiet-');
   const holds = createHolds({ dir, now: () => T0 });

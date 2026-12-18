@@ -575,7 +575,7 @@ class RemoteServer {
     if (req.method === 'GET' && p === '/api/assistant/snapshot') {
       const raw = url.searchParams.get('after');
       if (raw !== null && !/^\d{1,15}$/.test(raw)) return this._json(res, 400, { ok: false, error: 'bad after (expected a revision)' });
-      const out = svc.phoneSnapshot({ after: raw === null ? null : Number(raw) });
+      const out = svc.phoneSnapshot({ after: raw === null ? null : Number(raw), deliver: true });
       if (!out || out.ok === false) return refused(out || { code: 'error' });
       return this._json(res, 200, { ok: true, ...out });
     }
