@@ -238,3 +238,16 @@ test('the tool result of a delivered answer states what is still waiting, read f
     w.svc.dispose();
   }
 });
+
+test('front lists a request on any team without answering it; "allow #1" handed over to the holding project answers it once', async () => {
+  const w = world({ calls: [[{ tool: 'holds', args: {} }, { tool: 'answer_permission', args: { handle: 1, answer: 'allow' } }], [{ tool: 'hand_over', args: { scope: 'clodex' } }], [{ tool: 'answer_permission', args: { handle: 1, answer: 'allow' } }]], rows: [row('r1', FA, '{"command":"make"}')] });
+  try {
+    await w.svc.send({ text: '@front is anything waiting on me?' });
+    assert.deepStrictEqual(w.answered, []);
+    await w.svc.send({ text: '@front allow #1' });
+    assert.deepStrictEqual(w.replies(), [['holds', 'ok'], ['answer_permission', 'not in mandate'], ['hand_over', 'ok'], ['answer_permission', 'delivered']]);
+    assert.deepStrictEqual(w.answered, [['clodex-hand', 'r1', FA, 'allow']]);
+  } finally {
+    w.svc.dispose();
+  }
+});
