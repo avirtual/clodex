@@ -497,3 +497,58 @@ test('a second Clodex reading the same home read-only never writes the phone rev
     holder.dispose();
   }
 });
+
+test('operator-rendered text never names a tool identifier: the card, a hold block, a gate refusal row, the failure sentences and a phone snapshot', async () => {
+  const card = require('../operator-assistant-card.js');
+  const { createHolds, createPermits } = require('../operator-assistant-holds.js');
+  const { createActs } = require('../operator-assistant-acts.js');
+  const { REFUSED_TEXT } = require('../operator-assistant-proc.js');
+  const { rowOf } = require('../renderer/lib/assistant-console.js');
+  const { callName } = require('../operator-assistant-channel.js');
+  const texts = [];
+  const recRoot = mkTmpRoot('aphone-card-');
+  fs.mkdirSync(path.join(recRoot, 'owe', 'records'), { recursive: true });
+  for (let i = 0; i < 200; i += 1) {
+    const id = `owe-202612${String(1 + (i % 28)).padStart(2, '0')}-${String(i).padStart(4, '0').replace(/\d/g, (d) => 'abcdefghij'[d])}`;
+    fs.writeFileSync(path.join(recRoot, 'owe', 'records', `${id}.md`), `id: ${id}\nscope: owe\nnode: murmur\nwriter: owe-lead\nrecorded_at: 2026-12-01T10:00:00Z\nkind: question\ntopics: ladder\ntaken_by: self\nowner: owe-lead\ndue: 2026-12-31T00:00:00Z\n\nc1 statement: Which rung ${i} of the ladder pays the most for each lap on the long track.\n`);
+  }
+  const brief = card.build('owe', { records, root: recRoot, now: null, brief: true }).text;
+  assert.ok(/more open questions and commitments are not listed here; a search of the project records finds them\./.test(brief), 'ENTER: the brief card carries its overflow row');
+  texts.push(brief, card.build('owe', { records, root: recRoot, now: null }).text);
+
+  const dir = mkTmpRoot('aphone-holds-');
+  const holds = createHolds({ dir, now: () => Date.parse(SEEDED_AT) });
+  const notes = [];
+  const acts = createActs({
+    dir, mode: () => 'on', now: () => Date.parse(SEEDED_AT), mintRef: () => 'ref', resolveLead: async () => null, ticketOf: async () => null,
+    deliverAsOperator: () => { throw new Error('a lead was messaged'); }, append: (x, at) => ({ at, ...x }), read: () => [], note: (x) => notes.push(x),
+    answerPermission: () => ({ ok: true }), permits: createPermits({ store: () => holds, memberOf: (job) => job.seedOf, owns: () => true }), peerLink: null,
+  });
+  holds.sync({ key: 'n0123456789abcdef:1:alpha@7', node: null, peer: null, team: 'alpha', member: 'mm' }, [{ seat: 'alpha-hand', incarnation: 'i1', id: 'r1', tool: 'Bash', title: 'Run a command', detail: '{"command":"make"}', truncated: false, choices: [{ id: 'allow', label: 'Allow' }, { id: 'deny', label: 'Deny' }], ts: 1, fingerprint: 'a'.repeat(64), answerable: true }]);
+  const job = { id: 'j1', kind: 'operator', state: 'running', generation: 1, seedOf: 'mm', thread: 'mm', desk: true, sentence: 'allow #1', replyTo: 'e-20261218-0003', mandate: { node: '', team: 'alpha', teams: ['alpha'], verbs: ['answer_permission'] } };
+  const result = await acts.run({ job, generation: 1, verb: 'answer_permission', args: { handle: 1, answer: 'allow' } });
+  assert.deepStrictEqual([result.status, result.error.includes(callName('holds'))], ['not shown', true]);
+  const gate = notes.find((x) => x.state === 'refused' && x.gate === 'not shown');
+  assert.ok(gate, 'ENTER: the refusal was noted for the operator');
+  texts.push(JSON.stringify(gate), JSON.stringify(rowOf({ id: 'e-1', at: SEEDED_AT, ...gate })));
+  const block = holds.block(1);
+  assert.ok(block, 'ENTER: the hold block was built');
+  texts.push(JSON.stringify(block));
+
+  const { TIMED_OUT_TEXT } = require('../operator-assistant-chat.js');
+  texts.push(REFUSED_TEXT, TIMED_OUT_TEXT);
+
+  const w = world();
+  const log = createOplog({ dir: paths(w.home).log });
+  log.append({ kind: 'hold', thread: 'clodex', ...block }, Date.parse(SEEDED_AT));
+  log.append({ kind: 'answer', thread: 'clodex', job: 'operator', text: REFUSED_TEXT }, Date.parse(SEEDED_AT));
+  const svc = createService(w.deps());
+  try {
+    const snap = svc.phoneSnapshot();
+    assert.ok(snap.entries.some((e) => e.hold && e.hold.handle === 1), 'ENTER: the hold row reached the phone');
+    texts.push(JSON.stringify(snap));
+  } finally {
+    svc.dispose();
+  }
+  for (const t of texts) assert.ok(!t.includes('mcp__'), `operator text names a tool identifier: ${t.slice(0, 200)}`);
+});

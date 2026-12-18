@@ -226,7 +226,7 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
   const waitingNow = (member) => `Now waiting: ${waitingList(member) || 'none'}.`;
 
   function authorize({ job, member, handle, answer }) {
-    const no = (status, error) => ({ refusal: { ok: false, status, error } });
+    const no = (status, error, operator) => ({ refusal: { ok: false, status, error, ...(operator ? { operator } : {}) } });
     if (!job || job.kind !== 'operator' || typeof job.sentence !== 'string' || typeof job.replyTo !== 'string') return no('not operator', 'only a turn the operator started can answer a permission request; nothing was sent');
     if (answer !== 'allow' && answer !== 'deny') return no('invalid', 'answer must be allow or deny');
     const n = Number(handle);
@@ -237,7 +237,8 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
     const onPhone = job.desk !== true;
     const askedAt = onPhone && job.request && typeof job.request.id === 'string' ? asked.get(job.request.id) : undefined;
     const seen = (x) => (onPhone ? askedAt !== undefined && phone.has(x.n) && phone.get(x.n) < askedAt : !!x.shown && before(x.shown, msgAt));
-    if (!seen(h)) return no('not shown', `#${n} was not shown ${onPhone ? 'on the phone' : 'to the operator'} before his message; show it with ${callName('holds')} and ask him; nothing was sent`);
+    const where = onPhone ? 'on the phone' : 'to the operator';
+    if (!seen(h)) return no('not shown', `#${n} was not shown ${where} before his message; show it with ${callName('holds')} and ask him; nothing was sent`, `#${n} was not shown ${where} before his message; show it among the permission requests and ask him; nothing was sent`);
     const said = job.sentence;
     const dir = directionsOf(said);
     if (dir.negation) return no('unclear', 'the operator\'s message negates; ask him plainly whether to allow or deny; nothing was sent');

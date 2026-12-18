@@ -959,4 +959,4 @@ function createConversation({
   };
 }
 
-module.exports = { createConversation, renderEntry, citationsOf, claimOf, paths, HELP, MODEL, EFFORT, CORE_FILE, CHALLENGE, TAIL_HEAD, READ_VERBS, FRONT, FRONT_HEAD, MAX_CONSULTS };
+module.exports = { createConversation, renderEntry, citationsOf, claimOf, paths, HELP, TIMED_OUT_TEXT, MODEL, EFFORT, CORE_FILE, CHALLENGE, TAIL_HEAD, READ_VERBS, FRONT, FRONT_HEAD, MAX_CONSULTS };
