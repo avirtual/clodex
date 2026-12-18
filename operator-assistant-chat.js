@@ -121,7 +121,7 @@ function claimOf(text) {
 }
 
 const CONSULT_UNSEEN = 'the operator has not seen this: your answer must carry it';
-const BACK_RE = /\b(?:answered|covered|listed|gave|given|shown|said)\b[^.\n]{0,40}\b(?:above|earlier)\b|\bnothing new to (?:answer|add)\b/i;
+const BACK_RE = /\bI(?:'ve| have)?\s+(?:already\s+)?(?:answered|covered|listed|gave|given|shown|said)\b[^.\n]{0,40}\b(?:above|earlier)\b|\b[Nn]othing new to (?:answer|add)\b/;
 const MARK_RE = /\bt\d{3,}\b|\bv\d+\.\d+\.\d+\b|#\d+\b/g;
 
 function handBack(shown, answers) {
@@ -129,8 +129,10 @@ function handBack(shown, answers) {
   const text = String(shown || '');
   const marks = new Set(answers.flatMap((a) => String(a.text).match(MARK_RE) || []));
   const dropped = marks.size > 0 && ![...marks].some((m) => text.includes(m));
-  if (!BACK_RE.test(text) && !dropped) return null;
-  return answers.map((a) => `From ${a.thread}:\n\n${a.text}`).join('\n\n');
+  const back = BACK_RE.test(text);
+  if (!back && !dropped) return null;
+  const relayed = answers.length === 1 ? answers[0].text : answers.map((a) => `From ${a.thread}:\n\n${a.text}`).join('\n\n');
+  return back ? relayed : `${relayed}\n\n${text}`;
 }
 
 function cutBytes(text, cap) {

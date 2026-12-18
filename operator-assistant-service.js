@@ -1898,7 +1898,14 @@ function createService({
       busy: [...phoneBusy],
       entries: page.map((e) => phoneEntry(e, requestOf, v)),
     });
-    if (holds && deliver) for (const e of page) if (e.kind === 'hold') holds.phoneShown(e.handle, e.id, String(e.thread || '').split('/')[0]);
+    if (holds && deliver) {
+      for (const e of page) {
+        if (e.kind !== 'hold') continue;
+        const thread = String(e.thread || '').split('/')[0];
+        const h = thread === FRONT ? holds.get(e.handle) : null;
+        holds.phoneShown(e.handle, e.id, h ? h.member : thread);
+      }
+    }
     return out;
   }
 

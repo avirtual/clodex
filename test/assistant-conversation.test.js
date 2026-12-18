@@ -202,10 +202,25 @@ test('front answering "I answered it above" after a full consult answer shows th
   plan.push({ ...ask, text: EMPTY }, { text: CONSULTED });
   await conv.handle('@front what changed in the assistant itself in the past two days?');
   const shown = entries[entries.length - 1];
-  assert.deepStrictEqual([shown.kind, shown.thread, shown.via, shown.text], ['answer', 'front', ['a'], 'From a:\n\n27 merged tickets changed the Assistant.\n\n**v5.250.0**\n- t2781: acts with operation ids.\n- t2832: activity rows give reject reasons.']);
+  assert.deepStrictEqual([shown.kind, shown.thread, shown.via, shown.text], ['answer', 'front', ['a'], '27 merged tickets changed the Assistant.\n\n**v5.250.0**\n- t2781: acts with operation ids.\n- t2832: activity rows give reject reasons.']);
   plan.push({ ...ask, text: CARRIED }, { text: CONSULTED });
   await conv.handle('@front and again?');
   assert.strictEqual(entries[entries.length - 1].text, 'Since v5.250.0, t2781 added acts and t2832 added reject reasons.');
+});
+
+test('a front answer that says "listed above" of its own content passes unchanged; one that drops every mark of the consult keeps its text after the consult answer', async () => {
+  const CONSULTED = 'Two tickets landed.\n- t2781: acts with operation ids.\n- t2832: activity rows give reject reasons.\n\nclaims: 1 answered';
+  const LISTED = 'Both ship in v5.258.0: t2781 and t2832. The tickets listed above are all merged.\n\nclaims: 1 answered';
+  const DROPPED = 'Acts now carry operation ids and rejects carry reasons.\n\nclaims: 1 answered';
+  const { conv, entries, plan, tools } = setup();
+  await conv.handle('@a one');
+  const ask = { during: async () => { await tools.handle(conv.proc('desk'), { tool: 'consult', args: { scope: 'a', question: 'what changed?' } }); } };
+  plan.push({ ...ask, text: LISTED }, { text: CONSULTED });
+  await conv.handle('@front what changed?');
+  assert.strictEqual(entries[entries.length - 1].text, 'Both ship in v5.258.0: t2781 and t2832. The tickets listed above are all merged.');
+  plan.push({ ...ask, text: DROPPED }, { text: CONSULTED });
+  await conv.handle('@front and again?');
+  assert.strictEqual(entries[entries.length - 1].text, 'Two tickets landed.\n- t2781: acts with operation ids.\n- t2832: activity rows give reject reasons.\n\nActs now carry operation ids and rejects carry reasons.');
 });
 
 test('a fourth consult in one front turn is refused; consults of two scopes leave the current topic', async () => {

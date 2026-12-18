@@ -131,7 +131,7 @@ function createProc({
       if (pending.correction) {
         const correction = pending.correction;
         pending.correction = null;
-        if (!o.is_error && !o.stop_reason && child) {
+        if (!o.is_error && !o.stop_reason && child && !pending.refusedStop) {
           pending.prior = { usage, requests };
           pending.said = undefined;
           child.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: correction }, turn_context: pending.context })}\n`);
