@@ -54,6 +54,9 @@ const ACTING = {
   dry: 'an act is written to the log as what would be sent; nothing reaches a lead.',
   off: 'every act is refused; say what would have been sent instead.',
 };
+const ASK_WORDS = { message_lead: 'ask its lead', request_status: 'ask for a ticket\'s status' };
+const HOLD_MAX = 12;
+const sourceName = (h) => `team ${h.team} ${h.peer === undefined ? 'here' : `on ${h.peer}`}`;
 
 const COMMANDS = [
   ['/challenge words', 'have the current or named project argue against you, from its records alone'],
@@ -184,7 +187,7 @@ function createConversation({
   home, recordsRoot, records, supervisor, secret = null, catalog = CATALOG,
   now = () => new Date(), onEntry = () => {}, feed = null, estimate = null, surface = 'terminal',
   teamOf = () => null, tools = false, frontVerbs = null, acting = () => null, waiting = null, peers = null, pool = null, coreText = null, events = null,
-  routing = null, pending = null, teamsOf = null, memberIds = null,
+  routing = null, pending = null, teamsOf = null, memberIds = null, holdsOf = null,
 }) {
   const p = paths(home);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -280,6 +283,55 @@ function createConversation({
       if (held.length > 1) return { why: listing(`${held.length} members hold ${asked}`, held) };
     }
     return { why: listing(`no member holds ${asked}`, rows) };
+  }
+
+  function holdingsOf(member) {
+    if (!holdsOf) {
+      return sourcesOf(member).map((t) => {
+        const [team, peer] = t.split(' on ');
+        return peer === undefined ? { team } : { team, peer, client: false };
+      });
+    }
+    let rows = [];
+    try { rows = holdsOf(member) || []; } catch { rows = []; }
+    return Array.isArray(rows) ? rows.filter((h) => h && typeof h.team === 'string' && h.team && (h.peer === undefined || (typeof h.peer === 'string' && h.peer))) : [];
+  }
+
+  function holdState(h, readOnly, off) {
+    if (readOnly) return 'read only this turn';
+    if (h.live === false || h.stale === true || h.replaced === true) return 'read only';
+    let acts = Object.keys(ASK_WORDS);
+    if (h.peer !== undefined) {
+      if (!h.client) return h.older ? 'older Clodex' : 'read only';
+      acts = Array.isArray(h.allows) ? acts.filter((v) => h.allows.includes(v)) : [];
+      if (!acts.length) return 'read only';
+    }
+    return off ? 'acting is off' : `you may ${acts.map((v) => ASK_WORDS[v]).join(' and ')}`;
+  }
+
+  function holdLine(job) {
+    if (!job.seedOf || job.seedOf === FRONT) return null;
+    const held = holdingsOf(job.seedOf.split('/')[0]);
+    if (!held.length) return null;
+    const readOnly = !job.mandate.verbs.some((v) => ASK_WORDS[v]);
+    let off = false;
+    try { off = acting() === 'off'; } catch { off = false; }
+    const rows = held.slice(0, HOLD_MAX).map((h) => `${sourceName(h)} (${holdState(h, readOnly, off)})`);
+    const more = held.length - HOLD_MAX;
+    return `[host] You hold: ${rows.join('; ')}${more > 0 ? `; and ${more} more; use the board tool to list them` : ''}.`;
+  }
+
+  function ownSource(thread, needs) {
+    const asked = String(needs || '').replace(/[.,;:!?]+$/, '');
+    if (!asked || thread === FRONT) return null;
+    const member = thread.split('/')[0];
+    const hit = resolveScope(asked);
+    if (!hit.thread || hit.thread.split('/')[0] !== member) return null;
+    const held = holdingsOf(member);
+    const key = asked.toLowerCase();
+    const named = held.filter((h) => h.team.toLowerCase() === key || (h.peer !== undefined && h.peer.toLowerCase() === key));
+    const list = (named.length ? named : held).slice(0, HOLD_MAX).map(sourceName);
+    return list.length ? list.join(', ') : null;
   }
 
   function completedExchanges() {
@@ -463,7 +515,7 @@ function createConversation({
     const sel = job.seedOf === FRONT ? null : context.feed(job.seedOf.split('/')[0], {
       records, root: recordsRoot, text, messages, fresh: threaded ? st.fresh : [], stale: threaded ? st.stale : [], attachFresh: member,
     });
-    const ctx = redact(contextFor(job, at, { siblings, fresh: sel ? sel.fresh : [], superseded: sel ? sel.notes : [], parts: contextParts, newest: sel ? sel.newest : null }));
+    const ctx = redact(contextFor(job, at, { siblings, fresh: sel ? sel.fresh : [], superseded: sel ? sel.notes : [], parts: [holdLine(job), ...contextParts], newest: sel ? sel.newest : null }));
     const kept = redact(`${PREFIX[job.kind] || '[operator]'} ${text}${sel ? sel.block : ''}`);
     const id = `t-${at.toISOString()}-${crypto.randomBytes(3).toString('hex')}-${seq++}`;
     const day = localDay(at);
@@ -632,12 +684,16 @@ function createConversation({
   }
 
   async function laneTurn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [], handover = false, from = null, viaFront = false, followUp = null, request = null }) {
-    const job = newJob(kind, thread);
-    job.arrived = !!from;
-    job.fanned = fanned;
-    job.request = request;
-    job.replyTo = replyTo || null;
-    job.sentence = kind === 'operator' ? text : null;
+    const made = () => {
+      const j = newJob(kind, thread);
+      j.arrived = !!from;
+      j.fanned = fanned;
+      j.request = request;
+      j.replyTo = replyTo || null;
+      j.sentence = kind === 'operator' ? text : null;
+      return j;
+    };
+    let job = made();
     const at = now();
     const tail = tailFor(thread, at, replyTo);
     const fed = feed ? feed(thread, at) : null;
@@ -645,7 +701,16 @@ function createConversation({
     const front = kind === 'operator' && thread === FRONT ? frontContext(at) : null;
     const batch = events && (kind === 'operator' || kind === 'followup') ? events.take(thread, at, { earlier: kind === 'operator', across: kind === 'operator' && (thread === FRONT || fanned) }) : null;
     const extra = [fed, front, batch && batch.text, tail.text, ...parts];
-    const r = await runJob(job, text, extra, { siblings, replyTo });
+    let r = await runJob(job, text, extra, { siblings, replyTo });
+    const acted = job.sent.length > 0 || r.tools.some((c) => ASK_WORDS[c.tool]);
+    const yours = r.outcome === 'decline' && !acted && !job.handedTo && !(request && request.stopped) ? ownSource(thread, r.needs) : null;
+    if (yours) {
+      const first = { r, job };
+      job = made();
+      r = await runJob(job, text, [...extra, `[host] That team is yours: ${yours}. ${job.mandate.verbs.some((v) => ASK_WORDS[v]) ? 'Answer, or ask its lead.' : 'Answer.'}`], { siblings, replyTo });
+      const sum = (a, b) => (a === null || a === undefined ? b : b === null || b === undefined ? a : a + b);
+      r = { ...r, usd: sum(first.r.usd, r.usd), ms: sum(first.r.ms, r.ms), tools: [...first.r.tools, ...r.tools] };
+    }
     if (events && (kind === 'operator' || kind === 'followup') && r.outcome === 'answer') events.commit(batch || { member: thread, upTo: null }, { text: r.text, operator: kind === 'operator' });
     const via = viaFront ? [FRONT] : [...new Set(job.consulted)];
     const common = { thread, replyTo, job: kind, role: job.role, ...(fanned ? { fanned: true } : {}), ...(from ? { handoverFrom: from } : {}), ...(followUp ? { followUp } : {}), ...(kind === 'followup' ? { automation: true } : {}) };
