@@ -221,7 +221,7 @@ function opAssistantUnavailable(detail) {
 function createOpAssistant({
   registryDir, manager, ticketsStore, loadManifest, teamOfSeat, notifications, tailMessages, log, persistence = null,
   env = process.env, which = null, fs: fsImpl = fs, createService = createOpAssistantService, proxyBase = null, hostInfo = null,
-  ticketEvents = null, listTeams = null, teamsDir = null, getPeerManager = null, peerRows = null, phoneChanged = null, opEvents = null,
+  ticketEvents = null, listTeams = null, teamsDir = null, getPeerManager = null, peerRows = null, phoneChanged = null, opEvents = null, teamReads = null,
 }) {
   const home = path.join(registryDir, 'assistant');
   const recordsRoot = path.join(registryDir, 'memory');
@@ -236,7 +236,7 @@ function createOpAssistant({
         return s ? { ...r, activityTs: s.activityTs } : r;
       }),
       transcriptPath: (name) => fsImpl.realpathSync(pathFor(registryDir, name, 'transcript')),
-      tailMessages, execFile, fs: fsImpl, path, notifications, recordsLib: clodexRecords, recordsRoot, hostInfo,
+      tailMessages, execFile, fs: fsImpl, path, notifications, recordsLib: clodexRecords, recordsRoot, hostInfo, teamReads,
     });
     const peerRowOf = (id) => { const rows = typeof peerRows === 'function' ? peerRows() : null; return (Array.isArray(rows) ? rows : []).find((r) => r && !r.disabled && r.id === id) || null; };
     const opClient = peerConnection ? createOperatorClient({ home, fs: fsImpl, connection: peerConnection, destOf: (id) => { const r = peerRowOf(id); return r ? peerDest(r) : null; } }) : null;
@@ -2060,6 +2060,8 @@ const { createOperatorClients } = require('./operator-clients');
 const operatorClients = createOperatorClients({ dir: REGISTRY_DIR, fs, crypto, now: Date.now, identityOf: teamIdentity });
 const { createOperatorRecords } = require('./operator-records');
 const operatorRecords = createOperatorRecords({ fs, path, recordsLib: clodexRecords, root: path.join(REGISTRY_DIR, 'memory') });
+const { createTeamReads } = require('./ticket-activity');
+const operatorTeamReads = createTeamReads({ ticketsStore, loadManifest, teamsDir, fs, path });
 const { createRemoteWiring } = require('./remote-wiring');
 const { readRemoteEnvToken, writeRemoteEnvToken, hasRemoteEnvToken, resolveRemoteToken } = require('./remote-token');
 const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerState, applySuiteRunner, suiteActivity, suiteActivityNow, refreshSuiteActivity, suiteOutput, getSuiteEngine, fenceSuiteRunner, suiteRestartJobs } = createRemoteWiring({
@@ -2068,7 +2070,7 @@ const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerS
   parseCtxFile, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
   claimOutbox, listOutboxOrigins,
   manager, proxyPoller, loadManifest, listTeams, gitWorktree,
-  operatorClients, operatorEvents, operatorRecords, teamIdentity,
+  operatorClients, operatorEvents, operatorRecords, operatorTeamReads, teamIdentity,
   teamOfSeat: (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; },
   seatTeams: () => { const of = seatTeamLookup(); return (seat) => { const t = of(seat); return (t && typeof t.name === 'string' && t.name) || null; }; },
   opStartedAt: engineStartedAt,
@@ -2481,7 +2483,7 @@ const toolCache = createToolCache({ whichBin });
   const accounts = createAccounts({ fs, path, os, clodexHome: REGISTRY_DIR });
 
   const opAssistant = enableOpAssistant
-    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, ticketEvents, opEvents: operatorEvents, loadManifest, listTeams, teamsDir, getPeerManager: () => peerManager, peerRows: () => { const s = uiSettings.get(); return (s && Array.isArray(s.peers)) ? s.peers : []; }, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }), hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }), phoneChanged: (rev) => { if (remoteServer) remoteServer.notifyAssistant(rev); } })
+    ? createOpAssistant({ registryDir: REGISTRY_DIR, manager, ticketsStore, ticketEvents, opEvents: operatorEvents, loadManifest, listTeams, teamsDir, teamReads: operatorTeamReads, getPeerManager: () => peerManager, peerRows: () => { const s = uiSettings.get(); return (s && Array.isArray(s.peers)) ? s.peers : []; }, teamOfSeat, notifications, tailMessages, log, persistence, which: whichBin, proxyBase: () => opAssistantProxyBase(uiSettings, { resolve: resolveProxyBase, probe: (b) => ProxyClient.probe(b) }), hostInfo: () => ({ name: 'Clodex', version: appVersion, startedAt: engineStartedAt, node: SELF_LABEL, packaged: !!isPackaged() }), phoneChanged: (rev) => { if (remoteServer) remoteServer.notifyAssistant(rev); } })
     : null;
 
   try { materializeExecScripts({ root: REGISTRY_DIR, srcDir: __dirname, log }); } catch {}

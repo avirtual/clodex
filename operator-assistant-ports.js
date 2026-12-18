@@ -101,6 +101,8 @@ const isUnavailable = (v) => !!v && typeof v === 'object' && v[UNAVAILABLE] === 
 const TICKET_FIELDS = Object.freeze(['id', 'state', 'assignee', 'role', 'spec', 'report', 'events', 'createdAt', 'startedAt', 'closedAt', 'acceptedAt', 'closedOut', 'mergeWaiting', 'loopStep', 'round', 'reworkRound', 'verdict', 'parked']);
 const PEER_NO_FILES = 'the files of a seat on another Clodex are not read from here';
 const PEER_NO_INBOX = 'the inbox of another Clodex is not read from here';
+const NOT_YET = 'that machine cannot answer that yet: it runs an older Clodex that does not serve this read';
+const PEER_NOT_YET = 'that machine cannot answer that yet: this read needs a client token for it, and the peer link alone does not serve it';
 const RECORDS_WHY = Object.freeze({
   offline: 'that machine is offline',
   old: 'that machine runs an older Clodex that does not serve records',
@@ -109,6 +111,7 @@ const RECORDS_WHY = Object.freeze({
 });
 const REMOTE_RECORDS_LIMIT = 200;
 const REMOTE_WORD_QUERIES = 6;
+const INBOX_PAGE = 200;
 
 function capped(parts, more, reserve = 0) {
   const out = [];
@@ -221,6 +224,8 @@ function createPeerPorts({ connection, now = Date.now }) {
     board, ticket, team: teamView, seats, seatOutput,
     seatFiles: async () => unavailable(PEER_NO_FILES),
     inbox: async () => unavailable(PEER_NO_INBOX),
+    activity: async () => unavailable(PEER_NOT_YET),
+    cost: async () => unavailable(PEER_NOT_YET),
     records: async () => unavailable(RECORDS_WHY.link),
   };
 }
@@ -234,7 +239,7 @@ const REMOTE_WHY = Object.freeze({
 });
 const REMOTE_NO_PATH = 'invalid: filePeek needs the path of a file';
 const REMOTE_NO_DIFF = 'that machine does not serve a file diff; ask for files or filePeek';
-const PEER_PORTS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seatOutput', 'seatFiles', 'inbox', 'records']);
+const PEER_PORTS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seatOutput', 'seatFiles', 'inbox', 'records', 'activity', 'cost']);
 
 function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
   async function get(node, route, query) {
@@ -321,19 +326,40 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
       members = new Set(shape.roster.map((x) => x.seat).filter((s) => typeof s === 'string'));
       if (typeof shape.lead === 'string' && shape.lead) members.add(shape.lead);
     }
-    const r = await get(node, ['inbox'], { limit: members ? 200 : cap });
+    const r = await get(node, ['inbox'], { limit: INBOX_PAGE });
     if (!r.ok) return miss(r);
     let notes = listOf(r.value, 'notes');
     if (!notes) return malformed();
+    const served = notes.length;
     notes = notes.filter((n) => n && typeof n.id === 'string');
     if (members) notes = notes.filter((n) => typeof n.from === 'string' && members.has(n.from));
     if (unread) notes = notes.filter((n) => n.readAt == null);
-    return notes.slice(0, cap).map((n) => ({
+    const counted = unread && !members && Number.isFinite(r.value.unread);
+    const total = counted ? r.value.unread : notes.length;
+    const atLeast = !counted && served >= INBOX_PAGE;
+    return { total, atLeast, notes: notes.slice(0, cap).map((n) => ({
       id: n.id,
       from: typeof n.from === 'string' ? n.from : null,
       time: Number.isFinite(n.createdAt) ? new Date(n.createdAt).toISOString() : null,
       text: headBytes(String(n.body == null ? '' : n.body), NOTE_CAP),
-    }));
+    })) };
+  }
+
+  async function teamRead(what, node, team, query) {
+    const r = await get(node, ['teams', team, what], query);
+    if (!r.ok) return r.code === 'not found' && r.error !== 'Team not found' ? unavailable(NOT_YET) : miss(r);
+    const v = r.value && r.value[what];
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : malformed();
+  }
+
+  async function activity({ node, team, since, until, kind, after } = {}) {
+    const v = await teamRead('activity', node, team, { since, until, kind, after });
+    return v && !isUnavailable(v) && !Array.isArray(v.rows) ? malformed() : v;
+  }
+
+  async function cost({ node, team, since, until } = {}) {
+    const v = await teamRead('cost', node, team, { since, until });
+    return v && !isUnavailable(v) && !(v.usd && typeof v.usd === 'object') ? malformed() : v;
   }
 
   function recordsMiss(r) {
@@ -359,7 +385,7 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
         else return recordsMiss(r);
       }
       if (!found.length) return null;
-      const show = (rec) => `record ${rec.id}, dated ${retrieve.recordDate(rec)}\n${rec.text.replace(/\n$/, '').split('\n').map((l) => (l ? `  ${l}` : '')).join('\n')}`;
+      const show = (rec) => `record ${rec.id}, dated ${retrieve.recordDate(rec)}\n${retrieve.recordedLine(rec)}\n${rec.text.replace(/\n$/, '').split('\n').map((l) => (l ? `  ${l}` : '')).join('\n')}`;
       const { out, left } = capped(found.map(show), idsMore);
       return [...out, ...(missing.length ? [`not found in ${scope}: ${missing.join(', ')}`] : []), ...(left ? [idsMore(left)] : [])].join('\n');
     }
@@ -427,7 +453,7 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     return [headLine, ...out, ...(rest ? [linesMore(rest)] : [])].join('\n');
   }
 
-  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records };
+  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, activity, cost };
 }
 
 function choosePeerPorts({ peer, remote, connected }) {
@@ -439,7 +465,7 @@ function choosePeerPorts({ peer, remote, connected }) {
 
 function createLocalPorts({
   ticketsStore, loadManifest, teamOfSeat = null, sessions, transcriptPath, tailMessages,
-  execFile, fs, path, notifications, recordsLib, recordsRoot, hostInfo = null, now = Date.now,
+  execFile, fs, path, notifications, recordsLib, recordsRoot, hostInfo = null, teamReads = null, now = Date.now,
 }) {
   const manifestOf = (team) => {
     if (typeof team !== 'string' || !team) return null;
@@ -621,13 +647,22 @@ function createLocalPorts({
       });
     }
     list = list.map((n, i) => ({ n, i })).sort((a, b) => ((b.n.createdAt || 0) - (a.n.createdAt || 0)) || (b.i - a.i)).map((e) => e.n);
-    return list.slice(0, Math.max(1, limit)).map((n) => ({
+    return { total: list.length, atLeast: false, notes: list.slice(0, Math.max(1, limit)).map((n) => ({
       id: n.id,
       from: typeof n.from === 'string' ? n.from : null,
       time: Number.isFinite(n.createdAt) ? new Date(n.createdAt).toISOString() : null,
       text: headBytes(String(n.body == null ? '' : n.body), NOTE_CAP),
-    }));
+    })) };
   }
+
+  const teamRead = (what, q) => {
+    if (!teamReads || typeof teamReads[what] !== 'function') return NO_SOURCE;
+    const r = teamReads[what](q);
+    if (r && r.ok) return r.value;
+    return r && r.code === 'not found' ? null : unavailable((r && r.error) || `${what} failed`);
+  };
+  const activity = async ({ team, since, until, kind, after } = {}) => teamRead('activity', { team, since, until, kind, after });
+  const cost = async ({ team, since, until } = {}) => teamRead('cost', { team, since, until });
 
   function showIds(scope, loaded, index, ids) {
     const found = ids.map((x) => loaded.records.find((e) => e.record.id === x)).filter(Boolean);
@@ -641,7 +676,7 @@ function createLocalPorts({
       const shown = recordsLib.formatShow(e, loaded, index);
       const cut = shown.indexOf('\n');
       const first = cut < 0 ? shown : shown.slice(0, cut);
-      return `${mark}${first}, dated ${retrieve.recordDate(e.record)}${cut < 0 ? '' : shown.slice(cut)}`;
+      return `${mark}${first}, dated ${retrieve.recordDate(e.record)}\n${retrieve.recordedLine(e.record)}${cut < 0 ? '' : shown.slice(cut)}`;
     };
     const { out, left } = capped(found.map(show), more);
     return [...out, ...(missing.length ? [`not found in ${scope}: ${missing.join(', ')}`] : []), ...(left ? [more(left)] : [])].join('\n');
@@ -690,7 +725,7 @@ function createLocalPorts({
     };
   }
 
-  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, hasRecords, host, seatTeam };
+  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, hasRecords, host, seatTeam, activity, cost };
 }
 
-module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };
+module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, PEER_NOT_YET, NOT_YET, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };

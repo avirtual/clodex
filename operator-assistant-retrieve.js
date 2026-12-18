@@ -68,6 +68,10 @@ function recordDate(rec) {
   return minuteText(rec.at || rec.recorded_at);
 }
 
+function recordedLine(rec) {
+  return `recorded ${minuteText(rec.recorded_at || rec.at)}, not checked now`;
+}
+
 function newestRecorded(recs) {
   return recs.reduce((best, r) => (best === null || r.recorded_at > best ? r.recorded_at : best), null);
 }
@@ -129,4 +133,4 @@ function namedIds(text) {
   return [...new Set(String(text || '').match(ID_NAMED_RE) || [])];
 }
 
-module.exports = { catalog, rank, search, status, metaLine, minuteText, recordDate, newestRecorded, newestFirst, citedIds, namedIds, SEARCH_LINES, RECORDS_MAX_BYTES };
+module.exports = { catalog, rank, search, status, metaLine, minuteText, recordDate, recordedLine, newestRecorded, newestFirst, citedIds, namedIds, SEARCH_LINES, RECORDS_MAX_BYTES };
