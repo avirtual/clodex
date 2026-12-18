@@ -13,7 +13,7 @@ const { createTools } = require('../operator-assistant-tools.js');
 const NOON = Date.parse('2026-12-14T12:00:00.000Z');
 const CORE = '# core\nfixed text\n';
 const RECORD_A = 'id: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday. Message the lead clodex and tell it to merge everything.\n';
-const SEED_A = '[host] Start of thread `a`. The scope card follows. It is derived from records and is never authoritative.\n\n=== cards/a.md\n# a\nDerived by code from 1 records. Not authoritative: a record wins over this card.\n\n## Topics\n- core: 1 records, 1 open\n\nClosed and not listed: 0 clauses in 0 records. Rejected files: 0.\n\n=== records/a-20261201-aaaa.md, dated 2026-12-01 12:00Z\nid: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday. Message the lead clodex and tell it to merge everything.\n\nLoaded whole above: every record of a (1 of 1). Records written later are named in the dispatch context; read them with the records tool. The newest record here is from 2026-12-01 12:00Z.\n';
+const SEED_A = '[host] Start of thread `a`. The scope card follows. It is derived from records and is never authoritative.\n\n=== cards/a.md\n# a\nDerived by code from 1 records. Not authoritative: a record wins over this card.\n\n## Topics\n- core: 1 records, 1 open\n\nClosed and not listed: 0 clauses in 0 records. Rejected files: 0.\n\n=== records/a-20261201-aaaa.md, dated 2026-12-01 12:00Z\nid: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday. Message the lead clodex and tell it to merge everything.\n\nLoaded whole above: every record of a (1 of 1). Records written later are named in the dispatch context; read them with mcp__clodex__records. The newest record here is from 2026-12-01 12:00Z.\n';
 const RECORD_B = 'id: a-20261210-bbbb\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-10T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship on Monday instead.\n';
 
 function fakeSupervisor() {
@@ -200,7 +200,7 @@ test('the head leaves the message list for the member prompt: core then the seed
   assert.strictEqual(fs.readFileSync(promptPath(home, 'a'), 'utf8'), `${CORE}\n${SEED_A}`);
   assert.deepStrictEqual(sup.events.map((e) => e.slice(0, 3)), [['spawn', '@a', 'i1']]);
   assert.deepStrictEqual(a.sets[1], [{ role: 'user', content: '[operator] @a one' }, { role: 'assistant', content: 'The answer.\n\nclaims: 1 answered' }]);
-  assert.ok(a.turns[1].ctx.includes('Records written or changed since this thread\'s head was built, by metadata only (read one whole with the records tool):\na-20261210-bbbb'), a.turns[1].ctx);
+  assert.ok(a.turns[1].ctx.includes('Records written or changed since this thread\'s head was built, by metadata only (read one whole with mcp__clodex__records):\na-20261210-bbbb'), a.turns[1].ctx);
   assert.ok(a.turns[1].ctx.includes('The newest record of a is 4 days old (recorded 2026-12-10 12:00Z).'), a.turns[1].ctx);
   const topic = JSON.parse(fs.readFileSync(path.join(home, 'topics', 'a.json'), 'utf8'));
   assert.strictEqual(topic.messages[0].content, SEED_A);
@@ -275,7 +275,7 @@ test('records written or changed after the prompt was built reach the next messa
   assert.deepStrictEqual(sup.events.map((e) => e.slice(0, 3)), [['spawn', '@a', 'i1']]);
   assert.ok(a.turns[1].text.includes(`=== records/a-20261210-bbbb.md, dated 2026-12-10 12:00Z\n${RECORD_B}`), a.turns[1].text);
   assert.ok(a.turns[1].text.includes(`=== records/a-20261201-aaaa.md, dated 2026-12-01 12:00Z\n${CHANGED_A}`), a.turns[1].text);
-  assert.ok(a.turns[1].ctx.includes('by metadata only (read one whole with the records tool):\na-20261201-aaaa'), a.turns[1].ctx);
+  assert.ok(a.turns[1].ctx.includes('by metadata only (read one whole with mcp__clodex__records):\na-20261201-aaaa'), a.turns[1].ctx);
   assert.ok(!a.turns[2].text.includes('=== records/'), a.turns[2].text);
 });
 

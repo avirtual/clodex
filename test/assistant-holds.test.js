@@ -271,7 +271,7 @@ test('a phone message answers only a block delivered to the phone before it: des
   r.holds.sync(SRC, [row('r1', FA)]);
   r.holds.shown(1, e(2), 'mm');
   r.holds.phoneAsked('req-desk-only');
-  assert.deepStrictEqual(await answer(r, job('allow #1', e(3), phone('req-desk-only')), 1, 'allow'), { ok: false, status: 'not shown', error: '#1 was not shown on the phone before his message; show it with the holds tool and ask him; nothing was sent' });
+  assert.deepStrictEqual(await answer(r, job('allow #1', e(3), phone('req-desk-only')), 1, 'allow'), { ok: false, status: 'not shown', error: '#1 was not shown on the phone before his message; show it with mcp__clodex__holds and ask him; nothing was sent' });
   assert.strictEqual(r.holds.phoneShown(1, e(2), 'mm'), true);
   assert.strictEqual((await answer(r, job('allow #1', e(4), phone('req-desk-only')), 1, 'allow')).status, 'not shown');
   assert.strictEqual((await answer(r, job('allow #1', e(4), { desk: false }), 1, 'allow')).status, 'not shown');

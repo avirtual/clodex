@@ -487,3 +487,26 @@ test('abort on a member interrupts its turn only; a stale member row is reaped l
   fs.writeFileSync(procFile, JSON.stringify({ '@a': { pid: 7000, startTime: 70000 }, hostPid: 1 }));
   assert.deepStrictEqual(sup.reapOrphan(), [{ proc: '@a', pid: 7000, action: 'killed' }]);
 });
+
+test('a turn past its time limit rejects with the cost of the interrupt result, and without one with the usage it streamed', async () => {
+  const answered = fakeWorld({ autoReply: false, answerInterrupt: true });
+  const a = setup({ world: answered });
+  await a.sup.procs.desk.ensure();
+  const ta = a.sup.procs.desk.turn('hi', 'ctx', { timeoutMs: 777 }).catch((e) => e);
+  await tick();
+  a.timers.fire(777);
+  const ea = await ta;
+  assert.deepStrictEqual([ea.code, ea.result && ea.result.costUsd], ['timeout', 0.01]);
+  const silent = fakeWorld({ autoReply: false });
+  const b = setup({ world: silent });
+  await b.sup.procs.desk.ensure();
+  const tb = b.sup.procs.desk.turn('hi', 'ctx', { timeoutMs: 777 }).catch((e) => e);
+  await tick();
+  silent.emit(silent.children[0], { type: 'assistant', message: { role: 'assistant', content: [], stop_reason: 'tool_use', usage: { input_tokens: 40, output_tokens: 4 } } });
+  await tick();
+  b.timers.fire(777);
+  await tick();
+  b.timers.fire(INTERRUPT_WAIT);
+  const eb = await tb;
+  assert.deepStrictEqual([eb.code, eb.result, eb.partial], ['timeout', undefined, { refused: 0, numRequests: 1, usage: { input_tokens: 40, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 4 } }]);
+});

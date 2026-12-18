@@ -118,7 +118,7 @@ test('a shown request the operator names is answered once; the queue got a host-
   }
 });
 
-test('a screen dialog is queued once across two fetches and a restart, listed in the turn\'s host line and by the holds tool, and never numbered', async () => {
+test('a screen dialog is queued once across two fetches and a restart, listed in the turn\'s host line and by mcp__clodex__holds, and never numbered', async () => {
   const screen = { seat: 'clodex-boss', incarnation: 'i3', id: null, ts: 9, answerable: false, reason: 'a dialog on the seat screen: answer it in the seat terminal' };
   const w = world({ calls: [[{ tool: 'holds', args: {} }]], rows: [row('r1', FA, HOSTILE), screen] });
   try {

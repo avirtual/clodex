@@ -183,6 +183,7 @@ function createProc({
       }, limitMs);
       const done = (fn) => (v) => { clearTimeout(timer); fn(v); };
       pending = { kind, resolve: done(resolve), reject: done(reject), t0: Date.now(), ...extra };
+      if (extra.seen) lastSeen = extra.seen;
       c.stdin.write(`${JSON.stringify(obj)}\n`);
     });
   }
@@ -195,9 +196,7 @@ function createProc({
   function turn(text, context) {
     if (typeof context !== 'string' || !context) return Promise.reject(new Error('turn context must be a non-empty string'));
     const seen = { refused: 0, run: 0, requests: 0, usage: Object.fromEntries(USAGE_KEYS.map((k) => [k, 0])) };
-    const sent = send({ type: 'user', message: { role: 'user', content: text }, turn_context: context }, 'turn', { seen });
-    if (pending && pending.seen === seen) lastSeen = seen;
-    return sent;
+    return send({ type: 'user', message: { role: 'user', content: text }, turn_context: context }, 'turn', { seen });
   }
 
   function stop() {

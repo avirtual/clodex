@@ -126,7 +126,7 @@ test('set_messages precedes every turn and carries the prepared history; the con
   const first = seen[0].request.messages;
   assert.strictEqual(first.length, 2);
   assert.ok(first[0].content.startsWith(SEED_HEAD));
-  assert.ok(first[0].content.endsWith('\nLoaded whole above: every record of avh (6 of 6). Records written later are named in the dispatch context; read them with the records tool. The newest record here is from 2026-12-13 08:30Z.\n'));
+  assert.ok(first[0].content.endsWith('\nLoaded whole above: every record of avh (6 of 6). Records written later are named in the dispatch context; read them with mcp__clodex__records. The newest record here is from 2026-12-13 08:30Z.\n'));
   assert.ok(first[0].content.includes('\n=== records/avh-20261201-p7ma.md, dated 2026-12-01 10:00Z\nid: avh-20261201-p7ma\n'));
   assert.deepStrictEqual(first[1], { role: 'assistant', content: 'Card for avh received. Ready for dispatches.' });
   const second = seen[2].request.messages;
@@ -192,7 +192,7 @@ test('a topic slug is its own thread whose head starts from its records', async 
   const [set] = inputs(home);
   const seedText = set.request.messages[0].content;
   assert.ok(seedText.startsWith('[host] Start of thread `owed/ladder`.'));
-  assert.ok(seedText.includes('\nThis thread is about owed/ladder: its head starts from the 3 records whose topics name ladder; the host-selected records and the records tool reach the whole scope owed. '));
+  assert.ok(seedText.includes('\nThis thread is about owed/ladder: its head starts from the 3 records whose topics name ladder; the host-selected records and mcp__clodex__records reach the whole scope owed. '));
   assert.ok(seedText.includes('=== records/owed-20261201-aaaa.md'), 'ENTER: the slug record is whole');
   assert.ok(seedText.indexOf('=== records/owed-20261201-aaaa.md') < seedText.indexOf('=== records/owed-20261204-dddd.md'));
   assert.ok(fs.existsSync(path.join(home, 'topics', 'owed~ladder.json')));
@@ -208,7 +208,7 @@ function copiedOwed() {
 }
 
 const EEEE_LINE = 'owed-20261205-eeee 2026-12-05 decision [ladder] open';
-const FRESH_HEAD = 'Records written or changed since this thread\'s head was built, by metadata only (read one whole with the records tool):\n';
+const FRESH_HEAD = 'Records written or changed since this thread\'s head was built, by metadata only (read one whole with mcp__clodex__records):\n';
 
 test('a new record is named by metadata in every turn_context, stays out of the saved topic file, and the seed and history stay byte for byte', async () => {
   const root = copiedOwed();
@@ -315,7 +315,7 @@ test('a dispatch left by a crash shows as unsettled', async () => {
   await chat.handle('@avh how is ride xp paid');
   await chat.handle('/cost');
   await chat.close();
-  assert.deepStrictEqual(costLines(home).map((l) => l.kind), ['dispatch']);
+  assert.deepStrictEqual(costLines(home).map((l) => [l.kind, l.cost || null]), [['dispatch', null], ['turn', 'unknown']]);
   const COST = 'Today 0.0000 USD (1 turn, 1 unsettled). All time 0.0000 USD (1 unsettled). Spend is tracked, not limited.';
   assert.deepStrictEqual(printed, ['avh: error: exited 3', COST]);
   const restarted = make();
