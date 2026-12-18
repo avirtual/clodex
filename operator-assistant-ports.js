@@ -532,6 +532,10 @@ function createLocalPorts({
     return row ? teamOfRow(row) : null;
   }
 
+  function seatLive(seat) {
+    return !!rowOf(seat);
+  }
+
   function boardRows(team) {
     const m = manifestOf(team);
     if (!m || typeof m.root !== 'string') return null;
@@ -767,7 +771,7 @@ function createLocalPorts({
     };
   }
 
-  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, hasRecords, host, seatTeam, activity, cost, releases };
+  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, hasRecords, host, seatTeam, seatLive, activity, cost, releases };
 }
 
 module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, reachVia, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NOT_YET, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };

@@ -648,12 +648,16 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     return w.error ? w : { since: new Date(w.since).toISOString(), until: new Date(w.until).toISOString(), note };
   }
 
-  async function seatByRole(asked, sources) {
-    const names = sources.map((s) => String(s.team).toLowerCase());
+  async function seatByRole(asked, all) {
+    const names = all.map((s) => String(s.team).toLowerCase());
+    const named = new Set();
     const words = String(asked).toLowerCase().split(/\s+/).map((w) => w.replace(/'s$/, '')).map((w) => {
       const pre = names.find((n) => w.startsWith(`${n}-`));
-      return pre ? w.slice(pre.length + 1) : w;
+      if (pre) { named.add(pre); return w.slice(pre.length + 1); }
+      if (names.includes(w)) named.add(w);
+      return w;
     }).filter((w) => w && !ROLE_FILLER.has(w) && !names.includes(w));
+    const sources = named.size ? all.filter((s) => named.has(String(s.team).toLowerCase())) : all;
     const role = words.length === 1 ? words[0] : null;
     const live = [];
     for (const s of sources) {
@@ -975,7 +979,9 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       seatTeam = local && typeof local.seatTeam === 'function' ? local.seatTeam(args.seat) : null;
       let names = allowed || [];
       if (!bound) { try { names = typeof teams === 'function' ? [...new Set(teams() || [])] : []; } catch { names = []; } }
-      if (seatTeam === null && names.length && local) {
+      let live = false;
+      if (seatTeam === null && local && typeof local.seatLive === 'function') { try { live = local.seatLive(args.seat) === true; } catch { live = false; } }
+      if (seatTeam === null && !live && names.length && local) {
         const found = await seatByRole(args.seat, names.map((team) => ({
           team, label: team, seats: () => local.seats({ team }), lead: async () => { const m = await local.team({ team }); return m && m.lead; },
         })));

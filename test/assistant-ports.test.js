@@ -72,7 +72,7 @@ function rig(over = {}) {
 
 test('createLocalPorts returns the fourteen methods', () => {
   const { ports } = rig();
-  assert.deepStrictEqual(Object.keys(ports).sort(), ['activity', 'board', 'cost', 'hasRecords', 'host', 'inbox', 'records', 'releases', 'seatFiles', 'seatOutput', 'seatTeam', 'seats', 'team', 'ticket']);
+  assert.deepStrictEqual(Object.keys(ports).sort(), ['activity', 'board', 'cost', 'hasRecords', 'host', 'inbox', 'records', 'releases', 'seatFiles', 'seatLive', 'seatOutput', 'seatTeam', 'seats', 'team', 'ticket']);
 });
 
 test('each method returns a literal for the fixture', async () => {

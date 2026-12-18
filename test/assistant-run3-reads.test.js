@@ -35,18 +35,20 @@ function boardOf(team) {
 const REJECT_LINE = '  rejected by clodex, rejected_at 2026-12-18T15:21:08Z, rework round 1: <<< MUST-FIX 1: a tokenless peer must get activity and cost. >>> <<< MUST-FIX 2: no service-level test of the since-last mark. >>> <<< line three >>> and 1 more line';
 const REJECT_HEAD = 'sent back by a seat (the lead\'s task reject), with the first lines of each reason:';
 
-function localRig() {
+function localRig(team = 'clodex') {
   const manifests = { clodex: { name: 'clodex', root: '/r/c', lead: 'clodex' }, other: { name: 'other', root: '/r/o', lead: 'olead' } };
   const rows = [
     { name: 'clodex', role: null, team: 'clodex', activityTs: NOW - 60000 },
     { name: 'hand-1', role: 'hand', team: 'clodex', activityTs: NOW - 60000 },
     { name: 'hand-2', role: 'hand', team: 'clodex', activityTs: NOW - 60000 },
     { name: 'olead', role: 'lead', team: 'other', activityTs: NOW - 60000 },
+    { name: 'solo', role: null, team: null, activityTs: NOW - 60000 },
   ];
   const transcripts = {
     '/t/clodex': [{ role: 'assistant', text: 't2833 is back in review, waiting on the verdict', seq: 5, ts: '2026-12-18T19:10:00.000Z', interim: false }],
     '/t/hand-1': [{ role: 'assistant', text: 'reported done', seq: 9, ts: '2026-12-18T19:15:00.000Z', interim: false }],
     '/t/hand-2': [{ role: 'assistant', text: 'working', seq: 3, interim: false }],
+    '/t/solo': [{ role: 'assistant', text: 'alone', seq: 2, interim: false }],
   };
   const reads = [];
   const local = createLocalPorts({
@@ -59,7 +61,7 @@ function localRig() {
     fs: {}, path, now: () => NOW,
   });
   const proc = { generation: 1 };
-  const job = { state: 'running', generation: 1, calls: [], mandate: { node: '', team: 'clodex', verbs: VERBS } };
+  const job = { state: 'running', generation: 1, calls: [], mandate: { node: '', team, verbs: VERBS } };
   const tools = createTools({ ports: { local }, jobOf: () => job, now: () => NOW, teams: () => ['clodex', 'other'] });
   return { reads, call: (tool, args) => tools.handle(proc, { tool, args }) };
 }
@@ -82,6 +84,21 @@ test('a local seat named by its role reads the team\'s one live seat of that rol
   assert.deepStrictEqual(await call('seat_output', { seat: 'reviewer' }), refusedWhy('no live seat of team clodex is named "reviewer" or holds the role reviewer; the team\'s live seats: clodex, hand-1, hand-2'));
   assert.deepStrictEqual(await call('seat_output', { seat: 'olead' }), { ok: false, status: 'not your team', error: 'seat_output refused (not your team): the call reaches outside the team this job is bound to. The data was NOT read.' });
   assert.deepStrictEqual(reads, ['/t/clodex', '/t/clodex']);
+});
+
+test('an all-teams job narrows a role to the team the name gives, lists every team\'s holder without one, and reads a live seat with no team by its name', async () => {
+  const { call, reads } = localRig('*');
+  const clodexLead = await call('seat_output', { seat: 'clodex lead' });
+  assert.strictEqual(clodexLead.status, 'ok', clodexLead.error);
+  assert.deepStrictEqual(clodexLead.reply.split('\n')[1], 'output of clodex: 1 row');
+  assert.strictEqual((await call('seat_output', { seat: 'other-lead' })).reply.split('\n')[1], 'output of olead: 1 row');
+  assert.deepStrictEqual(await call('seat_output', { seat: 'lead' }), refusedWhy('"lead" is not a live seat name, and 2 live seats of team clodex, other hold the role lead: clodex, olead; call again with one of those names'));
+  assert.deepStrictEqual((await call('seat_output', { seat: 'solo' })).reply.split('\n').slice(1), [
+    'output of solo: 1 row',
+    'the time of the last row is not recorded, so the rows may be old',
+    '#2 alone',
+  ]);
+  assert.deepStrictEqual(reads, ['/t/clodex', '/t/olead', '/t/solo']);
 });
 
 test('seat output states the age of its last row, a ticket of the seat that changed after it, and says so when the time is not recorded', async () => {
