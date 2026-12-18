@@ -776,7 +776,7 @@ test('a decline naming a team the member holds gets one retry carrying the host 
   const { conv, turns, entries, plan } = holdSetup(held);
   plan.push({ text: DECLINE_DEBIAN }, { text: ANSWER });
   await conv.handle('@ops When does the tide table ship? The debian team would know.');
-  const mine = turns().filter((t) => t.proc === 'desk');
+  const mine = turns().filter((t) => t.ctx.startsWith('Role this turn: project, for ops.'));
   assert.strictEqual(mine.length, 2);
   assert.ok(!mine[0].ctx.includes('That team is yours'), mine[0].ctx);
   assert.ok(mine[1].ctx.includes('\n[host] That team is yours: team optest on debian. Answer, or ask its lead.'), mine[1].ctx);
@@ -785,13 +785,13 @@ test('a decline naming a team the member holds gets one retry carrying the host 
   assert.deepStrictEqual([last.kind, last.text, last.claim, last.usd], ['answer', 'The answer.', 'answered', 0.02]);
   plan.push({ text: DECLINE_DEBIAN }, { text: DECLINE_DEBIAN }, { text: ANSWER });
   await conv.handle('@ops and the tide table?');
-  assert.strictEqual(turns().filter((t) => t.proc === 'desk').length, 4);
-  const again = entries[entries.length - 1];
+  assert.strictEqual(turns().filter((t) => t.ctx.startsWith('Role this turn: project, for ops.')).length, 4);
+  const again = entries.filter((e) => e.thread === 'ops').pop();
   assert.deepStrictEqual([again.kind, again.needs], ['decline', 'debian']);
   plan.push({ text: 'Not mine.\n\nclaims: 1 not mine; needs avh' });
   await conv.handle('@ops what does avh ship?');
-  assert.strictEqual(turns().filter((t) => t.proc === 'desk').length, 5);
-  const other = entries[entries.length - 1];
+  assert.strictEqual(turns().filter((t) => t.ctx.startsWith('Role this turn: project, for ops.')).length, 5);
+  const other = entries.filter((e) => e.thread === 'ops').pop();
   assert.deepStrictEqual([other.kind, other.needs], ['decline', 'avh']);
 });
 
