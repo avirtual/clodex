@@ -230,6 +230,7 @@ function createDrawerPtys({ spawn, send, shell, cwdFor, scrollbackMax, env, log,
     if (p.inside) res.inside = p.inside;
     if (p.token) res.token = p.token;
     if (mismatch) res.mismatch = true;
+    else if (res.record && res.record.command && res.record.command !== p.command) res.record = { ...res.record, command: p.command };
     if (isStale(rec)) res.stale = true;
     try { onExecResult(rec.seat, res); } catch {}
     return true;
@@ -318,7 +319,13 @@ function createDrawerPtys({ spawn, send, shell, cwdFor, scrollbackMax, env, log,
   }
 
   function armNested(rec, p) {
-    handshake(rec, p, 1, () => typePending(rec, p));
+    handshake(rec, p, 1, () => {
+      try {
+        rec.proc.write(' ' + p.command + ENTER);
+      } catch (e) {
+        settle(rec, { status: 'write-failed', reason: String((e && e.message) || e) });
+      }
+    });
   }
 
   function armInstall(rec, p) {

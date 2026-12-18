@@ -292,8 +292,8 @@ test('32 concurrent far shells: every install line keeps its command word',
       assert.ok(all, `every seat reported (${h.results.length}/${N})\n--- out ---\n${h.out().slice(-4000)}`);
 
       const bad = h.results.filter((r) => r.status !== 'ok' || !r.record || r.record.exitCode !== 0);
-      assert.deepStrictEqual(bad.map((r) => `${r.status}:${r.reason || ''}`), [],
-        'a truncated install line reaches no final printf, so it degrades to "no answer" — that is what a lost leading byte looks like here');
+      assert.deepStrictEqual(bad.map((r) => `${r.status}:${r.reason || ''}:${r.record ? r.record.exitCode : ''}:${r.record ? r.record.command : ''}`), [],
+        'a lost install line reads remote-unsupported with "did not answer"; ok with exit 127 and a clipped command is the nested exec losing its leading byte');
       assert.strictEqual(h.results.length, N, 'exactly one result per seat, no duplicates');
 
       const flat = stripAnsi(h.out());

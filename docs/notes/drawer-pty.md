@@ -26,6 +26,12 @@ leading-byte loss, except the truncated line runs on someone else's machine. The
 nudge and the `ABANDON_MAX_MS` cap carry it instead, which keeps the blind-write
 budget at the one write §2 allows.
 
+The command goes out behind the install line's sacrificial space. A far zsh hit by
+the nudge between precmd's `D` and `A` drops the first byte of the cap's write
+(measured, nudge fired on the far `^C` echo: 6/128 `cho hi` without the space,
+0/128 with it). `settle` reports `p.command` for a record that differs only by that
+space.
+
 ## forgetRemote
 
 Install state is keyed to `outerSeq`, never a sticky flag. A second `ssh` to the
