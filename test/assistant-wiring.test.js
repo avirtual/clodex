@@ -16,7 +16,7 @@ const { createWebHost } = require('../web-host');
 const ROOT = path.join(__dirname, '..');
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const KEY = 'sk-ant-api03-FAKE-wiring-key-1a2b3c';
-const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
+const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
 const RECORD = (scope) => `id: ${scope}-20261201-aaaa\nscope: ${scope}\nnode: murmur\nwriter: ${scope}-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n`;
 const TICKET = { id: 't7', state: 'open', spec: 'Fix the board\n\nbody', events: [{ kind: 'add' }] };
 const CHANNELS = [
@@ -226,7 +226,7 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   assert.deepStrictEqual(shape, {
     home: 'string', accountDir: 'string', bin: 'string', recordsRoot: 'string', records: 'object', ports: 'object', fs: 'object',
     deliverAsOperator: 'function', resolveLead: 'function', ticketOf: 'function', hasTeam: 'function', listTeams: 'object', teamStamp: 'function', leadOf: 'function',
-    seatCursor: 'function', seatState: 'function', broadcast: 'function', membersChanged: 'function', proxyBase: 'object', onTicketEvent: 'function', notify: 'function', log: 'object', peerRows: 'object', peerConnection: 'object', phoneChanged: 'object', opClient: 'object',
+    seatCursor: 'function', seatState: 'function', broadcast: 'function', membersChanged: 'function', proxyBase: 'object', onTicketEvent: 'function', localHolds: 'function', answerLocal: 'function', onHoldEvent: 'function', notify: 'function', log: 'object', peerRows: 'object', peerConnection: 'object', phoneChanged: 'object', opClient: 'object',
   });
   const t = pathFor(w.registryDir, 'clodex-hand', 'transcript');
   fs.writeFileSync(t, 'abcdef');
@@ -253,7 +253,7 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
   const w = world();
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; }, proxyBase }));
   assert.deepStrictEqual(Object.keys(got).sort(), [
-    'accountDir', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'log', 'membersChanged', 'notify', 'onTicketEvent', 'opClient', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
+    'accountDir', 'answerLocal', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'localHolds', 'log', 'membersChanged', 'notify', 'onHoldEvent', 'onTicketEvent', 'opClient', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
   ]);
   assert.strictEqual(got.proxyBase, proxyBase);
 });

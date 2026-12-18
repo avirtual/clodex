@@ -744,7 +744,7 @@ test('consult and hand_over take a team or a peer label for scope and reach the 
 });
 
 const BOTH = ['message_lead', 'request_status'];
-const MAY = 'you may ask its lead and ask for a ticket\'s status';
+const MAY = 'you may ask its lead, ask for a ticket\'s status and answer its permission requests';
 const DECLINE_DEBIAN = 'This is a question for the debian team, not ops. I have not sent them anything.\n\nclaims: 1 not mine; needs debian';
 const holdSetup = (held, over = {}) => setup({
   memberIds: () => Object.keys(held), teamsOf: (id) => (held[id] || []).map((h) => (h.peer ? `${h.team} on ${h.peer}` : h.team)), holdsOf: (id) => held[id] || [], ...over,

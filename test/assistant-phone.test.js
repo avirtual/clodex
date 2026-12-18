@@ -18,7 +18,7 @@ const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const PAGE = path.join(ROOT, 'renderer', 'remote.html');
 const KEY = 'sk-ant-api03-FAKE-phone-key-4c5d6e';
 const SENT = 'PRIVATE-SENTINEL';
-const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
+const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
 const RECORD = 'id: clodex-20261201-aaaa\nscope: clodex\nnode: murmur\nwriter: clodex-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n';
 const LOCK_ID = { 111: 'utc:start-111' };
 const ROUTES = ['GET /api/assistant/snapshot', 'POST /api/assistant/message', 'POST /api/assistant/stop'];
