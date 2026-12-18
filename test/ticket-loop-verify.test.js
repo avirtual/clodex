@@ -9760,7 +9760,7 @@ async function reviewSpawnLoop(failures, message) {
   const repo = mkRepo();
   const head = commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const f = mkLoop({ repo });
-  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
+  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand', rounds: [rounds()[1]].map((x) => ({ ...x, round: 1 })) }]);
   const s = flakyCreate(f, failures, message);
   await f.m._runTicketLoop(f.team, 't1');
   await untilTrue(() => f.created.length > 0 || f.esc().length > 0);
