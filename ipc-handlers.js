@@ -2670,7 +2670,7 @@ function registerIpcHandlers(deps) {
   handle('seat:permission', (e, name, id, choiceId) => {
     const s = manager.sessions.get(String(name || ''));
     if (!s || s.workspaceId !== workspaceOfSender(e)) return { ok: false, error: 'no such session in this workspace' };
-    return manager.seatPermission(s.name, String(id), String(choiceId));
+    return manager.seatPermission(s.name, String(id), String(choiceId), 'desktop');
   });
 
   handle('seat:interrupt', (e, name) => {

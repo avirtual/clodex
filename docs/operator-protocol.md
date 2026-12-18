@@ -33,8 +33,8 @@ decides what that client may read: per client, per team, per verb.
 ## Scope model
 
 - Grants are client x team x verb. Read verbs: `board`, `ticket`, `team`,
-  `seats`, `seat_output`, `seat_files`, `events`. Act verbs: `message_lead`,
-  `request_status` (see Acts below).
+  `seats`, `seat_output`, `seat_files`, `events`, `holds`. Act verbs:
+  `message_lead`, `request_status`, `answer_permission` (see Acts below).
 - No wildcard team: `*` and empty team names are refused. A team with no grant
   row is refused, including a team created after the grant was written.
 - A grant belongs to the team it was given for, not to the name. Each team has
@@ -82,6 +82,7 @@ for the two node-level grants).
 | `records/:scope?q=&limit=` | `records` grant on `scope` | `{ total, records }`, newest first, metadata only; `q` keeps records holding every word; 404 for a scope with no records |
 | `records/:scope/:id` | `records` grant on `scope` | one record with its `text`; 404 for an id of another scope |
 | `inbox?limit=&before=` | `inbox` flag | `{ notes, unread }`, read only |
+| `holds?team=<team>` | `holds` | `{ team, holds }`: every pending permission request on a seat of that team (the same membership rule as `seats`), the lead's own included. A stream request row is `{ seat, incarnation, id, tool, title, detail, truncated, choices: [{ id, label }], ts, fingerprint, answerable[, reason] }`: `incarnation` is the seat record's `incarnation`, minted per spawn, so a replaced process has a new one; `detail` is the request's input as JSON text cut to 4000 bytes, `truncated` saying whether it was cut; `fingerprint` is sha256 hex over the canonical JSON (keys sorted) of `{ seat, incarnation, id, toolName, input }` with the full input. A seat held on a Codex prompt or a screen dialog is listed as `{ seat, incarnation, id: null, ts, answerable: false, reason }`. A request without a single-use allow and deny is `answerable: false` with its reason |
 | `events?after=<cursor>` | `events`, per event | an SSE stream; see Event stream |
 
 The suite token is refused here as on every non-suite route.
@@ -126,12 +127,23 @@ ticket store's events and from each seat's attention changes.
 
 - Event names: `ticket-opened`, `ticket-done`, `review-verdict`,
   `ticket-merged`, `ticket-escalated`, `ticket-held`, `ticket-blocked`,
-  `ticket-unblocked`, `ticket-cancelled`, `seat-attention`, plus `gap` and
-  `ping`. Each event frame carries `id: <cursor>`.
+  `ticket-unblocked`, `ticket-cancelled`, `seat-attention`, `hold`,
+  `hold_resolved`, plus `gap` and `ping`. Each event frame carries `id: <cursor>`.
 - Data holds host-made fields only: `cursor`, `kind`, `team`, `at`, and
   `ticket` (with `verdict` ACCEPT|REWORK and an integer `round` where they
   apply) or `seat` and `attention` (the attention kind, `null` when cleared).
   No title, spec, message or other free text.
+- `hold` (a stream permission request appeared) and `hold_resolved` (it was
+  answered or disappeared) carry `team`, `seat`, `incarnation`, `id` and
+  `fingerprint`; `hold_resolved` adds `outcome` (`allowed`, `denied` or
+  `gone`) and `by` (`lead` for a permit intent, `desktop` for the Requests
+  list, `operator` for `answer_permission`, `exit` when the seat's process
+  ended, `null` when the host does not know, as for a request the CLI
+  withdrew or a turn end).
+
+An event names a request but never quotes it: no tool name, title, detail or
+other text the seat wrote rides an event. A client that wants to show the
+request fetches it through `holds` and matches it by `id` and `fingerprint`.
 - Each event is checked against the client's `events` grant on its team when
   it is sent. A grant removed mid-stream stops that team's events on the open
   stream; revoking the client closes the stream. A grant change or revoke made with the owner command (another process) is noticed within about a second.
@@ -173,10 +185,12 @@ ticket store's events and from each seat's attention changes.
 |---|---|---|
 | `message_lead` | `{ op, verb, text }`, text at most 16 KB (413 above) | `text` |
 | `request_status` | `{ op, verb, ticket }`, the ticket must be on `:team` | the fixed status request the local Assistant sends for that ticket |
+| `answer_permission` | `{ op, verb, team, seat, id, fingerprint, answer }`, `team` equal to `:team`, `answer` exactly `allow` or `deny` | the single-use allow or the deny of that request, written to the seat; no text |
 
 - The node picks the recipient: the team manifest's lead, delivered through
   `manager.deliverAsOperator`, so the lead sees `[agent:from user]`. A body
-  with `seat`, `to` or `lead` is 400; any other unknown key is 400.
+  with `to`, `lead`, or `seat` on any verb but `answer_permission`, is 400;
+  any other unknown key is 400.
 - `op` is client-chosen, `[A-Za-z0-9_-]{8,64}`, and keyed per client (the
   peer principal acts as client `peer`, and the remote token from a cookie or
   `?token=` as client `operator`; `client` is never taken from the request). A grant miss at entry is
@@ -198,6 +212,20 @@ ticket store's events and from each seat's attention changes.
 - The same client and `op` again: no second delivery, the stored outcome is
   answered, also after a restart. Same `op` with another team, verb or text:
   `409 operation id reused`.
+- `answer_permission` goes to the seat, not the lead, so `seat` is allowed in
+  its body. At dispatch the node refuses, each with its own reason: a seat not
+  on `:team` (`seat <seat> is not on team <team>`), no such request on that
+  seat (`no such request`, also once it was answered), a fingerprint unlike
+  the request now held under that id (`request changed`), a seat on a Codex
+  prompt or not a stream seat, and a request with no single-use choice for
+  the answer (`no allow choice — available: …`; `allow` is never a
+  session-wide or persistent choice). Otherwise it answers through
+  `seatPermission` only (no terminal input, no dm to the seat), releases the
+  ticket's permission hold as a lead's permit does, and tells the ticket's
+  lead once on the permission channel that the operator answered it.
+  `delivered` means the answer was written to the seat. Of two answers to
+  one request under different `op`s, the first is delivered and the second
+  is `no such request`.
 - `GET /api/op/v1/ops/:op` returns the caller's own outcome, else 404.
 - Store: `<registry>/operator-ops.jsonl`, append-only, mode 0600, one row per
   state: `{ client, op, team, verb, hash, len, state, reason, time[, ticket] }`.

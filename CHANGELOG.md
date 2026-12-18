@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Operator protocol: a node lists the permission requests its seats are held on and accepts an allow or deny for one, bound to the exact request shown; a request that changed or was already answered is refused.
+
 ## 5.252.1 — 2026-12-18
 
 - Assistant: a question that names a machine or a team now reaches the member that holds it; before, the generalist could answer that it found nothing.

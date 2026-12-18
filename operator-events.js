@@ -8,6 +8,14 @@ const TICKET_RE = /^t\d+$/;
 const ATTENTION_RE = /^[a-z][a-z-]{0,31}$/;
 const CURSOR_RE = /^([0-9a-f]{16})\.(\d{1,15})$/;
 const SEAT_ATTENTION = 'seat-attention';
+const HOLD = 'hold';
+const HOLD_RESOLVED = 'hold_resolved';
+const HOLD_KINDS = Object.freeze([HOLD, HOLD_RESOLVED]);
+const HOLD_OUTCOMES = Object.freeze(['allowed', 'denied', 'gone']);
+const HOLD_BY = Object.freeze(['lead', 'desktop', 'operator', 'exit']);
+const HOLD_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+const INCARNATION_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+const { FINGERPRINT_RE } = require('./permission-holds');
 
 function createOperatorEvents({ crypto, now = Date.now, ringSize = RING_SIZE, bootId = null } = {}) {
   const boot = bootId || crypto.randomBytes(8).toString('hex');
@@ -48,6 +56,21 @@ function createOperatorEvents({ crypto, now = Date.now, ringSize = RING_SIZE, bo
     return push({ kind: SEAT_ATTENTION, team, seat, attention, at: now() });
   }
 
+  function pushHold(team, ev) {
+    const e = ev || {};
+    if (!HOLD_KINDS.includes(e.kind) || typeof team !== 'string' || !NAME_RE.test(team) || typeof e.seat !== 'string' || !NAME_RE.test(e.seat)) return null;
+    if (typeof e.id !== 'string' || !HOLD_ID_RE.test(e.id) || typeof e.fingerprint !== 'string' || !FINGERPRINT_RE.test(e.fingerprint)) return null;
+    const incarnation = typeof e.incarnation === 'string' && INCARNATION_RE.test(e.incarnation) ? e.incarnation : null;
+    const base = { kind: e.kind, team, seat: e.seat, incarnation, id: e.id, fingerprint: e.fingerprint };
+    if (e.kind === HOLD) return push({ ...base, at: now() });
+    return push({
+      ...base,
+      outcome: HOLD_OUTCOMES.includes(e.outcome) ? e.outcome : 'gone',
+      by: HOLD_BY.includes(e.by) ? e.by : null,
+      at: now(),
+    });
+  }
+
   function parseCursor(raw) {
     const m = CURSOR_RE.exec(String(raw));
     return m ? { boot: m[1], seq: Number(m[2]) } : null;
@@ -67,7 +90,7 @@ function createOperatorEvents({ crypto, now = Date.now, ringSize = RING_SIZE, bo
     return () => { listeners.delete(fn); };
   }
 
-  return { pushTicket, pushAttention, since, on, parseCursor, cursor: () => cursorOf(seq), bootId: boot };
+  return { pushTicket, pushAttention, pushHold, since, on, parseCursor, cursor: () => cursorOf(seq), bootId: boot };
 }
 
-module.exports = { createOperatorEvents, RING_SIZE, SEAT_ATTENTION, CURSOR_RE };
+module.exports = { createOperatorEvents, RING_SIZE, SEAT_ATTENTION, HOLD, HOLD_RESOLVED, CURSOR_RE };

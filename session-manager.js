@@ -303,6 +303,7 @@ const { foldDraft, HOLD_MAX_MS: HINT_HOLD_MAX_MS } = require('./hint-arm');
 const { didGrow, parsePsRows, descendantPids } = require('./stall-evidence');
 const { seatHasPlugin } = require('./plugin-api');
 const { classifyBootScreen, bootDialogNote, scanCodexState, codexPromptLabel, CODEX_PERMIT_REFUSAL, CODEX_NOT_READY_REASON } = require('./attention');
+const { holdFingerprint, streamHoldRow, screenHoldRow, SCREEN_REASON } = require('./permission-holds');
 const BOOT_SCREEN_TAIL = 16 * 1024;
 const { readTeamJson } = require('./team-prompt-dir');
 const { ensureSeatLink, renameSeat, removeSeat, renameTargets, pathInUse, seatMessagesDirRefusal } = require('./seat-layout');
@@ -935,7 +936,7 @@ function createSessionManager(deps) {
     readSystemPromptBody,
     getPersistence, getTemplates, getUiSettings, getEnvScopes, getMcpLibrary, getAccounts, getPromptLibrary, getAgentLibrary, getRemoteServer, getPeerManager, getRemindScheduler, getReminders, getMisfires, getNotifications,
     getWorkspaces, readCtxFor,
-    getPluginHooks, onAttention, onActivity,
+    getPluginHooks, onAttention, onActivity, onPermissionHold,
     getUserDataPath, openPath, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
     suiteRestartJobs, restartWaitState, hostHold,
     restartSession,
@@ -3680,8 +3681,10 @@ function createSessionManager(deps) {
       }
       if (!s.streamPermissions) s.streamPermissions = new Map();
       const ts = Date.now();
+      const prior = s.streamPermissions.get(rec.id);
       s.streamPermissions.set(rec.id, { ...rec, ts });
       s._streamPermRev = (s._streamPermRev || 0) + 1;
+      if (!prior || this._holdFingerprint(s, prior) !== this._holdFingerprint(s, rec)) this._emitHold(s, 'hold', rec);
       this._setAttention(s, { kind: 'permission', ts, message: rec.displayName + (rec.preview ? ': ' + rec.preview : '') });
       this._relayPermissionToLead(s, rec.id);
       this._broadcast('ipc-message', {
@@ -3701,10 +3704,38 @@ function createSessionManager(deps) {
       this._sendToSession(s.name, 'transcript-changed', s.name);
     }
 
-    _dropStreamPermissions(s) {
+    _holdFingerprint(s, rec) {
+      return holdFingerprint(s.name, s.incarnation || null, rec);
+    }
+
+    _emitHold(s, kind, rec, extra = {}) {
+      if (typeof onPermissionHold !== 'function' || !rec) return;
+      try { onPermissionHold(s.name, { kind, seat: s.name, incarnation: s.incarnation || null, id: rec.id, fingerprint: this._holdFingerprint(s, rec), ...extra }); } catch {}
+    }
+
+    permissionHoldRows() {
+      const rows = [];
+      for (const s of this.sessions.values()) {
+        if (!s || s._dead || !s.agentType) continue;
+        const inc = s.incarnation || null;
+        const codex = this._codexHolds(s);
+        if (s.streamPermissions && s.streamPermissions.size) {
+          for (const rec of s.streamPermissions.values()) rows.push(streamHoldRow(s.name, inc, rec, codex ? CODEX_PERMIT_REFUSAL : null));
+        } else if (codex) {
+          rows.push(screenHoldRow(s.name, inc, s._codexPrompt ? s._codexPrompt.ts : null, CODEX_PERMIT_REFUSAL));
+        } else if (s._bootDialog || (s.needsAttention && s.needsAttention.kind === 'permission')) {
+          rows.push(screenHoldRow(s.name, inc, s._bootDialogTs || (s.needsAttention && s.needsAttention.ts), SCREEN_REASON));
+        }
+      }
+      return rows;
+    }
+
+    _dropStreamPermissions(s, by = null) {
       const had = !!(s.streamPermissions && s.streamPermissions.size);
       if (had) {
+        const gone = [...s.streamPermissions.values()];
         s.streamPermissions.clear();
+        for (const rec of gone) this._emitHold(s, 'hold_resolved', rec, { outcome: 'gone', by });
         this._releasePermissionHold(s);
         s._streamPermRev = (s._streamPermRev || 0) + 1;
       }
@@ -3713,29 +3744,35 @@ function createSessionManager(deps) {
     }
 
     _cancelStreamPermission(s, id) {
+      const rec = s.streamPermissions && s.streamPermissions.get(id);
       if (!s.streamPermissions || !s.streamPermissions.delete(id)) return;
+      this._emitHold(s, 'hold_resolved', rec, { outcome: 'gone', by: null });
       this._releasePermissionHold(s);
       s._streamPermRev = (s._streamPermRev || 0) + 1;
       if (!s.streamPermissions.size && s.needsAttention && s.needsAttention.kind === 'permission') this._setAttention(s, null);
       this._sendToSession(s.name, 'transcript-changed', s.name);
     }
 
-    seatPermission(name, id, choiceId) {
+    seatPermission(name, id, choiceId, by = null) {
       const s = this.sessions.get(name);
       if (!s) return { ok: false, error: 'no such session' };
       if (s.io !== 'stream') return { ok: false, error: 'not a stream seat' };
       if (!s.streamPermissions || !s.streamPermissions.has(id)) return { ok: false, error: 'no such request' };
       if (!s.streamCodec || typeof s.streamCodec.encodePermission !== 'function') return { ok: false, error: 'codec cannot answer' };
+      const rec = s.streamPermissions.get(id);
       const wire = s.streamCodec.encodePermission(id, choiceId);
       s.streamPermissions.delete(id);
       this._releasePermissionHold(s);
       s._streamPermRev = (s._streamPermRev || 0) + 1;
       if (wire == null) {
+        this._emitHold(s, 'hold_resolved', rec, { outcome: 'gone', by: null });
         if (!s.streamPermissions.size && s.needsAttention && s.needsAttention.kind === 'permission') this._setAttention(s, null);
         this._sendToSession(s.name, 'transcript-changed', s.name);
         return { ok: false, error: 'request is stale' };
       }
       for (const obj of Array.isArray(wire) ? wire : [wire]) this._streamSend(s, obj);
+      const chosen = (Array.isArray(rec.choices) ? rec.choices : []).find((c) => c && c.id === choiceId);
+      this._emitHold(s, 'hold_resolved', rec, { outcome: (chosen ? chosen.kind === 'deny' : choiceId === 'deny') ? 'denied' : 'allowed', by });
       if (!s.streamPermissions.size) this._setAttention(s, null);
       this._sendToSession(s.name, 'transcript-changed', s.name);
       return { ok: true };
@@ -3768,7 +3805,7 @@ function createSessionManager(deps) {
       if (ev.close) {
         this._clearStreamResultHold(s);
         this._clearStreamInitWatchdog(s);
-        this._dropStreamPermissions(s);
+        this._dropStreamPermissions(s, 'exit');
         if (s._controlAcks) for (const settle of s._controlAcks.values()) settle({ ok: false, error: 'the CLI exited' });
         if (s._controlAcks) s._controlAcks.clear();
         const { code, signal } = ev.close;

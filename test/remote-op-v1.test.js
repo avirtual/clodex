@@ -227,7 +227,7 @@ test('the peer credential reads op routes as the unscoped peer principal; the sa
   for (const [p] of op) got.push([p, (await req(p, { headers: bearer(OP) })).status]);
   assert.deepStrictEqual(got, op);
   const hello = (await req('/api/op/v1/hello', { headers: bearer(OP) })).json;
-  const every = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'events', 'message_lead', 'request_status'];
+  const every = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'events', 'holds', 'message_lead', 'request_status', 'answer_permission'];
   assert.deepStrictEqual([hello.client, hello.unscoped, hello.grants, hello.records, hello.inbox], [
     { id: 'peer', label: 'peer link' }, true,
     [{ team: 'a', verbs: every, teamId: null, gone: false }, { team: 'b', verbs: every, teamId: null, gone: false }],
