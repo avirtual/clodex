@@ -500,6 +500,34 @@ async function refState(cwd, ref) {
   return r.code === 1 ? 'gone' : 'unknown';
 }
 
+function linkedTreeSync(root, dir) {
+  if (!root || !dir || !fs.existsSync(dir)) return null;
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const top = gitSync(dir, ['rev-parse', '--show-toplevel']);
+  const common = gitSync(dir, ['rev-parse', '--git-common-dir']);
+  const rootTop = gitSync(root, ['rev-parse', '--show-toplevel']);
+  const rootCommon = gitSync(root, ['rev-parse', '--git-common-dir']);
+  if (!top.ok || !common.ok || !rootTop.ok || !rootCommon.ok) return null;
+  const treePath = real(top.stdout.trim());
+  if (!treePath || treePath === real(rootTop.stdout.trim())) return null;
+  if (real(path.resolve(dir, common.stdout.trim())) !== real(path.resolve(root, rootCommon.stdout.trim()))) return null;
+  const br = gitSync(dir, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  const branch = br.ok ? br.stdout.trim() : '';
+  return branch ? { path: treePath, branch } : null;
+}
+
+function mergeBaseSync(cwd, a, b) {
+  if (!cwd || !a || !b) return null;
+  const r = gitSync(cwd, ['merge-base', a, b]);
+  const sha = r.ok ? r.stdout.trim().split('\n')[0] : '';
+  return /^[0-9a-f]{7,40}$/.test(sha) ? sha : null;
+}
+
+function currentBranchSync(cwd) {
+  const r = gitSync(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  return r.ok ? (r.stdout.trim() || null) : null;
+}
+
 function headShaSync(dir) {
   if (!dir || !fs.existsSync(dir)) return null;
   try {
@@ -1574,5 +1602,5 @@ module.exports = {
   repoToplevel, createWorktree, addBranchWorktree, removeWorktree, isDirty, defaultWorktreePath,
   defaultBranch, defaultBranchSync, mergeTargetFor, mergeTargetForSync, localBranches, repoInfo, listWorktrees, commitsOnBranch, isMerged, deleteBranch, deleteBranchIfAt,
   diffText, diffNames, mergeBase, fileAt, currentBranch, mergeNoFf, mergeCheck, revertCommit, initRepo, hasCommit,
-  checkoutDetached, headSha, headShaSync, headLogSync, revParse, revParseSync, refState, relativizeWorktreePointers, relativePointersRefusal, git,
+  checkoutDetached, headSha, headShaSync, headLogSync, linkedTreeSync, mergeBaseSync, currentBranchSync, revParse, revParseSync, refState, relativizeWorktreePointers, relativePointersRefusal, git,
 };

@@ -20531,6 +20531,105 @@ test('task start: a create that failed on its own error while another start of t
   fsReal.rmSync(root, { recursive: true, force: true });
 });
 
+async function failedFirstSpawnThenAssign({ keepTree = false } = {}) {
+  const { root, repo } = mkGitRepo();
+  const realGw = require('../git-worktree');
+  const f = mkTicketWt(repo, {}, keepTree
+    ? { gitWorktree: { ...realGw, removeWorktree: async () => ({ ok: false }) } }
+    : {});
+  const replies = [];
+  f.m._injectText = (t, msg) => { replies.push(msg); return { queued: true }; };
+  f.m._runTicketLoop = () => {};
+  f.m.create = async () => { throw new Error('spawn claude failed: no pid'); };
+  f.seat('lead');
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'add', who: 'hand', id: null, body: 'job one' });
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'start', who: null, id: 't1', body: '' });
+  await until(() => replies.some((r) => /failed to spawn/.test(r)));
+  assert.strictEqual(f.one('t1').assignee, 'hand', 'ENTER: the first spawn failed and left the ticket on the role');
+  const branches = () => require('node:child_process').execFileSync('git', ['-C', repo, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).split('\n').filter(Boolean).sort();
+  const firstBranches = branches();
+  assert.strictEqual(firstBranches.length, 2, `ENTER: the branch was cut and survived the failed spawn: ${firstBranches.join(' ')}`);
+  f.m.create = async (...args) => { f.seat(args[0], args[2]); return { name: args[0] }; };
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'assign', who: 'hand', id: 't1', body: '' });
+  await until(() => f.m.sessions.has('team-hand-1'));
+  const seatName = f.m.sessions.has('team-hand-1') ? 'team-hand-1' : null;
+  assert.ok(seatName, `ENTER: the re-assign seated a hand: ${replies.join(' | ')}`);
+  const base = require('node:child_process').execFileSync('git', ['-C', repo, 'rev-parse', 'master'], { encoding: 'utf8' }).trim();
+  const listed = await realGw.listWorktrees(repo);
+  return { f, root, repo, replies, base, branches, firstBranches, listed, seatName };
+}
+
+test('task assign after a failed first spawn: the ticket records branch, tree and base as a clean start would', async () => {
+  const { f, root, base, branches, firstBranches, listed } = await failedFirstSpawnThenAssign();
+  const t = f.one('t1');
+  const branch = firstBranches.find((b) => b !== 'master');
+  const tree = listed.worktrees.find((w) => !w.isMain);
+  assert.deepStrictEqual(t.worktree, { path: tree.path, branch, baseSha: base, baseBranch: 'master' }, '_ticketForkPoint supplies the base a re-minted branch lacks');
+  assert.deepStrictEqual(branches(), firstBranches, 'no second branch was cut');
+  assert.strictEqual(listed.worktrees.length, 2, 'one tree beside the main checkout');
+  fsReal.rmSync(root, { recursive: true, force: true });
+});
+
+test('task assign after a failed first spawn that left its tree behind adopts that tree, no -2 copy', async () => {
+  const { f, root, base, branches, firstBranches, listed } = await failedFirstSpawnThenAssign({ keepTree: true });
+  const t = f.one('t1');
+  const branch = firstBranches.find((b) => b !== 'master');
+  const trees = listed.worktrees.filter((w) => !w.isMain);
+  assert.strictEqual(trees.length, 1, `one tree, not a -2 copy: ${trees.map((w) => w.path).join(' ')}`);
+  assert.deepStrictEqual(t.worktree, { path: trees[0].path, branch, baseSha: base, baseBranch: 'master' }, '_orphanTicketTree adopts the tree the failed spawn left');
+  assert.deepStrictEqual(branches(), firstBranches, 'no second branch was cut');
+  fsReal.rmSync(root, { recursive: true, force: true });
+});
+
+test('task done after a failed first spawn and a re-assign enters verify', async () => {
+  const { f, root, seatName } = await failedFirstSpawnThenAssign();
+  f.m._handleTask(f.m.sessions.get(seatName), { type: 'task', sub: 'done', id: 't1', who: null, body: 'shipped it' });
+  const t = f.one('t1');
+  assert.strictEqual(t.state, 'done', 'ENTER: the close landed');
+  assert.strictEqual(t.loopStep, 'verify');
+  fsReal.rmSync(root, { recursive: true, force: true });
+});
+
+async function seatInTreeWithNoRecord({ role } = {}) {
+  const { root, repo } = mkGitRepo();
+  const f = mkTicketWt(repo);
+  f.m._injectText = () => ({ queued: true });
+  f.m._runTicketLoop = () => {};
+  f.m.create = async (...args) => { f.seat(args[0], args[2]); return { name: args[0] }; };
+  f.seat('lead');
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'add', who: 'hand', id: null, body: 'job one' });
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'start', who: null, id: 't1', body: '' });
+  await until(() => f.m.sessions.has('team-hand-1'));
+  const recorded = f.one('t1').worktree;
+  assert.ok(recorded && recorded.branch && recorded.baseSha, 'ENTER: the clean start recorded a branch');
+  const all = f.tstore.load(repo);
+  delete all.find((x) => x.id === 't1').worktree;
+  f.tstore.save(repo, all);
+  if (role) f.team.roles.hand.dispatch = role;
+  return { f, root, recorded };
+}
+
+test('task done from a seat in its ticket-named worktree with no branch on the record adopts the branch and enters verify', async () => {
+  const { f, root, recorded } = await seatInTreeWithNoRecord();
+  assert.strictEqual(f.one('t1').worktree, undefined, 'ENTER: the record names no branch');
+  f.m._handleTask(f.m.sessions.get('team-hand-1'), { type: 'task', sub: 'done', id: 't1', who: null, body: 'shipped it' });
+  const t = f.one('t1');
+  assert.strictEqual(t.state, 'done', 'ENTER: the close landed');
+  assert.strictEqual(t.loopStep, 'verify');
+  assert.deepStrictEqual(t.worktree, recorded, '_adoptSeatBranch records the seat tree');
+  fsReal.rmSync(root, { recursive: true, force: true });
+});
+
+test('task done with no branch on the record from a role that is not worktree-dispatch still closes without review', async () => {
+  const { f, root } = await seatInTreeWithNoRecord({ role: 'standing' });
+  f.m._handleTask(f.m.sessions.get('team-hand-1'), { type: 'task', sub: 'done', id: 't1', who: null, body: 'shipped it' });
+  const t = f.one('t1');
+  assert.strictEqual(t.state, 'done', 'ENTER: the close landed');
+  assert.strictEqual(t.loopStep, undefined);
+  assert.strictEqual(t.worktree, undefined);
+  fsReal.rmSync(root, { recursive: true, force: true });
+});
+
 // ── task start: the worktree arm's two refusals ────────────────────────────
 // Every other _taskStart test runs on the non-worktree fixture, so both of these
 // refusals — the ones guarding the collision this whole field exists to prevent

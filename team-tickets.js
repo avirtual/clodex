@@ -6150,6 +6150,22 @@ function createTicketMethods(deps, shared) {
       return { path: wt.path, branch: wt.branch, ...(wt.baseSha ? { baseSha: wt.baseSha } : {}), ...(wt.baseBranch ? { baseBranch: wt.baseBranch } : {}) };
     },
 
+    async _orphanTicketTree(team, branch) {
+      let listed;
+      try { listed = await gitWorktree.listWorktrees(team.root); } catch { return null; }
+      if (!listed || !listed.ok) return null;
+      const hit = listed.worktrees.find((e) => e.path && !e.isMain && !e.prunable && !e.locked && e.branch === branch);
+      if (!hit) return null;
+      try { if (!fs.existsSync(path.join(hit.path, '.git'))) return null; } catch { return null; }
+      if (this._ticketTreeHolder(hit.path)) return null;
+      return { ok: true, path: hit.path, branch, baseSha: null };
+    },
+
+    async _ticketForkPoint(team, base, branch) {
+      const mb = await gitWorktree.mergeBase(team.root, base, branch).catch(() => null);
+      return (mb && mb.ok && mb.sha) || null;
+    },
+
     async _rootBaseBranch(team) {
       const cur = await gitWorktree.currentBranch(team.root).catch(() => null);
       const branch = cur && cur.ok && cur.branch ? cur.branch : null;
@@ -6640,8 +6656,10 @@ function createTicketMethods(deps, shared) {
               reply(base.error);
               return;
             }
-            const inRoot = this._treesInRoot(team) ? this._inRootTreeTarget(team, seat.branch) : null;
-            const r = await gitWorktree.createWorktree(team.root, seat.branch, { base: ticket.staging || 'HEAD', ...(inRoot ? { targetPath: inRoot.targetPath } : {}) });
+            const orphan = ticket.worktree && ticket.worktree.path ? null : await this._orphanTicketTree(team, seat.branch);
+            const inRoot = orphan || !this._treesInRoot(team) ? null : this._inRootTreeTarget(team, seat.branch);
+            const r = orphan || await gitWorktree.createWorktree(team.root, seat.branch, { base: ticket.staging || 'HEAD', ...(inRoot ? { targetPath: inRoot.targetPath } : {}) });
+            if (orphan) reused = true;
             if (!r || !r.ok) {
               getPersistence().remove(seat.name);
               // Un-pin only when the ticket names no tree: with one, a role-assigned ticket's live WORK IN: pointer is replayed into every seat filling the role.
@@ -6656,7 +6674,7 @@ function createTicketMethods(deps, shared) {
             // (only when the branch matches) or `loopEligible` silently goes false; the HEAD it forked from has moved by close time.
             const prior = (ticket.worktree && ticket.worktree.branch === r.branch)
               ? ticket.worktree.baseSha : null;
-            const keep = r.baseSha || prior || null;
+            const keep = r.baseSha || prior || await this._ticketForkPoint(team, base.branch || ticket.staging || 'HEAD', r.branch);
             wt = { path: r.path, branch: r.branch, ...(keep ? { baseSha: keep } : {}), ...(base.branch ? { baseBranch: base.branch } : {}) };
           }
           // Skipped for a spawn seat rather than writing `worktree: null`: absent is what every reader tests for, and a stored null is a second spelling of it.
@@ -7309,6 +7327,7 @@ function createTicketMethods(deps, shared) {
       ticket.lastActivityAt = reentry ? Date.now() : ticket.closedAt;
       // loopStep is stamped in the same write that closes it:
       // a process dying between close and a later stamp would leave a done ticket nothing ever nudges.
+      if (!reentry && ticket.done !== 'report') this._adoptSeatBranch(team, ticket, session, myRole);
       const loopEligible = ticket.done === 'report' ? true : !!(ticket.worktree && ticket.worktree.branch && ticket.worktree.baseSha);
       if (boxHeld) this._releaseBoxHold(ticket, session.name, 'task-done');
       delete ticket.homeBypass;
@@ -7360,6 +7379,22 @@ function createTicketMethods(deps, shared) {
         }, failed).catch((e) => log.warn('intent', `task done ${ticket.id}: close-out reply failed: ${String((e && e.message) || e).split('\n')[0]}`));
       }
       if (loopEligible) this._runTicketLoop(team, ticket.id);
+    },
+
+    _adoptSeatBranch(team, ticket, session, myRole) {
+      const had = ticket.worktree || null;
+      if (had && had.branch && had.baseSha) return;
+      if (this._ticketDispatchMode(team, ticket.role || myRole, ticket).mode !== 'worktree') return;
+      const tree = gitWorktree.linkedTreeSync(team.root, session && session.cwd);
+      if (!tree) return;
+      const id = String(ticket.id);
+      if (tree.branch !== id && !tree.branch.startsWith(`${id}-`)) return;
+      if (had && had.branch && had.branch !== tree.branch) return;
+      const baseBranch = (had && had.baseBranch) || ticket.staging || gitWorktree.currentBranchSync(team.root);
+      const baseSha = gitWorktree.mergeBaseSync(team.root, baseBranch || 'HEAD', tree.branch);
+      if (!baseSha) return;
+      ticket.worktree = { path: tree.path, branch: tree.branch, baseSha, ...(baseBranch ? { baseBranch } : {}) };
+      log.info('intent', `task done ${ticket.id}: adopted branch ${tree.branch} @ ${tree.path} from ${session.name}, whose ticket record named none`);
     },
 
     _liveReviewerSeat(team, t) {
