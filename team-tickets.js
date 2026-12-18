@@ -8907,7 +8907,7 @@ function createTicketMethods(deps, shared) {
       const hold = ticket.loopStep === 'verify' && ticket.verifyHold ? ticket.verifyHold : null;
       const verifyStep = !!hold && hold.step === step && hold.recovery === 'infra';
       if (step !== RETRY_REVIEW_STEP && !verifyStep) {
-        reply(`error: ticket ${id} escalated at "${step}", a step task retry does not re-run — it covers "${RETRY_REVIEW_STEP}" and a verify check that could not run. ${this._retryElsewhere(ticket, step, hold)}`);
+        reply(`error: ticket ${id} escalated at "${step}", a step task retry does not re-run — it covers "${RETRY_REVIEW_STEP}" and a verify that could not start. ${this._retryElsewhere(ticket, step, hold)}`);
         return;
       }
       const report = ticket.done === 'report';
