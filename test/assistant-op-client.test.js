@@ -75,7 +75,7 @@ test('each remote port returns the peer port\'s shape from the op/v1 routes, and
   assert.deepStrictEqual(asked.map((a) => a.query), [{ limit: 500 }]);
   assert.strictEqual(await ports.seatFiles({ ...q, seat: 'h1', kind: 'files' }), 'changed files of h1 on that machine: {"cwd":"/r/a","files":["a.js"]}');
   assert.strictEqual((await ports.seatFiles({ ...q, seat: 'h1', kind: 'fileDiff', path: 'a.js' })).reason, 'that machine does not serve a file diff; ask for files or filePeek');
-  assert.deepStrictEqual(await ports.inbox({ ...q, unread: true }), [{ id: 'n2', from: 'lead-a', time: '1970-01-01T00:00:01.000Z', text: 'yo' }]);
+  assert.deepStrictEqual(await ports.inbox({ ...q, unread: true }), { total: 1, atLeast: false, notes: [{ id: 'n2', from: 'lead-a', time: '1970-01-01T00:00:01.000Z', text: 'yo' }] });
 });
 
 test('a denied, revoked, unreachable or addressless node reads as unavailable in the operator\'s words, never with the node\'s own text', async () => {
@@ -105,9 +105,9 @@ test('the chooser sends each port to the remote ports only for a node with a tok
   const p = choosePeerPorts({ peer: side('peer'), remote: side('remote'), connected: (n) => tokens.has(n) });
   const table = [
     ['with', 'board', 'remote'], ['with', 'ticket', 'remote'], ['with', 'team', 'remote'], ['with', 'seats', 'remote'],
-    ['with', 'seatOutput', 'remote'], ['with', 'seatFiles', 'remote'], ['with', 'inbox', 'remote'], ['with', 'records', 'remote'],
+    ['with', 'seatOutput', 'remote'], ['with', 'seatFiles', 'remote'], ['with', 'inbox', 'remote'], ['with', 'records', 'remote'], ['with', 'activity', 'remote'], ['with', 'cost', 'remote'],
     ['without', 'board', 'peer'], ['without', 'ticket', 'peer'], ['without', 'team', 'peer'], ['without', 'seats', 'peer'],
-    ['without', 'seatOutput', 'peer'], ['without', 'seatFiles', 'peer'], ['without', 'inbox', 'peer'], ['without', 'records', 'peer'],
+    ['without', 'seatOutput', 'peer'], ['without', 'seatFiles', 'peer'], ['without', 'inbox', 'peer'], ['without', 'records', 'peer'], ['without', 'activity', 'peer'], ['without', 'cost', 'peer'],
   ];
   assert.strictEqual(table.length, PEER_PORTS.length * 2);
   for (const [node, port, want] of table) assert.strictEqual(await p[port]({ node, team: 'alpha' }), want, `${node} ${port}`);
@@ -149,7 +149,7 @@ test('seat_files and inbox on a peer reach the node only when it has a token; wi
   assert.ok(f.reply.endsWith('\n>>>'));
   const i = await run('inbox', inbox);
   assert.strictEqual(i.status, 'ok');
-  assert.match(i.reply, /\n<<<\ninbox: 2 notes\n/);
+  assert.match(i.reply, /\n<<<\ninbox: 2 notes shown of 2 in all\n/);
   assert.deepStrictEqual(asked.map((a) => a.route), ['teams/alpha/seats/h1/files', 'teams/alpha', 'inbox']);
 });
 
@@ -162,8 +162,8 @@ test('a remote inbox read for a team keeps only notes from that team\'s roster s
   ];
   const { ports } = remoteOf({ inbox: { ok: true, value: { notes } } });
   const got = await ports.inbox({ node: PEER, team: 'alpha' });
-  assert.deepStrictEqual(got.map((n) => n.id), ['n1', 'n4']);
-  assert.deepStrictEqual((await ports.inbox({ node: PEER })).map((n) => n.id), ['n1', 'n2', 'n3', 'n4']);
+  assert.deepStrictEqual(got.notes.map((n) => n.id), ['n1', 'n4']);
+  assert.deepStrictEqual((await ports.inbox({ node: PEER })).notes.map((n) => n.id), ['n1', 'n2', 'n3', 'n4']);
   const denied = remoteOf({ 'teams/alpha': { ok: false, code: 'denied', status: 403 }, inbox: { ok: true, value: { notes } } });
   const v = await denied.ports.inbox({ node: PEER, team: 'alpha' });
   assert.ok(isUnavailable(v));

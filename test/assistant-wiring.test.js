@@ -16,7 +16,7 @@ const { createWebHost } = require('../web-host');
 const ROOT = path.join(__dirname, '..');
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const KEY = 'sk-ant-api03-FAKE-wiring-key-1a2b3c';
-const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
+const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
 const RECORD = (scope) => `id: ${scope}-20261201-aaaa\nscope: ${scope}\nnode: murmur\nwriter: ${scope}-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n`;
 const TICKET = { id: 't7', state: 'open', spec: 'Fix the board\n\nbody', events: [{ kind: 'add' }] };
 const CHANNELS = [
@@ -277,7 +277,7 @@ test('with a peer manager, the peer ports choose per node by the client token st
   const w = world();
   const rows = [{ id: 'p1', label: 'm', url: 'http://m:7900' }];
   createOpAssistant(w.deps({ getPeerManager: () => ({ get: () => null }), peerRows: () => rows, createService: (o) => { got = o; return { dispose() {} }; } }));
-  assert.deepStrictEqual(Object.keys(got.ports.peer).sort(), ['board', 'connected', 'inbox', 'records', 'seatFiles', 'seatOutput', 'seats', 'team', 'ticket']);
+  assert.deepStrictEqual(Object.keys(got.ports.peer).sort(), ['activity', 'board', 'connected', 'cost', 'inbox', 'records', 'seatFiles', 'seatOutput', 'seats', 'team', 'ticket']);
   assert.deepStrictEqual(Object.keys(got.opClient).sort(), ['clearToken', 'forNode', 'has', 'probe', 'probed', 'setToken', 'stored']);
   assert.strictEqual(got.opClient.setToken('p1', `opc_${'0'.repeat(64)}`).ok, true);
   assert.ok(fs.existsSync(path.join(w.registryDir, 'assistant', 'op-tokens.json')));

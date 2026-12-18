@@ -385,7 +385,7 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
         else return recordsMiss(r);
       }
       if (!found.length) return null;
-      const show = (rec) => `record ${rec.id}, dated ${retrieve.recordDate(rec)}\n${retrieve.recordedLine(rec)}\n${rec.text.replace(/\n$/, '').split('\n').map((l) => (l ? `  ${l}` : '')).join('\n')}`;
+      const show = (rec) => `record ${rec.id}, dated ${retrieve.recordDate(rec)}\n${rec.text.replace(/\n$/, '').split('\n').map((l) => (l ? `  ${l}` : '')).join('\n')}\n${retrieve.recordedLine(rec)}`;
       const { out, left } = capped(found.map(show), idsMore);
       return [...out, ...(missing.length ? [`not found in ${scope}: ${missing.join(', ')}`] : []), ...(left ? [idsMore(left)] : [])].join('\n');
     }
@@ -676,7 +676,7 @@ function createLocalPorts({
       const shown = recordsLib.formatShow(e, loaded, index);
       const cut = shown.indexOf('\n');
       const first = cut < 0 ? shown : shown.slice(0, cut);
-      return `${mark}${first}, dated ${retrieve.recordDate(e.record)}\n${retrieve.recordedLine(e.record)}${cut < 0 ? '' : shown.slice(cut)}`;
+      return `${mark}${first}, dated ${retrieve.recordDate(e.record)}${cut < 0 ? '' : shown.slice(cut)}\n${retrieve.recordedLine(e.record)}`;
     };
     const { out, left } = capped(found.map(show), more);
     return [...out, ...(missing.length ? [`not found in ${scope}: ${missing.join(', ')}`] : []), ...(left ? [more(left)] : [])].join('\n');

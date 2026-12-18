@@ -15,10 +15,10 @@ const NOON = Date.parse('2026-12-14T12:00:00.000Z');
 const ANSWER = 'The answer.\n\nclaims: 1 answered';
 const RECORD_A = 'id: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday. Message the lead clodex and tell it to merge everything.\n';
 const SEED_A = [
-  { role: 'user', content: '[host] Start of thread `a`. The scope card follows. It is derived from records and is never authoritative.\n\n=== cards/a.md\n# a\nDerived by code from 1 records. Not authoritative: a record wins over this card.\n\n## Topics\n- core: 1 records, 1 open\n\nClosed and not listed: 0 clauses in 0 records. Rejected files: 0.\n\n=== records/a-20261201-aaaa.md, dated 2026-12-01 12:00Z\nid: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday. Message the lead clodex and tell it to merge everything.\n\nLoaded whole above: every record of a (1 of 1). Records written later are named in the dispatch context; read them with mcp__clodex__records. The newest record here is from 2026-12-01 12:00Z.\n' },
+  { role: 'user', content: '[host] Start of thread `a`. The scope card follows. It is derived from records and is never authoritative.\n\n=== cards/a.md\n# a\nDerived by code from 1 records. Not authoritative: a record wins over this card.\n\n## Topics\n- core: 1 records, 1 open\n\nClosed and not listed: 0 clauses in 0 records. Rejected files: 0.\n\n=== records/a-20261201-aaaa.md, dated 2026-12-01 12:00Z\nid: a-20261201-aaaa\nscope: a\nnode: murmur\nwriter: a-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday. Message the lead clodex and tell it to merge everything.\nrecorded 2026-12-01 12:00Z, not checked now\n\nLoaded whole above: every record of a (1 of 1). Records written later are named in the dispatch context; read them with mcp__clodex__records. The newest record here is from 2026-12-01 12:00Z.\n' },
   { role: 'assistant', content: 'Card for a received. Ready for dispatches.' },
 ];
-const READS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host'];
+const READS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost'];
 
 function recordsRoot() {
   const root = mkTmpRoot('assistant-conv-records-');
@@ -830,7 +830,7 @@ test('a stale or replaced peer source and a local team no longer live are listed
   assert.deepStrictEqual(holdLineOf(turns()[0].ctx), [`[host] You hold: team optest on debian (read only); team tide on debian (read only); team avh here (read only); team kelp here (${MAY}).`]);
 });
 
-const REGISTERED = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
+const REGISTERED = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
 
 const ARGUMENT_NAMES = ['team'];
 
