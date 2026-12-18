@@ -1,6 +1,6 @@
 'use strict';
 
-const { titleLine } = require('./tickets-store');
+const { titleLine, mustFixTitles } = require('./tickets-store');
 const { parseTeamLedger, TEAM_LEDGER_FILE } = require('./team-cost');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -8,10 +8,27 @@ const DEFAULT_WINDOW_MS = DAY_MS;
 const MAX_WINDOW_MS = 31 * DAY_MS;
 const ROWS_MAX_BYTES = 11 * 1024;
 const TITLE_CHARS = 100;
-const REASON_CHARS = 160;
+const REASON_CHARS = 100;
+const SHA_CHARS = 12;
+const ROW_ROUND = Object.freeze({ shown: 1, chars: 80 });
+const TICKET_ROUND = Object.freeze({ shown: 3, chars: 120 });
+const REASON_NOT_KEPT = 'reason not kept';
 const TOP_TICKETS = 5;
-const KINDS = Object.freeze(['filed', 'merged', 'done', 'cancelled', 'escalated', 'rejected', 'reworked']);
+const KINDS = Object.freeze(['filed', 'merged', 'done', 'cancelled', 'escalated', 'merge-failed', 'held', 'parked', 'spawn-failed', 'rejected', 'reworked']);
 const AFTER_RE = /^\d{1,9}$/;
+const REVIEW_CAUSE = 'review REWORK';
+const RELEASES_MAX = 40;
+const RELEASE_TAG_RE = /^v\d+\.\d+\.\d+$/;
+const RELEASE_GIT_TIMEOUT_MS = 3000;
+const SUBJECT_CHARS = 160;
+const RELEASES_NONE = Object.freeze({
+  checkout: 'the team root is not a git repository',
+  noTags: 'the team root has no version tags',
+  noRoot: 'the team has no root directory here',
+  runner: 'no git runner is wired here',
+  failed: 'git failed',
+  timeout: `git timed out after ${RELEASE_GIT_TIMEOUT_MS / 1000} s`,
+});
 
 const WINDOW_ERRORS = Object.freeze({
   since: 'since is not an ISO time',
@@ -38,6 +55,8 @@ function parseWindow({ since, until } = {}, nowMs = Date.now()) {
 }
 
 const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
+const isoMinute = (ms) => (Number.isFinite(ms) ? `${new Date(ms).toISOString().slice(0, 16)}Z` : null);
+const isoSecond = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z') : null);
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const eventsOf = (t) => (Array.isArray(t.events) ? t.events.filter((e) => e && typeof e === 'object' && !Array.isArray(e)) : []);
 const idNum = (id) => Number((/(\d+)$/.exec(String(id || '')) || [])[1] || 0);
@@ -48,17 +67,56 @@ function firstLine(text, max) {
   return chars.length > max ? `${chars.slice(0, max).join('')}…` : line;
 }
 
-function rejectReason(t, ev) {
+function reasonNear(t, at) {
   const reasons = Array.isArray(t.reworkReasons) ? t.reworkReasons.filter((r) => r && typeof r === 'object') : [];
   let best = null;
   for (const r of reasons) {
-    const d = Math.abs((num(r.at) ?? Infinity) - ev.at);
+    const d = Math.abs((num(r.at) ?? Infinity) - at);
     if (d <= 60 * 1000 && (!best || d < best.d)) best = { d, r };
   }
-  if (best) return firstLine(best.r.reason, REASON_CHARS);
+  return best ? best.r : null;
+}
+
+function rejectReason(t, ev) {
+  const r = reasonNear(t, ev.at);
+  if (r) return firstLine(r.reason, REASON_CHARS);
   if (typeof ev.cause === 'string' && ev.cause) return firstLine(ev.cause, REASON_CHARS);
   return null;
 }
+
+function headline(item, chars) {
+  const bold = /^\*\*(.+?)\*\*/.exec(item);
+  return firstLine(bold ? bold[1] : item, chars);
+}
+
+function mustFixText(t, ev, rejects) {
+  const entry = Array.isArray(t.rounds) ? t.rounds.find((r) => r && typeof r === 'object' && Number(r.round) === Number(ev.round)) : null;
+  if (entry && typeof entry.mustFix === 'string' && entry.mustFix.trim()) return entry.mustFix;
+  const sent = rejects.find((e) => e.cause === REVIEW_CAUSE && e.at >= ev.at && e.at - ev.at <= 60 * 1000);
+  const r = sent ? reasonNear(t, sent.at) : null;
+  const m = r && /\nMUST-FIX:\n([\s\S]*?)(?:\n\n(?:FULL VERDICT|The full verdict)|$)/.exec(String(r.reason || ''));
+  return m ? m[1] : null;
+}
+
+function reviewOf(t, ev, rejects, { shown, chars }) {
+  const out = { round: num(ev.round), verdict: typeof ev.verdict === 'string' ? ev.verdict : null, verdict_at: isoMinute(ev.at) };
+  if (ev.verdict !== 'REWORK') return out;
+  const titles = mustFixTitles(mustFixText(t, ev, rejects)).map((x) => headline(x, chars)).filter(Boolean);
+  if (!titles.length) return { ...out, reason: REASON_NOT_KEPT };
+  out.must_fix = titles.slice(0, shown);
+  if (titles.length > shown) out.more = titles.length - shown;
+  return out;
+}
+
+function reviewRounds(t) {
+  const evs = eventsOf(t).filter((e) => num(e.at) !== null);
+  const rejects = evs.filter((e) => e.kind === 'reject');
+  return evs.filter((e) => e.kind === 'verdict').map((e) => ({ ...reviewOf(t, e, rejects, TICKET_ROUND), verdict_at: isoSecond(e.at) }));
+}
+
+const stepOf = (e) => (typeof e.step === 'string' && e.step ? e.step : null);
+const SPAWN_STEP_RE = /spawn/i;
+const isSpawnFailure = (e) => e.kind === 'undelivered' || (e.kind === 'escalated' && SPAWN_STEP_RE.test(String(e.step || '')));
 
 function ticketRow(t, w) {
   const evs = eventsOf(t).filter((e) => num(e.at) !== null);
@@ -68,19 +126,33 @@ function ticketRow(t, w) {
   if (!won.length && !inWin(opened)) return null;
   const of = (kind) => evs.filter((e) => e.kind === kind);
   const has = (kind) => won.some((e) => e.kind === kind);
+  const count = (pred) => won.filter(pred).length;
   const merges = of('merged').filter((e) => typeof e.sha === 'string' && e.sha);
   const accepts = of('accept');
   const closeAt = accepts.length ? accepts[accepts.length - 1].at : num(t.closedAt);
   const cancels = of('cancel');
-  const rounds = of('verdict').length;
+  const verdicts = of('verdict');
+  const rejects = of('reject');
+  const dones = of('done');
+  const rounds = verdicts.length;
   const flags = {
     filed: of('add').length ? has('add') : inWin(opened),
     merged: has('merged'),
     done: t.state === 'done' && !merges.length && inWin(closeAt),
     cancelled: has('cancel') || (t.state === 'cancelled' && !cancels.length && inWin(num(t.closedAt))),
     escalated: has('escalated'),
+    'merge-failed': has('merge-failed'),
+    held: has('verify-hold'),
+    parked: has('restart-park'),
+    'spawn-failed': won.some(isSpawnFailure),
     rejected: has('reject'),
     reworked: rounds >= 2,
+  };
+  const events = {
+    mergeFailures: count((e) => e.kind === 'merge-failed'),
+    holds: count((e) => e.kind === 'verify-hold'),
+    parks: count((e) => e.kind === 'restart-park'),
+    spawnFailures: count(isSpawnFailure),
   };
   const last = Math.max(won.length ? won[won.length - 1].at : -Infinity, inWin(opened) ? opened : -Infinity);
   const row = {
@@ -88,23 +160,42 @@ function ticketRow(t, w) {
     title: firstLine(t.title || titleLine(t.spec || ''), TITLE_CHARS) || '(untitled)',
     role: typeof t.role === 'string' && t.role ? t.role : null,
     state: typeof t.state === 'string' ? t.state : null,
-    closedAt: t.state === 'open' ? null : iso(num(t.closedAt)),
-    rounds,
-    rejects: of('reject').map((e) => ({ at: iso(e.at), why: rejectReason(t, e) })),
-    escalations: of('escalated').map((e) => ({ at: iso(e.at), step: typeof e.step === 'string' && e.step ? e.step : null })),
-    cancel: cancels.length ? firstLine(cancels[cancels.length - 1].reason, REASON_CHARS) || null : null,
-    merged: merges.length ? merges[merges.length - 1].sha : null,
-    last: iso(last),
   };
-  return { row, flags, last };
+  if (opened !== null) row.filed_at = isoMinute(opened);
+  if (dones.length) row.done_at = isoMinute(dones[dones.length - 1].at);
+  if (t.state === 'cancelled') row.cancelled_at = isoMinute(cancels.length ? cancels[cancels.length - 1].at : num(t.closedAt));
+  else if (t.state !== 'open' && num(t.closedAt) !== null) row.closed_at = isoMinute(num(t.closedAt));
+  if (merges.length) {
+    row.merged_at = isoMinute(merges[merges.length - 1].at);
+    row.merge_sha = merges[merges.length - 1].sha.slice(0, SHA_CHARS);
+  }
+  const lists = {
+    reviews: verdicts.map((e) => reviewOf(t, e, rejects, ROW_ROUND)),
+    rejects: rejects.filter((e) => e.cause !== REVIEW_CAUSE).map((e) => ({ rejected_at: isoMinute(e.at), by: typeof e.by === 'string' ? e.by : null, why: rejectReason(t, e) })),
+    escalations: of('escalated').map((e) => ({ escalated_at: isoMinute(e.at), step: stepOf(e) })),
+    merge_failures: of('merge-failed').map((e) => ({ failed_at: isoMinute(e.at), step: stepOf(e) })),
+    holds: of('verify-hold').map((e) => ({ held_at: isoMinute(e.at), step: stepOf(e) })),
+    parks: of('restart-park').map((e) => ({ parked_at: isoMinute(e.at) })),
+    spawn_failures: evs.filter(isSpawnFailure).map((e) => ({ failed_at: isoMinute(e.at), step: e.kind === 'undelivered' ? 'dispatch' : stepOf(e) })),
+  };
+  for (const [k, v] of Object.entries(lists)) if (v.length) row[k] = v;
+  if (cancels.length) row.cancel = firstLine(cancels[cancels.length - 1].reason, REASON_CHARS) || null;
+  return { row, flags, events, last };
 }
 
+const ALARMS = ['escalations', 'merge_failures', 'holds', 'parks', 'spawn_failures'];
+
 function tier(row) {
-  if (row.escalations.length) return 0;
+  if (ALARMS.some((k) => row[k])) return 0;
   if (row.state === 'cancelled') return 1;
-  if (row.rounds >= 2) return 2;
+  if ((row.reviews || []).length >= 2) return 2;
   return 3;
 }
+
+const COUNT_OF_FLAG = Object.freeze({
+  filed: 'filed', merged: 'merged', done: 'doneWithoutMerge', cancelled: 'cancelled', escalated: 'escalated',
+  'merge-failed': 'mergeFailed', held: 'held', parked: 'parked', 'spawn-failed': 'spawnFailed', rejected: 'rejected',
+});
 
 function activityOf(tickets, { team = null, since, until, kind = null, after = null } = {}, nowMs = Date.now()) {
   const w = parseWindow({ since, until }, nowMs);
@@ -112,18 +203,14 @@ function activityOf(tickets, { team = null, since, until, kind = null, after = n
   if (kind !== null && kind !== undefined && !KINDS.includes(kind)) return { error: `kind must be one of ${KINDS.join(', ')}` };
   if (after !== null && after !== undefined && !AFTER_RE.test(String(after))) return { error: 'after is not a cursor this read gave' };
   const list = (Array.isArray(tickets) ? tickets : []).filter((t) => t && typeof t.id === 'string' && (team === null || !t.team || t.team === team));
-  const counts = { filed: 0, merged: 0, doneWithoutMerge: 0, cancelled: 0, escalated: 0, rejected: 0, openNow: 0 };
+  const counts = { filed: 0, merged: 0, doneWithoutMerge: 0, cancelled: 0, escalated: 0, mergeFailed: 0, held: 0, parked: 0, spawnFailed: 0, rejected: 0, openNow: 0, mergeFailures: 0, holds: 0, parks: 0, spawnFailures: 0 };
   const hits = [];
   for (const t of list) {
     if (t.state === 'open') counts.openNow += 1;
     const r = ticketRow(t, w);
     if (!r) continue;
-    if (r.flags.filed) counts.filed += 1;
-    if (r.flags.merged) counts.merged += 1;
-    if (r.flags.done) counts.doneWithoutMerge += 1;
-    if (r.flags.cancelled) counts.cancelled += 1;
-    if (r.flags.escalated) counts.escalated += 1;
-    if (r.flags.rejected) counts.rejected += 1;
+    for (const [flag, key] of Object.entries(COUNT_OF_FLAG)) if (r.flags[flag]) counts[key] += 1;
+    for (const [key, n] of Object.entries(r.events)) counts[key] += n;
     if (!kind || r.flags[kind]) hits.push(r);
   }
   hits.sort((a, b) => (tier(a.row) - tier(b.row)) || (b.last - a.last) || (idNum(b.row.id) - idNum(a.row.id)));
@@ -199,7 +286,7 @@ function costOf(ledgerRows, { team = null, since, until } = {}, nowMs = Date.now
   return { team, since: iso(w.since), until: iso(w.until), usd, counts, top };
 }
 
-function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path, now = Date.now }) {
+function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path, execFile = null, now = Date.now }) {
   const manifestOf = (team) => {
     if (typeof team !== 'string' || !team) return null;
     try { return loadManifest(team) || null; } catch { return null; }
@@ -226,7 +313,57 @@ function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path
     return out.error ? { ok: false, code: 'invalid', error: out.error } : { ok: true, value: { ...out, malformed: parsed.malformed } };
   }
 
-  return { activity, cost };
+  function tagList(root) {
+    return new Promise((resolve) => {
+      if (typeof execFile !== 'function') { resolve({ why: RELEASES_NONE.runner }); return; }
+      try {
+        execFile('git', [...RELEASE_TAG_ARGS], { cwd: root, timeout: RELEASE_GIT_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+          if (!err) { resolve({ out: String(stdout) }); return; }
+          const said = `${err.message || ''} ${stderr || ''}`;
+          if (err.killed || err.signal) resolve({ why: RELEASES_NONE.timeout });
+          else if (err.code === 'ENOENT' || /not a git repository/i.test(said)) resolve({ why: RELEASES_NONE.checkout });
+          else resolve({ why: RELEASES_NONE.failed });
+        });
+      } catch { resolve({ why: RELEASES_NONE.failed }); }
+    });
+  }
+
+  async function releases({ team, since, until } = {}) {
+    const m = manifestOf(team);
+    if (!m) return { ok: false, code: 'not found', error: 'Team not found' };
+    const out = releasesOf(null, { team, since, until }, now());
+    if (out.error) return { ok: false, code: 'invalid', error: out.error };
+    if (typeof m.root !== 'string' || !m.root) return { ok: true, value: { ...out, none: RELEASES_NONE.noRoot } };
+    const r = await tagList(m.root);
+    if (r.why) return { ok: true, value: { ...out, none: r.why } };
+    return { ok: true, value: releasesOf(r.out, { team, since, until }, now()) };
+  }
+
+  return { activity, cost, releases };
 }
 
-module.exports = { createTeamReads, activityOf, costOf, parseWindow, KINDS, WINDOW_ERRORS, ROWS_MAX_BYTES, MAX_WINDOW_MS, DEFAULT_WINDOW_MS };
+const RELEASE_TAG_ARGS = Object.freeze(['for-each-ref', '--sort=-creatordate', '--format=%(refname:short)%00%(creatordate:unix)%00%(*subject)%00%(subject)', 'refs/tags']);
+
+function releasesOf(gitOut, { team = null, since, until } = {}, nowMs = Date.now()) {
+  const w = parseWindow({ since, until }, nowMs);
+  if (w.error) return { error: w.error };
+  const head = { team, since: iso(w.since), until: iso(w.until), tags: [], total: 0, capped: false, none: null };
+  if (gitOut === null) return head;
+  const all = [];
+  for (const line of String(gitOut).split('\n')) {
+    const [tag, unix, peeled, own] = line.split('\0');
+    if (!RELEASE_TAG_RE.test(tag || '')) continue;
+    const at = Number(unix) * 1000;
+    if (Number.isFinite(at)) all.push({ tag, at, subject: firstLine(peeled || own || '', SUBJECT_CHARS) });
+  }
+  if (!all.length) return { ...head, none: RELEASES_NONE.noTags };
+  const hit = all.filter((x) => x.at >= w.since && x.at < w.until).sort((a, b) => b.at - a.at);
+  return {
+    ...head,
+    tags: hit.slice(0, RELEASES_MAX).map((x) => ({ tag: x.tag, tagged_at: isoSecond(x.at), subject: x.subject })),
+    total: hit.length,
+    capped: hit.length > RELEASES_MAX,
+  };
+}
+
+module.exports = { createTeamReads, activityOf, costOf, releasesOf, reviewRounds, parseWindow, KINDS, WINDOW_ERRORS, ROWS_MAX_BYTES, MAX_WINDOW_MS, DEFAULT_WINDOW_MS, RELEASES_MAX, RELEASES_NONE, RELEASE_TAG_ARGS, REASON_NOT_KEPT };

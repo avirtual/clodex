@@ -148,7 +148,7 @@ test('a machine reached over the peer link with no stored client token serves ac
       const out = await ask(w, { refresh });
       assert.strictEqual(out.length, 2, JSON.stringify(out));
       const [act, cost] = out;
-      assert.ok(act.includes('t7, accepted, hand, closed 2026-12-17 10:00Z, 3 review rounds, merged abcdef123 < < < Ship the widget > > >'), act);
+      assert.ok(act.includes('t7, accepted, hand, closed_at 2026-12-17T10:00:00.000Z, merge_sha abcdef123456, 3 review rounds < < < Ship the widget > > >'), act);
       assert.ok(act.includes('3 filed, 2 merged, 0 done without a merge, 0 cancelled, 1 escalated, 1 rejected at least once; 4 open now'), act);
       assert.ok(cost.includes('total 12.50 USD'), cost);
       assert.ok(cost.includes('top tickets by hand and review cost in the window: t7 8.00 USD'), cost);
@@ -217,6 +217,6 @@ test('the peer ports say cannot answer that yet only over a live link, offline f
   const p = createPeerPorts({ connection: (id) => links[id] || null });
   const table = [['up', NOT_YET], ['down', 'that machine is offline'], ['none', 'this peer is no longer configured']];
   for (const [node, want] of table) {
-    for (const k of ['activity', 'cost']) assert.strictEqual((await p[k]({ node, team: 'alpha' })).reason, want, `${node} ${k}`);
+    for (const k of ['activity', 'cost', 'releases']) assert.strictEqual((await p[k]({ node, team: 'alpha' })).reason, want, `${node} ${k}`);
   }
 });

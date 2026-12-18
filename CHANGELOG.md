@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Assistant: says why a ticket was sent back, counts merge failures and suite holds as failures, tells apart when work was finished, accepted and merged, and reads the releases of a period live.
+
 ## 5.257.0 — 2026-12-18
 
 - Assistant: when a member's tool calls are refused or a turn runs out of time, the operator is told it failed and the turn's cost is recorded; member prompts name tools exactly as they must be called.
