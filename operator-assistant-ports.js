@@ -4,6 +4,7 @@ const OUTPUT_CAP = 8 * 1024;
 const GIT_CAP = 6 * 1024;
 const PEEK_CAP = 6 * 1024;
 const NOTE_CAP = 400;
+const REASON_KEEP_BYTES = 4 * 1024;
 const GIT_TIMEOUT_MS = 5000;
 const RELEASE_GIT_TIMEOUT_MS = 2000;
 const RELEASE_TAGS = 'v[0-9]*';
@@ -56,11 +57,23 @@ function ticketId(t) {
   return typeof t === 'string' ? t : null;
 }
 
-function outputLines(messages, limit, after) {
+function shownMessages(messages, limit, after) {
   const cursor = after === undefined ? null : Number(after);
   let list = messages.filter((m) => m && m.role === 'assistant' && typeof m.text === 'string' && m.text && !m.interim);
   if (cursor !== null && Number.isFinite(cursor)) list = list.filter((m) => m.seq > cursor);
-  list = list.slice(-Math.max(1, limit));
+  return list.slice(-Math.max(1, limit));
+}
+
+function outputOf(messages, limit, after, times) {
+  const rows = outputLines(messages, limit, after);
+  if (!times) return rows;
+  const list = shownMessages(messages, limit, after);
+  const ts = list.length ? Date.parse(list[list.length - 1].ts) : NaN;
+  return { rows, lastAt: Number.isFinite(ts) ? ts : null };
+}
+
+function outputLines(messages, limit, after) {
+  const list = shownMessages(messages, limit, after);
   const out = [];
   let room = OUTPUT_CAP;
   for (let i = list.length - 1; i >= 0 && room > 0; i -= 1) {
@@ -98,7 +111,7 @@ function teamShape(m) {
 const UNAVAILABLE = Symbol('unavailable');
 const unavailable = (reason) => Object.freeze({ [UNAVAILABLE]: true, reason: String(reason) });
 const isUnavailable = (v) => !!v && typeof v === 'object' && v[UNAVAILABLE] === true;
-const TICKET_FIELDS = Object.freeze(['id', 'state', 'assignee', 'role', 'spec', 'report', 'events', 'createdAt', 'startedAt', 'closedAt', 'acceptedAt', 'closedOut', 'mergeWaiting', 'loopStep', 'round', 'reworkRound', 'verdict', 'parked']);
+const TICKET_FIELDS = Object.freeze(['id', 'state', 'assignee', 'role', 'spec', 'report', 'events', 'reworkReasons', 'createdAt', 'startedAt', 'closedAt', 'acceptedAt', 'closedOut', 'mergeWaiting', 'loopStep', 'round', 'reworkRound', 'verdict', 'parked']);
 const PEER_NO_FILES = 'the files of a seat on another Clodex are not read from here';
 const PEER_NO_INBOX = 'the inbox of another Clodex is not read from here';
 const NOT_YET = 'that machine cannot answer that yet: it runs an older Clodex that does not serve this read';
@@ -140,6 +153,10 @@ function cutTicket(t) {
     const v = t[k];
     if (v === undefined) continue;
     if (k === 'events') { if (Array.isArray(v)) out.events = v.filter((e) => e && typeof e === 'object' && !Array.isArray(e)).map((e) => scalarsOf(e)); continue; }
+    if (k === 'reworkReasons') {
+      if (Array.isArray(v)) out.reworkReasons = v.filter((r) => r && typeof r === 'object' && !Array.isArray(r)).map((r) => ({ ...scalarsOf(r), reason: headBytes(String(r.reason == null ? '' : r.reason), REASON_KEEP_BYTES) }));
+      continue;
+    }
     if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) out[k] = v;
   }
   return out;
@@ -212,13 +229,13 @@ function createPeerPorts({ connection, now = Date.now }) {
     }));
   }
 
-  async function seatOutput({ node, team, seat, limit = 20, after } = {}) {
+  async function seatOutput({ node, team, seat, limit = 20, after, times = false } = {}) {
     const { conn, out: roster } = await teamSeats(node, team);
     if (!Array.isArray(roster)) return roster;
     if (!roster.some((x) => x.seat === seat) || !liveSessions(conn).some((r) => r.name === seat)) return null;
     const { r } = await ask(node, (c, cb) => c.transcript(seat, { limit: 500 }, cb));
     if (!r.ok) return r.code === 'not found' ? null : unavailable(why(r));
-    return scrub(conn, outputLines(r.value, limit, after));
+    return scrub(conn, outputOf(r.value, limit, after, times));
   }
 
   return {
@@ -297,14 +314,14 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     return rows.filter((s) => s && typeof s.name === 'string').map((s) => seatRow({ name: s.name, role: roles.get(s.name) || null, activity: s.activity, activityTs: s.activityTs, attention: s.attention, ticket: held.get(s.name) || null }, team, nowMs));
   }
 
-  async function seatOutput({ node, team, seat, limit = 20, after } = {}) {
+  async function seatOutput({ node, team, seat, limit = 20, after, times = false } = {}) {
     const query = { limit: 500 };
     const cursor = after === undefined || after === null ? NaN : Number(after);
     if (Number.isFinite(cursor)) query.since = Math.max(0, Math.floor(cursor) + 1);
     const r = await get(node, ['teams', team, 'seats', seat, 'output'], query);
     if (!r.ok) return miss(r);
     const messages = listOf(r.value, 'messages');
-    return messages ? outputLines(messages, limit) : malformed();
+    return messages ? outputOf(messages, limit, undefined, times) : malformed();
   }
 
   async function seatFiles({ node, team, seat, kind, path: at } = {}) {
@@ -364,8 +381,8 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     return v && !isUnavailable(v) && !(v.usd && typeof v.usd === 'object') ? malformed() : v;
   }
 
-  async function releases({ node, team, since, until } = {}) {
-    const v = await teamRead('releases', node, team, { since, until });
+  async function releases({ node, team, since, until, after } = {}) {
+    const v = await teamRead('releases', node, team, { since, until, after });
     return v && !isUnavailable(v) && !Array.isArray(v.tags) ? malformed() : v;
   }
 
@@ -515,6 +532,10 @@ function createLocalPorts({
     return row ? teamOfRow(row) : null;
   }
 
+  function seatLive(seat) {
+    return !!rowOf(seat);
+  }
+
   function boardRows(team) {
     const m = manifestOf(team);
     if (!m || typeof m.root !== 'string') return null;
@@ -549,7 +570,7 @@ function createLocalPorts({
     return liveRows().filter((r) => teamOfRow(r) === team).map((r) => seatRow(r, team, nowMs));
   }
 
-  async function seatOutput({ seat, team, limit = 20, after } = {}) {
+  async function seatOutput({ seat, team, limit = 20, after, times = false } = {}) {
     const row = rowOf(seat);
     if (!row) return null;
     if (team !== undefined && teamOfRow(row) !== team) return null;
@@ -558,7 +579,7 @@ function createLocalPorts({
     if (!file) return null;
     const tail = tailMessages(file);
     if (!tail || !tail.ok || !Array.isArray(tail.messages)) return null;
-    return outputLines(tail.messages, limit, after);
+    return outputOf(tail.messages, limit, after, times);
   }
 
   function git(cwd, args) {
@@ -687,7 +708,7 @@ function createLocalPorts({
   };
   const activity = async ({ team, since, until, kind, after } = {}) => teamRead('activity', { team, since, until, kind, after });
   const cost = async ({ team, since, until } = {}) => teamRead('cost', { team, since, until });
-  const releases = async ({ team, since, until } = {}) => teamRead('releases', { team, since, until });
+  const releases = async ({ team, since, until, after } = {}) => teamRead('releases', { team, since, until, after });
 
   function showIds(scope, loaded, index, ids) {
     const found = ids.map((x) => loaded.records.find((e) => e.record.id === x)).filter(Boolean);
@@ -750,7 +771,7 @@ function createLocalPorts({
     };
   }
 
-  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, hasRecords, host, seatTeam, activity, cost, releases };
+  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, hasRecords, host, seatTeam, seatLive, activity, cost, releases };
 }
 
 module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, reachVia, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NOT_YET, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };

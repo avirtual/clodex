@@ -56,7 +56,7 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "seat": { "type": "string", "description": "Seat name." },
+        "seat": { "type": "string", "description": "Seat name, or the seat's role (lead) when the team has one live seat with that role." },
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
         "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Rows, default 20." },
         "after": { "type": "string", "description": "Only rows after this cursor." }
@@ -155,14 +155,15 @@
   },
   {
     "name": "releases",
-    "description": "Which versions were released in a period: the version tags (vX.Y.Z) created inside the window in the team root's git repository, newest first, each with its tag time and its commit subject, read live from git on every call, never from records. Capped at 40: the reply says how many there were. When the root is not a git repository or has no version tags, the reply says so and lists none. Omit team to use your job's team.",
+    "description": "Which versions were released in a period: the version tags (vX.Y.Z) created inside the window in the team root's git repository, newest first, each with its tag time and its commit subject, read live from git on every call, never from records. Up to 40 per reply: the reply says how many there were in the window, and when it is cut it ends its head with an INCOMPLETE line naming the after value that reads the next ones. When the root is not a git repository or has no version tags, the reply says so and lists none. Omit team to use your job's team.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "team": { "type": "string", "description": "Team name." },
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
         "since": { "type": "string", "description": "Start, an ISO time, or \"last\" for the time of this conversation's last activity read of the team. Default: 24 hours before until." },
-        "until": { "type": "string", "description": "End, an ISO time; default now. The window is at most 31 days." }
+        "until": { "type": "string", "description": "End, an ISO time; default now. The window is at most 31 days." },
+        "after": { "type": "string", "description": "The after value a cut reply gave, to read the next tags of the same window." }
       },
       "additionalProperties": false
     }

@@ -20,6 +20,9 @@ const KINDS = Object.freeze(['filed', 'merged', 'done', 'cancelled', 'escalated'
 const AFTER_RE = /^\d{1,9}$/;
 const REVIEW_CAUSE = 'review REWORK';
 const RELEASES_MAX = 40;
+const LOOP_SEAT = 'ticket-loop';
+const REJECT_LINES = 3;
+const REJECT_LINE_CHARS = 160;
 const RELEASE_TAG_RE = /^v\d+\.\d+\.\d+$/;
 const RELEASE_GIT_TIMEOUT_MS = 3000;
 const SUBJECT_CHARS = 160;
@@ -114,6 +117,16 @@ function reviewRounds(t) {
   const evs = eventsOf(t).filter((e) => num(e.at) !== null);
   const rejects = evs.filter((e) => e.kind === 'reject');
   return evs.filter((e) => e.kind === 'verdict').map((e) => ({ ...reviewOf(t, e, rejects, TICKET_ROUND), verdict_at: isoSecond(e.at) }));
+}
+
+function leadRejects(t) {
+  return eventsOf(t).filter((e) => e.kind === 'reject' && num(e.at) !== null && e.by !== LOOP_SEAT).map((e) => {
+    const r = reasonNear(t, e.at);
+    const all = r ? String(r.reason == null ? '' : r.reason).split('\n').map((l) => l.trim()).filter(Boolean) : [];
+    const out = { round: r ? num(r.round) : null, rejected_at: isoSecond(e.at), by: typeof e.by === 'string' && e.by ? e.by : null, lines: all.slice(0, REJECT_LINES).map((l) => firstLine(l, REJECT_LINE_CHARS)) };
+    if (all.length > REJECT_LINES) out.more = all.length - REJECT_LINES;
+    return out;
+  });
 }
 
 const stepOf = (e) => (typeof e.step === 'string' && e.step ? e.step : null);
@@ -381,15 +394,15 @@ function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path
     });
   }
 
-  async function releases({ team, since, until } = {}) {
+  async function releases({ team, since, until, after } = {}) {
     const m = manifestOf(team);
     if (!m) return { ok: false, code: 'not found', error: 'Team not found' };
-    const out = releasesOf(null, { team, since, until }, now());
+    const out = releasesOf(null, { team, since, until, after }, now());
     if (out.error) return { ok: false, code: 'invalid', error: out.error };
     if (typeof m.root !== 'string' || !m.root) return { ok: true, value: { ...out, none: RELEASES_NONE.noRoot } };
     const r = await tagList(m.root);
     if (r.why) return { ok: true, value: { ...out, none: r.why } };
-    return { ok: true, value: releasesOf(r.out, { team, since, until }, now()) };
+    return { ok: true, value: releasesOf(r.out, { team, since, until, after }, now()) };
   }
 
   return { activity, cost, releases };
@@ -397,10 +410,12 @@ function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path
 
 const RELEASE_TAG_ARGS = Object.freeze(['for-each-ref', '--sort=-creatordate', '--format=%(refname:short)%00%(creatordate:unix)%00%(*subject)%00%(subject)', 'refs/tags']);
 
-function releasesOf(gitOut, { team = null, since, until } = {}, nowMs = Date.now()) {
+function releasesOf(gitOut, { team = null, since, until, after = null } = {}, nowMs = Date.now()) {
   const w = parseWindow({ since, until }, nowMs);
   if (w.error) return { error: w.error };
-  const head = { team, since: iso(w.since), until: iso(w.until), tags: [], total: 0, capped: false, none: null };
+  if (after !== null && after !== undefined && !AFTER_RE.test(String(after))) return { error: 'after is not a cursor this read gave' };
+  const start = after === null || after === undefined ? 0 : Number(after);
+  const head = { team, since: iso(w.since), until: iso(w.until), tags: [], total: 0, from: start, capped: false, next: null, none: null };
   if (gitOut === null) return head;
   const all = [];
   for (const line of String(gitOut).split('\n')) {
@@ -411,12 +426,15 @@ function releasesOf(gitOut, { team = null, since, until } = {}, nowMs = Date.now
   }
   if (!all.length) return { ...head, none: RELEASES_NONE.noTags };
   const hit = all.filter((x) => x.at >= w.since && x.at < w.until).sort((a, b) => b.at - a.at);
+  const tags = hit.slice(start, start + RELEASES_MAX).map((x) => ({ tag: x.tag, tagged_at: isoSecond(x.at), subject: x.subject }));
+  const capped = start + tags.length < hit.length;
   return {
     ...head,
-    tags: hit.slice(0, RELEASES_MAX).map((x) => ({ tag: x.tag, tagged_at: isoSecond(x.at), subject: x.subject })),
+    tags,
     total: hit.length,
-    capped: hit.length > RELEASES_MAX,
+    capped,
+    next: capped ? String(start + tags.length) : null,
   };
 }
 
-module.exports = { createTeamReads, activityOf, compactLine, ticketCosts, costOf, releasesOf, reviewRounds, parseWindow, KINDS, WINDOW_ERRORS, ROWS_MAX_BYTES, COMPACT_MAX_BYTES, COMPACT_TITLE_CHARS, MAX_WINDOW_MS, DEFAULT_WINDOW_MS, RELEASES_MAX, RELEASES_NONE, RELEASE_TAG_ARGS, REASON_NOT_KEPT };
+module.exports = { createTeamReads, activityOf, compactLine, ticketCosts, costOf, releasesOf, reviewRounds, leadRejects, parseWindow, KINDS, WINDOW_ERRORS, ROWS_MAX_BYTES, COMPACT_MAX_BYTES, COMPACT_TITLE_CHARS, MAX_WINDOW_MS, DEFAULT_WINDOW_MS, RELEASES_MAX, RELEASES_NONE, RELEASE_TAG_ARGS, REASON_NOT_KEPT };
