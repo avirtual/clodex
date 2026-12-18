@@ -268,10 +268,10 @@ test('the activity head lists the live seats of the team, lead first, with their
   assert.ok(!none.includes('live seats'), none);
 });
 
-function peerRig(seats) {
+function peerRig(seats, board = BOARD) {
   const asked = [];
   const peer = {
-    activity: async (q) => { asked.push(['activity', q.node, q.team]); return activityOf(BOARD, { team: 'a', since: q.since, until: q.until, kind: q.kind }, NOW); },
+    activity: async (q) => { asked.push(['activity', q.node, q.team]); return activityOf(board, { team: 'a', since: q.since, until: q.until, kind: q.kind }, NOW); },
     seats: async (q) => { asked.push(['seats', q.node, q.team]); return seats(); },
   };
   const job = { kind: 'operator', thread: 'a', state: 'running', generation: 1, calls: [], mandate: { node: '', team: 'a', teams: ['a'], peers: [{ peer: 'mac2', team: 'far', node: 'n2' }], verbs: ['activity'] } };
@@ -294,6 +294,17 @@ test('an activity read of a team on another machine lists its live seats from th
     assert.ok(bad.reply.includes('the live seats of team far on mac2 could not be listed; seats reads them'), bad.reply);
     assert.ok(bad.reply.includes('t268, done, hand, filed_at'), bad.reply);
   }
+});
+
+test('a 7-day activity read of a busy team on another machine is one whole compact page, not cut at 12 KB', async () => {
+  const busy = Array.from({ length: 200 }, (_, i) => busyTicket(i));
+  const r = await peerRig(() => [], busy).call({ peer: 'mac2', team: 'far', ...WEEK });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  const bytes = Buffer.byteLength(r.reply);
+  assert.ok(bytes > TEXT_CAP && bytes <= ACTIVITY_CAP, `${bytes}`);
+  assert.ok(!r.reply.includes(NARROW_LINE) && !r.reply.includes(ACTIVITY_CUT_LINE) && !r.reply.includes('INCOMPLETE'), r.reply.slice(-300));
+  const lines = r.reply.split('\n');
+  assert.deepStrictEqual(lines.slice(-3), [`t1000 merged r1 - Assistant: reads a team's ticket 0 ${'x'.repeat(25)}…`, '> > >', '>>>']);
 });
 
 test('the prompt and the tool descriptions send "what is a seat doing" to seat_output and an INCOMPLETE activity reply to the next page', () => {

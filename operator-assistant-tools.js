@@ -841,7 +841,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       const r = await peerRead(tool, args, mandate, refuseCall, ctl, job);
       if (!r.text && !r.notFound) return r;
       if (r.notFound) return refuseCall('not found', `${tool}: nothing found for ${JSON.stringify(args)}`);
-      const reply = cutBytes(r.text, TEXT_CAP, NARROW_LINE);
+      const reply = cutBytes(r.text, ...capOf(tool));
       record(true, Buffer.byteLength(reply));
       return { ok: true, status: 'ok', reply };
     }
