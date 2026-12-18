@@ -1121,7 +1121,8 @@ class RemoteServer {
     try {
       r = this._opTeamReads[what](what === 'activity'
         ? { team, since: q('since'), until: q('until'), kind: q('kind'), after: q('after') }
-        : { team, since: q('since'), until: q('until') });
+        : what === 'releases' ? { team, since: q('since'), until: q('until'), after: q('after') }
+          : { team, since: q('since'), until: q('until') });
     } catch (e) { return this._json(res, 500, { ok: false, error: e.message }); }
     const answer = (out) => {
       if (!out || !out.ok) {
