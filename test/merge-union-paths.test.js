@@ -284,17 +284,181 @@ test('a listed .json insert before the end still escalates through the structura
 });
 
 test('a changed existing value takes the structural merge: re-serialised when stable, refused when not', SKIP, async () => {
-  const base = '{\n  "list": [\n    "x"\n  ],\n  "a": 1\n}\n';
-  const trunk = '{\n  "list": [\n    "x"\n  ],\n  "a": 2\n}\n';
-  const branch = '{\n  "list": [\n    "x"\n  ],\n  "a": 1,\n  "b": 3\n}\n';
+  const base = '{\n  "list": [\n    "x"\n  ],\n  "a": 1,\n  "c": 5\n}\n';
+  const trunk = '{\n  "list": [\n    "x"\n  ],\n  "a": 2,\n  "c": 5\n}\n';
+  const branch = '{\n  "list": [\n    "x"\n  ],\n  "a": 1\n}\n';
   const stable = await mergeListed({ base, trunk, branch });
   assert.strictEqual(stable.r.ok, true, stable.r.error);
-  assert.strictEqual(stable.r.text, '{\n  "list": [\n    "x"\n  ],\n  "a": 2,\n  "b": 3\n}\n');
+  assert.strictEqual(stable.r.text, '{\n  "list": [\n    "x"\n  ],\n  "a": 2\n}\n');
 
   const hand = (s) => s.replace('[\n    "x"\n  ]', '["x"]');
   const { dir, r, before } = await mergeListed({ base: hand(base), trunk: hand(trunk), branch: hand(branch) });
   assert.match(r.error, /data\/list\.json: not resolvable: data\/list\.json would be rewritten by the merge \(the trunk side/);
   assertRefused(dir, r, before, { 'data/list.json': hand(trunk) });
+});
+
+const LANE_BASE = [
+  '{',
+  '  "neutral": [',
+  '    "n.js"',
+  '  ],',
+  '  "always": [',
+  '    "al.js"',
+  '  ],',
+  '  "pins": [',
+  '    { "id": "p1", "file": "test/p1.test.js" }',
+  '  ,',
+  '    { "id": "p2", "file": "test/p2.test.js" }',
+  '  ],',
+  '  "lanes": [',
+  '    {',
+  '      "name": "v1",',
+  '      "files": [',
+  '        "v1/lib/cat-rename.js",',
+  '        "v1/lib/cat-sort.js"',
+  '      ]',
+  '    }',
+  '  ],',
+  '  "allow": [',
+  '    { "importer": "v1/lib/a.js", "imports": ["x.js"], "reason": "r1" }',
+  '  ,',
+  '    { "importer": "v1/lib/b.js", "imports": ["y.js"], "reason": "r2" }',
+  '  ]',
+  '}',
+  '',
+].join('\n');
+const PIN_LAST = '    { "id": "p2", "file": "test/p2.test.js" }\n';
+const pinsPlus = (text, ...ids) => text.replace(PIN_LAST, PIN_LAST + ids.map((id) => `  ,\n    { "id": "${id}", "file": "test/${id}.test.js" }\n`).join(''));
+const ALLOW_FIRST = '    { "importer": "v1/lib/a.js", "imports": ["x.js"], "reason": "r1" }\n';
+const laneInsert = (text) => text.replace('        "v1/lib/cat-rename.js",\n', '        "v1/lib/cat-rename.js",\n        "v1/lib/cat-move.js",\n');
+const allowEdit = (text, entry) => text.replace(ALLOW_FIRST, `${entry}\n`);
+
+test('both sides append to one list while one side also inserts mid-list and edits an entry elsewhere: merged, trunk then branch', SKIP, async () => {
+  const trunkEntry = '    { "importer": "v1/lib/a.js", "imports": ["x.js", "v1/lib/cat-move.js"], "reason": "r1, and cat-move" }';
+  const trunk = allowEdit(laneInsert(pinsPlus(LANE_BASE, 'p3', 'p4')), trunkEntry);
+  const branch = pinsPlus(LANE_BASE, 'p5');
+  assert.notStrictEqual(`${JSON.stringify(JSON.parse(LANE_BASE), null, 2)}\n`, LANE_BASE, 'ENTER: a re-serialise would rewrite this file');
+
+  const { r } = await mergeListed({ base: LANE_BASE, trunk, branch });
+
+  assert.strictEqual(r.ok, true, r.error);
+  assert.deepStrictEqual(r.unionedPaths, ['data/list.json']);
+  assert.strictEqual(r.text, [
+    '{',
+    '  "neutral": [',
+    '    "n.js"',
+    '  ],',
+    '  "always": [',
+    '    "al.js"',
+    '  ],',
+    '  "pins": [',
+    '    { "id": "p1", "file": "test/p1.test.js" }',
+    '  ,',
+    '    { "id": "p2", "file": "test/p2.test.js" }',
+    '  ,',
+    '    { "id": "p3", "file": "test/p3.test.js" }',
+    '  ,',
+    '    { "id": "p4", "file": "test/p4.test.js" }',
+    '  ,',
+    '    { "id": "p5", "file": "test/p5.test.js" }',
+    '  ],',
+    '  "lanes": [',
+    '    {',
+    '      "name": "v1",',
+    '      "files": [',
+    '        "v1/lib/cat-rename.js",',
+    '        "v1/lib/cat-move.js",',
+    '        "v1/lib/cat-sort.js"',
+    '      ]',
+    '    }',
+    '  ],',
+    '  "allow": [',
+    '    { "importer": "v1/lib/a.js", "imports": ["x.js", "v1/lib/cat-move.js"], "reason": "r1, and cat-move" }',
+    '  ,',
+    '    { "importer": "v1/lib/b.js", "imports": ["y.js"], "reason": "r2" }',
+    '  ]',
+    '}',
+    '',
+  ].join('\n'));
+});
+
+test('the mirror, the other changes on the branch side: merged, the branch\'s edited entry in the branch\'s bytes', SKIP, async () => {
+  const branchEntry = '    {"importer":"v1/lib/a.js","imports":["x.js","v1/lib/cat-move.js"],"reason":"r1+"}';
+  const trunk = pinsPlus(LANE_BASE, 'p3', 'p4');
+  const branch = allowEdit(laneInsert(pinsPlus(LANE_BASE, 'p5')), branchEntry);
+
+  const { r } = await mergeListed({ base: LANE_BASE, trunk, branch });
+
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.text, [
+    '{',
+    '  "neutral": [',
+    '    "n.js"',
+    '  ],',
+    '  "always": [',
+    '    "al.js"',
+    '  ],',
+    '  "pins": [',
+    '    { "id": "p1", "file": "test/p1.test.js" }',
+    '  ,',
+    '    { "id": "p2", "file": "test/p2.test.js" }',
+    '  ,',
+    '    { "id": "p3", "file": "test/p3.test.js" }',
+    '  ,',
+    '    { "id": "p4", "file": "test/p4.test.js" }',
+    '  ,',
+    '    { "id": "p5", "file": "test/p5.test.js" }',
+    '  ],',
+    '  "lanes": [',
+    '    {',
+    '      "name": "v1",',
+    '      "files": [',
+    '        "v1/lib/cat-rename.js",',
+    '        "v1/lib/cat-move.js",',
+    '        "v1/lib/cat-sort.js"',
+    '      ]',
+    '    }',
+    '  ],',
+    '  "allow": [',
+    '    {"importer":"v1/lib/a.js","imports":["x.js","v1/lib/cat-move.js"],"reason":"r1+"}',
+    '  ,',
+    '    { "importer": "v1/lib/b.js", "imports": ["y.js"], "reason": "r2" }',
+    '  ]',
+    '}',
+    '',
+  ].join('\n'));
+});
+
+test('both sides editing the same allow entry differently is refused, the path named', SKIP, async () => {
+  const trunk = allowEdit(pinsPlus(LANE_BASE, 'p3'), '    { "importer": "v1/lib/a.js", "imports": ["x.js"], "reason": "trunk" }');
+  const branch = allowEdit(pinsPlus(LANE_BASE, 'p5'), '    { "importer": "v1/lib/a.js", "imports": ["x.js"], "reason": "branch" }');
+
+  const { dir, r, before } = await mergeListed({ base: LANE_BASE, trunk, branch });
+
+  assert.match(r.error, /data\/list\.json: not resolvable as a JSON merge: \$\.allow: the trunk removed or changed an existing item/);
+  assertRefused(dir, r, before, { 'data/list.json': trunk });
+});
+
+test('one side appending to pins while the other removes a pins item is refused', SKIP, async () => {
+  const trunk = pinsPlus(LANE_BASE, 'p3');
+  const branch = LANE_BASE.replace(`  ,\n${PIN_LAST}`, '');
+  assert.ok(!branch.includes('"p2"'), 'ENTER: the branch removed p2');
+
+  const { dir, r, before } = await mergeListed({ base: LANE_BASE, trunk, branch });
+
+  assert.match(r.error, /data\/list\.json: not resolvable as a JSON merge: \$\.pins: the branch removed or changed an existing item/);
+  assertRefused(dir, r, before, { 'data/list.json': trunk });
+});
+
+test('both sides append to pins and the trunk also appends to allow: merged', SKIP, async () => {
+  const allowLast = '    { "importer": "v1/lib/b.js", "imports": ["y.js"], "reason": "r2" }\n';
+  const trunk = pinsPlus(LANE_BASE, 'p3').replace(allowLast, `${allowLast}  ,\n    { "importer": "v1/lib/c.js", "imports": [], "reason": "r3" }\n`);
+  const branch = pinsPlus(LANE_BASE, 'p5');
+
+  const { r } = await mergeListed({ base: LANE_BASE, trunk, branch });
+
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.text, pinsPlus(LANE_BASE, 'p3', 'p5').replace(allowLast, `${allowLast}  ,\n    { "importer": "v1/lib/c.js", "imports": [], "reason": "r3" }\n`));
 });
 
 test('a listed .js whose union does not parse escalates with the syntax error', SKIP, async () => {

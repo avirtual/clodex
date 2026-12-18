@@ -1208,8 +1208,9 @@ function spliceEdit(t, r, extra, ctx) {
   const tk = t.kids;
   const rk = r.kids;
   if (!tk.length) {
+    if (rk.length !== extra.length) return false;
     ctx.edits.push({ start: t.start + 1, end: t.end - 1, text: toEol(ctx.branch.slice(r.start + 1, r.end - 1), ctx.crlf) });
-    return;
+    return true;
   }
   let sep;
   if (tk.length >= 2) sep = ctx.trunk.slice(tk[tk.length - 2].end, tk[tk.length - 1].start);
@@ -1221,16 +1222,24 @@ function spliceEdit(t, r, extra, ctx) {
   }
   const at = tk[tk.length - 1].end;
   ctx.edits.push({ start: at, end: at, text: toEol(extra.map((n) => sep + ctx.branch.slice(n.start, n.end)).join(''), ctx.crlf) });
+  return true;
 }
 
-function spliceWalk(b, t, r, ctx) {
-  if (b.type !== t.type || b.type !== r.type) return false;
-  if (b.type === 'scalar') return isDeepStrictEqual(b.value, t.value) && isDeepStrictEqual(b.value, r.value);
+const SPLICE_DECLINE = 'decline';
+const SPLICE_CONFLICT = 'conflict';
+
+function spliceWalk(b, t, r, ctx, keyPath = []) {
+  if (isDeepStrictEqual(b.value, r.value) || isDeepStrictEqual(t.value, r.value)) return true;
+  if (isDeepStrictEqual(b.value, t.value)) {
+    ctx.edits.push({ start: t.start, end: t.end, text: toEol(ctx.branch.slice(r.start, r.end), ctx.crlf), keyPath });
+    return true;
+  }
+  if (b.type !== t.type || b.type !== r.type || b.type === 'scalar') return SPLICE_CONFLICT;
   let extra;
   if (b.type === 'array') {
     const n = b.kids.length;
-    if (t.kids.length < n || r.kids.length < n) return false;
-    for (let i = 0; i < n; i++) if (!spliceWalk(b.kids[i], t.kids[i], r.kids[i], ctx)) return false;
+    const keepsBase = (side) => side.kids.length >= n && b.value.every((v, i) => isDeepStrictEqual(v, side.value[i]));
+    if (!keepsBase(t) || !keepsBase(r)) return SPLICE_CONFLICT;
     const trunkAdded = t.kids.slice(n);
     extra = r.kids.slice(n).filter((v) => !trunkAdded.some((a) => isDeepStrictEqual(a.value, v.value)));
   } else {
@@ -1241,17 +1250,23 @@ function spliceWalk(b, t, r, ctx) {
     for (const [key, bm] of bk) {
       const tm = tk.get(key);
       const rm = rk.get(key);
-      if (!tm || !rm || !spliceWalk(bm.node, tm.node, rm.node, ctx)) return false;
+      if (tm && rm) {
+        const kid = spliceWalk(bm.node, tm.node, rm.node, ctx, [...keyPath, key]);
+        if (kid !== true) return kid;
+      } else if (tm) {
+        if (!isDeepStrictEqual(bm.node.value, tm.node.value)) return SPLICE_CONFLICT;
+        return SPLICE_DECLINE;
+      } else if (rm && !isDeepStrictEqual(bm.node.value, rm.node.value)) return SPLICE_CONFLICT;
     }
     extra = [];
     for (const rm of r.kids) {
       if (bk.has(rm.key)) continue;
       const tm = tk.get(rm.key);
       if (!tm) extra.push(rm);
-      else if (!isDeepStrictEqual(tm.node.value, rm.node.value)) return false;
+      else if (!isDeepStrictEqual(tm.node.value, rm.node.value)) return SPLICE_CONFLICT;
     }
   }
-  if (extra.length) spliceEdit(t, r, extra, ctx);
+  if (extra.length && !spliceEdit(t, r, extra, ctx)) return SPLICE_DECLINE;
   return true;
 }
 
@@ -1260,25 +1275,45 @@ function spliceJson3(texts, parsed) {
   try { nodes = [1, 2, 3].map((n) => scanJson(texts[n])); } catch { return null; }
   if (nodes.some((node, i) => !isDeepStrictEqual(node.value, parsed[i + 1]))) return null;
   const ctx = { trunk: texts[2], branch: texts[3], crlf: texts[2].includes('\r\n'), edits: [] };
-  if (!spliceWalk(nodes[0], nodes[1], nodes[2], ctx)) return null;
-  const edits = ctx.edits.sort((x, y) => x.start - y.start);
+  const walked = spliceWalk(nodes[0], nodes[1], nodes[2], ctx);
+  if (walked === SPLICE_CONFLICT) return { conflict: true };
+  if (walked !== true) return null;
+  const edits = ctx.edits.sort((x, y) => x.start - y.start || x.end - y.end);
   let text = '';
   let pos = 0;
   for (const e of edits) {
     text += ctx.trunk.slice(pos, e.start) + e.text;
     pos = e.end;
   }
-  return { text: text + ctx.trunk.slice(pos), edits };
+  return { text: text + ctx.trunk.slice(pos), edits, nodes, crlf: ctx.crlf };
 }
 
-function spliceKeepsTrunk(trunk, text, edits) {
+function nodeAtKeyPath(node, keyPath) {
+  let n = node;
+  for (const key of keyPath) {
+    if (!n || n.type !== 'object') return null;
+    const m = n.kids.find((k) => k.key === key);
+    n = m ? m.node : null;
+  }
+  return n;
+}
+
+function spliceKeepsTrunk(texts, splice) {
+  const trunk = texts[2];
+  const { text, edits, nodes, crlf } = splice;
   let pos = 0;
   let o = 0;
   for (const e of edits) {
+    if (e.start < pos || e.end < e.start) return false;
     const kept = trunk.slice(pos, e.start);
     if (text.slice(o, o + kept.length) !== kept) return false;
     o += kept.length;
-    if (text.slice(o, o + e.text.length) !== e.text || /\S/.test(trunk.slice(e.start, e.end))) return false;
+    if (text.slice(o, o + e.text.length) !== e.text) return false;
+    if (e.keyPath) {
+      const [b, t, r] = nodes.map((n) => nodeAtKeyPath(n, e.keyPath));
+      if (!b || !t || !r || t.start !== e.start || t.end !== e.end) return false;
+      if (!isDeepStrictEqual(t.value, b.value) || e.text !== toEol(texts[3].slice(r.start, r.end), crlf)) return false;
+    } else if (/\S/.test(trunk.slice(e.start, e.end))) return false;
     o += e.text.length;
     pos = e.end;
   }
@@ -1383,13 +1418,16 @@ async function resolveListedConflict(repo, file) {
       try { parsed[n] = JSON.parse(texts[n]); } catch (e) { return no(`the ${side} side does not parse as JSON (${e.message})`); }
     }
     const splice = spliceJson3(texts, parsed);
-    if (splice) {
+    if (splice && splice.conflict) {
+      const merged = mergeJson3(parsed[1], parsed[2], parsed[3]);
+      if (!merged.ok) return no(`not resolvable as a JSON merge: ${merged.reason}`);
+    } else if (splice) {
       let out;
       try { out = JSON.parse(splice.text); } catch (e) { return no(`not resolvable: the splice of ${file} does not parse as JSON (${e.message})`); }
       const merged = mergeJson3(parsed[1], parsed[2], parsed[3]);
       if (!merged.ok) return no(`not resolvable: the splice of ${file} has no structural merge to match (${merged.reason})`);
       if (!isDeepStrictEqual(out, merged.value)) return no(`not resolvable: the splice of ${file} differs by value from the structural merge`);
-      if (!spliceKeepsTrunk(texts[2], splice.text, splice.edits)) return no(`not resolvable: the splice of ${file} changed a byte of the trunk file outside its insertion points`);
+      if (!spliceKeepsTrunk(texts, splice)) return no(`not resolvable: the splice of ${file} changed a trunk byte outside its insertion points and the nodes only the branch changed`);
       return finishListed(splice.text, ext);
     }
     for (const [n, side] of [[2, 'trunk'], [1, 'base'], [3, 'branch']]) {

@@ -666,10 +666,11 @@ exactly as with no list, nothing resolved and the checkout restored. A team
 with no list behaves exactly as before. CHANGELOG.md keeps its own rules above.
 A listed file is resolved by its type:
 
-- `.json`, first by splice: when every difference between base and each side
-  is items appended at the end of an array or keys added to an object, at any
-  depth, and no existing value differs on either side (compared by parsed
-  value), the output is the trunk file byte for byte with the branch's new
+- `.json`, first by splice, node by node: a node only one side changed (by
+  parsed value) takes that side's text, so the trunk's text stays and a
+  branch-only change replaces exactly that node's trunk bytes with the
+  branch's. Where both sides changed one array as pure appends, or one object
+  by added keys, the output keeps the trunk's text with the branch's new
   items (or keys) inserted after the trunk's last item of that array (or
   object), each as the exact text it has in the branch file. An item or key
   added by both sides, equal by value, is kept once as the trunk's text. The
@@ -679,7 +680,10 @@ A listed file is resolved by its type:
   trunk's. So hand-written one-line entries, `1.0` or `\u00e9` elsewhere in the
   file do not block an append. A splice must parse, equal by value what the
   structural merge makes of the same three sides, and leave every trunk byte
-  outside its insertion points unchanged, or it is not resolvable.
+  unchanged outside its insertion points and the nodes only the branch
+  changed, or it is not resolvable. Any other change by both sides to one node
+  (an append beside an edit or removal in the same list, one entry or scalar
+  edited differently) is not resolvable, the reason naming its key path.
 - `.json`, otherwise the structural three-way merge of base, trunk and branch. Objects
   merge per key (a key added by one side is kept; by both, kept once if equal).
   An array is base's items in order, then the trunk's appended items, then the
