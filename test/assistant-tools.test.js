@@ -576,5 +576,5 @@ test('a team read that names a peer label reads that peer\'s one team; a label w
   assert.deepStrictEqual(asked, [{ node: 'n1', team: 'optest' }]);
   assert.strictEqual(one.status, 'not found');
   const two = await mk([OPS, { ...OPS, team: 'other' }]).handle({ generation: 1 }, { tool: 'team', args: { team: 'debian' } });
-  assert.deepStrictEqual(two, {});
+  assert.deepStrictEqual(two, { ok: false, status: 'invalid', error: 'team refused (invalid): the arguments are not valid for this tool ("debian" is a machine, not a team; its teams you hold: optest, other). The data was NOT read.' });
 });

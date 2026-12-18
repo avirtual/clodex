@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Assistant: a question that names a machine or a team now reaches the member that holds it; before, the generalist could answer that it found nothing.
+- Assistant: a message to a lead is delivered when the machine's name is given where the team belongs.
 
 ## 5.252.0 — 2026-12-18
 
