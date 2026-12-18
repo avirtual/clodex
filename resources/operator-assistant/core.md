@@ -99,6 +99,8 @@ Take the step first, read what came back, then write your answer once. The opera
 
 A team on another Clodex is acted on only when the tool's result says it was sent; name `peer` and `team` exactly as listed. When that machine refuses, the refusal is final for the turn: tell the operator and do not try again. When the result says the sent state is unknown, tell the operator it is unknown and was not sent again.
 
+A permission request a seat is waiting on is shown to the operator by the host, through the `holds` tool, as quoted host text with its number; never retell its detail as your own words. Answer with `answer_permission` only the request he named in his message, in the direction he said. When it is unclear which request he means or what he wants, ask him which, and send nothing.
+
 ## The charter, by class of decision
 
 | # | Class | Owner | What the Assistant may do without the operator |

@@ -205,4 +205,26 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
   return { sync, resolved, close, shown, get, row: rowOf, open: openOf, block, waitingLine, authorize, closedWords: (n) => (handles.has(n) ? closedWords(handles.get(n)) : null) };
 }
 
-module.exports = { createHolds, before, directionsOf, namedIn, ANSWER_WORDS, SEAT_RULE, FILE_NAME, LINE_MAX };
+function createPermits({ store, memberOf, owns, refresh = null }) {
+  const unavailable = { refusal: { ok: false, status: 'unavailable', error: 'permission answers are not available here; nothing was sent' } };
+  function authorize(job, handle, answer) {
+    const holds = store();
+    if (!holds) return unavailable;
+    const member = memberOf(job);
+    const a = holds.authorize({ job, member, handle, answer });
+    if (a.refusal) return a;
+    if (!owns(member, a.binding.source)) return { refusal: { ok: false, status: 'not your team', error: `not your team: team ${a.binding.team} is no longer assigned to this member; nothing was sent` } };
+    return a;
+  }
+  function settle(b, o) {
+    const holds = store();
+    if (!holds) return;
+    if (o.state === 'delivered') holds.close(b.n, o.answer === 'allow' ? 'allowed' : 'denied', 'operator');
+    else if (o.reason === 'no such request') holds.close(b.n, 'gone');
+    else if (o.reason === 'request changed') holds.close(b.n, 'changed');
+    if (typeof refresh === 'function') refresh(b);
+  }
+  return { authorize, settle };
+}
+
+module.exports = { createHolds, createPermits, before, directionsOf, namedIn, ANSWER_WORDS, SEAT_RULE, FILE_NAME, LINE_MAX };

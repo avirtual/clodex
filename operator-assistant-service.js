@@ -18,7 +18,7 @@ const { createPool, encode } = require('./operator-assistant-pool');
 const { createReplies, failedText, fence } = require('./operator-assistant-replies');
 const { isUnavailable, unavailable, PEER_PORTS } = require('./operator-assistant-ports');
 const { createPool: createEventsPool, KINDS: EVENT_KINDS } = require('./operator-assistant-events');
-const { createHolds, SEAT_RULE } = require('./operator-assistant-holds');
+const { createHolds, createPermits, SEAT_RULE } = require('./operator-assistant-holds');
 const { SEAT_ATTENTION } = require('./operator-events');
 const { destinationOf } = require('./tunnel-supervisor');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('./operator-assistant-routing');
@@ -82,7 +82,7 @@ function createService({
   catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null,
   seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null, routerOptions = {},
   listTeams = null, teamStamp = () => null, leadOf = null, notify = null, timers = { setTimeout, clearTimeout }, peerRows = null, peerConnection = null, peerTimers = { setInterval, clearInterval },
-  phoneChanged = null, opClient = null, membersChanged = null, localHolds = null, answerLocal = null, onHoldEvent = null,
+  phoneChanged = null, opClient = null, membersChanged = null, localHolds = null, answerLocal = null, onHoldEvent = null, makeHolds = createHolds, makePermits = createPermits,
 }) {
   const p = paths(home);
   const ports = givenPorts && givenPorts.peer ? { ...givenPorts, peer: guardPeer(givenPorts.peer) } : givenPorts;
@@ -699,24 +699,15 @@ function createService({
     return { ok: true, reply: out.join('\n') };
   }
 
-  const permits = {
-    authorize: (job, handle, answer) => {
-      if (!holds) return { refusal: { ok: false, status: 'unavailable', error: 'permission answers are not available here; nothing was sent' } };
-      const member = memberOfJob(job);
-      const a = holds.authorize({ job, member, handle, answer });
-      if (a.refusal) return a;
-      if (!holdSources(member).some((s) => s.key === a.binding.source)) return { refusal: { ok: false, status: 'not your team', error: `not your team: team ${a.binding.team} is no longer assigned to this member; nothing was sent` } };
-      return a;
-    },
-    settle: (b, o) => {
-      if (!holds) return;
-      if (o.state === 'delivered') holds.close(b.n, o.answer === 'allow' ? 'allowed' : 'denied', 'operator');
-      else if (o.reason === 'no such request') holds.close(b.n, 'gone');
-      else if (o.reason === 'request changed') holds.close(b.n, 'changed');
+  const permits = makePermits({
+    store: () => holds,
+    memberOf: (job) => memberOfJob(job),
+    owns: (member, key) => holdSources(member).some((s) => s.key === key),
+    refresh: (b) => {
       const src = holdSources(b.member).find((s) => s.key === b.source);
-      if (src) refreshMany([src]);
+      return src ? refreshMany([src]) : null;
     },
-  };
+  });
 
   function readCursors() {
     try {
@@ -932,7 +923,7 @@ function createService({
     }
     if (watching) { replies = makeReplies(); replies.resume(); }
     eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact: (s) => { loadSecret(); return redact(s); }, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log, owner: eventOwner });
-    holds = createHolds({ dir: home, fs, path, now: () => now().getTime(), log });
+    holds = makeHolds({ dir: home, fs, path, now: () => now().getTime(), log });
     if (typeof onHoldEvent === 'function') { try { holdUnsub = onHoldEvent(localHoldEvent); } catch { holdUnsub = null; } }
     try { refreshMany(holdSources()); } catch (e) { if (log) log.warn('assistant-service', `holds not read: ${(e && e.message) || e}`); }
     if (typeof peerRows === 'function' && ports && ports.peer) {

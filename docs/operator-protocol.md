@@ -159,6 +159,16 @@ request fetches it through `holds` and matches it by `id` and `fingerprint`.
   `<assistant home>/op-cursors.json` (0600) after it queues each event, and on
   a `gap` or a first connect re-reads that node's assigned boards before it
   reports. Teams without the grant stay on the 5-minute board poll.
+- The Assistant reads `holds` for every assigned team whose grant carries it
+  (operator-assistant-service.js `refreshHolds`): when the app starts, each
+  time a node's event stream opens (operator-client.js `events` `onOpen`),
+  and before each operator turn of the member that holds the team. A `hold`
+  or `hold_resolved` event only triggers that read, or closes the request it
+  names; nothing from an event is shown. A local team is read through the
+  same function the route uses, without the wire. The Assistant sends
+  `answer_permission` with the seat, id and fingerprint it bound to the
+  number it gave the request (operator-assistant-holds.js `createHolds`),
+  never with values the model passed.
 
 ## What a client token cannot do
 

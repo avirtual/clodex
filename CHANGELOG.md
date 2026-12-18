@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Operator protocol: a node lists the permission requests its seats are held on and accepts an allow or deny for one, bound to the exact request shown; a request that changed or was already answered is refused.
+- Assistant: tells you when a seat on any team it holds is waiting for a permission, shows the exact request, and allows or denies the one you name; it never answers a request you were not shown.
 
 ## 5.252.1 — 2026-12-18
 
