@@ -16,6 +16,8 @@ const REFUSED_TEXT = 'I could not answer this: my tools were refused.';
 const USAGE_KEYS = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'];
 
 const refusedCall = (b) => b && b.type === 'tool_result' && b.is_error === true && typeof b.content === 'string' && b.content.startsWith('unknown tool ');
+const shortName = (name) => name.slice(name.lastIndexOf('__') + 2);
+const correctionText = (fixes) => `[host] ${fixes.map(([bare, full]) => `There is no tool named ${bare}: call it as ${full}.`).join(' ')} Carry on answering the message above.`;
 
 function versionAtLeast(found, min = MIN_VERSION) {
   const a = String(found).split('.').map(Number);
@@ -53,6 +55,8 @@ function createProc({
 }) {
   const sessionId = randomId();
   const wantTools = JSON.stringify([...expectedTools].sort());
+  const callable = new Map(expectedTools.map((t) => [shortName(t), t]));
+  const callableFor = (bare) => (expectedTools.includes(bare) ? null : callable.get(shortName(bare)) || null);
   let child = null;
   let pending = null;
   let lastTotal = 0;
@@ -85,9 +89,23 @@ function createProc({
       return settle('resolve', { count: o.response.response && o.response.response.message_count });
     }
     if (pending.kind === 'turn' && o.type === 'user' && o.message && Array.isArray(o.message.content)) {
+      const fixes = new Map();
       for (const b of o.message.content) {
         if (!b || b.type !== 'tool_result') continue;
-        if (refusedCall(b)) { pending.seen.refused += 1; pending.seen.run += 1; } else pending.seen.run = 0;
+        if (refusedCall(b)) {
+          pending.seen.refused += 1;
+          pending.seen.run += 1;
+          const bare = b.content.slice('unknown tool '.length).trim();
+          const full = callableFor(bare);
+          if (full) fixes.set(bare, full);
+        } else pending.seen.run = 0;
+      }
+      if (fixes.size && !pending.corrected && !pending.refusedStop) {
+        pending.corrected = true;
+        pending.correction = correctionText([...fixes]);
+        pending.seen.run = 0;
+        interrupt();
+        return;
       }
       if (pending.seen.run >= REFUSED_STOP && !pending.refusedStop) {
         pending.refusedStop = true;
@@ -106,6 +124,20 @@ function createProc({
       return;
     }
     if (pending.kind === 'turn' && o.type === 'result') {
+      const prior = pending.prior || { usage: {}, requests: 0 };
+      const usage = { ...prior.usage };
+      for (const [k, v] of Object.entries(o.usage || {})) usage[k] = typeof v === 'number' ? (usage[k] || 0) + v : v;
+      const requests = prior.requests + (o.num_turns || 0);
+      if (pending.correction) {
+        const correction = pending.correction;
+        pending.correction = null;
+        if (!o.is_error && !o.stop_reason && child) {
+          pending.prior = { usage, requests };
+          pending.said = undefined;
+          child.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: correction }, turn_context: pending.context })}\n`);
+          return;
+        }
+      }
       const total = Number(o.total_cost_usd) || 0;
       const costUsd = Math.round((total - lastTotal) * 1e6) / 1e6;
       lastTotal = total;
@@ -114,8 +146,8 @@ function createProc({
       const final = typeof o.result === 'string' ? o.result : '';
       const text = refused ? REFUSED_TEXT : !isError && !final.trim() && pending.said ? pending.said : final;
       return settle('resolve', {
-        text, isError, ...(refused ? { refused: true } : {}), stopReason: o.stop_reason || null, usage: o.usage || {}, costUsd,
-        numRequests: o.num_turns || 0, ms: Date.now() - pending.t0, budgetStop: isError && text.startsWith('[clodent:budget]'),
+        text, isError, ...(refused ? { refused: true } : {}), stopReason: o.stop_reason || null, usage, costUsd,
+        numRequests: requests, ms: Date.now() - pending.t0, budgetStop: isError && text.startsWith('[clodent:budget]'),
         network: isError && !!o.api_error && o.api_error.type === 'network_error',
       });
     }
@@ -196,7 +228,7 @@ function createProc({
   function turn(text, context) {
     if (typeof context !== 'string' || !context) return Promise.reject(new Error('turn context must be a non-empty string'));
     const seen = { refused: 0, run: 0, requests: 0, usage: Object.fromEntries(USAGE_KEYS.map((k) => [k, 0])) };
-    return send({ type: 'user', message: { role: 'user', content: text }, turn_context: context }, 'turn', { seen });
+    return send({ type: 'user', message: { role: 'user', content: text }, turn_context: context }, 'turn', { seen, context });
   }
 
   function stop() {
