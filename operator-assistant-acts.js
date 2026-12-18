@@ -555,7 +555,12 @@ function createActs({
 
   function permitReply(b, answer, outcome) {
     const where = `seat ${b.seat} on team ${b.team}${b.peer ? ` on ${b.peer}` : ''}`;
-    if (outcome.state === 'delivered') return { ok: true, status: 'delivered', reply: `${answer === 'allow' ? 'allowed once' : 'denied'}: #${b.n}, ${where}; do not retry` };
+    if (outcome.state === 'delivered') {
+      const reply = `${answer === 'allow' ? 'allowed once' : 'denied'}: #${b.n}, ${where}; do not retry`;
+      let left = null;
+      try { left = permits && typeof permits.waiting === 'function' ? permits.waiting(b.member) : null; } catch { left = null; }
+      return { ok: true, status: 'delivered', reply: typeof left === 'string' ? `${reply}\n${left}` : reply };
+    }
     if (outcome.older) return refuse(OLDER, PEER_OLD);
     if (outcome.state === 'unknown') return refuse('sent state unknown', `it is not known whether #${b.n} (${where}) was answered; it was not sent again`);
     const reason = typeof outcome.reason === 'string' ? outcome.reason : '';
