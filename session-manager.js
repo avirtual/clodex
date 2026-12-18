@@ -3713,7 +3713,30 @@ function createSessionManager(deps) {
       try { onPermissionHold(s.name, { kind, seat: s.name, incarnation: s.incarnation || null, id: rec.id, fingerprint: this._holdFingerprint(s, rec), ...extra }); } catch {}
     }
 
-    permissionHoldRows() {
+    permissionHoldTeams(name, roleOf = null) {
+      const out = [];
+      let role = null;
+      try { role = typeof roleOf === 'function' ? roleOf(name) : null; } catch { role = null; }
+      if (typeof role === 'string' && role) out.push({ team: role, via: 'role' });
+      const s = this.sessions.get(name);
+      const owner = s ? this._seatTicketLead(s) : null;
+      const t = owner ? this._teamOfOrNull(owner.ticketId ? s : this.sessions.get(owner.lead)) : null;
+      if (t && t.lead === owner.lead && typeof t.name === 'string' && t.name && t.name !== role) out.push({ team: t.name, via: 'lead' });
+      return out;
+    }
+
+    permissionHoldRows({ team = null, roleOf = null } = {}) {
+      const all = this._permissionHoldRowsAll();
+      if (typeof team !== 'string') return all;
+      const out = [];
+      for (const r of all) {
+        const hit = this.permissionHoldTeams(r.seat, roleOf).find((x) => x.team === team);
+        if (hit) out.push({ ...r, via: hit.via });
+      }
+      return out;
+    }
+
+    _permissionHoldRowsAll() {
       const rows = [];
       for (const s of this.sessions.values()) {
         if (!s || s._dead || !s.agentType) continue;

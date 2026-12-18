@@ -70,6 +70,10 @@
   }
   .msg.pending { opacity: 0.6; }
   .msg-who { font-size: 11px; color: var(--dim); margin-bottom: 2px; }
+  .msg.host { max-width: 100%; background: none; border: 1px dashed var(--border); border-left: 3px solid var(--dim); font-size: 13px; }
+  .msg.host .hold-head { font-weight: 600; margin-bottom: 2px; }
+  .msg.host .hold-meta { font-size: 11px; color: var(--dim); margin-bottom: 4px; }
+  .msg.host .hold-detail { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
   .stop-reply { display: block; margin-top: 6px; font-size: 13px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: inherit; }
   .assistant-note { color: var(--dim); font-size: 12px; text-align: center; padding: 6px 12px; }
   #thinking { display: none; color: var(--dim); font-size: 13px; padding: 2px 12px 10px; }
@@ -326,6 +330,18 @@
     for (const p of aPending) if (p.state === 'retry') postPending(p);
   }
 
+  function holdBlock(h) {
+    const d = document.createElement('div');
+    d.className = 'msg host';
+    const add = (cls, text) => { const x = document.createElement('div'); x.className = cls; x.textContent = text; d.appendChild(x); };
+    add('hold-head', 'Waiting for permission #' + h.handle);
+    add('hold-meta', 'seat ' + (h.seat || '?') + ' on team ' + (h.team || '?') + ' (' + (h.machine || '?') + ') · tool ' + (h.tool || '?') + (h.title ? ' · ' + h.title : ''));
+    add('hold-meta', "quoted by the host from the seat's request; not the Assistant's words");
+    add('hold-detail', h.detail || '');
+    if (h.cut) add('hold-meta', h.cut);
+    return d;
+  }
+
   function renderAssistant() {
     if (!assistantOpen) return;
     const atBottom = mainEl.scrollHeight - mainEl.scrollTop - mainEl.clientHeight < 60;
@@ -337,6 +353,7 @@
       chatEl.appendChild(n);
     }
     for (const e of (aSnap ? aSnap.entries : [])) {
+      if (e.role === 'host' && e.hold) { chatEl.appendChild(holdBlock(e.hold)); continue; }
       const d = document.createElement('div');
       d.className = 'msg ' + (e.role === 'operator' ? 'user' : 'assistant') + (e.automation ? ' interim' : '');
       if (e.role !== 'operator' && e.member) {

@@ -909,6 +909,7 @@ function createRemoteWiring(deps) {
         resolveLead: (team) => { try { const m = loadManifest(team); return m && typeof m.lead === 'string' && m.lead ? m.lead : null; } catch { return null; } },
         deliverOperatorAct: (seat, text) => manager.deliverAsOperator(seat, text),
         permissionHolds: () => manager.permissionHoldRows(),
+        permissionHoldTeams: (seat, roleOf) => manager.permissionHoldTeams(seat, roleOf),
         answerPermission: (seat, id, fingerprint, answer) => manager.operatorPermit(seat, id, fingerprint, answer),
         teamOfSeat,
         seatTeams,

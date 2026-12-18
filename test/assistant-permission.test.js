@@ -149,14 +149,72 @@ test('a screen dialog is queued once across two fetches and a restart, listed in
   }
 });
 
-test('an answer sent from the phone is refused and nothing reaches the node, even for a request shown at the desk', async () => {
+test('an answer sent from the phone for a block shown only at the desk is refused and nothing reaches the node', async () => {
   const w = world({ calls: [[{ tool: 'holds', args: {} }], [{ tool: 'answer_permission', args: { handle: 1, answer: 'allow' } }]], rows: [row('r1', FA, '{"command":"make"}')] });
   try {
     await w.svc.send({ text: '@clodex show me what is waiting' });
     assert.deepStrictEqual(w.svc.submit({ requestId: 'req-00000001', text: '@clodex allow #1' }), { ok: true, requestId: 'req-00000001', status: 'accepted' });
     await w.until(() => w.svc.phoneSnapshot().busy.length === 0);
-    assert.deepStrictEqual(w.replies(), [['holds', 'ok'], ['answer_permission', 'not at the desk']]);
+    assert.deepStrictEqual(w.replies(), [['holds', 'ok'], ['answer_permission', 'not shown']]);
     assert.deepStrictEqual(w.answered, []);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a snapshot read off the phone route does not deliver the block: a later phone "allow #1" is refused and nothing is sent', async () => {
+  const w = world({ calls: [[{ tool: 'holds', args: {} }], [{ tool: 'answer_permission', args: { handle: 1, answer: 'allow' } }]], rows: [row('r1', FA, '{"command":"make"}')] });
+  try {
+    await w.svc.send({ text: '@clodex show me what is waiting' });
+    assert.ok(w.svc.phoneSnapshot().entries.some((e) => e.hold && e.hold.handle === 1), 'ENTER: the read carried the block');
+    assert.deepStrictEqual(w.svc.submit({ requestId: 'req-00000003', text: '@clodex allow #1' }), { ok: true, requestId: 'req-00000003', status: 'accepted' });
+    await w.until(() => w.svc.phoneSnapshot().busy.length === 0);
+    assert.deepStrictEqual(w.replies(), [['holds', 'ok'], ['answer_permission', 'not shown']]);
+    assert.deepStrictEqual(w.answered, []);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a block delivered to the phone lets a phone "allow #1" answer it once; the phone entry carries the block and no credential or state key', async () => {
+  const w = world({ calls: [[{ tool: 'holds', args: {} }], [{ tool: 'answer_permission', args: { handle: 1, answer: 'allow' } }]], rows: [{ ...row('r1', FA, '{"command":"make"}'), truncated: true }] });
+  try {
+    await w.svc.send({ text: '@clodex show me what is waiting' });
+    const block = w.svc.log({}).entries.find((e) => e.kind === 'hold');
+    assert.ok(block, 'ENTER: the host wrote the block');
+    const entry = w.svc.phoneSnapshot({ deliver: true }).entries.find((e) => e.id === block.id);
+    assert.deepStrictEqual(entry, {
+      id: block.id, at: block.at, role: 'host', member: 'clodex', text: '', automation: false, requestId: null, stopped: false,
+      hold: { handle: 1, machine: 'this machine', team: 'clodex', seat: 'clodex-hand', tool: 'Bash', title: 'Run a command', detail: '{"command":"make"}', cut: '(cut; full text: ask for #1)' },
+    });
+    assert.deepStrictEqual(w.svc.submit({ requestId: 'req-00000002', text: '@clodex allow #1' }), { ok: true, requestId: 'req-00000002', status: 'accepted' });
+    await w.until(() => w.svc.phoneSnapshot().busy.length === 0);
+    assert.deepStrictEqual(w.replies(), [['holds', 'ok'], ['answer_permission', 'delivered']]);
+    assert.deepStrictEqual(w.answered, [['clodex-hand', 'r1', FA, 'allow']]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('an answered request leaves the table at once: the same turn\'s holds result and the next turn\'s host line list only what is still open, though the node still lists it', async () => {
+  const two = row('r2', FB, '{"command":"make test"}');
+  const w = world({
+    calls: [[{ tool: 'holds', args: {} }], [{ tool: 'answer_permission', args: { handle: 2, answer: 'deny' } }, { tool: 'holds', args: {} }], []],
+    rows: [row('r1', FA, '{"command":"make"}'), { ...two, seat: 'clodex-hand2' }],
+  });
+  try {
+    await w.svc.send({ text: '@clodex what is waiting?' });
+    await w.svc.send({ text: '@clodex deny #2' });
+    await w.svc.send({ text: '@clodex anything else?' });
+    assert.deepStrictEqual(w.replies(), [['holds', 'ok'], ['answer_permission', 'delivered'], ['holds', 'ok']]);
+    assert.deepStrictEqual(w.answered, [['clodex-hand2', 'r2', FB, 'deny']]);
+    const last = JSON.stringify(w.inputs().pop().in);
+    assert.deepStrictEqual(last.match(/\[host\] Waiting for permission:[^"\\]*/g), ['[host] Waiting for permission: #1 on team clodex (this machine), seat clodex-hand.', '[host] Waiting for permission: #1 seat clodex-hand on clodex.']);
+    const reply = fs.readFileSync(path.join(w.home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.call && l.call.tool === 'holds').pop().reply;
+    assert.ok(JSON.stringify(reply).includes('#1 on team clodex'), 'ENTER: the second holds result lists #1');
+    assert.ok(!/#[23] /.test(JSON.stringify(reply)), JSON.stringify(reply));
+    const holds = JSON.parse(fs.readFileSync(path.join(w.home, 'holds.json'), 'utf8'));
+    assert.deepStrictEqual([holds.next, holds.handles.map((h) => [h.n, h.id, h.state, h.outcome])], [3, [[1, 'r1', 'open', null], [2, 'r2', 'closed', 'denied']]]);
   } finally {
     w.svc.dispose();
   }

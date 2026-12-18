@@ -213,7 +213,7 @@ class RemoteServer {
                 hostLabel, version, srcDir, voiceCapable, getWebInfo, getWirescopeInfo, getAttachInfo, sendInput, resizePty, onControlChange,
                 query, createSession, killSession, restartSession, getCatalogs, nodeLogFile,
                 seatImport, importCreate, setClientToken,
-                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamIdentity, teamOfSeat, seatTeams, attentionOf, opRecords, opOps, resolveLead, deliverOperatorAct, permissionHolds, answerPermission,
+                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamIdentity, teamOfSeat, seatTeams, attentionOf, opRecords, opOps, resolveLead, deliverOperatorAct, permissionHolds, permissionHoldTeams, answerPermission,
                 listSandboxes, getSandbox, listAgents, getAgent, listWorktrees,
                 listDocs, getDoc, getDocSection, searchDocs,
                 getSessionArgs, setSessionArgs, describeSession,
@@ -284,6 +284,7 @@ class RemoteServer {
     this._resolveLead = typeof resolveLead === 'function' ? resolveLead : null;
     this._deliverOperatorAct = typeof deliverOperatorAct === 'function' ? deliverOperatorAct : null;
     this._permissionHolds = typeof permissionHolds === 'function' ? permissionHolds : null;
+    this._permissionHoldTeams = typeof permissionHoldTeams === 'function' ? permissionHoldTeams : null;
     this._answerPermission = typeof answerPermission === 'function' ? answerPermission : null;
     this._opInflight = new Map();
     this._listSandboxes = listSandboxes || null;
@@ -574,7 +575,7 @@ class RemoteServer {
     if (req.method === 'GET' && p === '/api/assistant/snapshot') {
       const raw = url.searchParams.get('after');
       if (raw !== null && !/^\d{1,15}$/.test(raw)) return this._json(res, 400, { ok: false, error: 'bad after (expected a revision)' });
-      const out = svc.phoneSnapshot({ after: raw === null ? null : Number(raw) });
+      const out = svc.phoneSnapshot({ after: raw === null ? null : Number(raw), deliver: true });
       if (!out || out.ok === false) return refused(out || { code: 'error' });
       return this._json(res, 200, { ok: true, ...out });
     }
@@ -1116,7 +1117,20 @@ class RemoteServer {
     let rows = [];
     try { rows = this._permissionHolds() || []; } catch (e) { return this._json(res, 500, { ok: false, error: e.message }); }
     const teamOf = this._seatTeamLookup();
-    return this._json(res, 200, { ok: true, team, holds: rows.filter((h) => h && teamOf(h.seat) === team) });
+    const out = [];
+    for (const h of rows) {
+      const via = h ? this._holdVia(h.seat, team, teamOf) : null;
+      if (via) out.push({ ...h, via });
+    }
+    return this._json(res, 200, { ok: true, team, holds: out });
+  }
+
+  _holdVia(seat, team, teamOf = this._seatTeamLookup()) {
+    if (!this._permissionHoldTeams) return teamOf(seat) === team ? 'role' : null;
+    let list = [];
+    try { list = this._permissionHoldTeams(seat, teamOf) || []; } catch { list = []; }
+    const hit = Array.isArray(list) ? list.find((x) => x && x.team === team) : null;
+    return hit && (hit.via === 'role' || hit.via === 'lead') ? hit.via : null;
   }
 
   _isOpV1ActRoute(req, p) {
@@ -1231,7 +1245,7 @@ class RemoteServer {
   _opAnswerPermission(client, team, msg, done) {
     if (client && !this._opClients.get(client.id)) return done('refused', 'client revoked');
     if (client && !this._opClients.allows(client.id, team, 'answer_permission')) return done('refused', 'not granted');
-    if (this._seatTeam(msg.seat) !== team) return done('refused', `seat ${msg.seat} is not on team ${team}`);
+    if (!this._holdVia(msg.seat, team)) return done('refused', `seat ${msg.seat} is not on team ${team}`);
     if (!this._answerPermission) return done('refused', 'permissions not available');
     let out = null;
     try { out = this._answerPermission(msg.seat, msg.id, msg.fingerprint, msg.answer); } catch { out = null; }

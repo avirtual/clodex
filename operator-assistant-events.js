@@ -59,7 +59,7 @@ function stateText(e) {
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, memberOf = () => FRONT, sourceOf = null }) {
+function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, memberOf = () => FRONT, sourceOf = null, holdOpen = null }) {
   const file = path.join(dir, QUEUE_FILE);
   const events = [];
   const ids = new Set();
@@ -167,7 +167,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     if (e.peer !== undefined && (typeof e.peer !== 'string' || !e.peer)) return null;
     const incarnation = e.incarnation == null ? null : e.incarnation;
     const ts = Number.isFinite(e.ts) ? e.ts : null;
-    const id = numbered ? `${e.source}:hold:${e.handle}` : `${e.source}:hold:${JSON.stringify([e.seat, incarnation, ts])}`;
+    const id = numbered ? `${e.source}:hold:${e.handle}` : `${e.source}:hold:${JSON.stringify(ts === null ? [e.seat, incarnation] : [e.seat, incarnation, ts])}`;
     if (ids.has(id)) return null;
     const line = { t: 'event', seq: seq + 1, id, member: e.member, at: Number.isFinite(e.at) ? e.at : now(), kind: HOLD_KIND, team: e.team, ...(e.peer ? { peer: e.peer } : {}), seat: e.seat, ...(numbered ? { handle: e.handle } : { incarnation, ts }), source: e.source };
     const stored = append(line);
@@ -177,8 +177,9 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     return stored;
   }
 
-  const undelivered = (member) => events.filter((e) => e.member === member && e.seq > (cursor.get(member) || 0));
-  const unsurfaced = (member, at) => events.filter((e) => e.member === member && e.seq <= (cursor.get(member) || 0) && !surfaced.has(e.id) && e.at >= at - MAX_AGE_MS);
+  const holdLive = (e) => e.kind !== HOLD_KIND || e.handle == null || typeof holdOpen !== 'function' || holdOpen(e) !== false;
+  const undelivered = (member) => events.filter((e) => e.member === member && e.seq > (cursor.get(member) || 0) && holdLive(e));
+  const unsurfaced = (member, at) => events.filter((e) => e.member === member && e.seq <= (cursor.get(member) || 0) && !surfaced.has(e.id) && e.at >= at - MAX_AGE_MS && holdLive(e));
 
   function counts(at = now()) {
     const out = {};
@@ -190,7 +191,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     return out;
   }
 
-  const unraised = (m, at) => events.filter((e) => e.member === m && !surfaced.has(e.id) && e.at >= at - MAX_AGE_MS)
+  const unraised = (m, at) => events.filter((e) => e.member === m && !surfaced.has(e.id) && e.at >= at - MAX_AGE_MS && holdLive(e))
     .sort((a, b) => a.at - b.at || a.seq - b.seq);
 
   function waiting(at = now()) {
@@ -356,12 +357,12 @@ function memberOf(team, { scopes = () => [], scopeRows = () => null, topicsDir =
   return FRONT;
 }
 
-function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, scopes, scopeRows, subscribe = null, log = null, owner = null }) {
+function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, scopes, scopeRows, subscribe = null, log = null, owner = null, holdOpen = null }) {
   const warn = (what, e) => { if (log) log.warn('assistant-events', `${what}: ${(e && e.message) || e}`); };
   const legacy = (team) => memberOf(team, { scopes, scopeRows, topicsDir, fs });
   const owned = (team) => { try { return owner(team); } catch { return null; } };
   const events = createEvents({
-    dir, fs, path, now, redact,
+    dir, fs, path, now, redact, holdOpen,
     memberOf: owner ? (team) => { const o = owned(team); return o && o.member !== undefined ? o.member || FRONT : legacy(team); } : legacy,
     sourceOf: owner ? (team) => { const o = owned(team); return o && typeof o.key === 'string' ? o.key : null; } : null,
   });
