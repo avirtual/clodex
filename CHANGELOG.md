@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.253.0 — 2026-12-18
+
 - Operator protocol: a node lists the permission requests its seats are held on and accepts an allow or deny for one, bound to the exact request shown; a request that changed or was already answered is refused.
 - Ticket loop: a ticket whose seat failed to start and was assigned again is verified, reviewed and merged like any other; it used to close without review.
 
