@@ -99,7 +99,7 @@ function toolLines(e) {
 const SCRIPT_LEAVES_OUT = Object.freeze(['teamOfSeat', 'transcriptPath', 'tailMessages', 'notifications']);
 
 function localPortDeps({ ticketsStore, loadManifest, fs, recordsRoot, hostInfo, sessions = () => [], teamsDir = null }) {
-  return { ticketsStore, loadManifest, sessions, execFile: require('child_process').execFile, fs, path, recordsLib: records, recordsRoot, hostInfo, teamReads: createTeamReads({ ticketsStore, loadManifest, teamsDir, fs, path }) };
+  return { ticketsStore, loadManifest, sessions, execFile: require('child_process').execFile, fs, path, recordsLib: records, recordsRoot, hostInfo, teamReads: createTeamReads({ ticketsStore, loadManifest, teamsDir, fs, path, execFile: require('child_process').execFile }) };
 }
 
 async function runTools({ team: toolsTeam, boardFile, o, env, input, output, print, fail, tty, version, noRouter, pollTimers, openStore }) {

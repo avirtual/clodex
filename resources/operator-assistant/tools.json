@@ -125,7 +125,7 @@
   },
   {
     "name": "activity",
-    "description": "What happened on a team in a period: which tickets were filed, merged, closed without a merge, reworked (two or more review rounds), rejected, escalated or cancelled. Counted by the host from the ticket store and its archive, never estimated: first the counts for the window, then one row per ticket that changed in it, with its state now, close time, review rounds, each reject's first line and time, each escalation's step, the cancel reason and the merge commit. Escalated, cancelled and reworked tickets come first, then the newest. Rows are capped: the reply says how many it did not show and the after value that continues. Use since \"last\" for what is new since the operator last asked. Omit team to use your job's team.",
+    "description": "What happened on a team in a period: which tickets were filed, merged, closed without a merge, reworked (two or more review rounds), rejected, escalated or cancelled, and what failed: merge failures with the failing step, suite or verify holds, parks on an app restart, spawn or dispatch failures. Counted by the host from the ticket store and its archive, never estimated: first the counts for the window, then one row per ticket that changed in it, with its state now, the times it was filed, done by its hand, closed, merged or cancelled (each named), each review round's verdict and time with the first must-fix of a round sent back, each other reject's first line, each escalation, failure, hold and park with its step, the cancel reason and the merge commit. Escalated, failed, held and parked tickets come first, then cancelled, then reworked, then the newest. Rows are capped: the reply says how many it did not show and the after value that continues. Use since \"last\" for what is new since the operator last asked. Omit team to use your job's team.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -133,7 +133,7 @@
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
         "since": { "type": "string", "description": "Start, an ISO time such as 2026-12-11T00:00:00Z, or \"last\" for the time of this conversation's last activity read of the team. Default: 24 hours before until." },
         "until": { "type": "string", "description": "End, an ISO time; default now. The window is at most 31 days." },
-        "kind": { "type": "string", "enum": ["filed", "merged", "done", "cancelled", "escalated", "rejected", "reworked"], "description": "Only rows of this kind; done means closed without a merge. The counts stay for the whole window." },
+        "kind": { "type": "string", "enum": ["filed", "merged", "done", "cancelled", "escalated", "merge-failed", "held", "parked", "spawn-failed", "rejected", "reworked"], "description": "Only rows of this kind; done means closed without a merge, held a suite or verify hold, parked a park on an app restart, spawn-failed a seat or reviewer that could not be spawned or reached. The counts stay for the whole window." },
         "after": { "type": "string", "description": "The after value a capped reply gave, to read the next rows of the same window." }
       },
       "additionalProperties": false
@@ -142,6 +142,20 @@
   {
     "name": "cost",
     "description": "What a team's work cost in a period, in USD, summed by the host from the team's cost file: ticket hands, review rounds and standing seats such as the lead, the total, and the five tickets that cost most. The reply says what it covers and what it does not: the Assistant's own spend and spend not yet booked are not in it. Omit team to use your job's team.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "team": { "type": "string", "description": "Team name." },
+        "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
+        "since": { "type": "string", "description": "Start, an ISO time, or \"last\" for the time of this conversation's last activity read of the team. Default: 24 hours before until." },
+        "until": { "type": "string", "description": "End, an ISO time; default now. The window is at most 31 days." }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "releases",
+    "description": "Which versions were released in a period: the version tags (vX.Y.Z) created inside the window in the team root's git repository, newest first, each with its tag time and its commit subject, read live from git on every call, never from records. Capped at 40: the reply says how many there were. When the root is not a git repository or has no version tags, the reply says so and lists none. Omit team to use your job's team.",
     "inputSchema": {
       "type": "object",
       "properties": {
