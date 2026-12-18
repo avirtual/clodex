@@ -908,6 +908,8 @@ function createRemoteWiring(deps) {
         opOps: operatorOps,
         resolveLead: (team) => { try { const m = loadManifest(team); return m && typeof m.lead === 'string' && m.lead ? m.lead : null; } catch { return null; } },
         deliverOperatorAct: (seat, text) => manager.deliverAsOperator(seat, text),
+        permissionHolds: () => manager.permissionHoldRows(),
+        answerPermission: (seat, id, fingerprint, answer) => manager.operatorPermit(seat, id, fingerprint, answer),
         teamOfSeat,
         seatTeams,
         attentionOf: (name) => { const sess = manager.sessions.get(name); const a = sess && !sess._dead ? sess.needsAttention : null; return a && typeof a.kind === 'string' && a.kind ? a.kind : null; },

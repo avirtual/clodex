@@ -1,9 +1,10 @@
 'use strict';
 
 const VERB_GROUPS = Object.freeze([
-  Object.freeze({ title: 'Read', verbs: Object.freeze(['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files']) }),
+  Object.freeze({ title: 'Read', verbs: Object.freeze(['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'holds']) }),
   Object.freeze({ title: 'Events', verbs: Object.freeze(['events']) }),
   Object.freeze({ title: 'Can message the lead as you', verbs: Object.freeze(['message_lead', 'request_status']) }),
+  Object.freeze({ title: 'Can answer for you', verbs: Object.freeze(['answer_permission']) }),
 ]);
 
 const VERB_LABELS = Object.freeze({
@@ -13,9 +14,11 @@ const VERB_LABELS = Object.freeze({
   seats: 'Seats',
   seat_output: 'Seat output',
   seat_files: 'Seat files',
+  holds: 'See permission requests',
   events: 'Live updates',
   message_lead: 'Send a message',
   request_status: 'Ask for status',
+  answer_permission: 'Answer permission requests',
 });
 
 const ALL_VERBS = Object.freeze(VERB_GROUPS.flatMap((g) => g.verbs));

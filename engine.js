@@ -1469,6 +1469,7 @@ const SessionManager = createSessionManager({
   getPluginHooks: () => (pluginHost ? pluginHost.hooks : null),
   onActivity: (name, state, turnEnd) => { if (opAssistant && typeof opAssistant.seatActivity === 'function') opAssistant.seatActivity(name, state, turnEnd); },
   onAttention: (name, attn) => { const t = teamOfSeat(name); if (t && typeof t.name === 'string') operatorEvents.pushAttention(name, t.name, attn); },
+  onPermissionHold: (name, ev) => { const t = teamOfSeat(name); if (t && typeof t.name === 'string') operatorEvents.pushHold(t.name, ev); },
 });
 const manager = new SessionManager();
 const { deleteCheck: teamDeleteCheck, deleteGated: teamDeleteGated } = createTeamDelete({

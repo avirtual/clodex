@@ -11,6 +11,7 @@ const { isAgentType } = require('./cli-adapters');
 const { makeTokenGate, isLoopbackHost, originRefusal, originMismatch } = require('./auth-token');
 const { isClientToken, READ_VERBS: OP_READ_VERBS, ACT_VERBS: OP_ACT_VERBS } = require('./operator-clients');
 const { statusText: opStatusText, OP_RE, TEXT_MAX: OP_TEXT_MAX } = require('./operator-ops');
+const { FINGERPRINT_RE: HOLD_FINGERPRINT_RE } = require('./permission-holds');
 const { ticketTitle } = require('./tickets-store');
 const { BOX_ID_RE } = require('./sandbox');
 const { maskSecrets } = require('./log-mask');
@@ -212,7 +213,7 @@ class RemoteServer {
                 hostLabel, version, srcDir, voiceCapable, getWebInfo, getWirescopeInfo, getAttachInfo, sendInput, resizePty, onControlChange,
                 query, createSession, killSession, restartSession, getCatalogs, nodeLogFile,
                 seatImport, importCreate, setClientToken,
-                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamIdentity, teamOfSeat, seatTeams, attentionOf, opRecords, opOps, resolveLead, deliverOperatorAct,
+                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamIdentity, teamOfSeat, seatTeams, attentionOf, opRecords, opOps, resolveLead, deliverOperatorAct, permissionHolds, answerPermission,
                 listSandboxes, getSandbox, listAgents, getAgent, listWorktrees,
                 listDocs, getDoc, getDocSection, searchDocs,
                 getSessionArgs, setSessionArgs, describeSession,
@@ -282,6 +283,8 @@ class RemoteServer {
     this._opOps = opOps || null;
     this._resolveLead = typeof resolveLead === 'function' ? resolveLead : null;
     this._deliverOperatorAct = typeof deliverOperatorAct === 'function' ? deliverOperatorAct : null;
+    this._permissionHolds = typeof permissionHolds === 'function' ? permissionHolds : null;
+    this._answerPermission = typeof answerPermission === 'function' ? answerPermission : null;
     this._opInflight = new Map();
     this._listSandboxes = listSandboxes || null;
     this._getSandbox = getSandbox || null;
@@ -1061,6 +1064,7 @@ class RemoteServer {
         inbox: client ? client.inbox : null,
       });
     }
+    if (segs.length === 1 && segs[0] === 'holds') return this._handleOpV1Holds(res, client, url);
     if (segs[0] === 'records' || segs[0] === 'inbox') return this._handleOpV1Node(req, res, client, segs, url);
     if (segs[0] !== 'teams' || segs.length < 2) return this._json(res, 404, { ok: false, error: 'not found' });
     const team = segs[1];
@@ -1104,6 +1108,17 @@ class RemoteServer {
     return this._handleTranscript(seat, url, res);
   }
 
+  _handleOpV1Holds(res, client, url) {
+    const team = url.searchParams.get('team');
+    if (typeof team !== 'string' || !NAME_RE.test(team)) return this._json(res, 400, { ok: false, error: 'bad team name' });
+    if (client && !this._opClients.allows(client.id, team, 'holds')) return this._json(res, 403, { ok: false, error: 'not granted', team, verb: 'holds' });
+    if (!this._permissionHolds) return this._json(res, 501, { ok: false, error: 'holds not available' });
+    let rows = [];
+    try { rows = this._permissionHolds() || []; } catch (e) { return this._json(res, 500, { ok: false, error: e.message }); }
+    const teamOf = this._seatTeamLookup();
+    return this._json(res, 200, { ok: true, team, holds: rows.filter((h) => h && teamOf(h.seat) === team) });
+  }
+
   _isOpV1ActRoute(req, p) {
     const segs = p.slice(OP_V1_PREFIX.length).split('/');
     if (segs.length === 3 && segs[0] === 'teams' && segs[2] === 'acts') return true;
@@ -1145,9 +1160,11 @@ class RemoteServer {
   async _opAct(who, client, team, body) {
     const msg = parseJsonObject(body);
     if (!msg) return [400, { ok: false, error: 'bad JSON' }];
-    const steer = ['seat', 'to', 'lead'].find((k) => Object.prototype.hasOwnProperty.call(msg, k));
+    const answering = msg.verb === 'answer_permission';
+    const steer = ['seat', 'to', 'lead'].find((k) => Object.prototype.hasOwnProperty.call(msg, k) && !(answering && k === 'seat'));
     if (steer) return [400, { ok: false, error: 'the destination is chosen by the node, not the client', key: steer }];
-    const extra = Object.keys(msg).find((k) => !['op', 'verb', 'text', 'ticket'].includes(k));
+    const keys = answering ? ['op', 'verb', 'team', 'seat', 'id', 'fingerprint', 'answer'] : ['op', 'verb', 'text', 'ticket'];
+    const extra = Object.keys(msg).find((k) => !keys.includes(k));
     if (extra) return [400, { ok: false, error: `unknown key: ${extra}` }];
     const { op, verb } = msg;
     if (typeof op !== 'string' || !OP_RE.test(op)) return [400, { ok: false, error: 'bad operation id' }];
@@ -1160,6 +1177,13 @@ class RemoteServer {
       len = Buffer.byteLength(msg.text, 'utf8');
       if (len > OP_TEXT_MAX) return [413, { ok: false, error: 'text too large' }];
       subject = msg.text;
+    } else if (verb === 'answer_permission') {
+      if (msg.team !== team) return [400, { ok: false, error: 'team must name the team in the path' }];
+      if (typeof msg.seat !== 'string' || !NAME_RE.test(msg.seat)) return [400, { ok: false, error: 'bad seat name' }];
+      if (typeof msg.id !== 'string' || !msg.id || msg.id.length > 256) return [400, { ok: false, error: 'bad request id' }];
+      if (typeof msg.fingerprint !== 'string' || !HOLD_FINGERPRINT_RE.test(msg.fingerprint)) return [400, { ok: false, error: 'bad fingerprint' }];
+      if (msg.answer !== 'allow' && msg.answer !== 'deny') return [400, { ok: false, error: 'answer must be allow or deny' }];
+      subject = `permission:${msg.seat}\n${msg.id}\n${msg.fingerprint}\n${msg.answer}`;
     } else {
       if (msg.text !== undefined) return [400, { ok: false, error: 'request_status takes no text' }];
       if (typeof msg.ticket !== 'string' || !TICKET_ID_RE.test(msg.ticket)) return [400, { ok: false, error: 'bad ticket id' }];
@@ -1185,6 +1209,7 @@ class RemoteServer {
     const ticket = verb === 'request_status' ? msg.ticket : null;
     const accepted = this._opOps.accept({ client: who, op, team, verb, subject, len, ticket });
     const done = (state, reason) => ({ accepted, outcome: this._opOps.finish(accepted, state, reason) });
+    if (verb === 'answer_permission') return this._opAnswerPermission(client, team, msg, done);
     let seat = null;
     try { seat = this._resolveLead ? await this._resolveLead(team) : null; } catch { seat = null; }
     if (client && !this._opClients.get(client.id)) return done('refused', 'client revoked');
@@ -1200,6 +1225,17 @@ class RemoteServer {
     let out = null;
     try { out = this._deliverOperatorAct(seat, payload); } catch { out = null; }
     if (!out || !out.ok) return done('refused', `the lead did not take it: ${(out && out.code) || 'delivery'}`);
+    return done('delivered', null);
+  }
+
+  _opAnswerPermission(client, team, msg, done) {
+    if (client && !this._opClients.get(client.id)) return done('refused', 'client revoked');
+    if (client && !this._opClients.allows(client.id, team, 'answer_permission')) return done('refused', 'not granted');
+    if (this._seatTeam(msg.seat) !== team) return done('refused', `seat ${msg.seat} is not on team ${team}`);
+    if (!this._answerPermission) return done('refused', 'permissions not available');
+    let out = null;
+    try { out = this._answerPermission(msg.seat, msg.id, msg.fingerprint, msg.answer); } catch { out = null; }
+    if (!out || !out.ok) return done('refused', (out && out.error) || 'the seat did not take it');
     return done('delivered', null);
   }
 

@@ -132,7 +132,8 @@ async function openAndCreate(h, label) {
 
 test('the verb columns are exactly the verbs the store accepts, acts last and under their own heading', () => {
   assert.deepStrictEqual(VERB_GROUPS.flatMap((g) => g.verbs).slice().sort(), [...READ_VERBS, ...ACT_VERBS].sort());
-  assert.deepStrictEqual(VERB_GROUPS.map((g) => g.title), ['Read', 'Events', 'Can message the lead as you']);
+  assert.deepStrictEqual(VERB_GROUPS.map((g) => g.title), ['Read', 'Events', 'Can message the lead as you', 'Can answer for you']);
+  assert.deepStrictEqual(VERB_GROUPS[3].verbs, ['answer_permission']);
   assert.deepStrictEqual(VERB_GROUPS[2].verbs, ['message_lead', 'request_status']);
 });
 

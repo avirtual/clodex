@@ -2,6 +2,7 @@ const { nextTicketId, recordEvent, titleLine, ticketTitle, extractTaskDir, extra
 const teamCost = require('./team-cost');
 const { defuseSenderLines } = require('./review-gate');
 const { bootDialogNote, CODEX_PERMIT_REFUSAL } = require('./attention');
+const { holdFingerprint } = require('./permission-holds');
 const { isReservedSenderName, reservedSenderError } = require('./system-senders');
 const { isReservedSeatName, reservedSeatError } = require('./pending-store');
 const { buildReviewScope, reviewBeginLine } = require('./ticket-review-scope');
@@ -5148,19 +5149,54 @@ function createTicketMethods(deps, shared) {
       const owner = seat ? this._seatTicketLead(seat) : null;
       if (!owner || owner.lead !== session.name) { reply(`permit: only ${name}'s lead can answer its requests`); return; }
       const say = (what) => reply(`[agent:permit] ${name} ${intent.id}: ${what}`);
-      if (seat._codexPrompt) { say(CODEX_PERMIT_REFUSAL); return; }
-      if (seat.io !== 'stream') { say('not a stream seat'); return; }
+      const refusal = this._permitRefusal(seat);
+      if (refusal) { say(refusal); return; }
       const rec = seat.streamPermissions && seat.streamPermissions.get(intent.id);
       if (!rec) { say('request is stale'); return; }
-      const choices = Array.isArray(rec.choices) ? rec.choices : [];
-      const pick = choices.find((c) => c && c.kind === intent.choice);
-      if (!pick) { say(`no ${intent.choice} choice — available: ${choices.map((c) => c && c.id).filter(Boolean).join(', ') || '(none)'}`); return; }
-      const r = this.seatPermission(name, rec.id, pick.id);
+      const { pick, error } = this._permitChoice(rec, intent.choice);
+      if (!pick) { say(error); return; }
+      const r = this.seatPermission(name, rec.id, pick.id, 'lead');
       if (!r || !r.ok) { say((r && r.error) || 'failed'); return; }
       const verb = intent.choice === 'allow' ? 'allowed' : 'denied';
       this._shadowLog({ type: 'permit', seat: name, id: rec.id, choice: pick.id, by: session.name });
       log.warn('session', `${name}: ${verb} ${rec.displayName || rec.toolName || 'a permission request'} by its lead ${session.name}`);
       say(verb);
+    },
+
+    _permitRefusal(seat) {
+      if (seat._codexPrompt) return CODEX_PERMIT_REFUSAL;
+      if (seat.io !== 'stream') return 'not a stream seat';
+      return null;
+    },
+
+    _permitChoice(rec, choice) {
+      const choices = Array.isArray(rec.choices) ? rec.choices : [];
+      const pick = choices.find((c) => c && c.kind === choice);
+      if (!pick) return { pick: null, error: `no ${choice} choice — available: ${choices.map((c) => c && c.id).filter(Boolean).join(', ') || '(none)'}` };
+      return { pick, error: null };
+    },
+
+    operatorPermit(name, id, fingerprint, answer) {
+      const seat = this.sessions.get(name);
+      const rec = seat && !seat._dead && seat.streamPermissions ? seat.streamPermissions.get(id) : null;
+      if (!rec) return { ok: false, error: 'no such request' };
+      if (holdFingerprint(name, seat.incarnation || null, rec) !== fingerprint) return { ok: false, error: 'request changed' };
+      const refusal = this._permitRefusal(seat);
+      if (refusal) return { ok: false, error: refusal };
+      const { pick, error } = this._permitChoice(rec, answer);
+      if (!pick) return { ok: false, error };
+      const r = this.seatPermission(name, rec.id, pick.id, 'operator');
+      if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'failed' };
+      const verb = answer === 'allow' ? 'allowed' : 'denied';
+      this._shadowLog({ type: 'permit', seat: name, id: rec.id, choice: pick.id, by: 'operator' });
+      log.warn('session', `${name}: ${verb} ${rec.displayName || rec.toolName || 'a permission request'} by the operator`);
+      const owner = this._seatTicketLead(seat);
+      if (owner) {
+        const tag = `[permission ${name} ${maskSecrets(String(id)).replace(/\s+/gu, ' ')}]`;
+        const d = this._gatedDeliver(owner.lead, 'permission', `${tag} the operator ${verb} this request through the operator protocol; nothing is left for you to answer.`, false, tag);
+        if (d && d.error) log.warn('intent', `operator permit note for ${name} ${id} to ${owner.lead} failed: ${d.error}`);
+      }
+      return { ok: true };
     },
 
     _remoteTaskDone({ senderTag, origin, ticketId, report }) {
