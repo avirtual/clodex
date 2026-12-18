@@ -6656,7 +6656,7 @@ function createTicketMethods(deps, shared) {
               reply(base.error);
               return;
             }
-            const orphan = await this._orphanTicketTree(team, seat.branch);
+            const orphan = ticket.worktree && ticket.worktree.path ? null : await this._orphanTicketTree(team, seat.branch);
             const inRoot = orphan || !this._treesInRoot(team) ? null : this._inRootTreeTarget(team, seat.branch);
             const r = orphan || await gitWorktree.createWorktree(team.root, seat.branch, { base: ticket.staging || 'HEAD', ...(inRoot ? { targetPath: inRoot.targetPath } : {}) });
             if (orphan) reused = true;

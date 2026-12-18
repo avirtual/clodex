@@ -20564,7 +20564,7 @@ test('task assign after a failed first spawn: the ticket records branch, tree an
   const t = f.one('t1');
   const branch = firstBranches.find((b) => b !== 'master');
   const tree = listed.worktrees.find((w) => !w.isMain);
-  assert.deepStrictEqual(t.worktree, { path: tree.path, branch, baseSha: base, baseBranch: 'master' });
+  assert.deepStrictEqual(t.worktree, { path: tree.path, branch, baseSha: base, baseBranch: 'master' }, '_ticketForkPoint supplies the base a re-minted branch lacks');
   assert.deepStrictEqual(branches(), firstBranches, 'no second branch was cut');
   assert.strictEqual(listed.worktrees.length, 2, 'one tree beside the main checkout');
   fsReal.rmSync(root, { recursive: true, force: true });
@@ -20576,7 +20576,7 @@ test('task assign after a failed first spawn that left its tree behind adopts th
   const branch = firstBranches.find((b) => b !== 'master');
   const trees = listed.worktrees.filter((w) => !w.isMain);
   assert.strictEqual(trees.length, 1, `one tree, not a -2 copy: ${trees.map((w) => w.path).join(' ')}`);
-  assert.deepStrictEqual(t.worktree, { path: trees[0].path, branch, baseSha: base, baseBranch: 'master' });
+  assert.deepStrictEqual(t.worktree, { path: trees[0].path, branch, baseSha: base, baseBranch: 'master' }, '_orphanTicketTree adopts the tree the failed spawn left');
   assert.deepStrictEqual(branches(), firstBranches, 'no second branch was cut');
   fsReal.rmSync(root, { recursive: true, force: true });
 });
@@ -20616,7 +20616,7 @@ test('task done from a seat in its ticket-named worktree with no branch on the r
   const t = f.one('t1');
   assert.strictEqual(t.state, 'done', 'ENTER: the close landed');
   assert.strictEqual(t.loopStep, 'verify');
-  assert.deepStrictEqual(t.worktree, recorded);
+  assert.deepStrictEqual(t.worktree, recorded, '_adoptSeatBranch records the seat tree');
   fsReal.rmSync(root, { recursive: true, force: true });
 });
 
