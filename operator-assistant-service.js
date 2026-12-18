@@ -59,6 +59,7 @@ const SNAPSHOT_FILE = 'peer-snapshots.json';
 const HEARD = '#heard';
 const CURSOR_FILE = 'op-cursors.json';
 const MARKS_FILE = 'activity-marks.json';
+const MARKS_V = 2;
 const STREAM_FRESH_MS = 90 * 1000;
 const PERMISSION = 'permission';
 const HOLDS_TOOL = 'holds';
@@ -732,19 +733,26 @@ function createService({
   function readMarks() {
     try {
       const o = JSON.parse(fs.readFileSync(path.join(home, MARKS_FILE), 'utf8'));
-      return o && o.marks && typeof o.marks === 'object' && !Array.isArray(o.marks) ? o.marks : {};
+      const raw = o && o.marks && typeof o.marks === 'object' && !Array.isArray(o.marks) ? o.marks : {};
+      if (o.v === MARKS_V) return raw;
+      const byTeam = {};
+      for (const [key, at] of Object.entries(raw)) {
+        const team = key.includes(' ') ? key.slice(key.indexOf(' ') + 1) : key;
+        if (Number.isFinite(at) && team && !(byTeam[team] >= at)) byTeam[team] = at;
+      }
+      return byTeam;
     } catch { return {}; }
   }
 
   const activityMarks = {
-    get: (member, team) => {
-      const v = readMarks()[`${member} ${team}`];
+    get: (team) => {
+      const v = readMarks()[team];
       return Number.isFinite(v) ? v : null;
     },
-    set: (member, team, at) => {
+    set: (team, at) => {
       fs.mkdirSync(home, { recursive: true, mode: 0o700 });
       const file = path.join(home, MARKS_FILE);
-      fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ v: 1, marks: { ...readMarks(), [`${member} ${team}`]: at } })}\n`, { mode: 0o600 });
+      fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ v: MARKS_V, marks: { ...readMarks(), [team]: at } })}\n`, { mode: 0o600 });
       fs.renameSync(`${file}.tmp`, file);
     },
   };

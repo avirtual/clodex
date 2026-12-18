@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Assistant: says why a ticket was sent back, counts merge failures and suite holds as failures, tells apart when work was finished, accepted and merged, and reads the releases of a period live.
+- Assistant: a week of a busy team's activity fits one answer, 'since I last asked' works whichever member answers, and it looks at what a lead is doing when asked.
 
 ## 5.257.0 — 2026-12-18
 

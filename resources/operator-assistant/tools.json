@@ -40,7 +40,7 @@
   },
   {
     "name": "seats",
-    "description": "The team's seats: name, role, state, activity, attention, ticket.",
+    "description": "The team's seats: name, role, state, idle time, attention, ticket. It does not say what a seat is doing: for that, read seat_output of the seat.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -52,7 +52,7 @@
   },
   {
     "name": "seat_output",
-    "description": "The last transcript rows of one seat.",
+    "description": "The last transcript rows of one seat: what it said and did most recently. Read it when asked what a seat, a lead or a hand, is doing now.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -125,7 +125,7 @@
   },
   {
     "name": "activity",
-    "description": "What happened on a team in a period: which tickets were filed, merged, closed without a merge, reworked (two or more review rounds), rejected, escalated or cancelled, and what failed: merge failures with the failing step, suite or verify holds, parks on an app restart, spawn or dispatch failures. Counted by the host from the ticket store and its archive, never estimated: first the counts for the window, then one row per ticket that changed in it, with its state now, the times it was filed, done by its hand, closed, merged or cancelled (each named), each review round's verdict and time with the first must-fix of a round sent back, each other reject's first line, each escalation, failure, hold and park with its step, the cancel reason and the merge commit. Escalated, failed, held and parked tickets come first, then cancelled, then reworked, then the newest. Rows are capped: the reply says how many it did not show and the after value that continues. Use since \"last\" for what is new since the operator last asked. Omit team to use your job's team.",
+    "description": "What happened on a team in a period: which tickets were filed, merged, closed without a merge, reworked (two or more review rounds), rejected, escalated or cancelled, and what failed: merge failures with the failing step, suite or verify holds, parks on an app restart, spawn or dispatch failures. Counted by the host from the ticket store and its archive, never estimated: first the counts for the window, then one row per ticket that changed in it, with its state now, the times it was filed, done by its hand, closed, merged or cancelled (each named), each review round's verdict and time with the first must-fix of a round sent back, each other reject's first line, each escalation, failure, hold and park with its step, the cancel reason and the merge commit. Escalated, failed, held and parked tickets come first, then cancelled, then reworked, then the newest. When the full rows would not fit one reply, the host gives one compact line per ticket (id, outcome, review rounds, cost, title) and says so; a ticket call gives one ticket's detail. A reply that still does not hold every ticket has an INCOMPLETE line with the after value that continues: until you read on, your answer does not cover the period. The head lists the team's live seats with their last output time. Use since \"last\" for what is new since the operator last asked. Omit team to use your job's team.",
     "inputSchema": {
       "type": "object",
       "properties": {
