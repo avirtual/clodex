@@ -6,7 +6,7 @@ const path = require('node:path');
 const { createLocalPorts, isUnavailable } = require('../operator-assistant-ports');
 const { createTools } = require('../operator-assistant-tools');
 
-const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost'];
+const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases'];
 const READ_AT = 'read at 1970-01-01 00:01Z\n';
 
 function rig(over = {}) {
@@ -70,9 +70,9 @@ function rig(over = {}) {
   return { ports, gitCalls, storeCalls };
 }
 
-test('createLocalPorts returns the thirteen methods', () => {
+test('createLocalPorts returns the fourteen methods', () => {
   const { ports } = rig();
-  assert.deepStrictEqual(Object.keys(ports).sort(), ['activity', 'board', 'cost', 'hasRecords', 'host', 'inbox', 'records', 'seatFiles', 'seatOutput', 'seatTeam', 'seats', 'team', 'ticket']);
+  assert.deepStrictEqual(Object.keys(ports).sort(), ['activity', 'board', 'cost', 'hasRecords', 'host', 'inbox', 'records', 'releases', 'seatFiles', 'seatOutput', 'seatTeam', 'seats', 'team', 'ticket']);
 });
 
 test('each method returns a literal for the fixture', async () => {

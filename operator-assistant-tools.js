@@ -421,12 +421,12 @@ const FORMAT = {
     const shown = rows.length ? `rows ${from + 1}-${from + rows.length} shown` : 'no rows shown';
     const left = Number(v.total) - from - rows.length;
     const n = (x) => Number(x) || 0;
-    const on = (events, tickets, word) => `${n(events)} ${word} on ${n(tickets)} ticket${n(tickets) === 1 ? '' : 's'}`;
+    const on = (events, tickets, one, many) => `${n(events)} ${n(events) === 1 ? one : many} on ${n(tickets)} ticket${n(tickets) === 1 ? '' : 's'}`;
     const lines = [
       `activity of team ${args.team} from ${atText(v.since)} to ${atText(v.until)}${v.kind ? `, only tickets ${KIND_WORDS[v.kind] || v.kind}` : ''}`,
       ...(args.window && args.window.note ? [args.window.note] : []),
       `counted by the host from the ticket store and its archive, tickets with that event in the window: ${c.filed} filed, ${c.merged} merged, ${c.doneWithoutMerge} done without a merge, ${c.cancelled} cancelled, ${c.escalated} escalated, ${c.rejected} rejected at least once; ${c.openNow} open now`,
-      `failures and holds in the window, counted the same way: ${on(c.mergeFailures, c.mergeFailed, 'merge failures')}, ${on(c.holds, c.held, 'suite or verify holds')}, ${on(c.parks, c.parked, 'parks on an app restart')}, ${on(c.spawnFailures, c.spawnFailed, 'spawn or dispatch failures')}`,
+      `failures and holds in the window, counted the same way: ${on(c.mergeFailures, c.mergeFailed, 'merge failure', 'merge failures')}, ${on(c.holds, c.held, 'suite or verify hold', 'suite or verify holds')}, ${on(c.parks, c.parked, 'park on an app restart', 'parks on an app restart')}, ${on(c.spawnFailures, c.spawnFailed, 'spawn or dispatch failure', 'spawn or dispatch failures')}`,
       `${v.total} ticket${v.total === 1 ? '' : 's'} changed in the window${v.kind ? ' and match the kind' : ''}; ${shown}, escalated, failed, held and parked first, then cancelled, then reworked (two or more review rounds), then newest`,
       ...(v.truncated ? [`[${left} not shown: call activity again with since "${v.since}", until "${v.until}" and after "${v.next}"]`] : []),
       ...(rows.length ? [ACTIVITY_RULE, ACTIVITY_TIMES] : []),
@@ -436,11 +436,14 @@ const FORMAT = {
     for (const r of rows) {
       const reviews = Array.isArray(r.reviews) ? r.reviews : [];
       const times = ROW_TIMES.filter((k) => r[k]).map((k) => `${k} ${r[k]}`);
-      const head = [r.id, r.state || '?', r.role, ...times, r.merge_sha ? `merge_sha ${r.merge_sha}` : '', `${reviews.length} review round${reviews.length === 1 ? '' : 's'}`].filter(Boolean).join(', ');
+      if (!r.closed_at && typeof r.closedAt === 'string' && r.closedAt) times.push(`closed_at ${r.closedAt}`);
+      const sha = r.merge_sha || (typeof r.merged === 'string' && r.merged ? r.merged.slice(0, 12) : '');
+      const rounds = reviews.length || Number(r.rounds) || 0;
+      const head = [r.id, r.state || '?', r.role, ...times, sha ? `merge_sha ${sha}` : '', `${rounds} review round${rounds === 1 ? '' : 's'}`].filter(Boolean).join(', ');
       lines.push(`${head} <<< ${fence(r.title)} >>>`);
       for (const x of reviews) lines.push(`  ${roundLine(x)}`);
-      for (const e of r.rejects || []) lines.push(`  rejected by ${e.by || 'someone not recorded'}, rejected_at ${at(e.rejected_at)}: ${e.why ? `<<< ${fence(e.why)} >>>` : 'no reason recorded'}`);
-      for (const e of r.escalations || []) lines.push(`  escalated, escalated_at ${at(e.escalated_at)}${step(e)}`);
+      for (const e of r.rejects || []) lines.push(`  rejected by ${e.by || 'someone not recorded'}, rejected_at ${at(e.rejected_at || e.at)}: ${e.why ? `<<< ${fence(e.why)} >>>` : 'no reason recorded'}`);
+      for (const e of r.escalations || []) lines.push(`  escalated, escalated_at ${at(e.escalated_at || e.at)}${step(e)}`);
       for (const e of r.merge_failures || []) lines.push(`  merge failed, failed_at ${at(e.failed_at)}${step(e)}`);
       for (const e of r.holds || []) lines.push(`  suite or verify hold, held_at ${at(e.held_at)}${step(e)}`);
       for (const e of r.parks || []) lines.push(`  parked on an app restart, parked_at ${at(e.parked_at)}`);
