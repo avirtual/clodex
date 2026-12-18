@@ -250,5 +250,5 @@ test('a member with no peer source reads its local scope byte for byte as before
 test('an id named inside a record read from a held machine counts as mentioned, not shown by the host', () => {
   const { citationsOf } = require('../operator-assistant-chat.js');
   const given = [`${RULE('alpha', 'murmur')}\n<<<\nrecord alpha-20261202-bbbb, dated 2026-12-02 09:30Z\n  id: alpha-20261202-bbbb\n\n  c1 statement: As alpha-20261130-ment said.\n>>>`];
-  assert.deepStrictEqual(citationsOf('Per alpha-20261130-ment and alpha-20261202-bbbb.', ['alpha-20261202-bbbb'], given), { unread: [], mentioned: ['alpha-20261130-ment'] });
+  assert.deepStrictEqual(citationsOf('Per [alpha-20261130-ment, alpha-20261202-bbbb].', ['alpha-20261202-bbbb'], given), { unread: [], mentioned: ['alpha-20261130-ment'] });
 });
