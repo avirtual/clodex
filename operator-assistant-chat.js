@@ -120,6 +120,21 @@ function claimOf(text) {
   return { shown, claim: 'answered' };
 }
 
+const CONSULT_UNSEEN = 'the operator has not seen this: your answer must carry it';
+const BACK_RE = /\bI(?:'ve| have)?\s+(?:already\s+)?(?:answered|covered|listed|gave|given|shown|said)\b[^.\n]{0,40}\b(?:above|earlier)\b|\b[Nn]othing new to (?:answer|add)\b/;
+const MARK_RE = /\bt\d{3,}\b|\bv\d+\.\d+\.\d+\b|#\d+\b/g;
+
+function handBack(shown, answers) {
+  if (!Array.isArray(answers) || !answers.length) return null;
+  const text = String(shown || '');
+  const marks = new Set(answers.flatMap((a) => String(a.text).match(MARK_RE) || []));
+  const dropped = marks.size > 0 && ![...marks].some((m) => text.includes(m));
+  const back = BACK_RE.test(text);
+  if (!back && !dropped) return null;
+  const relayed = answers.length === 1 ? answers[0].text : answers.map((a) => `From ${a.thread}:\n\n${a.text}`).join('\n\n');
+  return back ? relayed : `${relayed}\n\n${text}`;
+}
+
 function cutBytes(text, cap) {
   const buf = Buffer.from(text, 'utf8');
   if (buf.length <= cap) return text;
@@ -400,6 +415,7 @@ function createConversation({
       calls: [],
       consults: 0,
       consulted: [],
+      answers: [],
       handedTo: null,
       arrived: false,
       fanned: false,
@@ -565,9 +581,14 @@ function createConversation({
       tag: { role: job.role, kind: job.kind, tools, requests: result.numRequests },
     });
     const done = { ...outcome, usd: result.costUsd, ms: result.ms, tools };
-    const reply = typeof result.text === 'string' ? redact(result.text) : result.text;
+    let reply = typeof result.text === 'string' ? redact(result.text) : result.text;
     if (result.isError) return { ...done, outcome: 'error', text: reply, budgetStop: !!result.budgetStop };
-    const parsed = claimOf(reply);
+    let parsed = claimOf(reply);
+    const relayed = parsed.claim !== 'not-mine' && !job.handedTo ? handBack(parsed.shown, job.answers) : null;
+    if (relayed) {
+      reply = `${relayed}\n\nclaims: 1 answered`;
+      parsed = claimOf(reply);
+    }
     const save = (target, user, said) => {
       const sha = member ? pool.promptSha(job.seedOf) : null;
       topics.commit(target.topic, { prepared: target.prepared, kept: user, reply: said, usage: result.usage, now: now(), cardSha: target.base.cardSha, dir: p.topics, meta: threaded ? target.topicMeta : target.baseMeta, ...(sha ? { promptSha: sha } : {}) });
@@ -631,9 +652,12 @@ function createConversation({
     const r = await runJob(sub, String((args && args.question) || ''), [`${CONSULT}\n`]);
     if (r.outcome === 'busy') return { ok: false, status: 'busy', error: r.text };
     if (r.outcome !== 'answer' && r.outcome !== 'decline') return { ok: false, status: 'error', error: `${thread}: ${r.text}` };
-    if (r.outcome === 'answer') asker.consulted.push(thread);
+    if (r.outcome === 'answer') {
+      asker.consulted.push(thread);
+      asker.answers.push({ thread, text: r.text });
+    }
     const body = r.outcome === 'answer' ? r.text : `${thread} says this is not about its records.`;
-    return { ok: true, status: 'ok', reply: `${body}\n[consult ${thread} · ${usd(r.usd)} · ${(r.ms / 1000).toFixed(1)}s]` };
+    return { ok: true, status: 'ok', reply: `${body}\n[consult ${thread} · ${usd(r.usd)} · ${(r.ms / 1000).toFixed(1)}s · ${CONSULT_UNSEEN}]` };
   }
 
   function handOver(proc, args) {

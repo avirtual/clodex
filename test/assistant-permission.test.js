@@ -238,3 +238,32 @@ test('the tool result of a delivered answer states what is still waiting, read f
     w.svc.dispose();
   }
 });
+
+test('front lists a request on any team without answering it; "allow #1" handed over to the holding project answers it once', async () => {
+  const w = world({ calls: [[{ tool: 'holds', args: {} }, { tool: 'answer_permission', args: { handle: 1, answer: 'allow' } }], [{ tool: 'hand_over', args: { scope: 'clodex' } }], [{ tool: 'answer_permission', args: { handle: 1, answer: 'allow' } }]], rows: [row('r1', FA, '{"command":"make"}')] });
+  try {
+    await w.svc.send({ text: '@front is anything waiting on me?' });
+    assert.deepStrictEqual(w.answered, []);
+    await w.svc.send({ text: '@front allow #1' });
+    assert.deepStrictEqual(w.replies(), [['holds', 'ok'], ['answer_permission', 'not in mandate'], ['hand_over', 'ok'], ['answer_permission', 'delivered']]);
+    assert.deepStrictEqual(w.answered, [['clodex-hand', 'r1', FA, 'allow']]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('a request front lists on the phone is answered by a phone "allow #1" handed over to the holding project', async () => {
+  const w = world({ calls: [[{ tool: 'holds', args: {} }], [{ tool: 'hand_over', args: { scope: 'clodex' } }], [{ tool: 'answer_permission', args: { handle: 1, answer: 'allow' } }]], rows: [row('r1', FA, '{"command":"make"}')] });
+  try {
+    await w.svc.send({ text: '@front is anything waiting on me?' });
+    const block = w.svc.log({}).entries.find((e) => e.kind === 'hold');
+    assert.ok(block, 'ENTER: the host wrote the block');
+    assert.ok(w.svc.phoneSnapshot({ deliver: true }).entries.some((e) => e.id === block.id), 'ENTER: the phone page carried the block');
+    assert.deepStrictEqual(w.svc.submit({ requestId: 'req-00000002', text: '@front allow #1' }), { ok: true, requestId: 'req-00000002', status: 'accepted' });
+    await w.until(() => w.svc.phoneSnapshot().busy.length === 0);
+    assert.deepStrictEqual(w.replies(), [['holds', 'ok'], ['hand_over', 'ok'], ['answer_permission', 'delivered']]);
+    assert.deepStrictEqual(w.answered, [['clodex-hand', 'r1', FA, 'allow']]);
+  } finally {
+    w.svc.dispose();
+  }
+});

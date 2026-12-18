@@ -693,30 +693,34 @@ function createService({
 
   async function holdsTool(job, args) {
     const member = memberOfJob(job);
-    if (!holds || !member || member === FRONT) return { ok: false, status: 'unavailable', error: 'no permission requests are followed for this thread' };
-    await refreshMany(holdSources(member));
+    if (!holds || !member) return { ok: false, status: 'unavailable', error: 'no permission requests are followed for this thread' };
+    const front = member === FRONT;
+    const owners = front ? Object.keys(members.view().members) : [member];
+    await refreshMany(holdSources(front ? null : member));
     if (!holds) return { ok: false, status: 'unavailable', error: 'the service stopped' };
     let list;
     if (args && args.handle !== undefined) {
       const h = holds.get(args.handle);
-      if (!h || h.member !== member) return { ok: false, status: 'not found', error: `no permission request #${args.handle} is held here` };
+      if (!h || !owners.includes(h.member)) return { ok: false, status: 'not found', error: `no permission request #${args.handle} is held here` };
       list = [h];
-    } else list = holds.open(member);
-    const quiet = args && args.handle !== undefined ? [] : holds.quiet(member);
+    } else list = owners.flatMap((id) => holds.open(id));
+    const quiet = args && args.handle !== undefined ? [] : owners.flatMap((id) => holds.quiet(id));
     if (!list.length && !quiet.length) return { ok: true, reply: 'No seat on your teams is waiting for a permission answer.' };
     const out = [SEAT_RULE];
+    const by = (h) => (front ? `; answered by project ${h.member}` : '');
     for (const h of list) {
       const b = h.state === 'open' ? holds.block(h.n) : null;
       if (!b) {
-        out.push(`#${h.n}: seat ${h.seat} on team ${h.team} (${h.peer || 'this machine'}) ${h.state === 'open' ? 'is open; its request could not be read now' : `was ${holds.closedWords(h.n) || 'not read'}`}.`);
+        out.push(`#${h.n}: seat ${h.seat} on team ${h.team} (${h.peer || 'this machine'}) ${h.state === 'open' ? 'is open; its request could not be read now' : `was ${holds.closedWords(h.n) || 'not read'}`}${by(h)}.`);
         continue;
       }
       const line = noted({ kind: 'hold', thread: job.thread || job.seedOf || member, ...b }, now());
       holds.shown(h.n, line.id, member);
-      out.push(`#${h.n} on team ${b.team} (${b.machine}), seat ${b.seat}; tool: <<< ${fence(b.tool || '')} >>>; title: <<< ${fence(b.title || '')} >>>`, 'detail:', '<<<', fence(b.detail), '>>>');
+      out.push(`#${h.n} on team ${b.team} (${b.machine}), seat ${b.seat}${by(h)}; tool: <<< ${fence(b.tool || '')} >>>; title: <<< ${fence(b.title || '')} >>>`, 'detail:', '<<<', fence(b.detail), '>>>');
       if (b.truncated) out.push(`(cut; full text: ask for #${h.n})`);
     }
     for (const q of quiet) out.push(`seat ${q.seat} on team ${q.team} (${q.peer || 'this machine'}), no number; answerable: false; reason: <<< ${fence(q.reason || '')} >>>`);
+    if (front && list.some((h) => h.state === 'open')) out.push(`You cannot answer these. When the operator says to allow or deny one and names its number, hand his message over with ${callName('hand_over')} to the project that answers it.`);
     return { ok: true, reply: out.join('\n') };
   }
 
@@ -1314,7 +1318,7 @@ function createService({
   }
 
   function mandateFor(job, v = members.view()) {
-    if (job.seedOf === FRONT) return { node: '', team: ALL_TEAMS, peers: members.peerSources(v).map(peerRead), verbs: job.kind === 'operator' ? [...READ_VERBS, 'consult', 'hand_over', PROPOSE_VERB] : [...READ_VERBS] };
+    if (job.seedOf === FRONT) return { node: '', team: ALL_TEAMS, peers: members.peerSources(v).map(peerRead), verbs: job.kind === 'operator' ? [...READ_VERBS, HOLDS_TOOL, 'consult', 'hand_over', PROPOSE_VERB] : [...READ_VERBS] };
     const scope = memberOfJob(job);
     const names = members.teamsOf(scope, v);
     const peers = members.peerSourcesOf(scope, v).map(peerRead);
@@ -1894,7 +1898,14 @@ function createService({
       busy: [...phoneBusy],
       entries: page.map((e) => phoneEntry(e, requestOf, v)),
     });
-    if (holds && deliver) for (const e of page) if (e.kind === 'hold') holds.phoneShown(e.handle, e.id, String(e.thread || '').split('/')[0]);
+    if (holds && deliver) {
+      for (const e of page) {
+        if (e.kind !== 'hold') continue;
+        const thread = String(e.thread || '').split('/')[0];
+        const h = thread === FRONT ? holds.get(e.handle) : null;
+        holds.phoneShown(e.handle, e.id, h ? h.member : thread);
+      }
+    }
     return out;
   }
 
