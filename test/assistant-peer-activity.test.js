@@ -81,7 +81,7 @@ function nodeAt({ hello = PEER_HELLO, wire = served, client = () => ({ status: 4
   };
 }
 
-function world(answer) {
+function world(answer, { gated = false } = {}) {
   const root = mkTmpRoot('apeer-act-');
   const home = path.join(root, 'h');
   const accountDir = path.join(root, 'acct');
@@ -97,15 +97,17 @@ function world(answer) {
   const rows = [{ id: PEER, label: 'murmur', url: 'http://m:7900', token: WIRE }];
   const links = { [PEER]: conn('http://m:7900', WIRE) };
   const http = [];
+  let open = () => {};
+  const gate = new Promise((resolve) => { open = resolve; });
   const opClient = createOperatorClient({
-    home, fs, request: fakeRequest(http, answer), timers: { setTimeout: () => 1, clearTimeout: () => {} }, sleepFn: async () => {},
+    home, fs, request: fakeRequest(http, gated ? async (o) => { if (o.path === '/api/op/v1/hello') await gate; return answer(o); } : answer), timers: { setTimeout: () => 1, clearTimeout: () => {} }, sleepFn: async () => {},
     destOf: (id) => { const r = rows.find((x) => x.id === id); return r ? peerDest(r) : null; }, connection: (id) => links[id] || null,
   });
   const svc = createService({
     home, accountDir, bin: FAKE, recordsRoot, records, log: null, opClient,
     ports: {
       local: { board: async () => [], seatTeam: () => null },
-      peer: choosePeerPorts({ peer: createPeerPorts({ connection: (id) => links[id] || null }), remote: createRemotePorts({ client: opClient, baseUrlOf: (id) => (rows.find((r) => r.id === id) || {}).url }), connected: (id) => opClient.stored(id) || opClient.probed(id) === 'unscoped', probe: async (id) => opClient.stored(id) || (await opClient.probe(id)).state === 'unscoped' }),
+      peer: choosePeerPorts({ peer: createPeerPorts({ connection: (id) => links[id] || null }), remote: createRemotePorts({ client: opClient, baseUrlOf: (id) => (rows.find((r) => r.id === id) || {}).url }), connected: (id) => opClient.stored(id) || opClient.probed(id) === 'unscoped', probe: async (id) => { open(); return opClient.stored(id) || (await opClient.probe(id)).state === 'unscoped'; } }),
     },
     deliverAsOperator: () => ({ ok: true, status: 'delivered' }),
     resolveLead: async () => 'lead',
@@ -139,8 +141,8 @@ async function ask(w, { refresh = true } = {}) {
 }
 
 test('a machine reached over the peer link with no stored client token serves activity and cost under the peer credential', async () => {
-  for (const refresh of [true, false]) {
-    const w = world(nodeAt());
+  for (const [refresh, gated] of [[true, false], [false, false], [false, true]]) {
+    const w = world(nodeAt(), { gated });
     try {
       const out = await ask(w, { refresh });
       assert.strictEqual(out.length, 2, JSON.stringify(out));
@@ -149,7 +151,7 @@ test('a machine reached over the peer link with no stored client token serves ac
       assert.ok(act.includes('3 filed, 2 merged, 0 done without a merge, 0 cancelled, 1 escalated, 1 rejected at least once; 4 open now'), act);
       assert.ok(cost.includes('total 12.50 USD'), cost);
       assert.ok(cost.includes('top tickets by hand and review cost in the window: t7 8.00 USD'), cost);
-      assert.deepStrictEqual(w.reads(), [['/api/op/v1/teams/alpha/activity', `Bearer ${WIRE}`], ['/api/op/v1/teams/alpha/cost', `Bearer ${WIRE}`]], `refresh ${refresh}`);
+      assert.deepStrictEqual(w.reads(), [['/api/op/v1/teams/alpha/activity', `Bearer ${WIRE}`], ['/api/op/v1/teams/alpha/cost', `Bearer ${WIRE}`]], `refresh ${refresh} gated ${gated}`);
     } finally {
       w.svc.dispose();
     }
