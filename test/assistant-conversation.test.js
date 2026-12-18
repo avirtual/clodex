@@ -178,7 +178,7 @@ test('a front consult runs one consult job on the seed alone, leaves the thread 
   let got = null;
   plan.push({ during: async () => { got = await tools.handle(conv.proc('desk'), { tool: 'consult', args: { scope: 'a', question: 'what ships?' } }); } });
   await conv.handle('@front what is open on a?');
-  assert.deepStrictEqual(got, { ok: true, status: 'ok', reply: 'The answer.\n[consult a · 0.0100 USD · 1.2s]' });
+  assert.deepStrictEqual(got, { ok: true, status: 'ok', reply: 'The answer.\n[consult a · 0.0100 USD · 1.2s · the operator has not seen this: your answer must carry it]' });
   const worker = turns().filter((x) => x.proc === 'worker');
   assert.deepStrictEqual(worker.map((x) => x.text), ['[front] what ships?']);
   assert.ok(worker[0].ctx.startsWith('Role this turn: consult, for a.\n'));
@@ -190,6 +190,22 @@ test('a front consult runs one consult job on the seed alone, leaves the thread 
   assert.ok(renderEntry(answer)[1].text.startsWith('front via a · '));
   const ledger = fs.readFileSync(path.join(home, 'cost', '2026-12.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepStrictEqual(ledger.filter((l) => l.kind === 'turn' && l.tag && l.tag.kind === 'consult').map((l) => [l.topic, l.usd]), [['a', 0.01]]);
+});
+
+test('front answering "I answered it above" after a full consult answer shows the operator the consult answer; a front answer that carries it passes unchanged', async () => {
+  const CONSULTED = '27 merged tickets changed the Assistant.\n\n**v5.250.0**\n- t2781: acts with operation ids.\n- t2832: activity rows give reject reasons.\n\nclaims: 1 answered';
+  const EMPTY = 'I have nothing new to answer this turn. The only question open was what changed in the Assistant over the past two days, and I answered it above. 27 merged tickets between v5.250.0 and v5.258.0 changed it.\n\nclaims: 1 answered';
+  const CARRIED = 'Since v5.250.0, t2781 added acts and t2832 added reject reasons.\n\nclaims: 1 answered';
+  const { conv, entries, plan, tools } = setup();
+  await conv.handle('@a one');
+  const ask = { during: async () => { await tools.handle(conv.proc('desk'), { tool: 'consult', args: { scope: 'a', question: 'what changed?' } }); } };
+  plan.push({ ...ask, text: EMPTY }, { text: CONSULTED });
+  await conv.handle('@front what changed in the assistant itself in the past two days?');
+  const shown = entries[entries.length - 1];
+  assert.deepStrictEqual([shown.kind, shown.thread, shown.via, shown.text], ['answer', 'front', ['a'], 'From a:\n\n27 merged tickets changed the Assistant.\n\n**v5.250.0**\n- t2781: acts with operation ids.\n- t2832: activity rows give reject reasons.']);
+  plan.push({ ...ask, text: CARRIED }, { text: CONSULTED });
+  await conv.handle('@front and again?');
+  assert.strictEqual(entries[entries.length - 1].text, 'Since v5.250.0, t2781 added acts and t2832 added reject reasons.');
 });
 
 test('a fourth consult in one front turn is refused; consults of two scopes leave the current topic', async () => {
@@ -724,7 +740,7 @@ test('consult and hand_over take a team or a peer label for scope and reach the 
   const got = [];
   plan.push({ during: async () => { got.push(await ask('optest'), await ask('debian')); } });
   await conv.handle('@front when does the tide table ship?');
-  assert.deepStrictEqual(got.map((r) => r.reply), ['The answer.\n[consult ops · 0.0100 USD · 1.2s]', undefined]);
+  assert.deepStrictEqual(got.map((r) => r.reply), ['The answer.\n[consult ops · 0.0100 USD · 1.2s · the operator has not seen this: your answer must carry it]', undefined]);
   assert.deepStrictEqual(got[1], { ok: false, status: 'not found', error: 'consult refused (not found): the source has nothing under the name or id asked for. Why: 2 members hold debian; members: ops (optest on debian); twin (tide on debian). The data was NOT read.' });
   assert.deepStrictEqual(turns().filter((x) => x.proc === 'worker').map((x) => x.ctx.split('\n')[0]), ['Role this turn: consult, for ops.']);
   held.twin = ['optest on murmur'];
