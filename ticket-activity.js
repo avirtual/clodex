@@ -7,8 +7,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_WINDOW_MS = DAY_MS;
 const MAX_WINDOW_MS = 31 * DAY_MS;
 const ROWS_MAX_BYTES = 11 * 1024;
-const COMPACT_MAX_BYTES = 9.5 * 1024;
-const COMPACT_TITLE_CHARS = Object.freeze([60, 48, 40, 36, 32, 28, 24]);
+const COMPACT_MAX_BYTES = 20 * 1024;
+const COMPACT_TITLE_CHARS = 60;
 const TITLE_CHARS = 100;
 const REASON_CHARS = 100;
 const SHA_CHARS = 12;
@@ -226,13 +226,12 @@ function activityOf(tickets, { team = null, since, until, kind = null, after = n
   let budget = ROWS_MAX_BYTES;
   if (sum(hits, fullBytes) > ROWS_MAX_BYTES) {
     const usdOf = (id) => (costs && typeof costs.get === 'function' && Number.isFinite(costs.get(id)) ? costs.get(id) : null);
-    const compactRow = (h, chars) => ({ id: h.row.id, outcome: h.row.merge_sha ? 'merged' : h.row.state || '?', rounds: (h.row.reviews || []).length, usd: usdOf(h.row.id), title: firstLine(h.title, chars) || '(untitled)' });
-    const lineBytes = (chars) => (h) => Buffer.byteLength(compactLine(compactRow(h, chars))) + 1;
+    const compactRow = (h) => ({ id: h.row.id, outcome: h.row.merge_sha ? 'merged' : h.row.state || '?', rounds: (h.row.reviews || []).length, usd: usdOf(h.row.id), title: firstLine(h.title, COMPACT_TITLE_CHARS) || '(untitled)' });
     mode = 'compact';
     budget = COMPACT_MAX_BYTES;
-    titleChars = COMPACT_TITLE_CHARS.find((c) => sum(hits, lineBytes(c)) <= COMPACT_MAX_BYTES) || COMPACT_TITLE_CHARS[COMPACT_TITLE_CHARS.length - 1];
-    shape = (h) => compactRow(h, titleChars);
-    size = lineBytes(titleChars);
+    titleChars = COMPACT_TITLE_CHARS;
+    shape = compactRow;
+    size = (h) => Buffer.byteLength(compactLine(compactRow(h))) + 1;
   }
   const rows = [];
   let used = 0;
