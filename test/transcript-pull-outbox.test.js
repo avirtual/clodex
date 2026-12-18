@@ -82,7 +82,7 @@ test('seat:permission serves the web surface, refuses a foreign workspace, and p
   assert.deepStrictEqual(f.calls, []);
   assert.deepStrictEqual(answer({ surface: 'web', ws: 'ws-1' }, 'st', 'r1', 'y'), { ok: true });
   assert.deepStrictEqual(answer({ surface: 'desktop', ws: 'ws-1' }, 'st', 5, 'y'), { ok: true });
-  assert.deepStrictEqual(f.calls, [['st', 'r1', 'y'], ['st', '5', 'y']]);
+  assert.deepStrictEqual(f.calls, [['st', 'r1', 'y', 'desktop'], ['st', '5', 'y', 'desktop']]);
 });
 
 test('seat:interrupt refuses a foreign workspace, else answers with seatInterrupt on web and desktop', () => {
