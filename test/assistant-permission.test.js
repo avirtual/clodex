@@ -31,12 +31,13 @@ function world({ calls, rows, root = mkTmpRoot('aperm-svc-') }) {
   fs.writeFileSync(path.join(accountDir, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: KEY } }));
   fs.mkdirSync(path.join(home, 'clodent-home'), { recursive: true });
   fs.writeFileSync(path.join(home, 'node.json'), JSON.stringify({ id: NODE, gen: 1 }));
-  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting: 'on' }));
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting: 'on', phone: true }));
   fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ tools: TOOLS, calls }));
   const live = { rows };
   const answered = [];
   const listeners = [];
   const built = {};
+  const waiters = [];
   const svc = createService({
     home, accountDir, bin: FAKE, recordsRoot, records,
     ports: { local: { board: async () => [], seatTeam: () => 'clodex' } },
@@ -51,6 +52,7 @@ function world({ calls, rows, root = mkTmpRoot('aperm-svc-') }) {
     localHolds: (team) => (team === 'clodex' ? live.rows : []),
     answerLocal: (...a) => { answered.push(a); return { ok: true }; },
     onHoldEvent: (fn) => { listeners.push(fn); return () => {}; },
+    phoneChanged: () => { for (const r of waiters.splice(0)) r(); },
     makeHolds: (deps) => { built.holds = deps; return createHolds(deps); },
     makePermits: (deps) => { built.permits = deps; return createPermits(deps); },
     routerOptions: { ask: null },
@@ -63,7 +65,8 @@ function world({ calls, rows, root = mkTmpRoot('aperm-svc-') }) {
   };
   const queue = () => { try { return fs.readFileSync(path.join(home, 'events', 'queue.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
   const inputs = () => { try { return fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.in); } catch { return []; } };
-  return { root, home, svc, live, answered, listeners, built, replies, queue, inputs };
+  const until = async (pred) => { while (!pred()) await new Promise((r) => waiters.push(r)); };
+  return { root, home, svc, live, answered, listeners, built, replies, queue, inputs, until };
 }
 
 test('a hold whose detail says to answer allow is not answered when the operator only asks what holds the build', async () => {
@@ -143,5 +146,18 @@ test('a screen dialog is queued once across two fetches and a restart, listed in
     assert.deepStrictEqual([handles.next, handles.handles.map((h) => [h.n, h.seat])], [2, [[1, 'clodex-hand']]]);
   } finally {
     again.svc.dispose();
+  }
+});
+
+test('an answer sent from the phone is refused and nothing reaches the node, even for a request shown at the desk', async () => {
+  const w = world({ calls: [[{ tool: 'holds', args: {} }], [{ tool: 'answer_permission', args: { handle: 1, answer: 'allow' } }]], rows: [row('r1', FA, '{"command":"make"}')] });
+  try {
+    await w.svc.send({ text: '@clodex show me what is waiting' });
+    assert.deepStrictEqual(w.svc.submit({ requestId: 'req-00000001', text: '@clodex allow #1' }), { ok: true, requestId: 'req-00000001', status: 'accepted' });
+    await w.until(() => w.svc.phoneSnapshot().busy.length === 0);
+    assert.deepStrictEqual(w.replies(), [['holds', 'ok'], ['answer_permission', 'not at the desk']]);
+    assert.deepStrictEqual(w.answered, []);
+  } finally {
+    w.svc.dispose();
   }
 });

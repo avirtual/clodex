@@ -684,10 +684,11 @@ function createConversation({
     });
   }
 
-  async function laneTurn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [], handover = false, from = null, viaFront = false, followUp = null, request = null }) {
+  async function laneTurn(kind, thread, text, { siblings = [], fanned = false, replyTo, parts = [], handover = false, from = null, viaFront = false, followUp = null, request = null, desk = false }) {
     const made = () => {
       const j = newJob(kind, thread);
       j.arrived = !!from;
+      j.desk = desk === true;
       j.fanned = fanned;
       j.request = request;
       j.replyTo = replyTo || null;
@@ -872,26 +873,26 @@ function createConversation({
     if (challenge) {
       if (r.targets.length > 1) return refuse('too-many', 'A challenge argues from one project at a time: name one.');
       if (r.targets[0] === FRONT) return refuse('no-thread', 'A challenge argues from one project\'s records, and no project is in this conversation yet: ask about one first, or name it after /challenge.');
-      const done = await turn('challenge', r.targets[0], text, { replyTo: op.id, parts: [`${CHALLENGE}\n`], request: q });
+      const done = await turn('challenge', r.targets[0], text, { replyTo: op.id, parts: [`${CHALLENGE}\n`], request: q, desk: from === surface });
       if (done.outcome === 'answer') commitCurrent(r.candidate);
       return {};
     }
     const fanned = r.targets.length > 1;
     let last = null;
     for (const thread of r.targets) {
-      last = await turn('operator', thread, text, { siblings: r.targets.filter((t) => t !== thread), fanned, replyTo: op.id, handover: !fanned && thread !== FRONT, request: q });
+      last = await turn('operator', thread, text, { siblings: r.targets.filter((t) => t !== thread), fanned, replyTo: op.id, handover: !fanned && thread !== FRONT, request: q, desk: from === surface });
     }
     if (fanned) return {};
     let handed = false;
     if (last.outcome === 'decline' && r.targets[0] !== FRONT) {
       picker.handedOver(op.id);
-      last = await turn('operator', FRONT, text, { replyTo: op.id, from: last.id, request: q });
+      last = await turn('operator', FRONT, text, { replyTo: op.id, from: last.id, request: q, desk: from === surface });
       handed = true;
     }
     if (last.outcome === 'handover') {
       if (!handed) picker.handedOver(op.id);
       const scope = last.handedTo;
-      last = await turn('operator', scope, text, { replyTo: op.id, from: last.id, viaFront: true, request: q });
+      last = await turn('operator', scope, text, { replyTo: op.id, from: last.id, viaFront: true, request: q, desk: from === surface });
       if (last.outcome === 'answer') commitCurrent(scope);
       return {};
     }

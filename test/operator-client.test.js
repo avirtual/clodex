@@ -488,3 +488,29 @@ test('a revoked client stream stops for good with onClose unauthorized', async (
   await new Promise((r) => setImmediate(r));
   assert.strictEqual(log.length, 2);
 });
+
+test('onOpen fires on a 200 stream answer and never on a 401 or a 400', async () => {
+  for (const [status, opens, closes] of [[200, 1, 'closed'], [401, 0, 'unauthorized'], [400, 0, 'malformed']]) {
+    let h = null;
+    const request = (opts, onRes) => {
+      const req = new EventEmitter();
+      req.write = () => {};
+      req.destroy = () => {};
+      req.end = () => setImmediate(() => {
+        const res = new PassThrough();
+        res.statusCode = status;
+        onRes(res);
+        if (status === 200) setImmediate(() => h.close());
+        else res.end('');
+      });
+      return req;
+    };
+    const { c } = mkClient({ sleepFn: async () => {}, request });
+    c.setToken(NODE, streamer.token);
+    let opened = 0;
+    let closedWith = null;
+    h = c.forNode(NODE, base).events({ onOpen: () => { opened += 1; }, onClose: (r) => { closedWith = r; } });
+    await waitFor(() => closedWith != null);
+    assert.deepStrictEqual([status, opened, closedWith], [status, opens, closes]);
+  }
+});

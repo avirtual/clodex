@@ -44,7 +44,7 @@ function rig({ mode = 'on', answer = () => ({ ok: true }), dir = mkTmpRoot('ahol
 let gen = 0;
 function job(sentence, replyTo, over = {}) {
   gen += 1;
-  return { id: `j${gen}`, kind: 'operator', state: 'running', generation: gen, seedOf: 'mm', thread: 'mm', sentence, replyTo, mandate: { node: '', team: 'alpha', teams: ['alpha'], verbs: ['answer_permission'] }, ...over };
+  return { id: `j${gen}`, kind: 'operator', state: 'running', generation: gen, seedOf: 'mm', thread: 'mm', desk: true, sentence, replyTo, mandate: { node: '', team: 'alpha', teams: ['alpha'], verbs: ['answer_permission'] }, ...over };
 }
 const answer = (r, j, handle, a) => r.acts.run({ job: j, generation: j.generation, verb: 'answer_permission', args: { handle, answer: a } });
 
@@ -91,7 +91,7 @@ test('a request whose block was put in the log only after the operator\'s messag
 });
 
 test('the direction must match: a deny word never allows, an allow word never denies, both or a negation answer nothing', async () => {
-  for (const [said, a, status] of [['deny', 'allow', 'not asked'], ['allow #1', 'deny', 'not asked'], ['yes allow, no wait deny', 'allow', 'unclear'], ['yes allow, no wait deny', 'deny', 'unclear'], ["don't allow #1", 'allow', 'unclear'], ['what is #1 about?', 'allow', 'not asked']]) {
+  for (const [said, a, status] of [['deny', 'allow', 'not asked'], ['allow #1', 'deny', 'not asked'], ['yes allow, no wait deny', 'allow', 'unclear'], ['yes allow, no wait deny', 'deny', 'unclear'], ["don't allow #1", 'allow', 'unclear'], ['don\u2019t allow #1', 'allow', 'unclear'], ['won\u2019t you allow #1', 'allow', 'unclear'], ['what is #1 about?', 'allow', 'not asked']]) {
     const r = rig();
     r.holds.sync(SRC, [row('r1', FA)]);
     r.holds.shown(1, e(2), 'mm');
@@ -239,4 +239,12 @@ test('a hold the machine cannot answer gets no number, queues one item across tw
   holds.sync({ ...SRC, key: 'k9' }, [SCREEN]);
   assert.match(holds.waitingLine('mm'), /; #8 seat alpha-hand on alpha; and 1 more\.$/);
   assert.ok(!fs.readFileSync(path.join(dir, FILE_NAME), 'utf8').includes('alpha-boss'), 'no handle was stored for it');
+});
+
+test('a turn whose message did not come from the desktop answers nothing, even "allow #1" on a shown request', async () => {
+  const r = rig();
+  r.holds.sync(SRC, [row('r1', FA)]);
+  r.holds.shown(1, e(2), 'mm');
+  assert.deepStrictEqual(await answer(r, job('allow #1', e(3), { desk: false }), 1, 'allow'), { ok: false, status: 'not at the desk', error: 'answer it at the desktop, where the request is shown; nothing was sent' });
+  assert.deepStrictEqual(r.sent, []);
 });

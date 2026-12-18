@@ -692,7 +692,7 @@ function createService({
     for (const h of list) {
       const b = h.state === 'open' ? holds.block(h.n) : null;
       if (!b) {
-        out.push(`#${h.n}: seat ${h.seat} on team ${h.team} (${h.peer || 'this machine'}) was ${holds.closedWords(h.n) || 'not read'}.`);
+        out.push(`#${h.n}: seat ${h.seat} on team ${h.team} (${h.peer || 'this machine'}) ${h.state === 'open' ? 'is open; its request could not be read now' : `was ${holds.closedWords(h.n) || 'not read'}`}.`);
         continue;
       }
       const line = noted({ kind: 'hold', thread: job.thread || job.seedOf || member, ...b }, now());

@@ -30,8 +30,8 @@ function before(a, b) {
 }
 
 function directionsOf(text) {
-  const t = String(text == null ? '' : text);
-  return { allow: RES.allow.test(t), deny: RES.deny.test(t), negation: RES.negation.test(t) };
+  const t = String(text == null ? '' : text).replace(/[\u2018\u2019\u02BC]/g, "'");
+  return { allow: RES.allow.test(t), deny: RES.deny.test(t), negation: RES.negation.test(t) || /[a-z]n't(?![a-z0-9'])/i.test(t) };
 }
 
 function namedIn(text) {
@@ -195,6 +195,7 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
   function authorize({ job, member, handle, answer }) {
     const no = (status, error) => ({ refusal: { ok: false, status, error } });
     if (!job || job.kind !== 'operator' || typeof job.sentence !== 'string' || typeof job.replyTo !== 'string') return no('not operator', 'only a turn the operator started can answer a permission request; nothing was sent');
+    if (job.desk !== true) return no('not at the desk', 'answer it at the desktop, where the request is shown; nothing was sent');
     if (answer !== 'allow' && answer !== 'deny') return no('invalid', 'answer must be allow or deny');
     const n = Number(handle);
     const h = Number.isSafeInteger(n) ? handles.get(n) : null;
