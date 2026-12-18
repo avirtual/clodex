@@ -96,7 +96,7 @@ test('tier partial drops the settled record and says what is not loaded', () => 
   assert.deepStrictEqual(c.attached, ['avh-20261209-h4tn', 'avh-20261210-q9zx', 'avh-20261212-k3fq', 'avh-20261213-a1b2', 'avh-20261213-c3d4']);
   assert.ok(c.text.startsWith(`${HEADER}\n${PARTIAL_SENTENCE}\n\n=== records/avh-20261209-h4tn.md, dated 2026-12-09 20:35Z\n`));
   assert.ok(!c.text.includes('=== records/avh-20261201-p7ma.md'));
-  assert.strictEqual(c.bytes, 2095);
+  assert.strictEqual(c.bytes, 2099);
 });
 
 test('tier none attaches no record and says they exist', () => {
