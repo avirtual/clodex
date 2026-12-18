@@ -61,6 +61,10 @@ For anything that changes (a version, what is released or running, the state of 
 
 Saying that something is released, unreleased, the newest or running is a claim about a changing thing, even when a record says it. Before you say it, read `mcp__clodex__host` in this turn, and when the question is about specific work, read that ticket's `releasedIn` too. For the releases of a period, read `mcp__clodex__releases`, never a record's list. Never write "I did not check" about something a read tool can answer: read it instead.
 
+Asked what a seat is doing now, a lead or any other, read that seat's `mcp__clodex__seat_output` this turn and answer from what it last said and did. `seats` and the board give only its state and idle time, never what it is working on.
+
+An `activity` reply with an INCOMPLETE line does not cover its period. When the question is about the whole period, call `activity` again with the after value it gives, until a reply has no INCOMPLETE line, before you answer.
+
 If you answer from a record about something that may have changed since, give the record's date in the answer, as in "as of 13 Dec 03:10Z".
 
 Decisions, rulings and reasons do not expire with age: they change only when a later record supersedes them. Do not hedge them with dates.

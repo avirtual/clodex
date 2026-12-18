@@ -614,7 +614,7 @@ test('since "last" moves only on operator turns: the first resolves to the defau
     assert.strictEqual(Date.parse(asked[0].until) - Date.parse(asked[0].since), 24 * 60 * MIN);
     assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
     const saved = fs.readFileSync(file, 'utf8');
-    const mark = JSON.parse(saved).marks['clodex clodex'];
+    const mark = JSON.parse(saved).marks.clodex;
     assert.ok(Number.isFinite(mark), saved);
     assert.ok(!saved.includes('Secret ticket title') && !saved.includes('t1'), saved);
     w.fire('clodex', 't1', 0);

@@ -7,6 +7,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_WINDOW_MS = DAY_MS;
 const MAX_WINDOW_MS = 31 * DAY_MS;
 const ROWS_MAX_BYTES = 11 * 1024;
+const COMPACT_MAX_BYTES = 9.5 * 1024;
+const COMPACT_TITLE_CHARS = Object.freeze([60, 48, 40, 36, 32, 28, 24]);
 const TITLE_CHARS = 100;
 const REASON_CHARS = 100;
 const SHA_CHARS = 12;
@@ -180,7 +182,7 @@ function ticketRow(t, w) {
   };
   for (const [k, v] of Object.entries(lists)) if (v.length) row[k] = v;
   if (cancels.length) row.cancel = firstLine(cancels[cancels.length - 1].reason, REASON_CHARS) || null;
-  return { row, flags, events, last };
+  return { row, flags, events, last, title: t.title || titleLine(t.spec || '') || '(untitled)' };
 }
 
 const ALARMS = ['escalations', 'merge_failures', 'holds', 'parks', 'spawn_failures'];
@@ -197,7 +199,7 @@ const COUNT_OF_FLAG = Object.freeze({
   'merge-failed': 'mergeFailed', held: 'held', parked: 'parked', 'spawn-failed': 'spawnFailed', rejected: 'rejected',
 });
 
-function activityOf(tickets, { team = null, since, until, kind = null, after = null } = {}, nowMs = Date.now()) {
+function activityOf(tickets, { team = null, since, until, kind = null, after = null, costs = null } = {}, nowMs = Date.now()) {
   const w = parseWindow({ since, until }, nowMs);
   if (w.error) return { error: w.error };
   if (kind !== null && kind !== undefined && !KINDS.includes(kind)) return { error: `kind must be one of ${KINDS.join(', ')}` };
@@ -215,12 +217,29 @@ function activityOf(tickets, { team = null, since, until, kind = null, after = n
   }
   hits.sort((a, b) => (tier(a.row) - tier(b.row)) || (b.last - a.last) || (idNum(b.row.id) - idNum(a.row.id)));
   const start = after === null || after === undefined ? 0 : Number(after);
+  const fullBytes = (h) => Buffer.byteLength(JSON.stringify(h.row)) + 1;
+  const sum = (list, size) => list.reduce((a, h) => a + size(h), 0);
+  let mode = 'full';
+  let titleChars = null;
+  let shape = (h) => h.row;
+  let size = fullBytes;
+  let budget = ROWS_MAX_BYTES;
+  if (sum(hits, fullBytes) > ROWS_MAX_BYTES) {
+    const usdOf = (id) => (costs && typeof costs.get === 'function' && Number.isFinite(costs.get(id)) ? costs.get(id) : null);
+    const compactRow = (h, chars) => ({ id: h.row.id, outcome: h.row.merge_sha ? 'merged' : h.row.state || '?', rounds: (h.row.reviews || []).length, usd: usdOf(h.row.id), title: firstLine(h.title, chars) || '(untitled)' });
+    const lineBytes = (chars) => (h) => Buffer.byteLength(compactLine(compactRow(h, chars))) + 1;
+    mode = 'compact';
+    budget = COMPACT_MAX_BYTES;
+    titleChars = COMPACT_TITLE_CHARS.find((c) => sum(hits, lineBytes(c)) <= COMPACT_MAX_BYTES) || COMPACT_TITLE_CHARS[COMPACT_TITLE_CHARS.length - 1];
+    shape = (h) => compactRow(h, titleChars);
+    size = lineBytes(titleChars);
+  }
   const rows = [];
   let used = 0;
   for (const h of hits.slice(start)) {
-    const n = Buffer.byteLength(JSON.stringify(h.row)) + 1;
-    if (rows.length && used + n > ROWS_MAX_BYTES) break;
-    rows.push(h.row);
+    const n = size(h);
+    if (rows.length && used + n > budget) break;
+    rows.push(shape(h));
     used += n;
   }
   const truncated = start + rows.length < hits.length;
@@ -232,10 +251,34 @@ function activityOf(tickets, { team = null, since, until, kind = null, after = n
     counts,
     total: hits.length,
     from: start,
+    mode,
+    title_chars: titleChars,
     rows,
     truncated,
     next: truncated ? String(start + rows.length) : null,
   };
+}
+
+const usdText = (v) => (Number.isFinite(v) ? v.toFixed(v < 10 ? 1 : 0) : '-');
+
+function compactLine(r) {
+  return `${r.id} ${r.outcome} r${Number(r.rounds) || 0} ${usdText(r.usd)} ${r.title}`;
+}
+
+function ticketCosts(ledgerRows) {
+  const hand = new Map();
+  const reviews = new Map();
+  for (const r of Array.isArray(ledgerRows) ? ledgerRows : []) {
+    if (!r || typeof r.ticket !== 'string' || num(r.usd) === null) continue;
+    if (r.kind === 'review') reviews.set(r.ticket, round6((reviews.get(r.ticket) || 0) + r.usd));
+    else if (r.kind === 'ticket' && r.attribution !== 'seat-lifetime') {
+      const prev = hand.get(r.ticket);
+      if (!prev || (num(r.at) ?? -Infinity) >= (num(prev.at) ?? -Infinity)) hand.set(r.ticket, r);
+    }
+  }
+  const out = new Map();
+  for (const id of new Set([...hand.keys(), ...reviews.keys()])) out.set(id, round6((hand.has(id) ? hand.get(id).usd : 0) + (reviews.get(id) || 0)));
+  return out;
 }
 
 const round6 = (v) => Math.round(v * 1e6) / 1e6;
@@ -297,7 +340,18 @@ function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path
     if (!m || typeof m.root !== 'string') return { ok: false, code: 'not found', error: 'Team not found' };
     let tickets;
     try { tickets = ticketsStore.withArchive(m.root, ticketsStore.read(m.root)); } catch (e) { return { ok: false, code: 'error', error: `the board could not be read: ${(e && e.message) || e}` }; }
-    const out = activityOf(tickets, { team, since, until, kind, after }, now());
+    let byTicket = null;
+    const costs = {
+      get: (id) => {
+        if (!byTicket) {
+          let text = '';
+          try { text = teamsDir ? fs.readFileSync(path.join(teamsDir, team, TEAM_LEDGER_FILE), 'utf8') : ''; } catch { text = ''; }
+          byTicket = ticketCosts(parseTeamLedger(text).rows);
+        }
+        return byTicket.has(id) ? byTicket.get(id) : null;
+      },
+    };
+    const out = activityOf(tickets, { team, since, until, kind, after, costs }, now());
     return out.error ? { ok: false, code: 'invalid', error: out.error } : { ok: true, value: out };
   }
 
@@ -366,4 +420,4 @@ function releasesOf(gitOut, { team = null, since, until } = {}, nowMs = Date.now
   };
 }
 
-module.exports = { createTeamReads, activityOf, costOf, releasesOf, reviewRounds, parseWindow, KINDS, WINDOW_ERRORS, ROWS_MAX_BYTES, MAX_WINDOW_MS, DEFAULT_WINDOW_MS, RELEASES_MAX, RELEASES_NONE, RELEASE_TAG_ARGS, REASON_NOT_KEPT };
+module.exports = { createTeamReads, activityOf, compactLine, ticketCosts, costOf, releasesOf, reviewRounds, parseWindow, KINDS, WINDOW_ERRORS, ROWS_MAX_BYTES, COMPACT_MAX_BYTES, COMPACT_TITLE_CHARS, MAX_WINDOW_MS, DEFAULT_WINDOW_MS, RELEASES_MAX, RELEASES_NONE, RELEASE_TAG_ARGS, REASON_NOT_KEPT };
