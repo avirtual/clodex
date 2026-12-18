@@ -961,10 +961,12 @@ class RemoteServer {
       if (!rec) return this._json(res, 404, { ok: false, error: 'Record not found' });
       return this._json(res, 200, { ok: true, scope, record: rec });
     }
+    const match = url.searchParams.get('match');
+    if (match !== null && match !== 'most') return this._json(res, 400, { ok: false, error: 'bad match', match });
     const rawLimit = parseInt(url.searchParams.get('limit'), 10);
-    const out = this._opRecords.list(scope, { q: url.searchParams.get('q'), limit: Number.isFinite(rawLimit) ? rawLimit : undefined });
+    const out = this._opRecords.list(scope, { q: url.searchParams.get('q'), limit: Number.isFinite(rawLimit) ? rawLimit : undefined, ...(match ? { match } : {}) });
     if (!out) return this._json(res, 404, { ok: false, error: 'Scope not found' });
-    return this._json(res, 200, { ok: true, scope, total: out.total, records: out.records });
+    return this._json(res, 200, { ok: true, scope, ...(match ? { match } : {}), total: out.total, records: out.records });
   }
 
   _handleOpV1SeatFiles(res, team, seat, url) {

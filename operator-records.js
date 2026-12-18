@@ -3,6 +3,7 @@
 const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const LIMIT_DEFAULT = 50;
 const LIMIT_MAX = 200;
+const retrieve = require('./operator-assistant-retrieve.js');
 
 function meta(e) {
   const r = e.record;
@@ -19,14 +20,19 @@ function createOperatorRecords({ fs, path, recordsLib, root }) {
     try { return recordsLib.loadScope(root, scope); } catch { return null; }
   }
 
-  function list(scope, { q = null, limit = LIMIT_DEFAULT } = {}) {
+  function list(scope, { q = null, limit = LIMIT_DEFAULT, match = null } = {}) {
     const loaded = load(scope);
     if (!loaded) return null;
+    const n = Number.isFinite(limit) ? Math.max(1, Math.min(LIMIT_MAX, Math.floor(limit))) : LIMIT_DEFAULT;
+    if (match === 'most') {
+      const metas = retrieve.catalog(loaded.records, recordsLib.buildIndex(loaded.records.map((e) => e.record)).rows);
+      const ranked = retrieve.rank(metas, String(q || '')).filter((r) => r.hits > 0).sort((a, b) => b.hits - a.hits);
+      return { total: ranked.length, records: ranked.slice(0, n).map((r) => ({ ...meta(r.meta.entry), hits: r.hits, status: retrieve.status(r.meta) })) };
+    }
     const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
     const hits = loaded.records
       .filter((e) => { const t = e.text.toLowerCase(); return words.every((w) => t.includes(w)); })
       .sort((a, b) => (a.record.recorded_at < b.record.recorded_at ? 1 : a.record.recorded_at > b.record.recorded_at ? -1 : 0));
-    const n = Number.isFinite(limit) ? Math.max(1, Math.min(LIMIT_MAX, Math.floor(limit))) : LIMIT_DEFAULT;
     return { total: hits.length, records: hits.slice(0, n).map(meta) };
   }
 

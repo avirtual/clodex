@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Assistant: looks up project records kept on another machine it holds a team on, and says what is still waiting right after it answers a permission request.
+- Assistant: searching records on another machine finds the ones holding most of your words, not only those holding all of them.
 
 ## 5.255.0 — 2026-12-18
 

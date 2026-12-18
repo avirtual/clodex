@@ -23,6 +23,7 @@ const STAT_ARGS = Object.freeze(['diff', '--stat']);
 const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const NO_SOURCE = Symbol('no source');
 const retrieve = require('./operator-assistant-retrieve.js');
+const { terms } = require('./hint-retrieve.js');
 
 const { RECORDS_MAX_BYTES } = retrieve;
 
@@ -107,6 +108,7 @@ const RECORDS_WHY = Object.freeze({
   link: 'that machine does not serve records over this link',
 });
 const REMOTE_RECORDS_LIMIT = 200;
+const REMOTE_WORD_QUERIES = 6;
 
 function capped(parts, more, reserve = 0) {
   const out = [];
@@ -361,15 +363,59 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
       const { out, left } = capped(found.map(show), idsMore);
       return [...out, ...(missing.length ? [`not found in ${scope}: ${missing.join(', ')}`] : []), ...(left ? [idsMore(left)] : [])].join('\n');
     }
-    const r = await get(node, ['records', scope], { ...(text !== undefined ? { q: text } : {}), limit: REMOTE_RECORDS_LIMIT });
+    const r = await get(node, ['records', scope], { ...(text !== undefined ? { q: text, match: 'most' } : {}), limit: REMOTE_RECORDS_LIMIT });
     if (!r.ok) return recordsMiss(r);
     const rows = listOf(r.value, 'records');
     if (!rows) return malformed();
-    let metas = rows.filter((m) => m && typeof m.id === 'string' && typeof m.recorded_at === 'string');
-    if (topic !== undefined) metas = metas.filter((m) => Array.isArray(m.topics) && m.topics.includes(topic));
-    if (since !== undefined) metas = metas.filter((m) => m.recorded_at.slice(0, 10) >= since);
-    const unread = Math.max(0, (Number.isFinite(r.value.total) ? r.value.total : rows.length) - rows.length);
+    const valid = (list) => list.filter((m) => m && typeof m.id === 'string' && typeof m.recorded_at === 'string');
+    const narrow = (list) => list
+      .filter((m) => topic === undefined || (Array.isArray(m.topics) && m.topics.includes(topic)))
+      .filter((m) => since === undefined || m.recorded_at.slice(0, 10) >= since);
+    let metas = valid(rows);
     const where = recordsWhere(topic, since);
+    const words = text === undefined ? [] : [...new Set(terms(text))];
+    const ranked = text !== undefined && (r.value.match === 'most' || metas.some((m) => Number.isFinite(m.hits)));
+    const perWord = text !== undefined && !ranked && !metas.length && words.length > 1;
+    if (ranked || perWord) {
+      let unread = 0;
+      if (perWord) {
+        const byId = new Map();
+        const asked = words.map((w, i) => ({ w, i })).sort((a, b) => (b.w.length - a.w.length) || (a.i - b.i)).slice(0, REMOTE_WORD_QUERIES).map((x) => x.w);
+        for (const w of asked) {
+          const one = await get(node, ['records', scope], { q: w, limit: REMOTE_RECORDS_LIMIT });
+          if (!one.ok) return recordsMiss(one);
+          const got = listOf(one.value, 'records');
+          if (!got) return malformed();
+          for (const m of valid(got)) {
+            const held = byId.get(m.id) || { ...m, hits: 0 };
+            held.hits += 1;
+            byId.set(m.id, held);
+          }
+        }
+        metas = [...byId.values()].sort((a, b) => (b.hits - a.hits) || retrieve.newestFirst({ date: a.recorded_at, id: a.id }, { date: b.recorded_at, id: b.id }));
+      } else {
+        const cut = Math.max(0, (Number.isFinite(r.value.total) ? r.value.total : rows.length) - rows.length);
+        metas = metas.filter((m) => Number.isFinite(m.hits) && m.hits > 0);
+        unread = cut && metas.length && metas.every((m) => m.hits === metas[0].hits) ? cut : 0;
+      }
+      metas = narrow(metas);
+      const most = metas.reduce((n, m) => Math.max(n, m.hits), 0);
+      const tier = most ? metas.filter((m) => m.hits === most) : [];
+      const n = tier.length;
+      const how = perWord
+        ? '; that machine runs an older Clodex that searches only for every word, so each word was asked for alone and the ranking was done here; metadata only, no status from another machine; read one whole with ids'
+        : '; metadata only, read one whole with ids';
+      const headLine = !words.length
+        ? `records ${scope}${where}: 0 matches; the text has no word to search for`
+        : `records ${scope}${where}: ${n} match${n === 1 ? '' : 'es'}${most < words.length && n ? `, none with all ${words.length} words; these have ${most}` : ''}, best first${how}`;
+      const lines = tier.map((m) => `${m.id} ${m.recorded_at.slice(0, 10)} ${m.kind} [${(Array.isArray(m.topics) ? m.topics : []).join(', ')}]${typeof m.status === 'string' && !perWord ? ` ${m.status}` : ''}`);
+      const shown = lines.slice(0, retrieve.SEARCH_LINES);
+      const { out, left } = capped(shown, linesMore, Buffer.byteLength(headLine) + 1);
+      const rest = left + lines.length - shown.length + unread;
+      return [headLine, ...out, ...(rest ? [linesMore(rest)] : [])].join('\n');
+    }
+    metas = narrow(metas);
+    const unread = Math.max(0, (Number.isFinite(r.value.total) ? r.value.total : rows.length) - rows.length);
     const n = metas.length;
     const headLine = text === undefined
       ? `records ${scope}${where}: ${n} record${n === 1 ? '' : 's'}, newest first; metadata only, no status from another machine; read one whole with ids`
