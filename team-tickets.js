@@ -8990,7 +8990,6 @@ function createTicketMethods(deps, shared) {
     _retryElsewhere(ticket, step, hold) {
       const id = ticket.id;
       if (step.startsWith('merge:')) return `A merge failure is not re-run by this verb: merge the branch yourself and then [agent:task accept ${id}], or send it back with [agent:task reject ${id}] <must-fixes>.`;
-      if (step === BOX_HOLD_STEP) return `[agent:task verify ${id}] tries the box again.`;
       if (hold && hold.step === step) return holdRecoveryText(hold.recovery, id);
       if (step === 'spec-undelivered' || step === 'redirect-undelivered') return `[agent:task assign ${id} <who>] dispatches it to a live seat again.`;
       return 'The escalation notice names what is owed for that step.';

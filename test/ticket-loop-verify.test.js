@@ -9850,7 +9850,7 @@ test('t2821: task retry after the branch head moved re-runs verify first, then r
   assert.deepStrictEqual(r.f.one().rounds.map((x) => x.headSha), [moved]);
 });
 
-test('t2821: task retry re-runs a verify check that could not run', async () => {
+test('t2821: task retry (_taskRetry) re-runs a verify check that could not run', async () => {
   const repo = mkRepo();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const f = mkLoop({ repo });
