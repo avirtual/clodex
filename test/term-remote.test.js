@@ -603,7 +603,7 @@ test('a local exec after the session ends is ordinary again — no inside, no in
   const before = h.proc.written.length;
   assert.deepStrictEqual(h.w.exec('ws-1', 'alice', 'ls'), { ok: true, command: 'ls' });
   h.proc.emit(`${D(130)}${A}`);
-  assert.deepStrictEqual(h.proc.written.slice(before), [CTRL_C, ` ls${CR}`],
+  assert.deepStrictEqual(h.proc.written.slice(before), [CTRL_C, `ls${CR}`],
     'the local path types on the LOCAL ack and installs nothing');
 });
 
