@@ -173,7 +173,7 @@ test('a peer request is sent through the client with the bound seat, id and fing
   r.holds.sync(PEER_SRC, [row('r9', FA, { seat: 'beta-hand' })]);
   r.holds.shown(1, e(2), 'mm');
   const out = await r.acts.run({ job: job('approve #1', e(3)), generation: gen, verb: 'answer_permission', args: { handle: 1, answer: 'allow' } });
-  assert.deepStrictEqual(out, { ok: true, status: 'delivered', reply: 'allowed once: #1, seat beta-hand on team beta on murmur; do not retry' });
+  assert.deepStrictEqual(out, { ok: true, status: 'delivered', reply: 'allowed once: #1, seat beta-hand on team beta on murmur; do not retry\nNow waiting: none.' });
   assert.strictEqual(bodies.length, 1);
   const [team, body] = bodies[0];
   assert.deepStrictEqual([team, { ...body, op: 'OP' }], ['beta', { op: 'OP', verb: 'answer_permission', team: 'beta', seat: 'beta-hand', id: 'r9', fingerprint: FA, answer: 'allow' }]);
