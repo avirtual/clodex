@@ -642,9 +642,12 @@ function createService({
     if (!holds) return;
     const rows = await readHolds(src);
     if (!rows || !holds) return;
-    const { added } = holds.sync(src, rows);
+    const { added, quiet } = holds.sync(src, rows);
     for (const h of added) {
       if (eventsQueue) eventsQueue.addHold({ member: src.member, source: src.key, team: src.team, ...(src.peer ? { peer: src.peer } : {}), seat: h.seat, handle: h.n, at: now().getTime() });
+    }
+    for (const q of quiet) {
+      if (eventsQueue) eventsQueue.addHold({ member: src.member, source: src.key, team: src.team, ...(src.peer ? { peer: src.peer } : {}), seat: q.seat, incarnation: q.incarnation, ts: q.ts, at: now().getTime() });
     }
   }
 
@@ -683,7 +686,8 @@ function createService({
       if (!h || h.member !== member) return { ok: false, status: 'not found', error: `no permission request #${args.handle} is held here` };
       list = [h];
     } else list = holds.open(member);
-    if (!list.length) return { ok: true, reply: 'No seat on your teams is waiting for a permission answer.' };
+    const quiet = args && args.handle !== undefined ? [] : holds.quiet(member);
+    if (!list.length && !quiet.length) return { ok: true, reply: 'No seat on your teams is waiting for a permission answer.' };
     const out = [SEAT_RULE];
     for (const h of list) {
       const b = h.state === 'open' ? holds.block(h.n) : null;
@@ -696,6 +700,7 @@ function createService({
       out.push(`#${h.n} on team ${b.team} (${b.machine}), seat ${b.seat}; tool: <<< ${fence(b.tool || '')} >>>; title: <<< ${fence(b.title || '')} >>>`, 'detail:', '<<<', fence(b.detail), '>>>');
       if (b.truncated) out.push(`(cut; full text: ask for #${h.n})`);
     }
+    for (const q of quiet) out.push(`seat ${q.seat} on team ${q.team} (${q.peer || 'this machine'}), no number; answerable: false; reason: <<< ${fence(q.reason || '')} >>>`);
     return { ok: true, reply: out.join('\n') };
   }
 

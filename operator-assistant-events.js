@@ -13,7 +13,9 @@ const TICKET_RE = /^t\d+$/;
 const VERDICTS = Object.freeze(['ACCEPT', 'REWORK']);
 const KINDS = Object.freeze(['ticket-opened', 'ticket-done', 'review-verdict', 'ticket-merged', 'ticket-escalated', 'ticket-held', 'ticket-blocked', 'ticket-unblocked', 'ticket-cancelled']);
 const HOLD_KIND = 'hold';
-const holdText = (e) => `[host] Waiting for permission: #${e.handle} on team ${e.team} (${e.peer || 'this machine'}), seat ${e.seat}.`;
+const holdText = (e) => (e.handle == null
+  ? `[host] Waiting for permission on team ${e.team} (${e.peer || 'this machine'}), seat ${e.seat}: it can only be answered at that machine.`
+  : `[host] Waiting for permission: #${e.handle} on team ${e.team} (${e.peer || 'this machine'}), seat ${e.seat}.`);
 const BOX_HOLD_STEP = 'verify: box';
 const STORE_KINDS = Object.freeze({
   add: 'ticket-opened',
@@ -159,11 +161,15 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
 
   function addHold(ev) {
     const e = ev || {};
-    if (typeof e.member !== 'string' || !e.member || typeof e.source !== 'string' || !e.source || !NAME_RE.test(String(e.team)) || !NAME_RE.test(String(e.seat)) || !Number.isSafeInteger(e.handle) || e.handle <= 0) return null;
+    const numbered = e.handle != null;
+    if (typeof e.member !== 'string' || !e.member || typeof e.source !== 'string' || !e.source || !NAME_RE.test(String(e.team)) || !NAME_RE.test(String(e.seat))) return null;
+    if (numbered && (!Number.isSafeInteger(e.handle) || e.handle <= 0)) return null;
     if (e.peer !== undefined && (typeof e.peer !== 'string' || !e.peer)) return null;
-    const id = `${e.source}:hold:${e.handle}`;
+    const incarnation = e.incarnation == null ? null : e.incarnation;
+    const ts = Number.isFinite(e.ts) ? e.ts : null;
+    const id = numbered ? `${e.source}:hold:${e.handle}` : `${e.source}:hold:${JSON.stringify([e.seat, incarnation, ts])}`;
     if (ids.has(id)) return null;
-    const line = { t: 'event', seq: seq + 1, id, member: e.member, at: Number.isFinite(e.at) ? e.at : now(), kind: HOLD_KIND, team: e.team, ...(e.peer ? { peer: e.peer } : {}), seat: e.seat, handle: e.handle, source: e.source };
+    const line = { t: 'event', seq: seq + 1, id, member: e.member, at: Number.isFinite(e.at) ? e.at : now(), kind: HOLD_KIND, team: e.team, ...(e.peer ? { peer: e.peer } : {}), seat: e.seat, ...(numbered ? { handle: e.handle } : { incarnation, ts }), source: e.source };
     const stored = append(line);
     seq = stored.seq;
     ids.add(id);
@@ -207,7 +213,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   function groupLines(list) {
     const groups = new Map();
     for (const e of list) {
-      const k = e.kind === HOLD_KIND ? `${e.source}\u0000#${e.handle}` : `${e.source || e.team}\u0000${e.ticket}`;
+      const k = e.kind === HOLD_KIND ? e.id : `${e.source || e.team}\u0000${e.ticket}`;
       const g = groups.get(k) || { events: [] };
       groups.delete(k);
       g.events.push(e);
@@ -280,7 +286,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     }
     if (!operator) return;
     const said = String(text || '');
-    const hit = (e) => (e.kind === HOLD_KIND ? new RegExp(`#${e.handle}(?!\\d)`) : new RegExp(`(?<![\\w-])${e.ticket}(?![\\w-])`)).test(said);
+    const hit = (e) => (e.kind === HOLD_KIND ? new RegExp(e.handle == null ? `(?<![\\w-])${e.seat.replace(/[.]/g, '\\.')}(?![\\w-])` : `#${e.handle}(?!\\d)`) : new RegExp(`(?<![\\w-])${e.ticket}(?![\\w-])`)).test(said);
     const marks = [[member, unsurfaced(member, now())]];
     for (const o of Array.isArray(batch.shown) ? batch.shown : []) {
       if (!o || o.member === member || !Array.isArray(o.ids)) continue;

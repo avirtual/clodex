@@ -216,3 +216,27 @@ test('the queued item and the turn\'s host line carry no tool, title or detail t
   for (let i = 3; i <= 10; i++) r.holds.sync({ ...SRC, key: `k${i}` }, [row(`r${i}`, FA)]);
   assert.match(r.holds.waitingLine('mm'), /; #8 seat alpha-hand on alpha; and 2 more\.$/);
 });
+
+const SCREEN = { seat: 'alpha-boss', incarnation: 'i2', id: null, ts: 5, answerable: false, reason: 'a dialog on the seat screen: answer it in the seat terminal' };
+
+test('a hold the machine cannot answer gets no number, queues one item across two fetches and a restart, and is listed after the numbered ones', () => {
+  const dir = mkTmpRoot('aholds-quiet-');
+  const holds = createHolds({ dir, now: () => T0 });
+  const q = createEvents({ dir, now: () => T0 });
+  const first = holds.sync(SRC, [row('r1', FA), SCREEN]);
+  assert.deepStrictEqual([first.added.map((h) => h.n), first.quiet.map((x) => [x.seat, x.incarnation, x.ts, x.reason, x.member])], [[1], [['alpha-boss', 'i2', 5, SCREEN.reason, 'mm']]]);
+  assert.deepStrictEqual(holds.sync(SRC, [row('r1', FA), SCREEN]).quiet, []);
+  const ev = { member: 'mm', source: SRC.key, team: 'alpha', seat: 'alpha-boss', incarnation: 'i2', ts: 5, at: T0 };
+  const item = q.addHold(ev);
+  assert.deepStrictEqual(item, { t: 'event', seq: 1, id: `${SRC.key}:hold:["alpha-boss","i2",5]`, member: 'mm', at: T0, kind: 'hold', team: 'alpha', seat: 'alpha-boss', incarnation: 'i2', ts: 5, source: SRC.key });
+  assert.strictEqual(q.addHold(ev), null);
+  assert.strictEqual(createEvents({ dir, now: () => T0 }).addHold(ev), null);
+  assert.deepStrictEqual(q.take('mm', T0).text.split('\n').filter((l) => l.startsWith('[host]')), ['[host] Waiting for permission on team alpha (this machine), seat alpha-boss: it can only be answered at that machine.']);
+  assert.deepStrictEqual(holds.waitingLine('mm'), '[host] Waiting for permission: #1 seat alpha-hand on alpha; seat alpha-boss on alpha (answer at that machine).');
+  assert.deepStrictEqual(holds.sync(SRC, [row('r1', FA), row('r2', FB)]).added.map((h) => h.n), [2]);
+  assert.deepStrictEqual([holds.quiet('mm'), holds.waitingLine('mm')], [[], '[host] Waiting for permission: #1 seat alpha-hand on alpha; #2 seat alpha-hand on alpha.']);
+  for (let i = 3; i <= 8; i++) holds.sync({ ...SRC, key: `k${i}` }, [row(`r${i}`, FA)]);
+  holds.sync({ ...SRC, key: 'k9' }, [SCREEN]);
+  assert.match(holds.waitingLine('mm'), /; #8 seat alpha-hand on alpha; and 1 more\.$/);
+  assert.ok(!fs.readFileSync(path.join(dir, FILE_NAME), 'utf8').includes('alpha-boss'), 'no handle was stored for it');
+});

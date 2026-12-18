@@ -60,6 +60,7 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
   const file = path.join(dir, FILE_NAME);
   const handles = new Map();
   const rows = new Map();
+  const quiet = new Map();
   const last = new Map();
   let next = 1;
 
@@ -99,7 +100,22 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
     const added = [];
     const closed = [];
     const seen = new Set();
+    const heard = [];
+    const kept = new Set();
     for (const r of Array.isArray(list) ? list : []) {
+      if (r && r.answerable === false) {
+        if (typeof r.seat !== 'string' || !NAME_RE.test(r.seat)) continue;
+        const incarnation = r.incarnation == null ? null : r.incarnation;
+        const ts = Number.isFinite(r.ts) ? r.ts : null;
+        const key = JSON.stringify([src.key, r.seat, incarnation, ts]);
+        kept.add(key);
+        if (!quiet.has(key)) {
+          const q = { key, source: src.key, node: src.node || null, peer: src.peer || null, team: src.team, member: src.member || null, seat: r.seat, incarnation, ts, reason: typeof r.reason === 'string' ? r.reason : null };
+          quiet.set(key, q);
+          heard.push({ ...q });
+        } else if (src.member) quiet.get(key).member = src.member;
+        continue;
+      }
       if (!rowOk(r)) continue;
       let h = [...handles.values()].find((x) => x.state === 'open' && same(x, src, r));
       if (!h) {
@@ -124,8 +140,9 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
       Object.assign(h, { state: 'closed', outcome: 'gone', closedAt: now() });
       closed.push(h.n);
     }
+    for (const [key, q] of quiet) if (q.source === src.key && !kept.has(key)) quiet.delete(key);
     if (added.length || closed.length) save();
-    return { added, closed };
+    return { added, closed, quiet: heard };
   }
 
   function resolved(src, ev) {
@@ -165,11 +182,13 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
     return { handle: n, machine: machineOf(h), team: h.team, seat: h.seat, tool: r.tool, title: r.title, detail: r.detail, truncated: r.truncated, ...(h.state === 'open' ? {} : { closed: closedWords(h) }) };
   }
 
+  const quietOf = (member) => [...quiet.values()].filter((q) => q.member === member).map((q) => ({ ...q }));
+
   function waitingLine(member) {
-    const open = openOf(member);
-    if (!open.length) return null;
-    const shownList = open.slice(0, LINE_MAX).map((h) => `#${h.n} seat ${h.seat} on ${h.team}`);
-    const more = open.length - LINE_MAX;
+    const all = [...openOf(member).map((h) => `#${h.n} seat ${h.seat} on ${h.team}`), ...quietOf(member).map((q) => `seat ${q.seat} on ${q.team} (answer at that machine)`)];
+    if (!all.length) return null;
+    const shownList = all.slice(0, LINE_MAX);
+    const more = all.length - LINE_MAX;
     return `[host] Waiting for permission: ${shownList.join('; ')}${more > 0 ? `; and ${more} more` : ''}.`;
   }
 
@@ -202,7 +221,7 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
   }
 
   load();
-  return { sync, resolved, close, shown, get, row: rowOf, open: openOf, block, waitingLine, authorize, closedWords: (n) => (handles.has(n) ? closedWords(handles.get(n)) : null) };
+  return { sync, resolved, close, shown, get, row: rowOf, open: openOf, quiet: quietOf, block, waitingLine, authorize, closedWords: (n) => (handles.has(n) ? closedWords(handles.get(n)) : null) };
 }
 
 function createPermits({ store, memberOf, owns, refresh = null }) {
