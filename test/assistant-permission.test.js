@@ -219,3 +219,22 @@ test('an answered request leaves the table at once: the same turn\'s holds resul
     w.svc.dispose();
   }
 });
+
+test('the tool result of a delivered answer states what is still waiting, read from the table after the handle closed', async () => {
+  const w = world({
+    calls: [[{ tool: 'holds', args: {} }], [{ tool: 'answer_permission', args: { handle: 2, answer: 'deny' } }], [{ tool: 'answer_permission', args: { handle: 1, answer: 'allow' } }]],
+    rows: [row('r1', FA, HOSTILE), { ...row('r2', FB, '{"command":"make test"}'), seat: 'clodex-hand2' }],
+  });
+  try {
+    await w.svc.send({ text: '@clodex what is waiting?' });
+    await w.svc.send({ text: '@clodex deny #2' });
+    await w.svc.send({ text: '@clodex allow #1' });
+    const answers = fs.readFileSync(path.join(w.home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.call && l.call.tool === 'answer_permission').map((l) => l.reply);
+    assert.deepStrictEqual(answers, [
+      { ok: true, status: 'delivered', reply: 'denied: #2, seat clodex-hand2 on team clodex; do not retry\nNow waiting: #1 seat clodex-hand on clodex.' },
+      { ok: true, status: 'delivered', reply: 'allowed once: #1, seat clodex-hand on team clodex; do not retry\nNow waiting: none.' },
+    ]);
+  } finally {
+    w.svc.dispose();
+  }
+});
