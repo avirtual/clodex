@@ -817,10 +817,9 @@ test('a decline naming its own team after an act call in that turn is not retrie
   plan.push({ text: DECLINE_DEBIAN, during: async () => { asked = await tools.handle(conv.proc('desk'), { tool: 'message_lead', args: { team: 'optest', peer: 'debian', text: 'When does the tide table ship?' } }); } });
   await conv.handle('@ops When does the tide table ship? The debian team would know.');
   assert.ok(asked);
-  assert.deepStrictEqual(conv.jobOf('desk').calls.map((c) => c.tool), ['message_lead']);
   assert.strictEqual(turns().filter((t) => t.ctx.startsWith('Role this turn: project, for ops.')).length, 1);
   const own = entries.filter((e) => e.thread === 'ops').pop();
-  assert.deepStrictEqual([own.kind, own.needs], ['decline', 'debian']);
+  assert.deepStrictEqual([own.kind, own.needs, own.tools.map((c) => c.tool)], ['decline', 'debian', ['message_lead']]);
 });
 
 test('a stale or replaced peer source and a local team no longer live are listed read only', async () => {
