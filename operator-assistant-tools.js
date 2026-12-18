@@ -2,7 +2,7 @@
 
 const CATALOG = require('./resources/operator-assistant/tools.json');
 const { titleLine, ticketTitle, ticketInFlight } = require('./tickets-store');
-const { ACT_VERBS, OFF_REASON, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING } = require('./operator-assistant-acts');
+const { ACT_VERBS, machineRead, OFF_REASON, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING } = require('./operator-assistant-acts');
 const { NO_SOURCE, isUnavailable, PEER_NO_FILES, PEER_NO_INBOX } = require('./operator-assistant-ports');
 const { minuteText } = require('./operator-assistant-retrieve');
 const { fence } = require('./operator-assistant-replies');
@@ -561,6 +561,14 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       }
       record(true, Buffer.byteLength(String(shown.reply || '')));
       return shown;
+    }
+
+    if (args.peer === undefined && tool !== 'board' && PEER_READS.has(tool) && TEAM_ARG_VERBS.has(tool) && typeof args.team === 'string' && Array.isArray(mandate.peers)) {
+      let localNames = [];
+      try { localNames = allowedOf(mandate) || (typeof teams === 'function' ? teams() || [] : []); } catch { localNames = []; }
+      const machine = localNames.includes(args.team) ? null : machineRead(mandate.peers, args.team);
+      if (machine && machine.refusal) return refuseCall(machine.refusal.status, machine.refusal.error);
+      if (machine) Object.assign(args, machine.args);
     }
 
     if (args.peer !== undefined) {

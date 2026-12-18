@@ -566,3 +566,15 @@ test('board names a peer label as its team: the answer is that peer\'s teams, no
   assert.deepStrictEqual(await tools.handle(proc, { tool: 'board', args: { team: 'debian' } }), { ok: true, status: 'ok', reply: `${READ_AT}board optest on debian: 0 open, 0 in verify, 0 closed` });
   assert.deepStrictEqual(calls, []);
 });
+
+test('a team read that names a peer label reads that peer\'s one team; a label with several teams is refused naming them', async () => {
+  const asked = [];
+  const peer = { team: async (q) => { asked.push(q); return null; } };
+  const OPS = { peer: 'debian', team: 'optest', node: 'n1', key: 'k' };
+  const mk = (peers) => { const job = { state: 'running', generation: 1, calls: [], mandate: { node: '', team: '', teams: [], verbs: READ_VERBS, peers } }; return createTools({ ports: { local: spyPorts().ports.local, peer }, jobOf: () => job, now: () => 0, teams: () => ['clodex'] }); };
+  const one = await mk([OPS]).handle({ generation: 1 }, { tool: 'team', args: { team: 'debian' } });
+  assert.deepStrictEqual(asked, [{ node: 'n1', team: 'optest' }]);
+  assert.strictEqual(one.status, 'not found');
+  const two = await mk([OPS, { ...OPS, team: 'other' }]).handle({ generation: 1 }, { tool: 'team', args: { team: 'debian' } });
+  assert.deepStrictEqual(two, { ok: false, status: 'invalid', error: 'team refused (invalid): the arguments are not valid for this tool ("debian" is a machine, not a team; its teams you hold: optest, other). The data was NOT read.' });
+});

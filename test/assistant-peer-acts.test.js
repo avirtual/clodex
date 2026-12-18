@@ -119,7 +119,7 @@ test('peer gate refusals send nothing: wrong team, unassigned at dispatch, two p
     ['stale', msg({ job: job({ mandate: { node: '', team: '', teams: [], peers: [{ ...SRC, stale: true }], verbs: ['message_lead'] } }) }), {}, { ok: false, status: 'not your team', error: 'this peer changed; confirm the assignment again' }],
     ['revoked', msg(), { links: { p1: 'revoked' } }, { ok: false, status: 'not accepted', error: 'that machine no longer accepts the Assistant; nothing was sent' }],
     ['no address', msg(), { links: { p1: 'unreachable' } }, { ok: false, status: 'unreachable', error: 'could not reach murmur; nothing was sent' }],
-    ['no peer named', msg({ args: { team: 'b', text: 'hi' } }), {}, { ok: false, status: 'invalid', error: 'missing key: peer' }],
+    ['no peer named', msg({ args: { team: 'b', text: 'hi' } }), {}, { ok: false, status: 'invalid', error: 'no team "b" here; you hold: a on murmur' }],
     ['no team named, two teams fit', { job: job({ mandate: { node: '', team: '', teams: [], peers: [SRC, { ...SRC, team: 'b', key: 'p1:1:b@0' }], verbs: ['request_status'] } }), generation: 1, verb: 'request_status', args: { peer: 'murmur', ticket: 't5' } }, {}, { ok: false, status: 'invalid', error: 'missing key: team; several fit: a on murmur, b on murmur' }],
     ['secret', msg({ args: { peer: 'murmur', team: 'a', text: `use ${OPC}` } }), { secretIn: (s) => s.includes('opc_') }, { ok: false, status: 'secret', error: 'the message contains a credential; not sent' }],
     ['no operator link on that node', msg(), { links: { p2: 'ok' } }, READ_ONLY],
@@ -337,4 +337,38 @@ test('message_lead without a peer goes to the one peer source that fits, once; t
   const viaPeer = await mixed.acts.run({ job: job({ mandate: { node: '', team: 'loc', teams: ['loc'], peers: [OPS], verbs: ['message_lead'] } }), generation: 1, verb: 'message_lead', args: { team: 'optest', text: 'when does the tide table ship?' } });
   assert.deepStrictEqual([viaPeer.status, viaPeer.reply], ['delivered', 'delivered to the lead of optest on debian (ref as-ref1); do not retry']);
   assert.deepStrictEqual(mixed.acted.map(([t]) => t), ['optest']);
+});
+
+test('a machine named where the team belongs: its one team is sent to, several are named, nothing held lists what is, and a real team of that name wins', async () => {
+  const OPS = { peer: 'debian', team: 'optest', node: 'p1', key: 'p1:1:optest@0' };
+  const ask = (peers, verb = 'message_lead', args = { team: 'debian', text: 'is the tide table out?' }) => ({ job: job({ mandate: { node: '', team: '', teams: [], peers, verbs: ['message_lead', 'request_status'] } }), generation: 1, verb, args });
+  const one = rig();
+  const sent = await one.acts.run(ask([OPS]));
+  assert.deepStrictEqual([sent.status, sent.reply], ['delivered', 'delivered to the lead of optest on debian (ref as-ref1); do not retry']);
+  assert.deepStrictEqual(one.acted.map(([t, a]) => [t, a.text]), [['optest', 'is the tide table out?']]);
+  const status = rig();
+  const asked = await status.acts.run(ask([OPS], 'request_status', { team: 'Debian', ticket: 't5' }));
+  assert.strictEqual(asked.status, 'delivered');
+  assert.deepStrictEqual(status.acted.map(([t, a]) => [t, a.ticket]), [['optest', 't5']]);
+  const two = rig();
+  assert.deepStrictEqual(await two.acts.run(ask([OPS, { ...OPS, team: 'other', key: 'p1:1:other@0' }])), { ok: false, status: 'invalid', error: '"debian" is a machine, not a team; its teams you hold: optest, other' });
+  assert.deepStrictEqual(two.acted, []);
+  const none = rig();
+  assert.deepStrictEqual(await none.acts.run(ask([OPS], 'message_lead', { team: 'nope', text: 'hi' })), { ok: false, status: 'invalid', error: 'no team "nope" here; you hold: optest on debian' });
+  assert.deepStrictEqual(none.acted, []);
+  const real = rig({ links: { p1: 'ok', p2: 'ok' } });
+  const won = await real.acts.run(ask([{ peer: 'work', team: 'debian', node: 'p2', key: 'p2:1:debian@0' }, OPS]));
+  assert.deepStrictEqual([won.status, won.reply], ['delivered', 'delivered to the lead of debian on work (ref as-ref1); do not retry']);
+  assert.deepStrictEqual(real.acted.map(([t]) => t), ['debian']);
+  const mixed = rig({ local: true });
+  const viaPeer = await mixed.acts.run({ job: job({ mandate: { node: '', team: 'loc', teams: ['loc'], peers: [OPS], verbs: ['message_lead'] } }), generation: 1, verb: 'message_lead', args: { team: 'debian', text: 'hi' } });
+  assert.strictEqual(viaPeer.status, 'delivered');
+  assert.deepStrictEqual(mixed.acted.map(([t]) => t), ['optest']);
+});
+
+test('the list of held teams in a refusal stops at eight and counts the rest', async () => {
+  const peers = Array.from({ length: 10 }, (_, i) => ({ peer: 'debian', team: `t${i}`, node: 'p1', key: `p1:1:t${i}@0` }));
+  const { acts } = rig();
+  const out = await acts.run({ job: job({ mandate: { node: '', team: '', teams: [], peers, verbs: ['message_lead'] } }), generation: 1, verb: 'message_lead', args: { team: 'nope', text: 'hi' } });
+  assert.deepStrictEqual(out, { ok: false, status: 'invalid', error: 'no team "nope" here; you hold: t0 on debian, t1 on debian, t2 on debian, t3 on debian, t4 on debian, t5 on debian, t6 on debian, t7 on debian and 2 more' });
 });
