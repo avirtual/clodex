@@ -108,7 +108,7 @@ function createLedger({ dir }) {
   }
 
   function settleByHand(id, usd, now = Date.now()) {
-    const open = turns().find((t) => t.id === id && t.kind === 'dispatch');
+    const open = turns().find((t) => t.id === id && (t.kind === 'dispatch' || (t.kind === 'turn' && t.cost === 'unknown')));
     if (!open) return null;
     return append({ at: new Date(now).toISOString(), day: open.day, id, kind: 'turn', topic: open.topic, usd: round6(Number(usd) || 0), byHand: true });
   }

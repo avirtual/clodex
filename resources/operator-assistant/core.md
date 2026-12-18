@@ -79,7 +79,7 @@ The job: answer general questions yourself (what you know, what you can do, what
 
 ### watch
 
-Here your attention is on one team while the operator is away. The job: handle a batch of its events. The default is to leave alone. For each item in the batch decide one of: answer, chase, hold for the operator, leave. State the decision and its reason in one line per item before any tool call. Use `hold` for anything the table in the dispatch context marks held; do not argue with the table.
+Here your attention is on one team while the operator is away. The job: handle a batch of its events. The default is to leave alone. For each item in the batch decide one of: answer, chase, hold for the operator, leave. State the decision and its reason in one line per item before any tool call. Decide hold for the operator for anything the table in the dispatch context marks held; do not argue with the table.
 
 ### challenge
 

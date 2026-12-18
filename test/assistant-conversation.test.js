@@ -845,16 +845,38 @@ function toolMentions(text) {
 
 test('every tool a front or project prompt names is named as the catalog registers it', async () => {
   assert.deepStrictEqual(CATALOG.map((r) => `mcp__clodex__${r.name}`), REGISTERED);
-  const core = fs.readFileSync(require('../operator-assistant-chat.js').CORE_FILE, 'utf8');
-  const { conv, turns, sets } = setup({ tools: true, frontVerbs: [...READS, 'consult', 'hand_over'], acting: () => 'on' });
+  const chat = require('../operator-assistant-chat.js');
+  const { createEvents, EVENTS_HEAD } = require('../operator-assistant-events.js');
+  const core = fs.readFileSync(chat.CORE_FILE, 'utf8');
+  const review = fs.readFileSync(path.join(path.dirname(chat.CORE_FILE), 'review.md'), 'utf8');
+  const clock = { t: NOON };
+  const events = createEvents({ dir: path.join(mkTmpRoot('assistant-conv-ev-'), 'events'), now: () => clock.t, memberOf: (team) => (team === 'a' ? 'a' : 'front') });
+  const held = { a: Array.from({ length: 14 }, (_, i) => ({ team: i ? `a${i}` : 'a' })) };
+  const { conv, turns, sets } = setup({
+    tools: true, frontVerbs: [...READS, 'consult', 'hand_over'], acting: () => 'on', events, now: () => new Date(clock.t),
+    memberIds: () => Object.keys(held), teamsOf: (id) => (held[id] || []).map((h) => h.team), holdsOf: (id) => held[id] || [],
+  });
+  const add = (n) => events.add({ root: '/p/a', team: 'a', ticket: `t${n}`, index: 0, kind: 'add', by: 'x', at: clock.t - 60000 });
+  add(1);
+  assert.notStrictEqual((await conv.review({ thread: 'a' })).outcome, 'idle', 'ENTER: the review turn ran on a batch');
+  add(2);
+  await conv.followUp({ thread: 'a', text: 'the lead answered', op: 'op-1' });
+  add(3);
   await conv.handle('@front hi');
+  add(4);
   await conv.handle('@a one');
-  const prompts = new Map([['core', core]]);
+  const prompts = new Map([['core', core], ['review', review]]);
   for (const s of sets()) prompts.set(`seed ${s.set[0].content.slice(0, 40)}`, s.set.map((m) => m.content).join('\n'));
-  for (const t of turns()) prompts.set(/^Role this turn: (\w+),/.exec(t.ctx)[1], `${t.text}\n${t.ctx}`);
-  assert.ok([...prompts.values()].some((p) => p.includes('\n- mcp__clodex__consult: ')), 'ENTER: the generalist\'s consult row is in the prompts');
-  assert.ok(prompts.get('front').includes('Tools: available. mcp__clodex__consult { scope, question }'), 'ENTER: the front context names consult');
-  assert.ok(prompts.has('project'), 'ENTER: a project turn was prompted');
+  turns().forEach((t, i) => prompts.set(`${i} ${/^Role this turn: (\w+),/.exec(t.ctx)[1]}`, `${t.text}\n${t.ctx}`));
+  const all = [...prompts.values()];
+  const kinds = turns().map((t) => /^Role this turn: (\w+),/.exec(t.ctx)[1]);
+  assert.ok(all.some((p) => p.includes('\n- mcp__clodex__consult: ')), 'ENTER: the generalist\'s consult row is in the prompts');
+  assert.ok(all.some((p) => p.includes('Tools: available. mcp__clodex__consult { scope, question }')), 'ENTER: the front context names consult');
+  assert.ok(kinds.includes('project'), `ENTER: a project turn was prompted: ${kinds}`);
+  assert.strictEqual(turns().length, 4, 'ENTER: review, follow-up and two operator turns were prompted');
+  assert.ok(turns()[0].text.includes('Scheduled review'), 'ENTER: the review prompt was the review turn');
+  assert.ok(turns().filter((t) => t.ctx.includes(EVENTS_HEAD) || t.text.includes(EVENTS_HEAD)).length >= 2, 'ENTER: event batches rode the turns');
+  assert.ok(all.some((p) => /; and 2 more; use mcp__clodex__board to list them\./.test(p)), 'ENTER: the hold tail is in a project turn');
   for (const [name, text] of prompts) {
     const m = toolMentions(text);
     assert.deepStrictEqual(m.bare, [], name);

@@ -323,7 +323,7 @@ function createConversation({
     try { off = acting() === 'off'; } catch { off = false; }
     const rows = held.slice(0, HOLD_MAX).map((h) => `${sourceName(h)} (${holdState(h, readOnly, off)})`);
     const more = held.length - HOLD_MAX;
-    return `[host] You hold: ${rows.join('; ')}${more > 0 ? `; and ${more} more; use the board tool to list them` : ''}.`;
+    return `[host] You hold: ${rows.join('; ')}${more > 0 ? `; and ${more} more; use ${callName('board')} to list them` : ''}.`;
   }
 
   function ownSource(thread, needs) {
