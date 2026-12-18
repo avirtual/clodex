@@ -16,7 +16,7 @@ const REFUSED_TEXT = 'I could not answer this: my tools were refused.';
 const USAGE_KEYS = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'];
 
 const refusedCall = (b) => b && b.type === 'tool_result' && b.is_error === true && typeof b.content === 'string' && b.content.startsWith('unknown tool ');
-const shortName = (name) => name.slice(name.lastIndexOf('__') + 2);
+const shortName = (name) => name.split('__').pop();
 const correctionText = (fixes) => `[host] ${fixes.map(([bare, full]) => `There is no tool named ${bare}: call it as ${full}.`).join(' ')} Carry on answering the message above.`;
 
 function versionAtLeast(found, min = MIN_VERSION) {
