@@ -82,7 +82,7 @@ for the two node-level grants).
 | `records/:scope?q=&limit=` | `records` grant on `scope` | `{ total, records }`, newest first, metadata only; `q` keeps records holding every word; 404 for a scope with no records |
 | `records/:scope/:id` | `records` grant on `scope` | one record with its `text`; 404 for an id of another scope |
 | `inbox?limit=&before=` | `inbox` flag | `{ notes, unread }`, read only |
-| `holds?team=<team>` | `holds` | `{ team, holds }`: every pending permission request on a seat of that team (the same membership rule as `seats`), the lead's own included. A stream request row is `{ seat, incarnation, id, tool, title, detail, truncated, choices: [{ id, label }], ts, fingerprint, answerable[, reason] }`: `incarnation` is the seat record's `incarnation`, minted per spawn, so a replaced process has a new one; `detail` is the request's input as JSON text cut to 4000 bytes, `truncated` saying whether it was cut; `fingerprint` is sha256 hex over the canonical JSON (keys sorted) of `{ seat, incarnation, id, toolName, input }` with the full input. A seat held on a Codex prompt or a screen dialog is listed as `{ seat, incarnation, id: null, ts, answerable: false, reason }`. A request without a single-use allow and deny is `answerable: false` with its reason |
+| `holds?team=<team>` | `holds` | `{ team, holds }`: every pending permission request on a seat of that team, the lead's own included. A seat is the team's when it holds one of the team's roles (the membership rule of `seats`, `via: "role"`) or when the team's lead spawned it outside a role or is the lead of its ticket (the seats whose permission requests are sent to that lead, `via: "lead"`); every row carries that `via`. A stream request row is `{ seat, incarnation, id, tool, title, detail, truncated, choices: [{ id, label }], ts, fingerprint, answerable[, reason] }`: `incarnation` is the seat record's `incarnation`, minted per spawn, so a replaced process has a new one; `detail` is the request's input as JSON text cut to 4000 bytes, `truncated` saying whether it was cut; `fingerprint` is sha256 hex over the canonical JSON (keys sorted) of `{ seat, incarnation, id, toolName, input }` with the full input. A seat held on a Codex prompt or a screen dialog is listed as `{ seat, incarnation, id: null, ts, answerable: false, reason }`. A request without a single-use allow and deny is `answerable: false` with its reason |
 | `events?after=<cursor>` | `events`, per event | an SSE stream; see Event stream |
 
 The suite token is refused here as on every non-suite route.
@@ -140,6 +140,8 @@ ticket store's events and from each seat's attention changes.
   list, `operator` for `answer_permission`, `exit` when the seat's process
   ended, `null` when the host does not know, as for a request the CLI
   withdrew or a turn end).
+  A request is pushed once for each team whose `holds` lists the seat, so a
+  seat its lead spawned outside a role raises it on that lead's team too.
 
 An event names a request but never quotes it: no tool name, title, detail or
 other text the seat wrote rides an event. A client that wants to show the
@@ -224,7 +226,7 @@ request fetches it through `holds` and matches it by `id` and `fingerprint`.
   `409 operation id reused`.
 - `answer_permission` goes to the seat, not the lead, so `seat` is allowed in
   its body. At dispatch the node refuses, each with its own reason: a seat not
-  on `:team` (`seat <seat> is not on team <team>`), no such request on that
+  on `:team` by the `holds` rule (`seat <seat> is not on team <team>`), no such request on that
   seat (`no such request`, also once it was answered), a fingerprint unlike
   the request now held under that id (`request changed`), a seat on a Codex
   prompt or not a stream seat, and a request with no single-use choice for

@@ -313,7 +313,7 @@ test('a Codex-prompt seat is listed unanswerable, an answer is refused and nothi
   rig = mkRig();
   rig.seat('cx', { agentType: 'codex', io: 'pty', incarnation: 'inc-cx', _codexPrompt: { id: 'trust', kind: 'blocked', ts: 5 } });
   assert.deepStrictEqual((await holds(answerer.token)).json.holds, [
-    { seat: 'cx', incarnation: 'inc-cx', id: null, ts: 5, answerable: false, reason: CODEX_REASON },
+    { seat: 'cx', incarnation: 'inc-cx', id: null, ts: 5, answerable: false, reason: CODEX_REASON, via: 'role' },
   ]);
   const r = await answer(answerer.token, { op: 'op-cx-0001', seat: 'cx', id: 'trust', fingerprint: 'a'.repeat(64), answer: 'allow' });
   assert.deepStrictEqual(r.json, outcome('op-cx-0001', 'refused', 'no such request'));
