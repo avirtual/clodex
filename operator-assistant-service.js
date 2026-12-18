@@ -7,7 +7,7 @@ const nodeCrypto = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
 
 const { createSupervisor: realSupervisor } = require('./operator-assistant-supervisor');
-const { createChannel: realChannel } = require('./operator-assistant-channel');
+const { createChannel: realChannel, callName, TOOL_PREFIX } = require('./operator-assistant-channel');
 const { createTools, CATALOG, openEscalation, permissionHolds } = require('./operator-assistant-tools');
 const { createActs, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
 const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, paths } = require('./operator-assistant-chat');
@@ -29,7 +29,6 @@ const { TOKEN_RE } = require('./operator-client');
 const CONFIG_FILE = 'config.json';
 const LOCK_FILE = 'service.lock';
 const STOP_FILE = 'stop';
-const TOOL_PREFIX = 'mcp__clodex__';
 const LOG_MAX = 200;
 const ALL_TEAMS = '*';
 const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled', 'route', 'review']);
@@ -1176,7 +1175,7 @@ function createService({
     holder = null;
   }
 
-  const toolNames = () => catalog.map((r) => `${TOOL_PREFIX}${r.name}`);
+  const toolNames = () => catalog.map((r) => callName(r.name));
   const chanDir = (name) => crypto.createHash('sha256').update(encode(name)).digest('hex').slice(0, 6);
 
   function stopMemberChannel(name) {

@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { callName } = require('./operator-assistant-channel.js');
 
 const CLOSED_STATES = new Set(['superseded', 'answered', 'fulfilled', 'dropped', 'withdrawn']);
 
@@ -127,7 +128,7 @@ function build(scope, { records, root, now = Date.now(), topic = null, brief = f
     const fixed = Buffer.byteLength(wrap(name, [...sections, '## Owed', ...unsettled, '## Not settled', tally].join('\n\n'))) + 128;
     let kept = owed;
     while (kept.length && Buffer.byteLength(kept.join('\n')) + fixed > BRIEF_MAX_BYTES) kept = kept.slice(0, -1);
-    add('Owed', kept.length < owed.length ? [...kept, `- ${owed.length - kept.length} more open questions and commitments are not listed here; the records tool finds them.`] : kept);
+    add('Owed', kept.length < owed.length ? [...kept, `- ${owed.length - kept.length} more open questions and commitments are not listed here; ${callName('records')} finds them.`] : kept);
     add('Not settled', unsettled);
   } else {
     for (const t of [...byTopic.keys()].sort()) sections.push(`## ${t}\n${byTopic.get(t).join('\n')}`);
