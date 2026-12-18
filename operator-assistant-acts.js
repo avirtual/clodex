@@ -29,9 +29,26 @@ const onePeerTeam = (job, args) => {
   const m = job && job.mandate;
   if (!m || !args || args.peer !== undefined || typeof args.team !== 'string' || !args.team) return false;
   if (args.team === m.team || (Array.isArray(m.teams) && m.teams.includes(args.team))) return false;
-  return peerList(m.peers).filter((s) => s.team === args.team).length === 1;
+  const peers = peerList(m.peers);
+  return peers.filter((s) => s.team === args.team).length === 1 || !!machineRead(peers, args.team);
 };
-const SECRET_REASON = 'the message contains a credential; not sent';
+const HELD_MAX = 8;
+const heldList = (assigned) => {
+  const names = [...new Set(assigned.map((s) => `${s.team} on ${s.peer}`))];
+  const more = names.length - HELD_MAX;
+  return more > 0 ? `${names.slice(0, HELD_MAX).join(', ')} and ${more} more` : names.join(', ');
+};
+const machineRead = (assigned, team, peer) => {
+  if (typeof team !== 'string' || !team || assigned.some((s) => s.team === team)) return null;
+  const label = team.toLowerCase();
+  if (typeof peer === 'string' && peer !== '' && peer.toLowerCase() !== label) return null;
+  const on = assigned.filter((s) => s.peer.toLowerCase() === label);
+  if (!on.length) return null;
+  const teams = [...new Set(on.map((s) => s.team))];
+  if (teams.length > 1) return { refusal: { ok: false, status: 'invalid', error: `"${team}" is a machine, not a team; its teams you hold: ${teams.join(', ')}` } };
+  return { args: { peer: on[0].peer, team: on[0].team } };
+};
+const SECRET_REASON ='the message contains a credential; not sent';
 const OFF_WORDING = 'Prevents new Assistant actions and stops every running answer.';
 const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused', 'abandoned']);
 const NOT_SENT_CODES = new Set(['unknown', 'gone', 'held', 'empty', 'not-replyable', 'not-dispatched', 'peer-no-token', 'peer-denied', 'peer-refused', 'peer-unreached', 'peer-unauthorized', 'peer-malformed', 'peer-not-found', 'peer-replaced', 'peer-gone']);
@@ -370,11 +387,14 @@ function createActs({
 
   function fillPeer(assigned, args) {
     const given = (v) => typeof v === 'string' && v !== '';
+    const machine = given(args.team) ? machineRead(assigned, args.team, args.peer) : null;
+    if (machine) return machine.refusal ? { refusal: machine.refusal } : { args: { ...args, ...machine.args } };
     if (given(args.peer) && given(args.team)) return { args };
     const fits = assigned.filter((s) => (!given(args.peer) || s.peer === args.peer) && (!given(args.team) || s.team === args.team));
     const names = [...new Set(fits.map((s) => `${s.team} on ${s.peer}`))];
     if (names.length === 1) return { args: { ...args, peer: fits[0].peer, team: fits[0].team } };
     if (names.length > 1) return { refusal: refuse('invalid', `missing key: ${given(args.peer) ? 'team' : 'peer'}; several fit: ${names.join(', ')}`) };
+    if (assigned.length && (given(args.peer) || given(args.team))) return { refusal: refuse('invalid', `no ${given(args.team) ? 'team' : 'peer'} "${given(args.team) ? args.team : args.peer}" here; you hold: ${heldList(assigned)}`) };
     return { args };
   }
 
@@ -552,4 +572,4 @@ function createActs({
   return { run, setMode, clearUnknown, dropSource, claims: listClaims, mode: () => mode() };
 }
 
-module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING, PEER_REPLACED };
+module.exports = { createActs, fileMode, modeFrom, statusTemplate, ticketVersion, operationId, machineRead, ACT_VERBS, MODES, OFF_REASON, OFF_WORDING, WHICH_TEAM, READ_ONLY, OLDER, ONE_PER_TURN, WAITING, PEER_REPLACED };
