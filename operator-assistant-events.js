@@ -59,7 +59,7 @@ function stateText(e) {
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, memberOf = () => FRONT, sourceOf = null }) {
+function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, memberOf = () => FRONT, sourceOf = null, holdOpen = null }) {
   const file = path.join(dir, QUEUE_FILE);
   const events = [];
   const ids = new Set();
@@ -177,8 +177,9 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     return stored;
   }
 
-  const undelivered = (member) => events.filter((e) => e.member === member && e.seq > (cursor.get(member) || 0));
-  const unsurfaced = (member, at) => events.filter((e) => e.member === member && e.seq <= (cursor.get(member) || 0) && !surfaced.has(e.id) && e.at >= at - MAX_AGE_MS);
+  const holdLive = (e) => e.kind !== HOLD_KIND || e.handle == null || typeof holdOpen !== 'function' || holdOpen(e) !== false;
+  const undelivered = (member) => events.filter((e) => e.member === member && e.seq > (cursor.get(member) || 0) && holdLive(e));
+  const unsurfaced = (member, at) => events.filter((e) => e.member === member && e.seq <= (cursor.get(member) || 0) && !surfaced.has(e.id) && e.at >= at - MAX_AGE_MS && holdLive(e));
 
   function counts(at = now()) {
     const out = {};
@@ -356,12 +357,12 @@ function memberOf(team, { scopes = () => [], scopeRows = () => null, topicsDir =
   return FRONT;
 }
 
-function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, scopes, scopeRows, subscribe = null, log = null, owner = null }) {
+function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.now, redact = (s) => s, scopes, scopeRows, subscribe = null, log = null, owner = null, holdOpen = null }) {
   const warn = (what, e) => { if (log) log.warn('assistant-events', `${what}: ${(e && e.message) || e}`); };
   const legacy = (team) => memberOf(team, { scopes, scopeRows, topicsDir, fs });
   const owned = (team) => { try { return owner(team); } catch { return null; } };
   const events = createEvents({
-    dir, fs, path, now, redact,
+    dir, fs, path, now, redact, holdOpen,
     memberOf: owner ? (team) => { const o = owned(team); return o && o.member !== undefined ? o.member || FRONT : legacy(team); } : legacy,
     sourceOf: owner ? (team) => { const o = owned(team); return o && typeof o.key === 'string' ? o.key : null; } : null,
   });

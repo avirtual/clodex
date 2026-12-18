@@ -927,7 +927,7 @@ function createService({
       setImmediate(() => { if (supervisor === sup) startRouter(sup, { home, model: config.routerModel || ROUTER_MODEL, path }, log); });
     }
     if (watching) { replies = makeReplies(); replies.resume(); }
-    eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact: (s) => { loadSecret(); return redact(s); }, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log, owner: eventOwner });
+    eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact: (s) => { loadSecret(); return redact(s); }, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log, owner: eventOwner, holdOpen: (e) => { const h = holds ? holds.get(e.handle) : null; return !h || h.source !== e.source || h.state === 'open'; } });
     holds = makeHolds({ dir: home, fs, path, now: () => now().getTime(), log });
     if (typeof onHoldEvent === 'function') { try { holdUnsub = onHoldEvent(localHoldEvent); } catch { holdUnsub = null; } }
     try { refreshMany(holdSources()); } catch (e) { if (log) log.warn('assistant-service', `holds not read: ${(e && e.message) || e}`); }

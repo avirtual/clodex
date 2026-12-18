@@ -195,7 +195,7 @@ test('an answered request leaves the table at once: the same turn\'s holds resul
     assert.deepStrictEqual(w.replies(), [['holds', 'ok'], ['answer_permission', 'delivered'], ['holds', 'ok']]);
     assert.deepStrictEqual(w.answered, [['clodex-hand2', 'r2', FB, 'deny']]);
     const last = JSON.stringify(w.inputs().pop().in);
-    assert.deepStrictEqual(last.match(/\[host\] Waiting for permission:[^"\\]*/g), ['[host] Waiting for permission: #1 seat clodex-hand on clodex.']);
+    assert.deepStrictEqual(last.match(/\[host\] Waiting for permission:[^"\\]*/g), ['[host] Waiting for permission: #1 on team clodex (this machine), seat clodex-hand.', '[host] Waiting for permission: #1 seat clodex-hand on clodex.']);
     const reply = fs.readFileSync(path.join(w.home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.call && l.call.tool === 'holds').pop().reply;
     assert.ok(JSON.stringify(reply).includes('#1 on team clodex'), 'ENTER: the second holds result lists #1');
     assert.ok(!/#[23] /.test(JSON.stringify(reply)), JSON.stringify(reply));
