@@ -87,7 +87,7 @@ test('a 300-record head keeps its budgets: the newest open record whole, an old 
   assert.ok(!h.text.includes(`=== records/${bigId(40)}.md`));
   assert.ok(h.text.includes('\nbig-20260220-n050 2026-02-20 decision [ladder] superseded by big-20260531-n150\n'));
   assert.ok(h.text.includes('\n40 records are not listed, recorded from 2026-01-01 to 2026-02-09.\n'));
-  assert.ok(h.text.endsWith('\nLoaded whole above: 46 of the 300 records of big, those with an open clause first, then the newest. Listed in the index by metadata only: 214. Neither loaded nor listed: 40. What you hold is a selection: anything not shown whole in this thread must be looked up with mcp__clodex__records before you answer about it. The newest record here is from 2026-10-27 10:00Z.\n'));
+  assert.ok(h.text.endsWith('\nLoaded whole above: 42 of the 300 records of big, those with an open clause first, then the newest. Listed in the index by metadata only: 218. Neither loaded nor listed: 40. What you hold is a selection: anything not shown whole in this thread must be looked up with mcp__clodex__records before you answer about it. The newest record here is from 2026-10-27 10:00Z.\n'));
 });
 
 test('the index and a search line carry no clause text, not even past the 100th character', async () => {
