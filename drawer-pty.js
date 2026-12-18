@@ -318,7 +318,13 @@ function createDrawerPtys({ spawn, send, shell, cwdFor, scrollbackMax, env, log,
   }
 
   function armNested(rec, p) {
-    handshake(rec, p, 1, () => typePending(rec, p));
+    handshake(rec, p, 1, () => {
+      try {
+        rec.proc.write(' ' + p.command + ENTER);
+      } catch (e) {
+        settle(rec, { status: 'write-failed', reason: String((e && e.message) || e) });
+      }
+    });
   }
 
   function armInstall(rec, p) {
