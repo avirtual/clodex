@@ -1102,6 +1102,19 @@ Two seats can hold the same role; a ticket assigned to a role that has a
 worktree `dispatch` mints a fresh branch and a fresh seat per ticket, which is
 what keeps parallel work from colliding in one checkout.
 
+When a ticket seat fails to spawn after its branch was cut, the tree it made is
+removed (or left in place when the removal fails), the branch is kept, and the
+ticket stays assigned to the role. The next `task assign` or `task start` reuses
+what is left: a tree git still lists on that branch, unheld, is adopted, and a
+branch without a tree gets a new tree on the same branch, never a second branch
+or a `-2` copy. The fork point is the merge base of the branch and the base
+branch, so the record carries branch, tree and base as a clean start would, and
+`task done` enters verify. A ticket that reaches `task done` with no branch on
+its record, from a seat of a worktree-dispatch role whose cwd is a worktree of
+the team root on a branch named for the ticket id (`<id>` or `<id>-…`), adopts
+that branch and is verified as normal; any other ticket with no branch on its
+record closes without review.
+
 Where a ticket tree goes: by default beside the root, as `<root>-<branch>`. With
 `worktrees: in-root` in team.json, or when unset inside a sandbox box, it goes
 under `<root>/.clodex-wt/<branch>` (excluded via `.git/info/exclude`), because the
