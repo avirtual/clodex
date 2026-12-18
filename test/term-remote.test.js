@@ -203,8 +203,39 @@ test('a silent far shell is NOT typed into at ABANDON_ACK_MS — only the cap ca
     + 'subject would stop meaning this if the two ever diverge');
 
   h.fire(MAX_MS, 1);
-  assert.deepStrictEqual(h.proc.written, [CTRL_C, INSTALL_WRITE, CTRL_C, `ls${CR}`],
+  assert.deepStrictEqual(h.proc.written, [CTRL_C, INSTALL_WRITE, CTRL_C, ` ls${CR}`],
     'the cap still carries it, so a far side that never answers the interrupt is not wedged');
+});
+
+test('a nudge that cut the far precmd leaves an interrupt that eats the blind write’s first byte, and the command word survives', () => {
+  const h = openSsh();
+  h.w.exec('ws-1', 'alice', 'echo hi');
+  h.proc.emit(`${CR}${LF}`);
+  h.fire(QUIET_MS);
+  h.proc.emit(`${TC('clodex marks')}${TD(0)}`);
+  assert.strictEqual(h.proc.written[2], CTRL_C, 'ENTER: the install was acked and abandoned');
+
+  h.proc.emit(TD(0));
+  h.fire(NUDGE_MS);
+  assert.strictEqual(h.proc.written[3], CTRL_C, 'ENTER: the nudge went out');
+  h.proc.emit(TD(130));
+  assert.strictEqual(h.proc.written.length, 4, 'ENTER: no tagged A followed, so nothing released the command');
+
+  h.fire(MAX_MS, 1);
+  const arrived = h.proc.written[4].slice(1).replace(CR, '');
+  const word = arrived.trim().split(' ')[0];
+  h.proc.emit(`${TC(arrived)}${TD(word === 'echo' ? 0 : 127)}`);
+  assert.deepStrictEqual(h.results.map(([, r]) => [r.status, r.record && r.record.command, r.record && r.record.exitCode, !!r.mismatch]),
+    [['ok', 'echo hi', 0, false]],
+    'the far shell dropped the leading byte of the cap’s write; that byte must be a space, not the command’s');
+});
+
+test('a nested command that arrives whole, leading space included, reports the command the agent sent', () => {
+  const h = installed();
+  h.proc.emit(`${TD(130)}${TA}`);
+  assert.strictEqual(h.proc.written[3], ` ls${CR}`, 'ENTER: the release typed the command');
+  h.proc.emit(`${TC(' ls')}${TD(0)}`);
+  assert.deepStrictEqual(h.results.map(([, r]) => [r.status, r.record.command, !!r.mismatch]), [['ok', 'ls', false]]);
 });
 
 test('a tagged D;0 installs, and the nested exec then runs the local algorithm one hop down', () => {
@@ -216,7 +247,7 @@ test('a tagged D;0 installs, and the nested exec then runs the local algorithm o
     'the far shell’s first uninterrupted prompt is a redraw, not our ack — it must not release the command');
 
   h.proc.emit(`${TD(130)}${TA}`);
-  assert.deepStrictEqual(h.proc.written, [CTRL_C, INSTALL_WRITE, CTRL_C, `ls${CR}`]);
+  assert.deepStrictEqual(h.proc.written, [CTRL_C, INSTALL_WRITE, CTRL_C, ` ls${CR}`]);
 
   h.proc.emit(`${TC('ls')}a.txt\n${TD(0)}`);
   assert.deepStrictEqual(h.results, [['alice', {
@@ -262,7 +293,7 @@ test('ORDERING: the install line is written ONCE per outer session, and again fo
     h.proc.written.filter((x) => x === INSTALL_WRITE).length, 1,
     're-installing per command would retype ~1KB into the operator’s far shell on every exec',
   );
-  assert.deepStrictEqual(h.proc.written.slice(-2), [CTRL_C, `whoami${CR}`]);
+  assert.deepStrictEqual(h.proc.written.slice(-2), [CTRL_C, ` whoami${CR}`]);
 
   h.proc.emit(`${TC('whoami')}root\n${TD(0)}`);
   h.proc.emit(`${D(0)}${A}`);
@@ -424,7 +455,7 @@ test('exit mid-command: one session-ended delivery, and the install state goes w
   assert.strictEqual(h.results.length, 1, 'ENTER: the first far command settled normally');
   assert.strictEqual(h.w.exec('ws-1', 'alice', 'exit').ok, true);
   h.proc.emit(`${TD(130)}${TA}`);
-  assert.deepStrictEqual(h.proc.written.slice(-1), [`exit${CR}`], 'ENTER: the command was typed into the far shell');
+  assert.deepStrictEqual(h.proc.written.slice(-1), [` exit${CR}`], 'ENTER: the command was typed into the far shell');
   h.proc.emit(TC('exit'));
 
   h.proc.emit(`${D(0)}${A}`);
@@ -446,7 +477,7 @@ test('exit mid-command: one session-ended delivery, and the install state goes w
 test('an exec that typed but whose far C never arrived is told the session ended', () => {
   const h = installed();
   h.proc.emit(`${TD(130)}${TA}`);
-  assert.deepStrictEqual(h.proc.written.slice(-1), [`ls${CR}`], 'ENTER: the command went out with no far C yet');
+  assert.deepStrictEqual(h.proc.written.slice(-1), [` ls${CR}`], 'ENTER: the command went out with no far C yet');
 
   h.proc.emit(`${D(0)}${A}`);
 
@@ -572,7 +603,7 @@ test('a local exec after the session ends is ordinary again — no inside, no in
   const before = h.proc.written.length;
   assert.deepStrictEqual(h.w.exec('ws-1', 'alice', 'ls'), { ok: true, command: 'ls' });
   h.proc.emit(`${D(130)}${A}`);
-  assert.deepStrictEqual(h.proc.written.slice(before), [CTRL_C, `ls${CR}`],
+  assert.deepStrictEqual(h.proc.written.slice(before), [CTRL_C, ` ls${CR}`],
     'the local path types on the LOCAL ack and installs nothing');
 });
 
