@@ -20590,6 +20590,57 @@ test('task done after a failed first spawn and a re-assign enters verify', async
   fsReal.rmSync(root, { recursive: true, force: true });
 });
 
+async function handStartWithBinGone(failures) {
+  const { root, repo } = mkGitRepo();
+  const f = mkTicketWt(repo);
+  const replies = [];
+  const waits = [];
+  const tries = [];
+  f.m._injectText = (t, msg) => { replies.push(msg); return { queued: true }; };
+  f.m._taskAck = (s, msg) => { replies.push(msg); };
+  f.m._runTicketLoop = () => {};
+  f.m._spawnRetryWait = async (ms) => { waits.push(ms); };
+  f.m.create = async (...args) => {
+    tries.push(args[0]);
+    if (tries.length <= failures) throw new Error('spawn claude failed: no pid [cmd=claude resolved=NOT FOUND on PATH cwd=/w proc=darwin/arm64]');
+    f.seat(args[0], args[2]);
+    return { name: args[0] };
+  };
+  f.seat('lead');
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'add', who: 'hand', id: null, body: 'job one' });
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'start', who: null, id: 't1', body: '' });
+  await until(() => f.m.sessions.has('team-hand-1') || replies.some((r) => /failed to spawn/.test(r)));
+  const base = require('node:child_process').execFileSync('git', ['-C', repo, 'rev-parse', 'master'], { encoding: 'utf8' }).trim();
+  const branches = require('node:child_process').execFileSync('git', ['-C', repo, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).split('\n').filter(Boolean).sort();
+  const wt = f.one('t1').worktree || null;
+  const shape = wt ? { ...wt, path: path.relative(root, wt.path), baseSha: wt.baseSha === base ? 'BASE' : wt.baseSha } : null;
+  return { f, root, replies, waits, tries, branches, shape };
+}
+
+test('t2821: a hand spawn that fails twice on a CLI missing from PATH starts on the third try with the record a clean start writes', async () => {
+  const clean = await handStartWithBinGone(0);
+  const flaky = await handStartWithBinGone(2);
+  assert.ok(clean.f.m.sessions.has('team-hand-1'), `ENTER: the clean start seated a hand: ${clean.replies.join(' | ')}`);
+  assert.deepStrictEqual(flaky.tries, ['team-hand-1', 'team-hand-1', 'team-hand-1']);
+  assert.deepStrictEqual(flaky.waits, [2000, 5000]);
+  assert.ok(flaky.f.m.sessions.has('team-hand-1'));
+  assert.deepStrictEqual(flaky.shape, clean.shape);
+  assert.deepStrictEqual(flaky.branches, clean.branches);
+  assert.strictEqual(flaky.f.one('t1').assignee, clean.f.one('t1').assignee);
+  assert.deepStrictEqual(flaky.replies.filter((r) => /failed to spawn/.test(r)), []);
+  fsReal.rmSync(clean.root, { recursive: true, force: true });
+  fsReal.rmSync(flaky.root, { recursive: true, force: true });
+});
+
+test('t2821: a hand spawn that fails four times on a CLI missing from PATH takes the existing failure path, naming the attempts', async () => {
+  const r = await handStartWithBinGone(4);
+  assert.deepStrictEqual(r.waits, [2000, 5000, 10000]);
+  assert.strictEqual(r.tries.length, 4);
+  assert.ok(r.replies.some((m) => /failed to spawn \(.*— 4 attempts made, the CLI did not resolve on PATH on any of them\) — ticket left assigned to "hand"/.test(m)), r.replies.join(' | '));
+  assert.strictEqual(r.f.one('t1').assignee, 'hand');
+  fsReal.rmSync(r.root, { recursive: true, force: true });
+});
+
 async function seatInTreeWithNoRecord({ role } = {}) {
   const { root, repo } = mkGitRepo();
   const f = mkTicketWt(repo);
