@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Assistant: looks up project records kept on another machine it holds a team on, and says what is still waiting right after it answers a permission request.
+
 ## 5.255.0 — 2026-12-18
 
 - Ticket loop: a seat or reviewer that fails to start because the CLI is updating itself is started again, up to three more times.
