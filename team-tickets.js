@@ -47,6 +47,7 @@ const { SANDBOX_RELAY_VERBS, SANDBOX_RELAY_BODY_MAX } = require('./relay-protoco
 const { parseWithRegistry, pluginRowFor, intentEnabledForSeat: registryHolds } = require('./intent-registry');
 const { ensureDir: ensureDirMode700, atomicWriteFileSync } = require('./fs-util');
 const { seedSandboxSessions } = require('./sandbox-seeds');
+const { openEscalation } = require('./operator-assistant-tools');
 const teamBox = require('./team-box');
 const teamStaging = require('./team-staging');
 const { hostTestRoots } = require('./own-test-selection');
@@ -315,6 +316,9 @@ const homeArchHold = (tr, hostArch) => {
 const homeArchLine = (tr, hostArch) => (dockerArchOf(tr.arch) && tr.fallback !== 'hold'
   ? `home is ${homeArchOf(hostArch)}: ${homeArchHold(tr, hostArch) ? 'cannot decide, an undecided run is held' : 'can decide'}` : null);
 const BOX_HOLD_STEP = 'verify: box';
+const BIN_MISSING_RETRY_MS = Object.freeze([2000, 5000, 10000]);
+const BIN_MISSING_RE = /\bresolved=NOT FOUND on PATH\b/;
+const RETRY_REVIEW_STEP = 'review: spawn';
 const VERIFY_HOST_HELD = 'a restart is waiting on this host, so the box run was not started';
 const verifyIsCurrent = (t, round) => !!t && t.loopStep === 'verify' && (Number(t.reworkRound) || 0) === round;
 const BOX_RETRY_DELAY_MIN = Object.freeze([1, 2, 4, 8, 15, 15]);
@@ -1483,13 +1487,16 @@ function createTicketMethods(deps, shared) {
 
       setImmediate(async () => {
         try {
-          const spawned = await this.create(
+          const make = () => this.create(
             name, type, cwd, [...shape.extraArgs, ...addDirs.flatMap((d) => ['--add-dir', d])], null, shape.workspaceId,
             reviewBrief, false, session.proxy ?? null, shape.agents, shape.denyBuiltins, shape.disabledTools,
             shape.disabledSkills, shape.injectSkills,
             reviewerSystemPrompt, shape.appendPromptFiles, shape.execCommands, shape.intents, shape.env, true,
             false, shape.plugins, shape.shellDeny, null, shape.io || 'pty', shape.effort || null, shape.protectCredentials || null, shape.mcpServers,
           );
+          const spawned = await (reviewTicket
+            ? this._createRetryingMissingBin(name, `reviewer ${name} for ticket ${reviewTicket}`, make)
+            : make());
           // Report a missing prompt once: suppress create()'s finding when `promptWarn` is already carried; the two texts are worded
           // differently on purpose, so suppression keys on the warn, not on matching text.
           const spawnPromptWarn = (!promptWarn && spawned && spawned.missingPrompt)
@@ -5065,6 +5072,7 @@ function createTicketMethods(deps, shared) {
           }); break;
           case 'park': this._taskPark(session, team, intent, reply, ack); break;
           case 'verify': this._taskVerify(session, team, intent, reply, ack); break;
+          case 'retry': this._taskRetry(session, team, intent, reply, ack); break;
           case 'list': this._taskList(session, team, intent, reply); break;
         }
       } catch (e) {
@@ -6580,6 +6588,28 @@ function createTicketMethods(deps, shared) {
 
     // `mode` defaults to 'worktree', never 'spawn', so a path that never asked for one cannot put a seat in the operator's checkout.
     // `fromBacklog` defaults false because `_taskStart` refuses backlog tickets, so nothing it dispatches was backlog.
+    _spawnRetryWait(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); },
+
+    async _createRetryingMissingBin(name, what, make) {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          const spawned = await make();
+          if (attempt > 1) log.info('intent', `${what} started on attempt ${attempt} after its CLI did not resolve on PATH`);
+          return spawned;
+        } catch (err) {
+          const missing = !!err && BIN_MISSING_RE.test(String(err.message)) && !this.sessions.has(name);
+          if (!missing) throw err;
+          const wait = BIN_MISSING_RETRY_MS[attempt - 1];
+          if (wait === undefined) {
+            err.message = `${err.message} — ${attempt} attempts made, the CLI did not resolve on PATH on any of them`;
+            throw err;
+          }
+          log.warn('intent', `${what}: the CLI did not resolve on PATH (attempt ${attempt}) — trying again in ${wait / 1000} s`);
+          await this._spawnRetryWait(wait);
+        }
+      }
+    },
+
     _spawnTicketSeat(opener, team, ticket, roleKey, seat, mode = 'worktree', fromBacklog = false, prelude = '') {
       const isSpawn = mode === 'spawn';
       const reply = (msg) => this._injectText(opener, `[agent:task] ${msg}`, { parkable: true });
@@ -6704,7 +6734,7 @@ function createTicketMethods(deps, shared) {
             const e = ignoreCwdDir(fs, seatCwd, cwdDir);
             if (e) cwdDirWarn = ` — NOTE: ${e}`;
           }
-          const spawned = await this.create(
+          const spawned = await this._createRetryingMissingBin(seat.name, `ticket ${ticket.id} seat ${seat.name}`, () => this.create(
             seat.name, shape.type, seatCwd,
             shape.extraArgs, null,
             shape.workspaceId, null, false, opener.proxy ?? null,
@@ -6719,7 +6749,7 @@ function createTicketMethods(deps, shared) {
             // it also cannot be dropped, since the plugin list after it is positional.
             { ...shape.env, CLODEX_TICKET: ticket.id }, true,
             false, shape.plugins, null, null, shape.io || 'pty', shape.effort || null, shape.protectCredentials || null, shape.mcpServers,
-          );
+          ));
           // First, before anything that can throw: until claimed the seat lives in a tree no record names, so _ticketTreeHolder is blind
           // to it and session:kill orphans the checkout.
           claimTree(wt);
@@ -7461,7 +7491,7 @@ function createTicketMethods(deps, shared) {
           });
         }
         this._escalateTicket(team, ticketId, step, evidence, tried,
-          { keepHold: true, recovery: cls ? holdRecoveryText(cls, ticketId) : null });
+          { keepHold: true, recovery: cls ? holdRecoveryText(cls, ticketId) : null, retry: cls === 'infra' });
         // Only the `hand` class reaches the seat: `spec` needs a lead-only verb and `infra` is not fixable by a commit.
         // Gate on `cls`, not the raw `recovery`, so a throw never notices a seat for a hold that was not stamped.
         if (cls === 'hand') this._notifyHandOfHold(team, ticketId, step, evidence);
@@ -8851,6 +8881,121 @@ function createTicketMethods(deps, shared) {
       this._runTicketLoop(team, ticket.id);
     },
 
+    _taskRetry(session, team, intent, reply, ack = reply) {
+      if (team.lead !== session.name) { reply(`error: only the team lead (${team.lead}) can re-run an escalated ticket's step`); return; }
+      if (!intent.id) { reply('error: retry needs a ticket id — [agent:task retry <id>]'); return; }
+      const tickets = ticketsStore.load(team.root);
+      const ticket = tickets.find((t) => t.id === intent.id);
+      if (!ticket) { reply(`error: no ticket ${intent.id} on ${team.name}`); return; }
+      const foreign = this._foreignRowRefusal(team, ticket);
+      if (foreign) { reply(foreign); return; }
+      const id = ticket.id;
+      const reviewer = this._liveReviewerSeat(team, ticket)
+        || ((getPersistence().list() || []).find((e) => e && e.reviewTicket === id && e.reviewFor === team.lead && this.sessions.has(e.name)) || {}).name
+        || null;
+      if (reviewer) { reply(`error: ticket ${id} already has a reviewer running (${reviewer}) — its verdict lands on the ticket; nothing was re-run`); return; }
+      if (ticket.state === 'done' && ticket.loopStep === 'verify' && !ticket.verifyHold) {
+        reply(`error: ticket ${id} is already verifying — the loop carries it on by itself; nothing was re-run`);
+        return;
+      }
+      const esc = ticket.state === 'done' ? openEscalation(ticket) : null;
+      if (!esc) {
+        reply(`error: ticket ${id} is not escalated (${ticket.state}${ticket.loopStep ? ` at ${ticket.loopStep}` : ''}) — task retry re-runs only a step the loop escalated before a verdict; nothing was re-run`);
+        return;
+      }
+      const step = String(esc.step || '');
+      const hold = ticket.loopStep === 'verify' && ticket.verifyHold ? ticket.verifyHold : null;
+      const verifyStep = !!hold && hold.step === step && hold.recovery === 'infra';
+      if (step !== RETRY_REVIEW_STEP && !verifyStep) {
+        reply(`error: ticket ${id} escalated at "${step}", a step task retry does not re-run — it covers "${RETRY_REVIEW_STEP}" and a verify check that could not run. ${this._retryElsewhere(ticket, step, hold)}`);
+        return;
+      }
+      const report = ticket.done === 'report';
+      const wt = ticket.worktree || {};
+      const head = report ? null : this._retryHead(team, wt);
+      if (!report && !head) {
+        reply(`error: ticket ${id}: its branch ${wt.branch || '(none recorded)'} or its tree ${wt.path || '(none recorded)'} is gone — there is nothing to run the step on; nothing was re-run`);
+        return;
+      }
+      if (verifyStep) {
+        this._retryFromVerify(team, tickets, ticket, session.name, step);
+        ack(`ticket ${id} re-verifying from the recorded state (was escalated at "${step}")`);
+        return;
+      }
+      const round = (Number(ticket.reviewRound) || 0) + 1;
+      const entry = (Array.isArray(ticket.rounds) ? ticket.rounds : []).find((r) => r && Number(r.round) === round) || {};
+      let diffPath = null;
+      let deltaPath = null;
+      if (!report) {
+        const dest = this._ticketDiffDest(team, ticket);
+        const inDir = (f) => (dest.ok && f ? path.join(dest.dir, f) : null);
+        diffPath = inDir(entry.diffFile);
+        if (!diffPath || !fs.existsSync(diffPath)) {
+          this._retryFromVerify(team, tickets, ticket, session.name, step);
+          ack(`ticket ${id}: no review diff is recorded for round ${round}, so verify must run again — re-running from verify, not review`);
+          return;
+        }
+        if (entry.headSha !== head) {
+          this._retryFromVerify(team, tickets, ticket, session.name, step);
+          ack(`ticket ${id}: the head of ${wt.branch} moved since the escalation (${sha8(entry.headSha)} → ${sha8(head)}), so verify must run again — re-running from verify, not review`);
+          return;
+        }
+        const delta = inDir(entry.deltaFile);
+        deltaPath = delta && fs.existsSync(delta) ? delta : null;
+      }
+      const now = Date.now();
+      ticket.loopStep = 'review';
+      ticket.verifyPhase = { phase: 'reviewer', since: now };
+      ticket.lastActivityAt = now;
+      ticket.nudgedAt = null;
+      recordEvent(ticket, { kind: 'retry', by: session.name, step });
+      ticketsStore.save(team.root, tickets);
+      log.info('intent', `task retry ${id} by ${session.name}: reviewer spawn re-run${report ? '' : ` on ${wt.branch} at ${head}`}`);
+      ack(`ticket ${id} spawning its reviewer again on ${report ? 'its artifact set' : `${wt.branch} at ${sha8(head)}`} (was escalated at "${step}")`);
+      if (report) { this._spawnTicketReview(team, id, null, null); return; }
+      (async () => {
+        const target = await gitWorktree.mergeTargetFor(team, ticket).catch(() => null);
+        const reviewBase = target ? await this._reviewBase(team, wt.baseSha, target, wt.branch) : wt.baseSha;
+        this._spawnTicketReview(team, id, diffPath, deltaPath, { reviewBase, target });
+      })().catch((e) => {
+        this._stampVerifyPhase(team, id, null);
+        this._escalateTicket(team, id, RETRY_REVIEW_STEP, e && e.message ? e.message : String(e),
+          'task retry re-ran the reviewer spawn; it threw before a reviewer started', { retry: true });
+      });
+    },
+
+    _retryHead(team, wt) {
+      if (!wt.branch || !wt.path) return null;
+      let tree = false;
+      try { tree = fs.statSync(wt.path).isDirectory(); } catch { tree = false; }
+      return tree ? gitWorktree.revParseSync(team.root, wt.branch) : null;
+    },
+
+    _retryFromVerify(team, tickets, ticket, by, step) {
+      delete ticket.runnerPid;
+      delete ticket.runnerOwner;
+      delete ticket.runnerRunId;
+      ticket.loopStep = 'verify';
+      ticket.suiteProvenance = { verify: null, postMerge: null };
+      delete ticket.verifyPhase;
+      delete ticket.verifyHold; delete ticket.boxHoldReason;
+      ticket.lastActivityAt = Date.now();
+      ticket.nudgedAt = null;
+      recordEvent(ticket, { kind: 'retry', by, step, from: 'verify' });
+      ticketsStore.save(team.root, tickets);
+      log.info('intent', `task retry ${ticket.id} by ${by}: verify re-run (was escalated at "${step}")`);
+      this._runTicketLoop(team, ticket.id);
+    },
+
+    _retryElsewhere(ticket, step, hold) {
+      const id = ticket.id;
+      if (step.startsWith('merge:')) return `A merge failure is not re-run by this verb: merge the branch yourself and then [agent:task accept ${id}], or send it back with [agent:task reject ${id}] <must-fixes>.`;
+      if (step === BOX_HOLD_STEP) return `[agent:task verify ${id}] tries the box again.`;
+      if (hold && hold.step === step) return holdRecoveryText(hold.recovery, id);
+      if (step === 'spec-undelivered' || step === 'redirect-undelivered') return `[agent:task assign ${id} <who>] dispatches it to a live seat again.`;
+      return 'The escalation notice names what is owed for that step.';
+    },
+
     _boxRetryNow() { return Date.now(); },
 
     _boxRetryRandom() { return Math.random(); },
@@ -9629,7 +9774,7 @@ function createTicketMethods(deps, shared) {
         this._stampVerifyPhase(team, ticketId, null);
         this._escalateTicket(team, ticketId, 'review: spawn',
           `the team lead ${team.lead} has no live session to spawn a reviewer from`,
-          'verify passed and the diff was written; no reviewer spawned');
+          'verify passed and the diff was written; no reviewer spawned', { retry: true });
         return;
       }
       // Uses the hand's renderer: a raw relative taskDir lands in the stale `tasks/` decoy of the reviewer's checkout,
@@ -9658,7 +9803,7 @@ function createTicketMethods(deps, shared) {
           if (/^error:/i.test(m)) {
             this._stampVerifyPhase(team, ticketId, null);
             this._escalateTicket(team, ticketId, 'review: spawn', m,
-              'verify passed and the diff was written; the reviewer spawn was refused');
+              'verify passed and the diff was written; the reviewer spawn was refused', { retry: true });
             return;
           }
           this._stampVerifyPhase(team, ticketId, null);
@@ -9669,7 +9814,7 @@ function createTicketMethods(deps, shared) {
 
     // Deliver before clearing `loopStep`: clearing first drops the ticket from the sweep's in-flight test, so an undelivered escalation is never surfaced.
     // keepHold is for arms whose reviewer seat is live: releasing the hold there makes its later verdict fail `_landVerdictOnTicket`'s guard.
-    _escalateTicket(team, ticketId, step, evidence, tried, { keepHold = false, recovery = null } = {}) {
+    _escalateTicket(team, ticketId, step, evidence, tried, { keepHold = false, recovery = null, retry = false } = {}) {
       try {
         this._recordTicketEvent(team.root, ticketId, { kind: 'escalated', by: 'ticket-loop', step: String(step) });
         const body = [
@@ -9680,6 +9825,7 @@ function createTicketMethods(deps, shared) {
           '',
           NOTHING_TORN_DOWN,
           ...(recovery ? ['', `RECOVERY: ${recovery}`] : []),
+          ...(retry ? ['', `To run this step again: [agent:task retry ${ticketId}]`] : []),
         ].join('\n');
         let disposition = null;
         let returned = false;

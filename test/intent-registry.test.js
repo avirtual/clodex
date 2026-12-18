@@ -104,7 +104,7 @@ function parseIntentLegacy(rawLine) {
   const ctlMatch = cleaned.match(/^\[agent:ctl\s+([A-Za-z0-9._-]{1,32})\]\s*([^\n]*)/);
   if (ctlMatch) return { type: 'ctl', ctx: ctlMatch[1], line: ctlMatch[2].trim() };
 
-  const taskMatch = cleaned.match(/^\[agent:task\s+(add|assign|start|done|reject|respec|cancel|accept|park|verify|list)\b([^\]]*)\]\s*(.*)/s);
+  const taskMatch = cleaned.match(/^\[agent:task\s+(add|assign|start|done|reject|respec|cancel|accept|park|verify|retry|list)\b([^\]]*)\]\s*(.*)/s);
   if (taskMatch) {
     const sub = taskMatch[1];
     const argToks = taskMatch[2].trim().split(/\s+/).filter(Boolean);
@@ -144,7 +144,7 @@ function parseIntentLegacy(rawLine) {
       const rest = argToks.filter((t) => !rvTok.test(t));
       return { type: 'task', sub, id: rest[0] || null, who: null, reviewer, body: '' };
     }
-    if (sub === 'park' || sub === 'verify') return { type: 'task', sub, id: argToks[0] || null, who: null, body: '' };
+    if (sub === 'park' || sub === 'verify' || sub === 'retry') return { type: 'task', sub, id: argToks[0] || null, who: null, body: '' };
     if (sub === 'done') {
       const tm = /^([^@]+)@((?!\.+$)[a-zA-Z0-9._-]{1,64})$/.exec(argToks[0] || '');
       return tm
@@ -444,7 +444,7 @@ const ADVERSARIAL = [
   '[agent:task accept t1]', '[agent:task accept t1] note', '[agent:task accept]',
   '[agent:task list] trailing', '[agent:task foo]', '[agent:task]',
   '[agent:task added t1]',
-  '[agent:task park t1]', '[agent:task verify t1]', '[agent:task park t1] why', '[agent:task park]',
+  '[agent:task park t1]', '[agent:task verify t1]', '[agent:task retry t1]', '[agent:task park t1] why', '[agent:task park]',
   '[agent:task start]', '[agent:task start t1]', '[agent:task start t1] trailing',
   '[agent:task started t1]',
   '[agent:task add park] spec', '[agent:task add park hand] spec',

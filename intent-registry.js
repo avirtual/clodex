@@ -171,7 +171,7 @@ function reviewerToken(argToks) {
 }
 
 function parseTask(cleaned) {
-  const m = cleaned.match(/^\[agent:task\s+(add|assign|start|done|reject|respec|cancel|accept|park|verify|list)\b([^\]]*)\]\s*(.*)/s);
+  const m = cleaned.match(/^\[agent:task\s+(add|assign|start|done|reject|respec|cancel|accept|park|verify|retry|list)\b([^\]]*)\]\s*(.*)/s);
   if (!m) return null;
   const sub = m[1];
   const argToks = m[2].trim().split(/\s+/).filter(Boolean);
@@ -199,7 +199,7 @@ function parseTask(cleaned) {
     return { type: 'task', sub, id: rest[0] || null, who: null, reviewer, body: '' };
   }
   if (sub === 'verify' && argToks[1] === 'home') return { type: 'task', sub, id: argToks[0] || null, who: null, home: true, body };
-  if (sub === 'park' || sub === 'verify') return { type: 'task', sub, id: argToks[0] || null, who: null, body: '' };
+  if (sub === 'park' || sub === 'verify' || sub === 'retry') return { type: 'task', sub, id: argToks[0] || null, who: null, body: '' };
   if (sub === 'done') {
     const tok = argToks[0] || null;
     const at = tok ? tok.indexOf('@') : -1;
