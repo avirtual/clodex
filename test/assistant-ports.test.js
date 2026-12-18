@@ -70,9 +70,9 @@ function rig(over = {}) {
   return { ports, gitCalls, storeCalls };
 }
 
-test('createLocalPorts returns the ten methods', () => {
+test('createLocalPorts returns the eleven methods', () => {
   const { ports } = rig();
-  assert.deepStrictEqual(Object.keys(ports).sort(), ['board', 'host', 'inbox', 'records', 'seatFiles', 'seatOutput', 'seatTeam', 'seats', 'team', 'ticket']);
+  assert.deepStrictEqual(Object.keys(ports).sort(), ['board', 'hasRecords', 'host', 'inbox', 'records', 'seatFiles', 'seatOutput', 'seatTeam', 'seats', 'team', 'ticket']);
 });
 
 test('each method returns a literal for the fixture', async () => {

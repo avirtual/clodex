@@ -282,7 +282,7 @@ function createService({
     closeStream(id);
   }
 
-  const helloSig = () => JSON.stringify([...hellos].map(([id, h]) => [id, h.revoked === true, h.grants, h.records, h.inbox, h.ids || null]).sort());
+  const helloSig = () => JSON.stringify([...hellos].map(([id, h]) => [id, h.revoked === true, h.grants, h.records, h.inbox, h.ids || null]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
   let refreshingHellos = null;
 
   function helloRefresh() {
@@ -320,6 +320,21 @@ function createService({
     if (!base) return { state: 'unreachable' };
     const gen = linkGen.get(node) || 0;
     return { state: 'ok', client: opClient.forNode(node, base), confirm: (key) => confirmPeer(node, key), revoked:() => { if ((linkGen.get(node) || 0) === gen && storedOf(node)) markRevoked(node); } };
+  }
+
+  async function recordScopesOf(node) {
+    if (!opClient) return { state: 'none' };
+    if (!storedOf(node)) {
+      let s = probedOf(node);
+      if (s !== 'unscoped' && s !== 'old') s = (await probeNow(node)).state;
+      if (s === 'old') return { state: 'old' };
+      if (s !== 'unscoped') return { state: 'offline' };
+    } else if (misfitOf(node)) return { state: 'none' };
+    if (!hellos.has(node)) await helloNow(node, true);
+    const h = hellos.get(node);
+    if (!h) return { state: 'offline' };
+    if (h.revoked) return { state: 'revoked' };
+    return { state: 'ok', scopes: [...h.records] };
   }
 
   const peerWaits = new Map();
@@ -1361,6 +1376,7 @@ function createService({
           awaitReply: ({ op }) => (peerWaits.has(op) ? peerAnswer(op) : watching && replies ? replies.wait(op) : Promise.resolve(null)),
           teams: visibleTeams,
           coverage: coverageOf,
+          recordScopes: recordScopesOf,
         });
         const routerModel = config.routerModel || ROUTER_MODEL;
         const sup = supervisor;

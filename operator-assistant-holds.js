@@ -210,13 +210,19 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
 
   const quietOf = (member) => [...quiet.values()].filter((q) => q.member === member).map((q) => ({ ...q }));
 
-  function waitingLine(member) {
+  function waitingList(member) {
     const all = [...openOf(member).map((h) => `#${h.n} seat ${h.seat} on ${h.team}`), ...quietOf(member).map((q) => `seat ${q.seat} on ${q.team} (answer at that machine)`)];
     if (!all.length) return null;
-    const shownList = all.slice(0, LINE_MAX);
     const more = all.length - LINE_MAX;
-    return `[host] Waiting for permission: ${shownList.join('; ')}${more > 0 ? `; and ${more} more` : ''}.`;
+    return `${all.slice(0, LINE_MAX).join('; ')}${more > 0 ? `; and ${more} more` : ''}`;
   }
+
+  function waitingLine(member) {
+    const list = waitingList(member);
+    return list ? `[host] Waiting for permission: ${list}.` : null;
+  }
+
+  const waitingNow = (member) => `Now waiting: ${waitingList(member) || 'none'}.`;
 
   function authorize({ job, member, handle, answer }) {
     const no = (status, error) => ({ refusal: { ok: false, status, error } });
@@ -251,7 +257,7 @@ function createHolds({ dir, fs = nodeFs, path = nodePath, now = Date.now, log = 
   }
 
   load();
-  return { sync, resolved, close, shown, phoneShown, phoneAsked, get, row: rowOf, open: openOf, quiet: quietOf, block, waitingLine, authorize, closedWords: (n) => (handles.has(n) ? closedWords(handles.get(n)) : null) };
+  return { sync, resolved, close, shown, phoneShown, phoneAsked, get, row: rowOf, open: openOf, quiet: quietOf, block, waitingLine, waitingNow, authorize, closedWords: (n) => (handles.has(n) ? closedWords(handles.get(n)) : null) };
 }
 
 function createPermits({ store, memberOf, owns, refresh = null }) {
@@ -273,7 +279,11 @@ function createPermits({ store, memberOf, owns, refresh = null }) {
     else if (o.reason === 'request changed') holds.close(b.n, 'changed');
     if (typeof refresh === 'function') refresh(b);
   }
-  return { authorize, settle };
+  function waiting(member) {
+    const holds = store();
+    return holds && typeof holds.waitingNow === 'function' ? holds.waitingNow(member) : null;
+  }
+  return { authorize, settle, waiting };
 }
 
 module.exports = { createHolds, createPermits, before, directionsOf, namedIn, ANSWER_WORDS, SEAT_RULE, FILE_NAME, LINE_MAX };
