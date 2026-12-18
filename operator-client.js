@@ -314,6 +314,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
       const body = { op, verb: a.verb };
       if (a.text !== undefined) body.text = a.text;
       if (a.ticket !== undefined) body.ticket = a.ticket;
+      for (const k of ['team', 'seat', 'id', 'fingerprint', 'answer']) if (a.verb === 'answer_permission' && a[k] !== undefined) body[k] = a[k];
       const x = await exchange(token, base, 'POST', `${API}teams/${encodeURIComponent(team)}/acts`, body);
       if (x.status !== 0 || x.badUrl) return { ...reply(x, token), op };
       if (!x.connected) return { ...reply(x, token), op, sent: 'no' };
@@ -326,7 +327,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
       return fail('unreachable', 'the reply was lost and the outcome could not be read', { op, sent: 'unknown' });
     });
 
-    const events = ({ after = null, onEvent, onGap, onClose } = {}) => {
+    const events = ({ after = null, onEvent, onGap, onClose, onOpen } = {}) => {
       let cursor = typeof after === 'string' && after ? after : null;
       let lastSeen = null;
       let stopped = false;
@@ -392,6 +393,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
             if (res.statusCode === 401) { res.resume(); return end(() => stop('unauthorized')); }
             if (res.statusCode === 400) { res.resume(); return end(() => stop('malformed')); }
             if (res.statusCode !== 200) { res.resume(); return lost(); }
+            call(onOpen);
             arm(idleMs);
             res.setEncoding('utf8');
             const dec = makeSseDecoder({ dropUnparsableData: true, onEvent: frame, onOverflow: lost });

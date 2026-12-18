@@ -18,6 +18,7 @@ const { createPool, encode } = require('./operator-assistant-pool');
 const { createReplies, failedText, fence } = require('./operator-assistant-replies');
 const { isUnavailable, unavailable, PEER_PORTS } = require('./operator-assistant-ports');
 const { createPool: createEventsPool, KINDS: EVENT_KINDS } = require('./operator-assistant-events');
+const { createHolds, SEAT_RULE } = require('./operator-assistant-holds');
 const { SEAT_ATTENTION } = require('./operator-events');
 const { destinationOf } = require('./tunnel-supervisor');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('./operator-assistant-routing');
@@ -60,6 +61,7 @@ const HEARD = '#heard';
 const CURSOR_FILE = 'op-cursors.json';
 const STREAM_FRESH_MS = 90 * 1000;
 const PERMISSION = 'permission';
+const HOLDS_TOOL = 'holds';
 const SNAPSHOT_STATE = Object.freeze({ 'ticket-opened': 'open', 'ticket-done': 'done', 'ticket-cancelled': 'cancelled' });
 const COVERAGE_HEAD = '=== Machines the host could not read, so their teams are missing from what is above. Say this first, and do not conclude that nothing needs the operator:';
 const PEER_KIND = Object.freeze({ open: 'add', done: 'done', cancelled: 'cancel' });
@@ -80,7 +82,7 @@ function createService({
   catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null,
   seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null, routerOptions = {},
   listTeams = null, teamStamp = () => null, leadOf = null, notify = null, timers = { setTimeout, clearTimeout }, peerRows = null, peerConnection = null, peerTimers = { setInterval, clearInterval },
-  phoneChanged = null, opClient = null, membersChanged = null,
+  phoneChanged = null, opClient = null, membersChanged = null, localHolds = null, answerLocal = null, onHoldEvent = null,
 }) {
   const p = paths(home);
   const ports = givenPorts && givenPorts.peer ? { ...givenPorts, peer: guardPeer(givenPorts.peer) } : givenPorts;
@@ -111,6 +113,8 @@ function createService({
   const followUps = [];
   let replies = null;
   let eventsQueue = null;
+  let holds = null;
+  let holdUnsub = null;
   const anchors = new Map();
   const proposalsFile = path.join(home, PROPOSALS_FILE);
   const loadedProposals = readProposals();
@@ -604,6 +608,116 @@ function createService({
     };
   }
 
+  function holdSources(member = null, v = members.view()) {
+    const out = [];
+    for (const m of Object.values(v.members)) {
+      if (member !== null && m.id !== member) continue;
+      for (const s of m.sources) {
+        if (s.peer) { if (!s.stale && !s.replaced) out.push({ key: s.key, node: s.node, peer: s.peerLabel, team: s.name, member: m.id }); }
+        else if (s.live) out.push({ key: s.key, node: null, peer: null, team: s.name, member: m.id });
+      }
+    }
+    return out;
+  }
+
+  async function readHolds(src) {
+    if (!src.peer) {
+      if (typeof localHolds !== 'function') return null;
+      try {
+        const rows = await localHolds(src.team);
+        return Array.isArray(rows) ? rows : null;
+      } catch { return null; }
+    }
+    if (!clientOf(src.node)) return null;
+    const seen = hellos.get(src.node);
+    if (seen && !seen.grants.some((g) => g.team === src.team && g.verbs.includes(HOLDS_TOOL))) return null;
+    const link = peerLink(src.node);
+    if (link.state !== 'ok' || !link.client || typeof link.client.get !== 'function') return null;
+    let r;
+    try { r = await link.client.get('holds', { team: src.team }); } catch { return null; }
+    return r && r.ok && r.value && Array.isArray(r.value.holds) ? r.value.holds : null;
+  }
+
+  async function refreshHolds(src) {
+    if (!holds) return;
+    const rows = await readHolds(src);
+    if (!rows || !holds) return;
+    const { added } = holds.sync(src, rows);
+    for (const h of added) {
+      if (eventsQueue) eventsQueue.addHold({ member: src.member, source: src.key, team: src.team, ...(src.peer ? { peer: src.peer } : {}), seat: h.seat, handle: h.n, at: now().getTime() });
+    }
+  }
+
+  function refreshMany(list) {
+    return Promise.all(list.map((s) => refreshHolds(s).catch((e) => { if (log) log.warn('assistant-service', `holds of ${s.team} not read: ${(e && e.message) || e}`); })));
+  }
+
+  function holdEvent(src, kind, data) {
+    if (!holds || !src || !data) return null;
+    if (kind === 'hold_resolved') holds.resolved(src, data);
+    return refreshMany([src]);
+  }
+
+  function localHoldEvent(ev) {
+    if (!ev || (ev.kind !== 'hold' && ev.kind !== 'hold_resolved') || typeof ev.team !== 'string') return;
+    let src = null;
+    try { src = holdSources().find((s) => !s.peer && s.team === ev.team) || null; } catch { src = null; }
+    holdEvent(src, ev.kind, ev);
+  }
+
+  async function waitingHolds(thread) {
+    const member = String(thread || '').split('/')[0];
+    if (!holds || !member || member === FRONT) return null;
+    await refreshMany(holdSources(member));
+    return holds ? holds.waitingLine(member) : null;
+  }
+
+  async function holdsTool(job, args) {
+    const member = memberOfJob(job);
+    if (!holds || !member || member === FRONT) return { ok: false, status: 'unavailable', error: 'no permission requests are followed for this thread' };
+    await refreshMany(holdSources(member));
+    if (!holds) return { ok: false, status: 'unavailable', error: 'the service stopped' };
+    let list;
+    if (args && args.handle !== undefined) {
+      const h = holds.get(args.handle);
+      if (!h || h.member !== member) return { ok: false, status: 'not found', error: `no permission request #${args.handle} is held here` };
+      list = [h];
+    } else list = holds.open(member);
+    if (!list.length) return { ok: true, reply: 'No seat on your teams is waiting for a permission answer.' };
+    const out = [SEAT_RULE];
+    for (const h of list) {
+      const b = h.state === 'open' ? holds.block(h.n) : null;
+      if (!b) {
+        out.push(`#${h.n}: seat ${h.seat} on team ${h.team} (${h.peer || 'this machine'}) was ${holds.closedWords(h.n) || 'not read'}.`);
+        continue;
+      }
+      const line = noted({ kind: 'hold', thread: job.thread || job.seedOf || member, ...b }, now());
+      holds.shown(h.n, line.id, member);
+      out.push(`#${h.n} on team ${b.team} (${b.machine}), seat ${b.seat}; tool: <<< ${fence(b.tool || '')} >>>; title: <<< ${fence(b.title || '')} >>>`, 'detail:', '<<<', fence(b.detail), '>>>');
+      if (b.truncated) out.push(`(cut; full text: ask for #${h.n})`);
+    }
+    return { ok: true, reply: out.join('\n') };
+  }
+
+  const permits = {
+    authorize: (job, handle, answer) => {
+      if (!holds) return { refusal: { ok: false, status: 'unavailable', error: 'permission answers are not available here; nothing was sent' } };
+      const member = memberOfJob(job);
+      const a = holds.authorize({ job, member, handle, answer });
+      if (a.refusal) return a;
+      if (!holdSources(member).some((s) => s.key === a.binding.source)) return { refusal: { ok: false, status: 'not your team', error: `not your team: team ${a.binding.team} is no longer assigned to this member; nothing was sent` } };
+      return a;
+    },
+    settle: (b, o) => {
+      if (!holds) return;
+      if (o.state === 'delivered') holds.close(b.n, o.answer === 'allow' ? 'allowed' : 'denied', 'operator');
+      else if (o.reason === 'no such request') holds.close(b.n, 'gone');
+      else if (o.reason === 'request changed') holds.close(b.n, 'changed');
+      const src = holdSources(b.member).find((s) => s.key === b.source);
+      if (src) refreshMany([src]);
+    },
+  };
+
   function readCursors() {
     try {
       const o = JSON.parse(fs.readFileSync(path.join(home, CURSOR_FILE), 'utf8'));
@@ -670,6 +784,7 @@ function createService({
       after,
       onEvent: (name, data) => { queue(() => peerEvent(st, name, data)); },
       onGap: (cursor) => { st.resync = queue(() => resync(st, cursor)); },
+      onOpen: () => { queue(() => refreshMany(holdSources().filter((s) => s.peer && s.node === node))); },
       onClose: (reason) => streamClosed(st, reason),
     });
     if (after === null) st.resync = queue(() => resync(st, null));
@@ -721,6 +836,7 @@ function createService({
     let s = typeof data.team === 'string' ? streamTeams(st.node).find((x) => x.name === data.team) : null;
     if (s && (await confirmPeer(st.node, s.key, { shared: true })) === 'replaced') s = null;
     let ev = null;
+    if (s && (name === 'hold' || name === 'hold_resolved')) await holdEvent(holdSources(s.member).find((x) => x.key === s.key), name, data);
     if (s && name === SEAT_ATTENTION) ev = await attentionEvent(st, s, data);
     else if (s && EVENT_KINDS.includes(name) && typeof data.ticket === 'string') ev = { kind: name, ticket: data.ticket, verdict: data.verdict, round: data.round };
     const held = ev ? `${s.name}:${ev.ticket}` : '';
@@ -816,6 +932,9 @@ function createService({
     }
     if (watching) { replies = makeReplies(); replies.resume(); }
     eventsQueue = createEventsPool({ dir: path.join(home, 'events'), topicsDir: p.topics, fs, path, now: () => now().getTime(), redact: (s) => { loadSecret(); return redact(s); }, scopes, scopeRows: () => config.scopes, subscribe: onTicketEvent, log, owner: eventOwner });
+    holds = createHolds({ dir: home, fs, path, now: () => now().getTime(), log });
+    if (typeof onHoldEvent === 'function') { try { holdUnsub = onHoldEvent(localHoldEvent); } catch { holdUnsub = null; } }
+    try { refreshMany(holdSources()); } catch (e) { if (log) log.warn('assistant-service', `holds not read: ${(e && e.message) || e}`); }
     if (typeof peerRows === 'function' && ports && ports.peer) {
       const ms = Number.isSafeInteger(config.peerPollMs) && config.peerPollMs >= 60000 ? config.peerPollMs : PEER_POLL_MS;
       peerTimer = peerTimers.setInterval(() => { pollPeers().catch((e) => { if (log) log.warn('assistant-service', `peer poll failed: ${(e && e.message) || e}`); }); }, ms);
@@ -1035,6 +1154,9 @@ function createService({
     unschedule();
     for (const node of [...streams.keys()]) closeStream(node);
     if (eventsQueue) { eventsQueue.dispose(); eventsQueue = null; }
+    if (typeof holdUnsub === 'function') { try { holdUnsub(); } catch { } }
+    holdUnsub = null;
+    holds = null;
     if (peerTimer) { try { peerTimers.clearInterval(peerTimer); } catch { } peerTimer = null; }
     if (supervisor) { try { supervisor.dispose(); } catch { } }
     supervisor = null;
@@ -1158,7 +1280,7 @@ function createService({
     const names = members.teamsOf(scope, v);
     const peers = members.peerSourcesOf(scope, v).map(peerRead);
     if (!names.length && !peers.length) return { node: '', team: scope || '-', verbs: [] };
-    const verbs = job.kind === 'operator' ? [...READ_VERBS, ...ACT_VERBS, PROPOSE_VERB] : [...READ_VERBS];
+    const verbs = job.kind === 'operator' ? [...READ_VERBS, HOLDS_TOOL, ...ACT_VERBS, PROPOSE_VERB] : [...READ_VERBS];
     if (!names.length) return { node: '', team: '', teams: [], peers, scope, verbs };
     return { node: '', team: sendTarget(job, scope, names), teams: names, peers, scope, verbs };
   }
@@ -1211,6 +1333,7 @@ function createService({
       peerLink,
       peerSources: (job) => mandateFor(job).peers || [],
       peerWatch: { sent: ({ op, to, ref }) => peerWaits.set(op, { node: to.node, team: to.team, peer: to.peer, ref }) },
+      permits, answerPermission: answerLocal,
       waitingFor: (seat) => (replies ? replies.pending().find((x) => x.seat === seat) || null : null),
       ticketTeam: (t, team) => {
         const local = ports && ports.local;
@@ -1238,6 +1361,7 @@ function createService({
           consult: ({ proc, args }) => parts.conv.consult(proc, args),
           handOver: ({ proc, args }) => parts.conv.handOver(proc, args),
           propose: ({ job, args }) => propose(job, args),
+          holds: ({ job, args }) => holdsTool(job, args),
           awaitReply: ({ op }) => (peerWaits.has(op) ? peerAnswer(op) : watching && replies ? replies.wait(op) : Promise.resolve(null)),
           teams: visibleTeams,
           coverage: coverageOf,
@@ -1251,7 +1375,7 @@ function createService({
         });
         parts.conv = createConversation({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface, routing,
-          pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []),
+          pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []), waitingHolds,
           pool, tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).map((s) => `${s.name} on ${s.peerLabel}`)]; }, holdsOf: (id) => { const m = members.view().members[id]; return m ? m.sources.map((s) => (s.peer ? { team: s.name, peer: s.peerLabel, stale: s.stale === true, replaced: s.replaced === true, ...clientFields(s.node, s.name) } : { team: s.name, live: s.live })) : []; }, memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: withCoverage(eventsQueue),
           onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; onReviewEntry(e); push(e); },
         });

@@ -54,7 +54,8 @@ const ACTING = {
   dry: 'an act is written to the log as what would be sent; nothing reaches a lead.',
   off: 'every act is refused; say what would have been sent instead.',
 };
-const ASK_WORDS = { message_lead: 'ask its lead', request_status: 'ask for a ticket\'s status' };
+const ASK_WORDS = { message_lead: 'ask its lead', request_status: 'ask for a ticket\'s status', answer_permission: 'answer its permission requests' };
+const andList = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words.join(''));
 const HOLD_MAX = 12;
 const sourceName = (h) => `team ${h.team} ${h.peer === undefined ? 'here' : `on ${h.peer}`}`;
 
@@ -187,7 +188,7 @@ function createConversation({
   home, recordsRoot, records, supervisor, secret = null, catalog = CATALOG,
   now = () => new Date(), onEntry = () => {}, feed = null, estimate = null, surface = 'terminal',
   teamOf = () => null, tools = false, frontVerbs = null, acting = () => null, waiting = null, peers = null, pool = null, coreText = null, events = null,
-  routing = null, pending = null, teamsOf = null, memberIds = null, holdsOf = null,
+  routing = null, pending = null, teamsOf = null, memberIds = null, holdsOf = null, waitingHolds = null,
 }) {
   const p = paths(home);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -306,7 +307,7 @@ function createConversation({
       acts = Array.isArray(h.allows) ? acts.filter((v) => h.allows.includes(v)) : [];
       if (!acts.length) return 'read only';
     }
-    return off ? 'acting is off' : `you may ${acts.map((v) => ASK_WORDS[v]).join(' and ')}`;
+    return off ? 'acting is off' : `you may ${andList(acts.map((v) => ASK_WORDS[v]))}`;
   }
 
   function holdLine(job) {
@@ -700,7 +701,11 @@ function createConversation({
     const est = estimate ? estimate(thread, at) : null;
     const front = kind === 'operator' && thread === FRONT ? frontContext(at) : null;
     const batch = events && (kind === 'operator' || kind === 'followup') ? events.take(thread, at, { earlier: kind === 'operator', across: kind === 'operator' && (thread === FRONT || fanned) }) : null;
-    const extra = [fed, front, batch && batch.text, tail.text, ...parts];
+    let waits = null;
+    if (kind === 'operator' && thread !== FRONT && typeof waitingHolds === 'function') {
+      try { waits = await waitingHolds(thread); } catch { waits = null; }
+    }
+    const extra = [fed, front, batch && batch.text, tail.text, typeof waits === 'string' ? waits : null, ...parts];
     let r = await runJob(job, text, extra, { siblings, replyTo });
     const acted = job.sent.length > 0 || r.tools.some((c) => ASK_WORDS[c.tool]);
     const yours = r.outcome === 'decline' && !acted && !job.handedTo && !(request && request.stopped) ? ownSource(thread, r.needs) : null;
