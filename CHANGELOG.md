@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Assistant: a tool called by its short name no longer fails the turn, the general assistant can list pending permission requests, and an answer handed between assistants always reaches you.
+
 ## 5.258.0 — 2026-12-18
 
 - Assistant: says why a ticket was sent back, counts merge failures and suite holds as failures, tells apart when work was finished, accepted and merged, and reads the releases of a period live.
