@@ -744,7 +744,7 @@ test('consult and hand_over take a team or a peer label for scope and reach the 
 });
 
 const BOTH = ['message_lead', 'request_status'];
-const MAY = 'you may ask its lead and ask for a ticket\'s status';
+const MAY = 'you may ask its lead, ask for a ticket\'s status and answer its permission requests';
 const DECLINE_DEBIAN = 'This is a question for the debian team, not ops. I have not sent them anything.\n\nclaims: 1 not mine; needs debian';
 const holdSetup = (held, over = {}) => setup({
   memberIds: () => Object.keys(held), teamsOf: (id) => (held[id] || []).map((h) => (h.peer ? `${h.team} on ${h.peer}` : h.team)), holdsOf: (id) => held[id] || [], ...over,
@@ -755,7 +755,7 @@ test('a member turn carries the host line naming each team it holds with what th
   const held = { ops: [{ team: 'optest', peer: 'debian', client: true, allows: BOTH }, { team: 'avh' }, { team: 'tide', peer: 'murmur', client: false, older: true }, { team: 'kelp', peer: 'reef', client: false }, { team: 'moss', peer: 'reef', client: true, allows: ['board'] }, { team: 'fern', peer: 'reef', client: true, allows: ['message_lead'] }] };
   const { conv, turns } = holdSetup(held);
   await conv.handle('@ops When does the tide table ship and what is blocking it? The debian team would know.');
-  assert.deepStrictEqual(holdLineOf(turns()[0].ctx), [`[host] You hold: team optest on debian (${MAY}); team avh here (${MAY}); team tide on murmur (older Clodex); team kelp on reef (read only); team moss on reef (read only); team fern on reef (you may ask its lead).`]);
+  assert.deepStrictEqual(holdLineOf(turns()[0].ctx), [`[host] You hold: team optest on debian (you may ask its lead and ask for a ticket\'s status); team avh here (${MAY}); team tide on murmur (older Clodex); team kelp on reef (read only); team moss on reef (read only); team fern on reef (you may ask its lead).`]);
   const off = holdSetup(held, { acting: () => 'off' });
   await off.conv.handle('@ops when does the tide table ship?');
   assert.deepStrictEqual(holdLineOf(off.turns()[0].ctx), ['[host] You hold: team optest on debian (acting is off); team avh here (acting is off); team tide on murmur (older Clodex); team kelp on reef (read only); team moss on reef (read only); team fern on reef (acting is off).']);

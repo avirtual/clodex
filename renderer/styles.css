@@ -1307,6 +1307,7 @@ html, body {
 .assistant-stop-member { margin-left: 8px; animation: none; }
 .assistant-working { background: none; color: var(--text-tertiary); font-size: var(--fs-sm); animation: tr-pulse 1.2s ease-in-out infinite; }
 .assistant-row.refused .assistant-row-text { color: var(--accent); }
+.assistant-row.host-quote .assistant-row-text { border-left: 3px solid var(--text-tertiary); padding-left: 8px; font-family: var(--font-mono, monospace); font-size: var(--fs-sm); }
 .assistant-row-head { display: flex; gap: 8px; color: var(--text-tertiary); font-size: var(--fs-xs); }
 .assistant-chip { color: var(--text-secondary); }
 .assistant-row-text { white-space: pre-wrap; word-break: break-word; }

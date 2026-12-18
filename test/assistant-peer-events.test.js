@@ -88,6 +88,7 @@ function nodeAnswer(state) {
     if (o.headers.Authorization !== `Bearer ${OPC}`) return { status: 401, body: 'unauthorized' };
     if (o.path === '/api/op/v1/hello') return state.hello();
     if (o.path === '/api/op/v1/teams/alpha/board') { state.boardReads += 1; return state.boardWait().then(() => ({ status: 200, body: { ok: true, team: 'alpha', tickets: state.board.map((t) => ({ ...t, team: 'alpha' })) } })); }
+    if (o.path === '/api/op/v1/holds?team=alpha') { state.holdReads += 1; return { status: 200, body: { ok: true, team: 'alpha', holds: state.holds } }; }
     if (o.path === '/api/op/v1/teams/alpha/seats') return { status: 200, body: { ok: true, team: 'alpha', seats: state.seats } };
     if (o.method === 'POST' && o.path === '/api/op/v1/teams/alpha/acts') return state.act();
     if (o.path === '/api/op/v1/teams/alpha') return { status: 200, body: { ok: true, team: MANIFEST } };
@@ -112,7 +113,7 @@ function world({ grants = GRANTS, replies, memberCalls, rows: given = null, time
   fs.writeFileSync(path.join(home, 'members.json'), JSON.stringify(ASSIGNED));
   const clock = { t: T0 };
   const state = {
-    http: [], streams: [], streamStatus: 200, rejectAfter: null, boardReads: 0, board: [{ id: 't1', state: 'open', assignee: 'h1' }], seats: [],
+    holds: [], holdReads: 0, http: [], streams: [], streamStatus: 200, rejectAfter: null, boardReads: 0, board: [{ id: 't1', state: 'open', assignee: 'h1' }], seats: [],
     boardWait: () => Promise.resolve(), sleep: () => Promise.resolve(),
     hello: () => ({ status: 200, body: { ok: true, protocol: 1, node: 'murmur', bootId: BOOT, grants, records: [], inbox: false } }),
     act: () => ({ status: 200, body: { ok: true, op: 'x', team: 'alpha', verb: 'message_lead', state: 'delivered', reason: null } }),
@@ -667,6 +668,36 @@ test('a node with no client token is read over the peer wire exactly as before: 
     assert.deepStrictEqual(asked, []);
     assert.deepStrictEqual(w.state.http, []);
     assert.deepStrictEqual(storedSource(w), ASSIGNED.members.mm.sources[0]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('the stream\'s open reads the peer\'s holds; a reopen numbers a hold raised while dropped and closes one resolved meanwhile; a hold event reads again', async () => {
+  const w = world({ grants: [{ team: 'alpha', verbs: [...GRANTS[0].verbs, 'holds', 'answer_permission'] }] });
+  const hrow = (id, fp) => ({ seat: 'h1', incarnation: 3, id, tool: 'Bash', title: 'Run a command', detail: '{"command":"make"}', truncated: false, choices: [], ts: 1, fingerprint: fp.repeat(64), answerable: true });
+  const handles = () => { try { return JSON.parse(fs.readFileSync(path.join(w.home, 'holds.json'), 'utf8')).handles.map((h) => [h.n, h.id, h.state, h.outcome]); } catch { return []; } };
+  const items = () => w.queued().filter((l) => l.kind === 'hold').map((l) => [l.handle, l.team, l.peer, l.seat]);
+  w.state.holds = [hrow('r1', 'a')];
+  try {
+    await connected(w);
+    await until(() => handles().length === 1, 'the first read');
+    assert.deepStrictEqual(handles(), [[1, 'r1', 'open', null]]);
+    w.state.holds = [hrow('r2', 'b')];
+    const reads = w.state.holdReads;
+    w.open()[0].res.destroy();
+    await until(() => w.state.streams.length === 2 && w.open().length === 1, 'the stream to reopen');
+    await until(() => handles().length === 2, 'the read on reopen');
+    assert.ok(w.state.holdReads > reads, 'ENTER: the reopen read the holds');
+    assert.deepStrictEqual(handles(), [[1, 'r1', 'closed', 'gone'], [2, 'r2', 'open', null]]);
+    assert.deepStrictEqual(items(), [[1, 'alpha', 'murmur', 'h1'], [2, 'alpha', 'murmur', 'h1']]);
+    w.state.holds = [hrow('r2', 'b'), hrow('r3', 'c')];
+    w.send('hold', ev(7, 'hold', { seat: 'h1', incarnation: 3, id: 'r3', fingerprint: 'c'.repeat(64) }));
+    await until(() => handles().length === 3, 'the read on a hold event');
+    w.state.holds = [hrow('r3', 'c')];
+    w.send('hold_resolved', ev(8, 'hold_resolved', { seat: 'h1', incarnation: 3, id: 'r2', fingerprint: 'b'.repeat(64), outcome: 'allowed', by: 'lead' }));
+    await until(() => handles()[1][2] === 'closed', 'the resolve');
+    assert.deepStrictEqual(handles(), [[1, 'r1', 'closed', 'gone'], [2, 'r2', 'closed', 'allowed'], [3, 'r3', 'open', null]]);
   } finally {
     w.svc.dispose();
   }

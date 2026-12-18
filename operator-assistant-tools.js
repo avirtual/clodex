@@ -23,10 +23,10 @@ const BOARD_BUDGET = TEXT_CAP - 256;
 const TITLE_MAX = 160;
 const SHORT_TITLE = 40;
 const TITLE_CUT = '… [title cut]';
-const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 * 1000, consult: 480 * 1000, request_status: 300 * 1000, message_lead: 300 * 1000 };
+const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 * 1000, consult: 480 * 1000, request_status: 300 * 1000, message_lead: 300 * 1000, holds: 30 * 1000, answer_permission: 30 * 1000 };
 const TEAM_ARG_VERBS = new Set(['board', 'ticket', 'team', 'seats', 'inbox', 'host']);
 const SEAT_ARG_VERBS = new Set(['seat_output', 'seat_files']);
-const HOST_VERBS = ['consult', 'hand_over', 'propose_assignment'];
+const HOST_VERBS = ['consult', 'hand_over', 'propose_assignment', 'holds'];
 const MERGE_WAITS = ['suite-in-flight', 'queued', 'merging'];
 const LIVE_READS = new Set(['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'host']);
 
@@ -400,9 +400,9 @@ const PORT_CALL = {
 
 const PORT_NAME = { seat_output: 'seatOutput', seat_files: 'seatFiles' };
 
-function createTools({ ports, jobOf, acts = null, consult = null, handOver = null, propose = null, awaitReply = null, teams = null, coverage = null, log, now = Date.now, catalog = CATALOG }) {
+function createTools({ ports, jobOf, acts = null, consult = null, handOver = null, propose = null, holds = null, awaitReply = null, teams = null, coverage = null, log, now = Date.now, catalog = CATALOG }) {
   const rows = new Map(catalog.filter((r) => PORT_CALL[r.name] || ACT_VERBS.includes(r.name) || HOST_VERBS.includes(r.name)).map((r) => [r.name, r]));
-  const hosted = { consult, hand_over: handOver, propose_assignment: propose };
+  const hosted = { consult, hand_over: handOver, propose_assignment: propose, holds };
 
   async function teamsSummary(local, state, allowed, peers = []) {
     let names = [];

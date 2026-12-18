@@ -12,6 +12,10 @@ const NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const TICKET_RE = /^t\d+$/;
 const VERDICTS = Object.freeze(['ACCEPT', 'REWORK']);
 const KINDS = Object.freeze(['ticket-opened', 'ticket-done', 'review-verdict', 'ticket-merged', 'ticket-escalated', 'ticket-held', 'ticket-blocked', 'ticket-unblocked', 'ticket-cancelled']);
+const HOLD_KIND = 'hold';
+const holdText = (e) => (e.handle == null
+  ? `[host] Waiting for permission on team ${e.team} (${e.peer || 'this machine'}), seat ${e.seat}: it can only be answered at that machine.`
+  : `[host] Waiting for permission: #${e.handle} on team ${e.team} (${e.peer || 'this machine'}), seat ${e.seat}.`);
 const BOX_HOLD_STEP = 'verify: box';
 const STORE_KINDS = Object.freeze({
   add: 'ticket-opened',
@@ -71,7 +75,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
       let l;
       try { l = JSON.parse(raw); } catch { continue; }
       if (!l || typeof l !== 'object') continue;
-      if (l.t === 'event' && Number.isInteger(l.seq) && typeof l.member === 'string' && KINDS.includes(l.kind)) {
+      if (l.t === 'event' && Number.isInteger(l.seq) && typeof l.member === 'string' && (KINDS.includes(l.kind) || l.kind === HOLD_KIND)) {
         if (ids.has(l.id)) continue;
         ids.add(l.id);
         events.push(l);
@@ -155,6 +159,24 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     return stored;
   }
 
+  function addHold(ev) {
+    const e = ev || {};
+    const numbered = e.handle != null;
+    if (typeof e.member !== 'string' || !e.member || typeof e.source !== 'string' || !e.source || !NAME_RE.test(String(e.team)) || !NAME_RE.test(String(e.seat))) return null;
+    if (numbered && (!Number.isSafeInteger(e.handle) || e.handle <= 0)) return null;
+    if (e.peer !== undefined && (typeof e.peer !== 'string' || !e.peer)) return null;
+    const incarnation = e.incarnation == null ? null : e.incarnation;
+    const ts = Number.isFinite(e.ts) ? e.ts : null;
+    const id = numbered ? `${e.source}:hold:${e.handle}` : `${e.source}:hold:${JSON.stringify([e.seat, incarnation, ts])}`;
+    if (ids.has(id)) return null;
+    const line = { t: 'event', seq: seq + 1, id, member: e.member, at: Number.isFinite(e.at) ? e.at : now(), kind: HOLD_KIND, team: e.team, ...(e.peer ? { peer: e.peer } : {}), seat: e.seat, ...(numbered ? { handle: e.handle } : { incarnation, ts }), source: e.source };
+    const stored = append(line);
+    seq = stored.seq;
+    ids.add(id);
+    events.push(stored);
+    return stored;
+  }
+
   const undelivered = (member) => events.filter((e) => e.member === member && e.seq > (cursor.get(member) || 0));
   const unsurfaced = (member, at) => events.filter((e) => e.member === member && e.seq <= (cursor.get(member) || 0) && !surfaced.has(e.id) && e.at >= at - MAX_AGE_MS);
 
@@ -191,7 +213,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   function groupLines(list) {
     const groups = new Map();
     for (const e of list) {
-      const k = `${e.source || e.team}\u0000${e.ticket}`;
+      const k = e.kind === HOLD_KIND ? e.id : `${e.source || e.team}\u0000${e.ticket}`;
       const g = groups.get(k) || { events: [] };
       groups.delete(k);
       g.events.push(e);
@@ -201,6 +223,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
       const last = g.events[g.events.length - 1];
       const earlier = g.events.length - 1;
       const tail = earlier ? `, after ${plural(earlier, 'earlier event', 'earlier events')}` : '';
+      if (last.kind === HOLD_KIND) return { events: g.events, text: holdText(last) };
       return { events: g.events, text: `- ${minute(last.at)} ${last.peer ? `${last.team} on ${last.peer}` : last.team} ${last.ticket}: ${stateText(last)}${tail}` };
     });
   }
@@ -263,7 +286,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
     }
     if (!operator) return;
     const said = String(text || '');
-    const hit = (e) => new RegExp(`(?<![\\w-])${e.ticket}(?![\\w-])`).test(said);
+    const hit = (e) => (e.kind === HOLD_KIND ? new RegExp(e.handle == null ? `(?<![\\w-])${e.seat.replace(/[.]/g, '\\.')}(?![\\w-])` : `#${e.handle}(?!\\d)`) : new RegExp(`(?<![\\w-])${e.ticket}(?![\\w-])`)).test(said);
     const marks = [[member, unsurfaced(member, now())]];
     for (const o of Array.isArray(batch.shown) ? batch.shown : []) {
       if (!o || o.member === member || !Array.isArray(o.ids)) continue;
@@ -312,7 +335,7 @@ function createEvents({ dir, fs = nodeFs, path = nodePath, now = Date.now, redac
   }
 
   load();
-  return { add, addPeer, take, commit, counts, waiting, drop, trim };
+  return { add, addPeer, addHold, take, commit, counts, waiting, drop, trim };
 }
 
 function memberOf(team, { scopes = () => [], scopeRows = () => null, topicsDir = null, fs = nodeFs } = {}) {
@@ -347,6 +370,7 @@ function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.n
   return {
     add,
     addPeer: (ev) => { try { return events.addPeer(ev); } catch (e) { warn('event not queued', e); return null; } },
+    addHold: (ev) => { try { return events.addHold(ev); } catch (e) { warn('hold not queued', e); return null; } },
     take: (member, at, opts) => { try { return events.take(member, at, opts); } catch (e) { warn('events not delivered', e); return null; } },
     commit: (batch, opts) => { try { events.commit(batch, opts); } catch (e) { warn('cursor not advanced', e); } },
     counts: () => { try { return events.counts(); } catch (e) { warn('counts not read', e); return {}; } },
@@ -357,4 +381,4 @@ function createPool({ dir, topicsDir, fs = nodeFs, path = nodePath, now = Date.n
   };
 }
 
-module.exports = { NAME_RE, createEvents, createPool, memberOf, kindOf, stateText, BOX_HOLD_STEP, STORE_KINDS, KINDS, EVENTS_HEAD, EARLIER_HEAD, OTHERS_HEAD, EARLIER_LINES, MAX_UNDELIVERED, BLOCK_BYTES, MAX_AGE_MS, QUEUE_FILE };
+module.exports = { NAME_RE, createEvents, createPool, memberOf, kindOf, stateText, HOLD_KIND, BOX_HOLD_STEP, STORE_KINDS, KINDS, EVENTS_HEAD, EARLIER_HEAD, OTHERS_HEAD, EARLIER_LINES, MAX_UNDELIVERED, BLOCK_BYTES, MAX_AGE_MS, QUEUE_FILE };

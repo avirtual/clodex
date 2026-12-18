@@ -219,6 +219,15 @@ function heldRow(e, ctx) {
   return base(e, ctx, { chip: e.team || '', head: 'held', text: e.question || '', lines, actions });
 }
 
+function holdRow(e, ctx) {
+  const lines = [
+    line('host', `seat ${e.seat || '?'} on team ${e.team || '?'} (${e.machine || '?'}) · tool ${e.tool || '?'}${e.title ? ` · ${e.title}` : ''}`),
+    line('host', 'quoted by the host from the seat\'s request; not the Assistant\'s words'),
+  ];
+  if (e.truncated) lines.push(line('cut', `(cut; full text: ask for #${e.handle})`));
+  return base(e, ctx, { chip: 'host', head: `waiting for permission #${e.handle}`, text: e.detail || '', lines, cls: 'host-quote' });
+}
+
 function rowOf(e, ctx = {}) {
   if (!e || typeof e !== 'object') return base({}, ctx, { kind: 'unknown', text: 'unknown entry', dim: true });
   switch (e.kind) {
@@ -254,6 +263,8 @@ function rowOf(e, ctx = {}) {
       return base(e, ctx, { chip: e.thread || e.team || e.kind, text: e.text || '' });
     case 'act':
       return actRow(e, ctx);
+    case 'hold':
+      return holdRow(e, ctx);
     case 'held':
       return heldRow(e, ctx);
     case 'left': {
@@ -406,7 +417,7 @@ function reviewText(rv, timeOf) {
   return rv && rv.at ? `last review ${timeOf(rv.at)}: ${REVIEW_WORDS[rv.outcome] || rv.outcome}` : 'no review yet';
 }
 
-const ACT_WORDS = { message_lead: 'can message the lead', request_status: 'can ask for status' };
+const ACT_WORDS = { message_lead: 'can message the lead', request_status: 'can ask for status', answer_permission: 'can answer permission requests' };
 const OLDER_TEXT = 'read only: that machine runs an older Clodex';
 const MISFIT_TEXT = 'not used: the client token does not fit this connection';
 
