@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.255.0 — 2026-12-18
+
 - Ticket loop: a seat or reviewer that fails to start because the CLI is updating itself is started again, up to three more times.
 - Ticket loop: `[agent:task retry <id>]` sends a ticket that escalated before its review back through the step that failed, so the loop reviews, merges and tests it itself.
 
