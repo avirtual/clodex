@@ -15,6 +15,7 @@ blocks a release.
 
 - Assistant: a question that names a machine or a team now reaches the member that holds it; before, the generalist could answer that it found nothing.
 - Assistant: a message to a lead is delivered when the machine's name is given where the team belongs.
+- Assistant: each member is told which teams it holds, so a question about one of its teams is asked of that team's lead instead of being declined.
 
 ## 5.252.0 — 2026-12-18
 
