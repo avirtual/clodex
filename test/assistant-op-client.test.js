@@ -105,9 +105,9 @@ test('the chooser sends each port to the remote ports only for a node with a tok
   const p = choosePeerPorts({ peer: side('peer'), remote: side('remote'), connected: (n) => tokens.has(n) });
   const table = [
     ['with', 'board', 'remote'], ['with', 'ticket', 'remote'], ['with', 'team', 'remote'], ['with', 'seats', 'remote'],
-    ['with', 'seatOutput', 'remote'], ['with', 'seatFiles', 'remote'], ['with', 'inbox', 'remote'], ['with', 'records', 'remote'], ['with', 'activity', 'remote'], ['with', 'cost', 'remote'],
+    ['with', 'seatOutput', 'remote'], ['with', 'seatFiles', 'remote'], ['with', 'inbox', 'remote'], ['with', 'records', 'remote'], ['with', 'activity', 'remote'], ['with', 'cost', 'remote'], ['with', 'releases', 'remote'],
     ['without', 'board', 'peer'], ['without', 'ticket', 'peer'], ['without', 'team', 'peer'], ['without', 'seats', 'peer'],
-    ['without', 'seatOutput', 'peer'], ['without', 'seatFiles', 'peer'], ['without', 'inbox', 'peer'], ['without', 'records', 'peer'], ['without', 'activity', 'peer'], ['without', 'cost', 'peer'],
+    ['without', 'seatOutput', 'peer'], ['without', 'seatFiles', 'peer'], ['without', 'inbox', 'peer'], ['without', 'records', 'peer'], ['without', 'activity', 'peer'], ['without', 'cost', 'peer'], ['without', 'releases', 'peer'],
   ];
   assert.strictEqual(table.length, PEER_PORTS.length * 2);
   for (const [node, port, want] of table) assert.strictEqual(await p[port]({ node, team: 'alpha' }), want, `${node} ${port}`);
