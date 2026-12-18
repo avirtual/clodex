@@ -247,6 +247,31 @@ test('a member with no peer source reads its local scope byte for byte as before
   assert.deepStrictEqual(looked, []);
 });
 
+test('a search of records on the held machine finds the record holding two of four words, fenced with its status', async () => {
+  const { createOperatorRecords } = require('../operator-records.js');
+  const root = mkTmpRoot('apeer-rec-most-');
+  fs.mkdirSync(path.join(root, 'alpha', 'records'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'alpha', 'records', 'alpha-20261210-nbld.md'), 'id: alpha-20261210-nbld\nscope: alpha\nnode: m\nwriter: alpha-lead\nrecorded_at: 2026-12-10T08:00:00Z\nkind: decision\ntopics: ci\ntaken_by: self\n\nc1 statement: The nightly build takes 14 minutes on the portable machine; measured over five runs.\n');
+  const held = createOperatorRecords({ fs, path, recordsLib: records, root });
+  const base = nodeAt();
+  const answer = (o) => {
+    const m = o.path.match(/^\/api\/op\/v1\/records\/alpha\?(.*)$/);
+    if (!m || o.headers.Authorization !== `Bearer ${WIRE}`) return base(o);
+    const q = new URLSearchParams(m[1]);
+    const out = held.list('alpha', { q: q.get('q'), limit: Number(q.get('limit')), match: q.get('match') });
+    return { status: 200, body: { ok: true, scope: 'alpha', match: q.get('match'), total: out.total, records: out.records } };
+  };
+  const w = world({ memberCalls: [[{ tool: 'records', args: { scope: 'alpha', text: 'nightly build duration time' } }]], answer });
+  try {
+    assert.deepStrictEqual(await ask(w, '@mm how long does the nightly build take?'), [
+      { ok: true, status: 'ok', reply: `${RULE('alpha', 'murmur')}\n<<<\nrecords alpha: 1 match, none with all 4 words; these have 2, best first; metadata only, read one whole with ids\nalpha-20261210-nbld 2026-12-10 decision [ci] open\n>>>` },
+    ]);
+    assert.deepStrictEqual(w.recordReads(), [['m', '/api/op/v1/records/alpha?q=nightly+build+duration+time&match=most&limit=200', `Bearer ${WIRE}`]]);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
 test('an id named inside a record read from a held machine counts as mentioned, not shown by the host', () => {
   const { citationsOf } = require('../operator-assistant-chat.js');
   const given = [`${RULE('alpha', 'murmur')}\n<<<\nrecord alpha-20261202-bbbb, dated 2026-12-02 09:30Z\n  id: alpha-20261202-bbbb\n\n  c1 statement: As alpha-20261130-ment said.\n>>>`];
