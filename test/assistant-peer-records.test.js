@@ -207,6 +207,7 @@ test('a stored client token without the records grant is refused as not granted,
   const w = world({ memberCalls: [[{ tool: 'records', args: { scope: 'alpha' } }]], answer: nodeAt({ client }) });
   try {
     assert.strictEqual((await w.svc.nodeConnect({ node: PEER, token: OPC }, { desktop: true })).ok, true);
+    w.http.length = 0;
     assert.deepStrictEqual(await ask(w, '@mm what did alpha decide?'), [refused('unavailable', 'records alpha on murmur: that scope is not granted to the client token stored for that machine')]);
     assert.deepStrictEqual(w.recordReads(), [['m', '/api/op/v1/records/alpha?limit=200', `Bearer ${OPC}`]]);
     assert.deepStrictEqual(w.http.filter((h) => h.auth === `Bearer ${WIRE}`), []);

@@ -282,7 +282,7 @@ function createService({
     closeStream(id);
   }
 
-  const helloSig = () => JSON.stringify([...hellos].map(([id, h]) => [id, h.revoked === true, h.grants, h.records, h.inbox, h.ids || null]).sort());
+  const helloSig = () => JSON.stringify([...hellos].map(([id, h]) => [id, h.revoked === true, h.grants, h.records, h.inbox, h.ids || null]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
   let refreshingHellos = null;
 
   function helloRefresh() {
