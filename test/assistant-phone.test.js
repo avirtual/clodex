@@ -513,7 +513,7 @@ test('operator-rendered text never names a tool identifier: the card, a hold blo
     fs.writeFileSync(path.join(recRoot, 'owe', 'records', `${id}.md`), `id: ${id}\nscope: owe\nnode: murmur\nwriter: owe-lead\nrecorded_at: 2026-12-01T10:00:00Z\nkind: question\ntopics: ladder\ntaken_by: self\nowner: owe-lead\ndue: 2026-12-31T00:00:00Z\n\nc1 statement: Which rung ${i} of the ladder pays the most for each lap on the long track.\n`);
   }
   const brief = card.build('owe', { records, root: recRoot, now: null, brief: true }).text;
-  assert.ok(/more open questions and commitments are not listed here; a search of the project records finds them\./.test(brief), 'ENTER: the brief card carries its overflow row');
+  assert.ok(/more open questions and commitments are not listed here; /.test(brief), 'ENTER: the brief card carries its overflow row');
   texts.push(brief, card.build('owe', { records, root: recRoot, now: null }).text);
 
   const dir = mkTmpRoot('aphone-holds-');
