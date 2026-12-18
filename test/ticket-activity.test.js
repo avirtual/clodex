@@ -137,6 +137,8 @@ test('the activity tool states the host counts and the cursor; cost states what 
     'counted by the host from the ticket store and its archive, tickets with that event in the window: 56 filed, 35 merged, 7 done without a merge, 7 cancelled, 7 escalated, 7 rejected at least once; 40 open now',
     `56 tickets changed in the window; rows 1-${a.reply.match(/rows 1-(\d+)/)[1]} shown, escalated, cancelled and reworked (two or more review rounds) first, then newest`,
   ]);
+  const shown = Number(a.reply.match(/rows 1-(\d+)/)[1]);
+  assert.strictEqual(lines[4], `[${56 - shown} not shown: call activity again with since "2026-12-11T12:00:00.000Z", until "2026-12-18T12:00:00.000Z" and after "${shown}"]`);
   assert.ok(lines.includes('t268, done, hand, closed 2026-12-12 02:00Z, 3 review rounds, merged aaaa0268b <<< ticket 268 ' + 'x'.repeat(89) + '… >>>'));
   assert.ok(lines.includes('  rejected 2026-12-12 01:01Z: <<< Second round: the cap test. >>>'));
   const c = await call('cost', {});

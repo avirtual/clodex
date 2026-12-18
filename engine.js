@@ -43,7 +43,7 @@ const { createSessionMetaReader } = require('./jsonl-scan');
 // closure require would not be in scope there.
 const { allParkedTexts } = require('./pending-store');
 const { createService: createOpAssistantService, CONFIG_FILE: OP_ASSISTANT_CONFIG } = require('./operator-assistant-service');
-const { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts } = require('./operator-assistant-ports');
+const { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, reachVia } = require('./operator-assistant-ports');
 const { createOperatorClient } = require('./operator-client');
 const { peerDest } = require('./operator-assistant-members');
 const clodexRecords = require('./scripts/clodex-records');
@@ -241,7 +241,7 @@ function createOpAssistant({
     const peerRowOf = (id) => { const rows = typeof peerRows === 'function' ? peerRows() : null; return (Array.isArray(rows) ? rows : []).find((r) => r && !r.disabled && r.id === id) || null; };
     const opClient = peerConnection ? createOperatorClient({ home, fs: fsImpl, connection: peerConnection, destOf: (id) => { const r = peerRowOf(id); return r ? peerDest(r) : null; } }) : null;
     const peerBase = (id) => { const c = peerConnection(id); return c && typeof c.url === 'string' ? c.url : null; };
-    const peer = peerConnection ? choosePeerPorts({ peer: createPeerPorts({ connection: peerConnection }), remote: createRemotePorts({ client: opClient, baseUrlOf: peerBase }), connected: (id) => opClient.stored(id) || opClient.probed(id) === 'unscoped', probe: async (id) => opClient.stored(id) || (await opClient.probe(id)).state === 'unscoped' }) : null;
+    const peer = peerConnection ? choosePeerPorts({ peer: createPeerPorts({ connection: peerConnection }), remote: createRemotePorts({ client: opClient, baseUrlOf: peerBase }), connected: (id) => opClient.stored(id) || opClient.probed(id) === 'unscoped', probe: reachVia(opClient) }) : null;
     const svc = createService({
       home, accountDir: path.join(registryDir, 'accounts', 'api'), bin: opAssistantClodent(home, env, which, fsImpl),
       recordsRoot, records: clodexRecords, ports: { local, peer }, fs: fsImpl, opClient,

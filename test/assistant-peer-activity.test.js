@@ -8,7 +8,7 @@ const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
-const { createPeerPorts, createRemotePorts, choosePeerPorts, NOT_YET } = require('../operator-assistant-ports.js');
+const { createPeerPorts, createRemotePorts, choosePeerPorts, reachVia, NOT_YET } = require('../operator-assistant-ports.js');
 const { peerDest } = require('../operator-assistant-members.js');
 const { CATALOG } = require('../operator-assistant-tools.js');
 const { createService } = require('../operator-assistant-service.js');
@@ -56,6 +56,7 @@ function fakeRequest(log, answer) {
     req.end = () => setImmediate(async () => {
       log.push({ method: opts.method, path: opts.path, auth: opts.headers.Authorization });
       const out = await answer(opts);
+      if (out === 'unreachable') return req.emit('error', new Error('connect ECONNREFUSED'));
       const res = new PassThrough();
       res.statusCode = out.status;
       res.complete = true;
@@ -107,7 +108,7 @@ function world(answer, { gated = false } = {}) {
     home, accountDir, bin: FAKE, recordsRoot, records, log: null, opClient,
     ports: {
       local: { board: async () => [], seatTeam: () => null },
-      peer: choosePeerPorts({ peer: createPeerPorts({ connection: (id) => links[id] || null }), remote: createRemotePorts({ client: opClient, baseUrlOf: (id) => (rows.find((r) => r.id === id) || {}).url }), connected: (id) => opClient.stored(id) || opClient.probed(id) === 'unscoped', probe: async (id) => { open(); return opClient.stored(id) || (await opClient.probe(id)).state === 'unscoped'; } }),
+      peer: choosePeerPorts({ peer: createPeerPorts({ connection: (id) => links[id] || null }), remote: createRemotePorts({ client: opClient, baseUrlOf: (id) => (rows.find((r) => r.id === id) || {}).url }), connected: (id) => opClient.stored(id) || opClient.probed(id) === 'unscoped', probe: async (id) => { open(); return reachVia(opClient)(id); } }),
     },
     deliverAsOperator: () => ({ ok: true, status: 'delivered' }),
     resolveLead: async () => 'lead',
@@ -193,5 +194,29 @@ test('a stored client token the machine refuses is not retried under the peer cr
     assert.deepStrictEqual(w.http.filter((h) => h.auth === `Bearer ${WIRE}`), []);
   } finally {
     w.svc.dispose();
+  }
+});
+
+test('a tokenless machine that is down reads as offline for activity and cost, never as an older Clodex', async () => {
+  const w = world((o) => (o.path === '/api/op/v1/hello' ? 'unreachable' : served(o)));
+  try {
+    const out = await ask(w);
+    assert.strictEqual(out.length, 2, JSON.stringify(out));
+    for (const e of out) {
+      assert.ok(String(e).includes('team alpha on murmur: that machine is offline'), e);
+      assert.ok(!String(e).includes('cannot answer that yet'), e);
+    }
+    assert.deepStrictEqual(w.reads(), []);
+  } finally {
+    w.svc.dispose();
+  }
+});
+
+test('the peer ports say cannot answer that yet only over a live link, offline for a link that is down and gone for none', async () => {
+  const links = { up: conn('http://m:7900', WIRE), down: { ...conn('http://m:7900', WIRE), online: false } };
+  const p = createPeerPorts({ connection: (id) => links[id] || null });
+  const table = [['up', NOT_YET], ['down', 'that machine is offline'], ['none', 'this peer is no longer configured']];
+  for (const [node, want] of table) {
+    for (const k of ['activity', 'cost']) assert.strictEqual((await p[k]({ node, team: 'alpha' })).reason, want, `${node} ${k}`);
   }
 });

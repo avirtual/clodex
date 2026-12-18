@@ -558,3 +558,17 @@ test('a revoked stored token is final: the act is refused and nothing is sent un
     w.svc.dispose();
   }
 });
+
+test('a remote inbox states the node\'s own unread total beside a capped page, and a full page of notes as at least that many', async () => {
+  const notes = Array.from({ length: 200 }, (_, i) => ({ id: `n${i}`, from: 'h1', createdAt: i * 1000, body: `note ${i}`, readAt: null }));
+  const counted = remoteOf({ inbox: { ok: true, value: { notes, unread: 147 } } }).ports;
+  const c = await counted.inbox({ node: PEER, unread: true, limit: 5 });
+  assert.deepStrictEqual([c.total, c.atLeast, c.notes.length], [147, false, 5]);
+  const { ports: remote } = remoteOf({ inbox: { ok: true, value: { notes, unread: false } } });
+  const full = await remote.inbox({ node: PEER, team: 'alpha', unread: false, limit: 5 });
+  assert.deepStrictEqual([full.total, full.atLeast, full.notes.length], [200, true, 5]);
+  const peer = choosePeerPorts({ peer: createPeerPorts({ connection: () => fakeConn() }), remote, connected: () => true });
+  const i = await createTools({ ports: { local: { seatTeam: () => null }, peer }, jobOf: () => peerJob(['inbox']), log: null, now: () => 0 }).handle({ generation: 1 }, { tool: 'inbox', args: { peer: 'murmur', team: 'alpha', limit: 5 } });
+  assert.strictEqual(i.status, 'ok', JSON.stringify(i));
+  assert.ok(i.reply.includes('inbox: 5 notes shown of at least 200 in all (that machine served only its newest notes, so the true total may be higher)'), i.reply);
+});

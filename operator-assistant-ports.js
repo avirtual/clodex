@@ -102,6 +102,7 @@ const TICKET_FIELDS = Object.freeze(['id', 'state', 'assignee', 'role', 'spec', 
 const PEER_NO_FILES = 'the files of a seat on another Clodex are not read from here';
 const PEER_NO_INBOX = 'the inbox of another Clodex is not read from here';
 const NOT_YET = 'that machine cannot answer that yet: it runs an older Clodex that does not serve this read';
+const PEER_GONE = 'this peer is no longer configured';
 const RECORDS_WHY = Object.freeze({
   offline: 'that machine is offline',
   old: 'that machine runs an older Clodex that does not serve records',
@@ -164,6 +165,7 @@ function createPeerPorts({ connection, now = Date.now }) {
     try { fn(conn, (r) => resolve({ conn, r: r && typeof r === 'object' ? r : { ok: false, code: 'malformed', error: 'no result' } })); } catch (e) { resolve({ conn, r: { ok: false, code: 'error', error: String((e && e.message) || e) } }); }
   });
   const why = (r) => `${r.code || 'error'}: ${r.error || 'the peer could not be read'}`;
+  const notYet = (node) => { const c = connOf(node); return unavailable(!c ? PEER_GONE : c.online === false ? RECORDS_WHY.offline : NOT_YET); };
   const liveSessions = (conn) => (Array.isArray(conn.sessions) ? conn.sessions : []).filter((r) => r && typeof r.name === 'string');
 
   async function board({ node, team } = {}) {
@@ -223,8 +225,8 @@ function createPeerPorts({ connection, now = Date.now }) {
     board, ticket, team: teamView, seats, seatOutput,
     seatFiles: async () => unavailable(PEER_NO_FILES),
     inbox: async () => unavailable(PEER_NO_INBOX),
-    activity: async () => unavailable(NOT_YET),
-    cost: async () => unavailable(NOT_YET),
+    activity: async ({ node } = {}) => notYet(node),
+    cost: async ({ node } = {}) => notYet(node),
     records: async () => unavailable(RECORDS_WHY.link),
   };
 }
@@ -460,17 +462,23 @@ const PROBED_PORTS = new Set(['activity', 'cost']);
 function choosePeerPorts({ peer, remote, connected, probe = null }) {
   const has = (node) => { try { return connected(node) === true; } catch { return false; } };
   const reach = async (node) => {
-    if (has(node)) return true;
-    if (typeof probe !== 'function') return false;
-    try { return (await probe(node)) === true; } catch { return false; }
+    if (has(node) || typeof probe !== 'function') return null;
+    try { return await probe(node); } catch { return 'unreachable'; }
+  };
+  const probed = (k) => async (q = {}) => {
+    if (has(q.node)) return remote[k](q);
+    const state = await reach(q.node);
+    if (state === 'client' || state === 'unscoped') return remote[k](q);
+    if (state === 'unreachable') return unavailable(RECORDS_WHY.offline);
+    return peer[k](q);
   };
   const out = { connected: has };
-  for (const k of PEER_PORTS) {
-    out[k] = PROBED_PORTS.has(k)
-      ? async (q = {}) => ((await reach(q.node)) ? remote : peer)[k](q)
-      : (q = {}) => (has(q.node) ? remote : peer)[k](q);
-  }
+  for (const k of PEER_PORTS) out[k] = PROBED_PORTS.has(k) ? probed(k) : (q = {}) => (has(q.node) ? remote : peer)[k](q);
   return out;
+}
+
+function reachVia(opClient) {
+  return async (node) => (opClient.stored(node) ? 'client' : (await opClient.probe(node)).state);
 }
 
 function createLocalPorts({
@@ -738,4 +746,4 @@ function createLocalPorts({
   return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, hasRecords, host, seatTeam, activity, cost };
 }
 
-module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NOT_YET, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };
+module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, reachVia, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NOT_YET, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };
