@@ -15,6 +15,7 @@ blocks a release.
 
 - Remote terminal: a command sent to a nested shell on another machine no longer occasionally arrives without its first character when that machine is busy.
 - Assistant: a tool called by its short name no longer fails the turn, the general assistant can list pending permission requests, and an answer handed between assistants always reaches you.
+- Assistant: finds a lead when you name it by role, says why a lead sent a ticket back, tells you how old a seat's output is, and lists every release of a long period.
 
 ## 5.258.0 — 2026-12-18
 
