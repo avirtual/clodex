@@ -105,7 +105,8 @@
         "ids": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 8, "description": "Up to 8 record ids, each returned whole." },
         "text": { "type": "string", "description": "Words to search for, in any order." },
         "topic": { "type": "string", "description": "Topic slug: only records whose topics name it." },
-        "since": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Date YYYY-MM-DD: only records recorded on or after it." }
+        "since": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Date YYYY-MM-DD: only records recorded on or after it." },
+        "machine": { "type": "string", "description": "Label of the peered Clodex to read the scope on; only when a refusal says the scope is on several machines." }
       },
       "required": ["scope"],
       "additionalProperties": false

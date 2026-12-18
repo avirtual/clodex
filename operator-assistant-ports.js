@@ -100,6 +100,33 @@ const isUnavailable = (v) => !!v && typeof v === 'object' && v[UNAVAILABLE] === 
 const TICKET_FIELDS = Object.freeze(['id', 'state', 'assignee', 'role', 'spec', 'report', 'events', 'createdAt', 'startedAt', 'closedAt', 'acceptedAt', 'closedOut', 'mergeWaiting', 'loopStep', 'round', 'reworkRound', 'verdict', 'parked']);
 const PEER_NO_FILES = 'the files of a seat on another Clodex are not read from here';
 const PEER_NO_INBOX = 'the inbox of another Clodex is not read from here';
+const RECORDS_WHY = Object.freeze({
+  offline: 'that machine is offline',
+  old: 'that machine runs an older Clodex that does not serve records',
+  denied: 'that scope is not granted to the client token stored for that machine',
+  link: 'that machine does not serve records over this link',
+});
+const REMOTE_RECORDS_LIMIT = 200;
+
+function capped(parts, more, reserve = 0) {
+  const out = [];
+  let used = reserve;
+  for (const part of parts) {
+    const n = Buffer.byteLength(part) + 1;
+    if (used + n + Buffer.byteLength(more(parts.length - out.length)) + 1 > RECORDS_MAX_BYTES) break;
+    out.push(part);
+    used += n;
+  }
+  return { out, left: parts.length - out.length };
+}
+
+const idsMore = (n) => `[${n} record${n === 1 ? '' : 's'} not shown: the reply is capped at ${RECORDS_MAX_BYTES} bytes; ask for ${n === 1 ? 'it' : 'them'} by ids in another call]`;
+const linesMore = (n) => `[${n} more not shown: narrow the call with text, topic or since]`;
+const wantedIds = (id, ids) => [...new Set([...(id !== undefined ? [id] : []), ...(Array.isArray(ids) ? ids : [])])];
+const recordsWhere = (topic, since) => {
+  const filters = [topic !== undefined ? `topic ${topic}` : '', since !== undefined ? `since ${since}` : ''].filter(Boolean).join(', ');
+  return filters ? ` (${filters})` : '';
+};
 
 function cutTicket(t) {
   if (!t || typeof t !== 'object' || typeof t.id !== 'string') return null;
@@ -192,6 +219,7 @@ function createPeerPorts({ connection, now = Date.now }) {
     board, ticket, team: teamView, seats, seatOutput,
     seatFiles: async () => unavailable(PEER_NO_FILES),
     inbox: async () => unavailable(PEER_NO_INBOX),
+    records: async () => unavailable(RECORDS_WHY.link),
   };
 }
 
@@ -204,7 +232,7 @@ const REMOTE_WHY = Object.freeze({
 });
 const REMOTE_NO_PATH = 'invalid: filePeek needs the path of a file';
 const REMOTE_NO_DIFF = 'that machine does not serve a file diff; ask for files or filePeek';
-const PEER_PORTS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seatOutput', 'seatFiles', 'inbox']);
+const PEER_PORTS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seatOutput', 'seatFiles', 'inbox', 'records']);
 
 function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
   async function get(node, route, query) {
@@ -306,7 +334,54 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     }));
   }
 
-  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox };
+  function recordsMiss(r) {
+    if (r.code === 'denied') return unavailable(RECORDS_WHY.denied);
+    if (r.code === 'unreachable') return unavailable(RECORDS_WHY.offline);
+    if (r.code === 'not found' && r.error === 'Scope not found') return null;
+    if (r.code === 'not found' || r.status === 501) return unavailable(RECORDS_WHY.old);
+    return miss(r);
+  }
+
+  async function records({ node, scope, id, ids, text, topic, since } = {}) {
+    if (typeof scope !== 'string' || !SCOPE_RE.test(scope)) return null;
+    const wanted = wantedIds(id, ids);
+    if (wanted.length) {
+      const found = [];
+      const missing = [];
+      for (const x of wanted) {
+        const r = await get(node, ['records', scope, x]);
+        const rec = r.ok && r.value ? r.value.record : null;
+        if (r.ok && (!rec || typeof rec.text !== 'string' || typeof rec.id !== 'string')) return malformed();
+        if (r.ok) found.push(rec);
+        else if (r.code === 'not found' && r.error === 'Record not found') missing.push(x);
+        else return recordsMiss(r);
+      }
+      if (!found.length) return null;
+      const show = (rec) => `record ${rec.id}, dated ${retrieve.recordDate(rec)}\n${rec.text.replace(/\n$/, '').split('\n').map((l) => (l ? `  ${l}` : '')).join('\n')}`;
+      const { out, left } = capped(found.map(show), idsMore);
+      return [...out, ...(missing.length ? [`not found in ${scope}: ${missing.join(', ')}`] : []), ...(left ? [idsMore(left)] : [])].join('\n');
+    }
+    const r = await get(node, ['records', scope], { ...(text !== undefined ? { q: text } : {}), limit: REMOTE_RECORDS_LIMIT });
+    if (!r.ok) return recordsMiss(r);
+    const rows = listOf(r.value, 'records');
+    if (!rows) return malformed();
+    let metas = rows.filter((m) => m && typeof m.id === 'string' && typeof m.recorded_at === 'string');
+    if (topic !== undefined) metas = metas.filter((m) => Array.isArray(m.topics) && m.topics.includes(topic));
+    if (since !== undefined) metas = metas.filter((m) => m.recorded_at.slice(0, 10) >= since);
+    const unread = Math.max(0, (Number.isFinite(r.value.total) ? r.value.total : rows.length) - rows.length);
+    const where = recordsWhere(topic, since);
+    const n = metas.length;
+    const headLine = text === undefined
+      ? `records ${scope}${where}: ${n} record${n === 1 ? '' : 's'}, newest first; metadata only, no status from another machine; read one whole with ids`
+      : `records ${scope}${where}: ${n} match${n === 1 ? '' : 'es'} holding every word, newest first; metadata only, no status from another machine; read one whole with ids`;
+    const lines = metas.map((m) => `${m.id} ${m.recorded_at.slice(0, 10)} ${m.kind} [${(Array.isArray(m.topics) ? m.topics : []).join(', ')}]`);
+    const shown = text !== undefined ? lines.slice(0, retrieve.SEARCH_LINES) : lines;
+    const { out, left } = capped(shown, linesMore, Buffer.byteLength(headLine) + 1);
+    const rest = left + lines.length - shown.length + unread;
+    return [headLine, ...out, ...(rest ? [linesMore(rest)] : [])].join('\n');
+  }
+
+  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records };
 }
 
 function choosePeerPorts({ peer, remote, connected }) {
@@ -508,23 +583,11 @@ function createLocalPorts({
     }));
   }
 
-  function capped(parts, more, reserve = 0) {
-    const out = [];
-    let used = reserve;
-    for (const part of parts) {
-      const n = Buffer.byteLength(part) + 1;
-      if (used + n + Buffer.byteLength(more(parts.length - out.length)) + 1 > RECORDS_MAX_BYTES) break;
-      out.push(part);
-      used += n;
-    }
-    return { out, left: parts.length - out.length };
-  }
-
   function showIds(scope, loaded, index, ids) {
     const found = ids.map((x) => loaded.records.find((e) => e.record.id === x)).filter(Boolean);
     if (!found.length) return null;
     const missing = ids.filter((x) => !found.some((e) => e.record.id === x));
-    const more = (n) => `[${n} record${n === 1 ? '' : 's'} not shown: the reply is capped at ${RECORDS_MAX_BYTES} bytes; ask for ${n === 1 ? 'it' : 'them'} by ids in another call]`;
+    const more = idsMore;
     const metas = retrieve.catalog(loaded.records, index.rows);
     const show = (e) => {
       const m = metas.get(e.record.id);
@@ -538,18 +601,20 @@ function createLocalPorts({
     return [...out, ...(missing.length ? [`not found in ${scope}: ${missing.join(', ')}`] : []), ...(left ? [more(left)] : [])].join('\n');
   }
 
+  function hasRecords(scope) {
+    return typeof scope === 'string' && SCOPE_RE.test(scope) && fs.existsSync(path.join(recordsRoot, scope, 'records'));
+  }
+
   async function records({ scope, id, ids, text, topic, since } = {}) {
-    if (typeof scope !== 'string' || !SCOPE_RE.test(scope)) return null;
-    if (!fs.existsSync(path.join(recordsRoot, scope, 'records'))) return null;
+    if (!hasRecords(scope)) return null;
     let loaded;
     try { loaded = recordsLib.loadScope(recordsRoot, scope); } catch { return null; }
     const index = recordsLib.buildIndex(loaded.records.map((x) => x.record));
-    const wanted = [...new Set([...(id !== undefined ? [id] : []), ...(Array.isArray(ids) ? ids : [])])];
+    const wanted = wantedIds(id, ids);
     if (wanted.length) return showIds(scope, loaded, index, wanted);
     const metas = retrieve.catalog(loaded.records, index.rows);
     const { matches, words, most } = retrieve.search(metas, { text, topic, since });
-    const filters = [topic !== undefined ? `topic ${topic}` : '', since !== undefined ? `since ${since}` : ''].filter(Boolean).join(', ');
-    const where = filters ? ` (${filters})` : '';
+    const where = recordsWhere(topic, since);
     let headLine = `records ${scope}${where}: ${matches.length} record${matches.length === 1 ? '' : 's'}, newest first; metadata only, read one whole with ids`;
     if (text !== undefined) {
       headLine = !words
@@ -558,7 +623,7 @@ function createLocalPorts({
     }
     const lines = matches.map(retrieve.metaLine);
     const shown = text !== undefined ? lines.slice(0, retrieve.SEARCH_LINES) : lines;
-    const more = (n) => `[${n} more not shown: narrow the call with text, topic or since]`;
+    const more = linesMore;
     const { out, left } = capped(shown, more, Buffer.byteLength(headLine) + 1);
     const rest = left + lines.length - shown.length;
     return [headLine, ...out, ...(rest ? [more(rest)] : [])].join('\n');
@@ -579,7 +644,7 @@ function createLocalPorts({
     };
   }
 
-  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, host, seatTeam };
+  return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, hasRecords, host, seatTeam };
 }
 
-module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };
+module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };

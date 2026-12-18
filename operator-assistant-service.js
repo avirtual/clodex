@@ -322,6 +322,21 @@ function createService({
     return { state: 'ok', client: opClient.forNode(node, base), confirm: (key) => confirmPeer(node, key), revoked:() => { if ((linkGen.get(node) || 0) === gen && storedOf(node)) markRevoked(node); } };
   }
 
+  async function recordScopesOf(node) {
+    if (!opClient) return { state: 'none' };
+    if (!storedOf(node)) {
+      let s = probedOf(node);
+      if (s !== 'unscoped' && s !== 'old') s = (await probeNow(node)).state;
+      if (s === 'old') return { state: 'old' };
+      if (s !== 'unscoped') return { state: 'offline' };
+    } else if (misfitOf(node)) return { state: 'none' };
+    if (!hellos.has(node)) await helloNow(node, true);
+    const h = hellos.get(node);
+    if (!h) return { state: 'offline' };
+    if (h.revoked) return { state: 'revoked' };
+    return { state: 'ok', scopes: [...h.records] };
+  }
+
   const peerWaits = new Map();
 
   async function peerAnswer(op) {
@@ -1361,6 +1376,7 @@ function createService({
           awaitReply: ({ op }) => (peerWaits.has(op) ? peerAnswer(op) : watching && replies ? replies.wait(op) : Promise.resolve(null)),
           teams: visibleTeams,
           coverage: coverageOf,
+          recordScopes: recordScopesOf,
         });
         const routerModel = config.routerModel || ROUTER_MODEL;
         const sup = supervisor;
