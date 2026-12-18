@@ -9740,3 +9740,164 @@ test('t2750: a box hold reads as held, waiting for a test run, and is not escala
   assert.match(tap.take(Date.now()).text, / t1: held, waiting for a test run\n/);
   tap.dispose();
 });
+
+const BIN_GONE = 'spawn claude failed: no pid [cmd=claude resolved=NOT FOUND on PATH cwd=/w proc=darwin/arm64 helper=ok]';
+const BIN_THERE = 'spawn claude failed: no pid [cmd=claude resolved=/usr/local/bin/claude cwd=/w proc=darwin/arm64 helper=ok]';
+const untilTrue = async (cond, ms = 5000) => { const end = Date.now() + ms; while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 10)); };
+
+function flakyCreate(f, failures, message = BIN_GONE) {
+  const s = { waits: [], tries: [], failures };
+  f.m._spawnRetryWait = async (ms) => { s.waits.push(ms); };
+  f.m.create = async (name, ...rest) => {
+    s.tries.push(name);
+    if (s.tries.length <= s.failures) throw new Error(message);
+    f.created.push({ name, systemPrompt: rest[5] });
+  };
+  return s;
+}
+
+async function reviewSpawnLoop(failures, message) {
+  const repo = mkRepo();
+  const head = commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkLoop({ repo });
+  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
+  const s = flakyCreate(f, failures, message);
+  await f.m._runTicketLoop(f.team, 't1');
+  await untilTrue(() => f.created.length > 0 || f.esc().length > 0);
+  return Object.assign(s, { f, repo, head });
+}
+
+test('t2821: a reviewer spawn that fails twice on a CLI missing from PATH starts on the third try, with no escalation', async () => {
+  const r = await reviewSpawnLoop(2);
+  assert.deepStrictEqual(r.tries, ['team-reviewer-1-r1', 'team-reviewer-1-r1', 'team-reviewer-1-r1']);
+  assert.deepStrictEqual(r.f.created.map((c) => c.name), ['team-reviewer-1-r1']);
+  assert.deepStrictEqual(r.waits, [2000, 5000]);
+  assert.deepStrictEqual(r.f.esc(), []);
+  const t = r.f.one();
+  assert.strictEqual(t.loopStep, 'review');
+  assert.deepStrictEqual((t.events || []).filter((e) => e.kind === 'escalated'), []);
+  assert.deepStrictEqual(r.f.persistence.list().filter((e) => e.reviewTicket).map((e) => e.name), ['team-reviewer-1-r1']);
+  assert.deepStrictEqual(r.f.logs.filter((l) => /started on attempt/.test(l.msg)).map((l) => [l.level, l.msg]),
+    [['info', 'reviewer team-reviewer-1-r1 for ticket t1 started on attempt 3 after its CLI did not resolve on PATH']]);
+});
+
+test('t2821: four reviewer spawns that fail on a CLI missing from PATH escalate as before, naming the four attempts', async () => {
+  const r = await reviewSpawnLoop(4);
+  assert.strictEqual(r.tries.length, 4);
+  assert.deepStrictEqual(r.waits, [2000, 5000, 10000]);
+  assert.deepStrictEqual(r.f.created, []);
+  const esc = r.f.esc();
+  assert.strictEqual(esc.length, 1);
+  assert.match(esc[0].body, /stopped at: review: spawn/);
+  assert.match(esc[0].body, /resolved=NOT FOUND on PATH .* — 4 attempts made, the CLI did not resolve on PATH on any of them/);
+  assert.match(esc[0].body, /\nTo run this step again: \[agent:task retry t1\]$/);
+  assert.deepStrictEqual(r.f.persistence.list().filter((e) => e.reviewTicket), []);
+});
+
+test('t2821: a reviewer spawn that fails for another cause is not tried again', async () => {
+  const r = await reviewSpawnLoop(1, BIN_THERE);
+  assert.deepStrictEqual(r.tries, ['team-reviewer-1-r1']);
+  assert.deepStrictEqual(r.waits, []);
+  const esc = r.f.esc();
+  assert.strictEqual(esc.length, 1);
+  assert.match(esc[0].body, /resolved=\/usr\/local\/bin\/claude/);
+  assert.doesNotMatch(esc[0].body, /attempts made/);
+});
+
+async function escalatedAtReviewSpawn() {
+  const r = await reviewSpawnLoop(1, 'boom');
+  assert.match((r.f.esc()[0] || {}).body || '', /stopped at: review: spawn/, 'ENTER: the reviewer spawn escalated');
+  r.f.gated.length = 0;
+  r.failures = 0;
+  r.tries.length = 0;
+  const acks = [];
+  r.f.m._taskAck = (s, msg) => { acks.push(msg); };
+  const queued = [];
+  r.f.m._queueAutoMerge = (team, id, landedOn) => { queued.push({ id, verdict: landedOn.verdict }); };
+  const retry = (by = 'lead') => r.f.m._handleTask(r.f.m.sessions.get(by), { type: 'task', sub: 'retry', id: 't1', who: null, body: '' });
+  const replies = () => r.f.injected.filter((m) => /^\[agent:task\]/.test(m));
+  return { ...r, acks, queued, retry, replies };
+}
+
+test('t2821: task retry on a ticket escalated at review: spawn spawns the reviewer on the recorded head, and its ACCEPT merges through the loop', async () => {
+  const r = await escalatedAtReviewSpawn();
+  const before = r.f.one();
+  assert.strictEqual(before.rounds[0].headSha, r.head, 'ENTER: verify recorded the head it diffed');
+  r.retry();
+  await untilTrue(() => r.f.created.length > 0);
+  assert.deepStrictEqual(r.acks, [`[agent:task] ticket t1 spawning its reviewer again on tl-1 at ${r.head.slice(0, 8)} (was escalated at "review: spawn")`]);
+  assert.deepStrictEqual(r.f.created.map((c) => c.name), ['team-reviewer-1-r1']);
+  assert.match(r.f.created[0].systemPrompt, /review-t1-r1\.diff/);
+  const t = r.f.one();
+  assert.strictEqual(t.loopStep, 'review');
+  assert.deepStrictEqual(t.events.filter((e) => e.kind === 'retry').map(({ at, ...e }) => e), [{ kind: 'retry', by: 'lead', step: 'review: spawn' }]);
+  assert.deepStrictEqual(t.rounds.map((x) => x.headSha), [r.head]);
+  r.f.seat('team-reviewer-1-r1');
+  r.f.m._handleReviewDone(r.f.m.sessions.get('team-reviewer-1-r1'), 'VERDICT: ACCEPT');
+  assert.deepStrictEqual(r.queued, [{ id: 't1', verdict: 'ACCEPT' }]);
+  assert.strictEqual(r.f.one().verdict, 'ACCEPT');
+  assert.strictEqual(r.f.one().mergeWaiting, 'queued');
+});
+
+test('t2821: task retry after the branch head moved re-runs verify first, then reviews the new head', async () => {
+  const r = await escalatedAtReviewSpawn();
+  const moved = commitOnBranch(r.repo.dir, 'tl-1', 'more.txt', 'more\n');
+  r.retry();
+  assert.deepStrictEqual(r.acks, [`[agent:task] ticket t1: the head of tl-1 moved since the escalation (${r.head.slice(0, 8)} → ${moved.slice(0, 8)}), so verify must run again — re-running from verify, not review`]);
+  assert.deepStrictEqual(r.f.one().events.filter((e) => e.kind === 'retry').map(({ at, ...e }) => e), [{ kind: 'retry', by: 'lead', step: 'review: spawn', from: 'verify' }]);
+  await untilTrue(() => r.f.created.length > 0);
+  assert.deepStrictEqual(r.f.created.map((c) => c.name), ['team-reviewer-1-r1']);
+  assert.deepStrictEqual(r.f.one().rounds.map((x) => x.headSha), [moved]);
+});
+
+test('t2821: task retry re-runs a verify check that could not run', async () => {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkLoop({ repo });
+  const at = Date.now();
+  f.tstore.save(f.team.root, [{
+    ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand',
+    verifyHold: { step: 'verify: merge-check', at, evidence: 'git died', recovery: 'infra' },
+    events: [{ at, kind: 'done', by: 'team-hand' }, { at, kind: 'escalated', by: 'ticket-loop', step: 'verify: merge-check' }],
+  }]);
+  const acks = [];
+  f.m._taskAck = (s, msg) => { acks.push(msg); };
+  f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'retry', id: 't1', who: null, body: '' });
+  assert.deepStrictEqual(acks, ['[agent:task] ticket t1 re-verifying from the recorded state (was escalated at "verify: merge-check")']);
+  await untilSpawned(f);
+  assert.strictEqual(f.one().verifyHold, undefined);
+  assert.deepStrictEqual(f.created.map((c) => c.name), ['team-reviewer-1-r1']);
+});
+
+const RETRY_REFUSALS = [
+  ['a ticket that is not escalated', (r) => { r.save({ events: [] }); },
+    /^\[agent:task\] error: ticket t1 is not escalated \(done\) — task retry re-runs only a step the loop escalated before a verdict; nothing was re-run$/],
+  ['a step the verb does not cover', (r) => { r.save({ events: [{ at: 1, kind: 'escalated', by: 'ticket-loop', step: 'merge: conflict' }] }); },
+    /^\[agent:task\] error: ticket t1 escalated at "merge: conflict", a step task retry does not re-run — it covers "review: spawn" and a verify check that could not run\. A merge failure is not re-run by this verb: merge the branch yourself and then \[agent:task accept t1\]/],
+  ['a branch that is gone', (r) => { r.save({ worktree: { ...r.f.one().worktree, branch: 'tl-gone' } }); },
+    /^\[agent:task\] error: ticket t1: its branch tl-gone or its tree .* is gone — there is nothing to run the step on; nothing was re-run$/],
+  ['a reviewer already running', (r) => { r.f.seat('team-reviewer-1-r1'); },
+    /^\[agent:task\] error: ticket t1 already has a reviewer running \(team-reviewer-1-r1\) — its verdict lands on the ticket; nothing was re-run$/],
+  ['a verify already running', (r) => { r.save({ loopStep: 'verify' }); },
+    /^\[agent:task\] error: ticket t1 is already verifying — the loop carries it on by itself; nothing was re-run$/],
+  ['a seat that is not the lead', (r) => { r.by = 'team-hand'; },
+    /^\[agent:task\] error: only the team lead \(lead\) can re-run an escalated ticket's step$/],
+];
+
+for (const [name, arrange, want] of RETRY_REFUSALS) {
+  test(`t2821: task retry refuses ${name} and re-runs nothing`, async () => {
+    const r = await escalatedAtReviewSpawn();
+    r.save = (over) => r.f.tstore.save(r.f.team.root, [{ ...r.f.one(), ...over }]);
+    r.by = 'lead';
+    arrange(r);
+    const before = r.f.one();
+    r.retry(r.by);
+    await new Promise((res) => setImmediate(res));
+    const got = r.replies();
+    assert.strictEqual(got.length, 1, got.join(' | '));
+    assert.match(got[0], want);
+    assert.deepStrictEqual(r.acks, []);
+    assert.deepStrictEqual(r.f.created, []);
+    assert.deepStrictEqual(r.f.one(), before);
+  });
+}
