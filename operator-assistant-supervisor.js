@@ -113,6 +113,8 @@ function createSupervisor({
     let disposed = false;
     let restarting = false;
     let lastMessages = null;
+    let wantModel = procModel;
+    let runModel = null;
 
     function clearIdle() {
       if (idleTimer) clearTimer(idleTimer);
@@ -168,8 +170,9 @@ function createSupervisor({
       if (disposed) throw coded(`${name} is disposed`, 'disposed');
       const route = typeof base === 'string' && base ? `${base}/agent/${routeName}/anthropic` : null;
       const childEnv = { ...pick(baseEnv), ...(chan.env || {}), CLODENT_HOME: clodentHome, ANTHROPIC_API_KEY: pre.key, ...(route ? { ANTHROPIC_BASE_URL: route } : {}) };
+      const spawnModel = wantModel;
       const next = createProc({
-        bin, env: childEnv, workDir: procDir, coreFile: promptFile, settingsFile, model: procModel, effort, budgetUsd, spawn,
+        bin, env: childEnv, workDir: procDir, coreFile: promptFile, settingsFile, model: spawnModel, effort, budgetUsd, spawn,
         expectedTools: chan.tools || [], killGroup: groupKill, ...procOptions,
       });
       const started = next.start();
@@ -188,6 +191,7 @@ function createSupervisor({
       });
       proc = next;
       incarnation = minted;
+      runModel = spawnModel;
       procDay = day;
       procBudget = budgetUsd;
       try {
@@ -207,7 +211,7 @@ function createSupervisor({
       wantBudget = budgetUsd;
       if (ensuring) return ensuring;
       ensuring = (async () => {
-        if (proc && (procDay !== day || procBudget !== budgetUsd || proc.state === 'down')) {
+        if (proc && (procDay !== day || procBudget !== budgetUsd || proc.state === 'down' || runModel !== wantModel)) {
           if (inflight || busy) throw coded(`${name} is busy`, 'busy');
           await stopProc(proc);
         }
@@ -248,6 +252,7 @@ function createSupervisor({
 
     async function turn(text, context, { timeoutMs = turnTimeoutMs, retry = null, rebind = null } = {}) {
       const p = await up(false);
+      const turnModel = runModel;
       const first = await runTurn(p, text, context, timeoutMs);
       if (!(first.network && routes.has(p))) return first;
       restarting = true;
@@ -258,6 +263,7 @@ function createSupervisor({
         await stopProc(p);
         if (!again) return { ...first, text: `${name} lost its connection to wirescope mid-turn; not retried, since the turn made a call that may have acted` };
         if (abortReason) throw abortedError();
+        wantModel = turnModel;
         p2 = await up(false);
         if (abortReason) throw abortedError();
         if (rebind) rebind(incarnation);
@@ -351,7 +357,11 @@ function createSupervisor({
       return true;
     }
 
-    return { ensure, setMessages, turn, abort: () => abortWith('aborted'), status, dispose, stop, incarnation: () => incarnation };
+    function useModel(m) {
+      if (typeof m === 'string' && m) wantModel = m;
+    }
+
+    return { ensure, setMessages, turn, abort: () => abortWith('aborted'), status, dispose, stop, incarnation: () => incarnation, useModel, model: () => (proc ? runModel : wantModel) };
   }
 
   const handles = {};
