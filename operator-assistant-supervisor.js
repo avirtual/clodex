@@ -296,7 +296,7 @@ function createSupervisor({
       }
       if (abortReason) {
         if (aborting) await aborting;
-        throw abortedError();
+        throw Object.assign(abortedError(), { partial: p.lastTurn || null }, result ? { result } : {});
       }
       if (result.budgetStop) {
         say({ kind: 'budget-stop', proc: name, pid: p.pid });

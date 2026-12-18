@@ -195,8 +195,8 @@ test('front consults on the worker through its own channel: the consult job cann
     const replies = w.fakeLog().filter((l) => l.call).map((l) => [l.call.tool, l.reply.ok, l.reply.status]);
     assert.deepStrictEqual(replies, [['consult', false, 'not in mandate'], ['consult', true, 'ok'], ['consult', false, 'not in mandate']]);
     const deskSeed = fs.readFileSync(path.join(w.home, 'members', 'front', 'system.md'), 'utf8');
-    for (const v of ['board', 'records', 'consult']) assert.ok(deskSeed.includes(`\n- ${v}: `), v);
-    assert.ok(!deskSeed.includes('- message_lead:'));
+    for (const v of ['board', 'records', 'consult']) assert.ok(deskSeed.includes(`\n- mcp__clodex__${v}: `), v);
+    assert.ok(!deskSeed.includes('- mcp__clodex__message_lead:'));
     assert.deepStrictEqual(w.answers().map((a) => [a.thread, a.via || null]), [['front', ['clodex']], ['clodex', null]]);
     const costDir = path.join(w.home, 'cost');
     const ledger = fs.readdirSync(costDir).flatMap((f) => fs.readFileSync(path.join(costDir, f), 'utf8').trim().split('\n').map((l) => JSON.parse(l)));

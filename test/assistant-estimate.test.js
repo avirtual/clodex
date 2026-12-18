@@ -138,3 +138,10 @@ test('the estimate line reads warm or cold with the bytes it loads', () => {
   assert.strictEqual(estimateLine({ warm: true, bytes: 129000, usd: 0.01, basis: 'default' }), 'next: warm, about 0.01');
   assert.strictEqual(estimateLine({ warm: false, bytes: 129000, usd: 0.38, basis: 'default' }), 'next: cold, loads 129 KB, about 0.38');
 });
+
+test('settleByHand settles a turn recorded as cost unknown, and it then no longer counts as unsettled', () => {
+  const { ledger } = ledgerWith([turn('u', null, { cost: 'unknown', reservedUsd: 0.3 })]);
+  assert.deepStrictEqual(ledger.total(), { usd: 0, unsettled: 1, unsettledUsd: 0.3 });
+  assert.deepStrictEqual(ledger.settleByHand('u', 0.4, NOW), { at: NOW.toISOString(), day: TODAY, id: 'u', kind: 'turn', topic: 'avh', usd: 0.4, byHand: true });
+  assert.deepStrictEqual(ledger.total(), { usd: 0.4, unsettled: 0, unsettledUsd: 0 });
+});

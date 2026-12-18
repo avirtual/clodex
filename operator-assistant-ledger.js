@@ -95,26 +95,26 @@ function createLedger({ dir }) {
     return append({ at: new Date(now).toISOString(), day: localDay(now), id, kind: 'dispatch', topic, ...(marker ? { marker } : {}), reservedUsd });
   }
 
-  function settle({ id, now, day, topic, marker = null, model, result, error = null, tag = null }) {
+  function settle({ id, now, day, topic, marker = null, model, result, error = null, tag = null, costUnknown = false, reservedUsd = 0 }) {
     const u = (result && result.usage) || {};
     const requests = result ? result.numRequests : 0;
     const t = normTag(tag, requests);
     return append({
       at: new Date(now).toISOString(), day, id, kind: 'turn', topic, ...(marker ? { marker } : {}), model,
-      usd: result ? result.costUsd : 0,
+      ...(costUnknown ? { usd: null, cost: 'unknown', reservedUsd } : { usd: result ? result.costUsd : 0 }),
       in: u.input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, out: u.output_tokens || 0,
       requests, error, ...(t ? { tag: t } : {}),
     });
   }
 
   function settleByHand(id, usd, now = Date.now()) {
-    const open = turns().find((t) => t.id === id && t.kind === 'dispatch');
+    const open = turns().find((t) => t.id === id && (t.kind === 'dispatch' || (t.kind === 'turn' && t.cost === 'unknown')));
     if (!open) return null;
     return append({ at: new Date(now).toISOString(), day: open.day, id, kind: 'turn', topic: open.topic, usd: round6(Number(usd) || 0), byHand: true });
   }
 
   function unsettledOf(ts) {
-    const open = ts.filter((t) => t.kind === 'dispatch');
+    const open = ts.filter((t) => t.kind === 'dispatch' || t.cost === 'unknown');
     return { unsettled: open.length, unsettledUsd: round6(sum(open.map((t) => Number(t.reservedUsd) || 0))) };
   }
 

@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Assistant: when a member's tool calls are refused or a turn runs out of time, the operator is told it failed and the turn's cost is recorded; member prompts name tools exactly as they must be called.
+
 ## 5.256.0 — 2026-12-18
 
 - Assistant: looks up project records kept on another machine it holds a team on, and says what is still waiting right after it answers a permission request.

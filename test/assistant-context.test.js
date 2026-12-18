@@ -41,7 +41,7 @@ Closed and not listed: 6 clauses in 2 records. Rejected files: 1.
 
 const HEADER = '[Dispatch context from the host, for this turn only: it will not be in your history. Now: 2026-12-14 09:12Z.]\n';
 const ALL_SENTENCE = 'Attached: every record of avh (6 of 6).';
-const PARTIAL_SENTENCE = 'Attached: 5 of 6 records, every record with an open clause and none of the 1 record superseded in full; 1 older record is not loaded and can be read with the records tool.';
+const PARTIAL_SENTENCE = 'Attached: 5 of 6 records, every record with an open clause and none of the 1 record superseded in full; 1 older record is not loaded and can be read with mcp__clodex__records.';
 const NONE_SENTENCE = 'No record of avh is loaded for this dispatch: records exist and are not loaded, 6 of 6, as they do not fit. An answer that rests on them must say they are not loaded here, never that nothing was decided.';
 
 test('the card of the fixture scope is the literal card', () => {
@@ -96,7 +96,7 @@ test('tier partial drops the settled record and says what is not loaded', () => 
   assert.deepStrictEqual(c.attached, ['avh-20261209-h4tn', 'avh-20261210-q9zx', 'avh-20261212-k3fq', 'avh-20261213-a1b2', 'avh-20261213-c3d4']);
   assert.ok(c.text.startsWith(`${HEADER}\n${PARTIAL_SENTENCE}\n\n=== records/avh-20261209-h4tn.md, dated 2026-12-09 20:35Z\n`));
   assert.ok(!c.text.includes('=== records/avh-20261201-p7ma.md'));
-  assert.strictEqual(c.bytes, 2095);
+  assert.strictEqual(c.bytes, 2099);
 });
 
 test('tier none attaches no record and says they exist', () => {
@@ -144,7 +144,7 @@ test('a whole record shows on its first line the date it happened: at when prese
   assert.ok(h.text.includes('\n=== records/dated-20261213-at01.md, dated 2026-12-12 21:45Z\nid: dated-20261213-at01\n'), h.text);
   assert.ok(h.text.includes('\n=== records/dated-20261213-rec1.md, dated 2026-12-13 03:10Z\nid: dated-20261213-rec1\n'), h.text);
   assert.deepStrictEqual([...context.wholeIn([{ content: h.text }])].sort(), ['dated-20261213-at01', 'dated-20261213-rec1']);
-  assert.ok(h.text.endsWith('read them with the records tool. The newest record here is from 2026-12-13 03:10Z.\n'), h.text);
+  assert.ok(h.text.endsWith('read them with mcp__clodex__records. The newest record here is from 2026-12-13 03:10Z.\n'), h.text);
 });
 
 test('the head holds no clock: two builds at different times are byte-identical, and the time is in the turn context only', () => {

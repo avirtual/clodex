@@ -6,6 +6,7 @@ const path = require('path');
 const card = require('./operator-assistant-card.js');
 const retrieve = require('./operator-assistant-retrieve.js');
 const { FEED_HEAD } = require('./operator-assistant-topics.js');
+const { callName } = require('./operator-assistant-channel.js');
 
 const { isOpen, readScope } = card;
 
@@ -101,7 +102,7 @@ function partialSentence(order, picked) {
   const attached = order.filter((o) => picked.has(o.e)).map((o) => o.e.record.recorded_at).sort()[0];
   const older = out.every((o) => o.e.record.recorded_at < attached);
   return `Attached: ${picked.size} of ${plural(order.length, 'record')}, ${andList(parts)}; `
-    + `${out.length} ${older ? 'older ' : ''}${out.length === 1 ? 'record is' : 'records are'} not loaded and can be read with the records tool.\n`;
+    + `${out.length} ${older ? 'older ' : ''}${out.length === 1 ? 'record is' : 'records are'} not loaded and can be read with ${callName('records')}.\n`;
 }
 
 function fitRecords(all, rows, measure, maxBytes, lead) {
@@ -147,7 +148,7 @@ const HEAD_RECORD_BYTES = 24000;
 const SENTENCE_ROOM = 1024;
 const FEED_MAX_RECORDS = 8;
 const FEED_MAX_BYTES = 16000;
-const INDEX_HEAD = '=== Index of the records not loaded whole above, newest first: id, date, kind, topics, status. Metadata only: it says nothing of what a record decided; read the record whole with the records tool for that.\n';
+const INDEX_HEAD = `=== Index of the records not loaded whole above, newest first: id, date, kind, topics, status. Metadata only: it says nothing of what a record decided; read the record whole with ${callName('records')} for that.\n`;
 const RECORD_MARK_RE = /^=== records\/(\S+)\.md(?:, dated [^\n]*)?$/gm;
 
 function recordsKey(root, scope, extra) {
@@ -180,13 +181,13 @@ function dateRange(metas) {
 
 function headSentence({ scope, topic, total, whole, listed, slugCount, newest }) {
   const slug = topic
-    ? `This thread is about ${scope}/${topic}: its head starts from the ${plural(slugCount, 'record')} whose topics name ${topic}; the host-selected records and the records tool reach the whole scope ${scope}. `
+    ? `This thread is about ${scope}/${topic}: its head starts from the ${plural(slugCount, 'record')} whose topics name ${topic}; the host-selected records and ${callName('records')} reach the whole scope ${scope}. `
     : '';
   const dated = ` The newest record here is from ${retrieve.minuteText(newest)}.`;
-  if (whole === total) return `${slug}Loaded whole above: every record of ${scope} (${total} of ${total}). Records written later are named in the dispatch context; read them with the records tool.${dated}\n`;
+  if (whole === total) return `${slug}Loaded whole above: every record of ${scope} (${total} of ${total}). Records written later are named in the dispatch context; read them with ${callName('records')}.${dated}\n`;
   const held = whole ? `${whole} of the ${total} records of ${scope}, those with an open clause first, then the newest` : `no record of ${scope}`;
   return `${slug}Loaded whole above: ${held}. Listed in the index by metadata only: ${listed}. Neither loaded nor listed: ${total - whole - listed}. `
-    + `What you hold is a selection: anything not shown whole in this thread must be looked up with the records tool before you answer about it.${dated}\n`;
+    + `What you hold is a selection: anything not shown whole in this thread must be looked up with ${callName('records')} before you answer about it.${dated}\n`;
 }
 
 function head(scope, { records, root, topic = null, notes = '' }) {
@@ -306,7 +307,7 @@ function ageLine(scope, newest, now) {
 function turnContext(scope, { now = Date.now(), siblings = [], fresh = [], superseded = [], newest = null }) {
   const note = [...ageLine(scope, newest, now), ...(siblings.length ? [fanOutNote(scope, siblings)] : [])];
   const gone = superseded.length ? [`${superseded.join('\n')}\n`] : [];
-  const listed = fresh.length ? [`Records written or changed since this thread's head was built, by metadata only (read one whole with the records tool):\n${fresh.join('\n')}\n`] : [];
+  const listed = fresh.length ? [`Records written or changed since this thread's head was built, by metadata only (read one whole with ${callName('records')}):\n${fresh.join('\n')}\n`] : [];
   return compose(now, [...note, ...gone, ...listed]);
 }
 

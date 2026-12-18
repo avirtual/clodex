@@ -6,6 +6,8 @@ const { mintIntentCredential, createIntentSocketServer } = require('./intent-soc
 const SOCK_FILE = 'tools.sock';
 const CATALOG_FILE = 'mcp-tools.json';
 const SOCK_PATH_MAX = 103;
+const TOOL_PREFIX = 'mcp__clodex__';
+const callName = (name) => `${TOOL_PREFIX}${name}`;
 
 class SocketPathError extends Error {
   constructor(sockPath) {
@@ -50,4 +52,4 @@ async function createChannel({ net, fs, crypto, dir, catalog, handle, log }) {
   return { env: { CLODEX_INTENT_SOCK: sockPath, CLODEX_INTENT_CRED: cred }, stop, sockPath, catalogPath };
 }
 
-module.exports = { createChannel, catalogDoc, SocketPathError, SOCK_PATH_MAX, SOCK_FILE, CATALOG_FILE };
+module.exports = { createChannel, catalogDoc, callName, SocketPathError, SOCK_PATH_MAX, SOCK_FILE, CATALOG_FILE, TOOL_PREFIX };

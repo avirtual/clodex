@@ -11,6 +11,11 @@ const STDERR_KEEP = 4096;
 const INIT_TIMEOUT_MS = 60000;
 const TURN_TIMEOUT_MS = 600000;
 const STOP_TIMEOUT_MS = 5000;
+const REFUSED_STOP = 5;
+const REFUSED_TEXT = 'I could not answer this: my tools were refused.';
+const USAGE_KEYS = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'];
+
+const refusedCall = (b) => b && b.type === 'tool_result' && b.is_error === true && typeof b.content === 'string' && b.content.startsWith('unknown tool ');
 
 function versionAtLeast(found, min = MIN_VERSION) {
   const a = String(found).split('.').map(Number);
@@ -53,6 +58,7 @@ function createProc({
   let lastTotal = 0;
   let stderr = '';
   let skipped = 0;
+  let lastSeen = null;
   const state = { value: 'down', init: null };
   const exitHandlers = [];
 
@@ -78,7 +84,23 @@ function createProc({
       if (o.response.subtype !== 'success') return settle('reject', new Error(`set_messages failed: ${o.response.error}`));
       return settle('resolve', { count: o.response.response && o.response.response.message_count });
     }
+    if (pending.kind === 'turn' && o.type === 'user' && o.message && Array.isArray(o.message.content)) {
+      for (const b of o.message.content) {
+        if (!b || b.type !== 'tool_result') continue;
+        if (refusedCall(b)) { pending.seen.refused += 1; pending.seen.run += 1; } else pending.seen.run = 0;
+      }
+      if (pending.seen.run >= REFUSED_STOP && !pending.refusedStop) {
+        pending.refusedStop = true;
+        interrupt();
+      }
+      return;
+    }
     if (pending.kind === 'turn' && o.type === 'assistant' && o.message && Array.isArray(o.message.content)) {
+      const u = o.message.usage;
+      if (u && typeof u === 'object') {
+        pending.seen.requests += 1;
+        for (const k of USAGE_KEYS) pending.seen.usage[k] += Number(u[k]) || 0;
+      }
       const said = o.message.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('');
       if (said.trim()) pending.said = said;
       return;
@@ -87,11 +109,12 @@ function createProc({
       const total = Number(o.total_cost_usd) || 0;
       const costUsd = Math.round((total - lastTotal) * 1e6) / 1e6;
       lastTotal = total;
-      const isError = !!o.is_error;
+      const refused = !!pending.refusedStop;
+      const isError = refused || !!o.is_error;
       const final = typeof o.result === 'string' ? o.result : '';
-      const text = !isError && !final.trim() && pending.said ? pending.said : final;
+      const text = refused ? REFUSED_TEXT : !isError && !final.trim() && pending.said ? pending.said : final;
       return settle('resolve', {
-        text, isError, stopReason: o.stop_reason || null, usage: o.usage || {}, costUsd,
+        text, isError, ...(refused ? { refused: true } : {}), stopReason: o.stop_reason || null, usage: o.usage || {}, costUsd,
         numRequests: o.num_turns || 0, ms: Date.now() - pending.t0, budgetStop: isError && text.startsWith('[clodent:budget]'),
         network: isError && !!o.api_error && o.api_error.type === 'network_error',
       });
@@ -160,6 +183,7 @@ function createProc({
       }, limitMs);
       const done = (fn) => (v) => { clearTimeout(timer); fn(v); };
       pending = { kind, resolve: done(resolve), reject: done(reject), t0: Date.now(), ...extra };
+      if (extra.seen) lastSeen = extra.seen;
       c.stdin.write(`${JSON.stringify(obj)}\n`);
     });
   }
@@ -171,7 +195,8 @@ function createProc({
 
   function turn(text, context) {
     if (typeof context !== 'string' || !context) return Promise.reject(new Error('turn context must be a non-empty string'));
-    return send({ type: 'user', message: { role: 'user', content: text }, turn_context: context }, 'turn');
+    const seen = { refused: 0, run: 0, requests: 0, usage: Object.fromEntries(USAGE_KEYS.map((k) => [k, 0])) };
+    return send({ type: 'user', message: { role: 'user', content: text }, turn_context: context }, 'turn', { seen });
   }
 
   function stop() {
@@ -201,8 +226,9 @@ function createProc({
     get pid() { return child ? child.pid : null; },
     get init() { return state.init; },
     get skipped() { return skipped; },
+    get lastTurn() { return lastSeen ? { refused: lastSeen.refused, numRequests: lastSeen.requests, usage: { ...lastSeen.usage } } : null; },
     onExit: (fn) => exitHandlers.push(fn),
   };
 }
 
-module.exports = { createProc, clodentVersion, versionAtLeast, argvFor, MIN_VERSION };
+module.exports = { createProc, clodentVersion, versionAtLeast, argvFor, MIN_VERSION, REFUSED_STOP, REFUSED_TEXT };

@@ -223,8 +223,9 @@ function createActs({
     return e;
   }
 
-  function gateRefusal(job, verb, refusal, extra = {}) {
-    const e = { kind: 'act', state: 'refused', gate: refusal.status, reason: refusal.error, verb: String(verb), job: job && job.id != null ? job.id : null, trigger: job && job.trigger != null ? job.trigger : null, ...extra };
+  function gateRefusal(job, verb, given, extra = {}) {
+    const { operator, ...refusal } = given;
+    const e = { kind: 'act', state: 'refused', gate: refusal.status, reason: operator || refusal.error, verb: String(verb), job: job && job.id != null ? job.id : null, trigger: job && job.trigger != null ? job.trigger : null, ...extra };
     try {
       note(e, now());
     } catch (err) {
