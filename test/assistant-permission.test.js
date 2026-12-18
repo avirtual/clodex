@@ -131,8 +131,12 @@ test('a screen dialog is queued once across two fetches and a restart, listed in
     assert.strictEqual(quiet.length, 1);
     const { seq, at, ...fields } = quiet[0];
     assert.deepStrictEqual(fields, { t: 'event', id: `${NODE}:1:clodex@7:hold:["clodex-boss","i3",9]`, member: 'clodex', kind: 'hold', team: 'clodex', seat: 'clodex-boss', incarnation: 'i3', ts: 9, source: `${NODE}:1:clodex@7` });
-    const lines = [...new Set(again.inputs().flatMap((l) => JSON.stringify(l.in).match(/\[host\] Waiting for permission:[^"\\]*/g) || []))];
-    assert.deepStrictEqual(lines, ['[host] Waiting for permission: #1 seat clodex-hand on clodex; seat clodex-boss on clodex (answer at that machine).']);
+    const lines = [...new Set(again.inputs().flatMap((l) => JSON.stringify(l.in).match(/\[host\] Waiting for permission[^"\\]*/g) || []))].sort();
+    assert.deepStrictEqual(lines, [
+      '[host] Waiting for permission on team clodex (this machine), seat clodex-boss: it can only be answered at that machine.',
+      '[host] Waiting for permission: #1 on team clodex (this machine), seat clodex-hand.',
+      '[host] Waiting for permission: #1 seat clodex-hand on clodex; seat clodex-boss on clodex (answer at that machine).',
+    ]);
     const reply = fs.readFileSync(path.join(again.home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((l) => l.call && l.call.tool === 'holds').reply;
     assert.ok(JSON.stringify(reply).includes('seat clodex-boss on team clodex (this machine), no number; answerable: false; reason: <<< a dialog on the seat screen: answer it in the seat terminal >>>'));
     const handles = JSON.parse(fs.readFileSync(path.join(again.home, 'holds.json'), 'utf8'));
