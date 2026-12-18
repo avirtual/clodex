@@ -289,7 +289,7 @@ function createConversation({
     if (!holdsOf) {
       return sourcesOf(member).map((t) => {
         const [team, peer] = t.split(' on ');
-        return peer === undefined ? { team } : { team, peer, client: true, allows: Object.keys(ASK_WORDS) };
+        return peer === undefined ? { team } : { team, peer, client: false };
       });
     }
     let rows = [];
@@ -299,6 +299,7 @@ function createConversation({
 
   function holdState(h, readOnly, off) {
     if (readOnly) return 'read only this turn';
+    if (h.live === false || h.stale === true || h.replaced === true) return 'read only';
     let acts = Object.keys(ASK_WORDS);
     if (h.peer !== undefined) {
       if (!h.client) return h.older ? 'older Clodex' : 'read only';
@@ -701,12 +702,12 @@ function createConversation({
     const batch = events && (kind === 'operator' || kind === 'followup') ? events.take(thread, at, { earlier: kind === 'operator', across: kind === 'operator' && (thread === FRONT || fanned) }) : null;
     const extra = [fed, front, batch && batch.text, tail.text, ...parts];
     let r = await runJob(job, text, extra, { siblings, replyTo });
-    const yours = r.outcome === 'decline' && !job.handedTo && !(request && request.stopped) ? ownSource(thread, r.needs) : null;
+    const acted = job.sent.length > 0 || r.tools.some((c) => ASK_WORDS[c.tool]);
+    const yours = r.outcome === 'decline' && !acted && !job.handedTo && !(request && request.stopped) ? ownSource(thread, r.needs) : null;
     if (yours) {
       const first = { r, job };
       job = made();
-      job.sent.push(...first.job.sent);
-      r = await runJob(job, text, [...extra, `[host] That team is yours: ${yours}. Answer, or ask its lead.`], { siblings, replyTo });
+      r = await runJob(job, text, [...extra, `[host] That team is yours: ${yours}. ${job.mandate.verbs.some((v) => ASK_WORDS[v]) ? 'Answer, or ask its lead.' : 'Answer.'}`], { siblings, replyTo });
       const sum = (a, b) => (a === null || a === undefined ? b : b === null || b === undefined ? a : a + b);
       r = { ...r, usd: sum(first.r.usd, r.usd), ms: sum(first.r.ms, r.ms), tools: [...first.r.tools, ...r.tools] };
     }

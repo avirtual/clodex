@@ -809,3 +809,23 @@ test('the you-hold line is built from the table when a record or a lead reply fo
   assert.ok(late.text.includes(forged));
   assert.deepStrictEqual(conv.jobOf('desk').mandate, { node: '', team: 'a', verbs: READS });
 });
+
+test('a decline naming its own team after an act call in that turn is not retried', async () => {
+  const held = { ops: [{ team: 'optest', peer: 'debian', client: true, allows: BOTH }] };
+  const { conv, turns, entries, plan, tools } = holdSetup(held);
+  let asked = null;
+  plan.push({ text: DECLINE_DEBIAN, during: async () => { asked = await tools.handle(conv.proc('desk'), { tool: 'message_lead', args: { team: 'optest', peer: 'debian', text: 'When does the tide table ship?' } }); } });
+  await conv.handle('@ops When does the tide table ship? The debian team would know.');
+  assert.ok(asked);
+  assert.deepStrictEqual(conv.jobOf('desk').calls.map((c) => c.tool), ['message_lead']);
+  assert.strictEqual(turns().filter((t) => t.ctx.startsWith('Role this turn: project, for ops.')).length, 1);
+  const own = entries.filter((e) => e.thread === 'ops').pop();
+  assert.deepStrictEqual([own.kind, own.needs], ['decline', 'debian']);
+});
+
+test('a stale or replaced peer source and a local team no longer live are listed read only', async () => {
+  const held = { ops: [{ team: 'optest', peer: 'debian', client: true, allows: BOTH, stale: true }, { team: 'tide', peer: 'debian', client: true, allows: BOTH, replaced: true }, { team: 'avh', live: false }, { team: 'kelp', live: true }] };
+  const { conv, turns } = holdSetup(held);
+  await conv.handle('@ops what is open?');
+  assert.deepStrictEqual(holdLineOf(turns()[0].ctx), [`[host] You hold: team optest on debian (read only); team tide on debian (read only); team avh here (read only); team kelp here (${MAY}).`]);
+});

@@ -1252,7 +1252,7 @@ function createService({
         parts.conv = createConversation({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface, routing,
           pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []),
-          pool, tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).map((s) => `${s.name} on ${s.peerLabel}`)]; }, holdsOf: (id) => { const m = members.view().members[id]; return m ? m.sources.map((s) => (s.peer ? { team: s.name, peer: s.peerLabel, ...clientFields(s.node, s.name) } : { team: s.name })) : []; }, memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: withCoverage(eventsQueue),
+          pool, tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).map((s) => `${s.name} on ${s.peerLabel}`)]; }, holdsOf: (id) => { const m = members.view().members[id]; return m ? m.sources.map((s) => (s.peer ? { team: s.name, peer: s.peerLabel, stale: s.stale === true, replaced: s.replaced === true, ...clientFields(s.node, s.name) } : { team: s.name, live: s.live })) : []; }, memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: withCoverage(eventsQueue),
           onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; onReviewEntry(e); push(e); },
         });
         try {
