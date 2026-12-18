@@ -37,7 +37,7 @@ const result = (text, total, stop = 'end_turn') => ({ type: 'result', subtype: '
 
 async function runTurn(script, tools = [], later = []) {
   const stdin = [];
-  const proc = createProc({ bin: '/fake/clodent', env: {}, workDir: '/tmp', coreFile: '/fake/core.md', settingsFile: '/fake/s.json', model: 'm', effort: 'low', budgetUsd: 1, spawn: fakeSpawn(script, stdin, tools, later), expectedTools: tools, killGroup: () => true, randomId: () => 'id' });
+  const proc = createProc({ bin: '/fake/clodent', env: {}, workDir: '/tmp', coreFile: '/fake/core.md', settingsFile: '/fake/s.json', model: 'm', effort: 'low', budgetUsd: 1, spawn: fakeSpawn(script, stdin, tools, later), expectedTools: tools, turnTimeoutMs: 2000, killGroup: () => true, randomId: () => 'id' });
   await proc.start();
   try {
     const r = await proc.turn('[operator] what changed?', 'ctx');
