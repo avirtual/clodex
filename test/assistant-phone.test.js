@@ -509,7 +509,7 @@ test('operator-rendered text never names a tool identifier: the card, a hold blo
   const recRoot = mkTmpRoot('aphone-card-');
   fs.mkdirSync(path.join(recRoot, 'owe', 'records'), { recursive: true });
   for (let i = 0; i < 200; i += 1) {
-    const id = `owe-202612${String(1 + (i % 28)).padStart(2, '0')}-${String(i).padStart(4, '0').replace(/\d/g, (d) => 'abcdefghij'[d])}`;
+    const id = `owe-20261201-${String(i).padStart(4, '0').replace(/\d/g, (d) => 'abcdefghij'[d])}`;
     fs.writeFileSync(path.join(recRoot, 'owe', 'records', `${id}.md`), `id: ${id}\nscope: owe\nnode: murmur\nwriter: owe-lead\nrecorded_at: 2026-12-01T10:00:00Z\nkind: question\ntopics: ladder\ntaken_by: self\nowner: owe-lead\ndue: 2026-12-31T00:00:00Z\n\nc1 statement: Which rung ${i} of the ladder pays the most for each lap on the long track.\n`);
   }
   const brief = card.build('owe', { records, root: recRoot, now: null, brief: true }).text;
