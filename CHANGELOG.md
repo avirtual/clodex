@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.254.0 — 2026-12-18
+
 - Assistant: tells you when a seat on any team it holds is waiting for a permission, shows the exact request, and allows or denies the one you name; it never answers a request you were not shown.
 - Assistant: permission requests from seats a lead spawned outside a role are heard too, and you can answer a request from the phone once it has been shown there.
 
