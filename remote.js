@@ -213,7 +213,7 @@ class RemoteServer {
                 hostLabel, version, srcDir, voiceCapable, getWebInfo, getWirescopeInfo, getAttachInfo, sendInput, resizePty, onControlChange,
                 query, createSession, killSession, restartSession, getCatalogs, nodeLogFile,
                 seatImport, importCreate, setClientToken,
-                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamIdentity, teamOfSeat, seatTeams, attentionOf, opRecords, opOps, resolveLead, deliverOperatorAct, permissionHolds, permissionHoldTeams, answerPermission,
+                listPeers, getPeer, listTeams, getTeam, listTickets, opClients, teamIdentity, teamOfSeat, seatTeams, attentionOf, opRecords, opTeamReads, opOps, resolveLead, deliverOperatorAct, permissionHolds, permissionHoldTeams, answerPermission,
                 listSandboxes, getSandbox, listAgents, getAgent, listWorktrees,
                 listDocs, getDoc, getDocSection, searchDocs,
                 getSessionArgs, setSessionArgs, describeSession,
@@ -275,6 +275,7 @@ class RemoteServer {
     this._seatTeams = typeof seatTeams === 'function' ? seatTeams : null;
     this._attentionKind = typeof attentionOf === 'function' ? attentionOf : null;
     this._opRecords = opRecords || null;
+    this._opTeamReads = opTeamReads || null;
     this._startedAt = Number.isFinite(startedAt) ? startedAt : null;
     this._packaged = packaged === true;
     this._opEvents = opEvents || null;
@@ -1080,6 +1081,7 @@ class RemoteServer {
     else if (sub.length === 1 && sub[0] === 'seats') verb = 'seats';
     else if (sub.length === 3 && sub[0] === 'seats' && sub[2] === 'output') verb = 'seat_output';
     else if (sub.length === 3 && sub[0] === 'seats' && sub[2] === 'files') verb = 'seat_files';
+    if (sub.length === 1 && (sub[0] === 'activity' || sub[0] === 'cost')) return this._handleOpV1TeamRead(res, client, team, sub[0], url);
     if (!verb) return this._json(res, 404, { ok: false, error: 'not found' });
     if (client && !this._opClients.allows(client.id, team, verb)) {
       return this._json(res, 403, { ok: false, error: 'not granted', team, verb });
@@ -1109,6 +1111,23 @@ class RemoteServer {
     const seat = sub[1];
     if (!NAME_RE.test(seat) || this._seatTeam(seat) !== team) return this._json(res, 404, { ok: false, error: 'Seat not found' });
     return this._handleTranscript(seat, url, res);
+  }
+
+  _handleOpV1TeamRead(res, client, team, what, url) {
+    if (client && !this._opClients.allows(client.id, team, 'board')) return this._json(res, 403, { ok: false, error: 'not granted', team, verb: 'board' });
+    if (!this._opTeamReads || typeof this._opTeamReads[what] !== 'function') return this._json(res, 501, { ok: false, error: `${what} not available` });
+    const q = (k) => { const v = url.searchParams.get(k); return v === null ? undefined : v; };
+    let r;
+    try {
+      r = this._opTeamReads[what](what === 'activity'
+        ? { team, since: q('since'), until: q('until'), kind: q('kind'), after: q('after') }
+        : { team, since: q('since'), until: q('until') });
+    } catch (e) { return this._json(res, 500, { ok: false, error: e.message }); }
+    if (!r || !r.ok) {
+      const status = r && r.code === 'not found' ? 404 : r && r.code === 'invalid' ? 400 : 500;
+      return this._json(res, status, { ok: false, error: (r && r.error) || `${what} failed` });
+    }
+    return this._json(res, 200, { ok: true, [what]: r.value });
   }
 
   _handleOpV1Holds(res, client, url) {

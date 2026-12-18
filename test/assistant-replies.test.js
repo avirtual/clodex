@@ -12,7 +12,7 @@ const { createReplies, replyText, lateText, noticeText, endedText } = require('.
 const KEY = 'sk-ant-api03-FAKE-literal-key-9f8e7d';
 const T0 = Date.parse('2026-12-14T10:00:00.000Z');
 const RECORD = 'id: clodex-20261201-aaaa\nscope: clodex\nnode: murmur\nwriter: clodex-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n';
-const READS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host'];
+const READS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost'];
 const QUESTION = 'Is t7 merged?';
 const CURSOR = { file: '/t/clodex-lead.jsonl', bytes: 500 };
 

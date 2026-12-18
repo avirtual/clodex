@@ -1,7 +1,7 @@
 [
   {
     "name": "board",
-    "description": "A team's tickets, one line each: id, state, assignee, title. The first line counts open, in verify and closed; then every open ticket, those in verify or merging, and the most recently closed until 12 KB. Omit team to use your job's team; front gets one count line per team.",
+    "description": "The current board only: what is open now. One line per ticket: id, state, assignee, title. The first line counts open, in verify and closed; then every open ticket, those in verify or merging, and the most recently closed until 12 KB. It has no time window and no review history: for what happened in a period, use activity. Omit team to use your job's team; front gets one count line per team.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -82,7 +82,7 @@
   },
   {
     "name": "inbox",
-    "description": "The operator's inbox notes, newest first.",
+    "description": "The operator's inbox notes, newest first. The first line gives how many are shown and how many there are in all; say both.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -119,6 +119,36 @@
       "type": "object",
       "properties": {
         "team": { "type": "string", "description": "Team whose project checkout gives the release facts." }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "activity",
+    "description": "What happened on a team in a period: which tickets were filed, merged, closed without a merge, reworked (two or more review rounds), rejected, escalated or cancelled. Counted by the host from the ticket store and its archive, never estimated: first the counts for the window, then one row per ticket that changed in it, with its state now, close time, review rounds, each reject's first line and time, each escalation's step, the cancel reason and the merge commit. Escalated, cancelled and reworked tickets come first, then the newest. Rows are capped: the reply says how many it did not show and the after value that continues. Use since \"last\" for what is new since the operator last asked. Omit team to use your job's team.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "team": { "type": "string", "description": "Team name." },
+        "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
+        "since": { "type": "string", "description": "Start, an ISO time such as 2026-12-11T00:00:00Z, or \"last\" for the time of this conversation's last activity read of the team. Default: 24 hours before until." },
+        "until": { "type": "string", "description": "End, an ISO time; default now. The window is at most 31 days." },
+        "kind": { "type": "string", "enum": ["filed", "merged", "done", "cancelled", "escalated", "rejected", "reworked"], "description": "Only rows of this kind; done means closed without a merge. The counts stay for the whole window." },
+        "after": { "type": "string", "description": "The after value a capped reply gave, to read the next rows of the same window." }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "cost",
+    "description": "What a team's work cost in a period, in USD, summed by the host from the team's cost file: ticket hands, review rounds and standing seats such as the lead, the total, and the five tickets that cost most. The reply says what it covers and what it does not: the Assistant's own spend and spend not yet booked are not in it. Omit team to use your job's team.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "team": { "type": "string", "description": "Team name." },
+        "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
+        "since": { "type": "string", "description": "Start, an ISO time, or \"last\" for the time of this conversation's last activity read of the team. Default: 24 hours before until." },
+        "until": { "type": "string", "description": "End, an ISO time; default now. The window is at most 31 days." }
       },
       "additionalProperties": false
     }

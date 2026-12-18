@@ -30,7 +30,7 @@ function fanOutNote(scope, siblings) {
 }
 
 function recordText(entry) {
-  return `=== records/${entry.record.id}.md, dated ${retrieve.recordDate(entry.record)}\n${entry.text.trimEnd()}\n`;
+  return `=== records/${entry.record.id}.md, dated ${retrieve.recordDate(entry.record)}\n${entry.text.trimEnd()}\n${retrieve.recordedLine(entry.record)}\n`;
 }
 
 function ageWords(ms) {

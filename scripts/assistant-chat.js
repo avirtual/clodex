@@ -11,6 +11,7 @@ const { parseArgs, readKey, childEnvFor, checkClodent } = require('../operator-a
 const headlessLock = require('../headless-lock.js');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('../operator-assistant-routing.js');
 const { BOX_HOLD_STEP, NAME_RE: TEAM_RE } = require('../operator-assistant-events.js');
+const { createTeamReads } = require('../ticket-activity.js');
 
 const EXIT_WAIT_MS = 10000;
 const TICKET_POLL_MS = 30 * 1000;
@@ -97,8 +98,8 @@ function toolLines(e) {
 
 const SCRIPT_LEAVES_OUT = Object.freeze(['teamOfSeat', 'transcriptPath', 'tailMessages', 'notifications']);
 
-function localPortDeps({ ticketsStore, loadManifest, fs, recordsRoot, hostInfo, sessions = () => [] }) {
-  return { ticketsStore, loadManifest, sessions, execFile: require('child_process').execFile, fs, path, recordsLib: records, recordsRoot, hostInfo };
+function localPortDeps({ ticketsStore, loadManifest, fs, recordsRoot, hostInfo, sessions = () => [], teamsDir = null }) {
+  return { ticketsStore, loadManifest, sessions, execFile: require('child_process').execFile, fs, path, recordsLib: records, recordsRoot, hostInfo, teamReads: createTeamReads({ ticketsStore, loadManifest, teamsDir, fs, path }) };
 }
 
 async function runTools({ team: toolsTeam, boardFile, o, env, input, output, print, fail, tty, version, noRouter, pollTimers, openStore }) {

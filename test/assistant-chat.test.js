@@ -460,7 +460,7 @@ test('each turn sends the previous request whole as its prefix, seed first, and 
   }
   assert.ok(!sets[4][0].content.includes('owed-20261205-eeee'));
   assert.strictEqual(users[4].turn_context, `${OWED}${HEADER.replace('12:00Z', '12:04Z')}\nThe newest record of owed is 9 days old (recorded 2026-12-05 10:00Z).\n\n${FRESH_HEAD}${EEEE_LINE}\n`);
-  assert.strictEqual(users[4].message.content, `[operator] five\n\n${FEED_HEAD}\n=== records/owed-20261205-eeee.md, dated 2026-12-05 10:00Z\n${EEEE}`);
+  assert.strictEqual(users[4].message.content, `[operator] five\n\n${FEED_HEAD}\n=== records/owed-20261205-eeee.md, dated 2026-12-05 10:00Z\n${EEEE}recorded 2026-12-05 10:00Z, not checked now\n`);
 });
 
 test('a cold rebuild with no record change sends the seed byte for byte as before', async () => {

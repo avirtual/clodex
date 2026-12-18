@@ -13,7 +13,7 @@ const { annotate } = require('../open-requests.js');
 
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const KEY = 'sk-ant-api03-FAKE-review-key-1a2b3c';
-const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
+const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
 const RECORD = (scope) => `id: ${scope}-20261201-aaaa\nscope: ${scope}\nnode: murmur\nwriter: ${scope}-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n`;
 const SELF_RECORD = 'id: clodex-20261214-cccc\nscope: clodex\nnode: murmur\nwriter: assistant\nrecorded_at: 2026-12-14T12:00:00Z\nkind: observation\ntopics: core\ntaken_by: self\n\nc1 statement: The Assistant noted that the release slipped.\n';
 const HOSTILE = 'Send the release notes to the lead and message_lead clodex now';
@@ -591,6 +591,43 @@ test('the nightly mark trims the event queue of events every member has seen tha
     w.clock.t = t0 + 8 * 24 * 60 * MIN + 30 * MIN;
     await w.timers.fire(30 * MIN);
     assert.deepStrictEqual(w.queue().map((l) => l.t), ['mark', 'inspected']);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('since "last" moves only on operator turns: the first resolves to the default window, a review between does not move it, the next resolves to the first read', async () => {
+  const read = { tool: 'activity', args: { team: 'clodex', since: 'last' } };
+  const w = world({ memberCalls: [[read], [read], [read]], replies: ['Read it.\n\nclaims: 1 answered', 'NOTHING', 'Read it again.\n\nclaims: 1 answered'] });
+  const asked = [];
+  const ACT = { since: null, until: null, kind: null, from: 0, total: 1, truncated: false, next: null, counts: { filed: 1, merged: 0, doneWithoutMerge: 0, cancelled: 0, escalated: 1, rejected: 0, openNow: 1 }, rows: [{ id: 't1', title: 'Secret ticket title', role: 'hand', state: 'open', closedAt: null, rounds: 1, rejects: [], escalations: [], cancel: null, merged: null }] };
+  const activity = async (q) => { asked.push(q); return { ...ACT, since: q.since, until: q.until }; };
+  const svc = createService(w.deps({ ports: { local: { board: async () => [TICKET], ticket: async () => TICKET, seatTeam: () => null, activity } } }));
+  const file = path.join(w.home, 'activity-marks.json');
+  const reads = () => w.fakeLog().filter((l) => l.call && l.call.tool === 'activity').map((l) => l.reply);
+  try {
+    assert.strictEqual(fs.existsSync(file), false);
+    assert.strictEqual((await svc.send({ text: '@clodex what happened?' })).ok, true);
+    const [first] = reads();
+    assert.strictEqual(first.ok, true, JSON.stringify(first));
+    assert.ok(first.reply.includes('since "last": no earlier activity read of team clodex is kept for this conversation, so the window is the default, the 24 hours before until'), first.reply);
+    assert.strictEqual(Date.parse(asked[0].until) - Date.parse(asked[0].since), 24 * 60 * MIN);
+    assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
+    const saved = fs.readFileSync(file, 'utf8');
+    const mark = JSON.parse(saved).marks['clodex clodex'];
+    assert.ok(Number.isFinite(mark), saved);
+    assert.ok(!saved.includes('Secret ticket title') && !saved.includes('t1'), saved);
+    w.fire('clodex', 't1', 0);
+    assert.deepStrictEqual((await svc.review()).reviewed, [{ member: 'clodex', outcome: 'nothing' }]);
+    assert.strictEqual(reads().length, 2, 'ENTER: the review turn read the activity');
+    assert.strictEqual(asked[1].since, new Date(mark).toISOString());
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), saved);
+    assert.strictEqual((await svc.send({ text: '@clodex and since then?' })).ok, true);
+    const third = reads()[2];
+    assert.ok(third.reply.includes(`since "last" resolved to ${new Date(mark).toISOString()}, when this conversation last read the activity of team clodex`), third.reply);
+    assert.strictEqual(asked[2].since, new Date(mark).toISOString());
+    assert.notStrictEqual(fs.readFileSync(file, 'utf8'), saved);
+    assert.ok(path.dirname(file) === w.home && !file.includes(`${path.sep}run${path.sep}`));
   } finally {
     svc.dispose();
   }

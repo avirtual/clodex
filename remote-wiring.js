@@ -209,7 +209,7 @@ function createRemoteWiring(deps) {
     parseCtxFile, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, ensureDir, homeRelativize,
     claimOutbox, listOutboxOrigins,
     manager, proxyPoller, loadManifest, listTeams, gitWorktree,
-    operatorClients, operatorEvents, operatorRecords, teamIdentity, teamOfSeat, seatTeams, opStartedAt,
+    operatorClients, operatorEvents, operatorRecords, operatorTeamReads, teamIdentity, teamOfSeat, seatTeams, opStartedAt,
     getPeerManager, getTunnelManager, getWebTunnelManager, getSandboxManager,
     restartClodex, restartClodexWhenIdle, restartUnavailable, restartSession, peerProxyView,
     readSessionArgs, applySessionArgs,
@@ -915,6 +915,7 @@ function createRemoteWiring(deps) {
         seatTeams,
         attentionOf: (name) => { const sess = manager.sessions.get(name); const a = sess && !sess._dead ? sess.needsAttention : null; return a && typeof a.kind === 'string' && a.kind ? a.kind : null; },
         opRecords: operatorRecords || null,
+        opTeamReads: operatorTeamReads || null,
         startedAt: opStartedAt,
         packaged: !!isPackaged(),
         getTranscript: async (name, limit, since, after = null) => {

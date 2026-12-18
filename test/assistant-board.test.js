@@ -12,7 +12,7 @@ const { MAX_AGE_MS } = require('../operator-assistant-events.js');
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const BOARDS = path.join(__dirname, 'fixtures', 'assistant-boards');
 const KEY = 'sk-ant-api03-FAKE-board-key-9z8y7x';
-const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
+const TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
 const RECORD = 'id: clodex-20261201-aaaa\nscope: clodex\nnode: murmur\nwriter: clodex-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n';
 
 function world(memberCalls) {

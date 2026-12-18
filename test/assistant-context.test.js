@@ -86,17 +86,17 @@ test('tier all attaches every record whole in id order', () => {
   assert.strictEqual(c.tier, 'all');
   assert.deepStrictEqual(c.attached, ['avh-20261201-p7ma', 'avh-20261209-h4tn', 'avh-20261210-q9zx', 'avh-20261212-k3fq', 'avh-20261213-a1b2', 'avh-20261213-c3d4']);
   assert.ok(c.text.startsWith(`${HEADER}\n${ALL_SENTENCE}\n\n=== records/avh-20261201-p7ma.md, dated 2026-12-01 10:00Z\nid: avh-20261201-p7ma\n`));
-  assert.ok(c.text.endsWith('=== records/avh-20261213-c3d4.md, dated 2026-12-13 08:30Z\nid: avh-20261213-c3d4\nscope: avh\nnode: murmur\nwriter: avh-lead\nrecorded_at: 2026-12-13T08:30:00Z\nkind: decision\ntopics: ride-xp\ntaken_by: self\nsupersedes: avh-20261210-q9zx c1 drops\n\nc1 statement: The ladder is no longer needed.\n'));
-  assert.strictEqual(c.bytes, 2518);
+  assert.ok(c.text.endsWith('=== records/avh-20261213-c3d4.md, dated 2026-12-13 08:30Z\nid: avh-20261213-c3d4\nscope: avh\nnode: murmur\nwriter: avh-lead\nrecorded_at: 2026-12-13T08:30:00Z\nkind: decision\ntopics: ride-xp\ntaken_by: self\nsupersedes: avh-20261210-q9zx c1 drops\n\nc1 statement: The ladder is no longer needed.\nrecorded 2026-12-13 08:30Z, not checked now\n'));
+  assert.strictEqual(c.bytes, 2782);
 });
 
 test('tier partial drops the settled record and says what is not loaded', () => {
-  const c = context.build('avh', { ...opts, maxBytes: 2300 });
+  const c = context.build('avh', { ...opts, maxBytes: 2520 });
   assert.strictEqual(c.tier, 'partial');
   assert.deepStrictEqual(c.attached, ['avh-20261209-h4tn', 'avh-20261210-q9zx', 'avh-20261212-k3fq', 'avh-20261213-a1b2', 'avh-20261213-c3d4']);
   assert.ok(c.text.startsWith(`${HEADER}\n${PARTIAL_SENTENCE}\n\n=== records/avh-20261209-h4tn.md, dated 2026-12-09 20:35Z\n`));
   assert.ok(!c.text.includes('=== records/avh-20261201-p7ma.md'));
-  assert.strictEqual(c.bytes, 2099);
+  assert.strictEqual(c.bytes, 2319);
 });
 
 test('tier none attaches no record and says they exist', () => {

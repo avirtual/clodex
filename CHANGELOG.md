@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Assistant: when a member's tool calls are refused or a turn runs out of time, the operator is told it failed and the turn's cost is recorded; member prompts name tools exactly as they must be called.
+- Assistant: can say what happened on a team in a given period, including tickets that were reworked, escalated or cancelled, what the work cost, and what is new since you last asked; inbox counts are true totals.
 
 ## 5.256.0 — 2026-12-18
 

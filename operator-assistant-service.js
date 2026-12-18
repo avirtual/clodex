@@ -58,6 +58,7 @@ const PEER_REPLY_DEADLINE_MS = 280 * 1000;
 const SNAPSHOT_FILE = 'peer-snapshots.json';
 const HEARD = '#heard';
 const CURSOR_FILE = 'op-cursors.json';
+const MARKS_FILE = 'activity-marks.json';
 const STREAM_FRESH_MS = 90 * 1000;
 const PERMISSION = 'permission';
 const HOLDS_TOOL = 'holds';
@@ -728,6 +729,26 @@ function createService({
     },
   });
 
+  function readMarks() {
+    try {
+      const o = JSON.parse(fs.readFileSync(path.join(home, MARKS_FILE), 'utf8'));
+      return o && o.marks && typeof o.marks === 'object' && !Array.isArray(o.marks) ? o.marks : {};
+    } catch { return {}; }
+  }
+
+  const activityMarks = {
+    get: (member, team) => {
+      const v = readMarks()[`${member} ${team}`];
+      return Number.isFinite(v) ? v : null;
+    },
+    set: (member, team, at) => {
+      fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+      const file = path.join(home, MARKS_FILE);
+      fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ v: 1, marks: { ...readMarks(), [`${member} ${team}`]: at } })}\n`, { mode: 0o600 });
+      fs.renameSync(`${file}.tmp`, file);
+    },
+  };
+
   function readCursors() {
     try {
       const o = JSON.parse(fs.readFileSync(path.join(home, CURSOR_FILE), 'utf8'));
@@ -1376,6 +1397,7 @@ function createService({
           teams: visibleTeams,
           coverage: coverageOf,
           recordScopes: recordScopesOf,
+          marks: activityMarks,
         });
         const routerModel = config.routerModel || ROUTER_MODEL;
         const sup = supervisor;
