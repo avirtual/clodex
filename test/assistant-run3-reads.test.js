@@ -49,6 +49,7 @@ function localRig(team = 'clodex') {
     '/t/hand-1': [{ role: 'assistant', text: 'reported done', seq: 9, ts: '2026-12-18T19:15:00.000Z', interim: false }],
     '/t/hand-2': [{ role: 'assistant', text: 'working', seq: 3, interim: false }],
     '/t/solo': [{ role: 'assistant', text: 'alone', seq: 2, interim: false }],
+    '/t/olead': [{ role: 'assistant', text: 'other work', seq: 4, interim: false }],
   };
   const reads = [];
   const local = createLocalPorts({
