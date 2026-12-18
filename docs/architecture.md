@@ -263,6 +263,7 @@ bundle), whose packaged form is the Docker image under
   **operator-assistant-events.js** `createPool` (the ticket-event queue: per-member durable queue under `events/`, routing to a scope or `front`, the per-turn events block and its `inspected`/`surfaced` cursors);
   **operator-assistant-routing.js** `createRouting` (which member answers an operator message: the router process input and its strict reply, the host checks and the 10-minute recency rule, submission order, `log/routes.jsonl`);
   **operator-assistant-members.js** `createMembers` (which local teams each project member covers: `members.json` with its revision, the computed default, `node.json`, source keys and the six changes);
+  **operator-assistant-holds.js** `createHolds` (the permission request numbers of the teams a member holds: `holds.json`, bindings, the shown entry, and the rule that decides which request an operator message answers) and `createPermits` (the act gate's view of it);
   **operator-assistant-service.js** `createService` (the one object behind the assistant: config, single-holder lock, mandates, and the lazy build of supervisor, channel, tools, acts and conversation).
   In the app, engine.js `createOpAssistant` builds the service and its `ports.local` from the
   engine's own sources, behind the `enableOpAssistant` seam (`headless-main.js` and `web-host.js`
