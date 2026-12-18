@@ -237,6 +237,20 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   assert.deepStrictEqual(['a', 'b', 'c', 'none'].map(got.seatState), ['busy', 'idle', 'gone', 'gone']);
 });
 
+test('localHolds reads the manager\'s hold rows for the team, with a role lookup that names the seat\'s team', () => {
+  const w = world();
+  const calls = [];
+  const row = { seat: 'clodex-hand', id: 'p1', via: 'role' };
+  w.manager.permissionHoldRows = (arg) => { calls.push(arg); return [row]; };
+  let got = null;
+  createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; } }));
+  assert.deepStrictEqual(got.localHolds('clodex'), [row]);
+  assert.strictEqual(calls.length, 1);
+  assert.deepStrictEqual(Object.keys(calls[0]), ['team', 'roleOf']);
+  assert.strictEqual(calls[0].team, 'clodex');
+  assert.deepStrictEqual(['clodex-hand', 'stranger'].map(calls[0].roleOf), ['clodex', null]);
+});
+
 test('a seat absent from the live sessions reads busy while its record is live or a context respawn holds it, gone once retired', () => {
   const w = world();
   const recs = { live: {}, dead: {}, archived: { archivedAt: 1 }, exited: { exitedAt: 2 } };

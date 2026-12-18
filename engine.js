@@ -228,8 +228,9 @@ function createOpAssistant({
   const manifestOf = (team) => { try { return loadManifest(team) || null; } catch { return null; } };
   try {
     const peerConnection = typeof getPeerManager === 'function' ? (id) => { const pm = getPeerManager(); return pm ? pm.get(id) : null; } : null;
+    const teamNameOf = (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; };
     const local = createLocalPorts({
-      ticketsStore, loadManifest, teamOfSeat: (seat) => { const t = teamOfSeat(seat); return (t && typeof t.name === 'string' && t.name) || null; },
+      ticketsStore, loadManifest, teamOfSeat: teamNameOf,
       sessions: () => manager.list().map((r) => {
         const s = manager.sessions.get(r.name);
         return s ? { ...r, activityTs: s.activityTs } : r;
@@ -270,7 +271,7 @@ function createOpAssistant({
       membersChanged: () => manager._broadcast(OP_ASSISTANT_CHANGED, { entries: [], state: true }),
       proxyBase,
       onTicketEvent: (fn) => (ticketEvents ? ticketEvents.on(fn) : () => {}),
-      localHolds: (team) => manager.permissionHoldRows({ team, roleOf: seatTeamName }),
+      localHolds: (team) => manager.permissionHoldRows({ team, roleOf: teamNameOf }),
       answerLocal: (seat, id, fingerprint, answer) => manager.operatorPermit(seat, id, fingerprint, answer),
       onHoldEvent: (fn) => (opEvents ? opEvents.on(fn) : () => {}),
       notify: ({ from, body }) => { if (notifications) notifications.add({ from, workspaceId: null, body }); },
