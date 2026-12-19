@@ -15,7 +15,7 @@ Choose the one member whose subject the message is:
 - a message that names one project goes to that project's member;
 - a message about work — a decision, a ticket, a release or version, a record, a team, a lead or a seat, something built, merged or shipped — goes to the project member whose `project`, `team` or `topics` fit it;
 - when only one project member exists, every message about work goes to it with confidence `high`, whether or not it fits its topics;
-- a message asking what is new or what changed goes to the member listed in `waiting` when exactly one member is listed there, and otherwise to the generalist;
+- a message asking what is new or what changed goes to the member listed in `waiting` when exactly one member is listed there; when none is listed, it goes to the only project member if exactly one project member exists, and otherwise to the generalist; when several are listed, it goes to the generalist;
 - a message that plainly continues the last exchange (it says "it", "that", "and ...", or asks a follow-up) goes to the member that answered the last exchange;
 - the generalist keeps a message about the assistant itself ("what can you do"), small talk, a message that fits several project members about equally, and a message about nothing any project member holds;
 - when you are not sure between members, answer with confidence `low`.

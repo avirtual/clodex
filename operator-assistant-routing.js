@@ -137,6 +137,7 @@ function byRouter({ verdict, named, last, now }) {
   if (verdict.state === 'ok') {
     if (named.size > 1 || (named.size === 1 && !named.has(scopeOf(verdict.member)))) return front('check', verdict.confidence);
     if (verdict.confidence === 'high') return { member: verdict.member, how: 'router', confidence: 'high' };
+    if (verdict.member !== GENERALIST) return { member: verdict.member, how: 'router', confidence: 'low', lowTaken: true };
     return front('fallback', verdict.confidence);
   }
   if (verdict.state === 'invalid') return front('fallback');
@@ -259,6 +260,7 @@ function createRouting({
     };
     if (targets.length > 1) line.members = targets;
     if (decision.sourceSkipped) line.sourceSkipped = decision.sourceSkipped;
+    if (decision.lowTaken) line.lowTaken = true;
     append(line);
     if (decision.how === 'address') {
       if (lastRouted && !targets.includes(lastRouted.member) && at - lastRouted.at <= READDRESS_MS) {
