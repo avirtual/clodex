@@ -284,8 +284,8 @@ test('the inbox answers a grouped waiting read from the Assistant over the whole
   grouped.length = 0;
   const r = (await req('/api/op/v1/inbox?limit=1&waiting=1&listed=3&team=a', bearer(full.token))).json;
   assert.deepStrictEqual(r, { ok: true, notes: [NOTES[0]], unread: 2, waiting: GROUPED });
-  assert.deepStrictEqual(grouped, [{ team: 'a', limit: 3 }]);
+  assert.deepStrictEqual(grouped.map((q) => [q.team, q.limit, typeof q.may.tickets, typeof q.may.records]), [['a', 3, 'function', 'function']]);
   const bad = (await req('/api/op/v1/inbox?limit=1&waiting=1&team=..', bearer(full.token))).json;
   assert.deepStrictEqual(bad, { ok: true, notes: [NOTES[0]], unread: 2 });
-  assert.deepStrictEqual(grouped, [{ team: 'a', limit: 3 }]);
+  assert.strictEqual(grouped.length, 1);
 });
