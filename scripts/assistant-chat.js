@@ -96,7 +96,7 @@ function toolLines(e) {
   return (Array.isArray(e.tools) ? e.tools : []).map((t) => ({ text: `tool ${t.tool} · ${t.bytes} B · ${t.ok ? 'ok' : 'refused'}`, dim: true }));
 }
 
-const SCRIPT_LEAVES_OUT = Object.freeze(['teamOfSeat', 'transcriptPath', 'tailMessages', 'notifications']);
+const SCRIPT_LEAVES_OUT = Object.freeze(['teamOfSeat', 'transcriptPath', 'tailMessages', 'notifications', 'archivedSeats']);
 
 function localPortDeps({ ticketsStore, loadManifest, fs, recordsRoot, hostInfo, sessions = () => [], teamsDir = null }) {
   return { ticketsStore, loadManifest, sessions, execFile: require('child_process').execFile, fs, path, recordsLib: records, recordsRoot, hostInfo, teamReads: createTeamReads({ ticketsStore, loadManifest, teamsDir, fs, path, execFile: require('child_process').execFile }) };

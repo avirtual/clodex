@@ -416,7 +416,7 @@ function localTicketText(t, args) {
   const host = {};
   const text = {};
   for (const [k, v] of Object.entries(all)) (typeof v !== 'string' || HOST_FIELDS.has(k) ? host : text)[k] = v;
-  const lines = [`ticket ${args.id} on team ${args.team}`, mergeLine(t), ...waitingOn(t, false), `fields: ${JSON.stringify(isoTimes(host, t))}`, TICKET_RULE, ...roundLines(t), ...rejectLines(t)];
+  const lines = [`ticket ${args.id} on team ${args.team}`, ...waitingOn(t, false), mergeLine(t), `fields: ${JSON.stringify(isoTimes(host, t))}`, TICKET_RULE, ...roundLines(t), ...rejectLines(t)];
   if (Object.keys(text).length) lines.push('text fields:', ...fenced(JSON.stringify(text)));
   const events = Array.isArray(t.events) ? t.events : [];
   lines.push('events:', ...(events.length ? fenced(events.map((ev) => `  ${JSON.stringify(eventView(ev))}`).join('\n')) : []));
@@ -464,7 +464,7 @@ const FORMAT = {
   ticket(t, args) {
     if (!t) return null;
     if (typeof args.peer !== 'string') return localTicketText(t, args);
-    const lines = [`ticket ${args.id} on team ${args.team}`, mergeLine(t), ...waitingOn(t, typeof args.peer === 'string'), `fields: ${JSON.stringify(isoTimes(scalars(t, ['spec', 'report']), t))}`, ...roundLines(t, (x) => JSON.stringify(x)), ...rejectLines(t, (x) => JSON.stringify(x)), 'events:'];
+    const lines = [`ticket ${args.id} on team ${args.team}`, ...waitingOn(t, typeof args.peer === 'string'), mergeLine(t), `fields: ${JSON.stringify(isoTimes(scalars(t, ['spec', 'report']), t))}`, ...roundLines(t, (x) => JSON.stringify(x)), ...rejectLines(t, (x) => JSON.stringify(x)), 'events:'];
     for (const ev of Array.isArray(t.events) ? t.events : []) lines.push(`  ${JSON.stringify(eventView(ev))}`);
     lines.push('spec:', cutBytes(String(t.spec || ''), FIELD_CAP, FIELD_CUT_LINE));
     lines.push('report:', typeof t.report === 'string' && t.report ? cutBytes(t.report, FIELD_CAP, FIELD_CUT_LINE) : '(none stored)');
@@ -1068,4 +1068,4 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
   return { handle };
 }
 
-module.exports = { createTools, validate, cutBytes, openEscalation, permissionHolds, CATALOG, TEXT_CAP, NARROW_LINE, ACTIVITY_CAP, ACTIVITY_CUT_LINE, ALL_TEAMS, EXTEND_MS };
+module.exports = { createTools, validate, cutBytes, openEscalation, permissionHolds, CATALOG, TEXT_CAP, NARROW_LINE, ACTIVITY_CAP, ACTIVITY_CUT_LINE, ALL_TEAMS, EXTEND_MS, SPEAKERS_LINE, INBOX_RULE };

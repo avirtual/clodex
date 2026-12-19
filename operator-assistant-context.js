@@ -132,7 +132,7 @@ function build(scope, { records, root, now = Date.now(), siblings = [], maxBytes
     return { text, attached: [], bytes: Buffer.byteLength(text), tier: 'all' };
   }
   const result = (tier, set, sentence) => {
-    const text = compose(now, [...note, sentence, ...set.map(recordText)]);
+    const text = compose(now, [...note, sentence, ...set.map((e) => recordText(e))]);
     return { text, attached: set.map((e) => e.record.id), bytes: Buffer.byteLength(text), tier };
   };
   const whole = result('all', all, tierSentence('all', scope, all.length));
