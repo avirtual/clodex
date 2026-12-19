@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Inbox: an agent can raise a note as a question (`[agent:shout ask]`); a question stays outstanding until you answer it or it is withdrawn.
+- Inbox: questions are marked as such; you can mark one handled or reopen it, and filter to open questions or to those withdrawn on your behalf.
 
 ## 5.264.0 — 2026-12-19
 
