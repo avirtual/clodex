@@ -29,8 +29,8 @@ function fanOutNote(scope, siblings) {
   return `This message was sent to the topics ${andList([scope, ...siblings])}. Answer the part that concerns ${scope}. ${tail}\n`;
 }
 
-function recordText(entry) {
-  return `=== records/${entry.record.id}.md, dated ${retrieve.recordDate(entry.record)}\n${entry.text.trimEnd()}\n${retrieve.recordedLine(entry.record)}\n`;
+function recordText(entry, metas = null) {
+  return `=== records/${entry.record.id}.md, dated ${retrieve.recordDate(entry.record)}\n${metas ? retrieve.markedText(entry.text, metas.get(entry.record.id), metas) : entry.text.trimEnd()}\n${retrieve.recordedLine(entry.record)}\n`;
 }
 
 function ageWords(ms) {
@@ -132,7 +132,7 @@ function build(scope, { records, root, now = Date.now(), siblings = [], maxBytes
     return { text, attached: [], bytes: Buffer.byteLength(text), tier: 'all' };
   }
   const result = (tier, set, sentence) => {
-    const text = compose(now, [...note, sentence, ...set.map(recordText)]);
+    const text = compose(now, [...note, sentence, ...set.map((e) => recordText(e))]);
     return { text, attached: set.map((e) => e.record.id), bytes: Buffer.byteLength(text), tier };
   };
   const whole = result('all', all, tierSentence('all', scope, all.length));
@@ -179,13 +179,13 @@ function dateRange(metas) {
   return days[0] === days[days.length - 1] ? `on ${days[0]}` : `from ${days[0]} to ${days[days.length - 1]}`;
 }
 
-function headSentence({ scope, topic, total, whole, listed, slugCount, newest }) {
+function headSentence({ scope, topic, total, whole, listed, slugCount, newest, gone = 0 }) {
   const slug = topic
     ? `This thread is about ${scope}/${topic}: its head starts from the ${plural(slugCount, 'record')} whose topics name ${topic}; the host-selected records and ${callName('records')} reach the whole scope ${scope}. `
     : '';
   const dated = ` The newest record here is from ${retrieve.minuteText(newest)}.`;
   if (whole === total) return `${slug}Loaded whole above: every record of ${scope} (${total} of ${total}). Records written later are named in the dispatch context; read them with ${callName('records')}.${dated}\n`;
-  const held = whole ? `${whole} of the ${total} records of ${scope}, those with an open clause first, then the newest` : `no record of ${scope}`;
+  const held = whole ? `${whole} of the ${total} records of ${scope}, those with an open clause first, then the newest${gone ? `; ${plural(gone, 'record')} superseded in full ${gone === 1 ? 'is' : 'are'} never loaded whole and ${gone === 1 ? 'is' : 'are'} listed last in the index` : ''}` : `no record of ${scope}`;
   return `${slug}Loaded whole above: ${held}. Listed in the index by metadata only: ${listed}. Neither loaded nor listed: ${total - whole - listed}. `
     + `What you hold is a selection: anything not shown whole in this thread must be looked up with ${callName('records')} before you answer about it.${dated}\n`;
 }
@@ -203,20 +203,22 @@ function head(scope, { records, root, topic = null, notes = '' }) {
   const inSlug = (e) => !topic || e.record.topics.includes(topic);
   const mine = every.filter(inSlug);
   const order = [...fillOrder(mine, rows), ...fillOrder(every.filter((e) => !inSlug(e)), rows)].map((o) => o.e.record.id);
-  const size = (id) => Buffer.byteLength(recordText(metas.get(id).entry)) + 1;
+  const size = (id) => Buffer.byteLength(recordText(metas.get(id).entry, metas)) + 1;
   const picked = new Set();
   let used = 0;
   for (const id of order) {
     if (picked.has(id)) continue;
-    const group = [id, ...metas.get(id).ends.filter((x) => !picked.has(x))];
+    const m = metas.get(id);
+    const group = [...(m.full ? [] : [id]), ...m.ends.filter((x) => !picked.has(x))];
+    if (!group.length) continue;
     const cost = group.reduce((n, x) => n + size(x), 0);
     if (used + cost > HEAD_RECORD_BYTES) continue;
     for (const x of group) picked.add(x);
     used += cost;
   }
-  const wholeText = [...picked].map((id) => recordText(metas.get(id).entry)).join('\n');
+  const wholeText = [...picked].map((id) => recordText(metas.get(id).entry, metas)).join('\n');
   const slugFirst = (m) => (inSlug(m.entry) ? 0 : 1);
-  const left = [...metas.values()].filter((m) => !picked.has(m.id)).sort((a, b) => (slugFirst(a) - slugFirst(b)) || retrieve.newestFirst(a, b));
+  const left = [...metas.values()].filter((m) => !picked.has(m.id)).sort((a, b) => (Number(a.full) - Number(b.full)) || (slugFirst(a) - slugFirst(b)) || retrieve.newestFirst(a, b));
   let room = HEAD_MAX_BYTES - SENTENCE_ROOM - Buffer.byteLength(lead) - Buffer.byteLength(wholeText) - Buffer.byteLength(INDEX_HEAD) - 2;
   const lines = [];
   for (const m of left) {
@@ -229,7 +231,7 @@ function head(scope, { records, root, topic = null, notes = '' }) {
   const tailLine = unlisted.length ? `${plural(unlisted.length, 'record')} ${unlisted.length === 1 ? 'is' : 'are'} not listed, recorded ${dateRange(unlisted)}.\n` : '';
   const index = left.length ? `${INDEX_HEAD}${lines.join('')}${tailLine}` : '';
   const tier = picked.size === every.length ? 'all' : picked.size ? 'partial' : 'none';
-  const sentence = headSentence({ scope, topic, total: every.length, whole: picked.size, listed: lines.length, slugCount: mine.length, newest: retrieve.newestRecorded(every.map((e) => e.record)) });
+  const sentence = headSentence({ scope, topic, total: every.length, whole: picked.size, listed: lines.length, slugCount: mine.length, newest: retrieve.newestRecorded(every.map((e) => e.record)), gone: [...metas.values()].filter((m) => m.full).length });
   const body = [wholeText, index, sentence].filter(Boolean).join('\n');
   return result(tier, body, [...picked], left.slice(0, lines.length).map((m) => m.id));
 }
@@ -250,13 +252,13 @@ function feed(scope, { records, root, text, messages = [], fresh = [], stale = [
   for (const id of whole) {
     const m = metas.get(id);
     if (!m.ends.some((end) => later.has(end) || !whole.has(end))) continue;
-    notes.push(`${id}, shown above, has been superseded by ${m.ends.join(', ')}.`);
+    notes.push(`${id}, shown above, has been superseded by ${retrieve.byText(metas, m.ends)}.`);
     for (const end of m.ends) if (!whole.has(end) && !forced.some((f) => f.end === end)) forced.push({ old: id, end });
   }
   const picked = [];
   const lines = [];
   let used = 0;
-  const size = (id) => Buffer.byteLength(recordText(metas.get(id).entry)) + 1;
+  const size = (id) => Buffer.byteLength(recordText(metas.get(id).entry, metas)) + 1;
   const take = (ids) => {
     const cost = ids.reduce((n, x) => n + size(x), 0);
     if (picked.length + ids.length > FEED_MAX_RECORDS || used + cost > FEED_MAX_BYTES) return false;
@@ -264,20 +266,21 @@ function feed(scope, { records, root, text, messages = [], fresh = [], stale = [
     used += cost;
     return true;
   };
-  const readLine = (old, ends) => `${old} is superseded by ${ends.join(', ')}; read ${ends.join(', ')} before answering.`;
+  const readLine = (old, ends) => `${old} is superseded by ${retrieve.byText(metas, ends)}; read ${ends.join(', ')} before answering.`;
   for (const f of forced) if (!picked.includes(f.end) && !take([f.end])) lines.push(readLine(f.old, [f.end]));
   if (attachFresh) {
     const sent = wholeIn(messages.slice(2));
-    for (const id of fresh) if (metas.has(id) && !sent.has(id) && !picked.includes(id)) take([id]);
+    for (const id of fresh) if (metas.has(id) && !metas.get(id).full && !sent.has(id) && !picked.includes(id)) take([id]);
   }
   for (const r of retrieve.rank(metas, text, { exclude: whole })) {
     if (picked.length >= FEED_MAX_RECORDS) break;
     const m = r.meta;
     if (picked.includes(m.id)) continue;
-    const group = [m.id, ...m.ends.filter((x) => !whole.has(x) && !picked.includes(x))];
-    if (!take(group) && group.length > 1) lines.push(readLine(m.id, m.ends));
+    const group = [...(m.full ? [] : [m.id]), ...m.ends.filter((x) => !whole.has(x) && !picked.includes(x))];
+    if (!group.length) continue;
+    if (!take(group) && (m.full || group.length > 1)) lines.push(readLine(m.id, m.ends));
   }
-  const shown = picked.map((id) => recordText(metas.get(id).entry)).join('\n');
+  const shown = picked.map((id) => recordText(metas.get(id).entry, metas)).join('\n');
   const tail = lines.length ? `${shown ? '\n' : ''}${lines.join('\n')}\n` : '';
   const block = shown || tail ? `\n\n${FEED_HEAD}\n${shown}${tail}` : '';
   const freshLines = fresh.filter((id) => metas.has(id)).map((id) => retrieve.metaLine(metas.get(id)));

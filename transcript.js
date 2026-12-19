@@ -8,6 +8,8 @@ const {
 } = require('./transcript-readers');
 const { imagesOf, clientTagOf } = require('./transcript-records');
 
+const LABELLED_LINE_RE = /(?:^|\n)\[agent:(?:from (?!user\])[^\]\s]+|[a-z-]+)\]/;
+
 // Panel/phone sends carry the operator delivery label; every consumer of
 // jsonlToMessages renders the operator's own chat, so drop it (peer labels like
 // [agent:from reviewer] stay visible). Injected input can be recorded with the
@@ -16,7 +18,7 @@ const { imagesOf, clientTagOf } = require('./transcript-records');
 function cleanUserText(text) {
   const bare = text.replace(/^[\x00-\x1f]+/, '');
   const label = /^\[agent:from user\]\s*/.exec(bare);
-  return label ? clientTagOf(bare.slice(label[0].length)) : { client: null, text: bare };
+  return label ? { ...clientTagOf(bare.slice(label[0].length)), operator: true } : { client: null, text: bare, operator: false };
 }
 
 function markdownHead(jsonlPath, agentType, sessionName) {
@@ -170,7 +172,7 @@ function rowsOf(line, at, records) {
   if (obj.isSidechain || obj.isMeta) return;
   for (const rec of sniffReader(obj).expand(obj)) {
     const c = sniffReader(rec).classify(rec);
-    let role = null, text = '', images = [], client = null;
+    let role = null, text = '', images = [], client = null, operator = false;
     if (c.isReply) { role = 'assistant'; text = c.text; }
     else if (c.prompt) {
       role = 'user';
@@ -179,7 +181,7 @@ function rowsOf(line, at, records) {
       text = c.prompt.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
         .replace(/<task-notification>[\s\S]*?<\/task-notification>/g, '').trim();
       if (text.startsWith('<command-name>') || text.startsWith('<local-command-stdout>')) text = '';
-      ({ text, client } = cleanUserText(text));
+      ({ text, client, operator } = cleanUserText(text));
     }
     if (!role || !text.trim()) {
       if (c.turnEnd) records.push({ role: null, text: '', ts: null, turnEnd: true, at });
@@ -188,6 +190,8 @@ function rowsOf(line, at, records) {
     const row = { role, text: text.trim(), ts: rec.timestamp || null, turnEnd: c.turnEnd, at };
     if (images.length) row.images = images;
     if (client) row.client = client;
+    if (role === 'user' && c.compactSummary) row.compact = true;
+    if (operator) row.operator = true;
     records.push(row);
   }
 }
@@ -217,7 +221,8 @@ function foldMessages(records) {
       if (!r.role) continue;
       const interim = r.role === 'assistant' && !(i === lastAssistant && tailFinal);
       const prev = messages[messages.length - 1];
-      if (prev && prev.role === r.role && prev.interim === interim) {
+      const split = prev && (prev.compact || r.compact || (r.operator && LABELLED_LINE_RE.test(prev.text)));
+      if (prev && prev.role === r.role && prev.interim === interim && !split) {
         if (r.role === 'user') {
           const offset = markMax.has(prev) ? markMax.get(prev) : maxImageMark(prev.text, prev.images);
           markMax.set(prev, offset + maxImageMark(r.text, r.images));
@@ -228,6 +233,7 @@ function foldMessages(records) {
         const m = { role: r.role, text: r.text, ts: r.ts, interim };
         if (r.images) m.images = r.images;
         if (r.client) m.client = r.client;
+        if (r.compact) m.compact = true;
         messages.push(m);
         firsts.push(r.at);
       }

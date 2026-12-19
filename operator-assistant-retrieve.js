@@ -43,20 +43,56 @@ function catalog(entries, rows) {
   for (const e of entries) {
     const rec = e.record;
     const own = byRecord.get(rec.id) || [];
-    const successors = [...new Set(own.filter((r) => r.state === 'superseded').flatMap((r) => r.by_records))].filter((x) => held.has(x)).sort();
+    const gone = own.filter((r) => r.state === 'superseded');
+    const successors = [...new Set(gone.flatMap((r) => r.by_records))].filter((x) => held.has(x)).sort();
+    const clauses = new Map();
+    for (const r of gone) {
+      const by = [...new Set(r.by_records)].filter((x) => held.has(x)).sort();
+      if (by.length) clauses.set(String(r.clause).split('#').pop(), by);
+    }
     const words = new Set(terms([...rec.topics, ...rec.clauses.map((c) => c.text), ...(rec.names || []).map((n) => `${n.term} ${n.means}`)].join(' ')));
     metas.set(rec.id, {
       id: rec.id, entry: e, date: rec.recorded_at, kind: rec.kind, topics: rec.topics,
-      open: own.some((r) => isOpen(r.state)), successors, words, ends: [],
+      open: own.some((r) => isOpen(r.state)), successors, clauses, full: successors.length > 0 && own.every((r) => r.state === 'superseded'), words, ends: [],
     });
   }
-  for (const m of metas.values()) m.ends = m.successors.length ? chainEnds(metas, m.id) : [];
+  for (const m of metas.values()) {
+    m.ends = m.successors.length ? chainEnds(metas, m.id) : [];
+    m.by = byText(metas, m.successors);
+  }
   return metas;
 }
 
+function byText(metas, ids) {
+  return ids.map((id) => `${id} on ${metas.has(id) ? String(metas.get(id).date).slice(0, 10) : 'a date not held'}`).join(', ');
+}
+
 function status(m) {
-  if (m.successors.length) return `superseded by ${m.successors.join(', ')}`;
-  return m.open ? 'open' : 'closed';
+  if (m.full) return `superseded by ${m.by}`;
+  const base = m.open ? 'open' : 'closed';
+  if (!m.successors.length) return base;
+  return `${base}; clause ${[...m.clauses.keys()].join(', ')} superseded by ${m.by}`;
+}
+
+function markedText(text, m, metas) {
+  const body = String(text).trimEnd();
+  if (!m || !m.successors.length) return body;
+  const lines = body.split('\n');
+  const stop = lines.findIndex((l) => /^\s*clauses$/.test(l));
+  const end = stop < 0 ? lines.length : stop;
+  const keep = [];
+  const moved = [];
+  for (const line of lines.slice(0, end)) {
+    const c = /^(\s*)(c\d+) [a-z]+: /.exec(line);
+    const by = c && m.clauses.get(c[2]);
+    if (by) moved.push(`${c[1]}superseded by ${byText(metas, by)}, not current:`, line);
+    else keep.push(line);
+  }
+  return [...keep, ...moved, ...lines.slice(end)].join('\n');
+}
+
+function currentFirst(list, metaOf = (x) => x) {
+  return [...list.filter((x) => !metaOf(x).full), ...list.filter((x) => metaOf(x).full)];
 }
 
 function minuteText(value) {
@@ -110,11 +146,11 @@ function search(metas, { text, topic, since } = {}) {
   let pool = [...metas.values()];
   if (topic !== undefined) pool = pool.filter((m) => m.topics.includes(topic));
   if (since !== undefined) pool = pool.filter((m) => m.date.slice(0, 10) >= since);
-  if (text === undefined) return { matches: pool.sort(newestFirst), words: 0, most: 0 };
+  if (text === undefined) return { matches: currentFirst(pool.sort(newestFirst)), words: 0, most: 0 };
   const words = new Set(terms(text)).size;
   const ranked = rank(metas, text, { within: pool });
   const most = ranked.reduce((n, r) => Math.max(n, r.hits), 0);
-  const matches = ranked.filter((r) => r.hits === most || r.named).map((r) => r.meta);
+  const matches = currentFirst(ranked.filter((r) => r.hits === most || r.named).map((r) => r.meta));
   return { matches, words, most };
 }
 
@@ -133,4 +169,4 @@ function namedIds(text) {
   return [...new Set(String(text || '').match(ID_NAMED_RE) || [])];
 }
 
-module.exports = { catalog, rank, search, status, metaLine, minuteText, recordDate, recordedLine, newestRecorded, newestFirst, citedIds, namedIds, SEARCH_LINES, RECORDS_MAX_BYTES };
+module.exports = { catalog, rank, search, status, markedText, currentFirst, byText, metaLine, minuteText, recordDate, recordedLine, newestRecorded, newestFirst, citedIds, namedIds, SEARCH_LINES, RECORDS_MAX_BYTES };

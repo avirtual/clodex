@@ -237,6 +237,7 @@ function createOpAssistant({
       }),
       transcriptPath: (name) => fsImpl.realpathSync(pathFor(registryDir, name, 'transcript')),
       tailMessages, execFile, fs: fsImpl, path, notifications, recordsLib: clodexRecords, recordsRoot, hostInfo, teamReads,
+      archivedSeats: () => (persistence && typeof persistence.list === 'function' ? persistence.list() : []).filter((r) => r && typeof r.name === 'string' && r.archivedAt).map((r) => [r.name, r.archivedAt]),
     });
     const peerRowOf = (id) => { const rows = typeof peerRows === 'function' ? peerRows() : null; return (Array.isArray(rows) ? rows : []).find((r) => r && !r.disabled && r.id === id) || null; };
     const opClient = peerConnection ? createOperatorClient({ home, fs: fsImpl, connection: peerConnection, destOf: (id) => { const r = peerRowOf(id); return r ? peerDest(r) : null; } }) : null;

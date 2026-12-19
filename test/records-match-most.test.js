@@ -90,7 +90,7 @@ test('match=most ranks by distinct words held, ties newest first, drops records 
   assert.deepStrictEqual([all.match, all.total, all.records.map((r) => [r.id, r.hits, r.status])], ['most', 3, [
     ['nb-20261210-cccc', 2, 'open'],
     ['nb-20261201-aaaa', 2, 'open'],
-    ['nb-20261205-bbbb', 1, 'superseded by nb-20261214-eeee'],
+    ['nb-20261205-bbbb', 1, 'superseded by nb-20261214-eeee on 2026-12-14'],
   ]]);
   assert.deepStrictEqual(all.records[0], {
     id: 'nb-20261210-cccc', kind: 'decision', topics: ['ci'], taken_by: 'self', writer: 'nb-lead', recorded_at: '2026-12-10T09:00:00Z', at: null, hits: 2, status: 'open',
@@ -98,7 +98,7 @@ test('match=most ranks by distinct words held, ties newest first, drops records 
   const two = (await get(`/api/op/v1/records/nb?q=${encodeURIComponent(ASKED)}&match=most&limit=2`)).json;
   assert.deepStrictEqual([two.total, two.records.map((r) => r.id)], [3, ['nb-20261210-cccc', 'nb-20261201-aaaa']]);
   const cache = (await get('/api/op/v1/records/nb?q=cache&match=most')).json;
-  assert.deepStrictEqual(cache.records.map((r) => [r.id, r.hits, r.status]), [['nb-20261214-eeee', 1, 'open'], ['nb-20261205-bbbb', 1, 'superseded by nb-20261214-eeee']]);
+  assert.deepStrictEqual(cache.records.map((r) => [r.id, r.hits, r.status]), [['nb-20261214-eeee', 1, 'open'], ['nb-20261205-bbbb', 1, 'superseded by nb-20261214-eeee on 2026-12-14']]);
 });
 
 test('without match the route keeps every-word results with no hits or status, and an unknown match is 400', async () => {

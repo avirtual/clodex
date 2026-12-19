@@ -4,6 +4,7 @@ const OUTPUT_CAP = 8 * 1024;
 const GIT_CAP = 6 * 1024;
 const PEEK_CAP = 6 * 1024;
 const NOTE_CAP = 400;
+const OPEN_NOTE_CAP = 1500;
 const REASON_KEEP_BYTES = 4 * 1024;
 const GIT_TIMEOUT_MS = 5000;
 const RELEASE_GIT_TIMEOUT_MS = 2000;
@@ -25,6 +26,7 @@ const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const NO_SOURCE = Symbol('no source');
 const retrieve = require('./operator-assistant-retrieve.js');
 const { terms } = require('./hint-retrieve.js');
+const { unwrapInjected, RUNTIME_RE } = require('./transcript-records');
 
 const { RECORDS_MAX_BYTES } = retrieve;
 
@@ -52,35 +54,108 @@ function idleText(ts, nowMs) {
   return `last ${Math.floor(s / 3600)}h`;
 }
 
+const TICKET_NAMED_RE = /(?<![A-Za-z0-9_-])t\d{2,9}(?![A-Za-z0-9_-])/g;
+const SEAT_NAMED_RE = /(?<![A-Za-z0-9._-])[A-Za-z][A-Za-z0-9._]*-[A-Za-z0-9._-]{1,62}(?![A-Za-z0-9_-])/g;
+
+function noteFacts(n, nowMs) {
+  const at = Number.isFinite(n.createdAt) ? n.createdAt : NaN;
+  return { read: n.readAt != null, ageMs: Number.isFinite(at) ? Math.max(0, nowMs - at) : null };
+}
+
+function noteRow(n, facts) {
+  const body = String(n.body == null ? '' : n.body);
+  const cap = !facts.read && facts.closed !== true ? OPEN_NOTE_CAP : NOTE_CAP;
+  const size = Buffer.byteLength(body);
+  const text = size <= cap ? body : `${headBytes(body, cap)}… [note ${n.id} cut at ${cap} of its ${size} bytes]`;
+  return {
+    id: n.id,
+    from: typeof n.from === 'string' ? n.from : null,
+    time: Number.isFinite(n.createdAt) ? new Date(n.createdAt).toISOString() : null,
+    text,
+    ...facts,
+  };
+}
+
 function ticketId(t) {
   if (t && typeof t === 'object') return typeof t.id === 'string' ? t.id : null;
   return typeof t === 'string' ? t : null;
 }
 
-function shownMessages(messages, limit, after) {
+function shownMessages(messages, limit, after, speakers = false) {
   const cursor = after === undefined ? null : Number(after);
-  let list = messages.filter((m) => m && m.role === 'assistant' && typeof m.text === 'string' && m.text && !m.interim);
+  const kept = (m) => (m.role === 'assistant' && !m.interim) || (speakers && m.role === 'user');
+  let list = messages.filter((m) => m && typeof m.text === 'string' && m.text && kept(m));
   if (cursor !== null && Number.isFinite(cursor)) list = list.filter((m) => m.seq > cursor);
   return list.slice(-Math.max(1, limit));
 }
 
-function outputOf(messages, limit, after, times) {
-  const rows = outputLines(messages, limit, after);
+const DM_LINE_RE = /^\s*\[agent:dm ([^\s\]]+)(?: urgent)?\][ \t]?/;
+const DONE_LINE_RE = /^\s*\[agent:task done ([^\s\]]+)\][ \t]?/;
+const FROM_LINE_RE = /^\s*\[agent:from ([^\s\]]+)\][ \t]?/;
+const INTENT_LINE_RE = /^\s*\\?\[agent:[a-z]/;
+const END_LINE_RE = /^\s*\[agent:end\]\s*$/;
+const COMPACT_LABEL = 'the host\'s summary of this seat\'s earlier conversation';
+
+function ownParts(text) {
+  const parts = [];
+  let cur = { label: 'this seat wrote', lines: [] };
+  const close = (next) => { parts.push(cur); cur = next; };
+  for (const line of String(text).split('\n')) {
+    const dm = DM_LINE_RE.exec(line);
+    const done = dm ? null : DONE_LINE_RE.exec(line);
+    if (dm) close({ label: `this seat sent to ${dm[1]}`, lines: [line.slice(dm[0].length)] });
+    else if (done) close({ label: `this seat sent its report closing ticket ${done[1]}`, lines: [line.slice(done[0].length)] });
+    else if (END_LINE_RE.test(line) && cur.body) close({ label: 'this seat wrote', lines: [] });
+    else if (INTENT_LINE_RE.test(line) && cur.body) close({ label: 'this seat wrote', lines: [line] });
+    else cur.lines.push(line);
+    if (dm || done) cur.body = true;
+  }
+  parts.push(cur);
+  return parts;
+}
+
+function userParts(text) {
+  const parts = [];
+  let cur = { label: 'the operator wrote to this seat', lines: [] };
+  for (const line of unwrapInjected(text).split('\n')) {
+    const from = FROM_LINE_RE.exec(line);
+    const host = from ? null : RUNTIME_RE.exec(line.replace(/^\s+/, ''));
+    if (!from && !host) { cur.lines.push(line); continue; }
+    parts.push(cur);
+    if (host) cur = { label: `the host told this seat ([agent:${host[1]}])`, lines: [line.replace(/^\s+/, '').slice(host[0].length)] };
+    else if (from[1] === 'user') cur = { label: 'the operator wrote to this seat', lines: [line.slice(from[0].length)] };
+    else cur = { label: `this seat received from ${from[1]}`, lines: [line.slice(from[0].length)] };
+  }
+  parts.push(cur);
+  return parts;
+}
+
+function messageRows(m, speakers) {
+  if (!speakers) return [`#${m.seq} ${m.text}`];
+  const parts = m.role !== 'user' ? ownParts(m.text) : m.compact ? [{ label: COMPACT_LABEL, lines: [m.text] }] : userParts(m.text);
+  return parts.map((p) => ({ label: p.label, text: p.lines.join('\n').trim() })).filter((p) => p.text).map((p) => `#${m.seq} [${p.label}] ${p.text}`);
+}
+
+function outputOf(messages, limit, after, times, speakers = false) {
+  const rows = outputLines(messages, limit, after, speakers);
   if (!times) return rows;
-  const list = shownMessages(messages, limit, after);
+  const list = shownMessages(messages, limit, after, speakers);
   const ts = list.length ? Date.parse(list[list.length - 1].ts) : NaN;
   return { rows, lastAt: Number.isFinite(ts) ? ts : null };
 }
 
-function outputLines(messages, limit, after) {
-  const list = shownMessages(messages, limit, after);
+function outputLines(messages, limit, after, speakers = false) {
+  const list = shownMessages(messages, limit, after, speakers);
   const out = [];
   let room = OUTPUT_CAP;
   for (let i = list.length - 1; i >= 0 && room > 0; i -= 1) {
-    const line = `#${list[i].seq} ${list[i].text}`;
-    const bytes = Buffer.byteLength(line);
-    if (bytes <= room) { out.unshift(line); room -= bytes; continue; }
-    if (!out.length) out.unshift(tailBytes(line, room));
+    const lines = messageRows(list[i], speakers);
+    const bytes = lines.reduce((n, l) => n + Buffer.byteLength(l), 0);
+    if (bytes <= room) { out.unshift(...lines); room -= bytes; continue; }
+    if (out.length) break;
+    const last = lines[lines.length - 1];
+    const head = speakers ? (/^#\d+ \[[^\]\n]*\] /.exec(last) || [''])[0] : '';
+    out.unshift(`${head}${tailBytes(last.slice(head.length), Math.max(0, room - Buffer.byteLength(head)))}`);
     break;
   }
   return out;
@@ -229,13 +304,13 @@ function createPeerPorts({ connection, now = Date.now }) {
     }));
   }
 
-  async function seatOutput({ node, team, seat, limit = 20, after, times = false } = {}) {
+  async function seatOutput({ node, team, seat, limit = 20, after, times = false, speakers = false } = {}) {
     const { conn, out: roster } = await teamSeats(node, team);
     if (!Array.isArray(roster)) return roster;
     if (!roster.some((x) => x.seat === seat) || !liveSessions(conn).some((r) => r.name === seat)) return null;
     const { r } = await ask(node, (c, cb) => c.transcript(seat, { limit: 500 }, cb));
     if (!r.ok) return r.code === 'not found' ? null : unavailable(why(r));
-    return scrub(conn, outputOf(r.value, limit, after, times));
+    return scrub(conn, outputOf(r.value, limit, after, times, speakers));
   }
 
   return {
@@ -314,14 +389,14 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     return rows.filter((s) => s && typeof s.name === 'string').map((s) => seatRow({ name: s.name, role: roles.get(s.name) || null, activity: s.activity, activityTs: s.activityTs, attention: s.attention, ticket: held.get(s.name) || null }, team, nowMs));
   }
 
-  async function seatOutput({ node, team, seat, limit = 20, after, times = false } = {}) {
+  async function seatOutput({ node, team, seat, limit = 20, after, times = false, speakers = false } = {}) {
     const query = { limit: 500 };
     const cursor = after === undefined || after === null ? NaN : Number(after);
     if (Number.isFinite(cursor)) query.since = Math.max(0, Math.floor(cursor) + 1);
     const r = await get(node, ['teams', team, 'seats', seat, 'output'], query);
     if (!r.ok) return miss(r);
     const messages = listOf(r.value, 'messages');
-    return messages ? outputOf(messages, limit, undefined, times) : malformed();
+    return messages ? outputOf(messages, limit, undefined, times, speakers) : malformed();
   }
 
   async function seatFiles({ node, team, seat, kind, path: at } = {}) {
@@ -356,12 +431,8 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     const counted = unread && !members && Number.isFinite(r.value.unread);
     const total = counted ? r.value.unread : notes.length;
     const atLeast = !counted && served >= INBOX_PAGE;
-    return { total, atLeast, notes: notes.slice(0, cap).map((n) => ({
-      id: n.id,
-      from: typeof n.from === 'string' ? n.from : null,
-      time: Number.isFinite(n.createdAt) ? new Date(n.createdAt).toISOString() : null,
-      text: headBytes(String(n.body == null ? '' : n.body), NOTE_CAP),
-    })) };
+    const nowMs = now();
+    return { total, atLeast, notes: notes.slice(0, cap).map((n) => noteRow(n, noteFacts(n, nowMs))) };
   }
 
   async function teamRead(what, node, team, query) {
@@ -506,7 +577,7 @@ function reachVia(opClient) {
 
 function createLocalPorts({
   ticketsStore, loadManifest, teamOfSeat = null, sessions, transcriptPath, tailMessages,
-  execFile, fs, path, notifications, recordsLib, recordsRoot, hostInfo = null, teamReads = null, now = Date.now,
+  execFile, fs, path, notifications, recordsLib, recordsRoot, hostInfo = null, teamReads = null, archivedSeats = null, now = Date.now,
 }) {
   const manifestOf = (team) => {
     if (typeof team !== 'string' || !team) return null;
@@ -570,7 +641,7 @@ function createLocalPorts({
     return liveRows().filter((r) => teamOfRow(r) === team).map((r) => seatRow(r, team, nowMs));
   }
 
-  async function seatOutput({ seat, team, limit = 20, after, times = false } = {}) {
+  async function seatOutput({ seat, team, limit = 20, after, times = false, speakers = false } = {}) {
     const row = rowOf(seat);
     if (!row) return null;
     if (team !== undefined && teamOfRow(row) !== team) return null;
@@ -579,7 +650,7 @@ function createLocalPorts({
     if (!file) return null;
     const tail = tailMessages(file);
     if (!tail || !tail.ok || !Array.isArray(tail.messages)) return null;
-    return outputOf(tail.messages, limit, after, times);
+    return outputOf(tail.messages, limit, after, times, speakers);
   }
 
   function git(cwd, args) {
@@ -692,12 +763,43 @@ function createLocalPorts({
       });
     }
     list = list.map((n, i) => ({ n, i })).sort((a, b) => ((b.n.createdAt || 0) - (a.n.createdAt || 0)) || (b.i - a.i)).map((e) => e.n);
-    return { total: list.length, atLeast: false, notes: list.slice(0, Math.max(1, limit)).map((n) => ({
-      id: n.id,
-      from: typeof n.from === 'string' ? n.from : null,
-      time: Number.isFinite(n.createdAt) ? new Date(n.createdAt).toISOString() : null,
-      text: headBytes(String(n.body == null ? '' : n.body), NOTE_CAP),
-    })) };
+    const nowMs = now();
+    const subjectOf = subjects();
+    return { total: list.length, atLeast: false, notes: list.slice(0, Math.max(1, limit)).map((n) => noteRow(n, { ...noteFacts(n, nowMs), ...subjectOf(n) })) };
+  }
+
+  function subjects() {
+    let archived = new Map();
+    try { archived = new Map((typeof archivedSeats === 'function' ? archivedSeats() : null) || []); } catch { archived = new Map(); }
+    const boards = new Map();
+    const boardOf = (team) => {
+      if (!boards.has(team)) { let rows = null; try { rows = boardRows(team); } catch { rows = null; } boards.set(team, rows); }
+      return boards.get(team);
+    };
+    return (n) => {
+      const body = String(n.body == null ? '' : n.body);
+      const from = typeof n.from === 'string' ? n.from : null;
+      let team = null;
+      if (from && typeof teamOfSeat === 'function') { try { team = teamOfSeat(from) || null; } catch { team = null; } }
+      const rows = team ? boardOf(team) : null;
+      const open = [];
+      const closed = [];
+      for (const id of new Set(body.match(TICKET_NAMED_RE) || [])) {
+        const t = Array.isArray(rows) ? rows.find((x) => x && x.id === id) : null;
+        if (!t) continue;
+        const merged = (Array.isArray(t.events) ? t.events : []).some((e) => e && e.kind === 'merged');
+        if (merged) closed.push(`${id} merged`);
+        else if (t.state === 'cancelled') closed.push(`${id} cancelled`);
+        else open.push(`${id} ${typeof t.state === 'string' ? t.state : 'not closed'}`);
+      }
+      const names = new Set([...(body.match(SEAT_NAMED_RE) || [])].filter((x) => x !== from));
+      if (from && archived.has(from)) names.add(from);
+      for (const name of names) {
+        if (archived.has(name)) closed.push(`seat ${name} archived`);
+        else if (rowOf(name)) open.push(`seat ${name} live`);
+      }
+      return { closed: closed.length && !open.length ? true : open.length ? false : null, subjects: [...closed, ...open] };
+    };
   }
 
   const teamRead = async (what, q) => {
@@ -718,13 +820,14 @@ function createLocalPorts({
     const metas = retrieve.catalog(loaded.records, index.rows);
     const show = (e) => {
       const m = metas.get(e.record.id);
-      const mark = m.successors.length ? `${m.id} is superseded by ${m.ends.join(', ')}; read ${m.ends.join(', ')} for the current position.\n` : '';
+      const part = m.full ? '' : ` in clause ${[...m.clauses.keys()].join(', ')}`;
+      const mark = m.successors.length ? `${m.id} is superseded by ${m.by}${part}; read ${m.ends.join(', ')} for the current position.\n` : '';
       const shown = recordsLib.formatShow(e, loaded, index);
       const cut = shown.indexOf('\n');
       const first = cut < 0 ? shown : shown.slice(0, cut);
-      return `${mark}${first}, dated ${retrieve.recordDate(e.record)}${cut < 0 ? '' : shown.slice(cut)}\n${retrieve.recordedLine(e.record)}`;
+      return `${mark}${first}, dated ${retrieve.recordDate(e.record)}${cut < 0 ? '' : retrieve.markedText(shown.slice(cut), m, metas)}\n${retrieve.recordedLine(e.record)}`;
     };
-    const { out, left } = capped(found.map(show), more);
+    const { out, left } = capped(retrieve.currentFirst(found, (e) => metas.get(e.record.id)).map(show), more);
     return [...out, ...(missing.length ? [`not found in ${scope}: ${missing.join(', ')}`] : []), ...(left ? [more(left)] : [])].join('\n');
   }
 
@@ -774,4 +877,4 @@ function createLocalPorts({
   return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, hasRecords, host, seatTeam, seatLive, activity, cost, releases };
 }
 
-module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, reachVia, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NOT_YET, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };
+module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, reachVia, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NOT_YET, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP, OPEN_NOTE_CAP };

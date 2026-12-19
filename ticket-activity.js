@@ -1,14 +1,14 @@
 'use strict';
 
-const { titleLine, mustFixTitles } = require('./tickets-store');
+const { titleLine, mustFixTitles, TASK_DIR_ABS_RE, TASK_DIR_REL_RE } = require('./tickets-store');
 const { parseTeamLedger, TEAM_LEDGER_FILE } = require('./team-cost');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_WINDOW_MS = DAY_MS;
 const MAX_WINDOW_MS = 31 * DAY_MS;
 const ROWS_MAX_BYTES = 11 * 1024;
-const COMPACT_MAX_BYTES = 20 * 1024;
-const COMPACT_TITLE_CHARS = 60;
+const COMPACT_MAX_BYTES = 32 * 1024;
+const COMPACT_TITLE_CHARS = 190;
 const TITLE_CHARS = 100;
 const REASON_CHARS = 100;
 const SHA_CHARS = 12;
@@ -20,6 +20,8 @@ const KINDS = Object.freeze(['filed', 'merged', 'done', 'cancelled', 'escalated'
 const AFTER_RE = /^\d{1,9}$/;
 const REVIEW_CAUSE = 'review REWORK';
 const RELEASES_MAX = 40;
+const RELEASE_TICKETS_MAX = 8;
+const RELEASE_TICKET_BYTES = 5 * 1024;
 const LOOP_SEAT = 'ticket-loop';
 const REJECT_LINES = 3;
 const REJECT_LINE_CHARS = 160;
@@ -65,6 +67,13 @@ const isoSecond = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString().repl
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const eventsOf = (t) => (Array.isArray(t.events) ? t.events.filter((e) => e && typeof e === 'object' && !Array.isArray(e)) : []);
 const idNum = (id) => Number((/(\d+)$/.exec(String(id || '')) || [])[1] || 0);
+
+const TASK_DIR_TAIL_RE = new RegExp(`[\\s—–-]*(?:${TASK_DIR_ABS_RE.source}|${TASK_DIR_REL_RE.source})\\s*$`);
+
+function wholeTitle(t) {
+  const line = titleLine(t.spec || '').replace(TASK_DIR_TAIL_RE, '').trim();
+  return line || (typeof t.title === 'string' ? t.title : '');
+}
 
 function firstLine(text, max) {
   const line = String(text == null ? '' : text).split('\n').map((l) => l.trim()).find(Boolean) || '';
@@ -172,7 +181,7 @@ function ticketRow(t, w) {
   const last = Math.max(won.length ? won[won.length - 1].at : -Infinity, inWin(opened) ? opened : -Infinity);
   const row = {
     id: t.id,
-    title: firstLine(t.title || titleLine(t.spec || ''), TITLE_CHARS) || '(untitled)',
+    title: firstLine(wholeTitle(t), TITLE_CHARS) || '(untitled)',
     role: typeof t.role === 'string' && t.role ? t.role : null,
     state: typeof t.state === 'string' ? t.state : null,
   };
@@ -195,7 +204,7 @@ function ticketRow(t, w) {
   };
   for (const [k, v] of Object.entries(lists)) if (v.length) row[k] = v;
   if (cancels.length) row.cancel = firstLine(cancels[cancels.length - 1].reason, REASON_CHARS) || null;
-  return { row, flags, events, last, title: t.title || titleLine(t.spec || '') || '(untitled)' };
+  return { row, flags, events, last, title: wholeTitle(t) || '(untitled)' };
 }
 
 const ALARMS = ['escalations', 'merge_failures', 'holds', 'parks', 'spawn_failures'];
@@ -402,7 +411,12 @@ function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path
     if (typeof m.root !== 'string' || !m.root) return { ok: true, value: { ...out, none: RELEASES_NONE.noRoot } };
     const r = await tagList(m.root);
     if (r.why) return { ok: true, value: { ...out, none: r.why } };
-    return { ok: true, value: releasesOf(r.out, { team, since, until, after }, now()) };
+    let tickets = [];
+    try { tickets = ticketsStore.withArchive(m.root, ticketsStore.read(m.root)); } catch { tickets = []; }
+    let changelog = null;
+    try { changelog = fs.readFileSync(path.join(m.root, 'CHANGELOG.md'), 'utf8'); } catch { changelog = null; }
+    const own = (Array.isArray(tickets) ? tickets : []).filter((t) => t && (!t.team || t.team === team));
+    return { ok: true, value: releasesOf(r.out, { team, since, until, after, contents: { tickets: own, changelog } }, now()) };
   }
 
   return { activity, cost, releases };
@@ -410,7 +424,31 @@ function createTeamReads({ ticketsStore, loadManifest, teamsDir = null, fs, path
 
 const RELEASE_TAG_ARGS = Object.freeze(['for-each-ref', '--sort=-creatordate', '--format=%(refname:short)%00%(creatordate:unix)%00%(*subject)%00%(subject)', 'refs/tags']);
 
-function releasesOf(gitOut, { team = null, since, until, after = null } = {}, nowMs = Date.now()) {
+function mergedTickets(tickets) {
+  const out = [];
+  for (const t of Array.isArray(tickets) ? tickets : []) {
+    if (!t || typeof t.id !== 'string') continue;
+    const merges = eventsOf(t).filter((e) => e.kind === 'merged' && num(e.at) !== null);
+    if (!merges.length) continue;
+    out.push({ id: t.id, at: merges[merges.length - 1].at, title: firstLine(wholeTitle(t), COMPACT_TITLE_CHARS) || '(untitled)' });
+  }
+  return out.sort((a, b) => (b.at - a.at) || (idNum(b.id) - idNum(a.id)));
+}
+
+function changelogBullets(text) {
+  if (typeof text !== 'string') return null;
+  const out = new Map();
+  let key = null;
+  for (const line of text.split('\n')) {
+    const h = /^## (\d+\.\d+\.\d+)\b/.exec(line);
+    if (h) { key = h[1]; out.set(key, 0); continue; }
+    if (/^## /.test(line)) { key = null; continue; }
+    if (key && /^- /.test(line)) out.set(key, out.get(key) + 1);
+  }
+  return out;
+}
+
+function releasesOf(gitOut, { team = null, since, until, after = null, contents = null } = {}, nowMs = Date.now()) {
   const w = parseWindow({ since, until }, nowMs);
   if (w.error) return { error: w.error };
   if (after !== null && after !== undefined && !AFTER_RE.test(String(after))) return { error: 'after is not a cursor this read gave' };
@@ -425,8 +463,26 @@ function releasesOf(gitOut, { team = null, since, until, after = null } = {}, no
     if (Number.isFinite(at)) all.push({ tag, at, subject: firstLine(peeled || own || '', SUBJECT_CHARS) });
   }
   if (!all.length) return { ...head, none: RELEASES_NONE.noTags };
-  const hit = all.filter((x) => x.at >= w.since && x.at < w.until).sort((a, b) => b.at - a.at);
-  const tags = hit.slice(start, start + RELEASES_MAX).map((x) => ({ tag: x.tag, tagged_at: isoSecond(x.at), subject: x.subject }));
+  all.sort((a, b) => b.at - a.at);
+  const hit = all.filter((x) => x.at >= w.since && x.at < w.until);
+  const merges = contents ? mergedTickets(contents.tickets) : null;
+  const sections = contents ? changelogBullets(contents.changelog) : null;
+  let room = RELEASE_TICKET_BYTES;
+  const tags = hit.slice(start, start + RELEASES_MAX).map((x) => {
+    const row = { tag: x.tag, tagged_at: isoSecond(x.at), subject: x.subject };
+    if (!merges) return row;
+    const prev = all[all.indexOf(x) + 1];
+    const mine = merges.filter((m) => m.at <= x.at && (!prev || m.at > prev.at));
+    const listed = [];
+    for (const m of mine.slice(0, RELEASE_TICKETS_MAX)) {
+      const n = Buffer.byteLength(m.id) + Buffer.byteLength(m.title) + 8;
+      if (n > room) break;
+      listed.push({ id: m.id, title: m.title });
+      room -= n;
+    }
+    const key = x.tag.slice(1);
+    return { ...row, previous_tag: prev ? prev.tag : null, merged_total: mine.length, merged: listed, changelog_bullets: sections && sections.has(key) ? sections.get(key) : null };
+  });
   const capped = start + tags.length < hit.length;
   return {
     ...head,
@@ -437,4 +493,4 @@ function releasesOf(gitOut, { team = null, since, until, after = null } = {}, no
   };
 }
 
-module.exports = { createTeamReads, activityOf, compactLine, ticketCosts, costOf, releasesOf, reviewRounds, leadRejects, parseWindow, KINDS, WINDOW_ERRORS, ROWS_MAX_BYTES, COMPACT_MAX_BYTES, COMPACT_TITLE_CHARS, MAX_WINDOW_MS, DEFAULT_WINDOW_MS, RELEASES_MAX, RELEASES_NONE, RELEASE_TAG_ARGS, REASON_NOT_KEPT };
+module.exports = { createTeamReads, activityOf, compactLine, ticketCosts, costOf, releasesOf, reviewRounds, leadRejects, parseWindow, KINDS, WINDOW_ERRORS, ROWS_MAX_BYTES, COMPACT_MAX_BYTES, COMPACT_TITLE_CHARS, MAX_WINDOW_MS, DEFAULT_WINDOW_MS, RELEASES_MAX, RELEASE_TICKETS_MAX, RELEASES_NONE, RELEASE_TAG_ARGS, REASON_NOT_KEPT };

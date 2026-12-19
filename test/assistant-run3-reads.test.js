@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { createLocalPorts, createPeerPorts, createRemotePorts } = require('../operator-assistant-ports');
-const { createTools } = require('../operator-assistant-tools');
+const { createTools, SPEAKERS_LINE } = require('../operator-assistant-tools');
 const { createTeamReads, leadRejects } = require('../ticket-activity');
 const { RemoteServer } = require('../remote');
 
@@ -74,9 +74,10 @@ test('a local seat named by its role reads the team\'s one live seat of that rol
   const lead = [
     'read at 2026-12-18 19:40Z',
     'output of clodex: 1 row',
+    SPEAKERS_LINE,
     'last row written at 2026-12-18T19:10:00Z, 30 min before this read: the rows say what the seat was doing then, not now',
     'ticket t2833, named in this output, merged at 2026-12-18T19:17:00Z, after this output; its state now: done',
-    '#5 t2833 is back in review, waiting on the verdict',
+    '#5 [this seat wrote] t2833 is back in review, waiting on the verdict',
   ].join('\n');
   assert.deepStrictEqual(await call('seat_output', { seat: 'lead' }), { ok: true, status: 'ok', reply: lead });
   assert.deepStrictEqual(await call('seat_output', { seat: 'clodex lead' }), { ok: true, status: 'ok', reply: lead });
@@ -96,8 +97,9 @@ test('an all-teams job narrows a role to the team the name gives, lists every te
   assert.deepStrictEqual(await call('seat_output', { seat: 'lead' }), refusedWhy('"lead" is not a live seat name, and 2 live seats of team clodex, other hold the role lead: clodex, olead; call again with one of those names'));
   assert.deepStrictEqual((await call('seat_output', { seat: 'solo' })).reply.split('\n').slice(1), [
     'output of solo: 1 row',
+    SPEAKERS_LINE,
     'the time of the last row is not recorded, so the rows may be old',
-    '#2 alone',
+    '#2 [this seat wrote] alone',
   ]);
   assert.deepStrictEqual(reads, ['/t/clodex', '/t/olead', '/t/solo']);
 });
@@ -106,14 +108,16 @@ test('seat output states the age of its last row, a ticket of the seat that chan
   const { call } = localRig();
   assert.deepStrictEqual((await call('seat_output', { seat: 'hand-1' })).reply.split('\n').slice(1), [
     'output of hand-1: 1 row',
+    SPEAKERS_LINE,
     'last row written at 2026-12-18T19:15:00Z, 25 min before this read: the rows say what the seat was doing then, not now',
     'this seat\'s ticket t2833 merged at 2026-12-18T19:17:00Z, after this output; its state now: done',
-    '#9 reported done',
+    '#9 [this seat wrote] reported done',
   ]);
   assert.deepStrictEqual((await call('seat_output', { seat: 'hand-2' })).reply.split('\n').slice(1), [
     'output of hand-2: 1 row',
+    SPEAKERS_LINE,
     'the time of the last row is not recorded, so the rows may be old',
-    '#3 working',
+    '#3 [this seat wrote] working',
   ]);
 });
 
@@ -158,11 +162,12 @@ test('on another Clodex a seat named by its role reads that team\'s one live sea
   const lines = r.reply.split('\n');
   const at0 = lines.indexOf('output of mlead: 1 row');
   assert.ok(at0 > 0, r.reply);
-  assert.deepStrictEqual(lines.slice(at0, at0 + 4), [
+  assert.deepStrictEqual(lines.slice(at0, at0 + 5), [
     'output of mlead: 1 row',
+    SPEAKERS_LINE,
     'last row written at 2026-12-18T19:10:00Z, 30 min before this read: the rows say what the seat was doing then, not now',
     'ticket t2833, named in this output, merged at 2026-12-18T19:17:00Z, after this output; its state now: done',
-    '#7 t2833 is back in review',
+    '#7 [this seat wrote] t2833 is back in review',
   ]);
   assert.deepStrictEqual(conn.asked, ['mlead']);
   assert.deepStrictEqual(await call('seat_output', { seat: 'hand', peer: 'mac2' }), refusedWhy('"hand" is not a live seat name, and 2 live seats of team far on mac2 hold the role hand: mh1, mh2; call again with one of those names'));
