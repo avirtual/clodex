@@ -3,9 +3,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const recordsLib = require('../scripts/clodex-records');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const { createLocalPorts } = require('../operator-assistant-ports');
 const { createTools } = require('../operator-assistant-tools');
 const { createTeamReads } = require('../ticket-activity');
@@ -30,7 +30,7 @@ const CANNOT_START = (seat) => `Seat ${seat} cannot start: Codex's own startup p
 const PERMIT = (seat, id) => `Seat ${seat} (ticket ${id}) is waiting on a permission dialog: Claude needs your permission. Allow or deny it in the attention view; it holds the ticket until you do.`;
 
 function rig(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'waiting-'));
+  const root = mkTmpRoot('waiting-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, 'clodex', 'records'), { recursive: true });
   record(root, { id: 'clodex-20261217-aa01', kind: 'decision', at: '2026-12-17T05:28:42Z', sources: ['inbox nhook1', 'log tasks/decisions.log @ 2026-12-16T16:57:03Z approved hooks on contrarian'], clauses: ['The operator approved the codex hook in contrarian\'s terminal on 2026-12-16.'] });
