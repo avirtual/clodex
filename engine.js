@@ -284,7 +284,7 @@ function createOpAssistant({
         && !('acting' in readOpAssistantConfig(home, fsImpl));
       return svc.setConfig(dry ? { ...patch, acting: 'dry' } : patch);
     };
-    return { ...svc, setConfig };
+    return { ...svc, setConfig, waitingInbox: (q) => local.inbox({ team: q.team, unread: true, limit: q.limit, waiting: true }) };
   } catch (e) {
     try { log.warn('assistant', `service not constructed: ${(e && e.message) || e}`); } catch {}
     return opAssistantUnavailable('the Assistant could not start on this host; see the log');

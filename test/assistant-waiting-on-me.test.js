@@ -184,3 +184,85 @@ test('an activity row whose must-fix headline was cut says so and names the tick
   assert.strictEqual(cut, '  review round 1 REWORK, verdict_at 2026-12-18T07:32Z: <<< `operator-assistant-ports.js:789-801` (subjects): a permission or cannot-start n… >>> [must-fix cut at 80 characters, not its whole text: read ticket t9852 before you give it as the reason]', r.reply);
   assert.strictEqual(lines.find((l) => l.startsWith('  review round 2 REWORK')), '  review round 2 REWORK, verdict_at 2026-12-18T08:32Z: <<< Short one. >>>', r.reply);
 });
+
+const QUOTA_95 = 'Claude plan (account default): weekly window (all models) at 95% — resets 11:00 (in 2h 38m). Seats on this account: wirescope, clodex, clay-lead, clodex-hand-2729-r2, clodex-reviewer-2729-r2.';
+const QUOTA_80 = 'Claude plan (account default): weekly window (all models) at 80% — resets 11:00 (in 9h 47m). Seats on this account: wirescope, clodex, clay-lead.';
+const QUOTA_OUT = 'Claude plan (account ops): 5-hour window EXHAUSTED — resets 19:00 (in 1h 2m). Seats on this account will fail until then: clodex.';
+const DIR_UNTRUSTED = 'seat clodex-hand-9: messages dir not trusted — owned by another user';
+
+test('a note the host raised under the lead\'s name is not in may need you, while the lead\'s own unread note beside it is; both stay counted as not checked', async (t) => {
+  const { ports } = rig(t, [
+    { id: 'q95new', from: 'clodex', kind: 'quota', createdAt: NOW - HOUR / 2, readAt: null, body: QUOTA_95 },
+    { id: 'mdnew', from: 'clodex', kind: 'messages-dir', createdAt: NOW - HOUR / 3, readAt: null, body: DIR_UNTRUSTED },
+    { id: 'askme', from: 'clodex', createdAt: NOW - HOUR / 4, readAt: null, body: 'Should the next release wait for the debian run? Say which.' },
+  ]);
+  const page = await ports.inbox({ team: 'clodex', unread: true, waiting: true, limit: 20 });
+  assert.deepStrictEqual(page.mayNeed.map((n) => n.id), ['askme', 'nleft1', 'nshare1']);
+  assert.deepStrictEqual(page.tally, { open: 1, unknown: 6, settled: 5 });
+  const job = { state: 'running', generation: 1, calls: [], mandate: { node: '', team: 'clodex', verbs: ['inbox'] } };
+  const tools = createTools({ ports: { local: ports }, jobOf: () => job, now: () => NOW, teams: () => ['clodex'] });
+  const r = await tools.handle({ generation: 1 }, { tool: 'inbox', args: { team: 'clodex', unread: true, waiting: true } });
+  assert.ok(r.reply.split('\n').includes('not checked, the host cannot tell whether they are settled: 3: mdnew, q95new, tdlive'), r.reply);
+});
+
+test('a host note stored before notes carried their kind is told apart by the host\'s own fixed text only', async (t) => {
+  const { ports } = rig(t, [
+    { id: '2v3c9z', from: 'clodex', createdAt: NOW - HOUR / 2, readAt: null, body: QUOTA_95 },
+    { id: 'ezid4d', from: 'clodex', createdAt: NOW - HOUR / 3, readAt: null, body: QUOTA_80 },
+    { id: 'qout', from: 'clodex', createdAt: NOW - HOUR / 5, readAt: null, body: QUOTA_OUT },
+    { id: 'mdold', from: 'clodex', createdAt: NOW - HOUR / 6, readAt: null, body: DIR_UNTRUSTED },
+    { id: 'plan1', from: 'clodex', createdAt: NOW - HOUR / 4, readAt: null, body: 'Claude plan for next week: should I move the reviewers to the second account? Say which.' },
+  ]);
+  const page = await ports.inbox({ team: 'clodex', unread: true, waiting: true, limit: 20 });
+  assert.deepStrictEqual(page.mayNeed.map((n) => n.id), ['plan1', 'nleft1', 'nshare1']);
+  assert.deepStrictEqual(page.tally, { open: 1, unknown: 8, settled: 5 });
+});
+
+function peerTools(answer) {
+  const { createRemotePorts } = require('../operator-assistant-ports');
+  const asked = [];
+  const client = { forNode: () => ({ get: async (route, query) => { asked.push([route.join('/'), query]); return answer(route.join('/'), query); } }) };
+  const remote = createRemotePorts({ client, baseUrlOf: () => 'http://m:7900', now: () => NOW });
+  const job = { kind: 'operator', state: 'running', generation: 1, calls: [], mandate: { node: '', team: '', teams: [], scope: 'm', verbs: ['inbox'], peers: [{ peer: 'murmur', team: 'alpha', node: 'N1', key: 'k' }] } };
+  const tools = createTools({ ports: { local: { seatTeam: () => null }, peer: { connected: () => true, inbox: remote.inbox } }, jobOf: () => job, now: () => NOW, log: null });
+  return { tools, asked };
+}
+
+test('a peer team\'s waiting read takes the peer\'s counts over its whole unread set when the peer answers the grouped read', async () => {
+  const grouped = {
+    total: 41, atLeast: false,
+    notes: [{ id: 'po1', from: 'lead-a', time: '2026-12-19T05:02:47.000Z', text: 'Say which.', read: false, ageMs: 2 * HOUR, closed: false, subjects: ['t5 open'] }],
+    tally: { open: 1, unknown: 31, settled: 9 },
+    mayNeed: [{ id: 'pm1', from: 'lead-a', ageMs: HOUR, text: 'Should alpha ship today?' }],
+  };
+  const { tools, asked } = peerTools((route) => (route === 'inbox' ? { ok: true, value: { notes: [], unread: 41, waiting: grouped } } : { ok: false, code: 'not found' }));
+  const r = await tools.handle({ generation: 1 }, { tool: 'inbox', args: { peer: 'murmur', team: 'alpha', unread: true, waiting: true } });
+  assert.strictEqual(r.status, 'ok', r.reply);
+  assert.deepStrictEqual(asked, [['inbox', { limit: 200, waiting: 1, listed: 20, team: 'alpha' }]]);
+  const lines = r.reply.split('\n');
+  for (const want of [
+    'inbox: 41 notes checked of 41 in all',
+    'may need you, unread notes a lead sent that nothing found settles: 1',
+    'not checked, the host cannot tell whether they are settled: 30',
+    'settled, left out: 9',
+    'open, waiting on the operator: 1',
+    'pm1 lead-a, 1 h 0 min old: Should alpha ship today?',
+  ]) assert.ok(lines.includes(want), `${want}\n${r.reply}`);
+  assert.ok(r.reply.includes('the counts cover every note checked.'), r.reply);
+});
+
+test('a peer on an older Clodex that answers only its page keeps the page counts, and the reply says they cover the page only', async () => {
+  const notes = [
+    { id: 'o1', from: 'lead-a', createdAt: NOW - HOUR, readAt: null, body: 'Say which.' },
+    { id: 'o2', from: 'h1', createdAt: NOW - 2 * HOUR, readAt: null, body: 'done t5' },
+    { id: 'o3', from: 'lead-a', createdAt: NOW - 3 * HOUR, readAt: NOW, body: 'read one' },
+  ];
+  const team = { name: 'alpha', lead: 'lead-a', roster: [{ seat: 'h1', role: 'hand' }] };
+  const { tools } = peerTools((route) => (route === 'inbox' ? { ok: true, value: { notes, unread: 2 } } : route === 'teams/alpha' ? { ok: true, value: { team } } : { ok: false, code: 'not found' }));
+  const r = await tools.handle({ generation: 1 }, { tool: 'inbox', args: { peer: 'murmur', team: 'alpha', unread: true, waiting: true } });
+  assert.strictEqual(r.status, 'ok', r.reply);
+  const lines = r.reply.split('\n');
+  assert.ok(lines.includes('inbox: 2 notes checked of 2 in all'), r.reply);
+  assert.ok(r.reply.includes('Grouped for what is waiting on the operator; that machine runs an older Clodex that does not group its inbox, so the counts cover only the page of notes it served, not its whole inbox; say so when you give them.'), r.reply);
+  assert.ok(!r.reply.includes('the counts cover every note checked'), r.reply);
+});

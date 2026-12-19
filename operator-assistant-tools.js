@@ -184,6 +184,7 @@ function noteState(n) {
 const INBOX_RULE = 'Each note says whether it was read, its age and, where the host can tell, whether its subject is closed: a ticket it names done, merged or cancelled, or, for a note that a seat is waiting on a permission or cannot start, that seat archived or its ticket closed; or "settled: record <id>" where a current record of the team cites the note as its source and decides it, or answers the question the note raised. A seat a note only mentions, and the sender, settle nothing. Only tickets on the sender\'s own team and seats this Clodex still lists are checked; "subject not checked" means the host cannot tell.';
 
 const WAITING_RULE = 'Grouped for what is waiting on the operator; the counts cover every note checked. Report the open group as waiting on him. List the may need you group by name, as possibly waiting, apart from the open group. Of the remaining not checked notes say only how many there are and that he can ask for them, unless he asks for everything; never present one of them as waiting on him. Settled notes are left out.';
+const WAITING_PAGE_RULE = WAITING_RULE.replace('the counts cover every note checked.', 'that machine runs an older Clodex that does not group its inbox, so the counts cover only the page of notes it served, not its whole inbox; say so when you give them.');
 
 function waitingText(v, all, total) {
   const tally = v.tally && typeof v.tally === 'object' ? v.tally : null;
@@ -201,7 +202,7 @@ function waitingText(v, all, total) {
   const settledN = count('settled', settled.length);
   const head = [
     `inbox: ${checked} note${checked === 1 ? '' : 's'} checked of ${v.atLeast ? 'at least ' : ''}${total} in all${v.atLeast ? ' (that machine served only its newest notes, so the true total may be higher)' : ''}`,
-    INBOX_RULE, WAITING_RULE,
+    INBOX_RULE, tally ? WAITING_RULE : WAITING_PAGE_RULE,
     `may need you, unread notes a lead sent that nothing found settles: ${mayNeed.length}`,
     `not checked, the host cannot tell whether they are settled: ${unknownN}${ids(unknownN, unknown)}`,
     `settled, left out: ${settledN}${ids(settledN, settled)}`,
@@ -838,7 +839,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
         if (tool === 'ticket') q.id = args.id;
         if (tool === 'seat_output') Object.assign(q, { seat: args.seat, limit: args.limit || DEFAULT_LIMIT, after: args.after, times: true, speakers: true });
         if (tool === 'seat_files') Object.assign(q, { seat: args.seat, kind: args.kind, path: args.path });
-        if (tool === 'inbox') Object.assign(q, { unread: args.unread === true, limit: args.limit || DEFAULT_LIMIT });
+        if (tool === 'inbox') Object.assign(q, { unread: args.unread === true, limit: args.limit || DEFAULT_LIMIT, waiting: args.waiting === true });
         if (WINDOW_READS.has(tool)) Object.assign(q, { since: args.window.since, until: args.window.until }, tool === 'activity' ? { kind: args.kind, after: args.after } : tool === 'releases' ? { after: args.after } : {});
         out = await peer[portName](q);
         src = s;

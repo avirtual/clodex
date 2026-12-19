@@ -58,6 +58,12 @@ function idleText(ts, nowMs) {
 
 const TICKET_NAMED_RE = /(?<![A-Za-z0-9_-])t\d{2,9}(?![A-Za-z0-9_-])/g;
 const BLOCKED_NOTE_RE = /^Seat ([A-Za-z0-9._-]{1,64})( \((?:ticket (t\d{2,9})|spawned by [^)]*)\))? (?:is waiting on a permission dialog|cannot start):/;
+const HOST_NOTE_RES = [
+  BLOCKED_NOTE_RE,
+  /^Claude plan \(account [^)\n]*\): [^\n]* (?:at \d+%|EXHAUSTED) — resets /,
+  /^seat [A-Za-z0-9._-]{1,64}: messages dir not trusted — /,
+];
+const hostRaised = (n) => (typeof n.kind === 'string' && n.kind !== '') || HOST_NOTE_RES.some((re) => re.test(String(n.body == null ? '' : n.body)));
 const CLOSED_TICKET_STATES = ['done', 'cancelled'];
 const ASSISTANT_SENDER_RE = /^Assistant · (.+)$/;
 const SETTLING_KINDS = ['decision', 'outcome'];
@@ -415,20 +421,30 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     return headBytes(`${kind === 'files' ? 'changed files' : 'file'} of ${seat} on that machine: ${JSON.stringify(r.value)}`, GIT_CAP * 2);
   }
 
-  async function inbox({ node, team, unread = false, limit = 20 } = {}) {
+  async function inbox({ node, team, unread = false, limit = 20, waiting = false } = {}) {
     const cap = Math.max(1, Math.min(200, Number(limit) || 20));
+    const r = await get(node, ['inbox'], waiting === true ? { limit: INBOX_PAGE, waiting: 1, listed: cap, team } : { limit: INBOX_PAGE });
+    if (!r.ok) return miss(r);
+    const g = waiting === true && r.value ? r.value.waiting : null;
+    const t = g && g.tally;
+    if (g && Array.isArray(g.notes) && Number.isFinite(g.total) && t && ['open', 'unknown', 'settled'].every((k) => Number.isFinite(t[k]))) {
+      return {
+        total: g.total, atLeast: false,
+        notes: g.notes.filter((n) => n && typeof n.id === 'string').slice(0, cap),
+        tally: { open: t.open, unknown: t.unknown, settled: t.settled },
+        mayNeed: (Array.isArray(g.mayNeed) ? g.mayNeed : []).filter((n) => n && typeof n.id === 'string'),
+      };
+    }
     let members = null;
     if (team !== undefined) {
       const m = await get(node, ['teams', team]);
       if (!m.ok) return miss(m);
-      const t = m.value && m.value.team;
-      if (!t || typeof t !== 'object' || Array.isArray(t)) return malformed();
-      const shape = teamShape(t);
+      const shown = m.value && m.value.team;
+      if (!shown || typeof shown !== 'object' || Array.isArray(shown)) return malformed();
+      const shape = teamShape(shown);
       members = new Set(shape.roster.map((x) => x.seat).filter((s) => typeof s === 'string'));
       if (typeof shape.lead === 'string' && shape.lead) members.add(shape.lead);
     }
-    const r = await get(node, ['inbox'], { limit: INBOX_PAGE });
-    if (!r.ok) return miss(r);
     let notes = listOf(r.value, 'notes');
     if (!notes) return malformed();
     const served = notes.length;
@@ -439,7 +455,7 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     const total = counted ? r.value.unread : notes.length;
     const atLeast = !counted && served >= INBOX_PAGE;
     const nowMs = now();
-    return { total, atLeast, notes: notes.slice(0, cap).map((n) => noteRow(n, noteFacts(n, nowMs))) };
+    return { total, atLeast, notes: notes.slice(0, cap).map((n) => noteRow(n, noteFacts(n, nowMs))), ...(waiting === true ? { pageOnly: true } : {}) };
   }
 
   async function teamRead(what, node, team, query) {
@@ -773,7 +789,7 @@ function createLocalPorts({
     const rows = list.map((n) => [n, row(n)]);
     const tally = { open: 0, unknown: 0, settled: 0 };
     for (const [, r] of rows) tally[r.closed === true ? 'settled' : r.closed === false ? 'open' : 'unknown'] += 1;
-    const mayNeed = rows.filter(([n, r]) => r.closed == null && !r.read && isLead(n.from) && !BLOCKED_NOTE_RE.test(String(n.body == null ? '' : n.body))).slice(0, MAY_NEED_CAP)
+    const mayNeed = rows.filter(([n, r]) => r.closed == null && !r.read && isLead(n.from) && !hostRaised(n)).slice(0, MAY_NEED_CAP)
       .map(([n, r]) => ({ id: r.id, from: r.from, ageMs: r.ageMs, text: headBytes(String(n.body == null ? '' : n.body), MAY_NEED_BYTES) }));
     const notes = [...rows.filter(([, r]) => r.closed === false), ...rows.filter(([, r]) => r.closed !== false)].slice(0, max).map(([, r]) => r);
     return { total: list.length, atLeast: false, notes, tally, mayNeed };

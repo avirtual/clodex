@@ -100,7 +100,7 @@ test('host: one inbox note per crossing with the literal body head, none on a 42
   assert.deepStrictEqual(h.notes, [], 'ENTER: 60% is below every threshold');
   h.respond(0.85);
   assert.strictEqual(h.notes.length, 1);
-  assert.strictEqual(h.notes[0].from, 'clodex');
+  assert.deepStrictEqual([h.notes[0].from, h.notes[0].kind], ['clodex', 'quota']);
   assert.ok(h.notes[0].body.startsWith('Claude plan (account opsguru): 5-hour window at 85% — resets 19:00 (in '), h.notes[0].body);
   assert.ok(h.notes[0].body.endsWith('Seats on this account: lead, team-hand-1.'), h.notes[0].body);
   h.respond(0.85);
