@@ -192,7 +192,7 @@ const DIR_UNTRUSTED = 'seat clodex-hand-9: messages dir not trusted — owned by
 
 test('a note the host raised under the lead\'s name is not in may need you, while the lead\'s own unread note beside it is; both stay counted as not checked', async (t) => {
   const { ports } = rig(t, [
-    { id: 'q95new', from: 'clodex', kind: 'quota', createdAt: NOW - HOUR / 2, readAt: null, body: QUOTA_95 },
+    { id: 'q95new', from: 'clodex', kind: 'quota', createdAt: NOW - HOUR / 2, readAt: null, body: 'Claude plan (account default): the weekly window is at 95% and resets at 11:00.' },
     { id: 'mdnew', from: 'clodex', kind: 'messages-dir', createdAt: NOW - HOUR / 3, readAt: null, body: DIR_UNTRUSTED },
     { id: 'askme', from: 'clodex', createdAt: NOW - HOUR / 4, readAt: null, body: 'Should the next release wait for the debian run? Say which.' },
   ]);
