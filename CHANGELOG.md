@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Assistant: asked what is waiting on you, it names the unanswered notes leads sent you, checks notes from any sender against the project records, and its counts cover the whole inbox.
+
 ## 5.263.0 — 2026-12-19
 
 - Assistant: your own questions are answered by the lighter model by default; the stronger one is a choice in the Assistant's settings, at about 4 to 5 times the cost per answer.
