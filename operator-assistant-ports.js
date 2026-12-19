@@ -5,6 +5,8 @@ const GIT_CAP = 6 * 1024;
 const PEEK_CAP = 6 * 1024;
 const NOTE_CAP = 400;
 const OPEN_NOTE_CAP = 1500;
+const MAY_NEED_CAP = 5;
+const MAY_NEED_BYTES = 200;
 const REASON_KEEP_BYTES = 4 * 1024;
 const GIT_TIMEOUT_MS = 5000;
 const RELEASE_GIT_TIMEOUT_MS = 2000;
@@ -755,20 +757,35 @@ function createLocalPorts({
     return null;
   }
 
-  async function inbox({ team, unread = false, limit = 20 } = {}) {
+  async function inbox({ team, unread = false, limit = 20, waiting = false } = {}) {
     let all;
     if (!notifications || typeof notifications.list !== 'function') return NO_SOURCE;
     try { all = notifications.list(); } catch (e) { return unavailable(`the inbox could not be read: ${(e && e.message) || e}`); }
     let list = (Array.isArray(all) ? all : []).filter((n) => n && typeof n.id === 'string');
-    if (unread) list = list.filter((n) => n.readAt == null);
-    if (team !== undefined) list = list.filter((n) => noteTeam(n.from) === team);
+    if (unread || waiting === true) list = list.filter((n) => n.readAt == null);
+    const subjectOf = subjects(team);
+    if (team !== undefined) list = list.filter((n) => { const own = noteTeam(n.from); return own === team || (own === null && subjectOf.cites(n.id)); });
     list = list.map((n, i) => ({ n, i })).sort((a, b) => ((b.n.createdAt || 0) - (a.n.createdAt || 0)) || (b.i - a.i)).map((e) => e.n);
     const nowMs = now();
-    const subjectOf = subjects();
-    return { total: list.length, atLeast: false, notes: list.slice(0, Math.max(1, limit)).map((n) => noteRow(n, { ...noteFacts(n, nowMs), ...subjectOf(n) })) };
+    const row = (n) => noteRow(n, { ...noteFacts(n, nowMs), ...subjectOf(n) });
+    const max = Math.max(1, limit);
+    if (waiting !== true) return { total: list.length, atLeast: false, notes: list.slice(0, max).map(row) };
+    const rows = list.map((n) => [n, row(n)]);
+    const tally = { open: 0, unknown: 0, settled: 0 };
+    for (const [, r] of rows) tally[r.closed === true ? 'settled' : r.closed === false ? 'open' : 'unknown'] += 1;
+    const mayNeed = rows.filter(([n, r]) => r.closed == null && !r.read && isLead(n.from) && !BLOCKED_NOTE_RE.test(String(n.body == null ? '' : n.body))).slice(0, MAY_NEED_CAP)
+      .map(([n, r]) => ({ id: r.id, from: r.from, ageMs: r.ageMs, text: headBytes(String(n.body == null ? '' : n.body), MAY_NEED_BYTES) }));
+    const notes = [...rows.filter(([, r]) => r.closed === false), ...rows.filter(([, r]) => r.closed !== false)].slice(0, max).map(([, r]) => r);
+    return { total: list.length, atLeast: false, notes, tally, mayNeed };
   }
 
-  function subjects() {
+  function isLead(from) {
+    const team = noteTeam(from);
+    const m = team ? manifestOf(team) : null;
+    return !!(m && typeof m.lead === 'string' && m.lead === from);
+  }
+
+  function subjects(readTeam) {
     let archived = new Map();
     try { archived = new Map((typeof archivedSeats === 'function' ? archivedSeats() : null) || []); } catch { archived = new Map(); }
     const boards = new Map();
@@ -781,7 +798,7 @@ function createLocalPorts({
       if (!settled.has(team)) { let map = null; try { map = recordSettlements(team); } catch { map = null; } settled.set(team, map); }
       return settled.get(team);
     };
-    return (n) => {
+    const check = (n) => {
       const body = String(n.body == null ? '' : n.body);
       const team = noteTeam(n.from);
       const rows = team ? boardOf(team) : null;
@@ -805,12 +822,18 @@ function createLocalPorts({
         else if (blocked[2] && !(blocked[3] && shut.has(blocked[3])) && rowOf(seat)) open.push([seat, `seat ${seat} live`]);
       }
       if (!closed.length && !open.length) {
-        const map = team ? settledOf(team) : null;
-        const by = map ? map.get(n.id) : null;
+        const scope = readTeam !== undefined ? readTeam : team;
+        const map = scope ? settledOf(scope) : null;
+        const by = map ? map.settled.get(n.id) : null;
         return by ? { closed: true, subjects: [`record ${by}`], settledBy: by } : { closed: null, subjects: null };
       }
       return { closed: !open.length, subjects: [...closed, ...open.map(([, word]) => word)] };
     };
+    check.cites = (id) => {
+      const map = readTeam !== undefined ? settledOf(readTeam) : null;
+      return !!(map && map.cited.has(id));
+    };
+    return check;
   }
 
   function noteTeam(from) {
@@ -832,10 +855,12 @@ function createLocalPorts({
     }
     const live = (id) => rowsOf.has(id) && rowsOf.get(id).every((r) => r.state === 'live');
     const out = new Map();
+    const cited = new Set();
     const settle = (note, id) => { if (!out.has(note) || out.get(note) < id) out.set(note, id); };
     for (const r of recs) {
       const notes = r.sources.filter((s) => s.type === 'inbox').map((s) => String(s.ref).trim().split(/\s+/)[0]).filter(Boolean);
       if (!notes.length) continue;
+      for (const note of notes) cited.add(note);
       const own = rowsOf.get(r.id) || [];
       let by = null;
       if (SETTLING_KINDS.includes(r.kind) && live(r.id)) by = r.id;
@@ -844,7 +869,7 @@ function createLocalPorts({
       }
       if (by) for (const note of notes) settle(note, by);
     }
-    return out;
+    return { settled: out, cited };
   }
 
   const teamRead = async (what, q) => {
