@@ -237,7 +237,7 @@ function boxRig(t) {
   return { m, store, replies };
 }
 
-test('box claim: a box seat\'s question arrives as a question whose raiser is the team\'s box, closable by that team\'s lead only', (t) => {
+test('box claim: a box seat\'s question arrives as a question whose raiser is the team\'s box (its team read by _teamByName), closable by that team\'s lead only', (t) => {
   const { m, store, replies } = boxRig(t);
   m._deliverClaimedInbox('team-shop', [
     { id: 'b1', from: 'shop-hand', body: 'which db?', createdAt: 1, readAt: null, ask: true, raisedBy: { seat: 'shop-hand', team: 'shop', teamRoot: '/box/shop', born: 42 } },
