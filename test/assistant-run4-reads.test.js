@@ -89,7 +89,7 @@ test('the operator\'s words right after a host notice stay their own message and
     tailMessages: () => ({ ok: true, messages }),
     fs: {}, path, now: () => NOW,
   });
-  const out = await ports.seatOutput({ seat: 'lead', limit: 20, speakers: true });
+  const out = await ports.seatOutput({ seat: 'lead', limit: 20, times: true, speakers: true });
   assert.deepStrictEqual(out.rows, [
     '#0 [the host told this seat ([agent:task])] t1 added',
     '#1 [the operator wrote to this seat] ship it',
