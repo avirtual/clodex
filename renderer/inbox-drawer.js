@@ -13,6 +13,11 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
   const closeBtn = document.getElementById('inbox-close');
   const openBtn = document.getElementById('inbox-open');
   const countEl = document.getElementById('inbox-count');
+  const filterEl = document.getElementById('inbox-filter');
+  const readOnly = Boolean(window.__CLODEX_WEB__ || !window.require);
+  let filter = 'all';
+  let rows = new Map();
+  let lastWsNames = new Map();
   let loaded = { shouts: 30, other: 30, resolved: 30 };
   let otherOpen = false;
   let resolvedOpen = false;
@@ -224,9 +229,45 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
     return { box, ta };
   }
 
+  function closureText(note) {
+    const by = note.closedBy && typeof note.closedBy === 'object' ? note.closedBy : {};
+    const state = String(note.closedState || 'closed');
+    const label = state === 'handled' ? 'Marked handled' : state.charAt(0).toUpperCase() + state.slice(1);
+    let who = 'you';
+    if (by.kind === 'seat') {
+      who = String(by.seat || 'a seat');
+      const raiser = note.raisedBy && note.raisedBy.seat;
+      if (by.onBehalf && raiser) who += ` on behalf of ${raiser}`;
+    }
+    let text = `${label} by ${who} · ${hhmm(note.closedAt)}`;
+    if (by.kind === 'seat' && note.closedReason) text += ` · the agent's claim: "${note.closedReason}"`;
+    return text;
+  }
+
+  function askControl(note) {
+    if (note.closedAt == null) {
+      return button('inbox-action inbox-handled', 'Handled', 'Close this question: you handled it', (ev) => {
+        ev.stopPropagation();
+        askCall(window.api.markNotificationHandled, note.id);
+      });
+    }
+    return button('inbox-action inbox-reopen', 'Reopen', 'Mark this question open again', (ev) => {
+      ev.stopPropagation();
+      askCall(window.api.reopenNotification, note.id);
+    });
+  }
+
+  async function askCall(fn, id) {
+    const res = await Promise.resolve().then(() => fn(id)).catch((e) => ({ ok: false, error: String(e) }));
+    if (!res || !res.ok) showToast((res && res.error) || 'The question could not be updated.', { kind: 'warn', duration: 4000 });
+  }
+
   function renderNote(note, wsNames, focusTarget) {
     const el = document.createElement('div');
-    el.className = 'inbox-item' + (note.readAt == null ? ' unread' : '');
+    const asked = note.ask === true;
+    const askClosed = asked && note.closedAt != null;
+    el.className = 'inbox-item' + (note.readAt == null ? ' unread' : '') + (askClosed ? ' ask-closed' : '');
+    rows.set(note.id, el);
     const resolvedMeta = note.readAt == null
       ? ''
       : note.repliedAt ? `replied ${hhmm(note.repliedAt)}` : `read ${hhmm(note.readAt)}`;
@@ -236,6 +277,10 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
       wsLabel: wsLabelOf(wsNames, note.workspaceId),
       ago: resolvedMeta ? `${fmtAgo(note.createdAt)} · ${resolvedMeta}` : fmtAgo(note.createdAt),
     });
+    if (asked) {
+      head.insertBefore(span(askClosed ? 'inbox-ask closed' : 'inbox-ask', askClosed ? `Question · ${note.closedState || 'closed'}` : 'Question'), head.firstChild);
+    }
+    if (asked && !readOnly) head.appendChild(askControl(note));
     if (note.replyable) {
       head.appendChild(button('inbox-action inbox-reply-toggle', 'Reply', `Reply to ${note.from}`, (ev) => {
         ev.stopPropagation();
@@ -268,6 +313,7 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
     });
     head.appendChild(del);
     el.appendChild(head);
+    if (askClosed) el.appendChild(span('inbox-ask-closure', closureText(note)));
     el.appendChild(renderBody(note));
     if (note.repliedAt && note.reply) {
       const r = document.createElement('div');
@@ -307,13 +353,60 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
     return d;
   }
 
+  function renderFilter(totals) {
+    if (!filterEl) return;
+    const t = totals && typeof totals === 'object' ? totals : {};
+    const n = (v) => (Number.isFinite(v) ? v : 0);
+    filterEl.innerHTML = '';
+    for (const [key, text] of [
+      ['all', 'All'],
+      ['open-asks', `Open questions (${n(t.asksOpen)})`],
+      ['closed-for-you', `Closed on your behalf, last 7 days (${n(t.asksClosedForYou)})`],
+    ]) {
+      const b = button(`inbox-filter-btn${filter === key ? ' active' : ''}`, text, '', () => {
+        if (filter === key) return;
+        filter = key;
+        loaded = { shouts: 30, other: 30, resolved: 30 };
+        renderList();
+      });
+      b.setAttribute('data-filter', key);
+      b.setAttribute('aria-pressed', filter === key ? 'true' : 'false');
+      filterEl.appendChild(b);
+    }
+  }
+
+  function findNote(snap, id) {
+    const lists = [snap.shouts, snap.other, snap.resolved && snap.resolved.items];
+    for (const list of lists) {
+      const hit = Array.isArray(list) ? list.find((n) => n && n.id === id) : null;
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  async function patchRow(id) {
+    const el = rows.get(id);
+    if (!el) { refreshFromEvent(); return; }
+    const gen = renderGen;
+    const snap = await window.api.openRequests({ limits: { ...loaded }, keep: id }).catch(() => null);
+    if (!snap || gen !== renderGen || rows.get(id) !== el) return;
+    const note = findNote(snap, id);
+    if (!note) return;
+    const next = renderNote(note, lastWsNames, { ta: null });
+    el.replaceWith(next);
+    renderFilter(snap.totals);
+  }
+
   async function renderList() {
     const gen = ++renderGen;
     const [snap, wsNames] = await Promise.all([
-      window.api.openRequests({ limits: { ...loaded }, keep: openReply }).catch(() => null),
+      window.api.openRequests({ limits: { ...loaded }, keep: openReply, filter }).catch(() => null),
       workspaceNames(),
     ]);
     if (gen !== renderGen) return;
+    rows = new Map();
+    lastWsNames = wsNames;
+    renderFilter(snap && snap.totals);
     const active = document.activeElement;
     const refocus = focusReply || !!(active && active.classList && active.classList.contains('inbox-reply-input'));
     focusReply = false;
@@ -372,6 +465,7 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
   function openDrawer() {
     drawer.classList.remove('hidden');
     loaded = { shouts: 30, other: 30, resolved: 30 };
+    filter = 'all';
     otherOpen = false;
     resolvedOpen = false;
     clearInterval(tick);
@@ -403,7 +497,11 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
     if (!msg || msg.type !== 'notify') return;
     refreshFromEvent();
   });
-  window.api.onNotificationsChanged(() => refreshFromEvent());
+  window.api.onNotificationsChanged((payload) => {
+    const k = payload && payload.kind;
+    if ((k === 'closed' || k === 'reopened') && payload.id && isOpen()) { refreshBadge(); patchRow(payload.id); return; }
+    refreshFromEvent();
+  });
   window.api.onAttentionChanged(() => refreshFromEvent());
   window.addEventListener('focus', refreshBadge);
 

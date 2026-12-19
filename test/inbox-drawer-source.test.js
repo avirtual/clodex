@@ -82,3 +82,18 @@ test('rows resolve only by an explicit action: no click-to-read is left', () => 
   assert.ok(!/el\.addEventListener\('click'[\s\S]{0,200}markNotificationRead/.test(SRC), 'a row click does not mark read');
   assert.ok(/'Done'/.test(fnBody('renderNote')), 'Done resolves a note');
 });
+
+test('the remote page has no Handled or Reopen control and remote.js no route for them', () => {
+  const remotePage = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'remote.html'), 'utf8');
+  const remoteJs = fs.readFileSync(path.join(__dirname, '..', 'remote.js'), 'utf8');
+  assert.ok(/api\/inbox\/reply/.test(remoteJs), 'ENTER: remote.js serves the inbox');
+  for (const re of [/Handled/, /Reopen/i, /notifications:(handled|reopen)/, /markNotificationHandled|reopenNotification/]) {
+    assert.ok(!re.test(remotePage), `remote.html has no ${re}`);
+  }
+  assert.ok(!/api\/inbox\/(handled|reopen)/.test(remoteJs), 'remote.js exposes no close or reopen route');
+});
+
+test('the Handled and Reopen controls are not built on the web surface', () => {
+  assert.ok(/const readOnly = Boolean\(window\.__CLODEX_WEB__ \|\| !window\.require\)/.test(SRC));
+  assert.ok(/if \(asked && !readOnly\) head\.appendChild\(askControl\(note\)\)/.test(fnBody('renderNote')));
+});

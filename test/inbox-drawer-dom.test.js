@@ -36,6 +36,8 @@ class FakeEl {
     return c;
   }
   get lastChild() { return this.children[this.children.length - 1] || null; }
+  get firstChild() { return this.children[0] || null; }
+  replaceWith(n) { const i = this.parent.children.indexOf(this); this.parent.children[i] = n; n.parent = this.parent; }
   set textContent(v) { this.children = []; this._text = String(v); }
   get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); }
   set innerHTML(v) { this.innerHTMLWrites.push(String(v)); this.children = []; this._text = ''; }
@@ -51,10 +53,10 @@ class FakeEl {
   find(cls) { return this.all().filter((e) => e.classList && e.classList.contains(cls)); }
 }
 
-function harness({ snapshot, focusSeat = () => false, reveal = { ok: true }, reply = async () => ({ ok: true }) }) {
+function harness({ snapshot, focusSeat = () => false, reveal = { ok: true }, reply = async () => ({ ok: true }), web = false, desktop = false, extra = {} }) {
   const doc = { activeElement: null };
   const ids = {};
-  for (const id of ['inbox-drawer', 'inbox-list', 'inbox-empty', 'inbox-coverage', 'inbox-mark-all', 'inbox-close', 'inbox-open', 'inbox-count']) {
+  for (const id of ['inbox-drawer', 'inbox-list', 'inbox-empty', 'inbox-coverage', 'inbox-mark-all', 'inbox-close', 'inbox-open', 'inbox-count', 'inbox-filter']) {
     ids[id] = new FakeEl('div', doc);
   }
   ids['inbox-drawer'].className = 'hidden';
@@ -77,9 +79,10 @@ function harness({ snapshot, focusSeat = () => false, reveal = { ok: true }, rep
     onNotificationsChanged: sub('notes'),
     onAttentionChanged: sub('attention'),
     onRequestOpenInboxDrawer: sub('open'),
+    ...extra,
   };
   globalThis.document = doc;
-  globalThis.window = { api, addEventListener: () => {} };
+  globalThis.window = { api, addEventListener: () => {}, ...(desktop ? { require: () => ({}) } : {}), ...(web ? { __CLODEX_WEB__: true } : {}) };
   globalThis.requestAnimationFrame = () => {};
   const { createInboxDrawer } = require('../renderer/inbox-drawer');
   const drawer = createInboxDrawer({
@@ -273,4 +276,139 @@ test('Load older reaches all 250 shouts in 8 clicks, then the button is gone', a
   assert.strictEqual(clicks, 8);
   assert.strictEqual(h.list.find('inbox-item').length, 250);
   assert.strictEqual(h.list.find('inbox-load-older').length, 0);
+});
+
+const DAY = 24 * 60 * 60 * 1000;
+function askNotes() {
+  return [
+    { id: 'q-open', from: 'seat-a', body: 'which db?', createdAt: NOW - 1, readAt: null, ask: true, raisedBy: { seat: 'seat-a' } },
+    { id: 'q-answered', from: 'seat-a', body: 'go?', createdAt: NOW - 2, readAt: NOW, repliedAt: NOW, reply: 'yes', ask: true,
+      closedAt: NOW, closedState: 'answered', closedBy: { kind: 'operator' }, closedReason: '' },
+    { id: 'q-handled', from: 'seat-b', body: 'restart?', createdAt: NOW - 3, readAt: null, ask: true,
+      closedAt: NOW, closedState: 'handled', closedBy: { kind: 'operator' }, closedReason: '' },
+    { id: 'q-withdrawn', from: 'seat-c', body: 'deploy?', createdAt: NOW - 4, readAt: null, ask: true, raisedBy: { seat: 'seat-c' },
+      closedAt: NOW - DAY, closedState: 'withdrawn', closedBy: { kind: 'seat', seat: 'seat-c' }, closedReason: 'found the answer in the docs' },
+    { id: 'q-superseded', from: 'seat-d', body: 'merge?', createdAt: NOW - 5, readAt: null, ask: true, raisedBy: { seat: 'seat-d' },
+      closedAt: NOW - 2 * DAY, closedState: 'superseded', closedBy: { kind: 'seat', seat: 'lead-x', onBehalf: true }, closedReason: 'replaced by t9' },
+    { id: 'q-old', from: 'seat-e', body: 'old?', createdAt: NOW - 6, readAt: null, ask: true,
+      closedAt: NOW - 8 * DAY, closedState: 'withdrawn', closedBy: { kind: 'seat', seat: 'seat-e' }, closedReason: '' },
+    { id: 'plain', from: 'seat-f', body: 'fyi', createdAt: NOW - 7, readAt: null },
+  ];
+}
+
+function rowOf(h, id) {
+  const text = { 'q-open': 'which db?', 'q-answered': 'go?', 'q-handled': 'restart?', 'q-withdrawn': 'deploy?', 'q-superseded': 'merge?', 'q-old': 'old?', plain: 'fyi' }[id];
+  return h.list.find('inbox-item').find((el) => el.find('inbox-body')[0].textContent === text);
+}
+
+test('each question state has its mark, closer and claimed reason; closed rows are dimmed and Reopen, open ones Handled', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const h = harness({ snapshot: realSnapshot(askNotes()), desktop: true });
+  h.drawer.openDrawer();
+  await flush();
+  h.list.find('inbox-fold').forEach((d) => { d.open = true; });
+  const cases = [
+    ['q-open', 'Question', null, false, 'Handled'],
+    ['q-answered', 'Question · answered', 'Answered by you', true, 'Reopen'],
+    ['q-handled', 'Question · handled', 'Marked handled by you', true, 'Reopen'],
+    ['q-withdrawn', 'Question · withdrawn', 'Withdrawn by seat-c', true, 'Reopen'],
+    ['q-superseded', 'Question · superseded', 'Superseded by lead-x on behalf of seat-d', true, 'Reopen'],
+  ];
+  for (const [id, mark, closure, dimmed, control] of cases) {
+    const row = rowOf(h, id);
+    assert.ok(row, `ENTER: ${id} rendered`);
+    assert.strictEqual(row.find('inbox-ask')[0].textContent, mark, `${id} mark`);
+    assert.strictEqual(row.classList.contains('ask-closed'), dimmed, `${id} dimmed`);
+    const c = row.find('inbox-ask-closure')[0];
+    if (closure) assert.ok(c && c.textContent.startsWith(closure), `${id} closure: ${c && c.textContent}`);
+    else assert.strictEqual(c, undefined, `${id} has no closure line`);
+    assert.strictEqual(row.find(control === 'Handled' ? 'inbox-handled' : 'inbox-reopen').length, 1, `${id} has ${control}`);
+    assert.strictEqual(row.find(control === 'Handled' ? 'inbox-reopen' : 'inbox-handled').length, 0, `${id} has only ${control}`);
+  }
+  assert.ok(rowOf(h, 'q-withdrawn').find('inbox-ask-closure')[0].textContent.endsWith(`the agent's claim: "found the answer in the docs"`));
+  assert.ok(rowOf(h, 'q-superseded').find('inbox-ask-closure')[0].textContent.endsWith(`the agent's claim: "replaced by t9"`));
+  assert.ok(!rowOf(h, 'q-handled').find('inbox-ask-closure')[0].textContent.includes('claim'), 'an operator closure is not labelled a claim');
+  assert.strictEqual(rowOf(h, 'plain').find('inbox-ask').length, 0, 'a plain note carries no question mark');
+});
+
+test('Handled and Reopen call their IPC with the note id', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const calls = [];
+  const h = harness({ snapshot: realSnapshot(askNotes()), desktop: true, extra: {
+    markNotificationHandled: async (...a) => { calls.push(['handled', ...a]); return { ok: true }; },
+    reopenNotification: async (...a) => { calls.push(['reopen', ...a]); return { ok: true }; },
+  } });
+  h.drawer.openDrawer();
+  await flush();
+  await rowOf(h, 'q-open').find('inbox-handled')[0].fire('click');
+  await rowOf(h, 'q-withdrawn').find('inbox-reopen')[0].fire('click');
+  await flush();
+  assert.deepStrictEqual(calls, [['handled', 'q-open'], ['reopen', 'q-withdrawn']]);
+});
+
+test('the filter counts open questions and seat closures of the last 7 days, and narrows the list', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const h = harness({ snapshot: realSnapshot(askNotes()), desktop: true });
+  h.drawer.openDrawer();
+  await flush();
+  const btns = h.ids['inbox-filter'].find('inbox-filter-btn');
+  assert.deepStrictEqual(btns.map((b) => b.textContent), ['All', 'Open questions (1)', 'Closed on your behalf, last 7 days (2)']);
+  await btns[2].fire('click');
+  await flush();
+  assert.strictEqual(h.calls.filter((c) => c[0] === 'openRequests').pop()[1].filter, 'closed-for-you');
+  h.list.find('inbox-fold').forEach((d) => { d.open = true; });
+  assert.deepStrictEqual(h.list.find('inbox-item').map((el) => el.find('inbox-body')[0].textContent).sort(), ['deploy?', 'merge?']);
+  await h.ids['inbox-filter'].find('inbox-filter-btn')[1].fire('click');
+  await flush();
+  assert.deepStrictEqual(h.list.find('inbox-item').map((el) => el.find('inbox-body')[0].textContent), ['which db?']);
+});
+
+test('a closed event replaces only that row: the list is not rebuilt and the counts follow', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const notes = askNotes();
+  const h = harness({ snapshot: realSnapshot(notes), desktop: true });
+  h.drawer.openDrawer();
+  await flush();
+  const before = rowOf(h, 'q-open');
+  const neighbour = rowOf(h, 'plain');
+  const wipes = h.list.innerHTMLWrites.length;
+  Object.assign(notes[0], { closedAt: NOW, closedState: 'handled', closedBy: { kind: 'operator' }, closedReason: '' });
+  h.subs.notes({ kind: 'closed', id: 'q-open', unread: 5 });
+  await flush();
+  const after = rowOf(h, 'q-open');
+  assert.ok(after && after !== before, 'ENTER: the row was replaced');
+  assert.strictEqual(after.find('inbox-ask')[0].textContent, 'Question · handled');
+  assert.strictEqual(after.find('inbox-reopen').length, 1);
+  assert.strictEqual(rowOf(h, 'plain'), neighbour, 'the neighbouring row is the same element');
+  assert.strictEqual(h.list.innerHTMLWrites.length, wipes, 'the list was not cleared');
+  assert.strictEqual(h.ids['inbox-filter'].find('inbox-filter-btn')[1].textContent, 'Open questions (0)');
+});
+
+test('a reply from the drawer shows the question answered at once', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const notes = [{ id: 'q1', from: 'seat-a', body: 'which db?', createdAt: NOW, readAt: null, ask: true }];
+  const h = harness({ snapshot: realSnapshot(notes), desktop: true, reply: async () => {
+    Object.assign(notes[0], { readAt: NOW, repliedAt: NOW, reply: 'postgres', closedAt: NOW, closedState: 'answered', closedBy: { kind: 'operator' }, closedReason: '' });
+    return { ok: true };
+  } });
+  h.drawer.openDrawer();
+  await flush();
+  await h.list.find('inbox-reply-toggle')[0].fire('click');
+  await flush();
+  h.list.find('inbox-reply-input')[0].value = 'postgres';
+  await h.list.find('inbox-reply-send')[0].fire('click');
+  await flush();
+  const row = h.list.find('inbox-item')[0];
+  assert.ok(row, 'ENTER: the answered row is rendered');
+  assert.strictEqual(row.find('inbox-ask')[0].textContent, 'Question · answered');
+  assert.ok(row.find('inbox-ask-closure')[0].textContent.startsWith('Answered by you'));
+});
+
+test('the web surface shows the marks but no Handled or Reopen control', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const h = harness({ snapshot: realSnapshot(askNotes()), web: true });
+  h.drawer.openDrawer();
+  await flush();
+  assert.strictEqual(rowOf(h, 'q-open').find('inbox-ask')[0].textContent, 'Question', 'ENTER: the mark shows on the web');
+  assert.strictEqual(h.list.find('inbox-handled').length + h.list.find('inbox-reopen').length, 0);
 });

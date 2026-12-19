@@ -143,7 +143,7 @@ test('snapshot pages shouts and other per section and reports each true total', 
   assert.strictEqual(snap.shouts.length, 30);
   assert.strictEqual(snap.shouts[0].id, 's100', 'newest first');
   assert.strictEqual(snap.other.length, 40);
-  assert.deepStrictEqual(snap.totals, { shouts: 100, other: 40, resolved: 0 });
+  assert.deepStrictEqual(snap.totals, { shouts: 100, other: 40, resolved: 0, asksOpen: 0, asksClosedForYou: 0 });
   assert.strictEqual(r.count().unread, 140, 'the count covers every unread note, not the page');
   assert.strictEqual(r.count().open, 100);
 });
@@ -163,4 +163,26 @@ test('a section limit above 200 is honoured, so every note stays reachable', () 
   for (let i = 1; i <= 250; i++) notes.push({ id: `s${i}`, from: 'alice', createdAt: i, readAt: null });
   const r = rig([], notes);
   assert.strictEqual(r.snapshot({ limits: { shouts: 250 } }).shouts.length, 250);
+});
+
+test('snapshot filters to open questions or to seat closures of the last 7 days, and counts both over every note', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const notes = [
+    { id: 'open', from: 'alice', createdAt: 6, readAt: null, ask: true },
+    { id: 'open-read', from: 'alice', createdAt: 5, readAt: 1, ask: true },
+    { id: 'withdrawn', from: 'bob', createdAt: 4, readAt: null, ask: true, closedAt: AT_1852 - 6 * DAY, closedState: 'withdrawn', closedBy: { kind: 'seat', seat: 'bob' } },
+    { id: 'stale', from: 'bob', createdAt: 3, readAt: null, ask: true, closedAt: AT_1852 - 8 * DAY, closedState: 'withdrawn', closedBy: { kind: 'seat', seat: 'bob' } },
+    { id: 'handled', from: 'bob', createdAt: 2, readAt: null, ask: true, closedAt: AT_1852, closedState: 'handled', closedBy: { kind: 'operator' } },
+    { id: 'plain', from: 'carol', createdAt: 1, readAt: null },
+  ];
+  const r = rig([seat('perm', { attn: { kind: 'permission', ts: 5, message: 'x' } })], notes);
+  const all = r.snapshot();
+  assert.deepStrictEqual([all.totals.asksOpen, all.totals.asksClosedForYou], [2, 1]);
+  assert.strictEqual(all.requests.length, 1, 'ENTER: the unfiltered snapshot carries the permission row');
+  const ids = (s) => [...s.shouts, ...s.other, ...s.resolved.items].map((n) => n.id).sort();
+  const open = r.snapshot({ filter: 'open-asks' });
+  assert.deepStrictEqual(ids(open), ['open', 'open-read']);
+  assert.deepStrictEqual(open.requests, [], 'a question filter hides the permission rows');
+  assert.deepStrictEqual(ids(r.snapshot({ filter: 'closed-for-you' })), ['withdrawn']);
+  assert.strictEqual(open.open, all.open, 'the badge count ignores the filter');
 });
