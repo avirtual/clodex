@@ -56,7 +56,7 @@ test('the replay set: every row reaches its labelled member by its labelled rule
   assert.deepStrictEqual(got, REPLAY.rows.map((r) => [r.label, r.expect, r.how]));
   assert.ok(REPLAY.rows.length >= 14);
   for (const how of ['router', 'check', 'recency', 'fallback']) assert.ok(got.some((g) => g[2] === how), `ENTER: a row decided by ${how}`);
-  assert.strictEqual(REPLAY.rows.filter((r) => r.today !== r.expect).length, 20);
+  assert.strictEqual(REPLAY.rows.filter((r) => r.today !== r.expect).length, 23);
   for (const home of ['one', 'two']) assert.ok(REPLAY.rows.filter((r) => r.home === home && r.expect !== 'front').length >= 4, `ENTER: unnamed work questions reach a project member in the ${home}-project home`);
   assert.strictEqual(got.filter((g, i) => g[1] !== REPLAY.rows[i].expect).length, 0);
   assert.strictEqual(Math.max(...ms.filter((x) => x !== null)), 4000);
@@ -127,6 +127,33 @@ test('the router prompt sends an unnamed work question to a project member and a
   assert.ok(prompt.includes('A question about any of that belongs to a project member even when it names no project.'));
   assert.ok(prompt.includes('when only one project member exists, every message about work goes to it with confidence `high`'));
   assert.ok(!prompt.includes('about none -> generalist') && !/several projects, about none/.test(prompt));
+});
+
+test('the router prompt sends what is new with nothing waiting to a lone project member, and to the generalist when there are several', () => {
+  const prompt = fs.readFileSync(path.join(__dirname, '..', 'resources', 'operator-assistant', 'router.md'), 'utf8');
+  assert.ok(prompt.includes('when none is listed, it goes to the only project member if exactly one project member exists, and otherwise to the generalist; when several are listed, it goes to the generalist;'));
+  assert.ok(!prompt.includes('when exactly one member is listed there, and otherwise to the generalist;'));
+});
+
+test('a low verdict naming a project member is taken and logged as lowTaken; a low verdict naming the generalist or an unknown member is not', async () => {
+  const rows = [
+    ['{"member":"clodex","confidence":"low"}', 'clodex', 'router', 'low', true],
+    ['{"member":"front","confidence":"low"}', 'front', 'fallback', 'low', null],
+    ['{"member":"murmur","confidence":"low"}', 'front', 'fallback', null, null],
+    ['{"member":"clodex","confidence":"high"}', 'clodex', 'router', 'high', null],
+  ];
+  const got = [];
+  for (const [router] of rows) {
+    const h = harness();
+    const decided = h.routing.submit({ sentence: 'what about the other thing', members: REPLAY.members, recent: [], last: null });
+    await tick();
+    h.asks[0].resolve(reply(router));
+    const d = await decided;
+    h.routing.record('t1', d);
+    const line = h.routing.routes()[0];
+    got.push([router, line.member, line.how, line.confidence, line.lowTaken || null]);
+  }
+  assert.deepStrictEqual(got, rows);
 });
 
 test('the route log: one line per message, re-addressing within 2 minutes and a hand-over filled in afterwards by turn id', () => {
