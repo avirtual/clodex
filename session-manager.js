@@ -8122,7 +8122,8 @@ function createSessionManager(deps) {
         .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       if (!open.length) { reply('no open questions'); return; }
       const now = Date.now();
-      const rows = open.map((n) => `- ${n.id} ${ageText(now - (n.createdAt || now))} ${n.raisedBy.seat}: ${previewLine(n.body, 120)}`);
+      const age = (ms) => (ms >= 864e5 ? `${Math.floor(ms / 864e5)}d` : ms >= 36e5 ? `${Math.floor(ms / 36e5)}h` : ageText(ms));
+      const rows = open.map((n) => `- ${n.id} ${age(now - (n.createdAt || now))} ${n.raisedBy.seat}: ${previewLine(n.body, 120)}`);
       reply(`${open.length} open question${open.length === 1 ? '' : 's'}:\n${rows.join('\n')}`);
     }
 
