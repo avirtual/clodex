@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Assistant: asked what is waiting on you, it names the unanswered notes leads sent you, checks notes from any sender against the project records, and its counts cover the whole inbox.
+- Assistant: the host's own quota notices no longer show up as notes that may need you, and a peer team's waiting counts cover its whole inbox.
 
 ## 5.263.0 — 2026-12-19
 
