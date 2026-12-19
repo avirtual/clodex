@@ -423,9 +423,10 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
 
   async function inbox({ node, team, unread = false, limit = 20, waiting = false } = {}) {
     const cap = Math.max(1, Math.min(200, Number(limit) || 20));
-    const r = await get(node, ['inbox'], waiting === true ? { limit: INBOX_PAGE, waiting: 1, listed: cap, team } : { limit: INBOX_PAGE });
-    if (!r.ok) return miss(r);
-    const g = waiting === true && r.value ? r.value.waiting : null;
+    const page = () => get(node, ['inbox'], waiting === true ? { limit: INBOX_PAGE, waiting: 1, listed: cap, team } : { limit: INBOX_PAGE });
+    let r = waiting === true ? await page() : null;
+    if (r && !r.ok) return miss(r);
+    const g = r && r.value ? r.value.waiting : null;
     const t = g && g.tally;
     if (g && Array.isArray(g.notes) && Number.isFinite(g.total) && t && ['open', 'unknown', 'settled'].every((k) => Number.isFinite(t[k]))) {
       return {
@@ -445,6 +446,8 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
       members = new Set(shape.roster.map((x) => x.seat).filter((s) => typeof s === 'string'));
       if (typeof shape.lead === 'string' && shape.lead) members.add(shape.lead);
     }
+    if (!r) r = await page();
+    if (!r.ok) return miss(r);
     let notes = listOf(r.value, 'notes');
     if (!notes) return malformed();
     const served = notes.length;
