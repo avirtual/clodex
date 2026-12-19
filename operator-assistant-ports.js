@@ -4,6 +4,7 @@ const OUTPUT_CAP = 8 * 1024;
 const GIT_CAP = 6 * 1024;
 const PEEK_CAP = 6 * 1024;
 const NOTE_CAP = 400;
+const OPEN_NOTE_CAP = 1500;
 const REASON_KEEP_BYTES = 4 * 1024;
 const GIT_TIMEOUT_MS = 5000;
 const RELEASE_GIT_TIMEOUT_MS = 2000;
@@ -58,6 +59,20 @@ const SEAT_NAMED_RE = /(?<![A-Za-z0-9._-])[A-Za-z][A-Za-z0-9._]*-[A-Za-z0-9._-]{
 function noteFacts(n, nowMs) {
   const at = Number.isFinite(n.createdAt) ? n.createdAt : NaN;
   return { read: n.readAt != null, ageMs: Number.isFinite(at) ? Math.max(0, nowMs - at) : null };
+}
+
+function noteRow(n, facts) {
+  const body = String(n.body == null ? '' : n.body);
+  const cap = !facts.read && facts.closed !== true ? OPEN_NOTE_CAP : NOTE_CAP;
+  const size = Buffer.byteLength(body);
+  const text = size <= cap ? body : `${headBytes(body, cap)}… [note ${n.id} cut at ${cap} of its ${size} bytes]`;
+  return {
+    id: n.id,
+    from: typeof n.from === 'string' ? n.from : null,
+    time: Number.isFinite(n.createdAt) ? new Date(n.createdAt).toISOString() : null,
+    text,
+    ...facts,
+  };
 }
 
 function ticketId(t) {
@@ -414,13 +429,7 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     const total = counted ? r.value.unread : notes.length;
     const atLeast = !counted && served >= INBOX_PAGE;
     const nowMs = now();
-    return { total, atLeast, notes: notes.slice(0, cap).map((n) => ({
-      id: n.id,
-      from: typeof n.from === 'string' ? n.from : null,
-      time: Number.isFinite(n.createdAt) ? new Date(n.createdAt).toISOString() : null,
-      text: headBytes(String(n.body == null ? '' : n.body), NOTE_CAP),
-      ...noteFacts(n, nowMs),
-    })) };
+    return { total, atLeast, notes: notes.slice(0, cap).map((n) => noteRow(n, noteFacts(n, nowMs))) };
   }
 
   async function teamRead(what, node, team, query) {
@@ -753,14 +762,7 @@ function createLocalPorts({
     list = list.map((n, i) => ({ n, i })).sort((a, b) => ((b.n.createdAt || 0) - (a.n.createdAt || 0)) || (b.i - a.i)).map((e) => e.n);
     const nowMs = now();
     const subjectOf = subjects();
-    return { total: list.length, atLeast: false, notes: list.slice(0, Math.max(1, limit)).map((n) => ({
-      id: n.id,
-      from: typeof n.from === 'string' ? n.from : null,
-      time: Number.isFinite(n.createdAt) ? new Date(n.createdAt).toISOString() : null,
-      text: headBytes(String(n.body == null ? '' : n.body), NOTE_CAP),
-      ...noteFacts(n, nowMs),
-      ...subjectOf(n),
-    })) };
+    return { total: list.length, atLeast: false, notes: list.slice(0, Math.max(1, limit)).map((n) => noteRow(n, { ...noteFacts(n, nowMs), ...subjectOf(n) })) };
   }
 
   function subjects() {
@@ -872,4 +874,4 @@ function createLocalPorts({
   return { board, ticket, team: teamView, seats, seatOutput, seatFiles, inbox, records, hasRecords, host, seatTeam, seatLive, activity, cost, releases };
 }
 
-module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, reachVia, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NOT_YET, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP };
+module.exports = { createLocalPorts, createPeerPorts, createRemotePorts, choosePeerPorts, reachVia, REMOTE_WHY, REMOTE_NO_DIFF, PEER_PORTS, unavailable, isUnavailable, cutTicket, PEER_NO_FILES, PEER_NO_INBOX, NOT_YET, RECORDS_WHY, NO_SOURCE, STATUS_ARGS, STAT_ARGS, GIT_TIMEOUT_MS, RELEASE_GIT_TIMEOUT_MS, RELEASE_WHY, OUTPUT_CAP, NOTE_CAP, OPEN_NOTE_CAP };

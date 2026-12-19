@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const path = require('node:path');
 const { createLocalPorts, createRemotePorts } = require('../operator-assistant-ports');
-const { createTools, SPEAKERS_LINE, INBOX_RULE } = require('../operator-assistant-tools');
+const { createTools, SPEAKERS_LINE, INBOX_RULE, TEXT_CAP, NARROW_LINE } = require('../operator-assistant-tools');
 const records = require('../scripts/clodex-records');
 
 const NOW = Date.parse('2026-12-18T22:50:00Z');
@@ -92,6 +92,57 @@ test('an inbox note says read or unread, its age, and whether the ticket or seat
   assert.deepStrictEqual(lines.slice(2, 5), [INBOX_RULE, 'unread and not known to be closed, of those shown: n5', 'n1 lead 2026-12-16T22:50:00.000Z (unread, 2 days old, subject closed: t2819 merged): Approve the phone answers for t2819?']);
   assert.ok(lines.includes('n4 lead 2026-12-14T22:50:00.000Z (read, 4 days old, subject open: t2839 open): Debian leftovers: say if you want the rest removed (t2839).'), lines.join('\n'));
   assert.ok(lines.includes('n5 lead 2026-12-13T22:50:00.000Z (unread, 5 days old, subject not known to the host): Which push service for a locked phone?'), lines.join('\n'));
+});
+
+test('an unread note whose subject is open arrives whole up to 1500 bytes, a read or closed one is cut at 400 with … and its id, here and on another machine', async () => {
+  const board = [{ id: 't2819', team: 'clodex', state: 'done', events: [{ at: NOW - 3 * DAY, kind: 'merged', sha: 'abc1234' }] }];
+  const LONG_NOTE = `Waiting on you: ${'y'.repeat(1184)}`;
+  const notes = [
+    { id: 'n1', from: 'lead', createdAt: NOW - DAY, readAt: null, body: LONG_NOTE },
+    { id: 'n2', from: 'lead', createdAt: NOW - DAY - 60000, readAt: null, body: `About t2819: ${'z'.repeat(1187)}` },
+    { id: 'n3', from: 'lead', createdAt: NOW - DAY - 120000, readAt: NOW, body: LONG_NOTE },
+    { id: 'n4', from: 'lead', createdAt: NOW - DAY - 180000, readAt: null, body: `Long: ${'q'.repeat(1994)}` },
+  ];
+  const ports = createLocalPorts({
+    ticketsStore: { read: () => board, withArchive: (root, r) => r },
+    loadManifest: () => ({ name: 'clodex', root: '/r/c', lead: 'lead' }),
+    teamOfSeat: () => 'clodex', sessions: () => [{ name: 'lead', team: 'clodex' }],
+    notifications: { list: () => notes }, archivedSeats: () => [], fs: {}, path, now: () => NOW,
+  });
+  const text = Object.fromEntries((await ports.inbox({ limit: 20 })).notes.map((n) => [n.id, n.text]));
+  assert.strictEqual(Buffer.byteLength(LONG_NOTE), 1200);
+  assert.deepStrictEqual(text, {
+    n1: LONG_NOTE,
+    n2: `About t2819: ${'z'.repeat(387)}… [note n2 cut at 400 of its 1200 bytes]`,
+    n3: `Waiting on you: ${'y'.repeat(384)}… [note n3 cut at 400 of its 1200 bytes]`,
+    n4: `Long: ${'q'.repeat(1494)}… [note n4 cut at 1500 of its 2000 bytes]`,
+  });
+  const client = { forNode: () => ({ get: async () => ({ ok: true, value: { ok: true, notes } }) }) };
+  const far = await createRemotePorts({ client, baseUrlOf: () => 'http://m:7900', now: () => NOW }).inbox({ node: 'n', limit: 20 });
+  assert.deepStrictEqual(far.notes.map((n) => [n.id, Buffer.byteLength(n.text)]), [['n1', 1200], ['n2', 1200], ['n3', 400 + Buffer.byteLength('… [note n3 cut at 400 of its 1200 bytes]')], ['n4', 1500 + Buffer.byteLength('… [note n4 cut at 1500 of its 2000 bytes]')]]);
+});
+
+test('an inbox page of long notes stays inside its cap by leaving out closed notes first, then read ones, and names them', async () => {
+  const board = [{ id: 't2819', team: 'clodex', state: 'done', events: [{ at: NOW - 3 * DAY, kind: 'merged', sha: 'abc1234' }] }];
+  const notes = [
+    ...Array.from({ length: 6 }, (_, i) => ({ id: `open${i}`, from: 'lead', createdAt: NOW - i * 60000, readAt: null, body: `open ${'o'.repeat(1400)}` })),
+    ...Array.from({ length: 4 }, (_, i) => ({ id: `read${i}`, from: 'lead', createdAt: NOW - DAY - i * 60000, readAt: NOW, body: `read ${'r'.repeat(1400)}` })),
+    ...Array.from({ length: 4 }, (_, i) => ({ id: `shut${i}`, from: 'lead', createdAt: NOW - 2 * DAY - i * 60000, readAt: null, body: `t2819 ${'s'.repeat(1400)}` })),
+  ];
+  const ports = createLocalPorts({
+    ticketsStore: { read: () => board, withArchive: (root, r) => r },
+    loadManifest: () => ({ name: 'clodex', root: '/r/c', lead: 'lead' }),
+    teamOfSeat: () => 'clodex', sessions: () => [{ name: 'lead', team: 'clodex' }],
+    notifications: { list: () => notes }, archivedSeats: () => [], fs: {}, path, now: () => NOW,
+  });
+  const job = { state: 'running', generation: 1, calls: [], mandate: { node: '', team: 'clodex', verbs: ['inbox'] } };
+  const tools = createTools({ ports: { local: ports }, jobOf: () => job, now: () => NOW, teams: () => ['clodex'] });
+  const reply = (await tools.handle({ generation: 1 }, { tool: 'inbox', args: {} })).reply;
+  const lines = reply.split('\n');
+  assert.ok(Buffer.byteLength(reply) <= TEXT_CAP && !reply.includes(NARROW_LINE), `${Buffer.byteLength(reply)}`);
+  assert.deepStrictEqual(lines.slice(1, 3), ['inbox: 9 notes shown of 14 in all', '[5 notes left out to keep this reply within 11776 bytes, closed ones first, then read ones: read3, shut0, shut1, shut2, shut3]']);
+  assert.ok(lines.includes('unread and not known to be closed, of those shown: open0, open1, open2, open3, open4, open5'), reply.slice(0, 600));
+  assert.ok(lines.includes(`open5 lead 2026-12-18T22:45:00.000Z (unread, 5 min old, subject not known to the host): open ${'o'.repeat(1400)}`), reply.slice(0, 600));
 });
 
 function writeRecord(root, id, lines) {

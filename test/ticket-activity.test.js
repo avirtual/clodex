@@ -124,27 +124,32 @@ test('a 7-day window over a 320-ticket, 40-day board counts exactly, archive inc
   assert.strictEqual('merged_at' in activityOf(BOARD, { team: 'a', ...WEEK, kind: 'cancelled' }, NOW).rows.find((x) => x.id === 't277'), false);
 });
 
-function busyTicket(i) {
+function busyTicket(i, tail = LONG) {
   const at = NOW - 7 * DAY + 60000 + i * 50 * 60000;
   const ev = (dt, kind, extra = {}) => ({ at: at + dt, kind, by: 'lead', ...extra });
   return {
-    id: `t${1000 + i}`, team: 'a', role: 'hand', title: `Assistant: reads a team's ticket ${i} ${LONG}`, openedAt: at, state: 'done', closedAt: at + HOUR,
+    id: `t${1000 + i}`, team: 'a', role: 'hand', title: `Assistant: reads a team's ticket ${i} ${tail}`, openedAt: at, state: 'done', closedAt: at + HOUR,
     events: [ev(0, 'add'), ev(60000, 'start'), ev(50 * 60000, 'verdict', { verdict: 'ACCEPT', round: 1 }), ev(HOUR - 1000, 'accept'), ev(HOUR, 'merged', { sha: `bbbb${String(i).padStart(4, '0')}cccc` })],
   };
 }
 
 const bigBoard = () => [...BOARD, ...Array.from({ length: 200 }, (_, i) => busyTicket(i))];
 
-test('a 7-day window of a busy board, 200 tickets with 155-character titles, pages its compact rows with every title whole', async () => {
-  const BUSY = Array.from({ length: 200 }, (_, i) => busyTicket(i));
+test('a 7-day window of a busy board, 197 tickets with 117-character titles, is one compact page with every title whole, here and on another machine', async () => {
+  const TAIL = 'x'.repeat(80);
+  const BUSY = Array.from({ length: 197 }, (_, i) => busyTicket(i, TAIL));
   const v = activityOf(BUSY, { team: 'a', ...WEEK }, NOW);
-  assert.deepStrictEqual([v.mode, v.title_chars, v.truncated, v.next, v.total, v.rows.length], ['compact', 190, true, '116', 200, 116]);
-  assert.deepStrictEqual(v.rows.find((x) => x.id === 't1199'), { id: 't1199', outcome: 'merged', rounds: 1, usd: null, title: `Assistant: reads a team's ticket 199 ${LONG}` });
+  assert.deepStrictEqual([v.mode, v.title_chars, v.truncated, v.next, v.total, v.rows.length], ['compact', 190, false, null, 197, 197]);
+  assert.deepStrictEqual(v.rows.find((x) => x.id === 't1196'), { id: 't1196', outcome: 'merged', rounds: 1, usd: null, title: `Assistant: reads a team's ticket 196 ${TAIL}` });
   const teamReads = createTeamReads({ ticketsStore: { read: () => BUSY, withArchive: (root, rows) => rows }, loadManifest: (t) => (t === 'a' ? { root: '/r/a' } : null), teamsDir: null, fs: {}, path, now: () => NOW });
-  const reply = (await toolRig({ teamReads }).call('activity', WEEK)).reply;
-  assert.ok(Buffer.byteLength(reply) > TEXT_CAP && Buffer.byteLength(reply) <= ACTIVITY_CAP, `${Buffer.byteLength(reply)}`);
-  assert.ok(reply.includes('[INCOMPLETE: 84 of the 200 tickets are not shown') && !reply.includes(ACTIVITY_CUT_LINE), reply.slice(-200));
-  assert.ok(reply.includes(`\nt1199 merged r1 - Assistant: reads a team's ticket 199 ${LONG}\n`), reply.slice(0, 3000));
+  const here = (await toolRig({ teamReads }).call('activity', WEEK)).reply;
+  const far = (await peerRig(() => [], BUSY).call({ peer: 'mac2', team: 'far', ...WEEK })).reply;
+  for (const reply of [here, far]) {
+    assert.ok(Buffer.byteLength(reply) > 24 * 1024 && Buffer.byteLength(reply) <= ACTIVITY_CAP, `${Buffer.byteLength(reply)}`);
+    assert.ok(reply.includes('197 tickets changed in the window; rows 1-197 shown') && !reply.includes('INCOMPLETE') && !reply.includes(ACTIVITY_CUT_LINE), reply.slice(-300));
+    assert.ok(reply.includes(`\nt1196 merged r1 - Assistant: reads a team's ticket 196 ${TAIL}\n`), reply.slice(0, 3000));
+    assert.ok(reply.includes(`\nt1000 merged r1 - Assistant: reads a team's ticket 0 ${TAIL}\n`), reply.slice(-3000));
+  }
 });
 
 test('a compact title is the spec\'s first line without its task dir, whole up to 190 characters and cut with … past them; the head says the ticket read gives the whole one', async () => {

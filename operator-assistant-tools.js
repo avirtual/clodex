@@ -26,8 +26,8 @@ const SCOPE_STATE = Object.freeze({
 const TEXT_CAP = 12 * 1024;
 const FIELD_CAP = 6 * 1024;
 const NARROW_LINE = '[cut at 12 KB: narrow the call with state, id, limit, after, path or text for the rest]';
-const ACTIVITY_CAP = 24 * 1024;
-const ACTIVITY_CUT_LINE = '[cut at 24 KB: narrow the call with kind or a shorter window for the rest]';
+const ACTIVITY_CAP = 36 * 1024;
+const ACTIVITY_CUT_LINE = '[cut at 36 KB: narrow the call with kind or a shorter window for the rest]';
 const capOf = (tool) => (tool === 'activity' ? [ACTIVITY_CAP, ACTIVITY_CUT_LINE] : [TEXT_CAP, NARROW_LINE]);
 const FIELD_CUT_LINE = '[cut at 6 KB]';
 const ALL_TEAMS = '*';
@@ -182,6 +182,22 @@ function noteState(n) {
 }
 
 const INBOX_RULE = 'Each note says whether it was read, its age and, where the host can tell, whether its subject is closed: a ticket it names merged or cancelled, a seat it names (or its sender) archived. Only tickets on the sender\'s own team and seats this Clodex still lists are checked; anything else is not known.';
+
+const INBOX_BUDGET = TEXT_CAP - 512;
+
+function fitNotes(list) {
+  const kept = list.slice();
+  const rank = (n) => (!n || n.closed === true ? 0 : n.read !== false ? 1 : 2);
+  const idBytes = (n) => Buffer.byteLength(String((n && n.id) || '?')) + 2;
+  let used = list.reduce((a, n) => a + Buffer.byteLength(noteLine(n)) + 1 + idBytes(n), Buffer.byteLength(INBOX_RULE) + 512);
+  while (kept.length > 1 && used > INBOX_BUDGET) {
+    let drop = kept.length - 1;
+    for (let i = kept.length - 1; i >= 0; i -= 1) if (rank(kept[i]) < rank(kept[drop])) drop = i;
+    used -= Buffer.byteLength(noteLine(kept[drop])) + 1;
+    kept.splice(drop, 1);
+  }
+  return kept;
+}
 
 function inboxOpen(list) {
   const open = list.filter((n) => n && n.read === false && n.closed !== true).map((n) => n.id);
@@ -487,9 +503,15 @@ const FORMAT = {
   },
   inbox(page) {
     const v = Array.isArray(page) ? { notes: page, total: page.length, atLeast: false } : page || {};
-    const list = Array.isArray(v.notes) ? v.notes : [];
-    const total = Number.isFinite(v.total) ? v.total : list.length;
-    return [`inbox: ${list.length} note${list.length === 1 ? '' : 's'} shown of ${v.atLeast ? 'at least ' : ''}${total} in all${v.atLeast ? ' (that machine served only its newest notes, so the true total may be higher)' : ''}`, ...inboxOpen(list), ...list.map(noteLine)].join('\n');
+    const all = Array.isArray(v.notes) ? v.notes : [];
+    const total = Number.isFinite(v.total) ? v.total : all.length;
+    const list = fitNotes(all);
+    const gone = all.filter((n) => !list.includes(n)).map((n) => (n && n.id) || '?');
+    return [
+      `inbox: ${list.length} note${list.length === 1 ? '' : 's'} shown of ${v.atLeast ? 'at least ' : ''}${total} in all${v.atLeast ? ' (that machine served only its newest notes, so the true total may be higher)' : ''}`,
+      ...(gone.length ? [`[${gone.length} note${gone.length === 1 ? '' : 's'} left out to keep this reply within ${INBOX_BUDGET} bytes, closed ones first, then read ones: ${gone.join(', ')}]`] : []),
+      ...inboxOpen(list), ...list.map(noteLine),
+    ].join('\n');
   },
   activity(v, args) {
     const c = v.counts || {};
