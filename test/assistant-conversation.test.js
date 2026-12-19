@@ -214,7 +214,7 @@ test('a front answer that carries the consult in its own words, or by a record i
   const REWORDED = 'Acts now carry operation ids and rejects carry reasons.\n\nclaims: 1 answered';
   const DROPPED = 'The board has nothing open on that team.\n\nclaims: 1 answered';
   const B3_CONSULT = 'Of your three items, (3) is settled. No ticket waits on the operator (one open, t2839, running).\n1. Locked-phone notification: open [clodex-20261217-jyb2].\n2. Debian leftovers: not settled [clodex-20261218-99wq].\n\nclaims: 1 answered';
-  const B3_FRONT = 'Nothing is urgent. In order:\n1. Locked-phone notifications: still waiting on you [clodex-20261217-jyb2].\n2. Debian leftovers from the test run [clodex-20261218-99wq].\n\nclaims: 1 answered';
+  const B3_FRONT = 'Nothing is urgent. Start with [clodex-20261217-jyb2], then [clodex-20261218-99wq].\n\nclaims: 1 answered';
   const { conv, entries, plan, tools } = setup();
   await conv.handle('@a one');
   const ask = { during: async () => { await tools.handle(conv.proc('desk'), { tool: 'consult', args: { scope: 'a', question: 'what changed?' } }); } };
@@ -226,7 +226,7 @@ test('a front answer that carries the consult in its own words, or by a record i
   assert.strictEqual(entries[entries.length - 1].text, 'Acts now carry operation ids and rejects carry reasons.');
   plan.push({ ...ask, text: B3_FRONT }, { text: B3_CONSULT });
   await conv.handle('@front what should I look at first?');
-  assert.strictEqual(entries[entries.length - 1].text, 'Nothing is urgent. In order:\n1. Locked-phone notifications: still waiting on you [clodex-20261217-jyb2].\n2. Debian leftovers from the test run [clodex-20261218-99wq].');
+  assert.strictEqual(entries[entries.length - 1].text, 'Nothing is urgent. Start with [clodex-20261217-jyb2], then [clodex-20261218-99wq].');
   plan.push({ ...ask, text: DROPPED }, { text: CONSULTED });
   await conv.handle('@front and once more?');
   assert.strictEqual(entries[entries.length - 1].text, 'Two tickets landed.\n- t2781: acts with operation ids.\n- t2832: activity rows give reject reasons.\n\nThe board has nothing open on that team.');
