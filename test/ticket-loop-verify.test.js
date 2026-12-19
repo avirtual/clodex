@@ -7207,7 +7207,7 @@ test('t2254: a run killed by the suite timeout gets its end record from the loop
   const rec = JSON.parse(lines[0]);
   assert.match(rec.endedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   assert.strictEqual(rec.reason, r.error, 'the end row carries the sentence the lead is told');
-  assert.ok(Number.isInteger(rec.durationMs) && rec.durationMs >= 3000, `durationMs covers the wait: ${rec.durationMs}`);
+  assert.ok(Number.isInteger(rec.durationMs) && rec.durationMs >= 2990, `durationMs covers the wait within the timer/Date.now skew: ${rec.durationMs}`);
   assert.deepStrictEqual({ ...rec, endedAt: 'x', durationMs: 'x' }, {
     id, phase: 'end', outcome: 'timeout', reason: 'the suite did not finish within 3000ms (killed)', pass: null, fail: null, tests: null, endedAt: 'x', durationMs: 'x',
   });
