@@ -118,3 +118,18 @@ test('the records tool sorts a record superseded in full last, marks it supersed
   assert.ok(shown.includes('sup-20261216-part is superseded by sup-20261217-new1 on 2026-12-17 in clause c2; read sup-20261217-new1 for the current position.'), shown);
   assert.ok(/c1 statement: Phone answers go through hand_over\.\n\s*superseded by sup-20261217-new1 on 2026-12-17, not current:\n\s*c2 statement: Phone answers are refused on a locked phone\.\n\s*clauses\n/.test(shown), shown);
 });
+
+test('the ticket read gives the merge sha, its time and the release on its first lines', async () => {
+  const t = { id: 't2819', team: 'clodex', state: 'done', spec: 'Phone answers', events: [{ at: Date.parse('2026-12-17T10:00:00Z'), kind: 'merged', by: 'ticket-loop', sha: 'f894e1c608aa' }] };
+  const ports = createLocalPorts({
+    ticketsStore: { read: () => [t], withArchive: (root, r) => r },
+    loadManifest: () => ({ name: 'clodex', root: '/r/c', lead: 'lead' }),
+    sessions: () => [],
+    execFile: (bin, args, opts, cb) => cb(null, 'v5.254.0\nv5.255.0\n', ''),
+    fs: {}, path, now: () => NOW,
+  });
+  const job = { state: 'running', generation: 1, calls: [], mandate: { node: '', team: 'clodex', verbs: ['ticket'] } };
+  const tools = createTools({ ports: { local: ports }, jobOf: () => job, now: () => NOW, teams: () => ['clodex'] });
+  const lines = (await tools.handle({ generation: 1 }, { tool: 'ticket', args: { id: 't2819' } })).reply.split('\n');
+  assert.deepStrictEqual(lines.slice(1, 4), ['ticket t2819 on team clodex', 'waiting on: nothing; no hold, escalation, park or permission question is recorded on this ticket', 'merge: sha f894e1c608aa at 2026-12-17T10:00:00Z; released in: v5.254.0']);
+});
