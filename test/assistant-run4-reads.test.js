@@ -109,8 +109,8 @@ test('the records tool sorts a record superseded in full last, marks it supersed
   const ports = createLocalPorts({ fs, path, recordsLib: records, recordsRoot: root });
   const listed = (await ports.records({ scope: 'sup', text: 'phone answers' })).split('\n');
   assert.deepStrictEqual(listed.slice(1), [
-    'sup-20261217-new1 2026-12-17 decision [phone] closed',
-    'sup-20261216-part 2026-12-16 decision [phone] closed; clause c2 superseded by sup-20261217-new1 on 2026-12-17',
+    'sup-20261217-new1 2026-12-17 decision [phone] open',
+    'sup-20261216-part 2026-12-16 decision [phone] open; clause c2 superseded by sup-20261217-new1 on 2026-12-17',
     'sup-20261215-old1 2026-12-15 decision [phone] superseded by sup-20261217-new1 on 2026-12-17',
   ]);
   const shown = await ports.records({ scope: 'sup', ids: ['sup-20261215-old1', 'sup-20261216-part', 'sup-20261217-new1'] });

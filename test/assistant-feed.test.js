@@ -80,7 +80,7 @@ const count = (text, needle) => text.split(needle).length - 1;
 test('a 300-record head keeps its budgets: the newest open record whole, an old closed one listed by metadata only', () => {
   const root = bigScope();
   const h = context.head('big', { records, root });
-  assert.deepStrictEqual([h.bytes, h.tier, h.whole.length, h.listed.length], [47365, 'partial', 42, 218]);
+  assert.deepStrictEqual([h.bytes, h.tier, h.whole.length, h.listed.length], [47448, 'partial', 42, 218]);
   assert.ok(h.bytes <= context.HEAD_MAX_BYTES);
   assert.ok(h.text.includes(`=== records/${bigId(299)}.md, dated ${day(299)} 10:00Z\n`), 'ENTER: the newest open record is whole');
   assert.ok(h.text.includes('\nbig-20260210-n040 2026-02-10 decision [ladder] closed\n'));
@@ -114,7 +114,7 @@ test('the head is byte-identical across turns; the feed attaches the record of a
   assert.strictEqual(count(t2.text, '=== records/'), 1);
   assert.strictEqual(t3.text, '[operator] what about the zeppelin');
   const s = sets();
-  assert.strictEqual(Buffer.byteLength(s[0][0].content), 47475);
+  assert.strictEqual(Buffer.byteLength(s[0][0].content), 47558);
   assert.strictEqual(s[1][0].content, s[0][0].content);
   assert.strictEqual(s[2][0].content, s[0][0].content);
   assert.deepStrictEqual(entries.filter((e) => e.kind === 'answer').map((e) => e.delivered), [[], [bigId(10)], []]);

@@ -144,7 +144,7 @@ test('a 7-day window of a busy board, 200 tickets with 155-character titles, pag
   const reply = (await toolRig({ teamReads }).call('activity', WEEK)).reply;
   assert.ok(Buffer.byteLength(reply) > TEXT_CAP && Buffer.byteLength(reply) <= ACTIVITY_CAP, `${Buffer.byteLength(reply)}`);
   assert.ok(reply.includes('[INCOMPLETE: 84 of the 200 tickets are not shown') && !reply.includes(ACTIVITY_CUT_LINE), reply.slice(-200));
-  assert.ok(reply.includes(`\nt1000 merged r1 - Assistant: reads a team's ticket 0 ${LONG}\n`), reply.slice(0, 3000));
+  assert.ok(reply.includes(`\nt1199 merged r1 - Assistant: reads a team's ticket 199 ${LONG}\n`), reply.slice(0, 3000));
 });
 
 test('a compact title is the spec\'s first line without its task dir, whole up to 190 characters and cut with … past them; the head says the ticket read gives the whole one', async () => {

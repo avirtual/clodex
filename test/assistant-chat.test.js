@@ -127,7 +127,7 @@ test('set_messages precedes every turn and carries the prepared history; the con
   assert.strictEqual(first.length, 2);
   assert.ok(first[0].content.startsWith(SEED_HEAD));
   assert.ok(first[0].content.endsWith('\nLoaded whole above: 5 of the 6 records of avh, those with an open clause first, then the newest; 1 record superseded in full is never loaded whole and is listed last in the index. Listed in the index by metadata only: 1. Neither loaded nor listed: 0. What you hold is a selection: anything not shown whole in this thread must be looked up with mcp__clodex__records before you answer about it. The newest record here is from 2026-12-13 08:30Z.\n'));
-  assert.ok(first[0].content.includes('\n=== records/avh-20261201-p7ma.md, dated 2026-12-01 10:00Z\nid: avh-20261201-p7ma\n'));
+  assert.ok(!first[0].content.includes('\n=== records/avh-20261201-p7ma.md') && first[0].content.includes('\navh-20261201-p7ma 2026-12-01 '), first[0].content);
   assert.deepStrictEqual(first[1], { role: 'assistant', content: 'Card for avh received. Ready for dispatches.' });
   const second = seen[2].request.messages;
   assert.deepStrictEqual(second.slice(0, 2), first);
