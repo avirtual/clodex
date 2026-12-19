@@ -9462,7 +9462,7 @@ function createTicketMethods(deps, shared) {
     },
 
     async _standingMerge(team, tip, base) {
-      if (!tip || !base) return null;
+      if (!tip || !base || typeof gitWorktree.git !== 'function') return null;
       const r = await gitWorktree.git(team.root, ['log', '--first-parent', '--reverse', '--format=%H%x1f%P%x1f%B%x1e', base, `^${tip}`], { maxBuffer: 64 * 1024 * 1024 })
         .catch(() => null);
       if (!r || !r.ok) return null;

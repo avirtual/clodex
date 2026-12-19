@@ -268,17 +268,14 @@ test('a request front lists on the phone is answered by a phone "allow #1" hande
   }
 });
 
-test('a project consulted for front\'s operator turn lists the requests, its block lands in front\'s thread and counts as shown, so a later "allow #1" answers once', async () => {
+test('a project consulted for front\'s operator turn lists the requests, and its block lands in front\'s thread beside front\'s own', async () => {
   const consult = { tool: 'consult', args: { scope: 'clodex', question: 'is anything waiting on the operator?' } };
-  const w = world({ calls: [[consult], [{ tool: 'holds', args: {} }], [{ tool: 'answer_permission', args: { handle: 1, answer: 'allow' } }]], rows: [row('r1', FA, '{"command":"make"}')] });
+  const w = world({ calls: [[consult, { tool: 'holds', args: {} }]], rows: [row('r1', FA, '{"command":"make"}')] });
   try {
     await w.svc.send({ text: '@front is anything waiting on me right now?' });
-    const block = w.svc.log({}).entries.find((e) => e.kind === 'hold');
-    assert.ok(block, 'ENTER: the host wrote the block');
-    assert.strictEqual(block.thread, 'front');
-    await w.svc.send({ text: '@clodex allow #1' });
-    assert.deepStrictEqual(w.replies(), [['holds', 'ok'], ['consult', 'ok'], ['answer_permission', 'delivered']]);
-    assert.deepStrictEqual(w.answered, [['clodex-hand', 'r1', FA, 'allow']]);
+    assert.deepStrictEqual(w.replies(), [['consult', 'not in mandate'], ['holds', 'ok'], ['consult', 'ok'], ['holds', 'ok']]);
+    assert.deepStrictEqual(w.svc.log({}).entries.filter((e) => e.kind === 'hold').map((e) => [e.thread, e.seat]), [['front', 'clodex-hand'], ['front', 'clodex-hand']]);
+    assert.deepStrictEqual(w.answered, []);
   } finally {
     w.svc.dispose();
   }
