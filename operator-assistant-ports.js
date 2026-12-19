@@ -55,7 +55,8 @@ function idleText(ts, nowMs) {
 }
 
 const TICKET_NAMED_RE = /(?<![A-Za-z0-9_-])t\d{2,9}(?![A-Za-z0-9_-])/g;
-const SEAT_NAMED_RE = /(?<![A-Za-z0-9._-])[A-Za-z][A-Za-z0-9._]*-[A-Za-z0-9._-]{1,62}(?![A-Za-z0-9_-])/g;
+const BLOCKED_NOTE_RE = /^Seat ([A-Za-z0-9._-]{1,64}) \((?:ticket (t\d{2,9})|spawned by [^)]*)\) (?:is waiting on a permission dialog|cannot start):/;
+const CLOSED_TICKET_STATES = ['done', 'cancelled'];
 
 function noteFacts(n, nowMs) {
   const at = Number.isFinite(n.createdAt) ? n.createdAt : NaN;
@@ -782,23 +783,27 @@ function createLocalPorts({
       let team = null;
       if (from && typeof teamOfSeat === 'function') { try { team = teamOfSeat(from) || null; } catch { team = null; } }
       const rows = team ? boardOf(team) : null;
-      const open = [];
+      let open = [];
       const closed = [];
+      const shut = new Set();
       for (const id of new Set(body.match(TICKET_NAMED_RE) || [])) {
         const t = Array.isArray(rows) ? rows.find((x) => x && x.id === id) : null;
         if (!t) continue;
         const merged = (Array.isArray(t.events) ? t.events : []).some((e) => e && e.kind === 'merged');
-        if (merged) closed.push(`${id} merged`);
-        else if (t.state === 'cancelled') closed.push(`${id} cancelled`);
-        else open.push(`${id} ${typeof t.state === 'string' ? t.state : 'not closed'}`);
+        const word = merged ? 'merged' : CLOSED_TICKET_STATES.includes(t.state) ? t.state : null;
+        if (word) { closed.push(`${id} ${word}`); shut.add(id); } else open.push([id, `${id} ${typeof t.state === 'string' ? t.state : 'not closed'}`]);
       }
-      const names = new Set([...(body.match(SEAT_NAMED_RE) || [])].filter((x) => x !== from));
-      if (from && archived.has(from)) names.add(from);
-      for (const name of names) {
-        if (archived.has(name)) closed.push(`seat ${name} archived`);
-        else if (rowOf(name)) open.push(`seat ${name} live`);
+      const blocked = BLOCKED_NOTE_RE.exec(body);
+      if (blocked) {
+        const seat = blocked[1];
+        if (archived.has(seat)) {
+          closed.push(`seat ${seat} archived`);
+          if (blocked[2]) open = open.filter(([id]) => id !== blocked[2]);
+        }
+        else if (!(blocked[2] && shut.has(blocked[2])) && rowOf(seat)) open.push([seat, `seat ${seat} live`]);
       }
-      return { closed: closed.length && !open.length ? true : open.length ? false : null, subjects: [...closed, ...open] };
+      if (!closed.length && !open.length) return { closed: null, subjects: null };
+      return { closed: !open.length, subjects: [...closed, ...open.map(([, word]) => word)] };
     };
   }
 

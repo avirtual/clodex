@@ -57,6 +57,7 @@
       "type": "object",
       "properties": {
         "seat": { "type": "string", "description": "Seat name, or the seat's role (lead) when the team has one live seat with that role." },
+        "team": { "type": "string", "description": "Team name; narrows a role to that team's seat." },
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
         "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Rows, default 20." },
         "after": { "type": "string", "description": "Only rows after this cursor." }
@@ -71,7 +72,8 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "seat": { "type": "string", "description": "Seat name." },
+        "seat": { "type": "string", "description": "Seat name, or the seat's role (lead) when the team has one live seat with that role." },
+        "team": { "type": "string", "description": "Team name; narrows a role to that team's seat." },
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
         "kind": { "type": "string", "enum": ["files", "fileDiff", "filePeek"] },
         "path": { "type": "string", "description": "File path, for fileDiff and filePeek." }

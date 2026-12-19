@@ -175,13 +175,12 @@ function noteState(n) {
   if (!n || typeof n.read !== 'boolean') return '';
   const age = Number.isFinite(n.ageMs) ? `, ${agoText(n.ageMs)} old` : '';
   const list = Array.isArray(n.subjects) ? n.subjects : null;
-  const subject = !list ? 'subject not checked'
-    : n.closed === true ? `subject closed: ${list.join(', ')}`
-      : n.closed === false ? `subject open: ${list.join(', ')}` : 'subject not known to the host';
+  const subject = list && n.closed === true ? `subject closed: ${list.join(', ')}`
+    : list && n.closed === false ? `subject open: ${list.join(', ')}` : 'subject not checked';
   return ` (${n.read ? 'read' : 'unread'}${age}, ${subject})`;
 }
 
-const INBOX_RULE = 'Each note says whether it was read, its age and, where the host can tell, whether its subject is closed: a ticket it names merged or cancelled, a seat it names (or its sender) archived. Only tickets on the sender\'s own team and seats this Clodex still lists are checked; anything else is not known.';
+const INBOX_RULE = 'Each note says whether it was read, its age and, where the host can tell, whether its subject is closed: a ticket it names done, merged or cancelled, or, for a note that a seat is waiting on a permission or cannot start, that seat archived or its ticket closed. A seat a note only mentions, and the sender, settle nothing. Only tickets on the sender\'s own team and seats this Clodex still lists are checked; "subject not checked" means the host cannot tell.';
 
 const INBOX_BUDGET = TEXT_CAP - 512;
 
@@ -776,7 +775,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     const bySeat = SEAT_ARG_VERBS.has(tool);
     if (!bySeat && args.team === undefined && mine.length === 1) args.team = mine[0].team;
     if (!bySeat && args.team === undefined) return refuseCall('invalid', 'missing key: team');
-    const srcs = bySeat ? mine : mine.filter((s) => s.team === args.team);
+    const srcs = bySeat && args.team === undefined ? mine : mine.filter((s) => s.team === args.team);
     if (!srcs.length) return refuseCall('not your team', `not your team: ${args.team === undefined ? 'no team' : `team ${args.team}`} on ${args.peer} is assigned to this job`);
     if (new Set(srcs.map((s) => s.node)).size > 1) return refuseCall('invalid', `two peers are labelled ${args.peer}; the operator renames one in Settings`);
     if (srcs.every((s) => s.stale)) return refuseCall('unavailable', PEER_STALE, PEER_STALE);
@@ -1039,9 +1038,15 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     } else if (tool === 'records') {
       if (bound && args.scope !== (mandate.scope || mandate.team)) return notYours();
     } else if (SEAT_ARG_VERBS.has(tool)) {
+      if (bound && args.team !== undefined && !allowed.includes(args.team)) return notYours();
       seatTeam = local && typeof local.seatTeam === 'function' ? local.seatTeam(args.seat) : null;
       let names = allowed || [];
       if (!bound) { try { names = typeof teams === 'function' ? [...new Set(teams() || [])] : []; } catch { names = []; } }
+      if (args.team !== undefined) names = names.filter((t) => t === args.team);
+      if (args.team !== undefined && seatTeam !== null && seatTeam !== args.team) {
+        const why = `seat ${JSON.stringify(String(args.seat).slice(0, 64))} is on team ${seatTeam}, not team ${args.team}`;
+        return refuseCall('not found', why, why);
+      }
       let live = false;
       if (seatTeam === null && local && typeof local.seatLive === 'function') { try { live = local.seatLive(args.seat) === true; } catch { live = false; } }
       if (seatTeam === null && !live && names.length && local) {

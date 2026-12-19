@@ -103,7 +103,7 @@ test('seat output of a seat on another machine labels its rows the same way', as
   assert.deepStrictEqual(out.rows, WANT_ROWS);
 });
 
-test('an inbox note says read or unread, its age, and whether the ticket or seat it names is closed; the head names the unread notes not known closed', async () => {
+test('an inbox note says read or unread, its age, and whether a ticket it names is closed, never by its sender or a seat it only mentions; the head names the unread notes not known closed', async () => {
   const board = [
     { id: 't2819', team: 'clodex', state: 'done', events: [{ at: NOW - 3 * DAY, kind: 'merged', sha: 'abc1234' }] },
     { id: 't2770', team: 'clodex', state: 'cancelled', events: [] },
@@ -128,17 +128,17 @@ test('an inbox note says read or unread, its age, and whether the ticket or seat
   const page = await ports.inbox({ limit: 20 });
   assert.deepStrictEqual(page.notes.map((n) => [n.id, n.read, n.ageMs, n.closed, n.subjects]), [
     ['n1', false, 2 * DAY, true, ['t2819 merged']],
-    ['n2', false, 2 * DAY + 60000, true, ['seat contrarian archived']],
-    ['n3', false, 3 * DAY, true, ['t2770 cancelled', 'seat clodex-clodent-api archived']],
+    ['n2', false, 2 * DAY + 60000, null, null],
+    ['n3', false, 3 * DAY, true, ['t2770 cancelled']],
     ['n4', true, 4 * DAY, false, ['t2839 open']],
-    ['n5', false, 5 * DAY, null, []],
+    ['n5', false, 5 * DAY, null, null],
   ]);
   const job = { state: 'running', generation: 1, calls: [], mandate: { node: '', team: 'clodex', verbs: ['inbox'] } };
   const tools = createTools({ ports: { local: ports }, jobOf: () => job, now: () => NOW, teams: () => ['clodex'] });
   const lines = (await tools.handle({ generation: 1 }, { tool: 'inbox', args: {} })).reply.split('\n');
-  assert.deepStrictEqual(lines.slice(2, 5), [INBOX_RULE, 'unread and not known to be closed, of those shown: n5', 'n1 lead 2026-12-16T22:50:00.000Z (unread, 2 days old, subject closed: t2819 merged): Approve the phone answers for t2819?']);
+  assert.deepStrictEqual(lines.slice(2, 5), [INBOX_RULE, 'unread and not known to be closed, of those shown: n2, n5', 'n1 lead 2026-12-16T22:50:00.000Z (unread, 2 days old, subject closed: t2819 merged): Approve the phone answers for t2819?']);
   assert.ok(lines.includes('n4 lead 2026-12-14T22:50:00.000Z (read, 4 days old, subject open: t2839 open): Debian leftovers: say if you want the rest removed (t2839).'), lines.join('\n'));
-  assert.ok(lines.includes('n5 lead 2026-12-13T22:50:00.000Z (unread, 5 days old, subject not known to the host): Which push service for a locked phone?'), lines.join('\n'));
+  assert.ok(lines.includes('n5 lead 2026-12-13T22:50:00.000Z (unread, 5 days old, subject not checked): Which push service for a locked phone?'), lines.join('\n'));
 });
 
 test('an unread note whose subject is open arrives whole up to 1500 bytes, a read or closed one is cut at 400 with … and its id, here and on another machine', async () => {
@@ -189,7 +189,7 @@ test('an inbox page of long notes stays inside its cap by leaving out closed not
   assert.ok(Buffer.byteLength(reply) <= TEXT_CAP && !reply.includes(NARROW_LINE), `${Buffer.byteLength(reply)}`);
   assert.deepStrictEqual(lines.slice(1, 3), ['inbox: 9 notes shown of 14 in all', '[5 notes left out to keep this reply within 11776 bytes, closed ones first, then read ones; closed or read: read3, shut0, shut1, shut2, shut3]']);
   assert.ok(lines.includes('unread and not known to be closed, of those shown: open0, open1, open2, open3, open4, open5'), reply.slice(0, 600));
-  assert.ok(lines.includes(`open5 lead 2026-12-18T22:45:00.000Z (unread, 5 min old, subject not known to the host): open ${'o'.repeat(1400)}`), reply.slice(0, 600));
+  assert.ok(lines.includes(`open5 lead 2026-12-18T22:45:00.000Z (unread, 5 min old, subject not checked): open ${'o'.repeat(1400)}`), reply.slice(0, 600));
   notes.splice(0, notes.length, ...Array.from({ length: 9 }, (_, i) => ({ id: `open${i}`, from: 'lead', createdAt: NOW - i * 60000, readAt: null, body: `open ${'o'.repeat(1400)}` })));
   const full = (await tools.handle({ generation: 1 }, { tool: 'inbox', args: {} })).reply.split('\n');
   assert.deepStrictEqual(full.slice(1, 3), ['inbox: 7 notes shown of 9 in all', '[2 notes left out to keep this reply within 11776 bytes, closed ones first, then read ones; unread and not known to be closed, left out for room: open7, open8]']);

@@ -267,3 +267,16 @@ test('a request front lists on the phone is answered by a phone "allow #1" hande
     w.svc.dispose();
   }
 });
+
+test('a project consulted for front\'s operator turn lists the requests, and its block lands in front\'s thread beside front\'s own', async () => {
+  const consult = { tool: 'consult', args: { scope: 'clodex', question: 'is anything waiting on the operator?' } };
+  const w = world({ calls: [[consult, { tool: 'holds', args: {} }]], rows: [row('r1', FA, '{"command":"make"}')] });
+  try {
+    await w.svc.send({ text: '@front is anything waiting on me right now?' });
+    assert.deepStrictEqual(w.replies(), [['consult', 'not in mandate'], ['holds', 'ok'], ['consult', 'ok'], ['holds', 'ok']]);
+    assert.deepStrictEqual(w.svc.log({}).entries.filter((e) => e.kind === 'hold').map((e) => [e.thread, e.seat]), [['front', 'clodex-hand'], ['front', 'clodex-hand']]);
+    assert.deepStrictEqual(w.answered, []);
+  } finally {
+    w.svc.dispose();
+  }
+});
