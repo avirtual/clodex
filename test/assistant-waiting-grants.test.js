@@ -1,0 +1,106 @@
+'use strict';
+
+const { test, before, after } = require('node:test');
+const assert = require('node:assert');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { RemoteServer } = require('../remote');
+const { createOperatorClients } = require('../operator-clients');
+const { createLocalPorts } = require('../operator-assistant-ports');
+const recordsLib = require('../scripts/clodex-records');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+
+const PAGE = path.join(__dirname, '..', 'renderer', 'remote.html');
+const OP = 'op-secret-made-up-0003';
+const NOW = Date.parse('2026-12-19T07:02:47Z');
+const HOUR = 3600000;
+const NOTES = [
+  { id: 'esc1', from: 'Assistant · clodex', createdAt: NOW - HOUR, readAt: null, body: 't9844 (team clodex) was escalated to its lead.' },
+  { id: 'open1', from: 'clodex', createdAt: NOW - 2 * HOUR, readAt: null, body: 'Ticket t9790 needs a call from you.' },
+  { id: 'hook1', from: 'clodex', createdAt: NOW - 3 * HOUR, readAt: null, body: 'Open the contrarian terminal and trust the hooks.' },
+];
+const RECORD = 'clodex-20261217-aa01';
+
+let root, server, port, clients, inboxOnly, withTicket, withAll;
+
+function req(pathname, token) {
+  return new Promise((resolve, reject) => {
+    const r = http.request({ host: '127.0.0.1', port, path: pathname, headers: { authorization: `Bearer ${token}` } }, (res) => {
+      let data = '';
+      res.on('data', (d) => { data += d; });
+      res.on('end', () => resolve({ status: res.statusCode, body: data, json: JSON.parse(data) }));
+    });
+    r.on('error', reject);
+    r.end();
+  });
+}
+
+before(async () => {
+  root = mkTmpRoot('waiting-grants-');
+  fs.mkdirSync(path.join(root, 'memory', 'clodex', 'records'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'memory', 'clodex', 'records', `${RECORD}.md`), [
+    `id: ${RECORD}`, 'scope: clodex', 'node: n', 'writer: cli', 'recorded_at: 2026-12-17T05:28:42Z', 'kind: decision', 'topics: sessions', 'taken_by: self',
+    'source: inbox hook1', '', 'c1 statement: The operator trusted the hooks on contrarian.', '',
+  ].join('\n'));
+  const board = [
+    { id: 't9844', team: 'clodex', state: 'done', events: [{ kind: 'merged', sha: 'abc' }] },
+    { id: 't9790', team: 'clodex', state: 'open', events: [] },
+  ];
+  const ports = createLocalPorts({
+    ticketsStore: { read: () => board, withArchive: (r, rows) => rows },
+    loadManifest: (n) => (n === 'clodex' ? { name: 'clodex', root: '/r/c', lead: 'clodex' } : null),
+    teamOfSeat: (s) => (s === 'clodex' ? 'clodex' : null),
+    sessions: () => [{ name: 'clodex', team: 'clodex' }],
+    notifications: { list: () => NOTES },
+    archivedSeats: () => [],
+    recordsLib, recordsRoot: path.join(root, 'memory'), fs, path, now: () => NOW,
+  });
+  clients = createOperatorClients({ dir: root, fs, crypto, now: () => 1 });
+  inboxOnly = clients.create({ label: 'inbox only' });
+  clients.setGrants(inboxOnly.id, [], { inbox: true });
+  withTicket = clients.create({ label: 'inbox and ticket' });
+  clients.setGrants(withTicket.id, [{ team: 'clodex', verbs: ['ticket'] }], { inbox: true });
+  withAll = clients.create({ label: 'inbox, ticket and records' });
+  clients.setGrants(withAll.id, [{ team: 'clodex', verbs: ['ticket'] }], { inbox: true, records: ['clodex'] });
+  server = new RemoteServer({
+    port: 0, host: '127.0.0.1', pagePath: PAGE, token: OP,
+    getSessions: () => [], getTranscript: async () => ({ ok: true, messages: [] }), send: () => ({ ok: true }),
+    opClients: clients,
+    notifications: { page: () => ({ items: [] }), unreadCount: () => NOTES.length },
+    getAssistant: () => ({ waitingInbox: (q) => ports.inbox({ team: q.team, unread: true, limit: q.limit, waiting: true, may: q.may || null }) }),
+  });
+  await server.start();
+  port = server.port;
+});
+
+after(() => { server.stop(); fs.rmSync(root, { recursive: true, force: true }); });
+
+const marks = (w) => Object.fromEntries(w.notes.map((n) => [n.id, [n.closed, n.subjects, n.settledBy || null]]));
+const read = async (token) => {
+  const r = await req('/api/op/v1/inbox?waiting=1&team=clodex&listed=20', token);
+  assert.strictEqual(r.status, 200, r.body);
+  assert.ok(r.json.waiting, r.body);
+  return r;
+};
+
+test('an inbox-only client gets every ticket- and record-derived mark as not checked, with no ticket state or record id in the body', async () => {
+  const r = await read(inboxOnly.token);
+  assert.deepStrictEqual(marks(r.json.waiting), { esc1: [null, null, null], open1: [null, null, null], hook1: [null, null, null] });
+  assert.deepStrictEqual(r.json.waiting.tally, { open: 0, unknown: 3, settled: 0 });
+  for (const leak of ['t9844 merged', 't9790 open', RECORD]) assert.ok(!r.body.includes(leak), `${leak}\n${r.body}`);
+});
+
+test('a client with inbox and the ticket read gets the ticket marks but no record id', async () => {
+  const r = await read(withTicket.token);
+  assert.deepStrictEqual(marks(r.json.waiting), { esc1: [true, ['t9844 merged'], null], open1: [false, ['t9790 open'], null], hook1: [null, null, null] });
+  assert.deepStrictEqual(r.json.waiting.tally, { open: 1, unknown: 1, settled: 1 });
+  assert.ok(!r.body.includes(RECORD), r.body);
+});
+
+test('a client with inbox, the ticket read and the records read gets the full marks, as the peer principal does', async () => {
+  const want = { esc1: [true, ['t9844 merged'], null], open1: [false, ['t9790 open'], null], hook1: [true, [`record ${RECORD}`], RECORD] };
+  assert.deepStrictEqual(marks((await read(withAll.token)).json.waiting), want);
+  assert.deepStrictEqual(marks((await read(OP)).json.waiting), want);
+});

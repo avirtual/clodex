@@ -776,13 +776,13 @@ function createLocalPorts({
     return null;
   }
 
-  async function inbox({ team, unread = false, limit = 20, waiting = false } = {}) {
+  async function inbox({ team, unread = false, limit = 20, waiting = false, may = null } = {}) {
     let all;
     if (!notifications || typeof notifications.list !== 'function') return NO_SOURCE;
     try { all = notifications.list(); } catch (e) { return unavailable(`the inbox could not be read: ${(e && e.message) || e}`); }
     let list = (Array.isArray(all) ? all : []).filter((n) => n && typeof n.id === 'string');
     if (unread || waiting === true) list = list.filter((n) => n.readAt == null);
-    const subjectOf = subjects(team);
+    const subjectOf = subjects(team, may);
     if (team !== undefined) list = list.filter((n) => { const own = noteTeam(n.from); return own === team || (own === null && subjectOf.cites(n.id)); });
     list = list.map((n, i) => ({ n, i })).sort((a, b) => ((b.n.createdAt || 0) - (a.n.createdAt || 0)) || (b.i - a.i)).map((e) => e.n);
     const nowMs = now();
@@ -804,17 +804,17 @@ function createLocalPorts({
     return !!(m && typeof m.lead === 'string' && m.lead === from);
   }
 
-  function subjects(readTeam) {
+  function subjects(readTeam, may = null) {
     let archived = new Map();
     try { archived = new Map((typeof archivedSeats === 'function' ? archivedSeats() : null) || []); } catch { archived = new Map(); }
     const boards = new Map();
     const boardOf = (team) => {
-      if (!boards.has(team)) { let rows = null; try { rows = boardRows(team); } catch { rows = null; } boards.set(team, rows); }
+      if (!boards.has(team)) { let rows = null; try { rows = may && !may.tickets(team) ? null : boardRows(team); } catch { rows = null; } boards.set(team, rows); }
       return boards.get(team);
     };
     const settled = new Map();
     const settledOf = (team) => {
-      if (!settled.has(team)) { let map = null; try { map = recordSettlements(team); } catch { map = null; } settled.set(team, map); }
+      if (!settled.has(team)) { let map = null; try { map = may && !may.records(team) ? null : recordSettlements(team); } catch { map = null; } settled.set(team, map); }
       return settled.get(team);
     };
     const check = (n) => {
