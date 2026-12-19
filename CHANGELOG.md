@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.261.0 — 2026-12-19
+
 - Assistant: finds a team's lead when asked for it as 'lead', can list permission requests through its general assistant, and marks an inbox note settled only when its subject is; a ticket merged by the lead after a failed merge step shows as merged.
 
 ## 5.260.0 — 2026-12-19
