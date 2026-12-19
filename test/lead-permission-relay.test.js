@@ -112,7 +112,7 @@ for (const [label, lead, want] of [
     const ts = 1234;
     const s = { name: 'hand-9', streamPermissions: new Map([['req-4', { id: 'req-4', ts }]]) };
     m2._notePermissionInbox(s, { kind: 'permission', ts, message: 'Bash: ls' });
-    assert.strictEqual(notes.length, 1);
+    assert.deepStrictEqual([notes.length, notes[0].kind], [1, 'permission']);
     assert.strictEqual(notes[0].body.split('\n')[1], want);
   });
 }

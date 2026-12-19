@@ -297,6 +297,18 @@ test('createOpAssistant binds the review note to the operator inbox store', () =
   assert.strictEqual(require('../open-requests.js').annotate(added[0]).replyable, false);
 });
 
+test('createOpAssistant serves the grouped waiting read over every unread note in the inbox store', async () => {
+  const w = world();
+  const notes = [
+    { id: 'u1', from: 'x', workspaceId: null, body: 'one', createdAt: 3, readAt: null },
+    { id: 'r1', from: 'x', workspaceId: null, body: 'read', createdAt: 2, readAt: 2 },
+    { id: 'u2', from: 'x', workspaceId: null, body: 'two', createdAt: 1, readAt: null },
+  ];
+  const svc = createOpAssistant(w.deps({ notifications: { list: () => notes }, createService: () => ({ dispose() {} }) }));
+  const out = await svc.waitingInbox({ limit: 1 });
+  assert.deepStrictEqual([out.total, out.tally, out.notes.map((n) => n.id), out.mayNeed], [2, { open: 0, unknown: 2, settled: 0 }, ['u1'], []]);
+});
+
 test('createOpAssistant subscribes the service to the engine\'s ticket change source, and the engine hands it over', () => {
   const subscribed = [];
   const ticketEvents = { on: (fn) => { subscribed.push(fn); return () => 'unsubscribed'; } };

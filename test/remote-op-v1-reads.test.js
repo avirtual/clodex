@@ -24,6 +24,8 @@ const ZED = text(P7MA.map((l) => l.replace('avh-20261201-p7ma', 'zed-20261201-p7
 
 const seen = [];
 const pages = [];
+const grouped = [];
+const GROUPED = { total: 3, atLeast: false, notes: [{ id: 'n2', from: 'a-lead', read: false, closed: null }], tally: { open: 0, unknown: 3, settled: 0 }, mayNeed: [{ id: 'n2', from: 'a-lead', ageMs: 1, text: 'second' }] };
 const lookups = { factory: 0, perSeat: 0 };
 let registry, cwd, outside, clients, server, port;
 let full, bare;
@@ -121,6 +123,7 @@ before(async () => {
       page: (q) => { pages.push(q); return { items: NOTES.slice(0, q.limit) }; },
       unreadCount: () => 2,
     },
+    getAssistant: () => ({ waitingInbox: async (q) => { grouped.push(q); return GROUPED; } }),
     query: wired.query,
     attentionOf: wired.attentionOf,
   });
@@ -275,4 +278,14 @@ test('the seats route names a seat already held when the server was built, read 
   HAND.needsAttention = null;
   const released = (await req('/api/op/v1/teams/a/seats', bearer(full.token))).json;
   assert.deepStrictEqual(released.seats.map((s) => [s.name, s.attention]), [['a-lead', null], ['a-hand', null]]);
+});
+
+test('the inbox answers a grouped waiting read from the Assistant over the whole inbox beside the page, and a bad team gets the page alone', async () => {
+  grouped.length = 0;
+  const r = (await req('/api/op/v1/inbox?limit=1&waiting=1&listed=3&team=a', bearer(full.token))).json;
+  assert.deepStrictEqual(r, { ok: true, notes: [NOTES[0]], unread: 2, waiting: GROUPED });
+  assert.deepStrictEqual(grouped.map((q) => [q.team, q.limit, typeof q.may.tickets, typeof q.may.records]), [['a', 3, 'function', 'function']]);
+  const bad = (await req('/api/op/v1/inbox?limit=1&waiting=1&team=..', bearer(full.token))).json;
+  assert.deepStrictEqual(bad, { ok: true, notes: [NOTES[0]], unread: 2 });
+  assert.strictEqual(grouped.length, 1);
 });

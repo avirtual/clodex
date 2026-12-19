@@ -58,6 +58,12 @@ function idleText(ts, nowMs) {
 
 const TICKET_NAMED_RE = /(?<![A-Za-z0-9_-])t\d{2,9}(?![A-Za-z0-9_-])/g;
 const BLOCKED_NOTE_RE = /^Seat ([A-Za-z0-9._-]{1,64})( \((?:ticket (t\d{2,9})|spawned by [^)]*)\))? (?:is waiting on a permission dialog|cannot start):/;
+const HOST_NOTE_RES = [
+  BLOCKED_NOTE_RE,
+  /^Claude plan \(account [^)\n]*\): [^\n]* (?:at \d+%|EXHAUSTED) — resets /,
+  /^seat [A-Za-z0-9._-]{1,64}: messages dir not trusted — /,
+];
+const hostRaised = (n) => (typeof n.kind === 'string' && n.kind !== '') || HOST_NOTE_RES.some((re) => re.test(String(n.body == null ? '' : n.body)));
 const CLOSED_TICKET_STATES = ['done', 'cancelled'];
 const ASSISTANT_SENDER_RE = /^Assistant · (.+)$/;
 const SETTLING_KINDS = ['decision', 'outcome'];
@@ -415,19 +421,32 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     return headBytes(`${kind === 'files' ? 'changed files' : 'file'} of ${seat} on that machine: ${JSON.stringify(r.value)}`, GIT_CAP * 2);
   }
 
-  async function inbox({ node, team, unread = false, limit = 20 } = {}) {
+  async function inbox({ node, team, unread = false, limit = 20, waiting = false } = {}) {
     const cap = Math.max(1, Math.min(200, Number(limit) || 20));
+    const page = () => get(node, ['inbox'], waiting === true ? { limit: INBOX_PAGE, waiting: 1, listed: cap, team } : { limit: INBOX_PAGE });
+    let r = waiting === true ? await page() : null;
+    if (r && !r.ok) return miss(r);
+    const g = r && r.value ? r.value.waiting : null;
+    const t = g && g.tally;
+    if (g && Array.isArray(g.notes) && Number.isFinite(g.total) && t && ['open', 'unknown', 'settled'].every((k) => Number.isFinite(t[k]))) {
+      return {
+        total: g.total, atLeast: false,
+        notes: g.notes.filter((n) => n && typeof n.id === 'string').slice(0, cap),
+        tally: { open: t.open, unknown: t.unknown, settled: t.settled },
+        mayNeed: (Array.isArray(g.mayNeed) ? g.mayNeed : []).filter((n) => n && typeof n.id === 'string'),
+      };
+    }
     let members = null;
     if (team !== undefined) {
       const m = await get(node, ['teams', team]);
       if (!m.ok) return miss(m);
-      const t = m.value && m.value.team;
-      if (!t || typeof t !== 'object' || Array.isArray(t)) return malformed();
-      const shape = teamShape(t);
+      const shown = m.value && m.value.team;
+      if (!shown || typeof shown !== 'object' || Array.isArray(shown)) return malformed();
+      const shape = teamShape(shown);
       members = new Set(shape.roster.map((x) => x.seat).filter((s) => typeof s === 'string'));
       if (typeof shape.lead === 'string' && shape.lead) members.add(shape.lead);
     }
-    const r = await get(node, ['inbox'], { limit: INBOX_PAGE });
+    if (!r) r = await page();
     if (!r.ok) return miss(r);
     let notes = listOf(r.value, 'notes');
     if (!notes) return malformed();
@@ -439,7 +458,7 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     const total = counted ? r.value.unread : notes.length;
     const atLeast = !counted && served >= INBOX_PAGE;
     const nowMs = now();
-    return { total, atLeast, notes: notes.slice(0, cap).map((n) => noteRow(n, noteFacts(n, nowMs))) };
+    return { total, atLeast, notes: notes.slice(0, cap).map((n) => noteRow(n, noteFacts(n, nowMs))), ...(waiting === true ? { pageOnly: true } : {}) };
   }
 
   async function teamRead(what, node, team, query) {
@@ -757,13 +776,13 @@ function createLocalPorts({
     return null;
   }
 
-  async function inbox({ team, unread = false, limit = 20, waiting = false } = {}) {
+  async function inbox({ team, unread = false, limit = 20, waiting = false, may = null } = {}) {
     let all;
     if (!notifications || typeof notifications.list !== 'function') return NO_SOURCE;
     try { all = notifications.list(); } catch (e) { return unavailable(`the inbox could not be read: ${(e && e.message) || e}`); }
     let list = (Array.isArray(all) ? all : []).filter((n) => n && typeof n.id === 'string');
     if (unread || waiting === true) list = list.filter((n) => n.readAt == null);
-    const subjectOf = subjects(team);
+    const subjectOf = subjects(team, may);
     if (team !== undefined) list = list.filter((n) => { const own = noteTeam(n.from); return own === team || (own === null && subjectOf.cites(n.id)); });
     list = list.map((n, i) => ({ n, i })).sort((a, b) => ((b.n.createdAt || 0) - (a.n.createdAt || 0)) || (b.i - a.i)).map((e) => e.n);
     const nowMs = now();
@@ -773,7 +792,7 @@ function createLocalPorts({
     const rows = list.map((n) => [n, row(n)]);
     const tally = { open: 0, unknown: 0, settled: 0 };
     for (const [, r] of rows) tally[r.closed === true ? 'settled' : r.closed === false ? 'open' : 'unknown'] += 1;
-    const mayNeed = rows.filter(([n, r]) => r.closed == null && !r.read && isLead(n.from) && !BLOCKED_NOTE_RE.test(String(n.body == null ? '' : n.body))).slice(0, MAY_NEED_CAP)
+    const mayNeed = rows.filter(([n, r]) => r.closed == null && !r.read && isLead(n.from) && !hostRaised(n)).slice(0, MAY_NEED_CAP)
       .map(([n, r]) => ({ id: r.id, from: r.from, ageMs: r.ageMs, text: headBytes(String(n.body == null ? '' : n.body), MAY_NEED_BYTES) }));
     const notes = [...rows.filter(([, r]) => r.closed === false), ...rows.filter(([, r]) => r.closed !== false)].slice(0, max).map(([, r]) => r);
     return { total: list.length, atLeast: false, notes, tally, mayNeed };
@@ -785,17 +804,17 @@ function createLocalPorts({
     return !!(m && typeof m.lead === 'string' && m.lead === from);
   }
 
-  function subjects(readTeam) {
+  function subjects(readTeam, may = null) {
     let archived = new Map();
     try { archived = new Map((typeof archivedSeats === 'function' ? archivedSeats() : null) || []); } catch { archived = new Map(); }
     const boards = new Map();
     const boardOf = (team) => {
-      if (!boards.has(team)) { let rows = null; try { rows = boardRows(team); } catch { rows = null; } boards.set(team, rows); }
+      if (!boards.has(team)) { let rows = null; try { rows = may && !may.tickets(team) ? null : boardRows(team); } catch { rows = null; } boards.set(team, rows); }
       return boards.get(team);
     };
     const settled = new Map();
     const settledOf = (team) => {
-      if (!settled.has(team)) { let map = null; try { map = recordSettlements(team); } catch { map = null; } settled.set(team, map); }
+      if (!settled.has(team)) { let map = null; try { map = may && !may.records(team) ? null : recordSettlements(team); } catch { map = null; } settled.set(team, map); }
       return settled.get(team);
     };
     const check = (n) => {
@@ -813,7 +832,7 @@ function createLocalPorts({
         if (word) { closed.push(`${id} ${word}`); shut.add(id); } else open.push([id, `${id} ${typeof t.state === 'string' ? t.state : 'not closed'}`]);
       }
       const blocked = BLOCKED_NOTE_RE.exec(body);
-      if (blocked) {
+      if (blocked && (!may || (team && may.seats(team)))) {
         const seat = blocked[1];
         if (archived.has(seat)) {
           closed.push(`seat ${seat} archived`);

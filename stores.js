@@ -1879,7 +1879,7 @@ function initStores(userDataPath, {
       kept.sort((a, b) => (b.rec.createdAt - a.rec.createdAt) || (b.i - a.i));
       return { items: kept.slice(0, n).map((e) => e.rec), hasMore: kept.length > n };
     },
-    add({ from, workspaceId = null, body = '', sourceId = null }) {
+    add({ from, workspaceId = null, body = '', sourceId = null, kind = null }) {
       const all = this._load();
       const src = typeof sourceId === 'string' && sourceId ? sourceId : null;
       if (src) {
@@ -1894,6 +1894,7 @@ function initStores(userDataPath, {
         createdAt: Date.now(),
         readAt: null,
         ...(src ? { sourceId: src } : {}),
+        ...(typeof kind === 'string' && kind ? { kind } : {}),
       };
       all.push(rec);
       if (!this._save(all)) throw new Error('notifications.json could not be written');

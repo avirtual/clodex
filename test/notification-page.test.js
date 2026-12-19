@@ -229,3 +229,12 @@ test('add: a repeated sourceId returns the stored record marked dup and emits no
     assert.deepStrictEqual(seen.map((p) => p.kind), ['added']);
   } finally { cleanup(); }
 });
+
+test('add: the kind a raiser names is stored on the note, and a note raised without one has no kind', () => {
+  const { notifications, cleanup } = freshNotifications([]);
+  try {
+    notifications.add({ from: 'clodex', body: 'quota', kind: 'quota' });
+    notifications.add({ from: 'clodex', body: 'shout' });
+    assert.deepStrictEqual(notifications.list().map((n) => [n.body, n.kind]), [['quota', 'quota'], ['shout', undefined]]);
+  } finally { cleanup(); }
+});

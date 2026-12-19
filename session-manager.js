@@ -1677,7 +1677,7 @@ function createSessionManager(deps) {
             ? `Claude plan (account ${c.account}): ${win} EXHAUSTED — ${resets}. Seats on this account will fail until then: ${shown}.`
             : `Claude plan (account ${c.account}): ${win} at ${Math.round(c.used_pct)}% — ${resets}. Seats on this account: ${shown}.`;
           const store = getNotifications && getNotifications();
-          if (store) store.add({ from: 'clodex', workspaceId: null, body });
+          if (store) store.add({ from: 'clodex', workspaceId: null, body, kind: 'quota' });
           log.warn('quota', `account ${c.account}: ${c.window} crossed ${c.threshold}%`);
           if (c.threshold >= 100) this._dmLeadsQuotaExhausted(c, seats, win, at);
         } catch (e) {
@@ -6389,7 +6389,7 @@ function createSessionManager(deps) {
       log.warn('session', `seat ${name}: messages dir not trusted — ${reason}`);
       try {
         const store = getNotifications && getNotifications();
-        if (store) store.add({ from: 'clodex', workspaceId: workspaceId || null, body: `seat ${name}: messages dir not trusted — ${reason}` });
+        if (store) store.add({ from: 'clodex', workspaceId: workspaceId || null, kind: 'messages-dir', body: `seat ${name}: messages dir not trusted — ${reason}` });
       } catch (e) {
         this._shadowLog({ type: 'messages-dir-inbox-error', agent: name, error: e.message });
       }
@@ -6409,14 +6409,14 @@ function createSessionManager(deps) {
         const pending = session.streamPermissions && owner ? [...session.streamPermissions.values()].filter((p) => p.ts === attn.ts).pop() : null;
         if (attn.source === 'screen') {
           store.add({
-            from: 'clodex', workspaceId: session.workspaceId || null,
+            from: 'clodex', workspaceId: session.workspaceId || null, kind: 'permission',
             body: `Seat ${session.name} (${ticketId ? `ticket ${ticketId}` : `spawned by ${owner.lead}`}) cannot start: ${bootDialogNote(attn)}. `
               + `Answer it in that terminal; nothing is typed into it, and ${ticketId ? 'it holds the ticket' : 'it waits'} until you do.`,
           });
           return;
         }
         store.add({
-          from: 'clodex', workspaceId: session.workspaceId || null,
+          from: 'clodex', workspaceId: session.workspaceId || null, kind: 'permission',
           body: (ticketId
             ? `Seat ${session.name} (ticket ${ticketId}) is waiting on a permission dialog: ${attn.message || '(no message)'}. Allow or deny it in the attention view; it holds the ticket until you do.`
             : `Seat ${session.name} (spawned by ${owner.lead}) is waiting on a permission dialog: ${attn.message || '(no message)'}. Allow or deny it in the attention view; it waits until you do.`)
@@ -6942,7 +6942,7 @@ function createSessionManager(deps) {
         const store = getNotifications && getNotifications();
         if (!store) return;
         const text = `Seat ${session.name} cannot start: ${note}. Answer it in that terminal; nothing is typed into it until you do.`;
-        store.add({ from: session.name, workspaceId: session.workspaceId || null, body: text });
+        store.add({ from: session.name, workspaceId: session.workspaceId || null, body: text, kind: 'permission' });
         this._raiseNote(session.name, text);
       } catch (e) {
         this._shadowLog({ type: 'codex-prompt-notice-error', agent: session && session.name, error: e.message });

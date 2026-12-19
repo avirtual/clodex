@@ -941,6 +941,23 @@ class RemoteServer {
     return (name) => { try { return of(name) || null; } catch { return null; } };
   }
 
+  _waitingInbox(url, client) {
+    let svc = null;
+    try { svc = this._getAssistant ? this._getAssistant() : null; } catch { svc = null; }
+    if (!svc || typeof svc.waitingInbox !== 'function') return null;
+    const team = url.searchParams.get('team');
+    if (team !== null && !NAME_RE.test(team)) return null;
+    const rawListed = parseInt(url.searchParams.get('listed'), 10);
+    const limit = Number.isFinite(rawListed) ? Math.max(1, Math.min(200, rawListed)) : 20;
+    const clients = this._opClients;
+    const may = client ? {
+      tickets: (t) => clients.allows(client.id, t, 'board') || clients.allows(client.id, t, 'ticket'),
+      records: (scope) => clients.allowsRecords(client.id, scope),
+      seats: (t) => clients.allows(client.id, t, 'seats'),
+    } : null;
+    return Promise.resolve().then(() => svc.waitingInbox({ team: team === null ? undefined : team, limit, may })).then((out) => (out && Array.isArray(out.notes) && out.tally ? out : null), () => null);
+  }
+
   _handleOpV1Node(req, res, client, segs, url) {
     if (segs[0] === 'inbox' && segs.length === 1) {
       if (client && !this._opClients.allowsInbox(client.id)) return this._json(res, 403, { ok: false, error: 'not granted', verb: 'inbox' });
@@ -950,7 +967,10 @@ class RemoteServer {
       const rawBefore = parseInt(url.searchParams.get('before'), 10);
       const before = Number.isFinite(rawBefore) ? rawBefore : null;
       const page = this._notifications.page({ limit, before });
-      return this._json(res, 200, { ok: true, notes: page.items, unread: this._notifications.unreadCount() });
+      const body = { ok: true, notes: page.items, unread: this._notifications.unreadCount() };
+      const grouped = url.searchParams.get('waiting') === '1' ? this._waitingInbox(url, client) : null;
+      if (!grouped) return this._json(res, 200, body);
+      return grouped.then((waiting) => this._json(res, 200, waiting ? { ...body, waiting } : body));
     }
     if (segs[0] !== 'records' || segs.length < 2 || segs.length > 3) return this._json(res, 404, { ok: false, error: 'not found' });
     const scope = segs[1];
