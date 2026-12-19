@@ -578,6 +578,20 @@ A federated dm may carry `ref:<token>` on its head (`[agent:dm name@peer ref:t18
 - **Deploy-fix self-archive**: a note whose first line starts `DEPLOY OK `,
   raised by a session carrying `fixFor`, archives that session after the note is
   delivered — nothing else triggers it.
+- **Questions (`[agent:shout ask]`)**: the note is stored with `ask: true` and
+  `raisedBy` `{seat, team, teamRoot, born}` (`born` = the seat's persisted
+  `createdAt`, kept across restart and respawn, new for a re-created seat of the
+  same name). It stays open until closed: an inbox reply (`markReplied`) closes it
+  `answered` by the operator; the desktop-only `notifications:handled` /
+  `notifications:reopen` IPC closes or reopens it as the operator.
+  `[agent:shout resolve <id> withdrawn|superseded] <why>` is honoured only for the
+  raiser (same seat, team, root and `born`) or the current lead of that team
+  (`closedBy.onBehalf`); a seat can never set `answered` or `handled`. A close is
+  idempotent, never deletes, appends to `history`, and is refused when older than
+  the latest reopen. `[agent:shout list]` replies with the caller's open
+  questions (a lead: its team's). Either shout form's acknowledgement (passive)
+  names the note id. A box seat's question is claimed as a plain note: `ask`
+  does not ride the claim.
 
 ## 4a. Hub-relay federation (spoke ↔ hub ↔ spoke)
 

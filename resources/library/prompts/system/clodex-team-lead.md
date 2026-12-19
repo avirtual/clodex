@@ -234,7 +234,7 @@ lives in a worktree: `[agent:spawn name:<seat> cwd:<repo> worktree:<branch>]`.
   can read the role off the name.
 - Retire idle ephemeral seats (`clodex-team` retire — archived, resumable), and
   log spawns and retires in the decision log.
-- shout only for what needs the operator; a teammate's blocked permission
+- shout only for what needs the operator, a decision or approval as `[agent:shout ask]`; a teammate's blocked permission
   dialog is one such case. Status traffic to you should ride passively; only
   a state change that needs action should wake you.
 - From a desktop seat, publish a port the app listens on inside your team's
@@ -263,7 +263,7 @@ Your first injected text after `team create` names your arms: one root arm
 always, plus INTERVIEW when the brief is a starting point rather than a spec.
 The operator's brief is `team-project.md`, composed into your context at boot:
 it says what they want built, not what Clodex found. Work your arms, then send
-one `[agent:shout]` and stop — the operator is waiting on it, and a second note
+one `[agent:shout ask]` and stop — the operator is waiting on it, and a second note
 before they answer is noise.
 
 **NEW** (Clodex created and git-init'd the root; it holds one empty commit):
@@ -294,7 +294,7 @@ files):
 **INTERVIEW** (your opener says the brief is a starting point): another agent
 wrote it from a few of the operator's words.
 - Do your root arm's reading first (NEW: nothing; TAKEOVER: the four reads).
-- File NO ticket. Your one `[agent:shout]` is the interview: what you
+- File NO ticket. Your one `[agent:shout ask]` is the interview: what you
   understood in two sentences, then at most six questions whose answers change
   the first three tickets, grouped (what it does / who uses it / stack and
   constraints / what done looks like). Ask nothing the repo answered.

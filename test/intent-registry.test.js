@@ -88,6 +88,11 @@ function parseIntentLegacy(rawLine) {
 
   const shoutMatch = cleaned.match(/^\[agent:shout\]\s*(.*)/s);
   if (shoutMatch) return { type: 'shout', body: shoutMatch[1] };
+  const shoutAsk = cleaned.match(/^\[agent:shout ask\]\s*(.*)/s);
+  if (shoutAsk) return { type: 'shout', sub: 'ask', body: shoutAsk[1] };
+  if (/^\[agent:shout list\]/.test(cleaned)) return { type: 'shout', sub: 'list', body: '' };
+  const shoutResolve = cleaned.match(/^\[agent:shout resolve ([A-Za-z0-9]{1,16}) ([a-z]{1,16})\]\s*([^\n]*)/);
+  if (shoutResolve) return { type: 'shout', sub: 'resolve', id: shoutResolve[1], state: shoutResolve[2], body: shoutResolve[3] };
 
   const teamReviewMatch = cleaned.match(/^\[agent:team-review\]\s*(.*)/s);
   if (teamReviewMatch) return { type: 'team-review', body: teamReviewMatch[1] };
@@ -432,6 +437,9 @@ const ADVERSARIAL = [
   '[agent:remind on compact] re-read', '[agent:remind cron 0 9 * * *] x',
   '[agent:remind list]', '[agent:remind]', '[agent:remind cancel abc]',
   '[agent:shout]', '[agent:shout] note', '[agent:shout extra]',
+  '[agent:shout ask] decide\nline two', '[agent:shout ask]', '[agent:shout list]', '[agent:shout list] trailing',
+  '[agent:shout resolve ab12cd withdrawn] moot now', '[agent:shout resolve ab12cd answered] x',
+  '[agent:shout resolve ab12cd]', '[agent:shout resolve]',
   '[agent:team-review]', '[agent:team-review] scope text',
   '[agent:review-done]', '[agent:review-done] verdict',
   '[agent:reboot]', '[agent:reboot] reason text', '[agent:reboot extra]',

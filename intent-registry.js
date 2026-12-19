@@ -137,7 +137,12 @@ function parseRemind(cleaned) {
 
 function parseShout(cleaned) {
   const m = cleaned.match(/^\[agent:shout\]\s*(.*)/s);
-  return m ? { type: 'shout', body: m[1] } : null;
+  if (m) return { type: 'shout', body: m[1] };
+  const a = cleaned.match(/^\[agent:shout ask\]\s*(.*)/s);
+  if (a) return { type: 'shout', sub: 'ask', body: a[1] };
+  if (/^\[agent:shout list\]/.test(cleaned)) return { type: 'shout', sub: 'list', body: '' };
+  const r = cleaned.match(/^\[agent:shout resolve ([A-Za-z0-9]{1,16}) ([a-z]{1,16})\]\s*([^\n]*)/);
+  return r ? { type: 'shout', sub: 'resolve', id: r[1], state: r[2], body: r[3] } : null;
 }
 
 function parseTeamReview(cleaned) {
@@ -462,7 +467,7 @@ const CORE_ROWS = [
   { type: 'exec', parse: parseExec, bodyMode: () => 'json', classifyReply: classifyExecReply, tools: [EXEC_TOOL] },
   { type: 'ctl', parse: parseCtl, bodyMode: NONE },
   { type: 'remind', parse: parseRemind, bodyMode: (i) => (/^(list|cancel)\b/i.test(i.spec) ? 'none' : 'greedy') },
-  { type: 'shout', parse: parseShout, bodyMode: GREEDY },
+  { type: 'shout', parse: parseShout, bodyMode: (i) => (i.sub === 'list' || i.sub === 'resolve' ? 'none' : 'greedy') },
   { type: 'team-review', parse: parseTeamReview, bodyMode: GREEDY },
   { type: 'review-done', parse: parseReviewDone, bodyMode: GREEDY },
   { type: 'reboot', parse: parseReboot, bodyMode: NONE },

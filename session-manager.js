@@ -7956,7 +7956,9 @@ function createSessionManager(deps) {
         }
         case 'shout': {
           if (!session || !session.agentType) break;
-          this._handleShoutIntent(session, intent.body || '');
+          if (intent.sub === 'list') this._handleShoutList(session);
+          else if (intent.sub === 'resolve') this._handleShoutResolve(session, intent);
+          else this._handleShoutIntent(session, intent.body || '', { ask: intent.sub === 'ask' });
           break;
         }
         case 'team-review': {
@@ -8088,7 +8090,75 @@ function createSessionManager(deps) {
       }
     }
 
-    _handleShoutIntent(session, body) {
+    _shoutIdentity(session) {
+      const team = this._teamOfOrNull(session);
+      return {
+        seat: session.name,
+        team: (team && typeof team.name === 'string' && team.name) || null,
+        teamRoot: (team && typeof team.root === 'string' && team.root) || null,
+        born: typeof session.createdAt === 'number' ? session.createdAt : null,
+        lead: !!(team && team.lead === session.name),
+      };
+    }
+
+    _shoutOwnership(rec, me) {
+      const by = rec && rec.raisedBy;
+      if (!by || typeof by.seat !== 'string') return null;
+      const sameTeam = (by.team || null) === me.team && (by.teamRoot || null) === me.teamRoot;
+      if (sameTeam && by.seat === me.seat && by.born != null && by.born === me.born) return 'raiser';
+      if (sameTeam && me.team && me.lead) return 'lead';
+      return null;
+    }
+
+    _handleShoutList(session) {
+      const reply = (msg) => this._injectText(session, `[agent:shout] ${msg}`, { parkable: true });
+      const store = getNotifications && getNotifications();
+      if (!store) { reply('the operator inbox is unavailable'); return; }
+      const me = this._shoutIdentity(session);
+      let all;
+      try { all = store.list(); } catch (e) { reply(`the inbox could not be read — ${(e && e.message) || e}`); return; }
+      const open = (Array.isArray(all) ? all : [])
+        .filter((n) => n && n.ask === true && n.closedAt == null && this._shoutOwnership(n, me))
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      if (!open.length) { reply('no open questions'); return; }
+      const now = Date.now();
+      const rows = open.map((n) => `- ${n.id} ${ageText(now - (n.createdAt || now))} ${n.raisedBy.seat}: ${previewLine(n.body, 120)}`);
+      reply(`${open.length} open question${open.length === 1 ? '' : 's'}:\n${rows.join('\n')}`);
+    }
+
+    _handleShoutResolve(session, intent) {
+      const reply = (msg) => this._injectText(session, `[agent:shout] ${msg}`, { parkable: true });
+      const store = getNotifications && getNotifications();
+      if (!store) { reply('the operator inbox is unavailable'); return; }
+      const id = String(intent.id || '');
+      const state = String(intent.state || '');
+      if (state !== 'withdrawn' && state !== 'superseded') {
+        reply(`resolve ${id} refused — a seat closes a question only as withdrawn or superseded; answered and handled are the operator's`);
+        return;
+      }
+      const why = String(intent.body || '').trim();
+      if (!why) { reply(`resolve ${id} refused — say in one line why it no longer needs the operator`); return; }
+      let rec;
+      try { rec = store.list().find((n) => n && n.id === id); } catch (e) { reply(`the inbox could not be read — ${(e && e.message) || e}`); return; }
+      if (!rec) { reply(`resolve ${id} refused — no such note`); return; }
+      if (rec.ask !== true) { reply(`resolve ${id} refused — that note is not a question`); return; }
+      const me = this._shoutIdentity(session);
+      const role = this._shoutOwnership(rec, me);
+      if (!role) {
+        reply(`resolve ${id} refused — only the seat that raised it, or its team's lead, can close it`);
+        return;
+      }
+      let r;
+      try {
+        r = store.close(id, { state, reason: why, by: { kind: 'seat', seat: me.seat, team: me.team, ...(role === 'lead' && rec.raisedBy.seat !== me.seat ? { onBehalf: true } : {}) } });
+      } catch (e) { reply(`resolve ${id} NOT saved — ${(e && e.message) || e}`); return; }
+      if (r && r.ok && r.already) { reply(`question ${id} was already closed (${r.note.closedState})`); return; }
+      if (!r || !r.ok) { reply(`resolve ${id} refused — ${r && r.code === 'reopened' ? 'the operator reopened it after this close' : (r && r.code) || 'not closed'}`); return; }
+      log.info('intent', `shout resolve by ${session.name}: ${id} ${state}`);
+      reply(`question ${id} closed as ${state}`);
+    }
+
+    _handleShoutIntent(session, body, { ask = false } = {}) {
       const reply = (msg) => this._injectText(session, `[agent:shout] ${msg}`, { parkable: true });
       const who = session.name;
       const store = getNotifications && getNotifications();
@@ -8106,14 +8176,18 @@ function createSessionManager(deps) {
 
       let rec;
       try {
-        rec = store.add({ from: who, workspaceId: session.workspaceId || null, body: text });
+        const raised = ask ? { ask: true, raisedBy: this._shoutIdentity(session) } : {};
+        rec = store.add({ from: who, workspaceId: session.workspaceId || null, body: text, ...raised });
       } catch (e) {
         log.error('intent', `shout by ${who}: store refused the save — ${(e && e.message) || e}`);
         reply(`note NOT delivered — ${(e && e.message) || e}`);
         return;
       }
       this._raiseNote(who, text);
-      log.info('intent', `shout by ${who}: ${rec.id}`);
+      log.info('intent', `shout${ask ? ' ask' : ''} by ${who}: ${rec.id}`);
+      this._injectTextPassive(session, ask
+        ? `[agent:shout] question ${rec.id} raised — it stays open until the operator answers it or you close it with shout resolve ${rec.id} withdrawn|superseded`
+        : `[agent:shout] note ${rec.id} raised`);
 
       if (session.fixFor && text.split('\n')[0].startsWith('DEPLOY OK ')) {
         this._sendToSession(who, 'session:context-action', { action: 'retired', name: who, disposition: 'archive' });
