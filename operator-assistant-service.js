@@ -10,7 +10,8 @@ const { createSupervisor: realSupervisor } = require('./operator-assistant-super
 const { createChannel: realChannel, callName, TOOL_PREFIX } = require('./operator-assistant-channel');
 const { createTools, CATALOG, openEscalation, permissionHolds } = require('./operator-assistant-tools');
 const { createActs, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
-const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, paths } = require('./operator-assistant-chat');
+const { createConversation, READ_VERBS, FRONT, MODEL, OPERATOR_MODEL, EFFORT, CORE_FILE, paths } = require('./operator-assistant-chat');
+const { clodentVersion, versionAtLeast } = require('./operator-assistant-proc');
 const { createOplog, appendDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
 const { createLedger, localDay } = require('./operator-assistant-ledger');
 const { readKey: realReadKey } = require('./operator-assistant-launch');
@@ -32,7 +33,10 @@ const STOP_FILE = 'stop';
 const LOG_MAX = 200;
 const ALL_TEAMS = '*';
 const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled', 'route', 'review']);
-const CONFIG_KEYS = Object.freeze(['enabled', 'acting', 'phone']);
+const CONFIG_KEYS = Object.freeze(['enabled', 'acting', 'phone', 'model', 'operatorModel']);
+const MODEL_RE = /^[a-z0-9][a-z0-9.-]{0,63}$/;
+const OPERATOR_CLODENT = '0.11.1';
+const OLD_CLODENT = 'the stronger model needs a newer clodent';
 const PHONE_FILE = 'phone-requests.jsonl';
 const PHONE_KEEP = 500;
 const PHONE_PAGE = 50;
@@ -84,6 +88,7 @@ function createService({
   seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null, routerOptions = {},
   listTeams = null, teamStamp = () => null, leadOf = null, notify = null, timers = { setTimeout, clearTimeout }, peerRows = null, peerConnection = null, peerTimers = { setInterval, clearInterval },
   phoneChanged = null, opClient = null, membersChanged = null, localHolds = null, answerLocal = null, onHoldEvent = null, makeHolds = createHolds, makePermits = createPermits,
+  readClodentVersion = null,
 }) {
   const p = paths(home);
   const ports = givenPorts && givenPorts.peer ? { ...givenPorts, peer: guardPeer(givenPorts.peer) } : givenPorts;
@@ -966,6 +971,7 @@ function createService({
       return;
     }
     locked = true;
+    clodentRead();
     supervisor = makeSupervisor();
     pool = createPool({ supervisor, home, fs, path, crypto, now });
     try { supervisor.reapOrphan(); } catch (e) { if (log) log.warn('assistant-service', `reap failed: ${(e && e.message) || e}`); }
@@ -1257,6 +1263,48 @@ function createService({
     try { noted(e, now()); } catch (err) { if (log) log.warn('assistant-service', `route entry not logged: ${(err && err.message) || err}`); }
   }
 
+  let clodentSeen = null;
+
+  function clodentSig() {
+    try {
+      const st = fs.statSync(bin);
+      return [fs.realpathSync(bin), st.ino, st.size, st.mtimeMs].join(':');
+    } catch {
+      return null;
+    }
+  }
+
+  function clodentRead() {
+    const sig = clodentSig();
+    if (clodentSeen && clodentSeen.sig === sig) return clodentSeen;
+    let v = null;
+    try {
+      const base = supervisorOptions.env || process.env;
+      const env = { CLODENT_HOME: path.join(home, 'clodent-home') };
+      for (const k of ['PATH', 'HOME', 'TMPDIR', 'LANG']) if (base[k] !== undefined) env[k] = base[k];
+      v = readClodentVersion ? readClodentVersion(bin) : clodentVersion(bin, env);
+    } catch (e) {
+      v = { error: String((e && e.message) || e) };
+    }
+    const version = v && typeof v.version === 'string' ? v.version : null;
+    clodentSeen = { sig, version, strong: !!version && versionAtLeast(version, OPERATOR_CLODENT) };
+    if (!clodentSeen.strong && log) log.warn('assistant-service', `${OLD_CLODENT}: ${OPERATOR_CLODENT} or later; found ${version || 'none'} at ${bin}`);
+    return clodentSeen;
+  }
+
+  function memberModels() {
+    const other = config.model || MODEL;
+    const c = clodentRead();
+    return { operator: c.strong ? config.operatorModel || OPERATOR_MODEL : other, other };
+  }
+
+  function modelState() {
+    const other = config.model || MODEL;
+    const c = clodentSeen;
+    const strong = !c || c.strong;
+    return { operator: strong ? config.operatorModel || OPERATOR_MODEL : other, other, clodent: c ? c.version : null, ...(strong ? {} : { note: `${OLD_CLODENT} (${OPERATOR_CLODENT} or later; found ${c.version || 'none'})` }) };
+  }
+
   function makeSupervisor() {
     return createSupervisor({
       home, accountDir, bin, model: config.model || MODEL, effort: config.effort || EFFORT, coreFile: CORE_FILE,
@@ -1421,7 +1469,7 @@ function createService({
         parts.conv = createConversation({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface, routing,
           pending: () => (replies ? replies.pending().map((x) => ({ member: x.thread, id: x.op })) : []), waitingHolds,
-          pool, tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).map((s) => `${s.name} on ${s.peerLabel}`)]; }, holdsOf: (id) => { const m = members.view().members[id]; return m ? m.sources.map((s) => (s.peer ? { team: s.name, peer: s.peerLabel, stale: s.stale === true, replaced: s.replaced === true, ...clientFields(s.node, s.name) } : { team: s.name, live: s.live })) : []; }, memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, events: withCoverage(eventsQueue),
+          pool, tools: true, teamOf, teamsOf: (id) => { const v = members.view(); return [...members.teamsOf(id, v), ...members.peerSourcesOf(id, v).map((s) => `${s.name} on ${s.peerLabel}`)]; }, holdsOf: (id) => { const m = members.view().members[id]; return m ? m.sources.map((s) => (s.peer ? { team: s.name, peer: s.peerLabel, stale: s.stale === true, replaced: s.replaced === true, ...clientFields(s.node, s.name) } : { team: s.name, live: s.live })) : []; }, memberIds: () => Object.keys(members.view().members), frontVerbs: mandateFor({ kind: 'operator', seedOf: FRONT }).verbs, acting: actingMode, models: memberModels, events: withCoverage(eventsQueue),
           onEntry: (e) => { const slot = firstEntry.getStore(); if (slot && slot.id === null) slot.id = e.id; onReviewEntry(e); push(e); },
         });
         try {
@@ -1506,6 +1554,7 @@ function createService({
       watch: null, away: null, held: 0, queue: 0,
       events: eventsQueue ? eventsQueue.counts() : {},
       reviews: Object.fromEntries([...reviews].map(([m, r]) => [m, { ...r }])),
+      models: modelState(),
     });
   }
 
@@ -1612,6 +1661,7 @@ function createService({
     if ('enabled' in patch && typeof patch.enabled !== 'boolean') problems.push('enabled must be true or false');
     if ('acting' in patch && !MODES.includes(patch.acting)) problems.push(`acting must be one of ${MODES.join(', ')}`);
     if ('phone' in patch && typeof patch.phone !== 'boolean') problems.push('phone must be true or false');
+    for (const k of ['model', 'operatorModel']) if (k in patch && (typeof patch[k] !== 'string' || !MODEL_RE.test(patch[k]))) problems.push(`${k} must be a model id`);
     if (problems.length) return { ok: false, problems };
     if (!config.enabled && patch.enabled !== true) return refuse('disabled', 'the assistant is off; enable it first');
     if (patch.enabled === true) enable();
@@ -1626,6 +1676,7 @@ function createService({
       }
     }
     if ('phone' in patch) writeConfig({ phone: patch.phone });
+    for (const k of ['model', 'operatorModel']) if (k in patch) writeConfig({ [k]: patch[k] });
     if ('phone' in patch || 'acting' in patch || patch.enabled === true) phoneNotify();
     if (patch.enabled === false) disable();
     return { ok: true, problems: [] };

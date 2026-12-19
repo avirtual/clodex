@@ -510,3 +510,37 @@ test('a turn past its time limit rejects with the cost of the interrupt result, 
   const eb = await tb;
   assert.deepStrictEqual([eb.code, eb.result, eb.partial], ['timeout', undefined, { refused: 0, numRequests: 1, usage: { input_tokens: 40, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 4 } }]);
 });
+
+const modelArg = (c) => c.args[c.args.indexOf('--model') + 1];
+
+test('a handle asked for another model restarts before its next messages and sets the same history on the new process', async () => {
+  const { sup, world } = setup();
+  const desk = sup.procs.desk;
+  const history = [{ role: 'user', content: '[operator] one' }, { role: 'assistant', content: 'The answer.' }];
+  desk.useModel('claude-fable-5-2');
+  await desk.setMessages(history);
+  await desk.turn('two', 'ctx');
+  assert.strictEqual(desk.model(), 'claude-fable-5-2');
+  desk.useModel('claude-sonnet-5-5');
+  await desk.setMessages(history);
+  await desk.turn('three', 'ctx');
+  desk.useModel('claude-sonnet-5-5');
+  await desk.setMessages(history);
+  assert.deepStrictEqual(world.children.map(modelArg), ['claude-fable-5-2', 'claude-sonnet-5-5']);
+  const sets = world.children.map((c) => c.lines.map((l) => JSON.parse(l)).filter((m) => m.type === 'control_request').map((m) => m.request.messages));
+  assert.deepStrictEqual(sets, [[history], [history, history]]);
+});
+
+test('a turn restarted mid-way after a lost proxy keeps the model it started on, even when another model was asked for during it', async () => {
+  const bases = ['http://127.0.0.1:7800', null];
+  let checks = 0;
+  const { sup, world } = setup({ proxyBase: async () => bases[checks++] });
+  const desk = sup.procs.desk;
+  await desk.setMessages([{ role: 'user', content: 'seed' }]);
+  world.children[0].nextReply = { network: true, total: 0.002 };
+  const running = desk.turn('hi', 'ctx', { retry: () => true });
+  desk.useModel('claude-fable-5-2');
+  const r = await running;
+  assert.strictEqual(r.text, 'ok');
+  assert.deepStrictEqual(world.children.map(modelArg), ['claude-sonnet-5-5', 'claude-sonnet-5-5']);
+});
