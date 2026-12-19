@@ -8,7 +8,6 @@ const {
 } = require('./transcript-readers');
 const { imagesOf, clientTagOf } = require('./transcript-records');
 
-const OPERATOR_LABEL_RE = /^[\x00-\x1f]*\[agent:from user\]/;
 const PEER_FROM_RE = /(?:^|\n)\[agent:from (?!user\])[^\]\s]+\]/;
 
 // Panel/phone sends carry the operator delivery label; every consumer of
@@ -19,7 +18,7 @@ const PEER_FROM_RE = /(?:^|\n)\[agent:from (?!user\])[^\]\s]+\]/;
 function cleanUserText(text) {
   const bare = text.replace(/^[\x00-\x1f]+/, '');
   const label = /^\[agent:from user\]\s*/.exec(bare);
-  return label ? clientTagOf(bare.slice(label[0].length)) : { client: null, text: bare };
+  return label ? { ...clientTagOf(bare.slice(label[0].length)), operator: true } : { client: null, text: bare, operator: false };
 }
 
 function markdownHead(jsonlPath, agentType, sessionName) {
@@ -182,8 +181,7 @@ function rowsOf(line, at, records) {
       text = c.prompt.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
         .replace(/<task-notification>[\s\S]*?<\/task-notification>/g, '').trim();
       if (text.startsWith('<command-name>') || text.startsWith('<local-command-stdout>')) text = '';
-      operator = OPERATOR_LABEL_RE.test(text);
-      ({ text, client } = cleanUserText(text));
+      ({ text, client, operator } = cleanUserText(text));
     }
     if (!role || !text.trim()) {
       if (c.turnEnd) records.push({ role: null, text: '', ts: null, turnEnd: true, at });
