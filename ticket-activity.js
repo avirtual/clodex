@@ -115,10 +115,11 @@ function mustFixText(t, ev, rejects) {
 function reviewOf(t, ev, rejects, { shown, chars }) {
   const out = { round: num(ev.round), verdict: typeof ev.verdict === 'string' ? ev.verdict : null, verdict_at: isoMinute(ev.at) };
   if (ev.verdict !== 'REWORK') return out;
-  const titles = mustFixTitles(mustFixText(t, ev, rejects)).map((x) => headline(x, chars)).filter(Boolean);
-  if (!titles.length) return { ...out, reason: REASON_NOT_KEPT };
-  out.must_fix = titles.slice(0, shown);
-  if (titles.length > shown) out.more = titles.length - shown;
+  const items = mustFixTitles(mustFixText(t, ev, rejects)).map((x) => [headline(x, chars), headline(x, Infinity)]).filter(([x]) => x);
+  if (!items.length) return { ...out, reason: REASON_NOT_KEPT };
+  out.must_fix = items.slice(0, shown).map(([x]) => x);
+  if (items.slice(0, shown).some(([x, whole]) => x !== whole)) out.cut = chars;
+  if (items.length > shown) out.more = items.length - shown;
   return out;
 }
 

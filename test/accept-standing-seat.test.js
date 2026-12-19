@@ -2009,6 +2009,20 @@ test('an accept answering MERGE FAILED at "suite" records the lead\'s re-apply o
   assert.deepStrictEqual(mergedEvents(f), [{ kind: 'merged', by: 'lead', sha: reapply }]);
 });
 
+test('the merged event an accept answering MERGE FAILED records carries the trunk commit\'s time, not the accept\'s', async (t) => {
+  const f = mkFixture(t);
+  f.seat('lead');
+  gitIn(f, ['merge', '--no-ff', '-q', '-m', 'Merge t1', 'pending']);
+  const merge = gitIn(f, ['rev-parse', 'HEAD']);
+  gitIn(f, ['revert', '--no-edit', '-m', '1', merge]);
+  execFileSync('git', ['-C', f.repoDir, 'revert', '--no-edit', 'HEAD'], { encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' } });
+  f.worktreeSeat('team-hand-t1', 'pending', { ephemeral: true });
+  doneTicket(f, { assignee: 'team-hand-t1', branch: 'pending', over: { mergeError: 'suite' } });
+  await accept(f, 't1');
+  const merged = (f.one('t1').events || []).filter((e) => e.kind === 'merged');
+  assert.deepStrictEqual(merged.map((e) => e.at), [Date.parse('2026-01-02T03:04:05Z')]);
+});
+
 test('an accept answering MERGE FAILED records no merge while the loop\'s revert of it stands at the tip', async (t) => {
   const f = mkFixture(t);
   f.seat('lead');

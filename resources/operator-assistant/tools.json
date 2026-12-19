@@ -91,7 +91,8 @@
         "team": { "type": "string", "description": "Team name." },
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
         "unread": { "type": "boolean", "description": "Only unread notes." },
-        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Notes, default 20." }
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Notes, default 20." },
+        "waiting": { "type": "boolean", "description": "Set when the operator asks what is waiting on him: the notes come back as an open group and a not checked group, settled ones left out." }
       },
       "additionalProperties": false
     }

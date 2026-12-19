@@ -9463,14 +9463,16 @@ function createTicketMethods(deps, shared) {
 
     async _standingMerge(team, tip, base) {
       if (!tip || !base || typeof gitWorktree.git !== 'function') return null;
-      const r = await gitWorktree.git(team.root, ['log', '--first-parent', '--reverse', '--format=%H%x1f%P%x1f%B%x1e', base, `^${tip}`], { maxBuffer: 64 * 1024 * 1024 })
+      const r = await gitWorktree.git(team.root, ['log', '--first-parent', '--reverse', '--format=%H%x1f%P%x1f%ct%x1f%B%x1e', base, `^${tip}`], { maxBuffer: 64 * 1024 * 1024 })
         .catch(() => null);
       if (!r || !r.ok) return null;
       const commits = r.stdout.split('\x1e').map((s) => s.replace(/^\n/, '')).filter(Boolean).map((s) => {
-        const [sha, parents, body] = s.split('\x1f');
-        return { sha, parents: String(parents || '').split(' ').filter(Boolean), body: body || '' };
+        const [sha, parents, ct, ...body] = s.split('\x1f');
+        return { sha, parents: String(parents || '').split(' ').filter(Boolean), at: Number(ct) * 1000, body: body.join('\x1f') };
       });
-      return standingMergeOf(commits, tip);
+      const sha = standingMergeOf(commits, tip);
+      const at = sha ? commits.find((c) => c.sha === sha).at : NaN;
+      return sha ? { sha, at: Number.isFinite(at) && at > 0 ? at : null } : null;
     },
 
     _stampRoundFile(team, ticketId, round, field, value) {
@@ -10406,7 +10408,7 @@ function createTicketMethods(deps, shared) {
     _finishAccept(team, ticket, tickets, { by, note, seatName, msg, closedOut, complete, actedStamp, landed = null }) {
       ticket.acceptedAt = Date.now();
       ticket.acceptedBy = by;
-      const mergedEvent = landed ? recordEvent(ticket, { at: ticket.acceptedAt, kind: 'merged', by: 'lead', sha: landed }) : null;
+      const mergedEvent = landed ? recordEvent(ticket, { at: landed.at == null ? ticket.acceptedAt : landed.at, kind: 'merged', by: 'lead', sha: landed.sha }) : null;
       const acceptEvent = recordEvent(ticket, { at: ticket.acceptedAt, kind: 'accept', by: String(by || 'ticket-loop'), closedOut: !!closedOut });
       if (closedOut) ticket.closedOut = true;
       // Stamped only where the loop left nothing to finish; it carries the text because the tree is gone by then.
@@ -10706,9 +10708,10 @@ function createTicketMethods(deps, shared) {
             : mergeFateUnknown
               ? `Read the escalation for this ticket first — it says whether a merge was made, and names its sha where there is one. Confirm against ${m.base} accordingly`
               : `The loop never merged this branch, so if ${branch} is an ancestor of ${m.base} now, someone merged it by hand — confirm that`;
-        const standing = await this._standingMerge(team, judgedTip, m.base);
+        const found = await this._standingMerge(team, judgedTip, m.base);
+        const standing = found ? found.sha : null;
         const recorded = (Array.isArray(freshTicket.events) ? freshTicket.events : []).some((e) => e && e.kind === 'merged' && e.sha === standing);
-        landed = standing && !recorded ? standing : null;
+        landed = standing && !recorded ? found : null;
         const stands = standing
           ? ` ${m.base} carries it at ${sha8(standing)} with no later revert of it standing, so the ticket is recorded as merged there by the lead.`
           : '';
