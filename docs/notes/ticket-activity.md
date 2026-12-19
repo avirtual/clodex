@@ -2,7 +2,7 @@
 
 ## COMPACT_TITLE_CHARS
 
-190, measured on team clodex's 7 days to 2026-12-19T02:30Z (197 tickets): the 90th percentile of whole titles is 187 characters. At 190 the 197 rows are 156 whole on page one under the former 20 KB budget; at 60 it was one page of 15 955 bytes with 2 whole titles.
+190, measured on team clodex's 7 days to 2026-12-19T02:30Z (197 tickets): the 90th percentile of whole titles is 187 characters. At 60, 2 titles were whole.
 
 ## COMPACT_MAX_BYTES
 

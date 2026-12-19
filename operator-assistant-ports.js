@@ -26,6 +26,7 @@ const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const NO_SOURCE = Symbol('no source');
 const retrieve = require('./operator-assistant-retrieve.js');
 const { terms } = require('./hint-retrieve.js');
+const { unwrapInjected, RUNTIME_RE } = require('./transcript-records');
 
 const { RECORDS_MAX_BYTES } = retrieve;
 
@@ -93,6 +94,7 @@ const DONE_LINE_RE = /^\s*\[agent:task done ([^\s\]]+)\][ \t]?/;
 const FROM_LINE_RE = /^\s*\[agent:from ([^\s\]]+)\][ \t]?/;
 const INTENT_LINE_RE = /^\s*\\?\[agent:[a-z]/;
 const END_LINE_RE = /^\s*\[agent:end\]\s*$/;
+const COMPACT_LABEL = 'the host\'s summary of this seat\'s earlier conversation';
 
 function ownParts(text) {
   const parts = [];
@@ -115,13 +117,14 @@ function ownParts(text) {
 function userParts(text) {
   const parts = [];
   let cur = { label: 'the operator wrote to this seat', lines: [] };
-  for (const line of String(text).split('\n')) {
+  for (const line of unwrapInjected(text).split('\n')) {
     const from = FROM_LINE_RE.exec(line);
-    if (!from) { cur.lines.push(line); continue; }
+    const host = from ? null : RUNTIME_RE.exec(line.replace(/^\s+/, ''));
+    if (!from && !host) { cur.lines.push(line); continue; }
     parts.push(cur);
-    cur = from[1] === 'user'
-      ? { label: 'the operator wrote to this seat', lines: [line.slice(from[0].length)] }
-      : { label: `this seat received from ${from[1]}`, lines: [line.slice(from[0].length)] };
+    if (host) cur = { label: `the host told this seat ([agent:${host[1]}])`, lines: [line.replace(/^\s+/, '').slice(host[0].length)] };
+    else if (from[1] === 'user') cur = { label: 'the operator wrote to this seat', lines: [line.slice(from[0].length)] };
+    else cur = { label: `this seat received from ${from[1]}`, lines: [line.slice(from[0].length)] };
   }
   parts.push(cur);
   return parts;
@@ -129,7 +132,7 @@ function userParts(text) {
 
 function messageRows(m, speakers) {
   if (!speakers) return [`#${m.seq} ${m.text}`];
-  const parts = m.role === 'user' ? userParts(m.text) : ownParts(m.text);
+  const parts = m.role !== 'user' ? ownParts(m.text) : m.compact ? [{ label: COMPACT_LABEL, lines: [m.text] }] : userParts(m.text);
   return parts.map((p) => ({ label: p.label, text: p.lines.join('\n').trim() })).filter((p) => p.text).map((p) => `#${m.seq} [${p.label}] ${p.text}`);
 }
 

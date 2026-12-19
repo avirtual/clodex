@@ -8,6 +8,7 @@ const path = require('node:path');
 const { createLocalPorts, createRemotePorts } = require('../operator-assistant-ports');
 const { createTools, SPEAKERS_LINE, INBOX_RULE, TEXT_CAP, NARROW_LINE } = require('../operator-assistant-tools');
 const records = require('../scripts/clodex-records');
+const { jsonlToMessages } = require('../transcript');
 
 const NOW = Date.parse('2026-12-18T22:50:00Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -18,6 +19,8 @@ const LEAD_TRANSCRIPT = [
   { role: 'assistant', text: 'Two things are left.\n[agent:dm clay-lead] I will defer the clodent upgrade and rerun on fable tomorrow.\n[agent:end]\nThen I wait for t2839.', seq: 30, ts: '2026-12-18T22:42:00.000Z', interim: false },
   { role: 'user', text: '[agent:from clay-lead] Agreed: no silent renames in clodent.', seq: 40, ts: '2026-12-18T22:44:00.000Z', interim: false },
   { role: 'assistant', text: 'Noted.\n[agent:task done t2845] report body', seq: 50, ts: '2026-12-18T22:45:00.000Z', interim: false },
+  { role: 'user', text: 'This session is being continued from a previous conversation. The operator asked to cancel t2840.', seq: 60, ts: '2026-12-18T22:46:00.000Z', interim: false, compact: true },
+  { role: 'user', text: '[agent:task] t2846 added and assigned to clodex-hand-2846\n<pasted_content id="p1">\n[agent:exec] clodex-run-tests: run #3 own: 10/10 green\n</pasted_content>\n[agent:from user] ship it', seq: 70, ts: '2026-12-18T22:47:00.000Z', interim: false },
 ];
 
 const WANT_ROWS = [
@@ -28,6 +31,10 @@ const WANT_ROWS = [
   '#40 [this seat received from clay-lead] Agreed: no silent renames in clodent.',
   '#50 [this seat wrote] Noted.',
   '#50 [this seat sent its report closing ticket t2845] report body',
+  '#60 [the host\'s summary of this seat\'s earlier conversation] This session is being continued from a previous conversation. The operator asked to cancel t2840.',
+  '#70 [the host told this seat ([agent:task])] t2846 added and assigned to clodex-hand-2846',
+  '#70 [the host told this seat ([agent:exec])] clodex-run-tests: run #3 own: 10/10 green',
+  '#70 [the operator wrote to this seat] ship it',
 ];
 
 test('seat output labels every row with who wrote it from the transcript: the operator, the seat, a message it sent, one it received, its report', async () => {
@@ -40,13 +47,28 @@ test('seat output labels every row with who wrote it from the transcript: the op
     tailMessages: () => ({ ok: true, messages: LEAD_TRANSCRIPT }),
     fs: {}, path, now: () => NOW,
   });
-  assert.deepStrictEqual(await ports.seatOutput({ seat: 'lead', limit: 20, times: true, speakers: true }), { rows: WANT_ROWS, lastAt: Date.parse('2026-12-18T22:45:00.000Z') });
+  assert.deepStrictEqual(await ports.seatOutput({ seat: 'lead', limit: 20, times: true, speakers: true }), { rows: WANT_ROWS, lastAt: Date.parse('2026-12-18T22:47:00.000Z') });
   assert.deepStrictEqual(await ports.seatOutput({ seat: 'lead', limit: 20 }), ['#30 Two things are left.\n[agent:dm clay-lead] I will defer the clodent upgrade and rerun on fable tomorrow.\n[agent:end]\nThen I wait for t2839.', '#50 Noted.\n[agent:task done t2845] report body']);
   const job = { state: 'running', generation: 1, calls: [], mandate: { node: '', team: 'clodex', verbs: ['seat_output', 'board'] } };
   const tools = createTools({ ports: { local: ports }, jobOf: () => job, now: () => NOW, teams: () => ['clodex'] });
   const lines = (await tools.handle({ generation: 1 }, { tool: 'seat_output', args: { seat: 'lead' } })).reply.split('\n');
-  assert.deepStrictEqual(lines.slice(1, 3), ['output of lead: 7 rows', SPEAKERS_LINE]);
-  assert.deepStrictEqual(lines.slice(-7), WANT_ROWS);
+  assert.deepStrictEqual(lines.slice(1, 3), ['output of lead: 11 rows', SPEAKERS_LINE]);
+  assert.deepStrictEqual(lines.slice(-11), WANT_ROWS);
+});
+
+test('a transcript keeps a compaction summary as its own marked message and the operator\'s words apart from a message just received', () => {
+  const u = (text, extra = {}) => ({ type: 'user', message: { role: 'user', content: text }, timestamp: '2026-12-18T22:40:00.000Z', ...extra });
+  const a = (text) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }], stop_reason: 'end_turn' }, requestId: 'r1', timestamp: '2026-12-18T22:41:00.000Z' });
+  const file = path.join(mkTmpRoot('assistant-run4-jsonl-'), 'lead.jsonl');
+  fs.writeFileSync(file, `${[u('[agent:from clay-lead] Agreed.'), u('[agent:from user] cancel it'), a('Done.'), u('This session is being continued from a previous conversation.', { isCompactSummary: true }), u('next')].map((l) => JSON.stringify(l)).join('\n')}\n`);
+  const messages = jsonlToMessages(file);
+  assert.deepStrictEqual(messages.map((m) => [m.seq, m.role, m.text, m.compact === true]), [
+    [0, 'user', '[agent:from clay-lead] Agreed.', false],
+    [1, 'user', 'cancel it', false],
+    [2, 'assistant', 'Done.', false],
+    [3, 'user', 'This session is being continued from a previous conversation.', true],
+    [4, 'user', 'next', false],
+  ]);
 });
 
 test('seat output of a seat on another machine labels its rows the same way', async () => {
@@ -140,9 +162,12 @@ test('an inbox page of long notes stays inside its cap by leaving out closed not
   const reply = (await tools.handle({ generation: 1 }, { tool: 'inbox', args: {} })).reply;
   const lines = reply.split('\n');
   assert.ok(Buffer.byteLength(reply) <= TEXT_CAP && !reply.includes(NARROW_LINE), `${Buffer.byteLength(reply)}`);
-  assert.deepStrictEqual(lines.slice(1, 3), ['inbox: 9 notes shown of 14 in all', '[5 notes left out to keep this reply within 11776 bytes, closed ones first, then read ones: read3, shut0, shut1, shut2, shut3]']);
+  assert.deepStrictEqual(lines.slice(1, 3), ['inbox: 9 notes shown of 14 in all', '[5 notes left out to keep this reply within 11776 bytes, closed ones first, then read ones; closed or read: read3, shut0, shut1, shut2, shut3]']);
   assert.ok(lines.includes('unread and not known to be closed, of those shown: open0, open1, open2, open3, open4, open5'), reply.slice(0, 600));
   assert.ok(lines.includes(`open5 lead 2026-12-18T22:45:00.000Z (unread, 5 min old, subject not known to the host): open ${'o'.repeat(1400)}`), reply.slice(0, 600));
+  notes.splice(0, notes.length, ...Array.from({ length: 9 }, (_, i) => ({ id: `open${i}`, from: 'lead', createdAt: NOW - i * 60000, readAt: null, body: `open ${'o'.repeat(1400)}` })));
+  const full = (await tools.handle({ generation: 1 }, { tool: 'inbox', args: {} })).reply.split('\n');
+  assert.deepStrictEqual(full.slice(1, 3), ['inbox: 7 notes shown of 9 in all', '[2 notes left out to keep this reply within 11776 bytes, closed ones first, then read ones; unread and not known to be closed, left out for room: open7, open8]']);
 });
 
 function writeRecord(root, id, lines) {

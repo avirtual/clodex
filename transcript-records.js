@@ -278,6 +278,13 @@ function injectedPaste(text) {
   return INBOUND_RE.test(body) || RUNTIME_RE.test(body) ? body : null;
 }
 
+function unwrapInjected(text) {
+  return String(text).replace(PASTE_RE, (all, id, inner) => {
+    const body = inner.replace(/^\n+|\n+$/g, '');
+    return INBOUND_RE.test(body) || RUNTIME_RE.test(body) ? body : all;
+  });
+}
+
 function userRecords(rec, base, tools, spawned, full = false) {
   const content = rec.message.content;
   if (Array.isArray(content)) {
@@ -644,4 +651,4 @@ function recordsOf(text, max = RECORD_CAP) {
   return { records: cutOnTurn(all, max) };
 }
 
-module.exports = { RECORD_CAP, PROMPT_CAP, PROSE_CAP, THINKING_CAP, IMAGE_CAP, imagesOf, clientTagOf, recordsOf, humanRowsOf, segmentsOf, toolInputLine, isInternalRow, ticketOf };
+module.exports = { RECORD_CAP, PROMPT_CAP, PROSE_CAP, THINKING_CAP, IMAGE_CAP, imagesOf, clientTagOf, unwrapInjected, RUNTIME_RE, recordsOf, humanRowsOf, segmentsOf, toolInputLine, isInternalRow, ticketOf };
