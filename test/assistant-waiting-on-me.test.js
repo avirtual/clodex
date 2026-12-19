@@ -106,7 +106,7 @@ test('an inbox read for what is waiting gives the open group whole, the not chec
   const lines = r.reply.split('\n');
   const open = lines.indexOf('open, waiting on the operator: 1');
   assert.ok(open > 0, r.reply);
-  assert.ok(lines[open + 1].startsWith('p9790 clodex 2026-12-19T05:02:47.000Z (unread, 2h old, subject open: t9790 open, seat clodex-diag-9790 live): Seat clodex-diag-9790'), r.reply);
+  assert.ok(lines[open + 1].startsWith('p9790 clodex 2026-12-19T05:02:47.000Z (unread, 2 h 0 min old, subject open: t9790 open, seat clodex-diag-9790 live): Seat clodex-diag-9790'), r.reply);
   assert.strictEqual(lines[open + 2], 'not checked, the host cannot tell whether they are settled: 3: nleft1, nshare1, tdlive');
   assert.strictEqual(lines[open + 3], 'settled, left out: 5: 54esc1, 0tdone, nhook1, nask1, q3gone');
   assert.ok(lines.includes('Grouped for what is waiting on the operator. Report the open group as waiting on him. Of the not checked group say only how many there are and that he can ask for them, unless he asks for everything; never present one of them as waiting on him. Settled notes are left out.'), r.reply);
@@ -133,6 +133,6 @@ test('an activity row whose must-fix headline was cut says so and names the tick
   const r = await tools.handle({ generation: 1 }, { tool: 'activity', args: { since: '2026-12-11T00:00:00.000Z', until: '2026-12-19T07:00:00.000Z' } });
   const lines = r.reply.split('\n');
   const cut = lines.find((l) => l.startsWith('  review round 1 REWORK'));
-  assert.strictEqual(cut, '  review round 1 REWORK, verdict_at 2026-12-18T07:32Z: <<< `operator-assistant-ports.js:789-801` (subjects): a permission or cannot-start note whose seat i… >>> [must-fix cut at 80 characters, not its whole text: read ticket t9852 before you give it as the reason]', r.reply);
+  assert.strictEqual(cut, '  review round 1 REWORK, verdict_at 2026-12-18T07:32Z: <<< `operator-assistant-ports.js:789-801` (subjects): a permission or cannot-start n… >>> [must-fix cut at 80 characters, not its whole text: read ticket t9852 before you give it as the reason]', r.reply);
   assert.strictEqual(lines.find((l) => l.startsWith('  review round 2 REWORK')), '  review round 2 REWORK, verdict_at 2026-12-18T08:32Z: <<< Short one. >>>', r.reply);
 });
