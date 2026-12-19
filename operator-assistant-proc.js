@@ -66,10 +66,6 @@ function createProc({
   const state = { value: 'down', init: null };
   const exitHandlers = [];
 
-  function answeredModel() {
-    return (pending && pending.seen && pending.seen.model) || (state.init && state.init.model) || null;
-  }
-
   function settle(fn, arg) {
     const p = pending;
     pending = null;
@@ -118,7 +114,6 @@ function createProc({
       return;
     }
     if (pending.kind === 'turn' && o.type === 'assistant' && o.message && Array.isArray(o.message.content)) {
-      if (typeof o.message.model === 'string' && o.message.model) pending.seen.model = o.message.model;
       const u = o.message.usage;
       if (u && typeof u === 'object') {
         pending.seen.requests += 1;
@@ -151,8 +146,7 @@ function createProc({
       const final = typeof o.result === 'string' ? o.result : '';
       const text = refused ? REFUSED_TEXT : !isError && !final.trim() && pending.said ? pending.said : final;
       return settle('resolve', {
-        text, isError, ...(refused ? { refused: true } : {}), stopReason: o.stop_reason || null, usage, costUsd, model: answeredModel(),
-        ...(Array.isArray(o.unpriced_models) && o.unpriced_models.length ? { unpriced: o.unpriced_models.map(String) } : {}),
+        text, isError, ...(refused ? { refused: true } : {}), stopReason: o.stop_reason || null, usage, costUsd,
         numRequests: requests, ms: Date.now() - pending.t0, budgetStop: isError && text.startsWith('[clodent:budget]'),
         network: isError && !!o.api_error && o.api_error.type === 'network_error',
       });

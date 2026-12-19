@@ -21,7 +21,6 @@ const { REFUSED_TEXT } = require('./operator-assistant-proc.js');
 const TIMED_OUT_TEXT = 'I could not answer this: I ran out of time before finishing.';
 
 const MODEL = 'claude-sonnet-5-5';
-const OPERATOR_MODEL = 'claude-fable-5-2';
 const EFFORT = 'medium';
 const CORE_FILE = path.join(__dirname, 'resources', 'operator-assistant', 'core.md');
 const FRONT = router.FRONT;
@@ -30,7 +29,6 @@ const READ_VERBS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_fil
 const JOB_PROC = { operator: 'desk', challenge: 'desk', followup: 'desk', review: 'desk', consult: 'worker', watch: 'worker' };
 const MEMBER_KINDS = ['operator', 'followup', 'review'];
 const THREADED = ['operator', 'followup', 'review'];
-const OPERATOR_KINDS = ['operator', 'challenge', 'consult'];
 const PREFIX = { consult: '[front]', followup: '[host]', review: '[host]' };
 const REVIEW_FILE = path.join(__dirname, 'resources', 'operator-assistant', 'review.md');
 const NOTHING_RE = /^nothing$/i;
@@ -137,10 +135,6 @@ function handBack(shown, answers) {
   return back ? relayed : `${relayed}\n\n${text}`;
 }
 
-function unpricedOf(result, booked) {
-  return Array.isArray(result.unpriced) && result.unpriced.length ? { costUnknown: true, reservedUsd: booked.reservedUsd } : {};
-}
-
 function cutBytes(text, cap) {
   const buf = Buffer.from(text, 'utf8');
   if (buf.length <= cap) return text;
@@ -213,7 +207,7 @@ function createConversation({
   home, recordsRoot, records, supervisor, secret = null, catalog = CATALOG,
   now = () => new Date(), onEntry = () => {}, feed = null, estimate = null, surface = 'terminal',
   teamOf = () => null, tools = false, frontVerbs = null, acting = () => null, waiting = null, peers = null, pool = null, coreText = null, events = null,
-  routing = null, pending = null, teamsOf = null, memberIds = null, holdsOf = null, waitingHolds = null, models = null,
+  routing = null, pending = null, teamsOf = null, memberIds = null, holdsOf = null, waitingHolds = null,
 }) {
   const p = paths(home);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -550,20 +544,15 @@ function createConversation({
     const outcome = { thread: topicName, tier: st.tier, rebuilt: threaded && st.prepared.rebuilt ? st.prepared.rebuilt.reason : null, delivered: sel ? sel.ids : [], context: ctx };
     const marker = job.kind === 'review' ? { marker: 'review' } : {};
     const booked = ledger.dispatch({ id, now: at, topic: topicName, ...marker });
-    const tier = models ? models() : null;
-    job.model = tier ? (OPERATOR_KINDS.includes(job.kind) ? tier.operator : tier.other) || null : null;
     let result;
     let sent = false;
     let woken = false;
     try {
       let handle;
       if (member) {
-        handle = await pool.wake(job.seedOf, { by: job.kind === 'operator' ? 'operator' : 'host', prompt: `${(coreText || readCore)()}\n${messages[0].content}`, builtAt: builtAtOf(st), model: job.model });
+        handle = await pool.wake(job.seedOf, { by: job.kind === 'operator' ? 'operator' : 'host', prompt: `${(coreText || readCore)()}\n${messages[0].content}`, builtAt: builtAtOf(st) });
         woken = true;
-      } else {
-        handle = handleOf(job.proc);
-        if (handle && job.model && typeof handle.useModel === 'function') handle.useModel(job.model);
-      }
+      } else handle = handleOf(job.proc);
       if (!handle) throw Object.assign(new Error(`no ${job.proc} process`), { code: 'spawn' });
       await handle.setMessages(member ? messages.slice(2) : messages);
       if (typeof handle.incarnation === 'function') job.incarnation = handle.incarnation();
@@ -577,9 +566,9 @@ function createConversation({
       const tools = finish(aborted ? 'aborted' : 'ended');
       const got = (err && err.result) || null;
       const partial = (err && err.partial) || null;
-      const settled = { id, now: now(), day, topic: topicName, ...marker, model: (got && got.model) || job.model || MODEL, error: msg.slice(0, 300) };
+      const settled = { id, now: now(), day, topic: topicName, ...marker, model: MODEL, error: msg.slice(0, 300) };
       if (!sent) ledger.settle({ ...settled, result: null });
-      else if (got) ledger.settle({ ...settled, ...unpricedOf(got, booked), result: got, tag: { role: job.role, kind: job.kind, tools, requests: got.numRequests } });
+      else if (got) ledger.settle({ ...settled, result: got, tag: { role: job.role, kind: job.kind, tools, requests: got.numRequests } });
       else ledger.settle({ ...settled, result: partial && { usage: partial.usage, numRequests: partial.numRequests }, costUnknown: true, reservedUsd: booked.reservedUsd, tag: { role: job.role, kind: job.kind, tools, requests: partial ? partial.numRequests : 0 } });
       const refused = !!((got && got.refused) || (partial && partial.refused > 0));
       const text = err && err.code === 'timeout' ? (refused ? REFUSED_TEXT : TIMED_OUT_TEXT) : msg;
@@ -588,7 +577,7 @@ function createConversation({
     const tools = finish('ended');
     if (woken) pool.release(job.seedOf);
     ledger.settle({
-      id, now: now(), day, topic: topicName, ...marker, model: result.model || job.model || MODEL, ...unpricedOf(result, booked), result, error: result.isError ? redact(result.text).slice(0, 300) : null,
+      id, now: now(), day, topic: topicName, ...marker, model: MODEL, result, error: result.isError ? redact(result.text).slice(0, 300) : null,
       tag: { role: job.role, kind: job.kind, tools, requests: result.numRequests },
     });
     const done = { ...outcome, usd: result.costUsd, ms: result.ms, tools };
@@ -661,7 +650,6 @@ function createConversation({
     const sub = newJob('consult', thread);
     sub.request = asker.request;
     const r = await runJob(sub, String((args && args.question) || ''), [`${CONSULT}\n`]);
-    asker.consultCalls = [...(asker.consultCalls || []), ...(r.tools || []).map((c) => ({ ...c, consult: thread }))];
     if (r.outcome === 'busy') return { ok: false, status: 'busy', error: r.text };
     if (r.outcome !== 'answer' && r.outcome !== 'decline') return { ok: false, status: 'error', error: `${thread}: ${r.text}` };
     if (r.outcome === 'answer') {
@@ -768,21 +756,20 @@ function createConversation({
     const via = viaFront ? [FRONT] : [...new Set(job.consulted)];
     const common = { thread, replyTo, job: kind, role: job.role, ...(fanned ? { fanned: true } : {}), ...(from ? { handoverFrom: from } : {}), ...(followUp ? { followUp } : {}), ...(kind === 'followup' ? { automation: true } : {}) };
     const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
-    const shown = [...r.tools, ...(job.consultCalls || [])];
     const handedTo = job.handedTo && (r.outcome === 'answer' || r.outcome === 'decline') ? job.handedTo : null;
     let line;
     if (handedTo) {
-      line = emit({ kind: 'handover', ...common, text: r.text, claim: r.claim, handedTo, ...spend, tail: tail.ids, tools: shown });
+      line = emit({ kind: 'handover', ...common, text: r.text, claim: r.claim, handedTo, ...spend, tail: tail.ids, tools: r.tools });
       return { outcome: 'handover', id: line.id, via, handedTo };
     }
-    if (r.outcome === 'aborted') line = emit({ kind: 'aborted', ...common, text: r.text, ...(job.sent.length ? { sent: [...new Set(job.sent)] } : {}), tools: shown });
+    if (r.outcome === 'aborted') line = emit({ kind: 'aborted', ...common, text: r.text, ...(job.sent.length ? { sent: [...new Set(job.sent)] } : {}), tools: r.tools });
     else if (r.outcome === 'error' || r.outcome === 'busy') {
-      line = emit({ kind: 'error', ...common, text: r.text, ...(r.usd === null ? {} : spend), ...(r.budgetStop ? { budgetStop: true } : {}), tools: shown });
+      line = emit({ kind: 'error', ...common, text: r.text, ...(r.usd === null ? {} : spend), ...(r.budgetStop ? { budgetStop: true } : {}), tools: r.tools });
     } else {
       line = emit({
         kind: r.outcome, ...common, text: r.text, claim: r.claim, ...(r.outcome === 'decline' ? { needs: r.needs, ...(handover ? { handedTo: FRONT } : {}) } : {}),
         ...(via.length ? { via } : {}),
-        ...spend, rebuilt: r.rebuilt, delivered: r.delivered, ...(r.unread && r.unread.length ? { unread: r.unread } : {}), ...(r.mentioned && r.mentioned.length ? { mentioned: r.mentioned } : {}), tail: tail.ids, tools: shown, ...(est ? { estimate: est } : {}),
+        ...spend, rebuilt: r.rebuilt, delivered: r.delivered, ...(r.unread && r.unread.length ? { unread: r.unread } : {}), ...(r.mentioned && r.mentioned.length ? { mentioned: r.mentioned } : {}), tail: tail.ids, tools: r.tools, ...(est ? { estimate: est } : {}),
       });
     }
     return { outcome: r.outcome, id: line.id, via };
@@ -996,4 +983,4 @@ function createConversation({
   };
 }
 
-module.exports = { createConversation, renderEntry, citationsOf, claimOf, paths, HELP, TIMED_OUT_TEXT, MODEL, OPERATOR_MODEL, EFFORT, CORE_FILE, CHALLENGE, TAIL_HEAD, READ_VERBS, FRONT, FRONT_HEAD, MAX_CONSULTS };
+module.exports = { createConversation, renderEntry, citationsOf, claimOf, paths, HELP, TIMED_OUT_TEXT, MODEL, EFFORT, CORE_FILE, CHALLENGE, TAIL_HEAD, READ_VERBS, FRONT, FRONT_HEAD, MAX_CONSULTS };

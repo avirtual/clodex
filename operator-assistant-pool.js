@@ -113,7 +113,7 @@ function createPool({
     fs.renameSync(tmp, file);
   }
 
-  async function wake(thread, { by = 'operator', prompt, builtAt = null, model = null }) {
+  async function wake(thread, { by = 'operator', prompt, builtAt = null }) {
     if (!BY.includes(by)) throw new Error(`by must be one of ${BY.join(', ')}`);
     if (typeof prompt !== 'string' || !prompt) throw new Error('wake needs the member prompt');
     if (working.has(thread)) throw coded(`${thread} is busy`, 'busy');
@@ -123,9 +123,7 @@ function createPool({
     try {
       const sha = promptSha(crypto, prompt);
       const h = handleOf(thread);
-      const switched = !!model && typeof h.useModel === 'function' && h.model() !== model;
-      if (isUp(h) && (row.promptSha !== sha || switched)) await h.stop();
-      if (switched) h.useModel(model);
+      if (isUp(h) && row.promptSha !== sha) await h.stop();
       if (!isUp(h)) {
         await room(thread, by);
         writePrompt(thread, prompt);
