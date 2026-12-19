@@ -20,10 +20,13 @@ const NOTES = [
   { id: 'esc1', from: 'Assistant · clodex', createdAt: NOW - HOUR, readAt: null, body: 't9844 (team clodex) was escalated to its lead.' },
   { id: 'open1', from: 'clodex', createdAt: NOW - 2 * HOUR, readAt: null, body: 'Ticket t9790 needs a call from you.' },
   { id: 'hook1', from: 'clodex', createdAt: NOW - 3 * HOUR, readAt: null, body: 'Open the contrarian terminal and trust the hooks.' },
+  { id: 'perm1', from: 'clodex', createdAt: NOW - 4 * HOUR, readAt: null, body: 'Seat clodex-diag-1 (ticket t9790) is waiting on a permission dialog: Bash: ls. Allow or deny it in the attention view; it holds the ticket until you do.' },
+  { id: 'gone1', from: 'clodex', createdAt: NOW - 5 * HOUR, readAt: null, body: 'Seat old-seat cannot start: a Claude Code boot dialog is up in its terminal.' },
 ];
 const RECORD = 'clodex-20261217-aa01';
 
-let root, server, port, clients, inboxOnly, withTicket, withAll;
+let root, server, port, clients, inboxOnly, withTicket, withSeats, withAll;
+const SEAT_MARKS = ['seat clodex-diag-1 live', 'seat old-seat archived'];
 
 function req(pathname, token) {
   return new Promise((resolve, reject) => {
@@ -52,9 +55,9 @@ before(async () => {
     ticketsStore: { read: () => board, withArchive: (r, rows) => rows },
     loadManifest: (n) => (n === 'clodex' ? { name: 'clodex', root: '/r/c', lead: 'clodex' } : null),
     teamOfSeat: (s) => (s === 'clodex' ? 'clodex' : null),
-    sessions: () => [{ name: 'clodex', team: 'clodex' }],
+    sessions: () => [{ name: 'clodex', team: 'clodex' }, { name: 'clodex-diag-1', team: 'clodex' }],
     notifications: { list: () => NOTES },
-    archivedSeats: () => [],
+    archivedSeats: () => [['old-seat', NOW - HOUR]],
     recordsLib, recordsRoot: path.join(root, 'memory'), fs, path, now: () => NOW,
   });
   clients = createOperatorClients({ dir: root, fs, crypto, now: () => 1 });
@@ -63,7 +66,9 @@ before(async () => {
   withTicket = clients.create({ label: 'inbox and ticket' });
   clients.setGrants(withTicket.id, [{ team: 'clodex', verbs: ['ticket'] }], { inbox: true });
   withAll = clients.create({ label: 'inbox, ticket and records' });
-  clients.setGrants(withAll.id, [{ team: 'clodex', verbs: ['ticket'] }], { inbox: true, records: ['clodex'] });
+  clients.setGrants(withAll.id, [{ team: 'clodex', verbs: ['ticket', 'seats'] }], { inbox: true, records: ['clodex'] });
+  withSeats = clients.create({ label: 'inbox and seats' });
+  clients.setGrants(withSeats.id, [{ team: 'clodex', verbs: ['seats'] }], { inbox: true });
   server = new RemoteServer({
     port: 0, host: '127.0.0.1', pagePath: PAGE, token: OP,
     getSessions: () => [], getTranscript: async () => ({ ok: true, messages: [] }), send: () => ({ ok: true }),
@@ -85,22 +90,32 @@ const read = async (token) => {
   return r;
 };
 
-test('an inbox-only client gets every ticket- and record-derived mark as not checked, with no ticket state or record id in the body', async () => {
+test('an inbox-only client gets every ticket-, record- and seat-derived mark as not checked, with no ticket state, record id or seat liveness in the body', async () => {
   const r = await read(inboxOnly.token);
-  assert.deepStrictEqual(marks(r.json.waiting), { esc1: [null, null, null], open1: [null, null, null], hook1: [null, null, null] });
-  assert.deepStrictEqual(r.json.waiting.tally, { open: 0, unknown: 3, settled: 0 });
+  assert.deepStrictEqual(marks(r.json.waiting), { esc1: [null, null, null], open1: [null, null, null], hook1: [null, null, null], perm1: [null, null, null], gone1: [null, null, null] });
+  assert.deepStrictEqual(r.json.waiting.tally, { open: 0, unknown: 5, settled: 0 });
+  for (const leak of ['t9844 merged', 't9790 open', RECORD, ...SEAT_MARKS]) assert.ok(!r.body.includes(leak), `${leak}\n${r.body}`);
+});
+
+test('a client with inbox and the ticket read gets the ticket marks but no record id and no seat liveness', async () => {
+  const r = await read(withTicket.token);
+  assert.deepStrictEqual(marks(r.json.waiting), { esc1: [true, ['t9844 merged'], null], open1: [false, ['t9790 open'], null], hook1: [null, null, null], perm1: [false, ['t9790 open'], null], gone1: [null, null, null] });
+  assert.deepStrictEqual(r.json.waiting.tally, { open: 2, unknown: 2, settled: 1 });
+  for (const leak of [RECORD, ...SEAT_MARKS]) assert.ok(!r.body.includes(leak), `${leak}\n${r.body}`);
+});
+
+test('a client with inbox and the seats read gets the seat marks but no ticket state and no record id', async () => {
+  const r = await read(withSeats.token);
+  assert.deepStrictEqual(marks(r.json.waiting), { esc1: [null, null, null], open1: [null, null, null], hook1: [null, null, null], perm1: [false, ['seat clodex-diag-1 live'], null], gone1: [true, ['seat old-seat archived'], null] });
+  assert.deepStrictEqual(r.json.waiting.tally, { open: 1, unknown: 3, settled: 1 });
   for (const leak of ['t9844 merged', 't9790 open', RECORD]) assert.ok(!r.body.includes(leak), `${leak}\n${r.body}`);
 });
 
-test('a client with inbox and the ticket read gets the ticket marks but no record id', async () => {
-  const r = await read(withTicket.token);
-  assert.deepStrictEqual(marks(r.json.waiting), { esc1: [true, ['t9844 merged'], null], open1: [false, ['t9790 open'], null], hook1: [null, null, null] });
-  assert.deepStrictEqual(r.json.waiting.tally, { open: 1, unknown: 1, settled: 1 });
-  assert.ok(!r.body.includes(RECORD), r.body);
-});
-
-test('a client with inbox, the ticket read and the records read gets the full marks, as the peer principal does', async () => {
-  const want = { esc1: [true, ['t9844 merged'], null], open1: [false, ['t9790 open'], null], hook1: [true, [`record ${RECORD}`], RECORD] };
+test('a client with inbox and the ticket, seats and records reads gets the full marks, as the peer principal does', async () => {
+  const want = {
+    esc1: [true, ['t9844 merged'], null], open1: [false, ['t9790 open'], null], hook1: [true, [`record ${RECORD}`], RECORD],
+    perm1: [false, ['t9790 open', 'seat clodex-diag-1 live'], null], gone1: [true, ['seat old-seat archived'], null],
+  };
   assert.deepStrictEqual(marks((await read(withAll.token)).json.waiting), want);
   assert.deepStrictEqual(marks((await read(OP)).json.waiting), want);
 });

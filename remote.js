@@ -953,6 +953,7 @@ class RemoteServer {
     const may = client ? {
       tickets: (t) => clients.allows(client.id, t, 'board') || clients.allows(client.id, t, 'ticket'),
       records: (scope) => clients.allowsRecords(client.id, scope),
+      seats: (t) => clients.allows(client.id, t, 'seats'),
     } : null;
     return Promise.resolve().then(() => svc.waitingInbox({ team: team === null ? undefined : team, limit, may })).then((out) => (out && Array.isArray(out.notes) && out.tally ? out : null), () => null);
   }

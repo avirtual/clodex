@@ -832,7 +832,7 @@ function createLocalPorts({
         if (word) { closed.push(`${id} ${word}`); shut.add(id); } else open.push([id, `${id} ${typeof t.state === 'string' ? t.state : 'not closed'}`]);
       }
       const blocked = BLOCKED_NOTE_RE.exec(body);
-      if (blocked) {
+      if (blocked && (!may || (team && may.seats(team)))) {
         const seat = blocked[1];
         if (archived.has(seat)) {
           closed.push(`seat ${seat} archived`);
