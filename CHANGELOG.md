@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Assistant: asked what is waiting on you, it lists only what is still open, uses the project records to tell what was settled, and counts what it could not check instead of listing it.
+
 ## 5.262.0 — 2026-12-19
 
 - Assistant: a question about a team goes to that team's assistant even when the choice was uncertain, and 'what is new' goes to it when there is only one team.
