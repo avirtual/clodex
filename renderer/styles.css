@@ -3768,11 +3768,11 @@ input.env-locked { opacity: 0.6; cursor: not-allowed; }
 .inbox-ask {
   font-size: 10px;
   color: var(--accent);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--border);
   border-radius: 4px;
   padding: 0 4px;
 }
-.inbox-ask.closed { color: var(--text-dim); border-color: var(--border); }
+.inbox-ask.closed { color: var(--text-dim); }
 .inbox-item.ask-closed { opacity: 0.65; }
 .inbox-ask-closure { display: block; font-size: 11px; color: var(--text-dim); margin: 2px 0; }
 
