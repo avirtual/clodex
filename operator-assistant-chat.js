@@ -22,7 +22,7 @@ const { REFUSED_TEXT } = require('./operator-assistant-proc.js');
 const TIMED_OUT_TEXT = 'I could not answer this: I ran out of time before finishing.';
 
 const MODEL = 'claude-sonnet-5-5';
-const OPERATOR_MODEL = 'claude-fable-5-2';
+const STRONG_MODEL = 'claude-fable-5-2';
 const EFFORT = 'medium';
 const CORE_FILE = path.join(__dirname, 'resources', 'operator-assistant', 'core.md');
 const FRONT = router.FRONT;
@@ -1013,4 +1013,4 @@ function createConversation({
   };
 }
 
-module.exports = { createConversation, renderEntry, citationsOf, claimOf, paths, HELP, TIMED_OUT_TEXT, MODEL, OPERATOR_MODEL, EFFORT, CORE_FILE, CHALLENGE, TAIL_HEAD, READ_VERBS, FRONT, FRONT_HEAD, MAX_CONSULTS };
+module.exports = { createConversation, renderEntry, citationsOf, claimOf, paths, HELP, TIMED_OUT_TEXT, MODEL, STRONG_MODEL, EFFORT, CORE_FILE, CHALLENGE, TAIL_HEAD, READ_VERBS, FRONT, FRONT_HEAD, MAX_CONSULTS };

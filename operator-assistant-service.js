@@ -10,7 +10,7 @@ const { createSupervisor: realSupervisor } = require('./operator-assistant-super
 const { createChannel: realChannel, callName, TOOL_PREFIX } = require('./operator-assistant-channel');
 const { createTools, CATALOG, openEscalation, permissionHolds } = require('./operator-assistant-tools');
 const { createActs, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
-const { createConversation, READ_VERBS, FRONT, MODEL, OPERATOR_MODEL, EFFORT, CORE_FILE, paths } = require('./operator-assistant-chat');
+const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, paths } = require('./operator-assistant-chat');
 const { clodentVersion, versionAtLeast } = require('./operator-assistant-proc');
 const { createOplog, appendDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
 const { createLedger, localDay } = require('./operator-assistant-ledger');
@@ -1294,15 +1294,18 @@ function createService({
 
   function memberModels() {
     const other = config.model || MODEL;
+    const chosen = config.operatorModel || other;
+    if (chosen === other) return { operator: other, other };
     const c = clodentRead();
-    return { operator: c.strong ? config.operatorModel || OPERATOR_MODEL : other, other };
+    return { operator: c.strong ? chosen : other, other };
   }
 
   function modelState() {
     const other = config.model || MODEL;
+    const chosen = config.operatorModel || other;
     const c = clodentSeen;
-    const strong = !c || c.strong;
-    return { operator: strong ? config.operatorModel || OPERATOR_MODEL : other, other, clodent: c ? c.version : null, ...(strong ? {} : { note: `${OLD_CLODENT} (${OPERATOR_CLODENT} or later; found ${c.version || 'none'})` }) };
+    const strong = chosen === other || !c || c.strong;
+    return { operator: strong ? chosen : other, other, clodent: c ? c.version : null, ...(strong ? {} : { note: `${OLD_CLODENT} (${OPERATOR_CLODENT} or later; found ${c.version || 'none'})` }) };
   }
 
   function makeSupervisor() {

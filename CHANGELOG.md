@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Assistant: your own questions are answered by the lighter model by default; the stronger one is a choice in the Assistant's settings, at about 4 to 5 times the cost per answer.
+
 ## 5.262.0 — 2026-12-19
 
 - Assistant: a question about a team goes to that team's assistant even when the choice was uncertain, and 'what is new' goes to it when there is only one team.
