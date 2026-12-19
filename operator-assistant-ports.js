@@ -55,8 +55,12 @@ function idleText(ts, nowMs) {
 }
 
 const TICKET_NAMED_RE = /(?<![A-Za-z0-9_-])t\d{2,9}(?![A-Za-z0-9_-])/g;
-const BLOCKED_NOTE_RE = /^Seat ([A-Za-z0-9._-]{1,64}) \((?:ticket (t\d{2,9})|spawned by [^)]*)\) (?:is waiting on a permission dialog|cannot start):/;
+const BLOCKED_NOTE_RE = /^Seat ([A-Za-z0-9._-]{1,64})( \((?:ticket (t\d{2,9})|spawned by [^)]*)\))? (?:is waiting on a permission dialog|cannot start):/;
 const CLOSED_TICKET_STATES = ['done', 'cancelled'];
+const ASSISTANT_SENDER_RE = /^Assistant · (.+)$/;
+const SETTLING_KINDS = ['decision', 'outcome'];
+const ASK_KINDS = ['question', 'commitment'];
+const ANSWERED_ROW_STATES = ['answered', 'fulfilled', 'dropped', 'withdrawn'];
 
 function noteFacts(n, nowMs) {
   const at = Number.isFinite(n.createdAt) ? n.createdAt : NaN;
@@ -757,12 +761,7 @@ function createLocalPorts({
     try { all = notifications.list(); } catch (e) { return unavailable(`the inbox could not be read: ${(e && e.message) || e}`); }
     let list = (Array.isArray(all) ? all : []).filter((n) => n && typeof n.id === 'string');
     if (unread) list = list.filter((n) => n.readAt == null);
-    if (team !== undefined) {
-      list = list.filter((n) => {
-        if (typeof teamOfSeat !== 'function' || typeof n.from !== 'string') return false;
-        try { return teamOfSeat(n.from) === team; } catch { return false; }
-      });
-    }
+    if (team !== undefined) list = list.filter((n) => noteTeam(n.from) === team);
     list = list.map((n, i) => ({ n, i })).sort((a, b) => ((b.n.createdAt || 0) - (a.n.createdAt || 0)) || (b.i - a.i)).map((e) => e.n);
     const nowMs = now();
     const subjectOf = subjects();
@@ -777,11 +776,14 @@ function createLocalPorts({
       if (!boards.has(team)) { let rows = null; try { rows = boardRows(team); } catch { rows = null; } boards.set(team, rows); }
       return boards.get(team);
     };
+    const settled = new Map();
+    const settledOf = (team) => {
+      if (!settled.has(team)) { let map = null; try { map = recordSettlements(team); } catch { map = null; } settled.set(team, map); }
+      return settled.get(team);
+    };
     return (n) => {
       const body = String(n.body == null ? '' : n.body);
-      const from = typeof n.from === 'string' ? n.from : null;
-      let team = null;
-      if (from && typeof teamOfSeat === 'function') { try { team = teamOfSeat(from) || null; } catch { team = null; } }
+      const team = noteTeam(n.from);
       const rows = team ? boardOf(team) : null;
       let open = [];
       const closed = [];
@@ -798,13 +800,51 @@ function createLocalPorts({
         const seat = blocked[1];
         if (archived.has(seat)) {
           closed.push(`seat ${seat} archived`);
-          if (blocked[2]) open = open.filter(([id]) => id !== blocked[2]);
+          if (blocked[3]) open = open.filter(([id]) => id !== blocked[3]);
         }
-        else if (!(blocked[2] && shut.has(blocked[2])) && rowOf(seat)) open.push([seat, `seat ${seat} live`]);
+        else if (blocked[2] && !(blocked[3] && shut.has(blocked[3])) && rowOf(seat)) open.push([seat, `seat ${seat} live`]);
       }
-      if (!closed.length && !open.length) return { closed: null, subjects: null };
+      if (!closed.length && !open.length) {
+        const map = team ? settledOf(team) : null;
+        const by = map ? map.get(n.id) : null;
+        return by ? { closed: true, subjects: [`record ${by}`], settledBy: by } : { closed: null, subjects: null };
+      }
       return { closed: !open.length, subjects: [...closed, ...open.map(([, word]) => word)] };
     };
+  }
+
+  function noteTeam(from) {
+    if (typeof from !== 'string' || !from) return null;
+    let team = null;
+    if (typeof teamOfSeat === 'function') { try { team = teamOfSeat(from) || null; } catch { team = null; } }
+    if (team) return team;
+    const label = ASSISTANT_SENDER_RE.exec(from);
+    return label && manifestOf(label[1]) ? label[1] : null;
+  }
+
+  function recordSettlements(scope) {
+    if (!recordsLib || !hasRecords(scope)) return null;
+    const recs = recordsLib.loadScope(recordsRoot, scope).records.map((x) => x.record);
+    const rowsOf = new Map();
+    for (const row of recordsLib.buildIndex(recs).rows) {
+      if (!rowsOf.has(row.record)) rowsOf.set(row.record, []);
+      rowsOf.get(row.record).push(row);
+    }
+    const live = (id) => rowsOf.has(id) && rowsOf.get(id).every((r) => r.state === 'live');
+    const out = new Map();
+    const settle = (note, id) => { if (!out.has(note) || out.get(note) < id) out.set(note, id); };
+    for (const r of recs) {
+      const notes = r.sources.filter((s) => s.type === 'inbox').map((s) => String(s.ref).trim().split(/\s+/)[0]).filter(Boolean);
+      if (!notes.length) continue;
+      const own = rowsOf.get(r.id) || [];
+      let by = null;
+      if (SETTLING_KINDS.includes(r.kind) && live(r.id)) by = r.id;
+      else if (ASK_KINDS.includes(r.kind) && own.length && own.every((row) => ANSWERED_ROW_STATES.includes(row.state))) {
+        by = [...new Set(own.flatMap((row) => row.by_records))].filter(live).sort().pop() || null;
+      }
+      if (by) for (const note of notes) settle(note, by);
+    }
+    return out;
   }
 
   const teamRead = async (what, q) => {

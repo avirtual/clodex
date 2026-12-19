@@ -175,12 +175,32 @@ function noteState(n) {
   if (!n || typeof n.read !== 'boolean') return '';
   const age = Number.isFinite(n.ageMs) ? `, ${agoText(n.ageMs)} old` : '';
   const list = Array.isArray(n.subjects) ? n.subjects : null;
-  const subject = list && n.closed === true ? `subject closed: ${list.join(', ')}`
+  const subject = n.closed === true && typeof n.settledBy === 'string' ? `settled: record ${n.settledBy}`
+    : list && n.closed === true ? `subject closed: ${list.join(', ')}`
     : list && n.closed === false ? `subject open: ${list.join(', ')}` : 'subject not checked';
   return ` (${n.read ? 'read' : 'unread'}${age}, ${subject})`;
 }
 
-const INBOX_RULE = 'Each note says whether it was read, its age and, where the host can tell, whether its subject is closed: a ticket it names done, merged or cancelled, or, for a note that a seat is waiting on a permission or cannot start, that seat archived or its ticket closed. A seat a note only mentions, and the sender, settle nothing. Only tickets on the sender\'s own team and seats this Clodex still lists are checked; "subject not checked" means the host cannot tell.';
+const INBOX_RULE = 'Each note says whether it was read, its age and, where the host can tell, whether its subject is closed: a ticket it names done, merged or cancelled, or, for a note that a seat is waiting on a permission or cannot start, that seat archived or its ticket closed; or "settled: record <id>" where a current record of the team cites the note as its source and decides it, or answers the question the note raised. A seat a note only mentions, and the sender, settle nothing. Only tickets on the sender\'s own team and seats this Clodex still lists are checked; "subject not checked" means the host cannot tell.';
+
+const WAITING_RULE = 'Grouped for what is waiting on the operator. Report the open group as waiting on him. Of the not checked group say only how many there are and that he can ask for them, unless he asks for everything; never present one of them as waiting on him. Settled notes are left out.';
+
+function waitingText(v, all, total) {
+  const open = all.filter((n) => n && n.closed === false);
+  const unknown = all.filter((n) => n && n.closed !== true && n.closed !== false);
+  const settled = all.filter((n) => n && n.closed === true);
+  const shown = fitNotes(open);
+  const cut = open.filter((n) => !shown.includes(n)).map((n) => n.id || '?');
+  const ids = (list) => (list.length ? `: ${list.map((n) => (n && n.id) || '?').join(', ')}` : '');
+  return [
+    `inbox: ${all.length} note${all.length === 1 ? '' : 's'} checked of ${v.atLeast ? 'at least ' : ''}${total} in all${v.atLeast ? ' (that machine served only its newest notes, so the true total may be higher)' : ''}`,
+    INBOX_RULE, WAITING_RULE,
+    `open, waiting on the operator: ${open.length}${cut.length ? ` (left out for room: ${cut.join(', ')})` : ''}`,
+    ...shown.map(noteLine),
+    `not checked, the host cannot tell whether they are settled: ${unknown.length}${ids(unknown)}`,
+    `settled, left out: ${settled.length}${ids(settled)}`,
+  ].join('\n');
+}
 
 const INBOX_BUDGET = TEXT_CAP - 512;
 
@@ -500,10 +520,11 @@ const FORMAT = {
   seat_files(out) {
     return typeof out === 'string' ? out : JSON.stringify(out);
   },
-  inbox(page) {
+  inbox(page, args) {
     const v = Array.isArray(page) ? { notes: page, total: page.length, atLeast: false } : page || {};
     const all = Array.isArray(v.notes) ? v.notes : [];
     const total = Number.isFinite(v.total) ? v.total : all.length;
+    if (args && args.waiting === true) return waitingText(v, all, total);
     const list = fitNotes(all);
     const out = all.filter((n) => !list.includes(n));
     const openOut = out.filter((n) => n && n.read === false && n.closed !== true);
@@ -547,7 +568,7 @@ const FORMAT = {
       const rounds = reviews.length || Number(r.rounds) || 0;
       const head = [r.id, r.state || '?', r.role, ...times, sha ? `merge_sha ${sha}` : '', `${rounds} review round${rounds === 1 ? '' : 's'}`].filter(Boolean).join(', ');
       lines.push(`${head} <<< ${fence(r.title)} >>>`);
-      for (const x of reviews) lines.push(`  ${roundLine(x)}`);
+      for (const x of reviews) lines.push(`  ${roundLine(x)}${x.cut ? ` [must-fix cut at ${x.cut} characters, not its whole text: read ticket ${r.id} before you give it as the reason]` : ''}`);
       for (const e of r.rejects || []) lines.push(`  rejected by ${e.by || 'someone not recorded'}, rejected_at ${at(e.rejected_at || e.at)}: ${e.why ? `<<< ${fence(e.why)} >>>` : 'no reason recorded'}`);
       for (const e of r.escalations || []) lines.push(`  escalated, escalated_at ${at(e.escalated_at || e.at)}${step(e)}`);
       for (const e of r.merge_failures || []) lines.push(`  merge failed, failed_at ${at(e.failed_at)}${step(e)}`);

@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Assistant: your own questions are answered by the lighter model by default; the stronger one is a choice in the Assistant's settings, at about 4 to 5 times the cost per answer.
+- Assistant: asked what is waiting on you, it lists only what is still open, uses the project records to tell what was settled, and counts what it could not check instead of listing it.
 
 ## 5.262.0 — 2026-12-19
 
