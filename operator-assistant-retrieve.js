@@ -77,15 +77,18 @@ function status(m) {
 function markedText(text, m, metas) {
   const body = String(text).trimEnd();
   if (!m || !m.successors.length) return body;
+  const lines = body.split('\n');
+  const stop = lines.findIndex((l) => /^\s*clauses$/.test(l));
+  const end = stop < 0 ? lines.length : stop;
   const keep = [];
   const moved = [];
-  for (const line of body.split('\n')) {
-    const c = /^(c\d+) /.exec(line);
-    const by = c && m.clauses.get(c[1]);
-    if (by) moved.push(`superseded by ${byText(metas, by)}, not current:`, line);
+  for (const line of lines.slice(0, end)) {
+    const c = /^(\s*)(c\d+) [a-z]+: /.exec(line);
+    const by = c && m.clauses.get(c[2]);
+    if (by) moved.push(`${c[1]}superseded by ${byText(metas, by)}, not current:`, line);
     else keep.push(line);
   }
-  return [...keep, ...moved].join('\n');
+  return [...keep, ...moved, ...lines.slice(end)].join('\n');
 }
 
 function currentFirst(list, metaOf = (x) => x) {

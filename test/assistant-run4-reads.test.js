@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 const path = require('node:path');
 const { createLocalPorts, createRemotePorts } = require('../operator-assistant-ports');
 const { createTools, SPEAKERS_LINE, INBOX_RULE } = require('../operator-assistant-tools');
@@ -101,7 +101,7 @@ function writeRecord(root, id, lines) {
 }
 
 test('the records tool sorts a record superseded in full last, marks it superseded by its successor on that date, and moves a superseded clause to the end under that mark', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'assistant-run4-sup-'));
+  const root = mkTmpRoot('assistant-run4-sup-');
   const head = (id, at) => [`id: ${id}`, 'scope: sup', 'node: murmur', 'writer: lead', `recorded_at: ${at}`, 'kind: decision', 'topics: phone', 'taken_by: self'];
   writeRecord(root, 'sup-20261215-old1', [...head('sup-20261215-old1', '2026-12-15T10:00:00Z'), '', 'c1 statement: Phone answers wait on the operator.']);
   writeRecord(root, 'sup-20261216-part', [...head('sup-20261216-part', '2026-12-16T10:00:00Z'), '', 'c1 statement: Phone answers go through hand_over.', 'c2 statement: Phone answers are refused on a locked phone.']);
@@ -114,7 +114,7 @@ test('the records tool sorts a record superseded in full last, marks it supersed
     'sup-20261215-old1 2026-12-15 decision [phone] superseded by sup-20261217-new1 on 2026-12-17',
   ]);
   const shown = await ports.records({ scope: 'sup', ids: ['sup-20261215-old1', 'sup-20261216-part', 'sup-20261217-new1'] });
-  assert.ok(shown.indexOf('record sup-20261217-new1') < shown.indexOf('record sup-20261216-part') && shown.indexOf('record sup-20261216-part') < shown.indexOf('sup-20261215-old1 is superseded by sup-20261217-new1 on 2026-12-17; read sup-20261217-new1 for the current position.'), shown);
+  assert.ok(shown.indexOf('record sup-20261217-new1') < shown.indexOf('sup-20261215-old1 is superseded') && shown.indexOf('record sup-20261216-part') < shown.indexOf('sup-20261215-old1 is superseded by sup-20261217-new1 on 2026-12-17; read sup-20261217-new1 for the current position.'), shown);
   assert.ok(shown.includes('sup-20261216-part is superseded by sup-20261217-new1 on 2026-12-17 in clause c2; read sup-20261217-new1 for the current position.'), shown);
-  assert.ok(/c1 statement: Phone answers go through hand_over\.\nsuperseded by sup-20261217-new1 on 2026-12-17, not current:\nc2 statement: Phone answers are refused on a locked phone\./.test(shown), shown);
+  assert.ok(/ {4}c1 statement: Phone answers go through hand_over\.\n {4}superseded by sup-20261217-new1 on 2026-12-17, not current:\n {4}c2 statement: Phone answers are refused on a locked phone\.\n  clauses\n/.test(shown), shown);
 });

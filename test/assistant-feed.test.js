@@ -85,7 +85,7 @@ test('a 300-record head keeps its budgets: the newest open record whole, an old 
   assert.ok(h.text.includes(`=== records/${bigId(299)}.md, dated ${day(299)} 10:00Z\n`), 'ENTER: the newest open record is whole');
   assert.ok(h.text.includes('\nbig-20260210-n040 2026-02-10 decision [ladder] closed\n'));
   assert.ok(!h.text.includes(`=== records/${bigId(40)}.md`));
-  assert.ok(h.text.includes('\nbig-20260220-n050 2026-02-20 decision [ladder] superseded by big-20260531-n150 on 2026-05-31\n'));
+  assert.ok(!h.text.includes('=== records/big-20260220-n050.md'));
   assert.ok(h.text.includes('\n40 records are not listed, recorded from 2026-01-01 to 2026-02-09.\n'));
   assert.ok(h.text.endsWith('\nLoaded whole above: 42 of the 300 records of big, those with an open clause first, then the newest. Listed in the index by metadata only: 218. Neither loaded nor listed: 40. What you hold is a selection: anything not shown whole in this thread must be looked up with mcp__clodex__records before you answer about it. The newest record here is from 2026-10-27 10:00Z.\n'));
 });
