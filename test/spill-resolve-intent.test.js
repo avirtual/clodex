@@ -134,8 +134,8 @@ test('shout is a spill verb: the operator inbox gets the FILE body, never the po
     'an operator reads the note in the inbox, so a 23-byte pointer there is a note with no content');
   assert.strictEqual(h.inbox[0].from, 'lead');
   assert.deepStrictEqual(h.notes.map((n) => n.body), [BIG], 'and the OS notification previews the real text');
-  assert.deepStrictEqual(h.injected, [],
-    'nothing bounced back at the seat: the body was there, it just arrived as a pointer');
+  assert.deepStrictEqual(h.injected.map((i) => i.text), ['[agent:shout] note n1 raised'],
+    'only the acknowledgement reached the seat, no bounce: the body was there, it just arrived as a pointer');
 });
 
 test('every spill verb resolves: task add/respec/reject/done, dm, shout; a context handoff is not one, so a pointer there is refused as typed', async () => {

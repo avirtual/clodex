@@ -897,6 +897,14 @@ function registerIpcHandlers(deps) {
   handle('notifications:markAllRead', () => notifications.markAllRead());
   handle('notifications:remove', (_e, id) => notifications.remove(id));
   handle('notifications:unreadCount', () => notifications.unreadCount());
+  const viaDesktopInbox = (fn) => (e, ...args) => {
+    if ((typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) !== 'desktop') {
+      return { ok: false, error: 'closing or reopening a note is done from the desktop app only' };
+    }
+    try { return fn(...args); } catch (err) { return { ok: false, error: String((err && err.message) || err) }; }
+  };
+  handle('notifications:handled', viaDesktopInbox((id, reason) => notifications.handled(String(id || ''), reason == null ? '' : String(reason))));
+  handle('notifications:reopen', viaDesktopInbox((id) => notifications.reopen(String(id || ''))));
   handle('notifications:reply', (e, id, text) => {
     const surface = typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined;
     return manager.replyToNote(id, text, surface === 'desktop' ? '' : '(via web)');

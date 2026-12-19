@@ -139,6 +139,8 @@ const API_CONTRACT = [
   { name: 'notificationUnreadCount', kind: 'invoke', channel: 'notifications:unreadCount' },
   { name: 'onNotificationsChanged', kind: 'on', channel: 'notifications:changed' },
   { name: 'replyNotification', kind: 'invoke', channel: 'notifications:reply' },
+  { name: 'markNotificationHandled', kind: 'invoke', channel: 'notifications:handled' },
+  { name: 'reopenNotification', kind: 'invoke', channel: 'notifications:reopen' },
   { name: 'openRequests', kind: 'invoke', channel: 'requests:snapshot' },
   { name: 'openRequestCount', kind: 'invoke', channel: 'requests:count' },
   { name: 'onAttentionChanged', kind: 'on', channel: 'attention:changed' },

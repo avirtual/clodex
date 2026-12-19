@@ -1836,6 +1836,34 @@ function initStores(userDataPath, {
     },
   };
 
+  const CLOSE_STATES = new Set(['answered', 'withdrawn', 'superseded', 'handled']);
+  const SEAT_CLOSE_STATES = new Set(['withdrawn', 'superseded']);
+  const CLOSE_REASON_MAX = 200;
+  const idText = (v) => (typeof v === 'string' && v ? v : null);
+  function raiserOf(r) {
+    if (!r || typeof r !== 'object' || !idText(r.seat)) return null;
+    return { seat: r.seat, team: idText(r.team), teamRoot: idText(r.teamRoot), born: Number.isFinite(r.born) ? r.born : null };
+  }
+  function actorOf(by) {
+    if (!by || typeof by !== 'object') return null;
+    if (by.kind === 'operator') return { kind: 'operator' };
+    if (by.kind !== 'seat' || !idText(by.seat)) return null;
+    return { kind: 'seat', seat: by.seat, team: idText(by.team), ...(by.onBehalf === true ? { onBehalf: true } : {}) };
+  }
+  function applyClose(rec, { state, by, reason, at }) {
+    if (rec.closedAt != null) return { ok: true, already: true };
+    const history = Array.isArray(rec.history) ? rec.history : [];
+    const reopened = history.reduce((m, e) => (e && e.event === 'reopen' && Number.isFinite(e.at) && e.at > m ? e.at : m), -Infinity);
+    if (at < reopened) return { ok: false, code: 'reopened' };
+    const why = String(reason == null ? '' : reason).split('\n')[0].trim().slice(0, CLOSE_REASON_MAX);
+    rec.closedAt = at;
+    rec.closedState = state;
+    rec.closedBy = by;
+    rec.closedReason = why;
+    rec.history = [...history, { event: 'close', at, state, by, reason: why }];
+    return { ok: true };
+  }
+
   const notifications = {
     _listeners: [],
     onChange(fn) {
@@ -1879,7 +1907,7 @@ function initStores(userDataPath, {
       kept.sort((a, b) => (b.rec.createdAt - a.rec.createdAt) || (b.i - a.i));
       return { items: kept.slice(0, n).map((e) => e.rec), hasMore: kept.length > n };
     },
-    add({ from, workspaceId = null, body = '', sourceId = null, kind = null }) {
+    add({ from, workspaceId = null, body = '', sourceId = null, kind = null, ask = false, raisedBy = null }) {
       const all = this._load();
       const src = typeof sourceId === 'string' && sourceId ? sourceId : null;
       if (src) {
@@ -1895,6 +1923,8 @@ function initStores(userDataPath, {
         readAt: null,
         ...(src ? { sourceId: src } : {}),
         ...(typeof kind === 'string' && kind ? { kind } : {}),
+        ...(ask === true ? { ask: true } : {}),
+        ...(raiserOf(raisedBy) ? { raisedBy: raiserOf(raisedBy) } : {}),
       };
       all.push(rec);
       if (!this._save(all)) throw new Error('notifications.json could not be written');
@@ -1939,9 +1969,39 @@ function initStores(userDataPath, {
       if (rec.readAt == null) rec.readAt = now;
       rec.repliedAt = now;
       rec.reply = String(reply == null ? '' : reply);
+      if (rec.ask === true) applyClose(rec, { state: 'answered', by: { kind: 'operator' }, reason: '', at: now });
       if (!this._save(all)) throw new Error('notifications.json could not be written');
       this._emit({ kind: 'replied', id, unread: this.unreadCount() });
       return rec;
+    },
+    close(id, { state, by, reason = '', at = Date.now() } = {}) {
+      if (!CLOSE_STATES.has(state)) return { ok: false, code: 'bad-state' };
+      const actor = actorOf(by);
+      if (!actor) return { ok: false, code: 'bad-actor' };
+      if (actor.kind === 'seat' && !SEAT_CLOSE_STATES.has(state)) return { ok: false, code: 'operator-only' };
+      const all = this._load();
+      const rec = all.find((n) => n.id === id);
+      if (!rec) return { ok: false, code: 'unknown' };
+      const r = applyClose(rec, { state, by: actor, reason, at });
+      if (!r.ok || r.already) return { ...r, note: rec };
+      if (!this._save(all)) throw new Error('notifications.json could not be written');
+      this._emit({ kind: 'closed', id, unread: this.unreadCount() });
+      return { ok: true, note: rec };
+    },
+    handled(id, reason = '') {
+      return this.close(id, { state: 'handled', by: { kind: 'operator' }, reason });
+    },
+    reopen(id, { at = Date.now() } = {}) {
+      const all = this._load();
+      const rec = all.find((n) => n.id === id);
+      if (!rec) return { ok: false, code: 'unknown' };
+      if (rec.closedAt == null) return { ok: true, already: true, note: rec };
+      const history = Array.isArray(rec.history) ? rec.history : [];
+      rec.history = [...history, { event: 'reopen', at, by: { kind: 'operator' } }];
+      for (const k of ['closedAt', 'closedState', 'closedBy', 'closedReason']) delete rec[k];
+      if (!this._save(all)) throw new Error('notifications.json could not be written');
+      this._emit({ kind: 'reopened', id, unread: this.unreadCount() });
+      return { ok: true, note: rec };
     },
     unreadCount() { return this._load().reduce((n, r) => n + (r.readAt == null ? 1 : 0), 0); },
   };

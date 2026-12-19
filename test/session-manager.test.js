@@ -14763,10 +14763,12 @@ function mkNotify({ addThrows = null } = {}) {
     log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
   });
   const replies = [];
+  const acks = [];
   m._injectText = (_s, t) => replies.push(t);
+  m._injectTextPassive = (_s, t) => acks.push(t);
   m._broadcast = (_c, msg) => ipc.push(msg);
   const session = { name: 't1', agentType: 'claude', workspaceId: 'ws-1' };
-  return { m, session, added, toasts, ipc, replies };
+  return { m, session, added, toasts, ipc, replies, acks };
 }
 
 test('_handleShoutIntent: a store that refuses the save bounces loudly, raises nothing, archives nothing', () => {
@@ -14783,10 +14785,11 @@ test('_handleShoutIntent: a store that refuses the save bounces loudly, raises n
   assert.strictEqual(archived, 0);
 });
 
-test('_handleShoutIntent: valid note is silent, stored, toasted, and broadcast', () => {
-  const { m, session, added, toasts, ipc, replies } = mkNotify();
+test('_handleShoutIntent: valid note is acknowledged passively with its id, stored, toasted, and broadcast', () => {
+  const { m, session, added, toasts, ipc, replies, acks } = mkNotify();
   m._handleShoutIntent(session, 'blocked on which API to use');
-  assert.strictEqual(replies.length, 0); // silent success
+  assert.strictEqual(replies.length, 0);
+  assert.deepStrictEqual(acks, ['[agent:shout] note nt01 raised']);
   assert.deepStrictEqual(added, [{ from: 't1', workspaceId: 'ws-1', body: 'blocked on which API to use' }]);
   // OS notification fires unconditionally (title = sender, body = first line).
   assert.strictEqual(toasts.length, 1);
