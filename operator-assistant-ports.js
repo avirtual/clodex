@@ -52,6 +52,14 @@ function idleText(ts, nowMs) {
   return `last ${Math.floor(s / 3600)}h`;
 }
 
+const TICKET_NAMED_RE = /(?<![A-Za-z0-9_-])t\d{2,9}(?![A-Za-z0-9_-])/g;
+const SEAT_NAMED_RE = /(?<![A-Za-z0-9._-])[A-Za-z][A-Za-z0-9._]*-[A-Za-z0-9._-]{1,62}(?![A-Za-z0-9_-])/g;
+
+function noteFacts(n, nowMs) {
+  const at = Number.isFinite(n.createdAt) ? n.createdAt : NaN;
+  return { read: n.readAt != null, ageMs: Number.isFinite(at) ? Math.max(0, nowMs - at) : null };
+}
+
 function ticketId(t) {
   if (t && typeof t === 'object') return typeof t.id === 'string' ? t.id : null;
   return typeof t === 'string' ? t : null;
@@ -405,11 +413,13 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     const counted = unread && !members && Number.isFinite(r.value.unread);
     const total = counted ? r.value.unread : notes.length;
     const atLeast = !counted && served >= INBOX_PAGE;
+    const nowMs = now();
     return { total, atLeast, notes: notes.slice(0, cap).map((n) => ({
       id: n.id,
       from: typeof n.from === 'string' ? n.from : null,
       time: Number.isFinite(n.createdAt) ? new Date(n.createdAt).toISOString() : null,
       text: headBytes(String(n.body == null ? '' : n.body), NOTE_CAP),
+      ...noteFacts(n, nowMs),
     })) };
   }
 
@@ -555,7 +565,7 @@ function reachVia(opClient) {
 
 function createLocalPorts({
   ticketsStore, loadManifest, teamOfSeat = null, sessions, transcriptPath, tailMessages,
-  execFile, fs, path, notifications, recordsLib, recordsRoot, hostInfo = null, teamReads = null, now = Date.now,
+  execFile, fs, path, notifications, recordsLib, recordsRoot, hostInfo = null, teamReads = null, archivedSeats = null, now = Date.now,
 }) {
   const manifestOf = (team) => {
     if (typeof team !== 'string' || !team) return null;
@@ -741,12 +751,50 @@ function createLocalPorts({
       });
     }
     list = list.map((n, i) => ({ n, i })).sort((a, b) => ((b.n.createdAt || 0) - (a.n.createdAt || 0)) || (b.i - a.i)).map((e) => e.n);
+    const nowMs = now();
+    const subjectOf = subjects();
     return { total: list.length, atLeast: false, notes: list.slice(0, Math.max(1, limit)).map((n) => ({
       id: n.id,
       from: typeof n.from === 'string' ? n.from : null,
       time: Number.isFinite(n.createdAt) ? new Date(n.createdAt).toISOString() : null,
       text: headBytes(String(n.body == null ? '' : n.body), NOTE_CAP),
+      ...noteFacts(n, nowMs),
+      ...subjectOf(n),
     })) };
+  }
+
+  function subjects() {
+    let archived = new Map();
+    try { archived = new Map((typeof archivedSeats === 'function' ? archivedSeats() : null) || []); } catch { archived = new Map(); }
+    const boards = new Map();
+    const boardOf = (team) => {
+      if (!boards.has(team)) { let rows = null; try { rows = boardRows(team); } catch { rows = null; } boards.set(team, rows); }
+      return boards.get(team);
+    };
+    return (n) => {
+      const body = String(n.body == null ? '' : n.body);
+      const from = typeof n.from === 'string' ? n.from : null;
+      let team = null;
+      if (from && typeof teamOfSeat === 'function') { try { team = teamOfSeat(from) || null; } catch { team = null; } }
+      const rows = team ? boardOf(team) : null;
+      const open = [];
+      const closed = [];
+      for (const id of new Set(body.match(TICKET_NAMED_RE) || [])) {
+        const t = Array.isArray(rows) ? rows.find((x) => x && x.id === id) : null;
+        if (!t) continue;
+        const merged = (Array.isArray(t.events) ? t.events : []).some((e) => e && e.kind === 'merged');
+        if (merged) closed.push(`${id} merged`);
+        else if (t.state === 'cancelled') closed.push(`${id} cancelled`);
+        else open.push(`${id} ${typeof t.state === 'string' ? t.state : 'not closed'}`);
+      }
+      const names = new Set([...(body.match(SEAT_NAMED_RE) || [])].filter((x) => x !== from));
+      if (from && archived.has(from)) names.add(from);
+      for (const name of names) {
+        if (archived.has(name)) closed.push(`seat ${name} archived`);
+        else if (rowOf(name)) open.push(`seat ${name} live`);
+      }
+      return { closed: closed.length && !open.length ? true : open.length ? false : null, subjects: [...closed, ...open] };
+    };
   }
 
   const teamRead = async (what, q) => {
@@ -767,13 +815,14 @@ function createLocalPorts({
     const metas = retrieve.catalog(loaded.records, index.rows);
     const show = (e) => {
       const m = metas.get(e.record.id);
-      const mark = m.successors.length ? `${m.id} is superseded by ${m.ends.join(', ')}; read ${m.ends.join(', ')} for the current position.\n` : '';
+      const part = m.full ? '' : ` in clause ${[...m.clauses.keys()].join(', ')}`;
+      const mark = m.successors.length ? `${m.id} is superseded by ${m.by}${part}; read ${m.ends.join(', ')} for the current position.\n` : '';
       const shown = recordsLib.formatShow(e, loaded, index);
       const cut = shown.indexOf('\n');
       const first = cut < 0 ? shown : shown.slice(0, cut);
-      return `${mark}${first}, dated ${retrieve.recordDate(e.record)}${cut < 0 ? '' : shown.slice(cut)}\n${retrieve.recordedLine(e.record)}`;
+      return `${mark}${first}, dated ${retrieve.recordDate(e.record)}${cut < 0 ? '' : retrieve.markedText(shown.slice(cut), m, metas)}\n${retrieve.recordedLine(e.record)}`;
     };
-    const { out, left } = capped(found.map(show), more);
+    const { out, left } = capped(retrieve.currentFirst(found, (e) => metas.get(e.record.id)).map(show), more);
     return [...out, ...(missing.length ? [`not found in ${scope}: ${missing.join(', ')}`] : []), ...(left ? [more(left)] : [])].join('\n');
   }
 

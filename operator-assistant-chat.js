@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const card = require('./operator-assistant-card.js');
 const context = require('./operator-assistant-context.js');
 const retrieve = require('./operator-assistant-retrieve.js');
+const { terms } = require('./hint-retrieve.js');
 const topics = require('./operator-assistant-topics.js');
 const router = require('./operator-assistant-router.js');
 const { createRouting } = require('./operator-assistant-routing.js');
@@ -126,11 +127,27 @@ const CONSULT_UNSEEN = 'the operator has not seen this: your answer must carry i
 const BACK_RE = /\bI(?:'ve| have)?\s+(?:already\s+)?(?:answered|covered|listed|gave|given|shown|said)\b[^.\n]{0,40}\b(?:above|earlier)\b|\b[Nn]othing new to (?:answer|add)\b/;
 const MARK_RE = /\bt\d{3,}\b|\bv\d+\.\d+\.\d+\b|#\d+\b/g;
 
+const CARRIED_SHARE = 0.3;
+const CLAIMS_LINE_RE = /^claims:.*$/gm;
+
+function wordsOf(text) {
+  return new Set(terms(String(text).replace(CLAIMS_LINE_RE, '')).map((w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w)));
+}
+
+function lacksConsult(text, answers) {
+  const said = answers.map((a) => String(a.text)).join('\n');
+  const marks = new Set([...(said.match(MARK_RE) || []), ...retrieve.namedIds(said)]);
+  if (!marks.size || [...marks].some((m) => text.includes(m))) return false;
+  const want = wordsOf(said);
+  if (!want.size) return false;
+  const have = wordsOf(text);
+  return [...want].filter((w) => have.has(w)).length / want.size < CARRIED_SHARE;
+}
+
 function handBack(shown, answers) {
   if (!Array.isArray(answers) || !answers.length) return null;
   const text = String(shown || '');
-  const marks = new Set(answers.flatMap((a) => String(a.text).match(MARK_RE) || []));
-  const dropped = marks.size > 0 && ![...marks].some((m) => text.includes(m));
+  const dropped = lacksConsult(text, answers);
   const back = BACK_RE.test(text);
   if (!back && !dropped) return null;
   const relayed = answers.length === 1 ? answers[0].text : answers.map((a) => `From ${a.thread}:\n\n${a.text}`).join('\n\n');
