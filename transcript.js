@@ -8,7 +8,7 @@ const {
 } = require('./transcript-readers');
 const { imagesOf, clientTagOf } = require('./transcript-records');
 
-const PEER_FROM_RE = /(?:^|\n)\[agent:from (?!user\])[^\]\s]+\]/;
+const LABELLED_LINE_RE = /(?:^|\n)\[agent:(?:from (?!user\])[^\]\s]+|[a-z-]+)\]/;
 
 // Panel/phone sends carry the operator delivery label; every consumer of
 // jsonlToMessages renders the operator's own chat, so drop it (peer labels like
@@ -221,7 +221,7 @@ function foldMessages(records) {
       if (!r.role) continue;
       const interim = r.role === 'assistant' && !(i === lastAssistant && tailFinal);
       const prev = messages[messages.length - 1];
-      const split = prev && (prev.compact || r.compact || (r.operator && PEER_FROM_RE.test(prev.text)));
+      const split = prev && (prev.compact || r.compact || (r.operator && LABELLED_LINE_RE.test(prev.text)));
       if (prev && prev.role === r.role && prev.interim === interim && !split) {
         if (r.role === 'user') {
           const offset = markMax.has(prev) ? markMax.get(prev) : maxImageMark(prev.text, prev.images);

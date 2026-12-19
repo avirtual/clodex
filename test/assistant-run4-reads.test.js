@@ -71,6 +71,31 @@ test('a transcript keeps a compaction summary as its own marked message and the 
   ]);
 });
 
+test('the operator\'s words right after a host notice stay their own message and row', async () => {
+  const u = (text) => ({ type: 'user', message: { role: 'user', content: text }, timestamp: '2026-12-18T22:40:00.000Z' });
+  const file = path.join(mkTmpRoot('assistant-run4-host-op-'), 'lead.jsonl');
+  fs.writeFileSync(file, `${[u('[agent:task] t1 added'), u('[agent:from user] ship it')].map((l) => JSON.stringify(l)).join('\n')}\n`);
+  const messages = jsonlToMessages(file);
+  assert.deepStrictEqual(messages.map((m) => [m.seq, m.role, m.text]), [
+    [0, 'user', '[agent:task] t1 added'],
+    [1, 'user', 'ship it'],
+  ]);
+  const ports = createLocalPorts({
+    ticketsStore: { read: () => [], withArchive: (root, r) => r },
+    loadManifest: () => ({ name: 'clodex', root: '/r/c', lead: 'lead' }),
+    teamOfSeat: () => 'clodex',
+    sessions: () => [{ name: 'lead', team: 'clodex', activityTs: NOW }],
+    transcriptPath: (s) => `/t/${s}`,
+    tailMessages: () => ({ ok: true, messages }),
+    fs: {}, path, now: () => NOW,
+  });
+  const out = await ports.seatOutput({ seat: 'lead', limit: 20, speakers: true });
+  assert.deepStrictEqual(out.rows, [
+    '#0 [the host told this seat ([agent:task])] t1 added',
+    '#1 [the operator wrote to this seat] ship it',
+  ]);
+});
+
 test('seat output of a seat on another machine labels its rows the same way', async () => {
   const client = { forNode: () => ({ get: async () => ({ ok: true, value: { ok: true, messages: LEAD_TRANSCRIPT } }) }) };
   const remote = createRemotePorts({ client, baseUrlOf: () => 'http://m:7900', now: () => NOW });
