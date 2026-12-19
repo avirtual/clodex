@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Assistant: your own questions are answered by a stronger model, automatic checks stay on the lighter one, and each answer's cost is recorded at the rate of the model that gave it.
+
 ## 5.259.0 — 2026-12-19
 
 - Remote terminal: a command sent to a nested shell on another machine no longer occasionally arrives without its first character when that machine is busy.
