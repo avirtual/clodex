@@ -9,7 +9,7 @@ const { PassThrough, Writable } = require('node:stream');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
 const { createPool } = require('../operator-assistant-pool.js');
-const { createConversation, MODEL, OPERATOR_MODEL } = require('../operator-assistant-chat.js');
+const { createConversation, MODEL, STRONG_MODEL } = require('../operator-assistant-chat.js');
 const { createTools } = require('../operator-assistant-tools.js');
 const { createProc } = require('../operator-assistant-proc.js');
 const { createService } = require('../operator-assistant-service.js');
@@ -202,6 +202,7 @@ function world() {
 
 test('below clodent 0.11.1 the operator\'s turns stay on the other model and the state says so once, with no warning per turn; a changed binary is read again and lifts it', async () => {
   const w = world();
+  fs.writeFileSync(path.join(w.home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting: 'off', operatorModel: STRONG_MODEL }));
   let found = '0.11.0';
   const svc = createService(w.deps(() => ({ version: found, ok: true })));
   try {
@@ -215,18 +216,61 @@ test('below clodent 0.11.1 the operator\'s turns stay on the other model and the
     fs.utimesSync(w.bin, new Date(NOON), new Date(NOON + 60000));
     assert.strictEqual((await svc.send({ text: '@clodex three' })).ok, true);
     assert.deepStrictEqual(w.versions, [w.bin, w.bin]);
-    assert.deepStrictEqual(w.spawnModels(), [MODEL, OPERATOR_MODEL]);
-    assert.deepStrictEqual(svc.state().models, { operator: OPERATOR_MODEL, other: MODEL, clodent: '0.11.1' });
+    assert.deepStrictEqual(w.spawnModels(), [MODEL, STRONG_MODEL]);
+    assert.deepStrictEqual(svc.state().models, { operator: STRONG_MODEL, other: MODEL, clodent: '0.11.1' });
   } finally {
     svc.dispose();
   }
+});
+
+test('a home without operatorModel answers the operator on the lighter model, below the clodent gate too, with no gate note', async () => {
+  const w = world();
+  const svc = createService(w.deps(() => ({ version: '0.11.0', ok: true })));
+  try {
+    assert.deepStrictEqual(svc.state().models, { operator: 'claude-sonnet-5-5', other: 'claude-sonnet-5-5', clodent: '0.11.0' });
+    assert.strictEqual((await svc.send({ text: '@clodex one' })).ok, true);
+    assert.deepStrictEqual(w.spawnModels(), ['claude-sonnet-5-5']);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('a fresh home with no config file reports the lighter model for the operator', () => {
+  const w = world();
+  fs.rmSync(path.join(w.home, 'config.json'));
+  const svc = createService(w.deps(() => ({ version: '0.11.1', ok: true })));
+  try {
+    assert.deepStrictEqual([svc.state().models.operator, svc.state().models.other], ['claude-sonnet-5-5', 'claude-sonnet-5-5']);
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('an explicit operatorModel in config.json survives and answers the operator', async () => {
+  const w = world();
+  fs.writeFileSync(path.join(w.home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting: 'off', operatorModel: 'claude-fable-5-2' }));
+  const svc = createService(w.deps(() => ({ version: '0.11.1', ok: true })));
+  try {
+    assert.deepStrictEqual(svc.state().models, { operator: 'claude-fable-5-2', other: 'claude-sonnet-5-5', clodent: '0.11.1' });
+    assert.strictEqual((await svc.send({ text: '@clodex one' })).ok, true);
+    assert.deepStrictEqual(w.spawnModels(), ['claude-fable-5-2']);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(w.home, 'config.json'), 'utf8')).operatorModel, 'claude-fable-5-2');
+  } finally {
+    svc.dispose();
+  }
+});
+
+test('the phone and web surfaces have no path to operatorModel: remote.js and the phone page never name it or setConfig, and web-host builds no Assistant channels', () => {
+  const root = path.join(__dirname, '..');
+  for (const f of ['remote.js', path.join('renderer', 'remote.html')]) assert.deepStrictEqual([f, /operatorModel|setConfig/.test(fs.readFileSync(path.join(root, f), 'utf8'))], [f, false]);
+  assert.ok(fs.readFileSync(path.join(root, 'web-host.js'), 'utf8').includes('enableOpAssistant: false'));
 });
 
 test('both models are settings: setConfig takes a model id for each and the next operator turn runs on it; anything else is refused', async () => {
   const w = world();
   const svc = createService(w.deps(() => ({ version: '0.11.1', ok: true })));
   try {
-    assert.deepStrictEqual(svc.state().models, { operator: 'claude-fable-5-2', other: 'claude-sonnet-5-5', clodent: '0.11.1' });
+    assert.deepStrictEqual(svc.state().models, { operator: 'claude-sonnet-5-5', other: 'claude-sonnet-5-5', clodent: '0.11.1' });
     assert.deepStrictEqual(await svc.setConfig({ operatorModel: 'Not A Model' }), { ok: false, problems: ['operatorModel must be a model id'] });
     assert.deepStrictEqual(await svc.setConfig({ model: 7 }), { ok: false, problems: ['model must be a model id'] });
     assert.deepStrictEqual(await svc.setConfig({ operatorModel: 'claude-opus-5-5', model: 'claude-haiku-5-5' }), { ok: true, problems: [] });

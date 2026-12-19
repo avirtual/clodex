@@ -13,6 +13,12 @@ const ACTING = [
   { value: 'off', label: 'Off', tip: 'Prevents new Assistant actions and stops every running answer.' },
 ];
 
+const STRONG_COST = 'about 4 to 5 times the cost per answer';
+const OPERATOR_MODELS = [
+  { value: 'claude-sonnet-5-5', label: 'Lighter', tip: 'Answers your own questions on the lighter model (default).' },
+  { value: 'claude-fable-5-2', label: 'Stronger', tip: `Answers your own questions on the stronger model, ${STRONG_COST}.` },
+];
+
 const REFUSALS = {
   'no-thread': 'no thread: start with @scope',
   'unknown-thread': 'unknown thread',
@@ -354,6 +360,13 @@ function actingView(acting) {
   return ACTING.map((a) => ({ ...a, on: a.value === acting }));
 }
 
+function operatorModelView(models) {
+  const m = models || {};
+  const strong = !!m.note || (!!m.operator && m.operator !== m.other);
+  const options = OPERATOR_MODELS.map((o, i) => ({ ...o, on: m.operator ? (i === 1) === strong : false }));
+  return { options, line: m.note || `Stronger: ${STRONG_COST}` };
+}
+
 function threadOptions(state) {
   const out = [];
   for (const s of (state && Array.isArray(state.scopes) ? state.scopes : [])) {
@@ -543,10 +556,19 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   phoneBox.type = 'checkbox';
   phoneBox.addEventListener('change', () => setPhone(phoneBox.checked === true));
   phone.append(phoneBox);
+  const opModel = el('div', 'assistant-acting assistant-opmodel');
+  const opModelLabel = el('span', 'assistant-acting-label', 'Your questions');
+  const opModelButtons = OPERATOR_MODELS.map((o) => {
+    const b = button('assistant-acting-opt', o.label, () => setOperatorModel(o.value), o.tip);
+    b.dataset.model = o.value;
+    return b;
+  });
+  const opModelLine = el('span', 'assistant-acting-label assistant-opmodel-line');
+  opModel.append(opModelLabel, ...opModelButtons, opModelLine);
   const tabSpend = button('assistant-tab', 'Spend', () => setView('spend'));
   const tabMembers = button('assistant-tab', 'Members', () => setView('members'));
   const stop = button('assistant-stop', 'Stop', () => stopShown());
-  head.append(tabLog, tabAct, tabSpend, tabMembers, acting, phone, stop);
+  head.append(tabLog, tabAct, tabSpend, tabMembers, acting, opModel, phone, stop);
 
   const needs = el('div', 'assistant-needs');
   const needsMsg = el('span', 'assistant-needs-text');
@@ -669,6 +691,13 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     });
   }
 
+  function setOperatorModel(value) {
+    return call('opAssistantSetConfig', { operatorModel: value }).then((r) => {
+      refusal.textContent = r && r.ok === false ? `Model not changed: ${(r.problems || []).join('; ') || refusalText(r)}` : '';
+      return refreshState();
+    });
+  }
+
   function compose(text) {
     input.value = text;
     setView('log');
@@ -748,6 +777,10 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     for (const b of actingButtons) b.classList.toggle('on', b.dataset.value === s.acting);
     phoneBox.checked = s.phone === true;
     phone.hidden = s.enabled !== true;
+    const mv = operatorModelView(s.models);
+    for (const b of opModelButtons) b.classList.toggle('on', mv.options.some((o) => o.on && o.value === b.dataset.model));
+    opModelLine.textContent = mv.line;
+    opModel.hidden = s.enabled !== true || !s.models;
     stop.hidden = s.proc !== 'busy';
     const opts = threadOptions(s);
     threadSel.replaceChildren(...opts.map((o) => {
@@ -1087,6 +1120,7 @@ module.exports = {
   countsTowardBadge,
   costLine,
   actingView,
+  operatorModelView,
   threadOptions,
   needsText,
   workingMarks,
