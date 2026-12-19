@@ -155,7 +155,7 @@
   },
   {
     "name": "releases",
-    "description": "Which versions were released in a period: the version tags (vX.Y.Z) created inside the window in the team root's git repository, newest first, each with its tag time and its commit subject, read live from git on every call, never from records. Up to 40 per reply: the reply says how many there were in the window, and when it is cut it ends its head with an INCOMPLETE line naming the after value that reads the next ones. When the root is not a git repository or has no version tags, the reply says so and lists none. Omit team to use your job's team.",
+    "description": "Which versions were released in a period: the version tags (vX.Y.Z) created inside the window in the team root's git repository, newest first, each with its tag time, its commit subject, the tickets merged between it and the previous tag (id and title) and the bullet count of its CHANGELOG section, read live from git and the ticket store on every call, never from records. Up to 40 per reply: the reply says how many there were in the window, and when it is cut it ends its head with an INCOMPLETE line naming the after value that reads the next ones. When the root is not a git repository or has no version tags, the reply says so and lists none. Omit team to use your job's team.",
     "inputSchema": {
       "type": "object",
       "properties": {

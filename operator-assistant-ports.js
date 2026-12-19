@@ -57,30 +57,79 @@ function ticketId(t) {
   return typeof t === 'string' ? t : null;
 }
 
-function shownMessages(messages, limit, after) {
+function shownMessages(messages, limit, after, speakers = false) {
   const cursor = after === undefined ? null : Number(after);
-  let list = messages.filter((m) => m && m.role === 'assistant' && typeof m.text === 'string' && m.text && !m.interim);
+  const kept = (m) => (m.role === 'assistant' && !m.interim) || (speakers && m.role === 'user');
+  let list = messages.filter((m) => m && typeof m.text === 'string' && m.text && kept(m));
   if (cursor !== null && Number.isFinite(cursor)) list = list.filter((m) => m.seq > cursor);
   return list.slice(-Math.max(1, limit));
 }
 
-function outputOf(messages, limit, after, times) {
-  const rows = outputLines(messages, limit, after);
+const DM_LINE_RE = /^\s*\[agent:dm ([^\s\]]+)(?: urgent)?\][ \t]?/;
+const DONE_LINE_RE = /^\s*\[agent:task done ([^\s\]]+)\][ \t]?/;
+const FROM_LINE_RE = /^\s*\[agent:from ([^\s\]]+)\][ \t]?/;
+const INTENT_LINE_RE = /^\s*\\?\[agent:[a-z]/;
+const END_LINE_RE = /^\s*\[agent:end\]\s*$/;
+
+function ownParts(text) {
+  const parts = [];
+  let cur = { label: 'this seat wrote', lines: [] };
+  const close = (next) => { parts.push(cur); cur = next; };
+  for (const line of String(text).split('\n')) {
+    const dm = DM_LINE_RE.exec(line);
+    const done = dm ? null : DONE_LINE_RE.exec(line);
+    if (dm) close({ label: `this seat sent to ${dm[1]}`, lines: [line.slice(dm[0].length)] });
+    else if (done) close({ label: `this seat sent its report closing ticket ${done[1]}`, lines: [line.slice(done[0].length)] });
+    else if (END_LINE_RE.test(line) && cur.body) close({ label: 'this seat wrote', lines: [] });
+    else if (INTENT_LINE_RE.test(line) && cur.body) close({ label: 'this seat wrote', lines: [line] });
+    else cur.lines.push(line);
+    if (dm || done) cur.body = true;
+  }
+  parts.push(cur);
+  return parts;
+}
+
+function userParts(text) {
+  const parts = [];
+  let cur = { label: 'the operator wrote to this seat', lines: [] };
+  for (const line of String(text).split('\n')) {
+    const from = FROM_LINE_RE.exec(line);
+    if (!from) { cur.lines.push(line); continue; }
+    parts.push(cur);
+    cur = from[1] === 'user'
+      ? { label: 'the operator wrote to this seat', lines: [line.slice(from[0].length)] }
+      : { label: `this seat received from ${from[1]}`, lines: [line.slice(from[0].length)] };
+  }
+  parts.push(cur);
+  return parts;
+}
+
+function messageRows(m, speakers) {
+  if (!speakers) return [`#${m.seq} ${m.text}`];
+  const parts = m.role === 'user' ? userParts(m.text) : ownParts(m.text);
+  return parts.map((p) => ({ label: p.label, text: p.lines.join('\n').trim() })).filter((p) => p.text).map((p) => `#${m.seq} [${p.label}] ${p.text}`);
+}
+
+function outputOf(messages, limit, after, times, speakers = false) {
+  const rows = outputLines(messages, limit, after, speakers);
   if (!times) return rows;
-  const list = shownMessages(messages, limit, after);
+  const list = shownMessages(messages, limit, after, speakers);
   const ts = list.length ? Date.parse(list[list.length - 1].ts) : NaN;
   return { rows, lastAt: Number.isFinite(ts) ? ts : null };
 }
 
-function outputLines(messages, limit, after) {
-  const list = shownMessages(messages, limit, after);
+function outputLines(messages, limit, after, speakers = false) {
+  const list = shownMessages(messages, limit, after, speakers);
   const out = [];
   let room = OUTPUT_CAP;
   for (let i = list.length - 1; i >= 0 && room > 0; i -= 1) {
-    const line = `#${list[i].seq} ${list[i].text}`;
-    const bytes = Buffer.byteLength(line);
-    if (bytes <= room) { out.unshift(line); room -= bytes; continue; }
-    if (!out.length) out.unshift(tailBytes(line, room));
+    const lines = messageRows(list[i], speakers);
+    const bytes = lines.reduce((n, l) => n + Buffer.byteLength(l), 0);
+    if (bytes <= room) { out.unshift(...lines); room -= bytes; continue; }
+    if (out.length) break;
+    const last = lines[lines.length - 1];
+    const head = speakers ? (/^#\d+ \[[^\]\n]*\] /.exec(last) || [''])[0] : '';
+    out.unshift(`${head}${tailBytes(last.slice(head.length), Math.max(0, room - Buffer.byteLength(head)))}`);
     break;
   }
   return out;
@@ -229,13 +278,13 @@ function createPeerPorts({ connection, now = Date.now }) {
     }));
   }
 
-  async function seatOutput({ node, team, seat, limit = 20, after, times = false } = {}) {
+  async function seatOutput({ node, team, seat, limit = 20, after, times = false, speakers = false } = {}) {
     const { conn, out: roster } = await teamSeats(node, team);
     if (!Array.isArray(roster)) return roster;
     if (!roster.some((x) => x.seat === seat) || !liveSessions(conn).some((r) => r.name === seat)) return null;
     const { r } = await ask(node, (c, cb) => c.transcript(seat, { limit: 500 }, cb));
     if (!r.ok) return r.code === 'not found' ? null : unavailable(why(r));
-    return scrub(conn, outputOf(r.value, limit, after, times));
+    return scrub(conn, outputOf(r.value, limit, after, times, speakers));
   }
 
   return {
@@ -314,14 +363,14 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     return rows.filter((s) => s && typeof s.name === 'string').map((s) => seatRow({ name: s.name, role: roles.get(s.name) || null, activity: s.activity, activityTs: s.activityTs, attention: s.attention, ticket: held.get(s.name) || null }, team, nowMs));
   }
 
-  async function seatOutput({ node, team, seat, limit = 20, after, times = false } = {}) {
+  async function seatOutput({ node, team, seat, limit = 20, after, times = false, speakers = false } = {}) {
     const query = { limit: 500 };
     const cursor = after === undefined || after === null ? NaN : Number(after);
     if (Number.isFinite(cursor)) query.since = Math.max(0, Math.floor(cursor) + 1);
     const r = await get(node, ['teams', team, 'seats', seat, 'output'], query);
     if (!r.ok) return miss(r);
     const messages = listOf(r.value, 'messages');
-    return messages ? outputOf(messages, limit, undefined, times) : malformed();
+    return messages ? outputOf(messages, limit, undefined, times, speakers) : malformed();
   }
 
   async function seatFiles({ node, team, seat, kind, path: at } = {}) {
@@ -570,7 +619,7 @@ function createLocalPorts({
     return liveRows().filter((r) => teamOfRow(r) === team).map((r) => seatRow(r, team, nowMs));
   }
 
-  async function seatOutput({ seat, team, limit = 20, after, times = false } = {}) {
+  async function seatOutput({ seat, team, limit = 20, after, times = false, speakers = false } = {}) {
     const row = rowOf(seat);
     if (!row) return null;
     if (team !== undefined && teamOfRow(row) !== team) return null;
@@ -579,7 +628,7 @@ function createLocalPorts({
     if (!file) return null;
     const tail = tailMessages(file);
     if (!tail || !tail.ok || !Array.isArray(tail.messages)) return null;
-    return outputOf(tail.messages, limit, after, times);
+    return outputOf(tail.messages, limit, after, times, speakers);
   }
 
   function git(cwd, args) {
