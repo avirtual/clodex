@@ -24,6 +24,12 @@ const NOTES = [
   { id: 'gone1', from: 'clodex', createdAt: NOW - 5 * HOUR, readAt: null, body: 'Seat old-seat cannot start: a Claude Code boot dialog is up in its terminal.' },
 ];
 const RECORD = 'clodex-20261217-aa01';
+const LEAD_ACTOR = { kind: 'seat', seat: 'clodex', team: 'clodex', onBehalf: true };
+const ASKS = [
+  { id: 'ask1', from: 'clodex', createdAt: NOW - 40 * 24 * HOUR, readAt: NOW - HOUR, body: 'Ship the next release before the debian run? Say which.', ask: true, raisedBy: { seat: 'clodex', team: 'clodex', teamRoot: '/r/c', born: 7 } },
+  { id: 'askc', from: 'clodex', createdAt: NOW - 3 * HOUR, readAt: null, body: 'Keep the old route? Say which.', ask: true, raisedBy: { seat: 'clodex', team: 'clodex', teamRoot: '/r/c', born: 7 },
+    closedAt: NOW - HOUR, closedState: 'superseded', closedBy: LEAD_ACTOR, closedReason: 'the new route shipped', history: [{ event: 'close', at: NOW - HOUR, state: 'superseded', by: LEAD_ACTOR, reason: 'the new route shipped' }] },
+];
 
 let root, server, port, clients, inboxOnly, withTicket, withSeats, withAll;
 const SEAT_MARKS = ['seat clodex-diag-1 live', 'seat old-seat archived'];
@@ -56,7 +62,7 @@ before(async () => {
     loadManifest: (n) => (n === 'clodex' ? { name: 'clodex', root: '/r/c', lead: 'clodex' } : null),
     teamOfSeat: (s) => (s === 'clodex' ? 'clodex' : null),
     sessions: () => [{ name: 'clodex', team: 'clodex' }, { name: 'clodex-diag-1', team: 'clodex' }],
-    notifications: { list: () => NOTES },
+    notifications: { list: () => [...NOTES, ...ASKS] },
     archivedSeats: () => [['old-seat', NOW - HOUR]],
     recordsLib, recordsRoot: path.join(root, 'memory'), fs, path, now: () => NOW,
   });
@@ -73,7 +79,7 @@ before(async () => {
     port: 0, host: '127.0.0.1', pagePath: PAGE, token: OP,
     getSessions: () => [], getTranscript: async () => ({ ok: true, messages: [] }), send: () => ({ ok: true }),
     opClients: clients,
-    notifications: { page: () => ({ items: [] }), unreadCount: () => NOTES.length },
+    notifications: { page: () => ({ items: ASKS }), unreadCount: () => NOTES.length },
     getAssistant: () => ({ waitingInbox: (q) => ports.inbox({ team: q.team, unread: true, limit: q.limit, waiting: true, may: q.may || null }) }),
   });
   await server.start();
@@ -118,4 +124,22 @@ test('a client with inbox and the ticket, seats and records reads gets the full 
   };
   assert.deepStrictEqual(marks((await read(withAll.token)).json.waiting), want);
   assert.deepStrictEqual(marks((await read(OP)).json.waiting), want);
+});
+
+test('the questions ride the inbox grant alone; the seat that closed one, and the raiser\'s team, need the seats read; no host path leaves the machine', async () => {
+  const only = await read(inboxOnly.token);
+  const w = only.json.waiting;
+  assert.deepStrictEqual([w.questions.total, w.questions.rows.map((r) => r.id), w.closedForYou.rows.map((r) => [r.id, r.by, r.onBehalf])], [1, ['ask1'], [['askc', null, true]]]);
+  assert.deepStrictEqual(only.json.notes.map((n) => [n.id, n.raisedBy, n.closedBy || null, (n.history || []).map((e) => e.by)]), [
+    ['ask1', { seat: 'clodex' }, null, []],
+    ['askc', { seat: 'clodex' }, { kind: 'seat', onBehalf: true }, [{ kind: 'seat', onBehalf: true }]],
+  ]);
+  assert.ok(!only.body.includes('/r/c'), only.body);
+  const seats = await read(withSeats.token);
+  assert.deepStrictEqual(seats.json.waiting.closedForYou.rows.map((r) => [r.id, r.by]), [['askc', 'clodex']]);
+  assert.deepStrictEqual(seats.json.notes.map((n) => [n.id, n.raisedBy, n.closedBy || null]), [
+    ['ask1', { seat: 'clodex', team: 'clodex' }, null],
+    ['askc', { seat: 'clodex', team: 'clodex' }, LEAD_ACTOR],
+  ]);
+  assert.ok(!seats.body.includes('/r/c'), seats.body);
 });

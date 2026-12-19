@@ -54,6 +54,7 @@
 | `teamActivity` | read-only snapshot of one team: per-role seats and tickets, reviewer live and last, open and landed rows, 24h counts | none (reads manifest, tickets.json, this.sessions) | ticketsStore.read, matchSeatRole | ipc-handlers-team.test.js |
 | `_teamOf` | the seat's team: roster row first, then the unique root team (teamOf), else the cwd resolver when no roster dep is wired | roster.json (inference write via teamOf) | teamOf, resolveTeam | team-roster.test.js |
 | `_teamOfOrNull` | `_teamOf` with a throw read as no team | none | _teamOf | unpinned |
+| `_teamByName` | a team manifest by name, a throw or a missing team read as null | none | loadManifest | inbox-asks.test.js |
 | `_teamsOf` | the team names tied on the seat's cwd, for the ambiguity refusals | none | teamsOfCwd | unpinned |
 | `_teamsOfRoot` | the team names owning a root, empty when none | none | teamsOfCwd, resolveTeam | ipc-handlers-team.test.js |
 | `_noTeamError` | the no-team refusal, naming both teams when a shared root leaves the seat on neither roster | none | _teamsOf | unpinned |

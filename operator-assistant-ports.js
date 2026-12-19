@@ -7,6 +7,9 @@ const NOTE_CAP = 400;
 const OPEN_NOTE_CAP = 1500;
 const MAY_NEED_CAP = 5;
 const MAY_NEED_BYTES = 200;
+const QUESTION_CAP = 5;
+const CLOSED_CAP = 10;
+const CLOSED_WINDOW_MS = 7 * 24 * 3600 * 1000;
 const REASON_KEEP_BYTES = 4 * 1024;
 const GIT_TIMEOUT_MS = 5000;
 const RELEASE_GIT_TIMEOUT_MS = 2000;
@@ -421,9 +424,10 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
     return headBytes(`${kind === 'files' ? 'changed files' : 'file'} of ${seat} on that machine: ${JSON.stringify(r.value)}`, GIT_CAP * 2);
   }
 
-  async function inbox({ node, team, unread = false, limit = 20, waiting = false } = {}) {
+  async function inbox({ node, team, unread = false, limit = 20, waiting = false, questionsFrom = 0 } = {}) {
     const cap = Math.max(1, Math.min(200, Number(limit) || 20));
-    const page = () => get(node, ['inbox'], waiting === true ? { limit: INBOX_PAGE, waiting: 1, listed: cap, team } : { limit: INBOX_PAGE });
+    const from = Math.max(0, Math.floor(Number(questionsFrom) || 0));
+    const page = () => get(node, ['inbox'], waiting === true ? { limit: INBOX_PAGE, waiting: 1, listed: cap, team, ...(from > 0 ? { questionsFrom: from } : {}) } : { limit: INBOX_PAGE });
     let r = waiting === true ? await page() : null;
     if (r && !r.ok) return miss(r);
     const g = r && r.value ? r.value.waiting : null;
@@ -434,6 +438,9 @@ function createRemotePorts({ client, baseUrlOf, now = Date.now }) {
         notes: g.notes.filter((n) => n && typeof n.id === 'string').slice(0, cap),
         tally: { open: t.open, unknown: t.unknown, settled: t.settled },
         mayNeed: (Array.isArray(g.mayNeed) ? g.mayNeed : []).filter((n) => n && typeof n.id === 'string'),
+        ...(g.guess && Number.isFinite(g.guess.k) && Number.isFinite(g.guess.of) ? { guess: { k: g.guess.k, of: g.guess.of } } : {}),
+        ...(g.questions && Number.isFinite(g.questions.total) && Array.isArray(g.questions.rows) ? { questions: g.questions } : {}),
+        ...(g.closedForYou && Number.isFinite(g.closedForYou.total) && Array.isArray(g.closedForYou.rows) ? { closedForYou: g.closedForYou } : {}),
       };
     }
     let members = null;
@@ -776,11 +783,12 @@ function createLocalPorts({
     return null;
   }
 
-  async function inbox({ team, unread = false, limit = 20, waiting = false, may = null } = {}) {
+  async function inbox({ team, unread = false, limit = 20, waiting = false, may = null, questionsFrom = 0 } = {}) {
     let all;
     if (!notifications || typeof notifications.list !== 'function') return NO_SOURCE;
     try { all = notifications.list(); } catch (e) { return unavailable(`the inbox could not be read: ${(e && e.message) || e}`); }
-    let list = (Array.isArray(all) ? all : []).filter((n) => n && typeof n.id === 'string');
+    const store = (Array.isArray(all) ? all : []).filter((n) => n && typeof n.id === 'string');
+    let list = waiting === true ? store.filter((n) => n.ask !== true) : store;
     if (unread || waiting === true) list = list.filter((n) => n.readAt == null);
     const subjectOf = subjects(team, may);
     if (team !== undefined) list = list.filter((n) => { const own = noteTeam(n.from); return own === team || (own === null && subjectOf.cites(n.id)); });
@@ -792,10 +800,41 @@ function createLocalPorts({
     const rows = list.map((n) => [n, row(n)]);
     const tally = { open: 0, unknown: 0, settled: 0 };
     for (const [, r] of rows) tally[r.closed === true ? 'settled' : r.closed === false ? 'open' : 'unknown'] += 1;
-    const mayNeed = rows.filter(([n, r]) => r.closed == null && !r.read && isLead(n.from) && !hostRaised(n)).slice(0, MAY_NEED_CAP)
+    const guessed = rows.filter(([n, r]) => r.closed == null && !r.read && isLead(n.from) && !hostRaised(n));
+    const mayNeed = guessed.slice(0, MAY_NEED_CAP)
       .map(([n, r]) => ({ id: r.id, from: r.from, ageMs: r.ageMs, text: headBytes(String(n.body == null ? '' : n.body), MAY_NEED_BYTES) }));
     const notes = [...rows.filter(([, r]) => r.closed === false), ...rows.filter(([, r]) => r.closed !== false)].slice(0, max).map(([, r]) => r);
-    return { total: list.length, atLeast: false, notes, tally, mayNeed };
+    return { total: list.length, atLeast: false, notes, tally, mayNeed, guess: { of: tally.unknown, k: guessed.length }, ...askGroups(store, team, nowMs, may, questionsFrom, max) };
+  }
+
+  function askTeam(n) {
+    const by = n.raisedBy && typeof n.raisedBy === 'object' ? n.raisedBy : null;
+    return (by && typeof by.team === 'string' && by.team) || noteTeam(n.from);
+  }
+
+  function askGroups(store, team, nowMs, may, questionsFrom, max) {
+    const newest = (a, b) => ((b.n.createdAt || 0) - (a.n.createdAt || 0)) || (b.i - a.i);
+    const asks = store.map((n, i) => ({ n, i, t: n.ask === true ? askTeam(n) : null })).filter((e) => e.n.ask === true);
+    const inTeam = (e) => team === undefined || e.t === team;
+    const open = asks.filter((e) => e.n.closedAt == null);
+    const mine = open.filter(inTeam).sort(newest).map((e) => e.n);
+    const from = Math.max(0, Math.floor(Number(questionsFrom) || 0));
+    const size = from > 0 ? max : QUESTION_CAP;
+    const page = mine.slice(from, from + size);
+    const last = mine.length > from + size ? mine[mine.length - 1] : null;
+    const row = (n) => ({ id: n.id, from: typeof n.from === 'string' ? n.from : null, team: askTeam(n), ageMs: Number.isFinite(n.createdAt) ? Math.max(0, nowMs - n.createdAt) : null, read: n.readAt != null, text: headBytes(String(n.body == null ? '' : n.body), MAY_NEED_BYTES) });
+    const seen = (t) => !may || (typeof t === 'string' && !!t && may.seats(t));
+    const shut = asks.filter((e) => inTeam(e) && e.n.closedAt != null && Number.isFinite(e.n.closedAt) && nowMs - e.n.closedAt <= CLOSED_WINDOW_MS
+      && e.n.closedBy && e.n.closedBy.kind === 'seat').sort((a, b) => (b.n.closedAt - a.n.closedAt) || (b.i - a.i)).map((e) => e.n);
+    const closedRow = (n) => ({
+      id: n.id, from: typeof n.from === 'string' ? n.from : null, state: n.closedState || null,
+      by: seen(n.closedBy.team) && typeof n.closedBy.seat === 'string' ? n.closedBy.seat : null,
+      onBehalf: n.closedBy.onBehalf === true, agoMs: Math.max(0, nowMs - n.closedAt), reason: String(n.closedReason || ''),
+    });
+    return {
+      questions: { total: mine.length, elsewhere: open.length - mine.length, from, rows: page.map(row), oldest: last ? row(last) : null, older: Math.max(0, mine.length - from - page.length - (last ? 1 : 0)) },
+      closedForYou: { total: shut.length, rows: shut.slice(0, CLOSED_CAP).map(closedRow) },
+    };
   }
 
   function isLead(from) {
