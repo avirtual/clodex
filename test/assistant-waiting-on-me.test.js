@@ -127,11 +127,12 @@ test('an inbox read for what is waiting gives the open group whole, the not chec
 
 test('the may need you group holds an unread note a lead sent that nothing settles, newest first and at most five; not a settled note, not a seat\'s status note', async (t) => {
   const more = Array.from({ length: 5 }, (_, i) => ({ id: `nlead${i}`, from: 'clodex', createdAt: NOW - 7 * DAY - i, readAt: null, body: `Old ask ${i}: say which.` }));
+  more.push({ id: 'gone1', from: 'clodex', createdAt: NOW - DAY / 2, readAt: null, body: 'Seat gone-seat (spawned by clodex) cannot start: Codex\'s own startup prompt (hook review) is up in its terminal.' });
   const { ports } = rig(t, more);
   const page = await ports.inbox({ team: 'clodex', unread: true, waiting: true, limit: 20 });
   assert.deepStrictEqual(page.mayNeed.map((n) => [n.id, n.from]), [['nleft1', 'clodex'], ['nshare1', 'clodex'], ['nlead0', 'clodex'], ['nlead1', 'clodex'], ['nlead2', 'clodex']]);
-  assert.deepStrictEqual(page.mayNeed[0], { id: 'nleft1', from: 'clodex', time: '2026-12-18T07:02:47.000Z', ageMs: DAY, text: LEFTOVERS.slice(0, 200) });
-  assert.deepStrictEqual(page.tally, { open: 1, unknown: 8, settled: 5 });
+  assert.deepStrictEqual(page.mayNeed[0], { id: 'nleft1', from: 'clodex', ageMs: DAY, text: LEFTOVERS.slice(0, 200) });
+  assert.deepStrictEqual(page.tally, { open: 1, unknown: 9, settled: 5 });
 });
 
 test('a note from a sender on no roster joins the team read when that team\'s records cite it, and a live record in the read\'s scope settles it', async (t) => {

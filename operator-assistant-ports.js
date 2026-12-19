@@ -762,7 +762,7 @@ function createLocalPorts({
     if (!notifications || typeof notifications.list !== 'function') return NO_SOURCE;
     try { all = notifications.list(); } catch (e) { return unavailable(`the inbox could not be read: ${(e && e.message) || e}`); }
     let list = (Array.isArray(all) ? all : []).filter((n) => n && typeof n.id === 'string');
-    if (unread) list = list.filter((n) => n.readAt == null);
+    if (unread || waiting === true) list = list.filter((n) => n.readAt == null);
     const subjectOf = subjects(team);
     if (team !== undefined) list = list.filter((n) => { const own = noteTeam(n.from); return own === team || (own === null && subjectOf.cites(n.id)); });
     list = list.map((n, i) => ({ n, i })).sort((a, b) => ((b.n.createdAt || 0) - (a.n.createdAt || 0)) || (b.i - a.i)).map((e) => e.n);
@@ -773,8 +773,8 @@ function createLocalPorts({
     const rows = list.map((n) => [n, row(n)]);
     const tally = { open: 0, unknown: 0, settled: 0 };
     for (const [, r] of rows) tally[r.closed === true ? 'settled' : r.closed === false ? 'open' : 'unknown'] += 1;
-    const mayNeed = rows.filter(([n, r]) => r.closed == null && !r.read && isLead(n.from)).slice(0, MAY_NEED_CAP)
-      .map(([n, r]) => ({ id: r.id, from: r.from, time: r.time, ageMs: r.ageMs, text: headBytes(String(n.body == null ? '' : n.body), MAY_NEED_BYTES) }));
+    const mayNeed = rows.filter(([n, r]) => r.closed == null && !r.read && isLead(n.from) && !BLOCKED_NOTE_RE.test(String(n.body == null ? '' : n.body))).slice(0, MAY_NEED_CAP)
+      .map(([n, r]) => ({ id: r.id, from: r.from, ageMs: r.ageMs, text: headBytes(String(n.body == null ? '' : n.body), MAY_NEED_BYTES) }));
     const notes = [...rows.filter(([, r]) => r.closed === false), ...rows.filter(([, r]) => r.closed !== false)].slice(0, max).map(([, r]) => r);
     return { total: list.length, atLeast: false, notes, tally, mayNeed };
   }
@@ -830,7 +830,7 @@ function createLocalPorts({
       return { closed: !open.length, subjects: [...closed, ...open.map(([, word]) => word)] };
     };
     check.cites = (id) => {
-      const map = readTeam ? settledOf(readTeam) : null;
+      const map = readTeam !== undefined ? settledOf(readTeam) : null;
       return !!(map && map.cited.has(id));
     };
     return check;
