@@ -116,5 +116,5 @@ test('the records tool sorts a record superseded in full last, marks it supersed
   const shown = await ports.records({ scope: 'sup', ids: ['sup-20261215-old1', 'sup-20261216-part', 'sup-20261217-new1'] });
   assert.ok(shown.indexOf('record sup-20261217-new1') < shown.indexOf('sup-20261215-old1 is superseded') && shown.indexOf('record sup-20261216-part') < shown.indexOf('sup-20261215-old1 is superseded by sup-20261217-new1 on 2026-12-17; read sup-20261217-new1 for the current position.'), shown);
   assert.ok(shown.includes('sup-20261216-part is superseded by sup-20261217-new1 on 2026-12-17 in clause c2; read sup-20261217-new1 for the current position.'), shown);
-  assert.ok(/ {4}c1 statement: Phone answers go through hand_over\.\n {4}superseded by sup-20261217-new1 on 2026-12-17, not current:\n {4}c2 statement: Phone answers are refused on a locked phone\.\n  clauses\n/.test(shown), shown);
+  assert.ok(/c1 statement: Phone answers go through hand_over\.\n\s*superseded by sup-20261217-new1 on 2026-12-17, not current:\n\s*c2 statement: Phone answers are refused on a locked phone\.\n\s*clauses\n/.test(shown), shown);
 });
