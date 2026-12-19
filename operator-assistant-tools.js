@@ -183,32 +183,49 @@ function noteState(n) {
 
 const INBOX_RULE = 'Each note says whether it was read, its age and, where the host can tell, whether its subject is closed: a ticket it names done, merged or cancelled, or, for a note that a seat is waiting on a permission or cannot start, that seat archived or its ticket closed; or "settled: record <id>" where a current record of the team cites the note as its source and decides it, or answers the question the note raised. A seat a note only mentions, and the sender, settle nothing. Only tickets on the sender\'s own team and seats this Clodex still lists are checked; "subject not checked" means the host cannot tell.';
 
-const WAITING_RULE = 'Grouped for what is waiting on the operator. Report the open group as waiting on him. Of the not checked group say only how many there are and that he can ask for them, unless he asks for everything; never present one of them as waiting on him. Settled notes are left out.';
+const WAITING_RULE = 'Grouped for what is waiting on the operator; the counts cover every note checked. Report the open group as waiting on him. List the may need you group by name, as possibly waiting, apart from the open group. Of the remaining not checked notes say only how many there are and that he can ask for them, unless he asks for everything; never present one of them as waiting on him. Settled notes are left out.';
 
 function waitingText(v, all, total) {
+  const tally = v.tally && typeof v.tally === 'object' ? v.tally : null;
+  const mayNeed = Array.isArray(v.mayNeed) ? v.mayNeed.filter((n) => n && typeof n.id === 'string') : [];
+  const needIds = new Set(mayNeed.map((n) => n.id));
   const open = all.filter((n) => n && n.closed === false);
-  const unknown = all.filter((n) => n && n.closed !== true && n.closed !== false);
+  const unknown = all.filter((n) => n && n.closed !== true && n.closed !== false && !needIds.has(n.id));
   const settled = all.filter((n) => n && n.closed === true);
-  const shown = fitNotes(open);
-  const cut = open.filter((n) => !shown.includes(n)).map((n) => n.id || '?');
-  const ids = (list) => (list.length ? `: ${list.map((n) => (n && n.id) || '?').join(', ')}` : '');
-  return [
-    `inbox: ${all.length} note${all.length === 1 ? '' : 's'} checked of ${v.atLeast ? 'at least ' : ''}${total} in all${v.atLeast ? ' (that machine served only its newest notes, so the true total may be higher)' : ''}`,
+  const count = (key, listed) => (tally && Number.isFinite(tally[key]) ? tally[key] : listed);
+  const checked = tally ? count('open', 0) + count('unknown', 0) + count('settled', 0) : all.length;
+  const ids = (n, list) => (list.length ? (n > list.length ? `; ${list.length} of them listed: ` : ': ') + list.map((x) => x.id || '?').join(', ') : '');
+  const needLine = (n) => `${n.id} ${n.from || '?'}${Number.isFinite(n.ageMs) ? `, ${agoText(n.ageMs)} old` : ''}: ${String(n.text || '').replace(/\n/g, ' ')}`;
+  const openN = count('open', open.length);
+  const unknownN = Math.max(0, count('unknown', unknown.length + mayNeed.length) - mayNeed.length);
+  const settledN = count('settled', settled.length);
+  const head = [
+    `inbox: ${checked} note${checked === 1 ? '' : 's'} checked of ${v.atLeast ? 'at least ' : ''}${total} in all${v.atLeast ? ' (that machine served only its newest notes, so the true total may be higher)' : ''}`,
     INBOX_RULE, WAITING_RULE,
-    `open, waiting on the operator: ${open.length}${cut.length ? ` (left out for room: ${cut.join(', ')})` : ''}`,
+    `may need you, unread notes a lead sent that nothing found settles: ${mayNeed.length}`,
+    `not checked, the host cannot tell whether they are settled: ${unknownN}${ids(unknownN, unknown)}`,
+    `settled, left out: ${settledN}${ids(settledN, settled)}`,
+  ];
+  const needs = mayNeed.map(needLine);
+  const reserved = [...head, ...needs].reduce((a, l) => a + Buffer.byteLength(l) + 1, 128);
+  const shown = fitNotes(open, reserved);
+  const cut = open.filter((n) => !shown.includes(n)).map((n) => n.id || '?');
+  const unlisted = openN - open.length;
+  return [
+    ...head,
+    `open, waiting on the operator: ${openN}${unlisted > 0 ? ` (${unlisted} older not listed)` : ''}${cut.length ? ` (left out for room: ${cut.join(', ')})` : ''}`,
     ...shown.map(noteLine),
-    `not checked, the host cannot tell whether they are settled: ${unknown.length}${ids(unknown)}`,
-    `settled, left out: ${settled.length}${ids(settled)}`,
+    ...(needs.length ? ['may need you:', ...needs] : []),
   ].join('\n');
 }
 
 const INBOX_BUDGET = TEXT_CAP - 512;
 
-function fitNotes(list) {
+function fitNotes(list, reserved = Buffer.byteLength(INBOX_RULE) + 512) {
   const kept = list.slice();
   const rank = (n) => (!n || n.closed === true ? 0 : n.read !== false ? 1 : 2);
   const idBytes = (n) => Buffer.byteLength(String((n && n.id) || '?')) + 2;
-  let used = list.reduce((a, n) => a + Buffer.byteLength(noteLine(n)) + 1 + idBytes(n), Buffer.byteLength(INBOX_RULE) + 512);
+  let used = list.reduce((a, n) => a + Buffer.byteLength(noteLine(n)) + 1 + idBytes(n), reserved);
   while (kept.length > 1 && used > INBOX_BUDGET) {
     let drop = kept.length - 1;
     for (let i = kept.length - 1; i >= 0; i -= 1) if (rank(kept[i]) < rank(kept[drop])) drop = i;
@@ -648,7 +665,7 @@ const PORT_CALL = {
   seats: (p, a) => p.seats({ team: a.team }),
   seat_output: (p, a) => p.seatOutput({ seat: a.seat, limit: a.limit || DEFAULT_LIMIT, after: a.after, times: true, speakers: true }),
   seat_files: (p, a) => p.seatFiles({ seat: a.seat, kind: a.kind, path: a.path }),
-  inbox: (p, a) => p.inbox({ team: a.team, unread: a.unread === true, limit: a.limit || DEFAULT_LIMIT }),
+  inbox: (p, a) => p.inbox({ team: a.team, unread: a.unread === true, limit: a.limit || DEFAULT_LIMIT, waiting: a.waiting === true }),
   records: (p, a) => p.records({ scope: a.scope, id: a.id, ids: a.ids, text: a.text, topic: a.topic, since: a.since }),
   host: (p, a) => p.host({ team: a.team }),
   activity: (p, a) => p.activity({ team: a.team, since: a.window.since, until: a.window.until, kind: a.kind, after: a.after }),

@@ -92,7 +92,7 @@
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
         "unread": { "type": "boolean", "description": "Only unread notes." },
         "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Notes, default 20." },
-        "waiting": { "type": "boolean", "description": "Set when the operator asks what is waiting on him: the notes come back as an open group and a not checked group, settled ones left out." }
+        "waiting": { "type": "boolean", "description": "Set when the operator asks what is waiting on him: every unread note is checked; the open group, a may need you group (unread notes a lead sent that nothing settles, newest 5) and the count of the other not checked notes come back, settled ones left out; limit caps the notes listed, not the counts." }
       },
       "additionalProperties": false
     }
