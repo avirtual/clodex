@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.262.0 — 2026-12-19
+
 - Assistant: a question about a team goes to that team's assistant even when the choice was uncertain, and 'what is new' goes to it when there is only one team.
 
 ## 5.261.0 — 2026-12-19
