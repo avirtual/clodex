@@ -92,7 +92,8 @@
         "peer": { "type": "string", "description": "Label of the peered Clodex the team is on, as listed in your context; omit for a local team." },
         "unread": { "type": "boolean", "description": "Only unread notes." },
         "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Notes, default 20." },
-        "waiting": { "type": "boolean", "description": "Set when the operator asks what is waiting on him: every unread note is checked; the open group, a may need you group (unread notes a lead sent that nothing settles, newest 5) and the count of the other not checked notes come back, settled ones left out; limit caps the notes listed, not the counts." }
+        "waiting": { "type": "boolean", "description": "Set when the operator asks what is waiting on him: the open questions agents raised, whatever their age or read state (the newest 5, the oldest one and a count of the rest), the questions a seat closed in the last 7 days, then over the unread notes not raised as questions the open group, a may need you guess (newest 5, with its k of n) and the count of the other not checked notes, settled ones left out; limit caps the notes listed, not the counts." },
+        "questions_from": { "type": "integer", "minimum": 0, "description": "With waiting, to page through the open questions when the operator asks for the older ones: skip this many, newest first, and list the next limit." }
       },
       "additionalProperties": false
     }

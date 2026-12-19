@@ -218,3 +218,46 @@ test('ipc: handled and reopen are reachable from the desktop only', (t) => {
   assert.strictEqual(handlers.get('notifications:reopen')({}, 'a1').ok, true);
   assert.strictEqual(store.list()[0].closedAt, undefined);
 });
+
+test('intent: a lead re-created under the raiser\'s name closes it on the operator\'s behalf, not as the raiser', (t) => {
+  const { m, store } = rig(t, [ask('a1', { raisedBy: { seat: 'shop-lead', team: 'shop', teamRoot: '/p/shop', born: 5 } })]);
+  m._handleShoutResolve(seat('shop-lead', 'shop', 6), resolve('a1', 'withdrawn', 'moot'));
+  assert.deepStrictEqual(store.list()[0].closedBy, { kind: 'seat', seat: 'shop-lead', team: 'shop', onBehalf: true });
+});
+
+function boxRig(t) {
+  const store = freshStore(t, []);
+  const m = mk({ getNotifications: () => store, getPeerManager: () => null, loadManifest: (n) => { if (!TEAMS[n]) throw new Error(`no team ${n}`); return TEAMS[n]; }, log: { info() {}, warn() {}, error() {}, debug() {} } });
+  m._teamOfOrNull = (s) => TEAMS[s.team] || null;
+  const replies = [];
+  m._injectText = (s, text) => replies.push([s.name, text]);
+  m._injectTextPassive = () => {};
+  m._raiseNote = () => {};
+  m._broadcast = () => {};
+  return { m, store, replies };
+}
+
+test('box claim: a box seat\'s question arrives as a question whose raiser is the team\'s box (its team read by _teamByName), closable by that team\'s lead only', (t) => {
+  const { m, store, replies } = boxRig(t);
+  m._deliverClaimedInbox('team-shop', [
+    { id: 'b1', from: 'shop-hand', body: 'which db?', createdAt: 1, readAt: null, ask: true, raisedBy: { seat: 'shop-hand', team: 'shop', teamRoot: '/box/shop', born: 42 } },
+    { id: 'b2', from: 'shop-hand', body: 'fyi', createdAt: 2, readAt: null },
+  ]);
+  const [q, plain] = store.list();
+  assert.deepStrictEqual([q.from, q.ask, q.raisedBy], ['shop-hand@team-shop', true, { seat: 'team-shop', team: 'shop', teamRoot: '/p/shop', born: null }]);
+  assert.deepStrictEqual(['ask' in plain, 'raisedBy' in plain], [false, false]);
+  m._handleShoutResolve(seat('shop-hand', 'shop', 42), resolve(q.id, 'withdrawn', 'moot'));
+  m._handleShoutResolve(seat('other-lead', 'other', 5), resolve(q.id, 'withdrawn', 'moot'));
+  assert.strictEqual(store.list()[0].closedAt, undefined, replies.map(([, r]) => r).join('\n'));
+  m._handleShoutResolve(seat('shop-lead', 'shop', 5), resolve(q.id, 'superseded', 't9 covers it'));
+  assert.deepStrictEqual(store.list()[0].closedBy, { kind: 'seat', seat: 'shop-lead', team: 'shop', onBehalf: true });
+});
+
+test('box claim: a question from a box no team owns arrives as a question that only the operator can close', (t) => {
+  const { m, store } = boxRig(t);
+  m._deliverClaimedInbox('sandbox', [{ id: 'b1', from: 'hand', body: 'which?', createdAt: 1, readAt: null, ask: true }]);
+  const [q] = store.list();
+  assert.deepStrictEqual([q.ask, q.raisedBy], [true, { seat: 'sandbox', team: null, teamRoot: null, born: null }]);
+  m._handleShoutResolve(seat('shop-lead', 'shop', 5), resolve(q.id, 'withdrawn', 'moot'));
+  assert.strictEqual(store.list()[0].closedAt, undefined);
+});

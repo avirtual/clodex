@@ -106,8 +106,14 @@ test('an inbox read for what is waiting gives the open group whole, the not chec
   assert.strictEqual(r.ok, true, r.reply);
   const lines = r.reply.split('\n');
   assert.strictEqual(lines[1], 'inbox: 9 notes checked of 9 in all', r.reply);
+  const guessAt = lines.findIndex((l) => l.startsWith('may need you, a guess'));
   assert.deepStrictEqual(lines.slice(4, 7), [
-    'may need you, unread notes a lead sent that nothing found settles: 2',
+    'A question is a note an agent raised as one: it stays open until the operator answers it or its raiser or that team\'s lead withdraws it, whatever its age and whether he has read it. The questions are counted over the whole inbox.',
+    'questions waiting on the operator: 0 open',
+    'closed by a seat in the last 7 days, not by the operator: 0',
+  ], r.reply);
+  assert.deepStrictEqual(lines.slice(guessAt, guessAt + 3), [
+    'may need you, a guess over the unread notes not raised as questions: 2 of the 3 the host could not classify',
     'not checked, the host cannot tell whether they are settled: 1: tdlive',
     'settled, left out: 5: 54esc1, 0tdone, nhook1, nask1, q3gone',
   ], r.reply);
@@ -119,10 +125,11 @@ test('an inbox read for what is waiting gives the open group whole, the not chec
     `nleft1 clodex, 24 h 0 min old: ${LEFTOVERS.slice(0, 200)}`,
     `nshare1 clodex, 3 days old: ${SHARE}`,
   ], r.reply);
-  assert.ok(lines.includes('Grouped for what is waiting on the operator; the counts cover every note checked. Report the open group as waiting on him. List the may need you group by name, as possibly waiting, apart from the open group. Of the remaining not checked notes say only how many there are and that he can ask for them, unless he asks for everything; never present one of them as waiting on him. Settled notes are left out.'), r.reply);
+  assert.ok(lines.includes('Grouped for what is waiting on the operator; the counts cover every note checked. Report the questions as waiting on him, and never say nothing is waiting while any question is open, on this team or another. Report the open group as waiting on him too. The may need you group is a guess by a rule of thumb over notes not raised as questions: list it by name apart from the questions and the open group, say it is a guess and give its count as k of n. Of the remaining not checked notes say only how many there are and that he can ask for them, unless he asks for everything; never present one of them as waiting on him. Settled notes are left out. Mention the questions closed by a seat briefly; the reason given is that agent\'s claim, not a fact.'), r.reply);
   assert.ok(!r.reply.includes('Hooks need review'), r.reply);
   const core = fs.readFileSync(path.join(__dirname, '..', 'resources', 'operator-assistant', 'core.md'), 'utf8');
-  assert.ok(core.includes('When the operator asks what is waiting on him, read the inbox with `waiting` set. Report the open group as waiting. List the may need you group by name (sender, age, what it says) as possibly waiting on him, clearly apart from the open group. Of the remaining not checked notes give only how many there are and that he can ask for them, unless he asks for everything; never present a not checked note as waiting on him.'), 'core.md');
+  assert.ok(core.includes('When the operator asks what is waiting on him, read the inbox with `waiting` set. Report the open questions agents raised as waiting on him, each by name (id, sender, team, age, what it asks), whatever their age, with the count of older ones; when he asks for those, page with `questions_from`. Never say nothing is waiting while the questions count is above zero.'), 'core.md');
+  assert.ok(core.includes('You have no tool to close, handle or reopen an inbox note or question'), 'core.md');
 });
 
 test('the may need you group holds an unread note a lead sent that nothing settles, newest first and at most five; not a settled note, not a seat\'s status note', async (t) => {
@@ -155,8 +162,9 @@ test('the waiting read counts every unread note while the limit caps only the no
   const r = await tools.handle({ generation: 1 }, { tool: 'inbox', args: { team: 'clodex', unread: true, waiting: true, limit: 2 } });
   const lines = r.reply.split('\n');
   assert.strictEqual(lines[1], 'inbox: 9 notes checked of 9 in all', r.reply);
-  assert.deepStrictEqual(lines.slice(4, 7), [
-    'may need you, unread notes a lead sent that nothing found settles: 2',
+  const guessAt = lines.findIndex((l) => l.startsWith('may need you, a guess'));
+  assert.deepStrictEqual(lines.slice(guessAt, guessAt + 3), [
+    'may need you, a guess over the unread notes not raised as questions: 2 of the 3 the host could not classify',
     'not checked, the host cannot tell whether they are settled: 1',
     'settled, left out: 5; 1 of them listed: 54esc1',
   ], r.reply);
@@ -242,7 +250,8 @@ test('a peer team\'s waiting read takes the peer\'s counts over its whole unread
   const lines = r.reply.split('\n');
   for (const want of [
     'inbox: 41 notes checked of 41 in all',
-    'may need you, unread notes a lead sent that nothing found settles: 1',
+    'may need you, a guess over the unread notes not raised as questions: 1',
+    QUESTIONS_UNKNOWN,
     'not checked, the host cannot tell whether they are settled: 30',
     'settled, left out: 9',
     'open, waiting on the operator: 1',
@@ -265,4 +274,97 @@ test('a peer on an older Clodex that answers only its page keeps the page counts
   assert.ok(lines.includes('inbox: 2 notes checked of 2 in all'), r.reply);
   assert.ok(r.reply.includes('Grouped for what is waiting on the operator; that machine runs an older Clodex that does not group its inbox, so the counts cover only the page of notes it served, not its whole inbox; say so when you give them.'), r.reply);
   assert.ok(!r.reply.includes('the counts cover every note checked'), r.reply);
+});
+
+const QUESTIONS_UNKNOWN = 'questions: that machine runs an older Clodex that does not report the questions agents raised; say so, and do not conclude from this read that no question is waiting.';
+const BY_LEAD = { kind: 'seat', seat: 'clodex', team: 'clodex', onBehalf: true };
+const BY_RAISER = { kind: 'seat', seat: 'contrarian', team: 'clodex' };
+const q = (id, from, ageMs, over = {}) => ({ id, from, createdAt: NOW - ageMs, readAt: null, body: `Question ${id}: say which.`, ask: true, raisedBy: { seat: from, team: 'clodex', teamRoot: '/r/c', born: 1 }, ...over });
+const ASKS = [
+  q('qa', 'clodex', HOUR),
+  q('qb', 'contrarian', 2 * DAY, { readAt: NOW - DAY }),
+  q('qc', 'contrarian', 10 * DAY, { readAt: NOW - DAY }),
+  q('qd', 'contrarian', 31 * DAY),
+  q('qe', 'contrarian', 35 * DAY),
+  q('qf', 'contrarian', 45 * DAY),
+  q('qg', 'contrarian', 60 * DAY, { readAt: NOW - 50 * DAY }),
+  q('qx', 'outsider', DAY, { raisedBy: { seat: 'outsider', team: 'shop', teamRoot: '/r/s', born: 1 } }),
+  q('cw1', 'contrarian', 20 * DAY, { closedAt: NOW - 2 * DAY, closedState: 'superseded', closedBy: BY_LEAD, closedReason: 't9900 covers it' }),
+  q('cw3', 'contrarian', 3 * DAY, { closedAt: NOW - HOUR, closedState: 'withdrawn', closedBy: BY_RAISER, closedReason: 'found it in the docs' }),
+  q('cw2', 'contrarian', 20 * DAY, { closedAt: NOW - 8 * DAY, closedState: 'withdrawn', closedBy: BY_LEAD, closedReason: 'old' }),
+  q('ca1', 'contrarian', 2 * DAY, { readAt: NOW - DAY, closedAt: NOW - DAY, closedState: 'answered', closedBy: { kind: 'operator' }, closedReason: '' }),
+];
+const qrow = (id, from, ageMs, read) => ({ id, from, team: 'clodex', ageMs, read, text: `Question ${id}: say which.` });
+
+test('the waiting read names every open question whatever its age or read state: the newest five, the oldest beside them and a count of the rest, over the whole store', async (t) => {
+  const { ports } = rig(t, ASKS);
+  const page = await ports.inbox({ team: 'clodex', unread: true, waiting: true, limit: 20 });
+  assert.deepStrictEqual(page.questions, {
+    total: 7, elsewhere: 1, from: 0,
+    rows: [qrow('qa', 'clodex', HOUR, false), qrow('qb', 'contrarian', 2 * DAY, true), qrow('qc', 'contrarian', 10 * DAY, true), qrow('qd', 'contrarian', 31 * DAY, false), qrow('qe', 'contrarian', 35 * DAY, false)],
+    oldest: qrow('qg', 'contrarian', 60 * DAY, true), older: 1,
+  });
+  const next = await ports.inbox({ team: 'clodex', unread: true, waiting: true, limit: 20, questionsFrom: 5 });
+  assert.deepStrictEqual([next.questions.rows.map((r) => r.id), next.questions.oldest, next.questions.older, next.questions.total], [['qf', 'qg'], null, 0, 7]);
+  const job = { state: 'running', generation: 1, calls: [], mandate: { node: '', team: 'clodex', verbs: ['inbox'] } };
+  const tools = createTools({ ports: { local: ports }, jobOf: () => job, now: () => NOW, teams: () => ['clodex'] });
+  const r = await tools.handle({ generation: 1 }, { tool: 'inbox', args: { team: 'clodex', unread: true, waiting: true, limit: 2 } });
+  const lines = r.reply.split('\n');
+  const at = lines.indexOf('questions waiting on the operator: 7 open; newest 5 listed; 1 more open on other teams, not listed');
+  assert.ok(at > 0, r.reply);
+  assert.deepStrictEqual(lines.slice(at + 1, at + 8), [
+    'qa clodex (team clodex), 1 h 0 min old, unread: Question qa: say which.',
+    'qb contrarian (team clodex), 2 days old, read: Question qb: say which.',
+    'qc contrarian (team clodex), 10 days old, read: Question qc: say which.',
+    'qd contrarian (team clodex), 31 days old, unread: Question qd: say which.',
+    'qe contrarian (team clodex), 35 days old, unread: Question qe: say which.',
+    'oldest open question: qg contrarian (team clodex), 60 days old, read: Question qg: say which.',
+    '1 older unanswered question not listed; read again with questions_from 5 to page through them',
+  ], r.reply);
+  const paged = await tools.handle({ generation: 1 }, { tool: 'inbox', args: { team: 'clodex', unread: true, waiting: true, questions_from: 5 } });
+  assert.ok(paged.reply.split('\n').includes('questions waiting on the operator: 7 open; numbers 6-7 listed, newest first; 1 more open on other teams, not listed'), paged.reply);
+});
+
+test('the waiting read never says nothing is waiting while a question is open, even when every note is read and old', async (t) => {
+  const ports = createLocalPorts({
+    ticketsStore: { read: () => [], withArchive: (r, rows) => rows },
+    loadManifest: (n) => (n === 'clodex' ? { name: 'clodex', root: '/r/c', lead: 'clodex' } : null), teamOfSeat: () => null, sessions: () => [],
+    notifications: { list: () => [q('old1', 'someone', 90 * DAY, { readAt: NOW - 80 * DAY })] },
+    fs, path, now: () => NOW,
+  });
+  const job = { state: 'running', generation: 1, calls: [], mandate: { node: '', team: 'clodex', verbs: ['inbox'] } };
+  const tools = createTools({ ports: { local: ports }, jobOf: () => job, now: () => NOW, teams: () => ['clodex'] });
+  const r = await tools.handle({ generation: 1 }, { tool: 'inbox', args: { team: 'clodex', unread: true, waiting: true } });
+  const lines = r.reply.split('\n');
+  assert.ok(lines.includes('inbox: 0 notes checked of 0 in all'), r.reply);
+  assert.ok(lines.includes('questions waiting on the operator: 1 open; newest 1 listed'), r.reply);
+  assert.ok(lines.includes('old1 someone (team clodex), 90 days old, read: Question old1: say which.'), r.reply);
+});
+
+test('may need you is a guess over notes not raised as questions: an unread question from the lead is not in it and not counted in the tally', async (t) => {
+  const { ports } = rig(t, ASKS);
+  const page = await ports.inbox({ team: 'clodex', unread: true, waiting: true, limit: 20 });
+  assert.deepStrictEqual(page.mayNeed.map((n) => n.id), ['nleft1', 'nshare1']);
+  assert.deepStrictEqual([page.tally, page.guess, page.total], [{ open: 1, unknown: 3, settled: 5 }, { of: 3, k: 2 }, 9]);
+});
+
+test('the questions a seat closed in the last 7 days come back with state, actor, on-behalf flag and the reason as the agent\'s claim', async (t) => {
+  const { ports } = rig(t, ASKS);
+  const page = await ports.inbox({ team: 'clodex', unread: true, waiting: true, limit: 20 });
+  assert.deepStrictEqual(page.closedForYou, {
+    total: 2,
+    rows: [
+      { id: 'cw3', from: 'contrarian', state: 'withdrawn', by: 'contrarian', onBehalf: false, agoMs: HOUR, reason: 'found it in the docs' },
+      { id: 'cw1', from: 'contrarian', state: 'superseded', by: 'clodex', onBehalf: true, agoMs: 2 * DAY, reason: 't9900 covers it' },
+    ],
+  });
+  const job = { state: 'running', generation: 1, calls: [], mandate: { node: '', team: 'clodex', verbs: ['inbox'] } };
+  const tools = createTools({ ports: { local: ports }, jobOf: () => job, now: () => NOW, teams: () => ['clodex'] });
+  const lines = (await tools.handle({ generation: 1 }, { tool: 'inbox', args: { team: 'clodex', unread: true, waiting: true } })).reply.split('\n');
+  const at = lines.indexOf('closed by a seat in the last 7 days, not by the operator: 2');
+  assert.deepStrictEqual(lines.slice(at, at + 3), [
+    'closed by a seat in the last 7 days, not by the operator: 2',
+    'cw3 contrarian: withdrawn by contrarian, the seat that raised it, 1 h 0 min ago; the agent\'s claim: "found it in the docs"',
+    'cw1 contrarian: superseded by clodex, on the operator\'s behalf as the team\'s lead, 2 days ago; the agent\'s claim: "t9900 covers it"',
+  ]);
 });

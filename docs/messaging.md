@@ -590,8 +590,13 @@ A federated dm may carry `ref:<token>` on its head (`[agent:dm name@peer ref:t18
   idempotent, never deletes, appends to `history`, and is refused when older than
   the latest reopen. `[agent:shout list]` replies with the caller's open
   questions (a lead: its team's). Either shout form's acknowledgement (passive)
-  names the note id. A box seat's question is claimed as a plain note: `ask`
-  does not ride the claim.
+  names the note id. A box seat's question is claimed as a question
+  (`_deliverClaimedInbox`), but the desktop cannot establish the box seat's
+  identity, so its `raisedBy` is the box: `{seat: <box peer id>, team, teamRoot,
+  born: null}`, with the team and root of the team owning a `team-<name>` box
+  (none for any other box). Only that team's lead can resolve it, on the
+  operator's behalf; the box seat's own `shout resolve` closes only the box's
+  copy, and the operator's desktop reply does not close the box's copy.
 
 ## 4a. Hub-relay federation (spoke ↔ hub ↔ spoke)
 

@@ -941,6 +941,21 @@ class RemoteServer {
     return (name) => { try { return of(name) || null; } catch { return null; } };
   }
 
+  _opNotes(items, client) {
+    const notes = Array.isArray(items) ? items : [];
+    if (!client) return notes;
+    const seen = (t) => typeof t === 'string' && !!t && this._opClients.allows(client.id, t, 'seats');
+    const actor = (by) => (by && by.kind === 'seat' && !seen(by.team) ? { kind: 'seat', ...(by.onBehalf === true ? { onBehalf: true } : {}) } : by);
+    return notes.map((n) => {
+      if (!n || typeof n !== 'object' || (n.raisedBy == null && n.closedBy == null && !Array.isArray(n.history))) return n;
+      const out = { ...n };
+      if (n.raisedBy && typeof n.raisedBy === 'object') out.raisedBy = seen(n.raisedBy.team) ? { seat: n.raisedBy.seat, team: n.raisedBy.team } : { seat: n.raisedBy.seat };
+      if (n.closedBy) out.closedBy = actor(n.closedBy);
+      if (Array.isArray(n.history)) out.history = n.history.map((e) => (e && e.by ? { ...e, by: actor(e.by) } : e));
+      return out;
+    });
+  }
+
   _waitingInbox(url, client) {
     let svc = null;
     try { svc = this._getAssistant ? this._getAssistant() : null; } catch { svc = null; }
@@ -949,13 +964,15 @@ class RemoteServer {
     if (team !== null && !NAME_RE.test(team)) return null;
     const rawListed = parseInt(url.searchParams.get('listed'), 10);
     const limit = Number.isFinite(rawListed) ? Math.max(1, Math.min(200, rawListed)) : 20;
+    const rawFrom = parseInt(url.searchParams.get('questionsFrom'), 10);
+    const questionsFrom = Number.isFinite(rawFrom) ? Math.max(0, rawFrom) : 0;
     const clients = this._opClients;
     const may = client ? {
       tickets: (t) => clients.allows(client.id, t, 'board') || clients.allows(client.id, t, 'ticket'),
       records: (scope) => clients.allowsRecords(client.id, scope),
       seats: (t) => clients.allows(client.id, t, 'seats'),
     } : null;
-    return Promise.resolve().then(() => svc.waitingInbox({ team: team === null ? undefined : team, limit, may })).then((out) => (out && Array.isArray(out.notes) && out.tally ? out : null), () => null);
+    return Promise.resolve().then(() => svc.waitingInbox({ team: team === null ? undefined : team, limit, may, questionsFrom })).then((out) => (out && Array.isArray(out.notes) && out.tally ? out : null), () => null);
   }
 
   _handleOpV1Node(req, res, client, segs, url) {
@@ -967,7 +984,7 @@ class RemoteServer {
       const rawBefore = parseInt(url.searchParams.get('before'), 10);
       const before = Number.isFinite(rawBefore) ? rawBefore : null;
       const page = this._notifications.page({ limit, before });
-      const body = { ok: true, notes: page.items, unread: this._notifications.unreadCount() };
+      const body = { ok: true, notes: this._opNotes(page.items, client), unread: this._notifications.unreadCount() };
       const grouped = url.searchParams.get('waiting') === '1' ? this._waitingInbox(url, client) : null;
       if (!grouped) return this._json(res, 200, body);
       return grouped.then((waiting) => this._json(res, 200, waiting ? { ...body, waiting } : body));

@@ -14749,9 +14749,8 @@ test('_handleRemindIntent: scheduler add failure (past at) bounces with its erro
 
 // --- _handleShoutIntent — [agent:shout] text ---------------------
 // The operator-inbox seam: add the note to the store, fire notifyOS UNCONDITION-
-// ally, broadcast one `notify` ipc line. Tone matches exec/remind — SILENT on a
-// clean add, LOUD `[agent:shout] …` bounce on an empty body or an over-cap
-// (16KB) body. A fake store captures adds; a notifyOS spy captures the toast.
+// ally, broadcast one `notify` ipc line. A fake store captures adds; a notifyOS
+// spy captures the toast.
 function mkNotify({ addThrows = null } = {}) {
   const added = [], toasts = [], ipc = [];
   const store = {

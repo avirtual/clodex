@@ -8151,7 +8151,7 @@ function createSessionManager(deps) {
       }
       let r;
       try {
-        r = store.close(id, { state, reason: why, by: { kind: 'seat', seat: me.seat, team: me.team, ...(role === 'lead' && rec.raisedBy.seat !== me.seat ? { onBehalf: true } : {}) } });
+        r = store.close(id, { state, reason: why, by: { kind: 'seat', seat: me.seat, team: me.team, ...(role === 'lead' ? { onBehalf: true } : {}) } });
       } catch (e) { reply(`resolve ${id} NOT saved — ${(e && e.message) || e}`); return; }
       if (r && r.ok && r.already) { reply(`question ${id} was already closed (${r.note.closedState})`); return; }
       if (!r || !r.ok) { reply(`resolve ${id} refused — ${r && r.code === 'reopened' ? 'the operator reopened it after this close' : (r && r.code) || 'not closed'}`); return; }
@@ -10472,6 +10472,18 @@ function createSessionManager(deps) {
       }
     }
 
+    _boxRaiser(peerId) {
+      const name = typeof peerId === 'string' && peerId.startsWith('team-') ? peerId.slice('team-'.length) : null;
+      let team = null;
+      try { team = name && typeof this._teamByName === 'function' ? this._teamByName(name) : null; } catch { team = null; }
+      return {
+        seat: String(peerId),
+        team: (team && typeof team.name === 'string' && team.name) || null,
+        teamRoot: (team && typeof team.root === 'string' && team.root) || null,
+        born: null,
+      };
+    }
+
     _deliverClaimedInbox(peerId, notes) {
       const store = getNotifications && getNotifications();
       if (!store) return;
@@ -10493,6 +10505,7 @@ function createSessionManager(deps) {
           rec = store.add({
             from, workspaceId: null, body: note.body,
             ...(note.id != null ? { sourceId: `${origin}:${note.id}` } : {}),
+            ...(note.ask === true ? { ask: true, raisedBy: this._boxRaiser(peerId) } : {}),
           });
         } catch (e) {
           log.error('peer', `claimed note from ${from} NOT stored: ${(e && e.message) || e}`);

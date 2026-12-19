@@ -15,6 +15,7 @@ blocks a release.
 
 - Inbox: an agent can raise a note as a question (`[agent:shout ask]`); a question stays outstanding until you answer it or it is withdrawn.
 - Inbox: questions are marked as such; you can mark one handled or reopen it, and filter to open questions or to those withdrawn on your behalf.
+- Assistant: asked what is waiting on you, it lists the outstanding questions agents raised whatever their age, says which were withdrawn on your behalf, and labels its guess over older notes as a guess.
 
 ## 5.264.0 — 2026-12-19
 

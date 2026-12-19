@@ -183,7 +183,29 @@ function noteState(n) {
 
 const INBOX_RULE = 'Each note says whether it was read, its age and, where the host can tell, whether its subject is closed: a ticket it names done, merged or cancelled, or, for a note that a seat is waiting on a permission or cannot start, that seat archived or its ticket closed; or "settled: record <id>" where a current record of the team cites the note as its source and decides it, or answers the question the note raised. A seat a note only mentions, and the sender, settle nothing. Only tickets on the sender\'s own team and seats this Clodex still lists are checked; "subject not checked" means the host cannot tell.';
 
-const WAITING_RULE = 'Grouped for what is waiting on the operator; the counts cover every note checked. Report the open group as waiting on him. List the may need you group by name, as possibly waiting, apart from the open group. Of the remaining not checked notes say only how many there are and that he can ask for them, unless he asks for everything; never present one of them as waiting on him. Settled notes are left out.';
+const WAITING_RULE = 'Grouped for what is waiting on the operator; the counts cover every note checked. Report the questions as waiting on him, and never say nothing is waiting while any question is open, on this team or another. Report the open group as waiting on him too. The may need you group is a guess by a rule of thumb over notes not raised as questions: list it by name apart from the questions and the open group, say it is a guess and give its count as k of n. Of the remaining not checked notes say only how many there are and that he can ask for them, unless he asks for everything; never present one of them as waiting on him. Settled notes are left out. Mention the questions closed by a seat briefly; the reason given is that agent\'s claim, not a fact.';
+const QUESTION_RULE = 'A question is a note an agent raised as one: it stays open until the operator answers it or its raiser or that team\'s lead withdraws it, whatever its age and whether he has read it. The questions are counted over the whole inbox.';
+const QUESTIONS_UNKNOWN = 'questions: that machine runs an older Clodex that does not report the questions agents raised; say so, and do not conclude from this read that no question is waiting.';
+
+function questionLines(v) {
+  const q = v.questions;
+  if (!q || !Array.isArray(q.rows) || !Number.isFinite(q.total)) return [QUESTIONS_UNKNOWN];
+  const row = (n) => `${n.id || '?'} ${n.from || '?'}${n.team ? ` (team ${n.team})` : ''}${Number.isFinite(n.ageMs) ? `, ${agoText(n.ageMs)} old` : ''}, ${n.read ? 'read' : 'unread'}: ${String(n.text || '').replace(/\n/g, ' ')}`;
+  const from = Number.isFinite(q.from) ? q.from : 0;
+  const listed = q.rows.length ? (from > 0 ? `; numbers ${from + 1}-${from + q.rows.length} listed, newest first` : `; newest ${q.rows.length} listed`) : '';
+  const lines = [QUESTION_RULE, `questions waiting on the operator: ${q.total} open${listed}${q.elsewhere > 0 ? `; ${q.elsewhere} more open on other teams, not listed` : ''}`, ...q.rows.map(row)];
+  if (q.oldest) lines.push(`oldest open question: ${row(q.oldest)}`);
+  if (q.older > 0) lines.push(`${q.older} older unanswered question${q.older === 1 ? '' : 's'} not listed; read again with questions_from ${from + q.rows.length} to page through them`);
+  const c = v.closedForYou;
+  if (c && Array.isArray(c.rows) && Number.isFinite(c.total)) {
+    lines.push(`closed by a seat in the last 7 days, not by the operator: ${c.total}${c.total > c.rows.length ? `, newest ${c.rows.length} listed` : ''}`);
+    for (const n of c.rows) {
+      const who = `${n.by || 'a seat'}${n.onBehalf ? ', on the operator\'s behalf as the team\'s lead' : ', the seat that raised it'}`;
+      lines.push(`${n.id || '?'} ${n.from || '?'}: ${n.state || 'closed'} by ${who}, ${Number.isFinite(n.agoMs) ? `${agoText(n.agoMs)} ago` : 'time not recorded'}; the agent's claim: ${JSON.stringify(String(n.reason || ''))}`);
+    }
+  }
+  return lines;
+}
 const WAITING_PAGE_RULE = WAITING_RULE.replace('the counts cover every note checked.', 'that machine runs an older Clodex that does not group its inbox, so the counts cover only the page of notes it served, not its whole inbox; say so when you give them.');
 
 function waitingText(v, all, total) {
@@ -200,10 +222,12 @@ function waitingText(v, all, total) {
   const openN = count('open', open.length);
   const unknownN = Math.max(0, count('unknown', unknown.length + mayNeed.length) - mayNeed.length);
   const settledN = count('settled', settled.length);
+  const guess = v.guess && Number.isFinite(v.guess.k) && Number.isFinite(v.guess.of) ? v.guess : null;
   const head = [
     `inbox: ${checked} note${checked === 1 ? '' : 's'} checked of ${v.atLeast ? 'at least ' : ''}${total} in all${v.atLeast ? ' (that machine served only its newest notes, so the true total may be higher)' : ''}`,
     INBOX_RULE, tally ? WAITING_RULE : WAITING_PAGE_RULE,
-    `may need you, unread notes a lead sent that nothing found settles: ${mayNeed.length}`,
+    ...questionLines(v),
+    `may need you, a guess over the unread notes not raised as questions: ${guess ? `${guess.k} of the ${guess.of} the host could not classify${guess.k > mayNeed.length ? `, newest ${mayNeed.length} listed` : ''}` : mayNeed.length}`,
     `not checked, the host cannot tell whether they are settled: ${unknownN}${ids(unknownN, unknown)}`,
     `settled, left out: ${settledN}${ids(settledN, settled)}`,
   ];
@@ -666,7 +690,7 @@ const PORT_CALL = {
   seats: (p, a) => p.seats({ team: a.team }),
   seat_output: (p, a) => p.seatOutput({ seat: a.seat, limit: a.limit || DEFAULT_LIMIT, after: a.after, times: true, speakers: true }),
   seat_files: (p, a) => p.seatFiles({ seat: a.seat, kind: a.kind, path: a.path }),
-  inbox: (p, a) => p.inbox({ team: a.team, unread: a.unread === true, limit: a.limit || DEFAULT_LIMIT, waiting: a.waiting === true }),
+  inbox: (p, a) => p.inbox({ team: a.team, unread: a.unread === true, limit: a.limit || DEFAULT_LIMIT, waiting: a.waiting === true, questionsFrom: a.questions_from || 0 }),
   records: (p, a) => p.records({ scope: a.scope, id: a.id, ids: a.ids, text: a.text, topic: a.topic, since: a.since }),
   host: (p, a) => p.host({ team: a.team }),
   activity: (p, a) => p.activity({ team: a.team, since: a.window.since, until: a.window.until, kind: a.kind, after: a.after }),
@@ -839,7 +863,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
         if (tool === 'ticket') q.id = args.id;
         if (tool === 'seat_output') Object.assign(q, { seat: args.seat, limit: args.limit || DEFAULT_LIMIT, after: args.after, times: true, speakers: true });
         if (tool === 'seat_files') Object.assign(q, { seat: args.seat, kind: args.kind, path: args.path });
-        if (tool === 'inbox') Object.assign(q, { unread: args.unread === true, limit: args.limit || DEFAULT_LIMIT, waiting: args.waiting === true });
+        if (tool === 'inbox') Object.assign(q, { unread: args.unread === true, limit: args.limit || DEFAULT_LIMIT, waiting: args.waiting === true, questionsFrom: args.questions_from || 0 });
         if (WINDOW_READS.has(tool)) Object.assign(q, { since: args.window.since, until: args.window.until }, tool === 'activity' ? { kind: args.kind, after: args.after } : tool === 'releases' ? { after: args.after } : {});
         out = await peer[portName](q);
         src = s;

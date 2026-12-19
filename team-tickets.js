@@ -1225,6 +1225,10 @@ function createTicketMethods(deps, shared) {
       try { return this._teamOf(session); } catch { return null; }
     },
 
+    _teamByName(name) {
+      try { return loadManifest(name) || null; } catch { return null; }
+    },
+
     _teamsOf(session) {
       const cwd = session && session.cwd;
       if (!cwd || typeof teamsOfCwd !== 'function') return [];
