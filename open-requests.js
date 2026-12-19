@@ -67,6 +67,24 @@ function pageOf(items, n, keep) {
   return kept === -1 ? page : [...page, items[kept]];
 }
 
+const ON_BEHALF_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+function isOpenAsk(note) {
+  return !!note && note.ask === true && note.closedAt == null;
+}
+
+function isClosedOnBehalf(note, at) {
+  return !!note && note.ask === true && Number.isFinite(note.closedAt)
+    && !!note.closedBy && note.closedBy.kind === 'seat'
+    && note.closedAt >= at - ON_BEHALF_WINDOW_MS;
+}
+
+function noteFilter(filter, at) {
+  if (filter === 'open-asks') return isOpenAsk;
+  if (filter === 'closed-for-you') return (note) => isClosedOnBehalf(note, at);
+  return null;
+}
+
 function createOpenRequests({ listSeatAttention, getNotifications, now = Date.now } = {}) {
   function seats() {
     try {
@@ -108,16 +126,25 @@ function createOpenRequests({ listSeatAttention, getNotifications, now = Date.no
     return { at, requests, blindSeats, open };
   }
 
-  function snapshot({ limit = DEFAULT_LIMIT, limits = null, keep = null, workspaceId = null } = {}) {
+  function snapshot({ limit = DEFAULT_LIMIT, limits = null, keep = null, workspaceId = null, filter = null } = {}) {
     const per = limits && typeof limits === 'object' ? limits : {};
     const n = (key) => clampLimit(per[key] != null ? per[key] : limit);
-    const { at, requests, blindSeats, open, parts } = assemble(workspaceId);
+    const { at, requests, blindSeats, open, parts: all } = assemble(workspaceId);
+    const pick = noteFilter(filter, at);
+    const parts = pick
+      ? { shouts: all.shouts.filter(pick), other: all.other.filter(pick), resolved: all.resolved.filter(pick) }
+      : all;
+    const every = [...all.shouts, ...all.other, ...all.resolved];
     return {
-      at, requests, blindSeats, open,
+      at, requests: pick ? [] : requests, blindSeats, open,
       shouts: pageOf(parts.shouts, n('shouts'), keep),
       other: pageOf(parts.other, n('other'), keep),
       resolved: { items: pageOf(parts.resolved, n('resolved'), keep), hasMore: parts.resolved.length > n('resolved') },
-      totals: { shouts: parts.shouts.length, other: parts.other.length, resolved: parts.resolved.length },
+      totals: {
+        shouts: parts.shouts.length, other: parts.other.length, resolved: parts.resolved.length,
+        asksOpen: every.filter(isOpenAsk).length,
+        asksClosedForYou: every.filter((note) => isClosedOnBehalf(note, at)).length,
+      },
     };
   }
 

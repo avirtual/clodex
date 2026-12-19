@@ -5840,6 +5840,43 @@ input.env-locked {
 .inbox-action:hover {
   color: var(--text);
 }
+.inbox-ask {
+  font-size: 10px;
+  color: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.inbox-ask.closed {
+  color: var(--text-dim);
+}
+.inbox-item.ask-closed {
+  opacity: 0.65;
+}
+.inbox-ask-closure {
+  display: block;
+  font-size: 11px;
+  color: var(--text-dim);
+  margin: 2px 0;
+}
+#inbox-filter {
+  display: flex;
+  gap: 4px;
+  padding: 4px 12px;
+}
+.inbox-filter-btn {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-dim);
+  font-size: 11px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+.inbox-filter-btn.active {
+  color: var(--text);
+  border-color: var(--accent);
+}
 .inbox-reply {
   margin-top: 6px;
 }
@@ -11029,6 +11066,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
       <button id="inbox-mark-all" title="Mark every note read" type="button">Mark All Read</button>
       <button id="inbox-close" title="Close" type="button">×</button>
     </div>
+    <div id="inbox-filter" role="group" aria-label="Show"></div>
     <div id="inbox-coverage" class="hint"></div>
     <div id="inbox-list"></div>
     <div id="inbox-empty" class="hint">
@@ -34407,6 +34445,18 @@ ${m[2].replace(/^\r?\n/, "")}`;
         const kept = items.findIndex((note, i) => i >= n && note.id === keep);
         return kept === -1 ? page : [...page, items[kept]];
       }
+      var ON_BEHALF_WINDOW_MS = 7 * 24 * 60 * 60 * 1e3;
+      function isOpenAsk(note) {
+        return !!note && note.ask === true && note.closedAt == null;
+      }
+      function isClosedOnBehalf(note, at) {
+        return !!note && note.ask === true && Number.isFinite(note.closedAt) && !!note.closedBy && note.closedBy.kind === "seat" && note.closedAt >= at - ON_BEHALF_WINDOW_MS;
+      }
+      function noteFilter(filter, at) {
+        if (filter === "open-asks") return isOpenAsk;
+        if (filter === "closed-for-you") return (note) => isClosedOnBehalf(note, at);
+        return null;
+      }
       function createOpenRequests({ listSeatAttention, getNotifications, now = Date.now } = {}) {
         function seats() {
           try {
@@ -34445,19 +34495,28 @@ ${m[2].replace(/^\r?\n/, "")}`;
           const { at, requests, blindSeats, open } = assemble(workspaceId);
           return { at, requests, blindSeats, open };
         }
-        function snapshot({ limit = DEFAULT_LIMIT, limits = null, keep = null, workspaceId = null } = {}) {
+        function snapshot({ limit = DEFAULT_LIMIT, limits = null, keep = null, workspaceId = null, filter = null } = {}) {
           const per = limits && typeof limits === "object" ? limits : {};
           const n = (key) => clampLimit(per[key] != null ? per[key] : limit);
-          const { at, requests, blindSeats, open, parts } = assemble(workspaceId);
+          const { at, requests, blindSeats, open, parts: all } = assemble(workspaceId);
+          const pick = noteFilter(filter, at);
+          const parts = pick ? { shouts: all.shouts.filter(pick), other: all.other.filter(pick), resolved: all.resolved.filter(pick) } : all;
+          const every = [...all.shouts, ...all.other, ...all.resolved];
           return {
             at,
-            requests,
+            requests: pick ? [] : requests,
             blindSeats,
             open,
             shouts: pageOf(parts.shouts, n("shouts"), keep),
             other: pageOf(parts.other, n("other"), keep),
             resolved: { items: pageOf(parts.resolved, n("resolved"), keep), hasMore: parts.resolved.length > n("resolved") },
-            totals: { shouts: parts.shouts.length, other: parts.other.length, resolved: parts.resolved.length }
+            totals: {
+              shouts: parts.shouts.length,
+              other: parts.other.length,
+              resolved: parts.resolved.length,
+              asksOpen: every.filter(isOpenAsk).length,
+              asksClosedForYou: every.filter((note) => isClosedOnBehalf(note, at)).length
+            }
           };
         }
         function count({ workspaceId = null } = {}) {
@@ -34486,6 +34545,11 @@ ${m[2].replace(/^\r?\n/, "")}`;
         const closeBtn = document.getElementById("inbox-close");
         const openBtn = document.getElementById("inbox-open");
         const countEl = document.getElementById("inbox-count");
+        const filterEl = document.getElementById("inbox-filter");
+        const readOnly = Boolean(window.__CLODEX_WEB__ || !window.require);
+        let filter = "all";
+        let rows = /* @__PURE__ */ new Map();
+        let lastWsNames = /* @__PURE__ */ new Map();
         let loaded = { shouts: 30, other: 30, resolved: 30 };
         let otherOpen = false;
         let resolvedOpen = false;
@@ -34676,9 +34740,42 @@ ${m[2].replace(/^\r?\n/, "")}`;
           requestAnimationFrame(grow);
           return { box, ta };
         }
+        function closureText(note) {
+          const by = note.closedBy && typeof note.closedBy === "object" ? note.closedBy : {};
+          const state = String(note.closedState || "closed");
+          const label = state === "handled" ? "Marked handled" : state.charAt(0).toUpperCase() + state.slice(1);
+          let who = "you";
+          if (by.kind === "seat") {
+            who = String(by.seat || "a seat");
+            const raiser = note.raisedBy && note.raisedBy.seat;
+            if (by.onBehalf && raiser) who += ` on behalf of ${raiser}`;
+          }
+          let text = `${label} by ${who} \xB7 ${hhmm(note.closedAt)}`;
+          if (by.kind === "seat" && note.closedReason) text += ` \xB7 the agent's claim: "${note.closedReason}"`;
+          return text;
+        }
+        function askControl(note) {
+          if (note.closedAt == null) {
+            return button("inbox-action inbox-handled", "Handled", "Close this question: you handled it", (ev) => {
+              ev.stopPropagation();
+              askCall(window.api.markNotificationHandled, note.id);
+            });
+          }
+          return button("inbox-action inbox-reopen", "Reopen", "Mark this question open again", (ev) => {
+            ev.stopPropagation();
+            askCall(window.api.reopenNotification, note.id);
+          });
+        }
+        async function askCall(fn, id) {
+          const res = await Promise.resolve().then(() => fn(id)).catch((e) => ({ ok: false, error: String(e) }));
+          if (!res || !res.ok) showToast(res && res.error || "The question could not be updated.", { kind: "warn", duration: 4e3 });
+        }
         function renderNote(note, wsNames, focusTarget) {
           const el = document.createElement("div");
-          el.className = "inbox-item" + (note.readAt == null ? " unread" : "");
+          const asked = note.ask === true;
+          const askClosed = asked && note.closedAt != null;
+          el.className = "inbox-item" + (note.readAt == null ? " unread" : "") + (askClosed ? " ask-closed" : "");
+          rows.set(note.id, el);
           const resolvedMeta = note.readAt == null ? "" : note.repliedAt ? `replied ${hhmm(note.repliedAt)}` : `read ${hhmm(note.readAt)}`;
           const head = rowHead({
             kind: note.kind === "shout" ? "shout" : "",
@@ -34686,6 +34783,10 @@ ${m[2].replace(/^\r?\n/, "")}`;
             wsLabel: wsLabelOf(wsNames, note.workspaceId),
             ago: resolvedMeta ? `${fmtAgo(note.createdAt)} \xB7 ${resolvedMeta}` : fmtAgo(note.createdAt)
           });
+          if (asked) {
+            head.insertBefore(span(askClosed ? "inbox-ask closed" : "inbox-ask", askClosed ? `Question \xB7 ${note.closedState || "closed"}` : "Question"), head.firstChild);
+          }
+          if (asked && !readOnly) head.appendChild(askControl(note));
           if (note.replyable) {
             head.appendChild(button("inbox-action inbox-reply-toggle", "Reply", `Reply to ${note.from}`, (ev) => {
               ev.stopPropagation();
@@ -34726,6 +34827,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
           });
           head.appendChild(del);
           el.appendChild(head);
+          if (askClosed) el.appendChild(span("inbox-ask-closure", closureText(note)));
           el.appendChild(renderBody(note));
           if (note.repliedAt && note.reply) {
             const r = document.createElement("div");
@@ -34762,13 +34864,60 @@ ${m[2].replace(/^\r?\n/, "")}`;
           d.addEventListener("toggle", () => onToggle(d.open));
           return d;
         }
+        function renderFilter(totals) {
+          if (!filterEl) return;
+          const t = totals && typeof totals === "object" ? totals : {};
+          const n = (v) => Number.isFinite(v) ? v : 0;
+          filterEl.innerHTML = "";
+          for (const [key, text] of [
+            ["all", "All"],
+            ["open-asks", `Open questions (${n(t.asksOpen)})`],
+            ["closed-for-you", `Closed on your behalf, last 7 days (${n(t.asksClosedForYou)})`]
+          ]) {
+            const b = button(`inbox-filter-btn${filter === key ? " active" : ""}`, text, "", () => {
+              if (filter === key) return;
+              filter = key;
+              loaded = { shouts: 30, other: 30, resolved: 30 };
+              renderList();
+            });
+            b.setAttribute("data-filter", key);
+            b.setAttribute("aria-pressed", filter === key ? "true" : "false");
+            filterEl.appendChild(b);
+          }
+        }
+        function findNote(snap, id) {
+          const lists = [snap.shouts, snap.other, snap.resolved && snap.resolved.items];
+          for (const list of lists) {
+            const hit = Array.isArray(list) ? list.find((n) => n && n.id === id) : null;
+            if (hit) return hit;
+          }
+          return null;
+        }
+        async function patchRow(id) {
+          const el = rows.get(id);
+          if (!el) {
+            refreshFromEvent();
+            return;
+          }
+          const gen = renderGen;
+          const snap = await window.api.openRequests({ limits: { ...loaded }, keep: id }).catch(() => null);
+          if (!snap || gen !== renderGen || rows.get(id) !== el) return;
+          const note = findNote(snap, id);
+          if (!note) return;
+          const next = renderNote(note, lastWsNames, { ta: null });
+          el.replaceWith(next);
+          renderFilter(snap.totals);
+        }
         async function renderList() {
           const gen = ++renderGen;
           const [snap, wsNames] = await Promise.all([
-            window.api.openRequests({ limits: { ...loaded }, keep: openReply }).catch(() => null),
+            window.api.openRequests({ limits: { ...loaded }, keep: openReply, filter }).catch(() => null),
             workspaceNames()
           ]);
           if (gen !== renderGen) return;
+          rows = /* @__PURE__ */ new Map();
+          lastWsNames = wsNames;
+          renderFilter(snap && snap.totals);
           const active = document.activeElement;
           const refocus = focusReply || !!(active && active.classList && active.classList.contains("inbox-reply-input"));
           focusReply = false;
@@ -34828,6 +34977,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         function openDrawer() {
           drawer.classList.remove("hidden");
           loaded = { shouts: 30, other: 30, resolved: 30 };
+          filter = "all";
           otherOpen = false;
           resolvedOpen = false;
           clearInterval(tick);
@@ -34859,7 +35009,15 @@ ${m[2].replace(/^\r?\n/, "")}`;
           if (!msg || msg.type !== "notify") return;
           refreshFromEvent();
         });
-        window.api.onNotificationsChanged(() => refreshFromEvent());
+        window.api.onNotificationsChanged((payload) => {
+          const k = payload && payload.kind;
+          if ((k === "closed" || k === "reopened") && payload.id && isOpen()) {
+            refreshBadge();
+            patchRow(payload.id);
+            return;
+          }
+          refreshFromEvent();
+        });
         window.api.onAttentionChanged(() => refreshFromEvent());
         window.addEventListener("focus", refreshBadge);
         window.api.onRequestOpenInboxDrawer(() => openDrawer());

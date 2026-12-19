@@ -3765,6 +3765,29 @@ input.env-locked { opacity: 0.6; cursor: not-allowed; }
 
 .inbox-action:hover { color: var(--text); }
 
+.inbox-ask {
+  font-size: 10px;
+  color: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.inbox-ask.closed { color: var(--text-dim); }
+.inbox-item.ask-closed { opacity: 0.65; }
+.inbox-ask-closure { display: block; font-size: 11px; color: var(--text-dim); margin: 2px 0; }
+
+#inbox-filter { display: flex; gap: 4px; padding: 4px 12px; }
+.inbox-filter-btn {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-dim);
+  font-size: 11px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+.inbox-filter-btn.active { color: var(--text); border-color: var(--accent); }
+
 .inbox-reply { margin-top: 6px; }
 
 .inbox-reply-row {
