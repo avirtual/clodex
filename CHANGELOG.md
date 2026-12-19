@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.260.0 — 2026-12-19
+
 - Assistant: your own questions are answered by a stronger model, automatic checks stay on the lighter one, and each answer's cost is recorded at the rate of the model that gave it.
 - Assistant: tells apart what a lead said from what it was told, no longer offers settled or replaced items as open, shows whole ticket titles, gives a consulted answer once, and lists what each release contained.
 
