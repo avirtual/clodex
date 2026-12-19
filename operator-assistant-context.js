@@ -179,13 +179,13 @@ function dateRange(metas) {
   return days[0] === days[days.length - 1] ? `on ${days[0]}` : `from ${days[0]} to ${days[days.length - 1]}`;
 }
 
-function headSentence({ scope, topic, total, whole, listed, slugCount, newest }) {
+function headSentence({ scope, topic, total, whole, listed, slugCount, newest, gone = 0 }) {
   const slug = topic
     ? `This thread is about ${scope}/${topic}: its head starts from the ${plural(slugCount, 'record')} whose topics name ${topic}; the host-selected records and ${callName('records')} reach the whole scope ${scope}. `
     : '';
   const dated = ` The newest record here is from ${retrieve.minuteText(newest)}.`;
   if (whole === total) return `${slug}Loaded whole above: every record of ${scope} (${total} of ${total}). Records written later are named in the dispatch context; read them with ${callName('records')}.${dated}\n`;
-  const held = whole ? `${whole} of the ${total} records of ${scope}, those with an open clause first, then the newest` : `no record of ${scope}`;
+  const held = whole ? `${whole} of the ${total} records of ${scope}, those with an open clause first, then the newest${gone ? `; ${plural(gone, 'record')} superseded in full ${gone === 1 ? 'is' : 'are'} never loaded whole and ${gone === 1 ? 'is' : 'are'} listed last in the index` : ''}` : `no record of ${scope}`;
   return `${slug}Loaded whole above: ${held}. Listed in the index by metadata only: ${listed}. Neither loaded nor listed: ${total - whole - listed}. `
     + `What you hold is a selection: anything not shown whole in this thread must be looked up with ${callName('records')} before you answer about it.${dated}\n`;
 }
@@ -231,7 +231,7 @@ function head(scope, { records, root, topic = null, notes = '' }) {
   const tailLine = unlisted.length ? `${plural(unlisted.length, 'record')} ${unlisted.length === 1 ? 'is' : 'are'} not listed, recorded ${dateRange(unlisted)}.\n` : '';
   const index = left.length ? `${INDEX_HEAD}${lines.join('')}${tailLine}` : '';
   const tier = picked.size === every.length ? 'all' : picked.size ? 'partial' : 'none';
-  const sentence = headSentence({ scope, topic, total: every.length, whole: picked.size, listed: lines.length, slugCount: mine.length, newest: retrieve.newestRecorded(every.map((e) => e.record)) });
+  const sentence = headSentence({ scope, topic, total: every.length, whole: picked.size, listed: lines.length, slugCount: mine.length, newest: retrieve.newestRecorded(every.map((e) => e.record)), gone: [...metas.values()].filter((m) => m.full).length });
   const body = [wholeText, index, sentence].filter(Boolean).join('\n');
   return result(tier, body, [...picked], left.slice(0, lines.length).map((m) => m.id));
 }

@@ -80,12 +80,12 @@ const count = (text, needle) => text.split(needle).length - 1;
 test('a 300-record head keeps its budgets: the newest open record whole, an old closed one listed by metadata only', () => {
   const root = bigScope();
   const h = context.head('big', { records, root });
-  assert.deepStrictEqual([h.bytes, h.tier, h.whole.length, h.listed.length], [47391, 'partial', 42, 218]);
+  assert.deepStrictEqual([h.bytes, h.tier, h.whole.length, h.listed.length], [47365, 'partial', 42, 218]);
   assert.ok(h.bytes <= context.HEAD_MAX_BYTES);
   assert.ok(h.text.includes(`=== records/${bigId(299)}.md, dated ${day(299)} 10:00Z\n`), 'ENTER: the newest open record is whole');
   assert.ok(h.text.includes('\nbig-20260210-n040 2026-02-10 decision [ladder] closed\n'));
   assert.ok(!h.text.includes(`=== records/${bigId(40)}.md`));
-  assert.ok(h.text.includes('\nbig-20260220-n050 2026-02-20 decision [ladder] superseded by big-20260531-n150\n'));
+  assert.ok(h.text.includes('\nbig-20260220-n050 2026-02-20 decision [ladder] superseded by big-20260531-n150 on 2026-05-31\n'));
   assert.ok(h.text.includes('\n40 records are not listed, recorded from 2026-01-01 to 2026-02-09.\n'));
   assert.ok(h.text.endsWith('\nLoaded whole above: 42 of the 300 records of big, those with an open clause first, then the newest. Listed in the index by metadata only: 218. Neither loaded nor listed: 40. What you hold is a selection: anything not shown whole in this thread must be looked up with mcp__clodex__records before you answer about it. The newest record here is from 2026-10-27 10:00Z.\n'));
 });
@@ -114,7 +114,7 @@ test('the head is byte-identical across turns; the feed attaches the record of a
   assert.strictEqual(count(t2.text, '=== records/'), 1);
   assert.strictEqual(t3.text, '[operator] what about the zeppelin');
   const s = sets();
-  assert.strictEqual(Buffer.byteLength(s[0][0].content), 47501);
+  assert.strictEqual(Buffer.byteLength(s[0][0].content), 47475);
   assert.strictEqual(s[1][0].content, s[0][0].content);
   assert.strictEqual(s[2][0].content, s[0][0].content);
   assert.deepStrictEqual(entries.filter((e) => e.kind === 'answer').map((e) => e.delivered), [[], [bigId(10)], []]);
@@ -128,7 +128,7 @@ test('a reversal written after the head is named each turn and its successor rid
   await conv.handle('and the tournament prize payouts this week?');
   await conv.handle('and the tournament prize payouts this week?');
   const [t1, t2, t3] = turns();
-  const gone = '\nreversal-20261201-r0ld, shown above, has been superseded by reversal-20261210-r2nw.\n';
+  const gone = '\nreversal-20261201-r0ld, shown above, has been superseded by reversal-20261210-r2nw on 2026-12-10.\n';
   assert.ok(!t1.ctx.includes('superseded'));
   assert.ok(t2.ctx.includes(gone));
   assert.ok(t2.text.startsWith(`[operator] and the tournament prize payouts this week?${FEED}=== records/reversal-20261210-r2nw.md, dated 2026-12-10 10:00Z\n`));
@@ -138,7 +138,7 @@ test('a reversal written after the head is named each turn and its successor rid
   assert.ok(!t3.text.includes('reversal-20261210-r2nw'));
 });
 
-test('a superseded record whose successor cannot ride with it is not attached; one line names both', () => {
+test('a record superseded in full is never attached to a member feed: its successor rides in its place, and nothing names the old one as current', () => {
   const root = mkTmpRoot('assistant-feed-pair-');
   const base = ['scope: pair', 'node: murmur', 'writer: pair-lead', 'kind: decision', 'topics: core', 'taken_by: self'];
   writeRecord(root, 'pair', 'pair-20261201-old1', ['id: pair-20261201-old1', ...base.slice(0, 3), 'recorded_at: 2026-12-01T10:00:00Z', ...base.slice(3), '', 'c1 statement: The zeppelin docks at noon.']);
@@ -146,9 +146,9 @@ test('a superseded record whose successor cannot ride with it is not attached; o
   const others = Array.from({ length: 7 }, (_, k) => `pair-20261203-d00${k + 1}`);
   for (const id of others) writeRecord(root, 'pair', id, [`id: ${id}`, ...base.slice(0, 3), 'recorded_at: 2026-12-03T10:00:00Z', ...base.slice(3), '', 'c1 statement: The zeppelin docks at noon on the east tower.']);
   const f = context.feed('pair', { records, root, text: 'zeppelin docks noon east tower', messages: [] });
-  assert.deepStrictEqual(f.ids, ['pair-20261203-d007', 'pair-20261203-d006', 'pair-20261203-d005', 'pair-20261203-d004', 'pair-20261203-d003', 'pair-20261203-d002', 'pair-20261203-d001']);
+  assert.deepStrictEqual(f.ids, ['pair-20261203-d007', 'pair-20261203-d006', 'pair-20261203-d005', 'pair-20261203-d004', 'pair-20261203-d003', 'pair-20261203-d002', 'pair-20261203-d001', 'pair-20261202-new1']);
   assert.ok(!f.block.includes('=== records/pair-20261201-old1.md'));
-  assert.ok(f.block.endsWith('\npair-20261201-old1 is superseded by pair-20261202-new1; read pair-20261202-new1 before answering.\n'));
+  assert.ok(!f.block.includes('before answering'), f.block);
 });
 
 test('records looks up several words in any order, ids whole, a topic, a date, and cuts with a host line', async () => {
@@ -168,7 +168,7 @@ test('records looks up several words in any order, ids whole, a topic, a date, a
   assert.ok(shown.startsWith(`record ${bigId(40)} (big/records/${bigId(40)}.md), dated 2026-02-10 10:00Z\n`));
   assert.ok(shown.includes(`\nrecord ${bigId(299)} (big/records/${bigId(299)}.md), dated ${day(299)} 10:00Z\n`));
   assert.ok(shown.endsWith('\nnot found in big: big-20990101-zzzz'));
-  assert.ok((await ports.records({ scope: 'big', ids: [bigId(50)] })).startsWith('big-20260220-n050 is superseded by big-20260531-n150; read big-20260531-n150 for the current position.\nrecord big-20260220-n050 '));
+  assert.ok((await ports.records({ scope: 'big', ids: [bigId(50)] })).startsWith('big-20260220-n050 is superseded by big-20260531-n150 on 2026-05-31; read big-20260531-n150 for the current position.\nrecord big-20260220-n050 '));
   const slugs = Array.from({ length: 4 }, (_, k) => `wide-${String(k).repeat(43)}`).join(' ');
   for (let i = 0; i < 120; i++) {
     const id = `big-20261201-w${String(i).padStart(3, '0')}`;
@@ -208,7 +208,7 @@ test('a record read whole with ids this turn is not marked; one only listed is',
 test('a citation of an id the host named outside a record is not marked, one named only inside a record it read is a mention, one named nowhere is unread', () => {
   const given = [
     '[host] Start of thread `big`.\n## Owed\n- question big-20261213-own1: debian waits for the operator.\n=== records/big-20261201-read.md, dated 2026-12-01 10:00Z\nid: big-20261201-read\nc1 statement: As big-20261130-ment said.\n=== Index of the records not loaded whole above, newest first\nbig-20261101-list 2026-11-01 decision [x] open\n',
-    'big-20261202-tool is superseded by big-20261203-next; read big-20261203-next for the current position.\nrecord big-20261202-tool (big/records/big-20261202-tool.md), dated 2026-12-02 10:00Z\nc1 statement: As big-20261129-tmen said.\nnot found in big: big-20261127-gone',
+    'big-20261202-tool is superseded by big-20261203-next on 2026-12-03; read big-20261203-next for the current position.\nrecord big-20261202-tool (big/records/big-20261202-tool.md), dated 2026-12-02 10:00Z\nc1 statement: As big-20261129-tmen said.\nnot found in big: big-20261127-gone',
     'records big: 1 match, best first; metadata only, read one whole with ids\nbig-20261128-srch 2026-11-28 decision [x] open',
   ];
   const text = 'Per [big-20261213-own1 c1], [big-20261201-read c1], [big-20261130-ment c1], [big-20261101-list], [big-20261129-tmen], [big-20261203-next], [big-20261128-srch], [big-20261127-gone] and [big-20990101-none].';

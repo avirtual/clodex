@@ -139,7 +139,7 @@ test('a 7-day window of a busy board, 200 tickets with 155-character titles, pag
   const BUSY = Array.from({ length: 200 }, (_, i) => busyTicket(i));
   const v = activityOf(BUSY, { team: 'a', ...WEEK }, NOW);
   assert.deepStrictEqual([v.mode, v.title_chars, v.truncated, v.next, v.total, v.rows.length], ['compact', 190, true, '116', 200, 116]);
-  assert.deepStrictEqual(v.rows.find((x) => x.id === 't1007'), { id: 't1007', outcome: 'merged', rounds: 1, usd: null, title: `Assistant: reads a team's ticket 7 ${LONG}` });
+  assert.deepStrictEqual(v.rows.find((x) => x.id === 't1199'), { id: 't1199', outcome: 'merged', rounds: 1, usd: null, title: `Assistant: reads a team's ticket 199 ${LONG}` });
   const teamReads = createTeamReads({ ticketsStore: { read: () => BUSY, withArchive: (root, rows) => rows }, loadManifest: (t) => (t === 'a' ? { root: '/r/a' } : null), teamsDir: null, fs: {}, path, now: () => NOW });
   const reply = (await toolRig({ teamReads }).call('activity', WEEK)).reply;
   assert.ok(Buffer.byteLength(reply) > TEXT_CAP && Buffer.byteLength(reply) <= ACTIVITY_CAP, `${Buffer.byteLength(reply)}`);

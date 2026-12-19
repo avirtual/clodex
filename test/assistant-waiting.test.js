@@ -107,7 +107,7 @@ test('a peer ticket builds the block from what the peer row carries and says the
   const quiet = { id: 't31', team: 'alpha', state: 'open' };
   conn.ticket = (q, cb) => cb({ ok: true, value: quiet });
   const q = await tools.handle({ generation: 1 }, { tool: 'ticket', args: { team: 'alpha', id: 't31', peer: 'murmur' } });
-  assert.ok(q.reply.includes('\nticket t31 on team alpha on murmur\nwaiting on:\n  nothing in what the other Clodex sends\n  a merge failure, a verify hold, a box hold, an undelivered escalation and who parked it: not known for a ticket on another Clodex\nfields: '), q.reply);
+  assert.ok(q.reply.includes('\nticket t31 on team alpha on murmur\nwaiting on:\n  nothing in what the other Clodex sends\n  a merge failure, a verify hold, a box hold, an undelivered escalation and who parked it: not known for a ticket on another Clodex\nmerge: none recorded, so this ticket did not merge\nfields: '), q.reply);
 });
 
 test('hold evidence reaches the member only as its first 200 characters inside the data fence', async () => {

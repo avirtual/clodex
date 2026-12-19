@@ -208,19 +208,28 @@ test('front answering "I answered it above" after a full consult answer shows th
   assert.strictEqual(entries[entries.length - 1].text, 'Since v5.250.0, t2781 added acts and t2832 added reject reasons.');
 });
 
-test('a front answer that says "listed above" of its own content passes unchanged; one that drops every mark of the consult keeps its text after the consult answer', async () => {
+test('a front answer that carries the consult in its own words, or by a record id, is shown once; one that shares neither a mark nor its words keeps its text after the consult answer', async () => {
   const CONSULTED = 'Two tickets landed.\n- t2781: acts with operation ids.\n- t2832: activity rows give reject reasons.\n\nclaims: 1 answered';
   const LISTED = 'Both ship in v5.258.0: t2781 and t2832. The tickets listed above are all merged.\n\nclaims: 1 answered';
-  const DROPPED = 'Acts now carry operation ids and rejects carry reasons.\n\nclaims: 1 answered';
+  const REWORDED = 'Acts now carry operation ids and rejects carry reasons.\n\nclaims: 1 answered';
+  const DROPPED = 'The board has nothing open on that team.\n\nclaims: 1 answered';
+  const B3_CONSULT = 'Of your three items, (3) is settled. No ticket waits on the operator (one open, t2839, running).\n1. Locked-phone notification: open [clodex-20261217-jyb2].\n2. Debian leftovers: not settled [clodex-20261218-99wq].\n\nclaims: 1 answered';
+  const B3_FRONT = 'Nothing is urgent. In order:\n1. Locked-phone notifications: still waiting on you [clodex-20261217-jyb2].\n2. Debian leftovers from the test run [clodex-20261218-99wq].\n\nclaims: 1 answered';
   const { conv, entries, plan, tools } = setup();
   await conv.handle('@a one');
   const ask = { during: async () => { await tools.handle(conv.proc('desk'), { tool: 'consult', args: { scope: 'a', question: 'what changed?' } }); } };
   plan.push({ ...ask, text: LISTED }, { text: CONSULTED });
   await conv.handle('@front what changed?');
   assert.strictEqual(entries[entries.length - 1].text, 'Both ship in v5.258.0: t2781 and t2832. The tickets listed above are all merged.');
-  plan.push({ ...ask, text: DROPPED }, { text: CONSULTED });
+  plan.push({ ...ask, text: REWORDED }, { text: CONSULTED });
   await conv.handle('@front and again?');
-  assert.strictEqual(entries[entries.length - 1].text, 'Two tickets landed.\n- t2781: acts with operation ids.\n- t2832: activity rows give reject reasons.\n\nActs now carry operation ids and rejects carry reasons.');
+  assert.strictEqual(entries[entries.length - 1].text, 'Acts now carry operation ids and rejects carry reasons.');
+  plan.push({ ...ask, text: B3_FRONT }, { text: B3_CONSULT });
+  await conv.handle('@front what should I look at first?');
+  assert.strictEqual(entries[entries.length - 1].text, 'Nothing is urgent. In order:\n1. Locked-phone notifications: still waiting on you [clodex-20261217-jyb2].\n2. Debian leftovers from the test run [clodex-20261218-99wq].');
+  plan.push({ ...ask, text: DROPPED }, { text: CONSULTED });
+  await conv.handle('@front and once more?');
+  assert.strictEqual(entries[entries.length - 1].text, 'Two tickets landed.\n- t2781: acts with operation ids.\n- t2832: activity rows give reject reasons.\n\nThe board has nothing open on that team.');
 });
 
 test('a fourth consult in one front turn is refused; consults of two scopes leave the current topic', async () => {
