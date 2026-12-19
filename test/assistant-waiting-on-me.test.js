@@ -105,8 +105,8 @@ test('an inbox read for what is waiting gives the open group whole, the not chec
   const r = await tools.handle({ generation: 1 }, { tool: 'inbox', args: { team: 'clodex', unread: true, waiting: true } });
   assert.strictEqual(r.ok, true, r.reply);
   const lines = r.reply.split('\n');
-  assert.strictEqual(lines[0], 'inbox: 9 notes checked of 9 in all', r.reply);
-  assert.deepStrictEqual(lines.slice(3, 6), [
+  assert.strictEqual(lines[1], 'inbox: 9 notes checked of 9 in all', r.reply);
+  assert.deepStrictEqual(lines.slice(4, 7), [
     'may need you, unread notes a lead sent that nothing found settles: 2',
     'not checked, the host cannot tell whether they are settled: 1: tdlive',
     'settled, left out: 5: 54esc1, 0tdone, nhook1, nask1, q3gone',
@@ -116,7 +116,7 @@ test('an inbox read for what is waiting gives the open group whole, the not chec
   assert.ok(lines[open + 1].startsWith('p9790 clodex 2026-12-19T05:02:47.000Z (unread, 2 h 0 min old, subject open: t9790 open, seat clodex-diag-9790 live): Seat clodex-diag-9790'), r.reply);
   assert.deepStrictEqual(lines.slice(open + 2), [
     'may need you:',
-    `nleft1 clodex, 1 day old: ${LEFTOVERS.slice(0, 200)}`,
+    `nleft1 clodex, 24 h 0 min old: ${LEFTOVERS.slice(0, 200)}`,
     `nshare1 clodex, 3 days old: ${SHARE}`,
   ], r.reply);
   assert.ok(lines.includes('Grouped for what is waiting on the operator; the counts cover every note checked. Report the open group as waiting on him. List the may need you group by name, as possibly waiting, apart from the open group. Of the remaining not checked notes say only how many there are and that he can ask for them, unless he asks for everything; never present one of them as waiting on him. Settled notes are left out.'), r.reply);
@@ -153,8 +153,8 @@ test('the waiting read counts every unread note while the limit caps only the no
   const tools = createTools({ ports: { local: ports }, jobOf: () => job, now: () => NOW, teams: () => ['clodex'] });
   const r = await tools.handle({ generation: 1 }, { tool: 'inbox', args: { team: 'clodex', unread: true, waiting: true, limit: 2 } });
   const lines = r.reply.split('\n');
-  assert.strictEqual(lines[0], 'inbox: 9 notes checked of 9 in all', r.reply);
-  assert.deepStrictEqual(lines.slice(3, 6), [
+  assert.strictEqual(lines[1], 'inbox: 9 notes checked of 9 in all', r.reply);
+  assert.deepStrictEqual(lines.slice(4, 7), [
     'may need you, unread notes a lead sent that nothing found settles: 2',
     'not checked, the host cannot tell whether they are settled: 1',
     'settled, left out: 5; 1 of them listed: 54esc1',
