@@ -99,9 +99,10 @@ function createProc({
         if (refusedCall(b)) {
           pending.seen.refused += 1;
           pending.seen.run += 1;
-          const bare = b.content.slice('unknown tool '.length).trim();
+          const said = b.content.slice('unknown tool '.length).trim();
+          const bare = said.split(':')[0].trim();
           const full = callableFor(bare);
-          if (full) fixes.set(bare, full);
+          if (full && !said.includes(`call it as ${full}`)) fixes.set(bare, full);
         } else pending.seen.run = 0;
       }
       if (fixes.size && !pending.corrected && !pending.refusedStop) {

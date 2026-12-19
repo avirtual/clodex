@@ -91,3 +91,14 @@ test('a bare name with no registered match, or a second bare name after the corr
   assert.ok(stdin[2].message.content.includes('call it as mcp__clodex__seat_output'));
   assert.deepStrictEqual([r.text, r.refused], ['I could not answer this: my tools were refused.', true]);
 });
+
+test('a clodent 0.11.1 refusal that already names the exact tool gets no host correction and no interrupt; the older bare refusal still does', async () => {
+  const named = (n, name, full) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `tu${n}`, content: `unknown tool ${name}: call it as ${full}`, is_error: true }] } });
+  const { r, stdin, last } = await runTurn([call(1, 'board'), named(1, 'board', 'mcp__clodex__board'), call(2, 'mcp__clodex__board'), answered(2), result('One open.', 0.04)], REGISTERED);
+  assert.deepStrictEqual(stdin.map((m) => m.type), ['user']);
+  assert.deepStrictEqual([r.text, r.isError, r.refused], ['One open.', false, undefined]);
+  assert.strictEqual(last.refused, 1, 'ENTER: the named refusal was seen and counted');
+  const old = await runTurn([call(1, 'board'), refused(1, 'board')], REGISTERED, [[result('One open.', 0.04)]]);
+  assert.deepStrictEqual(old.stdin.map((m) => (m.type === 'control_request' ? m.request.subtype : m.type)), ['user', 'interrupt', 'user']);
+  assert.strictEqual(old.stdin[2].message.content, '[host] There is no tool named board: call it as mcp__clodex__board. Carry on answering the message above.');
+});

@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Assistant: finds a team's lead when asked for it as 'lead', can list permission requests through its general assistant, and marks an inbox note settled only when its subject is; a ticket merged by the lead after a failed merge step shows as merged.
+
 ## 5.260.0 — 2026-12-19
 
 - Assistant: your own questions are answered by a stronger model, automatic checks stay on the lighter one, and each answer's cost is recorded at the rate of the model that gave it.

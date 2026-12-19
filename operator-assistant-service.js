@@ -719,7 +719,7 @@ function createService({
         out.push(`#${h.n}: seat ${h.seat} on team ${h.team} (${h.peer || 'this machine'}) ${h.state === 'open' ? 'is open; its request could not be read now' : `was ${holds.closedWords(h.n) || 'not read'}`}${by(h)}.`);
         continue;
       }
-      const line = noted({ kind: 'hold', thread: job.thread || job.seedOf || member, ...b }, now());
+      const line = noted({ kind: 'hold', thread: job.kind === 'consult' ? FRONT : job.thread || job.seedOf || member, ...b }, now());
       holds.shown(h.n, line.id, member);
       out.push(`#${h.n} on team ${b.team} (${b.machine}), seat ${b.seat}${by(h)}; tool: <<< ${fence(b.tool || '')} >>>; title: <<< ${fence(b.title || '')} >>>`, 'detail:', '<<<', fence(b.detail), '>>>');
       if (b.truncated) out.push(`(cut; full text: ask for #${h.n})`);
@@ -1371,7 +1371,7 @@ function createService({
     const names = members.teamsOf(scope, v);
     const peers = members.peerSourcesOf(scope, v).map(peerRead);
     if (!names.length && !peers.length) return { node: '', team: scope || '-', verbs: [] };
-    const verbs = job.kind === 'operator' ? [...READ_VERBS, HOLDS_TOOL, ...ACT_VERBS, PROPOSE_VERB] : [...READ_VERBS];
+    const verbs = job.kind === 'operator' ? [...READ_VERBS, HOLDS_TOOL, ...ACT_VERBS, PROPOSE_VERB] : job.kind === 'consult' ? [...READ_VERBS, HOLDS_TOOL] : [...READ_VERBS];
     if (!names.length) return { node: '', team: '', teams: [], peers, scope, verbs };
     return { node: '', team: sendTarget(job, scope, names), teams: names, peers, scope, verbs };
   }

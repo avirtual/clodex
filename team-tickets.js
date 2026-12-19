@@ -104,6 +104,28 @@ function sha8(sha) {
   return s ? s.slice(0, 8) : 'unknown';
 }
 
+const REVERTS_RE = /This reverts commit ([0-9a-f]{7,40})/;
+const PICKED_RE = /\(cherry picked from commit ([0-9a-f]{7,40})\)/;
+
+function standingMergeOf(commits, tip) {
+  const lands = new Map();
+  let standing = null;
+  for (const c of commits) {
+    let p = null;
+    if (c.parents.slice(1).includes(tip)) p = true;
+    else {
+      const rev = REVERTS_RE.exec(c.body);
+      const ref = (rev || PICKED_RE.exec(c.body) || [])[1];
+      const hit = ref ? [...lands.keys()].find((s) => s.startsWith(ref)) : null;
+      if (hit) p = rev ? !lands.get(hit) : lands.get(hit);
+    }
+    if (p === null) continue;
+    lands.set(c.sha, p);
+    standing = p ? c.sha : null;
+  }
+  return standing;
+}
+
 function sandboxRefClause(st) {
   return (st && st.ref) ? ` (ref ${st.ref})` : '';
 }
@@ -9439,6 +9461,18 @@ function createTicketMethods(deps, shared) {
       }
     },
 
+    async _standingMerge(team, tip, base) {
+      if (!tip || !base) return null;
+      const r = await gitWorktree.git(team.root, ['log', '--first-parent', '--reverse', '--format=%H%x1f%P%x1f%B%x1e', base, `^${tip}`], { maxBuffer: 64 * 1024 * 1024 })
+        .catch(() => null);
+      if (!r || !r.ok) return null;
+      const commits = r.stdout.split('\x1e').map((s) => s.replace(/^\n/, '')).filter(Boolean).map((s) => {
+        const [sha, parents, body] = s.split('\x1f');
+        return { sha, parents: String(parents || '').split(' ').filter(Boolean), body: body || '' };
+      });
+      return standingMergeOf(commits, tip);
+    },
+
     _stampRoundFile(team, ticketId, round, field, value) {
       try {
         const tickets = ticketsStore.load(team.root);
@@ -10369,9 +10403,10 @@ function createTicketMethods(deps, shared) {
       return { seatName, rec, branch, ephemeralSeat: !!(rec && rec.ephemeral) };
     },
 
-    _finishAccept(team, ticket, tickets, { by, note, seatName, msg, closedOut, complete, actedStamp }) {
+    _finishAccept(team, ticket, tickets, { by, note, seatName, msg, closedOut, complete, actedStamp, landed = null }) {
       ticket.acceptedAt = Date.now();
       ticket.acceptedBy = by;
+      const mergedEvent = landed ? recordEvent(ticket, { at: ticket.acceptedAt, kind: 'merged', by: 'lead', sha: landed }) : null;
       const acceptEvent = recordEvent(ticket, { at: ticket.acceptedAt, kind: 'accept', by: String(by || 'ticket-loop'), closedOut: !!closedOut });
       if (closedOut) ticket.closedOut = true;
       // Stamped only where the loop left nothing to finish; it carries the text because the tree is gone by then.
@@ -10397,6 +10432,7 @@ function createTicketMethods(deps, shared) {
       if (row) {
         row.acceptedAt = ticket.acceptedAt;
         row.acceptedBy = ticket.acceptedBy;
+        if (mergedEvent) recordEvent(row, mergedEvent);
         recordEvent(row, acceptEvent);
         if (closedOut) row.closedOut = true;
         if (loopClosed) row.loopClosedOut = loopClosed;
@@ -10535,12 +10571,13 @@ function createTicketMethods(deps, shared) {
       // What this accept acted on, for the compare-and-clear in `_finishAccept`; a plain let because `mergeStamp` below
       // is in its temporal dead zone on the two arms that finish before it.
       let actedStamp = (ticket.mergeError && String(ticket.mergeError)) || null;
+      let landed = null;
       const finish = (msg, closedOut = false, complete = false, merged = false) => ({
         ok: !!complete,
         merged: !!merged,
         remote: !!remoteTree,
         closedOut: !!closedOut,
-        text: this._finishAccept(team, ticket, tickets, { by, note, seatName, msg, closedOut, complete, actedStamp }),
+        text: this._finishAccept(team, ticket, tickets, { by, note, seatName, msg, closedOut, complete, actedStamp, landed }),
       });
 
       const target = await gitWorktree.mergeTargetFor(team, ticket).catch(() => null);
@@ -10669,13 +10706,19 @@ function createTicketMethods(deps, shared) {
             : mergeFateUnknown
               ? `Read the escalation for this ticket first — it says whether a merge was made, and names its sha where there is one. Confirm against ${m.base} accordingly`
               : `The loop never merged this branch, so if ${branch} is an ancestor of ${m.base} now, someone merged it by hand — confirm that`;
+        const standing = await this._standingMerge(team, judgedTip, m.base);
+        const recorded = (Array.isArray(freshTicket.events) ? freshTicket.events : []).some((e) => e && e.kind === 'merged' && e.sha === standing);
+        landed = standing && !recorded ? standing : null;
+        const stands = standing
+          ? ` ${m.base} carries it at ${sha8(standing)} with no later revert of it standing, so the ticket is recorded as merged there by the lead.`
+          : '';
         // Terminal: nothing the lead does to the repository clears a mergeError, so a non-terminal refusal would re-refuse for ever.
         // The second accept is the way on, and dropping the bound reminders is the cost paid knowingly, as on the dirty-tree arm.
         return finish(`ticket ${ticket.id} accepted — branch ${branch} is an ancestor of ${m.base}, but the merge loop stamped this ticket MERGE FAILED at "${mergeStamp}", `
           + `${explain} `
           + `${carries} Nothing was removed: ${seatClause('archived (resumable)')}worktree and branch were KEPT. `
           + `${confirm} — because this reply ANSWERS the mark, and a second `
-          + `[agent:task accept ${ticket.id}] takes the ordinary merged path.`, true);
+          + `[agent:task accept ${ticket.id}] takes the ordinary merged path.${stands}`, true);
       }
 
       // Stamp before the teardown: destroy() drops the record holding the session id. mergedInto is null only for a measured-empty branch;

@@ -1986,3 +1986,38 @@ test('cancel: a minted seat with no worktree is archived, not destroyed', async 
   assert.ok(f.persistence.get('team-hand-t1').archivedAt);
   assert.strictEqual(out[0], 'ticket t1 cancelled — team-hand-t1 was a one-shot seat and was ARCHIVED (resumable; anything it left uncommitted is still in the checkout)');
 });
+
+const gitIn = (f, args) => execFileSync('git', ['-C', f.repoDir, ...args], { encoding: 'utf8' }).trim();
+const mergedEvents = (f) => (f.one('t1').events || []).filter((e) => e.kind === 'merged').map(({ at, ...e }) => e);
+
+test('an accept answering MERGE FAILED at "suite" records the lead\'s re-apply of the reverted merge as merged, once', async (t) => {
+  const f = mkFixture(t);
+  f.seat('lead');
+  gitIn(f, ['merge', '--no-ff', '-q', '-m', 'Merge t1', 'pending']);
+  const merge = gitIn(f, ['rev-parse', 'HEAD']);
+  gitIn(f, ['revert', '--no-edit', '-m', '1', merge]);
+  gitIn(f, ['revert', '--no-edit', 'HEAD']);
+  const reapply = gitIn(f, ['rev-parse', 'HEAD']);
+  f.worktreeSeat('team-hand-t1', 'pending', { ephemeral: true });
+  doneTicket(f, { assignee: 'team-hand-t1', branch: 'pending', over: { mergeError: 'suite' } });
+  assert.deepStrictEqual(mergedEvents(f), [], 'ENTER: the loop recorded no merge');
+  const msg = await accept(f, 't1');
+  assert.match(msg, /stamped this ticket MERGE FAILED at "suite"/);
+  assert.ok(msg.endsWith(` master carries it at ${reapply.slice(0, 8)} with no later revert of it standing, so the ticket is recorded as merged there by the lead.`), msg);
+  assert.deepStrictEqual(mergedEvents(f), [{ kind: 'merged', by: 'lead', sha: reapply }]);
+  await accept(f, 't1');
+  assert.deepStrictEqual(mergedEvents(f), [{ kind: 'merged', by: 'lead', sha: reapply }]);
+});
+
+test('an accept answering MERGE FAILED records no merge while the loop\'s revert of it stands at the tip', async (t) => {
+  const f = mkFixture(t);
+  f.seat('lead');
+  gitIn(f, ['merge', '--no-ff', '-q', '-m', 'Merge t1', 'pending']);
+  gitIn(f, ['revert', '--no-edit', '-m', '1', 'HEAD']);
+  f.worktreeSeat('team-hand-t1', 'pending', { ephemeral: true });
+  doneTicket(f, { assignee: 'team-hand-t1', branch: 'pending', over: { mergeError: 'suite' } });
+  const msg = await accept(f, 't1');
+  assert.match(msg, /stamped this ticket MERGE FAILED at "suite"/, 'ENTER: the mark was answered');
+  assert.doesNotMatch(msg, /recorded as merged/);
+  assert.deepStrictEqual(mergedEvents(f), []);
+});
