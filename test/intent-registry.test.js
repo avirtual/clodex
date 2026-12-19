@@ -1058,7 +1058,8 @@ test('bodyMode reproduces the legacy allow-set exactly, for every corpus intent'
     && ['prompt', 'template', 'dispatch', 'cwd', 'model', 'account', 'effort', 'idleClear'].some((k) => i[k] != null)
     && !(i.body || '').trim())
     || (i.type === 'team' && i.sub === 'box' && i.action === 'set' && i.file != null && !(i.body || '').trim())
-    || (i.type === 'remind' && ['list', 'cancel'].includes(String(i.spec || '').split(/\s+/)[0]));
+    || (i.type === 'remind' && ['list', 'cancel'].includes(String(i.spec || '').split(/\s+/)[0]))
+    || (i.type === 'shout' && (i.sub === 'list' || i.sub === 'resolve'));
   let sawTerm = 0;
   for (const line of CORPUS) {
     const i = parseIntent(line);

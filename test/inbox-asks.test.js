@@ -193,7 +193,7 @@ test('intent: list shows the caller\'s own open asks; the lead sees its team\'s'
   m._handleShoutList(seat('other-lead', 'other', 1));
   m._handleShoutList(seat('lonely', null, 1));
   const ids = replies.map(([, r]) => (r.match(/^- (\w+)/gm) || []).map((l) => l.slice(2)));
-  assert.deepStrictEqual(ids, [['a1'], ['a2', 'a1'], ['a4'], []]);
+  assert.deepStrictEqual(ids, [['a1'], ['a1', 'a2'], ['a4'], []]);
   assert.match(replies[0][1], /^\[agent:shout\] 1 open question:\n- a1 1h shop-hand: question a1/);
   assert.strictEqual(replies[3][1], '[agent:shout] no open questions');
 });

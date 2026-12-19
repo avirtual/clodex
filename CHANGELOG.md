@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Inbox: an agent can raise a note as a question (`[agent:shout ask]`); a question stays outstanding until you answer it or it is withdrawn.
+
 ## 5.264.0 — 2026-12-19
 
 - Assistant: asked what is waiting on you, it names the unanswered notes leads sent you, checks notes from any sender against the project records, and its counts cover the whole inbox.
