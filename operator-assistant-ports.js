@@ -783,7 +783,7 @@ function createLocalPorts({
       let team = null;
       if (from && typeof teamOfSeat === 'function') { try { team = teamOfSeat(from) || null; } catch { team = null; } }
       const rows = team ? boardOf(team) : null;
-      const open = [];
+      let open = [];
       const closed = [];
       const shut = new Set();
       for (const id of new Set(body.match(TICKET_NAMED_RE) || [])) {
@@ -791,16 +791,19 @@ function createLocalPorts({
         if (!t) continue;
         const merged = (Array.isArray(t.events) ? t.events : []).some((e) => e && e.kind === 'merged');
         const word = merged ? 'merged' : CLOSED_TICKET_STATES.includes(t.state) ? t.state : null;
-        if (word) { closed.push(`${id} ${word}`); shut.add(id); } else open.push(`${id} ${typeof t.state === 'string' ? t.state : 'not closed'}`);
+        if (word) { closed.push(`${id} ${word}`); shut.add(id); } else open.push([id, `${id} ${typeof t.state === 'string' ? t.state : 'not closed'}`]);
       }
       const blocked = BLOCKED_NOTE_RE.exec(body);
       if (blocked) {
         const seat = blocked[1];
-        if (archived.has(seat)) closed.push(`seat ${seat} archived`);
-        else if (!(blocked[2] && shut.has(blocked[2])) && rowOf(seat)) open.push(`seat ${seat} live`);
+        if (archived.has(seat)) {
+          closed.push(`seat ${seat} archived`);
+          if (blocked[2]) open = open.filter(([id]) => id !== blocked[2]);
+        }
+        else if (!(blocked[2] && shut.has(blocked[2])) && rowOf(seat)) open.push([seat, `seat ${seat} live`]);
       }
       if (!closed.length && !open.length) return { closed: null, subjects: null };
-      return { closed: !open.length, subjects: [...closed, ...open] };
+      return { closed: !open.length, subjects: [...closed, ...open.map(([, word]) => word)] };
     };
   }
 

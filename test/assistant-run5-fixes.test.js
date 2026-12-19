@@ -58,11 +58,13 @@ test('run 5\'s inbox notes: a permission note is settled by its done ticket or a
     { id: 't2775', team: 'clodex', state: 'done', events: [{ kind: 'done' }] },
     { id: 't2790', team: 'clodex', state: 'open', events: [] },
     { id: 't2791', team: 'clodex', state: 'done', events: [] },
+    { id: 't2792', team: 'clodex', state: 'open', events: [] },
   ];
   const notes = [
     { id: 'laux0u', from: 'clodex', createdAt: NOW - 2 * DAY, readAt: null, body: PERMIT('clodex-diag-2775', 't2775') },
     { id: 'p2790', from: 'clodex', createdAt: NOW - 2 * DAY - 1, readAt: null, body: PERMIT('clodex-diag-2790', 't2790') },
     { id: 'p2791', from: 'clodex', createdAt: NOW - 2 * DAY - 2, readAt: null, body: PERMIT('clodex-diag-2791', 't2791') },
+    { id: 'p2792', from: 'clodex', createdAt: NOW - 2 * DAY - 2.5, readAt: null, body: PERMIT('clodex-diag-2792', 't2792') },
     { id: 'spawn1', from: 'clodex', createdAt: NOW - 2 * DAY - 3, readAt: null, body: 'Seat clodex-scout (spawned by clodex) is waiting on a permission dialog: Claude needs your permission. Allow or deny it in the attention view; it waits until you do.' },
     { id: '1c3xdp', from: 'clodex', createdAt: NOW - 3 * DAY, readAt: null, body: 'Why avh-lead on murmurfi cannot see me: tick "Share my agents with this peer"; avh-lead should then see clodex, clay-lead, wirescope and contrarian.' },
     { id: '4aryj1', from: 'clodex', createdAt: NOW - 4 * DAY, readAt: null, body: 'Team jarvis now runs on the avh Linux box. (1) On the avh box, grant jarvis-lead its exec commands again. (2) Decide whether I delete the laptop\'s copy of the team.' },
@@ -74,7 +76,7 @@ test('run 5\'s inbox notes: a permission note is settled by its done ticket or a
     teamOfSeat: () => 'clodex',
     sessions: () => [{ name: 'clodex', team: 'clodex' }, { name: 'clay-lead', team: 'clay' }, { name: 'clodex-diag-2790', team: 'clodex' }, { name: 'clodex-diag-2791', team: 'clodex' }],
     notifications: { list: () => notes },
-    archivedSeats: () => [['clodex-diag-2775', NOW - DAY], ['clodex-scout', NOW - DAY], ['jarvis-lead', NOW - DAY], ['contrarian', NOW - DAY]],
+    archivedSeats: () => [['clodex-diag-2775', NOW - DAY], ['clodex-diag-2792', NOW - DAY], ['clodex-scout', NOW - DAY], ['jarvis-lead', NOW - DAY], ['contrarian', NOW - DAY]],
     fs: {}, path, now: () => NOW,
   });
   const page = await ports.inbox({ limit: 20 });
@@ -82,6 +84,7 @@ test('run 5\'s inbox notes: a permission note is settled by its done ticket or a
     ['laux0u', true, ['t2775 done', 'seat clodex-diag-2775 archived']],
     ['p2790', false, ['t2790 open', 'seat clodex-diag-2790 live']],
     ['p2791', true, ['t2791 done']],
+    ['p2792', true, ['seat clodex-diag-2792 archived']],
     ['spawn1', true, ['seat clodex-scout archived']],
     ['1c3xdp', null, null],
     ['4aryj1', null, null],
