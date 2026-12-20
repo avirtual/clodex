@@ -199,12 +199,52 @@ test('a grant stamped with an older generation does not pass at dispatch', async
 test('exec-list names the team definitions, what the lead may delegate and each seat\'s lead grants', async () => {
   const w = await mkWorld();
   w.verb('[agent:team exec-grant hand-1 digest]');
+  w.m.sessions.set('lead', { name: 'lead' });
   assert.strictEqual(w.verb('[agent:team exec-list]'), [
     '[agent:team] team t exec definitions: digest',
     'you may delegate: digest',
     '- lead: no lead grants',
     '- hand-1: digest',
   ].join('\n'));
+});
+
+test('exec-list lists a retired seat holding a passing grant and counts retired seats without one', async () => {
+  const w = await mkWorld();
+  w.persistence.upsert({ name: 'old-1', type: 'claude', createdAt: 1000, cwd: w.persistence.get('hand-1').cwd });
+  await w.manifest.bindSeat('t', 'old-1', 'hand', { by: 'test' });
+  w.verb('[agent:team exec-grant hand-1 digest]');
+  const out = w.verb('[agent:team exec-list]').split('\n');
+  assert.ok(out.includes('- hand-1: digest'), 'ENTER: the retired seat with a passing grant is listed');
+  assert.ok(!out.some((l) => l.startsWith('- old-1') || l.startsWith('- lead')), out.join('\n'));
+  assert.strictEqual(out[out.length - 1], '2 other roster seats, none live, no lead grants');
+});
+
+test('exec-list lists a running and an asleep seat without grants, and omits the count line at 0', async () => {
+  const w = await mkWorld();
+  w.m.sessions.set('lead', { name: 'lead' });
+  w.persistence.upsert({ name: 'hand-1', class: 'assistant', archivedAt: 5000 });
+  assert.strictEqual(w.verb('[agent:team exec-list]'), [
+    '[agent:team] team t exec definitions: digest',
+    'you may delegate: digest',
+    '- lead: no lead grants',
+    '- hand-1: no lead grants',
+  ].join('\n'));
+});
+
+test('exec-list names why a held lead grant no longer passes', async () => {
+  const w = await mkWorld();
+  w.verb('[agent:team exec-grant hand-1 digest]');
+  w.verb('[agent:team exec-grant lead digest]');
+  w.persistence.setTeamExecGrants('hand-1', w.persistence.get('hand-1').teamExecGrants.map((g) => ({ ...g, gen: 999 })));
+  fs.rmSync(path.join(w.teamDir, 'exec', 'digest.json'));
+  assert.strictEqual(w.verb('[agent:team exec-list]'), [
+    '[agent:team] team t exec definitions: none',
+    'you may delegate: none',
+    '- lead: no lead grants; not passing: digest (definition gone)',
+    '- hand-1: no lead grants; not passing: digest (older seat generation)',
+  ].join('\n'));
+  w.manifest.setTeamLeadExecGrants('t', false);
+  assert.match(w.verb('[agent:team exec-list]'), /\n- lead: no lead grants; not passing: digest \(lead grants off\)\n/);
 });
 
 test('team:setLeadExecGrants refuses a caller that is not the desktop', () => {

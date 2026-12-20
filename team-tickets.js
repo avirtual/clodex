@@ -3276,10 +3276,28 @@ function createTicketMethods(deps, shared) {
         const seats = [...new Set([team.lead, ...rows.map((r) => r.seat)])];
         const lines = [`team ${team.name} exec definitions: ${stems.length ? stems.join(', ') : 'none'}`,
           `you may delegate: ${delegable.length ? delegable.join(', ') : 'none'}${team.leadExecGrants === false ? ' (the operator has switched lead grants off for this team)' : ''}`];
+        const staleWhy = (g, sr) => {
+          if (team.leadExecGrants === false) return 'lead grants off';
+          if (g.by !== team.lead) return `granted by ${g.by}, not the lead`;
+          if (g.gen !== (typeof sr.createdAt === 'number' ? sr.createdAt : null)) return 'older seat generation';
+          if (!readTeamJson(io, team, 'exec', g.id)) return 'definition gone';
+          return leadExecRefusal(io, team, leadRec, g.id) ? 'lead may no longer run it' : 'seat on another team';
+        };
+        let omitted = 0;
         for (const s of seats) {
-          const held = this._heldLeadExecGrants(s, rec(s));
-          lines.push(`- ${s}: ${held.ids.length ? held.ids.join(', ') : 'no lead grants'}`);
+          const sr = rec(s);
+          const held = this._heldLeadExecGrants(s, sr);
+          const stale = [];
+          for (const g of (sr && Array.isArray(sr.teamExecGrants) ? sr.teamExecGrants : [])) {
+            if (!g || typeof g !== 'object' || typeof g.id !== 'string' || g.team !== team.name || held.ids.includes(g.id)) continue;
+            const row = `${g.id} (${staleWhy(g, sr)})`;
+            if (!stale.includes(row)) stale.push(row);
+          }
+          const live = this.sessions.has(s) || !!(sr && sr.class === 'assistant' && sr.archivedAt);
+          if (!held.ids.length && !stale.length && !live) { omitted++; continue; }
+          lines.push(`- ${s}: ${held.ids.length ? held.ids.join(', ') : 'no lead grants'}${stale.length ? `; not passing: ${stale.join(', ')}` : ''}`);
         }
+        if (omitted) lines.push(`${omitted} other roster seat${omitted === 1 ? '' : 's'}, none live, no lead grants`);
         return lines.join('\n');
       }
       const verb = intent.sub;

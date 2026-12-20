@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Teams: `[agent:team exec-list]` lists live seats and seats holding a grant, and counts the rest, instead of printing every seat the team ever had.
+
 ## 5.266.0 — 2026-12-20
 
 - Ticket loop: a CHANGELOG conflict where one side only dropped a blank line is merged automatically, keeping both entries.
