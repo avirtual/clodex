@@ -105,7 +105,7 @@ function compileRefresh() {
       teamRunnerReach: () => new Promise((resolve) => reaches.push(resolve)),
     } },
     popover, listEl: list, teamName: () => popover.dataset.name || null, paintRunnerState,
-    setStatus: noop, nameEl: { textContent: '' }, watchdogInput: {}, formatDuration: String,
+    setStatus: noop, nameEl: { textContent: '' }, watchdogInput: {}, leadExecInput: {}, leadExecRow: { classList: { toggle: noop } }, formatDuration: String,
     renderRows: (team) => { rendered.push(team.name); list.runner = buildRunnerField(doc, info()); },
     loadPreflight: async () => noop, loadStockRoles: async () => noop, loadActivity: async () => noop,
     loadUses: async () => noop, loadLeadSeats: async () => noop, loadTrunk: async () => noop,

@@ -232,3 +232,22 @@ test('no team verb or role write sets leadExecGrants', async () => {
   w.verb('[agent:team watchdog 600000]');
   assert.strictEqual(w.manifest.loadManifest('t').leadExecGrants, false);
 });
+
+test('a lead grant survives the kill and rebuild of an in-place restart', async () => {
+  const w = await mkWorld();
+  w.verb('[agent:team exec-grant hand-1 digest]');
+  const entry = w.persistence.get('hand-1');
+  w.persistence.remove('hand-1');
+  w.m._preserveAcrossRestart('hand-1', entry, ['createdAt']);
+  assert.deepStrictEqual(w.persistence.get('hand-1').teamExecGrants, entry.teamExecGrants);
+  assert.deepStrictEqual(w.m._heldLeadExecGrants('hand-1').ids, ['digest']);
+});
+
+test('_leadGrantTeamOf reads the roster claim and _handleTeamExecGrant answers without a reply wrapper', async () => {
+  const w = await mkWorld();
+  assert.strictEqual(w.m._leadGrantTeamOf('other-1').name, 'o');
+  assert.strictEqual(w.m._leadGrantTeamOf('ghost'), null);
+  const team = w.manifest.loadManifest('t');
+  assert.strictEqual(w.m._handleTeamExecGrant({ name: 'lead' }, team, { sub: 'exec-grant', name: 'hand-1', id: null }),
+    'error: exec-grant refused — exec-grant needs a seat and a command id — [agent:team exec-grant <seat> <id>]');
+});

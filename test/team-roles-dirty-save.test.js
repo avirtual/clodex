@@ -415,7 +415,7 @@ function compileOpen(overrides = {}, { realRefresh = false } = {}) {
     paintAccountSelect: noop, addAccount: {}, addPrompt: {}, console: { error: noop }, setAddPanel: noop, closeGatherPanel: noop,
     watchdogSection: { classList: fakeClassList([]) }, settingsBtn: { setAttribute: noop },
     refresh: async () => true, anchorRect: () => ({ left: 40, bottom: 100 }),
-    currentRoot: '', renderRows: noop, watchdogInput: {}, formatDuration: String,
+    currentRoot: '', renderRows: noop, watchdogInput: {}, leadExecInput: {}, leadExecRow: { classList: fakeClassList([]) }, formatDuration: String,
     loadPreflight: async () => noop, loadStockRoles: async () => noop, loadActivity: async () => noop,
     loadUses: async () => noop, loadLeadSeats: async () => noop, loadTrunk: async () => noop, loadRunner: async () => noop,
     ...overrides,
