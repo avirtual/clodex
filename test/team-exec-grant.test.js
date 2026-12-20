@@ -251,3 +251,13 @@ test('_leadGrantTeamOf reads the roster claim and _handleTeamExecGrant answers w
   assert.strictEqual(w.m._handleTeamExecGrant({ name: 'lead' }, team, { sub: 'exec-grant', name: 'hand-1', id: null }),
     'error: exec-grant refused — exec-grant needs a seat and a command id — [agent:team exec-grant <seat> <id>]');
 });
+
+test('a lead that holds the id itself: the team definition deleted, the library command of that id still never runs', async () => {
+  const w = await mkWorld({ leadRec: { extraArgs: [], execCommands: ['digest'] }, libDef: true });
+  w.verb('[agent:team exec-grant hand-1 digest]');
+  fs.unlinkSync(path.join(w.teamDir, 'exec', 'digest.json'));
+  const r = await w.run('hand-1', 'digest');
+  assert.deepStrictEqual(r.spawned, []);
+  assert.strictEqual(r.replies.length, 1);
+  assert.match(r.replies[0], /^\[agent:exec\] digest: (not granted to this seat|granted by team t's lead, but the team has no definition for it)/);
+});
