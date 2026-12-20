@@ -292,7 +292,7 @@ function refusalFor(state, lastMs) {
   // The refusal reads the recorded duration through these two, so the harness
   // carries them too. Extracted, not stubbed: a hand-written last_run_ms would
   // make every assertion below a statement about the fixture's arithmetic.
-  const fn = ['last_run_ms', 'etime_seconds', 'lock_refusal']
+  const fn = ['last_run_ms', 'holder_etime', 'etime_seconds', 'lock_refusal']
     .map((name) => shellFunction(src, name)).join('\n');
 
   const dir = mkTmpRoot('clx-refusal-');
@@ -393,12 +393,13 @@ test('lock: every refusal line fits the 200-char slice the exec dispatcher deliv
 // A holder whose elapsed time is KNOWN and near zero, so the nap is arithmetic
 // rather than a race against however long this suite has been running. The
 // child is reaped before the assertions read its refusal.
-function refusalAgainstFreshHolder(lastMs) {
+function refusalAgainstFreshHolder(lastMs, etime) {
   const holder = spawn('/bin/sh', ['-c', 'sleep 30'], { stdio: 'ignore' });
   try {
     const src = fs.readFileSync(SCRIPT, 'utf-8');
-    const fn = ['last_run_ms', 'etime_seconds', 'lock_refusal']
-      .map((name) => shellFunction(src, name)).join('\n');
+    const fn = ['last_run_ms', 'holder_etime', 'etime_seconds', 'lock_refusal']
+      .map((name) => shellFunction(src, name)).join('\n')
+      + (etime === undefined ? '' : `\nholder_etime() { printf '%s' '${etime}'; }\n`);
     const dir = mkTmpRoot('clx-nap-');
     try {
       const lock = path.join(dir, '.test-digest.lock');
@@ -427,6 +428,33 @@ test('nap: a recorded run makes the refusal name the suite length and the exact 
     + `re-emits the exec instead, which is the whole cost this replaces; got ${JSON.stringify(out)}`);
   assert.match(out, /END YOUR TURN/,
     'and it must say to end the turn: a hand that naps without ending its turn is still billed for it');
+});
+
+test('nap: an impossible process age reads as a holder that just started', () => {
+  const out = refusalAgainstFreshHolder(300000, '441077234-00:18:40');
+  assert.match(out, /another suite run is already going/,
+    `ENTER: the live branch did not run; got ${JSON.stringify(out)}`);
+  assert.match(out, /\[agent:remind in 6m\]/, `got ${JSON.stringify(out)}`);
+  assert.match(out, /\(pid \d+, running unknown of a ~5 min suite\)/, `got ${JSON.stringify(out)}`);
+  assert.ok(!out.includes('441077234'), `got ${JSON.stringify(out)}`);
+});
+
+test('nap: a sane injected process age still shortens the wait', () => {
+  const out = refusalAgainstFreshHolder(300000, '04:00');
+  assert.match(out, /\(pid \d+, running 04:00 of a ~5 min suite\)/, `got ${JSON.stringify(out)}`);
+  assert.match(out, /\[agent:remind in 2m\]/, `got ${JSON.stringify(out)}`);
+});
+
+test('etime_seconds: sane ages count, an age past 365 days is unknown', () => {
+  const fn = shellFunction(fs.readFileSync(SCRIPT, 'utf-8'), 'etime_seconds');
+  const secs = (v) => spawnSync('/bin/sh', ['-c', `${fn}\netime_seconds '${v}'`],
+    { encoding: 'utf-8' }).stdout;
+  assert.strictEqual(secs('1-00:00:00'), '86400\n');
+  assert.strictEqual(secs('365-00:00:00'), '31536000\n');
+  assert.strictEqual(secs('00:05'), '5\n');
+  assert.strictEqual(secs('01:00:05'), '3605\n');
+  assert.strictEqual(secs('366-00:00:00'), '');
+  assert.strictEqual(secs('441077234-00:18:40'), '');
 });
 
 test('nap: with NOTHING recorded the refusal guesses no suite length and falls back to 5m', () => {
