@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.268.0 — 2026-12-20
+
 - Move to a peer: a seat whose memory still sat in the old per-kind folder moved without it; the move now carries it.
 
 ## 5.267.0 — 2026-12-20
