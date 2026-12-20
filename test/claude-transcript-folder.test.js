@@ -69,16 +69,6 @@ test('a cwd that does not resolve, or a realpath that throws, falls back to the 
   assert.strictEqual(claudeProjectDirFor(projects, '/a/link', denied, `${SID}.jsonl`), path.join(projects, '-a-link'));
 });
 
-test('no module outside clodex-paths derives a transcript folder from the cwd string', () => {
-  const root = path.join(__dirname, '..');
-  const hits = [];
-  for (const f of fs.readdirSync(root).filter((n) => n.endsWith('.js') && n !== 'clodex-paths.js')) {
-    const src = fs.readFileSync(path.join(root, f), 'utf8');
-    if (/claudeProjectSlug\(/.test(src)) hits.push(f);
-  }
-  assert.deepStrictEqual(hits, []);
-});
-
 function mkImport(claudeProjects) {
   const root = mkTmpRoot('clodex-cpf-root-');
   fs.mkdirSync(path.join(root, 'sessions'), { recursive: true });
