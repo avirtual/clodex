@@ -129,8 +129,13 @@ last_run_ms() {
   printf '%s' "$v"
 }
 
+holder_etime() {
+  ps -o etime= -p "$1" 2>/dev/null | tr -d ' '
+}
+
 etime_seconds() {
-  printf '%s' "$1" | awk -F'[-:]' '{
+  printf '%s' "$1" | awk -F'[-:]' -v maxdays=365 '{
+    if (NF >= 4 && $(NF - 3) + 0 > maxdays + 0) exit
     mult[1] = 1; mult[2] = 60; mult[3] = 3600; mult[4] = 86400;
     total = 0; slot = 1;
     for (i = NF; i >= 1 && slot <= 4; i--) { total += $i * mult[slot]; slot++ }
@@ -172,7 +177,16 @@ lock_refusal() {
     # `ps -o etime=` rather than a stored start time: the holder may be a run
     # this script never launched (npm test takes the same lock), so the process
     # table is the only source that knows when it actually began.
-    started=$(ps -o etime= -p "$now" 2>/dev/null | tr -d ' ')
+    started=$(holder_etime "$now")
+    elapsed=0
+    case "$started" in
+      '' | *[!0-9:-]*) ;;
+      *) elapsed=$(etime_seconds "$started") ;;
+    esac
+    if [ -z "$elapsed" ]; then
+      elapsed=0
+      started=unknown
+    fi
     # A wait the caller can ACT on. "Already going" alone tells a hand nothing
     # about whether to wait one minute or ten, so it re-emits the exec every
     # minute or two and re-bills its whole context for each refusal — three of
@@ -189,11 +203,6 @@ lock_refusal() {
     nap=5
     if total_ms=$(last_run_ms); then
       suite_of=$(awk -v ms="$total_ms" 'BEGIN { printf "%d", (ms + 59999) / 60000 }')
-      elapsed=0
-      case "$started" in
-        '' | *[!0-9:-]*) ;;
-        *) elapsed=$(etime_seconds "$started") ;;
-      esac
       nap=$(awk -v ms="$total_ms" -v el="$elapsed" 'BEGIN {
         left = ms / 1000 - el;
         k = int((left + 59) / 60) + 1;
