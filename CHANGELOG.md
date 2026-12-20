@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Move to a peer: a seat whose memory still sat in the old per-kind folder moved without it; the move now carries it.
+
 ## 5.267.0 — 2026-12-20
 
 - Teams: `[agent:team exec-list]` lists live seats and seats holding a grant, and counts the rest, instead of printing every seat the team ever had.
