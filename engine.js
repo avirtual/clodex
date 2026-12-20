@@ -10,7 +10,7 @@ const { execSync, spawn, execFile, execFileSync } = require('child_process');
 const crypto = require('crypto');
 const pty = require('node-pty');
 const { ensureDir, atomicWriteFileSync, readJsonSafe } = require('./fs-util');
-const { pathFor, runDirFor, defaultClodexHome, seatPathFor, claudeProjectSlug } = require('./clodex-paths');
+const { pathFor, runDirFor, defaultClodexHome, seatPathFor, claudeProjectDirFor } = require('./clodex-paths');
 const { SEAT_IMAGE_FILE_PATTERN } = require('./seat-images');
 const { createTicketsStore } = require('./tickets-store');
 const { createTicketEvents } = require('./ticket-events');
@@ -1041,14 +1041,14 @@ function readEffectiveToolState(cwd) {
   return { overrides };
 }
 
-function claudeProjectDir(cwd) {
+function claudeProjectDir(cwd, file = null) {
   if (!cwd) return null;
-  return path.join(os.homedir(), '.claude', 'projects', claudeProjectSlug(cwd));
+  return claudeProjectDirFor(path.join(os.homedir(), '.claude', 'projects'), cwd, fs, file);
 }
 
 function lastTranscriptWrite(agentType, cwd, sessionId) {
   if (agentType !== 'claude' || !sessionId) return null;
-  const dir = claudeProjectDir(cwd);
+  const dir = claudeProjectDir(cwd, `${sessionId}.jsonl`);
   if (!dir) return null;
   try { return fs.statSync(path.join(dir, `${sessionId}.jsonl`)).mtimeMs; } catch { return null; }
 }
@@ -1065,7 +1065,7 @@ async function maybeCompactBeforeResume(entry) {
     // wirescope-only and the proxy may not be up yet at restore.
     const probe = await ProxyClient.probe(base);
     if (!probe || probe.product !== 'wirescope') return;
-    const dir = claudeProjectDir(entry.cwd);
+    const dir = claudeProjectDir(entry.cwd, `${entry.sessionId}.jsonl`);
     if (!dir) return;
     const tpath = path.join(dir, `${entry.sessionId}.jsonl`);
     if (!fs.existsSync(tpath)) return;

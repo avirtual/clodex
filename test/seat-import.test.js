@@ -465,10 +465,10 @@ test('claudeProjectSlug flattens both separators and engine composes through it'
   assert.strictEqual(claudeProjectSlug('/a/b-c/.hidden'), '-a-b-c--hidden');
 
   const src = fs.readFileSync(path.join(__dirname, '..', 'engine.js'), 'utf8');
-  const fn = src.match(/function claudeProjectDir\(cwd\)[\s\S]*?\n}/)[0];
-  assert.match(fn, /claudeProjectSlug\(cwd\)/);
+  const fn = src.match(/function claudeProjectDir\(cwd[^)]*\)[\s\S]*?\n}/)[0];
+  assert.match(fn, /claudeProjectDirFor\([^\n]*, cwd, fs, file\)/);
   assert.doesNotMatch(fn, /\.replace\(/);
-  assert.match(src, /claudeProjectSlug[^\n]*\}\s*=\s*require\('\.\/clodex-paths'\)/);
+  assert.match(src, /claudeProjectDirFor[^\n]*\}\s*=\s*require\('\.\/clodex-paths'\)/);
 });
 
 test('commit counts a reminder row the store refuses as dropped instead of failing the install', () => {

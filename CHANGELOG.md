@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Move to a peer: a seat too large for the receiving host is refused before it is stopped, with its size and what to do, instead of failing halfway through the transfer.
+- Sessions: a seat whose working directory is a symlink has its transcript found, and placed after a move, in the folder the Claude CLI actually uses.
 
 ## 5.268.0 — 2026-12-20
 

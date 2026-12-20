@@ -3,7 +3,7 @@
 const path = require('path');
 const crypto = require('crypto');
 
-const { SEAT_KINDS, seatDirFor, seatPathFor, legacySeatPathFor, claudeProjectSlug } = require('./clodex-paths');
+const { SEAT_KINDS, seatDirFor, seatPathFor, legacySeatPathFor, claudeProjectPlaceDir } = require('./clodex-paths');
 const { ensureSeatLink, renameTargets, pathInUse } = require('./seat-layout');
 const { isReservedSeatName, reservedSeatError } = require('./pending-store');
 const { isReservedSenderName, reservedSenderError } = require('./system-senders');
@@ -354,7 +354,7 @@ function createSeatImport({
     const stagedTranscript = path.join(staged, 'transcript.jsonl');
     if (!exists(stagedTranscript)) return fail('no transcript.jsonl was staged');
 
-    const projectDir = path.join(claudeProjects, claudeProjectSlug(record.cwd));
+    const projectDir = claudeProjectPlaceDir(claudeProjects, record.cwd, fs);
     const transcriptTarget = path.join(projectDir, `${record.sessionId}.jsonl`);
     let transcriptIdentical = false;
     if (exists(transcriptTarget)) {

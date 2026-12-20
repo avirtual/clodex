@@ -307,7 +307,7 @@ const { holdFingerprint, streamHoldRow, screenHoldRow, SCREEN_REASON } = require
 const BOOT_SCREEN_TAIL = 16 * 1024;
 const { readTeamJson } = require('./team-prompt-dir');
 const { ensureSeatLink, renameSeat, removeSeat, renameTargets, pathInUse, seatMessagesDirRefusal } = require('./seat-layout');
-const { SEAT_KINDS, seatPathFor, legacySeatPathFor, claudeProjectSlug } = require('./clodex-paths');
+const { SEAT_KINDS, seatPathFor, legacySeatPathFor, claudeProjectDirFor } = require('./clodex-paths');
 const { LIVING_MARK } = require('./intent-catalog');
 const { resolveSubagent, nameOfSubagent, clearSubq, SUBQ_DM_SUFFIX, SUBQ_NAME_RE } = require('./subq');
 
@@ -5064,7 +5064,7 @@ function createSessionManager(deps) {
       if (badSegment) return { ok: false, error: badSegment };
 
       const composed = path.join(
-        claudeHome(), 'projects', claudeProjectSlug(entry.cwd), `${entry.sessionId}.jsonl`,
+        claudeProjectDirFor(path.join(claudeHome(), 'projects'), entry.cwd, fs, `${entry.sessionId}.jsonl`), `${entry.sessionId}.jsonl`,
       );
       let transcriptPath = null;
       try { if (fs.existsSync(composed)) transcriptPath = composed; } catch {}
@@ -5333,7 +5333,8 @@ function createSessionManager(deps) {
     _claudeTranscriptPath(cwd, accountDir, sid, type = 'claude') {
       const defaultDir = adapterFor(type)?.account.defaultDir;
       const home = accountDir || (defaultDir ? path.join(os.homedir(), defaultDir) : claudeHome());
-      return path.join(home, 'projects', claudeProjectSlug(cwd), `${sid}.jsonl`);
+      const projects = path.join(home, 'projects');
+      return path.join(claudeProjectDirFor(projects, cwd, fs, `${sid}.jsonl`), `${sid}.jsonl`);
     }
 
     _claudeTranscriptSource(name, entry) {
