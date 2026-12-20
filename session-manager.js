@@ -351,7 +351,7 @@ function isSubagentSender(name) {
   return isQualifiedSender(seat) && !seat.includes('@') && (SUBQ_NAME_RE.test(sub) || /^agent-[0-9a-f]{8}$/.test(sub));
 }
 
-const { SEGMENT_RE: IMPORT_SEGMENT_RE, SESSION_ID_RE: IMPORT_SESSION_ID_RE } = require('./seat-import');
+const { SEGMENT_RE: IMPORT_SEGMENT_RE, SESSION_ID_RE: IMPORT_SESSION_ID_RE, IMPORT_MAX_BYTES } = require('./seat-import');
 const { effectiveModel } = require('./accounts');
 const { liveSnapshotFor, archivedSnapshotFor, exitedSnapshotFor, stampConfigFlags } = require('./session-restore');
 const { COMPACTING_VALVE_MS, COMPACT_NOTICE_CAP, noticeTextFor } = require('./compact-notices');
@@ -5007,6 +5007,28 @@ function createSessionManager(deps) {
       return files;
     }
 
+    _moveSizeRefusal(name, files, limit, peerLabel) {
+      const MiB = 1024 * 1024;
+      let total = 0;
+      let largest = null;
+      for (const f of files) {
+        const bytes = moveFileBytes(fs, f);
+        total += bytes;
+        if (!largest || bytes > largest.bytes) largest = { relPath: f.relPath, bytes };
+      }
+      if (total <= limit) return null;
+      const rel = largest.relPath;
+      let kind = rel;
+      if (rel === 'transcript.jsonl') kind = 'transcript';
+      else if (rel.startsWith('seat/')) kind = `${rel.split('/')[1]} file ${rel.split('/').slice(2).join('/')}`;
+      else if (rel.startsWith('pending/')) kind = `parked DM ${rel.slice('pending/'.length)}`;
+      else if (rel === 'loadlog.jsonl') kind = 'memory load log';
+      else if (rel === 'reminders.json') kind = 'reminders';
+      return `${name} is ${Math.round(total / MiB)} MiB, over the ${Math.round(limit / MiB)} MiB ${peerLabel} accepts `
+        + `(largest: ${kind} ${Math.round(largest.bytes / MiB)} MiB) — not moved, nothing was stopped. `
+        + 'Have it run [agent:context clear] with a handoff, which starts a new, small transcript, then move it.';
+    }
+
     async moveToPeer(name, peerId, { farCwd = null } = {}) {
       if (this.sessions.get(name)?.clone) return { ok: false, error: `${name} is a scratch clone — cancel it from its parent instead` };
       const entry = getPersistence().get(name);
@@ -5063,6 +5085,13 @@ function createSessionManager(deps) {
           return { ok: false, error: (begun && begun.error) || 'peer refused the import' };
         }
         stagingId = begun.id;
+
+        const limit = Number.isSafeInteger(begun.maxBytes) && begun.maxBytes > 0 ? begun.maxBytes : IMPORT_MAX_BYTES;
+        const tooLarge = this._moveSizeRefusal(name, this._moveShipment(name, entry, transcriptPath), limit, peerLabel);
+        if (tooLarge) {
+          try { await conn.importAbort(stagingId); } catch {}
+          return { ok: false, error: tooLarge };
+        }
 
         const s = this.sessions.get(name);
         if (s) {

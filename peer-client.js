@@ -990,6 +990,8 @@ class PeerConnection {
     if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) {
       return { ok: false, error: `bad staging id '${id}'` };
     }
+    const maxBytes = begun.maxBytes;
+    if (Number.isSafeInteger(maxBytes) && maxBytes > 0) return { ok: true, id, maxBytes };
     return { ok: true, id };
   }
 

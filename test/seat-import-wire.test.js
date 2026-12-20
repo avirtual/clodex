@@ -811,6 +811,7 @@ test('an install that fails before anything lands aborts the staging so the same
       assert.deepStrictEqual(fs.readdirSync(path.join(w.root, 'import')), []);
       const again = await conn.importBegin({ name: 'ana', record: record({ cwd }) });
       assert.strictEqual(again.ok, true, again.error);
+      assert.strictEqual(again.maxBytes, 512 * 1024 * 1024, 'begin reports the receiver cap through the wire');
     } finally { conn.stop(); }
     assert.strictEqual(w.createCalls.length, 0);
   });

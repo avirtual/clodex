@@ -268,6 +268,7 @@
 | `_moveBadSegment` | pre-flight: the refusal sentence for the first seat-kind or pending/ relative path a peer would refuse (a segment outside the charset, or a seat/messages/ entry that is not a depth-1 message name), else null | none | `seatRelFiles` | unpinned |
 | `_moveRecord` | the record shipped to a peer: cwd set to the far cwd, MOVE_TO_PEER_OMIT keys removed, account carried by label | none | `getAccounts.labelFor` | unpinned |
 | `_moveShipment` | the file manifest for a peer move: transcript, every non-run seat kind, pending/<name>, memory load log, reminder rows | none | `seatRelFiles` `getReminders.listForAgent` | session-move-peer.test.js |
+| `_moveSizeRefusal` | the refusal sentence (total, cap and largest file in MiB, and the context-clear remedy) when a shipment exceeds the receiver's cap, else null | none (reads fs) | `moveFileBytes` | session-move-peer.test.js |
 | `moveToPeer` | refuse an assistant record; ship a Claude seat's conversation and state to a peer, then keep a local archived backup stamped movedTo; respawn here if refused and it was live here | `this._movingNames`, `s._moving`, sessions.json movedTo and archivedAt | `_moveRecord` `_moveShipment` `_stopForRespawn` `create` | session-move-peer.test.js session-move.test.js preserve-census.test.js |
 
 ### Invariants

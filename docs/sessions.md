@@ -860,7 +860,7 @@ missing on the peer, a file in the way, a path inside Clodex's own data) returns
 `{ok:false, error}` with NO `kept` key — nothing was killed, so the renderer
 shows the sentence inline and leaves the dialog open to correct the path. The
 staging that probe opened is aborted (`conn.importAbort`) on the quiesce-timeout
-arm, which ships nothing. The account travels by LABEL, not by path.
+arm, which ships nothing. Before the quiesce the shipment is also sized against the cap the far `begin` reports (`maxBytes`; `IMPORT_MAX_BYTES` when an older peer reports none), and a seat over it is refused with `{ok:false, error}` naming the total, the cap and the largest file, its staging aborted and its pty untouched. The account travels by LABEL, not by path.
 Progress rides `session:move-progress`
 (`{name, phase, bytes, total, files, fileIndex}`, phases `begin` → `transcript` →
 `seat` → `commit`; `bytes`/`total` are bytes across the WHOLE shipment, `files`/

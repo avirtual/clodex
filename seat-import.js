@@ -248,7 +248,7 @@ function createSeatImport({
       return fail(`cannot create staging: ${e.message}`);
     }
     if (log) log.info('seat-import', `staging ${id} opened for ${name}`);
-    return { ok: true, id, dropped: [] };
+    return { ok: true, id, dropped: [], maxBytes };
   }
 
   function putFile({ id, relPath, bytes, offset = 0 } = {}) {

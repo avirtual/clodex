@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Move to a peer: a seat too large for the receiving host is refused before it is stopped, with its size and what to do, instead of failing halfway through the transfer.
+
 ## 5.268.0 — 2026-12-20
 
 - Move to a peer: a seat whose memory still sat in the old per-kind folder moved without it; the move now carries it.

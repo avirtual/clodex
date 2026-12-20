@@ -54,7 +54,7 @@ function mkMove({
   caps = ['dm', 'import'], needsUpgrade = false, peer = true,
   reminderRows = [{ id: 'r1', agent: 'seat', kind: 'in', spec: 'in 1h', body: 'ping' }],
   createThrows = null, seed = true, chunks = 1, beginRefusal = null, beginGate = null,
-  probe = null, retryReply,
+  probe = null, retryReply, beginMaxBytes = null,
 } = {}) {
   const root = mkTmpRoot('clodex-movepeer-');
   const claudeDir = mkTmpRoot('clodex-movepeer-claude-');
@@ -90,7 +90,7 @@ function mkMove({
       if (beginGate && begun.length === 1) await beginGate;
       if (beginRefusal) return { ok: false, error: beginRefusal };
       openStaging = arg;
-      return { ok: true, id: STAGING_ID };
+      return beginMaxBytes ? { ok: true, id: STAGING_ID, maxBytes: beginMaxBytes } : { ok: true, id: STAGING_ID };
     },
     importAbort: async (id) => { aborted.push(id); return { ok: true }; },
     importShip: async (arg) => {
@@ -683,6 +683,64 @@ test('a far cwd the peer refuses at begin costs nothing: the pty lives, the reco
   assert.deepStrictEqual(created, [], 'and nothing had to be respawned');
   assert.deepStrictEqual(aborted, [], 'a refused begin opened no staging to abort');
   assert.strictEqual(JSON.stringify(store[0]), before, 'the persisted entry is byte-identical');
+});
+
+const MiB = 1024 * 1024;
+
+function sizeMove(opts, sizes) {
+  const mv = mkMove(opts);
+  const files = {
+    transcript: pathReal.join(mv.claudeDir, 'projects', claudeProjectSlug(SRC_CWD), `${SESSION_ID}.jsonl`),
+    memory: pathReal.join(seatPathFor(mv.root, 'seat', 'memory'), 'mem-1.md'),
+  };
+  for (const [k, bytes] of Object.entries(sizes)) fsReal.truncateSync(files[k], bytes);
+  const s = seedLive(mv.m, 'seat');
+  const stops = [];
+  const realStop = mv.m._stopForRespawn.bind(mv.m);
+  mv.m._stopForRespawn = (...args) => { stops.push(args[1]); return realStop(...args); };
+  return { ...mv, s, stops };
+}
+
+test('a seat over the receiver cap is refused before it is stopped, naming its size and the transcript', async () => {
+  const { m, s, stops, shipped, created, aborted, store } = sizeMove({}, { transcript: 953 * MiB });
+  const before = JSON.stringify(store[0]);
+
+  const out = await m.moveToPeer('seat', 'p1', { farCwd: FAR_CWD });
+
+  assert.match(out.error, /^seat is 953 MiB, over the 512 MiB murmurfi accepts/);
+  assert.deepStrictEqual(out, {
+    ok: false,
+    error: 'seat is 953 MiB, over the 512 MiB murmurfi accepts (largest: transcript 953 MiB) — not moved, nothing was stopped. '
+      + 'Have it run [agent:context clear] with a handoff, which starts a new, small transcript, then move it.',
+  });
+  assert.deepStrictEqual(stops, [], 'the seat was never stopped');
+  assert.deepStrictEqual(s.killed, []);
+  assert.strictEqual(m.sessions.get('seat'), s);
+  assert.deepStrictEqual(shipped, [], 'not a byte moved');
+  assert.deepStrictEqual(created, []);
+  assert.deepStrictEqual(aborted, [STAGING_ID], 'the staging begin opened is reaped');
+  assert.strictEqual(JSON.stringify(store[0]), before);
+});
+
+test('the cap is the one the far begin reports: exactly at it ships, one byte over refuses', async () => {
+  const at = sizeMove({ reminderRows: [], beginMaxBytes: 600 * MiB }, { transcript: 600 * MiB - 37 });
+  const ok = await at.m.moveToPeer('seat', 'p1', { farCwd: FAR_CWD });
+  assert.strictEqual(ok.ok, true, ok.error);
+  assert.strictEqual(at.shipped.length, 1);
+  assert.deepStrictEqual(at.stops, ['seat']);
+
+  const over = sizeMove({ reminderRows: [], beginMaxBytes: 600 * MiB }, { transcript: 600 * MiB - 36 });
+  const no = await over.m.moveToPeer('seat', 'p1', { farCwd: FAR_CWD });
+  assert.match(no.error, /^seat is 600 MiB, over the 600 MiB murmurfi accepts \(largest: transcript 600 MiB\)/);
+  assert.deepStrictEqual(over.stops, []);
+  assert.deepStrictEqual(over.shipped, []);
+});
+
+test('_moveSizeRefusal names the largest file by its kind when it is not the transcript', async () => {
+  const { m, stops } = sizeMove({}, { memory: 700 * MiB });
+  const out = await m.moveToPeer('seat', 'p1', { farCwd: FAR_CWD });
+  assert.match(out.error, /^seat is 700 MiB, over the 512 MiB murmurfi accepts \(largest: memory file mem-1\.md 700 MiB\)/);
+  assert.deepStrictEqual(stops, []);
 });
 
 test('the exit-TIMEOUT arm aborts the staging the pre-quiesce begin opened', async () => {
