@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Ticket loop: a CHANGELOG conflict where one side only dropped a blank line is merged automatically, keeping both entries.
+
 ## 5.265.0 — 2026-12-19
 
 - Inbox: an agent can raise a note as a question (`[agent:shout ask]`); a question stays outstanding until you answer it or it is withdrawn.

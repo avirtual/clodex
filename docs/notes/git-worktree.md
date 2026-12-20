@@ -90,3 +90,7 @@ A failed version read is not cached, so a transient spawn failure refuses only t
 ## jsSyntaxError
 
 `process.execPath` is the Electron binary under the desktop app, so the `--check` spawn needs `ELECTRON_RUN_AS_NODE=1`; the temp file keeps the listed file's extension so `.mjs` checks as a module and a `.js` with `import` passes through Node's syntax detection.
+
+## restoreDroppedBlanks
+
+A blank line a side dropped is put back at its base position before `git merge-file --union`, after the hunk's added lines unless the base line before it is a `## ` heading and the one after is not; both sides then carry every base blank line once, so the union neither eats nor doubles one.
