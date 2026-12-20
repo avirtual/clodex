@@ -515,6 +515,101 @@ test('a memory unit nested several levels deep keeps its path relative to the KI
     'the relPath is joined with /, several levels deep');
 });
 
+test('memory and spill held only at the old per-kind folders ship as seat/<kind>/<file>', async () => {
+  const { m, root, shipped } = mkMove();
+  fsReal.rmSync(seatPathFor(root, 'seat', 'memory'), { recursive: true });
+  fsReal.rmSync(seatPathFor(root, 'seat', 'spill'), { recursive: true });
+  const oldMem = pathReal.join(root, 'library', 'memory', 'seat');
+  const oldSpill = pathReal.join(root, 'spill', 'seat');
+  fsReal.mkdirSync(pathReal.join(oldMem, 'proj'), { recursive: true });
+  fsReal.mkdirSync(oldSpill, { recursive: true });
+  fsReal.writeFileSync(pathReal.join(oldMem, 'mem-old-1.md'), 'old unit');
+  fsReal.writeFileSync(pathReal.join(oldMem, 'proj', 'mem-old-2.md'), 'old nested unit');
+  fsReal.writeFileSync(pathReal.join(oldSpill, 'sp-1.md'), 'spilled body');
+  seedLive(m, 'seat');
+  const out = await m.moveToPeer('seat', 'p1', {});
+  assert.strictEqual(out.ok, true, `expected ok (got: ${out.error})`);
+  const files = shipped[0].files;
+  assert.deepStrictEqual(files.filter((f) => f.relPath.startsWith('seat/')).map((f) => [f.relPath, f.path]), [
+    ['seat/memory/mem-old-1.md', pathReal.join(oldMem, 'mem-old-1.md')],
+    ['seat/memory/proj/mem-old-2.md', pathReal.join(oldMem, 'proj', 'mem-old-2.md')],
+    ['seat/messages/msg-1-2.txt', pathReal.join(seatPathFor(root, 'seat', 'messages'), 'msg-1-2.txt')],
+    ['seat/spill/sp-1.md', pathReal.join(oldSpill, 'sp-1.md')],
+  ]);
+  assert.ok(fsReal.existsSync(pathReal.join(oldMem, 'mem-old-1.md')), 'the source is left in place');
+});
+
+test('a seat with units at both spellings ships the union under one seat/memory/', async () => {
+  const { m, root, shipped } = mkMove();
+  const oldMem = pathReal.join(root, 'library', 'memory', 'seat');
+  fsReal.mkdirSync(oldMem, { recursive: true });
+  fsReal.writeFileSync(pathReal.join(oldMem, 'mem-2.md'), 'old unit');
+  seedLive(m, 'seat');
+  const out = await m.moveToPeer('seat', 'p1', {});
+  assert.strictEqual(out.ok, true, `expected ok (got: ${out.error})`);
+  assert.deepStrictEqual(shipped[0].files.map((f) => f.relPath).filter((r) => r.startsWith('seat/memory/')),
+    ['seat/memory/mem-1.md', 'seat/memory/mem-2.md']);
+});
+
+test('a link at the old spelling to the seat dir ships each file once', async () => {
+  const { m, root, shipped } = mkMove();
+  const oldMem = pathReal.join(root, 'library', 'memory', 'seat');
+  fsReal.mkdirSync(pathReal.dirname(oldMem), { recursive: true });
+  fsReal.symlinkSync(seatPathFor(root, 'seat', 'memory'), oldMem);
+  seedLive(m, 'seat');
+  const out = await m.moveToPeer('seat', 'p1', {});
+  assert.strictEqual(out.ok, true, `expected ok (got: ${out.error})`);
+  const rels = shipped[0].files.map((f) => f.relPath);
+  assert.ok(rels.includes('seat/memory/mem-1.md'), 'ENTER: the unit shipped');
+  assert.strictEqual(rels.filter((r) => r === 'seat/memory/mem-1.md').length, 1);
+});
+
+test('a link at the old spelling that leaves the seat is not followed', async () => {
+  const { m, root, shipped } = mkMove();
+  const elsewhere = mkTmpRoot('clodex-movepeer-elsewhere-');
+  fsReal.writeFileSync(pathReal.join(elsewhere, 'foreign.md'), 'not this seat');
+  const oldSpill = pathReal.join(root, 'spill', 'seat');
+  fsReal.mkdirSync(pathReal.dirname(oldSpill), { recursive: true });
+  fsReal.symlinkSync(elsewhere, oldSpill);
+  seedLive(m, 'seat');
+  const out = await m.moveToPeer('seat', 'p1', {});
+  assert.strictEqual(out.ok, true, `expected ok (got: ${out.error})`);
+  const rels = shipped[0].files.map((f) => f.relPath);
+  assert.ok(rels.includes('seat/memory/mem-1.md'), 'ENTER: the seat walk ran');
+  assert.ok(!rels.includes('seat/spill/foreign.md'));
+});
+
+test('the same file name at both spellings refuses the move BEFORE the seat is quiesced', async () => {
+  const { m, root, shipped } = mkMove();
+  const oldMem = pathReal.join(root, 'library', 'memory', 'seat');
+  fsReal.mkdirSync(oldMem, { recursive: true });
+  fsReal.writeFileSync(pathReal.join(oldMem, 'mem-1.md'), 'a different unit one');
+  const s = seedLive(m, 'seat');
+  const out = await m.moveToPeer('seat', 'p1', {});
+  assert.deepStrictEqual(out, {
+    ok: false,
+    error: `seat's memory holds mem-1.md both at ${seatPathFor(root, 'seat', 'memory')} and at ${oldMem}`
+      + ' — the move refuses rather than pick one; remove one copy and move again',
+  });
+  assert.deepStrictEqual(s.killed, []);
+  assert.deepStrictEqual(shipped, []);
+});
+
+test('a refused file name at the old spelling is caught BEFORE the seat is quiesced', async () => {
+  const { m, root, shipped } = mkMove();
+  const oldMem = pathReal.join(root, 'library', 'memory', 'seat');
+  fsReal.mkdirSync(oldMem, { recursive: true });
+  fsReal.writeFileSync(pathReal.join(oldMem, 'naïve old.md'), 'x');
+  const s = seedLive(m, 'seat');
+  const out = await m.moveToPeer('seat', 'p1', {});
+  assert.deepStrictEqual(out, {
+    ok: false,
+    error: 'seat/memory/naïve old.md cannot travel — a peer refuses any file name outside [A-Za-z0-9._-]',
+  });
+  assert.deepStrictEqual(s.killed, []);
+  assert.deepStrictEqual(shipped, []);
+});
+
 test('a far refusal respawns locally and leaves the record byte-identical', async () => {
   const { m, store, created, persistence } = mkMove({ reply: { ok: false, error: 'far: name taken' } });
   seedLive(m, 'seat');

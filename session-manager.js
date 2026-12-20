@@ -4937,21 +4937,44 @@ function createSessionManager(deps) {
       return { ok: true, name, workspaceId, workspaceName, live: !!s };
     }
 
-    _moveBadSegment(name) {
-      const scan = (dir, prefix) => {
-        for (const rel of seatRelFiles(fs, path, dir)) {
-          if (!rel.split('/').every((seg) => IMPORT_SEGMENT_RE.test(seg))) return `${prefix}${rel} cannot travel — a peer refuses any file name outside [A-Za-z0-9._-]`;
-          if (prefix === 'seat/messages/' && (rel.includes('/') || !isSeatMessageFileName(rel))) {
-            return `${prefix}${rel} cannot travel — a peer takes only delivered msg-, img- and file- names, one level deep, under seat/messages/`;
+    _moveSeatFiles(name) {
+      const realDir = (p) => { try { return fs.lstatSync(p).isDirectory(); } catch { return false; } };
+      const out = [];
+      for (const kind of Object.keys(SEAT_KINDS).filter((k) => k !== 'run').sort()) {
+        const dirs = [seatPathFor(REGISTRY_DIR, name, kind), legacySeatPathFor(REGISTRY_DIR, name, kind)].filter(realDir);
+        const seen = new Set();
+        for (const dir of dirs) {
+          for (const rel of seatRelFiles(fs, path, dir)) {
+            if (seen.has(rel)) {
+              return { clash: `${name}'s ${kind} holds ${rel} both at ${dirs[0]} and at ${dirs[1]} — the move refuses rather than pick one; remove one copy and move again` };
+            }
+            seen.add(rel);
+            out.push({ kind, rel, path: path.join(dir, ...rel.split('/')) });
           }
+        }
+      }
+      return { files: out };
+    }
+
+    _moveBadSegment(name) {
+      const bad = (prefix, rel) => {
+        if (!rel.split('/').every((seg) => IMPORT_SEGMENT_RE.test(seg))) return `${prefix}${rel} cannot travel — a peer refuses any file name outside [A-Za-z0-9._-]`;
+        if (prefix === 'seat/messages/' && (rel.includes('/') || !isSeatMessageFileName(rel))) {
+          return `${prefix}${rel} cannot travel — a peer takes only delivered msg-, img- and file- names, one level deep, under seat/messages/`;
         }
         return null;
       };
-      for (const kind of Object.keys(SEAT_KINDS).filter((k) => k !== 'run').sort()) {
-        const bad = scan(seatPathFor(REGISTRY_DIR, name, kind), `seat/${kind}/`);
-        if (bad) return bad;
+      const seat = this._moveSeatFiles(name);
+      if (seat.clash) return seat.clash;
+      for (const f of seat.files) {
+        const refusal = bad(`seat/${f.kind}/`, f.rel);
+        if (refusal) return refusal;
       }
-      return scan(path.join(REGISTRY_DIR, 'pending', name), 'pending/');
+      for (const rel of seatRelFiles(fs, path, path.join(REGISTRY_DIR, 'pending', name))) {
+        const refusal = bad('pending/', rel);
+        if (refusal) return refusal;
+      }
+      return null;
     }
 
     _moveRecord(name, entry, farCwd) {
@@ -4968,12 +4991,9 @@ function createSessionManager(deps) {
 
     _moveShipment(name, entry, transcriptPath) {
       const files = [{ relPath: 'transcript.jsonl', path: transcriptPath }];
-      for (const kind of Object.keys(SEAT_KINDS).filter((k) => k !== 'run').sort()) {
-        const dir = seatPathFor(REGISTRY_DIR, name, kind);
-        for (const rel of seatRelFiles(fs, path, dir)) {
-          files.push({ relPath: `seat/${kind}/${rel}`, path: path.join(dir, ...rel.split('/')) });
-        }
-      }
+      const seat = this._moveSeatFiles(name);
+      if (seat.clash) throw new Error(seat.clash);
+      for (const f of seat.files) files.push({ relPath: `seat/${f.kind}/${f.rel}`, path: f.path });
       const pendingDir = path.join(REGISTRY_DIR, 'pending', name);
       for (const rel of seatRelFiles(fs, path, pendingDir)) {
         files.push({ relPath: `pending/${rel}`, path: path.join(pendingDir, ...rel.split('/')) });
