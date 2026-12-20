@@ -783,6 +783,63 @@ test('mergeNoFf: a side that REWROTE a CHANGELOG line is refused — a union can
   assert.strictEqual(gitOut(repo, ['status', '--porcelain']), '', 'and the tree is not wedged');
 });
 
+const dropBlankFor = (body, line) => body.replace('- old bullet one\n\n## 5.0.0', `- old bullet one\n${line}\n## 5.0.0`);
+const BLANK_UNION = '# Changelog\n\nintro\n\n## Unreleased\n\n- old bullet one\n- **A.** the master bullet\n- **B.** the branch bullet\n\n## 5.0.0\n';
+const BLANK_DROP = [
+  { name: 'ours dropped it', dropOurs: true, dropTheirs: false },
+  { name: 'theirs dropped it', dropOurs: false, dropTheirs: true },
+  { name: 'both dropped the same one', dropOurs: true, dropTheirs: true },
+];
+
+for (const row of BLANK_DROP) {
+  test(`mergeNoFf: a side whose only removed CHANGELOG line is blank is unioned with the base's blank lines kept once — ${row.name}`, { skip: !gitAvailable() }, async () => {
+    const repo = makeChangelogRepo();
+    const branchLine = '- **B.** the branch bullet';
+    const masterLine = '- **A.** the master bullet';
+    commitOn(repo, 'tl-1', {
+      'CHANGELOG.md': row.dropTheirs ? dropBlankFor(CHANGELOG_BASE, branchLine) : atSectionEnd(CHANGELOG_BASE, [branchLine]),
+      'work.txt': 'the work\n',
+    }, 'branch bullet');
+    commitOn(repo, 'master', {
+      'CHANGELOG.md': row.dropOurs ? dropBlankFor(CHANGELOG_BASE, masterLine) : atSectionEnd(CHANGELOG_BASE, [masterLine]),
+    }, 'master bullet');
+
+    const probe = proveConflict(repo, 'tl-1');
+    assert.match(probe.out, /CONFLICT/, 'ENTER: git refuses this merge');
+    const before = gitOut(repo, ['rev-parse', 'HEAD']);
+
+    const r = await wt.mergeNoFf(repo, 'tl-1', msgFile('Merge t2870: blank-line union'));
+
+    assert.strictEqual(r.ok, true, r.error);
+    assert.deepStrictEqual(
+      { moved: r.moved, unioned: r.unioned, headBefore: r.headBefore },
+      { moved: true, unioned: 'CHANGELOG.md', headBefore: before },
+    );
+    assert.strictEqual(fs.readFileSync(path.join(repo, 'CHANGELOG.md'), 'utf8'), BLANK_UNION);
+    assert.strictEqual(gitOut(repo, ['show', `${r.sha}:CHANGELOG.md`]), BLANK_UNION.trimEnd(), 'and that is what the commit carries');
+    assert.strictEqual(mergeHead(repo), '', 'no MERGE_HEAD survives');
+    assert.strictEqual(gitOut(repo, ['status', '--porcelain']), '', 'the checkout is clean');
+  });
+}
+
+test('mergeNoFf: a side that dropped a blank line AND rewrote a real one is still refused', { skip: !gitAvailable() }, async () => {
+  const repo = makeChangelogRepo();
+  commitOn(repo, 'tl-1', {
+    'CHANGELOG.md': dropBlankFor(CHANGELOG_BASE, '- **B.** the branch bullet').replace('- old bullet one', '- old bullet ONE, reworded'),
+  }, 'branch drops a blank and rewords');
+  commitOn(repo, 'master', { 'CHANGELOG.md': atSectionEnd(CHANGELOG_BASE, ['- **A.** the master bullet']) }, 'master bullet');
+
+  const probe = proveConflict(repo, 'tl-1');
+  assert.match(probe.out, /CONFLICT/, 'ENTER: git refuses this merge');
+  const before = gitOut(repo, ['rev-parse', 'HEAD']);
+
+  const r = await wt.mergeNoFf(repo, 'tl-1', msgFile('Merge t2870: should not land'));
+
+  assert.deepStrictEqual({ ok: r.ok, aborted: r.aborted, wedged: r.wedged, hasUnioned: 'unioned' in r }, { ok: false, aborted: true, wedged: false, hasUnioned: false });
+  assert.match(r.error, /CHANGELOG-only union not applied: theirs deleted or rewrote 2 line\(s\) of CHANGELOG\.md, which is not an insertion-only change/);
+  assert.strictEqual(gitOut(repo, ['rev-parse', 'HEAD']), before, 'master did not move');
+});
+
 test('mergeNoFf: a branch that inserted a `## ` heading is refused — the union would misfile the bullets', { skip: !gitAvailable() }, async () => {
   const repo = makeChangelogRepo();
   commitOn(repo, 'tl-1', {
@@ -860,6 +917,14 @@ const REHOME = [
     conflicts: false,
     lines: 0,
     expect: '# Changelog\n\nintro\n\n## Unreleased\n\n- **B.** the branch bullet\n## 5.1.0 — 2026-01-01\n\n- old bullet one\n\n## 5.0.0\n',
+  },
+  {
+    name: 'blank: the branch dropped the blank line its bullet replaced',
+    branch: CHANGELOG_BASE.replace('- old bullet one\n\n', '- old bullet one\n- **B.** the branch bullet\n'),
+    master: [underUnreleased(STAMPED, '- **A.** the master bullet')],
+    conflicts: false,
+    lines: 1,
+    expect: '# Changelog\n\nintro\n\n## Unreleased\n\n- **A.** the master bullet\n- **B.** the branch bullet\n\n## 5.1.0 — 2026-01-01\n\n- old bullet one\n\n## 5.0.0\n',
   },
 ];
 
