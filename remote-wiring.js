@@ -33,7 +33,7 @@ const { readVoiceCapabilityCached } = require('./voice-capability');
 const { trackedSessionIds } = require('./session-info');
 const { SESSION_ID_RE } = require('./seat-import');
 const { briefPathFor, clientTokenPathFor, idleClearAfterMs, IDLE_CLEAR_MIN_MS } = require('./assistant-sleep');
-const { claudeProjectSlug } = require('./clodex-paths');
+const { claudeProjectDirFor } = require('./clodex-paths');
 const { RELAY_ROSTER_TTL_MS } = require('./relay-protocol');
 const { parseProfileYaml } = require('./memory-store');
 
@@ -652,7 +652,7 @@ function createRemoteWiring(deps) {
   function claudeTranscriptFile(entry, id) {
     if (entry.type !== 'claude') return null;
     const root = (entry.env && typeof entry.env.CLAUDE_CONFIG_DIR === 'string' && entry.env.CLAUDE_CONFIG_DIR) || path.join(os.homedir(), '.claude');
-    return path.join(root, 'projects', claudeProjectSlug(entry.cwd), `${id}.jsonl`);
+    return path.join(claudeProjectDirFor(path.join(root, 'projects'), entry.cwd, fs, `${id}.jsonl`), `${id}.jsonl`);
   }
 
   function allSessionIds(entry) {

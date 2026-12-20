@@ -285,8 +285,33 @@ function claudeProjectSlug(cwd) {
   return String(cwd == null ? '' : cwd).replace(/[/.]/g, '-');
 }
 
+function claudeProjectSlugs(cwd, fs) {
+  const literal = claudeProjectSlug(cwd);
+  let real = null;
+  if (cwd && fs) { try { real = fs.realpathSync(String(cwd)); } catch { real = null; } }
+  const realSlug = typeof real === 'string' && real ? claudeProjectSlug(real) : null;
+  return realSlug && realSlug !== literal ? [realSlug, literal] : [literal];
+}
+
+function claudeProjectDirs(projectsRoot, cwd, fs) {
+  return claudeProjectSlugs(cwd, fs).map((slug) => path.join(projectsRoot, slug));
+}
+
+function claudeProjectDirFor(projectsRoot, cwd, fs, file = null) {
+  const dirs = claudeProjectDirs(projectsRoot, cwd, fs);
+  for (const dir of dirs) {
+    try { fs.statSync(file ? path.join(dir, file) : dir); return dir; } catch {}
+  }
+  return dirs[dirs.length - 1];
+}
+
+function claudeProjectPlaceDir(projectsRoot, cwd, fs) {
+  return claudeProjectDirs(projectsRoot, cwd, fs)[0];
+}
+
 module.exports = {
   KINDS, LEGACY_SUFFIXES, runDirFor, fixDirFor, spillDirFor, pathFor, legacyPathsFor, legacySuffixes,
   projectDirFor, defaultClodexHome,
-  SEAT_KINDS, seatDirFor, seatPathFor, legacySeatPathFor, claudeProjectSlug,
+  SEAT_KINDS, seatDirFor, seatPathFor, legacySeatPathFor, claudeProjectSlug, claudeProjectSlugs,
+  claudeProjectDirFor, claudeProjectPlaceDir,
 };
