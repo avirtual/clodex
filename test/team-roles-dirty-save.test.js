@@ -365,6 +365,42 @@ test('roles popover: collapsing or switching a dirty row asks before re-renderin
   }
 });
 
+function compileLeadExecChange({ dirty, answer }) {
+  const body = sliceBetween(POPOVER, "  leadExecInput.addEventListener('change', async () => {", '\n  });\n');
+  const asked = [];
+  const sent = [];
+  const mutated = [];
+  let handler = null;
+  const leadExecInput = { checked: true, addEventListener: (type, fn) => { if (type === 'change') handler = fn; } };
+  const listEl = { querySelector: (sel) => (sel === '.team-role-row.dirty' && dirty ? {} : null) };
+  const window = {
+    confirm: (m) => { asked.push(m); return answer; },
+    api: { teamSetLeadExecGrants: async (...a) => { sent.push(a); return { ok: true }; } },
+  };
+  new Function('leadExecInput', 'listEl', 'window', 'teamName', 'afterMutation', 'confirmDiscardRoleEdits', body)(
+    leadExecInput, listEl, window, () => 'clodex', async (...a) => { mutated.push(a); }, confirmDiscardRoleEdits);
+  return { fire: () => handler(), leadExecInput, asked, sent, mutated };
+}
+
+test('roles popover: ticking the lead-exec box over a dirty row asks first; declining reverts the box and sends nothing', async () => {
+  const kept = compileLeadExecChange({ dirty: true, answer: false });
+  await kept.fire();
+  assert.deepStrictEqual(kept.asked, [DISCARD_ROLE_EDITS_PROMPT]);
+  assert.deepStrictEqual(kept.sent, []);
+  assert.deepStrictEqual(kept.mutated, []);
+  assert.strictEqual(kept.leadExecInput.checked, false, 'the box is reverted');
+
+  const discard = compileLeadExecChange({ dirty: true, answer: true });
+  await discard.fire();
+  assert.deepStrictEqual(discard.sent, [['clodex', true]], 'ENTER: discarding the edits sends the setting');
+  assert.strictEqual(discard.mutated.length, 1);
+
+  const clean = compileLeadExecChange({ dirty: false, answer: false });
+  await clean.fire();
+  assert.deepStrictEqual(clean.asked, []);
+  assert.deepStrictEqual(clean.sent, [['clodex', true]], 'ENTER: a clean list sends without asking');
+});
+
 test('roles popover: a disclose whose teamGet resolves after the popover re-bound to another team does not render', async () => {
   let bound = 'team-a';
   let resolve;

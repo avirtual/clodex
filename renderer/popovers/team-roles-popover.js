@@ -1562,6 +1562,7 @@ function initTeamRolesPopover({ promptText, openSessionDialog, openTemplate } = 
   leadExecInput.addEventListener('change', async () => {
     const name = teamName();
     if (!name) return;
+    if (!confirmDiscardRoleEdits(listEl, (m) => window.confirm(m))) { leadExecInput.checked = !leadExecInput.checked; return; }
     const on = leadExecInput.checked;
     const res = await window.api.teamSetLeadExecGrants(name, on);
     if (!res || !res.ok) leadExecInput.checked = !on;
