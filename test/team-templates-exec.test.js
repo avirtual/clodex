@@ -388,12 +388,12 @@ test('t700: session-manager threads the seat\'s team into both def resolutions',
   // against a session-manager whose CALL SITES still resolved library-only. This
   // is the property no fixture over the method can see.
   const src = SRC('session-manager.js');
-  assert.ok(/this\._resolveExecDefs\(execCommands, resolvedTeam\)/.test(src),
+  assert.ok(/this\._resolveExecDefs\(execCommands, resolvedTeam, name\)/.test(src),
     'the codex arm passes the team _teamBlockFor already resolved');
-  assert.ok(/this\._resolveExecDefs\(recipe\.execCommands, team\)/.test(src),
+  assert.ok(/this\._resolveExecDefs\(recipe\.execCommands, team, name\)/.test(src),
     'and the rebake passes the team the refresh resolved — a rebake that dropped it '
     + 'would rewrite a live seat\'s prompt with the library\'s descriptions');
-  assert.ok(/let team;\s*\n\s*try \{ team = this\._teamOf\(session\); \} catch \{ team = null; \}\s*\n\s*let entry = readTeamJson\(\{ fs, path \}, team, 'exec', cmd\);/.test(src),
+  assert.ok(/let team;\s*\n\s*if \(leadGranted\) team = leadGranted;\s*\n\s*else \{ try \{ team = this\._teamOf\(session\); \} catch \{ team = null; \} \}\s*\n\s*let entry = readTeamJson\(\{ fs, path \}, team, 'exec', cmd\);/.test(src),
     'the runner resolves the team ONCE, above the def read, and the team def is what it reads first');
   assert.ok(/const teamRoot = \(team && team\.root\) \|\| '';/.test(src),
     'and ${TEAM_ROOT} is derived from that same resolution rather than a second one');
