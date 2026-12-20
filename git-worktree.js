@@ -908,23 +908,52 @@ function unreleasedInsertions(diffU0, baseText) {
   const bounds = unreleasedBounds(baseText.split('\n'));
   if (!bounds) return { ok: false, reason: 'the merge base has no `## Unreleased` section' };
   const added = [];
-  let inHunk = false;
+  for (const h of diffHunksU0(diffU0)) {
+    if (h.removed.some((l) => l.trim())) return { ok: false, reason: `deleted or rewrote ${h.count} line(s) of CHANGELOG.md` };
+    if (!h.added.length) continue;
+    const after = h.count ? h.at - 1 : h.at;
+    if (after < bounds.h + 1 || after > bounds.n) return { ok: false, reason: 'added lines outside the merge base\'s `## Unreleased` section' };
+    for (const line of h.added) {
+      if (/^## /.test(line)) return { ok: false, reason: 'added a `## ` heading' };
+      added.push(line);
+    }
+  }
+  return { ok: true, added: added.filter((l) => l.trim()) };
+}
+
+function diffHunksU0(diffU0) {
+  const hunks = [];
+  let cur = null;
   for (const l of diffU0.split('\n')) {
     const m = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/.exec(l);
     if (m) {
-      const at = Number(m[1]);
-      const removed = m[2] === undefined ? 1 : Number(m[2]);
-      if (removed !== 0) return { ok: false, reason: `deleted or rewrote ${removed} line(s) of CHANGELOG.md` };
-      if (at < bounds.h + 1 || at > bounds.n) return { ok: false, reason: 'added lines outside the merge base\'s `## Unreleased` section' };
-      inHunk = true;
+      cur = { at: Number(m[1]), count: m[2] === undefined ? 1 : Number(m[2]), removed: [], added: [] };
+      hunks.push(cur);
       continue;
     }
-    if (!inHunk || !l.startsWith('+')) continue;
-    const line = l.slice(1);
-    if (/^## /.test(line)) return { ok: false, reason: 'added a `## ` heading' };
-    added.push(line);
+    if (!cur) continue;
+    if (l.startsWith('-')) cur.removed.push(l.slice(1));
+    else if (l.startsWith('+')) cur.added.push(l.slice(1));
   }
-  return { ok: true, added: added.filter((l) => l.trim()) };
+  return hunks;
+}
+
+function restoreDroppedBlanks(baseText, hunks) {
+  const base = baseText.split('\n');
+  const eof = baseText.endsWith('\n') ? base.length - 1 : base.length;
+  const out = [];
+  let pos = 0;
+  for (const h of hunks) {
+    const start = h.count ? h.at - 1 : h.at;
+    out.push(...base.slice(pos, start));
+    const end = start + h.count;
+    const nextIsHeading = end >= eof || /^## /.test(base[end]);
+    const blanksFirst = start > 0 && /^## /.test(base[start - 1]) && !nextIsHeading;
+    out.push(...(blanksFirst ? [...h.removed, ...h.added] : [...h.added, ...h.removed]));
+    pos = end;
+  }
+  out.push(...base.slice(pos));
+  return out.join('\n');
 }
 
 function placeUnderUnreleased(oursText, added) {
@@ -1062,23 +1091,19 @@ async function changelogResolution(repo, no) {
   if (headingsAdded(baseText, oursText).length) {
     return rehomeChangelogConflict(repo, stages, baseText, oursText, no);
   }
+  const restored = {};
   for (const [n, side] of [[2, 'ours'], [3, 'theirs']]) {
-    const ns = await git(repo, ['diff', '--numstat', stages[1], stages[n]]);
-    if (!ns.ok) return no(`could not diff the base against ${side}: ${(ns.stderr || '').trim() || `exit ${ns.code}`}`);
-    const first = (ns.stdout || '').split('\n').find((l) => l.trim());
-    const fields = (first || '').split('\t');
-    const added = Number(fields[0]);
-    const deleted = Number(fields[1]);
-    if (!Number.isFinite(added) || !Number.isFinite(deleted)) {
-      return no(`could not read the ${side} line counts from \`${(first || '').trim()}\``);
-    }
-    if (deleted !== 0) return no(`${side} deleted or rewrote ${deleted} line(s) of CHANGELOG.md, which is not an insertion-only change`);
-    if (added <= 0) return no(`${side} added no line to CHANGELOG.md`);
-    const d = await git(repo, ['diff', stages[1], stages[n]]);
-    if (!d.ok) return no(`could not read the ${side} diff: ${(d.stderr || '').trim() || `exit ${d.code}`}`);
-    if ((d.stdout || '').split('\n').some((l) => /^\+## /.test(l))) {
+    const d = await git(repo, ['diff', '--no-color', '--no-ext-diff', '--text', '-U0', stages[1], stages[n]]);
+    if (!d.ok) return no(`could not diff the base against ${side}: ${(d.stderr || '').trim() || `exit ${d.code}`}`);
+    const hunks = diffHunksU0(d.stdout || '');
+    const removed = hunks.flatMap((h) => h.removed);
+    const added = hunks.flatMap((h) => h.added);
+    if (removed.some((l) => l.trim())) return no(`${side} deleted or rewrote ${removed.length} line(s) of CHANGELOG.md, which is not an insertion-only change`);
+    if (!added.length) return no(`${side} added no line to CHANGELOG.md`);
+    if (added.some((l) => /^## /.test(l))) {
       return no(`${side} inserted a \`## \` heading, so a union would file the other side's bullets under the wrong section`);
     }
+    if (removed.length) restored[n] = restoreDroppedBlanks(baseText, hunks);
   }
   const tmp = [];
   try {
@@ -1086,7 +1111,7 @@ async function changelogResolution(repo, no) {
       const show = await git(repo, ['show', `:${n}:CHANGELOG.md`]);
       if (!show.ok) return no(`could not read stage ${n} of CHANGELOG.md: ${(show.stderr || '').trim() || `exit ${show.code}`}`);
       const p = path.join(os.tmpdir(), `clodex-union-${label}-${process.pid}-${Date.now()}-${n}`);
-      fs.writeFileSync(p, show.stdout);
+      fs.writeFileSync(p, n in restored ? restored[n] : show.stdout);
       tmp.push(p);
     }
     const mf = await git(repo, ['merge-file', '-p', '--union', ...tmp]);
