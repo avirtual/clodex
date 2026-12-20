@@ -781,8 +781,11 @@ function initStores(userDataPath, {
     upsert(entry) {
       const all = this._load();
       const idx = all.findIndex(s => s.name === entry.name);
-      if (idx >= 0) all[idx] = { ...all[idx], ...entry };
-      else all.push(entry);
+      if (idx >= 0) {
+        const { teamExecGrants: _staleGrants, ...prior } = all[idx];
+        const sameGen = entry.createdAt === undefined || entry.createdAt === all[idx].createdAt;
+        all[idx] = { ...(sameGen ? all[idx] : prior), ...entry };
+      } else all.push(entry);
       this._save(all, entry.name);
     },
     remove(name) {
@@ -1069,6 +1072,15 @@ function initStores(userDataPath, {
         else delete entry.execCommands;
         this._save(all, name);
       }
+    },
+    setTeamExecGrants(name, grants) {
+      const all = this._load();
+      const entry = all.find(s => s.name === name);
+      if (!entry) return false;
+      if (Array.isArray(grants) && grants.length) entry.teamExecGrants = grants.map((g) => ({ id: String(g.id), team: String(g.team), by: String(g.by), at: Number(g.at) || 0, gen: typeof g.gen === 'number' ? g.gen : null }));
+      else delete entry.teamExecGrants;
+      this._save(all, name);
+      return true;
     },
     setMcpServers(name, mcpServers) {
       const all = this._load();

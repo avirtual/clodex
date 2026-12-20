@@ -11222,6 +11222,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         <button type="button" id="team-roles-watchdog-set">Set</button>
         <button type="button" id="team-roles-watchdog-clear" class="secondary">Clear</button>
       </div>
+      <label class="team-roles-lead-exec" id="team-roles-lead-exec-row"><input type="checkbox" id="team-roles-lead-exec-grants"> Lead may give this team's own exec commands to its seats</label>
       </div>
       <span class="hint-text" id="team-roles-status"></span>
       <div class="popover-actions">
@@ -12569,6 +12570,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         { name: "teamDeleteCheck", kind: "invoke", channel: "team:deleteCheck" },
         { name: "teamDelete", kind: "invoke", channel: "team:delete" },
         { name: "teamSetWatchdog", kind: "invoke", channel: "team:setWatchdog" },
+        { name: "teamSetLeadExecGrants", kind: "invoke", channel: "team:setLeadExecGrants" },
         { name: "teamTrunk", kind: "invoke", channel: "team:trunk" },
         { name: "teamSetTrunk", kind: "invoke", channel: "team:setTrunk" },
         { name: "teamRunner", kind: "invoke", channel: "team:runner" },
@@ -35809,7 +35811,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         return { type: "team", sub: "runner", value: positional[0] || null, hands: flag("hands"), gate: flag("gate"), ...fallback != null ? { fallback } : {}, ...runTs.length ? { run: runTs[0].slice("run:".length) } : {}, ...runTs.length > 1 ? { runRepeated: true } : {}, ...queueTs.length ? { queue: queueTs[0].slice("queue:".length) } : {}, ...queueTs.length > 1 ? { queueRepeated: true } : {}, ...exclusiveTs.length ? { exclusive: exclusiveTs[0].slice("exclusive:".length) } : {}, ...exclusiveTs.length > 1 ? { exclusiveRepeated: true } : {}, ...archTs.length ? { arch: archTs[0].slice("arch:".length) } : {}, ...archTs.length > 1 ? { archRepeated: true } : {}, ...envs, ...positional[0] === "add" || positional[0] === "rm" ? { target: positional[1] || null } : {}, body: "" };
       }
       function parseTeam(cleaned) {
-        const m = cleaned.match(/^\[agent:team\s+(role-add|role-set|role-rm|role-rename|watchdog|gather|set-lead|bind|unbind|roster|template-save|template-rm|prompt-save|prompt-rm|sandbox|box|trunk|staging|test-roots|union-paths|done|worktrees|hands|runner)\b([^\]]*)\]\s*(.*)/s);
+        const m = cleaned.match(/^\[agent:team\s+(role-add|role-set|role-rm|role-rename|watchdog|gather|set-lead|bind|unbind|roster|template-save|template-rm|prompt-save|prompt-rm|sandbox|box|trunk|staging|test-roots|union-paths|done|worktrees|hands|runner|exec-grant|exec-revoke|exec-list)\b([^\]]*)\]\s*(.*)/s);
         if (!m) return null;
         const sub = m[1];
         const argStr = m[2];
@@ -35837,6 +35839,8 @@ ${m[2].replace(/^\r?\n/, "")}`;
         if (sub === "hands") return { type: "team", sub, value: positional[0] || null, body: "" };
         if (sub === "runner") return parseTeamRunner(argStr, positional);
         if (sub === "role-rename") return { type: "team", sub, name: positional[0] || null, to: positional[1] || null, body: "" };
+        if (sub === "exec-grant" || sub === "exec-revoke") return { type: "team", sub, name: positional[0] || null, id: positional[1] || null, body: "" };
+        if (sub === "exec-list") return { type: "team", sub, body: "" };
         if (sub === "gather") return { type: "team", sub, dry: positional[0] === "dry", body: "" };
         if (sub === "template-save") return { type: "team", sub, stem: positional[0] || null, body };
         if (sub === "template-rm") return { type: "team", sub, stem: positional[0] || null, body: "" };
@@ -51871,6 +51875,8 @@ This starts a NEW conversation \u2014 the current session's history will be clea
         const watchdogInput = document.getElementById("team-roles-watchdog-ms");
         const watchdogSet = document.getElementById("team-roles-watchdog-set");
         const watchdogClear = document.getElementById("team-roles-watchdog-clear");
+        const leadExecRow = document.getElementById("team-roles-lead-exec-row");
+        const leadExecInput = document.getElementById("team-roles-lead-exec-grants");
         const statusEl = document.getElementById("team-roles-status");
         const helpBtn = document.getElementById("team-roles-help-btn");
         const settingsBtn = document.getElementById("team-roles-settings-btn");
@@ -52625,6 +52631,8 @@ This starts a NEW conversation \u2014 the current session's history will be clea
           for (const apply of applies) apply();
           renderRows(res.team);
           watchdogInput.value = res.team.watchdogMs != null ? formatDuration(res.team.watchdogMs) : "";
+          leadExecInput.checked = res.team.leadExecGrants !== false;
+          leadExecRow.classList.toggle("hidden", !!window.__CLODEX_WEB__);
           return true;
         }
         const teamName = () => popover.dataset.name || null;
@@ -53037,6 +53045,18 @@ You can add it back from this popover.` : "";
           const applied = res && res.ok ? res.team.watchdogMs : ms;
           const clamped = res && res.ok && applied !== ms ? " (clamped to the 5min\u20137d range)" : "";
           await afterMutation(res, `watchdog set to ${formatDuration(applied)}${clamped}`, name);
+        });
+        leadExecInput.addEventListener("change", async () => {
+          const name = teamName();
+          if (!name) return;
+          if (!confirmDiscardRoleEdits(listEl, (m) => window.confirm(m))) {
+            leadExecInput.checked = !leadExecInput.checked;
+            return;
+          }
+          const on = leadExecInput.checked;
+          const res = await window.api.teamSetLeadExecGrants(name, on);
+          if (!res || !res.ok) leadExecInput.checked = !on;
+          await afterMutation(res, on ? "the lead may give this team's exec commands to its seats" : "lead exec grants switched off", name);
         });
         watchdogClear.addEventListener("click", async () => {
           const name = teamName();

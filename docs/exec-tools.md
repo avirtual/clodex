@@ -233,6 +233,35 @@ Grant NAMES cross the peer wire in exactly one place: `capabilities.execGrants`
 on `GET /api/sessions/:name/describe` (sorted names). Payloads, env and the MCP
 selection never do — `/args` and describe both go through `withoutLocalOnly`.
 
+### Who can grant
+
+The operator grants any command, in the seat's settings or its template; that
+grant is the record's `execCommands`. A team's lead can grant one more kind
+(`[agent:team exec-grant <seat> <id>]`, docs/teams.md): an id defined in the
+team's own `teams/<team>/exec/` folder that the lead may itself run — the id is
+in `mayGrantOf(leadRecord, ownTeamExecGrants(...))` (team-prompt-dir.js), the
+calculation template-save uses, so a restricted lead delegates only what the
+operator gave it. The target must be on the team's roster with a record on this
+host.
+
+A lead grant is never written into `execCommands`. It lives in its own record
+field, `teamExecGrants: [{id, team, by, at, gen}]` (`setTeamExecGrants` in
+stores.js, mirrored to seat.json like the other fields), so the two kinds stay
+apart: `exec-revoke` removes only a lead grant, and the operator's settings
+show only the operator's grants.
+
+The dispatch gate admits an id in `execCommands` exactly as before. An id that
+is only lead-granted passes only while the grant still holds, rechecked on
+every call (`heldLeadExecGrants`): the seat is still on that team's roster, the
+grant's `by` is still the team's lead and still passes the rule above, the
+team's `leadExecGrants` setting is on, `gen` equals the record's `createdAt`
+(an upsert with a new `createdAt` also drops the field), and the definition is
+in the team folder. Such an id is read from the team folder only; when it is
+gone the call is refused, never served by a library command of the same name.
+The EXEC COMMANDS prompt block lists lead-granted ids by the same rule, but is
+built at spawn, so a seat sees a new grant after its next
+`[agent:context reload]` or respawn; it may invoke it at once.
+
 The coarse intent gate and the fine per-command `execCommands` gate must both
 allow — a seat with `exec` but not the command id is refused, and vice versa.
 

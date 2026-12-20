@@ -391,6 +391,34 @@ path, and the def stays portable to your next team:
 }
 ```
 
+**A lead grants its team's own commands.** Without waiting for the operator,
+the lead can give a seat on its team a command defined in the team's
+`exec/` folder:
+
+- `[agent:team exec-grant <seat> <id>]` — refused unless `<id>` is a team
+  definition the lead may itself run (it holds the id, may grant it, or its own
+  permissions carry the team's commands), `<seat>` is the lead or on the team's
+  roster with a record on this host (another team's seat, `name@peer` and
+  unknown names are refused), and the setting below is on. The seat gets one
+  `[agent:from team]` line with the payload shape; it may invoke the command at
+  once and lists it after its next `[agent:context reload]` or respawn.
+- `[agent:team exec-revoke <seat> <id>]` — removes the lead's grant only; an
+  operator or template grant of the same id is untouched.
+- `[agent:team exec-list]` — the team's definitions, what the lead may
+  delegate, and each roster seat's lead grants.
+
+Every grant, revoke and refusal is written to the host log (tag `team`) with
+lead, seat, id and outcome; team edits keep no trail of their own. How the
+grant is stored and rechecked at dispatch: docs/exec-tools.md, "Who can grant".
+
+The setting is `leadExecGrants` in team.json (absent = on). Only the desktop
+sets it: the checkbox "Lead may give this team's own exec commands to its
+seats" under the team popover's gear (`team:setLeadExecGrants`, which refuses a
+web caller). No team verb, role-set or template writes it. Off, exec-grant and
+exec-revoke refuse, exec-list says so, and every existing lead grant stops passing at dispatch. It is a policy
+the host enforces on these verbs and at dispatch, not a barrier against a lead
+that can edit files under the team directory with its own shell.
+
 The `description` is not decoration — it is what the seat sees in its prompt,
 and it is how the seat decides to reach for your command instead of assembling
 the equivalent shell line itself. See `docs/exec-tools.md` for the payload

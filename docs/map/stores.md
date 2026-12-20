@@ -117,6 +117,7 @@
 | `setPlugins` | stores the per-seat plugin allowlist, where an empty array is a real value | sessions.json | _save | plugin-scope.test.js session-manager.test.js |
 | `setCwd` | stores cwd only when it is a non-empty string | sessions.json | _save | stores.test.js session-move.test.js |
 | `setExecCommands` | stores a non-empty exec command list, deleting the key otherwise | sessions.json | _save | session-manager.test.js |
+| `setTeamExecGrants` | stores a non-empty lead exec grant list, deleting the key otherwise | sessions.json | _save | team-exec-grant.test.js |
 | `setEnv` | stores a copy of a non-empty env object, deleting the key otherwise | sessions.json | _save | stores.test.js session-args.test.js |
 | `setStripLevel` | stores the wirescope strip level as a divergence and migrates off the legacy stripThinking boolean | sessions.json | _save | stores.test.js default-set-seeding.test.js |
 | `setAutoCompact` | stores only the autoCompact false opt-out, deleting the field to enable | sessions.json | _save | resolve-seat-shape.test.js |

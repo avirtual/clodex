@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Ticket loop: a CHANGELOG conflict where one side only dropped a blank line is merged automatically, keeping both entries.
+- Teams: a lead can give its team's own exec commands to seats on its team (`[agent:team exec-grant <seat> <id>]`, `exec-revoke`, `exec-list`), without the operator opening each seat's settings. Limited to commands defined in the team's own exec folder that the lead may itself run; a checkbox in the team popover switches it off.
 
 ## 5.265.0 — 2026-12-19
 

@@ -178,6 +178,30 @@ function mayGrantOf(rec, teamExec = []) {
   };
 }
 
+function leadExecRefusal(deps, team, leadRec, id) {
+  if (!team || typeof team !== 'object' || typeof team.lead !== 'string') return 'the seat is on no team';
+  if (team.leadExecGrants === false) return `the operator has switched lead grants off for team ${team.name}`;
+  if (typeof id !== 'string' || badStem(id) || !TEAM_STEM_RE.test(id)) return `"${id}" is not a command id`;
+  if (!readTeamJson(deps, team, 'exec', id)) return `"${id}" is not a definition in team ${team.name}'s own exec folder`;
+  const rec = leadRec && typeof leadRec === 'object' && !Array.isArray(leadRec) ? leadRec : null;
+  const may = rec ? mayGrantOf(rec, ownTeamExecGrants(deps, team, team.lead, rec)).execCommands : [];
+  if (!may.includes(id)) return `lead ${team.lead} may not itself run "${id}" (not in its exec commands, its grantable list, or the team commands its own permissions carry)`;
+  return null;
+}
+
+function heldLeadExecGrants(deps, team, seatRec, leadRec) {
+  if (!seatRec || !Array.isArray(seatRec.teamExecGrants) || !team) return [];
+  const out = [];
+  for (const g of seatRec.teamExecGrants) {
+    if (!g || typeof g !== 'object' || typeof g.id !== 'string') continue;
+    if (g.team !== team.name || g.by !== team.lead) continue;
+    if (g.gen !== (typeof seatRec.createdAt === 'number' ? seatRec.createdAt : null)) continue;
+    if (leadExecRefusal(deps, team, leadRec, g.id)) continue;
+    if (!out.includes(g.id)) out.push(g.id);
+  }
+  return out;
+}
+
 function teamTemplateSave(deps, team, stem, body, opts = {}) {
   const file = teamTemplatePath(deps, team, stem);
   if (!file) return { ok: false, error: noTeamOrStem(team, stem, 'template') };
@@ -295,6 +319,8 @@ module.exports = {
   teamTemplateSave,
   mayGrantOf,
   ownTeamExecGrants,
+  leadExecRefusal,
+  heldLeadExecGrants,
   clampToGrantor,
   teamTemplateRemove,
   teamPromptSave,
