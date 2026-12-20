@@ -736,7 +736,7 @@ test('the cap is the one the far begin reports: exactly at it ships, one byte ov
   assert.deepStrictEqual(over.shipped, []);
 });
 
-test('the refusal names the largest file by its kind when it is not the transcript', async () => {
+test('_moveSizeRefusal names the largest file by its kind when it is not the transcript', async () => {
   const { m, stops } = sizeMove({}, { memory: 700 * MiB });
   const out = await m.moveToPeer('seat', 'p1', { farCwd: FAR_CWD });
   assert.match(out.error, /^seat is 700 MiB, over the 512 MiB murmurfi accepts \(largest: memory file mem-1\.md 700 MiB\)/);
