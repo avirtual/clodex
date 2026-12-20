@@ -12,6 +12,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const readline = require('readline');
+const { claudeProjectSlug } = require('../clodex-paths');
 
 const { createSessionInfo, trackedSessionIds, sumAgentCost, compactSummary } = require('../session-info');
 const { mkTmpRoot } = require('./lib/tmp-roots');
@@ -173,6 +174,30 @@ test('collect assembles the panel record and keeps the three cost scopes apart',
   assert.strictEqual(info.subagents, 2);
   assert.strictEqual(info.stripLevel, 2);
 
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('collect finds the transcript under the real-path slug for a seat whose cwd is a symlink', async () => {
+  const root = fs.realpathSync(tmpRoot());
+  const real = path.join(root, 'real-dir');
+  const link = path.join(root, 'link');
+  fs.mkdirSync(real);
+  fs.symlinkSync(real, link);
+  const proj = path.join(root, '.claude', 'projects', claudeProjectSlug(real));
+  fs.mkdirSync(proj, { recursive: true });
+  fs.writeFileSync(path.join(proj, 'sid2.jsonl'),
+    JSON.stringify({ type: 'system', subtype: 'compact_boundary', timestamp: '2026-08-01T11:00:00Z', compactMetadata: { trigger: 'manual', preTokens: 150, postTokens: 12, cumulativeDroppedTokens: 138 } }) + '\n');
+
+  const si = createSessionInfo({
+    fs, readline, homedir: () => root,
+    pathFor: () => path.join(root, 'no-symlink'),
+    registryDir: root, userDataPath: root,
+  });
+  const info = await si.collect({ name: 'seat', entry: { type: 'claude', cwd: link, sessionId: 'sid2', createdAt: 1000 } });
+
+  assert.strictEqual(info.compact.count, 1);
+  assert.strictEqual(info.compact.dropped, 138);
+  assert.strictEqual(fs.existsSync(path.join(root, '.claude', 'projects', claudeProjectSlug(link))), false);
   fs.rmSync(root, { recursive: true, force: true });
 });
 

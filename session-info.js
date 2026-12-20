@@ -17,6 +17,7 @@
 // without booting Electron. Nothing here writes.
 
 const path = require('path');
+const { claudeProjectDirFor } = require('./clodex-paths');
 
 // The name→session_id history. `sessionIds` is appended by persistence.setSessionId
 // on every CHANGE, so the CURRENT id is in it only if the session has rolled at
@@ -84,11 +85,6 @@ function createSessionInfo({ fs, readline, homedir, pathFor, registryDir, userDa
     catch { return { sessions: {} }; }
   }
 
-  function projectDir(cwd) {
-    if (!cwd) return null;
-    return path.join(homedir(), '.claude', 'projects', cwd.replace(/[/.]/g, '-'));
-  }
-
   // The live transcript, via the symlink Clodex owns rather than by composing
   // <slug>/<sessionId>.jsonl: the slug munge is the CLI's convention, and a
   // session resumed from another directory would compose a path that does not
@@ -99,9 +95,9 @@ function createSessionInfo({ fs, readline, homedir, pathFor, registryDir, userDa
       const p = fs.realpathSync(pathFor(registryDir, name, 'transcript'));
       if (p) return p;
     } catch { /* no symlink yet */ }
-    const dir = projectDir(entry && entry.cwd);
-    if (!dir || !entry || !entry.sessionId) return null;
-    return path.join(dir, `${entry.sessionId}.jsonl`);
+    if (!entry || !entry.cwd || !entry.sessionId) return null;
+    const file = `${entry.sessionId}.jsonl`;
+    return path.join(claudeProjectDirFor(path.join(homedir(), '.claude', 'projects'), entry.cwd, fs, file), file);
   }
 
   // Streaming, NOT readFileSync: these transcripts reach 70MB and this runs on
