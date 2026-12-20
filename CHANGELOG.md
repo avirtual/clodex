@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Sessions: a seat whose working directory is a symlink has its transcript found, and placed after a move, in the folder the Claude CLI actually uses.
+
 ## 5.268.0 — 2026-12-20
 
 - Move to a peer: a seat whose memory still sat in the old per-kind folder moved without it; the move now carries it.

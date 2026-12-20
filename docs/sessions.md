@@ -839,7 +839,7 @@ missing transcript — all before the pty is touched. The transcript is composed
 far `commit` will install under; a conversation resumed from another directory
 keeps writing under its ORIGINAL slug, so when the composed path is absent the
 Clodex-owned `transcript` symlink is realpath'd and used instead, unless it names
-a different conversation. Then it quiesces exactly as Move does (the transcript
+a different conversation. The slug is tried first for the real path of the cwd (the folder the Claude CLI writes to when the cwd is a symlink), then for the cwd string; the far `commit` places under the real-path slug when the cwd resolves there. Then it quiesces exactly as Move does (the transcript
 file is complete only once the CLI exits) and hands
 `PeerConnection.importSeat` a record plus a file list: the transcript, every seat
 kind except `run`, `pending/<name>/`, the memory load log and the seat's reminder
