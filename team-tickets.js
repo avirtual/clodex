@@ -31,11 +31,12 @@ const {
   TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS,
 } = require('./team-manifest');
 const {
-  readTeamJson, teamTemplatePath, teamTemplateSave, mayGrantOf, ownTeamExecGrants, clampToGrantor, teamTemplateRemove, teamPromptSave, teamPromptRemove,
+  readTeamJson, listTeamJson, leadExecRefusal, heldLeadExecGrants, teamTemplatePath, teamTemplateSave, mayGrantOf, ownTeamExecGrants, clampToGrantor, teamTemplateRemove, teamPromptSave, teamPromptRemove,
   teamPromptFile,
 } = require('./team-prompt-dir');
 const { resolveModelId, deriveModelTemplate, deriveEffortTemplate } = require('./team-template-derive');
 const { seatType, adapterFor, DEFAULT_TYPE, PLATFORMS, hasBypass, hasReadOnlyCap, runsClaudeHooks, resolveEffort, splitPrivilegedArgs, canonicalBypassFlag, setsPosture } = require('./cli-adapters');
+const { payloadForm } = require('./exec-schema');
 const { readerFor } = require('./transcript-readers');
 const { ctxThresholdsFor } = require('./ctx-reminder');
 const { formatGatherReport } = require('./team-gather');
@@ -1219,6 +1220,25 @@ function createTicketMethods(deps, shared) {
       const cwd = session && session.cwd;
       if (typeof teamOf === 'function') return teamOf({ name, cwd });
       return cwd ? resolveTeam(cwd) : null;
+    },
+
+    _leadGrantTeamOf(seat) {
+      if (typeof teamOfSeat !== 'function' || typeof seat !== 'string' || !seat) return null;
+      try {
+        const t = teamOfSeat(seat);
+        return t && typeof t === 'object' && typeof t.name === 'string' ? t : null;
+      } catch { return null; }
+    },
+
+    _heldLeadExecGrants(seat, rec) {
+      let seatRec = rec;
+      if (seatRec === undefined) { try { seatRec = getPersistence().get(seat); } catch { seatRec = null; } }
+      if (!seatRec || !Array.isArray(seatRec.teamExecGrants) || !seatRec.teamExecGrants.length) return { team: null, ids: [] };
+      const team = this._leadGrantTeamOf(seat);
+      if (!team) return { team: null, ids: [] };
+      let leadRec = null;
+      try { leadRec = getPersistence().get(team.lead); } catch { leadRec = null; }
+      return { team, ids: heldLeadExecGrants({ fs, path }, team, seatRec, leadRec) };
     },
 
     _teamOfOrNull(session) {
@@ -3229,12 +3249,72 @@ function createTicketMethods(deps, shared) {
             reply(this._handleTeamBox(team, intent, session));
             return;
           }
+          case 'exec-grant':
+          case 'exec-revoke':
+          case 'exec-list': {
+            reply(this._handleTeamExecGrant(session, team, intent));
+            return;
+          }
           default:
-            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | staging | test-roots | union-paths | done | worktrees | hands | runner`);
+            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | staging | test-roots | union-paths | done | worktrees | hands | runner | exec-grant | exec-revoke | exec-list`);
         }
       } catch (err) {
         reply(`error: ${err.message}`);
       }
+    },
+
+    _handleTeamExecGrant(session, team, intent) {
+      const lead = session.name;
+      const io = { fs, path };
+      const rec = (n) => { try { return getPersistence().get(n) || null; } catch { return null; } };
+      if (intent.sub === 'exec-list') {
+        const stems = listTeamJson(io, team, 'exec').map((e) => e.stem);
+        const leadRec = rec(lead);
+        const delegable = stems.filter((s) => !leadExecRefusal(io, team, leadRec, s));
+        let rows = [];
+        try { rows = rosterOf(team.name).rows || []; } catch { rows = []; }
+        const seats = [...new Set([team.lead, ...rows.map((r) => r.seat)])];
+        const lines = [`team ${team.name} exec definitions: ${stems.length ? stems.join(', ') : 'none'}`,
+          `you may delegate: ${delegable.length ? delegable.join(', ') : 'none'}${team.leadExecGrants === false ? ' (the operator has switched lead grants off for this team)' : ''}`];
+        for (const s of seats) {
+          const held = this._heldLeadExecGrants(s, rec(s));
+          lines.push(`- ${s}: ${held.ids.length ? held.ids.join(', ') : 'no lead grants'}`);
+        }
+        return lines.join('\n');
+      }
+      const verb = intent.sub;
+      const seat = intent.name || null;
+      const id = intent.id || null;
+      const audit = (outcome) => log.info('team', `${verb} team=${team.name} lead=${lead} seat=${seat || '-'} id=${id || '-'} outcome=${outcome}`);
+      const refuse = (why) => { audit(`refused: ${why}`); return `error: ${verb} refused — ${why}`; };
+      if (!seat || !id) return refuse(`${verb} needs a seat and a command id — [agent:team ${verb} <seat> <id>]`);
+      if (team.leadExecGrants === false) return refuse(`the operator has switched lead grants off for team ${team.name}`);
+      if (seat.includes('@')) return refuse(`${seat} is a peer's seat; a lead grants only seats this host stores`);
+      if (AGENT_NAME_RE && !AGENT_NAME_RE.test(seat)) return refuse(`"${seat}" is not a seat name`);
+      const seatRec = rec(seat);
+      if (!seatRec) return refuse(`no stored seat "${seat}" on this host`);
+      const held = seat === team.lead ? team : this._leadGrantTeamOf(seat);
+      if (!held || held.name !== team.name) return refuse(`${seat} is not on team ${team.name}'s roster`);
+      const prior = Array.isArray(seatRec.teamExecGrants) ? seatRec.teamExecGrants.filter((g) => g && typeof g === 'object') : [];
+      const mine = (g) => g.id === id && g.team === team.name;
+      if (verb === 'exec-revoke') {
+        if (!prior.some(mine)) return refuse(`${seat} holds no lead grant of "${id}" from team ${team.name} — operator and template grants are changed in the seat's settings, not here`);
+        getPersistence().setTeamExecGrants(seat, prior.filter((g) => !mine(g)));
+        audit('revoked');
+        return `revoked lead grant of "${id}" from ${seat}${Array.isArray(seatRec.execCommands) && seatRec.execCommands.includes(id) ? ` — ${seat} still holds it as an operator grant` : ''}; it drops from ${seat}'s list at its next [agent:context reload] or respawn`;
+      }
+      const why = leadExecRefusal(io, team, rec(lead), id);
+      if (why) return refuse(why);
+      const gen = typeof seatRec.createdAt === 'number' ? seatRec.createdAt : null;
+      if (prior.some((g) => mine(g) && g.by === team.lead && g.gen === gen)) { audit('unchanged'); return `${seat} already holds "${id}" by lead grant — nothing changed`; }
+      if (Array.isArray(seatRec.execCommands) && seatRec.execCommands.includes(id)) { audit('unchanged'); return `${seat} already holds "${id}" as an operator grant — nothing changed`; }
+      getPersistence().setTeamExecGrants(seat, [...prior.filter((g) => !mine(g)), { id, team: team.name, by: lead, at: Date.now(), gen }]);
+      audit('granted');
+      const def = readTeamJson(io, team, 'exec', id) || {};
+      if (seat !== lead) {
+        this._deliverMessage(seat, 'team', `team lead ${lead} gave you exec command "${id}" — payload ${payloadForm(def.schema)}. You may invoke it now; it appears in your EXEC COMMANDS list after your next [agent:context reload] or respawn.`, 'dm');
+      }
+      return `granted "${id}" to ${seat}: it may invoke it now, and sees it in its EXEC COMMANDS list after its next [agent:context reload] or respawn`;
     },
 
     async _handleTeamTrunk(team, intent, reply) {

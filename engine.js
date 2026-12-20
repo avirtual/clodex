@@ -914,7 +914,7 @@ const { createTeamManifest } = require('./team-manifest');
 const {
   findProjectRoot, resolveTeam, teamOf, teamOfSeat, seatTeamLookup, teamsOfCwd, bindSeat, unbindSeat, dropSeatRows, renameSeatRow, rosterOf, pruneStaleRows, synthesiseRosters, setSeatLookup,
   createTeam, addRole, listTeams, loadManifest,
-  setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, setTeamStaging, setTeamDone, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, setTeamUnionPaths, teamsDir, deleteTeam,
+  setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, setTeamStaging, setTeamDone, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, setTeamUnionPaths, setTeamLeadExecGrants, teamsDir, deleteTeam,
   kitCatalog, resolveKit, teamIdentity,
   // clodexHome is passed, not defaulted: defaultClodexHome reads CLODEX_HOME and
   // would put teams on a different tree than every other subsystem.
@@ -2747,7 +2747,7 @@ const toolCache = createToolCache({ whichBin });
     listAllPrompts,
     resolveSystemPromptFile, readAppendBodies, readSystemPromptBody,
     createTeam, addRole, resolveTeam, teamsOfCwd, listTeams, loadManifest,
-    setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, gatherTeam, teamsDir,
+    setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, setTeamLeadExecGrants, gatherTeam, teamsDir,
     teamDeleteCheck, teamDeleteGated,
     CLAUDE_SKILLS, CLAUDE_SL_COMPONENTS, CLAUDE_TOOLS, CODEX_SL_COMPONENTS,
     DEPLOY_FIX_INJECT_DELAY_MS, SKILL_REENABLE_CONFIRMED,

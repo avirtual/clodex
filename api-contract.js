@@ -50,6 +50,7 @@ const API_CONTRACT = [
   { name: 'teamDeleteCheck', kind: 'invoke', channel: 'team:deleteCheck' },
   { name: 'teamDelete', kind: 'invoke', channel: 'team:delete' },
   { name: 'teamSetWatchdog', kind: 'invoke', channel: 'team:setWatchdog' },
+  { name: 'teamSetLeadExecGrants', kind: 'invoke', channel: 'team:setLeadExecGrants' },
   { name: 'teamTrunk', kind: 'invoke', channel: 'team:trunk' },
   { name: 'teamSetTrunk', kind: 'invoke', channel: 'team:setTrunk' },
   { name: 'teamRunner', kind: 'invoke', channel: 'team:runner' },

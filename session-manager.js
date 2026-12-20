@@ -2255,7 +2255,7 @@ function createSessionManager(deps) {
           const codexAppendBodies = readAppendBodies(appendPromptFiles, seatPlugins, resolvedTeam);
           const codexIpc = mergedEnv.CLODEX_DISABLE_IPC_PROMPT === '1'
             ? null
-            : buildIpcPrompt(intents, this._resolveExecDefs(execCommands, resolvedTeam), pluginGrammarLines(intents, Array.isArray(plugins) ? plugins : null),
+            : buildIpcPrompt(intents, this._resolveExecDefs(execCommands, resolvedTeam, name), pluginGrammarLines(intents, Array.isArray(plugins) ? plugins : null),
               { teamLead: !!resolvedTeam && resolvedTeam.lead === name });
           const { cleaned, merged } = mergeCodexInstructions(extraArgs, codexIpc, {
             systemBody: codexSystemBody, appendBodies: codexAppendBodies, inlineBody: systemPromptBody || null,
@@ -2337,7 +2337,7 @@ function createSessionManager(deps) {
           const museAppendBodies = readAppendBodies(appendPromptFiles, seatPlugins, resolvedTeam);
           const museIpc = mergedEnv.CLODEX_DISABLE_IPC_PROMPT === '1'
             ? null
-            : buildIpcPrompt(intents, this._resolveExecDefs(execCommands, resolvedTeam), pluginGrammarLines(intents, seatPlugins),
+            : buildIpcPrompt(intents, this._resolveExecDefs(execCommands, resolvedTeam, name), pluginGrammarLines(intents, seatPlugins),
               { teamLead: !!resolvedTeam && resolvedTeam.lead === name });
           const museMerged = mergeInstructionBodies(museIpc, {
             systemBody: museSystemBody, appendBodies: museAppendBodies, inlineBody: systemPromptBody || null,
@@ -5234,7 +5234,7 @@ function createSessionManager(deps) {
       const extraGrammar = pluginGrammarLines(recipe.intents, recipe.plugins) || [];
       const ipcPrompt = recipe.ipcDisabled
         ? ''
-        : buildIpcPrompt(recipe.intents, this._resolveExecDefs(recipe.execCommands, team),
+        : buildIpcPrompt(recipe.intents, this._resolveExecDefs(recipe.execCommands, team, name),
           recipe.spillArmed ? [...extraGrammar, spillGrammarLine(REGISTRY_DIR, recipe.spillExamples)] : extraGrammar,
           { teamLead: !!team && team.lead === name, profileSeat: recipe.profileSeat === true });
       const { cleaned, append } = mergeClaudeSystemPrompt(recipe.extraArgs, ipcPrompt, {
@@ -8836,16 +8836,23 @@ function createSessionManager(deps) {
 
     // A malformed def degrades to the bare id string so it never fails a spawn; argv and cwd are
     // dropped because they can carry absolute paths that must not reach a prompt.
-    _resolveExecDefs(execCommands, team) {
-      if (!Array.isArray(execCommands)) return [];
-      return execCommands.map((c) => {
+    _resolveExecDefs(execCommands, team, seat = null) {
+      const listed = Array.isArray(execCommands) ? execCommands.map(String) : [];
+      const shapeOf = (name, entry) => ({
+        name,
+        description: typeof entry.description === 'string' ? entry.description : '',
+        schema: (entry.schema && typeof entry.schema === 'object') ? entry.schema : null,
+      });
+      const held = seat ? this._heldLeadExecGrants(seat) : { team: null, ids: [] };
+      const leadDefs = held.ids.filter((id) => !listed.includes(id)).map((id) => {
+        const own = readTeamJson({ fs, path }, held.team, 'exec', id);
+        return own ? shapeOf(id, own) : null;
+      }).filter(Boolean);
+      if (!Array.isArray(execCommands)) return leadDefs;
+      return [...execCommands.map((c) => {
         const name = String(c);
         if (!isFilenameToken(name)) return name;
-        const shape = (entry) => ({
-          name,
-          description: typeof entry.description === 'string' ? entry.description : '',
-          schema: (entry.schema && typeof entry.schema === 'object') ? entry.schema : null,
-        });
+        const shape = (entry) => shapeOf(name, entry);
         const own = readTeamJson({ fs, path }, team, 'exec', name);
         if (own) return shape(own);
         try {
@@ -8854,7 +8861,7 @@ function createSessionManager(deps) {
           if (!entry || typeof entry !== 'object') return name;
           return shape(entry);
         } catch { return name; }
-      });
+      }), ...leadDefs];
     }
 
     _handleExecIntent(session, cmd, rawBody, intent = { type: 'exec', cmd }) {
@@ -8883,15 +8890,26 @@ function createSessionManager(deps) {
         fail('invalid command id', 'exec-refused');
         return;
       }
-      const grants = getPersistence().get(who)?.execCommands || [];
+      const seatRec = getPersistence().get(who) || null;
+      const grants = seatRec?.execCommands || [];
+      let leadGranted = null;
       if (!Array.isArray(grants) || !grants.includes(cmd)) {
-        const granted = Array.isArray(grants) ? grants.filter(isFilenameToken) : [];
-        fail(`not granted to this seat (granted: ${granted.length ? granted.join(', ') : 'none'})`, 'exec-refused');
-        return;
+        const held = this._heldLeadExecGrants(who, seatRec);
+        if (held.ids.includes(cmd)) leadGranted = held.team;
+        else {
+          const granted = [...(Array.isArray(grants) ? grants.filter(isFilenameToken) : []), ...held.ids];
+          fail(`not granted to this seat (granted: ${granted.length ? granted.join(', ') : 'none'})`, 'exec-refused');
+          return;
+        }
       }
       let team;
-      try { team = this._teamOf(session); } catch { team = null; }
+      if (leadGranted) team = leadGranted;
+      else { try { team = this._teamOf(session); } catch { team = null; } }
       let entry = readTeamJson({ fs, path }, team, 'exec', cmd);
+      if (!entry && leadGranted) {
+        fail(`granted by team ${leadGranted.name}'s lead, but the team has no definition for it`, 'exec-refused');
+        return;
+      }
       if (!entry) {
         const entryPath = path.join(REGISTRY_DIR, 'library', 'exec', `${cmd}.json`);
         try {

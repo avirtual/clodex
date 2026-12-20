@@ -186,7 +186,7 @@ function parseIntentLegacy(rawLine) {
     };
   }
 
-  const teamMatch = cleaned.match(/^\[agent:team\s+(role-add|role-set|role-rm|role-rename|watchdog|gather|set-lead|bind|unbind|roster|template-save|template-rm|prompt-save|prompt-rm|sandbox|box|trunk|staging|test-roots|union-paths|done|worktrees|hands|runner)\b([^\]]*)\]\s*(.*)/s);
+  const teamMatch = cleaned.match(/^\[agent:team\s+(role-add|role-set|role-rm|role-rename|watchdog|gather|set-lead|bind|unbind|roster|template-save|template-rm|prompt-save|prompt-rm|sandbox|box|trunk|staging|test-roots|union-paths|done|worktrees|hands|runner|exec-grant|exec-revoke|exec-list)\b([^\]]*)\]\s*(.*)/s);
   if (teamMatch) {
     const sub = teamMatch[1];
     const argStr = teamMatch[2];
@@ -214,6 +214,8 @@ function parseIntentLegacy(rawLine) {
     if (sub === 'hands') return { type: 'team', sub, value: positional[0] || null, body: '' };
     if (sub === 'runner') return registry.parseTeamRunner(argStr, positional);
     if (sub === 'role-rename') return { type: 'team', sub, name: positional[0] || null, to: positional[1] || null, body: '' };
+    if (sub === 'exec-grant' || sub === 'exec-revoke') return { type: 'team', sub, name: positional[0] || null, id: positional[1] || null, body: '' };
+    if (sub === 'exec-list') return { type: 'team', sub, body: '' };
     // t701's gather, landed here in the same commit as parseTeam's — the same
     // lockstep rule the task copy above states, and the reason it is stated:
     // a sub-verb in only one copy is a sub-verb the differential stops covering.
@@ -478,6 +480,7 @@ const ADVERSARIAL = [
   '[agent:team worktrees in-root]', '[agent:team worktrees]', '[agent:team worktreesx]',
   '[agent:team hands 3]', '[agent:team hands off]', '[agent:team hands]', '[agent:team handsx]',
   '[agent:team runner runner-1]', '[agent:team runner off]', '[agent:team runner hands:full]', '[agent:team runner gate:on]', '[agent:team runner gate:on fallback:hold]', '[agent:team runner run:30]', '[agent:team runner run:off]', '[agent:team runner hand-env:A=1 hand-env:B= hand-env:off]', '[agent:team runner]', '[agent:team runnerx]',
+  '[agent:team exec-grant hand-1 my-cmd]', '[agent:team exec-revoke hand-1 my-cmd]', '[agent:team exec-list]', '[agent:team exec-grant]', '[agent:team exec-grant bob@peer my-cmd]', '[agent:team exec-grantx a b]',
   '[agent:team template-save hand-seat] {"type":"claude"}', '[agent:team template-save]',
   '[agent:team template-rm hand-seat]', '[agent:team template-rmx hand-seat]',
   '[agent:team prompt-save system lead] body text', '[agent:team prompt-save append lead] body',

@@ -114,7 +114,7 @@ function registerIpcHandlers(deps) {
     pty, readEffectiveToolState, readVoiceCapability, readSessionMeta,
     rebuildAllStatusScripts, refreshAppMenu, refreshTrayMenu, rememberPeerControlled,
     createTeam, addRole, resolveTeam, teamsOfCwd, listTeams, loadManifest,
-    setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, gatherTeam, teamsDir,
+    setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, setTeamLeadExecGrants, gatherTeam, teamsDir,
     teamDeleteCheck, teamDeleteGated,
     resolveDeployFolder, restartSession, restoreSessionsForWorkspace,
     readSessionArgs, applySessionArgs, sessionMeta, sessionInfo,
@@ -353,6 +353,15 @@ function registerIpcHandlers(deps) {
 
   handle('team:setWatchdog', (_e, team, ms) => {
     try { return { ok: true, team: setTeamWatchdog(team, ms) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+
+  handle('team:setLeadExecGrants', (e, team, on) => {
+    if ((typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) !== 'desktop') {
+      return { ok: false, error: 'whether a lead may give its team\'s exec commands to seats is set from the desktop app only' };
+    }
+    if (typeof setTeamLeadExecGrants !== 'function') return { ok: false, error: 'this host cannot change team settings' };
+    try { return { ok: true, team: setTeamLeadExecGrants(team, on === true) }; }
     catch (err) { return { ok: false, error: err.message }; }
   });
 

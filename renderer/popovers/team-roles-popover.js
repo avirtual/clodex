@@ -72,6 +72,8 @@ function initTeamRolesPopover({ promptText, openSessionDialog, openTemplate } = 
   const watchdogInput = document.getElementById('team-roles-watchdog-ms');
   const watchdogSet = document.getElementById('team-roles-watchdog-set');
   const watchdogClear = document.getElementById('team-roles-watchdog-clear');
+  const leadExecRow = document.getElementById('team-roles-lead-exec-row');
+  const leadExecInput = document.getElementById('team-roles-lead-exec-grants');
   const statusEl = document.getElementById('team-roles-status');
   const helpBtn = document.getElementById('team-roles-help-btn');
   const settingsBtn = document.getElementById('team-roles-settings-btn');
@@ -1080,6 +1082,8 @@ function initTeamRolesPopover({ promptText, openSessionDialog, openTemplate } = 
     renderRows(res.team);
     // Show the stored (read-clamped) watchdog back in friendly units, not raw ms.
     watchdogInput.value = res.team.watchdogMs != null ? formatDuration(res.team.watchdogMs) : '';
+    leadExecInput.checked = res.team.leadExecGrants !== false;
+    leadExecRow.classList.toggle('hidden', !!window.__CLODEX_WEB__);
     return true;
   }
 
@@ -1553,6 +1557,15 @@ function initTeamRolesPopover({ promptText, openSessionDialog, openTemplate } = 
     const applied = res && res.ok ? res.team.watchdogMs : ms;
     const clamped = res && res.ok && applied !== ms ? ' (clamped to the 5min–7d range)' : '';
     await afterMutation(res, `watchdog set to ${formatDuration(applied)}${clamped}`, name);
+  });
+
+  leadExecInput.addEventListener('change', async () => {
+    const name = teamName();
+    if (!name) return;
+    const on = leadExecInput.checked;
+    const res = await window.api.teamSetLeadExecGrants(name, on);
+    if (!res || !res.ok) leadExecInput.checked = !on;
+    await afterMutation(res, on ? 'the lead may give this team\'s exec commands to its seats' : 'lead exec grants switched off', name);
   });
 
   watchdogClear.addEventListener('click', async () => {
