@@ -38,6 +38,7 @@
 | `handle:team:renameRole` | renames a role unless a seat or an open or in-loop ticket uses it | team.json roles | manager._roleInUse, renameRole | team-frontdoor-seam.test.js |
 | `handle:team:gather` | collects the team's library files into its dir, with byte payloads stripped from the reply lists | team dir on disk | gatherTeam, stripBytes | team-gather.test.js team-uses.test.js |
 | `handle:team:setWatchdog` | sets the team's watchdog interval and returns the saved team | team.json | setTeamWatchdog | team-frontdoor-seam.test.js |
+| `handle:team:setLeadExecGrants` | desktop-only: switches the team's lead exec grants on or off and returns the saved team | team.json | setTeamLeadExecGrants | team-exec-grant.test.js |
 | `handle:team:trunk` | the team's configured trunk, the repo-derived merge target and the effective one | team.json (read) | loadManifest, git-worktree.mergeTargetFor | unpinned |
 | `handle:team:setTrunk` | sets or clears the trunk after checking the branch exists in the team root | team.json | git-worktree.localBranches, setTeamTrunk | unpinned |
 | `handle:team:runner` | the team's stored test runner setting as an object (peer, modes, wire, invalid, setup/env present, latest shadow tally); no network call | none | loadManifest, manager._runnerStored | team-test-runner.test.js |

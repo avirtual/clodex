@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Teams: a lead can give its team's own exec commands to seats on its team (`[agent:team exec-grant <seat> <id>]`, `exec-revoke`, `exec-list`), without the operator opening each seat's settings. Limited to commands defined in the team's own exec folder that the lead may itself run; a checkbox in the team popover switches it off.
+
 ## 5.265.0 — 2026-12-19
 
 - Inbox: an agent can raise a note as a question (`[agent:shout ask]`); a question stays outstanding until you answer it or it is withdrawn.
