@@ -405,7 +405,10 @@ the lead can give a seat on its team a command defined in the team's
 - `[agent:team exec-revoke <seat> <id>]` — removes the lead's grant only; an
   operator or template grant of the same id is untouched.
 - `[agent:team exec-list]` — the team's definitions, what the lead may
-  delegate, and each roster seat's lead grants.
+  delegate, and the lead grants of each roster seat that is running, asleep
+  or holds one; a grant that no longer passes is named with the reason
+  (setting off, definition gone, older seat generation). One closing line
+  counts the seats left out.
 
 Every grant, revoke and refusal is written to the host log (tag `team`) with
 lead, seat, id and outcome; team edits keep no trail of their own. How the
