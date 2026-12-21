@@ -2247,3 +2247,28 @@ test('t2622: with amd64 required and no suite client, neither the gate run nor t
   assert.deepStrictEqual(warns, ['ticket t1: verify shadow run not submitted — no suite client on this node']);
   assert.deepStrictEqual(asked, []);
 });
+
+test('t2888: a team with lanes sends byte-identical verify, post-merge and shadow submissions to one without', async () => {
+  const LANES = { lanes: { long: { argv: ['--long'], env: { SOAK: '1' }, runMs: 50 * 60000 } } };
+  const sentFor = async (extra) => {
+    const sent = [];
+    const timers = { setTimeout: () => 1, clearTimeout: () => {} };
+    const client = {
+      run: async (o) => { sent.push(o); return { unknown: 'runner unreachable', res: null, record: null }; },
+      reachable: async () => ({ ok: true, info: {} }), shadow: async (o) => { sent.push(o); return null; },
+    };
+    const f = mkFixture({ manifestExtra: { testRunner: { ...PUSH_ON, env: { A: '1' }, ...extra } }, peers: [R1], client, extraDeps: { boxDecideTimers: timers } });
+    const team = f.tm.loadManifest('team');
+    require('../team-box').writeBox(team.dir, BOX_TEXT);
+    await f.m._boxDecide(team, { id: 't1' }, '/w', {});
+    await f.m._boxDecide(team, { id: 't2' }, '/w', { merge: true });
+    const s = mkFixture({ manifestExtra: { testRunner: { peer: 'runner-1', gate: 'shadow', env: { A: '1' }, ...extra } }, peers: [R1], client });
+    await s.m._shadowSubmit(s.tm.loadManifest('team'), { id: 't3' }, '/w', {});
+    return { team, sent: sent.map((o) => JSON.stringify(o)) };
+  };
+  const plain = await sentFor({});
+  const laned = await sentFor(LANES);
+  assert.deepStrictEqual(laned.team.testRunner.lanes, LANES.lanes, 'ENTER: the lanes were loaded');
+  assert.strictEqual(plain.sent.length, 3, 'ENTER: verify, post-merge and shadow were submitted');
+  assert.deepStrictEqual(laned.sent, plain.sent);
+});

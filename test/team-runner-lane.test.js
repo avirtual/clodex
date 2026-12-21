@@ -88,7 +88,7 @@ test('t2888: the manifest keeps each valid lane and drops each invalid one alone
   const nine = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`l${i}`, { argv: [], runMs: MIN }]));
   const rows = [
     ['bad name', { Bad: { argv: [], runMs: MIN } }, 'Bad', 'a lane name is 1 to 32 lowercase letters, digits or -, starting with a letter or digit'],
-    ['9 lanes', nine, 'l8', 'a team has at most 8 lanes'],
+    ['9 lanes', Object.fromEntries(Object.entries(nine).slice(1)), 'l8', 'a team has at most 8 lanes'],
     ['bad argv item', { long: { argv: ['ok', '$(x)'], runMs: MIN } }, 'long', 'argv is at most 16 words of letters, digits and . _ = : / @ , + -, each at most 128 characters'],
     ['CLODEX_* env key', { long: { argv: [], env: { CLODEX_X: '1' }, runMs: MIN } }, 'long', 'env key not allowed: CLODEX_X'],
     ['run 0', { long: { argv: [], runMs: 0 } }, 'long', 'run must be whole minutes from 1 to 240'],
