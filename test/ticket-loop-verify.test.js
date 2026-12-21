@@ -10061,7 +10061,8 @@ test('t2887: reject and cancel of a ticket whose verify has ended are unchanged'
 });
 
 test('t2887: a stop landing before the spawn spawns no runner', async () => {
-  const { f } = stoppableLoop();
+  const { f, s } = stoppableLoop();
+  s.release();
   let stopped = null;
   f.m._shadowSubmit = async () => { stopped = f.m._stopVerifySuite(f.team, 't1', 'rejected'); return null; };
   const out = await f.m._runTicketSuite(f.team, f.one());
