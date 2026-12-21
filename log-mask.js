@@ -87,4 +87,26 @@ function maskSecrets(text) {
   return maskUrls(masked);
 }
 
-module.exports = { maskSecrets };
+
+const BARE_TOKEN_PATTERNS = Object.freeze([
+  { name: 'private-key-block', re: /-----BEGIN ([A-Z0-9 ]{0,40})PRIVATE KEY-----[\s\S]*?(?:-----END \1PRIVATE KEY-----|$)/g, to: '[redacted]' },
+  { name: 'jwt', re: /(?<![A-Za-z0-9_.-])eyJ[A-Za-z0-9_-]{7,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, to: '[redacted]' },
+  { name: 'bearer', re: /(?<!\w)(bearer)\s+[A-Za-z0-9._~+/=-]{20,}/gi, to: '$1 [redacted]' },
+  { name: 'anthropic-key', re: /(?<![\w-])sk-ant-[A-Za-z0-9_-]{20,}/g, to: '[redacted]' },
+  { name: 'openai-key', re: /(?<![\w-])sk-[A-Za-z0-9_-]{32,}/g, to: '[redacted]' },
+  { name: 'github-token', re: /(?<![A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{30,}/g, to: '[redacted]' },
+  { name: 'github-pat', re: /(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9_]{40,}/g, to: '[redacted]' },
+  { name: 'google-api-key', re: /(?<![A-Za-z0-9_-])AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g, to: '[redacted]' },
+  { name: 'slack-token', re: /(?<![A-Za-z0-9-])xox[abprs]-[A-Za-z0-9-]{10,}/g, to: '[redacted]' },
+  { name: 'aws-access-key-id', re: /(?<![A-Z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])/g, to: '[redacted]' },
+  { name: 'clodex-client-token', re: /opc_[0-9a-fA-F]+/g, to: '[redacted]' },
+  { name: 'hex64-token', re: /(?<![0-9a-fA-F])[0-9a-f]{64}(?![0-9a-fA-F])/g, to: '[redacted]' },
+]);
+
+function maskBareTokens(text) {
+  let out = String(text == null ? '' : text);
+  for (const { re, to } of BARE_TOKEN_PATTERNS) out = out.replace(re, to);
+  return out;
+}
+
+module.exports = { maskSecrets, maskBareTokens, BARE_TOKEN_PATTERNS };

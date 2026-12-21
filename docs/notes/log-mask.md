@@ -64,3 +64,7 @@ accepted scheme. A `\S+` tail in the candidate cost 16 s on `'_a://'.repeat(8000
 ## KV_VALUE_RE
 
 A quoted value continues past its closing quote only up to whitespace, `&`, `#`, `,`, `;`, `}`, `]` or `)`: `,` and the brackets keep the JSON shape `{"token":"v","n":1}` intact, `&`/`#` the next query pair.
+
+## maskBareTokens
+
+The one-character lookbehind on each `BARE_TOKEN_PATTERNS` row is what keeps the scan linear: without it a match is attempted at every prefix inside a run (`sk-sk-sk-…`) and each attempt rescans the rest of the run.

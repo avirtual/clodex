@@ -1016,12 +1016,16 @@ restart, stays `parked`. `from_gen` / `to_gen` are the seat record's
 local, else the recipient's. `ticket_hint` is the first `t<digits>` in the
 masked body: a search hint, never used for access. The body is the original
 text before the long-message spill, passed through log-mask.js
-`maskSecrets`, then operator-client.js `scrub`, and capped at 64 KB; `bytes`
+`maskSecrets`, then log-mask.js `maskBareTokens`, and capped at 64 KB; `bytes`
 is the unmasked length. FTS sees only the masked text. `maskSecrets` masks
-named secrets (`token=…`, `--password …`, URL userinfo); `scrub` masks a bare
-`opc_` client token, the one bare-token pattern the repo has. Any other bare
-token is stored as written. Rows stored before `scrub` was added are left as
-they are.
+named secrets (`token=…`, `--password …`, URL userinfo); `maskBareTokens`
+replaces each bare credential-shaped string with `[redacted]`, keeping no part
+of it: the rows of `BARE_TOKEN_PATTERNS` (Anthropic and OpenAI-style keys,
+GitHub tokens, Google API keys, Slack tokens, AWS access key ids, JSON web
+tokens, PEM private key blocks, the token after `Bearer`, `opc_` client tokens
+and a 64-character lowercase hex string). The masking is pattern-based: a
+token of a shape not in the table is stored as written. Rows stored before a
+pattern was added are left as they are.
 
 **Outcomes:** `delivered` (injected into a local seat, or claimed for one by
 an in-process drain or `resend`), `parked`, `held` (peer offline, or queued

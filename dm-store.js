@@ -1,6 +1,6 @@
 'use strict';
 
-const { scrub: scrubTokens } = require('./operator-client');
+const { maskBareTokens } = require('./log-mask');
 const { defuseSenderLines, quoteBodyLines } = require('./review-gate');
 
 const DM_STORE_FILE = 'dm-store.sqlite';
@@ -235,7 +235,7 @@ function createDmStore({
       const m = msg && typeof msg === 'object' ? msg : {};
       const kind = DM_KINDS.has(m.kind) ? m.kind : 'dm';
       const raw = typeof m.body === 'string' ? m.body : String(m.body == null ? '' : m.body);
-      const masked = capBytes(scrubTokens(String(maskSecrets(raw))), DM_BODY_CAP);
+      const masked = capBytes(maskBareTokens(String(maskSecrets(raw))), DM_BODY_CAP);
       const id = mintId();
       const ts = Number.isFinite(m.ts) ? m.ts : now();
       const outcome = strOrNull(m.outcome);
