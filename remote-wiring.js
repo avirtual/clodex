@@ -1584,7 +1584,7 @@ function createRemoteWiring(deps) {
     return {
       setting: s.suiteRunner || null,
       forced: suiteRunnerForced(process.env),
-      effective: { isolation: inEffect.isolation, work: inEffect.work, boxImage: inEffect.boxImage },
+      effective: { isolation: inEffect.isolation, work: inEffect.work, boxImage: inEffect.boxImage, laneMaxMinutes: inEffect.laneMaxMinutes ?? 90 },
       defaultWork: defaults.work,
       remoteEnabled: remoteOn,
       status,

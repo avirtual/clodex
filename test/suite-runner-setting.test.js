@@ -289,7 +289,7 @@ test('saving the setting rebuilds the wire with the new runner, no restart', asy
   assert.strictEqual(typeof (built[1].suiteRunner && built[1].suiteRunner.submit), 'function', 'the new wire carries a runner');
   assert.deepStrictEqual(wiring.suiteRunnerState(), {
     setting: { enabled: true, isolation: 'none', work: path.join(tmp, 'work') },
-    forced: [], effective: { isolation: 'none', work: path.join(tmp, 'work'), boxImage: null }, defaultWork: platformDefault(tmp),
+    forced: [], effective: { isolation: 'none', work: path.join(tmp, 'work'), boxImage: null, laneMaxMinutes: 90 }, defaultWork: platformDefault(tmp),
     remoteEnabled: true, status: 'running', error: null, pending: false, runningJobs: 0,
   });
   assert.strictEqual(wiring.suiteRunnerBusy(), false);
@@ -312,7 +312,7 @@ test('a stored runner on a node with remote access off is pull-only, then runnin
   writable = path.join(tmp, 'runner-work');
   const state = (status) => ({
     setting: { enabled: true, isolation: 'none', work: null },
-    forced: [], effective: { isolation: 'none', work: platformDefault(tmp), boxImage: null }, defaultWork: platformDefault(tmp),
+    forced: [], effective: { isolation: 'none', work: platformDefault(tmp), boxImage: null, laneMaxMinutes: 90 }, defaultWork: platformDefault(tmp),
     remoteEnabled: false, status, error: null, pending: false, runningJobs: 0,
   });
   assert.deepStrictEqual(wiring.suiteRunnerState(), state('pull-only'));
@@ -331,9 +331,21 @@ test('a field forced by env reports the value in effect, not the stored one', as
   process.env.CLODEX_SUITE_BOX_IMAGE = IMG;
   assert.deepStrictEqual(wiring.suiteRunnerState(), {
     setting: { enabled: true, isolation: 'user', work: null },
-    forced: ['isolation', 'work', 'boxImage'], effective: { isolation: 'none', work: '/x', boxImage: IMG }, defaultWork: platformDefault(tmp),
+    forced: ['isolation', 'work', 'boxImage'], effective: { isolation: 'none', work: '/x', boxImage: IMG, laneMaxMinutes: 90 }, defaultWork: platformDefault(tmp),
     remoteEnabled: true, status: 'starting', error: null, pending: false, runningJobs: 0,
   });
+});
+
+test('t2886: a lane ceiling forced by env reports the env value under effective, not the stored one or the default', (t) => {
+  const settings = { remoteEnabled: true, remotePort: 0, peers: [], suiteRunner: { enabled: true, isolation: 'user', work: null, laneMaxMinutes: 30 } };
+  const { wiring } = wiringFixture(t, settings);
+  const rows = [['0', 0], ['120', 120], ['lots', 0]];
+  const got = rows.map(([raw]) => {
+    process.env.CLODEX_SUITE_LANE_MAX_MINUTES = raw;
+    const st = wiring.suiteRunnerState();
+    return [raw, st.forced, st.effective.laneMaxMinutes];
+  });
+  assert.deepStrictEqual(got, [['0', ['laneMaxMinutes'], 0], ['120', ['laneMaxMinutes'], 120], ['lots', ['laneMaxMinutes'], 0]]);
 });
 
 test('suiteRunner:set with the stored record answers ok without reloading the wire', () => {
@@ -424,7 +436,7 @@ test('the runner state reports a stored boxImage under setting and effective', (
   const { wiring, tmp } = wiringFixture(t, settings);
   assert.deepStrictEqual(wiring.suiteRunnerState(), {
     setting: { enabled: true, isolation: 'none', work: null, boxImage: IMG },
-    forced: [], effective: { isolation: 'none', work: platformDefault(tmp), boxImage: IMG }, defaultWork: platformDefault(tmp),
+    forced: [], effective: { isolation: 'none', work: platformDefault(tmp), boxImage: IMG, laneMaxMinutes: 90 }, defaultWork: platformDefault(tmp),
     remoteEnabled: false, status: 'pull-only', error: null, pending: false, runningJobs: 0,
   });
 });
