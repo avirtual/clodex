@@ -17,6 +17,7 @@ One row per gate site, in source order. Symbols, not line numbers; `test/web-par
 | renderer/renderer.js | `webNotifier` | mention raises a browser `Notification` while the tab is unfocused | KEPT: substitute — same as the attention row |
 | renderer/renderer.js | `altChordAction` | Alt+T/W/1-9 mirror Cmd+T/W/1-9 | KEPT: inability — the browser reserves Cmd+T/W/1-9 for its own tabs |
 | renderer/renderer.js | `webNotifier` | asks for Notification permission on the first gesture | KEPT: inability — browser notifications need a permission grant, Electron's do not |
+| renderer/renderer.js | `messagesDialog` | File ▸ Messages and the footer Messages button are absent: the dialog is never built | KEPT: host refuses — the `messages:*` channels answer the desktop surface only; the message store is the operator's, read on his own machine |
 | renderer/renderer.js | `pluginsRegisterBtn` | Register Plugin… is hidden | KEPT: host refuses — `plugins.validateCandidate`/`plugins.register` are in `HOST_DESKTOP_ONLY` (they load code from a caller-named host path); the folder picker itself works on web as a typed-path dialog |
 | renderer/renderer.js | `warningText` | install warning says the code runs on the host the browser is connected to | KEPT: wording — the browser need not be on the host |
 | renderer/renderer.js | `warningText` | update warning, same wording | KEPT: wording — same as the row above |
