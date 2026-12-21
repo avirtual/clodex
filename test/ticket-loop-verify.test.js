@@ -9901,3 +9901,172 @@ for (const [name, arrange, want] of RETRY_REFUSALS) {
     assert.deepStrictEqual(r.f.one(), before);
   });
 }
+
+const STOPPABLE_SUITE = (dir) => {
+  const go = pathReal.join(dir, 'stop-go.marker');
+  const kidFile = pathReal.join(dir, 'stop-kid.pid');
+  const running = pathReal.join(dir, 'stop-running.marker');
+  const script = 'const fs = require("fs");\nconst path = require("path");\nconst { spawn } = require("child_process");\n'
+    + 'const lock = process.env.CLODEX_TEST_LOCK_DIR;\n'
+    + 'fs.mkdirSync(lock, { recursive: true });\nfs.writeFileSync(path.join(lock, "pid"), String(process.pid));\n'
+    + `const kid = spawn(process.execPath, ["-e", ${JSON.stringify(`setInterval(() => { if (require("fs").existsSync(${JSON.stringify(go)})) process.exit(0); }, 20);`)}], { stdio: "ignore" });\n`
+    + `fs.writeFileSync(${JSON.stringify(kidFile)}, String(kid.pid));\n`
+    + `fs.writeFileSync(${JSON.stringify(running)}, "1");\n`
+    + `setInterval(() => { if (fs.existsSync(${JSON.stringify(go)})) { fs.rmSync(lock, { recursive: true, force: true }); console.log("TOTALS: 5 pass, 0 fail, 5 tests"); process.exit(0); } }, 20);\n`;
+  return {
+    script, go, running,
+    kid: () => Number(fsReal.readFileSync(kidFile, 'utf8')),
+    release: () => fsReal.writeFileSync(go, '1'),
+    started: async () => {
+      for (let i = 0; i < 400 && !fsReal.existsSync(running); i++) await new Promise((r) => setTimeout(r, 10));
+      assert.ok(fsReal.existsSync(running), 'ENTER: the suite child and its grandchild are running');
+    },
+  };
+};
+
+function stoppableLoop(extraDeps = {}) {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkLoop({ repo, extraDeps });
+  const s = STOPPABLE_SUITE(repo.dir);
+  fsReal.writeFileSync(pathReal.join(repo.dir, 'wt', 'scripts', 'run-tests.js'), s.script);
+  const lockDir = pathReal.join(f.team.root, '.test-digest.lock');
+  return { f, s, lockDir };
+}
+
+for (const verb of ['reject', 'cancel']) {
+  test(`t2887: task ${verb} while the verify suite runs stops its process group, frees the lock and leaves no verdict`, async () => {
+    const { f, s, lockDir } = stoppableLoop();
+    f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
+    const loop = f.m._runTicketLoop(f.team, 't1');
+    try {
+      await s.started();
+      const kid = s.kid();
+      assert.ok(alive(kid) && fsReal.existsSync(lockDir), 'ENTER: the grandchild runs and the lock is held');
+      const replies = [];
+      f.m._taskReject(f.seat('lead'), f.team, { type: 'task', sub: 'reject', id: 't1', who: null, body: 'redo it' }, (m) => replies.push(m));
+      if (verb === 'cancel') f.m._taskCancel(f.seat('lead'), f.team, { type: 'task', sub: 'cancel', id: 't1', who: null, body: 'not needed' }, (m) => replies.push(m));
+      await untilDead(kid);
+      assert.ok(!alive(kid), 'the stop reached the grandchild, so it signalled the whole group');
+      s.release();
+      await loop;
+      await new Promise((r) => setImmediate(r));
+      assert.ok(!fsReal.existsSync(lockDir), 'the suite lock is free');
+      assert.match(replies[0], /^ticket t1 reopened \(rework\).* — its running verify suite was stopped/);
+      if (verb === 'cancel') {
+        assert.strictEqual(f.one().state, 'cancelled');
+        assert.doesNotMatch(replies[1], /verify suite was stopped/, 'the reject already stopped it, so the cancel names nothing');
+      }
+      assert.deepStrictEqual(f.created, [], 'no reviewer');
+      assert.deepStrictEqual(f.esc(), [], 'no escalation');
+      assert.ok(f.broadcasts.some((b) => /verify: suite running/.test(String((b.msg && b.msg.body) || ''))), 'ENTER: the loop notices are captured');
+      assert.deepStrictEqual(f.broadcasts.filter((b) => /suite (red|green|failed)|did not finish/.test(String((b.msg && b.msg.body) || ''))), [], 'no suite notice');
+    } finally { s.release(); await loop; }
+  });
+}
+
+test('t2887: a cancel landing after a reject while the suite is still running names the stop in its reply', async () => {
+  const { f, s } = stoppableLoop();
+  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
+  const loop = f.m._runTicketLoop(f.team, 't1');
+  try {
+    await s.started();
+    const kid = s.kid();
+    const t = f.one();
+    t.state = 'open'; delete t.loopStep;
+    f.tstore.save(f.team.root, [t]);
+    const replies = [];
+    f.m._taskCancel(f.seat('lead'), f.team, { type: 'task', sub: 'cancel', id: 't1', who: null, body: 'not needed' }, (m) => replies.push(m));
+    await untilDead(kid);
+    assert.ok(!alive(kid), 'the cancel stopped the group');
+    assert.match(replies[0], /^ticket t1 cancelled — its running verify suite was stopped/);
+    await loop;
+    assert.deepStrictEqual([f.created, f.esc()], [[], []]);
+  } finally { s.release(); await loop; }
+});
+
+test('t2887: a stopped verify cancels its shadow job on the runner and writes no comparison row', async () => {
+  const asks = [];
+  let cancelled = false;
+  const conn = {
+    suiteAsk: (method, p) => {
+      asks.push(`${method} ${p}`);
+      if (p === '/api/suite/info') return Promise.resolve({ status: 200, body: { ok: true, limits: {}, env: { envKey: 'k' } } });
+      if (method === 'POST') return Promise.resolve({ status: 200, body: { ok: true, state: 'queued' } });
+      if (method === 'DELETE') { cancelled = true; return Promise.resolve({ status: 200, body: { ok: true } }); }
+      if (p.includes('/output?')) return Promise.resolve({ status: 200, body: { ok: true, text: '', offset: 0, total: 0 } });
+      const id = decodeURIComponent(/ids=([^&]+)/.exec(p)[1]);
+      return new Promise((r) => setImmediate(r)).then(() => ({ status: 200, body: { ok: true, jobs: [cancelled
+        ? { id, state: 'done', treeHash: 'a'.repeat(40), exit: null, reason: 'cancelled', queueMs: 0, setupMs: 0, runMs: 0, out: {} }
+        : { id, state: 'running', treeHash: 'a'.repeat(40) }] } }));
+    },
+  };
+  const compareFile = pathReal.join(mkTmpRoot('clodex-shadow-'), 'suite-compare.jsonl');
+  const client = createShadowClient({
+    getPeerManager: () => ({ get: () => conn }),
+    getSuiteDesk: () => null,
+    compareFile,
+    snapshot: { snapshotTree: async () => ({ treeHash: 'a'.repeat(40), head: 'b'.repeat(40), headTree: 'a'.repeat(40) }), releaseSnapshot: () => {} },
+    sleep: () => new Promise((r) => setImmediate(r)),
+  });
+  const { f, s } = stoppableLoop({ getSuiteClient: () => client });
+  f.m._runnerPeerStatus = (n) => (n === 'runner-1' ? { id: 'p1' } : null);
+  const team = { ...f.team, testRunner: SHADOW_ON };
+  const run = f.m._runTicketSuite(team, f.one());
+  let out = null;
+  try {
+    await s.started();
+    assert.ok(asks.some((a) => a === 'POST /api/suite/jobs'), 'ENTER: the shadow job was submitted');
+    assert.strictEqual(f.m._stopVerifySuite(f.team, 't1', 'rejected'), true, 'ENTER: a verify run was registered and stopped');
+    out = await run;
+  } finally { s.release(); await run; }
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual([out.cancelled, out.ran, out.decidedBy], ['rejected', false, null]);
+  assert.ok(asks.some((a) => a.startsWith('DELETE /api/suite/jobs/')), 'the shadow job was cancelled on the runner');
+  assert.ok(!fsReal.existsSync(compareFile), 'a cancelled pair is not a disagreement: no compare row');
+});
+
+test('t2887: cancel during the post-merge suite leaves it running', async () => {
+  const { f, s, lockDir } = stoppableLoop();
+  const run = f.m._runTicketSuite(f.team, f.one(), null, { merge: true });
+  try {
+    await s.started();
+    const kid = s.kid();
+    assert.strictEqual(f.m._stopVerifySuite(f.team, 't1', 'cancelled'), false);
+    const replies = [];
+    f.m._taskCancel(f.seat('lead'), f.team, { type: 'task', sub: 'cancel', id: 't1', who: null, body: 'not needed' }, (m) => replies.push(m));
+    assert.doesNotMatch(replies[0], /verify suite was stopped/);
+    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(alive(kid) && fsReal.existsSync(lockDir), 'the post-merge run and its lock survive the cancel');
+  } finally { s.release(); }
+  const out = await run;
+  assert.deepStrictEqual([out.ran, out.green, out.cancelled], [true, true, undefined]);
+});
+
+test('t2887: reject and cancel of a ticket whose verify has ended are unchanged', async () => {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkLoop({ repo, suite: 'green' });
+  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand' }]);
+  await f.m._runTicketLoop(f.team, 't1');
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(f.created.length, 1, 'ENTER: the verify ran to a reviewer');
+  assert.strictEqual(f.m._suiteStops.size, 0, 'the run deregistered itself');
+  const replies = [];
+  f.m._taskReject(f.seat('lead'), f.team, { type: 'task', sub: 'reject', id: 't1', who: null, body: 'redo it' }, (m) => replies.push(m));
+  f.m._taskCancel(f.seat('lead'), f.team, { type: 'task', sub: 'cancel', id: 't1', who: null, body: 'not needed' }, (m) => replies.push(m));
+  assert.match(replies[0], /^ticket t1 reopened \(rework\)/);
+  assert.match(replies[1], /^ticket t1 cancelled/);
+  for (const r of replies) assert.doesNotMatch(r, /verify suite was stopped/);
+});
+
+test('t2887: a stop landing before the spawn spawns no runner', async () => {
+  const { f, s } = stoppableLoop();
+  s.release();
+  let stopped = null;
+  f.m._shadowSubmit = async () => { stopped = f.m._stopVerifySuite(f.team, 't1', 'rejected'); return null; };
+  const out = await f.m._runTicketSuite(f.team, f.one());
+  assert.strictEqual(stopped, true, 'ENTER: the stop landed while the run was registered, before its spawn');
+  assert.deepStrictEqual([out.cancelled, out.runnerPid, out.ran], ['rejected', null, false]);
+  assert.strictEqual(f.m._suiteStops.size, 0);
+});
