@@ -1170,7 +1170,7 @@ function createSessionManager(deps) {
         const filePath = spillPathFor(REGISTRY_DIR, ev.agent, ev.id);
         log.info('intent', `spill ${ev.agent} ${ev.verb} ${filePath} (${ev.bytes} B)`);
         this._broadcast('ipc-message', {
-          type: 'spill', from: 'clodex', to: ev.agent,
+          type: 'spill', from: 'clodex', to: ev.agent, verb: ev.verb,
           body: ev.verb === 'prose'
             ? `prose after your last intent (${ev.bytes} B) filed at ${filePath}`
             : `${ev.head} (${ev.bytes} B) filed at ${filePath}`,
@@ -1587,8 +1587,9 @@ function createSessionManager(deps) {
     }
 
 
-    registerWindow(workspaceId, win) {
+    registerWindow(workspaceId, win, opts) {
       this.windows.set(workspaceId, win);
+      if (opts && opts.desktop === true && win) (this._desktopWindows || (this._desktopWindows = new WeakSet())).add(win);
     }
 
     unregisterWindow(workspaceId) {
@@ -1746,6 +1747,14 @@ function createSessionManager(deps) {
     _broadcast(channel, ...args) {
       for (const w of this.allLiveWindows()) {
         w.webContents.send(channel, ...args);
+      }
+    }
+
+    _broadcastDesktop(channel, ...args) {
+      const desktop = this._desktopWindows;
+      if (!desktop) return;
+      for (const w of this.allLiveWindows()) {
+        if (desktop.has(w)) w.webContents.send(channel, ...args);
       }
     }
 
@@ -7746,7 +7755,7 @@ function createSessionManager(deps) {
           const refuseAssistant = (target) => {
             this._dmOutcome(dmId, 'refused:operator-client-only');
             if (session) this._injectText(session, `[agent:dm] NOT delivered to ${target}: ${target} takes messages only from its operator client.`, { parkable: true });
-            this._broadcast('ipc-message', { type: 'dm', from: fromTag, to: target, body: `UNDELIVERED (operator client only): ${intent.body}` });
+            this._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: fromTag, to: target, body: `UNDELIVERED (operator client only): ${intent.body}` });
           };
           if (this._assistantPolicy(split.seat)) { refuseAssistant(split.seat); break; }
           if (split.sub) {
@@ -7762,7 +7771,7 @@ function createSessionManager(deps) {
               this._queueSubagentNote(split.seat, subId, defuseSenderLines(intent.body), fromTag);
               this._dmOutcome(dmId, 'delivered');
               if (session) this._injectText(session, `[agent:dm] delivered to ${split.seat}/${split.sub} (a note after its next tool call)`, { parkable: true });
-              this._broadcast('ipc-message', { type: 'dm', from: fromTag, to: `${split.seat}/${subId}`, body: intent.body });
+              this._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: fromTag, to: `${split.seat}/${subId}`, body: intent.body });
               break;
             }
             intent.target = split.seat;
@@ -7809,7 +7818,7 @@ function createSessionManager(deps) {
                 if (routedNotice) this._injectText(session, routedNotice, { parkable: true });
               }
               this._broadcast('ipc-message', {
-                type: 'dm', from: fromTag, to: intent.target,
+                type: 'dm', ...(dmId ? {} : { unstored: true }), from: fromTag, to: intent.target,
                 body: parkId
                   ? `PARKED (${why}, ${parkId}): ${intent.body}`
                   : `HELD (${why}): ${intent.body}`,
@@ -7836,7 +7845,7 @@ function createSessionManager(deps) {
                   { parkable: true });
               }
               this._broadcast('ipc-message', {
-                type: 'dm', from: fromTag, to: intent.target,
+                type: 'dm', ...(dmId ? {} : { unstored: true }), from: fromTag, to: intent.target,
                 body: `UNDELIVERED (no such agent): ${intent.body}`,
               });
               break;
@@ -7849,7 +7858,7 @@ function createSessionManager(deps) {
                 { parkable: true });
             }
             this._broadcast('ipc-message', {
-              type: 'dm', from: fromTag, to: intent.target,
+              type: 'dm', ...(dmId ? {} : { unstored: true }), from: fromTag, to: intent.target,
               body: `UNDELIVERED (bash session): ${intent.body}`,
             });
             break;
@@ -7863,7 +7872,7 @@ function createSessionManager(deps) {
           }
           if (routedNotice && session) this._injectText(session, routedNotice, { parkable: true });
           this._broadcast('ipc-message', {
-            type: 'dm', from: fromTag, to: intent.target,
+            type: 'dm', ...(dmId ? {} : { unstored: true }), from: fromTag, to: intent.target,
             body: sup
               ? (sup.ids.length
                 ? `URGENT (supersedes ${sup.ids.join(', ')}): ${intent.body}`
@@ -7913,7 +7922,7 @@ function createSessionManager(deps) {
           this._sendToSession(target.name, 'session-mention', target.name, 'dm', origin);
           reply(`released ${intent.id} to ${claimed.name} — it injects at the next safe moment; if a draft is open there it re-parks under the same id.`);
           this._broadcast('ipc-message', {
-            type: 'dm', from: origin, to: claimed.name,
+            type: 'dm', ...(claimed.dm ? {} : { unstored: true }), from: origin, to: claimed.name,
             body: `RESENT (${intent.id}): ${claimed.text}`,
           });
           break;
@@ -10509,7 +10518,7 @@ function createSessionManager(deps) {
           this._dmOutcome(dmId, 'held');
           this._armPeerHeldSweep();
           notice(`peer '${origin}' is offline — held; sent when it reconnects (dropped if this host restarts or ${origin} stays offline 10 min). (ref ${ref})`);
-          this._broadcast('ipc-message', { type: 'dm', from: senderName, to: `${name}@${origin}`, body: `WIRE→${origin} (held) [${ref}]: ${body}` });
+          this._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: senderName, to: `${name}@${origin}`, body: `WIRE→${origin} (held) [${ref}]: ${body}` });
           return { queued: true, ref };
         }
         if (!caps.includes('dm')) return fail(`peer '${origin}' predates dm federation — update its Clodex.`);
@@ -10518,7 +10527,7 @@ function createSessionManager(deps) {
         this._sendFederatedDm(conn, origin,
           { to: name, from: senderName, body, urgent, target, ref, ...(task ? { task } : {}), ...(dmId ? { dmId } : {}) },
           () => session);
-        this._broadcast('ipc-message', { type: 'dm', from: senderName, to: `${name}@${origin}`, body: `WIRE→${origin} [${ref}]: ${body}` });
+        this._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: senderName, to: `${name}@${origin}`, body: `WIRE→${origin} [${ref}]: ${body}` });
         return { queued: true, ref };
       }
       if (this._knownDmOrigins.has(origin) || outboxKnowsOrigin(OUTBOX_DIR, origin)) {
@@ -10529,7 +10538,7 @@ function createSessionManager(deps) {
         if (!r.ok) return fail(`could not queue for ${target}: ${r.error} (ref ${ref})`);
         this._dmOutcome(dmId, 'held');
         if (getRemoteServer()) { try { getRemoteServer().notifyDmMail(origin); } catch {} }
-        this._broadcast('ipc-message', { type: 'dm', from: senderName, to: `${name}@${origin}`, body: `WIRE→${origin} (outbox) [${ref}]: ${body}` });
+        this._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: senderName, to: `${name}@${origin}`, body: `WIRE→${origin} (outbox) [${ref}]: ${body}` });
         return { queued: true, ref };
       }
       const via = this._relayViaForOrigin(origin);
@@ -10545,7 +10554,7 @@ function createSessionManager(deps) {
         this._dmOutcome(dmId, 'unknown');
         if (getRemoteServer()) { try { getRemoteServer().notifyDmMail(via); } catch {} }
         notice(`relayed via ${via} → ${target} (best-effort; no delivery receipt${urgent ? '' : ', held for a warm/active recipient'}).`);
-        this._broadcast('ipc-message', { type: 'dm', from: qualifiedFrom, to: target, body: `WIRE→${via} (relay→${target}): ${body}` });
+        this._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: qualifiedFrom, to: target, body: `WIRE→${via} (relay→${target}): ${body}` });
         return { queued: true, ref };
       }
       return fail(`no route to '${target}' — peer '${origin}' is not configured, has never contacted this box, and no hub advertises it.`);
@@ -10677,14 +10686,14 @@ function createSessionManager(deps) {
         const local = this.sessions.get(m.to);
         if (!local || !local.agentType) {
           this._dmOutcome(dmId, 'refused:no-such-agent');
-          this._broadcast('ipc-message', { type: 'dm', from: senderTag, to: m.to, body: `WIRE←${peerLabel} DROPPED (no local agent "${m.to}"): ${m.body || ''}` });
+          this._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: senderTag, to: m.to, body: `WIRE←${peerLabel} DROPPED (no local agent "${m.to}"): ${m.body || ''}` });
           log.info('peer', `claimed dm from ${senderTag} dropped — no local agent "${m.to}"`);
           continue;
         }
         const r = this._gatedDeliver(m.to, senderTag, m.body || '', m.urgent === true, '', dmId ? this._dmOnWrite(dmId) : null, dmId ? { dmId } : {});
         this._dmGateOutcome(dmId, r);
         if (refKey && (r.queued || r.parked)) this._dmRefRemember(refKey, r);
-        this._broadcast('ipc-message', { type: 'dm', from: senderTag, to: m.to, body: `WIRE←${peerLabel}: ${m.body || ''}` });
+        this._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: senderTag, to: m.to, body: `WIRE←${peerLabel}: ${m.body || ''}` });
       }
     }
 
@@ -10740,7 +10749,7 @@ function createSessionManager(deps) {
     _relayClaimedDm(srcId, srcLabel, srcCfg, m, srcOrigin) {
       const drop = (why) => {
         log.info('peer', `relay from ${srcLabel} → ${m.finalTarget} dropped: ${why}`);
-        this._broadcast('ipc-message', { type: 'dm', from: m.from || srcLabel, to: m.finalTarget, body: `WIRE relay DROPPED (${why}): ${m.body || ''}` });
+        this._broadcast('ipc-message', { type: 'dm', unstored: true, from: m.from || srcLabel, to: m.finalTarget, body: `WIRE relay DROPPED (${why}): ${m.body || ''}` });
       };
       if (!relayVersionOk(m.rv)) return drop('unsupported relay version');
       const hop = hopRule(m.hops);
@@ -10768,7 +10777,7 @@ function createSessionManager(deps) {
       conn.dm(buildTerminalDm({ to: destName, from: relayFrom, body: m.body || '', urgent: m.urgent === true }), (resp) => {
         if (!(resp && resp.ok)) log.info('peer', `relay → ${m.finalTarget} not delivered: ${(resp && resp.error) || 'no response'}`);
       });
-      this._broadcast('ipc-message', { type: 'dm', from: relayFrom, to: m.finalTarget, body: `WIRE relay ${srcLabel}→${destOrigin}: ${m.body || ''}` });
+      this._broadcast('ipc-message', { type: 'dm', unstored: true, from: relayFrom, to: m.finalTarget, body: `WIRE relay ${srcLabel}→${destOrigin}: ${m.body || ''}` });
     }
 
     _bounceRelaySender(srcId, m, why) {

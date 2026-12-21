@@ -560,6 +560,7 @@ const API_CONTRACT = [
   { name: 'messagesStats', kind: 'invoke', channel: 'messages:stats' },
   { name: 'messagesSearch', kind: 'invoke', channel: 'messages:search' },
   { name: 'messagesGet', kind: 'invoke', channel: 'messages:get' },
+  { name: 'onMessagesChanged', kind: 'on', channel: 'messages:changed' },
 ];
 
 module.exports = { API_CONTRACT };

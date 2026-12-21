@@ -6,7 +6,7 @@ THIS is the push half. A browser frontend must receive each of these over WS
 exactly as the Electron renderer receives them over `ipcRenderer.on`.
 
 **Authoritative receiver list**: the `ipcRenderer.on(channel, …)` calls in
-`preload.js` (82 channels). This doc maps each to its emission point, its
+`preload.js` (83 channels). This doc maps each to its emission point, its
 payload shape (field NAMES, not full types), and the interception point a web
 host subscribes to.
 
@@ -83,7 +83,7 @@ Every live window; a web host fans to every connection.
 
 | Channel | Payload | Emitter(s) |
 |---|---|---|
-| `ipc-message` | `msg` object, a union keyed by `.type` — `dm`/`notify`/`remind`/`exec`/`attention`/`file`/`spawn`/`spill` (carries `{path}`; the log renders it as a link)/… — common fields `{type, from, to, body}`; some carry `{ts, kind}` — the message-state kinds `parked`/`passive`/`delivered` get a kind badge in the IPC log; `restart-wait` carries `{phase, requesters, armedAt, blockers}` (phase `armed`/`waiting`/`fired`/`dropped`/`cancelled`; each blocker `{type, name, team, since}`) from `restartWaitEvent`; `keepwarm` carries `{session}` and NO `to`, which is what makes it render as a one-sided row | session-manager (intent routing, DM fan-out, remind/exec/notify), team-tickets, remote-wiring (wire relay), wirescope-proxy, plugin-host-engine (`broadcast('ipc-message',…)` via engine.js injection), peer-client (`_emit('ipc-message')`, funnelled by peer-wiring.js); count with `git grep -c -e "broadcast('ipc-message'" -e "_emit('ipc-message'" -- '*.js' ':!test'` |
+| `ipc-message` | `msg` object, a union keyed by `.type` — `dm`/`notify`/`remind`/`exec`/`attention`/`file`/`spawn`/`spill` (carries `{path}`; the log renders it as a link)/… — common fields `{type, from, to, body}`; some carry `{ts, kind}` — the message-state kinds `parked`/`passive`/`delivered` get a kind badge in the IPC log; `restart-wait` carries `{phase, requesters, armedAt, blockers}` (phase `armed`/`waiting`/`fired`/`dropped`/`cancelled`; each blocker `{type, name, team, since}`) from `restartWaitEvent`; `keepwarm` carries `{session}` and NO `to`, which is what makes it render as a one-sided row — on the desktop, while the message store is on, the IPC log does not draw `dm` entries (unless `unstored: true`) nor a `spill` entry with `verb: 'dm'` (docs/messaging.md, IPC traffic log); the web frontend draws them | session-manager (intent routing, DM fan-out, remind/exec/notify), team-tickets, remote-wiring (wire relay), wirescope-proxy, plugin-host-engine (`broadcast('ipc-message',…)` via engine.js injection), peer-client (`_emit('ipc-message')`, funnelled by peer-wiring.js); count with `git grep -c -e "broadcast('ipc-message'" -e "_emit('ipc-message'" -- '*.js' ':!test'` |
 | `pending-count` | `msg` object `{name, count}` (parked-DM badge) | session-manager |
 | `seat-voice` | `name, mode` — a seat's voice mode (`off`, `tap`) changed in its record; broadcast to every window | session-manager `setVoice` |
 | `session-ticket` | `{name, ticket}` (the seat's open ticket id, or null) | team-tickets |
@@ -124,6 +124,12 @@ All `peer-*` (except `peer-disabled`/`peer-visible`/`peer-tunnel`/`peer-web-tunn
 (and fires the menu/ops-log side effects). That closure is the natural single
 seam if a web host ever needs to intercept peer events before the fan-out — but
 today it already ends in `_broadcast`, so no change is needed.
+
+### Desktop only (via `_broadcastDesktop`)
+
+| Channel | Payload | Emitter(s) |
+|---|---|---|
+| `messages:changed` | `{id, ts, kind, from, fromPeer, to, toPeer, outcome, bytes}` — a message-store row was recorded or its outcome changed; metadata only, never the body or a snippet. Desktop only: sent by session-manager `_broadcastDesktop` to windows registered with `{ desktop: true }`, so the web host, the phone SSE, plugins and peers never get it. The Messages view inserts or updates the row; the footer button counts new ones | engine (`withDmEvents` around `createDmStore`) |
 
 ## C. Sender-token channels (Phase-1 opaque token)
 

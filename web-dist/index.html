@@ -10747,6 +10747,33 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
 .messages-spacer {
   flex: 1 1 auto;
 }
+#messages-unread[hidden] {
+  display: none;
+}
+.messages-new {
+  align-self: flex-start;
+}
+.messages-new.hidden {
+  display: none;
+}
+.messages-row.messages-refused .messages-outcome {
+  color: var(--error);
+  font-weight: 600;
+}
+.ipc-entry.ipc-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-dim);
+  font-style: italic;
+}
+.ipc-hint-dismiss {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+}
 
 /* renderer/web/app.css */
 /*! Bundled license information:
@@ -10902,6 +10929,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
       <button id="messages-open" data-tip="Every direct message stored on this host: search it, see who sent what to whom and whether it arrived" type="button" hidden>
         <span class="footer-glyph">&#9783;</span>
         <span class="footer-label">Messages</span>
+        <span class="inbox-count" id="messages-unread" hidden></span>
       </button>
     </div>
     <!-- Drag handle to resize the sidebar (Task 17). Thin hit area pinned to the
@@ -13173,7 +13201,8 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         { name: "onRequestOpenMessages", kind: "on", channel: "request-open-messages" },
         { name: "messagesStats", kind: "invoke", channel: "messages:stats" },
         { name: "messagesSearch", kind: "invoke", channel: "messages:search" },
-        { name: "messagesGet", kind: "invoke", channel: "messages:get" }
+        { name: "messagesGet", kind: "invoke", channel: "messages:get" },
+        { name: "onMessagesChanged", kind: "on", channel: "messages:changed" }
       ];
       module.exports = { API_CONTRACT };
     }
@@ -34350,6 +34379,18 @@ ${m[2].replace(/^\r?\n/, "")}`;
         const kind = msg && msg.kind;
         return STATE_KINDS.has(kind) ? kind : null;
       }
+      var DM_MOVED_LINE = "Direct messages are now under File \u25B8 Messages";
+      var DM_MOVED_EXPORT_HEAD = `# ${DM_MOVED_LINE}`;
+      function ipcDmHidden(msg, dmInStore) {
+        if (dmInStore !== true || !msg) return false;
+        if (msg.type === "dm") return msg.unstored !== true;
+        return msg.type === "spill" && msg.verb === "dm";
+      }
+      function exportHeadLines({ dropped = 0, lines = 0, dmMoved = false } = {}) {
+        const head = dropped > 0 ? [`# ${dropped} older message(s) dropped (buffer keeps the last ${MAX_EXPORT_LINES})`] : [];
+        if (lines > 0 && dmMoved === true) head.push(DM_MOVED_EXPORT_HEAD);
+        return head;
+      }
       function formatIpcLine(msg, date) {
         const ts = (date instanceof Date ? date : /* @__PURE__ */ new Date()).toISOString();
         const { name, session, to } = ipcRowParts(msg);
@@ -34368,7 +34409,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         const p = (n, w) => String(n).padStart(w || 2, "0");
         return `clodex-ipc-log-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.txt`;
       }
-      module.exports = { MAX_EXPORT_LINES, shortSessionId, ipcRowParts, ipcStateKind, formatIpcLine, buildExportText, exportFilename };
+      module.exports = { MAX_EXPORT_LINES, DM_MOVED_LINE, DM_MOVED_EXPORT_HEAD, shortSessionId, ipcRowParts, ipcStateKind, ipcDmHidden, exportHeadLines, formatIpcLine, buildExportText, exportFilename };
     }
   });
 
@@ -34376,8 +34417,8 @@ ${m[2].replace(/^\r?\n/, "")}`;
   var require_ipc_log = __commonJS({
     "renderer/ipc-log.js"(exports, module) {
       var { esc } = require_format();
-      var { MAX_EXPORT_LINES, ipcRowParts, ipcStateKind, formatIpcLine, buildExportText, exportFilename } = require_ipc_export();
-      function createIpcLog({ host, openFilePeek, showToast }) {
+      var { MAX_EXPORT_LINES, DM_MOVED_LINE, ipcRowParts, ipcStateKind, formatIpcLine, buildExportText, exportFilename, exportHeadLines } = require_ipc_export();
+      function createIpcLog({ host, openFilePeek, showToast, dmRoute = null }) {
         let ipcLogBody = null;
         let ipcEmpty = null;
         let notify = () => {
@@ -34393,7 +34434,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
           exportDropped = 0;
         }
         function exportIpcLog() {
-          const head = exportDropped > 0 ? [`# ${exportDropped} older message(s) dropped (buffer keeps the last ${MAX_EXPORT_LINES})`] : [];
+          const head = exportHeadLines({ dropped: exportDropped, lines: exportLines.length, dmMoved: !!(dmRoute && dmRoute.storeOn()) });
           const text = buildExportText(head.concat(exportLines));
           if (!text) return;
           const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
@@ -34406,7 +34447,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         function mount(pane, actions) {
           pane.innerHTML = `
       <div id="ipc-log-body">
-        <div id="ipc-empty">No messages yet. Inter-agent DMs will appear here.</div>
+        <div id="ipc-empty">No messages yet. Inter-agent traffic will appear here.</div>
       </div>`;
           ipcLogBody = pane.querySelector("#ipc-log-body");
           ipcEmpty = pane.querySelector("#ipc-empty");
@@ -34474,7 +34515,33 @@ ${m[2].replace(/^\r?\n/, "")}`;
           const nearBottom = ipcLogBody.scrollHeight - ipcLogBody.scrollTop - ipcLogBody.clientHeight < 40;
           if (nearBottom) ipcLogBody.scrollTop = ipcLogBody.scrollHeight;
         }
+        function renderDmMovedHint() {
+          if (!ipcLogBody) return;
+          if (ipcEmpty.parentNode === ipcLogBody) ipcEmpty.remove();
+          const line = document.createElement("div");
+          line.className = "ipc-entry ipc-hint";
+          const text = document.createElement("span");
+          text.className = "ipc-body";
+          text.textContent = DM_MOVED_LINE;
+          const dismiss = document.createElement("button");
+          dismiss.type = "button";
+          dismiss.className = "ipc-hint-dismiss";
+          dismiss.title = "Dismiss";
+          dismiss.setAttribute("aria-label", "Dismiss");
+          dismiss.textContent = "\xD7";
+          dismiss.addEventListener("click", (e) => {
+            e.stopPropagation();
+            line.remove();
+          });
+          line.append(text, dismiss);
+          ipcLogBody.appendChild(line);
+        }
         function appendIpcEntry(msg) {
+          const verdict = dmRoute ? dmRoute.decide(msg) : "draw";
+          if (verdict !== "draw") {
+            if (verdict === "hint") renderDmMovedHint();
+            return;
+          }
           exportLines.push(formatIpcLine(msg, /* @__PURE__ */ new Date()));
           if (exportLines.length > MAX_EXPORT_LINES) {
             exportLines.shift();
@@ -48508,12 +48575,29 @@ void main() {
     }
   });
 
+  // dm-outcome.js
+  var require_dm_outcome = __commonJS({
+    "dm-outcome.js"(exports, module) {
+      "use strict";
+      function dmsOutcomeLabel(outcome) {
+        if (outcome === "sent") return "accepted by peer";
+        if (outcome == null || outcome === "parked" || outcome === "held" || outcome === "unknown") return `${outcome || "unknown"} (last known)`;
+        return outcome;
+      }
+      module.exports = { dmsOutcomeLabel };
+    }
+  });
+
   // renderer/lib/messages-dialog.js
   var require_messages_dialog = __commonJS({
     "renderer/lib/messages-dialog.js"(exports, module) {
       "use strict";
+      var { dmsOutcomeLabel } = require_dm_outcome();
       var DAY_MS = 24 * 60 * 60 * 1e3;
       var PAGE_SIZE = 50;
+      var LIVE_COALESCE_MS = 250;
+      var UNREAD_CAP = 99;
+      var NEW_MESSAGES_LINE = "new messages: refresh";
       var SINCE_CHOICES = Object.freeze([
         Object.freeze({ value: "1", label: "1 day", days: 1 }),
         Object.freeze({ value: "7", label: "7 days", days: 7 }),
@@ -48541,14 +48625,50 @@ void main() {
         if (gap !== null) head += `, archive has gaps since ${Number.isFinite(gap) ? fmtDate(gap) : "an unknown date"}`;
         return head;
       }
+      function unreadText(n) {
+        const c = Number(n) || 0;
+        if (c <= 0) return "";
+        return c > UNREAD_CAP ? `${UNREAD_CAP}+` : String(c);
+      }
+      function isRefused(outcome) {
+        return typeof outcome === "string" && outcome.startsWith("refused:");
+      }
+      function liveMatches(m, filters) {
+        if (Number.isFinite(filters.sinceTs) && !(Number(m.ts) >= filters.sinceTs)) return false;
+        const name = String(filters.name || "").toLowerCase();
+        if (!name) return true;
+        return [m.fromName, m.toName].some((v) => v != null && String(v).toLowerCase().includes(name));
+      }
+      function liveRow(m) {
+        return {
+          id: m.id,
+          ts: Number(m.ts),
+          kind: m.kind,
+          fromName: m.from,
+          fromPeer: m.fromPeer || null,
+          toName: m.to,
+          toPeer: m.toPeer || null,
+          outcome: m.outcome == null ? null : m.outcome,
+          outcomeLabel: dmsOutcomeLabel(m.outcome),
+          bytes: Number(m.bytes) || 0,
+          snippet: ""
+        };
+      }
       function createMessagesDialog({
         api,
         doc,
         now = () => Date.now(),
         fmtTime = (ms) => new Date(ms).toLocaleString(),
-        fmtDate = (ms) => new Date(ms).toLocaleDateString()
+        fmtDate = (ms) => new Date(ms).toLocaleDateString(),
+        schedule = (fn) => setTimeout(fn, LIVE_COALESCE_MS),
+        onUnread = () => {
+        }
       }) {
         let closeFn = null;
+        let liveHook = null;
+        let pending = [];
+        let scheduled = false;
+        let unread = 0;
         function el(tag, props, ...kids) {
           const e = doc.createElement(tag);
           for (const [k, v] of Object.entries(props || {})) {
@@ -48558,8 +48678,33 @@ void main() {
           for (const k of kids) if (k) e.append(k);
           return e;
         }
+        function setUnread(n) {
+          unread = n;
+          try {
+            onUnread(unread);
+          } catch {
+          }
+        }
+        function flush() {
+          scheduled = false;
+          const batch = pending;
+          pending = [];
+          if (liveHook && batch.length) liveHook(batch);
+        }
+        function onChanged(m) {
+          if (!m || typeof m.id !== "string" || !m.id) return;
+          if (!closeFn) {
+            if (m.outcome == null && m.kind !== "operator") setUnread(unread + 1);
+            return;
+          }
+          pending.push(m);
+          if (scheduled) return;
+          scheduled = true;
+          schedule(flush);
+        }
         function open() {
           if (closeFn) return;
+          setUnread(0);
           const head = el("div", { className: "messages-head" });
           const queryInput = el("input", { type: "text", placeholder: "Search words", spellcheck: false, data: { f: "query" } });
           const nameInput = el("input", { type: "text", placeholder: "Participant", spellcheck: false, data: { f: "name" } });
@@ -48570,6 +48715,7 @@ void main() {
           );
           sinceSelect.value = "7";
           const searchBtn = el("button", { type: "button", textContent: "Search", data: { act: "search" } });
+          const newLine = el("button", { type: "button", textContent: NEW_MESSAGES_LINE, className: "messages-new secondary hidden", data: { act: "new" } });
           const empty = el("div", { className: "messages-empty hint-text" });
           const list = el("div", { className: "messages-list" });
           const more = el("button", { type: "button", textContent: "More", className: "messages-more secondary hidden", data: { act: "more" } });
@@ -48584,6 +48730,7 @@ void main() {
               el("h3", { textContent: "Messages" }),
               head,
               el("div", { className: "messages-filters" }, queryInput, nameInput, sinceSelect, searchBtn),
+              newLine,
               empty,
               list,
               more,
@@ -48595,23 +48742,59 @@ void main() {
           let filters = {};
           let lastId = null;
           let shown = 0;
+          let pages = 0;
+          let early = [];
+          const rowsById = /* @__PURE__ */ new Map();
           const setEmpty = (text) => {
             empty.textContent = text || "";
             empty.classList[text ? "remove" : "add"]("hidden");
           };
+          function paintOutcome(row, outcomeEl, r) {
+            outcomeEl.textContent = String(r.outcomeLabel || "");
+            row.classList[isRefused(r.outcome) ? "add" : "remove"]("messages-refused");
+          }
           function rowEl(r) {
+            const outcomeEl = el("span", { className: "messages-outcome" });
             const row = el(
               "div",
               { className: "messages-row", data: { id: String(r.id) } },
               el("span", { className: "messages-time", textContent: fmtTime(r.ts) }),
               el("span", { className: "messages-who", textContent: `${addr(r.fromName, r.fromPeer)} \u2192 ${addr(r.toName, r.toPeer)}` }),
-              el("span", { className: "messages-outcome", textContent: String(r.outcomeLabel || "") }),
+              outcomeEl,
               el("span", { className: "messages-size", textContent: `${Number(r.bytes) || 0} B` }),
               el("span", { className: "messages-snippet", textContent: String(r.snippet || "") })
             );
+            paintOutcome(row, outcomeEl, r);
+            rowsById.set(String(r.id), { row, outcomeEl });
             row.addEventListener("click", () => showBody(r.id));
             return row;
           }
+          liveHook = (batch) => {
+            if (pages === 0) {
+              early.push(...batch);
+              return;
+            }
+            const last = /* @__PURE__ */ new Map();
+            for (const m of batch) last.set(m.id, m);
+            let inserted = 0;
+            for (const m of last.values()) {
+              const r = liveRow(m);
+              const known = rowsById.get(r.id);
+              if (known) {
+                paintOutcome(known.row, known.outcomeEl, r);
+                continue;
+              }
+              if (pages !== 1 || !liveMatches(r, filters)) continue;
+              if (filters.query) {
+                newLine.classList.remove("hidden");
+                continue;
+              }
+              list.prepend(rowEl(r));
+              shown += 1;
+              inserted += 1;
+            }
+            if (inserted) setEmpty("");
+          };
           async function showBody(id) {
             const mine = gen;
             let r;
@@ -48648,6 +48831,12 @@ ${m.body}`;
             const rows = Array.isArray(r.rows) ? r.rows : [];
             for (const row of rows) list.append(rowEl(row));
             shown += rows.length;
+            pages += 1;
+            if (pages === 1 && early.length) {
+              const held = early;
+              early = [];
+              liveHook(held);
+            }
             if (rows.length) lastId = rows[rows.length - 1].id;
             if (!shown) setEmpty("No message matches.");
             more.classList[rows.length > 0 && shown < (Number(r.total) || 0) ? "remove" : "add"]("hidden");
@@ -48656,11 +48845,15 @@ ${m.body}`;
             gen += 1;
             const mine = gen;
             list.replaceChildren();
+            rowsById.clear();
             body.textContent = "";
             body.classList.add("hidden");
             more.classList.add("hidden");
+            newLine.classList.add("hidden");
             setEmpty("");
             shown = 0;
+            pages = 0;
+            early = [];
             lastId = null;
             filters = {
               query: String(queryInput.value || "").trim(),
@@ -48693,6 +48886,7 @@ ${m.body}`;
             await loadPage(null);
           }
           searchBtn.addEventListener("click", () => refresh());
+          newLine.addEventListener("click", () => refresh());
           queryInput.addEventListener("keydown", (e) => {
             if (e.key === "Enter") refresh();
           });
@@ -48712,8 +48906,11 @@ ${m.body}`;
           });
           closeFn = () => {
             closeFn = null;
+            liveHook = null;
+            pending = [];
             gen += 1;
             list.replaceChildren();
+            rowsById.clear();
             body.textContent = "";
             overlay.remove();
           };
@@ -48726,10 +48923,54 @@ ${m.body}`;
           close: () => {
             if (closeFn) closeFn();
           },
-          isOpen: () => !!closeFn
+          isOpen: () => !!closeFn,
+          onChanged,
+          unread: () => unread
         };
       }
-      module.exports = { createMessagesDialog, headText, sinceTsOf, PAGE_SIZE, SINCE_CHOICES };
+      module.exports = { createMessagesDialog, headText, sinceTsOf, unreadText, PAGE_SIZE, SINCE_CHOICES, NEW_MESSAGES_LINE, LIVE_COALESCE_MS };
+    }
+  });
+
+  // renderer/lib/dm-route.js
+  var require_dm_route = __commonJS({
+    "renderer/lib/dm-route.js"(exports, module) {
+      "use strict";
+      var { ipcDmHidden } = require_ipc_export();
+      var HINT_SETTING = "messagesMovedHint";
+      function storeOnOf(st) {
+        return !!(st && st.ok === true && st.available === true && st.retainDays !== 0);
+      }
+      function createDmRoute({ api, desktop }) {
+        let storeOn = false;
+        let hintSeen = true;
+        let gen = 0;
+        async function refresh() {
+          if (desktop !== true) return storeOn;
+          const mine = ++gen;
+          let st = null;
+          let s = null;
+          try {
+            [st, s] = await Promise.all([api.messagesStats(), api.getSettings()]);
+          } catch {
+            st = null;
+          }
+          if (mine !== gen) return storeOn;
+          hintSeen = !!(s && s[HINT_SETTING] === true);
+          storeOn = storeOnOf(st);
+          return storeOn;
+        }
+        function decide(msg) {
+          if (desktop !== true || !ipcDmHidden(msg, storeOn)) return "draw";
+          if (hintSeen) return "hide";
+          hintSeen = true;
+          Promise.resolve().then(() => api.setSettings({ [HINT_SETTING]: true })).catch(() => {
+          });
+          return "hint";
+        }
+        return { refresh, decide, storeOn: () => desktop === true && storeOn };
+      }
+      module.exports = { createDmRoute, storeOnOf, HINT_SETTING };
     }
   });
 
@@ -57186,7 +57427,8 @@ ${detail}` });
       var { createPopoverGroup } = require_popover_group();
       var { mountAssistantConsole } = require_assistant_console();
       var { createOperatorClientsDialog } = require_operator_clients_dialog();
-      var { createMessagesDialog } = require_messages_dialog();
+      var { createMessagesDialog, unreadText } = require_messages_dialog();
+      var { createDmRoute } = require_dm_route();
       var { initCostPopover } = require_cost_popover();
       var { initBustPopover } = require_bust_popover();
       var { initSessionInfoPopover } = require_session_info_popover();
@@ -62795,7 +63037,9 @@ Click for live activity`;
         getActiveSession: () => activeSession
       });
       refreshSelectionBadge = doRefreshSelectionBadge;
-      var { appendIpcEntry } = createIpcLog({ host: drawerHost, openFilePeek, showToast });
+      var dmRoute = createDmRoute({ api: window.api, desktop: !(window.__CLODEX_WEB__ || !window.require) });
+      var { appendIpcEntry } = createIpcLog({ host: drawerHost, openFilePeek, showToast, dmRoute });
+      dmRoute.refresh();
       var {
         openActivityFeed,
         refreshChips: refreshActivityChips,
@@ -64615,13 +64859,21 @@ ${res.stderr}` : "");
       var operatorClientsDialog = createOperatorClientsDialog({ api: window.api, doc: document, clipboard: navigator.clipboard });
       window.api.onRequestOpenOperatorClients(() => operatorClientsDialog.open());
       if (!(window.__CLODEX_WEB__ || !window.require)) {
-        const messagesDialog = createMessagesDialog({ api: window.api, doc: document });
+        const messagesDialog = createMessagesDialog({ api: window.api, doc: document, onUnread: (n) => paintMessagesUnread(n) });
         window.api.onRequestOpenMessages(() => messagesDialog.open());
+        window.api.onMessagesChanged((m) => messagesDialog.onChanged(m));
         const messagesBtn = document.getElementById("messages-open");
         if (messagesBtn) {
           messagesBtn.hidden = false;
           messagesBtn.addEventListener("click", () => messagesDialog.open());
         }
+      }
+      function paintMessagesUnread(n) {
+        const badge = document.getElementById("messages-unread");
+        if (!badge) return;
+        const text = unreadText(n);
+        badge.textContent = text;
+        badge.hidden = !text;
       }
       var pluginsOverlay = document.getElementById("plugins-overlay");
       var pluginsList = document.getElementById("plugins-list");
@@ -66811,6 +67063,7 @@ ${res.stderr}` : "");
         await window.api.setDefaultSkillDeny(collectPrefsSkillDefaults());
         await window.api.setDefaultBuiltinDeny(collectBuiltinChecklist(prefsAgentsList));
         await refreshVoiceSubmitConfig();
+        await dmRoute.refresh();
       }
       async function savePrefs() {
         await writePrefsSettings();

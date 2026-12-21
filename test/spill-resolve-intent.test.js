@@ -689,7 +689,7 @@ test('t1059: a wire spill broadcasts one ipc-message row of type spill — head 
     assert.strictEqual(rows.length, 1, 'ENTER: exactly one spill row');
     const expectedPath = path.join(h.root, 'spill', 'a', 'deadbeef00000000.md');
     assert.deepStrictEqual(rows[0], {
-      type: 'spill', from: 'clodex', to: 'a',
+      type: 'spill', from: 'clodex', to: 'a', verb: 'task',
       body: `task add hand (1234 B) filed at ${expectedPath}`,
       path: expectedPath,
     });
@@ -708,7 +708,7 @@ test('t1059: a prose spill broadcasts the prose body form', async () => {
     assert.strictEqual(rows.length, 1, 'ENTER: exactly one spill row');
     const expectedPath = path.join(h.root, 'spill', 'a', 'deadbeef00000000.md');
     assert.deepStrictEqual(rows[0], {
-      type: 'spill', from: 'clodex', to: 'a',
+      type: 'spill', from: 'clodex', to: 'a', verb: 'prose',
       body: `prose after your last intent (1234 B) filed at ${expectedPath}`,
       path: expectedPath,
     });

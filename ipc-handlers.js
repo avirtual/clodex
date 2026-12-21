@@ -1418,6 +1418,7 @@ function registerIpcHandlers(deps) {
       spillProse: s.spillProse,
       defaultSessionMode: s.defaultSessionMode,
       discoverOnStartup: s.discoverOnStartup,
+      messagesMovedHint: s.messagesMovedHint === true,
       idlePauseHours: s.idlePauseHours,
       idlePauseAuto: s.idlePauseAuto === true,
       parkWakeHours: s.parkWakeHours,

@@ -23348,7 +23348,7 @@ for (const [label, live] of [['awake', true], ['asleep', false]]) {
     h.m._broadcast = (ch, msg) => bcast.push(msg);
     await h.m._handleIntent('snd', { type: 'dm', target: 'asst', body: 'hi' });
     assert.deepStrictEqual(injected, [['snd', '[agent:dm] NOT delivered to asst: asst takes messages only from its operator client.']]);
-    assert.deepStrictEqual(bcast.filter((b) => b && b.type === 'dm'), [{ type: 'dm', from: 'snd', to: 'asst', body: 'UNDELIVERED (operator client only): hi' }]);
+    assert.deepStrictEqual(bcast.filter((b) => b && b.type === 'dm'), [{ type: 'dm', unstored: true, from: 'snd', to: 'asst', body: 'UNDELIVERED (operator client only): hi' }]);
   });
 }
 
@@ -23371,7 +23371,7 @@ test('assistant dm intent: a dm to a running subagent of an assistant is refused
   h.m._broadcast = (ch, msg) => bcast.push(msg);
   await h.m._handleIntent('snd', { type: 'dm', target: 'asst/sub', body: 'hi' });
   assert.deepStrictEqual(injected, [['snd', '[agent:dm] NOT delivered to asst: asst takes messages only from its operator client.']]);
-  assert.deepStrictEqual(bcast.filter((b) => b && b.type === 'dm'), [{ type: 'dm', from: 'snd', to: 'asst', body: 'UNDELIVERED (operator client only): hi' }]);
+  assert.deepStrictEqual(bcast.filter((b) => b && b.type === 'dm'), [{ type: 'dm', unstored: true, from: 'snd', to: 'asst', body: 'UNDELIVERED (operator client only): hi' }]);
 });
 
 test('awaitTurn + _resolveTurnWaiters: the next result resolves the armed waiter with its prose and intent heads', async (t) => {
