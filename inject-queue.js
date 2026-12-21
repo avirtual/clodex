@@ -144,6 +144,7 @@ class InjectQueue {
       parkKey: opts.parkKey || null,
       onDivert: typeof opts.onDivert === 'function' ? opts.onDivert : null,
     };
+    if (typeof opts.parkDm === 'string' && opts.parkDm) meta.parkDm = opts.parkDm;
     if (typeof opts.supersede === 'string' && opts.supersede) {
       meta.supersede = opts.supersede;
       meta.supersedeToken = {};

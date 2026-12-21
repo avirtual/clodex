@@ -908,7 +908,7 @@ const { extractFileTouches, noteFileTouches, vetFileIntent } = require('./file-t
 const { createSubagentStore, noteSubagentTurn, feedSince } = require('./subagent-ring');
 const { classifyNotification } = require('./attention');
 const { InjectQueue, isInjectInFlight, canFireCompact } = require('./inject-queue');
-const { parkDelivery, drainPending, hasPending, hasActivePending, countPending, peekPending, oldestActiveParkTs, oldestDueRide, parkedTexts, parkIdInUse, claimParkedById, claimParkedByKey } = require('./pending-store');
+const { parkDelivery, drainPending, hasPending, hasActivePending, countPending, peekPending, oldestActiveParkTs, oldestDueRide, parkedTexts, parkedDms, parkIdInUse, claimParkedById, claimParkedByKey } = require('./pending-store');
 const { createTeamDelete } = require('./team-delete');
 const { createTeamManifest } = require('./team-manifest');
 const {
@@ -1322,6 +1322,7 @@ const SessionManager = createSessionManager({
     oldestDueRide,
     peekPending,
     parkedTexts,
+    parkedDms,
     enqueueOutbox,
     ensureDir,
     execBodyCap: DEFAULT_MAX_BYTES,

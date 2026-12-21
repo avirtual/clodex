@@ -1227,7 +1227,7 @@ function createRemoteWiring(deps) {
           }
           const dmId = manager._dmCaptureInbound(from, senderTag, to, body, urgent === true);
           const r = dmId
-            ? manager._gatedDeliver(to, senderTag, body, urgent === true, '', manager._dmOnWrite(dmId))
+            ? manager._gatedDeliver(to, senderTag, body, urgent === true, '', manager._dmOnWrite(dmId), { dmId })
             : manager._gatedDeliver(to, senderTag, body, urgent === true);
           manager._dmGateOutcome(dmId, r);
           manager._broadcast('ipc-message', { type: 'dm', from: senderTag, to, body: `WIRE←${origin}: ${body}` });
@@ -1249,8 +1249,10 @@ function createRemoteWiring(deps) {
         claimDms: (origin) => {
           const messages = claimOutbox(OUTBOX_DIR, origin, (file, reason) => log.warn('peer', `outbox claim by ${origin}: skipped ${file} — ${reason}`));
           if (messages.length) log.info('peer', `outbox claim by ${origin}: ${messages.length} message(s)`);
-          for (const m of messages) manager._dmOutcome(manager._dmLinked('_dmRefIds', m && m.ref), 'sent');
-          return messages;
+          return messages.map(({ dmId, ...m }) => {
+            try { manager._dmOutcome(dmId, 'sent'); } catch {}
+            return m;
+          });
         },
         listDmOrigins: () => listOutboxOrigins(OUTBOX_DIR),
 // Presence of this callback is what advertises the 'relay' cap in the hello.
