@@ -28,7 +28,8 @@ function put(store, over) {
   return store.record({ kind: 'dm', fromName: 'alice', fromGen: 1, fromPeer: null, toName: 'bob', toGen: 2, toPeer: null, team: 't', ts: T0, body: 'x', ...over });
 }
 
-function ipc({ store, surface = 'desktop', settings = { dmStore: { retainDays: 90 } } }) {
+function ipc({ store, settings = { dmStore: { retainDays: 90 } }, ...rest }) {
+  const surface = 'surface' in rest ? rest.surface : 'desktop';
   const handlers = new Map();
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn), on: () => {}, log: quietLog,
@@ -66,7 +67,7 @@ test('store: searchAll words are quoted like the seat reader, so FTS operators m
   const store = mkStore();
   t.after(() => store.close());
   const id = put(store, { body: 'see NEAR a:b here' });
-  put(store, { body: 'see a b here', ts: T0 + 1 });
+  put(store, { body: 'see b then a here', ts: T0 + 1 });
   assert.deepStrictEqual(store.searchAll({ query: 'a:b' }).rows.map((r) => r.id), [id]);
   assert.deepStrictEqual(store.searchAll({ query: 'NEAR' }).rows.map((r) => r.id), [id]);
   assert.strictEqual(store.stats().failures, 0);
