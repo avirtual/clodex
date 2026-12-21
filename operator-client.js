@@ -424,4 +424,4 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
   return { setToken, clearToken, has: (node) => !!tokenOf(node), stored, probe, probed, forNode };
 }
 
-module.exports = { createOperatorClient, FILE_NAME, TOKEN_RE };
+module.exports = { createOperatorClient, FILE_NAME, TOKEN_RE, scrub };

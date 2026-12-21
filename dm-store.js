@@ -1,5 +1,8 @@
 'use strict';
 
+const { scrub: scrubTokens } = require('./operator-client');
+const { defuseSenderLines, quoteBodyLines } = require('./review-gate');
+
 const DM_STORE_FILE = 'dm-store.sqlite';
 const DM_BODY_CAP = 64 * 1024;
 const DM_RETAIN_DAYS_DEFAULT = 90;
@@ -59,6 +62,114 @@ function strOrNull(v) {
 
 function intOrNull(v) {
   return Number.isFinite(v) ? Math.trunc(v) : null;
+}
+
+const DMS_LIMIT_DEFAULT = 10;
+const DMS_LIMIT_MAX = 30;
+const DMS_SNIPPET_CHARS = 160;
+const DMS_BODY_CAP = 16 * 1024;
+const TEAM_WINDOW_MS = DAY_MS;
+const ROW_COLS = 'dm.id AS id, dm.ts AS ts, dm.kind AS kind, dm.from_name AS from_name, dm.from_gen AS from_gen, '
+  + 'dm.from_peer AS from_peer, dm.to_name AS to_name, dm.to_gen AS to_gen, dm.to_peer AS to_peer, '
+  + 'dm.outcome AS outcome, dm.bytes AS bytes';
+
+function visibleWhere(t) {
+  return `((${t}.from_name = :name AND ${t}.from_gen = :gen AND ${t}.from_peer IS NULL) `
+    + `OR (${t}.to_name = :name AND ${t}.to_gen = :gen AND ${t}.to_peer IS NULL))`;
+}
+
+const WITH_WHERE = '((dm.from_name = :name AND dm.from_gen = :gen AND dm.from_peer IS NULL AND dm.to_name = :wname AND dm.to_peer IS :wpeer) '
+  + 'OR (dm.to_name = :name AND dm.to_gen = :gen AND dm.to_peer IS NULL AND dm.from_name = :wname AND dm.from_peer IS :wpeer))';
+
+function validWho(who) {
+  return !!who && typeof who.name === 'string' && who.name !== '' && Number.isFinite(who.gen);
+}
+
+function ftsQuery(words) {
+  const toks = String(words == null ? '' : words).split(/\s+/).filter(Boolean);
+  return toks.length ? toks.map((w) => `"${w.replace(/"/g, '""')}"`).join(' ') : null;
+}
+
+function clampLimit(v) {
+  return Number.isInteger(v) && v > 0 ? Math.min(v, DMS_LIMIT_MAX) : DMS_LIMIT_DEFAULT;
+}
+
+function isOutgoing(r, who) {
+  return r.from_name === who.name && Number(r.from_gen) === who.gen && r.from_peer == null;
+}
+
+function rowOut(r, who, snippet) {
+  return {
+    id: r.id, ts: Number(r.ts), kind: r.kind,
+    fromName: r.from_name, fromPeer: r.from_peer, toName: r.to_name, toPeer: r.to_peer,
+    outcome: r.outcome, bytes: Number(r.bytes) || 0, outgoing: isOutgoing(r, who),
+    ...(snippet !== undefined ? { snippet } : {}),
+  };
+}
+
+function utcTime(ts) {
+  return `${new Date(ts).toISOString().slice(0, 16).replace('T', ' ')}Z`;
+}
+
+function utcDate(ts) {
+  return new Date(ts).toISOString().slice(0, 10);
+}
+
+function dmsOutcomeLabel(outcome) {
+  if (outcome === 'sent') return 'accepted by peer';
+  if (outcome == null || outcome === 'parked' || outcome === 'held' || outcome === 'unknown') return `${outcome || 'unknown'} (last known)`;
+  return outcome;
+}
+
+function addr(name, peer) {
+  return peer ? `${name}@${peer}` : String(name);
+}
+
+function oneLineSnippet(text) {
+  const s = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  return s.length > DMS_SNIPPET_CHARS ? `${s.slice(0, DMS_SNIPPET_CHARS - 1)}…` : s;
+}
+
+function quoteAll(text) {
+  return quoteBodyLines(`\n${defuseSenderLines(text)}`).slice(1);
+}
+
+function dmsHeader(shown, total, stats) {
+  const st = stats || {};
+  const since = Number.isFinite(st.oldestTs) ? utcDate(st.oldestTs) : '(empty)';
+  let head = `[dms] historical, read-only: ${shown} of ${total} matching, store since ${since}`;
+  if ((st.failures || 0) > 0 || st.gapSince != null) {
+    const at = st.gapSince != null ? st.gapSince : st.lastFailureTs;
+    head += `, archive has gaps since ${Number.isFinite(at) ? utcDate(at) : 'an unknown date'}`;
+  }
+  return head;
+}
+
+function dmsMetaLine(r) {
+  const dir = r.outgoing ? `to ${addr(r.toName, r.toPeer)}` : `from ${addr(r.fromName, r.fromPeer)}`;
+  return `${r.id} ${utcTime(r.ts)} ${dir} · ${dmsOutcomeLabel(r.outcome)} · ${r.bytes} B`;
+}
+
+function formatDmsList(result, stats) {
+  const res = result || { rows: [], total: 0 };
+  const lines = [dmsHeader(res.rows.length, res.total, stats)];
+  for (const r of res.rows) lines.push(quoteAll(`${dmsMetaLine(r)} · ${oneLineSnippet(r.snippet)}`));
+  return lines.join('\n');
+}
+
+function formatDmsBody(row, stats, id) {
+  if (!row) return `${dmsHeader(0, 0, stats)}\n${quoteAll(`no message ${String(id).slice(0, 64)} is yours to read`)}`;
+  const full = Buffer.byteLength(row.body, 'utf8');
+  let text = capBytes(row.body, DMS_BODY_CAP);
+  if (full > DMS_BODY_CAP) text += `\n… cut: ${Buffer.byteLength(text, 'utf8')} of ${full} stored bytes shown`;
+  return `${dmsHeader(1, 1, stats)}\n${quoteAll(dmsMetaLine(row))}\n${quoteAll(text)}`;
+}
+
+function formatDmsTeam(team, traffic, stats) {
+  const res = traffic || { pairs: [], total: 0 };
+  const lines = [`${dmsHeader(res.pairs.length, res.total, stats)}, team ${team} pairs`];
+  for (const p of res.pairs) lines.push(quoteAll(`${p.a} ↔ ${p.b}: ${p.count} message${p.count === 1 ? '' : 's'}, last ${utcTime(p.lastTs)}, ${p.bytes} B`));
+  return lines.join('\n');
 }
 
 function createDmStore({
@@ -124,7 +235,7 @@ function createDmStore({
       const m = msg && typeof msg === 'object' ? msg : {};
       const kind = DM_KINDS.has(m.kind) ? m.kind : 'dm';
       const raw = typeof m.body === 'string' ? m.body : String(m.body == null ? '' : m.body);
-      const masked = capBytes(String(maskSecrets(raw)), DM_BODY_CAP);
+      const masked = capBytes(scrubTokens(String(maskSecrets(raw))), DM_BODY_CAP);
       const id = mintId();
       const ts = Number.isFinite(m.ts) ? m.ts : now();
       const outcome = strOrNull(m.outcome);
@@ -177,6 +288,70 @@ function createDmStore({
     return { rows, oldestTs, failures, lastFailureTs, gapSince };
   }
 
+  function search({ who, withName, withPeer, query, sinceTs, limit, beforeId } = {}) {
+    const empty = { rows: [], total: 0 };
+    try {
+      if (!db || !validWho(who)) return empty;
+      const p = { name: who.name, gen: who.gen };
+      const where = [visibleWhere('dm')];
+      if (strOrNull(withName)) { where.push(WITH_WHERE); p.wname = withName; p.wpeer = strOrNull(withPeer); }
+      if (Number.isFinite(sinceTs)) { where.push('dm.ts >= :since'); p.since = Math.trunc(sinceTs); }
+      const match = ftsQuery(query);
+      let from = 'dm';
+      let snip = 'substr(dm.body, 1, 400)';
+      if (match) {
+        from = 'dm JOIN dm_fts ON dm_fts.rowid = dm.rowid';
+        where.push('dm_fts MATCH :q');
+        snip = "snippet(dm_fts, 0, '', '', '…', 24)";
+        p.q = match;
+      }
+      const total = Number(db.prepare(`SELECT COUNT(*) AS n FROM ${from} WHERE ${where.join(' AND ')}`).get(p).n) || 0;
+      if (strOrNull(beforeId)) {
+        where.push(`(dm.ts, dm.rowid) < (SELECT c.ts, c.rowid FROM dm AS c WHERE c.id = :before AND ${visibleWhere('c')})`);
+        p.before = beforeId;
+      }
+      p.limit = clampLimit(limit);
+      const rows = db.prepare(`SELECT ${ROW_COLS}, ${snip} AS snippet FROM ${from} WHERE ${where.join(' AND ')} `
+        + 'ORDER BY dm.ts DESC, dm.rowid DESC LIMIT :limit').all(p);
+      return { rows: rows.map((r) => rowOut(r, who, String(r.snippet == null ? '' : r.snippet))), total };
+    } catch (e) {
+      fail('search', e);
+      return empty;
+    }
+  }
+
+  function get({ who, id } = {}) {
+    try {
+      if (!db || !validWho(who) || !strOrNull(id)) return null;
+      const r = db.prepare(`SELECT ${ROW_COLS}, dm.body AS body FROM dm WHERE dm.id = :id AND ${visibleWhere('dm')}`)
+        .get({ id, name: who.name, gen: who.gen });
+      return r ? { ...rowOut(r, who), body: String(r.body) } : null;
+    } catch (e) {
+      fail('get', e);
+      return null;
+    }
+  }
+
+  function teamTraffic({ team, sinceTs, limit } = {}) {
+    const empty = { pairs: [], total: 0 };
+    try {
+      if (!db || !strOrNull(team)) return empty;
+      const since = Number.isFinite(sinceTs) ? Math.trunc(sinceTs) : now() - TEAM_WINDOW_MS;
+      const groups = db.prepare('SELECT CASE WHEN a <= b THEN a ELSE b END AS p1, CASE WHEN a <= b THEN b ELSE a END AS p2, '
+        + 'COUNT(*) AS n, MAX(ts) AS last, SUM(bytes) AS bytes FROM (SELECT '
+        + "COALESCE(dm.from_name, '?') || COALESCE('@' || dm.from_peer, '') AS a, "
+        + "COALESCE(dm.to_name, '?') || COALESCE('@' || dm.to_peer, '') AS b, dm.ts AS ts, dm.bytes AS bytes "
+        + 'FROM dm WHERE dm.team = :team AND dm.ts >= :since) GROUP BY p1, p2 ORDER BY last DESC').all({ team, since });
+      const pairs = groups.slice(0, clampLimit(limit)).map((g) => ({
+        a: g.p1, b: g.p2, count: Number(g.n), lastTs: Number(g.last), bytes: Number(g.bytes) || 0,
+      }));
+      return { pairs, total: groups.length };
+    } catch (e) {
+      fail('teamTraffic', e);
+      return empty;
+    }
+  }
+
   function scheduleSweeps() {
     if (timer || !stmts) return;
     sweep();
@@ -192,7 +367,11 @@ function createDmStore({
     stmts = null;
   }
 
-  return { available: !!stmts, record, outcome, sweep, stats, scheduleSweeps, close };
+  return { available: !!stmts, record, outcome, sweep, stats, search, get, teamTraffic, scheduleSweeps, close };
 }
 
-module.exports = { createDmStore, dmRefusalOutcome, sanitizeRetainDays, ticketHintOf, DM_STORE_FILE, DM_BODY_CAP, DM_RETAIN_DAYS_DEFAULT, DM_RETAIN_DAYS_MAX };
+module.exports = {
+  createDmStore, dmRefusalOutcome, sanitizeRetainDays, ticketHintOf, ftsQuery, dmsOutcomeLabel,
+  formatDmsList, formatDmsBody, formatDmsTeam,
+  DM_STORE_FILE, DM_BODY_CAP, DM_RETAIN_DAYS_DEFAULT, DM_RETAIN_DAYS_MAX, DMS_LIMIT_MAX, DMS_BODY_CAP,
+};

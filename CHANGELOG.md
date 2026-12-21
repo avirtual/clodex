@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A seat can read back the direct messages it sent or received with `[agent:dms with <name>]`, `[agent:dms find <words>]` and `[agent:dms id <id>]`, also after a clear or compact. Only the two participants see a message's text; a lead sees its team's traffic counts, never the text.
+
 ## 5.270.0 — 2026-12-21
 
 - A test runner can run a team's named long lane: extra arguments for the team's own test script and a time limit above 36 minutes, up to a ceiling the runner's owner sets in Preferences (90 minutes by default, 0 turns it off). A runner takes one long job per home at a time and starts ordinary jobs first. A lead defines a lane with `[agent:team runner lane <name> run:<minutes>] <arguments>`; a seat runs it with the `lane` field of the test command and gets back the counts and the exact commit tested.

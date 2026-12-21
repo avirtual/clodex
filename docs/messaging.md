@@ -988,7 +988,8 @@ seats get a request/response channel whose reply is the caller's own tool result
 ## 8. Message store (dm-store.js)
 
 Every host keeps the direct messages its agents and its operator write in
-`<userData>/dm-store.sqlite` (mode 0600). Nothing reads it yet.
+`<userData>/dm-store.sqlite` (mode 0600). Only its two
+participants read a message's text back, through `[agent:dms]` (below).
 
 **Captured**, one row per logical message, at the dm call sites only (never in
 `_deliverMessage`, which the system notices share with mtype `'dm'`):
@@ -1015,10 +1016,12 @@ restart, stays `parked`. `from_gen` / `to_gen` are the seat record's
 local, else the recipient's. `ticket_hint` is the first `t<digits>` in the
 masked body: a search hint, never used for access. The body is the original
 text before the long-message spill, passed through log-mask.js
-`maskSecrets` and capped at 64 KB; `bytes` is the unmasked length. FTS sees
-only the masked text. `maskSecrets` masks named secrets (`token=…`,
-`--password …`, URL userinfo); a bare token with no name in front is stored
-as written.
+`maskSecrets`, then operator-client.js `scrub`, and capped at 64 KB; `bytes`
+is the unmasked length. FTS sees only the masked text. `maskSecrets` masks
+named secrets (`token=…`, `--password …`, URL userinfo); `scrub` masks a bare
+`opc_` client token, the one bare-token pattern the repo has. Any other bare
+token is stored as written. Rows stored before `scrub` was added are left as
+they are.
 
 **Outcomes:** `delivered` (injected into a local seat, or claimed for one by
 an in-process drain or `resend`), `parked`, `held` (peer offline, or queued
@@ -1038,6 +1041,44 @@ and the first of each kind is logged; `stats().gapSince` is the time of the
 first lost capture (or of a failed open), so a reader can say the archive has
 a gap instead of implying it is complete. A host where `node:sqlite` cannot
 load runs without the store and logs `dm-store: open failed` once.
+
+**Reading back: `[agent:dms]`.** One line, answered in the same turn like
+`[agent:who]`:
+
+| form | reply |
+|---|---|
+| `[agent:dms with <name[@peer]>] [words]` | messages between the asking seat and that party, both directions, optionally narrowed by words |
+| `[agent:dms find <words>]` | messages of the asking seat matching the words |
+| `[agent:dms id <id>]` | one whole body, cut at 16 KB with the stored byte count |
+| `[agent:dms team]` | lead of a team only: per pair of participants, count, last time and bytes for rows whose `team` is the lead's team; last 24 h by default. No body, snippet or id. A non-lead is refused. |
+
+`since:<n>m|h|d|w`, `limit:<n>` (default 10, max 30) and `before:<id>` (paging)
+go inside the bracket. List lines carry id, UTC time, `to X` / `from X`,
+outcome, bytes and a snippet of at most 160 characters. Words are matched with
+FTS5, each word quoted, so `NEAR`, `*`, `"` and `:` in them are plain text.
+
+*Who sees what.* `dm-store.js` `search` / `get` take `who = { name, gen }` of
+the asking local seat (its `createdAt`). A row is visible only when the seat
+was its local sender (`from_name`, `from_gen`, `from_peer IS NULL`) or its
+local recipient (`to_*` likewise); the filter is in the SQL WHERE, so no row,
+count or snippet reaches anyone else. A seat created later under the same name
+has another `createdAt` and sees nothing of the old one. A dm sent by a
+subagent is stored under `seat/label` and is not the seat's own. `ticket_hint`
+never grants access. The intent is enabled wherever `dm` is; a bash session,
+a clone and a subagent get nothing. No clodexctl verb, remote route or peer
+wire call reads the store.
+
+*Inert output.* The reply is headed `[dms] historical, read-only: N of M
+matching, store since <date>`, plus `archive has gaps since <date>` when
+`stats()` reports failures or a gap. Every body or snippet line is prefixed
+`│ ` and sender lines get `> `, through review-gate.js `quoteBodyLines` and
+`defuseSenderLines` (the delivery quoting), so stored text never starts an
+intent. The reply goes to the asking seat only; stored text is never
+re-delivered as a message from its sender.
+
+*Outcome wording.* `parked`, `held` and `unknown` (and a row with no outcome)
+read as that word plus `(last known)`; `sent` reads `accepted by peer`, never
+as read.
 
 ## Invariants (do not break)
 
