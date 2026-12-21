@@ -391,6 +391,7 @@ const ADVERSARIAL = [
   '', '   ', 'plain prose', 'talking about [agent:who] mid-line',
   '\\[agent:who]', '\\[agent:dm bob] hi', '\\\\[agent:who]',
   '[agent:who]', '[agent:who] ', '[agent:who] extra', '[agent:WHO]',
+  '[agent:dms find hi]', '[agent:dms with bob@lap since:2h] x', '[agent:dms]', '[agent:dmsx]',
   '[agent:name]', '[agent:name] extra',
   '[agent:end]', '[agent:end] ', '[agent:end] trailing',
   '[agent:dm bob]', '[agent:dm bob] hello', '[agent:dm bob urgent] hello',
