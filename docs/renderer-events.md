@@ -1,12 +1,12 @@
 # Renderer event push surface — the other half of the browser contract
 
 The contract map for every event the main process pushes at a renderer.
-`preload.js` invoke/send is the request half of `window.api` (317 endpoints);
+`preload.js` invoke/send is the request half of `window.api` (320 endpoints);
 THIS is the push half. A browser frontend must receive each of these over WS
 exactly as the Electron renderer receives them over `ipcRenderer.on`.
 
 **Authoritative receiver list**: the `ipcRenderer.on(channel, …)` calls in
-`preload.js` (81 channels). This doc maps each to its emission point, its
+`preload.js` (82 channels). This doc maps each to its emission point, its
 payload shape (field NAMES, not full types), and the interception point a web
 host subscribes to.
 
@@ -176,6 +176,8 @@ them.
   `request-open-preferences`, `request-open-peers-dialog`,
   `request-open-operator-clients` (Window ▸ Operator Clients…; the browser menu
   bar has no route to it, since the `opClients:*` channels answer the desktop only),
+  `request-open-messages` (File ▸ Messages…; desktop only, since the `messages:*`
+  channels answer the desktop only),
   `request-open-peer-session` (`id, name`), `request-open-exec-drawer`
   (`name`), `request-open-mcp-drawer` (`name`), `request-open-inbox-drawer`, `request-open-ipc-log`,
   `request-rename-workspace`, `request-switch-session` (`name` — session-manager

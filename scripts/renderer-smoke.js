@@ -33,6 +33,7 @@ const SURFACES = [
   { name: 'Test Box Activity', channel: 'request-open-test-activity', root: '#test-activity-overlay', close: '#test-activity-overlay .dialog-close', dwellMs: 3300, alsoVisible: '#test-output-pane' },
   { name: 'Preferences', channel: 'request-open-preferences', root: '#prefs-overlay', close: '#btn-prefs-cancel', dwellMs: 1800 },
   { name: 'Help', channel: 'request-open-help', root: '#help-overlay', close: '#help-close' },
+  { name: 'Messages', channel: 'request-open-messages', root: '.messages-overlay', close: '.messages-overlay [data-act="close"]' },
 ];
 
 const OPEN_EXCLUSIONS = {
@@ -254,6 +255,8 @@ const STUBS = {
   }),
   'remote:status': () => ({}),
   'opClients:list': () => ({ ok: true, clients: [{ id: 'opc-0000000000000001', label: 'Smoke client', created: 1, revoked: null, grants: [], records: [], inbox: false }] }),
+  'messages:stats': () => ({ ok: true, available: true, retainDays: 90, rows: 1, oldestTs: 1, failures: 0, lastFailureTs: null, gapSince: null }),
+  'messages:search': () => ({ ok: true, rows: [{ id: 'm1', ts: 1, kind: 'dm', fromName: 'a', fromPeer: null, toName: 'b', toPeer: null, outcome: 'delivered', outcomeLabel: 'delivered', bytes: 2, snippet: 'hi' }], total: 1 }),
   'help:index': () => ({ ok: true, sections: [] }),
   'help:page': () => ({}),
   'suiteRunner:activity': () => ({ enabled: true, snapshot: { running: [], waiting: [], recent: [{ id: 'smoke-job', kind: 'test', outcome: 'pass', endedAt: Date.now(), waitMs: 0, runMs: 1000 }] } }),

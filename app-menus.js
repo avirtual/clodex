@@ -841,6 +841,10 @@ function createAppMenus(deps) {
               if (win) win.webContents.send('request-open-discovery');
             },
           },
+          {
+            label: 'Messages…',
+            click: () => sendToFocused('request-open-messages'),
+          },
           { type: 'separator' },
           {
             label: 'Rename Workspace…',

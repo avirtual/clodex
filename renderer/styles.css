@@ -437,7 +437,7 @@ html, body {
    attribute, is deliberate: the chrome of the sidebar footer is core's, so a
    plugin gets a button that looks native without shipping — or being able to
    override — the footer's look. */
-#files-toggle, #inbox-open, #sidebar-footer [data-plugin-footer] {
+#files-toggle, #inbox-open, #messages-open, #sidebar-footer [data-plugin-footer] {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -451,7 +451,7 @@ html, body {
   font-size: 12px;
 }
 
-#files-toggle:hover, #inbox-open:hover, #sidebar-footer [data-plugin-footer]:hover { background: var(--sidebar-hover); color: var(--text); }
+#files-toggle:hover, #inbox-open:hover, #messages-open:hover, #sidebar-footer [data-plugin-footer]:hover { background: var(--sidebar-hover); color: var(--text); }
 .footer-glyph { font-size: 13px; line-height: 1; }
 /* The host creates the badge span unconditionally, so a button whose plugin
    declares no badge() still has one — as a flex item it would otherwise draw
@@ -465,7 +465,7 @@ html, body {
 /* The `#inbox-open, #sidebar-footer [data-plugin-footer]` rule's `display: flex`
    beats the UA's `[hidden] { display: none }`, so the host's `el.hidden = true`
    needs this rule to actually hide anything. */
-#files-toggle[hidden], #sidebar-footer [data-plugin-footer][hidden] { display: none; }
+#files-toggle[hidden], #messages-open[hidden], #sidebar-footer [data-plugin-footer][hidden] { display: none; }
 
 .inbox-count {
   margin-left: auto;
@@ -5825,7 +5825,7 @@ body.web-frontend #sidebar-header {
 .diag-dot { color: var(--warn); }
 
 #sidebar-footer { padding: var(--sp-2); border-top: 1px solid var(--border); }
-#files-toggle, #inbox-open, #sidebar-footer [data-plugin-footer] {
+#files-toggle, #inbox-open, #messages-open, #sidebar-footer [data-plugin-footer] {
   height: auto;
   padding: 6px var(--sp-2);
   font-size: var(--fs-sm);
@@ -7234,3 +7234,18 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main { top: var(--rail-t
 .opclients-check { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .opclients-check input { width: auto; }
 .opclients-grants input { width: auto; padding: 0; }
+
+.messages-dialog { width: 900px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.messages-head { color: var(--text-dim); font-size: 12px; }
+.messages-head:empty { display: none; }
+.messages-filters { display: flex; gap: 8px; }
+.messages-filters input { flex: 1 1 auto; }
+.messages-empty.hidden, .messages-more.hidden, .messages-body.hidden { display: none; }
+.messages-list { flex: 1 1 auto; min-height: 120px; overflow: auto; }
+.messages-row { display: grid; grid-template-columns: 150px 220px 140px 70px 1fr; gap: 8px; padding: 4px 2px; border-top: 1px solid var(--border); cursor: pointer; font-size: 12px; }
+.messages-row:hover { background: var(--sidebar-hover); }
+.messages-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.messages-size { text-align: right; }
+.messages-more { align-self: center; }
+.messages-body { max-height: 40vh; overflow: auto; margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; word-break: break-word; user-select: text; font-family: var(--mono-font, monospace); font-size: 12px; }
+.messages-spacer { flex: 1 1 auto; }

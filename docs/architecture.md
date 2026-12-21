@@ -1948,6 +1948,9 @@ and are not, which is why the judgement worth testing is pushed down here.
   revokes operator clients and edits each one's per-team grants, record scopes and
   inbox flag through the `opClients:*` channels. The created key lives only in
   the open dialog and is dropped when its panel or the dialog closes.
+- **messages-dialog.js** — File ▸ Messages…: the operator's read-only search
+  over the whole message store through the desktop-only `messages:*` channels;
+  every body and snippet is set as text. Built only off the web bundle.
 - **login-owed.js** — the pure decision behind the sidebar notice that the proxy
   can no longer refresh the Claude login (`proxy.auth_refresh.stalled`): given
   the proxy payloads, is the notice shown and what does it say; names the

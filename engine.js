@@ -2742,6 +2742,7 @@ const toolCache = createToolCache({ whichBin });
     enableOpAssistant,
     getOpAssistant: () => opAssistant,
     operatorClients,
+    getDmStore: () => dmStore,
     syncTerminalReports,
     getCtlService: () => ctlService,
     getBashLive: () => bashLive,

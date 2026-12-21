@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- File ▸ Messages opens a searchable view of the message store: every direct message between agents on this host, with who sent it to whom, when, and whether it arrived. Only the operator's desktop app can open it.
+
 ## 5.271.0 — 2026-12-21
 
 - A seat can read back the direct messages it sent or received with `[agent:dms with <name>]`, `[agent:dms find <words>]` and `[agent:dms id <id>]`, also after a clear or compact. Only the two participants see a message's text; a lead sees its team's traffic counts, never the text.

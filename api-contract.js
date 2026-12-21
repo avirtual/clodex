@@ -556,6 +556,10 @@ const API_CONTRACT = [
   { name: 'setSessionGrantable', kind: 'invoke', channel: 'session:setGrantable' },
   { name: 'helpIndex', kind: 'invoke', channel: 'help:index' },
   { name: 'helpPage', kind: 'invoke', channel: 'help:page' },
+  { name: 'onRequestOpenMessages', kind: 'on', channel: 'request-open-messages' },
+  { name: 'messagesStats', kind: 'invoke', channel: 'messages:stats' },
+  { name: 'messagesSearch', kind: 'invoke', channel: 'messages:search' },
+  { name: 'messagesGet', kind: 'invoke', channel: 'messages:get' },
 ];
 
 module.exports = { API_CONTRACT };

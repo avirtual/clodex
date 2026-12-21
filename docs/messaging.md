@@ -988,8 +988,8 @@ seats get a request/response channel whose reply is the caller's own tool result
 ## 8. Message store (dm-store.js)
 
 Every host keeps the direct messages its agents and its operator write in
-`<userData>/dm-store.sqlite` (mode 0600). Only its two
-participants read a message's text back, through `[agent:dms]` (below).
+`<userData>/dm-store.sqlite` (mode 0600). Among seats, only its two
+participants read a message's text back, through `[agent:dms]` (below); the operator reads all of it in the desktop app's Messages view.
 
 **Captured**, one row per logical message, at the dm call sites only (never in
 `_deliverMessage`, which the system notices share with mtype `'dm'`):
@@ -1083,6 +1083,30 @@ re-delivered as a message from its sender.
 *Outcome wording.* `parked`, `held` and `unknown` (and a row with no outcome)
 read as that word plus `(last known)`; `sent` reads `accepted by peer`, never
 as read.
+
+**Operator view: File ▸ Messages.** The desktop app's Messages dialog
+(`renderer/lib/messages-dialog.js`, also opened by the sidebar footer's
+Messages button) reads every row, with no participant filter, through
+`dm-store.js` `searchAll({ query, name, peer, kind, sinceTs, limit, beforeId })`
+and `getAny(id)`, a separate pair from the seat reader's `search` / `get`.
+It offers words (quoted by `ftsQuery`, as above; empty lists by time), a
+participant filter (a case-insensitive substring of either side's name) and
+a since choice (1, 7 or 30 days, or all), and lists rows newest first, 50 per
+page with a More control: local time, `from → to` (`@peer` when remote), the
+outcome in the seat reader's wording, bytes and a one-line snippet. A click
+shows the whole stored body. The header gives the row count, the oldest date
+and `archive has gaps since <date>` under the same rule as `[agent:dms]`.
+Empty states: store off (retain days 0), store unavailable, no match. Bodies
+and snippets are set as text, never markup; nothing is linked, parsed as an
+intent or sent. The view has no write action.
+
+*Who can reach it.* Only the IPC channels `messages:stats`,
+`messages:search` and `messages:get` (ipc-handlers.js), and each refuses any
+sender whose surface is not `desktop`, so the web and phone frontends get an
+error. The web menu bar has no route and the web bundle never builds the
+dialog. No intent, exec command, clodexctl verb, remote route, peer-wire call
+or plugin API reaches `searchAll` / `getAny` (pinned in
+`test/messages-view.test.js`).
 
 ## Invariants (do not break)
 
