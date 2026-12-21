@@ -1346,7 +1346,7 @@ lane run is never repicked, rerouted, moved or resubmitted: a lost connection,
 a restart or any other ambiguous end is `result unknown`. A green reply is one
 line: `lane <name> on <runner> at <40-char commit>: pass <p>, fail <f>, tests
 <t>[, skipped <s>], <n>s wall`; red, timeout and no-summary keep their wording
-headed `lane <name> at <commit>:`. The loop's verify, post-merge and shadow
+headed `lane <name> at <commit>:`. The skipped number is the last stdout line that starts, after an optional `#` or `ℹ`, with `skipped` in any letter case, an optional colon and a number, then ends or continues after a space (`skipped: 2`, `# skipped 2`, `SKIPPED: 37 tests not run`). The loop's verify, post-merge and shadow
 runs never read `lanes`.
 
 `[agent:team runner queue:<minutes>|off]` (lead only, a runner must be set)
