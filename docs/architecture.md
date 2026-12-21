@@ -1122,7 +1122,8 @@ accept teardown removes.
 - **dm-store.js** — `createDmStore(deps)`, the per-host archive of direct
   messages: `<userData>/dm-store.sqlite` (mode 0600, `node:sqlite`), table `dm`
   plus the external-content FTS5 table `dm_fts` kept in step by triggers.
-  `record` / `outcome` / `sweep` / `stats` / `close` never throw; failures are
+  `record` / `outcome` / `sweep` / `stats` / `search` / `get` / `teamTraffic` /
+  `close` never throw; failures are
   counted and surface as `stats().gapSince`. engine.js builds it for both hosts
   and hands it to session-manager.js as `getDmStore`; the capture call sites are
   session-manager.js `_handleIntent` (dm case), `deliverAsOperator`,

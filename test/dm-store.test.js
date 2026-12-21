@@ -731,7 +731,7 @@ test('dms intent: a subagent and a dm-gated seat are refused; an unknown id read
     const r1 = await ask(h.app, 'alice', `[agent:dms id ${foreign}]`);
     const r2 = await ask(h.app, 'alice', '[agent:dms id nope]');
     assert.strictEqual(r1.replace(foreign, 'ID'), r2.replace('nope', 'ID'));
-    h.persistence.upsert({ name: 'alice', intents: ['who'] });
+    h.app.persistence.upsert({ name: 'alice', intents: ['who'] });
     const got = [];
     await h.app.m._handleIntent('alice', parseIntent(`[agent:dms id ${id}]`), { replyTo: (t) => { got.push(t); } });
     assert.strictEqual(got.length, 1);
@@ -764,7 +764,8 @@ test('authority: only engine and session-manager reach the store; no remote rout
   const { execFileSync } = require('node:child_process');
   const repo = path.join(__dirname, '..');
   const grep = (re) => execFileSync('git', ['grep', '-l', '-E', re, '--', '*.js', ':!test/**', ':!cli/test/**'], { cwd: repo, encoding: 'utf8' }).split('\n').filter(Boolean).sort();
-  assert.deepStrictEqual(grep("require\\('\\./dm-store'\\)"), ['engine.js', 'session-manager.js']);
+  assert.deepStrictEqual(grep("require\\('\\./dm-store'\\)"), ['engine.js', 'session-manager.js', 'stores.js']);
+  assert.match(fs.readFileSync(path.join(repo, 'stores.js'), 'utf8'), /const \{ sanitizeRetainDays, DM_RETAIN_DAYS_DEFAULT \} = require\('\.\/dm-store'\);/);
   assert.deepStrictEqual(grep('getDmStore'), ['engine.js', 'session-manager.js']);
   const remote = fs.readFileSync(path.join(repo, 'remote.js'), 'utf8');
   assert.ok(remote.includes("'/api/dm'"), 'ENTER: the route table is in remote.js');
