@@ -1920,6 +1920,20 @@ test('pending drain (hook): each handed-over entry spools one delivered.jsonl li
   assert.strictEqual(lines[1].head.length, 200);
 });
 
+test('pending drain (hook): an entry carrying a store row id spools it as dm; an entry without one spools no dm key', () => {
+  const REGISTRY_DIR = tmp();
+  const h = mk(REGISTRY_DIR);
+  h.setupClaudeHook('dlv3');
+  parkFor(REGISTRY_DIR, 'dlv3', {
+    '0001.json': { text: 'with row', dm: 'row-uuid-1' },
+    '0002.json': { text: 'old format' },
+  });
+  runPending(REGISTRY_DIR, 'dlv3', JSON.stringify({ hook_event_name: 'UserPromptSubmit' }));
+  const lines = fs.readFileSync(pathFor(REGISTRY_DIR, 'dlv3', 'delivered'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.deepStrictEqual(lines.map((e) => [e.file, e.dm]), [['0001.json', 'row-uuid-1'], ['0002.json', undefined]]);
+  assert.strictEqual('dm' in lines[1], false);
+});
+
 test('pending drain (hook): a subagent input spools no delivered.jsonl line', () => {
   const REGISTRY_DIR = tmp();
   const h = mk(REGISTRY_DIR);

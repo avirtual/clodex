@@ -10,7 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { parkDelivery, drainPending, hasPending, hasActivePending, countPending, peekPending, oldestActiveParkTs, allParkedTexts, parkIdInUse, claimParkedById, claimParkedByKey, agentDir, claimsDir, rehomeOrphans } = require('../pending-store');
+const { parkDelivery, drainPending, parkedDms, hasPending, hasActivePending, countPending, peekPending, oldestActiveParkTs, allParkedTexts, parkIdInUse, claimParkedById, claimParkedByKey, agentDir, claimsDir, rehomeOrphans } = require('../pending-store');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 function tmpRoot() {
@@ -245,7 +245,7 @@ test('claimParkedByKey claims only the same-key parks of the named agent', () =>
   parkDelivery(root, 'bob', 't3', SEQ(1), 'id003', false, null, 'K');
   assert.strictEqual(countPending(root, 'alice'), 2, 'ENTER: alice must hold both of her parks');
   assert.strictEqual(countPending(root, 'bob'), 1, 'ENTER: bob must hold his same-key park');
-  assert.deepStrictEqual(claimParkedByKey(root, 'alice', 'K'), { ids: ['id001'], claimed: 1 });
+  assert.deepStrictEqual(claimParkedByKey(root, 'alice', 'K'), { ids: ['id001'], claimed: 1, dms: [] });
   assert.deepStrictEqual(drainPending(root, 'alice', 't'), ['t2'],
     'the OTHER-key park is a different message and must survive the claim');
   assert.deepStrictEqual(drainPending(root, 'bob', 't'), ['t3'],
@@ -253,7 +253,7 @@ test('claimParkedByKey claims only the same-key parks of the named agent', () =>
 
   parkDelivery(root, 'carol', 't4', SEQ(1), null, false, null, 'K');
   assert.strictEqual(countPending(root, 'carol'), 1, 'ENTER: carol must hold her id-less keyed park');
-  assert.deepStrictEqual(claimParkedByKey(root, 'carol', 'K'), { ids: [], claimed: 1 },
+  assert.deepStrictEqual(claimParkedByKey(root, 'carol', 'K'), { ids: [], claimed: 1, dms: [] },
     'an id-less park is still a claim: reported as a count only, it is the one the busy path writes, and a '
     + 'bare id list makes the supersede invisible on exactly that path');
   assert.strictEqual(countPending(root, 'carol'), 0,
@@ -620,4 +620,37 @@ test('t2035 an own-pid claim from an earlier launch is rehomed; one carrying thi
   fs.renameSync(agentDir(root, 'a'), live);
   assert.deepStrictEqual(drainPending(root, 'a', claimTag('boot')), []);
   assert.deepStrictEqual(fs.readdirSync(live), ['0002.json']);
+});
+
+test('t2896 a dm park carries its store row id on disk and every claim hands it back', () => {
+  const root = tmpRoot();
+  parkDelivery(root, 'alice', 'held one', SEQ(1), 'id001', false, 5, 'K1', null, 1, null, 'row-1');
+  parkDelivery(root, 'alice', 'busy one', SEQ(2), null, false, 5, 'K2', null, null, null, 'row-2');
+  parkDelivery(root, 'alice', 'old format', SEQ(3), null, false, 5, 'K3');
+  const payloads = fs.readdirSync(agentDir(root, 'alice')).sort().map((f) => JSON.parse(fs.readFileSync(path.join(agentDir(root, 'alice'), f), 'utf8')));
+  assert.deepStrictEqual(payloads.map((p) => p.dm), ['row-1', 'row-2', undefined]);
+  assert.deepStrictEqual(parkedDms(root, 'alice').sort(), ['row-1', 'row-2']);
+  assert.deepStrictEqual(claimParkedById(root, 'id001'), { name: 'alice', text: 'held one', key: 'K1', held: 1, dm: 'row-1' });
+  assert.deepStrictEqual(claimParkedByKey(root, 'alice', 'K2'), { ids: [], claimed: 1, dms: ['row-2'] });
+  const drained = [];
+  assert.deepStrictEqual(drainPending(root, 'alice', 't', 5, drained), ['old format']);
+  assert.deepStrictEqual(drained, [], 'an old-format record drains with no row id');
+});
+
+test('t2896 a passive park never carries a row id', () => {
+  const root = tmpRoot();
+  parkDelivery(root, 'alice', 'tick', SEQ(1), null, true, null, null, null, null, null, 'row-x');
+  assert.deepStrictEqual(parkedDms(root, 'alice'), []);
+});
+
+test('t2896 drainPending reports drained row ids and the row ids of a dead predecessor\'s discarded mail', () => {
+  const root = tmpRoot();
+  parkDelivery(root, 'alice', 'mine', SEQ(1), null, false, 7, null, null, null, null, 'row-mine');
+  parkDelivery(root, 'alice', 'predecessor', SEQ(2), null, false, 3, null, null, null, null, 'row-dead');
+  parkDelivery(root, 'alice', 'successor', SEQ(3), null, false, 9, null, null, null, null, 'row-next');
+  const drained = [];
+  const dropped = [];
+  assert.deepStrictEqual(drainPending(root, 'alice', 't', 7, drained, dropped), ['mine']);
+  assert.deepStrictEqual([drained, dropped], [['row-mine'], ['row-dead']]);
+  assert.deepStrictEqual(parkedDms(root, 'alice'), ['row-next'], 'the successor\'s park is restored with its row id');
 });

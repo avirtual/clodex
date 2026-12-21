@@ -146,7 +146,7 @@ function parkFileHasId(f, id) {
 // name inherits its predecessor's parked mail (see drainPending). It lives in the
 // PAYLOAD rather than the path so the `<seq>[.<id>].json` grammar and
 // parkFileHasId's segment split stay exactly as they are.
-function parkDelivery(root, name, text, seq, id = null, passive = false, born = null, key = null, ride = null, held = null, supersede = null) {
+function parkDelivery(root, name, text, seq, id = null, passive = false, born = null, key = null, ride = null, held = null, supersede = null, dm = null) {
   const dir = isHeld(root, name) ? heldDir(root, name) : agentDir(root, name);
       // `.passive.` occupies the id segment slot (4 dot-segments) — safe from
       // parkFileHasId collisions because minted resend ids are 5 or 10 base36
@@ -158,6 +158,7 @@ function parkDelivery(root, name, text, seq, id = null, passive = false, born = 
     (typeof key === 'string' && key) ? { key } : null,
     (typeof supersede === 'string' && supersede) ? { supersede } : null,
     (!passive && Number.isFinite(held)) ? { held } : null,
+    (!passive && typeof dm === 'string' && dm) ? { dm } : null,
     (passive && ride && typeof ride.due === 'number')
       ? { due: ride.due, ride: { ticket: ride.ticket || null, kind: ride.kind || null } }
       : null));
@@ -186,7 +187,7 @@ function parkDelivery(root, name, text, seq, id = null, passive = false, born = 
 // Restoring rather than merely refusing is required because THE CLAIM IS
 // DESTRUCTIVE: the dir was renamed away before the first byte was read, so an
 // entry we decline to return and decline to restore is destroyed.
-function drainPending(root, name, tag, expectedBorn = null, drainedIds = null) {
+function drainPending(root, name, tag, expectedBorn = null, drainedDms = null, droppedDms = null) {
   rehomeOrphans(root, name);
   const dir = agentDir(root, name);
   const claim = claimPath(root, `${name}.draining.${tag}`);
@@ -208,10 +209,11 @@ function drainPending(root, name, tag, expectedBorn = null, drainedIds = null) {
       if (!obj || typeof obj.text !== 'string') continue;
       if (typeof expectedBorn === 'number' && typeof obj.born === 'number' && obj.born !== expectedBorn) {
         if (obj.born > expectedBorn) restoreParked(dir, f, raw);
+        else if (Array.isArray(droppedDms) && typeof obj.dm === 'string' && obj.dm) droppedDms.push(obj.dm);
         continue;
       }
       texts.push(obj.text);
-      if (Array.isArray(drainedIds) && typeof obj.id === 'string' && obj.id) drainedIds.push(obj.id);
+      if (Array.isArray(drainedDms) && typeof obj.dm === 'string' && obj.dm) drainedDms.push(obj.dm);
     } catch { /* skip a corrupt entry rather than abort the whole drain */ }
   }
   try { fs.rmSync(claim, { recursive: true, force: true }); } catch {}
@@ -419,6 +421,22 @@ function parkedTextsIn(dir) {
   return out;
 }
 
+function parkedDms(root, name) {
+  const out = [];
+  for (const dir of storeDirs(root, name)) {
+    let files;
+    try { files = fs.readdirSync(dir); } catch { continue; }
+    for (const f of files) {
+      if (!f.endsWith('.json') || f.startsWith('.')) continue;
+      try {
+        const obj = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+        if (obj && typeof obj.dm === 'string' && obj.dm) out.push(obj.dm);
+      } catch {}
+    }
+  }
+  return out;
+}
+
 function parkDirs(root) {
   let names;
   try { names = fs.readdirSync(root); } catch { return []; }
@@ -477,7 +495,8 @@ function claimParkedById(root, id) {
       const text = (obj && typeof obj.text === 'string') ? obj.text : null;
       return text != null
         ? Object.assign({ name, text }, (obj.key && typeof obj.key === 'string') ? { key: obj.key } : null,
-          Number.isFinite(obj.held) ? { held: obj.held } : null)
+          Number.isFinite(obj.held) ? { held: obj.held } : null,
+          (typeof obj.dm === 'string' && obj.dm) ? { dm: obj.dm } : null)
         : null;
     } catch {
       return null; // corrupt entry — treat as gone rather than throw
@@ -489,11 +508,12 @@ function claimParkedById(root, id) {
 }
 
 function claimParkedByKey(root, name, key, field = 'key') {
+  const dms = [];
   const ids = [];
   let claimed = 0;
-  if (typeof key !== 'string' || !key) return { ids, claimed };
+  if (typeof key !== 'string' || !key) return { ids, claimed, dms };
   let files;
-  try { files = storeFiles(root, name).sort((a, b) => (a.f < b.f ? -1 : a.f > b.f ? 1 : 0)); } catch { return { ids, claimed }; }
+  try { files = storeFiles(root, name).sort((a, b) => (a.f < b.f ? -1 : a.f > b.f ? 1 : 0)); } catch { return { ids, claimed, dms }; }
   let n = 0;
   for (const { dir, f } of files) {
     if (!f.endsWith('.json') || f.startsWith('.')) continue;
@@ -504,7 +524,7 @@ function claimParkedByKey(root, name, key, field = 'key') {
     try {
       fs.renameSync(path.join(dir, f), claim);
     } catch (e) {
-      if (e && e.code === 'ENOENT') return { ids, claimed };
+      if (e && e.code === 'ENOENT') return { ids, claimed, dms };
       throw e;
     }
     claimed += 1;
@@ -514,12 +534,13 @@ function claimParkedByKey(root, name, key, field = 'key') {
       const id = (obj && typeof obj.id === 'string' && obj.id)
         || (parts.length === 4 ? parts[2] : null);
       if (id) ids.push(id);
+      if (obj && typeof obj.dm === 'string' && obj.dm) dms.push(obj.dm);
     } catch {}
     finally {
       try { fs.rmSync(claim, { force: true }); } catch {}
     }
   }
-  return { ids, claimed };
+  return { ids, claimed, dms };
 }
 
-module.exports = { isClaimEntry, parkDelivery, drainPending, hideParked, revealParked, heldNames, heldDir, isHeld, rehomeOrphans, hasPending, hasActivePending, countPending, peekPending, oldestActiveParkTs, parkBacklog, oldestDueRide, parkedTexts, allParkedTexts, parkIdInUse, claimParkedById, claimParkedByKey, agentDir, claimsDir, CLAIM_STALE_MS, RESERVED_SEAT_NAMES, LEGACY_CLAIM_RE, CLAIM_TAG_RE, claimTag, isReservedSeatName, isCliConfigSeatName, reservedSeatError };
+module.exports = { isClaimEntry, parkDelivery, drainPending, parkedDms, hideParked, revealParked, heldNames, heldDir, isHeld, rehomeOrphans, hasPending, hasActivePending, countPending, peekPending, oldestActiveParkTs, parkBacklog, oldestDueRide, parkedTexts, allParkedTexts, parkIdInUse, claimParkedById, claimParkedByKey, agentDir, claimsDir, CLAIM_STALE_MS, RESERVED_SEAT_NAMES, LEGACY_CLAIM_RE, CLAIM_TAG_RE, claimTag, isReservedSeatName, isCliConfigSeatName, reservedSeatError };

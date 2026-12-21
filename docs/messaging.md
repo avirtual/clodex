@@ -1008,10 +1008,16 @@ and a relayed dm passing through this host (`_relayClaimedDm`).
 
 **Row.** The id is minted at capture; a retry, a held peer dm flushed on
 reconnect, a drained or resent park and an outbox claim update that row's
-`outcome`, never add one. The id travels on the held/online peer item
-(`dmId`); parks and outbox refs are linked in memory (`_dmParkIds`,
-`_dmRefIds`, capped), so a park drained by the Claude hook, or after a
-restart, stays `parked`. `from_gen` / `to_gen` are the seat record's
+`outcome`, never add one. The id travels with the item: `dmId` on the
+held/online peer item and on the outbox record (stripped before a peer
+claims it), and `dm` on the pending record (pending-store.js
+`parkDelivery`), which every queue a dm passes through carries to its
+re-park (`parkDm`). So the row is marked from disk by whichever path
+drains it: `_drainParkedBatch`, the Claude hook (its `delivered.jsonl`
+line carries `dm`), `resend`, an urgent supersede, and a drain after a
+restart. A pending record written before this field existed drains as
+before, but its row keeps reading `parked`: rows parked before this
+version may read parked although delivered. `from_gen` / `to_gen` are the seat record's
 `createdAt` (null for a peer seat), `team` the sender's team if the sender is
 local, else the recipient's. `ticket_hint` is the first `t<digits>` in the
 masked body: a search hint, never used for access. The body is the original
@@ -1033,6 +1039,14 @@ in this host's outbox), `sent` (the peer accepted it or claimed it; not proof
 it was read), `refused:<code>` (`no-such-agent`, `operator-client-only`,
 `too-large`, `dm-off`, `peer-offline`, `held`, `clone`, `bash-session`,
 `empty`, `other`), `unknown` (timeout, relay without receipt, or ambiguous).
+A parked or queued dm that is dropped undelivered reads
+`refused:no-such-agent` when its seat is deleted (`_dropPendingDir`, a
+deleted seat's inject queue or stream outbox) or the drain discards it as a
+dead predecessor's mail, `refused:park-failed` when a `resend` could not
+re-park it, and `refused:superseded` when an urgent re-send claimed it and
+the urgent copy was parked rather than injected (injected, the superseded
+row reads `delivered`). A store failure on any of these paths is swallowed
+(`_dmOutcome`); it never delays or fails the drain.
 
 **Retention.** `dmStore.retainDays` (Preferences → Waiting messages; default
 90, 0 keeps nothing and turns capture off). `sweep` runs at start and once a

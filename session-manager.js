@@ -9,7 +9,6 @@ const PEER_HELD_SWEEP_MS = 60 * 1000;
 const PEER_HELD_CAP = 20;
 const DM_REF_TTL_MS = 10 * 60 * 1000;
 const DM_REF_CAP = 500;
-const DM_LINK_CAP = 2000;
 
 const REBOOT_MIN_INTERVAL = 5 * 60 * 1000;
 
@@ -896,6 +895,7 @@ function createSessionManager(deps) {
     outboxKnowsOrigin,
     markOutboxOrigin,
     parkDelivery,
+    parkedDms,
     parkIdInUse,
     parseAndValidate,
     parseCtxFile,
@@ -2883,6 +2883,7 @@ function createSessionManager(deps) {
         const readAttn = tailJsonl(pathFor(REGISTRY_DIR, name, 'attn'), (entry) => this._routeAttnEntry(session, entry));
         const readDelivered = tailJsonl(pathFor(REGISTRY_DIR, name, 'delivered'), (entry) => {
           if (!entry || typeof entry !== 'object') return;
+          if (typeof entry.dm === 'string') this._dmOutcome(entry.dm, 'delivered');
           this._broadcast('ipc-message', {
             ts: typeof entry.ts === 'number' ? entry.ts : Date.now(),
             from: 'clodex', to: name, kind: 'delivered',
@@ -3311,11 +3312,12 @@ function createSessionManager(deps) {
       if (typeof s._streamHoldTimer.unref === 'function') s._streamHoldTimer.unref();
     }
 
-    _streamEnqueue(s, item, onSend = null, produce = null, parkKey = null, { parkId = null, fallback = null, onDivert = null, supersede = null } = {}) {
+    _streamEnqueue(s, item, onSend = null, produce = null, parkKey = null, { parkId = null, fallback = null, onDivert = null, supersede = null, parkDm = null } = {}) {
       if (onSend) Object.defineProperty(item, 'onSend', { value: onSend, enumerable: false });
       if (produce) Object.defineProperty(item, 'produce', { value: produce, enumerable: false });
       if (parkKey) Object.defineProperty(item, 'parkKey', { value: parkKey, enumerable: false });
       if (parkId) Object.defineProperty(item, 'parkId', { value: parkId, enumerable: false });
+      if (parkDm) Object.defineProperty(item, 'parkDm', { value: parkDm, enumerable: false });
       if (typeof fallback === 'function') Object.defineProperty(item, 'fallback', { value: fallback, enumerable: false });
       if (typeof onDivert === 'function') Object.defineProperty(item, 'onDivert', { value: onDivert, enumerable: false });
       if (supersede) Object.defineProperty(item, 'supersede', { value: supersede, enumerable: false });
@@ -3364,6 +3366,7 @@ function createSessionManager(deps) {
       const items = s.outbox.splice(0).filter((q) => !q.wire);
       if (!items.length) return;
       if (s._dropHeld) {
+        for (const q of items) this._dmOutcome(q.parkDm, 'refused:no-such-agent');
         log.info('inject', `dropped ${items.length} queued outbox item(s) for ${s.name}: seat deleted`);
         return;
       }
@@ -3387,7 +3390,7 @@ function createSessionManager(deps) {
           continue;
         }
         try {
-          parkDelivery(PENDING_DIR, s.name, text, this._nextParkSeq(), q.parkId || null, false, born, q.parkKey || null, null, null, q.supersede || null);
+          parkDelivery(PENDING_DIR, s.name, text, this._nextParkSeq(), q.parkId || null, false, born, q.parkKey || null, null, null, q.supersede || null, q.parkDm || null);
           const pics = Array.isArray(q.images) && q.images.length ? `, ${q.images.length} image(s) dropped` : '';
           log.warn('inject', `re-parked a queued outbox item for ${s.name} (${reason}, ${text.length} chars${pics})`);
           if (typeof q.onDivert === 'function') { try { q.onDivert('dead'); } catch {} }
@@ -5765,6 +5768,7 @@ function createSessionManager(deps) {
 
     _dropPendingDir(name) {
       if (!PENDING_DIR || typeof name !== 'string' || !/^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/.test(name)) return;
+      try { this._dmOutcomes(typeof parkedDms === 'function' ? parkedDms(PENDING_DIR, name) : [], 'refused:no-such-agent'); } catch {}
       try {
         fs.rmSync(pendingAgentDir(PENDING_DIR, name), { recursive: true, force: true });
         fs.rmSync(pendingHeldDir(PENDING_DIR, name), { recursive: true, force: true });
@@ -7161,7 +7165,7 @@ function createSessionManager(deps) {
         const held = session._injectQueue.splice(0);
         for (const e of held) {
           if (e && typeof e.produce === 'function') this._streamEnqueueSystem(session, '', e.produce, 'queued flush');
-          else if (e && e.opts) this._streamEnqueueSystem(session, e.text, null, 'queued flush', null, e.opts.parkKey || null, e.opts.supersede ? { supersede: e.opts.supersede } : {});
+          else if (e && e.opts) this._streamEnqueueSystem(session, e.text, null, 'queued flush', null, e.opts.parkKey || null, { ...(e.opts.supersede ? { supersede: e.opts.supersede } : {}), ...(e.opts.parkDm ? { parkDm: e.opts.parkDm } : {}) });
           else this._streamEnqueueSystem(session, e, null, 'queued flush');
         }
         return;
@@ -7217,7 +7221,7 @@ function createSessionManager(deps) {
         }
         const opts = (e && e.opts) || {};
         try {
-          parkDelivery(PENDING_DIR, session.name, text, this._nextParkSeq(), opts.parkId || null, false, born, opts.parkKey || null, null, null, opts.supersede || null);
+          parkDelivery(PENDING_DIR, session.name, text, this._nextParkSeq(), opts.parkId || null, false, born, opts.parkKey || null, null, null, opts.supersede || null, opts.parkDm || null);
           parked++;
           if (e && typeof e.produce === 'function' && typeof opts.onDivert === 'function') {
             try { opts.onDivert(session._dead ? 'dead' : why); } catch {}
@@ -7780,7 +7784,7 @@ function createSessionManager(deps) {
                 if (disposition === 'injected') { armed = this._armDmConfirm(intent.target, senderName, disposition) || null; return; }
                 if (armed) this._retractDmConfirm(intent.target, armed);
                 armed = null;
-              }));
+              }), dmId ? { dmId } : {});
             this._dmGateOutcome(dmId, r);
             if (r.parked || r.held) {
               const parkId = r.parked || null;
@@ -7879,9 +7883,9 @@ function createSessionManager(deps) {
           if (!target || target._dead) {
             let kept = false;
             if (getPersistence().get(claimed.name)) {
-              try { parkDelivery(PENDING_DIR, claimed.name, claimed.text, this._nextParkSeq(), intent.id, false, this._bornFor(claimed.name), claimed.key, null, claimed.held ?? null); kept = true; } catch {}
+              try { parkDelivery(PENDING_DIR, claimed.name, claimed.text, this._nextParkSeq(), intent.id, false, this._bornFor(claimed.name), claimed.key, null, claimed.held ?? null, null, claimed.dm || null); kept = true; } catch {}
             }
-            if (!kept) this._dmOutcome(this._dmLinked('_dmParkIds', intent.id), 'refused:no-such-agent');
+            if (!kept) this._dmOutcome(claimed.dm, 'refused:no-such-agent');
             reply(kept
               ? `${claimed.name} is not running; kept parked as ${intent.id} — it delivers when the seat resumes.`
               : `can't deliver "${intent.id}": ${claimed.name} is gone. The message was:\n${claimed.text}`);
@@ -7896,14 +7900,15 @@ function createSessionManager(deps) {
           });
           if (verdict.hold) {
             let reparked = false;
-            try { parkDelivery(PENDING_DIR, target.name, claimed.text, this._nextParkSeq(), intent.id, false, this._bornFor(target.name), claimed.key, null, claimed.held ?? null); reparked = true; } catch {}
+            try { parkDelivery(PENDING_DIR, target.name, claimed.text, this._nextParkSeq(), intent.id, false, this._bornFor(target.name), claimed.key, null, claimed.held ?? null, null, claimed.dm || null); reparked = true; } catch {}
+            if (!reparked) this._dmOutcome(claimed.dm, 'refused:park-failed');
             reply(reparked
               ? `${target.name} is ${verdict.reason}; re-parked as ${intent.id} — it'll deliver after the dialog is answered.`
               : `${target.name} is ${verdict.reason} and re-parking failed, so nothing holds ${intent.id} any more. The message was:\n${claimed.text}`);
             break;
           }
-          this._injectText(target, claimed.text, { parkable: true, parkId: intent.id, parkKey: claimed.key || null });
-          this._dmOutcome(this._dmLinked('_dmParkIds', intent.id), 'delivered');
+          this._injectText(target, claimed.text, { parkable: true, parkId: intent.id, parkKey: claimed.key || null, parkDm: claimed.dm || null });
+          this._dmOutcome(claimed.dm, 'delivered');
           const origin = (claimed.text.match(/^\[agent:from (\S+)\]/) || [])[1] || senderName;
           this._sendToSession(target.name, 'session-mention', target.name, 'dm', origin);
           reply(`released ${intent.id} to ${claimed.name} — it injects at the next safe moment; if a draft is open there it re-parks under the same id.`);
@@ -8318,7 +8323,7 @@ function createSessionManager(deps) {
         if (typeof onWrite === 'function') onWrite(disposition, why);
       });
       try {
-        this._deliverMessage(name, 'user', body, 'dm', '', fire, null, null, null, rid);
+        this._deliverMessage(name, 'user', body, 'dm', '', fire, null, null, null, rid, ...(dmId ? [null, dmId] : []));
       } catch (e) {
         this._dmOutcome(dmId, 'unknown');
         log.error('session', `operator delivery to ${name} failed: ${(e && e.message) || e}`);
@@ -10094,10 +10099,11 @@ function createSessionManager(deps) {
         return r;
       }
       const supersede = opts && typeof opts.supersede === 'string' && opts.supersede ? opts.supersede : null;
+      const dm = opts && typeof opts.dmId === 'string' && opts.dmId ? opts.dmId : null;
       if (this._assistantPolicy(targetName) && !this._isSystemSender(senderTag)) return { error: `${targetName} takes messages only from its operator client` };
       const target = this.sessions.get(targetName);
       if (!target) {
-        const gap = this._parkInCtxGap(targetName, senderTag, body, 'dm', tag, onWrite, dmContentKey(senderTag, body), supersede);
+        const gap = this._parkInCtxGap(targetName, senderTag, body, 'dm', tag, onWrite, dmContentKey(senderTag, body), supersede, dm);
         if (gap) return gap;
       }
       if (!target || !target.agentType) return { error: `no such agent "${targetName}"` };
@@ -10118,7 +10124,7 @@ function createSessionManager(deps) {
         }
         const parkId = canPark
           ? this._parkHeldDelivery(target, this._buildDeliveryText(target, senderTag,
-            typeof parkBody === 'string' && parkBody ? parkBody : body, 'dm', tag), key, supersede)
+            typeof parkBody === 'string' && parkBody ? parkBody : body, 'dm', tag), key, supersede, dm)
           : null;
         // onWrite fires for a park but never for a bare hold, and passes 'parked' explicitly:
         // an argument-less call reads as 'injected' to a caller confirming a write.
@@ -10127,13 +10133,15 @@ function createSessionManager(deps) {
           ? { parked: parkId, reason: verdict.reason, noUrgent: verdict.noUrgent, waiting: this._parkWaiting(target.name) }
           : { held: verdict.reason, noUrgent: verdict.noUrgent };
       }
-      const superseded = urgent === true ? claimParkedByKey(PENDING_DIR, targetName, key) : null;
-      if (opts && opts.parkBehindQueue === true && this._parkBehindQueue(target, senderTag, body, tag, key)) {
+      const claim = urgent === true ? claimParkedByKey(PENDING_DIR, targetName, key) : null;
+      const { dms: claimedDms = null, ...superseded } = claim || {};
+      if (Array.isArray(claimedDms) && claimedDms.length) onWrite = this._dmSupersededOnWrite(claimedDms, onWrite);
+      if (opts && opts.parkBehindQueue === true && this._parkBehindQueue(target, senderTag, body, tag, key, dm)) {
         if (typeof onWrite === 'function') { try { onWrite('parked'); } catch {} }
         return superseded && superseded.claimed > 0 ? { queued: true, superseded } : { queued: true };
       }
       this._deliverMessage(targetName, senderTag, body, 'dm', tag, onWrite, key, null,
-        opts && typeof opts.rebody === 'function' ? opts.rebody : null, null, supersede);
+        opts && typeof opts.rebody === 'function' ? opts.rebody : null, null, supersede, dm);
       return superseded && superseded.claimed > 0 ? { queued: true, superseded } : { queued: true };
     }
 
@@ -10426,22 +10434,25 @@ function createSessionManager(deps) {
       };
     }
 
-    _dmLink(map, key, id) {
-      if (!id || typeof key !== 'string' || !key) return;
-      const m = this[map] || (this[map] = new Map());
-      m.delete(key);
-      m.set(key, id);
-      while (m.size > DM_LINK_CAP) m.delete(m.keys().next().value);
+    _dmOutcomes(ids, value) {
+      if (!Array.isArray(ids)) return;
+      for (const id of ids) this._dmOutcome(id, value);
     }
 
-    _dmLinked(map, key) {
-      const m = this[map];
-      return m && typeof key === 'string' ? m.get(key) || null : null;
+    _dmSupersededOnWrite(dms, onWrite) {
+      if (typeof onWrite !== 'function') {
+        this._dmOutcomes(dms, 'refused:superseded');
+        return onWrite;
+      }
+      return (disposition, ...rest) => {
+        this._dmOutcomes(dms, disposition === 'injected' ? 'delivered' : 'refused:superseded');
+        return onWrite(disposition, ...rest);
+      };
     }
 
     _dmGateOutcome(id, r) {
       if (!id || !r) return;
-      if (r.parked) { this._dmLink('_dmParkIds', r.parked, id); this._dmOutcome(id, 'parked'); }
+      if (r.parked) this._dmOutcome(id, 'parked');
       else if (r.held) this._dmOutcome(id, 'refused:held');
       else if (r.error) this._dmOutcome(id, dmRefusalOutcome(r.error));
     }
@@ -10513,10 +10524,9 @@ function createSessionManager(deps) {
       if (this._knownDmOrigins.has(origin) || outboxKnowsOrigin(OUTBOX_DIR, origin)) {
         const seatSess = SYSTEM_SENDERS.has(senderName) ? this.sessions.get(senderName) : null;
         const r = enqueueOutbox(OUTBOX_DIR, origin,
-          { from: senderName, to: name, body, urgent, ts: Date.now(), ref, task, seat: !!(seatSess && seatSess.agentType && !seatSess._dead) },
+          { from: senderName, to: name, body, urgent, ts: Date.now(), ref, task, seat: !!(seatSess && seatSess.agentType && !seatSess._dead), ...(dmId ? { dmId } : {}) },
           this._nextParkSeq());
         if (!r.ok) return fail(`could not queue for ${target}: ${r.error} (ref ${ref})`);
-        this._dmLink('_dmRefIds', ref, dmId);
         this._dmOutcome(dmId, 'held');
         if (getRemoteServer()) { try { getRemoteServer().notifyDmMail(origin); } catch {} }
         this._broadcast('ipc-message', { type: 'dm', from: senderName, to: `${name}@${origin}`, body: `WIRE→${origin} (outbox) [${ref}]: ${body}` });
@@ -10671,7 +10681,7 @@ function createSessionManager(deps) {
           log.info('peer', `claimed dm from ${senderTag} dropped — no local agent "${m.to}"`);
           continue;
         }
-        const r = this._gatedDeliver(m.to, senderTag, m.body || '', m.urgent === true, '', dmId ? this._dmOnWrite(dmId) : null);
+        const r = this._gatedDeliver(m.to, senderTag, m.body || '', m.urgent === true, '', dmId ? this._dmOnWrite(dmId) : null, dmId ? { dmId } : {});
         this._dmGateOutcome(dmId, r);
         if (refKey && (r.queued || r.parked)) this._dmRefRemember(refKey, r);
         this._broadcast('ipc-message', { type: 'dm', from: senderTag, to: m.to, body: `WIRE←${peerLabel}: ${m.body || ''}` });
@@ -10825,14 +10835,14 @@ function createSessionManager(deps) {
       return `${prefix}${inline} ${body}${trailer ? ' ' + trailer : ''}`;
     }
 
-    _deliverMessage(targetName, senderName, body, mtype, tag = '', onWrite = null, parkKey = null, images = null, rebody = null, ref = null, supersede = null) {
+    _deliverMessage(targetName, senderName, body, mtype, tag = '', onWrite = null, parkKey = null, images = null, rebody = null, ref = null, supersede = null, dm = null) {
       const target = this.sessions.get(targetName);
       if (!target) {
         if (!this._ctxGapHold(targetName)) return;
         if (Array.isArray(images) && images.length) log.warn('inject', `reload gap for ${targetName}: ${images.length} image(s) dropped, the message is parked as text`);
         let parkBody = null;
         if (rebody) { try { parkBody = rebody('parked'); } catch { parkBody = null; } }
-        this._parkInCtxGap(targetName, senderName, typeof parkBody === 'string' && parkBody ? parkBody : body, mtype, tag, onWrite, parkKey, supersede);
+        this._parkInCtxGap(targetName, senderName, typeof parkBody === 'string' && parkBody ? parkBody : body, mtype, tag, onWrite, parkKey, supersede, dm);
         return;
       }
       if (target.clone) return;
@@ -10859,11 +10869,12 @@ function createSessionManager(deps) {
         const item = { text: defangTeammateTag(plainText()), images: pics, origin: senderName === 'user' && this._isSystemSender(senderName) ? 'operator' : 'system' };
         if (typeof ref === 'string' && ref) Object.defineProperty(item, 'ref', { value: ref, enumerable: false });
         this._streamEnqueue(target, item, fire ? () => fire('injected') : null, null, parkKey,
-          { ...(fire ? { onDivert: (why) => fire('parked', why) } : {}), supersede });
-      } else if (!this._maybeParkDelivery(target, () => textFor('parked'), parkKey, supersede)) {
+          { ...(fire ? { onDivert: (why) => fire('parked', why) } : {}), supersede, ...(dm ? { parkDm: dm } : {}) });
+      } else if (!this._maybeParkDelivery(target, () => textFor('parked'), parkKey, supersede, dm)) {
         this._injectText(target, fire && rebody ? '' : plainText(), {
           parkable: true,
           parkKey,
+          ...(dm ? { parkDm: dm } : {}),
           supersede,
           human: senderName === 'user' && this._isSystemSender(senderName),
           // A park via the fire-time divert is durable too; onDivert reports 'parked' so an observer
@@ -10985,11 +10996,11 @@ function createSessionManager(deps) {
       return randBase36(10);
     }
 
-    _parkHeldDelivery(target, finalText, key = null, supersede = null) {
+    _parkHeldDelivery(target, finalText, key = null, supersede = null, dm = null) {
       if (supersede) this._dropSuperseded(target, supersede);
       const id = this._mintParkId();
       try {
-        parkDelivery(PENDING_DIR, target.name, finalText, this._nextParkSeq(), id, false, this._bornFor(target.name), key, null, Date.now(), supersede);
+        parkDelivery(PENDING_DIR, target.name, finalText, this._nextParkSeq(), id, false, this._bornFor(target.name), key, null, Date.now(), supersede, dm);
       } catch (e) {
         log.error('inject', `park-on-hold failed for ${target.name}: ${e.message}`);
         return null;
@@ -11004,13 +11015,13 @@ function createSessionManager(deps) {
       return rec && rec.respawn && rec.state !== 'failed' ? rec : null;
     }
 
-    _parkInCtxGap(name, senderTag, body, mtype, tag, onWrite, key, supersede = null) {
+    _parkInCtxGap(name, senderTag, body, mtype, tag, onWrite, key, supersede = null, dm = null) {
       if (!this._ctxGapHold(name)) return null;
       let entry = null;
       try { entry = getPersistence().get(name); } catch {}
       if (!entry) return null;
       const text = this._buildDeliveryText({ name, agentType: entry.type, io: entry.io }, senderTag, body, mtype || 'dm', tag);
-      const parkId = this._parkHeldDelivery({ name }, text, key || null, supersede);
+      const parkId = this._parkHeldDelivery({ name }, text, key || null, supersede, dm);
       if (!parkId) return { held: this.ctxHoldState(name) };
       if (typeof onWrite === 'function') { try { onWrite('parked'); } catch {} }
       return { parked: parkId, reason: this.ctxHoldState(name), waiting: this._parkWaiting(name) };
@@ -11033,9 +11044,11 @@ function createSessionManager(deps) {
         return [];
       }
       const before = parkBacklog(PENDING_DIR, session.name);
-      const drainedIds = [];
-      const texts = drainPending(PENDING_DIR, session.name, tag, this._bornFor(session.name), drainedIds);
-      for (const id of drainedIds) this._dmOutcome(this._dmLinked('_dmParkIds', id), 'delivered');
+      const drainedDms = [];
+      const droppedDms = [];
+      const texts = drainPending(PENDING_DIR, session.name, tag, this._bornFor(session.name), drainedDms, droppedDms);
+      this._dmOutcomes(drainedDms, 'delivered');
+      this._dmOutcomes(droppedDms, 'refused:no-such-agent');
       this._logParkDrain(session.name, cause, texts.length, before.oldestAt);
       return texts;
     }
@@ -11126,11 +11139,11 @@ function createSessionManager(deps) {
       return woke;
     }
 
-    _parkBehindQueue(target, senderTag, body, tag, key = null) {
+    _parkBehindQueue(target, senderTag, body, tag, key = null, dm = null) {
       if (!target || target.agentType !== 'claude' || target.io === 'stream' || target._dead) return false;
       if (!(target._injectPtyQueue && target._injectPtyQueue.length > 0) && !this._turnStartPending(target)) return false;
       try {
-        parkDelivery(PENDING_DIR, target.name, this._buildDeliveryText(target, senderTag, body, 'dm', tag), this._nextParkSeq(), null, false, this._bornFor(target.name), key);
+        parkDelivery(PENDING_DIR, target.name, this._buildDeliveryText(target, senderTag, body, 'dm', tag), this._nextParkSeq(), null, false, this._bornFor(target.name), key, null, null, null, dm);
       } catch (e) {
         log.error('inject', `park-behind-queue failed for ${target.name}: ${e.message} — injecting instead`);
         return false;
@@ -11140,14 +11153,14 @@ function createSessionManager(deps) {
       return true;
     }
 
-    _maybeParkDelivery(target, finalText, key = null, supersede = null) {
+    _maybeParkDelivery(target, finalText, key = null, supersede = null, dm = null) {
       if (!target || !drainsParkedMail(target.agentType) || target._dead) return false;
       const typing = Date.now() - (target.lastUserInputTs || 0) < INJECT_QUIET_MS;
       const busy = target.activityState === 'thinking';
       if (!typing && !busy && !this._ctxHoldReason(target)) return false;
       try {
         const text = typeof finalText === 'function' ? finalText() : finalText;
-        parkDelivery(PENDING_DIR, target.name, text, this._nextParkSeq(), null, false, this._bornFor(target.name), key, null, null, supersede);
+        parkDelivery(PENDING_DIR, target.name, text, this._nextParkSeq(), null, false, this._bornFor(target.name), key, null, null, supersede, dm);
       } catch (e) {
         log.error('inject', `park failed for ${target.name}: ${e.message} — injecting instead`);
         return false;
@@ -11239,6 +11252,7 @@ function createSessionManager(deps) {
             fallback: typeof opts.fallback === 'function' ? opts.fallback : null,
             onDivert: typeof opts.onDivert === 'function' ? opts.onDivert : null,
             supersede: typeof opts.supersede === 'string' ? opts.supersede : null,
+            parkDm: typeof opts.parkDm === 'string' ? opts.parkDm : null,
           });
         return;
       }
@@ -11254,7 +11268,7 @@ function createSessionManager(deps) {
         this._checkCodexStall(session);
         return;
       }
-      const baseDivert = opts.parkable ? this._parkDivertFor(session, opts.parkId || null, opts.parkKey || null) : null;
+      const baseDivert = opts.parkable ? this._parkDivertFor(session, opts.parkId || null, opts.parkKey || null, opts.parkDm || null) : null;
       // The divert runs after produce, so a caller told 'injected' can still be parked; onDivert
       // lets it correct itself.
       const onDivert = typeof opts.onDivert === 'function' ? opts.onDivert : null;
@@ -11272,6 +11286,7 @@ function createSessionManager(deps) {
       if (onDivert) qopts.onDivert = onDivert;
       if (opts.parkId) qopts.parkId = opts.parkId;
       if (opts.parkKey) qopts.parkKey = opts.parkKey;
+      if (opts.parkDm) qopts.parkDm = opts.parkDm;
       if (opts.supersede) qopts.supersede = opts.supersede;
       if (opts.human === true) qopts.human = true;
       this._injectQueueFor(session).enqueue(produce ? '' : text, Object.keys(qopts).length ? qopts : undefined);
@@ -11295,14 +11310,14 @@ function createSessionManager(deps) {
       return typeof since === 'number' && Date.now() - since < TURN_START_WINDOW_MS;
     }
 
-    _parkDivertFor(session, id = null, key = null) {
+    _parkDivertFor(session, id = null, key = null, dm = null) {
       if (!session || !drainsParkedMail(session.agentType)) return null;
       return (text) => {
         if (session._dead) return false;
         const churn = this._turnStartPending(session);
         if (!churn && !this._anyDraftOpen(session)) return false;
         try {
-          parkDelivery(PENDING_DIR, session.name, text, this._nextParkSeq(), id, false, this._bornFor(session.name), key);
+          parkDelivery(PENDING_DIR, session.name, text, this._nextParkSeq(), id, false, this._bornFor(session.name), key, null, null, null, dm);
         } catch (e) {
           log.error('inject', `fire-time park failed for ${session.name}: ${e.message} — injecting instead`);
           return false;
@@ -11335,6 +11350,7 @@ function createSessionManager(deps) {
           isDead: () => !!session._dead,
           onUndelivered: (t, meta = {}) => {
             if (session._dropHeld) {
+              this._dmOutcome(meta.parkDm, 'refused:no-such-agent');
               log.info('inject', `dropped an undelivered inject for ${session.name}: seat deleted`);
               return;
             }
@@ -11345,7 +11361,7 @@ function createSessionManager(deps) {
             if (typeof meta.onDivert === 'function') { try { meta.onDivert(session._dead ? 'dead' : 'paste-off'); } catch {} }
             try {
               const born = typeof session.createdAt === 'number' ? session.createdAt : null;
-              parkDelivery(PENDING_DIR, session.name, t, this._nextParkSeq(), meta.parkId || null, false, born, meta.parkKey || null, null, null, meta.supersede || null);
+              parkDelivery(PENDING_DIR, session.name, t, this._nextParkSeq(), meta.parkId || null, false, born, meta.parkKey || null, null, null, meta.supersede || null, meta.parkDm || null);
               if (!session._dead) this._armParkCap(session);
               log.warn('inject', `re-parked an undelivered inject for ${session.name} (${session._dead ? 'dead' : 'paste mode off'}, ${t.length} chars)`);
             } catch (e) {

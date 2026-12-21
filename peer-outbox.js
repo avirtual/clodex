@@ -147,6 +147,7 @@ function enqueueOutbox(root, origin, msg, seq) {
     ...(msg && typeof msg.ref === 'string' && msg.ref ? { ref: msg.ref } : {}),
     ...(msg && msg.task && typeof msg.task === 'object' ? { task: msg.task } : {}),
     ...(msg && msg.seat === true ? { seat: true } : {}),
+    ...(msg && typeof msg.dmId === 'string' && msg.dmId ? { dmId: msg.dmId } : {}),
   };
   const fault = claimedRecordFault(fields);
   if (fault) return { ok: false, error: fault };
@@ -203,6 +204,7 @@ function claimOutbox(root, origin, onSkip = null) {
           ...(typeof obj.ref === 'string' && obj.ref ? { ref: obj.ref } : {}),
           ...(obj.task && typeof obj.task === 'object' ? { task: obj.task } : {}),
           ...(obj.seat === true ? { seat: true } : {}),
+          ...(typeof obj.dmId === 'string' && obj.dmId ? { dmId: obj.dmId } : {}),
         });
       }
     } catch { skip(f, 'unreadable'); }

@@ -702,7 +702,7 @@ for (const f of fs.readdirSync(claim).filter(function (n) { return n.endsWith('.
       continue;
     }
     texts.push(inline_spill(obj.text));
-    handed.push({ file: f, head: obj.text.slice(0, 200).replace(/[\\r\\n]/g, ' ') });
+    handed.push({ file: f, head: obj.text.slice(0, 200).replace(/[\\r\\n]/g, ' '), dm: typeof obj.dm === 'string' && obj.dm ? obj.dm : null });
   } catch (e) {}                  // skip a corrupt entry, never abort the drain
 }
 if (texts.length) {
@@ -711,7 +711,7 @@ if (texts.length) {
     additionalContext: texts.join('\\n\\n') } }));
   try {
     fs.appendFileSync(process.argv[5], handed.map(function (h) {
-      return JSON.stringify({ ts: Date.now(), ev: ev, file: h.file, head: h.head });
+      return JSON.stringify(Object.assign({ ts: Date.now(), ev: ev, file: h.file, head: h.head }, h.dm ? { dm: h.dm } : {}));
     }).join('\\n') + '\\n');
   } catch (e) {}
 }
