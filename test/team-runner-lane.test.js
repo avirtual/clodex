@@ -252,7 +252,7 @@ function runScript(root, payload, reply, { channel = true } = {}) {
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (d) => { stderr += d; });
     child.stdout.resume();
-    if (channel) child.on('message', (m) => { requests.push(m); if (reply) child.send(reply(m)); });
+    if (channel) child.on('message', (m) => { requests.push(m); if (reply) child.send(reply(m)); else child.kill(); });
     child.on('close', (code) => {
       const lines = stderr.split('\n').filter((l) => l.trim());
       resolve({ code, digest: lines[lines.length - 1] || '', requests });
