@@ -8323,7 +8323,7 @@ function createSessionManager(deps) {
         if (typeof onWrite === 'function') onWrite(disposition, why);
       });
       try {
-        this._deliverMessage(name, 'user', body, 'dm', '', fire, null, null, null, rid, null, dmId);
+        this._deliverMessage(name, 'user', body, 'dm', '', fire, null, null, null, rid, ...(dmId ? [null, dmId] : []));
       } catch (e) {
         this._dmOutcome(dmId, 'unknown');
         log.error('session', `operator delivery to ${name} failed: ${(e && e.message) || e}`);
