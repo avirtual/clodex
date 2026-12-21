@@ -9985,8 +9985,30 @@ test('t2887: a cancel landing after a reject while the suite is still running na
   } finally { s.release(); await loop; }
 });
 
-test('t2887: a stopped verify writes no shadow comparison row', async () => {
-  const client = shadowRemote('green');
+test('t2887: a stopped verify cancels its shadow job on the runner and writes no comparison row', async () => {
+  const asks = [];
+  let cancelled = false;
+  const conn = {
+    suiteAsk: (method, p) => {
+      asks.push(`${method} ${p}`);
+      if (p === '/api/suite/info') return Promise.resolve({ status: 200, body: { ok: true, limits: {}, env: { envKey: 'k' } } });
+      if (method === 'POST') return Promise.resolve({ status: 200, body: { ok: true, state: 'queued' } });
+      if (method === 'DELETE') { cancelled = true; return Promise.resolve({ status: 200, body: { ok: true } }); }
+      if (p.includes('/output?')) return Promise.resolve({ status: 200, body: { ok: true, text: '', offset: 0, total: 0 } });
+      const id = decodeURIComponent(/ids=([^&]+)/.exec(p)[1]);
+      return Promise.resolve({ status: 200, body: { ok: true, jobs: [cancelled
+        ? { id, state: 'cancelled', treeHash: 'a'.repeat(40), exit: null, reason: 'cancelled', queueMs: 0, setupMs: 0, runMs: 0, out: {} }
+        : { id, state: 'running', treeHash: 'a'.repeat(40) }] } });
+    },
+  };
+  const compareFile = pathReal.join(mkTmpRoot('clodex-shadow-'), 'suite-compare.jsonl');
+  const client = createShadowClient({
+    getPeerManager: () => ({ get: () => conn }),
+    getSuiteDesk: () => null,
+    compareFile,
+    snapshot: { snapshotTree: async () => ({ treeHash: 'a'.repeat(40), head: 'b'.repeat(40), headTree: 'a'.repeat(40) }), releaseSnapshot: () => {} },
+    sleep: () => new Promise((r) => setImmediate(r)),
+  });
   const { f, s } = stoppableLoop({ getSuiteClient: () => client });
   f.m._runnerPeerStatus = (n) => (n === 'runner-1' ? { id: 'p1' } : null);
   const team = { ...f.team, testRunner: SHADOW_ON };
@@ -9994,12 +10016,14 @@ test('t2887: a stopped verify writes no shadow comparison row', async () => {
   let out = null;
   try {
     await s.started();
+    assert.ok(asks.some((a) => a === 'POST /api/suite/jobs'), 'ENTER: the shadow job was submitted');
     assert.strictEqual(f.m._stopVerifySuite(f.team, 't1', 'rejected'), true, 'ENTER: a verify run was registered and stopped');
     out = await run;
   } finally { s.release(); await run; }
-  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
   assert.deepStrictEqual([out.cancelled, out.ran, out.decidedBy], ['rejected', false, null]);
-  assert.ok(!fsReal.existsSync(client.compareFile), 'a cancelled pair is not a disagreement: no compare row');
+  assert.ok(asks.some((a) => a.startsWith('DELETE /api/suite/jobs/')), 'the shadow job was cancelled on the runner');
+  assert.ok(!fsReal.existsSync(compareFile), 'a cancelled pair is not a disagreement: no compare row');
 });
 
 test('t2887: cancel during the post-merge suite leaves it running', async () => {
@@ -10034,4 +10058,14 @@ test('t2887: reject and cancel of a ticket whose verify has ended are unchanged'
   assert.match(replies[0], /^ticket t1 reopened \(rework\)/);
   assert.match(replies[1], /^ticket t1 cancelled/);
   for (const r of replies) assert.doesNotMatch(r, /verify suite was stopped/);
+});
+
+test('t2887: a stop landing before the spawn spawns no runner', async () => {
+  const { f } = stoppableLoop();
+  let stopped = null;
+  f.m._shadowSubmit = async () => { stopped = f.m._stopVerifySuite(f.team, 't1', 'rejected'); return null; };
+  const out = await f.m._runTicketSuite(f.team, f.one());
+  assert.strictEqual(stopped, true, 'ENTER: the stop landed while the run was registered, before its spawn');
+  assert.deepStrictEqual([out.cancelled, out.runnerPid, out.ran], ['rejected', null, false]);
+  assert.strictEqual(f.m._suiteStops.size, 0);
 });

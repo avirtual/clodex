@@ -8351,6 +8351,28 @@ function createTicketMethods(deps, shared) {
     // The test lock stays pinned to team.root through CLODEX_TEST_LOCK_DIR, also under `runIn`: the runner's own default roots it at the
     // tree it runs in, a different mutex from the lead's, and the port-binding tests would deadlock.
     async _runTicketSuite(team, ticket, runIn = null, opts = {}) {
+      const stopKey = opts && opts.merge ? null : `${team.root}\0${ticket.id}`;
+      if (!stopKey) return this._runTicketSuiteOnce(team, ticket, runIn, opts, null);
+      const halt = { cause: null, shadow: null, onStop: null };
+      const entry = {
+        stop: (cause) => {
+          if (halt.cause) return false;
+          halt.cause = String(cause || 'stopped');
+          if (halt.shadow && typeof halt.shadow.cancel === 'function') halt.shadow.cancel();
+          if (halt.onStop) halt.onStop();
+          return true;
+        },
+      };
+      if (!this._suiteStops) this._suiteStops = new Map();
+      this._suiteStops.set(stopKey, entry);
+      try {
+        return await this._runTicketSuiteOnce(team, ticket, runIn, opts, halt);
+      } finally {
+        if (this._suiteStops.get(stopKey) === entry) this._suiteStops.delete(stopKey);
+      }
+    },
+
+    async _runTicketSuiteOnce(team, ticket, runIn, opts, halt) {
       const wt = (ticket && ticket.worktree) || {};
       const cwd = runIn ? String(runIn) : (wt.path ? String(wt.path) : null);
       // `runnerPid` is carried out because a SIGKILLed runner is a zombie that still answers kill(pid, 0) while its pid sits in the
@@ -8426,6 +8448,12 @@ function createTicketMethods(deps, shared) {
         });
       }
       const shadow = home || files ? null : await this._shadowSubmit(team, ticket, cwd, opts);
+      if (halt) halt.shadow = shadow;
+      const stoppedEarly = () => {
+        if (shadow && typeof shadow.cancel === 'function') shadow.cancel();
+        return Object.assign(out, { cancelled: halt.cause, decidedBy: null, error: `the verify suite was stopped (${halt.cause})` });
+      };
+      if (halt && halt.cause) return stoppedEarly();
       // Read before the run and never later: a sha newer than what ran sends a hand editing correct work. The lock wait (taken by the
       // child) stays uncovered; `headEnd` below reports whether HEAD moved.
       out.startedAt = new Date().toISOString();
@@ -8459,6 +8487,7 @@ function createTicketMethods(deps, shared) {
       const envDropped = boxed ? null : localPhaseDropped(team.testRunner, opts && opts.merge ? 'post-merge' : 'verify');
       if (envDropped) out.envDropped = envDropped;
 
+      if (!boxed && halt && halt.cause) return stoppedEarly();
       const res = boxed ? { code: boxed.status, stdout: boxed.stdout, stderr: boxed.stderr } : await new Promise((resolve) => {
         let child;
         try {
@@ -8498,30 +8527,29 @@ function createTicketMethods(deps, shared) {
         let stdout = '';
         let stderr = '';
         let done = false;
-        let stopped = null;
         let grace = null;
-        const stopKey = opts && opts.merge ? null : `${team.root}\0${ticket.id}`;
-        const stopEntry = stopKey ? {
-          stop: (cause) => {
-            if (done || stopped) return false;
-            stopped = String(cause || 'stopped');
+        if (halt) {
+          halt.onStop = () => {
+            if (done) return;
             this._killRunner(child.pid, 'SIGTERM');
             grace = setTimeout(() => { if (!done) this._killRunner(child.pid); }, SUITE_STOP_GRACE_MS);
             if (grace && grace.unref) grace.unref();
-            return true;
-          },
-        } : null;
-        if (stopKey) {
-          if (!this._suiteStops) this._suiteStops = new Map();
-          this._suiteStops.set(stopKey, stopEntry);
+          };
         }
         const releaseStoppedLock = () => {
           const lockDir = path.join(team.root, '.test-digest.lock');
+          const mine = String(child.pid);
           let owner = null;
           try { owner = fs.readFileSync(path.join(lockDir, 'pid'), 'utf8').trim(); } catch {}
-          if (owner !== String(child.pid)) return;
+          if (owner !== mine) return;
           const gone = `${lockDir}.release-${child.pid}`;
           try { fs.renameSync(lockDir, gone); } catch { return; }
+          let moved = null;
+          try { moved = fs.readFileSync(path.join(gone, 'pid'), 'utf8').trim(); } catch {}
+          if (moved !== mine) {
+            try { fs.renameSync(gone, lockDir); } catch {}
+            return;
+          }
           try { fs.rmSync(gone, { recursive: true, force: true }); } catch {}
         };
         const cap = (s, add) => (s + add).slice(-64 * 1024);
@@ -8534,11 +8562,11 @@ function createTicketMethods(deps, shared) {
           done = true;
           clearTimeout(timer);
           clearTimeout(grace);
-          if (stopKey && this._suiteStops.get(stopKey) === stopEntry) this._suiteStops.delete(stopKey);
-          if (stopped && !v.timedOut) {
+          if (halt) halt.onStop = null;
+          if (halt && halt.cause && !v.timedOut) {
             releaseStoppedLock();
-            this._ledgerReapEnd(ledgerId, `the verify suite was stopped (${stopped})`);
-            v = { stopped, stdout, stderr };
+            this._ledgerReapEnd(ledgerId, `the verify suite was stopped (${halt.cause})`);
+            v = { stopped: halt.cause, stdout, stderr };
           }
           // Detach the drains and resume: a survivor of a missed group kill must not keep appending, or block on a full pipe holding the root lock.
           try { child.stdout.removeAllListeners('data'); child.stdout.resume(); } catch {}
@@ -8571,7 +8599,7 @@ function createTicketMethods(deps, shared) {
       // Second HEAD read, kept apart from `head` (the header's pre-run capture): the writer only uses it to say HEAD moved.
       // It sits before the `res.error` return so the timeout and crash arms are covered too.
       out.headEnd = await gitWorktree.currentBranch(cwd).catch(() => null);
-      if (res.stopped) return Object.assign(out, { cancelled: res.stopped, decidedBy: null, error: `the verify suite was stopped (${res.stopped})` });
+      if (halt && halt.cause) return stoppedEarly();
       if (shadow) {
         try {
           shadow.local(localHalf({ ...res, durationMs: Date.now() - ledgerStart }));

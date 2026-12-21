@@ -858,7 +858,7 @@ function createSuiteClient({
       return null;
     }
     const key = JSON.stringify([opts.team, opts.ticket, opts.kind]);
-    const me = { treeHash: snap.treeHash, peer: opts.peer, name: opts.name || opts.peer, wire: opts.wire === 'pull' ? 'pull' : 'push', jobId: null, superseded: false, local: null, remote: null, settled: false, submitted: null, sawDetach: false, detached: false };
+    const me = { treeHash: snap.treeHash, peer: opts.peer, name: opts.name || opts.peer, wire: opts.wire === 'pull' ? 'pull' : 'push', jobId: null, superseded: false, cancelled: false, local: null, remote: null, settled: false, submitted: null, sawDetach: false, detached: false };
     const prev = shadows.get(key);
     if (prev && prev.treeHash !== me.treeHash) {
       prev.superseded = true;
@@ -904,7 +904,7 @@ function createSuiteClient({
     };
     const moved = (next) => { me.peer = next.peer; me.wire = next.wire; me.name = next.name; };
     Promise.resolve()
-      .then(() => run({ ...opts, snap, scope: 'full', shadow: true, onJob: ({ jobId }) => { me.jobId = jobId; me.sawDetach = false; }, onSubmitted: ({ jobId }) => { me.submitted = jobId; }, onDetach: () => { me.sawDetach = true; }, onRepick: moved, onReroute: (next) => { moved(next); me.jobId = null; }, onMove: (next) => { moved(next); me.jobId = null; } }))
+      .then(() => run({ ...opts, snap, scope: 'full', shadow: true, shouldStop: () => me.cancelled, onJob: ({ jobId }) => { me.jobId = jobId; me.sawDetach = false; }, onSubmitted: ({ jobId }) => { me.submitted = jobId; }, onDetach: () => { me.sawDetach = true; }, onRepick: moved, onReroute: (next) => { moved(next); me.jobId = null; }, onMove: (next) => { moved(next); me.jobId = null; } }))
       .catch((e) => ({ unknown: `client error: ${e.message}`, res: null, record: null }))
       .then((out) => {
         me.remote = out;
@@ -917,6 +917,14 @@ function createSuiteClient({
       local(half) {
         me.local = half;
         settle();
+      },
+      cancel() {
+        if (me.cancelled) return;
+        me.cancelled = true;
+        me.superseded = true;
+        me.settled = true;
+        if (shadows.get(key) === me) shadows.delete(key);
+        if (me.jobId && !me.remote) Promise.resolve().then(() => cancel(me.peer, me.jobId, me.wire)).catch(() => {});
       },
     };
   }
