@@ -718,3 +718,43 @@ test('web search: $0.01 per server_tool_use.web_search_requests on top of the to
   bump(totals, fetches, null);
   assert.deepStrictEqual([totals.est_usd, totals.web_search_requests, totals.web_fetch_requests], [0.0203, 2, 3]);
 });
+
+test('priceFor: opus-5-6 and sonnet-5-6 own their rows and are not swallowed by the 5.0 rows', () => {
+  const rows = [
+    { id: 'claude-opus-5-6', cacheRead: 0.20 },
+    { id: 'claude-opus-5-6[1m]', cacheRead: 0.20 },
+    { id: 'claude-sonnet-5-6', cacheRead: 0.10 },
+    { id: 'claude-sonnet-5-6[1m]', cacheRead: 0.10 },
+    { id: 'claude-opus-5-5', cacheRead: 0.20 },
+    { id: 'claude-opus-5', cacheRead: 0.50 },
+    { id: 'claude-sonnet-5', cacheRead: 0.20 },
+  ];
+  for (const { id, cacheRead } of rows) assert.equal(priceFor(id).cache_read, cacheRead, id);
+  assert.strictEqual(priceFor('claude-opus-5-6[1m]'), PRICES['claude-opus-5-6']);
+  assert.strictEqual(priceFor('claude-sonnet-5-6[1m]'), PRICES['claude-sonnet-5-6']);
+  assert.strictEqual(priceFor('claude-opus-5-5'), PRICES['claude-opus-5-5']);
+  assert.deepEqual({ ...priceFor('claude-opus-5-6') },
+    { in: 4.0, out: 20.0, cache_write_5m: 5.0, cache_write_1h: 8.0, cache_read: 0.20 });
+  assert.deepEqual({ ...priceFor('claude-sonnet-5-6') },
+    { in: 2.0, out: 10.0, cache_write_5m: 2.50, cache_write_1h: 4.0, cache_read: 0.10 });
+  assert.deepEqual({ ...priceFor('claude-opus-5-6[1m]', { speed: 'fast' }) },
+    { in: 8.0, out: 40.0, cache_write_5m: 10.0, cache_write_1h: 16.0, cache_read: 0.40 });
+  assert.strictEqual(priceFor('claude-sonnet-5-6', { speed: 'fast' }), PRICES['claude-sonnet-5-6']);
+});
+
+test('billing: a model newer than its family\'s rows warns once and still prices at the nearest row', (t) => {
+  const err = t.mock.method(console, 'error', () => {});
+  const usage = { usageStart: { input_tokens: 1000000 }, usageFinal: { output_tokens: 0 } };
+  const newer = billing('messages', { modelResolved: 'claude-opus-5-7', ...usage });
+  billing('messages', { modelResolved: 'claude-opus-5-7', ...usage });
+  assert.equal(newer.est_usd, 4.0);
+  assert.equal(newer.unpriced, false);
+  assert.equal(err.mock.callCount(), 1);
+  assert.match(err.mock.calls[0].arguments[0], /no PRICES entry matches "claude-opus-5-7"/);
+  for (const id of ['claude-opus-5-6', 'claude-opus-5-6[1m]', 'claude-sonnet-5-6', 'claude-opus-4-1-20250805', 'claude-sonnet-4-20250514', 'claude-haiku-4-5-20251001', 'claude-opus-5-20260101']) {
+    billing('messages', { modelResolved: id, ...usage });
+  }
+  assert.equal(err.mock.callCount(), 1);
+  billing('messages', { modelResolved: 'claude-fable-5-3', ...usage });
+  assert.equal(err.mock.callCount(), 2);
+});
