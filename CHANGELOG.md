@@ -16,6 +16,7 @@ blocks a release.
 - File ▸ Messages opens a searchable view of the message store: every direct message between agents on this host, with who sent it to whom, when, and whether it arrived. Only the operator's desktop app can open it.
 - A lane reply now reads the skipped count from a line such as `SKIPPED: 37 tests not run`, not only `skipped: 37`.
 - A message that waited for an idle agent is now marked delivered in the message store once the agent receives it, however it is delivered and also across a restart.
+- Bundled wirescope is v0.6.89, which prices Claude Opus 5.6 and Sonnet 5.6 at their own rates.
 
 ## 5.271.0 — 2026-12-21
 
