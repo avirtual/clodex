@@ -187,6 +187,7 @@ const { maskSecrets } = require('../log-mask');
 const pendingStore = require('../pending-store');
 
 const quietLog = { info() {}, warn() {}, error() {}, debug() {} };
+const dm = (target, body, urgent = false) => ({ type: 'dm', target, body, urgent });
 
 function mkStore(opts = {}) {
   const dir = mkTmpRoot('clx-dmstore-');
@@ -230,7 +231,7 @@ async function until(fn, tries = 400) {
 function withStore(opts = {}) {
   const s = mkStore(opts.store || {});
   const t = tracked(s.store);
-  const app = boot({ deps: { getDmStore: () => t.store, ...(opts.deps || {}) } });
+  const app = boot({ deps: { getDmStore: () => t.store, outboxKnowsOrigin: () => false, markOutboxOrigin: () => {}, AGENT_NAME_RE: /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/, getPeerManager: () => ({ statuses: () => [], get: () => null }), ...(opts.deps || {}) } });
   app.m._teamOf = (seat) => (seat && seat.name === 'sender' ? { name: 'alpha' } : seat && seat.name === 'target' ? { name: 'beta' } : null);
   return { ...s, app, outcomes: t.outcomes };
 }
@@ -324,7 +325,7 @@ test('a peer dm held while the peer is offline, then sent on reconnect, is one r
   const h = withStore({ deps: { getPeerManager: () => ({ statuses: () => [peer], get: () => conn }) } });
   try {
     await h.app.spawn('sender');
-    h.app.m._handleIntent('sender', dm('bob@laptop', 'over the wire'));
+    await h.app.m._handleIntent('sender', dm('bob@laptop', 'over the wire'));
     assert.deepStrictEqual(h.outcomes, ['held']);
     peer.online = true;
     h.app.m._flushPeerHeld('p1');
