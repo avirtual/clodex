@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A test runner can run a team's named long lane: extra arguments for the team's own test script and a time limit above 36 minutes, up to a ceiling the runner's owner sets in Preferences (90 minutes by default, 0 turns it off). A runner takes one long job per home at a time and starts ordinary jobs first. Nothing sends a lane yet; the team-side setting follows.
+
 ## 5.269.0 — 2026-12-20
 
 - Move to a peer: a seat too large for the receiving host is refused before it is stopped, with its size and what to do, instead of failing halfway through the transfer.

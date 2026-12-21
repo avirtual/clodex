@@ -10470,6 +10470,9 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
 #prefs-box-offer-claims.hidden {
   display: none;
 }
+#prefs-suite-runner-laneMaxMinutes-env.hidden {
+  display: none;
+}
 #prefs-test-boxes-unsaved.hidden {
   display: none;
 }
@@ -12161,6 +12164,12 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             <span>Let a team's exclusive jobs run alone on this machine</span>
           </label>
           <p class="hint-text">A team can mark its test jobs exclusive so each one has this machine to itself. Off: such a job shares this machine's job slots like any other.</p>
+          <div class="prefs-row" style="margin-top: 6px;">
+            <span>Long lane limit (minutes)</span>
+            <input type="number" id="prefs-suite-runner-laneMaxMinutes" min="0" max="240" step="1" value="90" style="flex: none; width: 5em;">
+          </div>
+          <p class="hint-text">Longest run a team's named long lane may ask for on this machine (0 to 240 minutes). Ordinary jobs stop at 36 minutes. 0 refuses long lanes.</p>
+          <p id="prefs-suite-runner-laneMaxMinutes-env" class="hint-text hidden">set by environment</p>
           <div class="prefs-row" style="margin-top: 6px;">
             <span>Box options</span>
             <textarea id="prefs-suite-runner-boxArgs" rows="3" placeholder="--option=value" autocomplete="off" spellcheck="false" style="flex: 1;"></textarea>
@@ -31731,6 +31740,8 @@ ${text}` : text;
       var isSlotCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_SLOTS;
       var slotsField = (n) => isSlotCount(n) ? { slots: n } : {};
       var advertisedBoxes = (boxes, slots) => isSlotCount(slots) ? slots : boxes;
+      var MAX_LANE_MS = 240 * 60 * 1e3;
+      var lanesField = (l) => isPlainObject(l) && Number.isInteger(l.maxMs) && l.maxMs > 0 && l.maxMs <= MAX_LANE_MS ? { lanes: { maxMs: l.maxMs } } : {};
       function engineCustom(getEngine) {
         if (typeof getEngine !== "function") return null;
         try {
@@ -31745,6 +31756,15 @@ ${text}` : text;
         try {
           const engine = getEngine();
           return engine && typeof engine.slotTotal === "function" ? engine.slotTotal() : void 0;
+        } catch {
+          return void 0;
+        }
+      }
+      function engineLanes(getEngine) {
+        if (typeof getEngine !== "function") return void 0;
+        try {
+          const engine = getEngine();
+          return engine && typeof engine.lanes === "function" ? engine.lanes() : void 0;
         } catch {
           return void 0;
         }
@@ -31873,7 +31893,7 @@ ${text}` : text;
         const got = Array.from(confirm2.peers).sort();
         return want.length === got.length && want.every((n, i) => n === got[i]);
       }
-      function offerEntry(offer, facts, now, { run = false, slots, custom } = {}) {
+      function offerEntry(offer, facts, now, { run = false, slots, custom, lanes } = {}) {
         const clean = sanitizeBoxOffer(offer);
         if (!clean || !clean.enabled) return null;
         return {
@@ -31881,6 +31901,7 @@ ${text}` : text;
           boxes: advertisedBoxes(clean.boxes, slots),
           ...slotsField(slots),
           ...customField(custom),
+          ...lanesField(lanes),
           open: scheduleOpen(clean, now instanceof Date ? now : /* @__PURE__ */ new Date()),
           kinds: [...PRODUCED_KINDS],
           facts: produceFacts(typeof facts === "function" ? facts() : facts)
@@ -31927,12 +31948,12 @@ ${text}` : text;
         const own = sanitizeWireEntry(raw.own);
         if (!own) return null;
         if (own.facts.runtime && isPlainObject(raw.capacity)) own.facts.runtime = { ...own.facts.runtime, ...runtimeCapacity(raw.capacity) };
-        return { own: { ...own, ...slotsField(raw.slots), ...customField(raw.custom) } };
+        return { own: { ...own, ...slotsField(raw.slots), ...customField(raw.custom), ...lanesField(raw.lanes) } };
       }
       function wireOffers(own) {
         if (!isPlainObject(own)) return { own: own || null };
-        const { slots, custom, ...entry } = own;
-        const out = { own: entry, ...slotsField(slots), ...customField(custom) };
+        const { slots, custom, lanes, ...entry } = own;
+        const out = { own: entry, ...slotsField(slots), ...customField(custom), ...lanesField(lanes) };
         if (!isPlainObject(entry.facts) || !isPlainObject(entry.facts.runtime)) return out;
         const { platforms, ...rest } = entry.facts.runtime;
         const capacity = runtimeCapacity(rest);
@@ -31964,6 +31985,7 @@ ${text}` : text;
         MAX_SLOTS,
         engineSlots,
         engineCustom,
+        engineLanes,
         advertisedBoxes,
         isSlotCount,
         sanitizeBoxOffer,
@@ -32123,6 +32145,8 @@ Allow?`;
         const slots = form.slots == null ? stored.slots : Number(form.slots);
         const shares = form.shares == null ? stored.shares : form.shares;
         const buildBoxes = form.buildBoxes == null ? stored.buildBoxes === true : form.buildBoxes === true;
+        const laneForm = form.laneMaxMinutes == null || String(form.laneMaxMinutes).trim() === "" ? stored.laneMaxMinutes : Number(form.laneMaxMinutes);
+        const laneMaxMinutes = forced.has("laneMaxMinutes") ? stored.laneMaxMinutes : laneForm;
         return {
           enabled: pick("enabled", form.enabled),
           isolation: pick("isolation", form.isolation),
@@ -32133,7 +32157,8 @@ Allow?`;
           ...buildBoxes ? { buildBoxes: true } : {},
           ...form.exclusive == null ? {} : { exclusive: form.exclusive === "ignore" ? "ignore" : "honour" },
           ...form.boxArgs == null ? {} : { boxArgs: String(form.boxArgs).split(/\r?\n/).map((l) => l.trim()).filter(Boolean) },
-          ...form.boxArgsLabel == null ? {} : { boxArgsLabel: String(form.boxArgsLabel).trim() }
+          ...form.boxArgsLabel == null ? {} : { boxArgsLabel: String(form.boxArgsLabel).trim() },
+          ...laneMaxMinutes != null && laneMaxMinutes !== 90 ? { laneMaxMinutes } : {}
         };
       }
       var SHARE_FIELDS = [["name", "name"], ["path", "/absolute/folder"], ["version", "version"]];
@@ -63054,6 +63079,7 @@ Click for live activity`;
       var prefsSuiteRunnerSlots = document.getElementById("prefs-suite-runner-slots");
       var prefsSuiteRunnerBuildBoxes = document.getElementById("prefs-suite-runner-buildBoxes");
       var prefsSuiteRunnerExclusive = document.getElementById("prefs-suite-runner-exclusive");
+      var prefsSuiteRunnerLaneMax = document.getElementById("prefs-suite-runner-laneMaxMinutes");
       var prefsSuiteRunnerBoxArgs = document.getElementById("prefs-suite-runner-boxArgs");
       var prefsSuiteRunnerBoxArgsLabel = document.getElementById("prefs-suite-runner-boxArgsLabel");
       var prefsSuiteRunnerShares = document.getElementById("prefs-suite-runner-shares");
@@ -66515,6 +66541,12 @@ ${res.stderr}` : "");
         prefsSuiteRunnerSlots.value = String(rec.slots || 1);
         if (prefsSuiteRunnerBuildBoxes) prefsSuiteRunnerBuildBoxes.checked = rec.buildBoxes === true;
         if (prefsSuiteRunnerExclusive) prefsSuiteRunnerExclusive.checked = rec.exclusive !== "ignore";
+        if (prefsSuiteRunnerLaneMax) {
+          const lane = forced.has("laneMaxMinutes") ? eff.laneMaxMinutes : rec.laneMaxMinutes;
+          prefsSuiteRunnerLaneMax.value = String(Number.isInteger(lane) ? lane : 90);
+          prefsSuiteRunnerLaneMax.disabled = forced.has("laneMaxMinutes");
+          document.getElementById("prefs-suite-runner-laneMaxMinutes-env").classList.toggle("hidden", !forced.has("laneMaxMinutes"));
+        }
         if (prefsSuiteRunnerBoxArgs) prefsSuiteRunnerBoxArgs.value = (rec.boxArgs || []).join("\n");
         if (prefsSuiteRunnerBoxArgsLabel) prefsSuiteRunnerBoxArgsLabel.value = rec.boxArgsLabel || "";
         prefsSuiteRunnerShareRows = prefsSuiteRunnerShares ? suiteShareEditor(document, prefsSuiteRunnerShares, rec.shares || []) : null;
@@ -66552,6 +66584,7 @@ ${res.stderr}` : "");
           slots: prefsSuiteRunnerSlots.value,
           ...prefsSuiteRunnerBuildBoxes ? { buildBoxes: prefsSuiteRunnerBuildBoxes.checked } : {},
           ...prefsSuiteRunnerExclusive ? { exclusive: prefsSuiteRunnerExclusive.checked ? "honour" : "ignore" } : {},
+          ...prefsSuiteRunnerLaneMax ? { laneMaxMinutes: prefsSuiteRunnerLaneMax.value } : {},
           ...prefsSuiteRunnerBoxArgs ? { boxArgs: prefsSuiteRunnerBoxArgs.value } : {},
           ...prefsSuiteRunnerBoxArgsLabel ? { boxArgsLabel: prefsSuiteRunnerBoxArgsLabel.value } : {},
           ...prefsSuiteRunnerShareRows ? { shares: prefsSuiteRunnerShareRows.read() } : {}

@@ -156,6 +156,8 @@ function suiteRunnerRecordFromForm(shown, form) {
   const slots = form.slots == null ? stored.slots : Number(form.slots);
   const shares = form.shares == null ? stored.shares : form.shares;
   const buildBoxes = form.buildBoxes == null ? stored.buildBoxes === true : form.buildBoxes === true;
+  const laneForm = form.laneMaxMinutes == null || String(form.laneMaxMinutes).trim() === '' ? stored.laneMaxMinutes : Number(form.laneMaxMinutes);
+  const laneMaxMinutes = forced.has('laneMaxMinutes') ? stored.laneMaxMinutes : laneForm;
   return {
     enabled: pick('enabled', form.enabled),
     isolation: pick('isolation', form.isolation),
@@ -167,6 +169,7 @@ function suiteRunnerRecordFromForm(shown, form) {
     ...(form.exclusive == null ? {} : { exclusive: form.exclusive === 'ignore' ? 'ignore' : 'honour' }),
     ...(form.boxArgs == null ? {} : { boxArgs: String(form.boxArgs).split(/\r?\n/).map((l) => l.trim()).filter(Boolean) }),
     ...(form.boxArgsLabel == null ? {} : { boxArgsLabel: String(form.boxArgsLabel).trim() }),
+    ...(laneMaxMinutes != null && laneMaxMinutes !== 90 ? { laneMaxMinutes } : {}),
   };
 }
 

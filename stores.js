@@ -38,8 +38,10 @@ const { boxArgsRefusal, boxArgsLabelRefusal } = require('./box-args');
 
 const SUITE_RUNNER_KEYS = ['enabled', 'isolation', 'work'];
 const BOX_IMAGE_RE = /^sha256:[0-9a-f]{64}$/;
-const SUITE_RUNNER_OPTIONAL = ['boxImage', 'slots', 'shares', 'buildBoxes', 'exclusive', 'boxArgs', 'boxArgsLabel'];
+const SUITE_RUNNER_OPTIONAL = ['boxImage', 'slots', 'shares', 'buildBoxes', 'exclusive', 'boxArgs', 'boxArgsLabel', 'laneMaxMinutes'];
 const MAX_SUITE_SLOTS = 4;
+const LANE_MAX_MINUTES = 240;
+const LANE_DEFAULT_MINUTES = 90;
 const MAX_SUITE_SHARES = 8;
 const SHARE_NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const SHARE_VERSION_RE = /^[A-Za-z0-9._-]{1,64}$/;
@@ -78,6 +80,7 @@ function sanitizeSuiteRunner(v) {
   }
   if (v.boxArgs != null && boxArgsRefusal(v.boxArgs)) return null;
   if (boxArgsLabelRefusal(v.boxArgsLabel)) return null;
+  if (v.laneMaxMinutes != null && !(Number.isInteger(v.laneMaxMinutes) && v.laneMaxMinutes >= 0 && v.laneMaxMinutes <= LANE_MAX_MINUTES)) return null;
   const slots = suiteSlots(v.slots);
   const shares = suiteShares(v.shares);
   return {
@@ -86,6 +89,7 @@ function sanitizeSuiteRunner(v) {
     ...(v.exclusive === 'ignore' ? { exclusive: 'ignore' } : {}),
     ...(Array.isArray(v.boxArgs) && v.boxArgs.length ? { boxArgs: [...v.boxArgs] } : {}),
     ...(v.boxArgsLabel ? { boxArgsLabel: v.boxArgsLabel } : {}),
+    ...(v.laneMaxMinutes != null && v.laneMaxMinutes !== LANE_DEFAULT_MINUTES ? { laneMaxMinutes: v.laneMaxMinutes } : {}),
   };
 }
 

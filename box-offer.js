@@ -31,6 +31,8 @@ const isBoxCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_BOXES;
 const isSlotCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_SLOTS;
 const slotsField = (n) => (isSlotCount(n) ? { slots: n } : {});
 const advertisedBoxes = (boxes, slots) => (isSlotCount(slots) ? slots : boxes);
+const MAX_LANE_MS = 240 * 60 * 1000;
+const lanesField = (l) => (isPlainObject(l) && Number.isInteger(l.maxMs) && l.maxMs > 0 && l.maxMs <= MAX_LANE_MS ? { lanes: { maxMs: l.maxMs } } : {});
 
 function engineCustom(getEngine) {
   if (typeof getEngine !== 'function') return null;
@@ -47,6 +49,16 @@ function engineSlots(getEngine) {
   try {
     const engine = getEngine();
     return engine && typeof engine.slotTotal === 'function' ? engine.slotTotal() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function engineLanes(getEngine) {
+  if (typeof getEngine !== 'function') return undefined;
+  try {
+    const engine = getEngine();
+    return engine && typeof engine.lanes === 'function' ? engine.lanes() : undefined;
   } catch {
     return undefined;
   }
@@ -189,7 +201,7 @@ function runConfirmed(offer, confirm) {
   return want.length === got.length && want.every((n, i) => n === got[i]);
 }
 
-function offerEntry(offer, facts, now, { run = false, slots, custom } = {}) {
+function offerEntry(offer, facts, now, { run = false, slots, custom, lanes } = {}) {
   const clean = sanitizeBoxOffer(offer);
   if (!clean || !clean.enabled) return null;
   return {
@@ -197,6 +209,7 @@ function offerEntry(offer, facts, now, { run = false, slots, custom } = {}) {
     boxes: advertisedBoxes(clean.boxes, slots),
     ...slotsField(slots),
     ...customField(custom),
+    ...lanesField(lanes),
     open: scheduleOpen(clean, now instanceof Date ? now : new Date()),
     kinds: [...PRODUCED_KINDS],
     facts: produceFacts(typeof facts === 'function' ? facts() : facts),
@@ -249,13 +262,13 @@ function sanitizeWireOffers(raw) {
   const own = sanitizeWireEntry(raw.own);
   if (!own) return null;
   if (own.facts.runtime && isPlainObject(raw.capacity)) own.facts.runtime = { ...own.facts.runtime, ...runtimeCapacity(raw.capacity) };
-  return { own: { ...own, ...slotsField(raw.slots), ...customField(raw.custom) } };
+  return { own: { ...own, ...slotsField(raw.slots), ...customField(raw.custom), ...lanesField(raw.lanes) } };
 }
 
 function wireOffers(own) {
   if (!isPlainObject(own)) return { own: own || null };
-  const { slots, custom, ...entry } = own;
-  const out = { own: entry, ...slotsField(slots), ...customField(custom) };
+  const { slots, custom, lanes, ...entry } = own;
+  const out = { own: entry, ...slotsField(slots), ...customField(custom), ...lanesField(lanes) };
   if (!isPlainObject(entry.facts) || !isPlainObject(entry.facts.runtime)) return out;
   const { platforms, ...rest } = entry.facts.runtime;
   const capacity = runtimeCapacity(rest);
@@ -291,6 +304,7 @@ module.exports = {
   MAX_SLOTS,
   engineSlots,
   engineCustom,
+  engineLanes,
   advertisedBoxes,
   isSlotCount,
   sanitizeBoxOffer,

@@ -6592,6 +6592,7 @@ const prefsSuiteRunnerBoxImage = document.getElementById('prefs-suite-runner-box
 const prefsSuiteRunnerSlots = document.getElementById('prefs-suite-runner-slots');
 const prefsSuiteRunnerBuildBoxes = document.getElementById('prefs-suite-runner-buildBoxes');
 const prefsSuiteRunnerExclusive = document.getElementById('prefs-suite-runner-exclusive');
+const prefsSuiteRunnerLaneMax = document.getElementById('prefs-suite-runner-laneMaxMinutes');
 const prefsSuiteRunnerBoxArgs = document.getElementById('prefs-suite-runner-boxArgs');
 const prefsSuiteRunnerBoxArgsLabel = document.getElementById('prefs-suite-runner-boxArgsLabel');
 const prefsSuiteRunnerShares = document.getElementById('prefs-suite-runner-shares');
@@ -10015,6 +10016,12 @@ function renderSuiteRunnerPrefs(st) {
   prefsSuiteRunnerSlots.value = String(rec.slots || 1);
   if (prefsSuiteRunnerBuildBoxes) prefsSuiteRunnerBuildBoxes.checked = rec.buildBoxes === true;
   if (prefsSuiteRunnerExclusive) prefsSuiteRunnerExclusive.checked = rec.exclusive !== 'ignore';
+  if (prefsSuiteRunnerLaneMax) {
+    const lane = forced.has('laneMaxMinutes') ? eff.laneMaxMinutes : rec.laneMaxMinutes;
+    prefsSuiteRunnerLaneMax.value = String(Number.isInteger(lane) ? lane : 90);
+    prefsSuiteRunnerLaneMax.disabled = forced.has('laneMaxMinutes');
+    document.getElementById('prefs-suite-runner-laneMaxMinutes-env').classList.toggle('hidden', !forced.has('laneMaxMinutes'));
+  }
   if (prefsSuiteRunnerBoxArgs) prefsSuiteRunnerBoxArgs.value = (rec.boxArgs || []).join('\n');
   if (prefsSuiteRunnerBoxArgsLabel) prefsSuiteRunnerBoxArgsLabel.value = rec.boxArgsLabel || '';
   prefsSuiteRunnerShareRows = prefsSuiteRunnerShares ? suiteShareEditor(document, prefsSuiteRunnerShares, rec.shares || []) : null;
@@ -10047,6 +10054,7 @@ function suiteRunnerRecordToSave() {
     slots: prefsSuiteRunnerSlots.value,
     ...(prefsSuiteRunnerBuildBoxes ? { buildBoxes: prefsSuiteRunnerBuildBoxes.checked } : {}),
     ...(prefsSuiteRunnerExclusive ? { exclusive: prefsSuiteRunnerExclusive.checked ? 'honour' : 'ignore' } : {}),
+    ...(prefsSuiteRunnerLaneMax ? { laneMaxMinutes: prefsSuiteRunnerLaneMax.value } : {}),
     ...(prefsSuiteRunnerBoxArgs ? { boxArgs: prefsSuiteRunnerBoxArgs.value } : {}),
     ...(prefsSuiteRunnerBoxArgsLabel ? { boxArgsLabel: prefsSuiteRunnerBoxArgsLabel.value } : {}),
     ...(prefsSuiteRunnerShareRows ? { shares: prefsSuiteRunnerShareRows.read() } : {}),

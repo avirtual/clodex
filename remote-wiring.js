@@ -38,7 +38,7 @@ const { RELAY_ROSTER_TTL_MS } = require('./relay-protocol');
 const { parseProfileYaml } = require('./memory-store');
 
 const crypto = require('crypto');
-const { wireEntry, offerEntry, engineSlots, engineCustom } = require('./box-offer');
+const { wireEntry, offerEntry, engineSlots, engineCustom, engineLanes } = require('./box-offer');
 const { setNotifying } = require('./offer-directory');
 
 const CLIENT_TOKEN_RE = /^[\x21-\x7e]{16,512}$/;
@@ -135,7 +135,15 @@ function suiteRunnerForced(env) {
     ...(env.CLODEX_SUITE_ISOLATION ? ['isolation'] : []),
     ...(env.CLODEX_SUITE_WORK ? ['work'] : []),
     ...(env.CLODEX_SUITE_BOX_IMAGE ? ['boxImage'] : []),
+    ...(env.CLODEX_SUITE_LANE_MAX_MINUTES ? ['laneMaxMinutes'] : []),
   ];
+}
+
+function laneMinutesOf(forced, env, s) {
+  if (!forced.includes('laneMaxMinutes')) return Number.isInteger(s.laneMaxMinutes) ? s.laneMaxMinutes : null;
+  const raw = String(env.CLODEX_SUITE_LANE_MAX_MINUTES);
+  const n = /^\d{1,3}$/.test(raw) ? Number(raw) : NaN;
+  return n >= 0 && n <= 240 ? n : 0;
 }
 
 function suiteRunnerOptions(env, root, { platform = process.platform, setting = null } = {}) {
@@ -147,6 +155,7 @@ function suiteRunnerOptions(env, root, { platform = process.platform, setting = 
   const defaultWork = platform === 'darwin' ? require('path').join(root, 'suite-work') : '/var/lib/clodex-suite';
   const isolation = forced.includes('isolation') ? env.CLODEX_SUITE_ISOLATION : s.isolation;
   const boxImage = forced.includes('boxImage') ? env.CLODEX_SUITE_BOX_IMAGE : s.boxImage;
+  const laneMaxMinutes = laneMinutesOf(forced, env, s);
   return {
     root: data || root,
     ...(data ? { oldRoot: root } : {}),
@@ -158,6 +167,7 @@ function suiteRunnerOptions(env, root, { platform = process.platform, setting = 
     ...(Array.isArray(s.shares) && s.shares.length ? { shares: s.shares } : {}),
     ...(s.buildBoxes === true ? { buildBoxes: true } : {}),
     ...(s.exclusive === 'ignore' ? { exclusive: 'ignore' } : {}),
+    ...(laneMaxMinutes != null ? { laneMaxMinutes } : {}),
     ...(Array.isArray(s.boxArgs) && s.boxArgs.length ? { boxArgs: s.boxArgs, ...(s.boxArgsLabel ? { boxArgsLabel: s.boxArgsLabel } : {}) } : {}),
     forced,
   };
@@ -174,9 +184,9 @@ function suiteSlotsRefusal(v) {
 function offerCallbacks({ getBoxOffer, getOfferFacts, offerDirectory, dialers, getSuiteEngine, onChange } = {}) {
   if (!offerDirectory || typeof getBoxOffer !== 'function' || typeof getOfferFacts !== 'function') return {};
   return {
-    offerFor: (origin) => wireEntry(getBoxOffer(), getOfferFacts, origin, undefined, { slots: engineSlots(getSuiteEngine), custom: engineCustom(getSuiteEngine) }),
+    offerFor: (origin) => wireEntry(getBoxOffer(), getOfferFacts, origin, undefined, { slots: engineSlots(getSuiteEngine), custom: engineCustom(getSuiteEngine), lanes: engineLanes(getSuiteEngine) }),
     receiveOffers: ({ from, own }) => setNotifying(offerDirectory, { provenance: 'announce', source: from, name: from, offer: own }, onChange),
-    listOffers: () => ({ own: offerEntry(getBoxOffer(), getOfferFacts, undefined, { slots: engineSlots(getSuiteEngine), custom: engineCustom(getSuiteEngine) }), offers: offerDirectory.list() }),
+    listOffers: () => ({ own: offerEntry(getBoxOffer(), getOfferFacts, undefined, { slots: engineSlots(getSuiteEngine), custom: engineCustom(getSuiteEngine), lanes: engineLanes(getSuiteEngine) }), offers: offerDirectory.list() }),
     ...(dialers ? { noteDialer: (origin) => dialers.note(origin) } : {}),
   };
 }
@@ -1574,7 +1584,7 @@ function createRemoteWiring(deps) {
     return {
       setting: s.suiteRunner || null,
       forced: suiteRunnerForced(process.env),
-      effective: { isolation: inEffect.isolation, work: inEffect.work, boxImage: inEffect.boxImage },
+      effective: { isolation: inEffect.isolation, work: inEffect.work, boxImage: inEffect.boxImage, laneMaxMinutes: inEffect.laneMaxMinutes ?? 90 },
       defaultWork: defaults.work,
       remoteEnabled: remoteOn,
       status,

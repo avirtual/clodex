@@ -72,7 +72,7 @@ function harness({ runnerAnswer = null, offerGet = async () => null, runner = RU
     prefsSuiteRunnerBlock: block('runner'),
     prefsSuiteRunnerEnabled: el(), prefsSuiteRunnerIsolation: el(), prefsSuiteRunnerWork: el(),
     prefsSuiteRunnerBoxImage: el(), prefsSuiteRunnerSlots: el(), prefsSuiteRunnerBuildBoxes: el(), prefsSuiteRunnerExclusive: el(),
-    prefsSuiteRunnerBoxArgs: null, prefsSuiteRunnerBoxArgsLabel: null,
+    prefsSuiteRunnerBoxArgs: null, prefsSuiteRunnerBoxArgsLabel: null, prefsSuiteRunnerLaneMax: null,
     prefsSuiteRunnerShares: null, prefsSuiteRunnerShareRows: null,
     prefsSuiteRunnerNoneNote: el(), prefsSuiteRunnerStatus: el(),
     prefsTestBoxesUnsaved: el(),
