@@ -1405,8 +1405,9 @@ test('t2899: a lane job of a box:true team carries the team\'s shares in its job
   plain.host.onMessage(ask(plain.dir));
   assert.strictEqual((await plain.done).unknown, null, 'ENTER: the ordinary box run concluded');
   const laned = r.host(() => HAND_DEF, lanes);
-  laned.host.onMessage(ask(laned.dir, { scope: undefined, lane: 'long' }));
-  await laned.done;
+  laned.host.onMessage(ask(laned.dir, { lane: 'long' }));
+  const lm = await laned.done;
+  assert.strictEqual(lm.unknown, null, `ENTER: the lane run concluded: ${JSON.stringify(lm)}`);
   assert.deepStrictEqual(r.bodies.map((b) => [b.isolation, b.box, b.shares, b.lane]), [
     ['container', HAND_DEF, [{ share: 'assets', version: 'v1' }], undefined],
     ['container', HAND_DEF, [{ share: 'assets', version: 'v1' }], { name: 'long', argv: ['--long'] }],
