@@ -1421,6 +1421,7 @@ function registerIpcHandlers(deps) {
       idlePauseHours: s.idlePauseHours,
       idlePauseAuto: s.idlePauseAuto === true,
       parkWakeHours: s.parkWakeHours,
+      dmStore: s.dmStore,
       theme: s.theme,
       terminalWebgl: s.terminalWebgl,
       transcriptPane: s.transcriptPane,

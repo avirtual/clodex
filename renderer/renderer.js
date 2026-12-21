@@ -6553,6 +6553,7 @@ const prefsIdlePauseHours = document.getElementById('prefs-idle-pause-hours');
 const prefsIdlePauseAuto = document.getElementById('prefs-idle-pause-auto');
 const prefsParkWake = document.getElementById('prefs-park-wake');
 const prefsParkWakeHours = document.getElementById('prefs-park-wake-hours');
+const prefsDmRetainDays = document.getElementById('prefs-dm-retain-days');
 const prefsToolsRow = document.getElementById('prefs-tools-row');
 const prefsToolsList = document.getElementById('prefs-tools-list');
 wireBulkToggles(prefsToolsRow, prefsToolsList);
@@ -9768,6 +9769,7 @@ async function openPrefs(group = null) {
   if (prefsIdlePauseAuto) prefsIdlePauseAuto.checked = s.idlePauseAuto === true;
   if (prefsParkWake) prefsParkWake.checked = Number.isInteger(s.parkWakeHours) && s.parkWakeHours > 0;
   if (prefsParkWakeHours) prefsParkWakeHours.value = String(Number.isInteger(s.parkWakeHours) && s.parkWakeHours > 0 ? s.parkWakeHours : 12);
+  if (prefsDmRetainDays) prefsDmRetainDays.value = String(s.dmStore && Number.isInteger(s.dmStore.retainDays) ? s.dmStore.retainDays : 90);
   restorePrefsGroups();
   if (group) for (const g of prefsGroups()) { if (g.dataset.group === group) g.open = true; }
   applyPrefsGate();
@@ -9892,6 +9894,7 @@ async function writePrefsSettings() {
     ...(prefsIdlePauseHours && prefsIdlePauseHours.value.trim() ? { idlePauseHours: Number(prefsIdlePauseHours.value) } : {}),
     ...(prefsIdlePauseAuto ? { idlePauseAuto: prefsIdlePauseAuto.checked } : {}),
     ...(prefsParkWake && prefsParkWakeHours ? { parkWakeHours: parkWakeHoursValue(prefsParkWake.checked, prefsParkWakeHours.value) } : {}),
+    ...(prefsDmRetainDays && prefsDmRetainDays.value.trim() ? { dmStore: { retainDays: Number(prefsDmRetainDays.value) } } : {}),
     remoteEnabled: prefsRemoteEnabled.checked,
     ...(prefsRemoteBasePath
       ? patchUnlessEnvLocked(prefsEnvLocked, 'remoteBasePath', prefsRemoteBasePath.value)

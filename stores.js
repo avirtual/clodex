@@ -102,9 +102,14 @@ function sanitizeIdlePauseHours(v) {
 }
 
 const PARK_WAKE_HOURS_MAX = 48;
+const { sanitizeRetainDays, DM_RETAIN_DAYS_DEFAULT } = require('./dm-store');
 
 function sanitizeParkWakeHours(v) {
   return Number.isInteger(v) && v >= 1 && v <= PARK_WAKE_HOURS_MAX ? v : 0;
+}
+
+function sanitizeDmStore(v) {
+  return { retainDays: sanitizeRetainDays(v && typeof v === 'object' ? v.retainDays : undefined) };
 }
 
 function sanitizeIdlePauseDeclined(v) {
@@ -244,6 +249,7 @@ const DEFAULT_UI_SETTINGS = {
   idlePauseDeclined: null,
   idlePauseAuto: false,
   parkWakeHours: 0,
+  dmStore: { retainDays: DM_RETAIN_DAYS_DEFAULT },
   peers: [],
   // Auto-reattach of peer tabs across app restarts: { [peerId]: [name, ...] }.
   // Kept OUTSIDE the peers array on purpose — the prefs dialog rebuilds that
@@ -2138,6 +2144,7 @@ function initStores(userDataPath, {
           idlePauseDeclined: sanitizeIdlePauseDeclined(raw?.idlePauseDeclined),
           idlePauseAuto: raw?.idlePauseAuto === true,
           parkWakeHours: sanitizeParkWakeHours(raw?.parkWakeHours),
+          dmStore: sanitizeDmStore(raw?.dmStore),
           peers,
           peerAttached: sanitizePeerAttached(raw?.peerAttached) ?? {},
           peerVisible: sanitizePeerVisible(raw?.peerVisible) ?? {},
@@ -2250,6 +2257,7 @@ function initStores(userDataPath, {
         idlePauseDeclined: (partial && 'idlePauseDeclined' in partial) ? sanitizeIdlePauseDeclined(partial.idlePauseDeclined) : cur.idlePauseDeclined,
         idlePauseAuto: (partial && 'idlePauseAuto' in partial) ? partial.idlePauseAuto === true : cur.idlePauseAuto,
         parkWakeHours: (partial && 'parkWakeHours' in partial) ? sanitizeParkWakeHours(partial.parkWakeHours) : cur.parkWakeHours,
+        dmStore: (partial && 'dmStore' in partial) ? sanitizeDmStore(partial.dmStore) : cur.dmStore,
         peers: sanitizePeers(partial?.peers, cur.peers) ?? cur.peers,
         peerAttached: sanitizePeerAttached(partial?.peerAttached) ?? cur.peerAttached,
         peerVisible: sanitizePeerVisible(partial?.peerVisible) ?? cur.peerVisible,

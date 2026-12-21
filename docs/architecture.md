@@ -1119,6 +1119,15 @@ accept teardown removes.
 - **detect-cache.js** — a generic TTL + in-flight-dedupe cache around an async
   probe, lifted out of `sandbox.js` so `tool-doctor.js` can share it without a
   lean leaf pulling in compose generation, net and crypto.
+- **dm-store.js** — `createDmStore(deps)`, the per-host archive of direct
+  messages: `<userData>/dm-store.sqlite` (mode 0600, `node:sqlite`), table `dm`
+  plus the external-content FTS5 table `dm_fts` kept in step by triggers.
+  `record` / `outcome` / `sweep` / `stats` / `close` never throw; failures are
+  counted and surface as `stats().gapSince`. engine.js builds it for both hosts
+  and hands it to session-manager.js as `getDmStore`; the capture call sites are
+  session-manager.js `_handleIntent` (dm case), `deliverAsOperator`,
+  `_deliverClaimedDms`, and remote-wiring.js `deliverDm`. Capture rules,
+  outcomes and retention: `docs/messaging.md` "Message store".
 
 ### Telemetry
 
