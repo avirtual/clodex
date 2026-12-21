@@ -1207,7 +1207,7 @@ never applied in part, the load warns once, and `team.droppedFields` carries
 team.json only. `env` reaches every suite run of the team, on a runner or on the source
 machine, with the map of the run's kind over it (see `hand-env:` below).
 
-`shares` (team.json only, like `setup`) lists at most 8 `{ "share": "<name>", "version": "<v>" }`
+`shares` lists at most 8 `{ "share": "<name>", "version": "<v>" }`
 rows: `share` follows the session-name grammar and is unique, `version` matches
 `^[A-Za-z0-9._-]{1,64}$`, and any other key (there is no destination field) is an
 invalid key, so the whole setting drops as above. A box job of the team asks the
@@ -1219,6 +1219,15 @@ Before submitting a box job the lead reads the runner's `info.shares` and ends
 the run `unknown: runner has no share <name>@<version>` when one is missing; a
 pool member lacking one is not eligible for a box job. The version is the
 runner owner's assertion: Clodex does not hash the folder.
+
+`[agent:team runner share <name> <version>]` (lead only, once a runner is set)
+adds the row for that share or replaces its version; `[agent:team runner share <name> off]`
+removes it. The name and version are checked by the same rule as team.json
+(`normalizeRunnerShares`), and a ninth share is refused. Bare `[agent:team runner]`
+adds a `shares:` line naming each share asked for as `<name>@<version>` and
+whether the runner's `info.shares` offers that name at that version: `offered`,
+`not offered` or `runner unreachable` (per member on a pool). The folders
+themselves are still set only in the runner's Preferences.
 
 `box` is a boolean and reads `false` when absent; any other value drops the
 setting. `box: true` asks the runner for a container box on `gate:shadow` runs

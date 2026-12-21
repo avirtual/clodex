@@ -282,6 +282,9 @@ function parseTeamRunner(argStr, positional, body = '') {
     const off = positional[2] === 'off';
     return { type: 'team', sub: 'runner', value: 'lane', lane: positional[1] || null, ...(off ? { laneOff: true } : {}), laneExtra: positional.slice(off ? 3 : 2), ...(runTs.length ? { run: runTs[0].slice('run:'.length) } : {}), ...(runTs.length > 1 ? { runRepeated: true } : {}), laneEnv: tokens.filter((t) => t.startsWith('env:')).map((t) => t.slice('env:'.length)), laneOther: tokens.filter((t) => /^[\w-]+:/.test(t) && !t.startsWith('run:') && !t.startsWith('env:')), argv: String(body).split('\n')[0].trim().split(/\s+/).filter(Boolean), body: '' };
   }
+  if (positional[0] === 'share') {
+    return { type: 'team', sub: 'runner', value: 'share', share: positional[1] || null, shareVersion: positional[2] || null, shareExtra: [...positional.slice(3), ...tokens.filter((t) => /^[\w-]+:/.test(t))], body: '' };
+  }
   return { type: 'team', sub: 'runner', value: positional[0] || null, hands: flag('hands'), gate: flag('gate'), ...(fallback != null ? { fallback } : {}), ...(runTs.length ? { run: runTs[0].slice('run:'.length) } : {}), ...(runTs.length > 1 ? { runRepeated: true } : {}), ...(queueTs.length ? { queue: queueTs[0].slice('queue:'.length) } : {}), ...(queueTs.length > 1 ? { queueRepeated: true } : {}), ...(exclusiveTs.length ? { exclusive: exclusiveTs[0].slice('exclusive:'.length) } : {}), ...(exclusiveTs.length > 1 ? { exclusiveRepeated: true } : {}), ...(archTs.length ? { arch: archTs[0].slice('arch:'.length) } : {}), ...(archTs.length > 1 ? { archRepeated: true } : {}), ...envs, ...(positional[0] === 'add' || positional[0] === 'rm' ? { target: positional[1] || null } : {}), body: '' };
 }
 

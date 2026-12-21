@@ -17,6 +17,7 @@ blocks a release.
 - A lane reply now reads the skipped count from a line such as `SKIPPED: 37 tests not run`, not only `skipped: 37`.
 - A message that waited for an idle agent is now marked delivered in the message store once the agent receives it, however it is delivered and also across a restart.
 - Direct messages no longer appear in the IPC traffic area of the desktop app: they are under File ▸ Messages, which now updates as messages are sent and shows a count of new ones on its button. If the message store is switched off, they stay in the traffic area as before.
+- A lead can ask for a runner's shared read-only folders with `[agent:team runner share <name> <version>]` instead of editing the team file.
 
 ## 5.271.0 — 2026-12-21
 
