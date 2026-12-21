@@ -9,6 +9,7 @@ const PEER_HELD_SWEEP_MS = 60 * 1000;
 const PEER_HELD_CAP = 20;
 const DM_REF_TTL_MS = 10 * 60 * 1000;
 const DM_REF_CAP = 500;
+const DM_LINK_CAP = 2000;
 
 const REBOOT_MIN_INTERVAL = 5 * 60 * 1000;
 
@@ -136,6 +137,7 @@ const { activationSettings } = require('./muse-skills');
 const { seatImageFileName, seatImageHead } = require('./seat-images');
 const { seatFileFileName, seatFileHead } = require('./seat-files');
 const { isSeatMessageFileName } = require('./seat-message-names');
+const { dmRefusalOutcome } = require('./dm-store');
 const MUSE_LINK_POLL_MS = 250;
 const MUSE_LINK_DEADLINE_MS = 60000;
 const CODEX_LINK_POLL_MS = 250;
@@ -934,7 +936,7 @@ function createSessionManager(deps) {
     getPluginBundles,
     getSeatBins,
     readSystemPromptBody,
-    getPersistence, getTemplates, getUiSettings, getEnvScopes, getMcpLibrary, getAccounts, getPromptLibrary, getAgentLibrary, getRemoteServer, getPeerManager, getRemindScheduler, getReminders, getMisfires, getNotifications,
+    getPersistence, getTemplates, getUiSettings, getEnvScopes, getMcpLibrary, getAccounts, getPromptLibrary, getAgentLibrary, getRemoteServer, getPeerManager, getRemindScheduler, getReminders, getMisfires, getDmStore, getNotifications,
     getWorkspaces, readCtxFor,
     getPluginHooks, onAttention, onActivity, onPermissionHold,
     getUserDataPath, openPath, notifyOS, setAppQuitting, relaunchApp, relaunchUnavailable,
@@ -7734,9 +7736,11 @@ function createSessionManager(deps) {
             this._subDmSent.set(fromIdent.agentId, recent);
           }
           const fromTag = (fromIdent && fromIdent.label) || (replyScope && replyScope.fromLabel) || senderName;
+          const dmId = this._dmCapture('dm', fromTag, intent.target, intent.body, intent.urgent === true);
           const split = splitAgentTarget(intent.target);
           let routedNotice = null;
           const refuseAssistant = (target) => {
+            this._dmOutcome(dmId, 'refused:operator-client-only');
             if (session) this._injectText(session, `[agent:dm] NOT delivered to ${target}: ${target} takes messages only from its operator client.`, { parkable: true });
             this._broadcast('ipc-message', { type: 'dm', from: fromTag, to: target, body: `UNDELIVERED (operator client only): ${intent.body}` });
           };
@@ -7747,10 +7751,12 @@ function createSessionManager(deps) {
             const subId = live ? resolveSubagent(subqDirFor(split.seat), split.sub) : null;
             if (subId) {
               if (!String(intent.body || '').trim()) {
+                this._dmOutcome(dmId, 'refused:empty');
                 if (session) this._injectText(session, '[agent:dm] nothing queued: empty body', { parkable: true });
                 break;
               }
               this._queueSubagentNote(split.seat, subId, defuseSenderLines(intent.body), fromTag);
+              this._dmOutcome(dmId, 'delivered');
               if (session) this._injectText(session, `[agent:dm] delivered to ${split.seat}/${split.sub} (a note after its next tool call)`, { parkable: true });
               this._broadcast('ipc-message', { type: 'dm', from: fromTag, to: `${split.seat}/${subId}`, body: intent.body });
               break;
@@ -7761,6 +7767,7 @@ function createSessionManager(deps) {
           intent.target = seatOfAgentTag(intent.target);
           const localTarget = this.sessions.get(intent.target);
           if (localTarget && localTarget.clone) {
+            this._dmOutcome(dmId, 'refused:clone');
             if (session) this._injectText(session, `[agent:dm] ${intent.target} is a scratch clone — not addressable; its summary goes to ${localTarget.clone}.`, { parkable: true });
             break;
           }
@@ -7769,11 +7776,12 @@ function createSessionManager(deps) {
             // Armed here, not in _gatedDeliver: this is the one site with a live sender to tell.
             let armed = null;
             const r = this._gatedDeliver(intent.target, fromTag, intent.body, intent.urgent === true, '',
-              (disposition) => {
+              this._dmOnWrite(dmId, (disposition) => {
                 if (disposition === 'injected') { armed = this._armDmConfirm(intent.target, senderName, disposition) || null; return; }
                 if (armed) this._retractDmConfirm(intent.target, armed);
                 armed = null;
-              });
+              }));
+            this._dmGateOutcome(dmId, r);
             if (r.parked || r.held) {
               const parkId = r.parked || null;
               const why = r.parked ? r.reason : r.held;
@@ -7807,7 +7815,7 @@ function createSessionManager(deps) {
             sup = r.superseded && r.superseded.claimed > 0 ? r.superseded : null;
           } else if (!localTarget) {
             if (intent.target.includes('@')) {
-              this._routeFederatedDm(session, senderName, intent);
+              this._routeFederatedDm(session, senderName, intent, dmId);
               break;
             }
             const peer = await registry.getPeer(intent.target);
@@ -7815,7 +7823,9 @@ function createSessionManager(deps) {
               await Transport.send(peer.socket, {
                 type: 'dm', from: fromTag, body: intent.body,
               });
+              this._dmOutcome(dmId, 'sent');
             } else {
+              this._dmOutcome(dmId, 'refused:no-such-agent');
               if (session) {
                 this._injectText(session,
                   `[agent:dm] NOT delivered: no agent named "${intent.target}". Check [agent:who] for reachable peers.`,
@@ -7828,6 +7838,7 @@ function createSessionManager(deps) {
               break;
             }
           } else {
+            this._dmOutcome(dmId, 'refused:bash-session');
             if (session) {
               this._injectText(session,
                 `[agent:dm] NOT delivered: "${intent.target}" is a bash session — bash sessions can't receive dms.`,
@@ -7870,6 +7881,7 @@ function createSessionManager(deps) {
             if (getPersistence().get(claimed.name)) {
               try { parkDelivery(PENDING_DIR, claimed.name, claimed.text, this._nextParkSeq(), intent.id, false, this._bornFor(claimed.name), claimed.key, null, claimed.held ?? null); kept = true; } catch {}
             }
+            if (!kept) this._dmOutcome(this._dmLinked('_dmParkIds', intent.id), 'refused:no-such-agent');
             reply(kept
               ? `${claimed.name} is not running; kept parked as ${intent.id} — it delivers when the seat resumes.`
               : `can't deliver "${intent.id}": ${claimed.name} is gone. The message was:\n${claimed.text}`);
@@ -7891,6 +7903,7 @@ function createSessionManager(deps) {
             break;
           }
           this._injectText(target, claimed.text, { parkable: true, parkId: intent.id, parkKey: claimed.key || null });
+          this._dmOutcome(this._dmLinked('_dmParkIds', intent.id), 'delivered');
           const origin = (claimed.text.match(/^\[agent:from (\S+)\]/) || [])[1] || senderName;
           this._sendToSession(target.name, 'session-mention', target.name, 'dm', origin);
           reply(`released ${intent.id} to ${claimed.name} — it injects at the next safe moment; if a draft is open there it re-parks under the same id.`);
@@ -8289,14 +8302,16 @@ function createSessionManager(deps) {
       const body = String(text == null ? '' : text);
       if (!body.trim()) return { ok: false, code: 'empty' };
       const rid = typeof ref === 'string' && ref ? ref : null;
+      const dmId = this._dmCapture('operator', 'user', name, body, false);
       let first = null;
-      const fire = (disposition, why) => {
+      const fire = this._dmOnWrite(dmId, (disposition, why) => {
         if (!first) first = disposition;
         if (typeof onWrite === 'function') onWrite(disposition, why);
-      };
+      });
       try {
         this._deliverMessage(name, 'user', body, 'dm', '', fire, null, null, null, rid);
       } catch (e) {
+        this._dmOutcome(dmId, 'unknown');
         log.error('session', `operator delivery to ${name} failed: ${(e && e.message) || e}`);
         return { ok: false, code: 'delivery' };
       }
@@ -10318,6 +10333,78 @@ function createSessionManager(deps) {
       return `${String(senderName).slice(0, 24)}.${Date.now().toString(36)}.${this._dmRefMint.toString(36)}`;
     }
 
+    _dmStoreOf() {
+      try { return (typeof getDmStore === 'function' && getDmStore()) || null; } catch { return null; }
+    }
+
+    _dmParty(tag) {
+      const s = String(tag == null ? '' : tag);
+      const at = s.indexOf('@');
+      if (at > 0) return { name: s.slice(0, at), peer: s.slice(at + 1), gen: null, team: null, local: false };
+      const seat = seatOfAgentTag(s);
+      const live = this.sessions.get(seat);
+      let rec = live || null;
+      if (!rec) { try { rec = getPersistence().get(seat) || null; } catch { rec = null; } }
+      if (!rec || (live && !live.agentType)) return { name: s, peer: null, gen: null, team: null, local: false };
+      let team = null;
+      try { const t = this._teamOf(rec); team = t && typeof t.name === 'string' ? t.name : null; } catch {}
+      return { name: s, peer: null, gen: typeof rec.createdAt === 'number' ? rec.createdAt : null, team, local: true };
+    }
+
+    _dmCapture(kind, fromTag, toTag, body, urgent) {
+      const store = this._dmStoreOf();
+      if (!store) return null;
+      try {
+        const f = this._dmParty(fromTag);
+        const t = this._dmParty(toTag);
+        return store.record({
+          kind, body, urgent: urgent === true,
+          fromName: f.name, fromPeer: f.peer, fromGen: f.gen,
+          toName: t.name, toPeer: t.peer, toGen: t.gen,
+          team: f.local ? f.team : t.local ? t.team : null,
+        });
+      } catch { return null; }
+    }
+
+    _dmCaptureInbound(from, senderTag, to, body, urgent) {
+      const bare = String(from == null ? '' : from).split('@')[0];
+      if (SYSTEM_SENDERS.has(bare) || bare === 'board') return null;
+      return this._dmCapture('dm', senderTag, to, body, urgent);
+    }
+
+    _dmOutcome(id, value) {
+      if (!id) return;
+      const store = this._dmStoreOf();
+      if (store) { try { store.outcome(id, value); } catch {} }
+    }
+
+    _dmOnWrite(id, then = null) {
+      return (disposition, ...rest) => {
+        this._dmOutcome(id, disposition === 'injected' ? 'delivered' : 'parked');
+        if (typeof then === 'function') return then(disposition, ...rest);
+      };
+    }
+
+    _dmLink(map, key, id) {
+      if (!id || typeof key !== 'string' || !key) return;
+      const m = this[map] || (this[map] = new Map());
+      m.delete(key);
+      m.set(key, id);
+      while (m.size > DM_LINK_CAP) m.delete(m.keys().next().value);
+    }
+
+    _dmLinked(map, key) {
+      const m = this[map];
+      return m && typeof key === 'string' ? m.get(key) || null : null;
+    }
+
+    _dmGateOutcome(id, r) {
+      if (!id || !r) return;
+      if (r.parked) { this._dmLink('_dmParkIds', r.parked, id); this._dmOutcome(id, 'parked'); }
+      else if (r.held) this._dmOutcome(id, 'refused:held');
+      else if (r.error) this._dmOutcome(id, dmRefusalOutcome(r.error));
+    }
+
     _dmRefRepeat(key, now = Date.now()) {
       const hit = this._dmRefSeen.get(key);
       if (!hit) return null;
@@ -10336,18 +10423,18 @@ function createSessionManager(deps) {
       while (this._dmRefSeen.size > DM_REF_CAP) this._dmRefSeen.delete(this._dmRefSeen.keys().next().value);
     }
 
-    _routeFederatedDm(session, senderName, intent) {
+    _routeFederatedDm(session, senderName, intent, dmId = null) {
       const bounce = (msg) => { if (session) this._injectText(session, `[agent:dm] ${msg}`, { parkable: true }); };
       this._sendToFederatedTarget(senderName, intent.target, intent.body, intent.urgent === true,
-        { ref: intent.ref, onBounce: bounce, session });
+        { ref: intent.ref, onBounce: bounce, session, dmId });
     }
 
-    _sendToFederatedTarget(senderName, target, body, urgent, { ref: givenRef, onBounce, session = null, task = null } = {}) {
+    _sendToFederatedTarget(senderName, target, body, urgent, { ref: givenRef, onBounce, session = null, task = null, dmId = null } = {}) {
       const at = target.indexOf('@');
       const name = target.slice(0, at);
       const origin = target.slice(at + 1);
       const notice = (msg) => { if (typeof onBounce === 'function') onBounce(msg); };
-      const fail = (msg) => { notice(msg); return { error: msg }; };
+      const fail = (msg) => { this._dmOutcome(dmId, dmRefusalOutcome(msg)); notice(msg); return { error: msg }; };
       const ref = givenRef || this._mintDmRef(senderName);
       if (!AGENT_NAME_RE.test(name) || !AGENT_NAME_RE.test(origin)) {
         return fail(`can't route "${target}" — a federated target is name@peer, both plain names.`);
@@ -10365,7 +10452,9 @@ function createSessionManager(deps) {
             to: name, from: senderName, body, urgent, ts: Date.now(),
             target, origin, sessionName: session && session.name, ref,
             ...(task ? { task } : {}),
+            ...(dmId ? { dmId } : {}),
           });
+          this._dmOutcome(dmId, 'held');
           this._armPeerHeldSweep();
           notice(`peer '${origin}' is offline — held; sent when it reconnects (dropped if this host restarts or ${origin} stays offline 10 min). (ref ${ref})`);
           this._broadcast('ipc-message', { type: 'dm', from: senderName, to: `${name}@${origin}`, body: `WIRE→${origin} (held) [${ref}]: ${body}` });
@@ -10375,7 +10464,7 @@ function createSessionManager(deps) {
         const conn = getPeerManager().get(match.id);
         if (!conn) return fail(`peer '${origin}' is not reachable right now.`);
         this._sendFederatedDm(conn, origin,
-          { to: name, from: senderName, body, urgent, target, ref, ...(task ? { task } : {}) },
+          { to: name, from: senderName, body, urgent, target, ref, ...(task ? { task } : {}), ...(dmId ? { dmId } : {}) },
           () => session);
         this._broadcast('ipc-message', { type: 'dm', from: senderName, to: `${name}@${origin}`, body: `WIRE→${origin} [${ref}]: ${body}` });
         return { queued: true, ref };
@@ -10386,6 +10475,8 @@ function createSessionManager(deps) {
           { from: senderName, to: name, body, urgent, ts: Date.now(), ref, task, seat: !!(seatSess && seatSess.agentType && !seatSess._dead) },
           this._nextParkSeq());
         if (!r.ok) return fail(`could not queue for ${target}: ${r.error} (ref ${ref})`);
+        this._dmLink('_dmRefIds', ref, dmId);
+        this._dmOutcome(dmId, 'held');
         if (getRemoteServer()) { try { getRemoteServer().notifyDmMail(origin); } catch {} }
         this._broadcast('ipc-message', { type: 'dm', from: senderName, to: `${name}@${origin}`, body: `WIRE→${origin} (outbox) [${ref}]: ${body}` });
         return { queued: true, ref };
@@ -10400,6 +10491,7 @@ function createSessionManager(deps) {
         });
         const r = enqueueOutbox(OUTBOX_DIR, via, { ...env, ts: Date.now() }, this._nextParkSeq());
         if (!r.ok) return fail(`could not relay to ${target} via ${via}: ${r.error}`);
+        this._dmOutcome(dmId, 'unknown');
         if (getRemoteServer()) { try { getRemoteServer().notifyDmMail(via); } catch {} }
         notice(`relayed via ${via} → ${target} (best-effort; no delivery receipt${urgent ? '' : ', held for a warm/active recipient'}).`);
         this._broadcast('ipc-message', { type: 'dm', from: qualifiedFrom, to: target, body: `WIRE→${via} (relay→${target}): ${body}` });
@@ -10412,6 +10504,7 @@ function createSessionManager(deps) {
       const notify = (text) => { const s = getSession(); if (s) this._injectText(s, text, { parkable: true }); };
       const tag = item.ref ? ` (ref ${item.ref})` : '';
       conn.dm({ to: item.to, from: item.from, body: item.body, urgent: item.urgent, ref: item.ref, ...(item.task ? { task: item.task } : {}) }, (resp) => {
+        if (item.dmId) this._dmOutcome(item.dmId, resp && resp.ok ? 'sent' : resp && resp.error ? dmRefusalOutcome(resp.error) : 'unknown');
         if (resp && resp.task && resp.duplicate === true) {
           notify(`[agent:task] the board already answered ref ${item.ref}: ${resp.task.reply}`);
         } else if (resp && resp.task) {
@@ -10438,6 +10531,7 @@ function createSessionManager(deps) {
         const keep = [];
         for (const item of held) {
           if (now - item.ts < PEER_HELD_TTL_MS) { keep.push(item); continue; }
+          this._dmOutcome(item.dmId, 'refused:peer-offline');
           const s = this._heldSession(item);
           if (s) this._injectText(s, `[agent:dm] NOT delivered to ${item.target}: peer '${item.origin}' stayed offline 10 min.${item.ref ? ` (ref ${item.ref})` : ''}`, { parkable: true });
         }
@@ -10528,13 +10622,16 @@ function createSessionManager(deps) {
           answer(t.reply);
           continue;
         }
+        const dmId = this._dmCaptureInbound(m.from, senderTag, m.to, m.body || '', m.urgent === true);
         const local = this.sessions.get(m.to);
         if (!local || !local.agentType) {
+          this._dmOutcome(dmId, 'refused:no-such-agent');
           this._broadcast('ipc-message', { type: 'dm', from: senderTag, to: m.to, body: `WIRE←${peerLabel} DROPPED (no local agent "${m.to}"): ${m.body || ''}` });
           log.info('peer', `claimed dm from ${senderTag} dropped — no local agent "${m.to}"`);
           continue;
         }
-        const r = this._gatedDeliver(m.to, senderTag, m.body || '', m.urgent === true);
+        const r = this._gatedDeliver(m.to, senderTag, m.body || '', m.urgent === true, '', dmId ? this._dmOnWrite(dmId) : null);
+        this._dmGateOutcome(dmId, r);
         if (refKey && (r.queued || r.parked)) this._dmRefRemember(refKey, r);
         this._broadcast('ipc-message', { type: 'dm', from: senderTag, to: m.to, body: `WIRE←${peerLabel}: ${m.body || ''}` });
       }
@@ -10895,7 +10992,9 @@ function createSessionManager(deps) {
         return [];
       }
       const before = parkBacklog(PENDING_DIR, session.name);
-      const texts = drainPending(PENDING_DIR, session.name, tag, this._bornFor(session.name));
+      const drainedIds = [];
+      const texts = drainPending(PENDING_DIR, session.name, tag, this._bornFor(session.name), drainedIds);
+      for (const id of drainedIds) this._dmOutcome(this._dmLinked('_dmParkIds', id), 'delivered');
       this._logParkDrain(session.name, cause, texts.length, before.oldestAt);
       return texts;
     }

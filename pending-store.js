@@ -186,7 +186,7 @@ function parkDelivery(root, name, text, seq, id = null, passive = false, born = 
 // Restoring rather than merely refusing is required because THE CLAIM IS
 // DESTRUCTIVE: the dir was renamed away before the first byte was read, so an
 // entry we decline to return and decline to restore is destroyed.
-function drainPending(root, name, tag, expectedBorn = null) {
+function drainPending(root, name, tag, expectedBorn = null, drainedIds = null) {
   rehomeOrphans(root, name);
   const dir = agentDir(root, name);
   const claim = claimPath(root, `${name}.draining.${tag}`);
@@ -211,6 +211,7 @@ function drainPending(root, name, tag, expectedBorn = null) {
         continue;
       }
       texts.push(obj.text);
+      if (Array.isArray(drainedIds) && typeof obj.id === 'string' && obj.id) drainedIds.push(obj.id);
     } catch { /* skip a corrupt entry rather than abort the whole drain */ }
   }
   try { fs.rmSync(claim, { recursive: true, force: true }); } catch {}

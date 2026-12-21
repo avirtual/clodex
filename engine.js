@@ -1167,6 +1167,8 @@ function spillToFile(sender, body, recipient) {
 const { termAvailableFor, vetTermCommand, sanitizeName, TERM_EXEC_TIMEOUT_MS } = require('./drawer-avail');
 
 const { createSessionManager, defaultKillPid } = require('./session-manager');
+const { createDmStore, DM_STORE_FILE } = require('./dm-store');
+const { maskSecrets } = require('./log-mask');
 const { createHostHold } = require('./host-hold');
 const hostHold = createHostHold({
   now: () => Date.now(),
@@ -1458,6 +1460,7 @@ const SessionManager = createSessionManager({
   getRemindScheduler: () => remindScheduler,
   getReminders: () => reminders,
   getMisfires: () => misfires,
+  getDmStore: () => dmStore,
   getNotifications: () => notifications,
   getSandboxManager: () => sandboxManager,
   getUserDataPath: () => userDataPath,
@@ -2479,6 +2482,11 @@ const toolCache = createToolCache({ whichBin });
     } : {}) });
   const { persistence, templates, workspaces, promptLibrary,
     agentDefaults, agentLibrary, skillLibrary, execLibrary, mcpLibrary, reminders, misfires, notifications, uiSettings, envScopes, skillsSeen, renameWorkspaceScope } = stores;
+  const dmStore = createDmStore({
+    dbPath: path.join(userDataPath, DM_STORE_FILE), fs, maskSecrets, log,
+    getRetainDays: () => { const s = uiSettings.get(); return s && s.dmStore ? s.dmStore.retainDays : undefined; },
+  });
+  dmStore.scheduleSweeps();
   if (offerEnabled(getBoxOffer())) runtimeProbe.refresh();
 
   const accounts = createAccounts({ fs, path, os, clodexHome: REGISTRY_DIR });
@@ -2681,6 +2689,7 @@ const toolCache = createToolCache({ whichBin });
     try { clearInterval(wsWatchdogTimer); } catch {}
     try { wirescopeAutoClear.stop(); } catch {}
     try { clearInterval(msgCleanupTimer); } catch {}
+    try { dmStore.close(); } catch {}
     try { clearTimeout(suiteRecoverTimer); } catch {}
     try { loopStall.stop(); } catch {}
     if (pluginUpdateWatch) { try { pluginUpdateWatch.stop(); } catch {} }
