@@ -647,11 +647,11 @@ test('reader: FTS operators in the words are matched literally', () => {
     put(store, { body: 'hello brave new world', ts: T0 });
     put(store, { body: 'helmet only', ts: T0 + 1 });
     const literal = put(store, { body: 'say "hi there', ts: T0 + 2 });
-    const colon = put(store, { body: 'set body:x now', ts: T0 + 3 });
+    const colon = put(store, { body: 'set nosuch:x now', ts: T0 + 3 });
     assert.strictEqual(store.search({ who, query: 'NEAR(hello world)' }).total, 0, 'NEAR is not an operator');
     assert.strictEqual(store.search({ who, query: 'hel*' }).total, 0, '* is not a prefix query');
     assert.deepStrictEqual(store.search({ who, query: 'say "hi' }).rows.map((r) => r.id), [literal], 'a stray quote neither throws nor opens a phrase');
-    assert.deepStrictEqual(store.search({ who, query: 'body:x' }).rows.map((r) => r.id), [colon], 'a colon is not a column filter');
+    assert.deepStrictEqual(store.search({ who, query: 'nosuch:x' }).rows.map((r) => r.id), [colon], 'a colon is not a column filter');
     assert.strictEqual(store.stats().failures, 0);
   } finally { store.close(); }
 });
