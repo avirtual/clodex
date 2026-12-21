@@ -9996,9 +9996,9 @@ test('t2887: a stopped verify cancels its shadow job on the runner and writes no
       if (method === 'DELETE') { cancelled = true; return Promise.resolve({ status: 200, body: { ok: true } }); }
       if (p.includes('/output?')) return Promise.resolve({ status: 200, body: { ok: true, text: '', offset: 0, total: 0 } });
       const id = decodeURIComponent(/ids=([^&]+)/.exec(p)[1]);
-      return Promise.resolve({ status: 200, body: { ok: true, jobs: [cancelled
-        ? { id, state: 'cancelled', treeHash: 'a'.repeat(40), exit: null, reason: 'cancelled', queueMs: 0, setupMs: 0, runMs: 0, out: {} }
-        : { id, state: 'running', treeHash: 'a'.repeat(40) }] } });
+      return new Promise((r) => setImmediate(r)).then(() => ({ status: 200, body: { ok: true, jobs: [cancelled
+        ? { id, state: 'done', treeHash: 'a'.repeat(40), exit: null, reason: 'cancelled', queueMs: 0, setupMs: 0, runMs: 0, out: {} }
+        : { id, state: 'running', treeHash: 'a'.repeat(40) }] } }));
     },
   };
   const compareFile = pathReal.join(mkTmpRoot('clodex-shadow-'), 'suite-compare.jsonl');
