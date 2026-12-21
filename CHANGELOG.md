@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - A seat can read back the direct messages it sent or received with `[agent:dms with <name>]`, `[agent:dms find <words>]` and `[agent:dms id <id>]`, also after a clear or compact. Only the two participants see a message's text; a lead sees its team's traffic counts, never the text.
+- The message store masks bare credential-shaped strings (provider API keys, GitHub and Slack tokens, private key blocks, bearer tokens, 64-character hex tokens) before a message is stored, in addition to named secrets.
 
 ## 5.270.0 — 2026-12-21
 

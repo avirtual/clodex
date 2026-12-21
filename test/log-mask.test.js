@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { maskSecrets } = require('../log-mask');
+const { maskSecrets, maskBareTokens, BARE_TOKEN_PATTERNS } = require('../log-mask');
 
 const V = 'abc123';
 
@@ -258,3 +258,35 @@ test('a long key-word identifier with a value is masked whole', () => {
   assert.strictEqual(maskSecrets('x_token'.repeat(2000) + '=secret'), 'x_token'.repeat(2000) + '=[redacted]');
   assert.strictEqual(maskSecrets('a=token=xyz'), 'a=token=[redacted]');
 });
+
+const BARE_ADVERSARIAL = {
+  'private-key-block': ['-----BEGIN ', '-----BEGIN ' + 'A'.repeat(40), '-----BEGIN PRIVATE KEY-----'],
+  jwt: ['eyJ', 'eyJaaaaaaaaaa.', 'eyJaaaaaaaaaa.aaaaaaaaaa.'],
+  bearer: ['Bearer ', 'bearer\t', 'Bearer aaaaaaaaaaaaaaaaaaa '],
+  'anthropic-key': ['sk-ant-', 'sk-ant-a '],
+  'openai-key': ['sk-', 'sk-aaaaaaaaaa '],
+  'github-token': ['ghp_', 'ghs_aaaaaaaaaa '],
+  'github-pat': ['github_pat_', 'github_pat_aaaaaaaaaa '],
+  'google-api-key': ['AIza', 'AIzaaaaaaaaaaa '],
+  'slack-token': ['xoxb-', 'xoxp-aaaaa '],
+  'aws-access-key-id': ['AKIA', 'ASIAAAAAAAAA '],
+  'clodex-client-token': ['opc_', 'opc_ab '],
+  'hex64-token': ['a', 'abcdef0123 '],
+};
+
+test('every bare-token pattern has an adversarial timing pin', () => {
+  assert.deepStrictEqual(BARE_TOKEN_PATTERNS.map((p) => p.name).sort(), Object.keys(BARE_ADVERSARIAL).sort());
+});
+
+for (const [name, units] of Object.entries(BARE_ADVERSARIAL)) {
+  test(`maskBareTokens: a 64 KB adversarial ${name} input finishes under 50 ms`, () => {
+    maskBareTokens('warm');
+    for (const unit of units) {
+      const input = unit.repeat(Math.ceil(65536 / unit.length)).slice(0, 65536);
+      const started = process.hrtime.bigint();
+      maskBareTokens(input);
+      const ms = Number(process.hrtime.bigint() - started) / 1e6;
+      assert.ok(ms < 50, `${name} on ${JSON.stringify(unit)} x 64 KB took ${ms.toFixed(1)} ms`);
+    }
+  });
+}

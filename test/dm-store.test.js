@@ -278,6 +278,22 @@ test('a body over the spill threshold is stored whole', async () => {
   } finally { h.app.stop(); h.store.close(); }
 });
 
+test('a bare token straddling the spill threshold is still stored masked', async () => {
+  const h = withStore();
+  try {
+    await h.app.spawn('sender');
+    await h.app.spawn('target');
+    const secret = ['sk', 'ant', 'Quokka1234567890abcdef'].join('-');
+    const head = 'word '.repeat(613);
+    const body = `${head}${secret} tail`;
+    assert.ok(head.length < 3072 && head.length + secret.length > 3072, 'ENTER: the token spans MSG_SPILL_THRESHOLD');
+    h.app.m._handleIntent('sender', dm('target', body));
+    const all = rows(h.dbPath);
+    assert.strictEqual(all.length, 1);
+    assert.strictEqual(all[0].body, `${head}[redacted] tail`);
+  } finally { h.app.stop(); h.store.close(); }
+});
+
 function holdIdle(target) {
   target.activityState = 'idle';
   target.activityTs = Date.now() - 24 * 60 * 60 * 1000;
@@ -409,6 +425,52 @@ test('a token-shaped secret is stored masked: fts finds the neighbour word, not 
     assert.strictEqual(r.body.includes('ghpzq7SECRET9k'), false);
     assert.strictEqual(ftsHits(dbPath, '"ghpzq7SECRET9k"'), 0);
     assert.strictEqual(ftsHits(dbPath, 'banana'), 1);
+  } finally { store.close(); }
+});
+
+const BARE_SECRETS = [
+  { name: 'anthropic-key', secret: ['sk', 'ant', 'Quokka1234567890abcdef'].join('-'), probe: 'Quokka1234567890abcdef' },
+  { name: 'openai-key', secret: ['sk', 'proj', 'Wombat0123456789abcdef0123456789'].join('-'), probe: 'Wombat0123456789abcdef0123456789' },
+  { name: 'openai-key', secret: ['sk', 'Possum012345678901234567890123456789'].join('-'), probe: 'Possum012345678901234567890123456789' },
+  { name: 'github-token', secret: ['ghp', 'Numbat0123456789abcdefghijklmnopqrst'].join('_'), probe: 'Numbat0123456789abcdefghijklmnopqrst' },
+  { name: 'github-pat', secret: ['github', 'pat', 'Dingo012345678901234567890123456789012345678'].join('_'), probe: 'Dingo012345678901234567890123456789012345678' },
+  { name: 'google-api-key', secret: ['AI', 'za', 'Platypus0123456789abcdefghijklmnopq'].join(''), probe: 'AIzaPlatypus0123456789abcdefghijklmnopq' },
+  { name: 'slack-token', secret: ['xoxb', '1234567890', 'Echidna'].join('-'), probe: 'Echidna' },
+  { name: 'aws-access-key-id', secret: ['AK', 'IA', 'KOALA0123456789A'].join(''), probe: 'AKIAKOALA0123456789A' },
+  { name: 'jwt', secret: ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiJ3YWxsYWJ5In0', 'Wallaby0123456789abc'].join('.'), probe: 'Wallaby0123456789abc' },
+  { name: 'private-key-block', secret: ['-----BEGIN RSA PRIVATE', 'KEY-----\nMIIBogKangaroo0123\n-----END RSA PRIVATE', 'KEY-----'].join(' '), probe: 'MIIBogKangaroo0123' },
+  { name: 'bearer', secret: 'Bandicoot0123456789abcd', probe: 'Bandicoot0123456789abcd', body: (s) => `alpha Bearer ${s} banana`, stored: 'alpha Bearer [redacted] banana' },
+  { name: 'clodex-client-token', secret: ['opc', 'ab'.repeat(32)].join('_'), probe: 'ab'.repeat(32) },
+  { name: 'hex64-token', secret: 'cafe'.repeat(16), probe: 'cafe'.repeat(16) },
+];
+
+for (const row of BARE_SECRETS) {
+  test(`a bare ${row.name} (${row.probe.slice(0, 8)}) is stored masked: fts finds the neighbour word, not the secret`, () => {
+    const { store, dbPath } = mkStore();
+    try {
+      const body = row.body ? row.body(row.secret) : `alpha ${row.secret} banana`;
+      assert.ok(store.record({ kind: 'dm', fromName: 'a', toName: 'b', body }), 'ENTER: the row was written');
+      assert.strictEqual(rows(dbPath)[0].body, row.stored || 'alpha [redacted] banana');
+      assert.strictEqual(ftsHits(dbPath, `"${row.probe}"`), 0);
+      assert.strictEqual(ftsHits(dbPath, 'banana'), 1);
+    } finally { store.close(); }
+  });
+}
+
+test('a private key block with no END line is masked to the end of the body', () => {
+  const { store, dbPath } = mkStore();
+  try {
+    store.record({ kind: 'dm', fromName: 'a', toName: 'b', body: ['alpha banana -----BEGIN PRIVATE', 'KEY-----\nMIIBogKangaroo0123\nmore'].join(' ') });
+    assert.strictEqual(rows(dbPath)[0].body, 'alpha banana [redacted]');
+  } finally { store.close(); }
+});
+
+test('credential-like words that are not tokens are stored as written', () => {
+  const { store, dbPath } = mkStore();
+  try {
+    const body = 'commit deadbeefdeadbeefdeadbeefdeadbeefdeadbeef uses sk-learn, id 123e4567-e89b-12d3-a456-426614174000, see /tmp/ghp_abcde/x and Bearer in mind';
+    store.record({ kind: 'dm', fromName: 'a', toName: 'b', body });
+    assert.strictEqual(rows(dbPath)[0].body, body);
   } finally { store.close(); }
 });
 
@@ -679,7 +741,7 @@ test('reader: a bare client token in a new body is stored masked', () => {
   try {
     const tok = `opc_${'ab'.repeat(32)}`;
     put(store, { body: `use ${tok} now` });
-    assert.strictEqual(rows(dbPath)[0].body, 'use [token] now');
+    assert.strictEqual(rows(dbPath)[0].body, 'use [redacted] now');
   } finally { store.close(); }
 });
 
