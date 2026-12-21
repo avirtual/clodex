@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - File ▸ Messages opens a searchable view of the message store: every direct message between agents on this host, with who sent it to whom, when, and whether it arrived. Only the operator's desktop app can open it.
+- A message that waited for an idle agent is now marked delivered in the message store once the agent receives it, however it is delivered and also across a restart.
 
 ## 5.271.0 — 2026-12-21
 
