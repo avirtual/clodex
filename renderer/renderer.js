@@ -100,7 +100,8 @@ const { initHelpPanel } = require('./popovers/help-panel');
 const { createPopoverGroup } = require('./lib/popover-group');
 const { mountAssistantConsole } = require('./lib/assistant-console');
 const { createOperatorClientsDialog } = require('./lib/operator-clients-dialog');
-const { createMessagesDialog } = require('./lib/messages-dialog');
+const { createMessagesDialog, unreadText } = require('./lib/messages-dialog');
+const { createDmRoute } = require('./lib/dm-route');
 const { initCostPopover } = require('./popovers/cost-popover');
 const { initBustPopover } = require('./popovers/bust-popover');
 const { initSessionInfoPopover } = require('./popovers/session-info-popover');
@@ -5925,7 +5926,9 @@ const { openSelectionPopover, refreshSelectionBadge: doRefreshSelectionBadge } =
   getActiveSession: () => activeSession,
 });
 refreshSelectionBadge = doRefreshSelectionBadge;
-const { appendIpcEntry } = createIpcLog({ host: drawerHost, openFilePeek, showToast });
+const dmRoute = createDmRoute({ api: window.api, desktop: !(window.__CLODEX_WEB__ || !window.require) });
+const { appendIpcEntry } = createIpcLog({ host: drawerHost, openFilePeek, showToast, dmRoute });
+dmRoute.refresh();
 // Registered after the log, so the log stays the boot-active tab (drawer-host
 // activates the first registration); the strip's ORDER is the host's frozen id
 // list, not this. The three handles are called from event handlers only, so
@@ -7736,13 +7739,22 @@ window.api.onRequestOpenPeersDialog(() => openPeersDialog());
 const operatorClientsDialog = createOperatorClientsDialog({ api: window.api, doc: document, clipboard: navigator.clipboard });
 window.api.onRequestOpenOperatorClients(() => operatorClientsDialog.open());
 if (!(window.__CLODEX_WEB__ || !window.require)) {
-  const messagesDialog = createMessagesDialog({ api: window.api, doc: document });
+  const messagesDialog = createMessagesDialog({ api: window.api, doc: document, onUnread: (n) => paintMessagesUnread(n) });
   window.api.onRequestOpenMessages(() => messagesDialog.open());
+  window.api.onMessagesChanged((m) => messagesDialog.onChanged(m));
   const messagesBtn = document.getElementById('messages-open');
   if (messagesBtn) {
     messagesBtn.hidden = false;
     messagesBtn.addEventListener('click', () => messagesDialog.open());
   }
+}
+
+function paintMessagesUnread(n) {
+  const badge = document.getElementById('messages-unread');
+  if (!badge) return;
+  const text = unreadText(n);
+  badge.textContent = text;
+  badge.hidden = !text;
 }
 
 // Reads `plugins.status`, not `catalog()`: catalog lists what successfully registered, which
@@ -9926,6 +9938,7 @@ async function writePrefsSettings() {
   // The watchers read a cache, so without this the setting applies only at the
   // next window load — including the OFF direction.
   await refreshVoiceSubmitConfig();
+  await dmRoute.refresh();
 }
 
 async function savePrefs() {

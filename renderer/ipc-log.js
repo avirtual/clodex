@@ -11,9 +11,9 @@
 // lib/ipc-export.js's ipcRowParts, shared with the export mirror and pinned there.
 
 const { esc } = require('./lib/format');
-const { MAX_EXPORT_LINES, ipcRowParts, ipcStateKind, formatIpcLine, buildExportText, exportFilename } = require('./lib/ipc-export');
+const { MAX_EXPORT_LINES, DM_MOVED_LINE, DM_MOVED_EXPORT_HEAD, ipcRowParts, ipcStateKind, formatIpcLine, buildExportText, exportFilename } = require('./lib/ipc-export');
 
-function createIpcLog({ host, openFilePeek, showToast }) {
+function createIpcLog({ host, openFilePeek, showToast, dmRoute = null }) {
   let ipcLogBody = null;
   let ipcEmpty = null;
   let notify = () => {};
@@ -36,6 +36,7 @@ function createIpcLog({ host, openFilePeek, showToast }) {
     const head = exportDropped > 0
       ? [`# ${exportDropped} older message(s) dropped (buffer keeps the last ${MAX_EXPORT_LINES})`]
       : [];
+    if (exportLines.length && dmRoute && dmRoute.storeOn()) head.push(DM_MOVED_EXPORT_HEAD);
     const text = buildExportText(head.concat(exportLines));
     if (!text) return; // nothing logged yet
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
@@ -50,7 +51,7 @@ function createIpcLog({ host, openFilePeek, showToast }) {
   function mount(pane, actions) {
     pane.innerHTML = `
       <div id="ipc-log-body">
-        <div id="ipc-empty">No messages yet. Inter-agent DMs will appear here.</div>
+        <div id="ipc-empty">No messages yet. Inter-agent traffic will appear here.</div>
       </div>`;
     ipcLogBody = pane.querySelector('#ipc-log-body');
     ipcEmpty = pane.querySelector('#ipc-empty');
@@ -131,7 +132,31 @@ function createIpcLog({ host, openFilePeek, showToast }) {
     if (nearBottom) ipcLogBody.scrollTop = ipcLogBody.scrollHeight;
   }
 
+  function renderDmMovedHint() {
+    if (!ipcLogBody) return;
+    if (ipcEmpty.parentNode === ipcLogBody) ipcEmpty.remove();
+    const line = document.createElement('div');
+    line.className = 'ipc-entry ipc-hint';
+    const text = document.createElement('span');
+    text.className = 'ipc-body';
+    text.textContent = DM_MOVED_LINE;
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'ipc-hint-dismiss';
+    dismiss.title = 'Dismiss';
+    dismiss.setAttribute('aria-label', 'Dismiss');
+    dismiss.textContent = '×';
+    dismiss.addEventListener('click', (e) => { e.stopPropagation(); line.remove(); });
+    line.append(text, dismiss);
+    ipcLogBody.appendChild(line);
+  }
+
   function appendIpcEntry(msg) {
+    const verdict = dmRoute ? dmRoute.decide(msg) : 'draw';
+    if (verdict !== 'draw') {
+      if (verdict === 'hint') renderDmMovedHint();
+      return;
+    }
     exportLines.push(formatIpcLine(msg, new Date()));
     if (exportLines.length > MAX_EXPORT_LINES) {
       exportLines.shift();
