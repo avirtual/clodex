@@ -211,12 +211,12 @@ test('hint: the first dm the log would have drawn shows the moved line once, rem
 
 test('hint: ui settings keep the remembered flag, a later partial write does not clear it, and settings:get hands it on', () => {
   const dir = mkTmpRoot('clx-msghint-');
-  const { uiSettings } = initStores(dir, { log: quietLog, registryDir: path.join(dir, 'registry'), resourcesDir: path.join(dir, '__no_seed__') });
+  const { uiSettings, agentDefaults } = initStores(dir, { log: quietLog, registryDir: path.join(dir, 'registry'), resourcesDir: path.join(dir, '__no_seed__') });
   assert.strictEqual(uiSettings.get().messagesMovedHint, false);
   uiSettings.set({ messagesMovedHint: true });
   uiSettings.set({ theme: uiSettings.get().theme });
   assert.strictEqual(uiSettings.get().messagesMovedHint, true);
   const handlers = new Map();
-  registerIpcHandlers({ handle: (ch, fn) => handlers.set(ch, fn), on: () => {}, log: quietLog, uiSettings });
+  registerIpcHandlers({ handle: (ch, fn) => handlers.set(ch, fn), on: () => {}, log: quietLog, uiSettings, agentDefaults });
   assert.strictEqual(handlers.get('settings:get')({}).messagesMovedHint, true);
 });
