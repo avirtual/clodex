@@ -67,4 +67,4 @@ A quoted value continues past its closing quote only up to whitespace, `&`, `#`,
 
 ## maskBareTokens
 
-The one-character lookbehind on each `BARE_TOKEN_PATTERNS` row is what keeps the scan linear: without it a match is attempted at every prefix inside a run (`sk-sk-sk-…`) and each attempt rescans the rest of the run.
+The leading lookbehind on a `BARE_TOKEN_PATTERNS` row keeps a failing scan linear: without it the `jwt` row on a dotless `eyJeyJ…` run restarts at every `eyJ` and rescans the rest of the run.
