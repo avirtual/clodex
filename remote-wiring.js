@@ -1230,7 +1230,7 @@ function createRemoteWiring(deps) {
             ? manager._gatedDeliver(to, senderTag, body, urgent === true, '', manager._dmOnWrite(dmId), { dmId })
             : manager._gatedDeliver(to, senderTag, body, urgent === true);
           manager._dmGateOutcome(dmId, r);
-          manager._broadcast('ipc-message', { type: 'dm', from: senderTag, to, body: `WIRE←${origin}: ${body}` });
+          manager._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: senderTag, to, body: `WIRE←${origin}: ${body}` });
           // The WIRE field stays `delivered` — it is the peer protocol and an older
           // Clodex on the far side reads exactly that key. Only the local return was
           // renamed to `queued` (it is a queue acceptance, not a write), so this is

@@ -23,12 +23,12 @@ const { hostNotice } = require('./host-stamp');
 const { idleClearAfterMs, IDLE_CLEAR_MIN_MS } = require('./assistant-sleep');
 const { localHalf, failingNames } = require('./suite-client');
 const { RUNNER_ENV_TOKENS } = require('./intent-registry');
-const { OUTPUT_UNREAD_NOTICE, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, pickLine, aloneNote, BUILD_BUDGET_MS, HUNG_RE, HAND_QUEUE_MS } = require('./suite-client');
+const { OUTPUT_UNREAD_NOTICE, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, missingShare, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, pickLine, aloneNote, BUILD_BUDGET_MS, HUNG_RE, HAND_QUEUE_MS } = require('./suite-client');
 const { cleanCustom, customName } = require('./box-args');
 const {
   matchSeatRole, nameRole, defaultLeadSeat, ROLE_RE, RESERVED_ROLE_KEYS, STOCK_ROLE_DEFS,
   DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, effectiveHandCap, DONE_VALUES, normalizeDone, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
-  TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, runnerLaneError,
+  TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, runnerLaneError, normalizeRunnerShares, TEST_RUNNER_SHARES_MAX,
 } = require('./team-manifest');
 const {
   readTeamJson, listTeamJson, leadExecRefusal, heldLeadExecGrants, teamTemplatePath, teamTemplateSave, mayGrantOf, ownTeamExecGrants, clampToGrantor, teamTemplateRemove, teamPromptSave, teamPromptRemove,
@@ -4239,7 +4239,7 @@ function createTicketMethods(deps, shared) {
       if (tally) lines.push(tally.replace(/^; /, ''));
       const home = homeArchLine(cur, deps.hostArch);
       if (home) lines.push(home);
-      return lines.join('\n') + this._runnerLanesText(team, cur);
+      return lines.join('\n') + this._runnerSharesText(cur, probes.map((p, i) => ({ peer: this._runnerMembers(cur)[i].peer, seen: p.seen }))) + this._runnerLanesText(team, cur);
     },
 
     _stopMemberRuns(team, name, next) {
@@ -4502,10 +4502,61 @@ function createTicketMethods(deps, shared) {
       reply(`lane ${name} of ${team.name} ${replaced ? 'replaced' : 'set'}: ${this._runnerLaneLine(m.testRunner.lanes[name])}`);
     },
 
+    _handleRunnerShare(team, cur, intent, reply) {
+      if (!cur) {
+        reply('error: no test runner is set — name one first with [agent:team runner <peer>]');
+        return;
+      }
+      const usage = '[agent:team runner share <name> <version>], or [agent:team runner share <name> off]';
+      const { share: name, shareVersion: version } = intent;
+      if (!name || !version || intent.shareExtra.length) {
+        reply(`error: ${intent.shareExtra.length ? `a share takes a name and a version only — not "${String(intent.shareExtra[0]).slice(0, 64)}"` : 'name the share and its version'} — ${usage}`);
+        return;
+      }
+      if (!normalizeRunnerShares([{ share: name, version: 'v' }])) {
+        reply(`error: a share name is 1 to 64 letters, digits, . _ or -, and not only dots — not "${String(name).slice(0, 64)}"`);
+        return;
+      }
+      const rows = (cur.shares || []).filter((r) => r.share !== name);
+      const had = rows.length !== (cur.shares || []).length;
+      if (version === 'off') {
+        if (!had) {
+          reply(`error: team ${team.name} asks for no share ${name}`);
+          return;
+        }
+        deps.setTeamTestRunner(team.name, { shares: rows.length ? rows : null });
+        reply(`share ${name} removed from ${team.name}`);
+        return;
+      }
+      if (!normalizeRunnerShares([{ share: name, version }])) {
+        reply(`error: a share version is 1 to 64 letters, digits, . _ or - — not "${String(version).slice(0, 64)}"`);
+        return;
+      }
+      if (!had && rows.length >= TEST_RUNNER_SHARES_MAX) {
+        reply(`error: team ${team.name} already asks for ${TEST_RUNNER_SHARES_MAX} shares, the most a team can ask for`);
+        return;
+      }
+      const next = had ? (cur.shares || []).map((r) => (r.share === name ? { share: name, version } : r)) : [...rows, { share: name, version }];
+      deps.setTeamTestRunner(team.name, { shares: next });
+      reply(`share ${name} of ${team.name} ${had ? 'replaced' : 'set'}: version ${version}`);
+    },
+
+    _runnerSharesText(cur, probes) {
+      const rows = (cur && cur.shares) || [];
+      if (!rows.length) return '';
+      const state = (seen, row) => (seen.reachable !== true ? 'runner unreachable' : missingShare(seen.info, [row]) ? 'not offered' : 'offered');
+      const each = rows.map((row) => `${row.share}@${row.version} ${probes.length === 1 ? state(probes[0].seen, row) : `(${probes.map((p) => `${p.peer} ${state(p.seen, row)}`).join(', ')})`}`);
+      return `\nshares: ${each.join('; ')}`;
+    },
+
     async _handleTeamRunner(team, intent, reply) {
       const cur = team.testRunner || null;
       if (intent.value === 'lane' && intent.laneOther) {
         this._handleRunnerLane(team, cur, intent, reply);
+        return;
+      }
+      if (intent.value === 'share' && intent.shareExtra) {
+        this._handleRunnerShare(team, cur, intent, reply);
         return;
       }
       if (intent.run != null || intent.queue != null || intent.exclusive != null || intent.arch != null || RUNNER_ENV_TOKENS.some(([, key]) => intent[key])) {
@@ -4595,7 +4646,7 @@ function createTicketMethods(deps, shared) {
         const want = this._runnerWant(team, cur);
         const seen = want ? { sight: { team, peer: cur.peer, want } } : {};
         const reach = await this._runnerReachFor(cur, seen, want);
-        reply(`test runner of ${team.name}: ${cur.peer}, wire ${cur.wire || WIRE_PUSH}, hands ${cur.hands}, gate ${cur.gate || 'off'}${cur.fallback === 'hold' ? ', fallback hold' : ''}${this._runnerLimitsText(cur)} — ${reach}${cur.box === true && seen.reachable === true && (want || !seen.box) ? this._runnerLabelTally(team, cur) : this._runnerTally(team, cur, cur.box === true ? seen.boxEnvKey : seen.envKey)}${homeArchLine(cur, deps.hostArch) ? `\n${homeArchLine(cur, deps.hostArch)}` : ''}${this._runnerLanesText(team, cur)}`);
+        reply(`test runner of ${team.name}: ${cur.peer}, wire ${cur.wire || WIRE_PUSH}, hands ${cur.hands}, gate ${cur.gate || 'off'}${cur.fallback === 'hold' ? ', fallback hold' : ''}${this._runnerLimitsText(cur)} — ${reach}${cur.box === true && seen.reachable === true && (want || !seen.box) ? this._runnerLabelTally(team, cur) : this._runnerTally(team, cur, cur.box === true ? seen.boxEnvKey : seen.envKey)}${homeArchLine(cur, deps.hostArch) ? `\n${homeArchLine(cur, deps.hostArch)}` : ''}${this._runnerSharesText(cur, [{ peer: cur.peer, seen }])}${this._runnerLanesText(team, cur)}`);
         return;
       }
       if (intent.value === 'off') {

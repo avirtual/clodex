@@ -12,7 +12,7 @@ const { registerIpcHandlers } = require('../ipc-handlers');
 const { buildMenus } = require('../renderer/web/menubar');
 const { recordingCtx } = require('./lib/menubar-ctx');
 const { mkTmpRoot } = require('./lib/tmp-roots');
-const { createMessagesDialog, PAGE_SIZE } = require('../renderer/lib/messages-dialog');
+const { createMessagesDialog, unreadText, PAGE_SIZE, NEW_MESSAGES_LINE } = require('../renderer/lib/messages-dialog');
 
 const REPO = path.join(__dirname, '..');
 const quietLog = { info() {}, warn() {}, error() {}, debug() {} };
@@ -211,6 +211,8 @@ class FakeEl {
 
   replaceChildren(...kids) { this.children = []; this.ownText = ''; this.append(...kids); }
 
+  prepend(k) { this.append(k); this.children.unshift(this.children.pop()); }
+
   remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
 
   addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
@@ -224,7 +226,7 @@ class FakeEl {
   find(cls) { return this.all().filter((e) => e.classList.contains(cls)); }
 }
 
-function dialogRig({ stats, pages = [], body = null }) {
+function dialogRig({ stats, pages = [], body = null, ...opts }) {
   const doc = { body: new FakeEl('body'), createElement: (tag) => new FakeEl(tag) };
   const calls = [];
   const api = new Proxy({}, {
@@ -236,7 +238,7 @@ function dialogRig({ stats, pages = [], body = null }) {
       throw new Error(`unexpected api call ${String(name)}`);
     },
   });
-  const dlg = createMessagesDialog({ api, doc, now: () => T0 + 40 * DAY, fmtTime: (ms) => `T${ms}`, fmtDate: (ms) => `D${ms}` });
+  const dlg = createMessagesDialog({ api, doc, now: () => T0 + 40 * DAY, fmtTime: (ms) => `T${ms}`, fmtDate: (ms) => `D${ms}`, ...opts });
   const one = (cls) => doc.body.find(cls)[0];
   return { dlg, doc, calls, one };
 }
@@ -326,4 +328,143 @@ test('ipc: stats with no store reads as unavailable; retainDays 0 is carried for
     const st = ipc({ store, settings: { dmStore: { retainDays: 0 } } }).get('messages:stats')({});
     assert.deepStrictEqual([st.retainDays, st.available], [0, true]);
   } finally { store.close(); }
+});
+
+function liveMeta(i, over = {}) {
+  return { id: `new${i}`, ts: T0 + 40 * DAY - 60_000 + i, kind: 'dm', from: 'carol', fromPeer: null, to: 'dave', toPeer: null, outcome: null, bytes: 7, ...over };
+}
+
+function liveRig(over = {}) {
+  const queued = [];
+  const unread = [];
+  const rig = dialogRig({
+    stats: LIVE,
+    pages: [{ ok: true, rows: [row(1, { ts: T0 + 40 * DAY - DAY })], total: 1 }],
+    schedule: (fn) => queued.push(fn),
+    onUnread: (n) => unread.push(n),
+    ...over,
+  });
+  const flush = () => { const fns = queued.splice(0); for (const fn of fns) fn(); return fns.length; };
+  const ids = () => rig.doc.body.find('messages-row').map((r) => r.dataset.id);
+  return { ...rig, queued, unread, flush, ids };
+}
+
+test('live: an open view on its first page inserts a new matching row on top and updates an outcome in place', async () => {
+  const r = liveRig();
+  await r.dlg.open();
+  assert.deepStrictEqual(r.ids(), ['id1']);
+  r.dlg.onChanged(liveMeta(1));
+  assert.strictEqual(r.flush(), 1);
+  assert.deepStrictEqual(r.ids(), ['new1', 'id1']);
+  const top = r.doc.body.find('messages-row')[0];
+  assert.strictEqual(top.find('messages-who')[0].textContent, 'carol → dave');
+  assert.strictEqual(top.find('messages-outcome')[0].textContent, 'unknown (last known)');
+  r.dlg.onChanged(liveMeta(1, { outcome: 'refused:no-such-agent' }));
+  r.flush();
+  assert.deepStrictEqual(r.ids(), ['new1', 'id1']);
+  assert.strictEqual(top.find('messages-outcome')[0].textContent, 'refused:no-such-agent');
+  assert.strictEqual(top.classList.contains('messages-refused'), true);
+  assert.strictEqual(r.doc.body.find('messages-row')[1].classList.contains('messages-refused'), false);
+});
+
+test('live: a row outside the participant or since filter, or a view past its first page, gets no insert', async () => {
+  const r = liveRig();
+  await r.dlg.open();
+  const nameInput = r.doc.body.all().find((e) => e.dataset.f === 'name');
+  nameInput.value = 'ALI';
+  await r.doc.body.all().find((e) => e.dataset.act === 'search').fire('click');
+  r.dlg.onChanged(liveMeta(1));
+  r.dlg.onChanged(liveMeta(2, { from: 'alice', ts: T0 }));
+  r.dlg.onChanged(liveMeta(3, { to: 'Alicia' }));
+  r.flush();
+  assert.deepStrictEqual(r.ids(), ['new3']);
+
+  const paged = liveRig({ pages: [{ ok: true, rows: [row(2)], total: 2 }, { ok: true, rows: [row(1)], total: 2 }] });
+  await paged.dlg.open();
+  await paged.one('messages-more').fire('click');
+  await new Promise(setImmediate);
+  assert.deepStrictEqual(paged.ids(), ['id2', 'id1'], 'ENTER: the second page loaded');
+  paged.dlg.onChanged(liveMeta(1));
+  paged.flush();
+  assert.deepStrictEqual(paged.ids(), ['id2', 'id1']);
+});
+
+test('live: with a search query active a new row shows the refresh line instead of re-running the query', async () => {
+  const r = liveRig({ pages: [{ ok: true, rows: [row(1)], total: 1 }, { ok: true, rows: [], total: 0 }] });
+  await r.dlg.open();
+  r.doc.body.all().find((e) => e.dataset.f === 'query').value = 'lantern';
+  await r.doc.body.all().find((e) => e.dataset.act === 'search').fire('click');
+  const searches = () => r.calls.filter((c) => c[0] === 'messagesSearch').length;
+  assert.strictEqual(searches(), 2, 'ENTER: the query ran');
+  const line = r.one('messages-new');
+  assert.strictEqual(line.classList.contains('hidden'), true);
+  for (let i = 0; i < 5; i++) r.dlg.onChanged(liveMeta(i));
+  r.flush();
+  assert.strictEqual(searches(), 2);
+  assert.deepStrictEqual(r.ids(), []);
+  assert.strictEqual(line.classList.contains('hidden'), false);
+  assert.strictEqual(line.textContent, 'new messages: refresh');
+  assert.strictEqual(NEW_MESSAGES_LINE, 'new messages: refresh');
+  await line.fire('click');
+  assert.strictEqual(searches(), 3);
+  assert.strictEqual(line.classList.contains('hidden'), true);
+});
+
+test('live: a burst of 50 events is one scheduled repaint carrying all of them', async () => {
+  const r = liveRig();
+  await r.dlg.open();
+  for (let i = 0; i < 50; i++) r.dlg.onChanged(liveMeta(i));
+  assert.strictEqual(r.queued.length, 1);
+  assert.strictEqual(r.flush(), 1);
+  assert.strictEqual(r.ids().length, 51);
+  assert.strictEqual(r.ids()[0], 'new49');
+  assert.strictEqual(r.queued.length, 0);
+});
+
+test('live: a closed view keeps nothing; the unread count counts recorded rows but not outcomes or the operator, and resets on open', async () => {
+  const r = liveRig();
+  r.dlg.onChanged(liveMeta(1));
+  r.dlg.onChanged(liveMeta(2));
+  r.dlg.onChanged(liveMeta(1, { outcome: 'delivered' }));
+  r.dlg.onChanged(liveMeta(3, { kind: 'operator', from: 'user' }));
+  r.dlg.onChanged(liveMeta(4));
+  assert.deepStrictEqual(r.queued, []);
+  assert.strictEqual(r.dlg.unread(), 3);
+  assert.deepStrictEqual(r.unread, [1, 2, 3]);
+  await r.dlg.open();
+  assert.strictEqual(r.dlg.unread(), 0);
+  assert.deepStrictEqual(r.unread, [1, 2, 3, 0]);
+  assert.deepStrictEqual(r.ids(), ['id1']);
+  r.dlg.onChanged(liveMeta(5));
+  assert.strictEqual(r.dlg.unread(), 0);
+  r.dlg.close();
+  assert.strictEqual(r.flush(), 1);
+  assert.strictEqual(r.dlg.unread(), 0);
+  assert.deepStrictEqual([unreadText(0), unreadText(1), unreadText(99), unreadText(100), unreadText(5000)], ['', '1', '99', '99+', '99+']);
+});
+
+test('view: a refused row on a fetched page is styled as refused', async () => {
+  const { dlg, doc } = dialogRig({
+    stats: LIVE,
+    pages: [{ ok: true, rows: [row(2, { outcome: 'refused:no-such-agent', outcomeLabel: 'refused: no-such-agent' }), row(1)], total: 2 }],
+  });
+  await dlg.open();
+  const rows = doc.body.find('messages-row');
+  assert.deepStrictEqual(rows.map((r) => r.dataset.id), ['id2', 'id1']);
+  assert.strictEqual(rows[0].classList.contains('messages-refused'), true);
+  assert.strictEqual(rows[1].classList.contains('messages-refused'), false);
+});
+
+test('live: an event that lands while the first page is still loading is kept and applied once the page arrives', async () => {
+  let release;
+  const first = new Promise((res) => { release = res; });
+  const r = liveRig({ pages: [first] });
+  const opening = r.dlg.open();
+  for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  assert.deepStrictEqual(r.ids(), [], 'ENTER: the first page has not arrived');
+  r.dlg.onChanged(liveMeta(1));
+  r.flush();
+  release({ ok: true, rows: [row(1, { ts: T0 + 40 * DAY - DAY })], total: 1 });
+  await opening;
+  assert.deepStrictEqual(r.ids(), ['new1', 'id1']);
 });

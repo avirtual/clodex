@@ -1167,7 +1167,7 @@ function spillToFile(sender, body, recipient) {
 const { termAvailableFor, vetTermCommand, sanitizeName, TERM_EXEC_TIMEOUT_MS } = require('./drawer-avail');
 
 const { createSessionManager, defaultKillPid } = require('./session-manager');
-const { createDmStore, DM_STORE_FILE } = require('./dm-store');
+const { createDmStore, withDmEvents, MESSAGES_CHANGED, DM_STORE_FILE } = require('./dm-store');
 const { maskSecrets } = require('./log-mask');
 const { createHostHold } = require('./host-hold');
 const hostHold = createHostHold({
@@ -2483,10 +2483,10 @@ const toolCache = createToolCache({ whichBin });
     } : {}) });
   const { persistence, templates, workspaces, promptLibrary,
     agentDefaults, agentLibrary, skillLibrary, execLibrary, mcpLibrary, reminders, misfires, notifications, uiSettings, envScopes, skillsSeen, renameWorkspaceScope } = stores;
-  const dmStore = createDmStore({
+  const dmStore = withDmEvents(createDmStore({
     dbPath: path.join(userDataPath, DM_STORE_FILE), fs, maskSecrets, log,
     getRetainDays: () => { const s = uiSettings.get(); return s && s.dmStore ? s.dmStore.retainDays : undefined; },
-  });
+  }), (m) => manager._broadcastDesktop(MESSAGES_CHANGED, m));
   dmStore.scheduleSweeps();
   if (offerEnabled(getBoxOffer())) runtimeProbe.refresh();
 

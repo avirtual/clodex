@@ -1398,6 +1398,22 @@ test('t2428: a team without the key leaves exclusive out of the end row', async 
   assert.strictEqual((await f.done).unknown, null, 'ENTER: the run concluded');
   assert.deepStrictEqual(r.ends().map((x) => 'exclusive' in x), [false]);
 });
+test('t2899: a lane job of a box:true team carries the team\'s shares in its job body exactly as an ordinary box hand job does', async () => {
+  const r = boxRig('push', { info: { box: BOX_READY, shares: [{ name: 'assets', version: 'v1' }], lanes: { maxMs: 14400000 } } });
+  const lanes = { lanes: { long: { argv: ['--long'], runMs: 3000000 } } };
+  const plain = r.host(() => HAND_DEF, lanes);
+  plain.host.onMessage(ask(plain.dir));
+  assert.strictEqual((await plain.done).unknown, null, 'ENTER: the ordinary box run concluded');
+  const laned = r.host(() => HAND_DEF, lanes);
+  laned.host.onMessage(ask(laned.dir, { lane: 'long' }));
+  const lm = await laned.done;
+  assert.strictEqual(lm.unknown, null, `ENTER: the lane run concluded: ${JSON.stringify(lm)}`);
+  assert.deepStrictEqual(r.bodies.map((b) => [b.isolation, b.box, b.shares, b.lane]), [
+    ['container', HAND_DEF, [{ share: 'assets', version: 'v1' }], undefined],
+    ['container', HAND_DEF, [{ share: 'assets', version: 'v1' }], { name: 'long', argv: ['--long'] }],
+  ]);
+});
+
 for (const wire of ['push', 'pull']) {
   test(`t2419: a box:true team's hand run on a ${wire} runner sends the box definition and shares; the reply, ledger row and digest show the box`, async () => {
     const r = boxRig(wire, { info: { box: BOX_READY, shares: [{ name: 'assets', version: 'v1' }] } });

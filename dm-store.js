@@ -2,8 +2,10 @@
 
 const { maskBareTokens } = require('./log-mask');
 const { defuseSenderLines, quoteBodyLines } = require('./review-gate');
+const { dmsOutcomeLabel } = require('./dm-outcome');
 
 const DM_STORE_FILE = 'dm-store.sqlite';
+const MESSAGES_CHANGED = 'messages:changed';
 const DM_BODY_CAP = 64 * 1024;
 const DM_RETAIN_DAYS_DEFAULT = 90;
 const DM_RETAIN_DAYS_MAX = 3650;
@@ -126,12 +128,6 @@ function utcDate(ts) {
   return new Date(ts).toISOString().slice(0, 10);
 }
 
-function dmsOutcomeLabel(outcome) {
-  if (outcome === 'sent') return 'accepted by peer';
-  if (outcome == null || outcome === 'parked' || outcome === 'held' || outcome === 'unknown') return `${outcome || 'unknown'} (last known)`;
-  return outcome;
-}
-
 function addr(name, peer) {
   return peer ? `${name}@${peer}` : String(name);
 }
@@ -231,6 +227,7 @@ function createDmStore({
       outcome: db.prepare('UPDATE dm SET outcome = ?, outcome_ts = ? WHERE id = ?'),
       sweep: db.prepare('DELETE FROM dm WHERE ts < ?'),
       count: db.prepare('SELECT COUNT(*) AS n, MIN(ts) AS oldest FROM dm'),
+      meta: db.prepare('SELECT id, ts, kind, from_name, from_peer, to_name, to_peer, outcome, bytes FROM dm WHERE id = ?'),
     };
   } catch (e) {
     try { if (db) db.close(); } catch {}
@@ -391,6 +388,23 @@ function createDmStore({
     }
   }
 
+  function meta(id) {
+    try {
+      if (!stmts || !strOrNull(id)) return null;
+      const r = stmts.meta.get(id);
+      if (!r) return null;
+      return {
+        id: String(r.id), ts: Number(r.ts), kind: String(r.kind),
+        from: r.from_name == null ? null : String(r.from_name), fromPeer: r.from_peer == null ? null : String(r.from_peer),
+        to: r.to_name == null ? null : String(r.to_name), toPeer: r.to_peer == null ? null : String(r.to_peer),
+        outcome: r.outcome == null ? null : String(r.outcome), bytes: Number(r.bytes) || 0,
+      };
+    } catch (e) {
+      fail('meta', e);
+      return null;
+    }
+  }
+
   function teamTraffic({ team, sinceTs, limit } = {}) {
     const empty = { pairs: [], total: 0 };
     try {
@@ -426,11 +440,33 @@ function createDmStore({
     stmts = null;
   }
 
-  return { available: !!stmts, record, outcome, sweep, stats, search, get, searchAll, getAny, teamTraffic, scheduleSweeps, close };
+  return { available: !!stmts, record, outcome, sweep, stats, search, get, searchAll, getAny, meta, teamTraffic, scheduleSweeps, close };
+}
+
+function withDmEvents(store, emit) {
+  const tell = (id) => {
+    let m = null;
+    try { m = store.meta(id); } catch { m = null; }
+    if (!m) return;
+    try { emit(m); } catch {}
+  };
+  return {
+    ...store,
+    record(msg) {
+      const id = store.record(msg);
+      if (id) tell(id);
+      return id;
+    },
+    outcome(id, value) {
+      const changed = store.outcome(id, value);
+      if (changed) tell(id);
+      return changed;
+    },
+  };
 }
 
 module.exports = {
-  createDmStore, dmRefusalOutcome, sanitizeRetainDays, ticketHintOf, ftsQuery, dmsOutcomeLabel,
+  createDmStore, withDmEvents, MESSAGES_CHANGED, dmRefusalOutcome, sanitizeRetainDays, ticketHintOf, ftsQuery, dmsOutcomeLabel,
   formatDmsList, formatDmsBody, formatDmsTeam,
   DM_STORE_FILE, DM_BODY_CAP, DM_RETAIN_DAYS_DEFAULT, DM_RETAIN_DAYS_MAX, DMS_LIMIT_MAX, DMS_BODY_CAP,
 };

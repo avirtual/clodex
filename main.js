@@ -360,7 +360,7 @@ function createWindow(workspaceId = DEFAULT_WORKSPACE_ID) {
     },
   });
 
-  manager.registerWindow(workspaceId, win);
+  manager.registerWindow(workspaceId, win, { desktop: true });
 
   // External-link hardening (Task 16 / GH#6). This window runs
   // nodeIntegration:true, so a link that opens a child window or navigates the

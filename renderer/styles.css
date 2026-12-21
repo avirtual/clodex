@@ -7249,3 +7249,9 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main { top: var(--rail-t
 .messages-more { align-self: center; }
 .messages-body { max-height: 40vh; overflow: auto; margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; word-break: break-word; user-select: text; font-family: var(--mono-font, monospace); font-size: 12px; }
 .messages-spacer { flex: 1 1 auto; }
+#messages-unread[hidden] { display: none; }
+.messages-new { align-self: flex-start; }
+.messages-new.hidden { display: none; }
+.messages-row.messages-refused .messages-outcome { color: var(--error); font-weight: 600; }
+.ipc-entry.ipc-hint { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-style: italic; }
+.ipc-hint-dismiss { margin-left: auto; background: none; border: none; color: inherit; cursor: pointer; }
