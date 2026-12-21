@@ -92,7 +92,6 @@ Every live window; a web host fans to every connection.
 | `attention:changed` | `{name, workspaceId, attn}` — a seat's needs-attention fact set (`attn` object `{kind, ts}`; the tool preview stays on the per-window `session-attention` row) or cleared (`attn` null), including a dying seat's fact cleared at `_cleanup`. The broadcast sibling of the per-window `session-attention` row in A: every window and web connection hears it, so a drawer can re-pull the open-requests list | session-manager `_setAttention` |
 | `notifications:changed` | `payload` `{kind, id?, unread, note?}` — an operator-inbox mutation, from ANY surface including a phone over `/api/inbox`. Distinct from the `ipc-message` `{type:'notify'}` row above, which fires on ARRIVAL only: a note marked read off-box produces no `notify`, and without this the desktop badge keeps counting it | remote-wiring `watchInbox` (the notifications store's `onChange`) |
 | `opAssistant:changed` | `{entries, state}` — `entries` holds one Assistant log entry (an answer, a job, an act or its outcome merged onto its claim), redacted of the api key; `state: true` asks the console to re-read `opAssistant:state`. Desktop only: `headless-main.js` constructs no service (`enableOpAssistant: false`), and the web host registers no `opAssistant:*` channel | engine `createOpAssistant` (the service's `broadcast` dep) |
-| `messages:changed` | `{id, ts, kind, from, fromPeer, to, toPeer, outcome, bytes}` — a message-store row was recorded or its outcome changed; metadata only, never the body or a snippet. Desktop only: sent by session-manager `_broadcastDesktop` to windows registered with `{ desktop: true }`, so the web host, the phone SSE, plugins and peers never get it. The Messages view inserts or updates the row; the footer button counts new ones | engine (`withDmEvents` around `createDmStore`) |
 | `idle-pause:ask` | `ask` `{id, hours, thresholdMs, pausable, exempt, memBytesTotal}` — the idle question; each row `{name, type, idleMs, idle, reason, memBytes}` (`reason` null when pausable; `memBytes` is the RSS of the session's process tree, null when unknown; `memBytesTotal` sums the pausable rows, null when none is known) | engine `createIdlePauseAsker` (idle-pause.js) |
 | `idle-pause:closed` | `{id}` — the question was answered in some window; the others drop the dialog | idle-pause.js `answer` |
 | `idle-pause:auto` | `{names, hours, memBytes}` — an automatic pass (`idlePauseAuto` on) paused these sessions, `memBytes` their summed process-tree RSS sampled before pausing (null when unknown); the renderer shows a toast. Not sent when nothing was paused | idle-pause.js `createIdlePauseAsker` `check` |
@@ -125,6 +124,12 @@ All `peer-*` (except `peer-disabled`/`peer-visible`/`peer-tunnel`/`peer-web-tunn
 (and fires the menu/ops-log side effects). That closure is the natural single
 seam if a web host ever needs to intercept peer events before the fan-out — but
 today it already ends in `_broadcast`, so no change is needed.
+
+### Desktop only (via `_broadcastDesktop`)
+
+| Channel | Payload | Emitter(s) |
+|---|---|---|
+| `messages:changed` | `{id, ts, kind, from, fromPeer, to, toPeer, outcome, bytes}` — a message-store row was recorded or its outcome changed; metadata only, never the body or a snippet. Desktop only: sent by session-manager `_broadcastDesktop` to windows registered with `{ desktop: true }`, so the web host, the phone SSE, plugins and peers never get it. The Messages view inserts or updates the row; the footer button counts new ones | engine (`withDmEvents` around `createDmStore`) |
 
 ## C. Sender-token channels (Phase-1 opaque token)
 

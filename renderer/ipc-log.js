@@ -1,5 +1,5 @@
-// ipc-log.js — the IPC-traffic log: a read-only view of every inter-agent
-// message, and the drawer host's first tenant (tab id `log`). Owns its rows,
+// ipc-log.js — the IPC-traffic log: a read-only view,
+// and the drawer host's first tenant (tab id `log`). Owns its rows,
 // its export mirror and its own IPC subscription; renderer.js keeps only the
 // `appendIpcEntry` handle it needs to log a synthetic deploy-failure line.
 //

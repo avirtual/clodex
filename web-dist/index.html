@@ -34380,7 +34380,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
         return STATE_KINDS.has(kind) ? kind : null;
       }
       var DM_MOVED_LINE = "Direct messages are now under File \u25B8 Messages";
-      var DM_MOVED_EXPORT_HEAD = `# ${DM_MOVED_LINE}; this log does not list them`;
+      var DM_MOVED_EXPORT_HEAD = `# ${DM_MOVED_LINE}`;
       function ipcDmHidden(msg, dmInStore) {
         if (dmInStore !== true || !msg) return false;
         if (msg.type === "dm") return msg.unstored !== true;
@@ -48743,6 +48743,7 @@ void main() {
           let lastId = null;
           let shown = 0;
           let pages = 0;
+          let early = [];
           const rowsById = /* @__PURE__ */ new Map();
           const setEmpty = (text) => {
             empty.textContent = text || "";
@@ -48769,6 +48770,10 @@ void main() {
             return row;
           }
           liveHook = (batch) => {
+            if (pages === 0) {
+              early.push(...batch);
+              return;
+            }
             const last = /* @__PURE__ */ new Map();
             for (const m of batch) last.set(m.id, m);
             let inserted = 0;
@@ -48827,6 +48832,11 @@ ${m.body}`;
             for (const row of rows) list.append(rowEl(row));
             shown += rows.length;
             pages += 1;
+            if (pages === 1 && early.length) {
+              const held = early;
+              early = [];
+              liveHook(held);
+            }
             if (rows.length) lastId = rows[rows.length - 1].id;
             if (!shown) setEmpty("No message matches.");
             more.classList[rows.length > 0 && shown < (Number(r.total) || 0) ? "remove" : "add"]("hidden");
@@ -48843,6 +48853,7 @@ ${m.body}`;
             setEmpty("");
             shown = 0;
             pages = 0;
+            early = [];
             lastId = null;
             filters = {
               query: String(queryInput.value || "").trim(),
