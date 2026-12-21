@@ -16,5 +16,9 @@ Over the boundary every category bills at the long row for the whole request, no
 Nothing sums usage across requests before pricing today; any future aggregation must price each request before summing.
 A prefix matches only when the next character of the model id is not a digit: `claude-fable-5-2` is a string prefix of the dated 5.0 id `claude-fable-5-20260601`, and a plain longest-prefix walk prices that 5.0 traffic at the 5.2 row.
 
+## newerThanTable
+Warns only for a version above every row of its family, not for any `<major>-<minor>` without its own row: older ids such as `claude-haiku-4-5` and `claude-sonnet-4-6` are correctly priced by their bare-major row and would otherwise warn on every seat.
+The `claude-opus-5-6` / `claude-sonnet-5-6` rows were read off the pricing page on 2026-12-21; the vendored billing.py does not carry them yet.
+
 ## WEB_SEARCH_USD
 Anthropic bills server-side web search at $10 per 1,000 searches, counted in `usage.server_tool_use.web_search_requests`; `web_fetch_requests` has no per-call charge, only the tokens of the fetched content.
