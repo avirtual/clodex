@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Cancelling or rejecting a ticket while its verify suite is running now stops that suite instead of leaving it to run to the end.
+
 ## 5.269.0 — 2026-12-20
 
 - Move to a peer: a seat too large for the receiving host is refused before it is stopped, with its size and what to do, instead of failing halfway through the transfer.

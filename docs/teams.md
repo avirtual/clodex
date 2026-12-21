@@ -796,6 +796,8 @@ On the merged arm, what goes depends on the seat and the tree:
 
 A second accept after that other ticket closes finishes the cleanup. `[agent:task retry <id>]` is not a teardown: it removes no seat, tree or branch, and a ticket it sends back through review reaches this matrix only through the merge that follows.
 
+`[agent:task reject <id>]` and `[agent:task cancel <id>]` on a ticket whose local verify suite is still running (a cancel reaches one only after a reject, since a ticket at verify is not open) stop that suite: its process group gets SIGTERM, then SIGKILL after 5 s (`SUITE_STOP_GRACE_MS`), and a suite lock still naming the stopped runner is released. The stopped run produces no verdict, escalation, suite notice or `suite-compare.jsonl` row, and the reply ends `— its running verify suite was stopped`. A gate:on box job is cancelled on the runner as for any verify that leaves its round; a shadow job has no cancel path and runs to its end on the runner, its result dropped. The post-merge suite is never stopped by a cancel.
+
 `[agent:task cancel <id>]` on a started ticket runs a teardown of its own, judged on the tree after the seat exited:
 
 | on cancel | seat | worktree | branch |
