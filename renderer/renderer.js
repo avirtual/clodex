@@ -100,6 +100,7 @@ const { initHelpPanel } = require('./popovers/help-panel');
 const { createPopoverGroup } = require('./lib/popover-group');
 const { mountAssistantConsole } = require('./lib/assistant-console');
 const { createOperatorClientsDialog } = require('./lib/operator-clients-dialog');
+const { createMessagesDialog } = require('./lib/messages-dialog');
 const { initCostPopover } = require('./popovers/cost-popover');
 const { initBustPopover } = require('./popovers/bust-popover');
 const { initSessionInfoPopover } = require('./popovers/session-info-popover');
@@ -7734,6 +7735,15 @@ peersOverlay.addEventListener('mousedown', (e) => { if (e.target === peersOverla
 window.api.onRequestOpenPeersDialog(() => openPeersDialog());
 const operatorClientsDialog = createOperatorClientsDialog({ api: window.api, doc: document, clipboard: navigator.clipboard });
 window.api.onRequestOpenOperatorClients(() => operatorClientsDialog.open());
+if (!(window.__CLODEX_WEB__ || !window.require)) {
+  const messagesDialog = createMessagesDialog({ api: window.api, doc: document });
+  window.api.onRequestOpenMessages(() => messagesDialog.open());
+  const messagesBtn = document.getElementById('messages-open');
+  if (messagesBtn) {
+    messagesBtn.hidden = false;
+    messagesBtn.addEventListener('click', () => messagesDialog.open());
+  }
+}
 
 // Reads `plugins.status`, not `catalog()`: catalog lists what successfully registered, which
 // by definition excludes the plugin you came here to fix.

@@ -68,6 +68,8 @@ const DMS_LIMIT_DEFAULT = 10;
 const DMS_LIMIT_MAX = 30;
 const DMS_SNIPPET_CHARS = 160;
 const DMS_BODY_CAP = 16 * 1024;
+const ALL_LIMIT_DEFAULT = 50;
+const ALL_LIMIT_MAX = 200;
 const TEAM_WINDOW_MS = DAY_MS;
 const ROW_COLS = 'dm.id AS id, dm.ts AS ts, dm.kind AS kind, dm.from_name AS from_name, dm.from_gen AS from_gen, '
   + 'dm.from_peer AS from_peer, dm.to_name AS to_name, dm.to_gen AS to_gen, dm.to_peer AS to_peer, '
@@ -94,8 +96,17 @@ function clampLimit(v) {
   return Number.isInteger(v) && v > 0 ? Math.min(v, DMS_LIMIT_MAX) : DMS_LIMIT_DEFAULT;
 }
 
+function clampAllLimit(v) {
+  return Number.isInteger(v) && v > 0 ? Math.min(v, ALL_LIMIT_MAX) : ALL_LIMIT_DEFAULT;
+}
+
 function isOutgoing(r, who) {
-  return r.from_name === who.name && Number(r.from_gen) === who.gen && r.from_peer == null;
+  return !!who && r.from_name === who.name && Number(r.from_gen) === who.gen && r.from_peer == null;
+}
+
+function rowAny(r, extra) {
+  const { outgoing, ...row } = rowOut(r, null);
+  return { ...row, outcomeLabel: dmsOutcomeLabel(r.outcome), ...extra };
 }
 
 function rowOut(r, who, snippet) {
@@ -332,6 +343,54 @@ function createDmStore({
     }
   }
 
+  function searchAll({ query, name, peer, kind, sinceTs, limit, beforeId } = {}) {
+    const empty = { rows: [], total: 0 };
+    try {
+      if (!db) return empty;
+      const p = {};
+      const where = ['1 = 1'];
+      if (strOrNull(name)) {
+        where.push("(instr(lower(COALESCE(dm.from_name, '')), lower(:name)) > 0 OR instr(lower(COALESCE(dm.to_name, '')), lower(:name)) > 0)");
+        p.name = name;
+      }
+      if (strOrNull(peer)) { where.push('(dm.from_peer = :peer OR dm.to_peer = :peer)'); p.peer = peer; }
+      if (DM_KINDS.has(kind)) { where.push('dm.kind = :kind'); p.kind = kind; }
+      if (Number.isFinite(sinceTs)) { where.push('dm.ts >= :since'); p.since = Math.trunc(sinceTs); }
+      const match = ftsQuery(query);
+      let from = 'dm';
+      let snip = 'substr(dm.body, 1, 400)';
+      if (match) {
+        from = 'dm JOIN dm_fts ON dm_fts.rowid = dm.rowid';
+        where.push('dm_fts MATCH :q');
+        snip = "snippet(dm_fts, 0, '', '', '…', 24)";
+        p.q = match;
+      }
+      const total = Number(db.prepare(`SELECT COUNT(*) AS n FROM ${from} WHERE ${where.join(' AND ')}`).get(p).n) || 0;
+      if (strOrNull(beforeId)) {
+        where.push('(dm.ts, dm.rowid) < (SELECT c.ts, c.rowid FROM dm AS c WHERE c.id = :before)');
+        p.before = beforeId;
+      }
+      p.limit = clampAllLimit(limit);
+      const rows = db.prepare(`SELECT ${ROW_COLS}, ${snip} AS snippet FROM ${from} WHERE ${where.join(' AND ')} `
+        + 'ORDER BY dm.ts DESC, dm.rowid DESC LIMIT :limit').all(p);
+      return { rows: rows.map((r) => rowAny(r, { snippet: oneLineSnippet(r.snippet) })), total };
+    } catch (e) {
+      fail('searchAll', e);
+      return empty;
+    }
+  }
+
+  function getAny(id) {
+    try {
+      if (!db || !strOrNull(id)) return null;
+      const r = db.prepare(`SELECT ${ROW_COLS}, dm.body AS body FROM dm WHERE dm.id = :id`).get({ id });
+      return r ? rowAny(r, { body: String(r.body) }) : null;
+    } catch (e) {
+      fail('getAny', e);
+      return null;
+    }
+  }
+
   function teamTraffic({ team, sinceTs, limit } = {}) {
     const empty = { pairs: [], total: 0 };
     try {
@@ -367,7 +426,7 @@ function createDmStore({
     stmts = null;
   }
 
-  return { available: !!stmts, record, outcome, sweep, stats, search, get, teamTraffic, scheduleSweeps, close };
+  return { available: !!stmts, record, outcome, sweep, stats, search, get, searchAll, getAny, teamTraffic, scheduleSweeps, close };
 }
 
 module.exports = {

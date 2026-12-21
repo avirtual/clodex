@@ -132,7 +132,7 @@ function registerIpcHandlers(deps) {
     getWebTunnelManager, openPeerWeb, closePeerWeb,
     getSandbox, getSandboxManager,
     enableDrawerServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts, enableOpAssistant, getOpAssistant, operatorClients, getCtlService, getBashLive, getDrawerPtys, workspaceOfSenderStrict,
-    accounts, moveAccountByModel,
+    accounts, moveAccountByModel, getDmStore,
     syncTerminalReports,
     getPluginHost, getPluginLoader, listAllTemplates, listAllPrompts, surfaceOfSender, secureTransportOfSender,
     getHelpCorpus, SELF_LABEL, openRequests, revealSession, idlePause, peekClodentTools,
@@ -2917,6 +2917,35 @@ function registerIpcHandlers(deps) {
   handle('opClients:create', viaOpClients((c, q) => c.create(q && typeof q === 'object' ? q : {})));
   handle('opClients:revoke', viaOpClients((c, id) => c.revoke(String(id || ''))));
   handle('opClients:setGrants', viaOpClients((c, id, grants, extra) => c.setGrants(String(id || ''), grants, extra)));
+
+  const viaDesktopMessages = (fn) => (e, ...args) => {
+    if ((typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) !== 'desktop') {
+      return { ok: false, error: 'the message store is read from the desktop app only' };
+    }
+    const store = typeof getDmStore === 'function' ? getDmStore() : null;
+    try { return fn(store || null, ...args); } catch (err) { return { ok: false, error: String((err && err.message) || err) }; }
+  };
+  const optStr = (v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+  handle('messages:stats', viaDesktopMessages((store) => {
+    const s = uiSettings && typeof uiSettings.get === 'function' ? uiSettings.get() : null;
+    const retainDays = s && s.dmStore && Number.isInteger(s.dmStore.retainDays) ? s.dmStore.retainDays : null;
+    if (!store) return { ok: true, available: false, retainDays, rows: 0, oldestTs: null, failures: 0, lastFailureTs: null, gapSince: null };
+    return { ok: true, available: store.available === true, retainDays, ...store.stats() };
+  }));
+  handle('messages:search', viaDesktopMessages((store, q) => {
+    if (!store) return { ok: true, rows: [], total: 0 };
+    const o = q && typeof q === 'object' ? q : {};
+    return { ok: true, ...store.searchAll({
+      query: optStr(o.query), name: optStr(o.name), peer: optStr(o.peer), kind: optStr(o.kind),
+      sinceTs: Number.isFinite(o.sinceTs) ? o.sinceTs : undefined,
+      limit: Number.isInteger(o.limit) ? o.limit : undefined,
+      beforeId: optStr(o.beforeId),
+    }) };
+  }));
+  handle('messages:get', viaDesktopMessages((store, id) => {
+    const row = store ? store.getAny(String(id || '')) : null;
+    return row ? { ok: true, row } : { ok: false, error: 'no such message' };
+  }));
 
   if (enableOpAssistant) {
     const absent = { ok: false, code: 'unavailable', detail: 'the Assistant is not available on this host' };
