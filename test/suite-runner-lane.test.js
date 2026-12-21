@@ -182,8 +182,9 @@ test('an extended exclusive job runs beside another job on an honouring runner a
   await f.upload(f.body('o1'));
   await f.spawned(['o1']);
   assert.strictEqual((await f.upload(f.body('lx', { lane: RELEASE, timeoutMs: 60 * MIN, exclusive: true }))).state, 'queued');
-  await f.spawned(['lx']);
+  for (let i = 0; i < 100 && !f.held.has('lx'); i++) await drain();
   await drain();
+  assert.deepStrictEqual(f.calls.map((c) => c.job), ['o1', 'lx']);
   const a = await f.runner.activity();
   assert.deepStrictEqual(a.running.map((j) => [j.id, j.exclusive || null, j.lane || null]), [['o1', null, null], ['lx', 'ignored', 'release']]);
   const info = await f.runner.info();
