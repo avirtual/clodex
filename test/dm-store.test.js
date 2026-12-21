@@ -828,7 +828,7 @@ test('authority: only engine and session-manager reach the store; no remote rout
   const grep = (re) => execFileSync('git', ['grep', '-l', '-E', re, '--', '*.js', ':!test/**', ':!cli/test/**'], { cwd: repo, encoding: 'utf8' }).split('\n').filter(Boolean).sort();
   assert.deepStrictEqual(grep("require\\('\\./dm-store'\\)"), ['engine.js', 'session-manager.js', 'stores.js']);
   assert.match(fs.readFileSync(path.join(repo, 'stores.js'), 'utf8'), /const \{ sanitizeRetainDays, DM_RETAIN_DAYS_DEFAULT \} = require\('\.\/dm-store'\);/);
-  assert.deepStrictEqual(grep('getDmStore'), ['engine.js', 'session-manager.js']);
+  assert.deepStrictEqual(grep('getDmStore'), ['engine.js', 'ipc-handlers.js', 'session-manager.js']);
   const remote = fs.readFileSync(path.join(repo, 'remote.js'), 'utf8');
   assert.ok(remote.includes("'/api/dm'"), 'ENTER: the route table is in remote.js');
   assert.doesNotMatch(remote, /\/api\/dms|dm-store|dmStore|\.search\(\{/);

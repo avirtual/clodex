@@ -434,6 +434,7 @@ const OWN_TREE_READERS = [
     'test/browser-detached.test.js',
     'test/deliver-as-operator.test.js',
     'test/hold-recovery-single-source.test.js',
+    'test/messages-view.test.js',
     'test/plugin-core-innocence.test.js',
     'test/record-dropper-census.test.js',
     'test/spill-resolve-intent.test.js',

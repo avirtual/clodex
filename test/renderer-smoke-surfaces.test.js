@@ -11,7 +11,7 @@ const openChannels = [...new Set(API_CONTRACT
   .filter((e) => e.kind === 'on' && e.channel.startsWith('request-open-'))
   .map((e) => e.channel))];
 
-test('the smoke opens the ten menu dialogs by their contract channel', () => {
+test('the smoke opens the eleven menu dialogs by their contract channel', () => {
   assert.deepStrictEqual(SURFACES.map((s) => [s.name, s.channel]), [
     ['New Session', 'request-open-new-dialog'],
     ['Sandbox', 'request-open-sandbox-dialog'],
@@ -23,6 +23,7 @@ test('the smoke opens the ten menu dialogs by their contract channel', () => {
     ['Test Box Activity', 'request-open-test-activity'],
     ['Preferences', 'request-open-preferences'],
     ['Help', 'request-open-help'],
+    ['Messages', 'request-open-messages'],
   ]);
 });
 
