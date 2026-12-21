@@ -212,7 +212,7 @@ function parseIntentLegacy(rawLine) {
     if (sub === 'done') return { type: 'team', sub, mode: positional[0] || null, body: '' };
     if (sub === 'worktrees') return { type: 'team', sub, value: positional[0] || null, body: '' };
     if (sub === 'hands') return { type: 'team', sub, value: positional[0] || null, body: '' };
-    if (sub === 'runner') return registry.parseTeamRunner(argStr, positional);
+    if (sub === 'runner') return registry.parseTeamRunner(argStr, positional, body);
     if (sub === 'role-rename') return { type: 'team', sub, name: positional[0] || null, to: positional[1] || null, body: '' };
     if (sub === 'exec-grant' || sub === 'exec-revoke') return { type: 'team', sub, name: positional[0] || null, id: positional[1] || null, body: '' };
     if (sub === 'exec-list') return { type: 'team', sub, body: '' };

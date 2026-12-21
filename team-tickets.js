@@ -28,7 +28,7 @@ const { cleanCustom, customName } = require('./box-args');
 const {
   matchSeatRole, nameRole, defaultLeadSeat, ROLE_RE, RESERVED_ROLE_KEYS, STOCK_ROLE_DEFS,
   DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, effectiveHandCap, DONE_VALUES, normalizeDone, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
-  TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS,
+  TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, runnerLaneError,
 } = require('./team-manifest');
 const {
   readTeamJson, listTeamJson, leadExecRefusal, heldLeadExecGrants, teamTemplatePath, teamTemplateSave, mayGrantOf, ownTeamExecGrants, clampToGrantor, teamTemplateRemove, teamPromptSave, teamPromptRemove,
@@ -4238,7 +4238,7 @@ function createTicketMethods(deps, shared) {
       if (tally) lines.push(tally.replace(/^; /, ''));
       const home = homeArchLine(cur, deps.hostArch);
       if (home) lines.push(home);
-      return lines.join('\n');
+      return lines.join('\n') + this._runnerLanesText(team, cur);
     },
 
     _stopMemberRuns(team, name, next) {
@@ -4417,8 +4417,96 @@ function createTicketMethods(deps, shared) {
       reply(`test runner of ${team.name}${this._runnerLimitsText(m.testRunner).replace(/^,/, ':')}`);
     },
 
+    _runnerLaneLine(l) {
+      return `run ${l.runMs / TEST_RUNNER_RUN_STEP_MS} min, argv ${l.argv.length ? l.argv.join(' ') : '(none)'}, env ${Object.keys(l.env || {}).join(' ') || '(none)'}`;
+    },
+
+    _runnerLanesText(team, cur) {
+      const flat = (v) => String(v).replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, 80);
+      const lanes = Object.entries((cur && cur.lanes) || {}).map(([name, l]) => `${name} (${this._runnerLaneLine(l)})`);
+      const dropped = (team.lanesDropped || []).map((d) => `lane ${d.name == null ? 'map' : `"${flat(d.name)}"`} in team.json is invalid and ignored: ${flat(d.why)}`);
+      return [lanes.length ? `lanes: ${lanes.join('; ')}` : null, ...dropped].filter(Boolean).map((l) => `\n${l}`).join('');
+    },
+
+    _handleRunnerLane(team, cur, intent, reply) {
+      if (!cur) {
+        reply('error: no test runner is set — name one first with [agent:team runner <peer>]');
+        return;
+      }
+      const name = intent.lane;
+      const usage = '[agent:team runner lane <name> run:<minutes> env:KEY=VALUE] <arguments>, or [agent:team runner lane <name> off]';
+      if (!name) {
+        reply(`error: name the lane — ${usage}`);
+        return;
+      }
+      const nameWhy = runnerLaneError(name, { argv: [], runMs: TEST_RUNNER_RUN_STEP_MS });
+      if (nameWhy) {
+        reply(`error: ${nameWhy} — not "${String(name).slice(0, 64)}"`);
+        return;
+      }
+      if (intent.laneOther.length) {
+        reply(`error: a lane takes only run: and env: — not "${String(intent.laneOther[0]).slice(0, 64)}"`);
+        return;
+      }
+      const lanes = { ...(cur.lanes || {}) };
+      if (intent.laneOff) {
+        if (intent.laneExtra.length || intent.argv.length || intent.run != null || intent.laneEnv.length) {
+          reply(`error: lane ${name} off takes nothing else — ${usage}`);
+          return;
+        }
+        if (!Object.prototype.hasOwnProperty.call(lanes, name)) {
+          reply(`error: team ${team.name} has no lane ${name}`);
+          return;
+        }
+        delete lanes[name];
+        deps.setTeamTestRunner(team.name, { lanes: Object.keys(lanes).length ? lanes : null });
+        reply(`lane ${name} removed from ${team.name}`);
+        return;
+      }
+      if (intent.laneExtra.length) {
+        reply(`error: the lane's arguments go after the bracket — not "${String(intent.laneExtra[0]).slice(0, 64)}" inside it`);
+        return;
+      }
+      if (intent.runRepeated) {
+        reply('error: name run: once per [agent:team runner lane] intent');
+        return;
+      }
+      const max = TEST_RUNNER_LANE_RUN_MAX_MS / TEST_RUNNER_RUN_STEP_MS;
+      if (intent.run == null || !/^\d+$/.test(intent.run) || Number(intent.run) < 1 || Number(intent.run) > max) {
+        reply(`error: a lane needs run:<minutes>, a whole number from 1 to ${max}${intent.run != null ? ` — not "${String(intent.run).slice(0, 32)}"` : ''}`);
+        return;
+      }
+      const env = {};
+      for (const tok of intent.laneEnv) {
+        const eq = tok.indexOf('=');
+        if (eq <= 0) {
+          reply(`error: env takes KEY=VALUE — not "${String(tok).slice(0, 64)}"`);
+          return;
+        }
+        env[tok.slice(0, eq)] = tok.slice(eq + 1);
+      }
+      const lane = { argv: intent.argv, ...(Object.keys(env).length ? { env } : {}), runMs: Number(intent.run) * TEST_RUNNER_RUN_STEP_MS };
+      const why = runnerLaneError(name, lane);
+      if (why) {
+        reply(`error: lane ${name}: ${why}`);
+        return;
+      }
+      if (!Object.prototype.hasOwnProperty.call(lanes, name) && Object.keys(lanes).length >= TEST_RUNNER_LANES_MAX) {
+        reply(`error: team ${team.name} already has ${TEST_RUNNER_LANES_MAX} lanes, the most a team can define`);
+        return;
+      }
+      const replaced = Object.prototype.hasOwnProperty.call(lanes, name);
+      lanes[name] = lane;
+      const m = deps.setTeamTestRunner(team.name, { lanes });
+      reply(`lane ${name} of ${team.name} ${replaced ? 'replaced' : 'set'}: ${this._runnerLaneLine(m.testRunner.lanes[name])}`);
+    },
+
     async _handleTeamRunner(team, intent, reply) {
       const cur = team.testRunner || null;
+      if (intent.value === 'lane' && intent.laneOther) {
+        this._handleRunnerLane(team, cur, intent, reply);
+        return;
+      }
       if (intent.run != null || intent.queue != null || intent.exclusive != null || intent.arch != null || RUNNER_ENV_TOKENS.some(([, key]) => intent[key])) {
         this._handleRunnerLimits(team, cur, intent, reply);
         return;
@@ -4506,7 +4594,7 @@ function createTicketMethods(deps, shared) {
         const want = this._runnerWant(team, cur);
         const seen = want ? { sight: { team, peer: cur.peer, want } } : {};
         const reach = await this._runnerReachFor(cur, seen, want);
-        reply(`test runner of ${team.name}: ${cur.peer}, wire ${cur.wire || WIRE_PUSH}, hands ${cur.hands}, gate ${cur.gate || 'off'}${cur.fallback === 'hold' ? ', fallback hold' : ''}${this._runnerLimitsText(cur)} — ${reach}${cur.box === true && seen.reachable === true && (want || !seen.box) ? this._runnerLabelTally(team, cur) : this._runnerTally(team, cur, cur.box === true ? seen.boxEnvKey : seen.envKey)}${homeArchLine(cur, deps.hostArch) ? `\n${homeArchLine(cur, deps.hostArch)}` : ''}`);
+        reply(`test runner of ${team.name}: ${cur.peer}, wire ${cur.wire || WIRE_PUSH}, hands ${cur.hands}, gate ${cur.gate || 'off'}${cur.fallback === 'hold' ? ', fallback hold' : ''}${this._runnerLimitsText(cur)} — ${reach}${cur.box === true && seen.reachable === true && (want || !seen.box) ? this._runnerLabelTally(team, cur) : this._runnerTally(team, cur, cur.box === true ? seen.boxEnvKey : seen.envKey)}${homeArchLine(cur, deps.hostArch) ? `\n${homeArchLine(cur, deps.hostArch)}` : ''}${this._runnerLanesText(team, cur)}`);
         return;
       }
       if (intent.value === 'off') {
