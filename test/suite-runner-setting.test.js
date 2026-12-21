@@ -216,7 +216,7 @@ test('no module but ipc-handlers and the slot setter in remote-wiring writes the
   assert.deepStrictEqual(writers, ['ipc-handlers.js', 'remote-wiring.js']);
 });
 
-const SUITE_ENV = ['CLODEX_SUITE_RUNNER', 'CLODEX_SUITE_ISOLATION', 'CLODEX_SUITE_WORK', 'CLODEX_SUITE_BOX_IMAGE', 'CLODEX_DATA_DIR', 'CLODEX_REMOTE_ENABLE'];
+const SUITE_ENV = ['CLODEX_SUITE_RUNNER', 'CLODEX_SUITE_ISOLATION', 'CLODEX_SUITE_WORK', 'CLODEX_SUITE_BOX_IMAGE', 'CLODEX_SUITE_LANE_MAX_MINUTES', 'CLODEX_DATA_DIR', 'CLODEX_REMOTE_ENABLE'];
 
 function wiringFixture(t, settings, over = {}) {
   const saved = Object.fromEntries(SUITE_ENV.map((k) => [k, process.env[k]]));
@@ -882,4 +882,68 @@ test('t2492: suiteRestartJobs carries ticket and kind, so the drop notice names 
   assert.deepStrictEqual(seen, [
     '2 suite jobs this machine is running did not finish — the pending restart was dropped after 30m. Still busy: test job t2147 verify (29m), test job t21 [2J48 merge (29m). Try again when work settles. Requested by: avh-ride-lead.',
   ]);
+});
+
+test('t2886: sanitizeSuiteRunner keeps a lane ceiling of 0 to 240 whole minutes, drops the default 90, and refuses anything else whole', () => {
+  const rows = [
+    ['0', 0, { ...VALID, laneMaxMinutes: 0 }],
+    ['240', 240, { ...VALID, laneMaxMinutes: 240 }],
+    ['30', 30, { ...VALID, laneMaxMinutes: 30 }],
+    ['90', 90, VALID],
+    ['241', 241, null],
+    ['-1', -1, null],
+    ['1.5', 1.5, null],
+    ["'30'", '30', null],
+  ];
+  assert.deepStrictEqual(rows.map(([label, v]) => [label, sanitizeSuiteRunner({ ...VALID, laneMaxMinutes: v })]), rows.map(([label, , want]) => [label, want]));
+});
+
+test('t2886: suiteRunnerOptions hands the stored lane ceiling to the runner, and CLODEX_SUITE_LANE_MAX_MINUTES wins over it and is named as forced', () => {
+  const setting = { enabled: true, isolation: 'user', work: '/w', laneMaxMinutes: 30 };
+  const base = { root: '/h', work: '/w', isolation: 'user', boxImage: null, limits: {} };
+  assert.deepStrictEqual(suiteRunnerOptions({}, '/h', { platform: 'linux', setting }), { ...base, laneMaxMinutes: 30, forced: [] });
+  assert.deepStrictEqual(suiteRunnerOptions({ CLODEX_SUITE_LANE_MAX_MINUTES: '120' }, '/h', { platform: 'linux', setting }), { ...base, laneMaxMinutes: 120, forced: ['laneMaxMinutes'] });
+  assert.deepStrictEqual(suiteRunnerOptions({ CLODEX_SUITE_LANE_MAX_MINUTES: 'lots' }, '/h', { platform: 'linux', setting }), { ...base, laneMaxMinutes: 0, forced: ['laneMaxMinutes'] });
+  assert.deepStrictEqual(suiteRunnerOptions({ CLODEX_SUITE_LANE_MAX_MINUTES: '241' }, '/h', { platform: 'linux', setting }), { ...base, laneMaxMinutes: 0, forced: ['laneMaxMinutes'] });
+  assert.deepStrictEqual(suiteRunnerOptions({}, '/h', { platform: 'linux', setting: { enabled: true, isolation: 'user', work: '/w' } }), { ...base, forced: [] });
+});
+
+test('t2886: the runner form saves the lane ceiling it shows, keeps the stored one when empty or forced, and drops the default', () => {
+  const { suiteRunnerRecordFromForm } = require('../renderer/lib/offer-view');
+  const shown = { setting: { enabled: true, isolation: 'user', work: null, laneMaxMinutes: 30 }, forced: [] };
+  const form = { enabled: true, isolation: 'user', work: '', boxImage: '' };
+  assert.deepStrictEqual([
+    suiteRunnerRecordFromForm(shown, { ...form, laneMaxMinutes: '0' }),
+    suiteRunnerRecordFromForm(shown, { ...form, laneMaxMinutes: '90' }),
+    suiteRunnerRecordFromForm(shown, { ...form, laneMaxMinutes: '' }),
+    suiteRunnerRecordFromForm({ ...shown, forced: ['laneMaxMinutes'] }, { ...form, laneMaxMinutes: '200' }),
+  ], [
+    { enabled: true, isolation: 'user', work: null, laneMaxMinutes: 0 },
+    { enabled: true, isolation: 'user', work: null },
+    { enabled: true, isolation: 'user', work: null, laneMaxMinutes: 30 },
+    { enabled: true, isolation: 'user', work: null, laneMaxMinutes: 30 },
+  ]);
+});
+
+test('t2886: the remote setters for slots, exclusive and box options keep the stored lane ceiling and cannot change it', (t) => {
+  const f = slotsFixture(t, { ...FULL, laneMaxMinutes: 30 });
+  assert.strictEqual(f.wiring.getSuiteEngine().opts.laneMaxMinutes, 30, 'ENTER: the runner got the stored ceiling');
+  assert.strictEqual(f.wiring.setSuiteRunnerSlots(3).ok, true);
+  assert.strictEqual(f.wiring.setSuiteRunnerExclusive('ignore').ok, true);
+  assert.strictEqual(f.wiring.setSuiteRunnerBoxArgs({ boxArgs: GPU_ARGS, laneMaxMinutes: 200 }).ok, true);
+  assert.strictEqual(f.settings.suiteRunner.laneMaxMinutes, 30);
+  assert.strictEqual(f.wiring.getSuiteEngine().opts.laneMaxMinutes, 30);
+});
+
+test('t2886: no remote route, intent or clodexctl source names the lane ceiling; only the Preferences path and the runner do', () => {
+  const root = path.join(__dirname, '..');
+  const named = [];
+  for (const d of ['.', 'cli', 'renderer', 'renderer/lib', 'scripts']) {
+    for (const f of fs.readdirSync(path.join(root, d))) {
+      if (!f.endsWith('.js')) continue;
+      const rel = path.join(d, f);
+      if (fs.readFileSync(path.join(root, rel), 'utf8').includes('laneMaxMinutes')) named.push(path.normalize(rel));
+    }
+  }
+  assert.deepStrictEqual(named.sort(), ['remote-wiring.js', 'renderer/lib/offer-view.js', 'renderer/renderer.js', 'stores.js', 'suite-runner.js']);
 });

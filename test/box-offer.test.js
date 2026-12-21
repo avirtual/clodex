@@ -7,7 +7,7 @@ const path = require('path');
 
 const {
   sanitizeBoxOffer, offerFromEnv, scheduleOpen, wireEntry, offerEntry, sanitizeWireOffers, wireOffers, warnStoredOffer, bootOffer, offerEnabled, runGrant,
-  engineSlots, MAX_SLOTS,
+  engineSlots, engineLanes, MAX_SLOTS,
 } = require('../box-offer');
 const { initStores } = require('../stores.js');
 const { mkTmpRoot } = require('./lib/tmp-roots');
@@ -422,4 +422,19 @@ test('t2483: an offer from a runner with owner box options carries only the fing
   assert.ok(!('custom' in sanitizeWireOffers({ ...parsed, custom: { fingerprint: 'bad' } }).own));
   const plain = offerCallbacks({ getBoxOffer: () => ALWAYS, getOfferFacts: () => facts, offerDirectory: { list: () => [] }, getSuiteEngine: () => ({ slotTotal: () => 1, boxCustom: () => null }) });
   assert.deepStrictEqual(plain.offerFor('murmur'), { ...base, slots: 1 });
+});
+
+test('t2886: the offer carries the runner lanes beside slots, over the wire and back, and drops a malformed one', () => {
+  const facts = { os: 'linux', arch: 'x64', cpus: 4, memMb: 8192, runtime: null };
+  const own = offerEntry({ ...ALWAYS, boxes: 3 }, facts, undefined, { slots: 2, lanes: { maxMs: 5400000 } });
+  assert.deepStrictEqual(own, { scope: 'discovery', boxes: 2, slots: 2, lanes: { maxMs: 5400000 }, open: true, kinds: ['container'], facts });
+  const wire = wireOffers(own);
+  assert.deepStrictEqual(wire.lanes, { maxMs: 5400000 });
+  assert.strictEqual('lanes' in wire.own, false);
+  assert.deepStrictEqual(sanitizeWireOffers({ own: { ...WIRE_OWN, boxes: 3 }, slots: 2, lanes: { maxMs: 5400000 } }), { own: { ...WIRE_OWN, boxes: 3, slots: 2, lanes: { maxMs: 5400000 } } });
+  for (const lanes of [null, {}, { maxMs: 0 }, { maxMs: 14400001 }, { maxMs: '5400000' }]) {
+    assert.deepStrictEqual(sanitizeWireOffers({ own: { ...WIRE_OWN, boxes: 3 }, lanes }), { own: { ...WIRE_OWN, boxes: 3 } }, JSON.stringify(lanes));
+    assert.strictEqual('lanes' in offerEntry({ ...ALWAYS, boxes: 3 }, facts, undefined, { lanes }), false, JSON.stringify(lanes));
+  }
+  assert.deepStrictEqual([engineLanes(() => ({ lanes: () => ({ maxMs: 60000 }) })), engineLanes(() => ({})), engineLanes(null)], [{ maxMs: 60000 }, undefined, undefined]);
 });
