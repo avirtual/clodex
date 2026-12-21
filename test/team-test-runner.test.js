@@ -136,7 +136,7 @@ test('setTeamTestRunner patches one key and leaves a hand-written setup and env 
     },
   });
   assert.throws(() => tm.setTeamTestRunner('team', { hands: 'bogus' }), /testRunner would be invalid after this patch/);
-  assert.throws(() => tm.setTeamTestRunner('team', { env: {} }), /testRunner patch must name peer, hands, gate, wire, pool, fallback, runMs, handEnv, verifyEnv, mergeEnv, queueMs, exclusive, arch or lanes, or be null for off \(/);
+  assert.throws(() => tm.setTeamTestRunner('team', { env: {} }), /testRunner patch must name peer, hands, gate, wire, pool, fallback, runMs, handEnv, verifyEnv, mergeEnv, queueMs, exclusive, arch, lanes or shares, or be null for off \(/);
   assert.strictEqual(disk(file).testRunner.hands, 'full', 'a refused patch writes nothing');
   assert.strictEqual(tm.setTeamTestRunner('team', null).testRunner, undefined);
   assert.deepStrictEqual(disk(file), { root, lead: 'lead', roles, version: 3 });
@@ -1390,3 +1390,71 @@ test('t2888: a hand-written invalid lane is dropped alone and the bare line name
   const bare = (await f.verb('lead', '[agent:team runner]'))[0].split('\n');
   assert.deepStrictEqual(bare.slice(-2), ['lanes: ok (run 1 min, argv x, env (none))', 'lane "bad" in team.json is invalid and ignored: run must be whole minutes from 1 to 240']);
 });
+
+test('t2899: a lane env value with slashes and dots is accepted and stored as written', async () => {
+  const f = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'full' } }, peers: [SUITE_PEER], reach: INFO });
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner lane kit run:5 env:AVH_X=/job/tree/.shares/kit]'), ['[agent:team] lane kit of team set: run 5 min, argv (none), env AVH_X']);
+  assert.deepStrictEqual(disk(f.file).testRunner.lanes, { kit: { argv: [], env: { AVH_X: '/job/tree/.shares/kit' }, runMs: 300000 } });
+});
+
+const shareFixture = (shares, reach = INFO) => mkVerbFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'full', ...(shares ? { shares } : {}) } }, peers: [SUITE_PEER], reach });
+
+test('t2899: runner share <name> <version> adds a row', async () => {
+  const f = shareFixture(null);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner share kit 1.2]'), ['[agent:team] share kit of team set: version 1.2']);
+  assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-1', hands: 'full', shares: [{ share: 'kit', version: '1.2' }] });
+});
+
+test('t2899: runner share <name> <version> replaces the version of a share already asked for, in place', async () => {
+  const f = shareFixture([{ share: 'kit', version: '1.2' }, { share: 'data', version: 'v3' }]);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner share kit 1.3]'), ['[agent:team] share kit of team replaced: version 1.3']);
+  assert.deepStrictEqual(disk(f.file).testRunner.shares, [{ share: 'kit', version: '1.3' }, { share: 'data', version: 'v3' }]);
+});
+
+test('t2899: runner share <name> off removes the row, and the last one removes the key', async () => {
+  const f = shareFixture([{ share: 'kit', version: '1.2' }, { share: 'data', version: 'v3' }]);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner share kit off]'), ['[agent:team] share kit removed from team']);
+  assert.deepStrictEqual(disk(f.file).testRunner.shares, [{ share: 'data', version: 'v3' }]);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner share data off]'), ['[agent:team] share data removed from team']);
+  assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-1', hands: 'full' });
+});
+
+test('t2899: a ninth share is refused with the reason, and replacing one of the eight still works', async () => {
+  const eight = Array.from({ length: 8 }, (_, i) => ({ share: `s${i}`, version: 'v1' }));
+  const f = shareFixture(eight);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner share s8 v1]'), ['[agent:team] error: team team already asks for 8 shares, the most a team can ask for']);
+  assert.deepStrictEqual(disk(f.file).testRunner.shares, eight);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner share s0 v2]'), ['[agent:team] share s0 of team replaced: version v2']);
+});
+
+test('t2899: a bad share name is refused and writes nothing', async () => {
+  const f = shareFixture(null);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner share .. v1]'), ['[agent:team] error: a share name is 1 to 64 letters, digits, . _ or -, and not only dots — not ".."']);
+  assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-1', hands: 'full' });
+});
+
+test('t2899: a bad share version is refused and writes nothing', async () => {
+  const f = shareFixture(null);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner share kit 1/2]'), ['[agent:team] error: a share version is 1 to 64 letters, digits, . _ or - — not "1/2"']);
+  assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-1', hands: 'full' });
+});
+
+test('t2899: runner share is the lead\'s: a hand gets the same answer as for run: and team.json is unchanged', async () => {
+  const f = shareFixture(null);
+  const other = await f.verb('hand', '[agent:team runner run:30]');
+  assert.ok(other.length === 1 && !other[0].includes('test runner of team'), `ENTER: run: is refused to a hand: ${other}`);
+  assert.deepStrictEqual(await f.verb('hand', '[agent:team runner share kit 1.2]'), other);
+  assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-1', hands: 'full' });
+});
+
+const SHARES_ASKED = [{ share: 'kit', version: '1.2' }, { share: 'data', version: 'v3' }];
+for (const [state, reach, want] of [
+  ['offered and not offered', { ok: true, info: { ...INFO.info, shares: [{ name: 'kit', version: '1.2' }, { name: 'data', version: 'v2' }] } }, 'shares: kit@1.2 offered; data@v3 not offered'],
+  ['runner unreachable', { ok: false, why: 'connection refused' }, 'shares: kit@1.2 runner unreachable; data@v3 runner unreachable'],
+]) {
+  test(`t2899: bare runner lists each share asked for as ${state} against the runner's info.shares`, async () => {
+    const f = shareFixture(SHARES_ASKED, reach);
+    const bare = (await f.verb('lead', '[agent:team runner]'))[0].split('\n');
+    assert.strictEqual(bare[bare.length - 1], want);
+  });
+}
