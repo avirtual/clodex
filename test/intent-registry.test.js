@@ -45,6 +45,26 @@ function parseIntentLegacy(rawLine) {
   if (resendMatch) return { type: 'resend', id: resendMatch[1].toLowerCase() };
 
   if (/^\[agent:who\]\s*$/.test(cleaned)) return { type: 'who' };
+  const dms = cleaned.match(/^\[agent:dms(?:\s+([^\]]*?))?\s*\]\s*(.*)$/);
+  if (dms) {
+    const toks = (dms[1] || '').split(/\s+/).filter(Boolean);
+    const sub = toks.length ? toks.shift().toLowerCase() : null;
+    const out = { type: 'dms', sub, target: null, id: null, words: '', sinceMs: null, limit: null, beforeId: null, bad: null };
+    const unit = { m: 60000, h: 3600000, d: 86400000, w: 604800000 };
+    const rest = [];
+    for (const t of toks) {
+      let o;
+      if ((o = t.match(/^since:(\d{1,5})([mhdw])$/i))) out.sinceMs = Number(o[1]) * unit[o[2].toLowerCase()];
+      else if ((o = t.match(/^limit:(\d{1,3})$/i))) out.limit = Number(o[1]);
+      else if ((o = t.match(/^before:(\S+)$/i))) out.beforeId = o[1];
+      else if (/^(since|limit|before):/i.test(t)) out.bad = out.bad || t;
+      else rest.push(t);
+    }
+    if (sub === 'with') out.target = rest.shift() || null;
+    if (sub === 'id') out.id = rest.shift() || null;
+    out.words = [...rest, dms[2].trim()].filter(Boolean).join(' ');
+    return out;
+  }
 
   if (/^\[agent:name\]\s*$/.test(cleaned)) return { type: 'name' };
 
