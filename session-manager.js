@@ -1170,7 +1170,7 @@ function createSessionManager(deps) {
         const filePath = spillPathFor(REGISTRY_DIR, ev.agent, ev.id);
         log.info('intent', `spill ${ev.agent} ${ev.verb} ${filePath} (${ev.bytes} B)`);
         this._broadcast('ipc-message', {
-          type: 'spill', from: 'clodex', to: ev.agent,
+          type: 'spill', from: 'clodex', to: ev.agent, verb: ev.verb,
           body: ev.verb === 'prose'
             ? `prose after your last intent (${ev.bytes} B) filed at ${filePath}`
             : `${ev.head} (${ev.bytes} B) filed at ${filePath}`,
@@ -1587,8 +1587,9 @@ function createSessionManager(deps) {
     }
 
 
-    registerWindow(workspaceId, win) {
+    registerWindow(workspaceId, win, opts) {
       this.windows.set(workspaceId, win);
+      if (opts && opts.desktop === true && win) (this._desktopWindows || (this._desktopWindows = new WeakSet())).add(win);
     }
 
     unregisterWindow(workspaceId) {
@@ -1746,6 +1747,14 @@ function createSessionManager(deps) {
     _broadcast(channel, ...args) {
       for (const w of this.allLiveWindows()) {
         w.webContents.send(channel, ...args);
+      }
+    }
+
+    _broadcastDesktop(channel, ...args) {
+      const desktop = this._desktopWindows;
+      if (!desktop) return;
+      for (const w of this.allLiveWindows()) {
+        if (desktop.has(w)) w.webContents.send(channel, ...args);
       }
     }
 
@@ -10667,14 +10676,14 @@ function createSessionManager(deps) {
         const local = this.sessions.get(m.to);
         if (!local || !local.agentType) {
           this._dmOutcome(dmId, 'refused:no-such-agent');
-          this._broadcast('ipc-message', { type: 'dm', from: senderTag, to: m.to, body: `WIRE←${peerLabel} DROPPED (no local agent "${m.to}"): ${m.body || ''}` });
+          this._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: senderTag, to: m.to, body: `WIRE←${peerLabel} DROPPED (no local agent "${m.to}"): ${m.body || ''}` });
           log.info('peer', `claimed dm from ${senderTag} dropped — no local agent "${m.to}"`);
           continue;
         }
         const r = this._gatedDeliver(m.to, senderTag, m.body || '', m.urgent === true, '', dmId ? this._dmOnWrite(dmId) : null);
         this._dmGateOutcome(dmId, r);
         if (refKey && (r.queued || r.parked)) this._dmRefRemember(refKey, r);
-        this._broadcast('ipc-message', { type: 'dm', from: senderTag, to: m.to, body: `WIRE←${peerLabel}: ${m.body || ''}` });
+        this._broadcast('ipc-message', { type: 'dm', ...(dmId ? {} : { unstored: true }), from: senderTag, to: m.to, body: `WIRE←${peerLabel}: ${m.body || ''}` });
       }
     }
 
@@ -10730,7 +10739,7 @@ function createSessionManager(deps) {
     _relayClaimedDm(srcId, srcLabel, srcCfg, m, srcOrigin) {
       const drop = (why) => {
         log.info('peer', `relay from ${srcLabel} → ${m.finalTarget} dropped: ${why}`);
-        this._broadcast('ipc-message', { type: 'dm', from: m.from || srcLabel, to: m.finalTarget, body: `WIRE relay DROPPED (${why}): ${m.body || ''}` });
+        this._broadcast('ipc-message', { type: 'dm', unstored: true, from: m.from || srcLabel, to: m.finalTarget, body: `WIRE relay DROPPED (${why}): ${m.body || ''}` });
       };
       if (!relayVersionOk(m.rv)) return drop('unsupported relay version');
       const hop = hopRule(m.hops);
@@ -10758,7 +10767,7 @@ function createSessionManager(deps) {
       conn.dm(buildTerminalDm({ to: destName, from: relayFrom, body: m.body || '', urgent: m.urgent === true }), (resp) => {
         if (!(resp && resp.ok)) log.info('peer', `relay → ${m.finalTarget} not delivered: ${(resp && resp.error) || 'no response'}`);
       });
-      this._broadcast('ipc-message', { type: 'dm', from: relayFrom, to: m.finalTarget, body: `WIRE relay ${srcLabel}→${destOrigin}: ${m.body || ''}` });
+      this._broadcast('ipc-message', { type: 'dm', unstored: true, from: relayFrom, to: m.finalTarget, body: `WIRE relay ${srcLabel}→${destOrigin}: ${m.body || ''}` });
     }
 
     _bounceRelaySender(srcId, m, why) {
