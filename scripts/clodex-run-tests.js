@@ -748,7 +748,7 @@ function laneRefusal() {
 
 function laneGreen(stdout, pass, fail, tests, wallMs) {
   let skipped = null;
-  const SKIPPED_RE = /^#?\s*skipped:? (\d+)\s*$/gm;
+  const SKIPPED_RE = /^(?:#|ℹ)?\s*skipped:? (\d+)(?: .*)?$/gim;
   for (let m = SKIPPED_RE.exec(stdout); m; m = SKIPPED_RE.exec(stdout)) skipped = m[1];
   const sha = laneReply && laneReply.sha ? laneReply.sha : 'unknown';
   emit(`[${LEAF}] lane ${payload.lane} on ${(laneReply && laneReply.runner) || '?'} at ${sha}: pass ${pass}, fail ${fail}, tests ${tests}${skipped != null ? `, skipped ${skipped}` : ''}, ${Math.round(wallMs / 1000)}s wall`, 0);

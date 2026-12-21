@@ -12,8 +12,8 @@ const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const CWD = os.tmpdir();
 
 function boot(opts = {}) {
-  const root = mkTmpRoot('clx-dm-run-');
-  const home = mkTmpRoot('clx-dm-home-');
+  const root = opts.root || mkTmpRoot('clx-dm-run-');
+  const home = opts.home || mkTmpRoot('clx-dm-home-');
   const writes = new Map();
   let pending = null;
   const store = new Map();
@@ -87,6 +87,7 @@ function boot(opts = {}) {
     validIntentNames: require('../intent-registry').validIntentNames,
     parkDelivery: require('../pending-store').parkDelivery,
     parkIdInUse: require('../pending-store').parkIdInUse,
+    parkedDms: require('../pending-store').parkedDms,
     claimParkedById: require('../pending-store').claimParkedById,
     claimParkedByKey: require('../pending-store').claimParkedByKey,
     drainPending: () => [], countPending: () => 0, peekPending: () => [],
@@ -135,7 +136,7 @@ function boot(opts = {}) {
     }
   };
   return {
-    m, spawn, stop, casts, home, persistence,
+    m, spawn, stop, casts, root, home, persistence,
     pendingDir: path.join(root, 'pending'),
     seen: (name) => writes.get(name) || '',
     parked: (name, re) => {
@@ -231,7 +232,7 @@ async function until(fn, tries = 400) {
 function withStore(opts = {}) {
   const s = mkStore(opts.store || {});
   const t = tracked(s.store);
-  const app = boot({ deps: { getDmStore: () => t.store, outboxKnowsOrigin: () => false, markOutboxOrigin: () => {}, AGENT_NAME_RE: /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/, getPeerManager: () => ({ statuses: () => [], get: () => null }), ...(opts.deps || {}) } });
+  const app = boot({ root: opts.root, home: opts.home, deps: { getDmStore: () => t.store, outboxKnowsOrigin: () => false, markOutboxOrigin: () => {}, AGENT_NAME_RE: /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/, getPeerManager: () => ({ statuses: () => [], get: () => null }), ...(opts.deps || {}) } });
   app.m._teamOf = (seat) => (seat && seat.name === 'sender' ? { name: 'alpha' } : seat && seat.name === 'target' ? { name: 'beta' } : null);
   return { ...s, app, outcomes: t.outcomes };
 }
@@ -579,6 +580,10 @@ test('a second seat created with a deleted seat\'s name gets a different gen', a
 });
 
 function remoteDeliverDm(manager) {
+  return remoteWiringOpts(manager).deliverDm;
+}
+
+function remoteWiringOpts(manager, over = {}) {
   const { createRemoteWiring } = require('../remote-wiring');
   let srv = null;
   const deps = {
@@ -610,6 +615,7 @@ function remoteDeliverDm(manager) {
     readRemoteEnvToken: () => null, resolveRemoteToken: (a, b) => a || b || null,
     appVersion: '9.9.9', isPackaged: () => false,
     getWebInfo: () => null, getWirescopeInfo: () => null,
+    ...over,
   };
   const remoteMod = require('../remote');
   const orig = remoteMod.RemoteServer;
@@ -619,7 +625,7 @@ function remoteDeliverDm(manager) {
     return { start: () => Promise.resolve(), stop() {}, port: 0, notifySessions() {}, setWtermCallbacks() {} };
   };
   try { createRemoteWiring(deps).syncRemoteServer(); } finally { remoteMod.RemoteServer = orig; }
-  return opts.deliverDm;
+  return opts;
 }
 
 const { parseIntent } = require('../intent-scanner');
@@ -835,4 +841,214 @@ test('authority: only engine and session-manager reach the store; no remote rout
   const sm = fs.readFileSync(path.join(repo, 'session-manager.js'), 'utf8');
   assert.strictEqual(sm.match(/store\.search\(/g).length, 2);
   assert.strictEqual(sm.match(/store\.get\(\{/g).length, 1);
+});
+
+function watchingFs() {
+  const watchers = new Map();
+  const spy = Object.assign(Object.create(fs), {
+    watch: (p, ...rest) => {
+      watchers.set(p, rest[rest.length - 1]);
+      return { close() {} };
+    },
+  });
+  return { spy, fire: (dir, fname) => watchers.get(dir)('change', fname) };
+}
+
+function hookHarness() {
+  const home = mkTmpRoot('clx-dm-home-');
+  const w = watchingFs();
+  const h = withStore({
+    home,
+    deps: {
+      drainPending: pendingStore.drainPending,
+      countPending: pendingStore.countPending,
+      INJECT_QUIET_MAXWAIT: 60_000,
+      fs: w.spy,
+      setupClaudeHook: (n) => { fs.mkdirSync(runDirFor(home, n), { recursive: true }); return path.join(home, 'settings.json'); },
+    },
+  });
+  return { ...h, fireRunDir: (name, fname) => w.fire(runDirFor(home, name), fname) };
+}
+
+function takeParked(h, name, re) {
+  const dir = path.join(h.app.pendingDir, name);
+  const f = fs.readdirSync(dir).filter((x) => x.endsWith('.json')).find((x) => re.test(JSON.parse(fs.readFileSync(path.join(dir, x), 'utf8')).text));
+  const obj = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+  fs.rmSync(path.join(dir, f));
+  return { file: f, obj };
+}
+
+const DRAIN_PATHS = [
+  {
+    path: 'session-manager.js:_drainParkedBatch (hold park)',
+    park: async (h, target) => { holdIdle(target); h.app.m._handleIntent('sender', dm('target', 'VIA BATCH')); return /VIA BATCH/; },
+    drain: async (h, target) => { h.app.m._drainParkedBatch(target, 'test.1', 'idle'); },
+    outcomes: ['delivered'],
+  },
+  {
+    path: 'cli-hooks.js:pending.sh -> session-manager.js:readDelivered (Claude hook drain)',
+    park: async (h, target) => { holdIdle(target); h.app.m._handleIntent('sender', dm('target', 'VIA HOOK')); return /VIA HOOK/; },
+    drain: async (h) => {
+      const { file, obj } = takeParked(h, 'target', /VIA HOOK/);
+      fs.appendFileSync(pathFor(h.app.home, 'target', 'delivered'), JSON.stringify({ ts: 1, ev: 'PostToolUse', file, head: 'x', dm: obj.dm }) + '\n');
+      h.fireRunDir('target', 'delivered.jsonl');
+    },
+    outcomes: ['delivered'],
+  },
+  {
+    path: 'session-manager.js:resend (claimParkedById)',
+    park: async (h, target) => { holdIdle(target); h.app.m._handleIntent('sender', dm('target', 'VIA RESEND')); return /VIA RESEND/; },
+    drain: async (h) => {
+      const [parkId] = h.app.parkedIds('target', /VIA RESEND/);
+      h.app.m._handleIntent('sender', { type: 'resend', id: parkId });
+    },
+    outcomes: ['delivered'],
+  },
+  {
+    path: 'session-manager.js:_gatedDeliver (urgent supersede, claimParkedByKey)',
+    park: async (h, target) => { holdIdle(target); h.app.m._handleIntent('sender', dm('target', 'VIA URGENT')); return /VIA URGENT/; },
+    drain: async (h, target) => {
+      target.activityTs = Date.now();
+      h.app.m._handleIntent('sender', dm('target', 'VIA URGENT', true));
+    },
+    outcomes: ['delivered', 'delivered'],
+  },
+  {
+    path: 'session-manager.js:_maybeParkDelivery (busy park)',
+    park: async (h, target) => { target.activityState = 'thinking'; h.app.m._handleIntent('sender', dm('target', 'VIA BUSY')); return /VIA BUSY/; },
+    drain: async (h, target) => { target.activityState = 'idle'; h.app.m._drainParkedBatch(target, 'test.2', 'idle'); },
+    outcomes: ['delivered'],
+  },
+  {
+    path: 'session-manager.js:_parkDivertFor (fire-time divert park)',
+    park: async (h, target) => {
+      h.app.m._anyDraftOpen = () => true;
+      h.app.m._handleIntent('sender', dm('target', 'VIA DIVERT'));
+      assert.ok(await until(() => h.app.parked('target', /VIA DIVERT/) === 1), 'ENTER: the fire-time divert parked the dm');
+      h.app.m._anyDraftOpen = () => false;
+      return /VIA DIVERT/;
+    },
+    drain: async (h, target) => { h.app.m._drainParkedBatch(target, 'test.3', 'idle'); },
+    outcomes: ['delivered'],
+  },
+];
+
+for (const row of DRAIN_PATHS) {
+  test(`t2896 a parked dm drained by ${row.path} reads delivered`, async () => {
+    const h = hookHarness();
+    try {
+      await h.app.spawn('sender');
+      const target = await h.app.spawn('target');
+      const re = await row.park(h, target);
+      const [payload] = h.app.parkedPayloads('target', re);
+      assert.ok(payload, 'ENTER: the dm was parked');
+      assert.strictEqual(payload.dm, rows(h.dbPath)[0].id, 'ENTER: the park carries the row id on disk');
+      assert.strictEqual(rows(h.dbPath)[0].outcome, 'parked', 'ENTER: the row reads parked before the drain');
+      await row.drain(h, target);
+      await until(() => rows(h.dbPath).every((r) => r.outcome === 'delivered'));
+      const all = rows(h.dbPath);
+      assert.deepStrictEqual(all.map((r) => r.outcome), row.outcomes);
+      assert.ok(Number.isFinite(all[0].outcome_ts));
+      clearTimeout(target._parkCapTimer);
+    } finally { h.app.stop(); h.store.close(); }
+  });
+}
+
+test('t2896 a park drained after a restart (new manager, same pending dir, same store file) reads delivered', async () => {
+  const h = withStore();
+  let born;
+  try {
+    await h.app.spawn('sender');
+    const target = await h.app.spawn('target');
+    born = target.createdAt;
+    holdIdle(target);
+    h.app.m._handleIntent('sender', dm('target', 'ACROSS RESTART'));
+    assert.strictEqual(h.app.parked('target', /ACROSS RESTART/), 1, 'ENTER: the dm was parked');
+    clearTimeout(target._parkCapTimer);
+  } finally { h.app.stop(); h.store.close(); }
+  const store2 = createDmStore({ dbPath: h.dbPath, fs, maskSecrets, log: quietLog });
+  const app2 = boot({ root: h.app.root, home: h.app.home, deps: { getDmStore: () => store2, drainPending: pendingStore.drainPending } });
+  try {
+    const target2 = await app2.spawn('target');
+    target2.createdAt = born;
+    const texts = app2.m._drainParkedBatch(target2, 'test.r', 'idle');
+    assert.strictEqual(texts.length, 1, 'ENTER: the new manager claimed the park');
+    assert.deepStrictEqual(rows(h.dbPath).map((r) => r.outcome), ['delivered']);
+  } finally { app2.stop(); store2.close(); }
+});
+
+test('t2896 a park dropped with its seat reads refused:no-such-agent, not parked', async () => {
+  const h = withStore();
+  try {
+    await h.app.spawn('sender');
+    const target = await h.app.spawn('target');
+    holdIdle(target);
+    h.app.m._handleIntent('sender', dm('target', 'DROPPED'));
+    assert.strictEqual(rows(h.dbPath)[0].outcome, 'parked', 'ENTER: the row reads parked');
+    h.app.m._dropPendingDir('target');
+    assert.strictEqual(h.app.parked('target', /DROPPED/), 0, 'ENTER: the park is gone');
+    assert.deepStrictEqual(rows(h.dbPath).map((r) => r.outcome), ['refused:no-such-agent']);
+    clearTimeout(target._parkCapTimer);
+  } finally { h.app.stop(); h.store.close(); }
+});
+
+test('t2896 a park for a dead predecessor discarded by the drain reads refused:no-such-agent', async () => {
+  const h = withStore({ deps: { drainPending: pendingStore.drainPending } });
+  try {
+    await h.app.spawn('sender');
+    const target = await h.app.spawn('target');
+    holdIdle(target);
+    h.app.m._handleIntent('sender', dm('target', 'FOR THE PREDECESSOR'));
+    target.createdAt += 1;
+    assert.deepStrictEqual(h.app.m._drainParkedBatch(target, 'test.p', 'idle'), [], 'ENTER: the drain discarded the park');
+    assert.deepStrictEqual(rows(h.dbPath).map((r) => r.outcome), ['refused:no-such-agent']);
+    clearTimeout(target._parkCapTimer);
+  } finally { h.app.stop(); h.store.close(); }
+});
+
+test('t2896 an old-format park without a row id drains as before and touches no row', async () => {
+  const h = withStore({ deps: { drainPending: pendingStore.drainPending } });
+  try {
+    await h.app.spawn('sender');
+    const target = await h.app.spawn('target');
+    pendingStore.parkDelivery(h.app.pendingDir, 'target', '[agent:from sender] OLD FORMAT', '1.000000001', 'oldid', false, target.createdAt, null, null, Date.now());
+    assert.strictEqual(h.app.parkedPayloads('target', /OLD FORMAT/)[0].dm, undefined, 'ENTER: the record has no row id');
+    assert.deepStrictEqual(h.app.m._drainParkedBatch(target, 'test.o', 'idle'), ['[agent:from sender] OLD FORMAT']);
+    assert.deepStrictEqual(h.outcomes, []);
+  } finally { h.app.stop(); h.store.close(); }
+});
+
+test('t2896 a store whose outcome throws does not stop a drain, a resend or a seat drop', async () => {
+  const s = mkStore();
+  const thrower = { record: (m) => s.store.record(m), outcome: () => { throw new Error('store down'); }, stats: () => s.store.stats() };
+  const app = boot({ deps: { getDmStore: () => thrower, drainPending: pendingStore.drainPending } });
+  try {
+    await app.spawn('sender');
+    const target = await app.spawn('target');
+    holdIdle(target);
+    app.m._handleIntent('sender', dm('target', 'THROW ONE'));
+    app.m._handleIntent('sender', dm('target', 'THROW TWO'));
+    assert.strictEqual(app.parked('target', /THROW/), 2, 'ENTER: both dms were parked');
+    const [first] = app.parkedIds('target', /THROW ONE/);
+    app.m._handleIntent('sender', { type: 'resend', id: first });
+    assert.strictEqual(app.parked('target', /THROW ONE/), 0, 'the resend claimed its park');
+    assert.deepStrictEqual(app.m._drainParkedBatch(target, 'test.t', 'idle').map((t) => /THROW TWO/.test(t)), [true]);
+    app.m._handleIntent('sender', dm('target', 'THROW THREE'));
+    assert.doesNotThrow(() => app.m._dropPendingDir('target'));
+    clearTimeout(target._parkCapTimer);
+  } finally { app.stop(); s.store.close(); }
+});
+
+test('t2896 an outbox claim marks the row sent by the record\'s own row id and hands the peer no dmId', async () => {
+  const h = withStore();
+  try {
+    const id = h.store.record({ kind: 'dm', body: 'queued', fromName: 'sender', toName: 'bob', toPeer: 'laptop', outcome: 'held' });
+    const claimed = [{ from: 'sender', to: 'bob', body: 'queued', urgent: false, ts: 1, ref: 'r1', dmId: id }, { from: 'sender', to: 'bob', body: 'old', urgent: false, ts: 2 }];
+    const opts = remoteWiringOpts(h.app.m, { claimOutbox: () => claimed });
+    assert.deepStrictEqual(opts.claimDms('laptop'), [
+      { from: 'sender', to: 'bob', body: 'queued', urgent: false, ts: 1, ref: 'r1' },
+      { from: 'sender', to: 'bob', body: 'old', urgent: false, ts: 2 },
+    ]);
+    assert.deepStrictEqual(rows(h.dbPath).map((r) => r.outcome), ['sent']);
+  } finally { h.app.stop(); h.store.close(); }
 });

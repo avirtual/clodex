@@ -201,3 +201,14 @@ test('validOrigin: name charset yes, dot-entries and traversal no', () => {
   assert.equal(validOrigin('x'.repeat(65)), false);
   assert.equal(validOrigin(null), false);
 });
+
+test('t2896 an outbox record keeps its store row id through the claim; a record without one has no dmId key', () => {
+  const root = tmpRoot();
+  const seq = seqGen();
+  enqueueOutbox(root, 'laptop1', { from: 'a', to: 'b', body: 'tracked', ts: 1, dmId: 'row-1' }, seq());
+  enqueueOutbox(root, 'laptop1', { from: 'a', to: 'b', body: 'old', ts: 2 }, seq());
+  assert.deepStrictEqual(claimOutbox(root, 'laptop1'), [
+    { from: 'a', to: 'b', body: 'tracked', urgent: false, ts: 1, dmId: 'row-1' },
+    { from: 'a', to: 'b', body: 'old', urgent: false, ts: 2 },
+  ]);
+});
