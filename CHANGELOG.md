@@ -15,6 +15,7 @@ blocks a release.
 
 - A test runner can run a team's named long lane: extra arguments for the team's own test script and a time limit above 36 minutes, up to a ceiling the runner's owner sets in Preferences (90 minutes by default, 0 turns it off). A runner takes one long job per home at a time and starts ordinary jobs first. A lead defines a lane with `[agent:team runner lane <name> run:<minutes>] <arguments>`; a seat runs it with the `lane` field of the test command and gets back the counts and the exact commit tested.
 - Rejecting a ticket while its verify suite is running now stops that suite, and its shadow run on a runner, instead of leaving them to run to the end.
+- Clodex now keeps every direct message between agents, and the operator's panel messages, in a local store on each host (90 days by default, set in Preferences; 0 turns it off). Nothing reads it yet: search follows.
 
 ## 5.269.0 — 2026-12-20
 

@@ -12263,6 +12263,12 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
           <span>hours</span>
         </div>
         <p class="hint-text">Messages to an agent that has been idle a long time wait for its next turn, to avoid paying for a cold start. Turn this on to deliver them anyway once the oldest has waited this long. Each idle agent is woken this way at most once until you interact with it.</p>
+        <div class="prefs-row" style="margin-top: 4px;">
+          <span>Keep direct messages for</span>
+          <input type="number" id="prefs-dm-retain-days" min="0" max="3650" step="1" value="90" style="flex: none; width: 5em;">
+          <span>days</span>
+        </div>
+        <p class="hint-text">Every direct message between agents, and every message you send from the panel, is kept in a local store on this computer. 0 keeps nothing and turns the store off. Deleting stops a message from being found; it is not secure erasure.</p>
       </details>
       <!-- No Plugins section here (T5/t109): neither the on/off choice nor a
            plugin's own settings belong in this dialog. Both live on the
@@ -63044,6 +63050,7 @@ Click for live activity`;
       var prefsIdlePauseAuto = document.getElementById("prefs-idle-pause-auto");
       var prefsParkWake = document.getElementById("prefs-park-wake");
       var prefsParkWakeHours = document.getElementById("prefs-park-wake-hours");
+      var prefsDmRetainDays = document.getElementById("prefs-dm-retain-days");
       var prefsToolsRow = document.getElementById("prefs-tools-row");
       var prefsToolsList = document.getElementById("prefs-tools-list");
       wireBulkToggles(prefsToolsRow, prefsToolsList);
@@ -66313,6 +66320,7 @@ ${res.stderr}` : "");
         if (prefsIdlePauseAuto) prefsIdlePauseAuto.checked = s.idlePauseAuto === true;
         if (prefsParkWake) prefsParkWake.checked = Number.isInteger(s.parkWakeHours) && s.parkWakeHours > 0;
         if (prefsParkWakeHours) prefsParkWakeHours.value = String(Number.isInteger(s.parkWakeHours) && s.parkWakeHours > 0 ? s.parkWakeHours : 12);
+        if (prefsDmRetainDays) prefsDmRetainDays.value = String(s.dmStore && Number.isInteger(s.dmStore.retainDays) ? s.dmStore.retainDays : 90);
         restorePrefsGroups();
         if (group) for (const g of prefsGroups()) {
           if (g.dataset.group === group) g.open = true;
@@ -66444,6 +66452,7 @@ ${res.stderr}` : "");
           ...prefsIdlePauseHours && prefsIdlePauseHours.value.trim() ? { idlePauseHours: Number(prefsIdlePauseHours.value) } : {},
           ...prefsIdlePauseAuto ? { idlePauseAuto: prefsIdlePauseAuto.checked } : {},
           ...prefsParkWake && prefsParkWakeHours ? { parkWakeHours: parkWakeHoursValue(prefsParkWake.checked, prefsParkWakeHours.value) } : {},
+          ...prefsDmRetainDays && prefsDmRetainDays.value.trim() ? { dmStore: { retainDays: Number(prefsDmRetainDays.value) } } : {},
           remoteEnabled: prefsRemoteEnabled.checked,
           ...prefsRemoteBasePath ? patchUnlessEnvLocked(prefsEnvLocked, "remoteBasePath", prefsRemoteBasePath.value) : {}
         });

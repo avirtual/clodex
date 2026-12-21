@@ -985,6 +985,60 @@ seats get a request/response channel whose reply is the caller's own tool result
   closes the reply sink, so a late plugin reply falls back to the seat's PTY.
 - **Deferred:** the SubagentStop late-reply handoff.
 
+## 8. Message store (dm-store.js)
+
+Every host keeps the direct messages its agents and its operator write in
+`<userData>/dm-store.sqlite` (mode 0600). Nothing reads it yet.
+
+**Captured**, one row per logical message, at the dm call sites only (never in
+`_deliverMessage`, which the system notices share with mtype `'dm'`):
+
+| site | kind | what |
+|---|---|---|
+| session-manager `_handleIntent` dm case, before the local/peer split | `dm` | everything a local seat or its subagent sends, local or `name@peer` |
+| session-manager `deliverAsOperator` | `operator` | the operator's panel message |
+| remote-wiring `deliverDm` | `dm` | a dm posted to `/api/dm` by a peer, including a relayed dm's terminal leg |
+| session-manager `_deliverClaimedDms` | `dm` | a dm a peer left in its outbox for this host |
+
+**Not captured:** reminders, roster and team notices, ticket-loop notices,
+exec and terminal results, memory notices, inbox replies, `sub` traffic, the
+board's `[agent:task]` replies, any inbound dm whose sender is a system name,
+and a relayed dm passing through this host (`_relayClaimedDm`).
+
+**Row.** The id is minted at capture; a retry, a held peer dm flushed on
+reconnect, a drained or resent park and an outbox claim update that row's
+`outcome`, never add one. The id travels on the held/online peer item
+(`dmId`); parks and outbox refs are linked in memory (`_dmParkIds`,
+`_dmRefIds`, capped), so a park drained by the Claude hook, or after a
+restart, stays `parked`. `from_gen` / `to_gen` are the seat record's
+`createdAt` (null for a peer seat), `team` the sender's team if the sender is
+local, else the recipient's. `ticket_hint` is the first `t<digits>` in the
+masked body: a search hint, never used for access. The body is the original
+text before the long-message spill, passed through log-mask.js
+`maskSecrets` and capped at 64 KB; `bytes` is the unmasked length. FTS sees
+only the masked text. `maskSecrets` masks named secrets (`token=…`,
+`--password …`, URL userinfo); a bare token with no name in front is stored
+as written.
+
+**Outcomes:** `delivered` (injected into a local seat, or claimed for one by
+an in-process drain or `resend`), `parked`, `held` (peer offline, or queued
+in this host's outbox), `sent` (the peer accepted it or claimed it; not proof
+it was read), `refused:<code>` (`no-such-agent`, `operator-client-only`,
+`too-large`, `dm-off`, `peer-offline`, `held`, `clone`, `bash-session`,
+`empty`, `other`), `unknown` (timeout, relay without receipt, or ambiguous).
+
+**Retention.** `dmStore.retainDays` (Preferences → Waiting messages; default
+90, 0 keeps nothing and turns capture off). `sweep` runs at start and once a
+day and deletes older rows with their index entries. Deletion stops retrieval;
+it is not secure erasure (pages are reused, not overwritten).
+
+**Coverage gap.** A store failure never throws to the delivery and never
+delays it: the database opens with a zero busy timeout. Failures are counted
+and the first of each kind is logged; `stats().gapSince` is the time of the
+first lost capture (or of a failed open), so a reader can say the archive has
+a gap instead of implying it is complete. A host where `node:sqlite` cannot
+load runs without the store and logs `dm-store: open failed` once.
+
 ## Invariants (do not break)
 
 - Column-1 anchoring: the scanner sees one trimmed line at a time; anything

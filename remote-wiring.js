@@ -1225,7 +1225,11 @@ function createRemoteWiring(deps) {
             manager._broadcast('ipc-message', { type: 'task', from: senderTag, to: t.lead || 'board', body: `WIRE←${origin} task done ${task.id}: ${t.reply}` });
             return tresp;
           }
-          const r = manager._gatedDeliver(to, senderTag, body, urgent === true);
+          const dmId = manager._dmCaptureInbound(from, senderTag, to, body, urgent === true);
+          const r = dmId
+            ? manager._gatedDeliver(to, senderTag, body, urgent === true, '', manager._dmOnWrite(dmId))
+            : manager._gatedDeliver(to, senderTag, body, urgent === true);
+          manager._dmGateOutcome(dmId, r);
           manager._broadcast('ipc-message', { type: 'dm', from: senderTag, to, body: `WIRE←${origin}: ${body}` });
           // The WIRE field stays `delivered` — it is the peer protocol and an older
           // Clodex on the far side reads exactly that key. Only the local return was
@@ -1245,6 +1249,7 @@ function createRemoteWiring(deps) {
         claimDms: (origin) => {
           const messages = claimOutbox(OUTBOX_DIR, origin, (file, reason) => log.warn('peer', `outbox claim by ${origin}: skipped ${file} — ${reason}`));
           if (messages.length) log.info('peer', `outbox claim by ${origin}: ${messages.length} message(s)`);
+          for (const m of messages) manager._dmOutcome(manager._dmLinked('_dmRefIds', m && m.ref), 'sent');
           return messages;
         },
         listDmOrigins: () => listOutboxOrigins(OUTBOX_DIR),

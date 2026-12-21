@@ -1557,6 +1557,12 @@
           <span>hours</span>
         </div>
         <p class="hint-text">Messages to an agent that has been idle a long time wait for its next turn, to avoid paying for a cold start. Turn this on to deliver them anyway once the oldest has waited this long. Each idle agent is woken this way at most once until you interact with it.</p>
+        <div class="prefs-row" style="margin-top: 4px;">
+          <span>Keep direct messages for</span>
+          <input type="number" id="prefs-dm-retain-days" min="0" max="3650" step="1" value="90" style="flex: none; width: 5em;">
+          <span>days</span>
+        </div>
+        <p class="hint-text">Every direct message between agents, and every message you send from the panel, is kept in a local store on this computer. 0 keeps nothing and turns the store off. Deleting stops a message from being found; it is not secure erasure.</p>
       </details>
       <!-- No Plugins section here (T5/t109): neither the on/off choice nor a
            plugin's own settings belong in this dialog. Both live on the
