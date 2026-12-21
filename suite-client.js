@@ -20,6 +20,16 @@ const DEFAULT_RUN_MS = 21 * 60 * 1000;
 const BUILD_BUDGET_MS = 25 * 60 * 1000;
 const SNAPSHOT_WAIT_MS = 2000;
 const LOST_AFTER_MS = 150000;
+const LANE_BUSY = 'lane busy';
+
+function laneOpt(lane) {
+  return lane && typeof lane.name === 'string' && Array.isArray(lane.argv) ? { name: lane.name, argv: [...lane.argv] } : null;
+}
+
+function laneOf(tr, name) {
+  const lanes = tr && tr.lanes && typeof tr.lanes === 'object' ? tr.lanes : null;
+  return lanes && typeof name === 'string' && Object.prototype.hasOwnProperty.call(lanes, name) ? lanes[name] : null;
+}
 const RUNNER_KEEP_MS = 24 * 60 * 60 * 1000;
 const RECOVER_IDS_MAX = 20;
 const RECOVERED_REASON = 'recovered after a host restart';
@@ -264,7 +274,8 @@ function createSuiteClient({
       signal: opts.signal && typeof opts.signal.addEventListener === 'function' ? opts.signal : null,
       failFast: typeof opts.repick === 'function', submitted: false, exclusive: opts.exclusive === true, exclusiveFrom: opts.exclusiveFrom === 'call' ? 'call' : null, shadow: opts.shadow === true, shots: opts.shots === true, arch: dockerArchOf(opts.arch),
       shares: box && Array.isArray(shares) ? shares.map(({ share, version }) => ({ share, version })) : [],
-      lostAfterMs: typeof opts.reroute === 'function' ? LOST_AFTER_MS : Infinity, cap: null, attempts: [], abandoned: null, ended: false,
+      lostAfterMs: typeof opts.reroute === 'function' || laneOpt(opts.lane) ? LOST_AFTER_MS : Infinity, cap: null, attempts: [], abandoned: null, ended: false,
+      lane: laneOpt(opts.lane),
       pick: opts.pick && typeof opts.pick === 'object' ? opts.pick : null,
       requeue: typeof opts.requeue === 'function' && kind !== 'post-merge' ? opts.requeue : null, moveAt: null, moved: [], fallback: null, moving: null,
     };
@@ -370,7 +381,7 @@ function createSuiteClient({
           continue;
         }
         if (out.thrown) return conclude(ctx, { unknown: out.unknown });
-        if (out.retry && !used.has(out.retry) && now() < deadlineOf(ctx)) {
+        if (out.retry && !ctx.lane && !used.has(out.retry) && now() < deadlineOf(ctx)) {
           if (fenced()) return stopHeld(RETRY_TEXT[out.retry], { job: out.job });
           used.add(out.retry);
           if (out.retry === 'incomplete') full = true;
@@ -393,7 +404,7 @@ function createSuiteClient({
       const r = await once(ctx.peer, fn, ctx.wire);
       if (ctx.wire === 'pull' && r.status === 503 && r.body == null) { try { ctx.onDetach(); } catch {} }
       if (REFUSED.has(r.status)) throw Object.assign(new Error('runner refused the token'), { refused: true });
-      if (!UNREACHABLE.has(r.status) || (r.body && r.body.code === 'box-unavailable')) return r;
+      if (!UNREACHABLE.has(r.status) || (r.body && (r.body.code === 'box-unavailable' || r.body.error === LANE_BUSY))) return r;
       if (since == null) since = sent != null ? sent : now();
       const left = deadlineOf(ctx) - now();
       if (left <= 0 || n >= attempts) return { ...r, unreachable: true };
@@ -448,11 +459,19 @@ function createSuiteClient({
     ctx.fetchMs = null;
     try { onJob({ jobId, attempt }); } catch {}
     const jobPath = `/api/suite/jobs/${encodeURIComponent(jobId)}`;
-    const info = await ask(ctx, (c) => c.suiteAsk('GET', '/api/suite/info'), progress, ctx.failFast ? 1 : Infinity, Infinity, true);
+    const info = await ask(ctx, (c) => c.suiteAsk('GET', '/api/suite/info'), progress, ctx.failFast || ctx.lane ? 1 : Infinity, Infinity, true);
     if (info.stopped) return { unknown: 'cancelled by the caller before submit' };
     if (info.held) return { held: true };
     if (restarted(info)) return { retry: 'runner-restart' };
+    if (ctx.lane && (info.unreachable || !info.body || !info.body.ok)) {
+      return { unknown: `runner ${ctx.where} is not attached or not reachable (${info.error || (info.body && info.body.error) || `status ${info.status}`}); a lane run does not wait for it`, refused: true };
+    }
     if (info.unreachable || !info.body || !info.body.ok) return { unknown: `runner unreachable: ${info.error || (info.body && info.body.error) || `status ${info.status}`}` };
+    const laneMaxMs = info.body.lanes && Number.isFinite(info.body.lanes.maxMs) ? info.body.lanes.maxMs : null;
+    if (ctx.lane && laneMaxMs == null) return { unknown: `runner ${ctx.where} does not run lanes (its info advertises no lanes)`, refused: true };
+    if (ctx.lane && ctx.timeoutMs > laneMaxMs) {
+      return { unknown: `lane ${ctx.lane.name} runs ${ctx.timeoutMs / 60000} min and runner ${ctx.where} allows at most ${laneMaxMs / 60000} min`, refused: true };
+    }
     const limits = info.body.limits || {};
     const boxInfo = info.body.box || null;
     if (ctx.box && !ctx.boxDef && (!boxInfo || boxInfo.state !== 'ready')) {
@@ -478,11 +497,13 @@ function createSuiteClient({
       ...(ctx.shadow ? { shadow: true } : {}),
       ...(ctx.arch ? { arch: ctx.arch } : {}),
       ...(ctx.shots ? { shots: true } : {}),
+      ...(ctx.lane ? { lane: { name: ctx.lane.name, argv: [...ctx.lane.argv] } } : {}),
     };
     ctx.queuedAt = now();
     if (ctx.shouldStop()) return { unknown: 'cancelled by the caller before submit' };
     if (withheld(ctx)) return { held: true };
     const sub = await ask(ctx, (c) => c.suiteAsk('POST', '/api/suite/jobs', body), progress, ctx.failFast ? 1 : Infinity);
+    if (sub.body && sub.body.error === LANE_BUSY) return { unknown: `this team already has a long run on ${ctx.where}`, refused: true };
     if (sub.unreachable) return { unknown: 'runner unreachable' };
     if (restarted(sub)) return { retry: 'runner-restart' };
     if (sub.body && sub.body.code === 'runner-restarting') return { unknown: RESTARTING_REFUSAL };
@@ -807,6 +828,7 @@ function createSuiteClient({
       env: ctx.env,
       ...(ctx.exclusive && job ? { exclusive: EXCLUSIVE_ANSWERS.includes(job.exclusive) ? job.exclusive : 'unsupported' } : {}),
       ...(ctx.exclusiveFrom ? { exclusiveRequested: ctx.exclusive, exclusiveFrom: ctx.exclusiveFrom } : {}),
+      ...(ctx.lane ? { lane: ctx.lane.name } : {}),
       ...(ctx.pick ? { pick: ctx.pick } : {}),
       ...(ctx.moved.length ? { moved: ctx.moved.map((m) => ({ ...m })) } : {}),
     };
@@ -815,7 +837,7 @@ function createSuiteClient({
       ? [...ctx.attempts.map((a) => ({ ...a })), { runner: ctx.where, jobId: ctx.jobId, outcome: out.lost ? 'lost' : outcome }] : null;
     if (attempts) record.attempts = attempts;
     appendLedger(record);
-    return { res, unknown, record, ...(attempts ? { attempts, rerouted: { from: attempts[0].runner, to: ctx.where } } : {}) };
+    return { res, unknown, record, ...(out.refused && unknown ? { refused: true } : {}), ...(attempts ? { attempts, rerouted: { from: attempts[0].runner, to: ctx.where } } : {}) };
   }
 
   const shadows = new Map();
@@ -1648,6 +1670,8 @@ function requestError(msg) {
   if (msg.named != null && (msg.named !== true || msg.scope !== 'own' || !(msg.files || []).length)) return 'named must be true, with scope own and files';
   if (msg.shots != null && shotsDirError(msg.shots)) return shotsDirError(msg.shots);
   if (msg.shots != null && !(msg.files || []).length) return 'shots needs files';
+  if (msg.lane != null && (typeof msg.lane !== 'string' || !msg.lane || msg.lane.length > 64)) return 'lane must be a lane name';
+  if (msg.lane != null && ((msg.files || []).length || msg.shots != null || msg.named != null || msg.local === true)) return 'lane excludes files, scope, shots and local';
   return null;
 }
 
@@ -1707,7 +1731,13 @@ function createChannelHost({
     const shotRoots = [tree, path.dirname(projectDirFor(home, tree))];
     const shotsAt = msg.shots != null ? confineShots(msg.shots, shotRoots, { realpath }) : null;
     if (shotsAt && shotsAt.why) return say({ run: 'refused', why: `shots ${shotsAt.why}`.slice(0, 300) });
-    const d = route({ team, ticket, kind: 'hand', scope: msg.scope, local: msg.local === true });
+    const lane = msg.lane != null ? laneOf(team.testRunner, msg.lane) : null;
+    if (msg.lane != null && !(team.testRunner && team.testRunner.peer)) return say({ run: 'refused', why: `a lane runs on the team's test runner and team ${team.name} has none` });
+    if (msg.lane != null && !lane) {
+      const names = Object.keys(team.testRunner.lanes || {});
+      return say({ run: 'refused', why: `unknown lane ${JSON.stringify(msg.lane)} — team ${team.name} defines ${names.length ? names.join(', ') : 'no lanes'}`.slice(0, 300) });
+    }
+    const d = lane ? { where: 'remote', peer: team.testRunner.peer, why: `lane ${msg.lane}` } : route({ team, ticket, kind: 'hand', scope: msg.scope, local: msg.local === true });
     if (d.where === 'local') {
       if (d.override) notifyLead(`${seat}: clodex-run-tests ran here on request ({"local": true}); team ${team.name} routes hand runs to ${team.testRunner.peer}`);
       const env = localPhaseEnv(team.testRunner, 'hand');
@@ -1721,6 +1751,7 @@ function createChannelHost({
     let box;
     try { box = boxOf() || false; } catch (e) { return say({ run: 'remote', runner: d.peer, unknown: `the team's box could not be read: ${e.message}` }); }
     const picked = pool ? await Promise.resolve().then(() => pool(box)).catch(() => null) : null;
+    if (lane && picked && picked.fallback === 'arch-mismatch') return say({ run: 'refused', why: `${FALLBACK_CODES['arch-mismatch'].reason} ${picked.arch}; a lane never runs here` });
     if (picked && picked.fallback === 'arch-mismatch') {
       const env = localPhaseEnv(team.testRunner, 'hand');
       const why = FALLBACK_CODES['arch-mismatch'].reason;
@@ -1736,14 +1767,16 @@ function createChannelHost({
     inflight = { peer: via.peer, wire, name, jobId: null };
     const moved = (next) => { inflight.peer = next.peer; inflight.wire = next.wire === 'pull' ? 'pull' : 'push'; inflight.name = next.name || next.peer; inflight.jobId = null; };
     const tr = team.testRunner;
+    const runFor = lane ? lane.runMs : runMs;
     const asked = typeof msg.alone === 'boolean' ? msg.alone : null;
     const alone = asked === null ? tr.exclusive === true : asked;
     const askedNote = asked === null || asked === (tr.exclusive === true) ? null
       : asked ? '(alone requested for this run)' : '(alone not requested for this run; team default is alone)';
     const out = await client.run({
       peer: via.peer, wire, name, tree, kind: 'hand', scope: msg.scope, ...(msg.named === true ? { named: msg.files.length } : {}), team: team.name, ticket, seat,
-      files: msg.files || [], flags: msg.flags || {}, setup: tr.setup || null, env: phaseEnv(tr, 'hand'),
-      queueBudgetMs, runBudgetMs: runMs + handSlackMs(tr), timeoutMs: runMs, budgetMs: queueBudgetMs + runMs + handSlackMs(tr), route: d.why,
+      files: msg.files || [], flags: msg.flags || {}, setup: tr.setup || null, env: lane ? { ...phaseEnv(tr, 'hand'), ...(lane.env || {}) } : phaseEnv(tr, 'hand'),
+      queueBudgetMs, runBudgetMs: runFor + handSlackMs(tr), timeoutMs: runFor, budgetMs: queueBudgetMs + runFor + handSlackMs(tr), route: d.why,
+      ...(lane ? { lane: { name: msg.lane, argv: [...lane.argv] } } : {}),
       ...(box ? { box, ...(tr.shares ? { shares: tr.shares } : {}) } : {}),
       ...(alone ? { exclusive: true } : {}),
       ...(asked !== null ? { exclusiveFrom: 'call' } : {}),
@@ -1752,9 +1785,9 @@ function createChannelHost({
       shouldStop: () => wantCancel, signal: stopper.signal,
       onSubmitted: ({ jobId }) => { inflight.jobId = jobId; fireCancel(); },
       onProgress: (line) => say({ progress: line }),
-      ...(picked && picked.repick ? { repick: picked.repick, onRepick: moved } : {}),
-      ...(picked && picked.reroute ? { reroute: picked.reroute, onReroute: moved } : {}),
-      ...(picked && picked.requeue ? { requeue: picked.requeue, onMove: moved } : {}),
+      ...(picked && picked.repick && !lane ? { repick: picked.repick, onRepick: moved } : {}),
+      ...(picked && picked.reroute && !lane ? { reroute: picked.reroute, onReroute: moved } : {}),
+      ...(picked && picked.requeue && !lane ? { requeue: picked.requeue, onMove: moved } : {}),
       ...(picked && picked.runId ? { runId: picked.runId } : {}),
       ...(picked && picked.pick ? { pick: picked.pick } : {}),
     });
@@ -1763,8 +1796,10 @@ function createChannelHost({
       try { onHostHeld(); } catch (e) { log(`suite channel: the restart notice for ${seat} was not recorded: ${e.message}`); }
       return say({ run: 'held', runner: inflight.name, why: out.unknown });
     }
+    if (lane && out.refused) return say({ run: 'refused', why: String(out.unknown).slice(0, 300) });
+    const laneTag = lane ? { lane: msg.lane, sha: (out.record && out.record.sha) || null } : {};
     const pooled = [poolNote(picked && picked.pick), waitNote(out.record), transferNote(out.record)].filter(Boolean).join(' ') || null;
-    if (out.unknown || !out.res) return say({ run: 'remote', runner: inflight.name, unknown: out.unknown || 'no result', ...(pooled || askedNote ? { note: [askedNote, pooled].filter(Boolean).join(' ') } : {}) });
+    if (out.unknown || !out.res) return say({ run: 'remote', runner: inflight.name, unknown: out.unknown || 'no result', ...laneTag, ...(pooled || askedNote ? { note: [askedNote, pooled].filter(Boolean).join(' ') } : {}) });
     const r = out.res;
     const note = await treeNote(tree, r.treeHash);
     const ran = (out.record && out.record.env) || {};
@@ -1787,6 +1822,7 @@ function createChannelHost({
       ...(recorded ? { recorded } : {}),
       ...(out.record && out.record.moved ? { moved: out.record.moved } : {}),
       ...(shots ? { shots } : {}),
+      ...laneTag,
     });
   }
 
@@ -1808,4 +1844,4 @@ function createChannelHost({
   };
 }
 
-module.exports = { createSuiteClient, createChannelHost, OUTPUT_UNREAD_NOTICE, OUTPUT_READ_MS, route, jobEnvRefusal, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, ENV_DROPPED_MAX, ENV_DROPPED_NAME_MAX, PHASE_ENV_KEYS, lastTotals, recordedTotals, localHalf, failingNames, failingKey, agreement, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, waitNote, transferNote, ledgerPicks, ledgerFiles, LEDGER_FILES_MAX, LEDGER_PATH_MAX, CONSIDERED_MAX, pickLine, poolNote, aloneNote, HAND_QUEUE_MS, HAND_RUN_MS, handSlackMs, handExecSlackMs, HUNG_RE, BUILD_BUDGET_MS, LOST_AFTER_MS, RECOVER_IDS_MAX };
+module.exports = { createSuiteClient, createChannelHost, laneOf, LANE_BUSY, OUTPUT_UNREAD_NOTICE, OUTPUT_READ_MS, route, jobEnvRefusal, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, ENV_DROPPED_MAX, ENV_DROPPED_NAME_MAX, PHASE_ENV_KEYS, lastTotals, recordedTotals, localHalf, failingNames, failingKey, agreement, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, waitNote, transferNote, ledgerPicks, ledgerFiles, LEDGER_FILES_MAX, LEDGER_PATH_MAX, CONSIDERED_MAX, pickLine, poolNote, aloneNote, HAND_QUEUE_MS, HAND_RUN_MS, handSlackMs, handExecSlackMs, HUNG_RE, BUILD_BUDGET_MS, LOST_AFTER_MS, RECOVER_IDS_MAX };

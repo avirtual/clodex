@@ -516,6 +516,11 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   differs from the team setting, the host's note opens with `(alone requested
   for this run)` or `(alone not requested for this run; team default is
   alone)`. A local run accepts `alone` and ignores it.
+  A payload `lane` (a lane name from the team's `testRunner.lanes`, see
+  docs/teams.md) runs that lane on the team's runner: it is refused together
+  with `files`, `scope`, `shots` or `local`, with no host channel, and on a
+  tree with uncommitted or untracked changes; it is sent as `lane` in the
+  request, and an answer `local` for it is refused, never run.
   A payload `output` (a file path, local or pool run) is resolved against the
   measured tree; a path outside it, or with a symlink at the file or among its
   existing ancestors (`confineOutput`), is refused before anything runs. At the

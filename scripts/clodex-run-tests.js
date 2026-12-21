@@ -733,6 +733,26 @@ function wallShow(ms) {
   return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
 }
 
+function laneRefusal() {
+  const refuse = (why) => emit(`[${LEAF}] refused, nothing measured: ${why}`, 1, 300);
+  if (typeof payload.lane !== 'string' || !payload.lane) refuse(`lane must be a lane name — ${JSON.stringify(payload.lane)}`.slice(0, 200));
+  for (const k of ['files', 'scope', 'shots', 'local']) {
+    if (Object.prototype.hasOwnProperty.call(payload, k)) refuse(`lane runs the lane's own command — drop "${k}"`);
+  }
+  if (!CHANNEL) refuse('a lane runs only on the team\'s test runner, through the host, and this call has no host channel');
+  if (!gitRead(measure, ['rev-parse', 'HEAD'])) refuse('a lane run needs a clean tree at a commit and git could not read HEAD');
+  const dirty = gitRead(measure, ['status', '--porcelain', '--untracked-files=all']).split('\n').filter(Boolean).length;
+  if (dirty) refuse(`a lane run needs a clean tree — ${dirty} uncommitted or untracked path${dirty === 1 ? '' : 's'}; commit first, since the reply names the commit tested`);
+}
+
+function laneGreen(stdout, pass, fail, tests, wallMs) {
+  let skipped = null;
+  const SKIPPED_RE = /^#?\s*skipped:? (\d+)\s*$/gm;
+  for (let m = SKIPPED_RE.exec(stdout); m; m = SKIPPED_RE.exec(stdout)) skipped = m[1];
+  const sha = laneReply && laneReply.sha ? laneReply.sha : 'unknown';
+  emit(`[${LEAF}] lane ${payload.lane} on ${(laneReply && laneReply.runner) || '?'} at ${sha}: pass ${pass}, fail ${fail}, tests ${tests}${skipped != null ? `, skipped ${skipped}` : ''}, ${Math.round(wallMs / 1000)}s wall`, 0);
+}
+
 function lockRefusal(lines) {
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     if (/another suite run is already going/.test(lines[i])) return lines[i].replace(/^run-tests: /, '');
@@ -747,6 +767,8 @@ const CHANNEL = typeof process.send === 'function';
 const rawStdin = readStdin();
 const payload = parsePayload(rawStdin);
 const measure = resolveMeasure(payload);
+const hasLane = Object.prototype.hasOwnProperty.call(payload, 'lane');
+if (hasLane) laneRefusal();
 if (!CHANNEL) reexecInMeasured(measure, rawStdin, {});
 const runner = path.join(measure, 'scripts', 'run-tests.js');
 
@@ -793,8 +815,9 @@ if (!fs.existsSync(runner)) {
 }
 
 const selected = named || (scope === 'own' ? selectSet(measure, hostTestRoots(process.env.CLODEX_SUITE_TEST_ROOTS)) : null);
-const TAG = named ? `named: ${named.files.length} file${named.files.length === 1 ? '' : 's'}: `
+let TAG = named ? `named: ${named.files.length} file${named.files.length === 1 ? '' : 's'}: `
   : scope === 'own' ? 'own: ' : '';
+let laneReply = null;
 
 function nothingSelected() {
   const at = new Date().toISOString();
@@ -897,6 +920,11 @@ function askHost() {
     if (answered) return;
     answered = true;
     if (m.run === 'refused') emit(`[${LEAF}] refused, nothing measured: ${m.why}`, 1, 300);
+    if (hasLane && m.run === 'local') emit(`[${LEAF}] refused, nothing measured: the host answered local for lane ${payload.lane}; a lane never runs here`, 1, 300);
+    if (hasLane) {
+      laneReply = { runner: m.runner || null, sha: typeof m.sha === 'string' && m.sha ? m.sha : null };
+      TAG = `lane ${payload.lane} at ${laneReply.sha || 'unknown'}: `;
+    }
     if (m.run === 'held') {
       if (hasOutput) outputNote = ' (output not written: not started)';
       emit(`[${LEAF}] ${TAG}not started, nothing measured: a restart is waiting on this host; you will be told when to run it again${m.why ? ` (${m.why})` : ''}`, 1, 400);
@@ -938,6 +966,7 @@ function askHost() {
     ...(named ? { named: true } : {}),
     ...(shotsDir ? { shots: shotsDir } : {}),
     ...(hasAlone ? { alone: payload.alone } : {}),
+    ...(hasLane ? { lane: payload.lane } : {}),
   });
 }
 
@@ -1012,6 +1041,7 @@ function digest(res, wallMs, note, advisoryNote) {
       advised.push(` — SLOW(advisory): ${name} ${m[1]}ms`);
     }
     const slow = advised.slice(0, 3).join('') + (advised.length > 3 ? `; +${advised.length - 3} more` : '');
+    if (hasLane) laneGreen(stdout, pass, fail, tests, wallMs);
     emit(`[${LEAF}] ${TAG}${pass}/${tests} green (${wallShow(wallMs)})${breakdown}`, 0, undefined, slow);
   }
 

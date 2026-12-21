@@ -199,7 +199,7 @@ function execFixture(t, bin, { client = null, team = null, peers = null, desk = 
   fs.writeFileSync(path.join(execDir, 'cmd.json'), JSON.stringify({
     argv: ['/usr/bin/env', 'node', `\${CLODEX_BIN}/${bin}`],
     timeoutMs: 5000, maxBytes: 4096, replyStderr: true,
-    schema: { type: 'object', additionalProperties: false, properties: { scope: { type: 'string' }, local: { type: 'boolean' } } },
+    schema: { type: 'object', additionalProperties: false, properties: { scope: { type: 'string' }, local: { type: 'boolean' }, lane: { type: 'string' } } },
   }));
   const spawned = [];
   const children = [];
@@ -1255,6 +1255,22 @@ test('t2418: a team runMs moves the exec ceiling of clodex-run-tests by runMs mi
   mock.timers.tick(5000);
   assert.deepStrictEqual(child.kills, [], 'not killed at the def ceiling');
   mock.timers.tick(28 * 60 * 1000 - 1);
+  assert.deepStrictEqual(child.kills, []);
+  mock.timers.tick(1);
+  assert.deepStrictEqual(child.kills, ['SIGKILL']);
+});
+
+test('t2888: a lane call moves the exec ceiling by the lane runMs minus 21 minutes over the hand slack, under hands:off, in place of the team runMs', async (t) => {
+  const client = stubClient({ hang: true });
+  const team = { ...teamWith('off'), testRunner: { peer: 'runner-1', hands: 'off', runMs: 30 * 60 * 1000, lanes: { long: { argv: ['--long'], runMs: 50 * 60 * 1000 } } }, root: fs.realpathSync(mkTmpRoot('suite-route-tree-')) };
+  const f = execFixture(t, 'clodex-run-tests.js', { client, team, payload: '{"lane":"long"}' });
+  await turns(2);
+  const child = f.children[0];
+  child.emit('message', ask(team.root, { lane: 'long' }));
+  await turns();
+  assert.strictEqual(client.runs.length, 1, 'ENTER: the lane job is in flight');
+  assert.deepStrictEqual([client.runs[0].timeoutMs, client.runs[0].runBudgetMs, client.runs[0].budgetMs, client.runs[0].lane], [3000000, 4020000, 4920000, { name: 'long', argv: ['--long'] }]);
+  mock.timers.tick(5000 + 48 * 60 * 1000 - 1);
   assert.deepStrictEqual(child.kills, []);
   mock.timers.tick(1);
   assert.deepStrictEqual(child.kills, ['SIGKILL']);

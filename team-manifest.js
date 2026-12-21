@@ -11,6 +11,8 @@ const { badStem, TEAM_STEM_RE } = require('./team-prompt-dir');
 const { LISTING_KEYS } = require('./team-template-derive');
 const { idleClearAfterMs } = require('./assistant-sleep');
 const { dockerArchOf } = require('./suite-box');
+const { laneRefusal, LANE_ARGV_MAX } = require('./suite-runner');
+const { jobEnvRefusal } = require('./suite-client');
 
 const TEAM_FILE = 'team.json';
 const TEAM_ID_RE = /^tm-[0-9a-f]{32}$/;
@@ -246,8 +248,10 @@ const TEST_RUNNER_GATE = ['off', 'shadow', 'on'];
 const TEST_RUNNER_WIRE_PUSH = 'push';
 const TEST_RUNNER_WIRE = [TEST_RUNNER_WIRE_PUSH, 'pull'];
 const TEST_RUNNER_FALLBACK = ['home', 'hold'];
-const TEST_RUNNER_PATCH_KEYS = ['peer', 'hands', 'gate', 'wire', 'pool', 'fallback', 'runMs', 'handEnv', 'verifyEnv', 'mergeEnv', 'queueMs', 'exclusive', 'arch'];
-const TEST_RUNNER_KEYS = ['peer', 'hands', 'gate', 'wire', 'setup', 'env', 'box', 'pool', 'shares', 'fallback', 'runMs', 'handEnv', 'verifyEnv', 'mergeEnv', 'queueMs', 'exclusive', 'arch'];
+const TEST_RUNNER_PATCH_KEYS = ['peer', 'hands', 'gate', 'wire', 'pool', 'fallback', 'runMs', 'handEnv', 'verifyEnv', 'mergeEnv', 'queueMs', 'exclusive', 'arch', 'lanes'];
+const TEST_RUNNER_KEYS = ['peer', 'hands', 'gate', 'wire', 'setup', 'env', 'box', 'pool', 'shares', 'fallback', 'runMs', 'handEnv', 'verifyEnv', 'mergeEnv', 'queueMs', 'exclusive', 'arch', 'lanes'];
+const TEST_RUNNER_LANES_MAX = 8;
+const TEST_RUNNER_LANE_KEYS = ['argv', 'env', 'runMs'];
 const TEST_RUNNER_SHARES_MAX = 8;
 const TEST_RUNNER_SHARE_VERSION_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const TEST_RUNNER_POOL_MAX = 8;
@@ -264,6 +268,7 @@ const TEST_RUNNER_RUN_MAX_MS = 36 * TEST_RUNNER_RUN_STEP_MS;
 const TEST_RUNNER_RUN_DEFAULT_MS = 21 * TEST_RUNNER_RUN_STEP_MS;
 const TEST_RUNNER_QUEUE_MIN_MS = 5 * TEST_RUNNER_RUN_STEP_MS;
 const TEST_RUNNER_QUEUE_MAX_MS = 120 * TEST_RUNNER_RUN_STEP_MS;
+const TEST_RUNNER_LANE_RUN_MAX_MS = 240 * TEST_RUNNER_RUN_STEP_MS;
 
 const isPlainObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
@@ -298,6 +303,42 @@ function normalizeRunMs(v) {
 
 function normalizeQueueMs(v) {
   return Number.isInteger(v) && v >= TEST_RUNNER_QUEUE_MIN_MS && v <= TEST_RUNNER_QUEUE_MAX_MS && v % TEST_RUNNER_RUN_STEP_MS === 0 ? v : undefined;
+}
+
+function normalizeLaneRunMs(v) {
+  return Number.isInteger(v) && v >= TEST_RUNNER_RUN_MIN_MS && v <= TEST_RUNNER_LANE_RUN_MAX_MS && v % TEST_RUNNER_RUN_STEP_MS === 0 ? v : undefined;
+}
+
+function runnerLaneError(name, lane) {
+  if (laneRefusal({ name, argv: [] }, 1)) return 'a lane name is 1 to 32 lowercase letters, digits or -, starting with a letter or digit';
+  if (!isPlainObject(lane) || Object.keys(lane).some((k) => !TEST_RUNNER_LANE_KEYS.includes(k))) return `a lane takes only ${TEST_RUNNER_LANE_KEYS.join(', ')}`;
+  if (laneRefusal({ name, argv: lane.argv }, 1)) return `argv is at most ${LANE_ARGV_MAX} words of letters, digits and . _ = : / @ , + -, each at most 128 characters`;
+  if (lane.env !== undefined) {
+    if (!isPlainObject(lane.env)) return 'env must be an object of KEY: VALUE';
+    if (Object.keys(lane.env).length > TEST_RUNNER_ENV_MAX) return `env names at most ${TEST_RUNNER_ENV_MAX} variables`;
+    for (const [k, v] of Object.entries(lane.env)) {
+      const why = jobEnvRefusal(k, v);
+      if (why) return why;
+    }
+  }
+  if (normalizeLaneRunMs(lane.runMs) === undefined) return `run must be whole minutes from ${TEST_RUNNER_RUN_MIN_MS / TEST_RUNNER_RUN_STEP_MS} to ${TEST_RUNNER_LANE_RUN_MAX_MS / TEST_RUNNER_RUN_STEP_MS}`;
+  return null;
+}
+
+function normalizeRunnerLanes(v) {
+  if (v === undefined) return { lanes: undefined, dropped: [] };
+  if (!isPlainObject(v)) return { lanes: undefined, dropped: [{ name: null, why: 'lanes must be an object of name: lane' }] };
+  const lanes = {};
+  const dropped = [];
+  for (const [name, lane] of Object.entries(v)) {
+    const why = Object.keys(lanes).length >= TEST_RUNNER_LANES_MAX ? `a team has at most ${TEST_RUNNER_LANES_MAX} lanes` : runnerLaneError(name, lane);
+    if (why) {
+      dropped.push({ name: String(name).replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, 64), why });
+      continue;
+    }
+    lanes[name] = { argv: [...lane.argv], ...(lane.env !== undefined && Object.keys(lane.env).length ? { env: { ...lane.env } } : {}), runMs: lane.runMs };
+  }
+  return { lanes: Object.keys(lanes).length ? lanes : undefined, dropped };
 }
 
 function normalizeRunnerPool(pool, first) {
@@ -352,7 +393,8 @@ function normalizeTestRunner(v) {
   const runMs = normalizeRunMs(v.runMs);
   const queueMs = normalizeQueueMs(v.queueMs);
   const arch = dockerArchOf(v.arch);
-  return { peer: v.peer, hands, gate, ...(v.wire !== undefined ? { wire: v.wire } : {}), ...(setup ? { setup } : {}), ...(env ? { env } : {}), ...(v.box !== undefined ? { box: v.box } : {}), ...(pool ? { pool } : {}), ...(shares ? { shares } : {}), ...(hold ? { fallback: 'hold' } : {}), ...(runMs !== undefined ? { runMs } : {}), ...phase, ...(queueMs !== undefined ? { queueMs } : {}), ...(v.exclusive === true ? { exclusive: true } : {}), ...(arch ? { arch } : {}) };
+  const { lanes } = normalizeRunnerLanes(v.lanes);
+  return { peer: v.peer, hands, gate, ...(v.wire !== undefined ? { wire: v.wire } : {}), ...(setup ? { setup } : {}), ...(env ? { env } : {}), ...(v.box !== undefined ? { box: v.box } : {}), ...(pool ? { pool } : {}), ...(shares ? { shares } : {}), ...(hold ? { fallback: 'hold' } : {}), ...(runMs !== undefined ? { runMs } : {}), ...phase, ...(queueMs !== undefined ? { queueMs } : {}), ...(v.exclusive === true ? { exclusive: true } : {}), ...(arch ? { arch } : {}), ...(lanes ? { lanes } : {}) };
 }
 
 function boxCpus(cpuMax, cpus) {
@@ -811,6 +853,14 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
         console.warn(`team "${name}": testRunner.arch is invalid and ignored; a runner of any architecture may be picked — it must be arm64 or amd64 (${file})`);
       }
     }
+    const lanesDropped = testRunner ? normalizeRunnerLanes(m.testRunner.lanes).dropped : [];
+    for (const d of lanesDropped) {
+      const seen = `invalid|${file}|testRunner.lanes|${d.name}|${d.why}`;
+      if (!warnedDrops.has(seen)) {
+        warnedDrops.add(seen);
+        console.warn(`team "${name}": testRunner lane ${d.name == null ? 'map' : `"${d.name}"`} is invalid and ignored: ${d.why} (${file})`);
+      }
+    }
     const testRoots = m.testRoots == null ? null : normalizeTestRoots(m.testRoots);
     if (m.testRoots != null && !testRoots) {
       droppedFields.push({ role: null, field: 'testRoots', status: 'invalid', remedy: null });
@@ -830,7 +880,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
       }
     }
     const rosterState = readRoster(name, roles, lead);
-    const team = { name, root: path.resolve(root), sandboxed: m.sandboxed === true, lead, roles, kit, file, dir: path.dirname(file), watchdogMs, ...(watchMs != null ? { watchMs } : {}), trunk, ...(staging ? { staging } : {}), done, sharedRoot, ...(worktrees ? { worktrees } : {}), ...(maxHands !== undefined ? { maxHands } : {}), ...(testRunner ? { testRunner } : {}), ...(testRoots ? { testRoots } : {}), ...(unionPaths ? { unionPaths } : {}), ...(m.leadExecGrants === false ? { leadExecGrants: false } : {}), version, droppedFields, roster: rosterState.rows };
+    const team = { name, root: path.resolve(root), sandboxed: m.sandboxed === true, lead, roles, kit, file, dir: path.dirname(file), watchdogMs, ...(watchMs != null ? { watchMs } : {}), trunk, ...(staging ? { staging } : {}), done, sharedRoot, ...(worktrees ? { worktrees } : {}), ...(maxHands !== undefined ? { maxHands } : {}), ...(testRunner ? { testRunner } : {}), ...(lanesDropped.length ? { lanesDropped } : {}), ...(testRoots ? { testRoots } : {}), ...(unionPaths ? { unionPaths } : {}), ...(m.leadExecGrants === false ? { leadExecGrants: false } : {}), version, droppedFields, roster: rosterState.rows };
     return { team, rosterState };
   }
 
@@ -1924,9 +1974,11 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
       if (next.queueMs === null) delete next.queueMs;
       if (next.exclusive !== true) delete next.exclusive;
       if (next.arch === null) delete next.arch;
+      if (next.lanes === null) delete next.lanes;
       const norm = normalizeTestRunner(next);
       if (!norm || (next.pool !== undefined && !norm.pool) || (next.fallback !== undefined && norm.fallback !== next.fallback)
-        || (next.runMs !== undefined && norm.runMs !== next.runMs) || (next.queueMs !== undefined && norm.queueMs !== next.queueMs)) throw new Error(`testRunner would be invalid after this patch (${team.file})`);
+        || (next.runMs !== undefined && norm.runMs !== next.runMs) || (next.queueMs !== undefined && norm.queueMs !== next.queueMs)
+        || (next.lanes !== undefined && normalizeRunnerLanes(next.lanes).dropped.length)) throw new Error(`testRunner would be invalid after this patch (${team.file})`);
       raw.testRunner = next;
     }
     atomicWrite(team.file, JSON.stringify(migrateRoles(raw), null, 2));
@@ -2147,6 +2199,6 @@ module.exports = {
   // Exported so the retired-field warn test iterates the REAL list — a copy in
   // the test would keep passing over a field added here and never warned about.
   ROLE_KEYS, CUT_ROLE_FIELDS, HONORED_CUT_FIELDS, EDITABLE_ROLE_FIELDS, UNREACHABLE_ROLE_FIELDS, MANIFEST_VERSION,
-  ROLE_DISPATCH_VALUES, DEFAULT_ROLE_DISPATCH, normalizeTrunk, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, TEST_ROOT_LEN_MAX, normalizeUnionPaths, UNION_PATHS_MAX, DONE_VALUES, DEFAULT_DONE, normalizeDone, WORKTREES_VALUES, normalizeWorktrees, normalizeMaxHands, effectiveHandCap, normalizeTestRunner, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE, TEST_RUNNER_WIRE_PUSH, TEST_RUNNER_POOL_MAX, TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_PHASE_ENV_KEYS, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS,
+  ROLE_DISPATCH_VALUES, DEFAULT_ROLE_DISPATCH, normalizeTrunk, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, TEST_ROOT_LEN_MAX, normalizeUnionPaths, UNION_PATHS_MAX, DONE_VALUES, DEFAULT_DONE, normalizeDone, WORKTREES_VALUES, normalizeWorktrees, normalizeMaxHands, effectiveHandCap, normalizeTestRunner, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE, TEST_RUNNER_WIRE_PUSH, TEST_RUNNER_POOL_MAX, TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_PHASE_ENV_KEYS, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, normalizeRunnerLanes, runnerLaneError,
   ROLE_RE, RESERVED_ROLE_KEYS, RESERVED_ROLE_PATCH_FIELDS, NAME_RE, TEAM_ID_RE,
 };

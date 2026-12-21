@@ -1317,6 +1317,38 @@ line, never with a peer, `hands:`, `gate:` or `fallback:`. Bare
 `[agent:team runner]` shows `run <n> min` (or `run 21 min (default)`) and the
 `hand-env`, `verify-env` and `merge-env` names and values after the gate mode.
 
+`testRunner.lanes` names up to 8 long test lanes, `name → { argv, env, runMs }`:
+the name and each `argv` word follow the runner's lane rule (`laneRefusal` in
+suite-runner.js, docs/peering.md's Long lanes), `env` follows the job env rule
+(`jobEnvRefusal`: no reserved or `CLODEX_*` key), and `runMs` is whole minutes
+from 1 to 240 in ms (`normalizeRunnerLanes` in team-manifest.js). An invalid
+lane is dropped alone, with a warning, and bare `[agent:team runner]` names it
+and why; the ordinary `run:` maximum of 36 is unchanged.
+`[agent:team runner lane <name> run:<minutes> env:KEY=VALUE …] <arguments>`
+(lead only, a runner must be set) sets or replaces a lane, its argv being the
+words after the bracket (none is allowed); `[agent:team runner lane <name> off]`
+removes it; bare `[agent:team runner]` ends with a `lanes:` line giving each
+lane's minutes, argv and env names.
+A seat runs a lane with `clodex-run-tests`'s `lane` field. It is always a routed
+run on the team's runner or pool, whatever `hands` says, and never local: no
+runner, an unknown lane name (the refusal lists the defined ones), `files`,
+`scope`, `shots` or `local` beside it, a dirty tree, a runner that does not
+answer at once (a lane run never waits for an unattached runner), one whose
+info advertises no `lanes`, or a lane whose `runMs` is above the advertised
+`maxMs` is refused with that reason, and a 429 `lane busy` reads `this team
+already has a long run on <runner>`. The home resolves the lane when it builds
+the job: `lane: { name, argv }`, `timeoutMs` = the lane's `runMs`, and env
+`{ ...env, ...handEnv, ...lane env }` are frozen in the body, so a later edit
+touches no queued or running job. The run budget and the exec ceiling use the
+lane's `runMs` in place of `testRunner.runMs` (`ceilingRunMs` in the exec
+handler), and the polls keep the runner's lease alive for the whole run. A
+lane run is never repicked, rerouted, moved or resubmitted: a lost connection,
+a restart or any other ambiguous end is `result unknown`. A green reply is one
+line: `lane <name> on <runner> at <40-char commit>: pass <p>, fail <f>, tests
+<t>[, skipped <s>], <n>s wall`; red, timeout and no-summary keep their wording
+headed `lane <name> at <commit>:`. The loop's verify, post-merge and shadow
+runs never read `lanes`.
+
 `[agent:team runner queue:<minutes>|off]` (lead only, a runner must be set)
 stores `testRunner.queueMs`: how long a job may wait for a free slot on a
 runner, whole minutes from 5 to 120; anything else is refused naming the

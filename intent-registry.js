@@ -242,7 +242,7 @@ function parseTeamCreate(cleaned) {
 
 const RUNNER_ENV_TOKENS = [['hand-env', 'handEnv'], ['verify-env', 'verifyEnv'], ['merge-env', 'mergeEnv']];
 
-function parseTeamRunner(argStr, positional) {
+function parseTeamRunner(argStr, positional, body = '') {
   const tokens = argStr.trim().split(/\s+/);
   const flag = (k) => { const t = tokens.find((x) => x.startsWith(`${k}:`) && x.length > k.length + 1); return t ? t.slice(k.length + 1) : null; };
   const runTs = tokens.filter((t) => t.startsWith('run:'));
@@ -255,6 +255,10 @@ function parseTeamRunner(argStr, positional) {
   const exclusiveTs = tokens.filter((t) => t.startsWith('exclusive:'));
   const archTs = tokens.filter((t) => t.startsWith('arch:'));
   const fallback = flag('fallback');
+  if (positional[0] === 'lane') {
+    const off = positional[2] === 'off';
+    return { type: 'team', sub: 'runner', value: 'lane', lane: positional[1] || null, ...(off ? { laneOff: true } : {}), laneExtra: positional.slice(off ? 3 : 2), ...(runTs.length ? { run: runTs[0].slice('run:'.length) } : {}), ...(runTs.length > 1 ? { runRepeated: true } : {}), laneEnv: tokens.filter((t) => t.startsWith('env:')).map((t) => t.slice('env:'.length)), laneOther: tokens.filter((t) => /^[\w-]+:/.test(t) && !t.startsWith('run:') && !t.startsWith('env:')), argv: String(body).split('\n')[0].trim().split(/\s+/).filter(Boolean), body: '' };
+  }
   return { type: 'team', sub: 'runner', value: positional[0] || null, hands: flag('hands'), gate: flag('gate'), ...(fallback != null ? { fallback } : {}), ...(runTs.length ? { run: runTs[0].slice('run:'.length) } : {}), ...(runTs.length > 1 ? { runRepeated: true } : {}), ...(queueTs.length ? { queue: queueTs[0].slice('queue:'.length) } : {}), ...(queueTs.length > 1 ? { queueRepeated: true } : {}), ...(exclusiveTs.length ? { exclusive: exclusiveTs[0].slice('exclusive:'.length) } : {}), ...(exclusiveTs.length > 1 ? { exclusiveRepeated: true } : {}), ...(archTs.length ? { arch: archTs[0].slice('arch:'.length) } : {}), ...(archTs.length > 1 ? { archRepeated: true } : {}), ...envs, ...(positional[0] === 'add' || positional[0] === 'rm' ? { target: positional[1] || null } : {}), body: '' };
 }
 
@@ -285,7 +289,7 @@ function parseTeam(cleaned) {
   if (sub === 'done') return { type: 'team', sub, mode: positional[0] || null, body: '' };
   if (sub === 'worktrees') return { type: 'team', sub, value: positional[0] || null, body: '' };
   if (sub === 'hands') return { type: 'team', sub, value: positional[0] || null, body: '' };
-  if (sub === 'runner') return parseTeamRunner(argStr, positional);
+  if (sub === 'runner') return parseTeamRunner(argStr, positional, body);
   if (sub === 'role-rename') return { type: 'team', sub, name: positional[0] || null, to: positional[1] || null, body: '' };
   if (sub === 'exec-grant' || sub === 'exec-revoke') return { type: 'team', sub, name: positional[0] || null, id: positional[1] || null, body: '' };
   if (sub === 'exec-list') return { type: 'team', sub, body: '' };
