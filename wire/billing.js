@@ -39,12 +39,14 @@ const PRICES = {
   'claude-mythos-5-1': { in: 10.0, out: 50.0, cache_write_5m: 12.5, cache_write_1h: 20.0, cache_read: 0.25 },
   'claude-mythos-5-2': { in: 8.0, out: 40.0, cache_write_5m: 10.0, cache_write_1h: 16.0, cache_read: 0.20 },
   'claude-mythos-5':  { in: 10.0, out: 50.0, cache_write_5m: 12.5,  cache_write_1h: 20.0, cache_read: 1.00 },
+  'claude-sonnet-5-6': { in: 2.0, out: 10.0, cache_write_5m: 2.50, cache_write_1h: 4.0, cache_read: 0.10 },
   'claude-sonnet-5-5': { in: 2.0, out: 10.0, cache_write_5m: 2.50, cache_write_1h: 4.0, cache_read: 0.10 },
   'claude-sonnet-5': { in: 2.0,  out: 10.0, cache_write_5m: 2.50,  cache_write_1h: 4.0,  cache_read: 0.20 },
   'claude-opus-4-5': { in: 5.0,  out: 25.0, cache_write_5m: 6.25,  cache_write_1h: 10.0, cache_read: 0.50 },
   'claude-opus-4-6': { in: 5.0,  out: 25.0, cache_write_5m: 6.25,  cache_write_1h: 10.0, cache_read: 0.50 },
   'claude-opus-4-7': { in: 5.0,  out: 25.0, cache_write_5m: 6.25,  cache_write_1h: 10.0, cache_read: 0.50 },
   'claude-opus-4-8': { in: 5.0,  out: 25.0, cache_write_5m: 6.25,  cache_write_1h: 10.0, cache_read: 0.50 },
+  'claude-opus-5-6': { in: 4.0,  out: 20.0, cache_write_5m: 5.0,   cache_write_1h: 8.0,  cache_read: 0.20 },
   'claude-opus-5-5': { in: 4.0,  out: 20.0, cache_write_5m: 5.0,   cache_write_1h: 8.0,  cache_read: 0.20 },
   // opus-5 needs its OWN row: longest-prefix matching cannot reach it from any
   // "claude-opus-4*" entry, so without this it is UNPRICED — billing() returns
@@ -86,6 +88,7 @@ const PRICES_OPENAI = {
 const PRICES_SPEED_FAST = {
   'claude-fable-5-2': { in: 16.0, out: 80.0, cache_write_5m: 20.0, cache_write_1h: 32.0, cache_read: 0.40 },
   'claude-mythos-5-2': { in: 16.0, out: 80.0, cache_write_5m: 20.0, cache_write_1h: 32.0, cache_read: 0.40 },
+  'claude-opus-5-6': { in: 8.0, out: 40.0, cache_write_5m: 10.0, cache_write_1h: 16.0, cache_read: 0.40 },
   'claude-opus-5-5': { in: 8.0, out: 40.0, cache_write_5m: 10.0, cache_write_1h: 16.0, cache_read: 0.40 },
   'claude-opus-5':   { in: 10.0, out: 50.0, cache_write_5m: 12.5, cache_write_1h: 20.0, cache_read: 1.00 },
   'claude-opus-4-8': { in: 10.0, out: 50.0, cache_write_5m: 12.5, cache_write_1h: 20.0, cache_read: 1.00 },
@@ -177,6 +180,28 @@ function warnUnpriced(model, tableName) {
     `to ${tableName}.`);
 }
 
+const FAMILY_VERSION = /^claude-(opus|sonnet|haiku|fable)-(\d+)-(\d{1,2})(?![0-9])/;
+
+function newerThanTable(model) {
+  const m = FAMILY_VERSION.exec(model || '');
+  if (!m) return false;
+  const want = Number(m[2]) * 100 + Number(m[3]);
+  let newest = -1;
+  for (const pfx of Object.keys(PRICES)) {
+    const r = /^claude-([a-z]+)-(\d+)(?:-(\d+))?$/.exec(pfx);
+    if (r && r[1] === m[1]) newest = Math.max(newest, Number(r[2]) * 100 + Number(r[3] || 0));
+  }
+  return want > newest;
+}
+
+function warnFallback(model, tableName) {
+  if (_unpricedWarned.has(model)) return;
+  _unpricedWarned.add(model);
+  console.error(`[pricing] WARNING: no ${tableName} entry matches ${JSON.stringify(model)} — ` +
+    'it is newer than every row of its family and is priced at the nearest older row, ' +
+    `so its est_usd may be wrong; add rates to ${tableName}.`);
+}
+
 function usd(tokens, ratePerM) {
   return round6((tokens || 0) * ratePerM / 1_000_000);
 }
@@ -265,6 +290,7 @@ function billing(kind, { modelResolved = null, usageFinal = null, usageStart = n
   const promptTokens = (tokens.input_tokens || 0) + (tokens.cache_read_input_tokens || 0) + (w5 || 0) + (w1 || 0);
   const p = priceFor(modelResolved, { speed: tokens.speed, promptTokens });
   if (p) {
+    if (newerThanTable(modelResolved)) warnFallback(modelResolved, 'PRICES');
     if (flatFallback) {
       // no TTL split returned: don't silently drop the write cost — price
       // the flat total at the cheaper 5m premium and say so in the basis.
