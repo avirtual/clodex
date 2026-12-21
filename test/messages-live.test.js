@@ -95,6 +95,39 @@ test('closed door: the plugin event bus and peers never get the event — it doe
   assert.deepStrictEqual(API_CONTRACT.filter((r) => r.channel === 'messages:changed'), [{ name: 'onMessagesChanged', kind: 'on', channel: 'messages:changed' }]);
 });
 
+for (const [label, makeStore] of [
+  ['retain days 0', () => createDmStore({ dbPath: path.join(mkTmpRoot('clx-msglive-off-'), 'dm-store.sqlite'), fs, maskSecrets, log: quietLog, now: () => T0, getRetainDays: () => 0 })],
+  ['record throws', () => ({ record() { throw new Error('SQLITE_BUSY'); }, outcome() { return false; }, close() {} })],
+]) {
+  test(`host: a local dm the store did not record (${label}) is broadcast unstored, so a renderer that believes the store is on still draws it`, async (t) => {
+    const store = makeStore();
+    t.after(() => store.close());
+    const m = mk({ log: quietLog, getDmStore: () => store });
+    const rows = [];
+    m._broadcast = (ch, payload) => { if (ch === 'ipc-message') rows.push(payload); };
+    m.sessions.set('sh', { name: 'sh', agentType: null });
+    await m._handleIntent('alice', { type: 'dm', target: 'sh', body: 'zebra' });
+    const dm = rows.filter((r) => r.type === 'dm');
+    assert.strictEqual(dm.length, 1, 'ENTER: the dm was broadcast');
+    assert.strictEqual(dm[0].unstored, true);
+    assert.strictEqual(ipcDmHidden(dm[0], true), false);
+  });
+}
+
+test('host: a local dm the store recorded is broadcast without the unstored flag, and a store-on renderer hides it', async (t) => {
+  const { store } = hostRig();
+  t.after(() => store.close());
+  const m = mk({ log: quietLog, getDmStore: () => store });
+  const rows = [];
+  m._broadcast = (ch, payload) => { if (ch === 'ipc-message') rows.push(payload); };
+  m.sessions.set('sh', { name: 'sh', agentType: null });
+  await m._handleIntent('alice', { type: 'dm', target: 'sh', body: 'zebra' });
+  const dm = rows.filter((r) => r.type === 'dm');
+  assert.strictEqual(dm.length, 1, 'ENTER: the dm was broadcast');
+  assert.ok(!('unstored' in dm[0]));
+  assert.strictEqual(ipcDmHidden(dm[0], true), true);
+});
+
 const ON = { ok: true, available: true, retainDays: 90 };
 
 const TRAFFIC = [
