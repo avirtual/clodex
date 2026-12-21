@@ -34,6 +34,11 @@ const NAMED_BOX_RETRY_MS = 5000;
 const SETTLED_BOX = new Set(['ready', 'no-image', 'ambiguous']);
 const REF_RE = /^(?![-/.])(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9._/-]{1,200}$/;
 const FLAG_KEYS = ['CLODEX_TEST_LOCK', 'CLODEX_TEST_SLOW_ADVISORY'];
+const LANE_NAME_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const LANE_ARG_RE = /^[A-Za-z0-9._=:\/@,+-]{1,128}$/;
+const LANE_ARGV_MAX = 16;
+const LANE_DEFAULT_MINUTES = 90;
+const LANE_MAX_MINUTES = 240;
 const SAFE_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 const HOMEBREW_ARM_PATH = '/opt/homebrew/bin:/opt/homebrew/sbin';
 
@@ -148,6 +153,7 @@ function activityJob(job, lastOutputAt = null, streams = null) {
     runStartedAt: job.runStartedAt != null ? job.runStartedAt : null,
     lastOutputAt,
     ...(job.shadow === true ? { shadow: true } : {}),
+    ...(job.lane ? { lane: job.lane.name } : {}),
     streams,
   };
 }
@@ -409,7 +415,20 @@ async function envIdentity({ isolation, env = process.env, imageFile = '/etc/clo
   return id;
 }
 
-function validateSubmit(b, limits) {
+function laneRefusal(lane, laneMaxMs) {
+  if (!lane || typeof lane !== 'object' || Array.isArray(lane)) return 'bad lane';
+  if (Object.keys(lane).some((k) => k !== 'name' && k !== 'argv')) return 'bad lane';
+  if (typeof lane.name !== 'string' || !LANE_NAME_RE.test(lane.name)) return 'bad lane';
+  if (!Array.isArray(lane.argv) || lane.argv.length > LANE_ARGV_MAX) return 'bad lane';
+  if (!lane.argv.every((a) => typeof a === 'string' && LANE_ARG_RE.test(a))) return 'bad lane';
+  return laneMaxMs > 0 ? null : 'lanes off';
+}
+
+function laneCeilingMs(minutes) {
+  return Number.isInteger(minutes) && minutes >= 0 && minutes <= LANE_MAX_MINUTES ? minutes * MIN : LANE_DEFAULT_MINUTES * MIN;
+}
+
+function validateSubmit(b, limits, laneMaxMs = 0) {
   if (!b || typeof b !== 'object') return 'body must be an object';
   if (!ID_RE.test(String(b.id))) return 'bad id';
   if (b.attempt != null && !(Number.isInteger(b.attempt) && b.attempt >= 1)) return 'bad attempt';
@@ -437,7 +456,12 @@ function validateSubmit(b, limits) {
     if (!Array.isArray(s.paths) || s.paths.length > 8 || !s.paths.every(relSafe)) return 'bad setup.paths';
     if (s.timeoutMs != null && !(s.timeoutMs >= 10000 && s.timeoutMs <= 30 * MIN)) return 'bad setup.timeoutMs';
   }
-  if (b.timeoutMs != null && !(b.timeoutMs > 0 && b.timeoutMs <= limits.maxTimeoutMs)) return 'bad timeoutMs';
+  if (b.lane != null) {
+    const why = laneRefusal(b.lane, laneMaxMs);
+    if (why) return why;
+  }
+  const maxMs = b.lane != null ? laneMaxMs : limits.maxTimeoutMs;
+  if (b.timeoutMs != null && !(b.timeoutMs > 0 && b.timeoutMs <= maxMs)) return 'bad timeoutMs';
   if (b.isolation != null && b.isolation !== 'container') return 'bad isolation';
   if (b.exclusive !== undefined && typeof b.exclusive !== 'boolean') return 'bad exclusive';
   if (b.shadow !== undefined && typeof b.shadow !== 'boolean') return 'bad shadow';
@@ -516,13 +540,15 @@ function slotCount(v) {
 function createSuiteRunner({
   root, oldRoot = null, work, isolation = userIsolation(), limits = {}, spawn = childProcess.spawn,
   now = Date.now, log = () => {}, timers = DEFAULT_TIMERS, platform = process.platform, arch = process.arch,
-  box = null, boxSweep = null, onActivity = null, activityMs = ACTIVITY_MS, slots = 1, shares = [], buildBoxes = false, exclusive = 'honour',
+  box = null, boxSweep = null, onActivity = null, activityMs = ACTIVITY_MS, slots = 1, shares = [], buildBoxes = false, exclusive = 'honour', laneMaxMinutes = LANE_DEFAULT_MINUTES,
   removeTree = forceRemoveAsync, sizeOf = bytesOf,
 }) {
   const held = Array.isArray(shares) ? shares.map(({ name, path: at, version }) => ({ name, path: at, version })) : [];
   const slotTotal = slotCount(slots);
   const exclusiveMode = exclusive === 'ignore' ? 'ignore' : 'honour';
-  const alone = (job) => exclusiveMode === 'honour' && job.exclusive === true;
+  const laneMaxMs = laneCeilingMs(laneMaxMinutes);
+  const extended = (job) => Boolean(job.lane) && job.timeoutMs > lim.maxTimeoutMs;
+  const alone = (job) => exclusiveMode === 'honour' && job.exclusive === true && !extended(job);
   const repo = enclosingRepo(work);
   if (repo) throw new Error(`the work root is inside the git repository ${repo}; choose a work folder outside any repository`);
   const lim = { ...DEFAULT_LIMITS, ...limits };
@@ -611,7 +637,7 @@ function createSuiteRunner({
     const ats = [streams.stdout.lastOutputAt, streams.stderr.lastOutputAt].filter((at) => at != null);
     return ats.length ? Math.max(...ats) : null;
   };
-  const exclusiveOf = (j) => (j.exclusive === true ? { exclusive: exclusiveMode === 'honour' ? 'honoured' : 'ignored' } : {});
+  const exclusiveOf = (j) => (j.exclusive === true ? { exclusive: alone(j) ? 'honoured' : 'ignored' } : {});
   const activityRow = (j) => { const streams = streamsOf(j.id); return { ...activityJob(j, latestOf(streams), streams), ...exclusiveOf(j) }; };
   const finishedRow = (j) => { const streams = streamsOf(j.id); return { ...finishedJob(j, outFile(j.id, 'stdout'), latestOf(streams), streams), ...exclusiveOf(j) }; };
   const packFile = (id) => path.join(jobStore(id), 'pack');
@@ -621,7 +647,7 @@ function createSuiteRunner({
 
   function queue() {
     return [...jobs.values()].filter((j) => j.state === 'queued')
-      .sort((a, b) => ((a.shadow === true) - (b.shadow === true)) || (KIND_ORDER[a.kind] - KIND_ORDER[b.kind]) || (a.seq - b.seq));
+      .sort((a, b) => ((a.shadow === true) - (b.shadow === true)) || (extended(a) - extended(b)) || (KIND_ORDER[a.kind] - KIND_ORDER[b.kind]) || (a.seq - b.seq));
   }
 
   function positionOf(job) {
@@ -1036,6 +1062,7 @@ function createSuiteRunner({
       queueMs: job.startedAt != null ? job.startedAt - job.queuedAt : null,
       setupMs: job.setupMs != null ? job.setupMs : null, runMs: job.runMs != null ? job.runMs : null,
       env: job.identity || null, where: 'runner',
+      ...(job.lane ? { lane: job.lane.name } : {}),
     };
     try { fs.appendFileSync(ledgerFile, `${JSON.stringify(job.record)}\n`); } catch (e) { log(`suite-runner: ledger write failed: ${e.message}`); }
   }
@@ -1357,8 +1384,8 @@ function createSuiteRunner({
     }
     const runStartedAt = now();
     setState(job, 'running', { setupMs: runStartedAt - startedAt, runStartedAt });
-    const ms = Math.min(job.timeoutMs || lim.timeoutMs, lim.maxTimeoutMs);
-    const r = await exec(job, jobDir, [isolation.node || process.execPath, ...TEST_ARGV, ...(job.files || [])], ms, mounts);
+    const ms = job.lane ? job.timeoutMs || lim.timeoutMs : Math.min(job.timeoutMs || lim.timeoutMs, lim.maxTimeoutMs);
+    const r = await exec(job, jobDir, [isolation.node || process.execPath, ...TEST_ARGV, ...(job.lane ? job.lane.argv : []), ...(job.files || [])], ms, mounts);
     job.runMs = now() - runStartedAt;
     const boxed = isolation.mode === 'container';
     if (boxed && r.spawnFailed && !job.stop) return finish(job, { reason: 'setup-failed', exit: null });
@@ -1561,6 +1588,10 @@ function createSuiteRunner({
     try { return await Promise.race([known, late]); } finally { timers.clearTimeout(timer); }
   }
 
+  function lanesOffer() {
+    return laneMaxMs > 0 ? { lanes: { maxMs: laneMaxMs } } : {};
+  }
+
   async function info(want = null, { origin = null } = {}) {
     const env = await ensureIdentity();
     const named = want && BOX_HASH_RE.test(String(want.definitionHash)) && Number.isInteger(want.rev) && want.rev >= 1
@@ -1575,6 +1606,7 @@ function createSuiteRunner({
       slots: { total: slotTotal, inUse: slotsHeld ? slotTotal : active.size, ...(slotsHeld && active.size < slotTotal ? { held: slotsHeld } : {}) },
       pending: [...jobs.values()].filter((j) => j.state === 'awaiting-pack' || (j.state === 'build' && !active.has(j.id))).length,
       exclusive: exclusiveMode,
+      ...lanesOffer(),
     };
   }
 
@@ -1605,7 +1637,7 @@ function createSuiteRunner({
   }
 
   async function submit(body, { origin = null } = {}) {
-    const bad = validateSubmit(body, lim);
+    const bad = validateSubmit(body, lim, laneMaxMs);
     if (bad) return fail(400, bad);
     const existing = jobs.get(body.id);
     if (existing) {
@@ -1649,6 +1681,7 @@ function createSuiteRunner({
     }
     const waiting = [...jobs.values()].filter((j) => j.state === 'awaiting-pack' || j.state === 'queued' || j.state === 'build').length;
     if (waiting >= lim.queueMax) return fail(429, 'queue full');
+    if (extended(body) && [...jobs.values()].some((j) => LIVE.has(j.state) && extended(j) && originKey(j.origin) === originKey(origin))) return fail(429, 'lane busy');
     if (fenced) return fail(409, RESTARTING, { code: 'runner-restarting' });
     const job = jobFrom(body, origin, stamp, build);
     jobs.set(job.id, job);
@@ -1700,6 +1733,7 @@ function createSuiteRunner({
       ...(body.exclusive === true ? { exclusive: true } : {}),
       ...(body.shadow === true ? { shadow: true } : {}),
       ...(body.shots === true ? { shots: true } : {}),
+      ...(body.lane != null ? { lane: { name: body.lane.name, argv: [...body.lane.argv] } } : {}),
     };
   }
 
@@ -1902,7 +1936,7 @@ function createSuiteRunner({
 
   recover().then(reconcile).catch((e) => log(`suite-runner: reconcile failed: ${e.message}`)).then(() => { recovering = false; if (pumpAfterRecovery) pump(); });
 
-  return { info, activity, submit, putPack, commit, poll, output, shot, readOutput, cancel, tick, start, close, drain, fence, busy: anyLive, activeCount: () => active.size, slotTotal: () => slotTotal, boxCustom: () => (box && typeof box.custom === 'function' ? box.custom() : null) };
+  return { info, activity, submit, putPack, commit, poll, output, shot, readOutput, cancel, tick, start, close, drain, fence, busy: anyLive, activeCount: () => active.size, slotTotal: () => slotTotal, lanes: () => lanesOffer().lanes || null, boxCustom: () => (box && typeof box.custom === 'function' ? box.custom() : null) };
 }
 
 module.exports = {

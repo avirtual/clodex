@@ -1459,6 +1459,12 @@
           </label>
           <p class="hint-text">A team can mark its test jobs exclusive so each one has this machine to itself. Off: such a job shares this machine's job slots like any other.</p>
           <div class="prefs-row" style="margin-top: 6px;">
+            <span>Long lane limit (minutes)</span>
+            <input type="number" id="prefs-suite-runner-laneMaxMinutes" min="0" max="240" step="1" value="90" style="flex: none; width: 5em;">
+          </div>
+          <p class="hint-text">Longest run a team's named long lane may ask for on this machine (0 to 240 minutes). Ordinary jobs stop at 36 minutes. 0 refuses long lanes.</p>
+          <p id="prefs-suite-runner-laneMaxMinutes-env" class="hint-text hidden">set by environment</p>
+          <div class="prefs-row" style="margin-top: 6px;">
             <span>Box options</span>
             <textarea id="prefs-suite-runner-boxArgs" rows="3" placeholder="--option=value" autocomplete="off" spellcheck="false" style="flex: 1;"></textarea>
           </div>
