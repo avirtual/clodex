@@ -275,6 +275,20 @@ test('t2888: a green lane reply is one line with the lane, runner, full commit, 
   assert.strictEqual(r.code, 0);
 });
 
+for (const [line, want] of [
+  ['skipped: 2', 2], ['# skipped 2', 2], ['ℹ skipped 26', 26], ['SKIPPED: 37 tests not run', 37], ['Skipped 4 (no browser)', 4],
+  ['skip db-test (no mariadb)', null], ['we skipped 3 files', null], ['skipped: many', null],
+  ['skipped 1\nSkipped: 5 later', 5],
+]) {
+  test(`t2897: lane reply skipped count from ${JSON.stringify(line)} is ${want}`, async () => {
+    const out = `x\n${line}\nTOTALS: 7 pass, 0 fail, 9 tests\n`;
+    const { root, sha } = gitRoot(out);
+    fs.appendFileSync(path.join(root, '.git', 'info', 'exclude'), '.home\n');
+    const r = await runScript(root, '{"lane":"long"}', remoteReply(sha, out));
+    assert.strictEqual(r.digest.replace(/, \d+s wall/, ', <N>s wall'), `[${path.basename(root)}] lane long on runner-1 at ${sha}: pass 7, fail 0, tests 9${want == null ? '' : `, skipped ${want}`}, <N>s wall (runner runner-1)`);
+  });
+}
+
 test('t2888: a red lane reply keeps the red wording, headed by the lane and its commit', async () => {
   const out = 'TOTALS: 6 pass, 1 fail, 7 tests\n';
   const { root, sha } = gitRoot(out, 1);
