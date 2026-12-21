@@ -145,6 +145,7 @@ function createMessagesDialog({
     let lastId = null;
     let shown = 0;
     let pages = 0;
+    let early = [];
     const rowsById = new Map();
 
     const setEmpty = (text) => {
@@ -172,6 +173,7 @@ function createMessagesDialog({
     }
 
     liveHook = (batch) => {
+      if (pages === 0) { early.push(...batch); return; }
       const last = new Map();
       for (const m of batch) last.set(m.id, m);
       let inserted = 0;
@@ -211,6 +213,7 @@ function createMessagesDialog({
       for (const row of rows) list.append(rowEl(row));
       shown += rows.length;
       pages += 1;
+      if (pages === 1 && early.length) { const held = early; early = []; liveHook(held); }
       if (rows.length) lastId = rows[rows.length - 1].id;
       if (!shown) setEmpty('No message matches.');
       more.classList[rows.length > 0 && shown < (Number(r.total) || 0) ? 'remove' : 'add']('hidden');
@@ -228,6 +231,7 @@ function createMessagesDialog({
       setEmpty('');
       shown = 0;
       pages = 0;
+      early = [];
       lastId = null;
       filters = {
         query: String(queryInput.value || '').trim(),

@@ -219,7 +219,7 @@ test('web: the web and phone traffic view keeps drawing dms and never asks for t
 });
 
 test('export: with the store on the saved log says where the direct messages went; off, it says nothing', () => {
-  assert.deepStrictEqual(exportHeadLines({ dropped: 0, lines: 3, dmMoved: true }), ['# Direct messages are now under File ▸ Messages; this log does not list them']);
+  assert.deepStrictEqual(exportHeadLines({ dropped: 0, lines: 3, dmMoved: true }), ['# Direct messages are now under File ▸ Messages']);
   assert.deepStrictEqual(exportHeadLines({ dropped: 2, lines: 3, dmMoved: true }), ['# 2 older message(s) dropped (buffer keeps the last 5000)', DM_MOVED_EXPORT_HEAD]);
   assert.deepStrictEqual(exportHeadLines({ dropped: 0, lines: 3, dmMoved: false }), []);
   assert.deepStrictEqual(exportHeadLines({ dropped: 0, lines: 0, dmMoved: true }), []);

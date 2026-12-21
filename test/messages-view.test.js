@@ -442,3 +442,29 @@ test('live: a closed view keeps nothing; the unread count counts recorded rows b
   assert.strictEqual(r.dlg.unread(), 0);
   assert.deepStrictEqual([unreadText(0), unreadText(1), unreadText(99), unreadText(100), unreadText(5000)], ['', '1', '99', '99+', '99+']);
 });
+
+test('view: a refused row on a fetched page is styled as refused', async () => {
+  const { dlg, doc } = dialogRig({
+    stats: LIVE,
+    pages: [{ ok: true, rows: [row(2, { outcome: 'refused:no-such-agent', outcomeLabel: 'refused: no-such-agent' }), row(1)], total: 2 }],
+  });
+  await dlg.open();
+  const rows = doc.body.find('messages-row');
+  assert.deepStrictEqual(rows.map((r) => r.dataset.id), ['id2', 'id1']);
+  assert.strictEqual(rows[0].classList.contains('messages-refused'), true);
+  assert.strictEqual(rows[1].classList.contains('messages-refused'), false);
+});
+
+test('live: an event that lands while the first page is still loading is kept and applied once the page arrives', async () => {
+  let release;
+  const first = new Promise((res) => { release = res; });
+  const r = liveRig({ pages: [first] });
+  const opening = r.dlg.open();
+  for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  assert.deepStrictEqual(r.ids(), [], 'ENTER: the first page has not arrived');
+  r.dlg.onChanged(liveMeta(1));
+  r.flush();
+  release({ ok: true, rows: [row(1, { ts: T0 + 40 * DAY - DAY })], total: 1 });
+  await opening;
+  assert.deepStrictEqual(r.ids(), ['new1', 'id1']);
+});

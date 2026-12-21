@@ -41,7 +41,7 @@ function ipcStateKind(msg) {
 }
 
 const DM_MOVED_LINE = 'Direct messages are now under File ▸ Messages';
-const DM_MOVED_EXPORT_HEAD = `# ${DM_MOVED_LINE}; this log does not list them`;
+const DM_MOVED_EXPORT_HEAD = `# ${DM_MOVED_LINE}`;
 
 function ipcDmHidden(msg, dmInStore) {
   if (dmInStore !== true || !msg) return false;
