@@ -236,6 +236,7 @@ const TICKET_SUITE_LOCK_WAIT_MS = 20 * 60 * 1000;
 // The kill timer starts at spawn, so it must stay strictly greater than the lock wait or a queued run is reported killed;
 // the running margin must exceed scripts/run-tests.js `RUN_TIMEOUT_MS` so the runner names the hung file first.
 const TICKET_SUITE_TIMEOUT_MS = TICKET_SUITE_LOCK_WAIT_MS + 21 * 60 * 1000;
+const SUITE_STOP_GRACE_MS = 5000;
 
 const BOX_DECIDE_QUEUE_MS = 5 * 60 * 1000;
 const BOX_DECIDE_GUARD_SLACK_MS = 2 * 60 * 1000;
@@ -8497,6 +8498,32 @@ function createTicketMethods(deps, shared) {
         let stdout = '';
         let stderr = '';
         let done = false;
+        let stopped = null;
+        let grace = null;
+        const stopKey = opts && opts.merge ? null : `${team.root}\0${ticket.id}`;
+        const stopEntry = stopKey ? {
+          stop: (cause) => {
+            if (done || stopped) return false;
+            stopped = String(cause || 'stopped');
+            this._killRunner(child.pid, 'SIGTERM');
+            grace = setTimeout(() => { if (!done) this._killRunner(child.pid); }, SUITE_STOP_GRACE_MS);
+            if (grace && grace.unref) grace.unref();
+            return true;
+          },
+        } : null;
+        if (stopKey) {
+          if (!this._suiteStops) this._suiteStops = new Map();
+          this._suiteStops.set(stopKey, stopEntry);
+        }
+        const releaseStoppedLock = () => {
+          const lockDir = path.join(team.root, '.test-digest.lock');
+          let owner = null;
+          try { owner = fs.readFileSync(path.join(lockDir, 'pid'), 'utf8').trim(); } catch {}
+          if (owner !== String(child.pid)) return;
+          const gone = `${lockDir}.release-${child.pid}`;
+          try { fs.renameSync(lockDir, gone); } catch { return; }
+          try { fs.rmSync(gone, { recursive: true, force: true }); } catch {}
+        };
         const cap = (s, add) => (s + add).slice(-64 * 1024);
         child.stdout.setEncoding('utf8');
         child.stderr.setEncoding('utf8');
@@ -8506,6 +8533,13 @@ function createTicketMethods(deps, shared) {
           if (done) return;
           done = true;
           clearTimeout(timer);
+          clearTimeout(grace);
+          if (stopKey && this._suiteStops.get(stopKey) === stopEntry) this._suiteStops.delete(stopKey);
+          if (stopped && !v.timedOut) {
+            releaseStoppedLock();
+            this._ledgerReapEnd(ledgerId, `the verify suite was stopped (${stopped})`);
+            v = { stopped, stdout, stderr };
+          }
           // Detach the drains and resume: a survivor of a missed group kill must not keep appending, or block on a full pipe holding the root lock.
           try { child.stdout.removeAllListeners('data'); child.stdout.resume(); } catch {}
           try { child.stderr.removeAllListeners('data'); child.stderr.resume(); } catch {}
@@ -8537,6 +8571,7 @@ function createTicketMethods(deps, shared) {
       // Second HEAD read, kept apart from `head` (the header's pre-run capture): the writer only uses it to say HEAD moved.
       // It sits before the `res.error` return so the timeout and crash arms are covered too.
       out.headEnd = await gitWorktree.currentBranch(cwd).catch(() => null);
+      if (res.stopped) return Object.assign(out, { cancelled: res.stopped, decidedBy: null, error: `the verify suite was stopped (${res.stopped})` });
       if (shadow) {
         try {
           shadow.local(localHalf({ ...res, durationMs: Date.now() - ledgerStart }));
@@ -9397,13 +9432,18 @@ function createTicketMethods(deps, shared) {
       return wanted.filter((n) => owned.has(n));
     },
 
-    _killRunner(pid) {
+    _killRunner(pid, sig = 'SIGKILL') {
       // `> 0` is load-bearing: kill(-0) signals our own process group, and a stubbed child's pid shape is not guaranteed.
       if (!(pid > 0)) return false;
-      try { process.kill(-pid, 'SIGKILL'); } catch {
-        try { process.kill(pid, 'SIGKILL'); } catch {}
+      try { process.kill(-pid, sig); } catch {
+        try { process.kill(pid, sig); } catch {}
       }
       return true;
+    },
+
+    _stopVerifySuite(team, ticketId, cause) {
+      const run = this._suiteStops && this._suiteStops.get(`${team.root}\0${ticketId}`);
+      return !!(run && run.stop(cause));
     },
 
     _reapRunner(ticketId, pid, runId = null, why = null) {
@@ -10208,6 +10248,7 @@ function createTicketMethods(deps, shared) {
         ? this._reworkSeatFor(team, ticket, seat, this._redirectDeliveryText(ticket.id, 'rejected', reason, false, this._isRemoteSeat(seat) ? team.lead : null, { team, ticket, seat }))
         : { seat, replaced: false };
       ticketsStore.save(team.root, tickets);
+      const suiteStopped = this._stopVerifySuite(team, ticket.id, 'rejected') ? ' — its running verify suite was stopped' : '';
       this._retireReviewSeatsFor(team, ticket.id, 'rejected');
       if (seat && seat !== team.lead && !rework.replaced) {
         this._gatedDeliver(seat, session.name, this._redirectDeliveryText(ticket.id, 'rejected', reason, false, this._isRemoteSeat(seat) ? team.lead : null, { team, ticket, seat }), true,
@@ -10224,7 +10265,7 @@ function createTicketMethods(deps, shared) {
       const archivedSeat = !seat && wasClosedOut && wasAccepted && !ticket.worktree
         ? ` — NOTE: no live seat; its one-shot seat ${this._acceptSeatFacts(ticket).seatName || 'the seat'} was archived at close-out. Resume it from the sidebar, or [agent:task assign ${ticket.id} ${ticket.role || ticket.assignee || '<role>'}] to mint a fresh one.`
         : '';
-      ack(`ticket ${ticket.id} reopened (rework) → ${this._ticketRoleLabel(team, ticket)}${replaced}${archivedSeat}`);
+      ack(`ticket ${ticket.id} reopened (rework) → ${this._ticketRoleLabel(team, ticket)}${replaced}${suiteStopped}${archivedSeat}`);
     },
 
     _ticketRoleLabel(team, ticket) {
@@ -10314,6 +10355,7 @@ function createTicketMethods(deps, shared) {
       recordEvent(ticket, { at: ticket.closedAt, kind: 'cancel', by: session.name, reason: reason.split('\n')[0] });
       if (ticket.parked && ticket.parkedBy === 'cap') recordCapEnd(ticket, 'cap-drop', session.name, this._capClockNow());
       ticketsStore.save(team.root, tickets);
+      const suiteStopped = this._stopVerifySuite(team, ticket.id, 'cancelled') ? ' — its running verify suite was stopped' : '';
       const seat = ticketStarted(ticket) && !ticket.parked ? this._ticketAssigneeSeat(team, ticket) : null;
       if (seat && seat !== team.lead) this._gatedDeliver(seat, session.name, `[ticket ${ticket.id} cancelled] ${reason || 'cancelled by the lead — stop work on it'}`, false, `[ticket ${ticket.id} cancelled]`);
       this._reconcileTickets(team);
@@ -10324,7 +10366,7 @@ function createTicketMethods(deps, shared) {
       log.info('intent', `task cancel ${ticket.id} by ${session.name}`);
       const dropped = this._cancelTicketReminders(session.name, ticket.id);
       const nextSuffix = next ? this._ticketDeliverySuffix(adv.d || {}, seat, team, next) : '';
-      const head = `ticket ${ticket.id} cancelled${next ? ` — next: ${next.id} delivered to ${seat}${nextSuffix}` : ''}`;
+      const head = `ticket ${ticket.id} cancelled${suiteStopped}${next ? ` — next: ${next.id} delivered to ${seat}${nextSuffix}` : ''}`;
       const tail = dropped ? ` ${dropped}` : '';
       const facts = next ? null : this._cancelTeardownFacts(team, ticket);
       if (!facts) { (nextSuffix ? reply : ack)(`${head}${tail}`); return; }

@@ -210,12 +210,12 @@ const CENSUS = [
     why: "groupKill, the one funnel for a stream seat's SIGTERM, its 5s SIGKILL and the boot reap; the negation makes it a group signal, so a non-positive pid is refused before it",
   },
   {
-    file: 'team-tickets.js', pid: '-pid', sig: "'SIGKILL'", count: 1,
+    file: 'team-tickets.js', pid: '-pid', sig: 'sig', count: 1,
     guard: 'if (!(pid > 0)) return false;',
-    why: '_killRunner, the one funnel for the suite runner\'s group kill: the timeout arm and every abandoned-runner reap go through it',
+    why: '_killRunner, the one funnel for the suite runner\'s group kill: the timeout arm, every abandoned-runner reap and a stopped verify\'s SIGTERM and grace SIGKILL go through it',
   },
   {
-    file: 'team-tickets.js', pid: 'pid', sig: "'SIGKILL'", count: 1,
+    file: 'team-tickets.js', pid: 'pid', sig: 'sig', count: 1,
     guard: 'if (!(pid > 0)) return false;',
     why: '_killRunner\'s plain-kill fallback, behind the same refusal',
   },
