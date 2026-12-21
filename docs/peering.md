@@ -820,8 +820,8 @@ an uncreatable work root), runner mode stays off and `startSuiteRunner` logs one
 The same text is the `reason` field of the 501 every `/api/suite/*` route
 answers, so `GET /api/suite/info` shows it without the log.
 
-- `GET /api/suite/info[?definitionHash=<h>&rev=<n>]` → `{ok, bootId, env, isolation, box, shares:[{name, version}], limits:{packMaxBytes, chunkMax, queueMax}, queue, slots:{total, inUse}, exclusive:'honour'|'ignore'}`; with a valid definition hash and rev, `box` is the state of that named box rather than the configured image.
-- `POST /api/suite/jobs` (JSON, ≤ 256 KiB) → `{ok, id, state:'awaiting-pack', have}` or `{ok, id, state:'queued', position}`; idempotent on `id`, a different `treeHash` under the same id is 409; an optional `exclusive` boolean (anything else is 400 `bad exclusive`); an optional `shots` boolean, `true` only with a non-empty `files` (else 400 `bad shots`), and refused 409 `{code:'shots-unsupported'}` by a runner under user isolation for a native job.
+- `GET /api/suite/info[?definitionHash=<h>&rev=<n>]` → `{ok, bootId, env, isolation, box, shares:[{name, version}], limits:{packMaxBytes, chunkMax, queueMax}, queue, slots:{total, inUse}, exclusive:'honour'|'ignore', lanes?:{maxMs}}`; with a valid definition hash and rev, `box` is the state of that named box rather than the configured image. `lanes` is absent when the runner's lane ceiling is 0.
+- `POST /api/suite/jobs` (JSON, ≤ 256 KiB) → `{ok, id, state:'awaiting-pack', have}` or `{ok, id, state:'queued', position}`; idempotent on `id`, a different `treeHash` under the same id is 409; an optional `exclusive` boolean (anything else is 400 `bad exclusive`); an optional `shots` boolean, `true` only with a non-empty `files` (else 400 `bad shots`), and refused 409 `{code:'shots-unsupported'}` by a runner under user isolation for a native job; an optional `lane` (see Long lanes below).
 - `PUT /api/suite/jobs/<id>/pack` raw chunk ≤ 4 MiB with `Content-Range: bytes a-b/*` → `{ok, size}`; an offset that is not the current size → 409 `{have}`.
 - `POST /api/suite/jobs/<id>/commit` `{bytes, sha256}` → `{ok, state:'queued'}`; 400 on a size or hash mismatch; 409 `{incomplete:true}` when objects are missing.
 - `GET /api/suite/jobs?ids=a,b&wait=<ms≤25000>` → `{ok, bootId, jobs:[…]}`, early on any state change; the poll is the job's lease; a job that asked for `exclusive` carries `exclusive:'honoured'|'ignored'`; a done job that asked for `shots` carries `shots:{state:'ready'|'expired', files:[{name, bytes, sha256}], dropped:[{name, reason}]}`, reason one of `name`, `not-regular`, `type`, `too-big`, `over-count`, `over-bytes`.
@@ -845,6 +845,34 @@ timed-out or cancelled job collects nothing and reports an empty manifest. Past
 1 GiB of stored shots, the oldest done jobs' shots are deleted and marked
 `expired`. The manifest lives in the job record, so a runner restart keeps
 serving the files until the job is retired with its store.
+
+**Long lanes.** A job body may carry `lane: { name, argv }`: `name` matches
+`^[a-z0-9][a-z0-9-]{0,31}$`, `argv` is 0 to 16 strings each matching
+`^[A-Za-z0-9._=:/@,+-]{1,128}$`, and no other key; anything else is 400
+`bad lane`. The test command becomes `node scripts/run-tests.js --reporter=dot
+<argv…> <files…>`, literal elements, never through a shell; `env` is checked as
+for any job. A job without `lane` keeps the 36-minute `timeoutMs` maximum; a
+lane job may ask up to the runner's lane ceiling and runs for exactly what it
+asked (no clamp), and asking more is 400 `bad timeoutMs`. The ceiling is the
+owner's `suiteRunner.laneMaxMinutes` (whole minutes 0 to 240, default 90, stored
+only when not 90; Preferences ▸ Test runner ▸ Long lane limit;
+`CLODEX_SUITE_LANE_MAX_MINUTES` wins over it, a value that is not a whole number
+0 to 240 forcing 0). Like the other runner fields it is written only by
+`suiteRunner:set`: no intent, clodexctl verb or remote route sets it, and the
+slots, exclusive and box-options setters keep it. With the ceiling at 0 a lane
+job is 400 `lanes off`. The runner advertises the ceiling as
+`lanes: { maxMs }` in `GET /api/suite/info` and beside `slots` in its box
+offer (2d), both absent at 0; a home must not send a lane to a runner that
+does not advertise it. A lane job whose `timeoutMs` is above 36 minutes is
+*extended*: a home (the job's `origin`, cut to 64 characters, or `local`) may
+have one extended job live (awaiting pack, queued, building or running) at a
+time, a second is 429 `lane busy`; every queued ordinary job sorts before every
+extended one (after the shadow term, before kind); and an extended job never
+runs alone: its `exclusive: true` reads `ignored` in polls and activity rows
+whatever the runner's exclusive mode. On a one-slot runner an extended job
+still holds the slot for its whole run. Activity rows and the ledger record
+carry `lane: <name>`; the lease is unchanged, so the home's polls must keep
+coming for the whole run.
 
 **Box jobs.** An enabled runner's `startSuiteRunner` gives the engine a second
 adapter, `boxIsolation` in suite-box.js, whose default image is the box image
@@ -1101,7 +1129,10 @@ or run) or `run` (see **Run scope**). remote-wiring injects `offerFor`,
   of refusing the entry. `slots` (1..`MAX_SLOTS`) is the node's suite runner
   slot total (`slotTotal`, the value `info()` reports), sent beside `own` for
   the same reason and only when the node has a runner; on receipt it joins the
-  stored entry as `own.slots`, anything else dropped. Facts are probed
+  stored entry as `own.slots`, anything else dropped. `lanes` (`{ maxMs }`, the
+  runner's long-lane ceiling in ms, 1 to 14400000) travels the same way, beside
+  `own` on the wire and as `own.lanes` once stored, absent when the node has
+  no runner or its ceiling is 0 (`engineLanes`, the engine's `lanes()`). Facts are probed
   when the entry is built, never stored; no host name, version or schedule
   times cross the wire.
 - **Dialers.** Every operator hello (not a suite-scoped one) whose `origin` is a
