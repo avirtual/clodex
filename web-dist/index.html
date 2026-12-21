@@ -10462,13 +10462,15 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
 #prefs-suite-runner-isolation-env.hidden,
 #prefs-suite-runner-work-env.hidden,
 #prefs-suite-runner-boxImage-env.hidden,
-#prefs-suite-runner-laneMaxMinutes-env.hidden,
 #prefs-suite-runner-none-note.hidden,
 #prefs-box-offer-block.hidden,
 #prefs-box-offer-schedule.hidden,
 #prefs-box-offer-schedule-add.hidden,
 #prefs-box-offer-run-note.hidden,
 #prefs-box-offer-claims.hidden {
+  display: none;
+}
+#prefs-suite-runner-laneMaxMinutes-env.hidden {
   display: none;
 }
 #prefs-test-boxes-unsaved.hidden {
