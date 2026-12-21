@@ -1327,3 +1327,66 @@ test('t2604: a hand run with alone:false in flight leaves the shadow and verify 
   assert.deepStrictEqual(seen, [['shadow', true], ['verify', true]]);
   for (const r of releases) r({ unknown: 'released', res: null, record: null });
 });
+
+test('t2888: runner lane <name> run: env: sets a lane with the words after the bracket as argv, replaces it, lists it bare and removes it with off', async () => {
+  const f = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'full' } }, peers: [SUITE_PEER], reach: INFO });
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner lane long run:50 env:A=1 env:B=two] --long --grep=slow'),
+    ['[agent:team] lane long of team set: run 50 min, argv --long --grep=slow, env A B']);
+  assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-1', hands: 'full', lanes: { long: { argv: ['--long', '--grep=slow'], env: { A: '1', B: 'two' }, runMs: 3000000 } } });
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner lane long run:240]'), ['[agent:team] lane long of team replaced: run 240 min, argv (none), env (none)']);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner lane soak run:1] x'), ['[agent:team] lane soak of team set: run 1 min, argv x, env (none)']);
+  const bare = (await f.verb('lead', '[agent:team runner]'))[0].split('\n');
+  assert.strictEqual(bare[bare.length - 1], 'lanes: long (run 240 min, argv (none), env (none)); soak (run 1 min, argv x, env (none))');
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner lane long off]'), ['[agent:team] lane long removed from team']);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner lane soak off]'), ['[agent:team] lane soak removed from team']);
+  assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-1', hands: 'full' });
+});
+
+const LANE_VERB_REFUSALS = [
+  ['no name', '[agent:team runner lane]', 'error: name the lane — [agent:team runner lane <name> run:<minutes> env:KEY=VALUE] <arguments>, or [agent:team runner lane <name> off]'],
+  ['a bad name', '[agent:team runner lane Long run:5]', 'error: a lane name is 1 to 32 lowercase letters, digits or -, starting with a letter or digit — not "Long"'],
+  ['no run:', '[agent:team runner lane long] --x', 'error: a lane needs run:<minutes>, a whole number from 1 to 240'],
+  ['run:0', '[agent:team runner lane long run:0]', 'error: a lane needs run:<minutes>, a whole number from 1 to 240 — not "0"'],
+  ['run:241', '[agent:team runner lane long run:241]', 'error: a lane needs run:<minutes>, a whole number from 1 to 240 — not "241"'],
+  ['run: twice', '[agent:team runner lane long run:5 run:6]', 'error: name run: once per [agent:team runner lane] intent'],
+  ['a CLODEX_ env key', '[agent:team runner lane long run:5 env:CLODEX_X=1]', 'error: lane long: env key not allowed: CLODEX_X'],
+  ['a reserved env key', '[agent:team runner lane long run:5 env:PATH=/x]', 'error: lane long: env key not allowed: PATH'],
+  ['an env token without =', '[agent:team runner lane long run:5 env:A]', 'error: env takes KEY=VALUE — not "A"'],
+  ['a bad argv word', '[agent:team runner lane long run:5] ok $(rm)', 'error: lane long: argv is at most 16 words of letters, digits and . _ = : / @ , + -, each at most 128 characters'],
+  ['17 argv words', `[agent:team runner lane long run:5] ${Array.from({ length: 17 }, (_, i) => `a${i}`).join(' ')}`, 'error: lane long: argv is at most 16 words of letters, digits and . _ = : / @ , + -, each at most 128 characters'],
+  ['another key', '[agent:team runner lane long run:5 hands:all]', 'error: a lane takes only run: and env: — not "hands:all"'],
+  ['argv inside the bracket', '[agent:team runner lane long run:5 --x]', 'error: the lane\'s arguments go after the bracket — not "--x" inside it'],
+  ['off of an unknown lane', '[agent:team runner lane nope off]', 'error: team team has no lane nope'],
+  ['off with more', '[agent:team runner lane nope off run:5]', 'error: lane nope off takes nothing else — [agent:team runner lane <name> run:<minutes> env:KEY=VALUE] <arguments>, or [agent:team runner lane <name> off]'],
+];
+
+for (const [name, line, want] of LANE_VERB_REFUSALS) {
+  test(`t2888: runner lane refuses ${name} and writes nothing`, async () => {
+    const f = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'full' } }, peers: [SUITE_PEER], reach: INFO });
+    assert.deepStrictEqual(await f.verb('lead', line), [`[agent:team] ${want}`]);
+    assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-1', hands: 'full' });
+  });
+}
+
+test('t2888: runner lane with no runner set is refused, and a ninth lane is refused', async () => {
+  assert.deepStrictEqual(await mkVerbFixture().verb('lead', '[agent:team runner lane long run:5]'), ['[agent:team] error: no test runner is set — name one first with [agent:team runner <peer>]']);
+  const lanes = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`l${i}`, { argv: [], runMs: 60000 }]));
+  const f = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'full', lanes } }, peers: [SUITE_PEER], reach: INFO });
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner lane l9 run:5]'), ['[agent:team] error: team team already has 8 lanes, the most a team can define']);
+  assert.deepStrictEqual(await f.verb('lead', '[agent:team runner lane l0 run:5]'), ['[agent:team] lane l0 of team replaced: run 5 min, argv (none), env (none)']);
+});
+
+test('t2888: runner lane is the lead\'s: a hand gets the same answer as for run: and team.json is unchanged', async () => {
+  const f = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'full' } }, peers: [SUITE_PEER], reach: INFO });
+  const other = await f.verb('hand', '[agent:team runner run:30]');
+  assert.ok(other.length === 1 && !other[0].includes('test runner of team'), `ENTER: run: is refused to a hand: ${other}`);
+  assert.deepStrictEqual(await f.verb('hand', '[agent:team runner lane long run:5]'), other);
+  assert.deepStrictEqual(disk(f.file).testRunner, { peer: 'runner-1', hands: 'full' });
+});
+
+test('t2888: a hand-written invalid lane is dropped alone and the bare line names why', async () => {
+  const f = mkVerbFixture({ manifestExtra: { testRunner: { peer: 'runner-1', hands: 'full', lanes: { ok: { argv: ['x'], runMs: 60000 }, bad: { argv: [], runMs: 0 } } } }, peers: [SUITE_PEER], reach: INFO });
+  assert.deepStrictEqual(f.tm.loadManifest('team').testRunner.lanes, { ok: { argv: ['x'], runMs: 60000 } });
+  const bare = (await f.verb('lead', '[agent:team runner]'))[0].split('\n');
+  assert.deepStrictEqual(bare.slice(-2), ['lanes: ok (run 1 min, argv x, env (none))', 'lane "bad" in team.json is invalid and ignored: run must be whole minutes from 1 to 240']);
+});
