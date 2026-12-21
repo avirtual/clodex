@@ -87,6 +87,7 @@ function boot(opts = {}) {
     validIntentNames: require('../intent-registry').validIntentNames,
     parkDelivery: require('../pending-store').parkDelivery,
     parkIdInUse: require('../pending-store').parkIdInUse,
+    parkedDms: require('../pending-store').parkedDms,
     claimParkedById: require('../pending-store').claimParkedById,
     claimParkedByKey: require('../pending-store').claimParkedByKey,
     drainPending: () => [], countPending: () => 0, peekPending: () => [],
@@ -861,6 +862,7 @@ function hookHarness() {
     deps: {
       drainPending: pendingStore.drainPending,
       countPending: pendingStore.countPending,
+      INJECT_QUIET_MAXWAIT: 60_000,
       fs: w.spy,
       setupClaudeHook: (n) => { fs.mkdirSync(runDirFor(home, n), { recursive: true }); return path.join(home, 'settings.json'); },
     },
