@@ -1098,7 +1098,38 @@ shows the whole stored body. The header gives the row count, the oldest date
 and `archive has gaps since <date>` under the same rule as `[agent:dms]`.
 Empty states: store off (retain days 0), store unavailable, no match. Bodies
 and snippets are set as text, never markup; nothing is linked, parsed as an
-intent or sent. The view has no write action.
+intent or sent. The view has no write action. Refused rows (`refused:<code>`)
+have their outcome drawn in the error colour.
+
+*Live updates.* `dm-store.js` `withDmEvents` wraps the store in engine.js:
+each `record` that stores a row and each `outcome` that changes one sends
+`messages:changed` with the row's metadata only, `{ id, ts, kind, from,
+fromPeer, to, toPeer, outcome, bytes }` (no body, no snippet), through
+session-manager `_broadcastDesktop`. That reaches only windows registered with
+`registerWindow(id, win, { desktop: true })` (main.js); the web host's
+handles, the phone server's SSE, the plugin event bus and peers never get it.
+An open view on its first page inserts a matching new row on top (participant
+and since filters apply) or updates a listed row's outcome; with search words
+active it shows a "new messages: refresh" line instead. Events are coalesced
+into one repaint (250 ms). A closed view keeps nothing; the footer's Messages
+button counts rows recorded while the view is closed (`outcome` still null,
+the operator's own panel messages excluded), shown up to `99+` and reset on
+open.
+
+*IPC traffic log.* On the desktop, while the store is on, the traffic log
+(renderer/ipc-log.js) does not draw `ipc-message` entries of `.type` `dm`
+(refusals included: each is a stored row with outcome `refused:<code>`) nor
+a `spill` entry whose `verb` is `dm`. A `dm` entry marked `unstored: true` is
+still drawn: a relay passing through this host and an inbound dm that was not
+captured (a system sender, or a failed capture). The renderer reads the
+store's state (`messages:stats`: on means available and retain days not 0) at
+start and after Preferences are saved; when the store is off or unavailable
+every dm is drawn as before. The web frontend has no Messages view and keeps
+drawing dms. The host still broadcasts every dm entry. The log's export omits
+what the log omits and heads the file with a line saying the direct messages
+are under File ▸ Messages. The first hidden dm shows one dismissible line
+"Direct messages are now under File ▸ Messages", remembered in ui settings
+`messagesMovedHint`.
 
 *Who can reach it.* Only the IPC channels `messages:stats`,
 `messages:search` and `messages:get` (ipc-handlers.js), and each refuses any

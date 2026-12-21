@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - File ▸ Messages opens a searchable view of the message store: every direct message between agents on this host, with who sent it to whom, when, and whether it arrived. Only the operator's desktop app can open it.
+- Direct messages no longer appear in the IPC traffic area of the desktop app: they are under File ▸ Messages, which now updates as messages are sent and shows a count of new ones on its button. If the message store is switched off, they stay in the traffic area as before.
 
 ## 5.271.0 — 2026-12-21
 
