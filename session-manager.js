@@ -137,7 +137,7 @@ const { activationSettings } = require('./muse-skills');
 const { seatImageFileName, seatImageHead } = require('./seat-images');
 const { seatFileFileName, seatFileHead } = require('./seat-files');
 const { isSeatMessageFileName } = require('./seat-message-names');
-const { dmRefusalOutcome } = require('./dm-store');
+const { dmRefusalOutcome, formatDmsList, formatDmsBody, formatDmsTeam } = require('./dm-store');
 const MUSE_LINK_POLL_MS = 250;
 const MUSE_LINK_DEADLINE_MS = 60000;
 const CODEX_LINK_POLL_MS = 250;
@@ -7659,7 +7659,7 @@ function createSessionManager(deps) {
         }
       }
 
-      if (!intentEnabledForSeat(intent.type === 'probe' ? 'scratch' : intent.type, getPersistence().get(senderName))) {
+      if (!intentEnabledForSeat(intent.type === 'probe' ? 'scratch' : intent.type === 'dms' ? 'dm' : intent.type, getPersistence().get(senderName))) {
         if (session && session.agentType) {
           const msg = intent.type === 'resend'
             ? "the resend intent is disabled for this session — the message will deliver with the peer's next turn"
@@ -7956,6 +7956,15 @@ function createSessionManager(deps) {
         }
         case 'name': {
           if (session) this._injectText(session, `[agent:name] ${senderName}`, { parkable: true });
+          break;
+        }
+        case 'dms': {
+          if (!session || !session.agentType) break;
+          const scope = intentReplyScope.getStore();
+          const text = scope && scope.fromIdent
+            ? '[agent:dms] refused: a subagent cannot read the message store'
+            : this._dmsReply(session, intent);
+          this._injectText(session, text, { parkable: true });
           break;
         }
         case 'context': {
@@ -10378,6 +10387,36 @@ function createSessionManager(deps) {
       if (!id) return;
       const store = this._dmStoreOf();
       if (store) { try { store.outcome(id, value); } catch {} }
+    }
+
+    _dmsReply(session, intent) {
+      const forms = 'usage: [agent:dms with <name[@peer]>] [words] · [agent:dms find <words>] · [agent:dms id <id>] · [agent:dms team] (lead); options since:<2h|3d> limit:<n> before:<id> inside the bracket';
+      const usage = `[agent:dms] ${forms}`;
+      if (intent.bad) return `[agent:dms] bad option ${intent.bad.slice(0, 40)} — ${forms}`;
+      const store = this._dmStoreOf();
+      if (!store || typeof store.search !== 'function') return '[agent:dms] the message store is not available on this host';
+      const stats = store.stats();
+      const sinceTs = Number.isFinite(intent.sinceMs) ? Date.now() - intent.sinceMs : undefined;
+      if (intent.sub === 'team') {
+        let team = null;
+        try { team = this._teamOfOrNull(session); } catch { team = null; }
+        if (!team || team.lead !== session.name || typeof team.name !== 'string' || !team.name) {
+          return '[agent:dms] refused: the team view is for a team lead only';
+        }
+        return formatDmsTeam(team.name, store.teamTraffic({ team: team.name, sinceTs, limit: intent.limit }), stats);
+      }
+      const who = { name: session.name, gen: session.createdAt };
+      if (intent.sub === 'id' && intent.id) return formatDmsBody(store.get({ who, id: intent.id }), stats, intent.id);
+      if (intent.sub === 'find' && intent.words) {
+        return formatDmsList(store.search({ who, query: intent.words, sinceTs, limit: intent.limit, beforeId: intent.beforeId }), stats);
+      }
+      if (intent.sub === 'with' && intent.target) {
+        const at = intent.target.indexOf('@');
+        const withName = at > 0 ? intent.target.slice(0, at) : intent.target;
+        const withPeer = at > 0 ? intent.target.slice(at + 1) : null;
+        return formatDmsList(store.search({ who, withName, withPeer, query: intent.words, sinceTs, limit: intent.limit, beforeId: intent.beforeId }), stats);
+      }
+      return usage;
     }
 
     _dmOnWrite(id, then = null) {

@@ -53,6 +53,29 @@ function parseWho(cleaned) {
   return /^\[agent:who\]\s*$/.test(cleaned) ? { type: 'who' } : null;
 }
 
+const DMS_UNIT_MS = { m: 60 * 1000, h: 60 * 60 * 1000, d: 24 * 60 * 60 * 1000, w: 7 * 24 * 60 * 60 * 1000 };
+
+function parseDms(cleaned) {
+  const m = cleaned.match(/^\[agent:dms(?:\s+([^\]]*?))?\s*\]\s*(.*)$/);
+  if (!m) return null;
+  const toks = (m[1] || '').split(/\s+/).filter(Boolean);
+  const sub = toks.length ? toks.shift().toLowerCase() : null;
+  const out = { type: 'dms', sub, target: null, id: null, words: '', sinceMs: null, limit: null, beforeId: null, bad: null };
+  const rest = [];
+  for (const t of toks) {
+    let o;
+    if ((o = t.match(/^since:(\d{1,5})([mhdw])$/i))) out.sinceMs = Number(o[1]) * DMS_UNIT_MS[o[2].toLowerCase()];
+    else if ((o = t.match(/^limit:(\d{1,3})$/i))) out.limit = Number(o[1]);
+    else if ((o = t.match(/^before:(\S+)$/i))) out.beforeId = o[1];
+    else if (/^(since|limit|before):/i.test(t)) out.bad = out.bad || t;
+    else rest.push(t);
+  }
+  if (sub === 'with') out.target = rest.shift() || null;
+  if (sub === 'id') out.id = rest.shift() || null;
+  out.words = [...rest, m[2].trim()].filter(Boolean).join(' ');
+  return out;
+}
+
 function parseName(cleaned) {
   return /^\[agent:name\]\s*$/.test(cleaned) ? { type: 'name' } : null;
 }
@@ -455,6 +478,7 @@ const CORE_ROWS = [
   { type: 'sub', parse: parseSub, bodyMode: GREEDY },
   { type: 'resend', parse: parseResend, bodyMode: NONE },
   { type: 'who', parse: parseWho, bodyMode: NONE },
+  { type: 'dms', parse: parseDms, bodyMode: NONE },
   { type: 'name', parse: parseName, bodyMode: NONE },
   { type: 'context', parse: parseContext, bodyMode: (i) => (i.sub === 'compact' || i.sub === 'reload' || i.sub === 'clear' ? 'greedy' : 'none'), tools: [CONTEXT_STATUS_TOOL] },
   { type: 'scratch', parse: parseScratch, bodyMode: (i) => (i.sub === 'end' || (i.sub === 'begin' && i.body) ? 'greedy' : 'none') },
@@ -840,7 +864,7 @@ function pluginGrammarLines(intentsList, plugins) {
 // parse nor catalog order, and its omission of `team` is a known gap left as-is.
 // `end` stays last.
 const CORE_VALID_INTENT_NAMES = [
-  'dm', 'sub', 'resend', 'who', 'name', 'context', 'probe', 'scratch', 'memory', 'spawn', 'file', 'exec',
+  'dm', 'dms', 'sub', 'resend', 'who', 'name', 'context', 'probe', 'scratch', 'memory', 'spawn', 'file', 'exec',
   'remind', 'shout', 'team-review', 'review-done', 'task', 'permit', 'term', 'reboot',
 ];
 
