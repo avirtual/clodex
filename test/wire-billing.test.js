@@ -747,7 +747,7 @@ test('billing: a model newer than its family\'s rows warns once and still prices
   const usage = { usageStart: { input_tokens: 1000000 }, usageFinal: { output_tokens: 0 } };
   const newer = billing('messages', { modelResolved: 'claude-opus-5-7', ...usage });
   billing('messages', { modelResolved: 'claude-opus-5-7', ...usage });
-  assert.equal(newer.est_usd, 4.0);
+  assert.equal(newer.est_usd, 5.0);
   assert.equal(newer.unpriced, false);
   assert.equal(err.mock.callCount(), 1);
   assert.match(err.mock.calls[0].arguments[0], /no PRICES entry matches "claude-opus-5-7"/);
