@@ -11,7 +11,7 @@
 // lib/ipc-export.js's ipcRowParts, shared with the export mirror and pinned there.
 
 const { esc } = require('./lib/format');
-const { MAX_EXPORT_LINES, DM_MOVED_LINE, DM_MOVED_EXPORT_HEAD, ipcRowParts, ipcStateKind, formatIpcLine, buildExportText, exportFilename } = require('./lib/ipc-export');
+const { MAX_EXPORT_LINES, DM_MOVED_LINE, ipcRowParts, ipcStateKind, formatIpcLine, buildExportText, exportFilename, exportHeadLines } = require('./lib/ipc-export');
 
 function createIpcLog({ host, openFilePeek, showToast, dmRoute = null }) {
   let ipcLogBody = null;
@@ -33,10 +33,7 @@ function createIpcLog({ host, openFilePeek, showToast, dmRoute = null }) {
   }
 
   function exportIpcLog() {
-    const head = exportDropped > 0
-      ? [`# ${exportDropped} older message(s) dropped (buffer keeps the last ${MAX_EXPORT_LINES})`]
-      : [];
-    if (exportLines.length && dmRoute && dmRoute.storeOn()) head.push(DM_MOVED_EXPORT_HEAD);
+    const head = exportHeadLines({ dropped: exportDropped, lines: exportLines.length, dmMoved: !!(dmRoute && dmRoute.storeOn()) });
     const text = buildExportText(head.concat(exportLines));
     if (!text) return; // nothing logged yet
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));

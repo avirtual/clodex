@@ -49,6 +49,12 @@ function ipcDmHidden(msg, dmInStore) {
   return msg.type === 'spill' && msg.verb === 'dm';
 }
 
+function exportHeadLines({ dropped = 0, lines = 0, dmMoved = false } = {}) {
+  const head = dropped > 0 ? [`# ${dropped} older message(s) dropped (buffer keeps the last ${MAX_EXPORT_LINES})`] : [];
+  if (lines > 0 && dmMoved === true) head.push(DM_MOVED_EXPORT_HEAD);
+  return head;
+}
+
 function formatIpcLine(msg, date) {
   const ts = (date instanceof Date ? date : new Date()).toISOString();
   const { name, session, to } = ipcRowParts(msg);
@@ -74,4 +80,4 @@ function exportFilename(date) {
   return `clodex-ipc-log-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.txt`;
 }
 
-module.exports = { MAX_EXPORT_LINES, DM_MOVED_LINE, DM_MOVED_EXPORT_HEAD, shortSessionId, ipcRowParts, ipcStateKind, ipcDmHidden, formatIpcLine, buildExportText, exportFilename };
+module.exports = { MAX_EXPORT_LINES, DM_MOVED_LINE, DM_MOVED_EXPORT_HEAD, shortSessionId, ipcRowParts, ipcStateKind, ipcDmHidden, exportHeadLines, formatIpcLine, buildExportText, exportFilename };
