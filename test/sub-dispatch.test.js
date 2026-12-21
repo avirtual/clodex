@@ -247,7 +247,7 @@ test('t1719 a dm to <seat>/<name> of a live subagent is queued as a .dm note car
   const r = renames.filter(([, b]) => path.dirname(b) === q);
   assert.strictEqual(r.length, 1);
   assert.match(path.basename(r[0][0]), /^\..*\.tmp$/);
-  assert.deepStrictEqual(h.broadcasts.filter((b) => b.ch === 'ipc-message').map((b) => b.msg), [{ type: 'dm', from: 'seat', to: `seat/${ID}`, body: 'ans' }]);
+  assert.deepStrictEqual(h.broadcasts.filter((b) => b.ch === 'ipc-message').map((b) => b.msg), [{ type: 'dm', unstored: true, from: 'seat', to: `seat/${ID}`, body: 'ans' }]);
   assert.deepStrictEqual(h.injected, [DELIVERED_ALICE]);
   assert.deepStrictEqual(h.gated, []);
 });
