@@ -10,6 +10,7 @@ const { createCliHooks } = require('../../cli-hooks');
 const { pathFor, runDirFor } = require('../../clodex-paths');
 const { bakePrompt, promptCacheDir, readCache, ipcDelta } = require('../../ipc-prompt-cache');
 const { mergeSessionEnv } = require('../../env-scopes');
+const { enqueueNotice, clearNotices, versionNoticeFor, releaseReviewNoticeFor, releasesClodex } = require('../../notice-queue');
 const { processStubs } = require('./process-stubs');
 
 function mkManager(root, overrides = {}) {
@@ -34,6 +35,7 @@ function mkManager(root, overrides = {}) {
     resolveSystemPromptFile: () => null,
     pluginGrammarLines: () => [],
     bakePrompt, promptCacheDir, readCache,
+    enqueueNotice, clearNotices, versionNoticeFor, releaseReviewNoticeFor, releasesClodex, appVersion: '9.9.9',
     ipcDelta: overrides.ipcDelta || ipcDelta,
     ensureDir: (d) => fs.mkdirSync(d, { recursive: true }),
     getPersistence: () => ({

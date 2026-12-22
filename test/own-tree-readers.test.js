@@ -49,7 +49,7 @@ function treeScanSite(text) {
     else if (flat.split('{').length !== flat.split('}').length) while (end < lines.length && !lines[end].startsWith(`${indent}}`)) end++;
     if (!SCAN.test(lines.slice(i, end).join('\n'))) return;
     const params = new Set([...list.matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)/g)].map((p) => p[1]));
-    fns.set(name, { i, end, params, byDefault: anchored(list, i, 0) });
+    fns.set(name, { i, end, params, byDefault: anchored([...list.matchAll(/=\s*([^,]+)/g)].map((p) => p[1]).join(' '), i, 0) });
   });
   const paramsAt = (i) => new Set([...fns.values()].filter((f) => i >= f.i && i < f.end).flatMap((f) => [...f.params]));
   for (let i = 0; i < lines.length; i++) {
