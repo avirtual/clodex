@@ -235,21 +235,37 @@ test('a delete that keeps the worktree keeps the record, so the run stays listed
   } finally { x.h.stop(NAME); }
 });
 
-test('a record removed by any other route leaves no owner behind: nothing is parked and a new seat starts empty', async () => {
+test('a new generation of the name, created after its record went by any other route, sees none of the old runs', async () => {
   const x = mk();
   try {
     await x.start();
     await x.h.m.kill(NAME, { respawn: true });
     await x.gone(NAME);
     const born = x.h.persisted.get(NAME).createdAt;
-    x.h.persisted.delete(NAME);
-    const before = x.parked(NAME);
-    await x.end();
-    assert.deepStrictEqual(x.parked(NAME), before);
     x.h.persisted.set(NAME, { name: NAME, createdAt: born + 1 });
-    await spawn(x.h, NAME);
-    assert.strictEqual(x.h.m.sessions.get(NAME).createdAt, born + 1, 'ENTER: another generation of the name');
+    const fresh = await spawn(x.h, NAME);
+    assert.strictEqual(fresh.createdAt, born + 1, 'ENTER: another generation of the name');
     assert.strictEqual(x.status(NAME), NO_RUNS);
+    await x.end();
+    assert.deepStrictEqual(x.got(RESULT), []);
+  } finally { x.h.stop(NAME); }
+});
+
+test('an untracked run whose seat lost its record by any other route parks nothing', async () => {
+  const x = mk();
+  try {
+    fs.writeFileSync(path.join(x.root, 'library', 'exec', 'quick.json'), JSON.stringify({ ...LONG, timeoutMs: 10000 }));
+    const s = await spawn(x.h, NAME);
+    x.h.persisted.get(NAME).execCommands = ['quick'];
+    x.h.m._handleExecIntent(s, 'quick', '{}');
+    await turns();
+    assert.strictEqual(x.children.length, 1, 'ENTER: the run started');
+    await x.h.m.kill(NAME, { respawn: true });
+    await x.gone(NAME);
+    x.h.persisted.delete(NAME);
+    await x.end();
+    assert.deepStrictEqual(x.parked(NAME), []);
+    assert.ok(x.infos.includes('exec quick by rx: ok (the result had no recipient)'));
   } finally { x.h.stop(NAME); }
 });
 
