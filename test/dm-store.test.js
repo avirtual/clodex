@@ -851,7 +851,7 @@ function watchingFs() {
       return { close() {} };
     },
   });
-  return { spy, fire: (dir, fname) => watchers.get(dir)('change', fname) };
+  return { spy, fire: (dir, fname) => watchers.get(path.join(dir, fname))('change', fname) };
 }
 
 function hookHarness() {

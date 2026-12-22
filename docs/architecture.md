@@ -175,7 +175,7 @@ bundle), whose packaged form is the Docker image under
   refused under the host hold, one row per seat per hold, in
   `suite-hold-notices.json` under the Clodex home; each seat is told once to
   run again, when the hold ends without a restart or at boot after it.
-- **merge-hold.js** — `createMergeHold({fs,git,now,pid,host,instance,isAlive,log})`:
+- **merge-hold.js** — `createMergeHold({fs,git,now,pid,host,hostId,instance,isAlive,log})`:
   the durable merge hold, one record per (repository, target ref) under the git
   common directory, created exclusively so it is also the claim on that ref;
   plus `postMergeVerdict`, which binds a post-merge suite result to the sha it
@@ -253,7 +253,8 @@ bundle), whose packaged form is the Docker image under
 - **operator-records.js** `createOperatorRecords` — reads one project-record scope through `scripts/clodex-records.js` `loadScope` for `/api/op/v1/records`; see [operator-protocol.md](operator-protocol.md).
 - **ticket-activity.js** `createTeamReads` — the activity, cost and releases reads of one team over a time window, computed from the ticket store, the team's cost file and the team root's git tags; served at `/api/op/v1/teams/:team/activity`, `/cost` and `/releases` and to the Assistant's local ports; see [operator-protocol.md](operator-protocol.md).
 - **operator-assistant-*.js** — the terminal assistant's engine, driven by
-  `scripts/assistant-chat.js` ([assistant-chat.md](assistant-chat.md)); its
+  `scripts/assistant-chat.js` ([assistant-chat.md](assistant-chat.md)) and, over a frozen question set, by
+  `scripts/assistant-eval-run.js` ([operator-assistant.md](operator-assistant.md#running-an-evaluation)); its
   system prompt is `resources/operator-assistant/core.md`.
   **operator-assistant-chat.js** `createConversation` (the conversation loop, `CORE_FILE`);
   **operator-assistant-launch.js** argv parsing, key read, child env, clodent check;
@@ -359,6 +360,10 @@ bundle), whose packaged form is the Docker image under
   (70MB/157ms — a sync read is ~10x that and copies the file into memory).
   Never merges the cost scopes (`session-info.js` names them and says why they
   are not interchangeable). Electron-free; in SCANNED_MODULES.
+- **seat-file-watch.js** — `watchSeatFiles`: one file watch per status file a
+  Claude-hook seat's scripts write (`ctx`, `attn.jsonl`, `delivered.jsonl`),
+  created empty first and re-armed on `rename`. `fs` injected; the kqueue facts
+  behind its deferred re-read are in `docs/notes/seat-file-watch.md`.
 - **jsonl-watcher.js** — polls the per-agent transcript symlink, extracts
   assistant turns, emits text/sessionId/activity.
 - **cli-hooks.js** — generates the per-session hook scripts + settings for

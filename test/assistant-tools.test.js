@@ -324,8 +324,8 @@ test('rows shaped like the real store: only the done ticket the loop still holds
   const { tools, proc } = rig({ impl: { board: () => rows } });
   const got = await tools.handle(proc, { tool: 'board', args: {} });
   assert.deepStrictEqual(got.reply.split('\n').slice(1, 5), ['board a: 1 open, 1 in verify, 5 closed', BOARD_RULE, 't2704 open @hand-4 <<< Wire it >>>', 't2708 done, in verify <<< Being verified >>>']);
-  const merging = rig({ impl: { board: () => [{ id: 't1', state: 'done', acceptedAt: 1, mergeWaiting: 'merging', spec: 'm' }, { id: 't2', state: 'done', acceptedAt: 1, spec: 'a' }, { id: 't3', state: 'parked', spec: 'p' }] } });
-  assert.strictEqual((await merging.tools.handle(merging.proc, { tool: 'board', args: {} })).reply.split('\n')[1], 'board a: 0 open, 1 in verify, 2 closed');
+  const merging = rig({ impl: { board: () => [{ id: 't1', state: 'done', acceptedAt: 1, mergeWaiting: 'merging', spec: 'm' }, { id: 't2', state: 'done', acceptedAt: 1, spec: 'a' }, { id: 't3', state: 'parked', spec: 'p' }, { id: 't4', state: 'done', mergeWaiting: 'trunk-held', spec: 'h' }] } });
+  assert.strictEqual((await merging.tools.handle(merging.proc, { tool: 'board', args: {} })).reply.split('\n')[1], 'board a: 0 open, 2 in verify, 2 closed');
 });
 
 test('board with no team under an all-teams mandate returns one count line per visible team', async () => {

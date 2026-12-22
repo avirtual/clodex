@@ -13,7 +13,7 @@ The bound: a hold that ends without a relaunch writes
 free time plus one cap. A request inside the cooldown is not refused; it waits
 UNHELD with the 30-minute cap and its reply names the free time.
 
-An auto-merge reaching the head of the chain while the hold is active is not started: the row stays `mergeWaiting: 'queued'` and `_releaseHostHold` restarts it, or the boot requeue does after a relaunch.
+An auto-merge reaching the head of the chain while the hold is active is not started: the row stays `mergeWaiting: 'queued'` (or `'trunk-held'`, when it already waited behind a merge hold) and `_releaseHostHold` restarts it, or the boot requeue does after a relaunch.
 
 ## FIRE_GRACE_MS
 

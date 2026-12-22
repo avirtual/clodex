@@ -321,6 +321,7 @@ const SCANNED_MODULES = [
   'host-hold.js',
   'suite-hold-notice.js',
   'merge-hold.js',
+  'seat-file-watch.js',
 ];
 
 // NOT scanned: anything under plugins/. This list answers "did an extraction

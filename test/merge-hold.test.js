@@ -17,7 +17,7 @@ const mergeHoldModule = require('../merge-hold');
 const gitWorktree = require('../git-worktree');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
-const { createMergeHold, postMergeVerdict } = mergeHoldModule;
+const { createMergeHold, ensureHostId, postMergeVerdict } = mergeHoldModule;
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -27,7 +27,7 @@ const MERGE = { ticket: 't1', team: 'alpha', teamRoot: '/r', branch: 'tl-1', sit
 function mk(over = {}) {
   const warns = [];
   const hold = createMergeHold({
-    fs, git: gitWorktree, now: () => 1000, pid: 42, host: 'mac', instance: 'one', isAlive: () => true,
+    fs, git: gitWorktree, now: () => 1000, pid: 42, host: 'mac', hostId: 'mac-1', instance: 'one', isAlive: () => true,
     log: { warn: (...a) => warns.push(a.join(' ')) }, ...over,
   });
   return { hold, warns };
@@ -47,7 +47,7 @@ test('two claims on one key: exactly one wins and the loser is handed the winner
   assert.deepStrictEqual(hold.claim(key, MERGE, HOUR), { ok: true });
   const record = {
     v: 1, repo: key.repo, ref: 'refs/heads/master', state: 'claimed', since: 1000,
-    owner: { host: 'mac', pid: 42, instance: 'one', deadline: 3721000 },
+    owner: { host: 'mac', hostId: 'mac-1', pid: 42, instance: 'one', deadline: 3721000 },
     merges: [{ ticket: 't1', team: 'alpha', teamRoot: '/r', branch: 'tl-1', site: '/r', reviewRound: 2 }],
     runs: [], auto: { crash: 0 },
   };
@@ -222,10 +222,10 @@ test('release with a guard leaves a hold that is no longer the caller\'s, and mi
   other.claim(key, { ...MERGE, ticket: 't2' }, HOUR);
   const out = first.release(key, { how: 'green', when: first.mine });
   assert.deepStrictEqual([out.ok, out.error, first.read(key).merges[0].ticket], [false, 'the release was declined', 't2']);
-  for (const [name, over] of [['pid', { pid: 41 }], ['instance', { instance: 'zero' }], ['host', { host: 'box' }]]) {
-    assert.strictEqual(other.mine({ owner: { host: 'mac', pid: 43, instance: 'two', ...over } }), false, name);
+  for (const [name, over] of [['pid', { pid: 41 }], ['instance', { instance: 'zero' }], ['host', { host: 'box' }], ['host id', { hostId: 'mac-2' }], ['no host id', { hostId: undefined }]]) {
+    assert.strictEqual(other.mine({ owner: { host: 'mac', hostId: 'mac-1', pid: 43, instance: 'two', ...over } }), false, name);
   }
-  assert.strictEqual(other.mine({ owner: { host: 'mac', pid: 43, instance: 'two' } }), true);
+  assert.strictEqual(other.mine({ owner: { host: 'mac', hostId: 'mac-1', pid: 43, instance: 'two' } }), true);
   assert.deepStrictEqual([other.mine({}), other.mine(null), other.mine({ unreadable: true })], [false, false, false]);
   assert.strictEqual(other.release(key, { how: 'green', when: other.mine }).ok, true);
 });
@@ -246,20 +246,70 @@ test('a claim that loses to a hold released before it can be read tries once mor
 test('owner liveness', () => {
   const { hold } = mk({ isAlive: (pid) => pid === 42 || pid === 50 });
   for (const [name, owner, live] of [
-    ['this process, this instance', { host: 'mac', pid: 42, instance: 'one', deadline: 1001 }, true],
-    ['this pid, an earlier instance', { host: 'mac', pid: 42, instance: 'zero', deadline: 1001 }, false],
-    ['another live process', { host: 'mac', pid: 50, instance: 'other', deadline: 1001 }, true],
-    ['a dead process', { host: 'mac', pid: 51, instance: 'other', deadline: 1001 }, false],
-    ['a live pid at its deadline', { host: 'mac', pid: 50, instance: 'other', deadline: 1000 }, false],
-    ['a live pid with no deadline', { host: 'mac', pid: 50, instance: 'other' }, false],
-    ['another host, a pid that is dead here', { host: 'box', pid: 51, instance: 'other', deadline: 1001 }, true],
-    ['another host, this pid', { host: 'box', pid: 42, instance: 'other', deadline: 1001 }, true],
-    ['another host at its deadline', { host: 'box', pid: 50, instance: 'other', deadline: 1000 }, false],
+    ['this process, this instance', { host: 'mac', hostId: 'mac-1', pid: 42, instance: 'one', deadline: 1001 }, true],
+    ['this pid, an earlier instance', { host: 'mac', hostId: 'mac-1', pid: 42, instance: 'zero', deadline: 1001 }, false],
+    ['another live process', { host: 'mac', hostId: 'mac-1', pid: 50, instance: 'other', deadline: 1001 }, true],
+    ['a dead process', { host: 'mac', hostId: 'mac-1', pid: 51, instance: 'other', deadline: 1001 }, false],
+    ['a live pid at its deadline', { host: 'mac', hostId: 'mac-1', pid: 50, instance: 'other', deadline: 1000 }, false],
+    ['a live pid with no deadline', { host: 'mac', hostId: 'mac-1', pid: 50, instance: 'other' }, false],
+    ['another host, a pid that is dead here', { host: 'box', hostId: 'mac-1', pid: 51, instance: 'other', deadline: 1001 }, true],
+    ['another host, this pid', { host: 'box', hostId: 'mac-1', pid: 42, instance: 'other', deadline: 1001 }, true],
+    ['another host at its deadline', { host: 'box', hostId: 'mac-1', pid: 50, instance: 'other', deadline: 1000 }, false],
     ['no host recorded', { pid: 51, instance: 'other', deadline: 1001 }, true],
-    ['this host, no usable pid', { host: 'mac', pid: 'x', instance: 'other', deadline: 1001 }, true],
+    ['the same hostname in another container, a pid that is dead here', { host: 'mac', hostId: 'mac-2', pid: 51, instance: 'other', deadline: 1001 }, true],
+    ['the same hostname in another container at its deadline', { host: 'mac', hostId: 'mac-2', pid: 50, instance: 'other', deadline: 1000 }, false],
+    ['a record from before host ids, a pid that is dead here', { host: 'mac', pid: 51, instance: 'other', deadline: 1001 }, true],
+    ['a record from before host ids at its deadline', { host: 'mac', pid: 51, instance: 'other', deadline: 1000 }, false],
+    ['this host, no usable pid', { host: 'mac', hostId: 'mac-1', pid: 'x', instance: 'other', deadline: 1001 }, true],
     ['no owner', undefined, false],
   ]) assert.strictEqual(hold.ownerLive({ owner }), live, name);
   assert.strictEqual(hold.ownerLive(null), false);
+});
+
+test('a store that has no host id of its own judges nobody dead by pid', () => {
+  const { hold } = mk({ hostId: undefined, isAlive: () => false });
+  assert.deepStrictEqual([1001, 1000].map((deadline) => hold.ownerLive({ owner: { host: 'mac', pid: 51, instance: 'other', deadline } })), [true, false]);
+});
+
+const mkHostId = (over = {}) => {
+  const warns = [];
+  const file = path.join(fs.realpathSync(mkTmpRoot('merge-hold-host-')), 'home', 'host-id');
+  let n = 0;
+  const mint = () => { n += 1; return `00000000-0000-4000-8000-00000000000${n}`; };
+  const run = (more = {}) => ensureHostId({ fs, file, mint, log: { warn: (...a) => warns.push(a.join(' ')) }, ...over, ...more });
+  return { file, run, warns };
+};
+
+test('ensureHostId keeps one id per Clodex home across restarts, and another home gets another', () => {
+  const { file, run, warns } = mkHostId();
+  assert.strictEqual(run(), '00000000-0000-4000-8000-000000000001');
+  assert.strictEqual(run(), '00000000-0000-4000-8000-000000000001', 'the second start reads the first one\'s id');
+  assert.strictEqual(run({ fs: { ...fs, writeFileSync: enospc } }), '00000000-0000-4000-8000-000000000001', 'a full disk does not cost a host its id');
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), '00000000-0000-4000-8000-000000000001\n');
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(file)), ['host-id']);
+  const other = mkHostId();
+  assert.strictEqual(other.run({ mint: () => '00000000-0000-4000-8000-0000000000aa' }), '00000000-0000-4000-8000-0000000000aa');
+  assert.deepStrictEqual(warns, []);
+});
+
+test('ensureHostId: two first starts at once agree on one id, and a torn file is replaced', () => {
+  const { file, run } = mkHostId();
+  let inner = null;
+  const outer = run({ fs: { ...fs, linkSync: (...a) => { if (!inner) inner = run(); return fs.linkSync(...a); } } });
+  assert.strictEqual(inner, '00000000-0000-4000-8000-000000000002', 'ENTER: the other start ran inside the window');
+  assert.strictEqual(outer, inner);
+  fs.writeFileSync(file, '00000000-00');
+  assert.strictEqual(run(), '00000000-0000-4000-8000-000000000003');
+  assert.strictEqual(run(), '00000000-0000-4000-8000-000000000003');
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(file)), ['host-id']);
+});
+
+test('ensureHostId: a home that cannot be written or read still yields an id, and says so', () => {
+  for (const broken of [{ writeFileSync: enospc }, { linkSync: enospc }, { readFileSync: enospc }]) {
+    const { run, warns } = mkHostId({ fs: { ...fs, ...broken } });
+    assert.match(run(), /^00000000-/);
+    assert.match(warns.join('\n'), /the host id .* could not be kept.*ENOSPC/);
+  }
 });
 
 test('keyFor: one repository is one key from every worktree, and no git answer is no key', async () => {
@@ -382,10 +432,13 @@ test('the engine builds one store on its own dependencies and hands it to the ti
   createEngine({ userDataPath: tmp, seams: { noSeed: true, registryDir: path.join(tmp, 'clodex-home') }, log });
   assert.strictEqual(built.length, 2);
   const [{ deps, hold }, second] = built;
-  const { instance, isAlive, log: wiredLog, ...rest } = deps;
+  const { instance, hostId, isAlive, log: wiredLog, ...rest } = deps;
   assert.deepStrictEqual(rest, { fs, git: gitWorktree, now: Date.now, pid: process.pid, host: os.hostname() });
   assert.match(instance, /^[0-9a-f-]{36}$/);
   assert.notStrictEqual(second.deps.instance, instance);
+  assert.match(hostId, /^[0-9a-f-]{36}$/);
+  assert.strictEqual(second.deps.hostId, hostId, 'a second start in one home is the same host');
+  assert.strictEqual(fs.readFileSync(path.join(tmp, 'clodex-home', 'host-id'), 'utf8'), `${hostId}\n`);
   assert.deepStrictEqual([isAlive(process.pid), isAlive(0)], [true, false]);
   assert.strictEqual(typeof wiredLog.warn, 'function');
   assert.strictEqual(ticketDeps.length, 2, 'ENTER: both engines built their ticket methods');

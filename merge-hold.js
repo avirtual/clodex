@@ -7,6 +7,7 @@ const STATES = ['claimed', 'verifying', 'unverified'];
 const RELEASES = ['green', 'reverted', 'override', 'claim-dropped'];
 const KEEP_RUNS = 6;
 const OWNER_GRACE_MS = 2 * 60 * 1000;
+const HOST_ID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const why = (e) => String((e && e.message) || e);
 
@@ -16,6 +17,41 @@ function holdsDir(repo) {
 
 function isRecord(r) {
   return !!r && typeof r === 'object' && r.v === RECORD_VERSION && STATES.includes(r.state) && Array.isArray(r.merges);
+}
+
+function ensureHostId({ fs, file, mint, log }) {
+  const id = mint();
+  const kept = () => {
+    let text;
+    try {
+      text = fs.readFileSync(file, 'utf8').trim();
+    } catch (e) {
+      if (e && e.code === 'ENOENT') return null;
+      throw e;
+    }
+    return HOST_ID_RE.test(text) ? text : null;
+  };
+  const tmp = `${file}.${id}.tmp`;
+  try {
+    const found = kept();
+    if (found) return found;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, `${id}\n`, { flag: 'wx' });
+    try {
+      fs.linkSync(tmp, file);
+    } catch (e) {
+      if (!e || e.code !== 'EEXIST') throw e;
+      const other = kept();
+      if (other) return other;
+      fs.renameSync(tmp, file);
+    }
+    return kept() || id;
+  } catch (e) {
+    log.warn('merge-hold', `the host id ${file} could not be kept, so a merge hold this run leaves behind reads as another host's until its deadline — ${why(e)}`);
+    return id;
+  } finally {
+    try { fs.unlinkSync(tmp); } catch {}
+  }
 }
 
 function postMergeVerdict(suite, bound) {
@@ -37,7 +73,7 @@ function postMergeVerdict(suite, bound) {
   return undecided('red-unattributed');
 }
 
-function createMergeHold({ fs, git, now, pid, host, instance, isAlive, log }) {
+function createMergeHold({ fs, git, now, pid, host, hostId, instance, isAlive, log }) {
   async function keyFor(dir, target) {
     try {
       if (typeof target !== 'string' || !target) return { ok: false, error: 'no merge target given' };
@@ -64,20 +100,24 @@ function createMergeHold({ fs, git, now, pid, host, instance, isAlive, log }) {
 
   function owner(ceilingMs) {
     if (!Number.isFinite(ceilingMs) || ceilingMs < 0) throw new Error(`a merge-hold owner needs the ceiling of its next step in ms, got ${ceilingMs}`);
-    return { host, pid, instance, deadline: now() + ceilingMs + OWNER_GRACE_MS };
+    return { host, hostId, pid, instance, deadline: now() + ceilingMs + OWNER_GRACE_MS };
+  }
+
+  function here(o) {
+    return !!host && !!hostId && o.host === host && o.hostId === hostId;
   }
 
   function ownerLive(record) {
     const o = record && record.owner;
     if (!o || !(now() < o.deadline)) return false;
-    if (!host || o.host !== host || !Number.isInteger(o.pid) || o.pid <= 0) return true;
+    if (!here(o) || !Number.isInteger(o.pid) || o.pid <= 0) return true;
     if (!isAlive(o.pid)) return false;
     return o.pid !== pid || o.instance === instance;
   }
 
   function mine(record) {
     const o = record && record.owner;
-    return !!o && o.pid === pid && o.instance === instance && o.host === host;
+    return !!o && o.pid === pid && o.instance === instance && here(o);
   }
 
   function writeNew(file, text) {
@@ -209,4 +249,4 @@ function createMergeHold({ fs, git, now, pid, host, instance, isAlive, log }) {
   return { keyFor, read, claim, update, release, owner, ownerLive, mine, list, postMergeVerdict };
 }
 
-module.exports = { createMergeHold, postMergeVerdict };
+module.exports = { createMergeHold, ensureHostId, postMergeVerdict };

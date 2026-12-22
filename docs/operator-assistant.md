@@ -197,6 +197,22 @@ While a reply to a message sent from that page is still running, the message sho
 
 Who can reach it: anyone holding the remote server's token (on a loopback bind with no token, any local client the server already trusts), which includes a peer Clodex that dials this one with that token. A suite-scoped token cannot. With the setting off, every route answers 404 and nothing about the Assistant goes out on the event stream; with it on, the stream carries only a revision number, and the page fetches the conversation itself.
 
+## Running an evaluation
+
+`scripts/assistant-eval-run.js` asks every item of a frozen question set and saves the answers for a scorer. The set and its rubric are kept outside this repo; the script takes only the id, records, cutoff, earlier turns and question of an item, never the expected answer, and never scores.
+
+    node scripts/assistant-eval-run.js --corpus <file> --eval <eval.js> --out <dir> --backend plan --items all --samples 1
+
+As written this only prints the plan and the number of turns: add `--max-turns <n>` to run. `<n>` is the total for the run and cannot be passed; a consult or a hand-over counts as a turn too. `--items` takes ids separated by commas, `--model` a model id, and `--dry` uses the test fixtures and spends nothing.
+
+Each question gets a new Assistant home, the records its item may see, a clock set to the item's cutoff and its earlier turns. A question whose item has one project is addressed to that project; one with several goes to the general assistant. No router runs, on either account. Live reads answer that they have no source, and acting is a dry run: an act is written down and nothing is sent.
+
+- `--backend api` needs `--i-have-the-operators-word` as well.
+- `--backend plan` does not start while an API key variable or any `ANTHROPIC_` variable is set, which is so inside a Clodex session: start it under `env -i` with `PATH`, `HOME`, `USER` and `TMPDIR`. A key source other than the plan login, or a plan limit, stops the whole run.
+- `--out` must be outside the repo. One directory holds one set, one model per account, and either dry or real answers.
+
+An answer is `<out>/<backend>/<item>/<sample>.json`; `RUN.json` lists what was run, the totals and what failed. A failed question leaves `<sample>.failed.json`, and running the same command again asks only what has no answer yet (`--force` asks all again; an old answer is removed when its repeat fails). Each file names the commit that produced it. At the end every file under `--out` is searched for keys and tokens; a hit is named and the exit code is 1.
+
 ## Seeing what it sends
 
 When the seat proxy is enabled (Preferences: `proxyEnabled`, `proxyUrl`) and answers its `/_identity` probe at the moment a process starts, each member and the worker send their model requests through it as the routes `assistant-<member>` (a topic as `assistant-clodex.assistant`) and `assistant-worker`, so they appear in wirescope like any session. The proxy's standard rewrites apply to them as to every seat (tool sorting, cache-marker placement); Clodex adds no strip level, auto-compact or hold, since they are not sessions. With the proxy off or not answering, the process starts direct, as before; a changed setting applies at the next process start. If the proxy goes away mid-turn, the process is stopped and the turn is retried once on a fresh start (which checks again), unless the turn already made a call other than a read, in which case it fails with an error. Each start, and each such restart, is a line in the **Activity** tab.

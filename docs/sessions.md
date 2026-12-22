@@ -551,9 +551,13 @@ bytes, the user's backup restored.
 Callbacks: `onText` → intent scan · `onSessionId` →
 `persistence.setSessionId` (+ sessionIds history) · `onActivity` → UI dot ·
 `onCompactSummary` → `_fireCompactContinuation` · `onFileTouches` → 📄
-telemetry. Claude side-channels ride `fs.watch` on the `run/<name>/` dir:
+telemetry. Claude side-channels ride one `fs.watch` per file in `run/<name>/`
+(`watchSeatFiles`, seat-file-watch.js; the dir itself is not watched):
 `ctx` (statusline-written context numbers → `session-ctx` + ctxwarn
-reminder file) and `attn.jsonl` (Notification hook → attention state); stream
+reminder file), `attn.jsonl` (Notification hook → attention state) and
+`delivered.jsonl` (parked-DM drain hook → `delivered` rows). Each is created
+empty before its watch opens, and every reader treats an empty file as an absent
+one. A new side-channel file needs its own row in the `ctxWatcher` list; stream
 seats derive the same numbers from the assistant usage of each turn (no ctxwarn
 file).
 
