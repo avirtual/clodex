@@ -7122,3 +7122,44 @@ test('t2944: _claimLanding — a dead claim is matched to the commit that was re
   await bootLoop(f);
   assert.deepStrictEqual([holdOf(repo).state, holdOf(repo).merges[0].sha], ['unverified', sha]);
 });
+
+test('t2944: a hold another process takes while the verify gets ready is not taken over', async () => {
+  const { testMergeHold } = require('./lib/merge-hold-fixture');
+  const real = require('../git-worktree');
+  const other = testMergeHold({ pid: process.ppid });
+  let armed = false;
+  let taken = null;
+  const { repo, f } = await heldFixture({ gitOver: { isDirty: async (...a) => {
+    const out = await real.isDirty(...a);
+    if (armed && !taken) {
+      const key = await other.keyFor(repo.dir, 'master');
+      taken = other.update(key, (r) => ({ ...r, state: 'verifying', owner: other.owner(60000) }));
+    }
+    return out;
+  } } }, []);
+  armed = true;
+  const said = await leadVerb(f, 'verify');
+  assert.strictEqual(taken.ok, true, 'ENTER');
+  assert.deepStrictEqual(said, ['error: the merge hold on master could not be taken for a run (the update was declined); nothing was started']);
+  assert.deepStrictEqual(holdOf(repo), taken.record);
+});
+
+test('t2944: verify on a held staging merge runs the suite there, and an undecided run keeps the hold', async () => {
+  const repo = mkRepo();
+  git(repo.dir, ['checkout', '-q', '-b', 'stage-1']);
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  git(repo.dir, ['merge', '-q', '--no-ff', '-m', 'Merge t1: the work', 'tl-1']);
+  const sha = git(repo.dir, ['rev-parse', 'HEAD']);
+  const f = mkMerge({ repo, suite: 'crash', ticketOver: { ...WAITING, staging: 'stage-1', mergeWaiting: 'merging' }, bootTeams: true });
+  f.team.trunk = 'master';
+  const past = require('./lib/merge-hold-fixture').testMergeHold();
+  const key = await past.keyFor(repo.dir, 'stage-1');
+  past.claim(key, { ticket: 't1', team: 'team', teamRoot: repo.dir, branch: 'tl-1', site: repo.dir, sha, headBefore: repo.baseSha, reviewRound: 1 }, 60000);
+  past.update(key, (r) => ({ ...r, state: 'verifying', owner: past.owner(60000) }));
+  await leadVerb(f, 'verify');
+  assert.deepStrictEqual([holdOf(repo, 'stage-1').state, holdOf(repo, 'stage-1').cause.code, f.one().closedOut], ['unverified', 'no-totals', undefined]);
+  plantRunner(repo, 'green');
+  await leadVerb(f, 'verify');
+  assert.deepStrictEqual([holdOf(repo, 'stage-1'), f.landed().length], [null, 1]);
+  assert.match(f.landed()[0].body, /Suite on stage-1 after the merge: 5\/5 passing/);
+});
