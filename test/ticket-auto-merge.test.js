@@ -2891,6 +2891,7 @@ function spyQueue(f) {
 function bootLoop(f) {
   f.m.startTicketWatchdog(3_600_000);
   clearInterval(f.m._ticketWatchdogTimer);
+  f.m._ticketWatchdogTimer = null;
   return f.m._bootRequeue;
 }
 
@@ -6974,10 +6975,11 @@ test('t2944: a hold left by a stopped process of this host is verified without a
 });
 
 test('t2944: _settleHold, _tellHoldRun — the lead of a waiting team verifies the hold of another team: an undecided run tells both leads, a green settles the other ticket and starts the waiting merge', async () => {
-  const { repo, f, sha } = await heldFixture();
+  const teams = {};
+  const { repo, f, sha } = await heldFixture({ extraDeps: { loadManifest: (n) => teams[n] } });
   const beta = { ...f.team, name: 'beta', lead: 'b-lead' };
   f.seat('b-lead');
-  f.deps.loadManifest = (n) => ({ team: f.team, beta })[n];
+  Object.assign(teams, { team: f.team, beta });
   f.tstore.save(f.team.root, f.tstore.load(f.team.root).map((t) => (t.id === 't2' ? { ...t, team: 'beta' } : t)));
   await f.m._queueAutoMerge(beta, 't2', LANDED, ACCEPT);
   await leadVerb(f, 'verify', { id: 't2', team: beta });
