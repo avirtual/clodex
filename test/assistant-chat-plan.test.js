@@ -111,11 +111,12 @@ async function signalled(fake, signal, ready) {
   await ready(w, child);
   assert.deepStrictEqual(left(w.home), ['service.lock', 'proc.json']);
   child.kill(signal);
-  child.kill(signal);
   assert.deepStrictEqual([await closed, left(w.home)], [[{ SIGTERM: 143, SIGHUP: 129 }[signal], null], []], out);
   await until(() => !w.log().some((l) => l.spawn && alive(l.pid)), 'every fake claude is gone');
+  return w;
 }
 
+const interrupts = (w) => w.log().filter((l) => l.in && l.in.type === 'control_request').length;
 const quietLines = (w) => w.log().filter((l) => l.in && l.in.shouldQuery === false).length;
 const asked = (w) => w.log().filter((l) => l.in && l.in.type === 'user' && l.in.shouldQuery !== false).length;
 
@@ -128,9 +129,10 @@ test('a SIGTERM after the second turn, input still open, removes the lock and th
   });
 });
 
-test('a SIGHUP during a turn stops the turn and cleans up the same way', async () => {
-  await signalled({ hang: true }, 'SIGHUP', async (w, child) => {
+test('a SIGHUP during a turn interrupts it and cleans up the same way, although the signal comes again meanwhile', async () => {
+  const ended = await signalled({ hang: true, signalAgain: 'SIGHUP' }, 'SIGHUP', async (w, child) => {
     child.stdin.write('@clodex one\n');
     await until(() => asked(w) === 1, 'the turn reached the CLI');
   });
+  assert.strictEqual(interrupts(ended), 1);
 });

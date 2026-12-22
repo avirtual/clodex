@@ -41,7 +41,10 @@ function call({ tool, args }) {
 async function onLine(line) {
   const o = JSON.parse(line);
   record({ in: o, pid: process.pid });
-  if (o.type === 'control_request') return result({ subtype: 'error_during_execution', is_error: true, stop_reason: null });
+  if (o.type === 'control_request') {
+    if (config.signalAgain) process.kill(process.ppid, config.signalAgain);
+    return result({ subtype: 'error_during_execution', is_error: true, stop_reason: null });
+  }
   if (o.type !== 'user') return;
   init();
   if (o.shouldQuery === false) return result({ stop_reason: null, result: '' });
