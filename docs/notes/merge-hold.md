@@ -45,14 +45,25 @@ would take a live claim for a dead one. A caller that moves the record to
 The deadline exists because a reused pid would otherwise look live for ever. An
 unreadable record has no live owner, so check `unreadable` first.
 
-A pid means nothing outside its pid namespace: a process in a container and one
-on the host that share the repository through a mount read each other's live
-owner as dead.
+A pid means nothing outside its host: a process in a container and one on the
+Mac that share the repository through a mount cannot see each other's pids. An
+owner with another `host`, no `host`, or no usable pid is therefore live until
+its deadline, and only the deadline ends it. Two containers given the same
+hostname are not told apart.
+
+## mine
+
+A caller that ran for minutes passes `when: hold.mine` to `release` and checks
+it inside `update`: the deadline is wall clock, so a laptop asleep during a
+suite is enough for another process to take the ref in the meantime.
 
 ## update
 
-`fn` gets a copy and returns the whole next record; a falsy return declines. It
-is atomic within one process because it never awaits. Between two processes the
+`fn` gets a copy and returns the whole next record; a falsy return declines. A
+`claimed` or `verifying` record without an owner deadline is refused: it would
+read as dead at once. The temporary file is not named after the ref, because a
+long ref would then pass `claim` and fail every `update` after its merge landed.
+It is atomic within one process because it never awaits. Between two processes the
 rename is not a compare-and-swap: the last writer wins.
 
 ## release
@@ -68,4 +79,8 @@ nothing. A run that never started (`held`, or ended before HEAD was read on
 either side) has no before/after sha to compare, so only `now` is checked and
 its own cause is reported; otherwise every held run would read as `head-moved`.
 
-A non-zero exit with zero failing tests is `red-unattributed`, never a revert.
+A non-zero exit with zero failing tests is `red-unattributed`, never a revert. A
+run with no exit code was killed, so its `TOTALS` line decides nothing.
+
+`dirty` must be the boolean `false`: `gitWorktree.isDirty` returns `{ ok, dirty }`,
+so the caller passes `r.ok ? r.dirty : true`.

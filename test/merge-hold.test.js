@@ -3,6 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
@@ -26,7 +27,7 @@ const MERGE = { ticket: 't1', team: 'alpha', teamRoot: '/r', branch: 'tl-1', sit
 function mk(over = {}) {
   const warns = [];
   const hold = createMergeHold({
-    fs, git: gitWorktree, now: () => 1000, pid: 42, instance: 'one', isAlive: () => true,
+    fs, git: gitWorktree, now: () => 1000, pid: 42, host: 'mac', instance: 'one', isAlive: () => true,
     log: { warn: (...a) => warns.push(a.join(' ')) }, ...over,
   });
   return { hold, warns };
@@ -46,7 +47,7 @@ test('two claims on one key: exactly one wins and the loser is handed the winner
   assert.deepStrictEqual(hold.claim(key, MERGE, HOUR), { ok: true });
   const record = {
     v: 1, repo: key.repo, ref: 'refs/heads/master', state: 'claimed', since: 1000,
-    owner: { pid: 42, instance: 'one', deadline: 3721000 },
+    owner: { host: 'mac', pid: 42, instance: 'one', deadline: 3721000 },
     merges: [{ ticket: 't1', team: 'alpha', teamRoot: '/r', branch: 'tl-1', site: '/r', reviewRound: 2 }],
     runs: [], auto: { crash: 0 },
   };
@@ -187,15 +188,75 @@ test('a claim or an owner without the ceiling of its step is refused', () => {
   assert.throws(() => hold.owner(NaN), /ceiling/);
 });
 
+test('update names its temporary file apart from the ref, so a ref that can be claimed can be updated', () => {
+  const repo = fs.realpathSync(mkTmpRoot('merge-hold-long-'));
+  const name = `refs%2Fheads%2F${'x'.repeat(225)}.json`;
+  const key = { repo, ref: `refs/heads/${'x'.repeat(225)}`, file: path.join(repo, 'clodex', 'merge-holds', name) };
+  const { hold } = mk({ instance: 'i'.repeat(36) });
+  assert.strictEqual(name.length, 245, 'ENTER: within one file name, and past it with a suffix');
+  assert.deepStrictEqual(hold.claim(key, MERGE, HOUR), { ok: true });
+  assert.strictEqual(hold.update(key, (r) => ({ ...r, state: 'unverified' })).ok, true);
+  assert.deepStrictEqual(entries(key), [name]);
+});
+
+test('update refuses a claimed or verifying record without an owner deadline', () => {
+  const key = mkKey();
+  const { hold } = mk();
+  hold.claim(key, MERGE, HOUR);
+  assert.strictEqual(hold.update(key, (r) => ({ ...r, state: 'unverified' })).ok, true);
+  for (const owner of [undefined, { pid: 42, instance: 'one' }]) {
+    const out = hold.update(key, (r) => ({ ...r, state: 'verifying', owner }));
+    assert.deepStrictEqual([out.ok, out.error], [false, 'a verifying merge hold needs an owner with a deadline']);
+  }
+  assert.strictEqual(hold.read(key).state, 'unverified');
+  assert.strictEqual(hold.update(key, (r) => ({ ...r, state: 'verifying', owner: hold.owner(HOUR) })).ok, true);
+});
+
+test('release with a guard leaves a hold that is no longer the caller\'s, and mine tells it apart', () => {
+  const key = mkKey();
+  const first = mk().hold;
+  first.claim(key, MERGE, HOUR);
+  assert.strictEqual(first.mine(first.read(key)), true);
+  first.release(key, 'claim-dropped');
+  const other = mk({ pid: 43, instance: 'two' }).hold;
+  other.claim(key, { ...MERGE, ticket: 't2' }, HOUR);
+  const out = first.release(key, { how: 'green', when: first.mine });
+  assert.deepStrictEqual([out.ok, out.error, first.read(key).merges[0].ticket], [false, 'the release was declined', 't2']);
+  for (const [name, over] of [['pid', { pid: 41 }], ['instance', { instance: 'zero' }], ['host', { host: 'box' }]]) {
+    assert.strictEqual(other.mine({ owner: { host: 'mac', pid: 43, instance: 'two', ...over } }), false, name);
+  }
+  assert.strictEqual(other.mine({ owner: { host: 'mac', pid: 43, instance: 'two' } }), true);
+  assert.deepStrictEqual([other.mine({}), other.mine(null), other.mine({ unreadable: true })], [false, false, false]);
+  assert.strictEqual(other.release(key, { how: 'green', when: other.mine }).ok, true);
+});
+
+test('a claim that loses to a hold released before it can be read tries once more', () => {
+  const key = mkKey();
+  const other = mk({ pid: 43, instance: 'two' }).hold;
+  other.claim(key, { ...MERGE, ticket: 't2' }, HOUR);
+  const { hold, warns } = mk({ fs: { ...fs, readFileSync: (...a) => {
+    if (a[0] === key.file && fs.existsSync(key.file)) fs.unlinkSync(key.file);
+    return fs.readFileSync(...a);
+  } } });
+  assert.deepStrictEqual(hold.claim(key, MERGE, HOUR), { ok: true });
+  assert.deepStrictEqual(warns, []);
+  assert.strictEqual(other.read(key).merges[0].ticket, 't1');
+});
+
 test('owner liveness', () => {
   const { hold } = mk({ isAlive: (pid) => pid === 42 || pid === 50 });
   for (const [name, owner, live] of [
-    ['this process, this instance', { pid: 42, instance: 'one', deadline: 1001 }, true],
-    ['this pid, an earlier instance', { pid: 42, instance: 'zero', deadline: 1001 }, false],
-    ['another live process', { pid: 50, instance: 'other', deadline: 1001 }, true],
-    ['a dead process', { pid: 51, instance: 'other', deadline: 1001 }, false],
-    ['a live pid at its deadline', { pid: 50, instance: 'other', deadline: 1000 }, false],
-    ['a live pid with no deadline', { pid: 50, instance: 'other' }, false],
+    ['this process, this instance', { host: 'mac', pid: 42, instance: 'one', deadline: 1001 }, true],
+    ['this pid, an earlier instance', { host: 'mac', pid: 42, instance: 'zero', deadline: 1001 }, false],
+    ['another live process', { host: 'mac', pid: 50, instance: 'other', deadline: 1001 }, true],
+    ['a dead process', { host: 'mac', pid: 51, instance: 'other', deadline: 1001 }, false],
+    ['a live pid at its deadline', { host: 'mac', pid: 50, instance: 'other', deadline: 1000 }, false],
+    ['a live pid with no deadline', { host: 'mac', pid: 50, instance: 'other' }, false],
+    ['another host, a pid that is dead here', { host: 'box', pid: 51, instance: 'other', deadline: 1001 }, true],
+    ['another host, this pid', { host: 'box', pid: 42, instance: 'other', deadline: 1001 }, true],
+    ['another host at its deadline', { host: 'box', pid: 50, instance: 'other', deadline: 1000 }, false],
+    ['no host recorded', { pid: 51, instance: 'other', deadline: 1001 }, true],
+    ['this host, no usable pid', { host: 'mac', pid: 'x', instance: 'other', deadline: 1001 }, true],
     ['no owner', undefined, false],
   ]) assert.strictEqual(hold.ownerLive({ owner }), live, name);
   assert.strictEqual(hold.ownerLive(null), false);
@@ -296,6 +357,7 @@ for (const [name, suite, bound, verdict, code] of [
   ['the run ended before it read HEAD', KILLED, { before: null, after: null, branchOk: false }, 'undecided', 'error'],
   ['no suite result at all', null, {}, 'undecided', 'error'],
   ['non-zero exit with zero failing tests', { ran: true, green: false, slowOnly: false, code: 1, totals: { pass: 10, fail: 0, tests: 10 } }, {}, 'undecided', 'red-unattributed'],
+  ['failing tests, then killed by a signal', { ...RED, code: null }, {}, 'undecided', 'error'],
   ['ran, not green, no totals', { ran: true, green: false, slowOnly: false, code: 1 }, {}, 'undecided', 'red-unattributed'],
 ]) {
   test(`postMergeVerdict: ${name}`, () => {
@@ -321,7 +383,7 @@ test('the engine builds one store on its own dependencies and hands it to the ti
   assert.strictEqual(built.length, 2);
   const [{ deps, hold }, second] = built;
   const { instance, isAlive, log: wiredLog, ...rest } = deps;
-  assert.deepStrictEqual(rest, { fs, git: gitWorktree, now: Date.now, pid: process.pid });
+  assert.deepStrictEqual(rest, { fs, git: gitWorktree, now: Date.now, pid: process.pid, host: os.hostname() });
   assert.match(instance, /^[0-9a-f-]{36}$/);
   assert.notStrictEqual(second.deps.instance, instance);
   assert.deepStrictEqual([isAlive(process.pid), isAlive(0)], [true, false]);

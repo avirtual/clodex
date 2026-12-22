@@ -519,6 +519,9 @@ The merge lands the commit the reviewer read, not the branch ref: the verify ste
 An auto-merge carries a `mergeWaiting` stamp from the ACCEPT until it finishes: `queued` while it waits its turn on the merge chain, `suite-in-flight` while it is deferred behind a lock, and `merging` (with `mergeWaitingSha`) once the merge commit is on the trunk and its post-merge suite runs. A post-merge suite that fell back from a runner also carries `mergeWaitingHome` (`since`, `limitMin`), dropped when the merge ends.
 At boot a `queued` or `suite-in-flight` row whose branch is not yet on the target is requeued with a fresh twenty-minute cap; a `suite-in-flight` row already on the target was landed by hand and only loses its stamp.
 A `merging` row, or a `queued` one already on the target, means a merge reached the trunk without a finished suite: boot never requeues or forgets it, but stamps `mergeError: unexpected` and escalates it as unverified with the `git revert -m 1` command for its sha.
+A merge onto a branch is held from just before `git merge` until its result is known, by one record per repository and target branch at `<git common dir>/clodex/merge-holds/<ref, percent-encoded>.json`; every team and every Clodex on that repository meets at that file, and any record there refuses another merge onto the branch. A green run on the merge commit ends the hold, and so does a clean revert.
+The loop reverts a merge only when the post-merge suite ran to its end, printed its `TOTALS` line with at least one failing test, and HEAD of the merge checkout was that merge, on the target branch with a clean tree, before the run, after it and right before the revert. A run killed at its limit, one with no `TOTALS` line or zero tests, a non-zero exit with no failing test, a HEAD that moved during the run (a green result is discarded too), a checkout left dirty, a revert that failed, and a revert refused because another suite holds the lock all keep the merge: the ticket is stamped `mergeError: unverified` with a `mergeHold` (`ref`, `sha`, `cause`, `since`), the hold stays, and the lead gets `merge: unverified` with the cause, the route, the elapsed time, the limits and both shas.
+A merge that meets a standing hold stops at `merge: trunk-held`, naming the merge it is held for; it is not queued again. For now a hold is ended by hand: verify the branch or revert the merge, then delete the record file the notice names. A hold left by an app that stopped mid-suite is ended the same way. A record is a live claim until its deadline when its owner is on another host. `merge: hold-unreadable` (git could not name the repository) and `merge: hold-unwritable` merged nothing.
 The wait and its escalation name the tree whose suite holds the lock, read from the `tree` file the runner writes beside `pid`.
 A change of holder pid between samples resets the twenty-minute budget, since a succession of suites is not one stall; a one-hour cap from the first deferral still escalates and says how many distinct holders it saw.
 An `[agent:reboot]` holds while a merge or its post-merge suite is in flight, like an exec run, and the held line names the ticket.
@@ -775,11 +778,11 @@ only the merged arm removes anything:
 
 | reply says | arm | closes the ticket out? |
 |---|---|---|
-| `NOT accepted — the post-merge suite has not answered yet` | the merge is on the trunk and its suite is still running; a red suite reverts it | no, and nothing is touched — accept again after the MERGED or MERGE FAILED notice |
+| `NOT accepted — the post-merge suite has not answered yet` | the merge is on the trunk and its suite is still running; a failing test reverts it | no, and nothing is touched — accept again after the MERGED or MERGE FAILED notice |
 | `accepted — no ticket branch recorded` | worked in the shared checkout, so there is no tree or ref to remove; a one-shot seat is archived, unless it holds another open ticket (archived when that one closes); any other seat left as it is | yes |
 | `accepted, but the merge check could NOT run` | git could not answer; treated as not merged | no — accept again once it can |
 | `accepted, but branch X is NOT merged into` | the branch is not in the trunk | no — merge it, then accept again |
-| `stamped this ticket MERGE FAILED at` | the branch is an ancestor, but the loop gave up at a merge step, so that proves nothing | yes; the mark is cleared on every step. On `revert-blocked` the branch is already in the trunk, so a second accept is the one thing not to do |
+| `stamped this ticket MERGE FAILED at` | the branch is an ancestor, but the loop gave up at a merge step, so that proves nothing | yes; the mark is cleared on every step. On `unverified` (and `revert-blocked` on an older row) the branch is already in the trunk, so a second accept is the one thing not to do before the trunk is verified |
 | `accepted — merged into`, `accepted — branch X has 0 commits beyond`, or `is an ancestor of` with no `MERGE FAILED` clause | merged: the matrix below | yes |
 
 A branchless ticket closed done by a one-shot seat is closed out at once and the seat archived; `task accept` on it is then a no-op, and a `task reject` on it reaches no seat and its ack says so.
@@ -827,7 +830,9 @@ Destruction is gated on the tree read after the seat exited: a loop-minted seat 
   undoes a red merge with `git revert -m 1`, which leaves the merge commit an
   ancestor, so the ancestor test answers merged over work no longer in the
   trunk's tree. The reply names the failing step: on `suite` the loop merged
-  and reverted — confirm the trunk still has the merge; on `revert-blocked` it
+  and reverted — confirm the trunk still has the merge; on `unverified` the
+  trunk carries the merge, its suite gave no usable result and the hold stands,
+  whatever you accept; on `revert-blocked` (older rows) it
   merged and deliberately did not revert, so the trunk has it and a revert is
   owed — revert and re-review, never accept again; on `unexpected` the
   escalation says whether a merge was made; on any other step no merge commit

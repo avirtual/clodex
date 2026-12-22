@@ -140,10 +140,10 @@ teammate.
   `!! MERGE FAILED` keeps tree and branch (unless it is measured at 0 commits
   past the fork point) and clears the mark, so a second accept would tear down
   normally — act on the failing step first: `suite` — confirm the trunk still
-  has the merge; `revert-blocked` — it is in the trunk and a revert is owed:
-  revert and re-review, never accept again; `unexpected` — the escalation says
-  whether a merge was made; any other step made no merge, so an ancestor branch
-  means someone merged by hand. The teardown matrix is in Clodex's
+  has the merge; `unverified` (once `revert-blocked`) — in the trunk,
+  undecided, and holds it: verify or revert, never accept before; `unexpected`
+  — the escalation says whether it merged; any other step merged nothing, so an
+  ancestor branch was merged by hand. The teardown matrix is in Clodex's
   `docs/teams.md`.
 - `[agent:task list]` — the open board, the last few closed, and a count of
   the rest. There is no `rejected` filter; an unknown one bounces with the

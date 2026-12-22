@@ -1192,7 +1192,7 @@ const {
 } = require('./plugin-prompt-refs');
 const gitWorktree = require('./git-worktree');
 const { createMergeHold } = require('./merge-hold');
-const mergeHold = createMergeHold({ fs, git: gitWorktree, now: Date.now, pid: process.pid, instance: crypto.randomUUID(), isAlive, log });
+const mergeHold = createMergeHold({ fs, git: gitWorktree, now: Date.now, pid: process.pid, host: os.hostname(), instance: crypto.randomUUID(), isAlive, log });
 // setEnabled reaches the loader through a getter: it is constructed after the
 // host, so a captured value would stay null for the app's life.
 const { createPluginLoader } = require('./plugin-loader');

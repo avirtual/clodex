@@ -414,6 +414,7 @@ function mkLoop({
     // The REAL module, deliberately: see the header. A stub here would assert
     // only that the loop calls the functions it calls.
     gitWorktree: wrapGit(require('../git-worktree')),
+    mergeHold: require('./lib/merge-hold-fixture').testMergeHold(),
     // REAL child_process, like gitWorktree above and for the same reason: the
     // suite check's claim is that a runner actually executed and its exit code
     // was read, and a stubbed spawn proves only that the loop called spawn. The
@@ -9988,6 +9989,8 @@ const RETRY_REFUSALS = [
     /^\[agent:task\] error: ticket t1 is not escalated \(done\) — task retry re-runs only a step the loop escalated before a verdict; nothing was re-run$/],
   ['a step the verb does not cover', (r) => { r.save({ events: [{ at: 1, kind: 'escalated', by: 'ticket-loop', step: 'merge: conflict' }] }); },
     /^\[agent:task\] error: ticket t1 escalated at "merge: conflict", a step task retry does not re-run — it covers "review: spawn" and a verify that could not start\. A merge failure is not re-run by this verb: merge the branch yourself and then \[agent:task accept t1\]/],
+  ['a merge the loop kept unverified', (r) => { r.save({ events: [{ at: 1, kind: 'escalated', by: 'ticket-loop', step: 'merge: unverified' }] }); },
+    /The loop already merged that branch and holds the trunk: the RECOVERY line of its escalation says how to verify the merge or undo it\. Do not accept the ticket before that\.$/],
   ['a branch that is gone', (r) => { r.save({ worktree: { ...r.f.one().worktree, branch: 'tl-gone' } }); },
     /^\[agent:task\] error: ticket t1: its branch tl-gone or its tree .* is gone — there is nothing to run the step on; nothing was re-run$/],
   ['a reviewer already running', (r) => { r.f.seat('team-reviewer-1-r1'); },

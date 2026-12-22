@@ -238,6 +238,7 @@ function mkWorld({ tplPlugins, tplExtra = {} } = {}) {
     spillToFile: () => '/tmp/spill-stub.txt',
     MSG_MAX_AGE: 1800,
     gitWorktree: require('../git-worktree'),
+    mergeHold: require('./lib/merge-hold-fixture').testMergeHold(),
     isAlive: () => true,
     getRemindScheduler: () => ({ cancelFor: () => [], list: () => [] }),
     gatherTeam: () => null,
