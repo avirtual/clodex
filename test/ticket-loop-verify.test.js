@@ -9311,6 +9311,26 @@ for (const mode of ['green', 'red']) {
   });
 }
 
+for (const [answer, logged] of [
+  [{ held: 'permission question' }, 'home run notice for t1 did not reach the lead: permission question'],
+  [{ error: 'no such agent "lead"' }, 'home run notice for t1 did not reach the lead: no such agent "lead"'],
+  [{ parked: 'park-1', held: 'busy' }, null],
+]) {
+  test(`t2922: _announceHomeRun — a home run notice answered ${JSON.stringify(answer)} ${logged ? 'is logged as not delivered' : 'counts as delivered'}`, async (t) => {
+    const p = homeRunLoop(t);
+    const inner = p.f.m._gatedDeliver;
+    p.f.m._gatedDeliver = (target, sender, body, ...rest) => {
+      const r = inner.call(p.f.m, target, sender, body, ...rest);
+      return /the runner did not decide the/.test(body) ? answer : r;
+    };
+    p.seed();
+    await p.loop();
+    assert.strictEqual(homeNotes(p.f).length, 1, 'ENTER: the notice was sent');
+    assert.strictEqual(p.atSpawn.length, 1, 'the home suite runs either way');
+    assert.deepStrictEqual(p.f.logs.filter((l) => /home run notice/.test(l.msg)).map((l) => l.msg), logged ? [logged] : []);
+  });
+}
+
 test('t2922: _gateFallback — fallback:hold set while the verify is on the runner holds that run: one HELD notice, no home suite, no home run notice', async (t) => {
   let live = GATE_ON;
   const p = homeRunLoop(t, { onRun: () => { live = GATE_HOLD; }, extraDeps: { loadManifest: () => ({ name: 'team', testRunner: live }) } });

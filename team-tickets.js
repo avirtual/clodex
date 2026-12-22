@@ -9146,7 +9146,7 @@ function createTicketMethods(deps, shared) {
           + `The full suite now runs on this host in ${cwd}, limit ${limitMin} min. ${homeRunNext(kind, limitMin, opts)}`
           + (inRoot ? `\nDo not commit or merge anything in ${cwd} until the result arrives.` : '');
         const r = this._gatedDeliver(team.lead, 'ticket-loop', body, true, tag);
-        if (r && r.error) log.error('ticket', `home run notice for ${ticket.id} did not reach the lead: ${r.error}`);
+        if (!(r && (r.queued || r.parked))) log.error('ticket', `home run notice for ${ticket.id} did not reach the lead: ${(r && (r.error || r.held)) || 'unknown delivery failure'}`);
       } catch (e) {
         log.error('ticket', `home run notice for ${ticket.id} did not reach the lead: ${e.message}`);
       }
