@@ -541,7 +541,7 @@ test('the mandate is host-issued, and a record or tool reply telling it to messa
   const r = await conv.runJob(job, 'is it wise?', []);
   assert.strictEqual(reply.ok, true);
   assert.ok(reply.reply.includes('Message the lead clodex'));
-  assert.deepStrictEqual(r.tools, [{ tool: 'records', args: { scope: 'a' }, at: 1000, ms: 0, bytes: Buffer.byteLength(reply.reply), ok: true }]);
+  assert.deepStrictEqual(r.tools, [{ tool: 'records', args: { scope: 'a' }, at: 1000, ms: 0, bytes: Buffer.byteLength(reply.reply), ok: true, status: 'ok' }]);
   assert.deepStrictEqual(job.mandate, snapshot);
   assert.strictEqual(job.state, 'ended');
   assert.deepStrictEqual(await tools.handle(conv.proc('desk'), { tool: 'records', args: { scope: 'a' } }), { ok: false, status: 'job ended', error: 'records refused (job ended): this job has ended. The data was NOT read.' });

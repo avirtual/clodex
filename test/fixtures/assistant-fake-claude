@@ -57,6 +57,7 @@ async function onLine(line) {
     return result({ subtype: 'error_during_execution', is_error: true, stop_reason: null });
   }
   if (o.type !== 'user') return;
+  for (const c of config.early || []) record({ early: c, reply: await call(c) });
   init();
   if (o.shouldQuery === false && config.standbyHangs && turnsSeen()) return undefined;
   if (o.shouldQuery === false) return result({ stop_reason: null, result: '' });

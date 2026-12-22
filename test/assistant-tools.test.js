@@ -501,9 +501,9 @@ test('the calls recorded on the job equal a literal array', async () => {
   await tools.handle(proc, { tool: 'board', args: { team: 'b' } });
   await tools.handle(proc, { tool: 'board', args: {} });
   assert.deepStrictEqual(job.calls, [
-    { tool: 'inbox', args: { limit: 5 }, at: 110, ms: 10, bytes: 64, ok: true },
-    { tool: 'board', args: { team: 'b' }, at: 130, ms: 10, bytes: 0, ok: false },
-    { tool: 'board', args: {}, at: 150, ms: 10, bytes: 0, ok: false },
+    { tool: 'inbox', args: { limit: 5 }, at: 110, ms: 10, bytes: 64, ok: true, status: 'ok' },
+    { tool: 'board', args: { team: 'b' }, at: 130, ms: 10, bytes: 0, ok: false, status: 'error' },
+    { tool: 'board', args: {}, at: 150, ms: 10, bytes: 0, ok: false, status: 'invalid' },
   ]);
 });
 
