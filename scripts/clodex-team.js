@@ -324,12 +324,14 @@ function doTickets(payload) {
   // text between two listings unless it says it was corrected. On BOTH row
   // shapes — "recently closed" is where a lead reconstructs what shipped.
   const respecMark = (t) => (Array.isArray(t.respecs) && t.respecs.length ? ` (respec'd ×${t.respecs.length})` : '');
+  const homeSuiteMark = (h) => (h && typeof h === 'object' && typeof h.since === 'number' && typeof h.limitMin === 'number'
+    ? `, suite at home (${humanizeAge(now - h.since)} of ${h.limitMin} min)` : '');
   // Mirrors _taskList's `mergeWaitingMark`: a deferred merge is otherwise
   // indistinguishable from a finished one, and the difference decides whether
   // the lead waits or merges by hand. The stored value renders verbatim — a
   // phrase of this leaf's own would make the two boards describe the same record
   // differently. On BOTH row shapes: the stamp lands on a ticket already `done`.
-  const mergeWaitingMark = (t) => (t.mergeWaiting ? ` (merge waiting: ${t.mergeWaiting})` : '');
+  const mergeWaitingMark = (t) => (t.mergeWaiting ? ` (merge waiting: ${t.mergeWaiting}${t.mergeWaiting === 'merging' ? homeSuiteMark(t.mergeWaitingHome) : ''})` : '');
   // Mirrors _taskList's `mergeErrorMark`: the field reads as "this ticket needs
   // a human", so a board that omits it is the one board the lead consults about
   // a merge that has stopped by itself. Shaped unlike the two parenthetical

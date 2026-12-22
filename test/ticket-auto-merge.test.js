@@ -5127,6 +5127,42 @@ for (const [box, home] of [['green', 'red'], ['red', 'green']]) {
   });
 }
 
+for (const [fallback, result, notice, merged] of [
+  ['home', { unknown: 'the suite did not finish within 1800000ms (killed)', res: null, record: null }, '(run budget) at <at>, <n> min after the attempt began: the suite did not finish within 1800000ms (killed).', 'green'],
+  ['hold', { unknown: 'the suite did not finish within 1800000ms (killed)', res: null, record: null }, '(run budget) at <at>, <n> min after the attempt began: the suite did not finish within 1800000ms (killed).', 'green'],
+  ['home', { unknown: 'cancelled on runner', res: null, record: null }, '(outcome unknown) at <at>, <n> min after the attempt began: cancelled on runner.', 'red'],
+  ['home', { unknown: 'withdrawn', hostHeld: true, res: null, record: null }, '(restart waiting) at <at>, <n> min after the attempt began: a restart is waiting on this host.', 'green'],
+]) {
+  test(`t2922: _announceHomeRun, _stampHomeSuite — a post-merge box run that ends ${JSON.stringify(result.unknown)} under fallback:${fallback} sends the lead one notice before the ${merged} home suite spawns, and the board names the home run`, async () => {
+    const repo = mkRepo();
+    commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+    const cp = require('node:child_process');
+    const atSpawn = [];
+    let f = null;
+    const notes = () => f.gated.filter((g) => g.target === 'lead' && /the runner did not decide the/.test(g.body)).map((g) => g.body);
+    f = mkMerge({ repo, suite: merged, extraDeps: { childProcess: { ...cp, spawn: (...a) => {
+      if (String((a[1] || [])[0]).endsWith('run-tests.js')) atSpawn.push({ notes: notes().length, cwd: a[2].cwd, board: f.m._taskListText(f.team, 'done', Date.now()) });
+      return cp.spawn(...a);
+    } } } });
+    const b = boxMergeClient('green', []);
+    f.deps.getSuiteClient = () => ({ ...b.client, run: async () => result });
+    f.m._runnerPeerStatus = () => ({ id: 'p1' });
+    f.team.testRunner = { peer: 'runner-1', hands: 'off', gate: 'on', ...(fallback === 'hold' ? { fallback } : {}) };
+    f.team.dir = mkTmpRoot('clodex-box-merge-');
+    require('../team-box').writeBox(f.team.dir, b.def);
+    await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
+    assert.deepStrictEqual(atSpawn.map((s) => [s.notes, s.cwd]), [[1, repo.dir]], 'one home suite, in the team root, after the notice');
+    assert.match(atSpawn[0].board, /\(merge waiting: merging, suite at home \(\d+s of 41 min\)\)/);
+    assert.deepStrictEqual(notes().map((n) => n.replace(/ at \d{4}-\d\d-\d\dT[\d:.]+Z, \d+ min /, ' at <at>, <n> min ')), [
+      `[ticket t1] the runner did not decide the post-merge suite ${notice}\n`
+      + `The full suite now runs on this host in ${repo.dir}, limit 41 min. A pass closes the ticket; a failure or a kill at the 41 min limit reverts the merge.\n`
+      + `Do not commit or merge anything in ${repo.dir} until the result arrives.`,
+    ]);
+    assert.deepStrictEqual([f.landed().length, f.esc().length], merged === 'green' ? [1, 0] : [0, 1]);
+    assert.deepStrictEqual(['mergeWaiting' in f.one(), 'mergeWaitingHome' in f.one()], [false, false]);
+  });
+}
+
 test('t2412: a rerouted post-merge box pass with a late red from the abandoned attempt names both runners and adds the late line to MERGED', async () => {
   const repo = mkRepo();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
@@ -5548,6 +5584,21 @@ test('staging check on a green tip: queued reply, one ticket-loop message, the s
   assert.deepStrictEqual(c.spawned, [{ runner: pathReal.join(c.tree, 'scripts', 'run-tests.js'), cwd: c.tree, kind: 'staging-check', merge: '1', lockDir: pathReal.join(c.repo.dir, '.test-digest.lock') }]);
   assert.strictEqual(c.tip(), tip, 'the check moved nothing');
   assert.deepStrictEqual([c.f.m.inFlightMerges(), c.f.esc()], [[], []]);
+});
+
+test('t2922: a staging check whose box run is undecided is announced with its own next line and no do-not-commit line', async () => {
+  const c = await checkFixture();
+  c.f.team.testRunner = { peer: 'runner-1', hands: 'off', gate: 'on' };
+  c.f.m._runnerPeerStatus = () => null;
+  await c.ask();
+  await c.f.m._mergeChain;
+  assert.strictEqual(c.spawned.length, 1, 'ENTER: the check ran at home');
+  const told = c.told();
+  assert.strictEqual(told.length, 2, 'the notice, then the result');
+  assert.strictEqual(told[0].replace(/ at \d{4}-\d\d-\d\dT[\d:.]+Z, \d+ min /, ' at <at>, <n> min '),
+    '[staging check] the runner did not decide the staging check suite (runner unreachable) at <at>, <n> min after the attempt began: no suite client on this node.\n'
+    + `The full suite now runs on this host in ${c.tree}, limit 41 min. Its result, or a kill at the 41 min limit, is reported to you; nothing is reverted.`);
+  assert.match(told[1], /green/);
 });
 
 test('staging check on a red tip: failing lines and the preserved output in the message, record red, nothing reverted — while a red trunk post-merge in the same fixture does revert', async () => {

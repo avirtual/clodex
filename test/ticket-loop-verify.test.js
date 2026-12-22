@@ -9262,6 +9262,120 @@ test('t2418: a box run killed at the team runMs holds the verify and the lead no
   ]);
 });
 
+const HOME_AT = Date.parse('2026-12-22T10:49:38.000Z');
+const homeNotes = (f) => f.gated.filter((g) => g.target === 'lead' && /the runner did not decide the/.test(g.body)).map((g) => g.body);
+
+function homeRunLoop(t, { mode = 'runner killed', testRunner = GATE_ON, onRun = null, extraDeps = {}, suite = 'green' } = {}) {
+  t.mock.timers.enable({ apis: ['Date'], now: HOME_AT });
+  const p = provenanceLoop({ testRunner: { ...testRunner, runMs: 30 * 60 * 1000 }, box: true, suite, extraDeps });
+  const f = p.b.f;
+  const r = boxRemote(mode, p.b.events);
+  p.b.holder.client = { ...r.client, run: async (o) => {
+    if (onRun) onRun();
+    const out = await r.client.run(o);
+    t.mock.timers.setTime(Date.now() + 30 * 60 * 1000);
+    return out;
+  } };
+  const atSpawn = [];
+  p.b.events.push = function (e) {
+    if (e === 'spawn') atSpawn.push({ toLead: f.gated.filter((g) => g.target === 'lead').length, board: f.m._taskListText(f.team, 'open', Date.now()) });
+    return Array.prototype.push.call(this, e);
+  };
+  return { ...p, f, atSpawn, tree: pathReal.join(p.b.repo.dir, 'wt') };
+}
+
+for (const [mode, lead] of [
+  ['runner killed', '[ticket t1] the runner did not decide the verify suite (run budget) at 2026-12-22T11:19:38.000Z, 30 min after the attempt began: the suite did not finish within 1800000ms (killed); last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests.\n'],
+  ['cancelled', '[ticket t1] the runner did not decide the verify suite (outcome unknown) at 2026-12-22T11:19:38.000Z, 30 min after the attempt began: cancelled on runner; last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests.\n'],
+]) {
+  test(`t2922: _announceHomeRun, _stampHomeSuite — a verify whose box ends "${mode}" under fallback:home sends the lead one notice before the home suite spawns, and the board names the home run`, async (t) => {
+    const p = homeRunLoop(t, { mode });
+    p.seed({ closedAt: HOME_AT });
+    await p.loop();
+    assert.strictEqual(p.b.events.filter((e) => e === 'spawn').length, 1, 'ENTER: one home suite');
+    assert.strictEqual(p.f.created.length, 1, 'ENTER: the home pass spawned the reviewer');
+    assert.strictEqual(p.atSpawn[0].toLead, 1, 'the notice precedes the spawn');
+    assert.deepStrictEqual(homeNotes(p.f), [`${lead}The full suite now runs on this host in ${p.tree}, limit 41 min. A pass spawns the reviewer; a failure is re-measured once; a kill at the 41 min limit escalates to you.`]);
+    assert.ok(p.atSpawn[0].board.includes('t1 [done] in verify: suite run 1 (30m), suite at home (0s of 41 min) '), p.atSpawn[0].board);
+    assert.ok(!('verifyPhase' in p.f.one()), 'the mark goes with the phase');
+  });
+}
+
+for (const mode of ['green', 'red']) {
+  test(`t2922: a verify the box decides ${mode} sends no home run notice`, async (t) => {
+    const p = homeRunLoop(t, { mode });
+    p.seed();
+    await p.loop();
+    assert.strictEqual(p.b.events.join(), mode === 'green' ? 'post' : 'post,post', 'ENTER: the box decided every run');
+    assert.deepStrictEqual(homeNotes(p.f), []);
+  });
+}
+
+for (const [answer, logged] of [
+  [{ held: 'permission question' }, 'home run notice for t1 did not reach the lead: permission question'],
+  [{ error: 'no such agent "lead"' }, 'home run notice for t1 did not reach the lead: no such agent "lead"'],
+  [{ parked: 'park-1', held: 'busy' }, null],
+]) {
+  test(`t2922: _announceHomeRun — a home run notice answered ${JSON.stringify(answer)} ${logged ? 'is logged as not delivered' : 'counts as delivered'}`, async (t) => {
+    const p = homeRunLoop(t);
+    const inner = p.f.m._gatedDeliver;
+    p.f.m._gatedDeliver = (target, sender, body, ...rest) => {
+      const r = inner.call(p.f.m, target, sender, body, ...rest);
+      return /the runner did not decide the/.test(body) ? answer : r;
+    };
+    p.seed();
+    await p.loop();
+    assert.strictEqual(homeNotes(p.f).length, 1, 'ENTER: the notice was sent');
+    assert.strictEqual(p.atSpawn.length, 1, 'the home suite runs either way');
+    assert.deepStrictEqual(p.f.logs.filter((l) => /home run notice/.test(l.msg)).map((l) => l.msg), logged ? [logged] : []);
+  });
+}
+
+test('t2922: _gateFallback — fallback:hold set while the verify is on the runner holds that run: one HELD notice, no home suite, no home run notice', async (t) => {
+  let live = GATE_ON;
+  const p = homeRunLoop(t, { onRun: () => { live = GATE_HOLD; }, extraDeps: { loadManifest: () => ({ name: 'team', testRunner: live }) } });
+  p.seed();
+  await p.loop();
+  assert.strictEqual(p.f.team.testRunner.fallback, undefined, 'ENTER: the loop still holds the team object it started with');
+  assert.strictEqual(live, GATE_HOLD, 'ENTER: the setting changed during the run');
+  assert.deepStrictEqual(p.atSpawn, []);
+  assert.strictEqual(p.f.one().verifyHold.step, 'verify: box');
+  assert.strictEqual(heldNotes(p.f).length, 1);
+  assert.deepStrictEqual(homeNotes(p.f), []);
+  assert.strictEqual(p.f.logs.filter((l) => /box run did not decide \(run budget\).*; the ticket is held \(fallback:hold\)$/.test(l.msg)).length, 1);
+});
+
+test('t2922: _gateFallback — fallback:home set while a verify started under hold is on the runner runs it at home, announced once', async (t) => {
+  let live = GATE_HOLD;
+  const p = homeRunLoop(t, { testRunner: GATE_HOLD, onRun: () => { live = GATE_ON; }, extraDeps: { loadManifest: () => ({ name: 'team', testRunner: live }) } });
+  p.seed();
+  await p.loop();
+  assert.strictEqual(p.atSpawn.length, 1);
+  assert.strictEqual(p.f.one().verifyHold, undefined);
+  assert.deepStrictEqual(heldNotes(p.f), []);
+  assert.strictEqual(homeNotes(p.f).length, 1);
+});
+
+test('t2922: a re-measure that falls back home says what its result can change: nothing after a box red, the review after a home red', async () => {
+  const afterBox = remeasureLoop({ second: undecided('run-budget', 'too long') });
+  afterBox.p.seed();
+  await afterBox.p.loop();
+  assert.strictEqual(afterBox.calls(), 2, 'ENTER: the box red was re-measured');
+  const box = homeNotes(afterBox.f);
+  assert.strictEqual(box.length, 1);
+  assert.match(box[0], /limit 41 min\. This is the re-measure of a red the runner decided, and that red stands whatever this run says: the ticket goes back to the hand\.$/);
+
+  const p = provenanceLoop({ testRunner: GATE_ON, box: true, suite: 'red' });
+  p.b.f.m._boxDecide = undecided('run-budget', 'too long');
+  p.seed();
+  await p.loop();
+  assert.deepStrictEqual(p.b.events, ['spawn', 'spawn'], 'ENTER: both runs were at home');
+  const home = homeNotes(p.b.f);
+  assert.strictEqual(home.length, 2, 'one per fallback');
+  assert.match(home[0], /A pass spawns the reviewer; a failure is re-measured once; a kill at the 41 min limit escalates to you\.$/);
+  assert.match(home[1], /This is the re-measure of a red run: a pass spawns the reviewer; a failure or a kill at the 41 min limit sends the ticket back to the hand\.$/);
+});
+
 test('t2423: a gate run never carries named files — the local verify spawns runner --reporter=dot alone, and the gate:on box run sends scope full with no files', async () => {
   const s = shadowLoop(SHADOW_LOCAL.green);
   const off = await s.run({ peer: 'runner-1', hands: 'all', gate: 'off' }, null);

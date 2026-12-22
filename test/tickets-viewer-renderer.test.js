@@ -525,7 +525,7 @@ test('a ticket whose merge is WAITING is marked, and says why (t534)', async () 
   await withDom({
     projects: projectsRes([projectRow({ open: 1 })]),
     board: boardRes({
-      open: [shaped('t1', { mergeWaiting: 'suite-in-flight' })],
+      open: [shaped('t1', { mergeWaiting: 'suite-in-flight' }), shaped('t2', { mergeWaiting: 'merging', mergeHomeMin: 41 })],
       counts: { ...boardRes().counts, open: 1 },
     }),
   }, ({ root }) => {
@@ -533,6 +533,7 @@ test('a ticket whose merge is WAITING is marked, and says why (t534)', async () 
     const classes = classesOf(root).join(' ');
     assert.match(text, /merge waiting/i, 'the row says the merge is still coming');
     assert.match(text, /suite-in-flight/, 'and names the reason core stamped');
+    assert.match(text, /merge waiting: merging, suite at home \(limit 41 min\)/);
     assert.match(classes, /tv-merge-waiting/);
   });
 });
@@ -1009,6 +1010,7 @@ test('an OPEN hit is never dated as closed — `search` matches open records too
 test('t1355: an unruled round names the verify phase the loop is in', () => {
   assert.equal(pendingRoundWord({ phase: 'suite', since: 1, run: 1 }), 'suite running…');
   assert.equal(pendingRoundWord({ phase: 'suite', since: 1, run: 2 }), 're-measuring…');
+  assert.equal(pendingRoundWord({ phase: 'suite', since: 1, run: 1, homeMin: 41 }), 'suite running, suite at home (limit 41 min)…');
   assert.equal(pendingRoundWord({ phase: 'reviewer', since: 1, run: null }), 'awaiting verdict');
   assert.equal(pendingRoundWord(null), 'awaiting verdict');
 });

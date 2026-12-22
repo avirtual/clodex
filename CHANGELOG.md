@@ -17,6 +17,7 @@ blocks a release.
 - A sandboxed agent can no longer read the message store file directly or write to the folders plugins are loaded from.
 - Plugins can be installed, enabled or changed only from the desktop app, not from the web or phone page.
 - The app's main process no longer opens a debugger port when another local process signals it.
+- When a test run on a runner does not finish and the suite is run again on the team's own host, the lead is now told at once, with the limit and what happens next; before, the ticket only looked stuck.
 
 ## 5.274.0 — 2026-12-22
 

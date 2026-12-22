@@ -480,6 +480,8 @@ function parityBoard() {
       // reachable — but it is not licence to treat the pair as reachable
       // elsewhere.
       ...(i === 2 ? { mergeWaiting: 'suite-in-flight', mergeError: 'suite-red' } : {}),
+      ...(i === 3 ? { mergeWaiting: 'merging', mergeWaitingHome: { since: now - 180000, limitMin: 41 } } : {}),
+      ...(i === 4 ? { mergeWaiting: 'queued', mergeWaitingHome: { since: now - 180000, limitMin: 41 } } : {}),
     });
   }
   return rows;
@@ -523,6 +525,10 @@ test('listing parity: the two implementations RENDER the same board (t100 — no
     `ENTER: a merge-waiting OPEN row reaches the reduced facts: ${mine.join(' / ')}`);
   assert.ok(mine.some((f) => /^t5\|.*closed\|.*merge waiting: suite-in-flight/.test(f)),
     `ENTER: a merge-waiting CLOSED row reaches the reduced facts: ${mine.join(' / ')}`);
+  assert.ok(mine.some((f) => /^t7\|.*closed\|.*\(merge waiting: merging, suite at home \(3m of 41 min\)\)$/.test(f)),
+    `ENTER: a home post-merge suite reaches the reduced facts: ${mine.join(' / ')}`);
+  assert.ok(mine.some((f) => /^t8\|.*closed\|.*\(merge waiting: queued\)$/.test(f)),
+    `ENTER: a queued row with a leftover home mark reaches the reduced facts: ${mine.join(' / ')}`);
   // t533: the merge-error mark, on both shapes — t1 for `row`, t6 for
   // `closedRow`, which is the shape a failed merge actually lands on.
   assert.ok(mine.some((f) => /^t1\|.*MERGE FAILED: clean-tree/.test(f)),
@@ -982,6 +988,9 @@ test('t1355: _taskListText names the verify phase of a done ticket the loop stil
     d('t3', { loopStep: 'review', verifyPhase: { phase: 'reviewer', since: now - 1000 } }),
     d('t4', { loopStep: 'review', reviewRound: 1 }),
     d('t5', { loopStep: undefined }),
+    d('t7', { verifyPhase: { phase: 'suite', since: now - 1900000, run: 2, home: { since: now - 100000, limitMin: 41 } } }),
+    d('t8', { loopStep: undefined, mergeWaiting: 'merging', mergeWaitingHome: { since: now - 180000, limitMin: 41 } }),
+    d('t9', { loopStep: undefined, mergeWaiting: 'queued', mergeWaitingHome: { since: now - 180000, limitMin: 41 } }),
     { id: 't6', state: 'open', role: 'hand', title: 't6', openedAt: now - 60000 },
   ]);
   const team = { name: 'proj', root: proj, lead: 'lead' };
@@ -993,6 +1002,9 @@ test('t1355: _taskListText names the verify phase of a done ticket the loop stil
   assert.strictEqual(row('t3'), 't3 [done] in verify: spawning reviewer hand closed 1s ago — t3');
   assert.strictEqual(row('t4'), 't4 [done] in verify: review round 2 hand closed 1s ago — t4');
   assert.strictEqual(row('t5'), 't5 [done] hand closed 1s ago — t5');
+  assert.strictEqual(row('t7'), 't7 [done] in verify: re-measuring (32m), suite at home (2m of 41 min) hand closed 1s ago — t7');
+  assert.strictEqual(row('t8'), 't8 [done] hand closed 1s ago — t8 (merge waiting: merging, suite at home (3m of 41 min))');
+  assert.strictEqual(row('t9'), 't9 [done] hand closed 1s ago — t9 (merge waiting: queued)');
 });
 
 test('t2382: _taskListText names the stamped reason of a box hold on both row shapes, and leaves another hold as it was', () => {
