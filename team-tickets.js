@@ -147,7 +147,36 @@ function mergeHoldLine(record, now) {
   if (!record || record.unreadable) return `its merge-hold record cannot be read (${(record && record.error) || 'no record'}), which counts as held`;
   const m = record.merges[0] || {};
   const what = m.sha ? `it carries an unverified merge ${sha12(m.sha)}` : 'a merge onto it was started and has not reported a result';
-  return `${what} (${m.ticket || 'no ticket'}, team ${m.team || 'unknown'}, ${(record.cause && record.cause.code) || record.state}, held ${humanizeAge(now - record.since)})`;
+  return `${what} (${m.ticket || 'no ticket'}, team ${m.team || 'unknown'}, ${(record.cause && record.cause.code) || record.state}, held since ${isoTime(record.since)}, ${humanizeAge(now - record.since)})`;
+}
+
+const MERGE_WAITS = Object.freeze(['suite-in-flight', 'queued', 'merging', 'trunk-held']);
+const mergeIsWaiting = (t) => !!t && MERGE_WAITS.includes(t.mergeWaiting) && t.state === 'done' && !t.closedOut
+  && t.verdict === 'ACCEPT' && !!(t.worktree && t.worktree.branch);
+const isoTime = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : 'an unrecorded time');
+const heldEntryOf = (record, team, ticketId) => (record && !record.unreadable
+  ? record.merges.find((m) => m && m.ticket === ticketId && m.team === team.name && m.teamRoot === team.root) : null) || null;
+
+function holdRecoveryParts({ ticketId, target, site, sha, file }) {
+  return {
+    undo: `\`git -C ${site} revert -m 1 ${sha12(sha)}\``,
+    verbs: `[agent:task verify ${ticketId}] runs the suite again on ${target} as it stands; nothing is merged again. `
+      + `[agent:task verify ${ticketId} home] <reason> runs it on this host instead of the runner. `
+      + `[agent:task unhold ${ticketId}] <reason> ends the hold without a run and records your reason.`,
+    interim: ` This version cannot run those verbs on a landed merge yet: until it can, run the suite in ${site} yourself${file ? `, and end the hold by deleting ${file}` : ''}.`,
+  };
+}
+
+function holdWayOut({ record, target, file, live }) {
+  if (live) {
+    return `That merge is still being made or verified by Clodex process ${record.owner.pid} on ${record.owner.host || 'an unnamed host'}, which ends the hold itself on a green run or a revert: do not delete its record ${file}. `
+      + `Without a result by ${isoTime(record.owner.deadline)} it is a hold to verify by hand, and the hold then ends when that record is deleted.`;
+  }
+  const m = record.unreadable ? {} : record.merges[0] || {};
+  const what = record.unreadable ? `Verify ${target}`
+    : m.sha ? `Verify ${target} in ${m.site || 'its checkout'} or undo the merge it is held for`
+      : `Look at ${m.site || `the checkout of ${target}`}: finish or abort a merge left there, and verify ${target} if ${m.branch || 'that branch'} is on it`;
+  return `${what}; the hold then ends when its record ${file} is deleted.`;
 }
 
 const REVERTS_RE = /This reverts commit ([0-9a-f]{7,40})/;
@@ -2084,40 +2113,46 @@ function createTicketMethods(deps, shared) {
       let names = [];
       try { names = typeof listTeams === 'function' ? listTeams() : []; } catch { names = []; }
       const seen = new Set();
-      const candidates = [];
-      const isWaiting = (t) => !!t && ['suite-in-flight', 'queued', 'merging'].includes(t.mergeWaiting) && t.state === 'done' && !t.closedOut
-        && t.verdict === 'ACCEPT' && !!(t.worktree && t.worktree.branch);
+      const teams = [];
+      const byTeam = new Map();
+      const workFor = (team) => {
+        if (!byTeam.has(team)) byTeam.set(team, { ids: [], stale: [] });
+        return byTeam.get(team);
+      };
       for (const name of names) {
         let team;
         try { team = loadManifest(name); } catch { continue; }
         if (!team || !team.root) continue;
+        teams.push(team);
         let tickets;
         try { tickets = ticketsStore.read(team.root); } catch { continue; }
         const own = this._ownRowFilter(team);
         for (const t of tickets) {
-          if (!isWaiting(t) || !own(t)) continue;
+          if (!mergeIsWaiting(t) || !own(t)) continue;
           const key = `${team.root}\n${t.id}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          candidates.push({ team, id: t.id });
+          workFor(team).ids.push(t.id);
         }
       }
-      if (!candidates.length) return [];
-      const byTeam = new Map();
-      for (const c of candidates) {
-        if (!byTeam.has(c.team)) byTeam.set(c.team, []);
-        byTeam.get(c.team).push(c.id);
+      for (const { key, record } of await this._normaliseStaleHolds(teams)) {
+        for (const m of record.merges.filter(Boolean)) {
+          const team = this._heldTeam(m, teams);
+          if (team) workFor(team).stale.push({ key, entry: m });
+          else log.warn('ticket', `boot: the unverified merge hold on ${key.ref} names ${m.ticket} of team ${m.team}, which this Clodex does not run — its lead was not told`);
+        }
       }
       const queued = [];
-      await Promise.all([...byTeam].map(async ([team, ids]) => {
+      await Promise.all([...byTeam].map(async ([team, { ids, stale }]) => {
         await this._awaitBootLeads(team.lead ? [team.lead] : []);
-        for (const id of ids) await this._requeueOneWaiting(team, id, isWaiting, queued);
+        for (const { key, entry } of stale) this._tellStaleHold(team, key, entry);
+        for (const id of ids) await this._requeueOneWaiting(team, id, mergeIsWaiting, queued);
       }));
       return queued;
     },
 
     async _requeueOneWaiting(team, id, isWaiting, queued) {
-      const t = this._loadTicket(team, id);
+      let t = this._loadTicket(team, id);
       if (!isWaiting(t)) return;
       const branch = t.worktree.branch;
       const target = await gitWorktree.mergeTargetFor(team, t).catch(() => null);
@@ -2126,13 +2161,26 @@ function createTicketMethods(deps, shared) {
         const m = await gitWorktree.isMerged(team.root, branch, target).catch(() => null);
         onTarget = !!(m && m.ok && m.merged);
       }
+      const key = target ? await mergeHold.keyFor(team.root, target) : null;
+      const record = key && key.ok ? await this._currentHold(key, team) : null;
+      t = this._loadTicket(team, id);
+      if (!isWaiting(t)) return;
+      const entry = heldEntryOf(record, team, t.id);
       if (t.mergeWaiting === 'merging' || (t.mergeWaiting === 'queued' && onTarget)) {
-        await this._escalateUnverifiedMerge(team, t, branch, target);
+        if (entry && mergeHold.ownerLive(record)) {
+          log.warn('ticket', `boot: ${t.id} is stamped merge waiting (${t.mergeWaiting}) and its merge hold on ${key.ref} belongs to Clodex process ${record.owner.pid} on ${record.owner.host || 'an unnamed host'} until ${isoTime(record.owner.deadline)} — left alone until then`);
+          this._watchHeldTrunk(key, `${team.root}\n${t.id}`, {
+            since: record.since, told: true, tell: () => true, stay: (r, alive) => alive,
+            run: () => this._onMergeChain({ team: team.name, ticketId: t.id }, `merge hold check for ${t.id}`, () => this._requeueOneWaiting(team, id, isWaiting, [])),
+          });
+        } else if (entry && t.mergeError === 'unverified') this._stampMergeWaiting(team, t.id, null);
+        else if (entry) this._escalateStaleMerge(team, t, { target, key, record, entry });
+        else await this._escalateUnrecordedMerge(team, t, { branch, target, key, record });
         return;
       }
       if (onTarget) {
         this._stampMergeWaiting(team, t.id, null);
-        log.info('ticket', `boot: ${t.id} is stamped merge waiting (suite-in-flight) but ${branch} is already on ${target} — not requeued, stamp cleared`);
+        log.info('ticket', `boot: ${t.id} is stamped merge waiting (${t.mergeWaiting}) but ${branch} is already on ${target} — not requeued, stamp cleared`);
         return;
       }
       const landedOn = { verdict: t.verdict, mustFix: t.mustFix == null ? null : t.mustFix, mustFixHeader: !!t.mustFixHeader, reviewRound: Number(t.reviewRound) || 1, reworkRound: Number(t.reworkRound) || 0 };
@@ -2147,12 +2195,122 @@ function createTicketMethods(deps, shared) {
       const from = t.unreviewed ? 'unreviewed (staging)' : verdictText == null ? 'rebuilt from the record\'s verdict and mustFix' : `read from ${round.verdictFile}`;
       if (t.unreviewed) verdictText = UNREVIEWED_VERDICT;
       else if (verdictText == null) verdictText = `VERDICT: ${t.verdict}\n\nMUST-FIX\n${t.mustFix || '(none)'}\n`;
-      log.info('ticket', `boot: requeued the auto-merge for ${t.id} (${team.name}) — it was deferred behind a running suite before the relaunch dropped its retry timer; attempt 0, the wait cap restarts now, verdict ${from}`);
+      log.info('ticket', `boot: requeued the auto-merge for ${t.id} (${team.name}) — it was waiting (${t.mergeWaiting}) when the relaunch dropped its retry timer; attempt 0, the wait cap restarts now, verdict ${from}`);
       this._queueAutoMerge(team, t.id, landedOn, verdictText, { attempt: 0, since: this._mergeRetryNow() });
       queued.push(t.id);
     },
 
-    async _escalateUnverifiedMerge(team, t, branch, target) {
+    async _normaliseStaleHolds(teams) {
+      const stale = [];
+      const repos = new Set();
+      for (const team of teams) {
+        try {
+          const common = await gitWorktree.commonDir(team.root);
+          if (!common.ok || repos.has(common.dir)) continue;
+          repos.add(common.dir);
+          for (const { key, record } of mergeHold.list(common.dir)) {
+            if (!key.ref) continue;
+            const got = await this._normaliseDeadHold(key, record);
+            if (got.changed) stale.push({ key, record: got.record });
+          }
+        } catch (e) {
+          log.error('ticket', `boot: the merge holds of ${team.root} could not be checked: ${e && e.message ? e.message : String(e)}`);
+        }
+      }
+      return stale;
+    },
+
+    async _normaliseDeadHold(key, record) {
+      if (!record || record.unreadable || record.state === 'unverified' || mergeHold.ownerLive(record)) return { record, changed: false };
+      const target = shortRef(key.ref);
+      const first = record.merges[0] || {};
+      const { pid, host, instance } = record.owner || {};
+      const gone = `Clodex process ${pid || '(unrecorded)'} on ${host || 'an unnamed host'} stopped or ran past its deadline`;
+      let filled = {};
+      let detail = `${gone} before it recorded a result for the post-merge suite, so there is none`;
+      if (!first.sha) {
+        const at = await this._claimLanding(key, first.branch);
+        if (at.sha) filled = { sha: at.sha, headBefore: at.headBefore, mergedAt: at.at || record.since };
+        detail = at.sha ? `${gone} after ${first.branch} was merged and before a post-merge suite reported a result`
+          : at.on === false ? `${gone} after it claimed ${target} and before ${first.branch} was merged: ${first.branch} is not on ${target}`
+            : at.on ? `${gone} after it claimed ${target}: ${first.branch} is on ${target}, but no merge of it stands there`
+              : `${gone} after it claimed ${target}, and git could not tell whether ${first.branch || 'its branch'} was merged`;
+      }
+      const now = Date.now();
+      const cause = { code: 'crash', at: now, route: 'none, the process ended first', elapsedMs: Math.max(0, now - record.since), runnerMs: null, homeMs: null, detail };
+      const upd = mergeHold.update(key, (r) => (r.state === record.state && r.since === record.since && !mergeHold.ownerLive(r) && (r.owner || {}).instance === instance
+        ? { ...r, state: 'unverified', cause, merges: r.merges.map((m, i) => (i === 0 ? { ...m, ...filled } : m)) } : null));
+      if (!upd.ok) {
+        log.warn('ticket', `the dead merge hold on ${key.ref} could not be marked unverified: ${upd.error}`);
+        return { record: mergeHold.read(key), changed: false };
+      }
+      log.warn('ticket', `the merge hold on ${key.ref} in ${key.repo} was ${record.state} and its owner is gone — it is unverified now: ${detail}`);
+      return { record: upd.record, changed: true };
+    },
+
+    async _currentHold(key, team, found = mergeHold.read(key)) {
+      const { record, changed } = await this._normaliseDeadHold(key, found);
+      if (changed) {
+        for (const m of record.merges.filter(Boolean)) {
+          const holder = this._heldTeam(m, [team]);
+          if (holder) this._tellStaleHold(holder, key, m);
+          else log.warn('ticket', `the unverified merge hold on ${key.ref} names ${m.ticket} of team ${m.team}, which this Clodex does not run — its lead was not told`);
+        }
+      }
+      return record;
+    },
+
+    async _claimLanding(key, branch) {
+      const tip = branch ? await gitWorktree.revParse(key.repo, `refs/heads/${branch}`).catch(() => null) : null;
+      if (!tip) return { sha: null, on: null };
+      const found = await this._standingMerge({ root: key.repo }, tip, key.ref);
+      if (found) return { sha: found.sha, at: found.at, headBefore: await gitWorktree.revParse(key.repo, `${found.sha}^1`).catch(() => null), on: true };
+      const off = await gitWorktree.git(key.repo, ['rev-list', '--count', tip, `^${key.ref}`]).catch(() => null);
+      return { sha: null, on: off && off.ok ? off.stdout.trim() === '0' : null };
+    },
+
+    _heldTeam(entry, near = []) {
+      const fits = (t) => !!t && !!entry && t.name === entry.team && t.root === entry.teamRoot;
+      const known = near.find(fits);
+      if (known) return known;
+      let team = null;
+      try { team = entry && entry.team && typeof loadManifest === 'function' ? loadManifest(entry.team) : null; } catch { team = null; }
+      return fits(team) ? team : null;
+    },
+
+    _tellStaleHold(team, key, entry) {
+      const record = mergeHold.read(key);
+      if (!record || record.unreadable || record.state !== 'unverified' || !record.cause) return;
+      const target = shortRef(key.ref);
+      const row = this._loadTicket(team, entry.ticket);
+      if (!entry.sha && mergeIsWaiting(row)) return;
+      if (entry.sha && row && row.state === 'done' && !row.closedOut) {
+        this._escalateStaleMerge(team, row, { target, key, record, entry });
+        return;
+      }
+      const tag = `[ticket ${entry.ticket} MERGE HOLD]`;
+      const r = this._gatedDeliver(team.lead, 'ticket-loop',
+        `${tag} merges onto ${target} are held for ${entry.ticket}: ${record.cause.detail}. The ticket itself is ${row ? row.state : 'not on the board'} and was left as it is. ${holdWayOut({ record, target, file: key.file, live: false })}`, true, tag);
+      if (!(r && (r.queued || r.parked))) log.error('ticket', `the merge hold on ${key.ref} is unverified but ${team.lead} was NOT told (${(r && (r.error || r.held)) || 'unknown delivery failure'})`);
+    },
+
+    _escalateStaleMerge(team, t, { target, key, record, entry }) {
+      const branch = entry.branch || t.worktree.branch;
+      const sha = entry.sha || t.mergeWaitingSha || null;
+      const shown = sha ? sha12(sha) : 'a commit git could not name';
+      const site = entry.site || team.root;
+      const { undo, verbs, interim } = holdRecoveryParts({ ticketId: t.id, target, site, sha, file: key.file });
+      log.warn('ticket', `${t.id}: its merge ${shown} is on ${target} with no result — escalated as unverified, not requeued`);
+      this._stampMergeHold(team, t.id, { ref: key.ref, sha, cause: record.cause.code, since: record.since });
+      this._stampMergeError(team, t.id, 'unverified');
+      this._stampMergeWaiting(team, t.id, null);
+      this._escalateTicket(team, t.id, 'merge: unverified',
+        `the post-merge suite for merge ${shown} of ${branch} on ${target} did not decide: ${record.cause.detail}`,
+        `merged ${branch} as ${shown}. Nothing was run again, nothing was reverted and no result is claimed. Merges onto ${target} are held for every team on this repository until it is verified.`,
+        { recovery: `${verbs}${sha ? ` To undo the merge instead: ${undo}, then verify or unhold.` : ''}${interim}` });
+    },
+
+    async _escalateUnrecordedMerge(team, t, { branch, target, key, record }) {
       let sha = t.mergeWaitingSha || null;
       if (!sha && target) {
         const mb = await gitWorktree.mergeBase(team.root, target, branch).catch(() => null);
@@ -2166,16 +2324,84 @@ function createTicketMethods(deps, shared) {
         const s = await teamStaging.stagingSite({ gitWorktree, root: team.root, branch: target, targetPath }).catch(() => null);
         site = s && s.ok ? s.dir : targetPath;
       }
-      const key = target ? await mergeHold.keyFor(site, target) : null;
-      const found = key && key.ok ? mergeHold.read(key) : null;
-      const standing = !!found && !mergeHold.ownerLive(found)
-        && (found.unreadable || found.merges.some((m) => m && m.ticket === t.id && m.team === team.name));
-      log.warn('ticket', `boot: ${t.id} was stamped merge waiting (${t.mergeWaiting}) and its merge ${shown} reached ${onWhat} without a finished post-merge suite — escalated as unverified, not requeued`);
+      const torn = record && record.unreadable ? ` ${onWhat} is held by a record that cannot be read, so later merges onto it wait: delete ${key.file} once that is done` : '';
+      log.warn('ticket', `boot: ${t.id} was stamped merge waiting (${t.mergeWaiting}), its merge ${shown} reached ${onWhat} and no merge hold names it — escalated, not requeued`);
       this._stampMergeError(team, t.id, 'unexpected');
       this._stampMergeWaiting(team, t.id, null);
       this._escalateTicket(team, t.id, 'merge: unexpected',
-        `the app relaunched while the auto-merge of ${branch} was ${t.mergeWaiting === 'merging' ? 'running its post-merge suite' : 'queued'}, and ${branch} is on ${onWhat} as ${shown} — the post-merge suite never completed, so that merge is UNVERIFIED`,
-        `nothing was re-run and nothing was reverted. Run the suite in ${site}; if it is red, \`git -C ${site} revert -m 1 ${shown}\` undoes the merge.${standing ? ` The merge hold on ${onWhat} still stands and refuses the next merge onto it: delete ${key.file} once that is done` : ''}`);
+        `the app relaunched while the auto-merge of ${branch} was ${t.mergeWaiting === 'merging' ? 'running its post-merge suite' : 'queued'}, and ${branch} is on ${onWhat} as ${shown} — no result of its post-merge suite is on record, so that merge is UNVERIFIED`,
+        `nothing was re-run and nothing was reverted. Run the suite in ${site}; if it is red, \`git -C ${site} revert -m 1 ${shown}\` undoes the merge.${torn}`);
+    },
+
+    _parkHeldMerge(team, ticketId, { key, record, branch, landedOn, verdictText }) {
+      const row = this._loadTicket(team, ticketId) || {};
+      const was = row.mergeWaitingHold;
+      const m = (record.unreadable ? null : record.merges[0]) || {};
+      const hold = { ref: key.ref, ticket: m.ticket || null, team: m.team || null, since: record.since || null };
+      const live = mergeHold.ownerLive(record);
+      const told = !!was && !was.untold && was.ref === hold.ref && was.since === hold.since;
+      const stamp = (untold) => this._stampMergeWaiting(team, ticketId, 'trunk-held', null, untold ? { ...hold, untold: true } : hold);
+      stamp(!told);
+      const tell = () => {
+        if ((this._loadTicket(team, ticketId) || {}).mergeWaiting !== 'trunk-held') return true;
+        const sent = this._tellMergeWaiting(team, ticketId, { key, record, branch, live });
+        if (sent) stamp(false);
+        return sent;
+      };
+      log.info('ticket', `auto-merge for ${ticketId} waits: ${shortRef(key.ref)} is held: ${mergeHoldLine(record, Date.now())}`);
+      this._watchHeldTrunk(key, `${team.root}\n${ticketId}`, {
+        since: record.since, tell, told: told || tell(),
+        stay: (r, alive) => alive || r.unreadable || r.state === 'unverified',
+        run: () => this._queueAutoMerge(team, ticketId, landedOn, verdictText),
+      });
+    },
+
+    _tellMergeWaiting(team, ticketId, { key, record, branch, live }) {
+      const target = shortRef(key.ref);
+      const m = (record.unreadable ? null : record.merges[0]) || {};
+      const holder = this._heldTeam(m, [team]);
+      const tag = `[ticket ${ticketId} MERGE WAITING]`;
+      const cause = !m.sha && record.cause ? ` ${record.cause.detail}.` : '';
+      const lead = holder && holder.lead && holder.lead !== team.lead ? ` The lead of team ${holder.name} is ${holder.lead}.` : '';
+      const body = `${tag} ${target} is held, so ${branch} was not merged yet: ${mergeHoldLine(record, Date.now())}.${cause}${lead} `
+        + `It merges by itself when the hold ends; there is nothing to send again. ${holdWayOut({ record, target, file: key.file, live })}`;
+      const r = this._gatedDeliver(team.lead, 'ticket-loop', body, false, tag);
+      const sent = !!(r && (r.queued || r.parked));
+      if (!sent) log.warn('ticket', `ticket ${ticketId} waits behind a merge hold but ${team.lead} was not told (${(r && (r.error || r.held)) || 'unknown delivery failure'}) — sent again at the next check`);
+      return sent;
+    },
+
+    _watchHeldTrunk(key, id, waiter) {
+      if (!(this._mergeTrunkHeld instanceof Map)) this._mergeTrunkHeld = new Map();
+      const held = this._mergeTrunkHeld.get(key.file);
+      if (held) { held.waiting.set(id, waiter); return; }
+      const made = { key, waiting: new Map([[id, waiter]]) };
+      this._mergeTrunkHeld.set(key.file, made);
+      this._scheduleMergeRetry(() => this._checkHeldTrunk(made), MERGE_RETRY_DELAY_MS);
+    },
+
+    _checkHeldTrunk(held) {
+      const { file } = held.key;
+      if (this._mergeTrunkHeld.get(file) !== held) return;
+      const record = mergeHold.read(held.key);
+      const live = !!record && mergeHold.ownerLive(record);
+      for (const [id, w] of [...held.waiting]) {
+        if (record && record.since === w.since && w.stay(record, live)) {
+          if (!w.told) w.told = w.tell();
+          continue;
+        }
+        held.waiting.delete(id);
+        w.run();
+      }
+      if (held.waiting.size) this._scheduleMergeRetry(() => this._checkHeldTrunk(held), MERGE_RETRY_DELAY_MS);
+      else this._mergeTrunkHeld.delete(file);
+    },
+
+    _wakeHeldMerges(file) {
+      const held = this._mergeTrunkHeld instanceof Map ? this._mergeTrunkHeld.get(file) : null;
+      if (!held) return;
+      this._mergeTrunkHeld.delete(file);
+      for (const w of held.waiting.values()) w.run();
     },
 
     // Two seams, not one: a test usually replaces only the clock or only the delay.
@@ -2252,13 +2478,13 @@ function createTicketMethods(deps, shared) {
     },
 
     // Kept apart from mergeError, which reads as needs a human; a ticket waiting its turn needs none.
-    _stampMergeWaiting(team, ticketId, why, sha = null) {
+    _stampMergeWaiting(team, ticketId, why, sha = null, hold = null) {
       try {
         const tickets = ticketsStore.load(team.root);
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (!why) {
-          if (!('mergeWaiting' in rec) && !('mergeWaitingSha' in rec) && !('mergeWaitingHome' in rec)) return;
+          if (!['mergeWaiting', 'mergeWaitingSha', 'mergeWaitingHome', 'mergeWaitingHold'].some((k) => k in rec)) return;
           delete rec.mergeWaiting;
           delete rec.mergeWaitingSha;
         } else {
@@ -2267,6 +2493,8 @@ function createTicketMethods(deps, shared) {
           else delete rec.mergeWaitingSha;
         }
         delete rec.mergeWaitingHome;
+        if (hold) rec.mergeWaitingHold = hold;
+        else delete rec.mergeWaitingHold;
         rec.lastActivityAt = Date.now();
         ticketsStore.save(team.root, tickets);
       } catch (e) {
@@ -2319,7 +2547,7 @@ function createTicketMethods(deps, shared) {
           deferred = true;
           if (!(this._mergeHostHeld instanceof Map)) this._mergeHostHeld = new Map();
           this._mergeHostHeld.set(`${team.root}\n${ticketId}`, { team, ticketId, landedOn, verdictText, retry });
-          this._stampMergeWaiting(team, ticketId, 'queued');
+          if (ticket.mergeWaiting !== 'trunk-held') this._stampMergeWaiting(team, ticketId, 'queued');
           log.info('ticket', `auto-merge for ${ticketId} held: a restart is waiting — it starts when the hold ends, or at boot after the relaunch`);
           return;
         }
@@ -2387,6 +2615,24 @@ function createTicketMethods(deps, shared) {
           return;
         }
 
+        key = await mergeHold.keyFor(team.root, target);
+        if (!key.ok) {
+          fail('hold-unreadable', `git could not name the repository of ${team.root}, so the merge hold could not be checked: ${key.error}`, 'nothing was merged');
+          return;
+        }
+        const park = (record) => {
+          const left = abandonedWhy();
+          if (left) {
+            log.info('ticket', `auto-merge for ${ticketId} ABANDONED behind the merge hold on ${target}: the ticket is ${left} — nothing was merged`);
+            return;
+          }
+          deferred = true;
+          this._clearMergeMarker(team, ticketId);
+          this._parkHeldMerge(team, ticketId, { key, record, branch, landedOn, verdictText });
+        };
+        const standing = mergeHold.read(key);
+        if (standing) { park((await this._currentHold(key, team, standing)) || standing); return; }
+
         if (ticket.staging) {
           const sc = await this._stagingMergeDir(team, target).catch((e) => ({ ok: false, path: null, error: e.message }));
           if (!sc.ok) {
@@ -2419,18 +2665,6 @@ function createTicketMethods(deps, shared) {
             `nothing was merged; check out ${target} in ${site} and merge ${branch} by hand`);
           return;
         }
-
-        key = await mergeHold.keyFor(site, target);
-        if (!key.ok) {
-          fail('hold-unreadable', `git could not name the repository of ${site}, so the merge hold could not be checked: ${key.error}`, 'nothing was merged');
-          return;
-        }
-        const refuseHeld = (record) => fail('trunk-held', `${target} is held: ${mergeHoldLine(record, Date.now())}. No other merge onto it starts while that hold stands`,
-          `nothing was merged, and the loop will NOT retry. ${mergeHold.ownerLive(record)
-            ? `That merge is still being made or verified by Clodex process ${record.owner.pid} on ${record.owner.host || 'an unnamed host'}, which ends the hold itself on a green run or a revert: do not delete its record ${key.file}. Without a result by ${new Date(record.owner.deadline).toISOString()} it is a hold to verify by hand.`
-            : `Verify ${target} or undo the merge it is held for; the hold then ends when its record ${key.file} is deleted.`} After that, land this one by hand: \`git -C ${site} merge --no-ff ${reviewedSha}\`, then run the suite in ${site}. Otherwise re-review the ticket.`);
-        const standing = mergeHold.read(key);
-        if (standing && !mergeHold.ownerLive(standing)) { refuseHeld(standing); return; }
 
         // The lock probe is not a hold: a suite starting between it and the merge still races,
         // and closing that needs the lock held across merge, suite and revert.
@@ -2493,7 +2727,7 @@ function createTicketMethods(deps, shared) {
         const rounds = Number(landedOn && landedOn.reviewRound) || Number(ticket.reviewRound) || 1;
         const got = mergeHold.claim(key, { ticket: ticketId, team: team.name, teamRoot: team.root, branch, site, reviewRound: rounds }, MERGE_STEP_CEILING_MS);
         if (!got.ok) {
-          if (got.held) refuseHeld(got.held);
+          if (got.held) park(got.held);
           else fail('hold-unwritable', `the merge hold on ${target} could not be claimed: ${got.error}`, `nothing was merged; no merge starts without a claim, which is the file ${key.file}`);
           return;
         }
@@ -2553,7 +2787,7 @@ function createTicketMethods(deps, shared) {
             ? `the merge commit ${merged.sha} IS on ${target} and was NOT verified — \`git -C ${site} revert -m 1 ${merged.sha}\` undoes it`
             : 'nothing was merged');
       } finally {
-        if (claimed) mergeHold.release(key, { how: 'claim-dropped', when: mergeHold.mine });
+        if (claimed) this._releaseMergeHold(key, { how: 'claim-dropped' });
         if (!deferred) {
           this._stampMergeWaiting(team, ticketId, null);
           this._clearMergeMarker(team, ticketId);
@@ -2663,10 +2897,10 @@ function createTicketMethods(deps, shared) {
 
     _releaseMergeHold(key, how) {
       const r = mergeHold.release(key, { ...how, when: mergeHold.mine });
-      if (r.ok) return null;
+      if (r.ok) { this._wakeHeldMerges(key.file); return null; }
       const left = mergeHold.read(key);
       log.warn('ticket', `merge hold on ${key.ref} was not released as ${how.how}: ${r.error}`);
-      return left && (mergeHold.mine(left) || !mergeHold.ownerLive(left)) ? `The merge hold on ${shortRef(key.ref)} could not be ended (${r.error}), so the next merge onto it is refused until ${key.file} is deleted.` : null;
+      return left && (mergeHold.mine(left) || !mergeHold.ownerLive(left)) ? `The merge hold on ${shortRef(key.ref)} could not be ended (${r.error}), so the next merge onto it waits until ${key.file} is deleted.` : null;
     },
 
     async _keepUnverifiedMerge(ctx, { code, expect, suite = null, kept = null, bound = null, holder = null, rev = null, error = null }) {
@@ -2700,11 +2934,7 @@ function createTicketMethods(deps, shared) {
       const record = ours ? left : null;
       if (!upd.ok) log.warn('ticket', `merge hold on ${key.ref} could not be marked unverified (${code}): ${upd.error}`);
       const runs = record && Array.isArray(record.runs) && record.runs.length ? record.runs : [run];
-      const undo = `\`git -C ${site} revert -m 1 ${sha12(merge.sha)}\``;
-      const verbs = `[agent:task verify ${ticketId}] runs the suite again on ${target} as it stands; nothing is merged again. `
-        + `[agent:task verify ${ticketId} home] <reason> runs it on this host instead of the runner. `
-        + `[agent:task unhold ${ticketId}] <reason> ends the hold without a run and records your reason.`;
-      const interim = ` This version cannot run those verbs on a landed merge yet: until it can, run the suite in ${site} yourself${record ? `, and end the hold by deleting ${key.file}` : ''}.`;
+      const { undo, verbs, interim } = holdRecoveryParts({ ticketId, target, site, sha: merge.sha, file: record ? key.file : null });
       const recovery = reverted ? `${verbs}${interim}`
         : ['revert-failed', 'revert-blocked'].includes(code) ? `undo the merge: ${undo}${holder ? ', once that suite finishes' : ''}, then verify or unhold. ${verbs}${interim}`
           : `${verbs} To undo the merge instead: ${undo}, then verify or unhold.${interim}`;

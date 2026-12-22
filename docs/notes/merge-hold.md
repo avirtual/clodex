@@ -47,9 +47,23 @@ unreadable record has no live owner, so check `unreadable` first.
 
 A pid means nothing outside its host: a process in a container and one on the
 Mac that share the repository through a mount cannot see each other's pids. An
-owner with another `host`, no `host`, or no usable pid is therefore live until
-its deadline, and only the deadline ends it. Two containers given the same
-hostname are not told apart.
+owner with another `host` or `hostId`, without either, or with no usable pid is
+therefore live until its deadline, and only the deadline ends it.
+
+## ensureHostId
+
+`os.hostname()` is the same in two containers started with one `--hostname`, so
+the host is that name plus a random id kept in the Clodex home (`host-id`). A
+sandbox box and a container node each have their own home, so they differ; the
+home outlives a relaunch, so an app reads its own earlier claims as this host.
+Seats, `npm start` and the packaged app on one Mac share the home and can see
+each other's pids. The Linux pid namespace was rejected: it changes when a
+container restarts, so a node would never recognise what it left behind.
+
+Two containers that mount one home are not told apart, and neither is a machine
+cloned with its home and hostname. When the file cannot be kept, or a container is
+recreated without its home, the next start is another host and a hold left behind
+waits for its deadline.
 
 ## mine
 
