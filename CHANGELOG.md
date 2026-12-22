@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.274.0 — 2026-12-22
+
 - The `opus` and `sonnet` model aliases, and the stock team templates, now use Claude Opus 5.6 and Sonnet 5.6. Seats already running keep their model until they are respawned.
 
 ## 5.273.0 — 2026-12-22
