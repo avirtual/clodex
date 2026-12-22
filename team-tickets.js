@@ -2170,7 +2170,7 @@ function createTicketMethods(deps, shared) {
         if (entry && mergeHold.ownerLive(record)) {
           log.warn('ticket', `boot: ${t.id} is stamped merge waiting (${t.mergeWaiting}) and its merge hold on ${key.ref} belongs to Clodex process ${record.owner.pid} on ${record.owner.host || 'an unnamed host'} until ${isoTime(record.owner.deadline)} — left alone until then`);
           this._watchHeldTrunk(key, `${team.root}\n${t.id}`, {
-            since: record.since, live: true, told: true, tell: () => true,
+            since: record.since, told: true, tell: () => true, stay: (r, alive) => alive,
             run: () => this._onMergeChain({ team: team.name, ticketId: t.id }, `merge hold check for ${t.id}`, () => this._requeueOneWaiting(team, id, isWaiting, [])),
           });
         } else if (entry && t.mergeError === 'unverified') this._stampMergeWaiting(team, t.id, null);
@@ -2350,7 +2350,8 @@ function createTicketMethods(deps, shared) {
       };
       log.info('ticket', `auto-merge for ${ticketId} waits: ${shortRef(key.ref)} is held: ${mergeHoldLine(record, Date.now())}`);
       this._watchHeldTrunk(key, `${team.root}\n${ticketId}`, {
-        since: record.since, live, tell, told: told || tell(),
+        since: record.since, tell, told: told || tell(),
+        stay: (r, alive) => alive || r.unreadable || r.state === 'unverified',
         run: () => this._queueAutoMerge(team, ticketId, landedOn, verdictText),
       });
     },
@@ -2385,7 +2386,7 @@ function createTicketMethods(deps, shared) {
       const record = mergeHold.read(held.key);
       const live = !!record && mergeHold.ownerLive(record);
       for (const [id, w] of [...held.waiting]) {
-        if (record && record.since === w.since && (live || !w.live)) {
+        if (record && record.since === w.since && w.stay(record, live)) {
           if (!w.told) w.told = w.tell();
           continue;
         }
@@ -2619,11 +2620,10 @@ function createTicketMethods(deps, shared) {
           fail('hold-unreadable', `git could not name the repository of ${team.root}, so the merge hold could not be checked: ${key.error}`, 'nothing was merged');
           return;
         }
-        const park = async (found) => {
-          const record = (await this._currentHold(key, team, found)) || found;
-          const why = abandonedWhy();
-          if (why) {
-            log.info('ticket', `auto-merge for ${ticketId} ABANDONED behind the merge hold on ${target}: the ticket is ${why} — nothing was merged`);
+        const park = (record) => {
+          const left = abandonedWhy();
+          if (left) {
+            log.info('ticket', `auto-merge for ${ticketId} ABANDONED behind the merge hold on ${target}: the ticket is ${left} — nothing was merged`);
             return;
           }
           deferred = true;
@@ -2631,7 +2631,7 @@ function createTicketMethods(deps, shared) {
           this._parkHeldMerge(team, ticketId, { key, record, branch, landedOn, verdictText });
         };
         const standing = mergeHold.read(key);
-        if (standing) { await park(standing); return; }
+        if (standing) { park((await this._currentHold(key, team, standing)) || standing); return; }
 
         if (ticket.staging) {
           const sc = await this._stagingMergeDir(team, target).catch((e) => ({ ok: false, path: null, error: e.message }));
@@ -2727,7 +2727,7 @@ function createTicketMethods(deps, shared) {
         const rounds = Number(landedOn && landedOn.reviewRound) || Number(ticket.reviewRound) || 1;
         const got = mergeHold.claim(key, { ticket: ticketId, team: team.name, teamRoot: team.root, branch, site, reviewRound: rounds }, MERGE_STEP_CEILING_MS);
         if (!got.ok) {
-          if (got.held) await park(got.held);
+          if (got.held) park(got.held);
           else fail('hold-unwritable', `the merge hold on ${target} could not be claimed: ${got.error}`, `nothing was merged; no merge starts without a claim, which is the file ${key.file}`);
           return;
         }

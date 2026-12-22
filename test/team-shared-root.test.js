@@ -4,11 +4,13 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 
 const { createTeamManifest, ROSTER_FILE } = require('../team-manifest');
 const { createTicketsStore } = require('../tickets-store');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const { mkPark } = require('./lib/session-fixtures');
+const { testMergeHold } = require('./lib/merge-hold-fixture');
 
 const ROLES = { lead: { brief: 'lead' }, hand: { brief: 'hand', dispatch: 'spawn' }, scout: { brief: 'scout' } };
 
@@ -252,6 +254,51 @@ test('after a restart each team requeues and resumes only its own rows on a shar
   m._runTicketLoop = (team, id) => resumed.push([team.name, id]);
   m._resumeOrphanedVerify(h.tm.loadManifest('a'));
   assert.deepStrictEqual(resumed, [['a', 't1']]);
+});
+
+test('after a restart a dead hold is told once, to the team whose ticket it names, and the other team\'s waiting merge waits on the same record', async (t) => {
+  const { h, m, seat } = mkShared(t);
+  for (const n of ['a', 'b']) {
+    fs.writeFileSync(path.join(h.home, 'teams', n, 'team.json'), JSON.stringify({ version: 3, lead: `${n}-lead`, root: h.root, roles: ROLES, trunk: 'main' }));
+    seat(`${n}-lead`);
+  }
+  const git = (...a) => execFileSync('git', ['-C', h.root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  git('commit', '-q', '--allow-empty', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  for (const b of ['tl-1', 'tl-2']) {
+    git('checkout', '-q', '-b', b, base);
+    git('commit', '-q', '--allow-empty', '-m', `work on ${b}`);
+  }
+  git('checkout', '-q', 'main');
+  git('merge', '-q', '--no-ff', '-m', 'Merge t2: cut short', 'tl-2');
+  const sha = git('rev-parse', 'HEAD');
+  const done = (branch, mergeWaiting) => ({
+    state: 'done', verdict: 'ACCEPT', mergeWaiting, reviewRound: 1, worktree: { branch, baseSha: base }, rounds: [{ round: 1, headSha: git('rev-parse', branch) }],
+  });
+  h.store.save(h.root, [row('t1', 'a', done('tl-1', 'trunk-held')), row('t2', 'b', done('tl-2', 'merging'))]);
+  const past = testMergeHold();
+  const key = await past.keyFor(h.root, 'main');
+  assert.strictEqual(past.claim(key, { ticket: 't2', team: 'b', teamRoot: h.root, branch: 'tl-2', site: h.root }, 60000).ok, true);
+  const told = [];
+  m._gatedDeliver = (target, _from, body) => { told.push([target, /^\[ticket (\S+ [A-Z ]+)\]/.exec(body)[1], body]); return { queued: true }; };
+  const checks = [];
+  m._scheduleMergeRetry = (fn) => { checks.push(fn); return null; };
+
+  await m._requeueWaitingMerges();
+  await m._mergeChain;
+
+  const record = past.read(key);
+  assert.deepStrictEqual([record.state, record.merges[0].sha], ['unverified', sha]);
+  assert.deepStrictEqual(told.map((x) => x.slice(0, 2)), [['b-lead', 't2 ESCALATED'], ['a-lead', 't1 MERGE WAITING']]);
+  assert.match(told[1][2], /\(t2, team b, crash, held since .*\)\. The lead of team b is b-lead\. It merges by itself when the hold ends/);
+  const rows = Object.fromEntries(h.store.load(h.root).map((r) => [r.id, [r.mergeWaiting, r.mergeError]]));
+  assert.deepStrictEqual(rows, { t1: ['trunk-held', undefined], t2: [undefined, 'unverified'] });
+  assert.deepStrictEqual([git('rev-parse', 'main'), checks.length], [sha, 1]);
+
+  await m._requeueWaitingMerges();
+  await m._mergeChain;
+  assert.strictEqual(told.length, 2, 'a second restart tells nobody again');
 });
 
 test('a row whose team no longer exists is the caller\'s: listed as its own and cancellable', (t) => {
