@@ -13,6 +13,7 @@ const fs = require('fs');
 const { execFile, execFileSync, spawn } = require('child_process');
 const { safeGitArgs, safeGitArgsFor } = require('./git-safe');
 const { isDeepStrictEqual } = require('util');
+const { loopWork } = require('./loop-stall');
 
 const FETCH_TIMEOUT_MS = 60_000;
 
@@ -275,8 +276,8 @@ async function defaultBranch(repo) {
 
 function gitSync(cwd, args) {
   try {
-    const stdout = execFileSync('git', safeGitArgs(['-C', cwd, ...args]),
-      { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const stdout = loopWork.run('git (sync)', () => execFileSync('git', safeGitArgs(['-C', cwd, ...args]),
+      { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }));
     return { ok: true, stdout: stdout || '' };
   } catch { return { ok: false, stdout: '' }; }
 }

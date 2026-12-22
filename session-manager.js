@@ -531,9 +531,9 @@ function killExecGroup(pid, sig) {
 
 function psSnapshotSync(childProcess) {
   try {
-    return parsePsRows(childProcess.execFileSync(
+    return parsePsRows(loopWork.run('ps snapshot', () => childProcess.execFileSync(
       'ps', ['-axo', 'pid=,ppid=,time='], { timeout: 5000, encoding: 'utf8' },
-    ));
+    )));
   } catch { return null; }
 }
 
@@ -698,6 +698,7 @@ const { mintIntentCredential, seatChannelEnv, createIntentRequestHandler, create
 const { subagentRefusal, subagentCatalogFor, classifyReplyLine, toolRowFor, toolIntentFor } = require('./intent-registry');
 
 const { TERM_REPLY_WAIT_MS } = require('./drawer-avail');
+const { loopWork } = require('./loop-stall');
 const { tokenize: ctlTokenize, parseLine: ctlParseLine } = require('./ctl-service');
 
 const CTL_REPLY_MAX_BYTES = 12000;
@@ -846,6 +847,7 @@ function createSessionManager(deps) {
     gitWorktree,
     resolveTeam,
     renameSeatRow,
+    teamsOf,
     dropSeatRows,
     addRole,
     setRole,
@@ -1766,9 +1768,11 @@ function createSessionManager(deps) {
       if (isReservedSeatName(name) && !(isCliConfigSeatName(name) && getPersistence().get(name))) throw new Error(reservedSeatError(name));
       if (isReservedSenderName(name) && !getPersistence().get(name)) throw new Error(reservedSenderError(name));
       this._creating.add(name);
+      const spawnEnded = loopWork.span('seat spawn', log);
       try {
-        return await this._createReserved(...arguments);
+        return await loopWork.run('seat spawn', () => this._createReserved(...arguments));
       } finally {
+        spawnEnded();
         this._creating.delete(name);
       }
     }
@@ -5467,6 +5471,11 @@ function createSessionManager(deps) {
       return this.teamNameOf(name, cwd);
     }
 
+    teamNamesFor(rows) {
+      if (typeof teamsOf !== 'function') return rows.map((r) => this.teamNameOf(r.name, r.cwd));
+      try { return teamsOf(rows).map((t) => (t ? t.name : null)); } catch { return rows.map(() => null); }
+    }
+
     // Sole board-key / live-seat scope derivation: team root unchanged, else the repo root.
     // Handlers must not reach for team.root or findProjectRoot; a solo and a team seat would split boards.
     _projectRootFor(session) {
@@ -6210,8 +6219,13 @@ function createSessionManager(deps) {
     }
 
     _cleanup(name) {
+      if (!this.sessions.has(name)) return;
+      const ended = loopWork.span('seat end', log);
+      try { loopWork.run('seat end', () => this._cleanupSeat(name)); } finally { ended(); }
+    }
+
+    _cleanupSeat(name) {
       const s = this.sessions.get(name);
-      if (!s) return;
       if (s._injectQueue && s._injectQueue.length) {
         const held = s._injectQueue;
         s._injectQueue = [];
@@ -6253,7 +6267,7 @@ function createSessionManager(deps) {
       if (s.watcher) s.watcher.stop();
       try { speaker.stopFor(name); } catch {}
       if (s.sentinel) { try { s.sentinel.stop(); } catch {} }
-      if (s.ctxWatcher) { try { s.ctxWatcher.close(); } catch {} }
+      if (s.ctxWatcher) { try { loopWork.run('ctx watcher close', () => s.ctxWatcher.close()); } catch {} }
       if (s.transport) s.transport.stop();
       if (s.intentSocket) { try { s.intentSocket.stop(); } catch {} s.intentSocket = null; }
       if (s.agentType) registry.unregister(name);

@@ -13,6 +13,7 @@ const { idleClearAfterMs } = require('./assistant-sleep');
 const { dockerArchOf } = require('./suite-box');
 const { laneRefusal, LANE_ARGV_MAX } = require('./suite-runner');
 const { jobEnvRefusal } = require('./suite-client');
+const { loopWork } = require('./loop-stall');
 
 const TEAM_FILE = 'team.json';
 const TEAM_ID_RE = /^tm-[0-9a-f]{32}$/;
@@ -418,6 +419,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
   const teamsDir = path.join(home, 'teams');
   const kitsDir = path.join(home, 'library', 'kits');
   let seatLookup = null;
+  let batchRecord = null;
   const loggedOnce = new Set();
   const inferPending = new Set();
   let rosterChain = Promise.resolve();
@@ -1015,9 +1017,15 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     seatLookup = lookup && typeof lookup.record === 'function' ? lookup : null;
   }
 
+  function inRecordBatch(fn) {
+    if (batchRecord || !seatLookup || typeof seatLookup.batch !== 'function') return fn();
+    try { batchRecord = seatLookup.batch(); } catch { batchRecord = null; }
+    try { return fn(); } finally { batchRecord = null; }
+  }
+
   function seatRecord(seat) {
     if (!seatLookup) return undefined;
-    try { return seatLookup.record(seat) || null; } catch { return null; }
+    try { return (batchRecord ? batchRecord(seat) : seatLookup.record(seat)) || null; } catch { return null; }
   }
 
   function genOf(seat) {
@@ -1225,8 +1233,26 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     };
   }
 
-  function teamOf({ name, cwd } = {}) {
+  function teamOf(seat) {
     const loaded = loadAll();
+    return teamAmong(seat, loaded, (cwd) => cwdCandidates(cwd, loaded));
+  }
+
+  function teamsOf(seats) {
+    return inRecordBatch(() => {
+      const loaded = loadAll();
+      const byCwd = new Map();
+      const candidatesFor = (cwd) => {
+        if (!byCwd.has(cwd)) byCwd.set(cwd, cwdCandidates(cwd, loaded));
+        return byCwd.get(cwd);
+      };
+      return seats.map((seat) => {
+        try { return teamAmong(seat, loaded, candidatesFor); } catch { return null; }
+      });
+    });
+  }
+
+  function teamAmong({ name, cwd } = {}, loaded, candidatesFor) {
     if (name) {
       const claim = seatClaim(name, loaded);
       if (claim) {
@@ -1235,7 +1261,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
         return claim.team || null;
       }
     }
-    const cands = cwdCandidates(cwd, loaded);
+    const cands = candidatesFor(cwd);
     if (cands.length !== 1) return null;
     const team = cands[0];
     if (name) inferSeat(team, name, loaded);
@@ -1372,7 +1398,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
   }
 
   function pruneStaleRows() {
-    return onChain(() => {
+    return onChain(() => loopWork.run('roster prune', () => inRecordBatch(() => {
       const pruned = [];
       const seenNow = new Set();
       for (const { team } of loadAll()) {
@@ -1388,7 +1414,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
       }
       staleSeen = seenNow;
       return pruned;
-    });
+    })));
   }
 
   function synthesiseRosters(records, { dryRun = false } = {}) {
@@ -2023,7 +2049,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
   }
 
   return {
-    resolveTeam: teamOfCwd, teamOfCwd, teamsOfCwd, teamOfSeat, seatTeamLookup, teamOf, findProjectRoot, loadManifest, listTeams, cwdInProject,
+    resolveTeam: teamOfCwd, teamOfCwd, teamsOfCwd, teamOfSeat, seatTeamLookup, teamOf, teamsOf, findProjectRoot, loadManifest, listTeams, cwdInProject,
     bindSeat, unbindSeat, dropSeatRows, renameSeatRow, rosterOf, pruneStaleRows, synthesiseRosters, setSeatLookup,
     createTeam, deleteTeam, addRole, setRole, removeRole, renameRole, setTeamWatchdog, setTeamTrunk, setTeamStaging, setTeamDone, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, setTeamUnionPaths, setTeamLeadExecGrants, setLead,
     listKits, kitCatalog, resolveKit, teamIdentity,

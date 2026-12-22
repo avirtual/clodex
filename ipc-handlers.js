@@ -48,6 +48,7 @@ const { findCodexRollout, codexRolloutsForCwd } = require('./seat-config');
 const {
   CTX_MODEL_THRESHOLDS, CTX_REMINDER_NUDGE_TOKENS, CTX_REMINDER_ESCALATE_TOKENS,
 } = require('./ctx-reminder');
+const { loopWork } = require('./loop-stall');
 const { REMOTE_PORT_ENV, coercePort } = require('./service-ports');
 const { REMOTE_BASE_PATH_ENV, coerceRemoteBasePath } = require('./remote');
 
@@ -98,7 +99,7 @@ const PEER_FLAG_KEYS = ['relayAllowed', 'shareAgents', 'disabled', 'inbox'];
 
 function registerIpcHandlers(deps) {
   const {
-    handle, on,
+    handle: bindHandle, on: bindOn,
     popupMenu, showMessageBox, showSaveDialog, showOpenDialog,
     openExternal, openPath, openInBrowser, showItemInFolder, openInTerminal, getAppVersion, getDesktopPath,
     CLAUDE_SL_COMPONENTS, CLAUDE_TOOLS, CODEX_SL_COMPONENTS,
@@ -137,6 +138,9 @@ function registerIpcHandlers(deps) {
     getPluginHost, getPluginLoader, listAllTemplates, listAllPrompts, surfaceOfSender, secureTransportOfSender,
     getHelpCorpus, SELF_LABEL, openRequests, revealSession, idlePause, peekClodentTools,
   } = deps;
+  const timed = (channel, fn) => (...args) => loopWork.run(`ipc ${channel}`, () => fn(...args));
+  const handle = (channel, fn) => bindHandle(channel, timed(channel, fn));
+  const on = (channel, fn) => bindOn(channel, timed(channel, fn));
 
   function refreshMenusAfterWrite(channel, ...refreshers) {
     try { for (const fn of refreshers) fn(); }
@@ -1201,13 +1205,14 @@ function registerIpcHandlers(deps) {
     const includePr = !opts || opts.includePr !== false;
     try {
       const meta = await sessionMeta.metaFor(sessions, { includePr });
-      for (const s of list) {
+      const teams = loopWork.run('ipc sidebar:meta', () => manager.teamNamesFor(list));
+      for (const [i, s] of list.entries()) {
         if (!meta[s.name]) meta[s.name] = {};
         // A new array, never a push: metaFor shares one frozen instance across every row.
         meta[s.name]._tiers = [...(meta[s.name]._tiers || []), 'record'];
         meta[s.name].createdAt = s.createdAt || null;
         meta[s.name].archivedAt = s.archivedAt || null;
-        meta[s.name].team = manager.teamNameFor(s.cwd, s.name);
+        meta[s.name].team = teams[i];
         // Omitted on a revoke: the `record` tier claim makes absence mean none granted.
         if (Array.isArray(s.pluginGrants) && s.pluginGrants.length) {
           meta[s.name].pluginGrants = [...s.pluginGrants];
