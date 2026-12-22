@@ -305,14 +305,14 @@ test('through the service a real lead question holds the turn past 180 s until t
     home, bin: '/bin/claude', accountDir: path.join(root, 'none'), recordsRoot: path.join(root, 'rec'), records, readKey: () => ({ key: null }),
     ports: { local: { board: async () => [], seatTeam: (s) => (s === 'clodex-lead' ? 'clodex' : null), seatOutput: async () => [] } },
     deliverAsOperator: (_seat, _text, opts) => { opts.onWrite('injected'); return { ok: true, io: 'stream', ref: opts.ref, status: 'delivered' }; },
-    resolveLead: async () => 'clodex-lead', ticketOf: async () => null, hasTeam: (t) => t === 'clodex', listTeams: () => ['clodex'], broadcast: () => {},
+    resolveLead: async () => 'clodex-lead', ticketOf: async () => null, hasTeam: (t) => t === 'clodex', listTeams: () => ['clodex'], broadcast: (e) => { if (e.kind === 'error' || e.kind === 'aborted') aborts.push(e.text); if (e.kind === 'answer') got.push(e.text); },
     seatCursor: () => ({ file: '/t.jsonl', bytes: 1 }), seatState: () => 'working',
     replyOptions: { setTimer: clock.setTimer, clearTimer: clock.clearTimer, every: () => 1, stopEvery: () => {} },
     force: { enabled: true, acting: 'on' }, routerOptions: { ask: null },
     lockOptions: { platform: 'darwin', ownPid: 111, probe: () => {}, identity: () => 'x', cmdline: () => null },
     supervisorOptions: {
       env: { PATH: '/bin', HOME: root }, spawn: cli.spawn, groupKill: cli.groupKill, isAlive: () => true, kernelStartTime: (pid) => pid,
-      setTimer: clock.setTimer, clearTimer: clock.clearTimer, log: (e) => { if (e.kind === 'abort') aborts.push([clock.now(), e.limit]); },
+      setTimer: clock.setTimer, clearTimer: clock.clearTimer,
       backend: createPlanBackend({ bin: '/bin/claude', home, spawnSync: () => ({ stdout: '2.1.355' }) }),
     },
   });
@@ -324,6 +324,6 @@ test('through the service a real lead question holds the turn past 180 s until t
     assert.deepStrictEqual([aborts, got], [[], []]);
     await clock.to(410000);
     assert.strictEqual((await sent).ok, true);
-    assert.deepStrictEqual([got.map(([at, r]) => [at, r.ok, r.status]), aborts], [[[410000, true, 'delivered']], []]);
+    assert.deepStrictEqual([got.map((g) => (Array.isArray(g) ? [g[0], g[1].ok, g[1].status] : g)), aborts], [[[410000, true, 'delivered'], 'The lead was asked.'], []]);
   } finally { svc.dispose(); }
 });

@@ -39,11 +39,13 @@ function coded(message, code) {
 function stub() {
   const seen = [];
   const plan = [];
+  const ceilings = [];
   let release = null;
   const handle = (name) => ({
     async setMessages(messages) { seen.push({ proc: name, set: JSON.parse(JSON.stringify(messages)) }); },
-    async turn(text, ctx) {
+    async turn(text, ctx, opts) {
       seen.push({ proc: name, text, ctx });
+      ceilings.push([name, opts.ceilingMs]);
       const step = plan.shift() || {};
       if (step.during) await step.during();
       if (step.error) throw coded(step.error, 'turn-failed');
@@ -56,7 +58,7 @@ function stub() {
     },
     async abort() { if (release) release(); return true; },
   });
-  return { seen, plan, supervisor: { procs: { desk: handle('desk'), worker: handle('worker') } } };
+  return { seen, plan, ceilings, supervisor: { procs: { desk: handle('desk'), worker: handle('worker') } } };
 }
 
 function setup(over = {}) {
@@ -70,7 +72,7 @@ function setup(over = {}) {
   const sets = () => s.seen.filter((x) => x.set);
   const topicFile = (t) => path.join(home, 'topics', `${t}.json`);
   const tools = createTools({ ports: { local: {} }, jobOf: conv.jobOf, consult: ({ proc, args }) => conv.consult(proc, args), handOver: ({ proc, args }) => conv.handOver(proc, args), now: () => 1000, ...(over.acts ? { acts: over.acts } : {}) });
-  return { home, root, conv, clock, entries, turns, sets, plan: s.plan, topicFile, tools };
+  return { home, root, conv, clock, entries, turns, sets, plan: s.plan, ceilings: s.ceilings, topicFile, tools };
 }
 
 const kinds = (entries) => entries.map((e) => e.kind);
@@ -561,6 +563,7 @@ function toolRig() {
   const calls = [];
   const ports = { local: { records: async (args) => { calls.push(args); return 'r'; } } };
   const plan = [];
+  const ceilings = [];
   const desk = { setMessages: async () => {}, turn: async () => { const step = plan.shift(); if (step) await step(); return { text: ANSWER, costUsd: 0, ms: 1, usage: {}, numRequests: 1 }; } };
   const home = mkTmpRoot('assistant-conv-');
   const conv = createConversation({ home, recordsRoot: recordsRoot(), records, supervisor: { procs: { desk } }, now: () => new Date(NOON) });
@@ -947,4 +950,19 @@ test('a timed-out turn whose calls were refused says so, and with no result its 
   const turn = rows.find((r) => r.kind === 'turn');
   assert.deepStrictEqual([turn.usd, turn.cost, turn.in, turn.out, turn.requests, turn.reservedUsd], [null, 'unknown', 11, 2, 4, 0.1]);
   assert.ok(entries.some((e) => e.kind === 'command' && /1 unsettled/.test(e.text)), JSON.stringify(entries.map((e) => e.text)));
+});
+
+test('a turn the host stopped tells the operator which limit ended it', async () => {
+  const { conv, entries, plan } = setup();
+  const reason = 'nothing came back for 3 minutes, so it was stopped.';
+  plan.push({ throws: { message: `@a turn ran past its time limit: ${reason}`, code: 'timeout', extra: { limit: 'stall', reason } } });
+  await conv.handle('@a one');
+  assert.strictEqual(entries.find((e) => e.kind === 'error').text, 'I could not answer this: nothing came back for 3 minutes, so it was stopped.');
+});
+
+test('a consult turn is stopped when the wait of the member that asked it runs out, 480 s, and no other turn is given a shorter ceiling', async () => {
+  const { conv, plan, ceilings, tools } = setup();
+  plan.push({ during: async () => { await tools.handle(conv.proc('desk'), { tool: 'consult', args: { scope: 'a', question: 'what ships?' } }); } });
+  await conv.handle('@front what is open on a?');
+  assert.deepStrictEqual(ceilings, [['desk', undefined], ['worker', 480000]]);
 });
