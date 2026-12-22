@@ -3,9 +3,7 @@
 ## createMergeHold
 
 One record per (repository, target ref), and the record is also the exclusive
-claim: a file in any state, readable or not, blocks every other merge onto that
-ref. Nothing calls the store yet except its test; the engine passes it to the
-ticket methods as `deps.mergeHold`.
+claim: a file in any state, readable or not, blocks every other merge onto its ref.
 
 No function throws on a filesystem error except `owner`; each returns
 `{ ok: false, error }`, and the caller must treat every `ok: false` from `claim`

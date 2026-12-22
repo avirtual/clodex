@@ -178,7 +178,7 @@ bundle), whose packaged form is the Docker image under
   common directory, created exclusively so it is also the claim on that ref;
   plus `postMergeVerdict`, which binds a post-merge suite result to the sha it
   ran on. Electron-free; in SCANNED_MODULES. Built in engine.js and passed to
-  the ticket methods; no caller yet. See `docs/notes/merge-hold.md`.
+  the ticket methods. See `docs/notes/merge-hold.md`.
 - **own-test-selection.js** — `selectOwnTests({ tree, roots, base })`, the
   `own` test selection of `scripts/clodex-run-tests.js` measured against any
   base branch, returning `{ ok: false, reason, message }` instead of exiting.
