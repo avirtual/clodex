@@ -45,7 +45,10 @@ function toolResult(r) {
 }
 
 function statusOf(r) {
-  if (r.res && r.res.ok) return ['ok', 'error', 'refused'].includes(r.res.status) ? r.res.status : 'error';
+  if (r.res && r.res.ok) {
+    if (['delivered', 'queued', 'would'].includes(r.res.status)) return 'ok';
+    return ['ok', 'error', 'refused'].includes(r.res.status) ? r.res.status : 'error';
+  }
   if (r.res) return r.res.status === 'refused' || r.res.status === 'invalid' ? r.res.status : 'error';
   return r.transport || 'bad-reply';
 }
