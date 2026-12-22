@@ -5123,13 +5123,11 @@ for (const [box, home] of [['green', 'red'], ['red', 'green']]) {
   });
 }
 
-for (const [fallback, result, notice, merged] of [
-  ['home', { unknown: 'the suite did not finish within 1800000ms (killed)', res: null, record: null }, '(run budget) at <at>, <n> min after the attempt began: the suite did not finish within 1800000ms (killed).', 'green'],
-  ['hold', { unknown: 'the suite did not finish within 1800000ms (killed)', res: null, record: null }, '(run budget) at <at>, <n> min after the attempt began: the suite did not finish within 1800000ms (killed).', 'green'],
-  ['home', { unknown: 'cancelled on runner', res: null, record: null }, '(outcome unknown) at <at>, <n> min after the attempt began: cancelled on runner.', 'red'],
-  ['home', { unknown: 'withdrawn', hostHeld: true, res: null, record: null }, '(restart waiting) at <at>, <n> min after the attempt began: a restart is waiting on this host.', 'green'],
+for (const [result, notice, merged] of [
+  [{ unknown: 'the suite did not finish within 1800000ms (killed)', res: null, record: null }, '(run budget) at <at>, <n> min after the attempt began: the suite did not finish within 1800000ms (killed).', 'green'],
+  [{ unknown: 'cancelled on runner', res: null, record: null }, '(outcome unknown) at <at>, <n> min after the attempt began: cancelled on runner.', 'red'],
 ]) {
-  test(`t2922: _announceHomeRun, _stampHomeSuite — a post-merge box run that ends ${JSON.stringify(result.unknown)} under fallback:${fallback} sends the lead one notice before the ${merged} home suite spawns, and the board names the home run`, async () => {
+  test(`t2922: _announceHomeRun, _stampHomeSuite — a post-merge box run that ends ${JSON.stringify(result.unknown)} sends the lead one notice before the ${merged} home suite spawns, and the board names the home run`, async () => {
     const repo = mkRepo();
     commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
     const cp = require('node:child_process');
@@ -5143,7 +5141,7 @@ for (const [fallback, result, notice, merged] of [
     const b = boxMergeClient('green', []);
     f.deps.getSuiteClient = () => ({ ...b.client, run: async () => result });
     f.m._runnerPeerStatus = () => ({ id: 'p1' });
-    f.team.testRunner = { peer: 'runner-1', hands: 'off', gate: 'on', ...(fallback === 'hold' ? { fallback } : {}) };
+    f.team.testRunner = { peer: 'runner-1', hands: 'off', gate: 'on' };
     f.team.dir = mkTmpRoot('clodex-box-merge-');
     require('../team-box').writeBox(f.team.dir, b.def);
     await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
@@ -6164,7 +6162,7 @@ test('t2928: a run that throws keeps the merge and holds master', async () => {
 });
 
 test('t2928: a run that never started reports its held cause, not a moved HEAD', async () => {
-  for (const [heldCode, says] of [['restart', 'a restart was waiting, so the suite was not run'], ['runner-undecided', 'the runner did not decide (run budget): killed, and the team is set to fallback:hold']]) {
+  for (const [heldCode, says] of [['restart', 'the runner did not decide (run budget): killed, and a restart was waiting on this host, so the suite was not run here; a verify is refused until that restart is over'], ['runner-undecided', 'the runner did not decide (run budget): killed, and the team is set to fallback:hold']]) {
     const { repo, f, run } = landingFixture('green');
     f.m._runTicketSuite = async () => ({ ran: false, green: false, slowOnly: false, slow: [], code: null, held: true, heldCode, fallback: 'run budget', fallbackWhy: 'killed', head: null, headEnd: null });
     await run();
@@ -7326,4 +7324,128 @@ test('t2944: verify on a held staging merge runs the suite there, and an undecid
   await leadVerb(f, 'verify');
   assert.deepStrictEqual([holdOf(repo, 'stage-1'), f.landed().length], [null, 1]);
   assert.match(f.landed()[0].body, /Suite on stage-1 after the merge: 5\/5 passing/);
+});
+
+const MIN = 60 * 1000;
+const ledgerRow = (f, row) => {
+  const file = f.m._suiteLedgerFile();
+  fsReal.mkdirSync(pathReal.dirname(file), { recursive: true });
+  fsReal.appendFileSync(file, `${JSON.stringify(row)}\n`);
+};
+function ledgerRun(f, tree, { id = 'run-1', outcome = 'timeout', endedAgo = 30 * MIN, ran = 41 * MIN, start = {}, noStart = false } = {}) {
+  const ended = Date.now() - endedAgo;
+  if (!noStart) ledgerRow(f, { id, phase: 'start', kind: 'post-merge', scope: 'full', tree, where: 'local', startedAt: new Date(ended - ran).toISOString(), ...start });
+  ledgerRow(f, { id, phase: 'end', outcome, endedAt: new Date(ended).toISOString() });
+  return new Date(ended).toISOString();
+}
+
+function undecidedMerge(testRunner = {}, { extraDeps = {}, during = () => {}, result = { unknown: 'cancelled on runner', res: null, record: null } } = {}) {
+  const cp = require('node:child_process');
+  const homeRuns = [];
+  const { repo, f, before, run } = landingFixture('green', { extraDeps: { ...extraDeps, childProcess: { ...cp, spawn: (...a) => {
+    if (String((a[1] || [])[0]).endsWith('run-tests.js')) homeRuns.push(a[2].cwd);
+    return cp.spawn(...a);
+  } } } });
+  const b = boxMergeClient('green', []);
+  let asked = 0;
+  f.deps.getSuiteClient = () => ({ ...b.client, run: async () => { asked += 1; during(f); return result; } });
+  f.m._runnerPeerStatus = () => ({ id: 'p1' });
+  f.m._pickPool = async () => null;
+  f.team.testRunner = { peer: 'runner-1', hands: 'off', gate: 'on', ...testRunner };
+  f.team.dir = mkTmpRoot('clodex-box-merge-');
+  require('../team-box').writeBox(f.team.dir, b.def);
+  return { repo, f, before, run, homeRuns, asked: () => asked };
+}
+
+const SILENT = 'the runner did not decide (outcome unknown): cancelled on runner, and ';
+const RESTART_SAYS = 'a restart was waiting on this host, so the suite was not run here; a verify is refused until that restart is over';
+const armRestart = (f) => hostHoldFor(f).onWaitEvent({ phase: 'armed', requesters: ['lead'] });
+for (const [name, args, prepare, code, says, logged] of [
+  ['the team is set to fallback:hold', [{ fallback: 'hold' }], null, 'runner-undecided',
+    () => `${SILENT}the team is set to fallback:hold, so the suite was not run on this host`, () => 'fallback:hold'],
+  ['a restart was asked for while the runner worked', [{}, { during: armRestart }], null, 'restart',
+    () => `${SILENT}${RESTART_SAYS}`, () => 'a restart is waiting on this host'],
+  ['the runner client withdrew for a restart', [{}, { result: { unknown: 'withdrawn', hostHeld: true, res: null, record: null } }], null, 'restart', () => RESTART_SAYS, null],
+  ['this host has the wrong architecture', [{ arch: 'amd64' }, { extraDeps: { hostArch: 'arm64' } }], null, 'runner-undecided',
+    () => `${SILENT}this host cannot decide (the home machine is arm64, the team requires amd64)`, () => 'the home machine is arm64, the team requires amd64'],
+  ['the last full run here was killed at its limit', [{}], (f, repo) => ledgerRun(f, repo.dir), 'runner-undecided',
+    (repo, at) => `${SILENT}the last full run on this host in ${repo.dir} was killed after 41 min at ${at}, so it was not started here again`,
+    (repo, at) => `the last full run on this host in ${repo.dir} was killed after 41 min at ${at}`],
+]) {
+  test(`t2951: _homeStop — an undecided post-merge run does not fall back home when ${name}: the merge stays, unverified, and the escalation says why`, async () => {
+    const c = undecidedMerge(...args);
+    const { repo, f, before } = c;
+    const at = prepare ? prepare(f, repo) : null;
+    await c.run();
+    const sha = f.masterHead();
+    assert.deepStrictEqual([c.asked(), c.homeRuns], [1, []], 'the runner was asked once and nothing ran here');
+    assert.deepStrictEqual([mergeShaOf(repo), git(repo.dir, ['rev-parse', `${sha}^1`])], [sha, before], 'master is at the merge');
+    const record = holdOf(repo);
+    assert.deepStrictEqual([record.state, record.cause.code, record.cause.detail], ['unverified', code, says(repo, at)]);
+    assert.deepStrictEqual(record.runs.map((r) => [r.trigger, r.route, r.outcome, r.code]), [['merge', 'none', 'undecided', code]]);
+    assert.deepStrictEqual([f.one().mergeError, f.one().mergeHold.cause, 'mergeWaitingHome' in f.one()], ['unverified', code, false]);
+    assert.deepStrictEqual(f.gated.filter((g) => /now runs on this host/.test(g.body)), [], 'no home run was announced');
+    assert.strictEqual(f.esc().length, 1);
+    const [{ body }] = f.esc();
+    assert.ok(body.includes(`did not decide: ${says(repo, at)}. Route: runner (`), body);
+    assert.ok(body.includes(`got no result from the runner and ran nothing on this host (merge): undecided, ${code}. Nothing was reverted`), body);
+    assert.ok(body.includes('[agent:task verify t1] runs the suite again') && body.includes('[agent:task unhold t1] <reason> ends the hold'), body);
+    assert.doesNotMatch(body, /preserved/, 'no output file is named for a run that never started');
+    if (logged) {
+      assert.deepStrictEqual(f.logs.filter((l) => /box run did not decide/.test(l.msg)).map((l) => l.msg),
+        [`ticket t1: post-merge box run did not decide (outcome unknown) — cancelled on runner; the merge stays unverified (${logged(repo, at)})`]);
+    }
+  });
+}
+
+test('t2951: an undecided post-merge run with none of those reasons still runs the home suite, which decides', async () => {
+  const c = undecidedMerge();
+  hostHoldFor(c.f);
+  ledgerRun(c.f, c.repo.dir, { id: 'old' });
+  ledgerRun(c.f, c.repo.dir, { id: 'since', outcome: 'fail', endedAgo: 5 * MIN, ran: 9 * MIN });
+  await c.run();
+  assert.deepStrictEqual([c.asked(), c.homeRuns, holdOf(c.repo), c.f.esc().length, c.f.landed().length], [1, [c.repo.dir], null, 0, 1]);
+  assert.match(c.f.landed()[0].body, /5\/5 passing, 0 failing \(exit 0\) \(home, box unavailable: outcome unknown\)/);
+});
+
+for (const [name, runs, known] of [
+  ['no run on record', [], false],
+  ['a full run killed at the limit', [{}], true],
+  ['one killed after exactly the guaranteed 21 minutes', [{ ran: 21 * MIN }], true],
+  ['one killed after less than that, most of its limit spent waiting for the lock', [{ ran: 21 * MIN - 1000 }], false],
+  ['one killed six hours ago', [{ endedAgo: 360 * MIN }], false],
+  ['one killed just under six hours ago', [{ endedAgo: 359 * MIN }], true],
+  ['one killed with no start row', [{ noStart: true }], false],
+  ['one killed in another tree', [{ start: { tree: '/elsewhere' } }], false],
+  ['a partial run killed', [{ start: { scope: 'own' } }], false],
+  ['one killed on a runner', [{ start: { where: 'runner-1' } }], false],
+  ['a kill and then a pass', [{}, { id: 'run-2', outcome: 'pass', endedAgo: 5 * MIN }], false],
+  ['a kill and then a run that was stopped', [{}, { id: 'run-2', outcome: 'killed', endedAgo: 5 * MIN }], true],
+  ['a pass and then a kill', [{ outcome: 'pass' }, { id: 'run-2', endedAgo: 5 * MIN }], true],
+]) {
+  test(`t2951: _homeShownUnable — ${name} ${known ? 'shows' : 'does not show'} that this host cannot finish the suite`, () => {
+    const { repo, f } = landingFixture('green');
+    for (const r of runs) ledgerRun(f, repo.dir, r);
+    assert.strictEqual(/^the last full run on this host in /.test(f.m._homeShownUnable(repo.dir) || ''), known);
+  });
+}
+
+test('t2951: _homeShownUnable reads a kill that only the rotated ledger still holds, through a symlinked tree', () => {
+  const { repo, f } = landingFixture('green');
+  ledgerRun(f, fsReal.realpathSync(repo.dir));
+  fsReal.renameSync(f.m._suiteLedgerFile(), `${f.m._suiteLedgerFile()}.1`);
+  const link = pathReal.join(mkTmpRoot('clodex-ledger-link-'), 'tree');
+  fsReal.symlinkSync(repo.dir, link);
+  assert.match(f.m._homeShownUnable(link), /was killed after 41 min at /);
+});
+
+test('t2951: a hold kept because the runner did not decide is re-verified by task verify under the same rule, and task verify home runs here all the same', async () => {
+  const c = undecidedMerge({ fallback: 'hold' });
+  await c.run();
+  assert.deepStrictEqual([holdOf(c.repo).state, c.homeRuns], ['unverified', []], 'ENTER: held with no home run');
+  await leadVerb(c.f, 'verify');
+  assert.deepStrictEqual([c.asked(), c.homeRuns, holdOf(c.repo).runs.map((r) => [r.trigger, r.route, r.code])],
+    [2, [], [['merge', 'none', 'runner-undecided'], ['verify', 'none', 'runner-undecided']]]);
+  await leadVerb(c.f, 'verify', { home: true, body: 'the runner is down' });
+  assert.deepStrictEqual([c.asked(), c.homeRuns, holdOf(c.repo), c.f.landed().length], [2, [c.repo.dir], null, 1]);
 });

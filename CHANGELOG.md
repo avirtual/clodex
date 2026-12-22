@@ -23,6 +23,7 @@ blocks a release.
 - The Assistant, asked what an agent is doing when a team's running agents could not be listed, now says they could not be read instead of that the team has none.
 - A lead can re-run the tests on a merge left unverified (`task verify`) or end the hold with a recorded reason (`task unhold`).
 - The Assistant checks for a newer record before answering, cites per statement, and passes on only what you said.
+- When a team's test runner gives no result after a merge, the tests no longer start on this machine if the team is set to `fallback:hold`, a restart is waiting, or this machine recently could not finish them: the merge is kept as unverified and the lead is told why.
 
 ## 5.275.0 — 2026-12-22
 
