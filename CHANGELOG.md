@@ -22,6 +22,7 @@ blocks a release.
 - While a trunk has an unverified merge, later merges onto it wait and start by themselves once it is verified or released, instead of piling further unverified work on top.
 - The Assistant, asked what an agent is doing when a team's running agents could not be listed, now says they could not be read instead of that the team has none.
 - A lead can re-run the tests on a merge left unverified (`task verify`) or end the hold with a recorded reason (`task unhold`).
+- The Assistant checks for a newer record before answering, cites per statement, and passes on only what you said.
 
 ## 5.275.0 — 2026-12-22
 
