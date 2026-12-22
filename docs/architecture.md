@@ -253,7 +253,8 @@ bundle), whose packaged form is the Docker image under
 - **operator-records.js** `createOperatorRecords` — reads one project-record scope through `scripts/clodex-records.js` `loadScope` for `/api/op/v1/records`; see [operator-protocol.md](operator-protocol.md).
 - **ticket-activity.js** `createTeamReads` — the activity, cost and releases reads of one team over a time window, computed from the ticket store, the team's cost file and the team root's git tags; served at `/api/op/v1/teams/:team/activity`, `/cost` and `/releases` and to the Assistant's local ports; see [operator-protocol.md](operator-protocol.md).
 - **operator-assistant-*.js** — the terminal assistant's engine, driven by
-  `scripts/assistant-chat.js` ([assistant-chat.md](assistant-chat.md)); its
+  `scripts/assistant-chat.js` ([assistant-chat.md](assistant-chat.md)) and, over a frozen question set, by
+  `scripts/assistant-eval-run.js` ([operator-assistant.md](operator-assistant.md#running-an-evaluation)); its
   system prompt is `resources/operator-assistant/core.md`.
   **operator-assistant-chat.js** `createConversation` (the conversation loop, `CORE_FILE`);
   **operator-assistant-launch.js** argv parsing, key read, child env, clodent check;
