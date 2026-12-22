@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.273.0 — 2026-12-22
+
 - A long command an agent started is no longer lost when the agent's session is respawned while it runs (for example by a compact that refreshes its prompt): the result is delivered and `exec status` still lists the run.
 
 ## 5.272.0 — 2026-12-22
