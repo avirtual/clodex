@@ -243,20 +243,27 @@ for (const n of [50, 500]) {
     assert.deepStrictEqual(await tm.pruneStaleRows(), []);
     cold.stop();
     assert.deepStrictEqual(cold.files(), ['home/teams/alpha/roster.json', 'home/teams/alpha/team.json', 'home/teams/beta/roster.json', 'home/teams/beta/team.json', 'ud/sessions.json']);
-    assert.deepStrictEqual(await tm.pruneStaleRows(), [{ team: 'alpha', seat: 'gone' }]);
+    const stats = await statsDuring(t, async () => {
+      assert.deepStrictEqual(await tm.pruneStaleRows(), [{ team: 'alpha', seat: 'gone' }]);
+    });
+    assert.strictEqual(stats, 1);
   });
 }
 
-test('one sidebar:meta request stats the sessions file once, not once per record', async (t) => {
-  const h = mkHost(t, 500);
-  await h.meta();
+async function statsDuring(t, fn) {
   const real = fs.statSync;
   let stats = 0;
   const m = t.mock.method(fs, 'statSync', function stat(p, ...rest) {
     if (typeof p === 'string' && p.endsWith('sessions.json')) stats++;
     return real.call(this, p, ...rest);
   });
-  await h.meta();
+  await fn();
   m.mock.restore();
-  assert.strictEqual(stats, 1);
+  return stats;
+}
+
+test('one sidebar:meta request stats the sessions file once, not once per record', async (t) => {
+  const h = mkHost(t, 500);
+  await h.meta();
+  assert.strictEqual(await statsDuring(t, h.meta), 1);
 });
