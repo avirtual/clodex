@@ -26,7 +26,8 @@ live-looking owner until its deadline, and must still be endable.
 
 It settles before it wakes the waiting merges. A row left at `merging` that wakes
 first finds no record and is escalated as `merge: unexpected` while the settlement
-closes the same ticket out.
+closes the same ticket out. The waiters are taken in the same step as the release,
+or `_checkHeldTrunk` could start them from its timer during the settlement.
 
 ## _leftUnverified
 
@@ -36,4 +37,6 @@ its own first merge; closing that row out would drop the rework.
 ## _normaliseDeadHold
 
 `cause.untold` marks a notice still owed. It is cleared on delivery, so a failed
-delivery or a second relaunch does not lose it.
+delivery or a second relaunch does not lose it. A row already `unverified` is no
+sign that the notice was sent: a re-verify cut short finds it so. `cause.asker` is the
+same mark for the lead who asked for that re-verify.
