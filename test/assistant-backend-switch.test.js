@@ -163,10 +163,17 @@ test('a check already due when the backend moves to the plan is not run', async 
   } finally { svc.dispose(); }
 });
 
-test('the stronger model on the plan does not wait for a clodent version', () => {
-  const w = world({ config: { backend: 'plan', operatorModel: 'claude-fable-5-2' } });
+test('the stronger model, held back by an old clodent on the API account, is used on the plan', async () => {
+  const w = world({ config: { operatorModel: 'claude-fable-5-2' } });
   const svc = createService(w.deps({ readClodentVersion: () => ({ version: '0.1.0' }) }));
-  try { assert.deepStrictEqual(svc.state().models, { operator: 'claude-fable-5-2', other: 'claude-sonnet-5-5', clodent: null }); } finally { svc.dispose(); }
+  try {
+    assert.strictEqual(svc.state().models.operator, 'claude-sonnet-5-5');
+    await svc.setConfig({ backend: 'plan' }, DESKTOP);
+    assert.deepStrictEqual(svc.state().models, { operator: 'claude-fable-5-2', other: 'claude-sonnet-5-5', clodent: null });
+    await svc.send({ text: '@clodex one' });
+    const [first] = w.logOf('claude-home').filter((l) => l.spawn);
+    assert.strictEqual(first.spawn[first.spawn.indexOf('--model') + 1], 'claude-fable-5-2');
+  } finally { svc.dispose(); }
 });
 
 const limitText = () => {
