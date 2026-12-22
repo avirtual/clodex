@@ -1,0 +1,319 @@
+{
+ "idle": {
+  "waitedMs": 3000,
+  "events": [],
+  "requests": 0,
+  "outside": [],
+  "alive": true
+ },
+ "initialize": {
+  "ms": 3007,
+  "subtype": "success",
+  "keys": [
+   "commands",
+   "agents",
+   "output_style",
+   "available_output_styles",
+   "user_output_styles_dir",
+   "models",
+   "account",
+   "pid",
+   "claude_code_version",
+   "current_permission_mode",
+   "hook_on_failure_supported",
+   "hooks_when_unanswered_kept",
+   "other_hook_ask_outranks_host",
+   "feedback_mode",
+   "analytics_disabled",
+   "sandbox_enabled",
+   "remote_control_auto_enable",
+   "remote_control_auto_connect_default",
+   "remote_control_available",
+   "remote_control_auto_on_by_default",
+   "ide_rc_auto_enable_gate",
+   "fast_mode_state",
+   "fast_mode_disabled_reason",
+   "session_state",
+   "capabilities",
+   "work_in_flight"
+  ],
+  "initLine": false,
+  "requests": 0
+ },
+ "mcpStatus": {
+  "ms": 3008,
+  "subtype": "success",
+  "keys": [
+   "mcpServers"
+  ],
+  "servers": [
+   {
+    "name": "clodex",
+    "status": "connected",
+    "serverInfo": {
+     "name": "clodex",
+     "version": "0"
+    },
+    "transport": "stdio",
+    "scope": "dynamic",
+    "tools": [
+     "board",
+     "ticket",
+     "team",
+     "seats",
+     "seat_output",
+     "seat_files",
+     "inbox",
+     "records",
+     "host",
+     "activity",
+     "cost",
+     "releases",
+     "request_status",
+     "message_lead",
+     "holds",
+     "answer_permission",
+     "consult",
+     "hand_over",
+     "propose_assignment"
+    ]
+   }
+  ],
+  "requests": 0
+ },
+ "contextUsage": {
+  "ms": 3021,
+  "subtype": "success",
+  "keys": [
+   "categories",
+   "totalTokens",
+   "maxTokens",
+   "rawMaxTokens",
+   "autocompactSource",
+   "percentage",
+   "gridRows",
+   "model",
+   "memoryFiles",
+   "mcpTools",
+   "toolSearch",
+   "mcpInstructions",
+   "agents",
+   "autoCompactThreshold",
+   "isAutoCompactEnabled",
+   "messageBreakdown",
+   "apiUsage"
+  ],
+  "requests": [
+   "POST /v1/messages/count_tokens",
+   "POST /v1/messages/count_tokens",
+   "POST /v1/messages/count_tokens"
+  ]
+ },
+ "quietLine": {
+  "sent": {
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": []
+   },
+   "shouldQuery": false
+  },
+  "initAtMs": 181,
+  "resultAtMs": 181,
+  "waitedMs": 3000,
+  "requests": 0,
+  "outside": [],
+  "init": {
+   "tools": [
+    "mcp__clodex__activity",
+    "mcp__clodex__answer_permission",
+    "mcp__clodex__board",
+    "mcp__clodex__consult",
+    "mcp__clodex__cost",
+    "mcp__clodex__hand_over",
+    "mcp__clodex__holds",
+    "mcp__clodex__host",
+    "mcp__clodex__inbox",
+    "mcp__clodex__message_lead",
+    "mcp__clodex__propose_assignment",
+    "mcp__clodex__records",
+    "mcp__clodex__releases",
+    "mcp__clodex__request_status",
+    "mcp__clodex__seat_files",
+    "mcp__clodex__seat_output",
+    "mcp__clodex__seats",
+    "mcp__clodex__team",
+    "mcp__clodex__ticket"
+   ],
+   "mcp_servers": [
+    {
+     "name": "clodex",
+     "status": "connected"
+    }
+   ],
+   "apiKeySource": "none",
+   "slash_commands": [],
+   "skills": [],
+   "agents": [
+    "claude",
+    "Explore",
+    "general-purpose",
+    "Plan",
+    "statusline-setup"
+   ],
+   "plugins": [
+    {
+     "name": "cc-plugin-agents-md",
+     "path": "builtin"
+    },
+    {
+     "name": "cc-plugin-privacy",
+     "path": "builtin"
+    },
+    {
+     "name": "cc-plugin-plugin-authoring",
+     "path": "builtin"
+    },
+    {
+     "name": "cc-plugin-flag-gate",
+     "path": "builtin"
+    },
+    {
+     "name": "cc-plugin-flag",
+     "path": "builtin"
+    },
+    {
+     "name": "cc-plugin-verbs",
+     "path": "builtin"
+    }
+   ],
+   "model": "claude-haiku-4-5",
+   "permissionMode": "default",
+   "claude_code_version": "2.1.355"
+  },
+  "result": {
+   "is_error": false,
+   "duration_api_ms": 0,
+   "num_turns": 0,
+   "stop_reason": null,
+   "total_cost_usd": 0,
+   "usage": {
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 0,
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "permission_denials": [],
+   "safety_stops": 0,
+   "subtype": "success",
+   "result": "",
+   "type": "result",
+   "duration_ms": 3,
+   "queued_turn_count": 0,
+   "result_index": 0
+  }
+ },
+ "turnAfterQuietLine": {
+  "modelRequests": 1,
+  "events": [
+   "system/init",
+   "assistant",
+   "rate_limit_event",
+   "result/success"
+  ],
+  "wire": {
+   "model": "claude-haiku-4-5",
+   "system": [
+    {
+     "bytes": 74,
+     "cache": null,
+     "text": "x-anthropic-billing-header: cc_version=2.1.355.433; cc_entrypoint=sdk-cli;"
+    },
+    {
+     "bytes": 62,
+     "cache": {
+      "type": "ephemeral",
+      "ttl": "1h"
+     },
+     "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK."
+    },
+    {
+     "bytes": 88,
+     "cache": {
+      "type": "ephemeral",
+      "ttl": "1h"
+     },
+     "ours": true
+    }
+   ],
+   "oursByteForByte": true,
+   "tools": [
+    "mcp__clodex__activity",
+    "mcp__clodex__answer_permission",
+    "mcp__clodex__board",
+    "mcp__clodex__consult",
+    "mcp__clodex__cost",
+    "mcp__clodex__hand_over",
+    "mcp__clodex__holds",
+    "mcp__clodex__host",
+    "mcp__clodex__inbox",
+    "mcp__clodex__message_lead",
+    "mcp__clodex__propose_assignment",
+    "mcp__clodex__records",
+    "mcp__clodex__releases",
+    "mcp__clodex__request_status",
+    "mcp__clodex__seat_files",
+    "mcp__clodex__seat_output",
+    "mcp__clodex__seats",
+    "mcp__clodex__team",
+    "mcp__clodex__ticket"
+   ],
+   "toolMarks": 0,
+   "exactly19": true,
+   "userBlocksBefore": [],
+   "userLineAsSent": true,
+   "userBlocksAfter": [],
+   "blockMarks": [
+    null,
+    null,
+    null,
+    null,
+    {
+     "type": "ephemeral",
+     "ttl": "1h"
+    }
+   ],
+   "marks": 3,
+   "messageRoles": [
+    "user"
+   ],
+   "hostsExpanded": false,
+   "claudeMdSent": false,
+   "cwdSent": false,
+   "dateSent": false,
+   "emailBlock": false,
+   "effort": null,
+   "thinking": {
+    "budget_tokens": 31999,
+    "type": "enabled",
+    "display": "updates"
+   },
+   "maxTokens": 32000
+  }
+ }
+}

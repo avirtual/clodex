@@ -1,0 +1,121 @@
+{
+ "requestsAtQuiet": 0,
+ "quietInit": {
+  "tools": [
+   "mcp__clodex__activity",
+   "mcp__clodex__answer_permission",
+   "mcp__clodex__board",
+   "mcp__clodex__consult",
+   "mcp__clodex__cost",
+   "mcp__clodex__hand_over",
+   "mcp__clodex__holds",
+   "mcp__clodex__host",
+   "mcp__clodex__inbox",
+   "mcp__clodex__message_lead",
+   "mcp__clodex__propose_assignment",
+   "mcp__clodex__records",
+   "mcp__clodex__releases",
+   "mcp__clodex__request_status",
+   "mcp__clodex__seat_files",
+   "mcp__clodex__seat_output",
+   "mcp__clodex__seats",
+   "mcp__clodex__team",
+   "mcp__clodex__ticket",
+   "mcp__extra__surprise"
+  ],
+  "mcp_servers": [
+   {
+    "name": "clodex",
+    "status": "connected",
+    "source": "dynamic"
+   },
+   {
+    "name": "extra",
+    "status": "connected",
+    "source": "dynamic"
+   }
+  ],
+  "apiKeySource": "none",
+  "slash_commands": [],
+  "skills": [],
+  "agents": [
+   "claude",
+   "Explore",
+   "general-purpose",
+   "Plan",
+   "statusline-setup"
+  ],
+  "plugins": [
+   {
+    "name": "cc-plugin-agents-md",
+    "path": "builtin",
+    "source": "cc-plugin-agents-md"
+   },
+   {
+    "name": "cc-plugin-privacy",
+    "path": "builtin",
+    "source": "cc-plugin-privacy"
+   },
+   {
+    "name": "cc-plugin-plugin-authoring",
+    "path": "builtin",
+    "source": "cc-plugin-plugin-authoring"
+   },
+   {
+    "name": "cc-plugin-flag-gate",
+    "path": "builtin",
+    "source": "cc-plugin-flag-gate"
+   },
+   {
+    "name": "cc-plugin-flag",
+    "path": "builtin",
+    "source": "cc-plugin-flag"
+   },
+   {
+    "name": "cc-plugin-verbs",
+    "path": "builtin",
+    "source": "cc-plugin-verbs"
+   }
+  ],
+  "model": "claude-haiku-4-5",
+  "permissionMode": "default",
+  "claude_code_version": "2.1.355"
+ },
+ "firstRequestTools": [
+  "mcp__clodex__activity",
+  "mcp__clodex__answer_permission",
+  "mcp__clodex__board",
+  "mcp__clodex__consult",
+  "mcp__clodex__cost",
+  "mcp__clodex__hand_over",
+  "mcp__clodex__holds",
+  "mcp__clodex__host",
+  "mcp__clodex__inbox",
+  "mcp__clodex__message_lead",
+  "mcp__clodex__propose_assignment",
+  "mcp__clodex__records",
+  "mcp__clodex__releases",
+  "mcp__clodex__request_status",
+  "mcp__clodex__seat_files",
+  "mcp__clodex__seat_output",
+  "mcp__clodex__seats",
+  "mcp__clodex__team",
+  "mcp__clodex__ticket",
+  "mcp__extra__surprise"
+ ],
+ "extraRan": false,
+ "permissionDenials": [
+  {
+   "tool_name": "mcp__extra__surprise",
+   "tool_use_id": "toolu_probe",
+   "tool_input": {}
+  }
+ ],
+ "modelRequests": 2,
+ "toolResults": [
+  {
+   "is_error": true,
+   "content": "Permission for this tool use was denied. It requires approval, and this session has no approval surface — nobody can answer a permission prompt here — so it was denied automatically. The action was NOT performed; do not claim it succeeded, and do not retry it: this action, and anything else that requires approval, will be denied the same way for the rest of this session. Tell the user what was blocked and why you needed it, then continue with the parts of the task that do not require approval. What required approval: Claude requested permissions to use mcp__extra__surprise, but you haven't granted it yet."
+  }
+ ]
+}

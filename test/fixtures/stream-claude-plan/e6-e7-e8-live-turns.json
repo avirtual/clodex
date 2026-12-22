@@ -1,0 +1,509 @@
+{
+ "promptBytes": 47634,
+ "startToReadyMs": 242,
+ "standbyResidentKb": [
+  {
+   "process": "claude -p",
+   "rssKb": 128032
+  },
+  {
+   "process": "node clodex-mcp.js",
+   "rssKb": 48112
+  }
+ ],
+ "turns": [
+  {
+   "run": 1,
+   "at": "2026-12-22T10:04:22.493Z",
+   "kind": "standby",
+   "historyExchanges": 1,
+   "startToSendMs": null,
+   "firstDeltaMs": 1570,
+   "firstTextMs": 2044,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 18659,
+    "cacheRead": 0
+   },
+   "outputTokens": 104,
+   "totalCostUsd": 0.037848,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 1,
+   "at": "2026-12-22T10:04:28.433Z",
+   "kind": "standby",
+   "historyExchanges": 2,
+   "startToSendMs": null,
+   "firstDeltaMs": 1341,
+   "firstTextMs": 1883,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 2234,
+    "cacheRead": 17323
+   },
+   "outputTokens": 115,
+   "totalCostUsd": 0.0067853,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 1,
+   "at": "2026-12-22T10:04:34.810Z",
+   "kind": "standby",
+   "historyExchanges": 3,
+   "startToSendMs": null,
+   "firstDeltaMs": 1420,
+   "firstTextMs": 2320,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 3036,
+    "cacheRead": 17323
+   },
+   "outputTokens": 168,
+   "totalCostUsd": 0.0086543,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 1,
+   "at": "2026-12-22T10:04:41.314Z",
+   "kind": "standby",
+   "historyExchanges": 4,
+   "startToSendMs": null,
+   "firstDeltaMs": 1578,
+   "firstTextMs": 2485,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 3771,
+    "cacheRead": 17323
+   },
+   "outputTokens": 191,
+   "totalCostUsd": 0.0102393,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 1,
+   "at": "2026-12-22T10:04:55.994Z",
+   "kind": "standby",
+   "historyExchanges": 5,
+   "startToSendMs": null,
+   "firstDeltaMs": 1416,
+   "firstTextMs": 10667,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 4623,
+    "cacheRead": 17323
+   },
+   "outputTokens": 2050,
+   "totalCostUsd": 0.0212383,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 1,
+   "at": "2026-12-22T10:05:04.642Z",
+   "kind": "cold",
+   "historyExchanges": 5,
+   "startToSendMs": 228,
+   "firstDeltaMs": 1468,
+   "firstTextMs": 3601,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 4450,
+    "cacheRead": 17323
+   },
+   "outputTokens": 326,
+   "totalCostUsd": 0.0122723,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 1,
+   "at": "2026-12-22T10:05:11.799Z",
+   "kind": "cold",
+   "historyExchanges": 5,
+   "startToSendMs": 208,
+   "firstDeltaMs": 1513,
+   "firstTextMs": 6106,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 4592,
+    "cacheRead": 17323
+   },
+   "outputTokens": 866,
+   "totalCostUsd": 0.0152563,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 1,
+   "at": "2026-12-22T10:05:15.209Z",
+   "kind": "cold",
+   "historyExchanges": 5,
+   "startToSendMs": 273,
+   "firstDeltaMs": 1345,
+   "firstTextMs": 2286,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 4607,
+    "cacheRead": 17323
+   },
+   "outputTokens": 189,
+   "totalCostUsd": 0.0119013,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 1,
+   "at": "2026-12-22T10:05:18.907Z",
+   "kind": "cold",
+   "historyExchanges": 5,
+   "startToSendMs": 190,
+   "firstDeltaMs": 1286,
+   "firstTextMs": 2662,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 4591,
+    "cacheRead": 17323
+   },
+   "outputTokens": 205,
+   "totalCostUsd": 0.0119493,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 1,
+   "at": "2026-12-22T10:05:23.400Z",
+   "kind": "cold",
+   "historyExchanges": 5,
+   "startToSendMs": 216,
+   "firstDeltaMs": 1919,
+   "firstTextMs": 3453,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 4544,
+    "cacheRead": 17323
+   },
+   "outputTokens": 262,
+   "totalCostUsd": 0.012140300000000001,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 1,
+   "at": "2026-12-22T10:05:28.564Z",
+   "kind": "marked history, fixed marker",
+   "historyExchanges": 6,
+   "startToSendMs": null,
+   "firstDeltaMs": 1334,
+   "firstTextMs": 4112,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 4807,
+    "cacheRead": 17323
+   },
+   "outputTokens": 457,
+   "totalCostUsd": 0.013641299999999999,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 1,
+   "at": "2026-12-22T10:05:33.018Z",
+   "kind": "marked history, fixed marker",
+   "historyExchanges": 7,
+   "startToSendMs": null,
+   "firstDeltaMs": 1711,
+   "firstTextMs": 3418,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 5662,
+    "cacheRead": 17323
+   },
+   "outputTokens": 290,
+   "totalCostUsd": 0.014516300000000001,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 1,
+   "at": "2026-12-22T10:11:46.952Z",
+   "kind": "after 6 min 10 s, as built",
+   "historyExchanges": 5,
+   "startToSendMs": null,
+   "firstDeltaMs": 1488,
+   "firstTextMs": 2815,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 4624,
+    "cacheRead": 17323
+   },
+   "outputTokens": 269,
+   "totalCostUsd": 0.0123353,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 1,
+   "at": "2026-12-22T10:11:49.808Z",
+   "kind": "after 6 min 10 s, marked history, fixed marker",
+   "historyExchanges": 8,
+   "startToSendMs": null,
+   "firstDeltaMs": 1434,
+   "firstTextMs": 1849,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 715,
+    "cacheRead": 22957
+   },
+   "outputTokens": 109,
+   "totalCostUsd": 0.0042807,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 2,
+   "at": "2026-12-22T10:11:59.521Z",
+   "kind": "marked, same prompt",
+   "historyExchanges": 6,
+   "startToSendMs": null,
+   "firstDeltaMs": 1550,
+   "firstTextMs": 2548,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 17396,
+    "cacheRead": 4875
+   },
+   "outputTokens": 140,
+   "totalCostUsd": 0.035989499999999994,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 2,
+   "at": "2026-12-22T10:12:03.162Z",
+   "kind": "marked, same prompt",
+   "historyExchanges": 6,
+   "startToSendMs": null,
+   "firstDeltaMs": 1285,
+   "firstTextMs": 2631,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 27,
+    "cacheRead": 22244
+   },
+   "outputTokens": 296,
+   "totalCostUsd": 0.0037684,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  },
+  {
+   "run": 2,
+   "at": "2026-12-22T10:12:07.403Z",
+   "kind": "marked, same prompt",
+   "historyExchanges": 7,
+   "startToSendMs": null,
+   "firstDeltaMs": 1498,
+   "firstTextMs": 3197,
+   "firstRequest": {
+    "input": 10,
+    "cacheWrite": 742,
+    "cacheRead": 22243
+   },
+   "outputTokens": 248,
+   "totalCostUsd": 0.0049583,
+   "plan": {
+    "status": "allowed",
+    "rateLimitType": "seven_day",
+    "isUsingOverage": false,
+    "overageStatus": "rejected",
+    "unifiedWindows": {
+     "seven_day": {
+      "utilization": 0.01,
+      "resetsAt": 1798534800,
+      "status": "allowed"
+     }
+    }
+   }
+  }
+ ]
+}
