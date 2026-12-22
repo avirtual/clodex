@@ -34,7 +34,7 @@ function mkHome(t) {
   return { tm, home, root, records, live, store, writeTeam, writeRoster };
 }
 
-function mkShared(t, { teams = ['a', 'b'] } = {}) {
+function mkShared(t, { teams = ['a', 'b'], deps = {} } = {}) {
   const h = mkHome(t);
   for (const n of teams) h.writeTeam(n, `${n}-lead`);
   const persistence = {
@@ -48,7 +48,7 @@ function mkShared(t, { teams = ['a', 'b'] } = {}) {
     getPersistence: () => persistence,
     resolveTeam: h.tm.resolveTeam, teamOf: h.tm.teamOf, teamsOfCwd: h.tm.teamsOfCwd,
     bindSeat: h.tm.bindSeat, unbindSeat: h.tm.unbindSeat, rosterOf: h.tm.rosterOf,
-    loadManifest: h.tm.loadManifest, listTeams: h.tm.listTeams, teamOfSeat: h.tm.teamOfSeat,
+    loadManifest: h.tm.loadManifest, listTeams: h.tm.listTeams, teamOfSeat: h.tm.teamOfSeat, ...deps,
   });
   m._sendToSession = () => {};
   const acks = [];
@@ -257,7 +257,7 @@ test('after a restart each team requeues and resumes only its own rows on a shar
 });
 
 test('after a restart a dead hold is told once, to the team whose ticket it names, and the other team\'s waiting merge waits on the same record', async (t) => {
-  const { h, m, seat } = mkShared(t);
+  const { h, m, seat } = mkShared(t, { deps: { gitWorktree: require('../git-worktree'), mergeHold: testMergeHold() } });
   for (const n of ['a', 'b']) {
     fs.writeFileSync(path.join(h.home, 'teams', n, 'team.json'), JSON.stringify({ version: 3, lead: `${n}-lead`, root: h.root, roles: ROLES, trunk: 'main' }));
     seat(`${n}-lead`);
