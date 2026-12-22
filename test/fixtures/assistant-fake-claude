@@ -44,7 +44,7 @@ const turnsSeen = () => fs.readFileSync(path.join(home, 'fake-log.jsonl'), 'utf8
 
 function onTerm() {
   if (config.onTerm === 'ignore') return;
-  process.kill(process.ppid, 'SIGTERM');
+  setTimeout(() => process.kill(process.ppid, 'SIGTERM'), SLOW_EXIT_MS / 2);
   setTimeout(() => process.exit(0), SLOW_EXIT_MS);
 }
 
