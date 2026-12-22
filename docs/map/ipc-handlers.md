@@ -212,7 +212,7 @@
 | `handle:session:history` | the agent's past conversation ids with title and activity, tracked ids plus ones inferred from the last 7 days | sessions.json (read) | claudeHistoryLayout, codexHistoryLayout, readSessionMeta | session-history-codex.test.js |
 | `handle:session:info` | the info panel payload, with the live wire ledger overlaid only when its session id and cost agree | sessions.json (read), wire telemetry | sessionInfo.collect, manager._wireTelemetry | session-info-live-overlay.test.js |
 | `handle:discovery:scan` | adoptable agent sessions on disk and live untracked CLI processes, each disk row flagged liveInCwd | none | session-discovery.discoverAdoptable, session-discovery.discoverLiveProcesses | unpinned |
-| `handle:sidebar:meta` | per-row sidebar meta (git, PR, team, archive stamps, plugin grants) for the sender workspace's sessions | sessions.json (read) | sessionMeta.metaFor, manager.teamNameFor, workspaceOfSender | meta-tiers.test.js plugin-host.test.js plugin-scope.test.js |
+| `handle:sidebar:meta` | per-row sidebar meta (git, PR, team, archive stamps, plugin grants) for the sender workspace's sessions | sessions.json (read) | sessionMeta.metaFor, manager.teamNamesFor, workspaceOfSender | meta-tiers.test.js plugin-host.test.js plugin-scope.test.js seat-lookup-cache.test.js |
 
 ### Invariants
 - `handle:sidebar:meta` lists only `persistence.listForWorkspace` of the sender's workspace, so meta never leaks another workspace's cwds.

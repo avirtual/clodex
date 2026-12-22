@@ -94,6 +94,7 @@
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
+| `_records` | persistence: the name-to-record map behind `get` and `records`, rebuilt when the file's stat stamp moved or `_save` dropped it | sessions.json, recordCache | persistStamp, _load | seat-lookup-cache.test.js |
 | `_load` | persistence: every session record from sessions.json, recovering from .bak when the primary is not ok, backfilling workspaceId | sessions.json, sessions.json.bak, this._unreadable | readStoreJson | stores.test.js |
 | `_save` | persistence: atomic whole-array write, a one-per-launch .bak of the prior file, and a seat.json mirror of the touched record written only when the sessions.json write landed; false when refused or failed | sessions.json, sessions.json.bak, launchBakTaken, persistRefusedLogged | fs-util.atomicWriteFileSync, _writeSeatJson | stores.test.js |
 | `listForWorkspace` | the session records of one workspace id | sessions.json | _load | app-menus-plugins.test.js exited-seat-row.test.js |
