@@ -18,6 +18,7 @@ blocks a release.
 - Plugins can be installed, enabled or changed only from the desktop app, not from the web or phone page.
 - The app's main process no longer opens a debugger port when another local process signals it.
 - When a test run on a runner does not finish and the suite is run again on the team's own host, the lead is now told at once, with the limit and what happens next; before, the ticket only looked stuck.
+- The app also refuses to start with a browser remote-debugging flag.
 
 ## 5.274.0 — 2026-12-22
 

@@ -39,6 +39,19 @@ test('installInspectorGuard: each start is refused or let through', () => {
     [{ env: { CLODEX_ALLOW_INSPECTOR: '1' }, argv: ['.', '--inspect'], url: 'ws://127.0.0.1:9229/x' }, []],
     [{ env: { CLODEX_ALLOW_INSPECTOR: '0' }, argv: ['.', '--inspect'] }, [1]],
     [{ env: { CLODEX_ALLOW_INSPECTOR: '1', NODE_OPTIONS: '--inspect' } }, [1]],
+    [{ argv: ['.', '--remote-debugging-port'] }, [1]],
+    [{ argv: ['.', '--remote-debugging-port=9222'] }, [1]],
+    [{ argv: ['.', '-remote-debugging-port=0'] }, [1]],
+    [{ argv: ['.', ' --remote-debugging-port=0'] }, [1]],
+    [{ argv: ['.', '--remote-debugging-pipe'] }, [1]],
+    [{ argv: ['.', '--remote-debugging-pipe=cbor'] }, [1]],
+    [{ argv: ['--remote-debugging-port=9222'], electron: false }, [1]],
+    [{ argv: ['.', '--remote-debugging-pipe'], electron: false }, [1]],
+    [{ argv: ['.', '--inspect', '--remote-debugging-port=0'] }, [1]],
+    [{ argv: ['.', '--remote-debugging-portal'] }, []],
+    [{ argv: ['.', '--title=--remote-debugging-port=0'] }, []],
+    [{ env: { CLODEX_ALLOW_INSPECTOR: '1' }, argv: ['.', '--remote-debugging-port=0', '--remote-debugging-pipe'] }, []],
+    [{ env: { CLODEX_ALLOW_INSPECTOR: '0' }, argv: ['.', '--remote-debugging-port=0'] }, [1]],
   ];
   for (const [opts, exits] of rows) {
     const label = JSON.stringify(opts);
@@ -61,9 +74,11 @@ test('installInspectorGuard: SIGUSR1 opens the inspector only under the allow va
   assert.strictEqual(already.opened, 0);
 });
 
-test('relaunchOptions: a relaunch drops inspect flags, whose allow variable is gone by then', () => {
+test('relaunchOptions: a relaunch drops debugger flags, whose allow variable is gone by then', () => {
   assert.deepStrictEqual(relaunchOptions(['/x/exe', '.', '--port', '9']), {});
   assert.deepStrictEqual(relaunchOptions(['/x/exe', '.', '--inspect=9230', '--port', '9']), { args: ['.', '--port', '9'] });
+  assert.deepStrictEqual(relaunchOptions(['/x/exe', '.', '--remote-debugging-port=9222', '--port', '9']), { args: ['.', '--port', '9'] });
+  assert.deepStrictEqual(relaunchOptions(['/x/exe', '.', '--remote-debugging-pipe', '--inspect', '--port', '9']), { args: ['.', '--port', '9'] });
   for (const file of ['main.js', 'dev-reload.js']) {
     const calls = fs.readFileSync(path.join(REPO, file), 'utf8').match(/app\.relaunch\(.*?\);/g);
     assert.deepStrictEqual(calls, ['app.relaunch(relaunchOptions());'], file);
@@ -92,13 +107,14 @@ function runNode(args, env, onLine = () => {}) {
   });
 }
 
-for (const [name, args, env] of [
-  ['--inspect', ['--inspect=0'], {}],
-  ['NODE_OPTIONS', [], { NODE_OPTIONS: '--inspect=0' }],
+for (const [name, nodeArgs, hostArgs, env] of [
+  ['--inspect', ['--inspect=0'], [], {}],
+  ['NODE_OPTIONS', [], [], { NODE_OPTIONS: '--inspect=0' }],
+  ['--remote-debugging-port', [], ['--remote-debugging-port=0'], {}],
 ]) {
   test(`headless-main.js refuses to start with ${name}`, async () => {
     const root = mkTmpRoot('clodex-inspector-headless-');
-    const r = await runNode([...args, path.join(REPO, 'headless-main.js')], {
+    const r = await runNode([...nodeArgs, path.join(REPO, 'headless-main.js'), ...hostArgs], {
       ...env, HOME: root, CLODEX_HOME: path.join(root, 'home'), CLODEX_DATA_DIR: path.join(root, 'data'),
     }, (child) => child.kill('SIGKILL'));
     assert.strictEqual(r.code, 1, r.stderr);

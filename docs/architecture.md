@@ -144,15 +144,17 @@ bundle), whose packaged form is the Docker image under
 
 ### Host lifecycle and upgrade
 
-- **inspector-guard.js** — keeps other local processes from opening a debugger in
+- **inspector-guard.js** — keeps a signal or a start flag from opening a debugger in
   a host process. First statement of `main.js` and `headless-main.js`: it takes
-  `SIGUSR1` over from Node and refuses to start with an `--inspect*` flag or one in
-  `NODE_OPTIONS`. The packaged app also has Electron's
+  `SIGUSR1` over from Node and refuses to start with an `--inspect*` flag, one in
+  `NODE_OPTIONS`, or Chromium's `--remote-debugging-port` or
+  `--remote-debugging-pipe`. The packaged app also has Electron's
   `EnableNodeCliInspectArguments` fuse off (`build/afterPack.js`). To debug, start
   from a terminal with `CLODEX_ALLOW_INSPECTOR=1 npm start` and send `SIGUSR1`, or
-  add `-- --inspect`; the packaged app takes the signal only. The variable is
+  add `-- --inspect`; the packaged app ignores `--inspect` but takes the signal and
+  the remote-debugging flags. The variable is
   removed at startup, so seats, plugin children and a relaunched app do not get it.
-  `scripts/inspector-probe.js` proves both cases on the dev app and on a built DMG.
+  `scripts/inspector-probe.js` checks this on the dev app and on a built DMG.
 - **electron-child.js** — boots the Electron binary straight into a plugin's
   child script (`--clodex-electron-child=<script>`) instead of a second Clodex:
   `main.js` dispatches on it right after the inspector guard, and `childSpawnSpec` builds

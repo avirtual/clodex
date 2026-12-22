@@ -16,8 +16,16 @@ unpackaged host before the refusal: whoever does that started the process.
 `NODE_OPTIONS` with an inspect flag is refused even under `CLODEX_ALLOW_INSPECTOR`:
 every seat inherits `NODE_OPTIONS`, so each agent CLI would open a debugger.
 
+## isRemoteDebugFlag
+
+Chromium opens its endpoint for one dash as well as two, and for an argument with a
+leading space, so the flag is matched after a trim; an underscore or capital
+spelling opens nothing (measured on Electron 43.0.0). Chromium starts the endpoint
+only after `main.js` has loaded, so the refusal comes first. Plain Node rejects the
+flag before the script, so for `headless-main.js` the guard reads what follows it.
+
 ## relaunchOptions
 
 `app.relaunch()` repeats the original arguments, but the allow variable was
-deleted from the environment at startup, so a repeated `--inspect` would be
-refused and the app would not come back.
+deleted from the environment at startup, so a repeated `--inspect` or
+remote-debugging flag would be refused and the app would not come back.
