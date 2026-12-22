@@ -176,7 +176,7 @@ test('M2 — two parallel calls to one tracked command get runIds 1 and 2, each 
     assert.strictEqual(B.lines.length, 1);
     assert.strictEqual(JSON.parse(A.lines[0]).runId, 1);
     assert.strictEqual(JSON.parse(B.lines[0]).runId, 2);
-    assert.deepStrictEqual(session.execRuns.map((r) => r.seq), [1, 2]);
+    assert.deepStrictEqual(m._execOwnerFor('a').runs.map((r) => r.seq), [1, 2]);
     assert.deepStrictEqual(passive, []);
     for (const c of children) c.emit('close', 0, null);
   } finally { cleanup(); }

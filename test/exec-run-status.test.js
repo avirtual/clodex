@@ -251,7 +251,7 @@ test('a short run stays silent — no ack, no status, whatever the def asks for'
   } finally { cleanup(); }
 });
 
-test('session.execRuns records the run while it runs and after it ends', async (t) => {
+test('the run records of a seat show the run while it runs and after it ends', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
   const { m, session, children, cleanup } = harness(LONG);
   try {
@@ -261,21 +261,21 @@ test('session.execRuns records the run while it runs and after it ends', async (
     // ENTER: 'running' with no endedAt is what a later status query reads to tell
     // a live run from a finished one; a record written only at exit answers the
     // question nobody asks.
-    assert.strictEqual(session.execRuns.length, 1);
-    assert.strictEqual(session.execRuns[0].seq, 1);
-    assert.strictEqual(session.execRuns[0].cmd, 'digest');
-    assert.strictEqual(session.execRuns[0].pid, 4242);
-    assert.strictEqual(session.execRuns[0].state, 'running');
-    assert.strictEqual(session.execRuns[0].endedAt, null);
+    assert.strictEqual(m._execOwnerFor('a').runs.length, 1);
+    assert.strictEqual(m._execOwnerFor('a').runs[0].seq, 1);
+    assert.strictEqual(m._execOwnerFor('a').runs[0].cmd, 'digest');
+    assert.strictEqual(m._execOwnerFor('a').runs[0].pid, 4242);
+    assert.strictEqual(m._execOwnerFor('a').runs[0].state, 'running');
+    assert.strictEqual(m._execOwnerFor('a').runs[0].endedAt, null);
 
     t.mock.timers.tick(60000);
     children[0].stderr.emit('data', '811/811 green\n');
     children[0].emit('exit', 0, null);
     children[0].emit('close', 0, null);
 
-    assert.strictEqual(session.execRuns[0].state, 'ok');
-    assert.strictEqual(session.execRuns[0].endedAt, 60000);
-    assert.strictEqual(session.execRuns[0].tail, 'run #1 811/811 green',
+    assert.strictEqual(m._execOwnerFor('a').runs[0].state, 'ok');
+    assert.strictEqual(m._execOwnerFor('a').runs[0].endedAt, 60000);
+    assert.strictEqual(m._execOwnerFor('a').runs[0].tail, 'run #1 811/811 green',
       'the record carries the same string the seat was sent');
   } finally { cleanup(); }
 });
@@ -292,9 +292,9 @@ test('the record array is capped, dropping the oldest run', async (t) => {
     }
     // ENTER: unbounded, this array grows for the life of a long-lived seat —
     // a lead session runs the suite dozens of times a day.
-    assert.strictEqual(session.execRuns.length, 20);
-    assert.strictEqual(session.execRuns[0].seq, 3, 'the oldest two were dropped');
-    assert.strictEqual(session.execRuns.at(-1).seq, 22, 'and the counter kept climbing');
+    assert.strictEqual(m._execOwnerFor('a').runs.length, 20);
+    assert.strictEqual(m._execOwnerFor('a').runs[0].seq, 3, 'the oldest two were dropped');
+    assert.strictEqual(m._execOwnerFor('a').runs.at(-1).seq, 22, 'and the counter kept climbing');
   } finally { cleanup(); }
 });
 

@@ -549,11 +549,18 @@ no terminal tabs `no terminal on this host`. The `term_read` MCP tool
   for this branch (nothing run)`, exit 0, and the wrapper writes the ledger rows
   itself (`named: 0`, `where: "none"`).
 - **`[agent:exec status] {}` is a reserved name, not a registered command.** It
-  answers from `session.execRuns` (last 3 runs, newest first, or one via
+  answers from the seat's run records (last 3 runs, newest first, or one via
   `{"seq":N}`) without a grant and without spawning; a registry def named
   `status` is shadowed by it and unreachable. A run in flight at a host restart
   is reported to its seat as lost and must be re-emitted; the relaunch gate
-  waits for in-flight runs up to 10 minutes.
+  waits for in-flight runs up to 10 minutes. The run records are kept per seat
+  name on the manager (`_execOwnerFor`), so a respawn (compact, clear, reload,
+  restart, move) keeps them and the run's status lines and result go to whichever
+  session holds the name when they are delivered; with none live they are parked
+  under the name. A rename moves the records; deleting the seat drops them, and
+  a run still going then has no recipient. A pty Codex or Muse seat never
+  drains parked mail, so a result that lands while such a seat is down is seen only
+  through `status`.
 
 ## The exec MCP tool
 

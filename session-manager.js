@@ -1022,6 +1022,7 @@ function createSessionManager(deps) {
     constructor() {
       this.sessions = new Map();
       this._launchId = randomUUID();
+      this._execOwners = new Map();
       this._freshBakeOnce = new Set();
       this._bootTrustRespawned = new Set();
       this._spawnIdleClear = new Map();
@@ -2996,6 +2997,7 @@ function createSessionManager(deps) {
         if (getRemoteServer()) { try { getRemoteServer().notifyExit(name, exitCode); } catch {} }
         this._foldSeatCost(session);
         try { this._stampSeatCost(session, 'exit'); } catch {}
+        if (dropRecord || session.clone) this._dropExecRuns(name);
         if (dropRecord) {
           getPersistence().remove(name);
           this._bindHold(name);
@@ -3081,15 +3083,76 @@ function createSessionManager(deps) {
       return this._lastOperatorInputAt || 0;
     }
 
-    inFlightExecRuns() {
+    _execOwnerFor(name) {
+      const held = this._execOwners.get(name);
+      if (held && !this._execOwnerGone(held)) return held;
+      const owner = { name, born: this._bornFor(name), runs: [] };
+      this._execOwners.set(name, owner);
+      return owner;
+    }
+
+    _execOwnerGone(owner) {
+      if (this._execOwners.get(owner.name) !== owner) return true;
+      const live = this.sessions.has(owner.name);
+      if (!live && !this._movingNames.has(owner.name)) {
+        let entry = null;
+        try { entry = getPersistence().get(owner.name) || null; } catch { return false; }
+        if (!entry) return true;
+      }
+      const born = this._bornFor(owner.name);
+      return owner.born !== null && born !== null && owner.born !== born;
+    }
+
+    _dropExecRuns(name) {
+      const owner = this._execOwners.get(name);
+      if (!owner) return;
+      this._execOwners.delete(name);
+      if (owner.runs.some((r) => r.state === 'running')) this._writeExecLedger();
+    }
+
+    _moveExecRuns(name, newName) {
+      const owner = this._execOwners.get(name);
+      this._execOwners.delete(name);
+      if (!owner) { this._execOwners.delete(newName); return; }
+      owner.name = newName;
+      this._execOwners.set(newName, owner);
+      if (owner.runs.some((r) => r.state === 'running')) this._writeExecLedger();
+    }
+
+    _runningExecRuns() {
       const out = [];
-      for (const s of this.sessions.values()) {
-        if (!s || s._dead || !Array.isArray(s.execRuns)) continue;
-        for (const r of s.execRuns) {
-          if (r && r.state === 'running') out.push(`${s.name} run #${r.seq} (${r.cmd})`);
-        }
+      for (const owner of [...this._execOwners.values()]) {
+        if (this._execOwnerGone(owner)) { this._execOwners.delete(owner.name); continue; }
+        for (const r of owner.runs) if (r.state === 'running') out.push({ name: owner.name, run: r });
       }
       return out;
+    }
+
+    _deliverExecText(owner, session, text, { passive = false, supersede = null } = {}) {
+      if (this._execOwners.get(owner.name) !== owner) return false;
+      let target = session;
+      if (session._dead) {
+        if (this._execOwnerGone(owner)) return false;
+        const cur = this.sessions.get(owner.name);
+        target = cur && !cur._dead ? cur : null;
+      }
+      if (target) {
+        if (passive) this._injectTextPassive(target, text, supersede);
+        else this._injectText(target, text, { parkable: true, ownScope: true });
+        return !(passive && target.clone);
+      }
+      if (supersede) this._dropSuperseded({ name: owner.name }, supersede);
+      try {
+        parkDelivery(PENDING_DIR, owner.name, text, this._nextParkSeq(), null, passive, this._bornFor(owner.name) ?? owner.born, null, null, null, supersede);
+      } catch (e) {
+        log.error('inject', `exec park failed for ${owner.name}: ${e.message} — ${text.length} chars dropped`);
+        return false;
+      }
+      return true;
+    }
+
+    inFlightExecRuns() {
+      return this._runningExecRuns().map(({ name, run }) => `${name} run #${run.seq} (${run.cmd})`);
     }
 
     _execLedgerPath() {
@@ -3111,13 +3174,8 @@ function createSessionManager(deps) {
     _writeExecLedger() {
       try {
         const rows = this._loadLostExecRuns().slice();
-        for (const s of this.sessions.values()) {
-          if (!s || !Array.isArray(s.execRuns)) continue;
-          for (const r of s.execRuns) {
-            if (r && r.state === 'running') {
-              rows.push({ name: s.name, seq: r.seq, cmd: r.cmd, pid: r.pid, startedAt: r.startedAt });
-            }
-          }
+        for (const { name, run: r } of this._runningExecRuns()) {
+          rows.push({ name, seq: r.seq, cmd: r.cmd, pid: r.pid, startedAt: r.startedAt });
         }
         const file = this._execLedgerPath();
         const tmp = `${file}.${process.pid}.tmp`;
@@ -3142,7 +3200,7 @@ function createSessionManager(deps) {
           else log.info('intent', `exec run #${r.seq} (${r.cmd}) of ${r.name} lost to a host restart — seat gone, dropped`);
           continue;
         }
-        const runs = target.execRuns || (target.execRuns = []);
+        const runs = this._execOwnerFor(r.name).runs;
         const body = `run #${r.seq} (${r.cmd}) lost to a host restart; re-emit it`;
         if (!runs.some((x) => x && x.seq === r.seq)) {
           const now = Date.now();
@@ -4290,8 +4348,10 @@ function createSessionManager(deps) {
       }
       this._foldSeatCost(s);
       try { this._stampSeatCost(s, 'kill'); } catch {}
-      if (!respawn) getPersistence().remove(name);
-      else s._respawning = true;
+      if (!respawn) {
+        getPersistence().remove(name);
+        this._dropExecRuns(name);
+      } else s._respawning = true;
       this._bindHold(name);
       if (s.stream) { s._streamStopping = true; s.stream.kill(); return; }
       const ptyPid = s.pty.pid;
@@ -4317,6 +4377,7 @@ function createSessionManager(deps) {
       const holdSid = this._holdSidFor(name);
       const worktree = entry && entry.worktree && entry.worktree.path ? entry.worktree : null;
       const wasLive = this.sessions.has(name);
+      const execOwner = this._execOwners.get(name) || null;
       // clearHintForRecord before remove: the record is the last place the route id exists.
       // A live seat skips both because kill() already did them.
       const dropRecord = () => {
@@ -4355,6 +4416,10 @@ function createSessionManager(deps) {
         if (!wasLive) return;
         try {
           getPersistence().upsert({ ...this._stripClaimedTree(entry), archivedAt: Date.now() });
+          if (execOwner && !this._execOwners.has(name)) {
+            this._execOwners.set(name, execOwner);
+            this._writeExecLedger();
+          }
         } catch (e) {
           log.warn('session', `destroy ${name}: record for ${worktree.path} not restored (${e.message})`);
         }
@@ -4770,6 +4835,7 @@ function createSessionManager(deps) {
             log.warn('session', `rename ${name} → ${newName}: ${src} did not move (${e.message})`);
           }
         }
+        this._moveExecRuns(name, newName);
         try { getPersistence().snapshotSeat(newName); } catch {}
         if (team && team.lead === name) {
           try { setLead(team.name, newName); } catch (e) {
@@ -5777,6 +5843,7 @@ function createSessionManager(deps) {
 
     _dropPendingDir(name) {
       if (!PENDING_DIR || typeof name !== 'string' || !/^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/.test(name)) return;
+      this._dropExecRuns(name);
       try { this._dmOutcomes(typeof parkedDms === 'function' ? parkedDms(PENDING_DIR, name) : [], 'refused:no-such-agent'); } catch {}
       try {
         fs.rmSync(pendingAgentDir(PENDING_DIR, name), { recursive: true, force: true });
@@ -8957,11 +9024,12 @@ function createSessionManager(deps) {
       const capture = scope && scope.session === session ? (text) => scope.replyTo(text) !== false : null;
       const reply = (msg) => {
         const text = `[agent:exec] ${msg}`;
-        if (capture && capture(text)) return;
-        this._injectText(session, text, { parkable: true, ownScope: true });
+        if (capture && capture(text)) return true;
+        return this._deliverExecText(owner, session, text);
       };
-      const notice = (msg, supersede = null) => this._injectTextPassive(session, `[agent:exec] ${msg}`, supersede);
+      const notice = (msg, supersede = null) => this._deliverExecText(owner, session, `[agent:exec] ${msg}`, { passive: true, supersede });
       const who = session.name;
+      const owner = this._execOwnerFor(who);
       const fail = (msg, kind = null) => {
         if (kind) this.recordMisfire(session, kind, intent, `${cmd}: ${msg}`);
         reply(`${cmd}: ${msg}`);
@@ -8970,7 +9038,7 @@ function createSessionManager(deps) {
       };
 
       if (cmd === EXEC_STATUS_QUERY_CMD) {
-        reply(execRunStatusReply(session.execRuns, rawBody, Date.now()));
+        reply(execRunStatusReply(owner.runs, rawBody, Date.now()));
         return;
       }
 
@@ -9154,7 +9222,7 @@ function createSessionManager(deps) {
         let statusKey = null;
         if (tracked) {
           const ceilingMin = Math.ceil(timeoutMs / 60000);
-          const runs = session.execRuns || (session.execRuns = []);
+          const runs = owner.runs;
           const seq = runs.length ? runs[runs.length - 1].seq + 1 : 1;
           runTag = `run #${seq} `;
           statusKey = execStatusKey(cmd, seq, startedAt);
@@ -9202,7 +9270,7 @@ function createSessionManager(deps) {
           done = true;
           clearTimeout(timer);
           if (statusTimer) { clearInterval(statusTimer); statusTimer = null; }
-          if (statusKey) this._dropSuperseded(session, statusKey);
+          if (statusKey) this._dropSuperseded(session._dead ? this.sessions.get(owner.name) || { name: owner.name } : session, statusKey);
           fn();
         };
         const timer = setTimeout(() => {
@@ -9252,14 +9320,15 @@ function createSessionManager(deps) {
             if (body) {
               const wake = entry.wake === 'error' || entry.wake === 'never' ? entry.wake : 'always';
               const line = `${cmd}: ${runTag}${body}`;
+              const noRecipient = 'ok (the result had no recipient)';
               if (wake === 'always') {
-                reply(line);
-                log.info('intent', `exec ${cmd} by ${who}: ok (stderr replied)`);
+                const sent = reply(line);
+                log.info('intent', `exec ${cmd} by ${who}: ${sent ? 'ok (stderr replied)' : noRecipient}`);
               } else if (capture && capture(`[agent:exec] ${line}`)) {
                 log.info('intent', `exec ${cmd} by ${who}: ok (stderr replied)`);
               } else if (wake === 'error') {
-                notice(line);
-                log.info('intent', `exec ${cmd} by ${who}: ok (stderr replied passively)`);
+                const sent = notice(line);
+                log.info('intent', `exec ${cmd} by ${who}: ${sent ? 'ok (stderr replied passively)' : noRecipient}`);
               } else {
                 log.info('intent', `exec ${cmd} by ${who}: ok (reply dropped: wake never)`);
               }

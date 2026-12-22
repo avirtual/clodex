@@ -118,3 +118,7 @@ An evicted victim needs no exclusion set: `archive` sets `s._archived` synchrono
 ## create
 
 Every type's name goes into `_creating` before the first await and leaves it only in the `finally`: a stream resume awaits `reapBeforeResume` before `sessions.set`, and a second `create()` that passed the guard in that window spawned a second process. Restore's `startedElsewhere` waits on the same set.
+
+## _moveExecRuns
+
+Must run after the `_renameDirs` loop in `rename`: a run that ends mid-rename parks under the owner's name, and a park under the new name before that loop makes `pending/<new>` exist, so the directory rename fails.

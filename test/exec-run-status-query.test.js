@@ -265,7 +265,7 @@ test('a reply that fits once its last tail empties leaves every cmd whole', asyn
   try {
     const base = `status: run #1  ok at 0m 01s: x ${CLOSING}`.length;
     const cmd = 'c'.repeat(400 + 2 - base);
-    session.execRuns = [{ seq: 1, cmd, state: 'ok', startedAt: 0, endedAt: 1000, tail: 'x', ceilingMin: 7 }];
+    m._execOwnerFor('a').runs = [{ seq: 1, cmd, state: 'ok', startedAt: 0, endedAt: 1000, tail: 'x', ceilingMin: 7 }];
     m._handleExecIntent(session, 'status', '{"seq":1}');
     await settle();
     const line = statusOf(replies);
@@ -277,7 +277,7 @@ test('a reply that fits once its last tail empties leaves every cmd whole', asyn
 test('the whole overshoot comes off the longest tail in one cut', async () => {
   const { m, session, replies, cleanup } = harness();
   try {
-    session.execRuns = [
+    m._execOwnerFor('a').runs = [
       { seq: 1, cmd: 'c', state: 'ok', startedAt: 0, endedAt: 1000, tail: 'a'.repeat(200), ceilingMin: 7 },
       { seq: 2, cmd: 'c', state: 'ok', startedAt: 0, endedAt: 1000, tail: 'b'.repeat(199), ceilingMin: 7 },
     ];
@@ -298,7 +298,7 @@ test('clipping a cmd budgets for its ellipsis, so one cut clips one cmd', async 
   const ask = async (list) => {
     const { m, session, replies, cleanup } = harness();
     try {
-      session.execRuns = list;
+      m._execOwnerFor('a').runs = list;
       m._handleExecIntent(session, 'status', '{}');
       await settle();
       return statusOf(replies);
