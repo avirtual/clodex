@@ -19,6 +19,11 @@ const OPERATOR_MODELS = [
   { value: 'claude-fable-5-2', label: 'Stronger', tip: `Answers your own questions on the stronger model, ${STRONG_COST}.` },
 ];
 
+const BACKENDS = [
+  { value: 'api', label: 'API account', tip: 'Answers are paid by the api account (default).' },
+  { value: 'plan', label: 'Claude plan', tip: 'Answers use your Claude subscription login; scheduled checks are off.' },
+];
+
 const REFUSALS = {
   'no-thread': 'no thread: start with @scope',
   'unknown-thread': 'unknown thread',
@@ -367,6 +372,18 @@ function operatorModelView(models) {
   return { options, line: m.note || `Stronger: ${STRONG_COST}` };
 }
 
+function backendView(state) {
+  const b = (state && state.backend) || null;
+  const id = b ? b.id : null;
+  const parts = [];
+  if (id === 'plan') {
+    parts.push(b.failed ? 'stopped' : 'ready');
+    parts.push('scheduled checks are off');
+    if (b.credits) parts.push('the last answer was paid from usage credits');
+  }
+  return { options: BACKENDS.map((o) => ({ ...o, on: o.value === id })), line: parts.join(' · '), switchTo: (b && b.failed && b.failed.switchTo) || null };
+}
+
 function threadOptions(state) {
   const out = [];
   for (const s of (state && Array.isArray(state.scopes) ? state.scopes : [])) {
@@ -390,6 +407,7 @@ function workingMarks(state, sending = false) {
 function needsText(state) {
   if (!state) return '';
   if (state.enabled === false) return 'The Assistant is disabled.';
+  if (state.backend && state.backend.failed && state.needs !== 'socket-path') return state.backend.failed.text;
   if (state.needs) return `The Assistant needs: ${NEEDS[state.needs] || state.needs}`;
   return '';
 }
@@ -488,7 +506,7 @@ function entriesOf(r) {
   return r && Array.isArray(r.entries) ? r.entries : [];
 }
 
-function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}, onHide = () => {} } = {}) {
+function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}, onHide = () => {}, web = false } = {}) {
   if (!hasAssistantApi(api) || !doc) return null;
   const entryEl = doc.getElementById('assistant-entry');
   const root = doc.getElementById('assistant-console');
@@ -565,15 +583,25 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   });
   const opModelLine = el('span', 'assistant-acting-label assistant-opmodel-line');
   opModel.append(opModelLabel, ...opModelButtons, opModelLine);
+  const backend = el('div', 'assistant-acting assistant-backend');
+  const backendButtons = BACKENDS.map((o) => {
+    const b = button('assistant-acting-opt', o.label, () => setBackend(o.value), o.tip);
+    b.dataset.backend = o.value;
+    return b;
+  });
+  const backendLine = el('span', 'assistant-acting-label assistant-backend-line');
+  backend.append(el('span', 'assistant-acting-label', 'Backend'), ...backendButtons, backendLine);
   const tabSpend = button('assistant-tab', 'Spend', () => setView('spend'));
   const tabMembers = button('assistant-tab', 'Members', () => setView('members'));
   const stop = button('assistant-stop', 'Stop', () => stopShown());
-  head.append(tabLog, tabAct, tabSpend, tabMembers, acting, opModel, phone, stop);
+  head.append(tabLog, tabAct, tabSpend, tabMembers, acting, opModel, ...(web ? [] : [backend]), phone, stop);
 
   const needs = el('div', 'assistant-needs');
   const needsMsg = el('span', 'assistant-needs-text');
   const enable = button('assistant-enable', 'Enable', () => call('opAssistantSetConfig', { enabled: true }).then(() => Promise.all([refreshState(), loadLog()])));
-  needs.append(needsMsg, enable);
+  const toApi = button('assistant-enable assistant-switch', 'Switch to API account', () => setBackend(backendView(st).switchTo));
+  toApi.hidden = true;
+  needs.append(needsMsg, enable, ...(web ? [] : [toApi]));
 
   const card = el('div', 'assistant-card');
   const logView = el('div', 'assistant-log');
@@ -698,6 +726,13 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     });
   }
 
+  function setBackend(value) {
+    return call('opAssistantSetConfig', { backend: value }).then((r) => {
+      refusal.textContent = r && r.ok === false ? `Backend not changed: ${(r.problems || []).join('; ') || refusalText(r)}` : '';
+      return refreshState();
+    });
+  }
+
   function compose(text) {
     input.value = text;
     setView('log');
@@ -781,6 +816,11 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     for (const b of opModelButtons) b.classList.toggle('on', mv.options.some((o) => o.on && o.value === b.dataset.model));
     opModelLine.textContent = mv.line;
     opModel.hidden = s.enabled !== true || !s.models;
+    const bv = backendView(s);
+    for (const b of backendButtons) b.classList.toggle('on', bv.options.some((o) => o.on && o.value === b.dataset.backend));
+    backendLine.textContent = bv.line;
+    backend.hidden = s.enabled !== true || !s.backend;
+    toApi.hidden = s.enabled !== true || !bv.switchTo;
     stop.hidden = s.proc !== 'busy';
     const opts = threadOptions(s);
     threadSel.replaceChildren(...opts.map((o) => {
@@ -1121,6 +1161,7 @@ module.exports = {
   costLine,
   actingView,
   operatorModelView,
+  backendView,
   threadOptions,
   needsText,
   workingMarks,

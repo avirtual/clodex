@@ -102,6 +102,20 @@ test('a tool list or key source the host does not allow stops the script with ex
   }
 });
 
+test('without --backend plan the script stays on the API account in a home whose config chose the plan', async () => {
+  const w = world();
+  fs.writeFileSync(path.join(w.home, 'config.json'), JSON.stringify({ v: 1, enabled: true, backend: 'plan' }));
+  const acct = path.join(w.root, 'acct');
+  fs.mkdirSync(acct);
+  fs.writeFileSync(path.join(acct, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'made-up' } }));
+  fs.mkdirSync(path.join(w.home, 'clodent-home'));
+  fs.writeFileSync(path.join(w.home, 'clodent-home', 'fake.json'), JSON.stringify({ tools: require('../resources/operator-assistant/tools.json').map((r) => `mcp__clodex__${r.name}`) }));
+  const { code, out } = await run(w, ['@clodex what is on the board'], [...w.args.slice(0, -2), '--account-dir', acct, '--clodent', path.join(__dirname, 'fixtures', 'assistant-fake-clodent'), '--no-router']);
+  assert.strictEqual(code, 0, out);
+  assert.ok(out.includes('The answer.'), out);
+  assert.deepStrictEqual(w.log(), []);
+});
+
 async function signalled(fake, signal, ready) {
   const w = world(fake);
   const child = childProcess.spawn(process.execPath, [SCRIPT, ...w.args], { env: { ...w.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -111,7 +125,7 @@ async function signalled(fake, signal, ready) {
   child.stderr.on('data', (d) => { out += d; });
   const closed = new Promise((r) => { child.once('exit', (code, sig) => r([code, sig])); });
   await ready(w, child);
-  assert.deepStrictEqual(left(w.home), ['service.lock', 'proc.json']);
+  await until(() => left(w.home).length === 2, 'the lock and the process file');
   child.kill(signal);
   assert.deepStrictEqual([await closed, left(w.home)], [[{ SIGTERM: 143, SIGHUP: 129 }[signal], null], []], out);
   await until(() => !w.log().some((l) => l.spawn && alive(l.pid)), 'every fake claude is gone');

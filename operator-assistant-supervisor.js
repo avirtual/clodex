@@ -32,6 +32,7 @@ function createSupervisor({
   const file = path.join(home, 'proc.json');
   const workDir = path.join(home, 'work');
   const live = {};
+  let over = false;
   const routes = new WeakMap();
   let secret = null;
   const redact = (s) => (secret ? String(s).split(secret).join('[key]') : String(s));
@@ -54,6 +55,19 @@ function createSupervisor({
     fs.mkdirSync(home, { recursive: true, mode: 0o700 });
     const tmp = `${file}.tmp`;
     fs.writeFileSync(tmp, `${JSON.stringify({ ...live, hostPid })}\n`, { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  }
+
+  function dropRow(name, pid) {
+    const { hostPid: host, ...rows } = readRows();
+    if (!rows[name] || rows[name].pid !== pid) return;
+    delete rows[name];
+    if (!Object.keys(rows).length) {
+      try { fs.unlinkSync(file); } catch { }
+      return;
+    }
+    const tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify({ ...rows, hostPid: host })}\n`, { mode: 0o600 });
     fs.renameSync(tmp, file);
   }
 
@@ -89,7 +103,7 @@ function createSupervisor({
     let abortReason = null;
     let idleTimer = null;
     let aborting = null;
-    let disposed = false;
+    let disposed = over;
     let restarting = false;
     let lastMessages = null;
     let wantModel = procModel;
@@ -138,7 +152,8 @@ function createSupervisor({
       return coded(message, 'needs', { needs: fault });
     }
 
-    function noteResult(p, result) {
+    function noteResult(p, result, since) {
+      if (backend.health) backend.health.noteTurn(result, since);
       if (!result.fault) {
         if (!result.isError) faulted = null;
         return;
@@ -178,7 +193,13 @@ function createSupervisor({
       if (proxyBase && backend.routed) { try { base = await proxyBase(); } catch { base = null; } }
       if (disposed) throw coded(`${name} is disposed`, 'disposed');
       const route = typeof base === 'string' && base ? `${base}/agent/${routeName}/anthropic` : null;
-      const childEnv = backend.env({ kept: baseEnv, chan, route, pre });
+      let childEnv;
+      try {
+        childEnv = backend.env({ kept: baseEnv, chan, route, pre });
+      } catch (err) {
+        if (err && err.fault) throw refused(err.fault, err.message, null);
+        throw err;
+      }
       const spawnModel = wantModel;
       const next = backend.createProc({
         bin, env: childEnv, workDir: procDir, coreFile: promptFile, ...given, model: spawnModel, effort, budgetUsd, spawn,
@@ -193,7 +214,8 @@ function createSupervisor({
       next.onExit((code, signal) => {
         if (live[name] && live[name].pid === pid) {
           delete live[name];
-          writeRows();
+          if (over) dropRow(name, pid);
+          else writeRows();
         }
         if (proc === next) { proc = null; incarnation = null; }
         say({ kind: 'exit', proc: name, pid, code, signal });
@@ -302,6 +324,7 @@ function createSupervisor({
       abortReason = null;
       aborting = null;
       clearIdle();
+      const since = backend.health ? backend.health.mark() : 0;
       const run = p.turn(text, context);
       inflight = { proc: p, settled: run.then(() => {}, () => {}) };
       const timer = setTimer(() => { abortWith('timeout'); }, timeoutMs);
@@ -321,7 +344,7 @@ function createSupervisor({
         if (aborting) await aborting;
         throw Object.assign(abortedError(), { partial: p.lastTurn || null }, result ? { result } : {});
       }
-      noteResult(p, result);
+      noteResult(p, result, since);
       if (result.budgetStop) {
         say({ kind: 'budget-stop', proc: name, pid: p.pid });
         await stopProc(p);
@@ -406,6 +429,7 @@ function createSupervisor({
   }
 
   function dispose() {
+    over = true;
     for (const name of procs) handles[name].dispose();
     for (const h of members.values()) h.dispose();
   }

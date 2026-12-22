@@ -14,6 +14,8 @@ A user line with `shouldQuery: false` and empty content makes the CLI print its 
 
 A plain 429 also arrives with a `rate_limit_event` whose status is `rejected`; only a plan limit names its window in `rateLimitType`.
 
+`isUsingOverage: true` keeps the status `rejected`: the plan window is used up and credits pay, so only the text of the result says whether that turn reached a limit.
+
 ## FIXED_ENV
 
 The empty `CLAUDE_SECURESTORAGE_CONFIG_DIR` is what lets a separate config directory use the operator's normal login. Leaving it out gives "Not logged in".

@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- The Assistant can run on the Claude subscription login instead of the API account (Assistant settings, Backend); on that backend scheduled checks are off, and a reached limit stops it with a one-click switch back instead of moving to the API account by itself.
+
 ## 5.275.0 — 2026-12-22
 
 - An agent that repeats a successful send through the Clodex MCP tools is no longer told the call failed three times.

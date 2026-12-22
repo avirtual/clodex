@@ -217,7 +217,7 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
   };
   const service = createService({
     home: o.home, accountDir: o.accountDir, bin: o.clodent, recordsRoot: o.records, records,
-    ...(backend ? { readKey: () => ({ key: null }), readClodentVersion: () => ({ version }) } : {}),
+    ...(backend ? { readKey: () => ({ key: null }) } : {}),
     ports: { local },
     deliverAsOperator: (seat, text, { ref } = {}) => { print(`would deliver to ${seat} (ref ${ref}): ${text}`, { dim: true }); return { ok: true, status: 'delivered' }; },
     resolveLead: async (t) => (t === team ? manifest.lead || null : null),
@@ -226,7 +226,7 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
     listTeams: () => [team],
     onTicketEvent: (fn) => { bench.add(fn); const off = ticketEvents ? ticketEvents.on(fn) : () => {}; return () => { bench.delete(fn); off(); }; },
     broadcast: (e) => { for (const l of [...renderEntry(e), ...toolLines(e)]) print(l.text, l); },
-    force: backend ? { enabled: true, acting: 'off', phone: false, reviewEveryMin: 0 } : { enabled: true, acting: 'dry', phone: true },
+    force: backend ? { enabled: true, acting: 'off', phone: false, reviewEveryMin: 0, backend: 'plan' } : { enabled: true, acting: 'dry', phone: true, backend: 'api' },
     routerOptions: noRouter ? { ask: null } : {},
     surface: 'terminal',
     supervisorOptions: {

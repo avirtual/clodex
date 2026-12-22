@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const {
-  hasAssistantApi, evidenceLine, rowOf, rowsOf, spendTable, costLine, actingView, operatorModelView, countsTowardBadge,
+  hasAssistantApi, evidenceLine, rowOf, rowsOf, spendTable, costLine, actingView, operatorModelView, backendView, countsTowardBadge,
   digestCard, mountAssistantConsole, workingMarks,
 } = require('../renderer/lib/assistant-console');
 
@@ -839,4 +839,55 @@ test('a host-woken answer is shown as automation, apart from an answer to the op
   const auto = rowOf({ id: 'e-5', at: '2026-12-14T10:00:00Z', kind: 'answer', thread: 'clodex', text: 'Done now.', followUp: 'e-3', automation: true }, { timeOf });
   assert.deepStrictEqual(auto.lines.slice(0, 2), [{ cls: 'followup', text: 'answers your earlier question' }, { cls: 'automation', text: 'automation: written without a new message from you' }]);
   assert.strictEqual(rowOf({ id: 'e-6', at: '2026-12-14T10:00:00Z', kind: 'answer', thread: 'clodex', text: 'x' }, { timeOf }).lines.some((l) => l.cls === 'automation'), false);
+});
+
+const PLAN_FAILED = { cause: 'limit', text: 'Your Claude plan\'s weekly limit is reached. It resets at 14:10.', at: '2026-12-22T10:00:00.000Z', switchTo: 'api' };
+const planState = (over = {}) => ({ enabled: true, acting: 'dry', proc: 'idle', scopes: [], needs: null, backend: { id: 'plan', checks: 'off', failed: null, credits: null, ...over } });
+
+test('the backend view names the account in use, that checks are off, a stop and an answer paid from usage credits', () => {
+  const view = (backend) => { const v = backendView({ backend }); return [v.options.filter((o) => o.on).map((o) => o.value), v.line, v.switchTo]; };
+  assert.deepStrictEqual(view({ id: 'api' }), [['api'], '', null]);
+  assert.deepStrictEqual(view(planState().backend), [['plan'], 'ready · scheduled checks are off', null]);
+  assert.deepStrictEqual(view(planState({ credits: { at: 'x' } }).backend), [['plan'], 'ready · scheduled checks are off · the last answer was paid from usage credits', null]);
+  assert.deepStrictEqual(view(planState({ failed: PLAN_FAILED }).backend), [['plan'], 'stopped · scheduled checks are off', 'api']);
+  assert.deepStrictEqual(view(undefined), [[], '', null]);
+});
+
+async function mounted(state, over = {}, opts = {}) {
+  const doc = fakeDoc();
+  const { api, calls } = fakeApi({ opAssistantState: () => state, ...over });
+  mountAssistantConsole({ api, doc, timeOf, ...opts });
+  await flush();
+  const root = doc.byId['assistant-console'];
+  const one = (cls) => findAll(root, (n) => n.classes().has(cls))[0];
+  return { root, calls, one };
+}
+
+test('a stopped plan shows its cause with one Switch to API account button, which writes backend api and nothing else', async () => {
+  const { root, calls, one } = await mounted(planState({ failed: PLAN_FAILED }));
+  assert.strictEqual(one('assistant-needs').hidden, false);
+  assert.strictEqual(one('assistant-needs-text').textContent, PLAN_FAILED.text);
+  assert.deepStrictEqual([one('assistant-switch').hidden, one('assistant-switch').textContent], [false, 'Switch to API account']);
+  assert.strictEqual(calls.filter((c) => c[0] === 'setConfig').length, 0);
+  one('assistant-switch').fire('click');
+  await flush();
+  findAll(root, (n) => n.dataset.backend === 'plan')[0].fire('click');
+  await flush();
+  assert.deepStrictEqual(calls.filter((c) => c[0] === 'setConfig'), [['setConfig', { backend: 'api' }], ['setConfig', { backend: 'plan' }]]);
+});
+
+test('the switch is hidden while nothing has failed, and a refused change is said', async () => {
+  const { root, one } = await mounted(planState(), { opAssistantSetConfig: () => ({ ok: false, code: 'refused', detail: 'at the desktop' }) });
+  assert.deepStrictEqual([one('assistant-backend').hidden, one('assistant-switch').hidden, one('assistant-needs').hidden], [false, true, true]);
+  findAll(root, (n) => n.dataset.backend === 'api')[0].fire('click');
+  await flush();
+  assert.strictEqual(one('assistant-refusal').textContent, 'Backend not changed: refused: at the desktop');
+});
+
+test('the web build shows the cause but offers neither the backend control nor the switch', async () => {
+  const { root, one } = await mounted(planState({ failed: PLAN_FAILED }), {}, { web: true });
+  assert.strictEqual(one('assistant-needs-text').textContent, PLAN_FAILED.text);
+  assert.deepStrictEqual(findAll(root, (n) => n.dataset.backend || n.classes().has('assistant-switch') || n.classes().has('assistant-backend')), []);
+  const source = fs.readFileSync(path.join(REPO, 'renderer', 'renderer.js'), 'utf8');
+  assert.match(source, /mountAssistantConsole\(\{[^\n]*web: Boolean\(window\.__CLODEX_WEB__\) \}\)/);
 });

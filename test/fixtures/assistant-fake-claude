@@ -11,15 +11,15 @@ const SLOW_EXIT_MS = 300;
 const argv = process.argv.slice(2);
 const valueOf = (flag) => argv[argv.indexOf(flag) + 1];
 
+const home = process.env.CLAUDE_CONFIG_DIR;
+let config = {};
+try { config = JSON.parse(fs.readFileSync(path.join(home, 'fake.json'), 'utf8')); } catch { }
 if (argv.includes('--version')) {
-  process.stdout.write('2.1.355 (Claude Code)\n');
+  process.stdout.write(`${config.version || '2.1.355'} (Claude Code)\n`);
   process.exit(0);
 }
 if (!argv.includes('--input-format')) process.exit(0);
 
-const home = process.env.CLAUDE_CONFIG_DIR;
-let config = {};
-try { config = JSON.parse(fs.readFileSync(path.join(home, 'fake.json'), 'utf8')); } catch { }
 const record = (o) => fs.appendFileSync(path.join(home, 'fake-log.jsonl'), `${JSON.stringify(o)}\n`);
 const emit = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 const tools = argv.includes('--allowedTools') ? valueOf('--allowedTools').split(',') : [];
@@ -40,7 +40,8 @@ function call({ tool, args }) {
   });
 }
 
-const turnsSeen = () => fs.readFileSync(path.join(home, 'fake-log.jsonl'), 'utf8').includes('"content":[{');
+const turnCount = () => fs.readFileSync(path.join(home, 'fake-log.jsonl'), 'utf8').split('"content":[{').length - 1;
+const turnsSeen = () => turnCount() > 0;
 
 function onTerm() {
   if (config.onTerm === 'ignore') return;
@@ -61,11 +62,13 @@ async function onLine(line) {
   if (o.shouldQuery === false) return result({ stop_reason: null, result: '' });
   if (config.hang) return;
   for (const c of config.calls || []) record({ call: c, reply: await call(c) });
-  result({ result: 'The answer.\n\nclaims: 1 answered' });
+  const answer = (config.answers || [])[turnCount() - 1] || {};
+  for (const e of answer.events || []) emit(e);
+  result({ result: 'The answer.\n\nclaims: 1 answered', ...answer.result });
 }
 
 if (config.onTerm) process.on('SIGTERM', onTerm);
-record({ spawn: argv, pid: process.pid });
+record({ spawn: argv, pid: process.pid, keys: Object.keys(process.env).filter((k) => /API_KEY|TOKEN|^ANTHROPIC_/.test(k)) });
 setTimeout(() => process.exit(4), IDLE_EXIT_MS).unref();
 let chain = Promise.resolve();
 readline.createInterface({ input: process.stdin }).on('line', (l) => { chain = chain.then(() => onLine(l)); }).on('close', () => process.exit(0));

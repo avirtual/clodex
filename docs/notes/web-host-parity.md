@@ -6,6 +6,7 @@ One row per gate site, in source order. Symbols, not line numbers; `test/web-par
 
 | file | symbol | what differs on web | verdict |
 |---|---|---|---|
+| renderer/renderer.js | `assistantConsole` | the Assistant's Backend control and the Switch to API account button are not built | KEPT: host refuses — `opAssistant:setConfig` takes `backend` from the desktop surface only: it chooses which account pays |
 | renderer/renderer.js | `updateWindowTitle` | tab title carries the attention count | KEPT: substitute — the desktop window hides its title bar (`titleBarStyle: 'hiddenInset'`), so only a browser tab ever shows the title |
 | renderer/renderer.js | `pasteStripped` | a stream-composer paste with no clipboard items toasts that the browser withheld the image and points at the paperclip | KEPT: inability — a browser may hand the page an empty clipboard for an image paste; desktop always gets the items |
 | renderer/renderer.js | `composerEl` | an image paste into the pty composer uploads the image to the host and hands the seat its file path instead of sending Ctrl-V | KEPT: inability — Ctrl-V makes the CLI read the HOST's clipboard, not the browser's, so the web paste uploads and the seat gets the path |

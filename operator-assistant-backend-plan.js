@@ -8,9 +8,40 @@ const { createProc, claudeVersion, envFor, keyNames, mcpConfigDoc, MIN_VERSION }
 
 const CONFIG_HOME = 'claude-home';
 const MCP_FILE = 'claude-mcp.json';
+const STOPS = Object.freeze(['login', 'limit']);
 
-function createPlanBackend({ bin, home, fs = nodeFs, path = nodePath, spawnSync = childProcess.spawnSync, interpreter = process.execPath }) {
+function createHealth({ now = Date.now } = {}) {
+  let failed = null;
+  let credits = null;
+  let failures = 0;
+  let watcher = null;
+  const iso = (ms) => new Date(ms).toISOString();
+
+  function set(nextFailed, nextCredits) {
+    const was = JSON.stringify([failed, credits]);
+    failed = nextFailed;
+    credits = nextCredits;
+    if (watcher && was !== JSON.stringify([failed, credits])) watcher();
+  }
+
+  function fail({ cause, text, resetsAt = null }) {
+    failures += 1;
+    const reset = Number.isFinite(resetsAt) ? { resetsAt: iso(resetsAt * 1000) } : {};
+    if (failed && failed.cause === cause && failed.text === text && failed.resetsAt === reset.resetsAt) return;
+    set({ cause, text, at: iso(now()), ...reset, switchTo: 'api' }, null);
+  }
+
+  function noteTurn(result, since) {
+    if (STOPS.includes(result.fault)) fail({ cause: result.fault, text: result.text, resetsAt: result.resetsAt });
+    else if (!result.isError && since === failures) set(null, result.plan && result.plan.isUsingOverage === true ? { at: iso(now()) } : null);
+  }
+
+  return { fail, noteTurn, mark: () => failures, state: () => ({ failed, credits }), watch: (fn) => { watcher = fn; } };
+}
+
+function createPlanBackend({ bin, home, fs = nodeFs, path = nodePath, spawnSync = childProcess.spawnSync, interpreter = process.execPath, envOf = envFor, now = Date.now }) {
   const configDir = path.join(home, CONFIG_HOME);
+  const health = createHealth({ now });
   let refused = null;
   let seen = null;
 
@@ -35,18 +66,25 @@ function createPlanBackend({ bin, home, fs = nodeFs, path = nodePath, spawnSync 
   }
 
   function env({ kept, chan = {} }) {
-    const out = envFor({ base: kept, configDir, channel: chan.env || {} });
+    const out = envOf({ base: kept, configDir, channel: chan.env || {} });
     const bad = keyNames(out);
-    if (bad.length) throw new Error(`the built environment holds ${bad.join(', ')}`);
+    if (bad.length) throw Object.assign(new Error(`The Assistant refused to run, because the environment for the Claude CLI holds an API key variable (${bad.join(', ')}).`), { fault: 'key-source' });
     return out;
   }
 
-  function preflight({ env: kept }) {
-    const v = version(kept);
+  function check(kept) {
+    let v;
+    try { v = version(kept); } catch (err) { return { needs: err.fault || 'claude', message: err.message }; }
     if (v.error) return { needs: 'claude', message: v.error };
     if (!v.ok) return { needs: 'claude-version', message: `claude ${v.version} at ${bin} is too old: the assistant needs ${MIN_VERSION} or newer.`, version: v.version };
     if (refused && refused.version === v.version) return { needs: refused.fault, message: refused.message, version: v.version };
     return { version: v.version, secret: null };
+  }
+
+  function preflight({ env: kept }) {
+    const pre = check(kept);
+    if (pre.needs) health.fail({ cause: pre.needs, text: pre.message });
+    return pre;
   }
 
   function files() {
@@ -60,9 +98,10 @@ function createPlanBackend({ bin, home, fs = nodeFs, path = nodePath, spawnSync 
 
   function refuse({ fault, message, version: at }) {
     if (fault === 'containment' || fault === 'key-source') refused = { fault, message, version: at };
+    health.fail({ cause: fault, text: message });
   }
 
-  return { name: 'plan', prespawn: true, routed: false, gated: true, replays: true, reviews: false, preflight, env, files, createProc, refuse };
+  return { name: 'plan', prespawn: true, routed: false, gated: true, replays: true, preflight, env, files, createProc, refuse, health };
 }
 
-module.exports = { createPlanBackend, CONFIG_HOME, MCP_FILE };
+module.exports = { createPlanBackend, createHealth, CONFIG_HOME, MCP_FILE };

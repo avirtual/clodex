@@ -7,6 +7,7 @@ const nodeCrypto = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
 
 const { createSupervisor: realSupervisor } = require('./operator-assistant-supervisor');
+const { createPlanBackend } = require('./operator-assistant-backend-plan');
 const { createChannel: realChannel, callName, TOOL_PREFIX } = require('./operator-assistant-channel');
 const { createTools, CATALOG, openEscalation, permissionHolds } = require('./operator-assistant-tools');
 const { createActs, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = require('./operator-assistant-acts');
@@ -33,7 +34,10 @@ const STOP_FILE = 'stop';
 const LOG_MAX = 200;
 const ALL_TEAMS = '*';
 const ACTIVITY_KINDS = Object.freeze(['job', 'act', 'held', 'left', 'throttled', 'route', 'review']);
-const CONFIG_KEYS = Object.freeze(['enabled', 'acting', 'phone', 'model', 'operatorModel']);
+const CONFIG_KEYS = Object.freeze(['enabled', 'acting', 'phone', 'model', 'operatorModel', 'backend']);
+const BACKENDS = Object.freeze(['api', 'plan']);
+const BACKEND_DESKTOP_ONLY = 'the account the Assistant runs on is chosen only by the operator, at the desktop';
+const REVIEWS_OFF = 'scheduled checks are off on the Claude plan';
 const MODEL_RE = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 const OPERATOR_CLODENT = '0.11.1';
 const OLD_CLODENT = 'the stronger model needs a newer clodent';
@@ -80,7 +84,7 @@ const CONNECT_WHY = Object.freeze({
 });
 
 function createService({
-  home, accountDir, bin, recordsRoot, records,
+  home, accountDir, bin, claudeBin = 'claude', recordsRoot, records,
   ports: givenPorts = { local: null }, deliverAsOperator, resolveLead, ticketOf, hasTeam = () => false,
   broadcast = () => {}, log = null, now = () => new Date(),
   fs = nodeFs, path = nodePath, net = nodeNet, crypto = nodeCrypto,
@@ -106,6 +110,8 @@ function createService({
   let holder = null;
   let disposed = false;
   let supervisor = null;
+  let plan = null;
+  let epoch = 0;
   let pool = null;
   const memberChannels = new Map();
   let built = null;
@@ -972,11 +978,15 @@ function createService({
       return;
     }
     locked = true;
-    clodentRead();
+    plan = planBackend();
+    if (plan) {
+      if (plan.health) plan.health.watch(signalMembers);
+      plan.preflight({ env: supervisorOptions.env || process.env });
+    } else clodentRead();
     supervisor = makeSupervisor();
     pool = createPool({ supervisor, home, fs, path, crypto, now });
     try { supervisor.reapOrphan(); } catch (e) { if (log) log.warn('assistant-service', `reap failed: ${(e && e.message) || e}`); }
-    if (routerOptions.ask !== null) {
+    if (!plan && routerOptions.ask !== null) {
       const sup = supervisor;
       setImmediate(() => { if (supervisor === sup) startRouter(sup, { home, model: config.routerModel || ROUTER_MODEL, path }, log); });
     }
@@ -1013,7 +1023,7 @@ function createService({
   }
 
   function scheduleReview() {
-    if (supervisorOptions.backend && supervisorOptions.backend.reviews === false) return;
+    if (plan) return;
     const every = setting(config.reviewEveryMin, REVIEW_EVERY_MIN, REVIEW_EVERY_MAX);
     if (!every || !locked || disposed || reviewTimer !== null) return;
     reviewTimer = later(() => {
@@ -1045,7 +1055,7 @@ function createService({
   }
 
   function reviewable() {
-    return !disposed && locked && !!config.enabled && !!eventsQueue;
+    return !disposed && locked && !!config.enabled && !!eventsQueue && !plan;
   }
 
   function reviewTick() {
@@ -1123,6 +1133,7 @@ function createService({
   async function reviewNow() {
     const g = guard({ write: true });
     if (g) return g;
+    if (plan) return refuse('refused', REVIEWS_OFF);
     return { ok: true, reviewed: await reviewTick() };
   }
 
@@ -1161,6 +1172,7 @@ function createService({
     turns += 1;
     let answered = false;
     try {
+      if (planState().failed) throw new Error('the Claude plan has stopped the Assistant');
       const b = await build();
       const r = await b.conv.followUp({ thread: pending.thread, text: notice, op: pending.op, replyTo: pending.replyTo });
       answered = !!r && (r.outcome === 'answer' || r.outcome === 'decline');
@@ -1193,6 +1205,7 @@ function createService({
   }
 
   function teardown() {
+    epoch += 1;
     const b = built;
     built = null;
     building = null;
@@ -1211,6 +1224,7 @@ function createService({
     if (peerTimer) { try { peerTimers.clearInterval(peerTimer); } catch { } peerTimer = null; }
     if (supervisor) { try { supervisor.dispose(); } catch { } }
     supervisor = null;
+    plan = null;
     if (locked) headlessLock.releaseLock(lockArgs);
     locked = false;
     holder = null;
@@ -1303,7 +1317,7 @@ function createService({
   function memberModels() {
     const other = config.model || MODEL;
     const chosen = config.operatorModel || other;
-    if (chosen === other) return { operator: other, other };
+    if (plan || chosen === other) return { operator: chosen, other };
     const c = clodentRead();
     return { operator: c.strong ? chosen : other, other };
   }
@@ -1311,15 +1325,37 @@ function createService({
   function modelState() {
     const other = config.model || MODEL;
     const chosen = config.operatorModel || other;
+    if (plan) return { operator: chosen, other, clodent: null };
     const c = clodentSeen;
     const strong = chosen === other || !c || c.strong;
     return { operator: strong ? chosen : other, other, clodent: c ? c.version : null, ...(strong ? {} : { note: `${OLD_CLODENT} (${OPERATOR_CLODENT} or later; found ${c.version || 'none'})` }) };
   }
 
+  function chosenBackend() {
+    if (supervisorOptions.backend) return supervisorOptions.backend.name;
+    return config.backend === 'plan' ? 'plan' : 'api';
+  }
+
+  function planBackend() {
+    if (supervisorOptions.backend) return supervisorOptions.backend.name === 'plan' ? supervisorOptions.backend : null;
+    if (chosenBackend() !== 'plan') return null;
+    const { spawnSync } = supervisorOptions;
+    return createPlanBackend({ bin: claudeBin, home, fs, path, now: () => now().getTime(), ...(spawnSync ? { spawnSync } : {}) });
+  }
+
+  function planState() {
+    return plan && plan.health ? plan.health.state() : { failed: null, credits: null };
+  }
+
+  function backendState() {
+    const id = chosenBackend();
+    return id === 'plan' ? { id, checks: 'off', ...planState() } : { id };
+  }
+
   function makeSupervisor() {
     return createSupervisor({
       home, accountDir, bin, model: config.model || MODEL, effort: config.effort || EFFORT, coreFile: CORE_FILE,
-      procs: PROCS, channelEnv, proxyBase, log: routeNote, ...supervisorOptions,
+      procs: PROCS, channelEnv, proxyBase, log: routeNote, ...(plan && plan !== supervisorOptions.backend ? { bin: claudeBin, backend: plan } : {}), ...supervisorOptions,
     });
   }
 
@@ -1452,6 +1488,7 @@ function createService({
 
   async function build() {
     if (built) return built;
+    const from = epoch;
     if (!building) {
       building = (async () => {
         const k = readKey(accountDir);
@@ -1475,7 +1512,7 @@ function createService({
         const routing = createRouting({
           home, model: routerModel, now, log, fs, path, crypto,
           ask: processAsk(() => (supervisor === sup && sup ? routerHandle(sup, { home, model: routerModel, path }) : null)),
-          ...routerOptions,
+          ...routerOptions, ...(plan ? { ask: null } : {}),
         });
         parts.conv = createConversation({
           home, recordsRoot, records, supervisor, secret, catalog, now, surface, routing,
@@ -1502,7 +1539,7 @@ function createService({
       });
     }
     const b = await building;
-    if (!locked || disposed) {
+    if (!locked || disposed || from !== epoch) {
       for (const ch of Object.values(b.channels)) { try { ch.stop(); } catch { } }
       throw Object.assign(new Error('the service stopped while it was starting'), { code: 'stopped' });
     }
@@ -1542,6 +1579,8 @@ function createService({
     const needsOf = [...(tried ? [tried.status()] : []), ...(supervisor ? Object.values(supervisor.status()) : [])];
     const st = { proc: busy ? 'busy' : shown ? shown.status().proc : 'down', needs: (needsOf.find((s) => s.needs) || {}).needs || null };
     const worker = supervisor ? supervisor.status().worker.proc : null;
+    const runsOn = backendState();
+    if (plan && plan.health) st.needs = runsOn.failed ? runsOn.failed.cause : null;
     const at = now();
     const d = ledger.day(localDay(at));
     const all = ledger.total();
@@ -1566,6 +1605,7 @@ function createService({
       events: eventsQueue ? eventsQueue.counts() : {},
       reviews: Object.fromEntries([...reviews].map(([m, r]) => [m, { ...r }])),
       models: modelState(),
+      backend: runsOn,
     });
   }
 
@@ -1660,7 +1700,7 @@ function createService({
     return { ok: true, member: target };
   }
 
-  async function setConfig(patch) {
+  async function setConfig(patch, { desktop = false } = {}) {
     if (disposed) return refuse('disposed', 'the assistant service is disposed');
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return { ok: false, problems: ['patch must be an object'] };
     const keys = Object.keys(patch);
@@ -1669,6 +1709,8 @@ function createService({
       if (!CONFIG_KEYS.includes(k)) problems.push(`unknown key: ${k}`);
       else if (Object.prototype.hasOwnProperty.call(force, k)) problems.push(`${k} is fixed in this mode`);
     }
+    if ('backend' in patch && desktop !== true) return refuse('refused', BACKEND_DESKTOP_ONLY);
+    if ('backend' in patch && !BACKENDS.includes(patch.backend)) problems.push(`backend must be one of ${BACKENDS.join(', ')}`);
     if ('enabled' in patch && typeof patch.enabled !== 'boolean') problems.push('enabled must be true or false');
     if ('acting' in patch && !MODES.includes(patch.acting)) problems.push(`acting must be one of ${MODES.join(', ')}`);
     if ('phone' in patch && typeof patch.phone !== 'boolean') problems.push('phone must be true or false');
@@ -1688,9 +1730,26 @@ function createService({
     }
     if ('phone' in patch) writeConfig({ phone: patch.phone });
     for (const k of ['model', 'operatorModel']) if (k in patch) writeConfig({ [k]: patch[k] });
+    if ('backend' in patch && patch.backend !== chosenBackend()) {
+      writeConfig({ backend: patch.backend });
+      await switchBackend();
+    }
     if ('phone' in patch || 'acting' in patch || patch.enabled === true) phoneNotify();
     if (patch.enabled === false) disable();
     return { ok: true, problems: [] };
+  }
+
+  async function switchBackend() {
+    for (const s of starting) s.aborted = true;
+    if (built) {
+      const { conv } = built;
+      const stopped = [...liveRequests].map(([id, pending]) => { pending.stop = true; return conv.stopRequest(id); });
+      try { await Promise.all([...stopped, conv.abort()]); } catch (e) { if (log) log.warn('assistant-service', `running answers not stopped: ${(e && e.message) || e}`); }
+    }
+    if (disposed || !config.enabled) return;
+    teardown();
+    start();
+    signalMembers();
   }
 
   function enable() {
