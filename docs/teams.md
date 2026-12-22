@@ -69,7 +69,7 @@ A seat-spawned child also inherits its spawner's `disabledTools`, `denyBuiltins`
 
 `[agent:spawn name:<name>-lead cwd:<root>]` with no `template:` boots the lead
 on the lead role's template, which the kit picks (`clodex-team-lead` in the
-clodex kit, `lead` in the default kit) — `claude-opus-5-5[1m]`, every skill off,
+clodex kit, `lead` in the default kit) — `claude-opus-5-6[1m]`, every skill off,
 `clodex-team` + `clodex-monitor` + `clodex-run-tests` granted, `spawn` on and
 the privileged intents off. Those grants and the template's `mcpServers` ride
 through whole only when the spawner holds the `team-create` intent (which is how
@@ -332,7 +332,7 @@ The shipped hand template grants all three, because all three work on a fresh
 team: a default that fails on first use teaches an operator to distrust the
 whole grants list.
 
-**What a stock hand is.** `clodex-team-hand` boots `claude-opus-5-5[1m]` with
+**What a stock hand is.** `clodex-team-hand` boots `claude-opus-5-6[1m]` with
 **every skill off**, the trimmed tools list, and those three exec grants. It is
 lean on purpose: the first team stood up from the bootstrap skill came up with
 Fable-class hands carrying every installed skill, and was stopped on cost.
@@ -1831,7 +1831,7 @@ A remote-worked ticket runs the same verify, cold review, suite and merge on the
    using `${TEAM_ROOT}` so they travel.
 5. Start the lead seat and open a ticket. `[agent:spawn name:<name>-lead
    cwd:<root>]` with no `template:` boots it on the lead role's template, stock
-   `clodex-team-lead` (`claude-opus-5-5[1m]`, every skill off, the team,
+   `clodex-team-lead` (`claude-opus-5-6[1m]`, every skill off, the team,
    monitor and run-tests execs granted, `spawn` on, privileged intents off); set
    `lead.template` in the team editor or pass `template:` for another shape.
 

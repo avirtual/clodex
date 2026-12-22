@@ -88,6 +88,8 @@ const MODEL_WINDOWS = [
   [/^claude-fable-5/, 1_000_000], // 1M natively
   [/^claude-opus-5-5/, 1_000_000],
   [/^claude-sonnet-5-5/, 1_000_000],
+  [/^claude-opus-5-6/, 1_000_000],
+  [/^claude-sonnet-5-6/, 1_000_000],
 ];
 
 function effectiveWindowSize(modelId, reported) {

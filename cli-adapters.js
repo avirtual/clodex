@@ -9,8 +9,8 @@ const META_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'
 const CAP_KEYS = ['injectSkills', 'skillRoster', 'plugins', 'agents', 'tools', 'strip', 'autoCompact', 'noWire', 'accounts', 'streamIo'];
 
 const CLAUDE_MODEL_ALIASES = Object.freeze({
-  opus: 'claude-opus-5-5[1m]',
-  sonnet: 'claude-sonnet-5-5[1m]',
+  opus: 'claude-opus-5-6[1m]',
+  sonnet: 'claude-sonnet-5-6[1m]',
   haiku: 'claude-haiku-5-5[1m]',
   fable: 'claude-fable-5-2[1m]',
 });

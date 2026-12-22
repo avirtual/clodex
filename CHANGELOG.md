@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- The `opus` and `sonnet` model aliases, and the stock team templates, now use Claude Opus 5.6 and Sonnet 5.6. Seats already running keep their model until they are respawned.
+
 ## 5.273.0 — 2026-12-22
 
 - A long command an agent started is no longer lost when the agent's session is respawned while it runs (for example by a compact that refreshes its prompt): the result is delivered and `exec status` still lists the run.
