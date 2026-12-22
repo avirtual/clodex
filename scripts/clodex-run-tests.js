@@ -412,6 +412,23 @@ const OWN_TREE_READERS = [
   ['test/ and cli/test *.test.mjs, *.test.cjs', (rel) => /^(test|cli\/test)\/(?!(.*\/)?fixtures\/).*\.test\.[cm]js$/.test(rel), [
     'test/clodex-run-tests-bin.test.js',
   ]],
+  ['test/fixtures/', (rel) => rel.startsWith('test/fixtures/'), [
+    'test/browser-pane-client.test.js',
+  ]],
+  ['test/fixtures/assistant-feed', (rel) => rel.startsWith('test/fixtures/assistant-feed/'), [
+    'test/assistant-feed.test.js',
+  ]],
+  ['test/fixtures/assistant-records', (rel) => rel.startsWith('test/fixtures/assistant-records/'), [
+    'test/assistant-card-owed.test.js',
+    'test/assistant-chat.test.js',
+    'test/assistant-context.test.js',
+  ]],
+  ['test/fixtures/task-ledger', (rel) => rel.startsWith('test/fixtures/task-ledger/'), [
+    'test/task-ledger.test.js',
+  ]],
+  ['test/fixtures/transcript-stats', (rel) => rel.startsWith('test/fixtures/transcript-stats/'), [
+    'test/transcript-stats.test.js',
+  ]],
   ['test/fixtures/split-states', (rel) => rel.startsWith('test/fixtures/split-states/'), [
     'test/live-split.test.js',
   ]],
@@ -433,7 +450,9 @@ const OWN_TREE_READERS = [
     'test/assistant-wiring.test.js',
     'test/browser-detached.test.js',
     'test/deliver-as-operator.test.js',
+    'test/dm-store.test.js',
     'test/hold-recovery-single-source.test.js',
+    'test/messages-live.test.js',
     'test/messages-view.test.js',
     'test/plugin-core-innocence.test.js',
     'test/record-dropper-census.test.js',
@@ -463,6 +482,7 @@ const OWN_TREE_READERS = [
     'test/engine-headless-plugin-gate.test.js',
     'test/plugin-boundary.test.js',
     'test/plugin-builder-shipped.test.js',
+    'test/plugin-loader.test.js',
     'test/plugin-scope.test.js',
     'test/plugin-style.test.js',
     'test/plugin-surface-gate.test.js',

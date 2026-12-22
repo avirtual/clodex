@@ -8,7 +8,7 @@ const path = require('node:path');
 const REPO = path.join(__dirname, '..');
 const { OWN_SCANNERS, OWN_TREE_READERS, TEST_ROOTS } = require('../scripts/clodex-run-tests');
 
-const SCAN = /readdirSync|readdir\(|opendirSync|ls-files|globSync|\bglob\(|ls-tree/;
+const SCAN = /readdirSync|readdir\(|opendirSync|ls-files|globSync|\bglob\(|ls-tree|'grep', '-/;
 const IDENT = /[A-Za-z_$][\w$]*/g;
 const STRINGS = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
 const EXEMPT = new Map();
@@ -40,14 +40,18 @@ function treeScanSite(text) {
   lines.forEach((l, i) => {
     const m = /^(\s*)(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)/.exec(l)
       || /^(\s*)(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\s*)?\(([^)]*)\)\s*(?:=>)?\s*\{/.exec(l);
-    if (!m) return;
+    const bare = m ? null : /^(\s*)(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\(([^)]*)\)|([A-Za-z_$][\w$]*))\s*=>/.exec(l);
+    if (!m && !bare) return;
+    const [, indent, name, list = bare && bare[4]] = m || bare;
+    const flat = l.replace(STRINGS, '""');
     let end = i + 1;
-    while (end < lines.length && !lines[end].startsWith(`${m[1]}}`)) end++;
-    if (!SCAN.test(lines.slice(i + 1, end).join('\n'))) return;
-    const params = new Set([...m[3].matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)/g)].map((p) => p[1]));
-    fns.set(m[2], { i, end, params, byDefault: anchored(m[3], i, 0) });
+    if (bare) while (end < lines.length && !/;\s*$/.test(lines[end - 1])) end++;
+    else if (flat.split('{').length !== flat.split('}').length) while (end < lines.length && !lines[end].startsWith(`${indent}}`)) end++;
+    if (!SCAN.test(lines.slice(i, end).join('\n'))) return;
+    const params = new Set([...list.matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)/g)].map((p) => p[1]));
+    fns.set(name, { i, end, params, byDefault: anchored(list, i, 0) });
   });
-  const paramsAt = (i) => new Set([...fns.values()].filter((f) => i > f.i && i < f.end).flatMap((f) => [...f.params]));
+  const paramsAt = (i) => new Set([...fns.values()].filter((f) => i >= f.i && i < f.end).flatMap((f) => [...f.params]));
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     if (/^\s*(\/\/|\*)/.test(l)) continue;
@@ -81,6 +85,11 @@ for (const [snippet, line] of [
   ["test('t', () => {\n  const walk = (dir) => {\n    fs.readdirSync(dir);\n  };\n  walk(path.join(__dirname, '..', 'plugins'));\n});", 5],
   ["const REPO = path.join(__dirname, '..');\nconst out = execFileSync('git', ['ls-files', '*.js'], { cwd: REPO });", 2],
   ["const out = execFileSync('git', ['ls-files', '*.js'], { cwd: REPO });\nconst REPO = path.join(__dirname, '..');", null],
+  ["const walk = (d) => { for (const e of fs.readdirSync(d)) { if (e) walk(e); } };\nwalk(path.join(__dirname, 'fixtures'));", 2],
+  ["const ls = (d) => fs.readdirSync(d);\nls(path.join(__dirname, 'fixtures'));", 2],
+  ["const ls = d => fs.readdirSync(d)\n  .sort();\nls(path.join(__dirname, 'fixtures'));", 3],
+  ["const d = path.join(__dirname, 'a');\nconst ls = (d) => fs.readdirSync(d);\nls(mkTmpRoot('x-'));", null],
+  ["const repo = path.join(__dirname, '..');\nexecFileSync('git', ['grep', '-l', 'x', '--', '*.js'], { cwd: repo });", 2],
   ["const dir = mkTmpRoot('x-');\nfs.readdirSync(dir);", null],
   ["const child = path.join(__dirname, 'c');\nconst dir = fs.realpathSync(mkTmpRoot('bp-child-'));\nfs.readdirSync(dir);", null],
   ["const f = path.join(__dirname, 'x');\nconst files = fs.readdirSync(tmp).filter((f) => f.endsWith('.json'));", null],

@@ -107,3 +107,21 @@ test('uncommitted and untracked test files are counted as changed', () => withRe
   assert.deepStrictEqual(r.changed, ['test/fresh.test.js', 'test/lib.test.js']);
   assert.strictEqual(r.counts, '3 files: 2 changed, 0 by subject, 1 scanners');
 }));
+
+for (const [label, change] of [
+  ['added', (dir) => commit(dir, 'c', { 'test/fixtures/eval/eval.js': 'x\n' })],
+  ['added, untracked', (dir) => put(dir, 'test/fixtures/eval/eval.js', 'x\n')],
+  ['renamed', (dir) => { git(dir, 'mv', 'test/fixtures/old/a.txt', 'test/fixtures/old/a.js'); git(dir, 'commit', '-qm', 'c'); }],
+  ['moved out', (dir) => { git(dir, 'mv', 'test/fixtures/old/a.txt', 'notes.bin'); git(dir, 'commit', '-qm', 'c'); }],
+  ['deleted', (dir) => { git(dir, 'rm', '-q', 'test/fixtures/old/a.txt'); git(dir, 'commit', '-qm', 'c'); }],
+]) {
+  test(`a fixture ${label} under test/fixtures/ selects the fixtures shape test`, () => withRepo((dir) => {
+    commit(dir, 'seed', { 'test/fixtures/old/a.txt': 'a\n', 'test/browser-pane-client.test.js': '\n', 'test/other.test.js': '\n' });
+    git(dir, 'checkout', '-q', '-b', 'feat');
+    change(dir);
+    const r = selectOwnTests({ tree: dir, roots: ROOTS });
+    assert.strictEqual(r.ok, true);
+    assert.deepStrictEqual(r.changed, []);
+    assert.deepStrictEqual(r.bySubject, ['test/browser-pane-client.test.js']);
+  }));
+}

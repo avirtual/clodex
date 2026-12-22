@@ -97,7 +97,7 @@ green branch.
 
 ## A hand's own run includes the tests that scan a changed folder
 
-`OWN_TREE_READERS` in `scripts/clodex-run-tests.js` maps each folder a test scans (`test/`, `renderer/`, `plugins/`, `docs/`, the library kits, root `*.js` and others) to those tests, and an `own` run adds every one listed for a folder holding a changed, added or deleted file. `test/own-tree-readers.test.js` fails, naming the file, when a test that scans a repo folder is in neither that table nor `OWN_SCANNERS`.
+`OWN_TREE_READERS` in `scripts/clodex-run-tests.js` maps each folder a test scans (`test/`, `renderer/`, `plugins/`, `docs/`, `test/fixtures/`, the library kits, root `*.js` and others) to those tests, and an `own` run adds every one listed for a folder holding a changed, added or deleted file. `test/own-tree-readers.test.js` fails, naming the file, when a test that scans a repo folder is in neither that table nor `OWN_SCANNERS`.
 
 ## Scratch directories live under one root
 
