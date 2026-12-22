@@ -616,12 +616,12 @@ test('the source line and the two buttons are driven by the row\'s own `source`'
   const upTitle = src.indexOf('up.title = `Re-resolve github.com/');
   assert.ok(upTitle > 0, 'ENTER: the Update… button really is in the slice');
   const gates = [...src.slice(0, upTitle).matchAll(/if \(p\.[^)]*\) \{/g)].map((m) => m[0]);
-  assert.strictEqual(gates[gates.length - 1], 'if (p.source) {',
-    'applyUpdate and removeSourcePlugin answer the web surface — the gate directly above Update… '
-    + 'must be the bare `source` test, not one that also asks for the desktop');
+  assert.strictEqual(gates[gates.length - 1], 'if (p.source && !webView) {',
+    'applyUpdate and removeSourcePlugin are refused on the web surface, so the gate directly above Update… '
+    + 'must ask for the desktop as well as the row\'s source');
   assert.ok(src.indexOf('rowActions.appendChild(up)') > upTitle,
     'and the button is appended, not built and dropped');
-  assert.match(src, /if \(p\.linkedFrom\) \{\s*const un = document\.createElement\('button'\);/,
+  assert.match(src, /if \(p\.linkedFrom && !webView\) \{\s*const un = document\.createElement\('button'\);/,
     'a symlinked row keeps Unregister; `source` is null for it, so the two blocks never both fire');
 });
 
