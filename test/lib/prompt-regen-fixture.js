@@ -21,7 +21,7 @@ function mkManager(root, overrides = {}) {
   const stubs = processStubs();
   const SessionManager = createSessionManager({
     killPid: stubs.killPid,
-    childProcess: stubs.childProcess,
+    childProcess: overrides.spawnChild ? { ...stubs.childProcess, spawn: overrides.spawnChild } : stubs.childProcess,
     knownSkillNames: () => [],
     REGISTRY_DIR: root,
     PENDING_DIR: path.join(root, 'pending'),
@@ -41,6 +41,8 @@ function mkManager(root, overrides = {}) {
       get: (n) => persisted.get(n) || null,
       upsert: (e) => persisted.set(e.name, { ...(persisted.get(e.name) || {}), ...e }),
       remove: (n) => persisted.delete(n),
+      rename: (a, b) => { const e = persisted.get(a); persisted.delete(a); persisted.set(b, { ...e, name: b }); return true; },
+      snapshotSeat: () => {},
       setSessionId: (n, sid) => { const e = persisted.get(n); if (e) e.sessionId = sid; },
       setStripLevel: () => {},
       setLabel: () => {},
@@ -83,7 +85,14 @@ function mkManager(root, overrides = {}) {
       spawn: (_cmd, args) => {
         const rec = { args: [...args] };
         spawns.push(rec);
-        return { onData() {}, onExit() {}, pid: 999, write: () => {}, kill() { if (mgr) mgr.sessions.delete(rec.name); } };
+        return {
+          onData() {}, pid: 999, write: () => {},
+          onExit(fn) { rec.exit = fn; },
+          kill() {
+            if (overrides.fireExit) setImmediate(() => rec.exit({ exitCode: 129 }));
+            else if (mgr) mgr.sessions.delete(rec.name);
+          },
+        };
       },
     },
     notifyOS: () => {},
@@ -141,6 +150,7 @@ function mkManager(root, overrides = {}) {
     INJECT_BOOT_MAXWAIT: 0, INJECT_QUIET_MAXWAIT: 0, INJECT_QUIET_MS: 0,
     SHORT_TEXT_DELAY: 0, LONG_TEXT_DELAY: 0, LONG_TEXT_THRESHOLD: 1e9,
     COMPACT_CONTINUATION_DELAY: 0, INJECT_HOLD_TIMEOUT: 0, COMPACT_INFLIGHT_TIMEOUT: 300000,
+    ...(overrides.deps || {}),
   });
   const m = new SessionManager();
   mgr = m;
