@@ -750,7 +750,7 @@ test('core.md carries the rule that an unanswered question about a project goes 
     'Test your draft answer before you give it. If it would have to say that you are inferring, that you found no record describing the thing asked about, that what you found is about something next to it, or that it was not checked against the running product, the question is not answered: ask the lead in this turn. Saying what would be needed to answer is never a reason not to ask when there is a lead you can ask.',
     'Records describe decisions and designs, not the running screen. For a question about how the product looks or behaves for the operator (a button, a view, a label, what a control does), ask the lead unless a record or a read describes that exact control.',
     'Name the acting switch as the result gives it: under dry run, say that acting is set to dry run, so nothing was sent; under off, say that acting is off, so nothing was sent.',
-    'Take the step first, read what came back, then write your answer once. The operator sees only what you write after your last step\'s result; text you wrote before it was never shown, so never correct it. State what happened as the result says it: sent, not sent because acting is set to dry run, or refused and why. Never write a step as done before its result is back.',
+    'Take the step first, read what came back, then write your answer once. The operator sees only what you write after your last step\'s result; text you wrote before it was never shown, so never correct it. State what happened as the result says it: sent, not sent because acting is set to dry run, or refused and why. After a refused or failed send, say plainly that nothing was sent, unless the result says the sent state is unknown. Never write a step as done before its result is back.',
   ]) assert.ok(core.includes(`\n${line}\n`), line);
   assert.ok(core.indexOf('\nTake the step first, ') > core.indexOf('\n## Acting for the operator\n') && core.indexOf('\nTake the step first, ') < core.indexOf('\n## The charter, by class of decision\n'), 'the write-once rule sits in the section on sending');
   assert.ok(core.indexOf('\n## When your records do not answer\n') < core.indexOf('\n## What you hold is a selection\n'), 'the ask rule is read before the records rule');
@@ -760,6 +760,25 @@ test('core.md carries the rule that an unanswered question about a project goes 
   assert.ok(!/another Clodex[^.]*cannot ask/.test(core));
   const row = CATALOG.find((r) => r.name === 'message_lead');
   assert.strictEqual(row.description, 'Send your text to a team\'s lead as the operator: a message the operator asked for, or one self-contained question when your records and live reads do not answer the operator\'s question about that project. At most one per turn. Never retry a result.');
+});
+
+test('core.md carries the answer rules on searching, newer records, citing, dates and what a message to a lead holds, each once and with the wording it replaced gone', () => {
+  const core = fs.readFileSync(require('../operator-assistant-chat.js').CORE_FILE, 'utf8');
+  for (const rule of [
+    'Before you say that something is not on record, search at least a second way: other words for the same thing, the likely topic listed whole, who did the last work on it, rulings on roles. Then say "I could not find a record of that" and what you searched',
+    'look for a newer record that replaces or completes the one in hand before you answer. A step a later record shows done is not owed. Never settle two conflicting records by guessing: show both with their dates.',
+    'Keep apart what was decided and what is built; the operator\'s own words and a relayed claim, naming the relayer; a checked fact and a reported one; a record\'s content and the marks or notes the host adds when showing it. In a relay "the owner" means the operator.',
+    'Cite per statement, in brackets as in [proj-030]: the record that states the fact, not one that only refers to it. A citation covers everything in its sentence;',
+    'When a record repeats an earlier figure, open the earlier record and give its date.',
+    'Give the calendar day in the text wherever time matters, not only a clock time or an interval.',
+    'Stop when the question is answered; no extra material.',
+    'A message he asked for carries only what he said: no added orders, no background the lead already has,',
+    'When the seat the operator named cannot be reached, say so, name that seat, and offer the route through its lead as a choice; do not take it unasked.',
+    'Read "it" or "that one" from the previous turn first, before anything in the records. When it is still unclear, ask an open "which one?"',
+    'name who decides before who sends. With no owner on record, say so; never fall back on your own team\'s lead as a guess',
+    'Never merge facts about two machines, projects or people unless a record links them.',
+  ]) assert.strictEqual(core.split(rule).length, 2, rule);
+  for (const old of ['Offer only what goes beyond what was asked', 'say which reading you took', 'Cite record ids when the message rests on records', 'Before a negative answer the operator may act on', 'Do not hedge them with dates', 'Every fact you take from a record carries its id']) assert.ok(!core.includes(old), old);
 });
 
 test('consult and hand_over take a team or a peer label for scope and reach the one member holding it; two holders are refused with both named', async () => {
