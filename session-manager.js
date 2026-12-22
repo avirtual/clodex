@@ -309,6 +309,7 @@ const { holdFingerprint, streamHoldRow, screenHoldRow, SCREEN_REASON } = require
 const BOOT_SCREEN_TAIL = 16 * 1024;
 const { readTeamJson } = require('./team-prompt-dir');
 const { ensureSeatLink, renameSeat, removeSeat, renameTargets, pathInUse, seatMessagesDirRefusal } = require('./seat-layout');
+const { performance } = require('perf_hooks');
 const { watchSeatFiles } = require('./seat-file-watch');
 const { SEAT_KINDS, seatPathFor, legacySeatPathFor, claudeProjectDirFor } = require('./clodex-paths');
 const { LIVING_MARK } = require('./intent-catalog');
