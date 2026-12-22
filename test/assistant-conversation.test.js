@@ -8,6 +8,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const records = require('../scripts/clodex-records.js');
 const { createConversation, renderEntry, CHALLENGE, FRONT_HEAD, MAX_CONSULTS } = require('../operator-assistant-chat.js');
 const { createTools, CATALOG } = require('../operator-assistant-tools.js');
+const { createPlanBackend } = require('../operator-assistant-backend-plan.js');
 const { createOplog, appendDurable, readDurable } = require('../operator-assistant-oplog.js');
 const { createActs } = require('../operator-assistant-acts.js');
 
@@ -52,7 +53,7 @@ function stub() {
         await new Promise((r) => { release = r; if (step.onHang) step.onHang(); });
         throw coded(`${name} turn aborted`, 'aborted');
       }
-      return { text: step.text || ANSWER, isError: false, costUsd: 0.01, ms: 1200, usage: {}, numRequests: 1 };
+      return { text: step.text || ANSWER, isError: false, costUsd: 0.01, ms: 1200, usage: {}, numRequests: 1, ...(step.plan ? { plan: step.plan } : {}) };
     },
     async abort() { if (release) release(); return true; },
   });
@@ -62,6 +63,7 @@ function stub() {
 function setup(over = {}) {
   const home = mkTmpRoot('assistant-conv-');
   const s = stub();
+  if (over.basisOf) s.supervisor.basisOf = over.basisOf;
   const clock = { t: NOON };
   const entries = [];
   const root = over.recordsRoot || recordsRoot();
@@ -947,4 +949,27 @@ test('a timed-out turn whose calls were refused says so, and with no result its 
   const turn = rows.find((r) => r.kind === 'turn');
   assert.deepStrictEqual([turn.usd, turn.cost, turn.in, turn.out, turn.requests, turn.reservedUsd], [null, 'unknown', 11, 2, 4, 0.1]);
   assert.ok(entries.some((e) => e.kind === 'command' && /1 unsettled/.test(e.text)), JSON.stringify(entries.map((e) => e.text)));
+});
+
+test('on the plan a stopped or failed turn is booked on its own basis, figures are marked as estimates, and a retry on another basis is not added to the first', async () => {
+  const { basisOf } = createPlanBackend({ bin: '/bin/claude', home: '/h' });
+  const credits = { isUsingOverage: true };
+  const { conv, entries, plan, home, tools } = holdSetup({ ops: [{ team: 'optest', peer: 'debian', client: true, allows: BOTH }], twin: [{ team: 'avh' }] }, { basisOf });
+  const rows = () => fs.readFileSync(path.join(home, 'cost', '2026-12.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.kind === 'turn').map((r) => [r.basis, r.usd]);
+  const cost = { text: '', isError: false, costUsd: 0.42, ms: 1, usage: {}, numRequests: 1 };
+  plan.push({ throws: { message: 'late', code: 'timeout', extra: { result: { ...cost, plan: credits } } } }, { throws: { message: 'late', code: 'timeout', extra: { partial: { numRequests: 1, usage: {}, plan: credits } } } });
+  await conv.handle('@ops one');
+  await conv.handle('@ops two');
+  assert.deepStrictEqual(rows(), [['plan-credits', 0.42], ['plan-credits', null]]);
+  plan.push({ text: DECLINE_DEBIAN }, { text: ANSWER }, { text: DECLINE_DEBIAN }, { text: ANSWER, plan: credits });
+  await conv.handle('@ops the tide table?');
+  await conv.handle('@ops and again?');
+  const said = entries.filter((e) => e.kind === 'answer');
+  assert.deepStrictEqual(said.map((e) => [e.basis, e.usd]), [['plan', 0.02], ['plan-credits', 0.01]]);
+  assert.ok(renderEntry(said[1]).some((l) => l.text.includes(' · ≈ 0.0100 USD at list price · ')), JSON.stringify(renderEntry(said[1])));
+  assert.deepStrictEqual(rows().slice(2), [['plan', 0.01], ['plan', 0.01], ['plan', 0.01], ['plan-credits', 0.01]]);
+  let reply = null;
+  plan.push({ during: async () => { reply = await tools.handle(conv.proc('desk'), { tool: 'consult', args: { scope: 'ops', question: 'q' } }); } });
+  await conv.handle('@front what is up');
+  assert.match(JSON.stringify(reply), /\[consult ops · ≈ 0\.0100 USD at list price · /);
 });
