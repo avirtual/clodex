@@ -1,0 +1,559 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFile, execFileSync } = require('node:child_process');
+const { EventEmitter } = require('node:events');
+
+const { NOT_ON_THIS_SURFACE, HOST_API_VERSION } = require('../plugin-api');
+const { createPluginLoader } = require('../plugin-loader');
+const { createPluginHostEngine } = require('../plugin-host-engine');
+const { registerIpcHandlers } = require('../ipc-handlers');
+const { createWebHost } = require('../web-host');
+const { createEngine } = require('./lib/engine-isolation');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+
+const silentLog = { info() {}, warn() {}, error() {}, debug() {} };
+const REFUSED = { ok: false, error: NOT_ON_THIS_SURFACE };
+
+const WEB_CHANNELS = `
+accounts:add
+accounts:clearApiKey
+accounts:list
+accounts:move-by-model
+accounts:remove
+accounts:resync
+accounts:setApiKey
+agents:get
+agents:list
+agents:remove
+agents:save
+app:getVersion
+app:openExternal
+app:openWirescope
+app:restore-sessions
+console:live
+console:read
+ctl:context
+ctl:help
+ctl:run
+defaults:setBuiltinDeny
+defaults:setSkillDeny
+defaults:setToolDeny
+diagnostics:get
+dialog:confirmDeployFix
+dialog:confirmKill
+dialog:confirmPeerKill
+dialog:confirmPeerReload
+dialog:confirmPeerRestart
+dialog:confirmPeerUpdate
+dialog:selectDirectory
+discovery:scan
+envDefaults:get
+envDefaults:restore
+envScopes:delete
+envScopes:get
+envScopes:set
+exec:get
+exec:list
+exec:remove
+exec:save
+file:diff
+file:open
+file:openBytes
+file:peek
+file:resolve
+file:reveal
+file:saveBytes
+file:write
+help:index
+help:page
+idlePause:answer
+idlePause:current
+intents:catalog
+log:voice
+mcp:appliedStale
+mcp:discover
+mcp:get
+mcp:import
+mcp:list
+mcp:readiness
+mcp:remove
+mcp:save
+messages:get
+messages:search
+messages:stats
+notifications:handled
+notifications:list
+notifications:markAllRead
+notifications:markRead
+notifications:page
+notifications:remove
+notifications:reopen
+notifications:reply
+notifications:unreadCount
+offer:directory
+offer:get
+offer:set
+opClients:create
+opClients:list
+opClients:revoke
+opClients:setGrants
+peer:attach
+peer:attachedNames
+peer:catalogs
+peer:closeWeb
+peer:context-menu
+peer:control
+peer:controlledNames
+peer:createSession
+peer:deploy
+peer:deployConfig
+peer:deployFix
+peer:detach
+peer:forgetAttached
+peer:forgetControlled
+peer:header-menu
+peer:importApply
+peer:importPreview
+peer:input
+peer:killSession
+peer:list
+peer:openWeb
+peer:probe
+peer:query
+peer:resize
+peer:restart
+peer:restartSession
+peer:sessionArgs
+peer:setDisabled
+peer:setRelayAllowed
+peer:setSessionArgs
+peer:setSessionSkills
+peer:setShareAgents
+peer:setShellAllowed
+peer:setVisible
+peer:skillCatalog
+peer:visible
+peer:visibleAdd
+peer:visibleRemove
+plugin:catalog
+plugin:invoke
+prompts:inject
+prompts:list
+prompts:remove
+prompts:removeTeam
+prompts:save
+prompts:saveTeam
+proxy:bust
+proxy:context
+proxy:hold
+proxy:report
+proxy:setStripLevel
+proxy:snapshot
+proxy:subagentFeed
+pty-input
+remote:setToken
+remote:status
+requests:count
+requests:snapshot
+sandbox:bootstrapLog
+sandbox:clearToken
+sandbox:createBox
+sandbox:deleteBox
+sandbox:detect
+sandbox:down
+sandbox:figures
+sandbox:getConfig
+sandbox:listBoxes
+sandbox:logsTail
+sandbox:openWeb
+sandbox:ports
+sandbox:rebuild
+sandbox:self
+sandbox:setConfig
+sandbox:setToken
+sandbox:status
+sandbox:translatePath
+sandbox:up
+seat:commands
+seat:control
+seat:draft
+seat:file-upload
+seat:image-upload
+seat:interrupt
+seat:permission
+seat:send
+session:agentCatalog
+session:archive
+session:context-menu
+session:create
+session:cwdSuggestions
+session:draftOpen
+session:exportMarkdown
+session:files
+session:flushPending
+session:focused
+session:forget
+session:getArgs
+session:grantable
+session:history
+session:info
+session:kill
+session:list
+session:markWorktree
+session:move
+session:move-to-peer
+session:move-to-workspace
+session:noteCwd
+session:peekPending
+session:pluginGrants
+session:rename
+session:reservedNames
+session:resize
+session:restart
+session:retrySpawn
+session:reveal
+session:scratch-cancel
+session:setAgents
+session:setArgs
+session:setAutoCompact
+session:setGrantable
+session:setIntents
+session:setLabel
+session:setPluginGrants
+session:setPlugins
+session:setSkills
+session:setTools
+session:setVoice
+session:skillCatalog
+session:unarchive
+settings:get
+settings:set
+settings:setVoiceMode
+settings:skillCatalogFor
+settings:toolCatalogFor
+settings:voiceMode
+setup:complete
+setup:state
+sidebar:meta
+skilllib:get
+skilllib:list
+skilllib:remove
+skilllib:save
+suiteRunner:activity
+suiteRunner:get
+suiteRunner:output
+suiteRunner:set
+team:activity
+team:addRole
+team:create
+team:createBare
+team:delete
+team:deleteCheck
+team:forCwd
+team:gather
+team:get
+team:join
+team:names
+team:preflight
+team:removeRole
+team:renameRole
+team:rolePrompts
+team:runner
+team:runnerReach
+team:setLead
+team:setLeadExecGrants
+team:setRole
+team:setRunner
+team:setTrunk
+team:setWatchdog
+team:stockRoles
+team:trunk
+templates:exportFromSession
+templates:list
+templates:remove
+templates:removeTeam
+templates:save
+templates:saveByName
+templates:saveTeam
+theme:set
+tools:check
+tools:invalidate
+transcript:pull
+update:check
+update:info
+update:open
+update:releases
+voice:draft
+voice:markOrigin
+voice:record
+voice:recording
+voice:unmarkOrigin
+wire:hold
+wire:quota
+wirescope:autoClearStatus
+wirescope:prune
+wirescope:pruneInfo
+wirescope:restart
+wirescope:start
+wirescope:status
+wirescope:stop
+workspace:current
+workspace:getView
+workspace:list
+workspace:new
+workspace:setName
+workspace:setView
+worktree:create
+worktree:info
+worktree:remove
+wterm:resize
+wterm:spawn
+wterm:write
+`.trim().split(/\s+/);
+
+function webHostChannels() {
+  const registered = [];
+  const stub = () => () => {};
+  const host = createWebHost({
+    engine: { stores: {}, enablePluginAdmin: true },
+    log: silentLog, port: 0, host: '127.0.0.1', userDataPath: os.tmpdir(),
+    registerHandlers: (deps) => {
+      const capture = { ...deps, handle: (ch) => registered.push(ch), on: (ch) => registered.push(ch) };
+      registerIpcHandlers(new Proxy(capture, {
+        get: (t, k) => (k in t || (typeof k === 'string' && k.startsWith('enable')) ? t[k] : stub()),
+        has: (t, k) => k in t,
+      }));
+    },
+  });
+  host.close();
+  return registered.sort();
+}
+
+function writePlugin(dir, id, extra = {}) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+    id, name: id, version: '1.0.0', hostApi: HOST_API_VERSION, entry: { engine: 'engine.js' }, ...extra,
+  }));
+  fs.writeFileSync(path.join(dir, 'engine.js'), 'module.exports.activate = () => {};\n');
+}
+
+function tarball(base, sha, version) {
+  const stage = path.join(base, `stage-${sha}`);
+  const top = `owner-repo-${sha}`;
+  writePlugin(path.join(stage, top), 'fetched', { version });
+  execFileSync('tar', ['-czf', path.join(stage, 'out.tar.gz'), '-C', stage, top]);
+  return fs.readFileSync(path.join(stage, 'out.tar.gz'));
+}
+
+function httpsServing(current) {
+  return {
+    get(url, _opts, cb) {
+      const req = new EventEmitter();
+      req.setTimeout = () => req;
+      const res = new EventEmitter();
+      res.headers = {};
+      res.resume = () => {};
+      res.statusCode = /\/commits\//.test(url) ? 404 : 200;
+      res.pipe = (dest) => { dest.write(current.bytes); dest.end(); return dest; };
+      setImmediate(() => cb(res));
+      return req;
+    },
+  };
+}
+
+function snapshot(root) {
+  const out = {};
+  const walk = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      const rel = path.relative(root, full);
+      if (ent.isSymbolicLink()) out[rel] = `-> ${fs.readlinkSync(full)}`;
+      else if (ent.isDirectory()) { out[rel] = 'dir'; walk(full); }
+      else out[rel] = fs.readFileSync(full, 'utf8');
+    }
+  };
+  walk(root);
+  return out;
+}
+
+async function boot() {
+  const base = mkTmpRoot('clodex-web-admin-');
+  const userDir = path.join(base, 'plugins');
+  const fetchRoot = path.join(base, 'fetch');
+  fs.mkdirSync(fetchRoot);
+  writePlugin(path.join(base, 'core', 'built'), 'built');
+  writePlugin(path.join(userDir, 'mine'), 'mine');
+  writePlugin(path.join(base, 'elsewhere', 'linked'), 'linked');
+  writePlugin(path.join(base, 'elsewhere', 'candidate'), 'candidate');
+  fs.symlinkSync(path.join(base, 'elsewhere', 'linked'), path.join(userDir, 'linked'));
+  const v1 = tarball(base, 'abc1234', '1.0.0');
+  const v2 = tarball(base, 'def5678', '2.0.0');
+  const current = { bytes: v1 };
+
+  let ui = { plugins: { enabled: ['built', 'mine'] } };
+  const uiSettings = { get: () => ui, set: (patch) => { ui = { ...ui, ...patch }; return ui; } };
+  const loader = createPluginLoader({
+    fs, path,
+    roots: [{ id: 'core', dir: path.join(base, 'core'), label: 'Built in' }, { id: 'user', dir: userDir, label: 'User' }],
+    getUiSettings: () => uiSettings,
+    log: silentLog,
+    requireModule: (p) => require(p),
+    https: httpsServing(current),
+    execFile,
+    os: { tmpdir: () => fetchRoot },
+  });
+  const sessions = new Map();
+  const host = createPluginHostEngine({
+    manager: { sessions, list: () => [], listForWorkspace: () => [], _broadcast() {}, _sendToSession() {}, windowForWorkspace: () => null, _injectText() {} },
+    getUiSettings: () => uiSettings, log: silentLog, userDataPath: base, fs, path,
+    gitWorktree: {}, telemetrySnapshot: () => null, getLoader: () => loader,
+  });
+  loader.loadAll(host);
+  const installed = await loader.installFromSource('owner/repo');
+  assert.strictEqual(installed.ok, true, JSON.stringify(installed));
+  current.bytes = v2;
+
+  const clientFor = (surface) => {
+    const handlers = new Map();
+    const stub = () => () => {};
+    registerIpcHandlers(new Proxy({
+      handle: (ch, fn) => handlers.set(ch, fn),
+      on: (ch, fn) => handlers.set(ch, fn),
+      enablePluginAdmin: true,
+      getPluginHost: () => host,
+      getPluginLoader: () => loader,
+      ...(surface ? { surfaceOfSender: () => surface } : { surfaceOfSender: undefined }),
+      uiSettings,
+      manager: { sessions, list: () => [] },
+      wirescope: { autoStartWanted: () => false, stop() {} },
+      log: silentLog,
+    }, { get: (t, k) => (k in t ? t[k] : stub()) }));
+    return (ch, ...args) => handlers.get(ch)({}, ...args);
+  };
+  const state = () => ({
+    enabled: ui.plugins.enabled, ui, running: host.catalog().map((p) => p.id).sort(),
+    user: snapshot(userDir), core: snapshot(path.join(base, 'core')),
+  });
+  return { base, userDir, clientFor, state };
+}
+
+const invoke = (method, ...args) => ['plugin:invoke', '_host', method, args];
+
+const CALLS = (b) => [
+  ['plugin:setEnabled', 'mine', false],
+  ['plugin:setEnabled', 'fetched', true],
+  ['plugins:writeBundleFile', 'mine', 'skills', 'note', 'written'],
+  ['settings:set', { plugins: { enabled: ['built', 'mine', 'fetched'] } }],
+  invoke('plugins.validateCandidate', path.join(b.base, 'elsewhere', 'candidate')),
+  invoke('plugins.register', path.join(b.base, 'elsewhere', 'candidate')),
+  invoke('plugins.unregister', 'linked'),
+  invoke('plugins.rescan'),
+  invoke('plugins.userRoot'),
+  invoke('plugins.libraryCatalog'),
+  invoke('plugins.resolveSource', 'owner/repo'),
+  invoke('plugins.installFromSource', 'owner/repo'),
+  invoke('plugins.resolveUpdate', 'fetched'),
+  invoke('plugins.applyUpdate', 'fetched', 'def5678'),
+  invoke('plugins.removeSourcePlugin', 'fetched'),
+];
+
+test('every plugin management call from a web or undeclared surface is refused and changes nothing', async () => {
+  const b = await boot();
+  const before = b.state();
+  assert.deepStrictEqual(before.enabled, ['built', 'mine'], 'ENTER: a saved enabled list exists');
+  assert.deepStrictEqual(before.running, ['built', 'mine'], 'ENTER: both enabled plugins run');
+  assert.deepStrictEqual(Object.keys(before.user).filter((k) => !k.includes(path.sep)).sort(), ['fetched', 'linked', 'mine'],
+    'ENTER: the plugins folder holds a hand-made, a linked and a fetched plugin');
+  for (const surface of ['web', undefined]) {
+    const call = b.clientFor(surface);
+    for (const args of CALLS(b)) {
+      assert.deepStrictEqual(await call(...args), REFUSED, `${surface}: ${JSON.stringify(args)}`);
+      assert.deepStrictEqual(b.state(), before, `${surface}: ${JSON.stringify(args)} changed something`);
+    }
+  }
+});
+
+test('the same calls from the desktop surface take effect', async () => {
+  const b = await boot();
+  const call = b.clientFor('desktop');
+  const host = (method, ...args) => call(...invoke(method, ...args));
+  const candidate = path.join(b.base, 'elsewhere', 'candidate');
+
+  assert.strictEqual((await call('plugin:setEnabled', 'mine', false)).ok, true);
+  assert.deepStrictEqual(b.state().enabled, ['built']);
+  assert.deepStrictEqual(b.state().running, ['built']);
+
+  assert.strictEqual((await call('plugins:writeBundleFile', 'mine', 'skills', 'note', 'written')).ok, true);
+  assert.strictEqual(b.state().user[path.join('mine', 'skills', 'note', 'SKILL.md')], 'written');
+
+  assert.strictEqual((await host('plugins.validateCandidate', candidate)).ok, true);
+  assert.strictEqual((await host('plugins.register', candidate)).ok, true);
+  assert.strictEqual(b.state().user.candidate, `-> ${candidate}`);
+  assert.strictEqual((await host('plugins.unregister', 'linked')).ok, true);
+  assert.ok(!('linked' in b.state().user));
+
+  call('settings:set', { plugins: { enabled: ['built', 'candidate'] } });
+  assert.deepStrictEqual(b.state().enabled, ['built', 'candidate']);
+  assert.deepStrictEqual((await host('plugins.rescan')).added, ['candidate']);
+  assert.deepStrictEqual(b.state().running, ['built', 'candidate']);
+
+  assert.deepStrictEqual(await host('plugins.userRoot'), { ok: true, dir: b.userDir });
+  assert.notDeepStrictEqual(await host('plugins.libraryCatalog'), REFUSED);
+  assert.strictEqual((await host('plugins.resolveUpdate', 'fetched')).changed, true);
+  assert.strictEqual((await host('plugins.applyUpdate', 'fetched', 'def5678')).ok, true);
+  assert.strictEqual(JSON.parse(b.state().user[path.join('fetched', 'manifest.json')]).version, '2.0.0');
+  assert.strictEqual((await host('plugins.removeSourcePlugin', 'fetched')).ok, true);
+  assert.ok(!('fetched' in b.state().user));
+  assert.strictEqual((await host('plugins.resolveSource', 'owner/repo')).ok, true);
+  assert.strictEqual((await host('plugins.installFromSource', 'owner/repo')).ok, true);
+  assert.strictEqual(b.state().user.fetched, 'dir');
+});
+
+test('the web surface keeps the reads its plugin UI uses, and no plugin reads as editable there', async () => {
+  const b = await boot();
+  const web = b.clientFor('web');
+  const desktop = b.clientFor('desktop');
+  const status = await web(...invoke('plugins.status'));
+  assert.deepStrictEqual(status.plugins.map((p) => p.id).sort(), ['built', 'fetched', 'linked', 'mine']);
+  assert.deepStrictEqual((await web(...invoke('plugins.listUserRoot'))).entries.map((e) => e.name), ['fetched', 'linked', 'mine']);
+  assert.deepStrictEqual(await web(...invoke('plugins.readme', 'mine')), { ok: false, error: 'no README.md' });
+  assert.deepStrictEqual(await web(...invoke('plugins.updatesAvailable')), { ok: true, updates: [] });
+  const editable = (rows) => Object.fromEntries(rows.map((r) => [r.id, r.editable]));
+  assert.deepStrictEqual(editable(await desktop('plugin:catalog')), { built: false, mine: true });
+  assert.deepStrictEqual(editable(await web('plugin:catalog')), { built: false, mine: false });
+});
+
+test('a web settings write without the plugins key still lands', async () => {
+  const b = await boot();
+  const next = await b.clientFor('web')('settings:set', { sidebarWidth: 321 });
+  assert.strictEqual(next.sidebarWidth, 321);
+  assert.deepStrictEqual(b.state().enabled, ['built', 'mine']);
+});
+
+test('the web host registers exactly these channels, with no plugin management channel among them', () => {
+  const got = webHostChannels();
+  assert.deepStrictEqual(got, WEB_CHANNELS);
+  for (const ch of ['plugin:setEnabled', 'plugins:writeBundleFile']) assert.ok(!got.includes(ch), ch);
+  assert.ok(got.includes('plugin:invoke') && got.includes('plugin:catalog'), 'the plugin reads stay registered');
+});
+
+test('the engine grants plugin management by default, so the desktop registers it', () => {
+  const tmp = mkTmpRoot('clodex-web-admin-eng-');
+  const eng = createEngine({ userDataPath: tmp, seams: { noSeed: true, registryDir: path.join(tmp, 'h') }, log: silentLog });
+  try { assert.strictEqual(eng.enablePluginAdmin, true); } finally { eng.shutdown(); }
+});
+
+test('without the web surface, a headless host runs a plugin placed in the plugins folder and listed in ui-settings.json', () => {
+  const tmp = mkTmpRoot('clodex-web-admin-headless-');
+  const registryDir = path.join(tmp, 'h');
+  writePlugin(path.join(registryDir, 'plugins', 'placed'), 'placed');
+  writePlugin(path.join(registryDir, 'plugins', 'unlisted'), 'unlisted');
+  fs.writeFileSync(path.join(tmp, 'ui-settings.json'), JSON.stringify({ plugins: { enabled: ['placed'] } }));
+  const eng = createEngine({ userDataPath: tmp, seams: { noSeed: true, registryDir, enableOpAssistant: false }, log: silentLog });
+  try { assert.deepStrictEqual(eng.getPluginHost().catalog().map((p) => p.id), ['placed']); } finally { eng.shutdown(); }
+});

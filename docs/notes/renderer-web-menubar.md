@@ -7,7 +7,7 @@ inserts and removes that menu) and the `File > Plugins…` fallback row both rea
 it, so they cannot disagree and show both routes or neither. The fallback exists
 because the top-level menu is absent by its null rule at zero plugins — the state
 a fresh install is in — and there the Manage Plugins dialog's "Open Plugins
-Folder" button is the only way to install a first plugin.
+Folder" button names the host folder a first plugin goes in.
 
 ## buildMenus
 

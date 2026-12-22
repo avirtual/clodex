@@ -31,7 +31,7 @@ const { offerRunnerFrom } = require('./renderer/lib/offer-view');
 const { peerSharesAgents } = require('./relay-protocol');
 const sessionDiscovery = require('./session-discovery');
 const gitWorktree = require('./git-worktree');
-const { NO_SUCH_METHOD, errorEnvelope, sanitizeGrants, isValidPluginId, PLUGIN_CAPABILITIES, seatHasPlugin } = require('./plugin-api');
+const { NO_SUCH_METHOD, NOT_ON_THIS_SURFACE, errorEnvelope, sanitizeGrants, isValidPluginId, PLUGIN_CAPABILITIES, seatHasPlugin } = require('./plugin-api');
 const { catalogRows, allowlistFromChecked, pruneForPlugins, rows: intentRows } = require('./intent-registry');
 const { feedSince } = require('./subagent-ring');
 // Main-side on purpose: an imported token must never round-trip through the renderer.
@@ -131,7 +131,7 @@ function registerIpcHandlers(deps) {
     getUpdateInfo, getReleasesCache,
     getWebTunnelManager, openPeerWeb, closePeerWeb,
     getSandbox, getSandboxManager,
-    enableDrawerServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts, enableOpAssistant, getOpAssistant, operatorClients, getCtlService, getBashLive, getDrawerPtys, workspaceOfSenderStrict,
+    enableDrawerServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts, enablePluginAdmin, enableOpAssistant, getOpAssistant, operatorClients, getCtlService, getBashLive, getDrawerPtys, workspaceOfSenderStrict,
     accounts, moveAccountByModel, getDmStore,
     syncTerminalReports,
     getPluginHost, getPluginLoader, listAllTemplates, listAllPrompts, surfaceOfSender, secureTransportOfSender,
@@ -1302,11 +1302,15 @@ function registerIpcHandlers(deps) {
     return err ? { ok: false, revealed: false, reason: err } : { ok: true, path: tmpPath };
   });
   handle('file:reveal', (_e, filePath) => { showItemInFolder(filePath); });
-  handle('plugins:writeBundleFile', (_e, pluginId, kind, stem, body) => {
-    const loader = getPluginLoader && getPluginLoader();
-    if (!loader) return { ok: false, error: 'no plugin loader' };
-    return loader.writeBundleFile(String(pluginId || ''), String(kind || ''), String(stem || ''), body);
-  });
+  const fromDesktop = (e) => (typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) === 'desktop';
+  const viaPluginAdmin = (fn) => (e, ...args) => (fromDesktop(e) ? fn(e, ...args) : errorEnvelope(NOT_ON_THIS_SURFACE));
+  if (enablePluginAdmin) {
+    handle('plugins:writeBundleFile', viaPluginAdmin((_e, pluginId, kind, stem, body) => {
+      const loader = getPluginLoader && getPluginLoader();
+      if (!loader) return { ok: false, error: 'no plugin loader' };
+      return loader.writeBundleFile(String(pluginId || ''), String(kind || ''), String(stem || ''), body);
+    }));
+  }
 
   handle('session:setTools', (_e, name, disabledTools) => {
     if (!persistence.get(name)) return { ok: false, error: 'Session not found in persistence' };
@@ -1455,6 +1459,7 @@ function registerIpcHandlers(deps) {
   });
 
   handle('settings:set', (_e, partial) => {
+    if (partial && typeof partial === 'object' && 'plugins' in partial && !fromDesktop(_e)) return errorEnvelope(NOT_ON_THIS_SURFACE);
     // Read before the write: the revocation below needs the previous value.
     const prevTerminalReports = uiSettings.get().terminalReports;
     const { suiteRunner: _suiteRunner, boxOffer: _boxOffer, ...rest } =(partial && typeof partial === 'object') ? partial : {};
@@ -1621,15 +1626,18 @@ function registerIpcHandlers(deps) {
     const surface = typeof surfaceOfSender === 'function' ? surfaceOfSender(_e) : undefined;
     return host.dispatch(pluginId, method, Array.isArray(args) ? args : [], surface);
   });
-  handle('plugin:catalog', () => {
+  handle('plugin:catalog', (_e) => {
     const host = getPluginHost && getPluginHost();
-    return host ? host.catalog() : [];
+    const rows = host ? host.catalog() : [];
+    return fromDesktop(_e) ? rows : rows.map((r) => ({ ...r, editable: false }));
   });
-  handle('plugin:setEnabled', async (_e, pluginId, enabled) => {
-    const host = getPluginHost && getPluginHost();
-    if (!host) return pluginRefusal();
-    return host.setEnabled(String(pluginId), enabled !== false);
-  });
+  if (enablePluginAdmin) {
+    handle('plugin:setEnabled', viaPluginAdmin(async (_e, pluginId, enabled) => {
+      const host = getPluginHost && getPluginHost();
+      if (!host) return pluginRefusal();
+      return host.setEnabled(String(pluginId), enabled !== false);
+    }));
+  }
   handle('help:index', () => {
     const corpus = getHelpCorpus && getHelpCorpus();
     if (!corpus) return { ok: false };

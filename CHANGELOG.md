@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - An agent that repeats a successful send through the Clodex MCP tools is no longer told the call failed three times.
+- Plugins can be installed, enabled or changed only from the desktop app, not from the web or phone page.
 
 ## 5.274.0 — 2026-12-22
 

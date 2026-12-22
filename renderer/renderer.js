@@ -7835,6 +7835,7 @@ async function renderPluginsDialog() {
   }
   const plugins = (status && status.ok && status.plugins) || [];
   const problems = (status && status.ok && status.problems) || [];
+  const webView = !!window.__CLODEX_WEB__;
   const shadowed = (status && status.ok && status.shadowed) || [];
   pluginsList.innerHTML = '';
   if (!plugins.length && !problems.length && !shadowed.length) {
@@ -7849,6 +7850,8 @@ async function renderPluginsDialog() {
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = !!p.enabled;
+    cb.disabled = webView;
+    if (webView) cb.title = 'Plugins are turned on and off from the desktop app';
     cb.addEventListener('change', async () => {
       cb.disabled = true;
       try { await window.api.pluginSetEnabled(p.id, cb.checked); } catch {}
@@ -7952,7 +7955,7 @@ async function renderPluginsDialog() {
       });
       rowActions.appendChild(help);
     }
-    if (p.quarantined) {
+    if (p.quarantined && !webView) {
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'secondary';
@@ -7967,7 +7970,7 @@ async function renderPluginsDialog() {
       });
       rowActions.appendChild(retry);
     }
-    if (p.linkedFrom) {
+    if (p.linkedFrom && !webView) {
       const un = document.createElement('button');
       un.type = 'button';
       un.className = 'secondary';
@@ -7988,7 +7991,7 @@ async function renderPluginsDialog() {
       });
       rowActions.appendChild(un);
     }
-    if (p.source) {
+    if (p.source && !webView) {
       const up = document.createElement('button');
       up.type = 'button';
       up.className = 'secondary';
@@ -8171,7 +8174,7 @@ async function showPluginsFolderListing() {
     body.classList.add('warn');
     body.textContent = `Could not read it: ${r.error || 'unknown error'}`;
   } else if (!r.entries.length) {
-    body.textContent = 'Empty — drop a plugin directory here on the host, then Re-scan.';
+    body.textContent = 'Empty — drop a plugin directory here on the host, then restart Clodex.';
   } else {
     body.textContent = r.entries.map((e) => (e.isDir ? `${e.name}/` : e.name)).join('   ');
   }
@@ -8181,6 +8184,7 @@ async function showPluginsFolderListing() {
 
 const pluginsRegisterBtn = document.getElementById('btn-plugins-register');
 if (window.__CLODEX_WEB__) pluginsRegisterBtn.classList.add('hidden');
+if (window.__CLODEX_WEB__) ['btn-plugins-library', 'btn-plugins-source', 'btn-plugins-rescan'].forEach((id) => document.getElementById(id).classList.add('hidden'));
 pluginsRegisterBtn.addEventListener('click', async () => {
   showPluginsRegisterNote('');
   let dir = null;

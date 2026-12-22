@@ -420,10 +420,8 @@ function buildPluginsMenu(status, ctx) {
         label: p.quarantined
           ? `● ${p.name || p.id} — held back after ${p.failCount || 0} failed launches`
           : `${p.enabled ? '● ' : '○ '}${p.name || p.id}`,
-        run: () => ctx.setPluginEnabled(p.id, !p.enabled),
+        disabled: true,
       }));
-      // A directory that looks like a plugin but was refused. No toggle: there
-      // is no id to key one by when the manifest is what is broken.
       for (const pr of probs) rows.push({ label: `${pr.dir} — not loaded`, disabled: true });
       rows.push({ sep: true }, { label: 'Manage Plugins…', run: () => ctx.emit('request-open-plugins-dialog') });
       return rows;
@@ -540,10 +538,6 @@ function mount(shim) {
     teamGet: async (name) => {
       if (!api.teamGet) return null;
       try { return await api.teamGet(name); } catch { return null; }
-    },
-    setPluginEnabled: async (id, on) => {
-      if (!api.pluginSetEnabled) return;
-      try { await api.pluginSetEnabled(id, on); } catch (err) { console.error('menubar setEnabled', id, err); }
     },
   };
   const menus = buildMenus(ctx);

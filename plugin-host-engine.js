@@ -929,7 +929,10 @@ function createPluginHostEngine(deps) {
   };
 
   const HOST_DESKTOP_ONLY = new Set([
-    'plugins.validateCandidate', 'plugins.register',
+    'plugins.validateCandidate', 'plugins.register', 'plugins.unregister',
+    'plugins.rescan', 'plugins.userRoot',
+    'plugins.libraryCatalog', 'plugins.resolveSource', 'plugins.installFromSource',
+    'plugins.resolveUpdate', 'plugins.applyUpdate', 'plugins.removeSourcePlugin',
   ]);
 
   const api = {
@@ -941,17 +944,6 @@ function createPluginHostEngine(deps) {
 // all; the check has to be here.
     async dispatch(pluginId, method, args = [], callerSurface = undefined) {
       if (String(pluginId) === HOST_PSEUDO_ID) {
-        // UNGATED by default, ruled deliberately (t217): these are the plugin
-        // SUBSYSTEM's own plumbing, and the web renderer's plugin UI cannot
-        // function without settings.get/set, renderer.info and plugins.status.
-        // `plugins.rescan` is the sharp one — it loads code — but gating it
-        // alone would be theatre: `plugin:setEnabled` reaches activateById →
-        // loadOne over a separate unconditional channel with identical effect.
-        // Both belong to "core's own web surface is privileged", a wider
-        // question than plugin dispatch, ticketed separately. HOST_DESKTOP_ONLY
-        // is the exception: every member takes a caller-supplied host path, so
-        // a browser client would be naming a directory on someone else's
-        // machine to load code from.
         const hf = hostMethods[String(method)];
         if (typeof hf !== 'function') return errorEnvelope(NO_SUCH_METHOD);
         if (HOST_DESKTOP_ONLY.has(String(method)) && !surfaceAllows(callerSurface, 'desktop')) {

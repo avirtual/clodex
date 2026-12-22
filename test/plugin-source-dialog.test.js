@@ -703,12 +703,10 @@ test('the dialog\'s inline buttons share the dialog button rule, and the source 
     + 'for Cancel');
 });
 
-test('Install from GitHub… is offered on the web surface, unlike Register', () => {
-  assert.ok(/if \(window\.__CLODEX_WEB__\) pluginsRegisterBtn\.classList\.add\('hidden'\)/.test(rendererSrc),
-    'ENTER: the absence below is about a hide that sat beside one that still exists — register-from-path '
-    + 'names a host directory a browser cannot see, so its button stays desktop-only');
-  assert.ok(!/if \(window\.__CLODEX_WEB__\) pluginsSourceBtn\.classList\.add\('hidden'\)/.test(rendererSrc),
-    'installFromSource answers the web surface — hiding the button leaves a browser cloning the repo from a terminal instead');
+test('the web surface hides every plugin management button the host would refuse', () => {
+  assert.ok(/if \(window\.__CLODEX_WEB__\) pluginsRegisterBtn\.classList\.add\('hidden'\)/.test(rendererSrc));
+  assert.ok(rendererSrc.includes("if (window.__CLODEX_WEB__) ['btn-plugins-library', 'btn-plugins-source', 'btn-plugins-rescan']"
+    + ".forEach((id) => document.getElementById(id).classList.add('hidden'));"));
 });
 
 test('the trust warning names the host when the surface is a browser', () => {

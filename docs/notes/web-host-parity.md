@@ -19,7 +19,9 @@ One row per gate site, in source order. Symbols, not line numbers; `test/web-par
 | renderer/renderer.js | `altChordAction` | Alt+T/W/1-9 mirror Cmd+T/W/1-9 | KEPT: inability — the browser reserves Cmd+T/W/1-9 for its own tabs |
 | renderer/renderer.js | `webNotifier` | asks for Notification permission on the first gesture | KEPT: inability — browser notifications need a permission grant, Electron's do not |
 | renderer/renderer.js | `messagesDialog` | File ▸ Messages and the footer Messages button are absent: the dialog is never built | KEPT: host refuses — the `messages:*` channels answer the desktop surface only; the message store is the operator's, read on his own machine |
+| renderer/renderer.js | `renderPluginsDialog` | a plugin row's switch is disabled, and Retry, Unregister, Update… and Remove are absent | KEPT: host refuses — `plugin:setEnabled` is not registered on the web host and the others are in `HOST_DESKTOP_ONLY`: a plugin runs inside the host's main process, so changing one is the desktop operator's call |
 | renderer/renderer.js | `pluginsRegisterBtn` | Register Plugin… is hidden | KEPT: host refuses — `plugins.validateCandidate`/`plugins.register` are in `HOST_DESKTOP_ONLY` (they load code from a caller-named host path); the folder picker itself works on web as a typed-path dialog |
+| renderer/renderer.js | `pluginsRegisterBtn` | Browse the Clodex library…, Install from GitHub… and Re-scan are hidden | KEPT: host refuses — same as the plugin rows above |
 | renderer/renderer.js | `warningText` | install warning says the code runs on the host the browser is connected to | KEPT: wording — the browser need not be on the host |
 | renderer/renderer.js | `warningText` | update warning, same wording | KEPT: wording — same as the row above |
 | renderer/renderer.js | `showPluginsFolderListing` | Reveal lists the folder in-app instead of opening Finder | KEPT: inability — a browser has no file manager to show a host path in; on web `file:reveal` only toasts |
@@ -32,9 +34,6 @@ One row per gate site, in source order. Symbols, not line numbers; `test/web-par
 | renderer/dock.js | `render` | a narrow viewport shows the dock as a sheet | KEPT: layout |
 | renderer/dock.js | `sidePaneFits` | no "widen the window" toast | KEPT: layout — the sheet row above replaces it |
 
-Counts: 23 sites audited — 21 kept with a named reason (inability, substitute, layout, wording or host refusal), 2 removed.
-
 Removed (the gate is gone, so the rows above no longer carry it):
 
 - renderer/renderer.js, sandbox dialog `sbWorkdirPick` / `sbMountsAdd`: Choose… (working directory) and Add Folder… (mounts) were hidden on web. `selectDirectory` is served on web as a typed-path dialog, checked on the host, as new-session Browse already uses.
-- renderer/renderer.js, plugins dialog `linkedFrom`: Unregister was hidden on a linked plugin. `plugins.unregister` takes a plugin id, not a host path, so it left `HOST_DESKTOP_ONLY` (plugin-host-engine.js) and answers the web surface.

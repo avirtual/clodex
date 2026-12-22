@@ -37,3 +37,12 @@ must not report the install/update itself as failed, so that path answers
 `ok:true` with a `rescanError` field instead of an error envelope. A running
 plugin's `applyUpdate` still announces nothing on success: that is `rescan`'s
 CHANGED case (restart-required), not a fresh load.
+
+## HOST_DESKTOP_ONLY
+
+Loading a plugin runs its engine half in the host's main process, so every
+`_host` method that puts, enables, re-scans or removes one refuses a non-desktop
+caller. `plugin:setEnabled` and `plugins:writeBundleFile` are the same capability
+on their own channels, and `settings:set` with a `plugins` key writes the enabled
+list directly: gating any one of them alone leaves the others as the way in.
+A new `_host` method answers the web surface until it is named in this set.

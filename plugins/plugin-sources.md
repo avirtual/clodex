@@ -772,10 +772,7 @@ End to end, today, with the user root implemented:
    **Unregister**, which removes the link and never the target. Registration is
    refused when the id belongs to a built-in plugin, when a real directory
    already holds that name in the user root, or when the id is already
-   registered — see §4 for why one id can only have one copy. Desktop only: the
-   method takes a caller-supplied host path, so a browser client would be
-   choosing a directory on someone else's machine to load code from — from a
-   browser the GitHub flow below is the way in.
+   registered — see §4 for why one id can only have one copy.
    **Manage Plugins ▸ Install from GitHub…** is the other way in, and the only
    one that does not need a terminal: it opens an inline section in the same
    dialog taking `owner/repo`, `owner/repo@ref`, `owner/repo@ref:path/in/repo`
@@ -790,10 +787,15 @@ End to end, today, with the user root implemented:
    downloading and running are two decisions), so step 5 is still yours.
    A fetched row then says **`From github.com/<repo>@<ref>[:<subpath>] at
    <commit7>`** under its name and offers **Update…** and **Remove** where a
-   symlinked row offers Unregister and a hand-copied one offers neither. All
-   three affordances are offered on the web surface too, with the trust warning
-   there naming the Clodex host the browser is connected to rather than "inside
-   Clodex".
+   symlinked row offers Unregister and a hand-copied one offers neither.
+   Everything in this dialog that installs, enables, updates, re-scans or removes
+   a plugin is desktop only: the web host refuses those calls, and its page shows
+   the list, READMEs and plugin settings. On a host with no desktop window, work
+   in the host's own shell: stop Clodex, put the plugin folder in
+   `~/.clodex/plugins/<id>` (or delete it), edit the `plugins.enabled` array in
+   `ui-settings.json` in the Clodex data directory, and start Clodex again. With
+   no saved `enabled` array, a plugin whose `enabledByDefault` is not `false`
+   loads at that start.
    **Update…** re-resolves the SAME sidecar repo and ref, and says so in the
    register note when nothing moved; when it did, the same inline section reopens
    with the field and Resolve hidden, showing `v<old> → v<new>` and

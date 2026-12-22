@@ -465,7 +465,7 @@ If a verb of yours does what a desktop-only method does, marking the method is
 not enough — the verb is the open door.
 
 **One method that is not yours is also ungated: `_host`'s `settings.set`.** The
-plugin subsystem's own plumbing answers on both surfaces (see §13), so a browser
+plugin settings call answers on both surfaces (see §13), so a browser
 caller can write *your* settings key. Nothing today reads a setting as a path or
 a command, and nothing should start: **never store a path, a command, an
 argument list or a URL in `settings` and then act on it unvalidated.** Treat a
@@ -2304,8 +2304,9 @@ one, it is a conversation about extending the host, not a gap to route around.
   callable methods.
 - **The `_host` pseudo-plugin.** Its methods take a plugin id as an *argument* —
   which is precisely why plugins cannot reach it. An openable `_host` would let
-  plugin A write plugin B's settings. It is not, however, gated by surface: the
-  browser client's plugin UI cannot function without it, so `_host` answers on
+  plugin A write plugin B's settings. The `_host` methods that install, enable,
+  update, re-scan or remove a plugin are desktop only, but the
+  browser client's plugin UI cannot function without the rest, so those answer on
   both surfaces including `settings.set`. Design for that — see the warning in
   §2.2 about never storing a path or a command in `settings`. The practical
   consequence to design

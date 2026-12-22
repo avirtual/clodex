@@ -63,10 +63,10 @@ function extractRenderPluginsDialog() {
 // plugins.updatesAvailable answers with. `asked` records the methods called and
 // `opened` what reached the README popover.
 function mount(pluginsList, pluginInvoke, openReadme = () => {}, refreshToken = null,
-  createElement = el) {
+  createElement = el, web = false) {
   return extractRenderPluginsDialog()(
     pluginsList,
-    { api: { pluginInvoke }, __CLODEX_WEB__: false },
+    { api: { pluginInvoke }, __CLODEX_WEB__: web },
     { createElement },
     (s) => `From github.com/${s.repo}`,
     { settingsSectionOwners: () => [] },
@@ -337,4 +337,29 @@ test('a repaint that throws is swallowed, not left as an unhandled rejection', a
     process.off('unhandledRejection', capture);
     for (const l of saved) process.on('unhandledRejection', l);
   }
+});
+
+test('a web row shows the plugin state but offers no control the host would refuse', async () => {
+  const rows = [
+    { ...INSTALLED, hasReadme: true, quarantined: true, failCount: 2 },
+    { id: 'linked', name: 'Linked', enabled: false, linkedFrom: '/src/linked' },
+  ];
+  const render = async (web) => {
+    const list = el('div');
+    await mount(list, async (_id, method) => (method === 'plugins.status'
+      ? { ok: true, plugins: rows, problems: [], shadowed: [] } : { ok: true, updates: [] }), () => {}, null, el, web)();
+    return list.children.map((row) => ({
+      checked: row.children[0].checked,
+      disabled: row.children[0].disabled,
+      buttons: row.children.find((c) => c.className === 'plugin-row-actions').children.map((b) => b.textContent),
+    }));
+  };
+  assert.deepStrictEqual(await render(false), [
+    { checked: true, disabled: false, buttons: ['Help', 'Retry', 'Update…', 'Remove'] },
+    { checked: false, disabled: false, buttons: ['Unregister'] },
+  ]);
+  assert.deepStrictEqual(await render(true), [
+    { checked: true, disabled: true, buttons: ['Help'] },
+    { checked: false, disabled: true, buttons: [] },
+  ]);
 });
