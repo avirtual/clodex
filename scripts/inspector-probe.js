@@ -11,6 +11,7 @@ const { childSpawnSpec } = require('../electron-child');
 
 const DEADLINE_MS = 30000;
 const LISTENING = /Debugger listening on ws:\/\/127\.0\.0\.1:(\d+)\//;
+const DEVTOOLS_LISTENING = /DevTools listening on ws:\/\/127\.0\.0\.1:\d+\//;
 
 const CHILD = `'use strict';
 exports.run = ({ app }) => {
@@ -86,8 +87,12 @@ function probeOnce({ execPath, isPackaged, allow = false, args = [], nodeOptions
   }).finally(() => fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 }));
 }
 
-const closedAndAlive = (r) => r.alive === true && r.ports.length === 0 && !LISTENING.test(r.stderr)
-  && r.signalled !== null && r.signalled.url === null && r.code === 0;
+const closedAndAlive = (r, { isPackaged }) => r.alive === true && r.ports.length === 0 && !LISTENING.test(r.stderr)
+  && r.signalled !== null && r.signalled.url === null && r.code === 0 && r.ready.packaged === isPackaged;
+
+const remoteDebuggingRefused = (r) => r.code === 1 && !r.ready
+  && r.stderr.includes('clodex: refusing to start with a browser remote-debugging flag')
+  && !DEVTOOLS_LISTENING.test(r.stderr);
 
 const CASES = [
   {
@@ -98,9 +103,9 @@ const CASES = [
   {
     name: `SIGUSR1 opens the inspector when ${ALLOW_ENV}=1, and children do not inherit it`,
     opts: { allow: true },
-    want: (r) => {
+    want: (r, { isPackaged }) => {
       const m = LISTENING.exec(r.stderr);
-      return r.alive === true && !!m && r.ports.includes(Number(m[1])) && r.ready.childSeesAllow === false && r.code === 0;
+      return r.alive === true && !!m && r.ports.includes(Number(m[1])) && r.ready.childSeesAllow === false && r.code === 0 && r.ready.packaged === isPackaged;
     },
   },
   {
@@ -111,7 +116,22 @@ const CASES = [
   {
     name: 'NODE_OPTIONS=--inspect is refused, or ignored by the packaged app',
     opts: { nodeOptions: '--inspect=0' },
-    want: (r, { isPackaged }) => (isPackaged ? closedAndAlive(r) : r.code === 1 && !r.ready && r.stderr.includes('clodex: refusing to start')),
+    want: (r, { isPackaged }) => (isPackaged ? closedAndAlive(r, { isPackaged }) : r.code === 1 && !r.ready && r.stderr.includes('clodex: refusing to start')),
+  },
+  {
+    name: '--remote-debugging-port is refused before Chromium opens a port',
+    opts: { args: ['--remote-debugging-port=0'] },
+    want: remoteDebuggingRefused,
+  },
+  {
+    name: '--remote-debugging-pipe is refused',
+    opts: { args: ['--remote-debugging-pipe'] },
+    want: remoteDebuggingRefused,
+  },
+  {
+    name: `--remote-debugging-port works when ${ALLOW_ENV}=1`,
+    opts: { allow: true, args: ['--remote-debugging-port=0'] },
+    want: (r) => r.alive === true && DEVTOOLS_LISTENING.test(r.stderr) && r.code === 0,
   },
 ];
 
@@ -142,7 +162,8 @@ async function withTarget(arg, fn) {
     return await fn(appTarget(path.join(mnt, apps[0])));
   } finally {
     spawnSync('hdiutil', ['detach', mnt, '-force'], { stdio: 'ignore' });
-    fs.rmdirSync(mnt);
+    try { fs.rmdirSync(mnt); }
+    catch (e) { console.error(`inspector probe: could not detach and remove ${mnt}: ${e.message}`); }
   }
 }
 
@@ -160,7 +181,7 @@ async function main(arg) {
   if (failed) process.exitCode = 1;
 }
 
-module.exports = { CASES, runCase, devTarget };
+module.exports = { CASES, runCase, devTarget, withTarget };
 
 if (require.main === module) {
   main(process.argv[2]).catch((e) => { console.error(`inspector probe: ${e.message}`); process.exitCode = 1; });

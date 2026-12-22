@@ -2,8 +2,11 @@
 
 const ALLOW_ENV = 'CLODEX_ALLOW_INSPECTOR';
 const INSPECT_FLAG = /^--?inspect(?:[-_=]|$)/;
+const REMOTE_DEBUG_FLAG = /^--?remote-debugging-(?:port|pipe)(?:=|$)/;
 
 const isInspectFlag = (arg) => INSPECT_FLAG.test(arg);
+const isRemoteDebugFlag = (arg) => REMOTE_DEBUG_FLAG.test(arg.trim());
+const isDebugFlag = (arg) => isInspectFlag(arg) || isRemoteDebugFlag(arg);
 
 function nodeOptionsInspect(value) {
   return String(value || '').split(/\s+/).map((t) => t.replace(/["']/g, '')).some(isInspectFlag);
@@ -24,15 +27,20 @@ function installInspectorGuard({ proc = process, inspector = require('node:inspe
     refuse(`an inspect flag in NODE_OPTIONS, which every agent would inherit; to debug, set ${ALLOW_ENV}=1 and pass --inspect as an argument`);
     return;
   }
-  const flags = [...proc.execArgv, ...(proc.versions.electron ? proc.argv.slice(1) : [])];
+  const args = proc.argv.slice(1);
+  const flags = [...proc.execArgv, ...(proc.versions.electron ? args : [])];
   if (!allowed && (flags.some(isInspectFlag) || inspector.url())) {
     refuse(`the Node inspector enabled; to debug, set ${ALLOW_ENV}=1 as well`);
+    return;
+  }
+  if (!allowed && args.some(isRemoteDebugFlag)) {
+    refuse(`a browser remote-debugging flag; to debug, set ${ALLOW_ENV}=1 as well`);
   }
 }
 
 function relaunchOptions(argv = process.argv) {
   const args = argv.slice(1);
-  return args.some(isInspectFlag) ? { args: args.filter((a) => !isInspectFlag(a)) } : {};
+  return args.some(isDebugFlag) ? { args: args.filter((a) => !isDebugFlag(a)) } : {};
 }
 
 module.exports = { ALLOW_ENV, installInspectorGuard, relaunchOptions };
