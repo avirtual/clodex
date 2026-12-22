@@ -77,7 +77,7 @@ likewise reads the real `CHANGELOG.md`.
 scans. A test that hands a repo folder to product code which scans it is listed
 by hand, and no gate notices one left out: the `assistant-feed`, `assistant-records`,
 `task-ledger` and `transcript-stats` fixture rows, and
-`test/plugin-loader.test.js` under `plugins/`.
+`test/plugin-loader.test.js` and `test/plugin-kill-switch.test.js` under `plugins/`.
 
 ## LOCK_BOUND
 

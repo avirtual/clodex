@@ -482,6 +482,7 @@ const OWN_TREE_READERS = [
     'test/engine-headless-plugin-gate.test.js',
     'test/plugin-boundary.test.js',
     'test/plugin-builder-shipped.test.js',
+    'test/plugin-kill-switch.test.js',
     'test/plugin-loader.test.js',
     'test/plugin-scope.test.js',
     'test/plugin-style.test.js',

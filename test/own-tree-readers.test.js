@@ -45,8 +45,8 @@ function treeScanSite(text) {
     const [, indent, name, list = bare && bare[4]] = m || bare;
     const flat = l.replace(STRINGS, '""');
     let end = i + 1;
-    if (bare) while (end < lines.length && !/;\s*$/.test(lines[end - 1])) end++;
-    else if (flat.split('{').length !== flat.split('}').length) while (end < lines.length && !lines[end].startsWith(`${indent}}`)) end++;
+    if (flat.split('{').length !== flat.split('}').length) while (end < lines.length && !lines[end].startsWith(`${indent}}`)) end++;
+    else if (bare) while (end < lines.length && !/;\s*$/.test(lines[end - 1])) end++;
     if (!SCAN.test(lines.slice(i, end).join('\n'))) return;
     const params = new Set([...list.matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)/g)].map((p) => p[1]));
     fns.set(name, { i, end, params, byDefault: anchored([...list.matchAll(/=\s*([^,]+)/g)].map((p) => p[1]).join(' '), i, 0) });
@@ -88,6 +88,7 @@ for (const [snippet, line] of [
   ["const walk = (d) => { for (const e of fs.readdirSync(d)) { if (e) walk(e); } };\nwalk(path.join(__dirname, 'fixtures'));", 2],
   ["const ls = (d) => fs.readdirSync(d);\nls(path.join(__dirname, 'fixtures'));", 2],
   ["const ls = d => fs.readdirSync(d)\n  .sort();\nls(path.join(__dirname, 'fixtures'));", 3],
+  ["const walk = d => {\n  const out = [];\n  return out.concat(fs.readdirSync(d));\n};\nwalk(path.join(__dirname, 'fixtures'));", 5],
   ["const d = path.join(__dirname, 'a');\nconst ls = (d) => fs.readdirSync(d);\nls(mkTmpRoot('x-'));", null],
   ["const repo = path.join(__dirname, '..');\nexecFileSync('git', ['grep', '-l', 'x', '--', '*.js'], { cwd: repo });", 2],
   ["const dir = mkTmpRoot('x-');\nfs.readdirSync(dir);", null],

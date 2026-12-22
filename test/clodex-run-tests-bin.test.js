@@ -1319,6 +1319,7 @@ for (const [tree, changed, reader] of [
   ['tracked *.js outside test/', 'renderer/lib/x.js', 'test/dm-store.test.js'],
   ['tracked *.js outside test/', 'plugins/p/engine.js', 'test/messages-live.test.js'],
   ['plugins/', 'plugins/p/manifest.json', 'test/plugin-loader.test.js'],
+  ['plugins/', 'plugins/p/engine.js', 'test/plugin-kill-switch.test.js'],
   ['test/fixtures/split-states', 'test/fixtures/split-states/a.screen.txt', 'test/live-split.test.js'],
   ['test/fixtures/menu-states', 'test/fixtures/menu-states/a.screen.txt', 'test/menu-rows.test.js'],
   ['test/fixtures/status-states', 'test/fixtures/status-states/a.screen.txt', 'test/status-rows.test.js'],
