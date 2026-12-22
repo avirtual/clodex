@@ -14,6 +14,35 @@ The Assistant runs in the desktop app only. A headless node and the browser fron
 
 A missing or older clodent, or a missing account or key, does not stop the app. The console shows what is missing after the first message, and nothing is sent.
 
+This list is for the API account. On the Claude plan the needs are different: see [Backend](#backend).
+
+## Backend
+
+The console header's **Backend** control chooses the account the Assistant's model requests run on. It is `backend` in `config.json` and can be changed only at the desktop: the web and phone surfaces show no control, and a change sent from there is refused.
+
+- **API account** (`api`, the default): clodent, paid by the `api` account, as above.
+- **Claude plan** (`plan`): your own `claude` program (2.1.355 or newer) on your subscription login. Each turn is one `claude` process, started ahead of time. It takes no API key: a key variable in its environment, or a key source the CLI reports, refuses the start.
+
+Changing it takes effect at once: running and waiting answers are stopped, all processes end, and the next message runs on the other account. The conversations are kept.
+
+**What is off on the plan.** Scheduled checks are not run, `/review` is refused, and the router is not started: a message you do not address with `@` is placed as when the router fails (step 5 [below](#who-answers-a-message)). The plan's processes do not go through wirescope.
+
+**What a stop looks like.** When the plan cannot be used (no login, a limit reached, `claude` missing or too old, a tool list or key source the host does not allow), the console shows "stopped" beside the control, the cause in one sentence, for a limit with the time it resets, and a **Switch to API account** button. The Assistant never moves to the API account by itself. You can still send a message: it is tried again, and an answer clears the stop. While stopped, a lead's late reply starts no turn and is shown to you as the lead wrote it. A busy server or another failed turn is an error on that one answer, not a stop.
+
+### Spend
+
+Every row of the cost ledger carries its basis, and the console, the Spend tab and `/cost` total each basis by itself; they are never added together.
+
+| Basis | What the figure is |
+|---|---|
+| `api` | dollars billed to the API account |
+| `plan` | an estimate: what the turn would cost at list price. It is not billed; the turn used your plan's allowance |
+| `plan-credits` | also an estimate at list price, for a turn the CLI marked as served on usage credits, which Anthropic charges apart from the plan |
+
+"Today", "this month" and "all time" beside "API, billed" count `api` rows only; estimates are shown after them with "≈" and "at list price". A row written before rows carried a basis is read as `api`, so any turn made on the plan before then stays in the billed figure.
+
+Spend is tracked, not limited, on every basis: no total stops a turn. Against a runaway there is one stop per process: clodent's `--budget 50` on the API account, and on the plan `--max-budget-usd 5`, compared by the CLI with its own list-price estimate for that one turn. A turn that passes it has already run, and ends as an error.
+
 ## Asking
 
 Just type: any sentence is answered, and the Assistant works out which project it is about. `@project` is an optional shortcut, read the way the [terminal assistant](assistant-chat.md) reads it: `@clodex what is open?` asks scope `clodex` and makes it the current topic; `@front` asks about no one project. A scope gets tools for a team when a local team of the same name exists; a scope with no team gets the records only.
@@ -178,15 +207,17 @@ Under `~/.clodex/assistant/`:
 
 | Path | What it holds |
 |---|---|
-| `config.json` | `enabled`, `acting`, `phone`, an optional `clodent` path, and `reviewEveryMin` and `rebuildAtHour` |
+| `config.json` | `enabled`, `acting`, `phone`, `backend`, an optional `clodent` path, and `reviewEveryMin` and `rebuildAtHour` |
 | `service.lock` | the one app that may send; a second Clodex on the same home reads the log but cannot send |
 | `log/` | the conversation and act log |
-| `cost/` | the cost ledger |
+| `cost/` | the cost ledger, each row with its `basis` ([Spend](#spend)) |
 | `replies.json` | replies a lead still owes |
 | `events/queue.jsonl` | ticket events noted for each conversation, and which were seen and raised |
 | `chan/<hash>/`, `chan/worker/` | the tool socket of each running clodent, a member's under the first 6 hex digits of the sha256 of its name; removed when it stops |
 | `members/<member>/` | a member's system prompt (`system.md`) and work dir |
 | `router/work/` | the router's empty work dir |
+| `prompts/` | in the packaged app, the copies of the worker's and the router's prompt files that the CLI reads; written again at each process start |
+| `claude-mcp.json`, `claude-home/` | on the plan backend, the tool-server file and the config directory of the `claude` processes |
 | `log/routes.jsonl` | who answered each message and how it was chosen |
 | `members.json` | which teams each member covers, with its revision; written by the first change in the Members tab |
 | `node.json` | this app's node id and generation, which name its teams |

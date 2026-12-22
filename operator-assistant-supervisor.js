@@ -242,7 +242,7 @@ function createSupervisor({
       secret = pre.secret;
       reapOrphan();
       for (const d of [home, procDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
-      const given = backend.files({ home, procDir });
+      const given = backend.files({ home, procDir, coreFile: promptFile });
       spawns += 1;
       const minted = `${hostPid}.${spawns}`;
       const chan = (channelEnv && await channelEnv(name, minted)) || {};
@@ -522,7 +522,7 @@ function createSupervisor({
     for (const h of members.values()) h.dispose();
   }
 
-  return { procs: handles, replays: backend.replays === true, status, reapOrphan, dispose, member, members: memberStatus, handle: (name) => handles[name] || members.get(name) || null };
+  return { procs: handles, replays: backend.replays === true, basisOf: backend.basisOf, status, reapOrphan, dispose, member, members: memberStatus, handle: (name) => handles[name] || members.get(name) || null };
 }
 
 module.exports = { createSupervisor, BUDGET_FUSE_USD, TURN_TIMEOUT_MS, TURN_CEILING_MS, INTERRUPT_WAIT_MS, WORKER_IDLE_MS };

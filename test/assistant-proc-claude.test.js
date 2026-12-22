@@ -253,6 +253,23 @@ test('interrupt writes the control request, and the aborted result ends the turn
   assert.deepStrictEqual([r.isError, r.costUsd, r.text, r.fault], [true, 0.002, 'The Claude CLI could not answer and gave no reason.', 'error']);
 });
 
+test('a turn that ended with no result still tells whether the CLI marked it as served on usage credits', async () => {
+  const plan = { status: 'rejected', isUsingOverage: true };
+  const cli = fakeCli({ answers: [[{ type: 'rate_limit_event', rate_limit_info: plan }]] });
+  const p = proc(cli);
+  await p.start();
+  await p.setMessages([]);
+  const t = p.turn('hi', 'ctx');
+  assert.ok(!('plan' in p.lastTurn));
+  await until(() => p.lastTurn.plan);
+  p.kill('SIGKILL');
+  cli.children[0].kill('SIGKILL');
+  await assert.rejects(t);
+  assert.deepStrictEqual(p.lastTurn.plan, plan);
+  const { basisOf } = createPlanBackend({ bin: '/bin/claude', home: '/h' });
+  assert.deepStrictEqual([p.lastTurn, { plan: { isUsingOverage: false } }, { plan: null }, null].map(basisOf), ['plan-credits', 'plan', 'plan', 'plan']);
+});
+
 test('stop closes the input first and then signals the whole group', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {

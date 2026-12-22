@@ -5,6 +5,7 @@ const nodeFs = require('fs');
 const nodePath = require('path');
 
 const { createProc, claudeVersion, envFor, keyNames, mcpConfigDoc, MIN_VERSION } = require('./operator-assistant-proc-claude.js');
+const { promptOutsideArchive } = require('./operator-assistant-prompt-file.js');
 
 const CONFIG_HOME = 'claude-home';
 const MCP_FILE = 'claude-mcp.json';
@@ -38,6 +39,8 @@ function createHealth({ now = Date.now } = {}) {
 
   return { fail, noteTurn, mark: () => failures, state: () => ({ failed, credits }), watch: (fn) => { watcher = fn; } };
 }
+
+const basisOf = (turn) => (turn && turn.plan && turn.plan.isUsingOverage === true ? 'plan-credits' : 'plan');
 
 function createPlanBackend({ bin, home, fs = nodeFs, path = nodePath, spawnSync = childProcess.spawnSync, interpreter = process.execPath, envOf = envFor, now = Date.now }) {
   const configDir = path.join(home, CONFIG_HOME);
@@ -87,13 +90,13 @@ function createPlanBackend({ bin, home, fs = nodeFs, path = nodePath, spawnSync 
     return pre;
   }
 
-  function files() {
+  function files({ coreFile = null } = {}) {
     fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
     const mcpConfig = path.join(home, MCP_FILE);
     const tmp = `${mcpConfig}.tmp`;
     fs.writeFileSync(tmp, `${JSON.stringify(mcpConfigDoc({ interpreter }))}\n`, { mode: 0o600 });
     fs.renameSync(tmp, mcpConfig);
-    return { mcpConfig };
+    return { mcpConfig, ...(coreFile ? { coreFile: promptOutsideArchive(coreFile, { fs, path, home }) } : {}) };
   }
 
   function refuse({ fault, message, version: at }) {
@@ -101,7 +104,7 @@ function createPlanBackend({ bin, home, fs = nodeFs, path = nodePath, spawnSync 
     health.fail({ cause: fault, text: message });
   }
 
-  return { name: 'plan', prespawn: true, routed: false, gated: true, replays: true, preflight, env, files, createProc, refuse, health };
+  return { name: 'plan', prespawn: true, routed: false, gated: true, replays: true, basisOf, preflight, env, files, createProc, refuse, health };
 }
 
 module.exports = { createPlanBackend, createHealth, CONFIG_HOME, MCP_FILE };

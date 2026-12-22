@@ -46,7 +46,7 @@ The rest is looked up with `records`: `text` finds the records with the most of 
 | Command | What it does |
 |---|---|
 | `/topics` | scopes with record counts, the topic slugs under each, the current topic |
-| `/cost` | today's spend, the all-time total, any unsettled turns |
+| `/cost` | today's spend, the all-time total, any unsettled turns; turns on the Claude plan as separate list-price estimates |
 | `/card` | the current topic's card |
 | `/challenge words` | the current or addressed topic argues against you |
 | `/help` | the commands |

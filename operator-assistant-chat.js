@@ -113,6 +113,9 @@ function paths(home) {
 }
 
 const usd = (x) => `${x.toFixed(4)} USD`;
+const priced = (r) => (r.basis ? `≈ ${usd(r.usd)} at list price` : usd(r.usd));
+const ESTIMATES = [['plan', 'Subscription plan'], ['plan-credits', 'Usage credits']];
+const estimated = (basis) => (basis === 'api' ? {} : { basis });
 const readCore = () => fs.readFileSync(CORE_FILE, 'utf8');
 
 function claimOf(text) {
@@ -210,7 +213,7 @@ function citationLine(e) {
 
 function renderEntry(e) {
   const who = Array.isArray(e.via) && e.via.length ? `${e.thread} via ${e.via.join(', ')}` : e.thread;
-  const meta = () => ({ text: `${who} · ${usd(e.usd)} · ${(e.ms / 1000).toFixed(1)}s · ${e.tier}`, dim: true });
+  const meta = () => ({ text: `${who} · ${priced(e)} · ${(e.ms / 1000).toFixed(1)}s · ${e.tier}`, dim: true });
   if (e.kind === 'command' || e.kind === 'refused' || e.kind === 'note') return e.text ? [{ text: e.text }] : [];
   if (e.kind === 'handover' || (e.kind === 'decline' && e.handedTo)) return [];
   if (e.kind === 'answer' || e.kind === 'decline') {
@@ -238,6 +241,7 @@ function createConversation({
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   const picker = routing || createRouting({ home, now: () => now() });
   const ledger = createLedger({ dir: p.cost });
+  const basisOf = (turn) => (supervisor.basisOf ? supervisor.basisOf(turn) : 'api');
   const oplog = createOplog({ dir: p.log });
   const redact = (s) => (secret ? String(s).split(secret).join('[key]') : String(s));
   const scrub = (v) => JSON.parse(redact(JSON.stringify(v)));
@@ -569,7 +573,7 @@ function createConversation({
     const topicName = job.thread || job.seedOf;
     const outcome = { thread: topicName, tier: st.tier, rebuilt: threaded && st.prepared.rebuilt ? st.prepared.rebuilt.reason : null, delivered: sel ? sel.ids : [], context: ctx };
     const marker = job.kind === 'review' ? { marker: 'review' } : {};
-    const booked = ledger.dispatch({ id, now: at, topic: topicName, ...marker });
+    const booked = ledger.dispatch({ id, now: at, topic: topicName, basis: basisOf(null), ...marker });
     const tier = models ? models() : null;
     job.model = tier ? (OPERATOR_KINDS.includes(job.kind) ? tier.operator : tier.other) || null : null;
     let result;
@@ -597,21 +601,23 @@ function createConversation({
       const tools = finish(aborted ? 'aborted' : 'ended');
       const got = (err && err.result) || null;
       const partial = (err && err.partial) || null;
-      const settled = { id, now: now(), day, topic: topicName, ...marker, model: (got && got.model) || job.model || MODEL, error: msg.slice(0, 300) };
+      const basis = basisOf(got || partial);
+      const settled = { id, now: now(), day, topic: topicName, basis, ...marker, model: (got && got.model) || job.model || MODEL, error: msg.slice(0, 300) };
       if (!sent) ledger.settle({ ...settled, result: null });
       else if (got) ledger.settle({ ...settled, ...unpricedOf(got, booked), result: got, tag: { role: job.role, kind: job.kind, tools, requests: got.numRequests } });
       else ledger.settle({ ...settled, result: partial && { usage: partial.usage, numRequests: partial.numRequests }, costUnknown: true, reservedUsd: booked.reservedUsd, tag: { role: job.role, kind: job.kind, tools, requests: partial ? partial.numRequests : 0 } });
       const refused = !!((got && got.refused) || (partial && partial.refused > 0));
       const text = err && err.code === 'timeout' ? (refused ? REFUSED_TEXT : timedOutText(err)) : msg;
-      return { ...outcome, outcome: aborted ? 'aborted' : 'error', text, usd: got ? got.costUsd : null, ms: got ? got.ms : null, tools };
+      return { ...outcome, outcome: aborted ? 'aborted' : 'error', text, usd: got ? got.costUsd : null, ...estimated(basis), ms: got ? got.ms : null, tools };
     }
     const tools = finish('ended');
     if (woken) pool.release(job.seedOf);
+    const basis = basisOf(result);
     ledger.settle({
-      id, now: now(), day, topic: topicName, ...marker, model: result.model || job.model || MODEL, ...unpricedOf(result, booked), result, error: result.isError ? redact(result.text).slice(0, 300) : null,
+      id, now: now(), day, topic: topicName, basis, ...marker, model: result.model || job.model || MODEL, ...unpricedOf(result, booked), result, error: result.isError ? redact(result.text).slice(0, 300) : null,
       tag: { role: job.role, kind: job.kind, tools, requests: result.numRequests },
     });
-    const done = { ...outcome, usd: result.costUsd, ms: result.ms, tools };
+    const done = { ...outcome, usd: result.costUsd, ...estimated(basis), ms: result.ms, tools };
     let reply = typeof result.text === 'string' ? redact(result.text) : result.text;
     if (result.isError) return { ...done, outcome: 'error', text: reply, budgetStop: !!result.budgetStop };
     let parsed = claimOf(reply);
@@ -689,7 +695,7 @@ function createConversation({
       asker.answers.push({ thread, text: r.text });
     }
     const body = r.outcome === 'answer' ? r.text : `${thread} says this is not about its records.`;
-    return { ok: true, status: 'ok', reply: `${body}\n[consult ${thread} · ${usd(r.usd)} · ${(r.ms / 1000).toFixed(1)}s · ${CONSULT_UNSEEN}]` };
+    return { ok: true, status: 'ok', reply: `${body}\n[consult ${thread} · ${priced(r)} · ${(r.ms / 1000).toFixed(1)}s · ${CONSULT_UNSEEN}]` };
   }
 
   function handOver(proc, args) {
@@ -782,12 +788,13 @@ function createConversation({
       job = made();
       r = await runJob(job, text, [...extra, `[host] That team is yours: ${yours}. ${job.mandate.verbs.some((v) => ASK_WORDS[v]) ? 'Answer, or ask its lead.' : 'Answer.'}`], { siblings, replyTo });
       const sum = (a, b) => (a === null || a === undefined ? b : b === null || b === undefined ? a : a + b);
-      r = { ...r, usd: sum(first.r.usd, r.usd), ms: sum(first.r.ms, r.ms), tools: [...first.r.tools, ...r.tools] };
+      const spent = first.r.basis === r.basis ? { usd: sum(first.r.usd, r.usd) } : r.usd === null ? { usd: first.r.usd, basis: first.r.basis } : {};
+      r = { ...r, ...spent, ms: sum(first.r.ms, r.ms), tools: [...first.r.tools, ...r.tools] };
     }
     if (events && (kind === 'operator' || kind === 'followup') && r.outcome === 'answer') events.commit(batch || { member: thread, upTo: null }, { text: r.text, operator: kind === 'operator' });
     const via = viaFront ? [FRONT] : [...new Set(job.consulted)];
     const common = { thread, replyTo, job: kind, role: job.role, ...(fanned ? { fanned: true } : {}), ...(from ? { handoverFrom: from } : {}), ...(followUp ? { followUp } : {}), ...(kind === 'followup' ? { automation: true } : {}) };
-    const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
+    const spend = { usd: r.usd, ms: r.ms, tier: r.tier, ...(r.basis ? { basis: r.basis } : {}) };
     const shown = [...r.tools, ...(job.consultCalls || [])];
     const handedTo = job.handedTo && (r.outcome === 'answer' || r.outcome === 'decline') ? job.handedTo : null;
     let line;
@@ -819,7 +826,7 @@ function createConversation({
     const job = newJob('review', thread);
     const r = await runJob(job, fs.readFileSync(REVIEW_FILE, 'utf8').trim(), [batch.text]);
     const common = { thread, job: 'review', role: job.role };
-    const spend = { usd: r.usd, ms: r.ms, tier: r.tier };
+    const spend = { usd: r.usd, ms: r.ms, tier: r.tier, ...(r.basis ? { basis: r.basis } : {}) };
     if (job.stopped || (r.outcome !== 'answer' && r.outcome !== 'decline')) {
       const outcome = job.stopped ? 'deferred' : 'failed';
       const text = job.stopped ? `${job.proc} check stopped for an operator turn` : r.text;
@@ -872,8 +879,12 @@ function createConversation({
     if (name === 'cost') {
       const d = ledger.day(localDay(now()));
       const all = ledger.total();
-      const unsettled = (n) => (n ? `, ${n} unsettled` : '');
-      return `Today ${usd(d.usd)} (${d.turns} turn${d.turns === 1 ? '' : 's'}${unsettled(d.unsettled)}). All time ${usd(all.usd)}${all.unsettled ? ` (${all.unsettled} unsettled)` : ''}. Spend is tracked, not limited.`;
+      const figures = (basis, show) => {
+        const [t, a] = [d[basis], all[basis]];
+        return `Today ${show(t.usd)} (${t.turns} turn${t.turns === 1 ? '' : 's'}${t.unsettled ? `, ${t.unsettled} unsettled` : ''}). All time ${show(a.usd)}${a.unsettled ? ` (${a.unsettled} unsettled)` : ''}.`;
+      };
+      const estimates = ESTIMATES.filter(([basis]) => all[basis].turns).map(([basis, label]) => ` ${label}, estimated at list price: ${figures(basis, (x) => `≈ ${usd(x)}`)}`);
+      return `${estimates.length ? 'Billed to the API account: ' : ''}${figures('api', usd)}${estimates.join('')} Spend is tracked, not limited.`;
     }
     if (name === 'card') {
       if (!current) return `No current topic. ${knownLine()}`;
