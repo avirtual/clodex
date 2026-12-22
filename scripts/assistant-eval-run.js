@@ -27,7 +27,7 @@ const ROOT = path.resolve(__dirname, '..');
 const FIXTURES = path.join(ROOT, 'test', 'fixtures');
 const DRY = Object.freeze({
   corpus: path.join(FIXTURES, 'assistant-eval', 'CORPUS.jsonl'),
-  eval: path.join(FIXTURES, 'assistant-eval', 'eval.js'),
+  eval: path.join(FIXTURES, 'assistant-eval', 'fake-eval'),
   claude: path.join(FIXTURES, 'assistant-fake-claude'),
   clodent: path.join(FIXTURES, 'assistant-fake-clodent'),
 });
