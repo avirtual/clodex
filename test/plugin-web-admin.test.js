@@ -493,7 +493,7 @@ test('the same calls from the desktop surface take effect', async () => {
 
   assert.strictEqual((await host('plugins.validateCandidate', candidate)).ok, true);
   assert.strictEqual((await host('plugins.register', candidate)).ok, true);
-  assert.strictEqual(b.state().user.candidate, `-> ${candidate}`);
+  assert.strictEqual(b.state().user.candidate, `-> ${fs.realpathSync(candidate)}`);
   assert.strictEqual((await host('plugins.unregister', 'linked')).ok, true);
   assert.ok(!('linked' in b.state().user));
 
