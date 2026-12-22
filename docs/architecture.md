@@ -358,6 +358,10 @@ bundle), whose packaged form is the Docker image under
   (70MB/157ms — a sync read is ~10x that and copies the file into memory).
   Never merges the cost scopes (`session-info.js` names them and says why they
   are not interchangeable). Electron-free; in SCANNED_MODULES.
+- **seat-file-watch.js** — `watchSeatFiles`: one file watch per status file a
+  Claude-hook seat's scripts write (`ctx`, `attn.jsonl`, `delivered.jsonl`),
+  created empty first and re-armed on `rename`. `fs` injected; the kqueue facts
+  behind its deferred re-read are in `docs/notes/seat-file-watch.md`.
 - **jsonl-watcher.js** — polls the per-agent transcript symlink, extracts
   assistant turns, emits text/sessionId/activity.
 - **cli-hooks.js** — generates the per-session hook scripts + settings for

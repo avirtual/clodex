@@ -4,6 +4,7 @@
 const SHOUT_MAX_BYTES = 16 * 1024;
 const SUB_DM_RATE_MAX = 10;
 const SUB_DM_RATE_MS = 60 * 1000;
+const WATCH_CLOSE_SLOW_MS = 100;
 const PEER_HELD_TTL_MS = 10 * 60 * 1000;
 const PEER_HELD_SWEEP_MS = 60 * 1000;
 const PEER_HELD_CAP = 20;
@@ -308,6 +309,8 @@ const { holdFingerprint, streamHoldRow, screenHoldRow, SCREEN_REASON } = require
 const BOOT_SCREEN_TAIL = 16 * 1024;
 const { readTeamJson } = require('./team-prompt-dir');
 const { ensureSeatLink, renameSeat, removeSeat, renameTargets, pathInUse, seatMessagesDirRefusal } = require('./seat-layout');
+const { performance } = require('perf_hooks');
+const { watchSeatFiles } = require('./seat-file-watch');
 const { SEAT_KINDS, seatPathFor, legacySeatPathFor, claudeProjectDirFor } = require('./clodex-paths');
 const { LIVING_MARK } = require('./intent-catalog');
 const { resolveSubagent, nameOfSubagent, clearSubq, SUBQ_DM_SUFFIX, SUBQ_NAME_RE } = require('./subq');
@@ -2831,6 +2834,7 @@ function createSessionManager(deps) {
         const readCtx = () => {
           try {
             const raw = fs.readFileSync(ctxPath, 'utf-8').trim();
+            if (!raw) return;
             const fresh = raw !== lastRaw;
             lastRaw = raw;
             const trust = { trustReported: agentType === 'clodent' };
@@ -2877,9 +2881,11 @@ function createSessionManager(deps) {
               const buf = Buffer.alloc(st.size - offset);
               fs.readSync(fd, buf, 0, buf.length, offset);
               fs.closeSync(fd);
-              offset = st.size;
+              const end = buf.lastIndexOf(10) + 1;
+              if (!end) return;
+              offset += end;
               const batch = [];
-              for (const line of buf.toString('utf-8').split('\n')) {
+              for (const line of buf.subarray(0, end).toString('utf-8').split('\n')) {
                 if (!line.trim()) continue;
                 let entry = null;
                 try { entry = JSON.parse(line); } catch {}
@@ -2910,13 +2916,14 @@ function createSessionManager(deps) {
           const ev = typeof entries[0].ev === 'string' && /^[A-Za-z]{1,40}$/.test(entries[0].ev) ? `, ${entries[0].ev}` : '';
           this._logParkDrain(name, `seat turn${ev}`, entries.length, stamps.length ? Math.min(...stamps) : null);
         }, true);
-        try {
-          session.ctxWatcher = fs.watch(runDirFor(REGISTRY_DIR, name), (_event, fname) => {
-            if (fname === 'ctx') readCtx();
-            else if (fname === 'attn.jsonl') readAttn();
-            else if (fname === 'delivered.jsonl') readDelivered();
-          });
-        } catch {}
+        session.ctxWatcher = watchSeatFiles({
+          fs,
+          files: [
+            [ctxPath, readCtx],
+            [pathFor(REGISTRY_DIR, name, 'attn'), readAttn],
+            [pathFor(REGISTRY_DIR, name, 'delivered'), readDelivered],
+          ],
+        });
         readCtx();
       }
 
@@ -6253,7 +6260,12 @@ function createSessionManager(deps) {
       if (s.watcher) s.watcher.stop();
       try { speaker.stopFor(name); } catch {}
       if (s.sentinel) { try { s.sentinel.stop(); } catch {} }
-      if (s.ctxWatcher) { try { s.ctxWatcher.close(); } catch {} }
+      if (s.ctxWatcher) {
+        const closeAt = performance.now();
+        try { s.ctxWatcher.close(); } catch {}
+        const closeMs = performance.now() - closeAt;
+        if (closeMs > WATCH_CLOSE_SLOW_MS) log.info('session', `${name}: closing its file watches took ${Math.round(closeMs)} ms`);
+      }
       if (s.transport) s.transport.stop();
       if (s.intentSocket) { try { s.intentSocket.stop(); } catch {} s.intentSocket = null; }
       if (s.agentType) registry.unregister(name);

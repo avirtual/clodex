@@ -14,13 +14,9 @@ Measured on Claude Code 2.1.323: `--resume <id>` from a new cwd keeps appending 
 
 ## _renameDirs
 
-One row, `pending/`: the seat kinds moved out to `seat-layout.js` `renameSeat`,
-called just above this loop, and `pending/` is permanently exempt from the seat layout (`docs/notes/seat-layout.md`).
+One row, `pending/`: the seat kinds moved out to `seat-layout.js` `renameSeat`, called just above this loop, and `pending/` is permanently exempt from the seat layout (`docs/notes/seat-layout.md`).
 
-`library/exec/<name>.json` was never in it, and is the entry a reader is likeliest
-to add: that dir is the exec COMMAND registry, keyed by command id and shared by
-every seat, not per-seat state. Moving it breaks the command for every seat
-granted it.
+`library/exec/<name>.json` was never in it, and is the entry a reader is likeliest to add: that dir is the exec COMMAND registry, keyed by command id and shared by every seat, not per-seat state. Moving it breaks the command for every seat granted it.
 
 ## rename
 
@@ -118,3 +114,7 @@ An evicted victim needs no exclusion set: `archive` sets `s._archived` synchrono
 ## create
 
 Every type's name goes into `_creating` before the first await and leaves it only in the `finally`: a stream resume awaits `reapBeforeResume` before `sessions.set`, and a second `create()` that passed the guard in that window spawned a second process. Restore's `startedElsewhere` waits on the same set.
+
+## ctxWatcher
+
+The seat's file watches (`watchSeatFiles`), not a directory watch. `_cleanup` times the close and logs `closing its file watches took N ms` above `WATCH_CLOSE_SLOW_MS`; on macOS the usual cause would be a directory watch back in that list.
