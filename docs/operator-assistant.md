@@ -25,7 +25,7 @@ The console header's **Backend** control chooses the account the Assistant's mod
 
 Changing it takes effect at once: running and waiting answers are stopped, all processes end, and the next message runs on the other account. The conversations are kept.
 
-**What is off on the plan.** Scheduled checks are not run, `/review` is refused, and the router is not started: a message is placed by the name check and the member that last answered (steps 1, 3 and 5 [below](#who-answers-a-message)). The plan's processes do not go through wirescope.
+**What is off on the plan.** Scheduled checks are not run, `/review` is refused, and the router is not started: a message you do not address with `@` is placed as when the router fails (step 5 [below](#who-answers-a-message)). The plan's processes do not go through wirescope.
 
 **What a stop looks like.** When the plan cannot be used (no login, a limit reached, `claude` missing or too old, a tool list or key source the host does not allow), the console shows "stopped" beside the control, the cause in one sentence, for a limit with the time it resets, and a **Switch to API account** button. The Assistant never moves to the API account by itself. You can still send a message: it is tried again, and an answer clears the stop. While stopped, a lead's late reply starts no turn and is shown to you as the lead wrote it. A busy server or another failed turn is an error on that one answer, not a stop.
 
