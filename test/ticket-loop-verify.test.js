@@ -414,6 +414,7 @@ function mkLoop({
     // The REAL module, deliberately: see the header. A stub here would assert
     // only that the loop calls the functions it calls.
     gitWorktree: wrapGit(require('../git-worktree')),
+    mergeHold: require('./lib/merge-hold-fixture').testMergeHold(),
     // REAL child_process, like gitWorktree above and for the same reason: the
     // suite check's claim is that a runner actually executed and its exit code
     // was read, and a stubbed spawn proves only that the loop called spawn. The

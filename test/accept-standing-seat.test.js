@@ -162,6 +162,7 @@ function mkFixture(t, { gitWorktree: gwOverride = null } = {}) {
     // only for the arm whose subject is git FAILING, which cannot be staged on a
     // healthy repo.
     gitWorktree: gwOverride || require('../git-worktree'),
+    mergeHold: require('./lib/merge-hold-fixture').testMergeHold(),
     childProcess: require('node:child_process'),
     countPending: require('../pending-store').countPending,
     parkedTexts: require('../pending-store').parkedTexts,

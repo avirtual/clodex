@@ -31,12 +31,13 @@ function postMergeVerdict(suite, bound) {
   if (s.timedOut) return undecided('timeout');
   if (s.totals && s.totals.tests === 0) return undecided('zero-tests');
   if (!s.ran) return undecided(Number.isInteger(s.code) ? 'no-totals' : 'error');
+  if (!Number.isInteger(s.code)) return undecided('error');
   if (s.green || s.slowOnly) return { verdict: 'green', code: null };
   if (s.totals && s.totals.fail > 0) return { verdict: 'red', code: null };
   return undecided('red-unattributed');
 }
 
-function createMergeHold({ fs, git, now, pid, instance, isAlive, log }) {
+function createMergeHold({ fs, git, now, pid, host, instance, isAlive, log }) {
   async function keyFor(dir, target) {
     try {
       if (typeof target !== 'string' || !target) return { ok: false, error: 'no merge target given' };
@@ -63,13 +64,20 @@ function createMergeHold({ fs, git, now, pid, instance, isAlive, log }) {
 
   function owner(ceilingMs) {
     if (!Number.isFinite(ceilingMs) || ceilingMs < 0) throw new Error(`a merge-hold owner needs the ceiling of its next step in ms, got ${ceilingMs}`);
-    return { pid, instance, deadline: now() + ceilingMs + OWNER_GRACE_MS };
+    return { host, pid, instance, deadline: now() + ceilingMs + OWNER_GRACE_MS };
   }
 
   function ownerLive(record) {
     const o = record && record.owner;
-    if (!o || !(now() < o.deadline) || !isAlive(o.pid)) return false;
+    if (!o || !(now() < o.deadline)) return false;
+    if (!host || o.host !== host || !Number.isInteger(o.pid) || o.pid <= 0) return true;
+    if (!isAlive(o.pid)) return false;
     return o.pid !== pid || o.instance === instance;
+  }
+
+  function mine(record) {
+    const o = record && record.owner;
+    return !!o && o.pid === pid && o.instance === instance && o.host === host;
   }
 
   function writeNew(file, text) {
@@ -114,11 +122,16 @@ function createMergeHold({ fs, git, now, pid, instance, isAlive, log }) {
     } catch (e) {
       return { ok: false, held: null, error: failed('claim', key, e) };
     }
-    try {
-      writeNew(key.file, text);
-    } catch (e) {
-      const held = e && e.code === 'EEXIST' ? read(key) : null;
-      return held ? { ok: false, held } : { ok: false, held: null, error: failed('claim', key, e) };
+    for (const last of [false, true]) {
+      try {
+        writeNew(key.file, text);
+        break;
+      } catch (e) {
+        const taken = !!e && e.code === 'EEXIST';
+        const held = taken ? read(key) : null;
+        if (held) return { ok: false, held };
+        if (last || !taken) return { ok: false, held: null, error: failed('claim', key, e) };
+      }
     }
     syncDir(path.dirname(key.file));
     return { ok: true };
@@ -135,8 +148,9 @@ function createMergeHold({ fs, git, now, pid, instance, isAlive, log }) {
       const next = { ...out, v: RECORD_VERSION, repo: key.repo, ref: key.ref, runs: (out.runs || []).slice(-KEEP_RUNS) };
       if (next.state === 'unverified') delete next.owner;
       if (!isRecord(next)) throw new Error('the update did not return a merge-hold record');
+      if (next.state !== 'unverified' && !(next.owner && Number.isFinite(next.owner.deadline))) throw new Error(`a ${next.state} merge hold needs an owner with a deadline`);
       const text = JSON.stringify(next);
-      const name = `${key.file}.${pid}.${instance}.tmp`;
+      const name = path.join(path.dirname(key.file), `${pid}.${instance}.tmp`);
       writeNew(name, text);
       tmp = name;
       if (!fs.existsSync(key.file)) throw new Error('the merge hold is gone');
@@ -156,6 +170,7 @@ function createMergeHold({ fs, git, now, pid, instance, isAlive, log }) {
     try {
       const said = typeof how === 'string' ? { how } : how;
       if (!said || !RELEASES.includes(said.how)) throw new Error(`unknown release ${said && said.how}`);
+      if (typeof said.when === 'function' && !said.when(record)) return { ok: false, record, error: 'the release was declined' };
       const merges = record.unreadable ? [] : record.merges;
       const first = merges[0] || {};
       const line = {
@@ -191,7 +206,7 @@ function createMergeHold({ fs, git, now, pid, instance, isAlive, log }) {
     return out;
   }
 
-  return { keyFor, read, claim, update, release, owner, ownerLive, list, postMergeVerdict };
+  return { keyFor, read, claim, update, release, owner, ownerLive, mine, list, postMergeVerdict };
 }
 
 module.exports = { createMergeHold, postMergeVerdict };

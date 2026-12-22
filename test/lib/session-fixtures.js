@@ -194,6 +194,7 @@ function mkTeamCreate({
     // handler never meets — and an unwired seam is a TypeError the dispatcher's
     // .catch swallows, leaving every create silently doing nothing.
     gitWorktree: require('../../git-worktree'),
+    mergeHold: require('./merge-hold-fixture').testMergeHold(),
     // The REAL resolver over the fixture's home (t782): the internal lead spawn
     // picks up clodex-team-lead only by resolving the team that owns the spawn's
     // cwd, so a `() => null` stub would silently spawn every lead bare and the

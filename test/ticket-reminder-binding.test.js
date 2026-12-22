@@ -203,6 +203,7 @@ function mkFixture() {
     os: tmpHomeOs(),
     ensureDir: require('../fs-util').ensureDir,
     gitWorktree: require('../git-worktree'),
+    mergeHold: require('./lib/merge-hold-fixture').testMergeHold(),
     childProcess: require('node:child_process'),
     countPending: require('../pending-store').countPending,
     parkedTexts: require('../pending-store').parkedTexts,

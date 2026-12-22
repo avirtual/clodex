@@ -275,6 +275,7 @@ function mkMerge({ repo, ticketOver = {}, suite = 'green', gitOver = null, isAli
     setTeamTrunk: manifest.setTeamTrunk,
     // REAL, deliberately — see the header. The merge WRITES to this repo.
     gitWorktree: gitOver ? { ...require('../git-worktree'), ...gitOver } : require('../git-worktree'),
+    mergeHold: require('./lib/merge-hold-fixture').testMergeHold(),
     childProcess: require('node:child_process'),
     countPending: require('../pending-store').countPending,
     parkedTexts: require('../pending-store').parkedTexts,

@@ -102,6 +102,7 @@ function mkFixture({ done = 'report' } = {}) {
     teamsDir: path.join(home, 'teams'),
     refreshAppMenu: () => {},
     gitWorktree,
+    mergeHold: require('./lib/merge-hold-fixture').testMergeHold(),
     setTeamDone: (name, mode) => { team.done = mode; return team; },
   };
   const SessionManager = createSessionManager(deps);
