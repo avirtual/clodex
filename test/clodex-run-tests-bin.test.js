@@ -1308,8 +1308,8 @@ test('scope own: a deleted docs/x.md still selects the docs corpus tests that re
 for (const [tree, changed, reader] of [
   ['test/', 'test/x.test.js', 'test/engine-isolation.test.js'],
   ['test/ and cli/test *.test.mjs, *.test.cjs', 'cli/test/x.test.mjs', 'test/clodex-run-tests-bin.test.js'],
-  ['test/fixtures/', 'test/fixtures/new-dir/eval.js', 'test/browser-pane-client.test.js'],
-  ['test/fixtures/', 'test/fixtures/top.json', 'test/browser-pane-client.test.js'],
+  ['test/fixtures/', 'test/fixtures/new-dir/eval.js', 'test/fixtures-shape.test.js'],
+  ['test/fixtures/', 'test/fixtures/top.json', 'test/fixtures-shape.test.js'],
   ['test/fixtures/assistant-feed', 'test/fixtures/assistant-feed/slugs/records/r.md', 'test/assistant-feed.test.js'],
   ['test/fixtures/assistant-records', 'test/fixtures/assistant-records/owed/records/r.md', 'test/assistant-card-owed.test.js'],
   ['test/fixtures/assistant-records', 'test/fixtures/assistant-records/avh/records/r.md', 'test/assistant-chat.test.js'],

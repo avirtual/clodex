@@ -116,12 +116,12 @@ for (const [label, change] of [
   ['deleted', (dir) => { git(dir, 'rm', '-q', 'test/fixtures/old/a.txt'); git(dir, 'commit', '-qm', 'c'); }],
 ]) {
   test(`a fixture ${label} under test/fixtures/ selects the fixtures shape test`, () => withRepo((dir) => {
-    commit(dir, 'seed', { 'test/fixtures/old/a.txt': 'a\n', 'test/browser-pane-client.test.js': '\n', 'test/other.test.js': '\n' });
+    commit(dir, 'seed', { 'test/fixtures/old/a.txt': 'a\n', 'test/fixtures-shape.test.js': '\n', 'test/other.test.js': '\n' });
     git(dir, 'checkout', '-q', '-b', 'feat');
     change(dir);
     const r = selectOwnTests({ tree: dir, roots: ROOTS });
     assert.strictEqual(r.ok, true);
     assert.deepStrictEqual(r.changed, []);
-    assert.deepStrictEqual(r.bySubject, ['test/browser-pane-client.test.js']);
+    assert.deepStrictEqual(r.bySubject, ['test/fixtures-shape.test.js']);
   }));
 }

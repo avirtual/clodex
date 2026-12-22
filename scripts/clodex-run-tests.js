@@ -413,7 +413,7 @@ const OWN_TREE_READERS = [
     'test/clodex-run-tests-bin.test.js',
   ]],
   ['test/fixtures/', (rel) => rel.startsWith('test/fixtures/'), [
-    'test/browser-pane-client.test.js',
+    'test/fixtures-shape.test.js',
   ]],
   ['test/fixtures/assistant-feed', (rel) => rel.startsWith('test/fixtures/assistant-feed/'), [
     'test/assistant-feed.test.js',
