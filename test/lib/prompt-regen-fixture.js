@@ -26,7 +26,7 @@ function mkManager(root, overrides = {}) {
     REGISTRY_DIR: root,
     PENDING_DIR: path.join(root, 'pending'),
     MSG_DIR: path.join(root, 'messages'),
-    fs, path, os: tmpHomeOs(),
+    fs: { ...fs, watch: () => ({ close() {} }) }, path, os: tmpHomeOs(),
     pathFor, runDirFor,
     buildIpcPrompt: require('../../ipc-prompt').buildIpcPrompt,
     mergeClaudeSystemPrompt: require('../../argv-merge').mergeClaudeSystemPrompt,
@@ -159,7 +159,16 @@ function mkManager(root, overrides = {}) {
   const refreshes = [];
   const shadow = [];
   const msgs = [];
-  m._sendToSession = () => {};
+  const respawns = [];
+  let landed = null;
+  const coldRespawn = m._coldRespawn;
+  m._coldRespawn = function (...a) {
+    const armed = coldRespawn.apply(this, a);
+    if (armed) respawns.push(new Promise((r) => { landed = r; }));
+    return armed;
+  };
+  m._sendRespawnFailed = (_name, _entry, why) => { landed(why); };
+  m._sendToSession = (_name, ch) => { if (ch === 'session:context-action' && landed) landed(null); };
   m._broadcast = (ch, row) => { if (ch === 'ipc-message') msgs.push(row.body); };
   m._injectText = (_s, text) => { typed.push(text); };
   m._injectReloadHandoff = (_s, handoff) => { handoffs.push(handoff); };
@@ -175,7 +184,7 @@ function mkManager(root, overrides = {}) {
     clearTimeout(s._compactValveTimer);
     clearTimeout(s._postClearValveTimer);
   };
-  return { m, spawns, watchers, typed, handoffs, refreshes, shadow, msgs, stop, persisted, killed: stubs.killed, psCalls: stubs.psCalls };
+  return { m, spawns, watchers, typed, handoffs, refreshes, shadow, msgs, stop, persisted, respawns, killed: stubs.killed, psCalls: stubs.psCalls };
 }
 
 async function spawn(h, name) {
@@ -193,8 +202,10 @@ function bakedBytes(root, name) {
 }
 
 async function settle(h, count) {
-  for (let i = 0; i < 300 && h.spawns.length < count; i++) await new Promise((r) => setTimeout(r, 10));
-  await new Promise((r) => setTimeout(r, 50));
+  const failed = await Promise.all(h.respawns);
+  assert.deepStrictEqual(failed.filter(Boolean), [], 'ENTER: no respawn failed');
+  assert.strictEqual(h.spawns.length, count, 'ENTER: every armed respawn landed');
+  await new Promise((r) => setTimeout(r, 0));
 }
 
 function moveTruth(h) {
