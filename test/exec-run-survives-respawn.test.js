@@ -220,6 +220,21 @@ test('a deleted seat drops its runs: no inject, no park, and a new seat under th
   } finally { x.h.stop(NAME); }
 });
 
+test('a delete that keeps the worktree keeps the record, so the run stays listed and its result is parked', async () => {
+  const x = mk();
+  try {
+    await x.start();
+    x.h.persisted.get(NAME).worktree = { path: path.join(x.root, 'tree'), branch: 'b' };
+    const r = await x.h.m.destroy(NAME, { beforeRemove: async () => ({ keep: true, why: 'dirty' }) });
+    assert.strictEqual(r.kept, true, 'ENTER: the keep arm ran');
+    assert.ok(x.h.persisted.get(NAME).archivedAt, 'ENTER: the record is back, archived');
+    assert.deepStrictEqual(x.h.m.inFlightExecRuns(), ['rx run #1 (longrun)']);
+    assert.deepStrictEqual(x.ledger(), [['rx', 1]]);
+    await x.end();
+    assert.deepStrictEqual(x.parked(NAME).filter((p) => p.text === RESULT), [{ text: RESULT, passive: false }]);
+  } finally { x.h.stop(NAME); }
+});
+
 test('a record removed by any other route leaves no owner behind: nothing is parked and a new seat starts empty', async () => {
   const x = mk();
   try {
