@@ -18,8 +18,10 @@ const CATALOG = require('./resources/operator-assistant/tools.json');
 const { PROPOSE_VERB } = require('./operator-assistant-members.js');
 const { callName } = require('./operator-assistant-channel.js');
 const { REFUSED_TEXT } = require('./operator-assistant-proc.js');
+const { EXTEND_MS } = require('./operator-assistant-tools.js');
 
 const TIMED_OUT_TEXT = 'I could not answer this: I ran out of time before finishing.';
+const timedOutText = (err) => (err.reason ? `I could not answer this: ${err.reason}` : TIMED_OUT_TEXT);
 
 const MODEL = 'claude-sonnet-5-5';
 const STRONG_MODEL = 'claude-fable-5-2';
@@ -591,7 +593,7 @@ function createConversation({
       if (typeof handle.incarnation === 'function') job.incarnation = handle.incarnation();
       if (job.state === 'aborted') throw Object.assign(new Error(`${job.proc} turn aborted`), { code: 'aborted' });
       sent = true;
-      result = await handle.turn(kept, ctx, { retry: () => (job.calls || []).every((c) => READ_VERBS.includes(c.tool)), rebind: (inc) => { job.incarnation = inc; } });
+      result = await handle.turn(kept, ctx, { retry: () => (job.calls || []).every((c) => READ_VERBS.includes(c.tool)), rebind: (inc) => { job.incarnation = inc; }, ...(job.kind === 'consult' ? { ceilingMs: EXTEND_MS.consult } : {}) });
     } catch (err) {
       if (woken) pool.release(job.seedOf, { turned: false });
       const msg = redact(err && err.message ? err.message : err);
@@ -605,7 +607,7 @@ function createConversation({
       else if (got) ledger.settle({ ...settled, ...unpricedOf(got, booked), result: got, tag: { role: job.role, kind: job.kind, tools, requests: got.numRequests } });
       else ledger.settle({ ...settled, result: partial && { usage: partial.usage, numRequests: partial.numRequests }, costUnknown: true, reservedUsd: booked.reservedUsd, tag: { role: job.role, kind: job.kind, tools, requests: partial ? partial.numRequests : 0 } });
       const refused = !!((got && got.refused) || (partial && partial.refused > 0));
-      const text = err && err.code === 'timeout' ? (refused ? REFUSED_TEXT : TIMED_OUT_TEXT) : msg;
+      const text = err && err.code === 'timeout' ? (refused ? REFUSED_TEXT : timedOutText(err)) : msg;
       return { ...outcome, outcome: aborted ? 'aborted' : 'error', text, usd: got ? got.costUsd : null, ...estimated(basis), ms: got ? got.ms : null, tools };
     }
     const tools = finish('ended');

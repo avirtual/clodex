@@ -10,6 +10,7 @@ const DISALLOWED = 'Read,Write,Edit,Bash,Grep,Glob,WebSearch,WebFetch';
 const STDERR_KEEP = 4096;
 const INIT_TIMEOUT_MS = 60000;
 const TURN_TIMEOUT_MS = 600000;
+const PROGRESS_TYPES = Object.freeze(['assistant', 'user']);
 const STOP_TIMEOUT_MS = 5000;
 const REFUSED_STOP = 5;
 const REFUSED_TEXT = 'I could not answer this: my tools were refused.';
@@ -51,7 +52,7 @@ function clodentVersion(bin, env, spawnSync = childProcess.spawnSync) {
 function createProc({
   bin, env, workDir, coreFile, settingsFile, model, effort, budgetUsd, spawn = childProcess.spawn,
   initTimeoutMs = INIT_TIMEOUT_MS, turnTimeoutMs = TURN_TIMEOUT_MS, stopTimeoutMs = STOP_TIMEOUT_MS,
-  expectedTools = [], killGroup = groupKill, randomId = crypto.randomUUID,
+  expectedTools = [], killGroup = groupKill, randomId = crypto.randomUUID, onProgress = () => {},
 }) {
   const sessionId = randomId();
   const wantTools = JSON.stringify([...expectedTools].sort());
@@ -92,6 +93,7 @@ function createProc({
       if (o.response.subtype !== 'success') return settle('reject', new Error(`set_messages failed: ${o.response.error}`));
       return settle('resolve', { count: o.response.response && o.response.response.message_count });
     }
+    if (pending.kind === 'turn' && PROGRESS_TYPES.includes(o.type)) onProgress();
     if (pending.kind === 'turn' && o.type === 'user' && o.message && Array.isArray(o.message.content)) {
       const fixes = new Map();
       for (const b of o.message.content) {
@@ -270,4 +272,4 @@ function createProc({
   };
 }
 
-module.exports = { createProc, clodentVersion, versionAtLeast, argvFor, MIN_VERSION, REFUSED_STOP, REFUSED_TEXT };
+module.exports = { createProc, clodentVersion, versionAtLeast, argvFor, MIN_VERSION, PROGRESS_TYPES, REFUSED_STOP, REFUSED_TEXT };
