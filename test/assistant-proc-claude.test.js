@@ -193,8 +193,9 @@ test('each fault is one plain sentence, and a reset on another day names the day
   assert.deepStrictEqual(limit('five_hour', today), { fault: 'limit', text: "Your Claude plan's 5-hour limit is reached. It resets at 14:10.", resetsAt: today / 1000 });
   assert.deepStrictEqual(limit('seven_day', thursday), { fault: 'limit', text: "Your Claude plan's weekly limit is reached. It resets on Thu 24 Dec at 14:10.", resetsAt: thursday / 1000 });
   assert.deepStrictEqual(limit('seven_day_opus', nextWeek), { fault: 'limit', text: "Your Claude plan's weekly limit is reached. It resets on Tue 29 Dec at 09:05.", resetsAt: nextWeek / 1000 });
+  const ON_CREDITS = { status: 'rejected', rateLimitType: 'five_hour', isUsingOverage: true };
   const rows = [
-    [{ raw: "You've hit your limit" }, {}, 'limit', "Your Claude plan's limit is reached."],
+    [{ raw: "You've hit your limit" }, {},'limit', "Your Claude plan's limit is reached."],
     [{ raw: 'Not logged in · Please run /login' }, {}, 'login', LOGIN_TEXT],
     [{ raw: 'OAuth session expired and could not be refreshed' }, {}, 'login', LOGIN_TEXT],
     [{ raw: 'x', status: 401 }, {}, 'login', LOGIN_TEXT],
@@ -202,6 +203,9 @@ test('each fault is one plain sentence, and a reset on another day names the day
     [{ raw: 'x', status: 529 }, {}, 'transient', BUSY_TEXT],
     [{ raw: 'x', status: 429 }, { plan: { status: 'rejected' } }, 'transient', BUSY_TEXT],
     [{ raw: "There's an issue with the selected model (m-1)." }, {}, 'model', "There's an issue with the selected model (m-1)."],
+    [{ raw: 'Reached maximum budget ($5)' }, { plan: ON_CREDITS }, 'error', 'The Claude CLI could not answer: Reached maximum budget ($5).'],
+    [{ raw: "There's an issue with the selected model (m-1)." }, { plan: ON_CREDITS }, 'model', "There's an issue with the selected model (m-1)."],
+    [{ raw: "You've hit your limit" }, { plan: ON_CREDITS }, 'limit', "Your Claude plan's 5-hour limit is reached."],
     [{ raw: '\nAPI Error: 400 bad input.\nsecond line', status: 400 }, {}, 'error', 'The Claude CLI could not answer: API Error: 400 bad input.'],
     [{ raw: 'Reached maximum budget ($5)' }, {}, 'error', 'The Claude CLI could not answer: Reached maximum budget ($5).'],
     [{ raw: '' }, {}, 'error', 'The Claude CLI could not answer and gave no reason.'],

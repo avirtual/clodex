@@ -26,8 +26,9 @@ function createHealth({ now = Date.now } = {}) {
 
   function fail({ cause, text, resetsAt = null }) {
     failures += 1;
-    if (failed && failed.cause === cause && failed.text === text) return;
-    set({ cause, text, at: iso(now()), ...(Number.isFinite(resetsAt) ? { resetsAt: iso(resetsAt * 1000) } : {}), switchTo: 'api' }, null);
+    const reset = Number.isFinite(resetsAt) ? { resetsAt: iso(resetsAt * 1000) } : {};
+    if (failed && failed.cause === cause && failed.text === text && failed.resetsAt === reset.resetsAt) return;
+    set({ cause, text, at: iso(now()), ...reset, switchTo: 'api' }, null);
   }
 
   function noteTurn(result, since) {
@@ -100,7 +101,7 @@ function createPlanBackend({ bin, home, fs = nodeFs, path = nodePath, spawnSync 
     health.fail({ cause: fault, text: message });
   }
 
-  return { name: 'plan', prespawn: true, routed: false, gated: true, replays: true, reviews: false, preflight, env, files, createProc, refuse, health };
+  return { name: 'plan', prespawn: true, routed: false, gated: true, replays: true, preflight, env, files, createProc, refuse, health };
 }
 
 module.exports = { createPlanBackend, createHealth, CONFIG_HOME, MCP_FILE };

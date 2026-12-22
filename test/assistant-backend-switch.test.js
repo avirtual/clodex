@@ -248,6 +248,27 @@ test('a turn on usage credits is answered and marked in the state until a turn i
   } finally { svc.dispose(); }
 });
 
+test('a failed turn on usage credits is named by its own error, not as the limit: a busy server is no stop, an ended login is one', async () => {
+  const onCredits = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', isUsingOverage: true } };
+  const failing = (k) => ({ ...FAULTS[k], events: [onCredits, ...FAULTS[k].events] });
+  const w = world({ config: { backend: 'plan' }, claude: { answers: [{ events: [onCredits] }, failing('529'), failing('401')] } });
+  const svc = createService(w.deps());
+  try {
+    await svc.send({ text: '@clodex one' });
+    await svc.send({ text: '@clodex two' });
+    assert.deepStrictEqual([svc.state().backend, svc.state().needs], [{ id: 'plan', checks: 'off', failed: null, credits: { at: '2026-12-22T10:00:00.000Z' } }, null]);
+    await svc.send({ text: '@clodex three' });
+    assert.deepStrictEqual(svc.state().backend.failed, { cause: 'login', text: LOGIN, at: '2026-12-22T10:00:00.000Z', switchTo: 'api' });
+    assert.deepStrictEqual(answers(w), [['answer', 'The answer.'], ['error', 'Claude is busy; try again in a minute.'], ['error', LOGIN]]);
+  } finally { svc.dispose(); }
+});
+
+test('a later limit in the same words replaces the reset time the state holds', () => {
+  const health = createHealth({ now: () => NOW });
+  for (const resetsAt of [1797937474, 1797955474]) health.fail({ cause: 'limit', text: 'x', resetsAt });
+  assert.strictEqual(health.state().failed.resetsAt, new Date(1797955474000).toISOString());
+});
+
 test('an answer to a turn that began before a stop does not clear the stop, and a change is told once', () => {
   const health = createHealth({ now: () => NOW });
   let told = 0;
@@ -313,6 +334,24 @@ test('a switch during an answer stops that answer as a stop, not as an error, an
     await svc.send({ text: '@clodex two' });
     assert.deepStrictEqual(w.broadcasts.filter((e) => ['aborted', 'answer', 'error'].includes(e.kind)).map((e) => e.kind), ['aborted', 'answer']);
     assert.strictEqual(w.starts().clodent, 1);
+  } finally { svc.dispose(); }
+});
+
+test('a switch also stops a message that waits behind the running answer: it is never sent on the old backend and ends as a stop', async () => {
+  const w = world({ config: { backend: 'plan' }, claude: { hang: true } });
+  const svc = createService(w.deps());
+  const asked = () => w.logOf('claude-home').filter((l) => l.in && l.in.type === 'user' && l.in.shouldQuery !== false).length;
+  const shown = (...kinds) => w.broadcasts.filter((e) => kinds.includes(e.kind)).map((e) => e.kind);
+  try {
+    let ended = false;
+    const first = svc.send({ text: '@clodex one' }).finally(() => { ended = true; });
+    while (!ended && !asked()) await new Promise((r) => setImmediate(r));
+    const second = svc.send({ text: '@clodex two' }).finally(() => { ended = true; });
+    while (!ended && shown('operator').length < 2) await new Promise((r) => setImmediate(r));
+    assert.deepStrictEqual([ended, asked()], [false, 1], 'ENTER: one runs, one waits');
+    await svc.setConfig({ backend: 'api' }, DESKTOP);
+    await Promise.all([first, second]);
+    assert.deepStrictEqual([shown('aborted', 'answer', 'error'), asked(), w.starts().clodent], [['aborted', 'aborted'], 1, 0]);
   } finally { svc.dispose(); }
 });
 

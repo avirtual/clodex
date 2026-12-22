@@ -1742,7 +1742,9 @@ function createService({
   async function switchBackend() {
     for (const s of starting) s.aborted = true;
     if (built) {
-      try { await built.conv.abort(); } catch (e) { if (log) log.warn('assistant-service', `running answers not stopped: ${(e && e.message) || e}`); }
+      const { conv } = built;
+      const stopped = [...liveRequests].map(([id, pending]) => { pending.stop = true; return conv.stopRequest(id); });
+      try { await Promise.all([...stopped, conv.abort()]); } catch (e) { if (log) log.warn('assistant-service', `running answers not stopped: ${(e && e.message) || e}`); }
     }
     if (disposed || !config.enabled) return;
     teardown();

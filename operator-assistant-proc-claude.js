@@ -142,7 +142,7 @@ function errorText(raw) {
 }
 
 function classify({ raw, status = null }, { errorCode = '', plan = null }, nowMs) {
-  if ((plan && plan.status === 'rejected' && plan.rateLimitType) || /^You've hit your/.test(raw)) {
+  if ((plan && plan.status === 'rejected' && plan.rateLimitType && plan.isUsingOverage !== true) || /^You've hit your/.test(raw)) {
     const type = plan && plan.rateLimitType;
     const name = type === 'five_hour' ? '5-hour ' : /^seven_day/.test(String(type)) ? 'weekly ' : '';
     const at = plan ? plan.resetsAt : null;
