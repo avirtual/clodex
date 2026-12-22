@@ -40,4 +40,10 @@ for (const file of LEAD_PROMPTS) {
     assert.ok(text.includes('ticket watch'), 'missing: ticket watch');
     assert.ok(!text.includes('set a self-reminder'), 'still tells the lead to set a self-reminder');
   });
+
+  test(`lead prompt ${path.relative(path.join(__dirname, '..'), file)} says an unverified merge is in the trunk`, () => {
+    const text = fs.readFileSync(file, 'utf-8').replace(/\s+/g, ' ');
+    assert.ok(text.includes('`unverified` (`revert-blocked` on older rows) — the merge is in the trunk'), text.slice(text.indexOf('!! MERGE FAILED'), text.indexOf('!! MERGE FAILED') + 700));
+    assert.ok(text.includes('never accept again before that; `unexpected`'));
+  });
 }

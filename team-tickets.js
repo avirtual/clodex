@@ -119,7 +119,7 @@ const UNVERIFIED_CAUSES = Object.freeze({
   'runner-undecided': ({ suite }) => `${runnerSilent(suite)}, and ${suite.holdWhy ? `this host cannot decide (${suite.holdWhy})` : 'the team is set to fallback:hold, so the suite was not run on this host'}`,
   restart: () => 'a restart was waiting, so the suite was not run',
   'head-moved': ({ suite, bound, rev, expect, site, target }) => {
-    if (rev && rev.ok) return `it FAILED (FAILING: ${failingOf(suite)}) and the merge was reverted as ${sha12(rev.sha)}, but HEAD of ${site} moved in between, so ${target} is not back at the tree it had before the merge`;
+    if (rev && rev.ok) return `it FAILED (FAILING: ${failingOf(suite)}) and the merge was reverted${rev.sha ? ` as ${sha12(rev.sha)}, but HEAD of ${site} moved in between, so ${target} is not back at the tree it had before the merge` : `, but git could not name the revert commit, so ${target} was not shown to be back at the tree it had before the merge`}`;
     const [, onAfter, onNow] = bound.branches || [];
     const on = (branch) => (branch && branch !== target ? ` on branch ${branch}` : '');
     const late = bound.after === expect && !on(onAfter);
@@ -150,7 +150,7 @@ function mergeHoldLine(record, now) {
   return `${what} (${m.ticket || 'no ticket'}, team ${m.team || 'unknown'}, ${(record.cause && record.cause.code) || record.state}, held ${humanizeAge(now - record.since)})`;
 }
 
-const REVERTS_RE =/This reverts commit ([0-9a-f]{7,40})/;
+const REVERTS_RE = /This reverts commit ([0-9a-f]{7,40})/;
 const PICKED_RE = /\(cherry picked from commit ([0-9a-f]{7,40})\)/;
 
 function standingMergeOf(commits, tip) {
@@ -2166,12 +2166,16 @@ function createTicketMethods(deps, shared) {
         const s = await teamStaging.stagingSite({ gitWorktree, root: team.root, branch: target, targetPath }).catch(() => null);
         site = s && s.ok ? s.dir : targetPath;
       }
+      const key = target ? await mergeHold.keyFor(site, target) : null;
+      const found = key && key.ok ? mergeHold.read(key) : null;
+      const standing = !!found && !mergeHold.ownerLive(found)
+        && (found.unreadable || found.merges.some((m) => m && m.ticket === t.id && m.team === team.name));
       log.warn('ticket', `boot: ${t.id} was stamped merge waiting (${t.mergeWaiting}) and its merge ${shown} reached ${onWhat} without a finished post-merge suite — escalated as unverified, not requeued`);
       this._stampMergeError(team, t.id, 'unexpected');
       this._stampMergeWaiting(team, t.id, null);
       this._escalateTicket(team, t.id, 'merge: unexpected',
         `the app relaunched while the auto-merge of ${branch} was ${t.mergeWaiting === 'merging' ? 'running its post-merge suite' : 'queued'}, and ${branch} is on ${onWhat} as ${shown} — the post-merge suite never completed, so that merge is UNVERIFIED`,
-        `nothing was re-run and nothing was reverted. Run the suite in ${site}; if it is red, \`git -C ${site} revert -m 1 ${shown}\` undoes the merge`);
+        `nothing was re-run and nothing was reverted. Run the suite in ${site}; if it is red, \`git -C ${site} revert -m 1 ${shown}\` undoes the merge.${standing ? ` The merge hold on ${onWhat} still stands and refuses the next merge onto it: delete ${key.file} once that is done` : ''}`);
     },
 
     // Two seams, not one: a test usually replaces only the clock or only the delay.
@@ -2422,7 +2426,9 @@ function createTicketMethods(deps, shared) {
           return;
         }
         const refuseHeld = (record) => fail('trunk-held', `${target} is held: ${mergeHoldLine(record, Date.now())}. No other merge onto it starts while that hold stands`,
-          `nothing was merged, and the loop will NOT retry. Verify ${target} or undo the merge it is held for; the hold then ends when its record ${key.file} is deleted. After that, land this one by hand: \`git -C ${site} merge --no-ff ${reviewedSha}\`, then run the suite in ${site}. Otherwise re-review the ticket.`);
+          `nothing was merged, and the loop will NOT retry. ${mergeHold.ownerLive(record)
+            ? `That merge is still being made or verified by Clodex process ${record.owner.pid} on ${record.owner.host || 'an unnamed host'}, which ends the hold itself on a green run or a revert: do not delete its record ${key.file}. Without a result by ${new Date(record.owner.deadline).toISOString()} it is a hold to verify by hand.`
+            : `Verify ${target} or undo the merge it is held for; the hold then ends when its record ${key.file} is deleted.`} After that, land this one by hand: \`git -C ${site} merge --no-ff ${reviewedSha}\`, then run the suite in ${site}. Otherwise re-review the ticket.`);
         const standing = mergeHold.read(key);
         if (standing && !mergeHold.ownerLive(standing)) { refuseHeld(standing); return; }
 
@@ -2613,8 +2619,7 @@ function createTicketMethods(deps, shared) {
         const alone = trigger === 'merge' || !!(record && !record.unreadable && record.merges.length === 1);
         if (expect !== merge.sha || !alone) { await undecided('red-reverify', { bound }); return; }
 
-        // The revert rewrites the shared checkout like the merge, so it takes the same lock gate; our own
-        // runner is not a blocker, since isAlive still sees an unreaped pid.
+        // The revert rewrites the shared checkout like the merge, so it takes the same lock gate.
         const holder = this._suiteLockHolder(team);
         if (holder && holder.pid !== suite.runnerPid) { await undecided('revert-blocked', { bound, holder }); return; }
         bound = await readBound();
@@ -2675,7 +2680,7 @@ function createTicketMethods(deps, shared) {
       const tip = await gitWorktree.revParse(site, `refs/heads/${target}`).catch(() => null);
       const facts = { suite: suite || {}, kept, bound: bound || {}, holder, rev, error, target, site, root: team.root, tip, expect, limit };
       const detail = UNVERIFIED_CAUSES[code](facts);
-      const reverted = rev && rev.ok ? rev.sha : null;
+      const reverted = !!(rev && rev.ok);
       const outcome = suite && suite.ran ? (suite.green || suite.slowOnly ? 'green' : 'red') : 'undecided';
       const run = {
         at: now, trigger, by: ctx.by || 'ticket-loop', route: suite && suite.decidedBy === 'box' ? 'box' : 'home',
@@ -2690,14 +2695,16 @@ function createTicketMethods(deps, shared) {
         ...r, state: 'unverified', cause, runs: [...(r.runs || []), run],
         merges: r.merges.map((m) => (m && m.ticket === merge.ticket && !m.sha ? { ...m, ...merge } : m)),
       } : null));
-      const record = upd.ok ? upd.record : mergeHold.read(key);
+      const left = upd.ok ? upd.record : mergeHold.read(key);
+      const ours = !!left && (left.unreadable || mergeHold.mine(left) || left.merges.some((m) => m && m.sha === merge.sha));
+      const record = ours ? left : null;
       if (!upd.ok) log.warn('ticket', `merge hold on ${key.ref} could not be marked unverified (${code}): ${upd.error}`);
       const runs = record && Array.isArray(record.runs) && record.runs.length ? record.runs : [run];
       const undo = `\`git -C ${site} revert -m 1 ${sha12(merge.sha)}\``;
       const verbs = `[agent:task verify ${ticketId}] runs the suite again on ${target} as it stands; nothing is merged again. `
         + `[agent:task verify ${ticketId} home] <reason> runs it on this host instead of the runner. `
         + `[agent:task unhold ${ticketId}] <reason> ends the hold without a run and records your reason.`;
-      const interim = record ? ` This version cannot run those verbs on a landed merge yet: until it can, run the suite in ${site} yourself, and end the hold by deleting ${key.file}.` : '';
+      const interim = ` This version cannot run those verbs on a landed merge yet: until it can, run the suite in ${site} yourself${record ? `, and end the hold by deleting ${key.file}` : ''}.`;
       const recovery = reverted ? `${verbs}${interim}`
         : ['revert-failed', 'revert-blocked'].includes(code) ? `undo the merge: ${undo}${holder ? ', once that suite finishes' : ''}, then verify or unhold. ${verbs}${interim}`
           : `${verbs} To undo the merge instead: ${undo}, then verify or unhold.${interim}`;
@@ -2712,9 +2719,10 @@ function createTicketMethods(deps, shared) {
           + (kept && kept.ok ? `\nFull output (assertion text, diff and stack) preserved at ${kept.path} — read it.` : kept ? `\nThe output could not be preserved (${kept.error}).` : '')
           + (env ? `\n${env}` : ''),
         `merged ${merge.branch} as ${sha12(merge.sha)}; ${runs.map((r) => `ran the suite (${r.trigger}, ${r.route}): ${r.outcome}, ${r.code}`).join('; ')}. `
-          + (reverted ? `The merge was reverted as ${sha12(reverted)}` : 'Nothing was reverted') + ' and no result is claimed. '
+          + (reverted ? `The merge was reverted as ${rev.sha ? sha12(rev.sha) : 'a commit git could not name'}` : 'Nothing was reverted') + ' and no result is claimed. '
           + (record ? `Merges onto ${target} are held for every team on this repository until it is verified.`
-            : `The merge hold is gone (${upd.error}), so merges onto ${target} are NOT held.`),
+            : left ? `The hold on this merge is gone, and ${target} is held for another one: ${mergeHoldLine(left, now)}.`
+              : `The merge hold is gone (${upd.error}), so merges onto ${target} are NOT held.`),
         { recovery });
     },
 
@@ -9572,6 +9580,7 @@ function createTicketMethods(deps, shared) {
 
     _retryElsewhere(ticket, step, hold) {
       const id = ticket.id;
+      if (step === 'merge: unverified') return `The loop already merged that branch and holds the trunk: the RECOVERY line of its escalation says how to verify the merge or undo it. Do not accept the ticket before that.`;
       if (step.startsWith('merge:')) return `A merge failure is not re-run by this verb: merge the branch yourself and then [agent:task accept ${id}], or send it back with [agent:task reject ${id}] <must-fixes>.`;
       if (hold && hold.step === step) return holdRecoveryText(hold.recovery, id);
       if (step === 'spec-undelivered' || step === 'redirect-undelivered') return `[agent:task assign ${id} <who>] dispatches it to a live seat again.`;

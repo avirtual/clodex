@@ -2542,8 +2542,6 @@ test('a live suite in the root checkout stops the REVERT too, and master keeps t
 });
 
 test('our OWN runner is not a blocker, and the revert still happens', async () => {
-  // An unreaped runner answers kill(pid, 0), so the pid the run reports is what
-  // tells its lock from a foreign suite's.
   const repo = mkRepo();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const f = mkMerge({ repo, suite: 'red' });
@@ -2553,8 +2551,8 @@ test('our OWN runner is not a blocker, and the revert still happens', async () =
     const r = await real(team, ticket, runIn);
     fsReal.mkdirSync(lock, { recursive: true });
     fsReal.writeFileSync(pathReal.join(lock, 'pid'), String(process.pid));
-    // The lock names OUR runner. Alive by construction, exactly as an unreaped
-    // corpse is, so the liveness probe cannot be what tells the two apart.
+    // The lock names OUR runner. Alive by construction, so the liveness probe
+    // cannot be what tells the two apart.
     return { ...r, runnerPid: process.pid };
   };
 
@@ -6237,6 +6235,54 @@ test('t2928: a hold another live process owns does not cut the wait for its suit
   assert.strictEqual(f.masterHead(), before);
   assert.match(f.esc()[0].body, /merge: trunk-held[\s\S]*a merge onto it was started and has not reported a result \(t9, team beta, claimed/);
   assert.strictEqual(holdOf(repo).merges[0].ticket, 't9', 'and the other claim stands');
+  const { owner } = holdOf(repo);
+  assert.ok(f.esc()[0].body.includes(`verified by Clodex process ${process.pid} on test-host, which ends the hold itself on a green run or a revert: do not delete its record ${fsReal.realpathSync(holdFile(repo))}. Without a result by ${new Date(owner.deadline).toISOString()} it is`), f.esc()[0].body);
+  assert.doesNotMatch(f.esc()[0].body, /is deleted/);
+});
+
+test('t2928: _keepUnverifiedMerge — a claim another process took after ours was deleted is never named as ours', async () => {
+  const { testMergeHold } = require('./lib/merge-hold-fixture');
+  const { repo, f, run } = landingFixture('crash');
+  const suite = f.m._runTicketSuite.bind(f.m);
+  const other = testMergeHold();
+  f.m._runTicketSuite = async (...a) => {
+    const key = await other.keyFor(repo.dir, 'master');
+    fsReal.unlinkSync(key.file);
+    assert.strictEqual(other.claim(key, { ticket: 't9', team: 'beta' }, 60000).ok, true);
+    return suite(...a);
+  };
+  await run();
+  const [body] = f.esc().map((e) => e.body);
+  assert.match(body, /merge: unverified/);
+  assert.match(body, /The hold on this merge is gone, and master is held for another one: a merge onto it was started and has not reported a result \(t9, team beta, claimed/);
+  assert.match(body, /ran the suite \(merge, home\): undecided, no-totals\. Nothing was reverted/);
+  assert.ok(body.includes(`run the suite in ${repo.dir} yourself.`), body);
+  assert.ok(!body.includes(fsReal.realpathSync(holdFile(repo))), body);
+  assert.deepStrictEqual([holdOf(repo).state, holdOf(repo).merges[0].ticket, 'mergeHold' in f.one()], ['claimed', 't9', false]);
+});
+
+test('t2928: a revert whose commit git cannot name is still reported as reverted', async () => {
+  const real = require('../git-worktree');
+  const { f, run } = landingFixture('red', { gitOver: { revertCommit: async (...a) => ({ ...(await real.revertCommit(...a)), sha: null }) } });
+  await run();
+  const [body] = f.esc().map((e) => e.body);
+  assert.match(f.masterLog(), /Revert/, 'ENTER: the revert landed');
+  assert.ok(body.includes('the merge was reverted, but git could not name the revert commit, so master was not shown to be back at the tree it had before the merge'), body);
+  assert.ok(body.includes('The merge was reverted as a commit git could not name and no result is claimed.'), body);
+  assert.doesNotMatch(body, /Nothing was reverted|To undo the merge instead/);
+});
+
+for (const [whose, ticket, named] of [['its own', 't1', true], ['another merge\'s', 't9', false]]) test(`t2928: _escalateUnverifiedMerge — the boot notice and ${whose} dead hold: named ${named}`, async () => {
+  const { testMergeHold } = require('./lib/merge-hold-fixture');
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  git(repo.dir, ['merge', '-q', '--no-ff', '-m', 'Merge t1: crashed mid-suite', 'tl-1']);
+  const f = mkMerge({ repo, ticketOver: { ...WAITING, mergeWaiting: 'merging', mergeWaitingSha: mergeShaOf(repo) }, bootTeams: true });
+  const dead = testMergeHold();
+  assert.strictEqual(dead.claim(await dead.keyFor(repo.dir, 'master'), { ticket, team: 'team' }, 60000).ok, true);
+  await bootLoop(f);
+  assert.match(f.esc()[0].body, /post-merge suite never completed/);
+  assert.strictEqual(f.esc()[0].body.includes(`undoes the merge. The merge hold on master still stands and refuses the next merge onto it: delete ${fsReal.realpathSync(holdFile(repo))} once that is done`), named, f.esc()[0].body);
 });
 
 test('t2928: nothing merges when the hold cannot be named or claimed', async () => {
