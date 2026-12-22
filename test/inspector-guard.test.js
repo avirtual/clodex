@@ -100,7 +100,7 @@ for (const [name, args, env] of [
     const root = mkTmpRoot('clodex-inspector-headless-');
     const r = await runNode([...args, path.join(REPO, 'headless-main.js')], {
       ...env, HOME: root, CLODEX_HOME: path.join(root, 'home'), CLODEX_DATA_DIR: path.join(root, 'data'),
-    });
+    }, (child) => child.kill('SIGKILL'));
     assert.strictEqual(r.code, 1, r.stderr);
     assert.match(r.stderr, /clodex: refusing to start with /);
     assert.strictEqual(fs.existsSync(path.join(root, 'data')), false, 'refused before the host touched its data dir');
