@@ -6433,6 +6433,29 @@ test('t2934: a waiting notice that did not reach the lead is sent again at the n
   assert.deepStrictEqual([waitings(f).length, 'untold' in f.one('t2').mergeWaitingHold], [1, false]);
 });
 
+test('t2934: a ticket sent back while its merge is at the hold, or before its notice got through, is not marked waiting again', async () => {
+  const { f, r, park } = await heldFixture();
+  const reopen = () => f.tstore.save(f.team.root, f.tstore.load(f.team.root).map((t) => {
+    if (t.id !== 't2') return t;
+    const { mergeWaiting, mergeWaitingHold, ...rest } = t;
+    return { ...rest, state: 'open' };
+  }));
+  const deliver = f.m._gatedDeliver;
+  f.m._gatedDeliver = () => ({ error: 'no such agent "lead"' });
+  await park();
+  assert.strictEqual(f.one('t2').mergeWaitingHold.untold, true, 'ENTER: the notice is still owed');
+  f.m._gatedDeliver = deliver;
+  reopen();
+  await stepRetry(r, f);
+  assert.deepStrictEqual([waitings(f).length, 'mergeWaiting' in f.one('t2')], [0, false]);
+
+  const real = require('../git-worktree');
+  let hit = 0;
+  const late = await heldFixture({ gitOver: { isMerged: async (...a) => { if (a[2] === 'tl-2') { hit += 1; late.f.tstore.save(late.f.team.root, late.f.tstore.load(late.f.team.root).map((t) => (t.id === 't2' ? { ...t, state: 'open' } : t))); } return real.isMerged(...a); } } });
+  await late.park();
+  assert.deepStrictEqual([hit, waitings(late.f).length, 'mergeWaiting' in late.f.one('t2'), late.r.scheduled.length], [1, 0, false, 0]);
+});
+
 test('t2934: a restart wait keeps the mark of a merge that waits behind a hold', async () => {
   const { f, r, park } = await heldFixture();
   await park();

@@ -284,6 +284,7 @@ test('ensureHostId keeps one id per Clodex home across restarts, and another hom
   const { file, run, warns } = mkHostId();
   assert.strictEqual(run(), '00000000-0000-4000-8000-000000000001');
   assert.strictEqual(run(), '00000000-0000-4000-8000-000000000001', 'the second start reads the first one\'s id');
+  assert.strictEqual(run({ fs: { ...fs, writeFileSync: enospc } }), '00000000-0000-4000-8000-000000000001', 'a full disk does not cost a host its id');
   assert.strictEqual(fs.readFileSync(file, 'utf8'), '00000000-0000-4000-8000-000000000001\n');
   assert.deepStrictEqual(fs.readdirSync(path.dirname(file)), ['host-id']);
   const other = mkHostId();
