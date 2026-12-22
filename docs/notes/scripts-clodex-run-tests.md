@@ -71,6 +71,14 @@ be broken by another file. `test/preserve-across-restart.test.js` and
 anyway, each also sweeping `git ls-files '*.js'`; `test/release-script.test.js`
 likewise reads the real `CHANGELOG.md`.
 
+## OWN_TREE_READERS
+
+`test/own-tree-readers.test.js` finds a reader only when the test file itself
+scans. A test that hands a repo folder to product code which scans it is listed
+by hand, and no gate notices one left out: the `assistant-feed`, `assistant-records`,
+`task-ledger` and `transcript-stats` fixture rows, and
+`test/plugin-loader.test.js` under `plugins/`.
+
 ## LOCK_BOUND
 
 The FIXED-port binders only. `cli/test/attach.test.js` is the file the lock
