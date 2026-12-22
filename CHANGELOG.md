@@ -15,6 +15,7 @@ blocks a release.
 
 - An agent that repeats a successful send through the Clodex MCP tools is no longer told the call failed three times.
 - A sandboxed agent can no longer read the message store file directly or write to the folders plugins are loaded from.
+- When a test run on a runner does not finish and the suite is run again on the team's own host, the lead is now told at once, with the limit and what happens next; before, the ticket only looked stuck.
 
 ## 5.274.0 — 2026-12-22
 

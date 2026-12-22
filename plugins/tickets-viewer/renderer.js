@@ -36,8 +36,12 @@ function ageLine(t) {
   return parts.join(' · ');
 }
 
+function homeText(min) {
+  return typeof min === 'number' ? `, suite at home (limit ${min} min)` : '';
+}
+
 function pendingRoundWord(vp) {
-  if (vp && vp.phase === 'suite') return vp.run === 2 ? 're-measuring…' : 'suite running…';
+  if (vp && vp.phase === 'suite') return `${vp.run === 2 ? 're-measuring' : 'suite running'}${homeText(vp.homeMin)}…`;
   return 'awaiting verdict';
 }
 
@@ -761,7 +765,7 @@ module.exports.activate = (rhost) => {
       // and weight — red and bold against dim and regular — plus the row-level
       // border below, which only the failure gets.
       if (t.mergeWaiting) {
-        const flag = el('span', 'tv-merge-waiting', `merge waiting: ${t.mergeWaiting}`);
+        const flag = el('span', 'tv-merge-waiting', `merge waiting: ${t.mergeWaiting}${homeText(t.mergeHomeMin)}`);
         flag.title = 'The auto-merge was deferred and is still coming. No action needed.';
         meta.appendChild(flag);
       }

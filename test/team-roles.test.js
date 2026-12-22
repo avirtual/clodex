@@ -1146,6 +1146,7 @@ test('ticketLine: a ticket in the loop\'s verify step names its phase — suite,
     [{ step: 'suite', since: TODAY_2116, run: 1 }, 't1355 · verify phase · hand-1355 · suite running (since 21:16)'],
     [{ step: 'suite', since: TODAY_2116, run: 2 }, 't1355 · verify phase · hand-1355 · re-measuring (since 21:16)'],
     [{ step: 'suite', since: null, run: 1 }, 't1355 · verify phase · hand-1355 · suite running'],
+    [{ step: 'suite', since: TODAY_2116, run: 1, home: { since: TODAY_2116, limitMin: 41 } }, 't1355 · verify phase · hand-1355 · suite running (since 21:16) · suite at home (limit 41 min)'],
     [{ step: 'reviewer-spawn', since: TODAY_2116 }, 't1355 · verify phase · hand-1355 · spawning reviewer'],
     [{}, 't1355 · verify phase · hand-1355 · in review (round 1)'],
   ];

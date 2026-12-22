@@ -340,6 +340,20 @@ const homeArchHold = (tr, hostArch) => {
 const homeArchLine = (tr, hostArch) => (dockerArchOf(tr.arch) && tr.fallback !== 'hold'
   ? `home is ${homeArchOf(hostArch)}: ${homeArchHold(tr, hostArch) ? 'cannot decide, an undecided run is held' : 'can decide'}` : null);
 const BOX_HOLD_STEP = 'verify: box';
+const homeSuiteOf = (h) => (h && typeof h === 'object' && typeof h.since === 'number' && typeof h.limitMin === 'number'
+  ? { since: h.since, limitMin: h.limitMin } : null);
+const homeSuiteMark = (h, now) => {
+  const home = homeSuiteOf(h);
+  return home ? `, suite at home (${humanizeAge(now - home.since)} of ${home.limitMin} min)` : '';
+};
+const homeRunNext = (kind, limitMin, opts) => {
+  const limit = `${limitMin} min limit`;
+  if (kind === 'staging check') return `Its result, or a kill at the ${limit}, is reported to you; nothing is reverted.`;
+  if (kind === 'post-merge') return `A pass closes the ticket; a failure or a kill at the ${limit} reverts the merge.`;
+  if (opts && opts.firstRedByBox) return 'This is the re-measure of a red the runner decided, and that red stands whatever this run says: the ticket goes back to the hand.';
+  if (opts && opts.remeasure) return `This is the re-measure of a red run: a pass spawns the reviewer; a failure or a kill at the ${limit} sends the ticket back to the hand.`;
+  return `A pass spawns the reviewer; a failure is re-measured once; a kill at the ${limit} escalates to you.`;
+};
 const BIN_MISSING_RETRY_MS = Object.freeze([2000, 5000, 10000]);
 const BIN_MISSING_RE = /\bresolved=NOT FOUND on PATH\b/;
 const RETRY_REVIEW_STEP = 'review: spawn';
@@ -1162,6 +1176,7 @@ function createTicketMethods(deps, shared) {
           let since = null;
           let round = null;
           let run = null;
+          let home = null;
           if (inVerify && t.verifyHold) step = 'held';
           else if (inVerify) {
             step = 'review';
@@ -1171,6 +1186,7 @@ function createTicketMethods(deps, shared) {
               step = vp.phase === 'suite' ? 'suite' : 'reviewer-spawn';
               since = typeof vp.since === 'number' ? vp.since : null;
               if (vp.phase === 'suite') run = Number(vp.run) === 2 ? 2 : 1;
+              if (vp.phase === 'suite') home = homeSuiteOf(vp.home);
             }
           } else if (t.parked) step = 'parked';
           else if (t.undeliveredAt) step = 'undelivered';
@@ -1186,6 +1202,7 @@ function createTicketMethods(deps, shared) {
               since,
               round,
               ...(run == null ? {} : { run }),
+              ...(home ? { home } : {}),
             },
           });
           continue;
@@ -2176,7 +2193,7 @@ function createTicketMethods(deps, shared) {
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (!why) {
-          if (!('mergeWaiting' in rec) && !('mergeWaitingSha' in rec)) return;
+          if (!('mergeWaiting' in rec) && !('mergeWaitingSha' in rec) && !('mergeWaitingHome' in rec)) return;
           delete rec.mergeWaiting;
           delete rec.mergeWaitingSha;
         } else {
@@ -2184,6 +2201,7 @@ function createTicketMethods(deps, shared) {
           if (sha) rec.mergeWaitingSha = sha;
           else delete rec.mergeWaitingSha;
         }
+        delete rec.mergeWaitingHome;
         rec.lastActivityAt = Date.now();
         ticketsStore.save(team.root, tickets);
       } catch (e) {
@@ -7967,7 +7985,7 @@ function createTicketMethods(deps, shared) {
           log.info('ticket', `ticket ${ticketId}: verify suite red (${suite.summary}) — re-measuring once`);
           this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: [`ticket ${ticketId} verify: suite red (${suite.summary})${this._suiteWhere(suite)} — re-measuring`, envDroppedLine(suite.envDropped)].filter(Boolean).join('\n') });
           this._stampVerifyPhase(team, ticketId, { phase: 'suite', since: Date.now(), run: 2 });
-          const again = await this._runTicketSuite(team, ticket, null, { ...runOpts, remeasure: true });
+          const again = await this._runTicketSuite(team, ticket, null, { ...runOpts, remeasure: true, firstRedByBox: suite.decidedBy === 'box' });
           still = this._loadTicket(team, ticketId);
           if (again.cancelled) { superseded = true; return; }
           if (!current(still)) { reap(again, 'the ticket moved on during the re-measure'); return; }
@@ -8232,9 +8250,9 @@ function createTicketMethods(deps, shared) {
       const kind = opts && opts.merge ? 'post-merge' : 'verify';
       const ret = { decided: false, fallback: null, out: null, client: null, wire: tr.wire === 'pull' ? 'pull' : WIRE_PUSH, kind, jobId: null };
       const homeHeld = homeArchHold(tr, deps.hostArch);
-      const next = kind === 'verify' && tr.fallback === 'hold' ? 'the ticket is held (fallback:hold)'
-        : kind === 'verify' && homeHeld ? `the ticket is held (${homeHeld})` : 'running the suite here';
       const fall = (code, why) => {
+        const next = kind === 'verify' && this._gateFallback(team) === 'hold' ? 'the ticket is held (fallback:hold)'
+          : kind === 'verify' && homeHeld ? `the ticket is held (${homeHeld})` : 'running the suite here';
         const f = fallbackOf(code);
         log.warn('ticket', `ticket ${ticket.id}: ${kind} box run did not decide (${f.fallback}) — ${why}; ${next}`);
         return { ...ret, ...f, why };
@@ -8603,8 +8621,9 @@ function createTicketMethods(deps, shared) {
         return Object.assign(out, { cancelled: box.cancelled, decidedBy: null, error: `the box run was cancelled (${box.cancelled})` });
       }
       if (box && box.hostHeld && !(opts && opts.merge)) return Object.assign(out, { deferred: true, error: VERIFY_HOST_HELD });
-      const homeHeld = box && gateRunner.fallback !== 'hold' ? homeArchHold(gateRunner, deps.hostArch) : null;
-      if (box && !box.decided && !(opts && opts.merge) && (gateRunner.fallback === 'hold' || homeHeld)) {
+      const fallback = box && !box.decided ? this._gateFallback(team) : 'home';
+      const homeHeld = box && fallback !== 'hold' ? homeArchHold(gateRunner, deps.hostArch) : null;
+      if (box && !box.decided && !(opts && opts.merge) && (fallback === 'hold' || homeHeld)) {
         const rec = (box.out && box.out.record) || null;
         const stamped = (rec && rec.env && rec.env.box) || {};
         this._boxRow(team, ticket, { ...box, held: true }, null);
@@ -8627,6 +8646,7 @@ function createTicketMethods(deps, shared) {
       if (envDropped) out.envDropped = envDropped;
 
       if (!boxed && halt && halt.cause) return stoppedEarly();
+      if (box && !boxed) this._announceHomeRun(team, ticket, box, { cwd, startedAt: out.startedAt, opts });
       const res = boxed ? { code: boxed.status, stdout: boxed.stdout, stderr: boxed.stderr } : await new Promise((resolve) => {
         let child;
         try {
@@ -9102,6 +9122,33 @@ function createTicketMethods(deps, shared) {
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} held: box did not decide (${suite.fallback})` });
       } catch (e) {
         log.error('ticket', `box hold notice for ${ticketId} did not reach the lead: ${e.message}`);
+      }
+    },
+
+    _gateFallback(team) {
+      const now = this._teamByName(team.name);
+      const tr = (now || team).testRunner;
+      return tr && tr.fallback === 'hold' ? 'hold' : 'home';
+    },
+
+    _announceHomeRun(team, ticket, box, { cwd, startedAt, opts }) {
+      const merge = !!(opts && opts.merge);
+      const kind = opts && opts.kind === 'staging-check' ? 'staging check' : merge ? 'post-merge' : 'verify';
+      const since = Date.now();
+      const limitMin = Math.ceil(TICKET_SUITE_TIMEOUT / 60000);
+      this._stampHomeSuite(team, ticket.id, merge, { since, limitMin });
+      try {
+        const reason = box.hostHeld ? 'restart waiting' : box.fallback;
+        const why = box.hostHeld ? 'a restart is waiting on this host' : box.why || 'no reason given';
+        const tag = kind === 'staging check' ? '[staging check]' : `[ticket ${ticket.id}]`;
+        const inRoot = merge && path.resolve(cwd) === path.resolve(String(team.root));
+        const body = `${tag} the runner did not decide the ${kind} suite (${reason}) at ${new Date(since).toISOString()}, ${Math.round((since - Date.parse(startedAt)) / 60000)} min after the attempt began: ${defuseSenderLines(why)}.\n`
+          + `The full suite now runs on this host in ${cwd}, limit ${limitMin} min. ${homeRunNext(kind, limitMin, opts)}`
+          + (inRoot ? `\nDo not commit or merge anything in ${cwd} until the result arrives.` : '');
+        const r = this._gatedDeliver(team.lead, 'ticket-loop', body, true, tag);
+        if (r && r.error) log.error('ticket', `home run notice for ${ticket.id} did not reach the lead: ${r.error}`);
+      } catch (e) {
+        log.error('ticket', `home run notice for ${ticket.id} did not reach the lead: ${e.message}`);
       }
     },
 
@@ -9754,6 +9801,24 @@ function createTicketMethods(deps, shared) {
         ticketsStore.save(team.root, tickets);
       } catch (e) {
         log.error('ticket', `verify phase stamp for ${ticketId} failed: ${e.message}`);
+      }
+    },
+
+    _stampHomeSuite(team, ticketId, merge, home) {
+      try {
+        const tickets = ticketsStore.load(team.root);
+        const rec = tickets.find((t) => t.id === ticketId);
+        if (!rec) return;
+        if (merge) {
+          if (rec.mergeWaiting !== 'merging') return;
+          rec.mergeWaitingHome = home;
+        } else {
+          if (!rec.verifyPhase || rec.verifyPhase.phase !== 'suite') return;
+          rec.verifyPhase = { ...rec.verifyPhase, home };
+        }
+        ticketsStore.save(team.root, tickets);
+      } catch (e) {
+        log.error('ticket', `home suite stamp for ${ticketId} failed: ${e.message}`);
       }
     },
 
@@ -11249,7 +11314,7 @@ function createTicketMethods(deps, shared) {
       const respecMark = (t) => (Array.isArray(t.respecs) && t.respecs.length ? ` (respec'd ×${t.respecs.length})` : '');
       // Render the stored value, not a phrase of the row's own, or the row asserts a state the record does not carry;
       // used on both row shapes because the stamp lands on `done` tickets.
-      const mergeWaitingMark = (t) => (t.mergeWaiting ? ` (merge waiting: ${t.mergeWaiting})` : '');
+      const mergeWaitingMark = (t) => (t.mergeWaiting ? ` (merge waiting: ${t.mergeWaiting}${t.mergeWaiting === 'merging' ? homeSuiteMark(t.mergeWaitingHome, now) : ''})` : '');
       // Shaped unlike the parenthetical marks beside it on purpose: "needs me" must be told apart from "waiting its turn" without reading words.
       // The stored step renders verbatim, on both row shapes.
       const mergeErrorMark = (t) => (t.mergeError ? ` !! MERGE FAILED: ${t.mergeError}` : '');
@@ -11270,7 +11335,7 @@ function createTicketMethods(deps, shared) {
         if (t.state !== 'done' || t.verifyHold || (t.loopStep !== 'verify' && t.loopStep !== 'review')) return '';
         const vp = t.verifyPhase && typeof t.verifyPhase === 'object' ? t.verifyPhase : null;
         const age = vp && typeof vp.since === 'number' ? ` (${humanizeAge(now - vp.since)})` : '';
-        if (vp && vp.phase === 'suite') return Number(vp.run) === 2 ? ` in verify: re-measuring${age}` : ` in verify: suite run 1${age}`;
+        if (vp && vp.phase === 'suite') return `${Number(vp.run) === 2 ? ` in verify: re-measuring${age}` : ` in verify: suite run 1${age}`}${homeSuiteMark(vp.home, now)}`;
         if (vp && vp.phase === 'reviewer') return ' in verify: spawning reviewer';
         if (vp && vp.phase === 'artifact') return ' in verify: artifact review';
         return ` in verify: review round ${(Number(t.reviewRound) || 0) + 1}`;

@@ -807,6 +807,7 @@ test('team:activity names the verify phase of a done ticket: suite run, re-measu
       vt('t3', { verifyPhase: { phase: 'reviewer', since: NOW - 1000 }, loopStep: 'review' }),
       vt('t4', {}),
       vt('t5', { loopStep: 'review', reviewRound: 1 }),
+      vt('t6', { verifyPhase: { phase: 'suite', since: NOW - 130000, run: 1, home: { since: NOW - 5000, limitMin: 41 } } }),
     ],
     sessions: [],
   });
@@ -817,6 +818,7 @@ test('team:activity names the verify phase of a done ticket: suite run, re-measu
       { id: 't3', title: 't3', assignee: 'shop-hand-t3', step: 'reviewer-spawn', since: NOW - 1000, round: 1 },
       { id: 't4', title: 't4', assignee: 'shop-hand-t4', step: 'review', since: null, round: 1 },
       { id: 't5', title: 't5', assignee: 'shop-hand-t5', step: 'review', since: null, round: 2 },
+      { id: 't6', title: 't6', assignee: 'shop-hand-t6', step: 'suite', since: NOW - 130000, round: 1, run: 1, home: { since: NOW - 5000, limitMin: 41 } },
     ]);
   } finally { d.cleanup(); }
 });

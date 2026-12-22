@@ -707,6 +707,7 @@ function shape(t, now, stallMs, projectDir = null) {
     // and a ticket waiting its turn does not, so collapsing them re-merges on the
     // wire what core keeps apart on disk.
     mergeWaiting: str(t.mergeWaiting),
+    mergeHomeMin: t.mergeWaiting === 'merging' ? homeMin(t.mergeWaitingHome) : null,
     mergeError: str(t.mergeError),
     boxHold: str(t.boxHoldReason),
     cost: ticketCost(t, projectDir),
@@ -1056,7 +1057,11 @@ function verifyPhaseRow(rec) {
   const vp = rec && rec.verifyPhase;
   if (!vp || typeof vp !== 'object' || (vp.phase !== 'suite' && vp.phase !== 'reviewer')) return null;
   if (rec.state !== 'done' || (rec.loopStep !== 'verify' && rec.loopStep !== 'review')) return null;
-  return { phase: vp.phase, since: num(vp.since), run: vp.phase === 'suite' ? (Number(vp.run) === 2 ? 2 : 1) : null };
+  return { phase: vp.phase, since: num(vp.since), run: vp.phase === 'suite' ? (Number(vp.run) === 2 ? 2 : 1) : null, homeMin: vp.phase === 'suite' ? homeMin(vp.home) : null };
+}
+
+function homeMin(home) {
+  return home && typeof home === 'object' ? num(home.limitMin) : null;
 }
 
 function snippetAround(text, at, len) {

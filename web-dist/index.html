@@ -16296,8 +16296,11 @@ Its login, last page and downloads are deleted and it leaves this list.`;
         if (t.quietMs !== null) parts.push(`quiet ${humanizeAge(t.quietMs)}`);
         return parts.join(" \xB7 ");
       }
+      function homeText(min) {
+        return typeof min === "number" ? `, suite at home (limit ${min} min)` : "";
+      }
       function pendingRoundWord(vp) {
-        if (vp && vp.phase === "suite") return vp.run === 2 ? "re-measuring\u2026" : "suite running\u2026";
+        if (vp && vp.phase === "suite") return `${vp.run === 2 ? "re-measuring" : "suite running"}${homeText(vp.homeMin)}\u2026`;
         return "awaiting verdict";
       }
       function hitAgeText(h, now) {
@@ -16863,7 +16866,7 @@ Cancelled tickets are not counted as done.`)) return;
               meta.appendChild(flag);
             }
             if (t.mergeWaiting) {
-              const flag = el("span", "tv-merge-waiting", `merge waiting: ${t.mergeWaiting}`);
+              const flag = el("span", "tv-merge-waiting", `merge waiting: ${t.mergeWaiting}${homeText(t.mergeHomeMin)}`);
               flag.title = "The auto-merge was deferred and is still coming. No action needed.";
               meta.appendChild(flag);
             }
@@ -52239,6 +52242,7 @@ This starts a NEW conversation \u2014 the current session's history will be clea
           const when = activityTime(t.since, now);
           const word = Number(t.run) === 2 ? "re-measuring" : "suite running";
           parts.push(when ? `${word} (since ${when})` : word);
+          if (t.home) parts.push(`suite at home (limit ${Number(t.home.limitMin)} min)`);
         } else if (step === "reviewer-spawn") parts.push("spawning reviewer");
         else if (step === "working") {
           const when = activityTime(t.since, now);

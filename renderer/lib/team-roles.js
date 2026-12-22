@@ -512,6 +512,7 @@ function ticketLine(t, now) {
     const when = activityTime(t.since, now);
     const word = Number(t.run) === 2 ? 're-measuring' : 'suite running';
     parts.push(when ? `${word} (since ${when})` : word);
+    if (t.home) parts.push(`suite at home (limit ${Number(t.home.limitMin)} min)`);
   } else if (step === 'reviewer-spawn') parts.push('spawning reviewer');
   else if (step === 'working') {
     const when = activityTime(t.since, now);
