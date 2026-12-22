@@ -98,5 +98,5 @@ A blank line a side dropped is put back at its base position before `git merge-f
 ## commonDir
 
 `--path-format=absolute` needs git 2.31; an older git echoes the unknown flag as
-a line of its own, which the single-absolute-path check refuses. The realpath
-makes a repository reached through a symlink one key.
+a line of its own, which the single-absolute-path check refuses. git 2.31+ already
+resolves symlinks in this form; `realpathSync` adds only the existence check.
