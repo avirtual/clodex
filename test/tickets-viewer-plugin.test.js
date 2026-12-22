@@ -2344,7 +2344,7 @@ test('tickets-viewer: `ticket` serves a record\'s own rounds[] plus verdictText 
         backlog: false,
         parked: false,
         respecCount: 1,
-        mergeWaiting: '',
+        mergeWaiting: '', mergeHomeMin: null,
         mergeError: '',
         boxHold: '',
         cost: null,

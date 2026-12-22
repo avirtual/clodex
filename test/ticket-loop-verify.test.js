@@ -9278,7 +9278,7 @@ function homeRunLoop(t, { mode = 'runner killed', testRunner = GATE_ON, onRun = 
   } };
   const atSpawn = [];
   p.b.events.push = function (e) {
-    if (e === 'spawn') atSpawn.push({ toLead: f.gated.filter((g) => g.target === 'lead').length, board: f.m._taskListText(f.team, 'done', Date.now()) });
+    if (e === 'spawn') atSpawn.push({ toLead: f.gated.filter((g) => g.target === 'lead').length, board: f.m._taskListText(f.team, 'open', Date.now()) });
     return Array.prototype.push.call(this, e);
   };
   return { ...p, f, atSpawn, tree: pathReal.join(p.b.repo.dir, 'wt') };
@@ -9286,11 +9286,11 @@ function homeRunLoop(t, { mode = 'runner killed', testRunner = GATE_ON, onRun = 
 
 for (const [mode, lead] of [
   ['runner killed', '[ticket t1] the runner did not decide the verify suite (run budget) at 2026-12-22T11:19:38.000Z, 30 min after the attempt began: the suite did not finish within 1800000ms (killed); last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests.\n'],
-  ['cancelled', '[ticket t1] the runner did not decide the verify suite (outcome unknown) at 2026-12-22T11:19:38.000Z, 30 min after the attempt began: cancelled on runner.\n'],
+  ['cancelled', '[ticket t1] the runner did not decide the verify suite (outcome unknown) at 2026-12-22T11:19:38.000Z, 30 min after the attempt began: cancelled on runner; last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests.\n'],
 ]) {
-  test(`t2922: a verify whose box ends "${mode}" under fallback:home sends the lead one notice before the home suite spawns, and the board names the home run`, async (t) => {
+  test(`t2922: _announceHomeRun, _stampHomeSuite — a verify whose box ends "${mode}" under fallback:home sends the lead one notice before the home suite spawns, and the board names the home run`, async (t) => {
     const p = homeRunLoop(t, { mode });
-    p.seed();
+    p.seed({ closedAt: HOME_AT });
     await p.loop();
     assert.strictEqual(p.b.events.filter((e) => e === 'spawn').length, 1, 'ENTER: one home suite');
     assert.strictEqual(p.f.created.length, 1, 'ENTER: the home pass spawned the reviewer');

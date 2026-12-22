@@ -5133,7 +5133,7 @@ for (const [fallback, result, notice, merged] of [
   ['home', { unknown: 'cancelled on runner', res: null, record: null }, '(outcome unknown) at <at>, <n> min after the attempt began: cancelled on runner.', 'red'],
   ['home', { unknown: 'withdrawn', hostHeld: true, res: null, record: null }, '(restart waiting) at <at>, <n> min after the attempt began: a restart is waiting on this host.', 'green'],
 ]) {
-  test(`t2922: a post-merge box run that ends ${JSON.stringify(result.unknown)} under fallback:${fallback} sends the lead one notice before the ${merged} home suite spawns, and the board names the home run`, async () => {
+  test(`t2922: _announceHomeRun, _stampHomeSuite — a post-merge box run that ends ${JSON.stringify(result.unknown)} under fallback:${fallback} sends the lead one notice before the ${merged} home suite spawns, and the board names the home run`, async () => {
     const repo = mkRepo();
     commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
     const cp = require('node:child_process');
