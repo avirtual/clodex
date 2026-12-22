@@ -7155,6 +7155,18 @@ test('t2944: _tellStaleAsker — a re-verify asked by the lead of another team a
   assert.match(holdNotes(f)[0].body, /^\[ticket t2 MERGE HOLD\] the suite run you asked for on master did not end its hold: Clodex process .* \(verify, by b-lead\), so there is none\. \[agent:task verify t2\] runs the suite on master as it stands/);
 });
 
+test('t2944: _currentHold — a merge that meets a re-verify cut short tells the lead of the ticket and the lead who asked, without a relaunch', async () => {
+  const two = twoTeams();
+  const { repo, f } = await heldFixture({ extraDeps: two.extraDeps });
+  const beta = two.fill(f);
+  await cutVerify(f, repo, { id: 't1' });
+  const cut = JSON.parse(fsReal.readFileSync(holdFile(repo), 'utf8'));
+  assert.deepStrictEqual([cut.owner.by, cut.owner.trigger, cut.owner.forTicket], ['lead', 'verify', 't1'], 'ENTER: the owner names who asked');
+  fsReal.writeFileSync(holdFile(repo), JSON.stringify({ ...cut, owner: { ...cut.owner, by: 'b-lead', forTicket: 't2' } }));
+  await f.m._queueAutoMerge(beta, 't2', LANDED, ACCEPT);
+  assert.deepStrictEqual([holdNotes(f).map((g) => g.target), f.esc().length, f.one('t2').mergeWaiting], [['b-lead'], 2, 'trunk-held']);
+});
+
 test('t2944: _keepUnverifiedMerge — a ticket sent back while its verify runs still gets the undecided result to its lead, and its row is left alone', async () => {
   const { repo, f } = await heldFixture({}, []);
   const real = f.m._runTicketSuite.bind(f.m);
