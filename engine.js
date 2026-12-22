@@ -1191,6 +1191,8 @@ const {
   splitPluginPromptRef, resolvePluginSystemPromptFile, resolvePluginPromptBody, pluginTemplateRows,
 } = require('./plugin-prompt-refs');
 const gitWorktree = require('./git-worktree');
+const { createMergeHold } = require('./merge-hold');
+const mergeHold = createMergeHold({ fs, git: gitWorktree, now: Date.now, pid: process.pid, instance: crypto.randomUUID(), isAlive, log });
 // setEnabled reaches the loader through a getter: it is constructed after the
 // host, so a captured value would stay null for the app's life.
 const { createPluginLoader } = require('./plugin-loader');
@@ -1477,6 +1479,7 @@ const SessionManager = createSessionManager({
   hostHold,
   selectOwnTests,
   suiteHoldNotice,
+  mergeHold,
   restartSession: (...a) => restartSession(...a),
   getPluginHooks: () => (pluginHost ? pluginHost.hooks : null),
   onActivity: (name, state, turnEnd) => { if (opAssistant && typeof opAssistant.seatActivity === 'function') opAssistant.seatActivity(name, state, turnEnd); },

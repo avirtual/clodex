@@ -94,3 +94,9 @@ A failed version read is not cached, so a transient spawn failure refuses only t
 ## restoreDroppedBlanks
 
 A blank line a side dropped is put back at its base position before `git merge-file --union`, after the hunk's added lines unless the base line before it is a `## ` heading and the one after is not; both sides then carry every base blank line once, so the union neither eats nor doubles one.
+
+## commonDir
+
+`--path-format=absolute` needs git 2.31; an older git echoes the unknown flag as
+a line of its own, which the single-absolute-path check refuses. git 2.31+ already
+resolves symlinks in this form; `realpathSync` adds only the existence check.

@@ -1,0 +1,197 @@
+'use strict';
+
+const path = require('path');
+
+const RECORD_VERSION = 1;
+const STATES = ['claimed', 'verifying', 'unverified'];
+const RELEASES = ['green', 'reverted', 'override', 'claim-dropped'];
+const KEEP_RUNS = 6;
+const OWNER_GRACE_MS = 2 * 60 * 1000;
+
+const why = (e) => String((e && e.message) || e);
+
+function holdsDir(repo) {
+  return path.join(repo, 'clodex', 'merge-holds');
+}
+
+function isRecord(r) {
+  return !!r && typeof r === 'object' && r.v === RECORD_VERSION && STATES.includes(r.state) && Array.isArray(r.merges);
+}
+
+function postMergeVerdict(suite, bound) {
+  const s = suite || {};
+  const { expect, before, after, now, branchOk, dirty } = bound || {};
+  const undecided = (code) => ({ verdict: 'undecided', code });
+  const neverRan = !!s.held || (!s.ran && before == null && after == null);
+  const at = neverRan ? [now] : [before, after, now];
+  if (typeof expect !== 'string' || !expect || at.some((sha) => sha !== expect)) return undecided('head-moved');
+  if (!neverRan && branchOk !== true) return undecided('head-moved');
+  if (dirty !== false) return undecided('tree-dirty');
+  if (s.held) return undecided(s.heldCode === 'restart' ? 'restart' : 'runner-undecided');
+  if (s.timedOut) return undecided('timeout');
+  if (s.totals && s.totals.tests === 0) return undecided('zero-tests');
+  if (!s.ran) return undecided(Number.isInteger(s.code) ? 'no-totals' : 'error');
+  if (s.green || s.slowOnly) return { verdict: 'green', code: null };
+  if (s.totals && s.totals.fail > 0) return { verdict: 'red', code: null };
+  return undecided('red-unattributed');
+}
+
+function createMergeHold({ fs, git, now, pid, instance, isAlive, log }) {
+  async function keyFor(dir, target) {
+    try {
+      if (typeof target !== 'string' || !target) return { ok: false, error: 'no merge target given' };
+      const common = await git.commonDir(dir);
+      if (!common.ok) return { ok: false, error: common.error };
+      const ref = `refs/heads/${target}`;
+      return { ok: true, repo: common.dir, ref, file: path.join(holdsDir(common.dir), `${encodeURIComponent(ref)}.json`) };
+    } catch (e) {
+      return { ok: false, error: why(e) };
+    }
+  }
+
+  function read(key) {
+    let text;
+    try {
+      text = fs.readFileSync(key.file, 'utf8');
+    } catch (e) {
+      return e && e.code === 'ENOENT' ? null : { unreadable: true, error: why(e) };
+    }
+    let record;
+    try { record = JSON.parse(text); } catch (e) { return { unreadable: true, error: why(e) }; }
+    return isRecord(record) ? record : { unreadable: true, error: 'not a merge-hold record' };
+  }
+
+  function owner(ceilingMs) {
+    if (!Number.isFinite(ceilingMs) || ceilingMs < 0) throw new Error(`a merge-hold owner needs the ceiling of its next step in ms, got ${ceilingMs}`);
+    return { pid, instance, deadline: now() + ceilingMs + OWNER_GRACE_MS };
+  }
+
+  function ownerLive(record) {
+    const o = record && record.owner;
+    if (!o || !(now() < o.deadline) || !isAlive(o.pid)) return false;
+    return o.pid !== pid || o.instance === instance;
+  }
+
+  function writeNew(file, text) {
+    const fd = fs.openSync(file, 'wx');
+    try {
+      try {
+        fs.writeFileSync(fd, text);
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+    } catch (e) {
+      try { fs.unlinkSync(file); } catch {}
+      throw e;
+    }
+  }
+
+  function syncDir(dir) {
+    let fd;
+    try {
+      fd = fs.openSync(dir, 'r');
+      fs.fsyncSync(fd);
+    } catch {} finally {
+      if (fd !== undefined) { try { fs.closeSync(fd); } catch {} }
+    }
+  }
+
+  function failed(verb, key, e) {
+    const error = why(e);
+    log.warn('merge-hold', `${verb} ${key && key.ref} in ${key && key.repo} failed — ${error}`);
+    return error;
+  }
+
+  function claim(key, merge, ceilingMs) {
+    let text;
+    try {
+      text = JSON.stringify({
+        v: RECORD_VERSION, repo: key.repo, ref: key.ref, state: 'claimed', since: now(), owner: owner(ceilingMs),
+        merges: [{ ...merge }], runs: [], auto: { crash: 0 },
+      });
+      fs.mkdirSync(path.dirname(key.file), { recursive: true });
+    } catch (e) {
+      return { ok: false, held: null, error: failed('claim', key, e) };
+    }
+    try {
+      writeNew(key.file, text);
+    } catch (e) {
+      const held = e && e.code === 'EEXIST' ? read(key) : null;
+      return held ? { ok: false, held } : { ok: false, held: null, error: failed('claim', key, e) };
+    }
+    syncDir(path.dirname(key.file));
+    return { ok: true };
+  }
+
+  function update(key, fn) {
+    const record = read(key);
+    if (!record) return { ok: false, record: null, error: 'the merge hold is gone' };
+    if (record.unreadable) return { ok: false, record, error: record.error };
+    let tmp = null;
+    try {
+      const out = fn(structuredClone(record));
+      if (!out) return { ok: false, record, error: 'the update was declined' };
+      const next = { ...out, v: RECORD_VERSION, repo: key.repo, ref: key.ref, runs: (out.runs || []).slice(-KEEP_RUNS) };
+      if (next.state === 'unverified') delete next.owner;
+      if (!isRecord(next)) throw new Error('the update did not return a merge-hold record');
+      const text = JSON.stringify(next);
+      const name = `${key.file}.${pid}.${instance}.tmp`;
+      writeNew(name, text);
+      tmp = name;
+      if (!fs.existsSync(key.file)) throw new Error('the merge hold is gone');
+      fs.renameSync(tmp, key.file);
+      tmp = null;
+      syncDir(path.dirname(key.file));
+      return { ok: true, record: next };
+    } catch (e) {
+      if (tmp) { try { fs.unlinkSync(tmp); } catch {} }
+      return { ok: false, record, error: failed('update', key, e) };
+    }
+  }
+
+  function release(key, how) {
+    const record = read(key);
+    if (!record) return { ok: false, record: null, error: 'the merge hold is gone' };
+    try {
+      const said = typeof how === 'string' ? { how } : how;
+      if (!said || !RELEASES.includes(said.how)) throw new Error(`unknown release ${said && said.how}`);
+      const merges = record.unreadable ? [] : record.merges;
+      const first = merges[0] || {};
+      const line = {
+        at: now(), ref: key.ref, how: said.how, by: said.by || null, team: said.team || first.team || null,
+        ticket: said.ticket || first.ticket || null, tip: said.tip || null, reason: said.reason || null,
+        merges: merges.map((m) => m && m.sha).filter(Boolean),
+      };
+      fs.appendFileSync(path.join(path.dirname(key.file), 'history.jsonl'), `${JSON.stringify(line)}\n`);
+      fs.unlinkSync(key.file);
+      return { ok: true, record };
+    } catch (e) {
+      return { ok: false, record, error: failed('release', key, e) };
+    }
+  }
+
+  function list(repo) {
+    const dir = holdsDir(repo);
+    let names;
+    try {
+      names = fs.readdirSync(dir);
+    } catch (e) {
+      if (e && e.code === 'ENOENT') return [];
+      return [{ key: { repo, ref: null, file: dir }, record: { unreadable: true, error: why(e) } }];
+    }
+    const out = [];
+    for (const name of names.filter((n) => n.endsWith('.json')).sort()) {
+      let ref = null;
+      try { ref = decodeURIComponent(name.slice(0, -'.json'.length)); } catch {}
+      const key = { repo, ref, file: path.join(dir, name) };
+      const record = read(key);
+      if (record) out.push({ key, record });
+    }
+    return out;
+  }
+
+  return { keyFor, read, claim, update, release, owner, ownerLive, list, postMergeVerdict };
+}
+
+module.exports = { createMergeHold, postMergeVerdict };
