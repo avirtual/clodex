@@ -6292,3 +6292,22 @@ test('t2928: accepting an unverified ticket does not claim that no merge was mad
   assert.strictEqual(holdOf(repo).state, 'unverified');
   assert.deepStrictEqual(['mergeError' in f.one(), 'mergeHold' in f.one()], [false, false]);
 });
+
+test('t2928: with a foreign suite on the root lock, an undecided run still reports its own cause, and the hold it leaves refuses the next merge without waiting for that suite', async () => {
+  const { repo, f, run } = landingFixture('crash');
+  const real = f.m._runTicketSuite.bind(f.m);
+  f.m._runTicketSuite = async (...a) => {
+    const out = await real(...a);
+    fsReal.mkdirSync(pathReal.join(repo.dir, '.test-digest.lock'));
+    fsReal.writeFileSync(pathReal.join(repo.dir, '.test-digest.lock', 'pid'), String(process.pid));
+    return out;
+  };
+  await run();
+  assert.strictEqual(holdOf(repo).cause.code, 'no-totals');
+  git(repo.dir, ['branch', 'tl-2', repo.baseSha]);
+  const tip = commitOnBranch(repo.dir, 'tl-2', 'other.txt', 'other\n');
+  const [row] = f.tstore.load(f.team.root);
+  f.tstore.save(f.team.root, [row, { ...row, id: 't2', mergeError: undefined, mergeHold: undefined, events: [], worktree: { path: pathReal.join(repo.dir, 'wt2'), branch: 'tl-2', baseSha: repo.baseSha }, rounds: [{ round: 1, headSha: tip }] }]);
+  await f.m._autoMergeTicket(f.team, 't2', LANDED, ACCEPT);
+  assert.deepStrictEqual([f.one('t2').mergeError, f.one('t2').mergeWaiting], ['trunk-held', undefined]);
+});
