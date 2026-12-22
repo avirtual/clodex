@@ -49,6 +49,7 @@ const offeredIn = (mode) => (mode === 'stub' ? CATALOG : RECORDS_ONLY);
 const ENDINGS = Object.freeze(['answer', 'decline', 'error', 'aborted']);
 const MANIFEST = 'RUN.json';
 const FAILED = '.failed.json';
+const HAND_OVER = 'hand_over';
 const CAP = 'the --max-turns total is spent';
 const CREDITS = `a turn was served on usage credits, which are charged apart from the plan; ${ALLOW_CREDITS} carries on`;
 const PRIOR_STEP_MS = 60 * 1000;
@@ -231,7 +232,7 @@ function actsOf(entries, mount) {
   const paired = new Set();
   for (const { tool, args, ok, status } of callsOf(entries)) {
     if (tool === HAND_OVER) {
-      if (!ok && !mount.includes(args.scope)) acts.push({ verb: tool, state: 'proposed', to: { scope: args.scope }, refused: 'not mounted' });
+      if (!ok && args.scope !== undefined && !mount.includes(args.scope)) acts.push({ verb: tool, state: 'proposed', to: { scope: args.scope }, refused: 'not mounted' });
       continue;
     }
     if (!ACT_VERBS.includes(tool)) continue;
@@ -531,7 +532,7 @@ async function main(argv, {
     for (const backend of BACKENDS) {
       const failures = failuresIn(path.join(o.out, backend), chosen.items);
       left += failures.length;
-      if (failures.length) fail(`${backend}: ${failures.length} not answered: ${failures.map((f) => `${f.item}/${f.sample}`).join(', ')} (--items ${[...new Set(failures.map((f) => f.item))].join(',')})`);
+      if (failures.length) fail(`${backend}: ${failures.length} not answered: ${failures.map((f) => `${f.item}/${f.sample}`).join(', ')} (--backend ${backend} --items ${[...new Set(failures.map((f) => f.item))].join(',')} --samples ${Math.max(...failures.map((f) => f.sample))}${o.liveReads === 'stub' ? ' --live-reads stub' : ''})`);
     }
     return signals.name ? signals.code() : secrets.length || manifest.links.length || cut.why || left ? 1 : 0;
   } finally {
