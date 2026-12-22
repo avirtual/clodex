@@ -236,6 +236,7 @@ async function askOne({ item, sample, o, root, env, meter, makeBackend, prepareH
     const isTeam = (t) => item.mount.includes(t);
     service = createService({
       home, accountDir: o.accountDir, bin: o.bin, claudeBin: o.bin, recordsRoot, records, now,
+      ...(o.backend === 'plan' ? { readKey: () => ({ key: null }) } : {}),
       ports: { local: recordPorts(recordsRoot) },
       deliverAsOperator: (seat, text) => { delivered.push({ verb: 'deliver', state: 'stubbed', to: { seat }, text }); return { ok: false, code: 'stubbed' }; },
       resolveLead: async (t) => (isTeam(t) ? `lead of ${t}` : null),
