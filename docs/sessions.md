@@ -475,6 +475,14 @@ touched-name argument, which every upsert and name-keyed setter passes) and once
 more at the end of a rename. It is read by nothing: it is there for inspection
 and for a move to carry.
 
+`persistence.get` and `persistence.records` answer from an in-memory map of
+`sessions.json`, not from a parse per call. `_save` drops the map, and each
+lookup stats the file first, so an edit made outside the app is picked up.
+`get` returns a private copy; `records()` stats once and returns a lookup over
+deep-frozen records, for a caller that resolves many seats in one synchronous
+run (`setSeatLookup`'s `batch` in engine.js). `list` and `listForWorkspace`
+still parse the file on every call.
+
 Right-click a session ▸ "Reveal Seat Folder in Finder" opens `sessions/<seat>/`.
 Agents only, and disabled when the seat has no home dir yet.
 

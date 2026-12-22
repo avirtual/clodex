@@ -393,7 +393,16 @@ unref'd timer whose lateness is measured on a monotonic clock. A tick
 (ended <ISO time>)` at warn level to clodex.log; over 60 s the wording is
 `blocked or suspended`, since a laptop waking from sleep leaves the same
 gap. At most one line per 10 s; stalls in between ride on the next line as
-` +<n> more, longest <ms> ms`. A peer's `socket hang up` or 5 s timeout
+` +<n> more, longest <ms> ms`. When known, the line also names what ran:
+`; work: <label> <ms> ms` is the synchronous section with the most time of its
+own since the previous tick (100 ms or more), and `; in flight: <labels>` lists
+seat spawns and seat ends open during that time. Labels: `ipc <channel>` (the
+part of a handler before its first `await`; `sidebar:meta` also labels its team
+pass), `ticket watchdog`, `roster prune`, `seat spawn`, `seat end`,
+`ctx watcher close`, `ps snapshot`, `git (sync)`. A stall with neither part
+came from unlabelled code. A seat spawn or seat end over 500 ms also writes
+`[session] seat spawn took <ms> ms`, which is elapsed time, not blocked time.
+A peer's `socket hang up` or 5 s timeout
 against this host at the same moment means the main process could not
 answer, not that the network dropped it.
 

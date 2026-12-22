@@ -52,6 +52,7 @@ const { openEscalation } = require('./operator-assistant-tools');
 const teamBox = require('./team-box');
 const teamStaging = require('./team-staging');
 const { hostTestRoots } = require('./own-test-selection');
+const { loopWork } = require('./loop-stall');
 const { dockerArchOf, ARCH_SPELLINGS, ARCH_REQUIREMENTS } = require('./suite-box');
 const RUNNER_OWNER = require('crypto').randomUUID();
 const { createHash } = require('crypto');
@@ -11869,7 +11870,7 @@ function createTicketMethods(deps, shared) {
 
     startTicketWatchdog(intervalMs = 60000) {
       if (this._ticketWatchdogTimer) return;
-      this._ticketWatchdogTimer = setInterval(() => { try { this._sweepTickets(); } catch (e) { log.error('ticket', `watchdog sweep failed: ${e.message}`); } }, intervalMs);
+      this._ticketWatchdogTimer = setInterval(() => { try { loopWork.run('ticket watchdog', () => this._sweepTickets()); } catch (e) { log.error('ticket', `watchdog sweep failed: ${e.message}`); } }, intervalMs);
       if (this._ticketWatchdogTimer.unref) this._ticketWatchdogTimer.unref();
       this._bootRequeue = this._requeueWaitingMerges().catch((e) => log.error('ticket', `boot requeue of waiting merges failed: ${e && e.message ? e.message : String(e)}`));
     },

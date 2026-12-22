@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createLoopStall } = require('../loop-stall');
+const { createLoopStall, createLoopWork } = require('../loop-stall');
 
 const WALL0 = Date.parse('2026-11-23T04:00:00.000Z');
 
@@ -109,4 +109,95 @@ test('engine.js starts one loop stall after the log exists and stops it in shutd
   const shutdown = src.slice(src.indexOf('  function shutdown() {'), src.indexOf('\n  }\n', src.indexOf('  function shutdown() {')));
   assert.ok(shutdown.includes('try { loopStall.stop(); } catch {}'));
   assert.ok(src.indexOf('loopStall.start()') < src.indexOf('  function shutdown() {'));
+});
+
+function workRig() {
+  let mono = 0;
+  const work = createLoopWork({ now: () => mono });
+  return { work, spend: (ms) => { mono += ms; } };
+}
+
+test('a stall line names the longest labelled work since the last tick, by its own time', () => {
+  const lines = [];
+  const { work, spend } = workRig();
+  let mono = 0;
+  let fire = null;
+  const ls = createLoopStall({
+    log: { warn: (tag, msg) => lines.push(`${tag}: ${msg}`) }, work, now: () => mono, wallNow: () => WALL0,
+    setTimer: (fn) => { fire = fn; return 1; }, clearTimer: () => {},
+  });
+  const tick = (late) => { mono += 500 + late; fire(); };
+  ls.start();
+  work.run('ipc a:b', () => { spend(200); work.run('git (sync)', () => spend(900)); });
+  tick(1100);
+  assert.deepStrictEqual(lines, ['loop: main process blocked for 1100 ms (ended 2026-11-23T04:00:00.000Z); work: git (sync) 900 ms']);
+  work.run('ipc c:d', () => spend(3900));
+  tick(4000);
+  tick(1200);
+  for (let i = 0; i < 20; i++) tick(0);
+  tick(1300);
+  assert.strictEqual(lines[1], 'loop: main process blocked for 1300 ms (ended 2026-11-23T04:00:00.000Z) +2 more, longest 4000 ms (work: ipc c:d 3900 ms)');
+});
+
+test('work under 100 ms is not named; a span is named while open and on the tick after it ends', () => {
+  const { work, spend } = workRig();
+  const logged = [];
+  const log = { info: (tag, msg) => logged.push(`${tag}: ${msg}`) };
+  work.run('ipc x', () => spend(99));
+  assert.strictEqual(work.take(), '');
+  work.run('ipc x', () => spend(100));
+  assert.strictEqual(work.take(), 'work: ipc x 100 ms');
+  const end = work.span('seat spawn', log);
+  spend(300);
+  assert.strictEqual(work.take(), 'in flight: seat spawn');
+  spend(201);
+  end();
+  end();
+  assert.strictEqual(work.take(), 'in flight: seat spawn');
+  assert.strictEqual(work.take(), '');
+  assert.deepStrictEqual(logged, ['session: seat spawn took 501 ms']);
+  const quick = work.span('seat end', log);
+  spend(500);
+  quick();
+  assert.strictEqual(logged.length, 1, 'exactly 500 ms is not logged');
+});
+
+test('labelled work passes its value and its throw through, and a throw still counts', () => {
+  const { work, spend } = workRig();
+  assert.strictEqual(work.run('a', () => 7), 7);
+  assert.throws(() => work.run('b', () => { spend(150); throw new Error('boom'); }), /boom/);
+  assert.strictEqual(work.take(), 'work: b 150 ms');
+});
+
+test('an IPC handler registered through registerIpcHandlers runs under its channel label', () => {
+  const { registerIpcHandlers } = require('../ipc-handlers');
+  const { loopWork } = require('../loop-stall');
+  const handlers = new Map();
+  const labels = [];
+  const real = loopWork.run;
+  registerIpcHandlers({
+    handle: (ch, fn) => handlers.set(ch, fn), on: (ch, fn) => handlers.set(ch, fn), log: { info() {}, warn() {}, error() {} },
+    idlePause: { current: () => 'shown' },
+  });
+  loopWork.run = (label, fn) => { labels.push(label); return real(label, fn); };
+  try { assert.strictEqual(handlers.get('idlePause:current')({}), 'shown'); } finally { loopWork.run = real; }
+  assert.deepStrictEqual(labels, ['ipc idlePause:current']);
+});
+
+test('a seat spawn and a seat end are spans, closed on a failed spawn too', async () => {
+  const { mk } = require('./lib/session-fixtures');
+  const { loopWork } = require('../loop-stall');
+  const m = mk({ getPersistence: () => ({ get: () => null }) });
+  const spans = [];
+  const real = loopWork.span;
+  loopWork.span = (label, log) => { const end = real(label, log); spans.push(`${label} start`); return () => { spans.push(`${label} end`); end(); }; };
+  try {
+    m._createReserved = async () => { throw new Error('no pty here'); };
+    await assert.rejects(m.create('x', 'claude', '/w'), /no pty here/);
+    m._cleanup('absent');
+    m._cleanupSeat = () => {};
+    m.sessions.set('y', { name: 'y' });
+    m._cleanup('y');
+  } finally { loopWork.span = real; }
+  assert.deepStrictEqual(spans, ['seat spawn start', 'seat spawn end', 'seat end start', 'seat end end']);
 });

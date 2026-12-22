@@ -634,6 +634,12 @@ function sanitizeSpeakRate(raw) {
   return Number.isInteger(raw) && raw >= 80 && raw <= 400 ? raw : DEFAULT_UI_SETTINGS.speakRate;
 }
 
+function deepFreeze(v) {
+  if (!v || typeof v !== 'object' || Object.isFrozen(v)) return v;
+  for (const k of Object.keys(v)) deepFreeze(v[k]);
+  return Object.freeze(v);
+}
+
 function initStores(userDataPath, {
   log, registryDir, resourcesDir, skillsResourcesDir, envDefaultsFile, knownSkillNames, seedWritable,
 } = {}) {
@@ -708,7 +714,28 @@ function initStores(userDataPath, {
     try { atomicWriteFileSync(LIVING_MIGRATED_FILE, ''); livingMigrated = true; } catch {}
   }
 
+  let recordCache = null;
+  function persistStamp() {
+    try {
+      const st = fs.statSync(PERSIST_FILE, { bigint: true });
+      return `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+    } catch { return null; }
+  }
+
   const persistence = {
+    _records() {
+      const stamp = persistStamp();
+      if (stamp !== null && recordCache && recordCache.stamp === stamp) return recordCache.byName;
+      recordCache = null;
+      const byName = new Map();
+      for (const e of this._load()) if (!byName.has(e.name)) byName.set(e.name, e);
+      if (stamp !== null && !this._unreadable) recordCache = { stamp, byName };
+      return byName;
+    },
+    records() {
+      const byName = this._records();
+      return (name) => deepFreeze(byName.get(name)) || null;
+    },
     _load() {
       const primary = readStoreJson(PERSIST_FILE);
       if (primary.state === 'ok' && !Array.isArray(primary.value)) primary.state = quarantine(PERSIST_FILE, 'is not an array');
@@ -743,6 +770,7 @@ function initStores(userDataPath, {
       return all;
     },
     _save(entries, touched = null) {
+      recordCache = null;
       if (this._unreadable) {
         if (!persistRefusedLogged) {
           persistRefusedLogged = true;
@@ -1157,7 +1185,8 @@ function initStores(userDataPath, {
       this._save(all, name);
     },
     get(name) {
-      return this._load().find(s => s.name === name) || null;
+      const entry = this._records().get(name);
+      return entry ? structuredClone(entry) : null;
     },
   };
 

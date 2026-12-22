@@ -84,3 +84,8 @@ which the manifest does not check. An invalid setting is dropped whole into `dro
 ## teamIdentity
 
 The backfill is a read-modify-write of `team.json` and the other setters here are too: a setter that read the file before the backfill wrote it drops the `id`, and the next read mints another, so a grant bound to the lost one is refused (fail closed) until the owner grants the team again. It re-reads after its write and returns what is on disk, so two processes backfilling at once agree on the winner.
+
+## inRecordBatch
+
+`fn` must be synchronous: the shared record lookup is module state, and a batch held across an `await` would
+answer other callers from records read before the wait. Work queued with `onChain` inside a batch runs after it.

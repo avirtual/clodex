@@ -987,7 +987,7 @@ function metaFixture(list, { skipMeta = false } = {}) {
       metaFor: async (sessions) => (skipMeta ? {} : Object.fromEntries(
         sessions.map((s) => [s.name, { _tiers: sharedTiers, lastActivityTs: 1 }]))),
     },
-    manager: { teamNameFor: () => null },
+    manager: { teamNamesFor: (rows) => rows.map(() => null) },
     getPluginHost: () => null,
     log: { info() {}, error() {}, debug() {} },
   }, { get(t, p) { return p in t ? t[p] : stub(); } });

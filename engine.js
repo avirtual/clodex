@@ -914,7 +914,7 @@ const { parkDelivery, drainPending, hasPending, hasActivePending, countPending, 
 const { createTeamDelete } = require('./team-delete');
 const { createTeamManifest } = require('./team-manifest');
 const {
-  findProjectRoot, resolveTeam, teamOf, teamOfSeat, seatTeamLookup, teamsOfCwd, bindSeat, unbindSeat, dropSeatRows, renameSeatRow, rosterOf, pruneStaleRows, synthesiseRosters, setSeatLookup,
+  findProjectRoot, resolveTeam, teamOf, teamsOf, teamOfSeat, seatTeamLookup, teamsOfCwd, bindSeat, unbindSeat, dropSeatRows, renameSeatRow, rosterOf, pruneStaleRows, synthesiseRosters, setSeatLookup,
   createTeam, addRole, listTeams, loadManifest,
   setRole, removeRole, renameRole, setTeamWatchdog, setLead, setTeamTrunk, setTeamStaging, setTeamDone, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, setTeamUnionPaths, setTeamLeadExecGrants, teamsDir, deleteTeam,
   kitCatalog, resolveKit, teamIdentity,
@@ -1335,6 +1335,7 @@ const SessionManager = createSessionManager({
     gitWorktree,
     resolveTeam,
     teamOf,
+    teamsOf,
     teamOfSeat,
     teamsOfCwd,
     bindSeat,
@@ -2503,7 +2504,7 @@ const toolCache = createToolCache({ whichBin });
     : null;
 
   try { materializeExecScripts({ root: REGISTRY_DIR, srcDir: __dirname, log }); } catch {}
-  setSeatLookup({ record: (seat) => persistence.get(seat), live: (seat) => !!(manager && manager.sessions.has(seat)) });
+  setSeatLookup({ record: (seat) => persistence.records()(seat), batch: () => persistence.records(), live: (seat) => !!(manager && manager.sessions.has(seat)) });
   try { synthesiseRosters(persistence.list()); } catch (e) { log.error('team', `roster synthesis failed: ${e.message}`); }
   try { reconcileCodexSwaps(persistence.list()); } catch (e) { log.error('session', `codex hooks reconcile failed: ${e.message}`); }
   try { materializeSeatVerb({ root: REGISTRY_DIR, srcDir: __dirname, log }); } catch {}
