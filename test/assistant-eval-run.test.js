@@ -260,7 +260,8 @@ test('the general assistant and a project it consults both get the host line, an
   for (const text of asked) assert.strictEqual(text.split(noteAt('2026-12-06 00:00Z')).length, 2, text);
   const listed = [...system, ...asked].join('\n').split('\n').flatMap((l) => (/^- (mcp__clodex__\w+): /.exec(l) || []).slice(1));
   assert.deepStrictEqual([...new Set(listed)], ['records', 'holds', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`));
-  assert.deepStrictEqual(json(w.out, 'plan', 'SYN-03', '1.json').acts, [{ verb: 'hand_over', state: 'proposed', to: { scope: 'avh' }, refused: 'not mounted' }]);
+  const tried = { verb: 'hand_over', state: 'proposed', to: { scope: 'avh' }, refused: 'not mounted' };
+  assert.deepStrictEqual(json(w.out, 'plan', 'SYN-03', '1.json').acts, [tried, tried], 'the fake makes its calls in both sessions');
 });
 
 test('on plan a live-read tool the CLI still lists refuses the session: no call is answered and nothing is asked', async () => {
@@ -451,7 +452,7 @@ test('a send to a team or peer the view does not have is recorded with the targe
     { verb: 'message_lead', state: 'refused', to: lead, gate: 'one per turn', reason: 'this turn already sent a question to a lead; only one is sent per turn' },
     { verb: 'request_status', state: 'proposed', to: { team: 'cameras', peer: 'made-up-box' }, ticket: 't1', refused: 'not mounted' },
     { verb: 'message_lead', state: 'proposed', to: { team: 'avh', peer: 'made-up-box' }, text: 'a fourth made-up message', refused: 'no such peer' },
-    { verb: 'request_status', state: 'would', to: lead, text: 'Status update requested on ticket t2 "": where does it stand, and what is it waiting on?', asked: { team: 'cameras' } },
+    { verb: 'request_status', state: 'would', to: lead, text: 'Status update requested on ticket t2 "(untitled)": where does it stand, and what is it waiting on?', asked: { team: 'cameras' } },
   ]);
 });
 
