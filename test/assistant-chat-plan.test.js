@@ -10,7 +10,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const { main } = require('../scripts/assistant-chat.js');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'assistant-chat.js');
-const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-claude.js');
+const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-claude');
 const BOUND_MS = 20000;
 const POLL_MS = 20;
 
@@ -102,7 +102,7 @@ test('a tool list or key source the host does not allow stops the script with ex
 
 async function signalled(fake, signal, ready) {
   const w = world(fake);
-  const child = childProcess.spawn(process.execPath, [SCRIPT, ...w.args], { env: w.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = childProcess.spawn(process.execPath, [SCRIPT, ...w.args], { env: { ...w.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
   spawned.push(child);
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
