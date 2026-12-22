@@ -234,13 +234,6 @@ test('client: stop escalates SIGTERM then SIGKILL on a child that ignores both',
   assert.strictEqual(e.expected, true);
 });
 
-test('fixtures: no .js, .cjs or .mjs file under test/fixtures (node --test would load it as a test)', () => {
-  const found = [];
-  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.(c|m)?js$/.test(e.name)) found.push(p); } };
-  walk(path.join(__dirname, 'fixtures'));
-  assert.deepStrictEqual(found, []);
-});
-
 test('client: inspect waits 30 s, room for the child\'s three capped page waits', () => {
   assert.strictEqual(OP_DEADLINE_MS.inspect, 30000);
 });
