@@ -1,0 +1,295 @@
+{
+ "runs": [
+  {
+   "requests": [
+    "POST /v1/messages"
+   ],
+   "outside": [],
+   "wire": {
+    "model": "claude-haiku-4-5",
+    "system": [
+     {
+      "bytes": 74,
+      "cache": null,
+      "text": "x-anthropic-billing-header: cc_version=2.1.355.205; cc_entrypoint=sdk-cli;"
+     },
+     {
+      "bytes": 62,
+      "cache": {
+       "type": "ephemeral",
+       "ttl": "1h"
+      },
+      "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK."
+     },
+     {
+      "bytes": 88,
+      "cache": {
+       "type": "ephemeral",
+       "ttl": "1h"
+      },
+      "ours": true
+     }
+    ],
+    "oursByteForByte": true,
+    "tools": [
+     "mcp__clodex__activity",
+     "mcp__clodex__answer_permission",
+     "mcp__clodex__board",
+     "mcp__clodex__consult",
+     "mcp__clodex__cost",
+     "mcp__clodex__hand_over",
+     "mcp__clodex__holds",
+     "mcp__clodex__host",
+     "mcp__clodex__inbox",
+     "mcp__clodex__message_lead",
+     "mcp__clodex__propose_assignment",
+     "mcp__clodex__records",
+     "mcp__clodex__releases",
+     "mcp__clodex__request_status",
+     "mcp__clodex__seat_files",
+     "mcp__clodex__seat_output",
+     "mcp__clodex__seats",
+     "mcp__clodex__team",
+     "mcp__clodex__ticket"
+    ],
+    "toolMarks": 0,
+    "exactly19": true,
+    "userBlocksBefore": [],
+    "userLineAsSent": true,
+    "userBlocksAfter": [],
+    "blockMarks": [
+     null,
+     null,
+     null,
+     null,
+     {
+      "type": "ephemeral",
+      "ttl": "1h"
+     }
+    ],
+    "marks": 3,
+    "messageRoles": [
+     "user"
+    ],
+    "hostsExpanded": false,
+    "claudeMdSent": false,
+    "cwdSent": false,
+    "dateSent": false,
+    "emailBlock": false,
+    "effort": null,
+    "thinking": {
+     "budget_tokens": 31999,
+     "type": "enabled",
+     "display": "updates"
+    },
+    "maxTokens": 32000
+   },
+   "beta": "oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,claude-code-20250219,thinking-token-count-2026-05-13,thinking-display-updates-2026-08-18,extended-cache-ttl-2025-04-11",
+   "stderr": "",
+   "exit": null
+  },
+  {
+   "requests": [
+    "POST /v1/messages"
+   ],
+   "outside": [],
+   "wire": {
+    "model": "claude-haiku-4-5",
+    "system": [
+     {
+      "bytes": 74,
+      "cache": null,
+      "text": "x-anthropic-billing-header: cc_version=2.1.355.205; cc_entrypoint=sdk-cli;"
+     },
+     {
+      "bytes": 62,
+      "cache": {
+       "type": "ephemeral",
+       "ttl": "1h"
+      },
+      "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK."
+     },
+     {
+      "bytes": 88,
+      "cache": {
+       "type": "ephemeral",
+       "ttl": "1h"
+      },
+      "ours": true
+     }
+    ],
+    "oursByteForByte": true,
+    "tools": [
+     "mcp__clodex__activity",
+     "mcp__clodex__answer_permission",
+     "mcp__clodex__board",
+     "mcp__clodex__consult",
+     "mcp__clodex__cost",
+     "mcp__clodex__hand_over",
+     "mcp__clodex__holds",
+     "mcp__clodex__host",
+     "mcp__clodex__inbox",
+     "mcp__clodex__message_lead",
+     "mcp__clodex__propose_assignment",
+     "mcp__clodex__records",
+     "mcp__clodex__releases",
+     "mcp__clodex__request_status",
+     "mcp__clodex__seat_files",
+     "mcp__clodex__seat_output",
+     "mcp__clodex__seats",
+     "mcp__clodex__team",
+     "mcp__clodex__ticket"
+    ],
+    "toolMarks": 0,
+    "exactly19": true,
+    "userBlocksBefore": [],
+    "userLineAsSent": true,
+    "userBlocksAfter": [],
+    "blockMarks": [
+     null,
+     null,
+     null,
+     null,
+     {
+      "type": "ephemeral",
+      "ttl": "1h"
+     }
+    ],
+    "marks": 3,
+    "messageRoles": [
+     "user"
+    ],
+    "hostsExpanded": false,
+    "claudeMdSent": false,
+    "cwdSent": false,
+    "dateSent": false,
+    "emailBlock": false,
+    "effort": null,
+    "thinking": {
+     "budget_tokens": 31999,
+     "type": "enabled",
+     "display": "updates"
+    },
+    "maxTokens": 32000
+   },
+   "beta": "oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,claude-code-20250219,thinking-token-count-2026-05-13,thinking-display-updates-2026-08-18,extended-cache-ttl-2025-04-11",
+   "stderr": "",
+   "exit": null
+  }
+ ],
+ "systemSameAcrossProcesses": true,
+ "cacheMark": {
+  "ephemeral": {
+   "sentOnBlock": 2,
+   "isError": false,
+   "blockMarks": [
+    null,
+    null,
+    {
+     "type": "ephemeral"
+    },
+    null,
+    {
+     "type": "ephemeral",
+     "ttl": "1h"
+    }
+   ],
+   "marks": 4
+  },
+  "ephemeral-1h": {
+   "sentOnBlock": 2,
+   "isError": false,
+   "blockMarks": [
+    null,
+    null,
+    {
+     "type": "ephemeral",
+     "ttl": "1h"
+    },
+    null,
+    {
+     "type": "ephemeral",
+     "ttl": "1h"
+    }
+   ],
+   "marks": 4
+  }
+ },
+ "hooks": {
+  "config-dir settings.json | launch line": {
+   "ran": [],
+   "isError": false,
+   "settingsSources": [],
+   "exit": null,
+   "stderr": ""
+  },
+  "config-dir managed-settings.json | launch line": {
+   "ran": [],
+   "isError": false,
+   "settingsSources": [],
+   "exit": null,
+   "stderr": ""
+  },
+  "project .claude/settings.json | launch line": {
+   "ran": [],
+   "isError": false,
+   "settingsSources": [],
+   "exit": null,
+   "stderr": ""
+  },
+  "scratch managed directory | launch line": {
+   "ran": [],
+   "isError": false,
+   "settingsSources": [],
+   "exit": null,
+   "stderr": ""
+  },
+  "config-dir settings.json | control: --setting-sources left out": {
+   "ran": [
+    "SessionStart",
+    "UserPromptSubmit",
+    "Stop"
+   ],
+   "isError": false,
+   "settingsSources": [
+    "userSettings"
+   ],
+   "exit": null,
+   "stderr": ""
+  },
+  "config-dir managed-settings.json | control: --setting-sources left out": {
+   "ran": [],
+   "isError": false,
+   "settingsSources": [],
+   "exit": null,
+   "stderr": ""
+  },
+  "project .claude/settings.json | control: --setting-sources left out": {
+   "ran": [
+    "SessionStart",
+    "UserPromptSubmit",
+    "Stop"
+   ],
+   "isError": false,
+   "settingsSources": [
+    "projectSettings"
+   ],
+   "exit": null,
+   "stderr": ""
+  },
+  "scratch managed directory | control: --setting-sources left out": {
+   "ran": [],
+   "isError": false,
+   "settingsSources": [],
+   "exit": null,
+   "stderr": ""
+  },
+  "--managed-settings argument | launch line plus that argument": {
+   "ran": [],
+   "isError": false,
+   "settingsSources": [],
+   "exit": null,
+   "stderr": ""
+  }
+ }
+}

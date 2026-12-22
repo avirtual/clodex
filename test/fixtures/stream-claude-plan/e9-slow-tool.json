@@ -1,0 +1,85 @@
+{
+ "supervisorAndBridge": {
+  "cancel": {
+   "toolCalledMs": 18,
+   "groupWhileWaiting": [
+    "claude -p",
+    "node clodex-mcp.js"
+   ],
+   "cancelToRejectMs": 6,
+   "code": "aborted",
+   "message": "desk turn aborted",
+   "socketClosedMs": 109,
+   "groupAfter5s": 0,
+   "log": [
+    "spawn",
+    "route",
+    "abort:aborted",
+    "exit"
+   ]
+  },
+  "full": {
+   "toolCalledMs": 13,
+   "groupWhileWaiting": [
+    "claude -p",
+    "node clodex-mcp.js"
+   ],
+   "turnEndedMs": 180010,
+   "code": "timeout",
+   "message": "desk turn ran past its time limit",
+   "socketClosedMs": 180100,
+   "groupAfter5s": 0,
+   "log": [
+    "spawn",
+    "route",
+    "abort:timeout",
+    "exit"
+   ]
+  }
+ },
+ "cliAndBridgeOnly": {
+  "heldMs": 485007,
+  "toolResults": [
+   {
+    "is_error": false,
+    "content": [
+     {
+      "type": "text",
+      "text": "slow synthetic reply"
+     }
+    ]
+   }
+  ],
+  "result": {
+   "is_error": false,
+   "result": "done",
+   "num_turns": 2,
+   "duration_ms": 485029
+  },
+  "modelRequests": 2,
+  "eventTypes": [
+   "system/init",
+   "assistant",
+   "rate_limit_event",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "tool_progress",
+   "user",
+   "assistant",
+   "result/success"
+  ]
+ }
+}

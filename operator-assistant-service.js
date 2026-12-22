@@ -45,6 +45,7 @@ const REQUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const SURFACE_RE = /^[a-z]{1,16}$/;
 const SUBMIT_MAX = 64 * 1024;
 const REV_STEP = 1000;
+const NOT_VALIDATED = Object.freeze({ ok: false, status: 'refused', error: 'this session has no validated tool list, so no call is accepted' });
 const NOT_BUILT = Object.freeze({ ok: false, code: 'not-built' });
 const REPLY_ROWS = 100;
 const PROPOSALS_MAX = 50;
@@ -1230,6 +1231,11 @@ function createService({
     else if ((e.kind === 'exit' || e.kind === 'idle-stop') && row.pid !== null && row.pid === e.pid) stopMemberChannel(e.proc);
   }
 
+  function toolsOpen(name, incarnation) {
+    const h = supervisor && typeof supervisor.handle === 'function' ? supervisor.handle(name) : null;
+    return !h || typeof h.toolsOpen !== 'function' || h.toolsOpen(incarnation);
+  }
+
   async function channelEnv(name, incarnation) {
     if (!name.startsWith('@')) {
       const ch = built && built.channels[name];
@@ -1242,7 +1248,7 @@ function createService({
     try {
       ch = await createChannel({
         net, fs, crypto, dir: path.join(home, 'chan', chanDir(name.slice(1))), catalog, log,
-        handle: (req, ctl) => parts.tools.handle(parts.conv.proc(name, incarnation), req, ctl),
+        handle: (req, ctl) => (toolsOpen(name, incarnation) ? parts.tools.handle(parts.conv.proc(name, incarnation), req, ctl) : NOT_VALIDATED),
       });
     } catch (e) {
       socketPathBad = !!(e && e.name === 'SocketPathError');
@@ -1479,7 +1485,7 @@ function createService({
           for (const name of PROCS) {
             parts.channels[name] = await createChannel({
               net, fs, crypto, dir: path.join(home, 'chan', name), catalog, log,
-              handle: (req, ctl) => parts.tools.handle(parts.conv.proc(name), req, ctl),
+              handle: (req, ctl) => (toolsOpen(name) ? parts.tools.handle(parts.conv.proc(name), req, ctl) : NOT_VALIDATED),
             });
           }
         } catch (e) {

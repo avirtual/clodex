@@ -12,6 +12,7 @@ const headlessLock = require('../headless-lock.js');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('../operator-assistant-routing.js');
 const { BOX_HOLD_STEP, NAME_RE: TEAM_RE } = require('../operator-assistant-events.js');
 const { createTeamReads } = require('../ticket-activity.js');
+const { createPlanBackend } = require('../operator-assistant-backend-plan.js');
 
 const EXIT_WAIT_MS = 10000;
 const TICKET_POLL_MS = 30 * 1000;
@@ -45,6 +46,17 @@ function splitTools(argv) {
   if (board.error) return board;
   if (tools.value !== null && board.value !== null) return { error: '--board and --tools cannot be used together' };
   return { argv: board.argv, team: tools.value, board: board.value };
+}
+
+function splitBackend(argv) {
+  const b = splitOption(argv, '--backend', 'plan or api');
+  if (b.error) return b;
+  if (b.value !== null && b.value !== 'plan' && b.value !== 'api') return { error: '--backend takes plan or api' };
+  return { argv: b.argv, plan: b.value === 'plan' };
+}
+
+function planVersion(backend, env) {
+  try { return backend.preflight({ env }); } catch (err) { return { needs: 'key-source', message: err.message }; }
 }
 
 function readBoard(file, fs) {
@@ -102,7 +114,7 @@ function localPortDeps({ ticketsStore, loadManifest, fs, recordsRoot, hostInfo, 
   return { ticketsStore, loadManifest, sessions, execFile: require('child_process').execFile, fs, path, recordsLib: records, recordsRoot, hostInfo, teamReads: createTeamReads({ ticketsStore, loadManifest, teamsDir, fs, path, execFile: require('child_process').execFile }) };
 }
 
-async function runTools({ team: toolsTeam, boardFile, o, env, input, output, print, fail, tty, version, noRouter, pollTimers, openStore }) {
+async function runTools({ team: toolsTeam, boardFile, o, env, input, output, print, fail, tty, version, noRouter, pollTimers, openStore, backend = null }) {
   const fs = require('fs');
   const os = require('os');
   const { createService } = require('../operator-assistant-service.js');
@@ -154,6 +166,7 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
   };
   const live = new Set();
   const exited = [];
+  const halt = { why: null, now: () => {} };
   const bench = new Set();
   const benchEvent = (name, ticket) => {
     if (!Object.prototype.hasOwnProperty.call(BENCH_EVENTS, name)) return `event: one of ${Object.keys(BENCH_EVENTS).join(', ')}`;
@@ -163,6 +176,7 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
   };
   const service = createService({
     home: o.home, accountDir: o.accountDir, bin: o.clodent, recordsRoot: o.records, records,
+    ...(backend ? { readKey: () => ({ key: null }), readClodentVersion: () => ({ version }) } : {}),
     ports: { local },
     deliverAsOperator: (seat, text, { ref } = {}) => { print(`would deliver to ${seat} (ref ${ref}): ${text}`, { dim: true }); return { ok: true, status: 'delivered' }; },
     resolveLead: async (t) => (t === team ? manifest.lead || null : null),
@@ -171,12 +185,14 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
     listTeams: () => [team],
     onTicketEvent: (fn) => { bench.add(fn); const off = ticketEvents ? ticketEvents.on(fn) : () => {}; return () => { bench.delete(fn); off(); }; },
     broadcast: (e) => { for (const l of [...renderEntry(e), ...toolLines(e)]) print(l.text, l); },
-    force: { enabled: true, acting: 'dry', phone: true },
+    force: backend ? { enabled: true, acting: 'off', phone: false, reviewEveryMin: 0 } : { enabled: true, acting: 'dry', phone: true },
     routerOptions: noRouter ? { ask: null } : {},
     surface: 'terminal',
     supervisorOptions: {
-      env,
+      env, ...(backend ? { backend } : {}),
       log: (e) => {
+        if (backend && ['refused', 'fault', 'standby-failed'].includes(e.kind)) print(`${e.kind} ${e.fault || ''} ${e.message || e.raw || ''}`, { dim: true });
+        if (backend && e.kind === 'refused') { halt.why = e.message; halt.now(); }
         if (e.kind === 'spawn') live.add(e.pid);
         if (e.kind === 'exit') { live.delete(e.pid); exited.splice(0).forEach((r) => r()); }
       },
@@ -188,13 +204,15 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
     service.dispose();
     return fail(`another assistant holds ${path.join(o.home, 'service.lock')} (pid ${st.holder && st.holder.pid}); stop it first`);
   }
-  print(`Assistant (clodent ${version}) with tools for team ${team}, acting dry. Just type; /help lists the commands.${st.current ? ` Current topic: ${st.current}.` : ''}`, { dim: true });
+  print(`Assistant (${backend ? `claude ${version} on the plan` : `clodent ${version}`}) with tools for team ${team}, acting ${backend ? 'off' : 'dry'}. Just type; /help lists the commands.${st.current ? ` Current topic: ${st.current}.` : ''}`, { dim: true });
   if (boardFile !== null) {
     for (const ev of seed) for (const fn of [...bench]) fn(ev);
     print(`board ${boardFile}: team ${team}, ${seed.length} ticket events offered to the queue`, { dim: true });
   }
   const rl = readline.createInterface({ input, output, terminal: tty, prompt: '> ' });
   if (tty) rl.prompt();
+  halt.now = () => rl.close();
+  if (halt.why) halt.now();
   const sent = [];
   try {
     for await (const line of rl) {
@@ -211,6 +229,8 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
       } else if (submitted) {
         const r = service.submit({ requestId: submitted[1], text: submitted[2], surface: 'web' });
         print(r.ok ? `submit ${r.requestId}: ${r.status}` : `refused: ${r.code}${r.detail ? ` (${r.detail})` : ''}`, { dim: true });
+      } else if (backend && line.trim() === '/review') {
+        print('refused: reviews do not run on the plan backend', { dim: true });
       } else if (line.trim() === '/review') {
         sent.push(service.review().then((r) => {
           if (!r.ok) print(`refused: ${r.code}${r.detail ? ` (${r.detail})` : ''}`);
@@ -234,27 +254,37 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
       await new Promise((r) => { exited.push(r); const t = setTimeout(r, deadline - Date.now()); t.unref(); });
     }
   }
-  return 0;
+  return halt.why ? fail(`stopped: ${halt.why}`) : 0;
 }
 
 async function main(rawArgv, { input = process.stdin, output = process.stdout, errput = process.stderr, env = process.env, pollTimers = { setInterval, clearInterval }, openStore = (deps) => require('../tickets-store.js').createTicketsStore(deps) } = {}) {
   const fail = (line) => { errput.write(`assistant-chat: ${line}\n`); return 1; };
-  const split = splitTools(rawArgv);
+  const chosen = splitBackend(rawArgv);
+  if (chosen.error) return fail(chosen.error);
+  const split = splitTools(chosen.argv);
   if (split.error) return fail(split.error);
+  if (chosen.plan && (split.team === null || !split.argv.includes('--home'))) return fail('--backend plan needs --tools <team> and --home: it does not run in the app\'s own home');
   if (split.board !== null && !split.argv.includes('--home')) return fail('--board needs --home: a bench board must not queue events in the app\'s own home');
   const noRouter = split.argv.includes(NO_ROUTER);
   const argv = split.argv.filter((a) => a !== NO_ROUTER);
   const args = parseArgs(argv, env);
   if (args.error) return fail(args.error);
   const o = args.options;
+  const tty = !!output.isTTY;
+  const print = (text, { dim } = {}) => output.write(dim && tty ? `\x1b[2m${text}\x1b[0m\n` : `${text}\n`);
+  if (chosen.plan) {
+    const bin = env.CLODEX_ASSISTANT_CLAUDE || 'claude';
+    const backend = createPlanBackend({ bin, home: o.home });
+    const pre = planVersion(backend, env);
+    if (pre.needs) return fail(pre.message);
+    return runTools({ team: split.team, boardFile: null, o: { ...o, clodent: bin }, env, input, output, print, fail, tty, version: pre.version, noRouter: true, pollTimers, openStore, backend });
+  }
   const k = readKey(o.accountDir);
   if (k.error) return fail(k.error);
   const clodentHome = path.join(o.home, 'clodent-home');
   const { ANTHROPIC_API_KEY: _key, ...plainEnv } = childEnvFor(k.key, env);
   const v = checkClodent(o.clodent, { ...plainEnv, CLODENT_HOME: clodentHome });
   if (v.error) return fail(v.error);
-  const tty = !!output.isTTY;
-  const print = (text, { dim } = {}) => output.write(dim && tty ? `\x1b[2m${text}\x1b[0m\n` : `${text}\n`);
   if (split.team !== null || split.board !== null) return runTools({ team: split.team, boardFile: split.board, o, env, input, output, print, fail, tty, version: v.version, noRouter, pollTimers, openStore });
   const lockArgs = { file: path.join(o.home, 'service.lock'), cmdline: () => null };
   require('fs').mkdirSync(o.home, { recursive: true, mode: 0o700 });

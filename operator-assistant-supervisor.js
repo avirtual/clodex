@@ -21,6 +21,40 @@ function coded(message, code, extra = {}) {
   return Object.assign(err, extra);
 }
 
+function createApiBackend({ fs, path, home, accountDir, bin, spawnSync }) {
+  const clodentHome = path.join(home, 'clodent-home');
+  const settingsFile = path.join(home, 'replay-settings.json');
+
+  function preflight({ env: kept }) {
+    let isDir = false;
+    try { isDir = fs.statSync(accountDir).isDirectory(); } catch { }
+    if (!isDir) return { needs: 'account', message: `account dir not found: ${accountDir}` };
+    const settings = path.join(accountDir, 'settings.json');
+    let key = null;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(settings, 'utf8'));
+      key = parsed && parsed.env && parsed.env.ANTHROPIC_API_KEY;
+    } catch { }
+    if (typeof key !== 'string' || !key) return { needs: 'key', message: `${settings} has no env.ANTHROPIC_API_KEY` };
+    const v = clodentVersion(bin, { ...pick(kept), CLODENT_HOME: clodentHome }, spawnSync);
+    if (v.error) return { needs: 'clodent', message: v.error };
+    if (!v.ok) return { needs: 'clodent-version', message: `clodent ${v.version} at ${bin} is too old: the assistant needs ${MIN_VERSION} or newer.`, version: v.version };
+    return { secret: key, version: v.version };
+  }
+
+  function env({ kept, chan, route, pre }) {
+    return { ...pick(kept), ...(chan.env || {}), CLODENT_HOME: clodentHome, ANTHROPIC_API_KEY: pre.secret, ...(route ? { ANTHROPIC_BASE_URL: route } : {}) };
+  }
+
+  function files() {
+    fs.mkdirSync(clodentHome, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(settingsFile, `${JSON.stringify(SETTINGS)}\n`, { mode: 0o600 });
+    return { settingsFile };
+  }
+
+  return { name: 'api', prespawn: false, routed: true, gated: false, preflight, env, files, createProc };
+}
+
 function createSupervisor({
   fs = nodeFs, path = nodePath, spawn = childProcess.spawn, spawnSync = childProcess.spawnSync,
   home, accountDir, bin, model, effort, coreFile,
@@ -29,12 +63,10 @@ function createSupervisor({
   procs = ['desk'], channelEnv = null, budgetFuseUsd = BUDGET_FUSE_USD, env: baseEnv = process.env, hostPid = process.pid,
   idleMs = { worker: WORKER_IDLE_MS }, turnTimeoutMs = TURN_TIMEOUT_MS, interruptWaitMs = INTERRUPT_WAIT_MS,
   killGraceMs = streamSeat.KILL_GRACE_MS, setTimer = setTimeout, clearTimer = clearTimeout, procOptions = {},
-  proxyBase = null,
+  proxyBase = null, backend = createApiBackend({ fs, path, home, accountDir, bin, spawnSync }),
 }) {
   const file = path.join(home, 'proc.json');
-  const clodentHome = path.join(home, 'clodent-home');
   const workDir = path.join(home, 'work');
-  const settingsFile = path.join(home, 'replay-settings.json');
   const live = {};
   const routes = new WeakMap();
   let secret = null;
@@ -77,23 +109,6 @@ function createSupervisor({
     return out;
   }
 
-  function preflight(versionEnv) {
-    let isDir = false;
-    try { isDir = fs.statSync(accountDir).isDirectory(); } catch { }
-    if (!isDir) return { needs: 'account', message: `account dir not found: ${accountDir}` };
-    const settings = path.join(accountDir, 'settings.json');
-    let key = null;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(settings, 'utf8'));
-      key = parsed && parsed.env && parsed.env.ANTHROPIC_API_KEY;
-    } catch { }
-    if (typeof key !== 'string' || !key) return { needs: 'key', message: `${settings} has no env.ANTHROPIC_API_KEY` };
-    const v = clodentVersion(bin, versionEnv, spawnSync);
-    if (v.error) return { needs: 'clodent', message: v.error };
-    if (!v.ok) return { needs: 'clodent-version', message: `clodent ${v.version} at ${bin} is too old: the assistant needs ${MIN_VERSION} or newer.`, version: v.version };
-    return { key, version: v.version };
-  }
-
   let spawns = 0;
 
   function makeHandle(name, { coreFile: promptFile = coreFile, workDir: procDir = workDir, route: routeName = `assistant-${name}`, idleMs: idle = idleMs && idleMs[name], model: procModel = model } = {}) {
@@ -115,6 +130,8 @@ function createSupervisor({
     let lastMessages = null;
     let wantModel = procModel;
     let runModel = null;
+    let faulted = null;
+    let opened = null;
 
     function clearIdle() {
       if (idleTimer) clearTimer(idleTimer);
@@ -150,29 +167,57 @@ function createSupervisor({
       p.onExit(() => clearTimer(k));
     }
 
+    function refused(fault, message, pid) {
+      faulted = fault;
+      backend.refuse({ fault, message, version });
+      say({ kind: 'refused', proc: name, pid, fault, message });
+      return coded(message, 'needs', { needs: fault });
+    }
+
+    function noteResult(p, result) {
+      if (!result.fault) {
+        if (!result.isError) faulted = null;
+        return;
+      }
+      if (result.fault === 'login') faulted = result.fault;
+      say({ kind: 'fault', proc: name, pid: p.pid, fault: result.fault, raw: result.raw });
+    }
+
+    function standBy(result) {
+      if (!backend.prespawn || disposed || ensuring) return;
+      if (result.fault) {
+        if (proc && proc.state === 'down') stopProc(proc);
+        return;
+      }
+      ensure({ budgetUsd: wantBudget }).catch((err) => say({ kind: 'standby-failed', proc: name, message: String(err && err.message ? err.message : err) }));
+    }
+
+    function toolsOpen(inc = incarnation) {
+      return !backend.gated || (!!inc && inc === incarnation && inc === opened && !!proc && proc.state === 'up');
+    }
+
     async function spawnProc(day, budgetUsd) {
       if (disposed) throw coded(`${name} is disposed`, 'disposed');
-      const versionEnv = { ...pick(baseEnv), CLODENT_HOME: clodentHome };
-      const pre = preflight(versionEnv);
+      const pre = backend.preflight({ env: baseEnv });
       needs = pre.needs || null;
       if (pre.version) version = pre.version;
       if (pre.needs) throw coded(pre.message, 'needs', { needs: pre.needs });
-      secret = pre.key;
+      secret = pre.secret;
       reapOrphan();
-      for (const d of [home, clodentHome, procDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
-      fs.writeFileSync(settingsFile, `${JSON.stringify(SETTINGS)}\n`, { mode: 0o600 });
+      for (const d of [home, procDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+      const given = backend.files({ home, procDir });
       spawns += 1;
       const minted = `${hostPid}.${spawns}`;
       const chan = (channelEnv && await channelEnv(name, minted)) || {};
       if (disposed) throw coded(`${name} is disposed`, 'disposed');
       let base = null;
-      if (proxyBase) { try { base = await proxyBase(); } catch { base = null; } }
+      if (proxyBase && backend.routed) { try { base = await proxyBase(); } catch { base = null; } }
       if (disposed) throw coded(`${name} is disposed`, 'disposed');
       const route = typeof base === 'string' && base ? `${base}/agent/${routeName}/anthropic` : null;
-      const childEnv = { ...pick(baseEnv), ...(chan.env || {}), CLODENT_HOME: clodentHome, ANTHROPIC_API_KEY: pre.key, ...(route ? { ANTHROPIC_BASE_URL: route } : {}) };
+      const childEnv = backend.env({ kept: baseEnv, chan, route, pre });
       const spawnModel = wantModel;
-      const next = createProc({
-        bin, env: childEnv, workDir: procDir, coreFile: promptFile, settingsFile, model: spawnModel, effort, budgetUsd, spawn,
+      const next = backend.createProc({
+        bin, env: childEnv, workDir: procDir, coreFile: promptFile, ...given, model: spawnModel, effort, budgetUsd, spawn,
         expectedTools: chan.tools || [], killGroup: groupKill, ...procOptions,
       });
       const started = next.start();
@@ -199,8 +244,11 @@ function createSupervisor({
         if (init && init.version) version = init.version;
       } catch (err) {
         if (proc === next) { proc = null; incarnation = null; }
-        throw coded(redact(err && err.message ? err.message : err), 'spawn');
+        const message = redact(err && err.message ? err.message : err);
+        if (err && err.fault) throw refused(err.fault, message, pid);
+        throw coded(message, 'spawn');
       }
+      opened = minted;
       say({ kind: 'spawn', proc: name, pid, version, day, budgetUsd });
       if (route) routes.set(next, route);
       say(route ? { kind: 'route', proc: name, via: 'wirescope', route } : { kind: 'route', proc: name, via: 'direct' });
@@ -254,7 +302,10 @@ function createSupervisor({
       const p = await up(false);
       const turnModel = runModel;
       const first = await runTurn(p, text, context, timeoutMs);
-      if (!(first.network && routes.has(p))) return first;
+      if (!(first.network && routes.has(p))) {
+        standBy(first);
+        return first;
+      }
       restarting = true;
       let p2;
       try {
@@ -294,7 +345,9 @@ function createSupervisor({
       try {
         result = await run;
       } catch (err) {
-        if (!abortReason) throw coded(redact(err && err.message ? err.message : err), 'turn-failed');
+        const message = redact(err && err.message ? err.message : err);
+        if (err && err.fault) throw refused(err.fault, message, p.pid);
+        if (!abortReason) throw coded(message, 'turn-failed');
       } finally {
         clearTimer(timer);
         inflight = null;
@@ -304,6 +357,7 @@ function createSupervisor({
         if (aborting) await aborting;
         throw Object.assign(abortedError(), { partial: p.lastTurn || null }, result ? { result } : {});
       }
+      noteResult(p, result);
       if (result.budgetStop) {
         say({ kind: 'budget-stop', proc: name, pid: p.pid });
         await stopProc(p);
@@ -334,10 +388,10 @@ function createSupervisor({
     }
 
     function status() {
-      let state = 'down';
+      let state = backend.prespawn && ensuring ? 'starting' : 'down';
       if (proc && proc.state === 'starting') state = 'starting';
       else if (proc && proc.state === 'up') state = inflight || busy ? 'busy' : 'idle';
-      return { proc: state, needs, version, pid: proc ? proc.pid : null };
+      return { proc: state, needs: needs || faulted, version, pid: proc ? proc.pid : null };
     }
 
     function dispose() {
@@ -352,6 +406,7 @@ function createSupervisor({
     }
 
     async function stop() {
+      if (backend.prespawn && ensuring && !inflight && !busy) await ensuring.catch(() => {});
       if (inflight || busy || ensuring || restarting) return false;
       if (proc) await stopProc(proc);
       return true;
@@ -361,7 +416,7 @@ function createSupervisor({
       if (typeof m === 'string' && m) wantModel = m;
     }
 
-    return { ensure, setMessages, turn, abort: () => abortWith('aborted'), status, dispose, stop, incarnation: () => incarnation, useModel, model: () => (proc ? runModel : wantModel) };
+    return { ensure, setMessages, turn, abort: () => abortWith('aborted'), status, dispose, stop, incarnation: () => incarnation, toolsOpen, useModel, model: () => (proc ? runModel : wantModel) };
   }
 
   const handles = {};
@@ -400,4 +455,4 @@ function pick(env) {
   return out;
 }
 
-module.exports = { createSupervisor, BUDGET_FUSE_USD, TURN_TIMEOUT_MS, INTERRUPT_WAIT_MS, WORKER_IDLE_MS };
+module.exports = { createSupervisor, createApiBackend, BUDGET_FUSE_USD, TURN_TIMEOUT_MS, INTERRUPT_WAIT_MS, WORKER_IDLE_MS };

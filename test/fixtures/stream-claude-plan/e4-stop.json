@@ -1,0 +1,58 @@
+{
+ "text": {
+  "groupBefore": [
+   "claude -p",
+   "node clodex-mcp.js"
+  ],
+  "abortToTurnEndMs": 28,
+  "groupGoneMs": 156,
+  "groupAt5s": 0,
+  "callRightAfter": {
+   "res": {
+    "ok": false,
+    "status": "refused",
+    "error": "this session has no validated tool list, so no call is accepted"
+   }
+  },
+  "callAt5s": {
+   "transport": "no-socket",
+   "message": "connect ENOENT"
+  },
+  "outcome": [
+   "aborted"
+  ],
+  "result": {
+   "subtype": "error_during_execution",
+   "is_error": true,
+   "terminal_reason": "aborted_streaming"
+  }
+ },
+ "tool": {
+  "groupBefore": [
+   "claude -p",
+   "node clodex-mcp.js"
+  ],
+  "abortToTurnEndMs": 7,
+  "groupGoneMs": 185,
+  "groupAt5s": 0,
+  "callRightAfter": {
+   "res": {
+    "ok": false,
+    "status": "refused",
+    "error": "this session has no validated tool list, so no call is accepted"
+   }
+  },
+  "callAt5s": {
+   "transport": "no-socket",
+   "message": "connect ENOENT"
+  },
+  "outcome": [
+   "aborted"
+  ],
+  "result": {
+   "subtype": "error_during_execution",
+   "is_error": true,
+   "terminal_reason": "aborted_tools"
+  }
+ }
+}

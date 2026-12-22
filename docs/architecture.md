@@ -241,6 +241,8 @@ bundle), whose packaged form is the Docker image under
   **operator-assistant-chat.js** `createConversation` (the conversation loop, `CORE_FILE`);
   **operator-assistant-launch.js** argv parsing, key read, child env, clodent check;
   **operator-assistant-proc.js** `createProc` (the clodent child, `argvFor`);
+  **operator-assistant-proc-claude.js** `createProc` (one ordinary `claude` process per turn on the operator's plan, its tool-list check and launch line);
+  **operator-assistant-backend-plan.js** `createPlanBackend` (preflight, environment and files for that process; used only by `scripts/assistant-chat.js --backend plan`);
   **operator-assistant-supervisor.js** `createSupervisor` (the worker clodent process and one per pool member, `proc.json` orphan reap);
   **operator-assistant-pool.js** `createPool` (the Assistant's members: cold, warm or working, the four-process cap and its wake queue, each member's system prompt file);
   **operator-assistant-router.js** `route` (`@scope/topic` addressing);
