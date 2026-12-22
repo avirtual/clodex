@@ -577,7 +577,7 @@
 | `handle:opAssistant:log` | a page of the conversation log | none | svc.log | assistant-wiring.test.js |
 | `handle:opAssistant:send` | sends one message as a turn | assistant home | svc.send | assistant-wiring.test.js |
 | `handle:opAssistant:abort` | stops the running turn | none | svc.abort | unpinned |
-| `handle:opAssistant:setConfig` | applies an `enabled`/`acting` patch | assistant config.json | svc.setConfig | assistant-wiring.test.js |
+| `handle:opAssistant:setConfig` | applies a settings patch; `backend` only from the desktop surface | assistant config.json | svc.setConfig | assistant-wiring.test.js |
 | `handle:opAssistant:activity` | a page of acts, jobs and held items, newest first | none | svc.activity | assistant-wiring.test.js |
 | `handle:opAssistant:compare` | the cost comparison table | none | svc.compare | unpinned |
 | `handle:opAssistant:clearUnknown` | abandons an act claim whose outcome is unknown | assistant log | svc.clearUnknown | unpinned |

@@ -2968,7 +2968,7 @@ function registerIpcHandlers(deps) {
     handle('opAssistant:log', viaAssistant((s, q) => s.log(obj(q))));
     handle('opAssistant:send', viaAssistant((s, q) => s.send(obj(q))));
     handle('opAssistant:abort', viaAssistant((s, q) => s.abort(obj(q))));
-    handle('opAssistant:setConfig', viaAssistant((s, patch) => s.setConfig(patch)));
+    handle('opAssistant:setConfig', (e, patch) => viaAssistant((s) => s.setConfig(patch, { desktop: (typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) === 'desktop' }))(e));
     handle('opAssistant:activity', viaAssistant((s, q) => s.activity(obj(q))));
     handle('opAssistant:compare', viaAssistant((s, q) => s.compare(obj(q))));
     handle('opAssistant:clearUnknown', viaAssistant((s, op, q) => s.clearUnknown(op, obj(q))));

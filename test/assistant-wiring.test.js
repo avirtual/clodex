@@ -204,6 +204,36 @@ test('clodent comes from config.json, else CLODEX_ASSISTANT_CLODENT, else cloden
   assert.deepStrictEqual(bins, ['/opt/c/clodent', '/env/clodent', '/usr/local/bin/clodent']);
 });
 
+test('the claude binary of the plan backend comes from config.json, else CLODEX_ASSISTANT_CLAUDE, else claude on PATH', () => {
+  const bins = [];
+  const capture = (o) => { bins.push(o.claudeBin); return { dispose() {} }; };
+  const which = (b) => (b === 'claude' ? '/usr/local/bin/claude' : null);
+  const a = world({ config: { v: 1, enabled: false, claude: '/opt/c/claude' } });
+  createOpAssistant(a.deps({ createService: capture, which, env: { CLODEX_ASSISTANT_CLAUDE: '/env/claude' } }));
+  const b = world();
+  createOpAssistant(b.deps({ createService: capture, which, env: { CLODEX_ASSISTANT_CLAUDE: '/env/claude' } }));
+  createOpAssistant(b.deps({ createService: capture, which, env: {} }));
+  assert.deepStrictEqual(bins, ['/opt/c/claude', '/env/claude', '/usr/local/bin/claude']);
+});
+
+test('the backend is written over the desktop IPC only: the same call from the web, or from no known surface, is refused and writes nothing', async () => {
+  const w = world();
+  const svc = createOpAssistant(w.deps({ fs, which: () => null }));
+  const onDisk = () => JSON.parse(fs.readFileSync(path.join(w.home, 'config.json'), 'utf8')).backend;
+  const from = (surface) => register({ enableOpAssistant: true, getOpAssistant: () => svc, ...(surface ? { surfaceOfSender: () => surface } : {}) }).get('opAssistant:setConfig');
+  const refused = { ok: false, code: 'refused', detail: 'the account the Assistant runs on is chosen only by the operator, at the desktop' };
+  try {
+    assert.deepStrictEqual(await from('desktop')(null, { enabled: true }), { ok: true, problems: [] });
+    assert.deepStrictEqual(await from('web')(null, { backend: 'plan' }), refused);
+    assert.deepStrictEqual(await from(null)(null, { backend: 'plan' }), refused);
+    assert.strictEqual(onDisk(), undefined);
+    assert.deepStrictEqual(await from('desktop')(null, { backend: 'plan' }), { ok: true, problems: [] });
+    assert.strictEqual(onDisk(), 'plan');
+  } finally {
+    svc.dispose();
+  }
+});
+
 test('a service that fails to construct logs once and reads needs error', async () => {
   const warns = [];
   const w = world();
@@ -224,7 +254,7 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; } }));
   const shape = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, typeof v]));
   assert.deepStrictEqual(shape, {
-    home: 'string', accountDir: 'string', bin: 'string', recordsRoot: 'string', records: 'object', ports: 'object', fs: 'object',
+    home: 'string', accountDir: 'string', bin: 'string', claudeBin: 'string', recordsRoot: 'string', records: 'object', ports: 'object', fs: 'object',
     deliverAsOperator: 'function', resolveLead: 'function', ticketOf: 'function', hasTeam: 'function', listTeams: 'object', teamStamp: 'function', leadOf: 'function',
     seatCursor: 'function', seatState: 'function', broadcast: 'function', membersChanged: 'function', proxyBase: 'object', onTicketEvent: 'function', localHolds: 'function', answerLocal: 'function', onHoldEvent: 'function', notify: 'function', log: 'object', peerRows: 'object', peerConnection: 'object', phoneChanged: 'object', opClient: 'object',
   });
@@ -267,7 +297,7 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
   const w = world();
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; }, proxyBase }));
   assert.deepStrictEqual(Object.keys(got).sort(), [
-    'accountDir', 'answerLocal', 'bin', 'broadcast', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'localHolds', 'log', 'membersChanged', 'notify', 'onHoldEvent', 'onTicketEvent', 'opClient', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
+    'accountDir', 'answerLocal', 'bin', 'broadcast', 'claudeBin', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'localHolds', 'log', 'membersChanged', 'notify', 'onHoldEvent', 'onTicketEvent', 'opClient', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
   ]);
   assert.strictEqual(got.proxyBase, proxyBase);
 });

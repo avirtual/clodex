@@ -24,3 +24,7 @@ clodent 0.11.0 reports a refused or reset connection, after its own retries, as
 a result with `is_error: true` and `api_error.type: "network_error"` (message such as
 `fetch failed` from undici); that is the only shape `turn` restarts on.
 `CLAUDE_CODE_GATEWAY_HINT_HEADERS` is not read by clodent, so it is not set.
+
+## dropRow
+
+A backend switch starts the next supervisor on the same `proc.json` while the old one's processes are still closing, so a supervisor that is `over` removes its own row by pid and never writes the whole file.

@@ -79,3 +79,7 @@ On `malformed` the stored cursor is dropped and the stream reopened at once only
 
 ## confirmPeer
 An act calls it at entry and again just before the node's act route, each time with a hello of its own (`helloNow` unshared), so the identity compared is never older than the act. Reads (`guardPeer`) and stream events share one in-flight hello per node. A hello that names no `teamId` for the team refuses nothing: the node's own grant decides. A failed hello refuses an act as unreachable and lets a read go on to the node.
+
+## switchBackend
+
+A turn stopped by the switch can still be inside `build`; `epoch` moves at every `teardown`, so the parts it built for the old supervisor are thrown away although the service holds the lock again.

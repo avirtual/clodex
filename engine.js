@@ -190,9 +190,9 @@ function readOpAssistantConfig(home, fsImpl = fs) {
   } catch { return {}; }
 }
 
-function opAssistantClodent(home, env, which, fsImpl = fs) {
-  const c = readOpAssistantConfig(home, fsImpl).clodent;
-  const want = (typeof c === 'string' && c) || env.CLODEX_ASSISTANT_CLODENT || 'clodent';
+function opAssistantBinary(name, home, env, which, fsImpl = fs) {
+  const c = readOpAssistantConfig(home, fsImpl)[name];
+  const want = (typeof c === 'string' && c) || env[`CLODEX_ASSISTANT_${name.toUpperCase()}`] || name;
   return (which && which(want)) || want;
 }
 
@@ -244,7 +244,7 @@ function createOpAssistant({
     const peerBase = (id) => { const c = peerConnection(id); return c && typeof c.url === 'string' ? c.url : null; };
     const peer = peerConnection ? choosePeerPorts({ peer: createPeerPorts({ connection: peerConnection }), remote: createRemotePorts({ client: opClient, baseUrlOf: peerBase }), connected: (id) => opClient.stored(id) || opClient.probed(id) === 'unscoped', probe: reachVia(opClient) }) : null;
     const svc = createService({
-      home, accountDir: path.join(registryDir, 'accounts', 'api'), bin: opAssistantClodent(home, env, which, fsImpl),
+      home, accountDir: path.join(registryDir, 'accounts', 'api'), bin: opAssistantBinary('clodent', home, env, which, fsImpl), claudeBin: opAssistantBinary('claude', home, env, which, fsImpl),
       recordsRoot, records: clodexRecords, ports: { local, peer }, fs: fsImpl, opClient,
       peerRows, peerConnection,
       deliverAsOperator: (seat, text, opts) => manager.deliverAsOperator(seat, text, opts),
@@ -279,10 +279,10 @@ function createOpAssistant({
       phoneChanged,
       log,
     });
-    const setConfig = (patch) => {
+    const setConfig = (patch, from) => {
       const dry = patch && typeof patch === 'object' && patch.enabled === true && !('acting' in patch)
         && !('acting' in readOpAssistantConfig(home, fsImpl));
-      return svc.setConfig(dry ? { ...patch, acting: 'dry' } : patch);
+      return svc.setConfig(dry ? { ...patch, acting: 'dry' } : patch, from);
     };
     return { ...svc, setConfig, waitingInbox: (q) => local.inbox({ team: q.team, unread: true, limit: q.limit, waiting: true, may: q.may || null, questionsFrom: q.questionsFrom || 0 }) };
   } catch (e) {

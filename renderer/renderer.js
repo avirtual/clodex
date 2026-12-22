@@ -305,7 +305,7 @@ document.addEventListener('pointerdown', () => sidebarHold.unhold('menu'), true)
 document.addEventListener('keydown', () => sidebarHold.unhold('menu'), true);
 const terminalContainer = document.getElementById('terminal-container');
 const emptyState = document.getElementById('empty-state');
-const assistantConsole = mountAssistantConsole({ api: window.api, doc: document, onShow: () => updateSidebarActive() });
+const assistantConsole = mountAssistantConsole({ api: window.api, doc: document, onShow: () => updateSidebarActive(), web: Boolean(window.__CLODEX_WEB__) });
 const dialogOverlay = document.getElementById('dialog-overlay');
 const inputName = document.getElementById('input-name');
 const inputType = document.getElementById('input-type');
