@@ -82,7 +82,7 @@ function createPluginHostEngine(deps) {
   const LIB_GIT_WITHHELD = new Set([
     'addBranchWorktree', 'deleteBranch', 'deleteBranchIfAt', 'isMerged', 'diffText', 'diffNames', 'mergeBase', 'fileAt', 'mergeNoFf', 'mergeCheck', 'revertCommit',
     'initRepo', 'hasCommit', 'checkoutDetached', 'headSha', 'headShaSync', 'headLogSync', 'linkedTreeSync', 'mergeBaseSync', 'currentBranchSync',
-    'defaultBranchSync', 'mergeTargetFor', 'mergeTargetForSync', 'localBranches', 'revParse', 'revParseSync', 'refState', 'relativizeWorktreePointers', 'relativePointersRefusal', 'git',
+    'defaultBranchSync', 'mergeTargetFor', 'mergeTargetForSync', 'localBranches', 'revParse', 'revParseSync', 'refState', 'relativizeWorktreePointers', 'relativePointersRefusal', 'commonDir', 'git',
   ]);
   const libGitWorktree = Object.freeze(Object.fromEntries(
     Object.keys(gitWorktree || {})
