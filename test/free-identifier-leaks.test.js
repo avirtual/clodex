@@ -97,6 +97,7 @@ const SCANNED_MODULES = [
   'intent-scanner.js',
   'host-stamp.js',
   'electron-child.js',
+  'inspector-guard.js',
   'intent-catalog.js',
   'intent-registry.js',
   'intent-socket.js',

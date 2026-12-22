@@ -42,6 +42,10 @@ npm start              # dev mode
 
 `npm run dev` is the same thing with `CLODEX_DEV=1`.
 
+Clodex refuses to start with `--inspect` and ignores `SIGUSR1`, so no other local
+process can attach a debugger to it. To debug the main process yourself, run
+`CLODEX_ALLOW_INSPECTOR=1 npm start -- --inspect`.
+
 ### Desktop shortcuts
 
 | Shortcut | Action |

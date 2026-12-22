@@ -16,6 +16,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { relaunchOptions } = require('./inspector-guard');
 
 // Main-process modules live flat at the repo root (main.js, engine.js, …) plus
 // the wire/ dir. Editing any of them requires a relaunch. The renderer/ tree is
@@ -66,8 +67,7 @@ function installDevReload({ app, BrowserWindow, onRelaunch }) {
     relaunching = true;
     log(`main changed (${file}) → relaunching app`);
     try { onRelaunch && onRelaunch(); } catch (e) { log('shutdown hook threw:', e.message); }
-    // Carry the same argv (incl. CLODEX_DEV via env) into the fresh process.
-    app.relaunch();
+    app.relaunch(relaunchOptions());
     app.exit(0);
   }, 200);
 

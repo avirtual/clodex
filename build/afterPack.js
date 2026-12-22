@@ -3,6 +3,7 @@
 const { execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses');
 
 exports.default = async function afterPack(context) {
   if (context.electronPlatformName !== 'darwin') return;
@@ -29,6 +30,9 @@ exports.default = async function afterPack(context) {
     console.error('  • chmod spawn-helper failed:', e.message);
     throw e;
   }
+
+  await flipFuses(appPath, { version: FuseVersion.V1, [FuseV1Options.EnableNodeCliInspectArguments]: false });
+  console.log('  • fuse EnableNodeCliInspectArguments off');
 
   console.log(`  • ad-hoc signing ${appPath}`);
   try {

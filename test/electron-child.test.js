@@ -67,10 +67,10 @@ test('browser-pane declares that it requires electron', () => {
   assert.deepStrictEqual(manifest.requires, ['electron']);
 });
 
-test('main.js dispatches the child flag before anything else, including the electron destructure', () => {
+test('main.js dispatches the child flag right after the inspector guard, before the electron destructure', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.ok(src.startsWith("const electronChild = require('./electron-child').childScriptFromArgv(process.argv);\n"));
+  assert.ok(src.startsWith("require('./inspector-guard').installInspectorGuard();\nconst electronChild = require('./electron-child').childScriptFromArgv(process.argv);\n"));
   assert.ok(src.indexOf('  return;\n}\n') < src.indexOf("require('electron');"));
 });

@@ -1,4 +1,5 @@
 'use strict';
+require('./inspector-guard').installInspectorGuard();
 // headless-main.js — the plain-Node entrypoint (`node headless-main.js`), the
 // second host of engine.js (main.js being the Electron one). No Electron, no
 // Xvfb: for the Linux spokes / future k8s. It resolves userDataPath + the

@@ -108,6 +108,9 @@ run node scripts/electron-smoke.js || die "electron smoke failed — wire/ uses 
 step "Renderer smoke (index.html startup and menu dialogs)"
 run node scripts/renderer-smoke.js || die "renderer smoke failed — the renderer throws on startup, never renders the sidebar, or a menu dialog fails on open"
 
+step "Inspector probe (SIGUSR1 and --inspect against main.js)"
+run node scripts/inspector-probe.js || die "inspector probe failed — another local process can open a debugger in the app's main process"
+
 CUR_VERSION="$(node -p "require('./package.json').version")"
 RESUME=""
 if git tag --points-at HEAD | grep -qx "v$CUR_VERSION"; then
@@ -317,6 +320,9 @@ if [ "$HAS_DMG_ASSET" = 0 ]; then
 
   step "DMG child probe"
   run bash scripts/dmg-child-probe.sh "$DMG" || die "the packaged app cannot boot a plugin Electron child — do not ship this DMG"
+
+  step "DMG inspector probe"
+  run node scripts/inspector-probe.js "$DMG" || die "the packaged app opens a debugger port, or dies, on SIGUSR1 or an inspect flag — do not ship this DMG"
 fi
 
 # --- commit, tag, push -----------------------------------------------------

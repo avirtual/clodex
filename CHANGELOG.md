@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - An agent that repeats a successful send through the Clodex MCP tools is no longer told the call failed three times.
+- The app's main process no longer opens a debugger port when another local process signals it.
 
 ## 5.274.0 — 2026-12-22
 

@@ -300,6 +300,18 @@ test('release: the DMG child probe runs right after the pty probe, before anythi
   assert.ok(tag > 0 && child < tag, 'the child probe must run before the tag');
 });
 
+test('release: the inspector probe runs in the preflight and again on the built DMG before the commit', () => {
+  const src = fs.readFileSync(SCRIPT, 'utf-8');
+  const dev = src.indexOf('run node scripts/inspector-probe.js || die ');
+  const bump = src.indexOf('CUR_VERSION="$(node -p');
+  const child = src.indexOf('run bash scripts/dmg-child-probe.sh "$DMG" || die ');
+  const dmg = src.indexOf('run node scripts/inspector-probe.js "$DMG" || die ');
+  const commit = src.indexOf('git commit');
+  assert.ok(dev > 0 && dev < bump, 'the dev inspector probe left the preflight');
+  assert.ok(child > 0 && dmg > child, 'the DMG inspector probe is gone — nothing proves the packaged fuse');
+  assert.ok(dmg < commit, 'the DMG inspector probe must run before the release commit');
+});
+
 test('release: the cloud review launches after the image publish and before Done', () => {
   const src = fs.readFileSync(SCRIPT, 'utf-8');
   const publish = src.indexOf('run "$(dirname "$0")/publish-image.sh"');
@@ -455,6 +467,7 @@ function releaseFixture() {
     '.gitignore': 'dist/\n',
     'scripts/electron-smoke.js': '',
     'scripts/renderer-smoke.js': '',
+    'scripts/inspector-probe.js': '',
     'scripts/release.sh': fs.readFileSync(SCRIPT, 'utf-8'),
   };
   for (const s of ['dmg-pty-probe.sh', 'dmg-child-probe.sh', 'prune-releases.sh', 'publish-image.sh', 'cloud-review.sh']) {
