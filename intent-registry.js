@@ -199,7 +199,7 @@ function reviewerToken(argToks) {
 }
 
 function parseTask(cleaned) {
-  const m = cleaned.match(/^\[agent:task\s+(add|assign|start|done|reject|respec|cancel|accept|park|verify|retry|list)\b([^\]]*)\]\s*(.*)/s);
+  const m = cleaned.match(/^\[agent:task\s+(add|assign|start|done|reject|respec|cancel|accept|park|verify|unhold|retry|list)\b([^\]]*)\]\s*(.*)/s);
   if (!m) return null;
   const sub = m[1];
   const argToks = m[2].trim().split(/\s+/).filter(Boolean);
@@ -504,7 +504,7 @@ const CORE_ROWS = [
   { type: 'team-review', parse: parseTeamReview, bodyMode: GREEDY },
   { type: 'review-done', parse: parseReviewDone, bodyMode: GREEDY },
   { type: 'reboot', parse: parseReboot, bodyMode: NONE },
-  { type: 'task', parse: parseTask, bodyMode: (i) => (i.sub === 'add' || i.sub === 'done' || i.sub === 'reject' || i.sub === 'respec' || i.sub === 'cancel' || i.sub === 'accept' || (i.sub === 'verify' && i.home) ? 'greedy' : 'none') },
+  { type: 'task', parse: parseTask, bodyMode: (i) => (i.sub === 'add' || i.sub === 'done' || i.sub === 'reject' || i.sub === 'respec' || i.sub === 'cancel' || i.sub === 'accept' || i.sub === 'unhold' || (i.sub === 'verify' && i.home) ? 'greedy' : 'none') },
   { type: 'permit', parse: parsePermit, bodyMode: NONE },
   { type: 'team-create', parse: parseTeamCreate, bodyMode: GREEDY },
   { type: 'team', parse: parseTeam, bodyMode: teamBodyMode },
