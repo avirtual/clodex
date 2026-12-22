@@ -4348,10 +4348,9 @@ function createSessionManager(deps) {
       }
       this._foldSeatCost(s);
       try { this._stampSeatCost(s, 'kill'); } catch {}
-      if (!respawn) {
-        getPersistence().remove(name);
-        this._dropExecRuns(name);
-      } else s._respawning = true;
+      if (!respawn) getPersistence().remove(name);
+      else s._respawning = true;
+      if (!respawn) this._dropExecRuns(name);
       this._bindHold(name);
       if (s.stream) { s._streamStopping = true; s.stream.kill(); return; }
       const ptyPid = s.pty.pid;
