@@ -4,7 +4,7 @@ const childProcess = require('child_process');
 const crypto = require('crypto');
 const { StringDecoder } = require('string_decoder');
 const { groupKill } = require('./stream-seat.js');
-const { versionAtLeast } = require('./operator-assistant-proc.js');
+const { versionAtLeast, PROGRESS_TYPES } = require('./operator-assistant-proc.js');
 
 const MIN_VERSION = '2.1.355';
 const SERVER = 'clodex';
@@ -157,7 +157,7 @@ function classify({ raw, status = null }, { errorCode = '', plan = null }, nowMs
 function createProc({
   bin, env, workDir, coreFile, mcpConfig, model, effort, spawn = childProcess.spawn,
   initTimeoutMs = INIT_TIMEOUT_MS, turnTimeoutMs = TURN_TIMEOUT_MS, stopTimeoutMs = STOP_TIMEOUT_MS,
-  expectedTools = [], killGroup = groupKill, randomId = crypto.randomUUID, partial = false, onEvent = null, now = Date.now,
+  expectedTools = [], killGroup = groupKill, randomId = crypto.randomUUID, partial = false, onEvent = null, onProgress = () => {}, now = Date.now,
 }) {
   let child = null;
   let pending = null;
@@ -227,6 +227,7 @@ function createProc({
       state.value = 'up';
       return settle('resolve', state.init);
     }
+    if (PROGRESS_TYPES.includes(o.type) || (o.type === 'system' && o.subtype === 'api_retry')) onProgress();
     if (o.type === 'rate_limit_event' && o.rate_limit_info) pending.seen.plan = o.rate_limit_info;
     else if (o.type === 'assistant') onAssistant(o);
     else if (o.type === 'result') onResult(o);

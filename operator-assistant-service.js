@@ -1252,6 +1252,13 @@ function createService({
     return !h || typeof h.toolsOpen !== 'function' || h.toolsOpen(incarnation);
   }
 
+  function answerCall(parts, name, incarnation, req, ctl) {
+    if (!toolsOpen(name, incarnation)) return NOT_VALIDATED;
+    const h = typeof supervisor.handle === 'function' ? supervisor.handle(name) : null;
+    const run = (c) => parts.tools.handle(parts.conv.proc(name, incarnation), req, c);
+    return h && typeof h.hostCall === 'function' ? h.hostCall({ incarnation, tool: req && req.tool }, ctl, run) : run(ctl);
+  }
+
   async function channelEnv(name, incarnation) {
     if (!name.startsWith('@')) {
       const ch = built && built.channels[name];
@@ -1264,7 +1271,7 @@ function createService({
     try {
       ch = await createChannel({
         net, fs, crypto, dir: path.join(home, 'chan', chanDir(name.slice(1))), catalog, log,
-        handle: (req, ctl) => (toolsOpen(name, incarnation) ? parts.tools.handle(parts.conv.proc(name, incarnation), req, ctl) : NOT_VALIDATED),
+        handle: (req, ctl) => answerCall(parts, name, incarnation, req, ctl),
       });
     } catch (e) {
       socketPathBad = !!(e && e.name === 'SocketPathError');
@@ -1524,7 +1531,7 @@ function createService({
           for (const name of PROCS) {
             parts.channels[name] = await createChannel({
               net, fs, crypto, dir: path.join(home, 'chan', name), catalog, log,
-              handle: (req, ctl) => (toolsOpen(name) ? parts.tools.handle(parts.conv.proc(name), req, ctl) : NOT_VALIDATED),
+              handle: (req, ctl) => answerCall(parts, name, undefined, req, ctl),
             });
           }
         } catch (e) {
