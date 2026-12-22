@@ -1,3 +1,4 @@
+require('./inspector-guard').installInspectorGuard();
 const electronChild = require('./electron-child').childScriptFromArgv(process.argv);
 if (electronChild) {
   require('./electron-child').runChild(electronChild, require('electron'), process.argv);
@@ -21,6 +22,7 @@ const { DEFAULT_WORKSPACE_ID, THEME_KEYS } = require('./catalogs');
 const { createEngine } = require('./engine');
 const { writeHostStamp } = require('./host-stamp');
 const { childSpawnSpec } = require('./electron-child');
+const { relaunchOptions } = require('./inspector-guard');
 
 const sandboxedChildWindow = () => ({
   action: 'allow',
@@ -175,7 +177,7 @@ async function checkForUpdate(silent = true) {
 
 function restartClodex() {
   quitGuard.passThrough();
-  setTimeout(() => { app.relaunch(); app.quit(); }, 500);
+  setTimeout(() => { app.relaunch(relaunchOptions()); app.quit(); }, 500);
 }
 
 const { classifyRestart, createIdleWaiter, giveUpBody, restartDetail, pendingDetail, createQuitGuard, quitGiveUpBody, restartWaitLogLine } = require('./restart-waiter');
