@@ -5,7 +5,7 @@
 One record per (repository, target ref), and the record is also the exclusive
 claim: a file in any state, readable or not, blocks every other merge onto its ref.
 
-No function throws on a filesystem error except `owner`; each returns
+Only `owner` throws, on a missing ceiling. A failed read or write comes back as
 `{ ok: false, error }`, and the caller must treat every `ok: false` from `claim`
 as "do not merge". `held` tells a taken ref from a claim that could not be
 written (`held: null`).
