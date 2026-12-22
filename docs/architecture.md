@@ -304,7 +304,9 @@ bundle), whose packaged form is the Docker image under
 - **loop-stall.js** — `createLoopStall`: a repeating unref'd timer that
   logs `main process blocked for <ms> ms` under the `loop` tag when a tick
   fires a second or more late, rate-bound to one line per 10 s, with
-  `stats()`. engine.js starts it and stops it in `shutdown`; see
+  `stats()`. engine.js starts it and stops it in `shutdown`. `loopWork` is
+  the process-wide label book the line reads: `run(label, fn)` around a
+  synchronous section, `span(label, log)` around an async one; see
   telemetry.md §8.
 - **proc-memory.js** — process-tree memory: `treeRssBytes` (pure, RSS summed
   over each root pid and its descendants) and `sample` (one `ps` call for all
