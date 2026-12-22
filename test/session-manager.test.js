@@ -7121,6 +7121,7 @@ function mkTasks(extra = {}) {
   const overrides = {
     fs: fsReal, path: pathReal, countPending: countPendingReal,
     REGISTRY_DIR: home,
+    mergeHold: require('./lib/merge-hold-fixture').testMergeHold(),
     // Injected because the stall alarm reads the seat's transcript through it.
     // Left out, `pathFor` is undefined inside the manager and the evidence probe
     // throws into its own best-effort catch — the alarm still fires, so the only

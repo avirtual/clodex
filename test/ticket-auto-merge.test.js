@@ -6753,7 +6753,7 @@ test('t2944: a home verify that does not decide keeps its reason in the record\'
 });
 
 for (const [verb, body] of [['verify', ''], ['unhold', 'I reverted it']]) {
-  test(`t2944: _settleHeldMerge — after a manual revert the hold stays; task ${verb} ends it, says the merge is gone, and closes nothing out`, async () => {
+  test(`t2944: _settleHeldMerge, _mergeFate — after a manual revert the hold stays; task ${verb} ends it, says the merge is gone, and closes nothing out`, async () => {
     const { repo, f, sha } = await heldFixture({}, []);
     git(repo.dir, ['revert', '--no-edit', '-m', '1', sha]);
     const revert = f.masterHead();
@@ -6824,7 +6824,7 @@ test('t2944: _suiteVeto, _acceptHold — accept is refused while the record name
   assert.deepStrictEqual(branchList(gone.repo), ['master', 'tl-1'], 'a merge that was reverted by hand is not torn down as landed');
 });
 
-test('t2944: _taskUnhold — ends the hold without a run: who, when, the tip and the reason are recorded, the ticket closes as not verified, and the waiting merge starts', async () => {
+test('t2944: _taskUnhold, _heldWaiters — ends the hold without a run: who, when, the tip and the reason are recorded, the ticket closes as not verified, and the waiting merge starts', async () => {
   const { repo, f, sha, park } = await heldFixture();
   await park();
   plantRunner(repo, 'green');
@@ -6846,7 +6846,7 @@ test('t2944: _taskUnhold — ends the hold without a run: who, when, the tip and
   assert.doesNotMatch(first.body, /Suite on master after the merge|\n\[agent:task cancel/);
 });
 
-test('t2944: verify and unhold refuse what they may not do, and leave the record as it is', async () => {
+test('t2944: _heldTrunkOf — verify and unhold refuse what they may not do, and leave the record as it is', async () => {
   const { repo, f, file } = await heldFixture();
   const bytes = fsReal.readFileSync(file, 'utf8');
   trunkBranch(repo, 9);
@@ -7026,6 +7026,9 @@ test('t2944: _leftUnverified — a ticket sent back after its merge can still en
   await leadVerb(f, 'verify');
   assert.deepStrictEqual([f.one(), f.landed().length, holdOf(repo), f.masterHead(), branchList(repo)], [row, 0, null, sha, ['master', 'tl-1']]);
 
+});
+
+test('t2944: a later round of the ticket the record names, parked behind its own first merge, is not closed out when the hold ends: it merges', async () => {
   const again = await heldFixture({}, []);
   const tip = commitOnBranch(again.repo.dir, 'tl-1', 'rework.txt', 'round 2\n');
   again.f.tstore.save(again.f.team.root, again.f.tstore.load(again.f.team.root).map(({ mergeError, mergeHold, ...t }) => ({

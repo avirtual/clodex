@@ -68,6 +68,7 @@ function mkFixture({ maxHands, env = {}, cpus = 6, extraRoles = {} } = {}) {
     env,
     setTeamMaxHands: (name, v) => { team.maxHands = v; return team; },
     gitWorktree: require('../git-worktree'),
+    mergeHold: require('./lib/merge-hold-fixture').testMergeHold(),
   };
   const SessionManager = createSessionManager(deps);
   const m = new SessionManager();
