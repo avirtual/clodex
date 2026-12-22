@@ -378,4 +378,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { main, localPortDeps, SCRIPT_LEAVES_OUT };
+module.exports = { main, localPortDeps, watchSignals, drain, SCRIPT_LEAVES_OUT };
