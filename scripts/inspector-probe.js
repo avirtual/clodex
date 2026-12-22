@@ -59,6 +59,9 @@ function probeOnce({ execPath, isPackaged, allow = false, args = [], nodeOptions
       result.alive = child.exitCode === null && child.signalCode === null;
       child.stdin.write('quit\n');
     };
+    const settleIfOpened = () => {
+      if (result.ready && !result.ready.guarded && LISTENING.test(result.stderr)) settle();
+    };
     child.stdin.on('error', () => {});
     child.stdout.on('data', (d) => {
       stdout += d;
@@ -66,14 +69,14 @@ function probeOnce({ execPath, isPackaged, allow = false, args = [], nodeOptions
       for (const line of lines.slice(seen)) {
         if (!line.startsWith('PROBE ')) continue;
         const msg = JSON.parse(line.slice(6));
-        if (msg.ready) { result.ready = msg; child.kill('SIGUSR1'); }
+        if (msg.ready) { result.ready = msg; child.kill('SIGUSR1'); settleIfOpened(); }
         if (msg.signalled) { result.signalled = msg; settle(); }
       }
       seen = lines.length;
     });
     child.stderr.on('data', (d) => {
       result.stderr += d;
-      if (result.ready && !result.ready.guarded && LISTENING.test(result.stderr)) settle();
+      settleIfOpened();
     });
     child.on('error', reject);
     child.on('close', (code, signal) => {
