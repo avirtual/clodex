@@ -3061,7 +3061,7 @@ test('t770: a spawner on NO team spawning a team\'s lead by name boots it on clo
   await tick();
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
   const a = f.created[0];
-  assert.deepStrictEqual(a[3], ['--model', 'claude-opus-5-5[1m]'], 'the template\'s 1M model pin rides through to argv');
+  assert.deepStrictEqual(a[3], ['--model', 'claude-opus-5-6[1m]'], 'the template\'s 1M model pin rides through to argv');
   assert.deepStrictEqual(a[12], ['*'], 'every skill off');
   assert.deepStrictEqual(a[16], ['clodex-team', 'clodex-monitor', 'clodex-run-tests'],
     'the grants without which the lead cannot run its own roster or suite');
@@ -3080,7 +3080,7 @@ test('t770: a team created WITH the seeded lead.template boots the same lead as 
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: f.projectRoot });
   await tick();
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
-  assert.deepStrictEqual(f.created[0][3], ['--model', 'claude-opus-5-5[1m]'], 'the template\'s 1M model pin rides through to argv');
+  assert.deepStrictEqual(f.created[0][3], ['--model', 'claude-opus-5-6[1m]'], 'the template\'s 1M model pin rides through to argv');
   assert.match(f.replies.at(-1), /via template "clodex-team-lead" \(lead of team acme\)/);
 });
 
@@ -3096,7 +3096,7 @@ test('t770: a lead spawned into a SUBDIRECTORY of the team root still resolves i
   f.m._handleSpawnIntent(f.spawner, { name: 'acme-lead', cwd: deep });
   await tick();
   assert.strictEqual(f.created.length, 1, 'ENTER: create() must have been reached');
-  assert.deepStrictEqual(f.created[0][3], ['--model', 'claude-opus-5-5[1m]'], 'the template\'s 1M model pin rides through to argv');
+  assert.deepStrictEqual(f.created[0][3], ['--model', 'claude-opus-5-6[1m]'], 'the template\'s 1M model pin rides through to argv');
   assert.deepStrictEqual(f.created[0][12], ['*'], 'the lead template still applied');
   assert.strictEqual(f.created[0][2], pathReal.resolve(deep), 'and the spawn\'s cwd is what the seat gets');
 });
@@ -11914,15 +11914,15 @@ function mkTeamModel({ roles = { hand: { brief: 'the hand', template: 'clodex-te
 test('t767: role-set hand model:opus derives templates/hand.json from the library base and repoints the role', () => {
   const f = mkTeamModel();
   f.m._handleTeam(f.seat, { type: 'team', sub: 'role-set', name: 'hand', model: 'opus', body: '' });
-  assert.deepStrictEqual(f.readTpl('hand'), { ...f.shippedHand, name: 'hand', extraArgs: ['--model', 'claude-opus-5-5[1m]'] },
+  assert.deepStrictEqual(f.readTpl('hand'), { ...f.shippedHand, name: 'hand', extraArgs: ['--model', 'claude-opus-5-6[1m]'] },
     'the whole derived object landed on disk, not a hand-edited subset');
   assert.strictEqual(f.tm.loadManifest('team').roles.hand.template, 'hand', 'the role now points at its own derived copy');
-  assert.ok(/derived from clodex-team-hand with --model claude-opus-5-5\[1m\]/.test(f.last()), f.last());
+  assert.ok(/derived from clodex-team-hand with --model claude-opus-5-6\[1m\]/.test(f.last()), f.last());
 
   f.m._handleTeam(f.seat, { type: 'team', sub: 'role-set', name: 'hand', model: 'sonnet', body: '' });
-  assert.deepStrictEqual(f.readTpl('hand').extraArgs, ['--model', 'claude-sonnet-5-5[1m]'],
+  assert.deepStrictEqual(f.readTpl('hand').extraArgs, ['--model', 'claude-sonnet-5-6[1m]'],
     're-deriving from the own copy leaves exactly one --model pair, not two');
-  assert.ok(/derived from hand with --model claude-sonnet-5-5\[1m\]/.test(f.last()), f.last());
+  assert.ok(/derived from hand with --model claude-sonnet-5-6\[1m\]/.test(f.last()), f.last());
 });
 
 test('t1076: model: on a CODEX template takes a model id verbatim and refuses an alias', () => {
@@ -11982,13 +11982,13 @@ test('t767: a bad alias, a missing base, and every refusal the mutator would rai
 test('t767: a mutator throw on a role that already owns its derived template restores the prior bytes', () => {
   const f = mkTeamModel();
   f.m._handleTeam(f.seat, { type: 'team', sub: 'role-set', name: 'hand', model: 'sonnet', body: '' });
-  assert.deepStrictEqual(f.readTpl('hand').extraArgs, ['--model', 'claude-sonnet-5-5[1m]'], 'setup: hand owns its own derived template');
+  assert.deepStrictEqual(f.readTpl('hand').extraArgs, ['--model', 'claude-sonnet-5-6[1m]'], 'setup: hand owns its own derived template');
   const before = fsReal.readFileSync(f.tplFile('hand'));
   const teamBefore = f.teamJsonBytes();
 
   f.m._handleTeam(f.seat, { type: 'team', sub: 'role-set', name: 'hand', model: 'opus', dispatch: 'wortree', body: '' });
   assert.match(f.last(), /error: role "hand" dispatch must be one of/);
-  assert.deepStrictEqual(f.readTpl('hand').extraArgs, ['--model', 'claude-sonnet-5-5[1m]'],
+  assert.deepStrictEqual(f.readTpl('hand').extraArgs, ['--model', 'claude-sonnet-5-6[1m]'],
     'the live template still runs sonnet — an error: reply must not leave the role on a different model');
   assert.deepStrictEqual(fsReal.readFileSync(f.tplFile('hand')), before, 'byte-identical, not merely equivalent');
   assert.deepStrictEqual(f.teamJsonBytes(), teamBefore);
@@ -12046,7 +12046,7 @@ test('t1222: role-set hand effort:xhigh derives templates/hand.json with the fie
 test('t1222: model: and effort: on one role-set land in the same derived template', () => {
   const f = mkTeamModel();
   f.m._handleTeam(f.seat, { type: 'team', sub: 'role-set', name: 'hand', model: 'opus', effort: 'high', body: '' });
-  assert.deepStrictEqual(f.readTpl('hand'), { ...f.shippedHand, name: 'hand', extraArgs: ['--model', 'claude-opus-5-5[1m]'], effort: 'high' });
+  assert.deepStrictEqual(f.readTpl('hand'), { ...f.shippedHand, name: 'hand', extraArgs: ['--model', 'claude-opus-5-6[1m]'], effort: 'high' });
 });
 
 test('t1222: a bad effort, and effort on the lead, each write nothing', () => {
@@ -12487,7 +12487,7 @@ test('t782 create: a caller with NO spawn grant still gets the lead spawned, on 
   assert.strictEqual(f.created.length, 1, 'ENTER: create() was reached — every assertion below reads its argv');
   assert.strictEqual(f.created[0][0], 'shop-lead', 'the team\'s lead seat');
   assert.strictEqual(f.created[0][2], pathReal.resolve(f.projectRoot), 'in the team root');
-  assert.deepStrictEqual(f.created[0][3], ['--model', 'claude-opus-5-5[1m]'], 'the template\'s 1M model pin rides through to argv');
+  assert.deepStrictEqual(f.created[0][3], ['--model', 'claude-opus-5-6[1m]'], 'the template\'s 1M model pin rides through to argv');
   assert.deepStrictEqual(f.created[0][12], ['*'],
     'every skill off, as the lead template says — the resolution really ran');
   assert.deepStrictEqual(f.created[0][16], ['clodex-team', 'clodex-monitor', 'clodex-run-tests'],

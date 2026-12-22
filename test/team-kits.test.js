@@ -247,7 +247,7 @@ test('createTeam with kit:default writes the default hand template, whole', () =
     denyBuiltins: [],
     disabledTools: libTools,
     disabledSkills: ['*'],
-    extraArgs: ['--model', 'claude-opus-5-5[1m]'],
+    extraArgs: ['--model', 'claude-opus-5-6[1m]'],
     injectSkills: [],
     systemPromptFile: null,
     appendPromptFiles: ['team-project'],
