@@ -53,7 +53,7 @@
 // wire-shadow.jsonl + wire-shadow-diag.jsonl (the global wire log, split into a
 // 14-day bulk lane and a kept-forever diagnostics lane — wire/shadow-log.js is
 // the authority on which records go where and why),
-// codex-session-hook.sh (shared Codex hook, routed by $WB_WRAP_NAME), setup.json.
+// codex-session-hook.sh (shared Codex hook, routed by $WB_WRAP_NAME), setup.json, host-id.
 //
 // SEAT LAYOUT. A seat's durable state is collecting into ONE dir,
 // sessions/<seat>/ (seatDirFor, a subdir per SEAT_KINDS entry), reached through
