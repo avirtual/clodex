@@ -373,7 +373,7 @@ test('mount builds #clx-menubar under #main and tags it .has-web-menubar', () =>
 const STATUS_ONE = { ok: true, plugins: [{ id: 'demo', name: 'Demo', enabled: true }], problems: [] };
 
 test('buildPluginsMenu returns null on every "nothing to show" state', () => {
-  const ctx = { emit() {}, pluginStatus: async () => null, setPluginEnabled() {} };
+  const ctx = { emit() {}, pluginStatus: async () => null };
   assert.strictEqual(buildPluginsMenu(null, ctx), null, 'no status at all (no transport)');
   assert.strictEqual(buildPluginsMenu({ ok: false, error: 'no host' }, ctx), null, 'a refusal is not a menu');
   assert.strictEqual(buildPluginsMenu({ ok: true, plugins: [], problems: [] }, ctx), null,
@@ -382,14 +382,13 @@ test('buildPluginsMenu returns null on every "nothing to show" state', () => {
 });
 
 test('buildPluginsMenu appears for a plugin OR for a problem alone', () => {
-  const ctx = { emit() {}, pluginStatus: async () => null, setPluginEnabled() {} };
+  const ctx = { emit() {}, pluginStatus: async () => null };
   assert.ok(buildPluginsMenu(STATUS_ONE, ctx), 'one plugin is enough');
   assert.ok(buildPluginsMenu({ ok: true, plugins: [], problems: [{ dir: 'broken' }] }, ctx),
     'a refused directory alone still earns the menu — it is the only place it is visible');
 });
 
-test('the Plugins menu toggles enablement and offers the shared dialog', async () => {
-  const toggles = [];
+test('the Plugins menu shows enablement without a toggle and offers the shared dialog', async () => {
   const emits = [];
   const status = {
     ok: true,
@@ -403,7 +402,6 @@ test('the Plugins menu toggles enablement and offers the shared dialog', async (
   const ctx = {
     emit: (ch) => emits.push(ch),
     pluginStatus: async () => status,
-    setPluginEnabled: (id, on) => toggles.push([id, on]),
   };
   const menu = buildPluginsMenu(status, ctx);
   assert.equal(menu.label, 'Plugins');
@@ -417,10 +415,10 @@ test('the Plugins menu toggles enablement and offers the shared dialog', async (
   assert.match(rows[1].label, /^○ Off One$/);
   assert.match(rows[2].label, /^● Held — held back after 2 failed launches$/);
   assert.equal(rows[3].label, 'bad-dir — not loaded');
-  assert.equal(rows[3].disabled, true, 'no toggle: there is no id to key one by');
+  assert.equal(rows[3].disabled, true);
 
-  rows[0].run(); rows[1].run();
-  assert.deepEqual(toggles, [['demo', false], ['off', true]], 'each row toggles to the opposite state');
+  assert.deepEqual(rows.slice(0, 3).map((r) => [r.disabled, r.run]), [[true, undefined], [true, undefined], [true, undefined]],
+    'the web host refuses a plugin toggle, so no row offers one');
 
   const manage = rows[rows.length - 1];
   assert.equal(manage.label, 'Manage Plugins…');
@@ -434,7 +432,6 @@ test('the Plugins menu re-reads status on every open, so a checkbox cannot go st
   const ctx = {
     emit() {},
     pluginStatus: async () => ({ ok: true, plugins: [{ id: 'demo', name: 'Demo', enabled }], problems: [] }),
-    setPluginEnabled() {},
   };
   const menu = buildPluginsMenu(STATUS_ONE, ctx);
   assert.match((await menu.items())[0].label, /^● /);
@@ -459,7 +456,6 @@ function mountWithPlugins(status) {
   global.window = {
     api: {
       pluginInvoke: async () => (typeof status === 'function' ? status() : status),
-      pluginSetEnabled: async () => ({ ok: true }),
       onPluginEvent: (cb) => listeners.push(cb),
     },
   };

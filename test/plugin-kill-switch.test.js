@@ -190,6 +190,8 @@ function makeIpcDeps(handlers, getPluginHost) {
     handle: (ch, fn) => handlers.set(ch, fn),
     on: (ch, fn) => handlers.set(ch, fn),
     getPluginHost,
+    enablePluginAdmin: true,
+    surfaceOfSender: () => 'desktop',
     log: { info() {}, error() {} },
   };
 }

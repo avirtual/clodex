@@ -195,7 +195,7 @@ test('t679: plugins:writeBundleFile routes to the LOADER, whose refusals are the
   const src = fs.readFileSync(path.join(__dirname, '..', 'ipc-handlers.js'), 'utf8');
   const at = src.indexOf("handle('plugins:writeBundleFile'");
   assert.ok(at > 0, 'ENTER: the channel is registered in ipc-handlers');
-  const body = src.slice(at, src.indexOf('});', at));
+  const body = src.slice(at, src.indexOf('}));', at));
 
   assert.match(body, /getPluginLoader && getPluginLoader\(\)/,
     'the loader is the only object that knows which root a plugin came from');

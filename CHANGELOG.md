@@ -15,6 +15,7 @@ blocks a release.
 
 - An agent that repeats a successful send through the Clodex MCP tools is no longer told the call failed three times.
 - A sandboxed agent can no longer read the message store file directly or write to the folders plugins are loaded from.
+- Plugins can be installed, enabled or changed only from the desktop app, not from the web or phone page.
 
 ## 5.274.0 — 2026-12-22
 

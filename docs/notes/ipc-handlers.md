@@ -18,6 +18,15 @@ there. web-host.js grants it: every web caller already reaches the ungated
 `session:restart`, which move a seat to any `CLAUDE_CONFIG_DIR`, so refusing
 the family protected nothing.
 
+## enablePluginAdmin
+
+`plugin:setEnabled` and `plugins:writeBundleFile` are absent from the web host's
+handler map and also refuse a non-desktop caller where they are registered. The
+other plugin management calls ride the shared `plugin:invoke`, which has to stay
+registered, so `HOST_DESKTOP_ONLY` in plugin-host-engine.js gates those per call.
+`plugin:catalog` answers `editable: false` off the desktop, so the library drawers
+offer no save the host would refuse.
+
 ## secureTransportOfSender
 
 `accounts:setApiKey` refuses unless this dep answers exactly `true`; an absent

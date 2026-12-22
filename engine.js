@@ -330,6 +330,8 @@ function createEngine({ userDataPath, seams = {}, log }) {
 
   const enableAccounts = seams.enableAccounts !== false;
 
+  const enablePluginAdmin = seams.enablePluginAdmin !== false;
+
   const enableOpAssistant = seams.enableOpAssistant !== false;
 
   // A getter: web-host.js starts after createEngine returns, so nothing exists to pass now.
@@ -2740,6 +2742,7 @@ const toolCache = createToolCache({ whichBin });
     enableLocalTerminal,
     enableConsole,
     enableAccounts,
+    enablePluginAdmin,
     enableOpAssistant,
     getOpAssistant: () => opAssistant,
     operatorClients,
