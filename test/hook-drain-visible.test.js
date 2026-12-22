@@ -231,6 +231,31 @@ test('status files, real watch: files absent at spawn are created empty and each
   assert.deepStrictEqual(ofChannel(h.sent, 'ipc-message').map((r) => r.body), ['drained by PostToolUse hook: hi']);
 });
 
+test('status tails: a line split across two writes is held until its newline, then routed once and whole', async (t) => {
+  const h = harness(t);
+  const attn = [];
+  h.m._routeAttnEntry = (_s, entry) => attn.push(entry);
+  await h.spawn();
+  t.after(() => { try { h.m._cleanup('seat'); } catch {} });
+  const file = pathFor(h.root, 'seat', 'attn');
+  const first = { hook_event_name: 'PreToolUse' };
+  const split = { hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'run caf\u00e9' };
+  const bytes = Buffer.from(JSON.stringify(split) + '\n');
+  const cut = bytes.indexOf(0xc3) + 1;
+
+  fs.appendFileSync(file, JSON.stringify(first) + '\n');
+  fs.appendFileSync(file, bytes.subarray(0, cut));
+  h.fire('attn.jsonl');
+  assert.deepStrictEqual(attn, [first]);
+  h.fire('attn.jsonl');
+  assert.deepStrictEqual(attn, [first]);
+
+  fs.appendFileSync(file, bytes.subarray(cut));
+  h.fire('attn.jsonl');
+  h.fire('attn.jsonl');
+  assert.deepStrictEqual(attn, [first, split]);
+});
+
 test('ctx: an empty read between two identical statuslines is not a change', async (t) => {
   const h = harness(t);
   const ctxSent = [];

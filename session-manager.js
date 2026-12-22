@@ -2881,9 +2881,11 @@ function createSessionManager(deps) {
               const buf = Buffer.alloc(st.size - offset);
               fs.readSync(fd, buf, 0, buf.length, offset);
               fs.closeSync(fd);
-              offset = st.size;
+              const end = buf.lastIndexOf(10) + 1;
+              if (!end) return;
+              offset += end;
               const batch = [];
-              for (const line of buf.toString('utf-8').split('\n')) {
+              for (const line of buf.subarray(0, end).toString('utf-8').split('\n')) {
                 if (!line.trim()) continue;
                 let entry = null;
                 try { entry = JSON.parse(line); } catch {}
