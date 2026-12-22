@@ -19,6 +19,7 @@ blocks a release.
 - A merge whose test run after the merge was cut short or gave no result is now kept and reported as unverified, instead of being reverted; a merge is reverted only when the tests ran to the end and failed on that exact commit.
 - Closing, retiring or restarting an agent no longer freezes the app for up to several seconds on macOS, and its context meter and attention state update without delay.
 - While a trunk has an unverified merge, later merges onto it wait and start by themselves once it is verified or released, instead of piling further unverified work on top.
+- The Assistant, asked what an agent is doing when a team's running agents could not be listed, now says they could not be read instead of that the team has none.
 
 ## 5.275.0 — 2026-12-22
 
