@@ -319,6 +319,7 @@ const SCANNED_MODULES = [
   'claude-config-lock.js',
   'host-hold.js',
   'suite-hold-notice.js',
+  'merge-hold.js',
 ];
 
 // NOT scanned: anything under plugins/. This list answers "did an extraction

@@ -91,6 +91,15 @@ async function repoToplevel(cwd) {
   return top || null;
 }
 
+async function commonDir(cwd) {
+  if (!cwd) return { ok: false, error: 'no directory given' };
+  const r = await git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  if (!r.ok) return { ok: false, error: (r.stderr || 'git rev-parse failed').trim() };
+  const dir = r.stdout.replace(/\r?\n$/, '');
+  if (!path.isAbsolute(dir) || dir.includes('\n')) return { ok: false, error: `git named no single common directory: ${dir}` };
+  try { return { ok: true, dir: fs.realpathSync(dir) }; } catch (e) { return { ok: false, error: e.message }; }
+}
+
 async function hasCommit(dir) {
   if (!dir) return false;
   const r = await git(dir, ['rev-parse', '--verify', '--quiet', 'HEAD']);
@@ -1624,7 +1633,7 @@ async function revertCommit(cwd, sha) {
 }
 
 module.exports = {
-  repoToplevel, createWorktree, addBranchWorktree, removeWorktree, isDirty, defaultWorktreePath,
+  repoToplevel, commonDir, createWorktree, addBranchWorktree, removeWorktree, isDirty, defaultWorktreePath,
   defaultBranch, defaultBranchSync, mergeTargetFor, mergeTargetForSync, localBranches, repoInfo, listWorktrees, commitsOnBranch, isMerged, deleteBranch, deleteBranchIfAt,
   diffText, diffNames, mergeBase, fileAt, currentBranch, mergeNoFf, mergeCheck, revertCommit, initRepo, hasCommit,
   checkoutDetached, headSha, headShaSync, headLogSync, linkedTreeSync, mergeBaseSync, currentBranchSync, revParse, revParseSync, refState, relativizeWorktreePointers, relativePointersRefusal, git,
