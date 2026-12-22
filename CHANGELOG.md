@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - The Assistant can run on the Claude subscription login instead of the API account (Assistant settings, Backend); on that backend scheduled checks are off, and a reached limit stops it with a one-click switch back instead of moving to the API account by itself.
+- The Assistant no longer cuts off an answer at three minutes while it is still waiting for a lead's reply or a consult it started.
 
 ## 5.275.0 — 2026-12-22
 

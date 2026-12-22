@@ -7,11 +7,67 @@ const nodePath = require('path');
 const { createApiBackend } = require('./operator-assistant-backend-api.js');
 const streamSeat = require('./stream-seat.js');
 const { localDay } = require('./operator-assistant-ledger.js');
+const { INTENT_SOCKET_TIMEOUT_MS } = require('./intent-socket.js');
+const { EXTEND_MS } = require('./operator-assistant-tools.js');
 
 const BUDGET_FUSE_USD = 50;
 const TURN_TIMEOUT_MS = 180000;
+const TURN_CEILING_MS = Math.max(...Object.values(EXTEND_MS)) + 2 * TURN_TIMEOUT_MS;
 const INTERRUPT_WAIT_MS = 3000;
 const WORKER_IDLE_MS = 600000;
+const LEAD_WAIT = 'a lead\'s reply';
+const WAIT_NAMES = Object.freeze({ consult: 'another project\'s answer', message_lead: LEAD_WAIT, request_status: LEAD_WAIT });
+
+const minutes = (ms) => `${Math.round(ms / 6000) / 10} minutes`;
+
+function createTurnClock({ stallMs, ceilingMs, setTimer, clearTimer, onStop }) {
+  const open = new Set();
+  let stall = null;
+  let over = false;
+
+  function end() {
+    over = true;
+    clearTimer(stall);
+    clearTimer(ceiling);
+    for (const g of open) clearTimer(g.timer);
+    open.clear();
+  }
+
+  function stop(limit, reason) {
+    end();
+    onStop({ limit, reason });
+  }
+
+  function arm(late = null) {
+    if (over || open.size) return;
+    clearTimer(stall);
+    stall = setTimer(() => (late
+      ? stop('wait', `the wait for ${late} ran past its limit and nothing came back for ${minutes(stallMs)} after it, so it was stopped.`)
+      : stop('stall', `nothing came back for ${minutes(stallMs)}, so it was stopped.`)), stallMs);
+  }
+
+  function grant(tool, ms) {
+    const g = { timer: null };
+    let closed = false;
+    const drop = (late) => {
+      clearTimer(g.timer);
+      if (open.delete(g)) arm(late);
+    };
+    const extend = (limitMs) => {
+      if (over || closed) return;
+      open.add(g);
+      clearTimer(stall);
+      clearTimer(g.timer);
+      g.timer = setTimer(() => drop(WAIT_NAMES[tool] || 'a tool call'), limitMs);
+    };
+    extend(ms);
+    return { extend, close: () => { closed = true; drop(null); } };
+  }
+
+  const ceiling = setTimer(() => stop('ceiling', `it took ${minutes(ceilingMs)}, the longest one answer may take, so it was stopped.`), ceilingMs);
+  arm();
+  return { progress: () => arm(), grant, end };
+}
 
 function coded(message, code, extra = {}) {
   const err = new Error(message);
@@ -25,7 +81,7 @@ function createSupervisor({
   isAlive = streamSeat.isAlive, kernelStartTime = streamSeat.kernelStartTime, groupKill = streamSeat.groupKill,
   now = () => new Date(), log = () => {},
   procs = ['desk'], channelEnv = null, budgetFuseUsd = BUDGET_FUSE_USD, env: baseEnv = process.env, hostPid = process.pid,
-  idleMs = { worker: WORKER_IDLE_MS }, turnTimeoutMs = TURN_TIMEOUT_MS, interruptWaitMs = INTERRUPT_WAIT_MS,
+  idleMs = { worker: WORKER_IDLE_MS }, turnTimeoutMs = TURN_TIMEOUT_MS, turnCeilingMs = TURN_CEILING_MS, interruptWaitMs = INTERRUPT_WAIT_MS,
   killGraceMs = streamSeat.KILL_GRACE_MS, setTimer = setTimeout, clearTimer = clearTimeout, procOptions = {},
   proxyBase = null, backend = createApiBackend({ fs, path, home, accountDir, bin, spawnSync }),
 }) {
@@ -101,6 +157,8 @@ function createSupervisor({
     let inflight = null;
     let busy = 0;
     let abortReason = null;
+    let clock = null;
+    let limited = null;
     let idleTimer = null;
     let aborting = null;
     let disposed = over;
@@ -203,7 +261,8 @@ function createSupervisor({
       const spawnModel = wantModel;
       const next = backend.createProc({
         bin, env: childEnv, workDir: procDir, coreFile: promptFile, ...given, model: spawnModel, effort, budgetUsd, spawn,
-        expectedTools: chan.tools || [], killGroup: groupKill, ...procOptions,
+        expectedTools: chan.tools || [], killGroup: groupKill, turnTimeoutMs: turnCeilingMs + interruptWaitMs + killGraceMs,
+        onProgress: () => { if (clock && inflight && inflight.proc === next) clock.progress(); }, ...procOptions,
       });
       const started = next.start();
       const pid = next.pid;
@@ -279,15 +338,38 @@ function createSupervisor({
     }
 
     function abortedError() {
-      if (abortReason === 'timeout') return coded(`${name} turn ran past its time limit`, 'timeout');
+      if (abortReason === 'timeout') return coded(`${name} turn ran past its time limit: ${limited.reason}`, 'timeout', limited);
       if (abortReason === 'disposed') return coded(`${name} was disposed during the turn`, 'disposed');
       return coded(`${name} turn aborted`, 'aborted');
     }
 
-    async function turn(text, context, { timeoutMs = turnTimeoutMs, retry = null, rebind = null } = {}) {
+    async function hostCall({ incarnation: inc, tool }, ctl, run) {
+      const granted = clock && (inc === undefined || inc === incarnation) ? clock.grant(tool, INTENT_SOCKET_TIMEOUT_MS) : null;
+      if (!granted) return run(ctl);
+      const extend = (ms) => {
+        granted.extend(ms);
+        if (ctl && typeof ctl.extend === 'function') ctl.extend(ms);
+      };
+      try {
+        return await run({ ...ctl, extend });
+      } finally {
+        granted.close();
+      }
+    }
+
+    async function turn(text, context, { timeoutMs = turnTimeoutMs, ceilingMs = turnCeilingMs, ...opts } = {}) {
       const p = await up(false);
+      const mine = createTurnClock({ stallMs: timeoutMs, ceilingMs, setTimer, clearTimer, onStop: (limit) => abortWith('timeout', limit) });
+      try {
+        return await clockedTurn(p, mine, text, context, opts);
+      } finally {
+        mine.end();
+      }
+    }
+
+    async function clockedTurn(p, mine, text, context, { retry = null, rebind = null }) {
       const turnModel = runModel;
-      const first = await runTurn(p, text, context, timeoutMs);
+      const first = await runTurn(p, text, context, mine);
       if (!(first.network && routes.has(p))) {
         standBy(first);
         return first;
@@ -315,19 +397,21 @@ function createSupervisor({
         restarting = false;
         scheduleIdle();
       }
-      const second = await runTurn(p2, text, context, timeoutMs);
+      const second = await runTurn(p2, text, context, mine);
       return { ...second, costUsd: Math.round((first.costUsd + second.costUsd) * 1e6) / 1e6, numRequests: first.numRequests + second.numRequests };
     }
 
-    async function runTurn(p, text, context, timeoutMs) {
+    async function runTurn(p, text, context, mine) {
       if (inflight) throw coded(`${name} is busy`, 'busy');
       abortReason = null;
+      limited = null;
       aborting = null;
       clearIdle();
       const since = backend.health ? backend.health.mark() : 0;
       const run = p.turn(text, context);
       inflight = { proc: p, settled: run.then(() => {}, () => {}) };
-      const timer = setTimer(() => { abortWith('timeout'); }, timeoutMs);
+      clock = mine;
+      clock.progress();
       let result;
       try {
         result = await run;
@@ -336,7 +420,7 @@ function createSupervisor({
         if (err && err.fault) throw refused(err.fault, message, p.pid);
         if (!abortReason) throw coded(message, 'turn-failed');
       } finally {
-        clearTimer(timer);
+        clock = null;
         inflight = null;
         scheduleIdle();
       }
@@ -352,18 +436,22 @@ function createSupervisor({
       return result;
     }
 
-    function abortWith(reason) {
+    function abortWith(reason, limit = null) {
       const f = inflight;
+      const noted = { kind: 'abort', proc: name, reason, ...(limit ? { limit: limit.limit } : {}) };
       if (!f && restarting && !abortReason) {
         abortReason = reason;
-        say({ kind: 'abort', proc: name, reason, pid: proc ? proc.pid : null });
+        limited = limit;
+        say({ ...noted, pid: proc ? proc.pid : null });
         return Promise.resolve(true);
       }
       if (!f || abortReason) return Promise.resolve(false);
       abortReason = reason;
+      limited = limit;
+      if (clock) clock.end();
       const p = f.proc;
       p.interrupt();
-      say({ kind: 'abort', proc: name, reason, pid: p.pid });
+      say({ ...noted, pid: p.pid });
       aborting = (async () => {
         let t = null;
         await Promise.race([f.settled, new Promise((r) => { t = setTimer(r, interruptWaitMs); })]);
@@ -403,7 +491,7 @@ function createSupervisor({
       if (typeof m === 'string' && m) wantModel = m;
     }
 
-    return { ensure, setMessages, turn, abort: () => abortWith('aborted'), status, dispose, stop, incarnation: () => incarnation, toolsOpen, useModel, model: () => (proc ? runModel : wantModel) };
+    return { ensure, setMessages, turn, abort: () => abortWith('aborted'), status, dispose, stop, incarnation: () => incarnation, toolsOpen, hostCall, useModel, model: () => (proc ? runModel : wantModel) };
   }
 
   const handles = {};
@@ -437,4 +525,4 @@ function createSupervisor({
   return { procs: handles, replays: backend.replays === true, status, reapOrphan, dispose, member, members: memberStatus, handle: (name) => handles[name] || members.get(name) || null };
 }
 
-module.exports = { createSupervisor, BUDGET_FUSE_USD, TURN_TIMEOUT_MS, INTERRUPT_WAIT_MS, WORKER_IDLE_MS };
+module.exports = { createSupervisor, BUDGET_FUSE_USD, TURN_TIMEOUT_MS, TURN_CEILING_MS, INTERRUPT_WAIT_MS, WORKER_IDLE_MS };
