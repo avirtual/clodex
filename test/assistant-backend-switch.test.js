@@ -300,6 +300,20 @@ test('while the plan has stopped the Assistant a lead\'s late reply starts no tu
   } finally { svc.dispose(); }
 });
 
+test('a switch during an answer stops that answer as a stop, not as an error, and the next message runs on the new backend', async () => {
+  const w = world({ config: { backend: 'plan' }, claude: { hang: true } });
+  const svc = createService(w.deps());
+  try {
+    const first = svc.send({ text: '@clodex one' });
+    while (!w.logOf('claude-home').some((l) => l.in && l.in.type === 'user' && l.in.shouldQuery !== false)) await new Promise((r) => setImmediate(r));
+    await svc.setConfig({ backend: 'api' }, DESKTOP);
+    await first;
+    await svc.send({ text: '@clodex two' });
+    assert.deepStrictEqual(w.broadcasts.filter((e) => ['aborted', 'answer', 'error'].includes(e.kind)).map((e) => e.kind), ['aborted', 'answer']);
+    assert.strictEqual(w.starts().clodent, 1);
+  } finally { svc.dispose(); }
+});
+
 test('a message whose tool channel was still being made at the switch is not run on the old backend, and the next one runs on the new', async () => {
   const w = world();
   let release = null;
