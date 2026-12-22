@@ -520,8 +520,10 @@ function agoText(ms) {
   return h < 48 ? `${h} h ${m % 60} min` : `${Math.floor(h / 24)} days`;
 }
 
+const seatsUnread = (team) => `the live seats of team ${team} could not be listed`;
+
 async function liveSeatLines(read, team, how = 'with the seat name') {
-  const failed = [`the live seats of team ${team} could not be listed; seats reads them`];
+  const failed = [`${seatsUnread(team)}; seats reads them`];
   if (typeof read !== 'function') return failed;
   let rows;
   try { rows = await read(); } catch { return failed; }
@@ -785,9 +787,11 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     const sources = named.size ? all.filter((s) => named.has(String(s.team).toLowerCase())) : all;
     const role = words.length === 1 ? words[0] : null;
     const live = [];
+    const unread = [];
     for (const s of sources) {
       let rows = null;
-      try { rows = await s.seats(); } catch { rows = null; }
+      try { rows = await s.seats(); } catch { rows = NO_SOURCE; }
+      if (rows === NO_SOURCE || isUnavailable(rows)) unread.push(s);
       if (!Array.isArray(rows)) continue;
       let lead = null;
       if (role === 'lead' && s.lead) { try { lead = await s.lead(); } catch { lead = null; } }
@@ -795,12 +799,14 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     }
     const hits = [...new Map(live.filter((x) => x.hit).map((x) => [`${x.src.team}\0${x.name}`, x])).values()];
     if (hits.length === 1) return { seat: hits[0].name, src: hits[0].src };
-    const teamsText = sources.map((s) => s.label).join(', ') || 'none';
+    const failed = unread.map((s) => seatsUnread(s.label)).join('; ');
+    if (unread.length && unread.length === sources.length) return { status: 'unavailable', why: failed };
+    const teamsText = sources.filter((s) => !unread.includes(s)).map((s) => s.label).join(', ') || 'none';
     const shown = JSON.stringify(String(asked).slice(0, 64));
-    if (hits.length > 1) return { why: `${shown} is not a live seat name, and ${hits.length} live seats of team ${teamsText} hold the role ${role}: ${hits.map((x) => x.name).join(', ')}; call again with one of those names` };
+    if (hits.length > 1) return { status: 'not found', why: `${shown} is not a live seat name, and ${hits.length} live seats of team ${teamsText} hold the role ${role}: ${hits.map((x) => x.name).join(', ')}; call again with one of those names${unread.length ? `; ${failed}` : ''}` };
     const list = [...new Set(live.map((x) => x.name))];
     const more = list.length - SEAT_NAMES_MAX;
-    return { why: `no live seat of team ${teamsText} is named ${shown}${role ? ` or holds the role ${role}` : ''}; the team's live seats: ${list.length ? `${list.slice(0, SEAT_NAMES_MAX).join(', ')}${more > 0 ? ` and ${more} more` : ''}` : 'none'}` };
+    return { status: unread.length ? 'unavailable' : 'not found', why: `no live seat of team ${teamsText} is named ${shown}${role ? ` or holds the role ${role}` : ''}; the team's live seats: ${list.length ? `${list.slice(0, SEAT_NAMES_MAX).join(', ')}${more > 0 ? ` and ${more} more` : ''}` : 'none'}${unread.length ? `; ${failed}` : ''}` };
   }
 
   async function ageLines(out, readBoard, seat) {
@@ -870,7 +876,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
         if (out !== null) break;
         if (bySeat && i === live.length - 1 && !src.byRole) {
           const found = await seatByRole(args.seat, live.map((x) => ({ team: x.team, label: `${x.team} on ${x.peer}`, x, seats: () => peer.seats({ node: x.node, team: x.team }) })));
-          if (found.why) return refuseCall('not found', found.why, found.why);
+          if (found.why) return refuseCall(found.status, found.why, found.why);
           args.seat = found.seat;
           live.push({ ...found.src.x, byRole: true });
         }
@@ -993,11 +999,11 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     const tool = request && request.tool;
     const given = request && request.args;
     const started = now();
-    const record = (ok, bytes) => {
+    const record = (ok, bytes, status) => {
       if (!Array.isArray(job.calls)) job.calls = [];
-      job.calls.push({ tool: String(tool), args: given && typeof given === 'object' ? JSON.parse(JSON.stringify(given)) : {}, at: started, ms: now() - started, bytes, ok });
+      job.calls.push({ tool: String(tool), args: given && typeof given === 'object' ? JSON.parse(JSON.stringify(given)) : {}, at: started, ms: now() - started, bytes, ok, status });
     };
-    const refuseCall = (status, error, why) => { record(false, 0); return refuse(status, error, why); };
+    const refuseCall = (status, error, why) => { record(false, 0, status); return refuse(status, error, why); };
 
     const row = rows.get(tool);
     if (!row) return refuseCall('unknown tool', `no tool named ${tool}`);
@@ -1018,9 +1024,9 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
         if (log) log.warn('assistant-tools', `${tool}: ${(e && e.message) || e}`);
         return refuseCall('error', `${tool} failed: ${(e && e.message) || e}`);
       }
-      if (!out || !out.ok) { record(false, 0); return out && out.status ? out : refuse('error', `${tool} failed`); }
+      if (!out || !out.ok) { record(false, 0, (out && out.status) || 'error'); return out && out.status ? out : refuse('error', `${tool} failed`); }
       const reply = cutBytes(String(out.reply || ''), TEXT_CAP, NARROW_LINE);
-      record(true, Buffer.byteLength(reply));
+      record(true, Buffer.byteLength(reply), 'ok');
       return { ok: true, status: 'ok', reply };
     }
 
@@ -1033,7 +1039,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
         if (log) log.warn('assistant-tools', `${tool}: ${(e && e.message) || e}`);
         return refuseCall('error', `${tool} failed: ${(e && e.message) || e}`);
       }
-      if (!out || !out.ok) { record(false, 0); return out && out.status ? out : refuse('error', `${tool} failed`); }
+      if (!out || !out.ok) { record(false, 0, (out && out.status) || 'error'); return out && out.status ? out : refuse('error', `${tool} failed`); }
       const { op, ...shown } = out;
       if (typeof op === 'string' && typeof awaitReply === 'function' && (shown.status === 'delivered' || shown.status === 'queued')) {
         if (ctl && typeof ctl.extend === 'function') ctl.extend(EXTEND_MS[tool]);
@@ -1045,7 +1051,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
         }
         if (typeof answer === 'string' && answer) shown.reply = cutBytes(answer, TEXT_CAP, NARROW_LINE);
       }
-      record(true, Buffer.byteLength(String(shown.reply || '')));
+      record(true, Buffer.byteLength(String(shown.reply || '')), shown.status || 'ok');
       return shown;
     }
 
@@ -1062,14 +1068,14 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       if (!r.text && !r.notFound) return r;
       if (r.notFound) return refuseCall('not found', `${tool}: nothing found for ${JSON.stringify(args)}`);
       const reply = cutBytes(r.text, ...capOf(tool));
-      record(true, Buffer.byteLength(reply));
+      record(true, Buffer.byteLength(reply), 'ok');
       return { ok: true, status: 'ok', reply };
     }
 
     if (tool === 'records' && allowedOf(mandate) && (mandate.peers.length || args.machine !== undefined)) {
       const r = await peerRecords(args, mandate, refuseCall, ctl);
       if (r && r.ok) {
-        record(true, Buffer.byteLength(r.reply));
+        record(true, Buffer.byteLength(r.reply), 'ok');
         if (!Array.isArray(job.given)) job.given = [];
         job.given.push(r.reply);
       }
@@ -1089,7 +1095,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
       if (onPeer.length) {
         if (EXTEND_MS[tool] && ctl && typeof ctl.extend === 'function') ctl.extend(EXTEND_MS[tool]);
         const reply = cutBytes(`read at ${minuteText(started)}\n${await teamsSummary(local, args.state, [], onPeer)}`, TEXT_CAP, NARROW_LINE);
-        record(true, Buffer.byteLength(reply));
+        record(true, Buffer.byteLength(reply), 'ok');
         return { ok: true, status: 'ok', reply };
       }
     }
@@ -1116,7 +1122,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
         const found = await seatByRole(args.seat, names.map((team) => ({
           team, label: team, seats: () => local.seats({ team }), lead: async () => { const m = await local.team({ team }); return m && m.lead; },
         })));
-        if (found.why) return refuseCall('not found', found.why, found.why);
+        if (found.why) return refuseCall(found.status, found.why, found.why);
         args.seat = found.seat;
         seatTeam = found.src.team;
       } else if (bound && !allowed.includes(seatTeam)) return notYours();
@@ -1151,7 +1157,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     if (tool === 'activity') markRead(job, args.team, started);
     if (LIVE_READS.has(tool)) text = `read at ${minuteText(started)}\n${text}`;
     const reply = tool === 'records' ? String(text) : cutBytes(String(text), ...capOf(tool));
-    record(true, Buffer.byteLength(reply));
+    record(true, Buffer.byteLength(reply), 'ok');
     if (!Array.isArray(job.given)) job.given = [];
     job.given.push(reply);
     return { ok: true, status: 'ok', reply };
@@ -1160,4 +1166,4 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
   return { handle };
 }
 
-module.exports = { createTools, validate, cutBytes, openEscalation, permissionHolds, CATALOG, TEXT_CAP, NARROW_LINE, ACTIVITY_CAP, ACTIVITY_CUT_LINE, ALL_TEAMS, EXTEND_MS, SPEAKERS_LINE, INBOX_RULE };
+module.exports = { createTools, LIVE_READS, PORT_NAME, validate, cutBytes, openEscalation, permissionHolds, CATALOG, TEXT_CAP, NARROW_LINE, ACTIVITY_CAP, ACTIVITY_CUT_LINE, ALL_TEAMS, EXTEND_MS, SPEAKERS_LINE, INBOX_RULE };

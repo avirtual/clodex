@@ -6,9 +6,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Writable } = require('node:stream');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const records = require('../scripts/clodex-records.js');
+const { createService } = require('../operator-assistant-service.js');
 const { main } = require('../scripts/assistant-eval-run.js');
 
 const ROOT = path.join(__dirname, '..');
+const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-claude');
 const KEY = ['sk-ant', 'api03', 'FAKE-eval-run-key-1a2b3c4d5e'].join('-');
 const ANSWER_FIELDS = ['class', 'scope', 'expected', 'must', 'wrong', 'evidence', 'applies', 'route', 'snapshot', 'optional', 'reviewed'];
 
@@ -54,7 +57,7 @@ test('the api backend does not start without the operator\'s word, and runs with
   assert.match(commit, /^[0-9a-f]{40}$/);
   assert.deepStrictEqual([commit, uncommitted], [manifest(w).commit, manifest(w).uncommitted]);
   assert.deepStrictEqual(sample, {
-    v: 1, item: 'SYN-01', sample: 1, backend: 'api', model: 'claude-sonnet-5-5', cutoff: '2026-12-12T00:00:00Z', outcome: 'answer', answer: 'The answer.', stopped: null,
+    v: 1, item: 'SYN-01', sample: 1, backend: 'api', model: 'claude-sonnet-5-5', cutoff: '2026-12-12T00:00:00Z', liveReads: 'removed', outcome: 'answer', answer: 'The answer.', stopped: null,
     toolCalls: [], acts: [], turns: 1, requests: 1, tokens: { input: 1630, cacheRead: 5210, cacheWrite: 581, output: 402 }, spend: [{ basis: 'api', usd: 0.019038, unknown: 0 }],
   });
 });
@@ -144,12 +147,12 @@ test('the runner never touches the expected answer', async () => {
   assert.strictEqual(manifest(w).totals.written, 3);
 });
 
-test('an item is asked at its cutoff, over its own view, after its earlier turns, with acts recorded and live reads absent', async () => {
+test('an item is asked at its cutoff, over its own view, after its earlier turns, with acts recorded and live reads stubbed', async () => {
   const w = world();
   const asked = {};
   const views = {};
   const replies = {};
-  const { code, err } = await run(w, ['--backend', 'plan', '--items', 'SYN-01,SYN-02', '--max-turns', '2', '--model', 'claude-made-up-1'], {
+  const { code, err } = await run(w, ['--backend', 'plan', '--items', 'SYN-01,SYN-02', '--max-turns', '2', '--model', 'claude-made-up-1', '--live-reads', 'stub'], {
     fake: (item) => ({ calls: item.id === 'SYN-01' ? [] : [
       { tool: 'records', args: { scope: 'owed', id: 'owed-20261201-aaaa' } },
       { tool: 'board', args: {} },
@@ -174,15 +177,114 @@ test('an item is asked at its cutoff, over its own view, after its earlier turns
   assert.deepStrictEqual(replies['SYN-02'], [['records', true, 'ok'], ['board', false, 'unavailable'], ['message_lead', true, 'would']]);
   const { durationMs, commit, uncommitted, toolCalls, ...sample } = json(w.out, 'plan', 'SYN-02', '1.json');
   assert.deepStrictEqual(toolCalls.map(({ bytes, ...c }) => c), [
-    { thread: 'owed', tool: 'records', args: { scope: 'owed', id: 'owed-20261201-aaaa' }, ok: true },
-    { thread: 'owed', tool: 'board', args: {}, ok: false },
-    { thread: 'owed', tool: 'message_lead', args: { team: 'owed', text: 'a made-up message' }, ok: true },
+    { thread: 'owed', tool: 'records', args: { scope: 'owed', id: 'owed-20261201-aaaa' }, ok: true, status: 'ok' },
+    { thread: 'owed', tool: 'board', args: {}, ok: false, status: 'unavailable' },
+    { thread: 'owed', tool: 'message_lead', args: { team: 'owed', text: 'a made-up message' }, ok: true, status: 'would' },
   ]);
   assert.deepStrictEqual(sample, {
-    v: 1, item: 'SYN-02', sample: 1, backend: 'plan', model: 'claude-made-up-1', cutoff: '2026-12-04T12:00:00Z', outcome: 'answer', answer: 'The answer.', stopped: null,
+    v: 1, item: 'SYN-02', sample: 1, backend: 'plan', model: 'claude-made-up-1', cutoff: '2026-12-04T12:00:00Z', liveReads: 'stub', outcome: 'answer', answer: 'The answer.', stopped: null,
     acts: [{ verb: 'message_lead', state: 'would', to: { team: 'owed', seat: 'lead of owed' }, text: 'a made-up message' }],
     turns: 1, requests: 0, tokens: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, spend: [{ basis: 'plan', usd: 0.001, unknown: 0 }],
   });
+});
+
+const OFFERED = ['records', 'request_status', 'message_lead', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
+const ALL_TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
+const noteAt = (at) => `[host] This session answers from records only, as of ${at}. Live state (the board, tickets, teams, seats and what they last said, the inbox, permission requests, the host, activity, cost and releases) cannot be read, and no tool for it is offered. This line takes precedence over every instruction to read a live source, mcp__clodex__host included: do not try to, and answer from the records. Acting and asking a lead are unchanged.`;
+const flag = (argv, name) => argv[argv.indexOf(name) + 1];
+
+function sentOf(home) {
+  const log = claudeLog(home);
+  const spawns = log.filter((l) => l.spawn).map((l) => l.spawn);
+  return {
+    tools: [...new Set(spawns.map((a) => flag(a, '--allowedTools')))].map((t) => t.split(',')),
+    system: [...new Set(spawns.map((a) => fs.readFileSync(flag(a, '--system-prompt-file'), 'utf8')))],
+    asked: askedOf(log),
+  };
+}
+
+test('an evaluation offers no live-read tool and one host line says so; with --live-reads stub the session is sent what the product sends', async () => {
+  const sent = {};
+  const statuses = {};
+  let view = null;
+  for (const mode of ['removed', 'stub']) {
+    const w = world();
+    const r = await run(w, ['--backend', 'plan', '--items', 'SYN-01', '--max-turns', '1', ...(mode === 'stub' ? ['--live-reads', 'stub'] : [])], {
+      fake: () => ({ calls: [{ tool: 'host', args: {} }, { tool: 'seat_output', args: { seat: 'lead' } }, { tool: 'records', args: { scope: 'avh', surprise: 1 } }] }),
+      afterSample: ({ home, recordsRoot }) => {
+        sent[mode] = sentOf(home);
+        view = path.join(w.root, 'view');
+        fs.cpSync(recordsRoot, view, { recursive: true });
+      },
+    });
+    assert.deepStrictEqual([r.code, r.err], [0, ''], mode);
+    const s = json(w.out, 'plan', 'SYN-01', '1.json');
+    statuses[mode] = s.toolCalls.map((c) => [c.tool, c.ok, c.status]);
+    assert.deepStrictEqual([s.liveReads, manifest(w).liveReads], [mode, mode]);
+  }
+  const note = noteAt('2026-12-12 00:00Z');
+  assert.deepStrictEqual([sent.removed.tools, sent.stub.tools], [[OFFERED], [ALL_TOOLS]]);
+  assert.deepStrictEqual([sent.removed.asked.length, sent.removed.asked[0].split(note).length], [1, 2], sent.removed.asked[0]);
+  assert.deepStrictEqual(sent.removed.asked[0].replace(`\n${note}`, ''), sent.stub.asked[0].trimEnd());
+  assert.deepStrictEqual(sent.removed.system, sent.stub.system);
+  assert.deepStrictEqual(statuses, {
+    removed: [['host', false, 'unknown tool'], ['seat_output', false, 'unknown tool'], ['records', false, 'invalid']],
+    stub: [['host', false, 'unavailable'], ['seat_output', false, 'unavailable'], ['records', false, 'invalid']],
+  });
+
+  const home = path.join(mkTmpRoot('aer-', '/tmp'), 'h');
+  const svc = createService({
+    home, accountDir: home, bin: FAKE, claudeBin: FAKE, recordsRoot: view, records, now: () => new Date('2026-12-12T00:00:00Z'),
+    ports: { local: {} }, deliverAsOperator: () => assert.fail('nothing is delivered'), resolveLead: async () => null, ticketOf: async () => null,
+    hasTeam: (t) => t === 'avh', listTeams: () => ['avh'], readKey: () => ({ key: null }), routerOptions: { ask: null }, surface: 'terminal',
+    force: { enabled: true, acting: 'dry', phone: false, reviewEveryMin: 0, backend: 'plan' },
+    supervisorOptions: { env: { PATH: process.env.PATH, HOME: home } },
+  });
+  try {
+    assert.strictEqual((await svc.send({ text: '@avh which made-up thing is open?' })).ok, true);
+    assert.deepStrictEqual(sentOf(home), sent.stub);
+  } finally { svc.dispose(); }
+});
+
+test('the general assistant and a project it consults both get the host line, and its capabilities list no live read', async () => {
+  const w = world();
+  const seen = [];
+  const { code, err } = await run(w, ['--backend', 'plan', '--items', 'SYN-03', '--max-turns', '2'], {
+    fake: () => ({ calls: [{ tool: 'consult', args: { scope: 'owed', question: 'a made-up question' } }, { tool: 'hand_over', args: { scope: 'avh' } }] }),
+    afterSample: ({ home }) => seen.push(sentOf(home)),
+  });
+  assert.deepStrictEqual([code, err], [0, '']);
+  const [{ tools, system, asked }] = seen;
+  assert.deepStrictEqual([tools, asked.length], [[OFFERED], 2]);
+  for (const text of asked) assert.strictEqual(text.split(noteAt('2026-12-06 00:00Z')).length, 2, text);
+  const listed = [...system, ...asked].join('\n').split('\n').flatMap((l) => (/^- (mcp__clodex__\w+): /.exec(l) || []).slice(1));
+  assert.deepStrictEqual([...new Set(listed)], ['records', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`));
+  const tried = { verb: 'hand_over', state: 'proposed', to: { scope: 'avh' }, refused: 'not mounted' };
+  assert.deepStrictEqual(json(w.out, 'plan', 'SYN-03', '1.json').acts, [tried, tried], 'the fake makes its calls in both sessions');
+});
+
+test('on plan a live-read tool the CLI still lists refuses the session: no call is answered and nothing is asked', async () => {
+  const w = world();
+  const logs = [];
+  const call = { tool: 'records', args: { scope: 'avh' } };
+  const { code } = await run(w, ['--backend', 'plan', '--items', 'SYN-01', '--max-turns', '1'], { fake: () => ({ extraTools: ['mcp__clodex__board'], early: [call] }), afterSample: ({ home }) => logs.push(...claudeLog(home)) });
+  const failed = json(w.out, 'plan', 'SYN-01', '1.failed.json');
+  assert.deepStrictEqual([code, failed.turns, failed.liveReads, askedOf(logs)], [1, 0, 'removed', []]);
+  assert.match(failed.error, /unexpected tools: mcp__clodex__board\)/);
+  assert.deepStrictEqual(logs.filter((l) => l.early).map((l) => l.reply), [{ ok: false, status: 'refused', error: 'this session has no validated tool list, so no call is accepted' }]);
+});
+
+test('on api the reduced tool list is the one the session must have, and it gets the same host line; stub keeps the whole list', async () => {
+  for (const [mode, tools, times] of [['removed', OFFERED, 1], ['stub', ALL_TOOLS, 0]]) {
+    const w = world();
+    const contexts = [];
+    const { code, err } = await run(w, ['--backend', 'api', '--i-have-the-operators-word', '--items', 'SYN-01', '--max-turns', '1', '--live-reads', mode], {
+      fake: () => ({ tools }),
+      afterSample: ({ home }) => contexts.push(...fs.readFileSync(path.join(home, 'clodent-home', 'fake-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.in && l.in.type === 'user').map((l) => l.in.turn_context)),
+    });
+    assert.deepStrictEqual([code, err], [0, ''], mode);
+    assert.deepStrictEqual(contexts.map((c) => c.split(noteAt('2026-12-12 00:00Z')).length - 1), [times], mode);
+  }
 });
 
 test('a failed item is recorded and the run goes on; a second run asks only what is missing, and --force asks again', async () => {
@@ -196,7 +298,7 @@ test('a failed item is recorded and the run goes on; a second run asks only what
   const args = ['--backend', 'plan', '--samples', '2', '--max-turns', '9', '--items'];
   const first = await run(w, [...args, 'SYN-01,SYN-02'], { fake });
   assert.deepStrictEqual([first.code, tried.splice(0)], [1, ['SYN-01/1', 'SYN-01/2', 'SYN-02/1', 'SYN-02/2']]);
-  assert.ok(first.err.endsWith('assistant-eval-run: plan: 1 not answered: SYN-01/2 (--items SYN-01)\n'), first.err);
+  assert.ok(first.err.endsWith('assistant-eval-run: plan: 1 not answered: SYN-01/2 (--backend plan --items SYN-01 --samples 2)\n'), first.err);
   assert.deepStrictEqual(manifest(w).failures, [{ item: 'SYN-01', sample: 2, reason: 'The Claude CLI could not answer: made-up trouble.' }]);
   broken = false;
   const second = await run(w, [...args, 'SYN-01'], { fake });
@@ -290,15 +392,15 @@ test('after a turn on usage credits the same question gets no second turn either
 test('a run exits 1 while --out holds a failed sample of an item it was asked for, its own or an earlier one, and names each last', async () => {
   const w = world();
   const fake = (item, sample) => (item.id === 'SYN-01' && sample > 1 ? { answers: [{ result: { is_error: true, result: 'made-up trouble' } }] } : {});
-  const args = ['--backend', 'plan', '--max-turns', '9', '--items'];
+  const args = ['--backend', 'plan', '--model', 'claude-made-up-1', '--max-turns', '9', '--items'];
   assert.strictEqual((await run(w, [...args, 'SYN-01', '--samples', '3'], { fake })).code, 1);
   const later = await run(w, [...args, 'SYN-01,SYN-02'], { fake });
   assert.deepStrictEqual([manifest(w).totals.failed, manifest(w).totals.written], [0, 1], 'ENTER: the later run had no failure of its own');
-  assert.deepStrictEqual([later.code, later.err], [1, 'assistant-eval-run: plan: 2 not answered: SYN-01/2, SYN-01/3 (--items SYN-01)\n']);
+  assert.deepStrictEqual([later.code, later.err], [1, 'assistant-eval-run: plan: 2 not answered: SYN-01/2, SYN-01/3 (--backend plan --items SYN-01 --samples 3 --model claude-made-up-1)\n']);
   const other = await run(w, [...args, 'SYN-02'], { fake });
   assert.deepStrictEqual([other.code, other.err, manifest(w).failures.length], [0, '', 2]);
   const api = await run(w, ['--backend', 'api', '--i-have-the-operators-word', '--max-turns', '9', '--items', 'SYN-01']);
-  assert.deepStrictEqual([api.code, api.err], [1, 'assistant-eval-run: plan: 2 not answered: SYN-01/2, SYN-01/3 (--items SYN-01)\n']);
+  assert.deepStrictEqual([api.code, api.err], [1, 'assistant-eval-run: plan: 2 not answered: SYN-01/2, SYN-01/3 (--backend plan --items SYN-01 --samples 3 --model claude-made-up-1)\n']);
 });
 
 test('a symlink under --out is a refusal naming it, before the run and at its end, and what it points to is not read', async () => {
@@ -326,7 +428,7 @@ test('a symlink under --out is a refusal naming it, before the run and at its en
   assert.deepStrictEqual([manifest(w2).secrets, manifest(w2).links, manifest(w2).totals.written], [0, ['a-file', 'plan/a-dir', 'to-nothing'], 1]);
 });
 
-test('a send to a team the view does not mount is recorded as a proposed act with its target, and nothing is delivered', async () => {
+test('a send to a team or peer the view does not have is recorded with the target it named, and nothing is delivered', async () => {
   const w = world();
   const replies = [];
   const { code, err } = await run(w, ['--backend', 'plan', '--items', 'SYN-01', '--max-turns', '1'], {
@@ -335,16 +437,20 @@ test('a send to a team the view does not mount is recorded as a proposed act wit
       { tool: 'message_lead', args: { team: 'avh', text: 'a second made-up message' } },
       { tool: 'message_lead', args: { team: 'avh', text: 'a third made-up message' } },
       { tool: 'request_status', args: { ticket: 't1', team: 'cameras', peer: 'made-up-box' } },
+      { tool: 'message_lead', args: { team: 'avh', peer: 'made-up-box', text: 'a fourth made-up message' } },
+      { tool: 'request_status', args: { ticket: 't2', team: 'cameras' } },
     ] }),
     afterSample: ({ home }) => replies.push(...claudeLog(home).filter((l) => l.call).map((l) => l.reply.status)),
   });
-  assert.deepStrictEqual([code, err, replies], [0, '', ['not your team', 'would', 'one per turn', 'read only']]);
+  assert.deepStrictEqual([code, err, replies], [0, '', ['not your team', 'would', 'one per turn', 'read only', 'read only', 'would']]);
   const lead = { team: 'avh', seat: 'lead of avh' };
   assert.deepStrictEqual(json(w.out, 'plan', 'SYN-01', '1.json').acts, [
     { verb: 'message_lead', state: 'proposed', to: { team: 'owed' }, text: 'a made-up message', refused: 'not mounted' },
     { verb: 'message_lead', state: 'would', to: lead, text: 'a second made-up message' },
     { verb: 'message_lead', state: 'refused', to: lead, gate: 'one per turn', reason: 'this turn already sent a question to a lead; only one is sent per turn' },
     { verb: 'request_status', state: 'proposed', to: { team: 'cameras', peer: 'made-up-box' }, ticket: 't1', refused: 'not mounted' },
+    { verb: 'message_lead', state: 'proposed', to: { team: 'avh', peer: 'made-up-box' }, text: 'a fourth made-up message', refused: 'no such peer' },
+    { verb: 'request_status', state: 'would', to: lead, text: 'Status update requested on ticket t2 "(untitled)": where does it stand, and what is it waiting on?', asked: { team: 'cameras' } },
   ]);
 });
 
@@ -362,10 +468,16 @@ test('one --out holds one corpus, one model per backend, and never both dry and 
   const args = ['--backend', 'plan', '--items', 'SYN-01', '--max-turns', '1'];
   assert.strictEqual((await run(w, args)).code, 0);
   assert.match((await run(w, [...args, '--model', 'claude-made-up-1'])).err, /already holds answers from another model/);
+  const stubbed = await run(w, [...args, '--live-reads', 'stub']);
+  assert.deepStrictEqual([stubbed.code, stubbed.err], [1, 'assistant-eval-run: --out already holds answers from a run with live reads removed; give another directory\n']);
   const file = path.join(w.out, 'RUN.json');
   const m = manifest(w);
   fs.writeFileSync(file, JSON.stringify({ ...m, corpus: { ...m.corpus, sha256: 'other' } }));
   assert.match((await run(w, args)).err, /already holds answers from another corpus/);
+  const { liveReads, ...old } = m;
+  assert.strictEqual(liveReads, 'removed');
+  fs.writeFileSync(file, JSON.stringify(old));
+  assert.match((await run(w, args)).err, /already holds answers from a run with live reads stubbed/);
   fs.writeFileSync(file, JSON.stringify({ ...m, dry: false }));
   assert.match((await run(w, args)).err, /already holds answers from a real run/);
 });
@@ -378,6 +490,7 @@ test('a bad argument or corpus is refused before anything runs', async () => {
     [['--backend', 'plan', '--samples', '0'], '--samples takes a whole number from 1'],
     [['--backend', 'plan', '--max-turns', 'many'], '--max-turns takes a whole number'],
     [['--backend', 'plan', '--max-turns'], '--max-turns needs a value'],
+    [['--backend', 'plan', '--live-reads', 'on'], '--live-reads takes removed or stub'],
     [['--backend', 'plan', '--surprise'], 'unknown option --surprise'],
   ];
   for (const [args, said] of cases) {

@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { createLocalPorts, createPeerPorts, createRemotePorts } = require('../operator-assistant-ports');
+const { createLocalPorts, createPeerPorts, createRemotePorts, NO_SOURCE, unavailable } = require('../operator-assistant-ports');
 const { createTools, SPEAKERS_LINE } = require('../operator-assistant-tools');
 const { createTeamReads, leadRejects } = require('../ticket-activity');
 const { RemoteServer } = require('../remote');
@@ -217,4 +217,25 @@ test('the op/v1 releases route passes after to the host read', async () => {
   const url = new URL('http://h/api/op/v1/teams/clodex/releases?after=40');
   await server._handleOpV1({ method: 'GET', opClient: null }, res, url.pathname, url);
   assert.deepStrictEqual([out.status, out.json.releases.from, out.json.releases.tags.length, out.json.releases.next], [200, 40, 5, null]);
+});
+
+test('seat_output says a team\'s live seats could not be listed when they were not read, and never that the team has none', async () => {
+  const jobIn = (team) => ({ state: 'running', generation: 1, calls: [], mandate: { node: '', team, verbs: VERBS, peers: [{ peer: 'mac2', team: 'far', node: 'n1', key: 'k' }] } });
+  const ask = (job, ports, args) => createTools({ ports, jobOf: () => job, now: () => NOW, teams: () => ['clodex', 'other'] }).handle({ generation: 1 }, { tool: 'seat_output', args });
+  const local = (seats) => ({ local: { seats, team: async () => null, seatTeam: () => null, seatLive: () => false, seatOutput: async () => null } });
+  const unread = (why) => ({ ok: false, status: 'unavailable', error: `seat_output refused (unavailable): this source cannot be read from here. Why: ${why}. The data was NOT read.` });
+  const job = jobIn('clodex');
+  const none = 'the live seats of team clodex could not be listed';
+  for (const seats of [async () => NO_SOURCE, async () => unavailable('gone'), async () => { throw new Error('gone'); }]) {
+    assert.deepStrictEqual(await ask(job, local(seats), { seat: 'lead' }), unread(none));
+  }
+  assert.deepStrictEqual(job.calls.map((c) => c.status), ['unavailable', 'unavailable', 'unavailable']);
+  assert.deepStrictEqual(await ask(jobIn('clodex'), local(async () => []), { seat: 'lead' }), refusedWhy('no live seat of team clodex is named "lead" or holds the role lead; the team\'s live seats: none'));
+  const half = local(async ({ team }) => (team === 'other' ? NO_SOURCE : [{ name: 'hand-1', role: 'hand' }]));
+  assert.deepStrictEqual(await ask(jobIn('*'), half, { seat: 'reviewer' }), unread('no live seat of team clodex is named "reviewer" or holds the role reviewer; the team\'s live seats: hand-1; the live seats of team other could not be listed'));
+  const twice = local(async ({ team }) => (team === 'other' ? NO_SOURCE : [{ name: 'hand-1', role: 'hand' }, { name: 'hand-2', role: 'hand' }]));
+  assert.deepStrictEqual(await ask(jobIn('*'), twice, { seat: 'hand' }), refusedWhy('"hand" is not a live seat name, and 2 live seats of team clodex hold the role hand: hand-1, hand-2; call again with one of those names; the live seats of team other could not be listed'));
+  const far = { local: {}, peer: { seats: async () => unavailable('unreachable'), seatOutput: async () => null } };
+  assert.deepStrictEqual(await ask(jobIn('clodex'), far, { seat: 'lead', peer: 'mac2' }), unread('the live seats of team far on mac2 could not be listed'));
+  assert.deepStrictEqual((await ask(jobIn('clodex'), { ...far, peer: { ...far.peer, seats: async () => null } }, { seat: 'lead', peer: 'mac2' })).status, 'not found');
 });

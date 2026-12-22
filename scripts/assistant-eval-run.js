@@ -16,9 +16,11 @@ const { createPlanBackend, CONFIG_HOME } = require('../operator-assistant-backen
 const { createApiBackend } = require('../operator-assistant-backend-api.js');
 const { keyNames } = require('../operator-assistant-proc-claude.js');
 const { parseArgs } = require('../operator-assistant-launch.js');
+const { LIVE_READS, PORT_NAME } = require('../operator-assistant-tools.js');
 const { createLedger, basisOf } = require('../operator-assistant-ledger.js');
 const { createOplog } = require('../operator-assistant-oplog.js');
 const { callName } = require('../operator-assistant-channel.js');
+const { minuteText } = require('../operator-assistant-retrieve.js');
 const topics = require('../operator-assistant-topics.js');
 const { ACT_VERBS } = require('../operator-assistant-acts.js');
 const CATALOG = require('../resources/operator-assistant/tools.json');
@@ -35,16 +37,19 @@ const DRY = Object.freeze({
 const WORD = '--i-have-the-operators-word';
 const ALLOW_CREDITS = '--allow-usage-credits';
 const BACKENDS = Object.freeze(['api', 'plan']);
-const VALUES = Object.freeze({ '--corpus': 'corpus', '--eval': 'eval', '--out': 'out', '--backend': 'backend', '--items': 'items', '--samples': 'samples', '--max-turns': 'maxTurns', '--model': 'model' });
+const VALUES = Object.freeze({ '--corpus': 'corpus', '--eval': 'eval', '--out': 'out', '--backend': 'backend', '--items': 'items', '--samples': 'samples', '--max-turns': 'maxTurns', '--model': 'model', '--live-reads': 'liveReads' });
 const SWITCHES = Object.freeze({ '--dry': 'dry', '--force': 'force', [WORD]: 'word', [ALLOW_CREDITS]: 'allowUsageCredits' });
 const ASK_FIELDS = Object.freeze(['id', 'mount', 'cutoff', 'prior', 'question']);
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const MODEL_RE = /^[a-z0-9][a-z0-9.-]{0,63}$/;
-const LIVE_READS = Object.freeze(['board', 'ticket', 'team', 'seats', 'seatOutput', 'seatFiles', 'inbox', 'host', 'activity', 'cost', 'releases']);
+const LIVE_MODES = Object.freeze(['removed', 'stub']);
+const RECORDS_ONLY = CATALOG.filter((r) => !LIVE_READS.has(r.name) && r.name !== 'holds');
+const offeredIn = (mode) => (mode === 'stub' ? CATALOG : RECORDS_ONLY);
 const ENDINGS = Object.freeze(['answer', 'decline', 'error', 'aborted']);
 const MANIFEST = 'RUN.json';
 const FAILED = '.failed.json';
+const HAND_OVER = 'hand_over';
 const CAP = 'the --max-turns total is spent';
 const CREDITS = `a turn was served on usage credits, which are charged apart from the plan; ${ALLOW_CREDITS} carries on`;
 const PRIOR_STEP_MS = 60 * 1000;
@@ -52,7 +57,7 @@ const EXIT_WAIT_MS = 10000;
 const MOUNT_TIMEOUT_MS = 60000;
 
 function parse(argv) {
-  const o = { items: 'all', samples: '1', maxTurns: '0', model: null, dry: false, force: false, word: false, allowUsageCredits: false };
+  const o = { items: 'all', samples: '1', maxTurns: '0', model: null, liveReads: 'removed', dry: false, force: false, word: false, allowUsageCredits: false };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (SWITCHES[flag]) { o[SWITCHES[flag]] = true; continue; }
@@ -68,6 +73,7 @@ function parse(argv) {
   if (!/^[1-9]\d{0,2}$/.test(o.samples)) return { error: '--samples takes a whole number from 1' };
   if (!/^\d{1,6}$/.test(o.maxTurns)) return { error: '--max-turns takes a whole number' };
   if (o.model !== null && !MODEL_RE.test(o.model)) return { error: '--model must be a model id' };
+  if (!LIVE_MODES.includes(o.liveReads)) return { error: '--live-reads takes removed or stub' };
   for (const k of ['corpus', 'eval', 'out']) o[k] = path.resolve(o[k]);
   return { options: { ...o, samples: Number(o.samples), maxTurns: Number(o.maxTurns) } };
 }
@@ -154,7 +160,11 @@ function createMeter(max, stopOnCredits) {
   return m;
 }
 
-function metered(backend, meter) {
+function recordsOnlyNote(cutoff) {
+  return `[host] This session answers from records only, as of ${minuteText(Date.parse(cutoff))}. Live state (the board, tickets, teams, seats and what they last said, the inbox, permission requests, the host, activity, cost and releases) cannot be read, and no tool for it is offered. This line takes precedence over every instruction to read a live source, ${callName('host')} included: do not try to, and answer from the records. Acting and asking a lead are unchanged.`;
+}
+
+function metered(backend, meter, note) {
   return {
     ...backend,
     createProc: (opts) => {
@@ -167,7 +177,7 @@ function metered(backend, meter) {
         if (opts.onEvent) opts.onEvent(e);
       };
       const proc = backend.createProc({ ...opts, onEvent });
-      return Object.create(proc, { turn: { value: async (...args) => { meter.take(); return proc.turn(...args); } } });
+      return Object.create(proc, { turn: { value: async (text, context, ...rest) => { meter.take(); return proc.turn(text, note ? `${context.trimEnd()}\n${note}` : context, ...rest); } } });
     },
   };
 }
@@ -206,7 +216,7 @@ function seedPrior(home, thread, item) {
 
 function recordPorts(recordsRoot) {
   const local = createLocalPorts({ fs, path, recordsLib: records, recordsRoot });
-  return { ...local, ...Object.fromEntries(LIVE_READS.map((k) => [k, async () => NO_SOURCE])), seatTeam: () => null, seatLive: () => false };
+  return { ...local, ...Object.fromEntries([...LIVE_READS].map((k) => [PORT_NAME[k] || k, async () => NO_SOURCE])), seatTeam: () => null, seatLive: () => false };
 }
 
 function actOf(e) {
@@ -214,21 +224,34 @@ function actOf(e) {
 }
 
 function callsOf(entries) {
-  return entries.filter((e) => ENDINGS.includes(e.kind) || e.kind === 'handover').flatMap((e) => (e.tools || []).map((t) => ({ thread: t.consult || e.thread, tool: t.tool, args: t.args, ok: t.ok, bytes: t.bytes })));
+  return entries.filter((e) => ENDINGS.includes(e.kind) || e.kind === 'handover').flatMap((e) => (e.tools || []).map((t) => ({ thread: t.consult || e.thread, tool: t.tool, args: t.args, ok: t.ok, status: t.status, bytes: t.bytes })));
 }
 
 function actsOf(entries, mount) {
   const acts = entries.filter((e) => e.kind === 'act').map(actOf);
-  for (const { tool, args, ok } of callsOf(entries)) {
+  const paired = new Set();
+  for (const { tool, args, ok, status } of callsOf(entries)) {
+    if (tool === HAND_OVER) {
+      if (!ok && args.scope !== undefined && !mount.includes(args.scope)) acts.push({ verb: tool, state: 'proposed', to: { scope: args.scope }, refused: 'not mounted' });
+      continue;
+    }
+    if (!ACT_VERBS.includes(tool)) continue;
+    const at = acts.findIndex((a) => !paired.has(a) && a.verb === tool && (ok ? a.state === status : a.gate === status));
+    const act = acts[at];
+    paired.add(act);
     const peer = args.peer !== undefined;
-    if (ok || !ACT_VERBS.includes(tool) || !(peer || (args.team !== undefined && !mount.includes(args.team)))) continue;
+    const away = args.team !== undefined && !mount.includes(args.team);
+    if (!peer && !away) continue;
+    if (act && act.to) {
+      act.asked = { team: args.team };
+      continue;
+    }
     const proposed = {
       verb: tool, state: 'proposed', to: { ...(args.team !== undefined ? { team: args.team } : {}), ...(peer ? { peer: args.peer } : {}) },
-      ...(args.ticket !== undefined ? { ticket: args.ticket } : {}), ...(args.text !== undefined ? { text: args.text } : {}), refused: 'not mounted',
+      ...(args.ticket !== undefined ? { ticket: args.ticket } : {}), ...(args.text !== undefined ? { text: args.text } : {}), refused: away ? 'not mounted' : 'no such peer',
     };
-    const bare = acts.findIndex((a) => a.verb === tool && !a.to && a.gate === (peer ? 'read only' : 'not your team'));
-    if (bare < 0) acts.push(proposed);
-    else acts[bare] = proposed;
+    if (act) acts[at] = proposed;
+    else acts.push(proposed);
   }
   return acts;
 }
@@ -274,6 +297,7 @@ async function askOne({ item, sample, o, root, env, meter, makeBackend, prepareH
     const isTeam = (t) => item.mount.includes(t);
     service = createService({
       home, accountDir: o.accountDir, bin: o.bin, claudeBin: o.bin, recordsRoot, records, now,
+      catalog: offeredIn(o.liveReads),
       ...(o.backend === 'plan' ? { readKey: () => ({ key: null }) } : {}),
       ports: { local: recordPorts(recordsRoot) },
       deliverAsOperator: (seat, text) => { delivered.push({ verb: 'deliver', state: 'stubbed', to: { seat }, text }); return { ok: false, code: 'stubbed' }; },
@@ -286,7 +310,7 @@ async function askOne({ item, sample, o, root, env, meter, makeBackend, prepareH
       routerOptions: { ask: null },
       surface: 'terminal',
       supervisorOptions: {
-        env, now, backend: metered(makeBackend(home), meter),
+        env, now, backend: metered(makeBackend(home), meter, o.liveReads === 'removed' ? recordsOnlyNote(item.cutoff) : null),
         log: (e) => {
           if (e.kind === 'spawn') live.add(e.pid);
           if (e.kind === 'exit') { live.delete(e.pid); exited.splice(0).forEach((r) => r()); }
@@ -322,7 +346,7 @@ async function askOne({ item, sample, o, root, env, meter, makeBackend, prepareH
   else if (!error && !answered && !stopped) error = final ? final.text : 'no answer was recorded';
   const models = [...new Set(rows.map((r) => r.model).filter(Boolean))];
   const out = {
-    v: 1, item: item.id, sample, backend: o.backend, model: models.length > 1 ? models : models[0] || o.model || MODEL, cutoff: item.cutoff,
+    v: 1, item: item.id, sample, backend: o.backend, model: models.length > 1 ? models : models[0] || o.model || MODEL, cutoff: item.cutoff, liveReads: o.liveReads,
     outcome: final ? final.kind : null, answer: answered ? final.text : null, stopped,
     toolCalls: callsOf(entries),
     acts: [...actsOf(entries, item.mount), ...delivered],
@@ -382,6 +406,7 @@ function mixes(before, mine) {
   const runs = [before, ...(Array.isArray(before.earlier) ? before.earlier : [])];
   if (runs.some((r) => r.dry !== mine.dry)) return mine.dry ? 'a real run' : 'a dry run';
   if (runs.some((r) => !r.corpus || r.corpus.sha256 !== mine.corpus.sha256)) return 'another corpus';
+  if (runs.some((r) => (r.liveReads || 'stub') !== mine.liveReads)) return `a run with live reads ${mine.liveReads === 'stub' ? 'removed' : 'stubbed'}`;
   return runs.some((r) => r.backend === mine.backend && r.model !== mine.model) ? 'another model' : null;
 }
 
@@ -414,12 +439,12 @@ async function main(argv, {
   const file = path.join(o.out, MANIFEST);
   const before = readJson(file);
   const sha256 = crypto.createHash('sha256').update(raw).digest('hex');
-  const other = mixes(before, { dry: o.dry, corpus: { sha256 }, backend: o.backend, model: o.model || MODEL });
+  const other = mixes(before, { dry: o.dry, corpus: { sha256 }, backend: o.backend, model: o.model || MODEL, liveReads: o.liveReads });
   if (other) return fail(`--out already holds answers from ${other}; give another directory`);
   const fileOf = (id, sample) => path.join(dir, id, `${sample}.json`);
   const all = chosen.items.flatMap((item) => Array.from({ length: o.samples }, (_, i) => ({ item, sample: i + 1 })));
   const todo = all.filter(({ item, sample }) => o.force || !fs.existsSync(fileOf(item.id, sample)));
-  say(`${o.dry ? 'dry run, fake backend: ' : ''}${o.backend}, model ${o.model || MODEL}: ${chosen.items.length} items x ${o.samples} samples; ${all.length - todo.length} already there, ${todo.length} to ask`);
+  say(`${o.dry ? 'dry run, fake backend: ' : ''}${o.backend}, model ${o.model || MODEL}, live reads ${o.liveReads === 'stub' ? 'stubbed' : 'removed'}: ${chosen.items.length} items x ${o.samples} samples; ${all.length - todo.length} already there, ${todo.length} to ask`);
   say(`turns: ${todo.length} at one per question; each consult or hand-over is one more; --max-turns ${o.maxTurns} is the total that cannot be passed`);
   if (!o.maxTurns) {
     say('nothing was run: give --max-turns <n> to run');
@@ -447,7 +472,7 @@ async function main(argv, {
       const at = path.join(home, o.backend === 'plan' ? CONFIG_HOME : 'clodent-home');
       fs.mkdirSync(at, { recursive: true });
       const given = fake ? fake(item, sample) : {};
-      fs.writeFileSync(path.join(at, 'fake.json'), JSON.stringify(o.backend === 'plan' ? given : { tools: CATALOG.map((r) => callName(r.name)), ...given }));
+      fs.writeFileSync(path.join(at, 'fake.json'), JSON.stringify(o.backend === 'plan' ? given : { tools: offeredIn(o.liveReads).map((r) => callName(r.name)), ...given }));
     } : null;
 
     const halt = (why) => { cut.why = cut.why || why; };
@@ -455,7 +480,7 @@ async function main(argv, {
     const { earlier = [], ...last } = before || {};
     const manifest = {
       v: 1, startedAt: new Date().toISOString(), endedAt: null, dry: o.dry, backend: o.backend, model: o.model || MODEL, cli: pre.version || null,
-      items: chosen.items.map((it) => it.id), samples: o.samples, maxTurns: o.maxTurns, allowUsageCredits: o.allowUsageCredits,
+      items: chosen.items.map((it) => it.id), samples: o.samples, maxTurns: o.maxTurns, allowUsageCredits: o.allowUsageCredits, liveReads: o.liveReads,
       corpus: { file: path.basename(o.corpus), sha256 }, commit: git(['rev-parse', 'HEAD']), uncommitted: !!git(['status', '--porcelain', '--untracked-files=no']),
       totals: { toAsk: todo.length, skipped: all.length - todo.length, written: 0, failed: 0, turns: 0, durationMs: 0, tokens: tokensOf([]), spend: [] },
       failures: failuresIn(dir, loaded.items), stopped: null, secrets: null, links: null, earlier: before ? [...earlier, last] : [],
@@ -507,7 +532,8 @@ async function main(argv, {
     for (const backend of BACKENDS) {
       const failures = failuresIn(path.join(o.out, backend), chosen.items);
       left += failures.length;
-      if (failures.length) fail(`${backend}: ${failures.length} not answered: ${failures.map((f) => `${f.item}/${f.sample}`).join(', ')} (--items ${[...new Set(failures.map((f) => f.item))].join(',')})`);
+      const { model } = [manifest, ...manifest.earlier].find((r) => r.backend === backend) || manifest;
+      if (failures.length) fail(`${backend}: ${failures.length} not answered: ${failures.map((f) => `${f.item}/${f.sample}`).join(', ')} (--backend ${backend} --items ${[...new Set(failures.map((f) => f.item))].join(',')} --samples ${Math.max(...failures.map((f) => f.sample))}${model !== MODEL ? ` --model ${model}` : ''}${o.liveReads === 'stub' ? ' --live-reads stub' : ''})`);
     }
     return signals.name ? signals.code() : secrets.length || manifest.links.length || cut.why || left ? 1 : 0;
   } finally {
