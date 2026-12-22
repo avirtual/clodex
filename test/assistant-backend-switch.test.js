@@ -304,8 +304,10 @@ test('a switch during an answer stops that answer as a stop, not as an error, an
   const w = world({ config: { backend: 'plan' }, claude: { hang: true } });
   const svc = createService(w.deps());
   try {
-    const first = svc.send({ text: '@clodex one' });
-    while (!w.logOf('claude-home').some((l) => l.in && l.in.type === 'user' && l.in.shouldQuery !== false)) await new Promise((r) => setImmediate(r));
+    let ended = false;
+    const first = svc.send({ text: '@clodex one' }).finally(() => { ended = true; });
+    while (!ended && !w.logOf('claude-home').some((l) => l.in && l.in.type === 'user' && l.in.shouldQuery !== false)) await new Promise((r) => setImmediate(r));
+    assert.strictEqual(ended, false, 'ENTER: the turn runs');
     await svc.setConfig({ backend: 'api' }, DESKTOP);
     await first;
     await svc.send({ text: '@clodex two' });
