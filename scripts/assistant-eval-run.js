@@ -343,7 +343,7 @@ function mixes(before, mine) {
   return runs.some((r) => r.backend === mine.backend && r.model !== mine.model) ? 'another model' : null;
 }
 
-const addSpend =(list, more) => spendOf([...list, ...more].flatMap((s) => [{ basis: s.basis, usd: s.usd }, ...Array(s.unknown || 0).fill({ basis: s.basis, usd: null })]));
+const addSpend = (list, more) => spendOf([...list, ...more].flatMap((s) => [{ basis: s.basis, usd: s.usd }, ...Array(s.unknown || 0).fill({ basis: s.basis, usd: null })]));
 
 async function main(argv, {
   output = process.stdout, errput = process.stderr, env = process.env, parseCorpus = parseLines, tmp = os.tmpdir(),
@@ -427,12 +427,14 @@ async function main(argv, {
         cut.service = s;
         if (s && signals.name) throw new Error(`${signals.name} received`);
       };
-      const r = await askOne({ item, sample, o, root, env, meter, makeBackend, prepareHome, afterSample, exitWaitMs, halt, onService });
+      const r = { ...(await askOne({ item, sample, o, root, env, meter, makeBackend, prepareHome, afterSample, exitWaitMs, halt, onService })), commit: manifest.commit, uncommitted: manifest.uncommitted };
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
       const at = fileOf(item.id, sample);
       const failedAt = path.join(dir, item.id, `${sample}${FAILED}`);
-      if (r.error) writeJson(failedAt, r);
-      else {
+      if (r.error) {
+        fs.rmSync(at, { force: true });
+        writeJson(failedAt, r);
+      } else {
         writeJson(at, r);
         fs.rmSync(failedAt, { force: true });
       }

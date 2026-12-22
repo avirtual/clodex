@@ -49,8 +49,10 @@ test('the api backend does not start without the operator\'s word, and runs with
   assert.deepStrictEqual(filesIn(w.out), []);
   const ran = await run(w, ['--backend', 'api', '--items', 'SYN-01', '--max-turns', '1', '--i-have-the-operators-word']);
   assert.deepStrictEqual([ran.code, ran.err, filesIn(w.out)], [0, '', ['RUN.json', 'api/SYN-01/1.json']]);
-  const { durationMs, ...sample } = json(w.out, 'api', 'SYN-01', '1.json');
+  const { durationMs, commit, uncommitted, ...sample } = json(w.out, 'api', 'SYN-01', '1.json');
   assert.ok(Number.isFinite(durationMs));
+  assert.match(commit, /^[0-9a-f]{40}$/);
+  assert.deepStrictEqual([commit, uncommitted], [manifest(w).commit, manifest(w).uncommitted]);
   assert.deepStrictEqual(sample, {
     v: 1, item: 'SYN-01', sample: 1, backend: 'api', model: 'claude-sonnet-5-5', cutoff: '2026-12-12T00:00:00Z', outcome: 'answer', answer: 'The answer.', stopped: null,
     toolCalls: [], acts: [], turns: 1, requests: 1, tokens: { input: 1630, cacheRead: 5210, cacheWrite: 581, output: 402 }, spend: [{ basis: 'api', usd: 0.019038, unknown: 0 }],
@@ -170,7 +172,7 @@ test('an item is asked at its cutoff, over its own view, after its earlier turns
   const order = ['[operator] an earlier made-up question', 'An earlier made-up answer.', '[operator] @owed and the second one?'].map((s) => second.indexOf(s));
   assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], JSON.stringify(order));
   assert.deepStrictEqual(replies['SYN-02'], [['records', true, 'ok'], ['board', false, 'unavailable'], ['message_lead', true, 'would']]);
-  const { durationMs, toolCalls, ...sample } = json(w.out, 'plan', 'SYN-02', '1.json');
+  const { durationMs, commit, uncommitted, toolCalls, ...sample } = json(w.out, 'plan', 'SYN-02', '1.json');
   assert.deepStrictEqual(toolCalls.map(({ bytes, ...c }) => c), [
     { thread: 'owed', tool: 'records', args: { scope: 'owed', id: 'owed-20261201-aaaa' }, ok: true },
     { thread: 'owed', tool: 'board', args: {}, ok: false },
@@ -204,6 +206,23 @@ test('a failed item is recorded and the run goes on; a second run asks only what
   assert.deepStrictEqual([m.failures, m.totals.skipped, m.totals.turns, m.earlier.map((e) => e.totals.failed)], [[], 1, 1, [1]]);
   await run(w, [...args, 'SYN-02', '--force'], { fake });
   assert.deepStrictEqual(tried, ['SYN-02/1', 'SYN-02/2']);
+});
+
+test('a forced re-ask that fails takes the old answer away, so the next run asks it again', async () => {
+  const w = world();
+  let asked = 0;
+  let broken = false;
+  const fake = () => { asked += 1; return broken ? { answers: [{ result: { is_error: true, result: 'made-up trouble' } }] } : {}; };
+  const args = ['--backend', 'plan', '--items', 'SYN-01', '--max-turns', '9'];
+  const plan = path.join(w.out, 'plan');
+  assert.strictEqual((await run(w, args, { fake })).code, 0);
+  assert.deepStrictEqual(filesIn(plan), ['SYN-01/1.json'], 'ENTER: there is an answer to replace');
+  broken = true;
+  assert.strictEqual((await run(w, [...args, '--force'], { fake })).code, 1);
+  assert.deepStrictEqual(filesIn(plan), ['SYN-01/1.failed.json']);
+  broken = false;
+  const again = await run(w, args, { fake });
+  assert.deepStrictEqual([again.code, again.err, asked, manifest(w).failures, filesIn(plan)], [0, '', 3, [], ['SYN-01/1.json']]);
 });
 
 test('an item with no view, or a view that reaches past the cutoff, fails without a turn', async () => {

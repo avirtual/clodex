@@ -211,7 +211,7 @@ Each question gets a new Assistant home, the records its item may see, a clock s
 - `--backend plan` does not start while an API key variable or any `ANTHROPIC_` variable is set, which is so inside a Clodex session: start it under `env -i` with `PATH`, `HOME`, `USER` and `TMPDIR`. A key source other than the plan login, or a plan limit, stops the whole run.
 - `--out` must be outside the repo. One directory holds one set, one model per account, and either dry or real answers.
 
-An answer is `<out>/<backend>/<item>/<sample>.json`; `RUN.json` lists what was run, the totals and what failed. A failed question leaves `<sample>.failed.json`, and running the same command again asks only what has no answer yet (`--force` asks all again). At the end every file under `--out` is searched for keys and tokens; a hit is named and the exit code is 1.
+An answer is `<out>/<backend>/<item>/<sample>.json`; `RUN.json` lists what was run, the totals and what failed. A failed question leaves `<sample>.failed.json`, and running the same command again asks only what has no answer yet (`--force` asks all again; an old answer is removed when its repeat fails). Each file names the commit that produced it. At the end every file under `--out` is searched for keys and tokens; a hit is named and the exit code is 1.
 
 ## Seeing what it sends
 

@@ -10,4 +10,4 @@ Acting is `dry`, not `off`: with `off` the act gate refuses before it writes the
 
 ## mountRecords
 
-The set's `eval.js` reads its own copy of the item list, which can differ from the `--corpus` file, so the mounted scopes and record times are checked again here.
+The set's `eval.js` reads its own copy of the item list, which can differ from the `--corpus` file, so scope names and records later than the cutoff are checked here.
