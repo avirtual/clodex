@@ -94,14 +94,24 @@ const SUITE_STUBS = {
     + 'console.log(".XX");\nconsole.log("");\nconsole.log("Failed tests:");\nconsole.log("");\n'
     + 'console.log("\\u2716 the merge broke this (1.15ms)");\n'
     + 'console.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
-  // Died before it could summarize: nothing was verified. An unverified merge
-  // sitting on master is the state the revert exists to prevent, so this arm
-  // undoes the merge too even though it is not a RED suite.
+  // Died before it could summarize: nothing was verified, and nothing failed.
   crash: 'console.error("SyntaxError: Unexpected end of input");\nprocess.exit(1);\n',
   // Ran, exited 0, printed NOTHING. Also a never-ran arm — but with no capture
   // to preserve, which is what separates "there was nothing to keep" from "the
   // preservation failed". Same shape as ticket-loop-verify's `silent`.
   silent: 'process.exit(0);\n',
+  greenMoves: 'require("child_process").execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "a commit on top"]);\n'
+    + 'console.log("TOTALS: 5 pass, 0 fail, 5 tests");\nprocess.exit(0);\n',
+  redMoves: 'require("child_process").execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "a commit on top"]);\n'
+    + 'console.log("\\u2716 the merge broke this (1.15ms)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
+  redSwitches: 'require("child_process").execFileSync("git", ["checkout", "-q", "-b", "elsewhere"]);\n'
+    + 'console.log("\\u2716 the merge broke this (1.15ms)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
+  redDirties: 'require("fs").writeFileSync("left-behind.txt", "x");\n'
+    + 'console.log("\\u2716 the merge broke this (1.15ms)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
+  hang: 'console.log("X");\nsetInterval(() => {}, 1000);\n',
+  zero: 'console.log("TOTALS: 0 pass, 0 fail, 0 tests");\nprocess.exit(0);\n',
+  exitOnly: 'console.log("TOTALS: 5 pass, 0 fail, 5 tests");\nprocess.exit(1);\n',
+  redThenKilled: 'require("fs").writeSync(1, "\\u2716 the merge broke this (1.15ms)\\nTOTALS: 4 pass, 1 fail, 5 tests\\n");\nprocess.kill(process.pid, "SIGKILL");\n',
   // A red run carrying the DIAGNOSTICS — the AssertionError, the
   // `+ actual - expected` diff and the stack the dot reporter prints under each
   // `✖` row. `red` above stops at the NAMES, which already ride the escalation,
@@ -369,6 +379,13 @@ function mkMerge({ repo, ticketOver = {}, suite = 'green', gitOver = null, isAli
 
 const ACCEPT = 'VERDICT: ACCEPT\n\nMUST-FIX\n(none)\n\nNITS\n- the comment could be shorter\n';
 const LANDED = { verdict: 'ACCEPT', mustFix: null, reviewRound: 1 };
+
+const holdFile = (repo, target = 'master') => pathReal.join(repo.dir, '.git', 'clodex', 'merge-holds', `refs%2Fheads%2F${target}.json`);
+function holdOf(repo, target) {
+  try { return JSON.parse(fsReal.readFileSync(holdFile(repo, target), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+}
+const releases = (repo) => fsReal.readFileSync(pathReal.join(pathReal.dirname(holdFile(repo)), 'history.jsonl'), 'utf8')
+  .trim().split('\n').map((l) => JSON.parse(l)).map((l) => [l.how, l.ticket, l.tip, l.merges]);
 
 test('t955: the once-per-file seed dir does not leak reminders between fixtures', () => {
   const a = mkMerge({ repo: mkRepo() });
@@ -986,7 +1003,7 @@ test('an accept made before the merge is not reported as made during the suite',
   assert.notStrictEqual(git(repo.dir, ['branch', '--list', 'tl-1']).trim(), '', 'the branch is kept');
 });
 
-test('a throw after the merge landed escalates with the revert command instead of rejecting', async () => {
+test('a throw after the suite passed escalates, and says the merge was verified', async () => {
   const repo = mkRepo();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const f = mkMerge({ repo });
@@ -996,7 +1013,7 @@ test('a throw after the merge landed escalates with the revert command instead o
 
   const esc = f.esc();
   assert.strictEqual(esc.length, 1, 'exactly one escalation goes out');
-  assert.match(esc[0].body, /IS on master and was NOT verified/, `the escalation names the landed merge. Got:\n${esc[0].body}`);
+  assert.match(esc[0].body, /IS on master and its post-merge suite passed \(5\/5 passing/, `the escalation names the landed merge. Got:\n${esc[0].body}`);
   assert.strictEqual(f.one().mergeError, 'unexpected', 'and the board carries the MERGE FAILED mark');
 });
 
@@ -2376,7 +2393,7 @@ test('a suite that goes RED after the merge reverts the merge and escalates', as
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const f = mkMerge({ repo, suite: 'red' });
   const before = f.masterHead();
-  // The twin of the revert-blocked subject above: with NO suite holding the root
+  // The twin of the blocked-revert subject below: with NO suite holding the root
   // lock the revert must still happen, or the gate added there would have turned
   // every red merge into an unverified one left on master.
   assert.ok(!fsReal.existsSync(pathReal.join(repo.dir, '.test-digest.lock')),
@@ -2471,10 +2488,7 @@ test('a failing test plus SLOW lines after the merge still reverts', async () =>
   assert.deepStrictEqual(f.landed(), [], 'a reverted merge is never announced as landed');
 });
 
-test('a suite that could not RUN reverts the merge too, rather than leaving master unverified', async () => {
-  // The spec names only RED. `ran:false` is undone as well, on the ground that
-  // an UNVERIFIED merge sitting on master is exactly the state the revert
-  // exists to prevent, and a revert is cheap and recoverable.
+test('t2928: a suite that could not RUN keeps the merge, holds master and reverts nothing', async () => {
   const repo = mkRepo();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const f = mkMerge({ repo, suite: 'crash' });
@@ -2483,26 +2497,19 @@ test('a suite that could not RUN reverts the merge too, rather than leaving mast
 
   const esc = f.esc();
   assert.strictEqual(esc.length, 1);
-  assert.match(esc[0].body, /merge: suite/);
-  assert.match(esc[0].body, /could not be RUN/, 'the escalation distinguishes "did not run" from "failed"');
-  assert.ok(!fsReal.existsSync(pathReal.join(repo.dir, 'work.txt')),
-    'the unverified merge was undone');
+  assert.match(esc[0].body, /merge: unverified/);
+  assert.match(esc[0].body, /the run ended without a usable result \(the runner printed no "TOTALS:/);
+  assert.match(f.masterLog(), /^Merge t1:/, 'master is at the merge');
+  assert.strictEqual(holdOf(repo).cause.code, 'no-totals');
+  assert.strictEqual(f.one().mergeError, 'unverified');
 });
 
 test('a live suite in the root checkout stops the REVERT too, and master keeps the merge', async () => {
-  // The merge arm's gate on the revert arm, and the path that reaches it is the
-  // one a live suite creates: our post-merge run waits out
-  // TICKET_SUITE_LOCK_WAIT_MS for a lock the lead's exec grant holds, the runner
-  // dies, `ran` is false — and reverting there rewrites the tree under that
-  // still-running child. Today "the suite failed" and "I was never allowed to
-  // run it" arrive as the same value.
-  //
-  // The lock is planted BY THE STUB RUNNER, mid-run: planting it up front would
-  // trip the step 3b gate and never merge at all, so the subject would measure
-  // suite-in-flight and this arm would go untested.
+  // The lock is planted after the run: planting it up front would trip the
+  // suite-in-flight gate and never merge at all.
   const repo = mkRepo();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
-  const f = mkMerge({ repo, suite: 'crash' });
+  const f = mkMerge({ repo, suite: 'red' });
   const lock = pathReal.join(repo.dir, '.test-digest.lock');
   const real = f.m._runTicketSuite.bind(f.m);
   f.m._runTicketSuite = async (team, ticket, runIn) => {
@@ -2517,34 +2524,29 @@ test('a live suite in the root checkout stops the REVERT too, and master keeps t
 
   const esc = f.esc();
   assert.strictEqual(esc.length, 1, 'ENTER: exactly one escalation');
-  assert.match(esc[0].body, /merge: revert-blocked/, 'named as its own step, not reported as a revert that happened');
+  assert.match(esc[0].body, /merge: unverified/);
+  assert.ok(esc[0].body.includes(`the suite FAILED (FAILING: the merge broke this; and this one too) and a test suite is running in ${repo.dir} (pid ${process.pid}), so the revert was not attempted`), esc[0].body);
   // THE assertion: the merge is STILL THERE. An unverified merge the lead can
   // undo with one command is strictly the lesser harm against a torn write into
   // a running suite.
-  assert.match(f.masterLog(), /Merge t1:/, 'the merge is still on master');
+  assert.match(f.masterLog(), /^Merge t1:/, 'the merge is still on master');
   assert.ok(!/Revert/.test(f.masterLog()), 'and nothing reverted it');
   assert.strictEqual(fsReal.readFileSync(pathReal.join(repo.dir, 'work.txt'), 'utf8'), 'the work\n',
     'the branch content is still in the working tree — nothing was rewritten under the running suite');
+  assert.strictEqual(holdOf(repo).cause.code, 'revert-blocked');
 
-  // What the lead needs to act: the sha, the pid, and the literal command.
-  const sha = git(repo.dir, ['rev-parse', 'master']);
-  assert.ok(esc[0].body.includes(sha), 'the escalation names the merge sha');
-  assert.match(esc[0].body, new RegExp(String(process.pid)), 'and the pid holding the lock');
-  assert.ok(esc[0].body.includes(`git -C ${repo.dir} revert -m 1 ${sha}`),
-    'and the exact undo command, mainline included');
+  const sha = git(repo.dir, ['rev-parse', 'master']).slice(0, 12);
+  assert.ok(esc[0].body.includes(`RECOVERY: undo the merge: \`git -C ${repo.dir} revert -m 1 ${sha}\`, once that suite finishes, then verify or unhold.`),
+    `the undo command leads the recovery line. Got:\n${esc[0].body}`);
   assert.deepStrictEqual(f.landed(), [], 'an unverified merge is never announced as landed');
 });
 
-test('our OWN killed runner is not a blocker, and the revert still happens', async () => {
-  // The timeout arm SIGKILLs the runner and resolves in the same tick, before
-  // the child is reaped. A zombie answers kill(pid, 0), and the killed runner
-  // never ran its exit handler, so its pid is still in the lock dir: the probe
-  // reads our own corpse as a live foreign suite. Left unexempted, the gate
-  // refuses the revert and tells the lead to wait for a suite that no longer
-  // exists — so the pid the run reports is what distinguishes ours from theirs.
+test('our OWN runner is not a blocker, and the revert still happens', async () => {
+  // An unreaped runner answers kill(pid, 0), so the pid the run reports is what
+  // tells its lock from a foreign suite's.
   const repo = mkRepo();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
-  const f = mkMerge({ repo, suite: 'crash' });
+  const f = mkMerge({ repo, suite: 'red' });
   const lock = pathReal.join(repo.dir, '.test-digest.lock');
   const real = f.m._runTicketSuite.bind(f.m);
   f.m._runTicketSuite = async (team, ticket, runIn) => {
@@ -4399,12 +4401,7 @@ test('t373: the post-merge dump records the ROOT checkout, not the ticket worktr
     'and not the ticket worktree, which is not what ran');
 });
 
-test('t375: a CRASHED post-merge run preserves its capture too — it reverted master as well', async () => {
-  // The arm t373 left out. A run that died before its summary reverts master
-  // exactly as a red one does, so its output is unreproducible for the same
-  // reason, and the escalation carries only a 300-char last line. Scoping the
-  // preservation to `suite.ran` made the crash arm the one that inherited the
-  // bug the ticket was raised on.
+test('t375: a CRASHED post-merge run preserves its capture too', async () => {
   const repo = mkRepo();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const f = mkMerge({ repo, suite: 'crash' });
@@ -4415,8 +4412,7 @@ test('t375: a CRASHED post-merge run preserves its capture too — it reverted m
 
   const esc = f.esc();
   assert.strictEqual(esc.length, 1, 'ENTER: it escalated');
-  assert.match(esc[0].body, /could not be RUN/, 'ENTER: on the never-ran arm, not the red one');
-  assert.match(esc[0].body, /REVERTED/, 'ENTER: and master was reverted, which is what makes it unreproducible');
+  assert.match(esc[0].body, /the run ended without a usable result/, 'ENTER: on the never-ran arm, not the red one');
 
   const kept = keptFiles(f.home);
   assert.strictEqual(kept.length, 1, 'the crashed run preserved a file');
@@ -4440,7 +4436,7 @@ test('t375: a post-merge run that printed NOTHING preserves nothing, and says so
 
   const esc = f.esc();
   assert.strictEqual(esc.length, 1, 'ENTER: it escalated');
-  assert.match(esc[0].body, /could not be RUN/, 'ENTER: the never-ran arm again');
+  assert.match(esc[0].body, /the run ended without a usable result/, 'ENTER: the never-ran arm again');
   assert.deepStrictEqual(keptFiles(f.home), [], 'a run with nothing to keep writes no file');
   assert.match(esc[0].body, /could not be preserved/,
     'and the lead is told why there is nothing, rather than left to wonder');
@@ -4491,7 +4487,7 @@ test('t373: a REVERT-BLOCKED red merge names the preserved file too', async () =
 
   const esc = f.esc();
   assert.strictEqual(esc.length, 1, 'ENTER: exactly one escalation');
-  assert.match(esc[0].body, /merge: revert-blocked/, 'ENTER: this really is the blocked arm');
+  assert.match(esc[0].body, /a test suite is running in .* so the revert was not attempted/, 'ENTER: this really is the blocked arm');
   assert.match(f.masterLog(), /Merge t1:/, 'ENTER: master is left carrying the red merge');
   const kept = keptFiles(f.home);
   assert.strictEqual(kept.length, 1, 'the output was preserved on this arm as well');
@@ -5156,7 +5152,7 @@ for (const [fallback, result, notice, merged] of [
     assert.match(atSpawn[0].board, /\(merge waiting: merging, suite at home \(\d+s of 41 min\)\)/);
     assert.deepStrictEqual(notes().map((n) => n.replace(/ at \d{4}-\d\d-\d\dT[\d:.]+Z, \d+ min /, ' at <at>, <n> min ')), [
       `[ticket t1] the runner did not decide the post-merge suite ${notice}\n`
-      + `The full suite now runs on this host in ${repo.dir}, limit 41 min. A pass closes the ticket; a failure or a kill at the 41 min limit reverts the merge.\n`
+      + `The full suite now runs on this host in ${repo.dir}, limit 41 min. A pass closes the ticket; a failure reverts the merge; a kill at the 41 min limit keeps the merge, holds the branch it is on and escalates to you.\n`
       + `Do not commit or merge anything in ${repo.dir} until the result arrives.`,
     ]);
     assert.deepStrictEqual([f.landed().length, f.esc().length], merged === 'green' ? [1, 0] : [0, 1]);
@@ -6016,4 +6012,283 @@ test('t2750: a merge failure writes merge-failed and escalated, and the Assistan
   assert.deepStrictEqual(evs, [['merge-failed', 'merge'], ['escalated', 'merge: merge']]);
   assert.deepStrictEqual(tap.kinds('t1'), ['ticket-escalated']);
   tap.dispose();
+});
+
+function landingFixture(suite, over = {}) {
+  const repo = mkRepo();
+  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const f = mkMerge({ repo, suite, ...over });
+  return { repo, f, before: f.masterHead(), run: () => f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT) };
+}
+
+const mergeShaOf = (repo) => git(repo.dir, ['log', '--merges', '-1', '--format=%H', '--grep=^Merge t1:', 'master']);
+
+test('t2928: a killed post-merge run keeps the merge and escalates with the design\'s text, and the record reads unverified', async () => {
+  const { repo, f, before, run } = landingFixture('hang', { extraDeps: { ticketSuiteTimeoutMs: 400 } });
+  await run();
+  const sha = f.masterHead();
+  assert.deepStrictEqual([mergeShaOf(repo), git(repo.dir, ['rev-parse', `${sha}^1`])], [sha, before], 'master is at the merge');
+  const s = sha.slice(0, 12);
+  const [body] = f.esc().map((e) => e.body);
+  assert.strictEqual(f.esc().length, 1);
+  const head = `[ticket t1 ESCALATED] the loop stopped at: merge: unverified\n\n`
+    + `EVIDENCE: the post-merge suite for merge ${s} of tl-1 on master did not decide: the run on this host was killed at its 1 min limit, with no TOTALS line; that is not a test failure. `
+    + `Route: home. Elapsed: 0 min since the merge landed. Ceilings: this host 1 min (of which up to 20 min is lock wait). master is at ${s}, which is that merge.\n`;
+  assert.strictEqual(body.slice(0, head.length), head);
+  assert.ok(body.includes(`\nALREADY TRIED: merged tl-1 as ${s}; ran the suite (merge, home): undecided, timeout. Nothing was reverted and no result is claimed. `
+    + 'Merges onto master are held for every team on this repository until it is verified.\n'), body);
+  assert.ok(body.includes(`\nRECOVERY: [agent:task verify t1] runs the suite again on master as it stands; nothing is merged again. `
+    + '[agent:task verify t1 home] <reason> runs it on this host instead of the runner. '
+    + '[agent:task unhold t1] <reason> ends the hold without a run and records your reason. '
+    + `To undo the merge instead: \`git -C ${repo.dir} revert -m 1 ${s}\`, then verify or unhold.`), body);
+  assert.ok(body.includes(`end the hold by deleting ${fsReal.realpathSync(holdFile(repo))}.`), body);
+  const record = holdOf(repo);
+  assert.deepStrictEqual([record.state, record.cause.code, record.cause.route, record.cause.homeMs, 'owner' in record], ['unverified', 'timeout', 'home', 400, false]);
+  assert.deepStrictEqual(record.merges.map(({ mergedAt, ...m }) => m), [
+    { ticket: 't1', team: 'team', teamRoot: repo.dir, branch: 'tl-1', site: repo.dir, reviewRound: 1, sha, headBefore: before },
+  ]);
+  assert.deepStrictEqual(record.runs.map((r) => [r.trigger, r.by, r.route, r.tested, r.headEnd, r.outcome, r.code]), [['merge', 'ticket-loop', 'home', sha, sha, 'undecided', 'timeout']]);
+  const row = f.one();
+  assert.deepStrictEqual([row.mergeError, row.mergeHold], ['unverified', { ref: 'refs/heads/master', sha, cause: 'timeout', since: record.since }]);
+  assert.deepStrictEqual(f.landed(), []);
+});
+
+for (const [suite, code, says] of [
+  ['zero', 'zero-tests', 'the runner executed ZERO tests'],
+  ['silent', 'no-totals', 'the runner printed no "TOTALS:'],
+  ['exitOnly', 'red-unattributed', 'the run finished and was not green, but named no failing test (5/5 passing, 0 failing (exit 1)); a revert needs a failing test, so the merge was kept.'],
+  ['redThenKilled', 'error', 'the runner was killed after it printed 4/5 passing, 1 failing'],
+  ['redDirties', 'tree-dirty', 'has uncommitted changes after the run'],
+]) {
+  test(`t2928: a post-merge run that ends as ${suite} (${code}) keeps the merge and holds master`, async () => {
+    const { repo, f, run } = landingFixture(suite);
+    await run();
+    assert.strictEqual(f.masterHead(), mergeShaOf(repo), 'master is at the merge, with nothing after it');
+    assert.ok(fsReal.existsSync(pathReal.join(repo.dir, 'work.txt')));
+    assert.deepStrictEqual(f.esc().map((e) => /stopped at: (.*)/.exec(e.body)[1]), ['merge: unverified']);
+    assert.ok(f.esc()[0].body.includes(says), f.esc()[0].body);
+    assert.deepStrictEqual([holdOf(repo).state, holdOf(repo).cause.code], ['unverified', code]);
+  });
+}
+
+for (const [suite, kind] of [['greenMoves', 'green'], ['redMoves', 'red']]) {
+  test(`t2928: a ${kind} post-merge result is discarded when a commit landed on master during the run`, async () => {
+    const { repo, f, run } = landingFixture(suite);
+    await run();
+    const merge = mergeShaOf(repo);
+    const top = f.masterHead();
+    assert.strictEqual(git(repo.dir, ['log', '-1', '--format=%s %P', 'master']), `a commit on top ${merge}`, 'ENTER: the commit is on the merge, and nothing followed it');
+    const [body] = f.esc().map((e) => e.body);
+    assert.match(body, /merge: unverified/);
+    assert.ok(body.includes(`HEAD of ${repo.dir} was ${merge.slice(0, 12)} when the run started and ${top.slice(0, 12)} when it ended (expected ${merge.slice(0, 12)}), so the ${kind} result describes a tree that is not this merge and was discarded`), body);
+    assert.ok(body.includes(`master is at ${top.slice(0, 12)}, which is NOT that merge.`), body);
+    assert.doesNotMatch(body, /green again|is back at the tree/);
+    const { cause } = holdOf(repo);
+    assert.deepStrictEqual([cause.code, cause.headWas, cause.headIs], ['head-moved', merge, top]);
+    assert.deepStrictEqual(f.landed(), []);
+    assert.strictEqual(f.one().closedOut, undefined);
+  });
+}
+
+test('t2928: a red run is discarded when the checkout left master at the same sha', async () => {
+  const { repo, f, run } = landingFixture('redSwitches');
+  await run();
+  assert.strictEqual(f.masterHead(), mergeShaOf(repo));
+  assert.strictEqual(git(repo.dir, ['rev-parse', 'elsewhere']), mergeShaOf(repo), 'ENTER: the other branch was not reverted either');
+  assert.match(f.esc()[0].body, /when the run started and [0-9a-f]{12} on branch elsewhere when it ended/);
+  assert.strictEqual(holdOf(repo).cause.code, 'head-moved');
+});
+
+test('t2928: a commit that lands between a red result and its revert stops the revert', async () => {
+  const { repo, f, run } = landingFixture('red');
+  const real = f.m._writeTicketSuiteFailure.bind(f.m);
+  f.m._writeTicketSuiteFailure = async (...a) => {
+    const out = await real(...a);
+    git(repo.dir, ['commit', '-q', '--allow-empty', '-m', 'a late commit']);
+    return out;
+  };
+  await run();
+  assert.strictEqual(git(repo.dir, ['log', '-1', '--format=%s', 'master']), 'a late commit');
+  assert.ok(f.esc()[0].body.includes(`${f.masterHead().slice(0, 12)} once it had ended (expected`), f.esc()[0].body);
+  assert.strictEqual(holdOf(repo).cause.code, 'head-moved');
+});
+
+test('t2928: a red merge is reverted to the tree before it, the notice says so, and the hold ends as reverted', async () => {
+  const { repo, f, before, run } = landingFixture('red');
+  await run();
+  const [body] = f.esc().map((e) => e.body);
+  assert.match(body, /merge: suite/);
+  assert.ok(body.includes(`— master is back at the tree of ${before.slice(0, 12)} and the branch is untouched`), body);
+  assert.doesNotMatch(body, /green again/);
+  assert.strictEqual(git(repo.dir, ['rev-parse', 'master^{tree}']), git(repo.dir, ['rev-parse', `${before}^{tree}`]));
+  assert.strictEqual(holdOf(repo), null);
+  assert.deepStrictEqual(releases(repo), [['reverted', 't1', f.masterHead(), [mergeShaOf(repo)]]]);
+  assert.deepStrictEqual([f.one().mergeError, 'mergeHold' in f.one()], ['suite', false]);
+});
+
+test('t2928: a revert that fails keeps the hold and leads the recovery with the revert', async () => {
+  const { repo, f, run } = landingFixture('red', { gitOver: { revertCommit: async () => ({ ok: false, aborted: false, error: 'revert exploded' }) } });
+  await run();
+  const [body] = f.esc().map((e) => e.body);
+  assert.strictEqual(f.masterHead(), mergeShaOf(repo));
+  assert.ok(body.includes('the suite FAILED (FAILING: the merge broke this; and this one too) and the revert also failed: revert exploded (and `git revert --abort` failed too'), body);
+  assert.match(body, /\nRECOVERY: undo the merge: `git -C /);
+  assert.deepStrictEqual([holdOf(repo).state, holdOf(repo).cause.code], ['unverified', 'revert-failed']);
+});
+
+test('t2928: a revert that lands on a moved master is not reported as a clean undo', async () => {
+  const real = require('../git-worktree');
+  const { repo, f, run } = landingFixture('red', { gitOver: { revertCommit: async (cwd, sha) => {
+    fsReal.writeFileSync(pathReal.join(cwd, 'foreign.txt'), 'x\n');
+    git(cwd, ['add', 'foreign.txt']);
+    git(cwd, ['commit', '-q', '-m', 'foreign']);
+    return real.revertCommit(cwd, sha);
+  } } });
+  await run();
+  const [body] = f.esc().map((e) => e.body);
+  assert.match(body, /merge: unverified/);
+  const top = f.masterHead().slice(0, 12);
+  assert.ok(body.includes(`the merge was reverted as ${top}, but HEAD of ${repo.dir} moved in between`), body);
+  assert.ok(body.includes(`The merge was reverted as ${top} and no result is claimed.`), body);
+  assert.doesNotMatch(body, /Nothing was reverted/);
+  assert.strictEqual(holdOf(repo).cause.code, 'head-moved');
+});
+
+test('t2928: a run that throws keeps the merge and holds master', async () => {
+  const { repo, f, run } = landingFixture('green');
+  f.m._runTicketSuite = async () => { throw new Error('suite exploded'); };
+  await run();
+  assert.strictEqual(f.masterHead(), mergeShaOf(repo));
+  assert.match(f.esc()[0].body, /merge: unverified[\s\S]*the loop threw before it could decide \(suite exploded\)/);
+  assert.strictEqual(f.esc().length, 1);
+  assert.strictEqual(holdOf(repo).cause.code, 'unexpected');
+});
+
+test('t2928: a run that never started reports its held cause, not a moved HEAD', async () => {
+  for (const [heldCode, says] of [['restart', 'a restart was waiting, so the suite was not run'], ['runner-undecided', 'the runner did not decide (run budget): killed, and the team is set to fallback:hold']]) {
+    const { repo, f, run } = landingFixture('green');
+    f.m._runTicketSuite = async () => ({ ran: false, green: false, slowOnly: false, slow: [], code: null, held: true, heldCode, fallback: 'run budget', fallbackWhy: 'killed', head: null, headEnd: null });
+    await run();
+    assert.strictEqual(holdOf(repo).cause.code, heldCode);
+    assert.ok(f.esc()[0].body.includes(says), f.esc()[0].body);
+  }
+});
+
+test('t2928: the claim precedes the merge, names it while the suite runs, and a green run ends it at the merge sha', async () => {
+  const real = require('../git-worktree');
+  const seen = [];
+  const { repo, f, before, run } = landingFixture('green', { gitOver: { mergeNoFf: async (...a) => { seen.push(holdOf(repo)); return real.mergeNoFf(...a); } } });
+  const suite = f.m._runTicketSuite.bind(f.m);
+  f.m._runTicketSuite = async (...a) => { seen.push(holdOf(repo)); return suite(...a); };
+  await run();
+  const sha = f.masterHead();
+  assert.deepStrictEqual(seen.map((r) => [r.state, r.merges[0].sha, r.merges[0].headBefore]), [['claimed', undefined, undefined], ['verifying', sha, before]]);
+  assert.ok(seen[1].owner.deadline - seen[1].merges[0].mergedAt >= 41 * 60 * 1000, 'the owner deadline covers the suite limit');
+  assert.strictEqual(f.landed().length, 1, 'ENTER: merged');
+  assert.strictEqual(holdOf(repo), null);
+  assert.deepStrictEqual(releases(repo), [['green', 't1', sha, [sha]]]);
+});
+
+test('t2928: a merge that fails drops its claim', async () => {
+  const { repo, f, before, run } = landingFixture('green', { gitOver: { mergeNoFf: async () => ({ ok: false, error: 'merge exploded' }) } });
+  await run();
+  assert.match(f.esc()[0].body, /merge: merge[\s\S]*merge exploded/);
+  assert.strictEqual(f.masterHead(), before);
+  assert.strictEqual(holdOf(repo), null);
+  assert.deepStrictEqual(releases(repo), [['claim-dropped', 't1', null, []]]);
+});
+
+test('t2928: a second ticket is refused onto a held master, and the notice names the hold and its file', async () => {
+  const { repo, f, run } = landingFixture('crash');
+  await run();
+  const held = f.masterHead();
+  git(repo.dir, ['branch', 'tl-2', repo.baseSha]);
+  const tip = commitOnBranch(repo.dir, 'tl-2', 'other.txt', 'other\n');
+  const rows = f.tstore.load(f.team.root);
+  f.tstore.save(f.team.root, [...rows, { ...rows[0], id: 't2', mergeError: undefined, mergeHold: undefined, events: [], worktree: { path: pathReal.join(repo.dir, 'wt2'), branch: 'tl-2', baseSha: repo.baseSha }, rounds: [{ round: 1, headSha: tip }] }]);
+  fsReal.writeFileSync(pathReal.join(repo.dir, 'scripts', 'run-tests.js'), SUITE_STUBS.green);
+  await f.m._autoMergeTicket(f.team, 't2', LANDED, ACCEPT);
+  assert.strictEqual(f.masterHead(), held, 'nothing was merged');
+  const [, body] = f.esc().map((e) => e.body);
+  assert.match(body, /merge: trunk-held/);
+  assert.ok(body.includes(`master is held: it carries an unverified merge ${held.slice(0, 12)} (t1, team team, no-totals, held `), body);
+  assert.ok(body.includes(`its record ${fsReal.realpathSync(holdFile(repo))} is deleted`), body);
+  assert.strictEqual(f.one('t2').mergeError, 'trunk-held');
+  fsReal.unlinkSync(holdFile(repo));
+  await f.m._autoMergeTicket(f.team, 't2', LANDED, ACCEPT);
+  assert.strictEqual(f.landed().length, 1, 'with the record gone the same ticket merges');
+});
+
+test('t2928: a hold another live process owns does not cut the wait for its suite, and still refuses the merge after it', async () => {
+  const { testMergeHold } = require('./lib/merge-hold-fixture');
+  const { repo, f, before, run } = landingFixture('green');
+  const other = testMergeHold();
+  const key = await other.keyFor(repo.dir, 'master');
+  assert.strictEqual(other.claim(key, { ticket: 't9', team: 'beta' }, 60000).ok, true);
+  f.deps.mergeHold.ownerLive = () => true;
+  const lock = pathReal.join(repo.dir, '.test-digest.lock');
+  fsReal.mkdirSync(lock);
+  fsReal.writeFileSync(pathReal.join(lock, 'pid'), String(process.pid));
+  f.m._scheduleMergeRetry = () => null;
+  await run();
+  assert.deepStrictEqual([f.one().mergeWaiting, f.esc()], ['suite-in-flight', []]);
+  fsReal.rmSync(lock, { recursive: true });
+  await run();
+  assert.strictEqual(f.masterHead(), before);
+  assert.match(f.esc()[0].body, /merge: trunk-held[\s\S]*a merge onto it was started and has not reported a result \(t9, team beta, claimed/);
+  assert.strictEqual(holdOf(repo).merges[0].ticket, 't9', 'and the other claim stands');
+});
+
+test('t2928: nothing merges when the hold cannot be named or claimed', async () => {
+  for (const [over, step, says] of [
+    [{ keyFor: async () => ({ ok: false, error: 'git is gone' }) }, 'hold-unreadable', 'could not name the repository of'],
+    [{ claim: () => ({ ok: false, held: null, error: 'ENOSPC' }) }, 'hold-unwritable', 'could not be claimed: ENOSPC'],
+  ]) {
+    const { testMergeHold } = require('./lib/merge-hold-fixture');
+    const { f, before, run } = landingFixture('green', { extraDeps: { mergeHold: { ...testMergeHold(), ...over } } });
+    await run();
+    assert.strictEqual(f.masterHead(), before);
+    assert.strictEqual(f.one().mergeError, step);
+    assert.ok(f.esc()[0].body.includes(says), f.esc()[0].body);
+  }
+});
+
+test('t2928: a green merge whose hold cannot be ended says which file still blocks the next one', async () => {
+  const { testMergeHold } = require('./lib/merge-hold-fixture');
+  const { repo, f, run } = landingFixture('green', { extraDeps: { mergeHold: testMergeHold({ fs: { ...fsReal, appendFileSync: () => { throw new Error('ENOSPC'); } } }) } });
+  await run();
+  assert.strictEqual(f.landed().length, 1, 'ENTER: merged and closed out');
+  assert.strictEqual(holdOf(repo).state, 'verifying');
+  assert.ok(f.landed()[0].body.includes(`The merge hold on master could not be ended (ENOSPC), so the next merge onto it is refused until ${fsReal.realpathSync(holdFile(repo))} is deleted.`), f.landed()[0].body);
+});
+
+test('t2928: a run over a tip that is not the merge itself never reverts', async () => {
+  const { repo, f, run } = landingFixture('crash');
+  await run();
+  const merge = mergeShaOf(repo);
+  git(repo.dir, ['commit', '-q', '--allow-empty', '-m', 'a commit on top']);
+  const tip = f.masterHead();
+  fsReal.writeFileSync(pathReal.join(repo.dir, 'scripts', 'run-tests.js'), SUITE_STUBS.red);
+  const hold = f.deps.mergeHold;
+  const key = await hold.keyFor(repo.dir, 'master');
+  const { record } = hold.update(key, (r) => ({ ...r, state: 'verifying', owner: hold.owner(60000) }));
+  await f.m._verifyLandedMerge({ team: f.team, ticket: f.one(), key, merge: record.merges[0], target: 'master', site: repo.dir, trigger: 'verify', by: 'lead', expect: tip, landedOn: LANDED });
+  assert.strictEqual(f.masterHead(), tip, 'nothing was reverted');
+  assert.ok(f.esc()[1].body.includes(`the suite FAILS on master at ${tip.slice(0, 12)} (FAILING: the merge broke this; and this one too), and ${tip.slice(0, 12)} is not a single merge the loop may undo`), f.esc()[1].body);
+  assert.deepStrictEqual(holdOf(repo).runs.map((r) => [r.trigger, r.by, r.tested, r.outcome, r.code]), [
+    ['merge', 'ticket-loop', merge, 'undecided', 'no-totals'], ['verify', 'lead', tip, 'red', 'red-reverify'],
+  ]);
+});
+
+test('t2928: accepting an unverified ticket does not claim that no merge was made', async () => {
+  const { repo, wtPath, f } = mkMergeWithTree({ suite: 'crash' });
+  await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
+  assert.strictEqual(f.one().mergeError, 'unverified', 'ENTER');
+  const reply = await leadAccept(f);
+  assert.match(reply, /MERGE FAILED at "unverified", and that step means the loop MERGED but the suite after the merge gave no result it could act on, so master carries that merge unverified and is held\./);
+  assert.match(reply, /accepting does not end the hold/);
+  assert.doesNotMatch(reply, /never merged this branch|no merge commit came out/);
+  assert.ok(fsReal.existsSync(wtPath));
+  assert.strictEqual(holdOf(repo).state, 'unverified');
+  assert.deepStrictEqual(['mergeError' in f.one(), 'mergeHold' in f.one()], [false, false]);
 });
