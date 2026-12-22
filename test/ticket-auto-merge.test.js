@@ -6320,7 +6320,7 @@ async function heldFixture(over = {}, tickets = [2]) {
   return { repo, f, r, sha, file: fsReal.realpathSync(holdFile(repo)), park: (id = 't2') => f.m._queueAutoMerge(f.team, id, LANDED, ACCEPT) };
 }
 
-test('t2934: a merge queued before the hold reaches it at its own start, waits, says so once, and starts by itself when the hold is gone', async () => {
+test('t2934: _parkHeldMerge — a merge queued before the hold reaches it at its own start, waits, says so once, and starts by itself when the hold is gone', async () => {
   const { repo, f } = landingFixture('crash');
   const r = captureRetries(f);
   trunkBranch(repo, 2);
@@ -6351,7 +6351,7 @@ test('t2934: a merge queued before the hold reaches it at its own start, waits, 
   assert.strictEqual(f.esc().length, 1, 'and nothing escalated but t1');
 });
 
-test('t2934: a hold this process ends starts the waiting merges at once, after the merge that ended it', async () => {
+test('t2934: _wakeHeldMerges — a hold this process ends starts the waiting merges at once, after the merge that ended it', async () => {
   const { repo, f, r, sha, park } = await heldFixture();
   await park();
   assert.strictEqual(f.one('t2').mergeWaiting, 'trunk-held', 'ENTER');
@@ -6382,7 +6382,7 @@ test('t2934: the hold is checked again when each waiting merge starts, so the se
   assert.deepStrictEqual(waitings(f).map((w) => [/^\[ticket (\S+)/.exec(w.body)[1], /\((t\d+), team/.exec(w.body)[1]]), [['t2', 't1'], ['t3', 't1'], ['t3', 't2']]);
 });
 
-test('t2934: a manual revert by the lead does not end the hold', async () => {
+test('t2934: _checkHeldTrunk — a manual revert by the lead does not end the hold', async () => {
   const { repo, f, r, sha, park } = await heldFixture();
   await park();
   git(repo.dir, ['revert', '--no-edit', '-m', '1', sha]);
@@ -6544,7 +6544,7 @@ function deadHoldBoot({ landed = false, state = 'claimed', row = {}, over = {}, 
   } };
 }
 
-test('t2934: a claim left by a process that stopped before its merge is unverified at boot, never clear; its ticket is told once, waits, and merges when the record goes', async () => {
+test('t2934: _normaliseDeadHold — a claim left by a process that stopped before its merge is unverified at boot, never clear; its ticket is told once, waits, and merges when the record goes', async () => {
   const { repo, f, r, plant } = deadHoldBoot();
   await plant();
   await bootLoop(f);
@@ -6631,7 +6631,7 @@ test('t2934: a record that cannot be read is a hold at boot and at the gate, and
   assert.deepStrictEqual([waitings(f).length, f.masterHead(), r.scheduled.length], [1, repo.baseSha, 1]);
 });
 
-test('t2934: a dead hold whose ticket was sent back tells that ticket\'s lead and leaves the row alone', async () => {
+test('t2934: _tellStaleHold — a dead hold whose ticket was sent back tells that ticket\'s lead and leaves the row alone', async () => {
   const { repo, f, plant } = deadHoldBoot({ landed: true, state: 'verifying', row: { state: 'open', mergeWaiting: undefined } });
   await plant();
   await bootLoop(f);
@@ -6647,7 +6647,7 @@ test('t2934: _heldTeam — a dead hold of a team with the same name on another r
   assert.ok(f.logs.some((l) => /names t1 of team team, which this Clodex does not run/.test(l.msg)));
 });
 
-test('t2934: a merge that meets a hold whose owner died marks it unverified, tells the ticket it names, and waits', async () => {
+test('t2934: _currentHold — a merge that meets a hold whose owner died marks it unverified, tells the ticket it names, and waits', async () => {
   const { repo, f, r, plant } = deadHoldBoot({ landed: true, state: 'verifying', row: { mergeWaiting: 'merging' } });
   await plant();
   trunkBranch(repo, 2);
@@ -6658,7 +6658,7 @@ test('t2934: a merge that meets a hold whose owner died marks it unverified, tel
   assert.strictEqual(r.scheduled.length, 1);
 });
 
-test('t2934: a row left at merging by a stop between the record and the row is told from the record, and one already told is only cleared', async () => {
+test('t2934: _requeueOneWaiting — a row left at merging by a stop between the record and the row is told from the record, and one already told is only cleared', async () => {
   for (const [mergeError, told] of [[undefined, 1], ['unverified', 0]]) {
     const { repo, f, plant, past } = deadHoldBoot({ landed: true, state: 'verifying', row: { mergeWaiting: 'merging', mergeError } });
     const key = await plant();
