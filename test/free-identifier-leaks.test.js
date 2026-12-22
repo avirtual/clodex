@@ -56,6 +56,7 @@ const SCANNED_MODULES = [
   'assistant-sleep.js',
   'operator-assistant-pool.js',
   'operator-assistant-proc-claude.js',
+  'operator-assistant-backend-api.js',
   'operator-assistant-backend-plan.js',
   'operator-assistant-replies.js',
   'operator-assistant-retrieve.js',

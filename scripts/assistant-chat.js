@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
+const nodeFs = require('fs');
+const os = require('os');
 const path = require('path');
 const readline = require('readline');
 
@@ -9,12 +11,15 @@ const { createConversation, renderEntry, MODEL, EFFORT, CORE_FILE } = require('.
 const { createSupervisor } = require('../operator-assistant-supervisor.js');
 const { parseArgs, readKey, childEnvFor, checkClodent } = require('../operator-assistant-launch.js');
 const headlessLock = require('../headless-lock.js');
+const { groupKill } = require('../stream-seat.js');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('../operator-assistant-routing.js');
 const { BOX_HOLD_STEP, NAME_RE: TEAM_RE } = require('../operator-assistant-events.js');
 const { createTeamReads } = require('../ticket-activity.js');
 const { createPlanBackend } = require('../operator-assistant-backend-plan.js');
 
 const EXIT_WAIT_MS = 10000;
+const KILL_WAIT_MS = 2000;
+const EXIT_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
 const TICKET_POLL_MS = 30 * 1000;
 const NO_ROUTER = '--no-router';
 const SUBMIT_RE = /^\/submit\s+(\S+)\s+([\s\S]+)$/;
@@ -53,6 +58,43 @@ function splitBackend(argv) {
   if (b.error) return b;
   if (b.value !== null && b.value !== 'plan' && b.value !== 'api') return { error: '--backend takes plan or api' };
   return { argv: b.argv, plan: b.value === 'plan' };
+}
+
+function watchSignals(stop) {
+  const cut = { name: null, code: () => (cut.name ? 128 + os.constants.signals[cut.name] : 0) };
+  cut.hit = new Promise((resolve) => {
+    const onSignal = (name) => {
+      if (cut.name) return;
+      cut.name = name;
+      stop();
+      resolve();
+    };
+    for (const name of EXIT_SIGNALS) process.on(name, onSignal);
+    cut.off = () => { for (const name of EXIT_SIGNALS) process.removeListener(name, onSignal); };
+  });
+  return cut;
+}
+
+async function drain({ home, live, exited, waitMs }) {
+  const file = path.join(home, 'proc.json');
+  const left = () => {
+    const pids = new Set(live);
+    try {
+      const { hostPid, ...rows } = JSON.parse(nodeFs.readFileSync(file, 'utf8'));
+      if (hostPid === process.pid) for (const row of Object.values(rows)) if (row && row.pid > 0) pids.add(row.pid);
+    } catch { }
+    return [...pids];
+  };
+  const gone = async (ms) => {
+    const deadline = Date.now() + ms;
+    while (left().length && Date.now() < deadline) {
+      await new Promise((r) => { const t = setTimeout(r, deadline - Date.now()); exited.push(() => { clearTimeout(t); r(); }); });
+    }
+    return !left().length;
+  };
+  if (await gone(waitMs)) return;
+  for (const pid of left()) groupKill(pid, 'SIGKILL');
+  await gone(KILL_WAIT_MS);
 }
 
 function planVersion(backend, env) {
@@ -114,9 +156,8 @@ function localPortDeps({ ticketsStore, loadManifest, fs, recordsRoot, hostInfo, 
   return { ticketsStore, loadManifest, sessions, execFile: require('child_process').execFile, fs, path, recordsLib: records, recordsRoot, hostInfo, teamReads: createTeamReads({ ticketsStore, loadManifest, teamsDir, fs, path, execFile: require('child_process').execFile }) };
 }
 
-async function runTools({ team: toolsTeam, boardFile, o, env, input, output, print, fail, tty, version, noRouter, pollTimers, openStore, backend = null }) {
+async function runTools({ team: toolsTeam, boardFile, o, env, input, output, print, fail, tty, version, noRouter, pollTimers, openStore, backend = null, exitWaitMs }) {
   const fs = require('fs');
-  const os = require('os');
   const { createService } = require('../operator-assistant-service.js');
   const { createTeamManifest } = require('../team-manifest.js');
   const { createLocalPorts, NO_SOURCE, unavailable } = require('../operator-assistant-ports.js');
@@ -212,7 +253,7 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
   const rl = readline.createInterface({ input, output, terminal: tty, prompt: '> ' });
   if (tty) rl.prompt();
   halt.now = () => rl.close();
-  if (halt.why) halt.now();
+  const cut = watchSignals(() => rl.close());
   const sent = [];
   try {
     for await (const line of rl) {
@@ -242,22 +283,20 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
       }
       if (tty) rl.prompt();
     }
-    await Promise.all(sent);
-    while ((service.phoneSnapshot().busy || []).length) await new Promise((r) => setTimeout(r, SUBMIT_POLL_MS));
+    await Promise.race([Promise.all(sent), cut.hit]);
+    while (!cut.name && (service.phoneSnapshot().busy || []).length) await new Promise((r) => setTimeout(r, SUBMIT_POLL_MS));
   } finally {
     rl.close();
     stopLive();
     await service.abort();
     service.dispose();
-    const deadline = Date.now() + EXIT_WAIT_MS;
-    while (live.size && Date.now() < deadline) {
-      await new Promise((r) => { exited.push(r); const t = setTimeout(r, deadline - Date.now()); t.unref(); });
-    }
+    await drain({ home: o.home, live, exited, waitMs: exitWaitMs });
+    cut.off();
   }
-  return halt.why ? fail(`stopped: ${halt.why}`) : 0;
+  return halt.why ? fail(`stopped: ${halt.why}`) : cut.code();
 }
 
-async function main(rawArgv, { input = process.stdin, output = process.stdout, errput = process.stderr, env = process.env, pollTimers = { setInterval, clearInterval }, openStore = (deps) => require('../tickets-store.js').createTicketsStore(deps) } = {}) {
+async function main(rawArgv, { input = process.stdin, output = process.stdout, errput = process.stderr, env = process.env, pollTimers = { setInterval, clearInterval }, exitWaitMs = EXIT_WAIT_MS, openStore = (deps) => require('../tickets-store.js').createTicketsStore(deps) } = {}) {
   const fail = (line) => { errput.write(`assistant-chat: ${line}\n`); return 1; };
   const chosen = splitBackend(rawArgv);
   if (chosen.error) return fail(chosen.error);
@@ -277,7 +316,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
     const backend = createPlanBackend({ bin, home: o.home });
     const pre = planVersion(backend, env);
     if (pre.needs) return fail(pre.message);
-    return runTools({ team: split.team, boardFile: null, o: { ...o, clodent: bin }, env, input, output, print, fail, tty, version: pre.version, noRouter: true, pollTimers, openStore, backend });
+    return runTools({ team: split.team, boardFile: null, o: { ...o, clodent: bin }, env, input, output, print, fail, tty, version: pre.version, noRouter: true, pollTimers, openStore, backend, exitWaitMs });
   }
   const k = readKey(o.accountDir);
   if (k.error) return fail(k.error);
@@ -285,7 +324,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
   const { ANTHROPIC_API_KEY: _key, ...plainEnv } = childEnvFor(k.key, env);
   const v = checkClodent(o.clodent, { ...plainEnv, CLODENT_HOME: clodentHome });
   if (v.error) return fail(v.error);
-  if (split.team !== null || split.board !== null) return runTools({ team: split.team, boardFile: split.board, o, env, input, output, print, fail, tty, version: v.version, noRouter, pollTimers, openStore });
+  if (split.team !== null || split.board !== null) return runTools({ team: split.team, boardFile: split.board, o, env, input, output, print, fail, tty, version: v.version, noRouter, pollTimers, openStore, exitWaitMs });
   const lockArgs = { file: path.join(o.home, 'service.lock'), cmdline: () => null };
   require('fs').mkdirSync(o.home, { recursive: true, mode: 0o700 });
   const held = headlessLock.acquireLock(lockArgs);
@@ -310,6 +349,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
   print(`Assistant (clodent ${v.version}). Just type; /help lists the commands.${chat.current ? ` Current topic: ${chat.current}.` : ''}`, { dim: true });
   const rl = readline.createInterface({ input, output, terminal: tty, prompt: '> ' });
   if (tty) rl.prompt();
+  const cut = watchSignals(() => rl.close());
   try {
     const sent = [];
     for await (const line of rl) {
@@ -317,7 +357,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
       sent.push(chat.handle(line));
       if (tty) rl.prompt();
     }
-    await Promise.all(sent);
+    await Promise.race([Promise.all(sent), cut.hit]);
   } finally {
     rl.close();
     await chat.close();
@@ -325,12 +365,10 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
     if (pid) live.add(pid);
     supervisor.dispose();
     headlessLock.releaseLock(lockArgs);
-    const deadline = Date.now() + EXIT_WAIT_MS;
-    while (live.size && Date.now() < deadline) {
-      await new Promise((r) => { exited.push(r); const t = setTimeout(r, deadline - Date.now()); t.unref(); });
-    }
+    await drain({ home: o.home, live, exited, waitMs: exitWaitMs });
+    cut.off();
   }
-  return 0;
+  return cut.code();
 }
 
 if (require.main === module) {

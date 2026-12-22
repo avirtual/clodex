@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -11,6 +12,7 @@ const CUT_AT_TOKENS = 20000;
 const BYTES_PER_TOKEN = 3;
 const CARRY_PAIRS = 3;
 const CARRY_MAX_BYTES = 12288;
+const MARKER_RE = /^[0-9a-f]{16}$/;
 const CARRY_NOTICE_RE = /^\[host notice\] \d+ earlier exchanges of this thread are not shown to you; the operator's log holds them\.\n\n/;
 const CARD_NOTICE_RE = /^\[host notice\] The \S+ card was rebuilt from the records; this card replaces the one at the start of this thread\.\n\n[\s\S]*?\[end of host notice\]\n\n/;
 const NOTICE_ACK = 'Host notice received.';
@@ -130,6 +132,13 @@ function withNotice(prepared, text) {
   return { ...prepared, messages: [...prepared.messages, { role: 'user', content: text }, { role: 'assistant', content: NOTICE_ACK }] };
 }
 
+function marked(topic, { dir, mint = () => crypto.randomBytes(8).toString('hex') } = {}) {
+  if (typeof topic.marker === 'string' && MARKER_RE.test(topic.marker)) return topic;
+  const next = { ...topic, marker: mint() };
+  if (topic.messages.length) save(next, { dir });
+  return next;
+}
+
 function commit(topic, { prepared, kept, reply, usage, now = Date.now(), cardSha, dir, meta, promptSha = null }) {
   if (!prepared || !Array.isArray(prepared.messages)) throw new Error('commit needs the result of prepare');
   const rebuilt = prepared.rebuilt;
@@ -144,12 +153,13 @@ function commit(topic, { prepared, kept, reply, usage, now = Date.now(), cardSha
     messages: [...prepared.messages, { role: 'user', content: kept }, { role: 'assistant', content: reply }],
     ...(keptMeta ? { meta: keptMeta } : {}),
     ...(promptSha ? { promptSha } : {}),
+    ...(topic.marker ? { marker: topic.marker } : {}),
   };
   save(next, { dir });
   return next;
 }
 
 module.exports = {
-  load, save, seed, prepare, commit, withNotice, fresh, defaultDir, promptTokens,
+  load, save, seed, prepare, commit, marked, withNotice, fresh, defaultDir, promptTokens,
   COLD_AFTER_MS, CUT_AT_TOKENS, CARRY_PAIRS, CARRY_MAX_BYTES, FEED_HEAD,
 };

@@ -4,7 +4,7 @@ const childProcess = require('child_process');
 const nodeFs = require('fs');
 const nodePath = require('path');
 
-const { createProc, clodentVersion, MIN_VERSION } = require('./operator-assistant-proc.js');
+const { createApiBackend } = require('./operator-assistant-backend-api.js');
 const streamSeat = require('./stream-seat.js');
 const { localDay } = require('./operator-assistant-ledger.js');
 
@@ -12,47 +12,11 @@ const BUDGET_FUSE_USD = 50;
 const TURN_TIMEOUT_MS = 180000;
 const INTERRUPT_WAIT_MS = 3000;
 const WORKER_IDLE_MS = 600000;
-const SETTINGS = { statusLine: { type: 'command', command: 'true' } };
-const ENV_KEEP = ['PATH', 'HOME', 'TMPDIR', 'LANG'];
 
 function coded(message, code, extra = {}) {
   const err = new Error(message);
   err.code = code;
   return Object.assign(err, extra);
-}
-
-function createApiBackend({ fs, path, home, accountDir, bin, spawnSync }) {
-  const clodentHome = path.join(home, 'clodent-home');
-  const settingsFile = path.join(home, 'replay-settings.json');
-
-  function preflight({ env: kept }) {
-    let isDir = false;
-    try { isDir = fs.statSync(accountDir).isDirectory(); } catch { }
-    if (!isDir) return { needs: 'account', message: `account dir not found: ${accountDir}` };
-    const settings = path.join(accountDir, 'settings.json');
-    let key = null;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(settings, 'utf8'));
-      key = parsed && parsed.env && parsed.env.ANTHROPIC_API_KEY;
-    } catch { }
-    if (typeof key !== 'string' || !key) return { needs: 'key', message: `${settings} has no env.ANTHROPIC_API_KEY` };
-    const v = clodentVersion(bin, { ...pick(kept), CLODENT_HOME: clodentHome }, spawnSync);
-    if (v.error) return { needs: 'clodent', message: v.error };
-    if (!v.ok) return { needs: 'clodent-version', message: `clodent ${v.version} at ${bin} is too old: the assistant needs ${MIN_VERSION} or newer.`, version: v.version };
-    return { secret: key, version: v.version };
-  }
-
-  function env({ kept, chan, route, pre }) {
-    return { ...pick(kept), ...(chan.env || {}), CLODENT_HOME: clodentHome, ANTHROPIC_API_KEY: pre.secret, ...(route ? { ANTHROPIC_BASE_URL: route } : {}) };
-  }
-
-  function files() {
-    fs.mkdirSync(clodentHome, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(settingsFile, `${JSON.stringify(SETTINGS)}\n`, { mode: 0o600 });
-    return { settingsFile };
-  }
-
-  return { name: 'api', prespawn: false, routed: true, gated: false, preflight, env, files, createProc };
 }
 
 function createSupervisor({
@@ -185,7 +149,7 @@ function createSupervisor({
 
     function standBy(result) {
       if (!backend.prespawn || disposed || ensuring) return;
-      if (result.fault) {
+      if (result.fault && result.fault !== 'error') {
         if (proc && proc.state === 'down') stopProc(proc);
         return;
       }
@@ -276,12 +240,12 @@ function createSupervisor({
       return proc;
     }
 
-    async function setMessages(messages) {
+    async function setMessages(messages, opts) {
       const p = await up(true);
       busy += 1;
       clearIdle();
       try {
-        const r = await p.setMessages(messages);
+        const r = await p.setMessages(messages, opts);
         lastMessages = messages;
         return r;
       } catch (err) {
@@ -446,13 +410,7 @@ function createSupervisor({
     for (const h of members.values()) h.dispose();
   }
 
-  return { procs: handles, status, reapOrphan, dispose, member, members: memberStatus, handle: (name) => handles[name] || members.get(name) || null };
+  return { procs: handles, replays: backend.replays === true, status, reapOrphan, dispose, member, members: memberStatus, handle: (name) => handles[name] || members.get(name) || null };
 }
 
-function pick(env) {
-  const out = {};
-  for (const k of ENV_KEEP) if (env[k] !== undefined) out[k] = env[k];
-  return out;
-}
-
-module.exports = { createSupervisor, createApiBackend, BUDGET_FUSE_USD, TURN_TIMEOUT_MS, INTERRUPT_WAIT_MS, WORKER_IDLE_MS };
+module.exports = { createSupervisor, BUDGET_FUSE_USD, TURN_TIMEOUT_MS, INTERRUPT_WAIT_MS, WORKER_IDLE_MS };

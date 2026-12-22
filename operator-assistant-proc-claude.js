@@ -26,6 +26,7 @@ const FIXED_ENV = Object.freeze({
   CLAUDE_CODE_DISABLE_CURRENT_DATE: '1',
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
   DISABLE_AUTOUPDATER: '1',
+  ENABLE_PROMPT_CACHING_1H: '1',
   ENABLE_TOOL_SEARCH: 'false',
   MCP_TOOL_TIMEOUT: '510000',
   MCP_TIMEOUT: '30000',
@@ -34,6 +35,10 @@ const KEY_NAME_RE = /API_KEY|AUTH_TOKEN|OAUTH_TOKEN|^ANTHROPIC_/;
 const QUIET_LINE = Object.freeze({ type: 'user', message: { role: 'user', content: [] }, shouldQuery: false });
 const LOGIN_TEXT = 'The Assistant needs a Claude login: run `claude` in a terminal and sign in, then send your message again.';
 const BUSY_TEXT = 'Claude is busy; try again in a minute.';
+const CACHE_MARK = Object.freeze({ type: 'ephemeral', ttl: '1h' });
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const REASON_MAX = 200;
 const HISTORY_HEAD = '[host] The earlier exchanges of this conversation, oldest first. Each one sits between marker lines that carry this value';
 const CONTEXT_HEAD = '[host] Context for this turn only:';
 
@@ -76,20 +81,22 @@ function claudeVersion(bin, env, spawnSync = childProcess.spawnSync) {
   return { version: m[1], ok: versionAtLeast(m[1], MIN_VERSION) };
 }
 
-function turnContent({ messages, context, text, nonce }) {
+function turnContent({ messages, context, text, marker }) {
+  const plain = (t) => t.split(marker).join('[marker]');
   const blocks = [];
-  if (messages.length) blocks.push(`${HISTORY_HEAD}: ${nonce}`);
+  if (messages.length) blocks.push(`${HISTORY_HEAD}: ${marker}`);
   for (let i = 0; i < messages.length; i += 2) {
     const n = i / 2 + 1;
-    blocks.push(`<<${nonce} exchange ${n}: message>>\n${messages[i].content}\n<<${nonce} exchange ${n}: your answer>>\n${messages[i + 1].content}\n<<${nonce} end of exchange ${n}>>`);
+    blocks.push(`<<${marker} exchange ${n}: message>>\n${plain(messages[i].content)}\n<<${marker} exchange ${n}: your answer>>\n${plain(messages[i + 1].content)}\n<<${marker} end of exchange ${n}>>`);
   }
-  blocks.push(`${CONTEXT_HEAD}\n${context}`, text);
-  return blocks.map((t) => ({ type: 'text', text: t }));
+  const last = blocks.length - 1;
+  blocks.push(`${CONTEXT_HEAD}\n${plain(context)}`, plain(text));
+  return blocks.map((t, i) => ({ type: 'text', text: t, ...(i === last ? { cache_control: CACHE_MARK } : {}) }));
 }
 
 function checkPairs(messages) {
   if (!Array.isArray(messages) || messages.length % 2) return false;
-  return messages.every((m, i) => m && m.role === (i % 2 ? 'assistant' : 'user') && typeof m.content === 'string' && m.content);
+  return messages.every((m, i) => m && m.role === (i % 2 ? 'assistant' : 'user') && typeof m.content === 'string');
 }
 
 const BUILTIN_AGENTS = ['claude', 'Explore', 'general-purpose', 'Plan', 'statusline-setup'];
@@ -115,26 +122,36 @@ function initMisses(o, expectedTools) {
   return contained.length ? { fault: 'containment', misses: contained } : null;
 }
 
-function resetText(at) {
-  return Number.isFinite(at) ? ` It resets at ${new Date(at * 1000).toTimeString().slice(0, 5)}.` : '';
+function resetText(at, nowMs) {
+  if (!Number.isFinite(at)) return '';
+  const d = new Date(at * 1000);
+  const day = d.toDateString() === new Date(nowMs).toDateString() ? '' : `on ${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} `;
+  return ` It resets ${day}at ${d.toTimeString().slice(0, 5)}.`;
 }
 
-function classify(result, seen) {
-  if (!result.is_error) return null;
-  const raw = typeof result.result === 'string' ? result.result : '';
-  const code = seen.errorCode || '';
-  const status = result.api_error_status;
-  const plan = seen.plan;
+function refusalText({ fault, misses }) {
+  return fault === 'key-source'
+    ? `The Assistant refused to run, because the Claude CLI would not use your Claude plan (${misses.join('; ')}).`
+    : `The Assistant refused to run, because the Claude CLI started with a tool setup it does not allow (${misses.join('; ')}).`;
+}
+
+function errorText(raw) {
+  const line = raw.split('\n').map((l) => l.trim()).find(Boolean) || '';
+  const reason = line.slice(0, REASON_MAX).replace(/[.\s]+$/, '');
+  return reason ? `The Claude CLI could not answer: ${reason}.` : 'The Claude CLI could not answer and gave no reason.';
+}
+
+function classify({ raw, status = null }, { errorCode = '', plan = null }, nowMs) {
   if ((plan && plan.status === 'rejected' && plan.rateLimitType) || /^You've hit your/.test(raw)) {
     const type = plan && plan.rateLimitType;
     const name = type === 'five_hour' ? '5-hour ' : /^seven_day/.test(String(type)) ? 'weekly ' : '';
     const at = plan ? plan.resetsAt : null;
-    return { fault: 'limit', text: `Your Claude plan's ${name}limit is reached.${resetText(at)}`, ...(Number.isFinite(at) ? { resetsAt: at } : {}) };
+    return { fault: 'limit', text: `Your Claude plan's ${name}limit is reached.${resetText(at, nowMs)}`, ...(Number.isFinite(at) ? { resetsAt: at } : {}) };
   }
-  if (code === 'authentication_failed' || status === 401 || /Failed to authenticate|OAuth session expired|Not logged in/i.test(raw)) return { fault: 'login', text: LOGIN_TEXT };
+  if (errorCode === 'authentication_failed' || status === 401 || /Failed to authenticate|OAuth session expired|Not logged in/i.test(raw)) return { fault: 'login', text: LOGIN_TEXT };
   if (/There's an issue with the selected model/.test(raw)) return { fault: 'model', text: raw };
-  if (status === 429 || status === 529 || code === 'server_error' || code === 'overloaded' || code === 'rate_limit' || /API Error: (529|Server is temporarily limiting)/.test(raw)) return { fault: 'transient', text: BUSY_TEXT };
-  return null;
+  if (status === 429 || status === 529 || ['server_error', 'overloaded', 'rate_limit'].includes(errorCode) || /API Error: (529|Server is temporarily limiting)/.test(raw)) return { fault: 'transient', text: BUSY_TEXT };
+  return { fault: 'error', text: errorText(raw) };
 }
 
 function createProc({
@@ -145,6 +162,7 @@ function createProc({
   let child = null;
   let pending = null;
   let history = null;
+  let marker = null;
   let spent = false;
   let stderr = '';
   let skipped = 0;
@@ -164,7 +182,7 @@ function createProc({
     state.value = 'down';
     spent = true;
     if (child) killGroup(child.pid, 'SIGKILL');
-    settle('reject', Object.assign(new Error(`the Claude CLI did not start as expected: ${miss.misses.join('; ')}`), { fault: miss.fault, misses: miss.misses }));
+    settle('reject', Object.assign(new Error(refusalText(miss)), { fault: miss.fault, misses: miss.misses }));
   }
 
   function onInit(o) {
@@ -189,7 +207,7 @@ function createProc({
     state.value = 'down';
     const isError = !!o.is_error || o.subtype !== 'success';
     const raw = typeof o.result === 'string' ? o.result : Array.isArray(o.errors) ? o.errors.join('; ') : '';
-    const fault = classify({ ...o, is_error: isError }, seen);
+    const fault = isError ? classify({ raw, status: o.api_error_status }, seen, now()) : null;
     const text = fault ? fault.text : !isError && !raw.trim() && seen.said ? seen.said : raw;
     settle('resolve', {
       text, isError, stopReason: o.stop_reason || null, usage: o.usage || {}, costUsd: Number.isFinite(o.total_cost_usd) ? o.total_cost_usd : 0, costBasis: 'list',
@@ -220,7 +238,7 @@ function createProc({
       const timer = setTimeout(() => {
         state.value = 'down';
         kill('SIGKILL');
-        settle('reject', new Error(`the Claude CLI sent no ${kind === 'turn' ? 'result' : 'tool list'} within ${limitMs / 1000} s`));
+        settle('reject', new Error(`The Claude CLI sent no ${kind === 'turn' ? 'result' : 'tool list'} within ${limitMs / 1000} s.`));
       }, limitMs);
       pending = { kind, resolve, reject, timer, ...extra };
     });
@@ -231,7 +249,15 @@ function createProc({
     const [cmd, pre] = command(bin);
     const started = wait('init', initTimeoutMs);
     state.value = 'starting';
-    const c = spawn(cmd, [...pre, ...argvFor({ model, effort, coreFile, mcpConfig, expectedTools, partial })], { cwd: workDir, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+    let c;
+    try {
+      c = spawn(cmd, [...pre, ...argvFor({ model, effort, coreFile, mcpConfig, expectedTools, partial })], { cwd: workDir, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+    } catch (err) {
+      state.value = 'down';
+      spent = true;
+      settle('reject', new Error(`The Claude CLI failed to start: ${err.message}.`));
+      return started;
+    }
     child = c;
     const killOnHostExit = () => { killGroup(c.pid, 'SIGKILL'); };
     process.on('exit', killOnHostExit);
@@ -253,7 +279,7 @@ function createProc({
     c.on('error', (err) => {
       process.removeListener('exit', killOnHostExit);
       state.value = 'down';
-      settle('reject', new Error(`the Claude CLI failed to start: ${err.message}`));
+      settle('reject', new Error(`The Claude CLI failed to start: ${err.message}.`));
     });
     c.on('exit', (code, signal) => {
       process.removeListener('exit', killOnHostExit);
@@ -261,17 +287,18 @@ function createProc({
       child = null;
       spent = true;
       const tail = stderr.split('\n').filter((l) => l.trim()).slice(-3).join(' | ');
-      settle('reject', new Error(`exited ${code == null ? signal : code}${tail ? `: ${tail}` : ''}`));
+      settle('reject', new Error(`The Claude CLI ended before it answered (${code == null ? signal : `exit ${code}`})${tail ? `: ${tail}` : '.'}`));
       for (const fn of exitHandlers) fn(code, signal);
     });
     c.stdin.write(`${JSON.stringify(QUIET_LINE)}\n`);
     return started;
   }
 
-  function setMessages(messages) {
+  function setMessages(messages, opts) {
     if (state.value !== 'up' || spent) return Promise.reject(new Error('the Claude CLI is not running'));
     if (!checkPairs(messages)) return Promise.reject(new Error('messages must be user and assistant pairs of text'));
     history = messages.map(({ role, content }) => ({ role, content }));
+    marker = (opts && opts.marker) || randomId();
     return Promise.resolve({ count: history.length });
   }
 
@@ -285,7 +312,7 @@ function createProc({
     spent = true;
     lastSeen = { byMessage: new Map(), model: null, said: '', plan: null, errorCode: null };
     const done = wait('turn', turnTimeoutMs, { seen: lastSeen, t0: now() });
-    const content = turnContent({ messages: history, context, text, nonce: randomId() });
+    const content = turnContent({ messages: history, context, text, marker });
     child.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`);
     return done;
   }

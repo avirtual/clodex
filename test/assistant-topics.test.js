@@ -180,3 +180,18 @@ test('save refuses a messages array set_messages would not take', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a thread gets its marker once: it is on disk before any turn succeeds, commit keeps it, and a thread with no exchanges is not written for it', () => {
+  const dir = mkTmpRoot('assistant-topics-marker-');
+  const mints = ['00112233445566aa', 'ffffffffffffffff'];
+  const mint = () => mints.shift();
+  assert.strictEqual(topics.marked(topics.load('avh', { dir }), { dir, mint: () => '0123456789abcdef' }).marker, '0123456789abcdef');
+  assert.deepStrictEqual(fs.readdirSync(dir), []);
+  topics.save(topicWith(2), { dir });
+  topics.marked(topics.load('avh', { dir }), { dir, mint });
+  const again = topics.marked(topics.load('avh', { dir }), { dir, mint });
+  assert.deepStrictEqual([again, mints.length], [{ ...topicWith(2), marker: '00112233445566aa' }, 1]);
+  const prepared = topics.prepare(again, { now: NOW, card: CARD });
+  topics.commit(again, { prepared, kept: 'q', reply: 'a', usage: {}, now: NOW, cardSha: 'sha-one', dir });
+  assert.strictEqual(topics.load('avh', { dir }).marker, '00112233445566aa');
+});
