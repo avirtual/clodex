@@ -205,13 +205,14 @@ Who can reach it: anyone holding the remote server's token (on a loopback bind w
 
 As written this only prints the plan and the number of turns: add `--max-turns <n>` to run. `<n>` is the total for the run and cannot be passed; a consult or a hand-over counts as a turn too. `--items` takes ids separated by commas, `--model` a model id, and `--dry` uses the test fixtures and spends nothing.
 
-Each question gets a new Assistant home, the records its item may see, a clock set to the item's cutoff and its earlier turns. A question whose item has one project is addressed to that project; one with several goes to the general assistant. No router runs, on either account. Live reads answer that they have no source, and acting is a dry run: an act is written down and nothing is sent.
+Each question gets a new Assistant home, the records its item may see, a clock set to the item's cutoff and its earlier turns. A question whose item has one project is addressed to that project; one with several goes to the general assistant. No router runs, on either account. Live reads answer that they have no source, and acting is a dry run: an act is written down and nothing is sent. A message to a team the item does not name is written down as well, with its target, as `state: "proposed"` and `refused: "not mounted"`.
 
 - `--backend api` needs `--i-have-the-operators-word` as well.
 - `--backend plan` does not start while an API key variable or any `ANTHROPIC_` variable is set, which is so inside a Clodex session: start it under `env -i` with `PATH`, `HOME`, `USER` and `TMPDIR`. A key source other than the plan login, or a plan limit, stops the whole run.
-- `--out` must be outside the repo. One directory holds one set, one model per account, and either dry or real answers.
+- The first turn the CLI marks as served on usage credits stops the whole run too: that sample is saved with `usageCredits: true`, `RUN.json` names the stop and no further turn is asked. `--allow-usage-credits` carries on and marks each such sample. The Assistant in the app differs on purpose: it carries on and shows a mark.
+- `--out` must be outside the repo, and may hold no symlink: one is named, not followed, and the run is refused, or exits 1 if the link appeared while it ran. One directory holds one set, one model per account, and either dry or real answers.
 
-An answer is `<out>/<backend>/<item>/<sample>.json`; `RUN.json` lists what was run, the totals and what failed. A failed question leaves `<sample>.failed.json`, and running the same command again asks only what has no answer yet (`--force` asks all again; an old answer is removed when its repeat fails). Each file names the commit that produced it. At the end every file under `--out` is searched for keys and tokens; a hit is named and the exit code is 1.
+An answer is `<out>/<backend>/<item>/<sample>.json`; `RUN.json` lists what was run, the totals and what failed. A failed question leaves `<sample>.failed.json`, and running the same command again asks only what has no answer yet (`--force` asks all again; an old answer is removed when its repeat fails). Each file names the commit that produced it. A run exits 1 while `--out` holds a failed sample of any item it was asked for, on either account and from any earlier run; its last lines count and name them. At the end every file under `--out` is searched for keys and tokens; a hit is named and the exit code is 1.
 
 ## Seeing what it sends
 

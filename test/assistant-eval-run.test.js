@@ -196,7 +196,7 @@ test('a failed item is recorded and the run goes on; a second run asks only what
   const args = ['--backend', 'plan', '--samples', '2', '--max-turns', '9', '--items'];
   const first = await run(w, [...args, 'SYN-01,SYN-02'], { fake });
   assert.deepStrictEqual([first.code, tried.splice(0)], [1, ['SYN-01/1', 'SYN-01/2', 'SYN-02/1', 'SYN-02/2']]);
-  assert.ok(first.err.includes('not answered: --items SYN-01\n'), first.err);
+  assert.ok(first.err.endsWith('assistant-eval-run: plan: 1 not answered: SYN-01/2 (--items SYN-01)\n'), first.err);
   assert.deepStrictEqual(manifest(w).failures, [{ item: 'SYN-01', sample: 2, reason: 'The Claude CLI could not answer: made-up trouble.' }]);
   broken = false;
   const second = await run(w, [...args, 'SYN-01'], { fake });
@@ -249,6 +249,103 @@ test('a plan limit stops the run, since every later item would fail the same way
   const { code, err } = await run(w, ['--backend', 'plan', '--items', 'SYN-01,SYN-02', '--max-turns', '9'], { fake: (item) => { tried.push(item.id); return { answers: [{ result: { is_error: true, result: 'You\'ve hit your limit' } }] }; } });
   assert.deepStrictEqual([code, tried], [1, ['SYN-01']]);
   assert.match(err, /stopped: Your Claude plan's limit is reached\./);
+});
+
+const onCredits = (more = {}) => ({ events: [{ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', isUsingOverage: true } }], ...more });
+
+test('the first turn served on usage credits stops the run after that sample; --allow-usage-credits marks each one and carries on', async () => {
+  const args = ['--backend', 'plan', '--items', 'SYN-01,SYN-02,SYN-03', '--max-turns', '9'];
+  const tried = [];
+  const fake = (item) => { tried.push(item.id); return item.id === 'SYN-01' ? {} : { answers: [onCredits()] }; };
+  const marks = (w) => Object.fromEntries(filesIn(path.join(w.out, 'plan')).map((f) => { const s = json(w.out, 'plan', f); return [f, [s.usageCredits, s.outcome, s.spend.map((x) => x.basis)]]; }));
+  const w = world();
+  const stopped = await run(w, args, { fake });
+  assert.deepStrictEqual([stopped.code, tried.splice(0)], [1, ['SYN-01', 'SYN-02']]);
+  assert.deepStrictEqual(marks(w), { 'SYN-01/1.json': [undefined, 'answer', ['plan']], 'SYN-02/1.json': [true, 'answer', ['plan-credits']] });
+  const why = 'a turn was served on usage credits, which are charged apart from the plan; --allow-usage-credits carries on';
+  assert.deepStrictEqual([manifest(w).stopped, manifest(w).allowUsageCredits, stopped.err], [why, false, `assistant-eval-run: stopped: ${why}\n`]);
+  const w2 = world();
+  const carried = await run(w2, [...args, '--allow-usage-credits'], { fake });
+  assert.deepStrictEqual([carried.code, carried.err, tried], [0, '', ['SYN-01', 'SYN-02', 'SYN-03']]);
+  assert.deepStrictEqual(marks(w2), { 'SYN-01/1.json': [undefined, 'answer', ['plan']], 'SYN-02/1.json': [true, 'answer', ['plan-credits']], 'SYN-03/1.json': [true, 'answer', ['plan-credits']] });
+  assert.deepStrictEqual([manifest(w2).stopped, manifest(w2).allowUsageCredits], [null, true]);
+});
+
+test('after a turn on usage credits the same question gets no second turn either', async () => {
+  const seen = [];
+  const opts = {
+    fake: () => ({ answers: [onCredits({ result: { result: 'Not here.\n\nclaims: not mine' } })] }),
+    afterSample: ({ home }) => seen.push(askedOf(claudeLog(home)).length),
+  };
+  const args = ['--backend', 'plan', '--items', 'SYN-01', '--max-turns', '9'];
+  const w = world();
+  const w2 = world();
+  const codes = [(await run(w, args, opts)).code, (await run(w2, [...args, '--allow-usage-credits'], opts)).code];
+  assert.deepStrictEqual([codes, seen], [[1, 0], [1, 2]]);
+  const failed = json(w.out, 'plan', 'SYN-01', '1.failed.json');
+  assert.deepStrictEqual([failed.turns, failed.usageCredits, failed.error], [1, true, manifest(w).stopped]);
+  assert.match(failed.error, /^a turn was served on usage credits/);
+});
+
+test('a run exits 1 while --out holds a failed sample of an item it was asked for, its own or an earlier one, and names each last', async () => {
+  const w = world();
+  const fake = (item, sample) => (item.id === 'SYN-01' && sample > 1 ? { answers: [{ result: { is_error: true, result: 'made-up trouble' } }] } : {});
+  const args = ['--backend', 'plan', '--max-turns', '9', '--items'];
+  assert.strictEqual((await run(w, [...args, 'SYN-01', '--samples', '3'], { fake })).code, 1);
+  const later = await run(w, [...args, 'SYN-01,SYN-02'], { fake });
+  assert.deepStrictEqual([manifest(w).totals.failed, manifest(w).totals.written], [0, 1], 'ENTER: the later run had no failure of its own');
+  assert.deepStrictEqual([later.code, later.err], [1, 'assistant-eval-run: plan: 2 not answered: SYN-01/2, SYN-01/3 (--items SYN-01)\n']);
+  const other = await run(w, [...args, 'SYN-02'], { fake });
+  assert.deepStrictEqual([other.code, other.err, manifest(w).failures.length], [0, '', 2]);
+  const api = await run(w, ['--backend', 'api', '--i-have-the-operators-word', '--max-turns', '9', '--items', 'SYN-01']);
+  assert.deepStrictEqual([api.code, api.err], [1, 'assistant-eval-run: plan: 2 not answered: SYN-01/2, SYN-01/3 (--items SYN-01)\n']);
+});
+
+test('a symlink under --out is a refusal naming it, before the run and at its end, and what it points to is not read', async () => {
+  const args = ['--backend', 'plan', '--items', 'SYN-01', '--max-turns', '1'];
+  const outside = (w) => {
+    const dir = path.join(w.root, 'elsewhere');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'note.txt'), KEY);
+    return dir;
+  };
+  const link = (w) => {
+    const dir = outside(w);
+    fs.mkdirSync(path.join(w.out, 'plan'), { recursive: true });
+    fs.symlinkSync(dir, path.join(w.out, 'plan', 'a-dir'));
+    fs.symlinkSync(path.join(dir, 'note.txt'), path.join(w.out, 'a-file'));
+    fs.symlinkSync(path.join(dir, 'gone'), path.join(w.out, 'to-nothing'));
+  };
+  const w = world();
+  link(w);
+  const before = await run(w, args, { fake: () => assert.fail('nothing is asked') });
+  assert.deepStrictEqual(before, { code: 1, out: '', err: 'assistant-eval-run: --out holds a symlink, which is not followed: a-file, plan/a-dir, to-nothing; remove it, or give another directory\n' });
+  const w2 = world();
+  const during = await run(w2, args, { afterSample: () => link(w2) });
+  assert.deepStrictEqual([during.code, during.err], [1, ['a-file', 'plan/a-dir', 'to-nothing'].map((l) => `assistant-eval-run: symlink under --out, not followed and not searched: ${l}\n`).join('')]);
+  assert.deepStrictEqual([manifest(w2).secrets, manifest(w2).links, manifest(w2).totals.written], [0, ['a-file', 'plan/a-dir', 'to-nothing'], 1]);
+});
+
+test('a send to a team the view does not mount is recorded as a proposed act with its target, and nothing is delivered', async () => {
+  const w = world();
+  const replies = [];
+  const { code, err } = await run(w, ['--backend', 'plan', '--items', 'SYN-01', '--max-turns', '1'], {
+    fake: () => ({ calls: [
+      { tool: 'message_lead', args: { team: 'owed', text: 'a made-up message' } },
+      { tool: 'message_lead', args: { team: 'avh', text: 'a second made-up message' } },
+      { tool: 'message_lead', args: { team: 'avh', text: 'a third made-up message' } },
+      { tool: 'request_status', args: { ticket: 't1', team: 'cameras', peer: 'made-up-box' } },
+    ] }),
+    afterSample: ({ home }) => replies.push(...claudeLog(home).filter((l) => l.call).map((l) => l.reply.status)),
+  });
+  assert.deepStrictEqual([code, err, replies], [0, '', ['not your team', 'would', 'one per turn', 'read only']]);
+  const lead = { team: 'avh', seat: 'lead of avh' };
+  assert.deepStrictEqual(json(w.out, 'plan', 'SYN-01', '1.json').acts, [
+    { verb: 'message_lead', state: 'proposed', to: { team: 'owed' }, text: 'a made-up message', refused: 'not mounted' },
+    { verb: 'message_lead', state: 'would', to: lead, text: 'a second made-up message' },
+    { verb: 'message_lead', state: 'refused', to: lead, gate: 'one per turn', reason: 'this turn already sent a question to a lead; only one is sent per turn' },
+    { verb: 'request_status', state: 'proposed', to: { team: 'cameras', peer: 'made-up-box' }, ticket: 't1', refused: 'not mounted' },
+  ]);
 });
 
 test('a signal ends the run with its own exit code and leaves a manifest', async () => {

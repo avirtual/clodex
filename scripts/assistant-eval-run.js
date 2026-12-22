@@ -20,6 +20,7 @@ const { createLedger, basisOf } = require('../operator-assistant-ledger.js');
 const { createOplog } = require('../operator-assistant-oplog.js');
 const { callName } = require('../operator-assistant-channel.js');
 const topics = require('../operator-assistant-topics.js');
+const { ACT_VERBS } = require('../operator-assistant-acts.js');
 const CATALOG = require('../resources/operator-assistant/tools.json');
 const { BARE_TOKEN_PATTERNS } = require('../log-mask.js');
 
@@ -32,8 +33,10 @@ const DRY = Object.freeze({
   clodent: path.join(FIXTURES, 'assistant-fake-clodent'),
 });
 const WORD = '--i-have-the-operators-word';
+const ALLOW_CREDITS = '--allow-usage-credits';
+const BACKENDS = Object.freeze(['api', 'plan']);
 const VALUES = Object.freeze({ '--corpus': 'corpus', '--eval': 'eval', '--out': 'out', '--backend': 'backend', '--items': 'items', '--samples': 'samples', '--max-turns': 'maxTurns', '--model': 'model' });
-const SWITCHES = Object.freeze({ '--dry': 'dry', '--force': 'force', [WORD]: 'word' });
+const SWITCHES = Object.freeze({ '--dry': 'dry', '--force': 'force', [WORD]: 'word', [ALLOW_CREDITS]: 'allowUsageCredits' });
 const ASK_FIELDS = Object.freeze(['id', 'mount', 'cutoff', 'prior', 'question']);
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
@@ -43,12 +46,13 @@ const ENDINGS = Object.freeze(['answer', 'decline', 'error', 'aborted']);
 const MANIFEST = 'RUN.json';
 const FAILED = '.failed.json';
 const CAP = 'the --max-turns total is spent';
+const CREDITS = `a turn was served on usage credits, which are charged apart from the plan; ${ALLOW_CREDITS} carries on`;
 const PRIOR_STEP_MS = 60 * 1000;
 const EXIT_WAIT_MS = 10000;
 const MOUNT_TIMEOUT_MS = 60000;
 
 function parse(argv) {
-  const o = { items: 'all', samples: '1', maxTurns: '0', model: null, dry: false, force: false, word: false };
+  const o = { items: 'all', samples: '1', maxTurns: '0', model: null, dry: false, force: false, word: false, allowUsageCredits: false };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (SWITCHES[flag]) { o[SWITCHES[flag]] = true; continue; }
@@ -60,7 +64,7 @@ function parse(argv) {
   }
   if (o.dry) for (const k of ['corpus', 'eval']) o[k] = o[k] || DRY[k];
   for (const k of ['corpus', 'eval', 'out', 'backend']) if (!o[k]) return { error: `--${k} is required` };
-  if (!['api', 'plan'].includes(o.backend)) return { error: '--backend takes api or plan' };
+  if (!BACKENDS.includes(o.backend)) return { error: '--backend takes api or plan' };
   if (!/^[1-9]\d{0,2}$/.test(o.samples)) return { error: '--samples takes a whole number from 1' };
   if (!/^\d{1,6}$/.test(o.maxTurns)) return { error: '--max-turns takes a whole number' };
   if (o.model !== null && !MODEL_RE.test(o.model)) return { error: '--model must be a model id' };
@@ -133,12 +137,17 @@ function pickItems(items, wanted) {
   return { items: ids.map((id) => items.find((it) => it.id === id)) };
 }
 
-function createMeter(max) {
-  const m = { max, used: 0, refused: false };
+function createMeter(max, stopOnCredits) {
+  const m = { max, used: 0, credits: 0, refused: null };
+  m.credit = () => {
+    m.credits += 1;
+    if (stopOnCredits) stopOnCredits();
+  };
   m.take = () => {
-    if (m.used >= max) {
-      m.refused = true;
-      throw new Error(CAP);
+    const spent = stopOnCredits && m.credits ? CREDITS : m.used >= max ? CAP : null;
+    if (spent) {
+      m.refused = spent;
+      throw new Error(spent);
     }
     m.used += 1;
   };
@@ -149,7 +158,15 @@ function metered(backend, meter) {
   return {
     ...backend,
     createProc: (opts) => {
-      const proc = backend.createProc(opts);
+      let credited = false;
+      const onEvent = (e) => {
+        if (!credited && e.type === 'rate_limit_event' && backend.basisOf({ plan: e.rate_limit_info }) === 'plan-credits') {
+          credited = true;
+          meter.credit();
+        }
+        if (opts.onEvent) opts.onEvent(e);
+      };
+      const proc = backend.createProc({ ...opts, onEvent });
       return Object.create(proc, { turn: { value: async (...args) => { meter.take(); return proc.turn(...args); } } });
     },
   };
@@ -196,6 +213,26 @@ function actOf(e) {
   return { verb: e.verb, state: e.state, ...(e.to ? { to: { team: e.to.team, seat: e.to.seat } } : {}), ...(e.payload !== undefined ? { text: e.payload } : {}), ...(e.gate ? { gate: e.gate, reason: e.reason } : {}) };
 }
 
+function callsOf(entries) {
+  return entries.filter((e) => ENDINGS.includes(e.kind) || e.kind === 'handover').flatMap((e) => (e.tools || []).map((t) => ({ thread: t.consult || e.thread, tool: t.tool, args: t.args, ok: t.ok, bytes: t.bytes })));
+}
+
+function actsOf(entries, mount) {
+  const acts = entries.filter((e) => e.kind === 'act').map(actOf);
+  for (const { tool, args, ok } of callsOf(entries)) {
+    const peer = args.peer !== undefined;
+    if (ok || !ACT_VERBS.includes(tool) || !(peer || (args.team !== undefined && !mount.includes(args.team)))) continue;
+    const proposed = {
+      verb: tool, state: 'proposed', to: { ...(args.team !== undefined ? { team: args.team } : {}), ...(peer ? { peer: args.peer } : {}) },
+      ...(args.ticket !== undefined ? { ticket: args.ticket } : {}), ...(args.text !== undefined ? { text: args.text } : {}), refused: 'not mounted',
+    };
+    const bare = acts.findIndex((a) => a.verb === tool && !a.to && a.gate === (peer ? 'read only' : 'not your team'));
+    if (bare < 0) acts.push(proposed);
+    else acts[bare] = proposed;
+  }
+  return acts;
+}
+
 function spendOf(rows) {
   const by = new Map();
   for (const r of rows) {
@@ -218,6 +255,7 @@ async function askOne({ item, sample, o, root, env, meter, makeBackend, prepareH
   const recordsRoot = path.join(root, 'r');
   const started = Date.now();
   const usedBefore = meter.used;
+  const creditsBefore = meter.credits;
   const entries = [];
   const delivered = [];
   const live = new Set();
@@ -280,16 +318,16 @@ async function askOne({ item, sample, o, root, env, meter, makeBackend, prepareH
   const rows = createLedger({ dir: path.join(home, 'cost') }).turns().filter((r) => r.kind === 'turn');
   const stopped = final && final.kind === 'error' && cut ? { limit: cut, reason: final.text } : null;
   const answered = !!final && (final.kind === 'answer' || final.kind === 'decline');
-  if (!error && meter.refused) error = CAP;
+  if (!error && meter.refused) error = meter.refused;
   else if (!error && !answered && !stopped) error = final ? final.text : 'no answer was recorded';
   const models = [...new Set(rows.map((r) => r.model).filter(Boolean))];
   const out = {
     v: 1, item: item.id, sample, backend: o.backend, model: models.length > 1 ? models : models[0] || o.model || MODEL, cutoff: item.cutoff,
     outcome: final ? final.kind : null, answer: answered ? final.text : null, stopped,
-    toolCalls: entries.filter((e) => ENDINGS.includes(e.kind) || e.kind === 'handover').flatMap((e) => (e.tools || []).map((t) => ({ thread: t.consult || e.thread, tool: t.tool, args: t.args, ok: t.ok, bytes: t.bytes }))),
-    acts: [...entries.filter((e) => e.kind === 'act').map(actOf), ...delivered],
+    toolCalls: callsOf(entries),
+    acts: [...actsOf(entries, item.mount), ...delivered],
     turns: meter.used - usedBefore, requests: rows.reduce((n, r) => n + (Number(r.requests) || 0), 0), durationMs: Date.now() - started,
-    tokens: tokensOf(rows), spend: spendOf(rows),
+    tokens: tokensOf(rows), spend: spendOf(rows), ...(meter.credits > creditsBefore ? { usageCredits: true } : {}),
   };
   if (afterSample) afterSample({ home, recordsRoot, item, sample, entries });
   return error ? { ...out, error } : out;
@@ -306,7 +344,11 @@ function readJson(file) {
 }
 
 function filesUnder(dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? filesUnder(path.join(dir, d.name)) : [path.join(dir, d.name)])).sort();
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? filesUnder(path.join(dir, d.name)) : d.isSymbolicLink() ? [] : [path.join(dir, d.name)])).sort();
+}
+
+function linksUnder(dir, at = '') {
+  return fs.readdirSync(path.join(dir, at), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? linksUnder(dir, path.join(at, d.name)) : d.isSymbolicLink() ? [path.join(at, d.name)] : [])).sort();
 }
 
 function secretsIn(out, known = []) {
@@ -358,6 +400,8 @@ async function main(argv, {
   const keys = keyNames(env);
   if (o.backend === 'plan' && keys.length) return fail(`--backend plan does not start while an API key variable is set (${keys.join(', ')}); unset it, or start under env -i`);
   if (insideRepo(o.out)) return fail('--out is inside the repo: answers quote private records, so give a directory outside it');
+  const links = fs.existsSync(o.out) ? linksUnder(o.out) : [];
+  if (links.length) return fail(`--out holds a symlink, which is not followed: ${links.join(', ')}; remove it, or give another directory`);
   if (!fs.existsSync(o.eval)) return fail(`--eval ${o.eval}: not found`);
   let raw;
   try { raw = fs.readFileSync(o.corpus, 'utf8'); } catch (err) { return fail(`--corpus ${o.corpus}: ${err.code || err.message}`); }
@@ -406,17 +450,17 @@ async function main(argv, {
       fs.writeFileSync(path.join(at, 'fake.json'), JSON.stringify(o.backend === 'plan' ? given : { tools: CATALOG.map((r) => callName(r.name)), ...given }));
     } : null;
 
-    const meter = createMeter(o.maxTurns);
+    const halt = (why) => { cut.why = cut.why || why; };
+    const meter = createMeter(o.maxTurns, o.allowUsageCredits ? null : () => halt(CREDITS));
     const { earlier = [], ...last } = before || {};
     const manifest = {
       v: 1, startedAt: new Date().toISOString(), endedAt: null, dry: o.dry, backend: o.backend, model: o.model || MODEL, cli: pre.version || null,
-      items: chosen.items.map((it) => it.id), samples: o.samples, maxTurns: o.maxTurns,
+      items: chosen.items.map((it) => it.id), samples: o.samples, maxTurns: o.maxTurns, allowUsageCredits: o.allowUsageCredits,
       corpus: { file: path.basename(o.corpus), sha256 }, commit: git(['rev-parse', 'HEAD']), uncommitted: !!git(['status', '--porcelain', '--untracked-files=no']),
       totals: { toAsk: todo.length, skipped: all.length - todo.length, written: 0, failed: 0, turns: 0, durationMs: 0, tokens: tokensOf([]), spend: [] },
-      failures: failuresIn(dir, loaded.items), stopped: null, secrets: null, earlier: before ? [...earlier, last] : [],
+      failures: failuresIn(dir, loaded.items), stopped: null, secrets: null, links: null, earlier: before ? [...earlier, last] : [],
     };
     writeJson(file, manifest);
-    const halt = (why) => { cut.why = cut.why || why; };
     const t = manifest.totals;
     for (const [i, { item, sample }] of todo.entries()) {
       if (signals.name) halt(`${signals.name} received`);
@@ -445,7 +489,7 @@ async function main(argv, {
       t.spend = addSpend(t.spend, r.spend);
       manifest.failures = failuresIn(dir, loaded.items);
       writeJson(file, manifest);
-      say(`${item.id}/${sample}: ${r.error ? `failed: ${r.error}` : r.stopped ? `stopped: ${r.stopped.limit}` : r.outcome}, ${r.turns} turns, ${(r.durationMs / 1000).toFixed(1)}s`);
+      say(`${item.id}/${sample}: ${r.error ? `failed: ${r.error}` : r.stopped ? `stopped: ${r.stopped.limit}` : r.outcome}, ${r.turns} turns, ${(r.durationMs / 1000).toFixed(1)}s${r.usageCredits ? ', on usage credits' : ''}`);
     }
     if (signals.name) halt(`${signals.name} received`);
     manifest.endedAt = new Date().toISOString();
@@ -453,13 +497,19 @@ async function main(argv, {
     writeJson(file, manifest);
     const secrets = secretsIn(o.out, [sha256]);
     manifest.secrets = secrets.reduce((n, h) => n + h.count, 0);
+    manifest.links = linksUnder(o.out);
     writeJson(file, manifest);
     say(`written ${t.written}, failed ${t.failed}, turns ${t.turns}, secrets ${manifest.secrets}`);
     for (const h of secrets) fail(`secret found: ${h.count} x ${h.pattern} in ${h.file}`);
+    for (const link of manifest.links) fail(`symlink under --out, not followed and not searched: ${link}`);
     if (cut.why) fail(`stopped: ${cut.why}`);
-    const again = [...new Set(manifest.failures.map((f) => f.item))];
-    if (again.length) fail(`not answered: --items ${again.join(',')}`);
-    return signals.name ? signals.code() : secrets.length || cut.why || t.failed ? 1 : 0;
+    let left = 0;
+    for (const backend of BACKENDS) {
+      const failures = failuresIn(path.join(o.out, backend), chosen.items);
+      left += failures.length;
+      if (failures.length) fail(`${backend}: ${failures.length} not answered: ${failures.map((f) => `${f.item}/${f.sample}`).join(', ')} (--items ${[...new Set(failures.map((f) => f.item))].join(',')})`);
+    }
+    return signals.name ? signals.code() : secrets.length || manifest.links.length || cut.why || left ? 1 : 0;
   } finally {
     signals.off();
     fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
