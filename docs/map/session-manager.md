@@ -156,12 +156,12 @@
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
 | `lastOperatorInputAt` | box-wide stamp of the last operator input (write, seatSend, seatControl), 0 before any | `this._lastOperatorInputAt` | none | injected-turn-bit.test.js headless-reboot.test.js |
-| `_execOwnerFor` | the exec-run owner of a seat name (`{name, born, runs}`), minted when absent or when the held one belongs to an earlier generation of the name | `this._execOwners` | `_execOwnerGone` `_bornFor` | exec-run-survives-respawn.test.js |
-| `_execOwnerGone` | true when an owner no longer stands for its name: replaced, record gone with no live or moving seat, or another `createdAt` | `this._execOwners`, `this._movingNames`, sessions.json record | `_bornFor` | exec-run-survives-respawn.test.js |
-| `_dropExecRuns` | drops a deleted seat's exec runs and rewrites the ledger when one was running; from `kill` without `respawn`, `_dropPendingDir`, a bash or clone exit | `this._execOwners`, exec ledger file | `_writeExecLedger` | exec-run-survives-respawn.test.js |
-| `_moveExecRuns` | re-keys the owner on `rename`, after the pending dir moved | `this._execOwners`, exec ledger file | `_writeExecLedger` | exec-run-survives-respawn.test.js |
-| `_runningExecRuns` | every running run with its seat name, pruning owners that are gone | `this._execOwners` | `_execOwnerGone` | exec-run-lost-restart.test.js |
-| `_deliverExecText` | sends an exec line to the live seat under the owner's name, parks it under the name when none is live, returns false when nobody can get it | `this._execOwners`, PENDING_DIR | `_injectText` `_injectTextPassive` `_dropSuperseded` | exec-run-survives-respawn.test.js |
+| `_execOwnerFor` | the exec-run owner of a seat name (`{name, born, runs}`), minted when absent or when the held one belongs to an earlier generation of the name | `this._execOwners` | `_execOwnerGone` `_bornFor` | unpinned |
+| `_execOwnerGone` | true when an owner no longer stands for its name: replaced, record gone with no live or moving seat, or another `createdAt` | `this._execOwners`, `this._movingNames`, sessions.json record | `_bornFor` | unpinned |
+| `_dropExecRuns` | drops a deleted seat's exec runs and rewrites the ledger when one was running; from `kill` without `respawn`, `_dropPendingDir`, a bash or clone exit | `this._execOwners`, exec ledger file | `_writeExecLedger` | unpinned |
+| `_moveExecRuns` | re-keys the owner on `rename`, after the pending dir moved | `this._execOwners`, exec ledger file | `_writeExecLedger` | unpinned |
+| `_runningExecRuns` | every running run with its seat name, pruning owners that are gone | `this._execOwners` | `_execOwnerGone` | unpinned |
+| `_deliverExecText` | sends an exec line to the live seat under the owner's name, parks it under the name when none is live, returns false when nobody can get it | `this._execOwners`, PENDING_DIR | `_injectText` `_injectTextPassive` `_dropSuperseded` | unpinned |
 | `inFlightExecRuns` | "<seat> run #N (cmd)" for every running exec run, a seat between respawns included | `this._execOwners` | `_runningExecRuns` | exec-run-lost-restart.test.js exec-run-survives-respawn.test.js |
 | `_loadLostExecRuns` | lazily reads the in-flight exec ledger once per process, keeping only well-formed name/seq/cmd rows | `this._lostExecRuns`, REGISTRY_DIR exec ledger file | `_execLedgerPath` | unpinned |
 | `deliverLostExecRuns` | on a new host, tells each live seat its in-flight exec run died, records it `lost`, keeps rows for persisted-not-live seats | `this._lostExecRuns`, `this._execOwners`, exec ledger file | `_loadLostExecRuns` `_writeExecLedger` `_injectText` | exec-run-lost-restart.test.js |

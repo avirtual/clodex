@@ -2997,13 +2997,13 @@ function createSessionManager(deps) {
         if (getRemoteServer()) { try { getRemoteServer().notifyExit(name, exitCode); } catch {} }
         this._foldSeatCost(session);
         try { this._stampSeatCost(session, 'exit'); } catch {}
-        if (dropRecord || session.clone) this._dropExecRuns(name);
         if (dropRecord) {
           getPersistence().remove(name);
           this._bindHold(name);
           this.dropReminders(name);
           this._dropCtxHold(name);
         }
+        if (dropRecord || session.clone) this._dropExecRuns(name);
         if (stampExited) {
           try { getPersistence().setExited(name, { exitCode, signal: signal || null }); } catch {}
         }

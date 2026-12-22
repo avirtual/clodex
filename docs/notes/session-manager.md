@@ -28,7 +28,7 @@ The open-ticket refusal reads the board directly instead of relying on
 `_openTicketsFor` alone. That helper filters on `ticketStarted`, so a QUEUED
 ticket — assigned to the seat by name, never started — passes it, and the rename
 strands the ticket naming an assignee nothing answers to. The direct read is
-unioned with the helper so the role-resolved and started cases it covers are kept.
+unioned with the helper so the role-resolved and started cases it covers are kept. `_moveExecRuns` runs after the `_renameDirs` loop: a run ending mid-rename parks under the owner's name, and an earlier park under the new name creates `pending/<new>`, which makes the directory rename fail.
 
 ## reapFromSnapshot
 
@@ -118,7 +118,3 @@ An evicted victim needs no exclusion set: `archive` sets `s._archived` synchrono
 ## create
 
 Every type's name goes into `_creating` before the first await and leaves it only in the `finally`: a stream resume awaits `reapBeforeResume` before `sessions.set`, and a second `create()` that passed the guard in that window spawned a second process. Restore's `startedElsewhere` waits on the same set.
-
-## _moveExecRuns
-
-Must run after the `_renameDirs` loop in `rename`: a run that ends mid-rename parks under the owner's name, and a park under the new name before that loop makes `pending/<new>` exist, so the directory rename fails.
