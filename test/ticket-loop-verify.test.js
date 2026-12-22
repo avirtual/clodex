@@ -9990,7 +9990,7 @@ const RETRY_REFUSALS = [
   ['a step the verb does not cover', (r) => { r.save({ events: [{ at: 1, kind: 'escalated', by: 'ticket-loop', step: 'merge: conflict' }] }); },
     /^\[agent:task\] error: ticket t1 escalated at "merge: conflict", a step task retry does not re-run — it covers "review: spawn" and a verify that could not start\. A merge failure is not re-run by this verb: merge the branch yourself and then \[agent:task accept t1\]/],
   ['a merge the loop kept unverified', (r) => { r.save({ events: [{ at: 1, kind: 'escalated', by: 'ticket-loop', step: 'merge: unverified' }] }); },
-    /The loop already merged that branch and holds the trunk: the RECOVERY line of its escalation says how to verify the merge or undo it\. Do not accept the ticket before that\.$/],
+    /This step is re-run by \[agent:task verify t1\], not by retry; \[agent:task unhold t1\] <reason> ends the hold without a run\.$/],
   ['a branch that is gone', (r) => { r.save({ worktree: { ...r.f.one().worktree, branch: 'tl-gone' } }); },
     /^\[agent:task\] error: ticket t1: its branch tl-gone or its tree .* is gone — there is nothing to run the step on; nothing was re-run$/],
   ['a reviewer already running', (r) => { r.f.seat('team-reviewer-1-r1'); },

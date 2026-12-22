@@ -50,6 +50,11 @@ Mac that share the repository through a mount cannot see each other's pids. An
 owner with another `host` or `hostId`, without either, or with no usable pid is
 therefore live until its deadline, and only the deadline ends it.
 
+## elsewhere
+
+True past the deadline too, unlike `ownerLive`: a verify here never ends a hold
+another host owns, whatever the clock says.
+
 ## ensureHostId
 
 `os.hostname()` is the same in two containers started with one `--hostname`, so

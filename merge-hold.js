@@ -115,6 +115,11 @@ function createMergeHold({ fs, git, now, pid, host, hostId, instance, isAlive, l
     return o.pid !== pid || o.instance === instance;
   }
 
+  function elsewhere(record) {
+    const o = record && record.owner;
+    return !!o && !here(o);
+  }
+
   function mine(record) {
     const o = record && record.owner;
     return !!o && o.pid === pid && o.instance === instance && here(o);
@@ -246,7 +251,7 @@ function createMergeHold({ fs, git, now, pid, host, hostId, instance, isAlive, l
     return out;
   }
 
-  return { keyFor, read, claim, update, release, owner, ownerLive, mine, list, postMergeVerdict };
+  return { keyFor, read, claim, update, release, owner, ownerLive, elsewhere, mine, list, postMergeVerdict };
 }
 
 module.exports = { createMergeHold, ensureHostId, postMergeVerdict };

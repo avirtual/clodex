@@ -129,7 +129,7 @@ function parseIntentLegacy(rawLine) {
   const ctlMatch = cleaned.match(/^\[agent:ctl\s+([A-Za-z0-9._-]{1,32})\]\s*([^\n]*)/);
   if (ctlMatch) return { type: 'ctl', ctx: ctlMatch[1], line: ctlMatch[2].trim() };
 
-  const taskMatch = cleaned.match(/^\[agent:task\s+(add|assign|start|done|reject|respec|cancel|accept|park|verify|retry|list)\b([^\]]*)\]\s*(.*)/s);
+  const taskMatch = cleaned.match(/^\[agent:task\s+(add|assign|start|done|reject|respec|cancel|accept|park|verify|unhold|retry|list)\b([^\]]*)\]\s*(.*)/s);
   if (taskMatch) {
     const sub = taskMatch[1];
     const argToks = taskMatch[2].trim().split(/\s+/).filter(Boolean);
@@ -475,7 +475,7 @@ const ADVERSARIAL = [
   '[agent:task accept t1]', '[agent:task accept t1] note', '[agent:task accept]',
   '[agent:task list] trailing', '[agent:task foo]', '[agent:task]',
   '[agent:task added t1]',
-  '[agent:task park t1]', '[agent:task verify t1]', '[agent:task retry t1]', '[agent:task park t1] why', '[agent:task park]',
+  '[agent:task park t1]', '[agent:task verify t1]', '[agent:task retry t1]', '[agent:task unhold t1] why', '[agent:task park t1] why', '[agent:task park]',
   '[agent:task start]', '[agent:task start t1]', '[agent:task start t1] trailing',
   '[agent:task started t1]',
   '[agent:task add park] spec', '[agent:task add park hand] spec',
@@ -896,6 +896,13 @@ test('t2384: task verify <id> home parses with its body and is greedy; plain tas
   assert.strictEqual(registry.bodyModeFor(parseIntent('[agent:task verify t1]')), 'none');
 });
 
+test('t2944: task unhold parses its id and carries its reason as a greedy body', () => {
+  assert.deepStrictEqual(parseIntent('[agent:task unhold t1] the runner is down\nand I ran it by hand'),
+    { type: 'task', sub: 'unhold', id: 't1', who: null, body: 'the runner is down\nand I ran it by hand' });
+  assert.deepStrictEqual(parseIntent('[agent:task unhold t1]'), { type: 'task', sub: 'unhold', id: 't1', who: null, body: '' });
+  assert.strictEqual(registry.bodyModeFor(parseIntent('[agent:task unhold t1] why')), 'greedy');
+});
+
 test('bodyRunsToTurnEnd: only task done runs its body to the end of the turn', () => {
   assert.strictEqual(registry.bodyRunsToTurnEnd(parseIntent('[agent:task done t1] report')), true);
   assert.strictEqual(registry.bodyRunsToTurnEnd(parseIntent('[agent:task add bob] spec')), false);
@@ -1068,7 +1075,7 @@ test('bodyMode reproduces the legacy allow-set exactly, for every corpus intent'
   // t773 `team-create`: post-legacy (t751 shipped it bodiless), and greedy
   // because its body is the kickstart brief, written to the new team's
   // prompts/append/team-project.md.
-  const newSinceLegacy = (i) => (i.type === 'task' && (i.sub === 'accept' || i.sub === 'respec'))
+  const newSinceLegacy = (i) => (i.type === 'task' && (i.sub === 'accept' || i.sub === 'respec' || i.sub === 'unhold'))
     || (i.type === 'team' && (i.sub === 'template-save' || i.sub === 'prompt-save'))
     || (i.type === 'team' && i.sub === 'sandbox' && i.action === 'bootstrap' && (i.op === 'setup' || i.op === 'start'))
     || (i.type === 'team' && i.sub === 'box' && i.action === 'set')
