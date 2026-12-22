@@ -56,6 +56,7 @@ async function run(w, lines, args = w.args, opts = {}) {
     pollTimers: { setInterval: () => ({}), clearInterval: () => {} },
     ...opts,
   });
+  w.leftAtExit = left(w.home);
   await until(() => !w.log().some((l) => l.spawn && alive(l.pid)), 'every fake claude is gone');
   return { code, out, err };
 }
@@ -147,7 +148,12 @@ test('a SIGTERM while the standby is still starting waits for it to end, althoug
 
 test('a CLI that ignores SIGTERM is killed at the end of the exit wait', async () => {
   const w = world({ onTerm: 'ignore' });
-  const { code, out, err } = await run(w, ['@clodex one', '/quit'], w.args, { exitWaitMs: 300 });
-  assert.deepStrictEqual([code, err, left(w.home)], [0, '', []], out);
+  async function* typed() {
+    yield '@clodex one\n';
+    await until(() => quietLines(w) === 2, 'the standby after turn one');
+    yield '/quit\n';
+  }
+  const { code, out, err } = await run(w, [], w.args, { input: Readable.from(typed()), exitWaitMs: 300 });
+  assert.deepStrictEqual([code, err, w.leftAtExit], [0, '', []], out);
   assert.ok(out.includes('The answer.'), out);
 });
