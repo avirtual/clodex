@@ -311,9 +311,10 @@ function filesUnder(dir) {
 function secretsIn(out, known = []) {
   const hits = [];
   for (const file of filesUnder(out)) {
-    const text = known.reduce((t, k) => t.split(k).join(''), fs.readFileSync(file, 'utf8'));
+    let text = known.reduce((t, k) => t.split(k).join(''), fs.readFileSync(file, 'utf8'));
     for (const { name, re } of BARE_TOKEN_PATTERNS) {
       const n = (text.match(re) || []).length;
+      text = text.replace(re, '');
       if (n) hits.push({ file: path.relative(out, file), pattern: name, count: n });
     }
   }
@@ -388,7 +389,7 @@ async function main(argv, {
       o.bin = DRY[o.backend === 'plan' ? 'claude' : 'clodent'];
       o.accountDir = path.join(scratch, 'acct');
       fs.mkdirSync(o.accountDir);
-      fs.writeFileSync(path.join(o.accountDir, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'made-up' } }));
+      fs.writeFileSync(path.join(o.accountDir, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'dry-run-no-real-key' } }));
     } else {
       const launch = parseArgs([], env).options;
       o.bin = o.backend === 'plan' ? env.CLODEX_ASSISTANT_CLAUDE || 'claude' : launch.clodent;
