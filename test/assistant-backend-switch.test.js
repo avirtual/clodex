@@ -281,7 +281,7 @@ test('a turn on each basis is booked, answered and totalled on its own basis, an
 
 test('a prompt file inside app.asar is copied to the Assistant home for either CLI at every start, and no launch line names the archive', async () => {
   for (const backendName of ['plan', 'api']) {
-    const w = world();
+    const w = world({ clodent: { tools: [] } });
     const packed = path.join(w.root, 'Clodex.app', 'Contents', 'Resources', 'app.asar', 'resources', 'operator-assistant');
     fs.mkdirSync(packed, { recursive: true });
     for (const f of ['core.md', 'router.md']) fs.writeFileSync(path.join(packed, f), `one ${f}`);

@@ -305,8 +305,8 @@ test('a dispatch line is written before the turn and settled by the real cost', 
   assert.strictEqual(lines[0].id, lines[1].id);
   const strip = ({ id, at, ...rest }) => rest;
   assert.deepStrictEqual(lines.map(strip), [
-    { day: '2026-12-14', kind: 'dispatch', topic: 'avh', reservedUsd: 0.1 },
-    { day: '2026-12-14', kind: 'turn', topic: 'avh', model: 'claude-sonnet-5-5', usd: 0.019038, in: 1630, cacheRead: 5210, cacheWrite: 581, out: 402, requests: 1, error: null, tag: { role: 'project', kind: 'operator', tools: 0, requests: 1 } },
+    { day: '2026-12-14', kind: 'dispatch', topic: 'avh', basis: 'api', reservedUsd: 0.1 },
+    { day: '2026-12-14', kind: 'turn', topic: 'avh', basis: 'api', model: 'claude-sonnet-5-5', usd: 0.019038, in: 1630, cacheRead: 5210, cacheWrite: 581, out: 402, requests: 1, error: null, tag: { role: 'project', kind: 'operator', tools: 0, requests: 1 } },
   ]);
 });
 

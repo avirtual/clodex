@@ -239,7 +239,7 @@ function createConversation({
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   const picker = routing || createRouting({ home, now: () => now() });
   const ledger = createLedger({ dir: p.cost });
-  const basisOf = supervisor.basisOf || (() => 'api');
+  const basisOf = (turn) => (supervisor.basisOf ? supervisor.basisOf(turn) : 'api');
   const oplog = createOplog({ dir: p.log });
   const redact = (s) => (secret ? String(s).split(secret).join('[key]') : String(s));
   const scrub = (v) => JSON.parse(redact(JSON.stringify(v)));
