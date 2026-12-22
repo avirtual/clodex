@@ -6023,7 +6023,7 @@ function landingFixture(suite, over = {}) {
 
 const mergeShaOf = (repo) => git(repo.dir, ['log', '--merges', '-1', '--format=%H', '--grep=^Merge t1:', 'master']);
 
-test('t2928: a killed post-merge run keeps the merge and escalates with the design\'s text, and the record reads unverified', async () => {
+test('t2928: _keepUnverifiedMerge, _stampMergeHold — a killed post-merge run keeps the merge and escalates with the design\'s text, and the record reads unverified', async () => {
   const { repo, f, before, run } = landingFixture('hang', { extraDeps: { ticketSuiteTimeoutMs: 400 } });
   await run();
   const sha = f.masterHead();
@@ -6253,7 +6253,7 @@ test('t2928: nothing merges when the hold cannot be named or claimed', async () 
   }
 });
 
-test('t2928: a green merge whose hold cannot be ended says which file still blocks the next one', async () => {
+test('t2928: _settleLandedMerge — a green merge whose hold cannot be ended says which file still blocks the next one', async () => {
   const { testMergeHold } = require('./lib/merge-hold-fixture');
   const { repo, f, run } = landingFixture('green', { extraDeps: { mergeHold: testMergeHold({ fs: { ...fsReal, appendFileSync: () => { throw new Error('ENOSPC'); } } }) } });
   await run();
