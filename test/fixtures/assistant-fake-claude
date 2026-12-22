@@ -7,6 +7,7 @@ const path = require('path');
 const readline = require('readline');
 
 const IDLE_EXIT_MS = 10000;
+const SLOW_EXIT_MS = 300;
 const argv = process.argv.slice(2);
 const valueOf = (flag) => argv[argv.indexOf(flag) + 1];
 
@@ -39,6 +40,14 @@ function call({ tool, args }) {
   });
 }
 
+const turnsSeen = () => fs.readFileSync(path.join(home, 'fake-log.jsonl'), 'utf8').includes('"content":[{');
+
+function onTerm() {
+  if (config.onTerm === 'ignore') return;
+  process.kill(process.ppid, 'SIGTERM');
+  setTimeout(() => process.exit(0), SLOW_EXIT_MS);
+}
+
 async function onLine(line) {
   const o = JSON.parse(line);
   record({ in: o, pid: process.pid });
@@ -48,12 +57,14 @@ async function onLine(line) {
   }
   if (o.type !== 'user') return;
   init();
+  if (o.shouldQuery === false && config.standbyHangs && turnsSeen()) return undefined;
   if (o.shouldQuery === false) return result({ stop_reason: null, result: '' });
   if (config.hang) return;
   for (const c of config.calls || []) record({ call: c, reply: await call(c) });
   result({ result: 'The answer.\n\nclaims: 1 answered' });
 }
 
+if (config.onTerm) process.on('SIGTERM', onTerm);
 record({ spawn: argv, pid: process.pid });
 setTimeout(() => process.exit(4), IDLE_EXIT_MS).unref();
 let chain = Promise.resolve();

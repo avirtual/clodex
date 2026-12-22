@@ -47,13 +47,14 @@ function world(fake = {}) {
   return { root, home, env, args, log };
 }
 
-async function run(w, lines, args = w.args) {
+async function run(w, lines, args = w.args, opts = {}) {
   let out = '';
   let err = '';
   const to = (add) => new Writable({ write(c, _e, cb) { add(c.toString()); cb(); } });
   const code = await main(args, {
     input: Readable.from(lines.map((l) => `${l}\n`)), output: to((t) => { out += t; }), errput: to((t) => { err += t; }), env: w.env,
     pollTimers: { setInterval: () => ({}), clearInterval: () => {} },
+    ...opts,
   });
   await until(() => !w.log().some((l) => l.spawn && alive(l.pid)), 'every fake claude is gone');
   return { code, out, err };
@@ -135,4 +136,18 @@ test('a SIGHUP during a turn interrupts it and cleans up the same way, although 
     await until(() => asked(w) === 1, 'the turn reached the CLI');
   });
   assert.strictEqual(interrupts(ended), 1);
+});
+
+test('a SIGTERM while the standby is still starting waits for it to end, although the signal comes again meanwhile', async () => {
+  await signalled({ standbyHangs: true, onTerm: 'again' }, 'SIGTERM', async (w, child) => {
+    child.stdin.write('@clodex one\n');
+    await until(() => quietLines(w) === 2, 'the standby after turn one');
+  });
+});
+
+test('a CLI that ignores SIGTERM is killed at the end of the exit wait', async () => {
+  const w = world({ onTerm: 'ignore' });
+  const { code, out, err } = await run(w, ['@clodex one', '/quit'], w.args, { exitWaitMs: 300 });
+  assert.deepStrictEqual([code, err, left(w.home)], [0, '', []], out);
+  assert.ok(out.includes('The answer.'), out);
 });

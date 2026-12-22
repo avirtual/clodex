@@ -20,4 +20,6 @@ The empty `CLAUDE_SECURESTORAGE_CONFIG_DIR` is what lets a separate config direc
 
 ## CACHE_MARK
 
-The CLI puts three `cache_control` marks of its own on every request (two on the system text, one on the last message), and four is the API's limit, so `turnContent` marks one block only. Seen with a fake API through repeated tool rounds of one turn: always four, the history mark staying in place. The hour is not free to change: the CLI's own marks carry `ttl: "1h"`, and the API refuses a longer mark that comes after a shorter one.
+The CLI puts three `cache_control` marks of its own on every request (two on the system text, one on the last message), and four is the API's limit, so `turnContent` marks one block only. Seen with a fake API through repeated tool rounds of one turn: always four, the history mark staying in place. The API refuses a longer mark that comes after a shorter one, so the history mark must never outlast the CLI's own.
+
+The probe scenario `cache-ttl` shows the CLI's marks in each state. With the plan allowance they are one hour. On usage credits (`isUsingOverage`) the first request of a process carries one hour and every later one five minutes, ahead of the history mark, which the API refuses. `ENABLE_PROMPT_CACHING_1H=1` in `FIXED_ENV` keeps them at one hour in both states, so the two go together. `FORCE_PROMPT_CACHING_5M` beats it; `envFor` passes no such name on.

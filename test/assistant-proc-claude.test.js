@@ -292,7 +292,7 @@ test('the built environment equals a literal, whatever the host environment hold
     CLAUDE_CONFIG_DIR: path.join(w.home, 'claude-home'), CLAUDE_SECURESTORAGE_CONFIG_DIR: '',
     CLAUDE_CODE_DISABLE_ATTACHMENTS: '1', CLAUDE_CODE_DISABLE_FILE_MENTIONS: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     CLAUDE_CODE_DISABLE_ENVIRONMENT_INFO: '1', CLAUDE_CODE_DISABLE_CURRENT_DATE: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-    DISABLE_AUTOUPDATER: '1', ENABLE_TOOL_SEARCH: 'false', MCP_TOOL_TIMEOUT: '510000', MCP_TIMEOUT: '30000',
+    DISABLE_AUTOUPDATER: '1', ENABLE_PROMPT_CACHING_1H: '1', ENABLE_TOOL_SEARCH: 'false', MCP_TOOL_TIMEOUT: '510000', MCP_TIMEOUT: '30000',
   };
   assert.deepStrictEqual(cli.children[0].opts.env, { ...fixed, CLODEX_INTENT_SOCK: '/s/tools.sock', CLODEX_INTENT_CRED: 'cred' });
   assert.deepStrictEqual(w.versions, [[['--version'], fixed]]);

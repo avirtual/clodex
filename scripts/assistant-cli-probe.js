@@ -65,6 +65,17 @@ const planHeaders = () => {
   };
 };
 
+const creditHeaders = () => ({
+  ...planHeaders(), 'anthropic-ratelimit-unified-overage-status': 'allowed', 'anthropic-ratelimit-unified-overage-in-use': 'true',
+  'anthropic-ratelimit-unified-overage-disabled-reason': '', 'anthropic-ratelimit-unified-overage-reset': String(Math.floor(Date.now() / 1000) + 86400),
+});
+
+const toolRounds = (rounds, headers) => (res, body) => {
+  for (const [k, v] of Object.entries(headers())) if (v) res.setHeader(k, v);
+  const done = JSON.stringify(body.messages).split('"tool_result"').length - 1;
+  sse(res, body.model, [done < rounds ? { type: 'tool_use', id: `toolu_probe${done}`, name: callName('board'), input: {} } : { type: 'text', text: 'done' }]);
+};
+
 const FAULTS = {
   401: refusal(401, 'authentication_error', 'invalid bearer token'),
   '429-plan': refusal(429, 'rate_limit_error', 'This request would exceed your rate limit.', planHeaders),
@@ -185,6 +196,8 @@ async function openRun({ bin, respond = say('ok'), model = 'claude-haiku-4-5', h
 
 const systemTexts = (body) => (Array.isArray(body.system) ? body.system : [{ type: 'text', text: body.system }]);
 const marksIn = (v) => (Array.isArray(v) ? v.reduce((n, x) => n + marksIn(x), 0) : v && typeof v === 'object' ? Object.entries(v).reduce((n, [k, x]) => n + (k === 'cache_control' ? 1 : marksIn(x)), 0) : 0);
+const ttlsOf = (body) => [body.tools || [], systemTexts(body), ...body.messages.map((m) => m.content)]
+  .flatMap((v) => (Array.isArray(v) ? v : [])).filter((b) => b.cache_control).map((b) => b.cache_control.ttl || '5m');
 const initOf = (run) => { const hit = run.find((o) => o.type === 'system' && o.subtype === 'init'); return hit ? hit.o : null; };
 const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
 
@@ -247,6 +260,29 @@ const SCENARIOS = {
         const first = run.api.model()[0];
         out[name] = { sentOnBlock: HISTORY.length / 2, isError: r && r.o.is_error, wire: first ? wireOf(run, first.body) : null };
       } finally { await run.close(); }
+    }
+    return out;
+  },
+
+  async 'cache-ttl'(o) {
+    const out = {};
+    const states = { 'plan allowance': () => ({}), 'usage credits': creditHeaders };
+    const envs = {
+      launch: {}, 'hour unset': { ENABLE_PROMPT_CACHING_1H: undefined },
+      'five minutes forced': { FORCE_PROMPT_CACHING_5M: '1' }, 'hour unset, five minutes forced': { ENABLE_PROMPT_CACHING_1H: undefined, FORCE_PROMPT_CACHING_5M: '1' },
+    };
+    for (const [state, headers] of Object.entries(states)) {
+      for (const [name, extra] of Object.entries(envs)) {
+        const run = await openRun({ ...o, respond: toolRounds(3, headers), extraEnv: () => extra });
+        try {
+          run.write(QUIET_LINE);
+          await run.result();
+          run.send();
+          const r = await run.until((x) => x.type === 'result' && x.num_turns > 0, 60000);
+          const plan = run.events.filter((e) => e.o && e.o.type === 'rate_limit_event').map((e) => e.o.rate_limit_info);
+          out[`${state} | ${name}`] = { isError: r && r.o.is_error, plan: plan[0] || null, requests: run.api.model().map((q) => ttlsOf(q.body)) };
+        } finally { await run.close(); }
+      }
     }
     return out;
   },
