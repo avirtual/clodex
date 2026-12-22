@@ -7937,7 +7937,7 @@ for (const [kind, spawned, want] of [
   ['post-merge', [], [true, false, false, null, 'runner-undecided']],
   ['staging-check', ['spawn'], [undefined, true, true, 'home', undefined]],
 ]) {
-  test(`t2951: a ${kind} run under fallback:hold with an undecided box ${spawned.length ? 'still falls back to the home suite' : 'is held and starts no home suite'}`, async () => {
+  test(`t2951: _homeStop — a ${kind} run under fallback:hold with an undecided box ${spawned.length ? 'still falls back to the home suite' : 'is held and starts no home suite'}`, async () => {
     const p = provenanceLoop({ testRunner: GATE_HOLD, box: true });
     p.b.f.m._boxDecide = undecided('runner-unreachable', 'gone');
     const out = await p.b.f.m._runTicketSuite(p.b.f.team, p.b.f.one(), null, { merge: true, ...(kind === 'staging-check' ? { kind } : {}) });
