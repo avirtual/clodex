@@ -169,7 +169,7 @@ async function openRun({ bin, respond = say('ok'), model = 'claude-haiku-4-5', h
     const hit = await until((o) => o.type === 'control_response' && o.response && o.response.request_id === id, ms);
     return hit ? { ms: hit.ms, response: hit.o.response } : null;
   };
-  const blocks = turnContent({ messages: history || HISTORY, context: CONTEXT, text: TEXT, nonce: 'probenonce' });
+  const blocks = turnContent({ messages: history || HISTORY, context: CONTEXT, text: TEXT, marker: 'probenonce' });
   const send = (content = blocks) => write({ type: 'user', message: { role: 'user', content } });
   const result = (ms = 60000) => until((o) => o.type === 'result', ms);
   async function close() {

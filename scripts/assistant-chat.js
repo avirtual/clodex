@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
+const os = require('os');
 const path = require('path');
 const readline = require('readline');
 
@@ -15,6 +16,7 @@ const { createTeamReads } = require('../ticket-activity.js');
 const { createPlanBackend } = require('../operator-assistant-backend-plan.js');
 
 const EXIT_WAIT_MS = 10000;
+const EXIT_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
 const TICKET_POLL_MS = 30 * 1000;
 const NO_ROUTER = '--no-router';
 const SUBMIT_RE = /^\/submit\s+(\S+)\s+([\s\S]+)$/;
@@ -53,6 +55,21 @@ function splitBackend(argv) {
   if (b.error) return b;
   if (b.value !== null && b.value !== 'plan' && b.value !== 'api') return { error: '--backend takes plan or api' };
   return { argv: b.argv, plan: b.value === 'plan' };
+}
+
+function watchSignals(stop) {
+  const cut = { name: null, code: () => (cut.name ? 128 + os.constants.signals[cut.name] : 0) };
+  cut.hit = new Promise((resolve) => {
+    const onSignal = (name) => {
+      if (cut.name) return;
+      cut.name = name;
+      stop();
+      resolve();
+    };
+    for (const name of EXIT_SIGNALS) process.on(name, onSignal);
+    cut.off = () => { for (const name of EXIT_SIGNALS) process.removeListener(name, onSignal); };
+  });
+  return cut;
 }
 
 function planVersion(backend, env) {
@@ -116,7 +133,6 @@ function localPortDeps({ ticketsStore, loadManifest, fs, recordsRoot, hostInfo, 
 
 async function runTools({ team: toolsTeam, boardFile, o, env, input, output, print, fail, tty, version, noRouter, pollTimers, openStore, backend = null }) {
   const fs = require('fs');
-  const os = require('os');
   const { createService } = require('../operator-assistant-service.js');
   const { createTeamManifest } = require('../team-manifest.js');
   const { createLocalPorts, NO_SOURCE, unavailable } = require('../operator-assistant-ports.js');
@@ -212,7 +228,7 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
   const rl = readline.createInterface({ input, output, terminal: tty, prompt: '> ' });
   if (tty) rl.prompt();
   halt.now = () => rl.close();
-  if (halt.why) halt.now();
+  const cut = watchSignals(() => rl.close());
   const sent = [];
   try {
     for await (const line of rl) {
@@ -242,8 +258,8 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
       }
       if (tty) rl.prompt();
     }
-    await Promise.all(sent);
-    while ((service.phoneSnapshot().busy || []).length) await new Promise((r) => setTimeout(r, SUBMIT_POLL_MS));
+    await Promise.race([Promise.all(sent), cut.hit]);
+    while (!cut.name && (service.phoneSnapshot().busy || []).length) await new Promise((r) => setTimeout(r, SUBMIT_POLL_MS));
   } finally {
     rl.close();
     stopLive();
@@ -253,8 +269,9 @@ async function runTools({ team: toolsTeam, boardFile, o, env, input, output, pri
     while (live.size && Date.now() < deadline) {
       await new Promise((r) => { exited.push(r); const t = setTimeout(r, deadline - Date.now()); t.unref(); });
     }
+    cut.off();
   }
-  return halt.why ? fail(`stopped: ${halt.why}`) : 0;
+  return halt.why ? fail(`stopped: ${halt.why}`) : cut.code();
 }
 
 async function main(rawArgv, { input = process.stdin, output = process.stdout, errput = process.stderr, env = process.env, pollTimers = { setInterval, clearInterval }, openStore = (deps) => require('../tickets-store.js').createTicketsStore(deps) } = {}) {
@@ -310,6 +327,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
   print(`Assistant (clodent ${v.version}). Just type; /help lists the commands.${chat.current ? ` Current topic: ${chat.current}.` : ''}`, { dim: true });
   const rl = readline.createInterface({ input, output, terminal: tty, prompt: '> ' });
   if (tty) rl.prompt();
+  const cut = watchSignals(() => rl.close());
   try {
     const sent = [];
     for await (const line of rl) {
@@ -317,7 +335,7 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
       sent.push(chat.handle(line));
       if (tty) rl.prompt();
     }
-    await Promise.all(sent);
+    await Promise.race([Promise.all(sent), cut.hit]);
   } finally {
     rl.close();
     await chat.close();
@@ -329,8 +347,9 @@ async function main(rawArgv, { input = process.stdin, output = process.stdout, e
     while (live.size && Date.now() < deadline) {
       await new Promise((r) => { exited.push(r); const t = setTimeout(r, deadline - Date.now()); t.unref(); });
     }
+    cut.off();
   }
-  return 0;
+  return cut.code();
 }
 
 if (require.main === module) {

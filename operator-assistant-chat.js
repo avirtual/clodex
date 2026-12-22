@@ -556,6 +556,7 @@ function createConversation({
     const st = threadState(job.seedOf, at);
     const messages = threaded ? st.prepared.messages : topics.seed(job.seedOf, st.seedCard.text);
     const member = !!pool && MEMBER_KINDS.includes(job.kind);
+    if (member && supervisor.replays) st.topic = topics.marked(st.topic, { dir: p.topics });
     const sel = job.seedOf === FRONT ? null : context.feed(job.seedOf.split('/')[0], {
       records, root: recordsRoot, text, messages, fresh: threaded ? st.fresh : [], stale: threaded ? st.stale : [], attachFresh: member,
     });
@@ -582,7 +583,7 @@ function createConversation({
         if (handle && job.model && typeof handle.useModel === 'function') handle.useModel(job.model);
       }
       if (!handle) throw Object.assign(new Error(`no ${job.proc} process`), { code: 'spawn' });
-      await handle.setMessages(member ? messages.slice(2) : messages);
+      await handle.setMessages(member ? messages.slice(2) : messages, { marker: st.topic.marker || null });
       if (typeof handle.incarnation === 'function') job.incarnation = handle.incarnation();
       if (job.state === 'aborted') throw Object.assign(new Error(`${job.proc} turn aborted`), { code: 'aborted' });
       sent = true;

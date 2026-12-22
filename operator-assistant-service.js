@@ -1013,6 +1013,7 @@ function createService({
   }
 
   function scheduleReview() {
+    if (supervisorOptions.backend && supervisorOptions.backend.reviews === false) return;
     const every = setting(config.reviewEveryMin, REVIEW_EVERY_MIN, REVIEW_EVERY_MAX);
     if (!every || !locked || disposed || reviewTimer !== null) return;
     reviewTimer = later(() => {
@@ -1232,7 +1233,8 @@ function createService({
   }
 
   function toolsOpen(name, incarnation) {
-    const h = supervisor && typeof supervisor.handle === 'function' ? supervisor.handle(name) : null;
+    if (!supervisor) return false;
+    const h = typeof supervisor.handle === 'function' ? supervisor.handle(name) : null;
     return !h || typeof h.toolsOpen !== 'function' || h.toolsOpen(incarnation);
   }
 
