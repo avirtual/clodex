@@ -117,8 +117,9 @@ const UNVERIFIED_CAUSES = Object.freeze({
   'no-totals': noUsableResult,
   error: noUsableResult,
   'zero-tests': noUsableResult,
-  'runner-undecided': ({ suite }) => `${runnerSilent(suite)}, and ${suite.holdWhy ? `this host cannot decide (${suite.holdWhy})` : 'the team is set to fallback:hold, so the suite was not run on this host'}`,
-  restart: () => 'a restart was waiting, so the suite was not run',
+  'runner-undecided': ({ suite }) => `${runnerSilent(suite)}, and ${suite.homeSpent ? `${suite.homeSpent}, so it was not started here again`
+    : suite.holdWhy ? `this host cannot decide (${suite.holdWhy})` : 'the team is set to fallback:hold, so the suite was not run on this host'}`,
+  restart: ({ suite }) => `${suite.fallback ? `${runnerSilent(suite)}, and ` : ''}a restart was waiting on this host, so the suite was not run here; a verify is refused until that restart is over`,
   'head-moved': ({ suite, merge, bound, rev, expect, site, target }) => {
     if (rev && rev.ok) return `it FAILED (FAILING: ${failingOf(suite)}) and the merge was reverted${rev.sha ? ` as ${sha12(rev.sha)}, but HEAD of ${site} moved in between, so ${target} is not back at the tree it had before the merge` : `, but git could not name the revert commit, so ${target} was not shown to be back at the tree it had before the merge`}`;
     const [, onAfter, onNow] = bound.branches || [];
@@ -321,6 +322,7 @@ const LANDED_TICKET_LIMIT = 5;
 // Sized to a whole suite run: a shorter wait escalates a ticket whose only fault
 // was closing while the lead's suite was running.
 const TICKET_SUITE_LOCK_WAIT_MS = 20 * 60 * 1000;
+const HOME_SPENT_MS = 6 * 60 * 60 * 1000;
 
 // The kill timer starts at spawn, so it must stay strictly greater than the lock wait or a queued run is reported killed;
 // the running margin must exceed scripts/run-tests.js `RUN_TIMEOUT_MS` so the runner names the hung file first.
@@ -3129,9 +3131,9 @@ function createTicketMethods(deps, shared) {
           return;
         }
 
-        if (!suite.green) {
+        if (!suite.green && !suite.held) {
           try {
-            kept = await this._writeTicketSuiteFailure(team, ticket, suite,
+            kept =await this._writeTicketSuiteFailure(team, ticket, suite,
               Number(landedOn && landedOn.reviewRound) || Number(ticket.reviewRound) || 1);
           } catch (e) {
             kept = { ok: false, path: null, error: `the preservation threw: ${e && e.message ? e.message : String(e)}` };
@@ -3210,7 +3212,7 @@ function createTicketMethods(deps, shared) {
       const reverted = !!(rev && rev.ok);
       const outcome = suite && suite.ran ? (suite.green || suite.slowOnly ? 'green' : 'red') : 'undecided';
       const run = {
-        at: now, trigger, by: ctx.by || 'ticket-loop', route: suite && suite.decidedBy === 'box' ? 'box' : 'home',
+        at: now, trigger, by: ctx.by || 'ticket-loop', route: suite && suite.held ? 'none' : suite && suite.decidedBy === 'box' ? 'box' : 'home',
         tested: (suite && suite.head && suite.head.head) || null, headEnd: (suite && suite.headEnd && suite.headEnd.head) || null,
         outcome, code, summary: (suite && (suite.summary || suite.error)) || error || null, ref: (suite && suite.box && suite.box.jobId) || null,
         ...(ctx.reason ? { reason: ctx.reason } : {}),
@@ -3256,7 +3258,7 @@ function createTicketMethods(deps, shared) {
           + `${target} is at ${at}.`
           + (kept && kept.ok ? `\nFull output (assertion text, diff and stack) preserved at ${kept.path} — read it.` : kept ? `\nThe output could not be preserved (${kept.error}).` : '')
           + (env ? `\n${env}` : ''),
-        `merged ${merge.branch} as ${sha12(merge.sha)}; ${runs.map((r) => `ran the suite (${r.trigger}, ${r.route}): ${r.outcome}, ${r.code}`).join('; ')}. `
+        `merged ${merge.branch} as ${sha12(merge.sha)}; ${runs.map((r) => `${r.route === 'none' ? `got no result from the runner and ran nothing on this host (${r.trigger})` : `ran the suite (${r.trigger}, ${r.route})`}: ${r.outcome}, ${r.code}`).join('; ')}. `
           + (reverted ? `The merge was reverted as ${rev.sha ? sha12(rev.sha) : 'a commit git could not name'}` : 'Nothing was reverted') + ' and no result is claimed. '
           + (record ? `Merges onto ${target} are held for every team on this repository until it is verified.`
             : left ? `The hold on this merge is gone, and ${target} is held for another one: ${mergeHoldLine(left, now)}.`
@@ -9008,10 +9010,9 @@ function createTicketMethods(deps, shared) {
       const tr = team.testRunner;
       const kind = opts && opts.merge ? 'post-merge' : 'verify';
       const ret = { decided: false, fallback: null, out: null, client: null, wire: tr.wire === 'pull' ? 'pull' : WIRE_PUSH, kind, jobId: null };
-      const homeHeld = homeArchHold(tr, deps.hostArch);
       const fall = (code, why) => {
-        const next = kind === 'verify' && this._gateFallback(team) === 'hold' ? 'the ticket is held (fallback:hold)'
-          : kind === 'verify' && homeHeld ? `the ticket is held (${homeHeld})` : 'running the suite here';
+        const stop = this._homeStop(team, tr, cwd, opts);
+        const next = stop ? `${kind === 'verify' ? 'the ticket is held' : 'the merge stays unverified'} (${stop.why})` : 'running the suite here';
         const f = fallbackOf(code);
         log.warn('ticket', `ticket ${ticket.id}: ${kind} box run did not decide (${f.fallback}) — ${why}; ${next}`);
         return { ...ret, ...f, why };
@@ -9381,16 +9382,15 @@ function createTicketMethods(deps, shared) {
         return Object.assign(out, { cancelled: box.cancelled, decidedBy: null, error: `the box run was cancelled (${box.cancelled})` });
       }
       if (box && box.hostHeld && !(opts && opts.merge)) return Object.assign(out, { deferred: true, error: VERIFY_HOST_HELD });
-      const fallback = box && !box.decided ? this._gateFallback(team) : 'home';
-      const homeHeld = box && fallback !== 'hold' ? homeArchHold(gateRunner, deps.hostArch) : null;
-      if (box && !box.decided && !(opts && opts.merge) && (fallback === 'hold' || homeHeld)) {
+      const stop = box && !box.decided ? this._homeStop(team, gateRunner, cwd, opts, !!box.hostHeld) : null;
+      if (stop) {
         const rec = (box.out && box.out.record) || null;
         const stamped = (rec && rec.env && rec.env.box) || {};
         this._boxRow(team, ticket, { ...box, held: true }, null);
         return Object.assign(out, {
           held: true, decidedBy: null, fallback: box.fallback, fallbackCode: box.fallbackCode, fallbackClass: box.fallbackClass, fallbackWhy: box.why || null,
-          ...(box.unconfirmed ? { boxUnconfirmed: box.unconfirmed } : {}), ...(homeHeld ? { holdWhy: homeHeld } : {}),
-          error: `no box result (${box.fallback}): ${box.why || 'no reason given'}; not run on the home suite (${homeHeld || 'fallback:hold'})`,
+          ...(box.unconfirmed ? { boxUnconfirmed: box.unconfirmed } : {}), ...stop.facts,
+          error: `no box result (${box.fallback}): ${box.why || 'no reason given'}; not run on the home suite (${stop.why})`,
           box: {
             runner: null, jobId: box.jobId || (rec && rec.jobId) || null, treeHash: (rec && rec.treeHash) || null,
             definitionHash: stamped.definitionHash || null, image: stamped.imageId || null,
@@ -9890,6 +9890,47 @@ function createTicketMethods(deps, shared) {
       const now = this._teamByName(team.name);
       const tr = (now || team).testRunner;
       return tr && tr.fallback === 'hold' ? 'hold' : 'home';
+    },
+
+    _homeStop(team, tr, cwd, opts, hostHeld = false) {
+      const merge = !!(opts && opts.merge);
+      if (merge && opts.kind === 'staging-check') return null;
+      const stop = (why, heldCode, facts = {}) => ({ why, facts: { ...(merge ? { heldCode } : {}), ...facts } });
+      if (merge && (hostHeld || (deps.hostHold && deps.hostHold.active()))) return stop('a restart is waiting on this host', 'restart');
+      if (this._gateFallback(team) === 'hold') return stop('fallback:hold', 'runner-undecided');
+      const holdWhy = homeArchHold(tr, deps.hostArch);
+      if (holdWhy) return stop(holdWhy, 'runner-undecided', { holdWhy });
+      const homeSpent = merge ? this._homeShownUnable(cwd) : null;
+      return homeSpent ? stop(homeSpent, 'runner-undecided', { homeSpent }) : null;
+    },
+
+    _homeShownUnable(site) {
+      const file = this._suiteLedgerFile();
+      if (!file) return null;
+      const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(String(p)); } };
+      const tree = real(site);
+      const started = new Map();
+      let spent = null;
+      for (const f of [`${file}.1`, file]) {
+        let text = '';
+        try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+        for (const line of text.split('\n')) {
+          let row = null;
+          try { row = JSON.parse(line); } catch { continue; }
+          if (!row || !row.id) continue;
+          if (row.phase === 'start') {
+            if (row.where === 'local' && row.scope === 'full' && row.tree && real(row.tree) === tree) started.set(row.id, Date.parse(row.startedAt));
+            continue;
+          }
+          if (row.phase !== 'end' || !started.has(row.id)) continue;
+          if (row.outcome === 'pass' || row.outcome === 'fail') spent = null;
+          const at = Date.parse(row.endedAt);
+          const ranMs = at - started.get(row.id);
+          if (row.outcome === 'timeout' && ranMs >= TICKET_SUITE_TIMEOUT - TICKET_SUITE_LOCK_WAIT_MS) spent = { at, ranMs };
+        }
+      }
+      if (!spent || Date.now() - spent.at >= HOME_SPENT_MS) return null;
+      return `the last full run on this host in ${site} was killed after ${Math.round(spent.ranMs / 60000)} min at ${isoTime(spent.at)}`;
     },
 
     _announceHomeRun(team, ticket, box, { cwd, startedAt, opts }) {
