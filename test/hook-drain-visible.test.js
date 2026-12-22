@@ -13,22 +13,23 @@ const { parseCtxFile } = require('../argv-merge');
 const { ctxReminderFor, ctxThresholdsFor, CTX_THRESHOLD_MIN } = require('../ctx-reminder');
 const { countPending } = require('../pending-store');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
+const { until, turns } = require('./lib/poll');
 
-function harness(t) {
+function harness(t, { realWatch = false } = {}) {
   const root = mkTmpRoot('clodex-t1532-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const record = { name: 'seat', type: 'claude', createdAt: 1 };
   const infos = [];
-  let onRunDirEvent = null;
+  const watchers = new Map();
+  const reads = [];
   const runDir = runDirFor(root, 'seat');
   const fsSpy = Object.assign(Object.create(fs), {
     watch: (p, ...rest) => {
-      if (p === runDir) {
-        onRunDirEvent = rest[rest.length - 1];
-        return { close() {} };
-      }
-      return fs.watch(p, ...rest);
+      watchers.set(path.relative(runDir, p), rest[rest.length - 1]);
+      return realWatch ? fs.watch(p, ...rest) : { close() {} };
     },
+    readFileSync: (p, ...rest) => { reads.push(p); return fs.readFileSync(p, ...rest); },
+    statSync: (p, ...rest) => { reads.push(p); return fs.statSync(p, ...rest); },
   });
   const PENDING_DIR = path.join(root, 'pending');
   const SessionManager = createSessionManager({
@@ -97,8 +98,9 @@ function harness(t) {
   m._broadcast = (channel, payload) => sent.push({ channel, payload });
   return {
     m, root, sent, PENDING_DIR, infos,
-    fire: (fname) => onRunDirEvent('change', fname),
-    hasWatcher: () => typeof onRunDirEvent === 'function',
+    fire: (fname) => watchers.get(fname)('change', fname),
+    watched: () => [...watchers.keys()],
+    handled: (kind) => reads.filter((p) => p === pathFor(root, 'seat', kind)).length,
     append: (entry) => fs.appendFileSync(pathFor(root, 'seat', 'delivered'), JSON.stringify(entry) + '\n'),
     spawn: async () => {
       try {
@@ -124,7 +126,7 @@ test('delivered.jsonl tail: a spooled line broadcasts a delivered ipc-message an
   const h = harness(t);
   await h.spawn();
   t.after(() => { try { h.m._cleanup('seat'); } catch {} });
-  assert.ok(h.hasWatcher(), 'the seat must have a run-dir watcher');
+  assert.deepStrictEqual(h.watched(), ['ctx', 'attn.jsonl', 'delivered.jsonl']);
   fs.mkdirSync(path.join(h.PENDING_DIR, 'seat'), { recursive: true });
   fs.writeFileSync(path.join(h.PENDING_DIR, 'seat', '0009.json'), JSON.stringify({ text: 'still parked' }));
   h.m._lastPendingCounts.set('seat', 3);
@@ -181,4 +183,78 @@ test('delivered.jsonl tail: a journal left by an earlier run is not replayed; th
   const drains = h.infos.filter((l) => /park-drain for seat \(seat turn/.test(l));
   assert.strictEqual(drains.length, 1);
   assert.match(drains[0], /claimed 1 for delivery/);
+});
+
+const STATUS_FILES = ['ctx', 'attn', 'delivered'];
+const IN_PLACE = {
+  write: (p) => fs.writeFileSync(p, 'written\n'),
+  append: (p) => fs.appendFileSync(p, 'appended\n'),
+  'truncate in place': (p) => fs.truncateSync(p, 0),
+};
+
+for (const kind of STATUS_FILES) {
+  for (const [op, act] of Object.entries(IN_PLACE)) {
+    test(`status files, real watch: ${op} on ${kind} runs its handler`, async (t) => {
+      const h = harness(t, { realWatch: true });
+      const file = pathFor(h.root, 'seat', kind);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, 'prior\n');
+      await h.spawn();
+      t.after(() => { try { h.m._cleanup('seat'); } catch {} });
+      await turns(10);
+      const before = h.handled(kind);
+      act(file);
+      assert.ok(await until(() => h.handled(kind) > before), `${kind} handler did not run after ${op}`);
+    });
+  }
+}
+
+test('status files, real watch: files absent at spawn are created empty and each delivers its first content', async (t) => {
+  const h = harness(t, { realWatch: true });
+  const ctxSent = [];
+  h.m._sendToSession = (...a) => { if (a[1] === 'session-ctx') ctxSent.push(a.slice(1)); };
+  const attn = [];
+  h.m._routeAttnEntry = (s, entry) => attn.push([s.name, entry]);
+  await h.spawn();
+  t.after(() => { try { h.m._cleanup('seat'); } catch {} });
+  assert.deepStrictEqual(STATUS_FILES.map((k) => fs.readFileSync(pathFor(h.root, 'seat', k), 'utf8')), ['', '', '']);
+  await turns(10);
+  assert.deepStrictEqual([ctxSent, attn, ofChannel(h.sent, 'ipc-message')], [[], [], []], 'an empty file says nothing');
+
+  fs.writeFileSync(pathFor(h.root, 'seat', 'ctx'), '50\t100000\t200000\tm\t1.5\tM');
+  fs.appendFileSync(pathFor(h.root, 'seat', 'attn'), '{"hook_event_name":"Notification"}\n');
+  h.append({ ts: 7, ev: 'PostToolUse', file: '0001.json', head: 'hi' });
+
+  assert.ok(await until(() => ctxSent.length && attn.length && ofChannel(h.sent, 'ipc-message').length));
+  assert.deepStrictEqual(ctxSent, [['session-ctx', 'seat', 50, 100000, 200000, 1.5, 'M']]);
+  assert.deepStrictEqual(attn, [['seat', { hook_event_name: 'Notification' }]]);
+  assert.deepStrictEqual(ofChannel(h.sent, 'ipc-message').map((r) => r.body), ['drained by PostToolUse hook: hi']);
+});
+
+test('ctx: an empty read between two identical statuslines is not a change', async (t) => {
+  const h = harness(t);
+  const ctxSent = [];
+  h.m._sendToSession = (...a) => { if (a[1] === 'session-ctx') ctxSent.push(a[3]); };
+  await h.spawn();
+  t.after(() => { try { h.m._cleanup('seat'); } catch {} });
+  for (const body of ['50\t100000\t200000\tm', '', '50\t100000\t200000\tm', '51\t102000\t200000\tm']) {
+    fs.writeFileSync(pathFor(h.root, 'seat', 'ctx'), body);
+    h.fire('ctx');
+  }
+  assert.deepStrictEqual(ctxSent, [50, 51]);
+});
+
+test('_cleanup logs a file-watch close over 100 ms with the seat name, and nothing at 100 ms', async (t) => {
+  for (const [ms, expected] of [[100, []], [101, ['seat: closing its file watches took 101 ms']]]) {
+    const h = harness(t);
+    await h.spawn();
+    let now = 5000;
+    const clock = t.mock.method(performance, 'now', () => now);
+    let closed = 0;
+    h.m.sessions.get('seat').ctxWatcher = { close() { closed += 1; now += ms; } };
+    h.m._cleanup('seat');
+    clock.mock.restore();
+    assert.strictEqual(closed, 1);
+    assert.deepStrictEqual(h.infos.filter((l) => /file watches/.test(l)), expected);
+  }
 });
