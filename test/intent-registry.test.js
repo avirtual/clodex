@@ -129,7 +129,7 @@ function parseIntentLegacy(rawLine) {
   const ctlMatch = cleaned.match(/^\[agent:ctl\s+([A-Za-z0-9._-]{1,32})\]\s*([^\n]*)/);
   if (ctlMatch) return { type: 'ctl', ctx: ctlMatch[1], line: ctlMatch[2].trim() };
 
-  const taskMatch = cleaned.match(/^\[agent:task\s+(add|assign|start|done|reject|respec|cancel|accept|park|verify|retry|list)\b([^\]]*)\]\s*(.*)/s);
+  const taskMatch = cleaned.match(/^\[agent:task\s+(add|assign|start|done|reject|respec|cancel|accept|park|verify|unhold|retry|list)\b([^\]]*)\]\s*(.*)/s);
   if (taskMatch) {
     const sub = taskMatch[1];
     const argToks = taskMatch[2].trim().split(/\s+/).filter(Boolean);
@@ -894,6 +894,13 @@ test('t2384: task verify <id> home parses with its body and is greedy; plain tas
   assert.deepStrictEqual(parseIntent('[agent:task verify t1] trailing'), { type: 'task', sub: 'verify', id: 't1', who: null, body: '' });
   assert.strictEqual(registry.bodyModeFor(parseIntent('[agent:task verify t1 home] why')), 'greedy');
   assert.strictEqual(registry.bodyModeFor(parseIntent('[agent:task verify t1]')), 'none');
+});
+
+test('t2944: task unhold parses its id and carries its reason as a greedy body', () => {
+  assert.deepStrictEqual(parseIntent('[agent:task unhold t1] the runner is down\nand I ran it by hand'),
+    { type: 'task', sub: 'unhold', id: 't1', who: null, body: 'the runner is down\nand I ran it by hand' });
+  assert.deepStrictEqual(parseIntent('[agent:task unhold t1]'), { type: 'task', sub: 'unhold', id: 't1', who: null, body: '' });
+  assert.strictEqual(registry.bodyModeFor(parseIntent('[agent:task unhold t1] why')), 'greedy');
 });
 
 test('bodyRunsToTurnEnd: only task done runs its body to the end of the turn', () => {

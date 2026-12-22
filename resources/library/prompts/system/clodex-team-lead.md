@@ -125,23 +125,25 @@ teammate.
   delivered if the ticket is dispatched; otherwise it is recorded and the reply
   names the verb that sends it (`task start` or `task assign`).
 - `[agent:task cancel <id>]` + the reason — terminal.
-- `[agent:task verify <id>]` — retries the box for a ticket held at `verify: box`.
-- `[agent:task verify <id> home]` + the reason — runs that held ticket once on the home suite instead, for its current commit.
+- `[agent:task verify <id>]` — retries the box for a ticket held at `verify: box`, or
+  re-tests the trunk under an `unverified` merge.
+- `[agent:task verify <id> home]` + the reason — the same on the home suite.
+- `[agent:task unhold <id>]` + the reason — ends that hold untested.
 - `[agent:task accept <id>]` — teardown after the merge: retire the seat,
   remove the worktree, delete the branch. On a green merge the loop runs it for
   you: `Closed out:` in the `[ticket MERGED]` notice means nothing is owed;
-  `Step owed:` names what is left, and the verb is yours. It never removes
+  `Step owed:` names what is left for you. It never removes
   unmerged work: not merged, or the check could not run, keeps tree and branch.
   A dirty tree keeps both until you commit or clear it and accept again; an
   unreadable tree or a standing assignee keeps the tree, and no accept removes
   a standing assignee's tree — clean it yourself. `could NOT be deleted` means
   the ref is still live (git refuses while any worktree has it checked out).
   Copy any worktree path a reply names; it may be the only record.
-  `!! MERGE FAILED` keeps tree and branch (unless it is measured at 0 commits
+  `!! MERGE FAILED` keeps tree and branch (unless it has 0 commits
   past the fork point) and clears the mark, so a second accept would tear down
   normally — act on the failing step first: `suite` — confirm the trunk still
-  has the merge; `unverified` (once `revert-blocked`) — in the trunk,
-  undecided, and holds it: verify or revert, never accept before; `unexpected`
+  has the merge; `unverified` — landed, untested, holds the trunk:
+  verify or unhold; `unexpected`
   — the escalation says whether it merged; any other step merged nothing, so an
   ancestor branch was merged by hand. The teardown matrix is in Clodex's
   `docs/teams.md`.

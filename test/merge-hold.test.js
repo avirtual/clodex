@@ -266,6 +266,18 @@ test('owner liveness', () => {
   assert.strictEqual(hold.ownerLive(null), false);
 });
 
+test('elsewhere: an owner on another host, or with no host id, whatever its deadline; never an ownerless record', () => {
+  const { hold } = mk();
+  for (const [name, owner, away] of [
+    ['this host', { host: 'mac', hostId: 'mac-1', pid: 51, deadline: 1 }, false],
+    ['another host past its deadline', { host: 'box', hostId: 'mac-1', pid: 42, deadline: 1 }, true],
+    ['another container', { host: 'mac', hostId: 'mac-2', pid: 42, deadline: 1001 }, true],
+    ['no host id', { host: 'mac', pid: 42, deadline: 1001 }, true],
+    ['no owner', undefined, false],
+  ]) assert.strictEqual(hold.elsewhere({ owner }), away, name);
+  assert.strictEqual(hold.elsewhere(null), false);
+});
+
 test('a store that has no host id of its own judges nobody dead by pid', () => {
   const { hold } = mk({ hostId: undefined, isAlive: () => false });
   assert.deepStrictEqual([1001, 1000].map((deadline) => hold.ownerLive({ owner: { host: 'mac', pid: 51, instance: 'other', deadline } })), [true, false]);

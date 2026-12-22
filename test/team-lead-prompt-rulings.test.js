@@ -43,6 +43,12 @@ for (const file of LEAD_PROMPTS) {
 
   test(`lead prompt ${path.relative(path.join(__dirname, '..'), file)} says an unverified merge is in the trunk`, () => {
     const text = fs.readFileSync(file, 'utf-8').replace(/\s+/g, ' ');
-    assert.ok(text.includes('`unverified` (once `revert-blocked`) — in the trunk, undecided, and holds it: verify or revert, never accept before; `unexpected`'), text.slice(text.indexOf('!! MERGE FAILED'), text.indexOf('!! MERGE FAILED') + 700));
+    assert.ok(text.includes('`unverified` — landed, untested, holds the trunk: verify or unhold; `unexpected`'), text.slice(text.indexOf('!! MERGE FAILED'), text.indexOf('!! MERGE FAILED') + 700));
+  });
+
+  test(`lead prompt ${path.relative(path.join(__dirname, '..'), file)} lists verify on a landed merge and unhold`, () => {
+    const text = fs.readFileSync(file, 'utf-8').replace(/\s+/g, ' ');
+    assert.ok(text.includes('`[agent:task verify <id>]` — retries the box for a ticket held at `verify: box`, or re-tests the trunk under an `unverified` merge.'));
+    assert.ok(text.includes('`[agent:task unhold <id>]` + the reason — ends that hold untested.'));
   });
 }
