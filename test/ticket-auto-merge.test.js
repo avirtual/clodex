@@ -6908,11 +6908,12 @@ test('t2944: a second verify while the first waits its turn, one under a waiting
   const ask = () => f.m._taskVerify(f.m.sessions.get('lead'), f.team, { type: 'task', sub: 'verify', id: 't1', who: null, body: '' }, say, say);
   const first = ask();
   while (!said.length) await new Promise((res) => setImmediate(res));
-  await ask();
+  const second = ask();
+  while (said.length < 2) await new Promise((res) => setImmediate(res));
   assert.deepStrictEqual(said, ['ticket t1: the verify of master starts after the 1 merge or verify run(s) before it', 'error: a verify of master is already waiting its turn; nothing was started']);
   fsReal.writeFileSync(pathReal.join(repo.dir, 'left.txt'), 'x');
   open();
-  await first;
+  await Promise.all([first, second]);
   assert.match(said[2], /^error: .* has uncommitted changes, so no result there could be tied to [0-9a-f]{12}; nothing was started$/);
   fsReal.unlinkSync(pathReal.join(repo.dir, 'left.txt'));
   git(repo.dir, ['checkout', '-q', '-b', 'elsewhere']);
@@ -6939,6 +6940,13 @@ test('t2944: a record that cannot be read is not verified away; unhold by the le
   const [line] = history(repo);
   assert.deepStrictEqual([line.how, line.by, line.tip, line.reason, line.team, line.ticket, line.merges], ['override', 'lead', repo.baseSha, 'torn by a full disk', 'team', 't1', []]);
   assert.deepStrictEqual([mergeSubjects(repo), r.scheduled.length], [['Merge t1'], 1]);
+
+  const torn = await heldFixture({}, []);
+  fsReal.writeFileSync(torn.file, '{');
+  assert.match((await leadVerb(torn.f, 'unhold', { body: 'torn' }))[0], /^master is no longer held .*Settled: none\. Requeued: none\.$/, 'the ticket need not wait behind it');
+  assert.deepStrictEqual([holdOf(torn.repo), torn.f.one().mergeError], [null, 'unverified']);
+  await leadAccept(torn.f);
+  assert.deepStrictEqual([torn.f.one().closedOut, branchList(torn.repo)], [true, ['master']]);
 });
 
 test('t2944: a hold another host owns is never ended by verify, and by unhold only after its deadline', async () => {
