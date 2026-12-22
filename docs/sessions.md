@@ -384,7 +384,9 @@ with `/` or `~/`; anything else is dropped.
   `.corrupt-*` copies, via a `*` suffix), `wire-hold-entries.json`,
   `env-override.env` and each box's `sandbox*/auth.env` are read-denied as well,
   with the writers' temp copies: `.ui-settings.json*`, `.env-scopes.json*`,
-  `.sessions.json*`, `.wire-hold-entries.json.tmp.*` and `remote.env.tmp`.
+  `.sessions.json*`, `.wire-hold-entries.json.tmp.*` and `remote.env.tmp`. So is
+  the message store there, `dm-store.sqlite` with its `-wal`, `-shm` and
+  `-journal` files; a seat reads its own dms with `[agent:dms with …]`.
 - **A narrow write deny.** Writes are otherwise open (`allowWrite: ["/"]`; the
   sandbox's default would confine them to the cwd). `denyWrite` covers config
   that an unsandboxed process runs later: the template's own paths (a
@@ -396,7 +398,11 @@ with `/` or `~/`; anything else is dropped.
   `/Applications/Clodex.app`, and every entry of the Clodex data dir except
   `<data>/projects` (task artifacts stay writable). The data dir is listed when
   the settings file is written, so an entry created later is not covered until
-  the seat respawns. The seat's own `run/<name>` is denied too: it holds the hook
+  the seat respawns; `<data>/plugins` and `<data>/operator-clients.json` are
+  listed even when absent. Each symlink in `<data>/plugins` also write-denies the
+  folder it points to, resolved when the settings file is written, so a guarded
+  seat cannot edit the source of a registered plugin; one linked later is not
+  covered until the seat respawns. The seat's own `run/<name>` is denied too: it holds the hook
   scripts the CLI runs outside the sandbox. The whole `<userData>` dir is
   write-denied (unless it contains the data dir), so a seat cannot plant variables in `env-override.env`, which
   is merged into every later spawn's env.
