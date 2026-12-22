@@ -233,6 +233,8 @@ test('seat_output says a team\'s live seats could not be listed when they were n
   assert.deepStrictEqual(await ask(jobIn('clodex'), local(async () => []), { seat: 'lead' }), refusedWhy('no live seat of team clodex is named "lead" or holds the role lead; the team\'s live seats: none'));
   const half = local(async ({ team }) => (team === 'other' ? NO_SOURCE : [{ name: 'hand-1', role: 'hand' }]));
   assert.deepStrictEqual(await ask(jobIn('*'), half, { seat: 'reviewer' }), unread('no live seat of team clodex is named "reviewer" or holds the role reviewer; the team\'s live seats: hand-1; the live seats of team other could not be listed'));
+  const twice = local(async ({ team }) => (team === 'other' ? NO_SOURCE : [{ name: 'hand-1', role: 'hand' }, { name: 'hand-2', role: 'hand' }]));
+  assert.deepStrictEqual(await ask(jobIn('*'), twice, { seat: 'hand' }), refusedWhy('"hand" is not a live seat name, and 2 live seats of team clodex hold the role hand: hand-1, hand-2; call again with one of those names; the live seats of team other could not be listed'));
   const far = { local: {}, peer: { seats: async () => unavailable('unreachable'), seatOutput: async () => null } };
   assert.deepStrictEqual(await ask(jobIn('clodex'), far, { seat: 'lead', peer: 'mac2' }), unread('the live seats of team far on mac2 could not be listed'));
   assert.deepStrictEqual((await ask(jobIn('clodex'), { ...far, peer: { ...far.peer, seats: async () => null } }, { seat: 'lead', peer: 'mac2' })).status, 'not found');

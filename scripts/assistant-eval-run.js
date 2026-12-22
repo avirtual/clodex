@@ -44,7 +44,7 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const SCOPE_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
 const MODEL_RE = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 const LIVE_MODES = Object.freeze(['removed', 'stub']);
-const RECORDS_ONLY = CATALOG.filter((r) => !LIVE_READS.has(r.name));
+const RECORDS_ONLY = CATALOG.filter((r) => !LIVE_READS.has(r.name) && r.name !== 'holds');
 const offeredIn = (mode) => (mode === 'stub' ? CATALOG : RECORDS_ONLY);
 const ENDINGS = Object.freeze(['answer', 'decline', 'error', 'aborted']);
 const MANIFEST = 'RUN.json';
@@ -161,7 +161,7 @@ function createMeter(max, stopOnCredits) {
 }
 
 function recordsOnlyNote(cutoff) {
-  return `[host] This session answers from records only, as of ${minuteText(Date.parse(cutoff))}. Live state (the board, tickets, teams, seats and what they last said, the inbox, the host, activity, cost and releases) cannot be read, and no tool for it is offered. This line takes precedence over every instruction to read a live source, ${callName('host')} included: do not try to, and answer from the records.`;
+  return `[host] This session answers from records only, as of ${minuteText(Date.parse(cutoff))}. Live state (the board, tickets, teams, seats and what they last said, the inbox, permission requests, the host, activity, cost and releases) cannot be read, and no tool for it is offered. This line takes precedence over every instruction to read a live source, ${callName('host')} included: do not try to, and answer from the records. Acting and asking a lead are unchanged.`;
 }
 
 function metered(backend, meter, note) {
@@ -532,7 +532,8 @@ async function main(argv, {
     for (const backend of BACKENDS) {
       const failures = failuresIn(path.join(o.out, backend), chosen.items);
       left += failures.length;
-      if (failures.length) fail(`${backend}: ${failures.length} not answered: ${failures.map((f) => `${f.item}/${f.sample}`).join(', ')} (--backend ${backend} --items ${[...new Set(failures.map((f) => f.item))].join(',')} --samples ${Math.max(...failures.map((f) => f.sample))}${o.liveReads === 'stub' ? ' --live-reads stub' : ''})`);
+      const { model } = [manifest, ...manifest.earlier].find((r) => r.backend === backend) || manifest;
+      if (failures.length) fail(`${backend}: ${failures.length} not answered: ${failures.map((f) => `${f.item}/${f.sample}`).join(', ')} (--backend ${backend} --items ${[...new Set(failures.map((f) => f.item))].join(',')} --samples ${Math.max(...failures.map((f) => f.sample))}${model !== MODEL ? ` --model ${model}` : ''}${o.liveReads === 'stub' ? ' --live-reads stub' : ''})`);
     }
     return signals.name ? signals.code() : secrets.length || manifest.links.length || cut.why || left ? 1 : 0;
   } finally {

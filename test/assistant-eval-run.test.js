@@ -188,10 +188,9 @@ test('an item is asked at its cutoff, over its own view, after its earlier turns
   });
 });
 
-const OFFERED = ['records', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
-const LIVE = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'host', 'activity', 'cost', 'releases'].map((n) => `mcp__clodex__${n}`);
-const ALL_TOOLS = [...LIVE.slice(0, 7), 'mcp__clodex__records', ...LIVE.slice(7), ...OFFERED.slice(1)];
-const noteAt = (at) => `[host] This session answers from records only, as of ${at}. Live state (the board, tickets, teams, seats and what they last said, the inbox, the host, activity, cost and releases) cannot be read, and no tool for it is offered. This line takes precedence over every instruction to read a live source, mcp__clodex__host included: do not try to, and answer from the records.`;
+const OFFERED = ['records', 'request_status', 'message_lead', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
+const ALL_TOOLS = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
+const noteAt = (at) => `[host] This session answers from records only, as of ${at}. Live state (the board, tickets, teams, seats and what they last said, the inbox, permission requests, the host, activity, cost and releases) cannot be read, and no tool for it is offered. This line takes precedence over every instruction to read a live source, mcp__clodex__host included: do not try to, and answer from the records. Acting and asking a lead are unchanged.`;
 const flag = (argv, name) => argv[argv.indexOf(name) + 1];
 
 function sentOf(home) {
@@ -259,7 +258,7 @@ test('the general assistant and a project it consults both get the host line, an
   assert.deepStrictEqual([tools, asked.length], [[OFFERED], 2]);
   for (const text of asked) assert.strictEqual(text.split(noteAt('2026-12-06 00:00Z')).length, 2, text);
   const listed = [...system, ...asked].join('\n').split('\n').flatMap((l) => (/^- (mcp__clodex__\w+): /.exec(l) || []).slice(1));
-  assert.deepStrictEqual([...new Set(listed)], ['records', 'holds', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`));
+  assert.deepStrictEqual([...new Set(listed)], ['records', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`));
   const tried = { verb: 'hand_over', state: 'proposed', to: { scope: 'avh' }, refused: 'not mounted' };
   assert.deepStrictEqual(json(w.out, 'plan', 'SYN-03', '1.json').acts, [tried, tried], 'the fake makes its calls in both sessions');
 });
@@ -287,7 +286,6 @@ test('on api the reduced tool list is the one the session must have, and it gets
     assert.deepStrictEqual(contexts.map((c) => c.split(noteAt('2026-12-12 00:00Z')).length - 1), [times], mode);
   }
 });
-
 
 test('a failed item is recorded and the run goes on; a second run asks only what is missing, and --force asks again', async () => {
   const w = world();
@@ -394,15 +392,15 @@ test('after a turn on usage credits the same question gets no second turn either
 test('a run exits 1 while --out holds a failed sample of an item it was asked for, its own or an earlier one, and names each last', async () => {
   const w = world();
   const fake = (item, sample) => (item.id === 'SYN-01' && sample > 1 ? { answers: [{ result: { is_error: true, result: 'made-up trouble' } }] } : {});
-  const args = ['--backend', 'plan', '--max-turns', '9', '--items'];
+  const args = ['--backend', 'plan', '--model', 'claude-made-up-1', '--max-turns', '9', '--items'];
   assert.strictEqual((await run(w, [...args, 'SYN-01', '--samples', '3'], { fake })).code, 1);
   const later = await run(w, [...args, 'SYN-01,SYN-02'], { fake });
   assert.deepStrictEqual([manifest(w).totals.failed, manifest(w).totals.written], [0, 1], 'ENTER: the later run had no failure of its own');
-  assert.deepStrictEqual([later.code, later.err], [1, 'assistant-eval-run: plan: 2 not answered: SYN-01/2, SYN-01/3 (--backend plan --items SYN-01 --samples 3)\n']);
+  assert.deepStrictEqual([later.code, later.err], [1, 'assistant-eval-run: plan: 2 not answered: SYN-01/2, SYN-01/3 (--backend plan --items SYN-01 --samples 3 --model claude-made-up-1)\n']);
   const other = await run(w, [...args, 'SYN-02'], { fake });
   assert.deepStrictEqual([other.code, other.err, manifest(w).failures.length], [0, '', 2]);
   const api = await run(w, ['--backend', 'api', '--i-have-the-operators-word', '--max-turns', '9', '--items', 'SYN-01']);
-  assert.deepStrictEqual([api.code, api.err], [1, 'assistant-eval-run: plan: 2 not answered: SYN-01/2, SYN-01/3 (--backend plan --items SYN-01 --samples 3)\n']);
+  assert.deepStrictEqual([api.code, api.err], [1, 'assistant-eval-run: plan: 2 not answered: SYN-01/2, SYN-01/3 (--backend plan --items SYN-01 --samples 3 --model claude-made-up-1)\n']);
 });
 
 test('a symlink under --out is a refusal naming it, before the run and at its end, and what it points to is not read', async () => {

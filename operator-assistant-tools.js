@@ -803,7 +803,7 @@ function createTools({ ports, jobOf, acts = null, consult = null, handOver = nul
     if (unread.length && unread.length === sources.length) return { status: 'unavailable', why: failed };
     const teamsText = sources.filter((s) => !unread.includes(s)).map((s) => s.label).join(', ') || 'none';
     const shown = JSON.stringify(String(asked).slice(0, 64));
-    if (hits.length > 1) return { status: 'not found', why: `${shown} is not a live seat name, and ${hits.length} live seats of team ${teamsText} hold the role ${role}: ${hits.map((x) => x.name).join(', ')}; call again with one of those names` };
+    if (hits.length > 1) return { status: 'not found', why: `${shown} is not a live seat name, and ${hits.length} live seats of team ${teamsText} hold the role ${role}: ${hits.map((x) => x.name).join(', ')}; call again with one of those names${unread.length ? `; ${failed}` : ''}` };
     const list = [...new Set(live.map((x) => x.name))];
     const more = list.length - SEAT_NAMES_MAX;
     return { status: unread.length ? 'unavailable' : 'not found', why: `no live seat of team ${teamsText} is named ${shown}${role ? ` or holds the role ${role}` : ''}; the team's live seats: ${list.length ? `${list.slice(0, SEAT_NAMES_MAX).join(', ')}${more > 0 ? ` and ${more} more` : ''}` : 'none'}${unread.length ? `; ${failed}` : ''}` };

@@ -19,3 +19,7 @@ The line is added where a process is given its turn, in `metered`, not in the co
 ## recordPorts
 
 The live reads stay without a source when their tools are removed: host code that reads the board or the seats for its own text would otherwise show today's state.
+
+## RECORDS_ONLY
+
+`holds` is left out by name and stays out of the shared `LIVE_READS`, which also decides which replies carry the "read at" line. Without a source it does not refuse: it answers that no seat is waiting.
