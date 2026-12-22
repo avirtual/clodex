@@ -8892,7 +8892,7 @@ test('t2384: a restart between the intent and the suite start keeps homeBypass a
   assert.strictEqual(h.f.one().homeBypass, undefined);
 });
 
-test('t2384: a post-merge run after a bypassed verify writes postMerge normally, leaves verify.bypass unchanged and never consumes a bypass', async () => {
+test('t2384: a post-merge run after a bypassed verify writes postMerge as held, leaves verify.bypass unchanged and never consumes a bypass', async () => {
   const h = bypassLoop();
   await h.hold();
   h.verify('lead');
@@ -8908,7 +8908,7 @@ test('t2384: a post-merge run after a bypassed verify writes postMerge normally,
   assert.deepStrictEqual(t.homeBypass, planted, 'post-merge does not consume an authorisation');
   assert.deepStrictEqual(t.suiteProvenance.verify, verify);
   assert.deepStrictEqual(maskAt(t.suiteProvenance.postMerge), {
-    at: 'string', decidedBy: 'home', outcome: 'pass', totals: { pass: 5, fail: 0, tests: 5 }, treeHash: null, runner: null, jobId: null,
+    at: 'string', decidedBy: null, outcome: 'held', totals: null, treeHash: null, runner: null, jobId: null,
     definitionHash: null, image: null, fallback: 'no share', fallbackCode: 'no-share', fallbackClass: 'deterministic',
   });
 });
