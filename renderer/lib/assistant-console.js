@@ -72,6 +72,12 @@ function usd2(usd) {
   return Number(usd || 0).toFixed(2);
 }
 
+const BASIS_LABEL = { api: 'API, billed', plan: 'plan, estimate', 'plan-credits': 'usage credits, estimate' };
+
+function pricedText({ usd, basis }) {
+  return !basis || basis === 'api' ? usdText(usd) : `≈ ${usdText(usd)} at list price`;
+}
+
 function secText(ms) {
   return `${(ms / 1000).toFixed(1)} s`;
 }
@@ -97,7 +103,7 @@ function toolLabel(t, at) {
 function evidenceLine(e) {
   const parts = [];
   if (e.thread) parts.push(e.thread);
-  if (Number.isFinite(e.usd)) parts.push(usdText(e.usd));
+  if (Number.isFinite(e.usd)) parts.push(pricedText(e));
   if (Number.isFinite(e.ms)) parts.push(secText(e.ms));
   const ev = e.evidence || {};
   const r = ev.records;
@@ -160,7 +166,7 @@ function argsText(args) {
 function jobCost(job) {
   if (!job) return null;
   const parts = [];
-  if (Number.isFinite(job.usd)) parts.push(usdText(job.usd));
+  if (Number.isFinite(job.usd)) parts.push(pricedText(job));
   if (Number.isFinite(job.ms)) parts.push(secText(job.ms));
   if (job.tag && job.tag.rev) parts.push(`rev ${job.tag.rev}`);
   return parts.length ? parts.join(' · ') : null;
@@ -319,12 +325,14 @@ function whoOf(e) {
 }
 
 function spendTable(r) {
-  if (r && r.ok === false) return { refusal: refusalText(r), rows: [], total: null };
+  if (r && r.ok === false) return { refusal: refusalText(r), rows: [], totals: [] };
   const groups = r && typeof r === 'object' ? Object.entries(r).filter(([, g]) => g && typeof g === 'object') : [];
-  if (!groups.length) return { empty: 'No spend is recorded yet.', rows: [], total: null };
-  const rows = groups.map(([group, g]) => ({ group, turns: g.turns || 0, requests: g.medianRequests || 0, usd: Number(g.usd) || 0 }));
-  const total = { turns: rows.reduce((a, x) => a + x.turns, 0), usd: rows.reduce((a, x) => a + x.usd, 0) };
-  return { rows, total };
+  const rows = groups.flatMap(([group, g]) => Object.keys(BASIS_LABEL).filter((basis) => g[basis])
+    .map((basis) => ({ group, basis, turns: g[basis].turns || 0, requests: g[basis].medianRequests || 0, usd: Number(g[basis].usd) || 0 })));
+  if (!rows.length) return { empty: 'No spend is recorded yet.', rows: [], totals: [] };
+  const totals = Object.keys(BASIS_LABEL).map((basis) => ({ basis, of: rows.filter((x) => x.basis === basis) })).filter((t) => t.of.length)
+    .map(({ basis, of }) => ({ basis, turns: of.reduce((a, x) => a + x.turns, 0), usd: of.reduce((a, x) => a + x.usd, 0) }));
+  return { rows, totals };
 }
 
 function contextOf(entries) {
@@ -351,12 +359,18 @@ function costLine(state) {
   const s = (state && state.spend) || null;
   const n = (state && state.next) || null;
   const parts = [];
-  if (s) {
-    parts.push(`today ${usd2(s.usd)} USD`);
-    parts.push(`${s.turns || 0} turn${s.turns === 1 ? '' : 's'}`);
-    if (s.unsettled) parts.push(`unsettled ${s.unsettled} (${usd2(s.unsettledUsd)} USD)`);
-    parts.push(`all time ${usd2(s.allUsd)} USD`);
-  }
+  const estimates = (s && s.estimates) || [];
+  const figures = (x, about) => [
+    `today ${about}${usd2(x.usd)} USD`,
+    `${x.turns || 0} turn${x.turns === 1 ? '' : 's'}`,
+    ...(x.unsettled ? [`unsettled ${x.unsettled} (${about}${usd2(x.unsettledUsd)} USD)`] : []),
+    ...(Number.isFinite(x.monthUsd) ? [`this month ${about}${usd2(x.monthUsd)} USD`] : []),
+    `all time ${about}${usd2(x.allUsd)} USD`,
+  ].join(' · ');
+  if (s) parts.push([
+    `${estimates.length ? `${BASIS_LABEL.api}: ` : ''}${figures(s, '')}`,
+    ...estimates.map((x) => `${BASIS_LABEL[x.basis]} at list price: ${figures(x, '≈ ')}`),
+  ].join(' | '));
   if (n) parts.push(n.warm ? `next: warm, about ${usd2(n.usd)}` : `next: cold, loads ${kbText(n.bytes)}, about ${usd2(n.usd)}`);
   return parts.join(' · ');
 }
@@ -929,9 +943,9 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     };
     const table = el('table', 'assistant-spend-table');
     table.append(
-      tr('', ['Group', 'Turns', 'Median requests', 'USD'], 'th'),
-      ...t.rows.map((x) => tr('', [x.group, String(x.turns), String(x.requests), usdText(x.usd)])),
-      tr('total', ['Total', String(t.total.turns), '', usdText(t.total.usd)]),
+      tr('', ['Group', 'Basis', 'Turns', 'Median requests', 'USD'], 'th'),
+      ...t.rows.map((x) => tr('', [x.group, BASIS_LABEL[x.basis], String(x.turns), String(x.requests), pricedText(x)])),
+      ...t.totals.map((x) => tr('total', ['Total', BASIS_LABEL[x.basis], String(x.turns), '', pricedText(x)])),
     );
     spendBody.replaceChildren(table);
   }

@@ -12,6 +12,8 @@ const RESERVE_FLOOR_USD = 0.10;
 const RESERVE_RECENT_TURNS = 50;
 const UNTAGGED = 'untagged';
 const COMPARE_BY = ['rev', 'role', 'kind'];
+const BASES = Object.freeze(['api', 'plan', 'plan-credits']);
+const basisOf = (row) => row.basis || 'api';
 
 function localDay(now) {
   const d = new Date(now);
@@ -84,23 +86,23 @@ function createLedger({ dir }) {
     return line;
   }
 
-  function reservation(estimateUsd = 0) {
-    const settled = turns().filter((t) => t.kind === 'turn').sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  function reservation(estimateUsd = 0, basis = 'api') {
+    const settled = turns().filter((t) => t.kind === 'turn' && basisOf(t) === basis).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
     const recent = settled.slice(-RESERVE_RECENT_TURNS).map((t) => Number(t.usd) || 0);
     return round6(Math.max(RESERVE_FLOOR_USD, 2 * Math.max(0, ...recent), 1.5 * (Number(estimateUsd) || 0)));
   }
 
-  function dispatch({ id, now, topic, marker = null, estimateUsd = 0 }) {
-    const reservedUsd = reservation(estimateUsd);
-    return append({ at: new Date(now).toISOString(), day: localDay(now), id, kind: 'dispatch', topic, ...(marker ? { marker } : {}), reservedUsd });
+  function dispatch({ id, now, topic, marker = null, estimateUsd = 0, basis = 'api' }) {
+    const reservedUsd = reservation(estimateUsd, basis);
+    return append({ at: new Date(now).toISOString(), day: localDay(now), id, kind: 'dispatch', topic, basis, ...(marker ? { marker } : {}), reservedUsd });
   }
 
-  function settle({ id, now, day, topic, marker = null, model, result, error = null, tag = null, costUnknown = false, reservedUsd = 0 }) {
+  function settle({ id, now, day, topic, marker = null, model, result, error = null, tag = null, costUnknown = false, reservedUsd = 0, basis = 'api' }) {
     const u = (result && result.usage) || {};
     const requests = result ? result.numRequests : 0;
     const t = normTag(tag, requests);
     return append({
-      at: new Date(now).toISOString(), day, id, kind: 'turn', topic, ...(marker ? { marker } : {}), model,
+      at: new Date(now).toISOString(), day, id, kind: 'turn', topic, basis, ...(marker ? { marker } : {}), model,
       ...(costUnknown ? { usd: null, cost: 'unknown', reservedUsd } : { usd: result ? result.costUsd : 0 }),
       in: u.input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, out: u.output_tokens || 0,
       requests, error, ...(t ? { tag: t } : {}),
@@ -110,7 +112,7 @@ function createLedger({ dir }) {
   function settleByHand(id, usd, now = Date.now()) {
     const open = turns().find((t) => t.id === id && (t.kind === 'dispatch' || (t.kind === 'turn' && t.cost === 'unknown')));
     if (!open) return null;
-    return append({ at: new Date(now).toISOString(), day: open.day, id, kind: 'turn', topic: open.topic, usd: round6(Number(usd) || 0), byHand: true });
+    return append({ at: new Date(now).toISOString(), day: open.day, id, kind: 'turn', topic: open.topic, basis: basisOf(open), usd: round6(Number(usd) || 0), byHand: true });
   }
 
   function unsettledOf(ts) {
@@ -118,15 +120,16 @@ function createLedger({ dir }) {
     return { unsettled: open.length, unsettledUsd: round6(sum(open.map((t) => Number(t.reservedUsd) || 0))) };
   }
 
-  function day(dayKey) {
-    const ts = turns().filter((t) => t.day === dayKey);
-    return { usd: round6(sum(ts.map((t) => Number(t.usd) || 0))), turns: ts.length, ...unsettledOf(ts) };
+  function perBasis(all) {
+    return Object.fromEntries(BASES.map((basis) => {
+      const ts = all.filter((t) => basisOf(t) === basis);
+      return [basis, { usd: round6(sum(ts.map((t) => Number(t.usd) || 0))), turns: ts.length, ...unsettledOf(ts) }];
+    }));
   }
 
-  function total() {
-    const ts = turns();
-    return { usd: round6(sum(ts.map((t) => Number(t.usd) || 0))), ...unsettledOf(ts) };
-  }
+  const day = (dayKey) => perBasis(turns().filter((t) => t.day === dayKey));
+  const month = (monthKey) => perBasis(turns().filter((t) => String(t.day).startsWith(`${monthKey}-`)));
+  const total = () => perBasis(turns());
 
   function compare({ by, days = null, now = Date.now() }) {
     if (!COMPARE_BY.includes(by)) throw new Error(`compare: by must be one of ${COMPARE_BY.join(', ')}`);
@@ -145,21 +148,25 @@ function createLedger({ dir }) {
     }
     const out = {};
     for (const key of [...groups.keys()].sort()) {
-      const ts = groups.get(key);
-      const usd = ts.map((t) => Number(t.usd) || 0);
-      out[key] = {
-        turns: ts.length,
-        usd: round6(sum(usd)),
-        medianUsd: round6(median(usd)),
-        p90Usd: round6(p90(usd)),
-        medianTools: median(ts.map((t) => (t.tag ? toolCount(t.tag.tools) : 0))),
-        medianRequests: median(ts.map((t) => Number(t.tag ? t.tag.requests : t.requests) || 0)),
-      };
+      out[key] = {};
+      for (const basis of BASES) {
+        const ts = groups.get(key).filter((t) => basisOf(t) === basis);
+        if (!ts.length) continue;
+        const usd = ts.map((t) => Number(t.usd) || 0);
+        out[key][basis] = {
+          turns: ts.length,
+          usd: round6(sum(usd)),
+          medianUsd: round6(median(usd)),
+          p90Usd: round6(p90(usd)),
+          medianTools: median(ts.map((t) => (t.tag ? toolCount(t.tag.tools) : 0))),
+          medianRequests: median(ts.map((t) => Number(t.tag ? t.tag.requests : t.requests) || 0)),
+        };
+      }
     }
     return out;
   }
 
-  return { dispatch, settle, settleByHand, reservation, day, total, compare, turns, lines };
+  return { dispatch, settle, settleByHand, reservation, day, month, total, compare, turns, lines };
 }
 
-module.exports = { createLedger, localDay, rev, RESERVE_FLOOR_USD, UNTAGGED };
+module.exports = { createLedger, localDay, rev, basisOf, BASES, RESERVE_FLOOR_USD, UNTAGGED };

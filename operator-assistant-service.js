@@ -14,7 +14,7 @@ const { createActs, fileMode, modeFrom, ACT_VERBS, MODES, PEER_REPLACED } = requ
 const { createConversation, READ_VERBS, FRONT, MODEL, EFFORT, CORE_FILE, paths } = require('./operator-assistant-chat');
 const { clodentVersion, versionAtLeast } = require('./operator-assistant-proc');
 const { createOplog, appendDurable, LOG_LIMIT } = require('./operator-assistant-oplog');
-const { createLedger, localDay } = require('./operator-assistant-ledger');
+const { createLedger, localDay, BASES } = require('./operator-assistant-ledger');
 const { readKey: realReadKey } = require('./operator-assistant-launch');
 const { createPool, encode } = require('./operator-assistant-pool');
 const { createReplies, failedText, fence } = require('./operator-assistant-replies');
@@ -1352,6 +1352,12 @@ function createService({
     return id === 'plan' ? { id, checks: 'off', ...planState() } : { id };
   }
 
+  function spendState(today) {
+    const [d, m, all] = [ledger.day(today), ledger.month(today.slice(0, 7)), ledger.total()];
+    const of = (basis) => ({ ...d[basis], monthUsd: m[basis].usd, allUsd: all[basis].usd });
+    return { day: today, ...of('api'), estimates: BASES.filter((b) => b !== 'api' && all[b].turns).map((basis) => ({ basis, ...of(basis) })) };
+  }
+
   function makeSupervisor() {
     return createSupervisor({
       home, accountDir, bin, model: config.model || MODEL, effort: config.effort || EFFORT, coreFile: CORE_FILE,
@@ -1582,8 +1588,7 @@ function createService({
     const runsOn = backendState();
     if (plan && plan.health) st.needs = runsOn.failed ? runsOn.failed.cause : null;
     const at = now();
-    const d = ledger.day(localDay(at));
-    const all = ledger.total();
+    const spend = spendState(localDay(at));
     let stop = false;
     try { stop = fs.existsSync(stopFile); } catch { }
     return redact({
@@ -1597,7 +1602,7 @@ function createService({
       acting: modeFrom(config.acting, stop),
       busy: turns > 0,
       scopes: config.enabled ? scopes() : [],
-      spend: { day: localDay(at), usd: d.usd, turns: d.turns, unsettled: d.unsettled, unsettledUsd: d.unsettledUsd, allUsd: all.usd },
+      spend,
       next: null,
       procs: { worker },
       pool: pool ? pool.rows() : [],

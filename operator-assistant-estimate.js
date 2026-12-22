@@ -1,5 +1,7 @@
 'use strict';
 
+const { basisOf } = require('./operator-assistant-ledger.js');
+
 const BYTES_PER_TOKEN = 4;
 const DEFAULT_COLD_USD = 0.38;
 const DEFAULT_COLD_BYTES = 129000;
@@ -18,7 +20,7 @@ function median(xs) {
 
 function settledTurns(ledger) {
   return ledger.turns()
-    .filter((t) => t.kind === 'turn' && !t.error && !t.byHand && (Number(t.usd) || 0) > 0)
+    .filter((t) => t.kind === 'turn' && basisOf(t) === 'api' && !t.error && !t.byHand && (Number(t.usd) || 0) > 0)
     .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
 

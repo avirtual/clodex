@@ -443,22 +443,33 @@ test('the answer chip names who answered for all four shapes', () => {
   assert.deepStrictEqual(cases.map(([e]) => rowOf(e, { timeOf }).chip), cases.map(([, want]) => want));
 });
 
-test('the spend table has a row per compare group and a total row', () => {
+test('the cost line and the figure under an answer mark an estimate as one and keep it apart from billed dollars', () => {
+  const own = { usd: 0.4, turns: 1, unsettled: 0, unsettledUsd: 0, monthUsd: 2, allUsd: 3 };
+  assert.strictEqual(costLine({ spend: { ...own, estimates: [] } }), 'today 0.40 USD · 1 turn · this month 2.00 USD · all time 3.00 USD');
+  assert.strictEqual(costLine({ spend: { ...own, estimates: [{ ...own, basis: 'plan', usd: 0.7, unsettled: 1, unsettledUsd: 0.1 }, { ...own, basis: 'plan-credits', usd: 0.9 }] } }), [
+    'API, billed: today 0.40 USD · 1 turn · this month 2.00 USD · all time 3.00 USD',
+    'plan, estimate at list price: today ≈ 0.70 USD · 1 turn · unsettled 1 (≈ 0.10 USD) · this month ≈ 2.00 USD · all time ≈ 3.00 USD',
+    'usage credits, estimate at list price: today ≈ 0.90 USD · 1 turn · this month ≈ 2.00 USD · all time ≈ 3.00 USD',
+  ].join(' | '));
+  assert.deepStrictEqual([undefined, 'plan', 'plan-credits'].map((basis) => evidenceLine({ thread: 'a', usd: 0.25, basis })), ['a · 0.25 USD', 'a · ≈ 0.25 USD at list price', 'a · ≈ 0.25 USD at list price']);
+});
+
+test('the spend table has a row per compare group and basis, and a total row per basis', () => {
   const r = {
-    front: { turns: 3, usd: 0.03, medianUsd: 0.01, p90Usd: 0.012, medianTools: 1, medianRequests: 2 },
-    lead: { turns: 1, usd: 0.5, medianUsd: 0.5, p90Usd: 0.5, medianTools: 0, medianRequests: 4 },
+    front: { api: { turns: 3, usd: 0.03, medianUsd: 0.01, p90Usd: 0.012, medianTools: 1, medianRequests: 2 }, plan: { turns: 2, usd: 0.25, medianRequests: 1 } },
+    lead: { api: { turns: 1, usd: 0.5, medianUsd: 0.5, p90Usd: 0.5, medianTools: 0, medianRequests: 4 } },
   };
   assert.deepStrictEqual(spendTable(r), {
-    rows: [{ group: 'front', turns: 3, requests: 2, usd: 0.03 }, { group: 'lead', turns: 1, requests: 4, usd: 0.5 }],
-    total: { turns: 4, usd: 0.53 },
+    rows: [{ group: 'front', basis: 'api', turns: 3, requests: 2, usd: 0.03 }, { group: 'front', basis: 'plan', turns: 2, requests: 1, usd: 0.25 }, { group: 'lead', basis: 'api', turns: 1, requests: 4, usd: 0.5 }],
+    totals: [{ basis: 'api', turns: 4, usd: 0.53 }, { basis: 'plan', turns: 2, usd: 0.25 }],
   });
-  assert.deepStrictEqual(spendTable({}), { empty: 'No spend is recorded yet.', rows: [], total: null });
-  assert.deepStrictEqual(spendTable({ ok: false, code: 'read-only' }), { refusal: 'read only', rows: [], total: null });
+  assert.deepStrictEqual(spendTable({}), { empty: 'No spend is recorded yet.', rows: [], totals: [] });
+  assert.deepStrictEqual(spendTable({ ok: false, code: 'read-only' }), { refusal: 'read only', rows: [], totals: [] });
 });
 
 test('the Spend tab calls compare by role and draws the table with its total', async () => {
   const doc = fakeDoc();
-  const { api, calls } = fakeApi({ opAssistantCompare: () => ({ front: { turns: 2, usd: 0.25, medianRequests: 3 } }) });
+  const { api, calls } = fakeApi({ opAssistantCompare: () => ({ front: { api: { turns: 2, usd: 0.25, medianRequests: 3 }, 'plan-credits': { turns: 1, usd: 0.5, medianRequests: 1 } } }) });
   mountAssistantConsole({ api, doc, timeOf });
   const tab = findAll(doc.byId['assistant-console'], (n) => n.className === 'assistant-tab' && n.textContent === 'Spend')[0];
   assert.ok(tab, 'ENTER: the Spend tab exists');
@@ -466,7 +477,11 @@ test('the Spend tab calls compare by role and draws the table with its total', a
   await flush();
   assert.deepStrictEqual(calls.filter((c) => c[0] === 'opAssistantCompare'), [['opAssistantCompare', { by: 'role' }]]);
   const rows = findAll(doc.byId['assistant-console'], (n) => n.tagName === 'tr').map((r) => r.children.map((c) => c.textContent));
-  assert.deepStrictEqual(rows, [['Group', 'Turns', 'Median requests', 'USD'], ['front', '2', '3', '0.25 USD'], ['Total', '2', '', '0.25 USD']]);
+  assert.deepStrictEqual(rows, [
+    ['Group', 'Basis', 'Turns', 'Median requests', 'USD'],
+    ['front', 'API, billed', '2', '3', '0.25 USD'], ['front', 'usage credits, estimate', '1', '1', '≈ 0.50 USD at list price'],
+    ['Total', 'API, billed', '2', '', '0.25 USD'], ['Total', 'usage credits, estimate', '1', '', '≈ 0.50 USD at list price'],
+  ]);
   const view = findAll(doc.byId['assistant-console'], (n) => n.className === 'assistant-spend')[0];
   assert.strictEqual(view.hidden, false);
 });

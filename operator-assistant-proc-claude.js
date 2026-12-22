@@ -342,7 +342,7 @@ function createProc({
     if (!lastSeen) return null;
     const usage = Object.fromEntries(USAGE_KEYS.map((k) => [k, 0]));
     for (const u of lastSeen.byMessage.values()) for (const k of USAGE_KEYS) usage[k] += Number(u[k]) || 0;
-    return { refused: 0, numRequests: lastSeen.byMessage.size, usage };
+    return { refused: 0, numRequests: lastSeen.byMessage.size, usage, ...(lastSeen.plan ? { plan: lastSeen.plan } : {}) };
   }
 
   return {

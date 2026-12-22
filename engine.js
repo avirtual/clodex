@@ -207,7 +207,7 @@ function opAssistantUnavailable(detail) {
   return {
     state: () => ({
       enabled: true, readOnly: true, holder: null, proc: 'down', needs: 'error', current: null, acting: 'off', busy: false, scopes: [],
-      spend: { day: null, usd: 0, turns: 0, unsettled: 0, unsettledUsd: 0, allUsd: 0 },
+      spend: { day: null, usd: 0, turns: 0, unsettled: 0, unsettledUsd: 0, monthUsd: 0, allUsd: 0, estimates: [] },
       next: null, procs: { desk: 'down', worker: null }, watch: null, away: null, held: 0, queue: 0,
       events: {}, reviews: {},
     }),

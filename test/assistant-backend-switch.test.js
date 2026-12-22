@@ -248,6 +248,66 @@ test('a turn on usage credits is answered and marked in the state until a turn i
   } finally { svc.dispose(); }
 });
 
+test('a turn on each basis is booked, answered and totalled on its own basis, and /cost and the state never add them up', async () => {
+  const onCredits = { events: [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', isUsingOverage: true } }], result: { total_cost_usd: 0.25 } };
+  const w = world({ config: { backend: 'plan' }, claude: { answers: [{ result: { total_cost_usd: 0.5 } }, onCredits] } });
+  const day = '2026-12-22';
+  fs.mkdirSync(path.join(w.home, 'cost'));
+  fs.writeFileSync(path.join(w.home, 'cost', '2026-11.jsonl'), `${JSON.stringify({ at: '2026-11-30T10:00:00.000Z', day: '2026-11-30', id: 'old', kind: 'turn', topic: 'clodex', usd: 3 })}\n`);
+  const svc = createService(w.deps());
+  try {
+    await svc.send({ text: '@clodex one' });
+    await svc.send({ text: '@clodex two' });
+    await svc.setConfig({ backend: 'api' }, DESKTOP);
+    await svc.send({ text: '@clodex three' });
+    const rows = fs.readFileSync(path.join(w.home, 'cost', '2026-12.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const billed = rows[5].usd;
+    assert.ok(billed > 0, 'ENTER: the clodent turn has a cost');
+    assert.deepStrictEqual(rows.map((r) => [r.kind, r.basis, r.usd]), [
+      ['dispatch', 'plan', undefined], ['turn', 'plan', 0.5], ['dispatch', 'plan', undefined], ['turn', 'plan-credits', 0.25], ['dispatch', 'api', undefined], ['turn', 'api', billed],
+    ]);
+    assert.deepStrictEqual(w.broadcasts.filter((e) => e.kind === 'answer').map((e) => [e.basis, e.usd]), [['plan', 0.5], ['plan-credits', 0.25], [undefined, billed]]);
+    const own = (usd) => ({ usd, turns: 1, unsettled: 0, unsettledUsd: 0, monthUsd: usd });
+    assert.deepStrictEqual(svc.state().spend, {
+      day, ...own(billed), allUsd: 3 + billed,
+      estimates: [{ basis: 'plan', ...own(0.5), allUsd: 0.5 }, { basis: 'plan-credits', ...own(0.25), allUsd: 0.25 }],
+    });
+    await svc.send({ text: '/cost' });
+    const usd = (x) => `${x.toFixed(4)} USD`;
+    assert.strictEqual(w.broadcasts.filter((e) => e.kind === 'command').at(-1).text,
+      `Billed to the API account: Today ${usd(billed)} (1 turn). All time ${usd(3 + billed)}. Subscription plan, estimated at list price: Today ≈ 0.5000 USD (1 turn). All time ≈ 0.5000 USD. Usage credits, estimated at list price: Today ≈ 0.2500 USD (1 turn). All time ≈ 0.2500 USD. Spend is tracked, not limited.`);
+  } finally { svc.dispose(); }
+});
+
+test('a prompt file inside app.asar is copied to the Assistant home for either CLI at every start, and no launch line names the archive', async () => {
+  for (const backendName of ['plan', 'api']) {
+    const w = world();
+    const packed = path.join(w.root, 'Clodex.app', 'Contents', 'Resources', 'app.asar', 'resources', 'operator-assistant');
+    fs.mkdirSync(packed, { recursive: true });
+    for (const f of ['core.md', 'router.md']) fs.writeFileSync(path.join(packed, f), `one ${f}`);
+    const backend = backendName === 'plan' ? { backend: createPlanBackend({ bin: CLAUDE, home: w.home }) } : {};
+    const sup = createSupervisor({
+      home: w.home, accountDir: path.join(w.root, 'acct'), bin: backendName === 'plan' ? CLAUDE : CLODENT, model: 'm', effort: 'medium', procs: ['worker'],
+      coreFile: path.join(packed, 'core.md'), env: { PATH: process.env.PATH, HOME: w.root }, hostPid: process.pid, ...backend,
+    });
+    try {
+      const router = sup.member('router', { coreFile: path.join(packed, 'router.md'), workDir: path.join(w.home, 'router', 'work'), idleMs: 0 });
+      const launched = () => w.logOf(backendName === 'plan' ? 'claude-home' : 'clodent-home').filter((l) => l.spawn).map((l) => l.spawn);
+      const prompts = () => launched().map((a) => a[a.indexOf('--system-prompt-file') + 1]);
+      const copy = (f) => path.join(w.home, 'prompts', f);
+      await sup.procs.worker.ensure();
+      await router.ensure();
+      assert.deepStrictEqual(prompts(), [copy('core.md'), copy('router.md')], backendName);
+      assert.deepStrictEqual(launched().flat().filter((a) => a.includes('.asar')), []);
+      assert.deepStrictEqual(['core.md', 'router.md'].map((f) => [fs.readFileSync(copy(f), 'utf8'), fs.statSync(copy(f)).mode & 0o777]), [['one core.md', 0o600], ['one router.md', 0o600]]);
+      await sup.procs.worker.stop();
+      fs.writeFileSync(path.join(packed, 'core.md'), 'two');
+      await sup.procs.worker.ensure();
+      assert.deepStrictEqual([launched().length, fs.readFileSync(copy('core.md'), 'utf8')], [3, 'two'], 'an updated app is read at the next start');
+    } finally { sup.dispose(); }
+  }
+});
+
 test('a failed turn on usage credits is named by its own error, not as the limit: a busy server is no stop, an ended login is one', async () => {
   const onCredits = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', isUsingOverage: true } };
   const failing = (k) => ({ ...FAULTS[k], events: [onCredits, ...FAULTS[k].events] });

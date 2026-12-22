@@ -261,6 +261,7 @@ bundle), whose packaged form is the Docker image under
   **operator-assistant-proc-claude.js** `createProc` (one ordinary `claude` process per turn on the operator's plan, its tool-list check and launch line);
   **operator-assistant-backend-api.js** `createApiBackend` (the supervisor's default backend: clodent's preflight, environment and settings file);
   **operator-assistant-backend-plan.js** `createPlanBackend` (preflight, environment, files and stop state for that process; the config key `backend: "plan"`, or `scripts/assistant-chat.js --backend plan`);
+  **operator-assistant-prompt-file.js** `promptOutsideArchive` (the copy of a packaged prompt file that an external CLI can read, made by both backends' `files`);
   **operator-assistant-supervisor.js** `createSupervisor` (the worker clodent process and one per pool member, `proc.json` orphan reap);
   **operator-assistant-pool.js** `createPool` (the Assistant's members: cold, warm or working, the four-process cap and its wake queue, each member's system prompt file);
   **operator-assistant-router.js** `route` (`@scope/topic` addressing);
