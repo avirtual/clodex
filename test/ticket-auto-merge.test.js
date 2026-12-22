@@ -7145,6 +7145,7 @@ test('t2944: _tellStaleAsker — a re-verify asked by the lead of another team a
   const real = f.m._gatedDeliver;
   f.m._gatedDeliver = (target, ...a) => (target === 'b-lead' ? { error: 'not there' } : real(target, ...a));
   await bootLoop(f);
+  await f.m._mergeChain;
   assert.deepStrictEqual([f.gated.slice(before).map((g) => g.target), f.esc().length, holdOf(repo).cause.asker, 'untold' in holdOf(repo).cause],
     [['lead'], 2, { by: 'b-lead', trigger: 'verify', ticket: 't2' }, false]);
   f.m._gatedDeliver = real;
