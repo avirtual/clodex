@@ -20,6 +20,7 @@ const FAULTS = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'stre
 const NOW = Date.parse('2026-12-22T10:00:00.000Z');
 const RECORD = 'id: clodex-20261201-aaaa\nscope: clodex\nnode: murmur\nwriter: clodex-lead\nrecorded_at: 2026-12-01T12:00:00Z\nkind: decision\ntopics: core\ntaken_by: self\n\nc1 statement: Ship it on Friday.\n';
 const LOGIN = 'The Assistant needs a Claude login: run `claude` in a terminal and sign in, then send your message again.';
+const TOOLS = require('../resources/operator-assistant/tools.json').map((r) => `mcp__clodex__${r.name}`);
 const DESKTOP = { desktop: true };
 const OK = { ok: true, problems: [] };
 
@@ -36,7 +37,7 @@ function world({ config = {}, claude = {}, clodent = {} } = {}) {
   const fakes = { claude: path.join(home, 'claude-home', 'fake.json'), clodent: path.join(home, 'clodent-home', 'fake.json') };
   const fake = (o) => fs.writeFileSync(fakes.claude, JSON.stringify(o));
   fake(claude);
-  fs.writeFileSync(fakes.clodent, JSON.stringify({ version: '0.11.1', router: ['{}'], ...clodent }));
+  fs.writeFileSync(fakes.clodent, JSON.stringify({ version: '0.11.1', router: ['{}'], tools: TOOLS, ...clodent }));
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting: 'dry', ...config }));
   const broadcasts = [];
   const built = [];

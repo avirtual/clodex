@@ -1355,7 +1355,7 @@ function createService({
   function makeSupervisor() {
     return createSupervisor({
       home, accountDir, bin, model: config.model || MODEL, effort: config.effort || EFFORT, coreFile: CORE_FILE,
-      procs: PROCS, channelEnv, proxyBase, log: routeNote, ...(plan ? { bin: claudeBin, backend: plan } : {}), ...supervisorOptions,
+      procs: PROCS, channelEnv, proxyBase, log: routeNote, ...(plan && plan !== supervisorOptions.backend ? { bin: claudeBin, backend: plan } : {}), ...supervisorOptions,
     });
   }
 

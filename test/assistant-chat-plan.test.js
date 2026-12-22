@@ -108,6 +108,8 @@ test('without --backend plan the script stays on the API account in a home whose
   const acct = path.join(w.root, 'acct');
   fs.mkdirSync(acct);
   fs.writeFileSync(path.join(acct, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'made-up' } }));
+  fs.mkdirSync(path.join(w.home, 'clodent-home'));
+  fs.writeFileSync(path.join(w.home, 'clodent-home', 'fake.json'), JSON.stringify({ tools: require('../resources/operator-assistant/tools.json').map((r) => `mcp__clodex__${r.name}`) }));
   const { code, out } = await run(w, ['@clodex what is on the board'], [...w.args.slice(0, -2), '--account-dir', acct, '--clodent', path.join(__dirname, 'fixtures', 'assistant-fake-clodent'), '--no-router']);
   assert.strictEqual(code, 0, out);
   assert.ok(out.includes('The answer.'), out);

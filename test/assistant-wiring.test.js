@@ -218,7 +218,7 @@ test('the claude binary of the plan backend comes from config.json, else CLODEX_
 
 test('the backend is written over the desktop IPC only: the same call from the web, or from no known surface, is refused and writes nothing', async () => {
   const w = world();
-  const svc = createOpAssistant(w.deps({ fs, which: () => null }));
+  const svc = createOpAssistant(w.deps({ fs, which: () => null, env: { CLODEX_ASSISTANT_CLAUDE: path.join(__dirname, 'fixtures', 'assistant-fake-claude') } }));
   const onDisk = () => JSON.parse(fs.readFileSync(path.join(w.home, 'config.json'), 'utf8')).backend;
   const from = (surface) => register({ enableOpAssistant: true, getOpAssistant: () => svc, ...(surface ? { surfaceOfSender: () => surface } : {}) }).get('opAssistant:setConfig');
   const refused = { ok: false, code: 'refused', detail: 'the account the Assistant runs on is chosen only by the operator, at the desktop' };
