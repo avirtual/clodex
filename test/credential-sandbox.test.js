@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createCliHooks } = require('../cli-hooks');
 const { buildCredentialSandbox } = require('../credential-sandbox');
+const { DM_STORE_FILE } = require('../dm-store');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 function seededRoot() {
@@ -69,12 +70,13 @@ function expectedFilesystem(R, ud) {
     `${R}/accounts/*/settings.json`, `${R}/accounts/*/settings.json.tmp`, `${R}/monitors/*/*.cred`, `${R}/sessions/*/monitors/*.cred`,
     '/h/.claude/.credentials.json', '/h/.claude.json', '/h/.clodent/settings.json',
     ...(ud ? ['/ud/remote.env', '/ud/ui-settings.json*', '/ud/env-scopes.json*', '/ud/sessions.json*', '/ud/wire-hold-entries.json', '/ud/env-override.env',
-      '/ud/.ui-settings.json*', '/ud/.env-scopes.json*', '/ud/.sessions.json*', '/ud/.wire-hold-entries.json.tmp.*', '/ud/remote.env.tmp', '/ud/sandbox*/auth.env'] : []),
+      '/ud/.ui-settings.json*', '/ud/.env-scopes.json*', '/ud/.sessions.json*', '/ud/.wire-hold-entries.json.tmp.*', '/ud/remote.env.tmp',
+      '/ud/dm-store.sqlite', '/ud/dm-store.sqlite-wal', '/ud/dm-store.sqlite-shm', '/ud/dm-store.sqlite-journal', '/ud/sandbox*/auth.env'] : []),
   ];
   const denyWrite = [
     '~/.claude', '~/.claude.json', '~/.zshrc', '~/.zprofile', '~/.zshenv', '~/.zlogin', '~/.zlogout', '~/.bashrc', '~/.bash_profile', '~/.bash_login', '~/.profile',
     '~/.gitconfig', '~/.config/git', '~/.config/fish', '~/.codex', '~/.clodent', '~/Library/LaunchAgents', '~/.ssh',
-    `${R}/boxes`, `${R}/cli`, `${R}/run`, `${R}/sessions`, `${R}/teams`, '/Applications/Clodex.app',
+    `${R}/boxes`, `${R}/cli`, `${R}/run`, `${R}/sessions`, `${R}/teams`, `${R}/plugins`, `${R}/operator-clients.json`, '/Applications/Clodex.app',
     ...(ud ? ['/ud'] : []),
   ];
   return { filesystem: { allowWrite: ['/'], denyRead, denyWrite }, files: denyRead.map((p) => ({ path: p, mode: 'deny' })) };
@@ -99,18 +101,22 @@ test('buildCredentialSandbox: a userDataPath read-denies its token and secret st
     'Read(//ud/.sessions.json*)', 'Edit(//ud/.sessions.json*)',
     'Read(//ud/.wire-hold-entries.json.tmp.*)', 'Edit(//ud/.wire-hold-entries.json.tmp.*)',
     'Read(//ud/remote.env.tmp)', 'Edit(//ud/remote.env.tmp)',
+    'Read(//ud/dm-store.sqlite)', 'Edit(//ud/dm-store.sqlite)',
+    'Read(//ud/dm-store.sqlite-wal)', 'Edit(//ud/dm-store.sqlite-wal)',
+    'Read(//ud/dm-store.sqlite-shm)', 'Edit(//ud/dm-store.sqlite-shm)',
+    'Read(//ud/dm-store.sqlite-journal)', 'Edit(//ud/dm-store.sqlite-journal)',
     'Read(//ud/sandbox*/auth.env)', 'Edit(//ud/sandbox*/auth.env)',
     'Edit(//ud/**)',
   ]);
 });
 
-test('buildCredentialSandbox: without a userDataPath the output is unchanged', () => {
+test('buildCredentialSandbox: without a userDataPath only the userData entries are left out, the plugin and client-grants denies stay', () => {
   const R = seededRoot();
   const g = buildCredentialSandbox({ registryDir: R, list: [], home: '/h' });
   const want = expectedFilesystem(R, false);
   assert.deepStrictEqual(g.sandbox.filesystem, want.filesystem);
   assert.deepStrictEqual(g.sandbox.credentials, { files: want.files });
-  assert.strictEqual(g.deny.length, 79);
+  assert.strictEqual(g.deny.length, 82);
 });
 
 test('buildCredentialSandbox: a userData dir holding the registry keeps its file denies but drops the whole-dir write deny', () => {
@@ -122,7 +128,8 @@ test('buildCredentialSandbox: a userData dir holding the registry keeps its file
   assert.ok(g.sandbox.filesystem.denyRead.includes(path.join(ud, 'remote.env')));
   assert.ok(g.sandbox.filesystem.denyWrite.includes(path.join(ud, 'env-override.env')));
   assert.ok(g.sandbox.filesystem.denyWrite.includes(path.join(ud, 'remote.env')));
-  for (const f of ['env-scopes.json*', '.env-scopes.json*', 'sessions.json*', '.sessions.json*', 'ui-settings.json*', '.ui-settings.json*']) {
+  for (const f of ['env-scopes.json*', '.env-scopes.json*', 'sessions.json*', '.sessions.json*', 'ui-settings.json*', '.ui-settings.json*',
+    'dm-store.sqlite', 'dm-store.sqlite-wal', 'dm-store.sqlite-shm', 'dm-store.sqlite-journal']) {
     assert.ok(g.sandbox.filesystem.denyWrite.includes(path.join(ud, f)), f);
   }
   const same = buildCredentialSandbox({ registryDir: R, list: [], home: '/h', userDataPath: R });
@@ -432,4 +439,67 @@ test('setupClaudeHook writes the seat\'s and the process\'s CLODENT_HOME into th
 test('setupClaudeHook hands CODEX_HOME to the sandbox', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'cli-hooks.js'), 'utf8');
   assert.ok(/buildCredentialSandbox\(\{[^}]*codexHome: process\.env\.CODEX_HOME/.test(src));
+});
+
+test('buildCredentialSandbox: the message store and its sidecars are read- and write-denied under the store\'s own file name', () => {
+  assert.strictEqual(DM_STORE_FILE, 'dm-store.sqlite');
+  const g = buildCredentialSandbox({ registryDir: seededRoot(), list: [], home: '/h', userDataPath: '/ud' });
+  for (const p of ['/ud/dm-store.sqlite', '/ud/dm-store.sqlite-wal', '/ud/dm-store.sqlite-shm', '/ud/dm-store.sqlite-journal']) {
+    assert.ok(g.sandbox.filesystem.denyRead.includes(p), `denyRead lists ${p}`);
+    assert.ok(g.sandbox.credentials.files.some((f) => f.path === p && f.mode === 'deny'), `credentials.files lists ${p}`);
+    assert.ok(g.deny.includes(`Read(/${p})`), `permissions deny Read(/${p})`);
+    assert.ok(g.deny.includes(`Edit(/${p})`), `permissions deny Edit(/${p})`);
+  }
+  assert.ok(g.sandbox.filesystem.denyWrite.includes('/ud'), 'the userData dir deny covers shell writes to the store and to ui-settings.json, which holds the enabled-plugins list');
+  assert.ok(g.deny.includes('Edit(//ud/ui-settings.json*)'));
+  const unknown = buildCredentialSandbox({ registryDir: seededRoot(), list: [], home: '/h', userDataPath: null });
+  assert.deepStrictEqual(unknown.deny.filter((r) => r.includes('dm-store')), []);
+  assert.ok(unknown.deny.some((r) => r.endsWith('/plugins/**)')), 'ENTER: the registry-based denies are still built');
+});
+
+function assertWriteDenied(g, p) {
+  assert.ok(g.sandbox.filesystem.denyWrite.includes(p), `denyWrite lists ${p}`);
+  assert.ok(g.deny.includes(`Edit(/${p}/**)`), `permissions deny Edit(/${p}/**)`);
+}
+
+test('buildCredentialSandbox: the user plugins dir and the client grants file are write-denied before they exist', () => {
+  const R = seededRoot();
+  const absent = buildCredentialSandbox({ registryDir: R, list: [], home: '/h' });
+  assertWriteDenied(absent, `${R}/plugins`);
+  assert.ok(absent.sandbox.filesystem.denyWrite.includes(`${R}/operator-clients.json`));
+  assert.ok(absent.deny.includes(`Edit(/${R}/operator-clients.json)`));
+  fs.mkdirSync(path.join(R, 'plugins', 'copied'), { recursive: true });
+  fs.writeFileSync(path.join(R, 'operator-clients.json'), '{}');
+  const present = buildCredentialSandbox({ registryDir: R, list: [], home: '/h' });
+  assert.deepStrictEqual(present.sandbox.filesystem.denyWrite.filter((p) => /plugins|operator-clients/.test(p)).sort(),
+    [`${R}/operator-clients.json`, `${R}/plugins`]);
+  assertWriteDenied(present, `${R}/plugins`);
+  assert.strictEqual(present.sandbox.filesystem.denyRead.includes(`${R}/plugins`), false);
+});
+
+test('buildCredentialSandbox: a symlinked plugin\'s real target is write-denied, through every link on the way and when it does not exist yet', () => {
+  const R = seededRoot();
+  const src = fs.realpathSync(mkTmpRoot('clx-credsb-src-'));
+  fs.mkdirSync(path.join(R, 'plugins'));
+  fs.mkdirSync(path.join(src, 'direct'));
+  fs.mkdirSync(path.join(src, 'final'));
+  fs.symlinkSync(path.join(src, 'final'), path.join(src, 'middle'));
+  fs.symlinkSync(path.join(src, 'direct'), path.join(R, 'plugins', 'one'));
+  fs.symlinkSync(path.join(src, 'middle'), path.join(R, 'plugins', 'two'));
+  fs.symlinkSync(path.join(src, 'missing'), path.join(R, 'plugins', 'three'));
+  fs.symlinkSync('loop', path.join(R, 'plugins', 'loop'));
+  const g = buildCredentialSandbox({ registryDir: R, list: [], home: '/h' });
+  for (const p of [`${src}/direct`, `${src}/middle`, `${src}/final`, `${src}/missing`]) assertWriteDenied(g, p);
+  assert.deepStrictEqual(g.sandbox.filesystem.denyRead.filter((p) => p.startsWith(src)), []);
+});
+
+test('buildCredentialSandbox: a symlinked user plugins dir is write-denied at its real path, with its plugins\' targets', () => {
+  const R = seededRoot();
+  const src = fs.realpathSync(mkTmpRoot('clx-credsb-src-'));
+  fs.mkdirSync(path.join(src, 'root'));
+  fs.mkdirSync(path.join(src, 'plug'));
+  fs.symlinkSync('../plug', path.join(src, 'root', 'plug'));
+  fs.symlinkSync(path.join(src, 'root'), path.join(R, 'plugins'));
+  const g = buildCredentialSandbox({ registryDir: R, list: [], home: '/h' });
+  for (const p of [`${R}/plugins`, `${src}/root`, `${src}/plug`]) assertWriteDenied(g, p);
 });

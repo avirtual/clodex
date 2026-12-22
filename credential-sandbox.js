@@ -19,8 +19,9 @@ const HOME_WRITE_DENY = [
 const APP_BUNDLE = '/Applications/Clodex.app';
 const DATA_WRITE_OPEN = new Set(['projects']);
 const GLOB_RE = /[*?[]/;
+const DM_STORE_FILES = ['dm-store.sqlite', 'dm-store.sqlite-wal', 'dm-store.sqlite-shm', 'dm-store.sqlite-journal'];
 const USER_DATA_READ_DENY = ['remote.env', 'ui-settings.json*', 'env-scopes.json*', 'sessions.json*', 'wire-hold-entries.json', 'env-override.env',
-  '.ui-settings.json*', '.env-scopes.json*', '.sessions.json*', '.wire-hold-entries.json.tmp.*', 'remote.env.tmp'];
+  '.ui-settings.json*', '.env-scopes.json*', '.sessions.json*', '.wire-hold-entries.json.tmp.*', 'remote.env.tmp', ...DM_STORE_FILES];
 const T0_FILE_GLOBS = [['sessions', '*', 'seat.json'], ['sessions', '*', '.seat.json.tmp.*'], ['sessions', '*', 'client-token'], ['accounts', '*', '.credentials.json'], ['accounts', '*', 'settings.json'], ['accounts', '*', 'settings.json.tmp'], ['monitors', '*', '*.cred'], ['sessions', '*', 'monitors', '*.cred']];
 const CWD_AGENT_DIRS = ['.codex', '.claude'];
 const GIT_DIR_WRITE_DENY = [['config', false], ['config.worktree', false], ['commondir', false], ['hooks', true], [path.join('info', 'attributes'), false]];
@@ -80,6 +81,28 @@ function realPathOr(p, fsImpl) {
   try { return fsImpl.realpathSync(p); } catch { return p; }
 }
 
+function linkTargets(link, fsImpl) {
+  const out = [];
+  let at = link;
+  while (out.length < 40) {
+    let next;
+    try { next = fsImpl.readlinkSync(at); } catch { break; }
+    const to = path.resolve(realPathOr(path.dirname(at), fsImpl), next);
+    at = path.join(realPathOr(path.dirname(to), fsImpl), path.basename(to));
+    if (out.includes(at)) break;
+    out.push(at);
+  }
+  return out.length ? [...out, realPathOr(link, fsImpl)] : out;
+}
+
+function pluginWriteDeny(registryDir, fsImpl) {
+  const root = path.join(registryDir, 'plugins');
+  let entries = [];
+  try { entries = fsImpl.readdirSync(root, { withFileTypes: true }); } catch {}
+  const links = entries.filter((e) => e.isSymbolicLink()).map((e) => path.join(root, e.name)).sort();
+  return [root, ...[root, ...links].flatMap((p) => linkTargets(p, fsImpl))];
+}
+
 function readGitPointer(file, fsImpl) {
   try { return String(fsImpl.readFileSync(file, 'utf8')).replace(/[\r\n]+$/, ''); } catch { return null; }
 }
@@ -129,16 +152,17 @@ function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = o
   const t0 = t0ReadPaths(registryDir, home);
   const userDataFiles = userDataPath ? [...USER_DATA_READ_DENY, path.join('sandbox*', 'auth.env')].map((f) => path.join(userDataPath, f)) : [];
   const userDataWrite = userDataPath && registryDir !== userDataPath && !registryDir.startsWith(userDataPath + path.sep) ? [userDataPath] : [];
-  const userDataFileWrite = userDataPath && !userDataWrite.length ? ['env-override.env', 'remote.env', 'env-scopes.json*', '.env-scopes.json*', 'sessions.json*', '.sessions.json*', 'ui-settings.json*', '.ui-settings.json*']
+  const userDataFileWrite = userDataPath && !userDataWrite.length ? ['env-override.env', 'remote.env', 'env-scopes.json*', '.env-scopes.json*', 'sessions.json*', '.sessions.json*', 'ui-settings.json*', '.ui-settings.json*', ...DM_STORE_FILES]
     .map((f) => path.join(userDataPath, f)) : [];
   const clodentDirs = normalizeList(clodentHomes);
   const clodentKeyFiles = clodentDirs.map((d) => path.join(d, 'settings.json'));
   const denyRead = [...new Set([...t0, ...listed.filter((p) => !t0.includes(p)), ...userDataFiles, ...clodentKeyFiles])];
   const dataEntries = dataWriteDeny(registryDir, fsImpl);
+  const clientGrants = path.join(registryDir, 'operator-clients.json');
   const realCwd = typeof cwd === 'string' && path.isAbsolute(cwd) ? realPathOr(cwd, fsImpl) : null;
   const repoGit = realCwd ? repoGitDirs(realCwd, fsImpl) : [];
   const cwdAgentDirs = realCwd ? CWD_AGENT_DIRS.map((d) => path.join(realCwd, d)) : [];
-  const denyWrite = [...new Set([...HOME_WRITE_DENY, ...normalizeList([codexHome]), ...clodentDirs, ...listed, ...dataEntries.map((e) => e.p), APP_BUNDLE, ...userDataWrite, ...userDataFileWrite, ...repoGit.map((e) => e.p), ...cwdAgentDirs])];
+  const denyWrite = [...new Set([...HOME_WRITE_DENY, ...normalizeList([codexHome]), ...clodentDirs, ...listed, ...dataEntries.map((e) => e.p), ...pluginWriteDeny(registryDir, fsImpl), clientGrants, APP_BUNDLE, ...userDataWrite, ...userDataFileWrite, ...repoGit.map((e) => e.p), ...cwdAgentDirs])];
 
   const kindOf = new Map(dataEntries.map((e) => [e.p, e.dir]));
   kindOf.set(t0[0], false);
@@ -146,6 +170,7 @@ function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = o
   kindOf.set(path.join(registryDir, 'peer-outbox', 'outbox-key'), false);
   kindOf.set(path.join(registryDir, 'run', '.agent-sock.cred'), false);
   kindOf.set(path.join(home, '.clodex', 'cli', 'contexts.json'), false);
+  kindOf.set(clientGrants, false);
   kindOf.set(APP_BUNDLE, true);
   for (const p of userDataFiles) kindOf.set(p, false);
   for (const p of userDataWrite) kindOf.set(p, true);
