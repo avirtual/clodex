@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - The Assistant can run on the Claude subscription login instead of the API account (Assistant settings, Backend); on that backend scheduled checks are off, and a reached limit stops it with a one-click switch back instead of moving to the API account by itself.
+- A merge whose test run after the merge was cut short or gave no result is now kept and reported as unverified, instead of being reverted; a merge is reverted only when the tests ran to the end and failed on that exact commit.
 
 ## 5.275.0 — 2026-12-22
 

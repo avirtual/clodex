@@ -6281,14 +6281,14 @@ test('t2928: a run over a tip that is not the merge itself never reverts', async
 });
 
 test('t2928: accepting an unverified ticket does not claim that no merge was made', async () => {
-  const { repo, wtPath, f } = mkMergeWithTree({ suite: 'crash' });
-  await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
+  const { repo, f, run } = landingFixture('crash');
+  await run();
   assert.strictEqual(f.one().mergeError, 'unverified', 'ENTER');
   const reply = await leadAccept(f);
   assert.match(reply, /MERGE FAILED at "unverified", and that step means the loop MERGED but the suite after the merge gave no result it could act on, so master carries that merge unverified and is held\./);
   assert.match(reply, /accepting does not end the hold/);
   assert.doesNotMatch(reply, /never merged this branch|no merge commit came out/);
-  assert.ok(fsReal.existsSync(wtPath));
+  assert.strictEqual(git(repo.dir, ['branch', '--list', '--format=%(refname:short)', 'tl-1']), 'tl-1');
   assert.strictEqual(holdOf(repo).state, 'unverified');
   assert.deepStrictEqual(['mergeError' in f.one(), 'mergeHold' in f.one()], [false, false]);
 });

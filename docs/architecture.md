@@ -175,7 +175,7 @@ bundle), whose packaged form is the Docker image under
   refused under the host hold, one row per seat per hold, in
   `suite-hold-notices.json` under the Clodex home; each seat is told once to
   run again, when the hold ends without a restart or at boot after it.
-- **merge-hold.js** — `createMergeHold({fs,git,now,pid,instance,isAlive,log})`:
+- **merge-hold.js** — `createMergeHold({fs,git,now,pid,host,instance,isAlive,log})`:
   the durable merge hold, one record per (repository, target ref) under the git
   common directory, created exclusively so it is also the claim on that ref;
   plus `postMergeVerdict`, which binds a post-merge suite result to the sha it

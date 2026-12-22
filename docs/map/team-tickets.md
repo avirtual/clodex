@@ -147,8 +147,12 @@
 | `_requeueWaitingMerges` | boot recovery: finds done ACCEPT tickets stamped waiting behind a suite, waits for their leads, and requeues each | tickets.json (all teams) | _awaitBootLeads, _requeueOneWaiting, _queueAutoMerge | ticket-auto-merge.test.js |
 | `_suiteLockHolder` | the live pid holding the root checkout's suite lock, or null when absent or dead | reads .test-digest.lock pid file | isAlive | ticket-auto-merge.test.js |
 | `_stampMergeError` | re-load, mutate and save of the board's mergeError: a step sets it with a merge-failed event, null clears it | tickets.json (mergeError, escalationUndelivered) | recordEvent | ticket-auto-merge.test.js task-respec.test.js |
+| `_stampMergeHold` | re-load, mutate and save of the row's copy of the merge hold (ref, sha, cause, since), for display; the record in the git directory is the authority | tickets.json (mergeHold) | none | ticket-auto-merge.test.js |
 | `_stampMergeWaiting` | re-load, mutate and save of a deferred merge's mergeWaiting reason, kept apart from mergeError | tickets.json (mergeWaiting) | none | task-respec.test.js |
-| `_autoMergeTicket` | gates an ACCEPTed branch (refusing at must-fix on any live REWORK line or more than one live MUST-FIX header), merges it with --no-ff, runs the suite on the merged trunk (not for a staging ticket, whose merge is final), then reverts and stamps MERGE FAILED or closes out | tickets.json, merge message file, git commits in the team root, retry timer | _runTicketSuite, _closeOutMergedTicket, _mergeTouchedChangelog, _notifyMergeLanded | ticket-auto-merge.test.js clodex-team.test.js |
+| `_autoMergeTicket` | gates an ACCEPTed branch (refusing at must-fix on any live REWORK line or more than one live MUST-FIX header, and at trunk-held on a standing merge hold), claims the merge hold, merges with --no-ff and hands the landed merge to `_verifyLandedMerge`; a claim whose merge did not land is dropped in the finally | tickets.json, merge message file, git commits in the team root, retry timer, merge-hold record | mergeHold, gitWorktree.mergeNoFf, _verifyLandedMerge | ticket-auto-merge.test.js clodex-team.test.js |
+| `_verifyLandedMerge` | the one path that decides a post-merge run: runs the suite (none for a staging ticket), binds the result to the expected sha with `postMergeVerdict`, then settles a green, reverts a red merge, or keeps the merge as unverified | merge-hold record, tickets.json, revert commit in the merge site | _runTicketSuite, _settleLandedMerge, _keepUnverifiedMerge, gitWorktree.revertCommit | ticket-auto-merge.test.js |
+| `_keepUnverifiedMerge` | keeps an undecided merge: marks the record unverified with its cause and run, stamps the row and escalates `merge: unverified` | merge-hold record, tickets.json (mergeError, mergeHold) | mergeHold, _stampMergeHold, _stampMergeError, _escalateTicket | ticket-auto-merge.test.js |
+| `_settleLandedMerge` | closes out a verified merge and sends its MERGED notice | tickets.json | _closeOutMergedTicket, _mergeTouchedChangelog, _notifyMergeLanded | ticket-auto-merge.test.js |
 | `_mergeTouchedChangelog` | measures whether the merged range touched the root CHANGELOG.md (a header naming it on either side, so a move out of the root reads as touched) and whether it exists, known false for anything unproven | none (reads diff text, stats CHANGELOG.md) | gitWorktree.diffText | ticket-auto-merge.test.js |
 | `_notifyMergeLanded` | one lead DM for a landed merge: sha, tip drift, close-out or step owed, suite, union and CHANGELOG state; stamps merged | tickets.json (merged stamp), lead inbox | _stampMerged, _gatedDeliver, closeOutDetail | merged-notice-owes-accept.test.js ticket-auto-merge.test.js |
 
@@ -158,14 +162,17 @@
 - `_autoMergeTicket`'s `fail` re-reads the ticket before any merge ran and logs ABANDONED instead of stamping when it is gone, reopened, rejected or closed out.
 - `_autoMergeTicket` merges `rounds[reviewRound].headSha`, never the branch ref, and refuses at `moved` when that stamp is missing or the branch tip differs from it; `_requeueOneWaiting` inherits the gate.
 - `_autoMergeTicket` retries only the suite-in-flight arm, scheduling the retry through `_scheduleMergeRetry` and re-entering via `_queueAutoMerge`.
+- `_autoMergeTicket` claims the hold in the same synchronous stretch as the last `abandonedWhy`, so `mergeHold.claim` must stay synchronous.
 - `_suiteLockHolder` keeps the liveness probe outside the read's catch, so a probe fault reaches the catch-all rather than reading as no suite running.
+- `_verifyLandedMerge` reverts only on `postMergeVerdict`'s red, read again after the lock gate; no other outcome, a timeout and a throw included, may touch the trunk.
 - `_mergeTouchedChangelog` keeps the header pattern's path prefix optional (diff.noprefix emits none) and `^`-anchored, and every misread fails toward asking the lead to look, never toward saying nothing is owed.
 
 ### Hazards
 - Adding an await in `_autoMergeTicket` between the last state re-read and the merge reopens the window where a task reject lands and the merge still goes on the trunk.
-- Letting the evidence dump in `_autoMergeTicket` throw before the revert reaches the catch-all, which escalates without reverting a red trunk.
+- Letting the evidence dump in `_verifyLandedMerge` throw before the revert reaches its catch, which keeps a red merge on the trunk as unverified.
 - A reflow or multi-line interpolation in `_notifyMergeLanded` that puts the task accept verb at column 1 makes the lead auto-accept and destroy the worktree.
 - Turning a known-false path of `_mergeTouchedChangelog` into a claim either ships a release without notes or trains the lead to skip the line.
+- An await in `_verifyLandedMerge` between its last read of HEAD and the revert, or between the verdict and a green release, acts on a commit the suite did not run on.
 - Stamping mergeWaiting on the defer arm of `_autoMergeTicket` without its synchronous `abandonedWhy` re-read writes the field back after a task accept cleared it, and `deferred` then makes the finally keep it.
 
 ## review-done intent — _handleReviewDone … _handleReviewDone
