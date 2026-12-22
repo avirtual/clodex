@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - The Assistant can run on the Claude subscription login instead of the API account (Assistant settings, Backend); on that backend scheduled checks are off, and a reached limit stops it with a one-click switch back instead of moving to the API account by itself.
+- Assistant spend on the subscription login is shown as an estimate, separate from billed API dollars.
 
 ## 5.275.0 — 2026-12-22
 
