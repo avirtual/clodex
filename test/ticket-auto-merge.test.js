@@ -7148,6 +7148,7 @@ test('t2944: _tellStaleAsker — a re-verify asked by the lead of another team a
   assert.deepStrictEqual([f.gated.slice(before).map((g) => g.target), f.esc().length, holdOf(repo).cause.asker, 'untold' in holdOf(repo).cause],
     [['lead'], 2, { by: 'b-lead', trigger: 'verify', ticket: 't2' }, false]);
   f.m._gatedDeliver = real;
+  f.tstore.save(f.team.root, f.tstore.load(f.team.root).map((t) => (t.id === 't2' ? { ...t, state: 'open' } : t)));
   await bootLoop(f);
   await bootLoop(f);
   await f.m._mergeChain;
