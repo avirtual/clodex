@@ -9005,7 +9005,7 @@ function createTicketMethods(deps, shared) {
       }
 
       const text =`${res.stdout || ''}\n${res.stderr || ''}`;
-      // Error and no-TOTALS arms carry the raw capture like the red arm: a crashed post-merge run reverts master just as a red one does.
+      // Error and no-TOTALS arms carry the raw capture like the red arm: a crashed post-merge run is judged by hand from it.
       // Not hoisted above the green check: a passing ticket would hold a 64KB string for no reader.
       if (res.timedOut) out.timedOut = true;
       if (res.error) { out.error = res.error; out.output = text; return out; }
