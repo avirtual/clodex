@@ -1075,7 +1075,7 @@ test('bodyMode reproduces the legacy allow-set exactly, for every corpus intent'
   // t773 `team-create`: post-legacy (t751 shipped it bodiless), and greedy
   // because its body is the kickstart brief, written to the new team's
   // prompts/append/team-project.md.
-  const newSinceLegacy = (i) => (i.type === 'task' && (i.sub === 'accept' || i.sub === 'respec'))
+  const newSinceLegacy = (i) => (i.type === 'task' && (i.sub === 'accept' || i.sub === 'respec' || i.sub === 'unhold'))
     || (i.type === 'team' && (i.sub === 'template-save' || i.sub === 'prompt-save'))
     || (i.type === 'team' && i.sub === 'sandbox' && i.action === 'bootstrap' && (i.op === 'setup' || i.op === 'start'))
     || (i.type === 'team' && i.sub === 'box' && i.action === 'set')
