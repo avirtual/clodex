@@ -377,6 +377,29 @@ test('the same failing call is stopped at the third try within a minute; a succe
   } finally { await ok.close(); }
 });
 
+test('the loop breaker treats an ok delivered, queued or would answer as a success; error and unknown statuses still count', async () => {
+  const stopped = 'the same call failed 3 times — stop retrying: sent';
+  const rows = [
+    { status: 'delivered', third: 'sent', reached: 3 },
+    { status: 'queued', third: 'sent', reached: 3 },
+    { status: 'would', third: 'sent', reached: 3 },
+    { status: 'error', third: stopped, reached: 2 },
+    { status: 'no-such-status', third: stopped, reached: 2 },
+  ];
+  for (const row of rows) {
+    const seat = await fakeSeat(() => ({ ok: true, status: row.status, reply: 'sent' }));
+    try {
+      const s = server(seat, { now: () => 5000 });
+      const a = { verb: 'act', service: 'svc' };
+      await s.handle(call(1, a));
+      await s.handle(call(2, a));
+      const r = await s.handle(call(3, a));
+      assert.strictEqual(r.result.content[0].text, row.third, row.status);
+      assert.strictEqual(seat.got.length, row.reached, row.status);
+    } finally { await seat.close(); }
+  }
+});
+
 test('the loop key canonicalises key order but not absent-vs-empty values', async () => {
   const seat = await fakeSeat(() => ({ ok: false, status: 'refused', error: 'no' }));
   try {
