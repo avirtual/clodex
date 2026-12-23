@@ -24,7 +24,7 @@ const { pathToFileURL } = require('node:url');
 const { randomBytes } = require('node:crypto');
 const { validateSeatFiles } = require('./seat-files');
 const { BOX_ID_RE, runningInSandboxBox } = require('./sandbox');
-const { SETUP_CHOICES, execRowOf, sanitizeSuiteRunner } = require('./stores');
+const { SETUP_CHOICES, execRowOf, publicPeer, sanitizeSuiteRunner } = require('./stores');
 const { boxArgsRefusal, boxArgsLabelRefusal } = require('./box-args');
 const { sanitizeBoxOffer, runConfirmed, offerEntry, NODE_NAME_RE, engineSlots, engineCustom, isSlotCount } = require('./box-offer');
 const { offerRunnerFrom } = require('./renderer/lib/offer-view');
@@ -1385,8 +1385,8 @@ function registerIpcHandlers(deps) {
     return out;
   };
 
-  handle('settings:get', () => {
-    const s = uiSettings.get();
+  handle('settings:get', () => settingsView(uiSettings.get()));
+  function settingsView(s) {
     return {
       statusline: s.statusline,
       claudeComponents: CLAUDE_SL_COMPONENTS,
@@ -1452,9 +1452,9 @@ function registerIpcHandlers(deps) {
       remoteEnvTokenPinned: envPinsRemoteToken(),
       // The peer token is write-only: the renderer sees only hasToken, and
       // sanitizePeers carries an omitted token forward when the dialog saves back.
-      peers: (s.peers || []).map(({ token, ...rest }) => ({ ...rest, hasToken: !!token })),
+      peers: (s.peers || []).map(publicPeer),
     };
-  });
+  }
   handle('setup:state', () => setupMarker.read());
   handle('setup:complete', (_e, opts = {}) => {
     const choice = opts && opts.choice;
@@ -1487,7 +1487,7 @@ function registerIpcHandlers(deps) {
     else wirescope.stop();
     syncRemoteServer();
     syncPeerManager();
-    return next;
+    return settingsView(next);
   });
 
   handle('remote:status', () => ({

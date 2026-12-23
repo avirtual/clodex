@@ -280,10 +280,11 @@
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
-| `handle:settings:get` | an explicit whitelist of ui-settings plus catalogs, defaults, env-locked keys and peers with tokens reduced to hasToken | ui-settings (read), agent defaults | envLockedSettings, listSpeakVoices, hasRemoteToken | peer-shell-grant.test.js remote-base-path-pref.test.js default-session-mode.test.js |
+| `handle:settings:get` | the stored settings as `settingsView` shows them | ui-settings (read) | settingsView | peer-shell-grant.test.js remote-base-path-pref.test.js default-session-mode.test.js |
+| `settingsView` | an explicit whitelist of a ui-settings record plus catalogs, defaults, env-locked keys and peers with tokens reduced to hasToken; the reply of both settings channels | agent defaults | envLockedSettings, listSpeakVoices, hasRemoteToken, stores.publicPeer | settings-token-redaction.test.js default-session-mode.test.js |
 | `handle:setup:state` | the first-run setup marker | setup marker (read) | setupMarker.read | first-run-setup.test.js |
 | `handle:setup:complete` | records the first-run choice (and default session mode unless skipped), throwing on an unknown choice | setup marker, ui-settings defaultSessionMode | stores.SETUP_CHOICES, setupMarker.write | first-run-setup.test.js |
-| `handle:settings:set` | merges a settings patch and resyncs terminal reports, status scripts, wirescope, remote server and peers | ui-settings | syncTerminalReports, rebuildAllStatusScripts, syncRemoteServer, syncPeerManager | terminal-reports-pref.test.js default-session-mode.test.js |
+| `handle:settings:set` | merges a settings patch and resyncs terminal reports, status scripts, wirescope, remote server and peers, replying with `settingsView` | ui-settings | syncTerminalReports, rebuildAllStatusScripts, syncRemoteServer, syncPeerManager, settingsView | terminal-reports-pref.test.js default-session-mode.test.js settings-token-redaction.test.js |
 | `handle:remote:status` | whether the remote server runs, its port and last error | ui-settings (read) | getRemoteServer, getRemoteError | unpinned |
 | `handle:remote:setToken` | sets or clears the operator wire token and rebuilds the server gate, returning hasToken, or refusing with envOverride while CLODEX_REMOTE_TOKEN pins it | remote token file | setRemoteToken, refreshRemoteToken | remote-token.test.js |
 | `handle:envScopes:get` | a global or workspace env scope's vars, secrets returned as hasValue without the value | env scopes store (read) | envScopes.getScope | env-scopes-ipc.test.js |
@@ -300,14 +301,14 @@
 | `handle:envDefaults:restore` | restores the shipped env defaults | env defaults store | envDefaults.restore | env-scopes-ipc.test.js |
 
 ### Invariants
-- `handle:settings:get` is a whitelist, not a spread: a serving-side flag the renderer reads must be named there or it arrives undefined and reads as off.
-- `handle:settings:get` never returns a peer token, only hasToken; the Peers dialog saves the array back and sanitizePeers carries the omitted token forward.
+- `settingsView` is a whitelist, not a spread: a serving-side flag the renderer reads must be named there or it arrives undefined and reads as off.
+- `settingsView` never returns a peer token, only hasToken; the Peers dialog saves the array back and sanitizePeers carries the omitted token forward.
 - `handle:remote:setToken` and `handle:envScopes:get` are write-only for secrets: no reply carries the token or a secret value.
 - `handle:settings:set` reads terminalReports before the write, because the revocation sweep in `syncTerminalReports` needs the previous value.
 - The accounts channels from `handle:accounts:list` to `handle:accounts:move-by-model` register only when enableAccounts is set, so a host without it has no such channels at all.
 
 ### Hazards
-- Spreading ui-settings into `handle:settings:get` would ship every stored peer token to the renderer and to web clients.
+- Spreading ui-settings into `settingsView`, or returning the stored record from `handle:settings:set`, would ship every stored peer token to the renderer and to web clients.
 - Every `accounts:*` channel is served to web callers too; one that accepts a secret must consult `secureTransportOfSender` as `handle:accounts:setApiKey` does.
 - Guarding `syncTerminalReports` with a typeof check in `handle:settings:set` makes an unwired revocation silently never sweep.
 
