@@ -192,7 +192,7 @@ table('the colon lifts no guard on what stands before it, and only a colon right
   ['Here is the draft:\nask mapper: is it green?', 'no: introduced'],
   ['welder wrote: ask mapper: is it green?', 'no: no instruction'],
   ['He agreed. "Fine.\nask mapper: is it green?', 'no: open quote'],
-  ['Fine.” Ask mapper: is it green?', 'no: open quote'],
+  ['Fine.” Then this. Ask mapper: is it green?', 'no: open quote'],
   ['"ask mapper: is it green?"', 'no: quoted'],
   ['ask mapper, no, welder: is it green?', 'no: no instruction'],
   ['mapper is stuck. Ask him: is it green?', 'no: pronoun'],
