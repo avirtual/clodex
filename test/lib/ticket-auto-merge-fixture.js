@@ -25,6 +25,7 @@ const { createSessionManager } = require('../../session-manager');
 const ticketsMod = require('../../tickets-store');
 const { intentEnabled } = require('../../intent-catalog');
 const { mkTmpRoot, tmpHomeOs } = require('./tmp-roots');
+const { commitOnBranch } = require('./commit-on-branch');
 // The REAL scheduler, built as engine.js builds it. See the deps block below.
 const { createTeamManifest } = require('../../team-manifest');
 const { createRemindScheduler } = require('../../remind-scheduler');
@@ -161,21 +162,6 @@ function mkRepo({ trunk = 'master' } = {}) {
   const dir = mkTmpRoot('clodex-merge-repo-');
   fsReal.cpSync(seed.dir, dir, { recursive: true });
   return { dir, baseSha: seed.baseSha };
-}
-
-// One commit on the ticket branch, through git, so the merge moves real content.
-function commitOnBranch(dir, branch, file, body) {
-  const cur = git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
-  git(dir, ['checkout', '-q', branch]);
-  // `file` may name a nested path (the nested-CHANGELOG subject), and writeFileSync
-  // does not create parents.
-  fsReal.mkdirSync(pathReal.dirname(pathReal.join(dir, file)), { recursive: true });
-  fsReal.writeFileSync(pathReal.join(dir, file), body);
-  git(dir, ['add', file]);
-  git(dir, ['commit', '-q', '-m', `work on ${file}`]);
-  const sha = git(dir, ['rev-parse', 'HEAD']);
-  git(dir, ['checkout', '-q', cur]);
-  return sha;
 }
 
 function plantedCheckout(stub) {

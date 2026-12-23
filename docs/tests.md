@@ -106,6 +106,10 @@ The suite mints its scratch directories under `$TMPDIR/clodex-suite`, through
 `mkTmpRoot` in `test/lib/tmp-roots.js`. `scripts/tmp-sweep.sh` removes that
 root's stale children by age. A new test needs no registration.
 
+## A test process skips fsync
+
+Loading `test/lib/tmp-roots.js` makes `fs.fsync`, `fs.fdatasync`, their `Sync` forms and a `fs.promises.open` handle's `sync`/`datasync` do nothing in that process: a synced write costs about 8 ms, a plain one 0.2 ms, and a scratch directory has nothing to lose in a power cut. A child process is not affected unless it loads the helper itself. A test that counts syncs wraps `fs.fsyncSync` as before and still sees every call. A test that needs the real calls runs `t.after(restoreFsync())`, whose return value puts the skip back (`test/tmp-roots-fsync.test.js`).
+
 ## Do not build scratch on the ambient temp when the code gates on its shape
 
 `tmp-sweep-behavior.test.js` mints under `getconf DARWIN_USER_TEMP_DIR` (`mkTmpRoot(prefix, base)`), because the script refuses a `TMPDIR` outside `/var/folders/…/T` and a runner job's `TMPDIR` is not one.

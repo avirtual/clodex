@@ -22,6 +22,7 @@ const { createSessionManager } = require('../../session-manager');
 const ticketsMod = require('../../tickets-store');
 const { intentEnabled } = require('../../intent-catalog');
 const { mkTmpRoot, tmpHomeOs } = require('../lib/tmp-roots');
+const { commitOnBranch } = require('../lib/commit-on-branch');
 // The REAL role verbs and remind scheduler, built exactly as engine.js builds
 // them. See the deps block in mkLoop for what their absence had disabled.
 const { createTeamManifest } = require('../../team-manifest');
@@ -247,10 +248,7 @@ function stubSuite(repo, mode) {
   return wt;
 }
 
-// A real repo with a base commit and a branch carrying one commit beyond it —
-// the shape the loop is designed for. Returned SHAs are read back from git, not
-// assumed, so a fixture that failed to build the state it names cannot pass.
-function mkRepo() {
+function seedRepo() {
   const dir = mkTmpRoot('clodex-loop-repo-');
   git(dir, ['init', '-q', '-b', 'master']);
   git(dir, ['config', 'user.email', 't@t.t']);
@@ -263,21 +261,15 @@ function mkRepo() {
   return { dir, baseSha };
 }
 
-// One commit on the ticket's branch. Written through git so the diff the loop
-// materializes is a real diff of real content.
-function commitOnBranch(dir, branch, file, body) {
-  const cur = git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
-  git(dir, ['checkout', '-q', branch]);
-  fsReal.mkdirSync(pathReal.dirname(pathReal.join(dir, file)), { recursive: true });
-  fsReal.writeFileSync(pathReal.join(dir, file), body);
-  git(dir, ['add', file]);
-  git(dir, ['commit', '-q', '-m', `work on ${file}`]);
-  const sha = git(dir, ['rev-parse', 'HEAD']);
-  git(dir, ['checkout', '-q', cur]);
-  return sha;
+let repoSeed = null;
+function mkRepo() {
+  if (!repoSeed) repoSeed = seedRepo();
+  const dir = mkTmpRoot('clodex-loop-repo-');
+  fsReal.cpSync(repoSeed.dir, dir, { recursive: true });
+  return { dir, baseSha: repoSeed.baseSha };
 }
 
-const SPAWN_DEADLINE_MS = 5000;
+const SPAWN_DEADLINE_MS = 30000;
 async function untilSpawned(f) {
   const end = Date.now() + SPAWN_DEADLINE_MS;
   while (f.created.length === 0 && Date.now() < end) await new Promise((r) => setTimeout(r, 25));

@@ -22,6 +22,33 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const REAL_SYNC = {
+  fsyncSync: fs.fsyncSync, fsync: fs.fsync, fdatasyncSync: fs.fdatasyncSync, fdatasync: fs.fdatasync,
+};
+const realOpen = fs.promises.open;
+const later = (fd, cb) => { process.nextTick(cb, null); };
+const SKIPPED_SYNC = { fsyncSync: () => {}, fsync: later, fdatasyncSync: () => {}, fdatasync: later };
+
+async function openSkippingSync(...args) {
+  const handle = await realOpen.apply(fs.promises, args);
+  handle.sync = async () => {};
+  handle.datasync = async () => {};
+  return handle;
+}
+
+function skipFsync() {
+  Object.assign(fs, SKIPPED_SYNC);
+  fs.promises.open = openSkippingSync;
+}
+
+function restoreFsync() {
+  Object.assign(fs, REAL_SYNC);
+  fs.promises.open = realOpen;
+  return skipFsync;
+}
+
+skipFsync();
+
 const ROOTS = [];
 
 // Mint a scratch root and register it for the sweep. Registration happens AT
@@ -134,4 +161,4 @@ function tmpHomeOs() {
   return { ...os, homedir: () => home };
 }
 
-module.exports = { mkTmpRoot, mkTmpDirIn, tmpHomeOs };
+module.exports = { mkTmpRoot, mkTmpDirIn, tmpHomeOs, restoreFsync };
