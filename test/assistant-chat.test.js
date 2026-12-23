@@ -141,7 +141,7 @@ test('set_messages precedes every turn and carries the prepared history; the con
   const sid = spawned.spawn[spawned.spawn.indexOf('--session-id') + 1];
   assert.match(sid, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.deepStrictEqual(spawned.spawn, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-    '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--cache-ttl', '1h', '--budget', '50',
+    '--model', 'claude-sonnet-5-6', '--effort', 'medium', '--cache-ttl', '1h', '--budget', '50',
     '--disallowedTools', 'Read,Write,Edit,Bash,Grep,Glob,WebSearch,WebFetch',
     '--system-prompt-file', path.join(__dirname, '..', 'resources', 'operator-assistant', 'core.md'), '--session-id', sid,
     '--settings', path.join(home, 'replay-settings.json')]);
@@ -346,12 +346,12 @@ test('a new local day restarts the process once', async () => {
   assert.strictEqual(fakeLog(home).filter((l) => l.spawn).length, 2);
 });
 
-test('a clodent older than 0.11.0 is refused with the version found', () => {
+test('a clodent older than 0.11.3 is refused with the version found', () => {
   const dir = mkTmpRoot('assistant-chat-version-');
-  fs.writeFileSync(path.join(dir, 'fake.json'), JSON.stringify({ version: '0.10.2' }));
-  assert.deepStrictEqual(checkClodent(FAKE, { PATH: process.env.PATH, CLODENT_HOME: dir }), { error: `clodent 0.10.2 at ${FAKE} is too old: the assistant needs 0.11.0 or newer.` });
-  fs.writeFileSync(path.join(dir, 'fake.json'), JSON.stringify({ version: '0.11.0' }));
-  assert.deepStrictEqual(checkClodent(FAKE, { PATH: process.env.PATH, CLODENT_HOME: dir }), { version: '0.11.0' });
+  fs.writeFileSync(path.join(dir, 'fake.json'), JSON.stringify({ version: '0.11.2' }));
+  assert.deepStrictEqual(checkClodent(FAKE, { PATH: process.env.PATH, CLODENT_HOME: dir }), { error: `clodent 0.11.2 at ${FAKE} is too old: the assistant needs 0.11.3 or newer.` });
+  fs.writeFileSync(path.join(dir, 'fake.json'), JSON.stringify({ version: '0.11.3' }));
+  assert.deepStrictEqual(checkClodent(FAKE, { PATH: process.env.PATH, CLODENT_HOME: dir }), { version: '0.11.3' });
 });
 
 function sink() {

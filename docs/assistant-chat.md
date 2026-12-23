@@ -6,7 +6,7 @@ A terminal assistant that answers questions about your projects from their [proj
 
     node scripts/assistant-chat.js
 
-It needs clodent 0.11.0 or newer and the API account's key. Options:
+It needs clodent 0.11.3 or newer and the API account's key. Options:
 
 | Option | Default | What it sets |
 |---|---|---|

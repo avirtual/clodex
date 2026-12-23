@@ -70,7 +70,7 @@ function fakeWorld({ initTools = [], autoReply = true, answerInterrupt = false, 
     });
     c.kill = (sig) => exit(c, null, sig);
     children.push(c);
-    setImmediate(() => emit(c, { type: 'system', subtype: 'init', model: 'm', tools: initTools, instruction_files: [], clodent_version: '0.11.0' }));
+    setImmediate(() => emit(c, { type: 'system', subtype: 'init', model: 'm', tools: initTools, instruction_files: [], clodent_version: '0.11.3' }));
     return c;
   };
   const groupKill = (pid, sig) => {
@@ -98,7 +98,7 @@ function setup({ world = fakeWorld(), timers = manualTimers(), acct = account(),
   let ids = 0;
   const sup = createSupervisor({
     home: acct.home, accountDir: acct.accountDir, bin: '/fake/clodent', model: 'claude-sonnet-5-5', effort: 'medium',
-    coreFile: '/fake/core.md', spawn: world.spawn, spawnSync: () => ({ stdout: 'clodent 0.11.0\n' }),
+    coreFile: '/fake/core.md', spawn: world.spawn, spawnSync: () => ({ stdout: 'clodent 0.11.3\n' }),
     isAlive: () => true, kernelStartTime: (pid) => pid * 10, groupKill: world.groupKill, hostPid: 99,
     now: () => new Date(2026, 11, 14, 12), log: (e) => logs.push(e), env: { PATH: '/bin', HOME: '/home/op', SECRET_OTHER: 'x' },
     setTimer: timers.setTimer, clearTimer: timers.clearTimer, idleMs: { worker: IDLE },
@@ -125,14 +125,14 @@ async function until(cond) {
 test('proc.json holds the spawned row as a literal and is gone after exit', async () => {
   const { sup, world, procJson } = setup();
   const st = await sup.procs.desk.ensure();
-  assert.deepStrictEqual(st, { proc: 'idle', needs: null, version: '0.11.0', pid: 4242 });
+  assert.deepStrictEqual(st, { proc: 'idle', needs: null, version: '0.11.3', pid: 4242 });
   assert.deepStrictEqual(procJson(), { desk: { pid: 4242, startTime: 42420 }, hostPid: 99 });
   const [c] = world.children;
   assert.strictEqual(c.opts.detached, true);
   assert.deepStrictEqual(Object.keys(c.opts.env).sort(), ['ANTHROPIC_API_KEY', 'CLODENT_HOME', 'HOME', 'PATH']);
   c.kill('SIGTERM');
   await until(() => procJson() === null);
-  assert.deepStrictEqual(sup.status(), { desk: { proc: 'down', needs: null, version: '0.11.0', pid: null } });
+  assert.deepStrictEqual(sup.status(), { desk: { proc: 'down', needs: null, version: '0.11.3', pid: null } });
 });
 
 test('a stale proc.json row with the same start time is group-killed, another start time only dropped', async () => {
@@ -235,11 +235,11 @@ test('each missing prerequisite gives its needs and spawns nothing', async (t) =
 test('an old clodent gives needs clodent-version, read from the fake clodent --version', async () => {
   const acct = account();
   fs.mkdirSync(path.join(acct.home, 'clodent-home'), { recursive: true });
-  fs.writeFileSync(path.join(acct.home, 'clodent-home', 'fake.json'), JSON.stringify({ version: '0.10.0' }));
+  fs.writeFileSync(path.join(acct.home, 'clodent-home', 'fake.json'), JSON.stringify({ version: '0.11.2' }));
   const world = fakeWorld();
   const { sup } = setup({ world, acct, bin: FAKE, spawnSync: require('node:child_process').spawnSync, env: { PATH: process.env.PATH } });
   await assert.rejects(sup.procs.desk.ensure(), (err) => err.code === 'needs' && err.needs === 'clodent-version');
-  assert.deepStrictEqual(sup.status().desk, { proc: 'down', needs: 'clodent-version', version: '0.10.0', pid: null });
+  assert.deepStrictEqual(sup.status().desk, { proc: 'down', needs: 'clodent-version', version: '0.11.2', pid: null });
   assert.strictEqual(world.children.length, 0);
 });
 
@@ -436,7 +436,7 @@ test('a member is its own process: its prompt file, its work dir, its route, its
   assert.deepStrictEqual(seen, [['@a/core', '99.1'], ['@front', '99.2']]);
   assert.deepStrictEqual([a.incarnation(), front.incarnation()], ['99.1', '99.2']);
   assert.deepStrictEqual(procJson(), { '@a/core': { pid: 4242, startTime: 42420 }, '@front': { pid: 4243, startTime: 42430 }, hostPid: 99 });
-  assert.deepStrictEqual(sup.members(), { '@a/core': { proc: 'idle', needs: null, version: '0.11.0', pid: 4242 }, '@front': { proc: 'idle', needs: null, version: '0.11.0', pid: 4243 } });
+  assert.deepStrictEqual(sup.members(), { '@a/core': { proc: 'idle', needs: null, version: '0.11.3', pid: 4242 }, '@front': { proc: 'idle', needs: null, version: '0.11.3', pid: 4243 } });
   assert.deepStrictEqual(sup.status(), { desk: { proc: 'down', needs: null, version: null, pid: null } });
   assert.strictEqual(await a.stop(), true);
   assert.strictEqual(a.incarnation(), null);

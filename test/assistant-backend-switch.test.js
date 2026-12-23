@@ -37,7 +37,7 @@ function world({ config = {}, claude = {}, clodent = {} } = {}) {
   const fakes = { claude: path.join(home, 'claude-home', 'fake.json'), clodent: path.join(home, 'clodent-home', 'fake.json') };
   const fake = (o) => fs.writeFileSync(fakes.claude, JSON.stringify(o));
   fake(claude);
-  fs.writeFileSync(fakes.clodent, JSON.stringify({ version: '0.11.1', router: ['{}'], tools: TOOLS, ...clodent }));
+  fs.writeFileSync(fakes.clodent, JSON.stringify({ version: '0.11.3', router: ['{}'], tools: TOOLS, ...clodent }));
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting: 'dry', ...config }));
   const broadcasts = [];
   const built = [];
@@ -50,7 +50,7 @@ function world({ config = {}, claude = {}, clodent = {} } = {}) {
     deliverAsOperator: () => { throw new Error('nothing may be delivered'); }, resolveLead: async () => null, ticketOf: async () => null, hasTeam: (t) => t === 'clodex', listTeams: () => ['clodex'],
     broadcast: (e) => broadcasts.push(e), membersChanged: () => signals.push(1),
     createSupervisor: (o) => { const sup = createSupervisor(o); built.push({ keys: Object.keys(o).sort(), bin: o.bin, sup }); return sup; },
-    readClodentVersion: (bin) => { versions.push(bin); return { version: '0.11.1' }; },
+    readClodentVersion: (bin) => { versions.push(bin); return { version: '0.11.3' }; },
     timers: { setTimeout: (_fn, ms) => { timed.push(ms / 60000); return timed.length; }, clearTimeout: () => {} },
     lockOptions: { platform: 'darwin', ownPid: 111, probe: () => {}, identity: () => 'x', cmdline: () => null },
     supervisorOptions: { env: { PATH: process.env.PATH, HOME: root, ANTHROPIC_API_KEY: 'from-the-host', CLAUDE_CODE_OAUTH_TOKEN: 't' } },
@@ -167,9 +167,9 @@ test('the stronger model, held back by an old clodent on the API account, is use
   const w = world({ config: { operatorModel: 'claude-fable-5-2' } });
   const svc = createService(w.deps({ readClodentVersion: () => ({ version: '0.1.0' }) }));
   try {
-    assert.strictEqual(svc.state().models.operator, 'claude-sonnet-5-5');
+    assert.strictEqual(svc.state().models.operator, 'claude-sonnet-5-6');
     await svc.setConfig({ backend: 'plan' }, DESKTOP);
-    assert.deepStrictEqual(svc.state().models, { operator: 'claude-fable-5-2', other: 'claude-sonnet-5-5', clodent: null });
+    assert.deepStrictEqual(svc.state().models, { operator: 'claude-fable-5-2', other: 'claude-sonnet-5-6', clodent: null });
     await svc.send({ text: '@clodex one' });
     const [first] = w.logOf('claude-home').filter((l) => l.spawn);
     assert.strictEqual(first.spawn[first.spawn.indexOf('--model') + 1], 'claude-fable-5-2');
@@ -462,3 +462,21 @@ test('a supervisor that was put away starts nothing more, and its last process l
   assert.strictEqual(rows(), null);
   assert.strictEqual(kids.length, 2);
 });
+
+for (const row of [
+  { backend: 'api', dir: 'clodent-home', saved: {}, model: 'claude-sonnet-5-6' },
+  { backend: 'plan', dir: 'claude-home', saved: {}, model: 'claude-sonnet-5-6' },
+  { backend: 'api', dir: 'clodent-home', saved: { model: 'claude-sonnet-5-5' }, model: 'claude-sonnet-5-5' },
+  { backend: 'plan', dir: 'claude-home', saved: { model: 'claude-sonnet-5-5' }, model: 'claude-sonnet-5-5' },
+]) {
+  test(`on ${row.backend}, with ${row.saved.model ? 'a saved model' : 'no model saved'}, a member starts on ${row.model}`, async () => {
+    const w = world({ config: { backend: row.backend, ...row.saved } });
+    const svc = createService(w.deps());
+    try {
+      await svc.send({ text: '@clodex one' });
+      const spawned = w.logOf(row.dir).filter((l) => l.spawn && !l.router).map((l) => l.spawn[l.spawn.indexOf('--model') + 1]);
+      assert.deepStrictEqual(spawned, [row.model]);
+      assert.deepStrictEqual([w.onDisk().model, w.onDisk().operatorModel], [row.saved.model, undefined]);
+    } finally { svc.dispose(); }
+  });
+}

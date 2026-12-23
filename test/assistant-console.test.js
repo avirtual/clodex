@@ -256,17 +256,18 @@ test('clicking Off calls setConfig with the literal patch', async () => {
 
 test('the model view marks Lighter on the default, Stronger when chosen or held by the gate, and the gate note replaces the cost line', () => {
   const on = (v) => v.options.map((o) => [o.label, o.on]);
-  const dflt = operatorModelView({ operator: 'claude-sonnet-5-5', other: 'claude-sonnet-5-5', clodent: '0.11.1' });
-  assert.deepStrictEqual([on(dflt), dflt.line], [[['Lighter', true], ['Stronger', false]], 'Stronger: about 4 to 5 times the cost per answer']);
-  assert.deepStrictEqual(on(operatorModelView({ operator: 'claude-fable-5-2', other: 'claude-sonnet-5-5' })), [['Lighter', false], ['Stronger', true]]);
-  const gated = operatorModelView({ operator: 'claude-sonnet-5-5', other: 'claude-sonnet-5-5', clodent: '0.11.0', note: 'the stronger model needs a newer clodent (0.11.1 or later; found 0.11.0)' });
+  const dflt = operatorModelView({ operator: 'claude-sonnet-5-6', other: 'claude-sonnet-5-6', clodent: '0.11.1' });
+  assert.deepStrictEqual([on(dflt), dflt.line], [[['Lighter', true], ['Stronger', false]], 'Stronger: costs more per answer']);
+  assert.deepStrictEqual(on(operatorModelView({ operator: 'claude-fable-5-2', other: 'claude-sonnet-5-6' })), [['Lighter', false], ['Stronger', true]]);
+  assert.deepStrictEqual(on(operatorModelView({ operator: 'claude-sonnet-5-5', other: 'claude-sonnet-5-6' })), [['Lighter', true], ['Stronger', false]]);
+  const gated = operatorModelView({ operator: 'claude-sonnet-5-6', other: 'claude-sonnet-5-6', clodent: '0.11.0', note: 'the stronger model needs a newer clodent (0.11.1 or later; found 0.11.0)' });
   assert.deepStrictEqual([on(gated), gated.line], [[['Lighter', false], ['Stronger', true]], 'the stronger model needs a newer clodent (0.11.1 or later; found 0.11.0)']);
 });
 
 test('clicking Stronger writes operatorModel through setConfig, and the header shows the gate line from state', async () => {
   const doc = fakeDoc();
   const note = 'the stronger model needs a newer clodent (0.11.1 or later; found 0.11.0)';
-  const { api, calls } = fakeApi({ opAssistantState: () => ({ enabled: true, acting: 'dry', proc: 'idle', scopes: [], spend: { usd: 0, turns: 0, allUsd: 0 }, models: { operator: 'claude-sonnet-5-5', other: 'claude-sonnet-5-5', clodent: '0.11.0', note } }) });
+  const { api, calls } = fakeApi({ opAssistantState: () => ({ enabled: true, acting: 'dry', proc: 'idle', scopes: [], spend: { usd: 0, turns: 0, allUsd: 0 }, models: { operator: 'claude-sonnet-5-6', other: 'claude-sonnet-5-6', clodent: '0.11.0', note } }) });
   mountAssistantConsole({ api, doc, timeOf });
   await flush();
   const strong = findAll(doc.byId['assistant-console'], (n) => n.dataset && n.dataset.model === 'claude-fable-5-2')[0];

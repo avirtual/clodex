@@ -82,7 +82,7 @@ function fakeCli({ onTurn = () => {} } = {}) {
     });
     c.kill = (sig) => exit(c, null, sig);
     children.push(c);
-    if (cmd === '/fake/clodent') setImmediate(() => emit(c, { type: 'system', subtype: 'init', model: 'm', tools: TOOLS, instruction_files: [], clodent_version: '0.11.0' }));
+    if (cmd === '/fake/clodent') setImmediate(() => emit(c, { type: 'system', subtype: 'init', model: 'm', tools: TOOLS, instruction_files: [], clodent_version: '0.11.3' }));
     return c;
   };
   const groupKill = (pid, sig) => { const c = children.find((x) => x.pid === pid); if (c) exit(c, null, sig); return !!c; };
@@ -102,7 +102,7 @@ async function running(name) {
   const clock = virtualClock();
   const real = name === 'plan'
     ? createPlanBackend({ bin: '/bin/claude', home, spawnSync: () => ({ stdout: '2.1.355 (Claude Code)\n' }) })
-    : createApiBackend({ fs, path, home, accountDir, bin: '/fake/clodent', spawnSync: () => ({ stdout: 'clodent 0.11.0\n' }) });
+    : createApiBackend({ fs, path, home, accountDir, bin: '/fake/clodent', spawnSync: () => ({ stdout: 'clodent 0.11.3\n' }) });
   const given = [];
   const backend = { ...real, prespawn: false, createProc: (o) => { given.push(o.turnTimeoutMs); return real.createProc(o); } };
   const stops = [];

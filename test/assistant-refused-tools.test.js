@@ -25,7 +25,7 @@ function fakeSpawn(script, stdin, tools = [], later = []) {
       final(cb) { setImmediate(() => c.emit('exit', 0, null)); cb(); },
     });
     c.kill = () => setImmediate(() => c.emit('exit', null, 'SIGTERM'));
-    setImmediate(() => emit({ type: 'system', subtype: 'init', model: 'm', tools, instruction_files: [], clodent_version: '0.11.0' }));
+    setImmediate(() => emit({ type: 'system', subtype: 'init', model: 'm', tools, instruction_files: [], clodent_version: '0.11.3' }));
     return c;
   };
 }

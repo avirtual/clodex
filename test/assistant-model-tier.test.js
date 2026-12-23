@@ -12,6 +12,8 @@ const { createPool } = require('../operator-assistant-pool.js');
 const { createConversation, MODEL, STRONG_MODEL } = require('../operator-assistant-chat.js');
 const { createTools } = require('../operator-assistant-tools.js');
 const { createProc } = require('../operator-assistant-proc.js');
+const { PRICES, priceFor } = require('../wire/billing.js');
+const { effectiveWindowSize } = require('../argv-merge.js');
 const { createService } = require('../operator-assistant-service.js');
 
 const NOON = Date.parse('2026-12-14T12:00:00.000Z');
@@ -157,7 +159,7 @@ test('the proc reports the model named on the stream\'s own messages, over the o
     const emit = (o) => c.stdout.write(`${JSON.stringify(o)}\n`);
     c.stdin = new Writable({ write(chunk, enc, cb) { if (JSON.parse(chunk.toString()).type === 'user') lines.forEach(emit); cb(); }, final(cb) { setImmediate(() => c.emit('exit', 0, null)); cb(); } });
     c.kill = () => setImmediate(() => c.emit('exit', null, 'SIGTERM'));
-    setImmediate(() => emit({ type: 'system', subtype: 'init', model: SONNET, tools: [], instruction_files: [], clodent_version: '0.11.1' }));
+    setImmediate(() => emit({ type: 'system', subtype: 'init', model: SONNET, tools: [], instruction_files: [], clodent_version: '0.11.3' }));
     return c;
   };
   const proc = createProc({ bin: '/fake/clodent', env: {}, workDir: '/tmp', coreFile: '/fake/core.md', settingsFile: '/fake/s.json', model: SONNET, effort: 'low', budgetUsd: 1, spawn, killGroup: () => true, randomId: () => 'id' });
@@ -184,7 +186,7 @@ function world() {
   fs.copyFileSync(FAKE, bin);
   fs.chmodSync(bin, 0o755);
   const tools = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
-  fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ tools, version: '0.11.1' }));
+  fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ tools, version: '0.11.3' }));
   const versions = [];
   const warned = [];
   const deps = (readVersion) => ({
@@ -227,9 +229,9 @@ test('a home without operatorModel answers the operator on the lighter model, be
   const w = world();
   const svc = createService(w.deps(() => ({ version: '0.11.0', ok: true })));
   try {
-    assert.deepStrictEqual(svc.state().models, { operator: 'claude-sonnet-5-5', other: 'claude-sonnet-5-5', clodent: '0.11.0' });
+    assert.deepStrictEqual(svc.state().models, { operator: 'claude-sonnet-5-6', other: 'claude-sonnet-5-6', clodent: '0.11.0' });
     assert.strictEqual((await svc.send({ text: '@clodex one' })).ok, true);
-    assert.deepStrictEqual(w.spawnModels(), ['claude-sonnet-5-5']);
+    assert.deepStrictEqual(w.spawnModels(), ['claude-sonnet-5-6']);
   } finally {
     svc.dispose();
   }
@@ -240,7 +242,7 @@ test('a fresh home with no config file reports the lighter model for the operato
   fs.rmSync(path.join(w.home, 'config.json'));
   const svc = createService(w.deps(() => ({ version: '0.11.1', ok: true })));
   try {
-    assert.deepStrictEqual([svc.state().models.operator, svc.state().models.other], ['claude-sonnet-5-5', 'claude-sonnet-5-5']);
+    assert.deepStrictEqual([svc.state().models.operator, svc.state().models.other], ['claude-sonnet-5-6', 'claude-sonnet-5-6']);
   } finally {
     svc.dispose();
   }
@@ -251,7 +253,7 @@ test('an explicit operatorModel in config.json survives and answers the operator
   fs.writeFileSync(path.join(w.home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting: 'off', operatorModel: 'claude-fable-5-2' }));
   const svc = createService(w.deps(() => ({ version: '0.11.1', ok: true })));
   try {
-    assert.deepStrictEqual(svc.state().models, { operator: 'claude-fable-5-2', other: 'claude-sonnet-5-5', clodent: '0.11.1' });
+    assert.deepStrictEqual(svc.state().models, { operator: 'claude-fable-5-2', other: 'claude-sonnet-5-6', clodent: '0.11.1' });
     assert.strictEqual((await svc.send({ text: '@clodex one' })).ok, true);
     assert.deepStrictEqual(w.spawnModels(), ['claude-fable-5-2']);
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(w.home, 'config.json'), 'utf8')).operatorModel, 'claude-fable-5-2');
@@ -270,7 +272,7 @@ test('both models are settings: setConfig takes a model id for each and the next
   const w = world();
   const svc = createService(w.deps(() => ({ version: '0.11.1', ok: true })));
   try {
-    assert.deepStrictEqual(svc.state().models, { operator: 'claude-sonnet-5-5', other: 'claude-sonnet-5-5', clodent: '0.11.1' });
+    assert.deepStrictEqual(svc.state().models, { operator: 'claude-sonnet-5-6', other: 'claude-sonnet-5-6', clodent: '0.11.1' });
     assert.deepStrictEqual(await svc.setConfig({ operatorModel: 'Not A Model' }), { ok: false, problems: ['operatorModel must be a model id'] });
     assert.deepStrictEqual(await svc.setConfig({ model: 7 }), { ok: false, problems: ['model must be a model id'] });
     assert.deepStrictEqual(await svc.setConfig({ operatorModel: 'claude-opus-5-5', model: 'claude-haiku-5-5' }), { ok: true, problems: [] });
@@ -282,4 +284,32 @@ test('both models are settings: setConfig takes a model id for each and the next
   } finally {
     svc.dispose();
   }
+});
+
+for (const row of [
+  { key: 'model', models: { operator: 'claude-sonnet-5-5', other: 'claude-sonnet-5-5', clodent: '0.11.0' } },
+  { key: 'operatorModel', models: { operator: 'claude-sonnet-5-5', other: 'claude-sonnet-5-6', clodent: '0.11.0' } },
+]) {
+  test(`a saved ${row.key} of the former default still answers the operator, below the stronger model's clodent gate too, and stays in the file as written`, async () => {
+    const w = world();
+    const file = path.join(w.home, 'config.json');
+    const saved = JSON.stringify({ v: 1, enabled: true, acting: 'off', [row.key]: 'claude-sonnet-5-5' });
+    fs.writeFileSync(file, saved);
+    const svc = createService(w.deps(() => ({ version: '0.11.0', ok: true })));
+    try {
+      assert.strictEqual((await svc.send({ text: '@clodex one' })).ok, true);
+      assert.deepStrictEqual(w.spawnModels(), ['claude-sonnet-5-5']);
+      assert.deepStrictEqual(svc.state().models, row.models);
+      assert.strictEqual(fs.readFileSync(file, 'utf8'), saved);
+    } finally {
+      svc.dispose();
+    }
+  });
+}
+
+test('the default model has a price row and a context window of its own', () => {
+  assert.strictEqual(MODEL, 'claude-sonnet-5-6');
+  assert.ok(Object.prototype.hasOwnProperty.call(PRICES, MODEL));
+  assert.deepStrictEqual({ ...priceFor(MODEL) }, { in: 2, out: 10, cache_write_5m: 2.5, cache_write_1h: 4, cache_read: 0.1 });
+  assert.strictEqual(effectiveWindowSize(MODEL, 200000), 1000000);
 });

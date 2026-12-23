@@ -20,12 +20,12 @@ test('the api backend starts clodent with exactly this command, environment, opt
   const spawn = (cmd, args, opts) => {
     const c = Object.assign(new EventEmitter(), { pid: 4242, stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough() });
     starts.push({ cmd, args, opts });
-    setImmediate(() => c.stdout.write(`${JSON.stringify({ type: 'system', subtype: 'init', model: 'm', tools: ['mcp__clodex__board'], instruction_files: [], clodent_version: '0.11.0' })}\n`));
+    setImmediate(() => c.stdout.write(`${JSON.stringify({ type: 'system', subtype: 'init', model: 'm', tools: ['mcp__clodex__board'], instruction_files: [], clodent_version: '0.11.3' })}\n`));
     return c;
   };
   const sup = createSupervisor({
     home, accountDir, bin: '/fake/clodent', model: 'claude-sonnet-5-5', effort: 'medium', coreFile: '/fake/core.md', spawn,
-    spawnSync: (cmd, args, opts) => { checks.push([cmd, args, opts.env]); return { stdout: 'clodent 0.11.0\n' }; },
+    spawnSync: (cmd, args, opts) => { checks.push([cmd, args, opts.env]); return { stdout: 'clodent 0.11.3\n' }; },
     isAlive: () => true, kernelStartTime: () => 1, groupKill: () => true, hostPid: 9, procOptions: { randomId: () => 'session-1' },
     env: { PATH: '/bin', HOME: '/home/op', USER: 'op', TMPDIR: '/tmp/x', LANG: 'C', ANTHROPIC_API_KEY: 'other', CLAUDE_CONFIG_DIR: '/x' },
     channelEnv: () => ({ env: { CLODEX_INTENT_SOCK: '/s.sock', CLODEX_INTENT_CRED: 'cred' }, tools: ['mcp__clodex__board'] }),
