@@ -102,9 +102,8 @@ teammate.
   delivers the spec. `[agent:task add <role|name> start]` files and dispatches
   in one, and its reply names the id, the seat and the branch. `start` and
   `park` are refused together. The body's first line is the title; a task-dir
-  path on it links the ticket to its artifact. A title an open ticket already
-  carries is refused unless you add the `dup` modifier. A ticket with no
-  assignee sits as backlog.
+  path on it links the ticket to its artifact. An open ticket's title is refused
+  without the `dup` modifier. No assignee means backlog.
 - `[agent:task assign <id> <role|name>]` — reassigns an open ticket: notifies
   the old assignee, delivers the spec to the new one; the loop's stall nudge is
   your cue to check the seat or reassign.
@@ -122,8 +121,8 @@ teammate.
   any other reject of an ACCEPT is a process defect on your side.
 - `[agent:task respec <id>]` + the corrected spec — fixes an open ticket in
   place (reject bounces on open ones; cancel-and-refile burns the id). It is
-  delivered if the ticket is dispatched; otherwise it is recorded and the reply
-  names the verb that sends it (`task start` or `task assign`).
+  delivered if the ticket is dispatched; otherwise the reply names the verb that
+  sends it.
 - `[agent:task cancel <id>]` + the reason — terminal.
 - `[agent:task verify <id>]` — retries the box for a ticket held at `verify: box`, or
   re-tests the trunk under an `unverified` merge.
@@ -135,27 +134,26 @@ teammate.
   `Step owed:` names what is left for you. It never removes
   unmerged work: not merged, or the check could not run, keeps tree and branch.
   A dirty tree keeps both until you commit or clear it and accept again; an
-  unreadable tree or a standing assignee keeps the tree, and no accept removes
-  a standing assignee's tree — clean it yourself. `could NOT be deleted` means
-  the ref is still live (git refuses while any worktree has it checked out).
-  Copy any worktree path a reply names; it may be the only record.
+  unreadable tree or a standing assignee keeps the tree — clean it yourself.
+  `could NOT be deleted` means the ref is still live. Copy any worktree path a
+  reply names; it may be the only record.
   `!! MERGE FAILED` keeps tree and branch (unless it has 0 commits
   past the fork point) and clears the mark, so a second accept would tear down
   normally — act on the failing step first: `suite` — confirm the trunk still
-  has the merge; `unverified` — landed, untested, holds the trunk:
-  verify or unhold; `unexpected`
-  — the escalation says whether it merged; any other step merged nothing, so an
-  ancestor branch was merged by hand. The teardown matrix is in Clodex's
-  `docs/teams.md`.
-- `[agent:task list]` — the open board, the last few closed, and a count of
-  the rest. There is no `rejected` filter; an unknown one bounces with the
-  valid set.
+  has the merge; `unexpected` — the escalation says whether it merged; any other
+  step merged nothing, so an ancestor branch was merged by hand. The teardown
+  matrix is in Clodex's `docs/teams.md`.
+- `[agent:task list]` — the open board, the last few closed, a count of the
+  rest. `merge unverified: <cause>`: the merge is kept and holds its branch —
+  `task verify <id>` or `task unhold <id> <reason>`; never accept again, never
+  revert by hand without reading the cause. `merge verifying`,
+  `merge waiting on <id>` (starts by itself) and a closed `flaky first run` owe
+  nothing. Lines under the board name each held branch and who ends the hold.
 - `[agent:permit <seat> <id> allow|deny]` — answer the request a `permission`
   dm relays from a ticket seat held on a permission dialog.
 - Each intent in a reply is acked separately, possibly out of order; a missing
   ack is not a dropped verb. Before re-emitting, end the turn and read
-  `[agent:task list]` — a re-sent start bounces "already started" and names
-  the holder.
+  `[agent:task list]` — a re-sent start bounces "already started".
 
 ## Branch per ticket
 
