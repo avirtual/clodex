@@ -28,7 +28,7 @@ function commitOn(dir, branch, files, subject) {
   return sha;
 }
 
-function mkRepo({ branch = { 'work.txt': 'the work\n' }, trunk = { 'trunk.txt': 'trunk moved on\n' } } = {}) {
+function mintRepo({ branch, trunk }) {
   const home = mkTmpRoot('clodex-candidate-');
   const repo = path.join(home, 'repo');
   fs.mkdirSync(repo);
@@ -44,12 +44,38 @@ function mkRepo({ branch = { 'work.txt': 'the work\n' }, trunk = { 'trunk.txt': 
   return { home, repo, base, tip };
 }
 
+const TEMPLATES = new Map();
+
+function mkRepo({ branch = { 'work.txt': 'the work\n' }, trunk = { 'trunk.txt': 'trunk moved on\n' } } = {}) {
+  const key = JSON.stringify([branch, trunk]);
+  if (!TEMPLATES.has(key)) TEMPLATES.set(key, mintRepo({ branch, trunk }));
+  return copyOf(TEMPLATES.get(key));
+}
+
+function copyOf(f) {
+  const home = mkTmpRoot('clodex-candidate-');
+  const repo = path.join(home, 'repo');
+  fs.cpSync(f.repo, repo, { recursive: true });
+  return { ...f, home, repo };
+}
+
+let built = null;
+async function mkBuilt() {
+  if (!built) {
+    const f = mkRepo();
+    const c = await build(f);
+    assert.strictEqual(c.ok, true, c.error);
+    await wt.removeMergeCandidate({ repoTop: f.repo, dir: c.dir });
+    built = { ...f, c };
+  }
+  return copyOf(built);
+}
+
 const build = (f, over = {}) => wt.buildMergeCandidate({ repoTop: f.repo, base: f.base, tip: f.tip, message: MESSAGE, ...over });
 const publish = (f, sha, over = {}) => wt.publishMergeCandidate({ repoTop: f.repo, trunk: 'master', base: f.base, sha, ...over });
 
 const snapshot = (dir) => ({
-  head: out(dir, 'rev-parse', 'HEAD'),
-  on: out(dir, 'rev-parse', '--abbrev-ref', 'HEAD'),
+  on: fs.readFileSync(path.join(dir, '.git', 'HEAD'), 'utf8').trim(),
   refs: out(dir, 'for-each-ref'),
   index: out(dir, 'ls-files', '-s'),
   status: out(dir, 'status', '--porcelain'),
@@ -223,15 +249,15 @@ test('candidate cleanup: a directory deleted by hand still loses its worktree re
 });
 
 test('candidate publish: moves HEAD, the index and the files together, keeping an untracked file', async () => {
-  const f = mkRepo();
-  const c = await build(f);
+  const f = await mkBuilt();
+  const { c } = f;
   write(f.repo, { 'untracked.txt': 'mine\n' });
   const r = await publish(f, c.sha);
   assert.deepStrictEqual(r, { ok: true, sha: c.sha, from: f.base, trunk: 'master' });
   const after = snapshot(f.repo);
   assert.deepStrictEqual(
-    { head: after.head, on: after.on, status: after.status },
-    { head: c.sha, on: 'master', status: '?? untracked.txt' },
+    { on: after.on, status: after.status },
+    { on: 'ref: refs/heads/master', status: '?? untracked.txt' },
   );
   assert.strictEqual(out(f.repo, 'rev-parse', 'refs/heads/master'), c.sha);
   assert.strictEqual(out(f.repo, 'write-tree'), c.tree);
@@ -255,12 +281,10 @@ const REFUSALS = [
 
 for (const row of REFUSALS) {
   test(`candidate publish: refused as ${row.code}, changing nothing — ${row.name}`, async () => {
-    const f = mkRepo();
-    const c = await build(f);
-    assert.strictEqual(c.ok, true, c.error);
+    const f = await mkBuilt();
     if (row.arrange) row.arrange(f);
     const before = snapshot(f.repo);
-    const r = await publish(f, row.sha ? row.sha(f) : c.sha, row.over);
+    const r = await publish(f, row.sha ? row.sha(f) : f.c.sha, row.over);
     assert.deepStrictEqual({ ok: r.ok, code: r.code }, { ok: false, code: row.code }, r.error);
     assert.ok(r.error);
     assert.deepStrictEqual(snapshot(f.repo), before);
