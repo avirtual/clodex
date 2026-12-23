@@ -1,0 +1,193 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fsReal = require('node:fs');
+const pathReal = require('node:path');
+
+const {
+  git, holdFile, holdOf, plantLock, bootLoop, worktreeCount, boxMergeClient, landingFixture, mergeShaOf,
+  deadHoldBoot, leadVerb, history, ledgerRun, undecidedMerge, armRestart, relaunch,
+} = require('./lib/ticket-auto-merge-fixture');
+
+const worktreesLeft = (repo) => [worktreeCount(repo), fsReal.readdirSync(pathReal.dirname(repo.dir)).filter((n) => n.startsWith(`${pathReal.basename(repo.dir)}-pre-merge-`)).length];
+const onPreMerge = (f, fn) => {
+  const real = f.m._runTicketSuite;
+  f.m._runTicketSuite = async function (team, ticket, runIn, opts) {
+    if (!(opts && opts.preMerge)) return real.call(this, team, ticket, runIn, opts);
+    return fn(() => real.call(this, team, ticket, runIn, opts), { runIn, opts });
+  };
+};
+const UNMEASURED = 'pre-merge-unmeasured';
+
+for (const [what, pre, home, code, failing] of [
+  ['red on the same names', 'oldRed', 'oldRed', 'trunk-red', ['old one', 'old two']],
+  ['red on those names and more', 'oldRed', 'oldOne', 'trunk-red', ['old one', 'old two']],
+  ['green', 'green', 'oldRed', 'reverted', []],
+  ['red without one of the names that fail now', 'oldOne', 'oldRed', 'reverted', ['old one']],
+  ['cut short with no TOTALS line', 'crash', 'oldRed', UNMEASURED],
+  ['killed after its TOTALS line', 'redThenKilled', 'oldRed', UNMEASURED],
+  ['a run of zero tests', 'zero', 'oldRed', UNMEASURED],
+  ['red with an incomplete list of names', 'uncounted', 'oldRed', UNMEASURED],
+  ['red with its checkout left dirty', 'redDirties', 'oldRed', UNMEASURED],
+  ['not startable, the commit has no runner', null, 'oldRed', UNMEASURED],
+]) {
+  test(`t2976: _measurePreMerge — no earlier result and the pre-merge run is ${what}: ${code}`, async () => {
+    const { repo, f, before, run, homeRuns, preRuns } = undecidedMerge({ gate: 'off' }, { homes: [home], pre });
+    let during = null;
+    onPreMerge(f, async (real) => { during = holdOf(repo); return real(); });
+    await run();
+    assert.deepStrictEqual([homeRuns.length, preRuns.length], [1, pre ? 1 : 0]);
+    assert.deepStrictEqual([during.state, during.preMerge], ['verifying', { sha: before, tree: `${repo.dir}-pre-merge-${mergeShaOf(repo).slice(0, 12)}` }]);
+    assert.deepStrictEqual(worktreesLeft(repo), [1, 0]);
+    const reverted = git(repo.dir, ['log', '-1', '--format=%s', 'master']).startsWith('Revert ');
+    const record = holdOf(repo);
+    assert.deepStrictEqual([reverted, record ? record.cause.code : 'reverted', f.one().mergeError, f.esc().length], [code === 'reverted', code, code === 'reverted' ? 'suite' : 'unverified', 1]);
+    const recorded = failing ? history(repo).filter((l) => l.how === 'pre-merge').map((l) => [l.ticket, l.tip, l.result.sha, l.result.failing]) : fsReal.existsSync(pathReal.join(pathReal.dirname(holdFile(repo)), 'history.jsonl'));
+    assert.deepStrictEqual(recorded, failing ? [['t1', before, before, failing]] : false);
+    const { body } = f.esc()[0];
+    if (reverted) {
+      assert.deepStrictEqual(history(repo).map((l) => [l.how, l.result.failing]), [['pre-merge', failing], ['reverted', failing]]);
+      assert.ok(body.includes(`\nNo suite result for master at ${before.slice(0, 12)}, the commit it was merged onto, was on record, so the suite ran there before the revert: ${failing.length ? '8/9 passing, 1 failing (exit 1), FAILING: old one.' : '5/5 passing, 0 failing (exit 0).'}`), body);
+      return;
+    }
+    assert.ok(body.includes(code === UNMEASURED ? 'did not decide: pre-merge tree not measured: the suite FAILED (FAILING: old one; old two), ' : 'did not decide: trunk already red: old one'), body);
+    assert.ok(body.includes('[agent:task verify t1] runs the suite again') && body.includes('[agent:task unhold t1] <reason> ends the hold') && body.includes('Nothing was reverted'), body);
+    assert.deepStrictEqual(record.runs.map((r) => [r.trigger, r.tested, Array.isArray(r.failing)]), [['merge', mergeShaOf(repo), true], ...(during ? [['pre-merge', before, false]] : [])]);
+  });
+}
+
+for (const [pre, runs, kept] of [['uncounted', 1, UNMEASURED], ['oldRed', 1, 'trunk-red'], ['crash', 3, UNMEASURED]]) {
+  test(`t2976: a verify and a boot after a pre-merge run that was ${pre} make ${runs} run(s) there in all: only one that never ended is repeated`, async () => {
+    const c = undecidedMerge({ gate: 'off' }, { homes: Array(4).fill('oldRed'), pre, bootTeams: true });
+    await c.run();
+    assert.deepStrictEqual([c.preRuns.length, holdOf(c.repo).cause.code], [1, kept], pre);
+    await leadVerb(c.f, 'verify');
+    const record = holdOf(c.repo);
+    assert.deepStrictEqual([record.cause.code, /the one run this hold gets there ended at /.test(record.cause.detail)], [kept, pre === 'uncounted']);
+    fsReal.writeFileSync(holdFile(c.repo), JSON.stringify({ ...record, cause: { ...record.cause, code: 'crash' } }));
+    await relaunch(c.f);
+    assert.deepStrictEqual([c.homeRuns.length, c.preRuns.length, holdOf(c.repo).cause.code, holdOf(c.repo).auto], [4, runs, kept, { crash: 1 }], pre);
+    assert.deepStrictEqual(worktreesLeft(c.repo), [1, 0]);
+  });
+}
+
+test('t2976: a pre-merge run that throws, or whose checkout cannot be made, keeps the merge and leaves no checkout behind', async () => {
+  for (const [breakIt, says] of [
+    [(f) => { f.m._remeasureLanded = async () => { throw new Error('it broke'); }; }, 'it threw (it broke)'],
+    [(f) => { f.deps.gitWorktree.isDirty = ((real) => async (dir) => { if (/-pre-merge-/.test(dir)) throw new Error('no status'); return real(dir); })(f.deps.gitWorktree.isDirty); }, 'tree-dirty'],
+    [(f) => { f.deps.gitWorktree.checkoutDetached = async () => ({ ok: false, error: 'disk full' }); }, 'no scratch checkout of it could be made (disk full)'],
+  ]) {
+    const { repo, f, run } = landingFixture('red');
+    breakIt(f);
+    await run();
+    assert.deepStrictEqual([f.masterHead(), holdOf(repo).cause.code, worktreesLeft(repo)], [mergeShaOf(repo), UNMEASURED, [1, 0]]);
+    assert.ok(holdOf(repo).cause.detail.includes(says), holdOf(repo).cause.detail);
+  }
+});
+
+for (const pre of ['green', 'red', 'crash']) {
+  test(`t2976: a commit that lands on the trunk during a ${pre} pre-merge run stops the revert and is what the lead is told`, async () => {
+    const { repo, f, run } = landingFixture('red', { pre });
+    onPreMerge(f, async (real) => { const r = await real(); git(repo.dir, ['commit', '-q', '--allow-empty', '-m', 'on top']); return r; });
+    await run();
+    assert.deepStrictEqual([git(repo.dir, ['log', '-1', '--format=%s', 'master']), holdOf(repo).cause.code], ['on top', 'head-moved']);
+    assert.deepStrictEqual(worktreesLeft(repo), [1, 0]);
+  });
+}
+
+test('t2976: the pre-merge run goes to the runner first, and a red the runner decided there keeps the merge', async () => {
+  const c = undecidedMerge();
+  const { client } = boxMergeClient('red', []);
+  const trees = [];
+  c.f.deps.getSuiteClient = () => ({ ...client, run: (o) => { trees.push(o.tree); return client.run(o); } });
+  await c.run();
+  assert.deepStrictEqual([c.homeRuns.length, c.preRuns.length, holdOf(c.repo).cause.code], [0, 0, 'trunk-red']);
+  assert.deepStrictEqual(trees, [c.repo.dir, `${c.repo.dir}-pre-merge-${mergeShaOf(c.repo).slice(0, 12)}`]);
+});
+
+for (const [what, stop, ran, says] of [
+  ['nothing', () => {}, 1, null],
+  ['a restart', (c) => armRestart(c.f), 0, 'a restart was waiting on this host'],
+  ['a full run of the merge checkout that this host just killed', (c) => ledgerRun(c.f, c.repo.dir), 0, 'the last full run on this host in '],
+]) {
+  test(`t2976: _homeStop — the pre-merge run after an undecided runner is stopped here by what stops a post-merge run: ${what}`, async () => {
+    const c = undecidedMerge({}, { homes: ['oldRed', 'oldRed'], pre: 'oldRed', during: (f, n) => { if (n === 3) stop(c); } });
+    await c.run();
+    assert.deepStrictEqual([c.asked(), c.homeRuns.length, c.preRuns.length, holdOf(c.repo).cause.code], [3, 2, ran, says ? UNMEASURED : 'trunk-red']);
+    if (says) { assert.ok(holdOf(c.repo).cause.detail.includes(says), holdOf(c.repo).cause.detail); return; }
+    const notes = c.f.gated.filter((g) => /did not decide the pre-merge suite/.test(g.body));
+    assert.strictEqual(notes.length, 1);
+    assert.ok(notes[0].body.includes('This run is on the commit a failed merge was put onto') && notes[0].body.includes(`Do not commit or merge anything in ${c.repo.dir} until`), notes[0].body);
+  });
+}
+
+test('t2976: a team with no gate runner starts no pre-merge run while a restart waits', async () => {
+  const c = undecidedMerge({ gate: 'off' }, { homes: ['oldRed'] });
+  const real = c.f.m._writeTicketSuiteFailure;
+  c.f.m._writeTicketSuiteFailure = function (...a) { armRestart(c.f); return real.apply(this, a); };
+  await c.run();
+  assert.deepStrictEqual([c.preRuns.length, holdOf(c.repo).cause.code], [0, UNMEASURED]);
+  assert.ok(holdOf(c.repo).cause.detail.includes('a restart was waiting on this host'), holdOf(c.repo).cause.detail);
+});
+
+test('t2976: verify home on a team with a gate runner starts no pre-merge run while a restart waits', async () => {
+  const c = undecidedMerge({ fallback: 'hold' }, { homes: ['oldRed'], pre: 'oldRed' });
+  await c.run();
+  assert.deepStrictEqual([c.homeRuns.length, holdOf(c.repo).cause.code], [0, 'runner-undecided'], 'ENTER: held with no home run');
+  const real = c.f.m._writeTicketSuiteFailure;
+  c.f.m._writeTicketSuiteFailure = function (...a) { armRestart(c.f); return real.apply(this, a); };
+  await leadVerb(c.f, 'verify', { home: true, body: 'the runner is down' });
+  assert.deepStrictEqual([c.homeRuns.length, c.preRuns.length, holdOf(c.repo).cause.code], [1, 0, UNMEASURED]);
+  assert.ok(holdOf(c.repo).cause.detail.includes('a restart was waiting on this host'), holdOf(c.repo).cause.detail);
+});
+
+test('t2976: an in-root team gets its pre-merge checkout under the root, which stays clean, and the checkout is removed', async () => {
+  const c = undecidedMerge({ gate: 'off' }, { homes: ['oldRed'], pre: 'oldRed' });
+  c.f.team.worktrees = 'in-root';
+  let status = null;
+  onPreMerge(c.f, async (real) => { status = git(c.repo.dir, ['status', '--porcelain', '--', '.clodex-wt']); return real(); });
+  await c.run();
+  const tree = pathReal.join(c.repo.dir, '.clodex-wt', `pre-merge-${mergeShaOf(c.repo).slice(0, 12)}`);
+  assert.deepStrictEqual([c.preRuns, status, holdOf(c.repo).cause.code], [[tree], '', 'trunk-red']);
+  assert.deepStrictEqual([fsReal.existsSync(tree), worktreeCount(c.repo)], [false, 1]);
+});
+
+test('t2976: a failing name that holds the checkout path is the same name on the merge and on the commit before it', async () => {
+  const { repo, f, before, run } = landingFixture('namesItsPath', { pre: 'namesItsPath' });
+  await run();
+  assert.strictEqual(holdOf(repo).cause.code, 'trunk-red');
+  assert.deepStrictEqual(history(repo).map((l) => [l.how, l.result.sha, l.result.failing]), [['pre-merge', before, [`${fsReal.realpathSync(repo.dir)}/a.test.js`]]]);
+  assert.strictEqual(f.masterHead(), mergeShaOf(repo));
+});
+
+test('t2976: the record names the pre-merge checkout until it is gone, and says when its result could not be recorded', async () => {
+  const { repo, f, before, run } = landingFixture('oldRed', { pre: 'oldRed' });
+  const tree = `${repo.dir}-pre-merge-`;
+  const removals = [];
+  const remove = f.deps.gitWorktree.removeWorktree;
+  f.deps.gitWorktree.removeWorktree = async (dir, o) => { if (dir.startsWith(tree)) removals.push(holdOf(repo).preMerge); return remove(dir, o); };
+  f.deps.mergeHold.recordResult = () => ({ ok: false, error: 'disk full' });
+  await run();
+  const path = `${tree}${mergeShaOf(repo).slice(0, 12)}`;
+  assert.deepStrictEqual(removals.map((r) => [r.sha, r.tree, !!r.ended, r.why]), [[before, path, false, undefined], [before, path, true, 'its result could not be recorded (disk full)']]);
+  assert.strictEqual(holdOf(repo).cause.code, 'trunk-red');
+});
+
+test('t2976: the lock left by the pre-merge runner itself does not block the revert', async () => {
+  const { repo, f, run } = landingFixture('red', { isAliveOver: () => true });
+  onPreMerge(f, async (real) => { const r = await real(); plantLock(repo, r.runnerPid); return r; });
+  await run();
+  assert.deepStrictEqual([holdOf(repo), f.one().mergeError], [null, 'suite']);
+});
+
+test('t2976: _normaliseDeadHold — a pre-merge checkout left by a process that stopped is removed when its hold is marked at boot', async () => {
+  const { repo, f, past, plant } = deadHoldBoot({ landed: true, state: 'verifying', row: { mergeWaiting: 'merging' } });
+  const key = await plant();
+  const tree = `${repo.dir}-pre-merge-${mergeShaOf(repo).slice(0, 12)}`;
+  git(repo.dir, ['worktree', 'add', '-q', '--detach', tree, repo.baseSha]);
+  past.update(key, (r) => ({ ...r, preMerge: { sha: repo.baseSha, tree } }));
+  assert.deepStrictEqual(worktreesLeft(repo), [2, 1], 'ENTER: the checkout is there');
+  await bootLoop(f);
+  assert.deepStrictEqual([holdOf(repo).cause.code, worktreesLeft(repo)], ['crash', [1, 0]]);
+});

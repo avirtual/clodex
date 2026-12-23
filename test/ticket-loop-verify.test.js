@@ -788,7 +788,7 @@ test('the reviewer nudge @-attaches the materialized diff', async () => {
 });
 
 // SIBLING PIN: `--no-ext-diff`, another mandatory flag in this leaf's argv, is
-// pinned in test/ticket-auto-merge.test.js ("the diff leaf DEFEATS an external
+// pinned in test/ticket-auto-merge-changelog.test.js ("the diff leaf DEFEATS an external
 // diff driver"), and `-U20` in "-U20 gives the reviewer 20 lines of context per
 // hunk". Editing that argv greps one flag and lands on one; each names the rest.
 test('a 1 KB .js with a NUL in a comment stays in the diff text, never collapsed to "Binary files differ"', async () => {
@@ -4469,7 +4469,7 @@ test('t373: a write that produced NOTHING reports its own reason, not the cleanu
 // REVERTS master exactly as a red suite does, so its output is unreproducible
 // for the same reason, and `suite.error` — the only thing carried today — is a
 // 300-char last line standing in for a 64KB capture. These pin the carry at the
-// source; ticket-auto-merge.test.js pins what the post-merge arm does with it.
+// source; ticket-auto-merge-steps.test.js pins what the post-merge arm does with it.
 
 test('t375: a run that produced no TOTALS carries its capture, not just a last line', async () => {
   const repo = mkRepo();

@@ -401,6 +401,30 @@ const OWN_SCANNERS = [
 
 const mdIn = (rel, test) => rel.endsWith('.md') && test(path.posix.dirname(rel));
 
+const AUTO_MERGE_FIXTURE_SOURCES = [
+  'catalogs.js',
+  'clodex-paths.js',
+  'drawer-avail.js',
+  'fs-util.js',
+  'git-worktree.js',
+  'host-hold.js',
+  'intent-catalog.js',
+  'intent-registry.js',
+  'intent-scanner.js',
+  'pending-store.js',
+  'proxy-util.js',
+  'remind-scheduler.js',
+  'session-manager.js',
+  'stores.js',
+  'suite-client.js',
+  'team-box.js',
+  'team-manifest.js',
+  'team-tickets.js',
+  'test/lib/merge-hold-fixture.js',
+  'test/lib/tmp-roots.js',
+  'tickets-store.js',
+];
+
 const OWN_TREE_READERS = [
   ['test/', (rel) => rel.startsWith('test/'), [
     'test/engine-isolation.test.js',
@@ -510,6 +534,18 @@ const OWN_TREE_READERS = [
   ]],
   ['docs/map *.md', (rel) => mdIn(rel, (dir) => dir === 'docs/map'), [
     'test/module-map-fresh.test.js',
+  ]],
+  ['sources of test/lib/ticket-auto-merge-fixture.js', (rel) => AUTO_MERGE_FIXTURE_SOURCES.includes(rel), [
+    'test/ticket-auto-merge-accept.test.js',
+    'test/ticket-auto-merge-changelog.test.js',
+    'test/ticket-auto-merge-hold.test.js',
+    'test/ticket-auto-merge-premerge.test.js',
+    'test/ticket-auto-merge-staging.test.js',
+    'test/ticket-auto-merge-steps.test.js',
+    'test/ticket-auto-merge-trunk.test.js',
+    'test/ticket-auto-merge-undecided.test.js',
+    'test/ticket-auto-merge-verify.test.js',
+    'test/ticket-auto-merge-waiting.test.js',
   ]],
 ];
 
