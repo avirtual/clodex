@@ -10,6 +10,7 @@ const { createFiledRing } = require('../filed-ring');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { mkPark } = require('./lib/session-fixtures');
 const { hasActivePending } = require('../pending-store');
+const { InjectQueue } = require('../inject-queue');
 const { humanRowsOf } = require('../transcript-records');
 
 const REF = 'as-0123456789abcdef';
@@ -206,7 +207,7 @@ test('withdrawAssistant also takes back a message still queued in memory: stream
   assert.strictEqual(stream.m.withdrawAssistant('alice', REF), true);
   assert.deepStrictEqual(s.outbox, []);
 
-  const { m } = rig();
+  const { m } = rig({ InjectQueue, INJECT_SPEAKING_STALE_MS: 0, INJECT_VOICE_DRAFT_STALE_MS: 0, SHORT_TEXT_DELAY: 0, LONG_TEXT_DELAY: 0, LONG_TEXT_THRESHOLD: 1e9 });
   delete m._injectText;
   m._armInjectValve = () => {};
   const held = { name: 'alice', agentType: 'claude', activityState: 'idle' };
@@ -241,7 +242,7 @@ test('a message the seat already took is not withdrawn', () => {
 
 const TEAM = { name: 'beta', lead: 'boss' };
 
-test('the lead of the seat\'s team gets a passive notice with the text framed inside a delimiter the text cannot close', (t) => {
+test('_noticeAssistantSend: the lead of the seat\'s team gets a passive notice with the text framed inside a delimiter the text cannot close', (t) => {
   const { m, seat, pending } = engineRig(t);
   seat('alice');
   const boss = seat('boss', { activityState: 'idle' });
@@ -295,7 +296,7 @@ test('no notice when the seat is the lead, when the lead is not live, when it le
   }
 });
 
-test('operator, system and peer deliveries keep their bytes', () => {
+test('_buildDeliveryText keeps the bytes of operator, system and peer deliveries', () => {
   const { m, injected } = rig();
   m._isDmReachable = () => true;
   m.sessions.set('alice', { name: 'alice', agentType: 'claude', activityState: 'idle' });
