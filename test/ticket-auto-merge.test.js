@@ -7528,6 +7528,7 @@ test('t2965: a runner red reverts at once, and so does a home red of a team with
   const boxRed = boxMergeClient('red', []).client;
   const box = undecidedMerge({}, { homes: ['red', 'red'] });
   box.f.deps.getSuiteClient = () => boxRed;
+  await earlierResult(box.repo, []);
   await box.run();
   assert.deepStrictEqual([box.homeRuns, box.f.one().mergeError, holdOf(box.repo)], [[], 'suite', null]);
   assert.match(box.f.esc()[0].body, /FAILING: box only\n/);
@@ -7640,7 +7641,7 @@ test('t2965: at boot one home red never reverts, even for a team with no runner;
     await plant();
     const real = f.m._runTicketSuite;
     const left = [...homes];
-    f.m._runTicketSuite = function (...a) { plantRunner(repo, left.shift()); return real.apply(this, a); };
+    f.m._runTicketSuite = function (...a) { if (left.length) plantRunner(repo, left.shift()); return real.apply(this, a); };
     await relaunch(f);
     assert.deepStrictEqual([left, git(repo.dir, ['log', '-1', '--format=%s', 'master']), f.one().mergeError], [[], subject, error]);
   }
