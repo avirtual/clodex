@@ -181,10 +181,49 @@ test('t3013: withoutHostCredentials removes the listed names from a copy and lea
 });
 
 const REVIEWED = [
+  ['fallback: engine.js always passes a stripped env', 'drawer-pty.js', `env: withUtf8Charset({ ...(env || process.env), ...((shim && shim.env) || {}), ...(shimmed && nonce ? { __CLODEX_MARK_NONCE: nonce } : {}), TERM: 'xterm-256color' }),`],
+  ['stripped', 'engine.js', 'env: withoutHostCredentials(process.env),'],
+  ['stripped', 'engine.js', 'const clodentTools = createClodentTools({ env: withoutHostCredentials(process.env), log });'],
+  ['stripped', 'engine.js', `env: { ...withoutHostCredentials(process.env), ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: REGISTRY_DIR, CLODEX_AGENT_CRED: AGENT_SOCK_CRED },`],
+  ['stripped', 'engine.js', 'env: withoutHostCredentials(process.env),'],
+  ['zsh shim builder: only ZDOTDIR is read, nothing is copied', 'engine.js', 'env: process.env,'],
+  ['git with hooks off', 'git-worktree.js', `await git(repo, ['fetch', '--quiet'], { timeout: FETCH_TIMEOUT_MS, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });`],
+  ['node --check parses the file, never runs it', 'git-worktree.js', `execFile(process.execPath, ['--check', file], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 30_000 }, (err, _stdout, stderr) => {`],
+  ['ps', 'headless-lock.js', `return { ...process.env, LC_ALL: 'C', TZ: 'UTC' };`],
+  ['restart policy reads it, no spawn', 'headless-main.js', 'env: process.env,'],
+  ['electron helper child of the desktop app', 'main.js', 'script, extraArgs, env: process.env,'],
+  ['allowlisted by ENV_KEEP before the spawn', 'operator-assistant-service.js', 'plan.preflight({ env: supervisorOptions.env || process.env });'],
+  ['allowlisted by ENV_KEEP before the spawn', 'operator-assistant-supervisor.js', `procs = ['desk'], channelEnv = null, budgetFuseUsd = BUDGET_FUSE_USD, env: baseEnv = process.env, hostPid = process.pid,`],
+  ['stripped', 'session-manager.js', `|| (() => childProcess.execFileSync(adapterFor('clodent').cmd, ['--version'], { timeout: 3000, encoding: 'utf-8', env: withoutHostCredentials(process.env) }));`],
+  ['stripped', 'session-manager.js', 'const baseEnv = withoutHostCredentials(process.env);'],
+  ['stripped', 'session-manager.js', `const env = withUtf8Charset({ ...withoutHostCredentials(process.env), TERM: 'xterm-256color' });`],
+  ['stripped', 'session-manager.js', '...withoutHostCredentials(process.env),'],
+  ['git with hooks off', 'suite-snapshot.js', `for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('GIT_')) env[k] = v;`],
+  ['stripped', 'team-tickets.js', `...Object.fromEntries(Object.entries(withoutHostCredentials(process.env)).filter(([k]) => !k.startsWith('CLODEX_SUITE_') && !(files && (k === 'CLODEX_TEST_LOCK' || k === 'CLODEX_TEST_SLOW_ADVISORY')))),`],
+  ['the proxy, not a seat child', 'wirescope-supervisor.js', '...process.env,'],
+  ['developer script, run by hand', 'scripts/assistant-cli-probe.js', `const { CLAUDE_SECURESTORAGE_CONFIG_DIR: _login, ...contained } = envFor({ base: { ...process.env, HOME: dir('home') }, configDir, channel: channel.env });`],
+  ['child of an exec command or a suite run: already stripped', 'scripts/clodex-ctl-admin.js', `env: childEnv(process.env), encoding: 'utf8', timeout: 8000,`],
+  ['child of an exec command or a suite run: already stripped', 'scripts/clodex-monitor.js', 'const commandEnv = { ...process.env };'],
+  ['child of an exec command or a suite run: already stripped', 'scripts/clodex-monitor.js', 'const { CLODEX_AGENT_CRED: agentCred, ...watcherEnv } = process.env;'],
+  ['child of an exec command or a suite run: already stripped', 'scripts/clodex-run-tests.js', `env: { ...ledgerEnv({ ...process.env, ...teamEnv, CLODEX_RUN_TESTS_REEXEC: '1' }), ...routeEnv },`],
+  ['child of an exec command or a suite run: already stripped', 'scripts/clodex-run-tests.js', `...ledgerEnv({ ...process.env, ...teamEnv }, process.env.CLODEX_RUN_TESTS_REEXEC === '1'),`],
+  ['child of an exec command or a suite run: already stripped', 'scripts/clodex-team.js', `encoding: 'utf8', timeout: 2000, env: { ...process.env, LC_ALL: 'C' },`],
+  ['developer script, run by hand', 'scripts/electron-smoke.js', `env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },`],
+  ['developer script, run by hand', 'scripts/explore/capture-cli.js', `const env = { ...process.env, TERM: 'xterm-256color' };`],
+  ['developer script, run by hand', 'scripts/explore/capture-menu.js', `const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' };`],
+  ['developer script, run by hand', 'scripts/explore/capture-split.js', `const env = { ...process.env, TERM: 'xterm-256color', ...(extra || {}) };`],
+  ['developer script, run by hand', 'scripts/explore/capture-status.js', `const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' };`],
+  ['developer script, run by hand', 'scripts/explore/split-live.js', `env: Object.fromEntries(Object.entries({ ...process.env, TERM: 'xterm-256color' }).filter(([k]) => !SESSION_VARS.includes(k))),`],
+  ['developer script, run by hand', 'scripts/explore/subq-probe.js', 'const env = { ...process.env, ...extra };'],
+  ['developer script, run by hand', 'scripts/inspector-probe.js', `const env = { ...process.env, CLODEX_PROBE_DATA: path.join(work, 'data') };`],
+  ['child of an exec command or a suite run: already stripped', 'scripts/run-tests.js', `return { ...process.env, LC_ALL: 'C', TZ: 'UTC' };`],
+  ['child of an exec command or a suite run: already stripped', 'scripts/run-tests.js', 'const childEnv = { ...process.env };'],
+  ['git with hooks off', 'plugins/git-branches/engine.js', 'const env = Object.assign({}, process.env);'],
+  ['child of a seat: already stripped', 'cli/bin/clodex-mcp.js', 'env: { ...process.env },'],
 ];
 
 const WHOLE = 'process\\.env(?![\\w.\\[])';
-const SITE_RE = new RegExp(`\\.\\.\\.[^,;]*${WHOLE}|\\benv: [^,;]*${WHOLE}|\\bObject\\.(?:assign|entries|fromEntries)\\([^;]*${WHOLE}|\\{[^}]*\\} = ${WHOLE}`);
+const SITE_RE = new RegExp(`\\.\\.\\.[^,;]*${WHOLE}|\\benv: [^,;]*${WHOLE}|\\bObject\\.(?:assign|entries|fromEntries)\\([^;]*${WHOLE}|\\{[^}]*\\} = ${WHOLE}|withoutHostCredentials\\(${WHOLE}`);
 const sitesOf = (src) => src.split('\n').map((l) => l.trim()).filter((l) => !l.startsWith('//') && SITE_RE.test(l));
 
 function scannedFiles() {
@@ -206,6 +245,7 @@ test('t3013: the site scan recognises every way the host environment is handed o
     ['env: withUtf8Charset({ ...(env || process.env), TERM: t }),', true],
     ['env: process.env,', true],
     ['env: withoutHostCredentials(process.env),', true],
+    ['const baseEnv = withoutHostCredentials(process.env);', true],
     ['const env = Object.assign({}, process.env);', true],
     ['for (const [k, v] of Object.entries(process.env)) use(k);', true],
     ['const { A: a, ...rest } = process.env;', true],
