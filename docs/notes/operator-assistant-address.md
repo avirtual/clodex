@@ -12,7 +12,7 @@ Compares the exact node, name, team source and creation stamp of an earlier bind
 
 ## readSend
 An operator instruction pasted without quote marks cannot be told from a typed one and binds; that is a ruling, not an omission.
-An unclosed quote mark refuses the whole message, because the words after it may be the quotation.
+An unclosed quote mark refuses the whole message, because the words after it may be the quotation; one that opens after the colon of `VERB NAME:` does not, because it is message text.
 
 ## clausesOf
 A line break, a semicolon or an ellipsis after text that is still open ("if the build fails", "please do not"), blank lines included, does not start a new clause; splitting there would turn the end of that sentence into an instruction.
