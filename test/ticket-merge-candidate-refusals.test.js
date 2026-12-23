@@ -65,7 +65,7 @@ for (const [code, act] of [
   });
 }
 
-test('t3016: red twice on a shared test sends the ticket back to its hand by the suite, with the trunk unchanged', async () => {
+test('t3016: _sendBackBySuite — red twice on a shared test sends the ticket back to its hand by the suite, with the trunk unchanged', async () => {
   const c = candidateFixture(['red', 'redpart']);
   await c.run();
   untouched(c);
@@ -133,7 +133,7 @@ test('t3016: a ticket rejected, cancelled or re-tipped during the run is not mer
   }
 });
 
-test('t3016: a branch that conflicts, a build that throws and a suite that throws merge nothing and leave no scratch checkout', async () => {
+test('t3016: _testMergeCandidate — a branch that conflicts, a build that throws and a suite that throws merge nothing and leave no scratch checkout', async () => {
   const conflict = candidateFixture(['green']);
   fs.writeFileSync(path.join(conflict.repo.dir, 'work.txt'), 'other work\n');
   git(conflict.repo.dir, ['add', 'work.txt']);

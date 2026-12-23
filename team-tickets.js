@@ -3096,15 +3096,15 @@ function createTicketMethods(deps, shared) {
         }
 
         const ownBase = await gitWorktree.mergeBase(team.root, target, branch).catch(() => ({ ok: false }));
+        const rounds = Number(landedOn && landedOn.reviewRound) || Number(ticket.reviewRound) || 1;
+        if (mergeLaneOf(team) === 'candidate' && !ticket.staging) {
+          await this._mergeThroughCandidate({ team, ticket, ticketId, target, key, branch, tip: reviewedSha, rounds, landedOn, abandonedWhy, fail, park, holdForRestart });
+          return;
+        }
 
         const why = abandonedWhy();
         if (why) {
           log.info('ticket', `auto-merge for ${ticketId} ABANDONED at the merge step: the ticket is ${why} — nothing was merged`);
-          return;
-        }
-        const rounds = Number(landedOn && landedOn.reviewRound) || Number(ticket.reviewRound) || 1;
-        if (mergeLaneOf(team) === 'candidate' && !ticket.staging) {
-          await this._mergeThroughCandidate({ team, ticket, ticketId, target, key, branch, tip: reviewedSha, rounds, landedOn, abandonedWhy, fail, park, holdForRestart });
           return;
         }
         const got = mergeHold.claim(key, { ticket: ticketId, team: team.name, teamRoot: team.root, branch, site, tip: reviewedSha, reviewRound: rounds }, MERGE_STEP_CEILING_MS);
@@ -3334,7 +3334,7 @@ function createTicketMethods(deps, shared) {
       const rejected = this._rejectTicketFromLoop(team, ticketId,
         `sent back by the suite: ${what}\n\n${evidence}\n\n`
         + `Review accepted ${branch} at ${sha12(tip)}. The suite then ran twice on its merge with ${target} at ${sha12(built.base)}, in a scratch checkout; ${target} did not move.\n`
-        + `Merge ${target} into your branch, fix these there and close the ticket again. If one of them fails on ${target} without your branch, say so in your report instead.`,
+        + `Merge ${target} into your branch, fix these there, then close this ticket again. If one of them fails on ${target} without your branch, say so in your report instead.`,
         { cause: 'sent back by the suite', stop: { what, evidence }, sentBackBy: SENT_BACK_BY_SUITE });
       if (rejected.ok) return;
       if (!rejected.reopened) this._stampMergeError(team, ticketId, 'suite');
@@ -12781,7 +12781,7 @@ function createTicketMethods(deps, shared) {
         const text = filter === 'open' ? '' : flakeMark(t);
         return text ? ` (${text})` : '';
       };
-      const mergeWaitingMark = (t) => (t.mergeWaiting && t.mergeWaiting !== 'trunk-held' ? ` (merge waiting: ${t.mergeWaiting}${homeSuiteMark(t.mergeWaitingHome, now)})` : '');
+      const mergeWaitingMark = (t) => (t.mergeWaiting && t.mergeWaiting !== 'trunk-held' ? ` (merge waiting: ${t.mergeWaiting}${['merging', 'testing-candidate'].includes(t.mergeWaiting) ? homeSuiteMark(t.mergeWaitingHome, now) : ''})` : '');
       // Shaped unlike the parenthetical marks beside it on purpose: "needs me" must be told apart from "waiting its turn" without reading words.
       const mergeErrorMark = (t) => (t.mergeError && t.mergeError !== 'unverified' ? ` !! MERGE FAILED: ${t.mergeError}` : '');
       const capMark = (t) => (t.parked && t.parkedBy === 'cap' ? ` (parked: cap ${t.parkedCap || '?'})` : '');

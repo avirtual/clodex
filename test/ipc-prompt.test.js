@@ -607,7 +607,7 @@ test('t1407: the lead variant is IPC_PROMPT plus the sixteen team rows, first ro
   assert.match(rows[7], /^ {2}\[agent:team box set\|init\|show\|clear\] {2}Keep your team's test-box Dockerfile/);
   assert.match(rows[8], /^ {2}\[agent:team bind <seat> <role>\] {2}Put an existing seat on your team's roster/);
   assert.match(rows[9], /^ {2}\[agent:team trunk <branch>\] {6}Set the branch accepted tickets merge into/);
-  assert.match(rows[10], /^ {2}\[agent:team merge-lane post\|candidate\] {2}Set the order of an accepted ticket's merge and its suite: post \(default\)/);
+  assert.match(rows[10], /^ {2}\[agent:team merge-lane post\|candidate\] {2}When an accepted ticket's full suite runs: post \(default\)/);
   assert.match(rows[11], /^ {2}\[agent:team staging <branch>\|off\|check\|promote\] {2}Name a staging branch \(an existing branch, never the trunk/);
   assert.match(rows[12], /^ {2}\[agent:team test-roots <dir> …\] {2}Set the directories where a hand's own test run finds the tests/);
   assert.match(rows[13], /^ {2}\[agent:team union-paths <file> …\] {2}Name append-only files \(each must exist in the root\)/);
@@ -626,7 +626,7 @@ test('t1407: the team rows sit after team-create and before plugin rows, where t
   const first = lines.findIndex((l) => l.startsWith('  [agent:team role-add '));
   const last = lines.findIndex((l) => l.startsWith('  [agent:team runner '));
   assert.ok(lines[first - 1].startsWith('  [agent:team create <name> root:<abs-path>'), 'team-create is directly above');
-  assert.strictEqual(last - first, 14, 'the fifteen rows are contiguous');
+  assert.strictEqual(last - first, 15, 'the sixteen rows are contiguous');
   assert.strictEqual(lines[last + 1], plugin, 'the plugin row is directly below');
   const plain = leadPrompt(null).split('\n');
   const at = plain.findIndex((l) => l.startsWith('  [agent:team role-add '));
