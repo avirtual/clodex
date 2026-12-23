@@ -237,7 +237,7 @@ test('the board row shows a corrected ticket as respec`d, with a count', () => {
 });
 
 // ── t531: the merge-waiting mark on the same rows ──────────────────────────
-// Filed here rather than in ticket-auto-merge.test.js, which owns the STAMP's
+// Filed here rather than in ticket-auto-merge-waiting.test.js, which owns the STAMP's
 // lifecycle: this is the reader, and its precedent in both mechanism and shape
 // is the respec suffix above — a board fact riding the title on both row shapes.
 //
@@ -284,7 +284,7 @@ test('t531: a deferred merge is VISIBLE on the board — open row and closed row
 
 // ── t533: the merge-ERROR mark, the louder half of the same gap ────────────
 // Filed beside t531's for the same reason it was: this is the READER, and its
-// precedent in mechanism and shape is the two marks above. ticket-auto-merge
+// precedent in mechanism and shape is the two marks above. ticket-auto-merge-waiting
 // .test.js keeps owning the stamp's lifecycle.
 //
 // Driven through `_stampMergeError`, not a hand-written `mergeError` field: a
@@ -334,7 +334,7 @@ test('t533: a FAILED merge is visible on the board — open row and closed row',
 //
 // The record built below is SYNTHETIC and the loop cannot produce it:
 // `_autoMergeTicket`'s `finally` clears `mergeWaiting` on every non-defer exit,
-// so the two stamps never coexist in the wild, and ticket-auto-merge.test.js
+// so the two stamps never coexist in the wild, and ticket-auto-merge-waiting.test.js
 // pins that they must not. Setting both here is legitimate for its own purpose
 // — comparing the two mark SHAPES needs them on ONE line — but it is not
 // licence to treat the pair as a reachable state anywhere else.

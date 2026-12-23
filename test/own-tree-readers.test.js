@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const REPO = path.join(__dirname, '..');
-const { OWN_SCANNERS, OWN_TREE_READERS, TEST_ROOTS } = require('../scripts/clodex-run-tests');
+const { OWN_SCANNERS, OWN_TREE_READERS, TEST_ROOTS, ownTreeReaders } = require('../scripts/clodex-run-tests');
 
 const SCAN = /readdirSync|readdir\(|opendirSync|ls-files|globSync|\bglob\(|ls-tree|'grep', '-/;
 const IDENT = /[A-Za-z_$][\w$]*/g;
@@ -117,4 +117,15 @@ test('OWN_TREE_READERS names files that exist and none that OWN_SCANNERS already
   assert.ok(tests.length > 30, `ENTER: the table read ${tests.length} entries`);
   assert.deepStrictEqual(tests.filter((t) => !fs.existsSync(path.join(REPO, t))), []);
   assert.deepStrictEqual(tests.filter((t) => OWN_SCANNERS.includes(t)), []);
+});
+
+test('every source the ticket-auto-merge fixture requires selects every ticket-auto-merge part', () => {
+  const fixture = path.join(REPO, 'test/lib/ticket-auto-merge-fixture.js');
+  const sources = [...fs.readFileSync(fixture, 'utf8').matchAll(/require\('(\.[^']+)'\)/g)]
+    .map((m) => `${path.relative(REPO, path.resolve(path.dirname(fixture), m[1]))}.js`);
+  const parts = fs.readdirSync(path.join(REPO, 'test')).filter((n) => /^ticket-auto-merge-.*\.test\.js$/.test(n)).map((n) => `test/${n}`);
+  assert.ok(sources.includes('session-manager.js') && parts.length > 1, `ENTER: ${sources.length} sources, ${parts.length} parts`);
+  for (const rel of [...sources, 'team-tickets.js']) {
+    assert.deepStrictEqual(parts.filter((t) => !ownTreeReaders(rel).includes(t)), [], rel);
+  }
 });
