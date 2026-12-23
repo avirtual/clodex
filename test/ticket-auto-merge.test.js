@@ -7770,6 +7770,8 @@ Object.assign(SUITE_STUBS, {
   escaped: 'console.log("\\u2716 old one (1.15ms)");\nconsole.log("ESCAPES: 1 (new.test.js)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
   cutOff: 'console.log("x".repeat(70000));\nconsole.log("\\u2716 old one (1.15ms)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exitCode = 1;\n',
   nameless: 'console.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
+  onlyParent: redStub([], { parent: 'P' }).replace('9 pass, 0 fail', '8 pass, 1 fail'),
+  hiddenNew: `${redStub([], { parent: 'P' }).split('\n')[0]}\n${redStub([...manyNames(199), 'brand new'])}`,
   slowTitleA: redStub(['A fails'], { slow: ['S (5ms)'], parent: 'P (7ms)' }), slowTitleB: redStub(['B fails'], { slow: ['S (5ms)'], parent: 'P (7ms)' }),
 });
 
@@ -7840,6 +7842,8 @@ for (const [what, earlier, over, code] of [
   ['this run also had an error outside any test', [['old one']], { homes: ['escaped'] }, 'reverted'],
   ['the output of this run was cut', [['old one']], { homes: ['cutOff'] }, 'reverted'],
   ['this run named no test', [['old one']], { homes: ['nameless'] }, 'reverted'],
+  ['this run named only a parent of the test that failed', [['old one']], { homes: ['onlyParent'] }, 'reverted'],
+  ['a parent in the list of this run pushed a new name past the cap', [manyNames(200)], { homes: ['hiddenNew'] }, 'reverted'],
   ['the first home run counted more failures than it named', [['old one']], { homes: ['uncounted', 'oldOne'], testRunner: {} }, 'reverted'],
 ]) {
   test(`t2971: trunk already red — ${what}: ${code}`, async () => {
