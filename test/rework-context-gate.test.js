@@ -876,8 +876,9 @@ for (const rt of RETIRES) {
         const { world, f } = readyIdle();
         const stub = f.m.archive;
         f.m.archive = async (name) => {
-          await stub(name);
+          const done = stub(name);
           if (exited) f.m.sessions.delete(name); else f.m.sessions.get(name)._archived = true;
+          return done;
         };
         rt.run(f);
         assert.deepStrictEqual(f.archived, [HAND], 'ENTER: the hand was retired');
