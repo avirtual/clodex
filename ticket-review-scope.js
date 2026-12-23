@@ -52,6 +52,10 @@ const VERDICT_GRAMMAR = [
   '  reasoned through) — so the pass\'s real coverage is visible.',
 ].join('\n');
 
+const SUITE_GREEN = 'green';
+const SUITE_AFTER_ACCEPT = 'after-accept';
+const SENT_BACK_BY_SUITE = 'suite';
+
 function text(v) {
   return String(v == null ? '' : v).trim();
 }
@@ -114,8 +118,9 @@ function budgetEntries(chunks) {
 // when resolution is REFUSED, the raw escaping string is what would be shown.
 // Naming no task dir is the correct degradation; the caller resolves or the
 // scope says nothing.
-function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir = null, taskDirRule = '', artifact = null, omitted = [], reviewBase = null, target = null } = {}) {
+function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir = null, taskDirRule = '', artifact = null, omitted = [], reviewBase = null, target = null, suiteState = SUITE_GREEN, ownTotals = null, sentBackBy = null } = {}) {
   const t = ticket || {};
+  const suiteGreen = !artifact && suiteState === SUITE_GREEN;
   const id = text(t.id) || '(unknown)';
   const wt = t.worktree || {};
   const branch = text(wt.branch);
@@ -224,32 +229,31 @@ function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir =
     out.push('');
   }
 
-  // The reviewer is only reached on a suite with NO failing test: verify runs it
-  // on the branch and rejects a red one to the hand before any spawn. The
-  // contention that once made an automated run unsafe is handled rather than
-  // avoided — the run takes the root checkout's lock and waits, so it serializes
-  // with the lead's run instead of deadlocking against it.
-  //
-  // So the digest check is not merely moved here, it is GONE: demanding one
-  // would send the reviewer to reconcile a claim the machine has already
-  // settled, and a reviewer who treats its absence as a must-fix now files one
-  // against every ticket. What replaces it is the half a green suite cannot
-  // reach — a passing test that asserts nothing, or that passes against unfixed
-  // code, is invisible to the runner and visible only to a reader.
-  if (!artifact) out.push('SUITE: the loop RAN the full test suite on this branch and it was GREEN before you were '
+  if (!artifact && !suiteGreen) {
+    const totals = defuseSenderLines(text(ownTotals));
+    out.push('SUITE: the full test suite has NOT run on the commit you are reviewing. The loop runs it after your ACCEPT. '
+      + 'The only run of it so far is the implementer\'s own-scope run: the branch\'s tests, the tests of the modules it changed '
+      + `and the repo-wide shape checks.${totals ? ` Its totals line: ${totals}` : ''}`);
+    out.push('Do NOT ask for a full-suite digest, do NOT treat its absence as a fault, and do not run the full suite yourself. '
+      + 'Do NOT assume the later run covers a behavioural gap: it fails only where some test already asserts the behaviour, '
+      + 'so an unmet case or an untested change is yours to raise now. Judge whether each new test measures what it claims, '
+      + 'whether it would still pass against the unfixed code, and whether the change is the right one.');
+    out.push('ACCEPT here means "reviewed, awaiting integration": the ticket merges only if the full suite then passes.');
+  }
+  if (suiteGreen) out.push('SUITE: the loop RAN the full test suite on this branch and it was GREEN before you were '
     + 'spawned — a red suite is rejected to the implementer and never reaches a reviewer. So do NOT '
     + 'ask for a suite digest, and do NOT treat a missing or stale one in the report as a fault: that '
     + 'claim is already verified and is not yours to re-check. What a green suite does NOT prove is '
     + 'yours: whether each new test measures what it claims, whether it would still pass against the '
     + 'unfixed code, and whether the change is the right one. A test that passes while asserting '
     + 'nothing is green and worthless, and the run cannot tell you which it was.');
-  const remeasured = artifact ? null : t.suiteRemeasured;
+  const remeasured = suiteGreen ? t.suiteRemeasured : null;
   if (remeasured) {
     out.push(`SUITE RE-MEASURED: the first run was ${text(remeasured.first) || '(unrecorded)'} `
       + `(${defuseSenderLines(text(remeasured.firstFailing)) || 'no names recorded'}); the second run, on the same commit, `
       + 'was green. Treat that as a box-contention flake unless the diff touches those tests.');
   }
-  const slow = !artifact && Array.isArray(t.suiteSlow) ? t.suiteSlow.map((n) => text(n)).filter(Boolean).map(defuseSenderLines) : [];
+  const slow = suiteGreen && Array.isArray(t.suiteSlow) ? t.suiteSlow.map((n) => text(n)).filter(Boolean).map(defuseSenderLines) : [];
   if (slow.length) {
     out.push(`SLOW GATE (not a failure, outside this diff): ${slow.join('; ')}. `
       + 'Those tests crossed the suite\'s six-second duration bar on a loaded box, which exits the runner '
@@ -281,7 +285,10 @@ function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir =
     // falsehood the reviewer cannot check, and contradicts the settled-ground
     // sentence below it.
     const prior = text(t.verdict).toUpperCase();
+    const suiteSentBack = prior === 'ACCEPT' && sentBackBy === SENT_BACK_BY_SUITE;
     const priorClause = prior === 'REWORK' ? ` Round ${round} returned REWORK.`
+      : suiteSentBack ? ` Round ${round} returned ACCEPT, and it was then sent back by the suite: the full run after that ACCEPT was red. `
+        + 'Review the fix for that failure first.'
       : prior === 'ACCEPT' ? ` Round ${round} returned ACCEPT, and the lead sent it back anyway.`
         : '';
     out.push(`THIS IS ROUND ${round + 1}.${priorClause} The MUST-FIX items on record from round ${round} were, verbatim:`);
@@ -348,4 +355,5 @@ function reviewBeginLine(agentType, attach = []) {
 
 module.exports = {
   buildReviewScope, reviewBeginLine, VERDICT_GRAMMAR, budgetEntries, REWORK_BLOCK_BUDGET,
+  SUITE_GREEN, SUITE_AFTER_ACCEPT, SENT_BACK_BY_SUITE,
 };
