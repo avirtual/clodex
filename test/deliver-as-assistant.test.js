@@ -270,7 +270,7 @@ test('a message withdrawn while the terminal queue waits for the boot gate is ne
 });
 
 for (const [end, change] of [['the seat dies', { _dead: true }], ['the dialog closes', { _bootDialog: null }]]) {
-  test(`a message withdrawn while a boot dialog holds it is neither written nor parked again: ${end}`, async () => {
+  test(`_assistantTaken: a message withdrawn while a boot dialog holds it is neither written nor parked again: ${end}`, async () => {
     const r = steppedSeat({ _bootDialog: { kind: 'trust' } });
     await r.send();
     assert.deepStrictEqual([r.onWrites, r.outcomes, r.sleeps.length], [['injected'], ['delivered'], 1], 'ENTER: taken by the queue, held by the dialog');
@@ -305,7 +305,7 @@ test('text already typed is not withdrawn, and is not parked again if the seat d
   assert.deepStrictEqual([r.written.length, r.parked(), r.outcomes], [2, [], ['delivered', 'withdrawn']]);
 });
 
-test('text typed before the withdrawal and then submitted stays delivered, also with a later item behind it', async () => {
+test('_assistantSettled: text typed before the withdrawal and then submitted stays delivered, also with a later item behind it', async () => {
   const r = steppedSeat();
   await r.send();
   r.m._injectText(r.s, 'later');
