@@ -42,8 +42,8 @@ function rig({ mode = 'on', deliver = null, answer = null, secretIn = null, watc
     ticketOf: async () => null,
     deliverAsOperator: (name, text, opts) => { lead.push([name, text, opts]); return { ok: true, status: 'delivered' }; },
     deliverAssistant: (name, text, opts) => { sent.push([name, text, opts]); journal.push(['deliver', name]); return deliver ? deliver(name, text, opts) : { ok: true, io: 'pty', ref: opts.ref, status: 'delivered' }; },
-    seatOf: (to) => { journal.push(['seatOf', to.seat]); return state.seat; },
-    sourceOf: () => state.source,
+    seatOf: (to) => { journal.push(['seatOf', to.seat]); if (state.seat instanceof Error) throw state.seat; return state.seat; },
+    sourceOf: () => { if (state.source instanceof Error) throw state.source; return state.source; },
     revalidate: (j, to, verb) => { journal.push(['owns', to.team, verb]); return state.owned; },
     append: (e, at) => { journal.push(['append', e]); if (onAppend) onAppend(e, state); return { at, ...e }; },
     read: () => [],
@@ -208,7 +208,9 @@ const GONE = [
   ['assistant', (s) => { s.seat.assistant = true; }, { status: 'assistant seat', error: 'gull takes messages only from its own client' }],
   ['lead', (s) => { s.seat.lead = true; }, { status: 'is the lead', error: 'gull is the lead of team a' }],
   ['team replaced', (s) => { s.source = 'a@2'; }, { status: 'not your team', error: 'not your team: team a is no longer the team this message was bound to' }],
-  ['team handed over', (s) => { s.owned = false; }, { status: 'not your team', error: 'not your team: team a is no longer assigned to this member' }],
+  ['seat unreadable', (s) => { s.seat = new Error('x'); }, { status: 'error', error: 'gull could not be confirmed' }],
+  ['team unreadable', (s) => { s.source = new Error('x'); }, { status: 'error', error: 'gull could not be confirmed' }],
+  ['team handed over',(s) => { s.owned = false; }, { status: 'not your team', error: 'not your team: team a is no longer assigned to this member' }],
 ];
 
 test('a seat or team that no longer fits its binding is refused at the claim, with nothing claimed and no other destination tried', async () => {
@@ -331,7 +333,7 @@ test('peer outcomes: unknown blocks and counts, a node refusal names the seat, a
 });
 
 test('a delivery that provably sent nothing lets the equal request claim again; any other code blocks it as unknown', async () => {
-  for (const code of ['replaced', 'not-persistent', 'marker-taken', 'withdrawn', 'held']) {
+  for (const code of ['bad-ref', 'replaced', 'not-persistent', 'marker-taken', 'withdrawn', 'held']) {
     const r = rig({ deliver: () => ({ ok: false, code }) });
     assert.deepStrictEqual(await r.acts.run(seat()), { ok: false, status: `refused (${code})`, error: `message_seat to gull was refused: ${code}; do not retry` });
     assert.strictEqual((await r.acts.run(seat())).status, `refused (${code})`, code);

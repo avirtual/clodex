@@ -75,6 +75,19 @@ test('a write or a park reported after the seat already took the message does no
   }
 });
 
+test('a message the seat took before its watch was registered is still found, and only its own line counts', async () => {
+  for (const how of ['written', 'parked']) {
+    const u = unit();
+    u.add(taken('as-op0') + said('an earlier answer'));
+    const at = u.size();
+    u.add(taken('as-op1') + said('the answer'));
+    u.send('op1', { [how]: true });
+    assert.strictEqual(await u.turnEnd(), true, how);
+    assert.deepStrictEqual(u.reads, [['gull', { file: u.file, bytes: at }]], how);
+    assert.deepStrictEqual(u.late.map((l) => l.slice(0, 2)), [['op1', 'the answer']], how);
+  }
+});
+
 test('two messages to one seat are followed by operation: each answer goes to its own, and neither supersedes the other', async () => {
   const u = unit();
   u.send('op1', { written: true });

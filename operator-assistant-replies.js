@@ -238,7 +238,7 @@ function createReplies({
       line(prior, 'superseded');
     }
     const p = { op, ref, verb, team, seat, thread, replyTo, question: String(question == null ? '' : question), sentAt: now(), deliveredAt: null, cursor: null, parked: false, idleSeen: false, tries: 0 };
-    if (toSeat(p)) Object.assign(p, { born, found: false, cursor: cursorAt(seat), deliveredAt: written ? p.sentAt : null, parked: !written && parked });
+    if (toSeat(p)) Object.assign(p, { born, found: false, deliveredAt: written ? p.sentAt : null, parked: !written && parked });
     else if (written) mark(p, p.sentAt);
     else if (parked) { p.parked = true; p.cursor = cursorAt(seat); }
     rows.set(op, p);

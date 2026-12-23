@@ -60,7 +60,7 @@ const machineRead = (assigned, team, peer) => {
 const SECRET_REASON ='the message contains a credential; not sent';
 const OFF_WORDING = 'Prevents new Assistant actions and stops every running answer.';
 const OUTCOME_STATES = new Set(['delivered', 'queued', 'refused', 'abandoned']);
-const NOT_SENT_CODES = new Set(['unknown', 'seat-refused', 'gone', 'held', 'empty', 'not-replyable', 'not-dispatched', 'peer-no-token', 'peer-denied', 'peer-refused', 'peer-unreached', 'peer-unauthorized', 'peer-malformed', 'peer-not-found', 'peer-replaced', 'peer-gone', 'replaced', 'not-persistent', 'marker-taken', 'withdrawn']);
+const NOT_SENT_CODES = new Set(['unknown', 'seat-refused', 'gone', 'held', 'empty', 'not-replyable', 'not-dispatched', 'peer-no-token', 'peer-denied', 'peer-refused', 'peer-unreached', 'peer-unauthorized', 'peer-malformed', 'peer-not-found', 'peer-replaced', 'peer-gone', 'bad-ref', 'replaced', 'not-persistent', 'marker-taken', 'withdrawn']);
 const PEER_STALE = 'this peer changed; confirm the assignment again';
 const PEER_DENIED = 'that machine does not allow this; nothing was sent';
 const PEER_OLD = 'that machine runs an older Clodex and can only be read; nothing was sent';
@@ -707,9 +707,11 @@ function createActs({
 
   function seatNow(job, to) {
     const no = (status, words) => ({ refusal: refuse(status, words) });
-    if (sourceOf(to.team) !== to.source) return no('not your team', `not your team: team ${to.team} is no longer the team this message was bound to`);
     let s = null;
-    try { s = seatOf(to); } catch { return no('error', `${to.seat} could not be confirmed`); }
+    try {
+      if (sourceOf(to.team) !== to.source) return no('not your team', `not your team: team ${to.team} is no longer the team this message was bound to`);
+      s = seatOf(to);
+    } catch { return no('error', `${to.seat} could not be confirmed`); }
     if (!s || s.live !== true) return no('gone', `${to.seat} is gone`);
     if (s.born !== to.born) return no('replaced', `${to.seat} was replaced by a new seat of the same name`);
     if (s.team !== to.team) return no('not your team', `not your team: ${to.seat} is no longer on team ${to.team}`);

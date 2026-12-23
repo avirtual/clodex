@@ -10,7 +10,7 @@ A lead watch loaded from disk with neither a write nor a park ends `not delivere
 
 ## takenAt
 
-A `message_seat` reply is read only from the transcript line that carries the delivery's ref, for written sends too, so output of a turn that never took the message is not its answer. Claude writes a `queue-operation` line with the same text when a message is queued mid-turn, before the agent takes it; that line does not count. The search starts at the transcript size at `register`, since a write or park can be reported after the seat took the line.
+A `message_seat` reply is read only from the transcript line that carries the delivery's ref, for written sends too. Claude writes a `queue-operation` line with the same text when a message is queued mid-turn, before the agent takes it; that line does not count. A seat row has no cursor until the line is found: the seat can write it before `register` runs, so a transcript size taken there could lie past it. The search covers the last `FIND_BYTES`; the ref is minted per operation, so no older line matches.
 
 ## end
 
