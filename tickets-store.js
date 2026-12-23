@@ -682,6 +682,7 @@ function mustFixItemLines(mustFixText) {
   if (re.test(firstLine)) {
     const lead = indentWidth(nonEmpty[0]);
     if (!found.some((f) => f.w <= lead)) return null;
+    if (!MUSTFIX_ITEM_RE.test(nonEmpty[1])) return null;
   }
   let top = Infinity;
   for (const f of found) if (f.w < top) top = f.w;
