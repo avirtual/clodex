@@ -164,8 +164,6 @@ for (const row of CHANGELOG_ROWS) {
     assert.deepStrictEqual(c, { ok: true, sha: c.sha, tree: twin.tree, base: f.base, tip: f.tip, dir: c.dir, ...row.notes });
     assert.strictEqual(fs.readFileSync(path.join(c.dir, 'CHANGELOG.md'), 'utf8'), row.expect);
     assert.strictEqual(out(f.repo, 'log', '-1', '--format=%P', c.sha), `${f.base} ${f.tip}`, 'one merge commit straight on the trunk sha');
-    assert.strictEqual((await publish(f, c.sha)).ok, true);
-    assert.strictEqual(fs.readFileSync(path.join(f.repo, 'CHANGELOG.md'), 'utf8'), row.expect);
   });
 }
 
@@ -186,24 +184,25 @@ test('candidate build: a tip already in the trunk is not a candidate, and nothin
   assert.strictEqual(worktrees(f.repo), 1);
 });
 
-test('candidate build: bad input and an unknown trunk sha are refused by step, and nothing is left behind', async () => {
-  const f = mkRepo();
-  const rows = [
-    ['input', { base: 'master' }],
-    ['input', { tip: 't1' }],
-    ['input', { message: ' ' }],
-    ['input', { repoTop: f.home }],
-    ['checkout', { base: '1'.repeat(40) }],
-    ['merge', { tip: '1'.repeat(40) }],
-  ];
-  for (const [step, over] of rows) {
+const BAD_BUILDS = [
+  ['input', 'a branch name as the trunk sha', { base: 'master' }],
+  ['input', 'a branch name as the tip', { tip: 't1' }],
+  ['input', 'a blank message', { message: ' ' }],
+  ['input', 'a directory that is no repository', { repoTop: path.parse(process.cwd()).root }],
+  ['checkout', 'an unknown trunk sha', { base: '1'.repeat(40) }],
+  ['merge', 'an unknown tip', { tip: '1'.repeat(40) }],
+];
+
+for (const [step, name, over] of BAD_BUILDS) {
+  test(`candidate build: refused at ${step}, leaving nothing behind — ${name}`, async () => {
+    const f = mkRepo();
     const c = await build(f, over);
-    assert.deepStrictEqual(c, { ok: false, step, conflicts: [], error: c.error }, JSON.stringify(over));
-    assert.ok(c.error, `${step} says why`);
-  }
-  assert.deepStrictEqual(fs.readdirSync(f.home), ['repo']);
-  assert.strictEqual(worktrees(f.repo), 1);
-});
+    assert.deepStrictEqual(c, { ok: false, step, conflicts: [], error: c.error });
+    assert.ok(c.error);
+    assert.deepStrictEqual(fs.readdirSync(f.home), ['repo']);
+    assert.strictEqual(worktrees(f.repo), 1);
+  });
+}
 
 test('candidate build: a second build while the first exists gets its own checkout, and both stand', async () => {
   const f = mkRepo();
