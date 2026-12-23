@@ -139,6 +139,19 @@ test('lastResult reads the newest result of that ref at that sha from the histor
   assert.deepStrictEqual(hold.lastResult(key, A), { at: 9, ticket: 't1', failing: [] });
 });
 
+test('recordResult adds a result to the history while the hold stands, and says when it could not', () => {
+  const key = mkKey();
+  const { hold } = mk();
+  hold.claim(key, MERGE, HOUR);
+  const result = { sha: A, at: 5, failing: ['old'] };
+  assert.deepStrictEqual(hold.recordResult(key, { merge: MERGE, by: 'ticket-loop', result }), { ok: true });
+  assert.deepStrictEqual(hold.lastResult(key, A), { at: 5, ticket: 't1', failing: ['old'] });
+  const [line] = fs.readFileSync(path.join(path.dirname(key.file), 'history.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepStrictEqual([line.how, line.ref, line.tip, line.merges, line.result], ['pre-merge', key.ref, A, [], result]);
+  assert.strictEqual(hold.read(key).state, 'claimed');
+  assert.strictEqual(hold.recordResult(mkKey(), { merge: MERGE, by: 'ticket-loop', result }).ok, false);
+});
+
 test('keptNames keeps 200 names at most and drops one too long to store whole', () => {
   const { hold } = mk();
   const names = Array.from({ length: 205 }, (_, i) => `n${i}`);
