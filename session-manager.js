@@ -5824,7 +5824,7 @@ function createSessionManager(deps) {
           if (!stepReaders.has(t.root)) stepReaders.set(t.root, this._ticketStepReader(t));
           const role = roleFor(s);
           const live = liveSeatsFor(t);
-          // Same filter as _reconcileTickets: a term missing there shows the ticket on first paint
+          // Same filter as _seatOpenTicket: a term missing there shows the ticket on first paint
           // and drops it at the next reconcile.
           const open = ticketsByRoot.get(t.root).find((tk) => tk.state === 'open' && tk.assignee != null && !tk.parked
             && (tk.assignee === s.name || tk.assignee === role

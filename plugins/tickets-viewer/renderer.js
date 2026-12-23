@@ -782,7 +782,7 @@ module.exports.activate = (rhost) => {
         flag.title = 'The auto-merge was deferred and is still coming. No action needed.';
         meta.appendChild(flag);
       }
-      if (mergeFailed) {
+      if (mergeFailed && !(step && step.code === 'stopped')) {
         const flag = el('span', 'tv-merge-error', `merge failed: ${t.mergeError}`);
         flag.title = 'The merge loop gave up at this step. This ticket needs the lead to merge by hand.';
         meta.appendChild(flag);

@@ -123,3 +123,26 @@ test('_pushTicketSteps, _seatOpenTicket, _broadcastTicketStep: a save that chang
   note();
   assert.deepStrictEqual(pushed(f, 'team-hand').map((s) => stepText(s, 0)), ['rework, round 1']);
 });
+
+test('an open ticket whose spec started no turn pushes the stop, and the lead\'s next assign takes it back', () => {
+  const { f } = verifyLoop('green');
+  assert.strictEqual(f.one().state, 'open', 'ENTER: the seat holds an open ticket');
+  f.m._escalateTicket(f.team, 't1', 'spec-undelivered', 'the seat never started a turn', 'written twice');
+  assert.strictEqual(f.esc().length, 1, 'ENTER: the lead was told');
+  assert.deepStrictEqual(pushed(f, 'team-hand').pop(), { code: 'stopped', text: 'stopped: needs the lead (spec-undelivered)', since: null });
+  f.m._recordTicketEvent(f.team.root, 't1', { kind: 'assign', by: 'lead', to: 'team-hand' });
+  assert.deepStrictEqual(pushed(f, 'team-hand').pop(), { code: 'working', text: 'working', since: null });
+});
+
+test('_runHoldVerify: a verify of a held merge pushes the run before the suite starts', async () => {
+  const deps = teamDeps();
+  const { f, repo } = await merge.heldFixture({ extraDeps: deps }, []);
+  follow(f, deps);
+  merge.plantRunner(repo, 'green');
+  f.broadcasts.length = 0;
+  const real = f.m._verifyLandedMerge.bind(f.m);
+  let before = null;
+  f.m._verifyLandedMerge = (o) => { before = changes(f, 'team-hand'); return real(o); };
+  await merge.leadVerb(f, 'verify');
+  assert.deepStrictEqual(before, ['merged: verifying on master (age)']);
+});

@@ -570,3 +570,19 @@ test('a session-ticket push paints the step on the seat\'s row, and a rebuilt ro
   h.addSessionToSidebar('s', 'claude', '/w');
   assert.match(h.rows[0].innerHTML, /<span class="session-loop"><\/span>/, 'the row has the place the step is painted in');
 });
+
+test('a seat moved into a window keeps the step the window already had, since its snapshot carries none', () => {
+  const row = { dataset: { name: 's' } };
+  const painted = [];
+  const noop = () => {};
+  const env = {
+    markSeatIo: noop, markSeatVoice: noop, createTerminal: () => ({ terminal: null }), addSessionToSidebar: noop, markSeatEffort: noop,
+    refreshSeatMcp: noop, markSeatPosture: noop, sidebarMeta: new Map(), CSS: { escape: (s) => s }, sessionList: { querySelector: () => row },
+    paintTicketStep: (el, step) => painted.push(step && step.text),
+  };
+  const { apply, mount } = new Function(...Object.keys(env), `const ticketSteps = new Map();\n${fnSrc('applyTicketBadge')}\n${fnSrc('mountRestoredSession')}\nreturn { apply: applyTicketBadge, mount: mountRestoredSession };`)(...Object.values(env));
+  apply('s', null, { code: 'review', text: 'in review, round 2', since: null });
+  mount({ name: 's', type: 'claude', cwd: '/w' });
+  mount({ name: 's', type: 'claude', cwd: '/w', ticketStep: null });
+  assert.deepStrictEqual(painted, ['in review, round 2', 'in review, round 2', null]);
+});

@@ -2639,6 +2639,7 @@ function createTicketMethods(deps, shared) {
       const upd = mergeHold.update(key, (r) => (r.state === 'unverified' && r.since === record.since
         ? { ...r, state: 'verifying', ...(trigger === 'boot' && r.cause && r.cause.code === 'crash' ? { auto: { ...r.auto, crash: ((r.auto || {}).crash || 0) + 1 } } : {}), owner: { ...mergeHold.owner(forceHome ? homeMs : totalMs), startedAt: Date.now(), trigger, by, ...(asked ? { forTicket: asked.ticket.id } : {}) } } : null));
       if (!upd.ok) { refuse(`the merge hold on ${target} could not be taken for a run (${upd.error})`); return; }
+      this._pushTicketSteps(team.root);
       this._markHoldBusy(key.file, true);
       try {
         log.info('ticket', `the merge hold on ${key.ref} is verified again at ${tip} (${trigger}, by ${by})${reason ? `: ${oneLineOf(reason)}` : ''}`);

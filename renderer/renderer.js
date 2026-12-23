@@ -10750,7 +10750,7 @@ function mountRestoredSession(entry) {
       item.dataset.attentionMsg = entry.attention.message || '';
     }
     if (entry.compacting) applyCompacting(item, entry.compacting);
-    applyTicketBadge(entry.name, entry.ticket || null, entry.ticketStep || null);
+    applyTicketBadge(entry.name, entry.ticket || null, entry.ticketStep);
   }
   if (terminal) {
     try {

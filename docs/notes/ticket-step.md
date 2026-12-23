@@ -27,3 +27,10 @@ ticket again records no event, hence the comparison with `verifyPhase.since`.
 
 `mergeWaiting: 'merging'` is stamped after the merge commit exists and before the
 hold record says `verifying`.
+
+## lastEscalation
+
+An escalation of an open ticket (`spec-undelivered`, `redirect-undelivered`) ends with
+a board event, not with seat activity: `_escalateTicket` itself stamps
+`lastActivityAt` just after the event. A seat that starts late keeps reading stopped
+until its `done` or a lead verb, as in `openEscalation`.

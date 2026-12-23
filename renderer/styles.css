@@ -741,10 +741,6 @@ html, body {
   background: var(--info);
 }
 
-.session-item[data-loop="stopped"] {
-  box-shadow: inset 3px 0 0 #f97316;
-}
-
 .session-item[data-loop="stopped"] .session-loop {
   color: #f97316;
   font-weight: 700;
@@ -5740,6 +5736,7 @@ body.web-frontend #sidebar-header {
   background: var(--surface-selected);
   box-shadow: none;
 }
+#session-list .session-item[data-loop="stopped"] { box-shadow: inset 3px 0 0 #f97316; }
 #session-list .session-item.active .session-name { font-weight: 600; }
 .session-chip {
   width: 20px;

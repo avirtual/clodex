@@ -1152,7 +1152,7 @@ function flakeMark(t) {
   return `flaky first run: ${names.slice(0, 3).join('; ')}${count > 3 ? ` +${count - 3} more` : ''}`;
 }
 
-const STEP_RESUMES = Object.freeze(['done', 'retry', 'reject', 'respec', 'start', 'home-bypass', 'verify-release', 'merge-hold-release', 'verdict', 'merged', 'accept']);
+const STEP_RESUMES = Object.freeze(['done', 'retry', 'reject', 'respec', 'start', 'assign', 'takeover', 'home-bypass', 'verify-release', 'merge-hold-release', 'verdict', 'merged', 'accept']);
 
 function stepAge(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -1196,6 +1196,8 @@ function readSuiteLock(root, { fs, isAlive }) {
 function suiteStep(t, vp, lock, step) {
   const { holder, queue } = lock || { holder: null, queue: [] };
   const pid = t.runnerPid;
+  const run = t.boxRetry && t.boxRetry.run;
+  if (!pid && run && run.state === 'queued') return step('suite-wait', 'checking: waiting for the suite', run.since);
   if (!pid) return step('checking', 'checking: suite running', vp.since);
   if (holder && holder.pid === pid) return step('checking', 'checking: suite running', Math.max(holder.since, vp.since || 0));
   const at = queue ? queue.indexOf(pid) : -1;
@@ -1206,6 +1208,9 @@ function suiteStep(t, vp, lock, step) {
 
 function mergeStep(t, hold, step) {
   const state = hold ? hold.state : null;
+  const cause = /^merge unverified: (.+)$/s.exec((hold && hold.text) || '');
+  const unverified = step('merge-unverified', `merge not verified${cause ? `: ${cause[1]}` : ''}`);
+  if (state === 'unverified') return unverified;
   if (t.mergeWaiting === 'trunk-held' && (state === null || state === 'claimed')) {
     const { ref, ticket, team } = t.mergeWaitingHold || {};
     const other = ticket && team && t.team && team !== t.team ? ` of team ${team}` : '';
@@ -1217,16 +1222,19 @@ function mergeStep(t, hold, step) {
   }
   if (state === 'claimed') return step('merging', 'accepted: merging');
   if (t.mergeWaiting) return step('merge-queued', 'accepted: merge queued');
-  if (state !== 'unverified' && t.mergeError !== 'unverified') return null;
-  const cause = /^merge unverified: (.+)$/s.exec((hold && hold.text) || '');
-  return step('merge-unverified', `merge not verified${cause ? `: ${cause[1]}` : ''}`);
+  return t.mergeError === 'unverified' ? unverified : null;
+}
+
+function lastEscalation(t) {
+  const last = (Array.isArray(t.events) ? t.events : []).filter((e) => e && (e.kind === 'escalated' || STEP_RESUMES.includes(e.kind))).pop();
+  return last && last.kind === 'escalated' ? last : null;
 }
 
 function stoppedAt(t) {
   if (t.verifyHold) return t.boxRetry ? null : t.verifyHold.step || 'verify';
   if (t.mergeError) return `merge: ${t.mergeError}`;
-  const last = (Array.isArray(t.events) ? t.events : []).filter((e) => e && (e.kind === 'escalated' || STEP_RESUMES.includes(e.kind))).pop();
-  if (!last || last.kind !== 'escalated') return null;
+  const last = lastEscalation(t);
+  if (!last) return null;
   return t.verifyPhase && t.verifyPhase.since > last.at ? null : last.step || 'the loop';
 }
 
@@ -1235,10 +1243,13 @@ function ticketStep(t, hold, lock, now) {
     const at = Number.isFinite(since) && since > 0 ? since : null;
     return { code, text: at === null ? text : `${text} (${stepAge(now - at)})`, since: at };
   };
+  const stopped = (at) => step('stopped', `stopped: needs the lead (${at})`);
   if (!t || (t.state !== 'open' && t.state !== 'done')) return null;
   if (t.state === 'open') {
     const unstarted = 'startedAt' in t && t.startedAt == null && !t.role && !(t.worktree && t.worktree.path);
     if (!t.assignee || t.parked || t.undeliveredAt || unstarted) return null;
+    const last = lastEscalation(t);
+    if (last) return stopped(last.step || 'the loop');
     const round = Number(t.reworkRound) || 0;
     return round ? step('rework', `rework, round ${round}`) : step('working', 'working');
   }
@@ -1246,7 +1257,7 @@ function ticketStep(t, hold, lock, now) {
   const merge = mergeStep(t, hold, step);
   if (merge) return merge;
   const stop = stoppedAt(t);
-  if (stop) return step('stopped', `stopped: needs the lead (${stop})`);
+  if (stop) return stopped(stop);
   const vp = t.verifyPhase && typeof t.verifyPhase === 'object' ? t.verifyPhase : null;
   if (t.loopStep === 'verify' || t.loopStep === 'review') {
     if (vp && vp.phase === 'suite') return suiteStep(t, vp, lock, step);
