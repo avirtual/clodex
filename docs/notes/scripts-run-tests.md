@@ -107,7 +107,7 @@ leaves a green run untotalled.
 Node's TAP reporter names no file for a test that ran: a file appears as a point
 only when it executed nothing (measured on node 25.8.1), so the offender's file
 comes from the junit reporter's `file` attribute, matched on name and duration.
-That reporter double-escapes `"` as `&amp;quot;`, hence `&amp;` decoded first.
+That reporter writes both `"` and a literal `&quot;` as `&amp;quot;`: `quotAsJunit` folds them alike.
 
 ## RUN_TIMEOUT_MS
 

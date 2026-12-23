@@ -93,7 +93,8 @@ fails as one ETIMEDOUT test instead of stalling the run.
 
 A test over six seconds fails the run unless `test/slow-tests.json` lists it; a slow
 test is re-timed alone before it fails the run, so a loaded box does not fail a
-green branch.
+green branch. A name holding `>`, `<`, `&`, quotes or their XML escapes is re-timed like any other.
+A re-run that gives no time prints `SLOW (re-run gave no time): <n>ms <name> — <reason>` and the test stays failed.
 
 ## A hand's own run includes the tests that scan a changed folder
 
