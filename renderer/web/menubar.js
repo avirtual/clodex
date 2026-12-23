@@ -99,6 +99,7 @@ function buildMenus(ctx) {
       items: async () => [
         { label: 'New Workspace', run: () => newWorkspace() },
         { label: 'New Session…', accel: `${ACCEL_ALT}T`, run: () => emit('request-open-new-dialog') },
+        { label: 'Messages…', run: () => emit('request-open-messages') },
         { sep: true },
         { label: 'Rename Workspace…', run: () => emit('request-rename-workspace') },
         { label: 'Preferences…', run: () => emit('request-open-preferences') },

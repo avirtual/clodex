@@ -465,7 +465,7 @@ html, body {
 /* The `#inbox-open, #sidebar-footer [data-plugin-footer]` rule's `display: flex`
    beats the UA's `[hidden] { display: none }`, so the host's `el.hidden = true`
    needs this rule to actually hide anything. */
-#files-toggle[hidden], #messages-open[hidden], #sidebar-footer [data-plugin-footer][hidden] { display: none; }
+#files-toggle[hidden], #sidebar-footer [data-plugin-footer][hidden] { display: none; }
 
 .inbox-count {
   margin-left: auto;

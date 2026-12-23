@@ -324,6 +324,7 @@ function connect() {
     pending.clear();
     outbox = outbox.filter((f) => f.t !== 'invoke');
     for (const p of dropped) p.reject(new Error('socket closed'));
+    window.dispatchEvent(new Event('clodex-web-disconnected'));
     showBanner(everWelcomed ? 'Disconnected — reconnecting…' : 'Connecting…');
     scheduleReconnect();
   };

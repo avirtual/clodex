@@ -5926,7 +5926,7 @@ const { openSelectionPopover, refreshSelectionBadge: doRefreshSelectionBadge } =
   getActiveSession: () => activeSession,
 });
 refreshSelectionBadge = doRefreshSelectionBadge;
-const dmRoute = createDmRoute({ api: window.api, desktop: !(window.__CLODEX_WEB__ || !window.require) });
+const dmRoute = createDmRoute({ api: window.api });
 const { appendIpcEntry } = createIpcLog({ host: drawerHost, openFilePeek, showToast, dmRoute });
 dmRoute.refresh();
 // Registered after the log, so the log stays the boot-active tab (drawer-host
@@ -7738,16 +7738,11 @@ peersOverlay.addEventListener('mousedown', (e) => { if (e.target === peersOverla
 window.api.onRequestOpenPeersDialog(() => openPeersDialog());
 const operatorClientsDialog = createOperatorClientsDialog({ api: window.api, doc: document, clipboard: navigator.clipboard });
 window.api.onRequestOpenOperatorClients(() => operatorClientsDialog.open());
-if (!(window.__CLODEX_WEB__ || !window.require)) {
-  const messagesDialog = createMessagesDialog({ api: window.api, doc: document, onUnread: (n) => paintMessagesUnread(n) });
-  window.api.onRequestOpenMessages(() => messagesDialog.open());
-  window.api.onMessagesChanged((m) => messagesDialog.onChanged(m));
-  const messagesBtn = document.getElementById('messages-open');
-  if (messagesBtn) {
-    messagesBtn.hidden = false;
-    messagesBtn.addEventListener('click', () => messagesDialog.open());
-  }
-}
+const messagesDialog = createMessagesDialog({ api: window.api, doc: document, onUnread: (n) => paintMessagesUnread(n) });
+window.api.onRequestOpenMessages(() => messagesDialog.open());
+window.api.onMessagesChanged((m) => messagesDialog.onChanged(m));
+window.addEventListener('clodex-web-disconnected', () => messagesDialog.close());
+document.getElementById('messages-open').addEventListener('click', () => messagesDialog.open());
 
 function paintMessagesUnread(n) {
   const badge = document.getElementById('messages-unread');

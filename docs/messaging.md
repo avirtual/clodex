@@ -1132,9 +1132,10 @@ re-delivered as a message from its sender.
 read as that word plus `(last known)`; `sent` reads `accepted by peer`, never
 as read.
 
-**Operator view: File ▸ Messages.** The desktop app's Messages dialog
-(`renderer/lib/messages-dialog.js`, also opened by the sidebar footer's
-Messages button) reads every row, with no participant filter, through
+**Operator view: File ▸ Messages.** The Messages dialog, the same one in the
+desktop app and on a node's web page (`renderer/lib/messages-dialog.js`, also
+opened by the sidebar footer's Messages button), reads every row of the store of
+the host that serves it, with no participant filter, through
 `dm-store.js` `searchAll({ query, name, peer, kind, sinceTs, limit, beforeId })`
 and `getAny(id)`, a separate pair from the seat reader's `search` / `get`.
 It offers words (quoted by `ftsQuery`, as above; empty lists by time), a
@@ -1153,9 +1154,10 @@ have their outcome drawn in the error colour.
 each `record` that stores a row and each `outcome` that changes one sends
 `messages:changed` with the row's metadata only, `{ id, ts, kind, from,
 fromPeer, to, toPeer, outcome, bytes }` (no body, no snippet), through
-session-manager `_broadcastDesktop`. That reaches only windows registered with
-`registerWindow(id, win, { desktop: true })` (main.js); the web host's
-handles, the phone server's SSE, the plugin event bus and peers never get it.
+session-manager `_broadcastToMessageReaders`. That reaches only windows
+registered with `{ desktop: true }` (main.js) or `{ messages: true }` (the web
+host, whose handles fan out to connections past the hello only); the phone
+server's SSE, the plugin event bus and peers never get it.
 An open view on its first page inserts a matching new row on top (participant
 and since filters apply) or updates a listed row's outcome; with search words
 active it shows a "new messages: refresh" line instead. Events are coalesced
@@ -1164,7 +1166,7 @@ button counts rows recorded while the view is closed (`outcome` still null,
 the operator's own panel messages excluded), shown up to `99+` and reset on
 open.
 
-*IPC traffic log.* On the desktop, while the store is on, the traffic log
+*IPC traffic log.* While the store is on, the traffic log
 (renderer/ipc-log.js) does not draw `ipc-message` entries of `.type` `dm`
 (refusals included: each is a stored row with outcome `refused:<code>`) nor
 a `spill` entry whose `verb` is `dm`. A `dm` entry marked `unstored: true` is
@@ -1172,20 +1174,45 @@ still drawn: a relay passing through this host and an inbound dm that was not
 captured (a system sender, or a failed capture). The renderer reads the
 store's state (`messages:stats`: on means available and retain days not 0) at
 start and after Preferences are saved; when the store is off or unavailable
-every dm is drawn as before. The web frontend has no Messages view and keeps
-drawing dms. The host still broadcasts every dm entry. The log's export omits
+every dm is drawn as before. The web page follows the same rule from the same
+`messages:stats`; a renderer whose sender is refused the store draws every dm.
+The host still broadcasts every dm entry. The log's export omits
 what the log omits and heads the file with a line saying the direct messages
 are under File ▸ Messages. The first hidden dm shows one dismissible line
 "Direct messages are now under File ▸ Messages", remembered in ui settings
 `messagesMovedHint`.
 
 *Who can reach it.* Only the IPC channels `messages:stats`,
-`messages:search` and `messages:get` (ipc-handlers.js), and each refuses any
-sender whose surface is not `desktop`, so the web and phone frontends get an
-error. The web menu bar has no route and the web bundle never builds the
-dialog. No intent, exec command, clodexctl verb, remote route, peer-wire call
-or plugin API reaches `searchAll` / `getAny` (pinned in
-`test/messages-view.test.js`).
+`messages:search` and `messages:get` (ipc-handlers.js), all read-only. Each
+answers the desktop renderer, and a web connection that can type into this
+node's seat terminals: web-host.js `canWriteTerminals` is the one check, used
+both to admit a connection's frames (terminal input among them) and to answer
+these channels (`terminalWriteOfSender`). So whoever can type into this node's
+seats from the web page can read its stored dms, all of them, including those
+of deleted seats and other workspaces; the workspace a page names changes
+nothing. A node with no web token delegates that to whoever can reach its
+address, tunnel or proxy. A stricter gate would protect nothing, since such a
+client can already have a seat read the store. A connection with a wrong token
+or no hello gets nothing, and the phone page has no Messages view and no route
+to it.
+
+*Code in the page.* Code running in the page, the renderer halves of plugins
+included, can call whatever the page can call, these three channels among them:
+the same trust model as the desktop renderer. No route or API was added for
+plugins, and no intent, exec command, clodexctl verb, remote route, peer-wire
+call or plugin API reaches `searchAll` / `getAny` (pinned in
+`test/messages-view.test.js`; the web gate in `test/messages-web.test.js`).
+
+*Limits and errors.* On every surface a search field over 4096 characters is
+refused, a page is at most 200 rows (the view asks for 50) and a reply at most
+1 MiB of rows: a page over it drops its oldest rows, which the next page then
+returns. The list carries snippets only; a whole body comes from
+`messages:get`. A read that fails answers a fixed sentence, never the
+exception text or a path; the detail is in the host's log.
+
+*In the browser.* Fetched rows and bodies live in the open dialog only: nothing
+goes to browser storage, and the dialog is closed and emptied when the page's
+socket drops (`clodex-web-disconnected`, fired by renderer/web/api-shim.js).
 
 ## Invariants (do not break)
 

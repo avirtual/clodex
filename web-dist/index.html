@@ -693,7 +693,6 @@ body {
   color: var(--accent);
 }
 #files-toggle[hidden],
-#messages-open[hidden],
 #sidebar-footer [data-plugin-footer][hidden] {
   display: none;
 }
@@ -11008,7 +11007,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         <span class="footer-label">Requests</span>
         <span class="inbox-count zero" id="inbox-count">0</span>
       </button>
-      <button id="messages-open" data-tip="Every direct message stored on this host: search it, see who sent what to whom and whether it arrived" type="button" hidden>
+      <button id="messages-open" data-tip="Every direct message stored on this host: search it, see who sent what to whom and whether it arrived" type="button">
         <span class="footer-glyph">&#9783;</span>
         <span class="footer-label">Messages</span>
         <span class="inbox-count" id="messages-unread" hidden></span>
@@ -13524,6 +13523,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
           pending.clear();
           outbox = outbox.filter((f) => f.t !== "invoke");
           for (const p of dropped) p.reject(new Error("socket closed"));
+          window.dispatchEvent(new Event("clodex-web-disconnected"));
           showBanner(everWelcomed ? "Disconnected \u2014 reconnecting\u2026" : "Connecting\u2026");
           scheduleReconnect();
         };
@@ -13993,6 +13993,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             items: async () => [
               { label: "New Workspace", run: () => newWorkspace() },
               { label: "New Session\u2026", accel: `${ACCEL_ALT}T`, run: () => emit("request-open-new-dialog") },
+              { label: "Messages\u2026", run: () => emit("request-open-messages") },
               { sep: true },
               { label: "Rename Workspace\u2026", run: () => emit("request-rename-workspace") },
               { label: "Preferences\u2026", run: () => emit("request-open-preferences") },
@@ -49148,12 +49149,11 @@ ${m.body}`;
       function storeOnOf(st) {
         return !!(st && st.ok === true && st.available === true && st.retainDays !== 0);
       }
-      function createDmRoute({ api, desktop }) {
+      function createDmRoute({ api }) {
         let storeOn = false;
         let hintSeen = true;
         let gen = 0;
         async function refresh() {
-          if (desktop !== true) return storeOn;
           const mine = ++gen;
           let st = null;
           let s = null;
@@ -49168,14 +49168,14 @@ ${m.body}`;
           return storeOn;
         }
         function decide(msg) {
-          if (desktop !== true || !ipcDmHidden(msg, storeOn)) return "draw";
+          if (!ipcDmHidden(msg, storeOn)) return "draw";
           if (hintSeen) return "hide";
           hintSeen = true;
           Promise.resolve().then(() => api.setSettings({ [HINT_SETTING]: true })).catch(() => {
           });
           return "hint";
         }
-        return { refresh, decide, storeOn: () => desktop === true && storeOn };
+        return { refresh, decide, storeOn: () => storeOn };
       }
       module.exports = { createDmRoute, storeOnOf, HINT_SETTING };
     }
@@ -63245,7 +63245,7 @@ Click for live activity`;
         getActiveSession: () => activeSession
       });
       refreshSelectionBadge = doRefreshSelectionBadge;
-      var dmRoute = createDmRoute({ api: window.api, desktop: !(window.__CLODEX_WEB__ || !window.require) });
+      var dmRoute = createDmRoute({ api: window.api });
       var { appendIpcEntry } = createIpcLog({ host: drawerHost, openFilePeek, showToast, dmRoute });
       dmRoute.refresh();
       var {
@@ -65066,16 +65066,11 @@ ${res.stderr}` : "");
       window.api.onRequestOpenPeersDialog(() => openPeersDialog());
       var operatorClientsDialog = createOperatorClientsDialog({ api: window.api, doc: document, clipboard: navigator.clipboard });
       window.api.onRequestOpenOperatorClients(() => operatorClientsDialog.open());
-      if (!(window.__CLODEX_WEB__ || !window.require)) {
-        const messagesDialog = createMessagesDialog({ api: window.api, doc: document, onUnread: (n) => paintMessagesUnread(n) });
-        window.api.onRequestOpenMessages(() => messagesDialog.open());
-        window.api.onMessagesChanged((m) => messagesDialog.onChanged(m));
-        const messagesBtn = document.getElementById("messages-open");
-        if (messagesBtn) {
-          messagesBtn.hidden = false;
-          messagesBtn.addEventListener("click", () => messagesDialog.open());
-        }
-      }
+      var messagesDialog = createMessagesDialog({ api: window.api, doc: document, onUnread: (n) => paintMessagesUnread(n) });
+      window.api.onRequestOpenMessages(() => messagesDialog.open());
+      window.api.onMessagesChanged((m) => messagesDialog.onChanged(m));
+      window.addEventListener("clodex-web-disconnected", () => messagesDialog.close());
+      document.getElementById("messages-open").addEventListener("click", () => messagesDialog.open());
       function paintMessagesUnread(n) {
         const badge = document.getElementById("messages-unread");
         if (!badge) return;

@@ -125,11 +125,11 @@ All `peer-*` (except `peer-disabled`/`peer-visible`/`peer-tunnel`/`peer-web-tunn
 seam if a web host ever needs to intercept peer events before the fan-out — but
 today it already ends in `_broadcast`, so no change is needed.
 
-### Desktop only (via `_broadcastDesktop`)
+### Message readers only (via `_broadcastToMessageReaders`)
 
 | Channel | Payload | Emitter(s) |
 |---|---|---|
-| `messages:changed` | `{id, ts, kind, from, fromPeer, to, toPeer, outcome, bytes}` — a message-store row was recorded or its outcome changed; metadata only, never the body or a snippet. Desktop only: sent by session-manager `_broadcastDesktop` to windows registered with `{ desktop: true }`, so the web host, the phone SSE, plugins and peers never get it. The Messages view inserts or updates the row; the footer button counts new ones | engine (`withDmEvents` around `createDmStore`) |
+| `messages:changed` | `{id, ts, kind, from, fromPeer, to, toPeer, outcome, bytes}` — a message-store row was recorded or its outcome changed; metadata only, never the body or a snippet. Sent by session-manager `_broadcastToMessageReaders` to windows registered with `{ desktop: true }` (main.js) or `{ messages: true }` (web-host.js), so the phone SSE, the plugin event bus and peers never get it. The Messages view inserts or updates the row; the footer button counts new ones | engine (`withDmEvents` around `createDmStore`) |
 
 ## C. Sender-token channels (Phase-1 opaque token)
 
@@ -182,8 +182,7 @@ them.
   `request-open-preferences`, `request-open-peers-dialog`,
   `request-open-operator-clients` (Window ▸ Operator Clients…; the browser menu
   bar has no route to it, since the `opClients:*` channels answer the desktop only),
-  `request-open-messages` (File ▸ Messages…; desktop only, since the `messages:*`
-  channels answer the desktop only),
+  `request-open-messages` (File ▸ Messages…; the browser menu bar has the same row),
   `request-open-peer-session` (`id, name`), `request-open-exec-drawer`
   (`name`), `request-open-mcp-drawer` (`name`), `request-open-inbox-drawer`, `request-open-ipc-log`,
   `request-rename-workspace`, `request-switch-session` (`name` — session-manager

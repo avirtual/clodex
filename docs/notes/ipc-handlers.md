@@ -36,6 +36,14 @@ the socket was accepted. The other six `accounts:*` channels are not gated.
 Unverified: a client behind a published Docker port likely arrives from the
 bridge gateway, not loopback, so `http://localhost:<port>` would be refused.
 
+## terminalWriteOfSender
+
+The `messages:*` reads answer the desktop surface or a sender this dep answers
+exactly `true` for; an absent dep refuses. web-host.js answers it from
+`canWriteTerminals`, the check that also admits `pty-input` frames, so a web
+connection that can type into a seat reads the store and any other does not.
+Do not replace it with a surface test or `viewerOnHost`.
+
 ## envLockedSettings
 
 The predicate is the coercer each resolver uses, not "the variable is set". Both

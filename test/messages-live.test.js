@@ -30,15 +30,17 @@ function hostRig({ retainDays = 90 } = {}) {
   const m = mk({ log: quietLog });
   const desk = fakeWin();
   const web = fakeWin();
+  const reader = fakeWin();
   m.registerWindow('ws-desk', desk, { desktop: true });
   m.registerWindow('ws-web', web);
+  m.registerWindow('ws-reader', reader, { messages: true });
   const broadcastChannels = [];
   const realBroadcast = m._broadcast.bind(m);
   m._broadcast = (ch, ...a) => { broadcastChannels.push(ch); realBroadcast(ch, ...a); };
   const dir = mkTmpRoot('clx-msglive-');
   const raw = createDmStore({ dbPath: path.join(dir, 'dm-store.sqlite'), fs, maskSecrets, log: quietLog, now: () => T0, getRetainDays: () => retainDays });
-  const store = withDmEvents(raw, (meta) => m._broadcastDesktop(MESSAGES_CHANGED, meta));
-  return { m, desk, web, broadcastChannels, store };
+  const store = withDmEvents(raw, (meta) => m._broadcastToMessageReaders(MESSAGES_CHANGED, meta));
+  return { m, desk, web, reader, broadcastChannels, store };
 }
 
 const ROW = { kind: 'dm', fromName: 'alice', fromGen: 1, fromPeer: null, toName: 'bob', toGen: null, toPeer: 'box', team: 't', ts: T0, body: 'zebra quartz lantern' };
@@ -67,16 +69,17 @@ test('event: a store switched off records nothing and sends nothing', (t) => {
   assert.deepStrictEqual(desk.sent, []);
 });
 
-test('closed door: the web and phone server never get the event — a window registered without the desktop flag is skipped', (t) => {
-  const { desk, web, store } = hostRig();
+test('closed door: the phone server never gets the event, and a window registered as neither desktop nor message reader is skipped', (t) => {
+  const { desk, web, reader, store } = hostRig();
   t.after(() => store.close());
   store.record(ROW);
   assert.strictEqual(desk.sent.length, 1, 'ENTER: the desktop window got it');
   assert.deepStrictEqual(web.sent, []);
+  assert.deepStrictEqual(reader.sent, desk.sent);
   assert.match(src('main.js'), /manager\.registerWindow\(workspaceId, win, \{ desktop: true \}\);/);
-  assert.match(src('web-host.js'), /manager\.registerWindow\(conn\.workspaceId, h\);/);
+  assert.match(src('web-host.js'), /manager\.registerWindow\(conn\.workspaceId, h, \{ messages: true \}\);/);
   assert.ok(src('remote.js').includes("this._broadcast('assistant', { rev });"), 'ENTER: the phone SSE fan-out is remote.js _broadcast');
-  assert.ok(!/messages:changed|MESSAGES_CHANGED|_broadcastDesktop/.test(src('remote.js') + src('remote-wiring.js') + src('web-host.js')));
+  assert.ok(!/messages:changed|MESSAGES_CHANGED|_broadcastToMessageReaders/.test(src('remote.js') + src('remote-wiring.js') + src('web-host.js')));
 });
 
 test('closed door: the plugin event bus and peers never get the event — it does not ride _broadcast', (t) => {
@@ -88,10 +91,10 @@ test('closed door: the plugin event bus and peers never get the event — it doe
   assert.deepStrictEqual(broadcastChannels, []);
   let out = '';
   try {
-    out = execFileSync('git', ['grep', '-l', '-E', 'messages:changed|MESSAGES_CHANGED|_broadcastDesktop', '--', '*.js', ':!test/**'], { cwd: REPO, encoding: 'utf8' });
+    out = execFileSync('git', ['grep', '-l', '-E', 'messages:changed|MESSAGES_CHANGED|_broadcastToMessageReaders', '--', '*.js', ':!test/**'], { cwd: REPO, encoding: 'utf8' });
   } catch (e) { if (e.status !== 1) throw e; }
   assert.deepStrictEqual(out.split('\n').filter(Boolean).sort(), ['api-contract.js', 'dm-store.js', 'engine.js', 'session-manager.js']);
-  assert.ok(src('engine.js').includes('}), (m) => manager._broadcastDesktop(MESSAGES_CHANGED, m));'));
+  assert.ok(src('engine.js').includes('}), (m) => manager._broadcastToMessageReaders(MESSAGES_CHANGED, m));'));
   assert.deepStrictEqual(API_CONTRACT.filter((r) => r.channel === 'messages:changed'), [{ name: 'onMessagesChanged', kind: 'on', channel: 'messages:changed' }]);
 });
 
@@ -158,8 +161,8 @@ const TRAFFIC = [
   [undefined, { kind: 'peer-control' }, true],
 ];
 
-test('traffic: with the store on, the desktop log drops stored dms and their spill link and draws every other type', async () => {
-  const route = createDmRoute({ api: apiWith({ stats: ON, settings: { [HINT_SETTING]: true } }), desktop: true });
+test('traffic: with the store on, the log drops stored dms and their spill link and draws every other type', async () => {
+  const route = createDmRoute({ api: apiWith({ stats: ON, settings: { [HINT_SETTING]: true } }) });
   await route.refresh();
   for (const [type, extra, drawn] of TRAFFIC) {
     const msg = { type, from: 'a', to: 'b', body: 'x', ...extra };
@@ -181,7 +184,7 @@ function apiWith(state) {
 
 test('fallback: store on hides dm rows, store off or unavailable draws them, in both directions', async () => {
   const state = { stats: ON, settings: { [HINT_SETTING]: true } };
-  const route = createDmRoute({ api: apiWith(state), desktop: true });
+  const route = createDmRoute({ api: apiWith(state) });
   const dm = { type: 'dm', from: 'a', to: 'b', body: 'x' };
   assert.strictEqual(route.decide(dm), 'draw', 'before the store state is known');
   await route.refresh();
@@ -195,27 +198,17 @@ test('fallback: store on hides dm rows, store off or unavailable draws them, in 
   state.stats = { ok: true, available: false, retainDays: 90 };
   await route.refresh();
   assert.strictEqual(route.decide(dm), 'draw');
-  state.stats = { ok: false, error: 'the message store is read from the desktop app only' };
+  state.stats = { ok: false, error: 'the message store is not readable from this connection' };
   await route.refresh();
   assert.strictEqual(route.decide(dm), 'draw');
 });
 
 test('fallback: the renderer reads the store state at start and again when Preferences are saved', () => {
   const r = src('renderer/renderer.js');
-  assert.ok(r.includes('const dmRoute = createDmRoute({ api: window.api, desktop: !(window.__CLODEX_WEB__ || !window.require) });\n'
+  assert.ok(r.includes('const dmRoute = createDmRoute({ api: window.api });\n'
     + 'const { appendIpcEntry } = createIpcLog({ host: drawerHost, openFilePeek, showToast, dmRoute });\ndmRoute.refresh();'));
   assert.match(r, /async function writePrefsSettings\(\) \{[\s\S]*?await dmRoute\.refresh\(\);\n\}/);
   assert.match(src('renderer/ipc-log.js'), /function appendIpcEntry\(msg\) \{\n {4}const verdict = dmRoute \? dmRoute\.decide\(msg\) : 'draw';\n {4}if \(verdict !== 'draw'\) \{/);
-});
-
-test('web: the web and phone traffic view keeps drawing dms and never asks for the store state', async () => {
-  const api = apiWith({ stats: ON, settings: {} });
-  const route = createDmRoute({ api, desktop: false });
-  await route.refresh();
-  assert.strictEqual(route.decide({ type: 'dm', from: 'a', to: 'b', body: 'x' }), 'draw');
-  assert.strictEqual(route.decide({ type: 'spill', verb: 'dm', from: 'clodex', to: 'a', body: 'x' }), 'draw');
-  assert.strictEqual(route.storeOn(), false);
-  assert.deepStrictEqual(api.calls, []);
 });
 
 test('export: with the store on the saved log says where the direct messages went; off, it says nothing', () => {
@@ -228,7 +221,7 @@ test('export: with the store on the saved log says where the direct messages wen
 
 test('hint: the first dm the log would have drawn shows the moved line once, remembered in ui settings', async () => {
   const api = apiWith({ stats: ON, settings: {} });
-  const route = createDmRoute({ api, desktop: true });
+  const route = createDmRoute({ api });
   await route.refresh();
   assert.strictEqual(route.decide({ type: 'notify', from: 'a', to: 'user', body: 'x' }), 'draw');
   assert.strictEqual(route.decide({ type: 'dm', from: 'a', to: 'b', body: 'x' }), 'hint');
@@ -237,7 +230,7 @@ test('hint: the first dm the log would have drawn shows the moved line once, rem
   await Promise.resolve();
   assert.deepStrictEqual(api.calls.filter((c) => Array.isArray(c)), [['setSettings', { messagesMovedHint: true }]]);
   assert.strictEqual(DM_MOVED_LINE, 'Direct messages are now under File ▸ Messages');
-  const later = createDmRoute({ api: apiWith({ stats: ON, settings: { messagesMovedHint: true } }), desktop: true });
+  const later = createDmRoute({ api: apiWith({ stats: ON, settings: { messagesMovedHint: true } }) });
   await later.refresh();
   assert.strictEqual(later.decide({ type: 'dm', from: 'a', to: 'b', body: 'x' }), 'hide');
 });

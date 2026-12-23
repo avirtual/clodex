@@ -1620,7 +1620,7 @@ function createSessionManager(deps) {
 
     registerWindow(workspaceId, win, opts) {
       this.windows.set(workspaceId, win);
-      if (opts && opts.desktop === true && win) (this._desktopWindows || (this._desktopWindows = new WeakSet())).add(win);
+      if (opts && (opts.desktop === true || opts.messages === true) && win) (this._messageReaders || (this._messageReaders = new WeakSet())).add(win);
     }
 
     unregisterWindow(workspaceId) {
@@ -1781,11 +1781,11 @@ function createSessionManager(deps) {
       }
     }
 
-    _broadcastDesktop(channel, ...args) {
-      const desktop = this._desktopWindows;
-      if (!desktop) return;
+    _broadcastToMessageReaders(channel, ...args) {
+      const readers = this._messageReaders;
+      if (!readers) return;
       for (const w of this.allLiveWindows()) {
-        if (desktop.has(w)) w.webContents.send(channel, ...args);
+        if (readers.has(w)) w.webContents.send(channel, ...args);
       }
     }
 

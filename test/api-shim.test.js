@@ -54,7 +54,7 @@ function loadShim({ search = '?workspace=w1', hostname = 'localhost' } = {}) {
   const prev = {
     window: global.window, document: global.document, location: global.location, WebSocket: global.WebSocket,
   };
-  global.window = {};
+  global.window = new EventTarget();
   global.document = fakeDocument();
   // `hostname` is where the browser thinks IT is, and the t445 rule reads it —
   // the default keeps every pre-t445 test in its original topology (a browser on
@@ -118,6 +118,19 @@ test('invoke sends an id\'d request and resolves on the matching reply', async (
     assert.deepEqual(inv.args, [], 'no args for listSessions');
     ws.onmessage({ data: JSON.stringify({ t: 'reply', id: inv.id, ok: true, value: [{ name: 'a' }] }) });
     assert.deepEqual(await p, [{ name: 'a' }], 'promise resolves with the reply value');
+  } finally { restore(); }
+});
+
+test('a dropped socket fires clodex-web-disconnected on the window, once per drop', async () => {
+  const { ws, restore } = await connected();
+  try {
+    let drops = 0;
+    global.window.addEventListener('clodex-web-disconnected', () => { drops += 1; });
+    assert.strictEqual(drops, 0);
+    const realSetTimeout = global.setTimeout;
+    global.setTimeout = () => 0;
+    try { ws.close(); } finally { global.setTimeout = realSetTimeout; }
+    assert.strictEqual(drops, 1);
   } finally { restore(); }
 });
 

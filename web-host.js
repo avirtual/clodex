@@ -74,6 +74,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   const checkToken = (provided) => gate.check(provided);
   const tokenFromReq = (req) => gate.fromReq(req);
   const refusing = !gate.configured && !isLoopbackHost(host) && !insecure;
+  const canWriteTerminals = (conn) => !!conn && conn.authed === true;
   const foreignOrigin = (req) => (!gate.configured && !originAllowed(req, { ipHost: insecure })) || originMismatch(req) !== null;
 
   function fanEvent(workspaceId, channel, args) {
@@ -113,7 +114,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     if (first) {
       const h = handleFor(conn.workspaceId);
       workspaceHandles.set(conn.workspaceId, h);
-      manager.registerWindow(conn.workspaceId, h);
+      manager.registerWindow(conn.workspaceId, h, { messages: true });
     }
   }
 
@@ -279,6 +280,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     enableAccounts: true,
     enablePluginAdmin: false,
     enableOpAssistant: false,
+    terminalWriteOfSender: (e) => canWriteTerminals(e && e.sender && e.sender.conn),
     secureTransportOfSender: (e) => (e && e.sender && e.sender.conn && e.sender.conn.secureTransport) === true,
   };
   (registerHandlers || require('./ipc-handlers').registerIpcHandlers)(deps);
@@ -293,7 +295,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   });
 
   function onFrame(conn, frame) {
-    if (!conn.authed) {
+    if (!canWriteTerminals(conn)) {
       if (!frame || frame.t !== 'hello' || !checkToken(frame.token)) { conn.ws.close(); return; }
       conn.authed = true;
       conn.workspaceId = frame.workspaceId || DEFAULT_WORKSPACE_ID;
