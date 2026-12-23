@@ -957,7 +957,7 @@ function registerIpcHandlers(deps) {
     log,
   });
   if (manager) manager._transcriptWatches = transcriptSpike;
-  handle('transcript:pull',(_e, name, since) => {
+  handle('transcript:pull', (_e, name, since) => {
     const s = manager.sessions.get(name);
     if (!s || s._dead || !isAgentType(s.agentType)) { transcriptSpike.drop(name); return { ok: false, reason: 'not-agent' }; }
     const res = transcriptSpike.pull(name);
