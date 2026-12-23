@@ -15,4 +15,5 @@ An operator instruction pasted without quote marks cannot be told from a typed o
 An unclosed quote mark refuses the whole message, because the words after it may be the quotation.
 
 ## clausesOf
-A line break or a semicolon after a line that is still open ("if the build fails", "please do not") does not start a new clause; splitting there would turn the end of that sentence into an instruction.
+A line break, a semicolon or an ellipsis after text that is still open ("if the build fails", "please do not"), blank lines included, does not start a new clause; splitting there would turn the end of that sentence into an instruction.
+A full stop does not close an "if" sentence that has no comma: it is a condition whose comma was typed as a full stop.
