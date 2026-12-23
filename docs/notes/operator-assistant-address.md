@@ -20,3 +20,8 @@ A full stop, `?` or `!` does not close an "if", "when" or "after" sentence that 
 
 ## strayMachine
 A machine the grammar cannot read as `NAME@LABEL` or `NAME on LABEL` refuses the send when it stands beside the seat name: in brackets, between commas, or in "that is on LABEL". A machine that is part of the text ("tell NAME that LABEL is down") does not, so "tell NAME that LABEL runs to stop" binds too: the two have one shape.
+
+## objectAt
+`payload` is set when a direct verb (`tell`, `ask`, `message`, `msg`, `ping`, `notify`, `remind`) is followed by the name, or `NAME@LABEL`, and then a colon. Everything after that colon is message text: a final `?`, an unclosed quote mark, and words that take back, set a condition or report no longer refuse. `send ... to NAME:`, `let NAME know:`, `NAME seat:` and `NAME on LABEL:` do not get this.
+A second instruction after the colon that names another destination still refuses as `several`: "ask X: is it green? Ask Y: is it merged?" is two sends, and nothing in the wording tells it from one text.
+With no roster a label with spaces cannot be read whole, so after an unknown machine a colon anywhere on the line counts; a stricter test makes `mayBind` skip a message that binds. With a roster an unknown machine refuses in any case.

@@ -149,6 +149,91 @@ table('a question, a report, a negation, a condition or a third party never bind
   ['', 'no: no instruction'],
 ]);
 
+table('after "VERB NAME:" at the start of a sentence, everything is message text', [
+  ['ask mapper: is it green?', M],
+  ['Ask mapper: is it green? Is it merged?', M],
+  ['ask mapper : is it green?', M],
+  ['please ask mapper: is it green?', M],
+  ['can you ask mapper: is it green?', M],
+  ['The build is red. Ask mapper: is it fixed?', M],
+  ['tell the seat mapper: is it green?', M],
+  ['ask mapper:\nis it green?', M],
+  ['ask scribe@box2: is it green?', 'scribe peer-box'],
+  ['ask scribe@home: is it green?', 'scribe node-home'],
+  ['ask scribe @box2 : is it green?', 'scribe peer-box'],
+  ['tell scribe@box2: forget it. Never mind.', 'scribe peer-box'],
+  ['tell mapper: actually, do not merge', M],
+  ['tell mapper: the run is red. Never mind.', M],
+  ["ask mapper: is it green? No, wait. Don't send it yet.", M],
+  ['tell mapper: the fix is in. Forget what I said, and scratch that.', M],
+  ['ask mapper: what if the build is red?', M],
+  ['tell mapper: if it is red, stop. Unless it is late.', M],
+  ['ask mapper: how does that sound? That is what welder wrote.', M],
+  ['tell mapper: here is the draft: it is done, he said', M],
+  ['ask mapper: is welder done? Tell him to wait.', M],
+  ['ask mapper: who broke it, welder or scribe?', M],
+  ['ask mapper: does it run @box2?', M],
+  ['ask mapper: is it 5" long?', M],
+  ['tell mapper: fine.” Is it green?', M],
+  ['tell mapper: look at this\n```\nnpm test', M],
+  ['ask mapper: "is it green"?', M],
+  ['ask mapper: tell welder to stop?', M],
+]);
+
+table('the colon lifts no guard on what stands before it, and only a colon right after the name counts', [
+  ["don't ask mapper: is it green?", 'no: negated'],
+  ['Please do not do this. Ask mapper: is it green?', 'no: negated'],
+  ['should I ask mapper: is it green?', 'no: no instruction'],
+  ['did you ask mapper: is it green?', 'no: no instruction'],
+  ['if the build is red, ask mapper: is it fixed?', 'no: no instruction'],
+  ['if the build is red\nask mapper: is it fixed?', 'no: no instruction'],
+  ['if the build is red? Ask mapper: is it fixed?', 'no: no instruction'],
+  ['Here is the draft. Ask mapper: is it green?', 'no: introduced'],
+  ['Here is the draft:\nask mapper: is it green?', 'no: introduced'],
+  ['welder wrote: ask mapper: is it green?', 'no: no instruction'],
+  ['He agreed. "Fine.\nask mapper: is it green?', 'no: open quote'],
+  ['Fine.” Ask mapper: is it green?', 'no: open quote'],
+  ['"ask mapper: is it green?"', 'no: quoted'],
+  ['ask mapper, no, welder: is it green?', 'no: no instruction'],
+  ['mapper is stuck. Ask him: is it green?', 'no: pronoun'],
+  ['just tell him. Ask mapper: is it green?', 'no: pronoun'],
+  ['ask scribe: is it green?', 'no: which machine'],
+  ['ask twin: is it green?', 'no: which seat'],
+  ['ask nemo: is it green?', 'no: unknown seat'],
+  ['ask chief: is it green?', 'no: is the lead'],
+  ['ask mapper@box2: is it green?', 'no: unknown seat'],
+  ['ask mapper@box3: is it green?', 'no: unknown machine'],
+  ['tell mapper (box2): is it green?', 'no: no instruction'],
+  ['ask mapper is it green?', 'no: no instruction'],
+  ['ask mapper about this: is it green?', 'no: no instruction'],
+  ['ask mapper seat: is it green?', 'no: no instruction'],
+  ['ask scribe on box2: is it green?', 'no: no instruction'],
+  ['ask scribe@box2 now: is it green?', 'no: no instruction'],
+  ['ask mapper and welder: is it green?', 'no: no instruction'],
+  ['send to mapper: is it green?', 'no: no instruction'],
+  ['let mapper know: is it green?', 'no: no instruction'],
+  ['tell mapper this: stop. Never mind.', 'no: retracted'],
+  ['send this to mapper: stop. Never mind.', 'no: retracted'],
+  ['send this to mapper: stop @box2', 'no: unclear'],
+  ['tell mapper this: it is 5" long', 'no: open quote'],
+  ['ask mapper: is it green? Ask welder: is it merged?', 'no: several'],
+  ['ask mapper: is it green? Tell welder to go.', 'no: several'],
+  ['ask mapper: is it green, and tell welder to go', 'no: several'],
+]);
+
+test('mayBind reads the colon after a machine it does not know, spaces in its name included', () => {
+  const rows = [row('smith', { node: DEN, source: 'den:1:gamma', team: 'gamma' }), boxed('welder')];
+  assert.strictEqual(got('ask smith@den mini: is it green?', roster({ rows })), 'smith peer-den');
+  assert.strictEqual(mayBind('ask smith@den mini: is it green?'), true);
+  assert.strictEqual(mayBind('ask smith@den mini is it green?'), false);
+});
+
+test('an instruction with a colon after a long paste is still not the first clause', () => {
+  const paste = 'The run went red at noon and nobody looked. '.repeat(30);
+  assert.strictEqual(got(`ask mapper: did you see this? ${paste}`), M);
+  assert.strictEqual(got(`${paste}\nask mapper: is it green?`), 'no: long text');
+});
+
 table('quoted material is not read, and a name in quotes is not a destination', [
   ['what does "tell mapper to stop" mean', 'no: quoted'],
   ['“tell mapper to stop”', 'no: quoted'],
