@@ -834,6 +834,7 @@ test('#45 F2: a red suite after an accept already tore the branch down names the
   const { repo, f } = mkMergeWithTree({ suite: 'red' });
   const realSuite = f.m._runTicketSuite.bind(f.m);
   f.m._runTicketSuite = async (...args) => {
+    if (args[3] && args[3].preMerge) return realSuite(...args);
     execFileSync('git', ['-C', repo.dir, 'worktree', 'remove', '--force', pathReal.join(repo.dir, 'wt')]);
     git(repo.dir, ['branch', '-D', 'tl-1']);
     const ts = f.tstore.load(f.team.root);
@@ -896,6 +897,7 @@ test('#48 F6: a red suite after an accept deleted the branch says DELETED even w
   const { repo, f } = mkMergeWithTree({ suite: 'red' });
   const realSuite = f.m._runTicketSuite.bind(f.m);
   f.m._runTicketSuite = async (...args) => {
+    if (args[3] && args[3].preMerge) return realSuite(...args);
     execFileSync('git', ['-C', repo.dir, 'worktree', 'remove', '--force', pathReal.join(repo.dir, 'wt')]);
     git(repo.dir, ['branch', '-D', 'tl-1']);
     git(repo.dir, ['tag', 'tl-1', 'master']);
@@ -5083,6 +5085,13 @@ test('t2264: under gate:shadow the post-merge shadow job carries the merge commi
   assert.deepStrictEqual(posts.map((b) => [b.kind, b.ticket, b.sha]), [['post-merge', 't1', merged]]);
 });
 
+async function earlierResult(repo, failing) {
+  const past = require('./lib/merge-hold-fixture').testMergeHold();
+  const key = await past.keyFor(repo.dir, 'master');
+  assert.strictEqual(past.claim(key, { ticket: 't0' }, 60000).ok, true);
+  assert.strictEqual(past.release(key, { how: 'override', result: { sha: git(repo.dir, ['rev-parse', 'master']), at: 1000, failing } }).ok, true);
+}
+
 function boxMergeClient(mode, posts) {
   const { createSuiteClient } = require('../suite-client');
   const def = 'FROM node:24-bookworm\nRUN true\n';
@@ -5113,6 +5122,7 @@ for (const [box, home] of [['green', 'red'], ['red', 'green']]) {
     const repo = mkRepo();
     commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
     const f = mkMerge({ repo, suite: home });
+    await earlierResult(repo, []);
     const posts = [];
     const b = boxMergeClient(box, posts);
     f.deps.getSuiteClient = () => b.client;
@@ -5161,8 +5171,8 @@ for (const [result, notice, merged] of [
     f.team.dir = mkTmpRoot('clodex-box-merge-');
     require('../team-box').writeBox(f.team.dir, b.def);
     await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
-    const seen = merged === 'green' ? [[1, repo.dir]] : [[1, repo.dir], [2, repo.dir]];
-    assert.deepStrictEqual(atSpawn.map((s) => [s.notes, s.cwd]), seen, 'each home suite, in the team root, after its notice');
+    const seen = merged === 'green' ? [[1, repo.dir]] : [[1, repo.dir], [2, repo.dir], [3, `${repo.dir}-pre-merge-${mergeShaOf(repo).slice(0, 12)}`]];
+    assert.deepStrictEqual(atSpawn.map((s) => [s.notes, s.cwd]), seen, 'each home suite after its notice, in the team root unless it is the pre-merge one');
     assert.match(atSpawn[0].board, /\(merge waiting: merging, suite at home \(\d+s of 41 min\)\)/);
     assert.deepStrictEqual(notes().slice(0, 1).map((n) => n.replace(/ at \d{4}-\d\d-\d\dT[\d:.]+Z, \d+ min /, ' at <at>, <n> min ')), [
       `[ticket t1] the runner did not decide the post-merge suite ${notice}\n`
@@ -6136,7 +6146,7 @@ test('t2928: a red merge is reverted to the tree before it, the notice says so, 
   assert.doesNotMatch(body, /green again/);
   assert.strictEqual(git(repo.dir, ['rev-parse', 'master^{tree}']), git(repo.dir, ['rev-parse', `${before}^{tree}`]));
   assert.strictEqual(holdOf(repo), null);
-  assert.deepStrictEqual(releases(repo), [['reverted', 't1', f.masterHead(), [mergeShaOf(repo)]]]);
+  assert.deepStrictEqual(releases(repo), [['pre-merge', 't1', before, []], ['reverted', 't1', f.masterHead(), [mergeShaOf(repo)]]]);
   assert.deepStrictEqual([f.one().mergeError, 'mergeHold' in f.one()], ['suite', false]);
 });
 

@@ -96,6 +96,10 @@ given by the caller on a green, and on a revert when the tip it returns to had
 one, else taken from the record's `runs`, so what a merge failed on outlives a
 hold ended by hand.
 
+## recordResult
+
+Written while the hold stands: a stop before the decision must not cost a second run.
+
 ## lastResult
 
 The newest `result` of that ref at exactly that sha. A list cut by `keptNames`
