@@ -528,7 +528,7 @@ waits: other tickets merge past a waiting one. Only this one refusal retries; a
 dirty tree, a moved branch and a red suite still stop on the first try, because
 each of those is a state a human has to look at.
 The merge lands the commit the reviewer read, not the branch ref: the verify step stamps the diffed head on its round (`rounds[].headSha`), and the gate refuses (`merge: moved`) when that round carries no `headSha` or when the branch tip is no longer that sha, so a commit pushed after the review never reaches the trunk unreviewed. When the gate passes, `git merge --no-ff` is given the sha itself.
-An auto-merge carries a `mergeWaiting` stamp from the ACCEPT until it finishes: `queued` while it waits its turn on the merge chain, `suite-in-flight` while it is deferred behind a lock, `trunk-held` (with `mergeWaitingHold`: `ref`, `ticket`, `team`, `since`) while another merge holds the branch, and `merging` (with `mergeWaitingSha`) once the merge commit is on the trunk and its post-merge suite runs. A post-merge suite that fell back from a runner also carries `mergeWaitingHome` (`since`, `limitMin`), dropped before a second run and when the merge ends.
+An auto-merge carries a `mergeWaiting` stamp from the ACCEPT until it finishes: `queued` while it waits its turn on the merge chain, `testing-candidate` while the `candidate` lane tests its would-be merge, `suite-in-flight` while it is deferred behind a lock, `trunk-held` (with `mergeWaitingHold`: `ref`, `ticket`, `team`, `since`) while another merge holds the branch, and `merging` (with `mergeWaitingSha`) once the merge commit is on the trunk and its post-merge suite runs. A post-merge suite that fell back from a runner also carries `mergeWaitingHome` (`since`, `limitMin`), dropped before a second run and when the merge ends.
 At boot a `queued`, `suite-in-flight` or `trunk-held` row whose branch is not yet on the target is requeued with a fresh twenty-minute cap; a `suite-in-flight` or `trunk-held` row already on the target was landed by hand and only loses its stamp, unless the merge hold names that ticket.
 A `merging` row, or one already on the target that is `queued` or named by the merge hold, means a merge reached the trunk without a finished suite: boot never requeues or forgets it. When the merge hold names that ticket the row gets `mergeError: unverified` and the lead `merge: unverified`; with no hold naming it (a row from an older version, or a stop after the hold ended) it is stamped `mergeError: unexpected` and escalated with the `git revert -m 1` command for its sha.
 A merge onto a branch is held from just before `git merge` until its result is known, by one record per repository and target branch at `<git common dir>/clodex/merge-holds/<ref, percent-encoded>.json`; every team and every Clodex on that repository meets at that file, and any record there makes every other merge onto the branch wait. A green run on the merge commit ends the hold, and so does a clean revert.
@@ -570,14 +570,45 @@ the root has since moved to another branch.
 **Merge lane.** `mergeLane` in `team.json` selects the order of an accepted
 ticket's merge and its suite: `post` (merge, then run the suite on the trunk; the
 default when the key is absent) or `candidate` (test the would-be merge commit,
-then fast-forward the trunk to it). The setting only selects the order: no build
-of the `candidate` lane exists yet, so every merge still takes the `post` order.
-Set it with `[agent:team merge-lane post|candidate]` (lead only, own team; a
+then fast-forward the trunk to it). Set it with `[agent:team merge-lane post|candidate]` (lead only, own team; a
 change applies to merges that start after it); bare `[agent:team merge-lane]`
 shows the effective value and whether it is set or the default. Any other value
 is refused by the verb, and one written into the file by hand is dropped with a
 warning (`{ field: 'mergeLane', status: 'invalid' }` on the loaded team) and
 reads as `post`.
+
+In the `candidate` lane a merge passes the same gates as in `post`, then the
+loop merges the reviewed commit onto the trunk's current tip in a scratch
+checkout (`<root>-merge-candidate-<id>`, removed whatever happens) and runs the
+full suite there. The row waits as `testing-candidate`. The outcomes:
+
+- **Green** (a `TOTALS` line with tests and none failing, and exit 0): the tested
+  merge and its result are recorded on the ticket (`mergeCandidate`), the trunk is
+  fast-forwarded to exactly that commit, and the ticket closes out. The MERGED
+  notice says `tested before the merge at <sha>`. No merge hold is made and no
+  suite runs after the merge.
+- **Red**: the suite runs once more on the same commit. A pass there counts as
+  green, with a likely-flake note. A second red that shares a failing test sends
+  the ticket back to its hand as a rework round, "sent back by the suite", with
+  the file of the failing output. The trunk did not move, so nothing is reverted.
+- **Undecided** (two reds with no test in common, no `TOTALS` line, zero tests, a
+  timeout, a slow gate that trips twice): nothing is merged and the lead gets
+  `merge: candidate-undecided` with the evidence.
+- **The trunk moved** during the run, or a suite now runs in the root checkout:
+  the tested merge is discarded, built again on the new tip and tested from zero,
+  at most three times; then the lead gets `merge: trunk-moved` or
+  `merge: root-suite`.
+- **The root checkout is dirty or on another branch** at the publish: nothing is
+  merged and the lead gets `merge: dirty` or `merge: not-on-trunk`.
+
+A standing merge hold is still waited for, before each build and before the
+publish. A staging ticket's merge keeps its own order: it runs no suite in either
+lane.
+
+A home run of a merge carries `CLODEX_MERGE_SHA` (the merge commit) and
+`CLODEX_MERGE_BASE` (its first parent) in both lanes: the candidate suite, the
+post-merge suite and a re-verify. Every other run has neither. A run the test
+runner decides does not get them, because a runner job refuses `CLODEX_` names.
 
 **Staging branch.** A team can name an integration branch beside its trunk
 with `[agent:team staging <branch>]` (lead only; stored as `staging` in

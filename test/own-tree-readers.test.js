@@ -133,12 +133,12 @@ test('every module the ticket-loop-verify fixture requires selects every ticket-
   }
 });
 
-test('every source the ticket-auto-merge fixture requires selects every ticket-auto-merge part', () => {
+test('every source the ticket-auto-merge fixture requires selects every ticket-auto-merge and ticket-merge-candidate part', () => {
   const fixture = path.join(REPO, 'test/lib/ticket-auto-merge-fixture.js');
   const sources = [...fs.readFileSync(fixture, 'utf8').matchAll(/require\('(\.[^']+)'\)/g)]
     .map((m) => `${path.relative(REPO, path.resolve(path.dirname(fixture), m[1]))}.js`);
-  const parts = fs.readdirSync(path.join(REPO, 'test')).filter((n) => /^ticket-auto-merge-.*\.test\.js$/.test(n)).map((n) => `test/${n}`);
-  assert.ok(sources.includes('session-manager.js') && parts.length > 1, `ENTER: ${sources.length} sources, ${parts.length} parts`);
+  const parts = fs.readdirSync(path.join(REPO, 'test')).filter((n) => /^ticket-(auto-merge|merge-candidate)\b.*\.test\.js$/.test(n)).map((n) => `test/${n}`);
+  assert.ok(sources.includes('session-manager.js') && parts.includes('test/ticket-merge-candidate.test.js'), `ENTER: ${sources.length} sources, ${parts.length} parts`);
   for (const rel of [...sources, 'team-tickets.js']) {
     assert.deepStrictEqual(parts.filter((t) => !ownTreeReaders(rel).includes(t)), [], rel);
   }
