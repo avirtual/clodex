@@ -7653,7 +7653,7 @@ test('t2965: a boot run that cannot start is told once with its reason, is tried
 const redStub = (names, { slow = [], stale = [], parent = null } = {}) => [
   ...names.map((n) => `console.log(${JSON.stringify(`✖ ${n} (1.15ms)\n  Error: x`)});`),
   ...(parent ? [`console.log(${JSON.stringify(`✖ ${parent} (2.3ms)\n  '1 subtest failed'`)});`] : []),
-  `console.log("TOTALS: ${9 - names.length} pass, ${names.length} fail, 9 tests");`,
+  `console.log("TOTALS: ${Math.max(9 - names.length, 0)} pass, ${names.length} fail, ${Math.max(9, names.length)} tests");`,
   ...slow.map((n) => `console.log(${JSON.stringify(`SLOW: 6042ms ${n}`)});\nconsole.error(${JSON.stringify(` ✖ ${n} (6042ms)`)});`),
   ...stale.map((n) => `console.log(${JSON.stringify(`SLOW: stale allowlist entry ${n}`)});\nconsole.error(${JSON.stringify(` ✖ stale allowlist entry ${n} (0ms)`)});`),
   'process.exitCode = 1;', '',
@@ -7768,7 +7768,7 @@ Object.assign(SUITE_STUBS, {
   many: redStub(manyNames(205)), manyFew: redStub(['old 204']), manyFirst: redStub(['old 3']), many199: redStub(manyNames(199)),
   uncounted: 'console.log("\\u2716 old one (1.15ms)");\nconsole.log("TOTALS: 3 pass, 2 fail, 5 tests");\nprocess.exit(1);\n',
   escaped: 'console.log("\\u2716 old one (1.15ms)");\nconsole.log("ESCAPES: 1 (new.test.js)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
-  cutOff: 'console.log("x".repeat(70000));\nconsole.log("\\u2716 old one (1.15ms)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
+  cutOff: 'console.log("x".repeat(70000));\nconsole.log("\\u2716 old one (1.15ms)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exitCode = 1;\n',
   nameless: 'console.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
   slowTitleA: redStub(['A fails'], { slow: ['S (5ms)'], parent: 'P (7ms)' }), slowTitleB: redStub(['B fails'], { slow: ['S (5ms)'], parent: 'P (7ms)' }),
 });
