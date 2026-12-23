@@ -40,8 +40,6 @@ function homeText(min) {
   return typeof min === 'number' ? `, suite at home (limit ${min} min)` : '';
 }
 
-const MERGE_STEPS = ['merge-held', 'merge-verifying', 'merge-unverified'];
-
 function pendingRoundWord(vp) {
   if (vp && vp.phase === 'suite') return `${vp.run === 2 ? 're-measuring' : 'suite running'}${homeText(vp.homeMin)}…`;
   return 'awaiting verdict';
@@ -701,7 +699,7 @@ module.exports.activate = (rhost) => {
 
     function ticketRow(t, opts) {
       const mergeFailed = !!t.mergeError && t.mergeError !== 'unverified';
-      const row = el('div', mergeFailed || (t.mergeMark && t.mergeMark.needsLead) || (t.ticketStep && t.ticketStep.code === 'stopped')
+      const row = el('div', mergeFailed || (t.mergeMark && t.mergeMark.needsLead)
         ? 'tv-ticket tv-merge-failed'
         : (t.stalled ? 'tv-ticket tv-stalled' : 'tv-ticket'));
 
@@ -770,19 +768,14 @@ module.exports.activate = (rhost) => {
       // its turn" WITHOUT reading the words. Here that distinction rides colour
       // and weight — red and bold against dim and regular — plus the row-level
       // border below.
-      const step = t.ticketStep && t.ticketStep.code !== 'done' ? t.ticketStep : null;
-      if (step) {
-        const stuck = step.code === 'stopped' || step.code === 'merge-unverified';
-        meta.appendChild(el('span', stuck ? 'tv-merge-error tv-step' : 'tv-step', step.text));
-      }
-      const mark = step && MERGE_STEPS.includes(step.code) ? null : markBadge(t.mergeMark);
+      const mark = markBadge(t.mergeMark);
       if (mark) meta.appendChild(mark);
-      if (t.mergeWaiting && t.mergeWaiting !== 'trunk-held' && (!step || t.mergeWaiting === 'suite-in-flight' || homeText(t.mergeHomeMin))) {
+      if (t.mergeWaiting && t.mergeWaiting !== 'trunk-held') {
         const flag = el('span', 'tv-merge-waiting', `merge waiting: ${t.mergeWaiting}${homeText(t.mergeHomeMin)}`);
         flag.title = 'The auto-merge was deferred and is still coming. No action needed.';
         meta.appendChild(flag);
       }
-      if (mergeFailed && !(step && step.code === 'stopped')) {
+      if (mergeFailed) {
         const flag = el('span', 'tv-merge-error', `merge failed: ${t.mergeError}`);
         flag.title = 'The merge loop gave up at this step. This ticket needs the lead to merge by hand.';
         meta.appendChild(flag);

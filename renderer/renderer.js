@@ -6,7 +6,6 @@ const { isExternallyOpenable } = require('../external-link');
 const { seatHasPlugin, pluginsForUnlistedPlugins, mergePlugins, unlistedOf, mergeLists, keptLockedOf } = require('../plugin-api');
 const { clampSidebarWidth, effectiveSidebarWidth, SIDEBAR_WIDTH_DEFAULT } = require('../sidebar-width');
 const { mergeMeta } = require('../meta-tiers');
-const { paintTicketStep } = require('./lib/ticket-step-row');
 const { PendingInput } = require('../peer-input-queue');
 const { versionSeverity, updateApplies, releaseAgeInfo, quotaChips, shapeQuota, isHumanPtyInput, proxyReceivedAt } = require('../proxy-util');
 const { STRIP_LEVELS, SEV_LINE, CTX_CAT_LABELS, COST_SPINE, COST_CONTENT, BUST_FAULT, REP_BUCKET_COLOR, REP_BUCKET_LABEL, REP_CAT_COLOR } = require('./lib/constants');
@@ -846,7 +845,7 @@ function rebuildLiveRow(name, snap, res = {}) {
   refreshSeatMcp(name);
   markSeatPosture(name, snap.posture);
   if (res.clone) applyCloneChip(sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`), res.clone);
-  if (res.ticket || snap.ticket || ticketSteps.has(name)) applyTicketBadge(name, res.ticket || snap.ticket || null);
+  if (res.ticket || snap.ticket) applyTicketBadge(name, res.ticket || snap.ticket);
   if (snap.createdAt) sidebarMeta.set(name, { ...(sidebarMeta.get(name) || {}), createdAt: snap.createdAt });
 }
 
@@ -1011,7 +1010,6 @@ function addSessionToSidebar(name, type, cwd, label, backend = null, team = null
       <div class="session-name">${esc(displayName)}</div>
       <div class="session-meta">
         ${cwdLabel ? `<span class="session-cwd">${cwdLabel}</span>` : ''}
-        <span class="session-loop"></span>
         <span class="session-badges">
           ${noWire ? '<span class="session-nowire" data-tip="Wire off — no ANTHROPIC_BASE_URL: no tee, no warmth/wire telemetry. Intents and touched files still work; subagent attribution does not.">⊘</span>' : ''}
           ${type === 'claude' ? '<span class="session-pending" data-tip="Parked messages waiting — click to deliver now"></span>' : ''}
@@ -1784,7 +1782,7 @@ async function refreshSidebarMeta({ includePr = true } = {}) {
   try {
     const live = await window.api.listSessions();
     if (Array.isArray(live)) refreshSeatsMcp(live.map((s) => s.name));
-    if (Array.isArray(live)) for (const s of live) { applyAccountChip(s.name, s.account || null); markSeatVoice(s.name, s.voice); markSeatEffort(s.name, s.effort); markSeatPosture(s.name, s.posture); applyTicketBadge(s.name, s.ticket || null, s.ticketStep || null); const row = sessionList.querySelector(`[data-name="${CSS.escape(s.name)}"]`); if (row && s.ephemeral === true) row.dataset.ephemeral = '1'; else if (row && s.ephemeral === false) delete row.dataset.ephemeral; if (s.clone) applyCloneChip(row, s.clone); }
+    if (Array.isArray(live)) for (const s of live) { applyAccountChip(s.name, s.account || null); markSeatVoice(s.name, s.voice); markSeatEffort(s.name, s.effort); markSeatPosture(s.name, s.posture); applyTicketBadge(s.name, s.ticket || null); const row = sessionList.querySelector(`[data-name="${CSS.escape(s.name)}"]`); if (row && s.ephemeral === true) row.dataset.ephemeral = '1'; else if (row && s.ephemeral === false) delete row.dataset.ephemeral; if (s.clone) applyCloneChip(row, s.clone); }
   } catch {}
   scheduleSidebarRelayout();
   // Which footer buttons show is answered off sidebarMeta, which does not exist
@@ -4878,20 +4876,15 @@ window.api.onPendingCount((msg) => {
   if (msg && typeof msg.name === 'string') applyPendingBadge(msg.name, msg.count || 0);
 });
 
-const ticketSteps = new Map();
-
-function applyTicketBadge(name, ticket, step = ticketSteps.get(name) || null) {
-  if (step) ticketSteps.set(name, step);
-  else ticketSteps.delete(name);
+function applyTicketBadge(name, ticket) {
   const el = sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`);
   if (!el) return;
   if (ticket) el.dataset.ticket = ticket;
   else delete el.dataset.ticket;
-  paintTicketStep(el, step, Date.now());
 }
 
 window.api.onSessionTicket((msg) => {
-  if (msg && typeof msg.name === 'string') applyTicketBadge(msg.name, msg.ticket || null, msg.ticketStep || null);
+  if (msg && typeof msg.name === 'string') applyTicketBadge(msg.name, msg.ticket || null);
 });
 
 const peerFilesCount = new Map();
@@ -5590,7 +5583,6 @@ function checkWarmthCooldown(name) {
 setInterval(() => {
   for (const name of proxyState.keys()) { applyWarmBadge(name); checkWarmthCooldown(name); applySubagents(name); }
   for (const el of sessionList.querySelectorAll('.session-item[data-thinking-since], .session-item[data-compacting-since]')) applyThinkBadge(el);
-  for (const el of sessionList.querySelectorAll('.session-item[data-loop]')) paintTicketStep(el, ticketSteps.get(el.dataset.name) || null, Date.now());
   tickProxyBar();
   // Staleness is time-based, so it has to be re-evaluated on the clock rather
   // than only when a payload arrives — the case it exists for is payloads
@@ -10750,7 +10742,7 @@ function mountRestoredSession(entry) {
       item.dataset.attentionMsg = entry.attention.message || '';
     }
     if (entry.compacting) applyCompacting(item, entry.compacting);
-    applyTicketBadge(entry.name, entry.ticket || null, entry.ticketStep);
+    if (entry.ticket) item.dataset.ticket = entry.ticket;
   }
   if (terminal) {
     try {

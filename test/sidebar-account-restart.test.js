@@ -49,7 +49,7 @@ test('every restart path snapshots the account and passes it to the rebuild', ()
   };
   const added = [];
   const env = {
-    streamSeatNames: new Set(), sidebarMeta: new Map(), ticketSteps: new Map(),
+    streamSeatNames: new Set(), sidebarMeta: new Map(),
     markSeatIo() {}, createTerminal() {}, markSeatEffort() {}, markSeatPosture() {},
     refreshSeatMcp() {},
     addSessionToSidebar: (...a) => added.push(a),
@@ -103,7 +103,7 @@ test('a checklist-popover restart rebuilds the row with its label, effort and ac
   const added = [];
   const efforts = [];
   const env = {
-    streamSeatNames: new Set(), sidebarMeta: new Map(), ticketSteps: new Map(),
+    streamSeatNames: new Set(), sidebarMeta: new Map(),
     markSeatIo() {}, createTerminal() {}, markSeatPosture() {},
     markSeatEffort: (n, e) => efforts.push(e),
     refreshSeatMcp() {},

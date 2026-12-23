@@ -248,29 +248,6 @@ test('tickets-viewer: the teams root follows CLODEX_HOME exactly as core\'s does
 
 // ── the board needs no team ─────────────────────────────────────────────────
 
-test('tickets-viewer: the web page gets the same shaped rows as the desktop, with the loop step of each', async () => {
-  const { host, home, cleanup } = boot();
-  try {
-    const now = Date.now();
-    const key = mkProject(home, '/p/steps');
-    writeTicketsAt(home, key, [
-      ticket('t1', { assignee: 'hand-1' }),
-      ticket('t2', { state: 'done', assignee: 'hand-2', closedAt: now - 1000, loopStep: 'verify', verifyPhase: { phase: 'suite', since: now - 240000, run: 1 } }),
-      ticket('t3', { state: 'done', assignee: 'hand-3', closedAt: now - 2000, events: [{ kind: 'escalated', by: 'ticket-loop', at: now - 500, step: 'verify: suite' }] }),
-    ]);
-    const steps = (res) => [...res.open, ...res.recent].map((t) => [t.id, t.ticketStep]);
-    const web = await host.dispatch('tickets-viewer', 'board', [key], 'web');
-    assert.deepEqual(steps(web), [
-      ['t1', { code: 'working', text: 'working', since: null }],
-      ['t2', { code: 'checking', text: 'checking: suite running (4m)', since: now - 240000 }],
-      ['t3', { code: 'stopped', text: 'stopped: needs the lead (verify: suite)', since: null }],
-    ]);
-    const desktop = await host.dispatch('tickets-viewer', 'board', [key], 'desktop');
-    assert.deepEqual(steps(desktop), steps(web));
-    assert.deepEqual(Object.keys(web.open[0]), Object.keys(desktop.open[0]));
-  } finally { cleanup(); }
-});
-
 test('tickets-viewer: a project with NO team lists and opens its board', async () => {
   const { host, home, teams, cleanup } = boot();
   try {
@@ -2370,7 +2347,6 @@ test('tickets-viewer: `ticket` serves a record\'s own rounds[] plus verdictText 
         mergeWaiting: '', mergeHomeMin: null,
         mergeError: '',
         mergeMark: null,
-        ticketStep: { code: 'done', text: 'done', since: null },
         boxHold: '',
         cost: null,
         respecs: [{ at: 1699000000000, spec: 'the old spec' }],

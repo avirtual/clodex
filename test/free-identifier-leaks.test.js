@@ -322,7 +322,6 @@ const SCANNED_MODULES = [
   'host-hold.js',
   'suite-hold-notice.js',
   'merge-hold.js',
-  'ticket-step.js',
   'seat-file-watch.js',
 ];
 
@@ -539,7 +538,6 @@ const RENDERER_SCANNED_MODULES = [
   'renderer/lib/sidebar-filter-fold.js',
   'renderer/lib/operator-clients-dialog.js',
   'renderer/lib/messages-dialog.js',
-  'renderer/lib/ticket-step-row.js',
 ];
 
 // Justified survivors of imperfect stripping. Format: module -> Set of names.

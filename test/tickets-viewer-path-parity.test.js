@@ -826,14 +826,6 @@ test('viewer readTeamLedger reads a real cost.jsonl, and a missing one is empty'
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('the ticket step reader of the viewer is ticket-step.js, character for character', () => {
-  const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
-  const core = read('ticket-step.js');
-  const block = core.slice(core.indexOf('const STEP_RESUMES = '), core.indexOf('module.exports'));
-  for (const name of ['stepText', 'stepHold', 'readSuiteLock', 'ticketStep']) assert.ok(block.includes(`function ${name}(`), `ENTER: ${name}`);
-  assert.ok(read('plugins', 'tickets-viewer', 'engine.js').includes(block));
-});
-
 test('the merge-hold readers of the viewer and of clodex-team.js are merge-hold.js, character for character', () => {
   const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
   const blockOf = (src) => src.slice(src.indexOf('const HOLD_CAUSE_WORDS = '), src.indexOf('\n}\n', src.indexOf('function flakeMark(')) + 3);

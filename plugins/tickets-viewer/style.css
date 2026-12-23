@@ -228,14 +228,6 @@
   opacity: 0.55;
 }
 
-.tv-step {
-  color: var(--info);
-}
-
-.tv-step.tv-merge-error {
-  color: var(--error);
-}
-
 /* Deliberately NOT the stall amber. A backlog ticket is not a problem to chase,
    it is a decision nobody has made, and painting the two alike is this
    plugin's own failure mode pointed backwards. */

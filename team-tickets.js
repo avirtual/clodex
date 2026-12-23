@@ -23,7 +23,6 @@ const { hostNotice } = require('./host-stamp');
 const { idleClearAfterMs, IDLE_CLEAR_MIN_MS } = require('./assistant-sleep');
 const { localHalf, failingNames } = require('./suite-client');
 const { mergeMark, flakeMark, heldLines } = require('./merge-hold');
-const { ticketStep, stepText, stepHold, readSuiteLock } = require('./ticket-step');
 const { RUNNER_ENV_TOKENS } = require('./intent-registry');
 const { OUTPUT_UNREAD_NOTICE, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, missingShare, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, pickLine, aloneNote, BUILD_BUDGET_MS, HUNG_RE, HAND_QUEUE_MS } = require('./suite-client');
 const { cleanCustom, customName } = require('./box-args');
@@ -1215,22 +1214,21 @@ function createTicketMethods(deps, shared) {
 
       const landedAt = (t) => (t.acceptedAt != null ? t.acceptedAt : (t.closedAt != null ? t.closedAt : null));
 
-      const stepOf = this._ticketStepReader(team);
       const seatTicket = (seatName) => {
-        const loop = this._seatTicketStep(tickets, seatName, tickets.find((t) => t.assignee === seatName && t.state === 'open'), stepOf);
         for (const t of tickets) {
           if (t.assignee !== seatName) continue;
-          if (t.state === 'open') return { ticket: t.id, step: 'working', ticketStep: loop };
-          if (t.state === 'done' && t.loopStep === 'verify') return { ticket: t.id, step: t.verifyHold ? 'held' : 'verify', ticketStep: loop };
+          if (t.state === 'open') return { ticket: t.id, step: 'working' };
+          if (t.state === 'done' && t.loopStep === 'verify') return { ticket: t.id, step: t.verifyHold ? 'held' : 'verify' };
         }
-        return { ticket: null, step: null, ticketStep: loop };
+        return { ticket: null, step: null };
       };
 
       for (const s of this.sessions.values()) {
         if (!s || !s.agentType || s._dead) continue;
         const role = matchSeatRole(team, s.name);
         if (role === null || !Object.prototype.hasOwnProperty.call(roles, role)) continue;
-        roles[role].live.push({ seat: s.name, ...seatTicket(s.name) });
+        const { ticket, step } = seatTicket(s.name);
+        roles[role].live.push({ seat: s.name, ticket, step });
       }
 
       for (const t of tickets) {
@@ -1320,7 +1318,6 @@ function createTicketMethods(deps, shared) {
               round,
               ...(run == null ? {} : { run }),
               ...(home ? { home } : {}),
-              ticketStep: stepOf(t),
             },
           });
           continue;
@@ -2639,7 +2636,6 @@ function createTicketMethods(deps, shared) {
       const upd = mergeHold.update(key, (r) => (r.state === 'unverified' && r.since === record.since
         ? { ...r, state: 'verifying', ...(trigger === 'boot' && r.cause && r.cause.code === 'crash' ? { auto: { ...r.auto, crash: ((r.auto || {}).crash || 0) + 1 } } : {}), owner: { ...mergeHold.owner(forceHome ? homeMs : totalMs), startedAt: Date.now(), trigger, by, ...(asked ? { forTicket: asked.ticket.id } : {}) } } : null));
       if (!upd.ok) { refuse(`the merge hold on ${target} could not be taken for a run (${upd.error})`); return; }
-      this._pushTicketSteps(team.root);
       this._markHoldBusy(key.file, true);
       try {
         log.info('ticket', `the merge hold on ${key.ref} is verified again at ${tip} (${trigger}, by ${by})${reason ? `: ${oneLineOf(reason)}` : ''}`);
@@ -9684,7 +9680,7 @@ function createTicketMethods(deps, shared) {
         child.stdout.setEncoding('utf8');
         child.stderr.setEncoding('utf8');
         child.stdout.on('data', (d) => { stdout = cap(stdout, d); });
-        child.stderr.on('data', (d) => { stderr = cap(stderr, d); if (/^run-tests: /m.test(d)) this._pushTicketSteps(team.root); });
+        child.stderr.on('data', (d) => { stderr = cap(stderr, d); });
         const finish = (v) => {
           if (done) return;
           done = true;
@@ -12598,58 +12594,6 @@ function createTicketMethods(deps, shared) {
       return `${head}:\n${lines.join('\n')}${recentBlock}${heldBlock}${tail}${othersLine}`;
     },
 
-    _ticketStepReader(team) {
-      const now = Date.now();
-      let facts = null;
-      return (t) => {
-        if (t.state === 'done' && !facts) facts = { holds: mergeHold ? mergeHold.held(team.root, now) : [], lock: readSuiteLock(team.root, { fs, isAlive }) };
-        const { holds, lock } = facts || { holds: [], lock: null };
-        return ticketStep(t, stepHold(t, holds, team.root, mergeMark(t, holds, team.root)), lock, now);
-      };
-    },
-
-    _seatTicketStep(tickets, name, open, stepOf) {
-      const t = open || tickets.filter((x) => x && x.state === 'done' && x.assignee === name && !x.closedOut)
-        .sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0))[0];
-      const step = t ? stepOf(t) : null;
-      return step && step.code !== 'done' ? step : null;
-    },
-
-    _seatOpenTicket(team, tickets, name, live, own) {
-      const role = matchSeatRole(team, name);
-      return tickets.find((t) => own(t) && t.state === 'open' && t.assignee != null && !t.parked
-        && (t.assignee === name || t.assignee === role
-          || this._ticketAssigneeSeat(team, t, live) === name)) || null;
-    },
-
-    _broadcastTicketStep(name, open, step, always) {
-      if (!(this._ticketStepSent instanceof Map)) this._ticketStepSent = new Map();
-      const key = JSON.stringify([open ? open.id : null, step && [step.code, step.since, stepText(step, step.since)]]);
-      if (!always && this._ticketStepSent.get(name) === key) return;
-      this._ticketStepSent.set(name, key);
-      this._broadcast('session-ticket', { name, ticket: open ? open.id : null, ticketStep: step });
-    },
-
-    _pushTicketSteps(root, saved = null) {
-      try {
-        const tickets = saved || ticketsStore.read(root);
-        for (const teamName of this._teamsOnRoot(root)) {
-          const team = loadManifest(teamName);
-          if (team.solo) continue;
-          const live = this._teamLiveSeatNames(team);
-          const own = this._ownRowFilter(team);
-          const mine = tickets.filter((t) => t && own(t));
-          const stepOf = this._ticketStepReader(team);
-          for (const name of live) {
-            const open = this._seatOpenTicket(team, mine, name, live, own);
-            this._broadcastTicketStep(name, open, this._seatTicketStep(mine, name, open, stepOf), false);
-          }
-        }
-      } catch (e) {
-        log.warn('ticket', `ticket steps of ${root} were not pushed: ${e.message}`);
-      }
-    },
-
     // Solo boards no-op: their live seats are every agent session in the repo, none
     // enrolled, so reconciling would hand specs to sessions that never opted in.
     _reconcileTickets(team) {
@@ -12661,16 +12605,16 @@ function createTicketMethods(deps, shared) {
         for (const t of unstamped) t.team = team.name;
         try { ticketsStore.save(team.root, tickets); } catch (e) { log.error('ticket', `team stamp on ${team.name}'s board failed: ${e.message}`); }
       }
-      if (!this._ticketStepsFollowed) this._ticketStepsFollowed = ticketsStore.onSave((root, saved) => this._pushTicketSteps(root, saved));
       const live = this._teamLiveSeatNames(team);
       const own = this._ownRowFilter(team);
-      const mine = tickets.filter((t) => t && own(t));
-      const stepOf = this._ticketStepReader(team);
       for (const name of live) {
-        const open = this._seatOpenTicket(team, mine, name, live, own);
-        if (open) this._ticketWatch.set(name, { root: team.root, team: team.name, role: matchSeatRole(team, name) });
+        const role = matchSeatRole(team, name);
+        const open = tickets.find((t) => own(t) && t.state === 'open' && t.assignee != null && !t.parked
+          && (t.assignee === name || t.assignee === role
+            || this._ticketAssigneeSeat(team, t, live) === name));
+        if (open) this._ticketWatch.set(name, { root: team.root, team: team.name, role });
         else this._ticketWatch.delete(name);
-        this._broadcastTicketStep(name, open, this._seatTicketStep(mine, name, open, stepOf), true);
+        this._broadcast('session-ticket', { name, ticket: open ? open.id : null });
       }
     },
 
