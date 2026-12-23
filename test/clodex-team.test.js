@@ -482,6 +482,7 @@ function parityBoard() {
       ...(i === 2 ? { mergeWaiting: 'suite-in-flight', mergeError: 'suite-red' } : {}),
       ...(i === 3 ? { mergeWaiting: 'merging', mergeWaitingHome: { since: now - 180000, limitMin: 41 } } : {}),
       ...(i === 4 ? { mergeWaiting: 'queued', mergeWaitingHome: { since: now - 180000, limitMin: 41 } } : {}),
+      ...(i === 5 ? { mergeWaiting: 'testing-candidate', mergeWaitingHome: { since: now - 180000, limitMin: 41 } } : {}),
     });
   }
   return rows;
@@ -529,6 +530,8 @@ test('listing parity: the two implementations RENDER the same board (t100 — no
     `ENTER: a home post-merge suite reaches the reduced facts: ${mine.join(' / ')}`);
   assert.ok(mine.some((f) => /^t8\|.*closed\|.*\(merge waiting: queued\)$/.test(f)),
     `ENTER: a queued row with a leftover home mark reaches the reduced facts: ${mine.join(' / ')}`);
+  assert.ok(mine.some((f) => /^t9\|.*closed\|.*\(merge waiting: testing-candidate, suite at home \(3m of 41 min\)\)$/.test(f)),
+    `ENTER: a candidate suite at home reaches the reduced facts: ${mine.join(' / ')}`);
   // t533: the merge-error mark, on both shapes — t1 for `row`, t6 for
   // `closedRow`, which is the shape a failed merge actually lands on.
   assert.ok(mine.some((f) => /^t1\|.*MERGE FAILED: clean-tree/.test(f)),

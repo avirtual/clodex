@@ -1221,6 +1221,7 @@ function mergeStep(t, hold, step) {
     return step('merge-verifying', `merged: verifying on ${(hold && hold.ref) || 'the trunk'}`, t.mergeWaiting === 'merging' ? t.lastActivityAt : hold.since);
   }
   if (state === 'claimed') return step('merging', 'accepted: merging');
+  if (t.mergeWaiting === 'testing-candidate') return step('merge-testing', 'accepted: testing its merge', t.lastActivityAt);
   if (t.mergeWaiting) return step('merge-queued', 'accepted: merge queued');
   return t.mergeError === 'unverified' ? unverified : null;
 }

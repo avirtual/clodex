@@ -211,3 +211,27 @@ test('t3016: a restart that starts waiting after the first red leaves the merge 
   await c.run();
   assert.deepStrictEqual([c.candidateRuns().length, c.f.masterHead(), c.f.one().state, c.f.one().mergeWaiting, c.f.m._mergeHostHeld.size, c.scratch()], [1, c.before, 'done', 'queued', 1, [1, 0]]);
 });
+
+test('t3016: a restart hold that ends while the scratch checkout is being removed does not strand the merge', async () => {
+  const ended = [];
+  let hold = null;
+  const c = candidateFixture(['red', 'green'], {
+    during: ({ f }, n) => {
+      if (n === 1) (hold = hostHoldFor(f)).onWaitEvent({ phase: 'armed', requesters: ['lead'] });
+    },
+    gitOver: { removeMergeCandidate: async (o) => {
+      const r = await require('../git-worktree').removeMergeCandidate(o);
+      if (hold && hold.active()) {
+        hold.onWaitEvent({ phase: 'dropped', requesters: ['lead'] });
+        ended.push(!hold.active());
+      }
+      return r;
+    } },
+  });
+  await c.run();
+  await c.f.m._mergeChain;
+  assert.deepStrictEqual(ended, [true], 'ENTER: the hold ended during a removal');
+  assert.deepStrictEqual([c.built.length, c.f.masterHead(), c.f.one().closedOut, c.f.one().mergeWaiting, c.f.esc().length], [2, (c.built[1] || {}).sha, true, undefined, 0]);
+  assert.strictEqual((c.f.m._mergeHostHeld || new Map()).size, 0);
+  assert.deepStrictEqual(c.scratch(), [1, 0]);
+});

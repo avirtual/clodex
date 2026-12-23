@@ -1593,13 +1593,6 @@ async function mergeNoFf(cwd, branch, messageFile, { unionPaths = [] } = {}) {
 
 const FULL_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
-async function discardCandidateDir(repo, dir) {
-  await removeWorktree(dir, { repo });
-  if (!fs.existsSync(dir)) return;
-  try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
-  await git(repo, ['worktree', 'prune']);
-}
-
 async function mergeInCandidate({ repo, dir, base, tip, message, unionPaths }) {
   const no = (step, error, conflicts = []) => ({ ok: false, step, conflicts, error });
   const co = await checkoutDetached({ repoTop: repo, dir, ref: base });
@@ -1649,12 +1642,21 @@ async function buildMergeCandidate({ repoTop, base, tip, message, dir = null, un
   }
   const built = await mergeInCandidate({ repo, dir: dest, base, tip, message: String(message), unionPaths })
     .catch((e) => no('merge', e && e.message ? e.message : String(e)));
-  if (!built.ok) await discardCandidateDir(repo, dest);
+  if (!built.ok) await removeMergeCandidate({ repoTop: repo, dir: dest });
   return built;
 }
 
 async function removeMergeCandidate({ repoTop, dir } = {}) {
-  return removeWorktree(dir, { repo: repoTop });
+  const removed = await removeWorktree(dir, { repo: repoTop });
+  if (removed.ok || !dir) return removed;
+  try {
+    if (!path.relative(fs.realpathSync(dir), fs.realpathSync(repoTop)).startsWith('..')) return removed;
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch (e) {
+    return { ok: false, error: `${removed.error}; deleting the directory failed too: ${e.message}` };
+  }
+  await git(repoTop, ['worktree', 'prune']);
+  return { ok: true };
 }
 
 async function publishMergeCandidate({ repoTop, trunk, base, sha } = {}) {
@@ -1679,7 +1681,11 @@ async function publishMergeCandidate({ repoTop, trunk, base, sha } = {}) {
   if (!anc.ok && anc.code !== 1) return no('git-failed', (anc.stderr || 'git merge-base failed').trim());
   if (!anc.ok || sha === base) return no('not-descendant', `${sha} is not a descendant of ${base}`);
   const ff = await git(repo, ['merge', '--ff-only', sha]);
-  if (!ff.ok) return no('ff-refused', `${ff.stdout || ''}${ff.stderr || ''}`.trim() || `git merge exited ${ff.code}`);
+  if (!ff.ok) {
+    const now = await revParse(repo, `refs/heads/${trunk}`);
+    if (now && now !== base) return no('trunk-moved', `${trunk} moved from ${base} to ${now} during the publish`, { head: now });
+    return no('ff-refused', `${ff.stdout || ''}${ff.stderr || ''}`.trim() || `git merge exited ${ff.code}`);
+  }
   const after = await headSha(repo);
   if (after !== sha) return no('head-mismatch', `the fast-forward left ${trunk} at ${after}, not ${sha}`, { head: after });
   return { ok: true, sha, from: base, trunk };

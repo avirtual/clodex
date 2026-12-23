@@ -3195,7 +3195,7 @@ function createTicketMethods(deps, shared) {
         const startedAt = Date.now();
         this._stampMergeWaiting(team, ticketId, 'testing-candidate');
         const run = await this._testMergeCandidate(ctx, base);
-        if (run.outcome === 'restart') { holdForRestart(); return; }
+        if (run.outcome === 'restart') continue;
         if (run.outcome === 'abandoned') {
           log.info('ticket', `auto-merge for ${ticketId} ABANDONED while its candidate was tested: the ticket is ${abandonedWhy()} — nothing was merged`);
           return;
