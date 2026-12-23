@@ -119,6 +119,32 @@ test('update keeps the last six runs, drops the owner of an unverified record, a
   assert.deepStrictEqual(entries(key), []);
 });
 
+test('lastResult reads the newest result of that ref at that sha from the history, and none for another sha or ref', async () => {
+  const key = mkKey();
+  const { hold } = mk();
+  assert.strictEqual(hold.lastResult(key, A), null, 'no history yet');
+  const end = (how, runs = [], on = key) => {
+    hold.claim(on, MERGE, HOUR);
+    hold.update(on, (r) => ({ ...r, state: 'verifying', runs }));
+    assert.strictEqual(hold.release(on, how).ok, true);
+  };
+  end('override', [{ at: 5, tested: A, failing: ['old'] }, { at: 6, tested: A, failing: ['old', 'older'] }, { at: 7, tested: A }]);
+  assert.deepStrictEqual(hold.lastResult(key, A), { at: 6, ticket: 't1', failing: ['old', 'older'] }, 'the last run that finished, from the runs of the hold');
+  assert.strictEqual(hold.lastResult(key, B), null);
+  assert.strictEqual(hold.lastResult({ ...key, ref: 'refs/heads/other' }, A), null);
+  end('claim-dropped');
+  assert.deepStrictEqual(hold.lastResult(key, A).failing, ['old', 'older'], 'a line without a result is passed over');
+  end({ how: 'green', result: { sha: A, at: 9, failing: [] } });
+  fs.appendFileSync(path.join(path.dirname(key.file), 'history.jsonl'), '{"torn');
+  assert.deepStrictEqual(hold.lastResult(key, A), { at: 9, ticket: 't1', failing: [] });
+});
+
+test('keptNames keeps 200 names at most and drops one too long to store whole', () => {
+  const { hold } = mk();
+  const names = Array.from({ length: 205 }, (_, i) => `n${i}`);
+  assert.deepStrictEqual(hold.keptNames(['x'.repeat(301), 'y'.repeat(300), ...names]), ['y'.repeat(300), ...names.slice(0, 199)]);
+});
+
 for (const [name, text] of [
   ['empty', ''],
   ['torn', '{"v":1,"state":"verif'],

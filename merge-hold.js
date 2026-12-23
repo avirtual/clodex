@@ -6,6 +6,8 @@ const RECORD_VERSION = 1;
 const STATES = ['claimed', 'verifying', 'unverified'];
 const RELEASES = ['green', 'reverted', 'override', 'claim-dropped'];
 const KEEP_RUNS = 6;
+const KEEP_NAMES = 200;
+const KEEP_NAME_CHARS = 300;
 const OWNER_GRACE_MS = 2 * 60 * 1000;
 const HOST_ID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -52,6 +54,10 @@ function ensureHostId({ fs, file, mint, log }) {
   } finally {
     try { fs.unlinkSync(tmp); } catch {}
   }
+}
+
+function keptNames(names) {
+  return (names || []).filter((n) => n.length <= KEEP_NAME_CHARS).slice(0, KEEP_NAMES);
 }
 
 function postMergeVerdict(suite, bound) {
@@ -218,10 +224,13 @@ function createMergeHold({ fs, git, now, pid, host, hostId, instance, isAlive, l
       if (typeof said.when === 'function' && !said.when(record)) return { ok: false, record, error: 'the release was declined' };
       const merges = record.unreadable ? [] : record.merges;
       const first = merges[0] || {};
+      const run = record.unreadable ? null : [...(record.runs || [])].reverse().find((r) => r && r.tested && Array.isArray(r.failing));
+      const result = said.result || (run ? { sha: run.tested, at: run.at, failing: run.failing } : null);
       const line = {
         at: now(), ref: key.ref, how: said.how, by: said.by || null, team: said.team || first.team || null,
         ticket: said.ticket || first.ticket || null, tip: said.tip || null, reason: said.reason || null,
         merges: merges.map((m) => m && m.sha).filter(Boolean),
+        ...(result ? { result } : {}),
       };
       fs.appendFileSync(path.join(path.dirname(key.file), 'history.jsonl'), `${JSON.stringify(line)}\n`);
       fs.unlinkSync(key.file);
@@ -229,6 +238,23 @@ function createMergeHold({ fs, git, now, pid, host, hostId, instance, isAlive, l
     } catch (e) {
       return { ok: false, record, error: failed('release', key, e) };
     }
+  }
+
+  function lastResult(key, sha) {
+    let text;
+    try {
+      text = fs.readFileSync(path.join(path.dirname(key.file), 'history.jsonl'), 'utf8');
+    } catch (e) {
+      if (!e || e.code !== 'ENOENT') failed('lastResult', key, e);
+      return null;
+    }
+    for (const row of text.split('\n').reverse()) {
+      let line = null;
+      try { line = JSON.parse(row); } catch {}
+      const r = line && line.ref === key.ref && line.result;
+      if (r && r.sha === sha && Array.isArray(r.failing)) return { at: r.at, ticket: line.ticket, failing: r.failing };
+    }
+    return null;
   }
 
   function list(repo) {
@@ -251,7 +277,7 @@ function createMergeHold({ fs, git, now, pid, host, hostId, instance, isAlive, l
     return out;
   }
 
-  return { keyFor, read, claim, update, release, owner, ownerLive, elsewhere, mine, list, postMergeVerdict };
+  return { keyFor, read, claim, update, release, owner, ownerLive, elsewhere, mine, lastResult, list, keptNames, postMergeVerdict };
 }
 
 module.exports = { createMergeHold, ensureHostId, postMergeVerdict };
