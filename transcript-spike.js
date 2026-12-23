@@ -158,9 +158,19 @@ function createTranscriptSpikeReader({ linkPathFor, started = () => true, watch 
     return { ok: true, rev: c.rev, records: c.records, source: `${crypto.createHash('sha1').update(real).digest('hex').slice(0, 16)}:${c.epoch}` };
   }
 
+  function repoint(name) {
+    const c = cache.get(name);
+    if (!c) return;
+    let real = null;
+    try { real = fs.realpathSync(linkPathFor(name)); } catch {}
+    if (real === c.path) return;
+    drop(name);
+    if (real !== null && pull(name).ok) changed(name, cache.get(name));
+  }
+
   function dispose() { for (const name of [...cache.keys()]) drop(name); reported.clear(); }
 
-  return { pull, drop, dispose };
+  return { pull, drop, repoint, dispose };
 }
 
 module.exports = { MAX_ENTRIES, CHANGE_DEBOUNCE_MS, TAIL_BYTES, parseTranscript, createTranscriptSpikeReader };

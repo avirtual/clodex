@@ -7,3 +7,7 @@
 ## advance
 
 A record longer than the bound is skipped with a WARN. When its start lies before the tail window, the size given is a lower bound ("at least").
+
+## repoint
+
+Called on every session id report, even an unchanged one: the wire path can store the new id before the link watcher reports it. A move always announces a change, because `drop` cancels an announcement the old file still had pending.

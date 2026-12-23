@@ -685,6 +685,11 @@ the record.
 gate — restart routes through `kill()` too; a stale successor's mail is filtered at
 read by `drainPending`'s `born` stamp.
 
+`_cleanup` also closes the seat's transcript watch, the one `transcript:pull`
+opened (`manager._transcriptWatches`, the reader in transcript-spike.js). A new
+session id mid-life moves that watch to the new file from `onSessionId`; a
+resumed seat opens a fresh one on its next pull.
+
 **✕ / Cmd+W = archive, not delete** (reshaped v0.15.x, PR #1). Both stop the
 PTY but **keep** the record, stamped `archivedAt` (`manager.archive` →
 `persistence.setArchived`). Both ask first: `requestArchiveRow` runs

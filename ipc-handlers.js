@@ -956,7 +956,8 @@ function registerIpcHandlers(deps) {
     onChange: (name) => manager._sendToSession(name, 'transcript-changed', name),
     log,
   });
-  handle('transcript:pull', (_e, name, since) => {
+  if (manager) manager._transcriptWatches = transcriptSpike;
+  handle('transcript:pull',(_e, name, since) => {
     const s = manager.sessions.get(name);
     if (!s || s._dead || !isAgentType(s.agentType)) { transcriptSpike.drop(name); return { ok: false, reason: 'not-agent' }; }
     const res = transcriptSpike.pull(name);
