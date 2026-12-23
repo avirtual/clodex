@@ -86,6 +86,8 @@ table('an instruction that starts a sentence and names one seat binds', [
   ['tell mapper to stop and tell me when it does', M],
   ["tell mapper to stop. Don't tell welder.", M],
   ['tell mapper to check with welder', M],
+  ['tell mapper to stop, not welder', M],
+  ['tell mapper to tell welder to stop', M],
   ['tell mapper android is broken', M],
   ['tell mapper, it is broken', M],
   ['tell mapper to stop. Tell mapper it is urgent.', M],
@@ -192,6 +194,7 @@ table('two destinations do not bind, and neither is chosen', [
   ['tell mapper to stop. Tell welder to go.', 'no: several'],
   ['tell mapper to stop, and tell welder to go', 'no: several'],
   ['tell mapper to stop and then ask welder to go', 'no: several'],
+  ['TELL MAPPER TO STOP AND TELL WELDER TO GO', 'no: several'],
   ['tell mapper to stop\nor tell welder', 'no: several'],
   ['tell mapper to stop. Can you ask welder too?', 'no: several'],
   ['tell mapper to stop. Tell the reviewer to go.', 'no: several'],
@@ -204,6 +207,11 @@ table('two destinations do not bind, and neither is chosen', [
   ['tell mapper and everyone else to stop', 'no: several'],
   ['send this to mapper and to welder', 'no: several'],
   ['send the letter to mapper to welder', 'no: several'],
+  ['tell mapper (and welder) to stop', 'no: several'],
+  ['tell mapper to stop. Also welder.', 'no: several'],
+  ['tell mapper to stop. Same for welder.', 'no: several'],
+  ['tell mapper to stop.Tell welder to go', 'no: several'],
+  ['tell mapper to stop / tell welder to go', 'no: several'],
   ['tell scribe@home to stop. Tell scribe@box2 to stop.', 'no: several'],
 ]);
 
@@ -311,6 +319,8 @@ test('a function word is not a seat name unless a machine is given with it', () 
   assert.strictEqual(got('tell me about the run'), 'no: no instruction');
   assert.strictEqual(got('tell it to stop'), 'no: pronoun');
   assert.strictEqual(got('tell it@home to stop'), 'it node-home');
+  assert.strictEqual(got('tell agent mapper is down'), 'mapper node-home');
+  assert.strictEqual(got('tell agent mapper is down', roster({ rows: [row('mapper'), row('agent')] })), 'no: unclear');
 });
 
 test('a long unquoted paste binds only when its first clause is the instruction', () => {
@@ -339,7 +349,7 @@ test('a refusal says why in words and names the seat it is about, or none', () =
   assert.deepStrictEqual(bindSeat('how are things', roster()), { ok: false, why: 'no instruction', detail: 'the message does not ask to send anything to a seat', seat: null });
   assert.strictEqual(bindSeat('what is PAINTER doing', roster()).seat, 'Painter');
   assert.strictEqual(bindSeat('tell nemo to stop', roster({ rows: [row('mapper'), row('chief', { lead: true }), row('hand-7', { kind: 'ephemeral' })] })).detail, 'no seat named nemo; seats that can be named: mapper');
-  assert.strictEqual(new Set(WHY).size, 28);
+  assert.deepStrictEqual([...WHY].sort(), ['assistant seat', 'class unknown', 'gone', 'introduced', 'is the lead', 'long text', 'negated', 'no instruction', 'no team', 'not your team', 'older Clodex', 'one-shot seat', 'open quote', 'peer unread', 'pronoun', 'question', 'quoted', 'replaced', 'retracted', 'roster unread', 'several', 'unclear', 'unknown machine', 'unknown seat', 'which machine', 'which seat']);
 });
 
 test('mayBind is false when the message asks for no send at all', () => {

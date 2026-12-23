@@ -24,7 +24,7 @@ const LOOSE = /^\s*(?:((?:can|could|would|will) you)|please|pls|ok(?:ay)?|and|th
 const CONDITION = 'if|when|unless|once|until|till|whenever|while|after|before|whatever|wherever';
 const HANG_START = new RegExp(`^\\s*(?:(?:and|but|or|so|even|only)\\s+)?(?:${CONDITION})\\b`, 'i');
 const HANG_NEG = new RegExp(`\\b(?:${NEG}|no circumstances)(?![a-z])`, 'i');
-const HANG_TAIL = new RegExp(`(?:^|\\s)(?:${CONDITION}|not|should|must|could|would|might|may|shall|will|can|cannot|wants?|wanted|need|needs|\\w+n't)(?:\\s+\\S+){0,2}\\s*$|\\b(?:to|and|or|that|which|who)\\s*$|[,(\\u2013\\u2014-]\\s*$`, 'i');
+const HANG_TAIL = new RegExp(`(?:^|\\s)(?:${CONDITION}|should|must|could|would|might|may|shall|will|can|cannot|wants?|wanted|need|needs|\\w+n't)(?:\\s+\\S+){0,2}\\s*$|\\b(?:not|to|and|or|that|which|who)\\s*$|[,(\\u2013\\u2014-]\\s*$`, 'i');
 
 const REPORT = /\b(?:draft\w*|quot(?:e[ds]?|ing|ation)|unquote|wrote|writes|written|said|says|saying|told|asked|replied|answered|posted|pasted?|pasting|copied|forwarded|received|following|below|examples?|for instance|e\.?g|samples?|template|wording|transcript|excerpt|reads|proposed|suggest\w*|imagine|suppose|supposing|pretend|hypothetical\w*|sent (?:me|us|this|it|over)|got this)\b|\bthe (?:text|message|note|reply|prompt|instructions?)\b/i;
 const INTRO = new RegExp(`:(?=\\s|$|${HOLE})`);
@@ -42,11 +42,11 @@ const GROUP_NOUN = /^\s+(?:team|teams|reviewers?|hands?|seats|agents|sessions|pe
 const LEAD_NOUN = /^\s+leads?(?![A-Za-z0-9._-])/i;
 const NUMBERED = /^\s+#?\d+(?:\s+(?:to|that|about|on|at)\b|\s*[:,@]|\s*$)/i;
 const ASKS_ABOUT = /^\s+(?:is|are|was|were|has|had|isn't|wasn't|hasn't|does|did|doesn't|didn't|will|can|from|apart|yet)(?![A-Za-z0-9._-])/i;
-const JOIN = new RegExp(`^\\s*(?:(,)\\s*|(?:,\\s*)?(?:(?:&|/|\\+)\\s*|(?:and|or|plus|as well as|along with|together with)\\s+))(?:the\\s+)?(?:(?:seat|agent)\\s+)?(${TOKEN})`, 'i');
+const JOIN = new RegExp(`^\\s*(?:[(\\u2013\\u2014]\\s*)?(?:(,)\\s*|(?:,\\s*)?(?:(?:&|/|\\+)\\s*|(?:and|or|plus|as well as|along with|together with)\\s+))(?:the\\s+)?(?:(?:seat|agent)\\s+)?(${TOKEN})`, 'i');
 const JOINED_ALL = /^(?:everyone|everybody|all|others|both|rest|anyone|it|him|her|them)$/i;
 const PLAIN_OBJECT = /^\s*(?:(?:an?|the|this|that|my|another|one|short|quick|it)\s+)*(?:message|msg|note|line|word|reply|answer|update|reminder|mail|email|text|this|that|it|back)?\s*$/i;
 const BEFORE_TO = /(?:^|\s)(?:said|sent|wrote|written|told|gave|given|made|did|went|got|happens|related|due|according|similar|next|close|access|belonging|belongs|relevant|specific|equal|prior|how|when|where|what|\w{2,}ed)\s*$/i;
-const BREAK = /[,(\n\u2013\u2014]|\s-+\s|(?<![A-Za-z0-9._-])(and|then|but|or)(?![A-Za-z0-9._-])/gi;
+const BREAK = /[,(\n\u2013\u2014]|\s-+\s|\.(?=[A-Z])|\s[/|\u2022\u00B7*]\s|(?<![A-Za-z0-9._-])([Aa][Nn][Dd]|[Tt][Hh][Ee][Nn]|[Bb][Uu][Tt]|[Oo][Rr])(?![A-Za-z0-9._-])/g;
 
 const lower = (s) => String(s).toLowerCase();
 const plainQuotes = (s) => s.replace(/[\u2018\u2019\u02BC]/g, "'");
@@ -105,7 +105,7 @@ function mask(sentence) {
     if (c === '`' || c === '"' || CLOSERS[c] || single) {
       const end = closeOf(t, i);
       if (end !== -1) { lines.quoted.push(t.slice(i, end)); out += HOLE; i = end; continue; }
-      open = true;
+      return { text: plainQuotes(out + t.slice(i)), quoted: lines.quoted.join('\n'), open: true };
     } else if (STRAY.includes(c)) open = true;
     out += c;
     i += 1;
@@ -191,7 +191,7 @@ function objectAt(s, ctx) {
     if (NOT_NAMES.has(lower(name))) return null;
   }
   if ((lower(name) === 'lead' && !ctx.known(name)) || LEAD_NOUN.test(after)) return as('lead');
-  if (GROUP_NOUN.test(after) || NUMBERED.test(after) || (m[2] && ctx.known(m[2]))) return as('unclear');
+  if (GROUP_NOUN.test(after) || NUMBERED.test(after) || (m[2] && ctx.has(m[2]))) return as('unclear');
   if (CORRECTION.test(rest)) return as('retracted');
   if (/^\s+nothing\b/i.test(rest)) return as('negated');
   if (joined(rest, name, ctx)) return as('several');
@@ -234,7 +234,7 @@ function parseSend(text, question, openers, ctx) {
   return o;
 }
 
-const NO_ROSTER = Object.freeze({ nodes: [], known: () => false });
+const NO_ROSTER = Object.freeze({ nodes: [], has: () => false, known: () => false });
 
 const tokensOf = (text) => (text.match(new RegExp(TOKEN, 'g')) || []).flatMap((t) => [t, t.replace(/\.+$/, '')]);
 
@@ -260,7 +260,12 @@ function takesBack(seg, name, ctx) {
   return !!make && ctx.known(make[1]);
 }
 
-const machineKey = (o) => (o.machine ? o.machine.ids.join('\n') || `?${lower(o.machine.typed)}` : '');
+function addsSeat(text, name, ctx) {
+  const m = new RegExp(`^(?:(?:also|same (?:for|to)|same goes for|the same (?:for|to)|ditto(?: for)?|plus|likewise|cc)\\s+)?(?:the\\s+)?(${TOKEN})(?:$|\\s+(?:too|as well|also)\\b)`, 'i').exec(text);
+  return !!m && ctx.known(m[1]) && lower(m[1]) !== lower(name || '');
+}
+
+const machineKey =(o) => (o.machine ? o.machine.ids.join('\n') || `?${lower(o.machine.typed)}` : '');
 const sameTarget = (a, b) => a.t === b.t && (a.t === 'lead' || (lower(a.name) === lower(b.name) && machineKey(a) === machineKey(b)));
 
 function clash(first, o, whole, ctx) {
@@ -284,7 +289,8 @@ function readSend(sentence, ctx) {
   if (before.some((c) => PROHIBIT.test(c.text))) return fail('negated');
   if (before.some((c) => INTRO.test(c.text) || REPORT.test(c.text))) return fail('introduced');
   if (send.t === 'retracted' || RETRACT_INSIDE.test(send.rest)) return fail('retracted');
-  const own = segmentsOf(send.rest.replace(/^[\s,:\u2013\u2014-]+/, '')).slice(1);
+  const content = segmentsOf(send.rest.replace(/^[\s,:\u2013\u2014-]+/, ''));
+  const own = content.slice(1);
   const later = clauses.slice(at + 1).map((c) => segmentsOf(c.text));
   if ([...own, ...later.flat()].some((s) => takesBack(s, send.name, ctx))) return fail('retracted');
   if (later.flat().some((s) => RETRACT_INSIDE.test(s.text))) return fail('retracted');
@@ -294,6 +300,7 @@ function readSend(sentence, ctx) {
       .map((s) => clash(send, parseSend(s.text, false, LOOSE, ctx), false, ctx)),
   ].filter(Boolean);
   if (clashes.length) return fail(clashes[0]);
+  if ([...content, ...later.flat()].some((s) => addsSeat(s.text, send.name, ctx))) return fail('several');
   if (send.t !== 'seat') return fail(send.t);
   if (Buffer.byteLength(sentence) > LONG_BYTES && at > 0) return fail('long text');
   return { ...masked, clauses, send, asked: true };
@@ -313,7 +320,7 @@ function contextOf(roster) {
   for (const w of r.rows) if (!nodes.some((n) => n.id === w.node)) nodes.push({ id: w.node, label: w.node, local: false });
   const names = new Set(r.rows.map((w) => lower(w.seat)));
   const nameOf = (id) => { const n = nodes.find((x) => x.id === id); return !n ? 'a machine' : n.local ? 'this machine' : n.label || n.id; };
-  return { rows: r.rows, nodes, unread: r.unread, nameOf, known: (n) => names.has(lower(n)) };
+  return { rows: r.rows, nodes, unread: r.unread, nameOf, has: (n) => names.has(lower(n)), known: (n) => names.has(lower(n)) && !PRONOUNS.has(lower(n)) && !NOT_NAMES.has(lower(n)) };
 }
 
 const listed = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a.join(''));
