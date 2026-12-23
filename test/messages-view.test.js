@@ -34,6 +34,7 @@ function ipc({ store, settings = { dmStore: { retainDays: 90 } }, ...rest }) {
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn), on: () => {}, log: quietLog,
     getDmStore: () => store, uiSettings: { get: () => settings }, surfaceOfSender: () => surface,
+    ...('terminalWrite' in rest ? { terminalWriteOfSender: () => rest.terminalWrite } : {}),
   });
   return handlers;
 }
@@ -88,17 +89,25 @@ test('store: searchAll pages 50 at a time by beforeId, and getAny reads any row'
   assert.strictEqual(store.searchAll({ limit: 999 }).rows.length, 120);
 });
 
-test('closed door: web, phone and an unnamed surface are refused by every messages channel', (t) => {
+test('closed door: a surface other than the desktop is refused by every messages channel unless the host says it can write to terminals', (t) => {
   const store = mkStore();
   t.after(() => store.close());
   const id = put(store, { body: 'secret-ish' });
-  const refusal = { ok: false, error: 'the message store is read from the desktop app only' };
-  for (const surface of ['web', 'phone', undefined]) {
-    const h = ipc({ store, surface });
-    assert.deepStrictEqual(h.get('messages:search')({}, {}), refusal, String(surface));
-    assert.deepStrictEqual(h.get('messages:get')({}, id), refusal, String(surface));
-    assert.deepStrictEqual(h.get('messages:stats')({}), refusal, String(surface));
+  const refusal = { ok: false, error: 'the message store is not readable from this connection' };
+  for (const [label, over] of [
+    ['web, no capability wired', { surface: 'web' }],
+    ['web, capability false', { surface: 'web', terminalWrite: false }],
+    ['web, capability truthy but not true', { surface: 'web', terminalWrite: 'yes' }],
+    ['phone', { surface: 'phone', terminalWrite: false }],
+    ['unnamed', { surface: undefined }],
+  ]) {
+    const h = ipc({ store, ...over });
+    const e = { sender: { conn: { viewerOnHost: true, workspaceId: 'default' } } };
+    assert.deepStrictEqual(h.get('messages:search')(e, {}), refusal, label);
+    assert.deepStrictEqual(h.get('messages:get')(e, id), refusal, label);
+    assert.deepStrictEqual(h.get('messages:stats')(e), refusal, label);
   }
+  assert.strictEqual(ipc({ store, surface: 'web', terminalWrite: true }).get('messages:get')({}, id).row.body, 'secret-ish');
   assert.strictEqual(ipc({ store }).get('messages:get')({}, id).row.body, 'secret-ish');
 });
 
@@ -114,7 +123,7 @@ function filesNaming(re, ...pathspecs) {
 
 const STORE_READ = 'searchAll|getAny|getDmStore|messages:(stats|search|get)';
 
-test('closed door: the reach of searchAll/getAny and the messages channels is exactly the desktop IPC path', () => {
+test('closed door: the reach of searchAll/getAny and the messages channels is exactly the shared IPC handlers', () => {
   assert.deepStrictEqual(filesNaming('searchAll|getAny', '*.js', ':!test/**'), ['dm-store.js', 'ipc-handlers.js']);
   assert.deepStrictEqual(filesNaming('messages:(stats|search|get)', '*.js', ':!test/**'),
     ['api-contract.js', 'ipc-handlers.js', 'scripts/renderer-smoke.js']);
@@ -137,7 +146,7 @@ test('closed door: no clodexctl verb reaches the operator store reads', () => {
   assert.deepStrictEqual(filesNaming(STORE_READ, 'cli/*.js', 'ctl-service.js', 'scripts/clodex-ctl-admin.js'), []);
 });
 
-test('closed door: no remote or web route reaches the operator store reads', () => {
+test('closed door: no remote route reaches the operator store reads, and the web page reaches them only through the shared handlers', () => {
   const remote = fs.readFileSync(path.join(REPO, 'remote.js'), 'utf8');
   assert.ok(remote.includes("'/api/dm'"), 'ENTER: the route table is in remote.js');
   assert.doesNotMatch(remote, /\/api\/messages|searchAll|getAny|getDmStore/);
@@ -152,7 +161,7 @@ test('closed door: no remote or web route reaches the operator store reads', () 
   return (async () => {
     for (const menu of buildMenus(ctx)) await walk(await Promise.resolve(menu.items()));
     assert.ok(rec.emits.some((e) => e[0] === 'request-open-new-dialog'), 'ENTER: the web menubar walk emitted its rows');
-    assert.ok(!rec.emits.some((e) => e[0] === 'request-open-messages'), 'the web menubar has no route to Messages');
+    assert.strictEqual(rec.emits.filter((e) => e[0] === 'request-open-messages').length, 1, 'File ▸ Messages opens the view');
   })();
 });
 
@@ -168,11 +177,97 @@ test('closed door: no plugin API reaches the operator store reads', () => {
   assert.deepStrictEqual(filesNaming(STORE_READ, ...files, 'plugins/**/*.js'), []);
 });
 
-test('closed door: the renderer builds the view only off the web bundle', () => {
+const WIRING_START = 'const messagesDialog = createMessagesDialog(';
+
+function rendererWiring({ api, doc, button, web }) {
   const src = fs.readFileSync(path.join(REPO, 'renderer', 'renderer.js'), 'utf8');
-  assert.strictEqual(src.match(/createMessagesDialog\(/g).length, 1);
-  assert.match(src, /if \(!\(window\.__CLODEX_WEB__ \|\| !window\.require\)\) \{\n  const messagesDialog = createMessagesDialog\(/);
-  assert.match(fs.readFileSync(path.join(REPO, 'renderer', 'index.html'), 'utf8'), /<button id="messages-open"[^>]* hidden>/);
+  const parts = src.split(WIRING_START);
+  assert.strictEqual(parts.length, 2, 'ENTER: the renderer builds the view once');
+  assert.ok(parts[0].endsWith(';\n'), 'the view is built at top level, on every surface');
+  const block = WIRING_START + parts[1].slice(0, parts[1].indexOf('\n\n'));
+  const win = new EventTarget();
+  win.api = api;
+  if (web) win.__CLODEX_WEB__ = true;
+  const badge = [];
+  const document = { body: doc.body, createElement: doc.createElement, getElementById: (id) => { assert.strictEqual(id, 'messages-open'); return button; } };
+  const dialog = new Function('createMessagesDialog', 'window', 'document', 'paintMessagesUnread', `${block}\nreturn messagesDialog;`)(createMessagesDialog, win, document, (n) => badge.push(n));
+  return { dialog, win, badge };
+}
+
+for (const web of [false, true]) {
+  test(`wiring: the ${web ? 'web page' : 'desktop'} footer button and File ▸ Messages open the view, the unread count follows events, a disconnect empties it`, async () => {
+    const doc = { body: new FakeEl('body'), createElement: (tag) => new FakeEl(tag) };
+    const button = new FakeEl('button');
+    const on = {};
+    const api = {
+      onRequestOpenMessages: (cb) => { on.open = cb; }, onMessagesChanged: (cb) => { on.changed = cb; },
+      messagesStats: async () => LIVE,
+      messagesSearch: async () => ({ ok: true, rows: [row(1, { snippet: 'zebra snippet' })], total: 1 }),
+      messagesGet: async () => ({ ok: true, row: { ...row(1), body: 'zebra body' } }),
+    };
+    const { dialog, win, badge } = rendererWiring({ api, doc, button, web });
+    on.changed({ id: 'n1', ts: T0, kind: 'dm', from: 'a', to: 'b', outcome: null, bytes: 1 });
+    assert.deepStrictEqual(badge, [1]);
+    await button.fire('click');
+    await new Promise(setImmediate);
+    assert.deepStrictEqual([dialog.isOpen(), badge], [true, [1, 0]]);
+    const [list] = doc.body.find('messages-list');
+    const [body] = doc.body.find('messages-body');
+    await doc.body.find('messages-row')[0].fire('click');
+    assert.ok(body.textContent.includes('zebra body') && list.textContent.includes('zebra snippet'), 'ENTER: the view holds stored text');
+    win.dispatchEvent(new Event('clodex-web-disconnected'));
+    assert.deepStrictEqual([dialog.isOpen(), list.textContent, body.textContent, doc.body.children.length], [false, '', '', 0]);
+    on.open();
+    assert.strictEqual(dialog.isOpen(), true);
+  });
+}
+
+test('wiring: a reply that lands after the disconnect paints nothing', async () => {
+  let answer;
+  const { dlg, doc } = dialogRig({ stats: LIVE });
+  const late = createMessagesDialog({ doc, api: {
+    messagesStats: async () => LIVE,
+    messagesSearch: () => new Promise((res) => { answer = res; }),
+  } });
+  assert.strictEqual(dlg.isOpen(), false);
+  const opening = late.open();
+  await new Promise(setImmediate);
+  const [list] = doc.body.find('messages-list');
+  late.close();
+  answer({ ok: true, rows: [row(1, { snippet: 'late zebra' })], total: 1 });
+  await opening;
+  assert.deepStrictEqual([list.textContent, doc.body.children.length], ['', 0]);
+});
+
+test('page: the footer button is in the shared page and is not hidden', () => {
+  assert.match(fs.readFileSync(path.join(REPO, 'renderer', 'index.html'), 'utf8'), /<button id="messages-open"(?![^>]*\bhidden\b)[^>]*>/);
+});
+
+test('page: the view writes nothing to browser storage and runs no download, eval or intent', async (t) => {
+  const touched = [];
+  const trap = (name) => new Proxy({}, { get: (_o, k) => { touched.push(`${name}.${String(k)}`); return () => null; }, set: (_o, k) => { touched.push(`${name}.${String(k)}=`); return true; } });
+  const had = {};
+  for (const name of ['localStorage', 'sessionStorage', 'indexedDB', 'caches']) {
+    had[name] = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, get: () => trap(name) });
+  }
+  t.after(() => { for (const [name, d] of Object.entries(had)) { if (d) Object.defineProperty(globalThis, name, d); else delete globalThis[name]; } });
+  globalThis.localStorage.getItem('x');
+  assert.deepStrictEqual(touched.splice(0), ['localStorage.getItem'], 'ENTER: the traps record');
+  const { dlg, calls, one } = dialogRig({
+    stats: LIVE,
+    pages: [{ ok: true, rows: [row(1)], total: 2 }, { ok: true, rows: [row(0)], total: 2 }],
+    body: { ok: true, row: { ...row(1), body: 'kept in memory only' } },
+  });
+  await dlg.open();
+  await one('messages-row').fire('click');
+  await one('messages-more').fire('click');
+  dlg.onChanged({ id: 'id9', ts: T0, kind: 'dm', from: 'a', to: 'b', outcome: null, bytes: 1 });
+  dlg.close();
+  assert.deepStrictEqual(calls.map((c) => c[0]), ['messagesStats', 'messagesSearch', 'messagesGet', 'messagesSearch']);
+  assert.deepStrictEqual(touched, []);
+  const src = ['renderer/lib/messages-dialog.js', 'renderer/lib/dm-route.js'].map((f) => fs.readFileSync(path.join(REPO, f), 'utf8')).join('\n');
+  assert.doesNotMatch(src, /localStorage|sessionStorage|indexedDB|innerHTML|insertAdjacentHTML|console\./);
 });
 
 class FakeEl {

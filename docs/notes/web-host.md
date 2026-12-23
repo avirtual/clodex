@@ -11,3 +11,10 @@ compose file sets it because its loopback-only port map is the boundary.
 
 The token compare goes through `makeTokenGate` and is constant-time; do not
 replace it with `===`.
+
+## canWriteTerminals
+
+Every handler in the map, `pty-input` included, runs only past this check in
+`onFrame`, and `messages:*` asks the same function. A future read-only or
+phone-scoped connection must be refused here, so that losing terminal input
+loses Messages with it.

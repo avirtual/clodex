@@ -2493,7 +2493,7 @@ const toolCache = createToolCache({ whichBin });
   const dmStore = withDmEvents(createDmStore({
     dbPath: path.join(userDataPath, DM_STORE_FILE), fs, maskSecrets, log,
     getRetainDays: () => { const s = uiSettings.get(); return s && s.dmStore ? s.dmStore.retainDays : undefined; },
-  }), (m) => manager._broadcastDesktop(MESSAGES_CHANGED, m));
+  }), (m) => manager._broadcastToMessageReaders(MESSAGES_CHANGED, m));
   dmStore.scheduleSweeps();
   if (offerEnabled(getBoxOffer())) runtimeProbe.refresh();
 

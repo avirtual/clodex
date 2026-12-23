@@ -373,7 +373,7 @@ function createDmStore({
       return { rows: rows.map((r) => rowAny(r, { snippet: oneLineSnippet(r.snippet) })), total };
     } catch (e) {
       fail('searchAll', e);
-      return empty;
+      return { ...empty, failed: true };
     }
   }
 

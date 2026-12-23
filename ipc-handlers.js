@@ -135,7 +135,7 @@ function registerIpcHandlers(deps) {
     enableDrawerServices, enableTestBoxes, enableCtl, enableLocalTerminal, enableConsole, enableAccounts, enablePluginAdmin, enableOpAssistant, getOpAssistant, operatorClients, getCtlService, getBashLive, getDrawerPtys, workspaceOfSenderStrict,
     accounts, moveAccountByModel, getDmStore,
     syncTerminalReports,
-    getPluginHost, getPluginLoader, listAllTemplates, listAllPrompts, surfaceOfSender, secureTransportOfSender,
+    getPluginHost, getPluginLoader, listAllTemplates, listAllPrompts, surfaceOfSender, secureTransportOfSender, terminalWriteOfSender,
     getHelpCorpus, SELF_LABEL, openRequests, revealSession, idlePause, peekClodentTools,
   } = deps;
   const timed = (channel, fn) => (...args) => loopWork.run(`ipc ${channel}`, () => fn(...args));
@@ -2932,33 +2932,52 @@ function registerIpcHandlers(deps) {
   handle('opClients:revoke', viaOpClients((c, id) => c.revoke(String(id || ''))));
   handle('opClients:setGrants', viaOpClients((c, id, grants, extra) => c.setGrants(String(id || ''), grants, extra)));
 
-  const viaDesktopMessages = (fn) => (e, ...args) => {
-    if ((typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) !== 'desktop') {
-      return { ok: false, error: 'the message store is read from the desktop app only' };
+  const MESSAGES_TEXT_MAX = 4096;
+  const MESSAGES_RESPONSE_MAX_BYTES = 1024 * 1024;
+  const messagesUnreadable = () => ({ ok: false, error: 'the message store could not be read' });
+  const messagesTooLarge = () => ({ ok: false, error: 'the message is too large to show' });
+  const canReadMessages = (e) => (typeof surfaceOfSender === 'function' && surfaceOfSender(e) === 'desktop')
+    || (typeof terminalWriteOfSender === 'function' && terminalWriteOfSender(e) === true);
+  const viaMessagesReader = (fn) => (e, ...args) => {
+    if (!canReadMessages(e)) return { ok: false, error: 'the message store is not readable from this connection' };
+    try {
+      return fn((typeof getDmStore === 'function' && getDmStore()) || null, ...args);
+    } catch {
+      return messagesUnreadable();
     }
-    const store = typeof getDmStore === 'function' ? getDmStore() : null;
-    try { return fn(store || null, ...args); } catch (err) { return { ok: false, error: String((err && err.message) || err) }; }
+  };
+  const fitMessageRows = (rows) => {
+    let left = MESSAGES_RESPONSE_MAX_BYTES;
+    const over = rows.findIndex((r) => { left -= Buffer.byteLength(JSON.stringify(r), 'utf8') + 1; return left < 0; });
+    return over < 0 ? rows : rows.slice(0, over);
   };
   const optStr = (v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
-  handle('messages:stats', viaDesktopMessages((store) => {
+  handle('messages:stats', viaMessagesReader((store) => {
     const s = uiSettings && typeof uiSettings.get === 'function' ? uiSettings.get() : null;
     const retainDays = s && s.dmStore && Number.isInteger(s.dmStore.retainDays) ? s.dmStore.retainDays : null;
     if (!store) return { ok: true, available: false, retainDays, rows: 0, oldestTs: null, failures: 0, lastFailureTs: null, gapSince: null };
     return { ok: true, available: store.available === true, retainDays, ...store.stats() };
   }));
-  handle('messages:search', viaDesktopMessages((store, q) => {
+  handle('messages:search', viaMessagesReader((store, q) => {
     if (!store) return { ok: true, rows: [], total: 0 };
     const o = q && typeof q === 'object' ? q : {};
-    return { ok: true, ...store.searchAll({
+    if ([o.query, o.name, o.peer, o.kind, o.beforeId].some((v) => typeof v === 'string' && v.length > MESSAGES_TEXT_MAX)) {
+      return { ok: false, error: 'the search text is too long' };
+    }
+    const { failed, rows, total } = store.searchAll({
       query: optStr(o.query), name: optStr(o.name), peer: optStr(o.peer), kind: optStr(o.kind),
       sinceTs: Number.isFinite(o.sinceTs) ? o.sinceTs : undefined,
       limit: Number.isInteger(o.limit) ? o.limit : undefined,
       beforeId: optStr(o.beforeId),
-    }) };
+    });
+    if (failed) return messagesUnreadable();
+    const kept = fitMessageRows(rows);
+    return rows.length && !kept.length ? messagesTooLarge() : { ok: true, rows: kept, total };
   }));
-  handle('messages:get', viaDesktopMessages((store, id) => {
-    const row = store ? store.getAny(String(id || '')) : null;
-    return row ? { ok: true, row } : { ok: false, error: 'no such message' };
+  handle('messages:get', viaMessagesReader((store, id) => {
+    const row = store ? store.getAny(String(id || '').slice(0, MESSAGES_TEXT_MAX)) : null;
+    if (!row) return { ok: false, error: 'no such message' };
+    return fitMessageRows([row]).length ? { ok: true, row } : messagesTooLarge();
   }));
 
   if (enableOpAssistant) {

@@ -16,10 +16,8 @@ One row per gate site, in source order. Symbols, not line numbers; `test/web-par
 | renderer/renderer.js | `activatePluginRenderer` | asks `renderer.info` for the renderer module's source text | KEPT: inability — no `window.require`, the module is evaluated from source |
 | renderer/renderer.js | `requirePluginRenderer` | never falls back to `window.require` | KEPT: inability — no `window.require` |
 | renderer/renderer.js | `webNotifier` | mention raises a browser `Notification` while the tab is unfocused | KEPT: substitute — same as the attention row |
-| renderer/renderer.js | `dmRoute` | the IPC traffic log keeps drawing direct messages; the desktop drops them while the message store is on | KEPT: host refuses — the web frontend has no Messages view (`messages:*` answer the desktop only), so hiding dms there would leave them visible nowhere |
 | renderer/renderer.js | `altChordAction` | Alt+T/W/1-9 mirror Cmd+T/W/1-9 | KEPT: inability — the browser reserves Cmd+T/W/1-9 for its own tabs |
 | renderer/renderer.js | `webNotifier` | asks for Notification permission on the first gesture | KEPT: inability — browser notifications need a permission grant, Electron's do not |
-| renderer/renderer.js | `messagesDialog` | File ▸ Messages and the footer Messages button are absent: the dialog is never built | KEPT: host refuses — the `messages:*` channels answer the desktop surface only; the message store is the operator's, read on his own machine |
 | renderer/renderer.js | `renderPluginsDialog` | a plugin row's switch is disabled, and Retry, Unregister, Update… and Remove are absent | KEPT: host refuses — `plugin:setEnabled` is not registered on the web host and the others are in `HOST_DESKTOP_ONLY`: a plugin runs inside the host's main process, so changing one is the desktop operator's call |
 | renderer/renderer.js | `pluginsRegisterBtn` | Register Plugin… is hidden | KEPT: host refuses — `plugins.validateCandidate`/`plugins.register` are in `HOST_DESKTOP_ONLY` (they load code from a caller-named host path); the folder picker itself works on web as a typed-path dialog |
 | renderer/renderer.js | `pluginsRegisterBtn` | Browse the Clodex library…, Install from GitHub… and Re-scan are hidden | KEPT: host refuses — same as the plugin rows above |
@@ -38,3 +36,4 @@ One row per gate site, in source order. Symbols, not line numbers; `test/web-par
 Removed (the gate is gone, so the rows above no longer carry it):
 
 - renderer/renderer.js, sandbox dialog `sbWorkdirPick` / `sbMountsAdd`: Choose… (working directory) and Add Folder… (mounts) were hidden on web. `selectDirectory` is served on web as a typed-path dialog, checked on the host, as new-session Browse already uses.
+- renderer/renderer.js, `dmRoute` and `messagesDialog`: the web page had no Messages view and its IPC traffic log drew every dm. The `messages:*` channels now answer a web connection that can write to terminals (docs/messaging.md, "Who can reach it"), so the view and the traffic-log rule are the desktop's.
