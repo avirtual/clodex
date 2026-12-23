@@ -8527,7 +8527,6 @@ function createSessionManager(deps) {
       if (typeof ref !== 'string' || !ASSISTANT_REF_RE.test(ref)) return false;
       const key = `assistant:${ref}`;
       const queued = this._assistantQueued.get(key) || null;
-      if (queued && queued.submitted) return false;
       if (queued) {
         queued.withdrawn = true;
         this._dropSuperseded(queued.session, key);
