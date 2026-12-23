@@ -84,19 +84,15 @@ BEHIND="$(git rev-list --count HEAD..@{u})" || die "could not compare with origi
 [ "$BEHIND" = "0" ] \
   || die "local master is $BEHIND commit(s) BEHIND origin/master — pull first, or the release would ship without them"
 
-if ! git tag --points-at HEAD | grep -qx "v$(node -p "require('./package.json').version")"; then
-  HOLD_RC=0
-  HOLD="$(node scripts/merge-hold-check.js --ref "$BRANCH")" || HOLD_RC=$?
-  if [ "$HOLD_RC" != 0 ]; then
-    HOLD="${HOLD:-the merge hold check itself failed (exit $HOLD_RC)}"
-    if [ "${CLODEX_RELEASE_IGNORE_HOLD:-}" = 1 ]; then
-      say "WARNING: CLODEX_RELEASE_IGNORE_HOLD=1 — RELEASING ANYWAY, ignoring: ${HOLD%%$'\n'*}"
-    else
-      die "$HOLD
-A release now could ship an unverified $BRANCH. Clear this and re-run, or set CLODEX_RELEASE_IGNORE_HOLD=1 on this one command to release anyway."
-    fi
-  fi
-fi
+refuse_merge_hold() {
+  if git tag --points-at HEAD | grep -qx "v$(node -p "require('./package.json').version")"; then return 0; fi
+  local hold rc=0
+  hold="$(node scripts/merge-hold-check.js --ref "$BRANCH")" || rc=$?
+  if [ "$rc" = 0 ]; then return 0; fi
+  die "${hold:-the merge hold check itself failed (exit $rc)}
+A release now could ship an unverified $BRANCH. No setting goes past this check: clear its cause and re-run. A hold is ended by task verify <id> (only when its record can be read) or task unhold <id> <reason>."
+}
+refuse_merge_hold
 
 # web-dist staleness guard (T42): the prebuilt browser bundle is TRACKED, so a
 # release must ship a bundle built from the current sources. Rebuild it here —
@@ -124,6 +120,8 @@ run node scripts/renderer-smoke.js || die "renderer smoke failed — the rendere
 
 step "Inspector probe (SIGUSR1 and --inspect against main.js)"
 run node scripts/inspector-probe.js || die "inspector probe failed — another local process can open a debugger in the app's main process"
+
+refuse_merge_hold
 
 CUR_VERSION="$(node -p "require('./package.json').version")"
 RESUME=""

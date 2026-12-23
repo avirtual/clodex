@@ -59,6 +59,20 @@ test('merge-hold-check: no record is exit 0 and the one line clear, for the curr
   assert.deepStrictEqual(x.run(), { code: 0, out: 'clear\n' });
 });
 
+test('merge-hold-check: a branch that does not exist is exit 2 with the reason, unless a hold names it', async () => {
+  const x = await mk();
+  x.g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'second');
+  x.g('tag', 'v1');
+  for (const ref of ['trnuk', 'trunk~1', 'v1']) {
+    assert.deepStrictEqual(x.run(['--ref', ref]), { code: 2, out: `the merge hold of ${ref} could not be checked: there is no branch of that name in this repository\n` });
+  }
+  assert.deepStrictEqual(x.run(['--ref', 'trnuk', '--json']),
+    { code: 2, out: '{"status":"error","branch":"trnuk","error":"there is no branch of that name in this repository"}\n' });
+  x.claim();
+  x.g('branch', '-m', 'trunk', 'renamed');
+  assert.strictEqual(x.run(['--ref', 'trunk']).code, 1);
+});
+
 test('merge-hold-check: an unverified record is exit 1 with state, cause, ticket, merge, since and both ways out', async () => {
   const x = await mk();
   x.claim();

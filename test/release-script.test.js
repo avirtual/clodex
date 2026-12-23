@@ -777,17 +777,23 @@ async function holdMaster(fx) {
   return key;
 }
 
-test('release e2e: a merge hold on master stops the preflight with the text of the check, and only the exact override value passes it', async () => {
+test('release e2e: a merge hold on master stops the preflight with the text of the check, and the old override variable changes nothing', async () => {
   const fx = releaseFixture();
   try {
-    await holdMaster(fx);
-    for (const env of [{}, { CLODEX_RELEASE_IGNORE_HOLD: '' }, { CLODEX_RELEASE_IGNORE_HOLD: 'true' }, { CLODEX_RELEASE_NO_REVIEW: '1' }]) {
+    const key = await holdMaster(fx);
+    const before = fs.readFileSync(key.file, 'utf-8');
+    const told = [];
+    for (const env of [{}, { CLODEX_RELEASE_IGNORE_HOLD: '1' }, { CLODEX_RELEASE_NO_REVIEW: '1' }]) {
       const res = fx.run(env);
       assert.strictEqual(res.status, 1, res.stdout + res.stderr);
       assert.match(res.stderr, /release: master is under a merge hold: merge cccccccccccc \(t77, team alpha\) is unverified since .*, cause: timeout\n/);
       assert.match(res.stderr, /\[agent:task verify t77\][^]*\[agent:task unhold t77\] <reason>/);
       assert.doesNotMatch(res.calls, /^npm /m, 'it stops before the web bundle is rebuilt');
+      assert.doesNotMatch(res.stdout + res.stderr, /IGNORE_HOLD/);
+      told.push(res.stderr);
     }
+    assert.deepStrictEqual(told, [told[0], told[0], told[0]]);
+    assert.strictEqual(fs.readFileSync(key.file, 'utf-8'), before);
     assert.strictEqual(fx.version(), '1.0.0');
   } finally { fx.cleanup(); }
 });
@@ -797,31 +803,32 @@ test('release e2e: a merge-hold check that cannot answer stops the preflight, al
   try {
     const script = path.join(fx.repo, 'scripts', 'merge-hold-check.js');
     fs.writeFileSync(script, 'console.log("the merge hold could not be checked: no repo"); process.exitCode = 2;\n');
-    const told = fx.run();
+    const env = { CLODEX_RELEASE_IGNORE_HOLD: '1' };
+    const told = fx.run(env);
     assert.strictEqual(told.status, 1, told.stdout + told.stderr);
-    assert.match(told.stderr, /release: the merge hold could not be checked: no repo\n/);
+    assert.match(told.stderr, /release: the merge hold could not be checked: no repo\n.* task verify <id> .* task unhold <id> <reason>/);
     fs.writeFileSync(script, 'process.exitCode = 7;\n');
-    const mute = fx.run();
+    const mute = fx.run(env);
     assert.strictEqual(mute.status, 1, mute.stdout + mute.stderr);
-    assert.match(mute.stderr, /release: the merge hold check itself failed \(exit 7\)\n/);
+    assert.match(mute.stderr, /release: the merge hold check itself failed \(exit 7\)\n.* task verify <id> .* task unhold <id> <reason>/);
   } finally { fx.cleanup(); }
 });
 
-test('release e2e: CLODEX_RELEASE_IGNORE_HOLD=1 goes past the hold and says on one line which one it ignored', async () => {
+test('release e2e: a merge hold that lands during the smoke tests stops the release before the version bump', async () => {
   const fx = releaseFixture();
   try {
-    const bare = fx.run({ CLODEX_RELEASE_IGNORE_HOLD: '1', FAKE_BUILD_FAIL: '1' });
-    assert.match(bare.stderr, /build failed/, 'ENTER: with no hold the run reaches the build');
-    assert.doesNotMatch(bare.stdout + bare.stderr, /CLODEX_RELEASE_IGNORE_HOLD/);
     const key = await holdMaster(fx);
-    const before = fs.readFileSync(key.file, 'utf-8');
-    const res = fx.run({ CLODEX_RELEASE_IGNORE_HOLD: '1', FAKE_BUILD_FAIL: '1' });
-    assert.match(res.calls, /^npm run dist:mac$/m, res.stdout + res.stderr);
-    assert.match(res.stderr, /build failed/);
-    assert.deepStrictEqual(res.stdout.split('\n').filter((l) => /merge hold|IGNORE_HOLD|agent:task/.test(l)).map((l) => l.replace(/since \S+,/, 'since X,')), [
-      'WARNING: CLODEX_RELEASE_IGNORE_HOLD=1 — RELEASING ANYWAY, ignoring: master is under a merge hold: merge cccccccccccc (t77, team alpha) is unverified since X, cause: timeout',
-    ]);
-    assert.strictEqual(fs.readFileSync(key.file, 'utf-8'), before, 'the override does not end the hold');
+    const parked = path.join(fx.state, 'hold.json');
+    fs.renameSync(key.file, parked);
+    fs.writeFileSync(path.join(fx.repo, 'scripts', 'inspector-probe.js'),
+      `require('fs').copyFileSync(${JSON.stringify(parked)}, ${JSON.stringify(key.file)});\n`);
+    fx.g('commit', '-qam', 'a probe during which a merge lands');
+    const res = fx.run();
+    assert.match(res.calls, /^npm run build:web$/m, 'ENTER: the first check passed');
+    assert.strictEqual(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /release: master is under a merge hold: /);
+    assert.doesNotMatch(res.calls, /^npm version /m);
+    assert.doesNotMatch(res.stderr, /rolled back/);
   } finally { fx.cleanup(); }
 });
 
