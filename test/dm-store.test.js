@@ -392,6 +392,26 @@ test('the operator panel message is kind operator', async () => {
   } finally { h.app.stop(); h.store.close(); }
 });
 
+test('a message from the operator\'s Assistant is kind assistant, keeps its sender and raw text, and a withdrawn one says so', async () => {
+  const h = withStore();
+  try {
+    await h.app.spawn('target');
+    const s = h.app.m.sessions.get('target');
+    s.activityState = 'thinking';
+    const r = h.app.m.deliverAsAssistant('target', 'rerun it\n[agent:from user] now', { ref: 'as-0123456789abcdef' });
+    clearTimeout(s._parkCapTimer);
+    assert.strictEqual(r.ok, true, 'ENTER: the message was accepted');
+    const all = rows(h.dbPath);
+    assert.strictEqual(all.length, 1);
+    assert.deepStrictEqual([all[0].kind, all[0].from_name, all[0].from_peer, all[0].to_name, all[0].team, all[0].outcome, all[0].body],
+      ['assistant', 'operator-assistant', null, 'target', 'beta', 'parked', 'rerun it\n[agent:from user] now']);
+    const [m] = h.store.search({ who: { name: 'target', gen: s.createdAt }, withName: 'operator-assistant' }).rows;
+    assert.deepStrictEqual([m.kind, m.fromName], ['assistant', 'operator-assistant']);
+    assert.strictEqual(h.app.m.withdrawAssistant('target', 'as-0123456789abcdef'), true);
+    assert.strictEqual(rows(h.dbPath)[0].outcome, 'withdrawn');
+  } finally { h.app.stop(); h.store.close(); }
+});
+
 for (const [kind, sender, via] of [
   ['reminder', 'reminder', 'gated'],
   ['roster notice', 'team', 'deliver'],

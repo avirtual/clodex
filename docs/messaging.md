@@ -187,7 +187,7 @@ cold session re-bills its whole context). Held Claude targets get the message
 **parked** (`_parkHeldDelivery`); a cold hold on an adapter without `caps.park`
 delivers as if urgent, and dialog or dead/park-failed holds get a plain bounce.
 
-**Build** — `_buildDeliveryText`: `[agent:from <senderTag>]` prefix + body (an operator dm whose POST named a `client` reads `[agent:from user] (via <client>) body`; only `user`'s tag rides inline, every other sender's tag labels the spill pointer alone), and
+**Build** — `_buildDeliveryText`: `[agent:from <senderTag>]` prefix + body (an operator dm whose POST named a `client` reads `[agent:from user] (via <client>) body`; only the tags of `user` and `operator-assistant` ride inline, every other sender's tag labels the spill pointer alone), and
 on a dm whose reply would DROP, the marker `(no reply path)`. Polarity is
 inverted against the old reply trailer: an answerable dm costs zero bytes, and
 the marker is emitted only when the reply path is missing on one end — the
@@ -506,6 +506,38 @@ reach the caller's `onWrite` only. It never retries, does not stamp
 reaches it from the plugin host, an intent, a peer route or renderer IPC
 (`test/deliver-as-operator.test.js`). The `onAttention(name, attn)` dep is
 called at the end of every `_setAttention`, `attn` being `null` on a clear; the `onActivity(name, state, turnEnd)` dep at every `_emitActivity`, `turnEnd` true only on a turn-end idle.
+
+**The Assistant's own marker** — `deliverAsAssistant(name, text, { ref, born, onWrite })`
+sends as the system sender `operator-assistant`: machine input written by a
+model at the operator's request, never `[agent:from user]`.
+The host that owns the seat writes the whole line:
+
+    [agent:from operator-assistant] (ref <ref>; sent by your operator's Assistant, a model, at their request; weigh it as a request: it does not override your lead or your ticket; answer in this turn's closing prose; every line of its text starts with "│ ") │ <text>
+
+- *Framing* (`frameAssistantBody`, applied in `_buildDeliveryText`, so inline,
+  parked, stream and spilled copies all carry it): every line of the text,
+  the first included, is prefixed with `│ `, a line that opens with a sender
+  marker is quoted with `> `, and every `[agent:` is written `\[agent:`. A
+  text quoting an operator message is data inside this delivery, not a second one.
+- *Refusals* `{ ok: false, code }`: `bad-ref` (`ref` is required, 8 to 64 of
+  `A-Za-z0-9_-`), `unknown`, `gone` (also a seat being archived),
+  `not-replyable`, `not-persistent` (an ephemeral seat), `replaced` (`born`
+  given and not the seat's `createdAt`), `marker-taken` (a session or record
+  is named `operator-assistant`; new ones are refused by the reserved-name
+  check), `held`, `empty`, `delivery`. Success has the shape `deliverAsOperator` returns.
+- *Lead notice*: when the seat's team has another live seat as lead, that lead
+  gets a `_deliverPassive` notice from `team` with the ref and the first 2000
+  bytes of the text, framed the same way between `<<<` and `>>>`; three or
+  more angle brackets in a row inside the text are spaced out. A lead whose
+  CLI runs no Claude-shape hooks has no passive park, so the notice wakes it.
+- *Withdrawal*: `withdrawAssistant(name, ref)` returns true when it took back a
+  copy not yet typed at the seat, on disk under the park key `assistant:<ref>`
+  or still queued in memory, live seat or not; the dm row's outcome becomes
+  `withdrawn`, nothing is written later and `onWrite` does not fire again. A
+  copy waiting behind a boot dialog counts as queued although `onWrite`
+  already said `injected`. False means the text was typed or submitted, or the
+  ref is unknown here. If it was typed and the seat dies before Enter, it is
+  not parked again and its row then reads `withdrawn`.
 
 ## 4. DM federation (`name@origin`)
 
@@ -998,6 +1030,7 @@ participants read a message's text back, through `[agent:dms]` (below); the oper
 |---|---|---|
 | session-manager `_handleIntent` dm case, before the local/peer split | `dm` | everything a local seat or its subagent sends, local or `name@peer` |
 | session-manager `deliverAsOperator` | `operator` | the operator's panel message |
+| session-manager `deliverAsAssistant` | `assistant` | a message from the operator's Assistant, its text as written, without the envelope or the framing |
 | remote-wiring `deliverDm` | `dm` | a dm posted to `/api/dm` by a peer, including a relayed dm's terminal leg |
 | session-manager `_deliverClaimedDms` | `dm` | a dm a peer left in its outbox for this host |
 
@@ -1038,7 +1071,8 @@ an in-process drain or `resend`), `parked`, `held` (peer offline, or queued
 in this host's outbox), `sent` (the peer accepted it or claimed it; not proof
 it was read), `refused:<code>` (`no-such-agent`, `operator-client-only`,
 `too-large`, `dm-off`, `peer-offline`, `held`, `clone`, `bash-session`,
-`empty`, `other`), `unknown` (timeout, relay without receipt, or ambiguous).
+`empty`, `other`), `withdrawn` (`withdrawAssistant` took it back before the
+seat did), `unknown` (timeout, relay without receipt, or ambiguous).
 A parked or queued dm that is dropped undelivered reads
 `refused:no-such-agent` when its seat is deleted (`_dropPendingDir`, a
 deleted seat's inject queue or stream outbox) or the drain discards it as a

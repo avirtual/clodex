@@ -15,6 +15,7 @@ blocks a release.
 
 - The ticket boards (`task list`, `clodex-team tickets` and the tickets viewer) now mark a merge that is being tested, left unverified (with the cause) or waiting behind another one, and `task list` names each held branch and who can end its hold; a merge that passed only on a second run shows the tests that failed first on the done list.
 - Ticket checks queued behind other suite runs are now served in order and no longer give up while the queue is moving.
+- The Assistant's settings (acting, model, backend, phone) are in one Settings panel, opened from the console header and from Preferences; the header shows them as a one-line summary.
 
 ## 5.277.0 — 2026-12-23
 

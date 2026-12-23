@@ -34,6 +34,8 @@ const SURFACES = [
   { name: 'Preferences', channel: 'request-open-preferences', root: '#prefs-overlay', close: '#btn-prefs-cancel', dwellMs: 1800 },
   { name: 'Help', channel: 'request-open-help', root: '#help-overlay', close: '#help-close' },
   { name: 'Messages', channel: 'request-open-messages', root: '.messages-overlay', close: '.messages-overlay [data-act="close"]' },
+  { name: 'Assistant Settings', clicks: ['#assistant-entry', '.assistant-settings-btn'], root: '.assistant-settings', close: '.assistant-settings-btn', alsoVisible: '#assistant-console' },
+  { name: 'Assistant Settings from Preferences', channel: 'request-open-preferences', clicks: ['#prefs-assistant-open'], root: '.assistant-settings', close: '.assistant-settings-btn', alsoVisible: '#assistant-console' },
 ];
 
 const OPEN_EXCLUSIONS = {
@@ -261,6 +263,15 @@ const STUBS = {
   'help:page': () => ({}),
   'suiteRunner:activity': () => ({ enabled: true, snapshot: { running: [], waiting: [], recent: [{ id: 'smoke-job', kind: 'test', outcome: 'pass', endedAt: Date.now(), waitMs: 0, runMs: 1000 }] } }),
   'suiteRunner:output': () => ({ ok: true, text: '', offset: 0, next: 0, total: 0, live: false }),
+  'opAssistant:state': () => ({
+    enabled: true, acting: 'on', proc: 'busy', phone: false, scopes: [], needs: null, pool: [],
+    models: { operator: 'claude-sonnet-5-6', other: 'claude-sonnet-5-6' },
+    backend: { id: 'plan', checks: 'off', failed: null, credits: null },
+    spend: { usd: 0, turns: 0, allUsd: 0 },
+  }),
+  'opAssistant:log': () => ({ entries: [], more: false }),
+  'opAssistant:activity': () => ({ entries: [], more: false }),
+  'opAssistant:digest': () => ({ since: null, teams: [] }),
 };
 
 const startupUnstubbed = new Set();
@@ -291,11 +302,26 @@ async function waitFor(win, sel, want, boundMs) {
   return false;
 }
 
+async function clickRendered(win, sel) {
+  const until = Date.now() + SURFACE_BOUND_MS;
+  while (Date.now() < until) {
+    const clicked = await evalIn(win, `(() => {
+      const el = document.querySelector(${JSON.stringify(sel)});
+      if (!el || !el.getClientRects().length) return false;
+      el.click();
+      return true;
+    })()`);
+    if (clicked) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
 async function openSurfaces(win) {
   for (const s of SURFACES) {
     const before = failures.length;
     openSurface = s.name;
-    win.webContents.send(s.channel);
+    if (s.channel) win.webContents.send(s.channel);
+    for (const sel of s.clicks || []) await clickRendered(win, sel);
     if (!await waitFor(win, s.root, true, SURFACE_BOUND_MS)) {
       openSurface = null;
       fail(`${s.name} did not open`, `  ${s.root} not visible after ${SURFACE_BOUND_MS}ms`);
