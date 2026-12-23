@@ -907,6 +907,7 @@ test('shadowIntentKey: two emissions differing only in an argument the key used 
     ['[agent:team hands 2]', '[agent:team hands 3]'],
     ['[agent:team trunk main]', '[agent:team trunk dev]'],
     ['[agent:team done merge]', '[agent:team done pr]'],
+    ['[agent:team merge-lane post]', '[agent:team merge-lane candidate]'],
     ['[agent:team bind seat-a hand]', '[agent:team bind seat-a reviewer]'],
     ['[agent:team role-add hand template:x]', '[agent:team role-add hand cwd:x]'],
     ['[agent:team role-set hand model:opus]', '[agent:team role-set hand model:sonnet]'],

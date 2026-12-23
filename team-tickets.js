@@ -28,7 +28,7 @@ const { OUTPUT_UNREAD_NOTICE, phaseEnv, localPhaseEnv, localPhaseDropped, envDro
 const { cleanCustom, customName } = require('./box-args');
 const {
   matchSeatRole, nameRole, defaultLeadSeat, ROLE_RE, RESERVED_ROLE_KEYS, STOCK_ROLE_DEFS,
-  DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, effectiveHandCap, DONE_VALUES, normalizeDone, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
+  DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, effectiveHandCap, DONE_VALUES, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
   TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, runnerLaneError, normalizeRunnerShares, TEST_RUNNER_SHARES_MAX,
 } = require('./team-manifest');
 const {
@@ -4188,6 +4188,10 @@ function createTicketMethods(deps, shared) {
             this._handleTeamDone(team, intent, reply);
             return;
           }
+          case 'merge-lane': {
+            this._handleTeamMergeLane(team, intent, reply);
+            return;
+          }
           case 'worktrees': {
             this._handleTeamWorktrees(team, intent, reply);
             return;
@@ -4214,7 +4218,7 @@ function createTicketMethods(deps, shared) {
             return;
           }
           default:
-            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | staging | test-roots | union-paths | done | worktrees | hands | runner | exec-grant | exec-revoke | exec-list`);
+            reply(`error: unknown team verb "${intent.sub}" — use role-add | role-set | role-rm | role-rename | set-lead | watchdog | gather | template-save | template-rm | prompt-save | prompt-rm | sandbox | box | trunk | staging | test-roots | union-paths | done | merge-lane | worktrees | hands | runner | exec-grant | exec-revoke | exec-list`);
         }
       } catch (err) {
         reply(`error: ${err.message}`);
@@ -4748,6 +4752,24 @@ function createTicketMethods(deps, shared) {
       }
       const m = deps.setTeamDone(team.name, intent.mode);
       reply(`done of ${team.name} set to ${what(m.done)} — tickets filed from now on take it; open tickets keep the policy they were filed under`);
+    },
+
+    _handleTeamMergeLane(team, intent, reply) {
+      const what = (v) => (v === 'candidate'
+        ? 'candidate (the suite runs on the would-be merge commit before the trunk moves)'
+        : 'post (merge first, then the suite on the trunk)');
+      if (!intent.value) {
+        reply(`merge lane of ${team.name}: ${what(mergeLaneOf(team))} — ${team.mergeLane ? 'set in team.json' : 'the default; not set'}; [agent:team merge-lane post|candidate] sets it`);
+        return;
+      }
+      if (!normalizeMergeLane(intent.value)) {
+        reply(`error: merge lane must be ${MERGE_LANE_VALUES.join(' or ')}, not "${intent.value}"`);
+        return;
+      }
+      const lane = mergeLaneOf(deps.setTeamMergeLane(team.name, intent.value));
+      reply(`merge lane of ${team.name} set to ${lane === 'candidate'
+        ? 'candidate — it takes effect for merges that start after it, but no build of the lane exists yet, so until one does merges keep the post order'
+        : what(lane)}`);
     },
 
     _handleTeamWorktrees(team, intent, reply) {

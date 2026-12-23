@@ -206,7 +206,7 @@ function parseIntentLegacy(rawLine) {
     };
   }
 
-  const teamMatch = cleaned.match(/^\[agent:team\s+(role-add|role-set|role-rm|role-rename|watchdog|gather|set-lead|bind|unbind|roster|template-save|template-rm|prompt-save|prompt-rm|sandbox|box|trunk|staging|test-roots|union-paths|done|worktrees|hands|runner|exec-grant|exec-revoke|exec-list)\b([^\]]*)\]\s*(.*)/s);
+  const teamMatch = cleaned.match(/^\[agent:team\s+(role-add|role-set|role-rm|role-rename|watchdog|gather|set-lead|bind|unbind|roster|template-save|template-rm|prompt-save|prompt-rm|sandbox|box|trunk|staging|test-roots|union-paths|done|merge-lane|worktrees|hands|runner|exec-grant|exec-revoke|exec-list)\b([^\]]*)\]\s*(.*)/s);
   if (teamMatch) {
     const sub = teamMatch[1];
     const argStr = teamMatch[2];
@@ -230,6 +230,7 @@ function parseIntentLegacy(rawLine) {
     if (sub === 'test-roots') return { type: 'team', sub, roots: argStr.trim().split(/\s+/).filter(Boolean), body: '' };
     if (sub === 'union-paths') return { type: 'team', sub, paths: argStr.trim().split(/\s+/).filter(Boolean), body: '' };
     if (sub === 'done') return { type: 'team', sub, mode: positional[0] || null, body: '' };
+    if (sub === 'merge-lane') return { type: 'team', sub, value: positional[0] || null, body: '' };
     if (sub === 'worktrees') return { type: 'team', sub, value: positional[0] || null, body: '' };
     if (sub === 'hands') return { type: 'team', sub, value: positional[0] || null, body: '' };
     if (sub === 'runner') return registry.parseTeamRunner(argStr, positional, body);
@@ -498,6 +499,7 @@ const ADVERSARIAL = [
   '[agent:team test-roots test app/web/test]', '[agent:team test-roots off]', '[agent:team test-roots]', '[agent:team test-rootsx]',
   '[agent:team union-paths data/list.json docs/log.md]', '[agent:team union-paths off]', '[agent:team union-paths]', '[agent:team union-pathsx]',
   '[agent:team done report]', '[agent:team done]', '[agent:team donex]',
+  '[agent:team merge-lane candidate]', '[agent:team merge-lane]', '[agent:team merge-lanex]',
   '[agent:team worktrees in-root]', '[agent:team worktrees]', '[agent:team worktreesx]',
   '[agent:team hands 3]', '[agent:team hands off]', '[agent:team hands]', '[agent:team handsx]',
   '[agent:team runner runner-1]', '[agent:team runner off]', '[agent:team runner hands:full]', '[agent:team runner gate:on]', '[agent:team runner gate:on fallback:hold]', '[agent:team runner run:30]', '[agent:team runner run:off]', '[agent:team runner hand-env:A=1 hand-env:B= hand-env:off]', '[agent:team runner]', '[agent:team runnerx]',

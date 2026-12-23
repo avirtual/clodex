@@ -567,6 +567,18 @@ records the branch the root is on as `worktree.baseBranch` (refusing a detached
 root), and that ticket merges back into that branch, so the gate refuses when
 the root has since moved to another branch.
 
+**Merge lane.** `mergeLane` in `team.json` selects the order of an accepted
+ticket's merge and its suite: `post` (merge, then run the suite on the trunk; the
+default when the key is absent) or `candidate` (test the would-be merge commit,
+then fast-forward the trunk to it). The setting only selects the order: no build
+of the `candidate` lane exists yet, so every merge still takes the `post` order.
+Set it with `[agent:team merge-lane post|candidate]` (lead only, own team; a
+change applies to merges that start after it); bare `[agent:team merge-lane]`
+shows the effective value and whether it is set or the default. Any other value
+is refused by the verb, and one written into the file by hand is dropped with a
+warning (`{ field: 'mergeLane', status: 'invalid' }` on the loaded team) and
+reads as `post`.
+
 **Staging branch.** A team can name an integration branch beside its trunk
 with `[agent:team staging <branch>]` (lead only; stored as `staging` in
 `team.json`). The branch must exist in the root repo and can never be the
