@@ -41,9 +41,22 @@ for (const file of LEAD_PROMPTS) {
     assert.ok(!text.includes('set a self-reminder'), 'still tells the lead to set a self-reminder');
   });
 
-  test(`lead prompt ${path.relative(path.join(__dirname, '..'), file)} says an unverified merge is in the trunk`, () => {
+  test(`lead prompt ${path.relative(path.join(__dirname, '..'), file)} lists the MERGE FAILED steps without unverified`, () => {
     const text = fs.readFileSync(file, 'utf-8').replace(/\s+/g, ' ');
-    assert.ok(text.includes('`unverified` — landed, untested, holds the trunk: verify or unhold; `unexpected`'), text.slice(text.indexOf('!! MERGE FAILED'), text.indexOf('!! MERGE FAILED') + 700));
+    const from = text.indexOf('`!! MERGE FAILED` keeps tree and branch');
+    const to = text.indexOf('The teardown matrix is in Clodex', from);
+    assert.ok(from >= 0 && to > from, 'ENTER: the MERGE FAILED clause is there');
+    assert.strictEqual(text.slice(from, to).trim(), '`!! MERGE FAILED` keeps tree and branch (unless it has 0 commits past the fork point) and clears the mark, '
+      + 'so a second accept would tear down normally — act on the failing step first: `suite` — confirm the trunk still has the merge; '
+      + '`unexpected` — the escalation says whether it merged; any other step merged nothing, so an ancestor branch was merged by hand.');
+  });
+
+  test(`lead prompt ${path.relative(path.join(__dirname, '..'), file)} says what each merge mark on the board owes`, () => {
+    const text = fs.readFileSync(file, 'utf-8').replace(/\s+/g, ' ');
+    assert.ok(text.includes('`merge unverified: <cause>`: the merge is kept and holds its branch — `task verify <id>` or `task unhold <id> <reason>`; '
+      + 'never accept again, never revert by hand without reading the cause. '
+      + '`merge verifying`, `merge waiting on <id>` (starts by itself) and a closed `flaky first run` owe nothing. '
+      + 'Lines under the board name each held branch and who ends the hold.'));
   });
 
   test(`lead prompt ${path.relative(path.join(__dirname, '..'), file)} lists verify on a landed merge and unhold`, () => {
