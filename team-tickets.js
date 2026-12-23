@@ -506,7 +506,7 @@ const HOME_BYPASS_REASON_MAX = 500;
 const holdRecoveryText = (cls, id, why) => (HOLD_RECOVERY[cls] || HOLD_RECOVERY.hand)(id, why);
 // Not shared with `_notifyHandOfHold` (second person, and the person is the message) or `_notifyMergeLanded`,
 // whose closing accept intent is inert only because prose precedes it on its line; ticket-auto-merge.test.js pins it.
-const NOTHING_TORN_DOWN = 'Nothing was torn down — the worktree, the branch and the seat are exactly as they were.';
+const NOTHING_TORN_DOWN = 'Nothing was torn down — the worktree and the branch are exactly as they were.';
 
 const VERDICT_BRIEF_TITLES = 5;
 const VERDICT_BRIEF_TITLE_BYTES = 160;
@@ -3597,7 +3597,7 @@ function createTicketMethods(deps, shared) {
           ...(rehomeFailed ? [`CHANGELOG.md: this branch's added line(s) are still under a release heading stamped after it was cut — the loop could not move them under ## Unreleased (${defuseSenderLines(oneLine(rehomeFailed))}). Move them by hand before the next release.`] : []),
           ...(stamp ? [`Verify suite was re-measured. First run: ${defuseSenderLines(oneLine(stamp.first)) || 'unrecorded'} (${defuseSenderLines(wideLine(stamp.firstFailing)) || 'no names recorded'}).`] : []),
           changelogLine,
-          ...(closedOutOk || (closeOut && (closeOut.reopened || closeOut.tornDown)) ? [] : [`Nothing was torn down: the worktree, the branch and the seat are still there. [agent:task accept ${ticketId}] retires them when you are ready.`]),
+          ...(closedOutOk || (closeOut && (closeOut.reopened || closeOut.tornDown)) ? [] : [`Nothing was torn down: the worktree and the branch are still there. [agent:task accept ${ticketId}] retires them when you are ready.`]),
         ].join('\n');
         this._stampMerged(team, ticketId, sha);
         const r = this._gatedDeliver(team.lead, 'ticket-loop', body, false, `[ticket ${ticketId} MERGED]`);
@@ -8017,6 +8017,7 @@ function createTicketMethods(deps, shared) {
         } catch (err) {
           const starting = err && err.code === 'ESESSIONEXISTS' && !this.sessions.has(seat.name) && this._creating.has(seat.name);
           const live = this.sessions.has(seat.name) || starting;
+          if (!live && this._capInflight) this._capInflight.delete(seat.name);
           if (!live) getPersistence().remove(seat.name);
           // create() can seat the session and then throw before claimTree ran; claim in full, not a bare setWorktree,
           // or the reuse path leaves two records on one tree.
@@ -9854,13 +9855,13 @@ function createTicketMethods(deps, shared) {
       });
     },
 
-    _retireAcceptedHand(team, ticketId) {
+    _retireAcceptedHand(team, ticketId, { turnEnded = false } = {}) {
       try {
         const ticket = this._loadTicket(team, ticketId);
         if (!ticket || ticket.verdict !== 'ACCEPT' || ticket.loopStep) return;
         const s = this._finishedHand(team, ticket);
         if (!s) return;
-        if (this._handMidTurn(s)) { s._retireAtTurnEnd = { team, ticketId }; return; }
+        if (this._handMidTurn(s) || (!turnEnded && !s.lastMainStop)) { s._retireAtTurnEnd = { team, ticketId }; return; }
         this._retireFinishedHand(team, ticketId, s.name, 'accepted');
       } catch (e) {
         log.error('ticket', `ticket ${ticketId}: its hand was not retired on ACCEPT: ${e.message}`);
@@ -9871,7 +9872,7 @@ function createTicketMethods(deps, shared) {
       const due = s._retireAtTurnEnd;
       if (!due) return;
       s._retireAtTurnEnd = null;
-      this._retireAcceptedHand(due.team, due.ticketId);
+      this._retireAcceptedHand(due.team, due.ticketId, { turnEnded: true });
     },
 
     _sweepFinishedHands(team, now) {
@@ -9884,7 +9885,7 @@ function createTicketMethods(deps, shared) {
           if (!accepted && !checking) continue;
           if (checking && t.verifyHold && t.verifyHold.recovery !== 'box') continue;
           const s = this._finishedHand(team, t);
-          if (!s || this._handMidTurn(s)) continue;
+          if (!s || this._handMidTurn(s) || (t.events || []).some((e) => e.kind === 'seat-retired' && e.seat === s.name)) continue;
           if (accepted) {
             if (now - (s.activityTs || 0) >= HAND_QUIET_MS) this._retireFinishedHand(team, t.id, s.name, 'accepted');
             continue;
@@ -9913,7 +9914,7 @@ function createTicketMethods(deps, shared) {
       try { rec = getPersistence().get(name); } catch { rec = null; }
       if (!rec || rec.ephemeral !== true || !(rec.archivedAt || rec.exitedAt)) return null;
       const s = this.sessions.get(name);
-      if (s && !s._archived && !s._dead) return null;
+      if (this._creating.has(name) || (s && !s._archived && !s._dead)) return null;
       const roleKey = ticket.role || matchSeatRole(team, name);
       if (!roleKey || !(team.roles && Object.prototype.hasOwnProperty.call(team.roles, roleKey))) return null;
       const opener = this.sessions.get(team.lead);
@@ -11407,6 +11408,8 @@ function createTicketMethods(deps, shared) {
     _escalateTicket(team, ticketId, step, evidence, tried, { keepHold = false, recovery = null, retry = false } = {}) {
       try {
         this._recordTicketEvent(team.root, ticketId, { kind: 'escalated', by: 'ticket-loop', step: String(step) });
+        let goneHand = null;
+        try { goneHand = this._goneHandOf(team, this._loadTicket(team, ticketId)); } catch (e) { log.warn('ticket', `ticket ${ticketId}: hand liveness not read: ${e.message}`); }
         const body = [
           `[ticket ${ticketId} ESCALATED] the loop stopped at: ${step}`,
           '',
@@ -11414,6 +11417,7 @@ function createTicketMethods(deps, shared) {
           `ALREADY TRIED: ${defuseSenderLines(tried)}`,
           '',
           NOTHING_TORN_DOWN,
+          ...(goneHand ? [`Its hand ${goneHand} is no longer live: [agent:task reject ${ticketId}] <what to fix> starts a fresh one on the same branch and tree.`] : []),
           ...(recovery ? ['', `RECOVERY: ${recovery}`] : []),
           ...(retry ? ['', `To run this step again: [agent:task retry ${ticketId}]`] : []),
         ].join('\n');
@@ -13072,7 +13076,7 @@ function createTicketMethods(deps, shared) {
             // like task-dir, where re-closing re-reads the same taskDir and fails identically.
             body = `${head}the loop ESCALATED at "${t.verifyHold.step}" and is waiting for someone to act — ${humanizeAge(now - last)} ago, and nothing has moved since.`
               + `\n\nEVIDENCE: ${t.verifyHold.evidence}`
-              + `\n\nThis is NOT a stalled step — the tree, the branch and the seat are as they were.`
+              + `\n\nThis is NOT a stalled step — the tree and the branch are as they were.`
               + `\n\nRECOVERY: ${holdRecoveryText(t.verifyHold.recovery, tid, t.verifyHold.holdWhy)}`;
           } else {
             body = `${head}the ticket loop is stuck at "${t.loopStep}" — no progress for ${humanizeAge(now - last)} (the hand already reported; nothing was torn down)`

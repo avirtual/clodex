@@ -472,8 +472,9 @@ verify or review. The seat is archived; its worktree and branch stay until the
 teardown after the merge, its slot frees, and the ticket's `events` get
 `seat-retired` with why. A cold hand is kept while the ticket has a verify hold
 other than `verify: box`, and codex seats and seats with no cache reading are
-kept until ACCEPT. A standing seat and the lead are never retired this way. A
-later reject starts a fresh hand on the same branch and tree with the
+kept until ACCEPT. A standing seat and the lead are never retired this way, and
+the sweep leaves alone a retired hand someone resumed. An escalation says when
+the ticket's hand is no longer live. A later reject starts a fresh hand on the same branch and tree with the
 must-fixes, even when that puts the team one past its hand cap.
 
 **Today that step looks for `scripts/run-tests.js` in the worktree**, spawns it

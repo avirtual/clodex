@@ -455,7 +455,7 @@
 | `_retireFinishedHand` | archives a finished hand, keeping record, tree and branch, and writes why on the ticket | tickets.json events (seat-retired) | archive, recordEvent | unpinned |
 | `_retireAcceptedHand` | retires the hand of a ticket whose review said ACCEPT, or leaves a mark for the turn end when it is mid-turn | the session's _retireAtTurnEnd | _finishedHand, _retireFinishedHand | unpinned |
 | `_retireHandAtTurnEnd` | turn-end hook of `_emitActivity`: runs the retire an ACCEPT left pending | the session's _retireAtTurnEnd | _retireAcceptedHand | rework-context-gate.test.js |
-| `_sweepFinishedHands` | sweep pass: retires accepted hands quiet for a minute and hands with a cold cache in verify or review | none | _finishedHand, warmthNow, _retireFinishedHand | rework-context-gate.test.js |
+| `_sweepFinishedHands` | sweep pass: retires accepted hands quiet for a minute and hands with a cold cache in verify or review, each seat once per ticket | reads tickets.json events (seat-retired) | _finishedHand, warmthNow, _retireFinishedHand | rework-context-gate.test.js |
 | `_reworkHolder` | the ticket's live seat, null when that seat is already archived and only exiting | none | _ticketAssigneeSeat | unpinned |
 | `_goneHandOf` | the retired or exited one-shot hand a fresh seat may take over from, or null | reads persistence and the tree on disk | _reworkSeatName | unpinned |
 | `_reworkSeatFor` | replaces an ephemeral hand past the compact threshold, or one already retired, with a fresh seat on the same tree, else returns the seat unchanged | caller ticket role, assignee, seatReplacements; old seat's persistence worktree | _goneHandOf, _reworkSeatName, _spawnTicketSeat, archive | unpinned |

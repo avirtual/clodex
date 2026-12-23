@@ -191,7 +191,7 @@ function mkFixture(world) {
   const seat = (name, cwd, ctxInfo = null) => {
     m.sessions.set(name, {
       name, type: 'claude', agentType: 'claude', cwd, workspaceId: 'default',
-      pty: { pid: 1 }, activityState: 'idle', ...(ctxInfo ? { ctxInfo } : {}),
+      pty: { pid: 1 }, activityState: 'idle', lastMainStop: { isTurn: true, ts: 1, seeded: true }, ...(ctxInfo ? { ctxInfo } : {}),
     });
     return m.sessions.get(name);
   };
@@ -916,6 +916,7 @@ test('a follow-up must-fix onto a rework whose hand is gone starts a fresh hand'
 
 const NO_FRESH = [
   { what: 'a seat not live yet but neither retired nor exited, as at boot', setup: () => {} },
+  { what: 'a retired seat that is being resumed', setup: (f) => { f.persistence.setArchived(HAND, true); f.m._creating.add(HAND); } },
   { what: 'a standing seat', setup: (f) => { f.persistence.upsert({ name: HAND, ephemeral: false }); f.persistence.setArchived(HAND, true); } },
   { what: 'a retired seat whose tree is gone', setup: (f, world) => { f.persistence.setArchived(HAND, true); fsReal.rmSync(world.treePath, { recursive: true }); } },
 ];
@@ -931,3 +932,76 @@ for (const row of NO_FRESH) {
     assert.strictEqual(f.one().state, 'done');
   });
 }
+
+for (const arm of [
+  { what: 'accepted', why: 'accepted', ticket: { verdict: 'ACCEPT', loopStep: null } },
+  { what: 'in review with a cold cache', why: 'cold in review', ticket: { loopStep: 'review' } },
+]) {
+  test(`a retired hand that is resumed while its ticket is ${arm.what} is not retired again`, () => {
+    const { world, f } = readyIdle();
+    patch(f, arm.ticket);
+    warmth(f, 'cold');
+    const now = Date.now();
+    f.m.sessions.get(HAND).activityTs = now - 3_600_000;
+    f.m._sweepFinishedHands(f.team, now);
+    assert.deepStrictEqual(f.archived, [HAND], 'ENTER: the first sweep retires it');
+    f.m.sessions.delete(HAND);
+    f.persistence.setArchived(HAND, false);
+    f.seat(HAND, world.treePath).activityTs = now - 3_600_000;
+    f.m._sweepFinishedHands(f.team, now + 60_000);
+    assert.deepStrictEqual(f.archived, [HAND], 'the resumed seat is left alone');
+    assert.deepStrictEqual(retires(f), [{ kind: 'seat-retired', by: 'ticket-loop', seat: HAND, why: arm.why }]);
+  });
+}
+
+test('an escalation names a hand that is gone and how to start a fresh one, and claims nothing about a live one', () => {
+  const { f } = readyIdle();
+  const say = () => {
+    f.gated.length = 0;
+    f.m._escalateTicket(f.team, 't1', 'merge: conflict', 'a.js', 'nothing', { recovery: 'fix it' });
+    assert.deepStrictEqual(f.gated.map((g) => g.target), ['lead']);
+    return f.gated[0].body.split('\n').slice(5);
+  };
+  const kept = 'Nothing was torn down — the worktree and the branch are exactly as they were.';
+  assert.deepStrictEqual(say(), [kept, '', 'RECOVERY: fix it']);
+  f.m.sessions.delete(HAND);
+  f.persistence.setArchived(HAND, true);
+  assert.deepStrictEqual(say(), [kept,
+    'Its hand team-hand-1 is no longer live: [agent:task reject t1] <what to fix> starts a fresh one on the same branch and tree.',
+    '', 'RECOVERY: fix it']);
+});
+
+test('an ACCEPT in an idle gap inside a turn waits for the turn end', () => {
+  const { f } = readyIdle();
+  f.m._activity = { lastEventTs: () => null };
+  f.m._maybeFlushInjectQueue = () => {};
+  f.m._drainPendingAtIdle = () => {};
+  f.m.sessions.get(HAND).lastMainStop = null;
+  accept(f);
+  assert.strictEqual(f.one().verdict, 'ACCEPT', 'ENTER: the verdict landed');
+  assert.deepStrictEqual(f.archived, []);
+  f.m._emitActivity(HAND, 'idle', true);
+  assert.deepStrictEqual(f.archived, [HAND]);
+});
+
+test('a crashed hand is replaced on a reject and its record ends archived', async () => {
+  const { f } = readyIdle();
+  f.m.sessions.delete(HAND);
+  f.persistence.upsert({ name: HAND, exitedAt: 5 });
+  assert.ok(!f.persistence.get(HAND).archivedAt, 'ENTER: exited, not archived');
+  leadReject(f);
+  await freshSeatWritten(f);
+  assert.strictEqual(f.one().assignee, FRESH);
+  assert.ok(f.persistence.get(HAND).archivedAt > 0);
+});
+
+test('a fresh hand whose spawn fails holds no cap slot', async () => {
+  const { f } = readyIdle();
+  f.m.sessions.delete(HAND);
+  f.persistence.setArchived(HAND, true);
+  f.m.create = async () => { throw new Error('no pty'); };
+  leadReject(f);
+  assert.strictEqual(f.m._liveHandCount(f.team), 1, 'ENTER: counted while it spawns');
+  await waitUntil('the spawn failure reply', () => f.injected.some((l) => /failed to spawn \(no pty\)/.test(l)));
+  assert.strictEqual(f.m._liveHandCount(f.team), 0);
+});

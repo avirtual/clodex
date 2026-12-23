@@ -81,7 +81,7 @@ function mkFixture({ maxHands, env = {}, cpus = 6, extraRoles = {} } = {}) {
   m._sendToSession = () => {};
   m._spawnTicketSeat = (opener, t, ticket, roleKey, minted) => { spawned.push({ id: ticket.id, name: minted.name }); };
   const seat = (name) => {
-    if (!m.sessions.has(name)) m.sessions.set(name, { name, type: 'claude', agentType: 'claude', cwd: root, pty: { pid: 1 }, activityState: 'idle' });
+    if (!m.sessions.has(name)) m.sessions.set(name, { name, type: 'claude', agentType: 'claude', cwd: root, pty: { pid: 1 }, activityState: 'idle', lastMainStop: { isTurn: true, ts: 1, seeded: true } });
     return m.sessions.get(name);
   };
   const add = (extra = {}) => {

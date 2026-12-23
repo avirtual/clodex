@@ -134,7 +134,7 @@ test('t2631: the MERGED notice of a staging ticket says no cold review and no su
     '',
     'No cold review and no suite on stage-1 after the merge: staging tickets are checked when the branch is.',
     'This repo has no CHANGELOG.md at its root — no entry is owed.',
-    'Nothing was torn down: the worktree, the branch and the seat are still there. [agent:task accept t1] retires them when you are ready.',
+    'Nothing was torn down: the worktree and the branch are still there. [agent:task accept t1] retires them when you are ready.',
   ].join('\n'));
 });
 
