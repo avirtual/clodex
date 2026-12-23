@@ -284,6 +284,9 @@ test('after a restart a dead hold is told once, to the team whose ticket it name
   m._gatedDeliver = (target, _from, body) => { told.push([target, /^\[ticket (\S+ [A-Z ]+)\]/.exec(body)[1], body]); return { queued: true }; };
   const checks = [];
   m._scheduleMergeRetry = (fn) => { checks.push(fn); return null; };
+  const boots = [];
+  const reverifyAtBoot = m._reverifyAtBoot;
+  m._reverifyAtBoot = async (...a) => { boots.push(a); };
 
   await m._requeueWaitingMerges();
   await m._mergeChain;
@@ -296,9 +299,18 @@ test('after a restart a dead hold is told once, to the team whose ticket it name
   assert.deepStrictEqual(rows, { t1: ['trunk-held', undefined], t2: [undefined, 'unverified'] });
   assert.deepStrictEqual([git('rev-parse', 'main'), checks.length], [sha, 1]);
 
+  assert.deepStrictEqual(boots.map(([k]) => k.file), [key.file], 'ENTER: one boot run is due for the record both teams share');
+  const suites = [];
+  m._runTicketSuite = async (team, ticket, site) => { suites.push([team.name, ticket.id, site]); return { ran: false, green: false, error: 'no runner here' }; };
+  for (const a of boots) await reverifyAtBoot.apply(m, a);
+  assert.deepStrictEqual(suites, [['b', 't2', h.root]]);
+  assert.deepStrictEqual(told.slice(2).map((x) => x.slice(0, 2)), [['b-lead', 't2 ESCALATED']]);
+  assert.match(told[2][2], /did not decide: the run ended without a usable result \(no runner here\)/);
+  assert.deepStrictEqual([past.read(key).state, git('rev-parse', 'main')], ['unverified', sha]);
+
   await m._requeueWaitingMerges();
   await m._mergeChain;
-  assert.strictEqual(told.length, 2, 'a second restart tells nobody again');
+  assert.deepStrictEqual([told.length, boots.length, suites.length], [3, 1, 1], 'a second restart tells nobody again and runs nothing');
 });
 
 test('a row whose team no longer exists is the caller\'s: listed as its own and cancellable', (t) => {
