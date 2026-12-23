@@ -159,7 +159,7 @@ test('the proc reports the model named on the stream\'s own messages, over the o
     const emit = (o) => c.stdout.write(`${JSON.stringify(o)}\n`);
     c.stdin = new Writable({ write(chunk, enc, cb) { if (JSON.parse(chunk.toString()).type === 'user') lines.forEach(emit); cb(); }, final(cb) { setImmediate(() => c.emit('exit', 0, null)); cb(); } });
     c.kill = () => setImmediate(() => c.emit('exit', null, 'SIGTERM'));
-    setImmediate(() => emit({ type: 'system', subtype: 'init', model: SONNET, tools: [], instruction_files: [], clodent_version: '0.11.1' }));
+    setImmediate(() => emit({ type: 'system', subtype: 'init', model: SONNET, tools: [], instruction_files: [], clodent_version: '0.11.3' }));
     return c;
   };
   const proc = createProc({ bin: '/fake/clodent', env: {}, workDir: '/tmp', coreFile: '/fake/core.md', settingsFile: '/fake/s.json', model: SONNET, effort: 'low', budgetUsd: 1, spawn, killGroup: () => true, randomId: () => 'id' });
@@ -186,7 +186,7 @@ function world() {
   fs.copyFileSync(FAKE, bin);
   fs.chmodSync(bin, 0o755);
   const tools = ['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'records', 'host', 'activity', 'cost', 'releases', 'request_status', 'message_lead', 'holds', 'answer_permission', 'consult', 'hand_over', 'propose_assignment'].map((n) => `mcp__clodex__${n}`);
-  fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ tools, version: '0.11.1' }));
+  fs.writeFileSync(path.join(home, 'clodent-home', 'fake.json'), JSON.stringify({ tools, version: '0.11.3' }));
   const versions = [];
   const warned = [];
   const deps = (readVersion) => ({

@@ -13,10 +13,10 @@ const ACTING = [
   { value: 'off', label: 'Off', tip: 'Prevents new Assistant actions and stops every running answer.' },
 ];
 
-const STRONG_COST = 'about 4 to 5 times the cost per answer';
+const STRONG_COST = 'costs more per answer';
 const OPERATOR_MODELS = [
   { value: 'claude-sonnet-5-6', label: 'Lighter', tip: 'Answers your own questions on the lighter model (default).' },
-  { value: 'claude-fable-5-2', label: 'Stronger', tip: `Answers your own questions on the stronger model, ${STRONG_COST}.` },
+  { value: 'claude-fable-5-2', label: 'Stronger', tip: `Answers your own questions on the stronger model; ${STRONG_COST}.` },
 ];
 
 const BACKENDS = [

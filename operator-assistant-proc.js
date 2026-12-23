@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const { StringDecoder } = require('string_decoder');
 const { groupKill } = require('./stream-seat.js');
 
-const MIN_VERSION = '0.11.0';
+const MIN_VERSION = '0.11.3';
 const DISALLOWED = 'Read,Write,Edit,Bash,Grep,Glob,WebSearch,WebFetch';
 const STDERR_KEEP = 4096;
 const INIT_TIMEOUT_MS = 60000;

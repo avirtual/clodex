@@ -37,7 +37,7 @@ function world({ config = {}, claude = {}, clodent = {} } = {}) {
   const fakes = { claude: path.join(home, 'claude-home', 'fake.json'), clodent: path.join(home, 'clodent-home', 'fake.json') };
   const fake = (o) => fs.writeFileSync(fakes.claude, JSON.stringify(o));
   fake(claude);
-  fs.writeFileSync(fakes.clodent, JSON.stringify({ version: '0.11.1', router: ['{}'], tools: TOOLS, ...clodent }));
+  fs.writeFileSync(fakes.clodent, JSON.stringify({ version: '0.11.3', router: ['{}'], tools: TOOLS, ...clodent }));
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ v: 1, enabled: true, acting: 'dry', ...config }));
   const broadcasts = [];
   const built = [];
@@ -50,7 +50,7 @@ function world({ config = {}, claude = {}, clodent = {} } = {}) {
     deliverAsOperator: () => { throw new Error('nothing may be delivered'); }, resolveLead: async () => null, ticketOf: async () => null, hasTeam: (t) => t === 'clodex', listTeams: () => ['clodex'],
     broadcast: (e) => broadcasts.push(e), membersChanged: () => signals.push(1),
     createSupervisor: (o) => { const sup = createSupervisor(o); built.push({ keys: Object.keys(o).sort(), bin: o.bin, sup }); return sup; },
-    readClodentVersion: (bin) => { versions.push(bin); return { version: '0.11.1' }; },
+    readClodentVersion: (bin) => { versions.push(bin); return { version: '0.11.3' }; },
     timers: { setTimeout: (_fn, ms) => { timed.push(ms / 60000); return timed.length; }, clearTimeout: () => {} },
     lockOptions: { platform: 'darwin', ownPid: 111, probe: () => {}, identity: () => 'x', cmdline: () => null },
     supervisorOptions: { env: { PATH: process.env.PATH, HOME: root, ANTHROPIC_API_KEY: 'from-the-host', CLAUDE_CODE_OAUTH_TOKEN: 't' } },

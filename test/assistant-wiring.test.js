@@ -396,12 +396,12 @@ test('the Assistant processes are not sessions: their proxy routes fall outside 
     c.stderr = new PassThrough();
     c.stdin = new Writable({ write(_c, _e, cb) { cb(); } });
     c.kill = () => {};
-    setImmediate(() => c.stdout.write(`${JSON.stringify({ type: 'system', subtype: 'init', model: 'm', tools: [], instruction_files: [], clodent_version: '0.11.0' })}\n`));
+    setImmediate(() => c.stdout.write(`${JSON.stringify({ type: 'system', subtype: 'init', model: 'm', tools: [], instruction_files: [], clodent_version: '0.11.3' })}\n`));
     return c;
   };
   const sup = createSupervisor({
     home: w.home, accountDir: path.join(w.registryDir, 'accounts', 'api'), bin: '/fake/clodent', model: 'm', effort: 'low', coreFile: '/fake/core.md',
-    procs: ['desk', 'worker'], spawn, spawnSync: () => ({ stdout: 'clodent 0.11.0\n' }), isAlive: () => false, kernelStartTime: () => 1, groupKill: () => true,
+    procs: ['desk', 'worker'], spawn, spawnSync: () => ({ stdout: 'clodent 0.11.3\n' }), isAlive: () => false, kernelStartTime: () => 1, groupKill: () => true,
     env: { PATH: '/bin' }, proxyBase: async () => 'http://127.0.0.1:7800',
   });
   try {
