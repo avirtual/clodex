@@ -264,7 +264,7 @@ test('t2922: a staging check whose box run is undecided is announced with its ow
   assert.strictEqual(told.length, 2, 'the notice, then the result');
   assert.strictEqual(told[0].replace(/ at \d{4}-\d\d-\d\dT[\d:.]+Z, \d+ min /, ' at <at>, <n> min '),
     '[staging check] the runner did not decide the staging check suite (runner unreachable) at <at>, <n> min after the attempt began: no suite client on this node.\n'
-    + `The full suite now runs on this host in ${c.tree}, limit 41 min. Its result, or a kill at the 41 min limit, is reported to you; nothing is reverted.`);
+    + `The full suite now runs on this host in ${c.tree}, limit 111 min. Its result, or a kill at the 111 min limit, is reported to you; nothing is reverted.`);
   assert.match(told[1], /green/);
 });
 

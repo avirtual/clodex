@@ -1010,9 +1010,9 @@ test('t2412: two tickets losing the same runner each reroute on their own and ne
 });
 
 const RUN_LIMIT_ROWS = [
-  ['no runMs', {}, {}, 2460000],
-  ['runMs 30 min', { runMs: 1800000 }, { timeoutMs: 1800000 }, 2460000 + 540000],
-  ['runMs 10 min', { runMs: 600000 }, { timeoutMs: 600000 }, 2460000],
+  ['no runMs', {}, {}, 6660000],
+  ['runMs 30 min', { runMs: 1800000 }, { timeoutMs: 1800000 }, 6660000 + 540000],
+  ['runMs 10 min', { runMs: 600000 }, { timeoutMs: 600000 }, 6660000],
 ];
 
 for (const [name, extra, wantTimeout, wantBudget] of RUN_LIMIT_ROWS) {

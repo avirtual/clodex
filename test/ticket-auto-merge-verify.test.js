@@ -554,8 +554,8 @@ test('t2944: homeRunNext, _announceHomeRun — a routed verify that falls back t
   const notes = f.gated.filter((g) => /the runner did not decide the post-merge suite/.test(g.body));
   assert.deepStrictEqual(notes.map((g) => [g.target, g.body.split(' the runner')[0]]), [['lead', '[ticket t1]'], ['b-lead', '[ticket t2 MERGE HOLD]']]);
   for (const { body } of notes) {
-    assert.ok(body.endsWith(`The full suite now runs on this host in ${repo.dir}, limit 41 min. A pass ends the hold on that branch; a failure on the merge commit itself is measured once more before a revert; `
-      + `anything else, a kill at the 41 min limit included, leaves it held and comes back to you.\nDo not commit or merge anything in ${repo.dir} until the result arrives.`), body);
+    assert.ok(body.endsWith(`The full suite now runs on this host in ${repo.dir}, limit 111 min. A pass ends the hold on that branch; a failure on the merge commit itself is measured once more before a revert; `
+      + `anything else, a kill at the 111 min limit included, leaves it held and comes back to you.\nDo not commit or merge anything in ${repo.dir} until the result arrives.`), body);
   }
 });
 

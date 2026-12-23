@@ -262,8 +262,8 @@ for (const [mode, lead] of [
     assert.strictEqual(p.b.events.filter((e) => e === 'spawn').length, 1, 'ENTER: one home suite');
     assert.strictEqual(p.f.created.length, 1, 'ENTER: the home pass spawned the reviewer');
     assert.strictEqual(p.atSpawn[0].toLead, 1, 'the notice precedes the spawn');
-    assert.deepStrictEqual(homeNotes(p.f), [`${lead}The full suite now runs on this host in ${p.tree}, limit 41 min. A pass spawns the reviewer; a failure is re-measured once; a kill at the 41 min limit escalates to you.`]);
-    assert.ok(p.atSpawn[0].board.includes('t1 [done] in verify: suite run 1 (30m), suite at home (0s of 41 min) '), p.atSpawn[0].board);
+    assert.deepStrictEqual(homeNotes(p.f), [`${lead}The full suite now runs on this host in ${p.tree}, limit 111 min. A pass spawns the reviewer; a failure is re-measured once; a kill at the 111 min limit escalates to you.`]);
+    assert.ok(p.atSpawn[0].board.includes('t1 [done] in verify: suite run 1 (30m), suite at home (0s of 111 min) '), p.atSpawn[0].board);
     assert.ok(!('verifyPhase' in p.f.one()), 'the mark goes with the phase');
   });
 }
@@ -330,7 +330,7 @@ test('t2922: a re-measure that falls back home says what its result can change: 
   assert.strictEqual(afterBox.calls(), 2, 'ENTER: the box red was re-measured');
   const box = homeNotes(afterBox.f);
   assert.strictEqual(box.length, 1);
-  assert.match(box[0], /limit 41 min\. This is the re-measure of a red the runner decided, and that red stands whatever this run says: the ticket goes back to the hand\.$/);
+  assert.match(box[0], /limit 111 min\. This is the re-measure of a red the runner decided, and that red stands whatever this run says: the ticket goes back to the hand\.$/);
 
   const p = provenanceLoop({ testRunner: GATE_ON, box: true, suite: 'red' });
   p.b.f.m._boxDecide = undecided('run-budget', 'too long');
@@ -339,8 +339,8 @@ test('t2922: a re-measure that falls back home says what its result can change: 
   assert.deepStrictEqual(p.b.events, ['spawn', 'spawn'], 'ENTER: both runs were at home');
   const home = homeNotes(p.b.f);
   assert.strictEqual(home.length, 2, 'one per fallback');
-  assert.match(home[0], /A pass spawns the reviewer; a failure is re-measured once; a kill at the 41 min limit escalates to you\.$/);
-  assert.match(home[1], /This is the re-measure of a red run: a pass spawns the reviewer; a failure or a kill at the 41 min limit sends the ticket back to the hand\.$/);
+  assert.match(home[0], /A pass spawns the reviewer; a failure is re-measured once; a kill at the 111 min limit escalates to you\.$/);
+  assert.match(home[1], /This is the re-measure of a red run: a pass spawns the reviewer; a failure or a kill at the 111 min limit sends the ticket back to the hand\.$/);
 });
 
 test('t2423: a gate run never carries named files — the local verify spawns runner --reporter=dot alone, and the gate:on box run sends scope full with no files', async () => {

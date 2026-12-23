@@ -22,7 +22,7 @@ test('t2928: _keepUnverifiedMerge, _stampMergeHold — a killed post-merge run k
   assert.strictEqual(f.esc().length, 1);
   const head = `[ticket t1 ESCALATED] the loop stopped at: merge: unverified\n\n`
     + `EVIDENCE: the post-merge suite for merge ${s} of tl-1 on master did not decide: the run on this host was killed at its 1 min limit, with no TOTALS line; that is not a test failure. `
-    + `Route: home. Elapsed: 0 min since the merge landed. Ceilings: this host 1 min (of which up to 20 min is lock wait). master is at ${s}, which is that merge.\n`;
+    + `Route: home. Elapsed: 0 min since the merge landed. Ceilings: this host 1 min (of which up to 90 min is lock wait). master is at ${s}, which is that merge.\n`;
   assert.strictEqual(body.slice(0, head.length), head);
   assert.ok(body.includes(`\nALREADY TRIED: merged tl-1 as ${s}; ran the suite (merge, home): undecided, timeout. Nothing was reverted and no result is claimed. `
     + 'Merges onto master are held for every team on this repository until it is verified.\n'), body);
@@ -172,7 +172,7 @@ test('t2928: the claim precedes the merge, names it while the suite runs, and a 
   await run();
   const sha = f.masterHead();
   assert.deepStrictEqual(seen.map((r) => [r.state, r.merges[0].sha, r.merges[0].headBefore]), [['claimed', undefined, undefined], ['verifying', sha, before]]);
-  assert.ok(seen[1].owner.deadline - seen[1].merges[0].mergedAt >= 41 * 60 * 1000, 'the owner deadline covers the suite limit');
+  assert.ok(seen[1].owner.deadline - seen[1].merges[0].mergedAt >= 111 * 60 * 1000, 'the owner deadline covers the suite limit');
   assert.strictEqual(f.landed().length, 1, 'ENTER: merged');
   assert.strictEqual(holdOf(repo), null);
   assert.deepStrictEqual(releases(repo), [['green', 't1', sha, [sha]]]);

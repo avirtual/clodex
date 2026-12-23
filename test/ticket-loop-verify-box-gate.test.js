@@ -368,7 +368,7 @@ test('t2428: _suiteWhere names a box-decided run that did not run alone, with an
 const BOX_FALLBACKS = [
   ['unreachable', 'runner unreachable', 'runner-unreachable', 'transient', 'unknown', 'runner unreachable: status 0'],
   ['queue budget', 'queue budget', 'queue-budget', 'budget', 'timeout', 'the job did not start within the 300000ms queue budget (cancelled)'],
-  ['run budget', 'run budget', 'run-budget', 'budget', 'timeout', 'no result within the 2460000ms budget (cancelled); last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests'],
+  ['run budget', 'run budget', 'run-budget', 'budget', 'timeout', 'no result within the 6660000ms budget (cancelled); last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests'],
   ['runner killed', 'run budget', 'run-budget', 'budget', 'timeout', 'the suite did not finish within 1260000ms (killed); last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests'],
   ['refused', 'outcome unknown', 'outcome-unknown', 'unknown', 'unknown', 'runner refused the job: nope'],
   ['cancelled', 'outcome unknown', 'outcome-unknown', 'unknown', 'unknown', 'cancelled on runner; last output: ✖ box only (2ms) | TOTALS: 4 pass, 1 fail, 5 tests'],

@@ -337,9 +337,7 @@ const TEAM_FILE_BODY_MAX = 64 * 1024;
 
 const LANDED_TICKET_LIMIT = 5;
 
-// Sized to a whole suite run: a shorter wait escalates a ticket whose only fault
-// was closing while the lead's suite was running.
-const TICKET_SUITE_LOCK_WAIT_MS = 20 * 60 * 1000;
+const TICKET_SUITE_LOCK_WAIT_MS = 90 * 60 * 1000;
 const HOME_SPENT_MS = 6 * 60 * 60 * 1000;
 
 // The kill timer starts at spawn, so it must stay strictly greater than the lock wait or a queued run is reported killed;

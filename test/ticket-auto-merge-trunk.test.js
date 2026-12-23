@@ -591,10 +591,10 @@ for (const [result, notice, merged] of [
     await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
     const seen = merged === 'green' ? [[1, repo.dir]] : [[1, repo.dir], [2, repo.dir], [3, `${repo.dir}-pre-merge-${mergeShaOf(repo).slice(0, 12)}`]];
     assert.deepStrictEqual(atSpawn.map((s) => [s.notes, s.cwd]), seen, 'each home suite after its notice, in the team root unless it is the pre-merge one');
-    assert.match(atSpawn[0].board, /\(merge waiting: merging, suite at home \(\d+s of 41 min\)\)/);
+    assert.match(atSpawn[0].board, /\(merge waiting: merging, suite at home \(\d+s of 111 min\)\)/);
     assert.deepStrictEqual(notes().slice(0, 1).map((n) => n.replace(/ at \d{4}-\d\d-\d\dT[\d:.]+Z, \d+ min /, ' at <at>, <n> min ')), [
       `[ticket t1] the runner did not decide the post-merge suite ${notice}\n`
-      + `The full suite now runs on this host in ${repo.dir}, limit 41 min. A pass closes the ticket; a failure is measured once more before a revert; a kill at the 41 min limit keeps the merge, holds the branch it is on and escalates to you.\n`
+      + `The full suite now runs on this host in ${repo.dir}, limit 111 min. A pass closes the ticket; a failure is measured once more before a revert; a kill at the 111 min limit keeps the merge, holds the branch it is on and escalates to you.\n`
       + `Do not commit or merge anything in ${repo.dir} until the result arrives.`,
     ]);
     assert.deepStrictEqual([f.landed().length, f.esc().length], merged === 'green' ? [1, 0] : [0, 1]);

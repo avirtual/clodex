@@ -127,7 +127,7 @@ for (const [name, homes, code, second, shown] of [
     assert.ok(body.includes('[agent:task verify t1] runs the suite again') && body.includes('[agent:task unhold t1] <reason> ends the hold'), body);
     const notes = f.gated.filter((g) => /now runs on this host/.test(g.body)).map((g) => g.body);
     assert.strictEqual(notes.length, 2);
-    assert.ok(notes[1].includes('This is the second run of a merge that failed on this host: a failure that shares a failing test with the first run reverts the merge, unless the branch already failed it before; a pass ends the hold as on any green; anything else, a kill at the 41 min limit included, keeps the merge'), notes[1]);
+    assert.ok(notes[1].includes('This is the second run of a merge that failed on this host: a failure that shares a failing test with the first run reverts the merge, unless the branch already failed it before; a pass ends the hold as on any green; anything else, a kill at the 111 min limit included, keeps the merge'), notes[1]);
   });
 }
 
@@ -201,7 +201,7 @@ test('t2965: the second run gets a full deadline of its own in the record', asyn
     const file = holdFile(c.repo);
     const record = holdOf(c.repo);
     if (n === 1) fsReal.writeFileSync(file, JSON.stringify({ ...record, owner: { ...record.owner, deadline: 1 } }));
-    else seen.push(record.owner.deadline > Date.now() + 41 * MIN);
+    else seen.push(record.owner.deadline > Date.now() + 111 * MIN);
   } });
   const seen = [];
   await c.run();
