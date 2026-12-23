@@ -182,6 +182,11 @@ bundle), whose packaged form is the Docker image under
   ran on, and the readers behind the merge marks of the ticket boards
   (`heldRefs`, `mergeMark`, `flakeMark`, `heldLines`). Electron-free; in SCANNED_MODULES. Built in engine.js and passed to
   the ticket methods. See `docs/notes/merge-hold.md`.
+- **ticket-step.js** — what the ticket loop is doing with one ticket, as
+  `ticketStep(ticket, hold, lock, now)` → `{ code, text, since }`, pure and
+  Electron-free; in SCANNED_MODULES. `stepHold` shapes the merge-hold rows and
+  `readSuiteLock` the suite lock for it, `stepText` ages a pushed text. The
+  tickets viewer carries a copy. See `docs/notes/ticket-step.md`.
 - **own-test-selection.js** — `selectOwnTests({ tree, roots, base })`, the
   `own` test selection of `scripts/clodex-run-tests.js` measured against any
   base branch, returning `{ ok: false, reason, message }` instead of exiting.

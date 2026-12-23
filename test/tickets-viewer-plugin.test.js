@@ -252,7 +252,7 @@ test('tickets-viewer: the web page gets the same shaped rows as the desktop, wit
   const { host, home, cleanup } = boot();
   try {
     const now = Date.now();
-    const { key } = mkProject(home, '/p/steps');
+    const key = mkProject(home, '/p/steps');
     writeTicketsAt(home, key, [
       ticket('t1', { assignee: 'hand-1' }),
       ticket('t2', { state: 'done', assignee: 'hand-2', closedAt: now - 1000, loopStep: 'verify', verifyPhase: { phase: 'suite', since: now - 240000, run: 1 } }),
