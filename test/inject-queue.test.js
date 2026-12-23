@@ -1177,6 +1177,28 @@ test('InjectQueue paste gate: no human input during the paste wait → no second
   assert.strictEqual(writeClock(), 10_750, 'written right after the paste flip');
 });
 
+test('InjectQueue: a unit dropped while a dialog blocks it is not written once the dialog clears', async () => {
+  const writes = [];
+  let blocked = true;
+  let waits = 0;
+  const q = new InjectQueue({
+    write: (bytes) => writes.push(bytes),
+    settleMsFor: () => 0,
+    quietMs: 0,
+    maxWaitMs: 0,
+    ctrlUSettleMs: 0,
+    blocked: () => blocked,
+    sleep: () => {
+      if (blocked && ++waits === 2) { q.dropSuperseded('k'); blocked = false; }
+      return Promise.resolve();
+    },
+  });
+  q.enqueue('dropped', { supersede: 'k' });
+  await q.enqueue('plain');
+  assert.strictEqual(waits, 2, 'ENTER: dropped from inside the blocked wait');
+  assert.deepStrictEqual(writes, ['\x15', 'plain', '\r']);
+});
+
 test('InjectQueue: a queued unit with a supersede key is replaced by a newer one, dropped on demand, and never retracted once written', async () => {
   const writes = [];
   let ready = false;

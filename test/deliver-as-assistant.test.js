@@ -232,6 +232,95 @@ test('withdrawAssistant also takes back a message still queued in memory: stream
   assert.deepStrictEqual(written, []);
 });
 
+function steppedSeat(extra = {}) {
+  const sleeps = [];
+  class StepQueue extends InjectQueue {
+    constructor(opts) { super({ ...opts, sleep: () => new Promise((r) => sleeps.push(r)) }); }
+  }
+  const { m, PENDING_DIR } = rig({ InjectQueue: StepQueue, INJECT_SPEAKING_STALE_MS: 0, INJECT_VOICE_DRAFT_STALE_MS: 0, INJECT_QUIET_MS: 0, SHORT_TEXT_DELAY: 0, LONG_TEXT_DELAY: 0, LONG_TEXT_THRESHOLD: 1e9 });
+  delete m._injectText;
+  m._armSubmitNudge = () => {};
+  const outcomes = [];
+  m._dmCapture = () => 'dm1';
+  m._dmOutcome = (id, value) => { if (id) outcomes.push(value); };
+  const written = [];
+  const s = { name: 'alice', agentType: 'claude', activityState: 'idle', createdAt: 1, _bootReadySeen: true, _pasteModeOn: true, pty: { write: (b) => written.push(b) }, ...extra };
+  m.sessions.set('alice', s);
+  const settle = () => new Promise((r) => setImmediate(r));
+  const step = async () => { sleeps.shift()(); await settle(); };
+  const parked = () => { try { return fs.readdirSync(path.join(PENDING_DIR, 'alice')); } catch { return []; } };
+  const onWrites = [];
+  const send = async () => {
+    const r = m.deliverAsAssistant('alice', 'x', { ref: REF, onWrite: (d) => onWrites.push(d) });
+    await settle();
+    return r;
+  };
+  return { m, s, sleeps, step, settle, written, outcomes, onWrites, parked, send };
+}
+
+test('a message withdrawn while the terminal queue waits for the boot gate is never reported as delivered', async () => {
+  const r = steppedSeat({ _bootReadySeen: false });
+  assert.strictEqual((await r.send()).status, 'queued');
+  assert.strictEqual(r.sleeps.length, 1, 'ENTER: the queue is inside the ready wait');
+  assert.strictEqual(r.m.withdrawAssistant('alice', REF), true);
+  r.s._bootReadySeen = true;
+  await r.step();
+  assert.strictEqual(r.s._injectPtyQueue.length, 0);
+  assert.deepStrictEqual([r.written, r.onWrites, r.outcomes, r.parked()], [[], [], ['withdrawn'], []]);
+});
+
+for (const [end, change] of [['the seat dies', { _dead: true }], ['the dialog closes', { _bootDialog: null }]]) {
+  test(`a message withdrawn while a boot dialog holds it is neither written nor parked again: ${end}`, async () => {
+    const r = steppedSeat({ _bootDialog: { kind: 'trust' } });
+    await r.send();
+    assert.deepStrictEqual([r.onWrites, r.outcomes, r.sleeps.length], [['injected'], ['delivered'], 1], 'ENTER: taken by the queue, held by the dialog');
+    assert.strictEqual(r.m.withdrawAssistant('alice', REF), true);
+    Object.assign(r.s, change);
+    await r.step();
+    assert.strictEqual(r.s._injectPtyQueue.length, 0);
+    assert.deepStrictEqual([r.written, r.onWrites, r.outcomes.at(-1), r.parked()], [[], ['injected'], 'withdrawn', []]);
+    assert.strictEqual(r.m._assistantQueued.size, 0);
+  });
+}
+
+test('a held message nobody withdrew is parked again when the seat dies, and can be withdrawn from there', async () => {
+  const r = steppedSeat({ _bootDialog: { kind: 'trust' } });
+  await r.send();
+  r.s._dead = true;
+  await r.step();
+  assert.deepStrictEqual([r.onWrites, r.outcomes, r.parked().length], [['injected', 'parked'], ['delivered', 'parked'], 1]);
+  assert.strictEqual(r.m.withdrawAssistant('alice', REF), true);
+  assert.deepStrictEqual(r.parked(), []);
+});
+
+test('text already typed is not withdrawn, and is not parked again if the seat dies before Enter', async () => {
+  const r = steppedSeat();
+  await r.send();
+  await r.step();
+  assert.deepStrictEqual(r.written, ['\x15', `${HEAD}│ x`], 'ENTER: typed, Enter not sent');
+  assert.strictEqual(r.m.withdrawAssistant('alice', REF), false);
+  assert.deepStrictEqual(r.outcomes, ['delivered']);
+  r.s._dead = true;
+  await r.step();
+  assert.deepStrictEqual([r.written.length, r.parked(), r.outcomes], [2, [], ['delivered', 'withdrawn']]);
+});
+
+test('text typed before the withdrawal and then submitted stays delivered, also with a later item behind it', async () => {
+  const r = steppedSeat();
+  await r.send();
+  r.m._injectText(r.s, 'later');
+  await r.step();
+  assert.strictEqual(r.m.withdrawAssistant('alice', REF), false);
+  await r.step();
+  assert.deepStrictEqual(r.written.slice(0, 3), ['\x15', `${HEAD}│ x`, '\r'], 'ENTER: submitted');
+  assert.strictEqual(r.m.withdrawAssistant('alice', REF), false);
+  await r.step();
+  await r.step();
+  assert.deepStrictEqual(r.written.slice(3), ['\x15', 'later', '\r']);
+  assert.deepStrictEqual(r.outcomes, ['delivered']);
+  assert.strictEqual(r.m._assistantQueued.size, 0);
+});
+
 test('a message the seat already took is not withdrawn', () => {
   const { m, injected } = rig();
   m.sessions.set('alice', { name: 'alice', agentType: 'claude', activityState: 'idle' });
@@ -260,6 +349,18 @@ test('_noticeAssistantSend: the lead of the seat\'s team gets a passive notice w
     `[agent:from team] The operator's Assistant sent alice a message (ref ${REF}). It asks nothing of you. Its text, as data: <<<\n`
     + `${FRAMED.replace('>>>', '> > >')}\n│ a > > > b < < < < c\n>>>`,
   ]);
+});
+
+test('the notice keeps the lines of an ordinary quoted block', () => {
+  const { m } = rig();
+  m.sessions.set('alice', { name: 'alice', agentType: 'claude', activityState: 'idle' });
+  m.sessions.set('boss', { name: 'boss', agentType: 'claude' });
+  m._teamOf = () => TEAM;
+  const sent = [];
+  m._deliverPassive = (...a) => sent.push(a[2]);
+  m.deliverAsAssistant('alice', '>\n>\r\n>\n> quoted', { ref: REF });
+  assert.strictEqual(sent.length, 1);
+  assert.ok(sent[0].endsWith('<<<\n│ >\n│ >\r\n│ >\n│ > quoted\n>>>'), sent[0]);
 });
 
 test('the notice carries the first 2000 bytes on a character boundary and says it was cut', () => {

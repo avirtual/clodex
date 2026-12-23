@@ -531,9 +531,13 @@ The host that owns the seat writes the whole line:
   more angle brackets in a row inside the text are spaced out. A lead whose
   CLI runs no Claude-shape hooks has no passive park, so the notice wakes it.
 - *Withdrawal*: `withdrawAssistant(name, ref)` returns true when it took back a
-  copy no turn had taken, on disk under the park key `assistant:<ref>`
+  copy not yet typed at the seat, on disk under the park key `assistant:<ref>`
   or still queued in memory, live seat or not; the dm row's outcome becomes
-  `withdrawn`. False means the seat took it, or it is unknown here.
+  `withdrawn`, nothing is written later and `onWrite` does not fire again. A
+  copy waiting behind a boot dialog counts as queued although `onWrite`
+  already said `injected`. False means the text was typed or submitted, or the
+  ref is unknown here. If it was typed and the seat dies before Enter, it is
+  not parked again and its row then reads `withdrawn`.
 
 ## 4. DM federation (`name@origin`)
 
@@ -1067,7 +1071,8 @@ an in-process drain or `resend`), `parked`, `held` (peer offline, or queued
 in this host's outbox), `sent` (the peer accepted it or claimed it; not proof
 it was read), `refused:<code>` (`no-such-agent`, `operator-client-only`,
 `too-large`, `dm-off`, `peer-offline`, `held`, `clone`, `bash-session`,
-`empty`, `other`), `unknown` (timeout, relay without receipt, or ambiguous).
+`empty`, `other`), `withdrawn` (`withdrawAssistant` took it back before the
+seat did), `unknown` (timeout, relay without receipt, or ambiguous).
 A parked or queued dm that is dropped undelivered reads
 `refused:no-such-agent` when its seat is deleted (`_dropPendingDir`, a
 deleted seat's inject queue or stream outbox) or the drain discards it as a
