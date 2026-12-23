@@ -654,7 +654,7 @@ function mkActivityDoor({ manifest = 'ok', roles = null, tickets = [], archived 
   );
   const manager = {
     sessions: new Map(sessions.map((x) => [x.name, x])),
-    teamActivity: methods.teamActivity,
+    teamActivity: methods.teamActivity, _ticketStepReader: methods._ticketStepReader, _seatTicketStep: methods._seatTicketStep,
   };
 
   const handlers = new Map();
@@ -678,6 +678,7 @@ function mkActivityDoor({ manifest = 'ok', roles = null, tickets = [], archived 
 // One board, shared by the whole-object row below and by the reduction that
 // removes t3 from it, so both describe the SAME world.
 const NOW = Date.now();
+const WORKING = { code: 'working', text: 'working', since: null };
 const A_BOARD = [
   { id: 't1', state: 'open', role: 'hand', assignee: 'shop-hand-1', title: 'one' },
   { id: 't2', state: 'done', role: 'hand', assignee: 'shop-hand-2', title: 'two',
@@ -713,8 +714,8 @@ test('team:activity reports every role\'s seats, open tickets and last landing, 
         hand: {
           dispatch: 'worktree',
           live: [
-            { seat: 'shop-hand-1', ticket: 't1', step: 'working' },
-            { seat: 'shop-hand-2', ticket: 't2', step: 'verify' },
+            { seat: 'shop-hand-1', ticket: 't1', step: 'working', ticketStep: WORKING },
+            { seat: 'shop-hand-2', ticket: 't2', step: 'verify', ticketStep: { code: 'suite-wait', text: 'checking: waiting for the suite', since: null } },
           ],
           open: [{ id: 't1', title: 'one', assignee: 'shop-hand-1', step: 'working' }],
           last: { id: 't3', title: 'three', at: NOW - 1000, outcome: 'accepted' },
@@ -727,8 +728,8 @@ test('team:activity reports every role\'s seats, open tickets and last landing, 
       counts: { open: 1, verify: 1, done24h: 2 },
       tickets: {
         open: [
-          { id: 't1', title: 'one', assignee: 'shop-hand-1', step: 'working', since: null, round: null },
-          { id: 't2', title: 'two', assignee: 'shop-hand-2', step: 'review', since: null, round: 1 },
+          { id: 't1', title: 'one', assignee: 'shop-hand-1', step: 'working', since: null, round: null, ticketStep: WORKING },
+          { id: 't2', title: 'two', assignee: 'shop-hand-2', step: 'review', since: null, round: 1, ticketStep: { code: 'suite-wait', text: 'checking: waiting for the suite', since: null } },
         ],
         landed: [
           { id: 't3', title: 'three', at: NOW - 1000, outcome: 'accepted', rounds: 1 },
@@ -812,7 +813,11 @@ test('team:activity names the verify phase of a done ticket: suite run, re-measu
     sessions: [],
   });
   try {
-    assert.deepStrictEqual(d.activity().tickets.open, [
+    const rows = d.activity().tickets.open;
+    assert.deepStrictEqual(rows.map(({ ticketStep: s }) => [s.code, s.since]), [
+      ['checking', NOW - 130000], ['checking', NOW - 40000], ['review', NOW - 1000], ['suite-wait', null], ['review', null], ['checking', NOW - 130000],
+    ]);
+    assert.deepStrictEqual(rows.map(({ ticketStep, ...row }) => row), [
       { id: 't1', title: 't1', assignee: 'shop-hand-t1', step: 'suite', since: NOW - 130000, round: 1, run: 1 },
       { id: 't2', title: 't2', assignee: 'shop-hand-t2', step: 'suite', since: NOW - 40000, round: 1, run: 2 },
       { id: 't3', title: 't3', assignee: 'shop-hand-t3', step: 'reviewer-spawn', since: NOW - 1000, round: 1 },
@@ -975,8 +980,9 @@ test('team:activity names a HELD verify as held, not as in review', () => {
   });
   try {
     const a = d.activity();
-    assert.deepStrictEqual(a.tickets.open, [{ id: 't1', title: 'held', assignee: 'shop-hand-1', step: 'held', since: null, round: null }]);
-    assert.deepStrictEqual(a.roles.hand.live, [{ seat: 'shop-hand-1', ticket: 't1', step: 'held' }]);
+    const ticketStep = { code: 'stopped', text: 'stopped: needs the lead (verify: suite)', since: null };
+    assert.deepStrictEqual(a.tickets.open, [{ id: 't1', title: 'held', assignee: 'shop-hand-1', step: 'held', since: null, round: null, ticketStep }]);
+    assert.deepStrictEqual(a.roles.hand.live, [{ seat: 'shop-hand-1', ticket: 't1', step: 'held', ticketStep }]);
   } finally { d.cleanup(); }
 });
 

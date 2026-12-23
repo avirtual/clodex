@@ -833,23 +833,26 @@ test('every verifyHold recovery reader in team-tickets.js routes through holdRec
     'a reader formats its own recovery sentence instead of calling holdRecoveryText');
 });
 
-function findVerifyHoldReaders(root) {
-  const skip = new Set(['node_modules', '.git', 'dist', 'out', 'tasks', 'test', '.clodex-wt']);
+function findVerifyHoldReaders(root, io = fs) {
+  const skip = new Set(['node_modules', 'dist', 'out', 'tasks', 'test']);
   const found = [];
-  const walk = (dir) => {
-    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (skip.has(ent.name)) continue;
+  const unlessGone = (read, gone) => {
+    try { return read(); } catch (e) { if (e.code === 'ENOENT') return gone; throw e; }
+  };
+  const walk = (dir, entries) => {
+    for (const ent of entries) {
+      if (ent.name.startsWith('.') || skip.has(ent.name)) continue;
       const full = path.join(dir, ent.name);
-      if (ent.isDirectory()) { walk(full); continue; }
+      if (ent.isDirectory()) { walk(full, unlessGone(() => io.readdirSync(full, { withFileTypes: true }), [])); continue; }
       if (!ent.name.endsWith('.js')) continue;
-      if (fs.readFileSync(full, 'utf8').includes('verifyHold')) found.push(path.relative(root, full));
+      if (unlessGone(() => io.readFileSync(full, 'utf8'), '').includes('verifyHold')) found.push(path.relative(root, full));
     }
   };
-  walk(root);
+  walk(root, io.readdirSync(root, { withFileTypes: true }));
   return found;
 }
 
-test('the stamp is read in team-tickets.js and tickets-store.js only, and tickets-store.js reads it as a boolean', () => {
+test('the stamp is read in the ticket loop, the assistant tools, tickets-store.js and ticket-step.js with its viewer copy, and only the loop reads its recovery class', () => {
   // The scan reads one file. That is only enough while the field is read in one
   // file — and `holdRecoveryText` is NOT exported (module.exports carries
   // ticketCloseLine, ticketCloseVerb, ticketTaskDirLine), so a reader added
@@ -871,11 +874,15 @@ test('the stamp is read in team-tickets.js and tickets-store.js only, and ticket
   // satisfy the containment claim below while proving the opposite.
   assert.ok(found.includes('team-tickets.js'),
     `ENTER: the walk reached the producer (found: ${found.join(', ') || 'nothing'})`);
-  assert.deepStrictEqual(found.sort(), ['operator-assistant-tools.js', 'team-tickets.js', 'tickets-store.js'],
-    'the readers are operator-assistant-tools.js, team-tickets.js and tickets-store.js — a new reader cannot reach holdRecoveryText; export it deliberately, then widen this scan');
+  assert.deepStrictEqual(found.sort(), ['operator-assistant-tools.js', 'plugins/tickets-viewer/engine.js', 'team-tickets.js', 'ticket-step.js', 'tickets-store.js'],
+    'the readers are these five — a new reader cannot reach holdRecoveryText; export it deliberately, then widen this scan');
   const assistantSrc = fs.readFileSync(path.join(root, 'operator-assistant-tools.js'), 'utf8');
   assert.ok(assistantSrc.includes('t.verifyHold'), 'ENTER: the assistant tools read the stamp');
   assert.strictEqual(/\brecovery\b/.test(assistantSrc), false, 'the assistant tools must not read or print a hold\'s recovery class: that sentence is holdRecoveryText\'s');
+  const stepReads = fs.readFileSync(path.join(root, 'ticket-step.js'), 'utf8').split('\n').filter((l) => l.includes('verifyHold'));
+  assert.ok(stepReads.length >= 1, 'ENTER: ticket-step.js reads the stamp');
+  assert.deepStrictEqual(stepReads.flatMap((l) => l.match(/verifyHold\.\w+/g)), ['verifyHold.step'], 'a step names where the ticket is held and never how to recover it');
+  assert.deepStrictEqual(fs.readFileSync(path.join(root, 'plugins', 'tickets-viewer', 'engine.js'), 'utf8').split('\n').filter((l) => l.includes('verifyHold')), stepReads);
   const storeReads = fs.readFileSync(path.join(root, 'tickets-store.js'), 'utf8').split('\n').filter((l) => l.includes('verifyHold'));
   assert.ok(storeReads.length >= 1, 'ENTER: tickets-store.js reads the stamp');
   assert.deepStrictEqual(storeReads.filter((l) => /verifyHold\s*\.|verifyHold\s*\[|\$\{[^}]*verifyHold|['"`][^'"`]*verifyHold/.test(l)), [],
@@ -1335,4 +1342,40 @@ test('t1835 the verifyHold reader scan skips an in-root .clodex-wt ticket tree',
   fs.writeFileSync(path.join(root, '.clodex-wt', 'x', 'team-tickets.js'), 'verifyHold\n');
   fs.writeFileSync(path.join(root, 'team-tickets.js'), 'verifyHold\n');
   assert.deepStrictEqual(findVerifyHoldReaders(root), ['team-tickets.js']);
+});
+
+function plantedReaders() {
+  const root = mkTmpRoot('clodex-ts-');
+  for (const dir of ['.lock.tmp-1', 'a', 'b']) {
+    fs.mkdirSync(path.join(root, dir));
+    fs.writeFileSync(path.join(root, dir, 'x.js'), 'verifyHold\n');
+  }
+  fs.writeFileSync(path.join(root, 'c.js'), 'verifyHold\n');
+  fs.writeFileSync(path.join(root, 'd.js'), 'verifyHold\n');
+  const failing = (code, ...names) => {
+    const hit = [];
+    const via = (method) => (p, opts) => {
+      const name = path.relative(root, p);
+      if (!names.includes(name)) return fs[method](p, opts);
+      hit.push(name);
+      throw Object.assign(new Error(`${code}: ${name}`), { code });
+    };
+    return { hit, readdirSync: via('readdirSync'), readFileSync: via('readFileSync') };
+  };
+  return { root, failing };
+}
+
+test('the verifyHold reader scan opens no dot entry, and takes an entry that vanishes after the listing as absent', () => {
+  const { root, failing } = plantedReaders();
+  assert.deepStrictEqual(findVerifyHoldReaders(root).sort(), ['a/x.js', 'b/x.js', 'c.js', 'd.js']);
+  const io = failing('ENOENT', '.lock.tmp-1', 'a', 'c.js');
+  assert.deepStrictEqual(findVerifyHoldReaders(root, io).sort(), ['b/x.js', 'd.js']);
+  assert.deepStrictEqual(io.hit.sort(), ['a', 'c.js'], 'ENTER: both were listed and gone at the read; the dot entry was never opened');
+});
+
+test('the verifyHold reader scan throws on any other error, and on a root that is not there', () => {
+  const { root, failing } = plantedReaders();
+  assert.throws(() => findVerifyHoldReaders(root, failing('EACCES', 'a')), { code: 'EACCES' });
+  assert.throws(() => findVerifyHoldReaders(root, failing('EACCES', 'c.js')), { code: 'EACCES' });
+  assert.throws(() => findVerifyHoldReaders(path.join(root, 'none')), { code: 'ENOENT' });
 });

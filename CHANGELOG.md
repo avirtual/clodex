@@ -18,6 +18,7 @@ blocks a release.
 - Transcript file watches are released when a session ends, so a long-running app no longer accumulates open files.
 - A review that accepts with "MUST-FIX: (none)" followed by explanatory bullets is merged instead of being stopped as if it had must-fixes.
 - Saving a setting no longer sends stored peer tokens back to the window or the web page.
+- A ticket seat's row in the sidebar and the tickets viewer show what the loop is doing with the ticket (checking, waiting for the suite, in review, waiting on a held merge, stopped) and for how long. The web page shows the same.
 
 ## 5.278.0 — 2026-12-23
 

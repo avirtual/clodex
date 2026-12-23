@@ -521,6 +521,41 @@ test('a ticket whose merge FAILED is marked, and says which step (t534)', async 
   });
 });
 
+test('a row shows what the loop does with its ticket, once, and a stopped one is red', async () => {
+  const at = (id, code, text, over) => shaped(id, { ticketStep: { code, text, since: null }, ...over });
+  await withDom({
+    projects: projectsRes([projectRow({ open: 8 })]),
+    board: boardRes({
+      open: [
+        at('t1', 'working', 'working'),
+        at('t2', 'suite-wait', 'checking: waiting for the suite, 2 runs ahead (11m)'),
+        at('t3', 'stopped', 'stopped: needs the lead (verify: suite)'),
+        at('t4', 'merge-held', "accepted: waiting on t1's unverified merge (48m)", { mergeWaiting: 'trunk-held', mergeMark: { needsLead: false, text: 'merge waiting on t1' } }),
+        at('t5', 'merge-queued', 'accepted: merge queued', { mergeWaiting: 'queued' }),
+        at('t6', 'merge-queued', 'accepted: merge queued', { mergeWaiting: 'suite-in-flight' }),
+        at('t7', 'done', 'done'),
+        at('t8', 'stopped', 'stopped: needs the lead (merge: suite)', { mergeError: 'suite' }),
+      ],
+      counts: { ...boardRes().counts, open: 8 },
+    }),
+  }, ({ root }) => {
+    const seen = allByClass(root, 'tv-ticket').map((r) => {
+      const badges = [...allByClass(r, 'tv-step'), ...allByClass(r, 'tv-merge-waiting'), ...allByClass(r, 'tv-merge-error').filter((b) => !classesOf(b).includes('tv-step'))];
+      return [classesOf(r).includes('tv-merge-failed'), badges.map((b) => [b.className, textOf(b).join('')])];
+    });
+    assert.deepEqual(seen, [
+      [false, [['tv-step', 'working']]],
+      [false, [['tv-step', 'checking: waiting for the suite, 2 runs ahead (11m)']]],
+      [true, [['tv-merge-error tv-step', 'stopped: needs the lead (verify: suite)']]],
+      [false, [['tv-step', "accepted: waiting on t1's unverified merge (48m)"]]],
+      [false, [['tv-step', 'accepted: merge queued']]],
+      [false, [['tv-step', 'accepted: merge queued'], ['tv-merge-waiting', 'merge waiting: suite-in-flight']]],
+      [false, []],
+      [true, [['tv-merge-error tv-step', 'stopped: needs the lead (merge: suite)']]],
+    ]);
+  });
+});
+
 test('t2979: a held merge shows its mark on the row, red only when the lead is owed, and neither stored stamp beside it', async () => {
   const marked = (id, needsLead, text, over) => shaped(id, { mergeMark: { needsLead, text }, ...over });
   await withDom({
