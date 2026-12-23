@@ -833,19 +833,22 @@ test('every verifyHold recovery reader in team-tickets.js routes through holdRec
     'a reader formats its own recovery sentence instead of calling holdRecoveryText');
 });
 
-function findVerifyHoldReaders(root) {
-  const skip = new Set(['node_modules', '.git', 'dist', 'out', 'tasks', 'test', '.clodex-wt']);
+function findVerifyHoldReaders(root, io = fs) {
+  const skip = new Set(['node_modules', 'dist', 'out', 'tasks', 'test']);
   const found = [];
-  const walk = (dir) => {
-    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (skip.has(ent.name)) continue;
+  const unlessGone = (read, gone) => {
+    try { return read(); } catch (e) { if (e.code === 'ENOENT') return gone; throw e; }
+  };
+  const walk = (dir, entries) => {
+    for (const ent of entries) {
+      if (ent.name.startsWith('.') || skip.has(ent.name)) continue;
       const full = path.join(dir, ent.name);
-      if (ent.isDirectory()) { walk(full); continue; }
+      if (ent.isDirectory()) { walk(full, unlessGone(() => io.readdirSync(full, { withFileTypes: true }), [])); continue; }
       if (!ent.name.endsWith('.js')) continue;
-      if (fs.readFileSync(full, 'utf8').includes('verifyHold')) found.push(path.relative(root, full));
+      if (unlessGone(() => io.readFileSync(full, 'utf8'), '').includes('verifyHold')) found.push(path.relative(root, full));
     }
   };
-  walk(root);
+  walk(root, io.readdirSync(root, { withFileTypes: true }));
   return found;
 }
 
@@ -1339,4 +1342,40 @@ test('t1835 the verifyHold reader scan skips an in-root .clodex-wt ticket tree',
   fs.writeFileSync(path.join(root, '.clodex-wt', 'x', 'team-tickets.js'), 'verifyHold\n');
   fs.writeFileSync(path.join(root, 'team-tickets.js'), 'verifyHold\n');
   assert.deepStrictEqual(findVerifyHoldReaders(root), ['team-tickets.js']);
+});
+
+function plantedReaders() {
+  const root = mkTmpRoot('clodex-ts-');
+  for (const dir of ['.lock.tmp-1', 'a', 'b']) {
+    fs.mkdirSync(path.join(root, dir));
+    fs.writeFileSync(path.join(root, dir, 'x.js'), 'verifyHold\n');
+  }
+  fs.writeFileSync(path.join(root, 'c.js'), 'verifyHold\n');
+  fs.writeFileSync(path.join(root, 'd.js'), 'verifyHold\n');
+  const failing = (code, ...names) => {
+    const hit = [];
+    const via = (method) => (p, opts) => {
+      const name = path.relative(root, p);
+      if (!names.includes(name)) return fs[method](p, opts);
+      hit.push(name);
+      throw Object.assign(new Error(`${code}: ${name}`), { code });
+    };
+    return { hit, readdirSync: via('readdirSync'), readFileSync: via('readFileSync') };
+  };
+  return { root, failing };
+}
+
+test('the verifyHold reader scan opens no dot entry, and takes an entry that vanishes after the listing as absent', () => {
+  const { root, failing } = plantedReaders();
+  assert.deepStrictEqual(findVerifyHoldReaders(root).sort(), ['a/x.js', 'b/x.js', 'c.js', 'd.js']);
+  const io = failing('ENOENT', '.lock.tmp-1', 'a', 'c.js');
+  assert.deepStrictEqual(findVerifyHoldReaders(root, io).sort(), ['b/x.js', 'd.js']);
+  assert.deepStrictEqual(io.hit.sort(), ['a', 'c.js'], 'ENTER: both were listed and gone at the read; the dot entry was never opened');
+});
+
+test('the verifyHold reader scan throws on any other error, and on a root that is not there', () => {
+  const { root, failing } = plantedReaders();
+  assert.throws(() => findVerifyHoldReaders(root, failing('EACCES', 'a')), { code: 'EACCES' });
+  assert.throws(() => findVerifyHoldReaders(root, failing('EACCES', 'c.js')), { code: 'EACCES' });
+  assert.throws(() => findVerifyHoldReaders(path.join(root, 'none')), { code: 'ENOENT' });
 });
