@@ -140,6 +140,48 @@ test('t2461: a shadow job waits behind every deciding and hand job whatever its 
   assert.deepStrictEqual(order, ['blocker', 'b-verify', 'a-hand', 's-post', 's-verify']);
 });
 
+const LONG_LANE = { lane: { name: 'release', argv: ['--lane=release'] }, timeoutMs: 60 * 60000 };
+for (const [what, queued, expected] of [
+  ['a hand job queued 31 min ago runs before a verify queued 1 min ago',
+    [['hand-31', 'hand', 31], ['verify-1', 'verify', 1]], ['hand-31', 'verify-1']],
+  ['a hand job queued 29 min ago still runs after a verify queued 1 min ago',
+    [['hand-29', 'hand', 29], ['verify-1', 'verify', 1]], ['verify-1', 'hand-29']],
+  ['two aged jobs keep arrival order and a young post-merge follows them',
+    [['hand-40', 'hand', 40], ['verify-35', 'verify', 35], ['post-1', 'post-merge', 1]], ['hand-40', 'verify-35', 'post-1']],
+  ['an aged post-merge older than an aged hand job goes first',
+    [['post-40', 'post-merge', 40], ['hand-35', 'hand', 35], ['verify-1', 'verify', 1]], ['post-40', 'hand-35', 'verify-1']],
+  ['an aged shadow job runs before a younger shadow job and behind every other job',
+    [['s-verify-40', 'verify', 40, { shadow: true }], ['s-post-5', 'post-merge', 5, { shadow: true }], ['hand-1', 'hand', 1]], ['hand-1', 's-verify-40', 's-post-5']],
+  ['an extended lane job queued 31 min ago runs before the ordinary jobs that arrived after it',
+    [['long-31', 'hand', 31, LONG_LANE], ['hand-2', 'hand', 2], ['verify-1', 'verify', 1]], ['long-31', 'verify-1', 'hand-2']],
+  ['an extended lane job queued 29 min ago still runs after the ordinary jobs that arrived after it',
+    [['long-29', 'hand', 29, LONG_LANE], ['hand-2', 'hand', 2], ['verify-1', 'verify', 1]], ['verify-1', 'hand-2', 'long-29']],
+  ['an aged extended lane job keeps arrival order among aged ordinary jobs',
+    [['hand-45', 'hand', 45], ['long-40', 'hand', 40, LONG_LANE], ['verify-35', 'verify', 35]], ['hand-45', 'long-40', 'verify-35']],
+]) {
+  test(`t3017: ${what}, and the positions and the listing say so`, async (t) => {
+    const end = 1800000000000;
+    let clock = end - 60 * 60000;
+    const f = await holdingFixture(t, { now: () => clock });
+    await f.upload(f.body('blocker'));
+    await f.spawned(['blocker']);
+    for (const [id, kind, minutes, extra] of queued) {
+      clock = end - minutes * 60000;
+      assert.strictEqual((await f.runner.submit(f.body(id, kind, extra))).state, 'queued');
+    }
+    clock = end;
+    const positions = (await f.runner.poll(expected)).jobs.map((j) => [j.id, j.position]);
+    assert.deepStrictEqual(positions, expected.map((id, i) => [id, i + 1]));
+    assert.deepStrictEqual((await f.runner.activity()).waiting.map((j) => j.id), expected);
+    for (const id of ['blocker', ...expected]) {
+      await f.spawned([id]);
+      f.held.get(id).finish(0);
+    }
+    await waitState(f.runner, expected[expected.length - 1], 'done');
+    assert.deepStrictEqual(f.calls.map((c) => c.job), ['blocker', ...expected]);
+  });
+}
+
 test('t2461: a submit whose shadow is not a boolean is refused', async (t) => {
   const f = await fixture(t);
   const res = await f.runner.submit(f.body('bad-shadow', 'verify', { shadow: 'yes' }));

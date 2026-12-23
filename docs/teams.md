@@ -1436,7 +1436,8 @@ runner starts an exclusive job only when nothing is running there, and starts
 nothing beside it until it ends; its build, if it has one, holds the runner the
 same way. When the first job in queue order is exclusive and cannot start yet,
 no job behind it starts, so the runner drains toward it; a later post-merge or
-verify that is not a shadow run still sorts ahead of a queued exclusive hand job. This is a scheduling
+verify that is not a shadow run still sorts ahead of a queued exclusive hand job
+until that job has waited 30 minutes. This is a scheduling
 request, not a resource limit: a box container has no CPU or memory limit.
 While an exclusive job runs, the runner's info reports every slot in use, with `slots.held: 'alone'`; the
 activity snapshot still counts the jobs actually running. With more than one
@@ -1586,7 +1587,7 @@ failure is logged and dropped, the loop never waits for the remote job, and the
 pair is written to `logs/suite-compare.jsonl` (docs/tests.md) when both halves
 are in. Two failing-test names count as the same test when they match once ANSI codes, a duration after a comma or semicolon inside parentheses, and an absolute path prefix of two or more segments before a `test/`, `tests/`, `__tests__/`, `spec/`, `src/`, `lib/` or `scripts/` file path are removed, unless that would make two names on one side equal; two packages' same-named test files failing one on each side are therefore taken as one test. The record keeps the raw names, and the tally applies the same rule to old rows. A post-merge job measures the merge commit in the root checkout. A
 remote result for a job superseded by a newer tree of the same ticket and kind
-is discarded and the stale job cancelled. The submit carries `shadow: true`, and a runner queues a shadow job behind every non-shadow job whatever its kind (hand jobs included, from any team); among shadow jobs the usual order holds (post-merge, verify, then submit order). A shadow job already running is not interrupted, and `get testjobs` shows its kind as `verify (shadow)` or `post-merge (shadow)`. A runner too old to know the field ignores it and queues the job by kind.
+is discarded and the stale job cancelled. The submit carries `shadow: true`, and a runner queues a shadow job behind every non-shadow job whatever its kind (hand jobs included, from any team); among shadow jobs the usual order holds (post-merge, verify, then submit order). A job queued for more than 30 minutes takes its turn in arrival order: it goes ahead of every job that arrived after it, whatever their kinds, and jobs past 30 minutes run in the order they arrived. This also lifts the rule that an extended lane job waits behind every ordinary job; a shadow job past 30 minutes only passes younger shadow jobs. The `#N in queue` position and the listing follow the same order, and no setting changes it. A shadow job already running is not interrupted, and `get testjobs` shows its kind as `verify (shadow)` or `post-merge (shadow)`. A runner too old to know the field ignores it and queues the job by kind.
 
 Under `gate:on` the same `_runTicketSuite` calls (verify, its re-measure,
 post-merge) submit the tree to the runner first, always as a container job

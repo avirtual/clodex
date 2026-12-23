@@ -54,6 +54,7 @@ const SUITE_USER = 'clodex-suite';
 const TEST_ARGV = ['scripts/run-tests.js', '--reporter=dot'];
 const MIN = 60 * 1000;
 const DAY = 24 * 60 * MIN;
+const QUEUE_AGED_MS = 30 * MIN;
 
 const DEFAULT_LIMITS = {
   packMaxBytes: snapshot.DEFAULT_PACK_MAX,
@@ -646,8 +647,11 @@ function createSuiteRunner({
   const unfinished = () => [...active.values()].filter((j) => j.state !== 'done');
 
   function queue() {
+    const at = now();
+    const aged = (job) => at - job.committedAt > QUEUE_AGED_MS;
+    const byKind = (a, b) => (extended(a) - extended(b)) || (KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
     return [...jobs.values()].filter((j) => j.state === 'queued')
-      .sort((a, b) => ((a.shadow === true) - (b.shadow === true)) || (extended(a) - extended(b)) || (KIND_ORDER[a.kind] - KIND_ORDER[b.kind]) || (a.seq - b.seq));
+      .sort((a, b) => ((a.shadow === true) - (b.shadow === true)) || (aged(b) - aged(a)) || (aged(a) ? 0 : byKind(a, b)) || (a.seq - b.seq));
   }
 
   function positionOf(job) {
