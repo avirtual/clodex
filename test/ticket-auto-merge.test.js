@@ -7797,11 +7797,11 @@ test('t2979: the open board shows a landed merge as verifying while its suite ru
   const boards = [];
   const { repo, f, run } = undecidedMerge({}, { homes: ['silent', 'silent'], during: (x) => boards.push(x.m._taskListText(x.team, 'open', Date.now())) });
   await run();
-  assert.match(boards[0], /^t1 \[done\] merge verifying hand .*\(merge waiting: merging/m);
+  assert.match(boards[0], /^t1 \[done\] merge verifying .*\(merge waiting: merging/m);
   assert.match(boards[0], /^master is held: t1 of team team, verifying, since \S+ \(\d+s\) — that run ends the hold itself; if it is gone: \[agent:task verify t1\] or \[agent:task unhold t1\] <reason>$/m);
   assert.strictEqual(holdOf(repo).cause.code, 'no-totals', 'ENTER');
   const after = f.m._taskListText(f.team, 'open', Date.now());
-  assert.match(after, /^t1 \[done\] merge unverified: no result hand /m);
+  assert.match(after, /^t1 \[done\] merge unverified: no result /m);
   assert.match(after, /^master is held: t1 of team team, unverified \(no result\), since \S+ \(\d+s\) — \[agent:task verify t1\] or \[agent:task unhold t1\] <reason>$/m);
 });
 

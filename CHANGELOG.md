@@ -20,6 +20,7 @@ blocks a release.
 - After a merge, tests that fail once on this machine and pass on the second run no longer hold up the merge: the ticket closes and the notice names them as a likely flake. A merge is also no longer undone for tests that were already failing on the trunk before it; it is kept as unverified and the lead is told which ones.
 - `scripts/release.sh` now refuses to start while master carries a merge whose tests have not passed yet, and names the ticket and the two ways to end that hold.
 - Before undoing a merge whose tests failed, when there is no test result for the trunk as it was before that merge, the tests now run once on that earlier commit in a temporary checkout; if they already failed there, or that run gives no result, the merge is kept as unverified and the lead is told why.
+- The ticket boards (`task list`, `clodex-team tickets` and the tickets viewer) now mark a merge that is being tested, left unverified (with the cause) or waiting behind another one, and `task list` names each held branch with the two ways to end the hold; a merge that passed only on a second run shows the tests that failed first on the done list.
 
 ## 5.276.0 — 2026-12-23
 
