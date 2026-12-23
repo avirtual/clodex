@@ -917,6 +917,35 @@ body {
   flex: 1 1 auto;
   min-width: 0;
 }
+.session-loop {
+  display: none;
+  font-size: 10.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.session-item[data-loop] .session-loop {
+  display: block;
+}
+.session-item[data-loop] .session-cwd {
+  display: none;
+}
+.session-item[data-loop=waiting] .session-loop {
+  color: var(--info);
+}
+.session-item[data-loop=waiting]:not([data-activity=thinking]):not([data-attention]):not([data-compacting]) .session-chip::after {
+  background: var(--info);
+}
+.session-item[data-loop=stopped] {
+  box-shadow: inset 3px 0 0 #f97316;
+}
+.session-item[data-loop=stopped] .session-loop {
+  color: #f97316;
+  font-weight: 700;
+}
 .session-badges {
   display: flex;
   align-items: center;
@@ -16379,6 +16408,7 @@ Its login, last page and downloads are deleted and it leaves this list.`;
       function homeText(min) {
         return typeof min === "number" ? `, suite at home (limit ${min} min)` : "";
       }
+      var MERGE_STEPS = ["merge-held", "merge-verifying", "merge-unverified"];
       function pendingRoundWord(vp) {
         if (vp && vp.phase === "suite") return `${vp.run === 2 ? "re-measuring" : "suite running"}${homeText(vp.homeMin)}\u2026`;
         return "awaiting verdict";
@@ -16918,7 +16948,7 @@ Cancelled tickets are not counted as done.`)) return;
           }
           function ticketRow(t, opts) {
             const mergeFailed = !!t.mergeError && t.mergeError !== "unverified";
-            const row = el("div", mergeFailed || t.mergeMark && t.mergeMark.needsLead ? "tv-ticket tv-merge-failed" : t.stalled ? "tv-ticket tv-stalled" : "tv-ticket");
+            const row = el("div", mergeFailed || t.mergeMark && t.mergeMark.needsLead || t.ticketStep && t.ticketStep.code === "stopped" ? "tv-ticket tv-merge-failed" : t.stalled ? "tv-ticket tv-stalled" : "tv-ticket");
             const head = el("div", "tv-ticket-head");
             head.appendChild(el("span", "tv-id", t.id));
             const titleSpan = el("span", "tv-ticket-title", t.title);
@@ -16951,9 +16981,14 @@ Cancelled tickets are not counted as done.`)) return;
               flag.title = "Unassigned, so the watchdog never nudges it. Assign it or close it.";
               meta.appendChild(flag);
             }
-            const mark = markBadge(t.mergeMark);
+            const step = t.ticketStep && t.ticketStep.code !== "done" ? t.ticketStep : null;
+            if (step) {
+              const stuck = step.code === "stopped" || step.code === "merge-unverified";
+              meta.appendChild(el("span", stuck ? "tv-merge-error tv-step" : "tv-step", step.text));
+            }
+            const mark = step && MERGE_STEPS.includes(step.code) ? null : markBadge(t.mergeMark);
             if (mark) meta.appendChild(mark);
-            if (t.mergeWaiting && t.mergeWaiting !== "trunk-held") {
+            if (t.mergeWaiting && t.mergeWaiting !== "trunk-held" && (!step || t.mergeWaiting === "suite-in-flight" || homeText(t.mergeHomeMin))) {
               const flag = el("span", "tv-merge-waiting", `merge waiting: ${t.mergeWaiting}${homeText(t.mergeHomeMin)}`);
               flag.title = "The auto-merge was deferred and is still coming. No action needed.";
               meta.appendChild(flag);
@@ -27795,6 +27830,142 @@ ${i3.join("\n")}
         return out;
       }
       module.exports = { META_TIERS, mergeMeta };
+    }
+  });
+
+  // ticket-step.js
+  var require_ticket_step = __commonJS({
+    "ticket-step.js"(exports, module) {
+      "use strict";
+      var STEP_RESUMES = Object.freeze(["done", "retry", "reject", "respec", "start", "home-bypass", "verify-release", "merge-hold-release", "verdict", "merged", "accept"]);
+      function stepAge(ms) {
+        const s = Math.max(0, Math.round(ms / 1e3));
+        if (s < 60) return `${s}s`;
+        const m = Math.round(s / 60);
+        if (m < 60) return `${m}m`;
+        const h = Math.round(m / 60);
+        return h < 24 ? `${h}h` : `${Math.round(h / 24)}d`;
+      }
+      function stepText(step, now) {
+        return step.since === null ? step.text : step.text.replace(/\([^()]*\)$/, `(${stepAge(now - step.since)})`);
+      }
+      function stepHold(t, holds, root, mark) {
+        const own = holds.find((h) => h.merges.some((m) => m.ticket === t.id && m.teamRoot === root));
+        if (!own && !mark) return null;
+        return { state: own ? own.state : null, ref: own ? own.ref : null, since: own ? own.since : null, text: mark ? mark.text : null };
+      }
+      function readSuiteLock(root, { fs, isAlive }) {
+        const dir = `${root}/.test-digest.lock`;
+        let holder = null;
+        try {
+          const pid = Number(fs.readFileSync(`${dir}/pid`, "utf8").trim());
+          if (pid > 0 && isAlive(pid)) holder = { pid, since: fs.statSync(`${dir}/pid`).mtimeMs };
+        } catch {
+        }
+        let queue = [];
+        try {
+          queue = fs.readdirSync(`${dir}.queue`).map((name) => /^([01])-(\d{9,})-(\d+)$/.exec(name)).filter(Boolean).map(([, rank, seq, pid]) => ({ rank: Number(rank), seq: Number(seq), pid: Number(pid) })).sort((a, b) => a.rank - b.rank || a.seq - b.seq || a.pid - b.pid).map((p) => p.pid).filter((pid) => isAlive(pid));
+        } catch (e) {
+          if (!e || e.code !== "ENOENT") queue = null;
+        }
+        return { holder, queue };
+      }
+      function suiteStep(t, vp, lock, step) {
+        const { holder, queue } = lock || { holder: null, queue: [] };
+        const pid = t.runnerPid;
+        if (!pid) return step("checking", "checking: suite running", vp.since);
+        if (holder && holder.pid === pid) return step("checking", "checking: suite running", Math.max(holder.since, vp.since || 0));
+        const at = queue ? queue.indexOf(pid) : -1;
+        if (at === -1 && (!holder || t.staging)) return step("checking", "checking: suite running", vp.since);
+        const ahead = at === -1 ? 0 : at + (holder ? 1 : 0);
+        return step("suite-wait", `checking: waiting for the suite${ahead ? `, ${ahead} run${ahead === 1 ? "" : "s"} ahead` : ""}`, vp.since);
+      }
+      function mergeStep(t, hold, step) {
+        const state = hold ? hold.state : null;
+        if (t.mergeWaiting === "trunk-held" && (state === null || state === "claimed")) {
+          const { ref, ticket, team } = t.mergeWaitingHold || {};
+          const other = ticket && team && t.team && team !== t.team ? ` of team ${team}` : "";
+          const on = ticket ? `${ticket}${other}'s unverified merge` : `an unverified merge on ${String(ref || "the trunk").replace(/^refs\/heads\//, "")}`;
+          return step("merge-held", `accepted: waiting on ${on}`, t.lastActivityAt);
+        }
+        if (state === "verifying" || t.mergeWaiting === "merging") {
+          return step("merge-verifying", `merged: verifying on ${hold && hold.ref || "the trunk"}`, t.mergeWaiting === "merging" ? t.lastActivityAt : hold.since);
+        }
+        if (state === "claimed") return step("merging", "accepted: merging");
+        if (t.mergeWaiting) return step("merge-queued", "accepted: merge queued");
+        if (state !== "unverified" && t.mergeError !== "unverified") return null;
+        const cause = /^merge unverified: (.+)$/s.exec(hold && hold.text || "");
+        return step("merge-unverified", `merge not verified${cause ? `: ${cause[1]}` : ""}`);
+      }
+      function stoppedAt(t) {
+        if (t.verifyHold) return t.boxRetry ? null : t.verifyHold.step || "verify";
+        if (t.mergeError) return `merge: ${t.mergeError}`;
+        const last = (Array.isArray(t.events) ? t.events : []).filter((e) => e && (e.kind === "escalated" || STEP_RESUMES.includes(e.kind))).pop();
+        if (!last || last.kind !== "escalated") return null;
+        return t.verifyPhase && t.verifyPhase.since > last.at ? null : last.step || "the loop";
+      }
+      function ticketStep(t, hold, lock, now) {
+        const step = (code, text, since = null) => {
+          const at = Number.isFinite(since) && since > 0 ? since : null;
+          return { code, text: at === null ? text : `${text} (${stepAge(now - at)})`, since: at };
+        };
+        if (!t || t.state !== "open" && t.state !== "done") return null;
+        if (t.state === "open") {
+          const unstarted = "startedAt" in t && t.startedAt == null && !t.role && !(t.worktree && t.worktree.path);
+          if (!t.assignee || t.parked || t.undeliveredAt || unstarted) return null;
+          const round = Number(t.reworkRound) || 0;
+          return round ? step("rework", `rework, round ${round}`) : step("working", "working");
+        }
+        if (t.closedOut) return step("done", "done");
+        const merge = mergeStep(t, hold, step);
+        if (merge) return merge;
+        const stop = stoppedAt(t);
+        if (stop) return step("stopped", `stopped: needs the lead (${stop})`);
+        const vp = t.verifyPhase && typeof t.verifyPhase === "object" ? t.verifyPhase : null;
+        if (t.loopStep === "verify" || t.loopStep === "review") {
+          if (vp && vp.phase === "suite") return suiteStep(t, vp, lock, step);
+          if (t.loopStep === "review" || vp) return step("review", `in review, round ${(Number(t.reviewRound) || 0) + 1}`, vp && vp.since || t.lastActivityAt);
+          return step("suite-wait", "checking: waiting for the suite", t.lastActivityAt);
+        }
+        return step("done", "done");
+      }
+      module.exports = { ticketStep, stepText, stepHold, readSuiteLock };
+    }
+  });
+
+  // renderer/lib/ticket-step-row.js
+  var require_ticket_step_row = __commonJS({
+    "renderer/lib/ticket-step-row.js"(exports, module) {
+      "use strict";
+      var { stepText } = require_ticket_step();
+      var loopStateOf = (step) => {
+        if (!step) return null;
+        if (step.code === "working" || step.code === "rework") return "working";
+        if (step.code === "stopped" || step.code === "merge-unverified") return "stopped";
+        return "waiting";
+      };
+      var LOOP_TIPS = {
+        working: "The seat has the ticket",
+        waiting: "The seat is waiting on the ticket loop, there is nothing for it to do",
+        stopped: "The ticket loop stopped: the lead has to act"
+      };
+      function paintTicketStep(item, step, now) {
+        const line = item.querySelector(".session-loop");
+        if (!line) return;
+        const state = loopStateOf(step);
+        if (!state) {
+          delete item.dataset.loop;
+          line.textContent = "";
+          delete line.dataset.tip;
+          return;
+        }
+        item.dataset.loop = state;
+        const text = stepText(step, now);
+        if (line.textContent !== text) line.textContent = text;
+        line.dataset.tip = `${text}
+${LOOP_TIPS[state]}`;
+      }
+      module.exports = { paintTicketStep };
     }
   });
 
@@ -57532,6 +57703,7 @@ ${detail}` });
       var { seatHasPlugin, pluginsForUnlistedPlugins, mergePlugins, unlistedOf, mergeLists, keptLockedOf } = require_plugin_api();
       var { clampSidebarWidth, effectiveSidebarWidth, SIDEBAR_WIDTH_DEFAULT } = require_sidebar_width();
       var { mergeMeta } = require_meta_tiers();
+      var { paintTicketStep } = require_ticket_step_row();
       var { PendingInput } = require_peer_input_queue();
       var { versionSeverity, updateApplies, releaseAgeInfo, quotaChips, shapeQuota, isHumanPtyInput, proxyReceivedAt } = require_proxy_util();
       var { STRIP_LEVELS, SEV_LINE, CTX_CAT_LABELS, COST_SPINE, COST_CONTENT, BUST_FAULT, REP_BUCKET_COLOR, REP_BUCKET_LABEL, REP_CAT_COLOR } = require_constants();
@@ -58390,7 +58562,7 @@ ${detail}` });
         refreshSeatMcp(name);
         markSeatPosture(name, snap.posture);
         if (res.clone) applyCloneChip(sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`), res.clone);
-        if (res.ticket || snap.ticket) applyTicketBadge(name, res.ticket || snap.ticket);
+        applyTicketBadge(name, res.ticket || snap.ticket || null, res.ticketStep);
         if (snap.createdAt) sidebarMeta.set(name, { ...sidebarMeta.get(name) || {}, createdAt: snap.createdAt });
       }
       function exitedRowSnapshot(name, code, meta) {
@@ -58542,6 +58714,7 @@ ${detail}` });
       <div class="session-name">${esc(displayName)}</div>
       <div class="session-meta">
         ${cwdLabel ? `<span class="session-cwd">${cwdLabel}</span>` : ""}
+        <span class="session-loop"></span>
         <span class="session-badges">
           ${noWire ? '<span class="session-nowire" data-tip="Wire off \u2014 no ANTHROPIC_BASE_URL: no tee, no warmth/wire telemetry. Intents and touched files still work; subagent attribution does not.">\u2298</span>' : ""}
           ${type === "claude" ? '<span class="session-pending" data-tip="Parked messages waiting \u2014 click to deliver now"></span>' : ""}
@@ -59313,7 +59486,7 @@ ${detail}` });
             markSeatVoice(s.name, s.voice);
             markSeatEffort(s.name, s.effort);
             markSeatPosture(s.name, s.posture);
-            applyTicketBadge(s.name, s.ticket || null);
+            applyTicketBadge(s.name, s.ticket || null, s.ticketStep || null);
             const row = sessionList.querySelector(`[data-name="${CSS.escape(s.name)}"]`);
             if (row && s.ephemeral === true) row.dataset.ephemeral = "1";
             else if (row && s.ephemeral === false) delete row.dataset.ephemeral;
@@ -62315,14 +62488,18 @@ ${detail}` });
       window.api.onPendingCount((msg) => {
         if (msg && typeof msg.name === "string") applyPendingBadge(msg.name, msg.count || 0);
       });
-      function applyTicketBadge(name, ticket) {
+      var ticketSteps = /* @__PURE__ */ new Map();
+      function applyTicketBadge(name, ticket, step = ticketSteps.get(name) || null) {
+        if (step) ticketSteps.set(name, step);
+        else ticketSteps.delete(name);
         const el = sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`);
         if (!el) return;
         if (ticket) el.dataset.ticket = ticket;
         else delete el.dataset.ticket;
+        paintTicketStep(el, step, Date.now());
       }
       window.api.onSessionTicket((msg) => {
-        if (msg && typeof msg.name === "string") applyTicketBadge(msg.name, msg.ticket || null);
+        if (msg && typeof msg.name === "string") applyTicketBadge(msg.name, msg.ticket || null, msg.ticketStep || null);
       });
       var peerFilesCount = /* @__PURE__ */ new Map();
       var PROXY_POLL_MS = 5e3;
@@ -62923,6 +63100,7 @@ Click for live activity`;
           applySubagents(name);
         }
         for (const el of sessionList.querySelectorAll(".session-item[data-thinking-since], .session-item[data-compacting-since]")) applyThinkBadge(el);
+        for (const el of sessionList.querySelectorAll(".session-item[data-loop]")) paintTicketStep(el, ticketSteps.get(el.dataset.name) || null, Date.now());
         tickProxyBar();
         refreshQuotaChip();
       }, 1e3);
@@ -68095,7 +68273,7 @@ ${res.stderr}` : "");
             item.dataset.attentionMsg = entry.attention.message || "";
           }
           if (entry.compacting) applyCompacting(item, entry.compacting);
-          if (entry.ticket) item.dataset.ticket = entry.ticket;
+          applyTicketBadge(entry.name, entry.ticket || null, entry.ticketStep || null);
         }
         if (terminal) {
           try {

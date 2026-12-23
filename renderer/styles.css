@@ -714,6 +714,42 @@ html, body {
   min-width: 0;
 }
 
+.session-loop {
+  display: none;
+  font-size: 10.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.session-item[data-loop] .session-loop {
+  display: block;
+}
+
+.session-item[data-loop] .session-cwd {
+  display: none;
+}
+
+.session-item[data-loop="waiting"] .session-loop {
+  color: var(--info);
+}
+
+.session-item[data-loop="waiting"]:not([data-activity="thinking"]):not([data-attention]):not([data-compacting]) .session-chip::after {
+  background: var(--info);
+}
+
+.session-item[data-loop="stopped"] {
+  box-shadow: inset 3px 0 0 #f97316;
+}
+
+.session-item[data-loop="stopped"] .session-loop {
+  color: #f97316;
+  font-weight: 700;
+}
+
 /* Warmth + context badges live on the meta (second) line, pushed to the right,
    so the session name keeps the full first line and isn't truncated by them.
    Rendered as quiet tinted pills: colored text over a low-alpha tint of the

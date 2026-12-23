@@ -79,6 +79,7 @@ function mkRenderer(extra = {}) {
   const names = Object.keys(env);
   const body = [
     slice('const seatIoKind', '\n}\n'),
+    'const ticketSteps = new Map(); const paintTicketStep = () => {};',
     fnSrc('markSeatEffort'), fnSrc('markSeatPosture'),
     fnSrc('rowSnapshot'), fnSrc('rebuildLiveRow'),
     fnSrc('exitedRowSnapshot'), fnSrc('archivedRowEntry'),
@@ -533,15 +534,18 @@ for (const row of [
 
 test('a sidebar refresh pass applies the ticket listSessions reports to each row', async () => {
   const rows = { s: { dataset: { name: 's' } }, u: { dataset: { name: 'u', ticket: 't1' } } };
+  const painted = [];
   const env = {
     metaRefreshInFlight: false, metaRefreshQueued: null, sidebarMeta: new Map(), mergeMeta: (a, b) => ({ ...a, ...b }),
-    window: { api: { sidebarMeta: async () => ({ ok: false }), listSessions: async () => [{ name: 's', ticket: 't9' }, { name: 'u', ticket: null }] } },
+    window: { api: { sidebarMeta: async () => ({ ok: false }), listSessions: async () => [{ name: 's', ticket: 't9', ticketStep: { code: 'working', text: 'working', since: null } }, { name: 'u', ticket: null, ticketStep: null }] } },
+    paintTicketStep: (el, step) => painted.push([el.dataset.name, step && step.text]),
     CSS: { escape: (s) => s },
     sessionList: { querySelector: (sel) => rows[(/data-name="([^"]*)"/.exec(sel) || [])[1]] || null },
     refreshSeatsMcp() {}, applyAccountChip() {}, markSeatVoice() {}, markSeatEffort() {}, markSeatPosture() {}, applyCloneChip() {},
     refreshSidebarView() {}, scheduleSidebarRelayout() {}, pluginBar: { renderFooterButtons() {} },
   };
-  const refresh = new Function(...Object.keys(env), `${fnSrc('applyTicketBadge')}\nreturn async ${fnSrc('refreshSidebarMeta')}`)(...Object.values(env));
+  const refresh = new Function(...Object.keys(env), `const ticketSteps = new Map();\n${fnSrc('applyTicketBadge')}\nreturn async ${fnSrc('refreshSidebarMeta')}`)(...Object.values(env));
   await refresh();
   assert.deepStrictEqual([rows.s.dataset.ticket, rows.u.dataset.ticket], ['t9', undefined]);
+  assert.deepStrictEqual(painted, [['s', 'working'], ['u', null]]);
 });
