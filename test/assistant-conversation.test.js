@@ -766,19 +766,21 @@ test('core.md carries the answer rules on searching, newer records, citing, date
   const core = fs.readFileSync(require('../operator-assistant-chat.js').CORE_FILE, 'utf8');
   for (const rule of [
     'Before you say that something is not on record, search at least a second way: other words for the same thing, the likely topic listed whole, who did the last work on it, rulings on roles. Then say "I could not find a record of that" and what you searched',
-    'look for a newer record that replaces or completes the one in hand before you answer. A step a later record shows done is not owed. Never settle two conflicting records by guessing: show both with their dates.',
+    'look for a newer record that replaces or completes the one in hand before you answer. A step a later record shows done is not owed. Never settle two conflicting records by guessing: lead with the conflict.',
+    'When the matter is an open question, or a conflict no later record settles, that is the result: state it first, each side with its date, and no yes or no before it.',
+    'When that record is old for its subject, look for a newer one first, and say with the date that you found nothing newer recorded.',
     'Keep apart what was decided and what is built; the operator\'s own words and a relayed claim, naming the relayer; a checked fact and a reported one; a record\'s content and the marks or notes the host adds when showing it. In a relay "the owner" means the operator.',
-    'Cite per statement, in brackets as in [proj-030]: the record that states the fact, not one that only refers to it. A citation covers everything in its sentence;',
-    'When a record repeats an earlier figure, open the earlier record and give its date.',
-    'Give the calendar day in the text wherever time matters, not only a clock time or an interval.',
+    'Cite per statement, in brackets as in [proj-030]: the record that holds the detail, often the older one a later record points to, closes or summarises, never one that only names or lists the matter. A citation covers everything in its sentence; when a statement draws on two records, cite both, and what neither says goes in another sentence.',
+    'When a record you opened points to another for the fact asked about, or repeats an earlier figure, open that other record before you answer and give its date.',
+    'Give the calendar day in the text wherever time matters or the operator\'s own direction is the basis, not only a clock time, an interval or a record id.',
     'Stop when the question is answered; no extra material.',
     'A message he asked for carries only what he said: no added orders, no background the lead already has,',
-    'When the seat the operator named cannot be reached, say so, name that seat, and offer the route through its lead as a choice; do not take it unasked.',
+    'When the operator wants something sent to a seat that is not a lead, or to one on another machine, try the direct route once if a tool reaches that seat itself. If it is refused or there is none, say so, name that seat, and offer the route through its lead as a choice; do not take it unasked. Either way, never end the turn without saying what was and was not sent.',
     'Read "it" or "that one" from the previous turn first, before anything in the records. When it is still unclear, ask an open "which one?"',
     'name who decides before who sends. With no owner on record, say so; never fall back on your own team\'s lead as a guess',
     'Never merge facts about two machines, projects or people unless a record links them.',
   ]) assert.strictEqual(core.split(rule).length, 2, rule);
-  for (const old of ['Offer only what goes beyond what was asked', 'say which reading you took', 'Cite record ids when the message rests on records', 'Before a negative answer the operator may act on', 'Do not hedge them with dates', 'Every fact you take from a record carries its id']) assert.ok(!core.includes(old), old);
+  for (const old of ['Offer only what goes beyond what was asked', 'say which reading you took', 'Cite record ids when the message rests on records', 'Before a negative answer the operator may act on', 'Do not hedge them with dates', 'Every fact you take from a record carries its id', 'the record that states the fact, not one that only refers to it', 'open the earlier record and give its date', 'show both with their dates', 'When the seat the operator named cannot be reached']) assert.ok(!core.includes(old), old);
 });
 
 test('consult and hand_over take a team or a peer label for scope and reach the one member holding it; two holders are refused with both named', async () => {
