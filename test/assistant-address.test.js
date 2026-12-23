@@ -1,0 +1,490 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const { bindSeat, recheckSeat, mayBind, WHY } = require('../operator-assistant-address.js');
+
+const HOME = 'node-home';
+const BOX = 'peer-box';
+const DEN = 'peer-den';
+const NODES = [{ id: HOME, label: 'home', local: true }, { id: BOX, label: 'box2', local: false }, { id: DEN, label: 'Den Mini', local: false }];
+
+const row = (seat, more = {}) => ({ node: HOME, source: 'home:1:alpha', team: 'alpha', seat, born: 1000, kind: 'persistent', lead: false, held: true, ...more });
+const boxed = (seat, more = {}) => row(seat, { node: BOX, source: 'box:1:beta', team: 'beta', born: 2000, ...more });
+const ROWS = [
+  row('mapper'), row('mapper-docs'), row('mapper.docs'), row('mapper_docs'), row('Painter'),
+  row('scribe'), boxed('scribe'),
+  boxed('welder', { born: 2002 }),
+  row('potter'), row('potter', { node: DEN, source: 'den:1:gamma', team: 'gamma', born: 3000, held: false }),
+  row('twin'), row('twin', { source: 'home:1:delta', team: 'delta' }),
+  row('Echo'), row('echo', { born: 1001 }),
+  row('chief', { lead: true }), row('hand-7', { kind: 'ephemeral' }), row('parlor', { kind: 'assistant' }),
+  row('loner', { source: null, team: null, held: false }), row('outsider', { team: 'omega', source: 'home:1:omega', held: false }),
+  boxed('relic', { born: undefined }), row('riddle', { kind: undefined }), row('it'), row('me'), row('v1.2'),
+];
+const roster = (more = {}) => ({ rows: ROWS, nodes: NODES, unread: [], ...more });
+const DOWN = { unread: [{ node: BOX }] };
+
+const got = (sentence, r = roster()) => {
+  const b = bindSeat(sentence, r);
+  return b.ok ? `${b.to.seat} ${b.to.node}` : `no: ${b.why}`;
+};
+
+function table(name, rows, r) {
+  test(name, () => {
+    assert.ok(rows.length > 1, 'ENTER: the table has rows');
+    assert.strictEqual(new Set(rows.map(([s]) => s)).size, rows.length, 'every sentence is there once');
+    const out = rows.map(([s]) => [s, got(s, r)]);
+    assert.deepStrictEqual(out, rows);
+    for (const [s, want] of rows) if (!want.startsWith('no: ')) assert.strictEqual(mayBind(s), true, `mayBind must not skip: ${s}`);
+  });
+}
+
+const M = 'mapper node-home';
+
+test('a binding is the whole frozen destination, canonical in name and node', () => {
+  const local = bindSeat('tell MAPPER to stop the run', roster());
+  assert.deepStrictEqual(local, { ok: true, to: { node: 'node-home', peer: null, source: 'home:1:alpha', team: 'alpha', seat: 'mapper', born: 1000 } });
+  assert.ok(Object.isFrozen(local) && Object.isFrozen(local.to));
+  assert.deepStrictEqual(bindSeat('ask welder@BOX2 for the log', roster()), { ok: true, to: { node: 'peer-box', peer: 'box2', source: 'box:1:beta', team: 'beta', seat: 'welder', born: 2002 } });
+});
+
+table('an instruction that starts a sentence and names one seat binds', [
+  ['tell mapper to stop the run', M],
+  ['Tell mapper: stop the run', M],
+  ['ask mapper what it needs', M],
+  ['message mapper that the build is green', M],
+  ['msg mapper the build is green', M],
+  ['ping mapper', M],
+  ['ping mapper.', M],
+  ['notify mapper about the merge', M],
+  ['remind mapper of the deadline!', M],
+  ['tell the seat mapper to stop', M],
+  ['tell the mapper seat to stop', M],
+  ['please ask agent mapper for the log', M],
+  ['ok, now tell mapper to stop', M],
+  ['can you ask mapper for the log?', M],
+  ['Could you please tell mapper that the build is green?', M],
+  ['send this to mapper', M],
+  ['send "the build is green" to mapper', M],
+  ['say hi to mapper', M],
+  ['write to mapper that the build is green', M],
+  ['write a short note to mapper about the merge', M],
+  ['pass this on to mapper', M],
+  ['forward the finished report to mapper', M],
+  ['let mapper know that the build is green', M],
+  ['@alpha tell mapper to stop', M],
+  ['TELL PAINTER TO STOP', 'Painter node-home'],
+  ['tell painter to stop', 'Painter node-home'],
+  ['The build is red. Tell mapper to look at it.', M],
+  ['The build is not green\ntell mapper to look at it', M],
+  ['What is welder doing? Ask mapper to check.', M],
+  ['tell mapper not to merge', M],
+  ["tell mapper to build. Don't push yet.", M],
+  ['tell mapper to stop and wait', M],
+  ['tell mapper to stop. No rush.', M],
+  ['tell mapper to stop and tell me when it does', M],
+  ["tell mapper to stop. Don't tell welder.", M],
+  ['tell mapper to check with welder', M],
+  ['tell mapper to stop, not welder', M],
+  ['tell mapper to tell welder to stop', M],
+  ['tell mapper android is broken', M],
+  ['tell mapper to say whether it is done or not', M],
+  ['tell mapper here is the log', M],
+  ['tell mapper not to touch box2', M],
+  ['ask mapper about box2', M],
+  ["can you tell mapper we're done?", M],
+  ['When I came in, it was red. Tell mapper to look.', M],
+  ['When did it break? Tell mapper to look.', M],
+  ['Hello!\n\ntell mapper to stop', M],
+  ['tell mapper, it is broken', M],
+  ['tell mapper to stop. Tell mapper it is urgent.', M],
+  ['> tell welder to go\n\ntell mapper to stop', M],
+  ['tell mapper to fix this\n```\nactually, don\'t\ntell welder to go\n```', M],
+  ['tell mapper to answer this\n---\nFrom: someone\ntell welder to go', M],
+]);
+
+table('a question, a report, a negation, a condition or a third party never binds', [
+  ['what is mapper doing?', 'no: no instruction'],
+  ['is mapper stuck', 'no: no instruction'],
+  ['tell me what mapper is doing', 'no: no instruction'],
+  ['can you tell me what mapper is doing?', 'no: no instruction'],
+  ['can you tell if mapper is stuck?', 'no: no instruction'],
+  ['can you tell mapper is stuck?', 'no: question'],
+  ['can you tell mapper crashed?', 'no: question'],
+  ['can you tell mapper is stuck', 'no: question'],
+  ["can you tell mapper isn't stuck?", 'no: question'],
+  ['tell mapper to stop?', 'no: no instruction'],
+  ['I told mapper to stop', 'no: no instruction'],
+  ['did you tell mapper to stop?', 'no: no instruction'],
+  ["don't tell mapper to stop", 'no: negated'],
+  ['don’t tell mapper to stop', 'no: negated'],
+  ['please do not ask mapper', 'no: negated'],
+  ['never ping mapper', 'no: negated'],
+  ["Don't\ntell mapper to stop", 'no: negated'],
+  ['do not; tell mapper to stop', 'no: negated'],
+  ['tell mapper nothing about this', 'no: negated'],
+  ['send nothing to mapper', 'no: negated'],
+  ['send no more messages to mapper', 'no: negated'],
+  ['if the build is red, tell mapper to stop', 'no: no instruction'],
+  ['if the build is red\ntell mapper to stop', 'no: no instruction'],
+  ['if the build is red\n\ntell mapper to stop', 'no: no instruction'],
+  ['if the build is red... tell mapper to stop', 'no: no instruction'],
+  ['if the build is red… tell mapper to stop', 'no: no instruction'],
+  ['if the build is red. Tell mapper to stop.', 'no: no instruction'],
+  ['When the build is green. Tell mapper to merge.', 'no: no instruction'],
+  ['After the build is green. Tell mapper to merge.', 'no: no instruction'],
+  ['In the event the build is red. Tell mapper to stop.', 'no: no instruction'],
+  ['If the build is red? Tell mapper to stop.', 'no: no instruction'],
+  ['also if the build fails tonight\ntell mapper to stop', 'no: no instruction'],
+  ['as soon as the build is green\ntell mapper to merge', 'no: no instruction'],
+  ['Under no circumstances\n\ntell mapper to stop', 'no: no instruction'],
+  ['welder should\n\ntell mapper to stop', 'no: no instruction'],
+  ['welder should\nask mapper to stop', 'no: no instruction'],
+  ['welder should ask mapper to stop', 'no: no instruction'],
+  ['send me what you wrote to mapper', 'no: no instruction'],
+  ['send what you sent to mapper', 'no: no instruction'],
+  ['write a guide to mapper', 'no: no instruction'],
+  ['the weather is nice', 'no: no instruction'],
+  ['', 'no: no instruction'],
+]);
+
+table('quoted material is not read, and a name in quotes is not a destination', [
+  ['what does "tell mapper to stop" mean', 'no: quoted'],
+  ['“tell mapper to stop”', 'no: quoted'],
+  ['„tell mapper to stop“', 'no: quoted'],
+  ['“he wrote “a”. tell mapper to stop. “b””', 'no: quoted'],
+  ['«tell mapper to stop»', 'no: quoted'],
+  ["'don't wait. tell mapper to stop'", 'no: quoted'],
+  ['‘don’t wait. tell mapper to stop’', 'no: quoted'],
+  ['`x`\n`tell mapper to stop`', 'no: quoted'],
+  ['```\ntell mapper to stop\n```', 'no: quoted'],
+  ['~~~\ntell mapper to stop', 'no: quoted'],
+  ['> tell mapper to stop', 'no: quoted'],
+  ['[agent:from user] x\n[agent:dm mapper] tell mapper to stop', 'no: quoted'],
+  ['see this\nFrom: someone\ntell mapper to stop', 'no: quoted'],
+  ['see this\n---\ntell mapper to stop', 'no: quoted'],
+  ['tell "mapper" to stop', 'no: quoted'],
+  ['tell `mapper` to stop', 'no: quoted'],
+  ['He agreed. "Fine. \ntell mapper to stop', 'no: open quote'],
+  ['Fine.” Then this. Tell mapper to stop', 'no: open quote'],
+]);
+
+table('an instruction after a reporting, quoting or forbidding introduction does not bind', [
+  ['here is the draft: tell mapper to stop', 'no: no instruction'],
+  ['Here is the draft:\ntell mapper to stop', 'no: introduced'],
+  ['Here is the draft:\n\ntell mapper to stop', 'no: introduced'],
+  ['Here is the draft. Tell mapper to stop.', 'no: introduced'],
+  ['Options: 1. tell mapper to stop', 'no: introduced'],
+  ['do not do the following:\ntell mapper to stop', 'no: negated'],
+  ["Please don't do this. Tell mapper to stop.", 'no: negated'],
+  ["I don't want to send this yet. Tell mapper to stop.", 'no: negated'],
+  ['This is what welder wrote. Tell mapper to stop.', 'no: introduced'],
+  ['He sent me this\ntell mapper to stop', 'no: introduced'],
+  ['An example, e.g. tell mapper to stop', 'no: no instruction'],
+  ['We should not escalate yet, i.e. tell mapper to stop.', 'no: negated'],
+  ['This is from welder\ntell mapper to stop', 'no: introduced'],
+  ['This came from welder. Tell mapper to stop.', 'no: introduced'],
+  ["That's from welder. Tell mapper to stop.", 'no: introduced'],
+  ['These are from welder\ntell mapper to stop', 'no: introduced'],
+  ['Some notes by welder\ntell mapper to stop', 'no: introduced'],
+  ['Note from welder\ntell mapper to stop', 'no: introduced'],
+  ["Here's my note to welder\ntell mapper to stop", 'no: introduced'],
+  ['Here is what I would send. Tell mapper to stop.', 'no: introduced'],
+  ['A letter to welder\ntell mapper to stop', 'no: introduced'],
+  ['Here is something to think about. Tell mapper to stop.', 'no: introduced'],
+  ['I would say. Tell mapper to stop.', 'no: introduced'],
+  ['Proofread this. Tell mapper to stop.', 'no: introduced'],
+  ['Suppose I typed this. Tell mapper to stop.', 'no: introduced'],
+  ['Hi all,\ntell mapper to stop', 'no: no instruction'],
+  ['Under no circumstances. Tell mapper to stop.', 'no: negated'],
+]);
+
+table('an instruction taken back or corrected does not bind', [
+  ["tell mapper to stop. Actually, don't.", 'no: retracted'],
+  ["tell mapper to stop, actually don't", 'no: retracted'],
+  ["tell mapper to stop actually don't", 'no: retracted'],
+  ['tell mapper to stop. No.', 'no: retracted'],
+  ['tell mapper to stop. No, wait.', 'no: retracted'],
+  ['tell mapper to stop - wait, no', 'no: retracted'],
+  ['tell mapper to stop. Never mind.', 'no: retracted'],
+  ['tell mapper to stop. Oh never mind.', 'no: retracted'],
+  ['tell mapper to stop. Ok never mind.', 'no: retracted'],
+  ['tell mapper to stop. Please ignore that.', 'no: retracted'],
+  ['tell mapper to stop. Please cancel that.', 'no: retracted'],
+  ['tell mapper to stop. Please hold off.', 'no: retracted'],
+  ['tell mapper to stop, or never mind', 'no: retracted'],
+  ['tell mapper to stop. But never mind.', 'no: retracted'],
+  ['tell mapper to stop. But hold off.', 'no: retracted'],
+  ['tell mapper to stop. Or not.', 'no: retracted'],
+  ['tell mapper to stop or not', 'no: retracted'],
+  ['tell mapper to stop. nvm', 'no: retracted'],
+  ['tell mapper to stop nvm', 'no: retracted'],
+  ["tell mapper to stop. Don't bother.", 'no: retracted'],
+  ["tell mapper to stop. Let's not.", 'no: retracted'],
+  ['tell mapper to stop. No need.', 'no: retracted'],
+  ['tell mapper to stop. Not mapper.', 'no: retracted'],
+  ['tell mapper to stop. That was a mistake.', 'no: retracted'],
+  ['tell mapper to stop, he said', 'no: retracted'],
+  ['tell mapper to stop, said welder', 'no: retracted'],
+  ['tell mapper to stop. How does that sound?', 'no: retracted'],
+  ['tell mapper to stop\nscratch that', 'no: retracted'],
+  ['tell mapper to stop. The build is red. Forget it.', 'no: retracted'],
+  ["tell mapper to stop. Don't send it yet.", 'no: retracted'],
+  ["tell mapper to stop, but don't send it", 'no: retracted'],
+  ["tell mapper to stop. I don't want you to send that.", 'no: retracted'],
+  ["tell mapper to stop. Don't tell mapper.", 'no: retracted'],
+  ["tell mapper to stop. Please don't message him.", 'no: retracted'],
+  ['tell mapper to stop. Not yet.', 'no: retracted'],
+  ['tell mapper to stop. I changed my mind.', 'no: retracted'],
+  ['tell mapper to stop. Should I send that?', 'no: retracted'],
+  ['tell mapper to stop. That is what welder wrote.', 'no: retracted'],
+  ['tell mapper to stop. Sorry, welder.', 'no: retracted'],
+  ['tell mapper to stop. I meant welder.', 'no: retracted'],
+  ['tell mapper to stop. Make that welder.', 'no: retracted'],
+  ['tell mapper, no, welder, to stop', 'no: retracted'],
+  ['tell mapper I mean welder to stop', 'no: retracted'],
+]);
+
+table('two destinations do not bind, and neither is chosen', [
+  ['tell mapper to stop. Tell welder to go.', 'no: several'],
+  ['tell mapper to stop, and tell welder to go', 'no: several'],
+  ['tell mapper to stop and then ask welder to go', 'no: several'],
+  ['TELL MAPPER TO STOP AND TELL WELDER TO GO', 'no: several'],
+  ['tell mapper to stop\nor tell welder', 'no: several'],
+  ['tell mapper to stop. Can you ask welder too?', 'no: several'],
+  ['tell mapper to stop. Tell the reviewer to go.', 'no: several'],
+  ['tell mapper to stop. Tell the lead to go.', 'no: several'],
+  ['The run is red, tell welder to go. Tell mapper to stop.', 'no: several'],
+  ['tell mapper and welder to stop', 'no: several'],
+  ['tell mapper, welder and scribe to stop', 'no: several'],
+  ['tell mapper or welder', 'no: several'],
+  ['tell mapper and fred to stop', 'no: several'],
+  ['tell mapper and everyone else to stop', 'no: several'],
+  ['send this to mapper and to welder', 'no: several'],
+  ['send the letter to mapper to welder', 'no: several'],
+  ['tell mapper (and welder) to stop', 'no: several'],
+  ['tell mapper to stop. Also welder.', 'no: several'],
+  ['tell mapper to stop. Same for welder.', 'no: several'],
+  ['tell mapper to stop.Tell welder to go', 'no: several'],
+  ['tell mapper to stop / tell welder to go', 'no: several'],
+  ['tell scribe@home to stop. Tell scribe@box2 to stop.', 'no: several'],
+  ['tell scribe@box2 and @home to stop', 'no: several'],
+  ['tell scribe on box2 and on home to stop', 'no: several'],
+  ['tell mapper to stop, i.e. tell welder to go', 'no: several'],
+]);
+
+table('the instruction itself must name the seat: no pronoun, role or sole-name resolution', [
+  ['mapper is stuck. Tell it to stop.', 'no: pronoun'],
+  ['mapper is stuck. Ask him why.', 'no: pronoun'],
+  ['mapper is stuck. Let them know.', 'no: pronoun'],
+  ['mapper is stuck. Send this to him.', 'no: pronoun'],
+  ['tell mapper to stop. Tell him why.', 'no: pronoun'],
+  ['mapper is stuck. Tell the reviewer to stop.', 'no: unknown seat'],
+  ['tell everyone to stop', 'no: unknown seat'],
+]);
+
+table('a name is one whole token', [
+  ['tell mapper-docs to stop', 'mapper-docs node-home'],
+  ['tell mapper.docs to stop', 'mapper.docs node-home'],
+  ['ping mapper.docs.', 'mapper.docs node-home'],
+  ['tell mapper_docs to stop', 'mapper_docs node-home'],
+  ['tell v1.2 to stop', 'v1.2 node-home'],
+  ['tell mapper.other to stop', 'no: unknown seat'],
+  ['tell mapper-other to stop', 'no: unknown seat'],
+  ['tell mapp to stop', 'no: unknown seat'],
+  ['tell docs to stop', 'no: unknown seat'],
+  ["tell mapper's lead to stop", 'no: unclear'],
+  ['tell mapper/welder to stop', 'no: unclear'],
+  ['tell mapperé to stop', 'no: unclear'],
+  ['tell mapper\u200Bx to stop', 'no: unclear'],
+  ['tell the mapper team to stop', 'no: unclear'],
+  ['tell mapper 2 to stop', 'no: unclear'],
+  ['tell the mapper lead to stop', 'no: is the lead'],
+  ['send welder the link to mapper', 'no: unclear'],
+]);
+
+test('a seat whose name ends in a dot is not confused with the end of a sentence', () => {
+  assert.strictEqual(got('ping solo.', roster({ rows: [row('solo.')] })), 'solo. node-home');
+  assert.strictEqual(got('ping solo.', roster({ rows: [row('solo.'), row('solo')] })), 'no: which seat');
+  assert.strictEqual(got('ping solo now.', roster({ rows: [row('solo.'), row('solo')] })), 'solo node-home');
+});
+
+table('a name must be unique across every machine and team; only a machine name separates two', [
+  ['tell scribe to stop', 'no: which machine'],
+  ['tell scribe@box2 to stop', 'scribe peer-box'],
+  ['tell scribe @box2 to stop', 'scribe peer-box'],
+  ['tell scribe  @ box2 to stop', 'scribe peer-box'],
+  ['tell scribe (on box2) to stop', 'scribe peer-box'],
+  ['tell scribe, on box2, to stop', 'scribe peer-box'],
+  ['let scribe (@box2) know that it is green', 'scribe peer-box'],
+  ['tell mapper  @box2 to stop', 'no: unknown seat'],
+  ['tell mapper (@box2) to stop', 'no: unknown seat'],
+  ['tell mapper (on box2) to stop', 'no: unknown seat'],
+  ['tell mapper, on box2, to stop', 'no: unknown seat'],
+  ['tell mapper (box2) to stop', 'no: unclear'],
+  ['tell mapper from box2 to stop', 'no: unclear'],
+  ['tell mapper, the one on box2, to stop', 'no: unclear'],
+  ['tell mapper to stop @box2', 'no: unclear'],
+  ["tell the mapper that's on box2 to stop", 'no: unclear'],
+  ['tell the mapper that is on box2 to stop', 'no: unclear'],
+  ['tell mapper, which is on box2, to stop', 'no: unclear'],
+  ['tell mapper, who is on box2, to stop', 'no: unclear'],
+  ['tell the mapper that was running on the box2 machine to stop', 'no: unclear'],
+  ["tell the mapper that's currently in box2 to stop", 'no: unclear'],
+  ['tell mapper, the one that lives on box2, to stop', 'no: unclear'],
+  ["let the mapper that's on box2 know that it is green", 'no: unclear'],
+  ["tell the welder that's on this machine to stop", 'no: unclear'],
+  ['tell welder, the one on this machine, to stop', 'no: unclear'],
+  ['tell the welder running on this machine to stop', 'no: unclear'],
+  ['tell welder here to stop', 'no: unclear'],
+  ['tell mapper [@box2] to stop', 'no: unclear'],
+  ['tell mapper [@box3] to stop', 'no: unclear'],
+  ['tell mapper [on box2] to stop', 'no: unclear'],
+  ['tell mapper [box2] to stop', 'no: unclear'],
+  ['tell mapper {box2} to stop', 'no: unclear'],
+  ['tell mapper **box2** to stop', 'no: unclear'],
+  ['tell mapper __box2__ to stop', 'no: unclear'],
+  ['tell mapper (which box2 runs) to stop', 'no: unclear'],
+  ['tell mapper, the one on den  mini, to stop', 'no: unclear'],
+  ['tell mapper to stop [@box2]', 'no: unclear'],
+  ['tell mapper, that one on box2, to stop', 'no: unclear'],
+  ['tell mapper, not on home but on box2, to stop', 'no: unclear'],
+  ['tell mapper, if box2 is down, to stop', M],
+  ['tell mapper that box2 is down', M],
+  ["tell mapper that's fine", M],
+  ['tell mapper that it runs on box2', M],
+  ['tell mapper box22 is down', M],
+  ['tell mapper old-box2 is down', M],
+  ['tell welder here is the log', 'welder peer-box'],
+  ['tell mapper to write to joe@box22', M],
+  ['@box2 tell mapper to stop', 'no: unknown seat'],
+  ['@box2 tell welder to stop', 'welder peer-box'],
+  ['tell scribe on box2 to stop', 'scribe peer-box'],
+  ['tell the scribe seat on the box2 machine to stop', 'scribe peer-box'],
+  ['let scribe on box2 know that it is green', 'scribe peer-box'],
+  ['tell scribe@home to stop', 'scribe node-home'],
+  ['tell scribe on this machine to stop', 'scribe node-home'],
+  ['ping scribe@box2.', 'scribe peer-box'],
+  ['tell potter to stop', 'no: which machine'],
+  ['tell potter@home to stop', 'potter node-home'],
+  ['tell potter@den mini to stop', 'no: not your team'],
+  ['tell twin to stop', 'no: which seat'],
+  ['tell twin@home to stop', 'no: which seat'],
+  ['tell echo to stop', 'no: which seat'],
+  ['tell mapper@box2 to stop', 'no: unknown seat'],
+  ['tell mapper@box to stop', 'no: unknown machine'],
+  ['tell mapper@box22 to stop', 'no: unknown machine'],
+  ['tell mapper on box3 to stop', 'no: unknown machine'],
+  ['tell mapper at box3 to stop', 'no: unknown machine'],
+  ['tell mapper@ box2 to stop', 'no: unknown seat'],
+]);
+
+test('two machines under one label are not told apart by it', () => {
+  const nodes = [...NODES, { id: 'peer-other', label: 'BOX2', local: false }];
+  assert.strictEqual(got('tell welder@box2 to stop', roster({ nodes })), 'no: which machine');
+  assert.strictEqual(got('tell welder@peer-box to stop', roster({ nodes })), 'welder peer-box');
+});
+
+table('a machine that could not be read makes an unqualified name uncertain, and a qualified one never falls back', [
+  ['tell mapper to stop', 'no: peer unread'],
+  ['tell mapper@home to stop', M],
+  ['tell mapper on this machine to stop', M],
+  ['tell mapper@box2 to stop', 'no: peer unread'],
+  ['tell welder@box2 to stop', 'no: peer unread'],
+  ['tell scribe to stop', 'no: which machine'],
+  ['tell scribe@box2 to stop', 'no: peer unread'],
+  ['tell nobody-known to stop', 'no: peer unread'],
+  ['tell hand-7 to stop', 'no: peer unread'],
+  ['tell chief to stop', 'no: is the lead'],
+], roster(DOWN));
+
+table('with a machine unread, a second unknown destination is still a second destination', [
+  ['tell mapper@home to stop and tell nobody-known to go', 'no: several'],
+  ['tell mapper@home to stop and look', M],
+], roster(DOWN));
+
+test('a peer that is down and gave no rows: the same name here is not used for it', () => {
+  const rows = [row('scribe')];
+  assert.strictEqual(got('tell scribe to stop', roster({ rows })), 'scribe node-home');
+  assert.strictEqual(got('tell scribe to stop', roster({ rows, ...DOWN })), 'no: peer unread');
+  assert.strictEqual(got('tell scribe@box2 to stop', roster({ rows, ...DOWN })), 'no: peer unread');
+  assert.strictEqual(got('tell scribe@box2 to stop', { rows, nodes: [NODES[0]], unread: [{ node: BOX, label: 'box2' }] }), 'no: peer unread');
+  assert.strictEqual(got('tell scribe@home to stop', roster({ rows, unread: [{ node: null }] })), 'no: peer unread');
+  assert.match(bindSeat('tell scribe to stop', roster({ rows, ...DOWN })).detail, /seats of box2 could not be read.*as in scribe on this machine$/);
+  assert.strictEqual(bindSeat('tell scribe@box2 to stop', roster({ rows, ...DOWN })).detail, 'the seats of box2 could not be read, so scribe there is not confirmed; no other seat was tried');
+});
+
+table('only a persistent seat of a held team that is not its lead binds', [
+  ['tell hand-7 to stop', 'no: one-shot seat'],
+  ['tell parlor to stop', 'no: assistant seat'],
+  ['tell riddle to stop', 'no: class unknown'],
+  ['tell loner to stop', 'no: no team'],
+  ['tell outsider to stop', 'no: not your team'],
+  ['tell relic to stop', 'no: older Clodex'],
+  ['tell chief to stop', 'no: is the lead'],
+  ['tell the lead to stop', 'no: is the lead'],
+]);
+
+test('a function word is not a seat name unless a machine is given with it', () => {
+  assert.strictEqual(got('tell me about the run'), 'no: no instruction');
+  assert.strictEqual(got('tell it to stop'), 'no: pronoun');
+  assert.strictEqual(got('tell it@home to stop'), 'it node-home');
+  assert.strictEqual(got('tell agent mapper is down'), 'mapper node-home');
+  assert.strictEqual(got('tell agent mapper is down', roster({ rows: [row('mapper'), row('agent')] })), 'no: unclear');
+});
+
+test('a long unquoted paste binds only when its first clause is the instruction', () => {
+  const paste = 'The run went red at noon and nobody looked. '.repeat(30);
+  assert.ok(Buffer.byteLength(paste) > 1000, 'ENTER: the paste is long');
+  assert.strictEqual(got(`tell mapper to read this. ${paste}`), M);
+  assert.strictEqual(got(`\n\ntell mapper to read this. ${paste}`), M);
+  assert.strictEqual(got(`${paste}\ntell mapper to stop`), 'no: long text');
+  assert.strictEqual(got(`The run went red.\ntell mapper to stop`), M);
+  assert.strictEqual(got(`tell mapper to read this. ${paste} Tell welder to go.`), 'no: several');
+});
+
+test('a roster that is missing a part is unread, not empty', () => {
+  for (const bad of [null, {}, { rows: ROWS, nodes: NODES }, { rows: ROWS, unread: [] }, { nodes: NODES, unread: [] }, roster({ rows: [...ROWS, null] })]) {
+    assert.strictEqual(got('tell mapper to stop', bad), 'no: roster unread');
+  }
+});
+
+test('one row reported twice is one seat; any difference makes it two', () => {
+  assert.strictEqual(got('tell solo to stop', roster({ rows: [row('solo'), row('solo')] })), 'solo node-home');
+  assert.strictEqual(got('tell solo to stop', roster({ rows: [row('solo'), row('solo', { born: 7 })] })), 'no: which seat');
+});
+
+test('a refusal says why in words and names the seat it is about, or none', () => {
+  assert.deepStrictEqual(bindSeat('tell chief to stop', roster()), { ok: false, why: 'is the lead', detail: "chief is team alpha's lead, and a lead is not reached by this action; a message to the lead is a separate action", seat: 'chief' });
+  assert.deepStrictEqual(bindSeat('tell scribe to stop', roster()), { ok: false, why: 'which machine', detail: 'scribe fits more than one machine; say which: scribe on this machine and scribe@box2', seat: 'scribe' });
+  assert.deepStrictEqual(bindSeat('how are things', roster()), { ok: false, why: 'no instruction', detail: 'the message does not ask to send anything to a seat', seat: null });
+  assert.strictEqual(bindSeat('what is PAINTER doing', roster()).seat, 'Painter');
+  assert.strictEqual(bindSeat('tell nemo to stop', roster({ rows: [row('mapper'), row('chief', { lead: true }), row('hand-7', { kind: 'ephemeral' })] })).detail, 'no seat named nemo; seats that can be named: mapper');
+  assert.deepStrictEqual([...WHY].sort(), ['assistant seat', 'class unknown', 'gone', 'introduced', 'is the lead', 'long text', 'negated', 'no instruction', 'no team', 'not your team', 'older Clodex', 'one-shot seat', 'open quote', 'peer unread', 'pronoun', 'question', 'quoted', 'replaced', 'retracted', 'roster unread', 'several', 'unclear', 'unknown machine', 'unknown seat', 'which machine', 'which seat']);
+});
+
+test('mayBind is false when the message asks for no send at all', () => {
+  for (const s of ['what is mapper doing?', 'tell me about mapper', "don't tell mapper", '"tell mapper to stop"', '', null]) assert.strictEqual(mayBind(s), false, String(s));
+});
+
+test('the recheck finds a replaced, missing, moved or unread seat and never another one', () => {
+  const { to } = bindSeat('tell welder@box2 to stop', roster());
+  const re = (rows, more = {}) => { const r = recheckSeat(to, roster({ rows, ...more })); return r.ok ? r.to : r.why; };
+  assert.strictEqual(re(ROWS), to);
+  const now = (more) => re([boxed('welder', { born: 2002, ...more })]);
+  assert.strictEqual(now({}), to);
+  assert.strictEqual(now({ born: 2003 }), 'replaced');
+  assert.strictEqual(now({ born: undefined }), 'older Clodex');
+  assert.strictEqual(now({ kind: 'ephemeral' }), 'one-shot seat');
+  assert.strictEqual(now({ held: false }), 'not your team');
+  assert.strictEqual(now({ source: 'box:2:beta' }), 'not your team');
+  assert.strictEqual(now({ team: 'gamma' }), 'not your team');
+  assert.strictEqual(now({ lead: true }), 'is the lead');
+  assert.strictEqual(now({ node: HOME }), 'gone');
+  assert.strictEqual(now({ seat: 'Welder' }), 'gone');
+  assert.strictEqual(re([]), 'gone');
+  assert.strictEqual(re(ROWS, DOWN), 'peer unread');
+  assert.strictEqual(re(ROWS, { unread: [{ node: DEN }] }), to);
+  assert.strictEqual(re(ROWS, { unread: null }), 'roster unread');
+});

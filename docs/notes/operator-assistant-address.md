@@ -1,0 +1,22 @@
+# operator-assistant-address.js
+
+## bindSeat
+`bindSeat(sentence, roster)` returns `{ ok: true, to: { node, peer, source, team, seat, born } }` or `{ ok: false, why, detail, seat }`. `why` is one of `WHY`, `detail` is a sentence for the operator, and `seat` is null when the message names no seat (nothing to tell the model about).
+`roster` is `{ rows, nodes, unread }`: every seat of every machine the Assistant can reach, not only the asking member's. A row is `{ node, source, team, seat, born, kind, lead, held }`, with `kind` one of `persistent`, `ephemeral`, `assistant` and `held` true only when the asking member covers the team. A node is `{ id, label, local }`. `unread` lists `{ node, label }` for each source that could not be read; leaving a source out of it turns "not known" into "not there" and lets a same-named seat bind.
+
+## mayBind
+Answers without a roster, so the caller reads peers only for a message that could ask for a send. It never answers false for a message `bindSeat` binds.
+
+## recheckSeat
+Compares the exact node, name, team source and creation stamp of an earlier binding. It does not look at the sentence again and never returns another seat.
+
+## readSend
+An operator instruction pasted without quote marks cannot be told from a typed one and binds; that is a ruling, not an omission.
+An unclosed quote mark refuses the whole message, because the words after it may be the quotation.
+
+## clausesOf
+A line break, a semicolon or an ellipsis after text that is still open ("if the build fails", "please do not"), blank lines included, does not start a new clause; splitting there would turn the end of that sentence into an instruction.
+A full stop, `?` or `!` does not close an "if", "when" or "after" sentence that has no comma: it is a condition whose comma was typed as that mark. "When did ..." is a question and is closed.
+
+## strayMachine
+A machine the grammar cannot read as `NAME@LABEL` or `NAME on LABEL` refuses the send when it stands beside the seat name: in brackets, between commas, or in "that is on LABEL". A machine that is part of the text ("tell NAME that LABEL is down") does not, so "tell NAME that LABEL runs to stop" binds too: the two have one shape.
