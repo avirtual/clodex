@@ -59,7 +59,7 @@ test('a verify suite that waits its turn pushes its place, then the run', async 
     'const lock = process.env.CLODEX_TEST_LOCK_DIR;',
     "fs.mkdirSync(`${lock}.queue/1-000000001-${process.pid}`, { recursive: true });",
     "fs.writeSync(2, 'run-tests: queued behind pid 1\\n');",
-    `while (!fs.existsSync(${JSON.stringify(go)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);`,
+    `for (let n = 0; n < 200 && !fs.existsSync(${JSON.stringify(go)}); n += 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);`,
     'fs.rmSync(`${lock}.queue`, { recursive: true });',
     "fs.writeFileSync(`${lock}/pid`, String(process.pid));",
     "fs.writeSync(2, 'run-tests: lock acquired after 0:01\\n');",
