@@ -16,4 +16,4 @@ An unclosed quote mark refuses the whole message, because the words after it may
 
 ## clausesOf
 A line break, a semicolon or an ellipsis after text that is still open ("if the build fails", "please do not"), blank lines included, does not start a new clause; splitting there would turn the end of that sentence into an instruction.
-A full stop does not close an "if" sentence that has no comma: it is a condition whose comma was typed as a full stop.
+A full stop does not close an "if" or "when" sentence that has no comma: it is a condition whose comma was typed as a full stop.

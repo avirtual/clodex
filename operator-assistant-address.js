@@ -24,7 +24,7 @@ const CONDITION = 'if|when|unless|once|until|till|whenever|while|after|before|wh
 const FORBIDDEN = 'no circumstances|in no case|at no (?:point|time)|refrain|avoid';
 const HANG_ANY = new RegExp(`\\b(?:${CONDITION}|${NEG}|${FORBIDDEN})(?![a-z])`, 'i');
 const HANG_TAIL = /(?:^|\s)(?:should|must|could|would|might|may|shall|will|can|cannot|wants?|wanted|need|needs|\w+n't)(?:\s+\S+){0,2}\s*$|\b(?:not|to|and|or|that|which|who|just|really|simply|probably|please|say|tell|ask|send)\s*$|[,(\u2013\u2014-]\s*$/i;
-const IF_FRAGMENT = /^\s*(?:(?:and|but|or|so|even|only|also|then|please|ok|okay|well|just)\s+)*(?:if|unless|once|until|whenever|only (?:when|after|on)|as soon as|as long as|in case|provided|providing|assuming)\b(?![^]*(?:,|\bthen\b))/i;
+const IF_FRAGMENT = /^\s*(?:(?:and|but|or|so|even|only|also|then|please|ok|okay|well|just)\s+)*(?:if|unless|once|until|when|whenever|only (?:after|on)|as soon as|as long as|in case|provided|providing|assuming)\b(?![^]*(?:,|\bthen\b))/i;
 const ABBREVIATED = /(?:^|[\s(,])(?:i\.?e|e\.?g|cf|viz|aka)$/i;
 
 const REPORTS = [
