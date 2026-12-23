@@ -5813,11 +5813,15 @@ function createSessionManager(deps) {
         roleByName.set(s.name, role);
         return role;
       };
-      const openTicketFor = (s) => {
+      const stepReaders = new Map();
+      const ticketRowFor = (s) => {
+        const none = { ticket: null, ticketStep: null };
+        if (!s.agentType) return none;
         try {
           const t = resolvedTeamFor(s);
-          if (!t || !t.root) return null;
+          if (!t || !t.root) return none;
           if (!ticketsByRoot.has(t.root)) ticketsByRoot.set(t.root, ticketsStore.read(t.root));
+          if (!stepReaders.has(t.root)) stepReaders.set(t.root, this._ticketStepReader(t));
           const role = roleFor(s);
           const live = liveSeatsFor(t);
           // Same filter as _reconcileTickets: a term missing there shows the ticket on first paint
@@ -5825,8 +5829,8 @@ function createSessionManager(deps) {
           const open = ticketsByRoot.get(t.root).find((tk) => tk.state === 'open' && tk.assignee != null && !tk.parked
             && (tk.assignee === s.name || tk.assignee === role
               || this._ticketAssigneeSeat(t, tk, live) === s.name));
-          return open ? open.id : null;
-        } catch { return null; }
+          return { ticket: open ? open.id : null, ticketStep: t.solo ? null : this._seatTicketStep(ticketsByRoot.get(t.root), s.name, open, stepReaders.get(t.root)) };
+        } catch { return none; }
       };
       const resolveAccount = this._accountResolver();
       const resolveSettingsModel = this._settingsModelResolver();
@@ -5844,7 +5848,7 @@ function createSessionManager(deps) {
         workspaceId: s.workspaceId,
         team: teamFor(s),
         role: s.agentType ? roleFor(s) : null,
-        ticket: s.agentType ? openTicketFor(s) : null,
+        ...ticketRowFor(s),
         backend: s.backend || null,
         noWire: !!s.noWire,
         ephemeral: this._isEphemeralSeat(s.name),
