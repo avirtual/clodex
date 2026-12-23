@@ -694,7 +694,7 @@ test('t399: a tree-CPU DROP does not on its own produce a wedge-confirm', () => 
   assert.strictEqual(r.verdict, 'wedged',
     'the drop DOES read as wedged here — which is exactly why the confirm step must survive');
   // That the confirm step ABSORBS this is pinned against the real sampler, in
-  // ticket-loop-verify.test.js ('a one-off tree-CPU DROP is absorbed by the
+  // ticket-loop-verify-stall-hold.test.js ('a one-off tree-CPU DROP is absorbed by the
   // confirm step'). Re-implementing the downgrade here would be a copy of
   // `_sampleSeatLiveness`'s logic that drifts silently — the failure this
   // file's header records for `didGrow`.
