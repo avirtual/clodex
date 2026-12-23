@@ -163,14 +163,15 @@ test('t2979: every held branch gets a line, below the board and above the counts
 });
 
 test('t2979: a flaky first run shows on the done list and in the viewer\'s closed list, and leaves the open board alone', () => {
-  const r = rig({ rows: [{ id: 't1', flakyFirstRun: { names: ['a', 'b', 'c'], count: 5, at: 1 } }, { id: 't2', flakyFirstRun: { names: ['a'], count: 1, at: 1 } }] });
+  const r = rig({ rows: [{ id: 't1', flakyFirstRun: { names: ['a', 'b', 'c'], count: 5, at: 1 } }, { id: 't2', flakyFirstRun: { names: ['a'], count: 1, at: 1 } }, { id: 't3', state: 'open', flakyFirstRun: { names: ['a'], count: 1, at: 1 } }] });
   for (const list of ['core', 'script']) {
     assert.deepStrictEqual(['t1', 't2'].map((id) => rowOf(r[list]('done'), id)),
       ['t1 [done] hand 5h — title t1 (flaky first run: a; b; c +2 more)', 't2 [done] hand 5h — title t2 (flaky first run: a)'], list);
+    assert.strictEqual(rowOf(r[list]('open'), 't3'), 't3 [open] hand 5h — title t3', list);
     assert.doesNotMatch(r[list]('open'), /flaky/, list);
   }
   assert.deepStrictEqual(r.closed().map((t) => [t.id, t.flake]).sort(), [['t1', 'flaky first run: a; b; c +2 more'], ['t2', 'flaky first run: a']]);
-  assert.deepStrictEqual(r.board().map((t) => t.mergeMark), [null, null]);
+  assert.deepStrictEqual(r.board().map((t) => t.mergeMark), [null, null, null]);
 });
 
 test('t2979: a board with no hold prints byte for byte what it printed before the marks', () => {
