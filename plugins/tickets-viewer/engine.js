@@ -17,9 +17,9 @@ const crypto = require('node:crypto');
 // nextTicketId, ticketTitle, extractTaskDir, ticketStarted, ticketTaskDirRefusal,
 // resolveTaskDir, ticketTaskDirLine, ticketTaskDirLineFor, closeLine,
 // atomicWriteFileSync, stallMsFor, WATCHDOG_MIN_MS, WATCHDOG_MAX_MS,
-// parseTeamLedger, rollupTeam, readTeamLedger. Editing one of these to disagree
-// with core fails the suite. A symbol NOT on this list may still be tested here,
-// but never against core — so a green suite is not evidence that it agrees.
+// parseTeamLedger, rollupTeam, readTeamLedger, heldRefs, mergeMark, flakeMark. Editing one of
+// these to disagree with core fails the suite. A symbol NOT on this list may still be tested
+// here, but never against core — so a green suite is not evidence that it agrees.
 //
 // manifestWarning is a deliberate SUBSET of core's validator, so it must never
 // be made byte-equal to it.
@@ -665,7 +665,7 @@ function ticketCost(t, projectDir) {
   return { usd, reviewsUsd: null, rounds: 0, attribution: 'live', live: true };
 }
 
-function shape(t, now, stallMs, projectDir = null) {
+function shape(t, now, stallMs, projectDir = null, mark = null) {
   const openedAt = num(t.openedAt);
   // `??`, not `||`: a timestamp of 0 is not "no timestamp", and num() has already
   // turned every genuinely absent value into null.
@@ -709,6 +709,7 @@ function shape(t, now, stallMs, projectDir = null) {
     mergeWaiting: str(t.mergeWaiting),
     mergeHomeMin: t.mergeWaiting === 'merging' ? homeMin(t.mergeWaitingHome) : null,
     mergeError: str(t.mergeError),
+    mergeMark: mark,
     boxHold: str(t.boxHoldReason),
     cost: ticketCost(t, projectDir),
   };
@@ -822,10 +823,11 @@ function board(projectKey) {
   const all = read.tickets;
 
   const root = projectRootFor(projectKey, known);
+  const marks = markerFor(root, now);
 
   const open = all
     .filter((t) => t.state === 'open')
-    .map((t) => shape(t, now, stallMs, loc.dir))
+    .map((t) => shape(t, now, stallMs, loc.dir, marks(t)))
     // Newest first, NOT quietest-first: the stall flag, the `tv-stalled` class and
     // the header count already surface stalls wherever the row sits.
     .sort((a, b) => {
@@ -843,7 +845,7 @@ function board(projectKey) {
   const recentAll = doneAll
     .filter((t) => num(t.closedAt) !== null && now - t.closedAt < RECENT_DONE_MS)
     .sort((a, b) => b.closedAt - a.closedAt);
-  const recent = recentAll.slice(0, RECENT_DONE_CAP).map((t) => shape(t, now, stallMs, loc.dir));
+  const recent = recentAll.slice(0, RECENT_DONE_CAP).map((t) => shape(t, now, stallMs, loc.dir, marks(t)));
 
   return {
     ok: true,
@@ -1028,7 +1030,8 @@ function ticketDetail(payload) {
   }
 
   const known = teamIndex().get(projectKey);
-  const base = shape(rec, Date.now(), stallMsFor(known && known.manifest), loc.dir);
+  const now = Date.now();
+  const base = shape(rec, now, stallMsFor(known && known.manifest), loc.dir, markerFor(projectRootFor(projectKey, known), now)(rec));
   const mergeRaw = dir === null ? null : readInDir(dir, `merge-${id}.msg`);
 
   return {
@@ -1058,6 +1061,107 @@ function verifyPhaseRow(rec) {
   if (!vp || typeof vp !== 'object' || (vp.phase !== 'suite' && vp.phase !== 'reviewer')) return null;
   if (rec.state !== 'done' || (rec.loopStep !== 'verify' && rec.loopStep !== 'review')) return null;
   return { phase: vp.phase, since: num(vp.since), run: vp.phase === 'suite' ? (Number(vp.run) === 2 ? 2 : 1) : null, homeMin: vp.phase === 'suite' ? homeMin(vp.home) : null };
+}
+
+const HOLD_CAUSE_WORDS = Object.freeze({
+  timeout: 'run cut short',
+  'no-totals': 'no result',
+  error: 'no result',
+  'zero-tests': 'no result, zero tests ran',
+  'runner-undecided': 'no result from the runner',
+  restart: 'a restart was waiting',
+  crash: 'the app stopped before a result',
+  'head-moved': 'the branch moved during the run',
+  'tree-dirty': 'uncommitted changes in the checkout',
+  'red-unattributed': 'red with no failing test named',
+  'red-then-other': 'two reds with no failing test in common',
+  'red-then-undecided': 'red, then no result',
+  'red-reverify': 'red, and not a single merge to undo',
+  'trunk-red': 'trunk already red',
+  'pre-merge-unmeasured': 'pre-merge tree not measured',
+  'revert-failed': 'red, and the revert failed',
+  'revert-blocked': 'red, and another suite blocked the revert',
+  unexpected: 'loop error',
+});
+
+const holdCauseWords = (code) => HOLD_CAUSE_WORDS[code] || String(code || '');
+
+function heldRefs(root, { fs, host, hostId, isAlive, now }) {
+  let common = null;
+  for (let at = path.resolve(root); !common; at = path.dirname(at)) {
+    const dot = path.join(at, '.git');
+    try {
+      if (fs.statSync(dot).isDirectory()) common = dot;
+      else {
+        const own = path.resolve(at, /^gitdir: (.+)$/m.exec(fs.readFileSync(dot, 'utf8'))[1].trim());
+        const link = path.join(own, 'commondir');
+        common = fs.existsSync(link) ? path.resolve(own, fs.readFileSync(link, 'utf8').trim()) : own;
+      }
+    } catch {}
+    if (path.dirname(at) === at) break;
+  }
+  if (!common) return [];
+  const dir = path.join(common, 'clodex', 'merge-holds');
+  const unread = (ref) => ({ ref, state: 'unreadable', cause: '', live: false, since: null, merges: [] });
+  let names = [];
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort();
+  } catch (e) {
+    return e && e.code === 'ENOENT' ? [] : [unread('every branch')];
+  }
+  const out = [];
+  for (const name of names) {
+    const row = unread(name.slice(0, -'.json'.length));
+    try { row.ref = decodeURIComponent(row.ref).replace(/^refs\/heads\//, ''); } catch {}
+    try {
+      const r = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+      if (r.v === 1 && ['claimed', 'verifying', 'unverified'].includes(r.state) && Array.isArray(r.merges)) {
+        const o = r.owner || {};
+        const away = !host || !hostId || o.host !== host || o.hostId !== hostId;
+        row.live = r.state !== 'unverified' && now < o.deadline && (away || !Number.isInteger(o.pid) || o.pid <= 0 || isAlive(o.pid));
+        row.cause = r.state === 'unverified' ? holdCauseWords((r.cause || {}).code) : row.live ? '' : away ? 'another host gave no result' : holdCauseWords('crash');
+        row.state = row.live ? r.state : 'unverified';
+        row.since = Number.isFinite(r.since) && Math.abs(r.since) <= 8.64e15 ? r.since : null;
+        row.merges = r.merges.filter(Boolean);
+      }
+    } catch (e) {
+      if (e && e.code === 'ENOENT') continue;
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+function mergeMark(t, holds, root) {
+  const own = holds.find((h) => h.merges.some((m) => m.ticket === t.id && m.teamRoot === root));
+  if (t.mergeWaiting === 'trunk-held' && (!own || own.state === 'claimed')) {
+    const { ref, ticket, team } = t.mergeWaitingHold || {};
+    const on = ticket ? `${ticket}${team && t.team && team !== t.team ? ` of team ${team}` : ''}` : String(ref || 'a held branch').replace(/^refs\/heads\//, '');
+    return { needsLead: false, text: `merge waiting on ${on}` };
+  }
+  if (own && own.state === 'verifying') return { needsLead: false, text: 'merge verifying' };
+  if (t.mergeError !== 'unverified' && !(own && own.state === 'unverified')) return null;
+  const cause = (own && own.cause) || holdCauseWords((t.mergeHold || {}).cause);
+  return { needsLead: true, text: `merge unverified${cause ? `: ${cause}` : ''}` };
+}
+
+function flakeMark(t) {
+  const { names, count } = t.flakyFirstRun || {};
+  if (!Array.isArray(names) || !names.length) return '';
+  return `flaky first run: ${names.slice(0, 3).join('; ')}${count > 3 ? ` +${count - 3} more` : ''}`;
+}
+
+function hostIdOf(home) {
+  try { return fs.readFileSync(path.join(home, 'host-id'), 'utf8').trim() || null; } catch (_) { return null; }
+}
+
+function pidAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return !!e && e.code === 'EPERM'; }
+}
+
+function markerFor(root, now) {
+  const holds = root ? heldRefs(root, { fs, host: os.hostname(), hostId: hostIdOf(clodexHome()), isAlive: pidAlive, now }) : [];
+  return (t) => mergeMark(t, holds, root);
 }
 
 function homeMin(home) {
@@ -1139,6 +1243,7 @@ function closed(payload) {
     scored.push({ order: closedAt ?? num(t.openedAt) ?? 0, t, state, closedAt });
   }
   scored.sort((a, b) => b.order - a.order);
+  const marks = markerFor(projectRootFor(projectKey, teamIndex().get(projectKey)), Date.now());
   return {
     ok: true,
     rows: scored.slice(offset, offset + limit).map(({ t, state, closedAt }) => ({
@@ -1148,6 +1253,8 @@ function closed(payload) {
       assignee: str(t.assignee),
       closedAt,
       verdict: str(t.verdict) || null,
+      mergeMark: marks(t),
+      flake: flakeMark(t),
       rounds: roundCount(t, ticketTaskDir(t, loc.dir), str(t.id)),
     })),
     total: scored.length,

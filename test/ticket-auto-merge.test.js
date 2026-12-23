@@ -7769,6 +7769,10 @@ test('t2971: a home red after an undecided runner and then a green second run ve
   await run();
   const sha = f.masterHead();
   assert.deepStrictEqual([homeRuns.length, mergeShaOf(repo), git(repo.dir, ['rev-parse', `${sha}^1`])], [2, sha, before]);
+  const { at, ...flaky } = f.one().flakyFirstRun;
+  assert.deepStrictEqual([flaky, Number.isFinite(at)], [{ names: ['the merge broke this', 'and this one too'], count: 2 }, true]);
+  assert.match(f.m._taskListText(f.team, 'done', Date.now()), /^t1 \[done\] hand .* \(flaky first run: the merge broke this; and this one too\)$/m);
+  assert.doesNotMatch(f.m._taskListText(f.team, 'open', Date.now()), /flaky/);
   assert.deepStrictEqual([holdOf(repo), f.esc().length, f.one().closedOut, 'mergeError' in f.one(), 'mergeWaiting' in f.one()], [null, 0, true, false, false]);
   const [{ body }] = f.landed();
   const line = body.split('\n').filter((l) => /flake/.test(l));
@@ -7778,6 +7782,27 @@ test('t2971: a home red after an undecided runner and then a green second run ve
   assert.match(fsReal.readFileSync(m[1], 'utf8'), /the merge broke this/);
   assert.match(body, /Suite on master after the merge: 5\/5 passing/);
   assert.deepStrictEqual(history(repo).map(({ at, result: { at: ran, ...result }, ...l }) => [l.how, l.tip, result]), [['green', sha, { sha, failing: [] }]]);
+});
+
+test('t2979: _stampFlakyFirstRun — a later clean pass drops the stamp, and names are cut to three on one line', async () => {
+  const f = mkMerge({ repo: mkRepo(), suite: 'green' });
+  const stamp = (first) => { f.m._stampFlakyFirstRun(f.team, 't1', first); return f.one().flakyFirstRun; };
+  const { names, count } = stamp({ failingNames: ['a\nb', 'x'.repeat(300), 'c', 'd'] });
+  assert.deepStrictEqual([names, count], [['a b', 'x'.repeat(120), 'c'], 4]);
+  assert.deepStrictEqual(stamp({ failingNames: [], failing: '' }).names, ['the runner reported no test names']);
+  assert.strictEqual(stamp(null), undefined);
+});
+
+test('t2979: the open board shows a landed merge as verifying while its suite runs, and then the cause and the held branch', async () => {
+  const boards = [];
+  const { repo, f, run } = undecidedMerge({}, { homes: ['silent', 'silent'], during: (x) => boards.push(x.m._taskListText(x.team, 'open', Date.now())) });
+  await run();
+  assert.match(boards[0], /^t1 \[done\] merge verifying .*\(merge waiting: merging/m);
+  assert.match(boards[0], /^master is held: t1 of team team, verifying, since \S+ \(\d+s\) — that run ends the hold itself; if it is gone: \[agent:task verify t1\] or \[agent:task unhold t1\] <reason>$/m);
+  assert.strictEqual(holdOf(repo).cause.code, 'no-totals', 'ENTER');
+  const after = f.m._taskListText(f.team, 'open', Date.now());
+  assert.match(after, /^t1 \[done\] merge unverified: no result /m);
+  assert.match(after, /^master is held: t1 of team team, unverified \(no result\), since \S+ \(\d+s\) — \[agent:task verify t1\] or \[agent:task unhold t1\] <reason>$/m);
 });
 
 test('t2971: _settleHold — a held merge re-verified red then green on this host closes out with the flake named beside the re-run', async () => {

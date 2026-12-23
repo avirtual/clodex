@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- The ticket boards (`task list`, `clodex-team tickets` and the tickets viewer) now mark a merge that is being tested, left unverified (with the cause) or waiting behind another one, and `task list` names each held branch and who can end its hold; a merge that passed only on a second run shows the tests that failed first on the done list.
+
 ## 5.277.0 — 2026-12-23
 
 - When a team's test runner gives no result after a merge, the tests no longer start on this machine if the team is set to `fallback:hold`, a restart is waiting, or this machine recently could not finish them: the merge is kept as unverified and the lead is told why.

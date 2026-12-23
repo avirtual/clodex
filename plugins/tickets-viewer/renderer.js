@@ -639,6 +639,8 @@ module.exports.activate = (rhost) => {
       head.appendChild(el('span', 'tv-assignee', t.shownFor || t.assignee || 'unassigned'));
       head.appendChild(el('span', 'tv-age', stamp(t.openedAt, 'opened')));
       if (t.closedAt !== null && t.closedAt !== undefined) head.appendChild(el('span', 'tv-age', stamp(t.closedAt, 'closed')));
+      const mark = markBadge(t.mergeMark);
+      if (mark) head.appendChild(mark);
       wrap.appendChild(head);
 
       wrap.appendChild(el('div', 'tv-section-head', 'Spec'));
@@ -691,11 +693,13 @@ module.exports.activate = (rhost) => {
       boardPane.appendChild(renderTicket(res.ticket));
     }
 
+    function markBadge(mark) {
+      return mark ? el('span', mark.needsLead ? 'tv-merge-error' : 'tv-merge-waiting', mark.text) : null;
+    }
+
     function ticketRow(t, opts) {
-      // `mergeWaiting` deliberately gets no row mark at all — it resolves by
-      // itself, and painting the row would recreate on this board the "looks
-      // like it needs a human" confusion that made core keep the fields apart.
-      const row = el('div', t.mergeError
+      const mergeFailed = !!t.mergeError && t.mergeError !== 'unverified';
+      const row = el('div', mergeFailed || (t.mergeMark && t.mergeMark.needsLead)
         ? 'tv-ticket tv-merge-failed'
         : (t.stalled ? 'tv-ticket tv-stalled' : 'tv-ticket'));
 
@@ -763,13 +767,15 @@ module.exports.activate = (rhost) => {
       // encode: a lead scanning the board separates "needs me" from "waiting
       // its turn" WITHOUT reading the words. Here that distinction rides colour
       // and weight — red and bold against dim and regular — plus the row-level
-      // border below, which only the failure gets.
-      if (t.mergeWaiting) {
+      // border below.
+      const mark = markBadge(t.mergeMark);
+      if (mark) meta.appendChild(mark);
+      if (t.mergeWaiting && t.mergeWaiting !== 'trunk-held') {
         const flag = el('span', 'tv-merge-waiting', `merge waiting: ${t.mergeWaiting}${homeText(t.mergeHomeMin)}`);
         flag.title = 'The auto-merge was deferred and is still coming. No action needed.';
         meta.appendChild(flag);
       }
-      if (t.mergeError) {
+      if (mergeFailed) {
         const flag = el('span', 'tv-merge-error', `merge failed: ${t.mergeError}`);
         flag.title = 'The merge loop gave up at this step. This ticket needs the lead to merge by hand.';
         meta.appendChild(flag);
@@ -977,6 +983,9 @@ module.exports.activate = (rhost) => {
         meta.appendChild(el('span', verdictChipClass(r.verdict), r.verdict));
       }
       if (r.rounds > 0) meta.appendChild(el('span', 'tv-rounds', roundsText(r.rounds)));
+      const mark = markBadge(r.mergeMark);
+      if (mark) meta.appendChild(mark);
+      if (r.flake) meta.appendChild(el('span', 'tv-merge-waiting', r.flake));
       row.appendChild(meta);
       return row;
     }

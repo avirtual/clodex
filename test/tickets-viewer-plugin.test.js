@@ -2346,6 +2346,7 @@ test('tickets-viewer: `ticket` serves a record\'s own rounds[] plus verdictText 
         respecCount: 1,
         mergeWaiting: '', mergeHomeMin: null,
         mergeError: '',
+        mergeMark: null,
         boxHold: '',
         cost: null,
         respecs: [{ at: 1699000000000, spec: 'the old spec' }],
@@ -2641,7 +2642,7 @@ test('tickets-viewer: `closed` lists done AND cancelled newest-first, and `state
     assert.deepEqual(all.rows.map((r) => r.id), ['t2', 't3', 't1'], 'newest closing first');
     assert.deepEqual(all.rows[0], {
       id: 't2', title: 'title t2', state: 'cancelled', assignee: 'hand',
-      closedAt: 3000, verdict: null, rounds: 0,
+      closedAt: 3000, verdict: null, mergeMark: null, flake: '', rounds: 0,
     }, 'exactly the projected fields, and nothing the record carries beside them');
 
     const done = await host.dispatch('tickets-viewer', 'closed', [{ project: key, state: 'done' }], 'desktop');

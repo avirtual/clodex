@@ -478,6 +478,7 @@
 | `_stampVerifyHold` | re-load, set or clear the verify hold and its event, null being a no-op when absent | tickets.json verifyHold | recordEvent | hold-recovery-single-source.test.js ticket-loop-verify.test.js |
 | `_slowTestsOwned` | the slow test names that appear in files under the runner's TEST_ROOTS the branch changed since its merge base or recorded base | none | _slowTestsOwnedFrom, gitWorktree.mergeBase | ticket-loop-verify.test.js |
 | `_reapRunner` | kills an abandoned suite runner pid that is still alive, never this process, and writes its ledger end row when it knows the run id | suite-runs.jsonl | _killRunner, _ledgerReapEnd | sigkill-pid-census.test.js ticket-loop-verify.test.js |
+| `_stampFlakyFirstRun` | stamp of the names that failed in a first run a second run passed (three at most, plus the count), dropped by a later clean pass; display only | tickets.json (flakyFirstRun) | none | ticket-auto-merge.test.js |
 | `_stampVerifyPhase` | re-load, set or clear the verify phase the board renders (suite run 1 or 2, reviewer spawn), null being a no-op when absent | tickets.json verifyPhase | none | ticket-loop-verify.test.js |
 | `_stampHomeSuite` | marks a running home suite on the row, as `verifyPhase.home` or, while `merging`, `mergeWaitingHome`; the next phase or merge stamp drops it | tickets.json (verifyPhase, mergeWaitingHome) | none | ticket-loop-verify.test.js ticket-auto-merge.test.js |
 | `_setLoopStep` | re-load, set or clear the loop step and end the stall episode | tickets.json loopStep, lastActivityAt, nudgedAt | none | ticket-loop-verify.test.js |
@@ -564,7 +565,7 @@
 | `_taskPark` | lead toggle of parked on an open ticket, never re-delivering the spec on unpark | tickets.json parked, nudgedAt | _reconcileTickets, _resolvableAssignTarget | task-start.test.js |
 | `_taskList` | task list verb: validate the filter and reply with the rendered board | none | _taskListText | clodex-team.test.js |
 | `_sharedTaskList` | the read-only board an unbound seat on a shared root gets, headed by both team names | none | _taskListText | unpinned |
-| `_taskListText` | render the board: filtered rows by numeric id, plus a capped recently-closed block and done and cancelled counts on the open view | none (reads tickets.json) | ticketsStore.load, humanizeAge | clodex-team.test.js |
+| `_taskListText` | render the board: filtered rows by numeric id, plus a capped recently-closed block, one line per held branch and done and cancelled counts on the open view | none (reads tickets.json, merge-hold records) | ticketsStore.read, mergeHold.held, mergeMark, heldLines, humanizeAge | clodex-team.test.js, merge-hold-board.test.js |
 
 ### Invariants
 - `_closeOutMergedTicket` treats a merge check that could not run as not merged, so absence of evidence never deletes unmerged work.

@@ -79,6 +79,107 @@ function postMergeVerdict(suite, bound) {
   return undecided('red-unattributed');
 }
 
+const HOLD_CAUSE_WORDS = Object.freeze({
+  timeout: 'run cut short',
+  'no-totals': 'no result',
+  error: 'no result',
+  'zero-tests': 'no result, zero tests ran',
+  'runner-undecided': 'no result from the runner',
+  restart: 'a restart was waiting',
+  crash: 'the app stopped before a result',
+  'head-moved': 'the branch moved during the run',
+  'tree-dirty': 'uncommitted changes in the checkout',
+  'red-unattributed': 'red with no failing test named',
+  'red-then-other': 'two reds with no failing test in common',
+  'red-then-undecided': 'red, then no result',
+  'red-reverify': 'red, and not a single merge to undo',
+  'trunk-red': 'trunk already red',
+  'pre-merge-unmeasured': 'pre-merge tree not measured',
+  'revert-failed': 'red, and the revert failed',
+  'revert-blocked': 'red, and another suite blocked the revert',
+  unexpected: 'loop error',
+});
+
+const holdCauseWords = (code) => HOLD_CAUSE_WORDS[code] || String(code || '');
+
+function heldRefs(root, { fs, host, hostId, isAlive, now }) {
+  let common = null;
+  for (let at = path.resolve(root); !common; at = path.dirname(at)) {
+    const dot = path.join(at, '.git');
+    try {
+      if (fs.statSync(dot).isDirectory()) common = dot;
+      else {
+        const own = path.resolve(at, /^gitdir: (.+)$/m.exec(fs.readFileSync(dot, 'utf8'))[1].trim());
+        const link = path.join(own, 'commondir');
+        common = fs.existsSync(link) ? path.resolve(own, fs.readFileSync(link, 'utf8').trim()) : own;
+      }
+    } catch {}
+    if (path.dirname(at) === at) break;
+  }
+  if (!common) return [];
+  const dir = path.join(common, 'clodex', 'merge-holds');
+  const unread = (ref) => ({ ref, state: 'unreadable', cause: '', live: false, since: null, merges: [] });
+  let names = [];
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort();
+  } catch (e) {
+    return e && e.code === 'ENOENT' ? [] : [unread('every branch')];
+  }
+  const out = [];
+  for (const name of names) {
+    const row = unread(name.slice(0, -'.json'.length));
+    try { row.ref = decodeURIComponent(row.ref).replace(/^refs\/heads\//, ''); } catch {}
+    try {
+      const r = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+      if (r.v === 1 && ['claimed', 'verifying', 'unverified'].includes(r.state) && Array.isArray(r.merges)) {
+        const o = r.owner || {};
+        const away = !host || !hostId || o.host !== host || o.hostId !== hostId;
+        row.live = r.state !== 'unverified' && now < o.deadline && (away || !Number.isInteger(o.pid) || o.pid <= 0 || isAlive(o.pid));
+        row.cause = r.state === 'unverified' ? holdCauseWords((r.cause || {}).code) : row.live ? '' : away ? 'another host gave no result' : holdCauseWords('crash');
+        row.state = row.live ? r.state : 'unverified';
+        row.since = Number.isFinite(r.since) && Math.abs(r.since) <= 8.64e15 ? r.since : null;
+        row.merges = r.merges.filter(Boolean);
+      }
+    } catch (e) {
+      if (e && e.code === 'ENOENT') continue;
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+function mergeMark(t, holds, root) {
+  const own = holds.find((h) => h.merges.some((m) => m.ticket === t.id && m.teamRoot === root));
+  if (t.mergeWaiting === 'trunk-held' && (!own || own.state === 'claimed')) {
+    const { ref, ticket, team } = t.mergeWaitingHold || {};
+    const on = ticket ? `${ticket}${team && t.team && team !== t.team ? ` of team ${team}` : ''}` : String(ref || 'a held branch').replace(/^refs\/heads\//, '');
+    return { needsLead: false, text: `merge waiting on ${on}` };
+  }
+  if (own && own.state === 'verifying') return { needsLead: false, text: 'merge verifying' };
+  if (t.mergeError !== 'unverified' && !(own && own.state === 'unverified')) return null;
+  const cause = (own && own.cause) || holdCauseWords((t.mergeHold || {}).cause);
+  return { needsLead: true, text: `merge unverified${cause ? `: ${cause}` : ''}` };
+}
+
+function flakeMark(t) {
+  const { names, count } = t.flakyFirstRun || {};
+  if (!Array.isArray(names) || !names.length) return '';
+  return `flaky first run: ${names.slice(0, 3).join('; ')}${count > 3 ? ` +${count - 3} more` : ''}`;
+}
+
+function heldLines(holds, { root, team, rows, now, age }) {
+  return holds.map((h) => {
+    const own = h.merges.find((m) => m.team === team && m.teamRoot === root);
+    const m = own || h.merges[0] || {};
+    const waiting = rows.find((t) => t.mergeWaiting === 'trunk-held' && (t.mergeWaitingHold || {}).ref === `refs/heads/${h.ref}`);
+    const id = (own && own.ticket) || (waiting && waiting.id) || (m.team ? null : '<id>');
+    const unhold = `[agent:task unhold ${id}] <reason>`;
+    if (h.state === 'unreadable') return `\n${h.ref} is held: its merge-hold record cannot be read, which counts as held — ${unhold}`;
+    return `\n${h.ref} is held: ${m.ticket || 'no ticket'}${m.team ? ` of team ${m.team}` : ''}, ${h.state}${h.cause ? ` (${h.cause})` : ''}, since ${h.since === null ? 'an unrecorded time' : `${new Date(h.since).toISOString()} (${age(now - h.since)})`} — `
+      + `${h.live ? 'that run ends the hold itself; if it is gone: ' : ''}${id ? `[agent:task verify ${id}] or ${unhold}` : `the lead of team ${m.team} ends the hold`}`;
+  }).join('');
+}
+
 function createMergeHold({ fs, git, now, pid, host, hostId, instance, isAlive, log }) {
   async function keyFor(dir, target) {
     try {
@@ -289,7 +390,9 @@ function createMergeHold({ fs, git, now, pid, host, hostId, instance, isAlive, l
     return out;
   }
 
-  return { keyFor, read, claim, update, release, owner, ownerLive, elsewhere, mine, recordResult, lastResult, list, keptNames, postMergeVerdict };
+  const held = (root, at) => heldRefs(root, { fs, host, hostId, isAlive, now: at });
+
+  return { keyFor, read, claim, update, release, owner, ownerLive, elsewhere, mine, recordResult, lastResult, list, held, keptNames, postMergeVerdict };
 }
 
-module.exports = { createMergeHold, ensureHostId, postMergeVerdict };
+module.exports = { createMergeHold, ensureHostId, postMergeVerdict, HOLD_CAUSE_WORDS, mergeMark, flakeMark, heldLines };

@@ -259,6 +259,115 @@ function archivedTickets(boardDir) {
   return [...lastArchived.values()];
 }
 
+const HOLD_CAUSE_WORDS = Object.freeze({
+  timeout: 'run cut short',
+  'no-totals': 'no result',
+  error: 'no result',
+  'zero-tests': 'no result, zero tests ran',
+  'runner-undecided': 'no result from the runner',
+  restart: 'a restart was waiting',
+  crash: 'the app stopped before a result',
+  'head-moved': 'the branch moved during the run',
+  'tree-dirty': 'uncommitted changes in the checkout',
+  'red-unattributed': 'red with no failing test named',
+  'red-then-other': 'two reds with no failing test in common',
+  'red-then-undecided': 'red, then no result',
+  'red-reverify': 'red, and not a single merge to undo',
+  'trunk-red': 'trunk already red',
+  'pre-merge-unmeasured': 'pre-merge tree not measured',
+  'revert-failed': 'red, and the revert failed',
+  'revert-blocked': 'red, and another suite blocked the revert',
+  unexpected: 'loop error',
+});
+
+const holdCauseWords = (code) => HOLD_CAUSE_WORDS[code] || String(code || '');
+
+function heldRefs(root, { fs, host, hostId, isAlive, now }) {
+  let common = null;
+  for (let at = path.resolve(root); !common; at = path.dirname(at)) {
+    const dot = path.join(at, '.git');
+    try {
+      if (fs.statSync(dot).isDirectory()) common = dot;
+      else {
+        const own = path.resolve(at, /^gitdir: (.+)$/m.exec(fs.readFileSync(dot, 'utf8'))[1].trim());
+        const link = path.join(own, 'commondir');
+        common = fs.existsSync(link) ? path.resolve(own, fs.readFileSync(link, 'utf8').trim()) : own;
+      }
+    } catch {}
+    if (path.dirname(at) === at) break;
+  }
+  if (!common) return [];
+  const dir = path.join(common, 'clodex', 'merge-holds');
+  const unread = (ref) => ({ ref, state: 'unreadable', cause: '', live: false, since: null, merges: [] });
+  let names = [];
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort();
+  } catch (e) {
+    return e && e.code === 'ENOENT' ? [] : [unread('every branch')];
+  }
+  const out = [];
+  for (const name of names) {
+    const row = unread(name.slice(0, -'.json'.length));
+    try { row.ref = decodeURIComponent(row.ref).replace(/^refs\/heads\//, ''); } catch {}
+    try {
+      const r = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+      if (r.v === 1 && ['claimed', 'verifying', 'unverified'].includes(r.state) && Array.isArray(r.merges)) {
+        const o = r.owner || {};
+        const away = !host || !hostId || o.host !== host || o.hostId !== hostId;
+        row.live = r.state !== 'unverified' && now < o.deadline && (away || !Number.isInteger(o.pid) || o.pid <= 0 || isAlive(o.pid));
+        row.cause = r.state === 'unverified' ? holdCauseWords((r.cause || {}).code) : row.live ? '' : away ? 'another host gave no result' : holdCauseWords('crash');
+        row.state = row.live ? r.state : 'unverified';
+        row.since = Number.isFinite(r.since) && Math.abs(r.since) <= 8.64e15 ? r.since : null;
+        row.merges = r.merges.filter(Boolean);
+      }
+    } catch (e) {
+      if (e && e.code === 'ENOENT') continue;
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+function mergeMark(t, holds, root) {
+  const own = holds.find((h) => h.merges.some((m) => m.ticket === t.id && m.teamRoot === root));
+  if (t.mergeWaiting === 'trunk-held' && (!own || own.state === 'claimed')) {
+    const { ref, ticket, team } = t.mergeWaitingHold || {};
+    const on = ticket ? `${ticket}${team && t.team && team !== t.team ? ` of team ${team}` : ''}` : String(ref || 'a held branch').replace(/^refs\/heads\//, '');
+    return { needsLead: false, text: `merge waiting on ${on}` };
+  }
+  if (own && own.state === 'verifying') return { needsLead: false, text: 'merge verifying' };
+  if (t.mergeError !== 'unverified' && !(own && own.state === 'unverified')) return null;
+  const cause = (own && own.cause) || holdCauseWords((t.mergeHold || {}).cause);
+  return { needsLead: true, text: `merge unverified${cause ? `: ${cause}` : ''}` };
+}
+
+function flakeMark(t) {
+  const { names, count } = t.flakyFirstRun || {};
+  if (!Array.isArray(names) || !names.length) return '';
+  return `flaky first run: ${names.slice(0, 3).join('; ')}${count > 3 ? ` +${count - 3} more` : ''}`;
+}
+
+function readHostId() {
+  try { return fs.readFileSync(path.join(CLODEX_HOME, 'host-id'), 'utf8').trim() || null; } catch { return null; }
+}
+
+function pidAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return !!e && e.code === 'EPERM'; }
+}
+
+function heldLines(holds, { root, team, rows, now, age }) {
+  return holds.map((h) => {
+    const own = h.merges.find((m) => m.team === team && m.teamRoot === root);
+    const m = own || h.merges[0] || {};
+    const waiting = rows.find((t) => t.mergeWaiting === 'trunk-held' && (t.mergeWaitingHold || {}).ref === `refs/heads/${h.ref}`);
+    const id = (own && own.ticket) || (waiting && waiting.id) || (m.team ? null : '<id>');
+    const unhold = `[agent:task unhold ${id}] <reason>`;
+    if (h.state === 'unreadable') return `\n${h.ref} is held: its merge-hold record cannot be read, which counts as held — ${unhold}`;
+    return `\n${h.ref} is held: ${m.ticket || 'no ticket'}${m.team ? ` of team ${m.team}` : ''}, ${h.state}${h.cause ? ` (${h.cause})` : ''}, since ${h.since === null ? 'an unrecorded time' : `${new Date(h.since).toISOString()} (${age(now - h.since)})`} — `
+      + `${h.live ? 'that run ends the hold itself; if it is gone: ' : ''}${id ? `[agent:task verify ${id}] or ${unhold}` : `the lead of team ${m.team} ends the hold`}`;
+  }).join('');
+}
+
 // Mirror of session-manager.js _taskList — same default (open, plus a capped
 // recently-closed-done section and a tail counting done and cancelled
 // separately), same filter set, same bounce. The two must change together or
@@ -306,14 +415,16 @@ function doTickets(payload) {
   }
   const othersLine = [...others].map(([name, n]) => `\n(+${n} rows of team ${name})`).join('');
   tickets = tickets.filter((t) => t && mine(t));
-  if (!tickets.length) say(`team ${team.name}: no tickets${othersLine}`);
   tickets.sort((a, b) => {
     const na = Number(String(a.id).replace(/^t/, '')) || 0;
     const nb = Number(String(b.id).replace(/^t/, '')) || 0;
     return na - nb;
   });
-  const shown = filter === 'all' ? tickets : tickets.filter((t) => t.state === filter);
   const now = Date.now();
+  const holds = heldRefs(team.root, { fs, host: os.hostname(), hostId: readHostId(), isAlive: pidAlive, now });
+  const heldBlock = filter === 'open' ? heldLines(holds, { root: team.root, team: team.name, rows: tickets, now, age: humanizeAge }) : '';
+  if (!tickets.length) say(`team ${team.name}: no tickets${heldBlock}${othersLine}`);
+  const shown = filter === 'all' ? tickets : tickets.filter((t) => t.state === filter);
   // Mirrors _taskList's `shownFor`: `assignee` is a delivery-time pin to a
   // concrete seat, while the ROLE is what the lead filed the ticket under and
   // what the board reads as. Rendering the pin here would make this leaf and the
@@ -328,22 +439,28 @@ function doTickets(payload) {
     ? `, suite at home (${humanizeAge(now - h.since)} of ${h.limitMin} min)` : '');
   // Mirrors _taskList's `mergeWaitingMark`: a deferred merge is otherwise
   // indistinguishable from a finished one, and the difference decides whether
-  // the lead waits or merges by hand. The stored value renders verbatim — a
-  // phrase of this leaf's own would make the two boards describe the same record
-  // differently. On BOTH row shapes: the stamp lands on a ticket already `done`.
-  const mergeWaitingMark = (t) => (t.mergeWaiting ? ` (merge waiting: ${t.mergeWaiting}${t.mergeWaiting === 'merging' ? homeSuiteMark(t.mergeWaitingHome) : ''})` : '');
+  // the lead waits or merges by hand.
+  // On BOTH row shapes: the stamp lands on a ticket already `done`.
+  const mergeWaitingMark = (t) => (t.mergeWaiting && t.mergeWaiting !== 'trunk-held' ? ` (merge waiting: ${t.mergeWaiting}${t.mergeWaiting === 'merging' ? homeSuiteMark(t.mergeWaitingHome) : ''})` : '');
   // Mirrors _taskList's `mergeErrorMark`: the field reads as "this ticket needs
   // a human", so a board that omits it is the one board the lead consults about
   // a merge that has stopped by itself. Shaped unlike the two parenthetical
-  // marks beside it, and the stored step renders verbatim — see the core's
-  // comment for both reasons. On BOTH row shapes; the merge runs after
+  // marks beside it. On BOTH row shapes; the merge runs after
   // `task done`, so the closed row is where it is normally read.
-  const mergeErrorMark = (t) => (t.mergeError ? ` !! MERGE FAILED: ${t.mergeError}` : '');
+  const mergeErrorMark = (t) => (t.mergeError && t.mergeError !== 'unverified' ? ` !! MERGE FAILED: ${t.mergeError}` : '');
+  const holdMark = (t) => {
+    const mark = mergeMark(t, holds, team.root);
+    return mark ? ` ${mark.text}` : '';
+  };
+  const flakyMark = (t) => {
+    const text = filter === 'open' ? '' : flakeMark(t);
+    return text ? ` (${text})` : '';
+  };
   const capMark = (t) => (t.parked && t.parkedBy === 'cap' ? ` (parked: cap ${t.parkedCap || '?'})` : '');
   const row = (t) =>
-    `${t.id} [${t.state}${t.parked ? ' parked' : ''}] ${shownFor(t)} ${humanizeAge(now - (t.openedAt || now))} — ${t.title || '(untitled)'}${capMark(t)}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
+    `${t.id} [${t.state}${t.parked ? ' parked' : ''}]${holdMark(t)} ${shownFor(t)} ${humanizeAge(now - (t.openedAt || now))} — ${t.title || '(untitled)'}${capMark(t)}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}${flakyMark(t)}`;
   const closedRow = (t) =>
-    `${t.id} [${t.state}] ${shownFor(t)} closed ${humanizeAge(now - t.closedAt)} ago — ${t.title || '(untitled)'}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
+    `${t.id} [${t.state}]${holdMark(t)} ${shownFor(t)} closed ${humanizeAge(now - t.closedAt)} ago — ${t.title || '(untitled)'}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
   const lines = shown.map(row);
   const closed = filter === 'open' ? tickets.filter((t) => t.state !== 'open') : [];
   const doneAll = closed.filter((t) => t.state === 'done');
@@ -364,10 +481,10 @@ function doTickets(payload) {
   const stale = staleHostLine();
   if (!shown.length) {
     say(closed.length
-      ? `team ${team.name}: no open tickets${recentBlock}${stale}${tail}${othersLine}`
+      ? `team ${team.name}: no open tickets${recentBlock}${heldBlock}${stale}${tail}${othersLine}`
       : `team ${team.name}: no ${filter} tickets${stale}${othersLine}`);
   }
-  say(`${head}:\n${lines.join('\n')}${recentBlock}${stale}${tail}${othersLine}`);
+  say(`${head}:\n${lines.join('\n')}${recentBlock}${heldBlock}${stale}${tail}${othersLine}`);
 }
 
 const TEAM_LEDGER_FILE = 'cost.jsonl';

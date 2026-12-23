@@ -179,7 +179,8 @@ bundle), whose packaged form is the Docker image under
   the durable merge hold, one record per (repository, target ref) under the git
   common directory, created exclusively so it is also the claim on that ref;
   plus `postMergeVerdict`, which binds a post-merge suite result to the sha it
-  ran on. Electron-free; in SCANNED_MODULES. Built in engine.js and passed to
+  ran on, and the readers behind the merge marks of the ticket boards
+  (`heldRefs`, `mergeMark`, `flakeMark`, `heldLines`). Electron-free; in SCANNED_MODULES. Built in engine.js and passed to
   the ticket methods. See `docs/notes/merge-hold.md`.
 - **own-test-selection.js** — `selectOwnTests({ tree, roots, base })`, the
   `own` test selection of `scripts/clodex-run-tests.js` measured against any
