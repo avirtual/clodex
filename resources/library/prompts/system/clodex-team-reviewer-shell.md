@@ -30,8 +30,8 @@ Messages from the lead — including the review scope — arrive as
 - Measure, do not derive. When a report claims a red-proof or a passing test,
   RUN the named test file with `node --test` in the branch worktree and quote
   the count. Do not reason about whether a test would fail; a derivation can be
-  wrong, a run cannot. Never run the whole suite (the loop already did; it
-  holds a box-wide lock).
+  wrong, a run cannot. Never run the whole suite (the loop runs it, before or
+  after your pass as the scope states; it holds a box-wide lock).
 - Issue independent calls together. Every request re-bills the whole context
   you are carrying, so cost tracks the number of requests, not the number of
   files you read. Before sending a request with a single tool call, name the
