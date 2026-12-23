@@ -38,6 +38,12 @@ async function currentBranch(cwd) {
   return name ? { name } : { error: 'HEAD is detached, so there is no current branch; name one with --ref <branch>' };
 }
 
+async function branchError(cwd, name) {
+  const r = await gitWorktree.git(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${name}`]);
+  if (r.ok) return null;
+  return r.code === 1 ? 'there is no branch of that name in this repository' : oneLine(r.stderr) || 'git could not look the branch up';
+}
+
 async function check({ cwd, ref }) {
   const branch = ref ? { name: ref } : await currentBranch(cwd);
   if (branch.error) return { status: 'error', branch: null, error: branch.error };
@@ -45,7 +51,10 @@ async function check({ cwd, ref }) {
   const key = await hold.keyFor(cwd, branch.name);
   if (!key.ok) return { status: 'error', branch: branch.name, error: oneLine(key.error) };
   const record = hold.read(key);
-  if (!record) return { status: 'clear', branch: branch.name };
+  if (!record) {
+    const error = await branchError(cwd, branch.name);
+    return error ? { status: 'error', branch: branch.name, error } : { status: 'clear', branch: branch.name };
+  }
   if (record.unreadable) return { status: 'held', branch: branch.name, state: 'unreadable', error: oneLine(record.error), file: key.file };
   const m = record.merges[0] || {};
   const o = record.owner;
