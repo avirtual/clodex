@@ -16,4 +16,7 @@ An unclosed quote mark refuses the whole message, because the words after it may
 
 ## clausesOf
 A line break, a semicolon or an ellipsis after text that is still open ("if the build fails", "please do not"), blank lines included, does not start a new clause; splitting there would turn the end of that sentence into an instruction.
-A full stop does not close an "if" or "when" sentence that has no comma: it is a condition whose comma was typed as a full stop.
+A full stop, `?` or `!` does not close an "if", "when" or "after" sentence that has no comma: it is a condition whose comma was typed as that mark. "When did ..." is a question and is closed.
+
+## strayMachine
+A machine the grammar cannot read as `NAME@LABEL` or `NAME on LABEL` refuses the send when it stands beside the seat name, whatever brackets, commas or relative clause it is in. A machine that is part of the text ("tell NAME that LABEL is down") does not.
