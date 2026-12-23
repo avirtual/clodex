@@ -768,6 +768,8 @@ function heldLoop({ testRunner = GATE_HOLD, extraDeps = {} } = {}) {
   const verify = (who) => p.b.f.m._taskVerify(p.b.f.seat(who), p.b.f.team, { type: 'task', sub: 'verify', id: 't1', who: null, body: '' }, (m) => replies.push(m));
   return { p, loops, replies, verify };
 }
+
+const { fallbackOf } = require('../../suite-client');
 const RETRY_READY = { box: { state: 'ready', env: { box: { definitionHash: BOX_HASH } } }, shares: [] };
 const T0 = 1_000_000;
 const retryAt = (attempts, nextAt, lastEndedAt, inFlight = false, since = T0) => ({ attempts, nextAt, lastEndedAt, inFlight, since });
@@ -788,10 +790,26 @@ function retryLoop(opts) {
   return { ...h, f, clock, peer, reach, sweep, settle, hold };
 }
 
+function remeasureLoop({ testRunner = GATE_ON, suite = 'green', second }) {
+  const p = provenanceLoop({ testRunner, box: true, suite });
+  const f = p.b.f;
+  p.b.holder.client = boxRemote('red', p.b.events).client;
+  const real = f.m._boxDecide;
+  let calls = 0;
+  f.m._boxDecide = function (...args) { calls++; return calls === 1 ? real.apply(this, args) : second(real.bind(this), args); };
+  const notes = traceLoopRows(f);
+  const reaped = [];
+  const reap = f.m._reapRunner;
+  f.m._reapRunner = function (id, pid) { reaped.push(pid); return reap.call(this, id, pid); };
+  const rework = () => f.gated.filter((g) => g.target !== 'lead' && /the test suite FAILS on your branch/.test(g.body)).map((g) => g.body);
+  const stands = () => notes.filter((n) => n !== 'SPAWN' && /re-measure did not decide on the box/.test(n.body)).map((n) => n.body);
+  return { p, f, notes, reaped, rework, stands, calls: () => calls };
+}
+
 module.exports = {
   git, RED_LINES, RUN_COUNTER, SLOW_ONE, SLOW_TWO, SUITE_STUBS, runCount, mkRepo, commitOnBranch, untilSpawned,
   mkLoop, rounds, traceLoopRows, keptFiles, strand, alive, untilDead, SUITE_ENV_PROBE, createShadowClient,
   SHADOW_LOCAL, shadowRemote, shadowLoop, SHADOW_ON, BOX_DEF, BOX_HASH, BOX_TREE, BOX_SHA, BOX_OUT, boxRemote,
-  GATE_ON, boxLoop, maskAt, provenanceLoop, GATE_HOLD, undecided, heldNotes, heldLoop, RETRY_READY, retryAt,
-  retryLoop,
+  GATE_ON, boxLoop, maskAt, provenanceLoop, GATE_HOLD, undecided, heldNotes, heldLoop, fallbackOf, RETRY_READY,
+  retryAt, retryLoop, remeasureLoop,
 };
