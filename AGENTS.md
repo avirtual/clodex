@@ -39,7 +39,8 @@ npm run dist:mac           # arm64 DMG only
 ```
 
 Release is one command: `scripts/release.sh <patch|minor|major|X.Y.Z> [notes.md]`.
-It preflights (clean tree, on master, in sync, gh authed, the Electron smoke test
+It preflights (clean tree, on master, in sync, no merge hold on master
+(`scripts/merge-hold-check.js`; `CLODEX_RELEASE_IGNORE_HOLD=1` releases anyway), gh authed, the Electron smoke test
 `scripts/electron-smoke.js`, the inspector probe `scripts/inspector-probe.js` (run again
 on the built DMG), and the renderer smoke test
 `scripts/renderer-smoke.js`, which loads the renderer in a hidden window, opens
