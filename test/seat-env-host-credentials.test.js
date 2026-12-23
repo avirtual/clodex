@@ -61,6 +61,7 @@ function mkManager({ scopes = { global: {}, workspaces: {} }, spawn = null } = {
     getUserDataPath: () => root,
     resolveProxyBase: () => null,
     resolveTeam: () => null,
+    gitWorktree: { currentBranch: async () => null },
     lastTranscriptWrite: () => null,
     memoryStore: { list: () => [] },
     composeDigest: () => null,
@@ -149,8 +150,8 @@ test('t3013: a home suite run gets none of the node credentials', async () => {
   fs.writeFileSync(path.join(root, 'scripts', 'run-tests.js'), '');
   const env = await onNode(async () => {
     const { m, spawns } = mkManager();
-    await m._runTicketSuite({ name: 'tm', root }, { id: 't1' }, root, { merge: true });
-    assert.strictEqual(spawns.length, 1, 'ENTER: the home suite reached spawn');
+    const out = await m._runTicketSuite({ name: 'tm', root }, { id: 't1' }, root, { merge: true });
+    assert.deepStrictEqual([spawns.length, out.error], [1, 'spawn failed: stop'], 'ENTER: the home suite reached spawn');
     return spawns[0].env;
   });
   assert.strictEqual(env.CLODEX_SUITE_KIND, 'post-merge');
