@@ -1591,6 +1591,100 @@ async function mergeNoFf(cwd, branch, messageFile, { unionPaths = [] } = {}) {
   };
 }
 
+const FULL_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+async function discardCandidateDir(repo, dir) {
+  await removeWorktree(dir, { repo });
+  if (!fs.existsSync(dir)) return;
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  await git(repo, ['worktree', 'prune']);
+}
+
+async function mergeInCandidate({ repo, dir, base, tip, message, unionPaths }) {
+  const no = (step, error, conflicts = []) => ({ ok: false, step, conflicts, error });
+  const co = await checkoutDetached({ repoTop: repo, dir, ref: base });
+  if (!co.ok) return no('checkout', co.error);
+  const msgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clodex-candidate-msg-'));
+  let merged;
+  try {
+    const messageFile = path.join(msgDir, 'message');
+    fs.writeFileSync(messageFile, message);
+    merged = await mergeNoFf(dir, tip, messageFile, { unionPaths });
+  } finally {
+    fs.rmSync(msgDir, { recursive: true, force: true });
+  }
+  if (!merged.ok) {
+    const check = await mergeCheck(repo, base, tip, { unionPaths });
+    return no('merge', merged.error, check.conflicted || []);
+  }
+  if (!merged.moved) return no('already-merged', `${tip} is already in ${base}`);
+  const at = await git(dir, ['rev-parse', 'HEAD', 'HEAD^{tree}', 'HEAD^1', 'HEAD^2']);
+  const [sha, tree, first, second] = at.stdout.trim().split('\n');
+  if (!at.ok || first !== base || second !== tip) {
+    return no('confirm', (at.stderr || '').trim() || `the candidate's parents are ${first} and ${second}, not ${base} and ${tip}`);
+  }
+  const notes = {};
+  for (const k of ['unioned', 'unionedPaths', 'rehomed', 'rehomeFailed']) if (merged[k]) notes[k] = merged[k];
+  return { ok: true, sha, tree, base, tip, dir, ...notes };
+}
+
+async function buildMergeCandidate({ repoTop, base, tip, message, dir = null, unionPaths = [] } = {}) {
+  const no = (step, error) => ({ ok: false, step, conflicts: [], error });
+  if (!FULL_SHA_RE.test(String(base || ''))) return no('input', `the trunk sha must be a full commit id, got ${base}`);
+  if (!FULL_SHA_RE.test(String(tip || ''))) return no('input', `the branch tip must be a full commit id, got ${tip}`);
+  if (!String(message || '').trim()) return no('input', 'no merge message given');
+  const repo = await repoToplevel(repoTop);
+  if (!repo) return no('input', `Not inside a git repository: ${repoTop || '(none)'}`);
+  let dest;
+  try {
+    if (dir) {
+      dest = path.resolve(String(dir));
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.mkdirSync(dest);
+    } else {
+      dest = fs.mkdtempSync(path.join(path.dirname(repo), `${path.basename(repo)}-candidate-`));
+    }
+  } catch (e) {
+    return no('scratch', e.message);
+  }
+  const built = await mergeInCandidate({ repo, dir: dest, base, tip, message: String(message), unionPaths })
+    .catch((e) => no('merge', e && e.message ? e.message : String(e)));
+  if (!built.ok) await discardCandidateDir(repo, dest);
+  return built;
+}
+
+async function removeMergeCandidate({ repoTop, dir } = {}) {
+  return removeWorktree(dir, { repo: repoTop });
+}
+
+async function publishMergeCandidate({ repoTop, trunk, base, sha } = {}) {
+  const no = (code, error, extra = {}) => ({ ok: false, code, error, ...extra });
+  if (!trunk) return no('bad-input', 'no trunk branch given');
+  if (!FULL_SHA_RE.test(String(base || '')) || !FULL_SHA_RE.test(String(sha || ''))) {
+    return no('bad-input', `the trunk and candidate shas must be full commit ids, got ${base} and ${sha}`);
+  }
+  const repo = await repoToplevel(repoTop);
+  if (!repo) return no('bad-input', `Not inside a git repository: ${repoTop || '(none)'}`);
+  const on = await git(repo, ['symbolic-ref', '--quiet', 'HEAD']);
+  const ref = on.ok ? on.stdout.trim() : '';
+  if (ref !== `refs/heads/${trunk}`) {
+    return no('not-on-trunk', `the checkout is on ${ref || 'a detached HEAD'}, not ${trunk}`);
+  }
+  const head = await headSha(repo);
+  if (head !== base) return no('trunk-moved', `${trunk} is at ${head}, not ${base}`, { head });
+  const st = await git(repo, ['status', '--porcelain', '--untracked-files=no', '--ignore-submodules=dirty']);
+  if (!st.ok) return no('git-failed', (st.stderr || 'git status failed').trim());
+  if (st.stdout.trim()) return no('dirty', `the checkout has uncommitted changes:\n${st.stdout.trimEnd()}`);
+  const anc = await git(repo, ['merge-base', '--is-ancestor', base, sha]);
+  if (!anc.ok && anc.code !== 1) return no('git-failed', (anc.stderr || 'git merge-base failed').trim());
+  if (!anc.ok || sha === base) return no('not-descendant', `${sha} is not a descendant of ${base}`);
+  const ff = await git(repo, ['merge', '--ff-only', sha]);
+  if (!ff.ok) return no('ff-refused', `${ff.stdout || ''}${ff.stderr || ''}`.trim() || `git merge exited ${ff.code}`);
+  const after = await headSha(repo);
+  if (after !== sha) return no('head-mismatch', `the fast-forward left ${trunk} at ${after}, not ${sha}`, { head: after });
+  return { ok: true, sha, from: base, trunk };
+}
+
 async function mergeCheck(cwd, target, branch, { unionPaths = [] } = {}) {
   if (!target) return { ok: false, error: 'no merge target given' };
   if (!branch) return { ok: false, error: 'no branch given' };
@@ -1636,6 +1730,7 @@ async function revertCommit(cwd, sha) {
 module.exports = {
   repoToplevel, commonDir, createWorktree, addBranchWorktree, removeWorktree, isDirty, defaultWorktreePath,
   defaultBranch, defaultBranchSync, mergeTargetFor, mergeTargetForSync, localBranches, repoInfo, listWorktrees, commitsOnBranch, isMerged, deleteBranch, deleteBranchIfAt,
+  buildMergeCandidate, publishMergeCandidate, removeMergeCandidate,
   diffText, diffNames, mergeBase, fileAt, currentBranch, mergeNoFf, mergeCheck, revertCommit, initRepo, hasCommit,
   checkoutDetached, headSha, headShaSync, headLogSync, linkedTreeSync, mergeBaseSync, currentBranchSync, revParse, revParseSync, refState, relativizeWorktreePointers, relativePointersRefusal, git,
 };

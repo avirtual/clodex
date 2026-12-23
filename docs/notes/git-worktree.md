@@ -100,3 +100,12 @@ A blank line a side dropped is put back at its base position before `git merge-f
 `--path-format=absolute` needs git 2.31; an older git echoes the unknown flag as
 a line of its own, which the single-absolute-path check refuses. git 2.31+ already
 resolves symlinks in this form; `realpathSync` adds only the existence check.
+
+## mergeInCandidate
+
+`mergeNoFf` aborts a conflicted merge before it returns, so the conflicted names are re-read with `mergeCheck` on the same two commits.
+
+## publishMergeCandidate
+
+`trunk-moved` carries `head`: after a crash mid-publish it equals the candidate sha, which tells a landed fast-forward from a foreign commit.
+The sha is compared before git runs because `--ff-only` alone accepts a trunk moved to any commit the candidate contains.
