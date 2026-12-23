@@ -27,6 +27,7 @@ function ipcFixture({ initial = null, forced = false, envOffer = null, rawStored
       get: () => store,
       set: (patch) => { calls.set.push(patch); Object.assign(store, patch); return store; },
     },
+    agentDefaults: { getDefaultDeny: () => [], getDefaultSkillDeny: () => [], getDefaultBuiltinDeny: () => [] },
     manager: { _broadcast: (ch) => calls.broadcast.push(ch) },
     getBoxOffer: () => (forced ? envOffer : store.boxOffer),
     boxOfferForced: forced,

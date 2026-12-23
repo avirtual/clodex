@@ -609,6 +609,7 @@ function settingsSetFixture(initial) {
       get: () => store,
       set: (patch) => { Object.assign(store, patch); return store; },
     },
+    agentDefaults: { getDefaultDeny: () => [], getDefaultSkillDeny: () => [], getDefaultBuiltinDeny: () => [] },
     syncTerminalReports: (prev) => calls.push(prev),
     rebuildAllStatusScripts: () => {},
     wirescope: { autoStartWanted: () => false, start: () => Promise.resolve(), stop: () => {} },
