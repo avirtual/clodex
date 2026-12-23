@@ -2713,6 +2713,7 @@ function createSessionManager(deps) {
         session.sessionId = sessionId;
         getPersistence().setSessionId(name, sessionId);
         if (sessionId && priorSid !== sessionId) this._repointStreamTranscript(session, sessionId);
+        if (this._transcriptWatches) { try { this._transcriptWatches.repoint(name); } catch {} }
         // Must run before memLoad.noteSession, which owns the same transition but reports nothing back; the first id
         // (attach, resume) is not a clear and must not reset.
         if (priorSid && sessionId && priorSid !== sessionId) {
@@ -6318,6 +6319,7 @@ function createSessionManager(deps) {
       const live = new Set(this.sessions.keys());
       try { this._intentDeduper.prune(live); this._activity.prune(live); } catch {}
       if (this._reportCache) { try { this._reportCache.delete(name); } catch {} }
+      if (this._transcriptWatches) { try { this._transcriptWatches.drop(name); } catch {} }
       if (getRemoteServer()) { try { getRemoteServer().notifySessions(); } catch {} }
     }
 
