@@ -156,7 +156,6 @@ test('t3013: a home suite run gets none of the node credentials', async () => {
   assert.strictEqual(env.CLODEX_SUITE_KIND, 'post-merge');
   assert.deepStrictEqual(watched(env), { [ORDINARY]: 'kept' });
 });
-});
 
 test('t3013: a terminal tab the engine opens gets none of the node credentials', async () => {
   const nodePty = require('node-pty');
