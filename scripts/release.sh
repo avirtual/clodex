@@ -93,7 +93,7 @@ if ! git tag --points-at HEAD | grep -qx "v$(node -p "require('./package.json').
       say "WARNING: CLODEX_RELEASE_IGNORE_HOLD=1 — RELEASING ANYWAY, ignoring: ${HOLD%%$'\n'*}"
     else
       die "$HOLD
-A release now would ship an unverified $BRANCH. End the hold and re-run, or set CLODEX_RELEASE_IGNORE_HOLD=1 on this one command to release anyway."
+A release now could ship an unverified $BRANCH. Clear this and re-run, or set CLODEX_RELEASE_IGNORE_HOLD=1 on this one command to release anyway."
     fi
   fi
 fi
