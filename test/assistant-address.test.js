@@ -111,6 +111,7 @@ table('a question, a report, a negation, a condition or a third party never bind
   ['can you tell if mapper is stuck?', 'no: no instruction'],
   ['can you tell mapper is stuck?', 'no: question'],
   ['can you tell mapper crashed?', 'no: question'],
+  ['can you tell mapper is stuck', 'no: question'],
   ["can you tell mapper isn't stuck?", 'no: question'],
   ['tell mapper to stop?', 'no: no instruction'],
   ['I told mapper to stop', 'no: no instruction'],
@@ -182,6 +183,7 @@ table('an instruction after a reporting, quoting or forbidding introduction does
   ["Here's my note to welder\ntell mapper to stop", 'no: introduced'],
   ['Here is what I would send. Tell mapper to stop.', 'no: introduced'],
   ['A letter to welder\ntell mapper to stop', 'no: introduced'],
+  ['Here is something to think about. Tell mapper to stop.', 'no: introduced'],
   ['I would say. Tell mapper to stop.', 'no: introduced'],
   ['Proofread this. Tell mapper to stop.', 'no: introduced'],
   ['Suppose I typed this. Tell mapper to stop.', 'no: introduced'],
@@ -392,6 +394,7 @@ test('a long unquoted paste binds only when its first clause is the instruction'
   const paste = 'The run went red at noon and nobody looked. '.repeat(30);
   assert.ok(Buffer.byteLength(paste) > 1000, 'ENTER: the paste is long');
   assert.strictEqual(got(`tell mapper to read this. ${paste}`), M);
+  assert.strictEqual(got(`\n\ntell mapper to read this. ${paste}`), M);
   assert.strictEqual(got(`${paste}\ntell mapper to stop`), 'no: long text');
   assert.strictEqual(got(`The run went red.\ntell mapper to stop`), M);
   assert.strictEqual(got(`tell mapper to read this. ${paste} Tell welder to go.`), 'no: several');

@@ -41,7 +41,7 @@ const PROHIBIT = new RegExp(`\\b${NEG}(?:\\s+\\w+){0,2}\\s+(?:do|send|follow|obe
 
 const RETRACT_LEAD = "(?:(?:actually|no|nope|oh|ah|hm+|wait|sorry|but|well|ok|okay|please|pls|and|then|or|so|just|yeah|yes|i mean)[\\s,]+)*";
 const DROP_IT = '(?:forget|scratch|cancel|ignore|disregard|undo|drop|strike|skip|withdraw|abort)';
-const CHANGED = "never ?mind|nvm|(?:i(?:'ve| have)? )?changed my mind|(?:i )?take (?:it|that) back|on second thoughts?|on reflection|let'?s not|(?:i'd|i would) rather not";
+const CHANGED = "never ?mind|(?:i(?:'ve| have)? )?changed my mind|(?:i )?take (?:it|that) back|on second thoughts?|on reflection|let'?s not|(?:i'd|i would) rather not";
 const TAKEN_BACK = new RegExp(`^${RETRACT_LEAD}(?:${CHANGED}|${DROP_IT} (?:it|that|this|the message|my message|my last(?: message)?)|not after all|no need|not|no|nope|nah)(?: (?:please|now|then|actually|sorry|thanks))?$`, 'i');
 const RETRACT_WORDS = [
   `(?:${CHANGED}|actually|scratch|correction|oops|my (?:mistake|bad)|wrong (?:one|seat|name|agent)|i mean|i meant|(?:just )?(?:kidding|joking)|jk|belay|hang on|hold (?:on|off|that|fire)|disregard|let'?s wait)\\b`,
