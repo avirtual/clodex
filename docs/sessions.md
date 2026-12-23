@@ -203,8 +203,12 @@ surface it gates), as are `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_ENVIRONMENT_KIN
 newlines. The per-session map is passed to `create()` and persisted flat on the
 sessions.json entry so `--resume` respawns identically. A box operator's
 `<userData>/env-override.env` (env-file format, read at spawn) has the final say.
-With no scope vars set anywhere the merge reduces to exactly `{ ...process.env,
-TERM }` — byte-identical to the historical spawn (pinned). GUI: Preferences ▸
+The base is `withoutHostCredentials(process.env)`: the variables in `HOST_CREDENTIAL_KEYS` (the
+node's own web, peer-wire and suite tokens and the switches that lift those gates) never reach a
+seat, a terminal tab, an exec command or a home suite run from the host environment, but an env scope
+that names one deliberately still wins for its seats, except `CLODEX_REMOTE_TOKEN` and `CLODEX_SUITE_TOKEN`, which stay deny-listed.
+With no scope vars set anywhere the merge reduces to exactly `{ ...base,
+TERM }`. GUI: Preferences ▸
 Environment variables (global/workspace editor) + a per-session section in the
 New Session dialog; over the wire, `clodexctl create session --env KEY=VALUE`. The
 per-session env is also EDITABLE after create via the Edit Session dialog's

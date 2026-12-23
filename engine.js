@@ -22,6 +22,7 @@ const { createSkillDelivery } = require('./skill-delivery');
 const { createSkillLister, skillAliases } = require('./muse-skills');
 const { adapterFor: adapterRowFor, streamFor, runsClaudeHooks } = require('./cli-adapters');
 const { createClodentTools } = require('./clodent-tools');
+const { withUtf8Charset, withoutHostCredentials } = require('./env-scopes');
 const { KINDS: PROMPT_KINDS, badStem, teamPromptFile, teamJsonFile, readTeamJson } = require('./team-prompt-dir');
 const { planGather, applyGather } = require('./team-gather');
 const { vetFileWrite, PEEK_MAX_BYTES } = require('./file-edit');
@@ -1226,7 +1227,7 @@ const knownSkillNames = () => [...new Set([
 const skillLister = seams.skillLister || createSkillLister({
   execFileSync,
   scratchDir: path.join(os.tmpdir(), 'clodex-skills-list'),
-  env: process.env,
+  env: withoutHostCredentials(process.env),
   log,
 });
 const platformSkills = (adapter, opts) => {
@@ -1234,7 +1235,7 @@ const platformSkills = (adapter, opts) => {
   return skillLister.list(adapter, opts);
 };
 
-const clodentTools = createClodentTools({ log });
+const clodentTools = createClodentTools({ env: withoutHostCredentials(process.env), log });
 const clodentToolList = () => clodentTools.list();
 const peekClodentTools = () => clodentTools.peek();
 const ticketsStore = createTicketsStore({ fs, path, clodexHome: REGISTRY_DIR, warn: (msg) => log.warn('tickets', msg) });
@@ -1784,7 +1785,7 @@ async function runRestoreForWorkspace(workspaceId) {
       try {
         spawn(process.execPath, [path.join(REGISTRY_DIR, 'bin', 'clodex-ctl-admin.js'), '--sweep'], {
           detached: true, stdio: 'ignore',
-          env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: REGISTRY_DIR, CLODEX_AGENT_CRED: AGENT_SOCK_CRED },
+          env: { ...withoutHostCredentials(process.env), ELECTRON_RUN_AS_NODE: '1', CLODEX_HOME: REGISTRY_DIR, CLODEX_AGENT_CRED: AGENT_SOCK_CRED },
         }).on('error', () => {}).unref();
       } catch {}
     }, 15000).unref();
@@ -2186,7 +2187,6 @@ const ctlService = enableCtl ? createCtlService({ localPort: () => (remoteServer
 
 const PASSIVE_TERM_KIND = 'terminal-passive';
 const { createDrawerPtys } = require('./drawer-pty');
-const { withUtf8Charset } = require('./env-scopes');
 const { buildTermShim, unsupportedShellReason, remoteInstallLineFor, mintMarkNonce, remoteUnsupportedReason } = require('./term-shim');
 const { shellHostOf, programOf } = require('./term-host');
 const { formatCommand, createMarkParser } = require('./term-marks');
@@ -2195,6 +2195,7 @@ const { readScrollback, parseReadRequest } = require('./term-read');
 const drawerPtys = enableLocalTerminal ? createDrawerPtys({
   execTimeoutMs: TERM_EXEC_TIMEOUT_MS,
   spawn: pty.spawn.bind(pty),
+  env: withoutHostCredentials(process.env),
   send: (workspaceId, channel, ...args) => {
     const win = manager.windowForWorkspace(workspaceId);
     // No pendingOutput spill as sessions get: a detached workbench terminal is

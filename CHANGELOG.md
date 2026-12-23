@@ -20,6 +20,7 @@ blocks a release.
 - Saving a setting no longer sends stored peer tokens back to the window or the web page.
 - A team can set `merge-lane candidate`: an accepted ticket's merge is tested before the trunk moves, so the trunk is never held or reverted for a failing merge.
 - A ticket seat's row in the sidebar and the tickets viewer show what the loop is doing with the ticket (checking, waiting for the suite, in review, waiting on a held merge, stopped) and for how long. The web page shows the same.
+- Agents started by a node no longer inherit that node's own web and peer tokens from its environment.
 
 ## 5.278.0 — 2026-12-23
 
