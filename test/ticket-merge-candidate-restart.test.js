@@ -217,9 +217,9 @@ oddRecord('the trunk contains the commit with another tree', 'published', (c, pu
 oddRecord('missing fields', 'tested', (c, put) => put({ tree: undefined, suite: undefined }), /it lacks tree, a passing suite result/);
 oddRecord('published, then taken off the trunk', 'landed', (c) => git(c.repo.dir, ['reset', '-q', '--hard', c.before]), /master does not contain it/);
 
-test('t3018: in the candidate lane a queued ticket whose branch is already on the trunk is told as already merged, never as unverified', async () => {
+for (const mergeWaiting of ['queued', 'testing-candidate']) test(`t3018: a candidate-lane ticket at ${mergeWaiting} with no record, whose branch is already on the trunk, is told as already merged: not unverified, not dropped`, async () => {
   const c = await stopped('suite');
-  c.patch({ mergeWaiting: 'queued' });
+  c.patch({ mergeWaiting });
   git(c.repo.dir, ['merge', '-q', '--no-ff', '-m', 'by hand', 'tl-1']);
   const head = c.f.masterHead();
   await c.boot();
