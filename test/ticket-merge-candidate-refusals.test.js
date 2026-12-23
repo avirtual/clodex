@@ -87,7 +87,7 @@ test('t3016: the next review scope says the suite sent it back, until the lead r
   const scopes = [];
   m._handleTeamReview = (s, scope) => { scopes.push(scope); };
   const scopeOf = async () => {
-    await m._spawnTicketReview(team, 't1', '/tmp/x.diff', [], null, c.before, 'master');
+    await m._spawnTicketReview(team, 't1', '/tmp/x.diff', null, { target: 'master' });
     return scopes.pop();
   };
   tstore.save(team.root, [{ ...c.f.one(), state: 'done', verdict: 'ACCEPT', reviewRound: 1 }]);

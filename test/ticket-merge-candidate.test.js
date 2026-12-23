@@ -4,8 +4,10 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 
-const { git, holdFile, holdOf, LANDED, ACCEPT, landingFixture, plantRunner, leadVerb, addMergeTicket, trunkBranch } = require('./lib/ticket-auto-merge-fixture');
+const { git, holdFile, holdOf, LANDED, ACCEPT, boxMergeClient, landingFixture, plantRunner, leadVerb, addMergeTicket, trunkBranch } = require('./lib/ticket-auto-merge-fixture');
 const { candidateFixture, isCandidate } = require('./lib/merge-candidate-fixture');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+const { writeBox } = require('../team-box');
 
 const tree = (repo, ref) => git(repo.dir, ['rev-parse', `${ref}^{tree}`]);
 
@@ -59,7 +61,7 @@ test('t3016: _landMergeCandidate publishes and closes out from the persisted rec
 });
 
 test('t3016: the lane off or unset keeps the post order: merge in the root, suite on the trunk, no candidate', async () => {
-  for (const lane of ['post', undefined]) {
+  for (const lane of ['post', null]) {
     const c = candidateFixture(['red'], { lane });
     await c.run();
     const sha = c.f.masterHead();
@@ -144,4 +146,24 @@ test('t3016: the board names the state while the candidate suite runs', async ()
   const c = candidateFixture(['green'], { during: ({ f }) => { text = f.m._taskListText(f.team, 'done', Date.now()); } });
   await c.run();
   assert.match(text, /\(merge waiting: testing-candidate\)/);
+});
+
+test('t3016: a candidate the runner did not decide runs at home, and the notice and the board say what that run is', async () => {
+  let text = null;
+  const c = candidateFixture(['green'], { during: ({ f }) => { text = f.m._taskListText(f.team, 'done', Date.now()); } });
+  const { f } = c;
+  const b = boxMergeClient('green', []);
+  f.deps.getSuiteClient = () => ({ ...b.client, run: async () => ({ unknown: 'cancelled on runner', res: null, record: null }) });
+  f.m._runnerPeerStatus = () => ({ id: 'p1', online: true, caps: ['suite'] });
+  f.m._pickPool = async () => null;
+  f.team.testRunner = { peer: 'runner-1', hands: 'off', gate: 'on' };
+  f.team.dir = mkTmpRoot('clodex-box-candidate-');
+  writeBox(f.team.dir, b.def);
+  await c.run();
+  assert.match(text, /\(merge waiting: testing-candidate, suite at home \(.* of \d+ min\)\)/);
+  const { body } = f.gated.find((g) => /the runner did not decide/.test(g.body));
+  assert.match(body, /did not decide the merge candidate suite .*[\s\S]*a pass publishes that merge/);
+  assert.doesNotMatch(body, /Do not commit or merge/);
+  assert.strictEqual(f.masterHead(), c.built[0].sha);
+  assert.match(f.landed()[0].body, /passing, 0 failing \(exit 0\) \(home, box unavailable/);
 });
