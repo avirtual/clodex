@@ -7373,7 +7373,7 @@ function undecidedMerge(testRunner = {}, { extraDeps = {}, during = () => {}, ho
   const homeRuns = [];
   const preRuns = [];
   const { repo, f, before, run } = landingFixture('green', { pre, bootTeams, extraDeps: { ...extraDeps, childProcess: { ...cp, spawn: (...a) => {
-    if (/-pre-merge-[0-9a-f]{12}$/.test(a[2] && a[2].cwd)) preRuns.push(a[2].cwd);
+    if (/[-/]pre-merge-[0-9a-f]{12}$/.test(a[2] && a[2].cwd)) preRuns.push(a[2].cwd);
     else if (String((a[1] || [])[0]).endsWith('run-tests.js')) {
       if (homes[homeRuns.length]) plantRunner(repo, homes[homeRuns.length]);
       homeRuns.push(a[2].cwd);
@@ -7793,6 +7793,7 @@ const manyNames = (n) => Array.from({ length: n }, (_, i) => `old ${i}`);
 Object.assign(SUITE_STUBS, {
   oldRed: redStub(['old one', 'old two']), oldOne: redStub(['old one']), oldAndNew: redStub(['old one', 'new one']), oldAndOther: redStub(['old one', 'flaky']), oldAndFlake: redStub(['old two', 'old one', 'flicker']),
   many: redStub(manyNames(205)), manyFew: redStub(['old 204']), manyFirst: redStub(['old 3']), many199: redStub(manyNames(199)),
+  namesItsPath: 'console.log(`\\u2716 ${process.cwd()}/a.test.js (1.15ms)`);\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
   uncounted: 'console.log("\\u2716 old one (1.15ms)");\nconsole.log("TOTALS: 3 pass, 2 fail, 5 tests");\nprocess.exit(1);\n',
   escaped: 'console.log("\\u2716 old one (1.15ms)");\nconsole.log("ESCAPES: 1 (new.test.js)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
   cutOff: 'console.log("x".repeat(70000));\nconsole.log("\\u2716 old one (1.15ms)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exitCode = 1;\n',
@@ -8057,6 +8058,49 @@ test('t2976: a team with no gate runner starts no pre-merge run while a restart 
   await c.run();
   assert.deepStrictEqual([c.preRuns.length, holdOf(c.repo).cause.code], [0, UNMEASURED]);
   assert.ok(holdOf(c.repo).cause.detail.includes('a restart was waiting on this host'), holdOf(c.repo).cause.detail);
+});
+
+test('t2976: verify home on a team with a gate runner starts no pre-merge run while a restart waits', async () => {
+  const c = undecidedMerge({ fallback: 'hold' }, { homes: ['oldRed'], pre: 'oldRed' });
+  await c.run();
+  assert.deepStrictEqual([c.homeRuns.length, holdOf(c.repo).cause.code], [0, 'runner-undecided'], 'ENTER: held with no home run');
+  const real = c.f.m._writeTicketSuiteFailure;
+  c.f.m._writeTicketSuiteFailure = function (...a) { armRestart(c.f); return real.apply(this, a); };
+  await leadVerb(c.f, 'verify', { home: true, body: 'the runner is down' });
+  assert.deepStrictEqual([c.homeRuns.length, c.preRuns.length, holdOf(c.repo).cause.code], [1, 0, UNMEASURED]);
+  assert.ok(holdOf(c.repo).cause.detail.includes('a restart was waiting on this host'), holdOf(c.repo).cause.detail);
+});
+
+test('t2976: an in-root team gets its pre-merge checkout under the root, which stays clean, and the checkout is removed', async () => {
+  const c = undecidedMerge({ gate: 'off' }, { homes: ['oldRed'], pre: 'oldRed' });
+  c.f.team.worktrees = 'in-root';
+  let status = null;
+  onPreMerge(c.f, async (real) => { status = git(c.repo.dir, ['status', '--porcelain', '--', '.clodex-wt']); return real(); });
+  await c.run();
+  const tree = pathReal.join(c.repo.dir, '.clodex-wt', `pre-merge-${mergeShaOf(c.repo).slice(0, 12)}`);
+  assert.deepStrictEqual([c.preRuns, status, holdOf(c.repo).cause.code], [[tree], '', 'trunk-red']);
+  assert.deepStrictEqual([fsReal.existsSync(tree), worktreeCount(c.repo)], [false, 1]);
+});
+
+test('t2976: a failing name that holds the checkout path is the same name on the merge and on the commit before it', async () => {
+  const { repo, f, before, run } = landingFixture('namesItsPath', { pre: 'namesItsPath' });
+  await run();
+  assert.strictEqual(holdOf(repo).cause.code, 'trunk-red');
+  assert.deepStrictEqual(history(repo).map((l) => [l.how, l.result.sha, l.result.failing]), [['pre-merge', before, [`${repo.dir}/a.test.js`]]]);
+  assert.strictEqual(f.masterHead(), mergeShaOf(repo));
+});
+
+test('t2976: the record names the pre-merge checkout until it is gone, and says when its result could not be recorded', async () => {
+  const { repo, f, before, run } = landingFixture('oldRed', { pre: 'oldRed' });
+  const tree = `${repo.dir}-pre-merge-`;
+  const removals = [];
+  const remove = f.deps.gitWorktree.removeWorktree;
+  f.deps.gitWorktree.removeWorktree = async (dir, o) => { if (dir.startsWith(tree)) removals.push(holdOf(repo).preMerge); return remove(dir, o); };
+  f.deps.mergeHold.recordResult = () => ({ ok: false, error: 'disk full' });
+  await run();
+  const path = `${tree}${mergeShaOf(repo).slice(0, 12)}`;
+  assert.deepStrictEqual(removals.map((r) => [r.sha, r.tree, !!r.ended, r.why]), [[before, path, false, undefined], [before, path, true, 'its result could not be recorded (disk full)']]);
+  assert.strictEqual(holdOf(repo).cause.code, 'trunk-red');
 });
 
 test('t2976: the lock left by the pre-merge runner itself does not block the revert', async () => {

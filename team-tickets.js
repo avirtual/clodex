@@ -460,7 +460,7 @@ const homeSuiteMark = (h, now) => {
 const homeRunNext = (kind, limitMin, opts) => {
   const limit = `${limitMin} min limit`;
   if (kind === 'staging check') return `Its result, or a kill at the ${limit}, is reported to you; nothing is reverted.`;
-  if (kind === 'pre-merge') return `This run is on the commit a failed merge was put onto, in a scratch checkout: when every test that fails with the merge already fails there, the merge is kept; any other finished result reverts it; a run cut short, a kill at the ${limit} included, keeps it. Where it is kept, the branch it is on stays held and comes back to you.`;
+  if (kind === 'pre-merge') return `This run is on the commit a failed merge was put onto, in a scratch checkout: when every test that fails with the merge already fails there, the merge is kept; a finished run that names every failing test and lacks one of them reverts it; anything else, a kill at the ${limit} included, keeps it. Where it is kept, the branch it is on stays held and comes back to you.`;
   if (kind === 'post-merge' && opts && opts.remeasure) return `This is the second run of a merge that failed on this host: a failure that shares a failing test with the first run reverts the merge, unless the branch already failed it before; a pass ends the hold as on any green; anything else, a kill at the ${limit} included, keeps the merge, holds the branch it is on and comes back to you.`;
   if (opts && opts.recovery) return `A pass ends the hold on that branch; a failure on the merge commit itself is measured once more before a revert; anything else, a kill at the ${limit} included, leaves it held and comes back to you.`;
   if (kind === 'post-merge') return `A pass closes the ticket; a failure is measured once more before a revert; a kill at the ${limit} keeps the merge, holds the branch it is on and escalates to you.`;
@@ -3310,7 +3310,8 @@ function createTicketMethods(deps, shared) {
       if (!sha) return no('git could not name that commit');
       const spent = (mergeHold.read(key) || {}).preMerge;
       if (spent && spent.sha === sha && spent.ended) return no(`the one run this hold gets there ended at ${isoTime(spent.ended)} with no usable result: ${spent.why}`);
-      const tree = gitWorktree.defaultWorktreePath(team.root, `pre-merge-${sha12(merge.sha)}`);
+      const leaf = `pre-merge-${sha12(merge.sha)}`;
+      const tree = this._treesInRoot(team) ? this._inRootTreeTarget(team, leaf).targetPath : gitWorktree.defaultWorktreePath(team.root, leaf);
       const mark = (preMerge) => mergeHold.update(key, (r) => (mergeHold.mine(r) ? { ...r, preMerge } : null));
       const drop = () => gitWorktree.removeWorktree(tree, { repo: key.repo }).catch((e) => ({ ok: false, error: e.message }));
       try {
@@ -3329,12 +3330,13 @@ function createTicketMethods(deps, shared) {
         const { verdict, code } = mergeHold.postMergeVerdict(suite, { expect: sha, before: co.sha, after: at, now: at, branchOk: true, dirty: d && d.ok ? d.dirty : true });
         out.suite = suite;
         if (verdict === 'green' || (verdict === 'red' && suite.namesComplete)) {
-          const result = { sha, at: Date.now(), failing: verdict === 'green' ? [] : mergeHold.keptNames(suite.failingNames) };
-          mergeHold.recordResult(key, { merge, by: ctx.by || 'ticket-loop', result });
+          const result = { sha, at: Date.now(), failing: verdict === 'green' ? [] : mergeHold.keptNames(suite.failingNames.map((n) => n.split(tree).join(site))) };
+          const kept = mergeHold.recordResult(key, { merge, by: ctx.by || 'ticket-loop', result });
+          if (!kept.ok) no(`its result could not be recorded (${kept.error})`);
           out.before = { at: result.at, ticket: merge.ticket, failing: result.failing };
         } else if (verdict === 'red') no(`it failed (${suite.summary}, FAILING: ${redNames(suite)}) and its list of failing tests may be incomplete`);
         else no(suite.held ? heldFor(suite) : suite.ran ? `${suite.summary}, but ${code}` : suite.error || code);
-        if (suite.ran) mark({ sha, ended: Date.now(), why: out.why });
+        if (suite.ran) mark({ sha, tree, ended: Date.now(), why: out.why });
         return out;
       } catch (e) {
         return no(`it threw (${e && e.message ? e.message : String(e)})`);
@@ -3350,7 +3352,7 @@ function createTicketMethods(deps, shared) {
       mergeHold.update(key, (r) => (mergeHold.mine(r) ? { ...r, owner: { ...r.owner, deadline: ends } } : null));
       const routed = team.testRunner && team.testRunner.peer && team.testRunner.gate === 'on';
       this._stampHomeSuite(team, ticket.id, true, null);
-      if (!routed && deps.hostHold && deps.hostHold.active()) return { ran: false, green: false, held: true, heldCode: 'restart', noRunner: true };
+      if ((!routed || outside.forceHome) && deps.hostHold && deps.hostHold.active()) return { ran: false, green: false, held: true, heldCode: 'restart', noRunner: true };
       return this._runTicketSuite(team, ticket, cwd, { merge: true, ...how, ...(ctx.hold ? { recovery: true } : {}), ...outside })
         .catch((e) => ({ ran: false, green: false, error: `the run threw: ${e && e.message ? e.message : String(e)}` }));
     },
