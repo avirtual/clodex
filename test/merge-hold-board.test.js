@@ -58,6 +58,7 @@ function rig({ rows, holds = [], worktree = false }) {
     env: { ...process.env, CLODEX_HOME: home, CLODEX_TEAM: 'proj', CLODEX_TEAM_ROOT: '', CLODEX_SEAT: 'lead' },
   }).stderr.trimEnd();
   return {
+    holdsDir: path.join(git, 'clodex', 'merge-holds'),
     core: (filter) => m._taskListText({ name: 'proj', root, lead: 'lead' }, filter, now),
     script,
     board: () => { const b = viewer._internals.board(project); return [...b.open, ...b.recent]; },
@@ -103,6 +104,7 @@ test('every cause the loop can record has words', () => {
 const named = [{ ticket: 't1', sha: 'a'.repeat(40) }];
 const stamp = { mergeError: 'unverified', mergeHold: { ref: 'refs/heads/master', cause: 'timeout', since: 1 } };
 const verbs = '[agent:task verify t1] or [agent:task unhold t1] <reason>';
+const cut = { state: 'unverified', cause: { code: 'timeout' } };
 const waits = (over) => ({ mergeWaiting: 'trunk-held', mergeWaitingHold: { ref: 'refs/heads/master', ticket: 't9', team: 'proj', since: 1, ...over } });
 
 const CASES = [
@@ -125,9 +127,23 @@ const CASES = [
   { name: 'a merge queued behind a held branch', row: waits({}), mark: 'merge waiting on t9', needsLead: false, held: [] },
   { name: 'a merge queued behind another team', row: waits({ team: 'alpha' }), mark: 'merge waiting on t9 of team alpha', needsLead: false, held: [] },
   { name: 'a merge queued behind a record that names no ticket', row: waits({ ticket: null, team: null }), hold: { text: '{"v":1,"sta' },
-    mark: 'merge waiting on master', needsLead: false, held: ['master is held: its merge-hold record cannot be read, which counts as held — [agent:task unhold <id>] <reason>'] },
-  { name: 'a record naming the same id on another board', row: {}, hold: { state: 'unverified', cause: { code: 'timeout' }, merges: [{ ticket: 't1', team: 'alpha', teamRoot: '/elsewhere' }] },
-    mark: null, held: [`master is held: t1 of team alpha, unverified (run cut short), since <at> (2h) — ${verbs}`] },
+    mark: 'merge waiting on master', needsLead: false, held: ['master is held: its merge-hold record cannot be read, which counts as held — [agent:task unhold t1] <reason>'] },
+  { name: 'a record naming the same id on another board', row: {}, hold: { ...cut, merges: [{ ticket: 't1', team: 'alpha', teamRoot: '/elsewhere' }] },
+    mark: null, held: ['master is held: t1 of team alpha, unverified (run cut short), since <at> (2h) — the lead of team alpha ends the hold'] },
+  { name: 'a merge of another team on this root', row: {}, hold: { state: 'verifying', owner: live, merges: [{ ticket: 't9', team: 'alpha' }] },
+    mark: null, held: ['master is held: t9 of team alpha, verifying, since <at> (2h) — that run ends the hold itself; if it is gone: the lead of team alpha ends the hold'] },
+  { name: 'a merge of a team of this name on another root', row: {}, hold: { ...cut, merges: [{ ticket: 't9', teamRoot: '/elsewhere' }] },
+    mark: null, held: ['master is held: t9 of team proj, unverified (run cut short), since <at> (2h) — the lead of team proj ends the hold'] },
+  { name: 'a merge queued here behind the hold of another board', row: waits({ team: 'alpha' }), hold: { ...cut, merges: [{ ticket: 't9', team: 'alpha', teamRoot: '/elsewhere' }] },
+    mark: 'merge waiting on t9 of team alpha', needsLead: false, held: [`master is held: t9 of team alpha, unverified (run cut short), since <at> (2h) — ${verbs}`] },
+  { name: 'a merge queued behind another branch than the held one', row: waits({ team: 'alpha', ref: 'refs/heads/next' }), hold: { ...cut, merges: [{ ticket: 't9', team: 'alpha', teamRoot: '/elsewhere' }] },
+    mark: 'merge waiting on t9 of team alpha', needsLead: false, held: ['master is held: t9 of team alpha, unverified (run cut short), since <at> (2h) — the lead of team alpha ends the hold'] },
+  { name: 'a record whose second merge is of this board', row: {}, hold: { ...cut, merges: [{ ticket: 't9', team: 'alpha', teamRoot: '/elsewhere' }, ...named] },
+    mark: 'merge unverified: run cut short', needsLead: true, held: [`master is held: t1 of team proj, unverified (run cut short), since <at> (2h) — ${verbs}`] },
+  { name: 'a merge parked behind its own unverified hold', row: waits({ ticket: 't1' }), hold: { state: 'unverified', cause: { code: 'crash' }, merges: named },
+    mark: 'merge unverified: the app stopped before a result', needsLead: true, held: [`master is held: t1 of team proj, unverified (the app stopped before a result), since <at> (2h) — ${verbs}`] },
+  { name: 'a merge parked behind its own hold while the suite runs again', row: waits({ ticket: 't1' }), hold: { state: 'verifying', owner: live, merges: named },
+    mark: 'merge verifying', needsLead: false, held: [`master is held: t1 of team proj, verifying, since <at> (2h) — that run ends the hold itself; if it is gone: ${verbs}`] },
 ];
 
 for (const c of CASES) {
@@ -160,6 +176,15 @@ test('t2979: every held branch gets a line, below the board and above the counts
     assert.match(some[list]('open').split('\n').slice(-3).join('\n'), /^main is held: .*\nv\/2 is held: .*\n\(1 done, 0 cancelled — /, list);
     assert.deepStrictEqual(heldOf(none[list]('open')), want, list);
   }
+});
+
+test('t2979: a record directory that cannot be read shows as held, not as clear', () => {
+  const r = rig({ rows: [{ id: 't1' }] });
+  fs.rmdirSync(r.holdsDir);
+  assert.deepStrictEqual([heldOf(r.core('open')), heldOf(r.script('open'))], [[], []]);
+  fs.writeFileSync(r.holdsDir, '');
+  const want = ['every branch is held: its merge-hold record cannot be read, which counts as held — [agent:task unhold <id>] <reason>'];
+  assert.deepStrictEqual([heldOf(r.core('open')), heldOf(r.script('open'))], [want, want]);
 });
 
 test('t2979: a flaky first run shows on the done list and in the viewer\'s closed list, and leaves the open board alone', () => {

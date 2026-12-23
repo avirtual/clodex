@@ -1102,11 +1102,16 @@ function heldRefs(root, { fs, host, hostId, isAlive, now }) {
   }
   if (!common) return [];
   const dir = path.join(common, 'clodex', 'merge-holds');
+  const unread = (ref) => ({ ref, state: 'unreadable', cause: '', live: false, since: null, merges: [] });
   let names = [];
-  try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort(); } catch {}
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort();
+  } catch (e) {
+    return e && e.code === 'ENOENT' ? [] : [unread('every branch')];
+  }
   const out = [];
   for (const name of names) {
-    const row = { ref: name.slice(0, -'.json'.length), state: 'unreadable', cause: '', live: false, since: null, merges: [] };
+    const row = unread(name.slice(0, -'.json'.length));
     try { row.ref = decodeURIComponent(row.ref).replace(/^refs\/heads\//, ''); } catch {}
     try {
       const r = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
@@ -1128,12 +1133,12 @@ function heldRefs(root, { fs, host, hostId, isAlive, now }) {
 }
 
 function mergeMark(t, holds, root) {
-  if (t.mergeWaiting === 'trunk-held') {
+  const own = holds.find((h) => h.merges.some((m) => m.ticket === t.id && m.teamRoot === root));
+  if (t.mergeWaiting === 'trunk-held' && (!own || own.state === 'claimed')) {
     const { ref, ticket, team } = t.mergeWaitingHold || {};
     const on = ticket ? `${ticket}${team && t.team && team !== t.team ? ` of team ${team}` : ''}` : String(ref || 'a held branch').replace(/^refs\/heads\//, '');
     return { needsLead: false, text: `merge waiting on ${on}` };
   }
-  const own = holds.find((h) => h.merges.some((m) => m.ticket === t.id && m.teamRoot === root));
   if (own && own.state === 'verifying') return { needsLead: false, text: 'merge verifying' };
   if (t.mergeError !== 'unverified' && !(own && own.state === 'unverified')) return null;
   const cause = (own && own.cause) || holdCauseWords((t.mergeHold || {}).cause);

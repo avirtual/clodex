@@ -16774,6 +16774,8 @@ Cancelled tickets are not counted as done.`)) return;
             head.appendChild(el("span", "tv-assignee", t.shownFor || t.assignee || "unassigned"));
             head.appendChild(el("span", "tv-age", stamp(t.openedAt, "opened")));
             if (t.closedAt !== null && t.closedAt !== void 0) head.appendChild(el("span", "tv-age", stamp(t.closedAt, "closed")));
+            const mark = markBadge(t.mergeMark);
+            if (mark) head.appendChild(mark);
             wrap.appendChild(head);
             wrap.appendChild(el("div", "tv-section-head", "Spec"));
             wrap.appendChild(specBlock(t.spec, "no spec recorded for this ticket"));

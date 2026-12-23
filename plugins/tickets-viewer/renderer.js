@@ -639,6 +639,8 @@ module.exports.activate = (rhost) => {
       head.appendChild(el('span', 'tv-assignee', t.shownFor || t.assignee || 'unassigned'));
       head.appendChild(el('span', 'tv-age', stamp(t.openedAt, 'opened')));
       if (t.closedAt !== null && t.closedAt !== undefined) head.appendChild(el('span', 'tv-age', stamp(t.closedAt, 'closed')));
+      const mark = markBadge(t.mergeMark);
+      if (mark) head.appendChild(mark);
       wrap.appendChild(head);
 
       wrap.appendChild(el('div', 'tv-section-head', 'Spec'));
@@ -696,9 +698,6 @@ module.exports.activate = (rhost) => {
     }
 
     function ticketRow(t, opts) {
-      // `mergeWaiting` deliberately gets no row mark at all — it resolves by
-      // itself, and painting the row would recreate on this board the "looks
-      // like it needs a human" confusion that made core keep the fields apart.
       const mergeFailed = !!t.mergeError && t.mergeError !== 'unverified';
       const row = el('div', mergeFailed || (t.mergeMark && t.mergeMark.needsLead)
         ? 'tv-ticket tv-merge-failed'

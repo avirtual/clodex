@@ -548,6 +548,21 @@ test('t2979: a held merge shows its mark on the row, red only when the lead is o
   });
 });
 
+test('t2979: an opened ticket keeps its merge mark in the head, and one with no mark shows none', async () => {
+  for (const [mergeMark, want] of [[{ needsLead: true, text: 'merge unverified: no result' }, ['merge unverified: no result']], [null, []]]) {
+    await withDom({
+      projects: projectsRes([projectRow({ open: 1 })]),
+      board: boardRes({ open: [shaped('t1')], counts: { ...boardRes().counts, open: 1 } }),
+      ticket: { ok: true, ticket: detail('t1', { mergeMark }) },
+    }, async ({ root, settle }) => {
+      headOf(root, 't1').click();
+      await settle();
+      const [head] = allByClass(root, 'tv-detail-head');
+      assert.deepEqual(allByClass(head, 'tv-merge-error').map((b) => textOf(b).join('')), want);
+    });
+  }
+});
+
 test('t2979: the closed list shows the merge mark and the flaky first run on a row, and nothing on an ordinary one', async () => {
   await withDom(closedBoard({ closed: closedRes({ rows: [
     closedRow('t1', { mergeMark: { needsLead: true, text: 'merge unverified: no result' }, flake: '' }),

@@ -298,11 +298,16 @@ function heldRefs(root, { fs, host, hostId, isAlive, now }) {
   }
   if (!common) return [];
   const dir = path.join(common, 'clodex', 'merge-holds');
+  const unread = (ref) => ({ ref, state: 'unreadable', cause: '', live: false, since: null, merges: [] });
   let names = [];
-  try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort(); } catch {}
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort();
+  } catch (e) {
+    return e && e.code === 'ENOENT' ? [] : [unread('every branch')];
+  }
   const out = [];
   for (const name of names) {
-    const row = { ref: name.slice(0, -'.json'.length), state: 'unreadable', cause: '', live: false, since: null, merges: [] };
+    const row = unread(name.slice(0, -'.json'.length));
     try { row.ref = decodeURIComponent(row.ref).replace(/^refs\/heads\//, ''); } catch {}
     try {
       const r = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
@@ -324,12 +329,12 @@ function heldRefs(root, { fs, host, hostId, isAlive, now }) {
 }
 
 function mergeMark(t, holds, root) {
-  if (t.mergeWaiting === 'trunk-held') {
+  const own = holds.find((h) => h.merges.some((m) => m.ticket === t.id && m.teamRoot === root));
+  if (t.mergeWaiting === 'trunk-held' && (!own || own.state === 'claimed')) {
     const { ref, ticket, team } = t.mergeWaitingHold || {};
     const on = ticket ? `${ticket}${team && t.team && team !== t.team ? ` of team ${team}` : ''}` : String(ref || 'a held branch').replace(/^refs\/heads\//, '');
     return { needsLead: false, text: `merge waiting on ${on}` };
   }
-  const own = holds.find((h) => h.merges.some((m) => m.ticket === t.id && m.teamRoot === root));
   if (own && own.state === 'verifying') return { needsLead: false, text: 'merge verifying' };
   if (t.mergeError !== 'unverified' && !(own && own.state === 'unverified')) return null;
   const cause = (own && own.cause) || holdCauseWords((t.mergeHold || {}).cause);
@@ -350,14 +355,16 @@ function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return !!e && e.code === 'EPERM'; }
 }
 
-function heldLines(holds, now, age) {
+function heldLines(holds, { root, team, rows, now, age }) {
   return holds.map((h) => {
-    const m = h.merges[0] || {};
-    const id = m.ticket || '<id>';
+    const own = h.merges.find((m) => m.team === team && m.teamRoot === root);
+    const m = own || h.merges[0] || {};
+    const waiting = rows.find((t) => t.mergeWaiting === 'trunk-held' && (t.mergeWaitingHold || {}).ref === `refs/heads/${h.ref}`);
+    const id = (own && own.ticket) || (waiting && waiting.id) || (m.team ? null : '<id>');
     const unhold = `[agent:task unhold ${id}] <reason>`;
     if (h.state === 'unreadable') return `\n${h.ref} is held: its merge-hold record cannot be read, which counts as held — ${unhold}`;
     return `\n${h.ref} is held: ${m.ticket || 'no ticket'}${m.team ? ` of team ${m.team}` : ''}, ${h.state}${h.cause ? ` (${h.cause})` : ''}, since ${h.since === null ? 'an unrecorded time' : `${new Date(h.since).toISOString()} (${age(now - h.since)})`} — `
-      + `${h.live ? 'that run ends the hold itself; if it is gone: ' : ''}[agent:task verify ${id}] or ${unhold}`;
+      + `${h.live ? 'that run ends the hold itself; if it is gone: ' : ''}${id ? `[agent:task verify ${id}] or ${unhold}` : `the lead of team ${m.team} ends the hold`}`;
   }).join('');
 }
 
@@ -408,15 +415,15 @@ function doTickets(payload) {
   }
   const othersLine = [...others].map(([name, n]) => `\n(+${n} rows of team ${name})`).join('');
   tickets = tickets.filter((t) => t && mine(t));
-  const now = Date.now();
-  const holds = heldRefs(team.root, { fs, host: os.hostname(), hostId: readHostId(), isAlive: pidAlive, now });
-  const heldBlock = filter === 'open' ? heldLines(holds, now, humanizeAge) : '';
-  if (!tickets.length) say(`team ${team.name}: no tickets${heldBlock}${othersLine}`);
   tickets.sort((a, b) => {
     const na = Number(String(a.id).replace(/^t/, '')) || 0;
     const nb = Number(String(b.id).replace(/^t/, '')) || 0;
     return na - nb;
   });
+  const now = Date.now();
+  const holds = heldRefs(team.root, { fs, host: os.hostname(), hostId: readHostId(), isAlive: pidAlive, now });
+  const heldBlock = filter === 'open' ? heldLines(holds, { root: team.root, team: team.name, rows: tickets, now, age: humanizeAge }) : '';
+  if (!tickets.length) say(`team ${team.name}: no tickets${heldBlock}${othersLine}`);
   const shown = filter === 'all' ? tickets : tickets.filter((t) => t.state === filter);
   // Mirrors _taskList's `shownFor`: `assignee` is a delivery-time pin to a
   // concrete seat, while the ROLE is what the lead filed the ticket under and

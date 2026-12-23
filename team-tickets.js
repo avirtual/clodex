@@ -12381,7 +12381,7 @@ function createTicketMethods(deps, shared) {
       const mine = own ? this._ownRowFilter({ ...team, name: own }) : () => true;
       const tickets = board.filter(mine);
       const holds = mergeHold ? mergeHold.held(team.root, now) : [];
-      const heldBlock = filter === 'open' ? heldLines(holds, now, humanizeAge) : '';
+      const heldBlock = filter === 'open' ? heldLines(holds, { root: team.root, team: team.name, rows: tickets, now, age: humanizeAge }) : '';
       const others = new Map();
       if (own) {
         for (const t of board) {
