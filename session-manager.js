@@ -6421,6 +6421,7 @@ function createSessionManager(deps) {
       this._sendToSession(name, 'session-activity', name, state, !!notify);
       if (typeof onActivity === 'function') { try { onActivity(name, state, !!notify); } catch {} }
       if (getRemoteServer()) { try { getRemoteServer().notifyActivity(name, state, notify, s && typeof s.activityTs === 'number' ? s.activityTs : null); } catch {} }
+      if (s && state === 'idle' && notify) this._retireHandAtTurnEnd(s);
       if (!notify || (s && s.turnFailed)) return;
       const owningWin = this.windowForSession(name);
       if (!owningWin || !owningWin.isFocused()) {

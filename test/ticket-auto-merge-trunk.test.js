@@ -207,7 +207,7 @@ test('staging: with stage-1 checked out in a foreign worktree, the merge escalat
     `EVIDENCE: the checkout of the staging branch stage-1 at ${stagingTree} could not be prepared: ${refusal}`,
     'ALREADY TRIED: nothing was merged; tl-1 still waits to land on stage-1',
     '',
-    'Nothing was torn down — the worktree, the branch and the seat are exactly as they were.',
+    'Nothing was torn down — the worktree and the branch are exactly as they were.',
   ].join('\n'));
   assert.strictEqual(git(repo.dir, ['rev-parse', 'stage-1']), repo.baseSha, 'stage-1 did not move');
   assert.strictEqual(f.masterHead(), repo.baseSha, 'master did not move');

@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A ticket's hand is retired once its work is accepted, or when it has sat idle through review; rework starts a fresh hand on the same branch, so finished hands no longer hold slots.
+
 ## 5.278.0 — 2026-12-23
 
 - The ticket boards (`task list`, `clodex-team tickets` and the tickets viewer) now mark a merge that is being tested, left unverified (with the cause) or waiting behind another one, and `task list` names each held branch and who can end its hold; a merge that passed only on a second run shows the tests that failed first on the done list.

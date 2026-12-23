@@ -686,5 +686,5 @@ module.exports = {
   AUTO_COMPACT, headroomBand, shouldAutoCompact, autoCompactDecision, isHumanPtyInput,
   draftChunkSignal, isDraftOpen, pasteModeSignal, PASTE_START, PASTE_END,
   versionSeverity, updateApplies, releaseAgeInfo,
-  DM_HOLD_IDLE_MS, peerStatusLabel, shouldHoldDm, fmtWaitAge, parkedWaitingClause,
+  DM_HOLD_IDLE_MS, warmthNow, peerStatusLabel, shouldHoldDm, fmtWaitAge, parkedWaitingClause,
 };

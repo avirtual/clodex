@@ -1288,7 +1288,7 @@ test('the two scanners are DISJOINT the other way: the phrase scan catches what 
 
 test('the lead-facing reassurance has exactly ONE source', () => {
   const src = realSource();
-  const lit = 'Nothing was torn down — the worktree, the branch and the seat are exactly as they were.';
+  const lit = 'Nothing was torn down — the worktree and the branch are exactly as they were.';
   const body = src.split('\n')
     .filter((l) => !COMMENT_LINE.test(l))
     .join('\n');
