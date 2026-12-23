@@ -49,7 +49,7 @@ Just type: any sentence is answered, and the Assistant works out which project i
 
 A project's conversation does not hold every record. It starts from the scope's card, the open and most recent records whole and a metadata index of the rest, at most 48000 bytes; each message adds up to 8 records ranked against its words, and the Assistant looks up the rest with its `records` tool (see [What a thread holds](assistant-chat.md#what-a-thread-holds)). An answer that cites a record the host never named to it in this conversation (its prompt, its messages, the results of its tools) shows a dim line `cited without reading: <ids>`; one named only inside the text of another record it read shows `cited from a mention, not read: <ids>`, on the same line.
 
-The Assistant is instructed to cite per statement, to search a second way before it says it could not find a record and to say what it searched, to name who relayed a claim, and to keep what was decided apart from what is built. When no owner is on record it says so instead of guessing. When "it" or "that one" is unclear after your previous message, it asks which one.
+The Assistant is instructed to cite per statement the record that holds the detail, to put an open question or conflict first with each side and its date, to say when an old record is the newest it found, to search a second way before it says it could not find a record and to say what it searched, to name who relayed a claim, and to keep what was decided apart from what is built. When no owner is on record it says so instead of guessing. When "it" or "that one" is unclear after your previous message, it asks which one.
 
 Each member answers one message at a time, but different members answer at the same time: a second question about another project does not wait behind a long answer. A second message to a member that is still answering waits for it and is answered in the order you sent them. **Stop** ends the answer of the conversation selected in the console, or of the member named, and leaves the others running; when the selected conversation is not answering, it stops every answer that is running. Each working mark has its own **Stop** for that member. A `/challenge` about a project waits for that project's answer in progress, like a second message. Switching acting to **Off** stops every answer and every member, including one that is still starting. The router is not a member and stays up.
 
@@ -133,7 +133,7 @@ The switch in the header sets acting:
 | **Dry** | logged as it would be sent; nothing is delivered |
 | **Off** | refused; every running answer is stopped |
 
-A message you ask for is passed on with only what you said. When the seat you name cannot be reached, the Assistant says so and offers the route through its lead; after a refused or failed send it says that nothing was sent, or that this is not known when the result does not tell.
+A message you ask for is passed on with only what you said. For a seat that is not a lead, or is on another machine, the Assistant tries the direct route once where it has one; when there is none or it is refused, it says so and offers the route through the lead; after a refused or failed send it says that nothing was sent, or that this is not known when the result does not tell.
 
 A first **Enable** sets acting to **Dry**. A `stop` file in `~/.clodex/assistant/` forces **Off**. Every act and every refusal is listed in the **Activity** tab with its cause.
 
