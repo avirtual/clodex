@@ -98,7 +98,7 @@ A re-run that gives no time prints `SLOW (re-run gave no time): <n>ms <name> —
 
 ## A hand's own run includes the tests that scan a changed folder
 
-`OWN_TREE_READERS` in `scripts/clodex-run-tests.js` maps each folder a test scans (`test/`, `renderer/`, `plugins/`, `docs/`, `test/fixtures/`, the library kits, root `*.js` and others) to those tests, and an `own` run adds every one listed for a folder holding a changed, added or deleted file. `test/own-tree-readers.test.js` fails, naming the file, when a test that scans a repo folder is in neither that table nor `OWN_SCANNERS`.
+`OWN_TREE_READERS` in `scripts/clodex-run-tests.js` maps each folder a test scans (`test/`, `renderer/`, `plugins/`, `docs/`, `test/fixtures/`, the library kits, root `*.js` and others) to those tests, and an `own` run adds every one listed for a folder holding a changed, added or deleted file. `test/own-tree-readers.test.js` fails, naming the file, when a test that scans a repo folder is in neither that table nor `OWN_SCANNERS`. One row is not a scan: the `ticket-loop-verify-*` files reach their modules through `test/helpers/ticket-loop-verify-fixture.js`, which `selectOwnTests` does not follow, so the row lists those modules and the same test fails when the helper requires one that is missing.
 
 ## Scratch directories live under one root
 

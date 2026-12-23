@@ -13,7 +13,7 @@ const {
 
 test('mkLoop injects every dep team-tickets.js reads', () => {
   // t574: eight were missing, and six of those were unreachable from any subject
-  // in this file — the gap and the coverage hole hid each other, which is exactly
+  // using mkLoop — the gap and the coverage hole hid each other, which is exactly
   // why this is checked structurally instead of by a subject that happens to
   // reach the path.
   const f = mkLoop({ repo: mkRepo() });
@@ -24,7 +24,7 @@ test('mkLoop injects every dep team-tickets.js reads', () => {
     // Left unset on purpose so every subject exercises the SHIPPED timeout; only
     // the hang subject passes one, through mkLoop's `suiteTimeoutMs`.
     // gatherTeam is optional in that same sense: it is reached only from
-    // _handleTeam's gather case, which no subject in this file drives — every
+    // _handleTeam's gather case, which no subject using mkLoop drives — every
     // one here is about the ticket loop.
     // The team-metadata deps are optional in that same sense: createTeam,
     // kitCatalog and resolveKit are read only by _handleTeamCreate, setLead only

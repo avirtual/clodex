@@ -132,13 +132,8 @@ test('an unresolvable task dir escalates BEFORE the diff is computed, not after'
   // absences, because the first draft of this message prescribed `task edit`
   // (no such verb in parseTask) and "re-run task done" (refused — the ticket is
   // already done), and this pin locked that dead end in instead of catching it.
-  // NOT `reject`. This pin asserted it until t406, and it contradicted the MF2
-  // subject below — which asserts this same arm must say "Re-closing alone will
-  // NOT help … Correct the spec", i.e. do NOT reject. Two subjects in one file
-  // prescribing opposite routes, green only because the evidence string still
-  // carried a stale `reject` the arm had already stopped recommending. What the
-  // message must name is a verb that EXISTS and terminates; which verb is the
-  // arm's call, and it is pinned there.
+  // NOT `reject`. What the message must name is a verb that EXISTS and
+  // terminates; which verb is the arm's call.
   assert.match(esc[0].body, /\[agent:task done t1\]/, 'the recovery names the verb the spec arm actually prescribes');
   assert.doesNotMatch(esc[0].body, /task edit/, 'there is no `edit` verb in the task grammar');
   assert.doesNotMatch(esc[0].body, /re-run `?task done/, 'and `done` is refused on an already-done ticket');

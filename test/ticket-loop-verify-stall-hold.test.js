@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fsReal = require('node:fs');
 const pathReal = require('node:path');
 const { ticketInFlight } = require('../tickets-store');
-// The REAL parser for the t384 subjects below, for the same reason: these
+// The REAL parser for the t384 subjects below: these
 // fixtures feed `ps` output verbatim off a live observation, and a hand-computed
 // millisecond value here would agree with a wrong parser forever.
 const { parseCpuTime } = require('../stall-evidence');

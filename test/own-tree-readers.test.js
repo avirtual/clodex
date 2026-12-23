@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const REPO = path.join(__dirname, '..');
-const { OWN_SCANNERS, OWN_TREE_READERS, TEST_ROOTS } = require('../scripts/clodex-run-tests');
+const { OWN_SCANNERS, OWN_TREE_READERS, TEST_ROOTS, ownTreeReaders } = require('../scripts/clodex-run-tests');
 
 const SCAN = /readdirSync|readdir\(|opendirSync|ls-files|globSync|\bglob\(|ls-tree|'grep', '-/;
 const IDENT = /[A-Za-z_$][\w$]*/g;
@@ -117,4 +117,18 @@ test('OWN_TREE_READERS names files that exist and none that OWN_SCANNERS already
   assert.ok(tests.length > 30, `ENTER: the table read ${tests.length} entries`);
   assert.deepStrictEqual(tests.filter((t) => !fs.existsSync(path.join(REPO, t))), []);
   assert.deepStrictEqual(tests.filter((t) => OWN_SCANNERS.includes(t)), []);
+});
+
+test('every module the ticket-loop-verify fixture requires selects every ticket-loop-verify file', () => {
+  const files = fs.readdirSync(path.join(REPO, 'test')).filter((f) => /^ticket-loop-verify-.*\.test\.js$/.test(f)).map((f) => `test/${f}`).sort();
+  const helper = fs.readFileSync(path.join(REPO, 'test/helpers/ticket-loop-verify-fixture.js'), 'utf8');
+  const required = [...helper.matchAll(/require\('(\.\.?\/[^']+)'\)/g)].map((m) => `${path.posix.join('test/helpers', m[1])}.js`);
+  const modules = [...new Set([...required, 'team-tickets.js'])];
+  assert.ok(files.includes('test/ticket-loop-verify-rejection.test.js'), `ENTER: found ${files.length} split files`);
+  assert.ok(modules.includes('session-manager.js') && modules.includes('test/lib/tmp-roots.js'), `ENTER: read ${modules.length} requires`);
+  assert.deepStrictEqual(modules.filter((m) => !fs.existsSync(path.join(REPO, m))), []);
+  for (const m of modules) {
+    const own = ownTreeReaders(m);
+    assert.deepStrictEqual(files.filter((f) => !own.includes(f)), [], `a changed ${m} must select them`);
+  }
 });
