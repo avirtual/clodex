@@ -18,7 +18,7 @@ This list is for the API account. On the Claude plan the needs are different: se
 
 ## Backend
 
-The console header's **Backend** control chooses the account the Assistant's model requests run on. It is `backend` in `config.json` and can be changed only at the desktop: the web and phone surfaces show no control, and a change sent from there is refused.
+The **Backend** control in the console's **Settings** panel chooses the account the Assistant's model requests run on. It is `backend` in `config.json` and can be changed only at the desktop: the web and phone surfaces show no control, and a change sent from there is refused.
 
 - **API account** (`api`, the default): clodent, paid by the `api` account, as above.
 - **Claude plan** (`plan`): your own `claude` program (2.1.355 or newer) on your subscription login. Each turn is one `claude` process, started ahead of time. It takes no API key: a key variable in its environment, or a key source the CLI reports, refuses the start.
@@ -27,7 +27,7 @@ Changing it takes effect at once: running and waiting answers are stopped, all p
 
 **What is off on the plan.** Scheduled checks are not run, `/review` is refused, and the router is not started: a message you do not address with `@` is placed as when the router fails (step 5 [below](#who-answers-a-message)). The plan's processes do not go through wirescope.
 
-**What a stop looks like.** When the plan cannot be used (no login, a limit reached, `claude` missing or too old, a tool list or key source the host does not allow), the console shows "stopped" beside the control, the cause in one sentence, for a limit with the time it resets, and a **Switch to API account** button. The Assistant never moves to the API account by itself. You can still send a message: it is tried again, and an answer clears the stop. While stopped, a lead's late reply starts no turn and is shown to you as the lead wrote it. A busy server or another failed turn is an error on that one answer, not a stop.
+**What a stop looks like.** When the plan cannot be used (no login, a limit reached, `claude` missing or too old, a tool list or key source the host does not allow), the panel shows "stopped" and the cause under the control, and the console shows the cause in one sentence, for a limit with the time it resets, and a **Switch to API account** button. The Assistant never moves to the API account by itself. You can still send a message: it is tried again, and an answer clears the stop. While stopped, a lead's late reply starts no turn and is shown to you as the lead wrote it. A busy server or another failed turn is an error on that one answer, not a stop.
 
 ### Spend
 
@@ -125,7 +125,7 @@ What it can tell about releases is read from the team's project checkout, withou
 
 ## Acting
 
-The switch in the header sets acting:
+The **Acting** switch in the console's **Settings** panel sets acting:
 
 | Position | What happens to a status request or a message to a lead |
 |---|---|
@@ -193,7 +193,7 @@ The Members tab shows the time and result of each member's last check (nothing f
 
 ## From the phone
 
-The phone page (the remote server, Preferences `remoteEnabled`) shows an **Assistant** row once you tick **Reachable from the phone** in the console's header; off by default, stored as `phone` in `config.json`. It shows the conversation (your messages, the answers, the automation notes, the stopped replies, and the host's permission request blocks) and sends a message. It has no settings and no Members view, and it shows no activity, actions, costs or errors: those stay on the desktop.
+The phone page (the remote server, Preferences `remoteEnabled`) shows an **Assistant** row once you tick **Reachable from the phone** in the console's **Settings** panel; off by default, stored as `phone` in `config.json`. It shows the conversation (your messages, the answers, the automation notes, the stopped replies, and the host's permission request blocks) and sends a message. It has no settings and no Members view, and it shows no activity, actions, costs or errors: those stay on the desktop.
 
 A message from the phone runs exactly like one typed at the desktop: the same routing and acting rules. The page makes a request id before it sends and, after a failed or uncertain send, retries with the same id; an id already seen (the newest 500, kept in `phone-requests.jsonl`) is answered `known` and never runs again, also after a restart. The log marks such a message `surface: web` with its `requestId`. `node scripts/assistant-chat.js --tools <team>` takes `/submit <id> <text>` to send one the same way.
 

@@ -24,6 +24,9 @@ const BACKENDS = [
   { value: 'plan', label: 'Claude plan', tip: 'Answers use your Claude subscription login; scheduled checks are off.' },
 ];
 
+const PHONE_LABEL = 'Reachable from the phone';
+const PHONE_TIP = 'Shows the Assistant on the phone page.';
+
 const REFUSALS = {
   'no-thread': 'no thread: start with @scope',
   'unknown-thread': 'unknown thread',
@@ -398,6 +401,17 @@ function backendView(state) {
   return { options: BACKENDS.map((o) => ({ ...o, on: o.value === id })), line: parts.join(' · '), switchTo: (b && b.failed && b.failed.switchTo) || null };
 }
 
+function settingsSummary(state, { web = false } = {}) {
+  const s = state || {};
+  const chosen = (view) => (view.find((o) => o.on) || {}).label;
+  const acting = chosen(actingView(s.acting));
+  return [
+    acting && `Acting ${acting.toLowerCase()}`,
+    s.models && chosen(operatorModelView(s.models).options),
+    !web && s.backend && chosen(backendView(s).options),
+  ].filter(Boolean).join(' · ');
+}
+
 function threadOptions(state) {
   const out = [];
   for (const s of (state && Array.isArray(state.scopes) ? state.scopes : [])) {
@@ -575,40 +589,63 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   const head = el('div', 'assistant-head');
   const tabLog = button('assistant-tab', 'Conversation', () => setView('log'));
   const tabAct = button('assistant-tab', 'Activity', () => setView('activity'));
-  const acting = el('div', 'assistant-acting');
-  const actingLabel = el('span', 'assistant-acting-label', 'Acting');
+  const tabSpend = button('assistant-tab', 'Spend', () => setView('spend'));
+  const tabMembers = button('assistant-tab', 'Members', () => setView('members'));
+  const summary = el('span', 'assistant-summary');
+  const stop = button('assistant-stop', 'Stop', () => stopShown());
+  const settingsBtn = button('assistant-settings-btn', 'Settings', () => (settingsOpen ? closeSettings({ refocus: true }) : openSettings()));
+  settingsBtn.ariaHasPopup = 'dialog';
+  settingsBtn.ariaExpanded = 'false';
+  head.append(tabLog, tabAct, tabSpend, tabMembers, summary, stop, settingsBtn);
+
+  let settingsOpen = false;
+  const rowRefusals = {};
+  const settingRow = (key, cls, label, choices, below) => {
+    const row = el('div', `assistant-setting ${cls}`);
+    const bar = el('div', 'assistant-setting-choices');
+    bar.append(...choices);
+    const body = el('div', 'assistant-setting-body');
+    rowRefusals[key] = el('div', 'assistant-refusal assistant-setting-refusal');
+    body.append(bar, ...below, rowRefusals[key]);
+    row.append(el('span', 'assistant-setting-label', label), body);
+    return row;
+  };
+  const tipLines = (options) => options.map((o) => el('div', 'assistant-setting-desc', `${o.label}: ${o.tip}`));
+
   const actingButtons = ACTING.map((a) => {
     const b = button('assistant-acting-opt', a.label, () => setActing(a.value), a.tip);
     b.dataset.value = a.value;
     return b;
   });
-  acting.append(actingLabel, ...actingButtons);
-  const phone = el('label', 'assistant-phone', 'Reachable from the phone');
-  const phoneBox = el('input', 'assistant-phone-box');
-  phoneBox.type = 'checkbox';
-  phoneBox.addEventListener('change', () => setPhone(phoneBox.checked === true));
-  phone.append(phoneBox);
-  const opModel = el('div', 'assistant-acting assistant-opmodel');
-  const opModelLabel = el('span', 'assistant-acting-label', 'Your questions');
+  const acting = settingRow('acting', 'assistant-acting', 'Acting', actingButtons, tipLines(ACTING));
   const opModelButtons = OPERATOR_MODELS.map((o) => {
     const b = button('assistant-acting-opt', o.label, () => setOperatorModel(o.value), o.tip);
     b.dataset.model = o.value;
     return b;
   });
-  const opModelLine = el('span', 'assistant-acting-label assistant-opmodel-line');
-  opModel.append(opModelLabel, ...opModelButtons, opModelLine);
-  const backend = el('div', 'assistant-acting assistant-backend');
+  const opModelLine = el('div', 'assistant-setting-desc assistant-opmodel-line');
+  const opModel = settingRow('model', 'assistant-opmodel', 'Model for your questions', opModelButtons, [opModelLine]);
   const backendButtons = BACKENDS.map((o) => {
     const b = button('assistant-acting-opt', o.label, () => setBackend(o.value), o.tip);
     b.dataset.backend = o.value;
     return b;
   });
-  const backendLine = el('span', 'assistant-acting-label assistant-backend-line');
-  backend.append(el('span', 'assistant-acting-label', 'Backend'), ...backendButtons, backendLine);
-  const tabSpend = button('assistant-tab', 'Spend', () => setView('spend'));
-  const tabMembers = button('assistant-tab', 'Members', () => setView('members'));
-  const stop = button('assistant-stop', 'Stop', () => stopShown());
-  head.append(tabLog, tabAct, tabSpend, tabMembers, acting, opModel, ...(web ? [] : [backend]), phone, stop);
+  const backendLine = el('div', 'assistant-setting-status assistant-backend-line');
+  const backend = settingRow('backend', 'assistant-backend', 'Backend', backendButtons, [...tipLines(BACKENDS), backendLine]);
+  const phoneBox = el('input', 'assistant-phone-box');
+  phoneBox.type = 'checkbox';
+  phoneBox.ariaLabel = PHONE_LABEL;
+  phoneBox.addEventListener('change', () => setPhone(phoneBox.checked === true));
+  const phoneState = el('span', 'assistant-phone-state');
+  const phoneChoice = el('label', 'assistant-phone-choice');
+  phoneChoice.append(phoneBox, phoneState);
+  const phone = settingRow('phone', 'assistant-phone', PHONE_LABEL, [phoneChoice], [el('div', 'assistant-setting-desc', PHONE_TIP)]);
+  const settings = el('div', 'assistant-settings');
+  settings.role = 'dialog';
+  settings.ariaLabel = 'Assistant settings';
+  settings.tabIndex = -1;
+  settings.hidden = true;
+  settings.append(acting, opModel, ...(web ? [] : [backend]), phone);
 
   const needs = el('div', 'assistant-needs');
   const needsMsg = el('span', 'assistant-needs-text');
@@ -659,7 +696,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   });
 
   const cost = el('div', 'assistant-cost');
-  root.replaceChildren(head, needs, card, logView, actView, spendView, membersView, composer, cost);
+  root.replaceChildren(head, settings, needs,card, logView, actView, spendView, membersView, composer, cost);
 
   function send() {
     const text = input.value.trim();
@@ -719,33 +756,56 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     if (i >= 0) local.splice(i, 1);
   }
 
-  function setActing(value) {
-    return call('opAssistantSetConfig', { acting: value }).then((r) => {
-      refusal.textContent = r && r.ok === false ? `Acting not changed: ${(r.problems || []).join('; ') || refusalText(r)}` : '';
+  function clearRowRefusals() {
+    for (const line of Object.values(rowRefusals)) line.textContent = '';
+  }
+
+  function applySetting(key, name, patch) {
+    return call('opAssistantSetConfig', patch).then((r) => {
+      const text = r && r.ok === false ? `${name} not changed: ${(r.problems || []).join('; ') || refusalText(r)}` : '';
+      clearRowRefusals();
+      refusal.textContent = settingsOpen ? '' : text;
+      if (settingsOpen) rowRefusals[key].textContent = text;
       return refreshState();
     });
   }
 
-  function setPhone(on) {
-    return call('opAssistantSetConfig', { phone: on }).then((r) => {
-      refusal.textContent = r && r.ok === false ? `Phone setting not changed: ${(r.problems || []).join('; ') || refusalText(r)}` : '';
-      return refreshState();
-    });
+  const setActing = (value) => applySetting('acting', 'Acting', { acting: value });
+  const setPhone = (on) => applySetting('phone', 'Phone setting', { phone: on });
+  const setOperatorModel = (value) => applySetting('model', 'Model', { operatorModel: value });
+  const setBackend = (value) => applySetting('backend', 'Backend', { backend: value });
+
+  function paintSettings() {
+    settings.hidden = !settingsOpen;
+    settingsBtn.ariaExpanded = String(settingsOpen);
+    settingsBtn.classList.toggle('on', settingsOpen);
   }
 
-  function setOperatorModel(value) {
-    return call('opAssistantSetConfig', { operatorModel: value }).then((r) => {
-      refusal.textContent = r && r.ok === false ? `Model not changed: ${(r.problems || []).join('; ') || refusalText(r)}` : '';
-      return refreshState();
-    });
+  function openSettings() {
+    show();
+    if (!settingsOpen) clearRowRefusals();
+    settingsOpen = !(st && st.enabled === false);
+    paintSettings();
+    if (settingsOpen) settings.focus();
   }
 
-  function setBackend(value) {
-    return call('opAssistantSetConfig', { backend: value }).then((r) => {
-      refusal.textContent = r && r.ok === false ? `Backend not changed: ${(r.problems || []).join('; ') || refusalText(r)}` : '';
-      return refreshState();
-    });
+  function closeSettings({ refocus = false } = {}) {
+    if (!settingsOpen) return;
+    settingsOpen = false;
+    paintSettings();
+    if (refocus) settingsBtn.focus();
   }
+
+  doc.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') closeSettings({ refocus: true });
+  });
+  doc.addEventListener('mousedown', (ev) => {
+    if (!settingsOpen || settings.contains(ev.target) || settingsBtn.contains(ev.target)) return;
+    closeSettings({ refocus: true });
+    doc.addEventListener('mouseup', () => {
+      if (up && doc.activeElement === doc.body) settingsBtn.focus();
+    }, { once: true });
+  });
 
   function compose(text) {
     input.value = text;
@@ -809,7 +869,10 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     head.hidden = off;
     composer.hidden = off;
     cost.hidden = off;
-    if (off) card.hidden = true;
+    if (off) {
+      card.hidden = true;
+      closeSettings();
+    }
     logView.hidden = off || view !== 'log';
     actView.hidden = off || view !== 'activity';
     spendView.hidden = off || view !== 'spend';
@@ -824,7 +887,10 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     needs.hidden = !msg;
     enable.hidden = s.enabled !== false;
     for (const b of actingButtons) b.classList.toggle('on', b.dataset.value === s.acting);
+    summary.textContent = settingsSummary(s, { web });
+    summary.title = summary.textContent;
     phoneBox.checked = s.phone === true;
+    phoneState.textContent = s.phone === true ? 'On' : 'Off';
     phone.hidden = s.enabled !== true;
     const mv = operatorModelView(s.models);
     for (const b of opModelButtons) b.classList.toggle('on', mv.options.some((o) => o.on && o.value === b.dataset.model));
@@ -832,7 +898,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
     opModel.hidden = s.enabled !== true || !s.models;
     const bv = backendView(s);
     for (const b of backendButtons) b.classList.toggle('on', bv.options.some((o) => o.on && o.value === b.dataset.backend));
-    backendLine.textContent = bv.line;
+    backendLine.textContent = [bv.line, s.backend && s.backend.failed && s.backend.failed.text].filter(Boolean).join(' · ');
     backend.hidden = s.enabled !== true || !s.backend;
     toApi.hidden = s.enabled !== true || !bv.switchTo;
     stop.hidden = s.proc !== 'busy';
@@ -1148,6 +1214,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   function hide() {
     if (!up) return;
     up = false;
+    closeSettings();
     workRow.classList.remove('assistant-up');
     paintEntry();
     onHide();
@@ -1159,7 +1226,7 @@ function mountAssistantConsole({ api, doc, timeOf = localTime, onShow = () => {}
   paintEntry();
   refreshState();
 
-  return { show, hide, isUp: () => up, onChanged, send, setActing };
+  return { show, hide, isUp: () => up, isAvailable: () => !entryEl.hidden, openSettings, onChanged, send, setActing };
 }
 
 module.exports = {
@@ -1176,6 +1243,7 @@ module.exports = {
   actingView,
   operatorModelView,
   backendView,
+  settingsSummary,
   threadOptions,
   needsText,
   workingMarks,

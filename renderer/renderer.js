@@ -9796,6 +9796,7 @@ async function openPrefs(group = null) {
   if (prefsParkWake) prefsParkWake.checked = Number.isInteger(s.parkWakeHours) && s.parkWakeHours > 0;
   if (prefsParkWakeHours) prefsParkWakeHours.value = String(Number.isInteger(s.parkWakeHours) && s.parkWakeHours > 0 ? s.parkWakeHours : 12);
   if (prefsDmRetainDays) prefsDmRetainDays.value = String(s.dmStore && Number.isInteger(s.dmStore.retainDays) ? s.dmStore.retainDays : 90);
+  prefsAssistantRow.hidden = !(assistantConsole && assistantConsole.isAvailable());
   restorePrefsGroups();
   if (group) for (const g of prefsGroups()) { if (g.dataset.group === group) g.open = true; }
   applyPrefsGate();
@@ -9873,6 +9874,12 @@ if (setupOverlay) {
 
 const prefsRunSetup = document.getElementById('prefs-run-setup');
 if (prefsRunSetup) prefsRunSetup.addEventListener('click', () => openSetupDialog({ fromPrefs: true }));
+
+const prefsAssistantRow = document.getElementById('prefs-assistant-row');
+document.getElementById('prefs-assistant-open').addEventListener('click', () => {
+  closePrefs();
+  assistantConsole.openSettings();
+});
 
 function collectChecked(container) {
   return [...container.querySelectorAll('input[type="checkbox"]:checked')].map(el => el.value);

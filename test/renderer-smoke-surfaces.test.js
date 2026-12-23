@@ -12,7 +12,7 @@ const openChannels = [...new Set(API_CONTRACT
   .map((e) => e.channel))];
 
 test('the smoke opens the eleven menu dialogs by their contract channel', () => {
-  assert.deepStrictEqual(SURFACES.map((s) => [s.name, s.channel]), [
+  assert.deepStrictEqual(SURFACES.filter((s) => !s.clicks).map((s) => [s.name, s.channel]), [
     ['New Session', 'request-open-new-dialog'],
     ['Sandbox', 'request-open-sandbox-dialog'],
     ['Peers', 'request-open-peers-dialog'],
@@ -24,6 +24,13 @@ test('the smoke opens the eleven menu dialogs by their contract channel', () => 
     ['Preferences', 'request-open-preferences'],
     ['Help', 'request-open-help'],
     ['Messages', 'request-open-messages'],
+  ]);
+});
+
+test('two more surfaces open the Assistant settings panel, from the console header and from Preferences', () => {
+  assert.deepStrictEqual(SURFACES.filter((s) => s.clicks), [
+    { name: 'Assistant Settings', clicks: ['#assistant-entry', '.assistant-settings-btn'], root: '.assistant-settings', close: '.assistant-settings-btn', alsoVisible: '#assistant-console' },
+    { name: 'Assistant Settings from Preferences', channel: 'request-open-preferences', clicks: ['#prefs-assistant-open'], root: '.assistant-settings', close: '.assistant-settings-btn', alsoVisible: '#assistant-console' },
   ]);
 });
 
@@ -39,7 +46,7 @@ test('every request-open-* channel is either smoked or excluded with a reason', 
 
 test('no smoked or excluded channel is missing from the contract', () => {
   const known = new Set(openChannels);
-  for (const ch of [...SURFACES.map((s) => s.channel), ...Object.keys(OPEN_EXCLUSIONS)]) {
+  for (const ch of [...SURFACES.filter((s) => s.channel || !s.clicks).map((s) => s.channel), ...Object.keys(OPEN_EXCLUSIONS)]) {
     assert.ok(known.has(ch), `${ch} is not a request-open-* channel in api-contract.js`);
   }
 });
