@@ -7985,8 +7985,8 @@ for (const [what, pre, home, code, failing] of [
   });
 }
 
-test('t2976: with no usable pre-merge result the one run is not repeated by a verify or a boot once it ended, and is repeated when none ended', async () => {
-  for (const [pre, runs, kept] of [['uncounted', 1, UNMEASURED], ['oldRed', 1, 'trunk-red'], ['crash', 3, UNMEASURED]]) {
+for (const [pre, runs, kept] of [['uncounted', 1, UNMEASURED], ['oldRed', 1, 'trunk-red'], ['crash', 3, UNMEASURED]]) {
+  test(`t2976: a verify and a boot after a pre-merge run that was ${pre} make ${runs} run(s) there in all: only one that never ended is repeated`, async () => {
     const c = undecidedMerge({ gate: 'off' }, { homes: Array(4).fill('oldRed'), pre, bootTeams: true });
     await c.run();
     assert.deepStrictEqual([c.preRuns.length, holdOf(c.repo).cause.code], [1, kept], pre);
@@ -7997,8 +7997,8 @@ test('t2976: with no usable pre-merge result the one run is not repeated by a ve
     await relaunch(c.f);
     assert.deepStrictEqual([c.homeRuns.length, c.preRuns.length, holdOf(c.repo).cause.code, holdOf(c.repo).auto], [4, runs, kept, { crash: 1 }], pre);
     assert.deepStrictEqual(worktreesLeft(c.repo), [1, 0]);
-  }
-});
+  });
+}
 
 test('t2976: a pre-merge run that throws, or whose checkout cannot be made, keeps the merge and leaves no checkout behind', async () => {
   for (const [breakIt, says] of [
