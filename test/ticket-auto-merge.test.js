@@ -181,11 +181,23 @@ function commitOnBranch(dir, branch, file, body) {
   return sha;
 }
 
+function plantedCheckout(stub) {
+  const real = require('../git-worktree').checkoutDetached;
+  return { checkoutDetached: async (o) => {
+    const r = await real(o);
+    if (r.ok && stub()) {
+      fsReal.mkdirSync(pathReal.join(r.path, 'scripts'), { recursive: true });
+      fsReal.writeFileSync(pathReal.join(r.path, 'scripts', 'run-tests.js'), SUITE_STUBS[stub()]);
+    }
+    return r;
+  } };
+}
+
 // `suite` is the runner planted in the ROOT checkout, because the post-merge run
 // verifies MASTER and runs there — not in the ticket's worktree, which is where
 // the loop's own verify step runs.
 // `gitOver` overrides individual gitWorktree functions.
-function mkMerge({ repo, ticketOver = {}, suite = 'green', gitOver = null, isAliveOver = null, bootTeams = false, extraDeps = {} } = {}) {
+function mkMerge({ repo, ticketOver = {}, suite = 'green', pre = 'green', gitOver = null, isAliveOver = null, bootTeams = false, extraDeps = {} } = {}) {
   fsReal.mkdirSync(pathReal.join(repo.dir, 'scripts'), { recursive: true });
   fsReal.mkdirSync(pathReal.join(repo.dir, 'node_modules'), { recursive: true });
   fsReal.writeFileSync(pathReal.join(repo.dir, 'scripts', 'run-tests.js'), SUITE_STUBS[suite]);
@@ -286,7 +298,7 @@ function mkMerge({ repo, ticketOver = {}, suite = 'green', gitOver = null, isAli
     setTeamWatchdog: manifest.setTeamWatchdog,
     setTeamTrunk: manifest.setTeamTrunk,
     // REAL, deliberately — see the header. The merge WRITES to this repo.
-    gitWorktree: gitOver ? { ...require('../git-worktree'), ...gitOver } : require('../git-worktree'),
+    gitWorktree: { ...require('../git-worktree'), ...plantedCheckout(() => f.pre), ...gitOver },
     mergeHold: require('./lib/merge-hold-fixture').testMergeHold(),
     childProcess: require('node:child_process'),
     countPending: require('../pending-store').countPending,
@@ -358,7 +370,8 @@ function mkMerge({ repo, ticketOver = {}, suite = 'green', gitOver = null, isAli
   }
   tstore.save(team.root, [ticket]);
 
-  return {
+  const f = {
+    pre,
     m, team, home, tstore, persistence, injected, gated, tags, broadcasts, created, seat, logs, deps,
     reminders,
     one: (id = 't1') => tstore.load(team.root).find((t) => t.id === id),
@@ -377,6 +390,7 @@ function mkMerge({ repo, ticketOver = {}, suite = 'green', gitOver = null, isAli
       return seat(name);
     },
   };
+  return f;
 }
 
 const ACCEPT = 'VERDICT: ACCEPT\n\nMUST-FIX\n(none)\n\nNITS\n- the comment could be shorter\n';
@@ -7344,11 +7358,13 @@ function ledgerRun(f, tree, { id = 'run-1', outcome = 'timeout', endedAgo = 30 *
   return new Date(ended).toISOString();
 }
 
-function undecidedMerge(testRunner = {}, { extraDeps = {}, during = () => {}, homes = [], bootTeams = false, result = { unknown: 'cancelled on runner', res: null, record: null } } = {}) {
+function undecidedMerge(testRunner = {}, { extraDeps = {}, during = () => {}, homes = [], pre = 'green', bootTeams = false, result = { unknown: 'cancelled on runner', res: null, record: null } } = {}) {
   const cp = require('node:child_process');
   const homeRuns = [];
-  const { repo, f, before, run } = landingFixture('green', { bootTeams, extraDeps: { ...extraDeps, childProcess: { ...cp, spawn: (...a) => {
-    if (String((a[1] || [])[0]).endsWith('run-tests.js')) {
+  const preRuns = [];
+  const { repo, f, before, run } = landingFixture('green', { pre, bootTeams, extraDeps: { ...extraDeps, childProcess: { ...cp, spawn: (...a) => {
+    if (/-pre-merge-[0-9a-f]{12}$/.test(a[2] && a[2].cwd)) preRuns.push(a[2].cwd);
+    else if (String((a[1] || [])[0]).endsWith('run-tests.js')) {
       if (homes[homeRuns.length]) plantRunner(repo, homes[homeRuns.length]);
       homeRuns.push(a[2].cwd);
     }
@@ -7362,7 +7378,7 @@ function undecidedMerge(testRunner = {}, { extraDeps = {}, during = () => {}, ho
   f.team.testRunner = { peer: 'runner-1', hands: 'off', gate: 'on', ...testRunner };
   f.team.dir = mkTmpRoot('clodex-box-merge-');
   require('../team-box').writeBox(f.team.dir, b.def);
-  return { repo, f, before, run, homeRuns, asked: () => asked };
+  return { repo, f, before, run, homeRuns, preRuns, asked: () => asked };
 }
 
 const SILENT = 'the runner did not decide (outcome unknown): cancelled on runner, and ';
