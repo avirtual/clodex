@@ -614,8 +614,9 @@ A federated dm may carry `ref:<token>` on its head (`[agent:dm name@peer ref:t18
   `raisedBy` `{seat, team, teamRoot, born}` (`born` = the seat's persisted
   `createdAt`, kept across restart and respawn, new for a re-created seat of the
   same name). It stays open until closed: an inbox reply (`markReplied`) closes it
-  `answered` by the operator; the desktop-only `notifications:handled` /
-  `notifications:reopen` IPC closes or reopens it as the operator.
+  `answered` by the operator; the `notifications:handled` /
+  `notifications:reopen` IPC, open to the desktop and to a web connection that can
+  type into seats (not the phone page), closes or reopens it as the operator.
   `[agent:shout resolve <id> withdrawn|superseded] <why>` is honoured only for the
   raiser (same seat, team, root and `born`) or the current lead of that team
   (`closedBy.onBehalf`); a seat can never set `answered` or `handled`. A close is

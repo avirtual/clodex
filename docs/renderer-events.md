@@ -1,12 +1,12 @@
 # Renderer event push surface — the other half of the browser contract
 
 The contract map for every event the main process pushes at a renderer.
-`preload.js` invoke/send is the request half of `window.api` (320 endpoints);
+`preload.js` invoke/send is the request half of `window.api` (321 endpoints);
 THIS is the push half. A browser frontend must receive each of these over WS
 exactly as the Electron renderer receives them over `ipcRenderer.on`.
 
 **Authoritative receiver list**: the `ipcRenderer.on(channel, …)` calls in
-`preload.js` (83 channels). This doc maps each to its emission point, its
+`preload.js` (84 channels). This doc maps each to its emission point, its
 payload shape (field NAMES, not full types), and the interception point a web
 host subscribes to.
 
@@ -130,6 +130,13 @@ today it already ends in `_broadcast`, so no change is needed.
 | Channel | Payload | Emitter(s) |
 |---|---|---|
 | `messages:changed` | `{id, ts, kind, from, fromPeer, to, toPeer, outcome, bytes}` — a message-store row was recorded or its outcome changed; metadata only, never the body or a snippet. Sent by session-manager `_broadcastToMessageReaders` to windows registered with `{ desktop: true }` (main.js) or `{ messages: true }` (web-host.js), so the phone SSE, the plugin event bus and peers never get it. The Messages view inserts or updates the row; the footer button counts new ones | engine (`withDmEvents` around `createDmStore`) |
+
+### Web host only (sent by web-host.js, no desktop emitter)
+
+| Channel | Payload | Emitter(s) |
+|---|---|---|
+| `session-finished` | `name` — a turn ended while no page of that seat's workspace had focus. Sent to every authed page, so a workspace with no page open still raises the notice; one `tag` per seat makes several pages show one. The desktop raises its own through `notifyOS` | web-host `notify`, from the headless `notifyOS` seam |
+| `open-workspace` | `workspaceId` — the page navigates there; handled in renderer/web/api-shim.js, never reaches a subscriber | web-host `revealSession`, `closeWorkspaceWindow` |
 
 ## C. Sender-token channels (Phase-1 opaque token)
 

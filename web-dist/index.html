@@ -12936,6 +12936,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         { name: "onSessionExit", kind: "on", channel: "session-exit" },
         { name: "onIpcMessage", kind: "on", channel: "ipc-message" },
         { name: "onSessionActivity", kind: "on", channel: "session-activity" },
+        { name: "onSessionFinished", kind: "on", channel: "session-finished" },
         // The seat's queued drawer attachments went out with a submit. The status
         // line claims a delivery BEFORE it happens (the queue is drained by the CLI's
         // own hook, which the app cannot observe directly), so this is what makes
@@ -13250,6 +13251,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         { name: "currentWorkspace", kind: "invoke", channel: "workspace:current" },
         { name: "setWorkspaceName", kind: "invoke", channel: "workspace:setName" },
         { name: "newWorkspace", kind: "invoke", channel: "workspace:new" },
+        { name: "deleteWorkspace", kind: "invoke", channel: "workspace:delete" },
         // Scoped env vars for wrapper PTYs (T46). get returns secrets MASKED
         // ({ key, secret:true, hasValue:true } — never the value); set/delete mutate
         // the global-or-workspace scope store. scope arg is 'global' or a workspaceId.
@@ -13320,535 +13322,6 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         { name: "onMessagesChanged", kind: "on", channel: "messages:changed" }
       ];
       module.exports = { API_CONTRACT };
-    }
-  });
-
-  // renderer/web/api-shim.js
-  var require_api_shim = __commonJS({
-    "renderer/web/api-shim.js"(exports, module) {
-      "use strict";
-      var { API_CONTRACT } = require_api_contract();
-      var PARAMS = new URLSearchParams(location.search);
-      var TOKEN = PARAMS.get("token") || null;
-      var WORKSPACE = PARAMS.get("workspace") || "default";
-      var WIRESCOPE_PORT = (() => {
-        const raw = PARAMS.get("wirescope") || "";
-        if (!/^\d{1,5}$/.test(raw)) return null;
-        const n = Number(raw);
-        return n > 0 && n <= 65535 ? n : null;
-      })();
-      var WIRESCOPE_LOCAL_BASE = WIRESCOPE_PORT ? `http://127.0.0.1:${WIRESCOPE_PORT}` : "";
-      var VIA_TUNNEL = PARAMS.get("via") === "tunnel";
-      var ws = null;
-      var socketOpen = false;
-      var everWelcomed = false;
-      var welcomeInfo = null;
-      var seq = 1;
-      var pending = /* @__PURE__ */ new Map();
-      var subs = /* @__PURE__ */ new Map();
-      var outbox = [];
-      var readyResolve;
-      var ready = new Promise((r) => {
-        readyResolve = r;
-      });
-      function decode(v) {
-        if (v == null || typeof v !== "object") return v;
-        if (v.$type === "Buffer" && typeof v.b64 === "string") {
-          const bin = atob(v.b64);
-          const u8 = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-          return u8;
-        }
-        if (Array.isArray(v)) return v.map(decode);
-        const out = {};
-        for (const k of Object.keys(v)) out[k] = decode(v[k]);
-        return out;
-      }
-      function frameSend(frame) {
-        if (socketOpen && ws && ws.readyState === WebSocket.OPEN) {
-          try {
-            ws.send(JSON.stringify(frame));
-            return;
-          } catch {
-          }
-        }
-        outbox.push(frame);
-      }
-      function flushOutbox() {
-        const q = outbox;
-        outbox = [];
-        for (const f of q) frameSend(f);
-      }
-      function invoke(channel, args) {
-        return ready.then(() => new Promise((resolve, reject) => {
-          const id = seq++;
-          pending.set(id, { resolve, reject });
-          frameSend({ t: "invoke", id, channel, args });
-        }));
-      }
-      function matchesProxyOrigin(url, proxyBase) {
-        if (!url || !proxyBase) return false;
-        let origin, proxyOrigin;
-        try {
-          origin = new URL(url).origin;
-        } catch {
-          return false;
-        }
-        try {
-          proxyOrigin = new URL(proxyBase).origin;
-        } catch {
-          return false;
-        }
-        return origin === proxyOrigin;
-      }
-      function rewriteExternalUrl(url, proxyBase, publicBase) {
-        if (!publicBase || !matchesProxyOrigin(url, proxyBase)) return url;
-        const origin = new URL(url).origin;
-        return publicBase.replace(/\/+$/, "") + url.slice(origin.length);
-      }
-      function unreachableProxyUrl(url, proxyBase, publicBase) {
-        return !publicBase && matchesProxyOrigin(url, proxyBase);
-      }
-      function wirescopeBase(info) {
-        return WIRESCOPE_LOCAL_BASE || info && info.wirescopePublicBase || "";
-      }
-      function isLoopbackHost(hostname) {
-        const h = String(hostname || "").replace(/^\[|\]$/g, "");
-        if (h === "localhost" || h === "::1" || h === "0:0:0:0:0:0:0:1") return true;
-        return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
-      }
-      function browserSharesEngineHost() {
-        return !VIA_TUNNEL && (isLoopbackHost(location.hostname) || welcomeInfo !== null && welcomeInfo.viewerOnHost === true);
-      }
-      function refuseExternalUrl(url, onEngineHost) {
-        let u;
-        try {
-          u = new URL(String(url));
-        } catch {
-          return true;
-        }
-        if (u.protocol !== "http:" && u.protocol !== "https:") return true;
-        return isLoopbackHost(u.hostname) && !onEngineHost;
-      }
-      function dispatchEvent(channel, args) {
-        if (channel === "open-external") {
-          const proxyBase = welcomeInfo && welcomeInfo.proxyBase;
-          const publicBase = wirescopeBase(welcomeInfo);
-          if (unreachableProxyUrl(args[0], proxyBase, publicBase)) {
-            toast("The wirescope dashboard runs on the box's loopback \u2014 this browser has no route to it.");
-            return;
-          }
-          const url = rewriteExternalUrl(args[0], proxyBase, publicBase);
-          const claimed = !!WIRESCOPE_LOCAL_BASE && publicBase === WIRESCOPE_LOCAL_BASE && matchesProxyOrigin(args[0], proxyBase);
-          if (!claimed && refuseExternalUrl(url, browserSharesEngineHost())) {
-            toast(`That link points at the box's own machine (${args[0]}), which this browser can't reach.`);
-            return;
-          }
-          try {
-            window.open(url, "_blank", "noopener,noreferrer");
-          } catch {
-          }
-          return;
-        }
-        if (channel === "open-path") {
-          toast(`Can't open on this machine from the browser: ${args[0]}`);
-          return;
-        }
-        if (channel === "show-item-in-folder") {
-          toast(`Can't reveal in Finder from the browser: ${args[0]}`);
-          return;
-        }
-        if (channel === "open-in-terminal") {
-          toast(`Can't open a terminal on this machine from the browser: ${args[0]}`);
-          return;
-        }
-        if (channel === "focus-hint") {
-          try {
-            window.focus();
-          } catch {
-          }
-          return;
-        }
-        const set = subs.get(channel);
-        if (set) for (const cb of [...set]) {
-          try {
-            cb(...args);
-          } catch (err) {
-            console.error(`event ${channel}`, err);
-          }
-        }
-      }
-      function onMessage(raw) {
-        let frame;
-        try {
-          frame = JSON.parse(raw);
-        } catch {
-          return;
-        }
-        switch (frame && frame.t) {
-          case "welcome": {
-            if (everWelcomed) {
-              location.reload();
-              return;
-            }
-            everWelcomed = true;
-            welcomeInfo = frame;
-            hideBanner();
-            flushOutbox();
-            readyResolve(frame);
-            break;
-          }
-          case "reply": {
-            const p = pending.get(frame.id);
-            if (!p) return;
-            pending.delete(frame.id);
-            if (frame.ok) p.resolve(frame.value);
-            else p.reject(new Error(frame.error || `invoke failed: ${frame.id}`));
-            break;
-          }
-          case "event":
-            dispatchEvent(frame.channel, (frame.args || []).map(decode));
-            break;
-          case "menu-show":
-            showMenu(frame.menuId, frame.items || []);
-            break;
-          case "dialog-show":
-            showDialog(frame.dialogId, frame.kind, frame.opts || {});
-            break;
-          default:
-        }
-      }
-      function wsUrl() {
-        const proto = location.protocol === "https:" ? "wss:" : "ws:";
-        const q = new URLSearchParams();
-        if (TOKEN) q.set("token", TOKEN);
-        const qs = q.toString();
-        return `${proto}//${location.host}/${qs ? `?${qs}` : ""}`;
-      }
-      var reconnectTimer = null;
-      function scheduleReconnect() {
-        if (reconnectTimer) return;
-        reconnectTimer = setTimeout(() => {
-          reconnectTimer = null;
-          connect();
-        }, 1e3);
-      }
-      function connect() {
-        try {
-          ws = new WebSocket(wsUrl());
-        } catch {
-          showBanner("Connection failed \u2014 retrying\u2026");
-          scheduleReconnect();
-          return;
-        }
-        ws.onopen = () => {
-          socketOpen = true;
-          frameSend({ t: "hello", token: TOKEN, workspaceId: WORKSPACE });
-        };
-        ws.onmessage = (ev) => onMessage(ev.data);
-        ws.onclose = () => {
-          socketOpen = false;
-          const dropped = [...pending.values()];
-          pending.clear();
-          outbox = outbox.filter((f) => f.t !== "invoke");
-          for (const p of dropped) p.reject(new Error("socket closed"));
-          window.dispatchEvent(new Event("clodex-web-disconnected"));
-          showBanner(everWelcomed ? "Disconnected \u2014 reconnecting\u2026" : "Connecting\u2026");
-          scheduleReconnect();
-        };
-        ws.onerror = () => {
-          try {
-            ws.close();
-          } catch {
-          }
-        };
-      }
-      function buildApi() {
-        window.__CLODEX_WEB__ = true;
-        const api = {};
-        for (const { name, kind, channel, argmap } of API_CONTRACT) {
-          if (kind === "invoke") {
-            api[name] = (...a) => invoke(channel, argmap ? argmap(...a) : a);
-          } else if (kind === "send") {
-            api[name] = (...a) => {
-              frameSend({ t: "send", channel, args: argmap ? argmap(...a) : a });
-            };
-          } else {
-            api[name] = (cb) => {
-              let set = subs.get(channel);
-              if (!set) {
-                set = /* @__PURE__ */ new Set();
-                subs.set(channel, set);
-              }
-              set.add(cb);
-            };
-          }
-        }
-        window.api = api;
-      }
-      var STYLE = `
-.clx-banner{position:fixed;top:0;left:0;right:0;z-index:100000;background:#8a1c1c;color:#fff;
-  font:600 12px/1 -apple-system,system-ui,sans-serif;text-align:center;padding:7px 12px}
-.clx-toast-wrap{position:fixed;bottom:14px;right:14px;z-index:100000;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
-.clx-toast{background:var(--sidebar-bg);color:var(--text);border:1px solid var(--border);
-  font:400 12px/1.4 -apple-system,system-ui,sans-serif;
-  padding:9px 12px;border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,.4);max-width:340px}
-.clx-toast a{color:var(--accent)}
-.clx-menu{position:fixed;z-index:100001;background:var(--sidebar-bg);border:1px solid var(--border);border-radius:6px;
-  padding:4px 0;min-width:180px;box-shadow:0 6px 24px rgba(0,0,0,.5);
-  font:400 13px/1 -apple-system,system-ui,sans-serif;color:var(--text)}
-.clx-menu-item{padding:6px 26px 6px 22px;position:relative;white-space:nowrap;cursor:default}
-.clx-menu-item[data-enabled="0"]{opacity:.4;pointer-events:none}
-.clx-menu-item:hover{background:var(--accent);color:#fff}
-.clx-menu-item .clx-mark{position:absolute;left:7px}
-.clx-menu-item .clx-arrow{position:absolute;right:9px;opacity:.7}
-.clx-menu-sep{height:1px;margin:4px 0;background:var(--border-strong)}
-.clx-modal-bg{position:fixed;inset:0;z-index:100002;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center}
-.clx-modal{background:var(--sidebar-bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:18px 20px;min-width:320px;max-width:480px;
-  box-shadow:0 8px 32px rgba(0,0,0,.55);font:400 13px/1.5 -apple-system,system-ui,sans-serif}
-.clx-modal h3{margin:0 0 8px;font-size:14px}
-.clx-modal .clx-detail{opacity:.8;margin-bottom:14px;white-space:pre-wrap}
-.clx-modal input{width:100%;box-sizing:border-box;margin:6px 0 14px;padding:7px 9px;background:var(--input-bg,var(--active-bg));
-  border:1px solid var(--border);border-radius:5px;color:var(--text);font:inherit}
-.clx-modal input:focus{outline:none;border-color:var(--accent)}
-.clx-modal-btns{display:flex;justify-content:flex-end;gap:8px}
-.clx-modal-btns button{padding:6px 14px;border:1px solid var(--border-strong);border-radius:5px;background:var(--surface-hover);color:var(--text-primary);font:inherit;cursor:pointer}
-.clx-modal-btns button.clx-default{background:var(--accent);border-color:transparent;color:var(--accent-fg)}
-`;
-      function injectStyle() {
-        const el = document.createElement("style");
-        el.textContent = STYLE;
-        document.head.appendChild(el);
-      }
-      var bannerEl = null;
-      function showBanner(text) {
-        if (!bannerEl) {
-          bannerEl = document.createElement("div");
-          bannerEl.className = "clx-banner";
-          document.body.appendChild(bannerEl);
-        }
-        bannerEl.textContent = text;
-        bannerEl.style.display = "block";
-      }
-      function hideBanner() {
-        if (bannerEl) bannerEl.style.display = "none";
-      }
-      var toastWrap = null;
-      function toast(text, opts = {}) {
-        if (!toastWrap) {
-          toastWrap = document.createElement("div");
-          toastWrap.className = "clx-toast-wrap";
-          document.body.appendChild(toastWrap);
-        }
-        const el = document.createElement("div");
-        el.className = "clx-toast";
-        if (opts.html) el.innerHTML = opts.html;
-        else el.textContent = text;
-        toastWrap.appendChild(el);
-        setTimeout(() => el.remove(), opts.sticky ? 15e3 : 5e3);
-      }
-      var lastPointer = { x: 120, y: 120 };
-      document.addEventListener("mousedown", (e) => {
-        lastPointer = { x: e.clientX, y: e.clientY };
-      }, true);
-      document.addEventListener("contextmenu", (e) => {
-        lastPointer = { x: e.clientX, y: e.clientY };
-      }, true);
-      function showMenu(menuId, items) {
-        let replied = false;
-        const reply = (itemId) => {
-          if (replied) return;
-          replied = true;
-          cleanup();
-          frameSend({ t: "menu-pick", menuId, itemId: itemId != null ? itemId : null });
-        };
-        const openMenus = [];
-        const cleanup = () => {
-          for (const m of openMenus) m.remove();
-          document.removeEventListener("mousedown", onDocDown, true);
-          document.removeEventListener("keydown", onKey, true);
-        };
-        const onDocDown = (e) => {
-          if (!openMenus.some((m) => m.contains(e.target))) reply(null);
-        };
-        const onKey = (e) => {
-          if (e.key === "Escape") reply(null);
-        };
-        const buildLevel = (levelItems, x, y) => {
-          const menu = document.createElement("div");
-          menu.className = "clx-menu";
-          for (const it of levelItems) {
-            if (it.type === "separator") {
-              const s = document.createElement("div");
-              s.className = "clx-menu-sep";
-              menu.appendChild(s);
-              continue;
-            }
-            const row = document.createElement("div");
-            row.className = "clx-menu-item";
-            row.dataset.enabled = it.enabled === false ? "0" : "1";
-            const mark = it.type === "checkbox" && it.checked ? "\u2713" : it.type === "radio" ? it.checked ? "\u25CF" : "\u25CB" : "";
-            row.innerHTML = `<span class="clx-mark">${mark}</span>${escapeHtml(it.label || "")}${it.submenu ? '<span class="clx-arrow">\u25B8</span>' : ""}`;
-            if (it.submenu && it.submenu.length) {
-              let child = null;
-              row.addEventListener("mouseenter", () => {
-                for (let i = openMenus.length - 1; i >= 1; i--) openMenus[i].remove(), openMenus.splice(i, 1);
-                const r2 = row.getBoundingClientRect();
-                child = buildLevel(it.submenu, r2.right - 4, r2.top);
-              });
-            } else if (it.id != null) {
-              row.addEventListener("mouseup", () => reply(it.id));
-            }
-            menu.appendChild(row);
-          }
-          document.body.appendChild(menu);
-          const r = menu.getBoundingClientRect();
-          const px = Math.min(x, window.innerWidth - r.width - 4);
-          const py = Math.min(y, window.innerHeight - r.height - 4);
-          menu.style.left = `${Math.max(4, px)}px`;
-          menu.style.top = `${Math.max(4, py)}px`;
-          openMenus.push(menu);
-          return menu;
-        };
-        buildLevel(items, lastPointer.x, lastPointer.y);
-        document.addEventListener("mousedown", onDocDown, true);
-        document.addEventListener("keydown", onKey, true);
-      }
-      function showDialog(dialogId, kind, opts) {
-        let replied = false;
-        const reply = (value) => {
-          if (replied) return;
-          replied = true;
-          bg.remove();
-          document.removeEventListener("keydown", onKey, true);
-          frameSend({ t: "dialog-reply", dialogId, value: value != null ? value : null });
-        };
-        const onKey = (e) => {
-          if (e.key === "Escape") reply(null);
-        };
-        const bg = document.createElement("div");
-        bg.className = "clx-modal-bg";
-        bg.addEventListener("mousedown", (e) => {
-          if (e.target === bg) reply(null);
-        });
-        const modal = document.createElement("div");
-        modal.className = "clx-modal";
-        bg.appendChild(modal);
-        if (kind === "message") {
-          const buttons = Array.isArray(opts.buttons) && opts.buttons.length ? opts.buttons : ["OK"];
-          const defaultId = Number.isInteger(opts.defaultId) ? opts.defaultId : 0;
-          modal.innerHTML = `<h3>${escapeHtml(opts.message || "Confirm")}</h3>${opts.detail ? `<div class="clx-detail">${escapeHtml(opts.detail)}</div>` : ""}`;
-          const btnRow = document.createElement("div");
-          btnRow.className = "clx-modal-btns";
-          buttons.forEach((label, i) => {
-            const b = document.createElement("button");
-            b.textContent = label;
-            if (i === defaultId) b.classList.add("clx-default");
-            b.addEventListener("click", () => reply({ response: i }));
-            btnRow.appendChild(b);
-          });
-          modal.appendChild(btnRow);
-          setTimeout(() => {
-            const d = btnRow.children[defaultId];
-            if (d) d.focus();
-          }, 0);
-        } else if (kind === "save") {
-          const suggested = basename((opts.defaultPath || "").toString()) || "export.md";
-          modal.innerHTML = `<h3>Save as\u2026</h3><div class="clx-detail">Saved on the server; a download link will appear.</div>`;
-          const input = document.createElement("input");
-          input.value = suggested;
-          modal.appendChild(input);
-          const btnRow = mkButtons(modal);
-          btnRow.save.addEventListener("click", () => {
-            const filename = (input.value || "").trim() || suggested;
-            reply({ filename });
-            const href = `/exports/${encodeURIComponent(filename)}${TOKEN ? `?token=${encodeURIComponent(TOKEN)}` : ""}`;
-            toast("", { html: `Saved on server. <a href="${href}" download>Download ${escapeHtml(filename)}</a>`, sticky: true });
-          });
-          btnRow.cancel.addEventListener("click", () => reply(null));
-          setTimeout(() => {
-            input.focus();
-            input.select();
-          }, 0);
-        } else {
-          modal.innerHTML = `<h3>Choose a folder</h3><div class="clx-detail">Type an absolute path on the server.</div>`;
-          const input = document.createElement("input");
-          input.placeholder = "/path/to/folder";
-          modal.appendChild(input);
-          const btnRow = mkButtons(modal);
-          btnRow.save.textContent = "Choose";
-          btnRow.save.addEventListener("click", () => {
-            const p = (input.value || "").trim();
-            reply(p ? { path: p } : null);
-          });
-          btnRow.cancel.addEventListener("click", () => reply(null));
-          setTimeout(() => input.focus(), 0);
-        }
-        document.body.appendChild(bg);
-        document.addEventListener("keydown", onKey, true);
-      }
-      function mkButtons(modal) {
-        const row = document.createElement("div");
-        row.className = "clx-modal-btns";
-        const cancel = document.createElement("button");
-        cancel.textContent = "Cancel";
-        const save = document.createElement("button");
-        save.textContent = "Save";
-        save.classList.add("clx-default");
-        row.appendChild(cancel);
-        row.appendChild(save);
-        modal.appendChild(row);
-        return { row, cancel, save };
-      }
-      function escapeHtml(s) {
-        return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-      }
-      function basename(p) {
-        return String(p).split(/[/\\]/).pop() || "";
-      }
-      function start() {
-        buildApi();
-        injectStyle();
-        document.addEventListener("visibilitychange", () => {
-          frameSend({ t: "visible", visible: document.visibilityState === "visible" });
-        });
-        connect();
-        return ready;
-      }
-      function emit(channel, ...args) {
-        dispatchEvent(channel, args);
-      }
-      function appVersion() {
-        return welcomeInfo && welcomeInfo.appVersion || null;
-      }
-      module.exports = {
-        start,
-        emit,
-        toast,
-        invoke,
-        rewriteExternalUrl,
-        unreachableProxyUrl,
-        wirescopeBase,
-        appVersion,
-        isLoopbackHost,
-        browserSharesEngineHost,
-        refuseExternalUrl
-      };
-    }
-  });
-
-  // renderer/web/os-shim.js
-  var require_os_shim = __commonJS({
-    "renderer/web/os-shim.js"(exports, module) {
-      "use strict";
-      var home = "/";
-      module.exports = {
-        homedir: () => home,
-        // Called once by boot.js from the welcome frame; ignores empty/garbage.
-        __setHome: (h) => {
-          if (typeof h === "string" && h) home = h;
-        }
-      };
     }
   });
 
@@ -14014,6 +13487,10 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
           });
         }
       }
+      async function deleteWorkspace(api, id) {
+        const res = await Promise.resolve().then(() => api.deleteWorkspace(id)).catch((e) => ({ ok: false, error: e.message }));
+        if (res && res.ok === false && res.error && typeof window !== "undefined" && typeof window.alert === "function") window.alert(res.error);
+      }
       function buildMenus(ctx) {
         const { emit, invoke, nav, newWorkspace, api, getTheme } = ctx;
         return [
@@ -14022,6 +13499,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
             items: async () => [
               { label: "New Workspace", run: () => newWorkspace() },
               { label: "New Session\u2026", accel: `${ACCEL_ALT}T`, run: () => emit("request-open-new-dialog") },
+              { label: "Discover Sessions\u2026", run: () => emit("request-open-discovery") },
               { label: "Messages\u2026", run: () => emit("request-open-messages") },
               { sep: true },
               { label: "Rename Workspace\u2026", run: () => emit("request-rename-workspace") },
@@ -14038,6 +13516,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
               const cur = getTheme ? getTheme() : null;
               return [
                 { label: "Show IPC Traffic\u2026", run: () => emit("request-open-ipc-log") },
+                { label: "Screen", run: () => emit("request-toggle-raw-terminal") },
                 { sep: true },
                 {
                   label: "Theme",
@@ -14071,8 +13550,12 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
                   rows.push({
                     label: `${isCur ? "\u25CF " : ""}${ws.name || ws.id}`,
                     // Rename targets the sender's workspace, so it is offered only for
-                    // the current one; others just navigate. (No wire Delete endpoint.)
-                    submenu: () => isCur ? [{ label: "Rename\u2026", run: () => emit("request-rename-workspace") }] : [{ label: "Open", run: () => nav(ws.id) }]
+                    // the current one.
+                    submenu: () => [
+                      isCur ? { label: "Rename\u2026", run: () => emit("request-rename-workspace") } : { label: "Open", run: () => nav(ws.id) },
+                      { sep: true },
+                      { label: "Delete Workspace\u2026", run: () => deleteWorkspace(api, ws.id) }
+                    ]
                   });
                 }
               }
@@ -14613,6 +14096,544 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         BAR_H,
         FOLD_AT,
         THEMES
+      };
+    }
+  });
+
+  // renderer/web/api-shim.js
+  var require_api_shim = __commonJS({
+    "renderer/web/api-shim.js"(exports, module) {
+      "use strict";
+      var { API_CONTRACT } = require_api_contract();
+      var { navQuery } = require_menubar();
+      var PARAMS = new URLSearchParams(location.search);
+      var TOKEN = PARAMS.get("token") || null;
+      var WORKSPACE = PARAMS.get("workspace") || "default";
+      var WIRESCOPE_PORT = (() => {
+        const raw = PARAMS.get("wirescope") || "";
+        if (!/^\d{1,5}$/.test(raw)) return null;
+        const n = Number(raw);
+        return n > 0 && n <= 65535 ? n : null;
+      })();
+      var WIRESCOPE_LOCAL_BASE = WIRESCOPE_PORT ? `http://127.0.0.1:${WIRESCOPE_PORT}` : "";
+      var VIA_TUNNEL = PARAMS.get("via") === "tunnel";
+      var ws = null;
+      var socketOpen = false;
+      var everWelcomed = false;
+      var welcomeInfo = null;
+      var seq = 1;
+      var pending = /* @__PURE__ */ new Map();
+      var subs = /* @__PURE__ */ new Map();
+      var outbox = [];
+      var readyResolve;
+      var ready = new Promise((r) => {
+        readyResolve = r;
+      });
+      function decode(v) {
+        if (v == null || typeof v !== "object") return v;
+        if (v.$type === "Buffer" && typeof v.b64 === "string") {
+          const bin = atob(v.b64);
+          const u8 = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          return u8;
+        }
+        if (Array.isArray(v)) return v.map(decode);
+        const out = {};
+        for (const k of Object.keys(v)) out[k] = decode(v[k]);
+        return out;
+      }
+      function frameSend(frame) {
+        if (socketOpen && ws && ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(JSON.stringify(frame));
+            return;
+          } catch {
+          }
+        }
+        outbox.push(frame);
+      }
+      function reportFocus() {
+        frameSend({ t: "visible", visible: document.visibilityState === "visible" && document.hasFocus() });
+      }
+      function flushOutbox() {
+        const q = outbox;
+        outbox = [];
+        for (const f of q) frameSend(f);
+      }
+      function invoke(channel, args) {
+        return ready.then(() => new Promise((resolve, reject) => {
+          const id = seq++;
+          pending.set(id, { resolve, reject });
+          frameSend({ t: "invoke", id, channel, args });
+        }));
+      }
+      function matchesProxyOrigin(url, proxyBase) {
+        if (!url || !proxyBase) return false;
+        let origin, proxyOrigin;
+        try {
+          origin = new URL(url).origin;
+        } catch {
+          return false;
+        }
+        try {
+          proxyOrigin = new URL(proxyBase).origin;
+        } catch {
+          return false;
+        }
+        return origin === proxyOrigin;
+      }
+      function rewriteExternalUrl(url, proxyBase, publicBase) {
+        if (!publicBase || !matchesProxyOrigin(url, proxyBase)) return url;
+        const origin = new URL(url).origin;
+        return publicBase.replace(/\/+$/, "") + url.slice(origin.length);
+      }
+      function unreachableProxyUrl(url, proxyBase, publicBase) {
+        return !publicBase && matchesProxyOrigin(url, proxyBase);
+      }
+      function wirescopeBase(info) {
+        return WIRESCOPE_LOCAL_BASE || info && info.wirescopePublicBase || "";
+      }
+      function isLoopbackHost(hostname) {
+        const h = String(hostname || "").replace(/^\[|\]$/g, "");
+        if (h === "localhost" || h === "::1" || h === "0:0:0:0:0:0:0:1") return true;
+        return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+      }
+      function browserSharesEngineHost() {
+        return !VIA_TUNNEL && (isLoopbackHost(location.hostname) || welcomeInfo !== null && welcomeInfo.viewerOnHost === true);
+      }
+      function refuseExternalUrl(url, onEngineHost) {
+        let u;
+        try {
+          u = new URL(String(url));
+        } catch {
+          return true;
+        }
+        if (u.protocol !== "http:" && u.protocol !== "https:") return true;
+        return isLoopbackHost(u.hostname) && !onEngineHost;
+      }
+      function dispatchEvent(channel, args) {
+        if (channel === "open-external") {
+          const proxyBase = welcomeInfo && welcomeInfo.proxyBase;
+          const publicBase = wirescopeBase(welcomeInfo);
+          if (unreachableProxyUrl(args[0], proxyBase, publicBase)) {
+            toast("The wirescope dashboard runs on the box's loopback \u2014 this browser has no route to it.");
+            return;
+          }
+          const url = rewriteExternalUrl(args[0], proxyBase, publicBase);
+          const claimed = !!WIRESCOPE_LOCAL_BASE && publicBase === WIRESCOPE_LOCAL_BASE && matchesProxyOrigin(args[0], proxyBase);
+          if (!claimed && refuseExternalUrl(url, browserSharesEngineHost())) {
+            toast(`That link points at the box's own machine (${args[0]}), which this browser can't reach.`);
+            return;
+          }
+          try {
+            window.open(url, "_blank", "noopener,noreferrer");
+          } catch {
+          }
+          return;
+        }
+        if (channel === "open-path") {
+          toast(`Can't open on this machine from the browser: ${args[0]}`);
+          return;
+        }
+        if (channel === "show-item-in-folder") {
+          toast(`Can't reveal in Finder from the browser: ${args[0]}`);
+          return;
+        }
+        if (channel === "open-in-terminal") {
+          toast(`Can't open a terminal on this machine from the browser: ${args[0]}`);
+          return;
+        }
+        if (channel === "focus-hint") {
+          try {
+            window.focus();
+          } catch {
+          }
+          return;
+        }
+        if (channel === "open-workspace") {
+          location.assign(navQuery(args[0]));
+          return;
+        }
+        const set = subs.get(channel);
+        if (set) for (const cb of [...set]) {
+          try {
+            cb(...args);
+          } catch (err) {
+            console.error(`event ${channel}`, err);
+          }
+        }
+      }
+      function onMessage(raw) {
+        let frame;
+        try {
+          frame = JSON.parse(raw);
+        } catch {
+          return;
+        }
+        switch (frame && frame.t) {
+          case "welcome": {
+            if (everWelcomed) {
+              location.reload();
+              return;
+            }
+            everWelcomed = true;
+            welcomeInfo = frame;
+            hideBanner();
+            flushOutbox();
+            reportFocus();
+            readyResolve(frame);
+            break;
+          }
+          case "reply": {
+            const p = pending.get(frame.id);
+            if (!p) return;
+            pending.delete(frame.id);
+            if (frame.ok) p.resolve(frame.value);
+            else p.reject(new Error(frame.error || `invoke failed: ${frame.id}`));
+            break;
+          }
+          case "event":
+            dispatchEvent(frame.channel, (frame.args || []).map(decode));
+            break;
+          case "menu-show":
+            showMenu(frame.menuId, frame.items || []);
+            break;
+          case "dialog-show":
+            showDialog(frame.dialogId, frame.kind, frame.opts || {});
+            break;
+          default:
+        }
+      }
+      function wsUrl() {
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        const q = new URLSearchParams();
+        if (TOKEN) q.set("token", TOKEN);
+        const qs = q.toString();
+        return `${proto}//${location.host}/${qs ? `?${qs}` : ""}`;
+      }
+      var reconnectTimer = null;
+      function scheduleReconnect() {
+        if (reconnectTimer) return;
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          connect();
+        }, 1e3);
+      }
+      function connect() {
+        try {
+          ws = new WebSocket(wsUrl());
+        } catch {
+          showBanner("Connection failed \u2014 retrying\u2026");
+          scheduleReconnect();
+          return;
+        }
+        ws.onopen = () => {
+          socketOpen = true;
+          frameSend({ t: "hello", token: TOKEN, workspaceId: WORKSPACE });
+        };
+        ws.onmessage = (ev) => onMessage(ev.data);
+        ws.onclose = () => {
+          socketOpen = false;
+          const dropped = [...pending.values()];
+          pending.clear();
+          outbox = outbox.filter((f) => f.t !== "invoke");
+          for (const p of dropped) p.reject(new Error("socket closed"));
+          window.dispatchEvent(new Event("clodex-web-disconnected"));
+          showBanner(everWelcomed ? "Disconnected \u2014 reconnecting\u2026" : "Connecting\u2026");
+          scheduleReconnect();
+        };
+        ws.onerror = () => {
+          try {
+            ws.close();
+          } catch {
+          }
+        };
+      }
+      function buildApi() {
+        window.__CLODEX_WEB__ = true;
+        const api = {};
+        for (const { name, kind, channel, argmap } of API_CONTRACT) {
+          if (kind === "invoke") {
+            api[name] = (...a) => invoke(channel, argmap ? argmap(...a) : a);
+          } else if (kind === "send") {
+            api[name] = (...a) => {
+              frameSend({ t: "send", channel, args: argmap ? argmap(...a) : a });
+            };
+          } else {
+            api[name] = (cb) => {
+              let set = subs.get(channel);
+              if (!set) {
+                set = /* @__PURE__ */ new Set();
+                subs.set(channel, set);
+              }
+              set.add(cb);
+            };
+          }
+        }
+        window.api = api;
+      }
+      var STYLE = `
+.clx-banner{position:fixed;top:0;left:0;right:0;z-index:100000;background:#8a1c1c;color:#fff;
+  font:600 12px/1 -apple-system,system-ui,sans-serif;text-align:center;padding:7px 12px}
+.clx-toast-wrap{position:fixed;bottom:14px;right:14px;z-index:100000;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.clx-toast{background:var(--sidebar-bg);color:var(--text);border:1px solid var(--border);
+  font:400 12px/1.4 -apple-system,system-ui,sans-serif;
+  padding:9px 12px;border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,.4);max-width:340px}
+.clx-toast a{color:var(--accent)}
+.clx-menu{position:fixed;z-index:100001;background:var(--sidebar-bg);border:1px solid var(--border);border-radius:6px;
+  padding:4px 0;min-width:180px;box-shadow:0 6px 24px rgba(0,0,0,.5);
+  font:400 13px/1 -apple-system,system-ui,sans-serif;color:var(--text)}
+.clx-menu-item{padding:6px 26px 6px 22px;position:relative;white-space:nowrap;cursor:default}
+.clx-menu-item[data-enabled="0"]{opacity:.4;pointer-events:none}
+.clx-menu-item:hover{background:var(--accent);color:#fff}
+.clx-menu-item .clx-mark{position:absolute;left:7px}
+.clx-menu-item .clx-arrow{position:absolute;right:9px;opacity:.7}
+.clx-menu-sep{height:1px;margin:4px 0;background:var(--border-strong)}
+.clx-modal-bg{position:fixed;inset:0;z-index:100002;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center}
+.clx-modal{background:var(--sidebar-bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:18px 20px;min-width:320px;max-width:480px;
+  box-shadow:0 8px 32px rgba(0,0,0,.55);font:400 13px/1.5 -apple-system,system-ui,sans-serif}
+.clx-modal h3{margin:0 0 8px;font-size:14px}
+.clx-modal .clx-detail{opacity:.8;margin-bottom:14px;white-space:pre-wrap}
+.clx-modal input{width:100%;box-sizing:border-box;margin:6px 0 14px;padding:7px 9px;background:var(--input-bg,var(--active-bg));
+  border:1px solid var(--border);border-radius:5px;color:var(--text);font:inherit}
+.clx-modal input:focus{outline:none;border-color:var(--accent)}
+.clx-modal-btns{display:flex;justify-content:flex-end;gap:8px}
+.clx-modal-btns button{padding:6px 14px;border:1px solid var(--border-strong);border-radius:5px;background:var(--surface-hover);color:var(--text-primary);font:inherit;cursor:pointer}
+.clx-modal-btns button.clx-default{background:var(--accent);border-color:transparent;color:var(--accent-fg)}
+`;
+      function injectStyle() {
+        const el = document.createElement("style");
+        el.textContent = STYLE;
+        document.head.appendChild(el);
+      }
+      var bannerEl = null;
+      function showBanner(text) {
+        if (!bannerEl) {
+          bannerEl = document.createElement("div");
+          bannerEl.className = "clx-banner";
+          document.body.appendChild(bannerEl);
+        }
+        bannerEl.textContent = text;
+        bannerEl.style.display = "block";
+      }
+      function hideBanner() {
+        if (bannerEl) bannerEl.style.display = "none";
+      }
+      var toastWrap = null;
+      function toast(text, opts = {}) {
+        if (!toastWrap) {
+          toastWrap = document.createElement("div");
+          toastWrap.className = "clx-toast-wrap";
+          document.body.appendChild(toastWrap);
+        }
+        const el = document.createElement("div");
+        el.className = "clx-toast";
+        if (opts.html) el.innerHTML = opts.html;
+        else el.textContent = text;
+        toastWrap.appendChild(el);
+        setTimeout(() => el.remove(), opts.sticky ? 15e3 : 5e3);
+      }
+      var lastPointer = { x: 120, y: 120 };
+      document.addEventListener("mousedown", (e) => {
+        lastPointer = { x: e.clientX, y: e.clientY };
+      }, true);
+      document.addEventListener("contextmenu", (e) => {
+        lastPointer = { x: e.clientX, y: e.clientY };
+      }, true);
+      function showMenu(menuId, items) {
+        let replied = false;
+        const reply = (itemId) => {
+          if (replied) return;
+          replied = true;
+          cleanup();
+          frameSend({ t: "menu-pick", menuId, itemId: itemId != null ? itemId : null });
+        };
+        const openMenus = [];
+        const cleanup = () => {
+          for (const m of openMenus) m.remove();
+          document.removeEventListener("mousedown", onDocDown, true);
+          document.removeEventListener("keydown", onKey, true);
+        };
+        const onDocDown = (e) => {
+          if (!openMenus.some((m) => m.contains(e.target))) reply(null);
+        };
+        const onKey = (e) => {
+          if (e.key === "Escape") reply(null);
+        };
+        const buildLevel = (levelItems, x, y) => {
+          const menu = document.createElement("div");
+          menu.className = "clx-menu";
+          for (const it of levelItems) {
+            if (it.type === "separator") {
+              const s = document.createElement("div");
+              s.className = "clx-menu-sep";
+              menu.appendChild(s);
+              continue;
+            }
+            const row = document.createElement("div");
+            row.className = "clx-menu-item";
+            row.dataset.enabled = it.enabled === false ? "0" : "1";
+            const mark = it.type === "checkbox" && it.checked ? "\u2713" : it.type === "radio" ? it.checked ? "\u25CF" : "\u25CB" : "";
+            row.innerHTML = `<span class="clx-mark">${mark}</span>${escapeHtml(it.label || "")}${it.submenu ? '<span class="clx-arrow">\u25B8</span>' : ""}`;
+            if (it.submenu && it.submenu.length) {
+              let child = null;
+              row.addEventListener("mouseenter", () => {
+                for (let i = openMenus.length - 1; i >= 1; i--) openMenus[i].remove(), openMenus.splice(i, 1);
+                const r2 = row.getBoundingClientRect();
+                child = buildLevel(it.submenu, r2.right - 4, r2.top);
+              });
+            } else if (it.id != null) {
+              row.addEventListener("mouseup", () => reply(it.id));
+            }
+            menu.appendChild(row);
+          }
+          document.body.appendChild(menu);
+          const r = menu.getBoundingClientRect();
+          const px = Math.min(x, window.innerWidth - r.width - 4);
+          const py = Math.min(y, window.innerHeight - r.height - 4);
+          menu.style.left = `${Math.max(4, px)}px`;
+          menu.style.top = `${Math.max(4, py)}px`;
+          openMenus.push(menu);
+          return menu;
+        };
+        buildLevel(items, lastPointer.x, lastPointer.y);
+        document.addEventListener("mousedown", onDocDown, true);
+        document.addEventListener("keydown", onKey, true);
+      }
+      function showDialog(dialogId, kind, opts) {
+        let replied = false;
+        const reply = (value) => {
+          if (replied) return;
+          replied = true;
+          bg.remove();
+          document.removeEventListener("keydown", onKey, true);
+          frameSend({ t: "dialog-reply", dialogId, value: value != null ? value : null });
+        };
+        const onKey = (e) => {
+          if (e.key === "Escape") reply(null);
+        };
+        const bg = document.createElement("div");
+        bg.className = "clx-modal-bg";
+        bg.addEventListener("mousedown", (e) => {
+          if (e.target === bg) reply(null);
+        });
+        const modal = document.createElement("div");
+        modal.className = "clx-modal";
+        bg.appendChild(modal);
+        if (kind === "message") {
+          const buttons = Array.isArray(opts.buttons) && opts.buttons.length ? opts.buttons : ["OK"];
+          const defaultId = Number.isInteger(opts.defaultId) ? opts.defaultId : 0;
+          modal.innerHTML = `<h3>${escapeHtml(opts.message || "Confirm")}</h3>${opts.detail ? `<div class="clx-detail">${escapeHtml(opts.detail)}</div>` : ""}`;
+          const btnRow = document.createElement("div");
+          btnRow.className = "clx-modal-btns";
+          buttons.forEach((label, i) => {
+            const b = document.createElement("button");
+            b.textContent = label;
+            if (i === defaultId) b.classList.add("clx-default");
+            b.addEventListener("click", () => reply({ response: i }));
+            btnRow.appendChild(b);
+          });
+          modal.appendChild(btnRow);
+          setTimeout(() => {
+            const d = btnRow.children[defaultId];
+            if (d) d.focus();
+          }, 0);
+        } else if (kind === "save") {
+          const suggested = basename((opts.defaultPath || "").toString()) || "export.md";
+          modal.innerHTML = `<h3>Save as\u2026</h3><div class="clx-detail">Saved on the server; a download link will appear.</div>`;
+          const input = document.createElement("input");
+          input.value = suggested;
+          modal.appendChild(input);
+          const btnRow = mkButtons(modal);
+          btnRow.save.addEventListener("click", () => {
+            const filename = (input.value || "").trim() || suggested;
+            reply({ filename });
+            const href = `/exports/${encodeURIComponent(filename)}${TOKEN ? `?token=${encodeURIComponent(TOKEN)}` : ""}`;
+            toast("", { html: `Saved on server. <a href="${href}" download>Download ${escapeHtml(filename)}</a>`, sticky: true });
+          });
+          btnRow.cancel.addEventListener("click", () => reply(null));
+          setTimeout(() => {
+            input.focus();
+            input.select();
+          }, 0);
+        } else {
+          modal.innerHTML = `<h3>Choose a folder</h3><div class="clx-detail">Type an absolute path on the server.</div>`;
+          const input = document.createElement("input");
+          input.placeholder = "/path/to/folder";
+          modal.appendChild(input);
+          const btnRow = mkButtons(modal);
+          btnRow.save.textContent = "Choose";
+          btnRow.save.addEventListener("click", () => {
+            const p = (input.value || "").trim();
+            reply(p ? { path: p } : null);
+          });
+          btnRow.cancel.addEventListener("click", () => reply(null));
+          setTimeout(() => input.focus(), 0);
+        }
+        document.body.appendChild(bg);
+        document.addEventListener("keydown", onKey, true);
+      }
+      function mkButtons(modal) {
+        const row = document.createElement("div");
+        row.className = "clx-modal-btns";
+        const cancel = document.createElement("button");
+        cancel.textContent = "Cancel";
+        const save = document.createElement("button");
+        save.textContent = "Save";
+        save.classList.add("clx-default");
+        row.appendChild(cancel);
+        row.appendChild(save);
+        modal.appendChild(row);
+        return { row, cancel, save };
+      }
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+      }
+      function basename(p) {
+        return String(p).split(/[/\\]/).pop() || "";
+      }
+      function start() {
+        buildApi();
+        injectStyle();
+        document.addEventListener("visibilitychange", reportFocus);
+        window.addEventListener("focus", reportFocus);
+        window.addEventListener("blur", reportFocus);
+        connect();
+        return ready;
+      }
+      function emit(channel, ...args) {
+        dispatchEvent(channel, args);
+      }
+      function appVersion() {
+        return welcomeInfo && welcomeInfo.appVersion || null;
+      }
+      module.exports = {
+        start,
+        emit,
+        toast,
+        invoke,
+        rewriteExternalUrl,
+        unreachableProxyUrl,
+        wirescopeBase,
+        appVersion,
+        isLoopbackHost,
+        browserSharesEngineHost,
+        refuseExternalUrl
+      };
+    }
+  });
+
+  // renderer/web/os-shim.js
+  var require_os_shim = __commonJS({
+    "renderer/web/os-shim.js"(exports, module) {
+      "use strict";
+      var home = "/";
+      module.exports = {
+        homedir: () => home,
+        // Called once by boot.js from the welcome frame; ignores empty/garbage.
+        __setHome: (h) => {
+          if (typeof h === "string" && h) home = h;
+        }
       };
     }
   });
@@ -30593,6 +30614,9 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
           tag: `clx-mention-${name}`
         };
       }
+      function finishedNotice(name) {
+        return { title: `${name} finished`, body: "Agent completed a turn.", tag: `clx-finished-${name}` };
+      }
       function badgeTitle(base, count) {
         const b = base || "Clodex";
         return count > 0 ? `(${count}) ${b}` : b;
@@ -30611,17 +30635,19 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
           } catch {
           }
         };
-        const raise = (notice) => {
+        const raise = (notice, onClick = null) => {
           if (!N || N.permission !== "granted" || !notice) return null;
           try {
-            return new N(notice.title, { body: notice.body, tag: notice.tag });
+            const n = new N(notice.title, { body: notice.body, tag: notice.tag });
+            if (onClick) n.onclick = onClick;
+            return n;
           } catch {
             return null;
           }
         };
         return { ensurePermission, raise };
       }
-      module.exports = { attentionNotice, mentionNotice, badgeTitle, createWebNotifier };
+      module.exports = { attentionNotice, mentionNotice, finishedNotice, badgeTitle, createWebNotifier };
     }
   });
 
@@ -35007,7 +35033,6 @@ ${m[2].replace(/^\r?\n/, "")}`;
         const openBtn = document.getElementById("inbox-open");
         const countEl = document.getElementById("inbox-count");
         const filterEl = document.getElementById("inbox-filter");
-        const readOnly = Boolean(window.__CLODEX_WEB__ || !window.require);
         let filter = "all";
         let rows = /* @__PURE__ */ new Map();
         let lastWsNames = /* @__PURE__ */ new Map();
@@ -35247,7 +35272,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
           if (asked) {
             head.insertBefore(span(askClosed ? "inbox-ask closed" : "inbox-ask", askClosed ? `Question \xB7 ${note.closedState || "closed"}` : "Question"), head.firstChild);
           }
-          if (asked && !readOnly) head.appendChild(askControl(note));
+          if (asked) head.appendChild(askControl(note));
           if (note.replyable) {
             head.appendChild(button("inbox-action inbox-reply-toggle", "Reply", `Reply to ${note.from}`, (ev) => {
               ev.stopPropagation();
@@ -52873,7 +52898,6 @@ This starts a NEW conversation \u2014 the current session's history will be clea
         const watchdogInput = document.getElementById("team-roles-watchdog-ms");
         const watchdogSet = document.getElementById("team-roles-watchdog-set");
         const watchdogClear = document.getElementById("team-roles-watchdog-clear");
-        const leadExecRow = document.getElementById("team-roles-lead-exec-row");
         const leadExecInput = document.getElementById("team-roles-lead-exec-grants");
         const statusEl = document.getElementById("team-roles-status");
         const helpBtn = document.getElementById("team-roles-help-btn");
@@ -53630,7 +53654,6 @@ This starts a NEW conversation \u2014 the current session's history will be clea
           renderRows(res.team);
           watchdogInput.value = res.team.watchdogMs != null ? formatDuration(res.team.watchdogMs) : "";
           leadExecInput.checked = res.team.leadExecGrants !== false;
-          leadExecRow.classList.toggle("hidden", !!window.__CLODEX_WEB__);
           return true;
         }
         const teamName = () => popover.dataset.name || null;
@@ -57734,7 +57757,7 @@ ${detail}` });
       var { expandTeamRoot, usesTeamRoot } = require_team_root_expand();
       var { altChordAction } = require_web_shortcuts();
       var { filterSummary, hiddenBusy, setFilterFolded, statusPasses } = require_sidebar_filter_fold();
-      var { attentionNotice, mentionNotice, badgeTitle, createWebNotifier } = require_web_notify();
+      var { attentionNotice, mentionNotice, finishedNotice, badgeTitle, createWebNotifier } = require_web_notify();
       var { detectNotice: sandboxDetectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice: sandboxStatusNotice, foreignNotice: sandboxForeignNotice, refLineText: sandboxRefLineText, openUrl: sandboxOpenUrl, portsLineText: sandboxPortsLineText, validatePorts: sandboxValidatePorts, sandboxRebuiltLine, limitsLineText: sandboxLimitsLineText, figuresHint: sandboxFiguresHint, bootstrapLineText: sandboxBootstrapLineText, bootstrapHistoryRows: sandboxBootstrapHistoryRows, advancedDirty: sandboxAdvancedDirty, saveLabel: sandboxSaveLabel } = require_sandbox_view();
       var { newSessionToolGate, installSessionParams, newSessionOverlayPlan, shouldRaiseOverlay } = require_tool_gate();
       var { bumpDefaultName, teamNamePrefill } = require_name_suggest();
@@ -63421,6 +63444,12 @@ Click for live activity`;
         setTimeout(() => el.classList.remove("mention-pulse"), 2e3);
         if (window.__CLODEX_WEB__ && !document.hasFocus()) webNotifier.raise(mentionNotice(name, mtype));
       });
+      window.api.onSessionFinished((name) => {
+        webNotifier.raise(finishedNotice(name), () => {
+          window.focus();
+          inboxDrawer.openDrawer();
+        });
+      });
       var refreshSelectionBadge = () => {
       };
       var drawerHost = createDrawerHost({
@@ -63461,7 +63490,7 @@ Click for live activity`;
           return !!(st && st.online && (st.caps || []).includes("shell"));
         }
       });
-      createInboxDrawer({ openFilePeek, showToast, focusSeat: (name) => sessions.has(name) ? (switchSession(name), true) : false });
+      var inboxDrawer = createInboxDrawer({ openFilePeek, showToast, focusSeat: (name) => sessions.has(name) ? (switchSession(name), true) : false });
       var voiceCore = createVoiceCore({ showToast, getSeat: () => activeSession });
       var voiceSubmitConfig = {
         enabled: false,

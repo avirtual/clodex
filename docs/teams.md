@@ -414,10 +414,11 @@ Every grant, revoke and refusal is written to the host log (tag `team`) with
 lead, seat, id and outcome; team edits keep no trail of their own. How the
 grant is stored and rechecked at dispatch: docs/exec-tools.md, "Who can grant".
 
-The setting is `leadExecGrants` in team.json (absent = on). Only the desktop
-sets it: the checkbox "Lead may give this team's own exec commands to its
-seats" under the team popover's gear (`team:setLeadExecGrants`, which refuses a
-web caller). No team verb, role-set or template writes it. Off, exec-grant and
+The setting is `leadExecGrants` in team.json (absent = on). Only the operator
+sets it, in the desktop app or on a node's web page: the checkbox "Lead may give
+this team's own exec commands to its seats" under the team popover's gear
+(`team:setLeadExecGrants`, which refuses a connection that cannot type into
+seats). No team verb, role-set or template writes it. Off, exec-grant and
 exec-revoke refuse, exec-list says so, and every existing lead grant stops passing at dispatch. It is a policy
 the host enforces on these verbs and at dispatch, not a barrier against a lead
 that can edit files under the team directory with its own shell.

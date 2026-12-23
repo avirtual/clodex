@@ -331,10 +331,10 @@ test('each question state has its mark, closer and claimed reason; closed rows a
   assert.strictEqual(rowOf(h, 'plain').find('inbox-ask').length, 0, 'a plain note carries no question mark');
 });
 
-test('Handled and Reopen call their IPC with the note id', async (t) => {
+for (const surface of ['desktop', 'web']) test(`Handled and Reopen call their IPC with the note id on the ${surface}`, async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const calls = [];
-  const h = harness({ snapshot: realSnapshot(askNotes()), desktop: true, extra: {
+  const h = harness({ snapshot: realSnapshot(askNotes()), [surface]: true, extra: {
     markNotificationHandled: async (...a) => { calls.push(['handled', ...a]); return { ok: true }; },
     reopenNotification: async (...a) => { calls.push(['reopen', ...a]); return { ok: true }; },
   } });
@@ -402,13 +402,4 @@ test('a reply from the drawer shows the question answered at once', async (t) =>
   assert.ok(row, 'ENTER: the answered row is rendered');
   assert.strictEqual(row.find('inbox-ask')[0].textContent, 'Question · answered');
   assert.ok(row.find('inbox-ask-closure')[0].textContent.startsWith('Answered by you'));
-});
-
-test('the web surface shows the marks but no Handled or Reopen control', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval'] });
-  const h = harness({ snapshot: realSnapshot(askNotes()), web: true });
-  h.drawer.openDrawer();
-  await flush();
-  assert.strictEqual(rowOf(h, 'q-open').find('inbox-ask')[0].textContent, 'Question', 'ENTER: the mark shows on the web');
-  assert.strictEqual(h.list.find('inbox-handled').length + h.list.find('inbox-reopen').length, 0);
 });

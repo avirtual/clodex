@@ -198,13 +198,13 @@ test('intent: list shows the caller\'s own open asks; the lead sees its team\'s'
   assert.strictEqual(replies[3][1], '[agent:shout] no open questions');
 });
 
-test('ipc: handled and reopen are reachable from the desktop only', (t) => {
-  for (const surface of ['web', 'phone', undefined]) {
+test('ipc: handled and reopen are reachable from the desktop and from a connection that can type into seats only', (t) => {
+  for (const [surface, terminalWrite] of [['web', undefined], ['web', false], ['phone', false], [undefined, undefined]]) {
     const store = freshStore(t, [ask('a1')]);
     const handlers = new Map();
     registerIpcHandlers({ handle: (ch, fn) => handlers.set(ch, fn), on: () => {}, log: { info() {}, warn() {}, error() {} },
-      notifications: store, surfaceOfSender: () => surface });
-    const refusal = { ok: false, error: 'closing or reopening a note is done from the desktop app only' };
+      notifications: store, surfaceOfSender: () => surface, terminalWriteOfSender: () => terminalWrite });
+    const refusal = { ok: false, error: 'a note cannot be closed or reopened from this connection' };
     assert.deepStrictEqual(handlers.get('notifications:handled')({}, 'a1', 'x'), refusal, String(surface));
     assert.deepStrictEqual(handlers.get('notifications:reopen')({}, 'a1'), refusal, String(surface));
     assert.strictEqual(store.list()[0].closedAt, undefined);

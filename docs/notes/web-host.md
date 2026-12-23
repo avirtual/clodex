@@ -15,6 +15,12 @@ replace it with `===`.
 ## canWriteTerminals
 
 Every handler in the map, `pty-input` included, runs only past this check in
-`onFrame`, and `messages:*` asks the same function. A future read-only or
-phone-scoped connection must be refused here, so that losing terminal input
-loses Messages with it.
+`onFrame`, and every channel gated by `isOperator` (ipc-handlers.js) asks the
+same function, as does `notify`. A future read-only or phone-scoped connection
+must be refused here, so that losing terminal input loses those with it.
+
+## isFocused
+
+Answers from the page's `visible` frame, which means shown and focused, as a
+BrowserWindow's does: a page showing behind another app must still get the
+finished notice.

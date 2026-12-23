@@ -22,6 +22,7 @@ blocks a release.
 - A ticket seat's row in the sidebar and the tickets viewer show what the loop is doing with the ticket (checking, waiting for the suite, in review, waiting on a held merge, stopped) and for how long. The web page shows the same.
 - Agents started by a node no longer inherit that node's own web and peer tokens from its environment.
 - On a suite runner, a job that has waited 30 minutes takes its turn in arrival order, so a team's own test runs are no longer starved by a stream of ticket checks.
+- On a node's web page you can now close and reopen notes, answer questions in the inbox, see requests from every workspace and jump to their seats, read the sandbox setup log, set lead exec grants, toggle the raw screen, discover sessions, delete a workspace, and get a notice when a session finishes.
 
 ## 5.278.0 — 2026-12-23
 

@@ -7,6 +7,7 @@
 | `envLockedSettings` | map of settings keys whose value an env var pins (remotePort, remoteBasePath), so Preferences can show them locked | process.env | service-ports.coercePort, remote.coerceRemoteBasePath | remote-base-path-pref.test.js |
 | `recentCwdsFor` | recent cwds for one workspace, falling back to the legacy flat list for the default workspace | ui-settings recentCwdsByWorkspace | none | unpinned |
 | `registerIpcHandlers` | registers every channel on the injected handle/on seams; the single entry the Electron host and web-host both call | deps (manager, persistence, stores, seams) | handle, on | drawer-services-seam.test.js plugin-kill-switch.test.js transcript-pull-outbox.test.js |
+| `isOperator` | true for the desktop surface or a sender `terminalWriteOfSender` answers exactly true for: the one gate for operator-only channels | none | surfaceOfSender, terminalWriteOfSender | operator-web-parity.test.js messages-view.test.js |
 | `refreshMenusAfterWrite` | rebuilds app/tray menus after a landed write, logging instead of throwing so the write still reports ok | none | refreshAppMenu, refreshTrayMenu | unpinned |
 | `spawnFromParams` | the mint front door: refuses a live or persisted name clash, seeds deny lists and strip level, then creates the session | sessions via manager, persistence strip level | session-manager.nameConflict, manager.create, agentDefaults | session-manager.test.js teams-menu.test.js create-mint-census.test.js |
 | `handle:session:create` | {ok, session} for a new seat in the sender's workspace, or {ok:false,error} | sessions via manager | spawnFromParams | api-shim.test.js drawer-services-seam.test.js plugin-template-spawn.test.js |
@@ -38,7 +39,7 @@
 | `handle:team:renameRole` | renames a role unless a seat or an open or in-loop ticket uses it | team.json roles | manager._roleInUse, renameRole | team-frontdoor-seam.test.js |
 | `handle:team:gather` | collects the team's library files into its dir, with byte payloads stripped from the reply lists | team dir on disk | gatherTeam, stripBytes | team-gather.test.js team-uses.test.js |
 | `handle:team:setWatchdog` | sets the team's watchdog interval and returns the saved team | team.json | setTeamWatchdog | team-frontdoor-seam.test.js |
-| `handle:team:setLeadExecGrants` | desktop-only: switches the team's lead exec grants on or off and returns the saved team | team.json | setTeamLeadExecGrants | team-exec-grant.test.js |
+| `handle:team:setLeadExecGrants` | switches the team's lead exec grants on or off and returns the saved team; refused unless `isOperator` | team.json | setTeamLeadExecGrants | team-exec-grant.test.js |
 | `handle:team:trunk` | the team's configured trunk, the repo-derived merge target and the effective one | team.json (read) | loadManifest, git-worktree.mergeTargetFor | unpinned |
 | `handle:team:setTrunk` | sets or clears the trunk after checking the branch exists in the team root | team.json | git-worktree.localBranches, setTeamTrunk | unpinned |
 | `handle:team:runner` | the team's stored test runner setting as an object (peer, modes, wire, invalid, setup/env present, latest shadow tally); no network call | none | loadManifest, manager._runnerStored | team-test-runner.test.js |
@@ -159,7 +160,7 @@
 | `handle:notifications:remove` | deletes an inbox note | notifications store | notifications.remove | unpinned |
 | `handle:notifications:unreadCount` | the unread inbox count | notifications store (read) | notifications.unreadCount | unpinned |
 | `handle:notifications:reply` | answers a shout note; tagged `(via web)` off the desktop, with no workspace guard | notifications store | manager.replyToNote | requests-ipc-boundary.test.js |
-| `handle:requests:snapshot` | the open-requests list, scoped to the sender's workspace off the desktop | open-requests (read) | openRequests.snapshot, requestScope | requests-ipc-boundary.test.js |
+| `handle:requests:snapshot` | the open-requests list: every workspace for `isOperator`, else the sender's alone | open-requests (read) | openRequests.snapshot, requestScope | requests-ipc-boundary.test.js |
 | `handle:requests:count` | the open-requests badge count, scoped like the snapshot | open-requests (read) | openRequests.count, requestScope | requests-ipc-boundary.test.js |
 | `handle:session:reveal` | focuses the window owning a seat | windows | revealSession | unpinned |
 
@@ -446,7 +447,7 @@
 | `handle:sandbox:self` | whether this engine runs inside a box, its label (CLODEX_BOX_LABEL or SELF_LABEL) for the login-expired banner, and whether the library templates dir is writable there | none | runningInSandboxBox, templates.dirWritable | engine-sandbox-seam.test.js |
 | `handle:sandbox:status` | one box's status | box container (read) | withBox | unpinned |
 | `handle:sandbox:figures` | the Docker VM's cpu count and memory total, host-wide, for the limits bounds | none | sandbox manager figures | unpinned |
-| `handle:sandbox:bootstrapLog` | the last 64 KB of the box's setup log; refused unless the sender surface is the desktop | box state dir (read) | withBox | sandbox-bootstrap-ipc.test.js |
+| `handle:sandbox:bootstrapLog` | the last 64 KB of the box's setup log; refused unless `isOperator` | box state dir (read) | withBox | sandbox-bootstrap-ipc.test.js |
 | `handle:sandbox:openWeb` | opens a box's web UI with its token in the external browser | none | withBox, openExternal | sandbox-open-web.test.js |
 | `handle:sandbox:getConfig` | one box's config | box config (read) | withBox | unpinned |
 | `handle:sandbox:setConfig` | patches one box's config | box config | withBox | unpinned |
@@ -562,7 +563,7 @@
 - Routing `handle:session:retrySpawn` through `spawnFromParams` refuses the retry as a clash with its own persisted record.
 - `handle:workspace:setView` and `handle:workspace:setName` act on the sender's workspace, so taking an id argument instead would let a web connection edit another workspace.
 
-## Gated services: ctl, drawer, console, local terminal, new workspace — handle:ctl:run … handle:workspace:new
+## Gated services: ctl, drawer, console, local terminal, new and deleted workspace — handle:ctl:run … handle:workspace:delete
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
@@ -594,6 +595,7 @@
 | `handle:wterm:write` | writes into a local drawer shell | drawer ptys | wtermWorkspace, seatOf | drawer-services-seam.test.js |
 | `handle:wterm:resize` | resizes a local drawer shell | drawer ptys | wtermWorkspace, seatOf | drawer-services-seam.test.js |
 | `handle:workspace:new` | persists a new workspace record, opens its window and returns the id | workspaces.json | workspaces.upsert, createWindow | workspace-new.test.js |
+| `handle:workspace:delete` | confirms, purges one workspace's seats and saved records, drops its record and env scope, names kept worktrees and closes its window or pages; refused unless `isOperator` | workspaces.json, sessions, env scopes | showMessageBox, manager.purgeWorkspace, closeWorkspaceWindow | operator-web-parity.test.js |
 
 ### Invariants
 - The drawer channels from `handle:drawer:armSelection` to `handle:drawer:releaseSelection` are gated at registration by enableDrawerServices, which web-host sets false, because a registered channel is reachable by name.
