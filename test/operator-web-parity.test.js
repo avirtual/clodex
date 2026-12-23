@@ -111,7 +111,7 @@ const CHANNELS = [
 ];
 
 for (const row of CHANNELS) {
-  test(`gate: ${row.label}: granted to a page that can type into seats, refused once it cannot`, async (t) => {
+  test(`isOperator gate: ${row.label}: granted to a page that can type into seats, refused once it cannot`, async (t) => {
     const r = await rig(t);
     r.noteId = r.stores.notifications.add({ from: 'here', body: 'which?', workspaceId: 'ws-a', kind: 'shout', ask: true }).id;
     if (row.seed) row.seed(r);
@@ -126,7 +126,7 @@ for (const row of CHANNELS) {
   });
 }
 
-test('gate: a capable page sees requests from every workspace; one without the capability only its own', async (t) => {
+test('isOperator gate: a capable page sees requests from every workspace; one without the capability only its own', async (t) => {
   const r = await rig(t);
   const c = await page(r, 'ws-a');
   assert.deepStrictEqual((await c.invoke('requests:snapshot', {})).requests.map((x) => x.name), ['here', 'there']);
