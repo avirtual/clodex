@@ -118,20 +118,3 @@ real defect the hand must clear.
 Ownership is read out of GIT (`diffNames` + `fileAt` against the branch), not off
 the worktree: the merge arm asks after the branch has landed, and a torn-down
 tree would answer "nothing owned" for a branch that owns everything.
-
-## _retireFinishedHand
-
-Archives and leaves the record's `worktree` in place: `_acceptSeatFacts` reads
-it for the teardown after the merge. `_reworkSeatFor` clears it only when a
-fresh seat takes the tree, since a still-exiting holder blocks tree reuse.
-
-## _goneHandOf
-
-Needs `archivedAt` or `exitedAt` on the record. A seat merely absent from
-`sessions` may be one the boot restore has not reached, and a fresh seat would
-then share its tree.
-
-## HAND_QUIET_MS
-
-An idle state also occurs inside a turn, so the sweep waits this long before
-taking idle as a missed turn end.
