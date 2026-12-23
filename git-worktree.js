@@ -10,6 +10,7 @@
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
+const crypto = require('crypto');
 const { execFile, execFileSync, spawn } = require('child_process');
 const { safeGitArgs, safeGitArgsFor } = require('./git-safe');
 const { isDeepStrictEqual } = require('util');
@@ -1659,6 +1660,32 @@ async function removeMergeCandidate({ repoTop, dir } = {}) {
   return { ok: true };
 }
 
+const settledPath = (p) => {
+  const at = path.resolve(String(p));
+  try { return path.join(fs.realpathSync(path.dirname(at)), path.basename(at)); } catch { return at; }
+};
+
+async function candidateOwnerFile({ repoTop, dir } = {}) {
+  const common = await commonDir(repoTop);
+  if (!common.ok || !dir) return null;
+  const name = crypto.createHash('sha1').update(settledPath(dir)).digest('hex');
+  return path.join(common.dir, 'clodex', 'merge-candidates', `${name}.json`);
+}
+
+async function listMergeCandidates(root) {
+  const list = await listWorktrees(root);
+  if (!list.ok) return { ok: false, error: list.error, dirs: [] };
+  const tops = [...new Set([path.resolve(String(root)), ...list.worktrees.filter((w) => w.isMain).map((w) => w.path)])];
+  const ours = (dir) => tops.some((top) => {
+    const leaf = path.basename(dir);
+    if (dir === settledPath(path.join(top, '.clodex-wt', leaf))) return leaf.startsWith('merge-candidate-');
+    const name = path.basename(top);
+    return dir === settledPath(path.join(path.dirname(top), leaf)) && leaf.startsWith(`${name}-`)
+      && /^(?:merge-candidate-.+|candidate-[A-Za-z0-9]{6})$/.test(leaf.slice(name.length + 1));
+  });
+  return { ok: true, dirs: list.worktrees.filter((w) => !w.isMain && w.detached && !w.locked).map((w) => settledPath(w.path)).filter(ours) };
+}
+
 async function publishMergeCandidate({ repoTop, trunk, base, sha } = {}) {
   const no = (code, error, extra = {}) => ({ ok: false, code, error, ...extra });
   if (!trunk) return no('bad-input', 'no trunk branch given');
@@ -1736,7 +1763,7 @@ async function revertCommit(cwd, sha) {
 module.exports = {
   repoToplevel, commonDir, createWorktree, addBranchWorktree, removeWorktree, isDirty, defaultWorktreePath,
   defaultBranch, defaultBranchSync, mergeTargetFor, mergeTargetForSync, localBranches, repoInfo, listWorktrees, commitsOnBranch, isMerged, deleteBranch, deleteBranchIfAt,
-  buildMergeCandidate, publishMergeCandidate, removeMergeCandidate,
+  buildMergeCandidate, publishMergeCandidate, removeMergeCandidate, listMergeCandidates, candidateOwnerFile,
   diffText, diffNames, mergeBase, fileAt, currentBranch, mergeNoFf, mergeCheck, revertCommit, initRepo, hasCommit,
   checkoutDetached, headSha, headShaSync, headLogSync, linkedTreeSync, mergeBaseSync, currentBranchSync, revParse, revParseSync, refState, relativizeWorktreePointers, relativePointersRefusal, git,
 };
