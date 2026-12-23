@@ -302,6 +302,7 @@ test('a peer that is down and gave no rows: the same name here is not used for i
   assert.strictEqual(got('tell scribe@box2 to stop', { rows, nodes: [NODES[0]], unread: [{ node: BOX, label: 'box2' }] }), 'no: peer unread');
   assert.strictEqual(got('tell scribe@home to stop', roster({ rows, unread: [{ node: null }] })), 'no: peer unread');
   assert.match(bindSeat('tell scribe to stop', roster({ rows, ...DOWN })).detail, /seats of box2 could not be read.*as in scribe on this machine$/);
+  assert.strictEqual(bindSeat('tell scribe@box2 to stop', roster({ rows, ...DOWN })).detail, 'the seats of box2 could not be read, so scribe there is not confirmed; no other seat was tried');
 });
 
 table('only a persistent seat of a held team that is not its lead binds', [
