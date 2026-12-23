@@ -7459,7 +7459,6 @@ test('t2951: a hold kept because the runner did not decide is re-verified by tas
 });
 
 for (const [name, homes, code, second, shown] of [
-  ['passes', ['red', 'green'], 'red-then-green', 'green', () => 'and the second run of the same commit passed (5/5 passing, 0 failing (exit 0)), so the failure is not confirmed'],
   ['fails with other names', ['red', 'redother'], 'red-then-other', 'red',
     () => 'and the second run of the same commit failed with no failing test in common (4/5 passing, 1 failing (exit 1), FAILING: something else), so the failure is not confirmed'],
   ['prints no TOTALS', ['red', 'silent'], 'red-then-undecided', 'undecided', () => 'and the second run did not decide: the run ended without a usable result ('],
@@ -7481,7 +7480,7 @@ for (const [name, homes, code, second, shown] of [
     assert.ok(body.includes('[agent:task verify t1] runs the suite again') && body.includes('[agent:task unhold t1] <reason> ends the hold'), body);
     const notes = f.gated.filter((g) => /now runs on this host/.test(g.body)).map((g) => g.body);
     assert.strictEqual(notes.length, 2);
-    assert.ok(notes[1].includes('This is the second run of a merge that failed on this host: a failure that shares a failing test with the first run reverts the merge; anything else, a pass and a kill at the 41 min limit included, keeps it'), notes[1]);
+    assert.ok(notes[1].includes('This is the second run of a merge that failed on this host: a failure that shares a failing test with the first run reverts the merge, unless the branch already failed it before; a pass ends the hold as on any green; anything else, a kill at the 41 min limit included, keeps the merge'), notes[1]);
   });
 }
 
@@ -7609,8 +7608,8 @@ test('t2965: a crash hold whose boot run passes closes the ticket', async () => 
   assert.deepStrictEqual([holdOf(repo), f.landed().length, mergeSubjects(repo)], [null, 1, ['Merge t1']]);
 });
 
-test('t2965: at boot one home red never reverts, even for a team with no runner; two with a common test do', async () => {
-  for (const [homes, subject, error] of [[['red', 'green'], 'Merge t1: the work', 'unverified'], [['red', 'red'], 'Revert "Merge t1: the work"', 'suite']]) {
+test('t2965: at boot one home red never reverts, even for a team with no runner; a green second run closes the ticket, two reds with a common test revert', async () => {
+  for (const [homes, subject, error] of [[['red', 'green'], 'Merge t1: the work', undefined], [['red', 'red'], 'Revert "Merge t1: the work"', 'suite']]) {
     const { repo, f, plant } = deadHoldBoot({ landed: true, state: 'verifying', row: { mergeWaiting: 'merging' }, auto: true });
     await plant();
     const real = f.m._runTicketSuite;
@@ -7736,4 +7735,143 @@ test('t2965: node\'s dot reporter lists a parent test beside its failed subtest,
   const { stdout } = require('node:child_process').spawnSync(process.execPath, ['--test', '--test-reporter=dot', file], { encoding: 'utf8', env });
   assert.match(stdout, /^✖ A fails \([\d.]+ms\)$/m);
   assert.match(stdout, /^✖ P \([\d.]+ms\)\n {2}'1 subtest failed'$/m);
+});
+
+test('t2971: a home red after an undecided runner and then a green second run verify the merge: the hold ends, the ticket closes, and the notice names the likely flake', async () => {
+  const { repo, f, before, run, homeRuns } = undecidedMerge({}, { homes: ['red', 'green'] });
+  await run();
+  const sha = f.masterHead();
+  assert.deepStrictEqual([homeRuns.length, mergeShaOf(repo), git(repo.dir, ['rev-parse', `${sha}^1`])], [2, sha, before]);
+  assert.deepStrictEqual([holdOf(repo), f.esc().length, f.one().closedOut, 'mergeError' in f.one(), 'mergeWaiting' in f.one()], [null, 0, true, false, false]);
+  const [{ body }] = f.landed();
+  const line = body.split('\n').filter((l) => /flake/.test(l));
+  assert.strictEqual(line.length, 1, body);
+  const m = /^Likely flake: the merge broke this; and this one too\. The first run on this host failed \(3\/5 passing, 2 failing \(exit 1\)\) and a second run of the same commit passed\. Output of the first run: (\S+)\.$/.exec(line[0]);
+  assert.ok(m, line[0]);
+  assert.match(fsReal.readFileSync(m[1], 'utf8'), /the merge broke this/);
+  assert.match(body, /Suite on master after the merge: 5\/5 passing/);
+  assert.deepStrictEqual(history(repo).map(({ at, result: { at: ran, ...result }, ...l }) => [l.how, l.tip, result]), [['green', sha, { sha, failing: [] }]]);
+});
+
+test('t2971: _settleHold — a held merge re-verified red then green on this host closes out with the flake named beside the re-run', async () => {
+  const c = undecidedMerge({}, { homes: ['silent', 'red', 'green'] });
+  await c.run();
+  assert.strictEqual(holdOf(c.repo).cause.code, 'no-totals', 'ENTER: held');
+  await leadVerb(c.f, 'verify');
+  assert.deepStrictEqual([c.homeRuns.length, holdOf(c.repo), c.f.one().closedOut], [3, null, true]);
+  assert.match(c.f.landed()[0].body, /\nVerified by a re-run on master at [0-9a-f]{12}, \d+ min after the merge\. Likely flake: the merge broke this; and this one too\. /);
+});
+
+const manyNames = (n) => Array.from({ length: n }, (_, i) => `old ${i}`);
+Object.assign(SUITE_STUBS, {
+  oldRed: redStub(['old one', 'old two']), oldOne: redStub(['old one']), oldAndNew: redStub(['old one', 'new one']), oldAndOther: redStub(['old one', 'flaky']), oldAndFlake: redStub(['old two', 'old one', 'flicker']),
+  many: redStub(manyNames(205)), manyFew: redStub(['old 204']), manyFirst: redStub(['old 3']), many199: redStub(manyNames(199)),
+  uncounted: 'console.log("\\u2716 old one (1.15ms)");\nconsole.log("TOTALS: 3 pass, 2 fail, 5 tests");\nprocess.exit(1);\n',
+  escaped: 'console.log("\\u2716 old one (1.15ms)");\nconsole.log("ESCAPES: 1 (new.test.js)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
+  cutOff: 'console.log("x".repeat(70000));\nconsole.log("\\u2716 old one (1.15ms)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
+  nameless: 'console.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
+  slowTitleA: redStub(['A fails'], { slow: ['S (5ms)'], parent: 'P (7ms)' }), slowTitleB: redStub(['B fails'], { slow: ['S (5ms)'], parent: 'P (7ms)' }),
+});
+
+async function redTrunk(earlier, { homes, testRunner = { gate: 'off' }, move = false } = {}) {
+  const c = undecidedMerge(testRunner, { homes });
+  const { testMergeHold } = require('./lib/merge-hold-fixture');
+  const past = testMergeHold();
+  const key = await past.keyFor(c.repo.dir, 'master');
+  const tested = c.f.masterHead();
+  for (const failing of earlier) {
+    assert.strictEqual(past.claim(key, { ticket: 't0', team: 'team', teamRoot: c.repo.dir }, 60000).ok, true);
+    const how = { how: 'override', by: 'lead', result: { sha: tested, at: 1000, failing } };
+    assert.strictEqual(past.release(key, how).ok, true);
+  }
+  if (move) git(c.repo.dir, ['commit', '-q', '--allow-empty', '-m', 'on the trunk by hand']);
+  const before = c.f.masterHead();
+  await c.run();
+  return { ...c, before, reverted: git(c.repo.dir, ['log', '-1', '--format=%s', 'master']).startsWith('Revert ') };
+}
+
+for (const [what, testRunner, homes] of [
+  ['this host, for a team with no runner', { gate: 'off' }, ['oldRed']],
+  ['this host twice, after an undecided runner', {}, ['oldAndOther', 'oldAndFlake']],
+]) {
+  test(`t2971: a merge whose failing tests all failed on the trunk before it is kept, unverified, not reverted: ${what}`, async () => {
+    const { repo, f, before, homeRuns, reverted } = await redTrunk([['old one', 'old two']], { testRunner, homes });
+    const sha = f.masterHead();
+    assert.deepStrictEqual([homeRuns.length, reverted, mergeShaOf(repo), git(repo.dir, ['rev-parse', `${sha}^1`])], [homes.length, false, sha, before]);
+    const record = holdOf(repo);
+    assert.deepStrictEqual([record.state, record.cause.code, f.one().mergeError, f.one().mergeHold.cause], ['unverified', 'trunk-red', 'unverified', 'trunk-red']);
+    const [{ body }] = f.esc();
+    assert.deepStrictEqual([f.esc().length, f.landed().length], [1, 0]);
+    const names = homes.length === 1 ? 'old one; old two' : 'old one';
+    assert.ok(body.includes(`did not decide: trunk already red: ${names}. master was red before this merge: the last suite result for ${before.slice(0, 12)}, the commit it was merged onto (1970-01-01T00:00:01.000Z, recorded with t0), already failed every test `), body);
+    assert.strictEqual(/Failed in only one of the two runs, so not confirmed: ([^.]*)\./.exec(body)?.[1], homes.length === 1 ? undefined : 'flaky; old two; flicker');
+    assert.ok(body.includes('[agent:task verify t1] runs the suite again') && body.includes('[agent:task unhold t1] <reason> ends the hold'), body);
+    assert.ok(body.includes('Nothing was reverted') && body.includes('the next merge is then compared with this result'), body);
+    assert.ok(!/No suite result for/.test(body), body);
+  });
+}
+
+test('t2971: a runner red on tests that already failed on the trunk is kept too', async () => {
+  for (const [earlier, kept] of [[['box only'], true], [['another'], false]]) {
+    const c = undecidedMerge();
+    c.f.deps.getSuiteClient = () => boxMergeClient('red', []).client;
+    const { testMergeHold } = require('./lib/merge-hold-fixture');
+    const past = testMergeHold();
+    const key = await past.keyFor(c.repo.dir, 'master');
+    past.claim(key, { ticket: 't0' }, 60000);
+    past.release(key, { how: 'override', result: { sha: c.before, at: 1000, failing: earlier } });
+    await c.run();
+    assert.deepStrictEqual([c.homeRuns.length, c.f.one().mergeError], [0, kept ? 'unverified' : 'suite']);
+    assert.strictEqual((holdOf(c.repo) || { cause: {} }).cause.code, kept ? 'trunk-red' : undefined);
+  }
+});
+
+for (const [what, earlier, over, code] of [
+  ['one failing name is new', [['old one', 'old two']], { homes: ['oldAndNew'] }, 'reverted'],
+  ['a new name fails in both home runs', [['old one', 'old two']], { homes: ['oldAndNew', 'oldAndNew'], testRunner: {} }, 'reverted'],
+  ['there is no earlier result', [], { homes: ['oldRed'] }, 'reverted'],
+  ['the earlier result is for another tip', [['old one', 'old two']], { homes: ['oldRed'], move: true }, 'reverted'],
+  ['a later result for the same tip was green', [['old one', 'old two'], []], { homes: ['oldRed'] }, 'reverted'],
+  ['the earlier list was cut before the name that fails now', [manyNames(200)], { homes: ['manyFew'] }, 'reverted'],
+  ['the name that fails now is in the cut earlier list', [manyNames(200)], { homes: ['manyFirst'] }, 'trunk-red'],
+  ['the list of this run itself reached the cap', [manyNames(200)], { homes: ['many'] }, 'reverted'],
+  ['the list of this run is one short of the cap', [manyNames(200)], { homes: ['many199'] }, 'trunk-red'],
+  ['this run counted more failures than it named', [['old one']], { homes: ['uncounted'] }, 'reverted'],
+  ['this run also had an error outside any test', [['old one']], { homes: ['escaped'] }, 'reverted'],
+  ['the output of this run was cut', [['old one']], { homes: ['cutOff'] }, 'reverted'],
+  ['this run named no test', [['old one']], { homes: ['nameless'] }, 'reverted'],
+  ['the first home run counted more failures than it named', [['old one']], { homes: ['uncounted', 'oldOne'], testRunner: {} }, 'reverted'],
+]) {
+  test(`t2971: trunk already red — ${what}: ${code}`, async () => {
+    const { repo, f, homeRuns, reverted } = await redTrunk(earlier, over);
+    assert.strictEqual(homeRuns.length, over.homes.length);
+    const record = holdOf(repo);
+    assert.deepStrictEqual([reverted ? 'reverted' : record.cause.code, f.one().mergeError], [code, code === 'reverted' ? 'suite' : 'unverified']);
+    const unmatched = !earlier.length || !!over.move;
+    assert.strictEqual(/\nNo suite result for master at [0-9a-f]{12}, the commit it was merged onto, is on record/.test(f.esc()[0].body), unmatched, f.esc()[0].body);
+  });
+}
+
+test('t2971: the names a kept merge failed on are what the next merge is compared with, once its hold is ended by hand', async () => {
+  const { repo, f, run } = landingFixture('crash');
+  await run();
+  const sha = f.masterHead();
+  plantRunner(repo, 'oldRed');
+  git(repo.dir, ['commit', '-q', '--allow-empty', '-m', 'on top']);
+  const tip = f.masterHead();
+  await leadVerb(f, 'verify');
+  assert.deepStrictEqual(holdOf(repo).runs.map((r) => [r.code, r.tested, r.failing]), [['no-totals', sha, undefined], ['red-reverify', tip, ['old one', 'old two']]]);
+  trunkBranch(repo, 2);
+  addMergeTicket(f, repo, 't2', 'tl-2', { mergeError: undefined, mergeHold: undefined, events: [] });
+  await leadVerb(f, 'unhold', { body: 'a stale test on the trunk' });
+  await f.m._queueAutoMerge(f.team, 't2', LANDED, ACCEPT);
+  const record = holdOf(repo);
+  assert.deepStrictEqual([record.merges[0].ticket, record.merges[0].headBefore, record.cause.code], ['t2', tip, 'trunk-red']);
+  assert.ok(record.cause.detail.includes('recorded with t1)'), record.cause.detail);
+});
+
+test('t2971: a slow test and a parent whose titles end in a duration are still kept apart from the failing tests', async () => {
+  const { repo, run } = undecidedMerge({}, { homes: ['slowTitleA', 'slowTitleB'] });
+  await run();
+  assert.strictEqual(holdOf(repo).cause.code, 'red-then-other');
 });

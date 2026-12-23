@@ -91,6 +91,15 @@ The history line is written before the unlink, and a line that cannot be written
 stops the release, because that line is the record of an override. A failed
 unlink therefore can leave a line for a hold that still stands.
 
+The line also keeps `result`, the last finished run (`sha`, `at`, `failing`):
+given by the caller on a green, else taken from the record's `runs`, so what a
+merge failed on outlives a hold ended by hand.
+
+## lastResult
+
+The newest `result` of that ref at exactly that sha. A list cut by `keptNames`
+is safe to compare with: a name missing from it reads as new, which reverts.
+
 ## postMergeVerdict
 
 The sha comparison comes before green: a green from another commit clears

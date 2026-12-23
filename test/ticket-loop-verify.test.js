@@ -7521,7 +7521,7 @@ test('t2338: under gate:on a box pass and a box fail decide the result without a
   const rows = [
     ['green', { ...base, ran: true, green: true, code: 0, summary: '5/5 passing, 0 failing (exit 0)', failing: '', output: '', totals: { pass: 5, fail: 0, tests: 5 } },
       { outcome: 'pass', reason: null, pass: 5, fail: 0, tests: 5, failing: [], slow: [], jobId: 'string', queueMs: 0, runMs: 1 }],
-    ['red', { ...base, ran: true, green: false, code: 1, summary: '4/5 passing, 1 failing (exit 1)', failing: 'box only', failingNames: ['box only'], output: `${BOX_OUT.red}\n`, totals: { pass: 4, fail: 1, tests: 5 } },
+    ['red', { ...base, ran: true, green: false, code: 1, summary: '4/5 passing, 1 failing (exit 1)', failing: 'box only', failingNames: ['box only'], namesComplete: true, output: `${BOX_OUT.red}\n`, totals: { pass: 4, fail: 1, tests: 5 } },
       { outcome: 'fail', reason: null, pass: 4, fail: 1, tests: 5, failing: ['box only'], slow: [], jobId: 'string', queueMs: 0, runMs: 1 }],
   ];
   for (const [mode, want, remote] of rows) {
