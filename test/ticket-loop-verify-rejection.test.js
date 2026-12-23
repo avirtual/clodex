@@ -1223,7 +1223,7 @@ test('t373: a write that produced NOTHING reports its own reason, not the cleanu
 // REVERTS master exactly as a red suite does, so its output is unreproducible
 // for the same reason, and `suite.error` — the only thing carried today — is a
 // 300-char last line standing in for a 64KB capture. These pin the carry at the
-// source; ticket-auto-merge.test.js pins what the post-merge arm does with it.
+// source; ticket-auto-merge-steps.test.js pins what the post-merge arm does with it.
 
 test('t375: a run that produced no TOTALS carries its capture, not just a last line', async () => {
   const repo = mkRepo();

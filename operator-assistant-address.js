@@ -134,19 +134,20 @@ function mask(sentence) {
   const lines = maskLines(sentence.slice(addressed.length));
   const t = lines.text;
   let out = '';
-  let open = lines.open;
+  let { open } = lines;
+  let openAt = Infinity;
   for (let i = 0; i < t.length;) {
     const c = t[i];
     const single = "'\u2018\u2019".includes(c) && !LETTER.test(t[i - 1] || ' ') && /\S/.test(t[i + 1] || ' ');
     if (c === '`' || c === '"' || CLOSERS[c] || single) {
       const end = closeOf(t, i);
       if (end !== -1) { lines.quoted.push(t.slice(i, end)); out += HOLE; i = end; continue; }
-      return { addressed, text: plainQuotes(out + t.slice(i)), quoted: lines.quoted.join('\n'), open: true };
-    } else if (STRAY.includes(c)) open = true;
+      return { addressed, text: plainQuotes(out + t.slice(i)), quoted: lines.quoted.join('\n'), open: true, openAt: Math.min(openAt, out.length) };
+    } else if (STRAY.includes(c)) { open = true; openAt = Math.min(openAt, out.length); }
     out += c;
     i += 1;
   }
-  return { addressed, text: plainQuotes(out), quoted: lines.quoted.join('\n'), open };
+  return { addressed, text: plainQuotes(out), quoted: lines.quoted.join('\n'), open, openAt };
 }
 
 function clausesOf(text) {
@@ -157,7 +158,7 @@ function clausesOf(text) {
     const prev = out[out.length - 1];
     if (prev && (prev.soft ? hangs(prev.text) : /^[.?!]/.test(prev.end) && IF_FRAGMENT.test(prev.text))) {
       Object.assign(prev, { text: `${prev.text}\n${body}`, end, soft: soft(end) });
-    } else out.push({ text: body, end, soft: soft(end) });
+    } else out.push({ text: body, end, soft: soft(end), from });
   };
   const re = new RegExp(`[?!]+(?=[\\s)\\]*${HOLE}]|$)|!+|;[ \\t]*\\n?|\\u2026|\\.+(?=[\\s)\\]*${HOLE}]|$)|\\n`, 'g');
   let from = 0;
@@ -242,7 +243,7 @@ function joined(rest, name, ctx) {
   return false;
 }
 
-function objectAt(s, ctx) {
+function objectAt(s, ctx, direct = false) {
   if (new RegExp(`^(?:the\\s+)?(?:(?:seat|agent)\\s+)?${HOLE}`, 'i').test(s)) return { t: 'quoted', rest: '' };
   const m = new RegExp(`^(the\\s+)?(?:(seat|agent)\\s+)?(${TOKEN})${EDGE}`, 'i').exec(s);
   if (!m) return { t: 'unclear', typed: (/^\S*/.exec(s)[0]).slice(0, 64), rest: '' };
@@ -250,13 +251,15 @@ function objectAt(s, ctx) {
   const after = s.slice(m[0].length).replace(new RegExp(`^\\s+(?:seat|agent|session)${EDGE}`, 'i'), '');
   const machine = machineAfter(after, ctx);
   const rest = machine ? machine.rest : after;
-  const as = (t) => ({ t, typed: name, name, machine, rest });
+  const colon = !machine ? /^\s*:/.test(s.slice(m[0].length)) : TO_MACHINE.test(after) && (machine.ids.length ? /^\s*:/ : /^[^\n:]*:/).test(rest);
+  const payload = direct && colon;
+  const as = (t) => ({ t, typed: name, name, machine, rest, payload });
   if (!machine || !TO_MACHINE.test(after)) {
     if (PRONOUNS.has(lower(name))) return as('pronoun');
     if (NOT_NAMES.has(lower(name))) return null;
   }
   if ((lower(name) === 'lead' && !ctx.known(name)) || LEAD_NOUN.test(after)) return as('lead');
-  if (!machine && strayMachine(rest, ctx)) return as('unclear');
+  if (!machine && !payload && strayMachine(rest, ctx)) return as('unclear');
   if (GROUP_NOUN.test(after) || NUMBERED.test(after) || (m[2] && ctx.has(m[2]))) return as('unclear');
   if (CORRECTION.test(rest)) return as('retracted');
   if (/^\s+nothing\b/i.test(rest)) return as('negated');
@@ -269,14 +272,15 @@ function parseSend(text, question, openers, ctx) {
   let you = false;
   for (let m = openers.exec(s); m; m = openers.exec(s)) { you = you || !!m[1]; s = s.slice(m[0].length); }
   s = s.trim();
-  if (question && !you) return null;
   const direct = new RegExp(`^(${DIRECT})\\s+`, 'i').exec(s);
   if (direct) {
-    const o = objectAt(s.slice(direct[0].length), ctx);
+    const o = objectAt(s.slice(direct[0].length), ctx, true);
+    if (question && !you && !(o && o.payload)) return null;
     if (o && you && lower(direct[1]) === 'tell' && (ASKS_ABOUT.test(o.rest) || (question && o.t === 'seat' && !TOLD_CONTENT.test(o.rest)))) return { ...o, t: 'question' };
     return o && { ...o, direct: true };
   }
-  const let_ = /^let\s+/i.exec(s);
+  if (question && !you) return null;
+  const let_ =/^let\s+/i.exec(s);
   if (let_) {
     const o = objectAt(s.slice(let_[0].length), ctx);
     if (!o || !/\bknow\b/i.test(o.rest || s)) return null;
@@ -353,24 +357,29 @@ function readSend(sentence, ctx) {
   if (at === -1) return { ...masked, clauses, send: null, asked: sends.some(Boolean) };
   const send = { ...sends[at], end: clauses[at].end };
   const fail = (why) => ({ ...masked, clauses, send, asked: true, why });
-  if (masked.open) return fail('open quote');
+  const { payload } = send;
+  if (masked.open && !(payload && masked.openAt > clauses[at].from)) return fail('open quote');
   const before = clauses.slice(0, at);
   if (before.some((c) => PROHIBIT.test(c.text))) return fail('negated');
   if (before.some((c) => INTRO.test(c.text) || REPORT.test(c.text))) return fail('introduced');
-  if (send.t === 'retracted' || RETRACT_INSIDE.test(send.rest)) return fail('retracted');
+  if (send.t === 'retracted' || (!payload && RETRACT_INSIDE.test(send.rest))) return fail('retracted');
   const content = segmentsOf(send.rest.replace(/^[\s,:\u2013\u2014-]+/, ''));
   const own = content.slice(1);
   const choice = /\b(?:whether|if)\b/i.test(send.rest);
   const later = clauses.slice(at + 1).map((c) => segmentsOf(c.text));
-  if ([...own, ...later.flat()].some((s) => takesBack(s, send.name, ctx, choice))) return fail('retracted');
-  if (later.flat().some((s) => RETRACT_INSIDE.test(s.text))) return fail('retracted');
+  if (!payload && [...own, ...later.flat()].some((s) => takesBack(s, send.name, ctx, choice))) return fail('retracted');
+  if (!payload && later.flat().some((s) => RETRACT_INSIDE.test(s.text))) return fail('retracted');
   const clashes = [
-    ...clauses.map((c, i) => (i === at ? null : clash(send, parseSend(c.text, false, LOOSE, ctx), true, ctx))),
+    ...clauses.map((c, i) => {
+      if (i === at) return null;
+      const other = parseSend(c.text, false, LOOSE, ctx);
+      return payload && i > at && other && other.t === 'pronoun' ? null : clash(send, other, true, ctx);
+    }),
     ...[...own, ...before.flatMap((c) => segmentsOf(c.text).slice(1)), ...later.flatMap((l) => l.slice(1))]
       .map((s) => clash(send, parseSend(s.text, false, LOOSE, ctx), false, ctx)),
   ].filter(Boolean);
   if (clashes.length) return fail(clashes[0]);
-  if ([...content, ...later.flat()].some((s) => addsSeat(s.text, send.name, ctx))) return fail('several');
+  if (!payload && [...content, ...later.flat()].some((s) => addsSeat(s.text, send.name, ctx))) return fail('several');
   if (send.t !== 'seat') return fail(send.t);
   if (Buffer.byteLength(sentence) > LONG_BYTES && at > 0) return fail('long text');
   return { ...masked, clauses, send, asked: true };

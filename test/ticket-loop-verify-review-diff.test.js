@@ -242,7 +242,7 @@ test('the reviewer nudge @-attaches the materialized diff', async () => {
 });
 
 // SIBLING PIN: `--no-ext-diff`, another mandatory flag in this leaf's argv, is
-// pinned in test/ticket-auto-merge.test.js ("the diff leaf DEFEATS an external
+// pinned in test/ticket-auto-merge-changelog.test.js ("the diff leaf DEFEATS an external
 // diff driver"), and `-U20` in "-U20 gives the reviewer 20 lines of context per
 // hunk". Editing that argv greps one flag and lands on one; each names the rest.
 test('a 1 KB .js with a NUL in a comment stays in the diff text, never collapsed to "Binary files differ"', async () => {

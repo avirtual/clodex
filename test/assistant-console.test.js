@@ -7,7 +7,7 @@ const path = require('path');
 
 const {
   hasAssistantApi, evidenceLine, rowOf, rowsOf, spendTable, costLine, actingView, operatorModelView, backendView, countsTowardBadge,
-  digestCard, mountAssistantConsole, workingMarks,
+  digestCard, mountAssistantConsole, settingsSummary, workingMarks,
 } = require('../renderer/lib/assistant-console');
 
 const REPO = path.join(__dirname, '..');
@@ -48,6 +48,8 @@ class FakeEl {
   fire(type, ev = {}) { for (const fn of this.listeners[type] || []) fn({ preventDefault() {}, ...ev }); }
 
   focus() { this.focused = true; }
+
+  contains(n) { return n === this || this.children.some((c) => c.contains(n)); }
 }
 
 function fakeDoc() {
@@ -63,6 +65,10 @@ function fakeDoc() {
     calls,
     getElementById: (id) => { calls.push(id); return byId[id] || null; },
     createElement: (tag) => new FakeEl(tag),
+    body: new FakeEl('body'),
+    listeners: {},
+    addEventListener: FakeEl.prototype.addEventListener,
+    fire: FakeEl.prototype.fire,
   };
 }
 
@@ -238,7 +244,7 @@ test('the away card lists team counts, reported acts and open held items', () =>
   assert.strictEqual(card.hidden, false);
 });
 
-test('the header control has three positions and Off says what it stops', () => {
+test('the acting control has three positions and Off says what it stops', () => {
   assert.deepStrictEqual(actingView('dry').map((a) => [a.value, a.on]), [['on', false], ['dry', true], ['off', false]]);
   assert.strictEqual(actingView('off')[2].tip, 'Prevents new Assistant actions and stops every running answer.');
 });
@@ -264,7 +270,7 @@ test('the model view marks Lighter on the default, Stronger when chosen or held 
   assert.deepStrictEqual([on(gated), gated.line], [[['Lighter', false], ['Stronger', true]], 'the stronger model needs a newer clodent (0.11.1 or later; found 0.11.0)']);
 });
 
-test('clicking Stronger writes operatorModel through setConfig, and the header shows the gate line from state', async () => {
+test('clicking Stronger writes operatorModel through setConfig, and the panel shows the gate line from state', async () => {
   const doc = fakeDoc();
   const note = 'the stronger model needs a newer clodent (0.11.1 or later; found 0.11.0)';
   const { api, calls } = fakeApi({ opAssistantState: () => ({ enabled: true, acting: 'dry', proc: 'idle', scopes: [], spend: { usd: 0, turns: 0, allUsd: 0 }, models: { operator: 'claude-sonnet-5-6', other: 'claude-sonnet-5-6', clodent: '0.11.0', note } }) });
@@ -872,11 +878,11 @@ test('the backend view names the account in use, that checks are off, a stop and
 async function mounted(state, over = {}, opts = {}) {
   const doc = fakeDoc();
   const { api, calls } = fakeApi({ opAssistantState: () => state, ...over });
-  mountAssistantConsole({ api, doc, timeOf, ...opts });
+  const c = mountAssistantConsole({ api, doc, timeOf, ...opts });
   await flush();
   const root = doc.byId['assistant-console'];
   const one = (cls) => findAll(root, (n) => n.classes().has(cls))[0];
-  return { root, calls, one };
+  return { root, calls, one, doc, c };
 }
 
 test('a stopped plan shows its cause with one Switch to API account button, which writes backend api and nothing else', async () => {
@@ -897,7 +903,7 @@ test('the switch is hidden while nothing has failed, and a refused change is sai
   assert.deepStrictEqual([one('assistant-backend').hidden, one('assistant-switch').hidden, one('assistant-needs').hidden], [false, true, true]);
   findAll(root, (n) => n.dataset.backend === 'api')[0].fire('click');
   await flush();
-  assert.strictEqual(one('assistant-refusal').textContent, 'Backend not changed: refused: at the desktop');
+  assert.strictEqual(findAll(root, (n) => n.className === 'assistant-refusal')[0].textContent, 'Backend not changed: refused: at the desktop');
 });
 
 test('the web build shows the cause but offers neither the backend control nor the switch', async () => {
@@ -906,4 +912,148 @@ test('the web build shows the cause but offers neither the backend control nor t
   assert.deepStrictEqual(findAll(root, (n) => n.dataset.backend || n.classes().has('assistant-switch') || n.classes().has('assistant-backend')), []);
   const source = fs.readFileSync(path.join(REPO, 'renderer', 'renderer.js'), 'utf8');
   assert.match(source, /mountAssistantConsole\(\{[^\n]*web: Boolean\(window\.__CLODEX_WEB__\) \}\)/);
+});
+
+const MODELS = { operator: 'claude-sonnet-5-6', other: 'claude-sonnet-5-6' };
+const rowsShown = (h) => findAll(h.root, (n) => n.classes().has('assistant-setting') && !n.hidden)
+  .map((n) => findAll(n, (x) => x.className === 'assistant-setting-label')[0].textContent);
+
+test('the header summary names the acting mode, the model and the backend, and leaves out what the state does not carry', async () => {
+  const cases = [
+    [{ acting: 'on', models: MODELS, backend: { id: 'plan' } }, 'Acting on · Lighter · Claude plan'],
+    [{ acting: 'dry', models: { ...MODELS, operator: 'claude-fable-5-2' }, backend: { id: 'api' } }, 'Acting dry · Stronger · API account'],
+    [{ acting: 'off' }, 'Acting off'],
+  ];
+  assert.deepStrictEqual(cases.map(([s]) => settingsSummary(s)), cases.map(([, want]) => want));
+  assert.strictEqual(settingsSummary(cases[0][0], { web: true }), 'Acting on · Lighter');
+  const h = await mounted(planState({}));
+  const line = h.one('assistant-summary');
+  assert.deepStrictEqual([line.textContent, line.title], ['Acting dry · Claude plan', 'Acting dry · Claude plan']);
+});
+
+test('the header row holds the tabs, the summary, Stop and Settings, and the settings are only in the panel', async () => {
+  const h = await mounted({ ...planState(), models: MODELS, proc: 'busy' });
+  const [head] = h.root.children;
+  assert.deepStrictEqual(head.children.map((n) => n.textContent), ['Conversation', 'Activity', 'Spend', 'Members', 'Acting dry · Lighter · Claude plan', 'Stop', 'Settings']);
+  assert.strictEqual(h.one('assistant-stop').hidden, false);
+  const panel = h.one('assistant-settings');
+  assert.strictEqual(findAll(panel, (n) => n.className === 'assistant-acting-opt' || n.classes().has('on')).length, 7, 'ENTER: the seven choices are in the panel');
+  assert.deepStrictEqual(findAll(panel, (n) => n.classes().has('assistant-stop')), []);
+});
+
+test('the panel has one row per setting the state carries, and no Backend row in the web build', async () => {
+  const full = { ...planState(), models: MODELS };
+  assert.deepStrictEqual(rowsShown(await mounted(full)), ['Acting', 'Model for your questions', 'Backend', 'Reachable from the phone']);
+  assert.deepStrictEqual(rowsShown(await mounted({ ...full, models: undefined, backend: null })), ['Acting', 'Reachable from the phone']);
+  const web = await mounted(full, {}, { web: true });
+  assert.deepStrictEqual(rowsShown(web), ['Acting', 'Model for your questions', 'Reachable from the phone']);
+  assert.strictEqual(web.one('assistant-summary').textContent, 'Acting dry · Lighter');
+});
+
+test('each row says what its choices do, and the Backend row carries the live status with the failure text', async () => {
+  const h = await mounted({ ...planState({ failed: PLAN_FAILED }), models: MODELS, phone: true });
+  const desc = (cls) => findAll(h.one(cls), (n) => n.classes().has('assistant-setting-desc')).map((n) => n.textContent);
+  assert.deepStrictEqual(['assistant-acting', 'assistant-opmodel', 'assistant-backend', 'assistant-phone'].map(desc), [
+    ['On: Acts as its table allows.', 'Dry: Logs every act as it would be done; delivers nothing.', 'Off: Prevents new Assistant actions and stops every running answer.'],
+    ['Stronger: costs more per answer'],
+    ['API account: Answers are paid by the api account (default).', 'Claude plan: Answers use your Claude subscription login; scheduled checks are off.'],
+    ['Shows the Assistant on the phone page.'],
+  ]);
+  assert.strictEqual(h.one('assistant-backend-line').textContent, "stopped · scheduled checks are off · Your Claude plan's weekly limit is reached. It resets at 14:10.");
+  assert.deepStrictEqual([h.one('assistant-phone-box').checked, h.one('assistant-phone-state').textContent], [true, 'On']);
+});
+
+test('a refusal shows in the row of the setting it belongs to while the panel is open, and is gone when it opens again', async () => {
+  const refuse = { opAssistantSetConfig: () => ({ ok: false, code: 'refused', detail: 'at the desktop' }) };
+  const h = await mounted({ ...planState(), models: MODELS }, refuse);
+  const lines = () => ['assistant-acting', 'assistant-opmodel', 'assistant-backend', 'assistant-phone']
+    .map((cls) => findAll(h.one(cls), (n) => n.classes().has('assistant-refusal'))[0].textContent);
+  h.one('assistant-settings-btn').fire('click');
+  const refused = async (act) => { act(); await flush(); return lines(); };
+  assert.deepStrictEqual(await refused(() => findAll(h.root, (n) => n.dataset.backend === 'api')[0].fire('click')), ['', '', 'Backend not changed: refused: at the desktop', '']);
+  assert.strictEqual(findAll(h.root, (n) => n.className === 'assistant-refusal')[0].textContent, '');
+  assert.deepStrictEqual(await refused(() => findAll(h.root, (n) => n.dataset.value === 'off')[0].fire('click')), ['Acting not changed: refused: at the desktop', '', '', '']);
+  assert.deepStrictEqual(await refused(() => findAll(h.root, (n) => n.dataset.model === 'claude-fable-5-2')[0].fire('click')), ['', 'Model not changed: refused: at the desktop', '', '']);
+  h.one('assistant-phone-box').checked = true;
+  assert.deepStrictEqual(await refused(() => h.one('assistant-phone-box').fire('change')), ['', '', '', 'Phone setting not changed: refused: at the desktop']);
+  assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'opAssistantSetConfig').map((c) => c[1]), [{ backend: 'api' }, { acting: 'off' }, { operatorModel: 'claude-fable-5-2' }, { phone: true }]);
+  h.one('assistant-settings-btn').fire('click');
+  h.one('assistant-settings-btn').fire('click');
+  assert.deepStrictEqual([h.one('assistant-settings').hidden, lines()], [false, ['', '', '', '']]);
+});
+
+test('Settings opens the panel; the button, Escape and a click outside close it and give the button its focus back', async () => {
+  const h = await mounted({ ...planState(), models: MODELS });
+  const btn = h.one('assistant-settings-btn');
+  const panel = h.one('assistant-settings');
+  const closes = {
+    button: () => btn.fire('click'),
+    escape: () => h.doc.fire('keydown', { key: 'Escape' }),
+    outside: () => h.doc.fire('mousedown', { target: h.one('assistant-input') }),
+  };
+  assert.strictEqual(panel.hidden, true);
+  for (const [how, close] of Object.entries(closes)) {
+    btn.fire('click');
+    assert.deepStrictEqual([how, panel.hidden, btn.ariaExpanded, panel.focused], [how, false, 'true', true]);
+    h.doc.fire('mousedown', { target: h.one('assistant-backend-line') });
+    h.doc.fire('mousedown', { target: btn });
+    h.doc.fire('keydown', { key: 'a' });
+    assert.strictEqual(panel.hidden, false, `${how}: a click inside, on the button and another key leave it open`);
+    btn.focused = false;
+    close();
+    assert.deepStrictEqual([how, panel.hidden, btn.ariaExpanded, btn.focused], [how, true, 'false', true]);
+  }
+  btn.focused = false;
+  h.doc.fire('keydown', { key: 'Escape' });
+  assert.strictEqual(btn.focused, false, 'Escape with the panel closed takes no focus');
+});
+
+test('a click outside that leaves nothing focused gives the button its focus on release', async () => {
+  const h = await mounted(planState());
+  const btn = h.one('assistant-settings-btn');
+  h.c.openSettings();
+  h.doc.fire('mousedown', { target: h.one('assistant-log') });
+  btn.focused = false;
+  h.doc.activeElement = h.one('assistant-input');
+  h.doc.fire('mouseup');
+  assert.strictEqual(btn.focused, false);
+  h.doc.activeElement = h.doc.body;
+  h.doc.fire('mouseup');
+  assert.strictEqual(btn.focused, true);
+});
+
+test('openSettings shows the console with the panel open; hiding the console closes it; a disabled Assistant shows only Enable', async () => {
+  const h = await mounted(planState());
+  h.c.openSettings();
+  assert.deepStrictEqual([h.c.isUp(), h.one('assistant-settings').hidden, h.c.isAvailable()], [true, false, true]);
+  h.c.hide();
+  assert.deepStrictEqual([h.c.isUp(), h.one('assistant-settings').hidden], [false, true]);
+  const off = await mounted({ ...planState(), enabled: false });
+  off.c.openSettings();
+  assert.deepStrictEqual([off.c.isUp(), off.one('assistant-settings').hidden, off.one('assistant-enable').hidden], [true, true, false]);
+  const none = await mounted({ ok: false, code: 'error' });
+  assert.strictEqual(none.c.isAvailable(), false);
+});
+
+test('an Assistant disabled while the panel is open closes the panel', async () => {
+  const state = planState();
+  const h = await mounted(state);
+  h.c.openSettings();
+  await flush();
+  assert.strictEqual(h.one('assistant-settings').hidden, false);
+  state.enabled = false;
+  h.c.onChanged({ entries: [], state: true });
+  await flush();
+  assert.strictEqual(h.one('assistant-settings').hidden, true);
+});
+
+test('Preferences has one Assistant row, hidden without a usable console, whose button closes Preferences and opens the panel', () => {
+  const html = fs.readFileSync(path.join(REPO, 'renderer/index.html'), 'utf8');
+  const row = /<div id="prefs-assistant-row" class="prefs-row" hidden>\n([\s\S]*?)<\/div>/.exec(html);
+  assert.ok(row, 'ENTER: the row ships hidden');
+  assert.strictEqual(html.match(/id="prefs-assistant-/g).length, 2);
+  assert.doesNotMatch(row[1], /<input|<select/);
+  const src = fs.readFileSync(path.join(REPO, 'renderer/renderer.js'), 'utf8');
+  assert.match(src, /prefsAssistantRow\.hidden = !\(assistantConsole && assistantConsole\.isAvailable\(\)\);/);
+  assert.match(src, /getElementById\('prefs-assistant-open'\)\.addEventListener\('click', \(\) => \{\n  closePrefs\(\);\n  assistantConsole\.openSettings\(\);\n\}\);/);
 });

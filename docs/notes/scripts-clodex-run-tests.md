@@ -79,6 +79,11 @@ by hand, and no gate notices one left out: the `assistant-feed`, `assistant-reco
 `task-ledger` and `transcript-stats` fixture rows, and
 `test/plugin-loader.test.js` and `test/plugin-kill-switch.test.js` under `plugins/`.
 
+## AUTO_MERGE_FIXTURE_SOURCES
+
+Selection reads only a test's own text, so a module required by the shared
+`test/lib/ticket-auto-merge-fixture.js` alone selects no part without this list.
+
 ## LOCK_BOUND
 
 The FIXED-port binders only. `cli/test/attach.test.js` is the file the lock

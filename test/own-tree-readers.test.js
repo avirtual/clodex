@@ -132,3 +132,14 @@ test('every module the ticket-loop-verify fixture requires selects every ticket-
     assert.deepStrictEqual(files.filter((f) => !own.includes(f)), [], `a changed ${m} must select them`);
   }
 });
+
+test('every source the ticket-auto-merge fixture requires selects every ticket-auto-merge part', () => {
+  const fixture = path.join(REPO, 'test/lib/ticket-auto-merge-fixture.js');
+  const sources = [...fs.readFileSync(fixture, 'utf8').matchAll(/require\('(\.[^']+)'\)/g)]
+    .map((m) => `${path.relative(REPO, path.resolve(path.dirname(fixture), m[1]))}.js`);
+  const parts = fs.readdirSync(path.join(REPO, 'test')).filter((n) => /^ticket-auto-merge-.*\.test\.js$/.test(n)).map((n) => `test/${n}`);
+  assert.ok(sources.includes('session-manager.js') && parts.length > 1, `ENTER: ${sources.length} sources, ${parts.length} parts`);
+  for (const rel of [...sources, 'team-tickets.js']) {
+    assert.deepStrictEqual(parts.filter((t) => !ownTreeReaders(rel).includes(t)), [], rel);
+  }
+});

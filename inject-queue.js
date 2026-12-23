@@ -241,6 +241,7 @@ class InjectQueue {
       if (this._isDead()) { if (parkable) this._undelivered(text, meta); return; }
       await this._waitQuiet();
       if (this._isDead()) { if (parkable) this._undelivered(text, meta); return; }
+      if (this._superseded(meta)) return;
     }
     this._write('\x15');                               // clear-line key event
     await this._sleep(this._ctrlUSettleMs);

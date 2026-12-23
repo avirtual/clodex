@@ -474,7 +474,7 @@ function parityBoard() {
       //
       // The PAIR is synthetic and the loop cannot produce it: _autoMergeTicket's
       // `finally` clears `mergeWaiting` on every non-defer exit, and
-      // ticket-auto-merge.test.js pins that the two must not coexist. It is
+      // ticket-auto-merge-waiting.test.js pins that the two must not coexist. It is
       // carried anyway because ordering two marks needs them on one row, and
       // this fixture feeds renderers that never ask whether the state is
       // reachable — but it is not licence to treat the pair as reachable
