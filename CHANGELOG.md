@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+## 5.277.0 — 2026-12-23
+
 - When a team's test runner gives no result after a merge, the tests no longer start on this machine if the team is set to `fallback:hold`, a restart is waiting, or this machine recently could not finish them: the merge is kept as unverified and the lead is told why.
 - The Assistant now answers with Claude Sonnet 5.6 by default; a model you chose yourself is kept. On the API account the Assistant now needs clodent 0.11.3 or newer.
 - The Assistant is now told to cite the record that holds the detail, put an open question or conflict first with both sides dated, say when it found nothing newer than an old record, and always say what was and was not sent when you name a seat it may not reach.
