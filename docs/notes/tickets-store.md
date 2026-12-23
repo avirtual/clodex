@@ -11,6 +11,9 @@ The top level is the minimum indentation PRESENT, not a fixed column, and so
 relative: the direction worth protecting is undercounting, and against column 0
 a verdict whose items are all indented matches no marker and falls to the floor.
 
+Under a none marker, a list directly below it still counts; one introduced by a
+sentence is explanation. Over 3,142 kept verdicts that changed three, all clean ACCEPTs.
+
 ## mustFixTitles
 
 One title per must-fix, in the same order and the SAME NUMBER as `countMustFix`

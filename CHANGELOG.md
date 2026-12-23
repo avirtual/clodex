@@ -16,6 +16,7 @@ blocks a release.
 - A ticket's hand is retired once its work is accepted, or when it has sat idle through review; rework starts a fresh hand on the same branch, so finished hands no longer hold slots.
 - The Messages view (File ▸ Messages and the sidebar footer) is available on a node's web page, so dms on a headless node can be read there exactly as on the desktop, by whoever can already type into that node's seats from the page. The web page's IPC traffic log follows the desktop's too: stored dms are not drawn twice. The phone page is unchanged.
 - Transcript file watches are released when a session ends, so a long-running app no longer accumulates open files.
+- A review that accepts with "MUST-FIX: (none)" followed by explanatory bullets is merged instead of being stopped as if it had must-fixes.
 
 ## 5.278.0 — 2026-12-23
 

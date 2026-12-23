@@ -674,3 +674,67 @@ test('t2379: suiteProvenance survives a save and reload, and an absent or malfor
   assert.deepStrictEqual(loaded[2].suiteProvenance, { verify: null, postMerge: null });
   assert.deepStrictEqual(store.read(root)[3].suiteProvenance, { verify: null, postMerge: null });
 });
+
+const countOf = (text) => countMustFix(extractMustFix(text));
+
+test('an ACCEPT whose "(none)" is followed by a sentence and unindented bullets has zero must-fixes', () => {
+  const text = [
+    '**VERDICT**: ACCEPT',
+    '',
+    '**MUST-FIX**: (none)',
+    '',
+    'The earlier item is closed.',
+    '- **Table filled**: every entry is present.',
+    '- **Removal handled**: a deleted file is still selected.',
+    '',
+    'The new cases bite.',
+    '- **Exact match**: an extra name fails too.',
+    '',
+    '**NITS**:',
+    '1. a stale comment',
+  ].join('\n');
+  const body = extractMustFix(text);
+  assert.match(body, /^- \*\*Exact match\*\*/m, 'ENTER: the unindented bullets are in the must-fix body');
+  assert.strictEqual(countMustFix(body), 0);
+  assert.deepStrictEqual(mustFixTitles(body), []);
+});
+
+test('deliberate cost: real must-fixes listed after "(none)" and a sentence are not counted, so that ACCEPT merges', () => {
+  assert.strictEqual(countOf('VERDICT: ACCEPT\n\nMUST-FIX: (none)\n\nThese still need doing:\n- the lock is never released\n- the guard is inverted'), 0);
+});
+
+test('each none marker spelling opens an empty must-fix section; a lone dash above more text does not', () => {
+  const cases = [
+    ['(none)', 0], ['none', 0], ['None.', 0], ['[none]', 0], ['**(none)**', 0], ['(none) —', 0],
+    ['(none blocking)', 0], ['n/a', 0], ['nothing', 0], ['(empty)', 0], ['0', 0], ['no must-fixes', 0],
+    ['-', 2], ['—', 2], ['---', 2],
+  ];
+  for (const [marker, expected] of cases) {
+    const text = `VERDICT: ACCEPT\n\nMUST-FIX:\n${marker}\n\nWhy it is clean.\n- a\n- b\n\nCHECKED: x`;
+    assert.strictEqual(countOf(text), expected, `${JSON.stringify(marker)} must count ${expected}`);
+  }
+});
+
+test('bullets under the heading after a none marker are not must-fixes', () => {
+  const cases = [
+    ['VERDICT: ACCEPT\n\nMUST-FIX: (none)\n\nNITS:\n- a\n- b', 0],
+    ['VERDICT: ACCEPT\n\nMUST-FIX:\n-\n\nNITS:\n- a\n- b', 0],
+  ];
+  for (const [text, expected] of cases) assert.strictEqual(countOf(text), expected, JSON.stringify(text));
+});
+
+test('a must-fix section with no none marker counts its bullets', () => {
+  const cases = [
+    ['VERDICT: ACCEPT\n\nMUST-FIX:\n- a\n- b\n- c', 3],
+    ['VERDICT: ACCEPT\n\nMUST-FIX:\nTwo defects remain.\nBoth are in the parser.\n- a\n- b', 2],
+  ];
+  for (const [text, expected] of cases) assert.strictEqual(countOf(text), expected, JSON.stringify(text));
+});
+
+test('a REWORK with a none marker stays a REWORK with zero must-fixes', () => {
+  const text = 'VERDICT: REWORK\n\nMUST-FIX: (none)\n\nNITS:\n- a';
+  assert.strictEqual(scanVerdict(text).verdict, 'REWORK');
+  assert.strictEqual(scanVerdict(text).ambiguous, false);
+  assert.strictEqual(extractMustFix(text), '(none)');
+  assert.strictEqual(countOf(text), 0);
+});
