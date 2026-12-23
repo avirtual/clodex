@@ -19,6 +19,7 @@ blocks a release.
 - A review that accepts with "MUST-FIX: (none)" followed by explanatory bullets is merged instead of being stopped as if it had must-fixes.
 - Saving a setting no longer sends stored peer tokens back to the window or the web page.
 - A ticket seat's row in the sidebar and the tickets viewer show what the loop is doing with the ticket (checking, waiting for the suite, in review, waiting on a held merge, stopped) and for how long. The web page shows the same.
+- On a suite runner, a job that has waited 30 minutes takes its turn in arrival order, so a team's own test runs are no longer starved by a stream of ticket checks.
 
 ## 5.278.0 — 2026-12-23
 

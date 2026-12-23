@@ -867,7 +867,8 @@ does not advertise it. A lane job whose `timeoutMs` is above 36 minutes is
 *extended*: a home (the job's `origin`, cut to 64 characters, or `local`) may
 have one extended job live (awaiting pack, queued, building or running) at a
 time, a second is 429 `lane busy`; every queued ordinary job sorts before every
-extended one (after the shadow term, before kind); and an extended job never
+extended one (after the shadow term, before kind) until the extended one has
+waited 30 minutes (see `queue` in `docs/notes/suite-runner.md`); and an extended job never
 runs alone: its `exclusive: true` reads `ignored` in polls and activity rows
 whatever the runner's exclusive mode. On a one-slot runner an extended job
 still holds the slot for its whole run. Activity rows and the ledger record

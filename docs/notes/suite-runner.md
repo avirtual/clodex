@@ -105,7 +105,10 @@ An `unavailable` box state (a Docker timeout, an unreachable daemon) or an unrea
 An expired entry still answers its last value while one refresh runs in the background; the refresh writes only while the key still maps to the same entry, so a `forgetBox` during it is never undone. The first-ever read of a key is the only one that waits on Docker. `rooms` caches `box.freeBytes` for `buildAnswer` on the info path only; `submit` and `buildBox` read it live through `readRoom`.
 
 ## queue
-Order: every non-shadow job (`shadow !== true`) before every shadow job, then `KIND_ORDER`, then `seq`. A shadow run decides nothing, so it never starts ahead of a deciding run or another team's hand job; only the sort key carries this, so `startable`, `pump` and the exclusive head rule see the reordered queue unchanged.
+Order: every non-shadow job (`shadow !== true`) before every shadow job, then aged jobs (`QUEUE_AGED_MS`) by `seq`, then the rest: ordinary before `extended`, then `KIND_ORDER`, then `seq`. Age counts from `committedAt`, stamped with `seq` in `enqueue`, so an aged job never passes one that entered the queue before it. A shadow run decides nothing, so it never starts ahead of a deciding run or another team's hand job; only the sort key carries this, so `startable`, `pump` and the exclusive head rule see the reordered queue unchanged.
+
+## QUEUE_AGED_MS
+Measured 2026-12-23: a team's long-lane hand job expired twice at its 90-minute queue budget without starting, because ticket checks kept arriving ahead of it. A lane job above the ordinary `maxTimeoutMs` is `extended` and sorts behind every ordinary job, so the bound lifts that term as well as `KIND_ORDER`.
 
 ## discardStore
 A pruned store is renamed to `.gone~<hex>` (a name no job id can take) before its background removal, so a resubmit of the same id never shares the directory, and a quit mid-removal leaves a dir that `recover` drops through its id-mismatch branch at the next boot.
