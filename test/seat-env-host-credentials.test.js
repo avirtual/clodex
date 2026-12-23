@@ -10,7 +10,6 @@ const { createSessionManager } = require('../session-manager');
 const { pathFor, runDirFor } = require('../clodex-paths');
 const { HOST_CREDENTIAL_KEYS, withoutHostCredentials } = require('../env-scopes');
 const { isFilenameToken, parseAndValidate } = require('../exec-schema');
-const { mkRepo, mkLoop } = require('./helpers/ticket-loop-verify-fixture');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 
 const ROOT = path.join(__dirname, '..');
@@ -145,15 +144,18 @@ test('t3013: the voice engine CLI gets none of the node credentials', async () =
 });
 
 test('t3013: a home suite run gets none of the node credentials', async () => {
-  const spawns = [];
-  const repo = mkRepo();
-  const cp = require('node:child_process');
-  const f = mkLoop({ repo, extraDeps: { childProcess: { ...cp, spawn: (_cmd, _args, opts) => { spawns.push(opts.env); throw new Error('stop'); } } } });
-  fs.writeFileSync(path.join(repo.dir, 'wt', 'scripts', 'run-tests.js'), '');
-  await onNode(() => f.m._runTicketSuite(f.team, f.one()));
-  assert.strictEqual(spawns.length, 1, 'ENTER: the home suite reached spawn');
-  assert.strictEqual(spawns[0].CLODEX_SUITE_KIND, 'verify');
-  assert.deepStrictEqual(watched(spawns[0]), { [ORDINARY]: 'kept' });
+  const root = mkTmpRoot('clx-hostcred-suite-');
+  fs.mkdirSync(path.join(root, 'scripts'));
+  fs.writeFileSync(path.join(root, 'scripts', 'run-tests.js'), '');
+  const env = await onNode(async () => {
+    const { m, spawns } = mkManager();
+    await m._runTicketSuite({ name: 'tm', root }, { id: 't1' }, root, { merge: true });
+    assert.strictEqual(spawns.length, 1, 'ENTER: the home suite reached spawn');
+    return spawns[0].env;
+  });
+  assert.strictEqual(env.CLODEX_SUITE_KIND, 'post-merge');
+  assert.deepStrictEqual(watched(env), { [ORDINARY]: 'kept' });
+});
 });
 
 test('t3013: a terminal tab the engine opens gets none of the node credentials', async () => {
