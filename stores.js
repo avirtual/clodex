@@ -406,6 +406,14 @@ function sanitizePeers(raw, prior) {
   return out;
 }
 
+const PEER_SECRET_KEYS = Object.freeze(['token']);
+
+function publicPeer(peer) {
+  const out = { ...peer };
+  for (const key of PEER_SECRET_KEYS) delete out[key];
+  return { ...out, hasToken: !!peer.token };
+}
+
 // UPGRADE PATH for the peer-terminal grant, which used to live as
 // `shellAllowed` on individual outbound peer records and is now the top-level
 // `peerShellEnabled`. A version bump must never grant a capability the operator
@@ -2745,4 +2753,4 @@ function initStores(userDataPath, {
   };
 }
 
-module.exports = { initStores, sanitizeSandbox, sanitizeSuiteRunner, sanitizeIdlePauseHours, sanitizeIdlePauseDeclined, execRowOf, SETUP_CHOICES, MISFIRE_KINDS, MISFIRE_KEEP, MISFIRE_PRUNE_AT };
+module.exports = { initStores, publicPeer, PEER_SECRET_KEYS, sanitizeSandbox, sanitizeSuiteRunner, sanitizeIdlePauseHours, sanitizeIdlePauseDeclined, execRowOf, SETUP_CHOICES, MISFIRE_KINDS, MISFIRE_KEEP, MISFIRE_PRUNE_AT };

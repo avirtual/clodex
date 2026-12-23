@@ -26,6 +26,7 @@
 | `sanitizePeerCloud` | rebuilds one typed cloud-transport block (ssm, kubectl, gcloud, az) from the PEER_CLOUD_KINDS whitelist, or null if the CLI validator refuses it | none | cli/src/contexts.validateEntry | unpinned |
 | `cloudLabel` | the fallback display label of a label-less cloud peer, read from the field its kind names as its label | none (reads PEER_CLOUD_KINDS) | none | unpinned |
 | `sanitizePeers` | whitelist-rebuilds the outbound peers array, carrying a token the round-trip omitted forward from the prior array by id | none | sanitizePeerCloud, cloudLabel | peer-import.test.js stores.test.js |
+| `publicPeer` | a peer record without the PEER_SECRET_KEYS fields, plus hasToken; what the renderer sees | none | none | settings-token-redaction.test.js |
 | `legacyShellGrant` | true when any RAW legacy peer record carried shellAllowed, so peerShellEnabled inherits the old grant on upgrade | none | none | unpinned |
 | `sanitizePeerNameMap` | the shared peerId-to-session-names map sanitizer; keepEmpty decides whether an empty list survives | none | none | unpinned |
 | `sanitizePeerAttached` | the peerAttached reattach map, empty lists dropped | none | sanitizePeerNameMap | unpinned |

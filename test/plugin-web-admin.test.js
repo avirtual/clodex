@@ -429,6 +429,7 @@ async function boot() {
       getPluginLoader: () => loader,
       ...(surface ? { surfaceOfSender: () => surface } : { surfaceOfSender: undefined }),
       uiSettings,
+      agentDefaults: { getDefaultDeny: () => [], getDefaultSkillDeny: () => [], getDefaultBuiltinDeny: () => [] },
       manager: { sessions, list: () => [] },
       wirescope: { autoStartWanted: () => false, stop() {} },
       log: silentLog,

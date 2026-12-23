@@ -140,6 +140,7 @@ function settingsSetFixture() {
     handle: (ch, fn) => handlers.set(ch, fn),
     on: (ch, fn) => handlers.set(ch, fn),
     uiSettings: stores.uiSettings,
+    agentDefaults: stores.agentDefaults,
     manager: { _broadcast() {} },
     wirescope: { autoStartWanted: () => false, stop() {} },
     log: { info: (tag, msg) => lines.push(`[${tag}] ${msg}`), warn() {}, error() {} },

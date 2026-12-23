@@ -109,6 +109,7 @@ function ipcFixture({ busy = false, initial = null, ...over } = {}) {
       get: () => store,
       set: (patch) => { calls.set.push(patch); Object.assign(store, patch); return store; },
     },
+    agentDefaults: { getDefaultDeny: () => [], getDefaultSkillDeny: () => [], getDefaultBuiltinDeny: () => [] },
     suiteRunnerState: () => ({ setting: store.suiteRunner, forced: [], remoteEnabled: true, status: 'off', error: null, pending: busy }),
     applySuiteRunner: () => {
       if (busy) return { pending: true, running: 1 };
