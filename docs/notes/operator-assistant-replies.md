@@ -14,7 +14,7 @@ A `message_seat` reply is read only from the transcript line that carries the de
 
 ## end
 
-A `message_seat` watch that ends with its line never seen calls `withdraw(seat, ref)`; only a `true` answer lets the text say the message was withdrawn. A seat whose `bornOf` differs from the bound stamp ends `replaced`; an unknown stamp never collects and runs to its expiry.
+A `message_seat` watch that ends with its line never seen calls `withdraw(seat, ref)`; only a `true` answer lets the text say the message was withdrawn. A seat whose `bornOf` differs from the bound stamp ends `replaced`; while `bornOf` answers null nothing is collected.
 
 ## findWrite
 
