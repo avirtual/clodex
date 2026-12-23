@@ -159,7 +159,7 @@ test('_handleTeamMergeLane: bare shows the default, a set stores the value, bare
     ['[agent:team] merge lane of shop: post (merge first, then the suite on the trunk) — the default; not set; [agent:team merge-lane post|candidate] sets it']);
   assert.strictEqual('mergeLane' in disk(teams.shop.file), false);
   assert.deepStrictEqual(lead('[agent:team merge-lane candidate]'),
-    ['[agent:team] merge lane of shop set to candidate — it takes effect for merges that start after it, but no build of the lane exists yet, so until one does merges keep the post order']);
+    ['[agent:team] merge lane of shop set to candidate — each merge that starts from now on is tested before the trunk moves; staging tickets keep their own order']);
   assert.strictEqual(disk(teams.shop.file).mergeLane, 'candidate');
   assert.deepStrictEqual(lead('[agent:team merge-lane]'),
     ['[agent:team] merge lane of shop: candidate (the suite runs on the would-be merge commit before the trunk moves) — set in team.json; [agent:team merge-lane post|candidate] sets it']);

@@ -598,20 +598,21 @@ test('the profile row renders only when the caller says the seat is a Claude ass
   assert.ok(!buildIpcPrompt(null, undefined, undefined, { profileSeat: false, teamLead: true }).includes(ROW), 'nor a lead that is not a profile seat');
 });
 
-test('t1407: the lead variant is IPC_PROMPT plus the fifteen team rows, first role-add and last runner', () => {
+test('t1407: the lead variant is IPC_PROMPT plus the sixteen team rows, first role-add and last runner', () => {
   const lead = leadPrompt(null);
   const rows = lead.split('\n').filter((l) => l.startsWith('  [agent:team '));
-  assert.strictEqual(rows.length, 15, 'role-add, template-save, prompt-save, template-rm, prompt-rm, exec-grant, sandbox, box, bind, trunk, staging, test-roots, union-paths, done, runner');
+  assert.strictEqual(rows.length, 16, 'role-add, template-save, prompt-save, template-rm, prompt-rm, exec-grant, sandbox, box, bind, trunk, merge-lane, staging, test-roots, union-paths, done, runner');
   assert.match(rows[0], /^ {2}\[agent:team role-add <role> \[prompt:<stem>\] \[template:<stem>\]/);
   assert.match(rows[5], /^ {2}\[agent:team exec-grant <seat> <id>\] {2}Let a seat on your team run one of your team's own exec definitions/);
   assert.match(rows[7], /^ {2}\[agent:team box set\|init\|show\|clear\] {2}Keep your team's test-box Dockerfile/);
   assert.match(rows[8], /^ {2}\[agent:team bind <seat> <role>\] {2}Put an existing seat on your team's roster/);
   assert.match(rows[9], /^ {2}\[agent:team trunk <branch>\] {6}Set the branch accepted tickets merge into/);
-  assert.match(rows[10], /^ {2}\[agent:team staging <branch>\|off\|check\|promote\] {2}Name a staging branch \(an existing branch, never the trunk/);
-  assert.match(rows[11], /^ {2}\[agent:team test-roots <dir> …\] {2}Set the directories where a hand's own test run finds the tests/);
-  assert.match(rows[12], /^ {2}\[agent:team union-paths <file> …\] {2}Name append-only files \(each must exist in the root\)/);
-  assert.match(rows[13], /^ {2}\[agent:team done code\|report\] {4}How tickets filed from now on close: code \(default\) = branch/);
-  assert.match(rows[14],/^ {2}\[agent:team runner <peer>\|off\] {3}Name a peered node with the suite capability.*; gate:off\|shadow\|on also runs the loop's suites there, on letting them decide; fallback:home\|hold runs an undecided verify here or holds it; run:<minutes>\|off caps a run there \(1-36, default 21\); queue:<minutes>\|off sets how long runs there wait for a slot \(5-120\); exclusive:on\|off asks that its jobs run alone on a runner; arch:any\|arm64\|amd64 requires that box architecture; hand-env:\|verify-env:\|merge-env:KEY=VALUE adds env to that run kind only; lane <name> run:<min> env:K=V\] <args> sets a long lane \(1-240 min\) for clodex-run-tests.s lane field, lane <name> off drops it; share <name> <version>\|off asks for a runner.s shared folder\. Bare/);
+  assert.match(rows[10], /^ {2}\[agent:team merge-lane post\|candidate\] {2}Set the order of an accepted ticket's merge and its suite: post \(default\)/);
+  assert.match(rows[11], /^ {2}\[agent:team staging <branch>\|off\|check\|promote\] {2}Name a staging branch \(an existing branch, never the trunk/);
+  assert.match(rows[12], /^ {2}\[agent:team test-roots <dir> …\] {2}Set the directories where a hand's own test run finds the tests/);
+  assert.match(rows[13], /^ {2}\[agent:team union-paths <file> …\] {2}Name append-only files \(each must exist in the root\)/);
+  assert.match(rows[14], /^ {2}\[agent:team done code\|report\] {4}How tickets filed from now on close: code \(default\) = branch/);
+  assert.match(rows[15],/^ {2}\[agent:team runner <peer>\|off\] {3}Name a peered node with the suite capability.*; gate:off\|shadow\|on also runs the loop's suites there, on letting them decide; fallback:home\|hold runs an undecided verify here or holds it; run:<minutes>\|off caps a run there \(1-36, default 21\); queue:<minutes>\|off sets how long runs there wait for a slot \(5-120\); exclusive:on\|off asks that its jobs run alone on a runner; arch:any\|arm64\|amd64 requires that box architecture; hand-env:\|verify-env:\|merge-env:KEY=VALUE adds env to that run kind only; lane <name> run:<min> env:K=V\] <args> sets a long lane \(1-240 min\) for clodex-run-tests.s lane field, lane <name> off drops it; share <name> <version>\|off asks for a runner.s shared folder\. Bare/);
   const permitRows = lead.split('\n').filter((l) => l.startsWith('  [agent:permit '));
   assert.deepStrictEqual(permitRows.map((l) => l.split(/\s{2,}/)[1]), ['[agent:permit <seat> <id> allow]']);
   assert.strictEqual(lead.split('\n').filter((l) => !l.startsWith('  [agent:team ') && !l.startsWith('  [agent:permit ')).join('\n'), IPC_PROMPT,
