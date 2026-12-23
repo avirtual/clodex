@@ -7727,3 +7727,13 @@ test('t2965: _awaitBootRunner — the boot run waits for the runner to come back
     assert.deepStrictEqual([polls, c.asked()], [back ? 3 : 150, 2]);
   }
 });
+
+test('t2965: node\'s dot reporter lists a parent test beside its failed subtest, in the shape the parentA stub prints', () => {
+  const dir = mkTmpRoot('clodex-subtest-');
+  const file = pathReal.join(dir, 'p.test.js');
+  fsReal.writeFileSync(file, "require('node:test')('P', async (t) => { await t.test('A fails', () => { throw new Error('x'); }); });\n");
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const { stdout } = require('node:child_process').spawnSync(process.execPath, ['--test', '--test-reporter=dot', file], { encoding: 'utf8', env });
+  assert.match(stdout, /^✖ A fails \([\d.]+ms\)$/m);
+  assert.match(stdout, /^✖ P \([\d.]+ms\)\n {2}'1 subtest failed'$/m);
+});

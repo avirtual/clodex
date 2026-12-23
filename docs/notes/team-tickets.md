@@ -118,8 +118,3 @@ real defect the hand must clear.
 Ownership is read out of GIT (`diffNames` + `fileAt` against the branch), not off
 the worktree: the merge arm asks after the branch has landed, and a torn-down
 tree would answer "nothing owned" for a branch that owns everything.
-
-## SUBTESTS_FAILED_RE
-
-`node --test` lists a parent test beside its failed subtest, with the line
-`'1 subtest failed'` in place of an error (dot reporter, Node 25.8).
