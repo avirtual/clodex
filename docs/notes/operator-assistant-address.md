@@ -19,4 +19,4 @@ A line break, a semicolon or an ellipsis after text that is still open ("if the 
 A full stop, `?` or `!` does not close an "if", "when" or "after" sentence that has no comma: it is a condition whose comma was typed as that mark. "When did ..." is a question and is closed.
 
 ## strayMachine
-A machine the grammar cannot read as `NAME@LABEL` or `NAME on LABEL` refuses the send when it stands beside the seat name, whatever brackets, commas or relative clause it is in. A machine that is part of the text ("tell NAME that LABEL is down") does not.
+A machine the grammar cannot read as `NAME@LABEL` or `NAME on LABEL` refuses the send when it stands beside the seat name: in brackets, between commas, or in "that is on LABEL". A machine that is part of the text ("tell NAME that LABEL is down") does not, so "tell NAME that LABEL runs to stop" binds too: the two have one shape.
