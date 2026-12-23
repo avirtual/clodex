@@ -243,7 +243,7 @@ class InjectQueue {
       if (this._isDead()) { if (parkable) this._undelivered(text, meta); return; }
       if (this._superseded(meta)) return;
     }
-    this._write('\x15');                              // clear-line key event
+    this._write('\x15');                               // clear-line key event
     await this._sleep(this._ctrlUSettleMs);
     if (this._isDead()) { if (parkable) this._undelivered(text, meta); return; }
     if (this._reviewGate) text = stripReviewGated(text);
