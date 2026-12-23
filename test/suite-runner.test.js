@@ -605,6 +605,30 @@ test('a submit may not set GIT_CEILING_DIRECTORIES', async (t) => {
   assert.deepStrictEqual([r.ok, r.error], [false, 'env key not allowed: GIT_CEILING_DIRECTORIES']);
 });
 
+test('t3018: a merge job may name its merge and base by full commit id, and no other job, value or CLODEX_ name gets in', async (t) => {
+  const f = await fixture(t);
+  const [sha, base] = ['a'.repeat(40), 'b'.repeat(40)];
+  const env = { CLODEX_MERGE_SHA: sha, CLODEX_MERGE_BASE: base };
+  assert.deepStrictEqual((await f.runner.info()).jobEnv, ['CLODEX_MERGE_SHA', 'CLODEX_MERGE_BASE']);
+  await f.upload(f.body('merge-env', 'post-merge', { env }));
+  await waitState(f.runner, 'merge-env', 'done');
+  assert.deepStrictEqual([f.calls[0].opts.env.CLODEX_MERGE_SHA, f.calls[0].opts.env.CLODEX_MERGE_BASE], [sha, base]);
+  const full = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`K${i}`, 'v']));
+  assert.strictEqual((await f.runner.submit(f.body('merge-env-32', 'post-merge', { env: { ...full, ...env } }))).ok, true);
+  for (const [kind, over, error] of [
+    ['post-merge', { CLODEX_MERGE_SHA: 'master' }, 'bad env value: CLODEX_MERGE_SHA'],
+    ['post-merge', { CLODEX_MERGE_BASE: `${base}\n` }, 'bad env value: CLODEX_MERGE_BASE'],
+    ['post-merge', { CLODEX_MERGE_BASE: [base] }, 'bad env value: CLODEX_MERGE_BASE'],
+    ['post-merge', { CLODEX_MERGE_TREE: sha }, 'env key not allowed: CLODEX_MERGE_TREE'],
+    ['post-merge', { ...full, K32: 'v' }, 'bad env'],
+    ['verify', {}, 'env key not allowed: CLODEX_MERGE_SHA'],
+    ['hand', {}, 'env key not allowed: CLODEX_MERGE_SHA'],
+  ]) {
+    const r = await f.runner.submit(f.body(`merge-env-${kind}-${error.length}`, kind, { env: { ...env, ...over } }));
+    assert.deepStrictEqual([r.ok, r.error], [false, error]);
+  }
+});
+
 test('envIdentity stamps the job locale of the platform, not the node process LANG', async () => {
   const env = { LANG: 'de_DE.ISO8859-1' };
   const ids = {};
