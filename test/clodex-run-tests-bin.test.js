@@ -1386,6 +1386,41 @@ for (const [label, change] of [
   });
 }
 
+const LOOP_VERIFY_SPLIT = [
+  'test/ticket-loop-verify-box-bypass.test.js',
+  'test/ticket-loop-verify-box-cancel.test.js',
+  'test/ticket-loop-verify-box-gate.test.js',
+  'test/ticket-loop-verify-box-queue.test.js',
+  'test/ticket-loop-verify-box-retry.test.js',
+  'test/ticket-loop-verify-close-out.test.js',
+  'test/ticket-loop-verify-escalation.test.js',
+  'test/ticket-loop-verify-rejection.test.js',
+  'test/ticket-loop-verify-review-diff.test.js',
+  'test/ticket-loop-verify-staging-spawn.test.js',
+  'test/ticket-loop-verify-stall-hold.test.js',
+  'test/ticket-loop-verify-suite-runner.test.js',
+  'test/ticket-loop-verify-suite-verdict.test.js',
+];
+
+for (const changed of ['team-tickets.js', 'session-manager.js', 'suite-client.js']) {
+  test(`scope own: a changed ${changed} selects all 13 ticket-loop-verify files, whose requires sit in a helper the pool never reads`, () => {
+    const root = mkRoot();
+    try {
+      mkBranchRepo(root, {
+        extraOnMaster: {
+          [changed]: 'module.exports = 1;\n',
+          ...Object.fromEntries([...LOOP_VERIFY_SPLIT, 'test/unrelated.test.js'].map((t) => [t, EMPTY_TEST])),
+        },
+        onBranch: ({ put: p, git: g }) => { p(changed, 'module.exports = 2;\n'); g('commit', '-aqm', 'edit'); },
+      });
+      run(root, '{"scope":"own"}');
+      const rec = stubRecord(root);
+      assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
+      assert.deepStrictEqual(rec.argv, ['--reporter=dot', ...LOOP_VERIFY_SPLIT, ...OWN_SCANNERS]);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+}
+
 test('scope own: a file moved from renderer/ to plugins/ selects the readers of both trees', () => {
   const root = mkRoot();
   try {
