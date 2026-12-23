@@ -6434,6 +6434,7 @@ function createSessionManager(deps) {
         try {
           notifyOS({
             title: `${name} finished`,
+            finished: name,
             body: 'Agent completed a turn.',
             silent: false,
           });

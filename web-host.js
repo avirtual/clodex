@@ -225,6 +225,19 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     const proxyBase = s.proxyEnabled ? (s.proxyUrl || '').trim().replace(/\/+$/, '') : '';
     return { proxyBase, wirescopePublicBase: (process.env.CLODEX_WIRESCOPE_PUBLIC_URL || '').trim().replace(/\/+$/, '') };
   };
+  const revealSession = (name) => {
+    const s = manager.sessions.get(name);
+    if (!s) return { ok: false, error: `no session named ${name}` };
+    engine.stores.workspaces.setView(s.workspaceId, { activeSession: name });
+    toConn('open-workspace', s.workspaceId);
+    return { ok: true };
+  };
+  const closeWorkspaceWindow = (id) => {
+    const ptys = engine.getDrawerPtys && engine.getDrawerPtys();
+    if (ptys) ptys.kill(id);
+    const next = engine.stores.workspaces.sortedByRecent().find((w) => w.id !== id);
+    fanEvent(id, 'open-workspace', [next ? next.id : DEFAULT_WORKSPACE_ID]);
+  };
   const openPath = (p) => { toConn('open-path', p); return Promise.resolve(''); };
   const showItemInFolder = (p) => toConn('show-item-in-folder', p);
   const openInTerminal = (cwd) => toConn('open-in-terminal', cwd);
@@ -243,6 +256,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     checkForUpdate: () => {},                 // update-available is designated desktop-only
     getUpdateInfo: () => null, getReleasesCache: () => null,
     createWindow: () => {},                   // browser tabs self-navigate; workspace:new persists the record before calling this
+    closeWorkspaceWindow, revealSession,
     openWirescopeWindow: (url) => openExternal(url),
     openRemoteWindow: (_key, url) => openExternal(url),
     refreshAppMenu: () => {}, refreshTrayMenu: () => {}, setUiTheme: () => {},
@@ -430,6 +444,10 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   server.listen(...listenArgs, () => log.info('web', `web host listening on ${host || '*'}:${port}${token ? ' (token required)' : refusing ? ' (REFUSING: no token on a non-loopback bind)' : !isLoopbackHost(host) ? ' (INSECURE: no token on a non-loopback bind)' : ' (localhost-trust)'}`));
 
   return {
+    notify(opts) {
+      if (!opts || !opts.finished) return;
+      for (const c of conns) if (canWriteTerminals(c)) c.pushEvent('session-finished', [opts.finished]);
+    },
     close() {
       try { for (const c of conns) c.ws.close(); } catch {}
       try { wss.close(); } catch {}
