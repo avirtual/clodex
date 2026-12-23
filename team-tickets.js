@@ -109,14 +109,15 @@ function sha8(sha) {
 const sha12 = (sha) => (sha ? String(sha).slice(0, 12) : 'an unreadable commit');
 const shortRef = (ref) => String(ref || '').replace(/^refs\/heads\//, '');
 const failingOf = (suite) => suite.failing || 'the runner reported no test names';
-const runnerSilent = (s) => `the runner did not decide (${s.fallback || 'no reason given'}): ${s.fallbackWhy || 'no reason given'}`;
+const redNames = (suite) => (suite.failingNames || []).slice(0, 20).join('; ').slice(0, 1000) || failingOf(suite);
+const runnerSilent =(s) => `the runner did not decide (${s.fallback || 'no reason given'}): ${s.fallbackWhy || 'no reason given'}`;
 const noUsableResult = ({ suite }) => `the run ended without a usable result (${suite.error || `the runner was killed after it printed ${suite.summary || 'nothing'}`}); that is not a test failure`;
 const heldFor = (s) => [s.fallback && runnerSilent(s), s.heldCode === 'restart' ? 'a restart was waiting on this host' : s.homeSpent || s.holdWhy || 'the team is set to fallback:hold', 'nothing was run on this host'].filter(Boolean).join(', ');
-const firstRed = ({ first }) => `it FAILED on this host (${first.summary}, FAILING: ${failingOf(first)}${first.keptAt ? `; output at ${first.keptAt}` : ''})`;
+const firstRed = ({ first }) => `it FAILED on this host (${first.summary}, FAILING: ${redNames(first)}${first.keptAt ? `; output at ${first.keptAt}` : ''})`;
 
 const UNVERIFIED_CAUSES = Object.freeze({
   'red-then-green': (f) => `${firstRed(f)} and the second run of the same commit passed (${f.suite.summary}), so the failure is not confirmed`,
-  'red-then-other': (f) => `${firstRed(f)} and the second run of the same commit failed with no failing test in common (${f.suite.summary}, FAILING: ${failingOf(f.suite)}), so the failure is not confirmed`,
+  'red-then-other': (f) => `${firstRed(f)} and the second run of the same commit failed with no failing test in common (${f.suite.summary}, FAILING: ${redNames(f.suite)}), so the failure is not confirmed`,
   'red-then-undecided': (f) => `${firstRed(f)} and the second run did not decide: ${UNVERIFIED_CAUSES[f.again](f)}; one failure on this host does not revert a merge`,
   timeout: ({ limit }) => `the run on this host was killed at its ${limit} min limit, with no TOTALS line; that is not a test failure`,
   'no-totals': noUsableResult,
@@ -147,6 +148,7 @@ const UNVERIFIED_CAUSES = Object.freeze({
 function postMergeRoute(suite) {
   if (!suite) return 'none, no run reported back';
   if (suite.decidedBy === 'box') return `runner ${(suite.box && suite.box.runner) || '(unnamed)'}`;
+  if (suite.noRunner) return 'none, a restart was waiting on this host';
   if (suite.held) return `runner (${suite.fallback || 'undecided'}), no run on this host`;
   return suite.fallback ? `runner (${suite.fallback}) then home` : 'home';
 }
@@ -198,7 +200,7 @@ const holdUntold = (record) => !!(record && !record.unreadable && record.state =
 const holdAskerOwed = (record) => (record && !record.unreadable && record.state === 'unverified' && record.cause && record.cause.asker) || null;
 const holdAutoDue = (record) => !!(record && !record.unreadable && record.state === 'unverified' && record.cause
   && (record.cause.code === 'restart' || (record.cause.code === 'crash' && !((record.auto || {}).crash > 0))));
-const holdAutoLine = (target) => `The loop now runs the suite on ${target} again by itself, once, and reports the result; the verbs are for a result that does not end the hold. `;
+const holdAutoLine = (target, to = '') => `The loop now runs the suite on ${target} again by itself, once, and reports the result${to};the verbs are for a result that does not end the hold. `;
 const holdRunLine = (record) => {
   const o = record.owner || {};
   return `started ${humanizeAge(Date.now() - (o.startedAt || record.since))} ago by ${o.trigger || 'merge'}, limit ${isoTime(o.deadline)}`;
@@ -351,6 +353,7 @@ const MERGE_STEP_CEILING_MS = 10 * 60 * 1000;
 const SUITE_MERGE_MARKER = '.test-digest.merge-waiting';
 const BOOT_REQUEUE_LEAD_WAIT_MS = 5 * 60 * 1000;
 const BOOT_REQUEUE_LEAD_POLL_MS = 2 * 1000;
+const SUBTESTS_FAILED_RE = /^\s*✖ (.+) \(\d+(?:\.\d+)?ms\)\n\s*'\d+ subtests? failed'\s*$/gm;
 const UNREVIEWED_VERDICT = 'VERDICT: ACCEPT\n\nMUST-FIX\n(none)\n';
 
 const ARCHIVE_PASS_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -2123,15 +2126,27 @@ function createTicketMethods(deps, shared) {
       return [...this.inFlightExecRuns(), ...this.inFlightMerges()];
     },
 
+    async _waitAtBoot(pending) {
+      const start = this._mergeRetryNow();
+      while (pending() && this._mergeRetryNow() - start < BOOT_REQUEUE_LEAD_WAIT_MS) {
+        await new Promise((res) => this._scheduleMergeRetry(res, BOOT_REQUEUE_LEAD_POLL_MS));
+      }
+      return Math.round((this._mergeRetryNow() - start) / 1000);
+    },
+
+    async _awaitBootRunner(team) {
+      const members = team.testRunner && team.testRunner.gate === 'on' ? this._runnerMembers(team.testRunner) : [];
+      const away = () => members.length > 0 && !members.some((m) => this._runnerVia(m).live);
+      if (!away()) return;
+      const waited = await this._waitAtBoot(away);
+      log.info('ticket', `boot: the verify of team ${team.name}'s merge hold waited ${waited}s for its test runner, which is ${away() ? 'still not connected — starting anyway' : 'back'}`);
+    },
+
     async _awaitBootLeads(leads) {
       const missing = () => leads.filter((n) => { const s = this.sessions.get(n); return !s || !s.agentType; });
       if (!missing().length) return;
-      const start = this._mergeRetryNow();
-      while (missing().length && this._mergeRetryNow() - start < BOOT_REQUEUE_LEAD_WAIT_MS) {
-        await new Promise((res) => this._scheduleMergeRetry(res, BOOT_REQUEUE_LEAD_POLL_MS));
-      }
+      const waited = await this._waitAtBoot(() => missing().length > 0);
       const left = missing();
-      const waited = Math.round((this._mergeRetryNow() - start) / 1000);
       log.info('ticket', left.length
         ? `boot: requeue of waiting merges waited ${waited}s and lead seat(s) ${left.join(', ')} are still not live — requeuing anyway`
         : `boot: requeue of waiting merges waited ${waited}s for lead seat(s) ${leads.join(', ')} to come back`);
@@ -2169,7 +2184,7 @@ function createTicketMethods(deps, shared) {
         const again = holdAutoDue(record) && !!this._heldTeam(record.merges[0], teams);
         if (again) due.push(key);
         const asker = holdAskerOwed(record);
-        if (asker) askers.push({ key, by: asker.by });
+        if (asker) askers.push({ key, by: asker.by, again });
         for (const m of holdUntold(record) ? record.merges.filter(Boolean) : []) {
           const team = this._heldTeam(m, teams);
           if (team) workFor(team).stale.push({ key, entry: m, again });
@@ -2181,21 +2196,23 @@ function createTicketMethods(deps, shared) {
         await this._awaitBootLeads(team.lead ? [team.lead] : []);
         for (const { key, entry, again } of stale) this._tellStaleHold(team, key, entry, again);
         for (const id of ids) await this._requeueOneWaiting(team, id, mergeIsWaiting, queued);
-      }).concat(askers.map(async ({ key, by }) => {
+      }).concat(askers.map(async ({ key, by, again }) => {
         await this._awaitBootLeads([by]);
-        this._tellStaleAsker(key, teams);
+        this._tellStaleAsker(key, teams, again);
       })));
       for (const key of due) this._reverifyAtBoot(key, teams).catch((e) => log.error('ticket', `boot: the merge hold on ${key.ref} was not verified again: ${e && e.message ? e.message : String(e)}`));
       return queued;
     },
 
     async _reverifyAtBoot(key, teams) {
-      const record = mergeHold.read(key);
-      if (!holdAutoDue(record)) return;
-      const m = record.merges[0];
-      const team = this._heldTeam(m, teams);
+      const seen = mergeHold.read(key);
+      const team = holdAutoDue(seen) ? this._heldTeam(seen.merges[0], teams) : null;
       if (!team) return;
       await this._awaitBootLeads(team.lead ? [team.lead] : []);
+      await this._awaitBootRunner(team);
+      const record = mergeHold.read(key);
+      if (!holdAutoDue(record) || record.cause.at !== seen.cause.at) return;
+      const m = record.merges[0];
       let refused = null;
       await this._reverifyHold(key, { trigger: 'boot', by: 'ticket-loop', say: (text) => { refused = text; } });
       if (!refused) return;
@@ -2362,7 +2379,7 @@ function createTicketMethods(deps, shared) {
       else log.error('ticket', `the merge hold on ${key.ref} is unverified but ${team.lead} was NOT told (${(r && (r.error || r.held)) || 'unknown delivery failure'})`);
     },
 
-    _tellStaleAsker(key, near = []) {
+    _tellStaleAsker(key, near = [], again = false) {
       const record = mergeHold.read(key);
       const asker = holdAskerOwed(record);
       if (!asker) return;
@@ -2371,7 +2388,7 @@ function createTicketMethods(deps, shared) {
       if (!holders.some((t) => t.lead === asker.by)) {
         const tag = `[ticket ${asker.ticket} MERGE HOLD]`;
         const r = this._gatedDeliver(asker.by, 'ticket-loop',
-          `${tag} the suite run you asked for on ${target} did not end its hold: ${record.cause.detail}. ${holdWayOut({ ticketId: asker.ticket, record, target, live: false })}`, true, tag);
+          `${tag} the suite run you asked for on ${target} did not end its hold: ${record.cause.detail}. ${again ? holdAutoLine(target, ` to the lead of ${record.merges[0].ticket}`) : ''}${holdWayOut({ ticketId: asker.ticket, record, target, live: false })}`, true, tag);
         if (!(r && (r.queued || r.parked))) {
           log.error('ticket', `the verify of ${key.ref} was cut short but ${asker.by}, who asked for it, was NOT told (${(r && (r.error || r.held)) || 'unknown delivery failure'})`);
           return;
@@ -3204,7 +3221,7 @@ function createTicketMethods(deps, shared) {
             return;
           }
         }
-        const twice = first ? `\nMeasured twice: the first run on this host also failed (${first.summary}, FAILING: ${failingOf(first)}${first.keptAt ? `; output at ${first.keptAt}` : ''}). Failing in both runs: ${common.slice(0, 20).join('; ').slice(0, 1000)}` : '';
+        const twice = first ? `\nMeasured twice: the first run on this host also failed (${first.summary}, FAILING: ${redNames(first)}${first.keptAt ? `; output at ${first.keptAt}` : ''}). Failing in both runs: ${common.slice(0, 20).join('; ').slice(0, 1000)}` : '';
 
         // The revert rewrites the shared checkout like the merge, so it takes the same lock gate.
         const holder = this._suiteLockHolder(team);
@@ -3247,7 +3264,8 @@ function createTicketMethods(deps, shared) {
       const ends = mergeHold.owner(this._postMergeCeilings(team).totalMs).deadline;
       mergeHold.update(key, (r) => (mergeHold.mine(r) ? { ...r, owner: { ...r.owner, deadline: ends } } : null));
       const routed = team.testRunner && team.testRunner.peer && team.testRunner.gate === 'on';
-      if (!routed && deps.hostHold && deps.hostHold.active()) return { ran: false, green: false, held: true, heldCode: 'restart' };
+      this._stampHomeSuite(team, ticket.id, true, null);
+      if (!routed && deps.hostHold && deps.hostHold.active()) return { ran: false, green: false, held: true, heldCode: 'restart', noRunner: true };
       return this._runTicketSuite(team, ticket, site, { merge: true, remeasure: true, ...(ctx.hold ? { recovery: true } : {}), ...outside })
         .catch((e) => ({ ran: false, green: false, error: `the run threw: ${e && e.message ? e.message : String(e)}` }));
     },
@@ -3286,6 +3304,7 @@ function createTicketMethods(deps, shared) {
         tested: (s && !s.held && s.head && s.head.head) || null, headEnd: (s && s.headEnd && s.headEnd.head) || null,
         outcome: s && s.ran ? (s.green || s.slowOnly ? 'green' : 'red') : 'undecided', code: was,
         summary: (s && (s.summary || s.error)) || error || null, ref: (s && s.box && s.box.jobId) || null,
+        ...(s && s.noRunner ? { noRunner: true } : {}),
         ...(ctx.reason ? { reason: ctx.reason } : {}),
       });
       const ended = first ? [runOf(first, trigger, 'red'), runOf(suite, 'remeasure', code)] : [runOf(suite, trigger, code)];
@@ -3330,7 +3349,7 @@ function createTicketMethods(deps, shared) {
           + `${target} is at ${at}.`
           + (kept && kept.ok ? `\nFull output (assertion text, diff and stack) preserved at ${kept.path} — read it.` : kept ? `\nThe output could not be preserved (${kept.error}).` : '')
           + (env ? `\n${env}` : ''),
-        `merged ${merge.branch} as ${sha12(merge.sha)}; ${runs.map((r) => `${r.route === 'none' ? `got no result from the runner and ran nothing on this host (${r.trigger})` : `ran the suite (${r.trigger}, ${r.route})`}: ${r.outcome}, ${r.code}`).join('; ')}. `
+        `merged ${merge.branch} as ${sha12(merge.sha)}; ${runs.map((r) => `${r.route === 'none' ? `${r.noRunner ? '' : 'got no result from the runner and '}ran nothing on this host (${r.trigger})` : `ran the suite (${r.trigger}, ${r.route})`}: ${r.outcome}, ${r.code}`).join('; ')}. `
           + (reverted ? `The merge was reverted as ${rev.sha ? sha12(rev.sha) : 'a commit git could not name'}` : 'Nothing was reverted') + ' and no result is claimed. '
           + (record ? `Merges onto ${target} are held for every team on this repository until it is verified.`
             : left ? `The hold on this merge is gone, and ${target} is held for another one: ${mergeHoldLine(left, now)}.`
@@ -9665,7 +9684,6 @@ function createTicketMethods(deps, shared) {
       out.green = res.code === 0 && Number(failed) === 0;
       if (!out.green) {
         const names = failingNames(text);
-        out.failingNames = names;
         out.failing = names.slice(0, 20).join('; ').slice(0, 1000);
         out.output = text;
         if (!out.failing) {
@@ -9681,6 +9699,9 @@ function createTicketMethods(deps, shared) {
           if (m[3]) { staleEntry = true; slowNames.push(`stale allowlist entry ${m[3].trim()}`); } else slowNames.push(m[2].trim());
         }
         out.slow = slowNames;
+        const reported = new Set(failingNames(stdoutText));
+        const parents = new Set([...stdoutText.matchAll(SUBTESTS_FAILED_RE)].map((m) => m[1].trim()));
+        out.failingNames = names.filter((n) => !parents.has(n) && (reported.has(n) || !slowNames.includes(n)));
         out.slowOnly = Number(failed) === 0 && !staleEntry && slowNames.length > 0
           && !/^ESCAPES: [1-9]/m.test(text)
           && names.length > 0 && names.every((n) => slowNames.includes(n));
@@ -10742,7 +10763,8 @@ function createTicketMethods(deps, shared) {
         if (!rec) return;
         if (merge) {
           if (rec.mergeWaiting !== 'merging') return;
-          rec.mergeWaitingHome = home;
+          if (home) rec.mergeWaitingHome = home;
+          else delete rec.mergeWaitingHome;
         } else {
           if (!rec.verifyPhase || rec.verifyPhase.phase !== 'suite') return;
           rec.verifyPhase = { ...rec.verifyPhase, home };

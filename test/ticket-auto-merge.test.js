@@ -7157,7 +7157,7 @@ test('t2944: _tellStaleAsker — a re-verify asked by the lead of another team a
   await bootLoop(f);
   await f.m._mergeChain;
   assert.deepStrictEqual([f.gated.slice(before).map((g) => g.target), f.esc().length, 'asker' in holdOf(repo).cause], [['lead', 'b-lead'], 2, false]);
-  assert.match(holdNotes(f)[0].body, /^\[ticket t2 MERGE HOLD\] the suite run you asked for on master did not end its hold: Clodex process .* \(verify, by b-lead\), so there is none\. \[agent:task verify t2\] runs the suite on master as it stands/);
+  assert.match(holdNotes(f)[0].body, /^\[ticket t2 MERGE HOLD\] the suite run you asked for on master did not end its hold: Clodex process .* \(verify, by b-lead\), so there is none\. The loop now runs the suite on master again by itself, once, and reports the result to the lead of t1; .*\. \[agent:task verify t2\] runs the suite on master as it stands/);
 });
 
 test('t2944: _currentHold — a merge that meets a re-verify cut short tells the lead of the ticket and the lead who asked, without a relaunch', async () => {
@@ -7357,7 +7357,7 @@ function undecidedMerge(testRunner = {}, { extraDeps = {}, during = () => {}, ho
   const b = boxMergeClient('green', []);
   let asked = 0;
   f.deps.getSuiteClient = () => ({ ...b.client, run: async () => { asked += 1; during(f, asked); return result; } });
-  f.m._runnerPeerStatus = () => ({ id: 'p1' });
+  f.m._runnerPeerStatus = () => ({ id: 'p1', online: true, caps: ['suite'] });
   f.m._pickPool = async () => null;
   f.team.testRunner = { peer: 'runner-1', hands: 'off', gate: 'on', ...testRunner };
   f.team.dir = mkTmpRoot('clodex-box-merge-');
@@ -7630,6 +7630,9 @@ test('t2965: at boot a restart asked for during the first home red stops the sec
   f.m._runTicketSuite = async function (...a) { runs += 1; const s = await real.apply(this, a); armRestart(f); return s; };
   await relaunch(f);
   assert.deepStrictEqual([runs, holdOf(repo).cause.code, holdOf(repo).runs.map((r) => [r.trigger, r.route])], [1, 'red-then-undecided', [['boot', 'home'], ['remeasure', 'none']]]);
+  const { body } = f.esc()[1];
+  assert.ok(body.includes('Route: none, a restart was waiting on this host. ') && body.includes('; ran nothing on this host (remeasure): undecided, red-then-undecided. '), body);
+  assert.ok(!/runner/.test(body), body);
 });
 
 test('t2965: a boot run that cannot start is told once with its reason, is tried again at the next boot, and says nothing twice', async () => {
@@ -7646,4 +7649,81 @@ test('t2965: a boot run that cannot start is told once with its reason, is tried
   fsReal.unlinkSync(stray);
   await relaunch(f);
   assert.deepStrictEqual([holdOf(repo), f.landed().length], [null, 1]);
+});
+
+const redStub = (names, { slow = [], stale = [], parent = null } = {}) => [
+  ...names.map((n) => `console.log(${JSON.stringify(`✖ ${n} (1.15ms)\n  Error: x`)});`),
+  ...(parent ? [`console.log(${JSON.stringify(`✖ ${parent} (2.3ms)\n  '1 subtest failed'`)});`] : []),
+  `console.log("TOTALS: ${9 - names.length} pass, ${names.length} fail, 9 tests");`,
+  ...slow.map((n) => `console.log(${JSON.stringify(`SLOW: 6042ms ${n}`)});\nconsole.error(${JSON.stringify(` ✖ ${n} (6042ms)`)});`),
+  ...stale.map((n) => `console.log(${JSON.stringify(`SLOW: stale allowlist entry ${n}`)});\nconsole.error(${JSON.stringify(` ✖ stale allowlist entry ${n} (0ms)`)});`),
+  'process.exitCode = 1;', '',
+].join('\n');
+Object.assign(SUITE_STUBS, {
+  slowA: redStub(['A fails'], { slow: ['S is slow'] }), slowB: redStub(['B fails'], { slow: ['S is slow'] }),
+  staleA: redStub(['A fails'], { stale: ['X'] }), staleB: redStub(['B fails'], { stale: ['X'] }),
+  parentA: redStub(['A fails'], { parent: 'P' }), parentB: redStub(['B fails'], { parent: 'P' }),
+  slowRedA: redStub(['A fails', 'S is slow'], { slow: ['S is slow'] }), slowRedB: redStub(['B fails', 'S is slow'], { slow: ['S is slow'] }),
+});
+
+for (const [what, homes, shared] of [
+  ['a passing test over the time bar', ['slowA', 'slowB'], 'S is slow'],
+  ['a stale entry of the slow-test list', ['staleA', 'staleB'], 'stale allowlist entry X'],
+  ['a parent test whose subtest failed', ['parentA', 'parentB'], 'P'],
+]) {
+  test(`t2965: two reds on this host that share only ${what} have no failing test in common, and the merge stays`, async () => {
+    const { repo, f, run, homeRuns } = undecidedMerge({}, { homes });
+    const suites = [];
+    const real = f.m._runTicketSuite;
+    f.m._runTicketSuite = async function (...a) { const s = await real.apply(this, a); suites.push(s); return s; };
+    await run();
+    assert.deepStrictEqual([homeRuns.length, suites.map((s) => s.failing)], [2, [`A fails; ${shared}`, `B fails; ${shared}`]], 'ENTER: both runs listed the shared name');
+    assert.deepStrictEqual(suites.map((s) => s.failingNames), [['A fails'], ['B fails']]);
+    const { state, cause } = holdOf(repo);
+    assert.deepStrictEqual([state, cause.code, mergeShaOf(repo)], ['unverified', 'red-then-other', f.masterHead()]);
+    assert.ok(cause.detail.includes('FAILING: A fails; output at ') && cause.detail.includes('FAILING: B fails), so the failure is not confirmed'), cause.detail);
+  });
+}
+
+test('t2965: a test that is over the time bar and also fails in both runs is common, and the merge is reverted', async () => {
+  const { repo, f, before, run, homeRuns } = undecidedMerge({}, { homes: ['slowRedA', 'slowRedB'] });
+  await run();
+  assert.deepStrictEqual([homeRuns.length, git(repo.dir, ['rev-parse', 'master^{tree}']), holdOf(repo)], [2, git(repo.dir, ['rev-parse', `${before}^{tree}`]), null]);
+  assert.match(f.esc()[0].body, /Failing in both runs: S is slow\n/);
+});
+
+test('t2965: the suite-at-home mark of the first run is gone while the runner is asked for the second', async () => {
+  const marks = [];
+  const c = undecidedMerge({}, { homes: ['red', 'green'], during: (f) => marks.push(['mergeWaitingHome' in f.one(), f.one().mergeWaiting]) });
+  const real = c.f.m._remeasureLanded;
+  c.f.m._remeasureLanded = function (...a) { marks.push(['mergeWaitingHome' in c.f.one(), c.f.one().mergeWaiting]); return real.apply(this, a); };
+  await c.run();
+  assert.deepStrictEqual(marks, [[false, 'merging'], [true, 'merging'], [false, 'merging']]);
+});
+
+test('t2965: _awaitBootRunner — the boot run waits for the runner to come back, and starts without it after five minutes', async () => {
+  for (const back of [true, false]) {
+    const c = undecidedMerge({ fallback: 'hold' }, { during: (f, n) => { if (n === 1) armRestart(f); }, bootTeams: true });
+    await c.run();
+    assert.strictEqual(holdOf(c.repo).cause.code, 'restart', 'ENTER: held by the restart');
+    let now = 1_000_000;
+    let polls = 0;
+    let live = false;
+    c.f.m._mergeRetryNow = () => now;
+    c.f.m._runnerPeerStatus = () => ({ id: 'p1', online: live, caps: ['suite'] });
+    c.f.m._scheduleMergeRetry = (fn, ms) => {
+      assert.strictEqual(c.asked(), 1, 'nothing is asked of a runner that is away');
+      polls += 1; now += ms; live = back && polls === 3;
+      setImmediate(fn);
+      return null;
+    };
+    delete c.f.deps.hostHold;
+    let ended = null;
+    const done = new Promise((res) => { ended = res; });
+    const real = c.f.m._reverifyAtBoot;
+    c.f.m._reverifyAtBoot = async function (...a) { try { await real.apply(this, a); } finally { ended(); } };
+    await bootLoop(c.f);
+    await done;
+    assert.deepStrictEqual([polls, c.asked()], [back ? 3 : 150, 2]);
+  }
 });
