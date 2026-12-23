@@ -244,12 +244,20 @@ const CENSUS = [
     why: 'single-instance pidfile; parseLock passes only a positive integer, and a lying probe refuses to start rather than starting twice',
   },
   {
+    file: 'plugins/tickets-viewer/engine.js', pid: 'pid', sig: '0', count: 1, probe: true,
+    why: 'pidAlive over the owner of a merge-hold record; heldRefs skips a pid that is not a positive integer, and a lying probe only shows a dead run as still verifying until its deadline',
+  },
+  {
     file: 'scripts/clodex-ctl-admin.js', pid: 'pid', sig: '0', count: 1, probe: true,
     why: 'isAlive refuses a non-positive or non-integer pid read from a lock or record before probing',
   },
   {
     file: 'scripts/clodex-monitor.js', pid: 'pid', sig: '0', count: 1, probe: true,
     why: "isAlive for the monitor list; its caller gates on `s.pid > 0` so a broadcast pid is reaped, not listed forever",
+  },
+  {
+    file: 'scripts/clodex-team.js', pid: 'pid', sig: '0', count: 1, probe: true,
+    why: 'pidAlive over the owner of a merge-hold record; heldRefs skips a pid that is not a positive integer, and a lying probe only shows a dead run as still verifying until its deadline',
   },
   {
     file: 'scripts/run-tests.js', pid: 'holder', sig: '0', count: 1, probe: true,
