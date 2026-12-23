@@ -9856,7 +9856,7 @@ function createTicketMethods(deps, shared) {
           child = childProcess.spawn(process.execPath, [runner, '--reporter=dot', ...(files || [])], {
             cwd,
             env: {
-              ...Object.fromEntries(Object.entries(withoutHostCredentials(process.env)).filter(([k]) => !k.startsWith('CLODEX_SUITE_') && !k.startsWith('CLODEX_MERGE_') && !(files && (k === 'CLODEX_TEST_LOCK' || k === 'CLODEX_TEST_SLOW_ADVISORY')))),
+              ...Object.fromEntries(Object.entries(withoutHostCredentials(process.env)).filter(([k]) => !k.startsWith('CLODEX_SUITE_') && !(files && (k === 'CLODEX_TEST_LOCK' || k === 'CLODEX_TEST_SLOW_ADVISORY')))),
               ...localPhaseEnv(team.testRunner, opts && opts.merge ? 'post-merge' : 'verify'),
               // `process.execPath` is the Electron binary under the desktop app; without ELECTRON_RUN_AS_NODE the spawn is an app
               // launch, no tap is written and every ticket escalates.
@@ -9871,7 +9871,7 @@ function createTicketMethods(deps, shared) {
               CLODEX_SUITE_TICKET: String(ticket.id),
               CLODEX_SUITE_TEAM: team.name,
               CLODEX_SUITE_RUN_ID: ledgerId,
-              ...(tested ? { CLODEX_MERGE_SHA: tested.sha, CLODEX_MERGE_BASE: tested.base } : {}),
+              CLODEX_MERGE_SHA: tested ? tested.sha : undefined, CLODEX_MERGE_BASE: tested ? tested.base : undefined,
               ...(envDropped ? { CLODEX_SUITE_ENV_DROPPED: JSON.stringify(envDroppedRow(envDropped)) } : {}),
             },
             stdio: ['ignore', 'pipe', 'pipe'],
