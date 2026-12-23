@@ -122,4 +122,4 @@ tree would answer "nothing owned" for a branch that owns everything.
 ## SUBTESTS_FAILED_RE
 
 `node --test` lists a parent test beside its failed subtest, with the line
-`'1 subtest failed'` in place of an error (dot reporter, Node 24).
+`'1 subtest failed'` in place of an error (dot reporter, Node 25.8).
