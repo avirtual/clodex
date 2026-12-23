@@ -16823,8 +16823,12 @@ Cancelled tickets are not counted as done.`)) return;
             }
             boardPane.appendChild(renderTicket(res.ticket));
           }
+          function markBadge(mark) {
+            return mark ? el("span", mark.needsLead ? "tv-merge-error" : "tv-merge-waiting", mark.text) : null;
+          }
           function ticketRow(t, opts) {
-            const row = el("div", t.mergeError ? "tv-ticket tv-merge-failed" : t.stalled ? "tv-ticket tv-stalled" : "tv-ticket");
+            const mergeFailed = !!t.mergeError && t.mergeError !== "unverified";
+            const row = el("div", mergeFailed || t.mergeMark && t.mergeMark.needsLead ? "tv-ticket tv-merge-failed" : t.stalled ? "tv-ticket tv-stalled" : "tv-ticket");
             const head = el("div", "tv-ticket-head");
             head.appendChild(el("span", "tv-id", t.id));
             const titleSpan = el("span", "tv-ticket-title", t.title);
@@ -16857,12 +16861,14 @@ Cancelled tickets are not counted as done.`)) return;
               flag.title = "Unassigned, so the watchdog never nudges it. Assign it or close it.";
               meta.appendChild(flag);
             }
-            if (t.mergeWaiting) {
+            const mark = markBadge(t.mergeMark);
+            if (mark) meta.appendChild(mark);
+            if (t.mergeWaiting && t.mergeWaiting !== "trunk-held") {
               const flag = el("span", "tv-merge-waiting", `merge waiting: ${t.mergeWaiting}${homeText(t.mergeHomeMin)}`);
               flag.title = "The auto-merge was deferred and is still coming. No action needed.";
               meta.appendChild(flag);
             }
-            if (t.mergeError) {
+            if (mergeFailed) {
               const flag = el("span", "tv-merge-error", `merge failed: ${t.mergeError}`);
               flag.title = "The merge loop gave up at this step. This ticket needs the lead to merge by hand.";
               meta.appendChild(flag);
@@ -17054,6 +17060,9 @@ Cancelled tickets are not counted as done.`)) return;
               meta.appendChild(el("span", verdictChipClass(r.verdict), r.verdict));
             }
             if (r.rounds > 0) meta.appendChild(el("span", "tv-rounds", roundsText(r.rounds)));
+            const mark = markBadge(r.mergeMark);
+            if (mark) meta.appendChild(mark);
+            if (r.flake) meta.appendChild(el("span", "tv-merge-waiting", r.flake));
             row.appendChild(meta);
             return row;
           }

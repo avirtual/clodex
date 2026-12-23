@@ -825,3 +825,15 @@ test('viewer readTeamLedger reads a real cost.jsonl, and a missing one is empty'
 
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('the merge-hold readers of the viewer and of clodex-team.js are merge-hold.js, character for character', () => {
+  const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+  const blockOf = (src) => src.slice(src.indexOf('const HOLD_CAUSE_WORDS = '), src.indexOf('\n}\n', src.indexOf('function flakeMark(')) + 3);
+  const linesOf = (src) => /function heldLines\([\s\S]*?\n\}\n/.exec(src)[0];
+  const core = read('merge-hold.js');
+  const script = read('scripts', 'clodex-team.js');
+  for (const name of ['heldRefs', 'mergeMark', 'flakeMark']) assert.ok(blockOf(core).includes(`function ${name}(`), `ENTER: ${name}`);
+  assert.strictEqual(blockOf(read('plugins', 'tickets-viewer', 'engine.js')), blockOf(core));
+  assert.strictEqual(blockOf(script), blockOf(core));
+  assert.strictEqual(linesOf(script), linesOf(core));
+});

@@ -521,6 +521,46 @@ test('a ticket whose merge FAILED is marked, and says which step (t534)', async 
   });
 });
 
+test('t2979: a held merge shows its mark on the row, red only when the lead is owed, and neither stored stamp beside it', async () => {
+  const marked = (id, needsLead, text, over) => shaped(id, { mergeMark: { needsLead, text }, ...over });
+  await withDom({
+    projects: projectsRes([projectRow({ open: 4 })]),
+    board: boardRes({
+      open: [
+        marked('t1', true, 'merge unverified: run cut short', { mergeError: 'unverified' }),
+        marked('t2', false, 'merge verifying', { mergeError: 'unverified' }),
+        marked('t3', false, 'merge waiting on t1', { mergeWaiting: 'trunk-held' }),
+        shaped('t4'),
+      ],
+      counts: { ...boardRes().counts, open: 4 },
+    }),
+  }, ({ root }) => {
+    const seen = allByClass(root, 'tv-ticket').map((r) => {
+      const badges = [...allByClass(r, 'tv-merge-error'), ...allByClass(r, 'tv-merge-waiting')];
+      return [classesOf(r).includes('tv-merge-failed'), badges.map((b) => [b.className, textOf(b).join('')])];
+    });
+    assert.deepEqual(seen, [
+      [true, [['tv-merge-error', 'merge unverified: run cut short']]],
+      [false, [['tv-merge-waiting', 'merge verifying']]],
+      [false, [['tv-merge-waiting', 'merge waiting on t1']]],
+      [false, []],
+    ]);
+  });
+});
+
+test('t2979: the closed list shows the merge mark and the flaky first run on a row, and nothing on an ordinary one', async () => {
+  await withDom(closedBoard({ closed: closedRes({ rows: [
+    closedRow('t1', { mergeMark: { needsLead: true, text: 'merge unverified: no result' }, flake: '' }),
+    closedRow('t2', { mergeMark: null, flake: 'flaky first run: a' }),
+    closedRow('t3', { mergeMark: null, flake: '' }),
+  ], total: 3 }) }), async ({ root, settle }) => {
+    summaryNode(root).click();
+    await settle();
+    const rows = allByClass(root, 'tv-closed-row').map((r) => [...allByClass(r, 'tv-merge-error'), ...allByClass(r, 'tv-merge-waiting')].map((b) => textOf(b).join('')));
+    assert.deepEqual(rows, [['merge unverified: no result'], ['flaky first run: a'], []]);
+  });
+});
+
 test('a ticket whose merge is WAITING is marked, and says why (t534)', async () => {
   await withDom({
     projects: projectsRes([projectRow({ open: 1 })]),

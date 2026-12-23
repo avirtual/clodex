@@ -22,6 +22,7 @@ const { trackedSessionIds: entrySessionIds } = require('./session-info');
 const { hostNotice } = require('./host-stamp');
 const { idleClearAfterMs, IDLE_CLEAR_MIN_MS } = require('./assistant-sleep');
 const { localHalf, failingNames } = require('./suite-client');
+const { mergeMark, flakeMark, heldLines } = require('./merge-hold');
 const { RUNNER_ENV_TOKENS } = require('./intent-registry');
 const { OUTPUT_UNREAD_NOTICE, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, missingShare, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, pickLine, aloneNote, BUILD_BUDGET_MS, HUNG_RE, HAND_QUEUE_MS } = require('./suite-client');
 const { cleanCustom, customName } = require('./box-args');
@@ -3203,6 +3204,7 @@ function createTicketMethods(deps, shared) {
           const slowOwned = suite.slowOnly
             ? await this._slowTestsOwned(team, ticket, suite.slow, ownBase && ownBase.ok ? ownBase.sha : null).catch(() => [])
             : [];
+          if (ctx.own !== false) this._stampFlakyFirstRun(team, ticketId, first);
           if (ctx.hold) {
             await this._settleHold({
               key, merges: ctx.hold.merges, target, near: [team], ended: { how: 'green', by: ctx.by, tip: bound.now },
@@ -10841,6 +10843,21 @@ function createTicketMethods(deps, shared) {
       }
     },
 
+    _stampFlakyFirstRun(team, ticketId, first) {
+      try {
+        const tickets = ticketsStore.load(team.root);
+        const rec = tickets.find((t) => t.id === ticketId);
+        if (!rec || (!first && !('flakyFirstRun' in rec))) return;
+        if (first) {
+          const names = first.failingNames && first.failingNames.length ? first.failingNames : [failingOf(first)];
+          rec.flakyFirstRun = { names: names.slice(0, 3).map((n) => oneLineOf(n).slice(0, 120)), count: names.length, at: Date.now() };
+        } else delete rec.flakyFirstRun;
+        ticketsStore.save(team.root, tickets);
+      } catch (e) {
+        log.error('ticket', `flaky first run stamp for ${ticketId} failed: ${e.message}`);
+      }
+    },
+
     _stampVerifyPhase(team, ticketId, phase) {
       try {
         const tickets = ticketsStore.load(team.root);
@@ -12363,6 +12380,8 @@ function createTicketMethods(deps, shared) {
       });
       const mine = own ? this._ownRowFilter({ ...team, name: own }) : () => true;
       const tickets = board.filter(mine);
+      const holds = mergeHold ? mergeHold.held(team.root, now) : [];
+      const heldBlock = filter === 'open' ? heldLines(holds, now, humanizeAge) : '';
       const others = new Map();
       if (own) {
         for (const t of board) {
@@ -12371,18 +12390,23 @@ function createTicketMethods(deps, shared) {
         }
       }
       const othersLine = [...others].map(([name, n]) => `\n(+${n} rows of team ${name})`).join('');
-      if (!tickets.length) return `no tickets on ${team.name}${othersLine}`;
+      if (!tickets.length) return `no tickets on ${team.name}${heldBlock}${othersLine}`;
       const shown = filter === 'all' ? tickets : tickets.filter((t) => t.state === filter);
       // The board shows the role the lead filed the ticket under; `assignee` is a delivery-time pin to a concrete seat,
       // not the name the lead is looking for.
       const shownFor = (t) => t.role || t.assignee || '—';
       const respecMark = (t) => (Array.isArray(t.respecs) && t.respecs.length ? ` (respec'd ×${t.respecs.length})` : '');
-      // Render the stored value, not a phrase of the row's own, or the row asserts a state the record does not carry;
-      // used on both row shapes because the stamp lands on `done` tickets.
-      const mergeWaitingMark = (t) => (t.mergeWaiting ? ` (merge waiting: ${t.mergeWaiting}${t.mergeWaiting === 'merging' ? homeSuiteMark(t.mergeWaitingHome, now) : ''})` : '');
+      const holdMark = (t) => {
+        const mark = mergeMark(t, holds, team.root);
+        return mark ? ` ${mark.text}` : '';
+      };
+      const flakyMark = (t) => {
+        const text = filter === 'open' ? '' : flakeMark(t);
+        return text ? ` (${text})` : '';
+      };
+      const mergeWaitingMark = (t) => (t.mergeWaiting && t.mergeWaiting !== 'trunk-held' ? ` (merge waiting: ${t.mergeWaiting}${t.mergeWaiting === 'merging' ? homeSuiteMark(t.mergeWaitingHome, now) : ''})` : '');
       // Shaped unlike the parenthetical marks beside it on purpose: "needs me" must be told apart from "waiting its turn" without reading words.
-      // The stored step renders verbatim, on both row shapes.
-      const mergeErrorMark = (t) => (t.mergeError ? ` !! MERGE FAILED: ${t.mergeError}` : '');
+      const mergeErrorMark = (t) => (t.mergeError && t.mergeError !== 'unverified' ? ` !! MERGE FAILED: ${t.mergeError}` : '');
       const capMark = (t) => (t.parked && t.parkedBy === 'cap' ? ` (parked: cap ${t.parkedCap || '?'})` : '');
       const retryMark = (t) => {
         const s = boxRetryState(t, now);
@@ -12392,7 +12416,7 @@ function createTicketMethods(deps, shared) {
       };
       const boxHoldMark = (t) => (t.boxHoldReason ? ` held: box — ${t.boxHoldReason}${t.boxRetry ? ` (auto retry ${t.boxRetry.attempts + 1}/${BOX_RETRY_MAX}${t.boxRetry.unconfirmed ? `, waiting: box job ${t.boxRetry.unconfirmed.jobId} not confirmed cancelled` : retryMark(t)})` : ''}` : retryMark(t));
       const row = (t) =>
-        `${t.id} [${t.state}${t.parked ? ' parked' : ''}]${reportMark(t)}${stagingMark(t)}${unreviewedMark(t)}${boxHoldMark(t)} ${shownFor(t)} ${humanizeAge(now - (t.openedAt || now))} — ${t.title || '(untitled)'}${capMark(t)}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
+        `${t.id} [${t.state}${t.parked ? ' parked' : ''}]${holdMark(t)}${reportMark(t)}${stagingMark(t)}${unreviewedMark(t)}${boxHoldMark(t)} ${shownFor(t)} ${humanizeAge(now - (t.openedAt || now))} — ${t.title || '(untitled)'}${capMark(t)}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}${flakyMark(t)}`;
       const reportMark = (t) => (t.done === 'report' ? ' [report]' : '');
       const stagingMark = (t) => (t.staging ? ' [staging]' : t.promotion ? ' [promotion]' : '');
       const unreviewedMark = (t) => (t.state === 'done' && t.unreviewed ? ' [unreviewed]' : '');
@@ -12406,7 +12430,7 @@ function createTicketMethods(deps, shared) {
         return ` in verify: review round ${(Number(t.reviewRound) || 0) + 1}`;
       };
       const closedRow = (t) =>
-        `${t.id} [${t.state}]${reportMark(t)}${stagingMark(t)}${unreviewedMark(t)}${verifyMark(t)}${boxHoldMark(t)} ${shownFor(t)} closed ${humanizeAge(now - t.closedAt)} ago — ${t.title || '(untitled)'}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
+        `${t.id} [${t.state}]${holdMark(t)}${reportMark(t)}${stagingMark(t)}${unreviewedMark(t)}${verifyMark(t)}${boxHoldMark(t)} ${shownFor(t)} closed ${humanizeAge(now - t.closedAt)} ago — ${t.title || '(untitled)'}${respecMark(t)}${mergeWaitingMark(t)}${mergeErrorMark(t)}`;
       const lines = shown.map(row);
       const head = filter === 'open' ? `tickets on ${team.name}` : `tickets on ${team.name} [${filter}]`;
       const closed = filter === 'open' ? tickets.filter((t) => t.state !== 'open') : [];
@@ -12424,10 +12448,10 @@ function createTicketMethods(deps, shared) {
         : '';
       if (!shown.length) {
         return closed.length
-          ? `no open tickets on ${team.name}${recentBlock}${tail}${othersLine}`
+          ? `no open tickets on ${team.name}${recentBlock}${heldBlock}${tail}${othersLine}`
           : `no ${filter} tickets on ${team.name}${othersLine}`;
       }
-      return `${head}:\n${lines.join('\n')}${recentBlock}${tail}${othersLine}`;
+      return `${head}:\n${lines.join('\n')}${recentBlock}${heldBlock}${tail}${othersLine}`;
     },
 
     // Solo boards no-op: their live seats are every agent session in the repo, none
