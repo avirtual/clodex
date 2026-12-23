@@ -401,6 +401,13 @@ const OWN_SCANNERS = [
 
 const mdIn = (rel, test) => rel.endsWith('.md') && test(path.posix.dirname(rel));
 
+const LOOP_VERIFY_MODULES = [
+  'catalogs.js', 'clodex-paths.js', 'drawer-avail.js', 'fs-util.js', 'git-worktree.js', 'intent-catalog.js',
+  'intent-registry.js', 'intent-scanner.js', 'pending-store.js', 'proxy-util.js', 'remind-scheduler.js',
+  'session-manager.js', 'stores.js', 'suite-client.js', 'team-box.js', 'team-manifest.js', 'team-tickets.js',
+  'test/lib/merge-hold-fixture.js', 'test/lib/tmp-roots.js', 'tickets-store.js',
+];
+
 const AUTO_MERGE_FIXTURE_SOURCES = [
   'catalogs.js',
   'clodex-paths.js',
@@ -534,6 +541,21 @@ const OWN_TREE_READERS = [
   ]],
   ['docs/map *.md', (rel) => mdIn(rel, (dir) => dir === 'docs/map'), [
     'test/module-map-fresh.test.js',
+  ]],
+  ['ticket-loop-verify fixture modules', (rel) => LOOP_VERIFY_MODULES.includes(rel), [
+    'test/ticket-loop-verify-box-bypass.test.js',
+    'test/ticket-loop-verify-box-cancel.test.js',
+    'test/ticket-loop-verify-box-gate.test.js',
+    'test/ticket-loop-verify-box-queue.test.js',
+    'test/ticket-loop-verify-box-retry.test.js',
+    'test/ticket-loop-verify-close-out.test.js',
+    'test/ticket-loop-verify-escalation.test.js',
+    'test/ticket-loop-verify-rejection.test.js',
+    'test/ticket-loop-verify-review-diff.test.js',
+    'test/ticket-loop-verify-staging-spawn.test.js',
+    'test/ticket-loop-verify-stall-hold.test.js',
+    'test/ticket-loop-verify-suite-runner.test.js',
+    'test/ticket-loop-verify-suite-verdict.test.js',
   ]],
   ['sources of test/lib/ticket-auto-merge-fixture.js', (rel) => AUTO_MERGE_FIXTURE_SOURCES.includes(rel), [
     'test/ticket-auto-merge-accept.test.js',
