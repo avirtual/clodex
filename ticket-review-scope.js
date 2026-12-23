@@ -231,8 +231,8 @@ function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir =
 
   if (!artifact && !suiteGreen) {
     const totals = defuseSenderLines(text(ownTotals));
-    out.push('SUITE: the full test suite has NOT run on this branch yet. The loop runs it after your ACCEPT. '
-      + 'The only run so far is the implementer\'s own-scope run: the branch\'s tests, the tests of the modules it changed '
+    out.push('SUITE: the full test suite has NOT run on the commit you are reviewing. The loop runs it after your ACCEPT. '
+      + 'The only run of it so far is the implementer\'s own-scope run: the branch\'s tests, the tests of the modules it changed '
       + `and the repo-wide shape checks.${totals ? ` Its totals line: ${totals}` : ''}`);
     out.push('Do NOT ask for a full-suite digest, do NOT treat its absence as a fault, and do not run the full suite yourself. '
       + 'Do NOT assume the later run covers a behavioural gap: it fails only where some test already asserts the behaviour, '

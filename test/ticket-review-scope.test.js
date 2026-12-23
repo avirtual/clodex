@@ -614,8 +614,8 @@ test('the suite-green scope is the default and is unchanged to the byte', () => 
 
 test('the after-accept scope says the suite has not run and makes no green claim', () => {
   const s = buildReviewScope({ ticket: suiteTicket(), diffPath: '/tmp/d.diff', suiteState: 'after-accept' });
-  assert.match(s, /SUITE: the full test suite has NOT run on this branch yet\. The loop runs it after your ACCEPT\./);
-  assert.match(s, /The only run so far is the implementer's own-scope run/);
+  assert.match(s, /SUITE: the full test suite has NOT run on the commit you are reviewing\. The loop runs it after your ACCEPT\./);
+  assert.match(s, /The only run of it so far is the implementer's own-scope run/);
   assert.match(s, /Do NOT assume the later run covers a behavioural gap/);
   assert.match(s, /ACCEPT here means "reviewed, awaiting integration"/);
   assert.match(s, /would still pass against the unfixed code/);
@@ -649,4 +649,6 @@ test('a round sent back by the suite says so instead of naming the lead', () => 
   const rework = buildReviewScope({ ...args, ticket: ticket({ reviewRound: 2, verdict: 'REWORK', mustFix: '- x' }) });
   assert.match(rework, /THIS IS ROUND 3\. Round 2 returned REWORK\./);
   assert.doesNotMatch(rework, /sent back by the suite/);
+  const unknown = buildReviewScope({ ...args, ticket: ticket({ reviewRound: 1, verdict: null, mustFix: '- x' }) });
+  assert.match(unknown, /THIS IS ROUND 2\. The MUST-FIX items on record/);
 });
