@@ -19,6 +19,7 @@ blocks a release.
 - After a merge, tests that fail on this machine because the team's test runner gave no result are now run a second time, and the merge is undone only if the same test fails twice; if the second run fails on other tests or gives no result, it is kept as unverified and the lead is told both results. A merge left unverified by a restart or a crash is checked again once when the app starts.
 - After a merge, tests that fail once on this machine and pass on the second run no longer hold up the merge: the ticket closes and the notice names them as a likely flake. A merge is also no longer undone for tests that were already failing on the trunk before it; it is kept as unverified and the lead is told which ones.
 - `scripts/release.sh` now refuses to start while master carries a merge whose tests have not passed yet, and names the ticket and the two ways to end that hold.
+- Before undoing a merge whose tests failed, when there is no test result for the trunk as it was before that merge, the tests now run once on that earlier commit in a temporary checkout; if they already failed there, or that run gives no result, the merge is kept as unverified and the lead is told why.
 
 ## 5.276.0 — 2026-12-23
 

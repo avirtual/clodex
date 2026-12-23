@@ -240,6 +240,18 @@ function createMergeHold({ fs, git, now, pid, host, hostId, instance, isAlive, l
     }
   }
 
+  function recordResult(key, { merge, by, result }) {
+    try {
+      const line = {
+        at: now(), ref: key.ref, how: 'pre-merge', by, team: merge.team, ticket: merge.ticket, tip: result.sha, reason: null, merges: [], result,
+      };
+      fs.appendFileSync(path.join(path.dirname(key.file), 'history.jsonl'), `${JSON.stringify(line)}\n`);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: failed('recordResult', key, e) };
+    }
+  }
+
   function lastResult(key, sha) {
     let text;
     try {
@@ -277,7 +289,7 @@ function createMergeHold({ fs, git, now, pid, host, hostId, instance, isAlive, l
     return out;
   }
 
-  return { keyFor, read, claim, update, release, owner, ownerLive, elsewhere, mine, lastResult, list, keptNames, postMergeVerdict };
+  return { keyFor, read, claim, update, release, owner, ownerLive, elsewhere, mine, recordResult, lastResult, list, keptNames, postMergeVerdict };
 }
 
 module.exports = { createMergeHold, ensureHostId, postMergeVerdict };
