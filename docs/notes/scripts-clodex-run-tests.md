@@ -81,10 +81,8 @@ by hand, and no gate notices one left out: the `assistant-feed`, `assistant-reco
 
 ## AUTO_MERGE_FIXTURE_SOURCES
 
-Selection reads only the test file's own text, so a module required by
-`test/lib/ticket-auto-merge-fixture.js` alone selects no `ticket-auto-merge-*`
-part without this row; `test/own-tree-readers.test.js` checks the list against
-the fixture's requires.
+Selection reads only a test's own text, so a module required by the shared
+`test/lib/ticket-auto-merge-fixture.js` alone selects no part without this list.
 
 ## LOCK_BOUND
 
