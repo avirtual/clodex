@@ -6057,7 +6057,7 @@ test('t2928: _keepUnverifiedMerge, _stampMergeHold — a killed post-merge run k
   assert.strictEqual(f.esc().length, 1);
   const head = `[ticket t1 ESCALATED] the loop stopped at: merge: unverified\n\n`
     + `EVIDENCE: the post-merge suite for merge ${s} of tl-1 on master did not decide: the run on this host was killed at its 1 min limit, with no TOTALS line; that is not a test failure. `
-    + `Route: home. Elapsed: 0 min since the merge landed. Ceilings: this host 1 min (of which up to 20 min is lock wait). master is at ${s}, which is that merge.\n`;
+    + `Route: home. Elapsed: 0 min since the merge landed. Ceilings: this host 1 min (of which up to 90 min is lock wait). master is at ${s}, which is that merge.\n`;
   assert.strictEqual(body.slice(0, head.length), head);
   assert.ok(body.includes(`\nALREADY TRIED: merged tl-1 as ${s}; ran the suite (merge, home): undecided, timeout. Nothing was reverted and no result is claimed. `
     + 'Merges onto master are held for every team on this repository until it is verified.\n'), body);
@@ -7403,8 +7403,8 @@ for (const [name, args, prepare, code, says, logged] of [
   ['this host has the wrong architecture', [{ arch: 'amd64' }, { extraDeps: { hostArch: 'arm64' } }], null, 'runner-undecided',
     () => `${SILENT}this host cannot decide (the home machine is arm64, the team requires amd64)`, () => 'the home machine is arm64, the team requires amd64'],
   ['the last full run here was killed at its limit', [{}], (f, repo) => ledgerRun(f, repo.dir), 'runner-undecided',
-    (repo, at) => `${SILENT}the last full run on this host in ${repo.dir} was killed after 111 min at ${at}, so it was not started here again`,
-    (repo, at) => `the last full run on this host in ${repo.dir} was killed after 111 min at ${at}`],
+    (repo, at) => `${SILENT}the last full run on this host in ${repo.dir} was killed after 41 min at ${at}, so it was not started here again`,
+    (repo, at) => `the last full run on this host in ${repo.dir} was killed after 41 min at ${at}`],
 ]) {
   test(`t2951: _homeStop — an undecided post-merge run does not fall back home when ${name}: the merge stays, unverified, and the escalation says why`, async () => {
     const c = undecidedMerge(...args);
@@ -7470,7 +7470,7 @@ test('t2951: _homeShownUnable reads a kill that only the rotated ledger still ho
   fsReal.renameSync(f.m._suiteLedgerFile(), `${f.m._suiteLedgerFile()}.1`);
   const link = pathReal.join(mkTmpRoot('clodex-ledger-link-'), 'tree');
   fsReal.symlinkSync(repo.dir, link);
-  assert.match(f.m._homeShownUnable(link), /was killed after 111 min at /);
+  assert.match(f.m._homeShownUnable(link), /was killed after 41 min at /);
 });
 
 test('t2951: a hold kept because the runner did not decide is re-verified by task verify under the same rule, and task verify home runs here all the same', async () => {
@@ -7580,7 +7580,7 @@ test('t2965: the second run gets a full deadline of its own in the record', asyn
     const file = holdFile(c.repo);
     const record = holdOf(c.repo);
     if (n === 1) fsReal.writeFileSync(file, JSON.stringify({ ...record, owner: { ...record.owner, deadline: 1 } }));
-    else seen.push(record.owner.deadline > Date.now() + 41 * MIN);
+    else seen.push(record.owner.deadline > Date.now() + 111 * MIN);
   } });
   const seen = [];
   await c.run();

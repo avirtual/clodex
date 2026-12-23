@@ -270,7 +270,7 @@ function lockNote(line) {
 const LOCK_WAIT_MS = Math.max(0, Number(process.env.CLODEX_TEST_LOCK_WAIT_MS) || 0);
 const LOCK_HOLDER_WAIT_MS = 22 * 60 * 1000;
 
-function readLockHolder(dir, memo = {}, { kill = (p) => process.kill(p, 0), identity = processIdentity } = {}) {
+function readLockHolder(dir, memo = {}, { kill = (holder) => process.kill(holder, 0), identity = processIdentity } = {}) {
   let holder = null;
   try { holder = Number(fs.readFileSync(path.join(dir, 'pid'), 'utf8').trim()) || null; } catch {}
   if (!(holder > 0)) return { holder: null, held: false };
