@@ -15,7 +15,8 @@ lock, so its mtime is when that run started.
 ## suiteStep
 
 `runnerPid` is the runner this host spawned, and the runner takes the lock under
-its own pid. A ticket without one is measured on a box. A staging ticket's own-scope
+its own pid. A ticket without one is measured on a box; only a retry records that it is
+queued, so a first box run reads as running while it waits on the runner. A staging ticket's own-scope
 run takes no lock. A branch older than the queue waits without a place.
 
 ## stoppedAt
