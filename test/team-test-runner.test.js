@@ -564,7 +564,7 @@ test('t2264: [agent:team runner] under gate:shadow shows the tally for the curre
     ],
   });
   assert.deepStrictEqual(await f.verb('lead', '[agent:team runner]'),
-    ['[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab'
+    ['[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab'
       + '; comparisons under env 0123456789ab: 3 runs, outcome agreed 1, same counts 0; failed on one side only: net binds (remote only, 2x)']);
 });
 
@@ -578,7 +578,7 @@ test('t2310: [agent:team runner] counts a not-sent row as skipped, not as disagr
     ],
   });
   assert.deepStrictEqual(await f.verb('lead', '[agent:team runner]'),
-    ['[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab'
+    ['[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab'
       + '; comparisons under env 0123456789ab: 2 runs, outcome agreed 1, same counts 0, 1 skipped (tree not sent); failed on one side only: net binds (remote only, 1x)']);
 });
 
@@ -588,7 +588,7 @@ test('t2264: a new env key starts a new tally', async () => {
     compare: [cmp('old000000000', true, [], []), cmp('old000000000', false, [], ['net binds'])],
   });
   assert.deepStrictEqual(await f.verb('lead', '[agent:team runner]'),
-    ['[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab'
+    ['[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab'
       + '; comparisons under env 0123456789ab: 0 runs, outcome agreed 0, same counts 0']);
 });
 
@@ -638,13 +638,13 @@ test('t2303: [agent:team runner] on a pull runner shows the wire and whether it 
   const pull = { manifestExtra: { testRunner: { peer: 'laptop', wire: 'pull', gate: 'shadow' } }, reach: INFO };
   const up = mkVerbFixture({ ...pull, desk: mkDesk([LAPTOP_UP]) });
   assert.deepStrictEqual(await up.verb('lead', '[agent:team runner]'),
-    ['[agent:team] test runner of team: laptop, wire pull, hands off, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — attached, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab']);
+    ['[agent:team] test runner of team: laptop, wire pull, hands off, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — attached, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab']);
   const gone = mkVerbFixture({ ...pull, desk: mkDesk([{ origin: 'laptop', attached: false, lastClaim: Date.now() - 180000 }]) });
   assert.deepStrictEqual(await gone.verb('lead', '[agent:team runner]'),
-    ['[agent:team] test runner of team: laptop, wire pull, hands off, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — not attached (last claim 3m ago)']);
+    ['[agent:team] test runner of team: laptop, wire pull, hands off, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — not attached (last claim 3m ago)']);
   const never = mkVerbFixture({ ...pull, desk: mkDesk([]) });
   assert.deepStrictEqual(await never.verb('lead', '[agent:team runner]'),
-    ['[agent:team] test runner of team: laptop, wire pull, hands off, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — not attached (last claim never)']);
+    ['[agent:team] test runner of team: laptop, wire pull, hands off, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — not attached (last claim never)']);
   assert.deepStrictEqual(gone.reachCalls, [], 'a detached runner is not asked anything');
 });
 
@@ -795,7 +795,7 @@ const boxCmp = (envKey, agree, isolation) => ({
   ...cmp(envKey, agree, [], []),
   localEnv: { os: 'darwin', arch: 'arm64' }, remoteEnv: { os: 'linux', arch: 'arm64', isolation, imageId: isolation === 'container' ? BOX_IMAGE : null, definitionHash: null },
 });
-const RUNNER_HEAD = '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab';
+const RUNNER_HEAD = '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab';
 
 const BOX_INFO_ROWS = [
   ['box ready, team asks for a box: the box key\'s tally with both platforms', true, BOX_READY,
@@ -852,28 +852,28 @@ const labelCmp = (envKey, agree, imageId) => ({
 const LABEL_ROWS = [
   ['a configured box image', BOX_READY, false,
     [boxCmp('b0b0b0b0b0b0', false, 'container'), boxCmp('0123456789ab', true, 'none')],
-    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box ready linux/arm64 image eeeeeeeeeeee key b0b0b0b0b0b0; comparisons under env b0b0b0b0b0b0: 1 run, outcome agreed 1, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
+    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box ready linux/arm64 image eeeeeeeeeeee key b0b0b0b0b0b0; comparisons under env b0b0b0b0b0b0: 1 run, outcome agreed 1, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
   ['a label-only runner and a team box definition', LABEL_NO_IMAGE, true,
     [labelCmp('c0c0c0c0c0c0', false, null), labelCmp('c1c1c1c1c1c1', true, null), boxCmp('0123456789ab', true, 'none')],
-    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box unavailable since 2026-12-01 00:00 UTC: no image for box fa502f955d13 on this runner; comparisons under box definition fa502f955d13: 2 runs, outcome agreed 2, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
+    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box unavailable since 2026-12-01 00:00 UTC: no image for box fa502f955d13 on this runner; comparisons under box definition fa502f955d13: 2 runs, outcome agreed 2, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
   ['a label-only runner, a team box definition and a stamped image', LABEL_NO_IMAGE, true,
     [labelCmp('c0c0c0c0c0c0', false, null), labelCmp('c1c1c1c1c1c1', true, `sha256:${'d'.repeat(64)}`), boxCmp('0123456789ab', true, 'none')],
-    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box unavailable since 2026-12-01 00:00 UTC: no image for box fa502f955d13 on this runner; comparisons under box definition fa502f955d13 image dddddddddddd: 2 runs, outcome agreed 2, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
+    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box unavailable since 2026-12-01 00:00 UTC: no image for box fa502f955d13 on this runner; comparisons under box definition fa502f955d13 image dddddddddddd: 2 runs, outcome agreed 2, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
   ['a label-only runner whose image for the team box definition is ready', BOX_READY, true,
     [labelCmp('c0c0c0c0c0c0', false, null), labelCmp('c1c1c1c1c1c1', true, null), boxCmp('b0b0b0b0b0b0', true, 'container')],
-    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box ready linux/arm64 image eeeeeeeeeeee key b0b0b0b0b0b0; comparisons under box definition fa502f955d13: 2 runs, outcome agreed 2, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
+    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box ready linux/arm64 image eeeeeeeeeeee key b0b0b0b0b0b0; comparisons under box definition fa502f955d13: 2 runs, outcome agreed 2, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
   ['a label-only runner building the team box definition', { state: 'building', definitionHash: LABEL_HASH, why: 'building box fa502f955d13 on this runner' }, true,
     [labelCmp('c0c0c0c0c0c0', false, null), labelCmp('c1c1c1c1c1c1', true, null)],
-    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box building: building box fa502f955d13 on this runner; comparisons under box definition fa502f955d13: 2 runs, outcome agreed 2, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
+    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box building: building box fa502f955d13 on this runner; comparisons under box definition fa502f955d13: 2 runs, outcome agreed 2, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
   ['a label-only runner that can build the team box definition', { state: 'can-build', definitionHash: LABEL_HASH, why: 'no image for box fa502f955d13 on this runner; it builds one on the first job' }, true,
     [labelCmp('c0c0c0c0c0c0', false, null)],
-    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box can-build: no image for box fa502f955d13 on this runner; it builds one on the first job; comparisons under box definition fa502f955d13: 1 run, outcome agreed 1, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
+    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box can-build: no image for box fa502f955d13 on this runner; it builds one on the first job; comparisons under box definition fa502f955d13: 1 run, outcome agreed 1, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
   ['a label-only runner still probing the team box definition', { state: 'probing', definitionHash: LABEL_HASH, why: 'box fa502f955d13 not known yet: its docker probe is still running' }, true,
     [labelCmp('c0c0c0c0c0c0', false, null)],
-    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box probing: box fa502f955d13 not known yet: its docker probe is still running; comparisons under box definition fa502f955d13: 1 run, outcome agreed 1, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
+    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box probing: box fa502f955d13 not known yet: its docker probe is still running; comparisons under box definition fa502f955d13: 1 run, outcome agreed 1, same counts 0 (local darwin/arm64, runner linux/arm64 box)'],
   ['a label-only runner and no team box definition', null, false,
     [boxCmp('0123456789ab', true, 'none')],
-    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab; box comparisons: none — the team has no box definition and the runner has no box image'],
+    '[agent:team] test runner of team: runner-1, wire push, hands full, gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default) — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab; box comparisons: none — the team has no box definition and the runner has no box image'],
 ];
 
 for (const [name, infoBox, withDef, compare, want] of LABEL_ROWS) {
@@ -898,7 +898,7 @@ test('t2364: a pooled box:true team keeps the box-definition tally and shows eac
   require('../team-box').writeBox(path.dirname(f.file), LABEL_DEF);
   const member = (name) => `${name}, wire push — reachable, suite capability, queue 3, env box-1 linux/arm64 node v22.11.0 key 0123456789ab, box ready linux/arm64 image eeeeeeeeeeee key b0b0b0b0b0b0, slots 1/1 in use`;
   assert.deepStrictEqual(await f.verb('lead', '[agent:team runner]'), [[
-    '[agent:team] test runner of team: 2 runners, hands full (hand runs use the pool), gate shadow, run 21 min (default), queue 15 min hands, 20 min gate (default)',
+    '[agent:team] test runner of team: 2 runners, hands full (hand runs use the pool), gate shadow, run 21 min (default), queue 15 min hands, 90 min gate (default)',
     member('runner-1'),
     member('runner-3'),
     'comparisons under box definition fa502f955d13: 2 runs, outcome agreed 2, same counts 0 (local darwin/arm64, runner linux/arm64 box)',
@@ -1204,10 +1204,10 @@ test('t2425: the parser keeps the first queue: token and marks a repeat', () => 
 });
 
 const SHADOW_QUEUE_ROWS = [
-  ['no queueMs', {}, [1200000, 2460000]],
-  ['queueMs 45 min', { queueMs: 2700000 }, [2700000, 3960000]],
-  ['queueMs 10 min, under the 20 min gate wait', { queueMs: 600000 }, [1200000, 2460000]],
-  ['queueMs 45 min and runMs 30 min', { queueMs: 2700000, runMs: 1800000 }, [2700000, 4500000]],
+  ['no queueMs', {}, [5400000, 6660000]],
+  ['queueMs 100 min', { queueMs: 6000000 }, [6000000, 7260000]],
+  ['queueMs 10 min, under the 90 min gate wait', { queueMs: 600000 }, [5400000, 6660000]],
+  ['queueMs 100 min and runMs 30 min', { queueMs: 6000000, runMs: 1800000 }, [6000000, 7800000]],
 ];
 
 for (const [name, extra, want] of SHADOW_QUEUE_ROWS) {
@@ -1221,10 +1221,10 @@ for (const [name, extra, want] of SHADOW_QUEUE_ROWS) {
 }
 
 const GATE_QUEUE_ROWS = [
-  ['no queueMs', {}, [300000, 2460000], 'queue 15 min hands, 5 min gate (default)'],
-  ['queue:10', { queueMs: 600000 }, [600000, 2760000], 'queue 10 min hands, 10 min gate'],
-  ['queue:45', { queueMs: 2700000 }, [2700000, 4860000], 'queue 45 min hands, 45 min gate'],
-  ['queue:120', { queueMs: 7200000 }, [7200000, 9360000], 'queue 120 min hands, 120 min gate'],
+  ['no queueMs', {}, [300000, 6660000], 'queue 15 min hands, 5 min gate (default)'],
+  ['queue:10', { queueMs: 600000 }, [600000, 6960000], 'queue 10 min hands, 10 min gate'],
+  ['queue:45', { queueMs: 2700000 }, [2700000, 9060000], 'queue 45 min hands, 45 min gate'],
+  ['queue:120', { queueMs: 7200000 }, [7200000, 13560000], 'queue 120 min hands, 120 min gate'],
 ];
 
 for (const [name, extra, want, line] of GATE_QUEUE_ROWS) {

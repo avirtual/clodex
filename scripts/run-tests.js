@@ -81,7 +81,7 @@ function usableIdentity(recorded, platform = process.platform) {
 }
 
 if (require.main !== module) {
-  module.exports = { parseJunit, durationRows, renderDurations, ledgerFiles, ledgerEnvDropped, LEDGER_FILES_MAX, LEDGER_PATH_MAX, processIdentity, usableIdentity };
+  module.exports = { parseJunit, durationRows, renderDurations, ledgerFiles, ledgerEnvDropped, LEDGER_FILES_MAX, LEDGER_PATH_MAX, processIdentity, usableIdentity, createSuiteLock };
   return;
 }
 
@@ -257,10 +257,6 @@ function suiteOf() {
   return total === null ? '' : ` of a ~${Math.ceil(total / 60000)} min suite`;
 }
 
-function holderRunningMs() {
-  try { return Math.max(0, Date.now() - fs.statSync(path.join(LOCK, 'pid')).mtimeMs); } catch { return 0; }
-}
-
 function lockNote(line) {
   const fd = Number(process.env.CLODEX_TEST_LOCK_NOTE_FD) || 2;
   try { fs.writeSync(fd, `run-tests: ${line}\n`); } catch {}
@@ -272,59 +268,240 @@ function lockNote(line) {
 // closes while another suite runs must QUEUE rather than skip its own
 // verification — skipping is the false green this whole check exists to prevent.
 const LOCK_WAIT_MS = Math.max(0, Number(process.env.CLODEX_TEST_LOCK_WAIT_MS) || 0);
+const LOCK_HOLDER_WAIT_MS = 22 * 60 * 1000;
 
-function readLockHolder(dir, memo = {}) {
+function readLockHolder(dir, memo = {}, { kill = (p) => process.kill(p, 0), identity = processIdentity } = {}) {
   let holder = null;
   try { holder = Number(fs.readFileSync(path.join(dir, 'pid'), 'utf8').trim()) || null; } catch {}
   if (!(holder > 0)) return { holder: null, held: false };
-  try { process.kill(holder, 0); } catch { memo.key = null; return { holder, held: false }; }
+  try { kill(holder); } catch { memo.key = null; return { holder, held: false }; }
   let recorded = null;
   try { recorded = usableIdentity(fs.readFileSync(path.join(dir, 'identity'), 'utf8')); } catch {}
   if (!recorded) return { holder, held: true };
   const key = `${holder}\n${recorded}`;
-  if (memo.key !== key || !memo.current) { memo.key = key; memo.current = processIdentity(holder); }
+  if (memo.key !== key || !memo.current) { memo.key = key; memo.current = identity(holder); }
   return { holder, held: !memo.current || memo.current === recorded };
 }
 
-const MERGE_MARKER = path.join(path.dirname(LOCK), '.test-digest.merge-waiting');
-const MERGE_MARKER_FRESH_MS = 3 * 60 * 1000;
-const MERGE_YIELD_MAX_MS = 10 * 60 * 1000;
+function createSuiteLock({
+  lock, root, waitMs, holderMs, merge = false, pid = process.pid, now = () => Date.now(),
+  kill, identity = processIdentity, note, fail, expectedMs = () => null, suiteOf = () => '',
+}) {
+  const MERGE_MARKER = path.join(path.dirname(lock), '.test-digest.merge-waiting');
+  const MERGE_MARKER_FRESH_MS = 3 * 60 * 1000;
+  const MERGE_YIELD_MAX_MS = 10 * 60 * 1000;
+  const queue = `${lock}.queue`;
+  const rank = merge ? 0 : 1;
+  const startedAt = now();
+  const deadline = startedAt + waitMs;
+  const holderLimit = Math.min(holderMs, waitMs);
+  const ownIdentity = identity(pid);
+  const probe = { kill, identity };
+  const holderMemo = {};
+  const placeMemos = new Map();
+  const yieldState = { until: null, noted: null, capped: false };
+  let reclaims = 0;
+  let mine = null;
+  let notedPlace = null;
+  let blocker = null;
+  let blockerSince = startedAt;
+  let blockerChanged = false;
+  let lastHolder = null;
+  let served = 0;
 
-function freshMergeMarker() {
-  let raw;
-  try { raw = fs.readFileSync(MERGE_MARKER, 'utf8'); } catch { return null; }
-  let marker = null;
-  try { marker = JSON.parse(raw); } catch {}
-  const at = marker && Number(marker.at);
-  const valid = marker && typeof marker.ticket === 'string' && at > 0;
-  if (valid && Date.now() - at < MERGE_MARKER_FRESH_MS) return marker;
-  if (!valid || Date.now() - at >= 2 * MERGE_MARKER_FRESH_MS) {
-    try { if (fs.readFileSync(MERGE_MARKER, 'utf8') === raw) fs.rmSync(MERGE_MARKER, { force: true }); } catch {}
-  }
-  return null;
-}
-
-function mergeYield(state) {
-  if (process.env.CLODEX_TEST_LOCK_MERGE === '1') return false;
-  const marker = freshMergeMarker();
-  if (!marker) return false;
-  if (Date.now() >= state.until) {
-    if (state.noted && !state.capped) {
-      state.capped = true;
-      lockNote(`stopped waiting for the merge of ${state.noted}: the wait is capped`);
+  function freshMergeMarker() {
+    let raw;
+    try { raw = fs.readFileSync(MERGE_MARKER, 'utf8'); } catch { return null; }
+    let marker = null;
+    try { marker = JSON.parse(raw); } catch {}
+    const at = marker && Number(marker.at);
+    const valid = marker && typeof marker.ticket === 'string' && at > 0;
+    if (valid && now() - at < MERGE_MARKER_FRESH_MS) return marker;
+    if (!valid || now() - at >= 2 * MERGE_MARKER_FRESH_MS) {
+      try { if (fs.readFileSync(MERGE_MARKER, 'utf8') === raw) fs.rmSync(MERGE_MARKER, { force: true }); } catch {}
     }
-    return false;
+    return null;
   }
-  if (state.noted !== marker.ticket) {
-    state.noted = marker.ticket;
-    lockNote(`waiting for the queued merge of ${marker.ticket} to take the suite lock first`);
+
+  function mergeYield() {
+    if (merge) return false;
+    const marker = freshMergeMarker();
+    if (!marker) return false;
+    if (yieldState.until === null) yieldState.until = Math.min(deadline, now() + MERGE_YIELD_MAX_MS);
+    if (now() >= yieldState.until) {
+      if (yieldState.noted && !yieldState.capped) {
+        yieldState.capped = true;
+        note(`stopped waiting for the merge of ${yieldState.noted}: the wait is capped`);
+      }
+      return false;
+    }
+    if (yieldState.noted !== marker.ticket) {
+      yieldState.noted = marker.ticket;
+      note(`waiting for the queued merge of ${marker.ticket} to take the suite lock first`);
+    }
+    return true;
   }
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
-  return true;
+
+  function refuse(msg) {
+    leave();
+    fail(msg);
+  }
+
+  function claimInto(target) {
+    const tmp = `${lock}.tmp-${pid}`;
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.mkdirSync(tmp);
+      fs.writeFileSync(path.join(tmp, 'pid'), String(pid));
+      fs.writeFileSync(path.join(tmp, 'tree'), root);
+      if (ownIdentity) fs.writeFileSync(path.join(tmp, 'identity'), ownIdentity);
+    } catch (e) {
+      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+      refuse(`could not take the suite lock: ${e.message}`);
+    }
+    try {
+      fs.renameSync(tmp, target);
+      return null;
+    } catch (e) {
+      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+      return e;
+    }
+  }
+
+  function places() {
+    let names = [];
+    try { names = fs.readdirSync(queue); } catch {}
+    return names.map((name) => {
+      const m = /^([01])-(\d{9,})-(\d+)$/.exec(name);
+      return m ? { name, rank: Number(m[1]), seq: Number(m[2]), pid: Number(m[3]) } : null;
+    }).filter(Boolean).sort((a, b) => a.rank - b.rank || a.seq - b.seq || a.pid - b.pid);
+  }
+
+  function waitersAhead() {
+    const ahead = [];
+    for (const place of places()) {
+      if (place.name === mine || place.rank > rank) break;
+      if (!placeMemos.has(place.name)) placeMemos.set(place.name, {});
+      const dir = path.join(queue, place.name);
+      if (readLockHolder(dir, placeMemos.get(place.name), probe).held) ahead.push(place);
+      else try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+    }
+    return ahead;
+  }
+
+  function join() {
+    if (mine && fs.existsSync(path.join(queue, mine))) return;
+    for (let tries = 0; ; tries += 1) {
+      try { fs.mkdirSync(queue, { recursive: true }); } catch (e) { refuse(`could not join the suite queue: ${e.message}`); }
+      const seq = places().reduce((n, p) => Math.max(n, p.seq), 0) + 1;
+      const name = `${rank}-${String(seq).padStart(9, '0')}-${pid}`;
+      const e = claimInto(path.join(queue, name));
+      if (!e) { mine = name; return; }
+      if (e.code !== 'ENOENT' || tries >= 20) refuse(`could not join the suite queue: ${e.message}`);
+    }
+  }
+
+  function leave() {
+    if (mine) try { fs.rmSync(path.join(queue, mine), { recursive: true, force: true }); } catch {}
+    mine = null;
+    try { fs.rmdirSync(queue); } catch {}
+  }
+
+  function runningMs() {
+    try { return Math.max(0, now() - fs.statSync(path.join(lock, 'pid')).mtimeMs); } catch { return 0; }
+  }
+
+  function blockerState(holder) {
+    return holder ? `running ${clock(runningMs())}${suiteOf()}` : 'next in line for the suite lock';
+  }
+
+  function refusalCase(at) {
+    if (!waitMs) return ['', 'it queues behind the holder'];
+    if (blockerChanged && at - blockerSince < holderLimit) {
+      return [`; limit reached in a moving queue (${served} run${served === 1 ? '' : 's'} served ahead)`, 'it queues again'];
+    }
+    const expected = expectedMs();
+    return [expected !== null && runningMs() > expected
+      ? '; looks wedged (same pid, over its expected time)' : '; same pid all that time', 'it queues again'];
+  }
+
+  function waitBehind(holder, ahead) {
+    const at = now();
+    const front = holder || ahead[0].pid;
+    if (lastHolder && holder !== lastHolder) served += 1;
+    lastHolder = holder;
+    if (front !== blocker) {
+      blockerChanged = blocker !== null;
+      blocker = front;
+      blockerSince = at;
+    }
+    if (at >= deadline || at - blockerSince >= holderLimit) {
+      const [why, next] = refusalCase(at);
+      refuse(`another suite run is already going (pid ${front}, ${blockerState(holder)})`
+        + ` - waited ${Math.round((at - startedAt) / 1000)}s${why}; re-emit the command, ${next}.`
+        + ` Parts of this suite bind real ports, so a second run deadlocks both;`
+        + ` if it is wedged: kill ${front}${holder ? ` && rm -rf ${lock}` : ''}`);
+    }
+    reclaims = 0;
+    join();
+    const place = ahead.length + 1;
+    if (place === notedPlace) return;
+    if (notedPlace === null) {
+      let tree = '';
+      try { tree = fs.readFileSync(path.join(holder ? lock : path.join(queue, ahead[0].name), 'tree'), 'utf8').trim(); } catch {}
+      note(`queued behind pid ${front}${tree ? ` in ${tree}` : ''} (${blockerState(holder)})${place > 1 ? `, place ${place} in the queue` : ''}`);
+    } else {
+      note(`now place ${place} in the queue, behind pid ${front} (${blockerState(holder)})`);
+    }
+    notedPlace = place;
+  }
+
+  function reclaim(holder) {
+    const stale = `${lock}.stale-${pid}`;
+    try { fs.rmSync(stale, { recursive: true, force: true }); } catch {}
+    try { fs.renameSync(lock, stale); } catch (e) {
+      if (e.code === 'ENOENT') return;
+      refuse(`could not reclaim the stale suite lock: ${e.message}`);
+    }
+    const { holder: staleHolder, held: staleHeld } = readLockHolder(stale, {}, probe);
+    if (staleHolder !== holder) {
+      try { fs.renameSync(stale, lock); return; } catch {}
+      if (staleHeld) refuse(`could not return a live suite lock (pid ${staleHolder}) moved aside to ${stale}`);
+    }
+    try { fs.rmSync(stale, { recursive: true, force: true }); } catch {}
+    if (++reclaims >= 2) refuse('could not take the suite lock after reclaiming a stale one');
+  }
+
+  function step() {
+    for (;;) {
+      const ahead = waitersAhead();
+      if (!ahead.length) {
+        if (!fs.existsSync(lock) && mergeYield()) {
+          holderMemo.key = null;
+          join();
+          return false;
+        }
+        const e = claimInto(lock);
+        if (!e) {
+          leave();
+          if (notedPlace !== null) note(`lock acquired after ${clock(now() - startedAt)}`);
+          return true;
+        }
+        if (e.code !== 'EEXIST' && e.code !== 'ENOTEMPTY') refuse(`could not take the suite lock: ${e.message}`);
+      }
+      const { holder, held } = readLockHolder(lock, holderMemo, probe);
+      if (held || ahead.length) {
+        waitBehind(held ? holder : null, ahead);
+        return false;
+      }
+      reclaim(holder);
+    }
+  }
+
+  return { step };
 }
 
 function acquireLock() {
-  const deadline = Date.now() + LOCK_WAIT_MS;
   // The PARENT is created recursively (an override may name a dir that does not
   // exist yet).
   // Named on failure: an override pointing at an unwritable or nonexistent
@@ -334,74 +511,11 @@ function acquireLock() {
   try { fs.mkdirSync(path.dirname(LOCK), { recursive: true }); } catch (e) {
     die(`could not create the lock directory ${path.dirname(LOCK)}: ${e.message}`);
   }
-  const yieldState = { until: Math.min(deadline, Date.now() + MERGE_YIELD_MAX_MS), noted: null, capped: false };
-  // Bounded like the original: a reclaim that does not then win the lock means
-  // something is racing or the dir is unwritable, and spinning on it forever is
-  // a wedge with no message. Waiting on a LIVE holder is not a reclaim and does
-  // not consume an attempt.
-  let reclaims = 0;
-  const startedAt = Date.now();
-  let queued = false;
-  const ownIdentity = processIdentity(process.pid);
-  const holderMemo = {};
-  for (;;) {
-    if (mergeYield(yieldState)) { holderMemo.key = null; continue; }
-    const tmp = `${LOCK}.tmp-${process.pid}`;
-    try {
-      fs.rmSync(tmp, { recursive: true, force: true });
-      fs.mkdirSync(tmp);
-      fs.writeFileSync(path.join(tmp, 'pid'), String(process.pid));
-      fs.writeFileSync(path.join(tmp, 'tree'), ROOT);
-      if (ownIdentity) fs.writeFileSync(path.join(tmp, 'identity'), ownIdentity);
-    } catch (e) {
-      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
-      die(`could not take the suite lock: ${e.message}`);
-    }
-    try {
-      fs.renameSync(tmp, LOCK);
-      if (queued) lockNote(`lock acquired after ${clock(Date.now() - startedAt)}`);
-      return;
-    } catch (e) {
-      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
-      if (e.code !== 'EEXIST' && e.code !== 'ENOTEMPTY') die(`could not take the suite lock: ${e.message}`);
-    }
-    const { holder, held } = readLockHolder(LOCK, holderMemo);
-    // A killed runner never cleans up, so a lock naming a DEAD pid is stale and
-    // reclaimed — without this the first crash wedges every later run forever.
-    if (held) {
-      // Sleep SYNCHRONOUSLY: this runs before the suite spawns and the process
-      // has nothing else to do, so a busy Atomics.wait costs nothing and keeps
-      // the whole acquire path straight-line — an async wait here would have to
-      // thread a promise through every die() site above.
-      if (Date.now() < deadline) {
-        if (!queued) {
-          queued = true;
-          let tree = '';
-          try { tree = fs.readFileSync(path.join(LOCK, 'tree'), 'utf8').trim(); } catch {}
-          lockNote(`queued behind pid ${holder}${tree ? ` in ${tree}` : ''} (running ${clock(holderRunningMs())}${suiteOf()})`);
-        }
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
-        continue;
-      }
-      die(`another suite run is already going (pid ${holder}, running ${clock(holderRunningMs())}${suiteOf()})`
-        + ` - waited ${Math.round(LOCK_WAIT_MS / 1000)}s; re-emit the command, it queues behind the holder.`
-        + ` Parts of this suite bind real ports, so a second run deadlocks both;`
-        + ` if it is wedged: kill ${holder} && rm -rf ${LOCK}`);
-    }
-    const stale = `${LOCK}.stale-${process.pid}`;
-    try { fs.rmSync(stale, { recursive: true, force: true }); } catch {}
-    try { fs.renameSync(LOCK, stale); } catch (e) {
-      if (e.code === 'ENOENT') continue;
-      die(`could not reclaim the stale suite lock: ${e.message}`);
-    }
-    const { holder: staleHolder, held: staleHeld } = readLockHolder(stale);
-    if (staleHolder !== holder) {
-      try { fs.renameSync(stale, LOCK); continue; } catch {}
-      if (staleHeld) die(`could not return a live suite lock (pid ${staleHolder}) moved aside to ${stale}`);
-    }
-    try { fs.rmSync(stale, { recursive: true, force: true }); } catch {}
-    if (++reclaims >= 2) die('could not take the suite lock after reclaiming a stale one');
-  }
+  const suiteLock = createSuiteLock({
+    lock: LOCK, root: ROOT, waitMs: LOCK_WAIT_MS, holderMs: LOCK_HOLDER_WAIT_MS,
+    merge: process.env.CLODEX_TEST_LOCK_MERGE === '1', note: lockNote, fail: die, expectedMs: lastRunMs, suiteOf,
+  });
+  while (!suiteLock.step()) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
 }
 
 let lockHeld = false;

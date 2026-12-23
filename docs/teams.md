@@ -530,6 +530,8 @@ The boards show all of this. `task list` and `clodex-team tickets` put a mark af
 A release stops in its preflight while the branch it ships is held: `scripts/release.sh` runs `scripts/merge-hold-check.js [--ref <branch>] [--json]`, which reads the record and writes nothing. It exits 0 with `clear`, 1 with the hold (state, cause, ticket, merge, since when, the owner when it is another host, and the two verbs above; a record that cannot be read is a hold too), or 2 when there is no answer, such as outside a git repository or for a branch that does not exist. Any exit but 0 stops the release and no setting goes past it: a hold is ended first, with one of the two verbs. The check runs again after the smoke tests, before the version bump. A release resumed at its own tagged commit is not checked again.
 The wait and its escalation name the tree whose suite holds the lock, read from the `tree` file the runner writes beside `pid`.
 A change of holder pid between samples resets the twenty-minute budget, since a succession of suites is not one stall; a one-hour cap from the first deferral still escalates and says how many distinct holders it saw.
+
+Suites that wait for this lock are served in the order they started waiting, a merge's own run first (docs/tests.md). A ticket's suite waits at most 90 minutes in all (`TICKET_SUITE_LOCK_WAIT_MS`) and at most 22 behind one run that does not finish, and is killed 21 minutes after the 90 (`TICKET_SUITE_TIMEOUT_MS`, 111 minutes from its start, waiting included). The refusal says which of the two limits it met.
 An `[agent:reboot]` holds while a merge or its post-merge suite is in flight, like an exec run, and the held line names the ticket.
 
 The rule that follows, for anyone reading a refusal: **a lock collision is not a
@@ -1380,8 +1382,8 @@ is. There are three waits, and the key moves all of them:
   becomes `queueMs`; its whole budget, the `clodex-run-tests` exec ceiling and
   the box-build term of that ceiling grow by `queueMs` minus 15 minutes when
   it is longer.
-- shadow gate runs (`TICKET_SUITE_LOCK_WAIT_MS`, 20 min): the queue budget is
-  the larger of 20 minutes and `queueMs`, and the whole budget grows by the
+- shadow gate runs (`TICKET_SUITE_LOCK_WAIT_MS`, 90 min): the queue budget is
+  the larger of 90 minutes and `queueMs`, and the whole budget grows by the
   same difference. A shadow run never decides a ticket and the loop does not
   wait for its remote half, so nothing else moves.
 - deciding gate runs (`gate:on`, `BOX_DECIDE_QUEUE_MS`, 5 min, verify and
@@ -1573,7 +1575,7 @@ home suite runs exactly as under `gate:off`, and its result carries
 `decidedBy: 'home'` and a `fallback` reason: `runner unreachable` (no client,
 unknown peer, a detached pull runner, the runner unreachable or refusing the
 token), `queue budget` (the job did not start within 5 min,
-`BOX_DECIDE_QUEUE_MS`), `run budget` (the 41 min client budget, the runner's
+`BOX_DECIDE_QUEUE_MS`), `run budget` (the 111 min client budget, the runner's
 kill, or no answer within that plus 2 min), `runner restart`, `tree mismatch`,
 `definition mismatch` (also an isolation mismatch), `no share` (the runner lacks a requested share at its version, or the stamped shares differ from the ask), `no totals` (no TOTALS
 line, or zero tests), `box build` (the runner's build of a missing image failed or was refused, or did not finish within the lead's 25 min build budget, `BUILD_BUDGET_MS`), `box options` (`box-args-failed`: the runner owner's box options kept `docker run` from starting the box) and `outcome unknown` (cancelled, refused, output

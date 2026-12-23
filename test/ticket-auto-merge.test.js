@@ -5173,10 +5173,10 @@ for (const [result, notice, merged] of [
     await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);
     const seen = merged === 'green' ? [[1, repo.dir]] : [[1, repo.dir], [2, repo.dir], [3, `${repo.dir}-pre-merge-${mergeShaOf(repo).slice(0, 12)}`]];
     assert.deepStrictEqual(atSpawn.map((s) => [s.notes, s.cwd]), seen, 'each home suite after its notice, in the team root unless it is the pre-merge one');
-    assert.match(atSpawn[0].board, /\(merge waiting: merging, suite at home \(\d+s of 41 min\)\)/);
+    assert.match(atSpawn[0].board, /\(merge waiting: merging, suite at home \(\d+s of 111 min\)\)/);
     assert.deepStrictEqual(notes().slice(0, 1).map((n) => n.replace(/ at \d{4}-\d\d-\d\dT[\d:.]+Z, \d+ min /, ' at <at>, <n> min ')), [
       `[ticket t1] the runner did not decide the post-merge suite ${notice}\n`
-      + `The full suite now runs on this host in ${repo.dir}, limit 41 min. A pass closes the ticket; a failure is measured once more before a revert; a kill at the 41 min limit keeps the merge, holds the branch it is on and escalates to you.\n`
+      + `The full suite now runs on this host in ${repo.dir}, limit 111 min. A pass closes the ticket; a failure is measured once more before a revert; a kill at the 111 min limit keeps the merge, holds the branch it is on and escalates to you.\n`
       + `Do not commit or merge anything in ${repo.dir} until the result arrives.`,
     ]);
     assert.deepStrictEqual([f.landed().length, f.esc().length], merged === 'green' ? [1, 0] : [0, 1]);
@@ -5618,7 +5618,7 @@ test('t2922: a staging check whose box run is undecided is announced with its ow
   assert.strictEqual(told.length, 2, 'the notice, then the result');
   assert.strictEqual(told[0].replace(/ at \d{4}-\d\d-\d\dT[\d:.]+Z, \d+ min /, ' at <at>, <n> min '),
     '[staging check] the runner did not decide the staging check suite (runner unreachable) at <at>, <n> min after the attempt began: no suite client on this node.\n'
-    + `The full suite now runs on this host in ${c.tree}, limit 41 min. Its result, or a kill at the 41 min limit, is reported to you; nothing is reverted.`);
+    + `The full suite now runs on this host in ${c.tree}, limit 111 min. Its result, or a kill at the 111 min limit, is reported to you; nothing is reverted.`);
   assert.match(told[1], /green/);
 });
 
@@ -6207,7 +6207,7 @@ test('t2928: the claim precedes the merge, names it while the suite runs, and a 
   await run();
   const sha = f.masterHead();
   assert.deepStrictEqual(seen.map((r) => [r.state, r.merges[0].sha, r.merges[0].headBefore]), [['claimed', undefined, undefined], ['verifying', sha, before]]);
-  assert.ok(seen[1].owner.deadline - seen[1].merges[0].mergedAt >= 41 * 60 * 1000, 'the owner deadline covers the suite limit');
+  assert.ok(seen[1].owner.deadline - seen[1].merges[0].mergedAt >= 111 * 60 * 1000, 'the owner deadline covers the suite limit');
   assert.strictEqual(f.landed().length, 1, 'ENTER: merged');
   assert.strictEqual(holdOf(repo), null);
   assert.deepStrictEqual(releases(repo), [['green', 't1', sha, [sha]]]);
@@ -7268,8 +7268,8 @@ test('t2944: homeRunNext, _announceHomeRun — a routed verify that falls back t
   const notes = f.gated.filter((g) => /the runner did not decide the post-merge suite/.test(g.body));
   assert.deepStrictEqual(notes.map((g) => [g.target, g.body.split(' the runner')[0]]), [['lead', '[ticket t1]'], ['b-lead', '[ticket t2 MERGE HOLD]']]);
   for (const { body } of notes) {
-    assert.ok(body.endsWith(`The full suite now runs on this host in ${repo.dir}, limit 41 min. A pass ends the hold on that branch; a failure on the merge commit itself is measured once more before a revert; `
-      + `anything else, a kill at the 41 min limit included, leaves it held and comes back to you.\nDo not commit or merge anything in ${repo.dir} until the result arrives.`), body);
+    assert.ok(body.endsWith(`The full suite now runs on this host in ${repo.dir}, limit 111 min. A pass ends the hold on that branch; a failure on the merge commit itself is measured once more before a revert; `
+      + `anything else, a kill at the 111 min limit included, leaves it held and comes back to you.\nDo not commit or merge anything in ${repo.dir} until the result arrives.`), body);
   }
 });
 
@@ -7403,8 +7403,8 @@ for (const [name, args, prepare, code, says, logged] of [
   ['this host has the wrong architecture', [{ arch: 'amd64' }, { extraDeps: { hostArch: 'arm64' } }], null, 'runner-undecided',
     () => `${SILENT}this host cannot decide (the home machine is arm64, the team requires amd64)`, () => 'the home machine is arm64, the team requires amd64'],
   ['the last full run here was killed at its limit', [{}], (f, repo) => ledgerRun(f, repo.dir), 'runner-undecided',
-    (repo, at) => `${SILENT}the last full run on this host in ${repo.dir} was killed after 41 min at ${at}, so it was not started here again`,
-    (repo, at) => `the last full run on this host in ${repo.dir} was killed after 41 min at ${at}`],
+    (repo, at) => `${SILENT}the last full run on this host in ${repo.dir} was killed after 111 min at ${at}, so it was not started here again`,
+    (repo, at) => `the last full run on this host in ${repo.dir} was killed after 111 min at ${at}`],
 ]) {
   test(`t2951: _homeStop — an undecided post-merge run does not fall back home when ${name}: the merge stays, unverified, and the escalation says why`, async () => {
     const c = undecidedMerge(...args);
@@ -7470,7 +7470,7 @@ test('t2951: _homeShownUnable reads a kill that only the rotated ledger still ho
   fsReal.renameSync(f.m._suiteLedgerFile(), `${f.m._suiteLedgerFile()}.1`);
   const link = pathReal.join(mkTmpRoot('clodex-ledger-link-'), 'tree');
   fsReal.symlinkSync(repo.dir, link);
-  assert.match(f.m._homeShownUnable(link), /was killed after 41 min at /);
+  assert.match(f.m._homeShownUnable(link), /was killed after 111 min at /);
 });
 
 test('t2951: a hold kept because the runner did not decide is re-verified by task verify under the same rule, and task verify home runs here all the same', async () => {
@@ -7506,7 +7506,7 @@ for (const [name, homes, code, second, shown] of [
     assert.ok(body.includes('[agent:task verify t1] runs the suite again') && body.includes('[agent:task unhold t1] <reason> ends the hold'), body);
     const notes = f.gated.filter((g) => /now runs on this host/.test(g.body)).map((g) => g.body);
     assert.strictEqual(notes.length, 2);
-    assert.ok(notes[1].includes('This is the second run of a merge that failed on this host: a failure that shares a failing test with the first run reverts the merge, unless the branch already failed it before; a pass ends the hold as on any green; anything else, a kill at the 41 min limit included, keeps the merge'), notes[1]);
+    assert.ok(notes[1].includes('This is the second run of a merge that failed on this host: a failure that shares a failing test with the first run reverts the merge, unless the branch already failed it before; a pass ends the hold as on any green; anything else, a kill at the 111 min limit included, keeps the merge'), notes[1]);
   });
 }
 
