@@ -34,6 +34,7 @@ const TABLE = [
   ['a reviewer is at work', done({ loopStep: 'review', reviewRound: 1 }), null, FREE, 'review', 'in review, round 2 (3m)', ago(3)],
   ['accepted, in the merge queue', done({ mergeWaiting: 'queued' }), null, FREE, 'merge-queued', 'accepted: merge queued', null],
   ['the merge waits for the lock', done({ mergeWaiting: 'suite-in-flight' }), null, FREE, 'merge-queued', 'accepted: merge queued', null],
+  ['its would-be merge is tested', done({ mergeWaiting: 'testing-candidate', lastActivityAt: ago(4) }), null, FREE, 'merge-testing', 'accepted: testing its merge (4m)', ago(4)],
   ['the merge has its claim', done({ mergeWaiting: 'queued' }), hold('claimed'), FREE, 'merging', 'accepted: merging', null],
   ['another merge holds the branch', done({ mergeWaiting: 'trunk-held', mergeWaitingHold: { ref: 'refs/heads/master', ticket: 't123' }, lastActivityAt: ago(48) }), hold(null), FREE, 'merge-held', "accepted: waiting on t123's unverified merge (48m)", ago(48)],
   ['a merge of another team holds it', done({ team: 'a', mergeWaiting: 'trunk-held', mergeWaitingHold: { ref: 'refs/heads/master', ticket: 't9', team: 'b' } }), null, FREE, 'merge-held', "accepted: waiting on t9 of team b's unverified merge (3m)", ago(3)],

@@ -528,7 +528,7 @@ waits: other tickets merge past a waiting one. Only this one refusal retries; a
 dirty tree, a moved branch and a red suite still stop on the first try, because
 each of those is a state a human has to look at.
 The merge lands the commit the reviewer read, not the branch ref: the verify step stamps the diffed head on its round (`rounds[].headSha`), and the gate refuses (`merge: moved`) when that round carries no `headSha` or when the branch tip is no longer that sha, so a commit pushed after the review never reaches the trunk unreviewed. When the gate passes, `git merge --no-ff` is given the sha itself.
-An auto-merge carries a `mergeWaiting` stamp from the ACCEPT until it finishes: `queued` while it waits its turn on the merge chain, `suite-in-flight` while it is deferred behind a lock, `trunk-held` (with `mergeWaitingHold`: `ref`, `ticket`, `team`, `since`) while another merge holds the branch, and `merging` (with `mergeWaitingSha`) once the merge commit is on the trunk and its post-merge suite runs. A post-merge suite that fell back from a runner also carries `mergeWaitingHome` (`since`, `limitMin`), dropped before a second run and when the merge ends.
+An auto-merge carries a `mergeWaiting` stamp from the ACCEPT until it finishes: `queued` while it waits its turn on the merge chain, `testing-candidate` while the `candidate` lane tests its would-be merge, `suite-in-flight` while it is deferred behind a lock, `trunk-held` (with `mergeWaitingHold`: `ref`, `ticket`, `team`, `since`) while another merge holds the branch, and `merging` (with `mergeWaitingSha`) once the merge commit is on the trunk and its post-merge suite runs. A post-merge suite that fell back from a runner also carries `mergeWaitingHome` (`since`, `limitMin`), dropped before a second run and when the merge ends.
 At boot a `queued`, `suite-in-flight` or `trunk-held` row whose branch is not yet on the target is requeued with a fresh twenty-minute cap; a `suite-in-flight` or `trunk-held` row already on the target was landed by hand and only loses its stamp, unless the merge hold names that ticket.
 A `merging` row, or one already on the target that is `queued` or named by the merge hold, means a merge reached the trunk without a finished suite: boot never requeues or forgets it. When the merge hold names that ticket the row gets `mergeError: unverified` and the lead `merge: unverified`; with no hold naming it (a row from an older version, or a stop after the hold ended) it is stamped `mergeError: unexpected` and escalated with the `git revert -m 1` command for its sha.
 A merge onto a branch is held from just before `git merge` until its result is known, by one record per repository and target branch at `<git common dir>/clodex/merge-holds/<ref, percent-encoded>.json`; every team and every Clodex on that repository meets at that file, and any record there makes every other merge onto the branch wait. A green run on the merge commit ends the hold, and so does a clean revert.
@@ -540,7 +540,7 @@ A hold left by an app that stopped is never dropped: boot, or the next merge tha
 When either verb ends a hold, each ticket it names is settled: a merge still standing closes the ticket out with a MERGED notice that says how it was verified, or `NOT verified` with the reason; a merge undone by hand is stamped `mergeError: reverted`, nothing is torn down and the lead is told what to do; a ticket sent back meanwhile is left alone. The waiting merges then start. `task accept` is refused while the hold names the ticket, and `task retry` and `task done` on such a ticket name these verbs.
 The boards show all of this. `task list` and `clodex-team tickets` put a mark after the state of the row: `merge verifying` while a suite runs on the landed merge, `merge unverified: <cause>` (`run cut short`, `no result`, `trunk already red`, `pre-merge tree not measured`, `a restart was waiting`, `the app stopped before a result`, `another host gave no result` and so on) when it waits for the lead, `merge waiting on <id>` for a merge parked behind a held branch. `merge unverified` replaces `!! MERGE FAILED: unverified`, because that merge landed. The marks come from the hold record, and from the row's own stamp when no record names the ticket. Below the open board there is one line per held branch of the repository, whichever team holds it: the branch, the ticket, the state, since when, and who can end the hold: the two verbs with the id of the held ticket when it is on this board, else with the id of a ticket here that waits for that branch, else the lead of the team that holds it. The tickets viewer shows the same marks on an opened ticket, not those lines; on its rows the step below replaces the mark. A merge that passed on a second run after a first red gets no mark on the open board; `task list done` and the viewer's closed list show `flaky first run: <names>`, three at most, from the ticket's `flakyFirstRun`.
 
-What the loop is doing with a ticket is also one line on the row of its seat in the sidebar and on the rows of the tickets viewer: `working`, `checking: suite running (4m)`, `checking: waiting for the suite, 2 runs ahead (11m)`, `in review, round 2 (3m)`, `rework, round 2`, `accepted: merge queued`, `accepted: merging`, `accepted: waiting on t123's unverified merge (48m)`, `merged: verifying on master (6m)`, `merge not verified: <cause>`, `stopped: needs the lead (<step>)`. A seat that waits on the loop has its own colour, and a stopped one an orange edge. A ticket whose spec or rework never started a turn on its seat is stopped too, until it is assigned again, sent back or closed.
+What the loop is doing with a ticket is also one line on the row of its seat in the sidebar and on the rows of the tickets viewer: `working`, `checking: suite running (4m)`, `checking: waiting for the suite, 2 runs ahead (11m)`, `in review, round 2 (3m)`, `rework, round 2`, `accepted: merge queued`, `accepted: testing its merge (4m)`, `accepted: merging`, `accepted: waiting on t123's unverified merge (48m)`, `merged: verifying on master (6m)`, `merge not verified: <cause>`, `stopped: needs the lead (<step>)`. A seat that waits on the loop has its own colour, and a stopped one an orange edge. A ticket whose spec or rework never started a turn on its seat is stopped too, until it is assigned again, sent back or closed.
 A release stops in its preflight while the branch it ships is held: `scripts/release.sh` runs `scripts/merge-hold-check.js [--ref <branch>] [--json]`, which reads the record and writes nothing. It exits 0 with `clear`, 1 with the hold (state, cause, ticket, merge, since when, the owner when it is another host, and the two verbs above; a record that cannot be read is a hold too), or 2 when there is no answer, such as outside a git repository or for a branch that does not exist. Any exit but 0 stops the release and no setting goes past it: a hold is ended first, with one of the two verbs. The check runs again after the smoke tests, before the version bump. A release resumed at its own tagged commit is not checked again.
 The wait and its escalation name the tree whose suite holds the lock, read from the `tree` file the runner writes beside `pid`.
 A change of holder pid between samples resets the twenty-minute budget, since a succession of suites is not one stall; a one-hour cap from the first deferral still escalates and says how many distinct holders it saw.
@@ -572,14 +572,49 @@ the root has since moved to another branch.
 **Merge lane.** `mergeLane` in `team.json` selects the order of an accepted
 ticket's merge and its suite: `post` (merge, then run the suite on the trunk; the
 default when the key is absent) or `candidate` (test the would-be merge commit,
-then fast-forward the trunk to it). The setting only selects the order: no build
-of the `candidate` lane exists yet, so every merge still takes the `post` order.
-Set it with `[agent:team merge-lane post|candidate]` (lead only, own team; a
+then fast-forward the trunk to it). Set it with `[agent:team merge-lane post|candidate]` (lead only, own team; a
 change applies to merges that start after it); bare `[agent:team merge-lane]`
 shows the effective value and whether it is set or the default. Any other value
 is refused by the verb, and one written into the file by hand is dropped with a
 warning (`{ field: 'mergeLane', status: 'invalid' }` on the loaded team) and
 reads as `post`.
+
+In the `candidate` lane a merge passes the same gates as in `post`, then the
+loop merges the reviewed commit onto the trunk's current tip in a scratch
+checkout (`<root>-merge-candidate-<id>`, removed whatever happens) and runs the
+full suite there. The row waits as `testing-candidate`. The outcomes:
+
+- **Green** (a `TOTALS` line with tests and none failing, and exit 0): the tested
+  merge and its result are recorded on the ticket (`mergeCandidate`), the trunk is
+  fast-forwarded to exactly that commit, and the ticket closes out. The MERGED
+  notice says `tested before the merge at <sha>`. No merge hold is made and no
+  suite runs after the merge.
+- **Red**: the suite runs once more on the same commit. A pass there counts as
+  green, with a likely-flake note. A second red that shares a failing test sends
+  the ticket back to its hand as a rework round, "sent back by the suite", with
+  the file of the failing output. The trunk did not move, so nothing is reverted.
+- **Undecided** (two reds with no test in common, no `TOTALS` line, zero tests, a
+  timeout, a slow gate that trips twice): nothing is merged and the lead gets
+  `merge: candidate-undecided` with the evidence.
+- **The trunk moved** during the run, or a suite now runs in the root checkout:
+  the tested merge is discarded, built again on the new tip and tested from zero,
+  at most three times; then the lead gets `merge: trunk-moved` or
+  `merge: root-suite`.
+- **The root checkout is dirty or on another branch** at the publish: nothing is
+  merged and the lead gets `merge: dirty` or `merge: not-on-trunk`.
+
+If Clodex stops after the trunk moved and before the ticket closed out, the next
+start does not finish the close-out and sends no notice: the merge is on the
+trunk. Close the ticket out with `[agent:task accept <id>]`.
+
+A standing merge hold is still waited for, before each build and before the
+publish. A staging ticket's merge keeps its own order: it runs no suite in either
+lane.
+
+A home run of a merge carries `CLODEX_MERGE_SHA` (the merge commit) and
+`CLODEX_MERGE_BASE` (its first parent) in both lanes: the candidate suite, the
+post-merge suite and a re-verify. Every other run has neither. A run the test
+runner decides does not get them, because a runner job refuses `CLODEX_` names.
 
 **Staging branch.** A team can name an integration branch beside its trunk
 with `[agent:team staging <branch>]` (lead only; stored as `staging` in

@@ -569,6 +569,8 @@ const OWN_TREE_READERS = [
     'test/ticket-auto-merge-undecided.test.js',
     'test/ticket-auto-merge-verify.test.js',
     'test/ticket-auto-merge-waiting.test.js',
+    'test/ticket-merge-candidate-refusals.test.js',
+    'test/ticket-merge-candidate.test.js',
   ]],
 ];
 

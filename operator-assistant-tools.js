@@ -40,7 +40,7 @@ const EXTEND_MS = { seat_output: 30 * 1000, seat_files: 60 * 1000, records: 60 *
 const TEAM_ARG_VERBS = new Set(['board', 'ticket', 'team', 'seats', 'inbox', 'host', 'activity', 'cost', 'releases']);
 const SEAT_ARG_VERBS = new Set(['seat_output', 'seat_files']);
 const HOST_VERBS = ['consult', 'hand_over', 'propose_assignment', 'holds'];
-const MERGE_WAITS = ['suite-in-flight', 'queued', 'merging', 'trunk-held'];
+const MERGE_WAITS = ['suite-in-flight', 'queued', 'testing-candidate', 'merging', 'trunk-held'];
 const LIVE_READS = new Set(['board', 'ticket', 'team', 'seats', 'seat_output', 'seat_files', 'inbox', 'host', 'activity', 'cost', 'releases']);
 
 function cutBytes(text, cap, line) {
@@ -403,7 +403,7 @@ function waitingOn(t, peer) {
     const ev = Array.from(String(hold.evidence == null ? '' : hold.evidence)).slice(0, EVIDENCE_CHARS).join('');
     if (ev) lines.push(`  ${EVIDENCE_RULE}`, '<<<', fence(ev), '>>>');
   } else if (t.boxHoldReason) lines.push(`  a box hold: waiting for a test run, not for a person (${t.boxHoldReason}), time not recorded`);
-  if (typeof t.mergeWaiting === 'string' && t.mergeWaiting) lines.push(`  waiting its turn to merge (${t.mergeWaiting}${t.mergeWaiting === 'merging' && isObj(t.mergeWaitingHome) ? `, suite at home, limit ${Number(t.mergeWaitingHome.limitMin)} min` : ''})`);
+  if (typeof t.mergeWaiting === 'string' && t.mergeWaiting) lines.push(`  ${t.mergeWaiting === 'testing-candidate' ? 'its merge is being tested before the trunk moves' : 'waiting its turn to merge'} (${t.mergeWaiting}${['merging', 'testing-candidate'].includes(t.mergeWaiting) && isObj(t.mergeWaitingHome) ? `, suite at home, limit ${Number(t.mergeWaitingHome.limitMin)} min` : ''})`);
   if (t.parked === true) {
     const by = PARKED_BY[t.parkedBy];
     const ev = lastEvent(t, `${t.parkedBy}-park`);

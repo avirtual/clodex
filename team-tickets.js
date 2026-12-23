@@ -5,7 +5,7 @@ const { bootDialogNote, CODEX_PERMIT_REFUSAL } = require('./attention');
 const { holdFingerprint } = require('./permission-holds');
 const { isReservedSenderName, reservedSenderError } = require('./system-senders');
 const { isReservedSeatName, reservedSeatError } = require('./pending-store');
-const { buildReviewScope, reviewBeginLine } = require('./ticket-review-scope');
+const { buildReviewScope, reviewBeginLine, SENT_BACK_BY_SUITE } = require('./ticket-review-scope');
 const { projectDirFor } = require('./clodex-paths');
 const { TEST_ROOTS } = require('./scripts/clodex-run-tests');
 // Not named `path`: inside createTicketMethods that name is the injected one,
@@ -169,7 +169,7 @@ function mergeHoldLine(record, now) {
   return `${what} (${m.ticket || 'no ticket'}, team ${m.team || 'unknown'}, ${(record.cause && record.cause.code) || record.state}, held since ${isoTime(record.since)}, ${humanizeAge(now - record.since)})`;
 }
 
-const MERGE_WAITS = Object.freeze(['suite-in-flight', 'queued', 'merging', 'trunk-held']);
+const MERGE_WAITS = Object.freeze(['suite-in-flight', 'queued', 'testing-candidate', 'merging', 'trunk-held']);
 const mergeIsWaiting = (t) => !!t && MERGE_WAITS.includes(t.mergeWaiting) && t.state === 'done' && !t.closedOut
   && t.verdict === 'ACCEPT' && !!(t.worktree && t.worktree.branch);
 const isoTime = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : 'an unrecorded time');
@@ -357,6 +357,7 @@ const MERGE_RETRY_MAX_WAIT_MS = 20 * 60 * 1000;
 const MERGE_RETRY_MAX_ATTEMPTS = Math.ceil(MERGE_RETRY_MAX_WAIT_MS / MERGE_RETRY_DELAY_MS);
 const MERGE_RETRY_HARD_CAP_MS = 60 * 60 * 1000;
 const MERGE_STEP_CEILING_MS = 10 * 60 * 1000;
+const MERGE_REBUILD_MAX = 3;
 const SUITE_CAPTURE_CHARS = 64 * 1024;
 const SUITE_MERGE_MARKER = '.test-digest.merge-waiting';
 const BOOT_REQUEUE_LEAD_WAIT_MS = 5 * 60 * 1000;
@@ -461,6 +462,7 @@ const homeSuiteMark = (h, now) => {
 const homeRunNext = (kind, limitMin, opts) => {
   const limit = `${limitMin} min limit`;
   if (kind === 'staging check') return `Its result, or a kill at the ${limit}, is reported to you; nothing is reverted.`;
+  if (kind === 'merge candidate') return `This run is on the would-be merge, in a scratch checkout: a pass publishes that merge; a failure is measured once more, and one that shares a failing test with the first run sends the ticket back to the hand; anything else, a kill at the ${limit} included, merges nothing and comes back to you.`;
   if (kind === 'pre-merge') return `This run is on the commit a failed merge was put onto, in a scratch checkout: when every test that fails with the merge already fails there, the merge is kept; a finished run that names every failing test and lacks one of them reverts it; anything else, a kill at the ${limit} included, keeps it. Where it is kept, the branch it is on stays held and comes back to you.`;
   if (kind === 'post-merge' && opts && opts.remeasure) return `This is the second run of a merge that failed on this host: a failure that shares a failing test with the first run reverts the merge, unless the branch already failed it before; a pass ends the hold as on any green; anything else, a kill at the ${limit} included, keeps the merge, holds the branch it is on and comes back to you.`;
   if (opts && opts.recovery) return `A pass ends the hold on that branch; a failure on the merge commit itself is measured once more before a revert; anything else, a kill at the ${limit} included, leaves it held and comes back to you.`;
@@ -2851,17 +2853,52 @@ function createTicketMethods(deps, shared) {
       }
     },
 
+    _stampMergeCandidate(team, ticketId, change) {
+      try {
+        const tickets = ticketsStore.load(team.root);
+        const rec = tickets.find((t) => t.id === ticketId);
+        if (!rec) return false;
+        if (change) rec.mergeCandidate = change;
+        else if (!('mergeCandidate' in rec)) return true;
+        else delete rec.mergeCandidate;
+        ticketsStore.save(team.root, tickets);
+        return true;
+      } catch (e) {
+        log.error('ticket', `merge candidate stamp for ${ticketId} failed: ${e.message}`);
+        return false;
+      }
+    },
+
+    _mergeAbandonedWhy(team, ticketId, landedOn) {
+      const now = this._loadTicket(team, ticketId);
+      if (!now) return 'gone';
+      if (now.state !== 'done') return `${now.state}, not done`;
+      if (this._verdictRejectedSince(now, landedOn)) return `back from a rejection of this ACCEPT (rework round ${now.reworkRound})`;
+      if (now.closedOut) return 'still done but ACCEPTED and closed out';
+      return null;
+    },
+
+    _mergeMessage(ticket, branch, rounds) {
+      return [
+        `Merge ${ticket.id}: ${ticketTitle(ticket.spec)}`,
+        '',
+        `Branch: ${branch}`,
+        ...(ticket.unreviewed ? ['Unreviewed staging merge: own-scope tests only.'] : [`Review rounds: ${rounds}`, `Verdict: ACCEPT (auto-merged by the ticket loop)`]),
+        '',
+      ].join('\n');
+    },
+
     // `retry` is a parameter, not manager state: two tickets can wait on one lock and would
     // share a field's attempt count and deadline.
     async _autoMergeTicket(team, ticketId, landedOn, verdictText, retry = null) {
       let deferred = false;
-      const abandonedWhy = () => {
-        const now = this._loadTicket(team, ticketId);
-        if (!now) return 'gone';
-        if (now.state !== 'done') return `${now.state}, not done`;
-        if (this._verdictRejectedSince(now, landedOn)) return `back from a rejection of this ACCEPT (rework round ${now.reworkRound})`;
-        if (now.closedOut) return 'still done but ACCEPTED and closed out';
-        return null;
+      const abandonedWhy = () => this._mergeAbandonedWhy(team, ticketId, landedOn);
+      const holdForRestart = () => {
+        deferred = true;
+        if (!(this._mergeHostHeld instanceof Map)) this._mergeHostHeld = new Map();
+        this._mergeHostHeld.set(`${team.root}\n${ticketId}`, { team, ticketId, landedOn, verdictText, retry });
+        if ((this._loadTicket(team, ticketId) || {}).mergeWaiting !== 'trunk-held') this._stampMergeWaiting(team, ticketId, 'queued');
+        log.info('ticket', `auto-merge for ${ticketId} held: a restart is waiting — it starts when the hold ends, or at boot after the relaunch`);
       };
       const fail = (step, evidence, tried) => {
         const why = merged === null ? abandonedWhy() : null;
@@ -2894,11 +2931,7 @@ function createTicketMethods(deps, shared) {
           return;
         }
         if (deps.hostHold && deps.hostHold.active()) {
-          deferred = true;
-          if (!(this._mergeHostHeld instanceof Map)) this._mergeHostHeld = new Map();
-          this._mergeHostHeld.set(`${team.root}\n${ticketId}`, { team, ticketId, landedOn, verdictText, retry });
-          if (ticket.mergeWaiting !== 'trunk-held') this._stampMergeWaiting(team, ticketId, 'queued');
-          log.info('ticket', `auto-merge for ${ticketId} held: a restart is waiting — it starts when the hold ends, or at boot after the relaunch`);
+          holdForRestart();
           return;
         }
         const wt = ticket.worktree || {};
@@ -3068,13 +3101,17 @@ function createTicketMethods(deps, shared) {
         }
 
         const ownBase = await gitWorktree.mergeBase(team.root, target, branch).catch(() => ({ ok: false }));
+        const rounds = Number(landedOn && landedOn.reviewRound) || Number(ticket.reviewRound) || 1;
+        if (mergeLaneOf(team) === 'candidate' && !ticket.staging) {
+          await this._mergeThroughCandidate({ team, ticket, ticketId, target, key, branch, tip: reviewedSha, rounds, landedOn, abandonedWhy, fail, park, holdForRestart });
+          return;
+        }
 
         const why = abandonedWhy();
         if (why) {
           log.info('ticket', `auto-merge for ${ticketId} ABANDONED at the merge step: the ticket is ${why} — nothing was merged`);
           return;
         }
-        const rounds = Number(landedOn && landedOn.reviewRound) || Number(ticket.reviewRound) || 1;
         const got = mergeHold.claim(key, { ticket: ticketId, team: team.name, teamRoot: team.root, branch, site, tip: reviewedSha, reviewRound: rounds }, MERGE_STEP_CEILING_MS);
         if (!got.ok) {
           if (got.held) park(got.held);
@@ -3085,13 +3122,7 @@ function createTicketMethods(deps, shared) {
         busy = key.file;
         this._markHoldBusy(busy, true);
         // The message goes through a file, never -m: it carries an agent-written title and is multi-line.
-        const msg = [
-          `Merge ${ticketId}: ${ticketTitle(ticket.spec)}`,
-          '',
-          `Branch: ${branch}`,
-          ...(ticket.unreviewed ? ['Unreviewed staging merge: own-scope tests only.'] : [`Review rounds: ${rounds}`, `Verdict: ACCEPT (auto-merged by the ticket loop)`]),
-          '',
-        ].join('\n');
+        const msg = this._mergeMessage(ticket, branch, rounds);
         let msgFile = null;
         try {
           const dest = this._ticketDiffDest(team, ticket);
@@ -3148,6 +3179,206 @@ function createTicketMethods(deps, shared) {
       }
     },
 
+    async _mergeThroughCandidate(ctx) {
+      const { team, ticketId, target, key, branch, tip, landedOn, abandonedWhy, fail, park, holdForRestart } = ctx;
+      const byHand = `To land it by hand: \`git -C ${team.root} merge --no-ff ${tip}\`, then run the suite in ${team.root}.`;
+      for (let rebuilds = 0; ; rebuilds += 1) {
+        const standing = mergeHold.read(key);
+        if (standing) { park((await this._currentHold(key, team, standing)) || standing); return; }
+        if (deps.hostHold && deps.hostHold.active()) { holdForRestart(); return; }
+        const why = abandonedWhy();
+        if (why) {
+          log.info('ticket', `auto-merge for ${ticketId} ABANDONED before its candidate was built: the ticket is ${why} — nothing was merged`);
+          return;
+        }
+        const base = await gitWorktree.revParse(team.root, `refs/heads/${target}`).catch(() => null);
+        if (!base) { fail('candidate', `git could not name the tip of ${target}`, 'nothing was merged'); return; }
+        const startedAt = Date.now();
+        this._stampMergeWaiting(team, ticketId, 'testing-candidate');
+        const run = await this._testMergeCandidate(ctx, base);
+        if (run.outcome === 'restart') continue;
+        if (run.outcome === 'abandoned') {
+          log.info('ticket', `auto-merge for ${ticketId} ABANDONED while its candidate was tested: the ticket is ${abandonedWhy()} — nothing was merged`);
+          return;
+        }
+        if (run.outcome === 'unbuilt') {
+          const merging = run.step === 'merge' || run.step === 'already-merged';
+          fail(merging ? 'merge' : 'candidate', `the would-be merge of ${branch} at ${sha12(tip)} onto ${target} at ${sha12(base)} could not be built (${run.step}):\n${run.error}`,
+            'nothing was merged: it was built in a scratch checkout, and the root checkout was not touched');
+          return;
+        }
+        if (run.outcome === 'undecided') {
+          fail('candidate-undecided', this._candidateUndecidedText(ctx, run),
+            `built the merge as ${sha12(run.built.sha)} in a scratch checkout and ran the suite there ${run.first ? 'twice' : 'once'}; nothing was merged and ${target} did not move. ${byHand}`);
+          return;
+        }
+        if (run.outcome === 'red') { this._sendBackBySuite(ctx, run); return; }
+
+        const record = {
+          base, tip, sha: run.built.sha, tree: run.built.tree, target, branch, reviewRound: ctx.rounds, startedAt,
+          landedOn: { reviewRound: ctx.rounds, reworkRound: landedOn.reworkRound ?? null },
+          merged: Object.fromEntries(['unioned', 'unionedPaths', 'rehomed', 'rehomeFailed'].filter((k) => run.built[k]).map((k) => [k, run.built[k]])),
+          suite: { ...this._suiteProvenance(run.suite), summary: `${run.suite.summary}${this._suiteWhere(run.suite)}`, notes: this._candidateNotes(run) },
+        };
+        if (!this._stampMergeCandidate(team, ticketId, record)) {
+          fail('candidate', `the tested merge ${sha12(record.sha)} could not be recorded on the ticket, and no merge is published without that record`, `nothing was merged. ${byHand}`);
+          return;
+        }
+        this._stampFlakyFirstRun(team, ticketId, run.first);
+        const landed = await this._landMergeCandidate(team, ticketId);
+        if (landed.ok) return;
+        this._stampMergeCandidate(team, ticketId, null);
+        if (landed.code === 'abandoned') {
+          log.info('ticket', `auto-merge for ${ticketId} ABANDONED before the publish: the ticket is ${landed.error} — the tested merge ${sha12(record.sha)} was discarded`);
+          return;
+        }
+        if (['trunk-moved', 'root-suite', 'held'].includes(landed.code)) {
+          if (landed.code === 'held' || rebuilds < MERGE_REBUILD_MAX) {
+            log.info('ticket', `auto-merge for ${ticketId}: the tested merge ${sha12(record.sha)} was discarded (${landed.code}: ${landed.error}) — rebuild ${rebuilds + 1}/${MERGE_REBUILD_MAX}, tested again from zero`);
+            continue;
+          }
+          fail(landed.code, `the merge of ${branch} was built and tested ${rebuilds + 1} times and could not be published after any of them. The last time: ${landed.error}`,
+            `nothing was merged, and the loop will NOT retry: ${MERGE_REBUILD_MAX} rebuilds is its limit. ${byHand}`);
+          return;
+        }
+        const exact = `\`git -C ${team.root} merge --ff-only ${record.sha}\` lands exactly the tested merge while ${target} is still at ${sha12(base)}`;
+        fail(landed.code, `the merge of ${branch} passed its suite as ${sha12(record.sha)} but was not published (${landed.code}): ${landed.error}`,
+          landed.unknown
+            ? `ran the fast-forward of ${target} in ${team.root}, and git could not say whether it landed: look at \`git -C ${team.root} log -1 ${target}\` first. If it did not, ${exact}`
+            : `nothing was merged.${landed.code === 'moved' ? ' A commit landed on the branch after the review.' : ` Once that is cleared, ${exact}`}`);
+        return;
+      }
+    },
+
+    async _testMergeCandidate(ctx, base) {
+      const { team, ticket, ticketId, target, branch, tip, rounds, abandonedWhy } = ctx;
+      const leaf = `merge-candidate-${ticketId}`;
+      const dir = this._treesInRoot(team) ? this._inRootTreeTarget(team, leaf).targetPath : gitWorktree.defaultWorktreePath(team.root, leaf);
+      const drop = () => gitWorktree.removeMergeCandidate({ repoTop: team.root, dir }).catch((e) => ({ ok: false, error: e.message }));
+      const clear = await drop();
+      if (!clear.ok) return { outcome: 'unbuilt', step: 'scratch', error: `${dir} is in the way (${clear.error})` };
+      const restarting = () => !!(deps.hostHold && deps.hostHold.active());
+      const tell = (body) => this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} ${body}` });
+      try {
+        const built = await gitWorktree.buildMergeCandidate({ repoTop: team.root, base, tip, message: this._mergeMessage(ticket, branch, rounds), dir, unionPaths: team.unionPaths || [] });
+        if (!built.ok) return { outcome: 'unbuilt', step: built.step, error: built.error };
+        for (const w of this._linkSetupPaths(team, dir)) log.warn('worktree', `merge candidate checkout ${dir}: ${w}`);
+        tell(`suite running on its would-be merge ${sha12(built.sha)} onto ${target}, before ${target} moves`);
+        const one = await this._runCandidateSuite(ctx, built);
+        if (one.verdict === 'green') return { outcome: 'green', built, suite: one.suite, first: null };
+        if (one.code === 'restart') return { outcome: 'restart' };
+        one.kept = await this._keepCandidateOutput(ctx, one.suite);
+        if (one.verdict === 'undecided') return { outcome: 'undecided', built, first: null, ...one };
+        if (abandonedWhy()) return { outcome: 'abandoned' };
+        if (restarting()) return { outcome: 'restart' };
+        tell(`suite red on its would-be merge (${defuseSenderLines(failingOf(one.suite))}) — measured once more`);
+        this._stampHomeSuite(team, ticketId, true, null);
+        const two = await this._runCandidateSuite(ctx, built, { remeasure: true });
+        if (two.verdict === 'green') return { outcome: 'green', built, suite: two.suite, first: one.suite, firstKept: one.kept };
+        if (two.code === 'restart') return { outcome: 'restart' };
+        two.kept = await this._keepCandidateOutput(ctx, two.suite);
+        const seen = new Set(one.suite.failingNames || []);
+        const common = one.verdict === 'red' && two.verdict === 'red' ? (two.suite.failingNames || []).filter((n) => seen.has(n)) : [];
+        const both = { built, first: one.suite, firstKept: one.kept, suite: two.suite, kept: two.kept, common };
+        if (common.length) return { outcome: 'red', ...both };
+        return { outcome: 'undecided', ...both, code: two.verdict === 'red' ? 'red-then-other' : two.code };
+      } finally {
+        const rm = await drop();
+        if (!rm.ok) log.warn('ticket', `the merge candidate checkout ${dir} could not be removed: ${rm.error}`);
+      }
+    },
+
+    async _runCandidateSuite(ctx, built, how = {}) {
+      const { team, ticket, target, branch } = ctx;
+      const suite = await this._runTicketSuite(team, ticket, built.dir, { merge: true, kind: 'candidate', site: team.root, ...how }, { sha: built.sha, base: built.base })
+        .catch((e) => ({ ran: false, green: false, error: `the run threw: ${e && e.message ? e.message : String(e)}` }));
+      const at = await gitWorktree.headSha(built.dir);
+      const d = await gitWorktree.isDirty(built.dir).catch(() => null);
+      const named = (head) => ({ ok: true, branch: `${branch} merged onto ${target} as`, head });
+      Object.assign(suite, { head: named(built.sha), headEnd: named(at) });
+      const { verdict, code } = mergeHold.postMergeVerdict(suite, { expect: built.sha, before: built.sha, after: at, now: at, branchOk: true, dirty: d && d.ok ? d.dirty : true });
+      return verdict === 'green' && !suite.green ? { suite, verdict: 'slow', code: 'slow-only' } : { suite, verdict, code };
+    },
+
+    async _keepCandidateOutput({ team, ticket, rounds }, suite) {
+      if (suite.held) return { ok: false, path: null, error: 'no suite ran' };
+      try {
+        return await this._writeTicketSuiteFailure(team, ticket, suite, rounds);
+      } catch (e) {
+        const error = `the preservation threw: ${e && e.message ? e.message : String(e)}`;
+        log.error('ticket', `ticket ${ticket.id}: merge candidate suite output could not be preserved — ${error}`);
+        return { ok: false, path: null, error };
+      }
+    },
+
+    _candidateNotes({ suite, first, firstKept }) {
+      const flake = first && oneLineOf(`Likely flake: ${redNames(first)}. The first run of that merge failed (${first.summary}) and a second run of the same commit passed.${firstKept && firstKept.ok ? ` Output of the first run: ${firstKept.path}.` : ''}`);
+      return defuseSenderLines([flake, this._suiteLateRed(suite), envDroppedLine(suite.envDropped)].filter(Boolean).join('\n')) || null;
+    },
+
+    _candidateUndecidedText({ branch, tip, target }, { built, suite, first, firstKept, kept, code }) {
+      const said = (s) => (s.held ? heldFor(s) : s.error || (s.green ? s.summary : `${s.summary}, FAILING: ${redNames(s)}`));
+      const file = (k) => (k && k.ok ? `; output at ${k.path}` : '');
+      return `the suite on the would-be merge ${sha12(built.sha)} of ${branch} at ${sha12(tip)} onto ${target} at ${sha12(built.base)} did not decide (${code}): `
+        + (first ? `run 1: ${said(first)}${file(firstKept)}. Run 2: ${said(suite)}${file(kept)}` : `${said(suite)}${file(kept)}`)
+        + `${this._suiteWhere(suite)}${envDroppedLine(suite.envDropped) ? `\n${envDroppedLine(suite.envDropped)}` : ''}`;
+    },
+
+    _sendBackBySuite({ team, ticketId, target, branch, tip, abandonedWhy }, { built, suite, first, firstKept, kept, common }) {
+      const why = abandonedWhy();
+      if (why) {
+        log.info('ticket', `auto-merge for ${ticketId} ABANDONED after a red candidate suite: the ticket is ${why} — nothing was merged`);
+        return;
+      }
+      const what = `the full suite FAILS on the would-be merge of ${branch} onto ${target} — ${defuseSenderLines(suite.summary)}${this._suiteWhere(suite)}`;
+      const failing = `FAILING in both runs: ${defuseSenderLines(capNames(common))}\nRun 1: ${defuseSenderLines(redNames(first))}\nRun 2: ${defuseSenderLines(redNames(suite))}`;
+      const output = kept.ok
+        ? `FULL OUTPUT (assertion text, diff and stack): ${kept.path}${firstKept.ok ? `\nRun 1: ${firstKept.path}` : ''}\nRead it instead of re-running the suite.`
+        : `The failing output could not be preserved (${kept.error}), so the names above are all there is.`;
+      const evidence = `${failing}\n\n${output}`;
+      const rejected = this._rejectTicketFromLoop(team, ticketId,
+        `sent back by the suite: ${what}\n\n${evidence}\n\n`
+        + `Review accepted ${branch} at ${sha12(tip)}. The suite then ran twice on its merge with ${target} at ${sha12(built.base)}, in a scratch checkout; ${target} did not move.\n`
+        + `Merge ${target} into your branch, fix these there, then close this ticket again. If one of them fails on ${target} without your branch, say so in your report instead.`,
+        { cause: 'sent back by the suite', stop: { what, evidence }, sentBackBy: SENT_BACK_BY_SUITE });
+      if (rejected.ok) return;
+      if (!rejected.reopened) this._stampMergeError(team, ticketId, 'suite');
+      this._escalateTicket(team, ticketId, 'merge: suite', `${what} and the rework could not be sent back: ${rejected.error}\n${evidence}`,
+        `ran the suite twice on the would-be merge ${sha12(built.sha)}; nothing was merged and ${target} did not move`);
+    },
+
+    async _landMergeCandidate(team, ticketId) {
+      const ticket = this._loadTicket(team, ticketId);
+      const c = ticket && ticket.mergeCandidate;
+      if (!c) return { ok: false, code: 'no-record', error: 'the ticket carries no tested merge' };
+      const { base, tip, sha, target, branch } = c;
+      const key = await mergeHold.keyFor(team.root, target);
+      const at = await gitWorktree.revParse(team.root, branch).catch(() => null);
+      if (at !== tip) return { ok: false, code: 'moved', error: `${branch} is at ${sha12(at)}, not at the reviewed ${sha12(tip)}` };
+      if (!key.ok) return { ok: false, code: 'hold-unreadable', error: key.error };
+      const standing = mergeHold.read(key);
+      if (standing) return { ok: false, code: 'held', error: `${target} is held: ${mergeHoldLine(standing, Date.now())}` };
+      const holder = this._suiteLockHolder(team);
+      const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(String(p)); } };
+      if (holder && (!holder.tree || real(holder.tree) === real(team.root))) {
+        return { ok: false, code: 'root-suite', error: `a suite (pid ${holder.pid}) is running in the root checkout ${team.root}, and moving ${target} would rewrite the files under it` };
+      }
+      const why = this._mergeAbandonedWhy(team, ticketId, c.landedOn);
+      if (why) return { ok: false, code: 'abandoned', error: why };
+      const pub = await gitWorktree.publishMergeCandidate({ repoTop: team.root, trunk: target, base, sha })
+        .catch((e) => ({ ok: false, code: 'git-failed', error: e && e.message ? e.message : String(e) }));
+      if (!pub.ok) {
+        const on = await gitWorktree.isMerged(team.root, sha, target).catch(() => null);
+        if (!(on && on.ok && on.merged)) return { ...pub, unknown: !(on && on.ok) };
+      }
+      if ((this._loadTicket(team, ticketId) || {}).mergeCandidate) this._stampMergeCandidate(team, ticketId, { ...c, landedAt: Date.now() });
+      await this._settleLandedMerge({
+        team, ticket, target, landedOn: c.landedOn, mergeStartedAt: c.startedAt, merged: c.merged, candidate: true,
+        merge: { sha, headBefore: base, branch, reviewRound: c.reviewRound },
+      }, { suite: { ran: true, green: true, summary: c.suite.summary }, held: c.suite.notes });
+      return { ok: true };
+    },
+
     _postMergeCeilings(team) {
       const tr = team.testRunner;
       const homeMs = TICKET_SUITE_TIMEOUT;
@@ -3161,6 +3392,7 @@ function createTicketMethods(deps, shared) {
       const ticketId = ticket.id;
       const { branch } = merge;
       const expect = ctx.expect || merge.sha;
+      if (merge.sha) ctx.mergeEnv = { sha: merge.sha, base: merge.headBefore || await gitWorktree.revParse(team.root, `${merge.sha}^1`).catch(() => null) || '' };
       const staged = !!ticket.staging;
       let suite = null;
       let first = null;
@@ -3192,7 +3424,7 @@ function createTicketMethods(deps, shared) {
         }
         this._broadcast('ipc-message', { type: 'task', from: 'ticket-loop', to: team.lead, body: `ticket ${ticketId} post-merge suite running on ${target}` });
         const outside = ctx.asked && ctx.asked.team.lead !== team.lead ? { asker: { lead: ctx.asked.team.lead, ticketId: ctx.asked.ticket.id } } : {};
-        suite = await this._runTicketSuite(team, ticket, site, { merge: true, ...(ctx.hold ? { recovery: true } : {}), ...outside, ...(ctx.forceHome ? { forceHome: true } : {}) });
+        suite = await this._runTicketSuite(team, ticket, site, { merge: true, ...(ctx.hold ? { recovery: true } : {}), ...outside, ...(ctx.forceHome ? { forceHome: true } : {}) }, ctx.mergeEnv);
         if (ctx.forceHome) Object.assign(suite, { decidedBy: 'home', bypass: { by: ctx.by, reason: ctx.reason, at: new Date().toISOString(), sha: expect } });
         if (ctx.own !== false) this._stampSuiteProvenance(team, ticketId, 'postMerge', suite);
         let bound = await readBound();
@@ -3360,7 +3592,7 @@ function createTicketMethods(deps, shared) {
       const routed = team.testRunner && team.testRunner.peer && team.testRunner.gate === 'on';
       this._stampHomeSuite(team, ticket.id, true, null);
       if ((!routed || outside.forceHome) && deps.hostHold && deps.hostHold.active()) return { ran: false, green: false, held: true, heldCode: 'restart', noRunner: true };
-      return this._runTicketSuite(team, ticket, cwd, { merge: true, ...how, ...(ctx.hold ? { recovery: true } : {}), ...outside })
+      return this._runTicketSuite(team, ticket, cwd, { merge: true, ...how, ...(ctx.hold ? { recovery: true } : {}), ...outside }, how.preMerge ? null : ctx.mergeEnv)
         .catch((e) => ({ ran: false, green: false, error: `the run threw: ${e && e.message ? e.message : String(e)}` }));
     },
 
@@ -3461,6 +3693,7 @@ function createTicketMethods(deps, shared) {
       const rounds = merge.reviewRound;
       const staged = !!ticket.staging;
       const slowPass = !!(suite && suite.ran && suite.slowOnly);
+      const during = ctx.candidate ? 'while the tested merge was published' : 'while the post-merge suite ran';
       try {
         this._stampMergeError(team, ticketId, null);
         // The range is headBefore..sha, what this merge added, not what the branch carries: they differ
@@ -3477,13 +3710,13 @@ function createTicketMethods(deps, shared) {
           const reopened = row && (row.state !== 'done' || rejectedSince);
           const acceptedInFlight = !reopened && row && (row.acceptedAt || row.closedOut);
           const duringSuite = !!(row && ((row.acceptedAt && row.acceptedAt >= mergeStartedAt) || row.closedOut));
-          const when = duringSuite ? 'while the post-merge suite ran' : 'before the merge landed';
+          const when = duringSuite ? during : 'before the merge landed';
           // closedOut, not the accepted stamp, picks the sentence: some accept arms stamp yet keep the
           // tree, and calling those a close-out would hide the kept tree.
           const finishedInFlight = acceptedInFlight && !!row.closedOut;
           const who = row && (row.acceptedBy || 'the lead');
           if (reopened) {
-            log.info('ticket', `ticket ${ticketId} was reopened (${row.state}) while the post-merge suite ran — the merge stands and the loop tore nothing down`);
+            log.info('ticket', `ticket ${ticketId} was reopened (${row.state}) ${during} — the merge stands and the loop tore nothing down`);
           } else if (acceptedInFlight) {
             log.info('ticket', `ticket ${ticketId} was accepted by ${who} ${when} — the loop reports that instead of closing out again`);
           }
@@ -3491,10 +3724,10 @@ function createTicketMethods(deps, shared) {
             ? { ok: false, closedOut: false, text: `the ticket row for ${ticketId} could not be re-read after the merge` }
             : reopened
               ? { ok: false, closedOut: false, reopened: true, state: rejectedSince ? `rejected, rework round ${row.reworkRound}` : row.state,
-                text: `the ticket was reopened (${rejectedSince ? `rejected, rework round ${row.reworkRound}` : row.state}) while the post-merge suite ran, so the seat, worktree and branch were left alone` }
+                text: `the ticket was reopened (${rejectedSince ? `rejected, rework round ${row.reworkRound}` : row.state}) ${during}, so the seat, worktree and branch were left alone` }
               : finishedInFlight
                 ? { ok: true, closedOut: true, already: true,
-                  text: `ticket ${ticketId} accepted — ${who} accepted it while the post-merge suite ran` }
+                  text: `ticket ${ticketId} accepted — ${who} accepted it ${during}` }
                 : acceptedInFlight
                   ? { ok: false, closedOut: false, already: true,
                     text: `${who} accepted it ${when}, but that accept did not finish the cleanup `
@@ -3509,12 +3742,12 @@ function createTicketMethods(deps, shared) {
         this._notifyMergeLanded(team, ticketId, {
           branch, target, sha: merged.sha, rounds, summary: suite ? `${suite.summary}${this._suiteWhere(suite)}` : null, changelog, unioned: merged.unioned, unionedPaths: merged.unionedPaths, rehomed: merged.rehomed, rehomeFailed: merged.rehomeFailed, closeOut, mergedTip, branchTip,
           slow: slowPass ? suite.slow.filter((n) => !mergeSlowOwned.includes(n)) : null,
-          slowOwned: slowPass ? mergeSlowOwned : null, late: suite ? this._suiteLateRed(suite) : null, envLine: suite ? envDroppedLine(suite.envDropped) : null, staged, heldLine: held,
+          slowOwned: slowPass ? mergeSlowOwned : null, late: suite ? this._suiteLateRed(suite) : null, envLine: suite ? envDroppedLine(suite.envDropped) : null, staged, heldLine: held, testedFirst: !!ctx.candidate,
         });
       } catch (e) {
         this._stampMergeError(team, ticketId, 'unexpected');
         this._escalateTicket(team, ticketId, 'merge: unexpected', `the close-out after the merge threw: ${e && e.message ? e.message : String(e)}`,
-          `the merge commit ${merge.sha} IS on ${target} and ${suite ? `its post-merge suite passed (${suite.summary})` : ctx.overridden ? 'the lead ended its hold without a passing run' : 'a staging merge runs no suite after it'}; the loop did not finish closing the ticket out`);
+          `the merge commit ${merge.sha} IS on ${target} and ${suite ? `${ctx.candidate ? 'the suite passed on it before the merge' : 'its post-merge suite passed'} (${suite.summary})` : ctx.overridden ? 'the lead ended its hold without a passing run' : 'a staging merge runs no suite after it'}; the loop did not finish closing the ticket out`);
       }
     },
 
@@ -3542,7 +3775,7 @@ function createTicketMethods(deps, shared) {
       }
     },
 
-    _notifyMergeLanded(team, ticketId, { branch, target = null, sha, rounds, summary, changelog, unioned, unionedPaths = null, rehomed = null, rehomeFailed = null, closeOut = null, slow = null, slowOwned = null, mergedTip = null, branchTip = null, late = null, envLine = null, staged = false, heldLine = null }) {
+    _notifyMergeLanded(team, ticketId, { branch, target = null, sha, rounds, summary, changelog, unioned, unionedPaths = null, rehomed = null, rehomeFailed = null, closeOut = null, slow = null, slowOwned = null, mergedTip = null, branchTip = null, late = null, envLine = null, staged = false, heldLine = null, testedFirst = false }) {
       try {
         const into = target || gitWorktree.mergeTargetForSync(team, this._loadTicket(team, ticketId));
         const collapse = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
@@ -3568,7 +3801,7 @@ function createTicketMethods(deps, shared) {
         const closedOutOk = !!(closeOut && closeOut.ok && closeOut.closedOut);
         // A reopen gets its own arm: `Step owed:` names a verb `_taskAccept` refuses.
         const stepLine = closeOut && closeOut.reopened
-          ? `Reopened by rework (${closeOut.state}) during the post-merge suite: the merge is on ${into}, `
+          ? `Reopened by rework (${closeOut.state}) during the ${testedFirst ? 'merge' : 'post-merge suite'}: the merge is on ${into}, `
             + `nothing was torn down, and the rework round's tree is the one now live. No step is owed here.`
           : closedOutOk
             ? `Closed out: ${wideLine(closeOutDetail(ticketId, closeOut.text))}`
@@ -3580,7 +3813,7 @@ function createTicketMethods(deps, shared) {
           && measured && (changelog.touched === true || changelog.present === false);
         const unchecked = `No cold review and no suite on ${into} after the merge: staging tickets are checked when the branch is.`;
         const body = quiet
-          ? `[ticket ${ticketId} MERGED] ${branch} → ${into} as ${sha} — closed out (${closeOut.remote ? 'standing remote seat not retired' : 'seat retired'}, tree removed, branch deleted)${staged ? `. ${unchecked}` : `; ${rounds} review round(s); suite ${defuseSenderLines(oneLine(summary))}.`}`
+          ? `[ticket ${ticketId} MERGED] ${branch} → ${into} as ${sha} — closed out (${closeOut.remote ? 'standing remote seat not retired' : 'seat retired'}, tree removed, branch deleted)${staged ? `. ${unchecked}` : `; ${rounds} review round(s); suite ${defuseSenderLines(oneLine(summary))}${testedFirst ? `, tested before the merge at ${sha12(sha)}` : ''}.`}`
           : [
           `[ticket ${ticketId} MERGED] ${branch} → ${into} as ${sha}`,
           ...(mergedTip && branchTip && mergedTip !== branchTip
@@ -3589,7 +3822,7 @@ function createTicketMethods(deps, shared) {
           '',
           stepLine,
           '',
-          staged && summary == null ? unchecked : summary == null ? `Review rounds: ${rounds}.` : `Review rounds: ${rounds}. Suite on ${into} after the merge: ${defuseSenderLines(summary)}.`,
+          staged && summary == null ? unchecked : summary == null ? `Review rounds: ${rounds}.` : `Review rounds: ${rounds}. Suite ${testedFirst ? `tested before the merge at ${sha12(sha)}` : `on ${into} after the merge`}: ${defuseSenderLines(summary)}.`,
           ...(bypassed ? [`Verify passed${this._suiteWhere(bypassed)}.`] : []),
           ...(late ? [defuseSenderLines(late)] : []),
           ...(envLine ? [defuseSenderLines(envLine)] : []),
@@ -4603,7 +4836,7 @@ function createTicketMethods(deps, shared) {
       recordEvent(ticket, { at: now, kind: 'cancel', by: 'ticket-loop', reason: String(what).split('\n')[0] });
       delete ticket.loopStep;
       delete ticket.verifyPhase;
-      delete ticket.mergeWaiting; delete ticket.mergeWaitingHold;
+      delete ticket.mergeWaiting; delete ticket.mergeWaitingHold; delete ticket.mergeCandidate;
       ticketsStore.save(team.root, tickets);
       this._reconcileTickets(team);
       this._retireReviewSeatsFor(team, ticketId, 'promotion stopped');
@@ -4773,7 +5006,7 @@ function createTicketMethods(deps, shared) {
       }
       const lane = mergeLaneOf(deps.setTeamMergeLane(team.name, intent.value));
       reply(`merge lane of ${team.name} set to ${lane === 'candidate'
-        ? 'candidate — it takes effect for merges that start after it, but no build of the lane exists yet, so until one does merges keep the post order'
+        ? 'candidate — each merge that starts from now on is tested before the trunk moves; staging tickets keep their own order'
         : what(lane)}`);
     },
 
@@ -9222,7 +9455,7 @@ function createTicketMethods(deps, shared) {
       const ret = { decided: false, fallback: null, out: null, client: null, wire: tr.wire === 'pull' ? 'pull' : WIRE_PUSH, kind, jobId: null };
       const fall = (code, why) => {
         const stop = this._homeStop(team, tr, cwd, opts);
-        const next = stop ? `${kind === 'verify' ? 'the ticket is held' : 'the merge stays unverified'} (${stop.why})` : 'running the suite here';
+        const next = stop ? `${kind === 'verify' ? 'the ticket is held' : opts && opts.kind === 'candidate' ? 'nothing is merged' : 'the merge stays unverified'} (${stop.why})` : 'running the suite here';
         const f = fallbackOf(code);
         log.warn('ticket', `ticket ${ticket.id}: ${kind} box run did not decide (${f.fallback}) — ${why}; ${next}`);
         return { ...ret, ...f, why };
@@ -9477,9 +9710,9 @@ function createTicketMethods(deps, shared) {
 
     // The test lock stays pinned to team.root through CLODEX_TEST_LOCK_DIR, also under `runIn`: the runner's own default roots it at the
     // tree it runs in, a different mutex from the lead's, and the port-binding tests would deadlock.
-    async _runTicketSuite(team, ticket, runIn = null, opts = {}) {
+    async _runTicketSuite(team, ticket, runIn = null, opts = {}, tested = null) {
       const stopKey = opts && opts.merge ? null : `${team.root}\0${ticket.id}`;
-      if (!stopKey) return this._runTicketSuiteOnce(team, ticket, runIn, opts, null);
+      if (!stopKey) return this._runTicketSuiteOnce(team, ticket, runIn, opts, null, tested);
       const halt = { cause: null, shadow: null, onStop: null };
       const entry = {
         stop: (cause) => {
@@ -9493,13 +9726,13 @@ function createTicketMethods(deps, shared) {
       if (!this._suiteStops) this._suiteStops = new Map();
       this._suiteStops.set(stopKey, entry);
       try {
-        return await this._runTicketSuiteOnce(team, ticket, runIn, opts, halt);
+        return await this._runTicketSuiteOnce(team, ticket, runIn, opts, halt, tested);
       } finally {
         if (this._suiteStops.get(stopKey) === entry) this._suiteStops.delete(stopKey);
       }
     },
 
-    async _runTicketSuiteOnce(team, ticket, runIn, opts, halt) {
+    async _runTicketSuiteOnce(team, ticket, runIn, opts, halt, tested = null) {
       const wt = (ticket && ticket.worktree) || {};
       const cwd = runIn ? String(runIn) : (wt.path ? String(wt.path) : null);
       // `runnerPid` is carried out because a SIGKILLed runner is a zombie that still answers kill(pid, 0) while its pid sits in the
@@ -9638,6 +9871,7 @@ function createTicketMethods(deps, shared) {
               CLODEX_SUITE_TICKET: String(ticket.id),
               CLODEX_SUITE_TEAM: team.name,
               CLODEX_SUITE_RUN_ID: ledgerId,
+              CLODEX_MERGE_SHA: tested ? tested.sha : undefined, CLODEX_MERGE_BASE: tested ? tested.base : undefined,
               ...(envDropped ? { CLODEX_SUITE_ENV_DROPPED: JSON.stringify(envDroppedRow(envDropped)) } : {}),
             },
             stdio: ['ignore', 'pipe', 'pipe'],
@@ -10023,7 +10257,7 @@ function createTicketMethods(deps, shared) {
 
     // The state transition must stay identical to `_taskReject`'s reopen: a ticket reopened by the loop and one reopened
     // by the lead must look the same downstream.
-    _rejectTicketFromLoop(team, ticketId, reason, { notifyLead = true, cause = 'suite red', stop = null } = {}) {
+    _rejectTicketFromLoop(team, ticketId, reason, { notifyLead = true, cause = 'suite red', stop = null, sentBackBy = null } = {}) {
       let reopened = false;
       try {
         const tickets = ticketsStore.load(team.root);
@@ -10050,6 +10284,8 @@ function createTicketMethods(deps, shared) {
         ticket.nudgedAt = null;
         ticket.reworkRound = (Number(ticket.reworkRound) || 0) + 1;
         appendReworkReason(ticket, { round: ticket.reworkRound, by: 'ticket-loop', reason });
+        if (sentBackBy) ticket.sentBackBy = sentBackBy;
+        delete ticket.mergeCandidate;
         delete ticket.loopStep;
         delete ticket.verifyPhase;
         delete ticket.homeBypass;
@@ -10269,7 +10505,7 @@ function createTicketMethods(deps, shared) {
 
     _announceHomeRun(team, ticket, box, { cwd, startedAt, opts }) {
       const merge = !!(opts && opts.merge);
-      const kind = opts && opts.kind === 'staging-check' ? 'staging check' : opts && opts.preMerge ? 'pre-merge' : merge ? 'post-merge' : 'verify';
+      const kind = opts && opts.kind === 'staging-check' ? 'staging check' : opts && opts.kind === 'candidate' ? 'merge candidate' : opts && opts.preMerge ? 'pre-merge' : merge ? 'post-merge' : 'verify';
       const still = (opts && opts.site) || cwd;
       const since = Date.now();
       const limitMin = Math.ceil(TICKET_SUITE_TIMEOUT / 60000);
@@ -10277,7 +10513,7 @@ function createTicketMethods(deps, shared) {
       try {
         const reason = box.hostHeld ? 'restart waiting' : box.fallback;
         const why = box.hostHeld ? 'a restart is waiting on this host' : box.why || 'no reason given';
-        const inRoot = merge && path.resolve(still) === path.resolve(String(team.root));
+        const inRoot = merge && kind !== 'merge candidate' && path.resolve(still) === path.resolve(String(team.root));
         const body = `the runner did not decide the ${kind} suite (${reason}) at ${new Date(since).toISOString()}, ${Math.round((since - Date.parse(startedAt)) / 60000)} min after the attempt began: ${defuseSenderLines(why)}.\n`
           + `The full suite now runs on this host in ${cwd}, limit ${limitMin} min. ${homeRunNext(kind, limitMin, opts)}`
           + (inRoot ? `\nDo not commit or merge anything in ${still} until the result arrives.` : '');
@@ -11018,7 +11254,7 @@ function createTicketMethods(deps, shared) {
         const rec = tickets.find((t) => t.id === ticketId);
         if (!rec) return;
         if (merge) {
-          if (rec.mergeWaiting !== 'merging') return;
+          if (rec.mergeWaiting !== 'merging' && rec.mergeWaiting !== 'testing-candidate') return;
           if (home) rec.mergeWaitingHome = home;
           else delete rec.mergeWaitingHome;
         } else {
@@ -11401,7 +11637,7 @@ function createTicketMethods(deps, shared) {
       const artifact = ticket.done === 'report' ? this._artifactScope(ticket) : null;
       const scope = artifact
         ? buildReviewScope({ ticket, taskDir: artifact.dir, artifact })
-        : buildReviewScope({ ticket, diffPath, deltaPath, taskDir: taskDirRender.dir, taskDirRule: taskDirRender.rule, omitted, reviewBase, target });
+        : buildReviewScope({ ticket, diffPath, deltaPath, taskDir: taskDirRender.dir, taskDirRule: taskDirRender.rule, omitted, reviewBase, target, sentBackBy: ticket.sentBackBy || null });
       this._handleTeamReview(leadSession, scope, {
         ticketId,
         addDirs: [artifact ? artifact.dir : path.dirname(diffPath)],
@@ -11686,7 +11922,8 @@ function createTicketMethods(deps, shared) {
       delete ticket.escalationUndelivered;
       delete ticket.mergeError; delete ticket.mergeHold;
       const cancelsMerge = ticket.verdict === 'ACCEPT';
-      delete ticket.mergeWaiting; delete ticket.mergeWaitingHold;
+      delete ticket.sentBackBy;
+      delete ticket.mergeWaiting; delete ticket.mergeWaitingHold; delete ticket.mergeCandidate;
       const seat = this._reworkHolder(team, ticket);
       const rework = seat !== team.lead
         ? this._reworkSeatFor(team, ticket, seat, this._redirectDeliveryText(ticket.id, 'rejected', reason, false, this._isRemoteSeat(seat) ? team.lead : null, { team, ticket, seat }))
@@ -11840,7 +12077,7 @@ function createTicketMethods(deps, shared) {
       ticket.closedBy = session.name;
       ticket.lastActivityAt = now;
       recordEvent(ticket, { at: now, kind: 'cancel', by: session.name, reason: reason.split('\n')[0] });
-      for (const k of ['loopStep', 'verifyPhase', 'verifyHold', 'mergeWaiting', 'mergeWaitingHold', 'runnerPid', 'runnerOwner', 'runnerRunId', 'boxRetry', 'homeBypass']) delete ticket[k];
+      for (const k of ['loopStep', 'verifyPhase', 'verifyHold', 'mergeWaiting', 'mergeWaitingHold', 'mergeCandidate', 'runnerPid', 'runnerOwner', 'runnerRunId', 'boxRetry', 'homeBypass']) delete ticket[k];
       ticketsStore.save(team.root, tickets);
       this._reconcileTickets(team);
       this._retireReviewSeatsFor(team, ticket.id, 'promotion cancelled');
@@ -12549,7 +12786,7 @@ function createTicketMethods(deps, shared) {
         const text = filter === 'open' ? '' : flakeMark(t);
         return text ? ` (${text})` : '';
       };
-      const mergeWaitingMark = (t) => (t.mergeWaiting && t.mergeWaiting !== 'trunk-held' ? ` (merge waiting: ${t.mergeWaiting}${t.mergeWaiting === 'merging' ? homeSuiteMark(t.mergeWaitingHome, now) : ''})` : '');
+      const mergeWaitingMark = (t) => (t.mergeWaiting && t.mergeWaiting !== 'trunk-held' ? ` (merge waiting: ${t.mergeWaiting}${['merging', 'testing-candidate'].includes(t.mergeWaiting) ? homeSuiteMark(t.mergeWaitingHome, now) : ''})` : '');
       // Shaped unlike the parenthetical marks beside it on purpose: "needs me" must be told apart from "waiting its turn" without reading words.
       const mergeErrorMark = (t) => (t.mergeError && t.mergeError !== 'unverified' ? ` !! MERGE FAILED: ${t.mergeError}` : '');
       const capMark = (t) => (t.parked && t.parkedBy === 'cap' ? ` (parked: cap ${t.parkedCap || '?'})` : '');

@@ -859,14 +859,15 @@ test('tickets-viewer: both merge fields cross to the board, open and closed alik
       ticket('t5', { state: 'done', closedAt: now - HOUR, mergeError: 'push-failed' }),
       ticket('t6', { state: 'done', closedAt: now - HOUR, mergeWaiting: 'suite-in-flight' }),
       ticket('t7', { state: 'done', closedAt: now - HOUR, mergeWaiting: 'merging', mergeWaitingHome: { since: now, limitMin: 41 } }),
+      ticket('t8', { state: 'done', closedAt: now - HOUR, mergeWaiting: 'testing-candidate', mergeWaitingHome: { since: now, limitMin: 41 } }),
     ]);
 
     const res = await host.dispatch('tickets-viewer', 'board', [keyOfTeam(dir)], 'desktop');
     const byId = Object.fromEntries([...res.open, ...res.recent].map((t) => [t.id, t]));
-    // ENTER: every assertion below reads through this reduction, and three of the
-    // seven rows are CLOSED — a board that dropped the recent block would leave
+    // ENTER: every assertion below reads through this reduction, and four of the
+    // eight rows are CLOSED — a board that dropped the recent block would leave
     // the closed-row assertions asserting nothing.
-    for (const id of ['t1', 't2', 't3', 't4', 't5', 't6', 't7']) {
+    for (const id of ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8']) {
       assert.ok(byId[id], `${id} must survive into the board`);
     }
 
@@ -877,6 +878,7 @@ test('tickets-viewer: both merge fields cross to the board, open and closed alik
     assert.strictEqual(byId.t5.mergeError, 'push-failed', 'a closed row carries the failure');
     assert.strictEqual(byId.t6.mergeWaiting, 'suite-in-flight', 'and a closed row the deferral');
     assert.deepStrictEqual([byId.t7.mergeWaiting, byId.t7.mergeHomeMin, byId.t6.mergeHomeMin], ['merging', 41, null]);
+    assert.deepStrictEqual([byId.t8.mergeWaiting, byId.t8.mergeHomeMin], ['testing-candidate', 41]);
 
     // The stored string VERBATIM, not a phrase of the viewer's own: both text
     // boards render the step and the reason as core wrote them, and a board

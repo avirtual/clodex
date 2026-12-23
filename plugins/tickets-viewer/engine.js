@@ -707,7 +707,7 @@ function shape(t, now, stallMs, projectDir = null, marks = null) {
     // and a ticket waiting its turn does not, so collapsing them re-merges on the
     // wire what core keeps apart on disk.
     mergeWaiting: str(t.mergeWaiting),
-    mergeHomeMin: t.mergeWaiting === 'merging' ? homeMin(t.mergeWaitingHome) : null,
+    mergeHomeMin: t.mergeWaiting === 'merging' || t.mergeWaiting === 'testing-candidate' ? homeMin(t.mergeWaitingHome) : null,
     mergeError: str(t.mergeError),
     mergeMark: marks ? marks.mark(t) : null,
     ticketStep: marks ? marks.step(t) : null,
@@ -1221,6 +1221,7 @@ function mergeStep(t, hold, step) {
     return step('merge-verifying', `merged: verifying on ${(hold && hold.ref) || 'the trunk'}`, t.mergeWaiting === 'merging' ? t.lastActivityAt : hold.since);
   }
   if (state === 'claimed') return step('merging', 'accepted: merging');
+  if (t.mergeWaiting === 'testing-candidate') return step('merge-testing', 'accepted: testing its merge', t.lastActivityAt);
   if (t.mergeWaiting) return step('merge-queued', 'accepted: merge queued');
   return t.mergeError === 'unverified' ? unverified : null;
 }

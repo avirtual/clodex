@@ -246,6 +246,33 @@ test('candidate cleanup: a directory deleted by hand still loses its worktree re
   assert.strictEqual(worktrees(f.repo), 1);
 });
 
+test('candidate cleanup: a directory git no longer registers is deleted; the repository and its parent are not', async () => {
+  const f = mkRepo();
+  const c = await build(f);
+  fs.rmSync(path.join(c.dir, '.git'));
+  out(f.repo, 'worktree', 'prune');
+  assert.strictEqual(worktrees(f.repo), 1, 'ENTER: the directory outlived its record');
+  assert.deepStrictEqual(await wt.removeMergeCandidate({ repoTop: f.repo, dir: c.dir }), { ok: true });
+  assert.deepStrictEqual(fs.readdirSync(f.home), ['repo']);
+  for (const dir of [f.repo, f.home]) assert.strictEqual((await wt.removeMergeCandidate({ repoTop: f.repo, dir })).ok, false);
+  assert.strictEqual(out(f.repo, 'rev-parse', 'HEAD'), f.base);
+});
+
+test('candidate publish: a trunk that moves after the head check is trunk-moved, not ff-refused', async (t) => {
+  const f = await mkBuilt();
+  const late = out(f.repo, 'commit-tree', '-p', f.base, '-m', 'late', `${f.base}^{tree}`);
+  const bin = path.join(f.home, 'bin');
+  const { PATH } = process.env;
+  const real = execFileSync('/usr/bin/which', ['git'], { encoding: 'utf8' }).trim();
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--ff-only*) "${real}" -C "${f.repo}" update-ref refs/heads/master ${late};; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  t.after(() => { process.env.PATH = PATH; });
+  process.env.PATH = `${bin}${path.delimiter}${PATH}`;
+  const r = await publish(f, f.c.sha);
+  assert.deepStrictEqual({ code: r.code, head: r.head }, { code: 'trunk-moved', head: late }, r.error);
+  assert.strictEqual(out(f.repo, 'rev-parse', 'refs/heads/master'), late);
+});
+
 test('candidate publish: moves HEAD, the index and the files together, keeping an untracked file', async () => {
   const f = await mkBuilt();
   const { c } = f;

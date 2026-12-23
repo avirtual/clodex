@@ -40,3 +40,10 @@ its own first merge; closing that row out would drop the rework.
 delivery or a second relaunch does not lose it. A row already `unverified` is no
 sign that the notice was sent: a re-verify cut short finds it so. `cause.asker` is the
 same mark for the lead who asked for that re-verify.
+
+## _landMergeCandidate
+
+Everything it needs comes from the row's `mergeCandidate`, so a restart between the
+green run and the publish, or before the close-out, can call it with the ids alone.
+A refused publish is still checked for the tested sha on the target: a commit made
+right after the fast-forward answers `head-mismatch` with the merge landed.
