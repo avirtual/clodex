@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - When a team's test runner gives no result after a merge, the tests no longer start on this machine if the team is set to `fallback:hold`, a restart is waiting, or this machine recently could not finish them: the merge is kept as unverified and the lead is told why.
+- After a merge, tests that fail on this machine because the team's test runner gave no result are now run a second time, and the merge is undone only if the same test fails twice; otherwise it is kept as unverified and the lead is told both results. A merge left unverified by a restart or a crash is checked again once when the app starts.
 
 ## 5.276.0 — 2026-12-23
 

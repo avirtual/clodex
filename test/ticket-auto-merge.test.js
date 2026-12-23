@@ -7500,10 +7500,12 @@ test('t2965: two reds on this host with one failing test in common revert the me
 });
 
 test('t2965: a runner red reverts at once, and so does a home red of a team with no runner and of a home verify', async () => {
-  const boxRed = { res: { status: 1, stdout: '✖ box only (1ms)\nTOTALS: 4 pass, 1 fail, 5 tests\n', stderr: '' }, record: { pass: 4, fail: 1, tests: 5, status: 1 } };
-  const box = undecidedMerge({}, { homes: ['red', 'red'], result: boxRed });
+  const boxRed = boxMergeClient('red', []).client;
+  const box = undecidedMerge({}, { homes: ['red', 'red'] });
+  box.f.deps.getSuiteClient = () => boxRed;
   await box.run();
-  assert.deepStrictEqual([box.asked(), box.homeRuns, box.f.one().mergeError, holdOf(box.repo)], [1, [], 'suite', null]);
+  assert.deepStrictEqual([box.homeRuns, box.f.one().mergeError, holdOf(box.repo)], [[], 'suite', null]);
+  assert.match(box.f.esc()[0].body, /FAILING: box only\n/);
   const home = undecidedMerge({ gate: 'off' }, { homes: ['red', 'red'] });
   await home.run();
   assert.deepStrictEqual([home.asked(), home.homeRuns.length, home.f.one().mergeError, holdOf(home.repo)], [0, 1, 'suite', null]);
@@ -7524,10 +7526,10 @@ test('t2965: _remeasureLanded, heldFor — a second run that _homeStop refuses s
 });
 
 test('t2965: a commit that lands between the two runs stops the revert, though both fail the same tests', async () => {
-  const c = undecidedMerge({}, { homes: ['red', 'red'], during: (f, n) => { if (n === 2) git(c.repo.dir, ['commit', '-q', '--allow-empty', '-m', 'on top']); } });
+  const c = undecidedMerge({}, { homes: ['red', 'red'] });
   let merge = null;
   const real = c.f.m._remeasureLanded;
-  c.f.m._remeasureLanded = function (...a) { merge = c.f.masterHead(); return real.apply(this, a); };
+  c.f.m._remeasureLanded = function (...a) { merge = c.f.masterHead(); git(c.repo.dir, ['commit', '-q', '--allow-empty', '-m', 'on top']); return real.apply(this, a); };
   await c.run();
   const top = c.f.masterHead();
   assert.deepStrictEqual([c.homeRuns.length, git(c.repo.dir, ['log', '-1', '--format=%s']), mergeShaOf(c.repo)], [2, 'on top', merge], 'ENTER: both ran, and the commit is the tip');
