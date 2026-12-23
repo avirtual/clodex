@@ -41,7 +41,7 @@ test('t3016: the green of a discarded candidate is never carried over: red on th
   assert.strictEqual(git(c.repo.dir, ['log', '-1', '--format=%s', 'master']), 'operator: hotfix.txt');
 });
 
-test('t3016: a trunk that moves every time ends after three rebuilds, with the lead told', async () => {
+test('t3016: _candidateNotPublished — a trunk that moves every time ends after three rebuilds, with the lead told', async () => {
   const c = candidateFixture(['green'], { during: (x, n) => x.operatorCommit(`hotfix-${n}.txt`) });
   await c.run();
   assert.strictEqual(c.built.length, 4);
@@ -55,7 +55,7 @@ for (const [code, act] of [
   ['dirty', (c) => fs.writeFileSync(path.join(c.repo.dir, 'base.txt'), 'edited\n')],
   ['not-on-trunk', (c) => git(c.repo.dir, ['checkout', '-q', '-b', 'elsewhere'])],
 ]) {
-  test(`t3016: a root checkout found ${code} at the publish merges nothing and tells the lead the code`, async () => {
+  test(`t3016: _publishMergeCandidate — a root checkout found ${code} at the publish merges nothing and tells the lead the code`, async () => {
     const c = candidateFixture(['green'], { during: act });
     await c.run();
     const body = escalated(c, code);

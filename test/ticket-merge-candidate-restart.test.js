@@ -75,7 +75,7 @@ const closedAt = (c, sha) => {
 };
 
 for (const [at, landedAt] of [['published', false], ['landed', true]]) {
-  test(`t3018: _requeueOneWaiting — a tested merge ${at} and not closed out is closed out at boot, with no suite, no second merge, no "unverified", no revert and no hold`, async () => {
+  test(`t3018: _requeueOneWaiting — a tested merge ${at} and not closed out is closed out at boot (_recoverMergeCandidate), with no suite, no second merge, no "unverified", no revert and no hold`, async () => {
     const c = await stopped(at);
     const { sha } = c.built[0];
     const row = c.f.one();
