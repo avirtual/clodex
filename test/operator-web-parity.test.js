@@ -48,9 +48,10 @@ async function rig(t) {
 async function page(r, workspaceId) {
   const ws = new WebSocket(`ws://127.0.0.1:${r.port}/`);
   const frames = [];
-  let wake = () => {};
+  const waiting = new Set();
+  const wake = () => { for (const res of waiting) res(); waiting.clear(); };
   ws.on('message', (raw) => { frames.push(JSON.parse(raw)); wake(); });
-  ws.on('close', () => wake());
+  ws.on('close', wake);
   await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });
   const send = (frame) => ws.send(JSON.stringify(frame));
   const find = async (pred) => {
@@ -58,17 +59,14 @@ async function page(r, workspaceId) {
       const hit = frames.find(pred);
       if (hit) return hit;
       if (ws.readyState !== WebSocket.OPEN) return null;
-      await new Promise((res) => { wake = res; });
+      await new Promise((res) => { waiting.add(res); });
     }
   };
   let seq = 0;
-  const start = (channel, ...args) => {
+  const invoke = async (channel, ...args) => {
     const id = `q${++seq}`;
     send({ t: 'invoke', id, channel, args });
-    return find((f) => f.t === 'reply' && f.id === id);
-  };
-  const invoke = async (channel, ...args) => {
-    const f = await start(channel, ...args);
+    const f = await find((x) => x.t === 'reply' && x.id === id);
     assert.strictEqual(f.ok, true, `${channel}: ${f.error}`);
     return f.value;
   };
@@ -82,7 +80,7 @@ async function page(r, workspaceId) {
   await find((f) => f.t === 'welcome');
   const [conn] = [...r.web._workspaceConns.get(workspaceId)].slice(-1);
   const events = (channel) => frames.filter((f) => f.t === 'event' && f.channel === channel).map((f) => f.args);
-  return { ws, send, find, start, invoke, answer, events, conn, frames };
+  return { ws, send, find, invoke, answer, events, conn, frames };
 }
 
 const CHANNELS = [
@@ -268,7 +266,7 @@ test('finished notice: headless hands its notifications to the web host, and the
 });
 
 test('closed door: the lead exec grants setting is written by the shared IPC handler alone', () => {
-  const out = execFileSync('git', ['grep', '-l', '-E', 'setTeamLeadExecGrants|setLeadExecGrants', '--', '*.js', ':!test/**', ':!web-dist/**'], { cwd: REPO, encoding: 'utf8' });
+  const out = execFileSync('git', ['grep', '-l', '-E', '[sS]et(Team)?LeadExecGrants', '--', '*.js', ':!test/**', ':!web-dist/**'], { cwd: REPO, encoding: 'utf8' });
   assert.deepStrictEqual(out.split('\n').filter(Boolean).sort(), ['api-contract.js', 'engine.js', 'ipc-handlers.js', 'renderer/popovers/team-roles-popover.js', 'team-manifest.js'],
     'no intent, exec command, clodexctl verb, remote route or plugin API names it');
 });
