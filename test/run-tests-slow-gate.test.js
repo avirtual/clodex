@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { parseJunit } = require('../scripts/run-tests.js');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -292,6 +293,77 @@ test('slow gate: a test slow on every run is still enforced after its re-time', 
   assert.ok(!/re-timed alone/.test(r.out), 'it is not excused as load');
 });
 
+const XML_NAMES = [
+  ['resume <id> passes', 'resume &lt;id> passes'],
+  ['a -> b', 'a -> b'],
+  ['a < b', 'a &lt; b'],
+  ['a & b', 'a &amp; b'],
+  ['say "x > y" twice', 'say &amp;quot;x > y&amp;quot; twice'],
+  ["it's here", "it's here"],
+  ['escaped &lt;id&gt; &amp; &apos;', 'escaped &amp;lt;id&amp;gt; &amp;amp; &amp;apos;'],
+  ['twice &amp;lt; &amp;quot;', 'twice &amp;amp;lt; &amp;amp;quot;'],
+  ['closes "/>" early', 'closes &amp;quot;/>&amp;quot; early'],
+];
+
+test('slow gate: parseJunit reads back every name as node escapes it, with the file and time after it', () => {
+  for (const [name, attr] of XML_NAMES) {
+    const xml = `<testsuites>\n\t<testsuite name="${attr}" time="2" tests="1">\n`
+      + `\t\t<testcase name="${attr}" time="1.5" classname="test" file="/r/test/a.test.js" failure="got > &amp;quot;"/>\n`
+      + '\t</testsuite>\n\t<testcase name="next" time="0.5" classname="test" file="/r/test/b.test.js"/>\n</testsuites>\n';
+    assert.deepStrictEqual(parseJunit(xml), [
+      { name, ms: 2000, file: '/r/test/a.test.js', tag: 'testsuite' },
+      { name, ms: 1500, file: '/r/test/a.test.js', tag: 'testcase' },
+      { name: 'next', ms: 500, file: '/r/test/b.test.js', tag: 'testcase' },
+    ]);
+  }
+  const fullyEscaped = '<testcase name="a &gt; &quot;b&quot; &apos;c&apos;" time="1" file="/r/a"/>';
+  assert.deepStrictEqual(parseJunit(fullyEscaped), [{ name: 'a > "b" \'c\'', ms: 1000, file: '/r/a', tag: 'testcase' }]);
+});
+
+test('slow gate: a loaded test is re-timed alone whatever its name holds', () => {
+  const names = [
+    'resume <id> passes', 'a -> b', 'a < b', 'a & b', 'say "x > y" twice', "it's here",
+    'escaped &lt;id&gt; &amp; &apos;', 'literal &quot;', 'closes "/>" early',
+  ];
+  const r = runRunner({
+    files: { 'test/names.test.js': names.map((n, i) => firstRunOnly(n, 200, `.name${i}`)).join('') },
+    slowMs: 150,
+  });
+  const stdout = stdoutOf(r);
+  assert.match(stdout, /TOTALS: 10 pass, 0 fail/, 'ENTER: the run itself must be green');
+  const cleared = stdout.split('\n')
+    .map((l) => /^SLOW \(load, re-timed alone\): \d+ms → \d+ms (.+)$/.exec(l))
+    .filter(Boolean).map((m) => m[1]);
+  assert.deepStrictEqual(cleared, names);
+  assert.strictEqual(r.code, 0, stdout.slice(-1200));
+  assert.ok(!/re-run gave no time/.test(stdout), 'and no re-run is reported as giving no time');
+});
+
+test('slow gate: a re-run that gives no time is named with its reason and stays enforced', () => {
+  const second = (marker, then) => `const again = require('node:fs').existsSync(require('node:path').join(__dirname, '${marker}'));\n`
+    + `require('node:fs').writeFileSync(require('node:path').join(__dirname, '${marker}'), '');\n${then}`;
+  const r = runRunner({
+    files: {
+      'test/crash.test.js': second('.crash', `require('node:test').test('the crasher', () => {\n  if (again) process.exit(3);\n  ${block(400)}});\n`),
+      'test/gone.test.js': second('.gone', `require('node:test').test(again ? 'renamed' : 'the vanisher', () => {\n  ${block(400)}});\n`),
+      'test/lines.test.js': sleeper('two\nlines', 400),
+    },
+    slowMs: 150,
+  });
+  const stdout = stdoutOf(r);
+  assert.match(stdout, /TOTALS: 4 pass, 0 fail/, 'ENTER: the run itself must be green');
+  const why = stdout.split('\n').filter((l) => l.startsWith('SLOW (re-run gave no time): '))
+    .map((l) => l.replace(/: \d+ms /, ': ')).sort();
+  assert.deepStrictEqual(why, [
+    'SLOW (re-run gave no time): the crasher — the re-run exited 1',
+    'SLOW (re-run gave no time): the vanisher — the re-run matched 0 tests of that name',
+    'SLOW (re-run gave no time): two\\\\nlines — no test file matched its name and time',
+  ]);
+  assert.notStrictEqual(r.code, 0, 'a re-run that gives no time excuses nothing');
+  assert.deepStrictEqual((stdout.match(/^SLOW: \d+ms .+$/gm) || []).map((l) => l.replace(/^SLOW: \d+ms /, '')).sort(),
+    ['the crasher', 'the vanisher', 'two\\\\nlines']);
+});
+
 test('slow gate: CLODEX_TEST_SLOW_RETIME=0 enforces a first-run-only slow test', () => {
   const r = runRunner({
     files: { 'test/once.test.js': firstRunOnly('the loaded subject', 400, '.once') },
@@ -418,6 +490,7 @@ test('slow gate: a re-run that hangs is cut at the run deadline, prints TOTALS a
   assert.ok(Date.now() - started < 25000, 'the re-run was cut at the run deadline, not its own long timeout');
   assert.notStrictEqual(r.code, 0, 'a re-run that never finished excuses nothing');
   assert.match(r.out, /^SLOW: \d+ms the hanging subject$/m);
+  assert.match(r.out, /^SLOW \(re-run gave no time\): \d+ms the hanging subject — the re-run timed out$/m);
   assert.ok(!/re-timed alone/.test(r.out));
 });
 

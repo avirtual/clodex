@@ -887,7 +887,7 @@ test('a codex seat that emits NOTHING still gets its spec, via the cap', async (
   const world = mkWorld();
   await assigned(world, 'team-hand');
 
-  const app2 = boot(world, { deps: { INJECT_BOOT_MAXWAIT: 30, rosterSettleMs: 60_000 } });
+  const app2 = boot(world, { deps: { INJECT_BOOT_MAXWAIT: 30, codexReadyFallbackMs: 60, rosterSettleMs: 60_000 } });
   try {
     const s = await app2.spawn('team-hand', 'codex');   // no emit(): this seat never speaks
     const got = await settled(app2, 'team-hand');

@@ -769,6 +769,7 @@ const RETIME_CAP = ((n) => (Number.isInteger(n) && n > 0 ? n : 12))(Number(proce
 const retime = process.env.CLODEX_TEST_SLOW_RETIME !== '0';
 const timed = advisory ? [] : offenders;
 const load = [];
+const untimed = [];
 let unsampled = [];
 const expired = [];
 if (retime && timed.length) {
@@ -779,8 +780,9 @@ if (retime && timed.length) {
   const deadline = runStart + runTimeoutMs;
   sample.forEach((o, i) => {
     if (Date.now() >= deadline) { expired.push(o); return; }
-    const alone = retimeAlone(o, i, files, deadline);
-    if (alone !== null && alone <= slowLimit) load.push({ o, alone });
+    const { alone, why } = retimeAlone(o, i, files, deadline);
+    if (why) untimed.push({ o, why });
+    else if (alone <= slowLimit) load.push({ o, alone });
   });
   if (sample !== timed) unsampled = timed.filter((o) => !sample.includes(o));
 }
@@ -792,8 +794,12 @@ function tapUnescape(s) {
 }
 
 function xmlUnescape(s) {
-  return s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+  const map = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  return s.replace(/&(?:amp;(?=quot;))?(amp|lt|gt|quot|apos);/g, (_, k) => map[k]);
+}
+
+function quotAsJunit(s) {
+  return s.replace(/&quot;/g, '"');
 }
 
 function junitFiles() {
@@ -805,7 +811,7 @@ function junitFiles() {
 function parseJunit(xml) {
   const out = [];
   const open = [];
-  for (const m of xml.matchAll(/<(\/?)(testsuite|testcase)\b([^>]*?)(\/?)>/g)) {
+  for (const m of xml.matchAll(/<(\/?)(testsuite|testcase)\b((?:[^">]|"[^"]*")*?)(\/?)>/g)) {
     const [, close, tag, attrs, self] = m;
     if (close) {
       if (tag === 'testsuite') open.pop();
@@ -828,9 +834,10 @@ function parseJunit(xml) {
 
 function retimeAlone(o, i, files, deadline) {
   const name = tapUnescape(o.name);
-  const hits = files.filter((f) => f.file && f.name === name && Math.abs(f.ms - o.ms) < 1);
+  const hits = files.filter((f) => f.file && f.name === quotAsJunit(name) && Math.abs(f.ms - o.ms) < 1);
   const owners = new Set(hits.map((f) => f.file));
-  if (owners.size !== 1) return null;
+  if (owners.size === 0) return { why: 'no test file matched its name and time' };
+  if (owners.size > 1) return { why: `${owners.size} test files matched its name and time` };
   const [file] = owners;
   const retap = path.join(tmpDir, `retime-${i}.tap`);
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -842,9 +849,12 @@ function retimeAlone(o, i, files, deadline) {
     '--test-reporter=tap', `--test-reporter-destination=${retap}`,
     file,
   ], { cwd: ROOT, stdio: 'ignore', env: childEnv, timeout: Math.max(1, Math.min(slowLimit + 30000, deadline - Date.now())), killSignal: 'SIGTERM' });
-  if (res.error || res.status !== 0) return null;
+  if (res.error && res.error.code === 'ETIMEDOUT') return { why: 'the re-run timed out' };
+  if (res.error) return { why: `the re-run could not start (${res.error.code || res.error.message})` };
+  if (res.signal) return { why: `the re-run was killed by ${res.signal}` };
+  if (res.status !== 0) return { why: `the re-run exited ${res.status}` };
   let text = '';
-  try { text = fs.readFileSync(retap, 'utf8'); } catch { return null; }
+  try { text = fs.readFileSync(retap, 'utf8'); } catch { return { why: 'the re-run left no report' }; }
   let hit = false;
   const durations = [];
   for (const line of text.split('\n')) {
@@ -859,11 +869,15 @@ function retimeAlone(o, i, files, deadline) {
       hit = false;
     }
   }
-  return durations.length === 1 ? durations[0] : null;
+  if (durations.length !== 1) return { why: `the re-run matched ${durations.length} tests of that name` };
+  return { alone: durations[0] };
 }
 
 for (const l of load) {
   console.log(`SLOW (load, re-timed alone): ${Math.round(l.o.ms)}ms → ${Math.round(l.alone)}ms ${l.o.name}`);
+}
+for (const u of untimed) {
+  console.log(`SLOW (re-run gave no time): ${Math.round(u.o.ms)}ms ${u.o.name} — ${u.why}`);
 }
 for (const o of [...expired, ...unsampled]) {
   console.log(`SLOW (load, not re-timed): ${Math.round(o.ms)}ms ${o.name}`);
