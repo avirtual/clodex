@@ -28,6 +28,7 @@ async function stopped(at, over = {}) {
   const { suites = ['green'], during = () => {}, ...rest } = over;
   const c = candidateFixture(suites, {
     bootTeams: true,
+    ticketOver: { verdict: 'ACCEPT', mustFix: null, reviewRound: 1 },
     during: (x, n) => { if (at !== 'suite' || !live) during(x, n); },
     gitOver: {
       publishMergeCandidate: async (o) => {
@@ -261,6 +262,7 @@ test('t3018: a candidate run records its owner before the build and clears it wi
         const file = await realGit.candidateOwnerFile(o);
         seen.push(file, JSON.parse(fs.readFileSync(file, 'utf8')).owner.pid);
         const r = await realGit.buildMergeCandidate(o);
+        fs.mkdirSync(path.join(r.dir, 'scripts'), { recursive: true });
         fs.writeFileSync(path.join(r.dir, 'scripts', 'run-tests.js'), 'console.log("TOTALS: 1 pass, 0 fail, 1 tests");\n');
         return r;
       },
