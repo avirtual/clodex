@@ -41,6 +41,10 @@ const { readEnvFile } = require('./env-file');
 // bypassing the tee (measured, docs/notes/claude-env.md). Overriding
 // CLAUDE_CODE_OAUTH_TOKEN et al. is a FEATURE (per-session identity).
 const DENY_KEYS = new Set(['CLODEX_REMOTE_TOKEN', 'CLODEX_SUITE_TOKEN', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_ENVIRONMENT_KIND', 'CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST', 'CLAUDE_CODE_RESUME_INTERRUPTED_TURN']);
+const HOST_CREDENTIAL_KEYS = Object.freeze([
+  'CLODEX_WEB_TOKEN', 'CLODEX_REMOTE_TOKEN', 'CLODEX_SUITE_TOKEN',
+  'CLODEX_WEB_INSECURE', 'CLODEX_REMOTE_INSECURE', 'CLODEX_WEB_TRUSTED_TRANSPORT',
+]);
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -99,10 +103,9 @@ function sanitizeFlat(map) {
 // object suitable as a PTY env. Every scope input is flattened+validated first,
 // so no malformed/denied key can survive into the result. With empty global/
 // workspace/session and an absent/empty override file, the result is exactly
-// `{ ...base }` — the no-scopes identity the caller relies on to keep today's
-// `{ ...process.env }` byte-identical.
+// `{ ...base }` — the no-scopes identity the caller relies on.
 //
-//   base         plain env object (process.env)
+//   base         plain env object
 //   global       stored scope object ({ KEY: { value, secret } }) or a flat map
 //   workspace    stored scope object or a flat map
 //   session      flat { KEY: value } map or null
@@ -127,12 +130,20 @@ function withUtf8Charset(env) {
   return { ...base, LC_CTYPE: 'UTF-8' };
 }
 
+function withoutHostCredentials(env) {
+  const out = { ...env };
+  for (const k of HOST_CREDENTIAL_KEYS) delete out[k];
+  return out;
+}
+
 module.exports = {
   DENY_KEYS,
+  HOST_CREDENTIAL_KEYS,
   ENV_KEY_RE,
   envKeyError,
   flattenScope,
   sanitizeFlat,
   mergeSessionEnv,
   withUtf8Charset,
+  withoutHostCredentials,
 };

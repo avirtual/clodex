@@ -24,6 +24,7 @@ const { idleClearAfterMs, IDLE_CLEAR_MIN_MS } = require('./assistant-sleep');
 const { localHalf, failingNames } = require('./suite-client');
 const { mergeMark, flakeMark, heldLines } = require('./merge-hold');
 const { RUNNER_ENV_TOKENS } = require('./intent-registry');
+const { withoutHostCredentials } = require('./env-scopes');
 const { OUTPUT_UNREAD_NOTICE, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, missingShare, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, pickLine, aloneNote, BUILD_BUDGET_MS, HUNG_RE, HAND_QUEUE_MS } = require('./suite-client');
 const { cleanCustom, customName } = require('./box-args');
 const {
@@ -9596,7 +9597,7 @@ function createTicketMethods(deps, shared) {
           child = childProcess.spawn(process.execPath, [runner, '--reporter=dot', ...(files || [])], {
             cwd,
             env: {
-              ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('CLODEX_SUITE_') && !(files && (k === 'CLODEX_TEST_LOCK' || k === 'CLODEX_TEST_SLOW_ADVISORY')))),
+              ...Object.fromEntries(Object.entries(withoutHostCredentials(process.env)).filter(([k]) => !k.startsWith('CLODEX_SUITE_') && !(files && (k === 'CLODEX_TEST_LOCK' || k === 'CLODEX_TEST_SLOW_ADVISORY')))),
               ...localPhaseEnv(team.testRunner, opts && opts.merge ? 'post-merge' : 'verify'),
               // `process.execPath` is the Electron binary under the desktop app; without ELECTRON_RUN_AS_NODE the spawn is an app
               // launch, no tap is written and every ticket escalates.

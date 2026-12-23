@@ -17,3 +17,6 @@ when ANY of the three keys is present rather than only when LC_CTYPE is.
 
 ## DENY_KEYS
 CLAUDE_CODE_RESUME_INTERRUPTED_TURN is denied so no scope can make every seat auto-continue a turn; session-manager.js sets it itself only on the crash-resume of an exitedAt-stamped claude entry.
+
+## HOST_CREDENTIAL_KEYS
+A headless node's own secrets, plus the switches that lift the gates they guard, so a node started from inside a seat does not come up ungated by inheritance. On Linux the strip does not hide them from a process of the same uid, which can still read the node's `/proc/<pid>/environ`.
