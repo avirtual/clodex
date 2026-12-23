@@ -1987,6 +1987,9 @@ and are not, which is why the judgement worth testing is pushed down here.
   revokes operator clients and edits each one's per-team grants, record scopes and
   inbox flag through the `opClients:*` channels. The created key lives only in
   the open dialog and is dropped when its panel or the dialog closes.
+- **ticket-step-row.js** — `paintTicketStep(item, step, now)`: the ticket-loop
+  line on a sidebar row and the `data-loop` mark behind its colour
+  (`working`, `waiting`, `stopped`).
 - **messages-dialog.js** — File ▸ Messages…: the operator's read-only search
   over the whole message store through the `messages:*` channels, on the desktop
   and on a node's web page; every body and snippet is set as text.

@@ -31,7 +31,7 @@ function verifyLoop(suite) {
   } };
 }
 
-test('a seat\'s step follows its ticket from the first suite run through the second to the review', async () => {
+test('_seatTicketStep, _ticketStepReader: a seat\'s step follows its ticket from the first suite run through the second to the review', async () => {
   const { f, start } = verifyLoop('flaky');
   await start();
   assert.strictEqual(f.created.length, 1, 'ENTER: a reviewer was spawned');
@@ -113,7 +113,7 @@ test('a merge behind an unverified one pushes what it waits on, and the end of t
   assert.ok(changes(f, 'team-hand-2').includes('merged: verifying on master (age)'), changes(f, 'team-hand-2').join(' | '));
 });
 
-test('a save that changes no step pushes nothing', () => {
+test('_pushTicketSteps, _seatOpenTicket, _broadcastTicketStep: a save that changes no step pushes nothing', () => {
   const { f } = verifyLoop('green');
   const note = () => f.m._recordTicketEvent(f.team.root, 't1', { kind: 'nudge', by: 'ticket-loop' });
   note();
