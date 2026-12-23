@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- When a team's test runner gives no result after a merge, the tests no longer start on this machine if the team is set to `fallback:hold`, a restart is waiting, or this machine recently could not finish them: the merge is kept as unverified and the lead is told why.
+
 ## 5.276.0 — 2026-12-23
 
 - The Assistant can run on the Claude subscription login instead of the API account (Assistant settings, Backend); on that backend scheduled checks are off, and a reached limit stops it with a one-click switch back instead of moving to the API account by itself.

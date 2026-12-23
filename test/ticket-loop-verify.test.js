@@ -7933,13 +7933,19 @@ test('t2380: the same undecided box under fallback:home runs the home suite and 
   assert.deepStrictEqual(heldNotes(p.b.f), []);
 });
 
-test('t2380: a post-merge run under fallback:hold with an undecided box still falls back to the home suite', async () => {
-  const p = provenanceLoop({ testRunner: GATE_HOLD, box: true });
-  p.b.f.m._boxDecide = undecided('runner-unreachable', 'gone');
-  const out = await p.b.f.m._runTicketSuite(p.b.f.team, p.b.f.one(), null, { merge: true });
-  assert.deepStrictEqual(p.b.events, ['spawn']);
-  assert.deepStrictEqual([out.held, out.ran, out.green, out.decidedBy, out.fallbackCode], [undefined, true, true, 'home', 'runner-unreachable']);
-});
+for (const [kind, spawned, want] of [
+  ['post-merge', [], [true, false, false, null, 'runner-undecided']],
+  ['staging-check', ['spawn'], [undefined, true, true, 'home', undefined]],
+]) {
+  test(`t2951: _homeStop — a ${kind} run under fallback:hold with an undecided box ${spawned.length ? 'still falls back to the home suite' : 'is held and starts no home suite'}`, async () => {
+    const p = provenanceLoop({ testRunner: GATE_HOLD, box: true });
+    p.b.f.m._boxDecide = undecided('runner-unreachable', 'gone');
+    const out = await p.b.f.m._runTicketSuite(p.b.f.team, p.b.f.one(), null, { merge: true, ...(kind === 'staging-check' ? { kind } : {}) });
+    assert.deepStrictEqual(p.b.events, spawned);
+    assert.deepStrictEqual([out.held, out.ran, out.green, out.decidedBy, out.heldCode], want);
+    assert.strictEqual(out.fallbackCode, 'runner-unreachable');
+  });
+}
 
 test('t2380: a box run that completes red under fallback:hold is rejected as today, never held', async () => {
   const p = provenanceLoop({ testRunner: GATE_HOLD, box: true });
@@ -8886,7 +8892,7 @@ test('t2384: a restart between the intent and the suite start keeps homeBypass a
   assert.strictEqual(h.f.one().homeBypass, undefined);
 });
 
-test('t2384: a post-merge run after a bypassed verify writes postMerge normally, leaves verify.bypass unchanged and never consumes a bypass', async () => {
+test('t2384: a post-merge run after a bypassed verify writes postMerge as held, leaves verify.bypass unchanged and never consumes a bypass', async () => {
   const h = bypassLoop();
   await h.hold();
   h.verify('lead');
@@ -8902,7 +8908,7 @@ test('t2384: a post-merge run after a bypassed verify writes postMerge normally,
   assert.deepStrictEqual(t.homeBypass, planted, 'post-merge does not consume an authorisation');
   assert.deepStrictEqual(t.suiteProvenance.verify, verify);
   assert.deepStrictEqual(maskAt(t.suiteProvenance.postMerge), {
-    at: 'string', decidedBy: 'home', outcome: 'pass', totals: { pass: 5, fail: 0, tests: 5 }, treeHash: null, runner: null, jobId: null,
+    at: 'string', decidedBy: null, outcome: 'held', totals: null, treeHash: null, runner: null, jobId: null,
     definitionHash: null, image: null, fallback: 'no share', fallbackCode: 'no-share', fallbackClass: 'deterministic',
   });
 });
@@ -9575,7 +9581,7 @@ test('t2622: a box stamped arm64 with arm64 required decides as on master, with 
   assert.deepStrictEqual([p.b.f.one().suiteProvenance.verify.decidedBy, p.b.f.one().suiteProvenance.verify.outcome], ['box', 'pass']);
 });
 
-test('t2622: _runTicketSuite on home arm64 with amd64 required holds with the home reason in its error, and a post-merge run still runs here', async () => {
+test('t2622: _runTicketSuite on home arm64 with amd64 required holds with the home reason in its error, and a post-merge run is held for the same reason', async () => {
   const b = boxLoop(null, { extraDeps: { hostArch: 'arm64' } });
   b.f.m._boxDecide = undecided('arch-mismatch', ARCH_WHY);
   const out = await b.run(GATE_AMD, null);
@@ -9586,7 +9592,7 @@ test('t2622: _runTicketSuite on home arm64 with amd64 required holds with the ho
   b.events.length = 0;
   b.f.team.testRunner = GATE_AMD;
   const merged = await b.f.m._runTicketSuite(b.f.team, b.f.one(), null, { merge: true });
-  assert.deepStrictEqual([merged.held, merged.decidedBy, b.events], [undefined, 'home', ['spawn']]);
+  assert.deepStrictEqual([merged.held, merged.heldCode, merged.holdWhy, merged.error, b.events], [true, 'runner-undecided', out.holdWhy, out.error, []]);
 });
 
 for (const [reason, testRunner, recovery] of [
