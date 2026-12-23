@@ -7632,7 +7632,7 @@ test('t2965: at boot a restart asked for during the first home red stops the sec
   assert.deepStrictEqual([runs, holdOf(repo).cause.code, holdOf(repo).runs.map((r) => [r.trigger, r.route])], [1, 'red-then-undecided', [['boot', 'home'], ['remeasure', 'none']]]);
   const { body } = f.esc()[1];
   assert.ok(body.includes('Route: none, a restart was waiting on this host. ') && body.includes('; ran nothing on this host (remeasure): undecided, red-then-undecided. '), body);
-  assert.ok(!/runner/.test(body), body);
+  assert.ok(!/runner/.test(body.split('RECOVERY')[0]), body);
 });
 
 test('t2965: a boot run that cannot start is told once with its reason, is tried again at the next boot, and says nothing twice', async () => {

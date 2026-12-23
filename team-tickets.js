@@ -200,7 +200,7 @@ const holdUntold = (record) => !!(record && !record.unreadable && record.state =
 const holdAskerOwed = (record) => (record && !record.unreadable && record.state === 'unverified' && record.cause && record.cause.asker) || null;
 const holdAutoDue = (record) => !!(record && !record.unreadable && record.state === 'unverified' && record.cause
   && (record.cause.code === 'restart' || (record.cause.code === 'crash' && !((record.auto || {}).crash > 0))));
-const holdAutoLine = (target, to = '') => `The loop now runs the suite on ${target} again by itself, once, and reports the result${to};the verbs are for a result that does not end the hold. `;
+const holdAutoLine = (target, to = '') => `The loop now runs the suite on ${target} again by itself, once, and reports the result${to}; the verbs are for a result that does not end the hold. `;
 const holdRunLine = (record) => {
   const o = record.owner || {};
   return `started ${humanizeAge(Date.now() - (o.startedAt || record.since))} ago by ${o.trigger || 'merge'}, limit ${isoTime(o.deadline)}`;
