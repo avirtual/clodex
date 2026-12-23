@@ -68,7 +68,9 @@ async function page(port, { token, workspaceId } = {}) {
   const c = dial(port, { url: token ? `?token=${token}` : '' });
   assert.strictEqual(await c.opened, true, 'ENTER: the socket opened');
   c.send({ t: 'hello', token, workspaceId });
-  assert.ok(await c.find((f) => f.t === 'welcome'), 'ENTER: the hello was accepted');
+  c.send({ t: 'invoke', id: 'fence', channel: 'messages:stats', args: [] });
+  await c.find((f) => f.id === 'fence');
+  assert.ok(c.frames.some((f) => f.t === 'welcome'), 'ENTER: the hello was accepted');
   return c;
 }
 
@@ -126,7 +128,7 @@ test('gate: messages-capable equals terminal-write-capable for one connection as
   conn.authed = false;
   assert.deepStrictEqual(search(conn.senderToken, {}), { ok: false, error: 'the message store is not readable from this connection' });
   c.send({ t: 'send', channel: 'pty-input', args: ['bob', 'ls\r'] });
-  assert.strictEqual(await c.find(() => false), null, 'the host closed the connection');
+  assert.strictEqual(await c.invoke('messages:stats'), null, 'the host closed the connection');
   assert.deepStrictEqual(r.typed, []);
   assert.strictEqual(search({}, {}).ok, false, 'a sender with no connection');
 });
@@ -231,7 +233,8 @@ test('event: every page of the node gets messages:changed as metadata, with no b
   const id = r.store.record(ROW);
   const want = { t: 'event', channel: 'messages:changed', args: [{ id, ts: T0, kind: 'dm', from: 'alice', fromPeer: null, to: 'bob', toPeer: null, outcome: null, bytes: 20 }] };
   for (const c of [one, two]) {
-    assert.deepStrictEqual(await c.find((f) => f.t === 'event' && f.channel === 'messages:changed'), want);
+    await c.invoke('messages:stats');
+    assert.deepStrictEqual(c.frames.filter((f) => f.t === 'event' && f.channel === 'messages:changed'), [want]);
     for (const word of ['zebra', 'quartz', 'lantern']) assert.ok(!c.raws.join('\n').includes(word), word);
   }
 });
