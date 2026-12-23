@@ -487,6 +487,7 @@ const OWN_TREE_READERS = [
     'test/messages-view.test.js',
     'test/plugin-core-innocence.test.js',
     'test/record-dropper-census.test.js',
+    'test/seat-env-host-credentials.test.js',
     'test/spill-resolve-intent.test.js',
   ]],
   ['tracked *.html, *.css, *.json, *.md, *.txt outside test/ and docs/',
