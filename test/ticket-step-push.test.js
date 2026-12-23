@@ -36,7 +36,7 @@ test('a seat\'s step follows its ticket from the first suite run through the sec
   await start();
   assert.strictEqual(f.created.length, 1, 'ENTER: a reviewer was spawned');
   assert.deepStrictEqual(changes(f, 'team-hand'), [
-    'checking: waiting for the suite (age)', 'checking: suite running (age)', 'in review, round 1 (age)',
+    'checking: suite running (age)', 'in review, round 1 (age)',
   ]);
   const runs = [...new Set(pushed(f, 'team-hand').filter((s) => s.code === 'checking').map((s) => s.since))];
   assert.strictEqual(runs.length, 2, 'the second run is pushed with its own start');
@@ -85,7 +85,8 @@ test('an accepted ticket pushes the queue, the merge and the run on master, and 
   const deps = teamDeps();
   const { f, run } = merge.landingFixture('green', { extraDeps: deps });
   follow(f, deps);
-  f.tstore.save(f.team.root, f.tstore.load(f.team.root).map(({ loopStep, ...t }) => ({ ...t, verdict: 'ACCEPT', mergeWaiting: 'queued' })));
+  f.tstore.save(f.team.root, f.tstore.load(f.team.root).map(({ loopStep, ...t }) => ({ ...t, verdict: 'ACCEPT' })));
+  f.m._stampMergeWaiting(f.team, 't1', 'queued');
   await run();
   assert.ok(f.one().closedOut, 'ENTER: the merge landed and closed the ticket');
   assert.deepStrictEqual(changes(f, 'team-hand').slice(0, 3), ['accepted: merge queued', 'accepted: merging', 'merged: verifying on master (age)']);
@@ -114,9 +115,11 @@ test('a merge behind an unverified one pushes what it waits on, and the end of t
 
 test('a save that changes no step pushes nothing', () => {
   const { f } = verifyLoop('green');
-  const row = f.one();
-  f.tstore.save(f.team.root, [{ ...row, lastActivityAt: row.lastActivityAt + 5000 }]);
+  const note = () => f.m._recordTicketEvent(f.team.root, 't1', { kind: 'nudge', by: 'ticket-loop' });
+  note();
+  assert.strictEqual(f.one().events.length, 1, 'ENTER: the board was saved');
   assert.deepStrictEqual(pushed(f, 'team-hand'), []);
-  f.tstore.save(f.team.root, [{ ...row, reworkRound: 1 }]);
+  f.tstore.save(f.team.root, [{ ...f.one(), reworkRound: 1 }]);
+  note();
   assert.deepStrictEqual(pushed(f, 'team-hand').map((s) => stepText(s, 0)), ['rework, round 1']);
 });

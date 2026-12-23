@@ -846,7 +846,7 @@ function rebuildLiveRow(name, snap, res = {}) {
   refreshSeatMcp(name);
   markSeatPosture(name, snap.posture);
   if (res.clone) applyCloneChip(sessionList.querySelector(`[data-name="${CSS.escape(name)}"]`), res.clone);
-  applyTicketBadge(name, res.ticket || snap.ticket || null, res.ticketStep);
+  if (res.ticket || snap.ticket || ticketSteps.has(name)) applyTicketBadge(name, res.ticket || snap.ticket || null);
   if (snap.createdAt) sidebarMeta.set(name, { ...(sidebarMeta.get(name) || {}), createdAt: snap.createdAt });
 }
 
