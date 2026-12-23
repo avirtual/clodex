@@ -92,8 +92,9 @@ stops the release, because that line is the record of an override. A failed
 unlink therefore can leave a line for a hold that still stands.
 
 The line also keeps `result`, the last finished run (`sha`, `at`, `failing`):
-given by the caller on a green, else taken from the record's `runs`, so what a
-merge failed on outlives a hold ended by hand.
+given by the caller on a green, and on a revert when the tip it returns to had
+one, else taken from the record's `runs`, so what a merge failed on outlives a
+hold ended by hand.
 
 ## lastResult
 

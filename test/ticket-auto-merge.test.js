@@ -7771,6 +7771,9 @@ Object.assign(SUITE_STUBS, {
   cutOff: 'console.log("x".repeat(70000));\nconsole.log("\\u2716 old one (1.15ms)");\nconsole.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exitCode = 1;\n',
   nameless: 'console.log("TOTALS: 4 pass, 1 fail, 5 tests");\nprocess.exit(1);\n',
   onlyParent: redStub([], { parent: 'P' }).replace('9 pass, 0 fail', '8 pass, 1 fail'),
+  twoDescribes: `${redStub(['rejects empty'], { parent: 'parseA' }).split('\nconsole.log("TOTALS')[0]}\n${redStub(['rejects empty'], { parent: 'parseB' }).replace('8 pass, 1 fail', '7 pass, 2 fail')}`,
+  leafLikeParent: redStub(['old one', 'P'], { parent: 'P' }),
+  oldInParent: redStub(['old one'], { parent: 'P' }),
   hiddenNew: `${redStub([], { parent: 'P' }).split('\n')[0]}\n${redStub([...manyNames(199), 'brand new'])}`,
   slowTitleA: redStub(['A fails'], { slow: ['S (5ms)'], parent: 'P (7ms)' }), slowTitleB: redStub(['B fails'], { slow: ['S (5ms)'], parent: 'P (7ms)' }),
 });
@@ -7844,6 +7847,9 @@ for (const [what, earlier, over, code] of [
   ['this run named no test', [['old one']], { homes: ['nameless'] }, 'reverted'],
   ['this run named only a parent of the test that failed', [['old one']], { homes: ['onlyParent'] }, 'reverted'],
   ['a parent in the list of this run pushed a new name past the cap', [manyNames(200)], { homes: ['hiddenNew'] }, 'reverted'],
+  ['a new failure has the title of an old one in another describe', [['rejects empty']], { homes: ['twoDescribes'] }, 'reverted'],
+  ['a new failure has the title of a failing parent', [['old one']], { homes: ['leafLikeParent'] }, 'reverted'],
+  ['the old failure is reported with its parent', [['old one']], { homes: ['oldInParent'] }, 'trunk-red'],
   ['the first home run counted more failures than it named', [['old one']], { homes: ['uncounted', 'oldOne'], testRunner: {} }, 'reverted'],
 ]) {
   test(`t2971: trunk already red — ${what}: ${code}`, async () => {
@@ -7872,6 +7878,30 @@ test('t2971: the names a kept merge failed on are what the next merge is compare
   const record = holdOf(repo);
   assert.deepStrictEqual([record.merges[0].ticket, record.merges[0].headBefore, record.cause.code], ['t2', tip, 'trunk-red']);
   assert.ok(record.cause.detail.includes('recorded with t1)'), record.cause.detail);
+});
+
+test('t2971: a revert keeps what the trunk already failed on, so the next merge onto it is not reverted for the same test', async () => {
+  const { repo, f, before, reverted, homeRuns } = await redTrunk([['old one', 'old two']], { homes: ['oldAndNew', 'oldRed'] });
+  const tip = f.masterHead();
+  assert.deepStrictEqual([reverted, tip === before], [true, false], 'ENTER: the first merge was reverted onto a new tip');
+  trunkBranch(repo, 2);
+  addMergeTicket(f, repo, 't2', 'tl-2', { mergeError: undefined, mergeHold: undefined, events: [] });
+  await f.m._queueAutoMerge(f.team, 't2', LANDED, ACCEPT);
+  const record = holdOf(repo);
+  assert.deepStrictEqual([homeRuns.length, record.merges[0].ticket, record.merges[0].headBefore, record.cause.code], [2, 't2', tip, 'trunk-red']);
+  assert.ok(record.cause.detail.includes('(1970-01-01T00:00:01.000Z, '), record.cause.detail);
+});
+
+test('t2971: _tellHoldRun — a lead of another team whose verify ends in a revert is told too that no earlier result was on record', async () => {
+  const two = twoTeams();
+  const { repo, f } = await heldFixture({ extraDeps: two.extraDeps });
+  const beta = two.fill(f);
+  await f.m._queueAutoMerge(beta, 't2', LANDED, ACCEPT);
+  plantRunner(repo, 'oldRed');
+  await leadVerb(f, 'verify', { id: 't2', team: beta });
+  const notes = f.gated.filter((g) => /The merge was REVERTED as/.test(g.body));
+  assert.deepStrictEqual(notes.map((g) => g.target), ['b-lead']);
+  assert.match(notes[0].body, /\nNo suite result for master at [0-9a-f]{12}, the commit it was merged onto, is on record/);
 });
 
 test('t2971: a slow test and a parent whose titles end in a duration are still kept apart from the failing tests', async () => {

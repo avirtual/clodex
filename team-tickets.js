@@ -3258,8 +3258,11 @@ function createTicketMethods(deps, shared) {
           .catch((e) => ({ ok: false, error: e.message }));
         if (!rev.ok) { await undecided('revert-failed', { bound, rev }); return; }
         if (!(await this._sameTree(site, rev.sha, merge.headBefore))) { await undecided('head-moved', { bound, rev }); return; }
-        const held = this._releaseMergeHold(key, { how: 'reverted', by: 'ticket-loop', tip: rev.sha });
-        this._tellHoldRun(ctx, () => `the suite FAILS on ${target} at ${sha12(expect)}, which is merge ${sha12(merge.sha)} of ${merge.ticket} — ${suite.summary}, FAILING: ${failingOf(suite)}.${twice ? `${twice}.` : ''} The merge was REVERTED as ${sha12(rev.sha)}${held ? `. ${held}` : `, and ${target} is no longer held.`}`);
+        const held = this._releaseMergeHold(key, {
+          how: 'reverted', by: 'ticket-loop', tip: rev.sha,
+          ...(before ? { result: { sha: rev.sha, at: before.at, failing: before.failing } } : {}),
+        });
+        this._tellHoldRun(ctx, () => `the suite FAILS on ${target} at ${sha12(expect)}, which is merge ${sha12(merge.sha)} of ${merge.ticket} — ${suite.summary}, FAILING: ${failingOf(suite)}.${twice ? `${twice}.` : ''} The merge was REVERTED as ${sha12(rev.sha)}${held ? `. ${held}` : `, and ${target} is no longer held.`}${unmatched}`);
         if (ctx.own === false) return;
         const after = this._loadTicket(team, ticketId);
         const branchRef = await gitWorktree.refState(team.root, `refs/heads/${branch}`).catch(() => 'unknown');
@@ -9728,10 +9731,13 @@ function createTicketMethods(deps, shared) {
         const reported = new Set(failingNames(stdoutText));
         const named = (titles) => new Set(titles.flatMap((n) => failingNames(`✖ ${n} (0ms)`)));
         const slowTitles = named(slowNames);
-        const parents = named([...stdoutText.matchAll(SUBTESTS_FAILED_RE)].map((m) => m[1]));
+        const parentRows = [...stdoutText.matchAll(SUBTESTS_FAILED_RE)];
+        const parents = named(parentRows.map((m) => m[1]));
         const redRows = names.filter((n) => reported.has(n) || !slowTitles.has(n));
         out.failingNames = redRows.filter((n) => !parents.has(n));
-        out.namesComplete = names.length < 200 && redRows.length >= Number(failed) && stdoutText.length < SUITE_CAPTURE_CHARS && !/^ESCAPES: [1-9]/m.test(text);
+        const rows = stdoutText.split('\n').flatMap((l) => failingNames(l));
+        out.namesComplete = names.length < 200 && redRows.length >= Number(failed) && rows.length - parentRows.length === out.failingNames.length
+          && stdoutText.length < SUITE_CAPTURE_CHARS && !/^ESCAPES: [1-9]/m.test(text);
         out.slowOnly = Number(failed) === 0 && !staleEntry && slowNames.length > 0
           && !/^ESCAPES: [1-9]/m.test(text)
           && names.length > 0 && names.every((n) => slowNames.includes(n));
