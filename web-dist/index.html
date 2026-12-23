@@ -47210,7 +47210,7 @@ void main() {
       ];
       var STRONG_COST = "about 4 to 5 times the cost per answer";
       var OPERATOR_MODELS = [
-        { value: "claude-sonnet-5-5", label: "Lighter", tip: "Answers your own questions on the lighter model (default)." },
+        { value: "claude-sonnet-5-6", label: "Lighter", tip: "Answers your own questions on the lighter model (default)." },
         { value: "claude-fable-5-2", label: "Stronger", tip: `Answers your own questions on the stronger model, ${STRONG_COST}.` }
       ];
       var BACKENDS = [
@@ -47535,7 +47535,7 @@ void main() {
       }
       function operatorModelView(models) {
         const m = models || {};
-        const strong = !!m.note || !!m.operator && m.operator !== m.other;
+        const strong = !!m.note || !!m.operator && m.operator !== m.other && !/^claude-sonnet-/.test(m.operator);
         const options = OPERATOR_MODELS.map((o, i) => ({ ...o, on: m.operator ? i === 1 === strong : false }));
         return { options, line: m.note || `Stronger: ${STRONG_COST}` };
       }

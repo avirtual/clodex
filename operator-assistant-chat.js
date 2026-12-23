@@ -23,7 +23,7 @@ const { EXTEND_MS } = require('./operator-assistant-tools.js');
 const TIMED_OUT_TEXT = 'I could not answer this: I ran out of time before finishing.';
 const timedOutText = (err) => (err.reason ? `I could not answer this: ${err.reason}` : TIMED_OUT_TEXT);
 
-const MODEL = 'claude-sonnet-5-5';
+const MODEL = 'claude-sonnet-5-6';
 const STRONG_MODEL = 'claude-fable-5-2';
 const EFFORT = 'medium';
 const CORE_FILE = path.join(__dirname, 'resources', 'operator-assistant', 'core.md');

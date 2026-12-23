@@ -141,7 +141,7 @@ test('set_messages precedes every turn and carries the prepared history; the con
   const sid = spawned.spawn[spawned.spawn.indexOf('--session-id') + 1];
   assert.match(sid, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.deepStrictEqual(spawned.spawn, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-    '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--cache-ttl', '1h', '--budget', '50',
+    '--model', 'claude-sonnet-5-6', '--effort', 'medium', '--cache-ttl', '1h', '--budget', '50',
     '--disallowedTools', 'Read,Write,Edit,Bash,Grep,Glob,WebSearch,WebFetch',
     '--system-prompt-file', path.join(__dirname, '..', 'resources', 'operator-assistant', 'core.md'), '--session-id', sid,
     '--settings', path.join(home, 'replay-settings.json')]);

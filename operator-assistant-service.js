@@ -40,6 +40,7 @@ const BACKEND_DESKTOP_ONLY = 'the account the Assistant runs on is chosen only b
 const REVIEWS_OFF = 'scheduled checks are off on the Claude plan';
 const MODEL_RE = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 const OPERATOR_CLODENT = '0.11.1';
+const LIGHTER_RE = /^claude-sonnet-/;
 const OLD_CLODENT = 'the stronger model needs a newer clodent';
 const PHONE_FILE = 'phone-requests.jsonl';
 const PHONE_KEEP = 500;
@@ -1324,7 +1325,7 @@ function createService({
   function memberModels() {
     const other = config.model || MODEL;
     const chosen = config.operatorModel || other;
-    if (plan || chosen === other) return { operator: chosen, other };
+    if (plan || chosen === other || LIGHTER_RE.test(chosen)) return { operator: chosen, other };
     const c = clodentRead();
     return { operator: c.strong ? chosen : other, other };
   }
@@ -1334,7 +1335,7 @@ function createService({
     const chosen = config.operatorModel || other;
     if (plan) return { operator: chosen, other, clodent: null };
     const c = clodentSeen;
-    const strong = chosen === other || !c || c.strong;
+    const strong = chosen === other || LIGHTER_RE.test(chosen) || !c || c.strong;
     return { operator: strong ? chosen : other, other, clodent: c ? c.version : null, ...(strong ? {} : { note: `${OLD_CLODENT} (${OPERATOR_CLODENT} or later; found ${c.version || 'none'})` }) };
   }
 

@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - When a team's test runner gives no result after a merge, the tests no longer start on this machine if the team is set to `fallback:hold`, a restart is waiting, or this machine recently could not finish them: the merge is kept as unverified and the lead is told why.
+- The Assistant now answers with Claude Sonnet 5.6 by default; a model you chose yourself is kept.
 
 ## 5.276.0 — 2026-12-23
 
