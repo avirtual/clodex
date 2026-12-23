@@ -549,3 +549,24 @@ test('a sidebar refresh pass applies the ticket listSessions reports to each row
   assert.deepStrictEqual([rows.s.dataset.ticket, rows.u.dataset.ticket], ['t9', undefined]);
   assert.deepStrictEqual(painted, [['s', 'working'], ['u', null]]);
 });
+
+test('a session-ticket push paints the step on the seat\'s row, and a rebuilt row keeps it', () => {
+  const rows = { s: { dataset: { name: 's' } } };
+  const painted = [];
+  let push = null;
+  const env = {
+    window: { api: { onSessionTicket: (fn) => { push = fn; } } },
+    CSS: { escape: (s) => s },
+    sessionList: { querySelector: (sel) => rows[(/data-name="([^"]*)"/.exec(sel) || [])[1]] || null },
+    paintTicketStep: (el, step) => painted.push([el.dataset.ticket, step]),
+  };
+  const apply = new Function(...Object.keys(env), `const ticketSteps = new Map();\n${fnSrc('applyTicketBadge')}\n${slice('window.api.onSessionTicket(', '\n});\n')}\nreturn applyTicketBadge;`)(...Object.values(env));
+  const ticketStep = { code: 'review', text: 'in review, round 2 (3m)', since: 5 };
+  push({ name: 's', ticket: null, ticketStep });
+  apply('s', 't4');
+  push({ name: 's', ticket: 't4', ticketStep: null });
+  assert.deepStrictEqual(painted, [[undefined, ticketStep], ['t4', ticketStep], ['t4', null]]);
+  const h = mkRenderer();
+  h.addSessionToSidebar('s', 'claude', '/w');
+  assert.match(h.rows[0].innerHTML, /<span class="session-loop"><\/span>/, 'the row has the place the step is painted in');
+});
