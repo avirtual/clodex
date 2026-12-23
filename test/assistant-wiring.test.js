@@ -147,7 +147,7 @@ test('the service is reachable only through the engine getter, the desktop IPC h
   const having = (needle) => files.filter((f) => src(f).includes(needle));
   assert.deepStrictEqual(having('getOpAssistant'), ['engine.js', 'ipc-handlers.js', 'remote-wiring.js']);
   assert.deepStrictEqual(having('createOpAssistant('), ['engine.js']);
-  assert.deepStrictEqual(having("'opAssistant:"), ['api-contract.js', 'engine.js', 'ipc-handlers.js']);
+  assert.deepStrictEqual(having("'opAssistant:"), ['api-contract.js', 'engine.js', 'ipc-handlers.js', 'scripts/renderer-smoke.js']);
 });
 
 test('a full send over IPC, enabled from the console: dry by default, scopes map to teams, and the key is in no return value and no push', async () => {
