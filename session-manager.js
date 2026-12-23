@@ -143,7 +143,7 @@ const MUSE_LINK_DEADLINE_MS = 60000;
 const CODEX_LINK_POLL_MS = 250;
 const CODEX_LINK_DEADLINE_MS = 60000;
 const CODEX_LINK_SLOW_POLL_MS = 5000;
-const { mergeSessionEnv, sanitizeFlat, withUtf8Charset } = require('./env-scopes');
+const { mergeSessionEnv, sanitizeFlat, withUtf8Charset, withoutHostCredentials } = require('./env-scopes');
 const { seatBinsFor, materializeSeatBins, seatBinEnv } = require('./bin-materialize');
 const voiceEngineSpec = require('./voice-engine');
 const { effectiveWindowSize, ctxWindowSource } = require('./argv-merge');
@@ -974,7 +974,7 @@ function createSessionManager(deps) {
   } = deps;
   const spawnStreamSeat = deps.spawnStreamSeat || streamSeatLib.spawnStreamSeat;
   const probeClodentVersion = deps.probeClodentVersion
-    || (() => childProcess.execFileSync(adapterFor('clodent').cmd, ['--version'], { timeout: 3000, encoding: 'utf-8' }));
+    || (() => childProcess.execFileSync(adapterFor('clodent').cmd, ['--version'], { timeout: 3000, encoding: 'utf-8', env: withoutHostCredentials(process.env) }));
   const clodentToolList = deps.clodentToolList || null;
   const writeMcpConfig = deps.writeMcpConfig
     || ((n, servers) => require('./cli-hooks').createCliHooks({ REGISTRY_DIR, nodeInterp: process.execPath }).writeMcpConfig(n, servers));
@@ -1860,7 +1860,7 @@ function createSessionManager(deps) {
         }
       }
       let scopedEnv;
-      const baseEnv = { ...process.env };
+      const baseEnv = withoutHostCredentials(process.env);
       try {
         const store = getEnvScopes && getEnvScopes();
         const all = store ? store.all() : { global: {}, workspaces: {} };
@@ -6121,7 +6121,7 @@ function createSessionManager(deps) {
       if (!wireBase) throw new Error('the wire refused the voice engine');
       const cwd = getUserDataPath();
       preseedClaudeOnboarding({ fs, path, homeDir: os.homedir(), cwd });
-      const env = withUtf8Charset({ ...process.env, TERM: 'xterm-256color' });
+      const env = withUtf8Charset({ ...withoutHostCredentials(process.env), TERM: 'xterm-256color' });
       let proc;
       try {
         proc = pty.spawn('claude', engineArgs(wireBase), { name: 'xterm-256color', cols: 120, rows: 30, cwd, env });
@@ -9294,7 +9294,7 @@ function createSessionManager(deps) {
             // CLODEX_HOME is set explicitly, not inherited, so one in the app's environment cannot point the
             // child at a different tree than the app uses.
             env: {
-              ...process.env,
+              ...withoutHostCredentials(process.env),
               CLODEX_HOME: REGISTRY_DIR,
               CLODEX_SEAT: who,
               CLODEX_NODE: process.execPath,

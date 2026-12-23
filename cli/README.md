@@ -92,7 +92,9 @@ not a fallback. Pick whichever fits your box:
 Inside a sandbox box (the `docker/web` image) `clodexctl` is already on PATH
 and, with no node configured, talks to the box's own engine (`(local engine)`:
 the wire token from `CLODEX_REMOTE_TOKEN` or the engine's `remote.env`, on its
-remote port) — so `clodexctl get sessions` works as-is. On a node the ssh
+remote port) — so `clodexctl get sessions` works as-is from a `docker exec` shell. A seat or a
+terminal tab in the box does not inherit `CLODEX_REMOTE_TOKEN`: there, pass `--url` and `--token` or
+use a saved node. On a node the ssh
 installer set up, `clodexctl` is on PATH too, but its wire token lives in the
 service's systemd drop-in, not in the shell: pass `--url http://127.0.0.1:<port> --token T`
 (a token alone names no transport and is rejected), or `create node` / `use node` once. Those, `CLODEX_URL`, and `--url` always
