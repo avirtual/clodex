@@ -64,6 +64,17 @@ test('a queue record of the message is not the seat taking it', async () => {
   assert.deepStrictEqual(u.late.map((l) => l[1]), ['the answer']);
 });
 
+test('a write or a park reported after the seat already took the message does not hide its line', async () => {
+  for (const report of ['written', 'parked']) {
+    const u = unit();
+    u.send('op1');
+    u.add(taken('as-op1') + said('the answer'));
+    u.r[report]('op1');
+    assert.strictEqual(await u.turnEnd(), true, report);
+    assert.deepStrictEqual(u.late.map((l) => l[1]), ['the answer'], report);
+  }
+});
+
 test('two messages to one seat are followed by operation: each answer goes to its own, and neither supersedes the other', async () => {
   const u = unit();
   u.send('op1', { written: true });
@@ -88,6 +99,13 @@ test('a lead message and a seat message to one name keep their own rows', () => 
   assert.deepStrictEqual(u.r.pending().map((p) => [p.op, p.verb]), [['op1', 'message_seat'], ['op2', 'message_lead'], ['op3', 'message_seat']]);
   u.send('op4', { verb: 'request_status', written: true });
   assert.deepStrictEqual(u.r.pending().map((p) => p.op), ['op1', 'op3', 'op4']);
+});
+
+test('a lead watch keeps the shape it had before seat sends', () => {
+  const u = unit();
+  const bytes = u.size();
+  u.send('op1', { verb: 'message_lead', written: true });
+  assert.deepStrictEqual(u.r.pending(), [{ op: 'op1', ref: 'as-op1', verb: 'message_lead', team: 'a', seat: 'gull', thread: 'a', replyTo: null, question: 'q op1', sentAt: T0, deliveredAt: T0, cursor: { file: u.file, bytes }, parked: false, idleSeen: false, tries: 0 }]);
 });
 
 test('a seat that retires ends the wait and the message still parked for it is withdrawn', async () => {

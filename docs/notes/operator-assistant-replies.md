@@ -6,7 +6,15 @@ A reply is complete only on a turn-end idle (`session-manager.js` `_emitActivity
 
 The cursor is the transcript's realpath and byte size at the write; `seatOutput` rows whose `seq` (byte offset) is at or past it are the reply. A different realpath at read time (the transcript was repointed) reads only the last assistant message.
 
-A watch loaded from disk with neither a write nor a park ends `not delivered` on the first tick: stream operator items are dropped on quit, so its question may never arrive.
+A lead watch loaded from disk with neither a write nor a park ends `not delivered` on the first tick: stream operator items are dropped on quit, so its question may never arrive. A `message_seat` watch is kept as parked instead: its delivery is a system item, re-parked when the process dies.
+
+## takenAt
+
+A `message_seat` reply is read only from the transcript line that carries the delivery's ref, for written sends too, so output of a turn that never took the message is not its answer. Claude writes a `queue-operation` line with the same text when a message is queued mid-turn, before the agent takes it; that line does not count. The search starts at the transcript size at `register`, since a write or park can be reported after the seat took the line.
+
+## end
+
+A `message_seat` watch that ends with its line never seen calls `withdraw(seat, ref)`; only a `true` answer lets the text say the message was withdrawn. A seat whose `bornOf` differs from the bound stamp ends `replaced`; an unknown stamp never collects and runs to its expiry.
 
 ## findWrite
 
@@ -14,7 +22,7 @@ A parked send (`onWrite('parked')`: busy, typing or ctx-held Claude seat) is dra
 
 ## register
 
-One watch per seat: a second send to the same seat closes the older (Activity `superseded`, its in-turn wait resolved with `supersededText`) and the newer takes the next reply.
+`message_seat` watches are kept per operation, any number per seat, local seats only. For the lead verbs, one watch per seat: a second send to the same seat closes the older (Activity `superseded`, its in-turn wait resolved with `supersededText`) and the newer takes the next reply.
 
 ## release
 

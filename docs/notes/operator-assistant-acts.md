@@ -4,13 +4,27 @@
 
 `run` checks job, generation, mandate verb, node and switch, then awaits the host's target resolution (`resolveLead`, `ticketOf`), then repeats the checks inside `serial`, the same queue `setMode` goes through. The claim append, the `deliverAsOperator` call and the outcome patch happen in that one serialized step, so an off that is queued while a target resolves wins and nothing is sent.
 
-The resolved team is the mandate's (or `message_lead`'s `team` argument checked against it); nothing a binding returns names the team or the seat.
+For the lead verbs the resolved team is the mandate's (or `message_lead`'s `team` argument checked against it). For `message_seat` see `seatRun`.
 
 A claim found `pending` in the log at start is held as `unknown` and blocks the equal operation; no entry is ever replayed. A claim refused with a code in `NOT_SENT_CODES` (`deliverAsOperator` returned before writing anything) does not block, so a later request writes a new claim; `delivery` or an unlisted code blocks as `unknown`, until `clearUnknown` patches it `abandoned`. A `would` entry (dry) and a gate refusal (an `act` entry carrying `gate`) are not claims, and the loader skips the latter.
 
 ## operationId
 
-`request_status`: sha256 of `[verb, node, team, seat, ticket, ticketVersion]`, first 32 hex. `message_lead`: the same over `[verb, node, team, seat, job id, sha256(text)]`. A peer act uses `['peer', node, team, ticket, job id]` and `['peer', node, team, job id, sha256(text)]`, so on a peer it is once per job.
+`request_status`: sha256 of `[verb, node, team, seat, ticket, ticketVersion]`, first 32 hex. `message_lead`: the same over `[verb, node, team, seat, job id, sha256(text)]`. A peer act uses `['peer', node, team, ticket, job id]` and `['peer', node, team, job id, sha256(text)]`, so on a peer it is once per job. `message_seat`: `[verb, source, seat, born, job id, sha256(text)]`, with `'peer', node` after the verb on a peer.
+
+## seatRun
+
+`job.address`, computed by the host from the operator's sentence before the turn, is the only source of the destination; the `seat` argument can only confirm it, and `team` or `peer` arguments are not read. A refusal never falls back to `message_lead`, `deliverAsOperator`, another machine or a seat of the same name.
+
+A local send is refused while any of `deliverAssistant`, `seatOf`, `sourceOf` or `revalidate` is missing. On a peer the gate can recheck only the team source and the link; the seat's creation stamp travels as `born` and the receiving node checks it.
+
+## NO_SEAT_VERB_RE
+
+A machine from before the verb refuses the `seat` key before it looks at the verb, so its 400 reads "the destination is chosen by the node" and not "unknown verb".
+
+## SEND_VERBS
+
+One set of asked turns serves both verbs. `waitingFor` gets the seat name and the whole destination and may return one row or several; a row counts only when its `node` (absent for local) is the destination's.
 
 ## ticketVersion
 
