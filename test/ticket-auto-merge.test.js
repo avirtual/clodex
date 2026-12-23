@@ -8086,7 +8086,7 @@ test('t2976: a failing name that holds the checkout path is the same name on the
   const { repo, f, before, run } = landingFixture('namesItsPath', { pre: 'namesItsPath' });
   await run();
   assert.strictEqual(holdOf(repo).cause.code, 'trunk-red');
-  assert.deepStrictEqual(history(repo).map((l) => [l.how, l.result.sha, l.result.failing]), [['pre-merge', before, [`${repo.dir}/a.test.js`]]]);
+  assert.deepStrictEqual(history(repo).map((l) => [l.how, l.result.sha, l.result.failing]), [['pre-merge', before, [`${fsReal.realpathSync(repo.dir)}/a.test.js`]]]);
   assert.strictEqual(f.masterHead(), mergeShaOf(repo));
 });
 
