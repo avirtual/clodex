@@ -9,6 +9,7 @@ const { createTeamManifest, mergeLaneOf, normalizeMergeLane } = require('../team
 const { createSessionManager } = require('../session-manager');
 const { intentEnabled } = require('../intent-catalog');
 const registry = require('../intent-registry');
+const { createEngine } = require('./lib/engine-isolation');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const disk = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -182,4 +183,24 @@ test('_handleTeamMergeLane: an unknown value, a non-lead and another team\'s lea
   verb('mill-lead', teams.mill.root, '[agent:team merge-lane candidate]');
   assert.strictEqual(disk(teams.mill.file).mergeLane, 'candidate', 'a lead sets its own team');
   assert.deepStrictEqual(disk(teams.shop.file), before.shop, 'and no other');
+});
+
+test('engine: the assembled session manager can write the lane', () => {
+  const tmp = mkTmpRoot('clodex-lane-engine-');
+  const root = mkTmpRoot('clodex-lane-engine-root-');
+  const home = path.join(tmp, 'clodex-home');
+  const file = path.join(home, 'teams', 'shop', 'team.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ root, lead: 'shop-lead', roles: { lead: { brief: 'the lead' } } }));
+  const { manager } = createEngine({
+    userDataPath: tmp,
+    seams: { noSeed: true, registryDir: home },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
+  });
+  const injected = [];
+  manager._injectText = (s, text) => { injected.push(text); };
+  manager._handleTeam({ name: 'shop-lead', type: 'claude', cwd: root }, registry.parseWithRegistry('[agent:team merge-lane candidate]'));
+  assert.strictEqual(injected.length, 1);
+  assert.match(injected[0], /^\[agent:team\] merge lane of shop set to candidate/);
+  assert.strictEqual(disk(file).mergeLane, 'candidate');
 });
