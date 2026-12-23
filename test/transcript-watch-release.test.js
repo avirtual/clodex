@@ -176,7 +176,7 @@ const END_ROWS = [
   { name: 'move-away', io: 'pty', end: (h, n) => { h.m.sessions.get(n)._moving = true; h.fire(n, { exitCode: 0, signal: 15 }); } },
 ];
 
-test('every way a session ends closes its transcript watch, after session-exit is sent', async (t) => {
+test('_cleanupSeat closes the transcript watch on every way a session ends, after session-exit is sent', async (t) => {
   const h = mkHost(t);
   for (const row of END_ROWS) {
     await h.spawn(row.name, row.io);
