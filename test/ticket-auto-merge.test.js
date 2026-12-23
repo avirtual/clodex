@@ -8013,13 +8013,15 @@ test('t2976: a pre-merge run that throws, or whose checkout cannot be made, keep
   }
 });
 
-test('t2976: a commit that lands on the trunk during the pre-merge run stops the revert', async () => {
-  const { repo, f, run } = landingFixture('red');
-  onPreMerge(f, async (real) => { const r = await real(); git(repo.dir, ['commit', '-q', '--allow-empty', '-m', 'on top']); return r; });
-  await run();
-  assert.deepStrictEqual([git(repo.dir, ['log', '-1', '--format=%s', 'master']), holdOf(repo).cause.code], ['on top', 'head-moved']);
-  assert.deepStrictEqual(worktreesLeft(repo), [1, 0]);
-});
+for (const pre of ['green', 'red', 'crash']) {
+  test(`t2976: a commit that lands on the trunk during a ${pre} pre-merge run stops the revert and is what the lead is told`, async () => {
+    const { repo, f, run } = landingFixture('red', { pre });
+    onPreMerge(f, async (real) => { const r = await real(); git(repo.dir, ['commit', '-q', '--allow-empty', '-m', 'on top']); return r; });
+    await run();
+    assert.deepStrictEqual([git(repo.dir, ['log', '-1', '--format=%s', 'master']), holdOf(repo).cause.code], ['on top', 'head-moved']);
+    assert.deepStrictEqual(worktreesLeft(repo), [1, 0]);
+  });
+}
 
 test('t2976: the pre-merge run goes to the runner first, and a red the runner decided there keeps the merge', async () => {
   const c = undecidedMerge();
