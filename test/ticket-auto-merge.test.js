@@ -7960,7 +7960,7 @@ for (const [what, pre, home, code, failing] of [
   ['red with its checkout left dirty', 'redDirties', 'oldRed', UNMEASURED],
   ['not startable, the commit has no runner', null, 'oldRed', UNMEASURED],
 ]) {
-  test(`t2976: no earlier result and the pre-merge run is ${what}: ${code}`, async () => {
+  test(`t2976: _measurePreMerge — no earlier result and the pre-merge run is ${what}: ${code}`, async () => {
     const { repo, f, before, run, homeRuns, preRuns } = undecidedMerge({ gate: 'off' }, { homes: [home], pre });
     let during = null;
     onPreMerge(f, async (real) => { during = holdOf(repo); return real(); });
