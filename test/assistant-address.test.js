@@ -336,6 +336,7 @@ table('a name must be unique across every machine and team; only a machine name 
   ["let the mapper that's on box2 know that it is green", 'no: unclear'],
   ["tell the welder that's on this machine to stop", 'no: unclear'],
   ['tell welder, the one on this machine, to stop', 'no: unclear'],
+  ['tell the welder running on this machine to stop', 'no: unclear'],
   ['tell welder here to stop', 'no: unclear'],
   ['tell mapper [@box2] to stop', 'no: unclear'],
   ['tell mapper [@box3] to stop', 'no: unclear'],
