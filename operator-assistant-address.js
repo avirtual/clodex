@@ -216,7 +216,7 @@ function machinePatterns(nodes) {
   return {
     inHead: new RegExp(`${known}|${WORD_START}(?:on|at|in|from)\\s+${THIS_MACHINE}${WORD_END}`, 'i'),
     addressed: new RegExp(`${WORD_START}@\\s*${any}`, 'i'),
-    aside: new RegExp(`^\\s*[(\\[{<][^)\\]}>]*?${any}|^\\W*(?:right\\s+|over\\s+)?here\\W*(?:to${WORD_END}|$)`, 'i'),
+    aside: new RegExp(`^\\s*[(\\[{<][^)\\]}>]*?${any}|^\\s*[,\\u2013\\u2014-][^:]*?${any}\\W*?[,\\u2013\\u2014-]\\s*to${WORD_END}|^\\W*(?:right\\s+|over\\s+)?here\\W*(?:to${WORD_END}|$)`, 'i'),
     relative: new RegExp(`^(?:that|which|who)(?:'s|\\s+(?:is|was|runs|lives|sits))(?:\\s+\\w+){0,2}?\\W+(?:on|at|in|from)\\s+(?:the\\s+)?(?:(?:machine|peer|box|computer)\\s+)?${any}`, 'i'),
     second: new RegExp(`^\\s*(?:(?:[,(&/+]|and|or|plus|as\\s+well\\s+as|along\\s+with|together\\s+with)\\s*)+(?:@|(?:on|at)\\s+(?:the\\s+)?${any})`, 'i'),
   };
