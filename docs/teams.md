@@ -603,18 +603,35 @@ full suite there. The row waits as `testing-candidate`. The outcomes:
 - **The root checkout is dirty or on another branch** at the publish: nothing is
   merged and the lead gets `merge: dirty` or `merge: not-on-trunk`.
 
-If Clodex stops after the trunk moved and before the ticket closed out, the next
-start does not finish the close-out and sends no notice: the merge is on the
-trunk. Close the ticket out with `[agent:task accept <id>]`.
+A restart in the middle of a merge is settled at the next start from
+`mergeCandidate` and git alone, with no hold, no revert and never a second merge
+of the same work:
+
+| found at the start | what the loop does |
+|---|---|
+| the tested merge is on the trunk, the ticket is not closed out | finishes the close-out; the MERGED notice says it was completed after a restart |
+| tested green, not published, the trunk still at its base | publishes it and closes out |
+| tested green, the trunk moved | discards it, builds and tests again; counts as one of the three rebuilds |
+| the suite was running | builds and tests again; the ACCEPT stands |
+| the ticket was rejected or cancelled | discards it, nothing merged |
+| the branch moved after the review | discards it, nothing merged; the lead gets `merge: moved` |
+| the record does not match the repository, or lacks a field | merges nothing; the lead gets `merge: candidate-record` with the record's fields |
+
+Candidate checkouts left by a run that stopped are removed at the same start: only
+detached worktrees registered in this repository under a candidate name, and none
+whose recorded owner (`clodex/merge-candidates/` in the repository's git directory)
+is a running Clodex.
 
 A standing merge hold is still waited for, before each build and before the
 publish. A staging ticket's merge keeps its own order: it runs no suite in either
 lane.
 
-A home run of a merge carries `CLODEX_MERGE_SHA` (the merge commit) and
-`CLODEX_MERGE_BASE` (its first parent) in both lanes: the candidate suite, the
-post-merge suite and a re-verify. Every other run has neither. A run the test
-runner decides does not get them, because a runner job refuses `CLODEX_` names.
+A run of a merge carries `CLODEX_MERGE_SHA` (the merge commit) and
+`CLODEX_MERGE_BASE` (its first parent) in both lanes, on this machine and on a
+suite runner: the candidate suite, the post-merge suite and a re-verify. Every
+other run has neither. A runner takes these two `CLODEX_` names and no other, only
+on a merge job and only as full 40-character commit ids; a runner too old to say it
+takes them (`jobEnv` in its info) is sent the job without them.
 
 **Staging branch.** A team can name an integration branch beside its trunk
 with `[agent:team staging <branch>]` (lead only; stored as `staging` in

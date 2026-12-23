@@ -22,6 +22,8 @@ blocks a release.
 - A ticket seat's row in the sidebar and the tickets viewer show what the loop is doing with the ticket (checking, waiting for the suite, in review, waiting on a held merge, stopped) and for how long. The web page shows the same.
 - Agents started by a node no longer inherit that node's own web and peer tokens from its environment.
 - On a suite runner, a job that has waited 30 minutes takes its turn in arrival order, so a team's own test runs are no longer starved by a stream of ticket checks.
+- With `merge-lane candidate`, a restart in the middle of a merge finishes or redoes it safely; nothing is left unverified.
+- Merge checks tell the team's test runner which merge they are testing (`CLODEX_MERGE_SHA`, `CLODEX_MERGE_BASE`), on this machine and on a suite runner.
 
 ## 5.278.0 — 2026-12-23
 
