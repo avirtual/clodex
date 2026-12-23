@@ -337,6 +337,61 @@ test('hand-merged after MERGE FAILED: the second accept retires the seat and sta
   assert.match(f.acks[0], /^\[agent:task\] cap freed: ticket t1 \(unparked\) → spawning team-hand-1 /);
 });
 
+for (const dirty of [false, true]) {
+  test(`an ACCEPT retires the hand, frees its slot for a cap-parked ticket, and the accept after the merge is clean (${dirty ? 'dirty' : 'clean'} tree)`, async () => {
+    const { execFileSync } = require('node:child_process');
+    const f = mkFixture({ maxHands: 1 });
+    const git = (args, cwd = f.root) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+    git(['init', '-q', '-b', 'master']);
+    git(['config', 'user.email', 't@t.t']);
+    git(['config', 'user.name', 'T']);
+    git(['commit', '-q', '--allow-empty', '-m', 'base']);
+    const baseSha = git(['rev-parse', 'HEAD']);
+    const wtPath = pathReal.join(mkTmpRoot('clodex-t2995-wt-'), 'tree');
+    git(['worktree', 'add', '-q', '-b', 'hand-br', wtPath]);
+    fsReal.writeFileSync(pathReal.join(wtPath, 'work.txt'), 'work\n');
+    git(['add', 'work.txt'], wtPath);
+    git(['commit', '-q', '-m', 'work'], wtPath);
+    const rec = { name: 'team-hand-91', ephemeral: true, worktree: { path: wtPath, branch: 'hand-br' } };
+    f.records.set('team-hand-91', rec);
+    f.hold('team-hand-91');
+    f.m._retireReviewSeatsFor = () => {};
+    f.m.archive = async (name) => {
+      const s = f.m.sessions.get(name);
+      rec.archivedAt = 5;
+      s._archived = true;
+      f.m.sessions.delete(name);
+      f.m._handSeatGone(s);
+    };
+    f.add();
+    f.start('t1');
+    assert.strictEqual(f.one('t1').parkedBy, 'cap', 'ENTER: t1 parked behind the finished hand');
+    const all = f.tstore.load(f.root);
+    Object.assign(all.find((t) => t.id === 'w91'), { state: 'done', closedAt: 2, loopStep: 'review', worktree: { path: wtPath, branch: 'hand-br', baseSha } });
+    f.tstore.save(f.root, all);
+    f.m._saveRoundVerdict(f.team, 'w91', 'reviewer', { verdict: 'ACCEPT', mustFix: null, mustFixHeader: false });
+    assert.strictEqual(f.m.sessions.has('team-hand-91'), false, 'the hand was retired on the verdict');
+    assert.deepStrictEqual(f.spawned, [{ id: 't1', name: 'team-hand-1' }], 'and the parked ticket started');
+    assert.ok(fsReal.existsSync(pathReal.join(wtPath, 'work.txt')), 'the tree outlives the seat');
+
+    git(['merge', '-q', '--no-ff', '-m', 'merge', 'hand-br']);
+    if (dirty) fsReal.writeFileSync(pathReal.join(wtPath, 'left.txt'), 'left\n');
+    const done = f.tstore.load(f.root);
+    delete done.find((t) => t.id === 'w91').mergeWaiting;
+    f.tstore.save(f.root, done);
+    let out = null;
+    await f.m._taskAccept(f.seat('lead'), f.team, { type: 'task', sub: 'accept', id: 'w91', who: null, body: '' }, (msg) => { out = msg; });
+    if (dirty) {
+      assert.match(out, /team-hand-91 was ARCHIVED, not retired, and its worktree was KEPT — .* has uncommitted work/);
+      assert.ok(fsReal.existsSync(wtPath));
+    } else {
+      assert.match(out, /accepted — merged into master; team-hand-91 retired and its worktree removed; branch hand-br deleted\./);
+      assert.strictEqual(fsReal.existsSync(wtPath), false);
+      assert.strictEqual(git(['branch', '--list', 'hand-br']), '');
+    }
+  });
+}
+
 for (const [name, input, want] of [
   ['{maxHands:2}', { maxHands: 2, inBox: false, cpuMax: null, cpus: 8 }, { cap: 2, source: 'set' }],
   ['in-box cpu.max 300000 100000', { maxHands: undefined, inBox: true, cpuMax: '300000 100000\n', cpus: 12 }, { cap: 1, source: 'box default (3 vCPU → 1)' }],

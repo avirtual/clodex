@@ -15,7 +15,7 @@ const {
   readTail, lastToolFromFile, lastApiErrorFrom, formatStallBody, formatOrphanBody,
   sumTreeCpuMs, parsePsRows, classifyReviewSeat, formatReviewSeatClause, didGrow,
 } = require('./stall-evidence');
-const { isDraftOpen } = require('./proxy-util');
+const { isDraftOpen, warmthNow } = require('./proxy-util');
 const { maskSecrets } = require('./log-mask');
 const { resolveAccountLabel, accountMissingError } = require('./accounts');
 const { trackedSessionIds: entrySessionIds } = require('./session-info');
@@ -488,6 +488,7 @@ function runnerBoxFix(state, why) {
   if (state === 'ambiguous') return 'removing all but one image labelled for the box on that runner fixes it';
   return null;
 }
+const HAND_QUIET_MS = 60_000;
 const boxRetryable = (code) => !!(FALLBACK_CODES[code] && FALLBACK_CODES[code].retry === true);
 const boxRetrySince = (r) => (Number.isFinite(r.since) ? r.since : r.lastEndedAt);
 function boxRetryState(t, now) {
@@ -1772,6 +1773,7 @@ function createTicketMethods(deps, shared) {
       // stranding a live seat that holds the ticket.
       try { this._reconcileTickets(team); }
       catch (e) { log.error('intent', `ticket ${ticketId}: verdict saved but reconcile failed: ${e.message}`); }
+      this._retireAcceptedHand(team, ticketId);
       return { verdict: ticket.verdict, mustFix: ticket.mustFix, mustFixHeader: !!ticket.mustFixHeader, reviewRound: ticket.reviewRound, reworkRound: Number(ticket.reworkRound) || 0 };
     },
 
@@ -9817,22 +9819,130 @@ function createTicketMethods(deps, shared) {
       return null;
     },
 
-    _reworkSeatFor(team, ticket, seat, deliveryText) {
-      const unchanged = { seat, replaced: false };
+    _finishedHand(team, ticket) {
+      const name = ticket && ticket.assignee;
+      const wt = ticket && ticket.worktree;
+      if (!name || ticket.state !== 'done' || ticket.promotion || name === team.lead) return null;
+      if (!wt || !wt.path || !wt.branch) return null;
+      const s = this.sessions.get(name);
+      if (!s || !s.agentType || s._dead || s._archived) return null;
+      const rec = getPersistence().get(name);
+      if (!rec || rec.ephemeral !== true) return null;
+      if (!rec.worktree || rec.worktree.branch !== wt.branch) return null;
+      if (this._openTicketsFor(team, name, ticket.id).length) return null;
+      return s;
+    },
+
+    _handMidTurn(s) {
+      return !!s.streamBusy || (s.activityState || 'idle') !== 'idle';
+    },
+
+    _retireFinishedHand(team, ticketId, name, why) {
       try {
-        if (!seat || !team || !ticket || seat === team.lead) return unchanged;
+        const tickets = ticketsStore.load(team.root);
+        const ticket = tickets.find((t) => t.id === ticketId);
+        if (ticket) {
+          recordEvent(ticket, { kind: 'seat-retired', by: 'ticket-loop', seat: name, why });
+          ticketsStore.save(team.root, tickets);
+        }
+      } catch (e) {
+        log.error('ticket', `ticket ${ticketId}: the retire of ${name} was not recorded: ${e.message}`);
+      }
+      log.info('ticket', `ticket ${ticketId}: hand ${name} retired (${why}); its worktree and branch are kept`);
+      Promise.resolve(this.archive(name)).catch((e) => {
+        log.error('ticket', `ticket ${ticketId}: retiring ${name} failed: ${e.message}`);
+      });
+    },
+
+    _retireAcceptedHand(team, ticketId) {
+      try {
+        const ticket = this._loadTicket(team, ticketId);
+        if (!ticket || ticket.verdict !== 'ACCEPT' || ticket.loopStep) return;
+        const s = this._finishedHand(team, ticket);
+        if (!s) return;
+        if (this._handMidTurn(s)) { s._retireAtTurnEnd = { team, ticketId }; return; }
+        this._retireFinishedHand(team, ticketId, s.name, 'accepted');
+      } catch (e) {
+        log.error('ticket', `ticket ${ticketId}: its hand was not retired on ACCEPT: ${e.message}`);
+      }
+    },
+
+    _retireHandAtTurnEnd(s) {
+      const due = s._retireAtTurnEnd;
+      if (!due) return;
+      s._retireAtTurnEnd = null;
+      this._retireAcceptedHand(due.team, due.ticketId);
+    },
+
+    _sweepFinishedHands(team, now) {
+      try {
+        const own = this._ownRowFilter(team);
+        for (const t of ticketsStore.read(team.root)) {
+          if (t.state !== 'done' || t.acceptedAt || !own(t)) continue;
+          const accepted = t.verdict === 'ACCEPT' && !t.loopStep;
+          const checking = t.loopStep === 'verify' || t.loopStep === 'review';
+          if (!accepted && !checking) continue;
+          if (checking && t.verifyHold && t.verifyHold.recovery !== 'box') continue;
+          const s = this._finishedHand(team, t);
+          if (!s || this._handMidTurn(s)) continue;
+          if (accepted) {
+            if (now - (s.activityTs || 0) >= HAND_QUIET_MS) this._retireFinishedHand(team, t.id, s.name, 'accepted');
+            continue;
+          }
+          if (s.agentType === 'codex' || !this._proxyPoller) continue;
+          if (warmthNow(this._proxyPoller.snapshot(s.name), now) !== 'cold') continue;
+          this._retireFinishedHand(team, t.id, s.name, `cold in ${t.loopStep}`);
+        }
+      } catch (e) {
+        log.error('ticket', `finished-hand sweep failed for ${team.name}: ${e.message}`);
+      }
+    },
+
+    _reworkHolder(team, ticket) {
+      const seat = this._ticketAssigneeSeat(team, ticket);
+      const s = seat ? this.sessions.get(seat) : null;
+      return s && s._archived ? null : seat;
+    },
+
+    _goneHandOf(team, ticket) {
+      const name = ticket && ticket.assignee;
+      const wt = ticket && ticket.worktree;
+      if (!name || ticket.promotion || name === team.lead) return null;
+      if (!wt || !wt.path || !wt.branch || !fs.existsSync(wt.path)) return null;
+      let rec = null;
+      try { rec = getPersistence().get(name); } catch { rec = null; }
+      if (!rec || rec.ephemeral !== true || !(rec.archivedAt || rec.exitedAt)) return null;
+      const s = this.sessions.get(name);
+      if (s && !s._archived && !s._dead) return null;
+      const roleKey = ticket.role || matchSeatRole(team, name);
+      if (!roleKey || !(team.roles && Object.prototype.hasOwnProperty.call(team.roles, roleKey))) return null;
+      const opener = this.sessions.get(team.lead);
+      if (!opener || !opener.agentType) return null;
+      return this._reworkSeatName(team, roleKey, ticket) ? name : null;
+    },
+
+    _reworkSeatFor(team, ticket, holder, deliveryText) {
+      const unchanged = { seat: holder, replaced: false };
+      try {
+        if (!team || !ticket || holder === team.lead) return unchanged;
+        const gone = !holder;
+        const seat = holder || this._goneHandOf(team, ticket);
+        if (!seat) return unchanged;
         const s = this.sessions.get(seat);
-        if (!s || !s.agentType || s._dead) return unchanged;
-        if (!s.ctxInfo || typeof s.ctxInfo.tok !== 'number') return unchanged;
+        if (!gone && (!s || !s.agentType || s._dead)) return unchanged;
+        if (!gone && (!s.ctxInfo || typeof s.ctxInfo.tok !== 'number')) return unchanged;
         let rec = null;
         try { rec = getPersistence().get(seat); } catch { rec = null; }
         if (!rec || rec.ephemeral !== true) return unchanged;
         const wt = ticket.worktree;
         if (!wt || !wt.path || !wt.branch) return unchanged;
-        let overrides = null;
-        try { overrides = getUiSettings().get().ctxReminderThresholds; } catch { overrides = null; }
-        const nudge = ctxThresholdsFor(s.ctxInfo.model || null, overrides).nudge;
-        if (!(s.ctxInfo.tok >= nudge)) return unchanged;
+        let nudge = null;
+        if (!gone) {
+          let overrides = null;
+          try { overrides = getUiSettings().get().ctxReminderThresholds; } catch { overrides = null; }
+          nudge = ctxThresholdsFor(s.ctxInfo.model || null, overrides).nudge;
+          if (!(s.ctxInfo.tok >= nudge)) return unchanged;
+        }
         const roleKey = ticket.role || matchSeatRole(team, seat);
         if (!roleKey || !(team.roles && Object.prototype.hasOwnProperty.call(team.roles, roleKey))) return unchanged;
         const opener = this.sessions.get(team.lead);
@@ -9847,17 +9957,22 @@ function createTicketMethods(deps, shared) {
             + `every replacement name for role ${roleKey} is taken`);
           return unchanged;
         }
-        const tokens = s.ctxInfo.tok;
+        const tokens = gone ? null : s.ctxInfo.tok;
         const head = gitWorktree.headShaSync(wt.path);
         const range = wt.baseSha ? `git log --oneline ${wt.baseSha}..HEAD` : 'git log --oneline -20';
-        const prefix = `REWORK on a FRESH seat: the previous seat (${seat}) was replaced at ~${Math.round(tokens / 1000)}k `
-          + `tokens. Your branch ${wt.branch}${head ? ` at ${head}` : ''} carries its commits; read \`${range}\`, `
+        const prefix = `REWORK on a FRESH seat: the previous seat (${seat}) was `
+          + `${gone ? 'retired' : `replaced at ~${Math.round(tokens / 1000)}k tokens`}. Your branch ${wt.branch}${head ? ` at ${head}` : ''} carries its commits; read \`${range}\`, `
           + `\`git status\` (the replaced seat may have left uncommitted edits), the diff, and JOURNAL.md in your `
           + `tree before touching anything. Then:\n${deliveryText || ''}\n`;
         try { getPersistence().setWorktree(seat, null); } catch { /* best-effort */ }
-        Promise.resolve(this.archive(seat)).catch((e) => {
-          log.error('intent', `rework seat replacement: archiving ${seat} failed: ${e.message}`);
-        });
+        if (gone) {
+          if (!rec.archivedAt) getPersistence().setArchived(seat, true);
+          (this._capInflight || (this._capInflight = new Set())).add(fresh);
+        } else {
+          Promise.resolve(this.archive(seat)).catch((e) => {
+            log.error('intent', `rework seat replacement: archiving ${seat} failed: ${e.message}`);
+          });
+        }
         ticket.role = roleKey;
         ticket.assignee = fresh;
         const stamps = Array.isArray(ticket.seatReplacements) ? ticket.seatReplacements : [];
@@ -9873,6 +9988,7 @@ function createTicketMethods(deps, shared) {
 
     _seatReplacedClause(r) {
       if (!r || !r.replaced) return '';
+      if (r.tokens == null) return ` — seat ${r.prevSeat} was already retired; ${r.seat} takes over on the same branch and tree`;
       return ` — seat ${r.prevSeat} replaced by ${r.seat} (context ~${Math.round(r.tokens / 1000)}k, `
         + `past the ${Math.round(r.threshold / 1000)}k compact threshold); same branch and tree`;
     },
@@ -9886,11 +10002,11 @@ function createTicketMethods(deps, shared) {
         const ticket = tickets.find((t) => t.id === ticketId);
         if (!ticket) return { ok: false, error: `ticket ${ticketId} is gone` };
         if (ticket.promotion) return this._stopPromotion(team, ticketId, stop || { what: cause, evidence: reason });
-        const seat = this._ticketAssigneeSeat(team, ticket);
+        const seat = this._reworkHolder(team, ticket);
         if (seat && seat === team.lead) {
           return { ok: false, error: `${seat} is holding ${ticket.id} itself — the must-fixes are yours to act on` };
         }
-        if (!seat) {
+        if (!seat && !this._goneHandOf(team, ticket)) {
           return { ok: false, error: `no live seat holds ${ticket.role || ticket.assignee || 'the ticket'} to send the rework to` };
         }
         ticket.state = 'open';
@@ -9970,7 +10086,7 @@ function createTicketMethods(deps, shared) {
 
     // No reviewer teardown here: a review round exists only while the ticket is done, and this path never touches `loopStep`.
     _taskRejectFollowUp(session, team, tickets, ticket, reason, reply) {
-      const seat = this._ticketAssigneeSeat(team, ticket);
+      const seat = this._reworkHolder(team, ticket);
       // Own arm: on a solo board the lead is its own team lead, so folding this into the no-seat arm would claim no live seat holds the role.
       if (seat && seat === team.lead) {
         reply(`error: ${ticket.id} is already open for rework and ${seat} is holding it — `
@@ -9978,7 +10094,7 @@ function createTicketMethods(deps, shared) {
           + `${this._spillRejectedPayload(session, 'task reject', reason)}`);
         return;
       }
-      if (!seat) {
+      if (!seat && !this._goneHandOf(team, ticket)) {
         reply(`error: ${ticket.id} is already open for rework, but no live seat holds `
           + `${ticket.role || ticket.assignee || 'the ticket'} to send the follow-up to`
           + `${this._spillRejectedPayload(session, 'task reject', reason)}`);
@@ -11540,8 +11656,8 @@ function createTicketMethods(deps, shared) {
       delete ticket.mergeError; delete ticket.mergeHold;
       const cancelsMerge = ticket.verdict === 'ACCEPT';
       delete ticket.mergeWaiting; delete ticket.mergeWaitingHold;
-      const seat = this._ticketAssigneeSeat(team, ticket);
-      const rework = (seat && seat !== team.lead)
+      const seat = this._reworkHolder(team, ticket);
+      const rework = seat !== team.lead
         ? this._reworkSeatFor(team, ticket, seat, this._redirectDeliveryText(ticket.id, 'rejected', reason, false, this._isRemoteSeat(seat) ? team.lead : null, { team, ticket, seat }))
         : { seat, replaced: false };
       ticketsStore.save(team.root, tickets);
@@ -12218,7 +12334,7 @@ function createTicketMethods(deps, shared) {
             return downgrade ? { keep: true, why: downgrade.kind } : null;
           };
           const r = await this.destroy(seatName, { beforeRemove }).catch((e) => ({ ok: false, error: e.message }));
-          if (downgrade) downgrade.archived = !!(r && r.live);
+          if (downgrade) downgrade.archived = !!(r && r.live) || !!rec.archivedAt;
           else removed = r || null;
         }
       } else if (seatName && remoteTree) {
@@ -12533,6 +12649,7 @@ function createTicketMethods(deps, shared) {
           this._reconcileTickets(team);
           this._resumeOrphanedVerify(team);
           sweeps.push(this._boxRetrySweep(team, now).catch((e) => log.error('ticket', `box retry sweep failed: ${e.message}`)));
+          this._sweepFinishedHands(team, now);
           this._startCapParked(team, this.sessions.get(team.lead));
           try { this._flushDueRides(this.sessions.get(team.lead), now); } catch (e) { log.error('ticket', `ride backstop for ${team.lead} failed: ${e.message}`); }
         }

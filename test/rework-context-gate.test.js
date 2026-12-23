@@ -716,3 +716,217 @@ for (const arm of [
       'round 2 gets its own nudge — with the stamp left behind this sweep would have skipped the ticket silently');
   });
 }
+
+const HAND = 'team-hand-1';
+const accept = (f) => f.m._saveRoundVerdict(f.team, 't1', 'reviewer', { verdict: 'ACCEPT', mustFix: null, mustFixHeader: false });
+const patch = (f, fields) => {
+  const all = f.tstore.load(f.team.root);
+  Object.assign(all.find((t) => t.id === 't1'), fields);
+  f.tstore.save(f.team.root, all);
+};
+const warmth = (f, state) => {
+  f.m._proxyPoller = { snapshot: () => (state ? { linked: true, ts: Date.now(), warmth: { state, remaining_s: 600 } } : null) };
+};
+const retires = (f) => (f.one().events || []).filter((e) => e.kind === 'seat-retired').map(({ at, ...e }) => e);
+const treeKept = (f, world) => {
+  assert.deepStrictEqual(f.killed, [], 'never killed or destroyed');
+  assert.deepStrictEqual(f.persistence.get(HAND).worktree, { path: world.treePath, branch: 't1-work', main: world.repo },
+    'the seat record still names its tree, which the teardown after the merge reads');
+  const head = execFileSync('git', ['-C', world.treePath, 'rev-parse', 't1-work'], { encoding: 'utf8' }).trim();
+  assert.strictEqual(head, world.head, 'tree and branch are as the hand left them');
+};
+const readyIdle = (opts) => {
+  const world = mkWorld();
+  const f = mkFixture(world);
+  ready(f, world, { tok: UNDER, ...opts });
+  return { world, f };
+};
+
+test('a review ACCEPT retires the hand at once and keeps its tree and branch', () => {
+  const { world, f } = readyIdle();
+  accept(f);
+  assert.strictEqual(f.one().verdict, 'ACCEPT', 'ENTER: the verdict landed');
+  assert.deepStrictEqual(f.archived, [HAND]);
+  assert.deepStrictEqual(retires(f), [{ kind: 'seat-retired', by: 'ticket-loop', seat: HAND, why: 'accepted' }]);
+  treeKept(f, world);
+});
+
+test('a REWORK verdict retires nobody', () => {
+  const { f } = readyIdle();
+  f.m._saveRoundVerdict(f.team, 't1', 'reviewer', { verdict: 'REWORK', mustFix: '1. x', mustFixHeader: true });
+  assert.strictEqual(f.one().verdict, 'REWORK', 'ENTER: the verdict landed');
+  assert.deepStrictEqual(f.archived, []);
+});
+
+test('an ACCEPT that lands mid-turn retires the hand when that turn ends, not before', () => {
+  const { f } = readyIdle();
+  f.m._activity = { lastEventTs: () => null };
+  f.m._maybeFlushInjectQueue = () => {};
+  f.m._drainPendingAtIdle = () => {};
+  f.m.sessions.get(HAND).activityState = 'thinking';
+  accept(f);
+  assert.deepStrictEqual(f.archived, [], 'the turn is not cut off');
+  f.m._sweepFinishedHands(f.team, Date.now());
+  assert.deepStrictEqual(f.archived, [], 'nor by the sweep');
+  f.m._emitActivity(HAND, 'idle', false);
+  assert.deepStrictEqual(f.archived, [], 'a mid-turn idle is not a turn end');
+  f.m._emitActivity(HAND, 'idle', true);
+  assert.deepStrictEqual(f.archived, [HAND]);
+});
+
+test('a turn end after the accepted ticket was sent back retires nobody', () => {
+  const { f } = readyIdle();
+  f.m.sessions.get(HAND).activityState = 'thinking';
+  accept(f);
+  assert.ok(f.m.sessions.get(HAND)._retireAtTurnEnd, 'ENTER: the retire is pending');
+  leadReject(f);
+  assert.strictEqual(f.one().state, 'open', 'ENTER: reopened');
+  f.m.sessions.get(HAND).activityState = 'idle';
+  f.m._retireHandAtTurnEnd(f.m.sessions.get(HAND));
+  assert.deepStrictEqual(f.archived, []);
+});
+
+test('the sweep retires an accepted hand whose turn end was missed, once it has been quiet a minute', () => {
+  const { f } = readyIdle();
+  patch(f, { verdict: 'ACCEPT', loopStep: null });
+  const now = Date.now();
+  f.m.sessions.get(HAND).activityTs = now - 59_000;
+  f.m._sweepFinishedHands(f.team, now);
+  assert.deepStrictEqual(f.archived, []);
+  f.m._sweepFinishedHands(f.team, now + 1_000);
+  assert.deepStrictEqual(f.archived, [HAND]);
+});
+
+for (const step of ['verify', 'review']) {
+  test(`a hand gone cold in ${step} is retired by the ticket sweep and keeps its tree and branch`, async () => {
+    const { world, f } = readyIdle();
+    patch(f, { loopStep: step });
+    f.m._resumeOrphanedVerify = () => {};
+    warmth(f, 'cold');
+    await f.m._sweepTickets();
+    assert.deepStrictEqual(f.archived, [HAND]);
+    assert.deepStrictEqual(retires(f), [{ kind: 'seat-retired', by: 'ticket-loop', seat: HAND, why: `cold in ${step}` }]);
+    treeKept(f, world);
+  });
+}
+
+const COLD_KEEPS = [
+  { what: 'a warm hand', warm: 'warm' },
+  { what: 'a hand whose cache state is unknown', warm: null },
+  { what: 'a cold hand mid-turn', session: { activityState: 'thinking' } },
+  { what: 'a codex hand', session: { agentType: 'codex' } },
+  { what: 'a hand whose ticket is held for it to fix', ticket: { verifyHold: { step: 'verify: commits-on-branch', recovery: 'hand' } } },
+  { what: 'a hand whose ticket verdict is in from an earlier round but is back in verify', warm: 'warm', ticket: { loopStep: 'verify', verdict: 'ACCEPT' } },
+  { what: 'a hand still working its ticket', ticket: { state: 'open', loopStep: null } },
+  { what: 'a hand on a rework that was accepted before', ticket: { state: 'open', loopStep: null, verdict: 'ACCEPT' } },
+  { what: 'a standing assignee', standing: true },
+  { what: 'a seat whose own tree is another branch', record: { worktree: { path: '/elsewhere', branch: 'other' } } },
+  { what: 'the lead', ticket: { assignee: 'lead' } },
+];
+for (const row of COLD_KEEPS) {
+  test(`the sweep keeps ${row.what}`, () => {
+    const { f } = readyIdle({ standing: !!row.standing });
+    warmth(f, 'warm' in row ? row.warm : 'cold');
+    if (row.session) Object.assign(f.m.sessions.get(HAND), row.session);
+    if (row.ticket) patch(f, row.ticket);
+    if (row.record) f.persistence.upsert({ name: HAND, ...row.record });
+    f.persistence.upsert({ name: 'lead', ephemeral: row.what === 'the lead', worktree: { path: '/x', branch: 't1-work' } });
+    f.m._sweepFinishedHands(f.team, Date.now());
+    assert.deepStrictEqual(f.archived, []);
+  });
+}
+
+test('a hand whose ticket is only waiting on the box is retired when cold', () => {
+  const { f } = readyIdle();
+  patch(f, { loopStep: 'verify', verifyHold: { step: 'verify: box', recovery: 'box' } });
+  warmth(f, 'cold');
+  f.m._sweepFinishedHands(f.team, Date.now());
+  assert.deepStrictEqual(f.archived, [HAND]);
+});
+
+test('a standing assignee, and a hand holding another open ticket, survive an ACCEPT', () => {
+  const a = readyIdle({ standing: true }).f;
+  accept(a);
+  assert.strictEqual(a.one().verdict, 'ACCEPT', 'ENTER: the verdict landed');
+  assert.deepStrictEqual(a.archived, []);
+  const b = readyIdle().f;
+  b.tstore.save(b.team.root, [...b.tstore.load(b.team.root),
+    { id: 't2', state: 'open', spec: 'next', assignee: HAND, role: 'hand', openedAt: 3, startedAt: 3, lastActivityAt: 3 }]);
+  accept(b);
+  assert.strictEqual(b.one().verdict, 'ACCEPT', 'ENTER: the verdict landed');
+  assert.deepStrictEqual(b.archived, []);
+});
+
+const REJECTS = [
+  { how: "the lead's reject", run: (f) => leadReject(f, 'the guard is inverted') },
+  { how: "the loop's reject", run: (f) => {
+    const r = f.m._rejectTicketFromLoop(f.team, 't1', 'the guard is inverted', { cause: 'review REWORK' });
+    assert.strictEqual(r.ok, true, r.error);
+    assert.strictEqual(r.seat, FRESH);
+  } },
+];
+const RETIRES = [
+  { when: 'accepted', run: (f) => accept(f) },
+  { when: 'cold in review', run: (f) => { warmth(f, 'cold'); f.m._sweepFinishedHands(f.team, Date.now()); } },
+];
+for (const rt of RETIRES) {
+  for (const rj of REJECTS) {
+    for (const exited of [true, false]) {
+      test(`${rj.how} after a retire (${rt.when}, process ${exited ? 'gone' : 'still exiting'}) starts a fresh hand on the same tree with the must-fixes`, async () => {
+        const { world, f } = readyIdle();
+        const stub = f.m.archive;
+        f.m.archive = async (name) => {
+          await stub(name);
+          if (exited) f.m.sessions.delete(name); else f.m.sessions.get(name)._archived = true;
+        };
+        rt.run(f);
+        assert.deepStrictEqual(f.archived, [HAND], 'ENTER: the hand was retired');
+        rj.run(f);
+        await freshSeatWritten(f);
+        const t = f.one();
+        assert.strictEqual(t.state, 'open');
+        assert.strictEqual(t.assignee, FRESH);
+        assert.deepStrictEqual({ path: t.worktree.path, branch: t.worktree.branch, baseSha: t.worktree.baseSha },
+          { path: world.treePath, branch: 't1-work', baseSha: world.baseSha });
+        assert.deepStrictEqual(f.created.map((c) => [c.name, real(c.cwd)]), [[FRESH, world.treePath]]);
+        const said = f.gated.filter((g) => g.target === FRESH).map((g) => g.body).join('\n');
+        assert.match(said, /previous seat \(team-hand-1\) was retired\./);
+        assert.match(said, /the guard is inverted/, 'the must-fixes');
+        assert.match(said, /the original spec body/, 'the spec replay');
+        assert.ok(said.includes(`WORK IN: ${world.treePath}`), 'the WORK IN line');
+        assert.deepStrictEqual(f.gated.filter((g) => g.target === HAND), [], 'nothing was sent to the retired seat');
+        assert.strictEqual(t.seatReplacements.length, 1);
+        assert.strictEqual(t.seatReplacements[0].prev, HAND);
+      });
+    }
+  }
+}
+
+test('a follow-up must-fix onto a rework whose hand is gone starts a fresh hand', async () => {
+  const { f } = readyIdle();
+  patch(f, { state: 'open', loopStep: null, closedAt: null, reworkRound: 1 });
+  f.persistence.setArchived(HAND, true);
+  f.m.sessions.delete(HAND);
+  leadReject(f, 'one more thing');
+  await freshSeatWritten(f);
+  assert.strictEqual(f.one().assignee, FRESH);
+  assert.match(f.gated.filter((g) => g.target === FRESH).map((g) => g.body).join('\n'), /one more thing/);
+});
+
+const NO_FRESH = [
+  { what: 'a seat not live yet but neither retired nor exited, as at boot', setup: () => {} },
+  { what: 'a standing seat', setup: (f) => { f.persistence.upsert({ name: HAND, ephemeral: false }); f.persistence.setArchived(HAND, true); } },
+  { what: 'a retired seat whose tree is gone', setup: (f, world) => { f.persistence.setArchived(HAND, true); fsReal.rmSync(world.treePath, { recursive: true }); } },
+];
+for (const row of NO_FRESH) {
+  test(`the loop's reject mints no fresh hand for ${row.what}`, async () => {
+    const { world, f } = readyIdle();
+    f.m.sessions.delete(HAND);
+    row.setup(f, world);
+    const r = f.m._rejectTicketFromLoop(f.team, 't1', 'x');
+    assert.match(r.error, /^no live seat holds hand /);
+    await settle();
+    assert.deepStrictEqual(f.created, []);
+    assert.strictEqual(f.one().state, 'done');
+  });
+}

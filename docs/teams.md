@@ -465,6 +465,17 @@ compact threshold of its model row, resolved from the model id in the seat's ctx
 spawned onto the same branch and the same worktree, the must-fixes are delivered
 there, and the reject reply names both seats.
 
+A finished one-shot hand of a worktree ticket is retired without the lead: at
+once when the review says ACCEPT (at its turn end if it is mid-turn), and by the
+minute ticket sweep when its prompt cache reads cold while the ticket is in
+verify or review. The seat is archived; its worktree and branch stay until the
+teardown after the merge, its slot frees, and the ticket's `events` get
+`seat-retired` with why. A cold hand is kept while the ticket has a verify hold
+other than `verify: box`, and codex seats and seats with no cache reading are
+kept until ACCEPT. A standing seat and the lead are never retired this way. A
+later reject starts a fresh hand on the same branch and tree with the
+must-fixes, even when that puts the team one past its hand cap.
+
 **Today that step looks for `scripts/run-tests.js` in the worktree**, spawns it
 with `--reporter=dot`, and reads its summary, not TAP. It also diffs the branch's
 `package.json` dependencies against the root checkout's and refuses on drift.
