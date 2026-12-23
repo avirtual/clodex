@@ -14,6 +14,7 @@ const SYSTEM_SENDER_GLYPHS = {
   wirescope: '∿',
   'deploy-fix': '⚙',
   permission: '⊩',
+  'operator-assistant': '◇',
 };
 
 const SYSTEM_SENDERS = new Set([...Object.keys(SYSTEM_SENDER_GLYPHS), 'clodex', 'user']);

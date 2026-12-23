@@ -10,7 +10,7 @@ const DM_BODY_CAP = 64 * 1024;
 const DM_RETAIN_DAYS_DEFAULT = 90;
 const DM_RETAIN_DAYS_MAX = 3650;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const DM_KINDS = new Set(['dm', 'operator']);
+const DM_KINDS = new Set(['dm', 'operator', 'assistant']);
 const TICKET_HINT_RE = /(?<![A-Za-z0-9_])t\d+(?![A-Za-z0-9_])/;
 
 const SCHEMA = [
