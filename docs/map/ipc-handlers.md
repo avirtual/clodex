@@ -280,8 +280,8 @@
 
 | symbol | purpose | state | calls | pins |
 |---|---|---|---|---|
-| `handle:settings:get` | the stored settings as `settingsView` shows them | ui-settings (read) | settingsView | peer-shell-grant.test.js remote-base-path-pref.test.js default-session-mode.test.js |
-| `settingsView` | an explicit whitelist of a ui-settings record plus catalogs, defaults, env-locked keys and peers with tokens reduced to hasToken; the reply of both settings channels | agent defaults | envLockedSettings, listSpeakVoices, hasRemoteToken, stores.publicPeer | settings-token-redaction.test.js default-session-mode.test.js |
+| `handle:settings:get` | the stored settings as `settingsView` shows them | ui-settings (read) | settingsView | peer-shell-grant.test.js remote-base-path-pref.test.js default-session-mode.test.js settings-token-redaction.test.js |
+| `settingsView` | an explicit whitelist of a ui-settings record plus catalogs, defaults, env-locked keys and peers with tokens reduced to hasToken; the reply of both settings channels | agent defaults | envLockedSettings, listSpeakVoices, hasRemoteToken, stores.publicPeer | unpinned |
 | `handle:setup:state` | the first-run setup marker | setup marker (read) | setupMarker.read | first-run-setup.test.js |
 | `handle:setup:complete` | records the first-run choice (and default session mode unless skipped), throwing on an unknown choice | setup marker, ui-settings defaultSessionMode | stores.SETUP_CHOICES, setupMarker.write | first-run-setup.test.js |
 | `handle:settings:set` | merges a settings patch and resyncs terminal reports, status scripts, wirescope, remote server and peers, replying with `settingsView` | ui-settings | syncTerminalReports, rebuildAllStatusScripts, syncRemoteServer, syncPeerManager, settingsView | terminal-reports-pref.test.js default-session-mode.test.js settings-token-redaction.test.js |
