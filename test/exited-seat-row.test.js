@@ -262,7 +262,7 @@ function mkRenderer({ api = {}, confirmAnswer = true } = {}) {
     rowPasses: () => true,
     fitSessionInBackground: rec('fitSessionInBackground'),
     applyCloneChip: rec('applyCloneChip'),
-    applyTicketBadge: rec('applyTicketBadge'),
+    applyTicketBadge: rec('applyTicketBadge'), ticketSteps: new Map(),
     refreshNewSessionToolGate() {},
     terminalWebglReady: Promise.resolve(),
   };
