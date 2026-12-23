@@ -18,13 +18,13 @@ const LETTER = /[\p{L}\p{N}]/u;
 const NEG = "(?:don'?t|do not|never|no need to|shouldn'?t|should not|mustn'?t|must not|better not)";
 const DIRECT = 'tell|ask|message|msg|ping|notify|remind';
 const OPENER = /^\s*(?:((?:can|could|would|will) you)|please|pls|ok(?:ay)?|and|then|also|now)(?![A-Za-z0-9._-])[\s,]*/i;
-const LOOSE = /^\s*(?:((?:can|could|would|will) you)|please|pls|ok(?:ay)?|and|then|also|now|or|but|instead|actually|no|wait|sorry|maybe|perhaps|just|so|i mean|rather)(?![A-Za-z0-9._-])[\s,]*/i;
+const LOOSE = /^\s*(?:((?:can|could|would|will) you)|please|pls|ok(?:ay)?|and|then|also|now|or|but|instead|actually|no|wait|sorry|maybe|perhaps|just|so|i mean|rather|i\.?e\.?|e\.?g\.?)(?![A-Za-z0-9._-])[\s,]*/i;
 
 const CONDITION = 'if|when|unless|once|until|till|whenever|while|after|before|whatever|wherever|as soon as|as long as|in case|in the event|provided|providing|assuming|given that|only on';
 const FORBIDDEN = 'no circumstances|in no case|at no (?:point|time)|refrain|avoid';
 const HANG_ANY = new RegExp(`\\b(?:${CONDITION}|${NEG}|${FORBIDDEN})(?![a-z])`, 'i');
 const HANG_TAIL = /(?:^|\s)(?:should|must|could|would|might|may|shall|will|can|cannot|wants?|wanted|need|needs|\w+n't)(?:\s+\S+){0,2}\s*$|\b(?:not|to|and|or|that|which|who|just|really|simply|probably|please|say|tell|ask|send)\s*$|[,(\u2013\u2014-]\s*$/i;
-const IF_FRAGMENT = /^\s*(?:(?:and|but|or|so|even|only|also|then|please|ok|okay|well|just)\s+)*(?:if|unless|once|until|when|whenever|only (?:after|on)|as soon as|as long as|in case|provided|providing|assuming)\b(?![^]*(?:,|\bthen\b))/i;
+const IF_FRAGMENT = /^\s*(?:(?:and|but|or|so|even|only|also|then|please|ok|okay|well|just)\s+)*(?:if|unless|once|until|till|after|before|when(?!\s+(?:is|are|was|were|do|does|did|will|can|could|should|would|has|have|had)\b)|whenever|only on|as soon as|as long as|in case|in the event|given that|provided|providing|assuming)\b(?![^]*(?:,|\bthen\b))/i;
 const ABBREVIATED = /(?:^|[\s(,])(?:i\.?e|e\.?g|cf|viz|aka)$/i;
 
 const REPORTS = [
@@ -32,6 +32,8 @@ const REPORTS = [
   'examples?|for instance|e\\.?g|samples?|template|wording|transcript|excerpt|reads|proposed|suggest\\w*|imagine|suppose|supposing|pretend|hypothetical\\w*|sent (?:me|us|this|it|over)|got this',
   "here(?:'s| is| are| goes| comes)|this (?:is|was|came|comes|arrived|just)\\b.*\\b(?:from|by|what|how)|according to|(?:in|words?) (?:his|her|their|from)|as (?:he|she|they) put it",
   "(?:the|an?|my|his|her|their|our|your|its|this|that|another|one|\\w+'s) (?:\\w+ )?(?:text|message|note|reply|prompt|instructions?|e-?mail|mail|letter|comment|response)",
+  "(?:that|these|those|it)(?:'s| is| are| was| were| came| comes| arrived) from|(?:these|those|some) (?:\\w+ )?(?:texts|messages|notes|replies|prompts|instructions|e-?mails|letters|comments|responses)",
+  '(?:text|message|note|reply|prompt|instructions?|e-?mail|mail|letter|comment|response)s? from',
   '(?:read|see|look at|consider|translate|rewrite|rephrase|proofread|correct|edit|summari[sz]e|explain) (?:this|these)|(?:how|what) about (?:this|these)|(?:does|would|is) this',
   "(?:would|could|might|should|will|i'd|i'll|we'd|we'll|going to|want to|plan to) (?:send|say|write|type|tell|ask)",
 ].join('|');
@@ -73,7 +75,10 @@ const BEFORE_TO = /(?:^|\s)(?:said|sent|wrote|written|told|gave|given|made|did|w
 const BREAK = /[,(\n\u2013\u2014]|\s-+\s|\.(?=[A-Z])|\s[/|\u2022\u00B7*]\s|(?<![A-Za-z0-9._-])([Aa][Nn][Dd]|[Tt][Hh][Ee][Nn]|[Bb][Uu][Tt]|[Oo][Rr])(?![A-Za-z0-9._-])/g;
 
 const LABEL_EDGE = new RegExp(`^(?:\\)|${EDGE})`);
-const HERE = new RegExp(`^(?:this (?:machine|mac|computer)|here)(?:(?=\\))|${EDGE})`, 'i');
+const WORD_START = '(?<![A-Za-z0-9._-])';
+const WORD_END = '(?![A-Za-z0-9._-])';
+const THIS_MACHINE = 'this\\s+(?:machine|mac|computer)';
+const HERE = new RegExp(`^(?:${THIS_MACHINE}|here)(?:(?=\\))|${EDGE})`, 'i');
 const TO_MACHINE = /^[\s,(\u2013\u2014-]*@\s*/;
 const ON_MACHINE = /^(?:\s*[,(\u2013\u2014]\s*|\s+-+\s+|\s+)(?:over\s+)?(on|at|in)\s+/i;
 const CONTENT_START = /:|(?<![A-Za-z0-9._-])(?:to|not|that|about|what|when|why|how|who|where|which|whether|if|is|are|for|know)(?![A-Za-z0-9._-])|$/i;
@@ -150,7 +155,7 @@ function clausesOf(text) {
   const add = (body, end) => {
     if (!body.trim()) return;
     const prev = out[out.length - 1];
-    if (prev && (prev.soft ? hangs(prev.text) : prev.end === '.' && IF_FRAGMENT.test(prev.text))) {
+    if (prev && (prev.soft ? hangs(prev.text) : /^[.?!]/.test(prev.end) && IF_FRAGMENT.test(prev.text))) {
       Object.assign(prev, { text: `${prev.text}\n${body}`, end, soft: soft(end) });
     } else out.push({ text: body, end, soft: soft(end) });
   };
@@ -170,7 +175,7 @@ function hangs(text) {
   return HANG_ANY.test(text) || HANG_TAIL.test(text);
 }
 
-function labelAt(s, ctx, here = true) {
+function labelAt(s, ctx) {
   const ids = new Set();
   let length = 0;
   const take = (id, len) => { ids.add(id); length = Math.max(length, len); };
@@ -180,7 +185,7 @@ function labelAt(s, ctx, here = true) {
       if (low.startsWith(l) && LABEL_EDGE.test(s.slice(l.length))) take(n.id, l.length);
     }
   }
-  const local = here && HERE.exec(s);
+  const local = HERE.exec(s);
   if (local) for (const n of ctx.nodes) if (n.local) take(n.id, local[0].length);
   return ids.size ? { ids: [...ids], typed: s.slice(0, length), rest: s.slice(length) } : null;
 }
@@ -203,11 +208,26 @@ function machineAfter(rest, ctx) {
   return /^in$/i.test(on[1]) ? null : typed(bare);
 }
 
+function machinePatterns(nodes) {
+  const labels = [...new Set(nodes.flatMap((n) => [n.label, n.id]).filter((v) => typeof v === 'string' && v.trim()))]
+    .map((v) => plainQuotes(v).trim().replace(/[\\^$.*+?()[\]{}|]/g, '\\$&').replace(/\s+/g, '\\s+'));
+  const known = `${WORD_START}[-._]*(?:${labels.join('|') || '(?!)'})(?![-._]*[A-Za-z0-9])`;
+  const any = `(?:${known}|${WORD_START}(?:${THIS_MACHINE}|here)${WORD_END})`;
+  return {
+    inHead: new RegExp(`${known}|${WORD_START}(?:on|at|in|from)\\s+${THIS_MACHINE}${WORD_END}`, 'i'),
+    addressed: new RegExp(`${WORD_START}@\\s*${any}`, 'i'),
+    aside: new RegExp(`^\\s*[(\\[{<][^)\\]}>]*?${any}|^\\W*(?:right\\s+|over\\s+)?here\\W*(?:to${WORD_END}|$)`, 'i'),
+    relative: new RegExp(`^(?:that|which|who)(?:'s|\\s+(?:is|was|runs|lives|sits))(?:\\s+\\w+){0,2}?\\W+(?:on|at|in|from)\\s+(?:the\\s+)?(?:(?:machine|peer|box|computer)\\s+)?${any}`, 'i'),
+    second: new RegExp(`^\\s*(?:(?:[,(&/+]|and|or|plus|as\\s+well\\s+as|along\\s+with|together\\s+with)\\s*)+(?:@|(?:on|at)\\s+(?:the\\s+)?${any})`, 'i'),
+  };
+}
+
 function strayMachine(rest, ctx) {
-  const head = rest.slice(0, CONTENT_START.exec(rest).index);
-  if (/(?:^|[\s(,])@/.test(head)) return true;
-  for (const m of rest.matchAll(/[\s(,]@\s*/g)) if (labelAt(rest.slice(m.index + m[0].length), ctx)) return true;
-  return [...head.matchAll(/[\s(,\u2013\u2014-]+/g)].slice(0, 6).some((m) => labelAt(rest.slice(m.index + m[0].length), ctx, false));
+  const cut = CONTENT_START.exec(rest).index;
+  const { inHead, addressed, aside, relative } = ctx.machines;
+  if (rest.slice(0, cut).includes('@')) return true;
+  const named = inHead.exec(rest);
+  return (!!named && named.index < cut) || addressed.test(rest) || aside.test(rest) || relative.test(rest.slice(cut));
 }
 
 function joined(rest, name, ctx) {
@@ -240,7 +260,7 @@ function objectAt(s, ctx) {
   if (GROUP_NOUN.test(after) || NUMBERED.test(after) || (m[2] && ctx.has(m[2]))) return as('unclear');
   if (CORRECTION.test(rest)) return as('retracted');
   if (/^\s+nothing\b/i.test(rest)) return as('negated');
-  if (joined(rest, name, ctx)) return as('several');
+  if (joined(rest, name, ctx) || (machine && ctx.machines.second.test(rest))) return as('several');
   return as('seat');
 }
 
@@ -280,7 +300,7 @@ function parseSend(text, question, openers, ctx) {
   return o;
 }
 
-const NO_ROSTER = Object.freeze({ nodes: [], has: () => false, known: () => false });
+const NO_ROSTER = Object.freeze({ nodes: [], machines: machinePatterns([]), has: () => false, known: () => false });
 
 const tokensOf = (text) => (text.match(new RegExp(TOKEN, 'g')) || []).flatMap((t) => [t, t.replace(/\.+$/, '')]);
 
@@ -314,7 +334,7 @@ function addsSeat(text, name, ctx) {
   return !!m && ctx.known(m[1]) && lower(m[1]) !== lower(name || '');
 }
 
-const machineKey =(o) => (o.machine ? o.machine.ids.join('\n') || `?${lower(o.machine.typed)}` : '');
+const machineKey = (o) => (o.machine ? o.machine.ids.join('\n') || `?${lower(o.machine.typed)}` : '');
 const sameTarget = (a, b) => a.t === b.t && (a.t === 'lead' || (lower(a.name) === lower(b.name) && machineKey(a) === machineKey(b)));
 
 function clash(first, o, whole, ctx) {
@@ -370,7 +390,7 @@ function contextOf(roster) {
   for (const w of r.rows) if (!nodes.some((n) => n.id === w.node)) nodes.push({ id: w.node, label: w.node, local: false });
   const names = new Set(r.rows.map((w) => lower(w.seat)));
   const nameOf = (id) => { const n = nodes.find((x) => x.id === id); return !n ? 'a machine' : n.local ? 'this machine' : n.label || n.id; };
-  return { rows: r.rows, nodes, unread: r.unread, nameOf, partial: r.unread.length > 0, has: (n) => names.has(lower(n)), known: (n) => names.has(lower(n)) && !PRONOUNS.has(lower(n)) && !NOT_NAMES.has(lower(n)) };
+  return { rows: r.rows, nodes, machines: machinePatterns(nodes), unread: r.unread, nameOf, partial: r.unread.length > 0, has: (n) => names.has(lower(n)), known: (n) => names.has(lower(n)) && !PRONOUNS.has(lower(n)) && !NOT_NAMES.has(lower(n)) };
 }
 
 const listed = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a.join(''));
