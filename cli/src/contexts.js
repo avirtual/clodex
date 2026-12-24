@@ -2,11 +2,6 @@
 // CLI-owned (deliberately separate from the GUI's peers array). Holds tokens,
 // so it is created 0600 and its mode is checked on read (warn, don't fail, if
 // group/world-readable — the operator may have reasons, but they should know).
-//
-// Resolution precedence (kubectl-style): file(current or --ctx) < env
-// (CLODEX_URL/CLODEX_TOKEN) < flags(--url/--token); an EMPTY selection falls
-// back to the local engine (CLODEX_REMOTE_TOKEN / <userData>/remote.env). A url
-// from env or a flag switches the transport to DIRECT; token overlays alone.
 'use strict';
 
 const fs = require('fs');
@@ -167,10 +162,7 @@ function validateAz(az) {
   if (missing.length) throw new CliError(EXIT.USAGE, `az transport needs ${missing.map((k) => need[k]).join(', ')}`);
 }
 
-// Resolve the effective context: file entry, then env, then flags; nothing at
-// all → the local engine. Returns { url?, ssh?, tunnel?, remotePort?, token,
-// name }, `name` labelling the source ('(flags)' / '(env)' / '(local engine)' / ctx).
-function resolve(store, { ctxName = null, env = process.env, flags = {}, platform = process.platform, home = os.homedir() } = {}) {
+function resolve(store, { ctxName = null, env = process.env, flags = {}, platform = process.platform, home = os.homedir(), warn = () => {} } = {}) {
   let entry = null;
   let label = null;
 
@@ -185,8 +177,13 @@ function resolve(store, { ctxName = null, env = process.env, flags = {}, platfor
   }
 
   // Env layer (CLODEX_URL / CLODEX_TOKEN). A URL switches transport to direct.
-  const envUrl = env.CLODEX_URL && String(env.CLODEX_URL).trim();
-  const envToken = env.CLODEX_TOKEN && String(env.CLODEX_TOKEN).trim();
+  let envUrl = env.CLODEX_URL && String(env.CLODEX_URL).trim();
+  let envToken = env.CLODEX_TOKEN && String(env.CLODEX_TOKEN).trim();
+  if (flags.ctx && (envUrl || envToken)) {
+    if (!flags.url && !flags.ssh) warn(`using the named context "${wanted}"; CLODEX_URL/CLODEX_TOKEN from the environment ignored`);
+    envUrl = '';
+    envToken = '';
+  }
   if (envUrl) { entry = { url: envUrl }; label = '(env)'; }
   if (envToken) { entry = { ...(entry || {}), token: envToken }; if (!envUrl && !label) label = '(env)'; }
 

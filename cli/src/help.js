@@ -568,7 +568,7 @@ function renderIndex() {
   lines.push('  -o json|yaml             machine-stable output on read verbs');
   lines.push('  -h, --help   -V, --version');
   lines.push('');
-  lines.push('ENV (between file and flags; flags win)   CLODEX_URL   CLODEX_TOKEN');
+  lines.push('ENV (between file and flags; flags win; ignored with --ctx)   CLODEX_URL   CLODEX_TOKEN');
   lines.push('');
   lines.push('EXIT CODES  0 ok · 1 server · 2 usage · 3 connect · 4 auth · 5 not found');
   lines.push('');
