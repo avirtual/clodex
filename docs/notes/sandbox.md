@@ -83,3 +83,7 @@ A line matching `BOOTSTRAP_SECRET_RE` (an assignment to a `*PASSWORD*`/`*SECRET*
 
 A delete whose `down` fails because the daemon is unreachable is refused and keeps
 the row: the `restart: always` container would return unmanaged when Docker starts.
+
+## wireVersion
+
+The peer manager polls hello on a fixed cadence and holds nothing until one succeeds, and its first poll fires at registration, before the box listens. `wireVersion` asks the box itself so a healthy box is not reported as unknown.

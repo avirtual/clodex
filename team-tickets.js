@@ -316,11 +316,28 @@ function sandboxDegradedClause(st) {
   return st && st.bootstrap && st.bootstrap.degraded === true ? ' — ENVIRONMENT DEGRADED (setup failed)' : '';
 }
 
-function sandboxVersionClause(peerStatus) {
+function sandboxImageNote(st, report) {
+  if (!st || !st.ref || !st.sha || !report || !report.image) return null;
+  const from = report.image.sha;
+  if (from === st.sha) return null;
+  return { from, text: ` — image is from ${from ? sha8(from) : 'unknown'}, ref is at ${sha8(st.sha)}: run rebuild` };
+}
+
+function sandboxVersionClause(peerStatus, report) {
+  if (report && report.version) return ` · clodex ${report.version}`;
+  const labelled = report && report.image && report.image.version;
+  if (labelled && !(peerStatus && peerStatus.version && peerStatus.online)) {
+    return ` · clodex ${labelled} (from the image label; the box's wire is not answering)`;
+  }
   if (!peerStatus || !peerStatus.version) return ' · clodex version unknown (box not reporting on its wire)';
   return peerStatus.online
     ? ` · clodex ${peerStatus.version}`
     : ` · clodex ${peerStatus.version} (last seen; the box's wire is offline now)`;
+}
+
+async function readBoxReport(box) {
+  if (typeof box.boxReport !== 'function') return null;
+  try { return await box.boxReport(); } catch { return null; }
 }
 
 async function readContainerStartedAt(box) {
@@ -6949,6 +6966,11 @@ function createTicketMethods(deps, shared) {
       return this._bringUpTeamBox(team, { mgr, box, boxId, patch, action, reply });
     },
 
+    _sandboxPeerStatus(boxId) {
+      const pm = typeof getPeerManager === 'function' ? getPeerManager() : null;
+      return pm ? ((pm.statuses() || []).find((p) => p && p.id === boxId) || null) : null;
+    },
+
     async _sandboxVerb(team, box, verb, intent, { relay = false, seat = null } = {}) {
       const boxId = `team-${team.name}`;
       if (verb === 'status') {
@@ -6958,9 +6980,9 @@ function createTicketMethods(deps, shared) {
           const dto = { state: st.state, ports: rows, limits: st.limits, platform: st.platform, bootstrap: st.bootstrap };
           return { reply: `sandbox ${boxId} ${dto.state}${sandboxDegradedClause(dto)}\n${dto.ports.length ? dto.ports.join('\n') : 'ports: none'}\n${sandboxLimitsRow(dto)}\n${sandboxPlatformRow(dto)}${sandboxBootstrapRows(dto)}` };
         }
-        const pm = typeof getPeerManager === 'function' ? getPeerManager() : null;
-        const peer = pm ? ((pm.statuses() || []).find((p) => p && p.id === boxId) || null) : null;
-        return { reply: `sandbox ${boxId} ${st.state}${sandboxRefClause(st)}${sandboxPortClause(st)}${sandboxVersionClause(peer)}${sandboxDegradedClause(st)}\n${rows.length ? rows.join('\n') : 'ports: none'}\n${sandboxLimitsRow(st)}\n${sandboxPlatformRow(st)}${sandboxBootstrapRows(st)}` };
+        const report = await readBoxReport(box);
+        const stale = sandboxImageNote(st, report);
+        return { reply: `sandbox ${boxId} ${st.state}${sandboxRefClause(st)}${stale ? stale.text : ''}${sandboxPortClause(st)}${sandboxVersionClause(this._sandboxPeerStatus(boxId), report)}${sandboxDegradedClause(st)}\n${rows.length ? rows.join('\n') : 'ports: none'}\n${sandboxLimitsRow(st)}\n${sandboxPlatformRow(st)}${sandboxBootstrapRows(st)}` };
       }
       if (verb === 'restart') {
         const r = await box.restart();
@@ -7147,7 +7169,11 @@ function createTicketMethods(deps, shared) {
       const leadResult = results.find((r) => r.name === team.lead);
       const ready = results.filter((r) => r.name !== team.lead && r.state !== 'failed').map((r) => r.name);
 
-      reply(`sandbox ${boxId} ${action} @ ${sha8(record.sha)}${sandboxRefClause(record)}`
+      const report = await readBoxReport(box);
+      const stale = sandboxImageNote(record, report);
+      reply(`sandbox ${boxId} ${action} @ ${stale ? (stale.from ? sha8(stale.from) : 'unknown') : sha8(record.sha)}${sandboxRefClause(record)}`
+        + `${stale ? stale.text : ''}`
+        + `${sandboxVersionClause(this._sandboxPeerStatus(boxId), report)}`
         + `${sandboxPortClause({ ports })}`
         + ` · healthy in ${Math.round((health.ms || 0) / 1000)}s`
         + `${recreatedClause(startedBefore, startedAfter)}`
