@@ -287,8 +287,8 @@ for (const [where, drive] of [
 ]) {
   test(`t3065: a failing name that holds the checkout path still matches on a linked root, pre-merge checkout ${where}`, { skip: asRoot }, async () => {
     const c = preMergeRun('namesItsPath', 'namesItsPath');
-    const real = fsReal.realpathSync(c.repo.dir);
     await drive(c);
+    const real = fsReal.realpathSync(c.repo.dir);
     assert.strictEqual(holdOf(c.repo).cause.code, 'trunk-red');
     assert.strictEqual(c.f.masterHead(), git(c.repo.dir, ['log', '--merges', '-1', '--format=%H', '--grep=^Merge t1:', 'master']));
     assert.deepStrictEqual(history(c.repo).filter((l) => l.how === 'pre-merge').map((l) => l.result.failing), [[`${real}/a.test.js`]]);
