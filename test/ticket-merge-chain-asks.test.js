@@ -149,3 +149,90 @@ test('t3036: _requeueWaitingMerges — a held trunk is verified again while a dr
   const told = holdNotes(c.f).slice(c.before).filter((g) => /old-lead \(not running now\) asked for/.test(g.body));
   assert.deepStrictEqual(told.map((g) => [g.target, /The loop now runs/.test(g.body)]), [['lead', false]]);
 });
+
+test('t3039: _tellDroppedVerify — a lead who was told that the loop could not run the suite is not then told that it runs it now', async () => {
+  const c = await queuedVerify();
+  c.stopApp();
+  askOver(c, () => ({ by: 'old-lead' }));
+  const record = holdOf(c.repo);
+  fs.writeFileSync(holdFile(c.repo), JSON.stringify({ ...record, cause: { ...record.cause, code: 'restart' } }));
+  fs.writeFileSync(path.join(c.repo.dir, 'base.txt'), 'changed by hand\n');
+  const asked = c.asked();
+  const clock = bootClock(c, { run: false });
+  const booted = bootLoop(c.f);
+  for (let i = 0; i < 400 && !holdOf(c.repo).cause.refusalTold; i += 1) await realGit.git(process.cwd(), ['--version']);
+  assert.deepStrictEqual([c.asked(), holdOf(c.repo).state, holdOf(c.repo).cause.code, holdOf(c.repo).cause.refusalTold, clock.waits.length], [asked, 'unverified', 'restart', true, 1], 'ENTER: refused and told, and the ask still waits');
+  clock.now += 24 * 60 * 60 * 1000;
+  clock.step();
+  await booted;
+  const notes = holdNotes(c.f).slice(c.before);
+  assert.deepStrictEqual(notes.map((g) => [g.target, /the loop could not run the suite on master again by itself: .* has uncommitted changes/.test(g.body), /old-lead \(not running now\) asked for/.test(g.body), /The loop now runs/.test(g.body)]),
+    [['lead', true, false, false], ['lead', false, true, false]]);
+});
+
+const ASKER = { by: 'old-lead', trigger: 'verify', ticket: 't1' };
+async function owedAsker(over = {}) {
+  const c = undecidedMerge({ fallback: 'hold' }, { bootTeams: true });
+  await c.run();
+  const { f, repo } = c;
+  const record = holdOf(repo);
+  c.record = { ...record, cause: { ...record.cause, code: 'restart' } };
+  c.put = (r, target) => fs.writeFileSync(holdFile(repo, target), JSON.stringify(r));
+  c.put({ ...c.record, cause: { ...c.record.cause, asker: ASKER }, ...over });
+  const from = f.gated.length;
+  c.told = () => f.gated.slice(from).filter((g) => /the suite run .* asked for on/.test(g.body));
+  c.begun = [];
+  const real = f.m._reverifyAtBoot;
+  f.m._reverifyAtBoot = function begin(key, ...a) {
+    c.begun.push([path.basename(key.ref), c.told().length]);
+    return key.ref.endsWith('/master') ? real.call(this, key, ...a) : Promise.resolve();
+  };
+  c.relaunch = async () => { await bootLoop(f); await f.m._mergeChain; };
+  return c;
+}
+const STALE = /^\[ticket t1 MERGE HOLD\] the suite run old-lead \(not running now\) asked for on master did not end its hold: .*\[agent:task verify t1\]/;
+
+test('t3039: _requeueWaitingMerges — a gone asker delays only the re-check of the trunk it asked about; the lead is told once, before that re-check, and the next start waits on nothing', async () => {
+  const c = await owedAsker();
+  c.put(c.record, 'zeta');
+  const asked = c.asked();
+  const clock = bootClock(c, { run: false });
+  const booted = c.relaunch();
+  for (let i = 0; i < 400 && !c.begun.length; i += 1) await realGit.git(process.cwd(), ['--version']);
+  assert.deepStrictEqual([c.begun, clock.now, clock.waits.length, c.told(), holdOf(c.repo).cause.asker], [[['zeta', 0]], 0, 1, [], ASKER]);
+  clock.now += 24 * 60 * 60 * 1000;
+  clock.step();
+  await booted;
+  assert.deepStrictEqual(c.begun, [['zeta', 0], ['master', 1]]);
+  assert.deepStrictEqual(c.told().map((g) => [g.target, STALE.test(g.body), /by itself, once, and reports the result; /.test(g.body)]), [['lead', true, true]], JSON.stringify(c.told()));
+  assert.deepStrictEqual([c.asked(), holdOf(c.repo).cause.code, 'asker' in holdOf(c.repo).cause], [asked + 1, 'runner-undecided', false]);
+  const then = clock.now;
+  await c.relaunch();
+  assert.deepStrictEqual([c.told().length, clock.now, clock.waits], [1, then, []]);
+});
+
+test('t3039: _keepUnverifiedMerge — a notice that reached neither the asker nor the lead is still owed after the re-check, and the next start gives it', async () => {
+  const c = await owedAsker();
+  bootClock(c, { run: true });
+  const { m } = c.f;
+  const real = m._gatedDeliver;
+  const refused = [];
+  m._gatedDeliver = (to, from, body, ...a) => { if (!/old-lead \(not running now\)/.test(body)) return real(to, from, body, ...a); refused.push(to); return { error: 'not there' }; };
+  await c.relaunch();
+  assert.deepStrictEqual([refused, holdOf(c.repo).cause.code, holdOf(c.repo).cause.asker, c.told()], [['lead'], 'runner-undecided', ASKER, []]);
+  m._gatedDeliver = real;
+  await c.relaunch();
+  await c.relaunch();
+  assert.deepStrictEqual([c.told().map((g) => g.target), 'asker' in holdOf(c.repo).cause], [['lead'], false]);
+});
+
+test('t3039: _normaliseDeadHold — a notice still owed when the loop\'s own re-check is cut short is given at the next start', async () => {
+  const c = await owedAsker();
+  const { owner, cause } = holdOf(c.repo);
+  c.f.seat('old-lead');
+  c.put({ ...c.record, state: 'verifying', cause, owner: { ...owner, instance: 'stopped', trigger: 'boot', by: 'ticket-loop' }, auto: { crash: 1 } });
+  await c.relaunch();
+  assert.deepStrictEqual([c.begun, holdOf(c.repo).cause.code], [[], 'crash'], 'ENTER: the run that was cut short is over');
+  assert.deepStrictEqual(c.told().map((g) => [g.target, /the suite run you asked for on master/.test(g.body)]), [['old-lead', true]]);
+  assert.strictEqual('asker' in holdOf(c.repo).cause, false);
+});
