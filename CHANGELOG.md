@@ -10,7 +10,6 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Ticket teardown: `task accept` keeps a worktree that holds untracked files even when git is set to hide them, and one whose checked-out commit is on no branch.
 
 ## Unreleased
 
@@ -19,6 +18,7 @@ blocks a release.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
+- Ticket teardown: `task accept` keeps a worktree that holds untracked files even when git is set to hide them, and one whose checked-out commit is on no branch.
 
 ## 5.285.0 — 2026-12-24
 
