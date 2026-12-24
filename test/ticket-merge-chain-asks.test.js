@@ -192,7 +192,7 @@ async function owedAsker(over = {}) {
 }
 const STALE = /^\[ticket t1 MERGE HOLD\] the suite run old-lead \(not running now\) asked for on master did not end its hold: .*\[agent:task verify t1\]/;
 
-test('t3039: _requeueWaitingMerges — a gone asker delays only the re-check of the trunk it asked about; the lead is told once, before that re-check, and the next start waits on nothing', async () => {
+test('t3039: _requeueWaitingMerges, _tellStaleAsker — a gone asker delays only the re-check of the trunk it asked about; the lead is told once, before that re-check, and the next start waits on nothing', async () => {
   const c = await owedAsker();
   c.put(c.record, 'zeta');
   const asked = c.asked();
