@@ -23,31 +23,31 @@ async function stored(field, value, patch) {
 }
 
 const ROWS = [
-  ['extraArgs', ARGS, ARGS, [], [], []],
-  ['proxy', 'http://proxy.example:7800', 'http://proxy.example:7800', null, null, false, false],
-  ['agents', ['reviewer'], ['reviewer'], [], [], []],
-  ['denyBuiltins', ['Explore'], ['Explore'], [], [], []],
-  ['disabledTools', ['WebFetch'], ['WebFetch'], [], [], []],
-  ['disabledSkills', ['grok'], ['grok'], [], [], []],
-  ['injectSkills', ['grok'], ['grok'], [], [], []],
-  ['systemPrompt', 'be brief', 'be brief', '', null, null],
-  ['systemPromptFile', 'sys.md', 'sys.md', '', null, null],
-  ['appendPromptFiles', ['more.md'], ['more.md'], [], [], []],
-  ['intents', ['dm'], ['dm'], [], [], null, undefined],
-  ['execCommands', ['run-tests'], ['run-tests'], [], undefined, undefined],
-  ['mcpServers', ['docs'], ['docs'], [], undefined, undefined],
-  ['env', { FOO: 'bar' }, { FOO: 'bar' }, {}, undefined, undefined],
-  ['plugins', ['notes'], ['notes'], [], [], null, undefined],
-  ['effort', 'high', 'high', '', null, null],
-  ['io', 'stream', 'stream', 'pty', 'pty', null, 'stream'],
-  ['noWire', true, true, false, undefined, null, true],
+  ['extraArgs', ARGS, [], [], []],
+  ['proxy', 'http://proxy.example:7800', false, false, null],
+  ['agents', ['reviewer'], [], [], []],
+  ['denyBuiltins', ['Explore'], [], [], []],
+  ['disabledTools', ['WebFetch'], [], [], []],
+  ['disabledSkills', ['grok'], [], [], []],
+  ['injectSkills', ['grok'], [], [], []],
+  ['systemPrompt', 'be brief', '', null, null],
+  ['systemPromptFile', 'sys.md', '', null, null],
+  ['appendPromptFiles', ['more.md'], [], [], []],
+  ['intents', ['dm'], [], [], undefined],
+  ['execCommands', ['run-tests'], [], undefined, undefined],
+  ['mcpServers', ['docs'], [], undefined, undefined],
+  ['env', { FOO: 'bar' }, {}, undefined, undefined],
+  ['plugins', ['notes'], [], [], undefined],
+  ['effort', 'high', '', null, null],
+  ['io', 'stream', 'pty', 'pty', 'stream'],
+  ['noWire', true, false, undefined, true],
 ];
 
-for (const [field, value, absent, empty, emptyWant, nil, nilWant = emptyWant] of ROWS) {
+for (const [field, value, empty, emptyWant, nullWant] of ROWS) {
   test(`t3107: ${field} — absent keeps the stored value, empty and null as tabled`, async () => {
-    assert.deepStrictEqual(await stored(field, value, {}), absent, 'absent');
+    assert.deepStrictEqual(await stored(field, value, {}), value, 'absent');
     assert.deepStrictEqual(await stored(field, value, { [field]: empty }), emptyWant, 'empty');
-    assert.deepStrictEqual(await stored(field, value, { [field]: nil }), nilWant, 'null');
+    assert.deepStrictEqual(await stored(field, value, { [field]: null }), nullWant, 'null');
   });
 }
 
