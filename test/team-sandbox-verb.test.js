@@ -83,7 +83,7 @@ function mkFakeManager({ boxes = [], ports = { web: 7810, wire: 7820 }, startedA
 // The seeding half is driven through a fake fetch that RECORDS every request —
 // url, method, headers and the literal body — because what the handler must get
 // right is the request sequence, not a return value it could fake past.
-function mkFakeFetch({ sessions = [], post } = {}) {
+function mkFakeFetch({ sessions = [], post, get } = {}) {
   const requests = [];
   const reply = (status, body) => ({
     status,
@@ -93,6 +93,7 @@ function mkFakeFetch({ sessions = [], post } = {}) {
   const fetch = async (url, init = {}) => {
     const method = (init.method || 'GET').toUpperCase();
     requests.push({ url, method, headers: init.headers || {}, body: init.body ? JSON.parse(init.body) : null });
+    if (method === 'GET' && get) return reply(get.status, get.body);
     if (method === 'GET') return reply(200, { ok: true, sessions: sessions.map((name) => ({ name })) });
     const name = requests[requests.length - 1].body.name;
     const out = post ? post(name) : null;
@@ -1122,6 +1123,19 @@ test('up on an unlabelled image says the commit is unknown', async () => {
   await fire(b, b.lead, { action: 'up' });
   assert.ok(b.last().includes('up @ unknown (ref master) — image is from unknown, ref is at abcdef12: run rebuild'), b.last());
 });
+
+for (const [label, opts] of [
+  ['seeding is refused', { get: { status: 503, body: { error: 'Refusing to serve' } } }],
+  ['health fails', { healthResult: { ok: false, error: 'box never healthy' } }],
+  ['setup degraded', { statusResult: { state: 'running', ref: 'master', sha: REF_SHA, ports: { web: 7810, wire: 7820 }, bootstrap: { degraded: true, setup: { exit: 1, at: 'now' } } } }],
+]) {
+  test(`up on an unlabelled image where ${label} still says run rebuild`, async () => {
+    const b = mkBox({ boxReport: imageOf(null), ...opts });
+    await fire(b, b.lead, { action: 'up' });
+    assert.ok(/error:|DEGRADED/.test(b.last()), b.last());
+    assert.ok(b.last().includes('image is from unknown, ref is at abcdef12: run rebuild'), b.last());
+  });
+}
 
 test('up on an image built from the ref commit names it and the version the box answers', async () => {
   const b = mkBox({ boxReport: { image: { sha: REF_SHA, version: '5.1.0' }, version: '5.2.0' } });

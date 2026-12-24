@@ -7124,6 +7124,8 @@ function createTicketMethods(deps, shared) {
       if (r && r.peerRegistered === false) reply(`peer NOT registered: ${r.peerError}`);
       const st = await box.status();
       const startedAfter = await readContainerStartedAt(box);
+      const early = sandboxImageNote(st, await readBoxReport(box));
+      const imageNote = early ? early.text : '';
       const ports = (st && st.ports) || (r && r.ports) || {};
       const token = box.remoteToken();
       let shipped;
@@ -7150,11 +7152,11 @@ function createTicketMethods(deps, shared) {
       const configured = normalizeBootstrap(box.getConfig().bootstrap);
       const healthMs = configured.packages.length || configured.setup ? HEALTH_TIMEOUT_MS + SETUP_TIMEOUT_S * 1000 : HEALTH_TIMEOUT_MS;
       const health = await box.waitHealthy(healthMs);
-      if (!health || health.ok === false) { reply(`error: ${(health && health.error) || 'health check failed'}`); return { ok: false }; }
+      if (!health || health.ok === false) { reply(`error: ${(health && health.error) || 'health check failed'}${imageNote}`); return { ok: false }; }
       const booted = await box.status();
       const setupRec = booted && booted.bootstrap && booted.bootstrap.degraded ? (booted.bootstrap.setup || {}) : null;
       if (setupRec) {
-        reply(`box ${boxId} is up but ENVIRONMENT DEGRADED: setup failed exit ${setupRec.exit == null ? '?' : setupRec.exit} at ${setupRec.at || '?'} — no seats seeded; fix the script ([agent:team sandbox bootstrap show setup]) and [agent:team sandbox rebuild], or Start without hooks from the Sandbox panel`);
+        reply(`box ${boxId} is up but ENVIRONMENT DEGRADED: setup failed exit ${setupRec.exit == null ? '?' : setupRec.exit} at ${setupRec.at || '?'} — no seats seeded; fix the script ([agent:team sandbox bootstrap show setup]) and [agent:team sandbox rebuild], or Start without hooks from the Sandbox panel${imageNote}`);
         return { ok: false, degraded: true };
       }
 
@@ -7165,7 +7167,7 @@ function createTicketMethods(deps, shared) {
       const seeded = await seedSandboxSessions({
         wireUrl: record.wireUrl, token, seeds, optional: [team.lead], fetch: seedFetch,
       });
-      if (!seeded || seeded.ok === false) { reply(`error: ${(seeded && seeded.error) || 'seeding failed'}`); return { ok: false }; }
+      if (!seeded || seeded.ok === false) { reply(`error: ${(seeded && seeded.error) || 'seeding failed'}${imageNote}`); return { ok: false }; }
       const results = seeded.results || [];
       const leadResult = results.find((r) => r.name === team.lead);
       const ready = results.filter((r) => r.name !== team.lead && r.state !== 'failed').map((r) => r.name);
