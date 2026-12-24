@@ -158,7 +158,7 @@ test('t3032: _waitRunnerRetry — a restart asked for during the wait is not hel
     if (s.waits.length === 1) hold.onWaitEvent({ phase: 'armed', requesters: ['lead'] });
     if (s.waits.length === 6) { seen.push(s.asked, hold.active(), c.f.m.inFlightRestartHolds()); delete c.f.deps.hostHold; }
   };
-  await c.run();
+  await c.f.m._onMergeChain({ team: 'team', ticketId: 't1' }, 'the merge', c.run);
   assert.deepStrictEqual(seen, [1, true, []]);
   assert.deepStrictEqual([s.asked, c.f.esc().length, c.f.landed().length], [2, 0, 1]);
 });
@@ -229,11 +229,12 @@ for (const [verb, state] of [['reject', 'open'], ['respec', 'open'], ['cancel', 
   test(`t3032: a ${verb} during a candidate wait ends it at once`, async () => {
     const { c, s } = candidate(['refuse']);
     s.pauseAt = 1;
-    const done = c.run();
+    let ended = false;
+    c.run().then(() => { ended = true; });
     await until(() => s.paused.length);
     const call = { reject: '_taskReject', respec: '_taskRespec', cancel: '_taskCancel' }[verb];
     c.f.m[call](c.f.m.sessions.get('lead'), c.f.team, { type: 'task', sub: verb, id: 't1', body: 'another way' }, () => {});
-    await done;
+    await until(() => ended);
     const row = c.f.one();
     assert.deepStrictEqual([s.asked, s.paused.length, row.state, row.mergeRetry, row.mergeWaiting, c.f.masterHead(), c.f.esc().length, c.scratch()], [1, 1, state, undefined, undefined, c.before, 0, [1, 0]]);
   });
