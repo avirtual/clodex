@@ -19,7 +19,7 @@ const { testMergeHold } = require('./lib/merge-hold-fixture');
 
 const ROOT = path.join(__dirname, '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'release.sh');
-const e2eTest = aheadTests(4);
+const ahead = aheadTests(4);
 
 // Pulled out of release.sh by anchor, so a change to the script that does not
 // update these tests fails HERE rather than during a release.
@@ -541,7 +541,7 @@ async function diedAt(where, die) {
 const diedAtPush = () => diedAt('push', (fx) => fx.run({ FAKE_PUSH_FAIL: '1' }));
 const diedAtGh = () => diedAt('gh', (fx) => fx.run({ FAKE_GH_CREATE: 'fail' }));
 
-e2eTest('release e2e: gh failing 3x keeps the notes, publishes the image, and names the three follow-ups', async () => {
+test('release e2e: gh failing 3x keeps the notes, publishes the image, and names the three follow-ups', ahead(async () => {
   const fx = await diedAtGh();
   try {
     const res = fx.first;
@@ -556,9 +556,9 @@ e2eTest('release e2e: gh failing 3x keeps the notes, publishes the image, and na
     assert.match(res.calls, /^publish-image\.sh 1\.0\.1$/m, 'the image depends only on the pushed tag');
     assert.doesNotMatch(res.calls, /^prune-releases\.sh/m);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: CLODEX_RELEASE_NO_REVIEW=1 without a CLEAN pre-release marker for HEAD dies before any release', async () => {
+test('release e2e: CLODEX_RELEASE_NO_REVIEW=1 without a CLEAN pre-release marker for HEAD dies before any release', ahead(async () => {
   const fx = releaseFixture();
   try {
     const res = await fx.run({ CLODEX_RELEASE_NO_REVIEW: '1' });
@@ -566,9 +566,9 @@ e2eTest('release e2e: CLODEX_RELEASE_NO_REVIEW=1 without a CLEAN pre-release mar
     assert.match(res.stderr, /no CLEAN pre-release review covers HEAD/);
     assert.ok(!/^gh release create /m.test(res.calls), res.calls);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: CLODEX_RELEASE_NO_REVIEW=1 with the CLEAN marker for HEAD releases and names the review', async () => {
+test('release e2e: CLODEX_RELEASE_NO_REVIEW=1 with the CLEAN marker for HEAD releases and names the review', ahead(async () => {
   const fx = releaseFixture();
   try {
     const logs = path.join(fx.home, '.clodex', 'logs');
@@ -578,9 +578,9 @@ e2eTest('release e2e: CLODEX_RELEASE_NO_REVIEW=1 with the CLEAN marker for HEAD 
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stdout, /pre-release review CLEAN for HEAD: Pre-release review staging-x: CLEAN/);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a resumed CLODEX_RELEASE_NO_REVIEW=1 release accepts the marker of the reviewed commit HEAD^', async () => {
+test('release e2e: a resumed CLODEX_RELEASE_NO_REVIEW=1 release accepts the marker of the reviewed commit HEAD^', ahead(async () => {
   const fx = await diedAtPush();
   try {
     assert.strictEqual(fx.first.status, 1, 'ENTER: the first run dies at the push');
@@ -593,9 +593,9 @@ e2eTest('release e2e: a resumed CLODEX_RELEASE_NO_REVIEW=1 release accepts the m
     assert.match(res.stdout, /pre-release review CLEAN for the reviewed commit/);
     assert.match(res.calls, /^gh release create v1\.0\.1 /m);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a resumed CLODEX_RELEASE_NO_REVIEW=1 release refuses a marker for the bump commit itself', async () => {
+test('release e2e: a resumed CLODEX_RELEASE_NO_REVIEW=1 release refuses a marker for the bump commit itself', ahead(async () => {
   const fx = await diedAtPush();
   try {
     assert.strictEqual(fx.first.status, 1, 'ENTER: the first run dies at the push');
@@ -607,9 +607,9 @@ e2eTest('release e2e: a resumed CLODEX_RELEASE_NO_REVIEW=1 release refuses a mar
     assert.match(res.stderr, /no CLEAN pre-release review covers the reviewed commit/);
     assert.ok(!/^gh release create /m.test(res.calls), res.calls);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: CLODEX_RELEASE_NO_REVIEW=1 refuses a notes file even with the CLEAN marker for HEAD', async () => {
+test('release e2e: CLODEX_RELEASE_NO_REVIEW=1 refuses a notes file even with the CLEAN marker for HEAD', ahead(async () => {
   const fx = releaseFixture();
   try {
     const logs = path.join(fx.home, '.clodex', 'logs');
@@ -622,9 +622,9 @@ e2eTest('release e2e: CLODEX_RELEASE_NO_REVIEW=1 refuses a notes file even with 
     assert.match(res.stderr, /cannot ship a notes file/);
     assert.ok(!/^gh release create /m.test(res.calls), res.calls);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a failed push dies naming git push origin master <tag>', async () => {
+test('release e2e: a failed push dies naming git push origin master <tag>', ahead(async () => {
   const fx = await diedAtPush();
   try {
     const res = fx.first;
@@ -633,9 +633,9 @@ e2eTest('release e2e: a failed push dies naming git push origin master <tag>', a
     assert.ok(res.stderr.includes('git push origin master v1.0.1'), res.stderr);
     assert.ok(res.stderr.includes('scripts/publish-image.sh 1.0.1'), res.stderr);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a re-run after a failed push resumes from the local tag without bumping again', async () => {
+test('release e2e: a re-run after a failed push resumes from the local tag without bumping again', ahead(async () => {
   const fx = await diedAtPush();
   try {
     assert.strictEqual(fx.first.status, 1, 'ENTER: the first run dies at the push');
@@ -649,9 +649,9 @@ e2eTest('release e2e: a re-run after a failed push resumes from the local tag wi
     assert.match(res.calls, /^gh release create v1\.0\.1 /m);
     assert.strictEqual(fx.g('tag', '--points-at', 'HEAD').trim(), 'v1.0.1');
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a resume with no DMG left in dist/ rebuilds it', async () => {
+test('release e2e: a resume with no DMG left in dist/ rebuilds it', ahead(async () => {
   const fx = await diedAtPush();
   try {
     assert.strictEqual(fx.first.status, 1, 'ENTER: the first run dies at the push');
@@ -662,9 +662,9 @@ e2eTest('release e2e: a resume with no DMG left in dist/ rebuilds it', async () 
     assert.match(res.calls, /^npm run dist:mac/m, 'the missing DMG is rebuilt');
     assert.match(res.calls, /^gh release create v1\.0\.1 dist\/Clodex-1\.0\.1-arm64\.dmg /m);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: tag on origin with no gh release resumes the gh step with the kept notes', async () => {
+test('release e2e: tag on origin with no gh release resumes the gh step with the kept notes', ahead(async () => {
   const fx = await diedAtGh();
   try {
     assert.notStrictEqual(fx.first.status, 0, 'ENTER: the first run dies at gh');
@@ -677,7 +677,7 @@ e2eTest('release e2e: tag on origin with no gh release resumes the gh step with 
     assert.match(res.calls, /^gh release create v1\.0\.1 dist\/Clodex-1\.0\.1-arm64\.dmg --title v1\.0\.1 — Theme /m);
     assert.match(fs.readFileSync(path.join(fx.state, 'notes-seen'), 'utf-8'), /KEPT-MARKER/);
   } finally { fx.cleanup(); }
-});
+}));
 
 const diedInPublishImage = () => diedAt('publish-image', (fx) => {
   fs.writeFileSync(path.join(fx.repo, 'scripts', 'publish-image.sh'), [
@@ -697,7 +697,7 @@ function assertDiedInPublishImage({ first }) {
   assert.match(first.calls, /^publish-image\.sh 1\.0\.1$/m);
 }
 
-e2eTest('release e2e: a re-run after a death past gh release create resumes the post-release steps for the same version', async () => {
+test('release e2e: a re-run after a death past gh release create resumes the post-release steps for the same version', ahead(async () => {
   const fx = await diedInPublishImage();
   try {
     assertDiedInPublishImage(fx);
@@ -714,9 +714,9 @@ e2eTest('release e2e: a re-run after a death past gh release create resumes the 
     assert.match(res.calls, /^publish-image\.sh 1\.0\.1$/m);
     assert.match(res.calls, /^cloud-review\.sh v1\.0\.0 v1\.0\.1$/m);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a post-release resume of a release with no DMG asset re-uploads it with --clobber', async () => {
+test('release e2e: a post-release resume of a release with no DMG asset re-uploads it with --clobber', ahead(async () => {
   const fx = await diedInPublishImage();
   try {
     assertDiedInPublishImage(fx);
@@ -729,9 +729,9 @@ e2eTest('release e2e: a post-release resume of a release with no DMG asset re-up
     assert.doesNotMatch(res.calls, /^gh release create /m);
     assert.match(res.calls, /^publish-image\.sh 1\.0\.1$/m);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a post-release resume with no DMG asset and none in dist/ dies naming the rebuild', async () => {
+test('release e2e: a post-release resume with no DMG asset and none in dist/ dies naming the rebuild', ahead(async () => {
   const fx = await diedInPublishImage();
   try {
     assertDiedInPublishImage(fx);
@@ -741,9 +741,9 @@ e2eTest('release e2e: a post-release resume with no DMG asset and none in dist/ 
     assert.match(res.stderr, /no DMG asset .* run npm run dist:mac, then re-run scripts\/release\.sh/);
     assert.doesNotMatch(res.calls, /^gh release (create|upload) /m);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a gh resume with no kept notes publishes the stamped CHANGELOG section', async () => {
+test('release e2e: a gh resume with no kept notes publishes the stamped CHANGELOG section', ahead(async () => {
   const fx = await diedAtGh();
   try {
     assert.notStrictEqual(fx.first.status, 0, 'ENTER: the first run dies at gh');
@@ -754,9 +754,9 @@ e2eTest('release e2e: a gh resume with no kept notes publishes the stamped CHANG
     assert.match(seen, /- the pending change/);
     assert.doesNotMatch(seen, /^## /m);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a resume beside a stale older DMG hands gh the current version\'s DMG', async () => {
+test('release e2e: a resume beside a stale older DMG hands gh the current version\'s DMG', ahead(async () => {
   const fx = await diedAtPush();
   try {
     assert.strictEqual(fx.first.status, 1, 'ENTER: the first run dies at the push');
@@ -766,9 +766,9 @@ e2eTest('release e2e: a resume beside a stale older DMG hands gh the current ver
     assert.doesNotMatch(res.calls, /^npm run dist:mac/m, 'ENTER: the 1.0.1 DMG was reused');
     assert.match(res.calls, /^gh release create v1\.0\.1 dist\/Clodex-1\.0\.1-arm64\.dmg /m, res.calls);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a gh resume that dies before the commit step does not claim a rollback', async () => {
+test('release e2e: a gh resume that dies before the commit step does not claim a rollback', ahead(async () => {
   const fx = await diedAtGh();
   try {
     assert.notStrictEqual(fx.first.status, 0, 'ENTER: the first run dies at gh');
@@ -779,9 +779,9 @@ e2eTest('release e2e: a gh resume that dies before the commit step does not clai
     assert.match(res.stdout + res.stderr, /build failed/, 'ENTER: and died at the build, before the commit step');
     assert.doesNotMatch(res.stderr, /rolled back/);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a notes copy that cannot be kept dies naming the kept-notes path', async () => {
+test('release e2e: a notes copy that cannot be kept dies naming the kept-notes path', ahead(async () => {
   const fx = releaseFixture();
   const logs = path.join(fx.home, '.clodex', 'logs');
   try {
@@ -793,7 +793,7 @@ e2eTest('release e2e: a notes copy that cannot be kept dies naming the kept-note
     assert.ok((res.stdout + res.stderr).includes(`could not keep the notes at ${fx.kept}`), res.stdout + res.stderr);
     assert.doesNotMatch(res.calls, /^gh release create /m);
   } finally { fs.chmodSync(logs, 0o755); fx.cleanup(); }
-});
+}));
 
 async function holdMaster(fx) {
   const hold = testMergeHold();
@@ -804,7 +804,7 @@ async function holdMaster(fx) {
   return key;
 }
 
-e2eTest('release e2e: a merge hold on master stops the preflight with the text of the check, and the old override variable changes nothing', async () => {
+test('release e2e: a merge hold on master stops the preflight with the text of the check, and the old override variable changes nothing', ahead(async () => {
   const fx = releaseFixture();
   try {
     const key = await holdMaster(fx);
@@ -823,9 +823,9 @@ e2eTest('release e2e: a merge hold on master stops the preflight with the text o
     assert.strictEqual(fs.readFileSync(key.file, 'utf-8'), before);
     assert.strictEqual(fx.version(), '1.0.0');
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a merge-hold check that cannot answer stops the preflight, also when it says nothing', async () => {
+test('release e2e: a merge-hold check that cannot answer stops the preflight, also when it says nothing', ahead(async () => {
   const fx = releaseFixture();
   try {
     const script = path.join(fx.repo, 'scripts', 'merge-hold-check.js');
@@ -839,9 +839,9 @@ e2eTest('release e2e: a merge-hold check that cannot answer stops the preflight,
     assert.strictEqual(mute.status, 1, mute.stdout + mute.stderr);
     assert.match(mute.stderr, /release: the merge hold check itself failed \(exit 7\)\n.* task verify <id> .* task unhold <id> <reason>/);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a merge hold that lands during the smoke tests stops the release before the version bump', async () => {
+test('release e2e: a merge hold that lands during the smoke tests stops the release before the version bump', ahead(async () => {
   const fx = releaseFixture();
   try {
     const key = await holdMaster(fx);
@@ -857,9 +857,9 @@ e2eTest('release e2e: a merge hold that lands during the smoke tests stops the r
     assert.doesNotMatch(res.calls, /^npm version /m);
     assert.doesNotMatch(res.stderr, /rolled back/);
   } finally { fx.cleanup(); }
-});
+}));
 
-e2eTest('release e2e: a resume of an already tagged HEAD does not ask about the merge hold', async () => {
+test('release e2e: a resume of an already tagged HEAD does not ask about the merge hold', ahead(async () => {
   const fx = await diedAtPush();
   try {
     assert.match(fx.first.calls, /^git push origin master$/m, 'ENTER: the first run dies at the push');
@@ -869,7 +869,7 @@ e2eTest('release e2e: a resume of an already tagged HEAD does not ask about the 
     assert.match(res.calls, /^git push origin master$/m, res.stderr);
     assert.doesNotMatch(res.stdout + res.stderr, /merge hold/);
   } finally { fx.cleanup(); }
-});
+}));
 
 const REAL_SED = execFileSync('bash', ['-c', 'command -v sed'], { encoding: 'utf-8' }).trim();
 const GNU_SED = [
@@ -939,7 +939,7 @@ test('release sync_pin: a failing sed leaves the file intact and stops the scrip
   assert.deepStrictEqual(res.leftovers, []);
 });
 
-e2eTest('release e2e: a GNU-shaped sed first on PATH still releases with every deploy pin at the new version', async () => {
+test('release e2e: a GNU-shaped sed first on PATH still releases with every deploy pin at the new version', ahead(async () => {
   const fx = releaseFixture();
   try {
     fs.writeFileSync(path.join(fx.bin, 'sed'), GNU_SED, { mode: 0o755 });
@@ -951,4 +951,4 @@ e2eTest('release e2e: a GNU-shaped sed first on PATH still releases with every d
     assert.strictEqual(read('cli/deploy/helm/clodex/Chart.yaml'), 'appVersion: "1.0.1"\n');
     assert.strictEqual(read('cli/deploy/clodex-fargate.yaml'), "Parameters:\n    Default: 'ghcr.io/avirtual/clodex:1.0.1'\n");
   } finally { fx.cleanup(); }
-});
+}));

@@ -140,7 +140,7 @@ function mkHarness({ hold = false } = {}) {
 test('lock: a second run does not start while the first holds the lock', async () => {
   const { dir, sh, lock, held, release } = mkHarness({ hold: true });
   const first = spawn('/bin/sh', [sh], { stdio: 'ignore' });
-  await held();
+  assert.ok(await held(), 'ENTER: the first run reached its hold');
   assert.ok(fs.existsSync(lock), 'precondition: the first run holds the lock');
   const holder = Number(fs.readFileSync(path.join(lock, 'pid'), 'utf-8').trim());
   assert.ok(holder > 0, 'the lock records its holder pid, which is what makes staleness detectable');
@@ -186,7 +186,7 @@ test('lock: an interrupted run releases the lock via its trap', async () => {
   // Short holds: sh runs a trap only once its foreground child returns.
   const { dir, sh, lock, held, release } = mkHarness({ hold: true });
   const child = spawn('/bin/sh', [sh], { stdio: 'ignore' });
-  await held();
+  assert.ok(await held(), 'ENTER: the first run reached its hold');
   assert.ok(fs.existsSync(lock), 'precondition: the lock is held');
   // SIGTERM, i.e. Ctrl-C or a timeout killing the runner. The trap covers this;
   // SIGKILL cannot be trapped and is what the staleness check above is for.
@@ -232,7 +232,7 @@ test('lock: a staged lock dir left by a dead pid is swept before contending', ()
 test('lock: the exit trap does not remove a lock another pid now owns', async () => {
   const { dir, sh, lock, held, release } = mkHarness({ hold: true });
   const child = spawn('/bin/sh', [sh], { stdio: 'ignore' });
-  await held();
+  assert.ok(await held(), 'ENTER: the first run reached its hold');
   assert.strictEqual(fs.readFileSync(path.join(lock, 'pid'), 'utf-8').trim(), String(child.pid),
     'precondition: the run holds the lock under its own pid');
   fs.writeFileSync(path.join(lock, 'pid'), String(process.pid));
@@ -1732,7 +1732,7 @@ test('tree: two runs naming DIFFERENT trees still serialize on the root lock', a
     const first = spawn('/bin/sh', [path.join(root, 'scripts', 'test-digest.sh')],
       { cwd: root, env, stdio: ['pipe', 'ignore', 'ignore'] });
     first.stdin.end(JSON.stringify({ tree: wt }));   // measures the WORKTREE
-    await holding(release);
+    assert.ok(await holding(release), 'ENTER: the first run reached its hold');
     assert.ok(fs.existsSync(lock),
       'ENTER: the worktree run must hold the ROOT checkout\'s lock — if this dir does not exist the '
       + 'lock followed the measured tree, which is the failure under test');

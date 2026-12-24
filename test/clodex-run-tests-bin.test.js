@@ -18,7 +18,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const { aheadTests, spawnText } = require('./lib/run-ahead');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'clodex-run-tests.js');
-const binTest = aheadTests(4);
+const ahead = aheadTests(4);
 
 // realpath because macOS /tmp is a symlink to /private/tmp: the script reads
 // process.cwd(), which is already resolved, so an unresolved fixture path would
@@ -130,7 +130,7 @@ function assertDigest(actual, expected, message) {
   assert.match(String(actual), new RegExp(`^${pattern}$`), message);
 }
 
-binTest('no scripts/run-tests.js: refuses and names the file the merge gate needs', async () => {
+test('no scripts/run-tests.js: refuses and names the file the merge gate needs', ahead(async () => {
   const root = mkRoot();
   try {
     const r = await run(root, '{}');
@@ -140,9 +140,9 @@ binTest('no scripts/run-tests.js: refuses and names the file the merge gate need
     assert.ok(r.digest.includes(path.join(root, 'scripts', 'run-tests.js')),
       'and it must name the path it looked for, or the operator cannot act on it');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('a green run: the digest counts, exit 0, and --reporter=dot reached the runner', async () => {
+test('a green run: the digest counts, exit 0, and --reporter=dot reached the runner', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 3 pass, 0 fail, 3 tests');", exit: 0 });
@@ -156,7 +156,7 @@ binTest('a green run: the digest counts, exit 0, and --reporter=dot reached the 
     assert.deepStrictEqual(rec.argv, ['--reporter=dot'],
       'the dot reporter is what keeps the runner\'s output bounded; a default reporter is a different run');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const ADVISORY_BODY = [
   "console.log('SLOW (advisory, unlocked run): 9123ms alpha waits on a real timer');",
@@ -165,7 +165,7 @@ const ADVISORY_BODY = [
   "console.log('TOTALS: 1 pass, 0 fail, 1 tests');",
 ].join('\n');
 
-binTest('a green run whose runner advised a slow test: the digest NAMES it', async () => {
+test('a green run whose runner advised a slow test: the digest NAMES it', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: ADVISORY_BODY, exit: 0 });
@@ -177,9 +177,9 @@ binTest('a green run whose runner advised a slow test: the digest NAMES it', asy
       'the hand reads only this line, so an advisory the runner printed and the digest dropped is invisible',
     );
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('the advisory a green digest carries is never spelled with a ✖', async () => {
+test('the advisory a green digest carries is never spelled with a ✖', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: ADVISORY_BODY, exit: 0 });
@@ -189,9 +189,9 @@ binTest('the advisory a green digest carries is never spelled with a ✖', async
     assert.ok(!r.digest.includes(' ✖ '),
       'this wrapper\'s own NAME_RE reads ✖ lines back as failing names, so a ✖ here reports a green run as red');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('a red run: the failing NAMES ride the digest and the exit code survives', async () => {
+test('a red run: the failing NAMES ride the digest and the exit code survives', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -205,7 +205,7 @@ binTest('a red run: the failing NAMES ride the digest and the exit code survives
     assertDigest(r.digest, `[${path.basename(root)}] 2/3 green, 1 failing (${WALL}) (${KEEP_SHOW}): alpha`);
     assert.strictEqual(r.code, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const SLOW_GATE_BODY = [
   "console.log('SLOW: 7400ms alpha waits on a real timer');",
@@ -215,7 +215,7 @@ const SLOW_GATE_BODY = [
   "console.log('TOTALS: 3 pass, 0 fail, 3 tests');",
 ].join('\n');
 
-binTest('exit 1 with nothing failing and SLOW lines is named a slow-gate trip, not a failure', async () => {
+test('exit 1 with nothing failing and SLOW lines is named a slow-gate trip, not a failure', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: SLOW_GATE_BODY, exit: 1 });
@@ -230,9 +230,9 @@ binTest('exit 1 with nothing failing and SLOW lines is named a slow-gate trip, n
     );
     assert.strictEqual(r.code, 1, 'still red: the merge gate reads the exit code, not the wording');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('exit 1 with nothing failing and NO slow lines keeps the old wording', async () => {
+test('exit 1 with nothing failing and NO slow lines keeps the old wording', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -251,9 +251,9 @@ binTest('exit 1 with nothing failing and NO slow lines keeps the old wording', a
       'the slow-gate arm keys on the SLOW lines, not merely on exit != 0 with 0 failing');
     assert.strictEqual(r.code, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('an ESCAPE alongside a slow trip is never captioned "not a test failure"', async () => {
+test('an ESCAPE alongside a slow trip is never captioned "not a test failure"', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -271,9 +271,9 @@ binTest('an ESCAPE alongside a slow trip is never captioned "not a test failure"
       + 'a hand "not a test failure — do not re-run" over a genuine escape is the ticket\'s own lie in reverse');
     assert.strictEqual(r.code, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('a stale-allowlist-only trip is named a slow-gate trip too, not left as bare "0 failing"', async () => {
+test('a stale-allowlist-only trip is named a slow-gate trip too, not left as bare "0 failing"', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -295,9 +295,9 @@ binTest('a stale-allowlist-only trip is named a slow-gate trip too, not left as 
     );
     assert.strictEqual(r.code, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('many offenders: the LIST is capped, so the do-not-re-run instruction always survives', async () => {
+test('many offenders: the LIST is capped, so the do-not-re-run instruction always survives', ahead(async () => {
   const root = mkRoot();
   try {
     const names = ['alpha waits on a real timer', 'beta polls a lock', 'gamma sleeps',
@@ -316,9 +316,9 @@ binTest('many offenders: the LIST is capped, so the do-not-re-run instruction al
     assert.ok(r.digest.includes('; +2 more'), 'the overflow is counted rather than silently dropped');
     assert.strictEqual(r.code, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('a slow-gate trip PRESERVES its run, so the offenders the digest cut are still readable', async () => {
+test('a slow-gate trip PRESERVES its run, so the offenders the digest cut are still readable', ahead(async () => {
   const root = mkRoot();
   try {
     const names = ['alpha waits on a real timer', 'beta polls a lock', 'gamma sleeps',
@@ -340,9 +340,9 @@ binTest('a slow-gate trip PRESERVES its run, so the offenders the digest cut are
     assert.ok(r.kept.includes(names[3]), 'the preserved body carries the offender the digest dropped');
     assert.strictEqual(r.code, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('an EMPTY tree is refused and the runner is never spawned', async () => {
+test('an EMPTY tree is refused and the runner is never spawned', ahead(async () => {
   // The shape a caller produces by templating an unset variable, `{"tree":"$WT"}`.
   // Falling through to the root here would hand a caller who asked about a
   // worktree a real, current, green number about master.
@@ -354,9 +354,9 @@ binTest('an EMPTY tree is refused and the runner is never spawned', async () => 
     assert.strictEqual(r.digest, `[${path.basename(root)}] refused, nothing measured: not a worktree of this repo — (empty)`);
     assert.strictEqual(stubRecord(root), null, 'nothing may be measured on the refusal path');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('a tree outside this repo is refused and the runner is never spawned', async () => {
+test('a tree outside this repo is refused and the runner is never spawned', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 3 pass, 0 fail, 3 tests');", exit: 0 });
@@ -365,9 +365,9 @@ binTest('a tree outside this repo is refused and the runner is never spawned', a
     assert.strictEqual(r.digest, `[${path.basename(root)}] refused, nothing measured: not a worktree of this repo — /nope`);
     assert.strictEqual(stubRecord(root), null, 'nothing may be measured on the refusal path');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('the runner inherits the ROOT\'s lock dir, so every checkout shares one mutex', async () => {
+test('the runner inherits the ROOT\'s lock dir, so every checkout shares one mutex', ahead(async () => {
   // A lock relative to the MEASURED tree gives each worktree its own mutex,
   // which excludes nothing: two suites then reach the port-binding tests
   // together and deadlock at 0% CPU.
@@ -384,9 +384,9 @@ binTest('the runner inherits the ROOT\'s lock dir, so every checkout shares one 
     assert.strictEqual(rec.noteFd, '3', 'and writes its queue notes to the fd the wrapper forwards live');
     assert.strictEqual(rec.cwd, root, 'the runner runs in the measured tree');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('a queue note the runner writes to its note fd reaches the wrapper\'s stderr ahead of the digest', async () => {
+test('a queue note the runner writes to its note fd reaches the wrapper\'s stderr ahead of the digest', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -401,9 +401,9 @@ binTest('a queue note the runner writes to its note fd reaches the wrapper\'s st
       `the queued line must reach the dispatcher's stderr pipe, where the status ping reads it; got ${JSON.stringify(r.stderr)}`);
     assert.match(r.digest, /green/, 'and the digest is still the last line');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('a runner that prints no TOTALS is reported as "nothing measured", never as green', async () => {
+test('a runner that prints no TOTALS is reported as "nothing measured", never as green', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.error('boom: cannot start');", exit: 7 });
@@ -415,9 +415,9 @@ binTest('a runner that prints no TOTALS is reported as "nothing measured", never
     assert.ok(r.digest.includes('boom: cannot start'),
       'the runner\'s last line is the only diagnosis the seat gets');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('a lock refusal reaches the seat WHOLE — the order is what the exec exists to deliver', async () => {
+test('a lock refusal reaches the seat WHOLE — the order is what the exec exists to deliver', ahead(async () => {
   const root = mkRoot();
   try {
     const refusal = 'run-tests: another suite run is already going (pid 1234567, running 12:05 of a'
@@ -437,9 +437,9 @@ binTest('a lock refusal reaches the seat WHOLE — the order is what the exec ex
     assert.ok(!r.digest.startsWith(`[${path.basename(root)}] no "TOTALS:`),
       `the refusal must not be wrapped as an unexplained failure; got ${JSON.stringify(r.digest)}`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('a runner that executed ZERO tests is a failure, not a 0/0 green', async () => {
+test('a runner that executed ZERO tests is a failure, not a 0/0 green', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 0 pass, 0 fail, 0 tests');", exit: 0 });
@@ -448,9 +448,9 @@ binTest('a runner that executed ZERO tests is a failure, not a 0/0 green', async
     assertDigest(r.digest,
       `[${path.basename(root)}] runner executed ZERO tests (exit 0) (${KEEP_SHOW})`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('a long failing list is CUT, so the digest fits what the dispatcher returns', async () => {
+test('a long failing list is CUT, so the digest fits what the dispatcher returns', ahead(async () => {
   // replyStderr hands back a bounded slice of the last stderr line. An uncut
   // list would be truncated by the dispatcher instead, past the point where the
   // counts at the head are still readable.
@@ -469,7 +469,7 @@ binTest('a long failing list is CUT, so the digest fits what the dispatcher retu
     'the counts, the duration and the preserved PATH survive the cut — a truncated name is still '
       + 'recoverable from the file, a truncated path from nothing');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const DOT_RED = [
   "console.log('.....X');",
@@ -485,7 +485,7 @@ const DOT_RED = [
   "console.log('TOTALS: 5 pass, 1 fail, 6 tests');",
 ].join('\n');
 
-binTest('keep: a failing run preserves the assertion text, diff and stack it produced', async () => {
+test('keep: a failing run preserves the assertion text, diff and stack it produced', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: DOT_RED, exit: 1 });
@@ -502,9 +502,9 @@ binTest('keep: a failing run preserves the assertion text, diff and stack it pro
     assert.match(r.kept, /^# count: 5\/6 green, 1 failing \(exit 1\)$/m,
       'the dump does not carry the verdict it is evidence for');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('keep: the dump lands outside the measured tree, under CLODEX_HOME', async () => {
+test('keep: the dump lands outside the measured tree, under CLODEX_HOME', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: DOT_RED, exit: 1 });
@@ -515,9 +515,9 @@ binTest('keep: the dump lands outside the measured tree, under CLODEX_HOME', asy
     assert.match(r.digest, new RegExp(`\\(${KEEP_RE}\\)`),
       `the digest must name the file or nobody can find it; got ${r.digest}`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('keep: a green run leaves the red it followed in place and names no file', async () => {
+test('keep: a green run leaves the red it followed in place and names no file', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: DOT_RED, exit: 1 });
@@ -533,7 +533,7 @@ binTest('keep: a green run leaves the red it followed in place and names no file
       'the green run moved or rewrote the log the red run named');
     assert.deepStrictEqual(green.logs, red.logs, 'the green run touched the failure logs');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 function redBody(name) {
   return [
@@ -543,7 +543,7 @@ function redBody(name) {
   ].join('\n');
 }
 
-binTest('keep: two seats\' failing runs each keep their own log, at the path each reply names', async () => {
+test('keep: two seats\' failing runs each keep their own log, at the path each reply names', ahead(async () => {
   const root = mkRoot();
   const home = path.join(root, 'shared-home');
   try {
@@ -561,9 +561,9 @@ binTest('keep: two seats\' failing runs each keep their own log, at the path eac
     assert.match(aNow, /^# seat: {2}seat-a$/m);
     assert.match(fs.readFileSync(b.keptPath, 'utf8'), /BRAVO seat-b own failure/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('keep: a green run by seat B leaves seat A\'s log where A\'s reply named it', async () => {
+test('keep: a green run by seat B leaves seat A\'s log where A\'s reply named it', ahead(async () => {
   const root = mkRoot();
   const home = path.join(root, 'shared-home');
   try {
@@ -576,10 +576,10 @@ binTest('keep: a green run by seat B leaves seat A\'s log where A\'s reply named
     assert.ok(fs.existsSync(a.keptPath), 'seat B\'s green run removed seat A\'s log');
     assert.strictEqual(fs.readFileSync(a.keptPath, 'utf8'), a.kept, 'seat B\'s green run rewrote seat A\'s log');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 for (const seat of ['../escape', '..', '.', 'a/b', 'x'.repeat(65), 'sp ace']) {
-  binTest(`keep: an unsafe seat name ${JSON.stringify(seat.slice(0, 12))} lands in the @none folder, never joined raw`, async () => {
+  test(`keep: an unsafe seat name ${JSON.stringify(seat.slice(0, 12))} lands in the @none folder, never joined raw`, ahead(async () => {
     const root = mkRoot();
     const home = path.join(root, 'shared-home');
     try {
@@ -591,10 +591,10 @@ for (const seat of ['../escape', '..', '.', 'a/b', 'x'.repeat(65), 'sp ace']) {
         'a file landed outside test-failures');
       assert.deepStrictEqual(fs.readdirSync(r.keepDir), ['@none']);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
-  });
+  }));
 }
 
-binTest('keep: a failing run prunes its own seat folder to the newest 5, keeping the file it wrote', async () => {
+test('keep: a failing run prunes its own seat folder to the newest 5, keeping the file it wrote', ahead(async () => {
   const root = mkRoot();
   const home = path.join(root, 'shared-home');
   try {
@@ -617,9 +617,9 @@ binTest('keep: a failing run prunes its own seat folder to the newest 5, keeping
       'seat A\'s folder is not its newest four plus the file just written, older by mtime than all of them');
     assert.strictEqual(fs.readdirSync(path.join(fails, 'seat-b')).length, 6, 'the prune reached another seat\'s folder');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('keep: a lock refusal preserves nothing and destroys nothing — it measured nothing', async () => {
+test('keep: a lock refusal preserves nothing and destroys nothing — it measured nothing', ahead(async () => {
   const root = mkRoot();
   const home = path.join(root, 'shared-home');
   try {
@@ -636,9 +636,9 @@ binTest('keep: a lock refusal preserves nothing and destroys nothing — it meas
       'a refused run rewrote the logs: it ran no tests, so anything it writes replaces real '
       + 'evidence with the text of a run that never started');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('keep: output with no `Failed tests:` block falls back to a raw tail, never to empty', async () => {
+test('keep: output with no `Failed tests:` block falls back to a raw tail, never to empty', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -655,7 +655,7 @@ binTest('keep: output with no `Failed tests:` block falls back to a raw tail, ne
       'the raw tail did not survive, so the file is a confident silence');
     assert.match(r.kept, /raw tail follows/, 'and it does not say that it is a fallback');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 function rawTailOf(kept) {
   const at = kept.indexOf('raw tail follows');
@@ -663,7 +663,7 @@ function rawTailOf(kept) {
   return kept.slice(at);
 }
 
-binTest('keep: a FAIL row far above the raw tail survives, with its indented continuation', async () => {
+test('keep: a FAIL row far above the raw tail survives, with its indented continuation', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -686,9 +686,9 @@ binTest('keep: a FAIL row far above the raw tail survives, with its indented con
       'the continuation line carrying the failure detail was dropped');
     assert.match(tail, /^TOTALS: 2400 pass, 1 fail, 2401 tests$/m, 'the raw tail lost its TOTALS line');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('keep: a `not ok` row 1000 lines above the raw tail survives in the failing-rows section', async () => {
+test('keep: a `not ok` row 1000 lines above the raw tail survives in the failing-rows section', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -705,7 +705,7 @@ binTest('keep: a `not ok` row 1000 lines above the raw tail survives in the fail
     assert.ok(!tail.includes('not ok 7 - name'), 'ENTER: the row sits inside the tail window');
     assert.match(r.kept, /^not ok 7 - name$/m, 'the `not ok` row far above the tail was lost');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 test('failureRows: a row keeps its indented continuation, stops at the next flush line', () => {
   const { failureRows } = require(SCRIPT);
@@ -719,7 +719,7 @@ test('failureRows: a row keeps its indented continuation, stops at the next flus
 
 const OVER_CAP_FAILS = 2100;
 
-binTest('keep: an over-cap failing section is CUT, and what survives is its EARLIEST rows', async () => {
+test('keep: an over-cap failing section is CUT, and what survives is its EARLIEST rows', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -744,11 +744,11 @@ binTest('keep: an over-cap failing section is CUT, and what survives is its EARL
     assert.match(r.kept, /^## \(\d+ further failure lines dropped\)$/m,
       'the section was cut without saying so, which reads as a complete failure list');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const OVER_CAP_DIAG = 500;
 
-binTest('keep: an over-cap diagnostics section keeps BOTH ends and drops its middle', async () => {
+test('keep: an over-cap diagnostics section keeps BOTH ends and drops its middle', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -777,11 +777,11 @@ binTest('keep: an over-cap diagnostics section keeps BOTH ends and drops its mid
     assert.match(r.kept, /^ *✖ the failing subtest \(1\.3ms\)$/m,
       'the diagnostics cap reached the failing rows, which are buffered apart from it');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const OVER_CAP_RAW = 500;
 
-binTest('keep: an over-cap raw fallback keeps the LATEST lines, never the opening ones', async () => {
+test('keep: an over-cap raw fallback keeps the LATEST lines, never the opening ones', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -806,9 +806,9 @@ binTest('keep: an over-cap raw fallback keeps the LATEST lines, never the openin
     assert.match(r.kept, /^## \(\d+ earlier lines dropped\)$/m,
       'the tail was cut without saying so, which reads as the whole of the run');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('the runner\'s stdout is never forwarded — the seat gets one stderr line', async () => {
+test('the runner\'s stdout is never forwarded — the seat gets one stderr line', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -822,7 +822,7 @@ binTest('the runner\'s stdout is never forwarded — the seat gets one stderr li
     assert.strictEqual(r.stdout, '', 'forwarding the runner\'s stdout would blow the def\'s maxBytes');
     assertDigest(r.digest, `[${path.basename(root)}] 2/2 green (${WALL})`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const SCRIPT_TEXT = fs.readFileSync(SCRIPT, 'utf8');
 
@@ -857,7 +857,7 @@ function put(root, rel, body) {
 
 const EMPTY_TEST = "require('node:test').test('x', () => {});\n";
 
-binTest('a HEAD that moves while the runner queues is named on the digest', async () => {
+test('a HEAD that moves while the runner queues is named on the digest', ahead(async () => {
   const root = mkRoot();
   try {
     const commit = "require('child_process').execFileSync('git', ['-C', process.cwd(), '-c', 'user.email=t@t',"
@@ -874,7 +874,7 @@ binTest('a HEAD that moves while the runner queues is named on the digest', asyn
       + ' during the queue; the suite measured the tree at its start)',
       'a digest read against a HEAD that moved under it must say so');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 function mkBranchRepo(root, { extraOnMaster = {}, onBranch = () => {}, stub = {} } = {}) {
   writeStub(root, { body: stub.body || "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: stub.exit ?? 0 });
@@ -887,7 +887,7 @@ function mkBranchRepo(root, { extraOnMaster = {}, onBranch = () => {}, stub = {}
   onBranch({ put: (rel, body) => put(root, rel, body), git: (...a) => git(root, ...a) });
 }
 
-binTest('scope: the default passes NO positional args — today\'s full run, byte for byte', async () => {
+test('scope: the default passes NO positional args — today\'s full run, byte for byte', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, { onBranch: ({ put: p }) => p('test/alpha.test.js', `${EMPTY_TEST}// edited\n`) });
@@ -897,9 +897,9 @@ binTest('scope: the default passes NO positional args — today\'s full run, byt
       'a default-scope run must still sweep: one positional arg turns off the suite lock');
     assert.strictEqual(rec.lock, null, 'and it must not set the force-lock override');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: the argv is exactly changed ∪ by-subject ∪ scanners, and nothing else', async () => {
+test('scope own: the argv is exactly changed ∪ by-subject ∪ scanners, and nothing else', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -953,9 +953,9 @@ binTest('scope own: the argv is exactly changed ∪ by-subject ∪ scanners, and
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 5} files: `
       + '2 changed, 3 by subject, ' + `${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: a test file the branch DELETED is not handed to the runner', async () => {
+test('scope own: a test file the branch DELETED is not handed to the runner', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -975,9 +975,9 @@ binTest('scope own: a test file the branch DELETED is not handed to the runner',
       + `0 changed, 0 by subject, ${OWN_SCANNERS.length} scanners`,
       'a branch with changes but an empty computed set still reports the scanner floor it ran');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: a fixture test file the branch ADDS is a subject, never a test to run', async () => {
+test('scope own: a fixture test file the branch ADDS is a subject, never a test to run', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1001,9 +1001,9 @@ binTest('scope own: a fixture test file the branch ADDS is a subject, never a te
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
       + `1 changed, 0 by subject, ${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: a fixture test file the branch EDITS selects its reader by subject', async () => {
+test('scope own: a fixture test file the branch EDITS selects its reader by subject', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1023,9 +1023,9 @@ binTest('scope own: a fixture test file the branch EDITS selects its reader by s
     assert.deepStrictEqual(rec.argv, ['--reporter=dot', 'test/reads-fixture.test.js', ...OWN_SCANNERS],
       'the edited fixture is the reader\'s subject, not a test of its own');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: twelve long slow advisories keep the digest head and a bounded length', async () => {
+test('scope own: twelve long slow advisories keep the digest head and a bounded length', ahead(async () => {
   const root = mkRoot();
   try {
     const advisories = Array.from({ length: 12 }, (_, i) => `console.log(${JSON.stringify(
@@ -1048,7 +1048,7 @@ binTest('scope own: twelve long slow advisories keep the digest head and a bound
     assert.strictEqual(r.digest.split('SLOW(advisory)').length - 1, 3);
     assert.ok(r.digest.endsWith('9002ms; +9 more'), r.digest.slice(-80));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const NON_JS_CASES = [
   {
@@ -1084,7 +1084,7 @@ const NON_JS_CASES = [
 ];
 
 for (const c of NON_JS_CASES) {
-  binTest(`scope own: a branch changing only ${c.what} selects the test that names it`, async () => {
+  test(`scope own: a branch changing only ${c.what} selects the test that names it`, ahead(async () => {
     const root = mkRoot();
     try {
       mkBranchRepo(root, {
@@ -1114,10 +1114,10 @@ for (const c of NON_JS_CASES) {
         `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
         + `0 changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
-  });
+  }));
 }
 
-binTest('scope own: a root-level policy file is no subject — every branch edits CHANGELOG.md', async () => {
+test('scope own: a root-level policy file is no subject — every branch edits CHANGELOG.md', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1148,9 +1148,9 @@ binTest('scope own: a root-level policy file is no subject — every branch edit
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
       + `0 changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: a test reading a changed source through path.join segments is selected by subject', async () => {
+test('scope own: a test reading a changed source through path.join segments is selected by subject', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1176,10 +1176,10 @@ binTest('scope own: a test reading a changed source through path.join segments i
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
       + `0 changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 for (const [changed, quoterSelected] of [['web-dist/index.html', false], ['renderer/index.html', true]]) {
-  binTest(`scope own: ${changed} ${quoterSelected ? 'selects' : 'does not select'} a test quoting its bare basename`, async () => {
+  test(`scope own: ${changed} ${quoterSelected ? 'selects' : 'does not select'} a test quoting its bare basename`, ahead(async () => {
     const root = mkRoot();
     try {
       mkBranchRepo(root, {
@@ -1213,10 +1213,10 @@ for (const [changed, quoterSelected] of [['web-dist/index.html', false], ['rende
         + `${OWN_SCANNERS.length + bySubject} files: 0 changed, ${bySubject} by subject, `
         + `${OWN_SCANNERS.length} scanners`);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
-  });
+  }));
 }
 
-binTest('scope own: a non-.js subject pinned through path.join segments is selected by its quoted file name', async () => {
+test('scope own: a non-.js subject pinned through path.join segments is selected by its quoted file name', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1246,7 +1246,7 @@ binTest('scope own: a non-.js subject pinned through path.join segments is selec
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
       + `0 changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 for (const [changed, readers] of [
   ['docs/architecture.md', ['test/help-corpus.test.js', 'test/help-panel.test.js']],
@@ -1255,7 +1255,7 @@ for (const [changed, readers] of [
   ['docs/notes/n.md', ['test/help-corpus.test.js']],
   ['resources/x/thing.md', []],
 ]) {
-  binTest(`scope own: a changed ${changed} selects the docs corpus tests that read its directory`, async () => {
+  test(`scope own: a changed ${changed} selects the docs corpus tests that read its directory`, ahead(async () => {
     const root = mkRoot();
     try {
       mkBranchRepo(root, {
@@ -1281,10 +1281,10 @@ for (const [changed, readers] of [
         `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + readers.length} files: `
         + `0 changed, ${readers.length} by subject, ${OWN_SCANNERS.length} scanners`);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
-  });
+  }));
 }
 
-binTest('scope own: a deleted docs/x.md still selects the docs corpus tests that read its directory', async () => {
+test('scope own: a deleted docs/x.md still selects the docs corpus tests that read its directory', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1305,7 +1305,7 @@ binTest('scope own: a deleted docs/x.md still selects the docs corpus tests that
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 2} files: `
       + `0 changed, 2 by subject, ${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 for (const [tree, changed, reader] of [
   ['test/', 'test/x.test.js', 'test/engine-isolation.test.js'],
@@ -1365,7 +1365,7 @@ for (const [label, change] of [
   ['edited', ({ put: p, git: g }) => { p('test/x.test.js', `${EMPTY_TEST}// edited\n`); g('commit', '-aqm', 'edit'); }],
   ['deleted', ({ git: g }) => { g('rm', '-q', 'test/x.test.js'); g('commit', '-qm', 'delete'); }],
 ]) {
-  binTest(`scope own: a ${label} test/x.test.js selects test/engine-isolation.test.js, which scans every test file`, async () => {
+  test(`scope own: a ${label} test/x.test.js selects test/engine-isolation.test.js, which scans every test file`, ahead(async () => {
     const root = mkRoot();
     try {
       mkBranchRepo(root, {
@@ -1385,7 +1385,7 @@ for (const [label, change] of [
         `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + own.length + 1} files: `
         + `${own.length} changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
-  });
+  }));
 }
 
 const LOOP_VERIFY_SPLIT = [
@@ -1405,7 +1405,7 @@ const LOOP_VERIFY_SPLIT = [
 ];
 
 for (const changed of ['team-tickets.js', 'session-manager.js', 'suite-client.js']) {
-  binTest(`scope own: a changed ${changed} selects all 13 ticket-loop-verify files, whose requires sit in a helper the pool never reads`, async () => {
+  test(`scope own: a changed ${changed} selects all 13 ticket-loop-verify files, whose requires sit in a helper the pool never reads`, ahead(async () => {
     const root = mkRoot();
     try {
       mkBranchRepo(root, {
@@ -1420,10 +1420,10 @@ for (const changed of ['team-tickets.js', 'session-manager.js', 'suite-client.js
       assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
       assert.deepStrictEqual(rec.argv, ['--reporter=dot', ...LOOP_VERIFY_SPLIT, ...OWN_SCANNERS]);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
-  });
+  }));
 }
 
-binTest('scope own: a file moved from renderer/ to plugins/ selects the readers of both trees', async () => {
+test('scope own: a file moved from renderer/ to plugins/ selects the readers of both trees', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1446,9 +1446,9 @@ binTest('scope own: a file moved from renderer/ to plugins/ selects the readers 
     assert.ok(rec.argv.includes('test/renderer-event-arity.test.js'),
       'a rename lists only the new path unless --no-renames, so the tree the file left would select nothing');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: a changed file outside every tree selects no tree reader', async () => {
+test('scope own: a changed file outside every tree selects no tree reader', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1465,9 +1465,9 @@ binTest('scope own: a changed file outside every tree selects no tree reader', a
     assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
     assert.deepStrictEqual(rec.argv, ['--reporter=dot', ...OWN_SCANNERS]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: a subject reached only through a quoted relative path outside require()', async () => {
+test('scope own: a subject reached only through a quoted relative path outside require()', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1494,9 +1494,9 @@ binTest('scope own: a subject reached only through a quoted relative path outsid
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
       + `0 changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: no `master` branch refuses by name, runner never spawned', async () => {
+test('scope own: no `master` branch refuses by name, runner never spawned', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
@@ -1513,9 +1513,9 @@ binTest('scope own: no `master` branch refuses by name, runner never spawned', a
     assert.strictEqual(stubRecord(root), null,
       'with no base to diff against, a run would select the scanner floor and report a green');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: a branch sharing no history with master refuses, runner never spawned', async () => {
+test('scope own: a branch sharing no history with master refuses, runner never spawned', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
@@ -1544,9 +1544,9 @@ binTest('scope own: a branch sharing no history with master refuses, runner neve
     assert.strictEqual(stubRecord(root), null,
       'without a merge base the branch diff is the whole history, which is not this branch\'s work');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: a branch equal to master with a clean tree refuses, runner never spawned', async () => {
+test('scope own: a branch equal to master with a clean tree refuses, runner never spawned', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root);
@@ -1559,9 +1559,9 @@ binTest('scope own: a branch equal to master with a clean tree refuses, runner n
     assert.strictEqual(stubRecord(root), null,
       'the runner must not run at all: a scoped run over an empty set would report a green');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: CLODEX_TEST_LOCK is set only when the set reaches a port-binding file', async () => {
+test('scope own: CLODEX_TEST_LOCK is set only when the set reaches a port-binding file', ahead(async () => {
   const portBound = LOCK_BOUND[0];
   const clean = mkRoot();
   try {
@@ -1595,9 +1595,9 @@ binTest('scope own: CLODEX_TEST_LOCK is set only when the set reaches a port-bin
     assert.strictEqual(rec.lock, '1',
       `${portBound} binds a real port, so this run must serialize like a full one or both deadlock`);
   } finally { fs.rmSync(bound, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: the slow gate is advisory only for an own run that took no lock', async () => {
+test('scope own: the slow gate is advisory only for an own run that took no lock', ahead(async () => {
   const unlocked = mkRoot();
   try {
     mkBranchRepo(unlocked, {
@@ -1644,7 +1644,7 @@ binTest('scope own: the slow gate is advisory only for an own run that took no l
       'the full run IS the merge gate; an inherited value reaching it disarms the six-second bar '
       + 'for the only run that enforces it');
   } finally { fs.rmSync(full, { recursive: true, force: true }); }
-});
+}));
 
 const MARKER = 'MEASURED-COPY-RAN';
 
@@ -1666,7 +1666,7 @@ const DIFFERING_WRAPPER = [
   '',
 ].join('\n');
 
-binTest('re-exec: a measured tree whose wrapper differs produces the digest itself', async () => {
+test('re-exec: a measured tree whose wrapper differs produces the digest itself', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
@@ -1679,9 +1679,9 @@ binTest('re-exec: a measured tree whose wrapper differs produces the digest itse
     assert.strictEqual(stubRecord(root), null,
       'the outer wrapper must hand the run over, not spawn the runner itself as well');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('re-exec: a byte-identical measured wrapper costs no extra process', async () => {
+test('re-exec: a byte-identical measured wrapper costs no extra process', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
@@ -1695,9 +1695,9 @@ binTest('re-exec: a byte-identical measured wrapper costs no extra process', asy
       'every ticket that does not touch the wrapper hits this path — spawning a second node here '
       + 'would tax every scoped run for nothing');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('re-exec: CLODEX_RUN_TESTS_REEXEC=1 stops the handover, so a child never recurses', async () => {
+test('re-exec: CLODEX_RUN_TESTS_REEXEC=1 stops the handover, so a child never recurses', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
@@ -1708,9 +1708,9 @@ binTest('re-exec: CLODEX_RUN_TESTS_REEXEC=1 stops the handover, so a child never
     assertDigest(r.digest, `[${path.basename(root)}] 1/1 green (${WALL})`);
     assert.strictEqual(r.code, 0);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('re-exec: a SIGNAL-KILLED measured wrapper still produces a digest line', async () => {
+test('re-exec: a SIGNAL-KILLED measured wrapper still produces a digest line', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
@@ -1724,9 +1724,9 @@ binTest('re-exec: a SIGNAL-KILLED measured wrapper still produces a digest line'
       + 'its own — exiting on a null status without a line leaves the run reporting nothing at all');
     assert.strictEqual(stubRecord(root), null, 'and the outer wrapper did not run the runner either');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('re-exec: the stdin payload reaches the measured wrapper intact', async () => {
+test('re-exec: the stdin payload reaches the measured wrapper intact', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
@@ -1736,7 +1736,7 @@ binTest('re-exec: the stdin payload reaches the measured wrapper intact', async 
       'stdin is read once and consumed — the child gets no payload at all unless the bytes already '
       + `read are handed to it, got: ${r.stderr.trim()}`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 test('OWN_SCANNERS and LOCK_BOUND name files that exist in THIS repo', () => {
   const repo = path.join(__dirname, '..');
@@ -1748,7 +1748,7 @@ test('OWN_SCANNERS and LOCK_BOUND name files that exist in THIS repo', () => {
   }
 });
 
-binTest('files: the argv is exactly the named files in order, duplicates collapsed, no subjects and no scanners', async () => {
+test('files: the argv is exactly the named files in order, duplicates collapsed, no subjects and no scanners', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1768,9 +1768,9 @@ binTest('files: the argv is exactly the named files in order, duplicates collaps
     assert.strictEqual(rec.advisory, '1');
     assertDigest(r.digest, `[${path.basename(root)}] named: 2 files: 1/1 green (${WALL})`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('files: a named LOCK_BOUND file takes the suite lock, as an own run reaching it does', async () => {
+test('files: a named LOCK_BOUND file takes the suite lock, as an own run reaching it does', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, { extraOnMaster: { [LOCK_BOUND[0]]: EMPTY_TEST } });
@@ -1780,7 +1780,7 @@ binTest('files: a named LOCK_BOUND file takes the suite lock, as an own run reac
     assert.deepStrictEqual([rec.argv, rec.lock, rec.advisory], [['--reporter=dot', LOCK_BOUND[0]], '1', null]);
     assertDigest(r.digest, `[${path.basename(root)}] named: 1 file: 1/1 green (${WALL})`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const NAMED_REFUSALS = [
   ['files with scope', { files: ['test/a.test.js'], scope: 'own' }, 'files replaces scope — drop "scope" "own"'],
@@ -1799,7 +1799,7 @@ const NAMED_REFUSALS = [
   ['a fixture test file', { files: ['test/fixtures/f.test.js'] }, 'files entry is not a test file (*.test.js, *.test.mjs, *.test.cjs outside fixture, dot and node_modules dirs) — "test/fixtures/f.test.js"'],
 ];
 
-binTest('files: each bad payload is a one-line refusal naming the value, and the runner never spawns', async () => {
+test('files: each bad payload is a one-line refusal naming the value, and the runner never spawns', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, { extraOnMaster: { 'test/a.test.js': EMPTY_TEST, 'test/fixtures/f.test.js': EMPTY_TEST, 'lib/widget.js': '1;\n' } });
@@ -1814,9 +1814,9 @@ binTest('files: each bad payload is a one-line refusal naming the value, and the
     const ok = await run(root, JSON.stringify({ files: ['test/a.test.js'] }));
     assert.strictEqual(ok.code, 0, `ENTER: a good named payload on the same tree runs: ${ok.digest}`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope own: a changed *.test.mjs in a nested test directory is in the changed set', async () => {
+test('scope own: a changed *.test.mjs in a nested test directory is in the changed set', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1831,7 +1831,7 @@ binTest('scope own: a changed *.test.mjs in a nested test directory is in the ch
     assert.ok(rec, `ENTER: the runner never ran: ${r.digest}`);
     assert.deepStrictEqual(rec.argv, ['--reporter=dot', 'a/b/test/x.test.mjs', ...OWN_SCANNERS]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 test('isPoolPath takes .test.js, .test.mjs and .test.cjs, and this repo\'s pool is unchanged by the two new ones', () => {
   const { isPoolPath, testPool, TEST_ROOTS } = require(SCRIPT);
@@ -1871,7 +1871,7 @@ async function nestedOwn(tests, { changed = 'app/web/world/thing.mjs', roots = N
   return { r, rec, leaf: path.basename(root) };
 }
 
-binTest('scope own: host roots reach a nested test root — the importing test is selected, its unrelated sibling is not', async () => {
+test('scope own: host roots reach a nested test root — the importing test is selected, its unrelated sibling is not', ahead(async () => {
   const { r, rec, leaf } = await nestedOwn({
     'app/web/workshop/test/thing.test.mjs': "import { v } from '../../world/thing.mjs';\nexport { v };\n",
   });
@@ -1880,15 +1880,15 @@ binTest('scope own: host roots reach a nested test root — the importing test i
   assertDigest(r.digest,
     `[${leaf}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
     + `0 changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
-});
+}));
 
-binTest('scope own: with no host roots the same nested test is out of the pool, as before', async () => {
+test('scope own: with no host roots the same nested test is out of the pool, as before', ahead(async () => {
   const { rec } = await nestedOwn({
     'app/web/workshop/test/thing.test.mjs': "import { v } from '../../world/thing.mjs';\nexport { v };\n",
   }, { roots: '' });
   assert.ok(rec, 'ENTER: the runner never ran');
   assert.deepStrictEqual(rec.argv, ['--reporter=dot', ...OWN_SCANNERS]);
-});
+}));
 
 for (const [form, changed, body] of [
   ['static import … from', 'app/web/world/thing.mjs', "import { v } from '../../world/thing.mjs';\n"],
@@ -1898,20 +1898,20 @@ for (const [form, changed, body] of [
   ['require of a .cjs subject', 'app/web/world/thing.cjs', "const t = require('../../world/thing.cjs');\n"],
   ['root-level .mjs subject named literally', 'thing.mjs', "const p = new URL('thing.mjs', import.meta.url);\n"],
 ]) {
-  binTest(`scope own: a nested-root test reaching its subject through ${form} is selected`, async () => {
+  test(`scope own: a nested-root test reaching its subject through ${form} is selected`, ahead(async () => {
     const { r, rec } = await nestedOwn({ 'app/web/workshop/test/reader.test.mjs': `${body}export {};\n` }, { changed });
     assert.ok(rec, `ENTER: the runner never ran: ${r.digest}`);
     assert.deepStrictEqual(rec.argv, ['--reporter=dot', 'app/web/workshop/test/reader.test.mjs', ...OWN_SCANNERS]);
-  });
+  }));
 }
 
-binTest('scope own: a configured root missing from the measured tree is skipped silently', async () => {
+test('scope own: a configured root missing from the measured tree is skipped silently', ahead(async () => {
   const { r, rec } = await nestedOwn({
     'app/web/workshop/test/thing.test.mjs': "import { v } from '../../world/thing.mjs';\nexport { v };\n",
   }, { roots: JSON.stringify(['nowhere/test', 'app/web/workshop/test']) });
   assert.ok(rec, `ENTER: the runner never ran: ${r.digest}`);
   assert.deepStrictEqual(rec.argv, ['--reporter=dot', 'app/web/workshop/test/thing.test.mjs', ...OWN_SCANNERS]);
-});
+}));
 
 test('hostTestRoots: a host value is taken only when well formed, else the default roots', () => {
   const { hostTestRoots, TEST_ROOTS } = require(SCRIPT);
@@ -1962,7 +1962,7 @@ function ledgerRows(root) {
 }
 
 for (const [label, roots] of [['no team test roots', ''], ['team test roots set', '["test","app/test"]']]) {
-  binTest(`scope own, ${label}: a branch selecting no test file spawns no runner and says so`, async () => {
+  test(`scope own, ${label}: a branch selecting no test file spawns no runner and says so`, ahead(async () => {
     const hit = mkRoot();
     const empty = mkRoot();
     try {
@@ -1990,10 +1990,10 @@ for (const [label, roots] of [['no team test roots', ''], ['team test roots set'
       fs.rmSync(hit, { recursive: true, force: true });
       fs.rmSync(empty, { recursive: true, force: true });
     }
-  });
+  }));
 }
 
-binTest('scope own: a branch selecting only a shape check runs that check and nothing else', async () => {
+test('scope own: a branch selecting only a shape check runs that check and nothing else', ahead(async () => {
   const root = mkRoot();
   try {
     bareRepo(root, { extraOnMaster: { 'test/comment-ratchet.test.js': EMPTY_TEST } });
@@ -2001,9 +2001,9 @@ binTest('scope own: a branch selecting only a shape check runs that check and no
     assert.deepStrictEqual(stubRecord(root) && stubRecord(root).argv, ['--reporter=dot', 'test/comment-ratchet.test.js'], r.digest);
     assertDigest(r.digest, `[${path.basename(root)}] own: 1/1 green (${WALL}) — 1 files: 0 changed, 0 by subject, 1 scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-binTest('scope full: the branch that selects no own test still runs the whole suite', async () => {
+test('scope full: the branch that selects no own test still runs the whole suite', ahead(async () => {
   const root = mkRoot();
   try {
     bareRepo(root);
@@ -2011,7 +2011,7 @@ binTest('scope full: the branch that selects no own test still runs the whole su
     assert.deepStrictEqual(stubRecord(root) && stubRecord(root).argv, ['--reporter=dot'], r.digest);
     assertDigest(r.digest, `[${path.basename(root)}] 1/1 green (${WALL})`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 function runChannel(root, payload, reply = { run: 'refused', why: 'stub host' }) {
   const { spawn } = require('node:child_process');
@@ -2035,7 +2035,7 @@ function runChannel(root, payload, reply = { run: 'refused', why: 'stub host' })
   });
 }
 
-binTest('scope own on the runner path: an empty selection submits nothing to the host', async () => {
+test('scope own on the runner path: an empty selection submits nothing to the host', ahead(async () => {
   const hit = mkRoot();
   const empty = mkRoot();
   try {
@@ -2054,9 +2054,9 @@ binTest('scope own on the runner path: an empty selection submits nothing to the
     fs.rmSync(hit, { recursive: true, force: true });
     fs.rmSync(empty, { recursive: true, force: true });
   }
-});
+}));
 
-binTest('t2596: a run the host refuses for a waiting restart says it was not started and that the seat will be told', async () => {
+test('t2596: a run the host refuses for a waiting restart says it was not started and that the seat will be told', ahead(async () => {
   const root = mkRoot();
   try {
     bareRepo(root);
@@ -2065,4 +2065,4 @@ binTest('t2596: a run the host refuses for a waiting restart says it was not sta
     assert.deepStrictEqual([r.code, r.digest],
       [1, `[${path.basename(root)}] not started, nothing measured: a restart is waiting on this host; you will be told when to run it again`]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
