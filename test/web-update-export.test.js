@@ -135,6 +135,26 @@ test('Check for Updates: the page that asked hears it is up to date, nobody else
   assert.strictEqual(a.events('update-notice').length, 1);
 });
 
+test('update check: Check for Updates during the start-up run shares its fetch', async (t) => {
+  const u = updates(null);
+  let calls = 0;
+  let release = null;
+  const held = new Promise((res) => { release = res; });
+  const updateCheck = { ...u.check, fetchLatestUpdate: async () => { calls++; await held; return { updateInfo: null, current: NODE_VERSION }; } };
+  const { port } = await hostOf(t, { updateCheck });
+  const a = await page(port, 'ws-a');
+  const b = await page(port, 'ws-b');
+  assert.strictEqual(calls, 1, 'ENTER: the start-up run is pending');
+  const asked = a.invoke('update:check');
+  await a.invoke('update:info');
+  release();
+  await asked;
+  await b.invoke('update:info');
+  assert.strictEqual(calls, 1);
+  assert.deepStrictEqual(a.events('update-notice').map((x) => x[0]), [{ title: 'Clodex is up to date', body: `You're on the latest version (${NODE_VERSION}).` }]);
+  assert.deepStrictEqual(b.events('update-notice'), []);
+});
+
 test('update check: headless-main hands the web host the real fetchers', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'headless-main.js'), 'utf8');
   assert.match(src, /const \{ fetchLatestUpdate, refreshReleases \} = require\('\.\/update-checker'\);/);
