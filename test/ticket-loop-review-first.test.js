@@ -264,7 +264,7 @@ for (const [what, over, own] of [
   });
 }
 
-test('t3034: a slow test of the branch whose rework cannot be sent stops at the lead as merge: suite', async () => {
+test('t3034: _sendBackMerge — a slow test of the branch whose rework cannot be sent stops at the lead as merge: suite', async () => {
   const c = loop({ suites: ['slowgate'] });
   slowTest(c);
   const r = await c.done(DIGEST);
