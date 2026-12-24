@@ -1136,7 +1136,7 @@ test('status prefers the version the box answers over the cached peer row', asyn
     getPeerManager: () => ({ statuses: () => [{ id: 'team-clodex', online: true, version: '5.64.4' }] }),
   });
   await fire(b, b.lead, { action: 'status' });
-  assert.ok(b.last().includes('(ref master) · clodex 5.2.0'), b.last());
+  assert.ok(b.last().includes('wire :7820 · clodex 5.2.0'), b.last());
 });
 
 test('status falls back to the image label and notes an image from another commit', async () => {
