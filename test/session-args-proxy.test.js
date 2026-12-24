@@ -39,7 +39,7 @@ const CALLERS = [
   ['session:setArgs, picker on Default', { extraArgs: [], restart: false, proxy: null }, null],
   ['session:setArgs, picker Off', { extraArgs: [], restart: false, proxy: false }, false],
   ['session:setArgs, proxy argument not sent', { extraArgs: [], restart: false, proxy: undefined }, CREDS],
-  ['peer dialog PATCH, redacted URL sent back', { extraArgs: [], restart: false, proxy: 'http://proxy.example:7800' }, 'http://proxy.example:7800'],
+  ['peer dialog PATCH, redacted URL sent back', { extraArgs: [], restart: false, proxy: PLAIN }, CREDS],
   ['peer PATCH without a proxy field', { extraArgs: [], restart: false }, CREDS],
   ['clodexctl patch session --arg', { extraArgs: ['--x'] }, CREDS],
   ['clodexctl patch session --proxy', { proxy: 'http://other.example:1' }, 'http://other.example:1'],
