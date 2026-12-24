@@ -413,9 +413,8 @@ function createPluginLoader(deps) {
     for (const line of String(stack || '').split('\n')) {
       const m = /^\s+at\s+(?:.*?\()?(?:file:\/\/)?(.+?):\d+:\d+\)?$/.exec(line);
       if (!m) continue;
-      for (const [id, at] of loadedAt) {
-        const dir = loadedFrom.get(id) && loadedFrom.get(id).dir;
-        if (dir && m[1].startsWith(dir + path.sep) && Date.now() - at <= LATE_FAILURE_WINDOW_MS) return id;
+      for (const [id, { at, dir }] of loadedAt) {
+        if (m[1].startsWith(dir + path.sep) && Date.now() - at <= LATE_FAILURE_WINDOW_MS) return id;
       }
     }
     return null;
@@ -659,7 +658,7 @@ function createPluginLoader(deps) {
       logIt(`loaded ${rec.id} v${rec.manifest.version || '?'}`);
       verbConflicts.delete(rec.id);
       loadedFrom.set(rec.id, { dir: rec.dir, version: rec.manifest.version || null, enginePath: rec.enginePath || null });
-      loadedAt.set(rec.id, Date.now());
+      loadedAt.set(rec.id, { at: Date.now(), dir: resolveDir(rec.dir, true) });
       if (count) clearFailures(rec.id, 'engine');
       return { ok: true };
     } catch (e) {

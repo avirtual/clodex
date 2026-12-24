@@ -138,7 +138,7 @@ function mkInProcess() {
     processApi,
   });
   loader.loadAll({ register() {}, catalog: () => [] });
-  return { dir, processApi, failures: () => state.plugins._failures || {} };
+  return { dir: fs.realpathSync(dir), processApi, failures: () => state.plugins._failures || {} };
 }
 
 function errWithFrames(...files) {
