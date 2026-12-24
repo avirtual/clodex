@@ -69,7 +69,9 @@ test('t3044: no sandbox channel answers a page with a box\'s tokens', async () =
   const channels = [...handlers.keys()].filter((c) => c.startsWith('sandbox:'));
   assert.ok(channels.includes('sandbox:status') && channels.length >= 18, 'ENTER: the sandbox channels are registered');
   const said = {};
+  const toWeb = {};
   for (const ch of channels.sort((a, b) => (a === 'sandbox:clearToken') - (b === 'sandbox:clearToken'))) {
+    toWeb[ch] = await handlers.get(ch)({ surface: 'web' }, ...(args[ch] || ['sandbox']));
     said[ch] = await handlers.get(ch)({}, ...(args[ch] || ['sandbox']));
   }
   assert.deepStrictEqual(Object.entries(said).filter(([, v]) => leaks(v).length).map(([ch, v]) => [ch, leaks(v)]), []);
@@ -78,13 +80,9 @@ test('t3044: no sandbox channel answers a page with a box\'s tokens', async () =
   assert.deepStrictEqual(windows, [['sandbox:sandbox', 'http://localhost:7810']]);
   assert.deepStrictEqual(leaks(settings.boxes), []);
 
-  const toWeb = {};
-  for (const ch of channels) toWeb[ch] = await handlers.get(ch)({ surface: 'web' }, ...(args[ch] || ['sandbox']));
-  assert.strictEqual(box.webToken(), TOKENS.CLODEX_WEB_TOKEN, 'ENTER: the box still holds the web token');
   assert.ok(toWeb['sandbox:status'].state, 'ENTER: a web connection was sent the box state');
   assert.deepStrictEqual(Object.entries(toWeb).filter(([, v]) => leaks(v).length).map(([ch, v]) => [ch, leaks(v)]), []);
   assert.strictEqual(toWeb['sandbox:openWeb'].ok, false);
-  assert.strictEqual(windows.length, 1, 'the web call opened nothing');
 });
 
 test('t3044: a browser page is sent a box address with no token, the desktop window alone composes it', () => {

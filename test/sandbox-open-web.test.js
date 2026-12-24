@@ -66,7 +66,7 @@ test('sandbox:openWeb opens the box console with its own web token, and the toke
 });
 
 test('t3053: sandbox:openWeb refuses a caller off the desktop before the box or its token is read', async () => {
-  for (const surface of ['web', undefined]) {
+  for (const surface of ['web', null]) {
     const reads = [];
     const box = {
       async status() { reads.push('status'); return { state: 'running', ports: { web: 7812 } }; },
