@@ -7768,6 +7768,7 @@ function createSessionManager(deps) {
           files: Array.isArray(touches) ? touches : [],
         });
       }
+      if (meta && meta.kind !== undefined && meta.kind !== 'reply') return;
       const intents = this._extractIntents(text, { receiptsFor: senderName });
       for (const intent of intents) {
         if (meta && meta.interrupted && (intent.bodyOpen || intent.bodyRanToTurnEnd)) {

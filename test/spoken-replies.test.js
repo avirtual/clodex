@@ -256,7 +256,8 @@ test('a turn ending on a tool output is not spoken', () => {
     { type: 'response_item', payload: { type: 'function_call_output', output: 'Command: /bin/zsh -lc ls\nProcess exited with code 0' } },
     { type: 'event_msg', payload: { type: 'task_complete' } },
   ]);
-  assert.strictEqual(seen.length, 1, 'the tool output still reaches the intent scan');
+  assert.strictEqual(seen.length, 1, 'the tool output still reaches onText for the text feed');
+  assert.strictEqual(seen[0].meta.kind, 'tool_output', 'flagged as tool output, which _scanJsonlText never scans for intents');
   assert.strictEqual(seen[0].meta.turnEnd, false,
     'but it must never be flagged as the reply that ends the turn');
 });
