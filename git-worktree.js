@@ -1701,13 +1701,14 @@ async function candidateOwnerFile({ repoTop, dir } = {}) {
   return path.join(common.dir, 'clodex', 'merge-candidates', `${name}.json`);
 }
 
-async function listMergeCandidates(root) {
+async function listMergeCandidates(root, { scratchDir = null } = {}) {
   const list = await listWorktrees(root);
   if (!list.ok) return { ok: false, error: list.error, dirs: [] };
   const tops = [...new Set([path.resolve(String(root)), ...list.worktrees.filter((w) => w.isMain).map((w) => w.path)])];
-  const ours = (dir) => tops.some((top) => {
+  const own = (name) => /^merge-candidate-t\d+(?:-t\d+)?$/.test(name);
+  const spare = (dir) => !!scratchDir && dir === settledPath(path.join(scratchDir, path.basename(dir))) && own(path.basename(dir));
+  const ours = (dir) => spare(dir) || tops.some((top) => {
     const leaf = path.basename(dir);
-    const own = (name) => /^merge-candidate-t\d+(?:-t\d+)?$/.test(name);
     if (dir === settledPath(path.join(top, '.clodex-wt', leaf))) return own(leaf);
     const name = path.basename(top);
     return dir === settledPath(path.join(path.dirname(top), leaf)) && leaf.startsWith(`${name}-`) && own(leaf.slice(name.length + 1));
