@@ -53,7 +53,7 @@ generation of the app, still reaches the wire through that route.
 
 ## URL_USERINFO_RE
 
-Takes the whole authority up to its last `@` in one class, with no split at `:` inside the regex: a `[^:]*:?[^@]*@` form backtracks quadratically on a long run without an `@`. A user part with no password is masked for http(s) only, so `ssh://git@host` stays readable.
+Takes the whole authority up to its last `@` in one class, with no split at `:` inside the regex: a `[^:]*:?[^@]*@` form backtracks quadratically on a long run without an `@`. For http(s) the whole user part is masked, because a token is often the user name; other schemes keep the user and lose the password, so `ssh://git@host` stays readable.
 
 ## maskUrls
 

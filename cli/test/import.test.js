@@ -107,6 +107,17 @@ test('collect: local engine → url+token; wire-off adds a warning reason', () =
   assert.match(local.reason, /wire is OFF/);
 });
 
+test('collect: local engine reads the token file, wins over the plain variable, falls back when it is unreadable', () => {
+  const dir = fixture({ ui: { remotePort: 7911 }, remoteToken: 'FAKEenvfile' });
+  const file = path.join(dir, 'remote-token');
+  fs.writeFileSync(file, 'FAKEfile\n', { mode: 0o600 });
+  const token = (env) => imp.localEngine(dir, undefined, env).token;
+  assert.strictEqual(token({ CLODEX_REMOTE_TOKEN_FILE: file }), 'FAKEfile');
+  assert.strictEqual(token({ CLODEX_REMOTE_TOKEN_FILE: file, CLODEX_REMOTE_TOKEN: 'FAKEplain' }), 'FAKEfile');
+  assert.strictEqual(token({ CLODEX_REMOTE_TOKEN_FILE: `${file}.gone`, CLODEX_REMOTE_TOKEN: 'FAKEplain' }), 'FAKEplain');
+  assert.strictEqual(token({ CLODEX_REMOTE_TOKEN_FILE: `${file}.gone` }), 'FAKEenvfile');
+});
+
 test('collect: local defaults port 7900 when absent, no token → tokenState none', () => {
   const dir = fixture({ ui: {} });
   const local = imp.collectCandidates(dir, { env: {} }).find((c) => c.name === 'local');

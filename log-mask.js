@@ -85,9 +85,9 @@ function maskUrls(text) {
 function maskSecrets(text) {
   const masked = maskNamed(maskNamed(String(text), KV_NAME_RE, KV_VALUE_RE), FLAG_NAME_RE, FLAG_VALUE_RE)
     .replace(URL_USERINFO_RE, (all, userinfo, at, text) => {
+      if (HTTP_BEFORE_RE.test(text.slice(Math.max(0, at - 5), at))) return '://[redacted]@';
       const colon = userinfo.indexOf(':');
-      if (colon >= 0) return `://${userinfo.slice(0, colon)}:[redacted]@`;
-      return HTTP_BEFORE_RE.test(text.slice(Math.max(0, at - 5), at)) ? '://[redacted]@' : all;
+      return colon >= 0 ? `://${userinfo.slice(0, colon)}:[redacted]@` : all;
     });
   return maskUrls(masked);
 }

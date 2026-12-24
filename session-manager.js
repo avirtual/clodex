@@ -145,7 +145,7 @@ const CODEX_LINK_DEADLINE_MS = 60000;
 const CODEX_LINK_SLOW_POLL_MS = 5000;
 const { mergeSessionEnv, sanitizeFlat, withUtf8Charset, withoutHostCredentials } = require('./env-scopes');
 const { withSeatLogin } = require('./node-secrets');
-const { redactUrl } = require('./url-credentials');
+const { redactUrl, shownLabel } = require('./url-credentials');
 const { seatBinsFor, materializeSeatBins, seatBinEnv } = require('./bin-materialize');
 const voiceEngineSpec = require('./voice-engine');
 const { effectiveWindowSize, ctxWindowSource } = require('./argv-merge');
@@ -10853,7 +10853,7 @@ function createSessionManager(deps) {
 
     _deliverClaimedDms(peerId, messages) {
       const cfg = (getUiSettings().get().peers || []).find((p) => p && p.id === peerId);
-      const peerLabel = (cfg && cfg.label) || String(peerId);
+      const peerLabel = shownLabel(cfg && cfg.label) || String(peerId);
       const st = (getPeerManager() ? getPeerManager().statuses() : []).find((p) => p && p.id === peerId);
       const origin = (st && peerOriginSuffix(st, AGENT_NAME_RE))
         || peerOriginSuffix({ label: peerLabel, id: peerId }, AGENT_NAME_RE)

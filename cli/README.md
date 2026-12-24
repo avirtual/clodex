@@ -91,12 +91,13 @@ not a fallback. Pick whichever fits your box:
 
 Inside a sandbox box (the `docker/web` image) `clodexctl` is already on PATH
 and, with no node configured, talks to the box's own engine (`(local engine)`:
-the wire token from `CLODEX_REMOTE_TOKEN` or the engine's `remote.env`, on its
-remote port) — so `clodexctl get sessions` works as-is from a `docker exec` shell. A seat or a
+the wire token from the file `CLODEX_REMOTE_TOKEN_FILE` names, `CLODEX_REMOTE_TOKEN` or the
+engine's `remote.env`, on its remote port) — so `clodexctl get sessions` works as-is from a `docker exec` or
+`kubectl exec` shell. A seat or a
 terminal tab in the box does not inherit `CLODEX_REMOTE_TOKEN`: there, pass `--url` and `--token` or
 use a saved node. On a node the ssh
-installer set up, `clodexctl` is on PATH too, but its wire token lives in the
-service's systemd drop-in, not in the shell: pass `--url http://127.0.0.1:<port> --token T`
+installer set up, `clodexctl` is on PATH too, but its wire token lives in
+`~/.config/clodex/tokens/remote-token`, which the service reads through `CLODEX_REMOTE_TOKEN_FILE` and the shell does not have: pass `--url http://127.0.0.1:<port> --token T`
 (a token alone names no transport and is rejected), or `create node` / `use node` once. Those, `CLODEX_URL`, and `--url` always
 override the local-engine default.
 
@@ -662,10 +663,11 @@ clodexctl deploy node mybox --ssm i-… --branch dev --dry-run   # print the arg
   `/home/clodex/clodex-deploy.log` and surfaced as a `::log` marker.
 - **Always token-gated.** A fresh `CLODEX_REMOTE_TOKEN` is minted every deploy.
   The installer itself is **tokenless** (the ssh flavor's tunnel-is-auth posture),
-  so the wrapper injects the token *after* it runs, via a systemd --user drop-in
-  (`~/.config/systemd/user/clodex.service.d/remote-token.conf`, mode `0600`) that
-  the app reads through its native env precedence (`CLODEX_REMOTE_TOKEN` wins) —
-  the installer bytes are never touched.
+  so the wrapper writes the token *after* it runs, to `~/.config/clodex/tokens/remote-token`
+  (mode `0600`), and names that path as `CLODEX_REMOTE_TOKEN_FILE` in a systemd --user drop-in
+  (`~/.config/systemd/user/clodex.service.d/remote-token.conf`). A checkout too old to read the
+  file gets the token itself in the drop-in, as `CLODEX_REMOTE_TOKEN`. The installer bytes are
+  never touched.
 - **Token visibility (say it out loud).** That token rides inside the
   `send-command` parameters, so it is visible in the account's **SSM command
   history / CloudTrail** to anyone with `ssm:GetCommandInvocation`. This is an

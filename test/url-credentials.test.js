@@ -43,6 +43,8 @@ test('t3044: a url loses its credentials and nothing else', () => {
 
 test('t3044: a shown url saved back takes the stored credentials, a different address or new credentials do not', () => {
   assert.strictEqual(restoreUrl(PROXY_SHOWN, [null, PROXY]), PROXY);
+  assert.strictEqual(restoreUrl(PROXY_SHOWN, [null], [PROXY_SHOWN, PROXY]), PROXY);
+  assert.strictEqual(restoreUrl(PROXY_SHOWN, [PROXY_SHOWN], [PROXY]), PROXY_SHOWN, 'an own value without credentials stays without');
   assert.strictEqual(restoreUrl(`${PROXY_SHOWN}/`, [PROXY]), PROXY);
   assert.strictEqual(restoreUrl('http://proxy.test:7801/base', [PROXY]), 'http://proxy.test:7801/base');
   assert.strictEqual(restoreUrl('https://proxy.test:7800/base', [PROXY]), 'https://proxy.test:7800/base');
@@ -53,10 +55,11 @@ test('t3044: a shown url saved back takes the stored credentials, a different ad
 });
 
 test('t3044: the log mask hides every credential form in a web url', () => {
-  assert.strictEqual(maskSecrets(`dial ${PROXY} failed`), 'dial http://bob:[redacted]@proxy.test:7800/base failed');
-  assert.strictEqual(maskSecrets('dial http://:FAKEpass@h failed'), 'dial http://:[redacted]@h failed');
+  assert.strictEqual(maskSecrets(`dial ${PROXY} failed`), 'dial http://[redacted]@proxy.test:7800/base failed');
+  assert.strictEqual(maskSecrets('dial http://:FAKEpass@h failed'), 'dial http://[redacted]@h failed');
   assert.strictEqual(maskSecrets('dial https://FAKEonly@h failed'), 'dial https://[redacted]@h failed');
-  assert.strictEqual(maskSecrets('dial http://u:FAKE@pass@h failed'), 'dial http://u:[redacted]@h failed');
+  assert.strictEqual(maskSecrets('dial http://u:FAKE@pass@h failed'), 'dial http://[redacted]@h failed');
+  assert.strictEqual(maskSecrets('dial http://FAKEkey:@h failed'), 'dial http://[redacted]@h failed');
   assert.strictEqual(maskSecrets('clone ssh://git@h/r'), 'clone ssh://git@h/r');
   const t = process.hrtime.bigint();
   maskSecrets(`://${'a'.repeat(200000)}`);
@@ -64,15 +67,19 @@ test('t3044: the log mask hides every credential form in a web url', () => {
   assert.ok(Number(process.hrtime.bigint() - t) / 1e6 < 1500, 'a long run without an @ stays linear');
 });
 
-function fixture() {
-  const dir = mkTmpRoot('clodex-url-credentials-');
-  const stores = initStores(dir, {
+function openStores(dir) {
+  return initStores(dir, {
     log: { info() {}, warn() {}, error() {} },
     registryDir: path.join(dir, 'registry'),
     resourcesDir: path.join(dir, '__no_seed__'),
     skillsResourcesDir: path.join(dir, '__no_seed_skills__'),
     envDefaultsFile: path.join(dir, '__no_env_defaults__.json'),
   });
+}
+
+function fixture(extra = {}) {
+  const dir = mkTmpRoot('clodex-url-credentials-');
+  const stores = openStores(dir);
   stores.uiSettings.set({
     proxyEnabled: true, proxyUrl: PROXY, lastCustomProxyUrl: CUSTOM,
     peers: [{ id: 'p1', label: PEER, url: PEER, remotePort: 7900 }, { id: 'p2', label: 'plain', url: 'http://plain.test', remotePort: 7900 }],
@@ -90,9 +97,10 @@ function fixture() {
     log: { info() {}, warn() {}, error() {} },
     hasRemoteToken: () => false, refreshAppMenu() {},
     syncTerminalReports() {}, rebuildAllStatusScripts() {}, syncRemoteServer() {}, syncPeerManager() {},
+    ...extra,
   });
   const call = (ch, ...args) => handlers.get(ch)({}, ...args);
-  return { stores, call, created };
+  return { dir, stores, call, created };
 }
 
 test('t3044: settings:get and settings:set show the addresses, a flag for the credentials, and never the credentials', () => {
@@ -140,6 +148,48 @@ test('t3044: a template shows its proxy without credentials, keeps them on save,
   assert.deepStrictEqual(created, [own, CUSTOM, 'http://unknown.test', null, false]);
 });
 
+test('t3044: a template or last custom proxy stored without credentials stays without, whatever another row holds for that address', () => {
+  const team = [{ id: 'team:red:tpl', name: 'tpl', team: 'red', proxy: `http://red:${PASS}@tpl.test:1` }];
+  let stores;
+  const teamsDir = mkTmpRoot('clodex-url-credentials-teams-');
+  fs.mkdirSync(path.join(teamsDir, 'red', 'templates'), { recursive: true });
+  const f = fixture({ teamsDir, listTeams: () => ['red'], listAllTemplates: () => [...stores.templates.list(), ...team] });
+  ({ stores } = f);
+  stores.templates.save({ id: 'tpl', name: 'tpl', type: 'claude', proxy: CUSTOM_SHOWN });
+  for (const [given, kept] of [[CUSTOM_SHOWN, CUSTOM_SHOWN], [CUSTOM, CUSTOM], ['https://@custom.test', CUSTOM_SHOWN], [CUSTOM_SHOWN, CUSTOM_SHOWN]]) {
+    for (const ch of ['templates:save', 'templates:saveByName']) {
+      const { id } = stores.templates.list()[0];
+      assert.strictEqual(f.call(ch, { id, name: 'tpl', type: 'claude', proxy: given }).ok, true);
+      assert.deepStrictEqual(stores.templates.list().map((t) => t.proxy), [kept], `${ch} ${given}`);
+    }
+  }
+  stores.templates.save({ id: stores.templates.list()[0].id, name: 'tpl', type: 'claude', proxy: `http://lib:${PASS}@tpl.test:1` });
+  const saved = f.call('templates:saveTeam', 'red', 'tpl', { name: 'tpl', type: 'claude', proxy: 'http://tpl.test:1' });
+  assert.strictEqual(saved.ok, true, saved.error);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(teamsDir, 'red', 'templates', 'tpl.json'), 'utf8')).proxy, team[0].proxy, 'the team row is its own prior');
+  stores.persistence.upsert({ name: 'seat', type: 'claude', cwd: '/tmp', workspaceId: 'default', extraArgs: [], proxy: CUSTOM });
+  f.call('settings:set', { lastCustomProxyUrl: 'https://@custom.test' });
+  f.call('settings:set', { lastCustomProxyUrl: CUSTOM_SHOWN });
+  assert.strictEqual(stores.uiSettings.get().lastCustomProxyUrl, CUSTOM_SHOWN);
+});
+
+test('t3044: a peer label that is not a web url survives load, save and the page untouched; a url label is redacted on the way out only', () => {
+  const { dir, stores, call } = fixture();
+  stores.uiSettings.set({ peers: [
+    { id: 's1', sshHost: 'root@box', remotePort: 7900 },
+    { id: 's2', label: 'me@work', sshHost: 'dev@box', remotePort: 7900 },
+    { id: 'u1', url: PEER, remotePort: 7900 },
+  ] });
+  const labels = (rows) => rows.map((p) => [p.id, p.label]);
+  const stored = [['s1', 'root@box'], ['s2', 'me@work'], ['u1', PEER]];
+  assert.deepStrictEqual(labels(stores.uiSettings.get().peers), stored);
+  assert.deepStrictEqual(labels(openStores(dir).uiSettings.get().peers), stored, 'a load keeps them');
+  const shown = [['s1', 'root@box'], ['s2', 'me@work'], ['u1', PEER_SHOWN]];
+  assert.deepStrictEqual(labels(call('settings:get').peers), shown);
+  call('settings:set', { peers: call('settings:get').peers });
+  assert.deepStrictEqual(labels(openStores(dir).uiSettings.get().peers).slice(0, 2), stored.slice(0, 2));
+});
+
 test('t3044: a session\'s saved options show its proxy without credentials and keep them when saved back', async () => {
   const { createEngine } = require('./lib/engine-isolation');
   const dir = mkTmpRoot('clodex-url-credentials-eng-');
@@ -157,6 +207,13 @@ test('t3044: a session\'s saved options show its proxy without credentials and k
     assert.strictEqual(r.ok, true, r.error);
     const entry = engine.stores.persistence.get('worker');
     assert.deepStrictEqual([entry.extraArgs, entry.proxy], [['--x'], CUSTOM]);
+    engine.stores.uiSettings.set({ lastCustomProxyUrl: CUSTOM });
+    engine.stores.persistence.upsert({ name: 'other', type: 'claude', cwd: dir, workspaceId: 'default', extraArgs: [], proxy: CUSTOM });
+    for (const [given, kept] of [['https://@custom.test', CUSTOM_SHOWN], [CUSTOM_SHOWN, CUSTOM_SHOWN], [CUSTOM_SHOWN, CUSTOM_SHOWN], [CUSTOM, CUSTOM]]) {
+      const res = await deps.applySessionArgs('worker', { extraArgs: ['--x'], restart: false, proxy: given });
+      assert.strictEqual(res.ok, true, res.error);
+      assert.strictEqual(engine.stores.persistence.get('worker').proxy, kept);
+    }
   } finally { engine.shutdown(); }
 });
 
@@ -164,7 +221,8 @@ test('t3044: a peer connection reports its address without credentials and dials
   const states = [];
   const pm = new PeerManager({ emit: (ch, id, st) => { if (ch === 'peer-state') states.push(st); }, selfLabel: 'me' });
   try {
-    pm.sync([{ id: 'p1', label: 'p1', url: PEER }]);
+    pm.sync([{ id: 'p1', label: PEER, url: PEER }, { id: 'p2', label: 'me@work', url: 'http://plain.test' }]);
+    assert.deepStrictEqual([...pm.statuses()].map((s) => s.label), [PEER_SHOWN, 'me@work']);
     assert.strictEqual(pm.get('p1').url, PEER);
     assert.ok(states.length >= 1, 'ENTER: the peer announced itself');
     assert.deepStrictEqual([states[0].url, states[0].urlHasCredentials], [PEER_SHOWN, true]);

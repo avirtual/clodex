@@ -5,7 +5,7 @@ const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const { URL } = require('url');
-const { redactUrl, hasUrlCredentials } = require('./url-credentials');
+const { redactUrl, shownLabel, hasUrlCredentials } = require('./url-credentials');
 const { RELAY_ENVELOPE_V } = require('./relay-protocol');
 const { withoutExecGrants } = require('./session-args');
 const { makeWatchdog, STALE_MS } = require('./cli/src/sse-guard');
@@ -1505,7 +1505,7 @@ class PeerManager {
     for (const p of Array.isArray(peers) ? peers : []) {
       if (!p || !p.id || !p.url) continue;
       wanted.set(String(p.id), {
-        id: String(p.id), label: String(p.label || p.id), url: String(p.url),
+        id: String(p.id), label: shownLabel(String(p.label || p.id)), url: String(p.url),
         token: (typeof p.token === 'string' && p.token) ? p.token : null,
         claimInbox: p.inbox === 'claim',
         direct: p.direct === true,

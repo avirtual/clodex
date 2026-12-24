@@ -21,7 +21,7 @@ const { visibleTo } = require('./scope-util');
 const { clampSidebarWidth } = require('./sidebar-width');
 const { sanitizeCtxThresholds } = require('./ctx-reminder');
 const { confineOrThrow } = require('./path-confine');
-const { redactUrl, hasUrlCredentials } = require('./url-credentials');
+const { redactUrl, shownLabel, hasUrlCredentials } = require('./url-credentials');
 const { validateMcpEntry, mcpNameError, secretRefs } = require('./mcp-plan');
 const { resolveWirescopePort, resolveRemotePort, resolveProxyUrl } = require('./service-ports');
 const { coerceRemoteBasePath, resolveRemoteBasePathSetting } = require('./remote');
@@ -374,7 +374,7 @@ function sanitizePeers(raw, prior) {
       ? p.deployFolder.trim().slice(0, 256) : null;
     const entry = {
       id: p.id,
-      label: redactUrl(typeof p.label === 'string' && p.label ? p.label : (sshHost || url || cloudLabel(cloud))),
+      label: typeof p.label === 'string' && p.label ? p.label : (sshHost || url || cloudLabel(cloud)),
       url, sshHost,
       ...(cloud ? { [cloud.kind]: cloud.block } : {}),
       remotePort: Number.isInteger(p.remotePort) ? p.remotePort : 7900,
@@ -413,6 +413,7 @@ function publicPeer(peer) {
   const out = { ...peer };
   for (const key of PEER_SECRET_KEYS) delete out[key];
   if (typeof peer.url === 'string') { out.url = redactUrl(peer.url); out.urlHasCredentials = hasUrlCredentials(peer.url); }
+  if ('label' in peer) out.label = shownLabel(peer.label);
   return { ...out, hasToken: !!peer.token };
 }
 

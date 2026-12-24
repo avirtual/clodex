@@ -50,8 +50,10 @@ built in remote-wiring.js · **consumer protocol** → peer-client.js ·
   `http://user:pass@host` is stored and dialled as saved; pages, other nodes and
   the log get it without the `user:pass@` part, plus a boolean
   (`urlHasCredentials`, `proxyUrlHasCredentials`, `proxyHasCredentials`). Saving the
-  shown address back keeps the stored credentials; save `http://@host` to remove
-  them (`url-credentials.js`).
+  shown address back keeps what that seat, template or peer has stored, with or
+  without credentials; save `http://@host` to remove them (`url-credentials.js`). A
+  peer label is shown the same way when it is itself a web url; `user@host` is not
+  touched. Move to Peer sends the seat's stored proxy, credentials included.
 - **Only input and resize are token-gated** (single-holder control token) —
   that stops a read-only viewer typing by accident, not an attacker.
   Control *acquisition* is un-gated, last-wins ("both laptops are the same

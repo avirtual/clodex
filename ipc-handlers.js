@@ -53,7 +53,7 @@ const { deleteWorkspaceDetail, keptWorktreesMessage } = require('./workspace-del
 const { REMOTE_PORT_ENV, coercePort } = require('./service-ports');
 const { REMOTE_BASE_PATH_ENV, coerceRemoteBasePath } = require('./remote');
 const { nodeSecret } = require('./node-secrets');
-const { redactUrl, hasUrlCredentials, restoreUrl, redactProxy, createProxyRestore } = require('./url-credentials');
+const { redactUrl, shownLabel, hasUrlCredentials, restoreUrl, redactProxy, createProxyRestore } = require('./url-credentials');
 
 const ENV_LOCKED_SETTINGS = [
   ['remotePort', REMOTE_PORT_ENV, coercePort],
@@ -153,7 +153,7 @@ function registerIpcHandlers(deps) {
     if (!template || typeof template !== 'object') return template;
     const { proxyHasCredentials: _shown, ...body } = template;
     if (typeof body.proxy !== 'string') return body;
-    return { ...body, proxy: restoreProxy(body.proxy, templates.list().filter(isPrior).map((t) => t.proxy)) };
+    return { ...body, proxy: restoreProxy(body.proxy, teamTemplateList().filter((t) => t && isPrior(t)).map((t) => t.proxy)) };
   };
   const isOperator = (e) => (typeof surfaceOfSender === 'function' && surfaceOfSender(e) === 'desktop')
     || (typeof terminalWriteOfSender === 'function' && terminalWriteOfSender(e) === true);
@@ -657,7 +657,7 @@ function registerIpcHandlers(deps) {
   });
   handle('templates:saveByName', (_e, template) => {
     let t;
-    try { t = templates.saveByName(keptTemplate(template, (row) => row.name === template.name)); }
+    try { t = templates.saveByName(keptTemplate(template, (row) => !row.team && row.name === template.name)); }
     catch (e) { return { ok: false, error: e.message, templates: pageTemplates(templates.list()) }; }
     refreshAppMenu();
     return { ok: true, template: pageTemplates([t])[0], templates: pageTemplates(templates.list()) };
@@ -679,7 +679,7 @@ function registerIpcHandlers(deps) {
   const teamFileDeps = { fs, path, teamsDir, listTeams };
 
   handle('templates:saveTeam', (_e, team, stem, shown) => {
-    const body = keptTemplate(shown, (t) => t.id === stem);
+    const body = keptTemplate(shown, (t) => t.id === `team:${team}:${stem}`);
     const res = teamTemplateSave(teamFileDeps, team, stem, body, { operator: true });
     if (!res.ok) return { ok: false, error: res.error, templates: pageTemplates(teamTemplateList()) };
     refreshAppMenu();
@@ -1399,7 +1399,7 @@ function registerIpcHandlers(deps) {
   function restoreSettingsUrls(partial) {
     const cur = uiSettings.get();
     if ('proxyUrl' in partial) partial.proxyUrl = restoreUrl(partial.proxyUrl, [cur.proxyUrl]);
-    if ('lastCustomProxyUrl' in partial) partial.lastCustomProxyUrl = restoreProxy(partial.lastCustomProxyUrl);
+    if ('lastCustomProxyUrl' in partial) partial.lastCustomProxyUrl = restoreProxy(partial.lastCustomProxyUrl, [cur.lastCustomProxyUrl]);
     if (Array.isArray(partial.peers)) {
       const kept = new Map((cur.peers || []).filter(Boolean).map((p) => [String(p.id), p.url]));
       partial.peers = partial.peers.map((p) => (p && typeof p.url === 'string' ? { ...p, url: restoreUrl(p.url, [kept.get(String(p.id))]) } : p));
@@ -1929,9 +1929,9 @@ function registerIpcHandlers(deps) {
     if (!rec) return { ok: false, error: 'no such peer' };
     if (on) rec.disabled = true; else delete rec.disabled;
     uiSettings.set({ peers });
-    manager._broadcast('peer-disabled', String(id), !!on, rec.label || String(id));
+    manager._broadcast('peer-disabled', String(id), !!on, shownLabel(rec.label) || String(id));
     syncPeerManager();
-    log.info('peer', `${rec.label || id} ${on ? 'disabled' : 'enabled'}`);
+    log.info('peer', `${shownLabel(rec.label) || id} ${on ? 'disabled' : 'enabled'}`);
     return { ok: true };
   });
   handle('peer:setRelayAllowed', (_e, id, on) => {
@@ -1941,7 +1941,7 @@ function registerIpcHandlers(deps) {
     if (typeof rec.shareAgents !== 'boolean') rec.shareAgents = peerSharesAgents(rec);
     if (on) rec.relayAllowed = true; else delete rec.relayAllowed;
     uiSettings.set({ peers });
-    log.info('peer', `${rec.label || id} relay ${on ? 'allowed' : 'disallowed'}`);
+    log.info('peer', `${shownLabel(rec.label) || id} relay ${on ? 'allowed' : 'disallowed'}`);
     return { ok: true };
   });
   handle('peer:setShareAgents', (_e, id, on) => {
@@ -1950,7 +1950,7 @@ function registerIpcHandlers(deps) {
     if (!rec) return { ok: false, error: 'no such peer' };
     rec.shareAgents = !!on;
     uiSettings.set({ peers });
-    log.info('peer', `${rec.label || id} agents ${on ? 'shared' : 'not shared'}`);
+    log.info('peer', `${shownLabel(rec.label) || id} agents ${on ? 'shared' : 'not shared'}`);
     return { ok: true };
   });
   // Box-wide grant with no peer id: the wire carries no caller identity. syncRemoteServer
