@@ -268,7 +268,7 @@ test('t3038: _batchMate — a ticket that rode once is never taken again, nor do
 });
 
 for (const [what, over] of [
-  ['a staging ticket', { staging: 'staging' }],
+  ['a staging ticket', { staging: 'master' }],
   ['a promotion', { promotion: { staging: 'staging' } }],
   ['a ticket the lead reopened', { state: 'open' }],
   ['a ticket whose reviewed commit is not known', { rounds: [] }],
