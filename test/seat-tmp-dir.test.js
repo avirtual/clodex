@@ -140,7 +140,13 @@ function exitHarness(root, records) {
     upsert: (e) => records.set(e.name, e),
     snapshotSeat() {},
   };
-  const m = mk({ REGISTRY_DIR: root, log, getPersistence: () => persistence });
+  const noop = () => {};
+  const m = mk({
+    REGISTRY_DIR: root, log, getPersistence: () => persistence, path,
+    DEFAULT_WORKSPACE_ID: 'default', resolveTeam: () => null, findProjectRoot: () => null,
+    loadManifest: () => null, enqueueNotice: noop, registry: { unregister: noop },
+    cleanupClaudeHook: noop, cleanupAgentPlugin: noop, cleanupSkills: noop,
+  });
   return { m, warnings };
 }
 

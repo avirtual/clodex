@@ -10,9 +10,10 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Seats: a sandboxed seat's temp folder is removed when the seat is renamed or deleted, and leftovers are cleared at start.
 
 ## Unreleased
+
+- Seats: a sandboxed seat's temp folder is removed when the seat is renamed or deleted, and leftovers are cleared at start.
 
 ## 5.284.0 — 2026-12-24
 
