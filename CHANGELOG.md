@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- Merge lanes: a test already failing on the trunk is recognised as such by a tested merge when the team root is reached through a link.
 
 ## Unreleased
 
