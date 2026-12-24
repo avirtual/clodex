@@ -195,7 +195,7 @@ async function releaseGoneRegistration(repo, { dest, branch = null }) {
     if (!atDest && !(ref && e.branch === ref)) continue;
     if (atDest) { try { fs.rmdirSync(e.path); } catch {} }
     if (fs.existsSync(e.path)) continue;
-    await git(repo, ['worktree', 'remove', '--force', e.path], { timeout: REGISTRATION_TIMEOUT_MS });
+    await git(repo, ['worktree', 'remove', e.path], { timeout: REGISTRATION_TIMEOUT_MS });
   }
 }
 

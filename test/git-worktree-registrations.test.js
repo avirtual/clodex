@@ -73,7 +73,24 @@ const BRANCH_HOLDERS = [
   ['addBranchWorktree', (repo, dest) => wt.addBranchWorktree(repo, dest, 'held')],
 ];
 
+function writeIgnored(repo, tree) {
+  fs.writeFileSync(path.join(repo, '.git', 'info', 'exclude'), 'wip.txt\n');
+  fs.writeFileSync(path.join(tree, 'wip.txt'), 'unsaved\n');
+  return path.join(tree, 'wip.txt');
+}
+
 for (const [name, create] of BRANCH_HOLDERS) {
+  test(`${name}: a branch held by a live tree is refused and that tree keeps its files`, { skip: !gitAvailable() }, async () => {
+    const { root, repo } = makeRepo();
+    const live = path.join(root, 'live');
+    git(repo, 'worktree', 'add', '-q', '-b', 'held', live);
+    const wip = writeIgnored(repo, live);
+
+    const r = await create(repo, path.join(root, 'new'));
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(fs.existsSync(wip), true, 'the live tree was removed');
+  });
+
   test(`${name}: a branch held by a registration with a missing folder can be checked out`, { skip: !gitAvailable() }, async () => {
     const { root, repo } = makeRepo();
     const old = path.join(root, 'old');
@@ -100,4 +117,15 @@ test('checkoutDetached: an emptied tree folder is re-created', { skip: !gitAvail
   const r = await wt.checkoutDetached({ repoTop: repo, dir: dest, ref: 'master' });
   assert.strictEqual(r.ok, true, r.error);
   assert.ok(fs.existsSync(path.join(dest, '.git')));
+});
+
+test('checkoutDetached: re-using a live tree keeps its files', { skip: !gitAvailable() }, async () => {
+  const { root, repo } = makeRepo();
+  const dest = path.join(root, 'tree');
+  git(repo, 'worktree', 'add', '-q', '--detach', dest);
+  const wip = writeIgnored(repo, dest);
+
+  const r = await wt.checkoutDetached({ repoTop: repo, dir: dest, ref: 'master' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(fs.existsSync(wip), true, 'the live tree was removed');
 });
