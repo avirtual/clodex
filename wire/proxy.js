@@ -174,7 +174,7 @@ class WireProxy extends EventEmitter {
       }
     }
     this._voiceSinks = new Set();
-    this._relays = new Set();
+    this._relays = new Map();
     this._mainToolUses = new Map();
     this.now = typeof opts.now === 'function' ? opts.now : Date.now;
     this._roles = new RoleClassifier();
@@ -231,7 +231,7 @@ class WireProxy extends EventEmitter {
       : { shown: new Set(), sessionId: null, lastAt: 0, compacted: false });
     if (opts.voiceSink === true) this._voiceSinks.add(name);
     else this._voiceSinks.delete(name);
-    if (opts.relay === true) this._relays.add(name);
+    if (opts.relay === true) this._relays.set(name, { relay: true, ...(opts.quota === false ? { quota: false } : {}) });
     else this._relays.delete(name);
     if (this.requireTokens) {
       const token = crypto.randomBytes(16).toString('hex');
@@ -439,8 +439,8 @@ class WireProxy extends EventEmitter {
     const { agent, provider, reqId, upstreamBase, chatgptMode, query } = ctx;
     let body = ctx.body;
     let upstreamPath = ctx.upstreamPath;
-    const relay = this._relays.has(agent);
-    const mark = relay ? { relay: true } : {};
+    const mark = this._relays.get(agent) || {};
+    const relay = mark.relay === true;
 
     let sessionId = null;
     let role = null;

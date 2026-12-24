@@ -44,7 +44,7 @@ function createApiBackend({ fs, path, home, accountDir, bin, spawnSync }) {
     return { settingsFile, ...(coreFile ? { coreFile: promptOutsideArchive(coreFile, { fs, path, home }) } : {}) };
   }
 
-  return { name: 'api', prespawn: false, routed: true, gated: false, basisOf: () => 'api', preflight, env, files, createProc };
+  return { name: 'api', prespawn: false, routed: true, relayed: true, quota: false, gated: false, basisOf: () => 'api', preflight, env, files, createProc };
 }
 
 module.exports = { createApiBackend };

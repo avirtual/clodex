@@ -291,3 +291,31 @@ test('openRelay is null and opens no port when the wire is switched off', async 
   assert.strictEqual(m._wire, null);
   rmTree(root);
 });
+
+test('openRelay with quota off files none of its answers, and it tells its owner of a refused upstream until it is given up', async () => {
+  await onWire(async ({ wire, m }) => {
+    const lost = [];
+    const open = (n, link) => m.openRelay('http://127.0.0.1:1/agent/assistant-front/anthropic', { ...link, onLost: () => lost.push(n) });
+    const keyed = await open('keyed', { quota: false });
+    const planned = await open('planned', {});
+    const ask = (e) => fetch(`${e.url}/v1/messages`, { method: 'POST', body: '{}' }).then((r) => r.status);
+    const marks = [];
+    wire.on('proxy-error', (ev) => marks.push([ev.relay, ev.quota]));
+    assert.strictEqual(await ask(keyed), 502);
+    assert.deepStrictEqual(lost, ['keyed']);
+    assert.strictEqual(await ask(planned), 502);
+    assert.deepStrictEqual(lost, ['keyed', 'planned']);
+    assert.deepStrictEqual(marks, [[true, false], [true, undefined]]);
+    const event = { agent: 'assistant-1', provider: 'anthropic', reqId: 'r1', status: 200, headers: CLAUDE_HEADERS, relay: true };
+    wire.emit('response', { ...event, quota: false });
+    await tick();
+    assert.deepStrictEqual(m.quotaStore().snapshotAll(), []);
+    wire.emit('response', event);
+    await tick();
+    assert.deepStrictEqual(m.quotaStore().snapshotAll().map((r) => r.account), ['default'], 'ENTER: the same answer is filed for a plan entry');
+    keyed.release();
+    assert.strictEqual(m._relayLost.size, 1);
+    planned.release();
+    assert.strictEqual(m._relayLost.size, 0);
+  }, { WIRE_SHADOW: true });
+});

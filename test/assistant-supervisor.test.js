@@ -37,10 +37,11 @@ function fakeWorld({ initTools = [], autoReply = true, answerInterrupt = false, 
     c.exited = true;
     setImmediate(() => c.emit('exit', code, sig));
   };
-  const result = (c, { text = 'ok', total = 0.01, budget = false, stopReason = 'end_turn', network = false } = {}) => emit(c, {
-    type: 'result', subtype: 'success', is_error: budget || network, num_turns: 1, total_cost_usd: total,
+  const result = (c, { text = 'ok', total = 0.01, budget = false, stopReason = 'end_turn', network = false, apiError = null } = {}) => emit(c, {
+    type: 'result', subtype: 'success', is_error: budget || network || !!apiError, num_turns: 1, total_cost_usd: total,
     result: budget ? '[clodent:budget] spent' : text, stop_reason: stopReason, usage: {},
     ...(network ? { api_error: { type: 'network_error', message: 'fetch failed' } } : {}),
+    ...(apiError ? { api_error: apiError } : {}),
   });
   function onIn(c, msg) {
     if (msg.type === 'control_request' && msg.request.subtype === 'set_messages') {
@@ -543,4 +544,124 @@ test('a turn restarted mid-way after a lost proxy keeps the model it started on,
   const r = await running;
   assert.strictEqual(r.text, 'ok');
   assert.deepStrictEqual(world.children.map(modelArg), ['claude-sonnet-5-5', 'claude-sonnet-5-5']);
+});
+
+function lossy({ base = () => null } = {}) {
+  const links = [];
+  let started = false;
+  const s = setup({
+    world: fakeWorld({ autoReply: false, answerInterrupt: true }), routeLostMs: 700,
+    proxyBase: async () => { if (!started) { started = true; return 'http://127.0.0.1:7800'; } return base(); },
+    openRelay: async (upstream, link) => { links.push({ upstream, ...link }); return { url: `http://127.0.0.1:9/r${links.length}`, release: () => {} }; },
+  });
+  return { ...s, links, desk: s.sup.procs.desk };
+}
+const usersOf = (c) => c.lines.filter((l) => JSON.parse(l).type === 'user').length;
+
+test('the api backend asks the port of Clodex for its entry, says its answers carry no plan quota, and starts on the url it gets', async () => {
+  const { desk, links, world, logs } = lossy();
+  await desk.ensure();
+  assert.deepStrictEqual(links.map((l) => [l.upstream, l.quota]), [['http://127.0.0.1:7800/agent/assistant-desk/anthropic', false]]);
+  assert.strictEqual(world.children[0].opts.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:9/r1');
+  assert.strictEqual(JSON.stringify(logs).includes('/r1'), false);
+});
+
+test('a lost route stops the turn with one plain error after a short wait, and the next message runs on a fresh process', async () => {
+  const { desk, links, world, timers, logs } = lossy();
+  await desk.setMessages([]);
+  const failed = desk.turn('hi', 'ctx', { retry: () => true }).catch((e) => e);
+  await until(() => usersOf(world.children[0]) === 1);
+  links[0].onLost();
+  links[0].onLost();
+  assert.deepStrictEqual(timers.pending().filter((ms) => ms === 700), [700]);
+  timers.fire(700);
+  const err = await failed;
+  assert.deepStrictEqual([err.code, err.message], ['route-lost', 'I could not answer this: the connection to wirescope was lost, so I stopped. Anything I had already done stays done. Send your message again to go on.']);
+  assert.deepStrictEqual([world.children.length, desk.status().proc], [1, 'down']);
+  assert.deepStrictEqual(logs.filter((e) => e.kind === 'abort' || e.kind === 'route').map((e) => [e.kind, e.reason || e.via, e.retried]), [['route', 'wirescope', undefined], ['abort', 'route-lost', undefined], ['route', 'restart', false]]);
+  await desk.setMessages([]);
+  const next = desk.turn('again', 'ctx');
+  await until(() => usersOf(world.children[1]) === 1);
+  world.result(world.children[1], { text: 'back' });
+  assert.strictEqual((await next).text, 'back');
+});
+
+test('a failed connection on a route that answers again does not stop the turn, and a later loss still does', async () => {
+  let up = 'http://127.0.0.1:7800';
+  const checks = [];
+  const { desk, links, world, timers } = lossy({ base: () => { checks.push(up); return up; } });
+  await desk.setMessages([]);
+  const failed = desk.turn('hi', 'ctx').catch((e) => e);
+  await until(() => usersOf(world.children[0]) === 1);
+  links[0].onLost();
+  timers.fire(700);
+  await until(() => checks.length === 1);
+  await tick();
+  assert.strictEqual(desk.status().proc, 'busy');
+  up = 'http://127.0.0.1:7999';
+  links[0].onLost();
+  timers.fire(700);
+  assert.strictEqual((await failed).code, 'route-lost');
+  assert.strictEqual(checks.length, 2);
+});
+
+test('a loss outside a turn, from a process already replaced, or overtaken by the answer stops nothing', async () => {
+  let answer = null;
+  const { desk, links, world, timers } = lossy({ base: () => new Promise((r) => { answer = r; }) });
+  await desk.setMessages([]);
+  links[0].onLost();
+  assert.deepStrictEqual(timers.pending().filter((ms) => ms === 700), []);
+
+  const first = desk.turn('one', 'ctx');
+  await until(() => usersOf(world.children[0]) === 1);
+  links[0].onLost();
+  assert.deepStrictEqual(timers.pending().filter((ms) => ms === 700), [700], 'ENTER: a loss during a turn is timed');
+  world.result(world.children[0], { text: 'made it' });
+  assert.strictEqual((await first).text, 'made it');
+  assert.deepStrictEqual(timers.pending().filter((ms) => ms === 700), []);
+
+  const second = desk.turn('two', 'ctx');
+  await until(() => usersOf(world.children[0]) === 2);
+  links[0].onLost();
+  timers.fire(700);
+  await until(() => !!answer);
+  world.result(world.children[0], { text: 'just in time' });
+  assert.strictEqual((await second).text, 'just in time');
+  const third = desk.turn('three', 'ctx');
+  await until(() => usersOf(world.children[0]) === 3);
+  answer(null);
+  await tick();
+  await tick();
+  assert.strictEqual(desk.status().proc, 'busy', 'a check of an earlier turn does not stop this one');
+  world.result(world.children[0], { text: 'three' });
+  assert.strictEqual((await third).text, 'three');
+
+  await desk.stop();
+  const restart = desk.ensure();
+  await tick();
+  answer('http://127.0.0.1:7800');
+  await restart;
+  const fourth = desk.turn('four', 'ctx');
+  await until(() => usersOf(world.children[1]) === 1);
+  links[0].onLost();
+  assert.deepStrictEqual(timers.pending().filter((ms) => ms === 700), []);
+  world.result(world.children[1], { text: 'four' });
+  assert.strictEqual((await fourth).text, 'four');
+});
+
+test('the 502 the port of Clodex writes for a dead wirescope is a lost connection to clodent too; any other 502 is not', async () => {
+  const lost = '{"error":"upstream error: connect ECONNREFUSED 127.0.0.1:7800"}';
+  const rows = [
+    ['the port', lost, { status: 502, type: 'http_error', message: lost, request_id: null }, true],
+    ['a 502 from further on', 'Bad Gateway', { status: 502, type: 'http_error', message: 'Bad Gateway', request_id: null }, false],
+    ['the same text on another status', lost, { status: 500, type: 'http_error', message: lost, request_id: null }, false],
+    ['an answer that quotes it', lost, null, false],
+  ];
+  for (const [name, text, apiError, network] of rows) {
+    const { sup, world } = setup();
+    await sup.procs.desk.setMessages([]);
+    world.children[0].nextReply = { text, apiError };
+    const r = await sup.procs.desk.turn('hi', 'ctx');
+    assert.deepStrictEqual([name, r.isError, r.network], [name, !!apiError, network]);
+  }
 });

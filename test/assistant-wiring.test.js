@@ -300,8 +300,8 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
     'accountDir', 'answerLocal', 'bin', 'broadcast', 'claudeBin', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'localHolds', 'log', 'membersChanged', 'notify', 'onHoldEvent', 'onTicketEvent', 'opClient', 'openRelay', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
   ]);
   assert.strictEqual(got.proxyBase, proxyBase);
-  w.manager.openRelay = (upstream) => ['relay', upstream];
-  assert.deepStrictEqual(got.openRelay('http://up'), ['relay', 'http://up']);
+  w.manager.openRelay = (upstream, link) => ['relay', upstream, link];
+  assert.deepStrictEqual(got.openRelay('http://up', { quota: false }), ['relay', 'http://up', { quota: false }]);
 });
 
 test('with a peer manager, the peer ports choose per node by the client token store under the assistant home', () => {

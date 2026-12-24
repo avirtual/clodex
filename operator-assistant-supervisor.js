@@ -15,6 +15,8 @@ const TURN_TIMEOUT_MS = 180000;
 const TURN_CEILING_MS = Math.max(...Object.values(EXTEND_MS)) + 2 * TURN_TIMEOUT_MS;
 const INTERRUPT_WAIT_MS = 3000;
 const WORKER_IDLE_MS = 600000;
+const ROUTE_LOST_MS = 3000;
+const ROUTE_LOST_TEXT = 'I could not answer this: the connection to wirescope was lost, so I stopped. Anything I had already done stays done. Send your message again to go on.';
 const LEAD_WAIT = 'a lead\'s reply';
 const WAIT_NAMES = Object.freeze({ consult: 'another project\'s answer', message_lead: LEAD_WAIT, request_status: LEAD_WAIT });
 
@@ -81,7 +83,7 @@ function createSupervisor({
   isAlive = streamSeat.isAlive, kernelStartTime = streamSeat.kernelStartTime, groupKill = streamSeat.groupKill,
   now = () => new Date(), log = () => {},
   procs = ['desk'], channelEnv = null, budgetFuseUsd = BUDGET_FUSE_USD, env: baseEnv = process.env, hostPid = process.pid,
-  idleMs = { worker: WORKER_IDLE_MS }, turnTimeoutMs = TURN_TIMEOUT_MS, turnCeilingMs = TURN_CEILING_MS, interruptWaitMs = INTERRUPT_WAIT_MS,
+  idleMs = { worker: WORKER_IDLE_MS }, turnTimeoutMs = TURN_TIMEOUT_MS, turnCeilingMs = TURN_CEILING_MS, interruptWaitMs = INTERRUPT_WAIT_MS, routeLostMs = ROUTE_LOST_MS,
   killGraceMs = streamSeat.KILL_GRACE_MS, setTimer = setTimeout, clearTimer = clearTimeout, procOptions = {},
   proxyBase = null, openRelay = null, backend = createApiBackend({ fs, path, home, accountDir, bin, spawnSync }),
 }) {
@@ -169,6 +171,7 @@ function createSupervisor({
     let runModel = null;
     let faulted = null;
     let opened = null;
+    let loss = null;
 
     function clearIdle() {
       if (idleTimer) clearTimer(idleTimer);
@@ -234,6 +237,32 @@ function createSupervisor({
       return !backend.gated || (!!inc && inc === incarnation && inc === opened && !!proc && proc.state === 'up');
     }
 
+    async function liveBase() {
+      try {
+        const base = await proxyBase();
+        return typeof base === 'string' && base ? base : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function dropLoss() {
+      if (loss) clearTimer(loss.timer);
+      loss = null;
+    }
+
+    function routeFailed(inc, base) {
+      if (loss || !inflight || inc !== incarnation) return;
+      const mine = { timer: null };
+      loss = mine;
+      mine.timer = setTimer(async () => {
+        const answers = (await liveBase()) === base;
+        if (loss !== mine) return;
+        loss = null;
+        if (!answers) await abortWith('route-lost');
+      }, routeLostMs);
+    }
+
     async function spawnProc(day, budgetUsd) {
       if (disposed) throw coded(`${name} is disposed`, 'disposed');
       const pre = backend.preflight({ env: baseEnv });
@@ -249,11 +278,11 @@ function createSupervisor({
       const chan = (channelEnv && await channelEnv(name, minted)) || {};
       if (disposed) throw coded(`${name} is disposed`, 'disposed');
       let base = null;
-      if (proxyBase && backend.routed) { try { base = await proxyBase(); } catch { base = null; } }
+      if (proxyBase && backend.routed) base = await liveBase();
       if (disposed) throw coded(`${name} is disposed`, 'disposed');
-      const route = typeof base === 'string' && base ? `${base}/agent/${routeName}/anthropic` : null;
+      const route = base ? `${base}/agent/${routeName}/anthropic` : null;
       let relay = null;
-      if (route && backend.relayed && openRelay) { try { relay = await openRelay(route); } catch { relay = null; } }
+      if (route && backend.relayed && openRelay) { try { relay = await openRelay(route, { quota: backend.quota !== false, onLost: () => routeFailed(minted, base) }); } catch { relay = null; } }
       const closeRelay = () => { if (relay) relay.release(); };
       if (disposed) {
         closeRelay();
@@ -351,6 +380,7 @@ function createSupervisor({
 
     function abortedError() {
       if (abortReason === 'timeout') return coded(`${name} turn ran past its time limit: ${limited.reason}`, 'timeout', limited);
+      if (abortReason === 'route-lost') return coded(ROUTE_LOST_TEXT, 'route-lost');
       if (abortReason === 'disposed') return coded(`${name} was disposed during the turn`, 'disposed');
       return coded(`${name} turn aborted`, 'aborted');
     }
@@ -433,6 +463,7 @@ function createSupervisor({
         if (err && err.fault) throw refused(err.fault, message, p.pid);
         if (!abortReason) throw coded(message, 'turn-failed');
       } finally {
+        dropLoss();
         clock = null;
         inflight = null;
         scheduleIdle();
@@ -465,6 +496,7 @@ function createSupervisor({
       const p = f.proc;
       p.interrupt();
       say({ ...noted, pid: p.pid });
+      if (reason === 'route-lost') say({ kind: 'route', proc: name, via: 'restart', retried: false });
       aborting = (async () => {
         let t = null;
         await Promise.race([f.settled, new Promise((r) => { t = setTimer(r, interruptWaitMs); })]);
@@ -538,4 +570,4 @@ function createSupervisor({
   return { procs: handles, replays: backend.replays === true, basisOf: backend.basisOf, status, reapOrphan, dispose, member, members: memberStatus, handle: (name) => handles[name] || members.get(name) || null };
 }
 
-module.exports = { createSupervisor, BUDGET_FUSE_USD, TURN_TIMEOUT_MS, TURN_CEILING_MS, INTERRUPT_WAIT_MS, WORKER_IDLE_MS };
+module.exports = { createSupervisor, ROUTE_LOST_MS, ROUTE_LOST_TEXT, BUDGET_FUSE_USD, TURN_TIMEOUT_MS, TURN_CEILING_MS, INTERRUPT_WAIT_MS, WORKER_IDLE_MS };
