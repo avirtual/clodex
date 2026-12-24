@@ -678,7 +678,7 @@ function envFromSpawn(patch) {
     const deadline = Date.now() + 5000;
     while (!fs.existsSync(out)) {
       if (Date.now() > deadline) throw new Error('the stub python never ran');
-      execFileSync('sleep', ['0.05']);
+      execFileSync('sleep', ['0.05'], { timeout: 30000, killSignal: 'SIGKILL' });
     }
     sup.child = null;
   } finally {

@@ -154,7 +154,7 @@ function mkTeamCreate({
   const home = mkTmpRoot('clodex-t751-');
   const projectRoot = mkTmpRoot('clodex-t751-proj-');
   if (makeRepo) {
-    const run = (...a) => execFileSync('git', ['-C', projectRoot, ...a], { stdio: 'ignore' });
+    const run = (...a) => execFileSync('git', ['-C', projectRoot, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     run('init', '-q');
     run('config', 'user.email', 't@example.com');
     run('config', 'user.name', 'Test');

@@ -230,6 +230,7 @@ function runSessionStart(root, name, source) {
   const transcript = path.join(root, 'fake-transcript.jsonl');
   fs.writeFileSync(transcript, '');
   const r = require('child_process').spawnSync('/bin/bash', [pathFor(root, name, 'hook')], {
+    timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf8',
     input: JSON.stringify({ transcript_path: transcript, source }),
   });

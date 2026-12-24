@@ -20,7 +20,7 @@ const { suiteRunnerOptions } = require('../remote-wiring');
 
 const ENV = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' };
 const IDENT = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false'];
-const g = (dir, ...args) => execFileSync('git', ['-C', dir, ...IDENT, ...args], { env: ENV, encoding: 'utf8' });
+const g = (dir, ...args) => execFileSync('git', ['-C', dir, ...IDENT, ...args], { timeout: 30000, killSignal: 'SIGKILL', env: ENV, encoding: 'utf8' });
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 const DEF = 'FROM node:24-bookworm\nRUN true\n';
@@ -130,7 +130,7 @@ async function fixture(t, { buildBoxes = true, slots = 1, limits = {}, freeBytes
   t.after(() => {
     runner.close();
     releaseSnapshot(snap);
-    spawnSync('chmod', ['-R', 'u+w', root]);
+    spawnSync('chmod', ['-R', 'u+w', root], { timeout: 30000, killSignal: 'SIGKILL' });
   });
   const body = (id, extra = {}) => {
     names.set(path.basename(jobPaths(work, id).dir), id);

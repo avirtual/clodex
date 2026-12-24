@@ -846,7 +846,7 @@ function git(root, ...args) {
     '-c', 'user.email=t@t', '-c', 'user.name=t',
     '-c', 'commit.gpgsign=false',
     ...args,
-  ], { stdio: 'ignore' });
+  ], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
 }
 
 function put(root, rel, body) {
@@ -868,7 +868,7 @@ test('a HEAD that moves while the runner queues is named on the digest', ahead(a
     git(root, 'add', '-A');
     git(root, 'commit', '-qm', 'base');
     const r = await run(root, '{}');
-    const moved = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const moved = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
     assert.strictEqual(r.code, 0, `ENTER: the run must have succeeded, got: ${r.digest}`);
     assertDigest(r.digest, `[${path.basename(root)}] 1/1 green (${WALL}) (HEAD moved to ${moved.slice(0, 9)}`
       + ' during the queue; the suite measured the tree at its start)',
@@ -1530,7 +1530,7 @@ test('scope own: a branch sharing no history with master refuses, runner never s
     const shared = (() => {
       try {
         return execFileSync('git', ['-C', root, 'merge-base', 'master', 'HEAD'],
-          { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+          { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
       } catch { return ''; }
     })();
     assert.strictEqual(shared, '',
@@ -1842,7 +1842,7 @@ test('isPoolPath takes .test.js, .test.mjs and .test.cjs, and this repo\'s pool 
   const repo = path.join(__dirname, '..');
   const pool = testPool(repo);
   assert.ok(pool.includes('test/clodex-run-tests-bin.test.js'), 'ENTER: the pool walked this repo');
-  const tracked = execFileSync('git', ['-C', repo, 'ls-files', '--', ...TEST_ROOTS], { encoding: 'utf8' })
+  const tracked = execFileSync('git', ['-C', repo, 'ls-files', '--', ...TEST_ROOTS], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' })
     .split('\n').filter((f) => /\.test\.[cm]js$/.test(f));
   assert.deepStrictEqual(tracked, [], 'a tracked .test.mjs/.test.cjs here would grow every own run\'s by-subject pool');
   assert.deepStrictEqual(pool.filter((f) => !f.endsWith('.test.js')), []);

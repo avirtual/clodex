@@ -59,7 +59,7 @@ function runProbe(rc, stdout, { noApp = false, subshellTrap = false } = {}) {
   };
   if (noApp) env.PROBE_TEST_NO_APP = '1';
   if (subshellTrap) env['BASH_FUNC_kill%%'] = '() { ( cleanup ); builtin kill "$@"; }';
-  const r = spawnSync('bash', [PROBE, dmg], { env, encoding: 'utf-8' });
+  const r = spawnSync('bash', [PROBE, dmg], { timeout: 30000, killSignal: 'SIGKILL', env, encoding: 'utf-8' });
   const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf-8') : '';
   const probeJs = fs.existsSync(`${log}.probe.js`) ? fs.readFileSync(`${log}.probe.js`, 'utf-8') : '';
   return { status: r.status, stdout: r.stdout, calls, probeJs, leftovers: fs.readdirSync(tmp) };

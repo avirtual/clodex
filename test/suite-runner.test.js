@@ -19,7 +19,7 @@ const HELPER = path.join(__dirname, '..', 'docker', 'web', 'clodex-suite-exec');
 const SOURCE = path.join(__dirname, '..', 'suite-runner.js');
 
 function g(dir, ...args) {
-  return execFileSync('git', ['-C', dir, ...IDENT, ...args], { env: ENV, encoding: 'utf8' });
+  return execFileSync('git', ['-C', dir, ...IDENT, ...args], { timeout: 30000, killSignal: 'SIGKILL', env: ENV, encoding: 'utf8' });
 }
 
 const ahead = aheadTests(4);
@@ -89,7 +89,7 @@ async function fixture(t, { onSpawn, now, limits, kill, wrap, runnerOver } = {})
   const runner = make(runnerOver);
   t.after(() => {
     runner.close();
-    spawnSync('chmod', ['-R', 'u+w', root]);
+    spawnSync('chmod', ['-R', 'u+w', root], { timeout: 30000, killSignal: 'SIGKILL' });
   });
   const body = (id, kind = 'hand', extra = {}) => (SLOTS.set(path.basename(jobPaths(work, id).dir), id), {
     id, attempt: 1, repoKey: snap.repoKey, kind, scope: 'full', snap: snap.snap, treeHash: snap.treeHash,
@@ -549,7 +549,7 @@ test('a darwin arm64 runner hands the test process the Homebrew PATH and en_US.U
 
 function gitProbe(jobDir, env, tag) {
   const run = (rel, ...args) => {
-    const r = spawnSync('git', ['-C', path.join(jobDir, rel), ...args], { env: { ...env, PATH: ENV.PATH }, encoding: 'utf8' });
+    const r = spawnSync('git', ['-C', path.join(jobDir, rel), ...args], { timeout: 30000, killSignal: 'SIGKILL', env: { ...env, PATH: ENV.PATH }, encoding: 'utf8' });
     return r.status === 0 ? r.stdout.trim() : `fail: ${/not a git repository/.test(r.stderr) ? 'not a git repository' : r.stderr.trim()}`;
   };
   for (const d of [`fresh-${tag}`, `sub-${tag}`]) fs.mkdirSync(path.join(jobDir, 'tmp', d));
@@ -911,7 +911,7 @@ test('a job whose cache entry was dropped at start is a plain miss: setup runs o
   const repoDeps = path.join(f.work, 'deps', f.snap.repoKey);
   const [name] = fs.readdirSync(repoDeps).filter((n) => !n.endsWith('.json'));
   fs.chmodSync(path.join(repoDeps, name), 0o700);
-  spawnSync('chmod', ['-R', 'u+w', path.join(repoDeps, name)]);
+  spawnSync('chmod', ['-R', 'u+w', path.join(repoDeps, name)], { timeout: 30000, killSignal: 'SIGKILL' });
   fs.rmSync(path.join(repoDeps, name), { recursive: true });
   assert.strictEqual(fs.existsSync(path.join(repoDeps, `${name}.json`)), true, 'ENTER: the marker outlived its entry');
   f.calls.length = 0;
@@ -1102,7 +1102,7 @@ test('clodex-suite-exec refuses every path outside its work root', (t) => {
   fs.symlinkSync(outside, path.join(mirrors, `${'d'.repeat(40)}.git`));
   fs.mkdirSync(path.join(mirrors, 'not-a-mirror.git'));
   const env = { PATH: process.env.PATH, CLODEX_SUITE_WORK: work, CLODEX_SUITE_USER: 'clodex-suite-test-nouser' };
-  const run = (...args) => spawnSync('bash', [HELPER, ...args], { env, encoding: 'utf8' });
+  const run = (...args) => spawnSync('bash', [HELPER, ...args], { timeout: 30000, killSignal: 'SIGKILL', env, encoding: 'utf8' });
   const rows = [
     ['prepare', outside],
     ['prepare', `${work}/jobs/../../elsewhere`],
@@ -1213,7 +1213,7 @@ test('resolveFs falls back to fs when original-fs does not resolve', () => {
 test('sealing deps holding an Electron archive chmods the archive itself, not its members', async (t) => {
   const realFs = resolveFs();
   const root = mkTmpRoot('suite-asar-');
-  t.after(() => { spawnSync('chmod', ['-R', 'u+w', root]); realFs.rmSync(root, { recursive: true, force: true }); });
+  t.after(() => { spawnSync('chmod', ['-R', 'u+w', root], { timeout: 30000, killSignal: 'SIGKILL' }); realFs.rmSync(root, { recursive: true, force: true }); });
   const jobDir = path.join(root, 'job');
   const entry = path.join(root, 'entry');
   const app = path.join(jobDir, 'tree', 'node_modules', 'electron');
@@ -1335,7 +1335,7 @@ test('a detached box tree answers git status, log and rev-parse with its mirror 
       const mirror = path.join(f.work, 'mirrors', `${f.snap.repoKey}.git`);
       fs.renameSync(mirror, `${mirror}.away`);
       const run = (...args) => {
-        const r = spawnSync('git', ['-C', c.opts.cwd, ...args], { env: ENV, encoding: 'utf8' });
+        const r = spawnSync('git', ['-C', c.opts.cwd, ...args], { timeout: 30000, killSignal: 'SIGKILL', env: ENV, encoding: 'utf8' });
         return [r.status, r.status === 0 ? r.stdout : ''];
       };
       seen.push([c.job, run('status', '--porcelain'), run('log', '-1', '--format=%H'), run('rev-parse', 'HEAD')]);

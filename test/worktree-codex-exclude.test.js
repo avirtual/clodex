@@ -9,7 +9,7 @@ const { execFileSync } = require('node:child_process');
 const { ignoreCwdDir } = require('../team-tickets');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
-const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
 
 function mkRepoWithWorktree() {
   const root = mkTmpRoot('t1076-exclude-');

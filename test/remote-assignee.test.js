@@ -15,7 +15,7 @@ const { execFileSync } = require('node:child_process');
 
 function makeRepo() {
   const dir = mkTmpRoot('clodex-ts-');
-  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
+  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   run('init', '-q');
   run('config', 'user.email', 't@example.com');
   run('config', 'user.name', 'Test');
@@ -49,7 +49,7 @@ async function refusedOnOldGit() {
   assert.strictEqual(r.one('t1').worktree, undefined);
   assert.deepStrictEqual(r.sent, []);
   assert.strictEqual(fsReal.existsSync(pathReal.join(r.team.root, '.clodex-wt')), false);
-  assert.strictEqual(execFileSync('git', ['-C', r.team.root, 'branch', '--list', 't1-*'], { encoding: 'utf8' }).trim(), '');
+  assert.strictEqual(execFileSync('git', ['-C', r.team.root, 'branch', '--list', 't1-*'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim(), '');
   return r;
 }
 
@@ -359,7 +359,7 @@ test('C2a a ticket cancelled during the mint gets no spec, and the tree and its 
   assert.match(r.injected.join('\n'), /could not be created \(ticket is cancelled\) — nothing sent/);
   assert.deepStrictEqual(r.sent, []);
   assert.deepStrictEqual(fsReal.readdirSync(pathReal.join(r.team.root, '.clodex-wt')), []);
-  const branches = execFileSync('git', ['-C', r.team.root, 'branch', '--list', 't1-*'], { encoding: 'utf8' });
+  const branches = execFileSync('git', ['-C', r.team.root, 'branch', '--list', 't1-*'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   assert.strictEqual(branches.trim(), '');
   assert.match(fsReal.readFileSync(pathReal.join(r.team.root, '.git', 'info', 'exclude'), 'utf8'), /^\.clodex-wt\/$/m);
 });
@@ -382,7 +382,7 @@ test('C2a boxPathFor names no box path for a tree outside the root', () => {
   assert.strictEqual(r.m.boxPathFor(r.team, pathReal.join(pathReal.dirname(r.team.root), 'sib')), null);
 });
 
-const gitIn = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=T', '-c', 'user.email=t@example.com', ...a], { encoding: 'utf8' });
+const gitIn = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=T', '-c', 'user.email=t@example.com', ...a], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
 const branchExists = (root, b) => gitIn(root, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').includes(b);
 
 async function remoteWorked(r) {

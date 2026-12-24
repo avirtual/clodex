@@ -14,7 +14,7 @@ const { boxIsolation } = require('../suite-box');
 
 const ENV = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' };
 const IDENT = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false'];
-const g = (dir, ...args) => execFileSync('git', ['-C', dir, ...IDENT, ...args], { env: ENV, encoding: 'utf8' });
+const g = (dir, ...args) => execFileSync('git', ['-C', dir, ...IDENT, ...args], { timeout: 30000, killSignal: 'SIGKILL', env: ENV, encoding: 'utf8' });
 
 const DAY = 24 * 60 * 60 * 1000;
 const T0 = Date.UTC(2026, 0, 1);
@@ -64,7 +64,7 @@ async function fixture(t, { images, cache = {}, fail = {}, refuse = new Set(), e
     timers: { setTimeout: () => ({}), clearTimeout: () => {}, setInterval: () => ({}), clearInterval: () => {} },
     platform: 'linux', arch: 'x64', box, buildBoxes, slots,
   });
-  t.after(() => { runner.close(); spawnSync('chmod', ['-R', 'u+w', root]); });
+  t.after(() => { runner.close(); spawnSync('chmod', ['-R', 'u+w', root], { timeout: 30000, killSignal: 'SIGKILL' }); });
   const pass = async () => {
     const end = performance.now() + 30000;
     while (performance.now() < end) {

@@ -41,6 +41,7 @@ function runPrune(args) {
   const log = path.join(dir, 'delete.log');
   fs.writeFileSync(log, '');
   const out = execFileSync('bash', [SCRIPT, ...args], {
+    timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf-8',
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, KEEP: '1',
       GH_FIXTURE: fixture, GH_DELETE_LOG: log },

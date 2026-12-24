@@ -11,7 +11,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const MESSAGE = 'Merge t1: the candidate subject\n\nbody line\n';
 const BASE_LOG = '# Changelog\n\nintro\n\n## Unreleased\n\n- old bullet one\n\n## 5.0.0\n';
 
-const out = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+const out = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 
 function write(dir, files) {
   for (const [f, body] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), body);
@@ -263,7 +263,7 @@ test('candidate publish: a trunk that moves after the head check is trunk-moved,
   const late = out(f.repo, 'commit-tree', '-p', f.base, '-m', 'late', `${f.base}^{tree}`);
   const bin = path.join(f.home, 'bin');
   const { PATH } = process.env;
-  const real = execFileSync('/usr/bin/which', ['git'], { encoding: 'utf8' }).trim();
+  const real = execFileSync('/usr/bin/which', ['git'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--ff-only*) "${real}" -C "${f.repo}" update-ref refs/heads/master ${late};; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
   t.after(() => { process.env.PATH = PATH; });

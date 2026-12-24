@@ -62,7 +62,7 @@ const inChild = (mode, dir, arg) => execFileSync(process.execPath, ['-e', CHILD,
 function withFifo() {
   const dir = seat();
   const fifo = path.join(dir, 'names', 'aaa');
-  execFileSync('mkfifo', [fifo]);
+  execFileSync('mkfifo', [fifo], { timeout: 30000, killSignal: 'SIGKILL' });
   fs.writeFileSync(path.join(dir, 'names', 'alice'), ID);
   return { dir, fifo };
 }

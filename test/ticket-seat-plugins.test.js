@@ -62,7 +62,7 @@ const LISTED = mkBundle('github');
 
 function mkRepo() {
   const dir = mkTmpRoot('clx-t738-repo-');
-  const git = (args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  const git = (args) => execFileSync('git', ['-C', dir, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   git(['init', '-q', '-b', 'master']);
   git(['config', 'user.email', 't@t.t']);
   git(['config', 'user.name', 'T']);

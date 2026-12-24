@@ -32,6 +32,7 @@ const EXCLUDED_ROOT = /^(web-dist|dist)\//;
 
 function git(args, opts = {}) {
   return execFileSync('git', args, {
+    timeout: 30000, killSignal: 'SIGKILL',
     cwd: REPO,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
@@ -85,6 +86,7 @@ function baseSources(repo, base, files) {
   const out = new Map();
   if (files.length === 0) return out;
   const raw = execFileSync('git', ['cat-file', '--batch'], {
+    timeout: 30000, killSignal: 'SIGKILL',
     cwd: repo,
     input: files.map((f) => `${base}:${f}\n`).join(''),
     maxBuffer: 256 * 1024 * 1024,

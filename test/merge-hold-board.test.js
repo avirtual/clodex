@@ -18,7 +18,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const ROOT = path.join(__dirname, '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'clodex-team.js');
 const HOUR = 60 * 60 * 1000;
-const DEAD_PID = cp.spawnSync(process.execPath, ['-e', '']).pid;
+const DEAD_PID = cp.spawnSync(process.execPath, ['-e', ''], { timeout: 30000, killSignal: 'SIGKILL' }).pid;
 const HERE = { host: os.hostname(), hostId: 'this-host', pid: process.pid, instance: 'i' };
 
 after(() => viewer._internals.setClodexHomeForTest(null));
@@ -54,6 +54,7 @@ function rig({ rows, holds = [], worktree = false }) {
   viewer._internals.setClodexHomeForTest(home);
   const project = path.basename(projectDirFor(home, root));
   const script = (filter) => cp.spawnSync(process.execPath, [SCRIPT], {
+    timeout: 30000, killSignal: 'SIGKILL',
     input: JSON.stringify({ action: 'tickets', agent: 'lead', filter }), encoding: 'utf8',
     env: { ...process.env, CLODEX_HOME: home, CLODEX_TEAM: 'proj', CLODEX_TEAM_ROOT: '', CLODEX_SEAT: 'lead' },
   }).stderr.trimEnd();

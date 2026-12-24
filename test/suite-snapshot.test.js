@@ -13,7 +13,7 @@ const ENV = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => 
 const IDENT = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false'];
 
 function g(dir, ...args) {
-  return execFileSync('git', ['-C', dir, ...IDENT, ...args], { env: ENV, encoding: 'utf8' });
+  return execFileSync('git', ['-C', dir, ...IDENT, ...args], { timeout: 30000, killSignal: 'SIGKILL', env: ENV, encoding: 'utf8' });
 }
 
 function write(dir, rel, content) {
@@ -345,7 +345,7 @@ function rewrittenCounts(root, repo) {
   const probe = path.join(root, 'probe-index');
   fs.copyFileSync(path.join(repo, '.git', 'index'), probe);
   const before = fs.readFileSync(probe).readUInt32BE(8);
-  execFileSync('git', ['-C', repo, '-c', 'core.splitIndex=false', 'write-tree'], { env: { ...ENV, GIT_INDEX_FILE: probe } });
+  execFileSync('git', ['-C', repo, '-c', 'core.splitIndex=false', 'write-tree'], { timeout: 30000, killSignal: 'SIGKILL', env: { ...ENV, GIT_INDEX_FILE: probe } });
   const after = fs.readFileSync(probe).readUInt32BE(8);
   fs.rmSync(probe);
   return [before, after];
@@ -511,13 +511,13 @@ test('materialize pins core.autocrlf=false in the far checkout over a global aut
   try {
     const homeEnv = { ...ENV, HOME: home };
     delete homeEnv.XDG_CONFIG_HOME;
-    assert.strictEqual(execFileSync('git', ['config', '--global', 'core.autocrlf'], { env: homeEnv, encoding: 'utf8' }).trim(), 'true');
+    assert.strictEqual(execFileSync('git', ['config', '--global', 'core.autocrlf'], { timeout: 30000, killSignal: 'SIGKILL', env: homeEnv, encoding: 'utf8' }).trim(), 'true');
     const workDir = path.join(root, 'work');
     const r = await ingestPack(await packOf(snap), { workDir, repoKey: snap.repoKey, snap: snap.snap, indexTree: snap.indexTree, refs: snap.refs });
     const dir = path.join(root, 'job', 'tree');
     const done = await materialize({ mirror: r.mirror, dir, snap: snap.snap, treeHash: snap.treeHash, indexTree: snap.indexTree, head: snap.head, branch: snap.branch, refs: snap.refs });
     assert.deepStrictEqual(done, { ok: true, dir });
-    assert.strictEqual(execFileSync('git', ['-C', dir, 'config', 'core.autocrlf'], { env: homeEnv, encoding: 'utf8' }).trim(), 'false');
+    assert.strictEqual(execFileSync('git', ['-C', dir, 'config', 'core.autocrlf'], { timeout: 30000, killSignal: 'SIGKILL', env: homeEnv, encoding: 'utf8' }).trim(), 'false');
   } finally {
     process.env.HOME = savedHome;
     if (savedXdg === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = savedXdg;
@@ -579,7 +579,7 @@ test('detachTree: the tree works with its mirror moved away, and fails without i
 test('detachTree on a --shared clone leaves no alternates and fsck passes with the source moved away', async () => {
   const { root, repo } = baseRepo();
   const clone = path.join(root, 'clone');
-  execFileSync('git', ['clone', '-q', '--shared', repo, clone], { env: ENV });
+  execFileSync('git', ['clone', '-q', '--shared', repo, clone], { timeout: 30000, killSignal: 'SIGKILL', env: ENV });
   const alternates = path.join(clone, '.git', 'objects', 'info', 'alternates');
   assert.ok(fs.existsSync(alternates), 'ENTER: the clone borrows the source');
   const r = await detachTree(clone);

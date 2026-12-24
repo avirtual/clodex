@@ -17,7 +17,7 @@ const IDENT = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgSig
 const MIN = 60 * 1000;
 const RELEASE = { name: 'release', argv: ['--lane=release', '--shard=1/2'] };
 
-const g = (dir, ...args) => execFileSync('git', ['-C', dir, ...IDENT, ...args], { env: ENV, encoding: 'utf8' });
+const g = (dir, ...args) => execFileSync('git', ['-C', dir, ...IDENT, ...args], { timeout: 30000, killSignal: 'SIGKILL', env: ENV, encoding: 'utf8' });
 const drain = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
 
 async function fixture(t, { runnerOver = {}, now } = {}) {
@@ -64,7 +64,7 @@ async function fixture(t, { runnerOver = {}, now } = {}) {
   t.after(() => {
     runner.close();
     releaseSnapshot(snap);
-    spawnSync('chmod', ['-R', 'u+w', root]);
+    spawnSync('chmod', ['-R', 'u+w', root], { timeout: 30000, killSignal: 'SIGKILL' });
   });
   const body = (id, extra = {}) => (ids.set(path.basename(jobPaths(work, id).dir), id), {
     id, attempt: 1, repoKey: snap.repoKey, kind: 'hand', scope: 'full', snap: snap.snap, treeHash: snap.treeHash,

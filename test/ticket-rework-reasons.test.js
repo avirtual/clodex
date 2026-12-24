@@ -59,7 +59,7 @@ initStores(mkTmpRoot('clodex-t618-ud-'), { log: console, registryDir: SEED_DIR }
 
 function buildRepo() {
   const dir = mkTmpRoot('clodex-t618-repo-');
-  const git = (args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  const git = (args) => execFileSync('git', ['-C', dir, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   git(['init', '-q', '-b', 'master']);
   git(['config', 'user.email', 't@t.t']);
   git(['config', 'user.name', 'T']);

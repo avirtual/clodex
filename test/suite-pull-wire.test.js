@@ -31,7 +31,7 @@ const SPAWN_MS = 15000;
 const IDENT = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false'];
 
 function g(dir, ...args) {
-  return execFileSync('git', ['-C', dir, ...IDENT, ...args], { env: ENV, encoding: 'utf8' });
+  return execFileSync('git', ['-C', dir, ...IDENT, ...args], { timeout: 30000, killSignal: 'SIGKILL', env: ENV, encoding: 'utf8' });
 }
 
 function makeRepo(root) {
@@ -139,7 +139,7 @@ function engineAt(t, root, { sp = spawner(), timers } = {}) {
     root, work, isolation: noneIsolation({ user: 'suite-test', kill: sp.kill }), spawn: sp.spawn,
     ...(timers ? { timers } : {}),
   });
-  t.after(() => { sp.hold = false; sp.release(); for (const c of sp.children) c.end('', null, 'SIGKILL'); runner.close(); spawnSync('chmod', ['-R', 'u+w', root]); });
+  t.after(() => { sp.hold = false; sp.release(); for (const c of sp.children) c.end('', null, 'SIGKILL'); runner.close(); spawnSync('chmod', ['-R', 'u+w', root], { timeout: 30000, killSignal: 'SIGKILL' }); });
   return { runner, sp, root };
 }
 

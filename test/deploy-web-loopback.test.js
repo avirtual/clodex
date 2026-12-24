@@ -17,7 +17,7 @@ function pickRender(r, raw) {
 }
 
 function renderStatefulSet(spawn = spawnSync) {
-  const r = spawn('helm', ['template', 't', chartDir, '--show-only', 'templates/statefulset.yaml'], { encoding: 'utf8' });
+  const r = spawn('helm', ['template', 't', chartDir, '--show-only', 'templates/statefulset.yaml'], { encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL' });
   return pickRender(r, () => fs.readFileSync(path.join(chartDir, 'templates/statefulset.yaml'), 'utf8'));
 }
 

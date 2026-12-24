@@ -3598,7 +3598,7 @@ test('t449: a park that DOES clear its own latch still clears it, and releases t
 function mkSpawnWorld() {
   const world = mkWorld();
   const repo = mkTmpRoot('clx-tr-repo-');
-  const git = (...a) => require('node:child_process').execFileSync('git', ['-C', repo, ...a], { stdio: 'pipe' });
+  const git = (...a) => require('node:child_process').execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 't694@example.invalid');
   git('config', 'user.name', 't694');

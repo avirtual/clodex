@@ -49,7 +49,7 @@ const SHIPPED_REVIEWER_TEMPLATE = {
 };
 
 function git(cwd, args) {
-  return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+  return execFileSync('git', ['-C', cwd, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 }
 
 // The suite CHECK 4 runs is a stub runner planted in the fixture worktree, for

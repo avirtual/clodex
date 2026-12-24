@@ -49,7 +49,7 @@ const SHIPPED_REVIEWER_TEMPLATE = {
 };
 
 function git(cwd, args) {
-  return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+  return execFileSync('git', ['-C', cwd, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 }
 
 // The shapes are the ones ticket-loop-verify copied off a real run of

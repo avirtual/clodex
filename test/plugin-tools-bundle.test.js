@@ -29,7 +29,7 @@ const VERIFY = path.join(REPO, 'plugins', 'tools', 'verify.js');
 
 function run(script, args, tmpRoot) {
   const env = tmpRoot ? { ...process.env, TMPDIR: tmpRoot } : process.env;
-  const r = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', cwd: REPO, env });
+  const r = spawnSync(process.execPath, [script, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', cwd: REPO, env });
   return { code: r.status, out: r.stdout || '', err: r.stderr || '' };
 }
 

@@ -42,7 +42,7 @@ const ROOT = path.join(__dirname, '..');
 const FORBIDDEN = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 
 function trackedJsFiles() {
-  const out = execFileSync('git', ['ls-files', '-z', '*.js'], { cwd: ROOT, encoding: 'utf8' });
+  const out = execFileSync('git', ['ls-files', '-z', '*.js'], { timeout: 30000, killSignal: 'SIGKILL', cwd: ROOT, encoding: 'utf8' });
   return out.split('\0').filter(Boolean);
 }
 

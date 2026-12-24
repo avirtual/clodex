@@ -8,6 +8,7 @@ const path = require('node:path');
 const { Readable, Writable } = require('node:stream');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { main } = require('../scripts/assistant-chat.js');
+const { scratchNodeEnv } = require('./lib/node-env');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'assistant-chat.js');
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-claude');
@@ -118,7 +119,7 @@ test('without --backend plan the script stays on the API account in a home whose
 
 async function signalled(fake, signal, ready) {
   const w = world(fake);
-  const child = childProcess.spawn(process.execPath, [SCRIPT, ...w.args], { env: { ...w.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = childProcess.spawn(process.execPath, [SCRIPT, ...w.args], { env: scratchNodeEnv(w.env), stdio: ['pipe', 'pipe', 'pipe'] });
   spawned.push(child);
   let out = '';
   child.stdout.on('data', (d) => { out += d; });

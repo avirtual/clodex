@@ -150,7 +150,7 @@ test('t825: a green merge retires the seat, removes the tree, deletes the ref, a
   const wtPath = pathReal.join(repo.dir, 'wt');
   // A real linked checkout on the ticket branch — what `destroy()` removes and
   // what makes `git branch -d` refusable until it is gone.
-  execFileSync('git', ['-C', repo.dir, 'worktree', 'add', '-q', wtPath, 'tl-1'], { encoding: 'utf8' });
+  execFileSync('git', ['-C', repo.dir, 'worktree', 'add', '-q', wtPath, 'tl-1'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   const f = mkMerge({ repo, ticketOver });
   // `ephemeral: true` is THE fact that opens the teardown gate; without the
   // record, absence of evidence keeps the seat and this subject measures the
@@ -209,7 +209,7 @@ test('t825: a reject clears the accept stamp, so the round after a kept-tree acc
   const { repo, ticketOver } = mkRepoWithChangelog();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const wtPath = pathReal.join(repo.dir, 'wt');
-  execFileSync('git', ['-C', repo.dir, 'worktree', 'add', '-q', wtPath, 'tl-1'], { encoding: 'utf8' });
+  execFileSync('git', ['-C', repo.dir, 'worktree', 'add', '-q', wtPath, 'tl-1'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   const f = mkMerge({ repo, ticketOver });
   f.persistence.upsert({
     name: 'team-hand', cwd: wtPath, ephemeral: true,
@@ -321,7 +321,7 @@ function mkMergeWithTree(opts = {}) {
   const { repo, ticketOver } = mkRepoWithChangelog();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const wtPath = pathReal.join(repo.dir, 'wt');
-  execFileSync('git', ['-C', repo.dir, 'worktree', 'add', '-q', wtPath, 'tl-1'], { encoding: 'utf8' });
+  execFileSync('git', ['-C', repo.dir, 'worktree', 'add', '-q', wtPath, 'tl-1'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   const f = mkMerge({ repo, ticketOver, ...opts });
   f.persistence.upsert({
     name: 'team-hand', cwd: wtPath, ephemeral: true,
@@ -397,7 +397,7 @@ test('#45 F2: a red suite after an accept already tore the branch down names the
   const realSuite = f.m._runTicketSuite.bind(f.m);
   f.m._runTicketSuite = async (...args) => {
     if (args[3] && args[3].preMerge) return realSuite(...args);
-    execFileSync('git', ['-C', repo.dir, 'worktree', 'remove', '--force', pathReal.join(repo.dir, 'wt')]);
+    execFileSync('git', ['-C', repo.dir, 'worktree', 'remove', '--force', pathReal.join(repo.dir, 'wt')], { timeout: 30000, killSignal: 'SIGKILL' });
     git(repo.dir, ['branch', '-D', 'tl-1']);
     const ts = f.tstore.load(f.team.root);
     const row = ts.find((t) => t.id === 't1');
@@ -460,7 +460,7 @@ test('#48 F6: a red suite after an accept deleted the branch says DELETED even w
   const realSuite = f.m._runTicketSuite.bind(f.m);
   f.m._runTicketSuite = async (...args) => {
     if (args[3] && args[3].preMerge) return realSuite(...args);
-    execFileSync('git', ['-C', repo.dir, 'worktree', 'remove', '--force', pathReal.join(repo.dir, 'wt')]);
+    execFileSync('git', ['-C', repo.dir, 'worktree', 'remove', '--force', pathReal.join(repo.dir, 'wt')], { timeout: 30000, killSignal: 'SIGKILL' });
     git(repo.dir, ['branch', '-D', 'tl-1']);
     git(repo.dir, ['tag', 'tl-1', 'master']);
     const ts = f.tstore.load(f.team.root);
@@ -685,7 +685,7 @@ test('t825: a REJECT during the post-merge suite leaves the rework round its sea
   const repo = mkRepo();
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const wtPath = pathReal.join(repo.dir, 'wt');
-  execFileSync('git', ['-C', repo.dir, 'worktree', 'add', '-q', wtPath, 'tl-1'], { encoding: 'utf8' });
+  execFileSync('git', ['-C', repo.dir, 'worktree', 'add', '-q', wtPath, 'tl-1'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   const f = mkMerge({ repo });
   // A loop-minted hand with a clean tree — the ONE shape whose teardown gate
   // opens. Without the record `ephemeralSeat` is false and the seat survives for

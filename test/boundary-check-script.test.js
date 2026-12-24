@@ -14,7 +14,7 @@ const { spawnSync } = require('node:child_process');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'boundary-check.js');
 
-const run = (args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf-8' });
+const run = (args) => spawnSync(process.execPath, [SCRIPT, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' });
 
 test('no argument prints usage on stderr and exits 2', () => {
   const r = run([]);

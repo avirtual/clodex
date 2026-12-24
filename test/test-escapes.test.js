@@ -134,7 +134,7 @@ function scratch(body) {
 function runWrapperWithEnv(extraEnv, ...args) {
   const env = { ...process.env, ...extraEnv };
   delete env.NODE_TEST_CONTEXT;
-  const r = spawnSync(process.execPath, [RUNNER, '--reporter=dot', ...args], { encoding: 'utf8', env });
+  const r = spawnSync(process.execPath, [RUNNER, '--reporter=dot', ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', env });
   return { out: `${r.stdout}${r.stderr}`, code: r.status };
 }
 

@@ -11,8 +11,8 @@ const { mkTmpRoot, mkTmpDirIn } = require('./lib/tmp-roots');
 const SCRIPT = path.join(__dirname, '..', 'peering', 'clodex-deploy.sh');
 const VER = 'v22.9.9';
 const BASH = '/bin/bash';
-const TAR_EXECS_XZ = /GNU tar/.test(spawnSync('tar', ['--version'], { encoding: 'utf8' }).stdout || '');
-const HAS_XZ = !!spawnSync('/bin/sh', ['-c', 'command -v xz'], { encoding: 'utf8' }).stdout.trim();
+const TAR_EXECS_XZ = /GNU tar/.test(spawnSync('tar', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).stdout || '');
+const HAS_XZ = !!spawnSync('/bin/sh', ['-c', 'command -v xz'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).stdout.trim();
 const NO_XZ = TAR_EXECS_XZ && !HAS_XZ
   ? 'GNU tar execs an xz binary for -J and this machine has none, so no .tar.xz can be packed or unpacked'
   : false;
@@ -21,7 +21,7 @@ function linkReal(bin, tools) {
   for (const tool of tools) {
     const dest = path.join(bin, tool);
     if (fs.existsSync(dest)) continue;
-    const real = spawnSync('/bin/sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+    const real = spawnSync('/bin/sh', ['-c', `command -v ${tool}`], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).stdout.trim();
     if (real) fs.symlinkSync(real, dest);
   }
 }
@@ -46,7 +46,7 @@ function mkMirror(root, { corruptSum = false } = {}) {
   const verDir = path.join(mirror, VER);
   fs.mkdirSync(verDir, { recursive: true });
   const tb = `node-${VER}-linux-x64.tar.xz`;
-  execFileSync('tar', ['-cJf', path.join(verDir, tb), '-C', stage, `node-${VER}-linux-x64`]);
+  execFileSync('tar', ['-cJf', path.join(verDir, tb), '-C', stage, `node-${VER}-linux-x64`], { timeout: 30000, killSignal: 'SIGKILL' });
 
   const digest = corruptSum
     ? '0'.repeat(64)
@@ -84,6 +84,7 @@ function runEnsureNode(root, { mirror, nodeOnPath = null, version = VER, home = 
   ].join('\n');
 
   const r = spawnSync(BASH, ['-c', program], {
+    timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf8',
     env: {
       HOME: home,
@@ -110,7 +111,7 @@ test('ensure_node: no node on PATH → installs from the mirror, symlinks, ::log
       `${b} is symlinked into ~/.local/bin`);
   }
   assert.strictEqual(
-    execFileSync(path.join(r.home, '.local', 'bin', 'node'), { encoding: 'utf8' }).trim(), VER,
+    execFileSync(path.join(r.home, '.local', 'bin', 'node'), { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim(), VER,
     'the installed node is the one the mirror served');
 });
 
@@ -169,6 +170,7 @@ test('ensure_node: an unsupported arch fails by name rather than guessing a tarb
     extractFn('ensure_node'), 'ensure_node', 'echo "::after-ensure-node"',
   ].join('\n');
   const r = spawnSync(BASH, ['-c', program], {
+    timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf8',
     env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin, CLODEX_NODE_DIST_URL: `file://${mirror}` },
   });
@@ -198,6 +200,7 @@ test('ensure_node: a mac with no node keeps the hard fail (never downloads a Lin
     extractFn('ensure_node'), 'ensure_node', 'echo "::after-ensure-node"',
   ].join('\n');
   const r = spawnSync(BASH, ['-c', program], {
+    timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf8',
     env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin, CLODEX_NODE_DIST_URL: `file://${mirror}` },
   });
@@ -223,6 +226,7 @@ function runXzFixture(root, { withXz, nodeOnPath = null }) {
     extractFn('ensure_node'), 'ensure_node', 'echo "::after-ensure-node"',
   ].join('\n');
   const r = spawnSync(BASH, ['-c', program], {
+    timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf8',
     env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin, CLODEX_NODE_DIST_URL: 'https://mirror.invalid' },
   });
@@ -306,7 +310,7 @@ test('sys-deps apt: a functional python3 venv+pip means NO need-sudo, and dpkg i
     block,
   ].join('\n');
 
-  const r = spawnSync(BASH, ['-c', program], { encoding: 'utf8', env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin } });
+  const r = spawnSync(BASH, ['-c', program], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin } });
   assert.strictEqual(r.status, 0, `sys-deps exited ${r.status}: ${r.stdout} ${r.stderr}`);
   assert.ok(r.stdout.includes('::step sys-deps'), 'ENTER: the sys-deps block ran');
   assert.ok(r.stdout.includes('::ok sys-deps'), `sys-deps is satisfied; got: ${JSON.stringify(r.stdout)}`);
@@ -337,7 +341,7 @@ test('sys-deps apt: a python3 that cannot make a venv still reaches the need-sud
     'can_sudo() { return 1; }',
     extractFn('py_present'), block,
   ].join('\n');
-  const r = spawnSync(BASH, ['-c', program], { encoding: 'utf8', env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin } });
+  const r = spawnSync(BASH, ['-c', program], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin } });
   assert.strictEqual(r.status, 42, 'a genuinely missing venv exits with the need-sudo code');
   assert.match(r.stdout, /::sudo-cmd sudo DEBIAN_FRONTEND=noninteractive apt-get install -y python3-venv/,
     `only the venv package is asked for; got: ${JSON.stringify(r.stdout)}`);
@@ -362,7 +366,7 @@ exit 0`,
     'can_sudo() { return 1; }',
     extractFn('py_present'), block,
   ].join('\n');
-  const r = spawnSync(BASH, ['-c', program], { encoding: 'utf8', env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin } });
+  const r = spawnSync(BASH, ['-c', program], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin } });
   assert.strictEqual(r.status, 42, 'a venv that cannot bootstrap pip still exits with the need-sudo code');
   assert.match(r.stdout, /::sudo-cmd sudo DEBIAN_FRONTEND=noninteractive apt-get install -y python3-venv/,
     `python3-venv is asked for; got: ${JSON.stringify(r.stdout)}`);
@@ -392,7 +396,7 @@ exit 0`,
     'echo "::after-linger"',
   ].join('\n');
 
-  const r = spawnSync(BASH, ['-c', program], { encoding: 'utf8', env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin } });
+  const r = spawnSync(BASH, ['-c', program], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin } });
   assert.strictEqual(r.status, 0, `the linger block exited ${r.status}: ${r.stdout} ${r.stderr}`);
   assert.ok(r.stdout.includes('::after-linger'), 'ENTER: the linger block ran through');
   assert.ok(!r.stdout.includes('::need-sudo'), 'the self-linger succeeded, so no sudo is asked for');
@@ -419,7 +423,7 @@ exit 0`,
     'can_sudo() { return 1; }',
     block, 'echo "::after-linger"',
   ].join('\n');
-  const r = spawnSync(BASH, ['-c', program], { encoding: 'utf8', env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin } });
+  const r = spawnSync(BASH, ['-c', program], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin } });
   assert.strictEqual(r.status, 42, 'a linger that will not set without root still exits 42');
   assert.match(r.stdout, /::sudo-cmd sudo loginctl enable-linger tester/,
     `the exact sudo command is still offered; got: ${JSON.stringify(r.stdout)}`);
@@ -432,6 +436,7 @@ test('link_clodexctl: a fresh HOME gets ~/.local/bin/clodexctl symlinked to the 
   const bin = mkTmpDirIn(root, 'bin-');
   linkReal(bin, ['mkdir', 'ln']);
   const r = spawnSync(BASH, ['-c', [extractFn('link_clodexctl'), 'link_clodexctl'].join('\n')], {
+    timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf8',
     env: { HOME: home, PATH: bin, SRC_DIR: src },
   });
@@ -458,7 +463,7 @@ function runNpmInstallStep(isMac, { npx = 'exit 0', bash = 'exit 0' } = {}) {
     'fail() { echo "::fail $1 ${2:-}"; exit 1; }',
     extractRange(/^step npm-install$/, /^ok npm-install$/),
   ].join('\n');
-  const r = spawnSync(BASH, ['-c', program], { cwd: src, encoding: 'utf8', env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin } });
+  const r = spawnSync(BASH, ['-c', program], { timeout: 30000, killSignal: 'SIGKILL', cwd: src, encoding: 'utf8', env: { HOME: mkTmpDirIn(root, 'home-'), PATH: bin } });
   assert.ok(r.stdout.includes('::step npm-install'), `ENTER: the npm-install block ran; got: ${r.stdout} ${r.stderr}`);
   return {
     status: r.status,

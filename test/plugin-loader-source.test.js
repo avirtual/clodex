@@ -43,7 +43,7 @@ function buildTarballBytes(sha, id, extraFiles = {}) {
     fs.writeFileSync(full, body);
   }
   const tarFile = path.join(stage, 'out.tar.gz');
-  const r = require('node:child_process').execFileSync('tar', ['-czf', tarFile, '-C', stage, topDirName]);
+  const r = require('node:child_process').execFileSync('tar', ['-czf', tarFile, '-C', stage, topDirName], { timeout: 30000, killSignal: 'SIGKILL' });
   void r;
   return fs.readFileSync(tarFile);
 }
@@ -59,7 +59,7 @@ function buildCollectionTarballBytes(sha, subpathRel, id) {
   fs.writeFileSync(path.join(pluginDir, 'manifest.json'), JSON.stringify(manifestFor(id)));
   fs.writeFileSync(path.join(pluginDir, 'engine.js'), engineFile);
   const tarFile = path.join(stage, 'out.tar.gz');
-  require('node:child_process').execFileSync('tar', ['-czf', tarFile, '-C', stage, topDirName]);
+  require('node:child_process').execFileSync('tar', ['-czf', tarFile, '-C', stage, topDirName], { timeout: 30000, killSignal: 'SIGKILL' });
   return fs.readFileSync(tarFile);
 }
 
@@ -323,7 +323,7 @@ test('installFromSource refuses on a candidate that fails validateCandidate, lea
   fs.mkdirSync(topDir, { recursive: true });
   fs.writeFileSync(path.join(topDir, 'manifest.json'), '{ not json');
   const tarFile = path.join(stage, 'out.tar.gz');
-  require('node:child_process').execFileSync('tar', ['-czf', tarFile, '-C', stage, 'owner-repo-bad0001']);
+  require('node:child_process').execFileSync('tar', ['-czf', tarFile, '-C', stage, 'owner-repo-bad0001'], { timeout: 30000, killSignal: 'SIGKILL' });
   const bytes = fs.readFileSync(tarFile);
   const { loader, userDir, fetchRoot, fetchRootAsks } = mkSourceLoader({ script: [{ bytes }] });
   const r = await loader.installFromSource('owner/repo');
@@ -830,7 +830,7 @@ function buildBundleOnlyTarballBytes(sha, id, skillBody, version = '1.0.0') {
     id, name: `${id} plugin`, version, hostApi: HOST_API_VERSION, entry: {},
   }));
   fs.writeFileSync(path.join(topDir, 'skills', 'note', 'SKILL.md'), skillBody);
-  require('node:child_process').execFileSync('tar', ['-czf', path.join(stage, 'out.tar.gz'), '-C', stage, topDirName]);
+  require('node:child_process').execFileSync('tar', ['-czf', path.join(stage, 'out.tar.gz'), '-C', stage, topDirName], { timeout: 30000, killSignal: 'SIGKILL' });
   return fs.readFileSync(path.join(stage, 'out.tar.gz'));
 }
 
@@ -1007,7 +1007,7 @@ function buildLibraryBytes(sha, dirs) {
     fs.writeFileSync(path.join(d, 'engine.js'), engineFile);
   }
   const tarFile = path.join(stage, 'out.tar.gz');
-  require('node:child_process').execFileSync('tar', ['-czf', tarFile, '-C', stage, topDirName]);
+  require('node:child_process').execFileSync('tar', ['-czf', tarFile, '-C', stage, topDirName], { timeout: 30000, killSignal: 'SIGKILL' });
   return fs.readFileSync(tarFile);
 }
 

@@ -190,7 +190,7 @@ test('the scan is a superset of what git tracks in the same directories', () => 
   // An oracle this test does not compute. Checked in one direction only: a
   // tracked file the scan missed is the vacuity bug; a scanned file git does not
   // track is a legitimately new, not-yet-added module.
-  const tracked = execFileSync('git', ['ls-files', '-z', '--', '*.js'], { cwd: REPO, encoding: 'utf8' })
+  const tracked = execFileSync('git', ['ls-files', '-z', '--', '*.js'], { timeout: 30000, killSignal: 'SIGKILL', cwd: REPO, encoding: 'utf8' })
     .split('\0')
     .filter(Boolean)
     .filter((f) => SCANNED_DIRS.includes(path.dirname(f) === '.' ? '.' : path.dirname(f)));

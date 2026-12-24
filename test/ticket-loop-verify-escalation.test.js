@@ -43,7 +43,7 @@ test('a base that is no longer an ancestor escalates, naming that check', async 
   const f = mkLoop({ repo });
   // An orphan commit: a real sha, reachable from nothing on tl-1 — exactly the
   // post-rebase state where the base the spec was written against is gone.
-  const orphan = execFileSync('git', ['-C', repo.dir, 'commit-tree', `${repo.baseSha}^{tree}`, '-m', 'orphan'], { encoding: 'utf8' }).trim();
+  const orphan = execFileSync('git', ['-C', repo.dir, 'commit-tree', `${repo.baseSha}^{tree}`, '-m', 'orphan'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   const t = f.one();
   f.tstore.save(f.team.root, [{ ...t, state: 'done', loopStep: 'verify', report: 'r', reportedBy: 'team-hand', worktree: { ...t.worktree, baseSha: orphan } }]);
 

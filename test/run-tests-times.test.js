@@ -89,7 +89,7 @@ test('times: ms is the wall time of the process, not of the tests in it', () => 
 
 test('times: a run of named files leaves the full record alone and names its commit and concurrency', () => {
   const root = mkRoot({ 'a.test.js': STUB, 'b.test.js': STUB, [FULL]: '{"kept":true}' });
-  const git = (...args) => spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' });
+  const git = (...args) => spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   git('init', '-q');
   git('commit', '-q', '--allow-empty', '-m', 'fixture');
   assert.strictEqual(run(root, ['--test-concurrency=3', 'a.test.js']).code, 0);
@@ -158,7 +158,7 @@ test('times: --times prints the newest record, slowest first with shares, and ru
 
 test('times: both records and their temp names are git-ignored', () => {
   for (const name of [FULL, PART, `${FULL}.tmp-123`, `${PART}.tmp-123`]) {
-    assert.strictEqual(spawnSync('git', ['check-ignore', '-q', name], { cwd: ROOT }).status, 0, name);
+    assert.strictEqual(spawnSync('git', ['check-ignore', '-q', name], { timeout: 30000, killSignal: 'SIGKILL', cwd: ROOT }).status, 0, name);
   }
 });
 

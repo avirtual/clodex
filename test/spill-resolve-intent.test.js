@@ -871,7 +871,7 @@ test('t1102: `removed from your retained transcript` is spoken by spillAckLine a
   const { execFileSync } = require('node:child_process');
   const repo = path.join(__dirname, '..');
   const phrase = 'removed from your retained transcript';
-  const files = execFileSync('git', ['ls-files', '--', '*.js', '*.md', '*.json', '*.txt'], { cwd: repo, encoding: 'utf8' })
+  const files = execFileSync('git', ['ls-files', '--', '*.js', '*.md', '*.json', '*.txt'], { timeout: 30000, killSignal: 'SIGKILL', cwd: repo, encoding: 'utf8' })
     .split('\n').filter((f) => f && !f.startsWith('test/') && !f.startsWith('docs/') && f !== 'CHANGELOG.md');
   const hits = files.filter((f) => fs.readFileSync(path.join(repo, f), 'utf8').includes(phrase));
   assert.deepStrictEqual(hits, ['session-manager.js'], 'no prompt, template or kit text carries the receipt phrase');

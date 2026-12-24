@@ -43,6 +43,7 @@ function fixture({ nodeVersion = 'v22.12.0', xcode = true, probeExit = 0, os = '
 
 function run(fx, args) {
   const r = spawnSync('bash', [path.join(fx.root, 'scripts', 'setup.sh'), ...args], {
+    timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf-8',
     env: { PATH: `${fx.bin}:/usr/bin:/bin`, HOME: fx.root },
   });

@@ -287,7 +287,7 @@ test('the minute sweep starts a cap-parked ticket once the holding seat\'s ticke
 test('hand-merged after MERGE FAILED: the second accept retires the seat and starts the cap-parked ticket', async () => {
   const { execFileSync } = require('node:child_process');
   const f = mkFixture({ maxHands: 1 });
-  const git = (args) => execFileSync('git', ['-C', f.root, ...args], { encoding: 'utf8' }).trim();
+  const git = (args) => execFileSync('git', ['-C', f.root, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   git(['init', '-q', '-b', 'master']);
   git(['config', 'user.email', 't@t.t']);
   git(['config', 'user.name', 'T']);
@@ -341,7 +341,7 @@ for (const dirty of [false, true]) {
   test(`an ACCEPT retires the hand, frees its slot for a cap-parked ticket, and the accept after the merge is clean (${dirty ? 'dirty' : 'clean'} tree)`, async () => {
     const { execFileSync } = require('node:child_process');
     const f = mkFixture({ maxHands: 1 });
-    const git = (args, cwd = f.root) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+    const git = (args, cwd = f.root) => execFileSync('git', ['-C', cwd, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
     git(['init', '-q', '-b', 'master']);
     git(['config', 'user.email', 't@t.t']);
     git(['config', 'user.name', 'T']);

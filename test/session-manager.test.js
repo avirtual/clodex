@@ -20,7 +20,7 @@ const { mk, mkPark, mkTeamCreate } = require('./lib/session-fixtures');
 const realProcessKill = process.kill;
 const strayKills = [];
 const spawnedByThisRun = (target) => {
-  try { return Number(require('node:child_process').execFileSync('ps', ['-o', 'ppid=', '-p', String(target)], { encoding: 'utf8' }).trim()) === process.pid; } catch { return false; }
+  try { return Number(require('node:child_process').execFileSync('ps', ['-o', 'ppid=', '-p', String(target)], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim()) === process.pid; } catch { return false; }
 };
 process.kill = function guardedKill(pid, sig) {
   const target = Math.abs(Number(pid));
@@ -3806,7 +3806,7 @@ test('team-retire: a discarded seat takes its worktree with it', async () => {
 // kill() that records its ordering) because a stub answers neither question.
 test('team-retire: a discarded seat LIVING IN its tree is killed first, and the tree still goes', async () => {
   const repoDir = mkTmpRoot('clodex-retire-intree-');
-  const runGit = (...a) => require('child_process').execFileSync('git', ['-C', repoDir, ...a], { stdio: 'ignore' });
+  const runGit = (...a) => require('child_process').execFileSync('git', ['-C', repoDir, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   runGit('init', '-q');
   runGit('config', 'user.email', 't@example.com');
   runGit('config', 'user.name', 'Test');
@@ -3968,7 +3968,7 @@ test('team-retire: an UNREADABLE worktree also downgrades to an archive', async 
 // tests the branch but not the condition that produces it in the field.
 test('team-retire: a tree that is GONE says so, and never claims uncommitted work', async () => {
   const repoDir = mkTmpRoot('clodex-retire-');
-  const runGit = (...a) => require('child_process').execFileSync('git', ['-C', repoDir, ...a], { stdio: 'ignore' });
+  const runGit = (...a) => require('child_process').execFileSync('git', ['-C', repoDir, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   runGit('init', '-q');
   runGit('config', 'user.email', 't@example.com');
   runGit('config', 'user.name', 'Test');
@@ -18537,8 +18537,8 @@ function mkGitRepo() {
   const repo = path.join(root, 'repo');
   fsReal.mkdirSync(repo);
   const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
-  require('node:child_process').execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'master'], { stdio: 'pipe', env });
-  require('node:child_process').execFileSync('git', ['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'init'], { stdio: 'pipe', env });
+  require('node:child_process').execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'master'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe', env });
+  require('node:child_process').execFileSync('git', ['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'init'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe', env });
   return { root, repo };
 }
 
@@ -18593,7 +18593,7 @@ test('spawn worktree: the seat boots IN the worktree, on its branch, recorded fo
 
   // The branch is checked out in that tree, and the tree is recorded on the session.
   const head = require('node:child_process')
-    .execFileSync('git', ['-C', createdCwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { stdio: 'pipe' })
+    .execFileSync('git', ['-C', createdCwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' })
     .toString().trim();
   assert.strictEqual(head, 't999');
   assert.deepStrictEqual(m._worktreeSet, [{ name: 'child', wt: { path: createdCwd, branch: 't999' } }],
@@ -18952,7 +18952,7 @@ test('t431: a task-dir-less ticket creates no branch, no worktree and no record,
   f.m.create = async (...args) => { created = args[0]; f.seat(args[0], args[2]); return { name: args[0] }; };
   f.seat('lead');
   const branches = () => require('node:child_process')
-    .execFileSync('git', ['-C', repo, 'branch', '--format=%(refname:short)'], { stdio: 'pipe' })
+    .execFileSync('git', ['-C', repo, 'branch', '--format=%(refname:short)'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' })
     .toString().split('\n').filter(Boolean).sort();
   const branchesBefore = branches();
 
@@ -19005,7 +19005,7 @@ test('task add: an opted-in role mints a branch, a worktree and a seat, and the 
   assert.ok(wtPath && fsReal.lstatSync(pathReal.join(wtPath, '.git')).isFile(),
     'ENTER: a linked worktree (a .git FILE) must have been created, or the rest asserts nothing');
   const head = require('node:child_process')
-    .execFileSync('git', ['-C', wtPath, 'rev-parse', '--abbrev-ref', 'HEAD'], { stdio: 'pipe' })
+    .execFileSync('git', ['-C', wtPath, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' })
     .toString().trim();
   assert.strictEqual(head, 't1-build-the-widget', 'branch is named from the ticket id + title slug');
 
@@ -19608,7 +19608,7 @@ test('task add: the minted branch carries the REAL ticket id and no id from the 
   const wtPath = f.worktreeSet.length ? f.worktreeSet[0].wt.path : null;
   assert.ok(wtPath, 'ENTER: a worktree must have been created');
   const head = require('node:child_process')
-    .execFileSync('git', ['-C', wtPath, 'rev-parse', '--abbrev-ref', 'HEAD'], { stdio: 'pipe' })
+    .execFileSync('git', ['-C', wtPath, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' })
     .toString().trim();
   assert.strictEqual(head, 't1-accept-and-retire', 'the branch names the board`s id and the title`s words, nothing else');
   // Stated as absences too: the two spans that leaked into real branch names.
@@ -19650,7 +19650,7 @@ test('task add: the minted branch is slugged from the UNTRUNCATED first line', a
   const wtPath = f.worktreeSet.length ? f.worktreeSet[0].wt.path : null;
   assert.ok(wtPath, 'ENTER: a worktree must have been created');
   const head = require('node:child_process')
-    .execFileSync('git', ['-C', wtPath, 'rev-parse', '--abbrev-ref', 'HEAD'], { stdio: 'pipe' })
+    .execFileSync('git', ['-C', wtPath, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' })
     .toString().trim();
   assert.strictEqual(head, 't1-the-two-anchor-slice-unguarded-at-four',
     'the branch carries the line\'s words, cut by branchSlug\'s own 40-char cap');
@@ -19722,7 +19722,7 @@ test('task assign: a re-dispatch keeps the RECORDED branch, not one re-derived f
   assert.strictEqual(t.worktree.branch, first.branch,
     'the ticket keeps its original branch — the identity, not a view of the current title');
   const head = require('node:child_process')
-    .execFileSync('git', ['-C', t.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD'], { stdio: 'pipe' })
+    .execFileSync('git', ['-C', t.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' })
     .toString().trim();
   assert.strictEqual(head, first.branch, 'and git actually checked THAT branch out, so the previous seat`s commits are still the ticket`s work');
   assert.notStrictEqual(head, derived, 'not a second branch forked off HEAD under the new title');
@@ -19757,7 +19757,7 @@ test('task start: a ticket with NO recorded branch still mints from the slug', a
   assert.ok(t.worktree && t.worktree.path, 'ENTER: the dispatch must have made a tree');
   assert.strictEqual(t.worktree.branch, 't1-build-the-widget', 'the branch is slugged from the spec exactly as before');
   const head = require('node:child_process')
-    .execFileSync('git', ['-C', t.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD'], { stdio: 'pipe' })
+    .execFileSync('git', ['-C', t.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' })
     .toString().trim();
   assert.strictEqual(head, 't1-build-the-widget', 'and that is what git checked out');
   fsReal.rmSync(root, { recursive: true, force: true });
@@ -19940,7 +19940,7 @@ test('advance: the queued ticket handed to a seat on close is re-pinned to it', 
 test('task add: the ticket branch forks from the lead\'s HEAD, not the default branch', async () => {
   const { root, repo } = mkGitRepo();
   const git = (...a) => require('node:child_process')
-    .execFileSync('git', ['-C', repo, ...a], { stdio: 'pipe', env: { ...process.env,
+    .execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe', env: { ...process.env,
       GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
     .toString().trim();
   // HEAD ahead of the repo's default branch — the everyday state of a lead with
@@ -19964,7 +19964,7 @@ test('task add: the ticket branch forks from the lead\'s HEAD, not the default b
   const wtPath = f.worktreeSet.length ? f.worktreeSet[0].wt.path : null;
   assert.ok(wtPath, 'ENTER: a worktree must have been created');
   const wtSha = require('node:child_process')
-    .execFileSync('git', ['-C', wtPath, 'rev-parse', 'HEAD'], { stdio: 'pipe' }).toString().trim();
+    .execFileSync('git', ['-C', wtPath, 'rev-parse', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' }).toString().trim();
   assert.strictEqual(wtSha, headSha,
     'the hand must get the tree the ticket was written against; forking from the default branch hands it a stale checkout and merging it back reverts the unpushed commits');
   fsReal.rmSync(root, { recursive: true, force: true });
@@ -20549,7 +20549,7 @@ async function failedFirstSpawnThenAssign({ keepTree = false } = {}) {
   f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'start', who: null, id: 't1', body: '' });
   await until(() => replies.some((r) => /failed to spawn/.test(r)));
   assert.strictEqual(f.one('t1').assignee, 'hand', 'ENTER: the first spawn failed and left the ticket on the role');
-  const branches = () => require('node:child_process').execFileSync('git', ['-C', repo, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).split('\n').filter(Boolean).sort();
+  const branches = () => require('node:child_process').execFileSync('git', ['-C', repo, 'branch', '--format=%(refname:short)'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).split('\n').filter(Boolean).sort();
   const firstBranches = branches();
   assert.strictEqual(firstBranches.length, 2, `ENTER: the branch was cut and survived the failed spawn: ${firstBranches.join(' ')}`);
   f.m.create = async (...args) => { f.seat(args[0], args[2]); return { name: args[0] }; };
@@ -20557,7 +20557,7 @@ async function failedFirstSpawnThenAssign({ keepTree = false } = {}) {
   await until(() => f.m.sessions.has('team-hand-1'));
   const seatName = f.m.sessions.has('team-hand-1') ? 'team-hand-1' : null;
   assert.ok(seatName, `ENTER: the re-assign seated a hand: ${replies.join(' | ')}`);
-  const base = require('node:child_process').execFileSync('git', ['-C', repo, 'rev-parse', 'master'], { encoding: 'utf8' }).trim();
+  const base = require('node:child_process').execFileSync('git', ['-C', repo, 'rev-parse', 'master'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   const listed = await realGw.listWorktrees(repo);
   return { f, root, repo, replies, base, branches, firstBranches, listed, seatName };
 }
@@ -20613,8 +20613,8 @@ async function handStartWithBinGone(failures) {
   f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'add', who: 'hand', id: null, body: 'job one' });
   f.m._handleTask(f.m.sessions.get('lead'), { type: 'task', sub: 'start', who: null, id: 't1', body: '' });
   await until(() => f.m.sessions.has('team-hand-1') || replies.some((r) => /failed to spawn/.test(r)));
-  const base = require('node:child_process').execFileSync('git', ['-C', repo, 'rev-parse', 'master'], { encoding: 'utf8' }).trim();
-  const branches = require('node:child_process').execFileSync('git', ['-C', repo, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).split('\n').filter(Boolean).sort();
+  const base = require('node:child_process').execFileSync('git', ['-C', repo, 'rev-parse', 'master'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
+  const branches = require('node:child_process').execFileSync('git', ['-C', repo, 'branch', '--format=%(refname:short)'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).split('\n').filter(Boolean).sort();
   const wt = f.one('t1').worktree || null;
   const shape = wt ? { ...wt, path: path.relative(root, wt.path), baseSha: wt.baseSha === base ? 'BASE' : wt.baseSha } : null;
   return { f, root, replies, waits, tries, branches, shape };
@@ -21895,7 +21895,7 @@ test('destroy of a live worktree seat whose tree removal fails keeps a record na
 
 test('destroy of an archived worktree seat whose directory was deleted by hand drops the record', async () => {
   const repoDir = mkTmpRoot('clodex-retire-');
-  const runGit = (...a) => require('child_process').execFileSync('git', ['-C', repoDir, ...a], { stdio: 'ignore' });
+  const runGit = (...a) => require('child_process').execFileSync('git', ['-C', repoDir, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   runGit('init', '-q');
   runGit('config', 'user.email', 't@example.com');
   runGit('config', 'user.name', 'Test');

@@ -220,7 +220,7 @@ test('buildDeployFixBriefing renders ABSOLUTE playbook paths when docsDir is giv
 test('clodex-deploy.sh passes a bash -n syntax check', () => {
   const script = path.join(__dirname, '..', 'peering', 'clodex-deploy.sh');
   // Throws (failing the test) on any shell syntax error.
-  execFileSync('bash', ['-n', script]);
+  execFileSync('bash', ['-n', script], { timeout: 30000, killSignal: 'SIGKILL' });
 });
 
 test('clodex-deploy.sh warns (never fails) when docker lacks the Compose plugin', () => {

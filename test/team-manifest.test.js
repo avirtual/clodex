@@ -910,6 +910,7 @@ function mkRepoWithWorktree() {
   const repo = path.join(root, 'repo');
   fs.mkdirSync(repo);
   const g = (...args) => execFileSync('git', ['-C', repo, ...args], {
+    timeout: 30000, killSignal: 'SIGKILL',
     stdio: 'pipe',
     env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' },
   });

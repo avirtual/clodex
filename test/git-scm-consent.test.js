@@ -8,7 +8,7 @@ const scm = require('../plugins/workbench/git-scm');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@t.co', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null'];
-const g = (dir, ...a) => execFileSync('git', ['-C', dir, ...ID, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const g = (dir, ...a) => execFileSync('git', ['-C', dir, ...ID, ...a], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const tmp = () => fs.realpathSync(mkTmpRoot('clodex-consent-'));
 
 function makeRepo(dir = path.join(tmp(), 'work')) {

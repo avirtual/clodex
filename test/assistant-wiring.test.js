@@ -142,7 +142,7 @@ test('the web host and the headless host never register the Assistant channels',
 });
 
 test('the service is reachable only through the engine getter, the desktop IPC handlers and the remote wiring', () => {
-  const files = execFileSync('git', ['ls-files', '*.js'], { cwd: ROOT, encoding: 'utf-8' }).split('\n').filter((f) => f && !f.startsWith('test/'));
+  const files = execFileSync('git', ['ls-files', '*.js'], { timeout: 30000, killSignal: 'SIGKILL', cwd: ROOT, encoding: 'utf-8' }).split('\n').filter((f) => f && !f.startsWith('test/'));
   assert.ok(files.includes('remote.js'), 'ENTER: the tracked list is the repo');
   const having = (needle) => files.filter((f) => src(f).includes(needle));
   assert.deepStrictEqual(having('getOpAssistant'), ['engine.js', 'ipc-handlers.js', 'remote-wiring.js']);

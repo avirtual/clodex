@@ -140,7 +140,7 @@ function wire(steps) {
   const path = require('node:path');
   const { mkTmpRoot } = require('./lib/tmp-roots');
   const r = spawnSync('python3', ['-I', '-S', '-c', WIRE_PY, path.join(__dirname, '..', 'vendor', 'wirescope'), JSON.stringify(steps)],
-    { encoding: 'utf8', env: { ...process.env, HOME: mkTmpRoot('clx-turn-owned-') } });
+    { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', env: { ...process.env, HOME: mkTmpRoot('clx-turn-owned-') } });
   assert.ok(!r.error, 'python3 is required on PATH to run the vendored wirescope proxy tests: ' + (r.error && r.error.message));
   assert.strictEqual(r.status, 0, r.stderr);
   return JSON.parse(r.stdout.trim().split('\n').pop());

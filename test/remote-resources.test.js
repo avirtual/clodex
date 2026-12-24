@@ -1446,12 +1446,12 @@ test('wiring: the four docs callbacks exist when getHelpCorpus is a function, an
 });
 
 function gitAvailable() {
-  try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; }
+  try { execFileSync('git', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); return true; } catch { return false; }
 }
 
 function makeRepoWithWorktree() {
   const dir = mkTmpRoot('remote-wt-');
-  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
+  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   run('init', '-q', '-b', 'master');
   run('config', 'user.email', 't@example.com');
   run('config', 'user.name', 'Test');

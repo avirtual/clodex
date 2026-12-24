@@ -42,6 +42,7 @@ function fire(script, input, env = { CLODEX_TICKET: 't9' }) {
   const e = { ...process.env, ...env };
   if (env.CLODEX_TICKET === undefined) delete e.CLODEX_TICKET;
   const r = cp.spawnSync('bash', [script], {
+    timeout: 30000, killSignal: 'SIGKILL',
     input: JSON.stringify(input), encoding: 'utf-8', env: e,
   });
   assert.strictEqual(r.status, 0, 'a nonzero PreToolUse is a different, cruder refusal');
@@ -220,6 +221,7 @@ test('a malformed payload passes the call through rather than denying it', () =>
   const { script } = seat();
   for (const raw of ['', 'not json at all', '{]', '{"tool_name":"Bash"}', '{"tool_input":{"command":123}}']) {
     const r = cp.spawnSync('bash', [script], {
+      timeout: 30000, killSignal: 'SIGKILL',
       input: raw, encoding: 'utf-8', env: { ...process.env, CLODEX_TICKET: 't9' },
     });
     assert.strictEqual(r.status, 0, `exit 0 on ${JSON.stringify(raw)}`);

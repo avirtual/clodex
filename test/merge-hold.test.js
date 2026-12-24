@@ -378,7 +378,7 @@ test('keyFor: one repository is one key from every worktree, and no git answer i
   const root = fs.realpathSync(mkTmpRoot('merge-hold-git-'));
   const repo = path.join(root, 'repo');
   const tree = path.join(root, 'tree');
-  const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'pipe' });
+  const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' });
   fs.mkdirSync(path.join(repo, 'sub'), { recursive: true });
   git('init', '-q', '-b', 'master');
   git('commit', '-q', '--allow-empty', '-m', 'x');

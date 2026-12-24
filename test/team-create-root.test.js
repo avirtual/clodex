@@ -19,7 +19,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const { mkTeamCreate } = require('./lib/session-fixtures');
 
 function gitAvailable() {
-  try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; }
+  try { execFileSync('git', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); return true; } catch { return false; }
 }
 
 // The trailing tick is not decoration (t782): with a brief the success line is
@@ -48,7 +48,7 @@ function fileList(root) {
 
 function makeRepo(prefix) {
   const dir = mkTmpRoot(prefix);
-  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
+  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   run('init', '-q');
   run('config', 'user.email', 't@example.com');
   run('config', 'user.name', 'Test');
@@ -99,13 +99,13 @@ test('t780 create: a repo WITH commits is taken over — not one byte under it c
     const f = mkTeamCreate();
     const root = makeRepo('clodex-t780-take-');
     const filesBefore = fileList(root);
-    const headBefore = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const headBefore = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 
     await create(f, root);
 
     assert.ok(f.teamExists('shop'), f.injected.join(' | '));
     assert.deepStrictEqual(fileList(root), filesBefore, 'the recursive file list is identical');
-    assert.strictEqual(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    assert.strictEqual(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim(),
       headBefore, 'and HEAD did not move — no empty commit was laid on the operator\'s history');
   });
 
@@ -132,7 +132,7 @@ test('t780 create: a repo with NO commits is refused, and stays commitless',
   { skip: !gitAvailable() }, async () => {
     const f = mkTeamCreate();
     const root = mkTmpRoot('clodex-t780-nocommit-');
-    execFileSync('git', ['-C', root, 'init', '-q'], { stdio: 'ignore' });
+    execFileSync('git', ['-C', root, 'init', '-q'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     assert.strictEqual(await wt.hasCommit(root), false, 'ENTER: the state under test');
 
     await create(f, root);

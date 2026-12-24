@@ -1289,7 +1289,7 @@ test('a lock naming a DEAD pid is stale and does not block the merge forever', a
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const f = mkMerge({ repo });
   // A pid that has certainly exited: spawn one, wait for it, then use its pid.
-  const corpse = require('node:child_process').spawnSync(process.execPath, ['-e', '0']);
+  const corpse = require('node:child_process').spawnSync(process.execPath, ['-e', '0'], { timeout: 30000, killSignal: 'SIGKILL' });
   fsReal.mkdirSync(pathReal.join(repo.dir, '.test-digest.lock'), { recursive: true });
   fsReal.writeFileSync(pathReal.join(repo.dir, '.test-digest.lock', 'pid'), String(corpse.pid));
   assert.ok(corpse.pid > 0, 'ENTER: we have a real pid, and it has already exited');

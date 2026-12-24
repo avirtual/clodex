@@ -19,6 +19,7 @@ function withStub(body, fn) {
 
 function runScript(args, env) {
   return execFileSync('bash', [SCRIPT, ...args], {
+    timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf-8',
     env: {
       ...process.env, CLODEX_RELEASE_NO_REVIEW: '',
@@ -34,7 +35,7 @@ function killPoller(out) {
 }
 
 function killMatching(pattern) {
-  const pids = (spawnSync('pgrep', ['-f', pattern], { encoding: 'utf-8' }).stdout || '').split('\n').filter(Boolean);
+  const pids = (spawnSync('pgrep', ['-f', pattern], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }).stdout || '').split('\n').filter(Boolean);
   for (const pid of pids) { try { killPid(pid, 'SIGKILL'); } catch {} }
 }
 
@@ -44,7 +45,7 @@ const FIFO_BOUND_MS = 10000;
 
 function launchAndRecord(extraEnv, args = ['v1.0.0', 'v1.1.0']) {
   return withStub(RECORD, ({ dir, stub, rec }) => {
-    execFileSync('mkfifo', [rec]);
+    execFileSync('mkfifo', [rec], { timeout: 30000, killSignal: 'SIGKILL' });
     let out;
     let recorded;
     try {
@@ -127,7 +128,7 @@ function runPreRelease({ dirty = false, statusFails = false, behind = 0, env = {
       'esac',
       '',
     ].join('\n'), { mode: 0o755 });
-    execFileSync('mkfifo', [rec]);
+    execFileSync('mkfifo', [rec], { timeout: 30000, killSignal: 'SIGKILL' });
     const res = spawnSync('bash', [PRE], {
       encoding: 'utf-8',
       timeout: FIFO_BOUND_MS,
@@ -258,7 +259,7 @@ test('cloud-review: the launch also starts the issue poller for the new tag', ()
     const gh = path.join(dir, 'gh');
     const rec = path.join(dir, 'gh-rec');
     fs.writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "$@" > "${rec}"\n`, { mode: 0o755 });
-    execFileSync('mkfifo', [rec]);
+    execFileSync('mkfifo', [rec], { timeout: 30000, killSignal: 'SIGKILL' });
     let out;
     try {
       out = runScript(['v1.0.0', 'v1.1.0'], { CLODEX_CLAUDE_BIN: stub, HOME: dir, CLODEX_GH_BIN: gh });
@@ -288,7 +289,7 @@ function launchWithGit(lsHit, { renameFails = false } = {}) {
       renameFails ? 'case "$3 $4" in "origin refs/remotes/"*) exit 1;; esac' : '',
       '',
     ].join('\n'), { mode: 0o755 });
-    execFileSync('mkfifo', [sync]);
+    execFileSync('mkfifo', [sync], { timeout: 30000, killSignal: 'SIGKILL' });
     let out;
     try {
       out = runScript(['v1.0.0', 'v1.1.0'], { CLODEX_CLAUDE_BIN: stub, HOME: dir, CLODEX_GIT_BIN: git, CLODEX_REVIEW_POLLER_BIN: 'true' });
@@ -368,7 +369,7 @@ function runPoller({ hitAfter, report, env, ghFails = 0, fetchFails = 0, lsSleep
   const binDir = path.join(dir, 'bin');
   if (perlRec) {
     fs.mkdirSync(binDir);
-    const realPerl = execFileSync('bash', ['-c', 'command -v perl'], { encoding: 'utf-8' }).trim();
+    const realPerl = execFileSync('bash', ['-c', 'command -v perl'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }).trim();
     fs.writeFileSync(path.join(binDir, 'perl'), `#!/bin/sh\nprintf 'perl alarm %s\\n' "$4" >> "${calls}"\nexec "${realPerl}" "$@"\n`, { mode: 0o755 });
   }
   try {
@@ -567,9 +568,10 @@ test('cloud-review: a missing script(1) exits 0 with a warn line and launches no
     const bin = path.join(dir, 'bin');
     fs.mkdirSync(bin);
     for (const tool of ['env', 'nohup', 'mkdir', 'cat', 'dirname']) {
-      fs.symlinkSync(execFileSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf-8' }).trim(), path.join(bin, tool));
+      fs.symlinkSync(execFileSync('bash', ['-c', `command -v ${tool}`], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }).trim(), path.join(bin, tool));
     }
     const out = execFileSync('/bin/bash', [SCRIPT, 'v1.0.0', 'v1.1.0'], {
+      timeout: 30000, killSignal: 'SIGKILL',
       encoding: 'utf-8',
       env: { PATH: bin, HOME: dir, CLODEX_CLAUDE_BIN: stub, CLOUD_REVIEW_REC: rec },
     });
@@ -629,7 +631,7 @@ function launchHostile(fakeScript) {
   fs.mkdirSync(bin);
   fs.writeFileSync(stub, '#!/bin/sh\n{ printf \'%s\\0\' "$0" "$@"; printf \'SHELL=%s\' "${SHELL-unset}"; } > "$CLOUD_REVIEW_REC"\n', { mode: 0o755 });
   if (fakeScript) fs.writeFileSync(path.join(bin, 'script'), `${fakeScript}\n`, { mode: 0o755 });
-  execFileSync('mkfifo', [rec]);
+  execFileSync('mkfifo', [rec], { timeout: 30000, killSignal: 'SIGKILL' });
   let out;
   try {
     out = runScript(['v1.0.0', 'v1.1.0'], {

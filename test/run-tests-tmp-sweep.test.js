@@ -23,7 +23,7 @@ test('the runner sweeps scratch roots older than two hours and keeps fresh ones'
   fs.writeFileSync(file, "require('node:test').test('never runs', () => {});");
   const env = { ...process.env, TMPDIR: privateTmp, TMP: privateTmp, TEMP: privateTmp };
   delete env.NODE_TEST_CONTEXT;
-  const r = spawnSync(process.execPath, [RUNNER, '--reporter=dot', '--bogus-node-flag', file], { encoding: 'utf8', env });
+  const r = spawnSync(process.execPath, [RUNNER, '--reporter=dot', '--bogus-node-flag', file], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', env });
   assert.match(`${r.stdout}${r.stderr}`, /run-tests: the tap stream is missing/);
   assert.match(r.stderr, /run-tests: swept 1 stale scratch roots/);
   assert.strictEqual(fs.existsSync(stale), false, 'stale root survived');

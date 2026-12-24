@@ -851,7 +851,7 @@ test('dms team: a lead sees per-pair counts and no text; a non-lead is refused',
 test('authority: only engine and session-manager reach the store; no remote route reads it', () => {
   const { execFileSync } = require('node:child_process');
   const repo = path.join(__dirname, '..');
-  const grep = (re) => execFileSync('git', ['grep', '-l', '-E', re, '--', '*.js', ':!test/**', ':!cli/test/**'], { cwd: repo, encoding: 'utf8' }).split('\n').filter(Boolean).sort();
+  const grep = (re) => execFileSync('git', ['grep', '-l', '-E', re, '--', '*.js', ':!test/**', ':!cli/test/**'], { timeout: 30000, killSignal: 'SIGKILL', cwd: repo, encoding: 'utf8' }).split('\n').filter(Boolean).sort();
   assert.deepStrictEqual(grep("require\\('\\./dm-store'\\)"), ['engine.js', 'session-manager.js', 'stores.js']);
   assert.match(fs.readFileSync(path.join(repo, 'stores.js'), 'utf8'), /const \{ sanitizeRetainDays, DM_RETAIN_DAYS_DEFAULT \} = require\('\.\/dm-store'\);/);
   assert.deepStrictEqual(grep('getDmStore'), ['engine.js', 'ipc-handlers.js', 'session-manager.js']);

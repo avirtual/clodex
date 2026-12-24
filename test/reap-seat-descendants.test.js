@@ -152,7 +152,7 @@ function spawnTree() {
 // reaper's SIGKILL to actually reach it, since what they assert is that a real
 // process DIED. Only ever called on a shell this file spawned.
 function childPidOf(parentPid) {
-  const out = childProcess.execFileSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' });
+  const out = childProcess.execFileSync('ps', ['-axo', 'pid=,ppid='], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   const kids = out.split('\n').map((l) => l.trim().split(/\s+/))
     .filter((f) => f.length === 2 && Number(f[1]) === parentPid)
     .map((f) => Number(f[0]));
