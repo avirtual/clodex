@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { createTeamManifest, mergeLaneOf, normalizeMergeLane } = require('../team-manifest');
+const { createTeamManifest, mergeLaneOf, normalizeMergeLane, testsBeforeMerge, reviewsBeforeSuite } = require('../team-manifest');
 const { createSessionManager } = require('../session-manager');
 const { intentEnabled } = require('../intent-catalog');
 const registry = require('../intent-registry');
@@ -53,6 +53,7 @@ for (const [label, extra, key, lane] of [
   ['null', { mergeLane: null }, undefined, 'post'],
   ['post', { mergeLane: 'post' }, 'post', 'post'],
   ['candidate', { mergeLane: 'candidate' }, 'candidate', 'candidate'],
+  ['review-first', { mergeLane: 'review-first' }, 'review-first', 'review-first'],
 ]) {
   test(`loadManifest: mergeLane ${label} reads as ${lane} and reports nothing dropped`, () => {
     const team = mkTeams({ shop: extra }).tm.loadManifest('shop');
@@ -156,25 +157,39 @@ test('_handleTeamMergeLane: bare shows the default, a set stores the value, bare
   const { verb, teams } = mkVerbFixture({ shop: {} });
   const lead = (line) => verb('shop-lead', teams.shop.root, line);
   assert.deepStrictEqual(lead('[agent:team merge-lane]'),
-    ['[agent:team] merge lane of shop: post (merge first, then the suite on the trunk) — the default; not set; [agent:team merge-lane post|candidate] sets it']);
+    ['[agent:team] merge lane of shop: post (merge first, then the suite on the trunk) — the default; not set; [agent:team merge-lane post|candidate|review-first] sets it']);
   assert.strictEqual('mergeLane' in disk(teams.shop.file), false);
   assert.deepStrictEqual(lead('[agent:team merge-lane candidate]'),
     ['[agent:team] merge lane of shop set to candidate — each merge that starts from now on is tested before the trunk moves; staging tickets keep their own order']);
   assert.strictEqual(disk(teams.shop.file).mergeLane, 'candidate');
   assert.deepStrictEqual(lead('[agent:team merge-lane]'),
-    ['[agent:team] merge lane of shop: candidate (the suite runs on the would-be merge commit before the trunk moves) — set in team.json; [agent:team merge-lane post|candidate] sets it']);
+    ['[agent:team] merge lane of shop: candidate (the suite runs on the would-be merge commit before the trunk moves) — set in team.json; [agent:team merge-lane post|candidate|review-first] sets it']);
   assert.deepStrictEqual(lead('[agent:team merge-lane post]'),
     ['[agent:team] merge lane of shop set to post (merge first, then the suite on the trunk)']);
   assert.strictEqual(disk(teams.shop.file).mergeLane, 'post');
   assert.deepStrictEqual(lead('[agent:team merge-lane]'),
-    ['[agent:team] merge lane of shop: post (merge first, then the suite on the trunk) — set in team.json; [agent:team merge-lane post|candidate] sets it']);
+    ['[agent:team] merge lane of shop: post (merge first, then the suite on the trunk) — set in team.json; [agent:team merge-lane post|candidate|review-first] sets it']);
 });
 
-test('_handleTeamMergeLane: an unknown value, a non-lead and another team\'s lead are refused and nothing is written', () => {
+test('_handleTeamMergeLane: review-first is stored and says the review comes with no suite first', () => {
+  const { verb, teams } = mkVerbFixture({ shop: {} });
+  const lead = (line) => verb('shop-lead', teams.shop.root, line);
+  assert.deepStrictEqual(lead('[agent:team merge-lane review-first]'),
+    ['[agent:team] merge lane of shop set to review-first — a ticket closed from now on goes to review with no suite first, and each merge that starts from now on is tested before the trunk moves; staging tickets keep their own order']);
+  assert.strictEqual(disk(teams.shop.file).mergeLane, 'review-first');
+  assert.match(lead('[agent:team merge-lane]')[0], /^\[agent:team\] merge lane of shop: review-first \(no suite before the review; the suite runs once, on the accepted would-be merge, before the trunk moves\) — set in team\.json/);
+});
+
+test('testsBeforeMerge, reviewsBeforeSuite: which lanes test the would-be merge, and which review before any suite', () => {
+  const of = (mergeLane) => [testsBeforeMerge({ mergeLane }), reviewsBeforeSuite({ mergeLane })];
+  assert.deepStrictEqual([of('post'), of('candidate'), of('review-first'), of('junk')], [[false, false], [true, false], [true, true], [false, false]]);
+});
+
+test('_handleTeamMergeLane: an unknown value,a non-lead and another team\'s lead are refused and nothing is written', () => {
   const { verb, teams } = mkVerbFixture({ shop: { mergeLane: 'post' }, mill: {} });
   const before = { shop: disk(teams.shop.file), mill: disk(teams.mill.file) };
   assert.deepStrictEqual(verb('shop-lead', teams.shop.root, '[agent:team merge-lane queue]'),
-    ['[agent:team] error: merge lane must be post or candidate, not "queue"']);
+    ['[agent:team] error: merge lane must be post or candidate or review-first, not "queue"']);
   for (const who of ['hand-1', 'mill-lead']) {
     assert.deepStrictEqual(verb(who, teams.shop.root, '[agent:team merge-lane candidate]'),
       ['[agent:team] error: only the team lead (shop-lead) can edit team metadata']);

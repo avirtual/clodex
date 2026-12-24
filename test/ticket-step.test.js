@@ -32,6 +32,8 @@ const TABLE = [
   ['an automatic box retry is armed', done({ loopStep: 'verify', verifyHold: { step: 'verify: box' }, boxRetry: { attempts: 1 } }), null, FREE, 'suite-wait', 'checking: waiting for the suite (3m)', ago(3)],
   ['a reviewer is starting', done({ loopStep: 'review', reviewRound: 1, verifyPhase: { phase: 'reviewer', since: ago(2) } }), null, FREE, 'review', 'in review, round 2 (2m)', ago(2)],
   ['a reviewer is at work', done({ loopStep: 'review', reviewRound: 1 }), null, FREE, 'review', 'in review, round 2 (3m)', ago(3)],
+  ['a reviewer is at work with no suite behind it', done({ loopStep: 'review', reviewRound: 1, suiteAfterAccept: true }), null, FREE, 'review', 'in review, round 2, suite after ACCEPT (3m)', ago(3)],
+  ['the checks before a review-first review', done({ loopStep: 'verify', suiteAfterAccept: true }), null, FREE, 'review', 'checking: its review comes next (3m)', ago(3)],
   ['accepted, in the merge queue', done({ mergeWaiting: 'queued' }), null, FREE, 'merge-queued', 'accepted: merge queued', null],
   ['the merge waits for the lock', done({ mergeWaiting: 'suite-in-flight' }), null, FREE, 'merge-queued', 'accepted: merge queued', null],
   ['its would-be merge is tested', done({ mergeWaiting: 'testing-candidate', lastActivityAt: ago(4) }), null, FREE, 'merge-testing', 'accepted: testing its merge (4m)', ago(4)],

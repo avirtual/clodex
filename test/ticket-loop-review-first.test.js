@@ -27,7 +27,7 @@ function loop({ suites = ['green'], lane = 'review-first', ticketOver = {}, ...o
   const wt = path.join(repo.dir, 'wt', 'scripts');
   fs.mkdirSync(wt, { recursive: true });
   fs.writeFileSync(path.join(wt, 'run-tests.js'), SUITE_STUBS.green);
-  c.lines = () => f.broadcasts.filter((b) => b.payload ? b.payload.type === 'task' : true).map((b) => (b.payload || b).body).filter(Boolean);
+
   c.done = async (report) => {
     const n = f.created.length;
     f.m._taskDone(f.m.sessions.get('team-hand'), f.team, { type: 'task', sub: 'done', id: 't1', body: report }, () => {});
@@ -163,8 +163,10 @@ test('t3033: a refused reviewer spawn does not claim a passed verify, and task r
 
 test('t3033: a hold of the box suite left by another lane goes to review when the lead verifies it, home or not', async () => {
   for (const home of [false, true]) {
-    const f = heldLoop();
-    await f.m._runTicketLoop(f.team, 't1');
+    const h = heldLoop();
+    const { f } = h.p.b;
+    h.p.seed();
+    await h.p.loop();
     assert.strictEqual((f.one().verifyHold || {}).step, 'verify: box', 'ENTER: held');
     f.team.mergeLane = 'review-first';
     const said = await leadVerb(f, 'verify', { home, body: home ? 'no box' : '' });
