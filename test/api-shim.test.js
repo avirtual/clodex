@@ -463,6 +463,47 @@ test('open-in-terminal toasts what the browser cannot do instead of acting', asy
   } finally { restore(); }
 });
 
+test('a browser-download event clicks a download link for that file, carrying the page token', async () => {
+  const { ws, restore } = await connected({ search: '?workspace=w1&token=se%20kret' });
+  try {
+    const made = [];
+    const create = global.document.createElement;
+    global.document.createElement = (tag) => { const n = create(tag); n.tag = tag; n.click = () => made.push([n.tag, n.href, n.download]); return n; };
+    ws.onmessage({ data: JSON.stringify({ t: 'event', channel: 'browser-download', args: ['a b-2026-12-24.md'] }) });
+    assert.deepEqual(made, [['a', '/exports/a%20b-2026-12-24.md?token=se%20kret', 'a b-2026-12-24.md']]);
+  } finally { restore(); }
+});
+
+test('an update notice is a browser notification that opens the release; without permission only an answer to a click is toasted', async () => {
+  const { shim, restore } = loadShim();
+  const prevN = Object.getOwnPropertyDescriptor(global, 'Notification');
+  const made = [];
+  const N = function (title, opts) { this.title = title; this.opts = opts; made.push(this); };
+  N.permission = 'granted';
+  Object.defineProperty(global, 'Notification', { value: N, configurable: true, writable: true });
+  try {
+    const ws = await welcomed(shim, { proxyBase: '', wirescopePublicBase: '' });
+    const send = (notice, id) => dispatchCapturingToasts(ws, { t: 'event', channel: 'update-notice', args: [notice, id] });
+    const opened = [];
+    global.window.open = (url) => opened.push(url);
+    const found = { title: 'Clodex 9.9.9 is available', body: 'You have 1.0.0.', url: 'https://github.com/avirtual/clodex/releases/tag/v9.9.9' };
+    const current = { title: 'Clodex is up to date', body: 'You\'re on the latest version (1.0.0).' };
+    send(found, 5);
+    assert.deepEqual(made.map((n) => [n.title, n.opts]), [[found.title, { body: found.body, tag: 'clx-update-5' }]]);
+    made[0].onclick();
+    assert.deepEqual(opened, [found.url]);
+    assert.deepEqual(toastTexts(global.document.body), []);
+    N.permission = 'denied';
+    send(found, 6);
+    send(current, 7);
+    assert.equal(made.length, 1);
+    assert.deepEqual(toastTexts(global.document.body), [`${current.title}. ${current.body}`]);
+  } finally {
+    if (prevN) Object.defineProperty(global, 'Notification', prevN); else delete global.Notification;
+    restore();
+  }
+});
+
 test('unreachableProxyUrl keys on origin-match AND an empty publicBase, never on publicBase alone', () => {
   const { shim, restore } = loadShim();
   try {

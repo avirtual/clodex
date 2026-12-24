@@ -35,6 +35,10 @@ function finishedNotice(name, id) {
   return { title: `${name} finished`, body: 'Agent completed a turn.', tag: `clx-finished-${name}-${id}` };
 }
 
+function updateNotice(notice, id) {
+  return { title: notice.title, body: notice.body, tag: `clx-update-${id}` };
+}
+
 // Tab title with a leading activity count: "(3) Clodex (2 sessions)". Zero → the
 // bare base, so the badge is invisible when nothing needs the human.
 function badgeTitle(base, count) {
@@ -76,4 +80,4 @@ function createWebNotifier(deps = {}) {
   return { ensurePermission, raise };
 }
 
-module.exports = { attentionNotice, mentionNotice, finishedNotice, badgeTitle, createWebNotifier };
+module.exports = { attentionNotice, mentionNotice, finishedNotice, updateNotice, badgeTitle, createWebNotifier };

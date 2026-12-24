@@ -5,7 +5,7 @@ require('./inspector-guard').installInspectorGuard();
 // Xvfb: for the Linux spokes / future k8s. It resolves userDataPath + the
 // electron seams (as log-only / real closures), stands the engine up, restores
 // the persisted sessions, and wires SIGTERM/SIGINT to a clean shutdown. There is
-// deliberately NO update-checker, NO app-menus/tray, NO ipc-handlers, NO windows
+// deliberately NO app-menus/tray and NO windows
 // — those are Electron-frontend concerns the engine does not need to run.
 //
 // Exit codes: 0 = clean SIGTERM/SIGINT teardown · 1 = another headless instance
@@ -234,6 +234,7 @@ const webPort = parseInt(process.env.CLODEX_WEB_PORT || '', 10);
 if (Number.isInteger(webPort) && webPort > 0) {
   try {
     const { createWebHost } = require('./web-host');
+    const { fetchLatestUpdate, refreshReleases } = require('./update-checker');
     webHost = createWebHost({
       engine, log, port: webPort,
       // CLODEX_WEB_HOST pins the bind interface (a deploy sets 127.0.0.1 so the
@@ -246,6 +247,7 @@ if (Number.isInteger(webPort) && webPort > 0) {
       insecure: process.env.CLODEX_WEB_INSECURE === '1',
       trustedTransport: process.env.CLODEX_WEB_TRUSTED_TRANSPORT === '1',
       userDataPath,
+      updateCheck: { fetchLatestUpdate, refreshReleases },
     });
     if (process.env.CLODEX_WEB_TRUSTED_TRANSPORT === '1') log.info('web', 'CLODEX_WEB_TRUSTED_TRANSPORT=1: every web connection counts as an encrypted transport for API keys');
   } catch (e) { log.error('app', `web host failed to start: ${e && e.message}`); }

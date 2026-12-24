@@ -11,7 +11,7 @@
 // It also renders the minimal in-page UI for the host's degraded native-GUI
 // round-trips (menu-show / dialog-show), maps the synthetic shell channels
 // (open-external / open-path / show-item-in-folder / open-in-terminal / focus-hint /
-// open-workspace), reports tab focus, and reconnects (with a banner) on drop — reloading to re-run the
+// browser-download / update-notice / open-workspace), reports tab focus, and reconnects (with a banner) on drop — reloading to re-run the
 // renderer's restore flow once the socket returns.
 //
 // This module is browser-ONLY: it is never loaded by the Electron renderer
@@ -20,6 +20,7 @@
 
 const { API_CONTRACT } = require('../../api-contract');
 const { navQuery } = require('./menubar');
+const { updateNotice, createWebNotifier } = require('../lib/web-notify');
 
 // ── connection params from the page URL (the host serves the page token-gated;
 // the token, if any, and the ?workspace= selector ride the same query string).
@@ -225,6 +226,22 @@ function refuseExternalUrl(url, onEngineHost) {
   return isLoopbackHost(u.hostname) && !onEngineHost;
 }
 
+const exportHref = (filename) => `/exports/${encodeURIComponent(filename)}${TOKEN ? `?token=${encodeURIComponent(TOKEN)}` : ''}`;
+
+function browserDownload(filename) {
+  const a = document.createElement('a');
+  a.href = exportHref(filename);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function showUpdateNotice(notice, id) {
+  const open = notice.url ? () => dispatchEvent('open-external', [notice.url]) : null;
+  if (!createWebNotifier().raise(updateNotice(notice, id), open) && !open) toast(`${notice.title}. ${notice.body}`);
+}
+
 // ── synthetic host channels + local event fan-out.
 function dispatchEvent(channel, args) {
   if (channel === 'open-external') {
@@ -262,6 +279,8 @@ function dispatchEvent(channel, args) {
   if (channel === 'show-item-in-folder') { toast(`Can't reveal in Finder from the browser: ${args[0]}`); return; }
   if (channel === 'open-in-terminal') { toast(`Can't open a terminal on this machine from the browser: ${args[0]}`); return; }
   if (channel === 'focus-hint') { try { window.focus(); } catch { /* not permitted */ } return; }
+  if (channel === 'browser-download') { browserDownload(args[0]); return; }
+  if (channel === 'update-notice') { showUpdateNotice(args[0], args[1]); return; }
   if (channel === 'open-workspace') { location.assign(navQuery(args[0])); return; }
   const set = subs.get(channel);
   if (set) for (const cb of [...set]) { try { cb(...args); } catch (err) { console.error(`event ${channel}`, err); } }
@@ -528,8 +547,7 @@ function showDialog(dialogId, kind, opts) {
     btnRow.save.addEventListener('click', () => {
       const filename = (input.value || '').trim() || suggested;
       reply({ filename });
-      const href = `/exports/${encodeURIComponent(filename)}${TOKEN ? `?token=${encodeURIComponent(TOKEN)}` : ''}`;
-      toast('', { html: `Saved on server. <a href="${href}" download>Download ${escapeHtml(filename)}</a>`, sticky: true });
+      toast('', { html: `Saved on server. <a href="${exportHref(filename)}" download>Download ${escapeHtml(filename)}</a>`, sticky: true });
     });
     btnRow.cancel.addEventListener('click', () => reply(null));
     setTimeout(() => { input.focus(); input.select(); }, 0);

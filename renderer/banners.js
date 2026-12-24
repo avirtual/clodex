@@ -21,6 +21,7 @@ function initBanners({ openInstallSession, getBoxLabel = () => null } = {}) {
   const updateText = document.getElementById('update-text');
 
   function showUpdateBanner(info) {
+    if (!info || !info.version) return;
     updateText.textContent = `Update available: v${info.version}`;
     updateBanner.classList.remove('hidden');
   }
@@ -30,10 +31,10 @@ function initBanners({ openInstallSession, getBoxLabel = () => null } = {}) {
   });
 
   // Check if an update was already detected before the renderer loaded
-  window.api.getUpdateInfo().then((info) => { if (info) showUpdateBanner(info); });
+  window.api.getUpdateInfo().then(showUpdateBanner);
 
   // Listen for updates detected while running
-  window.api.onUpdateAvailable((info) => showUpdateBanner(info));
+  window.api.onUpdateAvailable(showUpdateBanner);
 
   // ---- Spawn diagnostics banner ----
   const diagBanner = document.getElementById('diag-banner');
