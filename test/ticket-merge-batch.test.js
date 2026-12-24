@@ -15,6 +15,7 @@ const { ticketStep } = require('../ticket-step');
 const realGit = require('../git-worktree');
 
 const QUEUED = { verdict: 'ACCEPT', mustFix: null, reviewRound: 1, loopStep: undefined };
+const RETRY = { attempts: 3, of: 6, since: 1, nextAt: 2, code: 'runner-restarting' };
 
 function pair(suites, { batch = 2, more = [], files = {}, row2 = {}, ticketOver = {}, ...over } = {}) {
   const c = fixture.candidateFixture(suites, { ...over, ticketOver: { ...QUEUED, ...ticketOver } });
@@ -176,6 +177,8 @@ test('t3038: _mergeBatch — a red pair spends one run, blames nobody and measur
   const c = pair(['red', 'green', 'green']);
   await c.go();
   eachAlone(c, 3);
+  const kept = c.f.logs.map((l) => /in one run was discarded .*; output at (\S+\.txt)\)/.exec(l.msg)).find(Boolean);
+  assert.match(fs.readFileSync(kept[1], 'utf8'), /the merge broke this/);
   assert.deepStrictEqual([c.row('t1').reworkRound, c.row('t2').reworkRound], [undefined, undefined]);
 });
 
@@ -272,6 +275,7 @@ for (const [what, over] of [
   ['a promotion', { promotion: { staging: 'staging' } }],
   ['a ticket the lead reopened', { state: 'open' }],
   ['a ticket whose reviewed commit is not known', { rounds: [] }],
+  ['a ticket with a runner job that is not known to be over', { mergeRetry: { ...RETRY, unconfirmed: { jobId: 'j9', peer: 'p1' } } }],
 ]) {
   test(`t3038: _batchMate, _mergeReady — ${what} is passed over for the next in the queue`, async () => {
     const c = pair(['green'], { more: [3], row2: over });
@@ -306,10 +310,11 @@ test('t3038: _settleLandedMerge — the notes of a merge are told for the ticket
 function onRunner(c, said) {
   const { f } = c;
   const green = boxMergeClient('green', []);
-  const s = { asked: 0, clock: Date.now(), onWait: () => {} };
+  const s = { asked: 0, clock: Date.now(), onWait: () => {}, onAsk: async () => {}, hold: false };
   f.deps.getSuiteClient = () => ({ ...green.client, run: async (o) => {
     const now = said[Math.min(s.asked, said.length - 1)];
     s.asked += 1;
+    await s.onAsk(s.asked);
     return now === 'refuse' ? { unknown: 'runner refused the job: runner is restarting', res: null, record: null } : (now === 'red' ? boxMergeClient('red', []) : green).client.run(o);
   } });
   f.m._runnerPeerStatus = () => ({ id: 'p1', online: true, caps: ['suite'] });
@@ -318,7 +323,7 @@ function onRunner(c, said) {
   f.team.dir = mkTmpRoot('clodex-merge-batch-box-');
   writeBox(f.team.dir, green.def);
   Object.assign(f.m, { _boxRetryNow: () => s.clock, _mergeRetryNow: () => s.clock, _boxRetryRandom: () => 0.5 });
-  f.m._scheduleMergeRetry = (fn, ms) => { s.clock += ms; s.onWait(); setImmediate(fn); return null; };
+  f.m._scheduleMergeRetry = (fn, ms) => { s.clock += ms; s.onWait(); if (!s.hold) setImmediate(fn); return null; };
   c.done = async () => { while (c.f.m._mergesInHand().length) { await c.settle(); await new Promise(setImmediate); } };
   return s;
 }
@@ -340,6 +345,58 @@ test('t3038: _discardMergeBatch — a second ticket whose turn passed during tha
   c.queue();
   await c.done();
   assert.deepStrictEqual([c.asks(), s.asked, c.trunkMerges(), c.f.esc().length, c.waits()], [['t1+t2', 't1', 't2'], 4, ['Merge t2', 'Merge t1'], 0, []]);
+});
+
+for (const form of ['away from the merge chain', 'queued again behind the third ticket']) {
+  test(`t3038: _retakeMergeTurn — a reject of the second ticket while the first is ${form} for its runner lets the first go on alone only in its own turn`, async () => {
+    const c = pair(['green'], { more: [3] });
+    const s = onRunner(c, ['refuse', 'green']);
+    const chain = () => c.f.m._mergeHeld.map((h) => h.ticketId);
+    const until = async (ready) => { for (let i = 0; i < 4000 && !ready(); i += 1) await new Promise(setImmediate); assert.ok(ready(), 'ENTER: the chain got there'); };
+    const turns = [];
+    const real = c.f.m._testMergeCandidate;
+    c.f.m._testMergeCandidate = function run(ctx, ...a) { turns.push([ctx.ticketId, chain()[0]]); return real.call(this, ctx, ...a); };
+    const queued = form.startsWith('queued');
+    let open = null;
+    let listed = null;
+    s.hold = !queued;
+    const third = new Promise((there) => {
+      s.onAsk = (n) => {
+        if (n === 3) listed = c.f.m.inFlightMerges()[0];
+        return n === 2 ? new Promise((r) => { open = r; there(); }) : null;
+      };
+    });
+    c.queue();
+    await third;
+    if (queued) await until(() => chain().includes('t1'));
+    assert.deepStrictEqual([chain(), c.asks()], [queued ? ['t3', 't1'] : ['t3'], ['t1+t2', 't3']], 'ENTER: the third ticket has the chain and its suite runs');
+    await verb(c, 'reject', 't2');
+    await until(() => chain().includes('t1') && c.row('t1').mergeWaiting === 'queued');
+    for (let i = 0; i < 20; i += 1) await realGit.git(c.repo.dir, ['--version']);
+    assert.deepStrictEqual([chain(), c.asks(), s.asked, stepOf(c, 't1')], [['t3', 't1'], ['t1+t2', 't3'], 2, "accepted: waiting on t3's merge"]);
+    open();
+    await c.done();
+    assert.deepStrictEqual([turns, c.asks(), c.trunkMerges()], [[['t3', 't3'], ['t1', 't1']], ['t1+t2', 't3', 't1'], ['Merge t1', 'Merge t3']]);
+    assert.match(listed, /^ticket t1 auto-merge, testing its merge/);
+    assert.deepStrictEqual([c.f.m._mergePending, c.row('t2').state, c.f.esc().length, c.waits(), c.scratch()], [0, 'open', 0, [], [1, 0]]);
+  });
+}
+
+test('t3038: _waitRunnerRetry — a reject of the first ticket during that wait does not put it back on the chain', async () => {
+  const c = pair(['green'], { more: [3] });
+  const s = onRunner(c, ['refuse', 'green']);
+  s.hold = true;
+  s.onWait = () => { s.onWait = () => {}; setImmediate(() => verb(c, 'reject', 't1')); };
+  c.queue();
+  await c.done();
+  assert.deepStrictEqual([c.asks()[0], c.asks().slice(1).sort(), c.row('t1').state, c.f.m._mergePending, c.trunkMerges().sort()], ['t1+t2', ['t2', 't3'], 'open', 0, ['Merge t2', 'Merge t3']]);
+});
+
+test('t3038: _mergeBatch — a runner retry left on the second ticket goes when it joins, so its row says whom it is tested with', async () => {
+  let seen = null;
+  const c = pair(['green'], { row2: { mergeRetry: RETRY }, during: (x, n) => { if (n === 1) seen = [stepOf(x, 't2'), x.row('t2').mergeRetry]; } });
+  await c.go();
+  assert.deepStrictEqual([seen, c.waits()], [['accepted: tested together with t1', undefined], []]);
 });
 
 test('t3038: _cancelBoxRuns — a reject of the second ticket cancels the job on the runner', async () => {
@@ -452,3 +509,20 @@ test('t3038: _candidateRunElsewhere — a live run of another Clodex under the n
   await c.settle();
   assert.deepStrictEqual([c.asks(), c.trunkMerges(), fs.existsSync(c.pairDir)], [['t1', 't2'], ['Merge t2', 'Merge t1'], false]);
 });
+
+for (const [what, unconfirmed, left] of [
+  ['is gone', undefined, undefined],
+  ['keeps only the job that may still run', { jobId: 'j9', peer: 'p1' }, [0, 'j9']],
+]) {
+  test(`t3038: _clearMergeBatch — the runner retry of a dropped pair ${what}`, async () => {
+    const c = await stoppedAt('suite');
+    const { m, tstore, team } = c.f;
+    tstore.save(team.root, tstore.load(team.root).map((t) => (t.id === 't1' ? { ...t, mergeRetry: { ...RETRY, ...(unconfirmed ? { unconfirmed } : {}) } } : t)));
+    assert.strictEqual(c.row('t1').mergeRetry.attempts, 3, 'ENTER: the count is on the row');
+    m._boxRetryNow = () => 5000;
+    await m._clearMergeBatch(team, 't1');
+    const r = c.row('t1').mergeRetry;
+    assert.deepStrictEqual(r && [r.attempts, r.unconfirmed.jobId], left);
+    if (r) assert.deepStrictEqual([r.since, r.nextAt], [5000, 5000]);
+  });
+}

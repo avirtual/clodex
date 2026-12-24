@@ -2378,6 +2378,10 @@ function createTicketMethods(deps, shared) {
       }
       const rebuilds = candidateRebuildsOf(this._loadTicket(team, id));
       this._stampMergeCandidate(team, id, rebuilds ? { rebuilds } : null);
+      const row = this._loadTicket(team, id) || { id };
+      const { of, code, unconfirmed } = row.mergeRetry || {};
+      const now = this._boxRetryNow();
+      this._stampMergeRetry(team, row, unconfirmed ? { attempts: 0, of, since: now, nextAt: now, code, unconfirmed } : null);
       log.info('ticket', `boot: the merge of ${pair.join(' and ')} in one run did not reach the trunk — its record on ${id} was cleared, and ${id} is merged on its own`);
     },
 
@@ -3501,7 +3505,7 @@ function createTicketMethods(deps, shared) {
       for (const { ticketId: id, landedOn } of await this._mergesWaiting(team, target).catch(() => [])) {
         const row = this._loadTicket(team, id);
         const seat = this._mergeHeld.find((h) => h.ticketId === id && h.landedOn === landedOn && !h.begun);
-        if (id === ticketId || !seat || !row || row.staging || row.promotion || row.mergeBatched || this._mergeAbandonedWhy(team, id, landedOn)) continue;
+        if (id === ticketId || !seat || !row || row.staging || row.promotion || row.mergeBatched || (row.mergeRetry || {}).unconfirmed || this._mergeAbandonedWhy(team, id, landedOn)) continue;
         const ready = await this._mergeReady(team, row, landedOn, seat.verdictText);
         if (ready.ok) return { ticketId: id, ticket: row, seat, landedOn, branch: row.worktree.branch, tip: ready.tip, rounds: Number(landedOn.reviewRound) || Number(row.reviewRound) || 1 };
       }
@@ -3540,7 +3544,8 @@ function createTicketMethods(deps, shared) {
       const kept = (row) => { const rebuilds = candidateRebuildsOf(row); return rebuilds ? { rebuilds } : {}; };
       if (abandonedWhy()) return false;
       const startedAt = Date.now();
-      const joined = this._stampMergeBatch(team, both, (row) => {
+      const joined = this._stampMergeBatch(team, both, (row, i) => {
+        if (i) delete row.mergeRetry;
         row.mergeCandidate = { ...kept(row), batch: { tickets } };
         row.mergeBatched = true;
         row.mergeWaiting = 'testing-candidate';
@@ -3549,10 +3554,11 @@ function createTicketMethods(deps, shared) {
       });
       if (!joined) return false;
       mate.seat.riding = { with: ticketId };
+      const own = { ...ctx, runnerRetry: null, abandonedWhy, mate };
       let why;
       let rode = true;
       try {
-        const run = await this._testMergeBatch({ ...ctx, runnerRetry: null, abandonedWhy, mate }, both, base);
+        const run = await this._testMergeBatch(own, both, base);
         rode = run.outcome !== 'unbuilt';
         why = run.why || abandonedWhy();
         if (!why) {
@@ -3574,13 +3580,26 @@ function createTicketMethods(deps, shared) {
         why = `it threw: ${e && e.message ? e.message : String(e)}`;
       }
       if (why) {
+        const back = this._retakeMergeTurn(own);
         this._discardMergeBatch(team, both, { why, rode });
+        if (back) {
+          this._stampMergeAhead(team, ticketId, this._mergeHeld.slice(0, this._mergeHeld.indexOf(ctx.seat)));
+          await back;
+        }
         return false;
       }
       for (const x of both) await this._landMergeCandidate(team, x.ticketId, { landed: true });
       this._stampMergeWaiting(team, mate.ticketId, null);
       this._clearMergeMarker(team, mate.ticketId);
       return true;
+    },
+
+    _retakeMergeTurn({ team, ticketId, landedOn, seat, runnerRetry }) {
+      const turn = runnerRetry ? runnerRetry.turn : undefined;
+      if (turn === undefined || !seat || this._mergeAbandonedWhy(team, ticketId, landedOn)) return null;
+      if (turn) return turn.mine ? null : turn.came;
+      seat.again = true;
+      return this._takeMergeTurn(seat, `the merge of ${ticketId} on its own`);
     },
 
     _discardMergeBatch(team, both, { why, rode }) {
@@ -3623,7 +3642,8 @@ function createTicketMethods(deps, shared) {
         if (verdict === 'green') return { outcome: 'green', built, suite, first: null };
         const gone = abandonedWhy();
         if (gone) return { outcome: 'abandoned', why: gone };
-        return { outcome: 'undecided', why: `its suite was not green: ${code || verdict}, ${suite.summary || suite.error || heldFor(suite)}${suite.ran && !suite.green ? `, FAILING: ${redNames(suite)}` : ''}` };
+        const output = suite.ran ? await this._keepCandidateOutput(ctx, suite) : null;
+        return { outcome: 'undecided', why: `its suite was not green: ${code || verdict}, ${suite.summary || suite.error || heldFor(suite)}${suite.ran && !suite.green ? `, FAILING: ${redNames(suite)}` : ''}${output && output.ok ? `; output at ${output.path}` : ''}` };
       }, ctx.mate.ticketId);
     },
 
@@ -10453,8 +10473,8 @@ function createTicketMethods(deps, shared) {
       const { seat } = rr;
       let turn = { mine: true };
       for (;;) {
-        if (halt && halt.cause) return halt.cause;
-        if (rr.current && !rr.current()) return 'not-current';
+        if (halt && halt.cause) { rr.turn = turn; return halt.cause; }
+        if (rr.current && !rr.current()) { rr.turn = turn; return 'not-current'; }
         const off = !this._runnerGateNow(team);
         const restarting = !!(deps.hostHold && deps.hostHold.active());
         const left = off ? 0 : Math.max(until - this._boxRetryNow(), restarting ? MERGE_RETRY_DELAY_MS : 0);
