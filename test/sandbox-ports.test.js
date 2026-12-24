@@ -374,3 +374,28 @@ test('applyPorts: a compose rewrite that throws after the gateway rm records no 
   assert.match(cfg.portsError, /^compose write failed: /);
   assert.deepStrictEqual(sb.portsState().applied, []);
 });
+
+test('applyPorts: a box copy of the ports record that is a link is refused; the link target keeps its bytes and the host copy still lands', async () => {
+  const { sb } = portBox({ ports: [{ container: 3001 }] });
+  const victim = path.join(mkTmpDirIn(TMP_USERDATA, 'victim-'), 'victim.txt');
+  fs.writeFileSync(victim, 'keep me\n');
+  const boxCopy = path.join(sb.stateDir(), 'dot', 'sandbox-ports.json');
+  fs.mkdirSync(path.dirname(boxCopy), { recursive: true });
+  fs.symlinkSync(victim, boxCopy);
+  const r = await sb.applyPorts();
+  assert.strictEqual(r.ok, true, 'ENTER: the apply itself succeeded');
+  assert.strictEqual(fs.readFileSync(victim, 'utf8'), 'keep me\n');
+  assert.strictEqual(fs.lstatSync(boxCopy).isSymbolicLink(), true);
+  assert.strictEqual(fs.existsSync(`${boxCopy}.tmp`), false);
+  assert.deepStrictEqual(sb.portsState().applied.map((p) => p.host), [3001]);
+});
+
+test('applyPorts: a link in a middle part of the box copy path is refused too', async () => {
+  const { sb } = portBox({ ports: [{ container: 3001 }] });
+  const elsewhere = mkTmpDirIn(TMP_USERDATA, 'elsewhere-');
+  fs.mkdirSync(sb.stateDir(), { recursive: true });
+  fs.symlinkSync(elsewhere, path.join(sb.stateDir(), 'dot'));
+  await sb.applyPorts();
+  assert.deepStrictEqual(fs.readdirSync(elsewhere), []);
+  assert.deepStrictEqual(sb.portsState().applied.map((p) => p.host), [3001]);
+});

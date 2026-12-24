@@ -28,6 +28,7 @@ const { RUNNER_ENV_TOKENS } = require('./intent-registry');
 const { withoutHostCredentials } = require('./env-scopes');
 const { OUTPUT_UNREAD_NOTICE, mergeRunEnv, phaseEnv, localPhaseEnv, localPhaseDropped, envDroppedLine, envDroppedRow, boxVerdict, fallbackOf, FALLBACK_CODES, pickRunner, missingShare, memberArch, PROBE_SETTLE_MS, runnerLoad, pickRecord, consideredOf, pickLine, aloneNote, BUILD_BUDGET_MS, HUNG_RE, HAND_QUEUE_MS } = require('./suite-client');
 const { cleanCustom, customName } = require('./box-args');
+const { boxText } = require('./box-files');
 const {
   matchSeatRole, nameRole, defaultLeadSeat, ROLE_RE, RESERVED_ROLE_KEYS, STOCK_ROLE_DEFS,
   DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, effectiveHandCap, DONE_VALUES, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, testsBeforeMerge, reviewsBeforeSuite, mergeBatchOf, MERGE_BATCH_MAX, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
@@ -303,12 +304,12 @@ function sandboxBootstrapRows(st) {
   const rows = [`bootstrap: ${Number(c.packages) || 0} packages, setup ${yes(c.setup)}, start ${yes(c.start)}`];
   const setup = b.setup && typeof b.setup === 'object' ? b.setup : null;
   if (!setup) rows.push('setup: none');
-  else if (setup.exit === 0) rows.push(`setup: ok (script sha ${sha8(setup.sha)}) at ${setup.at}`);
-  else rows.push(`setup: FAILED exit ${setup.exit} at ${setup.at}${setup.timedOut === true ? ' (timed out)' : ''} — fix the script and sandbox rebuild`);
+  else if (setup.exit === 0) rows.push(`setup: ok (script sha ${sha8(boxText(setup.sha))}) at ${boxText(setup.at)}`);
+  else rows.push(`setup: FAILED exit ${boxText(setup.exit)} at ${boxText(setup.at)}${setup.timedOut === true ? ' (timed out)' : ''} — fix the script and sandbox rebuild`);
   const start = b.start && typeof b.start === 'object' ? b.start : null;
   if (!start) rows.push('start hook: none');
-  else if (start.exit == null) rows.push(`start hook: running pid ${start.pid} since ${start.at}`);
-  else rows.push(`start hook: exited ${start.exit} at ${start.at}`);
+  else if (start.exit == null) rows.push(`start hook: running pid ${boxText(start.pid)} since ${boxText(start.at)}`);
+  else rows.push(`start hook: exited ${boxText(start.exit)} at ${boxText(start.at)}`);
   if (b.noHooks === true) rows.push('bootstrap: hooks disabled for this start');
   return `\n${rows.join('\n')}`;
 }
@@ -7206,7 +7207,7 @@ function createTicketMethods(deps, shared) {
       const booted = await box.status();
       const setupRec = booted && booted.bootstrap && booted.bootstrap.degraded ? (booted.bootstrap.setup || {}) : null;
       if (setupRec) {
-        reply(`box ${boxId} is up but ENVIRONMENT DEGRADED: setup failed exit ${setupRec.exit == null ? '?' : setupRec.exit} at ${setupRec.at || '?'} — no seats seeded; fix the script ([agent:team sandbox bootstrap show setup]) and [agent:team sandbox rebuild], or Start without hooks from the Sandbox panel${imageNote}`);
+        reply(`box ${boxId} is up but ENVIRONMENT DEGRADED: setup failed exit ${boxText(setupRec.exit)} at ${boxText(setupRec.at)} — no seats seeded; fix the script ([agent:team sandbox bootstrap show setup]) and [agent:team sandbox rebuild], or Start without hooks from the Sandbox panel${imageNote}`);
         return { ok: false, degraded: true };
       }
 
