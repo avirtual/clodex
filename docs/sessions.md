@@ -367,6 +367,12 @@ written by `setupClaudeHook`). Absent or null, the settings file is unchanged.
 An empty list still applies the always-included paths. An entry must start
 with `/` or `~/`; anything else is dropped.
 
+- **Own temp folder.** The CLI gives every sandboxed shell of one user the same
+  temp folder, whatever `TMPDIR` the `claude` process carries. The SessionStart
+  script creates `/tmp/clodex-<uid>-<data root hash>/<seat>` (0700) and appends
+  `export TMPDIR=` to `$CLAUDE_ENV_FILE`; a folder owned by another user is
+  refused. `removeSeat` and `forgetSeatFiles` delete it with the seat; a rename
+  leaves the old one to the system's temp cleanup.
 - **Read confinement.** `sandbox.filesystem.denyRead` and
   `sandbox.credentials.files` (mode `deny`) list the template's paths plus
   Clodex's own token files, always: `<data>/cli/contexts.json` (and

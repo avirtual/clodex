@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('node:crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -147,6 +148,23 @@ function rulesFor(tool, p, dir) {
   return [`${tool}(${anchor})`, `${tool}(${anchor}/**)`];
 }
 
+const SEAT_NAME_RE = /^(?!\.+$)[a-zA-Z0-9._-]{1,64}$/;
+
+function seatTmpDir({ root, name, uid = process.getuid ? process.getuid() : null, base = '/tmp', fsImpl = fs }) {
+  if (uid === null || typeof name !== 'string' || !SEAT_NAME_RE.test(name)) return null;
+  const tag = crypto.createHash('sha256').update(root).digest('hex').slice(0, 8);
+  return path.join(realPathOr(base, fsImpl), `clodex-${uid}-${tag}`, name);
+}
+
+function removeSeatTmp({ root, name, uid = process.getuid ? process.getuid() : null, base = '/tmp', fsImpl = fs }) {
+  const dir = seatTmpDir({ root, name, uid, base, fsImpl });
+  if (!dir) return null;
+  const parent = lstatOr(path.dirname(dir), fsImpl);
+  if (!parent || !parent.isDirectory() || parent.uid !== uid || !lstatOr(dir, fsImpl)) return null;
+  fsImpl.rmSync(dir, { recursive: true, force: true });
+  return dir;
+}
+
 function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = os.homedir(), inBox = false, fsImpl = fs, mcpSecretNames = [], userDataPath = null, cwd = null, codexHome = null, clodentHomes = [] }) {
   const listed = normalizeList(list);
   const t0 = t0ReadPaths(registryDir, home);
@@ -206,4 +224,4 @@ function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = o
   return out;
 }
 
-module.exports = { buildCredentialSandbox, HOME_WRITE_DENY, APP_BUNDLE };
+module.exports = { buildCredentialSandbox, seatTmpDir, removeSeatTmp, HOME_WRITE_DENY, APP_BUNDLE };

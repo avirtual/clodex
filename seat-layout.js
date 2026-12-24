@@ -1,6 +1,7 @@
 const path = require('path');
 const { seatDirFor, seatPathFor, legacySeatPathFor, runDirFor, SEAT_KINDS } = require('./clodex-paths');
 const { isSeatMessageFileName } = require('./seat-message-names');
+const { removeSeatTmp } = require('./credential-sandbox');
 
 const MARKER = '.migrated';
 
@@ -157,6 +158,12 @@ function removeSeat({ root, name, fs = require('fs') } = {}) {
   };
   drop(seatDirFor(root, name));
   for (const kind of Object.keys(SEAT_KINDS)) drop(legacySeatPathFor(root, name, kind));
+  try {
+    const tmp = removeSeatTmp({ root, name, fsImpl: fs });
+    if (tmp) removed.push(tmp);
+  } catch (e) {
+    failed.push({ path: 'seat temp folder', error: (e && e.message) || String(e) });
+  }
   return { removed, failed };
 }
 

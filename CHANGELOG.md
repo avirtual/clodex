@@ -16,6 +16,7 @@ blocks a release.
 - Inbox: a note written by the app itself is marked as such and signed `Clodex (app)`, so it can no longer be mistaken for a note from an agent that happens to be named clodex.
 - Merge lanes: the scratch checkout of the pre-merge measurement is also placed like a ticket's worktree, so a team root reached through a link in a folder the app cannot write no longer loses that measurement.
 - Merge lanes: a test already failing on the trunk is recognised as such by a tested merge when the team root is reached through a link.
+- Seats: a seat whose shell runs in the CLI's sandbox gets a temp folder of its own; before, every such seat shared one and could overwrite another's scratch files.
 
 ## 5.283.0 — 2026-12-24
 

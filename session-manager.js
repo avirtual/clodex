@@ -334,6 +334,7 @@ const { classifyBootScreen, bootDialogNote, scanCodexState, codexPromptLabel, CO
 const { holdFingerprint, streamHoldRow, screenHoldRow, SCREEN_REASON } = require('./permission-holds');
 const BOOT_SCREEN_TAIL = 16 * 1024;
 const { readTeamJson } = require('./team-prompt-dir');
+const { removeSeatTmp } = require('./credential-sandbox');
 const { ensureSeatLink, renameSeat, removeSeat, renameTargets, pathInUse, seatMessagesDirRefusal } = require('./seat-layout');
 const { performance } = require('perf_hooks');
 const { watchSeatFiles } = require('./seat-file-watch');
@@ -6058,6 +6059,7 @@ function createSessionManager(deps) {
           for (const f of r.failed) log.warn('session', `forget ${name}: ${f.path} not removed (${f.error})`);
           return;
         }
+        try { removeSeatTmp({ root: REGISTRY_DIR, name }); } catch (e) { log.warn('session', `forget ${name}: temp folder not removed (${e.message})`); }
         fs.unlinkSync(clientTokenPathFor(REGISTRY_DIR, name));
       } catch (e) {
         if (!e || e.code !== 'ENOENT') log.warn('session', `forget ${name}: seat files not removed (${e && e.message})`);
