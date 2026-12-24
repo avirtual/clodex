@@ -76,6 +76,7 @@ test('times: a full run records every file, a crashed one included, and the coun
   const sum = (k) => doc.files.reduce((n, f) => n + f[k], 0);
   assert.deepStrictEqual([sum('pass'), sum('fail'), sum('tests')], totalsOf(r.out));
   assert.ok(doc.files.every((f) => f.ms > 0), JSON.stringify(doc.files));
+  assert.deepStrictEqual(doc.files.map((f) => f.ms), doc.files.map((f) => f.ms).sort((a, b) => b - a));
   assert.strictEqual(fs.existsSync(path.join(root, PART)), false);
 });
 
@@ -116,9 +117,10 @@ test('times: a record that cannot be written is one stderr line and changes noth
 
 test('times: the reporter loads from a checkout whose path holds URL characters', () => {
   const root = mkRoot({ 'a.test.js': STUB }, 'clx-times-#%41-');
+  fs.appendFileSync(path.join(root, 'scripts', 'test-escapes.js'), SPIN_ON_EXIT);
   const r = run(root);
   assert.strictEqual(r.code, 0, r.err);
-  assert.deepStrictEqual(read(root, FULL).files.map((f) => f.file), ['a.test.js', 'scripts/test-escapes.js']);
+  assert.deepStrictEqual(read(root, FULL).files.map((f) => f.file).sort(), ['a.test.js', 'scripts/test-escapes.js']);
 });
 
 test('times: a slow-list name is matched as the TAP stream spells it', () => {
