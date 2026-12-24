@@ -11,9 +11,9 @@ function tapAssistant(store, root, team = 'team') {
   const saves = new Set();
   const tev = createTicketEvents({ store: { onSave: (fn) => { saves.add(fn); return () => saves.delete(fn); } }, teamsOfRoot: () => [team] });
   const q = createEvents({ dir });
-  tev.on((e) => q.add(e));
   const sync = () => { const tickets = store.load(root); for (const fn of saves) fn(root, tickets); };
   sync();
+  tev.on((e) => q.add(e));
   const lines = () => {
     sync();
     let text = '';
