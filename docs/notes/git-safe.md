@@ -32,3 +32,24 @@ Measured on git 2.52: `git config --show-scope` reports a file pulled in by an `
 
 ## repoFilterNames
 `git config --local --get-regexp` skips `include.path` files unless `--includes` is given, and `--local` fails outside a repository (which would break `initRepo`'s `git init`), so the lookup reads every scope with `--show-scope` and keeps the names not in system or global scope.
+
+## DRIVER_FREE_OPTIONS
+The commands and options for which `safeGitArgsFor` skips the `repoFilterNames` process; every other override still applies. An option not listed keeps the lookup, so an option a later git adds does too.
+Checked on git 2.52 with planted filter, textconv, merge driver, gpg and alternate-refs commands under `GIT_TRACE`: the listed forms start no child process.
+
+| command | kept out | why |
+|---|---|---|
+| `rev-parse` | `--show-superproject-working-tree` | starts `git ls-files` in the parent repo |
+| `merge-base` | `--fork-point`, `--octopus`, `--independent` | no caller; none started a child when tried |
+| `for-each-ref` | `--sort`, any `--format` atom but `%(refname)` and `%(refname:short)` | `%(describe)` starts `git describe`, `%(signature)` starts gpg, as a format or as a sort key |
+| `symbolic-ref` | writes: two operands, `-d`, `-m` | a write runs the `reference-transaction` hook, see `update-ref` |
+| `rev-list` | `--pretty`/`--format`, `--alternate-refs`, `--show-signature`, `--stdin`, `--filter`, diff options | `%G?` starts gpg, `%(describe)` starts `git describe`, `--alternate-refs` runs `core.alternateRefsCommand`; `-p`, `-G` and `--remerge-diff` are refused by git today |
+| `commit-tree` | `-S`/`--gpg-sign` and its abbreviations, `-F` | `-S` starts gpg; `-F` has no caller |
+| `ls-tree` | `--format` and the rest | no caller |
+
+`update-ref` is not listed: the operator's own `core.hooksPath` stays in force, so its `reference-transaction` hook runs, and a git that hook starts inherits the `-c` overrides; without the lookup that git runs the repo's clean filter (measured git 2.52 and 2.54). A null `core.hooksPath` is no proof of no hook: git 2.54 also runs `hook.<name>.command` from config.
+`cat-file` is not listed: `--textconv` and `--filters` run drivers.
+A leading `-c` or `-C` from the caller keeps the lookup, so the calls `suite-snapshot.js` prefixes with its `RUNNER_CONFIG` still make it.
+
+## neverRunsDriver
+An option's value that starts with `-` (a commit message, say) is read as an unknown option and keeps the lookup.

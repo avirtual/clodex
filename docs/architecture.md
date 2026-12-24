@@ -589,7 +589,8 @@ bundle), whose packaged form is the Docker image under
   default), diff.external, core.sshCommand (`ssh` by default) and core.pager,
   plus `--no-ext-diff --no-textconv` on diff/show/log; `safeGitArgsFor` also
   blanks the `filter.<name>.*` drivers defined outside the system and global
-  config (repo, worktree, includes) and takes core.hooksPath and
+  config (repo, worktree, includes; the lookup is skipped for the ref and
+  commit reads in `DRIVER_FREE_OPTIONS`) and takes core.hooksPath and
   core.sshCommand from the last system- or global-scope value for that cwd
   (`includeIf` files included), via `operatorGitConfigFor`. Copied byte-for-byte into
   `plugins/workbench/` and `plugins/git-branches/` (plugins cannot require

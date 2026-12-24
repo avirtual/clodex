@@ -109,8 +109,26 @@ async function repoFilterNames(cwd, run = execFile) {
   return pairs.filter(([scope]) => !OPERATOR_SCOPES.has(scope)).map(([, name]) => name).join('\0');
 }
 
+const DRIVER_FREE_OPTIONS = new Map([
+  ['rev-parse', /^(?:--verify|--quiet|-q|--short|--abbrev-ref|--symbolic-full-name|--end-of-options|--path-format=absolute|--show-toplevel|--git-common-dir|--git-path|--is-inside-work-tree)$/],
+  ['merge-base', /^(?:--all|--is-ancestor)$/],
+  ['for-each-ref', /^--format=(?:[^%]|%\(refname(?::short)?\))*$/],
+  ['symbolic-ref', /^(?:--quiet|-q|--short)$/],
+  ['rev-list', /^(?:--count|--merges|--parents|--first-parent|--max-parents=0|-n)$/],
+  ['commit-tree', /^(?:-p|-m)$/],
+  ['ls-tree', /^(?:-r|-l|-z)$/],
+]);
+
+function neverRunsDriver(args) {
+  if (!Array.isArray(args) || !args.every((a) => typeof a === 'string')) return false;
+  const [command, ...rest] = args;
+  const allowed = DRIVER_FREE_OPTIONS.get(command);
+  if (!allowed || !rest.every((a) => !a.startsWith('-') || allowed.test(a))) return false;
+  return command !== 'symbolic-ref' || rest.filter((a) => !a.startsWith('-')).length === 1;
+}
+
 async function safeGitArgsFor(cwd, args, { run } = {}) {
-  const [names, operator] = await Promise.all([repoFilterNames(cwd, run), operatorGitConfigFor(cwd)]);
+  const [names, operator] = await Promise.all([neverRunsDriver(args) ? '' : repoFilterNames(cwd, run), operatorGitConfigFor(cwd)]);
   return [...driverOverrides(names), ...safeGitArgs(['-C', cwd, ...args], operator)];
 }
 

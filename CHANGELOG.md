@@ -15,6 +15,7 @@ blocks a release.
 
 - With `merge-lane candidate`, rejecting, cancelling or re-speccing a ticket while its merge is being tested stops the merge cleanly, and the board says what each accepted ticket is waiting for.
 - A hand's own test run now waits for the suite lock as long as the ticket loop does (90 minutes) instead of being refused after 15.
+- Git operations that only read refs and commits no longer start an extra git process each.
 
 ## 5.279.0 — 2026-12-24
 
