@@ -84,7 +84,7 @@ test('t3033: a red would-be merge sends the ticket back by the suite, and round 
   assert.doesNotMatch(r.systemPrompt, /the lead sent it back anyway/);
   assert.strictEqual(c.f.one().loopStep, 'review', 'the ACCEPT of round 1 lands nothing');
   await c.verdict(r, ACCEPT);
-  assert.deepStrictEqual([c.f.one().closedOut, c.f.landed().length, c.runs.map((x) => x.kind)], [true, 1, ['candidate', 'candidate', 'candidate']]);
+  assert.deepStrictEqual([c.f.one().closedOut, c.f.landed().length, c.candidateRuns().length, c.trunkRuns().length, c.runs.length], [true, 1, 3, 1, 4], 'two red runs, one of the trunk to compare, one green; none on the branch');
 });
 
 test('t3033: a REWORK verdict costs no suite', async () => {

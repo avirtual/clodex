@@ -38,7 +38,7 @@ The review scope arrives as an `[agent:from ticket-loop]` line (or
   behavior — a passing suite that never tests the case is not coverage. A hand
   reports an `own:` digest, which measures its branch's own tests, the tests
   of the modules it changed, and the repo-wide shape checks; that is the
-  expected evidence, and the full suite is the merge gate's run after merge,
+  expected evidence. The loop runs the full suite; your scope says when,
   so never demand one. Trace
   the interleavings and edge cases the author may have reasoned past rather than
   run.
