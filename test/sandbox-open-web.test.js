@@ -43,13 +43,13 @@ test('sandbox:openWeb opens the box console with its own web token, and the toke
 
   const r = await openWeb('b1');
   assert.deepStrictEqual(r, { ok: true }, 'the reply carries no url and no token');
-  assert.deepStrictEqual(opened, ['http://localhost:7812?token=ab%20cd%26ef']);
+  assert.deepStrictEqual(opened, ['http://localhost:7812'], 'the address every host passes on carries no token');
   assert.deepStrictEqual(statusCalls, ['b1'], 'the port comes from the box\'s live status, not the renderer');
 
   await openWeb('legacy');
   assert.strictEqual(opened[1], 'http://localhost:7830', 'a box minted before the web token existed opens plain');
   assert.deepStrictEqual(windows, [
-    { key: 'sandbox:b1', opts: { title: 'Box One — Clodex' } },
+    { key: 'sandbox:b1', opts: { title: 'Box One — Clodex', token: 'ab cd&ef' } },
     { key: 'sandbox:legacy', opts: { title: 'legacy — Clodex' } },
   ]);
 
