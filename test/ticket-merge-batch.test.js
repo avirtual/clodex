@@ -317,6 +317,7 @@ function onRunner(c, said) {
     await s.onAsk(s.asked);
     return now === 'refuse' ? { unknown: 'runner refused the job: runner is restarting', res: null, record: null } : (now === 'red' ? boxMergeClient('red', []) : green).client.run(o);
   } });
+  f.deps.boxDecideTimers = { setTimeout: () => null, clearTimeout: () => {} };
   f.m._runnerPeerStatus = () => ({ id: 'p1', online: true, caps: ['suite'] });
   f.m._pickPool = async () => null;
   f.team.testRunner = { peer: 'runner-1', hands: 'off', gate: 'on', fallback: 'hold' };
@@ -324,7 +325,10 @@ function onRunner(c, said) {
   writeBox(f.team.dir, green.def);
   Object.assign(f.m, { _boxRetryNow: () => s.clock, _mergeRetryNow: () => s.clock, _boxRetryRandom: () => 0.5 });
   f.m._scheduleMergeRetry = (fn, ms) => { s.clock += ms; s.onWait(); if (!s.hold) setImmediate(fn); return null; };
-  c.done = async () => { while (c.f.m._mergesInHand().length) { await c.settle(); await new Promise(setImmediate); } };
+  c.done = async () => {
+    for (let i = 0; i < 20000 && c.f.m._mergesInHand().length; i += 1) { await c.settle(); await new Promise(setImmediate); }
+    assert.deepStrictEqual(c.f.m._mergesInHand().map((h) => h.ticketId), [], 'every merge came to its end');
+  };
   return s;
 }
 
@@ -402,7 +406,6 @@ test('t3038: _mergeBatch — a runner retry left on the second ticket goes when 
 test('t3038: _cancelBoxRuns — a reject of the second ticket cancels the job on the runner', async () => {
   const c = pair(['green']);
   onRunner(c, ['green']);
-  c.f.deps.boxDecideGuardMs = 4000;
   const cancelled = [];
   const client = c.f.deps.getSuiteClient();
   let first = true;
