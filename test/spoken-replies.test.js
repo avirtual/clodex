@@ -146,7 +146,7 @@ test('a user interrupt reaches onText as interrupted on the fragment it cut', ()
     { type: 'user', message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } },
   ]);
   assert.strictEqual(seen.length, 1);
-  assert.deepStrictEqual(seen[0].meta, { turnEnd: false, interrupted: true },
+  assert.deepStrictEqual(seen[0].meta, { turnEnd: false, interrupted: true, kind: 'reply' },
     'the flag must ride the flush the interrupt triggered, not a later one');
 });
 
@@ -156,7 +156,7 @@ test('an ordinary user entry after the same fragment carries interrupted false',
     { type: 'user', message: { content: [{ type: 'tool_result' }] } },
   ]);
   assert.strictEqual(seen.length, 1);
-  assert.deepStrictEqual(seen[0].meta, { turnEnd: false, interrupted: false },
+  assert.deepStrictEqual(seen[0].meta, { turnEnd: false, interrupted: false, kind: 'reply' },
     'CONTROL: the same fragment, flushed by anything else, must fire as it always did');
 });
 
@@ -187,7 +187,7 @@ test('an interrupt with nothing pending does not arm the flag for a later turn',
     { type: 'assistant', requestId: 'r1', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: '[agent:dm bob] my real report' }] } },
   ]);
   assert.strictEqual(seen.length, 1);
-  assert.deepStrictEqual(seen[0].meta, { turnEnd: true, interrupted: false },
+  assert.deepStrictEqual(seen[0].meta, { turnEnd: true, interrupted: false, kind: 'reply' },
     'the next turn is a whole turn: its intents must fire');
 });
 
@@ -197,7 +197,7 @@ test('a finished turn carries turnEnd true and interrupted false', () => {
     { type: 'user', message: { content: [{ type: 'tool_result' }] } },
   ]);
   assert.strictEqual(seen.length, 1);
-  assert.deepStrictEqual(seen[0].meta, { turnEnd: true, interrupted: false });
+  assert.deepStrictEqual(seen[0].meta, { turnEnd: true, interrupted: false, kind: 'reply' });
 });
 
 // The exact four-entry rollout shape, in order, from real Codex sessions. Before
