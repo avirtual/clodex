@@ -3,8 +3,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { registerIpcHandlers } = require('../ipc-handlers');
+const { NOT_ON_THIS_SURFACE, errorEnvelope } = require('../plugin-api');
 
-function fixture(boxes) {
+function fixture(boxes, surface = 'desktop') {
   const opened = [];
   const windows = [];
   const handlers = new Map();
@@ -13,6 +14,8 @@ function fixture(boxes) {
     on: (ch, fn) => handlers.set(ch, fn),
     manager: {},
     persistence: {},
+    surfaceOfSender: () => surface,
+    terminalWriteOfSender: () => surface === 'web',
     openExternal: () => { throw new Error('a box web UI must not open in the system browser'); },
     openRemoteWindow: (key, url, opts) => { opened.push(url); windows.push({ key, opts }); },
     getSandbox: (id) => boxes[id] || null,
@@ -61,4 +64,17 @@ test('sandbox:openWeb opens the box console with its own web token, and the toke
   const missing = await openWeb('nope');
   assert.deepStrictEqual(missing, { ok: false, error: 'no such sandbox: nope' });
   assert.strictEqual(opened.length, 2);
+});
+
+test('t3053: sandbox:openWeb refuses a caller off the desktop before the box or its token is read', async () => {
+  for (const surface of ['web', null]) {
+    const reads = [];
+    const box = {
+      async status() { reads.push('status'); return { state: 'running', ports: { web: 7812 } }; },
+      webToken: () => { reads.push('webToken'); return 'secret'; },
+    };
+    const { opened, windows, openWeb } = fixture({ b1: box }, surface);
+    assert.deepStrictEqual(await openWeb('b1'), errorEnvelope(NOT_ON_THIS_SURFACE), `surface ${surface}`);
+    assert.deepStrictEqual([reads, opened, windows], [[], [], []], `surface ${surface}`);
+  }
 });

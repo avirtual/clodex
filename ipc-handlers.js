@@ -2271,7 +2271,7 @@ function registerIpcHandlers(deps) {
     if (!isOperator(e)) return { ok: false, error: 'the setup log is not readable from this connection' };
     return withBox(boxId, (s) => s.bootstrapLog());
   });
-  handle('sandbox:openWeb', (_e, boxId) => withBox(boxId, async (s) => {
+  handle('sandbox:openWeb', (e, boxId) => (!fromDesktop(e) ? errorEnvelope(NOT_ON_THIS_SURFACE) : withBox(boxId, async (s) => {
     const st = await s.status();
     const port = st && st.ports && st.ports.web;
     if (!port) return { ok: false, error: 'box is not serving a web UI' };
@@ -2279,7 +2279,7 @@ function registerIpcHandlers(deps) {
     const id = s.id || boxId;
     openRemoteWindow(`sandbox:${id}`, `http://localhost:${port}`, { title: `${s.label || id} — Clodex`, ...(tok ? { token: tok } : {}) });
     return { ok: true };
-  }));
+  })));
   handle('sandbox:getConfig', (_e, boxId) => withBox(boxId, (s) => s.getConfig()));
   handle('sandbox:setConfig', (_e, partial, boxId) => withBox(boxId, (s) => s.setConfig(partial || {}, { writer: 'panel' })));
   handle('sandbox:ports', (_e, boxId) => withBox(boxId, (s) => s.portsState()));

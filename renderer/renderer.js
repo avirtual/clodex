@@ -8681,14 +8681,8 @@ function applySandboxRunning(running, ports = null) {
     sbPortsLine.classList.add('hidden');
   }
   if (running) {
-    // The live url deliberately does NOT go in `href`: the click handler
-    // routes through openExternal so the browser frontend can refuse a link that
-    // points at the box's loopback, and a real href hands cmd-click and
-    // middle-click a path straight around that gate. `title` carries the address
-    // instead, for anyone who wants to read or copy it — the ports line above
-    // shows the port number, not a url.
     sbOpenLink.title = sandboxOpenUrl(effectiveWebPort());
-    sbOpenRow.classList.remove('hidden');
+    sbOpenRow.classList.toggle('hidden', Boolean(window.__CLODEX_WEB__));
   } else {
     sbOpenRow.classList.add('hidden');
   }

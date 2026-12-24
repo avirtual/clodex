@@ -25,6 +25,7 @@ One row per gate site, in source order. Symbols, not line numbers; `test/web-par
 | renderer/renderer.js | `warningText` | update warning, same wording | KEPT: wording — same as the row above |
 | renderer/renderer.js | `showPluginsFolderListing` | Reveal lists the folder in-app instead of opening Finder | KEPT: inability — a browser has no file manager to show a host path in; on web `file:reveal` only toasts |
 | renderer/renderer.js | `revealBtn` | the Reveal button is relabelled Show Plugins Folder | KEPT: inability — same as the row above |
+| renderer/renderer.js | `applySandboxRunning` | the sandbox dialog's Open in browser link is hidden, as is the Peers list's open-box button (renderer/peers-ui.js) | KEPT: inability — the box listens on the node's loopback, which a remote browser cannot reach; the handler refuses a caller off the desktop |
 | renderer/side-pane.js | `isWeb` | the flag itself | KEPT: declaration of the rows below |
 | renderer/side-pane.js | `showOpen` | file tabs hide Open | KEPT: inability — a browser has no default app to open a host path with; on web `file:open` only toasts |
 | renderer/side-pane.js | `exportFile` | Save… downloads a Blob and Open shows it in a new tab (a blocked pop-up falls back to the download with a warn toast), instead of `file:saveBytes` / `file:openBytes` | KEPT: inability — those handlers write and open on the host desktop, not the browser's machine |

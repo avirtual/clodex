@@ -1189,7 +1189,10 @@ IPC — so a seat that needs to reach the box reads the file. `down` deletes it;
 `status` never writes it. The Teams ▸ "<team> — sandboxed" menu row opens
 `webUrl` with `?token=<webToken>` appended, so the console opens authenticated;
 the Sandboxes panel's Open link and the Peers list's open-box action build the
-same url in the main process, so the token never reaches the renderer.
+same url in the main process, so the token never reaches the renderer. The box's
+web page is opened from the desktop app only — a node's web page shows no control
+for it, because the box listens on the node's loopback, which a remote browser
+cannot reach.
 
 The docker compose project is named after the box id (`team-<name>`), and the
 box is OWNED by the Clodex instance whose compose file created it: docker's

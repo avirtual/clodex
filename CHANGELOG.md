@@ -22,6 +22,7 @@ blocks a release.
 - Web: the menu bar of a node's web page has an Edit menu (Undo, Redo, Cut, Copy, Select All) and View ▸ Reload; Paste stays on the keyboard.
 - A seat that exits in the middle of a context clear no longer raises a "did not complete" notice five minutes later; the hold is settled when the seat is started again.
 - Security: a headless node no longer passes its own tokens on to the sessions and commands it starts, and can read them from a file instead of the environment. Proxy and peer addresses are shown without their embedded password.
+- Web: a team's test box page is opened from the desktop app only; from a node's web page the link could not reach the box and is no longer shown.
 
 ## 5.281.0 — 2026-12-24
 
