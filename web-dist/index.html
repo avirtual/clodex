@@ -13289,6 +13289,7 @@ body:not(.web-frontend):has(#sidebar[data-folded="1"]) #main {
         { name: "opClientsList", kind: "invoke", channel: "opClients:list" },
         { name: "opClientsCreate", kind: "invoke", channel: "opClients:create" },
         { name: "opClientsRevoke", kind: "invoke", channel: "opClients:revoke" },
+        { name: "opClientsRemove", kind: "invoke", channel: "opClients:remove" },
         { name: "opClientsSetGrants", kind: "invoke", channel: "opClients:setGrants" },
         // Plugin transport. EXACTLY these five rows —
         // the whole plugin surface, for every plugin, forever. `pluginInvoke` is ONE
@@ -49036,8 +49037,37 @@ void main() {
               el("span", { className: "hint-text", textContent: meta })
             );
             const row = el("div", { className: `opclients-row${c.revoked != null ? " revoked" : ""}`, data: { id: c.id } }, head);
-            if (c.revoked != null) return row;
             const slot = el("div", { className: "opclients-slot" });
+            if (c.revoked != null) {
+              const removeBtn = button("Remove\u2026", "remove", "secondary");
+              removeBtn.addEventListener("click", () => {
+                const yes = button("Remove", "remove-confirm", "danger");
+                const no = button("Keep", "remove-cancel", "secondary");
+                no.addEventListener("click", () => slot.replaceChildren());
+                yes.addEventListener("click", async () => {
+                  yes.disabled = true;
+                  let r;
+                  try {
+                    r = await api.opClientsRemove(c.id);
+                  } catch (e) {
+                    r = { ok: false, error: String(e && e.message || e) };
+                  }
+                  if (!closeFn) return;
+                  setStatus(r && r.ok ? `${c.label} is removed.` : r && r.error || "Could not remove.");
+                  await refresh();
+                });
+                slot.replaceChildren(el(
+                  "div",
+                  { className: "opclients-confirm" },
+                  el("span", { textContent: `Remove ${c.label} from the list? Its record and permissions are deleted.` }),
+                  yes,
+                  no
+                ));
+              });
+              head.append(removeBtn);
+              row.append(slot);
+              return row;
+            }
             const permsBtn = button("Permissions\u2026", "perms", "secondary");
             const revokeBtn = button("Revoke\u2026", "revoke", "secondary");
             permsBtn.addEventListener("click", () => {
