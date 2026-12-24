@@ -163,6 +163,64 @@ function opTeamView(row) {
   for (const k of OP_TEAM_FIELDS) if (row && row[k] !== undefined) out[k] = row[k];
   return out;
 }
+
+const BOARD_FIELDS = Object.freeze(['id', 'team', 'state', 'assignee', 'role', 'spec', 'report', 'events', 'reworkReasons', 'createdAt', 'startedAt', 'closedAt', 'acceptedAt', 'closedOut', 'mergeWaiting', 'loopStep', 'round', 'reworkRound', 'verdict', 'parked']);
+const BOARD_CLOSED_STATES = Object.freeze(['done', 'cancelled']);
+const BOARD_RECENT_CLOSED = 40;
+const BOARD_MAX_BYTES = 768 * 1024;
+const BOARD_TEXT_KEEP = 8 * 1024;
+const BOARD_CUT_MARK = '… [cut]';
+
+function boardRow(t) {
+  const out = {};
+  for (const k of BOARD_FIELDS) if (t[k] !== undefined) out[k] = t[k];
+  return out;
+}
+
+function headBytesOf(text, cap) {
+  const s = String(text);
+  if (Buffer.byteLength(s) <= cap) return s;
+  return Buffer.from(s).subarray(0, cap).toString('utf8').replace(/\uFFFD$/, '') + BOARD_CUT_MARK;
+}
+
+function cutBoardText(row) {
+  for (const k of ['spec', 'report']) if (typeof row[k] === 'string') row[k] = headBytesOf(row[k], BOARD_TEXT_KEEP);
+  if (Array.isArray(row.reworkReasons)) {
+    row.reworkReasons = row.reworkReasons.map((r) => (r && typeof r === 'object' && typeof r.reason === 'string' ? { ...r, reason: headBytesOf(r.reason, BOARD_TEXT_KEEP) } : r));
+  }
+  return row;
+}
+
+function closedStamp(t) {
+  for (const k of ['closedAt', 'acceptedAt', 'createdAt']) {
+    const v = t[k];
+    const n = typeof v === 'number' ? v : (typeof v === 'string' ? Date.parse(v) : NaN);
+    if (Number.isFinite(n)) return n;
+  }
+  return 0;
+}
+
+function boardAnswer(rows, { maxBytes = BOARD_MAX_BYTES, recent = BOARD_RECENT_CLOSED } = {}) {
+  const all = (rows || []).filter((t) => t && typeof t === 'object');
+  const open = [];
+  const closed = [];
+  for (const t of all) (BOARD_CLOSED_STATES.includes(t.state) ? closed : open).push(boardRow(t));
+  closed.sort((a, b) => closedStamp(b) - closedStamp(a));
+  const sizeOf = (row) => Buffer.byteLength(JSON.stringify(row)) + 1;
+  let used = open.reduce((n, row) => n + sizeOf(row), 0);
+  const tickets = used > maxBytes ? open.map(cutBoardText) : open;
+  if (used > maxBytes) used = tickets.reduce((n, row) => n + sizeOf(row), 0);
+  let kept = 0;
+  for (const row of closed) {
+    if (kept >= recent) break;
+    const n = sizeOf(row);
+    if (used + n > maxBytes) break;
+    used += n;
+    kept += 1;
+    tickets.push(row);
+  }
+  return { tickets, total: all.length, truncated: all.length - tickets.length };
+}
 const TESTJOB_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const DM_CLIENT_RE = /^[a-z][a-z0-9-]{0,15}$/;
 const DM_REF_MAX = 128;
@@ -230,6 +288,7 @@ class RemoteServer {
     this._port = port;
     this._host = host || '127.0.0.1';
     this._basePath = resolveRemoteBasePath(basePath, warn);
+    this._warn = typeof warn === 'function' ? warn : null;
     this._pagePath = pagePath;
     this._getSessions = getSessions;
     this._getSession = getSession || ((name) => (this._getSessions() || []).find(s => s && s.name === name) || null);
@@ -1133,7 +1192,7 @@ class RemoteServer {
     }
     if (verb === 'board' || verb === 'ticket') {
       if (!this._listTickets) return this._json(res, 501, { ok: false, error: 'tickets not available' });
-      if (verb === 'board') return this._json(res, 200, { ok: true, team, tickets: this._ticketRows(team) });
+      if (verb === 'board') return this._json(res, 200, { ok: true, team, ...boardAnswer(this._ticketRows(team)) });
       if (!TICKET_ID_RE.test(sub[1])) return this._json(res, 400, { ok: false, error: 'bad ticket id' });
       const hits = this._ticketHits(sub[1], team);
       if (!hits.length) return this._json(res, 404, { ok: false, error: 'Ticket not found' });
@@ -1649,7 +1708,7 @@ class RemoteServer {
       chunks.push(chunk);
     });
     req.on('error', () => { over = true; });
-    req.on('end', () => { if (!over) cb(Buffer.concat(chunks, total)); });
+    req.on('end', () => { if (!over) this._bodyCall(req, res, () => cb(Buffer.concat(chunks, total))); });
   }
 
   _handleImportBegin(req, res) {
@@ -2299,6 +2358,7 @@ class RemoteServer {
       }
       let tickets = this._ticketRows(team);
       if (state !== 'all') tickets = tickets.filter((t) => t && t.state === state);
+      if (url.searchParams.get('view') === 'board') return this._json(res, 200, { ok: true, ...boardAnswer(tickets) });
       return this._json(res, 200, { ok: true, tickets });
     }
     if (req.method === 'GET' && p.startsWith('/api/tickets/')) {
@@ -2585,7 +2645,16 @@ class RemoteServer {
       }
       chunks.push(chunk);
     });
-    req.on('end', () => { if (!over) cb(Buffer.concat(chunks).toString('utf8')); });
+    req.on('end', () => { if (!over) this._bodyCall(req, res, () => cb(Buffer.concat(chunks).toString('utf8'))); });
+  }
+
+  _bodyCall(req, res, fn) {
+    try { fn(); } catch (e) {
+      let route = '';
+      try { route = new URL(req.url, 'http://localhost').pathname; } catch { route = ''; }
+      if (this._warn) this._warn(`${req.method} ${route}: body handler threw ${e && e.name ? e.name : 'Error'}: ${String((e && e.message) || e).slice(0, 200)}`);
+      this._json(res, 500, { ok: false, error: 'request failed' });
+    }
   }
 
   _json(res, code, obj) {
@@ -2598,5 +2667,5 @@ class RemoteServer {
 module.exports = {
   RemoteServer, RESOURCES, resolveRemoteBasePath, coerceRemoteBasePath, resolveRemoteBasePathSetting,
   REMOTE_BASE_PATH_ENV, DEFAULT_REMOTE_BASE_PATH, readLogTail, NODE_LOG_MAX_LINES,
-  IMPORT_CHUNK_MAX, DM_MAX_BODY,
+  IMPORT_CHUNK_MAX, DM_MAX_BODY, boardAnswer, BOARD_MAX_BYTES, BOARD_RECENT_CLOSED,
 };

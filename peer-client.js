@@ -663,7 +663,7 @@ class PeerConnection {
   }
 
   tickets({ team, state = 'all' } = {}, cb) {
-    const q = new URLSearchParams({ team: String(team), state: String(state) });
+    const q = new URLSearchParams({ team: String(team), state: String(state), view: 'board' });
     this.readJson(`/api/tickets?${q}`, 'tickets', (r) => cb(r.ok && !Array.isArray(r.value) ? { ok: false, code: 'malformed', error: `${this.label} sent tickets that are not a list` } : r));
   }
 

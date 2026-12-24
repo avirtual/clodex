@@ -217,7 +217,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
             if (settled) return;
             total += c.length;
             if (total > MAX_BODY_BYTES) {
-              finish({ status: res.statusCode, json: null, error: 'response too large', connected: true });
+              finish({ status: res.statusCode, json: null, error: 'response too large', tooLarge: true, connected: true });
               try { req.destroy(); } catch {}
               return;
             }
@@ -252,6 +252,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
   function reply(x, token) {
     if (x.badUrl) return fail('malformed', 'bad node url');
     if (x.status === 0) return fail('unreachable', scrub(x.error, token));
+    if (x.tooLarge) return fail('too large', 'the answer was too large', { status: x.status });
     const j = x.json && typeof x.json === 'object' && !Array.isArray(x.json) ? x.json : null;
     const error = scrub(x.error || (j && j.error) || `status ${x.status}`, token);
     if (x.status === 200 && j && j.ok !== false) {
