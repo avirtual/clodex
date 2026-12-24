@@ -46,7 +46,7 @@ test('t3051: _parkHeldMerge — a merge parked behind a held trunk still names t
 });
 
 test('t3051: _requeueMergeAtBoot — a parked merge still names the unclear publish after a relaunch', async () => {
-  const c = await parked({ bootTeams: true });
+  const c = await parked({ bootTeams: true, ticketOver: { verdict: 'ACCEPT', mustFix: null, reviewRound: 1, loopStep: undefined } });
   Object.assign(c.f.m, { _mergeTrunkHeld: new Map(), _mergeChain: undefined, _mergePending: 0, _mergeHeld: [], _mergeTurns: undefined });
   c.release();
   await bootLoop(c.f);
