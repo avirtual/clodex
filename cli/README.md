@@ -598,8 +598,14 @@ clodexctl deploy node ci --docker --tag v3.5.2 --env-file ./auth.env
 - **`--host ssh://user@box`** (bare `user@box` is accepted and prefixed) sets
   `DOCKER_HOST` for the spawned `docker` — docker handles its own ssh transport.
   A non-standard ssh port for the *verify tunnel* belongs in `~/.ssh/config`.
-- **Secrets ride only `--env-file`.** That file is passed straight to docker's
-  own `--env-file` (by path — we never read or print it). The two keys the image
+- **Secrets ride only `--env-file`.** clodexctl reads that file and never prints
+  it. The node tokens in it go over stdin into the `clodexctl-<name>-tokens`
+  volume, mounted read-only at `/run/clodex-tokens`, and the container gets the
+  `_FILE` names only; the other lines reach docker's `--env-file` through a
+  temporary copy. A file with no node token, or an image with no token-file
+  support (with a warning), is passed to docker as it is. Seats run as the node's
+  user and can still read the mounted files. `undeploy node` deletes the tokens
+  volume, with `--keep-data` too. The two keys the image
   understands: `CLAUDE_CODE_OAUTH_TOKEN` (the agent's auth) and, optionally,
   `CLODEX_REMOTE_TOKEN` (gates the wire). The verb works with **no** env-file at
   all (loopback + no token = localhost trust, same posture as the dev sandbox).

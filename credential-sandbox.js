@@ -150,7 +150,7 @@ function rulesFor(tool, p, dir) {
 function buildCredentialSandbox({ registryDir, list, seatSocket = null, home = os.homedir(), inBox = false, fsImpl = fs, mcpSecretNames = [], userDataPath = null, cwd = null, codexHome = null, clodentHomes = [] }) {
   const listed = normalizeList(list);
   const t0 = t0ReadPaths(registryDir, home);
-  const userDataFiles = userDataPath ? [...USER_DATA_READ_DENY, path.join('sandbox*', 'auth.env')].map((f) => path.join(userDataPath, f)) : [];
+  const userDataFiles = userDataPath ? [...USER_DATA_READ_DENY, path.join('sandbox*', 'auth.env'), path.join('sandbox*', 'box.env'), path.join('sandbox*', 'tokens', '*')].map((f) => path.join(userDataPath, f)) : [];
   const userDataWrite = userDataPath && registryDir !== userDataPath && !registryDir.startsWith(userDataPath + path.sep) ? [userDataPath] : [];
   const userDataFileWrite = userDataPath && !userDataWrite.length ? ['env-override.env', 'remote.env', 'env-scopes.json*', '.env-scopes.json*', 'sessions.json*', '.sessions.json*', 'ui-settings.json*', '.ui-settings.json*', ...DM_STORE_FILES]
     .map((f) => path.join(userDataPath, f)) : [];

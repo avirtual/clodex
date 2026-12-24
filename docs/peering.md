@@ -46,6 +46,13 @@ built in remote-wiring.js · **consumer protocol** → peer-client.js ·
   no child, the Claude login reaches seats, terminal tabs and the voice engine
   only. A seat running as the node's user can still read a `0600` file of that
   user; the file keeps the token out of the environment, not out of its reach.
+  The sandbox and `deploy node --docker` mount token files at
+  `/run/clodex-tokens` and set only the `_FILE` names, so no process in the
+  container, `docker-init` included, has a token in its environment. A container
+  started with plain variables still starts: the entrypoint moves them into
+  memory files the node deletes once read, but `/proc/1/environ` keeps them until
+  the container is recreated. A sandbox with an image override, or on Linux with
+  no host uid remap, still gets plain variables.
 - **A web address is shown without its credentials.** A proxy or peer url saved as
   `http://user:pass@host` is stored and dialled as saved; pages, other nodes and
   the log get it without the `user:pass@` part, plus a boolean

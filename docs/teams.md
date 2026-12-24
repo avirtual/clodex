@@ -1192,7 +1192,8 @@ After a successful `up` or `rebuild` the box's coordinates land in
 
 `token` is the box's peer-wire secret and `webToken` its web-console secret;
 both are minted into the box's `auth.env` on first `up` and reused after. They
-are in that file and nowhere else — not in the reply, not in the logs, not over
+are in that file, and in the 0600 files under the box's `tokens/` directory that
+it mounts into the container, and nowhere else — not in the reply, not in the logs, not over
 IPC — so a seat that needs to reach the box reads the file. `down` deletes it;
 `status` never writes it. The Teams ▸ "<team> — sandboxed" menu row opens
 `webUrl` with `?token=<webToken>` appended, so the console opens authenticated;

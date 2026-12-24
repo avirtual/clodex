@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const { readEnvFile, writeEnvFile } = require('./env-file');
+const { NODE_SECRETS, SECRET_FILE_NAMES } = require('./node-secrets');
 const { defaultClodexHome } = require('./clodex-paths');
 const { createDetectCache } = require('./detect-cache');
 const { validOrigin } = require('./peer-outbox');
@@ -232,6 +233,7 @@ function normalizeRef(raw) {
   return { ref: s };
 }
 
+const TOKENS_CONTAINER_DIR = '/run/clodex-tokens';
 const RUN_TMPFS_TARGET = '/home/clodex/.clodex/run';
 const RUN_TMPFS_OPTIONS = 'exec,mode=1777';
 const RESERVED_MOUNT_TARGETS = ['/data', '/home/clodex/work', '/home/clodex/.clodex', RUN_TMPFS_TARGET, '/home/clodex/.claude', '/home/clodex/.config', '/home/clodex/.config/muse', '/home/clodex/.local/share', '/home/clodex/.codex'];
@@ -486,7 +488,7 @@ function yamlQuote(value) {
   return `"${escaped}"`;
 }
 
-function generateCompose({ image, ports, workDir, authEnvFile, libDir, mounts, hostname, stateDir, hostUser, appPorts, limits, platform, hostLabel, bootstrapDir = null, noHooks = false }) {
+function generateCompose({ image, ports, workDir, authEnvFile, libDir, mounts, hostname, stateDir, hostUser, appPorts, limits, platform, hostLabel, bootstrapDir = null, noHooks = false, tokenFiles = null }) {
   if (typeof stateDir !== 'string' || !path.isAbsolute(stateDir)) {
     throw new Error('generateCompose: stateDir must be an absolute path');
   }
@@ -536,6 +538,10 @@ function generateCompose({ image, ports, workDir, authEnvFile, libDir, mounts, h
   }
   if (hostLabel) L.push(`      CLODEX_HOST_LABEL: ${yamlQuote(hostLabel)}`);
   if (noHooks) L.push('      CLODEX_NO_HOOKS: "1"');
+  if (tokenFiles) {
+    for (const name of tokenFiles.names) L.push(`      ${name}_FILE: ${TOKENS_CONTAINER_DIR}/${SECRET_FILE_NAMES[name]}`);
+    L.push(`      CLODEX_TOKENS_REV: ${yamlQuote(tokenFiles.rev)}`);
+  }
   if (authEnvFile) {
     L.push('    env_file:');
     L.push(`      - ${yamlQuote(authEnvFile)}`);
@@ -556,6 +562,7 @@ function generateCompose({ image, ports, workDir, authEnvFile, libDir, mounts, h
   L.push(`      - ${yamlQuote(`${path.join(stateDir, 'muse-data')}:/home/clodex/.local/share`)}`);
   L.push(`      - ${yamlQuote(`${path.join(stateDir, 'codex')}:/home/clodex/.codex`)}`);
   if (bootstrapDir) L.push(`      - ${yamlQuote(`${bootstrapDir}:${BOOTSTRAP_CONTAINER_DIR}:ro`)}`);
+  if (tokenFiles) L.push(`      - ${yamlQuote(`${tokenFiles.dir}:${TOKENS_CONTAINER_DIR}:ro`)}`);
   if (workDir) {
     // Quoted via yamlQuote, not by hand: a host path with YAML-special chars
     // (`#` truncates, leading specials can change the node type) survives
@@ -1195,13 +1202,54 @@ function createSandbox(deps = {}) {
     return translatePath({ hostPath, workDir: config.workDir, mounts: config.mounts });
   }
 
-  // <userData>/<subdir>/auth.env (mode 0600), referenced by the generated compose
-  // via env_file — so CLAUDE_CODE_OAUTH_TOKEN and CLODEX_REMOTE_TOKEN reach the
-  // container's environment yet never enter the compose bytes, the config store,
-  // logs, or any IPC result. Multi-key on purpose: setting or clearing one token
-  // must not disturb the other. Writes are atomic; an empty set deletes the file.
   function readAuthEnv() { return readEnvFile(authEnvPath()); }
   function writeAuthEnv(env) { writeEnvFile(authEnvPath(), env); }
+
+  function boxEnvPath() { return path.join(sandboxDir(), 'box.env'); }
+  function tokensDirPath() { return path.join(sandboxDir(), 'tokens'); }
+
+  function writeBoxSecretFiles(asFiles) {
+    let text = null;
+    if (asFiles) { try { text = fs.readFileSync(authEnvPath(), 'utf8'); } catch {} }
+    const env = text == null ? {} : readAuthEnv();
+    const names = NODE_SECRETS.filter((n) => String(env[n] || '').trim());
+    const dir = tokensDirPath();
+    const secretLine = new RegExp(`^\\s*(?:export\\s+)?(?:${NODE_SECRETS.join('|')})\\s*(?:=|$)`);
+    const rest = String(text || '').split('\n').filter((l) => l.trim() && !secretLine.test(l));
+    if (rest.length) fs.writeFileSync(boxEnvPath(), `${rest.join('\n')}\n`, { mode: 0o600 });
+    else fs.rmSync(boxEnvPath(), { force: true });
+    if (!asFiles) return { envFile: fs.existsSync(authEnvPath()) ? authEnvPath() : null, tokenFiles: null };
+    const envFile = rest.length ? boxEnvPath() : null;
+    if (!names.length) return { envFile, tokenFiles: null };
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const rev = names.map((n) => {
+      const file = path.join(dir, SECRET_FILE_NAMES[n]);
+      const body = `${env[n].trim()}\n`;
+      let old = null;
+      try { old = fs.readFileSync(file, 'utf8'); } catch {}
+      if (old !== body) {
+        fs.writeFileSync(`${file}.tmp`, body, { mode: 0o600 });
+        fs.renameSync(`${file}.tmp`, file);
+      }
+      fs.chmodSync(file, 0o600);
+      return `${SECRET_FILE_NAMES[n]}:${Math.round(fs.statSync(file).mtimeMs)}`;
+    }).join(',');
+    return { envFile, tokenFiles: { dir, names, rev } };
+  }
+
+  function pruneTokenFiles(names) {
+    const dir = tokensDirPath();
+    const keep = names.map((n) => SECRET_FILE_NAMES[n]);
+    let stale = [];
+    try { stale = fs.readdirSync(dir).filter((f) => !keep.includes(f)); } catch {}
+    for (const f of stale) fs.rmSync(path.join(dir, f), { force: true });
+  }
+
+  function imageReadsTokenFiles(config, image) {
+    if (config.image) return false;
+    if (image.kind !== 'build') return true;
+    return fs.existsSync(path.join(image.context, 'node-secrets.js'));
+  }
 
   // hasAuthToken tracks the OAuth key SPECIFICALLY (not mere file existence) —
   // the auth.env file may exist for the remote token alone, which must not read
@@ -1317,7 +1365,6 @@ function createSandbox(deps = {}) {
     const ports = ['web', 'wirescope', 'wire'].every((k) => Number.isInteger(priorMap[k]))
       ? { web: priorMap.web, wirescope: priorMap.wirescope, wire: priorMap.wire }
       : resolvePorts(config, (p) => busy.has(p));
-    const authFile = fs.existsSync(authEnvPath()) ? authEnvPath() : null;
     for (const d of LIBRARY_MOUNT_DIRS) {
       if (d.startsWith('library/')) continue;
       try { fs.mkdirSync(path.join(registryDir, d), { recursive: true }); } catch {}
@@ -1329,15 +1376,20 @@ function createSandbox(deps = {}) {
     const bound = prior != null && prior.includes(`:${BOOTSTRAP_CONTAINER_DIR}:ro`);
     const bootstrapOn = keepBootstrap ? bound : writeBootstrapScripts(bootstrapDirPath(), config.bootstrap);
     const keptNoHooks = keepBootstrap && prior != null && prior.includes('      CLODEX_NO_HOOKS: "1"\n');
+    const user = hostUser(config, image);
+    const asFiles = imageReadsTokenFiles(config, image) && (platform !== 'linux' || !!user);
+    if (!asFiles) log.info('sandbox', `box ${id}: tokens go to the box as environment variables; this image or user cannot be given token files`);
+    fs.mkdirSync(sandboxDir(), { recursive: true });
+    const secrets = writeBoxSecretFiles(asFiles);
     const yaml = generateCompose({
-      image, ports, workDir: config.workDir || null, authEnvFile: authFile,
+      image, ports, workDir: config.workDir || null, authEnvFile: secrets.envFile, tokenFiles: secrets.tokenFiles,
       libDir: registryDir, mounts: config.mounts, hostname: id, stateDir: stateDir(),
-      hostUser: hostUser(config, image), appPorts, limits: config.limits, platform: keepPlatform ? writtenPlatform : config.platform,
+      hostUser: user, appPorts, limits: config.limits, platform: keepPlatform ? writtenPlatform : config.platform,
       hostLabel: deps.selfLabel || null, bootstrapDir: bootstrapOn ? bootstrapDirPath() : null, noHooks: noHooks || keptNoHooks,
     });
     fs.mkdirSync(sandboxDir(), { recursive: true });
     fs.writeFileSync(composePath(), yaml, { mode: 0o600 });
-    return { path: composePath(), ports, image };
+    return { path: composePath(), ports, image, tokenNames: secrets.tokenFiles ? secrets.tokenFiles.names : [] };
   }
 
   // -p pins the compose project to the box id (per-box volume namespace, M6b P2);
@@ -1446,6 +1498,7 @@ function createSandbox(deps = {}) {
         if (gone) { invalidateDetect(); return { ok: false, error: gone }; }
         return { ok: false, error: r.stderr.trim() || `docker compose ${label} exited ${r.code}` };
       }
+      try { pruneTokenFiles(gen.tokenNames); } catch (e) { log.warn('sandbox', `${id} ${label} — stale token files not removed: ${(e && e.message) || e}`); }
       try {
         registerPeer(gen.ports.wire);
       } catch (e) {

@@ -389,7 +389,8 @@ with `/` or `~/`; anything else is dropped.
   The app data dir's (`<userData>`) `remote.env`, `ui-settings.json` (peer
   tokens), `env-scopes.json` and `sessions.json` (each with its `.bak` and
   `.corrupt-*` copies, via a `*` suffix), `wire-hold-entries.json`,
-  `env-override.env` and each box's `sandbox*/auth.env` are read-denied as well,
+  `env-override.env` and each box's `sandbox*/auth.env`, `sandbox*/box.env` and
+  `sandbox*/tokens/*` are read-denied as well,
   with the writers' temp copies: `.ui-settings.json*`, `.env-scopes.json*`,
   `.sessions.json*`, `.wire-hold-entries.json.tmp.*` and `remote.env.tmp`. So is
   the message store there, `dm-store.sqlite` with its `-wal`, `-shm` and

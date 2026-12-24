@@ -13,3 +13,7 @@ The mode is read from the open descriptor, so the file checked is the file read.
 ## withSeatLogin
 
 `CLAUDE_CODE_OAUTH_TOKEN` is the seats' login, not a gate: a claude seat without it asks to log in. It goes to seats, terminal tabs and the voice engine and to no other child.
+
+## isEntrypointCopy
+
+Only the entrypoint's memory copy is deleted: a container restart runs the entrypoint again, which writes it again. A mounted file is the restart's source and stays, so a seat running as the node's user can still read it.

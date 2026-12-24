@@ -339,7 +339,7 @@ function dockerHostToSshDest(dockerHost) {
 
 // --hostname becomes the engine's SELF_LABEL on the peer wire: it must be
 // unique per node or DM routing collides.
-function dockerRunArgs({ name, port = DEFAULT_PORT, image, envFile = null, volumes = [], noWirescope = false } = {}) {
+function dockerRunArgs({ name, port = DEFAULT_PORT, image, envFile = null, volumes = [], noWirescope = false, tokenNames = [] } = {}) {
   const cname = CONTAINER_PREFIX + name;
   const argv = [
     'run', '-d', '--init',
@@ -351,19 +351,60 @@ function dockerRunArgs({ name, port = DEFAULT_PORT, image, envFile = null, volum
   ];
   if (noWirescope) argv.push('-e', 'CLODEX_WIRESCOPE=off');
   if (envFile) argv.push('--env-file', envFile);
+  if (tokenNames.length) {
+    argv.push('-v', `${cname}-tokens:${TOKENS_CONTAINER_DIR}:ro`);
+    for (const n of tokenNames) argv.push('-e', `${n}_FILE=${TOKENS_CONTAINER_DIR}/${DOCKER_TOKEN_FILES[n]}`);
+  }
   for (const v of volumes) { argv.push('-v', v); }
   argv.push(image);
   return argv;
 }
 
-function runDocker({ args, env = null, spawnFn = spawn, onStderr = null } = {}) {
+const TOKENS_CONTAINER_DIR = '/run/clodex-tokens';
+const DOCKER_TOKEN_FILES = Object.freeze({
+  CLODEX_WEB_TOKEN: 'web-token',
+  CLODEX_REMOTE_TOKEN: 'remote-token',
+  CLODEX_SUITE_TOKEN: 'suite-token',
+  CLAUDE_CODE_OAUTH_TOKEN: 'claude-token',
+});
+const NO_TOKEN_FILES_EXIT = 3;
+
+function splitDockerEnvFile(text, env = process.env) {
+  const tokens = new Map();
+  const rest = [];
+  for (const line of String(text).split('\n')) {
+    const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)(=(.*?))?\r?$/.exec(line);
+    if (!m || !Object.hasOwn(DOCKER_TOKEN_FILES, m[1])) { rest.push(line); continue; }
+    const value = String((m[2] ? m[3] : env[m[1]]) || '').trim();
+    if (value) tokens.set(m[1], value);
+    else tokens.delete(m[1]);
+  }
+  return { tokens, rest: rest.some((l) => l.trim() && !l.trim().startsWith('#')) ? rest.join('\n') : null };
+}
+
+function dockerTokenSeedArgs({ name, image } = {}) {
+  const dir = TOKENS_CONTAINER_DIR;
+  const script = [
+    'set -e',
+    `[ -f /app/node-secrets.js ] || exit ${NO_TOKEN_FILES_EXIT}`,
+    'umask 077',
+    `rm -f ${dir}/*`,
+    `while read -r n v; do printf '%s\\n' "$v" > "${dir}/$n"; done`,
+    `chown -R clodex:clodex ${dir}`,
+    `chmod 0700 ${dir}`,
+  ].join('\n');
+  return ['run', '--rm', '-i', '--user', '0', '--entrypoint', '/bin/sh', '-v', `${CONTAINER_PREFIX + name}-tokens:${dir}`, image, '-c', script];
+}
+
+function runDocker({ args, env = null, spawnFn = spawn, onStderr = null, input = null } = {}) {
   return new Promise((resolve, reject) => {
     let child;
-    const opts = { stdio: ['ignore', 'pipe', 'pipe'] };
+    const opts = { stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] };
     if (env) opts.env = env;
     try {
       child = spawnFn('docker', args, opts);
     } catch (e) { return reject(e); }
+    if (input != null && child.stdin) { child.stdin.on('error', () => {}); child.stdin.end(input); }
 
     let stdout = '';
     let done = false;
@@ -414,15 +455,26 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
   const json = !!flags.json;
   const emit = (obj) => printer.json(obj);
 
-  const runArgs = dockerRunArgs({ name, port, image, envFile, volumes, noWirescope });
+  let split = null;
+  if (envFile) {
+    let text = null;
+    try { text = fs.readFileSync(envFile, 'utf8'); } catch {}
+    if (text != null) split = splitDockerEnvFile(text, io.env || process.env);
+    if (split && !split.tokens.size) split = null;
+  }
+  const tokenNames = split ? [...split.tokens.keys()] : [];
+  const argsFor = (file) => dockerRunArgs({ name, port, image, envFile: file, volumes, noWirescope, tokenNames });
+  const runArgs = argsFor(split && split.rest == null ? null : envFile);
 
   if (flags['dry-run']) {
-    if (json) { emit({ type: 'dry-run', name, container: CONTAINER_PREFIX + name, port, image, dockerHost: dockerHost || null, argv: runArgs, envFile: envFile || null }); return; }
+    if (json) { emit({ type: 'dry-run', name, container: CONTAINER_PREFIX + name, port, image, dockerHost: dockerHost || null, argv: runArgs, envFile: envFile || null, tokenFiles: tokenNames }); return; }
     printer.line([
       `dry-run — would run docker to birth "${name}":`,
       dockerHost ? `  DOCKER_HOST=${dockerHost}` : null,
       `  docker ${runArgs.join(' ')}`,
-      envFile ? `  (env-file ${envFile} passed to docker unread)` : '  (no --env-file — loopback, no token)',
+      !envFile ? '  (no --env-file — loopback, no token)'
+        : split ? `  (${tokenNames.join(', ')} from ${envFile} go into the volume ${CONTAINER_PREFIX + name}-tokens as files first; only its other lines reach the environment)`
+          : `  (env-file ${envFile} holds no node token and is passed to docker as it is)`,
       flags['no-ctx'] ? '  context (skipped — --no-ctx)' : `  context ${name}`,
     ].filter(Boolean).join('\n'));
     return;
@@ -433,13 +485,46 @@ async function deployDockerVerb({ printer, flags, args, io = {} }) {
   const writeErr = io.stderr || ((s) => process.stderr.write(s));
   let res;
   let stderrTail = '';
+  let tmpDir = null;
+  let seededVolume = false;
+  const dropTokenVolume = async () => {
+    try { await runDocker({ args: ['volume', 'rm', `${CONTAINER_PREFIX + name}-tokens`], env: childEnv, spawnFn: io.spawnFn }); } catch {}
+  };
+  const docker = (args, input = null) => runDocker({ args, input, env: childEnv, spawnFn: io.spawnFn, onStderr: (s) => { if (json) stderrTail = (stderrTail + s).slice(-2048); else writeErr(s); } });
   try {
-    res = await runDocker({ args: runArgs, env: childEnv, spawnFn: io.spawnFn, onStderr: (s) => { if (json) stderrTail = (stderrTail + s).slice(-2048); else writeErr(s); } });
+    let finalArgs = runArgs;
+    if (split) {
+      const there = await runDocker({ args: ['inspect', '--type', 'container', CONTAINER_PREFIX + name], env: childEnv, spawnFn: io.spawnFn });
+      if (there.code === 0) throw new CliError(EXIT.USAGE, `container "${CONTAINER_PREFIX + name}" already exists — undeploy node ${name} --keep-data first`);
+      const input = [...split.tokens].map(([n, v]) => `${DOCKER_TOKEN_FILES[n]} ${v}\n`).join('');
+      const seeded = await docker(dockerTokenSeedArgs({ name, image }), input);
+      seededVolume = seeded.code === 0;
+      if (!seededVolume) await dropTokenVolume();
+      if (seeded.code === NO_TOKEN_FILES_EXIT) {
+        writeErr(`warning: image ${image} cannot read token files, so the env-file is passed to docker as it is and the node keeps the tokens in its environment\n`);
+        finalArgs = dockerRunArgs({ name, port, image, envFile, volumes, noWirescope });
+      } else if (seeded.code !== 0) {
+        throw new CliError(EXIT.SERVER, `could not write the token files (docker exit ${seeded.code == null ? '?' : seeded.code})${json && stderrTail ? `: ${stderrTail.trim()}` : ' — see docker\'s output above'}`);
+      } else if (split.rest != null) {
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clodexctl-env-'));
+        const file = path.join(tmpDir, 'env');
+        fs.writeFileSync(file, split.rest, { mode: 0o600 });
+        finalArgs = argsFor(file);
+      }
+    }
+    res = await docker(finalArgs);
+    if (res.code !== 0 && seededVolume) {
+      const made = await runDocker({ args: ['inspect', '--type', 'container', CONTAINER_PREFIX + name], env: childEnv, spawnFn: io.spawnFn });
+      if (made.code !== 0) await dropTokenVolume();
+    }
   } catch (e) {
+    if (e instanceof CliError) throw e;
     if (e && (e.code === 'ENOENT' || /ENOENT|not found/i.test(e.message || ''))) {
       throw new CliError(EXIT.SERVER, `could not run docker: ${e.message} — is docker installed and on PATH?`);
     }
     throw new CliError(EXIT.SERVER, `could not run docker: ${e.message}`);
+  } finally {
+    if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
   }
   if (res.code !== 0) {
     const exit = res.code == null ? '?' : res.code;
@@ -1926,6 +2011,7 @@ module.exports = {
   DOCKER_IMAGE_REPO, DOCKER_DEFAULT_TAG, CONTAINER_PREFIX, CONTAINER_WIRE_PORT, CONTAINER_WEB_PORT,
   DOCKER_VERIFY_TIMEOUT_MS, DOCKER_VERIFY_POLL_MS,
   normalizeDockerHost, dockerHostToSshDest, dockerRunArgs, runDocker, pollHello, deployDockerVerb,
+  DOCKER_TOKEN_FILES, splitDockerEnvFile, dockerTokenSeedArgs,
   SSM_DEPLOY_TIMEOUT_MS, SSM_POLL_MS, SSM_PREPOLL_MS, SSM_SEND_RETRIES, SSM_SEND_RETRY_MS,
   buildSsmScript, awsBase, ssmDescribeArgs, ssmSendCommandArgs, ssmGetInvocationArgs,
   runAws, ssmPreflight, ssmSendCommand, ssmPoll, ssmMarkerLines, parseHelloMarker, ssmVerifyHello, deploySsmVerb,
