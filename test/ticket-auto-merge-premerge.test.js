@@ -326,5 +326,7 @@ for (const [what, homes, known] of [
     assert.strictEqual(holds.recordResult(key, { merge: { team: 'team', ticket: 't8' }, by: 'x', result: { sha: c.before, at: 1, failing: [known(repo)] } }).ok, true);
     await c.run();
     assert.deepStrictEqual([c.homeRuns.length, c.preRuns.length, holdOf(repo).cause.code, f.masterHead() === mergeShaOf(repo), f.one().mergeError], [homes.length, 0, 'trunk-red', true, 'unverified']);
+    const [{ body }] = f.esc();
+    assert.deepStrictEqual([f.esc().length, body.includes("already failed every test that fail"), body.includes("Failed in only one of the two runs")], [1, true, false], body);
   });
 }
