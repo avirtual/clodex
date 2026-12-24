@@ -174,7 +174,8 @@ test('t3044: a template or last custom proxy stored without credentials stays wi
 });
 
 test('t3044: a peer label that is not a web url survives load, save and the page untouched; a url label is redacted on the way out only', () => {
-  const { dir, stores, call } = fixture();
+  const sent = [];
+  const { dir, stores, call } = fixture({ manager: { sessions: new Map(), _broadcast: (...a) => sent.push(a) } });
   stores.uiSettings.set({ peers: [
     { id: 's1', sshHost: 'root@box', remotePort: 7900 },
     { id: 's2', label: 'me@work', sshHost: 'dev@box', remotePort: 7900 },
@@ -186,6 +187,8 @@ test('t3044: a peer label that is not a web url survives load, save and the page
   assert.deepStrictEqual(labels(openStores(dir).uiSettings.get().peers), stored, 'a load keeps them');
   const shown = [['s1', 'root@box'], ['s2', 'me@work'], ['u1', PEER_SHOWN]];
   assert.deepStrictEqual(labels(call('settings:get').peers), shown);
+  assert.strictEqual(call('peer:setDisabled', 'u1', true).ok, true);
+  assert.deepStrictEqual(sent, [['peer-disabled', 'u1', true, PEER_SHOWN]]);
   call('settings:set', { peers: call('settings:get').peers });
   assert.deepStrictEqual(labels(openStores(dir).uiSettings.get().peers).slice(0, 2), stored.slice(0, 2));
 });
