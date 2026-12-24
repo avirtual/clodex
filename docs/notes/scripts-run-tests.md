@@ -81,11 +81,7 @@ stdout only: a ✖ there would feed that same failing-name parser and report a
 green run as failing, so the wrapper instead scans stdout for the advisory
 prefix and appends the offender to its GREEN digest line.
 
-`CLODEX_TEST_SLOW_ADVISORY=1` is what softens the bar, and only on a run that
-took no lock; `scripts/clodex-run-tests.js` sets it for its unlocked own-scope
-runs. It is scrubbed from `childEnv` beside the three lock variables, for the
-same reason: it is a decision about THIS run's timings, and a nested runner is
-by contract a different run whose own timings are its own to judge.
+`CLODEX_TEST_SLOW_ADVISORY=1` is what softens the bar, and only on a run that took no lock; `scripts/clodex-run-tests.js` sets it for its unlocked own-scope runs. It is scrubbed from `childEnv` beside the three lock variables, for the same reason: it is a decision about THIS run's timings, and a nested runner is by contract a different run whose own timings are its own to judge.
 
 Files that spawn sweeping runners of their own against throwaway roots, and so
 must not inherit this process's lock variables: `test/test-digest-lock.test.js`,
@@ -123,7 +119,3 @@ line, or the given one for a one-file run killed before node wrote it.
 
 This module is also the `node --test` reporter that times each file's process, so a root holding only `run-tests.js` and `test-escapes.js` still has it. A file's process is the point whose name resolves to its own path: its `test:complete` arrives when the process exits, crash included.
 A fourth reporter puts node 25.8.1 over ten listeners on its stream and prints three warnings per run, hence `defaultMaxListeners`, set only where `require.main` is undefined (the reporter load).
-
-## suiteFiles
-
-The glob is a copy of node's default test pattern (`kDefaultPattern`, node 25.8.1); `test/run-tests-times.test.js` compares it with the files a real sweep opens.
