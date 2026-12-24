@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { until } = require('./lib/poll');
 const { imagesDocker } = require('./lib/box-images');
 const { snapshotTree, releaseSnapshot } = require('../suite-snapshot');
 const { createSuiteRunner, noneIsolation, statePaths, boxPrunePlan } = require('../suite-runner');
@@ -65,7 +66,8 @@ async function fixture(t, { images, cache = {}, fail = {}, refuse = new Set(), e
   });
   t.after(() => { runner.close(); spawnSync('chmod', ['-R', 'u+w', root]); });
   const pass = async () => {
-    for (let i = 0; i < 2000; i++) {
+    const end = performance.now() + 30000;
+    while (performance.now() < end) {
       const r = await runner.tick();
       if (r.ran || runner.busy()) return r;
       await new Promise((res) => setImmediate(res));
@@ -236,8 +238,7 @@ test('t2552: a runner in a maintenance pass reports every slot in use, and none 
   f.at(T0 + 60 * 1000);
   assert.deepStrictEqual((await f.runner.info()).slots, { total: 2, inUse: 0 }, 'ENTER: an idle runner reports its slots free');
   const pass = f.pass();
-  for (let i = 0; i < 2000 && !hold.entered; i++) await new Promise((res) => setImmediate(res));
-  assert.strictEqual(hold.entered, true, 'ENTER: the maintenance pass is running, held at its image listing');
+  assert.strictEqual(await until(() => hold.entered, 30000), true, 'ENTER: the maintenance pass is running, held at its image listing');
   assert.deepStrictEqual((await f.runner.info()).slots, { total: 2, inUse: 2, held: 'maintenance' });
   release();
   assert.strictEqual((await pass).ran, true, 'ENTER: the held pass completed');
