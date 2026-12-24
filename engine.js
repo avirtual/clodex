@@ -279,7 +279,7 @@ function createOpAssistant({
       localHolds: (team) => manager.permissionHoldRows({ team, roleOf: teamNameOf }),
       answerLocal: (seat, id, fingerprint, answer) => manager.operatorPermit(seat, id, fingerprint, answer),
       onHoldEvent: (fn) => (opEvents ? opEvents.on(fn) : () => {}),
-      notify: ({ from, body }) => { if (notifications) notifications.add({ from, workspaceId: null, body }); },
+      notify: ({ from, body }) => { if (notifications) notifications.add({ from, author: 'assistant', workspaceId: null, body }); },
       phoneChanged,
       log,
     });

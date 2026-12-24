@@ -5930,6 +5930,7 @@ input.env-locked {
   cursor: pointer;
 }
 .inbox-kind,
+.inbox-author,
 .inbox-pending {
   font-size: 10px;
   color: var(--text-dim);
@@ -35051,7 +35052,9 @@ ${m[2].replace(/^\r?\n/, "")}`;
         return typeof from === "string" && AGENT_NAME_RE.test(from);
       }
       function annotate(note) {
-        return { ...note, kind: noteKind(note && note.from), replyable: isReplyable(note && note.from) };
+        const host = !!note && note.author === "host";
+        const kind = note && note.kind || (host ? "other" : noteKind(note && note.from));
+        return { ...note, kind, replyable: !host && isReplyable(note && note.from) };
       }
       function newestFirst(a, b) {
         return (b.createdAt || 0) - (a.createdAt || 0);
@@ -35244,11 +35247,13 @@ ${m[2].replace(/^\r?\n/, "")}`;
           b.addEventListener("click", onClick);
           return b;
         }
-        function rowHead({ kind, from, wsLabel, ago }) {
+        const AUTHOR_MARKS = { host: "app", peer: "peer", plugin: "plugin", assistant: "assistant" };
+        function rowHead({ kind, author, from, wsLabel, ago }) {
           const head = document.createElement("div");
           head.className = "inbox-item-head";
           if (kind) head.appendChild(span("inbox-kind", kind));
           head.appendChild(span("inbox-from", from));
+          if (Object.hasOwn(AUTHOR_MARKS, author)) head.appendChild(span("inbox-author", AUTHOR_MARKS[author]));
           if (wsLabel) head.appendChild(span("inbox-ws", wsLabel));
           head.appendChild(span("inbox-ago", ago));
           return head;
@@ -35425,6 +35430,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
           const resolvedMeta = note.readAt == null ? "" : note.repliedAt ? `replied ${hhmm(note.repliedAt)}` : `read ${hhmm(note.readAt)}`;
           const head = rowHead({
             kind: note.kind === "shout" ? "shout" : "",
+            author: note.author,
             from: String(note.from),
             wsLabel: wsLabelOf(wsNames, note.workspaceId),
             ago: resolvedMeta ? `${fmtAgo(note.createdAt)} \xB7 ${resolvedMeta}` : fmtAgo(note.createdAt)

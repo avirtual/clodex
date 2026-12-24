@@ -668,7 +668,7 @@ function createPluginHostEngine(deps) {
 
     const from = `plugin:${pluginId}`;
     let rec;
-    try { rec = store.add({ from, workspaceId: null, body: note }); }
+    try { rec = store.add({ from, author: 'plugin', workspaceId: null, body: note }); }
     catch (e) { return errorEnvelope(`the operator inbox rejected the note: ${(e && e.message) || e}`); }
     if (!rec || rec.id == null) return errorEnvelope('the operator inbox stored no note');
     const preview = notePreview(note);

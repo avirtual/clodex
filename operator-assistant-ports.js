@@ -66,7 +66,9 @@ const HOST_NOTE_RES = [
   /^Claude plan \(account [^)\n]*\): [^\n]* (?:at \d+%|EXHAUSTED) — resets /,
   /^seat [A-Za-z0-9._-]{1,64}: messages dir not trusted — /,
 ];
-const hostRaised = (n) => (typeof n.kind === 'string' && n.kind !== '') || HOST_NOTE_RES.some((re) => re.test(String(n.body == null ? '' : n.body)));
+const hostRaised = (n) => (typeof n.author === 'string'
+  ? n.author === 'host'
+  : (typeof n.kind === 'string' && n.kind !== '') || HOST_NOTE_RES.some((re) => re.test(String(n.body == null ? '' : n.body))));
 const CLOSED_TICKET_STATES = ['done', 'cancelled'];
 const ASSISTANT_SENDER_RE = /^Assistant · (.+)$/;
 const SETTLING_KINDS = ['decision', 'outcome'];

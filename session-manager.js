@@ -1733,7 +1733,7 @@ function createSessionManager(deps) {
             ? `Claude plan (account ${c.account}): ${win} EXHAUSTED — ${resets}. Seats on this account will fail until then: ${shown}.`
             : `Claude plan (account ${c.account}): ${win} at ${Math.round(c.used_pct)}% — ${resets}. Seats on this account: ${shown}.`;
           const store = getNotifications && getNotifications();
-          if (store) store.add({ from: 'clodex', workspaceId: null, body, kind: 'quota' });
+          if (store) store.add({ from: 'Clodex (app)', author: 'host', workspaceId: null, body, kind: 'quota' });
           log.warn('quota', `account ${c.account}: ${c.window} crossed ${c.threshold}%`);
           if (c.threshold >= 100) this._dmLeadsQuotaExhausted(c, seats, win, at);
         } catch (e) {
@@ -6432,7 +6432,7 @@ function createSessionManager(deps) {
       }
       if (s && state !== 'idle') s.lastMainStop = null;
       if (s && state !== 'idle') s._awaitingTurnSince = null;
-      if (s && state !== 'idle' && s._bootScreenWatch) { s._bootScreenWatch = false; s._bootDialog = null; s._bootScreenText = null; this._bootTrustRespawned.delete(name); }
+      if (s && state !== 'idle' && s._bootScreenWatch) { s._bootScreenWatch = false; s._bootDialog = null; s._bootScreenText = null; this._bootTrustRespawned.delete(name); this._settleBootNotes(s); }
       if (s && state !== 'idle') this._adoptGapEscalations(s);
       if (s && state !== 'idle' && s._parkedEscalations && s._parkedEscalations.size) this._releaseDrainedEscalations(s);
       // A turn confirms the spec write only if it is attributed to this ticket in the transcript;
@@ -6619,7 +6619,8 @@ function createSessionManager(deps) {
       else if (!attn) {
         const how = session._dead ? 'seat gone' : (previous && previous.codexWait ? 'Codex reached its prompt' : 'its dialog alert cleared');
         this._settlePermNotes(session, how,
-          (key, note) => !(note.stream && session.streamPermissions && session.streamPermissions.has(key)));
+          (key, note) => !(note.stream && session.streamPermissions && session.streamPermissions.has(key))
+            && !(note.boot && session._bootDialog && !session._dead));
       }
       if (typeof onAttention === 'function') { try { onAttention(session.name, attn); } catch {} }
     }
@@ -6631,7 +6632,7 @@ function createSessionManager(deps) {
       log.warn('session', `seat ${name}: messages dir not trusted — ${reason}`);
       try {
         const store = getNotifications && getNotifications();
-        if (store) store.add({ from: 'clodex', workspaceId: workspaceId || null, kind: 'messages-dir', body: `seat ${name}: messages dir not trusted — ${reason}` });
+        if (store) store.add({ from: 'Clodex (app)', author: 'host', workspaceId: workspaceId || null, kind: 'messages-dir', body: `seat ${name}: messages dir not trusted — ${reason}` });
       } catch (e) {
         this._shadowLog({ type: 'messages-dir-inbox-error', agent: name, error: e.message });
       }
@@ -6652,19 +6653,19 @@ function createSessionManager(deps) {
         const key = request ? request.id : `screen:${attn.ts}`;
         const notes = session._permNotes || (session._permNotes = new Map());
         if (notes.has(key)) return;
-        const entry = { stream: !!request, noteId: null, timer: null };
+        const entry = { stream: !!request, boot: attn.source === 'screen', noteId: null, timer: null };
         notes.set(key, entry);
         const pending = owner ? request : null;
         if (attn.source === 'screen') {
           this._raisePermNote(store, entry, {
-            from: 'clodex', workspaceId: session.workspaceId || null, kind: 'permission',
+            from: 'Clodex (app)', author: 'host', workspaceId: session.workspaceId || null, kind: 'permission',
             body: `Seat ${session.name} (${ticketId ? `ticket ${ticketId}` : `spawned by ${owner.lead}`}) cannot start: ${bootDialogNote(attn)}. `
               + `Answer it in that terminal; nothing is typed into it, and ${ticketId ? 'it holds the ticket' : 'it waits'} until you do.`,
           });
           return;
         }
         const record = {
-          from: 'clodex', workspaceId: session.workspaceId || null, kind: 'permission',
+          from: 'Clodex (app)', author: 'host', workspaceId: session.workspaceId || null, kind: 'permission',
           body: (ticketId
             ? `Seat ${session.name} (ticket ${ticketId}) is waiting on a permission dialog: ${attn.message || '(no message)'}. Allow or deny it in the attention view; it holds the ticket until you do.`
             : `Seat ${session.name} (spawned by ${owner.lead}) is waiting on a permission dialog: ${attn.message || '(no message)'}. Allow or deny it in the attention view; it waits until you do.`)
@@ -6713,6 +6714,10 @@ function createSessionManager(deps) {
           this._shadowLog({ type: 'permission-inbox-error', error: e.message });
         }
       }
+    }
+
+    _settleBootNotes(session) {
+      this._settlePermNotes(session, session._dead ? 'seat gone' : 'its dialog alert cleared', (key, note) => note.boot);
     }
 
     _fireCompactContinuation(session) {
@@ -7079,6 +7084,7 @@ function createSessionManager(deps) {
         session._bootDialogTs = null;
         log.info('session', `${session.name}: Claude Code boot dialog left the screen`);
         if (session.needsAttention && session.needsAttention.source === 'screen') this._setAttention(session, null);
+        this._settleBootNotes(session);
         return;
       }
       const first = !session._bootDialog;
@@ -7223,6 +7229,7 @@ function createSessionManager(deps) {
       log.info('session', `${session.name}: Codex startup prompt (${prev.id}) ended (${why})`);
       if (session.needsAttention && session.needsAttention.codex) this._setAttention(session, null);
       else this._maybeFlushInjectQueue(session);
+      this._settleBootNotes(session);
       if (session._specUnconfirmed && !session._dead) {
         clearTimeout(session._specConfirmTimer);
         this._armSpecConfirmTimer(session);
@@ -7243,8 +7250,8 @@ function createSessionManager(deps) {
         const store = getNotifications && getNotifications();
         if (!store) return;
         const text = `Seat ${session.name} cannot start: ${note}. Answer it in that terminal; nothing is typed into it until you do.`;
-        store.add({ from: session.name, workspaceId: session.workspaceId || null, body: text, kind: 'permission' });
-        this._raiseNote(session.name, text);
+        store.add({ from: session.name, author: 'host', workspaceId: session.workspaceId || null, body: text, kind: 'permission' });
+        this._raiseNote(session.name, text, 'Clodex');
       } catch (e) {
         this._shadowLog({ type: 'codex-prompt-notice-error', agent: session && session.name, error: e.message });
       }
@@ -8500,7 +8507,7 @@ function createSessionManager(deps) {
       let rec;
       try {
         const raised = ask ? { ask: true, raisedBy: this._shoutIdentity(session) } : {};
-        rec = store.add({ from: who, workspaceId: session.workspaceId || null, body: text, ...raised });
+        rec = store.add({ from: who, author: 'agent', workspaceId: session.workspaceId || null, body: text, ...raised });
       } catch (e) {
         log.error('intent', `shout by ${who}: store refused the save — ${(e && e.message) || e}`);
         reply(`note NOT delivered — ${(e && e.message) || e}`);
@@ -8531,7 +8538,7 @@ function createSessionManager(deps) {
       if (Buffer.byteLength(reply, 'utf8') > SHOUT_MAX_BYTES) {
         return { ok: false, code: 'too-long', error: `reply too long (>${Math.round(SHOUT_MAX_BYTES / 1024)}KB)` };
       }
-      if (!isReplyable(rec.from)) return { ok: false, code: 'not-replyable', error: `${rec.from} has no local seat to answer` };
+      if (rec.author === 'host' || !isReplyable(rec.from)) return { ok: false, code: 'not-replyable', error: `${rec.from} has no local seat to answer` };
       const s = this.sessions.get(rec.from);
       if (!s || s._dead || !s.agentType || s.clone || (s.io === 'stream' && !s.stream)) {
         return { ok: false, code: 'gone', error: `${rec.from} is no longer running` };
@@ -8715,11 +8722,11 @@ function createSessionManager(deps) {
       }
     }
 
-    _raiseNote(from, body) {
+    _raiseNote(from, body, title = from) {
       const preview = previewLine(body, 200);
       try {
         notifyOS({
-          title: from,
+          title,
           body: preview || 'wants your attention',
           silent: false,
         });
@@ -11051,7 +11058,7 @@ function createSessionManager(deps) {
         let rec;
         try {
           rec = store.add({
-            from, workspaceId: null, body: note.body,
+            from, author: 'peer', workspaceId: null, body: note.body,
             ...(note.id != null ? { sourceId: `${origin}:${note.id}` } : {}),
             ...(note.ask === true ? { ask: true, raisedBy: this._boxRaiser(peerId) } : {}),
           });

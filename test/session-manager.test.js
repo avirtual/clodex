@@ -26437,7 +26437,7 @@ test('t1908 inbox: one note per permission dialog on a ticket seat, none on a se
   f.m._setAttention(solo, { kind: 'permission', ts: now, message: 'Bash: ls' });
   assert.ok(f.gated.length >= 1 && /waiting on a permission dialog/.test(f.gated[0].body), 'ENTER: the sweeps saw the dialog');
   assert.deepStrictEqual(added, [{
-    from: 'clodex', workspaceId: null, kind: 'permission',
+    from: 'Clodex (app)', author: 'host', workspaceId: null, kind: 'permission',
     body: 'Seat team-hand-1 (ticket t1) is waiting on a permission dialog: Bash: node scripts/x.js. Allow or deny it in the attention view; it holds the ticket until you do.',
   }]);
 });
@@ -26456,7 +26456,7 @@ test('t2349 inbox: a boot dialog seen on a ticket seat\'s screen is named with i
   f.m._setAttention(hand, null);
   f.m._setAttention(hand, { ...attn });
   assert.deepStrictEqual(added, [{
-    from: 'clodex', workspaceId: null, kind: 'permission',
+    from: 'Clodex (app)', author: 'host', workspaceId: null, kind: 'permission',
     body: 'Seat team-hand-1 (ticket t1) cannot start: a Claude Code boot dialog is up in its terminal: /home/bogdan/.clodex/messages. Answer it in that terminal; nothing is typed into it, and it holds the ticket until you do.',
   }]);
 });

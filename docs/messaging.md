@@ -607,6 +607,13 @@ A federated dm may carry `ref:<token>` on its head (`[agent:dm name@peer ref:t18
   (the box keeps it) only after the desktop stored it, and a re-delivered note
   is deduped by `<origin>:<id>` —
   see [peering.md](peering.md) for the `inbox: 'claim'` mark that gates it.
+- **Note authorship**: every stored note carries `author`, one of `host`,
+  `agent`, `peer`, `plugin` or `assistant`, hard-coded by the writer; no intent,
+  peer payload, plugin call or web request sets it. The inbox marks `host`
+  ("app"), `peer`, `plugin` and `assistant` notes and leaves an agent's
+  unmarked, so a mark never depends on a name. Notes the app writes are signed
+  `Clodex (app)` and are not replyable. A note stored without the field shows no
+  mark.
 - **Deploy-fix self-archive**: a note whose first line starts `DEPLOY OK `,
   raised by a session carrying `fixFor`, archives that session after the note is
   delivered — nothing else triggers it.

@@ -10,6 +10,7 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
+- Inbox: a note written by the app itself is marked as such and signed `Clodex (app)`, so it can no longer be mistaken for a note from an agent that happens to be named clodex.
 
 ## Unreleased
 
