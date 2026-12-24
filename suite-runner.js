@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const childProcess = require('child_process');
 const snapshot = require('./suite-snapshot');
-const { lastTotals, jobEnvRefusal } = require('./suite-client');
+const { lastTotals, jobEnvRefusal, MERGE_ENV_KEYS } = require('./suite-client');
 const { git } = require('./git-worktree');
 const { resolveFs } = require('./resolve-fs');
 const { boxFingerprint } = require('./team-box');
@@ -445,9 +445,10 @@ function validateSubmit(b, limits, laneMaxMs = 0) {
   const flags = b.flags || {};
   for (const [k, v] of Object.entries(flags)) if (!FLAG_KEYS.includes(k) || typeof v !== 'string') return `flag not allowed: ${k}`;
   const env = b.env || {};
-  if (typeof env !== 'object' || Array.isArray(env) || Object.keys(env).length > 32) return 'bad env';
+  if (typeof env !== 'object' || Array.isArray(env) || Object.keys(env).filter((k) => !MERGE_ENV_KEYS.includes(k)).length > 32) return 'bad env';
   for (const [k, v] of Object.entries(env)) {
-    const why = jobEnvRefusal(k, v);
+    const why = b.kind === 'post-merge' && MERGE_ENV_KEYS.includes(k)
+      ? (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? null : `bad env value: ${k}`) : jobEnvRefusal(k, v);
     if (why) return why;
   }
   if (b.setup != null) {
@@ -1606,6 +1607,7 @@ function createSuiteRunner({
       ok: true, bootId, env, isolation: isoState, box: boxAnswer,
       shares: held.map(({ name, version }) => ({ name, version })),
       limits: { packMaxBytes: lim.packMaxBytes, chunkMax: lim.chunkMax, queueMax: lim.queueMax },
+      jobEnv: [...MERGE_ENV_KEYS],
       queue: { running: active.size ? active.keys().next().value : null, queued: queue().map((j) => j.id) },
       slots: { total: slotTotal, inUse: slotsHeld ? slotTotal : active.size, ...(slotsHeld && active.size < slotTotal ? { held: slotsHeld } : {}) },
       pending: [...jobs.values()].filter((j) => j.state === 'awaiting-pack' || (j.state === 'build' && !active.has(j.id))).length,
