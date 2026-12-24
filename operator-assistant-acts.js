@@ -381,7 +381,8 @@ function createActs({
     return serial(() => {
       patchClaim(op, { state: 'refused', code: 'not-dispatched' });
       unmark();
-      return refuse(STOPPED, `${refusal.error}: stopped before it left; nothing was sent`);
+      if (refusal.status === OFF_REASON || refusal.status === 'job ended') return refuse(STOPPED, `${refusal.error}: stopped before it left; nothing was sent`);
+      return refuse(refusal.status, `${refusal.error}: claimed, not dispatched; nothing was sent`);
     });
   }
 

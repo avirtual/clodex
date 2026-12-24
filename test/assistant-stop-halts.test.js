@@ -2,7 +2,8 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { createActs } = require('../operator-assistant-acts');
+const { createActs, statusTemplate } = require('../operator-assistant-acts');
+const { ticketTitle } = require('../tickets-store');
 const { createTools } = require('../operator-assistant-tools');
 
 const T0 = Date.parse('2026-12-24T10:00:00.000Z');
@@ -15,10 +16,10 @@ const ENDED = 'this job has ended or is from an older generation: stopped before
 
 const job = (over = {}) => ({ id: 'j1', kind: 'operator', state: 'running', generation: 1, seedOf: 'mm/x', trigger: TRIGGER, address: { ok: true, to: REMOTE }, mandate: { node: '', team: '', teams: [], peers: [SRC], verbs: ['request_status', 'message_lead', 'message_seat', 'answer_permission'] }, ...over });
 
-function rig({ holdAt, local = false }) {
+function rig({ holdAt, local = false, onAuthorize = null }) {
   const journal = [];
   const acted = [];
-  const state = { mode: 'on' };
+  const state = { mode: 'on', sources: [SRC], authorized: 0 };
   let hellos = 0;
   let release;
   let reached;
@@ -45,8 +46,8 @@ function rig({ holdAt, local = false }) {
     read: () => [],
     note: () => {},
     peerLink: () => ({ state: 'ok', client, confirm }),
-    peerSources: (j) => j.mandate.peers,
-    permits: { authorize: () => ({ binding: { ...BINDING, ...(local ? { node: '', peer: undefined } : {}) } }), settle: () => {}, waiting: () => null },
+    peerSources: () => state.sources,
+    permits: { authorize: () => { state.authorized += 1; if (onAuthorize) onAuthorize(state); return { binding: { ...BINDING, ...(local ? { node: '', peer: undefined } : {}) } }; }, settle: () => {}, waiting: () => null },
     answerPermission: (seat, id, fp, answer) => { acted.push(['local', { seat, id, fp, answer }]); return { ok: true }; },
   });
   return { acts, journal, acted, state, release, atHold };
@@ -109,14 +110,34 @@ test('a halted send frees the turn\'s one send, so acting back on lets the opera
   assert.strictEqual(r.acted.length, 1);
 });
 
-test('a local permission answer rechecks before the seat is told: the control case answers once', async () => {
+test('a local permission answer is rechecked right before the seat is told: Off landing after the claim halts it, and the control case answers once', async () => {
+  const halted = rig({ holdAt: 0, local: true, onAuthorize: (s) => { if (s.authorized === 3) s.mode = 'off'; } });
+  const out = await halted.acts.run(RUNS[1][2](job()));
+  assert.deepStrictEqual(out, { ok: false, status: 'stopped', error: OFF });
+  assert.deepStrictEqual(halted.acted, []);
+  assert.deepStrictEqual(halted.journal.map((e) => [e.state, e.code]), [['pending', undefined], ['refused', 'not-dispatched']]);
   const r = rig({ holdAt: 0, local: true });
-  const out = await r.acts.run(RUNS[1][2](job()));
-  assert.strictEqual(out.status, 'delivered', JSON.stringify(out));
+  const ok = await r.acts.run(RUNS[1][2](job()));
+  assert.strictEqual(ok.status, 'delivered', JSON.stringify(ok));
   assert.deepStrictEqual(r.acted, [['local', { seat: 'gull', id: 'h-1', fp: 'fp', answer: 'allow' }]]);
 });
 
-function localRig() {
+test('an assignment dropped while the last hello is open keeps its own reason: not stopped, nothing sent', async () => {
+  const r = rig({ holdAt: 2 });
+  const run = r.acts.run(RUNS[0][2](job()));
+  await r.atHold;
+  r.state.sources = [];
+  r.release();
+  assert.deepStrictEqual(await run, { ok: false, status: 'not your team', error: 'not your team: team a on murmur is not assigned to this member: claimed, not dispatched; nothing was sent' });
+  assert.deepStrictEqual(r.acted, []);
+  assert.deepStrictEqual(r.journal.map((e) => [e.state, e.code]), [['pending', undefined], ['refused', 'not-dispatched']]);
+});
+
+const LIVE = { live: true, persistent: true, team: 'a', born: 1000, assistant: false, lead: false };
+const LOCAL = { node: '', team: 'a', seat: 'gull', source: 'a@1', born: 1000 };
+const ONE_LEAD = { ok: false, status: 'one per turn', error: 'this turn already sent a question to a lead; only one is sent per turn' };
+
+function localRig({ waitingFor = null } = {}) {
   const delivered = [];
   const acts = createActs({
     dir: null,
@@ -126,59 +147,71 @@ function localRig() {
     resolveLead: async (team) => `lead-${team}`,
     ticketOf: async ({ id }) => ({ id, state: 'open', spec: `${id} title`, version: 1 }),
     deliverAsOperator: (name) => { delivered.push(name); return { ok: true, status: 'delivered' }; },
+    deliverAssistant: (name) => { delivered.push(name); return { ok: true, status: 'delivered' }; },
+    seatOf: () => LIVE,
+    sourceOf: () => 'a@1',
+    revalidate: () => true,
     append: (e) => e,
     read: () => [],
     note: () => {},
+    waitingFor,
+    watch: { sent: () => {}, written: () => {}, parked: () => {} },
   });
   return { acts, delivered };
 }
 
+const localJob = () => ({ id: 'j1', kind: 'operator', state: 'running', generation: 1, seedOf: 'mm/x', trigger: TRIGGER, address: { ok: true, to: LOCAL }, mandate: { node: '', team: 'a', verbs: ['board', 'request_status', 'message_lead', 'message_seat'] } });
+
 test('a second status request in the same turn is refused as one per turn, on another ticket too', async () => {
   const { acts, delivered } = localRig();
-  const j = { id: 'j1', kind: 'operator', state: 'running', generation: 1, seedOf: 'mm/x', trigger: TRIGGER, mandate: { node: '', team: 'a', verbs: ['request_status', 'message_lead'] } };
+  const j = localJob();
   const first = await acts.run({ job: j, generation: 1, verb: 'request_status', args: { ticket: 't1' } });
   const second = await acts.run({ job: j, generation: 1, verb: 'request_status', args: { ticket: 't2' } });
   const lead = await acts.run({ job: j, generation: 1, verb: 'message_lead', args: { team: 'a', text: 'and this' } });
   assert.strictEqual(first.status, 'delivered');
-  assert.deepStrictEqual(second, { ok: false, status: 'one per turn', error: 'this turn already sent a question to a lead; only one is sent per turn' });
+  assert.deepStrictEqual(second, ONE_LEAD);
   assert.strictEqual(lead.status, 'one per turn');
   assert.deepStrictEqual(delivered, ['lead-a']);
 });
 
-test('once a lead\'s reply has come back into the turn, every send is refused with a reason to show the operator, while a read still works', async () => {
-  const runs = [];
-  const acts = { run: async ({ verb }) => { runs.push(verb); return { ok: true, status: 'delivered', reply: 'delivered to lead-a (ref as-ref1); do not retry', op: `op-${runs.length}` }; } };
-  const proc = { generation: 1 };
-  const j = { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: ['board', 'request_status', 'message_lead'] }, calls: [] };
-  const local = { board: async () => [], seatTeam: () => null };
-  const tools = createTools({ ports: { local }, acts, jobOf: (p) => (p === proc ? j : null), now: () => 0, awaitReply: async ({ op }) => `the lead says, on ${op}: nearly done` });
-  const first = await tools.handle(proc, { tool: 'request_status', args: { ticket: 't1' } });
-  assert.deepStrictEqual(first, { ok: true, status: 'delivered', reply: 'the lead says, on op-1: nearly done' });
-  const after = [];
-  for (const req of [{ tool: 'request_status', args: { ticket: 't2' } }, { tool: 'message_lead', args: { team: 'a', text: 'thanks' } }]) {
-    const out = await tools.handle(proc, req);
-    after.push([req.tool, out.ok, out.status]);
-    assert.ok(out.error.startsWith(`${req.tool} refused (replied): a lead already answered this turn, and a turn that has a reply sends nothing more`), out.error);
-  }
-  assert.deepStrictEqual(after, [['request_status', false, 'replied'], ['message_lead', false, 'replied']]);
-  assert.deepStrictEqual(runs, ['request_status']);
-  const read = await tools.handle(proc, { tool: 'board', args: {} });
-  assert.strictEqual(read.ok, true);
-  assert.deepStrictEqual(j.calls.map((c) => [c.tool, c.ok, c.status]), [['request_status', true, 'delivered'], ['request_status', false, 'replied'], ['message_lead', false, 'replied'], ['board', true, 'ok']]);
+test('a status request whose equal question is still unanswered is refused as waiting, like a lead message', async () => {
+  const { acts, delivered } = localRig({ waitingFor: () => [{ node: '', question: statusTemplate('t1', ticketTitle('t1 title')), sentAt: T0 }] });
+  const out = await acts.run({ job: localJob(), generation: 1, verb: 'request_status', args: { ticket: 't1' } });
+  assert.deepStrictEqual(out, { ok: false, status: 'waiting', error: 'lead-a on team a has not yet answered the same question, asked at 2026-12-24T10:00:00.000Z; not sent again' });
+  assert.deepStrictEqual(delivered, []);
 });
 
-test('a send whose reply never came back leaves the turn free to send, and a new generation starts clean', async () => {
-  const acts = { run: async () => ({ ok: true, status: 'delivered', reply: 'delivered', op: 'op-1' }) };
-  const proc = { generation: 1 };
-  const j = { state: 'running', generation: 1, mandate: { node: '', team: 'a', verbs: ['request_status', 'message_lead'] }, calls: [] };
-  let answer = null;
-  const tools = createTools({ ports: { local: {} }, acts, jobOf: (p) => (p === proc ? j : null), now: () => 0, awaitReply: async () => answer });
-  assert.strictEqual((await tools.handle(proc, { tool: 'message_lead', args: { team: 'a', text: 'a' } })).status, 'delivered');
-  assert.strictEqual((await tools.handle(proc, { tool: 'message_lead', args: { team: 'a', text: 'b' } })).status, 'delivered');
-  answer = 'the lead answers';
-  assert.strictEqual((await tools.handle(proc, { tool: 'message_lead', args: { team: 'a', text: 'c' } })).reply, 'the lead answers');
-  assert.strictEqual((await tools.handle(proc, { tool: 'message_lead', args: { team: 'a', text: 'd' } })).status, 'replied');
-  proc.generation = 2;
-  j.generation = 2;
-  assert.strictEqual((await tools.handle(proc, { tool: 'message_lead', args: { team: 'a', text: 'e' } })).reply, 'the lead answers');
+function toolsRig({ answer }) {
+  const { acts, delivered } = localRig();
+  const proc = { name: 'mm', generation: 1 };
+  const j = { ...localJob(), calls: [] };
+  const views = [];
+  const jobOf = (p) => { if (p !== proc) return null; const v = Object.create(j, { mandate: { value: j.mandate, enumerable: true } }); views.push(v); return v; };
+  const local = { board: async () => [], seatTeam: () => null };
+  const tools = createTools({ ports: { local }, acts, jobOf, now: () => 0, awaitReply: async ({ op }) => answer(op) });
+  return { tools, acts, proc, j, views, delivered };
+}
+
+test('after a delivered status request whose reply came back, every send in the turn is one per turn while a read still works, through a fresh job view per call', async () => {
+  const r = toolsRig({ answer: (op) => `the lead says, on ${op}: nearly done` });
+  const first = await r.tools.handle(r.proc, { tool: 'request_status', args: { ticket: 't1' } });
+  assert.deepStrictEqual(first, { ok: true, status: 'delivered', reply: `the lead says, on ${r.acts.claims()[0].op}: nearly done` });
+  const status = await r.tools.handle(r.proc, { tool: 'request_status', args: { ticket: 't2' } });
+  const lead = await r.tools.handle(r.proc, { tool: 'message_lead', args: { team: 'a', text: 'thanks' } });
+  const want = (tool) => `${tool} refused (one per turn): this turn already sent a question to a lead, and only one is sent per turn; tell the operator what is still open. Nothing was sent.`;
+  assert.deepStrictEqual([status, lead], [{ ok: false, status: 'one per turn', error: want('request_status') }, { ok: false, status: 'one per turn', error: want('message_lead') }]);
+  const seat = await r.acts.run({ job: r.views[0], generation: 1, verb: 'message_seat', args: { seat: 'gull', text: 'hi' } });
+  assert.deepStrictEqual(seat, { ok: false, status: 'one per turn', error: 'this turn already sent a message; only one is sent per turn' });
+  assert.strictEqual((await r.tools.handle(r.proc, { tool: 'board', args: {} })).ok, true);
+  assert.deepStrictEqual(r.delivered, ['lead-a']);
+  assert.ok(r.views.length >= 4 && new Set(r.views).size === r.views.length);
+  assert.deepStrictEqual(r.j.calls.map((c) => [c.tool, c.ok, c.status]), [['request_status', true, 'delivered'], ['request_status', false, 'one per turn'], ['message_lead', false, 'one per turn'], ['board', true, 'ok']]);
+});
+
+test('a wait that ends with the host\'s not-answered text leaves the turn under the same one-per-turn rule', async () => {
+  const late = 'delivered to lead-a on team a (ref as-ref1); the lead has not answered yet. The host will deliver the answer to the operator when it arrives. Tell the operator only that; do not retry and do not check for the reply yourself.';
+  const r = toolsRig({ answer: () => late });
+  assert.deepStrictEqual(await r.tools.handle(r.proc, { tool: 'message_lead', args: { team: 'a', text: 'q' } }), { ok: true, status: 'delivered', reply: late });
+  assert.strictEqual((await r.tools.handle(r.proc, { tool: 'message_lead', args: { team: 'a', text: 'again' } })).status, 'one per turn');
+  assert.deepStrictEqual(r.delivered, ['lead-a']);
 });
