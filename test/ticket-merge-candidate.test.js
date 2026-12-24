@@ -145,7 +145,7 @@ test('t3016: the board names the state while the candidate suite runs', async ()
   let text = null;
   const c = candidateFixture(['green'], { during: ({ f }) => { text = f.m._taskListText(f.team, 'done', Date.now()); } });
   await c.run();
-  assert.match(text, /\(merge waiting: testing-candidate\)/);
+  assert.match(text, /\(accepted: testing its merge\)/);
 });
 
 test('t3016: a candidate the runner did not decide runs at home, and the notice and the board say what that run is', async () => {
@@ -160,7 +160,7 @@ test('t3016: a candidate the runner did not decide runs at home, and the notice 
   f.team.dir = mkTmpRoot('clodex-box-candidate-');
   writeBox(f.team.dir, b.def);
   await c.run();
-  assert.match(text, /\(merge waiting: testing-candidate, suite at home \(.* of \d+ min\)\)/);
+  assert.match(text, /\(accepted: testing its merge, suite at home \(.* of \d+ min\)\)/);
   const { body } = f.gated.find((g) => /the runner did not decide/.test(g.body));
   assert.match(body, /did not decide the merge candidate suite .*[\s\S]*a pass publishes that merge/);
   assert.doesNotMatch(body, /Do not commit or merge/);

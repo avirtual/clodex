@@ -441,7 +441,13 @@ function doTickets(payload) {
   // indistinguishable from a finished one, and the difference decides whether
   // the lead waits or merges by hand.
   // On BOTH row shapes: the stamp lands on a ticket already `done`.
-  const mergeWaitingMark = (t) => (t.mergeWaiting && t.mergeWaiting !== 'trunk-held' ? ` (merge waiting: ${t.mergeWaiting}${['merging', 'testing-candidate'].includes(t.mergeWaiting) ? homeSuiteMark(t.mergeWaitingHome) : ''})` : '');
+  const mergeWaitingMark = (t) => {
+    if (!t.mergeWaiting || t.mergeWaiting === 'trunk-held') return '';
+    const { ticket: ahead, team: aheadTeam } = t.mergeWaitingHold || {};
+    if (t.mergeWaiting === 'testing-candidate') return ` (accepted: testing its merge${homeSuiteMark(t.mergeWaitingHome)})`;
+    const behind = ahead ? ` behind ${ahead}${aheadTeam && t.team && aheadTeam !== t.team ? ` of team ${aheadTeam}` : ''}` : '';
+    return ` (merge waiting: ${t.mergeWaiting}${behind}${t.mergeWaiting === 'merging' ? homeSuiteMark(t.mergeWaitingHome) : ''})`;
+  };
   // Mirrors _taskList's `mergeErrorMark`: the field reads as "this ticket needs
   // a human", so a board that omits it is the one board the lead consults about
   // a merge that has stopped by itself. Shaped unlike the two parenthetical

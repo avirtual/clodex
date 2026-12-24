@@ -316,10 +316,14 @@ for (const at of ['published', 'landed']) {
     const revert = c.f.masterHead();
     await c.boot();
     assert.deepStrictEqual([c.f.masterHead(), c.again(), c.f.landed().length, holdOf(c.repo)], [revert, [0, 0], 0, null]);
-    assert.deepStrictEqual([c.f.one().mergeError, c.f.one().mergeWaiting, c.f.one().closedOut], ['candidate-record', undefined, undefined]);
+    assert.deepStrictEqual([c.f.one().mergeError, c.f.one().mergeWaiting, c.f.one().closedOut], ['reverted', undefined, undefined]);
     assert.strictEqual(git(c.repo.dir, ['rev-parse', 'tl-1']), c.built[0].tip);
     assert.strictEqual(c.f.esc().length, 1);
     assert.ok(c.f.esc()[0].body.includes(`later reverted by ${revert.slice(0, 12)}`), c.f.esc()[0].body);
+    const said = [];
+    await c.f.m._taskAccept(c.f.m.sessions.get('lead'), c.f.team, { type: 'task', sub: 'accept', id: 't1', body: '' }, (t) => said.push(t));
+    assert.match(said[0], /MERGE FAILED at "reverted", and an ancestor test cannot tell a merge that still stands from one that was reverted/);
+    assert.doesNotMatch(said[0], /never merged this branch|no merge commit came out/);
   });
 }
 
@@ -331,7 +335,7 @@ test('t3022: _settleCandidateAtBoot — a merge reverted and then restored by a 
   assert.deepStrictEqual([c.f.one().closedOut, c.f.one().mergeError, c.f.landed().length], [true, undefined, 1]);
 });
 
-test('t3022: _candidateRunElsewhere — a candidate row whose checkout another live process owns is left alone with its checkout, and taken up once that owner is gone', async () => {
+test('t3022: _candidateRunElsewhere, _tellCandidateElsewhere — a candidate row whose checkout another live process owns is left alone with its checkout, and taken up once that owner is gone', async () => {
   const c = await stopped('suite');
   await owned(c, c.scratchDir, LIVE);
   const edited = path.join(c.repo.dir, 'base.txt');
@@ -341,10 +345,18 @@ test('t3022: _candidateRunElsewhere — a candidate row whose checkout another l
   await c.boot();
   assert.deepStrictEqual([c.f.one(), c.built.length, fs.existsSync(c.scratchDir)], [row, 1, true]);
   assert.strictEqual(infos(c, /another-mac is testing its merge in .* left alone/).length, 1);
+  const waitNotices = () => c.f.gated.filter((g) => g.target === 'lead' && g.body.startsWith('[ticket t1 MERGE WAITING]')).map((g) => g.body);
   await c.retries.scheduled.shift().fn();
   assert.deepStrictEqual([c.f.one(), c.built.length, c.retries.scheduled.length], [row, 1, 1], 'still owned: looked at again later');
+  assert.strictEqual(waitNotices().length, 1, 'told once, not at every look');
+  for (const part of ['Clodex process 1 on another-mac', c.scratchDir, await c.ownerFile(c.scratchDir), new Date(JSON.parse(LIVE).owner.deadline).toISOString()]) assert.ok(waitNotices()[0].includes(part), `${part}\n${waitNotices()[0]}`);
   fs.writeFileSync(edited, before);
   await owned(c, c.scratchDir, DEAD);
+  const requeue = c.f.m._requeueOneWaiting;
+  c.f.m._requeueOneWaiting = async () => { throw new Error('the board could not be read'); };
+  await c.retries.scheduled.shift().fn();
+  c.f.m._requeueOneWaiting = requeue;
+  assert.deepStrictEqual([c.built.length, c.retries.scheduled.length, c.f.m._candidatesElsewhere.size], [1, 1, 1], 'a throw keeps the watch');
   await c.retries.scheduled.shift().fn();
   await c.f.m._mergeChain;
   assert.deepStrictEqual([c.built.length, c.retries.scheduled.length], [2, 0]);

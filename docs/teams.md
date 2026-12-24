@@ -596,14 +596,35 @@ full suite there. The row waits as `testing-candidate`. The outcomes:
   the file of the failing output. The trunk did not move, so nothing is reverted.
 - **Undecided** (two reds with no test in common, no `TOTALS` line, zero tests, a
   timeout, a slow gate that trips twice): nothing is merged and the lead gets
-  `merge: candidate-undecided` with the evidence.
+  `merge: candidate-undecided` with the evidence. `task retry` runs it again.
 - **The trunk moved** during the run, or a suite now runs in the root checkout:
   the tested merge is discarded, built again on the new tip and tested from zero,
   at most three times; then the lead gets `merge: trunk-moved` or
-  `merge: root-suite`. The count is kept on the ticket (`mergeCandidate.rebuilds`)
+  `merge: root-suite`, naming that limit, the last base and the tip. The ACCEPT
+  stands, and `task retry` enters the lane again with the count at zero.
+  The count is kept on the ticket (`mergeCandidate.rebuilds`)
   across a restart and a wait; a wait behind a merge hold does not add to it.
+- **The trunk was already red**: when every test that fails in both runs is on
+  record as failing on the commit the merge was built on, the ticket is not sent
+  back; the lead gets `merge: trunk-red` and can `task retry` once it is fixed.
 - **The root checkout is dirty or on another branch** at the publish: nothing is
   merged and the lead gets `merge: dirty` or `merge: not-on-trunk`.
+
+What the lead does while the candidate is tested:
+
+- `task reject`, `task respec` and `task cancel` stop the run, on this machine or
+  on a runner, remove the scratch checkout and its owner file, and merge nothing;
+  nothing is escalated. A respec here also reopens the ticket as a rework round on
+  the same branch, with the new spec as the rework text. In the moment the tested
+  merge is being published, respec and cancel are refused.
+- `task accept` is refused, saying that the merge is being tested.
+
+One merge runs at a time. An accepted ticket behind another waits as `queued`, with
+the ticket ahead of it in `mergeWaitingHold` (`ticket`, `team`), and its row says
+`accepted: waiting on <ticket>'s merge`. That holds however it came back to the
+queue: after a suite lock, after a hold or after a restart. A ticket that waited
+behind a hold keeps that hold in `mergeWaitingHold.parked`, so the lead is not told
+again if the same hold still stands.
 
 A restart in the middle of a merge is settled at the next start from
 `mergeCandidate` and git alone, with no hold, no revert and never a second merge
@@ -612,11 +633,11 @@ of the same work:
 | found at the start | what the loop does |
 |---|---|
 | the tested merge is on the trunk, the ticket is not closed out | finishes the close-out; the MERGED notice says it was completed after a restart |
-| the tested merge was published and later reverted on the trunk | announces nothing and removes nothing; the lead gets `merge: candidate-record` with the reverting commit |
+| the tested merge was published and later reverted on the trunk | announces nothing and removes nothing; the lead gets `merge: reverted` with the reverting commit |
 | tested green, not published, the trunk still at its base | publishes it and closes out |
 | tested green, the trunk moved | discards it, builds and tests again; counts as one of the three rebuilds |
 | the suite was running | builds and tests again; the ACCEPT stands and the rebuilds made so far still count |
-| the suite was running, and another live Clodex owns the checkout | leaves the row and the checkout alone, looks again every thirty seconds, and builds and tests again once that owner is gone |
+| the suite was running, and another live Clodex owns the checkout | leaves the row and the checkout alone, tells the lead once (pid, checkout, owner file, deadline), looks again every thirty seconds, and builds and tests again once that owner is gone |
 | waiting (`queued`, `testing-candidate`, `suite-in-flight` or `trunk-held`) with no tested merge, the branch already on the trunk | merges nothing; the lead gets `merge: merge` saying `already-merged` |
 | the ticket was rejected or cancelled | discards it, nothing merged |
 | the branch moved after the review | discards it, nothing merged; the lead gets `merge: moved` |
@@ -1908,7 +1929,7 @@ Every escalation the loop sends the lead also writes one `escalated` event on th
 
 A seat or reviewer spawn the loop makes for a ticket (first dispatch, `task assign`, a rework replacement, the cold reviewer) that fails because the CLI did not resolve on PATH (`resolved=NOT FOUND on PATH` in the spawn error, as during a CLI self-update) is tried again up to 3 more times, 2 s, 5 s and 10 s apart, with the same seat name, branch and tree; any other spawn failure is not retried. A success after a retry logs `started on attempt <n>`; once the retries run out the existing failure path runs and its text adds `— <n> attempts made`.
 
-`[agent:task retry <id>]` (lead only, no body) re-runs the step a ticket escalated at before any verdict for its round: `review: spawn` spawns the reviewer again on the recorded branch, head and diff, and a verify hold whose check could not run (recovery `infra`) re-enters verify; the loop then carries on by itself (verdict, merge, post-merge suite). Those escalation notices end with `To run this step again: [agent:task retry <id>]`. A branch head that moved since the review diff was written, or a round with no diff recorded, re-runs from verify instead, and the ack says so. It refuses a ticket that is not escalated, a step it does not cover (naming the verb that applies: `task verify` or `task unhold` for `merge: unverified`, `task accept`/`task reject` for any other merge failure, `task verify` for `verify: box`, the hold's own recovery for other verify holds), a branch or tree that is gone, and a ticket whose reviewer or verify is already running. It records a `retry` event (`by`, `step`, and `from: 'verify'` when it re-ran verify) and tears nothing down.
+`[agent:task retry <id>]` (lead only, no body) re-runs the step a ticket escalated at before any verdict for its round: `review: spawn` spawns the reviewer again on the recorded branch, head and diff, and a verify hold whose check could not run (recovery `infra`) re-enters verify; after an ACCEPT in the `candidate` lane, `merge: trunk-moved`, `merge: root-suite`, `merge: trunk-red` and `merge: candidate-undecided` queue the merge again with no rebuild used, on the same ACCEPT; the loop then carries on by itself (verdict, merge, post-merge suite). Those escalation notices end with `To run this step again: [agent:task retry <id>]`. A branch head that moved since the review diff was written, or a round with no diff recorded, re-runs from verify instead, and the ack says so. It refuses a ticket that is not escalated, a step it does not cover (naming the verb that applies: `task verify` or `task unhold` for `merge: unverified`, `task accept`/`task reject` for a merge failure other than those four, `task verify` for `verify: box`, the hold's own recovery for other verify holds), a branch or tree that is gone, and a ticket whose reviewer or verify is already running. It records a `retry` event (`by`, `step`, and `from: 'verify'` when it re-ran verify) and tears nothing down.
 
 The ticket watch is separate from that watchdog: `watchdogMs` measures how long a seat has been quiet, while `watchMs` (team.json, default 60 min) is wall-clock time since the step. On every `task start`, `task assign` and lead rework round (a reject or a follow-up reject), the loop drops any earlier watch it set for that ticket and arms one `for <id> in <N>m` reminder on the lead, stored with `by: 'ticket-loop'`, so a seat that stays busy without closing still reaches the lead. `task done` drops that watch and leaves the lead's own `for <id>` reminders alone; accept and cancel drop every reminder bound to the ticket. The watch is re-armed on every re-delivery of the work, the lead's or the loop's own (a review REWORK, a suite-red or slow-gate reopen).
 

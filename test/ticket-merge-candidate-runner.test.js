@@ -40,6 +40,30 @@ test('t3018: _boxDecide — a candidate suite tells the runner the candidate and
   assert.deepStrictEqual(sent, [{ kind: 'post-merge', inScratch: true, env: { TEAM: 'x', CLODEX_MERGE_SHA: c.built[0].sha, CLODEX_MERGE_BASE: c.before } }]);
 });
 
+test('t3024: _cancelBoxRuns — a reject during a candidate suite on the runner cancels its job; a reconcile or a runner change before that does not', async () => {
+  const { c } = routed('candidate');
+  const { f } = c;
+  f.deps.boxDecideGuardMs = 4000;
+  const cancelled = [];
+  let submitted = null;
+  const there = new Promise((r) => { submitted = r; });
+  const client = f.deps.getSuiteClient();
+  f.deps.getSuiteClient = () => ({
+    ...client,
+    run: (o) => new Promise(() => { o.onSubmitted({ jobId: 'j1' }); submitted(); }),
+    cancel: async (peer, id) => { cancelled.push(id); return { ok: true }; },
+  });
+  const done = c.run();
+  await there;
+  f.m._reconcileTickets(f.team);
+  f.m._cancelBoxRuns(f.team, 'gate-off', f.team);
+  await new Promise(setImmediate);
+  assert.deepStrictEqual([cancelled, f.one().mergeWaiting], [[], 'testing-candidate'], 'ENTER: the job still runs');
+  f.m._taskReject(f.m.sessions.get('lead'), f.team, { type: 'task', sub: 'reject', id: 't1', body: 'not yet' }, () => {});
+  await done;
+  assert.deepStrictEqual([cancelled, f.one().state, f.one().mergeWaiting, f.masterHead(), f.esc().length, c.scratch()], [['j1'], 'open', undefined, c.before, 0, [1, 0]]);
+});
+
 test('t3018: in the post lane the post-merge suite and a re-verify tell the runner the merge and its first parent', async () => {
   const { c, sent } = routed('post', { results: [undecided()] });
   await c.run();
