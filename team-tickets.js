@@ -508,7 +508,7 @@ const CHAIN_ASK_OWNER_MS = 24 * 60 * 60 * 1000;
 const SLOW_GATE_FIX = 'These are tests a file your branch changed contains, and each ran past the six-second '
   + 'bar. Nothing asserted wrong: inject the clock or the timeout constant through a seam, '
   + 'or list the test in test/slow-tests.json with the mechanism it genuinely waits on.';
-const LOCK_REFUSED_RE = /^run-tests: (?:another suite run is already going|could not (?:take|reclaim|return|join|create) )/;
+const NEVER_RAN_RE = /^run-tests: (?:another suite run is already going|could not (?:take|reclaim|return|join|create|start) )/;
 const RUNNER_USABLE_BOX = new Set(['ready', 'building', 'can-build']);
 const SLOTS_HELD_TEXT = new Map([['alone', 'a job running alone'], ['draining', 'draining'], ['fenced', 'fenced for a restart'], ['maintenance', 'maintenance pass']]);
 const runnerBoxSince = (at) => `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
@@ -10665,7 +10665,7 @@ function createTicketMethods(deps, shared) {
           ? `the runner printed no "TOTALS: <n> pass, <n> fail, <n> tests" line on stdout (exit ${res.code}) — ${hung.slice(0, 300)}`
           : `the runner printed no "TOTALS: <n> pass, <n> fail, <n> tests" line on stdout (exit ${res.code}) — last stdout line: ${last.slice(0, 300)}`
             + (note ? `; last runner note: ${note.slice(0, 300)}` : '');
-        if (note && LOCK_REFUSED_RE.test(note)) out.neverRan = true;
+        if (note && NEVER_RAN_RE.test(note)) out.neverRan = true;
         out.output = text;
         return out;
       }

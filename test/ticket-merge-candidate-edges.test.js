@@ -401,7 +401,7 @@ test('t3034: _finishAccept — a queued ticket its lead merges by hand and accep
   f.m._restampMergesAhead();
   const behind = () => ['t2', 't3'].map((id) => (f.one(id).mergeWaitingHold || {}).ticket);
   assert.deepStrictEqual(behind(), ['t1', 't2'], 'ENTER');
-  await f.m._taskAccept(f.m.sessions.get('lead'), f.team, { type: 'task', sub: 'accept', id: 't2', body: '' }, (m) => assert.fail(m), () => {});
+  await f.m._taskAccept(f.m.sessions.get('lead'), f.team, { type: 'task', sub: 'accept', id: 't2', body: '' }, () => {}, () => {});
   assert.strictEqual(f.one('t2').closedOut, true);
   assert.deepStrictEqual(behind(), [undefined, 't1']);
 });

@@ -117,15 +117,14 @@ test('t3027: homeRunNext — the notice of a trunk run on this host does not pro
 });
 
 for (const [what, over] of [
-  ['the runner gives up its wait for the suite lock', { pre: 'lockRefused' }],
-  ['the runner could not be spawned', { pre: 'red', onTrunk: (c) => { if (c.trunkRuns().length === 1) throw new Error('spawn EAGAIN'); } }],
+  ['the runner gives up its wait for the suite lock', { onTrunk: (c) => { if (c.trunkRuns().length === 1) fs.writeFileSync(`${c.trunkRuns()[0].cwd}/scripts/run-tests.js`, SUITE_STUBS.lockRefused); } }],
+  ['the runner could not be spawned', { onTrunk: (c) => { if (c.trunkRuns().length === 1) throw new Error('spawn EAGAIN'); } }],
 ]) {
   test(`t3034: _trunkUnderRed — ${what}: no test ran, so the trunk is measured again by the next double red`, async () => {
-    const c = candidateFixture(['red'], over);
+    const c = candidateFixture(['red'], { ...over, pre: 'red' });
     await c.run();
     assert.match(toHand(c), /gave no usable result: /);
     assert.deepStrictEqual([c.trunkRuns().length, fs.existsSync(`${c.repo.dir}/.git/clodex/merge-holds/history.jsonl`)], [1, false]);
-    fs.writeFileSync(`${c.repo.dir}/scripts/run-tests.js`, SUITE_STUBS.red);
     c.f.tstore.save(c.f.team.root, [{ ...c.f.one(), state: 'done', verdict: 'ACCEPT', sentBackBy: undefined }]);
     await c.run();
     assert.deepStrictEqual([c.candidateRuns().length, c.trunkRuns().length], [4, 2]);
@@ -133,8 +132,8 @@ for (const [what, over] of [
   });
 }
 
-test('t3034: LOCK_REFUSED_RE — it matches each refusal the runner writes before its first test', () => {
-  const [, re] = /const LOCK_REFUSED_RE = \/(.+)\/;\n/.exec(fs.readFileSync(require.resolve('../team-tickets'), 'utf8'));
+test('t3034: NEVER_RAN_RE — it matches each refusal the runner writes before its first test', () => {
+  const [, re] = /const NEVER_RAN_RE = \/(.+)\/;\n/.exec(fs.readFileSync(require.resolve('../team-tickets'), 'utf8'));
   const runner = fs.readFileSync(require.resolve('../scripts/run-tests.js'), 'utf8');
   const said = [...runner.matchAll(/(?:refuse|die)\(['`]((?:could not|another suite)[^'`$]*)/g)].map((m) => m[1]);
   assert.ok(said.length >= 8 && said.some((s) => s.startsWith('another suite')), said.join('\n'));
