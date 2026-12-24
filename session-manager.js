@@ -4888,6 +4888,7 @@ function createSessionManager(deps) {
             name, type: entry.type, cwd: entry.cwd, team: this.teamNameOf(name, entry.cwd),
           };
         }
+        this._dropSeatTmp(name);
         if (this._wireTelemetry) this._wireTelemetry.renameSession(name, newName);
         if (typeof renameSeatRow === 'function') {
           try { await renameSeatRow(name, newName); } catch (e) {
@@ -6051,6 +6052,10 @@ function createSessionManager(deps) {
       }
     }
 
+    _dropSeatTmp(name) {
+      try { removeSeatTmp({ root: REGISTRY_DIR, name }); } catch (e) { log.warn('session', `${name}: temp folder not removed (${e.message})`); }
+    }
+
     forgetSeatFiles(name, rec) {
       try {
         if (rec && rec.class === 'assistant') {
@@ -6059,7 +6064,7 @@ function createSessionManager(deps) {
           for (const f of r.failed) log.warn('session', `forget ${name}: ${f.path} not removed (${f.error})`);
           return;
         }
-        try { removeSeatTmp({ root: REGISTRY_DIR, name }); } catch (e) { log.warn('session', `forget ${name}: temp folder not removed (${e.message})`); }
+        this._dropSeatTmp(name);
         fs.unlinkSync(clientTokenPathFor(REGISTRY_DIR, name));
       } catch (e) {
         if (!e || e.code !== 'ENOENT') log.warn('session', `forget ${name}: seat files not removed (${e && e.message})`);
@@ -6368,6 +6373,7 @@ function createSessionManager(deps) {
       this._settlePermNotes(s, 'seat gone');
       if (s.needsAttention) this._setAttention(s, null);
       this.sessions.delete(name);
+      if (s.agentType && !getPersistence().get(name)) this._dropSeatTmp(name);
       const live = new Set(this.sessions.keys());
       try { this._intentDeduper.prune(live); this._activity.prune(live); } catch {}
       if (this._reportCache) { try { this._reportCache.delete(name); } catch {} }

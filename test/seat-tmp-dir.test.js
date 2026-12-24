@@ -7,7 +7,7 @@ const cp = require('child_process');
 const { createCliHooks } = require('../cli-hooks');
 const { pathFor } = require('../clodex-paths');
 const { seatTmpDir, removeSeatTmp } = require('../credential-sandbox');
-const { removeSeat } = require('../seat-layout');
+const { removeSeat, sweepSeatTmp, migrateSeatLayout } = require('../seat-layout');
 const { mk } = require('./lib/session-fixtures');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { HOOK_SPAWN } = require('./lib/hook-run');
@@ -119,4 +119,73 @@ test('seat temp folder: forgetSeatFiles deletes it for a non-assistant record', 
   mk({ REGISTRY_DIR: root, log }).forgetSeatFiles('ana', { name: 'ana', type: 'claude' });
   assert.strictEqual(fs.existsSync(dir), false);
   assert.deepStrictEqual(warnings, []);
+});
+
+function seedSeatTmp(t, ...names) {
+  const root = mkTmpRoot('seat-tmp-root-');
+  const dirs = names.map((name) => seatTmpDir({ root, name }));
+  t.after(() => fs.rmSync(path.dirname(dirs[0]), { recursive: true, force: true }));
+  for (const d of dirs) fs.mkdirSync(d, { recursive: true });
+  return { root, dirs };
+}
+
+function exitHarness(root, records) {
+  const warnings = [];
+  const log = { info() {}, debug() {}, error() {}, warn: (...a) => warnings.push(a) };
+  const persistence = {
+    list: () => [...records.values()],
+    get: (n) => records.get(n) || null,
+    remove: (n) => records.delete(n),
+    rename: (n, to) => { records.set(to, { ...records.get(n), name: to }); records.delete(n); return true; },
+    upsert: (e) => records.set(e.name, e),
+    snapshotSeat() {},
+  };
+  const m = mk({ REGISTRY_DIR: root, log, getPersistence: () => persistence });
+  return { m, warnings };
+}
+
+test('seat temp folder: a rename removes the folder under the old name', { skip }, async (t) => {
+  const { root, dirs: [dir] } = seedSeatTmp(t, 'ana');
+  const { m } = exitHarness(root, new Map([['ana', { name: 'ana', type: 'claude', cwd: root }]]));
+  m.create = async () => {};
+  const out = await m.rename('ana', 'bea');
+  assert.strictEqual(out.ok, true, JSON.stringify(out));
+  assert.strictEqual(fs.existsSync(dir), false);
+});
+
+test('seat temp folder: a killed seat loses it at process exit, a respawn kill keeps it', { skip }, async (t) => {
+  const { root, dirs: [gone, kept] } = seedSeatTmp(t, 'ana', 'bea');
+  const records = new Map(['ana', 'bea'].map((name) => [name, { name, type: 'claude' }]));
+  const { m } = exitHarness(root, records);
+  for (const [name, respawn] of [['ana', false], ['bea', true]]) {
+    m.sessions.set(name, { name, agentType: 'claude', stream: { kill() {} } });
+    await m.kill(name, { respawn });
+  }
+  assert.strictEqual(fs.existsSync(gone), true);
+  m._cleanup('ana');
+  m._cleanup('bea');
+  assert.deepStrictEqual([...m.sessions.keys()], []);
+  assert.strictEqual(fs.existsSync(gone), false);
+  assert.strictEqual(fs.existsSync(kept), true);
+});
+
+test('seat temp folder: the start sweep removes only unrecorded seat folders of this parent', { skip }, () => {
+  for (const sweep of [
+    (root, names, base) => sweepSeatTmp({ root, names, base }),
+    (root, names, base) => migrateSeatLayout({ root, names, seatTmpBase: base }),
+  ]) {
+    const root = mkTmpRoot('seat-tmp-root-');
+    const base = fs.realpathSync(mkTmpRoot('seat-tmp-base-'));
+    const at = (name, r = root) => seatTmpDir({ root: r, name, base });
+    const parent = path.dirname(at('ana'));
+    const other = at('old', '/another-root');
+    for (const d of [at('ana'), at('old'), other, path.join(parent, 'not a name')]) fs.mkdirSync(d, { recursive: true });
+    const target = mkTmpRoot('seat-tmp-elsewhere-');
+    fs.writeFileSync(path.join(target, 'precious'), 'x');
+    fs.symlinkSync(target, at('link'));
+    sweep(root, ['ana'], base);
+    assert.deepStrictEqual(fs.readdirSync(parent).sort(), ['ana', 'link', 'not a name']);
+    assert.ok(fs.existsSync(other));
+    assert.ok(fs.existsSync(path.join(target, 'precious')));
+  }
 });

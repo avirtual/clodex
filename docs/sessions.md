@@ -371,8 +371,12 @@ with `/` or `~/`; anything else is dropped.
   temp folder, whatever `TMPDIR` the `claude` process carries. The SessionStart
   script creates `/tmp/clodex-<uid>-<data root hash>/<seat>` (0700) and appends
   `export TMPDIR=` to `$CLAUDE_ENV_FILE`; a folder owned by another user is
-  refused. `removeSeat` and `forgetSeatFiles` delete it with the seat; a rename
-  leaves the old one to the system's temp cleanup.
+  refused. `removeSeat` and `forgetSeatFiles` delete it with the seat, a rename
+  deletes the old name's folder, and a seat whose record is gone when its
+  process exits (`kill()`) loses it then. At app start `sweepSeatTmp`, run by
+  `migrateSeatLayout`, deletes the folders under this data root's parent that
+  no session record names; that covers the reviewer-graveyard sweep and the
+  spawn-failure rollbacks, the former one start late because it runs after.
 - **Read confinement.** `sandbox.filesystem.denyRead` and
   `sandbox.credentials.files` (mode `deny`) list the template's paths plus
   Clodex's own token files, always: `<data>/cli/contexts.json` (and
