@@ -103,7 +103,7 @@ The suite token is refused here as on every non-suite route.
   `teamId`, `records` listing every record scope on the node and `inbox: true`.
   It reads every record scope, as the unscoped operator path did before; the
   inbox is served, as `/api/inbox` already is.
-- The same token from the `?token=` query or the `clodex_remote_token` cookie
+- The same token from the `?token=` query, or the phone session cookie it seeds
   (the viewer and phone forms) is not the peer principal: its `hello` keeps
   `client`, `grants`, `records` and `inbox` `null` and carries no `unscoped`,
   as before. A web-frontend token or any other secret is 401.
@@ -177,8 +177,8 @@ request fetches it through `holds` and matches it by `id` and `fingerprint`.
 
 ## What a client token cannot do
 
-- It is accepted from the `Authorization: Bearer` header only. In `?token=` or
-  the `clodex_remote_token` cookie it is 401, and it never seeds that cookie.
+- It is accepted from the `Authorization: Bearer` header only. In `?token=`
+  it is 401; a cookie is never read as a token, and it never seeds the phone session cookie.
 - A revoked or unknown `opc_` token is 401, even on a loopback node with no
   operator token.
 - A non-loopback node with no operator token and no insecure override answers

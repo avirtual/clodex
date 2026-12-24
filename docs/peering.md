@@ -32,6 +32,16 @@ built in remote-wiring.js · **consumer protocol** → peer-client.js ·
   refuses a non-loopback bind with no token (503) unless
   `CLODEX_REMOTE_INSECURE=1`. Every endpoint that reads a JSON body answers
   415 unless the body is `application/json`.
+  The phone page signs in once with `/?token=`; the node then issues a random
+  32-byte session id as the cookie `clodex_remote_session_<port>` (HttpOnly,
+  SameSite=Strict, Secure behind https), never the token, and keeps only a
+  SHA-256 of each id in `~/.clodex/phone-sessions.json` (0600, the last 50)
+  beside a hash of the token, so a session survives a node restart and ends when
+  the token changes. A browser sends cookies to every port of a host name, so
+  the port in the name keeps two nodes on one host from signing each other out,
+  and the value is a credential for this node only. A cookie is never read as
+  the token itself: the pre-upgrade `clodex_remote_token` cookie is refused and
+  the phone is asked for the token once.
 - **A headless node should read its tokens from files.** On Linux
   `/proc/<pid>/environ` keeps the environment a process was started with for its
   whole life, readable by every process of the same user, seats included.

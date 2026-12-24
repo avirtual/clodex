@@ -1,7 +1,4 @@
 'use strict';
-// remote-phone-session.test.js — the phone page's cookie is a random session id,
-// never the node's wire token: what the `?token=` hit issues, what the node
-// stores under its home, and which cookies sign a request in.
 
 const { test } = require('node:test');
 const assert = require('node:assert');

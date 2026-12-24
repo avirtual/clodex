@@ -37,7 +37,6 @@ function req(port, pathname, opts = {}) {
   });
 }
 
-// The `name=value` pair of the session cookie a `?token=` hit issued.
 function sessionCookie(res) {
   return String(res.headers['set-cookie'][0]).split(';')[0];
 }
