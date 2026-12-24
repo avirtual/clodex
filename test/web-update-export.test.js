@@ -233,7 +233,11 @@ test('session export: the page is handed a download with the desktop export\'s b
   assert.strictEqual(got.status, 200);
   assert.match(got.disposition, new RegExp(`^attachment; filename="${name}"`));
   assert.match(got.body, /four — чотири/);
-  assert.strictEqual(got.body, fs.readFileSync(saved, 'utf8'));
+  const unstamped = (md) => {
+    assert.match(md, /Exported: \d{4}-\S+\*/);
+    return md.replace(/Exported: \S+\*/, 'Exported: <now>*');
+  };
+  assert.strictEqual(unstamped(got.body), unstamped(fs.readFileSync(saved, 'utf8')));
 });
 
 test('session export: a failed export answers the reason and hands the page no download', async (t) => {
