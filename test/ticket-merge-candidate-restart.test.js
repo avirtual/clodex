@@ -334,12 +334,16 @@ test('t3022: _settleCandidateAtBoot — a merge reverted and then restored by a 
 test('t3022: _candidateRunElsewhere — a candidate row whose checkout another live process owns is left alone with its checkout, and taken up once that owner is gone', async () => {
   const c = await stopped('suite');
   await owned(c, c.scratchDir, LIVE);
+  const edited = path.join(c.repo.dir, 'base.txt');
+  const before = fs.readFileSync(edited, 'utf8');
+  fs.writeFileSync(edited, 'an edit the merge gates refuse\n');
   const row = c.f.one();
   await c.boot();
   assert.deepStrictEqual([c.f.one(), c.built.length, fs.existsSync(c.scratchDir)], [row, 1, true]);
   assert.strictEqual(infos(c, /another-mac is testing its merge in .* left alone/).length, 1);
   await c.retries.scheduled.shift().fn();
   assert.deepStrictEqual([c.f.one(), c.built.length, c.retries.scheduled.length], [row, 1, 1], 'still owned: looked at again later');
+  fs.writeFileSync(edited, before);
   await owned(c, c.scratchDir, DEAD);
   await c.retries.scheduled.shift().fn();
   await c.f.m._mergeChain;
