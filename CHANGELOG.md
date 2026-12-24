@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
+- Operator assistant: switching acting off or pressing Stop now also halts a send or a permission answer that was in its final check, and a turn that has received a lead's reply sends nothing further.
 
 ## 5.285.0 — 2026-12-24
 
