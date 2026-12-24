@@ -331,7 +331,10 @@ function registerIpcHandlers(deps) {
   });
 
   handle('team:deleteCheck', (_e, team) => {
-    try { return teamDeleteCheck(team); }
+    try {
+      const check = teamDeleteCheck(team);
+      return check.ok ? { ...check, dir: path.join(teamsDir, team) } : check;
+    }
     catch (err) { return { ok: false, error: err.message }; }
   });
 

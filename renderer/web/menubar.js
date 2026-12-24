@@ -21,6 +21,7 @@
 // only by build/build-web.js.
 
 const { menuRows: testBoxMenuRows } = require('../../suite-activity-view');
+const { DELETE_FAILED_TITLE, teamInUseDialog, deleteTeamDialog, boxNotStoppedDialog } = require('../../team-delete-text');
 
 const BAR_H = 30; // px — kept in sync with the .has-web-menubar offset in styles.css
 
@@ -487,17 +488,39 @@ function buildTeamsMenu(ctx) {
       let names = [];
       try { const r = await ctx.teamNames(); names = (r && r.names) || []; } catch { names = []; }
       const rows = [];
+      const deletable = [];
       for (const name of names) {
         let ok = false;
         try { const g = await ctx.teamGet(name); ok = !!(g && g.ok); } catch { ok = false; }
         if (ok) rows.push({ label: name, run: () => ctx.emit('request-open-team-roles', name) });
         else rows.push({ label: `${name} — not loaded`, disabled: true });
+        deletable.push({ label: ok ? name : `${name} — not loaded`, run: () => confirmDeleteTeam(ctx, name) });
       }
       if (!names.length) rows.push({ label: '(no teams)', disabled: true });
       rows.push({ sep: true }, { label: 'Create Team…', run: () => ctx.emit('request-open-team-create') });
+      rows.push(deletable.length
+        ? { label: 'Delete Team…', submenu: () => deletable }
+        : { label: 'Delete Team…', disabled: true });
       return rows;
     },
   };
+}
+
+async function confirmDeleteTeam(ctx, name) {
+  const failed = (error) => ctx.messageBox({ type: 'error', buttons: ['OK'], message: DELETE_FAILED_TITLE, detail: error });
+  const call = async (fn) => {
+    try { return (await fn(name)) || { ok: false, error: 'no reply' }; } catch (e) { return { ok: false, error: e.message }; }
+  };
+  const check = await call(ctx.teamDeleteCheck);
+  if (!check.ok) { await failed(check.error); return; }
+  if (check.loaded && (check.seats.length || check.tickets.length)) {
+    await ctx.messageBox(teamInUseDialog(name, check));
+    return;
+  }
+  if (await ctx.messageBox(deleteTeamDialog(name, check.dir, check)) !== 0) return;
+  const r = await call(ctx.teamDelete);
+  if (!r.ok) { await failed(r.error); return; }
+  if (r.box && r.box.downError) await ctx.messageBox(boxNotStoppedDialog(r.box));
 }
 
 // The target of a workspace switch: THIS page's query with `workspace` swapped,
@@ -579,6 +602,9 @@ function mount(shim) {
       if (!api.teamGet) return null;
       try { return await api.teamGet(name); } catch { return null; }
     },
+    teamDeleteCheck: (name) => api.teamDeleteCheck(name),
+    teamDelete: (name) => api.teamDelete(name),
+    messageBox: (opts) => shim.messageBox(opts),
   };
   const menus = buildMenus(ctx);
 

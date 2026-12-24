@@ -504,14 +504,14 @@ function showMenu(menuId, items) {
   document.addEventListener('keydown', onKey, true);
 }
 
-function showDialog(dialogId, kind, opts) {
+function showDialog(dialogId, kind, opts, send = (value) => frameSend({ t: 'dialog-reply', dialogId, value })) {
   let replied = false;
   const reply = (value) => {
     if (replied) return;
     replied = true;
     bg.remove();
     document.removeEventListener('keydown', onKey, true);
-    frameSend({ t: 'dialog-reply', dialogId, value: value != null ? value : null });
+    send(value != null ? value : null);
   };
   const onKey = (e) => { if (e.key === 'Escape') reply(null); };
 
@@ -567,6 +567,12 @@ function showDialog(dialogId, kind, opts) {
   document.addEventListener('keydown', onKey, true);
 }
 
+function messageBox(opts) {
+  return new Promise((resolve) => {
+    showDialog(null, 'message', opts, (value) => resolve(value ? value.response : opts.cancelId || 0));
+  });
+}
+
 function mkButtons(modal) {
   const row = document.createElement('div');
   row.className = 'clx-modal-btns';
@@ -613,6 +619,6 @@ function emit(channel, ...args) { dispatchEvent(channel, args); }
 function appVersion() { return (welcomeInfo && welcomeInfo.appVersion) || null; }
 
 module.exports = {
-  start, emit, toast, invoke, rewriteExternalUrl, unreachableProxyUrl, wirescopeBase, appVersion,
+  start, emit, toast, messageBox, invoke, rewriteExternalUrl, unreachableProxyUrl, wirescopeBase, appVersion,
   isLoopbackHost, browserSharesEngineHost, refuseExternalUrl,
 };

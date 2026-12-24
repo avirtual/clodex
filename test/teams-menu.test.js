@@ -901,15 +901,18 @@ test('the web Teams menu mirrors the desktop, including the never-null rule', as
   const { ctx: emptyCtx } = webCtx([]);
   const emptyRows = await buildWebTeamsMenu(emptyCtx).items();
   assert.deepStrictEqual(emptyRows.filter((r) => !r.sep).map((r) => r.label),
-    ['(no teams)', 'Create Team…'],
+    ['(no teams)', 'Create Team…', 'Delete Team…'],
     'zero teams still offers the create route');
+  const none = emptyRows.find((r) => r.label === 'Delete Team…');
+  assert.strictEqual(none.disabled, true);
+  assert.strictEqual(none.submenu, undefined);
 
   const { ctx, emits } = webCtx(['broken', 'good'], new Set(['broken']));
   const menu = buildWebTeamsMenu(ctx);
   assert.strictEqual(menu.label, 'Teams');
   const rows = (await menu.items()).filter((r) => !r.sep);
   // ENTER: pin the whole row set before asserting on individual ones.
-  assert.deepStrictEqual(rows.map((r) => r.label), ['broken — not loaded', 'good', 'Create Team…']);
+  assert.deepStrictEqual(rows.map((r) => r.label), ['broken — not loaded', 'good', 'Create Team…', 'Delete Team…']);
   assert.strictEqual(rows[0].disabled, true);
 
   rows[1].run();
@@ -928,7 +931,7 @@ test('the web Teams menu re-reads on every open, so a new team is never missing'
   };
   const menu = buildWebTeamsMenu(ctx);
   assert.deepStrictEqual((await menu.items()).filter((r) => !r.sep).map((r) => r.label),
-    ['one', 'Create Team…']);
+    ['one', 'Create Team…', 'Delete Team…']);
 
   // Flip BOTH inputs: a name added, and an existing name's manifest gone bad. A
   // per-name result cached across opens would still pass on the names alone,
@@ -984,4 +987,68 @@ test('a create failure after Cancel still reaches the operator', async () => {
   settle({ ok: false, error: 'boom' });
   for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
   assert.ok(toasts.some((t) => t.includes('boom')), `a toast carries the failure; got ${JSON.stringify(toasts)}`);
+});
+
+function webDelete(check, { answer = 0, result = { ok: true } } = {}) {
+  const calls = [];
+  const shown = [];
+  const ctx = {
+    emit: () => {},
+    teamNames: async () => ({ ok: true, names: ['alpha', 'beta'] }),
+    teamGet: async (n) => ({ ok: n !== 'beta' }),
+    teamDeleteCheck: async () => check,
+    teamDelete: async (name) => { calls.push(name); return result; },
+    messageBox: async (opts) => { shown.push(opts); return opts.buttons.length > 1 ? answer : 0; },
+  };
+  const click = async (i) => {
+    const rows = await buildWebTeamsMenu(ctx).items();
+    const del = rows.find((r) => r.label === 'Delete Team…');
+    await del.submenu()[i].run();
+  };
+  return { ctx, calls, shown, click };
+}
+
+const CLEAN_CHECK = { ok: true, loaded: true, seats: [], tickets: [], saved: 0, root: '/proj/a', dir: '/t/alpha' };
+
+test('the web Delete Team… submenu lists a row per team, labelled like the desktop', async () => {
+  const { ctx } = webDelete(CLEAN_CHECK);
+  const rows = await buildWebTeamsMenu(ctx).items();
+  const del = rows.find((r) => r.label === 'Delete Team…');
+  assert.deepStrictEqual(del.submenu().map((r) => r.label), ['alpha', 'beta — not loaded']);
+});
+
+test('web delete of a team in use shows the reason and never calls teamDelete', async () => {
+  const d = webDelete({ ...CLEAN_CHECK, seats: ['a'] });
+  await d.click(0);
+  assert.strictEqual(d.shown.length, 1);
+  assert.strictEqual(d.shown[0].message, 'Team "alpha" is in use');
+  assert.strictEqual(d.shown[0].detail, 'Live seats: a. Retire the seats, then delete.');
+  assert.deepStrictEqual(d.calls, []);
+});
+
+test('web delete: Cancel is the default and never calls teamDelete', async () => {
+  const d = webDelete(CLEAN_CHECK, { answer: 1 });
+  await d.click(0);
+  const [box] = d.shown;
+  assert.deepStrictEqual([box.message, box.buttons, box.defaultId, box.cancelId],
+    ['Delete team "alpha"?', ['Delete', 'Cancel'], 1, 1]);
+  assert.match(box.detail, /^Removes \/t\/alpha /);
+  assert.deepStrictEqual(d.calls, []);
+});
+
+test('web delete: Delete calls teamDelete once with the team name', async () => {
+  const d = webDelete(CLEAN_CHECK);
+  await d.click(0);
+  assert.deepStrictEqual(d.calls, ['alpha']);
+  assert.strictEqual(d.shown.length, 1);
+});
+
+test('web delete shows a failure, and warns about a box that did not stop', async () => {
+  const failed = webDelete(CLEAN_CHECK, { result: { ok: false, error: 'boom' } });
+  await failed.click(0);
+  assert.deepStrictEqual([failed.shown[1].message, failed.shown[1].detail], ['Delete team failed', 'boom']);
+
+  const stuck = webDelete(CLEAN_CHECK, { result: { ok: true, box: { id: 'team-alpha', downError: 'nope' } } });
+  await stuck.click(0);
+  assert.strictEqual(stuck.shown[1].message, 'Box team-alpha did not stop cleanly');
 });
