@@ -317,6 +317,7 @@ function createOperatorClient({ home, fs, request = null, now = Date.now, timers
       if (a.ticket !== undefined) body.ticket = a.ticket;
       for (const k of ['team', 'seat', 'id', 'fingerprint', 'answer']) if (a.verb === 'answer_permission' && a[k] !== undefined) body[k] = a[k];
       const x = await exchange(token, base, 'POST', `${API}teams/${encodeURIComponent(team)}/acts`, body);
+      if (x.tooLarge) return { ...reply(x, token), op, sent: 'unknown' };
       if (x.status !== 0 || x.badUrl) return { ...reply(x, token), op };
       if (!x.connected) return { ...reply(x, token), op, sent: 'no' };
       for (let i = 0; i < LOOKUP_TRIES; i++) {

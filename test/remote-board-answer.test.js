@@ -89,14 +89,94 @@ test('boardAnswer: a small board is unchanged apart from the counts', () => {
   assert.deepStrictEqual(boardAnswer(rows), { tickets: rows, total: 2, truncated: 0 });
 });
 
-test('boardAnswer: open rows alone over the bound are kept, their text cut', () => {
+const envelope = (out) => Buffer.byteLength(JSON.stringify({ ok: true, team: 'big', ...out }));
+const heavyOpen = (n) => ({
+  ...openRow(n, 20), report: big(`report ${n}`, 20), parked: n % 7 === 0,
+  events: Array.from({ length: 12 }, (_, i) => ({ type: `step-${i}`, at: n * 100 + i })),
+  reworkReasons: [1, 2, 3].map((k) => ({ round: k, reason: big(`reason ${n}/${k}`, 6) })),
+});
+
+test('boardAnswer: open rows alone over the bound are kept, their text cut from the budget and their tails kept', () => {
   const rows = [];
   for (let n = 1; n <= 80; n++) rows.push(openRow(n, 20));
   const out = boardAnswer(rows);
   assert.strictEqual(out.tickets.length, 80);
   assert.strictEqual(out.truncated, 0);
-  assert.ok(Buffer.byteLength(JSON.stringify(out)) <= BOARD_MAX_BYTES);
-  assert.ok(out.tickets.every((t) => t.spec.endsWith('… [cut]')));
+  assert.ok(envelope(out) <= BOARD_MAX_BYTES, `${envelope(out)}`);
+  assert.ok(out.tickets.every((t) => t.spec.endsWith('… [cut]') && t.spec.startsWith('open spec')));
+  assert.deepStrictEqual(out.tickets[0].events, [{ type: 'filed', at: 1 }], 'a short tail is kept whole');
+});
+
+test('boardAnswer: 600 heavy open rows (20 KB spec, 20 KB report, three long reasons, 12 events) all arrive within the bound', () => {
+  const rows = [];
+  for (let n = 1; n <= 600; n++) rows.push(heavyOpen(n));
+  const whole = Buffer.byteLength(JSON.stringify(rows));
+  assert.ok(whole > 16 * 1024 * 1024, `ENTER: the fixture is ${whole} bytes, past every reader cap`);
+  const out = boardAnswer(rows);
+  assert.ok(envelope(out) <= BOARD_MAX_BYTES, `answer ${envelope(out)} over ${BOARD_MAX_BYTES}`);
+  assert.deepStrictEqual(out.tickets.map((t) => t.id), rows.map((t) => t.id), 'every open id present, in order');
+  assert.strictEqual(out.truncated, 0);
+  assert.deepStrictEqual(Object.keys(out.tickets[6]).sort(), ['assignee', 'id', 'parked', 'spec', 'state', 'team'], 'stub rows past the text cut');
+  assert.strictEqual(out.tickets[6].parked, true);
+  assert.ok(out.tickets[6].spec.startsWith('open spec 7 ') && out.tickets[6].spec.endsWith('… [cut]') && Buffer.byteLength(out.tickets[6].spec) <= 256 + Buffer.byteLength('… [cut]'), out.tickets[6].spec);
+});
+
+test('boardAnswer: 150 heavy open rows keep their text heads and the last three events and reasons', () => {
+  const rows = [];
+  for (let n = 1; n <= 150; n++) rows.push(heavyOpen(n));
+  const out = boardAnswer(rows);
+  assert.ok(envelope(out) <= BOARD_MAX_BYTES, `answer ${envelope(out)} over ${BOARD_MAX_BYTES}`);
+  assert.strictEqual(out.tickets.length, 150);
+  const t = out.tickets[0];
+  assert.ok(t.spec.endsWith('… [cut]') && t.report.endsWith('… [cut]'));
+  assert.deepStrictEqual(t.events.map((e) => e.type), ['step-9', 'step-10', 'step-11']);
+  assert.deepStrictEqual(t.reworkReasons.map((r) => r.round), [1, 2, 3]);
+  assert.ok(t.reworkReasons.every((r) => r.reason.endsWith('… [cut]') && Buffer.byteLength(r.reason) < 2 * 1024));
+});
+
+test('boardAnswer: past the stub step, open rows drop from the tail into truncated', () => {
+  const rows = [];
+  for (let n = 1; n <= 300; n++) rows.push(openRow(n, 1));
+  const out = boardAnswer(rows, { maxBytes: 8 * 1024 });
+  assert.ok(out.tickets.length > 0 && out.tickets.length < 300);
+  assert.strictEqual(out.truncated, 300 - out.tickets.length);
+  assert.deepStrictEqual(out.tickets.map((t) => t.id), rows.slice(0, out.tickets.length).map((t) => t.id));
+  assert.ok(Buffer.byteLength(JSON.stringify(out)) <= 8 * 1024 - 256 + 40);
+});
+
+test('boardAnswer: a done row still in verify rides with the open rows, whatever its closedAt', () => {
+  const closed = [];
+  for (let n = 1; n <= 60; n++) closed.push({ id: `c${n}`, team: 'v', state: 'done', closedOut: true, spec: `closed ${n}`, createdAt: n, closedAt: 1000 + n });
+  const verifying = [
+    { id: 'v-loop', team: 'v', state: 'done', loopStep: 'verify', spec: 'held in verify', createdAt: 0, closedAt: 1 },
+    { id: 'v-merge', team: 'v', state: 'done', mergeWaiting: 'trunk-held', spec: 'queued on trunk', createdAt: 0, closedAt: 2 },
+    { id: 'v-review', team: 'v', state: 'done', loopStep: 'review', mergeWaiting: 'suite-in-flight', spec: 'in review', createdAt: 0, closedAt: 3 },
+  ];
+  const settled = [
+    { id: 'c-plain', team: 'v', state: 'done', spec: 'done, no loop step', createdAt: 0, closedAt: 4 },
+    { id: 'c-out', team: 'v', state: 'done', closedOut: true, loopStep: 'verify', spec: 'closed out keeps a stale step', createdAt: 0, closedAt: 5 },
+    { id: 'c-cancel', team: 'v', state: 'cancelled', loopStep: 'verify', spec: 'cancelled', createdAt: 0, closedAt: 6 },
+  ];
+  const out = boardAnswer([...settled, ...verifying, ...closed]);
+  const ids = out.tickets.map((t) => t.id);
+  assert.deepStrictEqual(ids.slice(0, 3), ['v-loop', 'v-merge', 'v-review'], 'the in-verify rows lead, oldest closedAt notwithstanding');
+  assert.strictEqual(out.tickets.length, 3 + BOARD_RECENT_CLOSED);
+  assert.ok(!ids.includes('c-plain') && !ids.includes('c-out') && !ids.includes('c-cancel'), 'settled rows older than the 40 newest closes are the ones dropped');
+  assert.strictEqual(out.truncated, 66 - ids.length);
+});
+
+test('boardAnswer: an oversized newest closed row is cut or skipped, not a wall before older ones', () => {
+  const rows = [
+    { id: 'o1', team: 'w', state: 'open', spec: 'tiny', createdAt: 1 },
+    { id: 'huge', team: 'w', state: 'done', closedOut: true, spec: big('huge closed', 60), createdAt: 2, closedAt: 99 },
+    { id: 'older', team: 'w', state: 'done', closedOut: true, spec: 'older closed', createdAt: 3, closedAt: 50 },
+  ];
+  const out = boardAnswer(rows, { maxBytes: 20 * 1024 });
+  assert.deepStrictEqual(out.tickets.map((t) => t.id), ['o1', 'huge', 'older']);
+  assert.ok(out.tickets[1].spec.endsWith('… [cut]'));
+  const tight = boardAnswer(rows, { maxBytes: 1024 });
+  assert.deepStrictEqual(tight.tickets.map((t) => t.id), ['o1', 'older']);
+  assert.strictEqual(tight.truncated, 1);
 });
 
 test('GET /api/op/v1/teams/:team/board answers the board, not the history; small boards and the ticket route whole', async () => {

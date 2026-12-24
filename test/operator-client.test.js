@@ -218,6 +218,8 @@ test('a 200 answer over the 4 MB reader cap is too large, never malformed', asyn
   try {
     const out = record(await c.forNode(NODE, `http://127.0.0.1:${huge.address().port}`).get('teams/a/board'));
     assert.deepStrictEqual(out, { ok: false, code: 'too large', error: 'the answer was too large', status: 200 });
+    const act = record(await c.forNode(NODE, `http://127.0.0.1:${huge.address().port}`).act('a', { verb: 'message_lead', text: 'hi', op: 'a'.repeat(32) }));
+    assert.deepStrictEqual(act, { ok: false, code: 'too large', error: 'the answer was too large', status: 200, op: 'a'.repeat(32), sent: 'unknown' }, 'an act the node may have taken is unknown, never refused');
   } finally {
     huge.closeAllConnections();
     await new Promise((r) => huge.close(r));

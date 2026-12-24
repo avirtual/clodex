@@ -75,7 +75,7 @@ test('a body whose string field is an object answers 500 on every body route, is
     const r = await post(p, body);
     assert.deepStrictEqual([p, r.status, r.json], [p, 500, { ok: false, error: 'request failed' }]);
     assert.strictEqual(warned.length, 1, `${p}: one log line, got ${warned.length}`);
-    assert.match(warned[0], /body handler threw TypeError/);
+    assert.match(warned[0], /body handler threw TypeError at \S*remote\.js:\d+:\d+$/);
     assert.ok(warned[0].includes(p), `${p}: the log names the route: ${warned[0]}`);
     assert.ok(!warned[0].includes(SECRET_FIELD), `${p}: the log carries the body: ${warned[0]}`);
     const next = await post('/api/dm/claim', { origin: 'alice' });

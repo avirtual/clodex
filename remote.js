@@ -12,7 +12,7 @@ const { makeTokenGate, isLoopbackHost, originRefusal, originMismatch } = require
 const { isClientToken, READ_VERBS: OP_READ_VERBS, ACT_VERBS: OP_ACT_VERBS } = require('./operator-clients');
 const { statusText: opStatusText, OP_RE, TEXT_MAX: OP_TEXT_MAX } = require('./operator-ops');
 const { FINGERPRINT_RE: HOLD_FINGERPRINT_RE } = require('./permission-holds');
-const { ticketTitle } = require('./tickets-store');
+const { ticketTitle, ticketInFlight } = require('./tickets-store');
 const { BOX_ID_RE } = require('./sandbox');
 const { maskSecrets } = require('./log-mask');
 const { IMPORT_CHUNK_MAX } = require('./seat-import');
@@ -165,10 +165,15 @@ function opTeamView(row) {
 }
 
 const BOARD_FIELDS = Object.freeze(['id', 'team', 'state', 'assignee', 'role', 'spec', 'report', 'events', 'reworkReasons', 'createdAt', 'startedAt', 'closedAt', 'acceptedAt', 'closedOut', 'mergeWaiting', 'loopStep', 'round', 'reworkRound', 'verdict', 'parked']);
-const BOARD_CLOSED_STATES = Object.freeze(['done', 'cancelled']);
+const BOARD_STUB_FIELDS = Object.freeze(['id', 'team', 'state', 'assignee', 'parked']);
+const BOARD_MERGE_WAITS = Object.freeze(['suite-in-flight', 'queued', 'testing-candidate', 'merging', 'trunk-held']);
 const BOARD_RECENT_CLOSED = 40;
 const BOARD_MAX_BYTES = 768 * 1024;
+const BOARD_RESERVE_BYTES = 256;
 const BOARD_TEXT_KEEP = 8 * 1024;
+const BOARD_TEXT_FLOOR = 256;
+const BOARD_TAIL_KEEP = 3;
+const BOARD_ROW_OVERHEAD = 512;
 const BOARD_CUT_MARK = '… [cut]';
 
 function boardRow(t) {
@@ -177,18 +182,34 @@ function boardRow(t) {
   return out;
 }
 
+function boardClosed(t) {
+  if (t.state === 'cancelled') return true;
+  if (t.state !== 'done') return false;
+  if (t.closedOut) return true;
+  return !ticketInFlight(t) && !BOARD_MERGE_WAITS.includes(t.mergeWaiting);
+}
+
 function headBytesOf(text, cap) {
   const s = String(text);
   if (Buffer.byteLength(s) <= cap) return s;
   return Buffer.from(s).subarray(0, cap).toString('utf8').replace(/\uFFFD$/, '') + BOARD_CUT_MARK;
 }
 
-function cutBoardText(row) {
-  for (const k of ['spec', 'report']) if (typeof row[k] === 'string') row[k] = headBytesOf(row[k], BOARD_TEXT_KEEP);
-  if (Array.isArray(row.reworkReasons)) {
-    row.reworkReasons = row.reworkReasons.map((r) => (r && typeof r === 'object' && typeof r.reason === 'string' ? { ...r, reason: headBytesOf(r.reason, BOARD_TEXT_KEEP) } : r));
+function cutBoardText(row, keep, tail = Infinity) {
+  const out = { ...row };
+  for (const k of ['spec', 'report']) if (typeof out[k] === 'string') out[k] = headBytesOf(out[k], keep);
+  if (Array.isArray(out.events) && out.events.length > tail) out.events = out.events.slice(-tail);
+  if (Array.isArray(out.reworkReasons)) {
+    out.reworkReasons = out.reworkReasons.slice(-tail).map((r) => (r && typeof r === 'object' && typeof r.reason === 'string' ? { ...r, reason: headBytesOf(r.reason, keep) } : r));
   }
-  return row;
+  return out;
+}
+
+function stubBoardRow(row) {
+  const out = {};
+  for (const k of BOARD_STUB_FIELDS) if (row[k] !== undefined) out[k] = row[k];
+  if (typeof row.spec === 'string') out.spec = headBytesOf(row.spec.split('\n')[0], BOARD_TEXT_FLOOR);
+  return out;
 }
 
 function closedStamp(t) {
@@ -200,24 +221,43 @@ function closedStamp(t) {
   return 0;
 }
 
+const boardSizeOf = (row) => Buffer.byteLength(JSON.stringify(row)) + 1;
+const boardSizeSum = (rows) => rows.reduce((n, row) => n + boardSizeOf(row), 0);
+
+function fitOpenRows(open, budget) {
+  let rows = open;
+  let used = boardSizeSum(rows);
+  if (used <= budget) return { rows, used };
+  const keep = Math.max(BOARD_TEXT_FLOOR, Math.min(BOARD_TEXT_KEEP, Math.floor((budget / open.length - BOARD_ROW_OVERHEAD) / (3 + BOARD_TAIL_KEEP))));
+  rows = open.map((row) => cutBoardText(row, keep, BOARD_TAIL_KEEP));
+  used = boardSizeSum(rows);
+  if (used <= budget) return { rows, used };
+  rows = rows.map(stubBoardRow);
+  used = boardSizeSum(rows);
+  while (used > budget && rows.length) used -= boardSizeOf(rows.pop());
+  return { rows, used };
+}
+
 function boardAnswer(rows, { maxBytes = BOARD_MAX_BYTES, recent = BOARD_RECENT_CLOSED } = {}) {
   const all = (rows || []).filter((t) => t && typeof t === 'object');
   const open = [];
   const closed = [];
-  for (const t of all) (BOARD_CLOSED_STATES.includes(t.state) ? closed : open).push(boardRow(t));
+  for (const t of all) (boardClosed(t) ? closed : open).push(boardRow(t));
   closed.sort((a, b) => closedStamp(b) - closedStamp(a));
-  const sizeOf = (row) => Buffer.byteLength(JSON.stringify(row)) + 1;
-  let used = open.reduce((n, row) => n + sizeOf(row), 0);
-  const tickets = used > maxBytes ? open.map(cutBoardText) : open;
-  if (used > maxBytes) used = tickets.reduce((n, row) => n + sizeOf(row), 0);
+  const budget = maxBytes - BOARD_RESERVE_BYTES;
+  const fitted = fitOpenRows(open, budget);
+  const tickets = fitted.rows.slice();
+  let used = fitted.used;
   let kept = 0;
   for (const row of closed) {
     if (kept >= recent) break;
-    const n = sizeOf(row);
-    if (used + n > maxBytes) break;
+    let n = boardSizeOf(row);
+    let out = row;
+    if (used + n > budget) { out = cutBoardText(row, BOARD_TEXT_KEEP, BOARD_TAIL_KEEP); n = boardSizeOf(out); }
+    if (used + n > budget) continue;
     used += n;
     kept += 1;
-    tickets.push(row);
+    tickets.push(out);
   }
   return { tickets, total: all.length, truncated: all.length - tickets.length };
 }
@@ -2652,7 +2692,10 @@ class RemoteServer {
     try { fn(); } catch (e) {
       let route = '';
       try { route = new URL(req.url, 'http://localhost').pathname; } catch { route = ''; }
-      if (this._warn) this._warn(`${req.method} ${route}: body handler threw ${e && e.name ? e.name : 'Error'}: ${String((e && e.message) || e).slice(0, 200)}`);
+      const frame = String((e && e.stack) || '').split('\n').find((l) => /^\s+at /.test(l));
+      const at = frame ? ` at ${frame.trim().replace(/^at /, '').replace(/^.*\(([^()]*)\)$/, '$1')}` : '';
+      if (this._warn) this._warn(`${req.method} ${route}: body handler threw ${e && e.name ? e.name : 'Error'}${at}`);
+      if (res.headersSent) { try { res.end(); } catch {} return; }
       this._json(res, 500, { ok: false, error: 'request failed' });
     }
   }
