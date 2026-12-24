@@ -48,7 +48,7 @@ test('t3027: _trunkUnderRed — a double red with incomplete names does not spen
   toHand(c);
 });
 
-test('t3027: _trunkUnderRed — with no result on record the trunk tip is measured once in the scratch checkout; the shared failures go to the lead, and a retry does not measure it again', async () => {
+test('t3027: _trunkUnderRed, _inCandidateScratch — with no result on record the trunk tip is measured once in the scratch checkout; the shared failures go to the lead, and a retry does not measure it again', async () => {
   const c = candidateFixture(['red'], { pre: 'red' });
   await c.run();
   const [run] = c.trunkRuns();
