@@ -1,0 +1,8 @@
+[
+  {
+    "file": "test/suite-box-live.test.js",
+    "name": "suite box live: needs CLODEX_TEST_BOX_IMAGE naming a local image with node and git",
+    "reason": "CLODEX_TEST_BOX_IMAGE is not set",
+    "when": "runs only with CLODEX_TEST_BOX_IMAGE naming a local container image"
+  }
+]
