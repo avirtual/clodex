@@ -62,10 +62,7 @@ means only that no positional argument was given, which a `--test-name-pattern`
 run satisfies while executing a handful of tests. The threshold still applies to
 a narrowed run: a test that is slow is slow however the run reached it.
 
-The gate also applies to every NESTED runner the suite spawns. Those throwaway
-roots carry no `slow-tests.json`, so `allow` is empty there and any stub that
-blocks past the threshold fails its own inner run —
-`test/test-digest-lock.test.js`'s stub sleeps 3s today, half of it.
+The gate also applies to every NESTED runner the suite spawns. Those throwaway roots carry no `slow-tests.json`, so `allow` is empty there and any stub that blocks past the threshold fails its own inner run — `test/test-digest-lock.test.js`'s stub sleeps 3s today, half of it.
 
 FILE-level TAP points are discounted before the threshold, by the same
 `fs.existsSync(path.resolve(ROOT, name))` rule the filter block uses: node
