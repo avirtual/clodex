@@ -390,9 +390,13 @@ test('t3038: _waitRunnerRetry — a reject of the first ticket during that wait 
   const c = pair(['green'], { more: [3] });
   const s = onRunner(c, ['refuse', 'green']);
   s.hold = true;
+  const taken = [];
+  const take = c.f.m._takeMergeTurn;
+  c.f.m._takeMergeTurn = function turn(seat, ...a) { taken.push(seat.ticketId); return take.call(this, seat, ...a); };
   s.onWait = () => { s.onWait = () => {}; setImmediate(() => verb(c, 'reject', 't1')); };
   c.queue();
   await c.done();
+  assert.strictEqual(taken.filter((id) => id === 't1').length, 1, taken.join());
   assert.deepStrictEqual([c.asks()[0], c.asks().slice(1).sort(), c.row('t1').state, c.f.m._mergePending, c.trunkMerges().sort()], ['t1+t2', ['t2', 't3'], 'open', 0, ['Merge t2', 'Merge t3']]);
 });
 
