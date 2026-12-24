@@ -1,0 +1,349 @@
+{
+ "refused": {
+  "cli": "2.1.357",
+  "ms": 169903,
+  "retries": 10,
+  "events": [
+   {
+    "type": "system",
+    "subtype": "api_retry",
+    "attempt": 1,
+    "max_retries": 10,
+    "retry_delay_ms": 613,
+    "error_status": null,
+    "error": "unknown"
+   },
+   {
+    "type": "assistant",
+    "message": {
+     "id": "msg_synthetic",
+     "model": "<synthetic>",
+     "role": "assistant",
+     "type": "message",
+     "content": [
+      {
+       "type": "text",
+       "text": "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)"
+      }
+     ],
+     "usage": {
+      "output_tokens_details": null,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": null,
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 0,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": null,
+      "iterations": null,
+      "speed": null,
+      "fallback_credit": null
+     }
+    },
+    "error": "server_error",
+    "api_error": "connection_failed"
+   }
+  ],
+  "result": {
+   "type": "result",
+   "subtype": "success",
+   "is_error": true,
+   "num_turns": 1,
+   "stop_reason": "stop_sequence",
+   "terminal_reason": "api_error",
+   "api_error": "connection_failed",
+   "api_error_status": null,
+   "total_cost_usd": 0,
+   "usage": {
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 0,
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "result": "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)"
+  }
+ },
+ "reset": {
+  "cli": "2.1.357",
+  "ms": 173113,
+  "retries": 10,
+  "events": [
+   {
+    "type": "system",
+    "subtype": "api_retry",
+    "attempt": 1,
+    "max_retries": 10,
+    "retry_delay_ms": 537,
+    "error_status": null,
+    "error": "unknown"
+   },
+   {
+    "type": "assistant",
+    "message": {
+     "id": "msg_synthetic",
+     "model": "<synthetic>",
+     "role": "assistant",
+     "type": "message",
+     "content": [
+      {
+       "type": "text",
+       "text": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again."
+      }
+     ],
+     "usage": {
+      "output_tokens_details": null,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": null,
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 0,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": null,
+      "iterations": null,
+      "speed": null,
+      "fallback_credit": null
+     }
+    },
+    "error": "server_error",
+    "api_error": "connection_failed"
+   }
+  ],
+  "result": {
+   "type": "result",
+   "subtype": "success",
+   "is_error": true,
+   "num_turns": 1,
+   "stop_reason": "stop_sequence",
+   "terminal_reason": "api_error",
+   "api_error": "connection_failed",
+   "api_error_status": null,
+   "total_cost_usd": 0,
+   "usage": {
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 0,
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "result": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again."
+  }
+ },
+ "mid-answer": {
+  "cli": "2.1.357",
+  "ms": 183190,
+  "retries": 10,
+  "events": [
+   {
+    "type": "system",
+    "subtype": "api_retry",
+    "attempt": 1,
+    "max_retries": 10,
+    "retry_delay_ms": 564,
+    "error_status": null,
+    "error": "unknown"
+   },
+   {
+    "type": "assistant",
+    "message": {
+     "id": "msg_synthetic",
+     "model": "<synthetic>",
+     "role": "assistant",
+     "type": "message",
+     "content": [
+      {
+       "type": "text",
+       "text": "API Error: Connection to the API was lost (ECONNRESET). This is usually temporary — try again."
+      }
+     ],
+     "usage": {
+      "output_tokens_details": null,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": null,
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 0,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": null,
+      "iterations": null,
+      "speed": null,
+      "fallback_credit": null
+     }
+    },
+    "error": "server_error",
+    "api_error": "connection_failed"
+   }
+  ],
+  "result": {
+   "type": "result",
+   "subtype": "success",
+   "is_error": true,
+   "num_turns": 1,
+   "stop_reason": "stop_sequence",
+   "terminal_reason": "api_error",
+   "api_error": "connection_failed",
+   "api_error_status": null,
+   "total_cost_usd": 0.00017600000000000002,
+   "usage": {
+    "input_tokens": 11,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 11,
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "result": "API Error: Connection to the API was lost (ECONNRESET). This is usually temporary — try again."
+  }
+ },
+ "behind-the-clodex-port": {
+  "cli": "2.1.357",
+  "ms": 180921,
+  "retries": 10,
+  "events": [
+   {
+    "type": "system",
+    "subtype": "api_retry",
+    "attempt": 1,
+    "max_retries": 10,
+    "retry_delay_ms": 522,
+    "error_status": 502,
+    "error": "server_error"
+   },
+   {
+    "type": "assistant",
+    "message": {
+     "id": "msg_synthetic",
+     "model": "<synthetic>",
+     "role": "assistant",
+     "type": "message",
+     "content": [
+      {
+       "type": "text",
+       "text": "API Error: 502 {\"error\":\"upstream error: connect ECONNREFUSED 127.0.0.1:0\"}. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:0)."
+      }
+     ],
+     "usage": {
+      "output_tokens_details": null,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "server_tool_use": {
+       "web_search_requests": 0,
+       "web_fetch_requests": 0
+      },
+      "service_tier": null,
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 0,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": null,
+      "iterations": null,
+      "speed": null,
+      "fallback_credit": null
+     }
+    },
+    "error": "server_error",
+    "api_error_status": 502
+   }
+  ],
+  "result": {
+   "type": "result",
+   "subtype": "success",
+   "is_error": true,
+   "num_turns": 1,
+   "stop_reason": "stop_sequence",
+   "terminal_reason": "api_error",
+   "api_error_status": 502,
+   "total_cost_usd": 0,
+   "usage": {
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 0,
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "result": "API Error: 502 {\"error\":\"upstream error: connect ECONNREFUSED 127.0.0.1:0\"}. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:0)."
+  }
+ }
+}

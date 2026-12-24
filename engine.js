@@ -272,6 +272,7 @@ function createOpAssistant({
       broadcast: (entry) => manager._broadcast(OP_ASSISTANT_CHANGED, { entries: [entry], state: true }),
       membersChanged: () => manager._broadcast(OP_ASSISTANT_CHANGED, { entries: [], state: true }),
       proxyBase,
+      openRelay: (upstream) => manager.openRelay(upstream),
       onTicketEvent: (fn) => (ticketEvents ? ticketEvents.on(fn) : () => {}),
       localHolds: (team) => manager.permissionHoldRows({ team, roleOf: teamNameOf }),
       answerLocal: (seat, id, fingerprint, answer) => manager.operatorPermit(seat, id, fingerprint, answer),

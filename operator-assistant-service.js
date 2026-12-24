@@ -90,7 +90,7 @@ function createService({
   broadcast = () => {}, log = null, now = () => new Date(),
   fs = nodeFs, path = nodePath, net = nodeNet, crypto = nodeCrypto,
   createSupervisor = realSupervisor, createChannel = realChannel, readKey = realReadKey, makeTools = createTools,
-  catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null,
+  catalog = CATALOG, supervisorOptions = {}, lockOptions = {}, force = {}, surface = 'app', proxyBase = null, openRelay = null,
   seatCursor = null, seatState = null, replyOptions = {}, onTicketEvent = null, routerOptions = {},
   listTeams = null, teamStamp = () => null, leadOf = null, notify = null, timers = { setTimeout, clearTimeout }, peerRows = null, peerConnection = null, peerTimers = { setInterval, clearInterval },
   phoneChanged = null, opClient = null, membersChanged = null, localHolds = null, answerLocal = null, onHoldEvent = null, makeHolds = createHolds, makePermits = createPermits,
@@ -1369,7 +1369,7 @@ function createService({
   function makeSupervisor() {
     return createSupervisor({
       home, accountDir, bin, model: config.model || MODEL, effort: config.effort || EFFORT, coreFile: CORE_FILE,
-      procs: PROCS, channelEnv, proxyBase, log: routeNote, ...(plan && plan !== supervisorOptions.backend ? { bin: claudeBin, backend: plan } : {}), ...supervisorOptions,
+      procs: PROCS, channelEnv, proxyBase, openRelay, log: routeNote, ...(plan && plan !== supervisorOptions.backend ? { bin: claudeBin, backend: plan } : {}), ...supervisorOptions,
     });
   }
 

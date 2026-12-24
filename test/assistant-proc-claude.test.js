@@ -543,3 +543,129 @@ test('the tool socket refuses a call until the tool list of that session is vali
     assert.strictEqual(board.length, 1);
   } finally { svc.dispose(); }
 });
+
+const ROUTE = 'http://127.0.0.1:7800/agent/assistant-desk/anthropic';
+const LOOPBACK = 'http://127.0.0.1:9/agent/assistant-1/tok/anthropic';
+const LOST = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'e12-connection-lost.json'), 'utf8'));
+const lostLines = (name) => [...LOST[name].events, LOST[name].result];
+
+function relays({ fail = null } = {}) {
+  const calls = [];
+  const openRelay = async (upstream) => {
+    calls.push(['open', upstream]);
+    if (fail === 'throw') throw new Error('no port');
+    if (fail === 'off') return null;
+    return { url: LOOPBACK, release: () => calls.push(['release', upstream]) };
+  };
+  return { calls, openRelay };
+}
+
+test('the claude process gets the port of Clodex with wirescope behind it, and nothing else in its environment changes', async () => {
+  const direct = fakeCli();
+  await plan(direct, { over: { proxyBase: async () => null } }).desk.ensure();
+  const bare = direct.children[0].opts.env;
+  assert.deepStrictEqual(Object.keys(bare).filter((k) => /ANTHROPIC|KEY|TOKEN/.test(k)), []);
+  const rows = [
+    ['through the port', async () => 'http://127.0.0.1:7800', {}, { ANTHROPIC_BASE_URL: LOOPBACK }, [['open', ROUTE]], { via: 'wirescope', route: ROUTE }],
+    ['port off, as for a seat', async () => 'http://127.0.0.1:7800', { fail: 'off' }, { ANTHROPIC_BASE_URL: ROUTE }, [['open', ROUTE]], { via: 'wirescope', route: ROUTE }],
+    ['port failing, as for a seat', async () => 'http://127.0.0.1:7800', { fail: 'throw' }, { ANTHROPIC_BASE_URL: ROUTE }, [['open', ROUTE]], { via: 'wirescope', route: ROUTE }],
+    ['proxy setting off or proxy down', async () => null, {}, {}, [], { via: 'direct' }],
+    ['the check throws', async () => { throw new Error('probe down'); }, {}, {}, [], { via: 'direct' }],
+  ];
+  for (const [name, proxyBase, link, added, opened_, event] of rows) {
+    const cli = fakeCli();
+    const r = relays(link);
+    const w = plan(cli, { over: { proxyBase, openRelay: r.openRelay } });
+    await w.desk.ensure();
+    assert.deepStrictEqual(cli.children[0].opts.env, { ...bare, CLAUDE_CONFIG_DIR: path.join(w.home, 'claude-home'), ...added }, name);
+    assert.deepStrictEqual(r.calls, opened_, name);
+    assert.deepStrictEqual(w.logs.filter((e) => e.kind === 'route'), [{ kind: 'route', proc: 'desk', ...event }], name);
+    assert.ok(!JSON.stringify(w.logs).includes('/tok/'), `${name}: the port token is in no log line`);
+    assert.ok(!('ANTHROPIC_BASE_URL' in w.versions[0][1]), name);
+  }
+});
+
+test('the port entry is given up when the process exits, when its start is refused, and when no process is made', async () => {
+  const over = (r) => ({ proxyBase: async () => 'http://127.0.0.1:7800', openRelay: r.openRelay });
+  const all = [['open', ROUTE], ['release', ROUTE]];
+  const ended = relays();
+  const cli = fakeCli();
+  const w = plan(cli, { over: over(ended) });
+  await w.desk.ensure();
+  assert.deepStrictEqual(ended.calls, [['open', ROUTE]]);
+  await w.desk.stop();
+  assert.deepStrictEqual(ended.calls, all);
+  const unborn = relays();
+  await assert.rejects(plan(fakeCli(), { over: { ...over(unborn), spawn: () => { throw new Error('spawn EBADF'); } } }).desk.ensure(), /EBADF/);
+  assert.deepStrictEqual(unborn.calls, all);
+  const late = relays();
+  const gone = fakeCli();
+  let box = null;
+  box = plan(gone, { over: { ...over(late), openRelay: async (u) => { const l = await late.openRelay(u); box.sup.dispose(); return l; } } });
+  await assert.rejects(box.desk.ensure(), (e) => e.code === 'disposed');
+  assert.deepStrictEqual([late.calls, gone.children.length], [all, 0]);
+});
+
+test('with a route present, a key variable still refuses the start and any other key source still stops it', async () => {
+  const over = (r) => ({ proxyBase: async () => 'http://127.0.0.1:7800', openRelay: r.openRelay });
+  for (const [name, env, bad] of [['key', { ANTHROPIC_API_KEY: 'made-up' }, 'ANTHROPIC_API_KEY'], ['token', { ANTHROPIC_AUTH_TOKEN: 'made-up' }, 'ANTHROPIC_AUTH_TOKEN'], ['base', { ANTHROPIC_BASE_URL: 'http://elsewhere' }, 'ANTHROPIC_BASE_URL']]) {
+    const cli = fakeCli();
+    const r = relays();
+    const home = path.join(mkTmpRoot('assistant-plan-key-'), 'h');
+    const backend = createPlanBackend({
+      bin: '/bin/claude', home, spawnSync: () => ({ stdout: '2.1.355' }), envOf: (o) => ({ PATH: '/bin', ...(o.channel.CLODEX_INTENT_CRED ? env : {}) }),
+    });
+    const w = plan(cli, { over: { ...over(r), backend } });
+    await assert.rejects(w.desk.ensure(), (e) => e.code === 'needs' && e.needs === 'key-source' && e.message === `The Assistant refused to run, because the environment for the Claude CLI holds an API key variable (${bad}).`);
+    assert.deepStrictEqual([name, cli.children.length, r.calls], [name, 0, [['open', ROUTE], ['release', ROUTE]]]);
+  }
+  for (const source of ['ANTHROPIC_API_KEY', 'apiKeyHelper', undefined]) {
+    const cli = fakeCli({ quiet: QUIET.map((o) => (o.subtype === 'init' ? { ...o, apiKeySource: source } : o)) });
+    const r = relays();
+    const w = plan(cli, { over: over(r) });
+    await assert.rejects(w.desk.ensure(), (e) => e.code === 'needs' && e.needs === 'key-source' && e.message.includes(`key source: ${source}`));
+    assert.strictEqual(cli.children[0].opts.env.ANTHROPIC_BASE_URL, LOOPBACK);
+    assert.deepStrictEqual(r.calls, [['open', ROUTE], ['release', ROUTE]]);
+  }
+});
+
+test('each recorded shape of a lost connection is a network failure, and no recorded API fault is one', async () => {
+  const faults = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'e10-faults.json'), 'utf8'));
+  const other502 = { ...LOST['behind-the-clodex-port'].result, result: 'API Error: 502 Bad Gateway' };
+  const rows = [
+    ...['refused', 'reset', 'mid-answer', 'behind-the-clodex-port'].map((n) => [n, lostLines(n), true]),
+    ...['401', '429-plan', '429-plain', '529'].map((n) => [n, [...faults[n].events, faults[n].result], false]),
+    ['a 502 from further on', [other502], false],
+    ['an answer that quotes one', [{ ...ANSWER[ANSWER.length - 1], result: LOST['behind-the-clodex-port'].result.result, api_error_status: 502 }], false],
+  ];
+  for (const [name, lines, network] of rows) {
+    const p = proc(fakeCli({ answers: [lines] }));
+    await p.start();
+    await p.setMessages([]);
+    assert.strictEqual((await p.turn('hi', 'ctx')).network, network, name);
+  }
+});
+
+test('a plan turn that loses the proxy is retried once on a new process with the same marker, and never when it may have acted', async () => {
+  for (const shape of ['refused', 'behind-the-clodex-port']) {
+    const bases = ['http://127.0.0.1:7800', null, null];
+    const cli = fakeCli({ answers: [lostLines(shape), ANSWER] });
+    const r = relays();
+    const w = plan(cli, { over: { proxyBase: async () => bases.shift(), openRelay: r.openRelay } });
+    await w.desk.setMessages(PAIR, { marker: 'feed' });
+    const got = await w.desk.turn('hi', 'ctx', { retry: () => true });
+    assert.deepStrictEqual([got.text, got.isError, got.network], ['done', false, false], shape);
+    assert.deepStrictEqual(cli.children[1].lines[1], cli.children[0].lines[1], shape);
+    assert.deepStrictEqual(w.logs.filter((e) => e.kind === 'route').slice(0, 3).map((e) => [e.via, e.retried]), [['wirescope', undefined], ['restart', true], ['direct', undefined]], shape);
+    assert.deepStrictEqual(r.calls, [['open', ROUTE], ['release', ROUTE]], shape);
+    assert.strictEqual(w.desk.status().proc, 'starting', `${shape}: the next process is on its way`);
+    await until(() => w.desk.status().proc === 'idle');
+
+    const acted = fakeCli({ answers: [lostLines(shape), ANSWER] });
+    const x = plan(acted, { over: { proxyBase: async () => 'http://127.0.0.1:7800', openRelay: relays().openRelay } });
+    await x.desk.setMessages([]);
+    const lost = await x.desk.turn('hi', 'ctx', { retry: () => false });
+    assert.deepStrictEqual([lost.isError, lost.text], [true, 'desk lost its connection to wirescope mid-turn; not retried, since the turn made a call that may have acted'], shape);
+    assert.deepStrictEqual(acted.children.map((c) => c.lines.filter((l) => l.shouldQuery !== false).length), [1], shape);
+  }
+});
