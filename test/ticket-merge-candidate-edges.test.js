@@ -257,3 +257,18 @@ test('t3024: a merge another team on the same root publishes during the run is n
   assert.deepStrictEqual(c.published.map((p) => [p.base, p.trunk]), [[c.before, theirs], [theirs, theirs]], 'the first publish found the other merge');
   assert.deepStrictEqual(git(c.repo.dir, ['log', '--first-parent', '--format=%H', '-2', 'master']).split('\n'), [c.built[1].sha, theirs]);
 });
+
+test('t3024: _stampMergeAhead — a merge already on the trunk, or tested and recorded, is not put back to queued', () => {
+  const c = candidateFixture(['green']);
+  c.f.m._mergeHeld = [{ team: c.f.team.name, ticketId: 't9' }];
+  const after = (row) => {
+    c.f.tstore.save(c.f.team.root, [{ ...c.f.one(), mergeCandidate: undefined, ...row }]);
+    assert.strictEqual(c.f.m._stampMergeAhead(c.f.team, 't1'), true);
+    return [c.f.one().mergeWaiting, (c.f.one().mergeWaitingHold || {}).ticket];
+  };
+  assert.deepStrictEqual([
+    after({ mergeWaiting: 'merging' }),
+    after({ mergeWaiting: 'testing-candidate', mergeCandidate: { sha: 'a'.repeat(40) } }),
+    after({ mergeWaiting: 'testing-candidate', mergeCandidate: { rebuilds: 1 } }),
+  ], [['merging', undefined], ['testing-candidate', undefined], ['queued', 't9']]);
+});
