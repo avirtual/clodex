@@ -322,7 +322,7 @@ test('t3032: _parkHeldMerge — a second ticket on the same trunk waits behind a
   assert.deepStrictEqual([mergeSubjects(c.repo), !!c.f.one().closedOut, c.f.esc().length, holdOf(c.repo), s.asked], [['Merge t2', 'Merge t1'], true, 0, null, 3]);
 });
 
-test('t3032: _waitRunnerRetry — a due retry takes its turn behind the merge that runs, keeps its hold alive there, and gives the turn up to a restart', async () => {
+test('t3032: _takeMergeTurn — a due retry takes its turn behind the merge that runs, keeps its hold alive there, and gives the turn up to a restart', async () => {
   const { c, s } = post(['refuse', 'green']);
   s.pauseAt = 1;
   const ran = c.run();
