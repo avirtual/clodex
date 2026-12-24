@@ -599,7 +599,11 @@ reads as `post`.
 In the `candidate` and `review-first` lanes a merge passes the same gates as in `post`, then the
 loop merges the reviewed commit onto the trunk's current tip in a scratch
 checkout (`<root>-merge-candidate-<id>`, removed whatever happens) and runs the
-full suite there. The row waits as `testing-candidate`. The outcomes:
+full suite there. The checkout is placed like a ticket's worktree: beside the
+repository's real directory (a team root reached through a link is followed), or
+`<root>/.clodex-wt/` for `worktrees: in-root`. When that folder is not writable it
+goes to `~/.clodex/scratch/<repo>-<hash>/`, and the escalation and MERGED notices
+then name it. The row waits as `testing-candidate`. The outcomes:
 
 - **Green** (a `TOTALS` line with tests and none failing, and exit 0): the tested
   merge and its result are recorded on the ticket (`mergeCandidate`), the trunk is

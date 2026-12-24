@@ -3483,6 +3483,7 @@ function createTicketMethods(deps, shared) {
           const merging = run.step === 'merge' || run.step === 'already-merged';
           const unsure = run.step === 'already-merged' ? (ctx.seat || {}).unsure : null;
           fail(merging ? 'merge' : 'candidate', `the would-be merge of ${branch} at ${sha12(tip)} onto ${target} at ${sha12(base)} could not be built (${run.step}):\n${run.error}`
+              + `${run.scratch ? `\nScratch checkouts tried: ${run.scratch.passed}, whose folder is not writable, then ${run.scratch.dir}.` : ''}`
               + `${unsure ? `\nThe merge of ${unsure.tickets.join(' and ')} in one run passed its suite as ${sha12(unsure.sha)}, its last commit. Publishing it was refused (${unsure.why}), and git could not say whether it landed.` : ''}`,
             unsure
               ? `this run merged nothing. Look at \`git -C ${team.root} log --first-parent -3 ${target}\`: if ${unsure.sha} is there, the tested merge of both landed, and [agent:task accept ${ticketId}] closes this ticket out`
@@ -3491,7 +3492,7 @@ function createTicketMethods(deps, shared) {
         }
         if (run.outcome === 'undecided') {
           if (ticket.suiteAfterAccept && run.slow && await this._sendBackBySlowGate(ctx, run)) return;
-          fail('candidate-undecided', this._candidateUndecidedText(ctx, run),
+          fail('candidate-undecided', `${this._candidateUndecidedText(ctx, run)}${run.scratch ? `\nThe scratch checkout was ${run.scratch.dir}, not ${run.scratch.passed}.` : ''}`,
             `built the merge as ${sha12(run.built.sha)} in a scratch checkout and ran the suite there ${run.first ? 'twice' : 'once'}; nothing was merged and ${target} did not move. The ACCEPT stands. ${byHand}`,
             { retry: true });
           return;
@@ -3508,7 +3509,7 @@ function createTicketMethods(deps, shared) {
           base, tip, sha: run.built.sha, tree: run.built.tree, target, branch, reviewRound: ctx.rounds, startedAt,
           landedOn: { reviewRound: ctx.rounds, reworkRound: landedOn.reworkRound ?? null },
           merged: Object.fromEntries(['unioned', 'unionedPaths', 'rehomed', 'rehomeFailed'].filter((k) => run.built[k]).map((k) => [k, run.built[k]])),
-          suite: { ...this._suiteProvenance(run.suite), summary: `${run.suite.summary}${this._suiteWhere(run.suite)}`, notes: this._candidateNotes(run) },
+          suite: { ...this._suiteProvenance(run.suite), summary: `${run.suite.summary}${this._suiteWhere(run.suite)}${run.scratch ? `, in scratch checkout ${run.scratch.dir}` : ''}`, notes: this._candidateNotes(run) },
         };
         if (rebuilds) record.rebuilds = rebuilds;
         if (!this._stampMergeCandidate(team, ticketId, record)) {
@@ -3588,7 +3589,7 @@ function createTicketMethods(deps, shared) {
         if (!why) {
           const { sha, tree, merges } = run.built;
           const batch = { tickets, base, merges: merges.map((m, i) => ({ ticket: tickets[i], tip: m.tip, sha: m.sha })), sha, tree };
-          const suite = { ...this._suiteProvenance(run.suite), summary: `${run.suite.summary}${this._suiteWhere(run.suite)}`, notes: this._candidateNotes(run) };
+          const suite = { ...this._suiteProvenance(run.suite), summary: `${run.suite.summary}${this._suiteWhere(run.suite)}${run.scratch ? `, in scratch checkout ${run.scratch.dir}` : ''}`, notes: this._candidateNotes(run) };
           const recorded = this._stampMergeBatch(team, both, (row, i) => {
             const { tip, sha: own, ...merged } = merges[i];
             const { branch, rounds, landedOn } = both[i];
@@ -3794,7 +3795,8 @@ function createTicketMethods(deps, shared) {
       const seen = new Set();
       for (const team of teams) {
         try {
-          for (const dir of (await gitWorktree.listMergeCandidates(team.root)).dirs) {
+          const scratchDir = this._candidateFallbackDir(await gitWorktree.repoToplevel(team.root) || team.root);
+          for (const dir of (await gitWorktree.listMergeCandidates(team.root, { scratchDir })).dirs) {
             if (seen.has(dir)) continue;
             seen.add(dir);
             const file = await gitWorktree.candidateOwnerFile({ repoTop: team.root, dir });
@@ -3837,8 +3839,25 @@ function createTicketMethods(deps, shared) {
 
     async _candidateScratch(team, ticketId, secondId = null) {
       const leaf = `merge-candidate-${ticketId}${secondId ? `-${secondId}` : ''}`;
-      const dir = this._treesInRoot(team) ? this._inRootTreeTarget(team, leaf).targetPath : gitWorktree.defaultWorktreePath(team.root, leaf);
-      return { dir, ownerFile: await gitWorktree.candidateOwnerFile({ repoTop: team.root, dir }) };
+      const top = await gitWorktree.repoToplevel(team.root) || team.root;
+      const usual = this._treesInRoot(team) ? this._inRootTreeTarget(team, leaf).targetPath : gitWorktree.defaultWorktreePath(top, leaf);
+      const at = async (dir) => ({ dir, ownerFile: await gitWorktree.candidateOwnerFile({ repoTop: team.root, dir }) });
+      const spare = await at(path.join(this._candidateFallbackDir(top), leaf));
+      const heldThere = !fs.existsSync(usual) && !!spare.ownerFile && fs.existsSync(spare.ownerFile);
+      if (!heldThere && this._canCreateAt(usual)) return at(usual);
+      return { ...spare, passed: usual };
+    },
+
+    _candidateFallbackDir(top) {
+      let home = REGISTRY_DIR;
+      try { home = fs.realpathSync(REGISTRY_DIR); } catch {}
+      return path.join(home, 'scratch', path.basename(projectDirFor(home, top)));
+    },
+
+    _canCreateAt(dir) {
+      let parent = path.dirname(dir);
+      while (!fs.existsSync(parent) && path.dirname(parent) !== parent) parent = path.dirname(parent);
+      try { fs.accessSync(parent, fs.constants.W_OK | fs.constants.X_OK); return true; } catch { return false; }
     },
 
     async _candidateRunElsewhere(team, ticketId) {
@@ -3886,7 +3905,8 @@ function createTicketMethods(deps, shared) {
     },
 
     async _inCandidateScratch(team, ticketId, work, secondId = null) {
-      const { dir, ownerFile } = await this._candidateScratch(team, ticketId, secondId);
+      const { dir, ownerFile, passed } = await this._candidateScratch(team, ticketId, secondId);
+      const placed = (out) => (passed ? { ...out, scratch: { dir, passed } } : out);
       const drop = async () => {
         const { state, record } = this._candidateOwner(ownerFile);
         if (state === 'elsewhere') return { ok: false, error: `it belongs to ${holdOwnerOf(record)}, which is running` };
@@ -3896,10 +3916,10 @@ function createTicketMethods(deps, shared) {
       };
       const foreign = this._candidateOwner(ownerFile).state === 'none' && fs.existsSync(dir);
       const clear = foreign ? { ok: false, error: 'no owner record says the loop made it, so it was not removed: move it away' } : await drop();
-      if (!clear.ok) return { outcome: 'unbuilt', step: 'scratch', error: `${dir} is in the way (${clear.error})` };
+      if (!clear.ok) return placed({ outcome: 'unbuilt', step: 'scratch', error: `${dir} is in the way (${clear.error})` });
       if (ownerFile) this._claimCandidateDir(team, ownerFile);
       try {
-        return await work(dir);
+        return placed(await work(dir));
       } finally {
         const rm = await drop();
         if (!rm.ok) log.warn('ticket', `the merge candidate checkout ${dir} could not be removed: ${rm.error}`);
