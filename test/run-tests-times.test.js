@@ -19,6 +19,7 @@ const MIXED = {
   'mixed.test.js': "const { test, describe } = require('node:test');\n"
     + "test('good', () => {});\ntest('bad', () => { throw new Error('red'); });\n"
     + "test('left out', { skip: true }, () => {});\ndescribe('group', () => { test('inner', () => {}); });\n",
+  'sour.test.js': `${STUB}process.on('exit', () => { process.exitCode = 4; });\n`,
   'crash.test.js': "process.kill(process.pid, 'SIGKILL');\n",
   'late.test.js': `${STUB}${SPIN_ON_EXIT}`,
   'halfway.test.js': "const { test } = require('node:test');\ntest('done', () => {});\n"
@@ -69,6 +70,7 @@ test('times: a full run records every file, a crashed one included, and the coun
     'late.test.js': { pass: 1, fail: 0, tests: 1, slowListed: true },
     'mixed.test.js': { pass: 2, fail: 1, tests: 4, slowListed: true },
     'scripts/test-escapes.js': { pass: 1, fail: 0, tests: 1, slowListed: false },
+    'sour.test.js': { pass: 1, fail: 1, tests: 2, slowListed: true },
   });
   const sum = (k) => doc.files.reduce((n, f) => n + f[k], 0);
   assert.deepStrictEqual([sum('pass'), sum('fail'), sum('tests')], totalsOf(r.out));
@@ -166,7 +168,7 @@ test('shard: the shards of this repo hold every file exactly once, for several n
 test('shard: the assignment does not depend on the order of the file list', () => {
   const files = ['e', 'b', 'd', 'a', 'c'];
   const times = [{ file: 'c', ms: 5 }, { file: 'a', ms: 5 }];
-  assert.deepStrictEqual(assignShards(files, 2, { times }), assignShards([...files].reverse(), 2, { times: [...times].reverse() }));
+  assert.deepStrictEqual(assignShards(files, 3, { times }), assignShards([...files].reverse(), 3, { times: [...times].reverse() }));
 });
 
 test('shard: without times files are dealt in turn; with times the summed time is even', () => {
