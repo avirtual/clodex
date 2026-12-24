@@ -14,7 +14,7 @@ const {
   armRestart, relaunch, manyNames,
 } = require('./lib/ticket-auto-merge-fixture');
 
-const ahead = aheadTests(3);
+const ahead = aheadTests(4);
 const SILENT = 'the runner did not decide (outcome unknown): cancelled on runner, and ';
 const RESTART_SAYS = 'a restart was waiting on this host, so the suite was not run here; a verify is refused until that restart is over';
 for (const [name, args, prepare, code, says, logged] of [
