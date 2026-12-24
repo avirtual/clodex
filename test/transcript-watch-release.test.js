@@ -1,6 +1,6 @@
 'use strict';
 
-const { test, after, mock } = require('node:test');
+const { test, mock } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,7 +14,6 @@ const { CHANGE_DEBOUNCE_MS, createTranscriptSpikeReader } = require('../transcri
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const { processStubs } = require('./lib/process-stubs');
 
-after(() => setImmediate(() => process.exit(0)));
 
 const log = { info() {}, warn() {}, error() {}, debug() {} };
 const line = (text) => `${JSON.stringify({ type: 'user', uuid: text, message: { role: 'user', content: text } })}\n`;

@@ -123,6 +123,12 @@ root's stale children by age. A new test needs no registration.
 
 Loading `test/lib/tmp-roots.js` makes `fs.fsync`, `fs.fdatasync`, their `Sync` forms and a `fs.promises.open` handle's `sync`/`datasync` do nothing in that process: a synced write costs about 8 ms, a plain one 0.2 ms, and a scratch directory has nothing to lose in a power cut. A child process is not affected unless it loads the helper itself. A test that counts syncs wraps `fs.fsyncSync` as before and still sees every call. A test that needs the real calls runs `t.after(restoreFsync())`, whose return value puts the skip back (`test/tmp-roots-fsync.test.js`).
 
+## A test file ends on its own
+
+A test file does not call `process.exit`: results still queued on its stdout are lost, and the exit code stays 0. `scripts/run-tests.js` fails a run in which a `.test.js` file's end-of-file summary never arrived: it prints `CUT SHORT: <file> …` and counts the file as one failed test. `test/test-child-guard.test.js` refuses the call itself; its `EXIT_ALLOWED` counts only go down. `--test-force-exit` is not a way out: node 25.8.1 then exits every file without waiting for its stdout, and three runs of 60 files lost 23 to 58 results each and exited 0.
+
+A file that leaves a handle open holds the run until the run timeout. If product timers are what is left, call `unrefTimersAtEnd()` from `test/lib/unref-timers.js` at the top of the file: it unrefs them once the tests are done and clears none.
+
 ## Do not build scratch on the ambient temp when the code gates on its shape
 
 `tmp-sweep-behavior.test.js` mints under `getconf DARWIN_USER_TEMP_DIR` (`mkTmpRoot(prefix, base)`), because the script refuses a `TMPDIR` outside `/var/folders/…/T` and a runner job's `TMPDIR` is not one.

@@ -9,6 +9,7 @@ const { scratchNodeEnv } = require('./lib/node-env');
 
 const ROOT = path.join(__dirname, '..');
 const NO_TIMEOUT_ALLOWED = { 'test/ticket-auto-merge-undecided.test.js': 1 };
+const EXIT_ALLOWED = { 'test/suite-box-live.test.js': 1 };
 
 function testFiles(dir) {
   const out = [];
@@ -43,6 +44,27 @@ test('a test child run on process.execPath with its own env keeps the runtime ac
 });
 
 const lines = (hits) => hits.map((h) => h.line);
+
+test('no test file ends its own process, which would drop results still queued on its stdout', () => {
+  const own = scanned.filter((s) => !s.file.startsWith('test/fixtures/'));
+  for (const f of ['test/ticket-replay.test.js', 'test/lib/unref-timers.js']) {
+    assert.ok(own.some((s) => s.file === f), `ENTER: the scan covered ${f}`);
+  }
+  const over = own.filter((s) => s.exits.length > (EXIT_ALLOWED[s.file] || 0)).map((s) => `${s.file}: ${lines(s.exits)}`);
+  assert.deepStrictEqual(over, [], 'let the file end on its own; over timers left running, with unrefTimersAtEnd from test/lib/unref-timers.js');
+});
+
+test('the scanner flags process.exit called or passed on, in a hook or at the top level, and not in a string', () => {
+  const found = scanChildren([
+    'after(() => { setImmediate(() => process.exit(0)); });',
+    'process.exit();',
+    'after(process.exit);',
+    'process.reallyExit(0);',
+    "const child = 'process.exit(0)';",
+    'process.exitCode = 1; other.exit(0);',
+  ].join('\n'));
+  assert.deepStrictEqual(lines(found.exits), [1, 2, 3, 4]);
+});
 
 test('the scanner flags a blocking call without a timeout and passes one with it', () => {
   const found = scanChildren([

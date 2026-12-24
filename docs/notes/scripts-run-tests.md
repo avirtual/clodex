@@ -116,3 +116,4 @@ line, or the given one for a one-file run killed before node wrote it.
 
 This module is also the `node --test` reporter that times each file's process, so a root holding only `run-tests.js` and `test-escapes.js` still has it. A file's process is the point whose name resolves to its own path: its `test:complete` arrives when the process exits, crash included.
 A fourth reporter puts node 25.8.1 over ten listeners on its stream and prints three warnings per run, hence `defaultMaxListeners`, set only where `require.main` is undefined (the reporter load).
+Node sends a file's `test:summary` as its last event, so a file without one may have lost results before it (`cutShort`). A file that exits non-zero or dies on a signal has no summary either, but node already counts that as a failed file, so it is not counted again.

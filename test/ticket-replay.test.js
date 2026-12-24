@@ -15,7 +15,8 @@
 // holding the body, and a spy pins the call while proving nothing about the
 // record or the gates between.
 
-const { test, after } = require('node:test');
+const { test } = require('node:test');
+require('./lib/unref-timers').unrefTimersAtEnd();
 const assert = require('node:assert');
 const os = require('node:os');
 const fs = require('node:fs');
@@ -3797,7 +3798,3 @@ test('the spawn-path stamp rides the WRITE, not the enqueue', async () => {
       'once the write is released the stamp lands, with this incarnation key — deferring it must not lose it');
   } finally { app.stop(); }
 });
-
-after(() => { setImmediate(() => process.exit(0)); });
-
-

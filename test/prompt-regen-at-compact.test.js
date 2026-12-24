@@ -1,6 +1,7 @@
 'use strict';
 
-const { test, after } = require('node:test');
+const { test } = require('node:test');
+require('./lib/unref-timers').unrefTimersAtEnd();
 const assert = require('node:assert');
 const os = require('node:os');
 const { readCache, writeCache } = require('../ipc-prompt-cache');
@@ -140,5 +141,3 @@ test('pending means exactly what the staging path would stage: a difference ipcD
     assert.ok(seen[0][1].includes('NEW TEAM BLOCK'));
   } finally { h.stop(name); }
 });
-
-after(() => { setImmediate(() => process.exit(0)); });

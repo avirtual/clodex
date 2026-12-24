@@ -303,12 +303,14 @@ async function* fileTimesReporter(source) {
   }
   yield JSON.stringify([...rows].map(([file, r]) => {
     const inside = r.summary || r.bodies;
+    const cutShort = file.endsWith('.test.js') && r.summary === null && r.process.fail === 0;
     return {
       file: path.relative(cwd, file).split(path.sep).join('/'),
       ms: r.ms === null ? null : Math.round(r.ms),
       pass: inside.pass + r.process.pass,
-      fail: inside.fail + r.process.fail,
-      tests: inside.tests + r.process.tests,
+      fail: inside.fail + r.process.fail + (cutShort ? 1 : 0),
+      tests: inside.tests + r.process.tests + (cutShort ? 1 : 0),
+      cutShort: cutShort ? r.bodies.tests : null,
     };
   }));
 }
@@ -329,8 +331,8 @@ function recordTimes(entries, allow, scope, wallMs) {
   const tmp = `${target}.tmp-${process.pid}`;
   try {
     const slow = slowListedFiles(entries, allow, ROOT);
-    const files = JSON.parse(fs.readFileSync(timesFile, 'utf8'))
-      .map((r) => ({ ...r, slowListed: slow.has(r.file) }))
+    const files = fileRows
+      .map(({ cutShort, ...r }) => ({ ...r, slowListed: slow.has(r.file) }))
       .sort((a, b) => (b.ms || 0) - (a.ms || 0) || (a.file < b.file ? -1 : 1));
     const head = gitAt(['rev-parse', 'HEAD']);
     const doc = {
@@ -926,13 +928,22 @@ const counter = (name) => {
   const m = new RegExp(`^# ${name} (\\d+)$`, 'm').exec(tap);
   return m ? Number(m[1]) : null;
 };
-const tests = counter('tests');
+const received = counter('tests');
 const pass = counter('pass');
 const failed = counter('fail');
-const fail = failed === null ? null : failed + (counter('cancelled') || 0);
-if (tests === null || pass === null || fail === null) {
+if (received === null || pass === null || failed === null) {
   die('the run produced no summary — the suite did not complete');
 }
+
+let fileRows = [];
+try {
+  fileRows = JSON.parse(fs.readFileSync(timesFile, 'utf8'));
+} catch (e) {
+  die(`the per-file results are unreadable (${e.message}) — cannot tell whether a file was cut short`);
+}
+const cutShort = fileRows.filter((r) => r.cutShort !== null);
+const tests = received + cutShort.length;
+const fail = failed + (counter('cancelled') || 0) + cutShort.length;
 
 if (whole) recordRunMs(runMs);
 
@@ -1182,6 +1193,12 @@ if (unsampled.length) {
     + `${retimedSummary(RETIME_CAP, expired.length, load.length)}; the rest are not re-timed (over cap), so not enforced`);
 }
 
+for (const r of cutShort) {
+  console.log(`CUT SHORT: ${r.file} ended without its end-of-file summary, so results may be missing `
+    + `(${r.cutShort} arrived); let the file end on its own instead of calling process.exit`);
+  console.log(`✖ ${r.file} (${r.ms || 0}ms)`);
+}
+
 if (shard) console.log(`\nSHARD: ${shard.label}, ${shard.files.length} files`);
 console.log(`\nTOTALS: ${pass} pass, ${fail} fail, ${tests} tests`);
 ledgerTotals = { pass, fail, tests };
@@ -1212,5 +1229,5 @@ if (enforced.length || stale.length) {
 // Node already exits non-zero on an escape it could attribute to a file; it
 // does NOT when the file had a real failure to report instead. Either way the
 // escape is a failure, so it decides the exit code here too.
-if (escapes.length) process.exit(run.status || 1);
+if (escapes.length || cutShort.length) process.exit(run.status || 1);
 process.exit(run.status === null ? 1 : run.status);

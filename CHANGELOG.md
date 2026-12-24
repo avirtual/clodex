@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
+
 ## 5.285.0 — 2026-12-24
 
 - Seats: a sandboxed seat's temp folder is removed when the seat is renamed or deleted, and leftovers are cleared at start, and a session store that cannot be read clears nothing.

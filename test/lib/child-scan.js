@@ -199,9 +199,11 @@ function scanChildren(source) {
   };
 
   const noTimeout = [];
+  const exits = [];
   const noKill = [];
   const bareEnv = [];
   walk(ast, (n) => {
+    if (isMember(n, 'process', 'exit') || isMember(n, 'process', 'reallyExit')) exits.push({ line: n.loc.start.line });
     if (n.type !== 'CallExpression') return;
     const name = calleeName(n.callee);
     const sync = SYNC.has(name) || aliasesSync(n.callee);
@@ -216,7 +218,7 @@ function scanChildren(source) {
     const hidden = optionsOf(name, n.arguments).some((a) => opaque(a));
     if (hidden || rest.flatMap((a) => envsOf(a)).some((env) => !keepsNode(env))) bareEnv.push(hit);
   });
-  return { noTimeout, noKill, bareEnv };
+  return { noTimeout, noKill, bareEnv, exits };
 }
 
 module.exports = { scanChildren };
