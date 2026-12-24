@@ -1136,6 +1136,7 @@ class PeerConnection {
     const send = (body) => {
       if ('proxy' in body) this._kept.sessions.delete(name);
       this._request('PATCH', `/api/sessions/${encodeURIComponent(name)}/args`, body, (err, res) => {
+        if ('proxy' in body) this._kept.sessions.delete(name);
         cb(err ? { ok: false, error: err.message } : res || { ok: false, error: 'no response' });
       });
     };
