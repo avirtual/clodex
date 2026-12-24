@@ -12,6 +12,7 @@ const {
   keepOrFold, settleDownload, wireHost, numberVerdict, inspectKind, retiredOf, numState, mergeNumbers, numberRefusal, notOpenError, navOf, tickersOf, targetDiff, settleChange, LATE_CHANGE_MS, ORIGINS_MAX,
   changedOf, rowChanged, coveredRefusal, liveTarget, consequentialRefusal, passwordRefusal, enterRefusal, scrollCode, signinHold, lateMsFor, loadNumbers, flushNumbers, forgetNumbers, numbersFile, originSlug, genRefusal, NUMBERS_SCHEMA,
 } = require('../plugins/browser-pane/child');
+const { assertBefore } = require('./lib/assert-before');
 const K = require('../plugins/browser-pane/keys');
 const R = require('../plugins/browser-pane/replies');
 const RF = require('../plugins/browser-pane/read-format');
@@ -79,7 +80,7 @@ test('page scripts: FIND_TEXT hits say whether this find assigned the number, an
   assert.match(src, /if \(!window\.__cxEls \|\| !window\.__cxKeys\) return \{ unstamped: true \};/);
   assert.match(src, /const nameOf = el => String\(el\.getAttribute\('aria-label'\) \|\| el\.getAttribute\('title'\) \|\| ''\)/);
   assert.match(src, /return \{ count: pick\.length, byName, clickOnly, hits: /);
-  assert.ok(src.indexOf('textOf = flatOf') < src.indexOf('textOf = nameOf'));
+  assertBefore(src, 'textOf = flatOf', 'textOf = nameOf');
 });
 
 function page(state) {
@@ -714,7 +715,8 @@ test('page scripts: READ_TEXT and PAGE_TEXT carry each open shadow root into its
   const read = scripts.READ_TEXT(false);
   const readZip = "const origs = [...root.querySelectorAll('*')]; [...clone.querySelectorAll('*')].forEach((twin, i) => { const orig = origs[i]; " + cut + " else if (orig && getComputedStyle(orig).visibility === 'hidden' && (orig.innerText || '').trim() === '') { twin.textContent = ''; } else if (orig && getComputedStyle(orig).opacity === '0' && !faded(orig) && (orig.innerText || '').trim().length >= 3) { twin.prepend(Object.assign(document.createElement('div'), { textContent: '(hidden)' })); twin.append(Object.assign(document.createElement('div'), { textContent: '(end hidden)' })); } if (orig && orig.shadowRoot && !twin.hasAttribute('data-cxb-cut')) { const frag = document.createDocumentFragment(); frag.append(...[...orig.shadowRoot.childNodes].map(n => n.cloneNode(true))); cutHidden(orig.shadowRoot, frag, window); twin.append(frag); }";
   assert.ok(read.includes(readZip));
-  assert.ok(read.indexOf("c.prepend('(was ')") < read.indexOf(readZip) && read.indexOf(readZip) < read.indexOf('clone.querySelectorAll(DROP)'));
+  assertBefore(read, "c.prepend('(was ')", readZip);
+  assertBefore(read, readZip, 'clone.querySelectorAll(DROP)');
   assert.ok(scripts.PAGE_TEXT.includes('const root = document.body;\n  ' + zip));
   assert.ok(scripts.PAGE_TEXT.indexOf(zip) < scripts.PAGE_TEXT.indexOf("clone.querySelectorAll('script,style"));
   assert.ok(read.includes("cutHidden(fd.body, fb, fd.defaultView); let unread = 0; if (depth < 2) fts.forEach("));
@@ -742,7 +744,7 @@ test('page scripts: READ_TEXT tags the top element faded by its own opacity:0 as
   assert.ok(src.includes("else if (orig && getComputedStyle(orig).opacity === '0' && !faded(orig) && (orig.innerText || '').trim().length >= 3) { twin.prepend(Object.assign(document.createElement('div'), { textContent: '(hidden)' })); twin.append(Object.assign(document.createElement('div'), { textContent: '(end hidden)' })); }"));
   assert.ok(src.includes("twin.setAttribute('data-cxb-cut', ''); twin.textContent = '';"));
   assert.ok(scripts.PAGE_TEXT.includes("twin.setAttribute('data-cxb-cut', ''); twin.textContent = '';"));
-  assert.ok(src.indexOf("twin.prepend(Object.assign(document.createElement('div'), { textContent: '(hidden)' }))") > src.indexOf("c.prepend('(was ')"));
+  assertBefore(src, "c.prepend('(was ')", "twin.prepend(Object.assign(document.createElement('div'), { textContent: '(hidden)' }))");
 });
 
 test('page scripts: a filter or search reset is not deletion; Delete account and Remove item still are', () => {
@@ -1000,7 +1002,7 @@ test('page scripts: READ_TEXT appends the absolute local time to a relative age 
   assert.ok(src.includes(`const AGE_SEL = 'time[datetime], [title*="T"][class*="age" i], [data-time]';`));
   assert.ok(src.includes('const AGE_RE = /\\b(\\d+|an?|one)\\s+(second|minute|hour|day|week|month|year)s?\\s+ago\\b|\\bjust now\\b|\\bacum\\b/i;'));
   assert.ok(src.includes("if (!isNaN(d)) twin.append(' (' + d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ')');"));
-  assert.ok(src.indexOf('const AGE_SEL') > src.indexOf("c.prepend('(was ')"));
+  assertBefore(src, "c.prepend('(was ')", 'const AGE_SEL');
 });
 
 test('page scripts: READ_TEXT inlines a same-origin or srcdoc frame body under a [frame] line; read lists only the frames it did not inline', () => {
@@ -1044,7 +1046,7 @@ test('page scripts: READ_TEXT reads a visible modal dialog covering a quarter of
   assert.ok(src.includes("[...document.querySelectorAll('div,aside,section')]"));
   assert.ok(src.includes('/\\b(close|dismiss)\\b|^×$/i.test('));
   const drawerAt = lineOf(src, 'const drawerAt = (e) =>');
-  assert.ok(drawerAt.indexOf('getBoundingClientRect') < drawerAt.indexOf('getComputedStyle'));
+  assertBefore(drawerAt, 'getBoundingClientRect', 'getComputedStyle');
   assert.ok(drawerAt.includes('/^(fixed|absolute)$/'));
   assert.ok(!drawerAt.includes("=== 'fixed'"));
   assert.ok(lineOf(src, 'const drawersOf = () =>').includes('.slice(0, 3000)'));
@@ -1060,8 +1062,8 @@ test('page scripts: READ_TEXT reads a visible modal dialog covering a quarter of
   assert.ok(src.includes('const dialogRead = !!modal && root === modal.e;'));
   assert.ok(src.includes("if (!forced && !modal && (!root || ((root.innerText || '').length < 200 && !framed(root)))) {"));
   assert.ok(src.includes("(dialogRead ? '[dialog]\\n' : '')"));
-  assert.ok(src.indexOf('const DIALOG_SEL') < src.indexOf('const framed ='));
-  assert.ok(src.indexOf('const dialogRead') > src.indexOf('root = best &&'));
+  assertBefore(src, 'const DIALOG_SEL', 'const framed =');
+  assertBefore(src, 'root = best &&', 'const dialogRead');
   assert.ok(src.includes("const score = el => { if (!el.getClientRects().length) return -1;"));
   assert.ok(src.indexOf("const score = el => { if (!el.getClientRects().length) return -1;") < src.indexOf('const forced ='));
 });
@@ -1092,6 +1094,7 @@ test('page scripts: a display:contents read root is kept, a boxless plain root i
 
 function lineOf(src, head) {
   const i = src.indexOf(head);
+  assert.ok(i > -1, `marker missing: ${head}`);
   return src.slice(i, src.indexOf('\n', i));
 }
 

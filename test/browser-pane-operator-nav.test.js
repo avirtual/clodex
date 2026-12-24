@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const { assertBefore } = require('./lib/assert-before');
 const R = require('../plugins/browser-pane/replies');
 const { createScheduler } = require('../plugins/browser-pane/scheduler');
 
@@ -50,11 +51,10 @@ test('child: agent back/forward checks the target history entry against the agen
   const body = nav[0];
   assert.ok(body.includes('const entry = realEntry(h, dir);'));
   assert.ok(/policyDenies\(svc, target, 'agent'\)/.test(body));
-  assert.ok(body.indexOf('mutating(svc, frame, dir') < body.indexOf("codedError('NO_HISTORY'"), 'history is checked after the quiet gate');
-  const hoist = body.indexOf('if (!realEntry(h, dir)) throw noHistory();');
-  assert.ok(hoist > -1 && hoist < body.indexOf('preAct(svc, null)'), 'NO_HISTORY is said before the snapshot');
-  assert.ok(body.indexOf('preAct(svc, null)') < body.indexOf('policyDenies'), 'the policy check is the last step before the move');
-  assert.ok(body.indexOf('policyDenies') < body.indexOf('h.goToIndex(entry.index)'));
+  assertBefore(body, 'mutating(svc, frame, dir', "codedError('NO_HISTORY'", 'history is checked after the quiet gate');
+  assertBefore(body, 'if (!realEntry(h, dir)) throw noHistory();', 'preAct(svc, null)', 'NO_HISTORY is said before the snapshot');
+  assertBefore(body, 'preAct(svc, null)', 'policyDenies', 'the policy check is the last step before the move');
+  assertBefore(body, 'policyDenies', 'h.goToIndex(entry.index)');
   assert.ok(!body.includes('goBack(') && !body.includes('goForward('), 'a skipped blank entry is never visited');
   assert.ok(body.includes("canBack: realEntry(h, 'back') != null,"));
   assert.ok(body.includes("canForward: realEntry(h, 'forward') != null,"));
@@ -62,6 +62,46 @@ test('child: agent back/forward checks the target history entry against the agen
   assert.ok(/if \(op === 'nav'\) return opNav\(name, frame, args\);/.test(CHILD));
   assert.ok(/'NO_HISTORY', 'RESTRICTED'\]\);/.test(CHILD), 'NO_HISTORY is a code the child passes through');
   assert.ok(body.includes('...(moved.navigated ? {} : { stuck: true, escape: escapeEntry(h, wc.getURL()) }),'), 'a step that did not leave the page is stuck and names the way out');
+});
+
+test('child: agent back and forward move only through the quiet gate', async () => {
+  const src = /async function opNav\([\s\S]*?\n {2}\}\n/.exec(CHILD);
+  assert.ok(src, 'opNav exists');
+  for (const dir of ['back', 'forward']) {
+    const gated = [];
+    const moves = [];
+    let gate = null;
+    const wc = { getURL: () => 'https://x.com/', getTitle: () => 'X', isDestroyed: () => false, navigationHistory: { goToIndex: (i) => moves.push(i) } };
+    const svc = { wc, doc: 0, lock: {} };
+    const deps = {
+      need: () => svc,
+      mutating: (s, frame, what, body) => { gated.push([s, frame, what]); return gate(body); },
+      ensureCdp: () => {},
+      codedError: (code, message) => Object.assign(new Error(message), { code }),
+      realEntry: () => ({ index: 7, url: 'https://x.com/prev' }),
+      preAct: async () => ({}),
+      policyDenies: () => null,
+      deniedError: () => new Error('denied'),
+      act: async (_wc, fn) => { fn(); return { idle: {} }; },
+      OPEN_IDLE_MS: 0,
+      closedError: () => new Error('closed'),
+      navOf: () => ({ navigated: true }),
+      withChange: async (_s, _pre, out) => out,
+      escapeEntry: () => null,
+      idleOf: () => null,
+    };
+    const opNav = new Function(...Object.keys(deps), `${src[0]}; return opNav;`)(...Object.values(deps));
+    const frame = { seat: 'seat-a' };
+
+    gate = async () => { throw deps.codedError('OPERATOR_BUSY', 'busy'); };
+    await assert.rejects(opNav('x', frame, { dir }), { code: 'OPERATOR_BUSY' });
+    assert.deepStrictEqual(gated, [[svc, frame, dir]]);
+    assert.deepStrictEqual(moves, [], 'a refusing gate stops the move');
+
+    gate = (body) => body();
+    assert.strictEqual((await opNav('x', frame, { dir })).dir, dir);
+    assert.deepStrictEqual(moves, [7]);
+  }
 });
 
 test('child: escapeEntry is the nearest earlier real entry on another host, else the nearest earlier real entry, else null', () => {
