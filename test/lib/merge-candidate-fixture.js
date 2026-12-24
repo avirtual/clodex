@@ -16,6 +16,7 @@ function plant(dir, suite) {
 
 function candidateFixture(suites, { lane = 'candidate', root = 'green', during = () => {}, onTrunk = () => {}, gitOver = {}, ...over } = {}) {
   const built = [];
+  const asked = [];
   const published = [];
   const runs = [];
   const candidateRuns = () => runs.filter((r) => isCandidate(r.cwd) && !r.trunk);
@@ -35,12 +36,13 @@ function candidateFixture(suites, { lane = 'candidate', root = 'green', during =
     }
     return cp.spawn(...a);
   };
-  const c = { built, published, runs, candidateRuns, trunkRuns };
+  const c = { asked, built, published, runs, candidateRuns, trunkRuns };
   Object.assign(c, landingFixture(root, {
     ...over,
     extraDeps: { ...over.extraDeps, childProcess: { ...cp, spawn } },
     gitOver: {
       buildMergeCandidate: async (o) => {
+        asked.push(o);
         const r = await realGit.buildMergeCandidate(o);
         built.push(r);
         if (r.ok) plant(r.dir, 'green');

@@ -1,0 +1,454 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { git, holdOf, LANDED, ACCEPT, trunkBranch, commitOnBranch, addMergeTicket, bootLoop, boxMergeClient } = require('./lib/ticket-auto-merge-fixture');
+const fixture = require('./lib/merge-candidate-fixture');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+const { writeBox } = require('../team-box');
+const { createTeamManifest, mergeBatchOf } = require('../team-manifest');
+const { parseWithRegistry } = require('../intent-registry');
+const { ticketStep } = require('../ticket-step');
+const realGit = require('../git-worktree');
+
+const QUEUED = { verdict: 'ACCEPT', mustFix: null, reviewRound: 1, loopStep: undefined };
+
+function pair(suites, { batch = 2, more = [], files = {}, row2 = {}, ticketOver = {}, ...over } = {}) {
+  const c = fixture.candidateFixture(suites, { ...over, ticketOver: { ...QUEUED, ...ticketOver } });
+  if (batch) c.f.team.mergeBatch = batch;
+  for (const n of [2, ...more]) {
+    if (files[n]) {
+      git(c.repo.dir, ['branch', `tl-${n}`, c.repo.baseSha]);
+      commitOnBranch(c.repo.dir, `tl-${n}`, files[n], `by ${n}\n`);
+    } else trunkBranch(c.repo, n);
+    addMergeTicket(c.f, c.repo, `t${n}`, `tl-${n}`, { ...QUEUED, ...(n === 2 ? row2 : {}) });
+  }
+  c.ids = ['t1', 't2', ...more.map((n) => `t${n}`)];
+  c.row = (id) => c.f.tstore.load(c.f.team.root).find((t) => t.id === id);
+  c.queue = (ids = c.ids) => { for (const id of ids) c.f.m._queueAutoMerge(c.f.team, id, { ...LANDED, reworkRound: 0 }, ACCEPT); };
+  c.settle = async () => { for (let last = null; last !== c.f.m._mergeChain;) { last = c.f.m._mergeChain; await last; } };
+  c.go = async (ids) => { c.queue(ids); await c.settle(); };
+  c.tip = (n) => git(c.repo.dir, ['rev-parse', `tl-${n}`]);
+  c.tips = c.ids.map((id) => c.tip(id.slice(1)));
+  c.parents = (sha) => git(c.repo.dir, ['log', '-1', '--format=%P', sha]).split(' ');
+  c.trunkMerges = () => git(c.repo.dir, ['log', '--first-parent', '--format=%s', `${c.repo.baseSha}..master`]).split('\n').filter(Boolean).map((s) => s.split(':')[0]);
+  c.asks = () => c.asked.map((o) => (o.tips ? o.tips.map((x) => x.tip) : [o.tip]).map((tip) => c.ids[c.tips.indexOf(tip)]).join('+'));
+  c.waits = () => c.ids.map((id) => c.row(id)).filter((t) => t.mergeWaiting || t.mergeWaitingHold || t.mergeRetry);
+  return c;
+}
+
+const verb = async (c, sub, id, body = 'not this way') => {
+  const { m, team } = c.f;
+  const said = [];
+  const fn = { reject: '_taskReject', respec: '_taskRespec', cancel: '_taskCancel', accept: '_taskAccept' }[sub];
+  await m[fn](m.sessions.get('lead'), team, { type: 'task', sub, id, body }, (t) => said.push(t), (t) => said.push(t));
+  return said.join('\n');
+};
+const stepOf = (c, id) => ticketStep(c.row(id), null, null, Date.now()).text.replace(/ \([^()]*\)$/, '');
+const noteOf = (c, id) => c.f.landed().filter((g) => g.body.startsWith(`[ticket ${id} MERGED]`)).map((g) => g.body);
+const nobodyBlamed = (c) => {
+  assert.deepStrictEqual([c.f.esc().length, holdOf(c.repo), c.trunkRuns().length], [0, null, 0]);
+  for (const id of c.ids) assert.deepStrictEqual([id, c.row(id).mergeError, c.row(id).sentBackBy], [id, undefined, undefined]);
+};
+const eachAlone = (c, runs) => {
+  assert.deepStrictEqual([c.asks(), c.candidateRuns().length, c.trunkMerges()], [['t1+t2', 't1', 't2'], runs, ['Merge t2', 'Merge t1']]);
+  assert.deepStrictEqual(c.candidateRuns().slice(-2).map((r) => r.sha), c.trunkMerges().map((s, i) => git(c.repo.dir, ['rev-parse', i ? 'master' : 'master^1'])));
+  nobodyBlamed(c);
+  assert.deepStrictEqual([noteOf(c, 't1').length, noteOf(c, 't2').length, c.scratch(), c.waits()], [1, 1, [1, 0], []]);
+  for (const id of ['t1', 't2']) assert.doesNotMatch(noteOf(c, id)[0], /together/);
+};
+
+test('t3038: mergeBatchOf, setTeamMergeBatch — only 2 is taken, only in a lane that tests before the merge, and off removes the key', () => {
+  const home = mkTmpRoot('clodex-merge-batch-');
+  const root = path.join(home, 'shop');
+  const file = path.join(home, 'teams', 'shop', 'team.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.mkdirSync(root);
+  const write = (extra) => fs.writeFileSync(file, JSON.stringify({ name: 'shop', root, lead: 'boss', roles: { lead: { brief: 'the lead' }, hand: { brief: 'the hand', dispatch: 'worktree' } }, ...extra }));
+  const tm = createTeamManifest({ fs, clodexHome: home });
+  const raw = () => JSON.parse(fs.readFileSync(file, 'utf8')).mergeBatch;
+  write({});
+  assert.throws(() => tm.setTeamMergeBatch('shop', 2), /mergeBatch needs mergeLane candidate or review-first, not post/);
+  for (const lane of ['candidate', 'review-first']) {
+    write({ mergeLane: lane });
+    assert.strictEqual(mergeBatchOf(tm.loadManifest('shop')), 1);
+    assert.deepStrictEqual([mergeBatchOf(tm.setTeamMergeBatch('shop', 2)), raw()], [2, 2]);
+    assert.deepStrictEqual([mergeBatchOf(tm.setTeamMergeBatch('shop', null)), raw()], [1, undefined]);
+  }
+  for (const bad of [3, '2', true, 1]) assert.throws(() => tm.setTeamMergeBatch('shop', bad), /mergeBatch must be 2 or null/);
+  write({ mergeLane: 'post', mergeBatch: 2 });
+  assert.deepStrictEqual([tm.loadManifest('shop').mergeBatch, mergeBatchOf(tm.loadManifest('shop'))], [2, 1], 'the key without the lane does nothing');
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    write({ mergeLane: 'candidate', mergeBatch: 5 });
+    const team = tm.loadManifest('shop');
+    assert.deepStrictEqual([team.mergeBatch, mergeBatchOf(team), team.droppedFields.map((d) => [d.field, d.status])], [undefined, 1, [['mergeBatch', 'invalid']]]);
+  } finally { console.warn = warn; }
+});
+
+test('t3038: _handleTeamMergeBatch — bare shows it, 2 and off set it, anything else and a post lane are refused', () => {
+  const c = pair(['green'], { batch: null });
+  const set = [];
+  c.f.deps.setTeamMergeBatch = (name, value) => { set.push([name, value]); return { ...c.f.team, mergeBatch: value }; };
+  const say = (line, team = c.f.team) => { let said = null; c.f.m._handleTeamMergeBatch(team, parseWithRegistry(line), (t) => { said = t; }); return said; };
+  assert.match(say('[agent:team merge-batch]'), /^merge batch of \S+: off \(.*\) — the default; not set; \[agent:team merge-batch 2\|off\] sets it$/);
+  assert.match(say('[agent:team merge-batch 3]'), /^error: merge batch must be 2 or off, not "3"$/);
+  assert.match(say('[agent:team merge-batch 2]', { ...c.f.team, mergeLane: 'post' }), /^error: merge batch needs the merge lane candidate or review-first, and \S+ is on post/);
+  assert.deepStrictEqual(set, []);
+  assert.match(say('[agent:team merge-batch 2]'), /set to 2 \(two accepted tickets/);
+  assert.match(say('[agent:team merge-batch off]'), /set to off/);
+  assert.deepStrictEqual(set, [[c.f.team.name, 2], [c.f.team.name, null]]);
+  assert.match(say('[agent:team merge-batch]', { ...c.f.team, mergeBatch: 2, mergeLane: 'post' }), /set in team\.json, and without effect while the merge lane is post/);
+});
+
+test('t3038: _mergeThroughCandidate — with the setting off two waiting tickets make the calls and records of single merges', async () => {
+  const opts = [];
+  const c = pair(['green'], { batch: null });
+  const real = c.f.m._runTicketSuite;
+  c.f.m._runTicketSuite = function run(...a) { opts.push(Object.keys(a[3])); return real.apply(this, a); };
+  await c.go();
+  const [first] = c.built;
+  assert.deepStrictEqual(c.asked.map(({ message, dir, ...o }) => ({ ...o, message: message.split(':')[0], dir: dir.replace(c.repo.dir, '') })), [
+    { repoTop: c.repo.dir, base: c.before, tip: c.tips[0], unionPaths: [], message: 'Merge t1', dir: '-merge-candidate-t1' },
+    { repoTop: c.repo.dir, base: first.sha, tip: c.tips[1], unionPaths: [], message: 'Merge t2', dir: '-merge-candidate-t2' },
+  ]);
+  assert.deepStrictEqual(opts, Array(2).fill(['merge', 'kind', 'site', 'runnerRetry']));
+  assert.deepStrictEqual([c.candidateRuns().length, c.published.length], [2, 2]);
+  for (const id of ['t1', 't2']) {
+    assert.deepStrictEqual([c.row(id).mergeBatched, c.row(id).mergeCandidate.batch], [undefined, undefined]);
+    assert.match(noteOf(c, id)[0], new RegExp(`tested before the merge at ${c.row(id).mergeCandidate.sha.slice(0, 12)}`));
+  }
+});
+
+test('t3038: _mergeBatch — a green pair is one suite run and one move of the trunk, with two merges, two close-outs and two notices', async () => {
+  const seen = [];
+  const c = pair(['green'], { during: (x, n) => { if (n === 1) seen.push(stepOf(x, 't1'), stepOf(x, 't2'), x.f.m._taskListText(x.f.team, 'done', Date.now()).match(/^t2 .*$/m)[0], x.f.m.inFlightMerges()); } });
+  c.queue();
+  const turn = c.f.m._mergeHeld.find((h) => h.ticketId === 't2');
+  await c.settle();
+  assert.deepStrictEqual([c.asks(), c.candidateRuns().length, c.published.length], [['t1+t2'], 1, 1]);
+  const last = c.f.masterHead();
+  const one = git(c.repo.dir, ['rev-parse', 'master^1']);
+  assert.deepStrictEqual([c.parents(last), c.parents(one)], [[one, c.tips[1]], [c.before, c.tips[0]]]);
+  const [run] = c.candidateRuns();
+  assert.deepStrictEqual([run.sha, run.base, run.head, path.basename(run.cwd)], [last, c.before, last, `${path.basename(c.repo.dir)}-merge-candidate-t1-t2`]);
+  assert.deepStrictEqual([c.published[0].base, c.published[0].sha, c.published[0].trunk], [c.before, last, c.before]);
+  for (const [id, sha, other] of [['t1', one, 't2'], ['t2', last, 't1']]) {
+    const [body, ...rest] = noteOf(c, id);
+    assert.deepStrictEqual(rest, []);
+    assert.ok(body.startsWith(`[ticket ${id} MERGED] tl-${id.slice(1)} → master as ${sha}`), body);
+    assert.ok(body.includes(`tested before the merge, together with ${other}, at ${last.slice(0, 12)}`), body);
+    assert.deepStrictEqual([c.row(id).closedOut, c.row(id).mergeBatched], [true, true]);
+  }
+  assert.deepStrictEqual(c.f.landed().map((g) => /^\[ticket (\S+) /.exec(g.body)[1]), ['t1', 't2']);
+  assert.deepStrictEqual([seen[0], seen[1]], ['accepted: testing its merge', 'accepted: tested together with t1']);
+  assert.match(seen[2], /\(accepted: tested together with t1\)/);
+  assert.deepStrictEqual(seen[3].map((s) => s.replace(/ \(team .*/, '')), ['ticket t1 auto-merge, testing its merge', 'ticket t2 auto-merge, tested in the same run as the one ahead']);
+  assert.deepStrictEqual([turn.riding.skipped, c.scratch(), c.waits()], [true, [1, 0], []]);
+  nobodyBlamed(c);
+});
+
+test('t3038: _mergeBatch — both rows carry the batch, each its own merge, before the trunk moves', async () => {
+  let rows = null;
+  let trunk = null;
+  const c = pair(['green'], { gitOver: { publishMergeCandidate: async (o) => {
+    rows = ['t1', 't2'].map((id) => c.row(id).mergeCandidate);
+    trunk = c.f.masterHead();
+    return realGit.publishMergeCandidate(o);
+  } } });
+  await c.go();
+  const last = c.f.masterHead();
+  const one = git(c.repo.dir, ['rev-parse', 'master^1']);
+  const batch = {
+    tickets: ['t1', 't2'], base: c.before, sha: last, tree: git(c.repo.dir, ['rev-parse', 'master^{tree}']),
+    merges: [{ ticket: 't1', tip: c.tips[0], sha: one }, { ticket: 't2', tip: c.tips[1], sha: last }],
+  };
+  assert.strictEqual(trunk, c.before);
+  assert.deepStrictEqual(rows.map((r) => [r.base, r.sha, r.tip, r.branch, r.target, r.batch]), [[c.before, one, c.tips[0], 'tl-1', 'master', batch], [one, last, c.tips[1], 'tl-2', 'master', batch]]);
+  for (const r of rows) assert.deepStrictEqual([r.suite.outcome, /5 pass/.test(r.suite.summary)], ['pass', true]);
+});
+
+test('t3038: _mergeBatch — a red pair spends one run, blames nobody and measures no trunk; each ticket then merges on its own run', async () => {
+  const c = pair(['red', 'green', 'green']);
+  await c.go();
+  eachAlone(c, 3);
+  assert.deepStrictEqual([c.row('t1').reworkRound, c.row('t2').reworkRound], [undefined, undefined]);
+});
+
+for (const suite of ['crash', 'silent', 'zero', 'slowgate']) {
+  test(`t3038: _testMergeBatch — a run that ends ${suite} is not measured again and sends both on alone`, async () => {
+    const c = pair([suite, 'green', 'green']);
+    await c.go();
+    eachAlone(c, 3);
+  });
+}
+
+test('t3038: _discardMergeBatch — a red of the first ticket alone sends that one back, and the second still merges', async () => {
+  const c = pair(['red', 'red', 'red', 'green', 'green']);
+  await c.go();
+  assert.deepStrictEqual([c.asks().slice(0, 2), c.asks().slice(-1), c.trunkMerges()], [['t1+t2', 't1'], ['t2'], ['Merge t2']]);
+  assert.strictEqual(c.row('t1').sentBackBy, 'suite');
+  assert.deepStrictEqual([c.row('t2').sentBackBy, c.row('t2').closedOut], [undefined, true]);
+});
+
+for (const [sub, state] of [['reject', 'open'], ['respec', 'open'], ['cancel', 'cancelled']]) {
+  test(`t3038: _runTicketSuite, _stopVerifySuite — a ${sub} of the second ticket stops the run at once; the first merges alone and the second gets nothing`, async () => {
+    let said = null;
+    const c = pair(['hang', 'green'], { extraDeps: { ticketSuiteTimeoutMs: 5000 }, during: (x, n) => { if (n === 1) setImmediate(() => { said = verb(x, sub, 't2'); }); } });
+    const causes = [];
+    const real = c.f.m._runCandidateSuite;
+    c.f.m._runCandidateSuite = async function run(...a) { const r = await real.apply(this, a); causes.push(r.suite.cancelled); return r; };
+    await c.go();
+    assert.match(await said, /the test of its merge was stopped and nothing was merged/);
+    assert.deepStrictEqual(causes, [sub === 'cancel' ? 'cancelled' : 'rejected', undefined]);
+    assert.deepStrictEqual([c.asks(), c.trunkMerges(), c.row('t1').closedOut], [['t1+t2', 't1'], ['Merge t1'], true]);
+    assert.deepStrictEqual([c.row('t2').state, c.row('t2').mergeCandidate, noteOf(c, 't2'), c.f.esc().length, c.scratch(), c.waits()], [state, undefined, [], 0, [1, 0], []]);
+  });
+}
+
+test('t3038: _mergeBatch — a reject of the first ticket during the run leaves the second to merge alone', async () => {
+  const c = pair(['hang', 'green'], { extraDeps: { ticketSuiteTimeoutMs: 5000 }, during: (x, n) => { if (n === 1) setImmediate(() => verb(x, 'reject', 't1')); } });
+  await c.go();
+  assert.deepStrictEqual([c.asks(), c.trunkMerges(), c.row('t1').state, c.row('t2').closedOut, c.f.esc().length], [['t1+t2', 't2'], ['Merge t2'], 'open', true, 0]);
+});
+
+test('t3038: _mergeBatch — a reject of the second ticket that lands as the green run ends still throws that green away', async () => {
+  const c = pair(['green']);
+  const real = c.f.m._runCandidateSuite;
+  let n = 0;
+  c.f.m._runCandidateSuite = async function run(...a) { const r = await real.apply(this, a); n += 1; if (n === 1) await verb(c, 'reject', 't2'); return r; };
+  await c.go();
+  assert.deepStrictEqual([c.asks(), c.published.length, c.trunkMerges(), c.row('t2').state], [['t1+t2', 't1'], 1, ['Merge t1'], 'open']);
+});
+
+test('t3038: _mergeBatch — a trunk that moved during the run throws the green away and both go alone on the new tip', async () => {
+  let op = null;
+  const c = pair(['green'], { during: (x, n) => { if (n === 1) op = x.operatorCommit('op.txt'); } });
+  await c.go();
+  assert.deepStrictEqual([c.asks(), c.candidateRuns().length], [['t1+t2', 't1', 't2'], 3]);
+  assert.deepStrictEqual(c.asked.map((o) => o.base).slice(0, 2), [c.before, op]);
+  assert.deepStrictEqual([c.trunkMerges(), c.row('t1').mergeCandidate.rebuilds, c.f.esc().length], [['Merge t2', 'Merge t1', 'operator'], undefined, 0]);
+});
+
+test('t3038: _publishMergeCandidate — a branch of the second ticket that moved during the run publishes neither; the first merges alone and the second goes to its lead', async () => {
+  const c = pair(['green'], { during: (x, n) => { if (n === 1) commitOnBranch(x.repo.dir, 'tl-2', 'late.txt', 'late\n'); } });
+  await c.go();
+  assert.deepStrictEqual([c.asks(), c.trunkMerges(), c.row('t1').closedOut, c.row('t2').mergeError, c.published.length], [['t1+t2', 't1'], ['Merge t1'], true, 'moved', 1]);
+});
+
+test('t3038: _mergeBatch — a conflict on the second merge starts no pair run: the first merges alone at once, and the second keeps its turn and may still ride later', async () => {
+  const c = pair(['green'], { files: { 2: 'work.txt' }, more: [3] });
+  let batched = null;
+  const real = c.f.m._testMergeCandidate;
+  c.f.m._testMergeCandidate = function run(...a) { if (batched === null) batched = [c.row('t1').mergeBatched, c.row('t2').mergeBatched, c.row('t2').mergeWaiting, c.row('t2').mergeWaitingHold.ticket]; return real.apply(this, a); };
+  await c.go();
+  assert.deepStrictEqual(batched, [undefined, undefined, 'queued', 't1']);
+  assert.deepStrictEqual(c.asks().slice(0, 3), ['t1+t2', 't1', 't2+t3']);
+  assert.deepStrictEqual([c.row('t1').closedOut, c.row('t2').mergeError, c.row('t3').closedOut, c.candidateRuns().length], [true, 'merge', true, 2]);
+});
+
+test('t3038: _mergeBatch — a conflict on the first merge is handled as today, and the second is untouched', async () => {
+  const c = pair(['green']);
+  fs.writeFileSync(path.join(c.repo.dir, 'work.txt'), 'by the operator\n');
+  git(c.repo.dir, ['add', 'work.txt']);
+  git(c.repo.dir, ['commit', '-q', '-m', 'operator: work.txt']);
+  await c.go();
+  assert.deepStrictEqual([c.asks(), c.row('t1').mergeError, c.row('t2').closedOut, c.trunkMerges()], [['t1+t2', 't1', 't2'], 'merge', true, ['Merge t2', 'operator']]);
+});
+
+test('t3038: _batchMate — a ticket that rode once is never taken again, nor does it take a mate', async () => {
+  const c = pair(['green'], { more: [3, 4], row2: { mergeBatched: true } });
+  await c.go();
+  assert.deepStrictEqual([c.asks(), c.candidateRuns().length], [['t1+t3', 't2', 't4'], 3]);
+  assert.deepStrictEqual(c.trunkMerges(), ['Merge t4', 'Merge t2', 'Merge t3', 'Merge t1']);
+});
+
+for (const [what, over] of [
+  ['a staging ticket', { staging: 'staging' }],
+  ['a promotion', { promotion: { staging: 'staging' } }],
+  ['a ticket the lead reopened', { state: 'open' }],
+  ['a ticket whose reviewed commit is not known', { rounds: [] }],
+]) {
+  test(`t3038: _batchMate — ${what} is passed over for the next in the queue`, async () => {
+    const c = pair(['green'], { more: [3], row2: over });
+    c.queue();
+    const mate = await c.f.m._batchMate({ team: c.f.team, ticket: c.row('t1'), ticketId: 't1', target: 'master' });
+    assert.strictEqual(mate.ticketId, 't3');
+    await c.settle();
+    assert.strictEqual(c.asks()[0], 't1+t3');
+  });
+}
+
+test('t3038: _mergesWaiting — an unknown target names no turns', async () => {
+  const c = pair(['green']);
+  c.f.team.trunk = '@head';
+  c.queue();
+  assert.deepStrictEqual(await c.f.m._mergesWaiting(c.f.team, null), []);
+  await c.settle();
+});
+
+test('t3038: _settleLandedMerge — the notes of a merge are told for the ticket whose merge made them, and not for the other', async () => {
+  const c = pair(['green']);
+  for (const n of [1, 2]) commitOnBranch(c.repo.dir, `tl-${n}`, 'base.txt', `base\nby ${n}\n`);
+  c.tips = [1, 2].map(c.tip);
+  c.f.tstore.save(c.f.team.root, c.f.tstore.load(c.f.team.root).map((t, i) => ({ ...t, rounds: [{ round: 1, headSha: c.tips[i] }] })));
+  c.f.team.unionPaths = ['base.txt'];
+  await c.go();
+  assert.deepStrictEqual([c.asks(), c.row('t1').mergeCandidate.merged, c.row('t2').mergeCandidate.merged], [['t1+t2'], {}, { unionedPaths: ['base.txt'] }]);
+  assert.doesNotMatch(noteOf(c, 't1')[0], /union-paths/);
+  assert.match(noteOf(c, 't2')[0], /base\.txt conflicted with a change another ticket merged first/);
+});
+
+function onRunner(c, said) {
+  const { f } = c;
+  const green = boxMergeClient('green', []);
+  const s = { asked: 0, clock: Date.now(), onWait: () => {} };
+  f.deps.getSuiteClient = () => ({ ...green.client, run: async (o) => {
+    const now = said[Math.min(s.asked, said.length - 1)];
+    s.asked += 1;
+    return now === 'refuse' ? { unknown: 'runner refused the job: runner is restarting', res: null, record: null } : (now === 'red' ? boxMergeClient('red', []) : green).client.run(o);
+  } });
+  f.m._runnerPeerStatus = () => ({ id: 'p1', online: true, caps: ['suite'] });
+  f.m._pickPool = async () => null;
+  f.team.testRunner = { peer: 'runner-1', hands: 'off', gate: 'on', fallback: 'hold' };
+  f.team.dir = mkTmpRoot('clodex-merge-batch-box-');
+  writeBox(f.team.dir, green.def);
+  Object.assign(f.m, { _boxRetryNow: () => s.clock, _mergeRetryNow: () => s.clock, _boxRetryRandom: () => 0.5 });
+  f.m._scheduleMergeRetry = (fn, ms) => { s.clock += ms; s.onWait(); setImmediate(fn); return null; };
+  c.done = async () => { while (c.f.m._mergesInHand().length) { await c.settle(); await new Promise(setImmediate); } };
+  return s;
+}
+
+test('t3038: _skipRiddenTurn — while the pair waits to ask the runner again the turn of the second ticket passes without a merge, and a green then lands both', async () => {
+  const c = pair(['green']);
+  const s = onRunner(c, ['refuse', 'green']);
+  const seen = [];
+  s.onWait = () => seen.push([c.row('t2').mergeWaiting, stepOf(c, 't2')]);
+  c.queue();
+  await c.done();
+  assert.ok(seen.length && seen.every(([w, t]) => w === 'testing-candidate' && t === 'accepted: tested together with t1'), JSON.stringify(seen));
+  assert.deepStrictEqual([c.asks(), s.asked, c.trunkMerges(), c.f.esc().length, c.waits()], [['t1+t2'], 2, ['Merge t2', 'Merge t1'], 0, []]);
+});
+
+test('t3038: _discardMergeBatch — a second ticket whose turn passed during that wait is queued again behind the first when the pair is red', async () => {
+  const c = pair(['green']);
+  const s = onRunner(c, ['refuse', 'red', 'green']);
+  c.queue();
+  await c.done();
+  assert.deepStrictEqual([c.asks(), s.asked, c.trunkMerges(), c.f.esc().length, c.waits()], [['t1+t2', 't1', 't2'], 4, ['Merge t2', 'Merge t1'], 0, []]);
+});
+
+test('t3038: _cancelBoxRuns — a reject of the second ticket cancels the job on the runner', async () => {
+  const c = pair(['green']);
+  onRunner(c, ['green']);
+  c.f.deps.boxDecideGuardMs = 4000;
+  const cancelled = [];
+  const client = c.f.deps.getSuiteClient();
+  let first = true;
+  c.f.deps.getSuiteClient = () => ({
+    ...client,
+    run: (o) => {
+      if (!first) return client.run(o);
+      first = false;
+      return new Promise(() => { o.onSubmitted({ jobId: 'j1' }); setImmediate(() => verb(c, 'reject', 't2')); });
+    },
+    cancel: async (peer, id) => { cancelled.push(id); return { ok: true }; },
+  });
+  c.queue();
+  await c.done();
+  assert.deepStrictEqual([cancelled, c.asks(), c.trunkMerges()], [['j1'], ['t1+t2', 't1'], ['Merge t1']]);
+});
+
+async function stoppedAt(at, over = {}) {
+  let live = true;
+  let there;
+  const reached = new Promise((r) => { there = r; });
+  const stop = () => { there(); return new Promise(() => {}); };
+  const c = pair(['green'], { bootTeams: true, ...over, gitOver: { publishMergeCandidate: async (o) => {
+    if (live && at === 'recorded') return stop();
+    const r = await realGit.publishMergeCandidate(o);
+    c.published.push(o);
+    return live && at === 'published' ? stop() : r;
+  } } });
+  const { m } = c.f;
+  const { _runCandidateSuite, _settleLandedMerge } = m;
+  if (at === 'suite') m._runCandidateSuite = stop;
+  if (at === 'first-closed') {
+    let n = 0;
+    m._settleLandedMerge = function settle(...a) { n += 1; return n === 2 ? stop() : _settleLandedMerge.apply(this, a); };
+  }
+  c.queue();
+  await reached;
+  live = false;
+  Object.assign(m, { _runCandidateSuite, _settleLandedMerge, _mergeChain: undefined, _mergePending: 0, _mergeHeld: [], _mergeTurns: undefined, _mergeAway: undefined });
+  c.asked.length = 0;
+  c.stopped = { runs: c.runs.length, published: c.published.length };
+  c.boot = async () => { await bootLoop(c.f); await c.settle(); };
+  c.pairDir = `${c.repo.dir}-merge-candidate-t1-t2`;
+  c.own = async (owner) => {
+    const file = await realGit.candidateOwnerFile({ repoTop: c.repo.dir, dir: c.pairDir });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ owner: { host: 'another-mac', hostId: 'x', pid: 1, instance: 'y', ...owner } }));
+    return file;
+  };
+  return c;
+}
+
+test('t3038: _settleCandidateAtBoot — a green pair that was recorded and not published is never published at start: both merge on their own runs', async () => {
+  const c = await stoppedAt('recorded');
+  assert.deepStrictEqual([c.f.masterHead(), c.row('t1').mergeCandidate.batch.tickets, c.row('t2').mergeCandidate.batch.tickets], [c.before, ['t1', 't2'], ['t1', 't2']], 'ENTER: recorded on both, not published');
+  const pairSha = c.row('t2').mergeCandidate.sha;
+  await c.boot();
+  assert.deepStrictEqual([c.asks(), c.runs.length - c.stopped.runs, c.trunkMerges(), c.f.esc().length], [['t1', 't2'], 2, ['Merge t2', 'Merge t1'], 0]);
+  assert.ok(!c.published.some((o) => o.sha === pairSha));
+  assert.deepStrictEqual(['t1', 't2'].map((id) => [c.row(id).mergeBatched, c.row(id).mergeCandidate.batch, c.row(id).closedOut]), [[true, undefined, true], [true, undefined, true]]);
+});
+
+test('t3038: _clearMergeBatch — a recorded pair whose last commit git no longer has is cleared, not left with the lead', async () => {
+  const c = await stoppedAt('recorded');
+  const gone = 'a'.repeat(40);
+  c.f.tstore.save(c.f.team.root, c.f.tstore.load(c.f.team.root).map((t) => ({ ...t, mergeCandidate: { ...t.mergeCandidate, batch: { ...t.mergeCandidate.batch, sha: gone } } })));
+  await c.boot();
+  assert.deepStrictEqual([c.asks(), c.trunkMerges(), c.f.esc().length], [['t1', 't2'], ['Merge t2', 'Merge t1'], 0]);
+});
+
+for (const [at, told] of [['published', ['t1', 't2']], ['first-closed', ['t2']]]) {
+  test(`t3038: _settleCandidateAtBoot — a pair that is on the trunk (stopped at ${at}) is closed out from the records alone`, async () => {
+    const c = await stoppedAt(at);
+    const last = c.f.masterHead();
+    const before = c.f.landed().length;
+    assert.strictEqual(last, c.row('t2').mergeCandidate.batch.sha, 'ENTER: the pair is on the trunk');
+    await c.boot();
+    assert.deepStrictEqual([c.asks(), c.runs.length - c.stopped.runs, c.published.length - c.stopped.published, c.f.masterHead(), c.f.esc().length], [[], 0, 0, last, 0]);
+    assert.deepStrictEqual(c.f.landed().slice(before).map((g) => /^\[ticket (\S+) /.exec(g.body)[1]), told);
+    for (const id of told) {
+      const [body] = noteOf(c, id);
+      assert.ok(body.includes(`→ master as ${c.row(id).mergeCandidate.sha}`) && body.includes(`at ${last.slice(0, 12)}`) && /after a restart/.test(body), body);
+    }
+    assert.deepStrictEqual([c.row('t1').closedOut, c.row('t2').closedOut, c.waits()], [true, true, []]);
+  });
+}
+
+test('t3038: _clearMergeBatch — a pair cut during its suite is dropped with its scratch checkout, and each ticket is tested alone', async () => {
+  const c = await stoppedAt('suite');
+  assert.deepStrictEqual([c.row('t1').mergeCandidate, c.row('t2').mergeCandidate, fs.existsSync(c.pairDir)], [{ batch: { tickets: ['t1', 't2'] } }, { batch: { tickets: ['t1', 't2'] } }, true], 'ENTER: cut while both ride');
+  const file = await c.own({ deadline: Date.now() - 1 });
+  await c.boot();
+  assert.deepStrictEqual([c.asks(), c.trunkMerges(), fs.existsSync(c.pairDir), fs.existsSync(file), c.scratch()], [['t1', 't2'], ['Merge t2', 'Merge t1'], false, false, [1, 0]]);
+});
+
+test('t3038: _candidateRunElsewhere — a live run of another Clodex under the name of the pair is seen from both rows, and once it is gone both go alone', async () => {
+  const c = await stoppedAt('suite');
+  await c.own({ deadline: Date.now() + 3_600_000 });
+  await c.boot();
+  assert.deepStrictEqual([c.asks(), fs.existsSync(c.pairDir), c.f.masterHead()], [[], true, c.before]);
+  assert.deepStrictEqual(c.f.gated.filter((g) => /MERGE WAITING\]/.test(g.body) && g.body.includes(`${c.pairDir}.`)).map((g) => /^\[ticket (\S+) /.exec(g.body)[1]), ['t1', 't2']);
+  await c.own({ deadline: Date.now() - 1 });
+  for (const { fn } of c.retries.scheduled.splice(0)) await fn();
+  await c.settle();
+  assert.deepStrictEqual([c.asks(), c.trunkMerges(), fs.existsSync(c.pairDir)], [['t1', 't2'], ['Merge t2', 'Merge t1'], false]);
+});
