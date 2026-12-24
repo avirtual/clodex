@@ -125,6 +125,7 @@ const UNVERIFIED_CAUSES = Object.freeze({
   'trunk-red': ({ suite, first, failing, before, merge, target }) => {
     const once = first ? [...new Set([...first.failingNames, ...suite.failingNames])].filter((n) => !failing.includes(n)) : [];
     return `trunk already red: ${capNames(failing)}. ${target} was red before this merge: the last suite result for ${sha12(merge.headBefore)}, the commit it was merged onto (${isoTime(before.at)}, recorded with ${before.ticket}), already failed every test ${first ? 'that failed in both runs' : 'that fails now'}, so the merge was not reverted`
+      + (before.where ? `. That result is from a run${before.where}` : '')
       + (once.length ? `. Failed in only one of the two runs, so not confirmed: ${capNames(once)}` : '');
   },
   'pre-merge-unmeasured': ({ suite, failing, why, merge, target }) => `pre-merge tree not measured: the suite FAILED (FAILING: ${capNames(failing) || failingOf(suite)}), ${target} has no suite result for ${merge.headBefore ? sha12(merge.headBefore) : 'the commit before this merge'}, the commit it was merged onto, and the run there did not give one: ${why}. So a test that already failed there cannot be told from one this merge broke, and the merge was not reverted`,
@@ -3855,15 +3856,20 @@ function createTicketMethods(deps, shared) {
       return { state: mergeHold.mine(record) ? 'mine' : 'elsewhere', record };
     },
 
-    async _candidateScratch(team, ticketId, secondId = null) {
-      const leaf = `merge-candidate-${ticketId}${secondId ? `-${secondId}` : ''}`;
+    async _scratchPlace(team, leaf, heldIn = () => false) {
       const top = await gitWorktree.repoToplevel(team.root) || team.root;
       const usual = this._treesInRoot(team) ? this._inRootTreeTarget(team, leaf).targetPath : this._besideCheckout(team.root, top, leaf);
-      const at = async (dir) => ({ dir, ownerFile: await gitWorktree.candidateOwnerFile({ repoTop: team.root, dir }) });
-      const spare = await at(path.join(this._candidateFallbackDir(top), leaf));
-      const heldThere = !fs.existsSync(usual) && !!spare.ownerFile && fs.existsSync(spare.ownerFile);
-      if (!heldThere && this._canCreateAt(usual)) return at(usual);
-      return { ...spare, passed: usual };
+      const spare = path.join(this._candidateFallbackDir(top), leaf);
+      const heldThere = !fs.existsSync(usual) && await heldIn(spare);
+      if (!heldThere && this._canCreateAt(usual)) return { dir: usual };
+      return { dir: spare, passed: usual };
+    },
+
+    async _candidateScratch(team, ticketId, secondId = null) {
+      const leaf = `merge-candidate-${ticketId}${secondId ? `-${secondId}` : ''}`;
+      const ownerOf = (dir) => gitWorktree.candidateOwnerFile({ repoTop: team.root, dir });
+      const place = await this._scratchPlace(team, leaf, async (dir) => { const file = await ownerOf(dir); return !!file && fs.existsSync(file); });
+      return { ...place, ownerFile: await ownerOf(place.dir) };
     },
 
     _besideCheckout(root, top, leaf) {
@@ -4298,7 +4304,7 @@ function createTicketMethods(deps, shared) {
           await undecided('trunk-red', { bound, failing, before });
           return;
         }
-        const preNote = measured ? `\nNo suite result for ${target} at ${sha12(merge.headBefore)}, the commit it was merged onto, was on record, so the suite ran there before the revert: ${pre.summary}${before.failing.length ? `, FAILING: ${redNames(pre)}` : ''}.` : '';
+        const preNote = measured ? `\nNo suite result for ${target} at ${sha12(merge.headBefore)}, the commit it was merged onto, was on record, so the suite ran there before the revert${measured.where ? `,${measured.where}` : ''}: ${pre.summary}${before.failing.length ? `, FAILING: ${redNames(pre)}` : ''}.` : '';
 
         // The revert rewrites the shared checkout like the merge, so it takes the same lock gate.
         const holder = this._suiteLockHolder(team);
@@ -4342,16 +4348,19 @@ function createTicketMethods(deps, shared) {
     async _measurePreMerge(ctx, outside) {
       const { team, key, merge, site, target } = ctx;
       const sha = merge.headBefore;
-      const out = { suite: null, before: null, why: null };
-      const no = (why) => Object.assign(out, { why });
+      const out = { suite: null, before: null, why: null, where: '' };
+      let passed;
+      let tree;
+      const no = (why) => Object.assign(out, { why: passed ? `${why}. The scratch checkout was ${tree}, not ${passed}, whose folder is not writable` : why });
       if (!sha) return no('git could not name that commit');
       const spent = (mergeHold.read(key) || {}).preMerge;
       if (spent && spent.sha === sha && spent.ended) return no(`the one run this hold gets there ended at ${isoTime(spent.ended)} with no usable result: ${spent.why}`);
       const leaf = `pre-merge-${sha12(merge.sha)}`;
-      const tree = this._treesInRoot(team) ? this._inRootTreeTarget(team, leaf).targetPath : gitWorktree.defaultWorktreePath(team.root, leaf);
       const mark = (preMerge) => mergeHold.update(key, (r) => (mergeHold.mine(r) ? { ...r, preMerge } : null));
       const drop = () => gitWorktree.removeWorktree(tree, { repo: key.repo }).catch((e) => ({ ok: false, error: e.message }));
       try {
+        ({ dir: tree, passed } = await this._scratchPlace(team, leaf));
+        out.where = passed ? ` in scratch checkout ${tree}` : '';
         const marked = mark({ sha, tree });
         if (!marked.ok) return no(`the merge hold could not be updated (${marked.error})`);
         const clear = await drop();
@@ -4366,11 +4375,12 @@ function createTicketMethods(deps, shared) {
         Object.assign(suite, { head: { branch: null, head: co.sha }, headEnd: { branch: null, head: at } });
         const { verdict, code } = mergeHold.postMergeVerdict(suite, { expect: sha, before: co.sha, after: at, now: at, branchOk: true, dirty: d && d.ok ? d.dirty : true });
         out.suite = suite;
+        const settled = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
         if (verdict === 'green' || (verdict === 'red' && suite.namesComplete)) {
-          const result = { sha, at: Date.now(), failing: verdict === 'green' ? [] : mergeHold.keptNames(suite.failingNames.map((n) => n.split(tree).join(site))) };
+          const result = { sha, at: Date.now(), failing: verdict === 'green' ? [] : mergeHold.keptNames(suite.failingNames.map((n) => n.split(settled(tree)).join(settled(site)))) };
           const kept = mergeHold.recordResult(key, { merge, by: ctx.by || 'ticket-loop', result });
           if (!kept.ok) no(`its result could not be recorded (${kept.error})`);
-          out.before = { at: result.at, ticket: merge.ticket, failing: result.failing };
+          out.before = { at: result.at, ticket: merge.ticket, failing: result.failing, where: out.where };
         } else if (verdict === 'red') no(`it failed (${suite.summary}, FAILING: ${redNames(suite)}) and its list of failing tests may be incomplete`);
         else no(suite.held ? heldFor(suite) : suite.ran ? `${suite.summary}, but ${code}` : suite.error || code);
         if (suite.ran) mark({ sha, tree, ended: Date.now(), why: out.why });
@@ -4378,7 +4388,7 @@ function createTicketMethods(deps, shared) {
       } catch (e) {
         return no(`it threw (${e && e.message ? e.message : String(e)})`);
       } finally {
-        const rm = await drop();
+        const rm = tree ? await drop() : { ok: true };
         if (!rm.ok) log.warn('ticket', `the pre-merge checkout ${tree} could not be removed: ${rm.error}`);
       }
     },
