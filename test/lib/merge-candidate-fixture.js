@@ -4,7 +4,7 @@ const cp = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { git, landingFixture, worktreeCount, SUITE_STUBS, captureRetries } = require('./ticket-auto-merge-fixture');
+const { git, shaAt, landingFixture, worktreeCount, SUITE_STUBS, captureRetries } = require('./ticket-auto-merge-fixture');
 const realGit = require('../../git-worktree');
 
 const isCandidate = (dir) => /[-/]merge-candidate-t\d+(?:-t\d+)?$/.test(String(dir));
@@ -24,7 +24,7 @@ function candidateFixture(suites, { lane = 'candidate', root = 'green', during =
   const spawn = (...a) => {
     if (String((a[1] || [])[0]).endsWith('run-tests.js')) {
       const { cwd, env } = a[2];
-      const run = { cwd, head: git(cwd, ['rev-parse', 'HEAD']), sha: env.CLODEX_MERGE_SHA, base: env.CLODEX_MERGE_BASE, kind: env.CLODEX_SUITE_KIND, waiting: c.f.one().mergeWaiting };
+      const run = { cwd, head: shaAt(cwd), sha: env.CLODEX_MERGE_SHA, base: env.CLODEX_MERGE_BASE, kind: env.CLODEX_SUITE_KIND, waiting: c.f.one().mergeWaiting };
       if (isCandidate(cwd) && !built.some((b) => b.sha === run.head)) run.trunk = true;
       runs.push(run);
       if (run.trunk) onTrunk(c);

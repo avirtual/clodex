@@ -1,13 +1,14 @@
 'use strict';
 
-const { test } = require('node:test');
+const { test, mock } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { git, holdOf, LANDED, ACCEPT, trunkBranch, commitOnBranch, addMergeTicket, bootLoop, boxMergeClient } = require('./lib/ticket-auto-merge-fixture');
+const { git, roundsAt, holdOf, LANDED, ACCEPT, commitOnBranch, addMergeTicket, bootLoop, boxMergeClient } = require('./lib/ticket-auto-merge-fixture');
 const fixture = require('./lib/merge-candidate-fixture');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { aheadTests } = require('./lib/run-ahead');
 const { writeBox } = require('../team-box');
 const { createTeamManifest, mergeBatchOf } = require('../team-manifest');
 const { parseWithRegistry } = require('../intent-registry');
@@ -16,16 +17,14 @@ const realGit = require('../git-worktree');
 
 const QUEUED = { verdict: 'ACCEPT', mustFix: null, reviewRound: 1, loopStep: undefined };
 const RETRY = { attempts: 3, of: 6, since: 1, nextAt: 2, code: 'runner-restarting' };
+const ahead = aheadTests(3);
 
 function pair(suites, { batch = 2, more = [], files = {}, row2 = {}, ticketOver = {}, ...over } = {}) {
-  const c = fixture.candidateFixture(suites, { ...over, ticketOver: { ...QUEUED, ...ticketOver } });
+  const work = [2, ...more].map((n) => (files[n] ? [n, files[n], `by ${n}\n`] : [n, `file-${n}.txt`, `${n}\n`]));
+  const c = fixture.candidateFixture(suites, { ...over, more: work, ticketOver: { ...QUEUED, ...ticketOver } });
   if (batch) c.f.team.mergeBatch = batch;
   for (const n of [2, ...more]) {
-    if (files[n]) {
-      git(c.repo.dir, ['branch', `tl-${n}`, c.repo.baseSha]);
-      commitOnBranch(c.repo.dir, `tl-${n}`, files[n], `by ${n}\n`);
-    } else trunkBranch(c.repo, n);
-    addMergeTicket(c.f, c.repo, `t${n}`, `tl-${n}`, { ...QUEUED, ...(n === 2 ? row2 : {}) });
+    addMergeTicket(c.f, c.repo, `t${n}`, `tl-${n}`, { rounds: roundsAt(c.repo.tips[n]), ...QUEUED, ...(n === 2 ? row2 : {}) });
   }
   c.ids = ['t1', 't2', ...more.map((n) => `t${n}`)];
   c.row = (id) => c.f.tstore.load(c.f.team.root).find((t) => t.id === id);
@@ -33,7 +32,7 @@ function pair(suites, { batch = 2, more = [], files = {}, row2 = {}, ticketOver 
   c.settle = async () => { for (let last = null; last !== c.f.m._mergeChain;) { last = c.f.m._mergeChain; await last; } };
   c.go = async (ids) => { c.queue(ids); await c.settle(); };
   c.tip = (n) => git(c.repo.dir, ['rev-parse', `tl-${n}`]);
-  c.tips = c.ids.map((id) => c.tip(id.slice(1)));
+  c.tips = c.ids.map((id) => c.repo.tips[id.slice(1)]);
   c.parents = (sha) => git(c.repo.dir, ['log', '-1', '--format=%P', sha]).split(' ');
   c.trunkMerges = () => git(c.repo.dir, ['log', '--first-parent', '--format=%s', `${c.repo.baseSha}..master`]).split('\n').filter(Boolean).map((s) => s.split(':')[0]);
   c.asks = () => c.asked.map((o) => (o.tips ? o.tips.map((x) => x.tip) : [o.tip]).map((tip) => c.ids[c.tips.indexOf(tip)]).join('+'));
@@ -106,7 +105,7 @@ test('t3038: _handleTeamMergeBatch — bare shows it, 2 and off set it, anything
   assert.match(say('[agent:team merge-batch]', { ...c.f.team, mergeBatch: 2, mergeLane: 'post' }), /set in team\.json, and without effect while the merge lane is post/);
 });
 
-test('t3038: _mergeThroughCandidate — with the setting off two waiting tickets make the calls and records of single merges', async () => {
+test('t3038: _mergeThroughCandidate — with the setting off two waiting tickets make the calls and records of single merges', ahead(async () => {
   const opts = [];
   const c = pair(['green'], { batch: null });
   const real = c.f.m._runTicketSuite;
@@ -123,9 +122,9 @@ test('t3038: _mergeThroughCandidate — with the setting off two waiting tickets
     assert.deepStrictEqual([c.row(id).mergeBatched, c.row(id).mergeCandidate.batch], [undefined, undefined]);
     assert.match(noteOf(c, id)[0], new RegExp(`tested before the merge at ${c.row(id).mergeCandidate.sha.slice(0, 12)}`));
   }
-});
+}));
 
-test('t3038: _mergeBatch — a green pair is one suite run and one move of the trunk, with two merges, two close-outs and two notices', async () => {
+test('t3038: _mergeBatch — a green pair is one suite run and one move of the trunk, with two merges, two close-outs and two notices', ahead(async () => {
   const seen = [];
   const c = pair(['green'], { during: (x, n) => { if (n === 1) seen.push(stepOf(x, 't1'), stepOf(x, 't2'), x.f.m._taskListText(x.f.team, 'done', Date.now()).match(/^t2 .*$/m)[0], x.f.m.inFlightMerges()); } });
   c.queue();
@@ -151,9 +150,9 @@ test('t3038: _mergeBatch — a green pair is one suite run and one move of the t
   assert.deepStrictEqual(seen[3].map((s) => s.replace(/ \(team .*/, '')), ['ticket t1 auto-merge, testing its merge', 'ticket t2 auto-merge, tested in the same run as the one ahead']);
   assert.deepStrictEqual([turn.riding.skipped, c.scratch(), c.waits()], [true, [1, 0], []]);
   nobodyBlamed(c);
-});
+}));
 
-test('t3038: _mergeBatch — both rows carry the batch, each its own merge, before the trunk moves', async () => {
+test('t3038: _mergeBatch — both rows carry the batch, each its own merge, before the trunk moves', ahead(async () => {
   let rows = null;
   let trunk = null;
   const c = pair(['green'], { gitOver: { publishMergeCandidate: async (o) => {
@@ -171,41 +170,42 @@ test('t3038: _mergeBatch — both rows carry the batch, each its own merge, befo
   assert.strictEqual(trunk, c.before);
   assert.deepStrictEqual(rows.map((r) => [r.base, r.sha, r.tip, r.branch, r.target, r.batch]), [[c.before, one, c.tips[0], 'tl-1', 'master', batch], [one, last, c.tips[1], 'tl-2', 'master', batch]]);
   for (const r of rows) assert.deepStrictEqual([r.suite.outcome, /5 pass/.test(r.suite.summary)], ['pass', true]);
-});
+}));
 
-test('t3038: _mergeBatch — a red pair spends one run, blames nobody and measures no trunk; each ticket then merges on its own run', async () => {
+test('t3038: _mergeBatch — a red pair spends one run, blames nobody and measures no trunk; each ticket then merges on its own run', ahead(async () => {
   const c = pair(['red', 'green', 'green']);
   await c.go();
   eachAlone(c, 3);
   const kept = c.f.logs.map((l) => /in one run was discarded .*; output at (\S+\.txt)\)/.exec(l.msg)).find(Boolean);
   assert.match(fs.readFileSync(kept[1], 'utf8'), /the merge broke this/);
   assert.deepStrictEqual([c.row('t1').reworkRound, c.row('t2').reworkRound], [undefined, undefined]);
-});
+}));
 
 for (const suite of ['crash', 'silent', 'zero', 'slowgate']) {
-  test(`t3038: _testMergeBatch — a run that ends ${suite} is not measured again and sends both on alone`, async () => {
+  test(`t3038: _testMergeBatch — a run that ends ${suite} is not measured again and sends both on alone`, ahead(async () => {
     const c = pair([suite, 'green', 'green']);
     await c.go();
     eachAlone(c, 3);
-  });
+  }));
 }
 
-test('t3039: _testMergeBatch — a pair run that exceeds its time is not measured again and sends both on alone', async (t) => {
+test('t3039: _testMergeBatch — a pair run that exceeds its time is not measured again and sends both on alone', ahead.alone(async (t) => {
   const LIMIT = 987654;
   const c = pair(['hang', 'green', 'green'], { extraDeps: { ticketSuiteTimeoutMs: LIMIT } });
   const real = setTimeout;
   let armed = 0;
-  t.mock.method(global, 'setTimeout', (fn, ms, ...a) => {
+  const timer = mock.method(global, 'setTimeout', (fn, ms, ...a) => {
     if (ms === LIMIT) armed += 1;
     return real(fn, ms === LIMIT && armed === 1 ? 0 : ms, ...a);
   });
+  t.after(() => timer.mock.restore());
   await c.go();
   eachAlone(c, 3);
   assert.strictEqual(armed, 3, 'each run has its own limit, and only that of the first is up');
   assert.ok(c.f.logs.some((l) => /in one run was discarded \(its suite was not green: .*did not finish within 987654ms/.test(l.msg)));
-});
+}));
 
-test('t3039: _mergeThroughCandidate — when git cannot say whether the pair landed, both notices name the publish code and the last commit of the pair', async () => {
+test('t3039: _mergeThroughCandidate — when git cannot say whether the pair landed, both notices name the publish code and the last commit of the pair', ahead(async () => {
   let last = null;
   const c = pair(['green'], { gitOver: {
     publishMergeCandidate: async (o) => { last = o.sha; await realGit.publishMergeCandidate(o); return { ok: false, code: 'head-mismatch', error: 'the head could not be read' }; },
@@ -222,9 +222,9 @@ test('t3039: _mergeThroughCandidate — when git cannot say whether the pair lan
     assert.doesNotMatch(body, /nothing was merged/);
   }
   assert.ok(c.f.logs.some((l) => l.msg.includes(`git could not say whether its last commit ${last.slice(0, 12)} landed, and each accepted ticket`)));
-});
+}));
 
-test('t3039: _discardMergeBatch — a second ticket whose turn had passed still names that publish when it is queued again', async () => {
+test('t3039: _discardMergeBatch — a second ticket whose turn had passed still names that publish when it is queued again', ahead(async () => {
   let last = null;
   const c = pair(['green'], { gitOver: {
     publishMergeCandidate: async (o) => { last = o.sha; await realGit.publishMergeCandidate(o); return { ok: false, code: 'head-mismatch', error: 'the head could not be read' }; },
@@ -236,18 +236,18 @@ test('t3039: _discardMergeBatch — a second ticket whose turn had passed still 
   await c.done();
   assert.deepStrictEqual([c.asks(), c.f.esc().length, turn.begun], [['t1+t2', 't1', 't2'], 2, true], 'ENTER: the turn of the second ticket passed');
   assert.ok(c.f.esc()[1].body.includes('[ticket t2 ') && c.f.esc()[1].body.includes(`as ${last.slice(0, 12)}, its last commit. Publishing it was refused (head-mismatch:`), c.f.esc()[1].body);
-});
+}));
 
-test('t3038: _discardMergeBatch — a red of the first ticket alone sends that one back, and the second still merges', async () => {
+test('t3038: _discardMergeBatch — a red of the first ticket alone sends that one back, and the second still merges', ahead(async () => {
   const c = pair(['red', 'red', 'red', 'green', 'green']);
   await c.go();
   assert.deepStrictEqual([c.asks().slice(0, 2), c.asks().slice(-1), c.trunkMerges()], [['t1+t2', 't1'], ['t2'], ['Merge t2']]);
   assert.strictEqual(c.row('t1').sentBackBy, 'suite');
   assert.deepStrictEqual([c.row('t2').sentBackBy, c.row('t2').closedOut], [undefined, true]);
-});
+}));
 
 for (const [sub, state] of [['reject', 'open'], ['respec', 'open'], ['cancel', 'cancelled']]) {
-  test(`t3038: _runTicketSuite, _stopVerifySuite — a ${sub} of the second ticket stops the run at once; the first merges alone and the second gets nothing`, async () => {
+  test(`t3038: _runTicketSuite, _stopVerifySuite — a ${sub} of the second ticket stops the run at once; the first merges alone and the second gets nothing`, ahead(async () => {
     let said = null;
     const c = pair(['hang', 'green'], { extraDeps: { ticketSuiteTimeoutMs: 5000 }, during: (x, n) => { if (n === 1) setImmediate(() => { said = verb(x, sub, 't2'); }); } });
     const causes = [];
@@ -258,40 +258,40 @@ for (const [sub, state] of [['reject', 'open'], ['respec', 'open'], ['cancel', '
     assert.deepStrictEqual(causes, [sub === 'cancel' ? 'cancelled' : 'rejected', undefined]);
     assert.deepStrictEqual([c.asks(), c.trunkMerges(), c.row('t1').closedOut], [['t1+t2', 't1'], ['Merge t1'], true]);
     assert.deepStrictEqual([c.row('t2').state, c.row('t2').mergeCandidate, noteOf(c, 't2'), c.f.esc().length, c.scratch(), c.waits()], [state, undefined, [], 0, [1, 0], []]);
-  });
+  }));
 }
 
-test('t3038: _mergeBatch — a reject of the first ticket during the run leaves the second to merge alone', async () => {
+test('t3038: _mergeBatch — a reject of the first ticket during the run leaves the second to merge alone', ahead(async () => {
   const c = pair(['hang', 'green'], { extraDeps: { ticketSuiteTimeoutMs: 5000 }, during: (x, n) => { if (n === 1) setImmediate(() => verb(x, 'reject', 't1')); } });
   await c.go();
   assert.deepStrictEqual([c.asks(), c.trunkMerges(), c.row('t1').state, c.row('t2').closedOut, c.f.esc().length], [['t1+t2', 't2'], ['Merge t2'], 'open', true, 0]);
-});
+}));
 
-test('t3038: _mergeBatch — a reject of the second ticket that lands as the green run ends still throws that green away', async () => {
+test('t3038: _mergeBatch — a reject of the second ticket that lands as the green run ends still throws that green away', ahead(async () => {
   const c = pair(['green']);
   const real = c.f.m._runCandidateSuite;
   let n = 0;
   c.f.m._runCandidateSuite = async function run(...a) { const r = await real.apply(this, a); n += 1; if (n === 1) await verb(c, 'reject', 't2'); return r; };
   await c.go();
   assert.deepStrictEqual([c.asks(), c.published.length, c.trunkMerges(), c.row('t2').state], [['t1+t2', 't1'], 1, ['Merge t1'], 'open']);
-});
+}));
 
-test('t3038: _mergeBatch — a trunk that moved during the run throws the green away and both go alone on the new tip', async () => {
+test('t3038: _mergeBatch — a trunk that moved during the run throws the green away and both go alone on the new tip', ahead(async () => {
   let op = null;
   const c = pair(['green'], { during: (x, n) => { if (n === 1) op = x.operatorCommit('op.txt'); } });
   await c.go();
   assert.deepStrictEqual([c.asks(), c.candidateRuns().length], [['t1+t2', 't1', 't2'], 3]);
   assert.deepStrictEqual(c.asked.map((o) => o.base).slice(0, 2), [c.before, op]);
   assert.deepStrictEqual([c.trunkMerges(), c.row('t1').mergeCandidate.rebuilds, c.f.esc().length], [['Merge t2', 'Merge t1', 'operator'], undefined, 0]);
-});
+}));
 
-test('t3038: _publishMergeCandidate — a branch of the second ticket that moved during the run publishes neither; the first merges alone and the second goes to its lead', async () => {
+test('t3038: _publishMergeCandidate — a branch of the second ticket that moved during the run publishes neither; the first merges alone and the second goes to its lead', ahead(async () => {
   const c = pair(['green'], { during: (x, n) => { if (n === 1) commitOnBranch(x.repo.dir, 'tl-2', 'late.txt', 'late\n'); } });
   await c.go();
   assert.deepStrictEqual([c.asks(), c.trunkMerges(), c.row('t1').closedOut, c.row('t2').mergeError, c.published.length], [['t1+t2', 't1'], ['Merge t1'], true, 'moved', 1]);
-});
+}));
 
-test('t3038: _mergeBatch — a conflict on the second merge starts no pair run: the first merges alone at once, and the second keeps its turn and may still ride later', async () => {
+test('t3038: _mergeBatch — a conflict on the second merge starts no pair run: the first merges alone at once, and the second keeps its turn and may still ride later', ahead(async () => {
   const c = pair(['green'], { files: { 2: 'work.txt' }, more: [3] });
   let batched = null;
   const real = c.f.m._testMergeCandidate;
@@ -300,23 +300,23 @@ test('t3038: _mergeBatch — a conflict on the second merge starts no pair run: 
   assert.deepStrictEqual(batched, [undefined, undefined, 'queued', 't1']);
   assert.deepStrictEqual(c.asks().slice(0, 3), ['t1+t2', 't1', 't2+t3']);
   assert.deepStrictEqual([c.row('t1').closedOut, c.row('t2').mergeError, c.row('t3').closedOut, c.candidateRuns().length], [true, 'merge', true, 2]);
-});
+}));
 
-test('t3038: _mergeBatch — a conflict on the first merge is handled as today, and the second is untouched', async () => {
+test('t3038: _mergeBatch — a conflict on the first merge is handled as today, and the second is untouched', ahead(async () => {
   const c = pair(['green']);
   fs.writeFileSync(path.join(c.repo.dir, 'work.txt'), 'by the operator\n');
   git(c.repo.dir, ['add', 'work.txt']);
   git(c.repo.dir, ['commit', '-q', '-m', 'operator: work.txt']);
   await c.go();
   assert.deepStrictEqual([c.asks(), c.row('t1').mergeError, c.row('t2').closedOut, c.trunkMerges()], [['t1+t2', 't1', 't2'], 'merge', true, ['Merge t2', 'operator']]);
-});
+}));
 
-test('t3038: _batchMate — a ticket that rode once is never taken again, nor does it take a mate', async () => {
+test('t3038: _batchMate — a ticket that rode once is never taken again, nor does it take a mate', ahead(async () => {
   const c = pair(['green'], { more: [3, 4], row2: { mergeBatched: true } });
   await c.go();
   assert.deepStrictEqual([c.asks(), c.candidateRuns().length], [['t1+t3', 't2', 't4'], 3]);
   assert.deepStrictEqual(c.trunkMerges(), ['Merge t4', 'Merge t2', 'Merge t3', 'Merge t1']);
-});
+}));
 
 for (const [what, over] of [
   ['a staging ticket', { staging: 'master' }],
@@ -325,25 +325,25 @@ for (const [what, over] of [
   ['a ticket whose reviewed commit is not known', { rounds: [] }],
   ['a ticket with a runner job that is not known to be over', { mergeRetry: { ...RETRY, unconfirmed: { jobId: 'j9', peer: 'p1' } } }],
 ]) {
-  test(`t3038: _batchMate, _mergeReady — ${what} is passed over for the next in the queue`, async () => {
+  test(`t3038: _batchMate, _mergeReady — ${what} is passed over for the next in the queue`, ahead(async () => {
     const c = pair(['green'], { more: [3], row2: over });
     c.queue();
     const mate = await c.f.m._batchMate({ team: c.f.team, ticket: c.row('t1'), ticketId: 't1', target: 'master' });
     assert.strictEqual(mate.ticketId, 't3');
     await c.settle();
     assert.strictEqual(c.asks()[0], 't1+t3');
-  });
+  }));
 }
 
-test('t3038: _mergesWaiting — an unknown target names no turns', async () => {
+test('t3038: _mergesWaiting — an unknown target names no turns', ahead(async () => {
   const c = pair(['green']);
   c.f.team.trunk = '@head';
   c.queue();
   assert.deepStrictEqual(await c.f.m._mergesWaiting(c.f.team, null), []);
   await c.settle();
-});
+}));
 
-test('t3038: _settleLandedMerge — the notes of a merge are told for the ticket whose merge made them, and not for the other', async () => {
+test('t3038: _settleLandedMerge — the notes of a merge are told for the ticket whose merge made them, and not for the other', ahead(async () => {
   const c = pair(['green']);
   for (const n of [1, 2]) commitOnBranch(c.repo.dir, `tl-${n}`, 'base.txt', `base\nby ${n}\n`);
   c.tips = [1, 2].map(c.tip);
@@ -353,7 +353,7 @@ test('t3038: _settleLandedMerge — the notes of a merge are told for the ticket
   assert.deepStrictEqual([c.asks(), c.row('t1').mergeCandidate.merged, c.row('t2').mergeCandidate.merged], [['t1+t2'], {}, { unionedPaths: ['base.txt'] }]);
   assert.doesNotMatch(noteOf(c, 't1')[0], /union-paths/);
   assert.match(noteOf(c, 't2')[0], /base\.txt conflicted with a change another ticket merged first/);
-});
+}));
 
 function onRunner(c, said) {
   const { f } = c;
@@ -380,7 +380,7 @@ function onRunner(c, said) {
   return s;
 }
 
-test('t3038: _skipRiddenTurn — while the pair waits to ask the runner again the turn of the second ticket passes without a merge, and a green then lands both', async () => {
+test('t3038: _skipRiddenTurn — while the pair waits to ask the runner again the turn of the second ticket passes without a merge, and a green then lands both', ahead(async () => {
   const c = pair(['green']);
   const s = onRunner(c, ['refuse', 'green']);
   const seen = [];
@@ -389,18 +389,18 @@ test('t3038: _skipRiddenTurn — while the pair waits to ask the runner again th
   await c.done();
   assert.ok(seen.length && seen.every(([w, t]) => w === 'testing-candidate' && t === 'accepted: tested together with t1'), JSON.stringify(seen));
   assert.deepStrictEqual([c.asks(), s.asked, c.trunkMerges(), c.f.esc().length, c.waits()], [['t1+t2'], 2, ['Merge t2', 'Merge t1'], 0, []]);
-});
+}));
 
-test('t3038: _discardMergeBatch — a second ticket whose turn passed during that wait is queued again behind the first when the pair is red', async () => {
+test('t3038: _discardMergeBatch — a second ticket whose turn passed during that wait is queued again behind the first when the pair is red', ahead(async () => {
   const c = pair(['green']);
   const s = onRunner(c, ['refuse', 'red', 'green']);
   c.queue();
   await c.done();
   assert.deepStrictEqual([c.asks(), s.asked, c.trunkMerges(), c.f.esc().length, c.waits()], [['t1+t2', 't1', 't2'], 4, ['Merge t2', 'Merge t1'], 0, []]);
-});
+}));
 
 for (const form of ['away from the merge chain', 'queued again behind the third ticket']) {
-  test(`t3038: _retakeMergeTurn — a reject of the second ticket while the first is ${form} for its runner lets the first go on alone only in its own turn`, async () => {
+  test(`t3038: _retakeMergeTurn — a reject of the second ticket while the first is ${form} for its runner lets the first go on alone only in its own turn`, ahead(async () => {
     const c = pair(['green'], { more: [3] });
     const s = onRunner(c, ['refuse', 'green']);
     const chain = () => c.f.m._mergeHeld.map((h) => h.ticketId);
@@ -431,10 +431,10 @@ for (const form of ['away from the merge chain', 'queued again behind the third 
     assert.deepStrictEqual([turns, c.asks(), c.trunkMerges()], [[['t3', 't3'], ['t1', 't1']], ['t1+t2', 't3', 't1'], ['Merge t1', 'Merge t3']]);
     assert.match(listed, /^ticket t1 auto-merge, testing its merge/);
     assert.deepStrictEqual([c.f.m._mergePending, c.row('t2').state, c.f.esc().length, c.waits(), c.scratch()], [0, 'open', 0, [], [1, 0]]);
-  });
+  }));
 }
 
-test('t3039: _retakeMergeTurn — a first ticket that waits again for its own merge stops naming a ticket ahead of it that is rejected', async () => {
+test('t3039: _retakeMergeTurn — a first ticket that waits again for its own merge stops naming a ticket ahead of it that is rejected', ahead(async () => {
   const c = pair(['green'], { more: [3, 4] });
   c.f.tstore.save(c.f.team.root, c.f.tstore.load(c.f.team.root).map((t) => (t.id === 't4' ? { ...t, mergeBatched: true } : t)));
   const s = onRunner(c, ['refuse', 'green']);
@@ -452,9 +452,9 @@ test('t3039: _retakeMergeTurn — a first ticket that waits again for its own me
   open();
   await c.done();
   assert.deepStrictEqual([c.trunkMerges(), c.waits()], [['Merge t1', 'Merge t3'], []]);
-});
+}));
 
-test('t3038: _waitRunnerRetry — a reject of the first ticket during that wait does not put it back on the chain', async () => {
+test('t3038: _waitRunnerRetry — a reject of the first ticket during that wait does not put it back on the chain', ahead(async () => {
   const c = pair(['green'], { more: [3] });
   const s = onRunner(c, ['refuse', 'green']);
   s.hold = true;
@@ -466,16 +466,16 @@ test('t3038: _waitRunnerRetry — a reject of the first ticket during that wait 
   await c.done();
   assert.strictEqual(taken.filter((id) => id === 't1').length, 1, taken.join());
   assert.deepStrictEqual([c.asks()[0], c.asks().slice(1).sort(), c.row('t1').state, c.f.m._mergePending, c.trunkMerges().sort()], ['t1+t2', ['t2', 't3'], 'open', 0, ['Merge t2', 'Merge t3']]);
-});
+}));
 
-test('t3038: _mergeBatch — a runner retry left on the second ticket goes when it joins, so its row says whom it is tested with', async () => {
+test('t3038: _mergeBatch — a runner retry left on the second ticket goes when it joins, so its row says whom it is tested with', ahead(async () => {
   let seen = null;
   const c = pair(['green'], { row2: { mergeRetry: RETRY }, during: (x, n) => { if (n === 1) seen = [stepOf(x, 't2'), x.row('t2').mergeRetry]; } });
   await c.go();
   assert.deepStrictEqual([seen, c.waits()], [['accepted: tested together with t1', undefined], []]);
-});
+}));
 
-test('t3038: _cancelBoxRuns — a reject of the second ticket cancels the job on the runner', async () => {
+test('t3038: _cancelBoxRuns — a reject of the second ticket cancels the job on the runner', ahead(async () => {
   const c = pair(['green']);
   onRunner(c, ['green']);
   const cancelled = [];
@@ -493,7 +493,7 @@ test('t3038: _cancelBoxRuns — a reject of the second ticket cancels the job on
   c.queue();
   await c.done();
   assert.deepStrictEqual([cancelled, c.asks(), c.trunkMerges()], [['j1'], ['t1+t2', 't1'], ['Merge t1']]);
-});
+}));
 
 async function stoppedAt(at, over = {}) {
   let live = true;
@@ -530,7 +530,7 @@ async function stoppedAt(at, over = {}) {
   return c;
 }
 
-test('t3038: _settleCandidateAtBoot — a green pair that was recorded and not published is never published at start: both merge on their own runs', async () => {
+test('t3038: _settleCandidateAtBoot — a green pair that was recorded and not published is never published at start: both merge on their own runs', ahead(async () => {
   const c = await stoppedAt('recorded');
   assert.deepStrictEqual([c.f.masterHead(), c.row('t1').mergeCandidate.batch.tickets, c.row('t2').mergeCandidate.batch.tickets], [c.before, ['t1', 't2'], ['t1', 't2']], 'ENTER: recorded on both, not published');
   const pairSha = c.row('t2').mergeCandidate.sha;
@@ -538,18 +538,18 @@ test('t3038: _settleCandidateAtBoot — a green pair that was recorded and not p
   assert.deepStrictEqual([c.asks(), c.runs.length - c.stopped.runs, c.trunkMerges(), c.f.esc().length], [['t1', 't2'], 2, ['Merge t2', 'Merge t1'], 0]);
   assert.ok(!c.published.some((o) => o.sha === pairSha));
   assert.deepStrictEqual(['t1', 't2'].map((id) => [c.row(id).mergeBatched, c.row(id).mergeCandidate.batch, c.row(id).closedOut]), [[true, undefined, true], [true, undefined, true]]);
-});
+}));
 
-test('t3038: _clearMergeBatch — a recorded pair whose last commit git no longer has is cleared, not left with the lead', async () => {
+test('t3038: _clearMergeBatch — a recorded pair whose last commit git no longer has is cleared, not left with the lead', ahead(async () => {
   const c = await stoppedAt('recorded');
   const gone = 'a'.repeat(40);
   c.f.tstore.save(c.f.team.root, c.f.tstore.load(c.f.team.root).map((t) => ({ ...t, mergeCandidate: { ...t.mergeCandidate, batch: { ...t.mergeCandidate.batch, sha: gone } } })));
   await c.boot();
   assert.deepStrictEqual([c.asks(), c.trunkMerges(), c.f.esc().length], [['t1', 't2'], ['Merge t2', 'Merge t1'], 0]);
-});
+}));
 
 for (const [at, told] of [['published', ['t1', 't2']], ['first-closed', ['t2']]]) {
-  test(`t3038: _settleCandidateAtBoot — a pair that is on the trunk (stopped at ${at}) is closed out from the records alone`, async () => {
+  test(`t3038: _settleCandidateAtBoot — a pair that is on the trunk (stopped at ${at}) is closed out from the records alone`, ahead(async () => {
     const c = await stoppedAt(at);
     const last = c.f.masterHead();
     const before = c.f.landed().length;
@@ -562,18 +562,18 @@ for (const [at, told] of [['published', ['t1', 't2']], ['first-closed', ['t2']]]
       assert.ok(body.includes(`→ master as ${c.row(id).mergeCandidate.sha}`) && body.includes(`at ${last.slice(0, 12)}`) && /after a restart/.test(body), body);
     }
     assert.deepStrictEqual([c.row('t1').closedOut, c.row('t2').closedOut, c.waits()], [true, true, []]);
-  });
+  }));
 }
 
-test('t3038: _clearMergeBatch — a pair cut during its suite is dropped with its scratch checkout, and each ticket is tested alone', async () => {
+test('t3038: _clearMergeBatch — a pair cut during its suite is dropped with its scratch checkout, and each ticket is tested alone', ahead(async () => {
   const c = await stoppedAt('suite');
   assert.deepStrictEqual([c.row('t1').mergeCandidate, c.row('t2').mergeCandidate, fs.existsSync(c.pairDir)], [{ batch: { tickets: ['t1', 't2'] } }, { batch: { tickets: ['t1', 't2'] } }, true], 'ENTER: cut while both ride');
   const file = await c.own({ deadline: Date.now() - 1 });
   await c.boot();
   assert.deepStrictEqual([c.asks(), c.trunkMerges(), fs.existsSync(c.pairDir), fs.existsSync(file), c.scratch()], [['t1', 't2'], ['Merge t2', 'Merge t1'], false, false, [1, 0]]);
-});
+}));
 
-test('t3038: _candidateRunElsewhere — a live run of another Clodex under the name of the pair is seen from both rows, and once it is gone both go alone', async () => {
+test('t3038: _candidateRunElsewhere — a live run of another Clodex under the name of the pair is seen from both rows, and once it is gone both go alone', ahead(async () => {
   const c = await stoppedAt('suite');
   await c.own({ deadline: Date.now() + 3_600_000 });
   await c.boot();
@@ -583,13 +583,13 @@ test('t3038: _candidateRunElsewhere — a live run of another Clodex under the n
   for (const { fn } of c.retries.scheduled.splice(0)) await fn();
   await c.settle();
   assert.deepStrictEqual([c.asks(), c.trunkMerges(), fs.existsSync(c.pairDir)], [['t1', 't2'], ['Merge t2', 'Merge t1'], false]);
-});
+}));
 
 for (const [what, unconfirmed, left] of [
   ['is gone', undefined, undefined],
   ['keeps only the job that may still run', { jobId: 'j9', peer: 'p1' }, [0, 'j9']],
 ]) {
-  test(`t3038: _clearMergeBatch — the runner retry of a dropped pair ${what}`, async () => {
+  test(`t3038: _clearMergeBatch — the runner retry of a dropped pair ${what}`, ahead(async () => {
     const c = await stoppedAt('suite');
     const { m, tstore, team } = c.f;
     tstore.save(team.root, tstore.load(team.root).map((t) => (t.id === 't1' ? { ...t, mergeRetry: { ...RETRY, ...(unconfirmed ? { unconfirmed } : {}) } } : t)));
@@ -599,5 +599,5 @@ for (const [what, unconfirmed, left] of [
     const r = c.row('t1').mergeRetry;
     assert.deepStrictEqual(r && [r.attempts, r.unconfirmed.jobId], left);
     if (r) assert.deepStrictEqual([r.since, r.nextAt], [5000, 5000]);
-  });
+  }));
 }
