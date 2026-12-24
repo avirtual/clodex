@@ -797,6 +797,16 @@ function readIfFile(p) {
   }
 }
 
+function seatWrapped(argv, env) {
+  const raw = env.CLODEX_SEAT_WRAP;
+  if (!raw) return { argv, env };
+  const wrap = JSON.parse(raw);
+  const out = { ...env };
+  delete out.CLODEX_SEAT_WRAP;
+  for (const name of wrap.env || []) delete out[name];
+  return { argv: [...wrap.argv, ...argv], env: out };
+}
+
 function teamEnvOf(env) {
   if (!env || typeof env !== 'object' || Array.isArray(env)) return {};
   return Object.fromEntries(Object.entries(env).filter(([k, v]) => typeof v === 'string' && !k.startsWith('CLODEX_')));
@@ -809,11 +819,12 @@ function reexecInMeasured(measure, rawStdin, routeEnv, teamEnv = {}) {
   if (!theirBytes) return;
   const ourBytes = readIfFile(__filename);
   if (ourBytes && theirBytes.equals(ourBytes)) return;
-  const res = spawnSync(process.execPath, [theirs], {
+  const wrapped = seatWrapped([process.execPath, theirs], { ...ledgerEnv({ ...process.env, ...teamEnv, CLODEX_RUN_TESTS_REEXEC: '1' }), ...routeEnv });
+  const res = spawnSync(wrapped.argv[0], wrapped.argv.slice(1), {
     cwd: ROOT,
     input: rawStdin,
     stdio: ['pipe', 'inherit', 'inherit'],
-    env: { ...ledgerEnv({ ...process.env, ...teamEnv, CLODEX_RUN_TESTS_REEXEC: '1' }), ...routeEnv },
+    env: wrapped.env,
   });
   if (res.error) emit(`[${LEAF}] own: re-exec of ${theirs} failed: ${res.error.message}`, 1, 400);
   if (res.status === null) {
@@ -971,9 +982,10 @@ function runLocal(routeEnv, teamEnv = {}) {
   if (shotsAt) childEnv.CLODEX_SUITE_SHOTS = shotsAt;
   const shotsBefore = shotsAt ? shotListing(shotsAt) : null;
   tailLine = envDroppedLine(childEnv.CLODEX_SUITE_ENV_DROPPED);
-  const res = spawnSync(process.execPath, [runner, '--reporter=dot', ...(selected ? selected.files : [])], {
+  const wrapped = seatWrapped([process.execPath, runner, '--reporter=dot', ...(selected ? selected.files : [])], childEnv);
+  const res = spawnSync(wrapped.argv[0], wrapped.argv.slice(1), {
     cwd: measure,
-    env: childEnv,
+    env: wrapped.env,
     stdio: ['pipe', 'pipe', 'pipe', 2],
     maxBuffer: 64 * 1024 * 1024,
     encoding: 'utf8',

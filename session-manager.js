@@ -334,7 +334,9 @@ const { classifyBootScreen, bootDialogNote, scanCodexState, codexPromptLabel, CO
 const { holdFingerprint, streamHoldRow, screenHoldRow, SCREEN_REASON } = require('./permission-holds');
 const BOOT_SCREEN_TAIL = 16 * 1024;
 const { readTeamJson } = require('./team-prompt-dir');
-const { removeSeatTmp } = require('./credential-sandbox');
+const { removeSeatTmp, buildCredentialSandbox } = require('./credential-sandbox');
+const { seatWrapFor } = require('./exec-seat-wrap');
+const { runningInSandboxBox } = require('./sandbox');
 const { ensureSeatLink, renameSeat, removeSeat, renameTargets, pathInUse, seatMessagesDirRefusal } = require('./seat-layout');
 const { performance } = require('perf_hooks');
 const { watchSeatFiles } = require('./seat-file-watch');
@@ -3149,6 +3151,18 @@ function createSessionManager(deps) {
       const owner = { name, born: this._bornFor(name), runs: [] };
       this._execOwners.set(name, owner);
       return owner;
+    }
+
+    _execSeatWrap(entry, session, seatRec) {
+      if (!entry || entry.runsSeatCode !== true || !seatRec || !Array.isArray(seatRec.protectCredentials)) return null;
+      const applied = seatRec.mcpApplied && Array.isArray(seatRec.mcpApplied.names) ? seatRec.mcpApplied.names : [];
+      const mcpLib = applied.length ? this._mcpLibraryRows() : [];
+      const mcpSecretNames = [...new Set(mcpLib.filter((r) => applied.includes(r.name)).flatMap((r) => secretRefs(r.entry)))]
+        .filter((n) => !MCP_AMBIENT_ENV.has(n));
+      const guard = buildCredentialSandbox({
+        registryDir: REGISTRY_DIR, list: seatRec.protectCredentials, seatSocket: pathFor(REGISTRY_DIR, session.name, 'intentSocket'), inBox: runningInSandboxBox(process.env), mcpSecretNames, userDataPath: getUserDataPath ? getUserDataPath() : null, cwd: session.cwd || null, codexHome: process.env.CODEX_HOME, clodentHomes: [process.env.CLODENT_HOME, seatRec.env && seatRec.env.CLODENT_HOME],
+      });
+      return seatWrapFor({ guard, home: os.homedir() });
     }
 
     _execOwnerGone(owner) {
@@ -9412,6 +9426,11 @@ function createSessionManager(deps) {
       const timeoutMs = ((typeof entry.timeoutMs === 'number' && entry.timeoutMs > 0) ? entry.timeoutMs : 10000)
         + (handTr ? handExecSlackMs(handTr) : 0) + (ceilingRunMs != null ? Math.max(0, ceilingRunMs - HAND_RUN_MS) : 0) + handQueueExtra
         + (handBox && typeof handBox.definition === 'string' ? HAND_QUEUE_MS + handQueueExtra + BUILD_BUDGET_MS : 0);
+      let seatWrap = null;
+      try { seatWrap = this._execSeatWrap(entry, session, seatRec); } catch (e) {
+        fail(`seat sandbox could not be built (${(e && e.message) || e})`);
+        return;
+      }
       setImmediate(() => {
         let child;
         try {
@@ -9432,6 +9451,7 @@ function createSessionManager(deps) {
               CLODEX_SUITE_TEST_ROOTS: suiteChannel && execTeam && Array.isArray(execTeam.testRoots) ? JSON.stringify(execTeam.testRoots) : '',
               CLODEX_CLIENT_TOKEN: clientToken,
               CLODEX_AGENT_CRED: agentSockWriterArgv(argv, CLODEX_BIN) ? (AGENT_SOCK_CRED || '') : '',
+              ...(seatWrap ? { CLODEX_SEAT_WRAP: JSON.stringify(seatWrap) } : {}),
             },
             stdio: suiteChannel ? ['pipe', 'ignore', 'pipe', 'ipc'] : ['pipe', 'ignore', 'pipe'],
           });
