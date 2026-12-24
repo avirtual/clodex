@@ -10,7 +10,7 @@ const { briefPathFor } = require('./assistant-sleep');
 const { renderClaudeStatusScript } = require('./statusline');
 const { CLAUDE_TOOLS } = require('./catalogs');
 const { denyAgentRules } = require('./agents-util');
-const { buildCredentialSandbox } = require('./credential-sandbox');
+const { buildCredentialSandbox, seatTmpDir } = require('./credential-sandbox');
 const { runningInSandboxBox } = require('./sandbox');
 const { intentEnabled } = require('./intent-catalog');
 // The horizon is interpolated into the generated drain, so the constant beside
@@ -51,7 +51,7 @@ function tomlInline(v) {
 // electron-free and free of session state, and resolving a team needs both a cwd
 // and the live seat list. Absent (or returning null) it simply contributes
 // nothing, which is what a non-team seat gets.
-function createCliHooks({ REGISTRY_DIR, memoryStore, getUiSettings, nodeInterp, composeRoster = null, getIntents = null, log = null, getUserDataPath = null }) {
+function createCliHooks({ REGISTRY_DIR, memoryStore, getUiSettings, nodeInterp, composeRoster = null, getIntents = null, log = null, getUserDataPath = null, getuid = process.getuid ? () => process.getuid() : () => null, seatTmpBase = '/tmp' }) {
   // The interpreter every generated hook shells out to: the app's own Electron
   // binary run as Node (`ELECTRON_RUN_AS_NODE=1 "<nodeInterp>"`), baked absolute
   // so a Finder/Dock-launched packaged .app never depends on an ambient python3
@@ -92,6 +92,28 @@ function createCliHooks({ REGISTRY_DIR, memoryStore, getUiSettings, nodeInterp, 
       hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: ctx }
     }) + '\n');
     return !!digest;
+  }
+
+  function seatTmpBlock(dir, uid) {
+    return `if [ -n "\${CLAUDE_ENV_FILE:-}" ]; then
+  ${INTERP} - "${dir}" "${uid}" "$CLAUDE_ENV_FILE" <<'TMPEOF' || true
+const fs = require('fs'), path = require('path');
+const [dir, uid, envFile] = process.argv.slice(2);
+try {
+  for (const d of [path.dirname(dir), dir]) {
+    try { fs.mkdirSync(d, 0o700); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    const st = fs.lstatSync(d);
+    if (!st.isDirectory() || String(st.uid) !== uid) throw new Error(d + ' is not a folder of this user');
+    fs.chmodSync(d, 0o700);
+  }
+  const line = "export TMPDIR='" + dir.replace(/'/g, "'\\\\''") + "'";
+  let have = '';
+  try { have = fs.readFileSync(envFile, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  if (!have.split('\\n').includes(line)) fs.appendFileSync(envFile, (have && !have.endsWith('\\n') ? '\\n' : '') + line + '\\n');
+} catch (e) { process.stderr.write('clodex: seat temp folder not set: ' + e.message + '\\n'); }
+TMPEOF
+fi
+`;
   }
 
   function setupClaudeHook(name, proxyBase = null, proxyAgent = null, denyBuiltins = [], disabledTools = [], disabledSkills = [], wireBase = null, createdAt = null, extraDenyRules = [], stream = false, effort = null, protectCredentials = null, mcpSecretNames = [], mcpDenyRules = [], cwd = null, clodentHome = null, cacheTtl = null, messageCacheTtl = null, toolNames = null, clodentTurns = false) {
@@ -976,6 +998,9 @@ exit 0
         registryDir: REGISTRY_DIR, list: protectCredentials, seatSocket: pathFor(REGISTRY_DIR, name, 'intentSocket'), inBox: runningInSandboxBox(process.env), mcpSecretNames, userDataPath: getUserDataPath ? getUserDataPath() : null, cwd, codexHome: process.env.CODEX_HOME, clodentHomes: [process.env.CLODENT_HOME, clodentHome],
       })
       : null;
+    const uid = getuid();
+    const seatTmp = guard && guard.sandbox ? seatTmpDir({ root: REGISTRY_DIR, name, uid, base: seatTmpBase }) : null;
+    if (seatTmp) fs.appendFileSync(scriptPath, seatTmpBlock(seatTmp, uid));
     const denyRules = [...new Set([
       ...denyAgentRules(denyBuiltins),
       ...(Array.isArray(disabledTools) ? disabledTools : []).filter((t) => toolSet.has(t)),

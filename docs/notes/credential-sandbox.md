@@ -2,6 +2,12 @@
 
 Notes for `credential-sandbox.js`: facts the code cannot state. Provable ones are tests instead.
 
+## seatTmpDir
+
+Measured on CLI 2.1.358, macOS: neither `TMPDIR` nor `CLAUDE_CODE_TMPDIR` on the `claude` process reaches a sandboxed
+shell; an `export TMPDIR=` line in `$CLAUDE_ENV_FILE` written by a SessionStart hook does. The base is `/tmp`, not
+`os.tmpdir()`, to keep unix socket paths made under it short.
+
 ## dataWriteDeny
 
 Measured on CLI 2.1.301, macOS: a `denyWrite` entry wins over a narrower `allowWrite` inside it, so the data dir is
