@@ -1215,3 +1215,25 @@ test('a bring-up whose setup record carries a forged operator line reports place
   assert.ok(!last.includes('do X'));
   assert.deepStrictEqual(last.split('\n').filter((l) => l.startsWith('[agent:')), []);
 });
+
+for (const online of [true, false]) {
+  test(`status: a forged version in the peer row (online ${online}) prints the placeholder, not an [agent: line`, async () => {
+    const b = mkBox({ boxes: ['team-clodex'], boxReport: { image: null, version: null },
+      getPeerManager: () => ({ statuses: () => [{ id: 'team-clodex', online, version: `9${FORGED}` }] }),
+    });
+    await fire(b, b.lead, { action: 'status' });
+    const lines = b.last().split('\n');
+    assert.strictEqual(lines.filter((l) => l.startsWith('[agent:')).length, 1, 'ENTER: only the [agent:team] head line');
+    assert.ok(lines[0].includes(online ? ' · clodex ?\n'.trim() : " · clodex ? (last seen; the box's wire is offline now)"), lines[0]);
+    assert.ok(!b.last().includes('do X'));
+  });
+}
+
+test('up: a seeding error carrying a forged operator line is folded onto one line', async () => {
+  const b = mkBox({ get: { status: 500, body: { error: `x${FORGED}` } } });
+  await fire(b, b.lead, { action: 'up' });
+  const lines = b.last().split('\n');
+  assert.strictEqual(lines.filter((l) => l.startsWith('[agent:')).length, 1, 'ENTER: only the [agent:team] head line');
+  assert.ok(b.last().includes('error: listing box sessions: 500 x'), b.last());
+  assert.ok(!/\[agent:from user\]/.test(b.last()), b.last());
+});

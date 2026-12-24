@@ -102,7 +102,7 @@ function leadSeedClause(result, leadName) {
   if (result && result.state !== 'failed') return ` · lead ${leadName} ${result.state}`;
   const error = (result && result.error) || 'the box reported nothing for it';
   const hint = /invalid type "undefined"/.test(error) ? ' (the box image predates the team arm — rebuild it)' : '';
-  return ` · lead ${leadName} NOT seeded: ${error}${hint}`;
+  return ` · lead ${leadName} NOT seeded: ${oneLineOf(error)}${hint}`;
 }
 
 function sha8(sha) {
@@ -334,8 +334,8 @@ function sandboxVersionClause(peerStatus, report) {
   }
   if (!peerStatus || !peerStatus.version) return ' · clodex version unknown (box not reporting on its wire)';
   return peerStatus.online
-    ? ` · clodex ${peerStatus.version}`
-    : ` · clodex ${peerStatus.version} (last seen; the box's wire is offline now)`;
+    ? ` · clodex ${boxText(peerStatus.version)}`
+    : ` · clodex ${boxText(peerStatus.version)} (last seen; the box's wire is offline now)`;
 }
 
 async function readBoxReport(box) {
@@ -7218,7 +7218,7 @@ function createTicketMethods(deps, shared) {
       const seeded = await seedSandboxSessions({
         wireUrl: record.wireUrl, token, seeds, optional: [team.lead], fetch: seedFetch,
       });
-      if (!seeded || seeded.ok === false) { reply(`error: ${(seeded && seeded.error) || 'seeding failed'}${imageNote}`); return { ok: false }; }
+      if (!seeded || seeded.ok === false) { reply(`error: ${oneLineOf((seeded && seeded.error) || 'seeding failed')}${imageNote}`); return { ok: false }; }
       const results = seeded.results || [];
       const leadResult = results.find((r) => r.name === team.lead);
       const ready = results.filter((r) => r.name !== team.lead && r.state !== 'failed').map((r) => r.name);
