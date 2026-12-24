@@ -231,12 +231,16 @@ test('finished notice: sent as the desktop raises it — owning page unfocused o
 
   seat(); r.manager._emitActivity('here', 'idle', true);
   assert.deepStrictEqual(await fence(), [1, 1]);
-  assert.deepStrictEqual(other.events('session-finished'), [['here']]);
+  const [[name, first]] = other.events('session-finished');
+  assert.strictEqual(name, 'here');
+  assert.strictEqual(typeof first, 'number');
+  assert.deepStrictEqual(owner.events('session-finished'), [['here', first]], 'every page gets the same id for one finish');
 
   owner.conn.authed = false;
   seat(); r.manager._emitActivity('here', 'idle', true);
   await other.invoke('workspace:current');
   assert.strictEqual(other.events('session-finished').length, 2);
+  assert.notStrictEqual(other.events('session-finished')[1][1], first, 'a later finish gets its own id');
   assert.strictEqual(owner.events('session-finished').length, 1, 'a page without the capability gets none');
   const before = other.events('session-finished').length;
   r.web.notify({ title: 'here needs you', body: 'x' });
@@ -259,8 +263,15 @@ test('finished notice: headless hands its notifications to the web host, and the
   new Function('window', 'webNotifier', 'finishedNotice', 'inboxDrawer', hit[0])(
     { api: { onSessionFinished: (f) => { cb = f; } }, focus: () => did.push('focus') },
     createWebNotifier({ Notification: N }), finishedNotice, { openDrawer: () => did.push('inbox') });
-  cb('shop-hand');
-  assert.deepStrictEqual(made.map((n) => [n.title, n.opts]), [['shop-hand finished', { body: 'Agent completed a turn.', tag: 'clx-finished-shop-hand' }]]);
+  cb('shop-hand', 7);
+  cb('shop-hand', 7);
+  cb('shop-hand', 8);
+  const body = 'Agent completed a turn.';
+  assert.deepStrictEqual(made.map((n) => [n.title, n.opts]), [
+    ['shop-hand finished', { body, tag: 'clx-finished-shop-hand-7' }],
+    ['shop-hand finished', { body, tag: 'clx-finished-shop-hand-7' }],
+    ['shop-hand finished', { body, tag: 'clx-finished-shop-hand-8' }],
+  ], 'one finish coalesces across pages; the next finish is a new notice');
   made[0].onclick();
   assert.deepStrictEqual(did, ['focus', 'inbox']);
 });

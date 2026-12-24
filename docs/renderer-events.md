@@ -135,7 +135,7 @@ today it already ends in `_broadcast`, so no change is needed.
 
 | Channel | Payload | Emitter(s) |
 |---|---|---|
-| `session-finished` | `name` — a turn ended while no page of that seat's workspace had focus. Sent to every authed page, so a workspace with no page open still raises the notice; one `tag` per seat makes several pages show one. The desktop raises its own through `notifyOS` | web-host `notify`, from the headless `notifyOS` seam |
+| `session-finished` | `name, id` — a turn ended while no page of that seat's workspace had focus. Sent to every page that can write to seat terminals, so a workspace with no page open still raises the notice. `id` is one per finish and part of the notice `tag`: several pages show one notice, and each later finish alerts again. The desktop raises its own through `notifyOS` | web-host `notify`, from the headless `notifyOS` seam |
 | `open-workspace` | `workspaceId` — the page navigates there; handled in renderer/web/api-shim.js, never reaches a subscriber | web-host `revealSession`, `closeWorkspaceWindow` |
 
 ## C. Sender-token channels (Phase-1 opaque token)

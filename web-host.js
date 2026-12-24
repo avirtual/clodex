@@ -64,6 +64,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   const als = new AsyncLocalStorage();
   const handlers = new Map();                 // channel → fn (handle + on share it)
   const conns = new Set();                    // all live connections
+  let finishSeq = Date.now();
   const workspaceConns = new Map();           // workspaceId → Set<conn>
   const workspaceHandles = new Map();         // workspaceId → the 5-method handle
   const scrollback = new Map();               // sessionName → attached-period pty-data ring
@@ -446,7 +447,8 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
   return {
     notify(opts) {
       if (!opts || !opts.finished) return;
-      for (const c of conns) if (canWriteTerminals(c)) c.pushEvent('session-finished', [opts.finished]);
+      const id = ++finishSeq;
+      for (const c of conns) if (canWriteTerminals(c)) c.pushEvent('session-finished', [opts.finished, id]);
     },
     close() {
       try { for (const c of conns) c.ws.close(); } catch {}

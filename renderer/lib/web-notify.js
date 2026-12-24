@@ -31,8 +31,8 @@ function mentionNotice(name, mtype) {
   };
 }
 
-function finishedNotice(name) {
-  return { title: `${name} finished`, body: 'Agent completed a turn.', tag: `clx-finished-${name}` };
+function finishedNotice(name, id) {
+  return { title: `${name} finished`, body: 'Agent completed a turn.', tag: `clx-finished-${name}-${id}` };
 }
 
 // Tab title with a leading activity count: "(3) Clodex (2 sessions)". Zero → the

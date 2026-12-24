@@ -24,3 +24,9 @@ must be refused here, so that losing terminal input loses those with it.
 Answers from the page's `visible` frame, which means shown and focused, as a
 BrowserWindow's does: a page showing behind another app must still get the
 finished notice.
+
+## finishSeq
+
+A browser replaces a notice with the same `tag` silently, with no banner, so
+each finish needs its own id. It starts from the clock because a host restart
+must not reuse the id of a notice still in the notification centre.

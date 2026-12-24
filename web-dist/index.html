@@ -30614,8 +30614,8 @@ ${lines[j].trimEnd()}` : ` ${lines[j].trim()}`;
           tag: `clx-mention-${name}`
         };
       }
-      function finishedNotice(name) {
-        return { title: `${name} finished`, body: "Agent completed a turn.", tag: `clx-finished-${name}` };
+      function finishedNotice(name, id) {
+        return { title: `${name} finished`, body: "Agent completed a turn.", tag: `clx-finished-${name}-${id}` };
       }
       function badgeTitle(base, count) {
         const b = base || "Clodex";
@@ -63444,8 +63444,8 @@ Click for live activity`;
         setTimeout(() => el.classList.remove("mention-pulse"), 2e3);
         if (window.__CLODEX_WEB__ && !document.hasFocus()) webNotifier.raise(mentionNotice(name, mtype));
       });
-      window.api.onSessionFinished((name) => {
-        webNotifier.raise(finishedNotice(name), () => {
+      window.api.onSessionFinished((name, id) => {
+        webNotifier.raise(finishedNotice(name, id), () => {
           window.focus();
           inboxDrawer.openDrawer();
         });

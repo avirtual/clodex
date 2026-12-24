@@ -5911,8 +5911,8 @@ window.api.onSessionMention((name, mtype /* 'dm' */) => {
   if (window.__CLODEX_WEB__ && !document.hasFocus()) webNotifier.raise(mentionNotice(name, mtype));
 });
 
-window.api.onSessionFinished((name) => {
-  webNotifier.raise(finishedNotice(name), () => { window.focus(); inboxDrawer.openDrawer(); });
+window.api.onSessionFinished((name, id) => {
+  webNotifier.raise(finishedNotice(name, id), () => { window.focus(); inboxDrawer.openDrawer(); });
 });
 
 
