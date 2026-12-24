@@ -62,7 +62,6 @@ test('t3051: holdForRestart — a merge held for a restart still names the uncle
   assert.deepStrictEqual([c.f.one().mergeWaiting, c.f.one().mergeUnsure, c.f.m._mergeHostHeld.size], ['queued', UNSURE, 1], 'ENTER: held for the restart');
   land(c);
   c.f.deps.hostHold = null;
-  hold.active = () => false;
   c.f.m._resumeHostHeldMerges();
   await c.f.m._mergeChain;
   carried(c);
