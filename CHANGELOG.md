@@ -10,7 +10,6 @@ opens a fresh empty one — so anything missing from it is missing from the
 release. Text after `## Unreleased —` becomes the release subtitle. An empty or
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
-- Assistant: removing a peer now also removes the token the Assistant had stored for it.
 
 ## Unreleased
 
@@ -20,6 +19,7 @@ blocks a release.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
 - Tests: skipped tests are now listed by name with their reason, and a full run fails on a skip that is not in the checked-in list.
+- Assistant: removing a peer now also removes the token the Assistant had stored for it.
 
 ## 5.285.0 — 2026-12-24
 
