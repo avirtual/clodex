@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Git operations that only read refs and commits no longer start an extra git process each.
+
 ## 5.279.0 — 2026-12-24
 
 - A ticket's hand is retired once its work is accepted, or when it has sat idle through review; rework starts a fresh hand on the same branch, so finished hands no longer hold slots.
