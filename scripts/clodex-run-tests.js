@@ -55,7 +55,7 @@ function keepPath() {
 const FAIL_CAP = 2000;
 const DIAG_CAP = 400;
 const RAW_CAP = 400;
-const LOCK_WAIT_MS = 15 * 60 * 1000;
+const LOCK_WAIT_MS = 90 * 60 * 1000;
 const UNKNOWN_DIGEST_MAX = 1200;
 const REPLY_LINE_MAX = 200;
 

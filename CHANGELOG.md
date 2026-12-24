@@ -13,6 +13,7 @@ blocks a release.
 
 ## Unreleased
 
+- A hand's own test run now waits for the suite lock as long as the ticket loop does (90 minutes) instead of being refused after 15.
 - Git operations that only read refs and commits no longer start an extra git process each.
 
 ## 5.279.0 — 2026-12-24

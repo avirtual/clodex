@@ -252,6 +252,10 @@ function clock(ms) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+function waitedLabel(ms) {
+  return ms < 60000 ? `${Math.floor(ms / 1000)}s` : `${Math.round(ms / 60000)} min`;
+}
+
 function suiteOf() {
   const total = lastRunMs();
   return total === null ? '' : ` of a ~${Math.ceil(total / 60000)} min suite`;
@@ -438,7 +442,7 @@ function createSuiteLock({
     if (at >= deadline || at - blockerSince >= holderLimit) {
       const [why, next] = refusalCase(at);
       refuse(`another suite run is already going (pid ${front}, ${blockerState(holder)})`
-        + ` - waited ${Math.round((at - startedAt) / 1000)}s${why}; re-emit the command, ${next}.`
+        + ` - waited ${waitedLabel(at - startedAt)}${why}; re-emit the command, ${next}.`
         + ` Parts of this suite bind real ports, so a second run deadlocks both;`
         + ` if it is wedged: kill ${front}${holder ? ` && rm -rf ${lock}` : ''}`);
     }

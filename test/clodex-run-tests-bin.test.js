@@ -378,8 +378,8 @@ test('the runner inherits the ROOT\'s lock dir, so every checkout shares one mut
     const rec = stubRecord(root);
     assert.ok(rec, 'the stub must have run');
     assert.strictEqual(rec.lockDir, path.join(root, '.test-digest.lock'));
-    assert.strictEqual(rec.lockWait, String(15 * 60 * 1000),
-      'the runner queues behind a holder for 15 minutes rather than refusing after 30 seconds');
+    assert.strictEqual(rec.lockWait, String(90 * 60 * 1000),
+      'the runner queues behind a holder for 90 minutes, as long as the ticket loop does');
     assert.strictEqual(rec.noteFd, '3', 'and writes its queue notes to the fd the wrapper forwards live');
     assert.strictEqual(rec.cwd, root, 'the runner runs in the measured tree');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
@@ -420,13 +420,13 @@ test('a lock refusal reaches the seat WHOLE — the order is what the exec exist
   const root = mkRoot();
   try {
     const refusal = 'run-tests: another suite run is already going (pid 1234567, running 12:05 of a'
-      + ' ~9 min suite) - waited 900s; re-emit the command, it queues behind the holder. Parts of this'
+      + ' ~9 min suite) - waited 90 min; re-emit the command, it queues behind the holder. Parts of this'
       + ' suite bind real ports, so a second run deadlocks both; if it is wedged: kill 1234567 && rm -rf /x/y';
     writeStub(root, { body: `console.error(${JSON.stringify(refusal)});`, exit: 1 });
     const r = run(root, '{}');
     assert.strictEqual(r.code, 1, 'a refusal is not a green');
     assert.ok(r.digest.startsWith('another suite run is already going (pid 1234567, running 12:05 of a ~9 min suite)'
-      + ' - waited 900s; re-emit the command, it queues behind the holder.'),
+      + ' - waited 90 min; re-emit the command, it queues behind the holder.'),
       `the holder, the wait and the instruction to re-emit have to survive; got ${JSON.stringify(r.digest)}`);
     assert.ok(!/remind in|END YOUR TURN/.test(r.digest),
       `the caller is never asked to schedule its own retry; got ${JSON.stringify(r.digest)}`);
@@ -627,7 +627,7 @@ test('keep: a lock refusal preserves nothing and destroys nothing — it measure
     assert.ok(red.kept !== null, 'ENTER: nothing was preserved for the refusal to threaten');
 
     const refusal = 'run-tests: another suite run is already going (pid 1234567, running 2:05) -'
-      + ' waited 900s; re-emit the command, it queues behind the holder.';
+      + ' waited 90 min; re-emit the command, it queues behind the holder.';
     writeStub(root, { body: `console.error(${JSON.stringify(refusal)});`, exit: 1 });
     const r = run(root, '{}', { home });
     assert.ok(r.digest.includes('it queues behind the holder'), 'ENTER: this is not the refusal arm');
