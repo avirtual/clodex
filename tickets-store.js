@@ -583,7 +583,8 @@ function splitInlineItems(piece) {
 const isMustFixHeader = (line) => { const h = sectionHeader(line); return !!h && /^MUST/i.test(h.keyword); };
 
 const CONDITIONAL_WORD_RE = /\b(?:if|once|after|when|provided|unless|otherwise|pending)\b/i;
-const INLINE_KEYWORD_RE = /\b(?:MUST[-\s]?FIX|NITS?|CHECKED)\b/i;
+const INLINE_KEYWORD_RE = /(?:\*\*|__)[ \t]*(?:MUST[-\s]?FIX|NITS?|CHECKED)\b|\b(?:MUST[-\s]?FIX|NITS?|CHECKED)[ \t]*:/i;
+const CLAUSE_END_RE = /[.;:]/;
 const BLOCKING_HEADING_RE = /^[ \t]*(?:(?:#{1,6}|[-*+]|\d+[.)])[ \t]*)*(?:\*\*|__)?[ \t]*(MUST[-\s]?FIX(?:ES)?|BLOCKING|BLOCKERS?|REQUIRED)\b([ \t]*(?:\*\*|__)?[ \t]*:?[ \t]*(?:\*\*|__)?)[ \t]*(.*)$/i;
 const MD_HEADING_RE = /^[ \t]{0,3}#{1,6}[ \t]/;
 
@@ -593,6 +594,8 @@ function acceptCondition(line) {
   let tail = line.slice(m[0].length);
   const cut = INLINE_KEYWORD_RE.exec(tail);
   if (cut) tail = tail.slice(0, cut.index);
+  const end = CLAUSE_END_RE.exec(tail);
+  if (end) tail = tail.slice(0, end.index);
   const c = CONDITIONAL_WORD_RE.exec(tail);
   return c ? c[0] : null;
 }
