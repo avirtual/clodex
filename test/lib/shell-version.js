@@ -3,7 +3,7 @@
 const { spawnSync } = require('node:child_process');
 
 function bashVersion(bin) {
-  const r = spawnSync(bin, ['-c', 'echo "$BASH_VERSION"'], { encoding: 'utf8', timeout: 5000 });
+  const r = spawnSync(bin, ['-c', 'echo "$BASH_VERSION"'], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' });
   const m = /^(\d+)\.(\d+)/.exec(String(r.stdout || '').trim());
   return m ? [Number(m[1]), Number(m[2])] : null;
 }

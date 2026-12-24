@@ -72,7 +72,7 @@ function runRunner(argsFor, extraFiles = {}, spawnCwd = null) {
     const res = spawnSync(
       process.execPath,
       [path.join(root, 'scripts', 'run-tests.js'), ...argsFor(root)],
-      { encoding: 'utf-8', cwd: spawnCwd || root, timeout: 120000, env },
+      { encoding: 'utf-8', cwd: spawnCwd || root, timeout: 120000, killSignal: 'SIGKILL', env },
     );
     return { out: `${res.stdout || ''}${res.stderr || ''}`, code: res.status, root };
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
@@ -240,7 +240,7 @@ function runNamedWithLock(env) {
     const res = spawnSync(
       process.execPath,
       [path.join(root, 'scripts', 'run-tests.js'), 'stub.test.js'],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env: childEnv },
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env: childEnv },
     );
     return { out: `${res.stdout || ''}${res.stderr || ''}`, code: res.status };
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
@@ -289,7 +289,7 @@ test('lock: neither the lock nor the slow-advisory declaration reaches the child
     const res = spawnSync(
       process.execPath,
       [path.join(root, 'scripts', 'run-tests.js'), 'probe.test.js'],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env },
     );
     assert.strictEqual(res.status, 0, `${res.stdout || ''}${res.stderr || ''}`);
     assert.ok(fs.existsSync(seen), 'ENTER: the probe never ran, so it observed no environment at all');
@@ -321,7 +321,7 @@ test('timeout: a run that wedges is cut off with a TIMEOUT line naming the file 
     const res = spawnSync(
       process.execPath,
       [path.join(root, 'scripts', 'run-tests.js'), 'wedge.test.js'],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env },
     );
     const out = `${res.stdout || ''}${res.stderr || ''}`;
     assert.match(out, /TIMEOUT after/, `ENTER: the runner never cut the wedged run off:\n${out.slice(-600)}`);
@@ -361,7 +361,7 @@ function runKilledAtCeiling(fileArgs, partialTap, extraFiles = []) {
     const res = spawnSync(
       process.execPath,
       ['--require', probe, path.join(root, 'scripts', 'run-tests.js'), ...fileArgs],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env },
     );
     return { out: `${res.stdout || ''}${res.stderr || ''}`, status: res.status };
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
@@ -424,7 +424,7 @@ function runWithArgvProbe(extraEnv) {
     const res = spawnSync(
       process.execPath,
       ['--require', probe, path.join(root, 'scripts', 'run-tests.js'), 'stub.test.js'],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env },
     );
     const out = `${res.stdout || ''}${res.stderr || ''}`;
     assert.ok(fs.existsSync(seen), `ENTER: the probe never saw the node --test spawn:\n${out.slice(-600)}`);
@@ -466,7 +466,7 @@ test('per-test timeout: a test that never finishes (its fixture releases its tim
     const res = spawnSync(
       process.execPath,
       [path.join(root, 'scripts', 'run-tests.js'), 'hang.test.js'],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env },
     );
     const out = `${res.stdout || ''}${res.stderr || ''}`;
     assert.ok(!/TIMEOUT after/.test(out), `the hang reached the run ceiling instead of failing by name:\n${out.slice(-600)}`);

@@ -33,7 +33,7 @@ const lastLine = (s) => String(s).split('\n').filter((l) => l.trim()).pop() || '
 const wall = (s) => s.replace(WALL, '(<WALL>)').replace(/~\/\.clodex\/test-failures\/@none\/[0-9a-f-]{36}\.txt/, '<KEEP>');
 
 function runLocal(root, payload) {
-  const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: env(root), input: payload, encoding: 'utf8', timeout: 60000 });
+  const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: env(root), input: payload, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
   return { code: r.status, digest: wall(lastLine(r.stderr)) };
 }
 

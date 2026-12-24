@@ -30,7 +30,7 @@ process.stdin.on('data', (d) => {
 `;
 
 function codexOnPath() {
-  const r = spawnSync('codex', ['--version'], { encoding: 'utf8', timeout: 20000 });
+  const r = spawnSync('codex', ['--version'], { encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' });
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
@@ -75,7 +75,7 @@ test('codexMcpArgs against a real Codex stdio child: values reach the child, arg
     cwd: root,
     env: { ...parentEnv, CODEX_HOME: codexHome, ...cx.seatEnv, JIRA_TOKEN: 'hunter2', PROBE_OUT: probeOut },
     encoding: 'utf8',
-    timeout: 60000,
+    timeout: 60000, killSignal: 'SIGKILL',
   });
   if (r.status !== 0) { t.skip(`codex debug prompt-input failed: ${(r.stderr || String(r.error)).slice(0, 400)}`); return; }
   const dump = JSON.parse(fs.readFileSync(probeOut, 'utf8'));

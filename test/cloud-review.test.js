@@ -52,7 +52,7 @@ function launchAndRecord(extraEnv, args = ['v1.0.0', 'v1.1.0']) {
       out = runScript(args, {
         CLODEX_CLAUDE_BIN: stub, CLOUD_REVIEW_REC: rec, HOME: dir, ...extraEnv,
       });
-      recorded = execFileSync('cat', [rec], { encoding: 'utf-8', timeout: FIFO_BOUND_MS });
+      recorded = execFileSync('cat', [rec], { encoding: 'utf-8', timeout: FIFO_BOUND_MS, killSignal: 'SIGKILL' });
     } catch (err) {
       killMatching(stub);
       throw err;
@@ -131,7 +131,7 @@ function runPreRelease({ dirty = false, statusFails = false, behind = 0, env = {
     execFileSync('mkfifo', [rec], { timeout: 30000, killSignal: 'SIGKILL' });
     const res = spawnSync('bash', [PRE], {
       encoding: 'utf-8',
-      timeout: FIFO_BOUND_MS,
+      timeout: FIFO_BOUND_MS, killSignal: 'SIGKILL',
       env: {
         ...process.env, HOME: dir, CLODEX_RELEASE_NO_REVIEW: '', CLODEX_REVIEW_REF: '', CLODEX_REVIEW_SHA: '', CLODEX_REVIEW_PREFIX: '',
         CLODEX_GH_BIN: 'true', CLODEX_GIT_BIN: git, CLODEX_REVIEW_POLLER_BIN: 'true',
@@ -141,7 +141,7 @@ function runPreRelease({ dirty = false, statusFails = false, behind = 0, env = {
     });
     let argv = null;
     try {
-      if (res.status === 0 && !/skipped/.test(res.stdout)) argv = execFileSync('cat', [rec], { encoding: 'utf-8', timeout: FIFO_BOUND_MS }).split('--ENV--\n')[0];
+      if (res.status === 0 && !/skipped/.test(res.stdout)) argv = execFileSync('cat', [rec], { encoding: 'utf-8', timeout: FIFO_BOUND_MS, killSignal: 'SIGKILL' }).split('--ENV--\n')[0];
     } finally {
       killMatching(stub);
     }
@@ -264,7 +264,7 @@ test('cloud-review: the launch also starts the issue poller for the new tag', ()
     try {
       out = runScript(['v1.0.0', 'v1.1.0'], { CLODEX_CLAUDE_BIN: stub, HOME: dir, CLODEX_GH_BIN: gh });
       assert.match(out, /^cloud-review: issue poller launched \(pid \d+\)$/m);
-      const argv = execFileSync('cat', [rec], { encoding: 'utf-8', timeout: FIFO_BOUND_MS }).split('\n');
+      const argv = execFileSync('cat', [rec], { encoding: 'utf-8', timeout: FIFO_BOUND_MS, killSignal: 'SIGKILL' }).split('\n');
       assert.deepStrictEqual(argv.slice(0, 5), ['issue', 'create', '-R', 'avirtual/clodex', '-t']);
       assert.strictEqual(argv[5], 'Release review v1.1.0: NO REPORT');
     } finally {
@@ -293,7 +293,7 @@ function launchWithGit(lsHit, { renameFails = false } = {}) {
     let out;
     try {
       out = runScript(['v1.0.0', 'v1.1.0'], { CLODEX_CLAUDE_BIN: stub, HOME: dir, CLODEX_GIT_BIN: git, CLODEX_REVIEW_POLLER_BIN: 'true' });
-      execFileSync('cat', [sync], { encoding: 'utf-8', timeout: FIFO_BOUND_MS });
+      execFileSync('cat', [sync], { encoding: 'utf-8', timeout: FIFO_BOUND_MS, killSignal: 'SIGKILL' });
       return { out, calls: fs.readFileSync(calls, 'utf-8').split('\n').filter(Boolean) };
     } finally {
       killPoller(out);
@@ -375,7 +375,7 @@ function runPoller({ hitAfter, report, env, ghFails = 0, fetchFails = 0, lsSleep
   try {
     const res = spawnSync('bash', [POST, 'v1.1.0'], {
       encoding: 'utf-8',
-      timeout: windowMs || FIFO_BOUND_MS,
+      timeout: windowMs || FIFO_BOUND_MS, killSignal: 'SIGKILL',
       ...(windowMs ? { stdio: 'ignore', killSignal: 'SIGKILL' } : {}),
       env: {
         ...process.env, HOME: dir, CLODEX_GH_BIN: gh, CLODEX_GIT_BIN: git, CLODEX_REVIEW_TEST: '1',
@@ -638,7 +638,7 @@ function launchHostile(fakeScript) {
       CLODEX_CLAUDE_BIN: stub, CLOUD_REVIEW_REC: rec, HOME: dir, FAKE_SCRIPT_REC: shapeRec,
       CLODEX_REVIEW_PREFIX: HOSTILE, SHELL: '/bin/sh', PATH: `${bin}:${process.env.PATH}`,
     });
-    const recorded = execFileSync('cat', [rec], { encoding: 'utf-8', timeout: FIFO_BOUND_MS }).split('\0');
+    const recorded = execFileSync('cat', [rec], { encoding: 'utf-8', timeout: FIFO_BOUND_MS, killSignal: 'SIGKILL' }).split('\0');
     const shape = fs.existsSync(shapeRec) ? fs.readFileSync(shapeRec, 'utf-8') : '';
     return { stub, argv: recorded.slice(0, -1), shell: recorded[recorded.length - 1], shape };
   } catch (err) {

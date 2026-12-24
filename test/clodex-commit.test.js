@@ -42,7 +42,7 @@ function run(root, payload) {
     cwd: root,
     input: typeof payload === 'string' ? payload : JSON.stringify(payload),
     encoding: 'utf8',
-    timeout: 60000,
+    timeout: 60000, killSignal: 'SIGKILL',
   });
   const lines = String(res.stderr || '').split('\n').filter((l) => l.trim());
   return { code: res.status, digest: lines.length ? lines[lines.length - 1] : '' };

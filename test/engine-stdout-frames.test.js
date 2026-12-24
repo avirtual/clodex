@@ -43,7 +43,7 @@ createEngine({ userDataPath: tmp, seams: { noSeed: true, registryDir: path.join(
   log: { info() {}, warn() {}, error() {} } });
 process.exit(0);
 `);
-  const r = spawnSync(process.execPath, [file], { cwd: ROOT, env: process.env, timeout: 60000 });
+  const r = spawnSync(process.execPath, [file], { cwd: ROOT, env: process.env, timeout: 60000, killSignal: 'SIGKILL' });
   const { frames, raw } = splitFrames(r.stdout);
   assert.ok(frames > 0, 'ENTER: the child reported through the v8 frame stream');
   assert.match(r.stdout.toString() + r.stderr.toString(), /Clodex startup diagnostics/, 'ENTER: the engine really started and printed its banner');

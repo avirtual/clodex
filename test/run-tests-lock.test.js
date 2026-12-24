@@ -31,7 +31,7 @@ function childEnv(extra = {}) {
 
 function runSync(root, argv = []) {
   return spawnSync(process.execPath, [...argv, path.join(root, 'scripts', 'run-tests.js')],
-    { encoding: 'utf-8', cwd: root, timeout: 120000, env: childEnv() });
+    { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env: childEnv() });
 }
 
 test('lock: a live holder makes a waiting runner queue, and it takes the lock once the dir is gone', async () => {
@@ -181,7 +181,7 @@ for (const row of [
     const hook = clockHook(root, row.now);
     try {
       const res = spawnSync(process.execPath, ['-r', hook, path.join(root, 'scripts', 'run-tests.js')],
-        { encoding: 'utf-8', cwd: root, timeout: 120000, env: childEnv({ CLODEX_TEST_LOCK_WAIT_MS: '2000' }) });
+        { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env: childEnv({ CLODEX_TEST_LOCK_WAIT_MS: '2000' }) });
       assert.match(res.stdout, /TOTALS: [1-9]\d* pass, 0 fail, [1-9]\d* tests/);
       assert.doesNotMatch(res.stderr, /waiting for the queued merge/);
       assert.strictEqual(fs.existsSync(path.join(root, '.test-digest.merge-waiting')), !row.removed);
@@ -227,7 +227,7 @@ test('merge marker: the merge\'s own suite run does not wait on a fresh marker',
   const hook = clockHook(root, 1_060_000);
   try {
     const res = spawnSync(process.execPath, ['-r', hook, path.join(root, 'scripts', 'run-tests.js')],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env: childEnv({ CLODEX_TEST_LOCK_WAIT_MS: '2000', CLODEX_TEST_LOCK_MERGE: '1' }) });
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env: childEnv({ CLODEX_TEST_LOCK_WAIT_MS: '2000', CLODEX_TEST_LOCK_MERGE: '1' }) });
     assert.match(res.stdout, /TOTALS: [1-9]\d* pass, 0 fail, [1-9]\d* tests/);
     assert.doesNotMatch(res.stderr, /waiting for the queued merge/);
     assert.ok(fs.existsSync(path.join(root, '.test-digest.merge-waiting')), 'ENTER: the marker was fresh, so nothing removed it');
@@ -243,7 +243,7 @@ function liveLock(lockDir, identity) {
 
 function runWaiting(root, waitMs) {
   return spawnSync(process.execPath, [path.join(root, 'scripts', 'run-tests.js')],
-    { encoding: 'utf-8', cwd: root, timeout: 120000, env: childEnv({ CLODEX_TEST_LOCK_WAIT_MS: waitMs }) });
+    { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env: childEnv({ CLODEX_TEST_LOCK_WAIT_MS: waitMs }) });
 }
 
 test('lock: a live pid whose recorded identity is another process\'s is reclaimed at once and the run proceeds', () => {
@@ -336,7 +336,7 @@ process.kill = function (pid, sig) { if (pid === HOLDER && sig === 0) fs.appendF
 
 function runWaitingHooked(root, waitMs, hook) {
   return spawnSync(process.execPath, ['-r', hook, path.join(root, 'scripts', 'run-tests.js')],
-    { encoding: 'utf-8', cwd: root, timeout: 120000, env: childEnv({ CLODEX_TEST_LOCK_WAIT_MS: waitMs }) });
+    { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env: childEnv({ CLODEX_TEST_LOCK_WAIT_MS: waitMs }) });
 }
 
 test('lock, macOS: a live pid whose recorded identity is unprefixed local time is waited on, not reclaimed', () => {

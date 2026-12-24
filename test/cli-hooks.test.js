@@ -18,7 +18,7 @@ const HOOK_WATCHDOG_MS = 20000;
 const STALL_REPORT_MAX = 8192;
 
 function processTree(rootPid) {
-  const ps = cp.spawnSync('ps', ['-A', '-o', 'pid=,ppid=,stat=,etime=,command='], { encoding: 'utf8', timeout: 5000 });
+  const ps = cp.spawnSync('ps', ['-A', '-o', 'pid=,ppid=,stat=,etime=,command='], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' });
   const rows = String(ps.stdout || '').split('\n').map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/)).filter(Boolean)
     .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), stat: m[3], etime: m[4], command: m[5].slice(0, 200) }));
   const tree = [];
@@ -34,7 +34,7 @@ function processTree(rootPid) {
 
 function stackOf(pid) {
   if (process.platform === 'darwin') {
-    const r = cp.spawnSync('sample', [String(pid), '1', '-file', '/dev/stdout'], { encoding: 'utf8', timeout: 10000 });
+    const r = cp.spawnSync('sample', [String(pid), '1', '-file', '/dev/stdout'], { encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL' });
     const text = String(r.stdout || '');
     const at = text.indexOf('Call graph:');
     return at >= 0 ? text.slice(at) : text;
@@ -1877,7 +1877,7 @@ test('every bash hook spawn in this file carries HOOK_SPAWN, so a stalled child 
 
 function goneOrZombie(pid) {
   try { process.kill(pid, 0); } catch (e) { return e.code === 'ESRCH'; }
-  const ps = cp.spawnSync('ps', ['-p', String(pid), '-o', 'stat='], { encoding: 'utf8', timeout: 5000 });
+  const ps = cp.spawnSync('ps', ['-p', String(pid), '-o', 'stat='], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' });
   return !String(ps.stdout).trim() || String(ps.stdout).trim().startsWith('Z');
 }
 

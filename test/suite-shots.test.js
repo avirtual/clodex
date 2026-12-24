@@ -460,7 +460,7 @@ function shotWriterRoot() {
   return root;
 }
 
-const runBin = (root, payload) => spawnSync(process.execPath, [SCRIPT], { cwd: root, env: binEnv(root), input: payload, encoding: 'utf8', timeout: 60000 });
+const runBin = (root, payload) => spawnSync(process.execPath, [SCRIPT], { cwd: root, env: binEnv(root), input: payload, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
 
 test('bin: a run the host sends local gives the tests the shots directory and counts what they wrote', async () => {
   const root = shotWriterRoot();

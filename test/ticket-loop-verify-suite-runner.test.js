@@ -396,7 +396,7 @@ test("this host's Electron really runs as node when the variable is set", {
     `ENTER: the electron module did not resolve to an existing binary (${electronPath})`);
   const r = require('node:child_process').spawnSync(
     electronPath, ['-p', 'process.versions.node'],
-    { encoding: 'utf-8', timeout: 60000, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } },
+    { encoding: 'utf-8', timeout: 60000, killSignal: 'SIGKILL', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } },
   );
   assert.strictEqual(r.status, 0,
     `the Electron binary did not run as node (exit ${r.status}): ${(r.stderr || '').slice(0, 300)}`);
