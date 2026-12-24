@@ -386,7 +386,7 @@ const VERB_REGISTRY = [
       ['--src DIR', 'push a local source tree instead of cloning [ssh]'],
       ['--region R --profile P', 'AWS selectors [ssm]'],
       ['--image I / --tag T', 'container image / tag [docker]'],
-      ['--env-file F', 'secrets file passed straight to docker (unread) [docker]'],
+      ['--env-file F', 'secrets file; node tokens in it are mounted as files [docker]'],
       ['--host ssh://u@box', 'run docker on a remote box (sets DOCKER_HOST) [docker]'],
       ['--volume V', 'extra docker volume — repeatable [docker]'],
       ['--ssh-opt X', 'extra ssh option — repeatable [ssh]'],

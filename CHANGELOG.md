@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Security: a Docker-deployed node and a team's test box receive their tokens as files, so no process in the container carries them in its environment.
+
 ## 5.282.0 — 2026-12-24
 
 - A team on `merge-lane candidate` or `review-first` can set `merge-batch 2`: two accepted tickets waiting for the same trunk are tested in one merge and the trunk moves once. If that run is not green, each merges on its own as before.
