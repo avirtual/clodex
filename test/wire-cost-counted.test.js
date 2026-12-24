@@ -10,7 +10,7 @@ const { HoldKeeper } = require('../wire/hold');
 const { WarmthStore } = require('../wire/warmth');
 const { WireTelemetry } = require('../wire-telemetry');
 const { createSessionManager } = require('../session-manager');
-const { mkTmpRoot, rmTree } = require('./lib/tmp-roots');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const sse = (events) => events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
 
@@ -26,6 +26,11 @@ const FINAL = { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage
 
 const body = (sid, stream = true) => JSON.stringify({
   model: 'claude-opus-4-8', stream,
+  system: [
+    { type: 'text', text: 'x-anthropic-billing-header: cc_surface=cli cc_is_subagent=false cc_version=a1b2c3.1.0.53' },
+    { type: 'text', text: 'You are Claude Code, an agentic coding tool.' },
+  ],
+  tools: [{ name: 'Bash' }],
   metadata: { user_id: JSON.stringify({ session_id: sid }) },
   messages: [{ role: 'user', content: 'hi' }],
 });
@@ -75,7 +80,7 @@ const streamed = (events) => (res) => {
 };
 
 const ORDINARY_ROW = {
-  cost: 0.0185, requests: 1, turns: 1, refusals: 0,
+  cost: 0.021, requests: 1, turns: 1, refusals: 0,
   inputTokens: 1000, outputTokens: 500, cacheReadTokens: 2000, cacheWriteTokens: 400,
 };
 
@@ -174,6 +179,6 @@ test('session-manager hands a billed ping to the wire telemetry', async () => {
     if (m._holdKeeper) m._holdKeeper.stop();
     if (m._quotaStore) m._quotaStore.close();
     if (wire.warmth) wire.warmth.close();
-    rmTree(root);
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
