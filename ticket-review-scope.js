@@ -56,8 +56,20 @@ const SUITE_GREEN = 'green';
 const SUITE_AFTER_ACCEPT = 'after-accept';
 const SENT_BACK_BY_SUITE = 'suite';
 
+const OWN_TOTALS_CAP = 400;
+
 function text(v) {
   return String(v == null ? '' : v).trim();
+}
+
+function ownRunTotals(report) {
+  const found = text(report).match(/\bown: (?:\d+\/\d+ green\b|0 test files selected\b|runner executed ZERO tests\b|no "TOTALS)[^\r\n]*/g);
+  return found ? found[found.length - 1].trim().slice(0, OWN_TOTALS_CAP) : null;
+}
+
+function ownRunGreen(totals) {
+  const m = /(\d+)\/(\d+)/.exec(totals);
+  return !!m && Number(m[1]) > 0 && m[1] === m[2] && !/\b[1-9]\d* failing\b/.test(totals);
 }
 
 // Applied HERE and not where the reason is stored: the record keeps what the
@@ -233,7 +245,8 @@ function buildReviewScope({ ticket, diffPath = null, deltaPath = null, taskDir =
     const totals = defuseSenderLines(text(ownTotals));
     out.push('SUITE: the full test suite has NOT run on the commit you are reviewing. The loop runs it after your ACCEPT. '
       + 'The only run of it so far is the implementer\'s own-scope run: the branch\'s tests, the tests of the modules it changed '
-      + `and the repo-wide shape checks.${totals ? ` Its totals line: ${totals}` : ''}`);
+      + `and the repo-wide shape checks.${!totals ? ' The report quotes no result line of that run, so nothing here shows that it ran or passed.'
+        : `${ownRunGreen(totals) ? '' : ' By the report, that run did not pass.'} Its totals line: ${totals}`}`);
     out.push('Do NOT ask for a full-suite digest, do NOT treat its absence as a fault, and do not run the full suite yourself. '
       + 'Do NOT assume the later run covers a behavioural gap: it fails only where some test already asserts the behaviour, '
       + 'so an unmet case or an untested change is yours to raise now. Judge whether each new test measures what it claims, '
@@ -354,6 +367,6 @@ function reviewBeginLine(agentType, attach = []) {
 }
 
 module.exports = {
-  buildReviewScope, reviewBeginLine, VERDICT_GRAMMAR, budgetEntries, REWORK_BLOCK_BUDGET,
+  buildReviewScope, ownRunTotals, reviewBeginLine, VERDICT_GRAMMAR, budgetEntries, REWORK_BLOCK_BUDGET,
   SUITE_GREEN, SUITE_AFTER_ACCEPT, SENT_BACK_BY_SUITE,
 };

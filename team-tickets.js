@@ -5,7 +5,7 @@ const { bootDialogNote, CODEX_PERMIT_REFUSAL } = require('./attention');
 const { holdFingerprint } = require('./permission-holds');
 const { isReservedSenderName, reservedSenderError } = require('./system-senders');
 const { isReservedSeatName, reservedSeatError } = require('./pending-store');
-const { buildReviewScope, reviewBeginLine, SENT_BACK_BY_SUITE } = require('./ticket-review-scope');
+const { buildReviewScope, ownRunTotals, reviewBeginLine, SUITE_GREEN, SUITE_AFTER_ACCEPT, SENT_BACK_BY_SUITE } = require('./ticket-review-scope');
 const { projectDirFor } = require('./clodex-paths');
 const { TEST_ROOTS } = require('./scripts/clodex-run-tests');
 // Not named `path`: inside createTicketMethods that name is the injected one,
@@ -30,7 +30,7 @@ const { OUTPUT_UNREAD_NOTICE, mergeRunEnv, phaseEnv, localPhaseEnv, localPhaseDr
 const { cleanCustom, customName } = require('./box-args');
 const {
   matchSeatRole, nameRole, defaultLeadSeat, ROLE_RE, RESERVED_ROLE_KEYS, STOCK_ROLE_DEFS,
-  DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, effectiveHandCap, DONE_VALUES, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
+  DEFAULT_ROLE_DISPATCH, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, normalizeUnionPaths, UNION_PATHS_MAX, effectiveHandCap, DONE_VALUES, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, testsBeforeMerge, reviewsBeforeSuite, NAME_RE: NODE_NAME_RE, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE_PUSH: WIRE_PUSH, TEST_RUNNER_POOL_MAX,
   TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, runnerLaneError, normalizeRunnerShares, TEST_RUNNER_SHARES_MAX,
 } = require('./team-manifest');
 const {
@@ -1539,16 +1539,17 @@ function createTicketMethods(deps, shared) {
 
       if (!reviewTicket) {
         let inVerify = [];
+        let soon = false;
         try {
           // A held ticket sits at `verify` but will spawn no reviewer, so refusing it advises a wait that never ends;
           // `verifyHold` separates a running check from a stopped one, which `loopStep` alone cannot.
-          inVerify = ticketsStore.load(team.root)
-            .filter((t) => t && t.loopStep === 'verify' && !t.verifyHold)
-            .map((t) => t.id);
+          const rows = ticketsStore.load(team.root).filter((t) => t && t.loopStep === 'verify' && !t.verifyHold);
+          inVerify = rows.map((t) => t.id);
+          soon = rows.every((t) => t.suiteAfterAccept);
         } catch { inVerify = []; }
         if (inVerify.length) {
           const many = inVerify.length > 1;
-          reply(`error: ${many ? 'tickets' : 'ticket'} ${inVerify.join(', ')} ${many ? 'are' : 'is'} in the loop's verify step — the loop spawns its OWN reviewer for ${many ? 'each' : 'it'} once the branch's full suite passes — usually a couple of minutes, longer if the suite is queued behind the box-wide lock — and it looks unreviewed the whole time. A review requested here is not attached to ${many ? 'any of them' : 'it'}: its verdict lands nowhere and it re-reads the same diff. Wait for the loop's reviewer. To send an ALREADY-reviewed ticket back for another round, that is [agent:task reject <id>] with the must-fixes, not a second reviewer; no reviewer spawned`);
+          reply(`error: ${many ? 'tickets' : 'ticket'} ${inVerify.join(', ')} ${many ? 'are' : 'is'} in the loop's verify step — the loop spawns its OWN reviewer for ${many ? 'each' : 'it'} once ${soon ? 'the review diff is written — seconds, with no suite before the review —' : "the branch's full suite passes — usually a couple of minutes, longer if the suite is queued behind the box-wide lock —"} and it looks unreviewed the whole time. A review requested here is not attached to ${many ? 'any of them' : 'it'}: its verdict lands nowhere and it re-reads the same diff. Wait for the loop's reviewer. To send an ALREADY-reviewed ticket back for another round, that is [agent:task reject <id>] with the must-fixes, not a second reviewer; no reviewer spawned`);
           return;
         }
       }
@@ -2101,7 +2102,7 @@ function createTicketMethods(deps, shared) {
     },
 
     _stampMergeAhead(team, ticketId, chain = Array.isArray(this._mergeHeld) ? this._mergeHeld : []) {
-      if (mergeLaneOf(team) !== 'candidate') return false;
+      if (!testsBeforeMerge(team)) return false;
       try {
         const tickets = ticketsStore.load(team.root);
         const row = tickets.find((t) => t.id === ticketId);
@@ -2362,7 +2363,7 @@ function createTicketMethods(deps, shared) {
       t = this._loadTicket(team, id);
       if (!isWaiting(t)) return;
       const entry = heldEntryOf(record, team, t.id);
-      if (t.mergeWaiting !== 'merging' && !entry && mergeLaneOf(team) === 'candidate' && !t.staging) onTarget = false;
+      if (t.mergeWaiting !== 'merging' && !entry && testsBeforeMerge(team) && !t.staging) onTarget = false;
       if (t.mergeWaiting === 'merging' || (onTarget && (entry || t.mergeWaiting === 'queued'))) {
         if (entry && mergeHold.ownerLive(record)) {
           log.warn('ticket', `boot: ${t.id} is stamped merge waiting (${t.mergeWaiting}) and its merge hold on ${key.ref} belongs to Clodex process ${record.owner.pid} on ${record.owner.host || 'an unnamed host'} until ${isoTime(record.owner.deadline)} — left alone until then`);
@@ -3221,7 +3222,7 @@ function createTicketMethods(deps, shared) {
 
         const ownBase = await gitWorktree.mergeBase(team.root, target, branch).catch(() => ({ ok: false }));
         const rounds = Number(landedOn && landedOn.reviewRound) || Number(ticket.reviewRound) || 1;
-        if (mergeLaneOf(team) === 'candidate' && !ticket.staging) {
+        if (testsBeforeMerge(team) && !ticket.staging) {
           const leave = () => { deferred = true; };
           await this._mergeThroughCandidate({ team, ticket, ticketId, target, key, branch, tip: reviewedSha, rounds, landedOn, abandonedWhy, fail, park, holdForRestart, leave, rebuilds: candidateRebuildsOf(ticket), seat });
           return;
@@ -3294,7 +3295,7 @@ function createTicketMethods(deps, shared) {
         if (claimed) this._releaseMergeHold(key, { how: 'claim-dropped' });
         if (!deferred) {
           const left = this._loadTicket(team, ticketId);
-          const laterRound = mergeLaneOf(team) === 'candidate' && mergeIsWaiting(left) && this._verdictRejectedSince(left, landedOn);
+          const laterRound = testsBeforeMerge(team) && mergeIsWaiting(left) && this._verdictRejectedSince(left, landedOn);
           if (!laterRound) {
             this._stampMergeWaiting(team, ticketId, null);
             this._clearMergeMarker(team, ticketId);
@@ -5408,11 +5409,12 @@ function createTicketMethods(deps, shared) {
     },
 
     _handleTeamMergeLane(team, intent, reply) {
-      const what = (v) => (v === 'candidate'
-        ? 'candidate (the suite runs on the would-be merge commit before the trunk moves)'
-        : 'post (merge first, then the suite on the trunk)');
+      const what = (v) => ({
+        candidate: 'candidate (the suite runs on the would-be merge commit before the trunk moves)',
+        'review-first': 'review-first (no suite before the review; the suite runs once, on the accepted would-be merge, before the trunk moves)',
+      }[v] || 'post (merge first, then the suite on the trunk)');
       if (!intent.value) {
-        reply(`merge lane of ${team.name}: ${what(mergeLaneOf(team))} — ${team.mergeLane ? 'set in team.json' : 'the default; not set'}; [agent:team merge-lane post|candidate] sets it`);
+        reply(`merge lane of ${team.name}: ${what(mergeLaneOf(team))} — ${team.mergeLane ? 'set in team.json' : 'the default; not set'}; [agent:team merge-lane ${MERGE_LANE_VALUES.join('|')}] sets it`);
         return;
       }
       if (!normalizeMergeLane(intent.value)) {
@@ -5420,9 +5422,10 @@ function createTicketMethods(deps, shared) {
         return;
       }
       const lane = mergeLaneOf(deps.setTeamMergeLane(team.name, intent.value));
-      reply(`merge lane of ${team.name} set to ${lane === 'candidate'
-        ? 'candidate — each merge that starts from now on is tested before the trunk moves; staging tickets keep their own order'
-        : what(lane)}`);
+      reply(`merge lane of ${team.name} set to ${{
+        candidate: 'candidate — each merge that starts from now on is tested before the trunk moves; staging tickets keep their own order',
+        'review-first': 'review-first — a ticket closed from now on goes to review with no suite first, and each merge that starts from now on is tested before the trunk moves; staging tickets keep their own order',
+      }[lane] || what(lane)}`);
     },
 
     _handleTeamWorktrees(team, intent, reply) {
@@ -9378,6 +9381,7 @@ function createTicketMethods(deps, shared) {
       let superseded = false;
       let retryKept = false;
       let ownPid = null;
+      let reviewFirst = false;
       const fail = (step, evidence, tried, recovery) => {
         held = true;
         this._stampVerifyPhase(team, ticketId, null);
@@ -9422,6 +9426,8 @@ function createTicketMethods(deps, shared) {
           this._spawnTicketReview(team, ticketId, null, null);
           return;
         }
+        reviewFirst = reviewsBeforeSuite(team) && !ticket.staging;
+        this._stampSuiteAfterAccept(team, ticketId, reviewFirst);
         const wt = ticket.worktree || {};
         const branch = wt.branch;
         const baseSha = wt.baseSha;
@@ -9533,6 +9539,11 @@ function createTicketMethods(deps, shared) {
           atStep = 'review';
           this._spawnTicketReview(team, ticketId, written.path, delta.path, { omitted, reviewBase, target });
         };
+        if (reviewFirst) {
+          if (!current(this._loadTicket(team, ticketId))) return;
+          toReview(`ticket ${ticketId}: review diff written — spawning reviewer; the full suite runs after an ACCEPT, on the would-be merge`);
+          return;
+        }
         const toMerge = (body, headSha) => {
           const landedOn = this._landUnreviewedAccept(team, ticketId, headSha);
           if (!landedOn) {
@@ -9701,7 +9712,7 @@ function createTicketMethods(deps, shared) {
         else toReview(verified(' — spawning reviewer'));
       } catch (e) {
         fail(atStep, `the loop threw: ${e && e.message ? e.message : String(e)}`,
-          atStep === 'review' ? 'verify passed and the diff was written; the throw came at or after the review spawn' : 'no reviewer spawned', 'infra');
+          atStep === 'review' ? `${reviewFirst ? 'the review diff was written, and no suite has run on the branch' : 'verify passed and the diff was written'}; the throw came at or after the review spawn` : 'no reviewer spawned', 'infra');
       } finally {
         if (!held && !superseded) this._stampVerifyHold(team, ticketId, null);
         if (!retryKept && !superseded) this._stampBoxRetry(team, ticketId, null);
@@ -11149,18 +11160,23 @@ function createTicketMethods(deps, shared) {
       if (!this._boxHeld(ticket)) {
         const auto = intent.home && atVerify && ticket.boxRetry && ticket.boxRetry.inFlight;
         const state = auto ? 'on an automatic box retry' : atVerify ? 'already verifying' : `${ticket.state}${ticket.loopStep ? ` at ${ticket.loopStep}` : ''}`;
-        const refusal = `error: ticket ${intent.id} is ${state} — only a ticket held at "${BOX_HOLD_STEP}" can be ${intent.home ? 'sent through the home suite' : 're-verified'}`;
+        const refusal = this._hasNoBranchSuite(team, ticket)
+          ? `error: ticket ${intent.id} has no branch suite to run: under merge-lane review-first its full suite runs once, on the would-be merge, after an ACCEPT. It is waiting for ${this._reviewFirstWait(team, ticket)}`
+          : `error: ticket ${intent.id} is ${state} — only a ticket held at "${BOX_HOLD_STEP}" can be ${intent.home ? 'sent through the home suite' : 're-verified'}`;
         if (atVerify || !(Number(ticket.reviewRound) || ticket.unreviewed || ticket.mergeWaiting || ticket.mergeError)) { reply(refusal); return; }
         return this._taskVerifyLanded(session, team, ticket, { home: !!intent.home, reason, refusal }, reply, ack).catch((e) => {
           log.warn('intent', `task verify ${intent.id} by ${session.name} failed: ${e.message}`);
           reply(`error: verify ${intent.id} failed: ${e.message}`);
         });
       }
-      if (intent.home) { this._taskVerifyHome(session, team, tickets, ticket, reason, reply, ack); return; }
+      const toReview = reviewsBeforeSuite(team) && !ticket.staging;
+      if (intent.home && !toReview) { this._taskVerifyHome(session, team, tickets, ticket, reason, reply, ack); return; }
       this._releaseBoxHold(ticket, session.name, 'task-verify');
       ticketsStore.save(team.root, tickets);
       log.info('intent', `task verify ${ticket.id} by ${session.name}`);
-      ack(`ticket ${ticket.id} re-verifying (was held at "${BOX_HOLD_STEP}")`);
+      ack(toReview
+        ? `ticket ${ticket.id} goes to review with no suite first: the team's merge lane is review-first now (was held at "${BOX_HOLD_STEP}")`
+        : `ticket ${ticket.id} re-verifying (was held at "${BOX_HOLD_STEP}")`);
       this._runTicketLoop(team, ticket.id);
     },
 
@@ -11260,6 +11276,7 @@ function createTicketMethods(deps, shared) {
       }
       const report = ticket.done === 'report';
       const wt = ticket.worktree || {};
+      const rerun = reviewsBeforeSuite(team) && !ticket.staging ? 'its git checks and its review diff run again before the review' : 'verify must run again — re-running from verify, not review';
       const head = report ? null : this._retryHead(team, wt);
       if (!report && !head) {
         reply(`error: ticket ${id}: its branch ${wt.branch || '(none recorded)'} or its tree ${wt.path || '(none recorded)'} is gone — there is nothing to run the step on; nothing was re-run`);
@@ -11280,12 +11297,12 @@ function createTicketMethods(deps, shared) {
         diffPath = inDir(entry.diffFile);
         if (!diffPath || !fs.existsSync(diffPath)) {
           this._retryFromVerify(team, tickets, ticket, session.name, step);
-          ack(`ticket ${id}: no review diff is recorded for round ${round}, so verify must run again — re-running from verify, not review`);
+          ack(`ticket ${id}: no review diff is recorded for round ${round}, so ${rerun}`);
           return;
         }
         if (entry.headSha !== head) {
           this._retryFromVerify(team, tickets, ticket, session.name, step);
-          ack(`ticket ${id}: the head of ${wt.branch} moved since the escalation (${sha8(entry.headSha)} → ${sha8(head)}), so verify must run again — re-running from verify, not review`);
+          ack(`ticket ${id}: the head of ${wt.branch} moved since the escalation (${sha8(entry.headSha)} → ${sha8(head)}), so ${rerun}`);
           return;
         }
         const delta = inDir(entry.deltaFile);
@@ -11711,6 +11728,29 @@ function createTicketMethods(deps, shared) {
       } catch (e) {
         log.error('ticket', `runner pid stamp for ${ticketId} failed: ${e.message}`);
       }
+    },
+
+    _stampSuiteAfterAccept(team, ticketId, on) {
+      const tickets = ticketsStore.load(team.root);
+      const rec = tickets.find((t) => t.id === ticketId);
+      if (!rec || !!rec.suiteAfterAccept === on) return;
+      if (on) rec.suiteAfterAccept = true;
+      else delete rec.suiteAfterAccept;
+      ticketsStore.save(team.root, tickets);
+    },
+
+    _hasNoBranchSuite(team, t) {
+      if (t.staging || t.done === 'report' || t.closedOut) return false;
+      return t.state === 'open' ? reviewsBeforeSuite(team) : t.state === 'done' && !!t.suiteAfterAccept;
+    },
+
+    _reviewFirstWait(team, t) {
+      if (t.state === 'open') return 'its hand to close it';
+      if (t.loopStep === 'verify') return 'its review diff, then its reviewer';
+      if (t.loopStep === 'review') return `the verdict of review round ${(Number(t.reviewRound) || 0) + 1}`;
+      const step = this._ticketStepReader(team)(t);
+      if (step.code === 'stopped') return `you (${step.text})`;
+      return `${mergeIsWaiting(t) ? 'its merge' : 'its next step'} (${step.text})`;
     },
 
     _stampSuiteSlow(team, ticketId, names) {
@@ -12191,12 +12231,14 @@ function createTicketMethods(deps, shared) {
     _spawnTicketReview(team, ticketId, diffPath, deltaPath = null, { omitted = [], reviewBase = null, target = null } = {}) {
       const ticket = this._loadTicket(team, ticketId);
       if (!ticket) return;
+      const suiteLater = !!ticket.suiteAfterAccept && ticket.done !== 'report';
+      const ready = suiteLater ? 'the review diff was written, and no suite has run on the branch' : 'verify passed and the diff was written';
       const leadSession = this.sessions.get(team.lead);
       if (!leadSession) {
         this._stampVerifyPhase(team, ticketId, null);
         this._escalateTicket(team, ticketId, 'review: spawn',
           `the team lead ${team.lead} has no live session to spawn a reviewer from`,
-          'verify passed and the diff was written; no reviewer spawned', { retry: true });
+          `${ready}; no reviewer spawned`, { retry: true });
         return;
       }
       // Uses the hand's renderer: a raw relative taskDir lands in the stale `tasks/` decoy of the reviewer's checkout,
@@ -12205,7 +12247,8 @@ function createTicketMethods(deps, shared) {
       const artifact = ticket.done === 'report' ? this._artifactScope(ticket) : null;
       const scope = artifact
         ? buildReviewScope({ ticket, taskDir: artifact.dir, artifact })
-        : buildReviewScope({ ticket, diffPath, deltaPath, taskDir: taskDirRender.dir, taskDirRule: taskDirRender.rule, omitted, reviewBase, target, sentBackBy: ticket.sentBackBy || null });
+        : buildReviewScope({ ticket, diffPath, deltaPath, taskDir: taskDirRender.dir, taskDirRule: taskDirRender.rule, omitted, reviewBase, target, sentBackBy: ticket.sentBackBy || null,
+          suiteState: suiteLater ? SUITE_AFTER_ACCEPT : SUITE_GREEN, ownTotals: suiteLater ? ownRunTotals(ticket.report) : null });
       this._handleTeamReview(leadSession, scope, {
         ticketId,
         addDirs: [artifact ? artifact.dir : path.dirname(diffPath)],
@@ -12218,14 +12261,14 @@ function createTicketMethods(deps, shared) {
             this._stampVerifyPhase(team, ticketId, null);
             // keepHold: the seat spawned and carries reviewTicket, so a late verdict still lands on the ticket instead of reaching the lead as raw text.
             this._escalateTicket(team, ticketId, 'review: spawn', m,
-              'verify passed, the diff was written and a reviewer seat WAS spawned — but without its role prompt it may never emit a verdict',
+              `${suiteLater ? ready : 'verify passed, the diff was written'} and a reviewer seat WAS spawned — but without its role prompt it may never emit a verdict`,
               { keepHold: true });
             return;
           }
           if (/^error:/i.test(m)) {
             this._stampVerifyPhase(team, ticketId, null);
             this._escalateTicket(team, ticketId, 'review: spawn', m,
-              'verify passed and the diff was written; the reviewer spawn was refused', { retry: true });
+              `${ready}; the reviewer spawn was refused`, { retry: true });
             return;
           }
           this._stampVerifyPhase(team, ticketId, null);
