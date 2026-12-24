@@ -642,15 +642,18 @@ module.exports.activate = (rhost) => {
     const visiblePath = (p) => String(p).replace(/[\p{Cc}\p{Cf}\u2028\u2029\ufffd]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);
     const CONFIRM_TEXT = {
       'push-local': (list) => `This push writes to a git repository on this machine:\n\n${list}\n\nPushing runs that repository's own hooks. Push anyway?`,
+      'push-helper': (list) => `This push runs a helper program on this machine:\n\n${list}\n\nGit's settings here chose the program and the address. Push anyway?`,
       'stage-nested': (list) => `These paths are separate git repositories inside this one:\n\n${list}\n\nStaging them can run their own hooks and filters. Stage anyway?`,
     };
 
     async function invokeAsking(method, ...args) {
       let r = await h.invoke(method, ...args);
+      const confirmed = [];
       while (r && r.confirm) {
         const text = CONFIRM_TEXT[r.confirm.kind](r.confirm.paths.map(visiblePath).join('\n'));
         if (!confirm(text)) return { ok: false, cancelled: true };
-        r = await h.invoke(method, ...args, { confirmed: r.confirm.paths });
+        confirmed.push(...r.confirm.paths);
+        r = await h.invoke(method, ...args, { confirmed: [...confirmed] });
       }
       return r;
     }

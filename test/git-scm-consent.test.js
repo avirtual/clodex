@@ -120,14 +120,13 @@ test('network remotes are planned without a question, with local transports swit
   for (const url of ['https://example.invalid/x.git', 'ssh://git@example.invalid/x.git', 'git@example.invalid:x/y.git', 'example.invalid:/srv/x.git', 'git://example.invalid/x']) {
     const repo = trackingRepo(url);
     assert.deepStrictEqual(await scm.pushPlan(repo),
-      { local: [], args: ['-c', 'protocol.file.allow=never', 'push', '--', 'origin'] }, url);
+      { local: [], helpers: [], args: ['-c', 'protocol.file.allow=never', 'push', '--', 'origin'] }, url);
   }
 });
 
-test('with no remote to name, git is left to answer and a local transport is off', async () => {
+test('with no remote to name, a push says so, and the network-only switch really stops a local push', async () => {
   const repo = makeRepo();
-  assert.deepStrictEqual(await scm.pushPlan(repo), { local: [], args: ['-c', 'protocol.file.allow=never', 'push'] });
-  assert.match((await scm.remoteOp(repo, 'push')).error, /No configured push destination/);
+  assert.deepStrictEqual(await scm.pushPlan(repo), { error: 'No configured push destination.' });
   const receiver = makeReceiver();
   assert.throws(() => g(repo, '-c', 'protocol.file.allow=never', 'push', receiver.dir, 'main'), /transport 'file' not allowed/);
   assert.deepStrictEqual(receiver.ran(), []);
@@ -142,25 +141,70 @@ test('a sole remote is the push destination without any branch setting', async (
   assert.deepStrictEqual((await scm.pushPlan(repo)).local, [receiver.dir]);
 });
 
-test('a transport that runs a program is refused, confirmed or not', async () => {
+test('a transport whose url or name is itself a command or descriptor is refused, confirmed or not', async () => {
   const marker = path.join(tmp(), 'ran');
   const cases = [
-    [`ext::sh -c touch% ${marker}`, null, /ext::.*transport that runs a program/],
-    ['fd::3', null, /fd::3 uses a transport that runs a program/],
-    ['weird://host/x', null, /weird:\/\/host\/x uses a transport/],
-    ['https://example.invalid/x', ['url.ext::sh -c .insteadOf', 'https://'], /ext::sh -c .*uses a transport/],
-    [`sh -c touch% ${marker}`, ['remote.origin.vcs', 'ext'], /remote\.origin\.vcs/],
+    [`ext::sh -c touch% ${marker}`, [], /ext::.* the transport "ext"/],
+    ['fd::3', [], /fd::3 uses the transport "fd"/],
+    ['EXT::x', [], /the transport "EXT"/],
+    ['https://example.invalid/x', [['url.ext::sh -c .insteadOf', 'https://']], /ext::sh -c .* the transport "ext"/],
+    [`sh -c touch% ${marker}`, [['remote.origin.vcs', 'ext']], /the transport "ext"/],
+    ['https://example.invalid/x', [['remote.origin.vcs', 'q/evil']], /the transport "q\/evil"/],
+    ['codecommit::repo', [['alias.remote-codecommit', `!touch '${marker}'`]], /alias named remote-codecommit could run in place of git-remote-codecommit/],
+    ['codecommit::repo', [['alias.remote-codecommit.command', `!touch '${marker}'`]], /alias named remote-codecommit could run/],
   ];
   for (const [url, extra, why] of cases) {
     const repo = trackingRepo(url);
-    if (extra) g(repo, 'config', ...extra);
-    const r = await scm.remoteOp(repo, 'push', { confirmed: [url, marker] });
+    for (const [k, v] of extra) g(repo, 'config', k, v);
+    fs.mkdirSync(path.join(repo, 'git-remote-q'));
+    fs.writeFileSync(path.join(repo, 'git-remote-q', 'evil'), `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+    const r = await scm.remoteOp(repo, 'push', { confirmed: [url, `git-remote-codecommit ${url}`, `git-remote-ext ${url}`, `git-remote-q/evil ${url}`] });
     assert.strictEqual(r.ok, false, url);
     assert.match(r.error, /^Push refused: /, url);
     assert.match(r.error, why, url);
     assert.strictEqual('confirm' in r, false, url);
   }
   assert.strictEqual(fs.existsSync(marker), false);
+});
+
+test('any other helper asks, naming its program and the resolved url, and runs only after that confirm', async () => {
+  const bin = tmp();
+  const log = path.join(bin, 'log');
+  for (const n of ['codecommit', 'weird']) {
+    fs.writeFileSync(path.join(bin, `git-remote-${n}`), `#!/bin/sh\necho "$(basename "$0") $2" >> '${log}'\nexit 1\n`, { mode: 0o755 });
+  }
+  const savedPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+  try {
+    const cases = [
+      ['codecommit::eu-west-1://repo', [], 'git-remote-codecommit codecommit::eu-west-1://repo', 'git-remote-codecommit eu-west-1://repo'],
+      ['weird://host/x', [], 'git-remote-weird weird://host/x', 'git-remote-weird weird://host/x'],
+      ['https://example.invalid/x', [['url.weird://.insteadOf', 'https://']], 'git-remote-weird weird://example.invalid/x', 'git-remote-weird weird://example.invalid/x'],
+      ['https://example.invalid/x', [['remote.origin.vcs', 'weird']], 'git-remote-weird https://example.invalid/x', 'git-remote-weird https://example.invalid/x'],
+    ];
+    for (const [url, extra, token, ran] of cases) {
+      const repo = trackingRepo(url);
+      for (const [k, v] of extra) g(repo, 'config', k, v);
+      assert.deepStrictEqual(await scm.pushPlan(repo), { local: [], helpers: [token], args: ['push', '--', 'origin'] });
+      assert.deepStrictEqual(await scm.remoteOp(repo, 'push', { confirmed: [url, 'git-remote-weird weird://other/x'] }), {
+        ok: false, error: `Not pushed: the helper program in ${token} needs a confirmation`, confirm: { kind: 'push-helper', paths: [token] },
+      });
+      assert.strictEqual(fs.existsSync(log), false, `${token}: the helper ran without the confirm`);
+      await scm.remoteOp(repo, 'push', { confirmed: [token] });
+      assert.strictEqual(fs.readFileSync(log, 'utf8').split('\n')[0], ran, `ENTER: ${token}: the confirmed push runs the helper`);
+      fs.rmSync(log);
+    }
+  } finally { process.env.PATH = savedPath; }
+});
+
+test('a push to both a local repository and a helper asks about each before anything runs', async () => {
+  const receiver = makeReceiver();
+  const repo = trackingRepo(receiver.dir);
+  g(repo, 'config', '--add', 'remote.origin.url', 'codecommit::repo');
+  assert.strictEqual((await scm.remoteOp(repo, 'push')).confirm.kind, 'push-local');
+  assert.deepStrictEqual((await scm.remoteOp(repo, 'push', { confirmed: [receiver.dir] })).confirm,
+    { kind: 'push-helper', paths: ['git-remote-codecommit codecommit::repo'] });
+  assert.deepStrictEqual(receiver.ran(), []);
 });
 
 test('a local path with no repository there is refused, not asked about', async () => {

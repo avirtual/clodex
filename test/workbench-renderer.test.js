@@ -479,6 +479,27 @@ for (const web of [false, true]) {
     }
   });
 
+  test(`${where}: a helper push shows the program and url, and a second question keeps the first answer`, async () => {
+    const helper = 'git-remote-codecommit codecommit::repo';
+    const s = await openFilesSession({ web, confirmAnswer: true, answers: {
+      'scm.remote': (name, op, { confirmed = [] } = {}) => {
+        for (const [kind, p] of [['push-local', '/srv/r'], ['push-helper', helper]]) {
+          if (!confirmed.includes(p)) return { ok: false, error: 'needs a confirmation', confirm: { kind, paths: [p] } };
+        }
+        return { ok: true, output: 'pushed' };
+      },
+      'scm.branches': { ok: true, current: 'main', local: ['main'] },
+    } });
+    try {
+      await s.fire('wb-push');
+      assert.strictEqual(s.state.confirmTexts.length, 2);
+      assert.strictEqual(s.state.confirmTexts[1],
+        `This push runs a helper program on this machine:\n\n${helper}\n\nGit's settings here chose the program and the address. Push anyway?`);
+      assert.deepStrictEqual(s.state.invokes.filter((i) => i.method === 'scm.remote').pop().args, ['seat', 'push', { confirmed: ['/srv/r', helper] }]);
+      assert.deepStrictEqual(s.state.toasts, ['git push: pushed']);
+    } finally { s.restore(); }
+  });
+
   test(`${where}: staging nested repositories asks once for the whole list, from Stage all and from one row`, async () => {
     for (const [label, sentPaths] of [['Stage all', ['a.txt', 'sub/']], ['+', 'a.txt']]) {
       for (const confirmAnswer of [false, true]) {

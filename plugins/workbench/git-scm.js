@@ -181,16 +181,28 @@ async function checkout(cwd, branch, { create = false } = {}) {
 }
 
 const NETWORK_URL_RE = /^(?:ssh|git|git\+ssh|ssh\+git|https?|ftps?):\/\//i;
-const HELPER_URL_RE = /^(?:[a-z0-9][a-z0-9+.-]*)?::/i;
-const SCHEME_URL_RE = /^[a-z0-9][a-z0-9+.-]*:\/\//i;
+const HELPER_URL_RE = /^([a-z0-9][a-z0-9+.-]*|)(?:::|:\/\/)/i;
+const HELPER_NAME_RE = /^(?!(?:ext|fd)$)[a-z0-9][a-z0-9+.-]*$/i;
+
+async function helperTarget(cwd, name, url) {
+  if (!HELPER_NAME_RE.test(name)) return { error: `Push refused: ${url} uses the transport "${name}", which runs a command or descriptor the repository names` };
+  const key = `alias.remote-${name}`.toLowerCase();
+  const aliases = await git(cwd, ['config', '--null', '--name-only', '--get-regexp', '^alias\\.remote-']);
+  if (!aliases.ok && aliases.code !== 1) return { error: `Push refused: git alias lookup failed: ${aliases.stderr.trim()}` };
+  if (aliases.stdout.split('\0').some((k) => [key, `${key}.command`].includes(k.toLowerCase()))) {
+    return { error: `Push refused: a git alias named remote-${name} could run in place of git-remote-${name}` };
+  }
+  return { helper: `git-remote-${name} ${url}` };
+}
 
 function classifyPushUrl(url) {
   if (NETWORK_URL_RE.test(url)) return { kind: 'network' };
   if (url.startsWith('file://')) {
     const rest = url.slice('file://'.length).replace(/(?:%[0-9a-f]{2})+/gi, (m) => Buffer.from(m.replace(/%/g, ''), 'hex').toString());
-    return rest.includes('/') ? { kind: 'local', path: rest.slice(rest.indexOf('/')) } : { kind: 'refused' };
+    return { kind: 'local', path: rest.includes('/') ? rest.slice(rest.indexOf('/')) : url };
   }
-  if (HELPER_URL_RE.test(url) || SCHEME_URL_RE.test(url)) return { kind: 'refused' };
+  const helper = HELPER_URL_RE.exec(url);
+  if (helper) return { kind: 'helper', name: helper[1] };
   const colon = url.indexOf(':');
   const slash = url.indexOf('/');
   return colon === -1 || (slash !== -1 && slash < colon) ? { kind: 'local', path: url } : { kind: 'network' };
@@ -222,13 +234,12 @@ async function pushRemoteName(cwd) {
   const branch = line(await git(cwd, ['symbolic-ref', '-q', 'HEAD']));
   if (branch) {
     const r = await git(cwd, ['for-each-ref', '--format=%(push:remotename)', branch]);
-    if (!r.ok || line(r)) return line(r) || null;
+    if (!r.ok || line(r)) return { name: line(r) };
   }
   const pushDefault = await git(cwd, ['config', '--get', 'remote.pushDefault']);
-  if (pushDefault.code !== 1 || line(pushDefault)) return line(pushDefault) || null;
+  if (pushDefault.code !== 1) return { name: line(pushDefault) };
   const names = line(await git(cwd, ['remote'])).split('\n').filter(Boolean);
-  if (names.length === 1) return names[0];
-  return names.includes('origin') ? 'origin' : null;
+  return { name: names.length === 1 ? names[0] : 'origin', byDefault: true };
 }
 
 async function pushUrls(cwd, name) {
@@ -243,23 +254,29 @@ async function pushUrls(cwd, name) {
 }
 
 async function pushPlan(cwd) {
-  const networkOnly = ['-c', 'protocol.file.allow=never', 'push'];
-  const name = await pushRemoteName(cwd);
-  if (!name) return { local: [], args: networkOnly };
+  const { name, byDefault } = await pushRemoteName(cwd);
+  if (!name) return { error: 'Push refused: git did not say which remote this branch pushes to' };
   const vcs = await git(cwd, ['config', '--get', `remote.${name}.vcs`]);
-  if (vcs.ok || vcs.code !== 1) return { error: `Push refused: remote ${name} names a transport program in remote.${name}.vcs` };
+  if (!vcs.ok && vcs.code !== 1) return { error: `Push refused: git config lookup failed: ${vcs.stderr.trim()}` };
   const urls = await pushUrls(cwd, name);
   if (!urls) return { error: `Push refused: git did not say where remote ${name} pushes to` };
+  if (byDefault && urls.length === 1 && urls[0] === name) return { error: 'No configured push destination.' };
   const local = [];
+  const helpers = [];
   for (const url of urls) {
-    const target = classifyPushUrl(url);
-    if (target.kind === 'refused') return { error: `Push refused: ${url} uses a transport that runs a program on this machine` };
+    const target = vcs.ok ? { kind: 'helper', name: line(vcs) } : classifyPushUrl(url);
+    if (target.kind === 'helper') {
+      const { helper, error } = await helperTarget(cwd, target.name, url);
+      if (error) return { error };
+      helpers.push(helper);
+    }
     if (target.kind !== 'local') continue;
     const repo = await localTarget(cwd, target.path);
     if (!repo) return { error: `Push refused: ${url} is a local path with no git repository there` };
     local.push(repo);
   }
-  return { local: [...new Set(local)], args: [...(local.length ? ['push'] : networkOnly), '--', name] };
+  const networkOnly = !local.length && !helpers.length;
+  return { local: [...new Set(local)], helpers, args: [...(networkOnly ? ['-c', 'protocol.file.allow=never'] : []), 'push', '--', name] };
 }
 
 // push / pull / fetch. These are network ops — longer timeout, and their combined
@@ -270,7 +287,8 @@ async function remoteOp(cwd, op, { confirmed } = {}) {
   if (op === 'push') {
     const plan = await pushPlan(cwd);
     if (plan.error) return { ok: false, error: plan.error };
-    const ask = needsConfirm('push-local', plan.local, confirmed, `Not pushed: the local repository ${plan.local.join(', ')} needs a confirmation`);
+    const ask = needsConfirm('push-local', plan.local, confirmed, `Not pushed: the local repository ${plan.local.join(', ')} needs a confirmation`)
+      || needsConfirm('push-helper', plan.helpers, confirmed, `Not pushed: the helper program in ${plan.helpers.join(', ')} needs a confirmation`);
     if (ask) return ask;
     args = plan.args;
   }
