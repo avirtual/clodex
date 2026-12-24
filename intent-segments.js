@@ -131,9 +131,9 @@ function scanIntentLines(lines, opts = {}) {
   }
   flush(lines.length);
   const openAt = fenced[lines.length - 1] ? openFenceAt(lines) : -1;
-  if (openAt >= 0) {
+  if (openAt >= 0 && !segs.some((s) => s.kind === 'intent' && !s.closed && s.from < openAt)) {
     const hidden = lines.slice(openAt + 1).map((l) => looksLikeIntent(l)).filter(Boolean);
-    if (hidden.length) segs.push({ kind: 'unclosed-fence', at: openAt, text: hidden[0], hidden: hidden.length });
+    if (hidden.length) segs.push({ kind: 'unclosed-fence', at: openAt, opener: lines[openAt].trim(), text: hidden[0], hidden: hidden.length });
   }
   return segs;
 }

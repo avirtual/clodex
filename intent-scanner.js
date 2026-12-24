@@ -14,6 +14,7 @@
 
 const { createHash } = require('crypto');
 const { parseWithRegistry } = require('./intent-registry');
+const { FILED_SRC } = require('./spill-grammar');
 
 const ANSI_RE = /\x1b\[[0-9;]*[a-zA-Z]|\x1b\][^\x07]*\x07/g;
 const PREFIX_CHARS = new Set(' \t\u23FA\u2B24\u25CF\u2022\u25B6\u25B7\u25BA\u25B9\u25CB\u25CF\u25C9\u25CE\u25C6\u25C7\u25A0\u25A1\u25AA\u25AB\u2605\u2606\u2192\u27F6\u2500\u2501\u00B7\u2023\u2219\u226B\u00BB');
@@ -95,13 +96,14 @@ function parseIntent(rawLine) {
 // counting. An opener is 3+ backticks or tildes after FENCE_LEAD (the
 // decorators cleanLine strips, then list markers, which an intent never fires
 // behind) or after an intent head, whose line stays unfenced so the intent
-// fires with the fence as its body; the closer must use the opener's char, run
-// at least as long and carry only whitespace after the same lead — anything
-// else is fence CONTENT (``` inside a ~~~ block stays literal). An unclosed
-// fence runs to end of turn; openFenceAt tells the caller what it hid.
-const FENCE_LEAD = `^[${[...PREFIX_CHARS].join('')}]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*`;
+// fires with the fence as its body, unless the line is a spill stub whose body
+// was filed; the closer must use the opener's char, run at least as long and
+// carry only whitespace — anything else is fence CONTENT (``` inside a ~~~
+// block stays literal). An unclosed fence runs to end of turn; openFenceAt tells the caller what it hid.
+const FENCE_LEAD = `^[${[...PREFIX_CHARS].map((c) => c.replace(/[\\\]^-]/g, '\\$&')).join('')}]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*`;
 const FENCE_RE = new RegExp(`${FENCE_LEAD}(\`{3,}|~{3,})(.*)$`);
 const HEAD_FENCE_RE = new RegExp(`${FENCE_LEAD}\\[agent:[^\\]]*\\][ \\t]+(\`{3,}|~{3,})(.*)$`);
+const FILED_TAIL_RE = new RegExp(`${FILED_SRC}\\s*$`);
 
 function fenceOf(m) {
   if (!m || (m[1][0] === '`' && m[2].includes('`'))) return null;
@@ -128,7 +130,7 @@ function scanFences(lines) {
       }
     } else if (!open) {
       const h = fenceOf(lines[k].match(HEAD_FENCE_RE));
-      if (h) { open = h; openAt = k; continue; }
+      if (h && !FILED_TAIL_RE.test(h.rest)) { open = h; openAt = k; continue; }
     }
     if (open) fenced[k] = true;
   }

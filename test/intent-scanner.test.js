@@ -972,10 +972,10 @@ const FENCE_CASES = [
     want: [], notice: false },
   { name: 'unclosed fence hides the real intents after it and raises one notice',
     text: '```\nexample\n[agent:dm bob] real\n[agent:end]\n[agent:who]',
-    want: [], notice: { at: 0, text: '[agent:dm bob] real', hidden: 3 } },
+    want: [], notice: { at: 0, opener: '```', text: '[agent:dm bob] real', hidden: 3 } },
   { name: 'unclosed fence behind a list marker is noticed too',
     text: '- ```\n[agent:dm bob] real\n[agent:end]',
-    want: [], notice: { at: 0, text: '[agent:dm bob] real', hidden: 2 } },
+    want: [], notice: { at: 0, opener: '- ```', text: '[agent:dm bob] real', hidden: 2 } },
   { name: 'unclosed fence hiding no intent line is silent',
     text: '```\njust code\nmore',
     want: [], notice: false },
@@ -988,6 +988,12 @@ const FENCE_CASES = [
   { name: 'the closer of a head-line fence needs the head-line opener length',
     text: '[agent:dm bob] ````\n```\nstill body\n````\n[agent:end]\n[agent:who]',
     want: [{ type: 'dm', target: 'bob', body: '````\n```\nstill body\n````' }, { type: 'who' }], notice: false },
+  { name: 'a spill stub whose filed body opened with a fence is a stub, not an opener',
+    text: '[agent:dm bob] ```js — 1.2 KB filed at /Users/u/.clodex/spill/seat/0123456789abcdef.md\n[agent:end]\n[agent:who]',
+    want: [{ type: 'dm', target: 'bob', body: '```js — 1.2 KB filed at /Users/u/.clodex/spill/seat/0123456789abcdef.md' }, { type: 'who' }], notice: false },
+  { name: 'a fence left open inside an open body is the unclosed-body nag, not a second notice',
+    text: '[agent:remind in 1m] a\n```\n[agent:who]',
+    want: [{ type: 'remind', body: 'a' }], notice: false },
 ];
 
 for (const c of FENCE_CASES) {
@@ -1001,7 +1007,7 @@ for (const c of FENCE_CASES) {
       return o;
     });
     assert.deepStrictEqual(got, c.want, `intents for: ${JSON.stringify(c.text)}`);
-    const notices = segs.filter((s) => s.kind === 'unclosed-fence').map((s) => ({ at: s.at, text: s.text, hidden: s.hidden }));
+    const notices = segs.filter((s) => s.kind === 'unclosed-fence').map((s) => ({ at: s.at, opener: s.opener, text: s.text, hidden: s.hidden }));
     assert.deepStrictEqual(notices, c.notice ? [c.notice] : []);
     assert.deepStrictEqual(segs.filter((s) => s.kind === 'near-miss'), []);
   });
@@ -1025,4 +1031,10 @@ test('shadowIntentKey: two dms sharing 300 opening characters are two keys; an e
   assert.ok(shadowIntentKey('alice', a).length < 400, 'a long body does not land whole in the key');
   const short = { type: 'dm', target: 'bob', body: 'y'.repeat(200) };
   assert.strictEqual(shadowIntentKey('alice', short), `alice|dm|target=bob|${'y'.repeat(200)}`);
+});
+
+test('fencedLines: a spill stub line and what follows it stay unfenced', () => {
+  assert.deepStrictEqual(fencedLines([
+    '[agent:dm bob] ```js — 1.2 KB filed at /Users/u/.clodex/spill/seat/0123456789abcdef.md', '[agent:end]', '[agent:who]',
+  ]), [false, false, false]);
 });

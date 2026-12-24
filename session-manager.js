@@ -7732,7 +7732,7 @@ function createSessionManager(deps) {
           continue;
         }
         if (seg.kind === 'unclosed-fence') {
-          const hid = { type: 'unknown', text: seg.text.slice(0, 160), more: seg.hidden - 1, fenceAt: seg.at };
+          const hid = { type: 'unknown', text: seg.text.slice(0, 160), more: seg.hidden - 1, fenceAt: seg.at, opener: seg.opener.slice(0, 80) };
           intentTurnBytes.set(hid, turnBytes);
           intents.push(hid);
           continue;
@@ -7864,10 +7864,10 @@ function createSessionManager(deps) {
       if (intent.type === 'unknown' && intent.fenceAt != null) {
         if (session && session.agentType) {
           const more = intent.more ? ` and ${intent.more} more [agent:…] line${intent.more === 1 ? '' : 's'}` : '';
-          this.recordMisfire(session, 'bounce', intent, `fence opened on line ${intent.fenceAt + 1} never closed; hid ${intent.text}${more}`);
+          this.recordMisfire(session, 'bounce', intent, `fence opened by ${intent.opener} never closed; hid ${intent.text}${more}`);
           this._injectText(session,
-            `[agent:intent] the code fence opened on line ${intent.fenceAt + 1} of your reply was never closed, so \`${intent.text}\`${more} `
-            + 'below it read as quoted text — nothing was done. Close the fence with ``` on its own line, then re-emit what must fire.',
+            `[agent:intent] the code fence your reply opened with \`${intent.opener}\` was never closed, so \`${intent.text}\`${more} `
+            + 'below it read as quoted text and did not fire. Close the fence with ``` on its own line, then re-emit what must fire.',
           { parkable: true });
         }
         return;

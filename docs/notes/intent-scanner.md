@@ -11,11 +11,15 @@ marker still never fires: FENCE_LEAD widens what quotes, never what dispatches.
 stays unfenced so the dm fires with the fence as its body, and the closer below
 is matched as a closer instead of being read as a new opener that would swallow
 the rest of the turn (observed live: a second dm to another seat vanished).
+FILED_TAIL_RE exempts the spill tee's stub (`[agent:dm bob] ```js — 1.2 KB filed
+at …/spill/<seat>/<id>.md`): a fence there would hide every later stub and
+receipt from `_expandReceipts` and nag the seat about a fence it never wrote.
 
 ## openFenceAt
 scanIntentLines calls it only when the last line is fenced and emits one
 `unclosed-fence` segment carrying the first intent-shaped hidden line and the
-count; session-manager bounces it as an `unknown` with `fenceAt` so the type
+count, skipped when the opener sits inside a body already left open (that is
+the unclosed-body nag's case); session-manager bounces it as an `unknown` with `fenceAt` so the type
 set stays RESERVED_TYPES and the seat is told once per turn.
 
 ## shadowIntentKey

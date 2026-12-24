@@ -37068,11 +37068,24 @@ ${m[2].replace(/^\r?\n/, "")}`;
     }
   });
 
+  // spill-grammar.js
+  var require_spill_grammar = __commonJS({
+    "spill-grammar.js"(exports, module) {
+      "use strict";
+      var HEAD_TITLE_MAX = 300;
+      var TITLE_SRC = String.raw`[^\n]{0,${HEAD_TITLE_MAX - 1}}[^\s\n]`;
+      var FILED_SRC = String.raw`((?:\d+ B|\d+\.\d KB)(?: of prose)? filed at (\/[^\n]*\/spill\/[^\/\n]+\/([0-9a-f]{16})\.md))`;
+      var FILED_POINTER_RE = new RegExp(String.raw`^\s*(?:(${TITLE_SRC}) — )?${FILED_SRC}\s*$`);
+      module.exports = { HEAD_TITLE_MAX, TITLE_SRC, FILED_SRC, FILED_POINTER_RE };
+    }
+  });
+
   // intent-scanner.js
   var require_intent_scanner = __commonJS({
     "intent-scanner.js"(exports, module) {
       var { createHash } = require_crypto_shim();
       var { parseWithRegistry } = require_intent_registry();
+      var { FILED_SRC } = require_spill_grammar();
       var ANSI_RE = /\x1b\[[0-9;]*[a-zA-Z]|\x1b\][^\x07]*\x07/g;
       var PREFIX_CHARS = new Set(" 	\u23FA\u2B24\u25CF\u2022\u25B6\u25B7\u25BA\u25B9\u25CB\u25CF\u25C9\u25CE\u25C6\u25C7\u25A0\u25A1\u25AA\u25AB\u2605\u2606\u2192\u27F6\u2500\u2501\xB7\u2023\u2219\u226B\xBB");
       var EMPHASIS_MARKS = ["*", "_"];
@@ -37105,9 +37118,10 @@ ${m[2].replace(/^\r?\n/, "")}`;
         if (/^\[agent:end\]\s*$/.test(cleaned)) return { type: "end" };
         return parseWithRegistry(cleaned, stripEmphasis(stripDecorators(rawLine)).trim());
       }
-      var FENCE_LEAD = `^[${[...PREFIX_CHARS].join("")}]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*`;
+      var FENCE_LEAD = `^[${[...PREFIX_CHARS].map((c) => c.replace(/[\\\]^-]/g, "\\$&")).join("")}]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*`;
       var FENCE_RE = new RegExp(`${FENCE_LEAD}(\`{3,}|~{3,})(.*)$`);
       var HEAD_FENCE_RE = new RegExp(`${FENCE_LEAD}\\[agent:[^\\]]*\\][ \\t]+(\`{3,}|~{3,})(.*)$`);
+      var FILED_TAIL_RE = new RegExp(`${FILED_SRC}\\s*$`);
       function fenceOf(m) {
         if (!m || m[1][0] === "`" && m[2].includes("`")) return null;
         return { ch: m[1][0], len: m[1].length, rest: m[2] };
@@ -37132,7 +37146,7 @@ ${m[2].replace(/^\r?\n/, "")}`;
             }
           } else if (!open) {
             const h = fenceOf(lines[k].match(HEAD_FENCE_RE));
-            if (h) {
+            if (h && !FILED_TAIL_RE.test(h.rest)) {
               open = h;
               openAt = k;
               continue;
@@ -37222,18 +37236,6 @@ ${m[2].replace(/^\r?\n/, "")}`;
         return `${agent}|${intent.type}|${head}|${body}`;
       }
       module.exports = { ANSI_RE, PREFIX_CHARS, cleanLine, parseIntent, fencedLines, openFenceAt, looksLikeIntent, shadowIntentKey };
-    }
-  });
-
-  // spill-grammar.js
-  var require_spill_grammar = __commonJS({
-    "spill-grammar.js"(exports, module) {
-      "use strict";
-      var HEAD_TITLE_MAX = 300;
-      var TITLE_SRC = String.raw`[^\n]{0,${HEAD_TITLE_MAX - 1}}[^\s\n]`;
-      var FILED_SRC = String.raw`((?:\d+ B|\d+\.\d KB)(?: of prose)? filed at (\/[^\n]*\/spill\/[^\/\n]+\/([0-9a-f]{16})\.md))`;
-      var FILED_POINTER_RE = new RegExp(String.raw`^\s*(?:(${TITLE_SRC}) — )?${FILED_SRC}\s*$`);
-      module.exports = { HEAD_TITLE_MAX, TITLE_SRC, FILED_SRC, FILED_POINTER_RE };
     }
   });
 
