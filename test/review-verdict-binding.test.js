@@ -30,7 +30,7 @@ function world() {
 test('the spawn records the round, the rework round and the commit the reviewer reads', () => {
   const { reviewed, f } = world();
   const rec = spawnReviewer(f);
-  assert.strictEqual(rec.reviewRound, 1);
+  assert.strictEqual(rec.reviewRound, 1, '_reviewBindingOf stamps the round the reviewer reads');
   assert.strictEqual(rec.reviewReworkRound, 0);
   assert.strictEqual(rec.reviewHead, reviewed);
   assert.strictEqual(rec.reviewTicket, 't1', 'the routing seed is still there beside the binding');
@@ -62,7 +62,7 @@ test('the finding: done, reviewer starting, reject, hand pushes, old ACCEPT arri
   assert.strictEqual(f.masterHead(), before, 'master did not move');
   assert.deepStrictEqual(f.landed(), [], 'no MERGED notice');
   const d = discards(f);
-  assert.strictEqual(d.length, 1, `exactly one notice to the lead. Got:\n${f.gated.map((g) => `${g.target}: ${g.body}`).join('\n---\n')}`);
+  assert.strictEqual(d.length, 1, `_discardStaleVerdict sends exactly one notice to the lead. Got:\n${f.gated.map((g) => `${g.target}: ${g.body}`).join('\n---\n')}`);
   assert.ok(d[0].body.includes(reviewed.slice(0, 8)) && d[0].body.includes(late.slice(0, 8)),
     `the notice names the commit read and the commit there now. Got:\n${d[0].body}`);
   assert.match(d[0].body, /with team-hand in rework round 1/, 'a ticket back with its hand stays with its hand');
