@@ -264,7 +264,7 @@ test('t3074: the catalogs and saved options a peer is sent carry no proxy creden
   const list = () => [];
   let srv = null;
   const deps = {
-    manager: { sessions: new Map() }, log: { info() {}, warn() {}, error() {} }, fs, path,
+    manager: { sessions: new Map() }, log: { info() {}, warn() {}, error() {} }, fs, path, os: require('node:os'), homeRelativize: (p) => p,
     REGISTRY_DIR: mkTmpRoot('clodex-url-credentials-remote-'),
     getPromptLibrary: () => ({ list }), getAgentLibrary: () => ({ list }), getSkillLibrary: () => ({ list }),
     getPersistence: () => ({ list, get: () => null }),
