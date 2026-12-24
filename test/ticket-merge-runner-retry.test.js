@@ -18,13 +18,14 @@ const REFUSED = { unknown: 'runner refused the job: runner is restarting', res: 
 function scripted(c, said, { fallback = 'hold' } = {}) {
   const { f } = c;
   const start = Date.now();
-  const s = { asked: 0, clock: start, waits: [], paused: [], onWait: () => {}, pauseAt: 0, cancels: [], cancelOk: true };
+  const s = { asked: 0, clock: start, waits: [], paused: [], onWait: () => {}, onAsk: () => {}, pauseAt: 0, cancels: [], cancelOk: true };
   const green = boxMergeClient('green', []);
   const red = boxMergeClient('red', []);
   f.deps.getSuiteClient = () => ({
     ...green.client,
     run: async (o) => {
       s.asked += 1;
+      s.onAsk(s);
       const now = said[Math.min(s.asked, said.length) - 1];
       if (now === 'refuse') return REFUSED;
       if (typeof now === 'object') return now;
@@ -69,6 +70,10 @@ const candidate = (said, how) => { const c = candidateFixture(['green'], { bootT
 test('t3032: _boxDecideMerge — a post-merge suite the restarting runner refuses is asked again, and an accept on the second attempt closes the ticket with no escalation', async () => {
   const { c, s } = post(['refuse', 'green']);
   const seen = [];
+  s.onAsk = () => {
+    const record = holdOf(c.repo);
+    fs.writeFileSync(holdFile(c.repo), JSON.stringify({ ...record, owner: { ...record.owner, deadline: 1 } }));
+  };
   s.onWait = () => seen.push([holdOf(c.repo).state, holdOf(c.repo).owner.deadline > Date.now() + 111 * MIN, s.step(), c.f.esc().length, c.f.one().mergeError, c.f.m.inFlightMerges()]);
   await c.run();
   assert.deepStrictEqual(seen[0], ['verifying', true, 'merged: runner restarting, retry 1 of 6 (30s)', 0, undefined, []]);
@@ -239,4 +244,14 @@ test('t3032: an accept that closes the ticket out during a candidate wait ends i
   s.onWait = () => { const all = c.f.tstore.load(c.f.team.root); all[0].closedOut = true; c.f.tstore.save(c.f.team.root, all); };
   await c.run();
   assert.deepStrictEqual([s.asked, s.waits.length, c.published, c.f.esc().length, c.f.one().mergeRetry], [1, 1, [], 0, undefined]);
+});
+
+test('t3032: a mergeRetry the board cannot mean is dropped on load, and a sound one is kept', () => {
+  const { c } = post(['green']);
+  const sound = { attempts: 1, of: 6, since: 5, nextAt: 9, code: 'runner-restart' };
+  const kept = [sound, { ...sound, unconfirmed: { jobId: 'j1', peer: 'p1', wire: 'push' } }];
+  const bad = [null, 'x', { ...sound, attempts: -1 }, { ...sound, nextAt: null }, { ...sound, unconfirmed: { jobId: 'j1' } }];
+  const read = (mergeRetry) => { c.f.tstore.save(c.f.team.root, [{ ...c.f.one(), mergeRetry }]); return c.f.tstore.load(c.f.team.root)[0].mergeRetry; };
+  assert.deepStrictEqual(kept.map(read), kept);
+  assert.deepStrictEqual(bad.map(read), [undefined, undefined, undefined, undefined, undefined]);
 });
