@@ -32,6 +32,16 @@ const ROWS = [
     verdict: null, stoppedLine: 1, why: /conditional \("if"/,
   },
   {
+    name: 'a condition placed after a file name is still in the ACCEPT`s clause',
+    text: 'VERDICT: ACCEPT for tickets-store.js once the notice is fixed\nMUST-FIX: (none)\n',
+    verdict: null, stoppedLine: 1, why: /conditional \("once"/,
+  },
+  {
+    name: 'a file:line anchor before the condition does not end the clause',
+    text: '- **VERDICT**: ACCEPT — a.js:1 must be fixed first, otherwise REWORK\n- **MUST-FIX**: (none)\n',
+    verdict: null, stoppedLine: 1, why: /conditional \("otherwise"/,
+  },
+  {
     name: 'bold MUST-FIXES heading with an inline item',
     text: 'VERDICT: ACCEPT\n**MUST-FIXES:** d.js:4 drops the error\n**NITS**: none\n',
     verdict: null, stoppedLine: 2, why: /MUST-FIXES section/,
@@ -130,3 +140,14 @@ for (const row of ROWS) {
     }
   });
 }
+
+test('a line that is only markers under an ACCEPT does not stall the verdict path', () => {
+  const evil = `VERDICT: ACCEPT\n${'#'.repeat(60)}\n${'# - * 1. '.repeat(30)}\n`;
+  assert.ok(/\n#{60}\n/.test(evil), 'ENTER: the subject carries the long hash run outside a fence');
+  const t0 = Date.now();
+  const scan = scanVerdict(evil);
+  const ms = Date.now() - t0;
+  assert.strictEqual(scan.verdict, 'ACCEPT');
+  assert.strictEqual(scan.stopped, null);
+  assert.ok(ms < 500, `scanVerdict took ${ms}ms on a 60-hash line`);
+});

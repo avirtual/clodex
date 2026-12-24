@@ -494,7 +494,8 @@ must-fixes, even when that puts the team one past its hand cap.
 
 A verdict lands as an ACCEPT only when it is a clean one (`scanVerdict` in
 tickets-store.js). The VERDICT line's own clause — up to the first `.`, `;` or
-`:`; a dash does not end it — may not carry a condition word (if, once, after,
+`:` that is not followed by a word character, so `a.js:1` does not end it and
+neither does a dash — may not carry a condition word (if, once, after,
 when, provided, unless, otherwise, pending), and no section whose heading reads
 as blocking (MUST-FIX, MUST-FIXES, MUST FIX, BLOCKING, BLOCKERS, REQUIRED, in any
 case, with or without `#`, bold or a colon) may hold an item; a placeholder such
