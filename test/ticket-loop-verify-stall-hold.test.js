@@ -1193,9 +1193,14 @@ test('t345 r5 MF1: a re-entry re-times the stall clock, so the recovered ticket 
   const repo = mkRepo();
   const f = mkLoop({ repo });
 
+  const loops = [];
+  const runLoop = f.m._runTicketLoop;
+  f.m._runTicketLoop = function (...args) { const run = runLoop.apply(this, args); loops.push(run); return run; };
+
   // A real first close, which stamps `closedAt` for real.
   f.m._handleTask(f.seat('team-hand'), { type: 'task', sub: 'done', id: 't1', who: null, body: 'nothing committed yet' });
-  for (let i = 0; i < 40 && !f.one().verifyHold; i++) await new Promise((r) => setTimeout(r, 25));
+  await loops[0];
+  await new Promise((r) => setImmediate(r));
   assert.ok(f.one().verifyHold, 'ENTER: the ticket is held');
 
   // Age that close past the stall window — the ticket sat waiting for a human,
@@ -1207,9 +1212,12 @@ test('t345 r5 MF1: a re-entry re-times the stall clock, so the recovered ticket 
   // genuinely-running re-verify rather than a finished one.
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   const release = holdInSuite(f);
+  const inSuite = new Promise((resolve) => {
+    const held = f.m._runTicketSuite;
+    f.m._runTicketSuite = (...args) => { resolve(); return held(...args); };
+  });
   f.m._handleTask(f.seat('team-hand'), { type: 'task', sub: 'done', id: 't1', who: null, body: 'committed it' });
-  for (let i = 0; i < 40 && f.one().loopStep !== 'verify'; i++) await new Promise((r) => setTimeout(r, 25));
-  await new Promise((r) => setTimeout(r, 50));
+  await Promise.race([inSuite, loops[1]]);
   assert.strictEqual(f.one().loopStep, 'verify', 'ENTER: the re-verify is running');
   assert.ok(!('verifyHold' in f.one()), 'ENTER: and the hold was cleared by the re-entry');
 
@@ -1218,7 +1226,8 @@ test('t345 r5 MF1: a re-entry re-times the stall clock, so the recovered ticket 
   const nudges = f.gated.filter((g) => g.sender === 'ticket-watchdog');
 
   release();
-  for (let i = 0; i < 80 && f.created.length === 0; i++) await new Promise((r) => setTimeout(r, 25));
+  await loops[1];
+  await new Promise((r) => setImmediate(r));
 
   assert.deepStrictEqual(nudges.map((n) => n.body), [],
     'a loop that started seconds ago must raise NOTHING — the re-entry is a new stall episode and has to re-time `last`, not only clear `nudgedAt`');

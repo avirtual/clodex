@@ -2770,8 +2770,12 @@ const TRADER_SEAT = {
 
 test('spawn template: threads config into create() + post-create strip/autocompact', async () => {
   const { m, created, replies, stripCalls, acCalls, spawner } = mkSpawn([TRADER_SEAT]);
+  const answered = new Promise((resolve) => {
+    const record = m._injectText;
+    m._injectText = (s, text) => { record(s, text); resolve(); };
+  });
   m._handleSpawnIntent(spawner, { name: 't2', cwd: null, template: 'trader-seat' });
-  await tick();
+  await answered;
   assert.strictEqual(created.length, 1, 'create called once');
   const a = created[0];
   // create(name, type, cwd, extraArgs, resumeId, workspaceId, sysBody, fork,
@@ -4829,19 +4833,20 @@ test('_settleBoot: a throw in the render/deliver path is swallowed, window still
   assert.strictEqual(s._bootSettling, false, 'boot window still closed despite the throw');
 });
 
-test('_armBootSettle: output-gated settle re-arms on each chunk, closes only after the LAST one', async () => {
+test('_armBootSettle: output-gated settle re-arms on each chunk, closes only after the LAST one', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
   const { m } = mkPark({ ...teamDeps, rosterSettleMs: 30, rosterMaxWaitMs: 10000 });
   const s = { name: 'team-cx', agentType: 'codex', cwd: '/proj/b',
     _bootSettling: true, _bootSettleSince: Date.now(), _pendingRoster: teamStub };
   m.sessions.set('team-cx', s);
   const active = [];
   m._deliverMessage = (t, sn, b, mt) => active.push({ t, sn, b, mt });
-  m._armBootSettle(s);                      // first output chunk (deadline ~30ms)
-  await new Promise((r) => setTimeout(r, 10));
-  m._armBootSettle(s);                      // a later chunk before the settle → re-arm (deadline pushed out)
-  await new Promise((r) => setTimeout(r, 10));
+  m._armBootSettle(s);
+  t.mock.timers.tick(10);
+  m._armBootSettle(s);
+  t.mock.timers.tick(25);
   assert.deepStrictEqual(active, [], 'not yet — the boot burst has not gone quiet');
-  await new Promise((r) => setTimeout(r, 45));
+  t.mock.timers.tick(5);
   assert.strictEqual(active.length, 1, 'delivered once the output settled');
   assert.strictEqual(active[0].t, 'team-cx');
 });
@@ -18003,7 +18008,9 @@ test('create: a record replaced between probe and re-read falls back to the pid 
   // The replacement: a genuinely listening agent, on a different socket path.
   const liveSock = pathReal.join(runDirForReal(REGISTRY_DIR, 'swapped'), 'other.sock');
   const got = [];
-  const victim = new realTransport(liveSock, (msg) => { got.push(msg); });
+  let arrived;
+  const received = new Promise((resolve) => { arrived = resolve; });
+  const victim = new realTransport(liveSock, (msg) => { got.push(msg); arrived(); });
   await victim.start();
   swap = () => fsReal.writeFileSync(regPath,
     JSON.stringify({ name: 'swapped', socket: liveSock, pid: 1 }));
@@ -18013,7 +18020,7 @@ test('create: a record replaced between probe and re-read falls back to the pid 
       'a verdict about bytes that are no longer there must not decide the fate of the record that replaced them — degrade to the pid check, which says this one is live and not ours');
     assert.strictEqual(await realTransport.send(liveSock, { alive: true }), true,
       'the agent that arrived during the probe must still accept a dm');
-    await new Promise(r => setTimeout(r, 50));
+    await received;
     assert.deepStrictEqual(got, [{ alive: true }],
       'and still receive it — a stale verdict applied to a fresh record force-cleans a live agent into silence');
   } finally {
