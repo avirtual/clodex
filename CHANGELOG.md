@@ -18,6 +18,7 @@ blocks a release.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
+- Web page: a save from a node's web page no longer clears fields the dialog left untouched (the system prompt, and the effort, intents, plugins, env, exec commands, MCP servers and skills of a hidden section).
 
 ## 5.285.0 — 2026-12-24
 

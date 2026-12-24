@@ -163,6 +163,12 @@ The web host also hangs a `conn` field on its token (web-host.js) to resolve a
 connection's workspace. That is adapter-private and NOT part of the contract:
 a handler reading it works on the web host and reads `undefined` on the desktop.
 
+Invoke and send arguments, and invoke replies, keep `undefined` as they do over
+desktop IPC: the web wire is JSON, so renderer/web/api-shim.js and web-host.js
+carry it as `{"$type":"undefined"}` and restore it on the other side, at any
+depth. Events are not encoded this way: in an event an `undefined` array element
+arrives as `null` and an `undefined` key is dropped.
+
 | Channel | Payload | Origin |
 |---|---|---|
 | `peer-deploy-line` | `sshHost, line` (streamed deploy progress) | ipc-handlers `peer:deploy` (`wc = e.sender`) |

@@ -49,6 +49,14 @@ function encodeBuffers(v) {
   return out;
 }
 
+const keepUndefined = (_k, v) => (v === undefined ? { $type: 'undefined' } : v);
+function restoreUndefined(v) {
+  if (v === null || typeof v !== 'object') return v;
+  if (v.$type === 'undefined' && Object.keys(v).length === 1) return undefined;
+  for (const k of Object.keys(v)) v[k] = restoreUndefined(v[k]);
+  return v;
+}
+
 function sanitizeBasename(name) {
   return path.basename(String(name || '')).replace(/[/\\]/g, '').trim() || 'export';
 }
@@ -365,14 +373,14 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
         // the handler's sync portion + its awaited continuations); a SYNC throw is
         // caught by the Promise constructor and becomes a rejection, so both sync
         // and async handler failures land in the same error reply.
-        new Promise((resolve) => resolve(als.run(conn, () => fn(e, ...(frame.args || [])))))
+        new Promise((resolve) => resolve(als.run(conn, () => fn(e, ...restoreUndefined(frame.args || [])))))
           .then((value) => conn.send({ t: 'reply', id: frame.id, ok: true, value }))
           .catch((err) => conn.send({ t: 'reply', id: frame.id, ok: false, error: (err && err.message) || String(err) }));
         break;
       }
       case 'send': {
         const fn = handlers.get(frame.channel);
-        if (fn) als.run(conn, () => { try { fn(conn.senderToken, ...(frame.args || [])); } catch (err) { log.error('web', `send ${frame.channel}: ${err.message}`); } });
+        if (fn) als.run(conn, () => { try { fn(conn.senderToken, ...restoreUndefined(frame.args || [])); } catch (err) { log.error('web', `send ${frame.channel}: ${err.message}`); } });
         break;
       }
       case 'menu-pick': {
@@ -448,7 +456,7 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
     const conn = {
       ws, authed: false, viewerOnHost: viewerOnHost(req && req.socket && req.socket.remoteAddress), secureTransport: trustedTransport === true || secureTransport(req), visible: true, workspaceId: DEFAULT_WORKSPACE_ID,
       pendingMenus: new Map(), pendingDialogs: new Map(),
-      send: (frame) => { try { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame)); } catch (err) { log.error('web', `send: ${err.message}`); } },
+      send: (frame) => { try { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame, frame.t === 'reply' ? keepUndefined : undefined)); } catch (err) { log.error('web', `send: ${err.message}`); } },
       pushEvent: (channel, args) => conn.send({ t: 'event', channel, args: args.map(encodeBuffers) }),
     };
     // isDestroyed is part of the sender shape, not an Electron detail a handler
