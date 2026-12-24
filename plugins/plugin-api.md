@@ -48,10 +48,11 @@ At least one half is required, unless the directory carries a content bundle
 (`skills/`, `agents/`, `prompts/` or `templates/` — §2). A plugin with only an engine half is a pure data
 or automation plugin (it can register intent verbs and session hooks, and has no
 UI). A plugin with only a renderer half is pure UI.
-Clodex's own plugin API hands a plugin no key, and a plugin is still trusted code that runs
-with the app's full access, so install only plugins whose source you trust.
+Clodex's own plugin API hands a plugin no API key or token, and a plugin is still trusted code
+that runs with the app's full access, so install only plugins whose source you trust.
 Most useful plugins have both, because the plugin API gives the renderer half no
-filesystem or session-manager access — it asks its engine half to.
+filesystem or session-manager access — the renderer half asks its engine half
+instead.
 
 The directory name **is** the plugin id. They may not differ.
 
@@ -2267,8 +2268,8 @@ it is a plugin that breaks on the next refactor and takes the blame with it.
 Each of these is a decision, not an oversight. If you have a real use case for
 one, it is a conversation about extending the host, not a gap to route around.
 This section describes what the plugin API hands you, not a containment boundary.
-Clodex's own plugin API hands a plugin no key, and a plugin is still trusted code that runs
-with the app's full access, so install only plugins whose source you trust.
+Clodex's own plugin API hands a plugin no API key or token, and a plugin is still trusted code
+that runs with the app's full access, so install only plugins whose source you trust.
 
 - **Clodex's persistence stores.** Sessions, workspaces, peers, teams — none of
   it. You get `storage` (your own file) and `settings` (your own key). A plugin
