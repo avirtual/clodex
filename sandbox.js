@@ -1886,10 +1886,24 @@ function createSandboxManager(deps = {}) {
     if (!box) return { ok: false, error: `no such sandbox: ${boxId}` };
     const inst = get(boxId);
     let downError;
-    let dockerDown = false;
-    try { const d = await inst.down(); if (d && d.ok === false) { downError = d.error; dockerDown = d.dockerDown === true; } }
-    catch (e) { downError = String((e && e.message) || e); dockerDown = dockerUnavailableError(downError) === DOCKER_DOWN_MSG; }
-    if (dockerDown) return { ok: false, error: 'Docker is not running — the container was left in place; start Docker and delete again' };
+    let unreachable = false;
+    let foreign = false;
+    try {
+      const d = await inst.down();
+      if (d && d.ok === false) {
+        downError = d.error;
+        foreign = d.code === 'foreign';
+        unreachable = d.dockerDown === true || d.error === DOCKER_ABSENT_MSG;
+      }
+    } catch (e) {
+      downError = String((e && e.message) || e);
+      const gone = dockerUnavailableError(downError);
+      unreachable = gone === DOCKER_DOWN_MSG || gone === DOCKER_ABSENT_MSG;
+    }
+    if (unreachable) return { ok: false, error: 'Docker is not running — the container was left in place; start Docker and delete again' };
+    if (downError && !foreign && fs.existsSync(inst.composePath())) {
+      return { ok: false, error: `the sandbox was kept, its container was not removed: ${downError.trim().split('\n').pop().trim()}` };
+    }
     try { if (fs.existsSync(inst.srcDir())) await removeWorktree(inst.srcDir()); } catch {}
     if (!downError) {
       const dir = inst.stateDir();
