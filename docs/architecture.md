@@ -800,6 +800,7 @@ not by size:
   rather than shelling out to git — `resolveTeam` runs on every roster render and
   ticket resolution, and a subprocess there would make membership a latency
   problem.
+- **team-delete-text.js** — the Delete Team… dialog copy, shared by the desktop menu and the web page.
 - **team-delete.js** — the in-use check and the gated delete behind `Delete Team…`.
   One body, two callers: the Teams menu reaches it through `getTeams()` (the main
   process has no IPC to itself) and the renderer through `team:delete`, which

@@ -940,7 +940,7 @@ test('the web Teams menu re-reads on every open, so a new team is never missing'
   names = ['one', 'two'];
   broken = new Set(['one']);
   assert.deepStrictEqual((await menu.items()).filter((r) => !r.sep).map((r) => r.label),
-    ['one — not loaded', 'two', 'Create Team…'],
+    ['one — not loaded', 'two', 'Create Team…', 'Delete Team…'],
     'the second open sees the team created since AND the one that broke since');
 });
 

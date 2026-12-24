@@ -994,15 +994,14 @@ test('seatImageUpload crosses the web shim as an invoke on seat:image-upload wit
 });
 
 test('a page-side messageBox answers Escape with cancelId and sends no frame', async () => {
-  const saved = global.document;
+  const { shim, restore } = loadShim();
   const keys = [];
-  global.document = { ...fakeDocument(), addEventListener: (ev, fn) => { if (ev === 'keydown') keys.push(fn); } };
+  global.document.addEventListener = (ev, fn) => { if (ev === 'keydown') keys.push(fn); };
   try {
-    const { messageBox } = require(SHIM);
-    const answer = messageBox({ buttons: ['Delete', 'Cancel'], cancelId: 1, defaultId: 1, message: 'm' });
+    const answer = shim.messageBox({ buttons: ['Delete', 'Cancel'], cancelId: 1, defaultId: 1, message: 'm' });
     keys[0]({ key: 'Escape' });
     assert.strictEqual(await answer, 1);
   } finally {
-    global.document = saved;
+    restore();
   }
 });
