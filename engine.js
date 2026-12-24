@@ -934,7 +934,7 @@ const { parseRemindSpec } = require('./remind-schedule');
 const { createRemindScheduler, reminderText, reminderLibraryKinds } = require('./remind-scheduler');
 const { createIdlePauseAsker } = require('./idle-pause');
 const procMemory = require('./proc-memory');
-const { mergeClaudeSystemPrompt, mergeCodexInstructions, mergeInstructionBodies, parseCtxFile } = require('./argv-merge');
+const { mergeClaudeSystemPrompt, mergeCodexInstructions, mergeInstructionBodies, parseCtxFile, launchModelId } = require('./argv-merge');
 const { renderClaudeStatusScript, codexStatusLineArg, normalizeProxyBase, resolveProxyBase } = require('./statusline');
 const { exportMarkdown, countTurns, sliceSince, tailMessages, cachedTail, tailMeta, extractText } = require('./transcript');
 const { initStores } = require('./stores');
@@ -1769,7 +1769,8 @@ async function restartSession(name, opts = {}, wsId = DEFAULT_WORKSPACE_ID) {
 
 const readCtxFor = (name, agentType) => {
   try {
-    const c = parseCtxFile(fs.readFileSync(pathFor(REGISTRY_DIR, name, 'ctx'), 'utf-8'), { trustReported: agentType === 'clodent' });
+    const launchModel = launchModelId(persistence.get(name)?.extraArgs);
+    const c = parseCtxFile(fs.readFileSync(pathFor(REGISTRY_DIR, name, 'ctx'), 'utf-8'), { trustReported: agentType === 'clodent', launchModel });
     return { ctx: c.pct, ctxTok: c.tok, ctxSize: c.size, ctxCost: c.cost, ctxModel: c.modelName };
   } catch { return { ctx: null, ctxTok: null, ctxSize: null, ctxCost: null, ctxModel: null }; }
 };
