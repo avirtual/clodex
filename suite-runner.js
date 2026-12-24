@@ -66,7 +66,8 @@ const DEFAULT_LIMITS = {
   keepCount: 50,
   treeCap: 2 * 1024 ** 3,
   timeoutMs: 21 * MIN,
-  maxTimeoutMs: 36 * MIN,
+  maxTimeoutMs: 90 * MIN,
+  extendedMs: 36 * MIN,
   setupTimeoutMs: 15 * MIN,
   outputMax: 64 * 1024 ** 2,
   peekMax: 1024 ** 2,
@@ -549,7 +550,7 @@ function createSuiteRunner({
   const slotTotal = slotCount(slots);
   const exclusiveMode = exclusive === 'ignore' ? 'ignore' : 'honour';
   const laneMaxMs = laneCeilingMs(laneMaxMinutes);
-  const extended = (job) => Boolean(job.lane) && job.timeoutMs > lim.maxTimeoutMs;
+  const extended = (job) => Boolean(job.lane) && job.timeoutMs > lim.extendedMs;
   const alone = (job) => exclusiveMode === 'honour' && job.exclusive === true && !extended(job);
   const repo = enclosingRepo(work);
   if (repo) throw new Error(`the work root is inside the git repository ${repo}; choose a work folder outside any repository`);
@@ -1606,7 +1607,7 @@ function createSuiteRunner({
     return {
       ok: true, bootId, env, isolation: isoState, box: boxAnswer,
       shares: held.map(({ name, version }) => ({ name, version })),
-      limits: { packMaxBytes: lim.packMaxBytes, chunkMax: lim.chunkMax, queueMax: lim.queueMax },
+      limits: { packMaxBytes: lim.packMaxBytes, chunkMax: lim.chunkMax, queueMax: lim.queueMax, maxTimeoutMs: lim.maxTimeoutMs },
       jobEnv: [...MERGE_ENV_KEYS],
       queue: { running: active.size ? active.keys().next().value : null, queued: queue().map((j) => j.id) },
       slots: { total: slotTotal, inUse: slotsHeld ? slotTotal : active.size, ...(slotsHeld && active.size < slotTotal ? { held: slotsHeld } : {}) },

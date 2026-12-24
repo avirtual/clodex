@@ -77,7 +77,7 @@ function stubClient({ hang = false, result = null } = {}) {
   };
 }
 
-function hostFor({ team = teamWith('all'), client = null, snapshot = stubSnap(), peers = { 'runner-1': 'p1' }, pool, box } = {}) {
+function hostFor({ team = teamWith('all'), client = null, snapshot = stubSnap(), peers = { 'runner-1': 'p1' }, pool, box, runMs } = {}) {
   const dir = fs.realpathSync(mkTmpRoot('suite-route-'));
   const sent = [];
   const notes = [];
@@ -91,7 +91,7 @@ function hostFor({ team = teamWith('all'), client = null, snapshot = stubSnap(),
     resolvePeer: (n) => (typeof peers[n] === 'string' ? { peer: peers[n], wire: 'push', name: n } : peers[n] || null),
     send: (m) => { sent.push(m); if (m.run) settle(m); },
     notifyLead: (b) => notes.push(b),
-    snapshot, pool, ...(box ? { box } : {}),
+    snapshot, pool, ...(box ? { box } : {}), ...(runMs ? { runMs } : {}),
   });
   return { host, sent, notes, dir, done };
 }
@@ -186,7 +186,7 @@ test('t2480: a remote run whose output could not be read carries the runner\'s r
   });
 });
 
-function execFixture(t, bin, { client = null, team = null, peers = null, desk = null, payload = '{}', tickets = null } = {}) {
+function execFixture(t, bin, { client = null, team = null, peers = null, desk = null, payload = '{}', tickets = null, defTimeoutMs = 5000 } = {}) {
   const snapCalls = [];
   const snap = stubSnap();
   const suiteSnapshot = { ...snap, snapshotTree: async (tree) => { snapCalls.push(tree); return snap.snapshotTree(tree); } };
@@ -198,7 +198,7 @@ function execFixture(t, bin, { client = null, team = null, peers = null, desk = 
   if (tickets) require('../tickets-store').createTicketsStore({ fs, path, clodexHome: REGISTRY_DIR }).save(team.root, tickets);
   fs.writeFileSync(path.join(execDir, 'cmd.json'), JSON.stringify({
     argv: ['/usr/bin/env', 'node', `\${CLODEX_BIN}/${bin}`],
-    timeoutMs: 5000, maxBytes: 4096, replyStderr: true,
+    timeoutMs: defTimeoutMs, maxBytes: 4096, replyStderr: true,
     schema: { type: 'object', additionalProperties: false, properties: { scope: { type: 'string' }, local: { type: 'boolean' }, lane: { type: 'string' } } },
   }));
   const spawned = [];
@@ -323,6 +323,33 @@ test('exec: the timeout kill cancels the in-flight job once, and the disconnect 
   assert.deepStrictEqual(client.cancels, [['p1', 'job-1']]);
   child.emit('disconnect');
   assert.deepStrictEqual(client.cancels, [['p1', 'job-1']]);
+});
+
+test('t3127: with run:90 a hand run asks the runner for 90 min on a 122-minute client budget, and the shipped exec ceiling kills only at 199 min', async (t) => {
+  const team = { ...teamWith('all'), testRunner: { peer: 'runner-1', hands: 'all', runMs: 90 * 60 * 1000 } };
+  const client = stubClient({ hang: true });
+  const f = hostFor({ client, team, runMs: team.testRunner.runMs });
+  f.host.onMessage(ask(f.dir));
+  await turns();
+  assert.strictEqual(client.runs.length, 1, 'ENTER: the hand run reached the client');
+  const { timeoutMs, runBudgetMs, budgetMs } = client.runs[0];
+  assert.deepStrictEqual([timeoutMs, runBudgetMs, budgetMs], [5400000, 6420000, 7320000]);
+  const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'resources', 'library', 'exec', 'clodex-run-tests.json'), 'utf8')).timeoutMs;
+  assert.strictEqual(shipped, 6660000);
+  const exec = stubClient({ hang: true });
+  const root = fs.realpathSync(mkTmpRoot('suite-route-tree-'));
+  const e = execFixture(t, 'clodex-run-tests.js', { client: exec, team: { ...team, root }, defTimeoutMs: shipped });
+  await turns(2);
+  const child = e.children[0];
+  child.emit('message', ask(root));
+  await turns();
+  assert.strictEqual(exec.runs.length, 1, 'ENTER: the job is in flight on the runner');
+  mock.timers.tick(7320000);
+  assert.deepStrictEqual(child.kills, [], 'the exec ceiling outlives the client budget');
+  mock.timers.tick(11940000 - 7320000 - 1);
+  assert.deepStrictEqual(child.kills, []);
+  mock.timers.tick(1);
+  assert.deepStrictEqual(child.kills, ['SIGKILL']);
 });
 
 test('exec: a channel disconnect cancels the in-flight job once', async (t) => {
@@ -1191,15 +1218,16 @@ test('t2418: a runner refusing the asked timeoutMs reads as one line naming both
   assert.deepStrictEqual(boxVerdict(out, null), { fallback: 'outcome unknown', fallbackCode: 'outcome-unknown', fallbackClass: 'unknown' });
 });
 
-test('t2418: a runner that reports its ceiling has it named in the refusal', async () => {
-  const { conn } = stubConn((m, p) => {
+test('t2418: a runner that reports a ceiling under the asked timeoutMs is sent nothing, and the reason names both', async () => {
+  const { conn, calls } = stubConn((m, p) => {
     if (p === '/api/suite/info') return { status: 200, body: { ok: true, limits: { maxTimeoutMs: 1200000 }, env: { envKey: 'k' } } };
     if (m === 'POST' && p === '/api/suite/jobs') return { status: 400, body: { ok: false, error: 'bad timeoutMs' } };
     return jobsAnswer(m, p);
   });
   const { client } = clientWith(conn);
   const out = await client.run({ peer: 'p1', name: 'runner-1', tree: '/w', timeoutMs: 30 * 60 * 1000 });
-  assert.strictEqual(out.unknown, 'runner refused the job: bad timeoutMs — the job asked for 1800000ms, the runner\'s ceiling is 1200000ms');
+  assert.strictEqual(out.unknown, 'runner runner-1 stops a run without a lane at 20 min and the team\'s runner run: is 30 min; the job was not sent — lower run: or update the runner');
+  assert.strictEqual(calls.filter((c) => c === 'POST /api/suite/jobs').length, 0);
 });
 
 test('t2418: a hand run sends env with handEnv over it, and its whole budget is queue plus run plus the setup slack', async () => {

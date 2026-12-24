@@ -898,7 +898,9 @@ serving the files until the job is retired with its store.
 `^[A-Za-z0-9._=:/@,+-]{1,128}$`, and no other key; anything else is 400
 `bad lane`. The test command becomes `node scripts/run-tests.js --reporter=dot
 <argv…> <files…>`, literal elements, never through a shell; `env` is checked as
-for any job. A job without `lane` keeps the 36-minute `timeoutMs` maximum; a
+for any job. A job without `lane` keeps the 90-minute `timeoutMs` maximum
+(`limits.maxTimeoutMs` in `GET /api/suite/info`; a runner that does not
+advertise it stops at 36 minutes, and a home sends such a runner no longer job); a
 lane job may ask up to the runner's lane ceiling and runs for exactly what it
 asked (no clamp), and asking more is 400 `bad timeoutMs`. The ceiling is the
 owner's `suiteRunner.laneMaxMinutes` (whole minutes 0 to 240, default 90, stored

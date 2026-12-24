@@ -1493,9 +1493,15 @@ to run; past either it is cancelled and reported unknown.
 
 `[agent:team runner run:<minutes>|off]` (lead only, a runner must be set)
 stores `testRunner.runMs`: how long one suite may run on a runner, whole
-minutes from 1 to 36; anything else is refused naming the range, and `off`
+minutes from 1 to 90; anything else is refused naming the range, and `off`
 returns to the 21-minute default. A hand-written value outside that range is
-dropped with a warning and the rest of `testRunner` is kept. Gate runs
+dropped with a warning and the rest of `testRunner` is kept. The runner has
+its own maximum for a job with no lane, advertised as `limits.maxTimeoutMs` in
+its info answer (90 minutes; a runner that advertises none is older and stops
+at 36) and shown as `run max` on the bare line. When `runMs` is above it the
+home sends no job and does not shorten the run: the run is undecided with a
+reason naming the runner, its maximum and the team's setting, so
+`fallback:home|hold` applies as for any other undecided run. Gate runs
 (shadow, box decide and a reroute of either) then send it as the job's
 `timeoutMs` and grow their budget, and the box guard, by `runMs` minus 21
 minutes when it is longer; with no key the job body is unchanged. Hand runs
