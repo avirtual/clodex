@@ -1005,7 +1005,10 @@ Restore (`app:restore-sessions`) has four branches: an entry with `archivedAt`
 comes back `{archived:true}` and is **never spawned** (rendered as a dimmed
 archived row); a non-live entry with `exitedAt` comes back `{exited:true}`, also
 never spawned; already-running sessions flush their `pendingOutput` as replay
-(no respawn); cold entries spawn with `--resume`. A cold entry that another
+(no respawn); cold entries spawn with `--resume`. A cold entry with no `type`
+(a ticket seat's record while its worktree is still being made) is not started
+and gets no row; its record is kept, and a later pass restores it once the type
+is set. A cold entry that another
 path starts while the restore is reaching it (live or in `_creating` after the
 resume bake, or when `create()` throws) comes back as the already-running row
 with one info line, never `{failed:true}`; the loop waits out `_creating`
