@@ -81,17 +81,28 @@ function usableIdentity(recorded, platform = process.platform) {
 }
 
 if (require.main !== module) {
-  module.exports = { parseJunit, durationRows, renderDurations, ledgerFiles, ledgerEnvDropped, LEDGER_FILES_MAX, LEDGER_PATH_MAX, processIdentity, usableIdentity, createSuiteLock };
+  if (!require.main) require('events').defaultMaxListeners = 20;
+  module.exports = Object.assign(fileTimesReporter, { parseJunit, durationRows, renderDurations, renderTimes, slowListedFiles, suiteFiles, assignShards, ledgerFiles, ledgerEnvDropped, LEDGER_FILES_MAX, LEDGER_PATH_MAX, processIdentity, usableIdentity, createSuiteLock });
   return;
 }
 
 let reporter = process.env.CLODEX_TEST_REPORTER || 'spec';
 const passthrough = [];
 let showDurations = false;
-for (const arg of process.argv.slice(2)) {
-  const m = /^--reporter=(.+)$/.exec(arg);
-  if (m) reporter = m[1];
+let showTimes = 0;
+let shardArg = null;
+let shardTimesArg = null;
+const argv = process.argv.slice(2);
+while (argv.length) {
+  const arg = argv.shift();
+  const m = /^--(reporter|shard|shard-times)=(.*)$/.exec(arg);
+  if (m && m[1] === 'reporter' && m[2]) reporter = m[2];
+  else if (m && m[1] === 'shard') shardArg = m[2];
+  else if (m && m[1] === 'shard-times') shardTimesArg = m[2];
+  else if (arg === '--shard') shardArg = argv.shift() || '';
+  else if (arg === '--shard-times') shardTimesArg = argv.shift() || '';
   else if (arg === '--durations') showDurations = true;
+  else if (arg === '--times') showTimes = /^[1-9]\d*$/.test(argv[0] || '') ? Number(argv.shift()) : 10;
   else passthrough.push(arg);
 }
 
@@ -246,6 +257,151 @@ if (showDurations) {
   console.log(doc ? renderDurations(doc).join('\n') : 'no recorded full run');
   process.exit(0);
 }
+
+const TIMES_FULL = path.join(path.dirname(LOCK), '.test-times.full.json');
+const TIMES_PART = path.join(ROOT, '.test-times.part.json');
+
+function emptyCounts() {
+  return { pass: 0, fail: 0, tests: 0 };
+}
+
+function countPoint(counts, type, data) {
+  if (data.details && data.details.type === 'suite') return;
+  counts.tests += 1;
+  if (data.skip !== undefined || data.todo !== undefined) return;
+  counts[type === 'test:pass' ? 'pass' : 'fail'] += 1;
+}
+
+function countEvent(rows, type, data, cwd) {
+  if (!data || !data.file) return;
+  const isProcess = data.nesting === 0 && typeof data.name === 'string' && path.resolve(cwd, data.name) === data.file;
+  if (type === 'test:dequeue' && isProcess && !rows.has(data.file)) {
+    rows.set(data.file, { ms: null, summary: null, bodies: emptyCounts(), process: emptyCounts() });
+  }
+  const row = rows.get(data.file);
+  if (!row) return;
+  if (type === 'test:complete' && isProcess) row.ms = data.details.duration_ms;
+  if (type === 'test:pass' || type === 'test:fail') countPoint(isProcess ? row.process : row.bodies, type, data);
+  if (type === 'test:summary') {
+    const c = data.counts;
+    row.summary = { pass: c.passed, fail: c.failed + c.cancelled, tests: c.tests };
+  }
+}
+
+async function* fileTimesReporter(source) {
+  const rows = new Map();
+  const cwd = process.cwd();
+  for await (const { type, data } of source) {
+    try { countEvent(rows, type, data, cwd); } catch {}
+  }
+  yield JSON.stringify([...rows].map(([file, r]) => {
+    const inside = r.summary || r.bodies;
+    return {
+      file: path.relative(cwd, file).split(path.sep).join('/'),
+      ms: r.ms === null ? null : Math.round(r.ms),
+      pass: inside.pass + r.process.pass,
+      fail: inside.fail + r.process.fail,
+      tests: inside.tests + r.process.tests,
+    };
+  }));
+}
+
+function slowListedFiles(entries, allow, root) {
+  const listed = new Set(Object.keys(allow).map((name) => quotAsJunit(tapUnescape(name))));
+  return new Set(entries.filter((e) => e.file && listed.has(e.name))
+    .map((e) => path.relative(root, e.file).split(path.sep).join('/')));
+}
+
+function runConcurrency() {
+  const given = passthrough.map((a) => /^--test-concurrency=([1-9]\d*)$/.exec(a)).filter(Boolean).pop();
+  return given ? Number(given[1]) : Math.max(1, os.availableParallelism() - 1);
+}
+
+function recordTimes(entries, allow, scope, wallMs) {
+  const target = scope === 'full' ? TIMES_FULL : TIMES_PART;
+  const tmp = `${target}.tmp-${process.pid}`;
+  try {
+    const slow = slowListedFiles(entries, allow, ROOT);
+    const files = JSON.parse(fs.readFileSync(timesFile, 'utf8'))
+      .map((r) => ({ ...r, slowListed: slow.has(r.file) }))
+      .sort((a, b) => (b.ms || 0) - (a.ms || 0) || (a.file < b.file ? -1 : 1));
+    const head = gitAt(['rev-parse', 'HEAD']);
+    const doc = {
+      at: new Date().toISOString(),
+      commit: head === null ? null : head.trim(),
+      scope,
+      ...(shard ? { shard: shard.label } : {}),
+      wallMs: Math.round(wallMs),
+      concurrency: runConcurrency(),
+      files,
+    };
+    fs.writeFileSync(tmp, `${JSON.stringify(doc)}\n`);
+    fs.renameSync(tmp, target);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    console.error(`run-tests: the per-file times were not recorded: ${String(e.message).split('\n')[0]}`);
+  }
+}
+
+function renderTimes(doc, n) {
+  const sum = doc.files.reduce((t, f) => t + (f.ms || 0), 0);
+  const lines = doc.files.slice(0, n).map((f) => `${f.ms === null ? '?' : f.ms} ms  `
+    + `${(sum ? (100 * (f.ms || 0)) / sum : 0).toFixed(1)}%  ${f.tests} tests  ${f.file}${f.slowListed ? '  (slow list)' : ''}`);
+  lines.push(`${doc.files.length} files, sum ${sum} ms, wall ${doc.wallMs} ms, concurrency ${doc.concurrency}, `
+    + `${doc.shard ? `shard ${doc.shard}` : `${doc.scope} run`} at ${doc.commit ? doc.commit.slice(0, 9) : 'an unknown commit'}, ${doc.at}`);
+  return lines;
+}
+
+if (showTimes) {
+  const docs = [TIMES_FULL, TIMES_PART].map((f) => {
+    try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; }
+  }).filter((d) => d && Array.isArray(d.files)).sort((a, b) => (a.at < b.at ? 1 : -1));
+  console.log(docs.length ? renderTimes(docs[0], showTimes).join('\n') : 'no recorded run');
+  process.exit(0);
+}
+
+function suiteFiles(root) {
+  const exts = process.features.typescript ? 'js,mjs,cjs,ts,mts,cts' : 'js,mjs,cjs';
+  return fs.globSync(`**/{test,test/**/*,test-*,*[._-]test}.{${exts}}`, { cwd: root, exclude: (name) => name === 'node_modules' })
+    .map((f) => f.split(path.sep).join('/'))
+    .sort();
+}
+
+function assignShards(files, n, { times = null, first = [] } = {}) {
+  const known = new Map((times || []).filter((r) => r && r.ms > 0).map((r) => [r.file, r.ms]));
+  const mean = known.size ? [...known.values()].reduce((a, b) => a + b, 0) / known.size : 1;
+  const cost = (f) => (known.has(f) ? known.get(f) : mean);
+  const shards = Array.from({ length: n }, () => ({ load: 0, files: [] }));
+  const put = (s, f) => { s.files.push(f); s.load += cost(f); };
+  const sorted = [...new Set(files)].sort();
+  for (const f of sorted.filter((x) => first.includes(x))) put(shards[0], f);
+  const rest = sorted.filter((x) => !first.includes(x)).sort((a, b) => cost(b) - cost(a) || (a < b ? -1 : 1));
+  for (const f of rest) put(shards.reduce((best, s) => (s.load < best.load ? s : best)), f);
+  return shards.map((s) => s.files.sort());
+}
+
+function pickShard() {
+  const m = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shardArg);
+  if (!m || Number(m[1]) > Number(m[2])) die(`--shard takes <i>/<n> with i from 1 to n, got "${shardArg}"`);
+  if (passthrough.some((a) => !a.startsWith('-'))) die('--shard splits the whole suite and takes no test paths');
+  if (passthrough.some((a) => /^--test-shard\b/.test(a))) die('--shard and --test-shard cannot be used together');
+  let times = null;
+  if (shardTimesArg !== null) {
+    try { times = JSON.parse(fs.readFileSync(path.resolve(shardTimesArg), 'utf8')).files; } catch (e) {
+      die(`--shard-times ${shardTimesArg} is not readable: ${e.message}`);
+    }
+    if (!Array.isArray(times)) die(`--shard-times ${shardTimesArg} holds no "files" list`);
+  }
+  const wrapper = path.join(__dirname, 'clodex-run-tests.js');
+  const first = fs.existsSync(wrapper) ? require(wrapper).OWN_SCANNERS : [];
+  const all = suiteFiles(ROOT);
+  const files = assignShards(all, Number(m[2]), { times, first })[Number(m[1]) - 1];
+  if (!files.length) die(`shard ${shardArg} holds no files: the suite has ${all.length}`);
+  return { label: shardArg, files };
+}
+
+if (shardTimesArg !== null && shardArg === null) die('--shard-times needs --shard <i>/<n>');
+const shard = shardArg === null ? null : pickShard();
 
 function clock(ms) {
   const s = Math.floor(ms / 1000);
@@ -541,6 +697,7 @@ function releaseLock() {
 // are not the collision the lock exists to prevent, and taking it would make the
 // suite deadlock against itself.
 const sweeping = !passthrough.some((a) => !a.startsWith('-'));
+const whole = sweeping && !shard;
 let ledgerKilled = null;
 const ledgerQueuedAt = Date.now();
 if (sweeping || process.env.CLODEX_TEST_LOCK === '1') { acquireLock(); lockHeld = true; }
@@ -610,7 +767,8 @@ if (LEDGER) {
     id: ledgerId,
     phase: 'start',
     kind: process.env.CLODEX_SUITE_KIND || 'manual',
-    scope: sweeping ? 'full' : 'own',
+    scope: whole ? 'full' : 'own',
+    ...(shard ? { shard: shard.label } : {}),
     ...(!sweeping && /^[1-9][0-9]*$/.test(process.env.CLODEX_SUITE_NAMED || '')
       ? { named: Number(process.env.CLODEX_SUITE_NAMED), ...ledgerFiles(passthrough.filter((a) => !a.startsWith('-'))) } : {}),
     team: process.env.CLODEX_SUITE_TEAM || null,
@@ -668,6 +826,7 @@ if (sweptScratch > 0) process.stderr.write(`run-tests: swept ${sweptScratch} sta
 const tmpDir = fs.mkdtempSync(path.join(suiteTmp, 'clodex-test-'));
 const tapFile = path.join(tmpDir, 'run.tap');
 const junitFile = path.join(tmpDir, 'run.junit.xml');
+const timesFile = path.join(tmpDir, 'run.times.json');
 // Unconditional, because the refusal paths between here and the analysis below
 // exit through die() -> process.exit and would otherwise each leak this dir: a
 // missing tap file and a spawn failure both do, and the suite DRIVES those
@@ -725,7 +884,8 @@ const run = spawnSync(process.execPath, [
   `--test-reporter=${reporter}`, '--test-reporter-destination=stdout',
   '--test-reporter=tap', `--test-reporter-destination=${tapFile}`,
   '--test-reporter=junit', `--test-reporter-destination=${junitFile}`,
-  ...passthrough,
+  `--test-reporter=${__filename}`, `--test-reporter-destination=${timesFile}`,
+  ...passthrough, ...(shard ? shard.files : []),
 ], { cwd: ROOT, stdio: 'inherit', env: childEnv, timeout: runTimeoutMs, killSignal: 'SIGTERM' });
 const runMs = Date.now() - runStart;
 
@@ -767,7 +927,7 @@ if (tests === null || pass === null || fail === null) {
   die('the run produced no summary — the suite did not complete');
 }
 
-if (sweeping) recordRunMs(runMs);
+if (whole) recordRunMs(runMs);
 
 // A filter flag that matched NOTHING is the same false green as a missing path,
 // reached through a door no counter watches. Measured on node 25.8.1 over a
@@ -876,11 +1036,13 @@ for (const line of tap.split('\n')) {
 const bodies = points.filter((p) => !fs.existsSync(path.resolve(ROOT, p.name)));
 const seen = new Set(bodies.map((p) => p.name));
 const offenders = bodies.filter((p) => p.ms > slowLimit && !p.timedOut && !Object.hasOwn(allow, p.name));
-const stale = sweeping && !filters.length
+const stale = whole && !filters.length
   ? Object.keys(allow).filter((n) => !seen.has(n))
   : [];
 
-if (sweeping && !filters.length) recordDurations(junitFiles(), runMs);
+const junitEntries = junitFiles();
+if (whole && !filters.length) recordDurations(junitEntries, runMs);
+recordTimes(junitEntries, allow, whole && !filters.length ? 'full' : 'part', runMs);
 
 const advisory = process.env.CLODEX_TEST_SLOW_ADVISORY === '1' && !lockHeld;
 const RETIME_CAP = ((n) => (Number.isInteger(n) && n > 0 ? n : 12))(Number(process.env.CLODEX_TEST_RETIME_CAP));
@@ -894,7 +1056,7 @@ if (retime && timed.length) {
   const sample = timed.length <= RETIME_CAP
     ? timed
     : [...timed].sort((a, b) => b.ms - a.ms).slice(0, RETIME_CAP);
-  const files = junitFiles();
+  const files = junitEntries;
   const deadline = runStart + runTimeoutMs;
   sample.forEach((o, i) => {
     if (Date.now() >= deadline) { expired.push(o); return; }
@@ -1013,6 +1175,7 @@ if (unsampled.length) {
     + `${retimedSummary(RETIME_CAP, expired.length, load.length)}; the rest are not re-timed (over cap), so not enforced`);
 }
 
+if (shard) console.log(`\nSHARD: ${shard.label}, ${shard.files.length} files`);
 console.log(`\nTOTALS: ${pass} pass, ${fail} fail, ${tests} tests`);
 ledgerTotals = { pass, fail, tests };
 console.log(formatEscapes(escapes));

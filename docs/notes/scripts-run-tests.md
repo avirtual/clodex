@@ -62,10 +62,7 @@ means only that no positional argument was given, which a `--test-name-pattern`
 run satisfies while executing a handful of tests. The threshold still applies to
 a narrowed run: a test that is slow is slow however the run reached it.
 
-The gate also applies to every NESTED runner the suite spawns. Those throwaway
-roots carry no `slow-tests.json`, so `allow` is empty there and any stub that
-blocks past the threshold fails its own inner run —
-`test/test-digest-lock.test.js`'s stub sleeps 3s today, half of it.
+The gate also applies to every NESTED runner the suite spawns. Those throwaway roots carry no `slow-tests.json`, so `allow` is empty there and any stub that blocks past the threshold fails its own inner run — `test/test-digest-lock.test.js`'s stub sleeps 3s today, half of it.
 
 FILE-level TAP points are discounted before the threshold, by the same
 `fs.existsSync(path.resolve(ROOT, name))` rule the filter block uses: node
@@ -81,11 +78,7 @@ stdout only: a ✖ there would feed that same failing-name parser and report a
 green run as failing, so the wrapper instead scans stdout for the advisory
 prefix and appends the offender to its GREEN digest line.
 
-`CLODEX_TEST_SLOW_ADVISORY=1` is what softens the bar, and only on a run that
-took no lock; `scripts/clodex-run-tests.js` sets it for its unlocked own-scope
-runs. It is scrubbed from `childEnv` beside the three lock variables, for the
-same reason: it is a decision about THIS run's timings, and a nested runner is
-by contract a different run whose own timings are its own to judge.
+`CLODEX_TEST_SLOW_ADVISORY=1` is what softens the bar, and only on a run that took no lock; `scripts/clodex-run-tests.js` sets it for its unlocked own-scope runs. It is scrubbed from `childEnv` beside the three lock variables, for the same reason: it is a decision about THIS run's timings, and a nested runner is by contract a different run whose own timings are its own to judge.
 
 Files that spawn sweeping runners of their own against throwaway roots, and so
 must not inherit this process's lock variables: `test/test-digest-lock.test.js`,
@@ -118,3 +111,8 @@ test/test-digest-lock.test.js, so a wedged run ends in this runner's own
 file named. The file is from node's SIGTERM `# Interrupted while running:` tap
 line, or the given one for a one-file run killed before node wrote it.
 `CLODEX_TEST_RUN_TIMEOUT_MS` overrides it for the runner's own tests.
+
+## fileTimesReporter
+
+This module is also the `node --test` reporter that times each file's process, so a root holding only `run-tests.js` and `test-escapes.js` still has it. A file's process is the point whose name resolves to its own path: its `test:complete` arrives when the process exits, crash included.
+A fourth reporter puts node 25.8.1 over ten listeners on its stream and prints three warnings per run, hence `defaultMaxListeners`, set only where `require.main` is undefined (the reporter load).

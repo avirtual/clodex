@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - A team on `merge-lane candidate` or `review-first` can set `merge-batch 2`: two accepted tickets waiting for the same trunk are tested in one merge and the trunk moves once. If that run is not green, each merges on its own as before.
+- Tests: `scripts/run-tests.js` records how long each test file took and can list the slowest; `--shard i/n` runs one balanced part of the suite.
 
 ## 5.281.0 — 2026-12-24
 
