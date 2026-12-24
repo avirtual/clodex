@@ -88,6 +88,24 @@ below-min-tokens / recent-user-input / cooldown). Key facts:
 - Vendor-bump pickup: a surviving instance older than the vendored release
   is restarted **once per launch** (latch — no restart loop). External
   instances are never touched.
+- **Control-page token**: `_spawn` starts the proxy with `ENDPOINT_TOKEN`
+  set to 32 random bytes minted when the supervisor is constructed (once per
+  app start) and held in memory only — never in settings, a file, a log line
+  or a seat's env. Every `/_` page except `/_identity` then needs it:
+  `ProxyClient` adds `Authorization: Bearer` to requests for that proxy's
+  origin (`setEndpointToken`/`endpointAuth`), the wirescope window
+  (`openWirescopeWindow`, main.js) adds the same header through its own
+  session partition, a ⌘-click on a dashboard link to that origin opens the
+  Clodex window instead of the browser, and the web view receives the link
+  with `?token=` (web-host `openWirescopeWindow`, authed connections only).
+  A surviving managed instance from an earlier launch cannot know the new
+  token, so it is restarted once at app start (the same latch); an external
+  instance is left alone and gets no token.
+- **No Codex login attached**: the proxy is started with `CODEX_AUTH_FILE`
+  naming a path that cannot exist (`/dev/null/codex-auth.json`), so the
+  ChatGPT route forwards only what the seat sent. Because the proxy strips
+  `/v1` only when it attaches a login, Codex seats are pointed at
+  `<proxyBase>/agent/<proxyAgent>/openai` without `/v1`.
 - `autoStartWanted()` is true only when the proxy is enabled AND proxyUrl
   points at localhost on the managed port — a remote proxyUrl means the
   user runs their own.
@@ -230,8 +248,9 @@ the supervisor's own) is never cleared automatically. The outcome is in
 `sessionsRemoved`, `sessionBytesReclaimed`, `sessionError`); a run counts as a
 success only when every pass it attempted succeeded, a failure of either pass
 is recorded there and the whole run is retried at the next tick, and the
-Preferences status line reads it through `wirescope:autoClearStatus`. A proxy with `ENDPOINT_TOKEN` set answers 401:
-`ProxyClient` sends no token, so both this run and the manual button fail there.
+Preferences status line reads it through `wirescope:autoClearStatus`. `ProxyClient` sends the
+managed proxy's control-page token (section 4) to that proxy's origin only; a user-run proxy with
+its own `ENDPOINT_TOKEN` answers 401, so both this run and the manual button fail there.
 
 **`popoverApi(name)`** is the local-vs-peer data seam: local sessions call
 the direct IPC (getProxyContext/Report/Bust, sessionFiles, filePeek,

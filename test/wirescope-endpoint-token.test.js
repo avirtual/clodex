@@ -1,0 +1,260 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const cp = require('node:child_process');
+const { EventEmitter } = require('node:events');
+
+const spawned = [];
+let nextPid = 50000;
+const realSpawn = cp.spawn;
+cp.spawn = (cmd, args, opts) => {
+  const child = new EventEmitter();
+  child.pid = nextPid++;
+  child.exitCode = null;
+  child.killed = false;
+  child.unref = () => {};
+  child.kill = () => { child.killed = true; return true; };
+  spawned.push({ cmd, args, opts, child });
+  return child;
+};
+
+const { createWirescopeSupervisor, CODEX_AUTH_FILE_ABSENT, ENDPOINT_TOKEN_BYTES } = require('../wirescope-supervisor');
+const { ProxyClient } = require('../wirescope-proxy');
+const { mkTmpRoot } = require('./lib/tmp-roots');
+const { createMemoryStore } = require('../memory-store');
+
+for (const k of ['CLODEX_WIRESCOPE', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'ENDPOINT_TOKEN']) delete process.env[k];
+
+const ROUTED = { proxyEnabled: true, proxyUrl: 'http://127.0.0.1:7800', wirescopePort: 7800, wirescopeDir: '' };
+const TOKEN = 'a'.repeat(64);
+
+function makeSup({ settings = ROUTED, probe = null } = {}) {
+  const logs = [];
+  const settingsWrites = [];
+  const userData = mkTmpRoot('ws-token-');
+  const client = Object.assign(Object.create(ProxyClient), probe ? { probe } : {});
+  const { WirescopeSupervisor } = createWirescopeSupervisor({
+    log: (m) => logs.push(String(m)),
+    ProxyClient: client,
+    getUiSettings: () => ({ get: () => settings, set: (v) => settingsWrites.push(v) }),
+    getUserDataPath: () => userData,
+    isPackaged: () => false,
+    exec: () => { throw new Error('no exec in this test'); },
+    processIdentity: (pid) => `boot:${pid}`,
+    processCmdline: () => null,
+    usableIdentity: (id) => id,
+  });
+  const sup = new WirescopeSupervisor();
+  fs.mkdirSync(path.dirname(sup._pidFile()), { recursive: true });
+  return { sup, logs, settingsWrites, settings };
+}
+
+function spawnOne(sup, port = 7800) {
+  const before = spawned.length;
+  sup._spawn('/venv/bin/python', '/src', port);
+  assert.strictEqual(spawned.length, before + 1, 'ENTER: _spawn handed one child to the recorder');
+  return spawned[before];
+}
+
+test('spawn env: ENDPOINT_TOKEN is 32 random bytes and differs between two app starts', () => {
+  const a = spawnOne(makeSup().sup).opts.env.ENDPOINT_TOKEN;
+  const b = spawnOne(makeSup().sup).opts.env.ENDPOINT_TOKEN;
+  assert.strictEqual(ENDPOINT_TOKEN_BYTES, 32);
+  assert.match(a, /^[0-9a-f]{64}$/);
+  assert.match(b, /^[0-9a-f]{64}$/);
+  assert.notStrictEqual(a, b, 'two supervisors (two app starts) must not share a token');
+});
+
+test('spawn env: the whole built env — token, absent Codex auth file, nothing else new', () => {
+  const { sup } = makeSup();
+  const { opts } = spawnOne(sup);
+  const { logDir, warmthDb } = sup._dirs();
+  assert.deepStrictEqual(opts.env, {
+    ...process.env,
+    PORT: '7800', LOG_DIR: logDir, WARMTH_DB: warmthDb,
+    PYTHONDONTWRITEBYTECODE: '1',
+    WARMTH_BLOCK_COLD_PING: process.env.WARMTH_BLOCK_COLD_PING ?? '1',
+    WARMTH_LOG_FILE: process.env.WARMTH_LOG_FILE ?? '1',
+    WS_SPAWNER_HINT: process.env.WS_SPAWNER_HINT ?? '1',
+    WS_OMIT_DEFAULT: process.env.WS_OMIT_DEFAULT ?? 'useremail',
+    STRIP_TOOLS_GLOBAL: process.env.STRIP_TOOLS_GLOBAL ?? 'EndConversation',
+    STRIP_MCP_SERVERS: process.env.STRIP_MCP_SERVERS ?? 'claude_design',
+    ENDPOINT_TOKEN: sup._endpointToken,
+    CODEX_AUTH_FILE: '/dev/null/codex-auth.json',
+  });
+});
+
+test('spawn env: CODEX_AUTH_FILE names a path that cannot exist', () => {
+  const p = spawnOne(makeSup().sup).opts.env.CODEX_AUTH_FILE;
+  assert.strictEqual(p, CODEX_AUTH_FILE_ABSENT);
+  assert.strictEqual(fs.existsSync(p), false);
+  assert.strictEqual(fs.statSync(path.dirname(p)).isDirectory(), false, `${path.dirname(p)} is not a directory, so nothing can be created under it`);
+  assert.throws(() => fs.readFileSync(p), /ENOTDIR|ENOENT/);
+});
+
+test('token stays in memory: not in process.env, settings, the pidfile or a log line', () => {
+  const { sup, logs, settingsWrites, settings } = makeSup();
+  const { opts, child } = spawnOne(sup);
+  const tok = opts.env.ENDPOINT_TOKEN;
+  assert.strictEqual(process.env.ENDPOINT_TOKEN, undefined, 'a seat inherits process.env; the token must not be there');
+  assert.deepStrictEqual(settingsWrites, []);
+  assert.ok(!JSON.stringify(settings).includes(tok));
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(sup._pidFile(), 'utf8')), { pid: child.pid, port: 7800, identity: `boot:${child.pid}` });
+  child.emit('exit', 3, null);
+  assert.match(sup.lastError, /wirescope exited \(code 3\)/, 'ENTER: the exit path wrote its error');
+  assert.ok(!sup.lastError.includes(tok));
+  assert.ok(logs.every((l) => !l.includes(tok)), `a log line carried the token: ${logs.join(' | ')}`);
+});
+
+test('start: a managed survivor this launch did not spawn is restarted once; a child it spawned is kept', async () => {
+  const probe = async () => ({ product: 'wirescope', version: null, capabilities: { strip_mcp: { available: true, servers: ['claude_design'] } } });
+  const rec = JSON.stringify({ pid: process.pid, port: 7800, identity: `boot:${process.pid}` });
+  const restarts = [];
+
+  const { sup } = makeSup({ probe });
+  sup.restart = async () => { restarts.push('old'); return { ok: true, state: 'restarted' }; };
+  fs.writeFileSync(sup._pidFile(), rec);
+  assert.strictEqual(sup._survivorPid(), process.pid, 'ENTER: the record reads as our survivor');
+  assert.deepStrictEqual(await sup.start(), { ok: true, state: 'restarted' });
+  await sup.start();
+  assert.deepStrictEqual(restarts, ['old'], 'once per launch, on the _upgradeTried latch');
+
+  const fresh = makeSup({ probe }).sup;
+  fresh.restart = async () => { restarts.push('fresh'); return { ok: true, state: 'restarted' }; };
+  fresh._tokenedPids.add(process.pid);
+  fs.writeFileSync(fresh._pidFile(), rec);
+  assert.deepStrictEqual(await fresh.start(), { ok: true, state: 'managed', adopted: false });
+  assert.deepStrictEqual(restarts, ['old'], 'a pid this launch spawned carries this launch\'s token and is kept');
+});
+
+function fakeProxy(tok) {
+  const seen = [];
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    const auth = req.headers.authorization || '';
+    const how = auth === `Bearer ${tok}` ? 'bearer' : u.searchParams.get('token') === tok ? 'query' : auth ? 'wrong' : 'none';
+    seen.push({ method: req.method, path: u.pathname, auth: how });
+    res.setHeader('content-type', 'application/json');
+    if (u.pathname === '/_identity') { res.end(JSON.stringify({ product: 'other' })); return; }
+    if (how !== 'bearer' && how !== 'query') { res.statusCode = 401; res.end(JSON.stringify({ error: 'unauthorized' })); return; }
+    if (u.pathname === '/_status') { res.end(JSON.stringify({ proxy: { version: '9.9.9' }, sessions: [] })); return; }
+    res.end(JSON.stringify({ ok: true, path: u.pathname }));
+  });
+  return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => {
+    resolve({ seen, base: `http://127.0.0.1:${srv.address().port}`, close: () => new Promise((r) => srv.close(r)) });
+  }));
+}
+
+function getStatus(url) {
+  return new Promise((resolve, reject) => {
+    http.get(url, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); }).on('error', reject);
+  });
+}
+
+function runHintProbe(base, tok) {
+  const root = mkTmpRoot('ws-token-mem-');
+  createMemoryStore(root).remember('probe-agent', { text: 'The release script bumps the version, builds the dmg and tags the commit.', scope: '' });
+  const child = realSpawn(process.execPath, [
+    path.join(__dirname, '..', 'scripts', 'hint-probe.js'), 'probe-agent',
+    'release script bumps the version builds the dmg and tags the commit',
+    `--proxy=${base}`, `--token=${tok}`, '--route=clodex-probe-agent-*',
+  ], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 20000, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CLODEX_MEMORY_ROOT: root } });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (d) => { stdout += d; });
+  child.stderr.on('data', (d) => { stderr += d; });
+  return new Promise((resolve) => child.on('close', (code) => resolve({ code, stdout, stderr })));
+}
+
+const CALLER_ROWS = [
+  { caller: 'ProxyClient.probe fallback (supervisor, poller, session-manager, engine, auto-clear)', path: '/_status', method: 'GET',
+    call: (c, b) => c.probe(b), check: (r) => assert.strictEqual(r && r.product, 'logproxy') },
+  { caller: 'ProxyPoller._tick → status', path: '/_status', method: 'GET',
+    call: (c, b) => c.status(b), check: (r) => assert.deepStrictEqual(r.sessions, []) },
+  { caller: 'engine fetchProxyContext', path: '/_context', method: 'GET', call: (c, b) => c._getJson(b, '/_context?session=s1') },
+  { caller: 'engine fetchProxyReport', path: '/_report', method: 'GET', call: (c, b) => c._getJson(b, '/_report?session=s1') },
+  { caller: 'engine fetchProxyBust', path: '/_bust', method: 'GET', call: (c, b) => c.bustSeries(b, 's1') },
+  { caller: 'engine maybeCompactBeforeResume', path: '/_compact', method: 'POST', call: (c, b) => c.compact(b, 's1') },
+  { caller: 'engine hints POST (_reqJson)', path: '/_hints', method: 'POST', call: (c, b) => c.armHints(b, 'clodex-a-*', [{ id: 'x', text: 't', ttl_s: 1, once: true }]) },
+  { caller: 'engine hints GET', path: '/_hints', method: 'GET', call: (c, b) => c.readHints(b, 'clodex-a-*') },
+  { caller: 'engine hints DELETE', path: '/_hints', method: 'DELETE', call: (c, b) => c.clearHints(b, 'clodex-a-*', 'x') },
+  { caller: 'session-manager spawnerHint', path: '/_hint', method: 'POST', call: (c, b) => c.spawnerHint(b, 'clodex-a', { on: true }) },
+  { caller: 'session-manager registerAccount', path: '/_accounts', method: 'POST', call: (c, b) => c.registerAccount(b, '/tmp/acct') },
+  { caller: 'session-manager / scratch-clone / ipc strip', path: '/_strip', method: 'POST', call: (c, b) => c.stripThinking(b, 's1', 1, false) },
+  { caller: 'ipc proxy:hold', path: '/_hold', method: 'POST', call: (c, b) => c.hold(b, 's1', 1, false) },
+  { caller: 'ipc wirescope:pruneInfo', path: '/_prune', method: 'GET', call: (c, b) => c.pruneInfo(b) },
+  { caller: 'ipc wirescope:prune / wirescope-auto-clear', path: '/_prune', method: 'POST', call: (c, b) => c.prune(b, { olderThan: 1 }) },
+  { caller: 'ProxyClient.subagentDetail', path: '/_subagents', method: 'GET', call: (c, b) => c.subagentDetail(b, 's1', 'k') },
+  { caller: 'renderer proxy bar / bust-popover / render-html → /_session (web: endpointTokenUrl)', path: '/_session', method: 'GET', auth: 'query',
+    call: (c, b) => getStatus(c.endpointTokenUrl(`${b}/_session?session=s1`)), check: (r) => assert.strictEqual(r, 200) },
+  { caller: 'cost-popover → /_timeline (web: endpointTokenUrl)', path: '/_timeline', method: 'GET', auth: 'query',
+    call: (c, b) => getStatus(c.endpointTokenUrl(`${b}/_timeline?session=s1`)), check: (r) => assert.strictEqual(r, 200) },
+  { caller: 'scripts/hint-probe.js (own fetch, --token)', path: '/_hints', method: 'POST',
+    call: (c, b) => runHintProbe(b, TOKEN), check: (r) => assert.match(r.stdout, /POST \/_hints\?agent=clodex-probe-agent-\* -> 200/, r.stdout + r.stderr) },
+];
+
+test('every /_ caller sends the token, and the fake proxy answers 200 only to it', async () => {
+  const p = await fakeProxy(TOKEN);
+  try {
+    ProxyClient.setEndpointToken(p.base, TOKEN);
+    for (const row of CALLER_ROWS) {
+      const before = p.seen.length;
+      const r = await row.call(ProxyClient, p.base);
+      const hit = p.seen.slice(before).find((s) => s.path === row.path && s.method === row.method);
+      assert.ok(hit, `${row.caller}: ENTER: the fake saw ${row.method} ${row.path}`);
+      assert.strictEqual(hit.auth, row.auth || 'bearer', `${row.caller}: the request must carry the token`);
+      if (row.check) row.check(r);
+      else assert.strictEqual(r.status, 200, `${row.caller}: ${JSON.stringify(r)}`);
+    }
+  } finally {
+    ProxyClient.setEndpointToken(null, null);
+    await p.close();
+  }
+});
+
+test('control: without an armed token the same fake refuses, and another origin never receives it', async () => {
+  const p = await fakeProxy(TOKEN);
+  const other = await fakeProxy('b'.repeat(64));
+  try {
+    assert.deepStrictEqual(await ProxyClient.status(p.base), { sessions: [], quota: null, authRefresh: null });
+    assert.deepStrictEqual(p.seen.at(-1), { method: 'GET', path: '/_status', auth: 'none' }, 'ENTER: the bare request reached the fake');
+    assert.strictEqual((await ProxyClient._getJson(p.base, '/_status')).status, 401);
+
+    ProxyClient.setEndpointToken(p.base, TOKEN);
+    await ProxyClient._getJson(other.base, '/_status');
+    assert.deepStrictEqual(other.seen.at(-1), { method: 'GET', path: '/_status', auth: 'none' }, 'a different origin must not be handed the token');
+    assert.strictEqual(ProxyClient.endpointAuth(`${other.base}/_session?session=x`), null);
+    assert.strictEqual(ProxyClient.endpointTokenUrl(`${other.base}/_session?session=x`), `${other.base}/_session?session=x`);
+    assert.strictEqual(ProxyClient.endpointAuth(`${p.base}/_session?session=x`), `Bearer ${TOKEN}`);
+    assert.strictEqual(ProxyClient.endpointAuth('not a url'), null);
+  } finally {
+    ProxyClient.setEndpointToken(null, null);
+    await p.close();
+    await other.close();
+  }
+});
+
+test('_spawn arms ProxyClient for the spawned port only', () => {
+  const { sup } = makeSup();
+  try {
+    spawnOne(sup, 7801);
+    assert.strictEqual(ProxyClient.endpointAuth('http://127.0.0.1:7801/_status'), `Bearer ${sup._endpointToken}`);
+    assert.strictEqual(ProxyClient.endpointAuth('http://127.0.0.1:7800/_status'), null);
+  } finally {
+    ProxyClient.setEndpointToken(null, null);
+  }
+});
+
+test('source: the web view gets a tokened dashboard url; an armed-origin ⌘-click opens the Clodex window; that window sends the header', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  assert.ok(read('web-host.js').includes('openWirescopeWindow: (url) => openExternal(engine.ProxyClient.endpointTokenUrl(url)),'));
+  assert.ok(read('ipc-handlers.js').includes('if (ProxyClient.endpointAuth(url)) openWirescopeWindow(url);\n    else openExternal(url);'));
+  const main = read('main.js');
+  assert.ok(main.includes('session.fromPartition(WIRESCOPE_PARTITION).webRequest.onBeforeSendHeaders('));
+  assert.ok(main.includes('engine.ProxyClient.endpointAuth(details.url)'));
+  assert.ok(main.includes("openRemoteWindow('wirescope', url, { title: 'wirescope', backgroundColor, lockTitle: false, partition: WIRESCOPE_PARTITION });"));
+});
+
+test.after(() => { cp.spawn = realSpawn; });
