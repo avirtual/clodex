@@ -1132,6 +1132,9 @@ only reports. `rebuild` always recreates the container (a restart even at an
 unchanged sha); `up` on a running box changes nothing and says so. Lead-only,
 like every `[agent:team …]` verb, and refused with `sandboxes are not enabled
 on this host` where the host has no sandbox support.
+A team's repository is mounted writable in its box, so the box can change the
+repository's git config and hooks; the app's own git calls ignore config-driven
+commands, a plain `git` typed in that folder does not.
 `up` starts the existing image and never rebuilds it. The image carries the commit
 it was built from as a label; when that differs from the ref's commit, or the image
 has no label, the reply reads `image is from <sha|unknown>, ref is at <sha>: run
