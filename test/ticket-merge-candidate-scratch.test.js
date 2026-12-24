@@ -40,7 +40,7 @@ test('t3063: a team root that is a link inside a read-only folder has its scratc
 test('t3063: the default layout places the scratch beside the checkout and names no scratch in the notice', async () => {
   const c = candidateFixture(['green']);
   await c.run();
-  assert.deepStrictEqual(c.asked.map((o) => o.dir), [`${fs.realpathSync(c.repo.dir)}-merge-candidate-t1`]);
+  assert.deepStrictEqual(c.asked.map((o) => o.dir), [`${c.repo.dir}-merge-candidate-t1`]);
   assert.strictEqual(c.f.landed().length, 1);
   assert.doesNotMatch(c.f.landed()[0].body, /scratch checkout/);
 });

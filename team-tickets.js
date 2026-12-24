@@ -3840,12 +3840,20 @@ function createTicketMethods(deps, shared) {
     async _candidateScratch(team, ticketId, secondId = null) {
       const leaf = `merge-candidate-${ticketId}${secondId ? `-${secondId}` : ''}`;
       const top = await gitWorktree.repoToplevel(team.root) || team.root;
-      const usual = this._treesInRoot(team) ? this._inRootTreeTarget(team, leaf).targetPath : gitWorktree.defaultWorktreePath(top, leaf);
+      const usual = this._treesInRoot(team) ? this._inRootTreeTarget(team, leaf).targetPath : this._besideCheckout(team.root, top, leaf);
       const at = async (dir) => ({ dir, ownerFile: await gitWorktree.candidateOwnerFile({ repoTop: team.root, dir }) });
       const spare = await at(path.join(this._candidateFallbackDir(top), leaf));
       const heldThere = !fs.existsSync(usual) && !!spare.ownerFile && fs.existsSync(spare.ownerFile);
       if (!heldThere && this._canCreateAt(usual)) return at(usual);
       return { ...spare, passed: usual };
+    },
+
+    _besideCheckout(root, top, leaf) {
+      const plain = gitWorktree.defaultWorktreePath(root, leaf);
+      const real = gitWorktree.defaultWorktreePath(top, leaf);
+      let settled = plain;
+      try { settled = path.join(fs.realpathSync(path.dirname(plain)), path.basename(plain)); } catch {}
+      return settled === real ? plain : real;
     },
 
     _candidateFallbackDir(top) {
