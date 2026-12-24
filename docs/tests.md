@@ -96,6 +96,10 @@ test is re-timed alone before it fails the run, so a loaded box does not fail a
 green branch. A name holding `>`, `<`, `&`, quotes or their XML escapes is re-timed like any other.
 A re-run that gives no time prints `SLOW (re-run gave no time): <n>ms <name> — <reason>` and the test stays failed.
 
+## A file of slow independent tests runs them a few at a time
+
+`aheadTests(n)` in `test/lib/run-ahead.js` wraps a test's callback: `test('name', ahead(async (t) => {…}))` starts the next bodies of the file while the first is awaited. The `test(` call stays in the test file, because node records the file that calls it and the slow gate re-runs that file. Node charges a body started ahead only for what is left when its turn comes, so a body over the slow bar and not in `test/slow-tests.json` is held until node's figure reaches its own time; `--durations` still reads low for the rest. Under a name filter only the selected body runs. A test that changes process globals takes `ahead.alone`.
+
 ## A hand's own run includes the tests that scan a changed folder
 
 `OWN_TREE_READERS` in `scripts/clodex-run-tests.js` maps each folder a test scans (`test/`, `renderer/`, `plugins/`, `docs/`, `test/fixtures/`, the library kits, root `*.js` and others) to those tests, and an `own` run adds every one listed for a folder holding a changed, added or deleted file. `test/own-tree-readers.test.js` fails, naming the file, when a test that scans a repo folder is in neither that table nor `OWN_SCANNERS`. One row is not a scan: the `ticket-loop-verify-*` files reach their modules through `test/helpers/ticket-loop-verify-fixture.js`, which `selectOwnTests` does not follow, so the row lists those modules and the same test fails when the helper requires one that is missing.

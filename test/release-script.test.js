@@ -14,10 +14,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { aheadTests, spawnText } = require('./lib/run-ahead');
 const { testMergeHold } = require('./lib/merge-hold-fixture');
 
 const ROOT = path.join(__dirname, '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'release.sh');
+const ahead = aheadTests(4);
 
 // Pulled out of release.sh by anchor, so a change to the script that does not
 // update these tests fails HERE rather than during a release.
@@ -449,13 +451,18 @@ const GIT_STUB = [
   '',
 ].join('\n');
 
-function releaseFixture() {
+const layout = (base) => ({
+  repo: path.join(base, 'repo'), origin: path.join(base, 'origin.git'), bin: path.join(base, 'bin'),
+  home: path.join(base, 'home'), state: path.join(base, 'state'),
+});
+
+const gitIn = (repo) => (...a) => execFileSync(REAL_GIT, a, { cwd: repo, encoding: 'utf-8', stdio: 'pipe' });
+
+let released = null;
+function releasedBase() {
+  if (released) return released;
   const base = mkTmpRoot('clodex-release-e2e-');
-  const repo = path.join(base, 'repo');
-  const origin = path.join(base, 'origin.git');
-  const bin = path.join(base, 'bin');
-  const home = path.join(base, 'home');
-  const state = path.join(base, 'state');
+  const { repo, origin, bin, home, state } = layout(base);
   for (const d of [repo, bin, home, state]) fs.mkdirSync(d, { recursive: true });
   const pkg = '{\n  "name": "x",\n  "version": "1.0.0"\n}\n';
   const files = {
@@ -482,7 +489,7 @@ function releaseFixture() {
   for (const [name, body] of [['npm', NPM_STUB], ['gh', GH_STUB], ['git', GIT_STUB]]) {
     fs.writeFileSync(path.join(bin, name), body, { mode: 0o755 });
   }
-  const g = (...a) => execFileSync(REAL_GIT, a, { cwd: repo, encoding: 'utf-8', stdio: 'pipe' });
+  const g = gitIn(repo);
   execFileSync(REAL_GIT, ['init', '-q', '--bare', origin]);
   g('init', '-q', '-b', 'master');
   g('config', 'user.name', 't');
@@ -491,101 +498,118 @@ function releaseFixture() {
   g('commit', '-qm', 'base');
   g('tag', 'v1.0.0');
   g('commit', '-q', '--allow-empty', '-m', 'work since v1.0.0');
-  g('remote', 'add', 'origin', origin);
+  g('remote', 'add', 'origin', '../origin.git');
   g('push', '-q', '-u', 'origin', 'master', 'v1.0.0');
   fs.writeFileSync(path.join(state, 'released-v1.0.0'), '');
-  const run = (env = {}, args = ['patch']) => {
+  released = base;
+  return released;
+}
+
+function releaseFixture(from = releasedBase()) {
+  const base = mkTmpRoot('clodex-release-e2e-');
+  fs.cpSync(from, base, { recursive: true, preserveTimestamps: true });
+  const { repo, bin, home, state } = layout(base);
+  const g = gitIn(repo);
+  const run = async (env = {}, args = ['patch']) => {
     fs.rmSync(path.join(state, 'calls'), { force: true });
-    let res;
-    try {
-      const stdout = execFileSync('bash', ['scripts/release.sh', ...args], {
-        cwd: repo, encoding: 'utf-8', stdio: 'pipe',
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, FAKE_STATE: state,
-          CI: '', RELEASE_RETRY_SLEEP: '0', ...env },
-      });
-      res = { status: 0, stdout, stderr: '' };
-    } catch (e) { res = { status: e.status, stdout: String(e.stdout), stderr: String(e.stderr) }; }
+    const res = await spawnText('bash', ['scripts/release.sh', ...args], {
+      cwd: repo,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, FAKE_STATE: state,
+        CI: '', RELEASE_RETRY_SLEEP: '0', ...env },
+    });
     const callsFile = path.join(state, 'calls');
     res.calls = fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf-8') : '';
     return res;
   };
   return {
-    repo, bin, home, state, run, g,
+    base, repo, bin, home, state, run, g,
     kept: path.join(home, '.clodex', 'logs', 'release-notes-v1.0.1.md'),
     version: () => JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf-8')).version,
     cleanup: () => fs.rmSync(base, { recursive: true, force: true }),
   };
 }
 
-test('release e2e: gh failing 3x keeps the notes, publishes the image, and names the three follow-ups', () => {
-  const fx = releaseFixture();
+const deaths = new Map();
+async function diedAt(where, die) {
+  if (!deaths.has(where)) {
+    const dead = releaseFixture();
+    deaths.set(where, (async () => ({ base: dead.base, first: { ...await die(dead), kept: dead.kept } }))());
+  }
+  const { base, first } = await deaths.get(where);
+  return { ...releaseFixture(base), first };
+}
+const diedAtPush = () => diedAt('push', (fx) => fx.run({ FAKE_PUSH_FAIL: '1' }));
+const diedAtGh = () => diedAt('gh', (fx) => fx.run({ FAKE_GH_CREATE: 'fail' }));
+
+test('release e2e: gh failing 3x keeps the notes, publishes the image, and names the three follow-ups', ahead(async () => {
+  const fx = await diedAtGh();
   try {
-    const res = fx.run({ FAKE_GH_CREATE: 'fail' });
+    const res = fx.first;
     assert.notStrictEqual(res.status, 0, res.stdout + res.stderr);
     assert.strictEqual((res.calls.match(/^gh release create /gm) || []).length, 3, res.calls);
     assert.ok(fs.existsSync(fx.kept), 'the notes must survive the EXIT trap once the tag is pushed');
     assert.match(fs.readFileSync(fx.kept, 'utf-8'), /- the pending change/);
     assert.ok(res.stderr.includes(
-      `gh release create v1.0.1 dist/Clodex-1.0.1-arm64.dmg --title "v1.0.1 — Theme" --notes-file ${fx.kept}`), res.stderr);
+      `gh release create v1.0.1 dist/Clodex-1.0.1-arm64.dmg --title "v1.0.1 — Theme" --notes-file ${res.kept}`), res.stderr);
     assert.ok(res.stderr.includes('scripts/publish-image.sh 1.0.1'), res.stderr);
     assert.ok(res.stderr.includes('scripts/cloud-review.sh v1.0.0 v1.0.1'), res.stderr);
     assert.match(res.calls, /^publish-image\.sh 1\.0\.1$/m, 'the image depends only on the pushed tag');
     assert.doesNotMatch(res.calls, /^prune-releases\.sh/m);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: CLODEX_RELEASE_NO_REVIEW=1 without a CLEAN pre-release marker for HEAD dies before any release', () => {
+test('release e2e: CLODEX_RELEASE_NO_REVIEW=1 without a CLEAN pre-release marker for HEAD dies before any release', ahead(async () => {
   const fx = releaseFixture();
   try {
-    const res = fx.run({ CLODEX_RELEASE_NO_REVIEW: '1' });
+    const res = await fx.run({ CLODEX_RELEASE_NO_REVIEW: '1' });
     assert.notStrictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stderr, /no CLEAN pre-release review covers HEAD/);
     assert.ok(!/^gh release create /m.test(res.calls), res.calls);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: CLODEX_RELEASE_NO_REVIEW=1 with the CLEAN marker for HEAD releases and names the review', () => {
+test('release e2e: CLODEX_RELEASE_NO_REVIEW=1 with the CLEAN marker for HEAD releases and names the review', ahead(async () => {
   const fx = releaseFixture();
   try {
     const logs = path.join(fx.home, '.clodex', 'logs');
     fs.mkdirSync(logs, { recursive: true });
     fs.writeFileSync(path.join(logs, `prerelease-clean-${fx.g('rev-parse', 'HEAD').trim()}`), 'Pre-release review staging-x: CLEAN\n');
-    const res = fx.run({ CLODEX_RELEASE_NO_REVIEW: '1' });
+    const res = await fx.run({ CLODEX_RELEASE_NO_REVIEW: '1' });
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stdout, /pre-release review CLEAN for HEAD: Pre-release review staging-x: CLEAN/);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a resumed CLODEX_RELEASE_NO_REVIEW=1 release accepts the marker of the reviewed commit HEAD^', () => {
-  const fx = releaseFixture();
+test('release e2e: a resumed CLODEX_RELEASE_NO_REVIEW=1 release accepts the marker of the reviewed commit HEAD^', ahead(async () => {
+  const fx = await diedAtPush();
   try {
-    assert.strictEqual(fx.run({ FAKE_PUSH_FAIL: '1' }).status, 1, 'ENTER: the first run dies at the push');
+    assert.strictEqual(fx.first.status, 1, 'ENTER: the first run dies at the push');
     const logs = path.join(fx.home, '.clodex', 'logs');
     fs.mkdirSync(logs, { recursive: true });
     fs.writeFileSync(path.join(logs, `prerelease-clean-${fx.g('rev-parse', 'HEAD^').trim()}`), 'Pre-release review staging-x: CLEAN\n');
-    const res = fx.run({ CLODEX_RELEASE_NO_REVIEW: '1' });
+    const res = await fx.run({ CLODEX_RELEASE_NO_REVIEW: '1' });
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stdout, /resuming release v1\.0\.1 from the push step/);
     assert.match(res.stdout, /pre-release review CLEAN for the reviewed commit/);
     assert.match(res.calls, /^gh release create v1\.0\.1 /m);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a resumed CLODEX_RELEASE_NO_REVIEW=1 release refuses a marker for the bump commit itself', () => {
-  const fx = releaseFixture();
+test('release e2e: a resumed CLODEX_RELEASE_NO_REVIEW=1 release refuses a marker for the bump commit itself', ahead(async () => {
+  const fx = await diedAtPush();
   try {
-    assert.strictEqual(fx.run({ FAKE_PUSH_FAIL: '1' }).status, 1, 'ENTER: the first run dies at the push');
+    assert.strictEqual(fx.first.status, 1, 'ENTER: the first run dies at the push');
     const logs = path.join(fx.home, '.clodex', 'logs');
     fs.mkdirSync(logs, { recursive: true });
     fs.writeFileSync(path.join(logs, `prerelease-clean-${fx.g('rev-parse', 'HEAD').trim()}`), 'Pre-release review staging-x: CLEAN\n');
-    const res = fx.run({ CLODEX_RELEASE_NO_REVIEW: '1' });
+    const res = await fx.run({ CLODEX_RELEASE_NO_REVIEW: '1' });
     assert.notStrictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stderr, /no CLEAN pre-release review covers the reviewed commit/);
     assert.ok(!/^gh release create /m.test(res.calls), res.calls);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: CLODEX_RELEASE_NO_REVIEW=1 refuses a notes file even with the CLEAN marker for HEAD', () => {
+test('release e2e: CLODEX_RELEASE_NO_REVIEW=1 refuses a notes file even with the CLEAN marker for HEAD', ahead(async () => {
   const fx = releaseFixture();
   try {
     const logs = path.join(fx.home, '.clodex', 'logs');
@@ -593,29 +617,29 @@ test('release e2e: CLODEX_RELEASE_NO_REVIEW=1 refuses a notes file even with the
     fs.writeFileSync(path.join(logs, `prerelease-clean-${fx.g('rev-parse', 'HEAD').trim()}`), 'Pre-release review staging-x: CLEAN\n');
     const notesPath = path.join(fx.home, 'notes.md');
     fs.writeFileSync(notesPath, '- unreviewed notes\n');
-    const res = fx.run({ CLODEX_RELEASE_NO_REVIEW: '1' }, ['patch', notesPath]);
+    const res = await fx.run({ CLODEX_RELEASE_NO_REVIEW: '1' }, ['patch', notesPath]);
     assert.notStrictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stderr, /cannot ship a notes file/);
     assert.ok(!/^gh release create /m.test(res.calls), res.calls);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a failed push dies naming git push origin master <tag>', () => {
-  const fx = releaseFixture();
+test('release e2e: a failed push dies naming git push origin master <tag>', ahead(async () => {
+  const fx = await diedAtPush();
   try {
-    const res = fx.run({ FAKE_PUSH_FAIL: '1' });
+    const res = fx.first;
     assert.strictEqual(res.status, 1, res.stdout + res.stderr);
     assert.match(res.calls, /^git push origin master$/m, 'ENTER: the push was attempted');
     assert.ok(res.stderr.includes('git push origin master v1.0.1'), res.stderr);
     assert.ok(res.stderr.includes('scripts/publish-image.sh 1.0.1'), res.stderr);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a re-run after a failed push resumes from the local tag without bumping again', () => {
-  const fx = releaseFixture();
+test('release e2e: a re-run after a failed push resumes from the local tag without bumping again', ahead(async () => {
+  const fx = await diedAtPush();
   try {
-    assert.strictEqual(fx.run({ FAKE_PUSH_FAIL: '1' }).status, 1, 'ENTER: the first run dies at the push');
-    const res = fx.run();
+    assert.strictEqual(fx.first.status, 1, 'ENTER: the first run dies at the push');
+    const res = await fx.run();
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stdout, /resuming release v1\.0\.1 from the push step/);
     assert.strictEqual(fx.version(), '1.0.1');
@@ -625,27 +649,27 @@ test('release e2e: a re-run after a failed push resumes from the local tag witho
     assert.match(res.calls, /^gh release create v1\.0\.1 /m);
     assert.strictEqual(fx.g('tag', '--points-at', 'HEAD').trim(), 'v1.0.1');
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a resume with no DMG left in dist/ rebuilds it', () => {
-  const fx = releaseFixture();
+test('release e2e: a resume with no DMG left in dist/ rebuilds it', ahead(async () => {
+  const fx = await diedAtPush();
   try {
-    assert.strictEqual(fx.run({ FAKE_PUSH_FAIL: '1' }).status, 1, 'ENTER: the first run dies at the push');
+    assert.strictEqual(fx.first.status, 1, 'ENTER: the first run dies at the push');
     fs.rmSync(path.join(fx.repo, 'dist'), { recursive: true, force: true });
-    const res = fx.run();
+    const res = await fx.run();
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stdout, /resuming release v1\.0\.1 from the push step/);
     assert.match(res.calls, /^npm run dist:mac/m, 'the missing DMG is rebuilt');
     assert.match(res.calls, /^gh release create v1\.0\.1 dist\/Clodex-1\.0\.1-arm64\.dmg /m);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: tag on origin with no gh release resumes the gh step with the kept notes', () => {
-  const fx = releaseFixture();
+test('release e2e: tag on origin with no gh release resumes the gh step with the kept notes', ahead(async () => {
+  const fx = await diedAtGh();
   try {
-    assert.notStrictEqual(fx.run({ FAKE_GH_CREATE: 'fail' }).status, 0, 'ENTER: the first run dies at gh');
+    assert.notStrictEqual(fx.first.status, 0, 'ENTER: the first run dies at gh');
     fs.appendFileSync(fx.kept, '\nKEPT-MARKER\n');
-    const res = fx.run();
+    const res = await fx.run();
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stdout, /resuming release v1\.0\.1 from the gh release step/);
     assert.strictEqual(fx.version(), '1.0.1');
@@ -653,9 +677,9 @@ test('release e2e: tag on origin with no gh release resumes the gh step with the
     assert.match(res.calls, /^gh release create v1\.0\.1 dist\/Clodex-1\.0\.1-arm64\.dmg --title v1\.0\.1 — Theme /m);
     assert.match(fs.readFileSync(path.join(fx.state, 'notes-seen'), 'utf-8'), /KEPT-MARKER/);
   } finally { fx.cleanup(); }
-});
+}));
 
-function dieInPublishImage(fx) {
+const diedInPublishImage = () => diedAt('publish-image', (fx) => {
   fs.writeFileSync(path.join(fx.repo, 'scripts', 'publish-image.sh'), [
     '#!/usr/bin/env bash',
     'echo "$(basename "$0") $*" >> "$FAKE_STATE/calls"',
@@ -664,17 +688,20 @@ function dieInPublishImage(fx) {
   ].join('\n'), { mode: 0o755 });
   fx.g('commit', '-qam', 'die in publish-image');
   fx.g('push', '-q', 'origin', 'master');
-  const first = fx.run();
+  return fx.run();
+});
+
+function assertDiedInPublishImage({ first }) {
   assert.notStrictEqual(first.status, 0, 'ENTER: the first run dies in publish-image');
   assert.match(first.calls, /^gh release create v1\.0\.1 /m, 'ENTER: after the gh release was created');
   assert.match(first.calls, /^publish-image\.sh 1\.0\.1$/m);
 }
 
-test('release e2e: a re-run after a death past gh release create resumes the post-release steps for the same version', () => {
-  const fx = releaseFixture();
+test('release e2e: a re-run after a death past gh release create resumes the post-release steps for the same version', ahead(async () => {
+  const fx = await diedInPublishImage();
   try {
-    dieInPublishImage(fx);
-    const res = fx.run();
+    assertDiedInPublishImage(fx);
+    const res = await fx.run();
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stdout, /resuming release v1\.0\.1 from the post-release steps/);
     assert.doesNotMatch(res.stdout, /new version: 1\.0\.2/);
@@ -687,13 +714,13 @@ test('release e2e: a re-run after a death past gh release create resumes the pos
     assert.match(res.calls, /^publish-image\.sh 1\.0\.1$/m);
     assert.match(res.calls, /^cloud-review\.sh v1\.0\.0 v1\.0\.1$/m);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a post-release resume of a release with no DMG asset re-uploads it with --clobber', () => {
-  const fx = releaseFixture();
+test('release e2e: a post-release resume of a release with no DMG asset re-uploads it with --clobber', ahead(async () => {
+  const fx = await diedInPublishImage();
   try {
-    dieInPublishImage(fx);
-    const res = fx.run({ FAKE_GH_NO_ASSETS: '1' });
+    assertDiedInPublishImage(fx);
+    const res = await fx.run({ FAKE_GH_NO_ASSETS: '1' });
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stdout, /resuming release v1\.0\.1 from the post-release steps/);
     assert.match(res.calls, /^gh release upload v1\.0\.1 dist\/Clodex-1\.0\.1-arm64\.dmg --clobber$/m);
@@ -702,71 +729,71 @@ test('release e2e: a post-release resume of a release with no DMG asset re-uploa
     assert.doesNotMatch(res.calls, /^gh release create /m);
     assert.match(res.calls, /^publish-image\.sh 1\.0\.1$/m);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a post-release resume with no DMG asset and none in dist/ dies naming the rebuild', () => {
-  const fx = releaseFixture();
+test('release e2e: a post-release resume with no DMG asset and none in dist/ dies naming the rebuild', ahead(async () => {
+  const fx = await diedInPublishImage();
   try {
-    dieInPublishImage(fx);
+    assertDiedInPublishImage(fx);
     fs.rmSync(path.join(fx.repo, 'dist'), { recursive: true, force: true });
-    const res = fx.run({ FAKE_GH_NO_ASSETS: '1' });
+    const res = await fx.run({ FAKE_GH_NO_ASSETS: '1' });
     assert.strictEqual(res.status, 1, res.stdout + res.stderr);
     assert.match(res.stderr, /no DMG asset .* run npm run dist:mac, then re-run scripts\/release\.sh/);
     assert.doesNotMatch(res.calls, /^gh release (create|upload) /m);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a gh resume with no kept notes publishes the stamped CHANGELOG section', () => {
-  const fx = releaseFixture();
+test('release e2e: a gh resume with no kept notes publishes the stamped CHANGELOG section', ahead(async () => {
+  const fx = await diedAtGh();
   try {
-    assert.notStrictEqual(fx.run({ FAKE_GH_CREATE: 'fail' }).status, 0, 'ENTER: the first run dies at gh');
+    assert.notStrictEqual(fx.first.status, 0, 'ENTER: the first run dies at gh');
     fs.rmSync(fx.kept);
-    const res = fx.run();
+    const res = await fx.run();
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
     const seen = fs.readFileSync(path.join(fx.state, 'notes-seen'), 'utf-8');
     assert.match(seen, /- the pending change/);
     assert.doesNotMatch(seen, /^## /m);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a resume beside a stale older DMG hands gh the current version\'s DMG', () => {
-  const fx = releaseFixture();
+test('release e2e: a resume beside a stale older DMG hands gh the current version\'s DMG', ahead(async () => {
+  const fx = await diedAtPush();
   try {
-    assert.strictEqual(fx.run({ FAKE_PUSH_FAIL: '1' }).status, 1, 'ENTER: the first run dies at the push');
+    assert.strictEqual(fx.first.status, 1, 'ENTER: the first run dies at the push');
     fs.writeFileSync(path.join(fx.repo, 'dist', 'Clodex-1.0.0-arm64.dmg'), '');
-    const res = fx.run();
+    const res = await fx.run();
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
     assert.doesNotMatch(res.calls, /^npm run dist:mac/m, 'ENTER: the 1.0.1 DMG was reused');
     assert.match(res.calls, /^gh release create v1\.0\.1 dist\/Clodex-1\.0\.1-arm64\.dmg /m, res.calls);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a gh resume that dies before the commit step does not claim a rollback', () => {
-  const fx = releaseFixture();
+test('release e2e: a gh resume that dies before the commit step does not claim a rollback', ahead(async () => {
+  const fx = await diedAtGh();
   try {
-    assert.notStrictEqual(fx.run({ FAKE_GH_CREATE: 'fail' }).status, 0, 'ENTER: the first run dies at gh');
+    assert.notStrictEqual(fx.first.status, 0, 'ENTER: the first run dies at gh');
     fs.rmSync(path.join(fx.repo, 'dist'), { recursive: true, force: true });
-    const res = fx.run({ FAKE_GH_CREATE: 'fail', FAKE_BUILD_FAIL: '1' });
+    const res = await fx.run({ FAKE_GH_CREATE: 'fail', FAKE_BUILD_FAIL: '1' });
     assert.notStrictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stdout, /resuming release v1\.0\.1 from the gh release step/, 'ENTER: the run resumed');
     assert.match(res.stdout + res.stderr, /build failed/, 'ENTER: and died at the build, before the commit step');
     assert.doesNotMatch(res.stderr, /rolled back/);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a notes copy that cannot be kept dies naming the kept-notes path', () => {
+test('release e2e: a notes copy that cannot be kept dies naming the kept-notes path', ahead(async () => {
   const fx = releaseFixture();
   const logs = path.join(fx.home, '.clodex', 'logs');
   try {
     fs.mkdirSync(logs, { recursive: true });
     fs.chmodSync(logs, 0o555);
     assert.throws(() => fs.writeFileSync(path.join(logs, 'probe'), ''), 'ENTER: the logs dir refuses a write');
-    const res = fx.run();
+    const res = await fx.run();
     assert.notStrictEqual(res.status, 0, res.stdout + res.stderr);
     assert.ok((res.stdout + res.stderr).includes(`could not keep the notes at ${fx.kept}`), res.stdout + res.stderr);
     assert.doesNotMatch(res.calls, /^gh release create /m);
   } finally { fs.chmodSync(logs, 0o755); fx.cleanup(); }
-});
+}));
 
 async function holdMaster(fx) {
   const hold = testMergeHold();
@@ -777,14 +804,14 @@ async function holdMaster(fx) {
   return key;
 }
 
-test('release e2e: a merge hold on master stops the preflight with the text of the check, and the old override variable changes nothing', async () => {
+test('release e2e: a merge hold on master stops the preflight with the text of the check, and the old override variable changes nothing', ahead(async () => {
   const fx = releaseFixture();
   try {
     const key = await holdMaster(fx);
     const before = fs.readFileSync(key.file, 'utf-8');
     const told = [];
     for (const env of [{}, { CLODEX_RELEASE_IGNORE_HOLD: '1' }, { CLODEX_RELEASE_NO_REVIEW: '1' }]) {
-      const res = fx.run(env);
+      const res = await fx.run(env);
       assert.strictEqual(res.status, 1, res.stdout + res.stderr);
       assert.match(res.stderr, /release: master is under a merge hold: merge cccccccccccc \(t77, team alpha\) is unverified since .*, cause: timeout\n/);
       assert.match(res.stderr, /\[agent:task verify t77\][^]*\[agent:task unhold t77\] <reason>/);
@@ -796,25 +823,25 @@ test('release e2e: a merge hold on master stops the preflight with the text of t
     assert.strictEqual(fs.readFileSync(key.file, 'utf-8'), before);
     assert.strictEqual(fx.version(), '1.0.0');
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a merge-hold check that cannot answer stops the preflight, also when it says nothing', () => {
+test('release e2e: a merge-hold check that cannot answer stops the preflight, also when it says nothing', ahead(async () => {
   const fx = releaseFixture();
   try {
     const script = path.join(fx.repo, 'scripts', 'merge-hold-check.js');
     fs.writeFileSync(script, 'console.log("the merge hold could not be checked: no repo"); process.exitCode = 2;\n');
     const env = { CLODEX_RELEASE_IGNORE_HOLD: '1' };
-    const told = fx.run(env);
+    const told = await fx.run(env);
     assert.strictEqual(told.status, 1, told.stdout + told.stderr);
     assert.match(told.stderr, /release: the merge hold could not be checked: no repo\n.* task verify <id> .* task unhold <id> <reason>/);
     fs.writeFileSync(script, 'process.exitCode = 7;\n');
-    const mute = fx.run(env);
+    const mute = await fx.run(env);
     assert.strictEqual(mute.status, 1, mute.stdout + mute.stderr);
     assert.match(mute.stderr, /release: the merge hold check itself failed \(exit 7\)\n.* task verify <id> .* task unhold <id> <reason>/);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a merge hold that lands during the smoke tests stops the release before the version bump', async () => {
+test('release e2e: a merge hold that lands during the smoke tests stops the release before the version bump', ahead(async () => {
   const fx = releaseFixture();
   try {
     const key = await holdMaster(fx);
@@ -823,26 +850,26 @@ test('release e2e: a merge hold that lands during the smoke tests stops the rele
     fs.writeFileSync(path.join(fx.repo, 'scripts', 'inspector-probe.js'),
       `require('fs').copyFileSync(${JSON.stringify(parked)}, ${JSON.stringify(key.file)});\n`);
     fx.g('commit', '-qam', 'a probe during which a merge lands');
-    const res = fx.run();
+    const res = await fx.run();
     assert.match(res.calls, /^npm run build:web$/m, 'ENTER: the first check passed');
     assert.strictEqual(res.status, 1, res.stdout + res.stderr);
     assert.match(res.stderr, /release: master is under a merge hold: /);
     assert.doesNotMatch(res.calls, /^npm version /m);
     assert.doesNotMatch(res.stderr, /rolled back/);
   } finally { fx.cleanup(); }
-});
+}));
 
-test('release e2e: a resume of an already tagged HEAD does not ask about the merge hold', async () => {
-  const fx = releaseFixture();
+test('release e2e: a resume of an already tagged HEAD does not ask about the merge hold', ahead(async () => {
+  const fx = await diedAtPush();
   try {
-    assert.match(fx.run({ FAKE_PUSH_FAIL: '1' }).calls, /^git push origin master$/m, 'ENTER: the first run dies at the push');
+    assert.match(fx.first.calls, /^git push origin master$/m, 'ENTER: the first run dies at the push');
     await holdMaster(fx);
-    const res = fx.run({ FAKE_PUSH_FAIL: '1' });
+    const res = await fx.run({ FAKE_PUSH_FAIL: '1' });
     assert.match(res.stdout, /resuming release v1\.0\.1 from the push step/);
     assert.match(res.calls, /^git push origin master$/m, res.stderr);
     assert.doesNotMatch(res.stdout + res.stderr, /merge hold/);
   } finally { fx.cleanup(); }
-});
+}));
 
 const REAL_SED = execFileSync('bash', ['-c', 'command -v sed'], { encoding: 'utf-8' }).trim();
 const GNU_SED = [
@@ -912,11 +939,11 @@ test('release sync_pin: a failing sed leaves the file intact and stops the scrip
   assert.deepStrictEqual(res.leftovers, []);
 });
 
-test('release e2e: a GNU-shaped sed first on PATH still releases with every deploy pin at the new version', () => {
+test('release e2e: a GNU-shaped sed first on PATH still releases with every deploy pin at the new version', ahead(async () => {
   const fx = releaseFixture();
   try {
     fs.writeFileSync(path.join(fx.bin, 'sed'), GNU_SED, { mode: 0o755 });
-    const res = fx.run();
+    const res = await fx.run();
     assert.strictEqual(res.status, 0, res.stdout + res.stderr);
     assert.match(fs.readFileSync(path.join(fx.state, 'sed-calls'), 'utf-8'), /^sed -E s\|\^  tag:/m, 'ENTER: the fake sed ran the pin edit');
     const read = (f) => fs.readFileSync(path.join(fx.repo, f), 'utf-8');
@@ -924,4 +951,4 @@ test('release e2e: a GNU-shaped sed first on PATH still releases with every depl
     assert.strictEqual(read('cli/deploy/helm/clodex/Chart.yaml'), 'appVersion: "1.0.1"\n');
     assert.strictEqual(read('cli/deploy/clodex-fargate.yaml'), "Parameters:\n    Default: 'ghcr.io/avirtual/clodex:1.0.1'\n");
   } finally { fx.cleanup(); }
-});
+}));

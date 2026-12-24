@@ -13,10 +13,12 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync, execFileSync } = require('node:child_process');
+const { execFileSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { aheadTests, spawnText } = require('./lib/run-ahead');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'clodex-run-tests.js');
+const ahead = aheadTests(4);
 
 // realpath because macOS /tmp is a symlink to /private/tmp: the script reads
 // process.cwd(), which is already resolved, so an unresolved fixture path would
@@ -71,16 +73,15 @@ function namedKeep(digest, home) {
   return m ? path.join(home, '.clodex', m[1]) : null;
 }
 
-function run(root, payload, { home = path.join(root, 'home'), env = {}, seat = null } = {}) {
+async function run(root, payload, { home = path.join(root, 'home'), env = {}, seat = null } = {}) {
   const base = { ...process.env, HOME: home, CLODEX_HOME: path.join(home, '.clodex') };
   delete base.CLODEX_RUN_TESTS_REEXEC;
   delete base.CLODEX_TEST_SLOW_ADVISORY;
   delete base.CLODEX_SEAT;
   if (seat !== null) base.CLODEX_SEAT = seat;
-  const res = spawnSync(process.execPath, [SCRIPT], {
+  const res = await spawnText(process.execPath, [SCRIPT], {
     cwd: root,
     input: payload,
-    encoding: 'utf8',
     timeout: 60000,
     env: { ...base, ...env },
   });
@@ -129,23 +130,23 @@ function assertDigest(actual, expected, message) {
   assert.match(String(actual), new RegExp(`^${pattern}$`), message);
 }
 
-test('no scripts/run-tests.js: refuses and names the file the merge gate needs', () => {
+test('no scripts/run-tests.js: refuses and names the file the merge gate needs', ahead(async () => {
   const root = mkRoot();
   try {
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.strictEqual(r.code, 1, 'a project with no runner must not exit 0');
     assert.ok(r.digest.startsWith(`[${path.basename(root)}] no test runner`),
       `the last stderr line must open with the leaf and the reason, got: ${r.digest}`);
     assert.ok(r.digest.includes(path.join(root, 'scripts', 'run-tests.js')),
       'and it must name the path it looked for, or the operator cannot act on it');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('a green run: the digest counts, exit 0, and --reporter=dot reached the runner', () => {
+test('a green run: the digest counts, exit 0, and --reporter=dot reached the runner', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 3 pass, 0 fail, 3 tests');", exit: 0 });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assertDigest(r.digest, `[${path.basename(root)}] 3/3 green (${WALL})`);
     assert.strictEqual(r.code, 0);
     const rec = stubRecord(root);
@@ -155,7 +156,7 @@ test('a green run: the digest counts, exit 0, and --reporter=dot reached the run
     assert.deepStrictEqual(rec.argv, ['--reporter=dot'],
       'the dot reporter is what keeps the runner\'s output bounded; a default reporter is a different run');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const ADVISORY_BODY = [
   "console.log('SLOW (advisory, unlocked run): 9123ms alpha waits on a real timer');",
@@ -164,11 +165,11 @@ const ADVISORY_BODY = [
   "console.log('TOTALS: 1 pass, 0 fail, 1 tests');",
 ].join('\n');
 
-test('a green run whose runner advised a slow test: the digest NAMES it', () => {
+test('a green run whose runner advised a slow test: the digest NAMES it', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: ADVISORY_BODY, exit: 0 });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.strictEqual(r.code, 0, 'the advisory path is green by construction; a nonzero exit fails the hand');
     assertDigest(
       r.digest,
@@ -176,21 +177,21 @@ test('a green run whose runner advised a slow test: the digest NAMES it', () => 
       'the hand reads only this line, so an advisory the runner printed and the digest dropped is invisible',
     );
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('the advisory a green digest carries is never spelled with a ✖', () => {
+test('the advisory a green digest carries is never spelled with a ✖', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: ADVISORY_BODY, exit: 0 });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.match(r.digest, /SLOW\(advisory\)/,
       'ENTER: no advisory reached the digest at all, so this pin proves nothing about its spelling');
     assert.ok(!r.digest.includes(' ✖ '),
       'this wrapper\'s own NAME_RE reads ✖ lines back as failing names, so a ✖ here reports a green run as red');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('a red run: the failing NAMES ride the digest and the exit code survives', () => {
+test('a red run: the failing NAMES ride the digest and the exit code survives', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -200,11 +201,11 @@ test('a red run: the failing NAMES ride the digest and the exit code survives', 
       ].join('\n'),
       exit: 1,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assertDigest(r.digest, `[${path.basename(root)}] 2/3 green, 1 failing (${WALL}) (${KEEP_SHOW}): alpha`);
     assert.strictEqual(r.code, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const SLOW_GATE_BODY = [
   "console.log('SLOW: 7400ms alpha waits on a real timer');",
@@ -214,11 +215,11 @@ const SLOW_GATE_BODY = [
   "console.log('TOTALS: 3 pass, 0 fail, 3 tests');",
 ].join('\n');
 
-test('exit 1 with nothing failing and SLOW lines is named a slow-gate trip, not a failure', () => {
+test('exit 1 with nothing failing and SLOW lines is named a slow-gate trip, not a failure', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: SLOW_GATE_BODY, exit: 1 });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assertDigest(
       r.digest,
       `[${path.basename(root)}] 3/3 green, 0 failing (${KEEP_SHOW}) — SLOW GATE (not a test failure): `
@@ -229,9 +230,9 @@ test('exit 1 with nothing failing and SLOW lines is named a slow-gate trip, not 
     );
     assert.strictEqual(r.code, 1, 'still red: the merge gate reads the exit code, not the wording');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('exit 1 with nothing failing and NO slow lines keeps the old wording', () => {
+test('exit 1 with nothing failing and NO slow lines keeps the old wording', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -241,7 +242,7 @@ test('exit 1 with nothing failing and NO slow lines keeps the old wording', () =
       ].join('\n'),
       exit: 1,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assertDigest(
       r.digest,
       `[${path.basename(root)}] 3/3 green, 0 failing (${WALL}) (${KEEP_SHOW}): alpha`,
@@ -250,9 +251,9 @@ test('exit 1 with nothing failing and NO slow lines keeps the old wording', () =
       'the slow-gate arm keys on the SLOW lines, not merely on exit != 0 with 0 failing');
     assert.strictEqual(r.code, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('an ESCAPE alongside a slow trip is never captioned "not a test failure"', () => {
+test('an ESCAPE alongside a slow trip is never captioned "not a test failure"', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -264,15 +265,15 @@ test('an ESCAPE alongside a slow trip is never captioned "not a test failure"', 
       ].join('\n'),
       exit: 1,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.ok(!r.digest.includes('SLOW GATE'),
       'an escape is exit != 0 with 0 failing and no ✖ (Nms) line, so it lands in this same arm: telling '
       + 'a hand "not a test failure — do not re-run" over a genuine escape is the ticket\'s own lie in reverse');
     assert.strictEqual(r.code, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('a stale-allowlist-only trip is named a slow-gate trip too, not left as bare "0 failing"', () => {
+test('a stale-allowlist-only trip is named a slow-gate trip too, not left as bare "0 failing"', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -283,7 +284,7 @@ test('a stale-allowlist-only trip is named a slow-gate trip too, not left as bar
       ].join('\n'),
       exit: 1,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assertDigest(
       r.digest,
       `[${path.basename(root)}] 3/3 green, 0 failing (${KEEP_SHOW}) — SLOW GATE (not a test failure): `
@@ -294,9 +295,9 @@ test('a stale-allowlist-only trip is named a slow-gate trip too, not left as bar
     );
     assert.strictEqual(r.code, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('many offenders: the LIST is capped, so the do-not-re-run instruction always survives', () => {
+test('many offenders: the LIST is capped, so the do-not-re-run instruction always survives', ahead(async () => {
   const root = mkRoot();
   try {
     const names = ['alpha waits on a real timer', 'beta polls a lock', 'gamma sleeps',
@@ -308,16 +309,16 @@ test('many offenders: the LIST is capped, so the do-not-re-run instruction alway
       ].join('\n'),
       exit: 1,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.ok(r.digest.endsWith('do not re-run, name it in your report'),
       'the instruction is the TAIL, and a character cap slices the tail: many offenders is exactly the '
       + 'box-load case the sentence describes, so it may not be what falls off');
     assert.ok(r.digest.includes('; +2 more'), 'the overflow is counted rather than silently dropped');
     assert.strictEqual(r.code, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('a slow-gate trip PRESERVES its run, so the offenders the digest cut are still readable', () => {
+test('a slow-gate trip PRESERVES its run, so the offenders the digest cut are still readable', ahead(async () => {
   const root = mkRoot();
   try {
     const names = ['alpha waits on a real timer', 'beta polls a lock', 'gamma sleeps',
@@ -329,7 +330,7 @@ test('a slow-gate trip PRESERVES its run, so the offenders the digest cut are st
       ].join('\n'),
       exit: 1,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.ok(r.digest.includes('; +1 more'),
       `ENTER: fewer than four offenders and the digest cuts nothing, so this pins no loss; got: ${r.digest}`);
     assert.match(r.digest, new RegExp(`\\(${KEEP_RE}\\)`),
@@ -339,41 +340,41 @@ test('a slow-gate trip PRESERVES its run, so the offenders the digest cut are st
     assert.ok(r.kept.includes(names[3]), 'the preserved body carries the offender the digest dropped');
     assert.strictEqual(r.code, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('an EMPTY tree is refused and the runner is never spawned', () => {
+test('an EMPTY tree is refused and the runner is never spawned', ahead(async () => {
   // The shape a caller produces by templating an unset variable, `{"tree":"$WT"}`.
   // Falling through to the root here would hand a caller who asked about a
   // worktree a real, current, green number about master.
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 3 pass, 0 fail, 3 tests');", exit: 0 });
-    const r = run(root, JSON.stringify({ tree: '' }));
+    const r = await run(root, JSON.stringify({ tree: '' }));
     assert.strictEqual(r.code, 1);
     assert.strictEqual(r.digest, `[${path.basename(root)}] refused, nothing measured: not a worktree of this repo — (empty)`);
     assert.strictEqual(stubRecord(root), null, 'nothing may be measured on the refusal path');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('a tree outside this repo is refused and the runner is never spawned', () => {
+test('a tree outside this repo is refused and the runner is never spawned', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 3 pass, 0 fail, 3 tests');", exit: 0 });
-    const r = run(root, JSON.stringify({ tree: '/nope' }));
+    const r = await run(root, JSON.stringify({ tree: '/nope' }));
     assert.strictEqual(r.code, 1);
     assert.strictEqual(r.digest, `[${path.basename(root)}] refused, nothing measured: not a worktree of this repo — /nope`);
     assert.strictEqual(stubRecord(root), null, 'nothing may be measured on the refusal path');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('the runner inherits the ROOT\'s lock dir, so every checkout shares one mutex', () => {
+test('the runner inherits the ROOT\'s lock dir, so every checkout shares one mutex', ahead(async () => {
   // A lock relative to the MEASURED tree gives each worktree its own mutex,
   // which excludes nothing: two suites then reach the port-binding tests
   // together and deadlock at 0% CPU.
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.strictEqual(r.code, 0, `ENTER: the run must have succeeded, got: ${r.digest}`);
     const rec = stubRecord(root);
     assert.ok(rec, 'the stub must have run');
@@ -383,9 +384,9 @@ test('the runner inherits the ROOT\'s lock dir, so every checkout shares one mut
     assert.strictEqual(rec.noteFd, '3', 'and writes its queue notes to the fd the wrapper forwards live');
     assert.strictEqual(rec.cwd, root, 'the runner runs in the measured tree');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('a queue note the runner writes to its note fd reaches the wrapper\'s stderr ahead of the digest', () => {
+test('a queue note the runner writes to its note fd reaches the wrapper\'s stderr ahead of the digest', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -393,20 +394,20 @@ test('a queue note the runner writes to its note fd reaches the wrapper\'s stder
         + " console.log('TOTALS: 1 pass, 0 fail, 1 tests');",
       exit: 0,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.strictEqual(r.code, 0, `ENTER: the run must have succeeded, got: ${r.stderr}`);
     const lines = r.stderr.split('\n').filter((l) => l.trim());
     assert.deepStrictEqual(lines.slice(0, -1), ['run-tests: queued behind pid 77 (running 0:05)'],
       `the queued line must reach the dispatcher's stderr pipe, where the status ping reads it; got ${JSON.stringify(r.stderr)}`);
     assert.match(r.digest, /green/, 'and the digest is still the last line');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('a runner that prints no TOTALS is reported as "nothing measured", never as green', () => {
+test('a runner that prints no TOTALS is reported as "nothing measured", never as green', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.error('boom: cannot start');", exit: 7 });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.strictEqual(r.code, 7, 'the runner\'s own exit code is the verdict');
     assert.ok(r.digest.startsWith(`[${path.basename(root)}] no "TOTALS:`), r.digest);
     assert.match(r.digest, new RegExp(`\\(${KEEP_RE}\\)`),
@@ -414,16 +415,16 @@ test('a runner that prints no TOTALS is reported as "nothing measured", never as
     assert.ok(r.digest.includes('boom: cannot start'),
       'the runner\'s last line is the only diagnosis the seat gets');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('a lock refusal reaches the seat WHOLE — the order is what the exec exists to deliver', () => {
+test('a lock refusal reaches the seat WHOLE — the order is what the exec exists to deliver', ahead(async () => {
   const root = mkRoot();
   try {
     const refusal = 'run-tests: another suite run is already going (pid 1234567, running 12:05 of a'
       + ' ~9 min suite) - waited 90 min; re-emit the command, it queues behind the holder. Parts of this'
       + ' suite bind real ports, so a second run deadlocks both; if it is wedged: kill 1234567 && rm -rf /x/y';
     writeStub(root, { body: `console.error(${JSON.stringify(refusal)});`, exit: 1 });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.strictEqual(r.code, 1, 'a refusal is not a green');
     assert.ok(r.digest.startsWith('another suite run is already going (pid 1234567, running 12:05 of a ~9 min suite)'
       + ' - waited 90 min; re-emit the command, it queues behind the holder.'),
@@ -436,20 +437,20 @@ test('a lock refusal reaches the seat WHOLE — the order is what the exec exist
     assert.ok(!r.digest.startsWith(`[${path.basename(root)}] no "TOTALS:`),
       `the refusal must not be wrapped as an unexplained failure; got ${JSON.stringify(r.digest)}`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('a runner that executed ZERO tests is a failure, not a 0/0 green', () => {
+test('a runner that executed ZERO tests is a failure, not a 0/0 green', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 0 pass, 0 fail, 0 tests');", exit: 0 });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.strictEqual(r.code, 1, 'exit 0 here would report a green over a run that verified nothing');
     assertDigest(r.digest,
       `[${path.basename(root)}] runner executed ZERO tests (exit 0) (${KEEP_SHOW})`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('a long failing list is CUT, so the digest fits what the dispatcher returns', () => {
+test('a long failing list is CUT, so the digest fits what the dispatcher returns', ahead(async () => {
   // replyStderr hands back a bounded slice of the last stderr line. An uncut
   // list would be truncated by the dispatcher instead, past the point where the
   // counts at the head are still readable.
@@ -460,7 +461,7 @@ test('a long failing list is CUT, so the digest fits what the dispatcher returns
       body: [...names, "console.log('TOTALS: 0 pass, 40 fail, 40 tests');"].join('\n'),
       exit: 1,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.strictEqual(r.code, 1);
     assert.strictEqual(r.digest.length, 180, `the failing line is cut to 180, got ${r.digest.length}`);
     assert.ok(new RegExp(`^\\[${path.basename(root)}\\] 0/40 green, 40 failing \\(${WALL_RE}\\) `
@@ -468,7 +469,7 @@ test('a long failing list is CUT, so the digest fits what the dispatcher returns
     'the counts, the duration and the preserved PATH survive the cut — a truncated name is still '
       + 'recoverable from the file, a truncated path from nothing');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const DOT_RED = [
   "console.log('.....X');",
@@ -484,11 +485,11 @@ const DOT_RED = [
   "console.log('TOTALS: 5 pass, 1 fail, 6 tests');",
 ].join('\n');
 
-test('keep: a failing run preserves the assertion text, diff and stack it produced', () => {
+test('keep: a failing run preserves the assertion text, diff and stack it produced', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: DOT_RED, exit: 1 });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.ok(r.kept !== null, 'a red run preserved nothing: the shipped grant emits 180 chars and '
       + 'the evidence behind them exists nowhere else');
     assert.match(r.kept, /^ *✖ the failing subtest \(1\.3ms\)$/m, 'the failing row is not in the file');
@@ -501,38 +502,38 @@ test('keep: a failing run preserves the assertion text, diff and stack it produc
     assert.match(r.kept, /^# count: 5\/6 green, 1 failing \(exit 1\)$/m,
       'the dump does not carry the verdict it is evidence for');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('keep: the dump lands outside the measured tree, under CLODEX_HOME', () => {
+test('keep: the dump lands outside the measured tree, under CLODEX_HOME', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: DOT_RED, exit: 1 });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.ok(r.kept !== null, 'ENTER: nothing was preserved, so there is no location to judge');
     assert.ok(!fs.existsSync(path.join(root, 'test-failures')),
       'the dump landed INSIDE the measured tree, which is a worktree the loop removes under it');
     assert.match(r.digest, new RegExp(`\\(${KEEP_RE}\\)`),
       `the digest must name the file or nobody can find it; got ${r.digest}`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('keep: a green run leaves the red it followed in place and names no file', () => {
+test('keep: a green run leaves the red it followed in place and names no file', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: DOT_RED, exit: 1 });
-    const red = run(root, '{}');
+    const red = await run(root, '{}');
     assert.ok(red.kept !== null, 'ENTER: the red run preserved nothing, so the green arm below '
       + 'has no evidence to keep');
 
     writeStub(root, { body: "console.log('TOTALS: 6 pass, 0 fail, 6 tests');", exit: 0 });
-    const green = run(root, '{}');
+    const green = await run(root, '{}');
     assertDigest(green.digest, `[${path.basename(root)}] 6/6 green (${WALL})`,
       'the green line gained a path: it would point at evidence about a DIFFERENT run');
     assert.strictEqual(fs.readFileSync(red.keptPath, 'utf8'), red.kept,
       'the green run moved or rewrote the log the red run named');
     assert.deepStrictEqual(green.logs, red.logs, 'the green run touched the failure logs');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 function redBody(name) {
   return [
@@ -542,14 +543,14 @@ function redBody(name) {
   ].join('\n');
 }
 
-test('keep: two seats\' failing runs each keep their own log, at the path each reply names', () => {
+test('keep: two seats\' failing runs each keep their own log, at the path each reply names', ahead(async () => {
   const root = mkRoot();
   const home = path.join(root, 'shared-home');
   try {
     writeStub(root, { body: redBody('ALPHA seat-a own failure'), exit: 1 });
-    const a = run(root, '{}', { home, seat: 'seat-a' });
+    const a = await run(root, '{}', { home, seat: 'seat-a' });
     writeStub(root, { body: redBody('BRAVO seat-b own failure'), exit: 1 });
-    const b = run(root, '{}', { home, seat: 'seat-b' });
+    const b = await run(root, '{}', { home, seat: 'seat-b' });
     assert.ok(a.keptPath && b.keptPath, `ENTER: a reply named no file: ${a.digest} / ${b.digest}`);
     assert.notStrictEqual(a.keptPath, b.keptPath, 'both replies named the same file');
     assert.match(a.keptPath, /\/test-failures\/seat-a\/[0-9a-f-]{36}\.txt$/);
@@ -560,40 +561,40 @@ test('keep: two seats\' failing runs each keep their own log, at the path each r
     assert.match(aNow, /^# seat: {2}seat-a$/m);
     assert.match(fs.readFileSync(b.keptPath, 'utf8'), /BRAVO seat-b own failure/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('keep: a green run by seat B leaves seat A\'s log where A\'s reply named it', () => {
+test('keep: a green run by seat B leaves seat A\'s log where A\'s reply named it', ahead(async () => {
   const root = mkRoot();
   const home = path.join(root, 'shared-home');
   try {
     writeStub(root, { body: redBody('ALPHA seat-a own failure'), exit: 1 });
-    const a = run(root, '{}', { home, seat: 'seat-a' });
+    const a = await run(root, '{}', { home, seat: 'seat-a' });
     assert.ok(a.kept !== null, `ENTER: seat A preserved nothing: ${a.digest}`);
     writeStub(root, { body: "console.log('TOTALS: 6 pass, 0 fail, 6 tests');", exit: 0 });
-    const b = run(root, '{}', { home, seat: 'seat-b' });
+    const b = await run(root, '{}', { home, seat: 'seat-b' });
     assert.match(b.digest, /6\/6 green/, 'ENTER: seat B\'s run was not green');
     assert.ok(fs.existsSync(a.keptPath), 'seat B\'s green run removed seat A\'s log');
     assert.strictEqual(fs.readFileSync(a.keptPath, 'utf8'), a.kept, 'seat B\'s green run rewrote seat A\'s log');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 for (const seat of ['../escape', '..', '.', 'a/b', 'x'.repeat(65), 'sp ace']) {
-  test(`keep: an unsafe seat name ${JSON.stringify(seat.slice(0, 12))} lands in the @none folder, never joined raw`, () => {
+  test(`keep: an unsafe seat name ${JSON.stringify(seat.slice(0, 12))} lands in the @none folder, never joined raw`, ahead(async () => {
     const root = mkRoot();
     const home = path.join(root, 'shared-home');
     try {
       writeStub(root, { body: DOT_RED, exit: 1 });
-      const r = run(root, '{}', { home, seat });
+      const r = await run(root, '{}', { home, seat });
       assert.ok(r.keptPath, `ENTER: nothing named: ${r.digest}`);
       assert.strictEqual(path.dirname(r.keptPath), path.join(home, '.clodex', 'test-failures', '@none'));
       assert.deepStrictEqual(fs.readdirSync(path.join(home, '.clodex')).filter((n) => n !== 'logs'), ['test-failures'],
         'a file landed outside test-failures');
       assert.deepStrictEqual(fs.readdirSync(r.keepDir), ['@none']);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
-  });
+  }));
 }
 
-test('keep: a failing run prunes its own seat folder to the newest 5, keeping the file it wrote', () => {
+test('keep: a failing run prunes its own seat folder to the newest 5, keeping the file it wrote', ahead(async () => {
   const root = mkRoot();
   const home = path.join(root, 'shared-home');
   try {
@@ -609,35 +610,35 @@ test('keep: a failing run prunes its own seat folder to the newest 5, keeping th
     }
     fs.writeFileSync(path.join(fails, 'seat-a', 'notes.md'), 'not a log\n');
     writeStub(root, { body: DOT_RED, exit: 1 });
-    const r = run(root, '{}', { home, seat: 'seat-a' });
+    const r = await run(root, '{}', { home, seat: 'seat-a' });
     assert.ok(r.kept !== null, `ENTER: nothing preserved: ${r.digest}`);
     assert.deepStrictEqual(fs.readdirSync(path.join(fails, 'seat-a')).sort(),
       [path.basename(r.keptPath), 'notes.md', 'old-2.txt', 'old-3.txt', 'old-4.txt', 'old-5.txt'].sort(),
       'seat A\'s folder is not its newest four plus the file just written, older by mtime than all of them');
     assert.strictEqual(fs.readdirSync(path.join(fails, 'seat-b')).length, 6, 'the prune reached another seat\'s folder');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('keep: a lock refusal preserves nothing and destroys nothing — it measured nothing', () => {
+test('keep: a lock refusal preserves nothing and destroys nothing — it measured nothing', ahead(async () => {
   const root = mkRoot();
   const home = path.join(root, 'shared-home');
   try {
     writeStub(root, { body: DOT_RED, exit: 1 });
-    const red = run(root, '{}', { home });
+    const red = await run(root, '{}', { home });
     assert.ok(red.kept !== null, 'ENTER: nothing was preserved for the refusal to threaten');
 
     const refusal = 'run-tests: another suite run is already going (pid 1234567, running 2:05) -'
       + ' waited 90 min; re-emit the command, it queues behind the holder.';
     writeStub(root, { body: `console.error(${JSON.stringify(refusal)});`, exit: 1 });
-    const r = run(root, '{}', { home });
+    const r = await run(root, '{}', { home });
     assert.ok(r.digest.includes('it queues behind the holder'), 'ENTER: this is not the refusal arm');
     assert.deepStrictEqual(r.logs, red.logs,
       'a refused run rewrote the logs: it ran no tests, so anything it writes replaces real '
       + 'evidence with the text of a run that never started');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('keep: output with no `Failed tests:` block falls back to a raw tail, never to empty', () => {
+test('keep: output with no `Failed tests:` block falls back to a raw tail, never to empty', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -648,13 +649,13 @@ test('keep: output with no `Failed tests:` block falls back to a raw tail, never
       ].join('\n'),
       exit: 1,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.ok(r.kept !== null, 'an unrecognised reporter cost the evidence entirely');
     assert.match(r.kept, /a failure described in its own words/,
       'the raw tail did not survive, so the file is a confident silence');
     assert.match(r.kept, /raw tail follows/, 'and it does not say that it is a fallback');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 function rawTailOf(kept) {
   const at = kept.indexOf('raw tail follows');
@@ -662,7 +663,7 @@ function rawTailOf(kept) {
   return kept.slice(at);
 }
 
-test('keep: a FAIL row far above the raw tail survives, with its indented continuation', () => {
+test('keep: a FAIL row far above the raw tail survives, with its indented continuation', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -675,7 +676,7 @@ test('keep: a FAIL row far above the raw tail survives, with its indented contin
       ].join('\n'),
       exit: 1,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.ok(r.kept !== null, 'ENTER: nothing was preserved');
     const tail = rawTailOf(r.kept);
     assert.ok(!tail.includes('FAIL test/a.test.js'), 'ENTER: the row sits inside the tail window');
@@ -685,9 +686,9 @@ test('keep: a FAIL row far above the raw tail survives, with its indented contin
       'the continuation line carrying the failure detail was dropped');
     assert.match(tail, /^TOTALS: 2400 pass, 1 fail, 2401 tests$/m, 'the raw tail lost its TOTALS line');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('keep: a `not ok` row 1000 lines above the raw tail survives in the failing-rows section', () => {
+test('keep: a `not ok` row 1000 lines above the raw tail survives in the failing-rows section', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -698,13 +699,13 @@ test('keep: a `not ok` row 1000 lines above the raw tail survives in the failing
       ].join('\n'),
       exit: 1,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.ok(r.kept !== null, 'ENTER: nothing was preserved');
     const tail = rawTailOf(r.kept);
     assert.ok(!tail.includes('not ok 7 - name'), 'ENTER: the row sits inside the tail window');
     assert.match(r.kept, /^not ok 7 - name$/m, 'the `not ok` row far above the tail was lost');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 test('failureRows: a row keeps its indented continuation, stops at the next flush line', () => {
   const { failureRows } = require(SCRIPT);
@@ -718,7 +719,7 @@ test('failureRows: a row keeps its indented continuation, stops at the next flus
 
 const OVER_CAP_FAILS = 2100;
 
-test('keep: an over-cap failing section is CUT, and what survives is its EARLIEST rows', () => {
+test('keep: an over-cap failing section is CUT, and what survives is its EARLIEST rows', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -729,7 +730,7 @@ test('keep: an over-cap failing section is CUT, and what survives is its EARLIES
       ].join('\n'),
       exit: 1,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.ok(r.kept !== null, 'ENTER: nothing was preserved, so there is no reduction to judge');
     const rows = keptIndices(r.kept, /^ *✖ fail-row-(\d+) \(/gm);
     assert.strictEqual(rows.length, 1999,
@@ -743,11 +744,11 @@ test('keep: an over-cap failing section is CUT, and what survives is its EARLIES
     assert.match(r.kept, /^## \(\d+ further failure lines dropped\)$/m,
       'the section was cut without saying so, which reads as a complete failure list');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const OVER_CAP_DIAG = 500;
 
-test('keep: an over-cap diagnostics section keeps BOTH ends and drops its middle', () => {
+test('keep: an over-cap diagnostics section keeps BOTH ends and drops its middle', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -759,7 +760,7 @@ test('keep: an over-cap diagnostics section keeps BOTH ends and drops its middle
       ].join('\n'),
       exit: 1,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.ok(r.kept !== null, 'ENTER: nothing was preserved, so there is no reduction to judge');
     const diag = keptIndices(r.kept, /^diag-(\d+)-end$/gm);
     assert.strictEqual(diag.length, 400,
@@ -776,11 +777,11 @@ test('keep: an over-cap diagnostics section keeps BOTH ends and drops its middle
     assert.match(r.kept, /^ *✖ the failing subtest \(1\.3ms\)$/m,
       'the diagnostics cap reached the failing rows, which are buffered apart from it');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const OVER_CAP_RAW = 500;
 
-test('keep: an over-cap raw fallback keeps the LATEST lines, never the opening ones', () => {
+test('keep: an over-cap raw fallback keeps the LATEST lines, never the opening ones', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -790,7 +791,7 @@ test('keep: an over-cap raw fallback keeps the LATEST lines, never the opening o
       ].join('\n'),
       exit: 1,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.ok(r.kept !== null, 'ENTER: nothing was preserved, so there is no reduction to judge');
     assert.match(r.kept, /raw tail follows/, 'ENTER: this is not the raw-fallback arm');
     const raw = keptIndices(r.kept, /^raw-(\d+)-end$/gm);
@@ -805,9 +806,9 @@ test('keep: an over-cap raw fallback keeps the LATEST lines, never the opening o
     assert.match(r.kept, /^## \(\d+ earlier lines dropped\)$/m,
       'the tail was cut without saying so, which reads as the whole of the run');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('the runner\'s stdout is never forwarded — the seat gets one stderr line', () => {
+test('the runner\'s stdout is never forwarded — the seat gets one stderr line', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, {
@@ -817,11 +818,11 @@ test('the runner\'s stdout is never forwarded — the seat gets one stderr line'
       ].join('\n'),
       exit: 0,
     });
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.strictEqual(r.stdout, '', 'forwarding the runner\'s stdout would blow the def\'s maxBytes');
     assertDigest(r.digest, `[${path.basename(root)}] 2/2 green (${WALL})`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const SCRIPT_TEXT = fs.readFileSync(SCRIPT, 'utf8');
 
@@ -856,7 +857,7 @@ function put(root, rel, body) {
 
 const EMPTY_TEST = "require('node:test').test('x', () => {});\n";
 
-test('a HEAD that moves while the runner queues is named on the digest', () => {
+test('a HEAD that moves while the runner queues is named on the digest', ahead(async () => {
   const root = mkRoot();
   try {
     const commit = "require('child_process').execFileSync('git', ['-C', process.cwd(), '-c', 'user.email=t@t',"
@@ -866,14 +867,14 @@ test('a HEAD that moves while the runner queues is named on the digest', () => {
     git(root, 'init', '-q', '-b', 'master');
     git(root, 'add', '-A');
     git(root, 'commit', '-qm', 'base');
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     const moved = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     assert.strictEqual(r.code, 0, `ENTER: the run must have succeeded, got: ${r.digest}`);
     assertDigest(r.digest, `[${path.basename(root)}] 1/1 green (${WALL}) (HEAD moved to ${moved.slice(0, 9)}`
       + ' during the queue; the suite measured the tree at its start)',
       'a digest read against a HEAD that moved under it must say so');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 function mkBranchRepo(root, { extraOnMaster = {}, onBranch = () => {}, stub = {} } = {}) {
   writeStub(root, { body: stub.body || "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: stub.exit ?? 0 });
@@ -886,18 +887,19 @@ function mkBranchRepo(root, { extraOnMaster = {}, onBranch = () => {}, stub = {}
   onBranch({ put: (rel, body) => put(root, rel, body), git: (...a) => git(root, ...a) });
 }
 
-test('scope: the default passes NO positional args — today\'s full run, byte for byte', () => {
+test('scope: the default passes NO positional args — today\'s full run, byte for byte', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, { onBranch: ({ put: p }) => p('test/alpha.test.js', `${EMPTY_TEST}// edited\n`) });
-    const rec = (() => { run(root, '{}'); return stubRecord(root); })();
+    await run(root, '{}');
+    const rec = stubRecord(root);
     assert.deepStrictEqual(rec.argv, ['--reporter=dot'],
       'a default-scope run must still sweep: one positional arg turns off the suite lock');
     assert.strictEqual(rec.lock, null, 'and it must not set the force-lock override');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: the argv is exactly changed ∪ by-subject ∪ scanners, and nothing else', () => {
+test('scope own: the argv is exactly changed ∪ by-subject ∪ scanners, and nothing else', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -924,7 +926,7 @@ test('scope own: the argv is exactly changed ∪ by-subject ∪ scanners, and no
         p('test/untracked.test.js', EMPTY_TEST);
       },
     });
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     const rec = stubRecord(root);
     assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
     assert.ok(rec.argv.includes('test/widget-require.test.js'),
@@ -951,9 +953,9 @@ test('scope own: the argv is exactly changed ∪ by-subject ∪ scanners, and no
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 5} files: `
       + '2 changed, 3 by subject, ' + `${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: a test file the branch DELETED is not handed to the runner', () => {
+test('scope own: a test file the branch DELETED is not handed to the runner', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -963,7 +965,7 @@ test('scope own: a test file the branch DELETED is not handed to the runner', ()
         g('commit', '-qm', 'drop a test');
       },
     });
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     const rec = stubRecord(root);
     assert.ok(rec, 'ENTER: the runner never ran');
     assert.ok(!rec.argv.includes('test/deleted.test.js'),
@@ -973,9 +975,9 @@ test('scope own: a test file the branch DELETED is not handed to the runner', ()
       + `0 changed, 0 by subject, ${OWN_SCANNERS.length} scanners`,
       'a branch with changes but an empty computed set still reports the scanner floor it ran');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: a fixture test file the branch ADDS is a subject, never a test to run', () => {
+test('scope own: a fixture test file the branch ADDS is a subject, never a test to run', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -987,7 +989,7 @@ test('scope own: a fixture test file the branch ADDS is a subject, never a test 
         g('commit', '-qm', 'add a fixture and its reader');
       },
     });
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     const rec = stubRecord(root);
     assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
     assert.deepStrictEqual(rec.argv, [
@@ -999,9 +1001,9 @@ test('scope own: a fixture test file the branch ADDS is a subject, never a test 
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
       + `1 changed, 0 by subject, ${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: a fixture test file the branch EDITS selects its reader by subject', () => {
+test('scope own: a fixture test file the branch EDITS selects its reader by subject', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1015,15 +1017,15 @@ test('scope own: a fixture test file the branch EDITS selects its reader by subj
         g('commit', '-aqm', 'edit the fixture');
       },
     });
-    run(root, '{"scope":"own"}');
+    await run(root, '{"scope":"own"}');
     const rec = stubRecord(root);
     assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
     assert.deepStrictEqual(rec.argv, ['--reporter=dot', 'test/reads-fixture.test.js', ...OWN_SCANNERS],
       'the edited fixture is the reader\'s subject, not a test of its own');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: twelve long slow advisories keep the digest head and a bounded length', () => {
+test('scope own: twelve long slow advisories keep the digest head and a bounded length', ahead(async () => {
   const root = mkRoot();
   try {
     const advisories = Array.from({ length: 12 }, (_, i) => `console.log(${JSON.stringify(
@@ -1036,7 +1038,7 @@ test('scope own: twelve long slow advisories keep the digest head and a bounded 
         g('commit', '-qm', 'branch work');
       },
     });
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     assert.strictEqual(r.code, 0);
     assert.ok(r.digest.startsWith(`[${path.basename(root)}] own: 12/12 green (`), r.digest.slice(0, 120));
     const i = r.digest.indexOf('SLOW(advisory)');
@@ -1046,7 +1048,7 @@ test('scope own: twelve long slow advisories keep the digest head and a bounded 
     assert.strictEqual(r.digest.split('SLOW(advisory)').length - 1, 3);
     assert.ok(r.digest.endsWith('9002ms; +9 more'), r.digest.slice(-80));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const NON_JS_CASES = [
   {
@@ -1082,7 +1084,7 @@ const NON_JS_CASES = [
 ];
 
 for (const c of NON_JS_CASES) {
-  test(`scope own: a branch changing only ${c.what} selects the test that names it`, () => {
+  test(`scope own: a branch changing only ${c.what} selects the test that names it`, ahead(async () => {
     const root = mkRoot();
     try {
       mkBranchRepo(root, {
@@ -1097,7 +1099,7 @@ for (const c of NON_JS_CASES) {
           g('commit', '-aqm', 'branch work');
         },
       });
-      const r = run(root, '{"scope":"own"}');
+      const r = await run(root, '{"scope":"own"}');
       const rec = stubRecord(root);
       assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
       assert.ok(rec.argv.includes(c.picks),
@@ -1112,10 +1114,10 @@ for (const c of NON_JS_CASES) {
         `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
         + `0 changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
-  });
+  }));
 }
 
-test('scope own: a root-level policy file is no subject — every branch edits CHANGELOG.md', () => {
+test('scope own: a root-level policy file is no subject — every branch edits CHANGELOG.md', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1132,7 +1134,7 @@ test('scope own: a root-level policy file is no subject — every branch edits C
         g('commit', '-aqm', 'branch work');
       },
     });
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     const rec = stubRecord(root);
     assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
     assert.ok(!rec.argv.includes('test/mentions-changelog.test.js'),
@@ -1146,9 +1148,9 @@ test('scope own: a root-level policy file is no subject — every branch edits C
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
       + `0 changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: a test reading a changed source through path.join segments is selected by subject', () => {
+test('scope own: a test reading a changed source through path.join segments is selected by subject', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1162,7 +1164,7 @@ test('scope own: a test reading a changed source through path.join segments is s
         g('commit', '-aqm', 'branch work');
       },
     });
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     const rec = stubRecord(root);
     assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
     assert.ok(rec.argv.includes('test/joins-app.test.js'),
@@ -1174,10 +1176,10 @@ test('scope own: a test reading a changed source through path.join segments is s
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
       + `0 changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 for (const [changed, quoterSelected] of [['web-dist/index.html', false], ['renderer/index.html', true]]) {
-  test(`scope own: ${changed} ${quoterSelected ? 'selects' : 'does not select'} a test quoting its bare basename`, () => {
+  test(`scope own: ${changed} ${quoterSelected ? 'selects' : 'does not select'} a test quoting its bare basename`, ahead(async () => {
     const root = mkRoot();
     try {
       mkBranchRepo(root, {
@@ -1193,7 +1195,7 @@ for (const [changed, quoterSelected] of [['web-dist/index.html', false], ['rende
           g('commit', '-aqm', 'branch work');
         },
       });
-      const r = run(root, '{"scope":"own"}');
+      const r = await run(root, '{"scope":"own"}');
       const rec = stubRecord(root);
       assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
       assert.ok(rec.argv.includes('test/names-changed.test.js'),
@@ -1211,10 +1213,10 @@ for (const [changed, quoterSelected] of [['web-dist/index.html', false], ['rende
         + `${OWN_SCANNERS.length + bySubject} files: 0 changed, ${bySubject} by subject, `
         + `${OWN_SCANNERS.length} scanners`);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
-  });
+  }));
 }
 
-test('scope own: a non-.js subject pinned through path.join segments is selected by its quoted file name', () => {
+test('scope own: a non-.js subject pinned through path.join segments is selected by its quoted file name', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1230,7 +1232,7 @@ test('scope own: a non-.js subject pinned through path.join segments is selected
         g('commit', '-aqm', 'branch work');
       },
     });
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     const rec = stubRecord(root);
     assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
     assert.ok(rec.argv.includes('test/pins-thing.test.js'),
@@ -1244,7 +1246,7 @@ test('scope own: a non-.js subject pinned through path.join segments is selected
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
       + `0 changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 for (const [changed, readers] of [
   ['docs/architecture.md', ['test/help-corpus.test.js', 'test/help-panel.test.js']],
@@ -1253,7 +1255,7 @@ for (const [changed, readers] of [
   ['docs/notes/n.md', ['test/help-corpus.test.js']],
   ['resources/x/thing.md', []],
 ]) {
-  test(`scope own: a changed ${changed} selects the docs corpus tests that read its directory`, () => {
+  test(`scope own: a changed ${changed} selects the docs corpus tests that read its directory`, ahead(async () => {
     const root = mkRoot();
     try {
       mkBranchRepo(root, {
@@ -1269,7 +1271,7 @@ for (const [changed, readers] of [
           g('commit', '-aqm', 'branch work');
         },
       });
-      const r = run(root, '{"scope":"own"}');
+      const r = await run(root, '{"scope":"own"}');
       const rec = stubRecord(root);
       assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
       const corpus = ['test/help-corpus.test.js', 'test/help-panel.test.js', 'test/module-map-fresh.test.js'];
@@ -1279,10 +1281,10 @@ for (const [changed, readers] of [
         `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + readers.length} files: `
         + `0 changed, ${readers.length} by subject, ${OWN_SCANNERS.length} scanners`);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
-  });
+  }));
 }
 
-test('scope own: a deleted docs/x.md still selects the docs corpus tests that read its directory', () => {
+test('scope own: a deleted docs/x.md still selects the docs corpus tests that read its directory', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1294,7 +1296,7 @@ test('scope own: a deleted docs/x.md still selects the docs corpus tests that re
       },
       onBranch: ({ git: g }) => { g('rm', '-q', 'docs/x.md'); g('commit', '-qm', 'delete'); },
     });
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     const rec = stubRecord(root);
     assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
     const corpus = ['test/help-corpus.test.js', 'test/help-panel.test.js', 'test/module-map-fresh.test.js'];
@@ -1303,7 +1305,7 @@ test('scope own: a deleted docs/x.md still selects the docs corpus tests that re
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 2} files: `
       + `0 changed, 2 by subject, ${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 for (const [tree, changed, reader] of [
   ['test/', 'test/x.test.js', 'test/engine-isolation.test.js'],
@@ -1363,7 +1365,7 @@ for (const [label, change] of [
   ['edited', ({ put: p, git: g }) => { p('test/x.test.js', `${EMPTY_TEST}// edited\n`); g('commit', '-aqm', 'edit'); }],
   ['deleted', ({ git: g }) => { g('rm', '-q', 'test/x.test.js'); g('commit', '-qm', 'delete'); }],
 ]) {
-  test(`scope own: a ${label} test/x.test.js selects test/engine-isolation.test.js, which scans every test file`, () => {
+  test(`scope own: a ${label} test/x.test.js selects test/engine-isolation.test.js, which scans every test file`, ahead(async () => {
     const root = mkRoot();
     try {
       mkBranchRepo(root, {
@@ -1374,7 +1376,7 @@ for (const [label, change] of [
         },
         onBranch: change,
       });
-      const r = run(root, '{"scope":"own"}');
+      const r = await run(root, '{"scope":"own"}');
       const rec = stubRecord(root);
       assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
       const own = label === 'edited' ? ['test/x.test.js'] : [];
@@ -1383,7 +1385,7 @@ for (const [label, change] of [
         `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + own.length + 1} files: `
         + `${own.length} changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
-  });
+  }));
 }
 
 const LOOP_VERIFY_SPLIT = [
@@ -1403,7 +1405,7 @@ const LOOP_VERIFY_SPLIT = [
 ];
 
 for (const changed of ['team-tickets.js', 'session-manager.js', 'suite-client.js']) {
-  test(`scope own: a changed ${changed} selects all 13 ticket-loop-verify files, whose requires sit in a helper the pool never reads`, () => {
+  test(`scope own: a changed ${changed} selects all 13 ticket-loop-verify files, whose requires sit in a helper the pool never reads`, ahead(async () => {
     const root = mkRoot();
     try {
       mkBranchRepo(root, {
@@ -1413,15 +1415,15 @@ for (const changed of ['team-tickets.js', 'session-manager.js', 'suite-client.js
         },
         onBranch: ({ put: p, git: g }) => { p(changed, 'module.exports = 2;\n'); g('commit', '-aqm', 'edit'); },
       });
-      run(root, '{"scope":"own"}');
+      await run(root, '{"scope":"own"}');
       const rec = stubRecord(root);
       assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
       assert.deepStrictEqual(rec.argv, ['--reporter=dot', ...LOOP_VERIFY_SPLIT, ...OWN_SCANNERS]);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
-  });
+  }));
 }
 
-test('scope own: a file moved from renderer/ to plugins/ selects the readers of both trees', () => {
+test('scope own: a file moved from renderer/ to plugins/ selects the readers of both trees', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1437,16 +1439,16 @@ test('scope own: a file moved from renderer/ to plugins/ selects the readers of 
         g('commit', '-qm', 'move');
       },
     });
-    run(root, '{"scope":"own"}');
+    await run(root, '{"scope":"own"}');
     const rec = stubRecord(root);
     assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
     assert.ok(rec.argv.includes('test/plugin-style.test.js'), 'ENTER: the new path selected its tree');
     assert.ok(rec.argv.includes('test/renderer-event-arity.test.js'),
       'a rename lists only the new path unless --no-renames, so the tree the file left would select nothing');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: a changed file outside every tree selects no tree reader', () => {
+test('scope own: a changed file outside every tree selects no tree reader', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1458,14 +1460,14 @@ test('scope own: a changed file outside every tree selects no tree reader', () =
       },
       onBranch: ({ put: p, git: g }) => { p('build/icon.png', 'b\n'); g('commit', '-aqm', 'edit'); },
     });
-    run(root, '{"scope":"own"}');
+    await run(root, '{"scope":"own"}');
     const rec = stubRecord(root);
     assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
     assert.deepStrictEqual(rec.argv, ['--reporter=dot', ...OWN_SCANNERS]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: a subject reached only through a quoted relative path outside require()', () => {
+test('scope own: a subject reached only through a quoted relative path outside require()', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1480,7 +1482,7 @@ test('scope own: a subject reached only through a quoted relative path outside r
         g('commit', '-aqm', 'branch work');
       },
     });
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     const rec = stubRecord(root);
     assert.ok(rec, 'ENTER: the runner never ran, so there is no selection to judge');
     assert.ok(rec.argv.includes('cli/test/spawns-tool.test.js'),
@@ -1492,9 +1494,9 @@ test('scope own: a subject reached only through a quoted relative path outside r
       `[${path.basename(root)}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
       + `0 changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: no `master` branch refuses by name, runner never spawned', () => {
+test('scope own: no `master` branch refuses by name, runner never spawned', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
@@ -1502,7 +1504,7 @@ test('scope own: no `master` branch refuses by name, runner never spawned', () =
     put(root, 'lib/widget.js', 'module.exports = 1;\n');
     git(root, 'add', '-A');
     git(root, 'commit', '-qm', 'base');
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     assert.strictEqual(r.code, 1, 'nothing was measured, so this is not a green');
     assert.strictEqual(
       r.digest,
@@ -1511,9 +1513,9 @@ test('scope own: no `master` branch refuses by name, runner never spawned', () =
     assert.strictEqual(stubRecord(root), null,
       'with no base to diff against, a run would select the scanner floor and report a green');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: a branch sharing no history with master refuses, runner never spawned', () => {
+test('scope own: a branch sharing no history with master refuses, runner never spawned', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
@@ -1533,7 +1535,7 @@ test('scope own: a branch sharing no history with master refuses, runner never s
     })();
     assert.strictEqual(shared, '',
       'ENTER: the two histories DO share a commit, so this fixture is not the no-merge-base case');
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     assert.strictEqual(r.code, 1, 'nothing was measured, so this is not a green');
     assert.strictEqual(
       r.digest,
@@ -1542,13 +1544,13 @@ test('scope own: a branch sharing no history with master refuses, runner never s
     assert.strictEqual(stubRecord(root), null,
       'without a merge base the branch diff is the whole history, which is not this branch\'s work');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: a branch equal to master with a clean tree refuses, runner never spawned', () => {
+test('scope own: a branch equal to master with a clean tree refuses, runner never spawned', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root);
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     assert.strictEqual(r.code, 1, 'nothing was measured, so this is not a green');
     assert.strictEqual(
       r.digest,
@@ -1557,9 +1559,9 @@ test('scope own: a branch equal to master with a clean tree refuses, runner neve
     assert.strictEqual(stubRecord(root), null,
       'the runner must not run at all: a scoped run over an empty set would report a green');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: CLODEX_TEST_LOCK is set only when the set reaches a port-binding file', () => {
+test('scope own: CLODEX_TEST_LOCK is set only when the set reaches a port-binding file', ahead(async () => {
   const portBound = LOCK_BOUND[0];
   const clean = mkRoot();
   try {
@@ -1570,7 +1572,7 @@ test('scope own: CLODEX_TEST_LOCK is set only when the set reaches a port-bindin
         g('commit', '-aqm', 'branch work');
       },
     });
-    run(clean, '{"scope":"own"}');
+    await run(clean, '{"scope":"own"}');
     const rec = stubRecord(clean);
     assert.ok(rec, 'ENTER: the runner never ran');
     assert.strictEqual(rec.lock, null,
@@ -1586,16 +1588,16 @@ test('scope own: CLODEX_TEST_LOCK is set only when the set reaches a port-bindin
         g('commit', '-aqm', 'branch work');
       },
     });
-    run(bound, '{"scope":"own"}');
+    await run(bound, '{"scope":"own"}');
     const rec = stubRecord(bound);
     assert.ok(rec, 'ENTER: the runner never ran');
     assert.ok(rec.argv.includes(portBound), `ENTER: ${portBound} was not selected at all`);
     assert.strictEqual(rec.lock, '1',
       `${portBound} binds a real port, so this run must serialize like a full one or both deadlock`);
   } finally { fs.rmSync(bound, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: the slow gate is advisory only for an own run that took no lock', () => {
+test('scope own: the slow gate is advisory only for an own run that took no lock', ahead(async () => {
   const unlocked = mkRoot();
   try {
     mkBranchRepo(unlocked, {
@@ -1605,7 +1607,7 @@ test('scope own: the slow gate is advisory only for an own run that took no lock
         g('commit', '-aqm', 'branch work');
       },
     });
-    run(unlocked, '{"scope":"own"}');
+    await run(unlocked, '{"scope":"own"}');
     const rec = stubRecord(unlocked);
     assert.ok(rec, 'ENTER: the runner never ran');
     assert.strictEqual(rec.advisory, '1',
@@ -1623,7 +1625,7 @@ test('scope own: the slow gate is advisory only for an own run that took no lock
         g('commit', '-aqm', 'branch work');
       },
     });
-    run(locked, '{"scope":"own"}', { env: { CLODEX_TEST_SLOW_ADVISORY: '1' } });
+    await run(locked, '{"scope":"own"}', { env: { CLODEX_TEST_SLOW_ADVISORY: '1' } });
     const rec = stubRecord(locked);
     assert.ok(rec, 'ENTER: the runner never ran');
     assert.strictEqual(rec.lock, '1', 'ENTER: this set must have taken the lock');
@@ -1635,14 +1637,14 @@ test('scope own: the slow gate is advisory only for an own run that took no lock
   const full = mkRoot();
   try {
     writeStub(full, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
-    run(full, '{}', { env: { CLODEX_TEST_SLOW_ADVISORY: '1' } });
+    await run(full, '{}', { env: { CLODEX_TEST_SLOW_ADVISORY: '1' } });
     const rec = stubRecord(full);
     assert.ok(rec, 'ENTER: the runner never ran');
     assert.strictEqual(rec.advisory, null,
       'the full run IS the merge gate; an inherited value reaching it disarms the six-second bar '
       + 'for the only run that enforces it');
   } finally { fs.rmSync(full, { recursive: true, force: true }); }
-});
+}));
 
 const MARKER = 'MEASURED-COPY-RAN';
 
@@ -1664,12 +1666,12 @@ const DIFFERING_WRAPPER = [
   '',
 ].join('\n');
 
-test('re-exec: a measured tree whose wrapper differs produces the digest itself', () => {
+test('re-exec: a measured tree whose wrapper differs produces the digest itself', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
     writeMeasuredWrapper(root, DIFFERING_WRAPPER);
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.ok(r.stderr.includes(MARKER),
       'the measured tree\'s own wrapper must be the one that emits the digest, or a branch that '
       + 'changes the wrapper is measured by the copy it replaced');
@@ -1677,14 +1679,14 @@ test('re-exec: a measured tree whose wrapper differs produces the digest itself'
     assert.strictEqual(stubRecord(root), null,
       'the outer wrapper must hand the run over, not spawn the runner itself as well');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('re-exec: a byte-identical measured wrapper costs no extra process', () => {
+test('re-exec: a byte-identical measured wrapper costs no extra process', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
     writeMeasuredWrapper(root, fs.readFileSync(SCRIPT));
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assertDigest(r.digest, `[${path.basename(root)}] 1/1 green (${WALL})`);
     assert.strictEqual(r.code, 0);
     const rec = stubRecord(root);
@@ -1693,27 +1695,27 @@ test('re-exec: a byte-identical measured wrapper costs no extra process', () => 
       'every ticket that does not touch the wrapper hits this path — spawning a second node here '
       + 'would tax every scoped run for nothing');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('re-exec: CLODEX_RUN_TESTS_REEXEC=1 stops the handover, so a child never recurses', () => {
+test('re-exec: CLODEX_RUN_TESTS_REEXEC=1 stops the handover, so a child never recurses', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
     writeMeasuredWrapper(root, DIFFERING_WRAPPER);
-    const r = run(root, '{}', { env: { CLODEX_RUN_TESTS_REEXEC: '1' } });
+    const r = await run(root, '{}', { env: { CLODEX_RUN_TESTS_REEXEC: '1' } });
     assert.ok(!r.stderr.includes(MARKER),
       'a child that re-execs again is an unbounded chain of node processes');
     assertDigest(r.digest, `[${path.basename(root)}] 1/1 green (${WALL})`);
     assert.strictEqual(r.code, 0);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('re-exec: a SIGNAL-KILLED measured wrapper still produces a digest line', () => {
+test('re-exec: a SIGNAL-KILLED measured wrapper still produces a digest line', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
     writeMeasuredWrapper(root, "'use strict';\nprocess.kill(process.pid, 'SIGKILL');\n");
-    const r = run(root, '{}');
+    const r = await run(root, '{}');
     assert.strictEqual(r.code, 1, 'a handover that died is a failed run, not a green one');
     assert.strictEqual(r.digest,
       `[${path.basename(root)}] own: re-exec of ${path.join(root, 'scripts', 'clodex-run-tests.js')}`
@@ -1722,19 +1724,19 @@ test('re-exec: a SIGNAL-KILLED measured wrapper still produces a digest line', (
       + 'its own — exiting on a null status without a line leaves the run reporting nothing at all');
     assert.strictEqual(stubRecord(root), null, 'and the outer wrapper did not run the runner either');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('re-exec: the stdin payload reaches the measured wrapper intact', () => {
+test('re-exec: the stdin payload reaches the measured wrapper intact', ahead(async () => {
   const root = mkRoot();
   try {
     writeStub(root, { body: "console.log('TOTALS: 1 pass, 0 fail, 1 tests');", exit: 0 });
     writeMeasuredWrapper(root, DIFFERING_WRAPPER);
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     assert.ok(r.stderr.includes(`${MARKER} scope=own`),
       'stdin is read once and consumed — the child gets no payload at all unless the bytes already '
       + `read are handed to it, got: ${r.stderr.trim()}`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 test('OWN_SCANNERS and LOCK_BOUND name files that exist in THIS repo', () => {
   const repo = path.join(__dirname, '..');
@@ -1746,7 +1748,7 @@ test('OWN_SCANNERS and LOCK_BOUND name files that exist in THIS repo', () => {
   }
 });
 
-test('files: the argv is exactly the named files in order, duplicates collapsed, no subjects and no scanners', () => {
+test('files: the argv is exactly the named files in order, duplicates collapsed, no subjects and no scanners', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1758,7 +1760,7 @@ test('files: the argv is exactly the named files in order, duplicates collapsed,
       },
       onBranch: ({ put: p }) => p('lib/widget.js', 'module.exports = 2;\n'),
     });
-    const r = run(root, JSON.stringify({ files: ['test/b.test.js', 'pkg/test/c.test.cjs', 'test/b.test.js'] }));
+    const r = await run(root, JSON.stringify({ files: ['test/b.test.js', 'pkg/test/c.test.cjs', 'test/b.test.js'] }));
     const rec = stubRecord(root);
     assert.ok(rec, `ENTER: the runner never ran: ${r.digest}`);
     assert.deepStrictEqual(rec.argv, ['--reporter=dot', 'test/b.test.js', 'pkg/test/c.test.cjs']);
@@ -1766,19 +1768,19 @@ test('files: the argv is exactly the named files in order, duplicates collapsed,
     assert.strictEqual(rec.advisory, '1');
     assertDigest(r.digest, `[${path.basename(root)}] named: 2 files: 1/1 green (${WALL})`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('files: a named LOCK_BOUND file takes the suite lock, as an own run reaching it does', () => {
+test('files: a named LOCK_BOUND file takes the suite lock, as an own run reaching it does', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, { extraOnMaster: { [LOCK_BOUND[0]]: EMPTY_TEST } });
-    const r = run(root, JSON.stringify({ files: [LOCK_BOUND[0]] }));
+    const r = await run(root, JSON.stringify({ files: [LOCK_BOUND[0]] }));
     const rec = stubRecord(root);
     assert.ok(rec, `ENTER: the runner never ran: ${r.digest}`);
     assert.deepStrictEqual([rec.argv, rec.lock, rec.advisory], [['--reporter=dot', LOCK_BOUND[0]], '1', null]);
     assertDigest(r.digest, `[${path.basename(root)}] named: 1 file: 1/1 green (${WALL})`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 const NAMED_REFUSALS = [
   ['files with scope', { files: ['test/a.test.js'], scope: 'own' }, 'files replaces scope — drop "scope" "own"'],
@@ -1797,24 +1799,24 @@ const NAMED_REFUSALS = [
   ['a fixture test file', { files: ['test/fixtures/f.test.js'] }, 'files entry is not a test file (*.test.js, *.test.mjs, *.test.cjs outside fixture, dot and node_modules dirs) — "test/fixtures/f.test.js"'],
 ];
 
-test('files: each bad payload is a one-line refusal naming the value, and the runner never spawns', () => {
+test('files: each bad payload is a one-line refusal naming the value, and the runner never spawns', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, { extraOnMaster: { 'test/a.test.js': EMPTY_TEST, 'test/fixtures/f.test.js': EMPTY_TEST, 'lib/widget.js': '1;\n' } });
     for (const [name, payload, why] of NAMED_REFUSALS) {
-      const r = run(root, JSON.stringify(payload));
+      const r = await run(root, JSON.stringify(payload));
       assert.deepStrictEqual([r.code, r.digest, stubRecord(root)],
         [1, `[${path.basename(root)}] refused, nothing measured: ${why}`, null], name);
     }
-    const missing = run(root, JSON.stringify({ files: ['test/gone.test.js'] }));
+    const missing = await run(root, JSON.stringify({ files: ['test/gone.test.js'] }));
     assert.deepStrictEqual([missing.code, missing.digest, stubRecord(root)],
       [1, `[${path.basename(root)}] refused, nothing measured: files entry does not exist in ${root} — "test/gone.test.js"`, null]);
-    const ok = run(root, JSON.stringify({ files: ['test/a.test.js'] }));
+    const ok = await run(root, JSON.stringify({ files: ['test/a.test.js'] }));
     assert.strictEqual(ok.code, 0, `ENTER: a good named payload on the same tree runs: ${ok.digest}`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope own: a changed *.test.mjs in a nested test directory is in the changed set', () => {
+test('scope own: a changed *.test.mjs in a nested test directory is in the changed set', ahead(async () => {
   const root = mkRoot();
   try {
     mkBranchRepo(root, {
@@ -1824,12 +1826,12 @@ test('scope own: a changed *.test.mjs in a nested test directory is in the chang
         g('commit', '-aqm', 'branch work');
       },
     });
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     const rec = stubRecord(root);
     assert.ok(rec, `ENTER: the runner never ran: ${r.digest}`);
     assert.deepStrictEqual(rec.argv, ['--reporter=dot', 'a/b/test/x.test.mjs', ...OWN_SCANNERS]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 test('isPoolPath takes .test.js, .test.mjs and .test.cjs, and this repo\'s pool is unchanged by the two new ones', () => {
   const { isPoolPath, testPool, TEST_ROOTS } = require(SCRIPT);
@@ -1848,7 +1850,7 @@ test('isPoolPath takes .test.js, .test.mjs and .test.cjs, and this repo\'s pool 
 
 const NESTED_ROOTS = JSON.stringify(['test', 'app/web/workshop/test']);
 
-function nestedOwn(tests, { changed = 'app/web/world/thing.mjs', roots = NESTED_ROOTS } = {}) {
+async function nestedOwn(tests, { changed = 'app/web/world/thing.mjs', roots = NESTED_ROOTS } = {}) {
   const root = mkRoot();
   mkBranchRepo(root, {
     extraOnMaster: {
@@ -1863,14 +1865,14 @@ function nestedOwn(tests, { changed = 'app/web/world/thing.mjs', roots = NESTED_
       g('commit', '-aqm', 'branch work');
     },
   });
-  const r = run(root, '{"scope":"own"}', { env: { CLODEX_SUITE_TEST_ROOTS: roots } });
+  const r = await run(root, '{"scope":"own"}', { env: { CLODEX_SUITE_TEST_ROOTS: roots } });
   const rec = stubRecord(root);
   fs.rmSync(root, { recursive: true, force: true });
   return { r, rec, leaf: path.basename(root) };
 }
 
-test('scope own: host roots reach a nested test root — the importing test is selected, its unrelated sibling is not', () => {
-  const { r, rec, leaf } = nestedOwn({
+test('scope own: host roots reach a nested test root — the importing test is selected, its unrelated sibling is not', ahead(async () => {
+  const { r, rec, leaf } = await nestedOwn({
     'app/web/workshop/test/thing.test.mjs': "import { v } from '../../world/thing.mjs';\nexport { v };\n",
   });
   assert.ok(rec, `ENTER: the runner never ran: ${r.digest}`);
@@ -1878,15 +1880,15 @@ test('scope own: host roots reach a nested test root — the importing test is s
   assertDigest(r.digest,
     `[${leaf}] own: 1/1 green (${WALL}) — ${OWN_SCANNERS.length + 1} files: `
     + `0 changed, 1 by subject, ${OWN_SCANNERS.length} scanners`);
-});
+}));
 
-test('scope own: with no host roots the same nested test is out of the pool, as before', () => {
-  const { rec } = nestedOwn({
+test('scope own: with no host roots the same nested test is out of the pool, as before', ahead(async () => {
+  const { rec } = await nestedOwn({
     'app/web/workshop/test/thing.test.mjs': "import { v } from '../../world/thing.mjs';\nexport { v };\n",
   }, { roots: '' });
   assert.ok(rec, 'ENTER: the runner never ran');
   assert.deepStrictEqual(rec.argv, ['--reporter=dot', ...OWN_SCANNERS]);
-});
+}));
 
 for (const [form, changed, body] of [
   ['static import … from', 'app/web/world/thing.mjs', "import { v } from '../../world/thing.mjs';\n"],
@@ -1896,20 +1898,20 @@ for (const [form, changed, body] of [
   ['require of a .cjs subject', 'app/web/world/thing.cjs', "const t = require('../../world/thing.cjs');\n"],
   ['root-level .mjs subject named literally', 'thing.mjs', "const p = new URL('thing.mjs', import.meta.url);\n"],
 ]) {
-  test(`scope own: a nested-root test reaching its subject through ${form} is selected`, () => {
-    const { r, rec } = nestedOwn({ 'app/web/workshop/test/reader.test.mjs': `${body}export {};\n` }, { changed });
+  test(`scope own: a nested-root test reaching its subject through ${form} is selected`, ahead(async () => {
+    const { r, rec } = await nestedOwn({ 'app/web/workshop/test/reader.test.mjs': `${body}export {};\n` }, { changed });
     assert.ok(rec, `ENTER: the runner never ran: ${r.digest}`);
     assert.deepStrictEqual(rec.argv, ['--reporter=dot', 'app/web/workshop/test/reader.test.mjs', ...OWN_SCANNERS]);
-  });
+  }));
 }
 
-test('scope own: a configured root missing from the measured tree is skipped silently', () => {
-  const { r, rec } = nestedOwn({
+test('scope own: a configured root missing from the measured tree is skipped silently', ahead(async () => {
+  const { r, rec } = await nestedOwn({
     'app/web/workshop/test/thing.test.mjs': "import { v } from '../../world/thing.mjs';\nexport { v };\n",
   }, { roots: JSON.stringify(['nowhere/test', 'app/web/workshop/test']) });
   assert.ok(rec, `ENTER: the runner never ran: ${r.digest}`);
   assert.deepStrictEqual(rec.argv, ['--reporter=dot', 'app/web/workshop/test/thing.test.mjs', ...OWN_SCANNERS]);
-});
+}));
 
 test('hostTestRoots: a host value is taken only when well formed, else the default roots', () => {
   const { hostTestRoots, TEST_ROOTS } = require(SCRIPT);
@@ -1960,17 +1962,17 @@ function ledgerRows(root) {
 }
 
 for (const [label, roots] of [['no team test roots', ''], ['team test roots set', '["test","app/test"]']]) {
-  test(`scope own, ${label}: a branch selecting no test file spawns no runner and says so`, () => {
+  test(`scope own, ${label}: a branch selecting no test file spawns no runner and says so`, ahead(async () => {
     const hit = mkRoot();
     const empty = mkRoot();
     try {
       bareRepo(hit, { withTest: true });
-      const h = run(hit, '{"scope":"own"}', { env: { CLODEX_SUITE_TEST_ROOTS: roots } });
+      const h = await run(hit, '{"scope":"own"}', { env: { CLODEX_SUITE_TEST_ROOTS: roots } });
       assert.deepStrictEqual(stubRecord(hit) && stubRecord(hit).argv, ['--reporter=dot', 'test/alpha.test.js'],
         `ENTER: the same fixture with a changed test file runs exactly that file: ${h.digest}`);
 
       bareRepo(empty);
-      const r = run(empty, '{"scope":"own"}', { env: { CLODEX_SUITE_TEST_ROOTS: roots } });
+      const r = await run(empty, '{"scope":"own"}', { env: { CLODEX_SUITE_TEST_ROOTS: roots } });
       assert.strictEqual(stubRecord(empty), null, 'an empty own selection must never start the runner');
       assert.strictEqual(r.digest, `[${path.basename(empty)}] own: 0 test files selected for this branch (nothing run)`);
       assert.strictEqual(r.code, 0);
@@ -1988,28 +1990,28 @@ for (const [label, roots] of [['no team test roots', ''], ['team test roots set'
       fs.rmSync(hit, { recursive: true, force: true });
       fs.rmSync(empty, { recursive: true, force: true });
     }
-  });
+  }));
 }
 
-test('scope own: a branch selecting only a shape check runs that check and nothing else', () => {
+test('scope own: a branch selecting only a shape check runs that check and nothing else', ahead(async () => {
   const root = mkRoot();
   try {
     bareRepo(root, { extraOnMaster: { 'test/comment-ratchet.test.js': EMPTY_TEST } });
-    const r = run(root, '{"scope":"own"}');
+    const r = await run(root, '{"scope":"own"}');
     assert.deepStrictEqual(stubRecord(root) && stubRecord(root).argv, ['--reporter=dot', 'test/comment-ratchet.test.js'], r.digest);
     assertDigest(r.digest, `[${path.basename(root)}] own: 1/1 green (${WALL}) — 1 files: 0 changed, 0 by subject, 1 scanners`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
-test('scope full: the branch that selects no own test still runs the whole suite', () => {
+test('scope full: the branch that selects no own test still runs the whole suite', ahead(async () => {
   const root = mkRoot();
   try {
     bareRepo(root);
-    const r = run(root, '{"scope":"full"}');
+    const r = await run(root, '{"scope":"full"}');
     assert.deepStrictEqual(stubRecord(root) && stubRecord(root).argv, ['--reporter=dot'], r.digest);
     assertDigest(r.digest, `[${path.basename(root)}] 1/1 green (${WALL})`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));
 
 function runChannel(root, payload, reply = { run: 'refused', why: 'stub host' }) {
   const { spawn } = require('node:child_process');
@@ -2033,7 +2035,7 @@ function runChannel(root, payload, reply = { run: 'refused', why: 'stub host' })
   });
 }
 
-test('scope own on the runner path: an empty selection submits nothing to the host', async () => {
+test('scope own on the runner path: an empty selection submits nothing to the host', ahead(async () => {
   const hit = mkRoot();
   const empty = mkRoot();
   try {
@@ -2052,9 +2054,9 @@ test('scope own on the runner path: an empty selection submits nothing to the ho
     fs.rmSync(hit, { recursive: true, force: true });
     fs.rmSync(empty, { recursive: true, force: true });
   }
-});
+}));
 
-test('t2596: a run the host refuses for a waiting restart says it was not started and that the seat will be told', async () => {
+test('t2596: a run the host refuses for a waiting restart says it was not started and that the seat will be told', ahead(async () => {
   const root = mkRoot();
   try {
     bareRepo(root);
@@ -2063,4 +2065,4 @@ test('t2596: a run the host refuses for a waiting restart says it was not starte
     assert.deepStrictEqual([r.code, r.digest],
       [1, `[${path.basename(root)}] not started, nothing measured: a restart is waiting on this host; you will be told when to run it again`]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}));

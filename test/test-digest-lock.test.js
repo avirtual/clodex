@@ -28,6 +28,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { until } = require('./lib/poll');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'test-digest.sh');
 delete process.env.CLODEX_SEAT;
@@ -100,7 +101,17 @@ function withRetry(what, attempt) {
 // protocol under test is the SHIPPED text rather than a paraphrase of it. If the
 // script's lock changes shape, this extraction fails loudly instead of silently
 // testing nothing.
-function lockHarness(dir, sleepSeconds) {
+const holdFor = (dir, release) => `: > "${release}.held"\nwhile [ -z "$CLX_NO_HOLD" ] && [ -d "${dir}" ] && [ ! -e "${release}" ]; do /bin/sleep 0.05; done`;
+const holding = (release) => until(() => fs.existsSync(`${release}.held`), 30000);
+
+function quickPolls(dir) {
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\nexec /bin/sleep 0.3\n', { mode: 0o755 });
+  return { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+}
+
+function lockHarness(dir, release) {
   const src = fs.readFileSync(SCRIPT, 'utf-8');
   const start = src.indexOf('LOCK="$root/.test-digest.lock"');
   const end = src.indexOf('out=$(node --test');
@@ -115,28 +126,29 @@ function lockHarness(dir, sleepSeconds) {
   // harness would exercise nothing. Both point at the fixture dir, i.e. the
   // default no-parameter case.
   return `#!/bin/sh\ncd "${dir}" || exit 1\nroot="${dir}"\nmeasure="${dir}"\n${block}\n`
-    + `sleep ${sleepSeconds}\necho held >&2\nexit 0\n`;
+    + `${release ? holdFor(dir, release) : ':'}\necho held >&2\nexit 0\n`;
 }
 
-function mkHarness(sleepSeconds = 0) {
+function mkHarness({ hold = false } = {}) {
   const dir = mkTmpRoot('clx-lock-');
   const sh = path.join(dir, 'run.sh');
-  fs.writeFileSync(sh, lockHarness(dir, sleepSeconds), { mode: 0o755 });
-  return { dir, sh, lock: path.join(dir, '.test-digest.lock') };
+  const release = path.join(dir, 'release');
+  fs.writeFileSync(sh, lockHarness(dir, hold ? release : null), { mode: 0o755 });
+  return { dir, sh, lock: path.join(dir, '.test-digest.lock'), held: () => holding(release), release: () => fs.writeFileSync(release, '') };
 }
 
 test('lock: a second run does not start while the first holds the lock', async () => {
-  const { dir, sh, lock } = mkHarness(2);
+  const { dir, sh, lock, held, release } = mkHarness({ hold: true });
   const first = spawn('/bin/sh', [sh], { stdio: 'ignore' });
-  // Let the first acquire.
-  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(await held(), 'ENTER: the first run reached its hold');
   assert.ok(fs.existsSync(lock), 'precondition: the first run holds the lock');
   const holder = Number(fs.readFileSync(path.join(lock, 'pid'), 'utf-8').trim());
   assert.ok(holder > 0, 'the lock records its holder pid, which is what makes staleness detectable');
 
   // The second must WAIT, not run concurrently and not fail instantly.
   const t0 = Date.now();
-  const second = spawn('/bin/sh', [sh], { stdio: 'ignore' });
+  const second = spawn('/bin/sh', [sh], { stdio: 'ignore', env: { ...quickPolls(dir), CLX_NO_HOLD: '1' } });
+  setTimeout(release, 1200);
   const code = await new Promise((r) => second.on('exit', r));
   const waited = Date.now() - t0;
   assert.strictEqual(code, 0, 'the second run eventually succeeds');
@@ -148,7 +160,7 @@ test('lock: a second run does not start while the first holds the lock', async (
 });
 
 test('lock: a lock left by a dead process is reclaimed, not waited on', () => {
-  const { dir, sh, lock } = mkHarness(0);
+  const { dir, sh, lock } = mkHarness();
   // Exactly what a SIGKILLed runner leaves behind: the directory with a pid that
   // no longer exists. Without staleness detection this wedges every future run
   // forever — strictly worse than the problem the lock solves.
@@ -164,34 +176,35 @@ test('lock: a lock left by a dead process is reclaimed, not waited on', () => {
 });
 
 test('lock: the lock is released when the run finishes', () => {
-  const { dir, sh, lock } = mkHarness(0);
+  const { dir, sh, lock } = mkHarness();
   execFileSync('/bin/sh', [sh], { stdio: 'ignore' });
   assert.ok(!fs.existsSync(lock), 'a completed run leaves no lock behind');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('lock: an interrupted run releases the lock via its trap', async () => {
-  // Short sleep on purpose: sh does not run a trap until its foreground child
-  // returns, so this test costs the full sleep no matter when the signal lands.
-  const { dir, sh, lock } = mkHarness(2);
+  // Short holds: sh runs a trap only once its foreground child returns.
+  const { dir, sh, lock, held, release } = mkHarness({ hold: true });
   const child = spawn('/bin/sh', [sh], { stdio: 'ignore' });
-  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(await held(), 'ENTER: the first run reached its hold');
   assert.ok(fs.existsSync(lock), 'precondition: the lock is held');
   // SIGTERM, i.e. Ctrl-C or a timeout killing the runner. The trap covers this;
   // SIGKILL cannot be trapped and is what the staleness check above is for.
+  const exited = new Promise((r) => child.on('exit', r));
   child.kill('SIGTERM');
-  await new Promise((r) => child.on('exit', r));
-  await new Promise((r) => setTimeout(r, 300));
-  assert.ok(!fs.existsSync(lock),
+  const cleaned = await until(() => !fs.existsSync(lock), 10000);
+  release();
+  await exited;
+  assert.ok(cleaned && !fs.existsSync(lock),
     'the EXIT/INT/TERM trap must clean up, or a Ctrl-C leaves a lock whose pid is briefly alive');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('lock: a lock naming a LIVE foreign pid is waited on, never removed or written into', async () => {
-  const { dir, sh, lock } = mkHarness(0);
+  const { dir, sh, lock } = mkHarness();
   fs.mkdirSync(lock);
   fs.writeFileSync(path.join(lock, 'pid'), String(process.pid));
-  const child = spawn('/bin/sh', [sh], { stdio: 'ignore' });
+  const child = spawn('/bin/sh', [sh], { stdio: 'ignore', env: quickPolls(dir) });
   let exited = false;
   const done = new Promise((r) => child.on('exit', (code) => { exited = true; r(code); }));
   await new Promise((r) => setTimeout(r, 500));
@@ -205,7 +218,7 @@ test('lock: a lock naming a LIVE foreign pid is waited on, never removed or writ
 });
 
 test('lock: a staged lock dir left by a dead pid is swept before contending', () => {
-  const { dir, sh, lock } = mkHarness(0);
+  const { dir, sh, lock } = mkHarness();
   const left = `${lock}.tmp-999999`;
   fs.mkdirSync(left);
   fs.writeFileSync(path.join(left, 'pid'), '999999');
@@ -217,12 +230,13 @@ test('lock: a staged lock dir left by a dead pid is swept before contending', ()
 });
 
 test('lock: the exit trap does not remove a lock another pid now owns', async () => {
-  const { dir, sh, lock } = mkHarness(1);
+  const { dir, sh, lock, held, release } = mkHarness({ hold: true });
   const child = spawn('/bin/sh', [sh], { stdio: 'ignore' });
-  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(await held(), 'ENTER: the first run reached its hold');
   assert.strictEqual(fs.readFileSync(path.join(lock, 'pid'), 'utf-8').trim(), String(child.pid),
     'precondition: the run holds the lock under its own pid');
   fs.writeFileSync(path.join(lock, 'pid'), String(process.pid));
+  release();
   assert.strictEqual(await new Promise((r) => child.on('exit', r)), 0);
   assert.strictEqual(fs.readFileSync(path.join(lock, 'pid'), 'utf-8').trim(), String(process.pid),
     'a lock reclaimed by another pid survives the old holder\'s exit');
@@ -1618,12 +1632,12 @@ function mkRepo() {
   return { base, root, wt };
 }
 
-// A stub `node` standing in for the suite, as above. `holdSeconds` makes the
-// measurement itself take time, which is what the serialization test needs.
-function stubNode(dir, { tap, exit, holdSeconds = 0 }) {
+// A stub `node` standing in for the suite, as above. With `release` the
+// measurement lasts until that file exists, which the serialization test needs.
+function stubNode(dir, { tap, exit, release = null }) {
   fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'bin', 'node'),
-    `#!/bin/sh\nsleep ${holdSeconds}\ncat <<'CLX_TAP'\n${tap}\nCLX_TAP\nexit ${exit}\n`,
+    `#!/bin/sh\n${release ? holdFor(dir, release) : ':'}\ncat <<'CLX_TAP'\n${tap}\nCLX_TAP\nexit ${exit}\n`,
     { mode: 0o755 });
   return { ...process.env, PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` };
 }
@@ -1707,21 +1721,26 @@ test('tree: a nonexistent path is refused the same way, not resolved to the root
 // deadlock at 0% CPU, indistinguishable from a slow suite.
 test('tree: two runs naming DIFFERENT trees still serialize on the root lock', async () => {
   const { base, root, wt } = mkRepo();
-  // The first run holds for 3s inside the suite, i.e. while holding the lock.
-  const env = stubNode(base, { tap: GREEN_TAP, exit: 0, holdSeconds: 3 });
+  // The first run holds inside the suite, i.e. while holding the lock, until the
+  // release file. The second does not hold, so its elapsed time is the lock wait
+  // alone.
+  const release = path.join(base, 'release');
+  const env = stubNode(base, { tap: GREEN_TAP, exit: 0, release });
+  quickPolls(base);
   const lock = path.join(root, '.test-digest.lock');
   try {
     const first = spawn('/bin/sh', [path.join(root, 'scripts', 'test-digest.sh')],
       { cwd: root, env, stdio: ['pipe', 'ignore', 'ignore'] });
     first.stdin.end(JSON.stringify({ tree: wt }));   // measures the WORKTREE
-    await new Promise((r) => setTimeout(r, 800));
+    assert.ok(await holding(release), 'ENTER: the first run reached its hold');
     assert.ok(fs.existsSync(lock),
       'ENTER: the worktree run must hold the ROOT checkout\'s lock — if this dir does not exist the '
       + 'lock followed the measured tree, which is the failure under test');
 
     const t0 = Date.now();
     // The second measures the ROOT: a different tree, and it must still wait.
-    const second = runWithPayload(root, '{}', env);
+    spawn('/bin/sh', ['-c', '/bin/sleep 1.7; : > "$0"', release], { stdio: 'ignore' });
+    const second = runWithPayload(root, '{}', { ...env, CLX_NO_HOLD: '1' });
     const waited = Date.now() - t0;
     assert.strictEqual(second.code, 0, 'the second run eventually succeeds');
     assert.ok(waited > 1500,

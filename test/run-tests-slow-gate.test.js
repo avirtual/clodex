@@ -4,11 +4,12 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { aheadTests, spawnText } = require('./lib/run-ahead');
 const { parseJunit } = require('../scripts/run-tests.js');
 
 const ROOT = path.join(__dirname, '..');
+const ahead = aheadTests(4);
 
 const FAST = "require('node:test').test('fast one', () => {});\n";
 
@@ -17,7 +18,7 @@ const block = (ms) => `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0,
 const sleeper = (name, ms) => `require('node:test').test(${JSON.stringify(name)}, () => {\n`
   + `  ${block(ms)}});\n`;
 
-function runRunner({
+async function runRunner({
   files = {}, allow = null, allowRaw = null, args = [], slowMs = null, extraEnv = null,
 } = {}) {
   const root = fs.realpathSync(mkTmpRoot('clx-t955-'));
@@ -40,10 +41,10 @@ function runRunner({
   if (slowMs !== null) env.CLODEX_TEST_SLOW_MS = String(slowMs);
   if (extraEnv) Object.assign(env, extraEnv);
   try {
-    const res = spawnSync(
+    const res = await spawnText(
       process.execPath,
       [path.join(root, 'scripts', 'run-tests.js'), '--reporter=dot', ...args],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env },
+      { cwd: root, timeout: 120000, env },
     );
     return {
       out: `${res.stdout || ''}${res.stderr || ''}`,
@@ -54,8 +55,8 @@ function runRunner({
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }
 
-test('slow gate: a test past the threshold fails an otherwise GREEN run, and is named', () => {
-  const r = runRunner({
+test('slow gate: a test past the threshold fails an otherwise GREEN run, and is named', ahead(async () => {
+  const r = await runRunner({
     files: { 'test/slow.test.js': sleeper('the slow subject', 400) },
     slowMs: 150,
   });
@@ -68,10 +69,10 @@ test('slow gate: a test past the threshold fails an otherwise GREEN run, and is 
   assert.match(r.stderr, / ✖ the slow subject \(\d+ms\)/,
     'the ✖ spelling on stderr is what scripts/clodex-run-tests.js parses into its one-line digest; '
     + 'without it the digest reports a failing run that names nothing');
-});
+}));
 
-test('slow gate: the same test listed in test/slow-tests.json passes', () => {
-  const r = runRunner({
+test('slow gate: the same test listed in test/slow-tests.json passes', ahead(async () => {
+  const r = await runRunner({
     files: { 'test/slow.test.js': sleeper('the slow subject', 400) },
     allow: { 'the slow subject': 'busy-waits on a SharedArrayBuffer to be slow on purpose' },
     slowMs: 150,
@@ -79,10 +80,10 @@ test('slow gate: the same test listed in test/slow-tests.json passes', () => {
   assert.match(r.out, /TOTALS: 2 pass, 0 fail/, 'ENTER: the run produced no totals');
   assert.strictEqual(r.code, 0, 'an allowlisted slow test does not fail the run');
   assert.ok(!/SLOW:/.test(r.out), 'and nothing is reported about it');
-});
+}));
 
-test('slow gate: a test named after an Object.prototype key is not silently exempt', () => {
-  const r = runRunner({
+test('slow gate: a test named after an Object.prototype key is not silently exempt', ahead(async () => {
+  const r = await runRunner({
     files: { 'test/slow.test.js': sleeper('toString', 400) },
     allow: { 'something else entirely': 'unrelated' },
     args: ['test/slow.test.js'],
@@ -94,22 +95,22 @@ test('slow gate: a test named after an Object.prototype key is not silently exem
     + 'hasOwnProperty forever, through a file that never mentions them — and with no entry to go '
     + 'stale, nothing would ever report it');
   assert.match(r.out, /^SLOW: \d+ms toString$/m, 'and the offender is named like any other');
-});
+}));
 
 const STALE_FILES = { 'test/fast.test.js': FAST };
 const STALE_ALLOW = { 'a test that no longer exists': 'it was deleted and nobody pruned this file' };
 
-test('slow gate: a stale allowlist entry fails a SWEEPING run', () => {
-  const sweep = runRunner({ files: STALE_FILES, allow: STALE_ALLOW, slowMs: 150 });
+test('slow gate: a stale allowlist entry fails a SWEEPING run', ahead(async () => {
+  const sweep = await runRunner({ files: STALE_FILES, allow: STALE_ALLOW, slowMs: 150 });
   assert.match(sweep.out, /TOTALS: 2 pass, 0 fail/, 'ENTER: the sweeping run produced no totals');
   assert.notStrictEqual(sweep.code, 0, 'a stale entry fails the sweep');
   assert.match(sweep.out, /^SLOW: stale allowlist entry a test that no longer exists$/m);
   assert.match(sweep.stderr, / ✖ stale allowlist entry a test that no longer exists/,
     'the stale entry rides the digest too');
-});
+}));
 
-test('slow gate: a stale allowlist entry is skipped on a NAMED-FILE run', () => {
-  const named = runRunner({
+test('slow gate: a stale allowlist entry is skipped on a NAMED-FILE run', ahead(async () => {
+  const named = await runRunner({
     files: STALE_FILES, allow: STALE_ALLOW, args: ['test/fast.test.js'], slowMs: 150,
   });
   assert.match(named.out, /TOTALS: 1 pass, 0 fail/, 'ENTER: the named run produced no totals');
@@ -117,10 +118,10 @@ test('slow gate: a stale allowlist entry is skipped on a NAMED-FILE run', () => 
     'a named-file run cannot see every test, so every unlisted entry would look stale — the check '
     + 'must not apply there');
   assert.ok(!/stale allowlist entry/.test(named.out), 'and says nothing about it');
-});
+}));
 
-test('slow gate: a stale allowlist entry is skipped on a name-FILTERED run', () => {
-  const filtered = runRunner({
+test('slow gate: a stale allowlist entry is skipped on a name-FILTERED run', ahead(async () => {
+  const filtered = await runRunner({
     files: STALE_FILES, allow: STALE_ALLOW, args: ['--test-name-pattern=fast'], slowMs: 150,
   });
   assert.match(filtered.out, /TOTALS: \d+ pass, 0 fail/, 'ENTER: the filtered run produced no totals');
@@ -130,10 +131,10 @@ test('slow gate: a stale allowlist entry is skipped on a name-FILTERED run', () 
     + 'allowlist entry, on a run where nothing failed');
   assert.ok(!/stale allowlist entry/.test(filtered.out),
     'a filter cannot see every test either, so the stale check must not apply to it');
-});
+}));
 
-test('slow gate: a MALFORMED allowlist names itself instead of surfacing as bogus offenders', () => {
-  const r = runRunner({
+test('slow gate: a MALFORMED allowlist names itself instead of surfacing as bogus offenders', ahead(async () => {
+  const r = await runRunner({
     files: { 'test/slow.test.js': sleeper('the slow subject', 400) },
     allowRaw: '{ "unclosed": "quote }\n',
     slowMs: 150,
@@ -144,10 +145,10 @@ test('slow gate: a MALFORMED allowlist names itself instead of surfacing as bogu
   assert.ok(!/SLOW:/.test(r.out),
     'a swallowed parse error leaves the allowlist empty and every real entry comes back as an '
     + 'unrelated SLOW: offender — sending the reader to the tests instead of to the file they broke');
-});
+}));
 
-function assertNonObjectAllowlist(raw, got) {
-  const r = runRunner({
+async function assertNonObjectAllowlist(raw, got) {
+  const r = await runRunner({
     files: { 'test/slow.test.js': sleeper('the slow subject', 400) },
     allowRaw: `${raw}\n`,
     slowMs: 150,
@@ -158,16 +159,16 @@ function assertNonObjectAllowlist(raw, got) {
     + 'the exemption set is silently empty and every real entry comes back as a bogus SLOW: offender');
 }
 
-test('slow gate: an ARRAY allowlist names itself instead of parsing to an empty exemption set', () => {
-  assertNonObjectAllowlist('[]', 'an array');
-});
+test('slow gate: an ARRAY allowlist names itself instead of parsing to an empty exemption set', ahead(async () => {
+  await assertNonObjectAllowlist('[]', 'an array');
+}));
 
-test('slow gate: a STRING allowlist names itself instead of parsing to an empty exemption set', () => {
-  assertNonObjectAllowlist('"x"', 'a string');
-});
+test('slow gate: a STRING allowlist names itself instead of parsing to an empty exemption set', ahead(async () => {
+  await assertNonObjectAllowlist('"x"', 'a string');
+}));
 
-test('slow gate: the FILE-level tap point is never reported as slow', () => {
-  const r = runRunner({
+test('slow gate: the FILE-level tap point is never reported as slow', ahead(async () => {
+  const r = await runRunner({
     files: { 'test/idle-heavy.js': block(400), 'test/fast.test.js': FAST },
     slowMs: 150,
   });
@@ -178,7 +179,7 @@ test('slow gate: the FILE-level tap point is never reported as slow', () => {
     'the file spent past the threshold while no test body did — a container is not a slow test');
   assert.ok(!/SLOW:/.test(r.out), 'and no offender is reported');
   assert.ok(!/idle-heavy/.test(r.stderr), 'the file path is never named as an offender');
-});
+}));
 
 test('slow gate: SLOW_MS is the literal 6000', () => {
   const src = fs.readFileSync(path.join(ROOT, 'scripts', 'run-tests.js'), 'utf8');
@@ -190,8 +191,8 @@ test('slow gate: SLOW_MS is the literal 6000', () => {
 
 const ADVISORY = { CLODEX_TEST_SLOW_ADVISORY: '1' };
 
-test('slow gate: advisory + an UNLOCKED named-file run reports the timing and exits 0', () => {
-  const r = runRunner({
+test('slow gate: advisory + an UNLOCKED named-file run reports the timing and exits 0', ahead(async () => {
+  const r = await runRunner({
     files: { 'test/slow.test.js': sleeper('the slow subject', 400) },
     args: ['test/slow.test.js'],
     slowMs: 150,
@@ -210,10 +211,10 @@ test('slow gate: advisory + an UNLOCKED named-file run reports the timing and ex
   assert.ok(!/✖ the slow subject/.test(r.stderr),
     'the ✖ spelling is what scripts/clodex-run-tests.js parses into a FAILING digest — an advisory '
     + 'timing printed there reads as a red run that named a test nothing failed on');
-});
+}));
 
-test('slow gate: advisory + a LOCKED (sweeping) run still fails on the slow test', () => {
-  const r = runRunner({
+test('slow gate: advisory + a LOCKED (sweeping) run still fails on the slow test', ahead(async () => {
+  const r = await runRunner({
     files: { 'test/slow.test.js': sleeper('the slow subject', 400) },
     slowMs: 150,
     extraEnv: ADVISORY,
@@ -225,7 +226,7 @@ test('slow gate: advisory + a LOCKED (sweeping) run still fails on the slow test
   assert.match(r.out, /^SLOW: \d+ms the slow subject$/m, 'the offender is named for enforcement');
   assert.ok(!/advisory/.test(r.out), 'and nothing is softened');
   assert.match(r.stderr, / ✖ the slow subject \(\d+ms\)/, 'the ✖ spelling rides the digest');
-});
+}));
 
 test('slow gate: the advisory branch is conditioned on the lock, not on the env alone', () => {
   const src = fs.readFileSync(path.join(ROOT, 'scripts', 'run-tests.js'), 'utf8');
@@ -234,14 +235,14 @@ test('slow gate: the advisory branch is conditioned on the lock, not on the env 
     + 'no such variable today but inherits whatever the caller exported');
 });
 
-test('slow gate: advisory does NOT excuse a stale allowlist entry on a sweeping run', () => {
-  const r = runRunner({ files: STALE_FILES, allow: STALE_ALLOW, slowMs: 150, extraEnv: ADVISORY });
+test('slow gate: advisory does NOT excuse a stale allowlist entry on a sweeping run', ahead(async () => {
+  const r = await runRunner({ files: STALE_FILES, allow: STALE_ALLOW, slowMs: 150, extraEnv: ADVISORY });
   assert.match(r.out, /TOTALS: 2 pass, 0 fail/, 'ENTER: the sweeping run produced no totals');
   assert.notStrictEqual(r.code, 0,
     'a stale entry is a config error, not a timing: no amount of machine load can produce one, so '
     + 'the advisory path must never reach it');
   assert.match(r.out, /^SLOW: stale allowlist entry a test that no longer exists$/m);
-});
+}));
 
 test('slow gate: test/slow-tests.json carries the instance-label engine entry verbatim', () => {
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'slow-tests.json'), 'utf8'));
@@ -261,8 +262,8 @@ const firstRunOnly = (name, ms, marker) => `require('node:test').test(${JSON.str
 
 const stdoutOf = (r) => r.out.slice(0, r.out.length - r.stderr.length);
 
-test('slow gate: a test slow only on its first run is re-timed alone and does not fail the run', () => {
-  const r = runRunner({
+test('slow gate: a test slow only on its first run is re-timed alone and does not fail the run', ahead(async () => {
+  const r = await runRunner({
     files: { 'test/once.test.js': firstRunOnly('the loaded subject', 400, '.once') },
     slowMs: 150,
   });
@@ -280,10 +281,10 @@ test('slow gate: a test slow only on its first run is re-timed alone and does no
     'the last TOTALS line is the main run\'s, which the merge gate reads');
   assert.ok(lines.findIndex((l) => l.startsWith('SLOW (load')) < totals[totals.length - 1],
     'the re-time output sits above the TOTALS line');
-});
+}));
 
-test('slow gate: a test slow on every run is still enforced after its re-time', () => {
-  const r = runRunner({
+test('slow gate: a test slow on every run is still enforced after its re-time', ahead(async () => {
+  const r = await runRunner({
     files: { 'test/slow.test.js': sleeper('the slow subject', 400) },
     slowMs: 150,
   });
@@ -291,7 +292,7 @@ test('slow gate: a test slow on every run is still enforced after its re-time', 
   assert.notStrictEqual(r.code, 0, 'a test slow on its own is a slow test');
   assert.match(r.out, /^SLOW: \d+ms the slow subject$/m, 'and is named on the enforcing line');
   assert.ok(!/re-timed alone/.test(r.out), 'it is not excused as load');
-});
+}));
 
 const XML_NAMES = [
   ['resume <id> passes', 'resume &lt;id> passes'],
@@ -320,12 +321,12 @@ test('slow gate: parseJunit reads back every name as node escapes it, with the f
   assert.deepStrictEqual(parseJunit(fullyEscaped), [{ name: 'a > "b" \'c\'', ms: 1000, file: '/r/a', tag: 'testcase' }]);
 });
 
-test('slow gate: a loaded test is re-timed alone whatever its name holds', () => {
+test('slow gate: a loaded test is re-timed alone whatever its name holds', ahead(async () => {
   const names = [
     'resume <id> passes', 'a -> b', 'a < b', 'a & b', 'say "x > y" twice', "it's here",
     'escaped &lt;id&gt; &amp; &apos;', 'literal &quot;', 'closes "/>" early',
   ];
-  const r = runRunner({
+  const r = await runRunner({
     files: { 'test/names.test.js': names.map((n, i) => firstRunOnly(n, 200, `.name${i}`)).join('') },
     slowMs: 150,
   });
@@ -337,12 +338,12 @@ test('slow gate: a loaded test is re-timed alone whatever its name holds', () =>
   assert.deepStrictEqual(cleared, names);
   assert.strictEqual(r.code, 0, stdout.slice(-1200));
   assert.ok(!/re-run gave no time/.test(stdout), 'and no re-run is reported as giving no time');
-});
+}));
 
-test('slow gate: a re-run that gives no time is named with its reason and stays enforced', () => {
+test('slow gate: a re-run that gives no time is named with its reason and stays enforced', ahead(async () => {
   const second = (marker, then) => `const again = require('node:fs').existsSync(require('node:path').join(__dirname, '${marker}'));\n`
     + `require('node:fs').writeFileSync(require('node:path').join(__dirname, '${marker}'), '');\n${then}`;
-  const r = runRunner({
+  const r = await runRunner({
     files: {
       'test/crash.test.js': second('.crash', `require('node:test').test('the crasher', () => {\n  if (again) process.exit(3);\n  ${block(400)}});\n`),
       'test/gone.test.js': second('.gone', `require('node:test').test(again ? 'renamed' : 'the vanisher', () => {\n  ${block(400)}});\n`),
@@ -362,10 +363,10 @@ test('slow gate: a re-run that gives no time is named with its reason and stays 
   assert.notStrictEqual(r.code, 0, 'a re-run that gives no time excuses nothing');
   assert.deepStrictEqual((stdout.match(/^SLOW: \d+ms .+$/gm) || []).map((l) => l.replace(/^SLOW: \d+ms /, '')).sort(),
     ['the crasher', 'the vanisher', 'two\\\\nlines']);
-});
+}));
 
-test('slow gate: CLODEX_TEST_SLOW_RETIME=0 enforces a first-run-only slow test', () => {
-  const r = runRunner({
+test('slow gate: CLODEX_TEST_SLOW_RETIME=0 enforces a first-run-only slow test', ahead(async () => {
+  const r = await runRunner({
     files: { 'test/once.test.js': firstRunOnly('the loaded subject', 400, '.once') },
     slowMs: 150,
     extraEnv: { CLODEX_TEST_SLOW_RETIME: '0' },
@@ -374,10 +375,10 @@ test('slow gate: CLODEX_TEST_SLOW_RETIME=0 enforces a first-run-only slow test',
   assert.notStrictEqual(r.code, 0, 'with the re-time off the gate behaves as before it existed');
   assert.match(r.out, /^SLOW: \d+ms the loaded subject$/m);
   assert.ok(!/re-timed alone/.test(r.out));
-});
+}));
 
-test('slow gate: offenders in two files are each re-timed against their own file', () => {
-  const r = runRunner({
+test('slow gate: offenders in two files are each re-timed against their own file', ahead(async () => {
+  const r = await runRunner({
     files: {
       'test/one.test.js': `${FAST}${firstRunOnly('subject in one', 400, '.one')}`,
       'test/two.test.js': firstRunOnly('subject in two', 400, '.two'),
@@ -388,7 +389,7 @@ test('slow gate: offenders in two files are each re-timed against their own file
   assert.strictEqual(r.code, 0, r.out.slice(-800));
   assert.match(r.out, /^SLOW \(load, re-timed alone\): \d+ms → \d+ms subject in one$/m);
   assert.match(r.out, /^SLOW \(load, re-timed alone\): \d+ms → \d+ms subject in two$/m);
-});
+}));
 
 const SMALL_CAP = { CLODEX_TEST_RETIME_CAP: '2' };
 
@@ -415,9 +416,9 @@ test('slow gate: past the cap, when the run deadline skips every sample the summ
     're-timed 1 of the 2 slowest alone (the rest hit the run deadline) and 0 of 1 cleared');
 });
 
-test('slow gate: past the cap, the slowest clear alone and the run passes', () => {
+test('slow gate: past the cap, the slowest clear alone and the run passes', ahead(async () => {
   const rows = [['crowd a', 600], ['crowd b', 700], ['crowd m', 250]];
-  const r = runRunner({
+  const r = await runRunner({
     files: { 'test/crowd.test.js': rows.map(([n, ms], i) => firstRunOnly(n, ms, `.crowd${i}`)).join('') },
     slowMs: 200,
     extraEnv: SMALL_CAP,
@@ -431,11 +432,11 @@ test('slow gate: past the cap, the slowest clear alone and the run passes', () =
   assert.strictEqual((stdout.match(/^SLOW \(load, re-timed alone\)/gm) || []).length, 2);
   assert.match(stdout, /^SLOW \(load\): 3 offenders over the cap of 2; re-timed the 2 slowest alone and all 2 cleared/m);
   assert.ok(!/^SLOW: /m.test(stdout), 'nothing is enforced');
-});
+}));
 
-test('slow gate: past the cap, one sampled offender slow alone is enforced alone, the unsampled stay on the load line', () => {
+test('slow gate: past the cap, one sampled offender slow alone is enforced alone, the unsampled stay on the load line', ahead(async () => {
   const rows = [['crowd a', 200], ['crowd m', 40]];
-  const r = runRunner({
+  const r = await runRunner({
     files: {
       'test/crowd.test.js': rows.map(([n, ms], i) => firstRunOnly(n, ms, `.crowd${i}`)).join('')
         + sleeper('crowd always slow', 250),
@@ -452,11 +453,11 @@ test('slow gate: past the cap, one sampled offender slow alone is enforced alone
   assert.match(stdout, /^SLOW \(load\): 3 offenders over the cap of 2; re-timed the 2 slowest alone and 1 of 2 cleared; the rest are not re-timed \(over cap\)/m);
   assert.match(stdout, /^SLOW \(load, re-timed alone\): \d+ms → \d+ms crowd a$/m,
     'ENTER: the sampled first-run-only offender still cleared');
-});
+}));
 
-test('slow gate: past the cap, the sample is the slowest offenders, not the first in file order', () => {
+test('slow gate: past the cap, the sample is the slowest offenders, not the first in file order', ahead(async () => {
   const rows = [['crowd k', 600], ['crowd l', 700]];
-  const r = runRunner({
+  const r = await runRunner({
     files: {
       'test/crowd.test.js': sleeper('crowd first and least slow', 40)
         + rows.map(([n, ms], i) => firstRunOnly(n, ms, `.crowd${i}`)).join(''),
@@ -471,16 +472,16 @@ test('slow gate: past the cap, the sample is the slowest offenders, not the firs
     'the first test in the file is the least slow, so it is the one left out of the sample');
   assert.match(stdout, /^SLOW \(load, re-timed alone\): \d+ms → \d+ms crowd l$/m);
   assert.match(stdout, /^SLOW \(load, re-timed alone\): \d+ms → \d+ms crowd k$/m);
-});
+}));
 
-test('slow gate: a re-run that hangs is cut at the run deadline, prints TOTALS and stays enforced', () => {
+test('slow gate: a re-run that hangs is cut at the run deadline, prints TOTALS and stays enforced', ahead(async () => {
   const body = 'require(\'node:test\').test(\'the hanging subject\', () => {\n'
     + '  const m = require(\'node:path\').join(__dirname, \'.hang\');\n'
     + '  const again = require(\'node:fs\').existsSync(m);\n'
     + '  require(\'node:fs\').writeFileSync(m, \'\');\n'
     + `  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, again ? 40000 : 400);\n});\n`;
   const started = Date.now();
-  const r = runRunner({
+  const r = await runRunner({
     files: { 'test/hang.test.js': body },
     slowMs: 150,
     extraEnv: { CLODEX_TEST_RUN_TIMEOUT_MS: '8000' },
@@ -492,16 +493,16 @@ test('slow gate: a re-run that hangs is cut at the run deadline, prints TOTALS a
   assert.match(r.out, /^SLOW: \d+ms the hanging subject$/m);
   assert.match(r.out, /^SLOW \(re-run gave no time\): \d+ms the hanging subject — the re-run timed out$/m);
   assert.ok(!/re-timed alone/.test(r.out));
-});
+}));
 
-test('slow gate: a sample the run deadline skips is reported not re-timed and is not enforced', () => {
+test('slow gate: a sample the run deadline skips is reported not re-timed and is not enforced', ahead(async () => {
   const body = 'require(\'node:test\').test(\'the deadline eater\', () => {\n'
     + '  const m = require(\'node:path\').join(__dirname, \'.hang\');\n'
     + '  const again = require(\'node:fs\').existsSync(m);\n'
     + '  require(\'node:fs\').writeFileSync(m, \'\');\n'
     + `  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, again ? 40000 : 400);\n});\n`
     + sleeper('the skipped sample', 400);
-  const r = runRunner({
+  const r = await runRunner({
     files: { 'test/hang.test.js': body },
     slowMs: 150,
     extraEnv: { CLODEX_TEST_RUN_TIMEOUT_MS: '8000' },
@@ -513,9 +514,9 @@ test('slow gate: a sample the run deadline skips is reported not re-timed and is
   assert.match(r.out, /^SLOW \(load, not re-timed\): \d+ms the skipped sample$/m);
   assert.ok(!/^SLOW: \d+ms the skipped sample$/m.test(r.out), 'a sample never re-timed is not enforced');
   assert.ok(!/^SLOW \(load\): /m.test(r.out), 'under the cap there is no over-cap summary');
-});
+}));
 
-test('slow gate: past the cap, a sample the run deadline skips is not counted as re-timed in the summary', () => {
+test('slow gate: past the cap, a sample the run deadline skips is not counted as re-timed in the summary', ahead(async () => {
   const body = 'require(\'node:test\').test(\'the deadline eater\', () => {\n'
     + '  const m = require(\'node:path\').join(__dirname, \'.hang\');\n'
     + '  const again = require(\'node:fs\').existsSync(m);\n'
@@ -523,7 +524,7 @@ test('slow gate: past the cap, a sample the run deadline skips is not counted as
     + `  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, again ? 40000 : 1500);\n});\n`
     + sleeper('the skipped sample', 600)
     + sleeper('the unsampled tail', 200);
-  const r = runRunner({
+  const r = await runRunner({
     files: { 'test/hang.test.js': body },
     slowMs: 150,
     extraEnv: { CLODEX_TEST_RUN_TIMEOUT_MS: '8000', ...SMALL_CAP },
@@ -535,4 +536,4 @@ test('slow gate: past the cap, a sample the run deadline skips is not counted as
   assert.match(r.out, /^SLOW \(load, not re-timed\): \d+ms the skipped sample$/m);
   assert.match(r.out, /^SLOW \(load, not re-timed\): \d+ms the unsampled tail$/m);
   assert.match(r.out, /^SLOW \(load\): 3 offenders over the cap of 2; re-timed 1 of the 2 slowest alone \(the rest hit the run deadline\) and 0 of 1 cleared; the rest are not re-timed \(over cap\), so not enforced$/m);
-});
+}));
