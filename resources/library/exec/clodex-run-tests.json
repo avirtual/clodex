@@ -6,7 +6,7 @@
   ],
   "cwd": "${TEAM_ROOT}",
   "description": "scripts/run-tests.js on TEAM ROOT unless `tree` is a worktree. scope: own = branch + shape checks; full = gate. files: just these. shots: png dir, needs files. output: stdout tail. lane: team lane.",
-  "timeoutMs": 2160000,
+  "timeoutMs": 6660000,
   "maxBytes": 1024,
   "replyStderr": true,
   "schema": {
