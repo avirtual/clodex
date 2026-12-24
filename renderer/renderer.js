@@ -8688,7 +8688,7 @@ function applySandboxRunning(running, ports = null) {
     // instead, for anyone who wants to read or copy it — the ports line above
     // shows the port number, not a url.
     sbOpenLink.title = sandboxOpenUrl(effectiveWebPort());
-    sbOpenRow.classList.remove('hidden');
+    sbOpenRow.classList.toggle('hidden', Boolean(window.__CLODEX_WEB__));
   } else {
     sbOpenRow.classList.add('hidden');
   }

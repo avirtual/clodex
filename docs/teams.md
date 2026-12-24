@@ -1186,7 +1186,9 @@ After a successful `up` or `rebuild` the box's coordinates land in
 both are minted into the box's `auth.env` on first `up` and reused after. They
 are in that file and nowhere else — not in the reply, not in the logs, not over
 IPC — so a seat that needs to reach the box reads the file. `down` deletes it;
-`status` never writes it. The Teams ▸ "<team> — sandboxed" menu row opens
+`status` never writes it. The box's web page is opened from the desktop app only —
+a node's web page shows no control for it, because the box listens on the node's
+loopback, which a remote browser cannot reach. The Teams ▸ "<team> — sandboxed" menu row opens
 `webUrl` with `?token=<webToken>` appended, so the console opens authenticated;
 the Sandboxes panel's Open link and the Peers list's open-box action build the
 same url in the main process, so the token never reaches the renderer.

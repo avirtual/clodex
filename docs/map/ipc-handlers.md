@@ -468,7 +468,7 @@
 
 ### Hazards
 - Routing `handle:sandbox:detect` through `withBox` renders "no such sandbox" as "Docker isn't installed".
-- `handle:sandbox:openWeb` passes the box web token to `openRemoteWindow` as `opts.token`; main.js alone puts it in a url, and a web page is sent the bare address, where the box asks for its token.
+- `handle:sandbox:openWeb` passes the box web token to `openRemoteWindow` as `opts.token`; main.js alone puts it in a url, and the handler refuses a caller that is not the desktop, because the box listens on the node's loopback, which a remote browser cannot reach.
 
 ## Markdown export and native context menus — handle:session:exportMarkdown … on:peer:header-menu
 

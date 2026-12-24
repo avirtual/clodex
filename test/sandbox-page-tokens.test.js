@@ -53,7 +53,7 @@ test('t3044: no sandbox channel answers a page with a box\'s tokens', async () =
   const windows = [];
   registerIpcHandlers({
     handle: (ch, fn) => handlers.set(ch, fn), on: (ch, fn) => handlers.set(ch, fn),
-    manager: {}, persistence: {}, uiSettings: store, surfaceOfSender: () => 'desktop',
+    manager: {}, persistence: {}, uiSettings: store, surfaceOfSender: (e) => e.surface || 'desktop',
     getSandboxManager: () => mgr, getSandbox: (id) => {
       const b = mgr.get(id || 'sandbox');
       return b && { ...b, status: async (o) => ({ ...await b.status(o), ports: { web: 7810 } }) };
@@ -77,6 +77,14 @@ test('t3044: no sandbox channel answers a page with a box\'s tokens', async () =
   assert.match(said['sandbox:bootstrapLog'].text, /CLODEX_WEB_TOKEN=\[redacted\]/);
   assert.deepStrictEqual(windows, [['sandbox:sandbox', 'http://localhost:7810']]);
   assert.deepStrictEqual(leaks(settings.boxes), []);
+
+  const toWeb = {};
+  for (const ch of channels) toWeb[ch] = await handlers.get(ch)({ surface: 'web' }, ...(args[ch] || ['sandbox']));
+  assert.strictEqual(box.webToken(), TOKENS.CLODEX_WEB_TOKEN, 'ENTER: the box still holds the web token');
+  assert.ok(toWeb['sandbox:status'].state, 'ENTER: a web connection was sent the box state');
+  assert.deepStrictEqual(Object.entries(toWeb).filter(([, v]) => leaks(v).length).map(([ch, v]) => [ch, leaks(v)]), []);
+  assert.strictEqual(toWeb['sandbox:openWeb'].ok, false);
+  assert.strictEqual(windows.length, 1, 'the web call opened nothing');
 });
 
 test('t3044: a browser page is sent a box address with no token, the desktop window alone composes it', () => {
@@ -87,4 +95,16 @@ test('t3044: a browser page is sent a box address with no token, the desktop win
   assert.match(main, /const page = opts\.token \? `\$\{url\}\?token=\$\{encodeURIComponent\(opts\.token\)\}` : url;/);
   const users = fs.readdirSync(path.join(__dirname, '..')).filter((f) => f.endsWith('.js') && /\bwebToken\b/.test(read(f)));
   assert.deepStrictEqual(users, ['app-menus.js', 'ipc-handlers.js', 'sandbox.js', 'team-tickets.js'], 'a new reader of a box web token needs a look at where it sends it');
+});
+
+test('t3053: a web page shows no control that opens a box web page', () => {
+  const root = path.join(__dirname, '..', 'renderer');
+  const files = fs.readdirSync(root, { recursive: true }).filter((f) => f.endsWith('.js'));
+  const callers = files.filter((f) => /\bsandboxOpenWeb\(/.test(fs.readFileSync(path.join(root, f), 'utf8'))).sort();
+  assert.deepStrictEqual(callers, ['peers-ui.js', 'renderer.js'], 'a new caller needs its own web gate');
+  const peers = fs.readFileSync(path.join(root, 'peers-ui.js'), 'utf8');
+  assert.match(peers, /\(isBox && !window\.__CLODEX_WEB__ \? `<button class="peer-select peer-web"/);
+  const main = fs.readFileSync(path.join(root, 'renderer.js'), 'utf8');
+  assert.match(main, /sbOpenRow\.classList\.toggle\('hidden', Boolean\(window\.__CLODEX_WEB__\)\);/);
+  assert.strictEqual(main.split("sbOpenRow.classList.remove('hidden')").length, 1);
 });
