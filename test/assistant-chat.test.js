@@ -434,7 +434,7 @@ test('a settings file that is not JSON is refused without quoting it', () => {
 
 test('the fake clodent run bare exits at once and writes nothing', () => {
   const dir = mkTmpRoot('assistant-chat-bare-');
-  const r = spawnSync(process.execPath, [FAKE], { cwd: dir, env: scratchNodeEnv({ PATH: process.env.PATH }), input: '', timeout: 20000 });
+  const r = spawnSync(process.execPath, [FAKE], { cwd: dir, env: scratchNodeEnv({ PATH: process.env.PATH }), input: '', timeout: 20000, killSignal: 'SIGKILL' });
   assert.strictEqual(r.status, 0);
   assert.deepStrictEqual(fs.readdirSync(dir), []);
 });

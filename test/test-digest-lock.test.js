@@ -545,7 +545,7 @@ function withFakeLock(holderPid, check, { lastMs } = {}) {
     // The sweep finds stub.test.js in this throwaway root.
     const res = withRetry('the fake-lock sweep', () => require('node:child_process').spawnSync(
       process.execPath, [path.join(root, 'scripts', 'run-tests.js')],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env },
     ));
     check(`${res.stdout || ''}${res.stderr || ''}`, lockDir, root);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
@@ -598,7 +598,7 @@ test('nap: a completed sweep records its wall time for the next refusal to read'
     delete env.NODE_TEST_CONTEXT;
     const res = withRetry('the recording sweep', () => spawnSync(
       process.execPath, [path.join(root, 'scripts', 'run-tests.js')],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env },
     ));
     assert.match(`${res.stdout || ''}`, /TOTALS:/,
       'ENTER: the sweep never completed, so a missing recording below would say nothing about the writer');
@@ -691,7 +691,7 @@ test('nap: a named-file run records nothing — it never measured the suite', ()
     delete env.NODE_TEST_CONTEXT;
     const res = withRetry('the named-file run', () => spawnSync(
       process.execPath, [path.join(root, 'scripts', 'run-tests.js'), stub],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env },
     ));
     assert.match(`${res.stdout || ''}`, /TOTALS:/,
       'ENTER: the named-file run never completed, so an absent recording proves nothing');
@@ -722,7 +722,7 @@ test('lock: a named-file run ignores a held lock — the suite spawns this runne
   try {
     const res = withRetry('the named-file run past a held lock', () => require('node:child_process').spawnSync(
       process.execPath, [path.join(root, 'scripts', 'run-tests.js'), stub],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env },
     ));
     const out = `${res.stdout || ''}${res.stderr || ''}`;
     assert.match(out, /TOTALS:/,
@@ -769,7 +769,7 @@ test('lock: the lock override does NOT leak into the test children', () => {
     // minutes of noise to it.
     const res = withRetry('the nested-runner env probe', () => spawnSync(
       process.execPath, [path.join(root, 'scripts', 'run-tests.js'), stub],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env },
     ));
     const out = `${res.stdout || ''}${res.stderr || ''}`;
     assert.match(out, /TOTALS:/,
@@ -814,7 +814,7 @@ test('lock: a lock dir that cannot be created is refused BY NAME', () => {
     // reader at the lock code for a spawn that never answered.
     const res = withRetry('the unwritable-lock-dir refusal', () => spawnSync(
       process.execPath, [path.join(root, 'scripts', 'run-tests.js')],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env },
     ));
     const out = `${res.stdout || ''}${res.stderr || ''}`;
     assert.ok(!/TOTALS:/.test(out),
@@ -893,7 +893,7 @@ function runDigest({
     const before = new Set(seatLogs(seatDir));
     const res = withRetry('runDigest', () => spawnSync(
       '/bin/sh', [path.join(root, 'scripts', 'test-digest.sh')],
-      { encoding: 'utf-8', cwd: cwd || root, timeout: 60000, env },
+      { encoding: 'utf-8', cwd: cwd || root, timeout: 60000, killSignal: 'SIGKILL', env },
     ));
     const fresh = seatLogs(seatDir).filter((n) => !before.has(n));
     return { res, keep: path.join(seatDir, fresh.length === 1 ? fresh[0] : '<no new log>') };
@@ -1114,7 +1114,7 @@ function captureRealTap({ fillers = 0, bigDiff = false, escape = false } = {}) {
     delete env.NODE_TEST_CONTEXT;
     const res = withRetry('the real-TAP capture', () => spawnSync(
       process.execPath, ['--test', '--test-reporter=tap'],
-      { cwd: dir, encoding: 'utf-8', timeout: 60000, env },
+      { cwd: dir, encoding: 'utf-8', timeout: 60000, killSignal: 'SIGKILL', env },
     ));
     return `${res.stdout || ''}${res.stderr || ''}`;
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -1387,7 +1387,7 @@ test('keep: an unwritable destination costs the dump, never the digest', () => {
     delete env.NODE_TEST_CONTEXT;
     const res = withRetry('unwritable-destination run', () => spawnSync(
       '/bin/sh', [path.join(root, 'scripts', 'test-digest.sh')],
-      { encoding: 'utf-8', cwd: root, timeout: 60000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 60000, killSignal: 'SIGKILL', env },
     ));
     const lines = (res.stderr || '').split('\n').filter((l) => l.trim() !== '');
     assert.ok(lines.length > 0, 'ENTER: the script wrote no stderr at all');
@@ -1438,7 +1438,7 @@ function keepFor(tap, exit = 1) {
     delete env.NODE_TEST_CONTEXT;
     withRetry('keepFor', () => spawnSync(
       '/bin/sh', [path.join(root, 'scripts', 'test-digest.sh')],
-      { encoding: 'utf-8', cwd: root, timeout: 60000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 60000, killSignal: 'SIGKILL', env },
     ));
     const logs = seatLogs(path.join(home, 'test-failures', '@none'));
     const keep = path.join(home, 'test-failures', '@none', logs.length === 1 ? logs[0] : '<no log>');
@@ -1555,7 +1555,7 @@ test('keep: the digest shows the home-relative path a reader can actually type',
     delete env.NODE_TEST_CONTEXT;
     const res = withRetry('run-dir teardown run', () => spawnSync(
       '/bin/sh', [path.join(root, 'scripts', 'test-digest.sh')],
-      { encoding: 'utf-8', cwd: root, timeout: 60000, env },
+      { encoding: 'utf-8', cwd: root, timeout: 60000, killSignal: 'SIGKILL', env },
     ));
     const lines = (res.stderr || '').split('\n').filter((l) => l.trim() !== '');
     assert.ok(lines.length > 0, 'ENTER: the script wrote nothing to stderr');
@@ -1648,7 +1648,7 @@ const GREEN_TAP = ['TAP version 13', 'ok 1 - a case', '1..1',
 function runWithPayload(root, payload, env, opts = {}) {
   const res = withRetry('runWithPayload', () => spawnSync(
     '/bin/sh', [path.join(root, 'scripts', 'test-digest.sh')], {
-      encoding: 'utf-8', cwd: opts.cwd || root, timeout: 60000, env, input: payload,
+      encoding: 'utf-8', cwd: opts.cwd || root, timeout: 60000, killSignal: 'SIGKILL', env, input: payload,
     },
   ));
   const lines = (res.stderr || '').split('\n').filter((l) => l.trim() !== '');
@@ -1882,7 +1882,7 @@ test('harness: a spawn killed at its cap is classified as a harness failure', ()
   // The real thing, not a hand-made object: `spawnSync` populating `error` on a
   // timeout is the vendor behaviour the classifier is built on, and a mocked
   // result would pin the mock instead. Cheap because the cap is 200ms.
-  const res = spawnSync('/bin/sh', ['-c', 'sleep 10'], { encoding: 'utf-8', timeout: 200 });
+  const res = spawnSync('/bin/sh', ['-c', 'sleep 10'], { encoding: 'utf-8', timeout: 200, killSignal: 'SIGKILL' });
   assert.strictEqual(res.stderr, '',
     'ENTER: a timed-out spawn must present as EMPTY stderr, which is the whole reason it is '
     + 'indistinguishable from a silent script — if node started reporting here, this guard is moot');
@@ -1895,7 +1895,7 @@ test('harness: a script that ran and answered is NOT a harness failure', () => {
   // real failures: a script that exits NONZERO with a message has answered, so
   // it must pass straight through to the assertions rather than being retried.
   const res = spawnSync('/bin/sh', ['-c', 'echo refused 1>&2; exit 1'],
-    { encoding: 'utf-8', timeout: 60000 });
+    { encoding: 'utf-8', timeout: 60000, killSignal: 'SIGKILL' });
   assert.strictEqual(res.status, 1, 'ENTER: the fixture must have produced a real nonzero exit');
   assert.strictEqual(spawnFailure(res), null,
     'a real answer — even a failing one — must never be treated as a harness fault, or a genuinely '
@@ -1920,7 +1920,7 @@ test('harness: withRetry retries ONLY a no-answer spawn, and returns a real answ
   const recovered = withRetry('fixture', () => {
     n += 1;
     return n === 1
-      ? spawnSync('/bin/sh', ['-c', 'sleep 10'], { encoding: 'utf-8', timeout: 200 })
+      ? spawnSync('/bin/sh', ['-c', 'sleep 10'], { encoding: 'utf-8', timeout: 200, killSignal: 'SIGKILL' })
       : spawnSync('/bin/sh', ['-c', 'echo ok 1>&2; exit 0'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' });
   });
   assert.strictEqual(n, 2, 'a spawn that returned no answer must be retried exactly once');
@@ -1934,7 +1934,7 @@ test('harness: two no-answer spawns FAIL, naming the harness — never a pass or
   // skip would cost a wedged box, which is far worse than the flake it fixes.
   assert.throws(
     () => withRetry('fixture', () => spawnSync('/bin/sh', ['-c', 'sleep 10'],
-      { encoding: 'utf-8', timeout: 200 })),
+      { encoding: 'utf-8', timeout: 200, killSignal: 'SIGKILL' })),
     (err) => {
       assert.match(err.message, /never got an answer/,
         'the failure must say the harness got no answer');

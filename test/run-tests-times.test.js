@@ -76,7 +76,7 @@ test('times: a full run records every file, a crashed one included, and the coun
   const sum = (k) => doc.files.reduce((n, f) => n + f[k], 0);
   assert.deepStrictEqual([sum('pass'), sum('fail'), sum('tests')], totalsOf(r.out));
   assert.ok(doc.files.every((f) => f.ms > 0), JSON.stringify(doc.files));
-  assert.deepStrictEqual(doc.files.map((f) => f.ms), doc.files.map((f) => f.ms).sort((a, b) => b - a));
+  assert.deepStrictEqual(doc.files.map((f) => f.ms), doc.files.map((f) => f.ms).sort((a, b) => b - a), 'slowest file first');
   assert.strictEqual(fs.existsSync(path.join(root, PART)), false);
 });
 
@@ -117,7 +117,7 @@ test('times: a record that cannot be written is one stderr line and changes noth
 
 test('times: the reporter loads from a checkout whose path holds URL characters', () => {
   const root = mkRoot({ 'a.test.js': STUB }, 'clx-times-#%41-');
-  fs.appendFileSync(path.join(root, 'scripts', 'test-escapes.js'), SPIN_ON_EXIT);
+  fs.appendFileSync(path.join(root, 'scripts', 'test-escapes.js'), `if (require.main === module) ${SPIN_ON_EXIT}`);
   const r = run(root);
   assert.strictEqual(r.code, 0, r.err);
   assert.deepStrictEqual(read(root, FULL).files.map((f) => f.file).sort(), ['a.test.js', 'scripts/test-escapes.js']);
@@ -151,10 +151,18 @@ test('times: --times prints the newest record, slowest first with shares, and ru
     + '3 files, sum 2000 ms, wall 900 ms, concurrency 4, full run at 012345678, 2026-12-24T10:00:00.000Z\n');
   assert.strictEqual(fs.existsSync(path.join(root, 'ran')), false);
   assert.deepStrictEqual(renderTimes(DOC, 10).slice(1, 3), ['500 ms  25.0%  2 tests  test/a.test.js', '? ms  0.0%  1 tests  test/c.test.js']);
+  assert.strictEqual(run(root, ['--times=1']).out, r.out);
   fs.writeFileSync(path.join(root, PART), JSON.stringify({ ...DOC, at: '2026-12-24T11:00:00.000Z', scope: 'part', shard: '1/2', files: [] }));
   assert.match(run(root, ['--times']).out, /^0 files, sum 0 ms, .* shard 1\/2 at 012345678/);
   assert.strictEqual(run(mkRoot({}), ['--times']).out, 'no recorded run\n');
-  assert.strictEqual(run(root, ['--times=1']).out, run(root, ['--times', '1']).out);
+  assert.strictEqual(fs.existsSync(path.join(root, 'ran')), false);
+});
+
+test('times: an empty --reporter= is refused and runs nothing', () => {
+  const root = mkRoot({ 'marks.test.js': "require('node:fs').writeFileSync('ran', '');\n" });
+  const r = run(root, ['--reporter=']);
+  assert.strictEqual(r.code, 1);
+  assert.strictEqual(r.err, 'run-tests: --reporter takes a reporter name, got ""\n');
   assert.strictEqual(fs.existsSync(path.join(root, 'ran')), false);
 });
 

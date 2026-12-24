@@ -79,7 +79,7 @@ function runDigest(dir) {
     cwd: dir,
     input: '{}',
     encoding: 'utf8',
-    timeout: 60000,
+    timeout: 60000, killSignal: 'SIGKILL',
     env,
   });
   // A spawn that never ANSWERED, told apart from one that answered wrongly —

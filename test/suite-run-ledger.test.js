@@ -44,7 +44,7 @@ function cleanEnv(extra) {
 
 function runRunner(root, env, args = ['one.test.js']) {
   const res = spawnSync(process.execPath, [path.join(root, 'scripts', 'run-tests.js'), '--reporter=dot', ...args], {
-    cwd: root, encoding: 'utf8', timeout: 120000, env: cleanEnv(env),
+    cwd: root, encoding: 'utf8', timeout: 120000, killSignal: 'SIGKILL', env: cleanEnv(env),
   });
   const totals = String(res.stdout || '').split('\n').filter((l) => l.startsWith('TOTALS:')).pop() || null;
   return { code: res.status, pid: res.pid, totals, stdout: res.stdout };
@@ -197,7 +197,7 @@ test('ledger: the digest script hands the runner kind hand, the seat and the led
   const home = path.join(root, 'home', '.clodex');
   const env = cleanEnv({ HOME: path.join(root, 'home'), CLODEX_HOME: home, CLODEX_SEAT: 'hand-7', CLODEX_SUITE_TICKET: 'stale', CLODEX_SUITE_RUN_ID: 'stale', CLODEX_SUITE_NAMED: '1' });
   delete env.CLODEX_RUN_TESTS_REEXEC;
-  const res = spawnSync(process.execPath, [DIGEST], { cwd: root, input: '{}', encoding: 'utf8', timeout: 60000, env });
+  const res = spawnSync(process.execPath, [DIGEST], { cwd: root, input: '{}', encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL', env });
   assert.ok(fs.existsSync(probe), `ENTER: the stub runner ran (${res.stderr})`);
   const got = JSON.parse(fs.readFileSync(probe, 'utf8'));
   assert.match(String(got.CLODEX_SUITE_RUN_ID), /^[0-9a-f]{8}-[0-9a-f-]{27}$/,
@@ -260,7 +260,7 @@ test('ledger: a named run\'s start says named:<file count>, and the digest hands
   ].join('\n'));
   const env = cleanEnv({ HOME: path.join(probeRoot, 'home'), CLODEX_HOME: path.join(probeRoot, 'home', '.clodex') });
   delete env.CLODEX_RUN_TESTS_REEXEC;
-  const res = spawnSync(process.execPath, [DIGEST], { cwd: probeRoot, input: '{"files":["test/a.test.js","test/b.test.js"]}', encoding: 'utf8', timeout: 60000, env });
+  const res = spawnSync(process.execPath, [DIGEST], { cwd: probeRoot, input: '{"files":["test/a.test.js","test/b.test.js"]}', encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL', env });
   assert.ok(fs.existsSync(probe), `ENTER: the stub runner ran (${res.stderr})`);
   assert.strictEqual(JSON.parse(fs.readFileSync(probe, 'utf8')), '2');
 });

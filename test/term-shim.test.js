@@ -121,7 +121,7 @@ test(`a .zshenv that sets ZDOTDIR (XDG layout, ${label}) still gets the hook rc 
     assert.ok(r, 'ENTER: shim built');
     const env = { PATH: process.env.PATH, HOME: home, TERM: 'dumb', ...r.env };
     const out = spawnSync(zsh, ['-l', '-i', '-c', 'typeset -f __clodex_precmd >/dev/null && echo HOOKED || echo NOT_HOOKED'],
-      { env, encoding: 'utf8', timeout: 5000 });
+      { env, encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' });
     assert.match(out.stdout, /HOOKED/, `stdout: ${out.stdout} stderr: ${out.stderr}`);
     assert.doesNotMatch(out.stdout, /NOT_HOOKED/);
     assert.strictEqual(fs.readFileSync(marker, 'utf8').trim(), xdg, 'operator rc ran with its own ZDOTDIR');
@@ -695,7 +695,7 @@ for (const [name, candidates] of SHELLS) {
     const root = mkTmpRoot('clodex-install-line-');
     const file = path.join(root, 'line.sh');
     fs.writeFileSync(file, KEYED);
-    execFileSync(bin, ['-n', file], { timeout: 10000 });
+    execFileSync(bin, ['-n', file], { timeout: 10000, killSignal: 'SIGKILL' });
   });
 }
 
@@ -710,7 +710,7 @@ const POSIX_ANSWERS = [
 for (const [name, candidates, want, shellSkip] of POSIX_ANSWERS) {
   const bin = findShell(candidates);
   test(`a far ${name} answers D;${want};${REMOTE_MARK_TAG} and installs no hooks`, { skip: bin ? shellSkip : `no ${name} on this machine` }, () => {
-    const out = execFileSync(bin, ['-c', KEYED], { timeout: 10000, encoding: 'utf8' });
+    const out = execFileSync(bin, ['-c', KEYED], { timeout: 10000, killSignal: 'SIGKILL', encoding: 'utf8' });
     const marks = [...out.matchAll(/\x1b\]133;([^\x07]*)\x07/g)].map((m) => m[1]);
     assert.deepStrictEqual(marks, [
       `C;${REMOTE_HELLO_B64};${FT}`,
@@ -828,7 +828,7 @@ test('nonce: the operator\'s zsh startup files never see the nonce env, and the 
     const r = buildZshShim({ dir: path.join(root, 'shim'), shell: zsh, env: {} });
     assert.ok(r, 'ENTER: shim built');
     const env = { PATH: process.env.PATH, HOME: home, TERM: 'dumb', ...r.env, [MARK_NONCE_ENV]: 'feedface' };
-    const out = spawnSync(zsh, ['-l', '-i', '-c', 'print -r -- "K=$__clodex_k"'], { env, encoding: 'utf8', timeout: 5000 });
+    const out = spawnSync(zsh, ['-l', '-i', '-c', 'print -r -- "K=$__clodex_k"'], { env, encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' });
     assert.match(out.stdout, /K=;k=feedface/, `stdout: ${out.stdout} stderr: ${out.stderr}`);
     assert.deepStrictEqual(fs.readFileSync(seen, 'utf8').trim().split('\n'),
       ['.zshenv=unset', '.zprofile=unset', '.zshrc=unset']);
@@ -850,7 +850,7 @@ test('nonce: the operator\'s bash profile never sees the nonce env, and the hook
     const r = buildBashShim({ dir: path.join(root, 'shim'), shell: 'bash' });
     assert.ok(r, 'ENTER: shim built');
     const env = { PATH: process.env.PATH, HOME: home, TERM: 'dumb', [MARK_NONCE_ENV]: 'feedface' };
-    const out = spawnSync('bash', [...r.args, '-c', 'echo "K=$__clodex_k"'], { env, encoding: 'utf8', timeout: 5000 });
+    const out = spawnSync('bash', [...r.args, '-c', 'echo "K=$__clodex_k"'], { env, encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' });
     assert.match(out.stdout, /K=;k=feedface/, `stdout: ${out.stdout} stderr: ${out.stderr}`);
     assert.strictEqual(fs.readFileSync(seen, 'utf8').trim(), 'profile=unset');
   } finally {

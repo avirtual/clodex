@@ -29,6 +29,24 @@ const isMember = (n, object, property) => n.type === 'MemberExpression' && !n.co
 
 const keyName = (p) => p.key && (p.key.name || p.key.value);
 
+const limits = (v) => !(v.type === 'Literal' && !v.value) && !(v.type === 'Identifier' && v.name === 'undefined');
+const kills = (v) => limits(v) && !(v.type === 'Literal' && v.value !== 'SIGKILL' && v.value !== 9);
+
+function fallbacksOf(pattern) {
+  const out = new Map();
+  walk(pattern, (n) => {
+    if (n.type !== 'ObjectPattern') return;
+    for (const p of n.properties) {
+      if (p.type !== 'Property') continue;
+      const defaulted = p.value.type === 'AssignmentPattern';
+      const bound = defaulted ? p.value.left : p.value;
+      if (SYNC.has(keyName(p))) out.set(bound.name, p.key);
+      else if (defaulted) out.set(bound.name, p.value.right);
+    }
+  });
+  return out;
+}
+
 function returnsOf(fn) {
   if (fn.body.type !== 'BlockStatement') return [fn.body];
   const out = [];
@@ -61,15 +79,17 @@ function scanChildren(source) {
       for (const p of n.params) {
         const bound = p.type === 'AssignmentPattern' ? p.left : p;
         const fallback = p.type === 'AssignmentPattern' && bound.type === 'Identifier' ? p.right : undefined;
-        walk(bound, (x) => { if (x.type === 'Identifier') declare(x.name, null, n, fallback); });
+        const each = fallbacksOf(bound);
+        walk(bound, (x) => { if (x.type === 'Identifier') declare(x.name, null, n, each.get(x.name) || fallback); });
       }
     }
     if (n.type === 'VariableDeclarator') {
       if (n.id.type === 'Identifier') declare(n.id.name, n.init, scopes[scopes.length - 1]);
       else {
         const rest = n.id.type === 'ObjectPattern' ? n.id.properties.find((x) => x.type === 'RestElement') : null;
+        const each = fallbacksOf(n.id);
         walk(n.id, (x) => {
-          if (x.type === 'Identifier') declare(x.name, rest && x === rest.argument ? n.init : null, scopes[scopes.length - 1]);
+          if (x.type === 'Identifier') declare(x.name, rest && x === rest.argument ? n.init : null, scopes[scopes.length - 1], each.get(x.name));
         });
       }
     }
@@ -91,10 +111,13 @@ function scanChildren(source) {
     return Boolean(d && d.value && !seen.has(d)) && test(d.value, new Set([...seen, d]));
   };
 
-  function hasTimeout(n, seen = new Set()) {
-    if (n.type === 'Identifier') return IMPORTED_LIMITS.has(n.name) || follow(n, seen, hasTimeout);
+  function sets(key, ok, n, seen = new Set()) {
+    if (n.type === 'Identifier') return IMPORTED_LIMITS.has(n.name) || follow(n, seen, (v, next) => sets(key, ok, v, next));
     if (n.type !== 'ObjectExpression') return false;
-    return n.properties.some((p) => (p.type === 'SpreadElement' ? hasTimeout(p.argument, seen) : keyName(p) === 'timeout'));
+    return n.properties.reduce((set, p) => {
+      if (p.type === 'SpreadElement') return set || sets(key, ok, p.argument, seen);
+      return keyName(p) === key ? ok(p.value) : set;
+    }, false);
   }
 
   function keepsNode(n, seen = new Set()) {
@@ -160,8 +183,13 @@ function scanChildren(source) {
   const isList = (n, seen = new Set()) => n.type === 'ArrayExpression'
     || (n.type === 'Identifier' && follow(n, seen, isList));
 
-  const optionsOf = (name, args) => args.slice(1).filter((a, i) => SHELLS.has(name)
-    || i > 0 || (args.length < 3 && !isList(a)));
+  const isCallback = (n, seen = new Set()) => /Function/.test(n.type)
+    || (n.type === 'Identifier' && follow(n, seen, isCallback));
+
+  const optionsOf = (name, args) => {
+    const given = args.length && isCallback(args[args.length - 1]) ? args.slice(0, -1) : args;
+    return given.slice(1).filter((a, i) => SHELLS.has(name) || i > 0 || (given.length < 3 && !isList(a)));
+  };
 
   const aliasesSync = (callee) => {
     if (callee.type !== 'Identifier') return false;
@@ -171,6 +199,7 @@ function scanChildren(source) {
   };
 
   const noTimeout = [];
+  const noKill = [];
   const bareEnv = [];
   walk(ast, (n) => {
     if (n.type !== 'CallExpression') return;
@@ -179,12 +208,15 @@ function scanChildren(source) {
     if (!sync && !SPAWNERS.has(name)) return;
     const rest = n.arguments.slice(1);
     const hit = { line: n.loc.start.line, call: n };
-    if (sync && !rest.some((a) => hasTimeout(a))) noTimeout.push(hit);
-    if (!n.arguments.some((a) => mentionsExecPath(a))) return;
+    if (sync) {
+      if (!rest.some((a) => sets('timeout', limits, a))) noTimeout.push(hit);
+      else if (!rest.some((a) => sets('killSignal', kills, a))) noKill.push(hit);
+    }
+    if (name !== 'fork' && !n.arguments.some((a) => mentionsExecPath(a))) return;
     const hidden = optionsOf(name, n.arguments).some((a) => opaque(a));
     if (hidden || rest.flatMap((a) => envsOf(a)).some((env) => !keepsNode(env))) bareEnv.push(hit);
   });
-  return { noTimeout, bareEnv };
+  return { noTimeout, noKill, bareEnv };
 }
 
 module.exports = { scanChildren };

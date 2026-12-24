@@ -384,7 +384,7 @@ function outcome(root, home, code, stderr) {
 }
 
 function runPlain(root, payload, home) {
-  const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, input: payload, encoding: 'utf8', timeout: 60000, env: baseEnv(home) });
+  const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, input: payload, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL', env: baseEnv(home) });
   return outcome(root, home, r.status, r.stderr);
 }
 

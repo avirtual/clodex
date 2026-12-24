@@ -32,7 +32,7 @@ function runRunner(args, { blockWrite = false, seed = null, legacy = false } = {
   delete env.NODE_TEST_CONTEXT;
   try {
     const res = spawnSync(process.execPath, [path.join(root, 'scripts', 'run-tests.js'), ...args],
-      { encoding: 'utf-8', cwd: root, timeout: 120000, env });
+      { encoding: 'utf-8', cwd: root, timeout: 120000, killSignal: 'SIGKILL', env });
     const file = path.join(root, '.test-durations.last.json');
     return {
       out: `${res.stdout || ''}`,

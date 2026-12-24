@@ -278,7 +278,7 @@ test('suite queue: the runner itself refuses a wedged holder at its own per-hold
     fs.writeFileSync(path.join(box.lock, 'pid'), String(process.pid));
     const env = { ...process.env, CLODEX_TEST_LOCK_WAIT_MS: '1000000000' };
     for (const k of ['NODE_TEST_CONTEXT', 'CLODEX_TEST_LOCK_DIR', 'CLODEX_TEST_LOCK_NOTE_FD', 'CLODEX_TEST_LOCK_MERGE']) delete env[k];
-    const res = spawnSync(process.execPath, ['-r', hook, path.join(box.root, 'scripts', 'run-tests.js')], { encoding: 'utf8', cwd: box.root, env, timeout: 60000 });
+    const res = spawnSync(process.execPath, ['-r', hook, path.join(box.root, 'scripts', 'run-tests.js')], { encoding: 'utf8', cwd: box.root, env, timeout: 60000, killSignal: 'SIGKILL' });
     const m = /\(pid (\d+), running [\d:]+ of a ~1 min suite\) - waited (\d+) min; looks wedged \(same pid, over its expected time\)/.exec(res.stderr);
     assert.ok(m, res.stderr);
     assert.strictEqual(Number(m[1]), process.pid);

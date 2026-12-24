@@ -42,7 +42,7 @@ function git(cwd, args) {
 // diagnostic before its verdict would look fine to a test reading only the tail.
 function runScript(script, cwd, payload) {
   const res = spawnSync('sh', [script], {
-    cwd, input: JSON.stringify(payload), encoding: 'utf-8', timeout: 30000,
+    cwd, input: JSON.stringify(payload), encoding: 'utf-8', timeout: 30000, killSignal: 'SIGKILL',
   });
   // A spawn that never ANSWERED, told apart from one that answered wrongly: a
   // starved harness must not read as "the script wrote nothing", which is a

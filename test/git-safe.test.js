@@ -253,7 +253,7 @@ function markerScript(repo, tag) {
 }
 
 function gitTry(argv) {
-  try { execFileSync('git', argv, { stdio: 'ignore', timeout: 20000 }); } catch {}
+  try { execFileSync('git', argv, { stdio: 'ignore', timeout: 20000, killSignal: 'SIGKILL' }); } catch {}
 }
 
 test('a planted core.gitProxy command does not run on a git:// fetch under safeGitArgsFor, and does without it', async (t) => {

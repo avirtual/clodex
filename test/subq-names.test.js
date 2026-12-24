@@ -57,7 +57,7 @@ const CHILD = `const s = require(process.argv[1]); const [mode, dir, id] = proce
 const out = mode === 'name' ? s.nameOfSubagent(dir, id) : mode === 'resolve' ? s.resolveSubagent(dir, id)
   : s.subqHookOutput(JSON.stringify({ hook_event_name: 'SubagentStop', agent_id: id }), { dir, pendingRoot: dir + '-pending', seat: 'h1' });
 process.stdout.write(JSON.stringify(out) + '\\n');`;
-const inChild = (mode, dir, arg) => execFileSync(process.execPath, ['-e', CHILD, SUBQ, mode, dir, arg], { timeout: 5000, encoding: 'utf8', env: process.env });
+const inChild = (mode, dir, arg) => execFileSync(process.execPath, ['-e', CHILD, SUBQ, mode, dir, arg], { timeout: 5000, killSignal: 'SIGKILL', encoding: 'utf8', env: process.env });
 
 function withFifo() {
   const dir = seat();

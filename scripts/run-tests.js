@@ -96,7 +96,10 @@ const argv = process.argv.slice(2);
 while (argv.length) {
   const arg = argv.shift();
   const m = /^--(reporter|shard|shard-times|times)=(.*)$/.exec(arg);
-  if (m && m[1] === 'reporter' && m[2]) reporter = m[2];
+  if (m && m[1] === 'reporter') {
+    if (!m[2]) die('--reporter takes a reporter name, got ""');
+    reporter = m[2];
+  }
   else if (m && m[1] === 'shard') shardArg = m[2];
   else if (m && m[1] === 'shard-times') shardTimesArg = m[2];
   else if (m && m[1] === 'times') {

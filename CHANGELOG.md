@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Security: a Docker-deployed node and a team's test box receive their tokens as files, so no process in the container carries them in its environment.
+- Tests: the child-process scanner also catches forked children, a zero timeout and a child with no kill signal.
 
 ## 5.282.0 — 2026-12-24
 
