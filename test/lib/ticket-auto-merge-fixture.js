@@ -158,6 +158,7 @@ const SUITE_STUBS = {
 function seedRepo(trunk, work) {
   const dir = mkTmpRoot('clodex-merge-repo-');
   git(dir, ['init', '-q', '-b', trunk]);
+  fsReal.rmSync(pathReal.join(dir, '.git', 'hooks'), { recursive: true, force: true });
   git(dir, ['config', 'user.email', 't@t.t']);
   git(dir, ['config', 'user.name', 'T']);
   // `.test-digest.lock/` is ignored in the real repo for the same reason it is

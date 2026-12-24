@@ -17,7 +17,7 @@ const realGit = require('../git-worktree');
 
 const QUEUED = { verdict: 'ACCEPT', mustFix: null, reviewRound: 1, loopStep: undefined };
 const RETRY = { attempts: 3, of: 6, since: 1, nextAt: 2, code: 'runner-restarting' };
-const ahead = aheadTests(4);
+const ahead = aheadTests(3);
 
 function pair(suites, { batch = 2, more = [], files = {}, row2 = {}, ticketOver = {}, ...over } = {}) {
   const work = [2, ...more].map((n) => (files[n] ? [n, files[n], `by ${n}\n`] : [n, `file-${n}.txt`, `${n}\n`]));
