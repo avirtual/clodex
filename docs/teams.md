@@ -668,7 +668,9 @@ and runs the full suite once, on the last commit. The second ticket's row says
   that moved, a reject, respec or cancel of either) gives no result to either ticket:
   the run is discarded, nobody is sent back, the suite is not run again on the pair or
   on the trunk, and each ticket that is still accepted merges on its own as above, in
-  its old order. A reject, respec or cancel of either ticket stops the run at once.
+  its old order; a first ticket that had left the queue to wait for its runner goes behind
+  the merges queued since. A reject, respec or cancel of either ticket stops the run at once.
+  The output of a run that was not green is kept, and the log names the file.
 - **A merge that conflicts** ends the pair before any suite; the first ticket goes on
   alone at once and the second keeps its turn.
 

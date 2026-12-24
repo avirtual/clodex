@@ -71,6 +71,8 @@ While a pair is tested both rows carry only `mergeCandidate.batch.tickets`, whic
 either ticket as on one under test. The first ticket can leave the merge chain to wait
 for its runner, so the second one's turn may come up in the middle of the run;
 waiting there would deadlock the first one's return.
+A stop of the second ticket ends that wait with the turn given up or only queued for, and
+the first ticket still has a merge to make: `_retakeMergeTurn` runs before it goes on.
 
 ## _settleCandidateAtBoot
 
