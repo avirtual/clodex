@@ -10,7 +10,7 @@ const SEATS = [
   { name: 'there', workspaceId: 'ws-b', io: 'stream', agentType: 'claude', pending: 1, attn: { kind: 'permission', ts: 20, message: 'Bash: rm -rf /' } },
 ];
 
-function fixture(surface) {
+function fixture(surface, terminalWrite) {
   const handlers = new Map();
   const wsCalls = [];
   const replies = [];
@@ -24,13 +24,14 @@ function fixture(surface) {
     openRequests,
     manager: { replyToNote: (...a) => { replies.push(a); return { ok: true }; } },
     surfaceOfSender: () => surface,
+    terminalWriteOfSender: () => terminalWrite,
     workspaceOfSender: (e) => { wsCalls.push(e); return 'ws-a'; },
   });
   const sender = { id: 'sender' };
   return { call: (ch, ...a) => handlers.get(ch)(sender, ...a), wsCalls, replies, sender };
 }
 
-test('on a web surface requests:* pass workspaceOfSender and filter to that workspace', () => {
+test('on a web surface that cannot type into seats requests:* pass workspaceOfSender and filter to that workspace', () => {
   const f = fixture('web');
   const snap = f.call('requests:snapshot', { limit: 5 });
   assert.deepStrictEqual(snap.requests.map((r) => r.name), ['here']);
@@ -39,8 +40,8 @@ test('on a web surface requests:* pass workspaceOfSender and filter to that work
   assert.deepStrictEqual(f.wsCalls, [f.sender, f.sender], 'both handlers asked the sender for its workspace');
 });
 
-test('on the desktop requests:* are unscoped and never ask for a workspace', () => {
-  const f = fixture('desktop');
+for (const [surface, terminalWrite] of [['desktop', undefined], ['web', true]]) test(`on the ${surface} surface${terminalWrite ? ' with terminal write' : ''} requests:* are unscoped and never ask for a workspace`, () => {
+  const f = fixture(surface, terminalWrite);
   assert.deepStrictEqual(f.call('requests:snapshot', {}).requests.map((r) => r.name), ['here', 'there']);
   assert.deepStrictEqual(f.call('requests:count'), { open: 2, unread: 0 });
   assert.deepStrictEqual(f.wsCalls, []);

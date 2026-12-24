@@ -179,6 +179,7 @@ const API_CONTRACT = [
   { name: 'onSessionExit', kind: 'on', channel: 'session-exit' },
   { name: 'onIpcMessage', kind: 'on', channel: 'ipc-message' },
   { name: 'onSessionActivity', kind: 'on', channel: 'session-activity' },
+  { name: 'onSessionFinished', kind: 'on', channel: 'session-finished' },
   // The seat's queued drawer attachments went out with a submit. The status
   // line claims a delivery BEFORE it happens (the queue is drained by the CLI's
   // own hook, which the app cannot observe directly), so this is what makes
@@ -493,6 +494,7 @@ const API_CONTRACT = [
   { name: 'currentWorkspace', kind: 'invoke', channel: 'workspace:current' },
   { name: 'setWorkspaceName', kind: 'invoke', channel: 'workspace:setName' },
   { name: 'newWorkspace', kind: 'invoke', channel: 'workspace:new' },
+  { name: 'deleteWorkspace', kind: 'invoke', channel: 'workspace:delete' },
   // Scoped env vars for wrapper PTYs (T46). get returns secrets MASKED
   // ({ key, secret:true, hasValue:true } — never the value); set/delete mutate
   // the global-or-workspace scope store. scope arg is 'global' or a workspaceId.

@@ -485,6 +485,7 @@ const OWN_TREE_READERS = [
     'test/hold-recovery-single-source.test.js',
     'test/messages-live.test.js',
     'test/messages-view.test.js',
+    'test/operator-web-parity.test.js',
     'test/plugin-core-innocence.test.js',
     'test/record-dropper-census.test.js',
     'test/seat-env-host-credentials.test.js',

@@ -14,7 +14,6 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
   const openBtn = document.getElementById('inbox-open');
   const countEl = document.getElementById('inbox-count');
   const filterEl = document.getElementById('inbox-filter');
-  const readOnly = Boolean(window.__CLODEX_WEB__ || !window.require);
   let filter = 'all';
   let rows = new Map();
   let lastWsNames = new Map();
@@ -280,7 +279,7 @@ function createInboxDrawer({ openFilePeek, showToast, focusSeat }) {
     if (asked) {
       head.insertBefore(span(askClosed ? 'inbox-ask closed' : 'inbox-ask', askClosed ? `Question · ${note.closedState || 'closed'}` : 'Question'), head.firstChild);
     }
-    if (asked && !readOnly) head.appendChild(askControl(note));
+    if (asked) head.appendChild(askControl(note));
     if (note.replyable) {
       head.appendChild(button('inbox-action inbox-reply-toggle', 'Reply', `Reply to ${note.from}`, (ev) => {
         ev.stopPropagation();

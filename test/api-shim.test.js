@@ -44,6 +44,7 @@ function fakeDocument() {
   return {
     head, body,
     visibilityState: 'visible',
+    hasFocus: () => true,
     createElement: () => fakeNode(),
     addEventListener() {}, removeEventListener() {},
   };
@@ -186,6 +187,31 @@ test('emit() routes a channel into local on-subscribers (drives the in-page menu
     shim.emit('request-open-agents-drawer', null);
     assert.deepEqual(got, [null], 'subscriber fired with the emitted args, no wire frame');
     assert.ok(!ws.frames().some((f) => f.channel === 'request-open-agents-drawer'), 'emit stays local — nothing sent to the host');
+  } finally { restore(); }
+});
+
+test('the page reports itself visible only while shown and focused, first at the welcome', async () => {
+  const { ws, restore } = await connected();
+  const reports = () => ws.frames().filter((f) => f.t === 'visible').map((f) => f.visible);
+  try {
+    assert.deepEqual(reports(), [true]);
+    global.document.hasFocus = () => false;
+    global.window.dispatchEvent(new Event('blur'));
+    global.document.hasFocus = () => true;
+    global.window.dispatchEvent(new Event('focus'));
+    global.document.visibilityState = 'hidden';
+    global.window.dispatchEvent(new Event('focus'));
+    assert.deepEqual(reports(), [true, false, true, false]);
+  } finally { restore(); }
+});
+
+test('an open-workspace event navigates to that workspace and keeps the rest of the query', async () => {
+  const { ws, restore } = await connected({ search: '?workspace=w1&via=tunnel' });
+  try {
+    const went = [];
+    global.location.assign = (url) => went.push(url);
+    ws.onmessage({ data: JSON.stringify({ t: 'event', channel: 'open-workspace', args: ['w2'] }) });
+    assert.deepEqual(went, ['?workspace=w2&via=tunnel']);
   } finally { restore(); }
 });
 

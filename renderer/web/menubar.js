@@ -85,6 +85,12 @@ function confirmRestart(invoke) {
   }
 }
 
+async function deleteWorkspace(api, id) {
+  const res = await Promise.resolve().then(() => api.deleteWorkspace(id)).catch((e) => ({ ok: false, error: e.message }));
+  if (res && res.ok === false && res.error
+    && typeof window !== 'undefined' && typeof window.alert === 'function') window.alert(res.error);
+}
+
 // Build the declarative menu tree from an injected side-effect context so the
 // whole structure is unit-testable without a DOM: ctx = { emit, invoke, nav,
 // newWorkspace, api, getTheme }. Each top menu is { label, items } where items()
@@ -99,6 +105,7 @@ function buildMenus(ctx) {
       items: async () => [
         { label: 'New Workspace', run: () => newWorkspace() },
         { label: 'New Session…', accel: `${ACCEL_ALT}T`, run: () => emit('request-open-new-dialog') },
+        { label: 'Discover Sessions…', run: () => emit('request-open-discovery') },
         { label: 'Messages…', run: () => emit('request-open-messages') },
         { sep: true },
         { label: 'Rename Workspace…', run: () => emit('request-rename-workspace') },
@@ -115,6 +122,7 @@ function buildMenus(ctx) {
         const cur = getTheme ? getTheme() : null;
         return [
           { label: 'Show IPC Traffic…', run: () => emit('request-open-ipc-log') },
+          { label: 'Screen', run: () => emit('request-toggle-raw-terminal') },
           { sep: true },
           {
             label: 'Theme',
@@ -148,10 +156,14 @@ function buildMenus(ctx) {
             rows.push({
               label: `${isCur ? '● ' : ''}${ws.name || ws.id}`,
               // Rename targets the sender's workspace, so it is offered only for
-              // the current one; others just navigate. (No wire Delete endpoint.)
-              submenu: () => (isCur
-                ? [{ label: 'Rename…', run: () => emit('request-rename-workspace') }]
-                : [{ label: 'Open', run: () => nav(ws.id) }]),
+              // the current one.
+              submenu: () => [
+                isCur
+                  ? { label: 'Rename…', run: () => emit('request-rename-workspace') }
+                  : { label: 'Open', run: () => nav(ws.id) },
+                { sep: true },
+                { label: 'Delete Workspace…', run: () => deleteWorkspace(api, ws.id) },
+              ],
             });
           }
         }

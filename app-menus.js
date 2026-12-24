@@ -19,21 +19,12 @@ const { app, BrowserWindow, Menu, Tray, dialog, shell, nativeImage } = require('
 const os = require('os');
 const fs = require('fs');
 const { categoryMenu } = require('./library-menu-shape');
+const { deleteWorkspaceDetail, keptWorktreesMessage } = require('./workspace-delete');
 const { menuRows: testBoxMenuRows, nextQuietAt: testBoxQuietAt } = require('./suite-activity-view');
 
 const CLODEX_REPO_URL = 'https://github.com/avirtual/clodex';
 const CLODEX_PLUGINS_REPO_URL = 'https://github.com/avirtual/clodex-plugins';
 
-// The Delete Workspace… confirm copy, shared by the tray menu and the Window
-// menu because both fire the same teardown (F005). It takes BOTH populations:
-// `running` (the live map) and `saved` (the workspace's archived /
-// saved-but-not-running records, which the live map cannot see). The old copy
-// counted only the first, so a workspace holding ten archived conversations and
-// nothing running read "This removes the empty workspace record" — the exact
-// case where the deletion costs the most. Saved seats are deleted, not
-// preserved: their transcripts stay on disk, and dropping the record is what
-// makes them adoptable again through Discover Sessions… (discovery excludes
-// tracked sessionIds, and the record is what makes an id tracked).
 // The workspace-row suffix in the Window menu, counting BOTH populations for
 // the same reason the confirm copy does: a workspace holding only archived
 // seats read as bare (no suffix at all), then its delete dialog warned about
@@ -48,38 +39,6 @@ function workspaceCountSuffix(running, saved) {
   return saved > 0 && running > 0
     ? ` — ${total} session${s} (${running} running)`
     : ` — ${total} session${s}`;
-}
-
-function worktreeClause(trees) {
-  if (!trees) return '';
-  return ` ${trees === 1 ? '1 of them is a ticket worktree' : `${trees} of them are ticket worktrees`}: one without uncommitted work is removed from disk; `
-    + 'one with uncommitted work, or that cannot be inspected, is kept, its seat archived in the default workspace, and listed afterwards.';
-}
-
-function deleteWorkspaceDetail(running, saved, trees = 0) {
-  return deleteWorkspaceSessions(running, saved) + worktreeClause(trees);
-}
-
-function deleteWorkspaceSessions(running, saved) {
-  const s = (n) => (n === 1 ? '' : 's');
-  if (running > 0 && saved > 0) {
-    return `This will kill ${running} running session${s(running)} and delete ${saved} archived or saved session${s(saved)}, `
-      + 'then remove the workspace. Transcripts stay on disk — recent ones can be re-adopted with Discover Sessions….';
-  }
-  if (saved > 0) {
-    return `This workspace is not empty: it holds ${saved} archived or saved session${s(saved)}, which this deletes along with `
-      + 'the workspace record. Transcripts stay on disk — recent ones can be re-adopted with Discover Sessions….';
-  }
-  if (running > 0) {
-    return `This will kill ${running} running session${s(running)} and remove the workspace. `
-      + 'Conversation transcripts on disk are preserved and can be resumed in a new workspace.';
-  }
-  return 'This removes the empty workspace record. No sessions will be affected.';
-}
-
-function keptWorktreesMessage(kept) {
-  const list = kept.map((k) => `${k.name} (${k.path}${k.why ? `: ${k.why}` : ''})`).join(', ');
-  return `${kept.length} worktree(s) were kept and their seats stay archived: ${list}`;
 }
 
 function showKeptWorktrees(kept) {

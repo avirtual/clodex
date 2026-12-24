@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const { registerIpcHandlers } = require('../ipc-handlers');
 
-function fixture(surface) {
+function fixture(surface, terminalWrite) {
   const calls = [];
   const handlers = new Map();
   const box = {
@@ -18,17 +18,19 @@ function fixture(surface) {
     persistence: {},
     getSandbox: (id) => (id === 'b1' ? box : null),
     ...(surface ? { surfaceOfSender: () => surface } : {}),
+    terminalWriteOfSender: () => terminalWrite,
     log: { info() {}, error() {} },
   });
   return { calls, call: (ch, ...args) => handlers.get(ch)(null, ...args) };
 }
 
-test('sandbox:bootstrapLog answers the desktop and refuses the web and an unknown surface', () => {
-  const desk = fixture('desktop');
-  assert.deepStrictEqual(desk.call('sandbox:bootstrapLog', 'b1'), { text: 'apt-get ok\n', truncated: false });
-  for (const surface of ['web', null]) {
-    const f = fixture(surface);
-    assert.deepStrictEqual(f.call('sandbox:bootstrapLog', 'b1'), { ok: false, error: 'the setup log is readable from the desktop app only' });
+test('sandbox:bootstrapLog answers the desktop and a web page that can type into seats, and refuses any other', () => {
+  for (const f of [fixture('desktop'), fixture('web', true)]) {
+    assert.deepStrictEqual(f.call('sandbox:bootstrapLog', 'b1'), { text: 'apt-get ok\n', truncated: false });
+  }
+  for (const [surface, terminalWrite] of [['web', undefined], ['web', false], ['phone', false], [null, undefined]]) {
+    const f = fixture(surface, terminalWrite);
+    assert.deepStrictEqual(f.call('sandbox:bootstrapLog', 'b1'), { ok: false, error: 'the setup log is not readable from this connection' });
     assert.deepStrictEqual(f.calls, []);
   }
 });

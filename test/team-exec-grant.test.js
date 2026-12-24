@@ -247,7 +247,7 @@ test('exec-list names why a held lead grant no longer passes', async () => {
   assert.match(w.verb('[agent:team exec-list]'), /\n- lead: no lead grants; not passing: digest \(lead grants off\)\n/);
 });
 
-test('team:setLeadExecGrants refuses a caller that is not the desktop', () => {
+test('team:setLeadExecGrants refuses a caller that is neither the desktop nor able to type into seats', () => {
   const handlers = {};
   const writes = [];
   const { registerIpcHandlers } = require('../ipc-handlers');
@@ -257,12 +257,15 @@ test('team:setLeadExecGrants refuses a caller that is not the desktop', () => {
     log: { info() {}, warn() {}, error() {} },
     setTeamLeadExecGrants: (t, on) => { writes.push([t, on]); return { name: t }; },
     surfaceOfSender: (e) => e.surface,
+    terminalWriteOfSender: (e) => e.terminalWrite,
   }, { get: (t, p) => (p in t ? t[p] : () => {}) }));
   assert.deepStrictEqual(handlers['team:setLeadExecGrants']({ surface: 'web' }, 't', false),
-    { ok: false, error: 'whether a lead may give its team\'s exec commands to seats is set from the desktop app only' });
+    { ok: false, error: 'whether a lead may give its team\'s exec commands to seats cannot be set from this connection' });
   assert.deepStrictEqual(writes, []);
   assert.deepStrictEqual(handlers['team:setLeadExecGrants']({ surface: 'desktop' }, 't', false), { ok: true, team: { name: 't' } });
   assert.deepStrictEqual(writes, [['t', false]]);
+  assert.deepStrictEqual(handlers['team:setLeadExecGrants']({ surface: 'web', terminalWrite: true }, 't', true), { ok: true, team: { name: 't' } });
+  assert.deepStrictEqual(writes, [['t', false], ['t', true]]);
 });
 
 test('no team verb or role write sets leadExecGrants', async () => {

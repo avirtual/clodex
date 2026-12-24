@@ -72,7 +72,6 @@ function initTeamRolesPopover({ promptText, openSessionDialog, openTemplate } = 
   const watchdogInput = document.getElementById('team-roles-watchdog-ms');
   const watchdogSet = document.getElementById('team-roles-watchdog-set');
   const watchdogClear = document.getElementById('team-roles-watchdog-clear');
-  const leadExecRow = document.getElementById('team-roles-lead-exec-row');
   const leadExecInput = document.getElementById('team-roles-lead-exec-grants');
   const statusEl = document.getElementById('team-roles-status');
   const helpBtn = document.getElementById('team-roles-help-btn');
@@ -1083,7 +1082,6 @@ function initTeamRolesPopover({ promptText, openSessionDialog, openTemplate } = 
     // Show the stored (read-clamped) watchdog back in friendly units, not raw ms.
     watchdogInput.value = res.team.watchdogMs != null ? formatDuration(res.team.watchdogMs) : '';
     leadExecInput.checked = res.team.leadExecGrants !== false;
-    leadExecRow.classList.toggle('hidden', !!window.__CLODEX_WEB__);
     return true;
   }
 

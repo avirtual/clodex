@@ -1172,8 +1172,9 @@ most-recently-focused window opens.
 Closing a window detaches its sessions rather than killing them: `pty-data`
 buffers into `session.pendingOutput` (2MB cap, oldest dropped) and replays on
 reopen; exit/activity events while detached are dropped and recomputed.
-**Delete Workspace…** (Window menu) is the only true workspace delete: confirm →
-kill its sessions → remove the record → close the window. Ticket seats with a
+**Delete Workspace…** (Window menu, desktop and web) is the only true workspace delete: confirm →
+kill its sessions → remove the record → close the window (a web page on it moves
+to another workspace). Ticket seats with a
 worktree are destroyed with their tree; any tree that could not be removed is
 named in a warning dialog and its seat stays archived in the default workspace. (For a single LIVE
 session, right-click **Delete Session…** is the record-dropper; ✕ / Cmd+W on a

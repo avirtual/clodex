@@ -766,6 +766,7 @@ app.whenReady().then(() => {
     fs, https, os, path, log,
     UPDATE_REPO, checkForUpdate,
     createWindow, openWirescopeWindow, workspaceOfSender, workspaceOfSenderStrict,
+    closeWorkspaceWindow: (id) => { const win = manager.windowForWorkspace(id); if (win) win.close(); },
     // The desktop registrar's half of the plugin surface gate. A constant
     // because this registrar only ever serves BrowserWindows; the value is
     // supplied per-transport, exactly like workspaceOfSender, so a transport

@@ -174,10 +174,11 @@ const engine = createEngine({
   userDataPath,
   log,
   seams: {
-    // No desktop to open files on / no notification center — log-only so the
-    // action stays traceable.
     openPath: (p) => log.info('seam', `openPath (headless no-op): ${p}`),
-    notifyOS: (opts) => log.info('notify', `${(opts && opts.title) || ''}${opts && opts.body ? ` — ${opts.body}` : ''}`),
+    notifyOS: (opts) => {
+      log.info('notify', `${(opts && opts.title) || ''}${opts && opts.body ? ` — ${opts.body}` : ''}`);
+      if (webHost) webHost.notify(opts);
+    },
     setAppQuitting: (v) => { appQuitting = v; },
     logFile: LOG_FILE,
     enableOpAssistant: false,

@@ -10,8 +10,8 @@
 //            we route by channel to the registered callbacks.
 // It also renders the minimal in-page UI for the host's degraded native-GUI
 // round-trips (menu-show / dialog-show), maps the synthetic shell channels
-// (open-external / open-path / show-item-in-folder / open-in-terminal / focus-hint), reports tab
-// visibility, and reconnects (with a banner) on drop — reloading to re-run the
+// (open-external / open-path / show-item-in-folder / open-in-terminal / focus-hint /
+// open-workspace), reports tab focus, and reconnects (with a banner) on drop — reloading to re-run the
 // renderer's restore flow once the socket returns.
 //
 // This module is browser-ONLY: it is never loaded by the Electron renderer
@@ -19,6 +19,7 @@
 // build/build-web.js.
 
 const { API_CONTRACT } = require('../../api-contract');
+const { navQuery } = require('./menubar');
 
 // ── connection params from the page URL (the host serves the page token-gated;
 // the token, if any, and the ?workspace= selector ride the same query string).
@@ -85,6 +86,9 @@ function frameSend(frame) {
     try { ws.send(JSON.stringify(frame)); return; } catch { /* fall through to queue */ }
   }
   outbox.push(frame);
+}
+function reportFocus() {
+  frameSend({ t: 'visible', visible: document.visibilityState === 'visible' && document.hasFocus() });
 }
 function flushOutbox() {
   const q = outbox; outbox = [];
@@ -258,6 +262,7 @@ function dispatchEvent(channel, args) {
   if (channel === 'show-item-in-folder') { toast(`Can't reveal in Finder from the browser: ${args[0]}`); return; }
   if (channel === 'open-in-terminal') { toast(`Can't open a terminal on this machine from the browser: ${args[0]}`); return; }
   if (channel === 'focus-hint') { try { window.focus(); } catch { /* not permitted */ } return; }
+  if (channel === 'open-workspace') { location.assign(navQuery(args[0])); return; }
   const set = subs.get(channel);
   if (set) for (const cb of [...set]) { try { cb(...args); } catch (err) { console.error(`event ${channel}`, err); } }
 }
@@ -272,6 +277,7 @@ function onMessage(raw) {
       welcomeInfo = frame;
       hideBanner();
       flushOutbox();
+      reportFocus();
       readyResolve(frame);
       break;
     }
@@ -563,9 +569,9 @@ function basename(p) { return String(p).split(/[/\\]/).pop() || ''; }
 function start() {
   buildApi();
   injectStyle();
-  document.addEventListener('visibilitychange', () => {
-    frameSend({ t: 'visible', visible: document.visibilityState === 'visible' });
-  });
+  document.addEventListener('visibilitychange', reportFocus);
+  window.addEventListener('focus', reportFocus);
+  window.addEventListener('blur', reportFocus);
   connect();
   return ready;
 }

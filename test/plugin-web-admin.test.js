@@ -303,6 +303,7 @@ wirescope:start
 wirescope:status
 wirescope:stop
 workspace:current
+workspace:delete
 workspace:getView
 workspace:list
 workspace:new
