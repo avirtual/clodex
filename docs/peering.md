@@ -53,6 +53,24 @@ built in remote-wiring.js · **consumer protocol** → peer-client.js ·
   memory files the node deletes once read, but `/proc/1/environ` keeps them until
   the container is recreated. A sandbox with an image override, or on Linux with
   no host uid remap, still gets plain variables.
+- **On a containerised node the trust boundary is the container.** This covers the
+  sandbox, `deploy node --docker`, the compose file, the Helm chart and Fargate.
+  A seat inside the node's container runs as the node's own user. That user owns
+  the data directory, the session store and the token files, and has passwordless
+  `sudo` in the image. It also owns the app code; a sandbox that remaps the user id
+  does not, and `sudo` reaches it anyway. So an agent running in that container can
+  do anything the node can, including reading the web and wire tokens and changing
+  the code the node runs. Token files (since 5.283.0) keep tokens out of process
+  environments and logs; they do not hide them from seats. When you deploy one:
+  - Treat the node's tokens as known to every agent on it. Give each node its own,
+    and do not reuse one that opens anything else.
+  - Mount only what every agent on the node may read, and mount read-write only
+    what every agent may change.
+  - Do not mount the Docker socket, your home directory, ssh or cloud credential
+    folders, or another node's data or token volume.
+  - Count what the container reaches without a mount: a pod's service account or
+    cloud role, a Fargate task role, an instance metadata endpoint, and every host
+    the network lets it dial. Every agent on the node has those too.
 - **A web address is shown without its credentials.** A proxy or peer url saved as
   `http://user:pass@host` is stored and dialled as saved; pages, other nodes and
   the log get it without the `user:pass@` part, plus a boolean

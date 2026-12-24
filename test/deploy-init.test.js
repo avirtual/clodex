@@ -15,6 +15,16 @@ test('helm statefulset pod spec shares the process namespace so the pause contai
   assert.match(pod[1], /^      shareProcessNamespace: true$/m);
 });
 
+test('t3078: the chart names the image uid and its pod securityContext sets only fsGroup', () => {
+  assert.match(read('docker/web/Dockerfile'), /useradd --uid 1001 [^\n]* clodex /);
+  const sts = read('cli/deploy/helm/clodex/templates/statefulset.yaml');
+  assert.match(sts, /# The image runs as clodex \(uid 1001\)\./);
+  const block = /\n      securityContext:\n((?: {8}.*\n)+)/.exec(sts);
+  assert.ok(block, 'pod securityContext not found');
+  assert.strictEqual(block[1], '        fsGroup: 1000\n');
+  assert.doesNotMatch(sts, /runAs(User|Group|NonRoot)/);
+});
+
 test('docs show the plain docker run of the product image with --init', () => {
   assert.match(read('docs/how-to.md'), /^docker run -d --init --name clodexctl-edge /m);
   assert.match(read('docs/recipes/aws-ec2.md'), /^\$ docker run -d --init --name clodex-ec2ssm /m);
