@@ -13,10 +13,6 @@ Cleanup: mirrors and deps entries are evicted when idle past `cacheIdleMs` or wh
 
 ## info
 `slots.inUse` reports `slotTotal` while a maintenance pass runs: `pump` starts nothing then and `commit` waits for it, so a source's `pickRunner` must not read the runner as free.
-A caller with an origin sees other origins' queued ids as `null` rather than dropped: the suite client takes `queued.length` as the queue depth when ranking runners (`runnerLoad`), so the slots must stay in the list while the ids stay hidden. A null-origin caller (push wire, `remote.js` `_handleSuite`) is not told apart from the owner and sees every id.
-
-## ownJob
-A job of another origin is answered exactly as an unknown id is on that verb (`poll` `gone`, `output` and `shot` 404, `cancel` `{ok:true}` with nothing stopped), so an id cannot be probed for existence. A null caller origin owns everything: the push wire carries no identity today, and a 5.285.0 peer on it must keep its jobs.
 
 ## boxPrunePlan
 A box image's usedAt lives in `cache.json` under `box:<definition hash>`, stamped at a job start naming that definition and by `recordBuilt`; the colon keeps it apart from the `mirrors/` and `deps/` path keys, and `reconcile` keeps `box:` rows because they name no path. `pruneBoxImages` re-plans each image just before its `image rm`, so a job that lands during the listing protects its image. It lists at most once per `BOX_PRUNE_EVERY_MS` (an hour) per process, a failed listing included, because `tick` calls `maintain` every 15 s on an idle runner; after a successful listing it drops every `box:` row whose image was not listed.
