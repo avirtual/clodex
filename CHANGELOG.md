@@ -15,6 +15,7 @@ blocks a release.
 
 - Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
 - Tests: a hung test run is now ended at the run timeout, and the syntax and test digest also fails a file whose results were cut short.
+- clodexctl: `patch session` with only `--proxy` or `--restart` no longer erases the session's saved launch arguments (its model and permission mode).
 
 ## 5.285.0 — 2026-12-24
 
