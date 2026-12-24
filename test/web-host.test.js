@@ -832,6 +832,7 @@ test('an upgrade handler that throws answers 500 and the host keeps answering', 
   const { host, port } = await startHost();
   t.after(() => { host.close(); host._server.closeAllConnections(); });
   const broken = t.mock.method(WebSocket.Server.prototype, 'handleUpgrade', () => { throw new Error('boom'); });
+  host._server.prependListener('upgrade', (req, socket) => t.after(() => socket.destroy()));
   const status = await new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
     ws.once('unexpected-response', (req, res) => { resolve(res.statusCode); req.destroy(); });
@@ -842,21 +843,18 @@ test('an upgrade handler that throws answers 500 and the host keeps answering', 
   assert.strictEqual((await httpGet(port, '/healthz')).status, 200);
 });
 
-test('a taken web port is logged with the port and reason, and the process stays up', async () => {
+test('a taken web port is logged with the port and reason, and the process stays up', async (t) => {
   const holder = http.createServer();
   await new Promise((res) => holder.listen(0, '127.0.0.1', res));
+  t.after(() => holder.close());
   const port = holder.address().port;
   const { engine } = fakeEngine();
   let host;
   const line = await new Promise((resolve) => {
     host = createWebHost({ engine, log: { ...silentLog, error: (tag, msg) => resolve(msg) }, host: '127.0.0.1', port, userDataPath: os.tmpdir(), registerHandlers: () => {} });
   });
-  try {
-    assert.ok(line.startsWith(`web page did not start on port ${port}: `), line);
-    assert.match(line, /EADDRINUSE/);
-    assert.strictEqual(host.info, null);
-  } finally {
-    host.close();
-    holder.close();
-  }
+  t.after(() => host.close());
+  assert.ok(line.startsWith(`web page did not start on port ${port}: `), line);
+  assert.match(line, /EADDRINUSE/);
+  assert.strictEqual(host.info, null);
 });
