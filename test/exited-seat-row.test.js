@@ -1,6 +1,6 @@
 'use strict';
 
-const { test, after } = require('node:test');
+const { test } = require('node:test');
 const assert = require('node:assert');
 const { intentEnabled } = require('../intent-catalog');
 const fsReal = require('node:fs');
@@ -13,7 +13,6 @@ const { registerIpcHandlers } = require('../ipc-handlers');
 const { restoreSessionsForWorkspace } = require('../session-restore');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 
-after(() => setImmediate(() => process.exit(0)));
 
 const STORE_ROOT = mkTmpRoot('clodex-exited-store-');
 const { persistence } = initStores(pathReal.join(STORE_ROOT, 'ud'), { registryDir: pathReal.join(STORE_ROOT, 'reg') });

@@ -1,6 +1,7 @@
 'use strict';
 
-const { test, after } = require('node:test');
+const { test } = require('node:test');
+require('./lib/unref-timers').unrefTimersAtEnd();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -125,5 +126,3 @@ test('reload still goes through the same respawn and injects its handoff', async
     assert.ok(h.msgs.includes('context reload → fresh restart'));
   } finally { h.stop(name); }
 });
-
-after(() => { setImmediate(() => process.exit(0)); });

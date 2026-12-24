@@ -1,6 +1,6 @@
 'use strict';
 
-const { test, after } = require('node:test');
+const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -268,5 +268,3 @@ test('an untracked run whose seat lost its record by any other route parks nothi
     assert.ok(x.infos.includes('exec quick by rx: ok (the result had no recipient)'));
   } finally { x.h.stop(NAME); }
 });
-
-after(() => { setImmediate(() => process.exit(0)); });
