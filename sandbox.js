@@ -875,7 +875,7 @@ function dockerUnavailableError(stderr) {
   if (/unknown shorthand flag: 'p' in -p|docker: unknown command: docker compose|'compose' is not a docker command/i.test(s)) {
     return DOCKER_NO_COMPOSE_MSG;
   }
-  if (/cannot connect to the docker daemon|is the docker daemon running|docker daemon is not running|error during connect/i.test(s)) {
+  if (/cannot connect to the docker daemon|failed to connect to the docker api|is the docker daemon running|docker daemon is not running|error during connect/i.test(s)) {
     return DOCKER_DOWN_MSG;
   }
   if (/\bENOENT\b|spawn docker|command not found|executable file not found|docker: not found|not recognized as/i.test(s)) {

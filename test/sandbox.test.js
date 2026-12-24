@@ -1935,6 +1935,7 @@ function sandboxFiles(inst) {
 
 for (const [what, stderr] of [
   ['the Docker daemon is down', 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?'],
+  ['Docker 29 finds no daemon', 'failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory'],
   ['there is no docker binary', 'spawn docker ENOENT'],
 ]) {
   test(`manager: remove() while ${what} is refused and keeps the row, the peer, the files and the instance`, async () => {
