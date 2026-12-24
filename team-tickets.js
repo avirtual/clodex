@@ -1442,14 +1442,14 @@ function createTicketMethods(deps, shared) {
       try { return loadManifest(name) || null; } catch { return null; }
     },
 
-    _teamNow(team) {
-      return this._teamByName(team.name) || team;
-    },
-
-    _teamGone(team) {
-      let names;
+    _teamNow(queued) {
+      let now = null;
+      let unreadable = false;
+      try { now = typeof loadManifest === 'function' ? loadManifest(queued.name) || null : null; } catch { unreadable = true; }
+      if (now) return { team: now, gone: false };
+      let names = null;
       try { names = typeof listTeams === 'function' ? listTeams() : null; } catch { names = null; }
-      return Array.isArray(names) && !names.includes(team.name);
+      return { team: queued, gone: unreadable && Array.isArray(names) && !names.includes(queued.name) };
     },
 
     _teamsOf(session) {
@@ -2220,7 +2220,7 @@ function createTicketMethods(deps, shared) {
     },
 
     async _mergesWaiting(queued, target) {
-      const team = this._teamNow(queued);
+      const { team } = this._teamNow(queued);
       const turns = (Array.isArray(this._mergeHeld) ? this._mergeHeld : []).filter((h) => h.of && h.team === team.name);
       if (!target) return [];
       const targets = await Promise.all(turns.map((h) => gitWorktree.mergeTargetFor(team, this._loadTicket(team, h.ticketId))));
@@ -3215,7 +3215,7 @@ function createTicketMethods(deps, shared) {
     // `retry` is a parameter, not manager state: two tickets can wait on one lock and would
     // share a field's attempt count and deadline.
     async _autoMergeTicket(queued, ticketId, landedOn, verdictText, retry = null, seat = null) {
-      const team = this._teamNow(queued);
+      const { team, gone } = this._teamNow(queued);
       let deferred = false;
       const abandonedWhy = () => this._mergeAbandonedWhy(team, ticketId, landedOn);
       const holdForRestart = () => {
@@ -3245,7 +3245,7 @@ function createTicketMethods(deps, shared) {
       let claimed = false;
       let busy = null;
       try {
-        if (this._teamGone(team)) {
+        if (gone) {
           log.info('ticket', `auto-merge for ${ticketId} ABANDONED: team "${team.name}" was deleted while the merge waited — nothing was merged and nobody is left to tell`);
           return;
         }

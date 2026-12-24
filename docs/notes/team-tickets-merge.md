@@ -80,13 +80,13 @@ the first ticket still has a merge to make: `_retakeMergeTurn` runs before it go
 A pair's rows are settled one by one. `batch.sha`, the tested commit, decides whether
 the pair landed; the row's own `sha` is only its merge, whose tree no suite ran on alone.
 
-## _teamGone
+## _teamNow
 
-Deletion is read from `listTeams`, not from `loadManifest` failing: `_teamByName`
-is null for an unreadable manifest and for a fixture that wires no `loadManifest`,
-and both must still merge with the object the turn was queued with. On a deleted
-team the merge is abandoned with a log line only — its lead is gone — and the
-`finally` of `_autoMergeTicket` clears the row's waiting stamps on the shared board.
+Deletion needs both a throw from `loadManifest` and a `listTeams` that lacks the name:
+a fixture whose `loadManifest` returns nothing for the team, a manifest with bad JSON
+and a seat with no `loadManifest` wired all merge with the object the turn was queued
+with. On a deleted team the merge is abandoned with a log line only — its lead is gone —
+and the `finally` of `_autoMergeTicket` clears the row's waiting stamps on the shared board.
 
 ## _checkoutNames
 

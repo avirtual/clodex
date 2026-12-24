@@ -57,8 +57,7 @@
 | `_leadGrantTeamOf` | the team whose roster claims the seat, or null | none | teamOfSeat | team-exec-grant.test.js |
 | `_heldLeadExecGrants` | the seat's lead-granted exec ids that still hold, with the team they hold under | none | _leadGrantTeamOf, heldLeadExecGrants | team-exec-grant.test.js |
 | `_teamByName` | a team manifest by name, a throw or a missing team read as null | none | loadManifest | inbox-asks.test.js |
-| `_teamNow` | the current manifest of the team a merge was queued with, or that object when it cannot be read | none | _teamByName | ticket-merge-settings-while-queued.test.js |
-| `_teamGone` | whether the team list no longer names the team: a deleted team, not an unreadable one | none | listTeams | ticket-merge-settings-while-queued.test.js |
+| `_teamNow` | the current manifest of the team a merge was queued with, or that object when it cannot be read; `gone` when the manifest threw and the team list no longer names it | none | loadManifest, listTeams | ticket-merge-settings-while-queued.test.js |
 | `_teamsOf` | the team names tied on the seat's cwd, for the ambiguity refusals | none | teamsOfCwd | unpinned |
 | `_teamsOfRoot` | the team names owning a root, empty when none | none | teamsOfCwd, resolveTeam | ipc-handlers-team.test.js |
 | `_noTeamError` | the no-team refusal, naming both teams when a shared root leaves the seat on neither roster | none | _teamsOf | unpinned |

@@ -14,7 +14,7 @@ function withManifest(suites, over = {}) {
   const c = fixture.candidateFixture(suites, {
     ...over,
     ticketOver: QUEUED,
-    extraDeps: { loadManifest: (n) => (n === 'team' ? now.team : null), listTeams: () => now.names },
+    extraDeps: { loadManifest: (n) => { if (n === 'team' && now.team) return now.team; throw new Error(`no team manifest at ${n}/team.json`); }, listTeams: () => now.names },
   });
   now.team = c.f.team;
   c.now = now;
@@ -65,7 +65,7 @@ test('t3111: _mergesWaiting — a second ticket queued after the trunk changed i
   assert.deepStrictEqual(c.f.landed().map((g) => /^\[ticket (\S+) MERGED\] \S+ → (\S+) /.exec(g.body).slice(1)), [['t1', 'release'], ['t2', 'release']]);
 });
 
-test('t3111: _teamGone — a team deleted while its merge waited: a log line, no merge, no notice, and the row no longer waits', async () => {
+test('t3111: _teamNow — a team deleted while its merge waited: a log line, no merge, no notice, and the row no longer waits', async () => {
   const c = withManifest(['green']);
   c.queue(c.f.team);
   c.now.team = null;
