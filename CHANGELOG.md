@@ -15,6 +15,7 @@ blocks a release.
 
 - Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
 - Tests: a hung test run is now ended at the run timeout, and the syntax and test digest also fails a file whose results were cut short.
+- Teams: a merge that was already waiting now follows a change of the team's trunk or merge lane, and a test that was already failing on the trunk is recognised when one run was on a test runner and the other on this machine, so a good ticket is no longer sent back or reverted for it.
 
 ## 5.285.0 — 2026-12-24
 

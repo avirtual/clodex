@@ -29,7 +29,7 @@ function withManifest(suites, over = {}) {
   return c;
 }
 
-test('t3111: _autoMergeTicket — the trunk changed while the merge was queued: it lands on the new trunk and the old one stays at base', async () => {
+test('t3111: _teamNow, _autoMergeTicket — the trunk changed while the merge was queued: it lands on the new trunk and the old one stays at base', async () => {
   const c = withManifest(['green']);
   c.queue({ ...c.f.team, trunk: 'master' });
   c.f.team.trunk = 'release';
