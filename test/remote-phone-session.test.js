@@ -26,7 +26,7 @@ function node(extra) {
 
 function req(port, pathname, headers = {}) {
   return new Promise((resolve, reject) => {
-    const r = http.request({ host: '127.0.0.1', port, path: pathname, headers }, (res) => {
+    const r = http.request({ host: '127.0.0.1', port, path: pathname, headers, agent: false }, (res) => {
       let body = '';
       res.on('data', (d) => { body += d; });
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
