@@ -434,7 +434,7 @@ for (const form of ['away from the merge chain', 'queued again behind the third 
   });
 }
 
-test('t3039: _retakeMergeTurn — a first ticket that waits again for its own merge stops naming a ticket ahead of it that is cancelled', async () => {
+test('t3039: _retakeMergeTurn — a first ticket that waits again for its own merge stops naming a ticket ahead of it that is rejected', async () => {
   const c = pair(['green'], { more: [3, 4] });
   c.f.tstore.save(c.f.team.root, c.f.tstore.load(c.f.team.root).map((t) => (t.id === 't4' ? { ...t, mergeBatched: true } : t)));
   const s = onRunner(c, ['refuse', 'green']);
@@ -447,7 +447,7 @@ test('t3039: _retakeMergeTurn — a first ticket that waits again for its own me
   await verb(c, 'reject', 't2');
   for (let i = 0; i < 4000 && !(chain().includes('t1') && c.row('t1').mergeWaiting === 'queued'); i += 1) await new Promise(setImmediate);
   assert.deepStrictEqual([chain(), stepOf(c, 't1')], [['t3', 't4', 't1'], "accepted: waiting on t4's merge"], 'ENTER: the first ticket is back behind both');
-  await verb(c, 'cancel', 't4');
+  await verb(c, 'reject', 't4');
   assert.strictEqual(stepOf(c, 't1'), "accepted: waiting on t3's merge");
   open();
   await c.done();
