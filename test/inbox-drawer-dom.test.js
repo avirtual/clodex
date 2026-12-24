@@ -403,3 +403,16 @@ test('a reply from the drawer shows the question answered at once', async (t) =>
   assert.strictEqual(row.find('inbox-ask')[0].textContent, 'Question · answered');
   assert.ok(row.find('inbox-ask-closure')[0].textContent.startsWith('Answered by you'));
 });
+
+test('a row marks the app, a peer, a plugin and the Assistant; an agent or an old record shows no mark', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const rows = [['host', 'app'], ['peer', 'peer'], ['plugin', 'plugin'], ['assistant', 'assistant'], ['agent', null], [undefined, null]];
+  const h = harness({ snapshot: () => ({
+    at: NOW, open: 0, blindSeats: [], requests: [], shouts: [], resolved: { items: [], hasMore: false },
+    other: rows.map(([author], i) => ({ id: `n${i}`, from: 'clodex', author, body: 'b', createdAt: NOW, readAt: null })),
+  }) });
+  h.drawer.openDrawer();
+  await flush();
+  const heads = h.list.find('inbox-item-head');
+  assert.deepStrictEqual(heads.map((head) => head.find('inbox-author').map((e) => e.textContent)), rows.map(([, mark]) => (mark ? [mark] : [])));
+});
