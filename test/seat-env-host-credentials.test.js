@@ -226,6 +226,7 @@ const REVIEWED = [
   ['child of an exec command or a suite run: already stripped', 'scripts/run-tests.js', `return { ...process.env, LC_ALL: 'C', TZ: 'UTC' };`],
   ['child of an exec command or a suite run: already stripped', 'scripts/run-tests.js', 'const childEnv = { ...process.env };'],
   ['git with hooks off', 'plugins/git-branches/engine.js', 'const env = Object.assign({}, process.env);'],
+  ['git with hooks off', 'plugins/workbench/git-scm.js', "const r = await git(cwd, ['remote', 'show', '-n', '--', name], { env: { ...process.env, LC_ALL: 'C' } });"],
   ['child of a seat: already stripped', 'cli/bin/clodex-mcp.js', 'env: { ...process.env },'],
 ];
 
