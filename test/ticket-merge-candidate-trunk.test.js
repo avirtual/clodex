@@ -3,10 +3,12 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const path = require('node:path');
 
 const { SUITE_STUBS, holdOf, history, hostHoldFor } = require('./lib/ticket-auto-merge-fixture');
 const fixture = require('./lib/merge-candidate-fixture');
 const { testMergeHold } = require('./lib/merge-hold-fixture');
+const { mkTmpRoot } = require('./lib/tmp-roots');
 
 const REDS = ['the merge broke this', 'and this one too'];
 const candidateFixture = (suites, over = {}) => fixture.candidateFixture(suites, { ...over, ticketOver: { verdict: 'ACCEPT', mustFix: null, reviewRound: 1, loopStep: undefined } });
@@ -139,4 +141,74 @@ test('t3034: NEVER_RAN_RE — it matches each refusal the runner writes before i
   assert.ok(said.length >= 8 && said.some((s) => s.startsWith('another suite')), said.join('\n'));
   assert.deepStrictEqual(said.filter((s) => !new RegExp(re).test(`run-tests: ${s}`)), []);
   assert.ok(!new RegExp(re).test('run-tests: lock acquired after 4s'));
+});
+
+const asRoot = process.getuid && process.getuid() === 0 ? 'runs as root, which a read-only folder does not stop' : false;
+
+async function onLinkedRoot(c, where, fn) {
+  const real = fs.realpathSync(c.repo.dir);
+  const parent = fs.realpathSync(mkTmpRoot('clodex-locked-'));
+  let link;
+  if (where === 'beside the real checkout') {
+    link = path.join(parent, 'work');
+    fs.symlinkSync(real, link);
+    c.f.tstore.save(link, c.f.tstore.load(c.f.team.root));
+    c.f.team.root = link;
+    fs.chmodSync(parent, 0o500);
+    try { await fn({ real, link }); } finally { fs.chmodSync(parent, 0o700); }
+    return;
+  }
+  const moved = path.join(parent, 'repo');
+  fs.renameSync(c.repo.dir, moved);
+  fs.symlinkSync(moved, c.repo.dir);
+  fs.chmodSync(parent, 0o500);
+  try { await fn({ real: moved, link: c.repo.dir }); } finally { fs.chmodSync(parent, 0o700); }
+}
+
+async function knownRed(c, names) {
+  const holds = testMergeHold();
+  const key = await holds.keyFor(c.repo.dir, 'master');
+  fs.mkdirSync(`${fs.realpathSync(c.repo.dir)}/.git/clodex/merge-holds`, { recursive: true });
+  assert.strictEqual(holds.recordResult(key, { merge: { team: 'team', ticket: 't8' }, by: 'x', result: { sha: c.before, at: 1, failing: names } }).ok, true);
+}
+
+for (const where of ['beside the real checkout', 'in the app folder']) {
+  for (const spelling of ['real', 'link']) {
+    test(`t3067: a test recorded red on the trunk under the ${spelling} spelling stays known on a linked root, candidate ${where}`, { skip: asRoot }, async () => {
+      const c = candidateFixture(['namesItsPath']);
+      await onLinkedRoot(c, where, async (spelled) => {
+        await knownRed(c, [`${spelled[spelling]}/a.test.js`]);
+        await c.run();
+      });
+      assert.deepStrictEqual([c.candidateRuns().length, c.trunkRuns().length], [2, 0]);
+      toLead(c);
+    });
+  }
+
+  test(`t3067: a failure that is not on record for the trunk is still new on a linked root, candidate ${where}`, { skip: asRoot }, async () => {
+    const c = candidateFixture(['namesItsPath']);
+    await onLinkedRoot(c, where, async ({ real }) => {
+      await knownRed(c, [`${real}/b.test.js`]);
+      await c.run();
+    });
+    toHand(c);
+  });
+
+  test(`t3067: a trunk run records its failing names under the resolved spelling of a linked root, candidate ${where}`, { skip: asRoot }, async () => {
+    const c = candidateFixture(['namesItsPath'], { pre: 'namesItsPath' });
+    let want;
+    await onLinkedRoot(c, where, async ({ real }) => {
+      want = [[`${real}/a.test.js`]];
+      await c.run();
+    });
+    assert.deepStrictEqual(history(c.repo).map((l) => l.result.failing), want);
+    toLead(c);
+  });
+}
+
+test('t3067: on the default layout a test recorded red on the trunk under the checkout path stays known', async () => {
+  const c = candidateFixture(['namesItsPath']);
+  await knownRed(c, [`${c.repo.dir}/a.test.js`]);
+  await c.run();
+  toLead(c);
 });

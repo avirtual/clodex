@@ -10,6 +10,7 @@ const {
   deadHoldBoot, leadVerb, history, ledgerRun, undecidedMerge, armRestart, relaunch,
 } = require('./lib/ticket-auto-merge-fixture');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { testMergeHold } = require('./lib/merge-hold-fixture');
 
 const worktreesLeft = (repo) => [worktreeCount(repo), fsReal.readdirSync(pathReal.dirname(repo.dir)).filter((n) => n.startsWith(`${pathReal.basename(repo.dir)}-pre-merge-`)).length];
 const onPreMerge = (f, fn) => {
@@ -294,3 +295,18 @@ for (const [where, drive] of [
     assert.deepStrictEqual(history(c.repo).filter((l) => l.how === 'pre-merge').map((l) => l.result.failing), [[`${real}/a.test.js`]]);
   });
 }
+
+test('t3067: the post lane reads a test recorded red under the linked spelling of the root as the one that fails now', async () => {
+  const c = preMergeRun('green', 'namesItsPath');
+  const { f, repo } = c;
+  const link = pathReal.join(mkTmpRoot('clodex-linked-'), 'work');
+  fsReal.symlinkSync(fsReal.realpathSync(repo.dir), link);
+  f.tstore.save(link, f.tstore.load(f.team.root));
+  f.team.root = link;
+  const holds = testMergeHold();
+  const key = await holds.keyFor(repo.dir, 'master');
+  fsReal.mkdirSync(`${repo.dir}/.git/clodex/merge-holds`, { recursive: true });
+  assert.strictEqual(holds.recordResult(key, { merge: { team: 'team', ticket: 't8' }, by: 'x', result: { sha: c.before, at: 1, failing: [`${link}/a.test.js`] } }).ok, true);
+  await c.run();
+  assert.deepStrictEqual([c.seen, holdOf(repo).cause.code], [[], 'trunk-red']);
+});

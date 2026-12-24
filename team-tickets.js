@@ -3872,6 +3872,17 @@ function createTicketMethods(deps, shared) {
       return { ...place, ownerFile: await ownerOf(place.dir) };
     },
 
+    _checkoutNames(names, checkout, root) {
+      const real = (p) => {
+        try { return fs.realpathSync(p); } catch {}
+        try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return p; }
+      };
+      const to = real(root);
+      const spellings = [...new Set([checkout, real(checkout), root, to])].sort((a, b) => b.length - a.length);
+      const any = new RegExp(`(?:${spellings.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\w-]|\\.\\w)`, 'g');
+      return (names || []).map((n) => n.replace(any, () => to));
+    },
+
     _besideCheckout(root, top, leaf) {
       const plain = gitWorktree.defaultWorktreePath(root, leaf);
       const real = gitWorktree.defaultWorktreePath(top, leaf);
@@ -4019,7 +4030,7 @@ function createTicketMethods(deps, shared) {
       if (abandonedWhy()) return { known: null };
       const { verdict, code, suite: on } = run;
       const failing = verdict === 'green' || verdict === 'slow' ? []
-        : verdict === 'red' && on.namesComplete ? mergeHold.keptNames(on.failingNames.map((n) => n.split(built.dir).join(team.root))) : null;
+        : verdict === 'red' && on.namesComplete ? mergeHold.keptNames(this._checkoutNames(on.failingNames, built.dir, team.root)) : null;
       const why = failing ? null
         : verdict === 'red' ? `it failed (${on.summary}, FAILING: ${redNames(on)}) and its list of failing tests may be incomplete`
           : on.held ? heldFor(on) : on.ran ? `${on.summary}, but ${code}` : on.error || code;
@@ -4121,7 +4132,8 @@ function createTicketMethods(deps, shared) {
         ? `FULL OUTPUT (assertion text, diff and stack): ${kept.path}${firstKept.ok ? `\nRun 1: ${firstKept.path}` : ''}\nRead it instead of re-running the suite.`
         : `The failing output could not be preserved (${kept.error}), so the names above are all there is.`;
       const evidence = `${failing}${note ? `\n${note}` : ''}\n\n${output}`;
-      if (known && [first, suite].every((s) => s.namesComplete) && common.every((n) => known.failing.includes(n.split(built.dir).join(team.root)))) {
+      const onTrunk = known && this._checkoutNames(known.failing, team.root, team.root);
+      if (known && [first, suite].every((s) => s.namesComplete) && this._checkoutNames(common, built.dir, team.root).every((n) => onTrunk.includes(n))) {
         fail('trunk-red', `${what}\n${evidence}\n\nEvery test that fails in both runs already failed on ${target} at ${sha12(built.base)} without this branch, on record since ${isoTime(known.at)}`,
           `ran the suite twice on the would-be merge ${sha12(built.sha)}; nothing was merged and nothing was sent back to the hand. The ACCEPT stands: fix ${target}, then retry. ${this._mergeByHand({ team, tip })}`,
           { retry: true });
@@ -4300,7 +4312,8 @@ function createTicketMethods(deps, shared) {
           if (!measured.before) { await undecided('pre-merge-unmeasured', { bound, failing, why: measured.why }); return; }
           before = measured.before;
         }
-        if (failing.length && [first, suite].every((s) => !s || s.namesComplete) && failing.every((n) => before.failing.includes(n))) {
+        const onRecord = this._checkoutNames(before.failing, site, site);
+        if (failing.length && [first, suite].every((s) => !s || s.namesComplete) && this._checkoutNames(failing, site, site).every((n) => onRecord.includes(n))) {
           await undecided('trunk-red', { bound, failing, before });
           return;
         }
@@ -4375,9 +4388,8 @@ function createTicketMethods(deps, shared) {
         Object.assign(suite, { head: { branch: null, head: co.sha }, headEnd: { branch: null, head: at } });
         const { verdict, code } = mergeHold.postMergeVerdict(suite, { expect: sha, before: co.sha, after: at, now: at, branchOk: true, dirty: d && d.ok ? d.dirty : true });
         out.suite = suite;
-        const settled = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
         if (verdict === 'green' || (verdict === 'red' && suite.namesComplete)) {
-          const result = { sha, at: Date.now(), failing: verdict === 'green' ? [] : mergeHold.keptNames(suite.failingNames.map((n) => n.split(settled(tree)).join(settled(site)))) };
+          const result = { sha, at: Date.now(), failing: verdict === 'green' ? [] : mergeHold.keptNames(this._checkoutNames(suite.failingNames, tree, site)) };
           const kept = mergeHold.recordResult(key, { merge, by: ctx.by || 'ticket-loop', result });
           if (!kept.ok) no(`its result could not be recorded (${kept.error})`);
           out.before = { at: result.at, ticket: merge.ticket, failing: result.failing, where: out.where };
