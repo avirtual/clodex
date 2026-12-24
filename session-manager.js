@@ -387,6 +387,7 @@ const { liveSnapshotFor, archivedSnapshotFor, exitedSnapshotFor, stampConfigFlag
 const { COMPACTING_VALVE_MS, COMPACT_NOTICE_CAP, noticeTextFor } = require('./compact-notices');
 const STREAM_TOOL_DRAIN_MIN_MS = 2000;
 const STREAM_RESULT_HOLD_MS = 400;
+const PERMIT_NOTE_DELAY_MS = 3 * 60 * 1000;
 const SEAT_COST_FOLD_MS = 60000;
 const STREAM_ARM_WAIT_MS = 1000;
 const PTY_ARM_WAIT_MS = 1200;
@@ -3815,8 +3816,8 @@ function createSessionManager(deps) {
       s.streamPermissions.set(rec.id, { ...rec, ts });
       s._streamPermRev = (s._streamPermRev || 0) + 1;
       if (!prior || this._holdFingerprint(s, prior) !== this._holdFingerprint(s, rec)) this._emitHold(s, 'hold', rec);
+      s._permLeadTold = this._relayPermissionObserved(s, rec.id) ? rec.id : null;
       this._setAttention(s, { kind: 'permission', ts, message: rec.displayName + (rec.preview ? ': ' + rec.preview : '') });
-      this._relayPermissionToLead(s, rec.id);
       this._broadcast('ipc-message', {
         type: 'attention', from: s.name, to: '',
         body: `permission: ${s.needsAttention.message || '(no message)'}`,
@@ -3832,6 +3833,24 @@ function createSessionManager(deps) {
         } catch {}
       }
       this._sendToSession(s.name, 'transcript-changed', s.name);
+    }
+
+    _relayPermissionObserved(s, id) {
+      const own = Object.getOwnPropertyDescriptor(this, '_gatedDeliver');
+      const inner = this._gatedDeliver;
+      let delivered = false;
+      this._gatedDeliver = (...args) => {
+        const r = inner.apply(this, args);
+        delivered = !!r && !r.error && !r.held && !r.parked;
+        return r;
+      };
+      try {
+        this._relayPermissionToLead(s, id);
+      } finally {
+        if (own) Object.defineProperty(this, '_gatedDeliver', own);
+        else delete this._gatedDeliver;
+      }
+      return delivered;
     }
 
     _holdFingerprint(s, rec) {
@@ -3891,6 +3910,7 @@ function createSessionManager(deps) {
         for (const rec of gone) this._emitHold(s, 'hold_resolved', rec, { outcome: 'gone', by });
         this._releasePermissionHold(s);
         s._streamPermRev = (s._streamPermRev || 0) + 1;
+        this._settlePermNotes(s, by === 'exit' ? 'seat gone' : 'cancelled', (key, note) => note.stream);
       }
       if (s.needsAttention && s.needsAttention.kind === 'permission') this._setAttention(s, null);
       if (had) this._sendToSession(s.name, 'transcript-changed', s.name);
@@ -3902,6 +3922,7 @@ function createSessionManager(deps) {
       this._emitHold(s, 'hold_resolved', rec, { outcome: 'gone', by: null });
       this._releasePermissionHold(s);
       s._streamPermRev = (s._streamPermRev || 0) + 1;
+      this._settlePermNotes(s, 'cancelled', (key) => key === id);
       if (!s.streamPermissions.size && s.needsAttention && s.needsAttention.kind === 'permission') this._setAttention(s, null);
       this._sendToSession(s.name, 'transcript-changed', s.name);
     }
@@ -3919,6 +3940,7 @@ function createSessionManager(deps) {
       s._streamPermRev = (s._streamPermRev || 0) + 1;
       if (wire == null) {
         this._emitHold(s, 'hold_resolved', rec, { outcome: 'gone', by: null });
+        this._settlePermNotes(s, 'cancelled', (key) => key === id);
         if (!s.streamPermissions.size && s.needsAttention && s.needsAttention.kind === 'permission') this._setAttention(s, null);
         this._sendToSession(s.name, 'transcript-changed', s.name);
         return { ok: false, error: 'request is stale' };
@@ -3926,6 +3948,7 @@ function createSessionManager(deps) {
       for (const obj of Array.isArray(wire) ? wire : [wire]) this._streamSend(s, obj);
       const chosen = (Array.isArray(rec.choices) ? rec.choices : []).find((c) => c && c.id === choiceId);
       this._emitHold(s, 'hold_resolved', rec, { outcome: (chosen ? chosen.kind === 'deny' : choiceId === 'deny') ? 'denied' : 'allowed', by });
+      this._settlePermNotes(s, this._permAnsweredBy(s, by), (key) => key === id);
       if (!s.streamPermissions.size) this._setAttention(s, null);
       this._sendToSession(s.name, 'transcript-changed', s.name);
       return { ok: true };
@@ -6340,6 +6363,7 @@ function createSessionManager(deps) {
       if (s.agentType === 'codex') cleanupCodexHook(name, s.cwd);
       if (s.agentType === 'muse') cleanupMuseSeat(name);
       if (s.agentType) cleanupSkills(runsClaudeHooks(s.agentType) ? 'claude' : s.agentType, name);
+      this._settlePermNotes(s, 'seat gone');
       if (s.needsAttention) this._setAttention(s, null);
       this.sessions.delete(name);
       const live = new Set(this.sessions.keys());
@@ -6591,6 +6615,10 @@ function createSessionManager(deps) {
       if (typeof scheduleTrayRefresh === 'function') scheduleTrayRefresh();
       if (!attn) this._maybeFlushInjectQueue(session);
       if (attn && attn.kind === 'permission') this._notePermissionInbox(session, attn);
+      else {
+        this._settlePermNotes(session, 'answered by the operator in its terminal',
+          (key, note) => !(note.stream && session.streamPermissions && session.streamPermissions.has(key)));
+      }
       if (typeof onAttention === 'function') { try { onAttention(session.name, attn); } catch {} }
     }
 
@@ -6618,24 +6646,70 @@ function createSessionManager(deps) {
         const store = getNotifications && getNotifications();
         if (!store) return;
         session._permInboxTs = attn.ts;
-        const pending = session.streamPermissions && owner ? [...session.streamPermissions.values()].filter((p) => p.ts === attn.ts).pop() : null;
+        const request = session.streamPermissions ? [...session.streamPermissions.values()].filter((p) => p.ts === attn.ts).pop() : null;
+        const key = request ? request.id : `screen:${attn.ts}`;
+        const notes = session._permNotes || (session._permNotes = new Map());
+        if (notes.has(key)) return;
+        const entry = { stream: !!request, noteId: null, timer: null };
+        notes.set(key, entry);
+        const pending = owner ? request : null;
         if (attn.source === 'screen') {
-          store.add({
+          this._raisePermNote(store, entry, {
             from: 'clodex', workspaceId: session.workspaceId || null, kind: 'permission',
             body: `Seat ${session.name} (${ticketId ? `ticket ${ticketId}` : `spawned by ${owner.lead}`}) cannot start: ${bootDialogNote(attn)}. `
               + `Answer it in that terminal; nothing is typed into it, and ${ticketId ? 'it holds the ticket' : 'it waits'} until you do.`,
           });
           return;
         }
-        store.add({
+        const record = {
           from: 'clodex', workspaceId: session.workspaceId || null, kind: 'permission',
           body: (ticketId
             ? `Seat ${session.name} (ticket ${ticketId}) is waiting on a permission dialog: ${attn.message || '(no message)'}. Allow or deny it in the attention view; it holds the ticket until you do.`
             : `Seat ${session.name} (spawned by ${owner.lead}) is waiting on a permission dialog: ${attn.message || '(no message)'}. Allow or deny it in the attention view; it waits until you do.`)
             + (pending ? `\nIts lead can answer it: [agent:permit ${session.name} ${pending.id} allow] or [agent:permit ${session.name} ${pending.id} deny]` : ''),
-        });
+        };
+        if (request && session._permLeadTold === request.id) {
+          entry.timer = setTimeout(() => this._raisePermNote(store, entry, record), PERMIT_NOTE_DELAY_MS);
+          if (entry.timer && typeof entry.timer.unref === 'function') entry.timer.unref();
+          return;
+        }
+        this._raisePermNote(store, entry, record);
       } catch (e) {
         this._shadowLog({ type: 'permission-inbox-error', error: e.message });
+      }
+    }
+
+    _raisePermNote(store, entry, record) {
+      entry.timer = null;
+      try {
+        const note = store.add(record);
+        entry.noteId = (note && note.id) || null;
+      } catch (e) {
+        this._shadowLog({ type: 'permission-inbox-error', error: e.message });
+      }
+    }
+
+    _permAnsweredBy(s, by) {
+      if (by !== 'lead') return 'answered by the operator';
+      let lead = null;
+      try { const owner = this._seatTicketLead(s); lead = owner && owner.lead; } catch {}
+      return lead ? `answered by lead ${lead}` : 'answered by its lead';
+    }
+
+    _settlePermNotes(s, how, only = () => true) {
+      const notes = s && s._permNotes;
+      if (!notes) return;
+      for (const [key, entry] of [...notes]) {
+        if (!only(key, entry)) continue;
+        notes.delete(key);
+        if (entry.timer) clearTimeout(entry.timer);
+        if (!entry.noteId) continue;
+        try {
+          const store = getNotifications && getNotifications();
+          if (store) store.hostHandled(entry.noteId, `Closed: ${how}.`);
+        } catch (e) {
+          this._shadowLog({ type: 'permission-inbox-error', error: e.message });
+        }
       }
     }
 

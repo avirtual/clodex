@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- Inbox: a note about a seat waiting on a permission dialog is raised only if its lead has not answered within three minutes, and closes itself when the dialog is answered.
+
 ## 5.282.0 — 2026-12-24
 
 - A team on `merge-lane candidate` or `review-first` can set `merge-batch 2`: two accepted tickets waiting for the same trunk are tested in one merge and the trunk moves once. If that run is not green, each merges on its own as before.

@@ -5,6 +5,7 @@ const assert = require('node:assert');
 
 const { parseIntent } = require('../intent-scanner');
 const { mk } = require('./lib/session-fixtures');
+const { initStores } = require('../stores');
 const { createTicketsStore } = require('../tickets-store');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { tapAssistant } = require('./lib/assistant-tap');
@@ -17,12 +18,13 @@ const CHOICES = {
   muse: [{ id: 'c-once', label: 'Allow once', kind: 'allow' }, { id: 'c-always', label: 'Always', kind: 'allow-always' }, { id: 'c-abort', label: 'Abort', kind: 'deny' }],
 };
 
-function mkRig({ io = 'stream', choices = CHOICES.claude, store = null } = {}) {
+function mkRig({ io = 'stream', choices = CHOICES.claude, store = null, notifications = null } = {}) {
   const warns = [];
   const m = mk({
     log: { info: () => {}, warn: (tag, msg) => warns.push([tag, msg]), error: () => {}, debug: () => {} },
     getPersistence: () => ({ list: () => [], get: (n) => (n === 'hand-9' ? { ticketId: 't9' } : null) }),
     ...(store ? { ticketsStore: store } : {}),
+    ...(notifications ? { getNotifications: () => notifications } : {}),
   });
   const dms = [];
   const injected = [];
@@ -38,7 +40,7 @@ function mkRig({ io = 'stream', choices = CHOICES.claude, store = null } = {}) {
   m.windowForSession = () => null;
   m._teamOfOrNull = (s) => (s && (s.name === 'hand-9' || s.name === 'L') ? { name: 'tm', lead: 'L', ...(store ? { root: ROOT } : {}) } : null);
   const realSeatPermission = m.seatPermission.bind(m);
-  m.seatPermission = (name, id, choiceId) => { answered.push([name, id, choiceId]); return realSeatPermission(name, id, choiceId); };
+  m.seatPermission = (name, id, choiceId, by) => { answered.push([name, id, choiceId]); return realSeatPermission(name, id, choiceId, by); };
   const hand = {
     name: 'hand-9', agentType: 'claude', io,
     streamCodec: { encodePermission: (id, choiceId) => { encoded.push([id, choiceId]); return id === 'gone' ? null : { answer: id, choiceId }; } },
@@ -301,3 +303,138 @@ for (const [label, clear] of [
     r.tap.dispose();
   });
 }
+
+const DELAY_MS = 3 * 60 * 1000;
+
+function noteStore() {
+  const dir = mkTmpRoot('perm-note-');
+  return initStores(dir, { log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} }, registryDir: dir }).notifications;
+}
+
+function noteRig(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const notifications = noteStore();
+  const r = mkRig({ notifications });
+  return { ...r, notifications, notes: () => notifications.list() };
+}
+
+const closing = (n) => [n.closedState, n.closedBy, n.body.split('\n').pop(), typeof n.readAt];
+
+test('permit note: a lead that answers inside the delay leaves no note', async (t) => {
+  const r = noteRig(t);
+  r.raise('req-n1');
+  assert.strictEqual(r.dms.length, 1, 'ENTER: the lead was told');
+  t.mock.timers.tick(DELAY_MS - 1);
+  assert.deepStrictEqual(r.notes(), []);
+  await r.m._handleIntent('L', parseIntent('[agent:permit hand-9 req-n1 allow]'));
+  assert.strictEqual(r.answered.length, 1, 'ENTER: answered');
+  t.mock.timers.tick(DELAY_MS);
+  assert.deepStrictEqual(r.notes(), []);
+});
+
+test('permit note: a dialog still pending after the delay raises one note', (t) => {
+  const r = noteRig(t);
+  r.raise('req-n2');
+  r.raise('req-n2');
+  t.mock.timers.tick(DELAY_MS - 1);
+  assert.strictEqual(r.notes().length, 0);
+  t.mock.timers.tick(1);
+  t.mock.timers.tick(DELAY_MS);
+  assert.deepStrictEqual(r.notes().map((n) => [n.kind, n.closedAt]), [['permission', undefined]]);
+});
+
+for (const [label, result] of [
+  ['refused', { error: 'no such agent "L"' }],
+  ['held', { held: 'permission', noUrgent: true }],
+  ['parked', { parked: 'p1', reason: 'idle' }],
+]) {
+  test(`permit note: a lead dm that is ${label} raises the note at once`, (t) => {
+    const r = noteRig(t);
+    r.m._gatedDeliver = () => result;
+    r.raise('req-n3');
+    assert.strictEqual(r.notes().length, 1);
+  });
+}
+
+test('permit note: with no lead to tell, the note is raised at once', (t) => {
+  const r = noteRig(t);
+  r.m._teamOfOrNull = () => null;
+  r.raise('req-n4');
+  assert.deepStrictEqual([r.dms.length, r.notes().length], [0, 1]);
+});
+
+for (const [label, end, line] of [
+  ['the lead permits', (r) => r.m._handleIntent('L', parseIntent('[agent:permit hand-9 req-e allow]')), 'Closed: answered by lead L.'],
+  ['the operator answers', (r) => r.m.seatPermission('hand-9', 'req-e', 'allow', 'desktop'), 'Closed: answered by the operator.'],
+  ['the CLI cancels', (r) => r.m._cancelStreamPermission(r.hand, 'req-e'), 'Closed: cancelled.'],
+  ['the turn ends', (r) => r.m._dropStreamPermissions(r.hand), 'Closed: cancelled.'],
+  ['the CLI exits', (r) => r.m._dropStreamPermissions(r.hand, 'exit'), 'Closed: seat gone.'],
+  ['the seat is cleaned up', (r) => r.m._cleanup('hand-9'), 'Closed: seat gone.'],
+]) {
+  test(`permit note: ${label} and the raised note is closed as handled`, async (t) => {
+    const r = noteRig(t);
+    r.raise('req-e');
+    t.mock.timers.tick(DELAY_MS);
+    assert.deepStrictEqual(r.notes().map((n) => n.closedAt), [undefined], 'ENTER: one open note');
+    await end(r);
+    assert.deepStrictEqual(r.notes().map(closing), [['handled', { kind: 'host' }, line, 'number']]);
+  });
+
+  test(`permit note: ${label} inside the delay and no note is ever raised`, async (t) => {
+    const r = noteRig(t);
+    r.raise('req-e');
+    assert.strictEqual(r.dms.length, 1, 'ENTER: the note is waiting on the lead');
+    await end(r);
+    t.mock.timers.tick(DELAY_MS);
+    assert.deepStrictEqual(r.notes(), []);
+  });
+}
+
+test('permit note: a stale request closes its note as cancelled', (t) => {
+  const r = noteRig(t);
+  r.raise('gone');
+  t.mock.timers.tick(DELAY_MS);
+  assert.strictEqual(r.m.seatPermission('hand-9', 'gone', 'allow', 'desktop').ok, false);
+  assert.deepStrictEqual(r.notes().map((n) => n.body.split('\n').pop()), ['Closed: cancelled.']);
+});
+
+test('permit note: answering one of two requests closes only its note', (t) => {
+  const r = noteRig(t);
+  let clock = 1000;
+  t.mock.method(Date, 'now', () => ++clock);
+  r.raise('req-a');
+  r.raise('req-b');
+  t.mock.timers.tick(DELAY_MS);
+  assert.strictEqual(r.notes().length, 2, 'ENTER: a note per dialog');
+  r.m.seatPermission('hand-9', 'req-a', 'allow', 'desktop');
+  const state = Object.fromEntries(r.notes().map((n) => [/permit hand-9 (req-\w) allow/.exec(n.body)[1], n.closedState || 'open']));
+  assert.deepStrictEqual(state, { 'req-a': 'handled', 'req-b': 'open' });
+});
+
+test('permit note: a screen dialog leaving the terminal closes its note', (t) => {
+  const r = noteRig(t);
+  r.m._setAttention(r.hand, { kind: 'permission', ts: 1, message: 'Bash: ls' });
+  assert.strictEqual(r.notes().length, 1, 'ENTER: raised at once');
+  r.m._setAttention(r.hand, null);
+  assert.deepStrictEqual(r.notes().map(closing), [['handled', { kind: 'host' }, 'Closed: answered by the operator in its terminal.', 'number']]);
+});
+
+test('permit note: a throwing store leaves the answer working', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = [];
+  let failAdd = true;
+  const r = mkRig({ notifications: {
+    add: () => { calls.push('add'); if (failAdd) throw new Error('disk full'); return { id: 'nt' }; },
+    hostHandled: () => { calls.push('handled'); throw new Error('disk full'); },
+  } });
+  r.raise('req-t1');
+  t.mock.timers.tick(DELAY_MS);
+  assert.deepStrictEqual(r.m.seatPermission('hand-9', 'req-t1', 'allow', 'desktop'), { ok: true });
+  failAdd = false;
+  r.raise('req-t2');
+  t.mock.timers.tick(DELAY_MS);
+  assert.deepStrictEqual(r.m.seatPermission('hand-9', 'req-t2', 'allow', 'desktop'), { ok: true });
+  assert.deepStrictEqual(calls, ['add', 'add', 'handled']);
+  assert.strictEqual(r.hand.needsAttention, null);
+  assert.deepStrictEqual(r.shadow.filter((x) => x.type === 'permission-inbox-error').map((x) => x.error), ['disk full', 'disk full']);
+});
