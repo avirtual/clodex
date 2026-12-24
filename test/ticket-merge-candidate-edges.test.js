@@ -373,7 +373,7 @@ const heldByT9 = async () => {
 test('t3027: holdForRestart — a second restart right after the first does not announce a standing hold again', async () => {
   const c = await heldByT9();
   hostHoldFor(c.f).onWaitEvent({ phase: 'armed', requesters: ['lead'] });
-  await c.relaunch();
+  await c.accept();
   assert.deepStrictEqual([c.waits(), c.f.m._mergeHostHeld.size, stepOf(c, 't2')], [['trunk-held', 'queued'], 2, 'accepted: merge queued'], 'ENTER: both kept for after the restart');
   assert.strictEqual(c.f.one('t2').mergeWaitingHold.parked.ticket, 't9');
   delete c.f.deps.hostHold;

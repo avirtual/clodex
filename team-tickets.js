@@ -3614,7 +3614,7 @@ function createTicketMethods(deps, shared) {
         : verdict === 'red' ? `it failed (${on.summary}, FAILING: ${redNames(on)}) and its list of failing tests may be incomplete`
           : on.held ? heldFor(on) : on.ran ? `${on.summary}, but ${code}` : on.error || code;
       const at = Date.now();
-      if (failing || on.ran) {
+      if (failing || (on.startedAt && !on.held)) {
         try { ensureDir(path.dirname(key.file)); } catch {}
         const kept = mergeHold.recordResult(key, { merge: { team: team.name, ticket: ticketId }, by: 'ticket-loop', result: { sha, at, failing, ...(why ? { why: oneLineOf(why) } : {}) } });
         if (!kept.ok) log.warn('ticket', `the suite result for ${target} at ${sha12(sha)} was not recorded, so the next red there measures it again: ${kept.error}`);

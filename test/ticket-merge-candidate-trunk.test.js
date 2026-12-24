@@ -66,7 +66,7 @@ test('t3027: _trunkUnderRed — with no result on record the trunk tip is measur
 });
 
 for (const [pre, failing, note] of [
-  ['green', [], /The suite also ran once on master at [0-9a-f]{12}, without the branch: 5\/5 passing\S*( \(exit 0\))?\./],
+  ['green', [], /The suite also ran once on master at [0-9a-f]{12}, without the branch: 5\/5 passing, 0 failing \(exit 0\)\./],
   ['redcount', ['the merge broke this'], /The suite also ran once on master at [0-9a-f]{12}, without the branch: .*FAILING: the merge broke this\./],
 ]) {
   test(`t3027: _trunkUnderRed — a trunk measured ${pre} leaves a failure new to the merge, which goes back to the hand`, async () => {
