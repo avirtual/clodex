@@ -52,6 +52,16 @@ function git(cwd, args) {
   return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
 }
 
+function shaAt(dir, ref = 'HEAD') {
+  try {
+    const dotGit = pathReal.join(dir, '.git');
+    const at = fsReal.statSync(dotGit).isFile() ? /^gitdir: (.+)$/m.exec(fsReal.readFileSync(dotGit, 'utf8'))[1] : dotGit;
+    const sha = fsReal.readFileSync(pathReal.join(at, ref), 'utf8').trim();
+    if (/^[0-9a-f]{40}$/.test(sha)) return sha;
+  } catch {}
+  return git(dir, ['rev-parse', ref]);
+}
+
 // The shapes are the ones ticket-loop-verify copied off a real run of
 // scripts/run-tests.js.
 const MERGE_SLOW = 'composite: pooling lets a big corpus SILENCE a small one, merging does not';
@@ -145,7 +155,7 @@ const SUITE_STUBS = {
 // the checkout, and the merge's step 3 refuses a dirty tree. Without it every
 // subject here would escalate at clean-tree and the assertions downstream would
 // be measuring that escalation instead of the merge.
-function seedRepo(trunk) {
+function seedRepo(trunk, work) {
   const dir = mkTmpRoot('clodex-merge-repo-');
   git(dir, ['init', '-q', '-b', trunk]);
   git(dir, ['config', 'user.email', 't@t.t']);
@@ -160,17 +170,25 @@ function seedRepo(trunk) {
   git(dir, ['commit', '-q', '-m', 'base']);
   const baseSha = git(dir, ['rev-parse', 'HEAD']);
   git(dir, ['branch', 'tl-1']);
-  return { dir, baseSha };
+  const tips = {};
+  for (const [n, file, body] of work) {
+    if (n !== 1) git(dir, ['branch', `tl-${n}`, baseSha]);
+    tips[n] = commitOnBranch(dir, `tl-${n}`, file, body);
+  }
+  return { dir, baseSha, tips };
 }
 
 const REPO_SEEDS = new Map();
-function mkRepo({ trunk = 'master' } = {}) {
-  if (!REPO_SEEDS.has(trunk)) REPO_SEEDS.set(trunk, seedRepo(trunk));
-  const seed = REPO_SEEDS.get(trunk);
+function mkRepo({ trunk = 'master', work = [] } = {}) {
+  const key = JSON.stringify([trunk, work]);
+  if (!REPO_SEEDS.has(key)) REPO_SEEDS.set(key, seedRepo(trunk, work));
+  const seed = REPO_SEEDS.get(key);
   const dir = mkTmpRoot('clodex-merge-repo-');
   fsReal.cpSync(seed.dir, dir, { recursive: true });
-  return { dir, baseSha: seed.baseSha };
+  return { dir, baseSha: seed.baseSha, tips: { ...seed.tips } };
 }
+const WORK = [1, 'work.txt', 'the work\n'];
+const roundsAt = (headSha) => [1, 2, 3].map((round) => ({ round, headSha }));
 
 function plantedCheckout(stub) {
   const real = require('../../git-worktree').checkoutDetached;
@@ -355,9 +373,9 @@ function mkMerge({ repo, ticketOver = {}, suite = 'green', pre = 'green', gitOve
     ...ticketOver,
   };
   if (!('rounds' in ticketOver)) {
-    let tip = null;
-    try { tip = git(repo.dir, ['rev-parse', '--verify', '--quiet', `${ticket.worktree.branch}^{commit}`]); } catch {}
-    if (tip) ticket.rounds = [1, 2, 3].map((round) => ({ round, headSha: tip }));
+    let tip = ('worktree' in ticketOver ? null : (repo.tips || {})[1]) || null;
+    if (!tip) try { tip = git(repo.dir, ['rev-parse', '--verify', '--quiet', `${ticket.worktree.branch}^{commit}`]); } catch {}
+    if (tip) ticket.rounds = roundsAt(tip);
   }
   tstore.save(team.root, [ticket]);
 
@@ -373,7 +391,7 @@ function mkMerge({ repo, ticketOver = {}, suite = 'green', pre = 'green', gitOve
     // merge — and the poll below it releases before any merge has happened.
     landed: () => gated.filter((g) => /^\[ticket \S+ MERGED\]/.test(g.body)),
     // Reads MASTER, not the index or a variable this file computed.
-    masterHead: () => git(repo.dir, ['rev-parse', 'master']),
+    masterHead: () => shaAt(repo.dir, 'refs/heads/master'),
     masterLog: () => git(repo.dir, ['log', '--format=%s', 'master']),
     // Seats a reviewer the way _handleReviewDone's guard demands.
     reviewer: (name = 'team-reviewer-1', reviewTicket = 't1') => {
@@ -476,8 +494,8 @@ function stepRetry(r, f) {
 function addMergeTicket(f, repo, id, branch, over = {}) {
   const all = f.tstore.load(f.team.root);
   const { staging, ...first } = all[0];
-  const headSha = git(repo.dir, ['rev-parse', branch]);
-  all.push({ ...first, id, worktree: { path: pathReal.join(repo.dir, 'wt2'), branch, baseSha: repo.baseSha }, rounds: [1, 2, 3].map((round) => ({ round, headSha })), ...over });
+  const rounds = over.rounds || roundsAt(git(repo.dir, ['rev-parse', branch]));
+  all.push({ ...first, id, worktree: { path: pathReal.join(repo.dir, 'wt2'), branch, baseSha: repo.baseSha }, ...over, rounds });
   f.tstore.save(f.team.root, all);
 }
 const worktreeCount = (repo) => git(repo.dir, ['worktree', 'list', '--porcelain']).split('\n').filter((l) => l.startsWith('worktree ')).length;
@@ -531,11 +549,10 @@ function hostHoldFor(f) {
   return hold;
 }
 
-function landingFixture(suite, over = {}) {
-  const repo = mkRepo();
-  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+function landingFixture(suite, { more = [], ...over } = {}) {
+  const repo = mkRepo({ work: [WORK, ...more] });
   const f = mkMerge({ repo, suite, ...over });
-  return { repo, f, before: f.masterHead(), run: () => f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT) };
+  return { repo, f, before: repo.baseSha, run: () => f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT) };
 }
 
 const mergeShaOf = (repo) => git(repo.dir, ['log', '--merges', '-1', '--format=%H', '--grep=^Merge t1:', 'master']);
@@ -561,8 +578,7 @@ async function heldFixture(over = {}, tickets = [2]) {
 
 function deadHoldBoot({ landed = false, state = 'claimed', row = {}, over = {}, entry = {}, auto = false } = {}) {
   const { testMergeHold } = require('./merge-hold-fixture');
-  const repo = mkRepo();
-  commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
+  const repo = mkRepo({ work: [WORK] });
   if (landed) git(repo.dir, ['merge', '-q', '--no-ff', '-m', 'Merge t1: the work', 'tl-1']);
   const f = mkMerge({ repo, ticketOver: { ...WAITING, mergeWaiting: 'queued', ...row }, bootTeams: true });
   const r = captureRetries(f);
@@ -677,7 +693,7 @@ Object.assign(SUITE_STUBS, {
 });
 
 module.exports = {
-  git, MERGE_SLOW, MERGE_SLOW_OTHER, SUITE_STUBS, mkRepo, commitOnBranch, mkMerge, ACCEPT, LANDED, holdFile,
+  git, shaAt, roundsAt, MERGE_SLOW, MERGE_SLOW_OTHER, SUITE_STUBS, mkRepo, commitOnBranch, mkMerge, ACCEPT, LANDED, holdFile,
   holdOf, releases, leadAccept, mkRepoWithChangelog, plantLock, clearLock, captureRetries, WAITING, spyQueue,
   bootLoop, stepRetry, addMergeTicket, worktreeCount, topoSubjects, mergeMarker, earlierResult,
   boxMergeClient, hostHoldFor, landingFixture, mergeShaOf, waitings, plantRunner, mergeSubjects, trunkBranch,
