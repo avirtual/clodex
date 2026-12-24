@@ -44,6 +44,8 @@ const VERDICT_GRAMMAR = [
   'Start VERDICT, MUST-FIX and NITS each on its own line.',
   '',
   '- **VERDICT**: ACCEPT | REWORK — one line, unambiguous.',
+  '  The word, then a full stop; put the reasoning in CHECKED. An ACCEPT with a',
+  '  condition attached (if, once, when, pending …) is not read as an ACCEPT.',
   '- **MUST-FIX**: each blocking defect as its own item, with a `file:line` anchor',
   '  and why it is wrong (the failing interleaving / the unmet case / the broken',
   '  invariant). Empty section if none; write "(none)" when there are none.',

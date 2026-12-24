@@ -492,6 +492,20 @@ the sweep leaves alone a retired hand someone resumed. An escalation says when
 the ticket's hand is no longer live. A later reject starts a fresh hand on the same branch and tree with the
 must-fixes, even when that puts the team one past its hand cap.
 
+A verdict lands as an ACCEPT only when it is a clean one (`scanVerdict` in
+tickets-store.js). The VERDICT line's own clause — up to the first `.`, `;` or
+`:`; a dash does not end it — may not carry a condition word (if, once, after,
+when, provided, unless, otherwise, pending), and no section whose heading reads
+as blocking (MUST-FIX, MUST-FIXES, MUST FIX, BLOCKING, BLOCKERS, REQUIRED, in any
+case, with or without `#`, bold or a colon) may hold an item; a placeholder such
+as `(none)` is not an item, and the words inside a code fence, a quote or a
+sentence are not headings. Anything else does not land: nothing is merged, the
+reviewer retires, the ticket stays at review, and the lead gets the full verdict
+headed by the line that stopped it and the verbs that get out
+(`[agent:task reject <id>] <must-fixes>`, `[agent:task accept <id>]`). An ACCEPT
+whose prescribed `MUST-FIX` section lists items still lands and stops the merge
+at `must-fix`, as before.
+
 **Today that step looks for `scripts/run-tests.js` in the worktree**, spawns it
 with `--reporter=dot`, and reads its summary, not TAP. It also diffs the branch's
 `package.json` dependencies against the root checkout's and refuses on drift.

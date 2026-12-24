@@ -17,6 +17,7 @@ blocks a release.
 - Tests: a hung test run is now ended at the run timeout, and the syntax and test digest also fails a file whose results were cut short.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
+- Reviews: an ACCEPT that is conditional, or that lists blocking items under a heading the loop did not know, is no longer merged as a clean ACCEPT; the lead is told which line stopped it.
 
 ## 5.285.0 — 2026-12-24
 
