@@ -183,8 +183,7 @@ test('lock: the lock is released when the run finishes', () => {
 });
 
 test('lock: an interrupted run releases the lock via its trap', async () => {
-  // sh does not run a trap until its foreground child returns, so the harness
-  // holds in short sleeps.
+  // Short holds: sh runs a trap only once its foreground child returns.
   const { dir, sh, lock, held, release } = mkHarness({ hold: true });
   const child = spawn('/bin/sh', [sh], { stdio: 'ignore' });
   await held();
