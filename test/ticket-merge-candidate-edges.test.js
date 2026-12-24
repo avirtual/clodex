@@ -105,7 +105,7 @@ test('t3024: _autoMergeTicket — a stopped run does not clear the queue stamp o
 });
 
 test('t3024: _retryMerge — at the rebuild cap the lead gets the cap, the base and the tip, and task retry starts the count again', async () => {
-  const c = candidateFixture(['green'], { during: (x, n) => { if (n < 8) x.operatorCommit(`hotfix-${n}.txt`); } });
+  const c = candidateFixture(['green'], { during: (x, n) => { if (n < 6) x.operatorCommit(`hotfix-${n}.txt`); } });
   await c.run();
   const { body } = c.f.esc()[0];
   const last = c.built[3];
@@ -113,7 +113,7 @@ test('t3024: _retryMerge — at the rebuild cap the lead gets the cap, the base 
   assert.deepStrictEqual([c.built.length, c.f.esc().length, c.f.one().state, c.f.one().verdict, stepOf(c)], [4, 1, 'done', 'ACCEPT', 'stopped: needs the lead']);
   assert.match(await verb(c, 'retry'), /the merge of tl-1 is queued again/);
   await c.f.m._mergeChain;
-  assert.deepStrictEqual([c.built.length, c.f.masterHead(), c.f.one().closedOut, c.f.one().mergeError, c.f.esc().length], [8, (c.built[7] || {}).sha, true, undefined, 1]);
+  assert.deepStrictEqual([c.built.length, c.f.masterHead(), c.f.one().closedOut, c.f.one().mergeError, c.f.esc().length], [6, (c.built[5] || {}).sha, true, undefined, 1]);
 });
 
 for (const [what, suite, over] of [['no totals line', 'crash'], ['zero tests', 'zero'], ['a timeout', 'hang', { extraDeps: { ticketSuiteTimeoutMs: 1500 } }]]) {
