@@ -17,7 +17,7 @@ blocks a release.
 - Security: a Docker-deployed node and a team's test box receive their tokens as files, so no process in the container carries them in its environment.
 - Tests: the child-process scanner also catches forked children, a zero timeout and a child with no kill signal.
 - Inbox: a note about a seat waiting on a permission dialog is raised only if its lead has not answered within three minutes, and closes itself when the dialog is answered.
-- Merge lanes: the scratch checkout of a tested merge is placed like a ticket's worktree, so a team root reached through a link in a folder the app cannot write no longer stops the lane.
+- Merge lanes: the scratch checkouts of a tested merge and of the pre-merge measurement are placed like a ticket's worktree, so a team root reached through a link in a folder the app cannot write no longer stops the lane.
 
 ## 5.282.0 — 2026-12-24
 
