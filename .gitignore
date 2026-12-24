@@ -37,6 +37,7 @@ plugin-context.lean.md
 .test-digest.last*
 .test-digest.merge-waiting*
 .test-durations.last.json*
+.test-times.*.json*
 
 # Team task artifacts. These live in ~/.clodex/projects/<leaf>-<hash>/tasks/
 # now — Clodex never writes a user project file, and
