@@ -466,7 +466,7 @@ for (const [label, body, quoted] of [
     assert.strictEqual(f.gated[0].target, 'lead');
     assert.ok(f.gated[0].body.includes(quoted), `quotes the stopping line: ${f.gated[0].body.slice(0, 300)}`);
     assert.match(f.gated[0].body, /\[agent:task reject t1\]/);
-    assert.ok(f.gated[0].body.includes(body), 'the full verdict follows');
+    assert.ok(f.gated[0].body.endsWith(body.trim()), 'the full verdict follows');
     assert.ok(f.killed.includes(rec.name), 'the reviewer is retired');
   });
 }
