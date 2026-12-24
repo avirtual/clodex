@@ -71,7 +71,7 @@ function expectedFilesystem(R, ud) {
     '/h/.claude/.credentials.json', '/h/.claude.json', '/h/.clodent/settings.json',
     ...(ud ? ['/ud/remote.env', '/ud/ui-settings.json*', '/ud/env-scopes.json*', '/ud/sessions.json*', '/ud/wire-hold-entries.json', '/ud/env-override.env',
       '/ud/.ui-settings.json*', '/ud/.env-scopes.json*', '/ud/.sessions.json*', '/ud/.wire-hold-entries.json.tmp.*', '/ud/remote.env.tmp',
-      '/ud/dm-store.sqlite', '/ud/dm-store.sqlite-wal', '/ud/dm-store.sqlite-shm', '/ud/dm-store.sqlite-journal', '/ud/sandbox*/auth.env'] : []),
+      '/ud/dm-store.sqlite', '/ud/dm-store.sqlite-wal', '/ud/dm-store.sqlite-shm', '/ud/dm-store.sqlite-journal', '/ud/sandbox*/auth.env', '/ud/sandbox*/box.env', '/ud/sandbox*/tokens/*'] : []),
   ];
   const denyWrite = [
     '~/.claude', '~/.claude.json', '~/.zshrc', '~/.zprofile', '~/.zshenv', '~/.zlogin', '~/.zlogout', '~/.bashrc', '~/.bash_profile', '~/.bash_login', '~/.profile',
@@ -106,6 +106,8 @@ test('buildCredentialSandbox: a userDataPath read-denies its token and secret st
     'Read(//ud/dm-store.sqlite-shm)', 'Edit(//ud/dm-store.sqlite-shm)',
     'Read(//ud/dm-store.sqlite-journal)', 'Edit(//ud/dm-store.sqlite-journal)',
     'Read(//ud/sandbox*/auth.env)', 'Edit(//ud/sandbox*/auth.env)',
+    'Read(//ud/sandbox*/box.env)', 'Edit(//ud/sandbox*/box.env)',
+    'Read(//ud/sandbox*/tokens/*)', 'Edit(//ud/sandbox*/tokens/*)',
     'Edit(//ud/**)',
   ]);
 });

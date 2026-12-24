@@ -1,12 +1,19 @@
 'use strict';
 
 const fs = require('fs');
+const path = require('path');
 
 const GATE_SECRETS = Object.freeze(['CLODEX_WEB_TOKEN', 'CLODEX_REMOTE_TOKEN', 'CLODEX_SUITE_TOKEN']);
 const LOGIN_SECRETS = Object.freeze(['CLAUDE_CODE_OAUTH_TOKEN']);
 const NODE_SECRETS = Object.freeze([...GATE_SECRETS, ...LOGIN_SECRETS]);
 const FILE_SUFFIX = '_FILE';
 const SECRET_FILE_MAX = 64 * 1024;
+const SECRET_FILE_NAMES = Object.freeze({
+  CLODEX_WEB_TOKEN: 'web-token',
+  CLODEX_REMOTE_TOKEN: 'remote-token',
+  CLODEX_SUITE_TOKEN: 'suite-token',
+  CLAUDE_CODE_OAUTH_TOKEN: 'claude-token',
+});
 
 const held = new Map();
 
@@ -28,8 +35,13 @@ function readSecretFile(file, { platform = process.platform } = {}) {
   }
 }
 
+function isEntrypointCopy(file, env) {
+  return path.dirname(path.resolve(file)) === path.join(env.CLODEX_SECRETS_DIR || '/dev/shm', 'clodex-secrets');
+}
+
 function takeNodeSecrets(env = process.env, { log, into = held, platform = process.platform } = {}) {
   const refused = [];
+  const consumed = [];
   into.clear();
   for (const name of NODE_SECRETS) {
     const fileVar = `${name}${FILE_SUFFIX}`;
@@ -41,6 +53,7 @@ function takeNodeSecrets(env = process.env, { log, into = held, platform = proce
     if (file) {
       try {
         value = readSecretFile(file, { platform });
+        if (isEntrypointCopy(file, env)) consumed.push(file);
       } catch (e) {
         const why = `${fileVar} (${file}) not used, ${e.code || e.message}`;
         if (GATE_SECRETS.includes(name)) refused.push(why);
@@ -52,6 +65,9 @@ function takeNodeSecrets(env = process.env, { log, into = held, platform = proce
       log.warn('startup', `${name} is set in this node's environment, where every process of the same user can read it for as long as the node runs; put it in a file with mode 0600 and set ${fileVar} to that path instead`);
     }
     if (value) into.set(name, value);
+  }
+  for (const file of consumed) {
+    try { fs.rmSync(file, { force: true }); } catch (e) { log.error('startup', `${file} could not be deleted, ${e.code || e.message}`); }
   }
   if (refused.length) throw new Error(refused.join('; '));
 }
@@ -67,4 +83,4 @@ function withSeatLogin(env, from = held) {
   return out;
 }
 
-module.exports = { GATE_SECRETS, LOGIN_SECRETS, NODE_SECRETS, readSecretFile, takeNodeSecrets, nodeSecret, withSeatLogin };
+module.exports = { GATE_SECRETS, LOGIN_SECRETS, NODE_SECRETS, SECRET_FILE_NAMES, readSecretFile, takeNodeSecrets, nodeSecret, withSeatLogin };

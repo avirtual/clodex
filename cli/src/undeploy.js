@@ -484,7 +484,9 @@ async function undeployDocker({ printer, flags, args, io, ctxName = null, dep = 
   const dataVolume = `${D.CONTAINER_PREFIX}${name}-data`;
   const attached = dockerVolumes(inspected);
   const volumes = attached.includes(dataVolume) ? [dataVolume] : [];
-  const otherVolumes = attached.filter((v) => v !== dataVolume);
+  const tokensVolume = `${D.CONTAINER_PREFIX}${name}-tokens`;
+  const tokenVolumes = attached.includes(tokensVolume) ? [tokensVolume] : [];
+  const otherVolumes = attached.filter((v) => v !== dataVolume && v !== tokensVolume);
 
   // 2. Preview.
   if (json) {
@@ -494,14 +496,16 @@ async function undeployDocker({ printer, flags, args, io, ctxName = null, dep = 
     log(`  image ${inspected.image || '?'}, state ${inspected.state || '?'}`);
     if (volumes.length) log(`  named volumes: ${volumes.join(', ')} — ${flags['keep-data'] ? 'KEPT (--keep-data)' : 'will be DELETED (docker rm does NOT remove them; --keep-data to keep)'}`);
     else log('  named volumes: none');
+    if (tokenVolumes.length) log(`  token files volume: ${tokensVolume} — will be DELETED`);
     if (otherVolumes.length) log(`  left alone: ${otherVolumes.join(', ')}`);
   }
 
   // --dry-run: print every destructive argv, execute nothing destructive.
   if (flags['dry-run']) {
     const lines = [`  docker ${dockerRmArgs({ name }).join(' ')}`];
-    if (!flags['keep-data']) for (const v of volumes) lines.push(`  docker ${dockerVolumeRmArgs({ volume: v }).join(' ')}`);
-    if (json) emit({ type: 'dry-run', rm: container, removeVolumes: flags['keep-data'] ? [] : volumes, keepCtx: !!flags['keep-ctx'] });
+    const gone = [...(flags['keep-data'] ? [] : volumes), ...tokenVolumes];
+    for (const v of gone) lines.push(`  docker ${dockerVolumeRmArgs({ volume: v }).join(' ')}`);
+    if (json) emit({ type: 'dry-run', rm: container, removeVolumes: gone, keepCtx: !!flags['keep-ctx'] });
     else { printer.line('dry-run — would run (nothing destructive executed):'); for (const l of lines) printer.line(l); }
     return EXIT.OK;
   }
@@ -513,6 +517,11 @@ async function undeployDocker({ printer, flags, args, io, ctxName = null, dep = 
   const rm = await run(dockerRmArgs({ name }));
   if (rm.code !== 0) throw new CliError(EXIT.SERVER, `docker rm -f failed (exit ${rm.code == null ? '?' : rm.code}) — see docker's output`);
   if (json) emit({ type: 'rm', container }); else log(`removed container "${container}"`);
+
+  for (const v of tokenVolumes) {
+    const vr = await run(dockerVolumeRmArgs({ volume: v }));
+    if (vr.code !== 0) log(`docker volume rm ${v} failed — it holds this node's tokens; remove it by hand: docker volume rm ${v}`);
+  }
 
   if (flags['keep-data']) {
     if (json) emit({ type: 'data', action: 'kept', volumes });
