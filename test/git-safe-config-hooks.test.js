@@ -223,11 +223,12 @@ test('conditional includes: a filter only the new worktree would see is blanked,
     const names = async (r, cwd = r.repo) => (await safeGitArgsFor(cwd, ['status'])).filter((a) => /^(?:filter|hook|maintenance)\./.test(a));
     const r = repoWith();
     fs.mkdirSync(path.join(r.repo, 'sub'));
-    fs.writeFileSync(path.join(r.base, 'one'), '[filter "one"]\n\tclean = x\n[includeIf "onbranch:nope"]\n\tpath = two\n\tpath = one\n');
+    fs.writeFileSync(path.join(r.base, 'one'), '[filter "one"]\n\tclean = x\n[includeIf "onbranch:nope"]\n\tpath = two\n\tpath = one\n[include]\n\tpath = three\n');
+    fs.writeFileSync(path.join(r.base, 'three'), '[hook "three"]\n\tcommand = x\n');
     fs.writeFileSync(path.join(r.base, 'two'), '[hook "two"]\n\tcommand = x\n');
     fs.writeFileSync(path.join(r.base, 'home'), '[hook "home"]\n\tcommand = x\n');
     r.config('[includeIf "onbranch:nope"]\n\tpath = ../../one\n\tpath = ../../missing\n\tpath = ~/home\n');
-    const want = ['maintenance.auto=false', 'filter.one.clean=', 'filter.one.smudge=', 'filter.one.process=', 'hook.home.enabled=false', 'hook.two.enabled=false'];
+    const want = ['maintenance.auto=false', 'filter.one.clean=', 'filter.one.smudge=', 'filter.one.process=', 'hook.three.enabled=false', 'hook.home.enabled=false', 'hook.two.enabled=false'];
     await withEnv({ HOME: r.base }, async () => {
       assert.deepStrictEqual(await names(r), want);
       assert.deepStrictEqual(await names(r, path.join(r.repo, 'sub')), want);
