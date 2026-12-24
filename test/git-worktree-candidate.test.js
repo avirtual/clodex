@@ -372,15 +372,27 @@ test('t3036: buildMergeCandidate — a second tip that is already in the first m
 });
 
 test('t3036: buildMergeCandidate — union paths and the CHANGELOG union reach both merges, and the notes are those of both', async () => {
-  const f = withSecond(mkRepo({ branch: { 'b.txt': 'b\nbranch\n' }, trunk: { 'b.txt': 'b\ntrunk\n', 'CHANGELOG.md': underUnreleased(BASE_LOG, '- **A.** trunk') } }),
-    { 'b.txt': 'b\nsecond\n', 'CHANGELOG.md': underUnreleased(BASE_LOG, '- **C.** second') });
-  const listed = { unionPaths: ['b.txt'] };
+  const f = withSecond(mkRepo({ branch: { 'b.txt': 'b\nbranch\n' }, trunk: { 'a.txt': 'hi\ntrunk\n', 'b.txt': 'b\ntrunk\n', 'CHANGELOG.md': underUnreleased(BASE_LOG, '- **A.** trunk') } }),
+    { 'a.txt': 'hi\nsecond\n', 'b.txt': 'b\nsecond\n', 'CHANGELOG.md': underUnreleased(BASE_LOG, '- **C.** second') });
+  const listed = { unionPaths: ['a.txt', 'b.txt'] };
   const c = await pair(f, listed);
-  assert.deepStrictEqual([c.ok, c.unionedPaths, c.unioned], [true, ['b.txt'], 'CHANGELOG.md'], c.error);
+  assert.deepStrictEqual([c.ok, c.unionedPaths, c.unioned], [true, ['b.txt', 'a.txt'], 'CHANGELOG.md'], c.error);
+  assert.deepStrictEqual(c.merges.map((m) => m.unionedPaths), [['b.txt'], ['a.txt', 'b.txt']]);
   assert.strictEqual(fs.readFileSync(path.join(c.dir, 'b.txt'), 'utf8'), 'b\ntrunk\nbranch\nsecond\n');
   assert.match(fs.readFileSync(path.join(c.dir, 'CHANGELOG.md'), 'utf8'), /- \*\*A\.\*\* trunk\n- \*\*C\.\*\* second\n/);
   const swapped = await pair({ ...f, tips: [f.tips[1], f.tips[0]] }, listed);
-  assert.deepStrictEqual([swapped.unionedPaths, swapped.unioned], [['b.txt'], 'CHANGELOG.md'], 'a note of the first merge is kept');
+  assert.deepStrictEqual([swapped.unionedPaths, swapped.unioned], [['a.txt', 'b.txt'], 'CHANGELOG.md'], 'a note of the first merge is kept');
+});
+
+test('t3039: buildMergeCandidate — when both merges move CHANGELOG lines out of a stamped release, the joined note is their sum and each merge keeps its own', async () => {
+  const added = (...lines) => ({ 'CHANGELOG.md': BASE_LOG.replace('- old bullet one\n', `- old bullet one\n${lines.map((l) => `- ${l}\n`).join('')}`) });
+  const f = withSecond(mkRepo({ branch: added('**B.** branch'), trunk: { 'CHANGELOG.md': STAMPED } }), added('**C.** second', '**D.** second'));
+  const c = await pair(f);
+  assert.strictEqual(c.ok, true, c.error);
+  const moved = (lines) => ({ file: 'CHANGELOG.md', lines });
+  assert.deepStrictEqual([c.rehomed, c.merges], [moved(3), [{ tip: f.tip, sha: out(f.repo, 'rev-parse', `${c.sha}^1`), rehomed: moved(1) }, { tip: f.tip2, sha: c.sha, rehomed: moved(2) }]]);
+  const text = fs.readFileSync(path.join(c.dir, 'CHANGELOG.md'), 'utf8');
+  assert.deepStrictEqual(text.slice(0, text.indexOf('## 5.1.0')).match(/\*\*[A-Z]\.\*\*/g).sort(), ['**B.**', '**C.**', '**D.**']);
 });
 
 for (const [name, tips] of [

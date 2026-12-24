@@ -39,7 +39,8 @@ its own first merge; closing that row out would drop the rework.
 `cause.untold` marks a notice still owed. It is cleared on delivery, so a failed
 delivery or a second relaunch does not lose it. A row already `unverified` is no
 sign that the notice was sent: a re-verify cut short finds it so. `cause.asker` is the
-same mark for the lead who asked for that re-verify.
+same mark for the lead who asked for that re-verify. A later run replaces the cause, so
+`holdAskerKept` carries a mark that is still owed into the new one.
 
 ## _landMergeCandidate
 

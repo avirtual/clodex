@@ -190,6 +190,54 @@ for (const suite of ['crash', 'silent', 'zero', 'slowgate']) {
   });
 }
 
+test('t3039: _testMergeBatch — a pair run that exceeds its time is not measured again and sends both on alone', async (t) => {
+  const LIMIT = 987654;
+  const c = pair(['hang', 'green', 'green'], { extraDeps: { ticketSuiteTimeoutMs: LIMIT } });
+  const real = setTimeout;
+  let armed = 0;
+  t.mock.method(global, 'setTimeout', (fn, ms, ...a) => {
+    if (ms === LIMIT) armed += 1;
+    return real(fn, ms === LIMIT && armed === 1 ? 0 : ms, ...a);
+  });
+  await c.go();
+  eachAlone(c, 3);
+  assert.strictEqual(armed, 3, 'each run has its own limit, and only that of the first is up');
+  assert.ok(c.f.logs.some((l) => /in one run was discarded \(its suite was not green: .*did not finish within 987654ms/.test(l.msg)));
+});
+
+test('t3039: _mergeThroughCandidate — when git cannot say whether the pair landed, both notices name the publish code and the last commit of the pair', async () => {
+  let last = null;
+  const c = pair(['green'], { gitOver: {
+    publishMergeCandidate: async (o) => { last = o.sha; await realGit.publishMergeCandidate(o); return { ok: false, code: 'head-mismatch', error: 'the head could not be read' }; },
+    isMerged: async (root, sha, ...a) => (sha === last ? { ok: false, error: 'git failed' } : realGit.isMerged(root, sha, ...a)),
+  } });
+  await c.go();
+  assert.deepStrictEqual([c.asks(), c.candidateRuns().length, c.f.masterHead()], [['t1+t2', 't1', 't2'], 1, last], 'ENTER: the pair landed and no publish says so');
+  for (const id of c.ids) {
+    const [body, ...rest] = c.f.esc().map((g) => g.body).filter((b) => b.includes(`[ticket ${id} `));
+    assert.deepStrictEqual([rest, c.row(id).mergeError], [[], 'merge']);
+    assert.match(body, /could not be built \(already-merged\)/);
+    assert.ok(body.includes(`The merge of t1 and t2 in one run passed its suite as ${last.slice(0, 12)}, its last commit. Publishing it was refused (head-mismatch: the head could not be read), and git could not say whether it landed.`), body);
+    assert.ok(body.includes(`if ${last} is there, the tested merge of both landed, and [agent:task accept ${id}] closes this ticket out`), body);
+    assert.doesNotMatch(body, /nothing was merged/);
+  }
+  assert.ok(c.f.logs.some((l) => l.msg.includes(`git could not say whether its last commit ${last.slice(0, 12)} landed, and each accepted ticket`)));
+});
+
+test('t3039: _discardMergeBatch — a second ticket whose turn had passed still names that publish when it is queued again', async () => {
+  let last = null;
+  const c = pair(['green'], { gitOver: {
+    publishMergeCandidate: async (o) => { last = o.sha; await realGit.publishMergeCandidate(o); return { ok: false, code: 'head-mismatch', error: 'the head could not be read' }; },
+    isMerged: async (root, sha, ...a) => (sha === last ? { ok: false, error: 'git failed' } : realGit.isMerged(root, sha, ...a)),
+  } });
+  onRunner(c, ['refuse', 'green']);
+  c.queue();
+  const turn = c.f.m._mergeHeld.find((h) => h.ticketId === 't2');
+  await c.done();
+  assert.deepStrictEqual([c.asks(), c.f.esc().length, turn.begun], [['t1+t2', 't1', 't2'], 2, true], 'ENTER: the turn of the second ticket passed');
+  assert.ok(c.f.esc()[1].body.includes('[ticket t2 ') && c.f.esc()[1].body.includes(`as ${last.slice(0, 12)}, its last commit. Publishing it was refused (head-mismatch:`), c.f.esc()[1].body);
+});
+
 test('t3038: _discardMergeBatch — a red of the first ticket alone sends that one back, and the second still merges', async () => {
   const c = pair(['red', 'red', 'red', 'green', 'green']);
   await c.go();
@@ -385,6 +433,26 @@ for (const form of ['away from the merge chain', 'queued again behind the third 
     assert.deepStrictEqual([c.f.m._mergePending, c.row('t2').state, c.f.esc().length, c.waits(), c.scratch()], [0, 'open', 0, [], [1, 0]]);
   });
 }
+
+test('t3039: _retakeMergeTurn — a first ticket that waits again for its own merge stops naming a ticket ahead of it that is rejected', async () => {
+  const c = pair(['green'], { more: [3, 4] });
+  c.f.tstore.save(c.f.team.root, c.f.tstore.load(c.f.team.root).map((t) => (t.id === 't4' ? { ...t, mergeBatched: true } : t)));
+  const s = onRunner(c, ['refuse', 'green']);
+  s.hold = true;
+  let open = null;
+  const third = new Promise((there) => { s.onAsk = (n) => (n === 2 ? new Promise((r) => { open = r; there(); }) : null); });
+  const chain = () => c.f.m._mergeHeld.map((h) => h.ticketId);
+  c.queue();
+  await third;
+  await verb(c, 'reject', 't2');
+  for (let i = 0; i < 4000 && !(chain().includes('t1') && c.row('t1').mergeWaiting === 'queued'); i += 1) await new Promise(setImmediate);
+  assert.deepStrictEqual([chain(), stepOf(c, 't1')], [['t3', 't4', 't1'], "accepted: waiting on t4's merge"], 'ENTER: the first ticket is back behind both');
+  await verb(c, 'reject', 't4');
+  assert.strictEqual(stepOf(c, 't1'), "accepted: waiting on t3's merge");
+  open();
+  await c.done();
+  assert.deepStrictEqual([c.trunkMerges(), c.waits()], [['Merge t1', 'Merge t3'], []]);
+});
 
 test('t3038: _waitRunnerRetry — a reject of the first ticket during that wait does not put it back on the chain', async () => {
   const c = pair(['green'], { more: [3] });
