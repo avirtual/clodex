@@ -61,7 +61,7 @@ function directionsOf(text) {
 
 function instructionOf(text) {
   const raw = String(text == null ? '' : text).replace(/[\u2018\u2019\u02BC]/g, "'");
-  const t = raw.replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '').trim();
+  const t = raw.replace(/\s+/g, ' ').trim().replace(/^(?:@\S+ )+/, '').replace(/[.!]+$/, '').trim();
   const dir = directionsOf(raw);
   if (dir.negation) return { refusal: 'negation' };
   if (dir.allow && dir.deny) return { refusal: 'mixed' };
