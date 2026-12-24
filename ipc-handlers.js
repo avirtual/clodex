@@ -49,6 +49,7 @@ const {
   CTX_MODEL_THRESHOLDS, CTX_REMINDER_NUDGE_TOKENS, CTX_REMINDER_ESCALATE_TOKENS,
 } = require('./ctx-reminder');
 const { loopWork } = require('./loop-stall');
+const { deleteWorkspaceDetail, keptWorktreesMessage } = require('./workspace-delete');
 const { REMOTE_PORT_ENV, coercePort } = require('./service-ports');
 const { REMOTE_BASE_PATH_ENV, coerceRemoteBasePath } = require('./remote');
 
@@ -136,11 +137,13 @@ function registerIpcHandlers(deps) {
     accounts, moveAccountByModel, getDmStore,
     syncTerminalReports,
     getPluginHost, getPluginLoader, listAllTemplates, listAllPrompts, surfaceOfSender, secureTransportOfSender, terminalWriteOfSender,
-    getHelpCorpus, SELF_LABEL, openRequests, revealSession, idlePause, peekClodentTools,
+    getHelpCorpus, SELF_LABEL, openRequests, revealSession, closeWorkspaceWindow, idlePause, peekClodentTools,
   } = deps;
   const timed = (channel, fn) => (...args) => loopWork.run(`ipc ${channel}`, () => fn(...args));
   const handle = (channel, fn) => bindHandle(channel, timed(channel, fn));
   const on = (channel, fn) => bindOn(channel, timed(channel, fn));
+  const isOperator = (e) => (typeof surfaceOfSender === 'function' && surfaceOfSender(e) === 'desktop')
+    || (typeof terminalWriteOfSender === 'function' && terminalWriteOfSender(e) === true);
 
   function refreshMenusAfterWrite(channel, ...refreshers) {
     try { for (const fn of refreshers) fn(); }
@@ -361,9 +364,7 @@ function registerIpcHandlers(deps) {
   });
 
   handle('team:setLeadExecGrants', (e, team, on) => {
-    if ((typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) !== 'desktop') {
-      return { ok: false, error: 'whether a lead may give its team\'s exec commands to seats is set from the desktop app only' };
-    }
+    if (!isOperator(e)) return { ok: false, error: 'whether a lead may give its team\'s exec commands to seats cannot be set from this connection' };
     if (typeof setTeamLeadExecGrants !== 'function') return { ok: false, error: 'this host cannot change team settings' };
     try { return { ok: true, team: setTeamLeadExecGrants(team, on === true) }; }
     catch (err) { return { ok: false, error: err.message }; }
@@ -910,22 +911,19 @@ function registerIpcHandlers(deps) {
   handle('notifications:markAllRead', () => notifications.markAllRead());
   handle('notifications:remove', (_e, id) => notifications.remove(id));
   handle('notifications:unreadCount', () => notifications.unreadCount());
-  const viaDesktopInbox = (fn) => (e, ...args) => {
-    if ((typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined) !== 'desktop') {
-      return { ok: false, error: 'closing or reopening a note is done from the desktop app only' };
-    }
+  const viaOperatorInbox = (fn) => (e, ...args) => {
+    if (!isOperator(e)) return { ok: false, error: 'a note cannot be closed or reopened from this connection' };
     try { return fn(...args); } catch (err) { return { ok: false, error: String((err && err.message) || err) }; }
   };
-  handle('notifications:handled', viaDesktopInbox((id, reason) => notifications.handled(String(id || ''), reason == null ? '' : String(reason))));
-  handle('notifications:reopen', viaDesktopInbox((id) => notifications.reopen(String(id || ''))));
+  handle('notifications:handled', viaOperatorInbox((id, reason) => notifications.handled(String(id || ''), reason == null ? '' : String(reason))));
+  handle('notifications:reopen', viaOperatorInbox((id) => notifications.reopen(String(id || ''))));
   handle('notifications:reply', (e, id, text) => {
     const surface = typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined;
     return manager.replyToNote(id, text, surface === 'desktop' ? '' : '(via web)');
   });
 
   function requestScope(e) {
-    const surface = typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined;
-    if (surface === 'desktop') return null;
+    if (isOperator(e)) return null;
     const ws = workspaceOfSender(e);
     return ws == null ? '' : ws;
   }
@@ -2245,8 +2243,7 @@ function registerIpcHandlers(deps) {
     return mgr.figures();
   });
   handle('sandbox:bootstrapLog', (e, boxId) => {
-    const surface = typeof surfaceOfSender === 'function' ? surfaceOfSender(e) : undefined;
-    if (surface !== 'desktop') return { ok: false, error: 'the setup log is readable from the desktop app only' };
+    if (!isOperator(e)) return { ok: false, error: 'the setup log is not readable from this connection' };
     return withBox(boxId, (s) => s.bootstrapLog());
   });
   handle('sandbox:openWeb', (_e, boxId) => withBox(boxId, async (s) => {
@@ -2937,10 +2934,8 @@ function registerIpcHandlers(deps) {
   const MESSAGES_RESPONSE_MAX_BYTES = 1024 * 1024;
   const messagesUnreadable = () => ({ ok: false, error: 'the message store could not be read' });
   const messagesTooLarge = () => ({ ok: false, error: 'the message is too large to show' });
-  const canReadMessages = (e) => (typeof surfaceOfSender === 'function' && surfaceOfSender(e) === 'desktop')
-    || (typeof terminalWriteOfSender === 'function' && terminalWriteOfSender(e) === true);
   const viaMessagesReader = (fn) => (e, ...args) => {
-    if (!canReadMessages(e)) return { ok: false, error: 'the message store is not readable from this connection' };
+    if (!isOperator(e)) return { ok: false, error: 'the message store is not readable from this connection' };
     try {
       return fn((typeof getDmStore === 'function' && getDmStore()) || null, ...args);
     } catch {
@@ -3068,6 +3063,31 @@ function registerIpcHandlers(deps) {
     refreshAppMenu();
     refreshTrayMenu();
     return id;
+  });
+
+  handle('workspace:delete', async (e, id) => {
+    if (!isOperator(e)) return { ok: false, error: 'a workspace cannot be deleted from this connection' };
+    const found = () => workspaces.list().find((w) => w.id === id);
+    const ws = found();
+    if (!ws) return { ok: false, error: 'no such workspace' };
+    const { response } = await showMessageBox({
+      type: 'warning',
+      buttons: ['Delete', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      message: `Delete workspace "${ws.name || ws.id}"?`,
+      detail: deleteWorkspaceDetail(manager.listForWorkspace(id).length, manager.savedForWorkspace(id).length, manager.worktreeCountForWorkspace(id)),
+    });
+    if (response !== 0) return { ok: false, canceled: true };
+    if (!found()) return { ok: false, error: 'no such workspace' };
+    const { kept } = await manager.purgeWorkspace(id);
+    workspaces.remove(id);
+    try { if (envScopes) envScopes.removeWorkspace(id); } catch {}
+    refreshAppMenu();
+    refreshTrayMenu();
+    if (kept.length) await showMessageBox({ type: 'warning', buttons: ['OK'], message: keptWorktreesMessage(kept) });
+    closeWorkspaceWindow(id);
+    return { ok: true, kept };
   });
 }
 

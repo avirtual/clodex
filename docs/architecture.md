@@ -502,6 +502,8 @@ bundle), whose packaged form is the Docker image under
   Docker cannot confirm an empty list. Not wired yet. `suite-snapshot.js`
   `detachTree` repacks a job tree off its mirror's alternates. In
   SCANNED_MODULES.
+- **workspace-delete.js** — the Delete Workspace… confirm copy and the kept-worktrees message, shared by
+  `app-menus.js` and the `workspace:delete` handler.
 - **suite-activity-view.js** — pure rows from the runner's `activity()` snapshot: `menuRows`
   (the Window menu Test Boxes section, desktop and browser) and `activityView` (the Test Box Activity dialog).
 - **renderer/lib/testjob-output.js** — the Test Box Activity output pane's pure half: `sanitizeOutput`, the capped
@@ -2009,7 +2011,8 @@ and are not, which is why the judgement worth testing is pushed down here.
 - **team-roles.js** — the team-management popover's row model from a manifest,
   plus the client-side validation worth a unit test.
 - **web-notify.js** — browser-frontend OS notifications. The desktop raises
-  them through main's `notifyOS` seam; a browser tab has no such channel.
+  them through main's `notifyOS` seam; a browser tab raises its own for
+  attention, a mention and a finished turn (`session-finished`).
 - **web-shortcuts.js** — the pure map from a keydown to a browser Alt-chord
   action. A tab reserves Cmd+T/W/1-9 for its own chrome, so the desktop Cmd
   shortcuts silently fail in-tab.

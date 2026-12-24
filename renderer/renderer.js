@@ -29,7 +29,7 @@ const { PLATFORMS, adapterFor, isAgentType, capsFor, accountEnvKey } = require('
 const { expandTeamRoot, usesTeamRoot } = require('../team-root-expand');
 const { altChordAction } = require('./lib/web-shortcuts');
 const { filterSummary, hiddenBusy, setFilterFolded, statusPasses } = require('./lib/sidebar-filter-fold');
-const { attentionNotice, mentionNotice, badgeTitle, createWebNotifier } = require('./lib/web-notify');
+const { attentionNotice, mentionNotice, finishedNotice, badgeTitle, createWebNotifier } = require('./lib/web-notify');
 const { detectNotice: sandboxDetectNotice, sandboxActionGate, sandboxGateTreatment, boxRowStartGated, statusNotice: sandboxStatusNotice, foreignNotice: sandboxForeignNotice, refLineText: sandboxRefLineText, openUrl: sandboxOpenUrl, portsLineText: sandboxPortsLineText, validatePorts: sandboxValidatePorts, sandboxRebuiltLine, limitsLineText: sandboxLimitsLineText, figuresHint: sandboxFiguresHint, bootstrapLineText: sandboxBootstrapLineText, bootstrapHistoryRows: sandboxBootstrapHistoryRows, advancedDirty: sandboxAdvancedDirty, saveLabel: sandboxSaveLabel } = require('./lib/sandbox-view');
 const { newSessionToolGate, installSessionParams, newSessionOverlayPlan, shouldRaiseOverlay } = require('./lib/tool-gate');
 const { bumpDefaultName, teamNamePrefill } = require('./lib/name-suggest');
@@ -5911,6 +5911,10 @@ window.api.onSessionMention((name, mtype /* 'dm' */) => {
   if (window.__CLODEX_WEB__ && !document.hasFocus()) webNotifier.raise(mentionNotice(name, mtype));
 });
 
+window.api.onSessionFinished((name, id) => {
+  webNotifier.raise(finishedNotice(name, id), () => { window.focus(); inboxDrawer.openDrawer(); });
+});
+
 
 // The drawer host and its tenants. The register() calls ARE the tenant
 // registry — order here is registration order, not tab order (drawer-host
@@ -5974,7 +5978,7 @@ createTermTab({
   },
 });
 
-createInboxDrawer({ openFilePeek, showToast, focusSeat: (name) => (sessions.has(name) ? (switchSession(name), true) : false) });
+const inboxDrawer = createInboxDrawer({ openFilePeek, showToast, focusSeat: (name) => (sessions.has(name) ? (switchSession(name), true) : false) });
 
 const voiceCore = createVoiceCore({ showToast, getSeat: () => activeSession });
 
@@ -6242,7 +6246,7 @@ document.addEventListener('keydown', (e) => {
 }, true);
 
 // Browser-only OS notifications — the desktop gets these natively via main's
-// notifyOS; a tab raises `new Notification()` off the attention/mention events
+// notifyOS; a tab raises `new Notification()` off the attention/mention/finished events
 // (wired at their onSession* handlers). Ask for permission on the first user
 // gesture, since Chrome gates requestPermission behind one (a no-op in Electron).
 const webNotifier = createWebNotifier();

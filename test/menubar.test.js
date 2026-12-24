@@ -55,6 +55,41 @@ test('every menu action targets a real channel (request-*/set-theme are on-chann
   }
 });
 
+test('File ▸ Discover Sessions…, View ▸ Screen and Window ▸ Delete Workspace… are in the web bar', async () => {
+  const { ctx, rec } = recordingCtx();
+  const deleted = [];
+  ctx.api.deleteWorkspace = async (id) => { deleted.push(id); return { ok: false, canceled: true }; };
+  const rowsOf = async (label) => Promise.resolve(buildMenus(ctx).find((m) => m.label === label).items());
+  (await rowsOf('File')).find((r) => r.label === 'Discover Sessions…').run();
+  (await rowsOf('View')).find((r) => r.label === 'Screen').run();
+  assert.deepEqual(rec.emits, [['request-open-discovery'], ['request-toggle-raw-terminal']]);
+  const win = await rowsOf('Window');
+  for (const [label, first] of [['● Alpha', 'Rename…'], ['Beta', 'Open']]) {
+    const sub = win.find((r) => r.label === label).submenu();
+    assert.deepEqual(sub.map((r) => (r.sep ? '—' : r.label)), [first, '—', 'Delete Workspace…'], label);
+    sub[2].run();
+  }
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(deleted, ['w1', 'w2'], 'each row deletes its own workspace');
+});
+
+test('Delete Workspace… shows a refusal and stays silent on a cancel', async () => {
+  const { ctx } = recordingCtx();
+  const alerts = [];
+  const prev = global.window;
+  global.window = { alert: (m) => alerts.push(m) };
+  try {
+    const win = await Promise.resolve(buildMenus(ctx).find((m) => m.label === 'Window').items());
+    const del = win.find((r) => r.label === 'Beta').submenu()[2];
+    for (const res of [{ ok: false, canceled: true }, { ok: true, kept: [] }, { ok: false, error: 'no such workspace' }]) {
+      ctx.api.deleteWorkspace = async () => res;
+      del.run();
+      await new Promise((r) => setImmediate(r));
+    }
+    assert.deepEqual(alerts, ['no such workspace']);
+  } finally { if (prev === undefined) delete global.window; else global.window = prev; }
+});
+
 test('t680: the Library menu carries one submenu per kind, library first, then each plugin under its name', async () => {
   const { ctx, rec } = recordingCtx();
   const lib = buildMenus(ctx).find((m) => m.label === 'Library');

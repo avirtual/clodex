@@ -93,7 +93,7 @@ test('the remote page has no Handled or Reopen control and remote.js no route fo
   assert.ok(!/api\/inbox\/(handled|reopen)/.test(remoteJs), 'remote.js exposes no close or reopen route');
 });
 
-test('the Handled and Reopen controls are not built on the web surface', () => {
-  assert.ok(/const readOnly = Boolean\(window\.__CLODEX_WEB__ \|\| !window\.require\)/.test(SRC));
-  assert.ok(/if \(asked && !readOnly\) head\.appendChild\(askControl\(note\)\)/.test(fnBody('renderNote')));
+test('the Handled and Reopen controls are built on every surface', () => {
+  assert.doesNotMatch(SRC, /__CLODEX_WEB__|readOnly/);
+  assert.match(fnBody('renderNote'), /if \(asked\) head\.appendChild\(askControl\(note\)\)/);
 });

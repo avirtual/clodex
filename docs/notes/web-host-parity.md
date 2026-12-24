@@ -37,3 +37,4 @@ Removed (the gate is gone, so the rows above no longer carry it):
 
 - renderer/renderer.js, sandbox dialog `sbWorkdirPick` / `sbMountsAdd`: Choose… (working directory) and Add Folder… (mounts) were hidden on web. `selectDirectory` is served on web as a typed-path dialog, checked on the host, as new-session Browse already uses.
 - renderer/renderer.js, `dmRoute` and `messagesDialog`: the web page had no Messages view and its IPC traffic log drew every dm. The `messages:*` channels now answer a web connection that can write to terminals (docs/messaging.md, "Who can reach it"), so the view and the traffic-log rule are the desktop's.
+- renderer/inbox-drawer.js `askControl` and renderer/popovers/team-roles-popover.js `leadExecInput`: Handled and Reopen and the lead exec grants checkbox were hidden on web. Their channels now answer a web connection that can write to terminals.
