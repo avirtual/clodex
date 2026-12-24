@@ -119,7 +119,9 @@ function mergeSessionEnv({ base = {}, global = null, workspace = null, session =
   if (overrideFile) {
     // The override file's keys are still gated (it's a write surface too — a
     // local drop-in could carry CLODEX_REMOTE_TOKEN); sanitizeFlat drops any.
-    Object.assign(merged, sanitizeFlat(readEnvFile(overrideFile)));
+    let override = {};
+    try { override = readEnvFile(overrideFile); } catch {}
+    Object.assign(merged, sanitizeFlat(override));
   }
   return merged;
 }
