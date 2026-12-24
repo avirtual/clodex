@@ -385,6 +385,7 @@ overwrites the edited file.
 | attach, port-forward, web, exec, input | operator-only | not tier verbs |
 | logs --follow | operator-only | `logs` is not a tier verb |
 | `--import` | operator-only | operator-only on this tier |
+| `--filename`, `-f` on `patch`, `--token-file` (they read a file from this machine) | operator-only | not accepted |
 | `--ctx --url --token --ssh --remote-port --tunnel` | refused: they would re-target the context | refused, with `--ssm --host --src --repo --claude-token-file --env-file --ssh-opt --profile --region --target --token-file` |
 | deploy, undeploy, upgrade | operator-only | the tier's purpose |
 
