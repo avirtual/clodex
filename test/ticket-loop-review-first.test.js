@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { ACCEPT, SUITE_STUBS, commitOnBranch, plantRunner, leadVerb } = require('./lib/ticket-auto-merge-fixture');
+const { ACCEPT, SUITE_STUBS, git, commitOnBranch, leadVerb } = require('./lib/ticket-auto-merge-fixture');
 const { candidateFixture } = require('./lib/merge-candidate-fixture');
 const { heldLoop } = require('./helpers/ticket-loop-verify-fixture');
 const { ownRunTotals, buildReviewScope } = require('../ticket-review-scope');
@@ -126,7 +126,7 @@ test('t3033: a staging ticket on a review-first team still runs its own tests be
     extraDeps: { selectOwnTests: () => ({ ok: true, base: 'stage-1', files: ['test/a.test.js'], counts: '1 files' }) },
   });
   commitOnBranch(c.repo.dir, 'master', 'x.txt', 'x\n');
-  require('./lib/ticket-auto-merge-fixture').git(c.repo.dir, ['branch', 'stage-1', c.repo.baseSha]);
+  git(c.repo.dir, ['branch', 'stage-1', c.repo.baseSha]);
   c.f.m._queueAutoMerge = () => { c.queued = c.runs.map((x) => x.kind); };
   c.f.m._taskDone(c.f.m.sessions.get('team-hand'), c.f.team, { type: 'task', sub: 'done', id: 't1', body: DIGEST }, () => {});
   await until('the staging merge to be queued', () => c.queued);
@@ -185,4 +185,45 @@ test('t3033: own-run totals come from the last digest line of the report', () =>
   assert.match(scope('own: 0 test files selected for this branch (nothing run)'), /did not pass\. Its totals line: own: 0 test files/);
   assert.doesNotMatch(scope('own: 41/41 green (12s)'), /did not pass|quotes no result line/);
   assert.match(scope(null), /The report quotes no result line of that run, so nothing here shows that it ran or passed\./);
+});
+
+test('t3033: _stampSuiteAfterAccept — a ticket closed again once the team is back on post runs its branch suite, and the scope says green', async () => {
+  const c = loop();
+  await c.verdict(await c.done(DIGEST), REWORK);
+  assert.strictEqual(c.f.one().suiteAfterAccept, true, 'ENTER: round 1 had no suite');
+  c.f.team.mergeLane = 'post';
+  commitOnBranch(c.repo.dir, 'tl-1', 'fix.txt', 'the fix\n');
+  const r = await c.done(DIGEST);
+  assert.deepStrictEqual([c.runs.map((x) => x.kind), 'suiteAfterAccept' in c.f.one()], [['verify'], false]);
+  assert.match(r.systemPrompt, /loop RAN the full test suite on this branch and it was GREEN/);
+});
+
+test('t3033: a ticket cancelled while its review diff is written gets no reviewer', async () => {
+  const c = loop();
+  const { f } = c;
+  const real = f.deps.gitWorktree.diffText;
+  f.deps.gitWorktree.diffText = async (...a) => {
+    const r = await real(...a);
+    f.tstore.save(f.team.root, [{ ...f.one(), state: 'cancelled', loopStep: undefined }]);
+    return r;
+  };
+  f.tstore.save(f.team.root, [{ ...f.one(), state: 'done', loopStep: 'verify', report: DIGEST }]);
+  await f.m._runTicketLoop(f.team, 't1');
+  assert.deepStrictEqual([f.created.length, f.one().state, f.one().loopStep, f.esc().length], [0, 'cancelled', undefined, 0]);
+});
+
+test('t3033: a review asked for by hand during the checks is refused without naming a suite, and a moved head re-runs the diff', () => {
+  const { f, repo } = loop();
+  const row = { ...f.one(), state: 'done', loopStep: 'verify', suiteAfterAccept: true };
+  const ask = () => { let said = null; f.m._handleTeamReview(f.m.sessions.get('lead'), 'look at it', { onReply: (m) => { said = m; } }); return said; };
+  f.tstore.save(f.team.root, [row]);
+  assert.match(ask(), /its OWN reviewer for it once the review diff is written — seconds, with no suite before the review — and it looks unreviewed/);
+  f.tstore.save(f.team.root, [{ ...row, suiteAfterAccept: undefined }]);
+  assert.match(ask(), /once the branch's full suite passes — usually a couple of minutes/);
+
+  f.tstore.save(f.team.root, [{ ...row, loopStep: undefined, worktree: { ...row.worktree, path: path.join(repo.dir, 'wt') }, rounds: [{ round: 1 }], events: [{ kind: 'escalated', by: 'ticket-loop', at: 1, step: 'review: spawn' }] }]);
+  f.m._runTicketLoop = () => {};
+  const said = [];
+  f.m._taskRetry(f.m.sessions.get('lead'), f.team, { type: 'task', sub: 'retry', id: 't1' }, (m) => said.push(m));
+  assert.deepStrictEqual(said, ['ticket t1: no review diff is recorded for round 1, so its git checks and its review diff run again before the review']);
 });
