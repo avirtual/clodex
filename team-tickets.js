@@ -2416,9 +2416,10 @@ function createTicketMethods(deps, shared) {
       }
       const holder = bootTeams && first.sha ? this._heldTeam(first, bootTeams) : null;
       const retry = holder ? (this._loadTicket(holder, first.ticket) || {}).mergeRetry : null;
-      if (retry) detail = `${gone} while it asked the test runner again (retry ${retry.attempts + 1} of ${BOX_RETRY_MAX})`;
+      if (retry) detail = `${gone} while it ${retry.asking ? 'ran the suite on' : 'waited to ask'} the test runner again (retry ${retry.attempts + 1} of ${BOX_RETRY_MAX})`;
+      const waited = !!retry && !retry.asking;
       const now = Date.now();
-      const cause = { code: retry ? 'restart' : 'crash', at: now, route: 'none, the process ended first', elapsedMs: Math.max(0, now - record.since), runnerMs: null, homeMs: null, detail, ...(retry ? {} : { untold: true }), ...(by && forTicket ? { asker: { by, trigger, ticket: forTicket } } : {}) };
+      const cause = { code: waited ? 'restart' : 'crash', at: now, route: 'none, the process ended first', elapsedMs: Math.max(0, now - record.since), runnerMs: null, homeMs: null, detail, ...(waited ? {} : { untold: true }), ...(by && forTicket ? { asker: { by, trigger, ticket: forTicket } } : {}) };
       const upd = mergeHold.update(key, (r) => (r.state === record.state && r.since === record.since && !live(r) && (r.owner || {}).instance === instance
         ? { ...r, state: 'unverified', cause, merges: r.merges.map((m, i) => (i === 0 ? { ...m, ...filled } : m)) } : null));
       if (!upd.ok) {
@@ -3643,7 +3644,7 @@ function createTicketMethods(deps, shared) {
           current: () => { const row = this._loadTicket(team, ticket.id); return candidateUnderTest(row) && (Number(row.reworkRound) || 0) === round; },
         };
       }
-      const suite = await this._runTicketSuite(team, ticket, built.dir, { merge: true, kind: 'candidate', site: team.root, runnerRetry: ctx.runnerRetry, ...how },built.base ? { sha: built.sha, base: built.base } : null)
+      const suite = await this._runTicketSuite(team, ticket, built.dir, { merge: true, kind: 'candidate', site: team.root, runnerRetry: ctx.runnerRetry, ...how }, built.base ? { sha: built.sha, base: built.base } : null)
         .catch((e) => ({ ran: false, green: false, error: `the run threw: ${e && e.message ? e.message : String(e)}` }));
       const at = await gitWorktree.headSha(built.dir);
       const d = await gitWorktree.isDirty(built.dir).catch(() => null);
@@ -3762,6 +3763,7 @@ function createTicketMethods(deps, shared) {
       if (merge.sha) ctx.mergeEnv = { sha: merge.sha, base: merge.headBefore || await gitWorktree.revParse(team.root, `${merge.sha}^1`).catch(() => null) || '' };
       const staged = !!ticket.staging;
       const { totalMs } = this._postMergeCeilings(team);
+      if (trigger !== 'boot') this._stampMergeRetry(team, ticket, null);
       ctx.runnerRetry = {
         spent: false, resume: trigger === 'boot',
         extend: (ms) => mergeHold.update(key, (r) => (mergeHold.mine(r) ? { ...r, owner: { ...r.owner, deadline: mergeHold.owner(totalMs + ms).deadline } } : null)),
@@ -10013,13 +10015,22 @@ function createTicketMethods(deps, shared) {
       let r = rr.resume ? (this._loadTicket(team, ticket.id) || {}).mergeRetry || null : null;
       rr.resume = false;
       const stamp = (next) => this._stampMergeRetry(team, ticket, next);
-      if (!r) stamp(null);
-      const due = (now) => (r ? r.attempts + 1 : 0) < BOX_RETRY_MAX && now - (r ? r.since : now) < BOX_RETRY_WINDOW_MS;
+      if (r && r.asking) r = { ...r, asking: false };
+      stamp(r);
+      let delay = 0;
+      const due = (now) => (r ? r.attempts + 1 : 0) < BOX_RETRY_MAX && now + delay - (r ? r.since : now) < BOX_RETRY_WINDOW_MS;
       rr.again = (code, why) => boxRetryAgain(code, why, r) && due(this._boxRetryNow());
       const silent = (code, why, more = {}) => ({ decided: false, out: null, client: null, wire: WIRE_PUSH, kind: 'post-merge', jobId: null, ...fallbackOf(code), why, ...more });
+      const spend = (last, asked) => {
+        stamp(null);
+        rr.spent = true;
+        last.why = `${last.why} (asked again ${asked} time${asked === 1 ? '' : 's'} over ${Math.round((this._boxRetryNow() - r.since) / 60000)} min)`;
+        return last;
+      };
       let box = null;
       for (;;) {
         let asks = team;
+        delay = this._boxRetryDelayMs((r ? r.attempts + 1 : 0) + 1);
         if (r) {
           const ended = await this._waitRunnerRetry(team, rr, r.nextAt, halt);
           if (ended === 'gate-off') {
@@ -10027,7 +10038,11 @@ function createTicketMethods(deps, shared) {
             return box || silent(r.code, 'the runner gate was turned off while the loop waited to ask the runner again');
           }
           if (ended) { stamp(null); return { decided: false, cancelled: ended }; }
-          asks = { ...team, testRunner: this._runnerGateNow(team) };
+          if (this._boxRetryNow() - r.since >= BOX_RETRY_WINDOW_MS) {
+            return spend(box || silent(r.code, `the ${BOX_RETRY_WINDOW_MS / 60000} min for asking the runner again passed during the wait`), r.attempts);
+          }
+          stamp({ ...r, asking: true });
+          asks ={ ...team, testRunner: this._runnerGateNow(team) };
         }
         const u = r && r.unconfirmed;
         const client = u && typeof deps.getSuiteClient === 'function' ? deps.getSuiteClient() : null;
@@ -10040,19 +10055,14 @@ function createTicketMethods(deps, shared) {
         if (r && box.hostHeld) {
           r = { ...r, nextAt: now + MERGE_RETRY_DELAY_MS };
           stamp(r);
+          box = null;
           continue;
         }
         const again = !box.decided && !box.cancelled && boxRetryAgain(box.fallbackCode, box.why, r);
-        if (!again || !due(now)) {
-          stamp(null);
-          if (again) {
-            rr.spent = true;
-            box.why = `${box.why} (asked again ${r.attempts + 1} time${r.attempts ? 's' : ''} over ${Math.round((now - r.since) / 60000)} min)`;
-          }
-          return box;
-        }
+        if (!again) { stamp(null); return box; }
+        if (!due(now)) return spend(box, r.attempts + 1);
         const attempts = r ? r.attempts + 1 : 0;
-        const nextAt = now + this._boxRetryDelayMs(attempts + 1);
+        const nextAt = now + delay;
         r = { attempts, of: BOX_RETRY_MAX, since: r ? r.since : now, nextAt, code: box.fallbackCode, ...(box.unconfirmed ? { unconfirmed: box.unconfirmed } : {}) };
         stamp(r);
         const said = `the runner did not decide the ${opts.kind === 'candidate' ? 'merge test' : 'post-merge suite'} (${box.fallback}); retry ${attempts + 1} of ${BOX_RETRY_MAX} at ${isoTime(nextAt)}`;

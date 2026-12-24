@@ -28,6 +28,7 @@ function scripted(c, said, { fallback = 'hold' } = {}) {
       s.onAsk(s);
       const now = said[Math.min(s.asked, said.length) - 1];
       if (now === 'refuse') return REFUSED;
+      if (now === 'hang') return new Promise(() => {});
       if (typeof now === 'object') return now;
       return (now === 'red' ? red : green).client.run(o);
     },
@@ -62,6 +63,11 @@ async function until(done) {
   for (let i = 0; i < 2000 && !done(); i += 1) await new Promise(setImmediate);
   for (let i = 0; i < 400 && !done(); i += 1) await new Promise((r) => { setTimeout(r, 5); });
   assert.ok(done(), 'the loop reached its wait');
+}
+
+function stopApp(c) {
+  const cut = holdOf(c.repo);
+  fs.writeFileSync(holdFile(c.repo), JSON.stringify({ ...cut, owner: { ...cut.owner, instance: 'stopped' } }));
 }
 
 const post = (said, how) => { const c = undecidedMerge({}, { bootTeams: true }); return { c, s: scripted(c, said, how) }; };
@@ -136,8 +142,7 @@ for (const [name, tail, asked, escalated, landed] of [
     const { mergeRetry, mergeWaiting } = c.f.one();
     assert.deepStrictEqual([mergeRetry.attempts, mergeRetry.code, mergeWaiting, s.step()], [1, 'runner-restart', 'merging', 'merged: runner restarting, retry 2 of 6 (2m)'], 'ENTER: it waits for the second retry');
     const sha = c.f.masterHead();
-    const cut = holdOf(c.repo);
-    fs.writeFileSync(holdFile(c.repo), JSON.stringify({ ...cut, owner: { ...cut.owner, instance: 'stopped' } }));
+    stopApp(c);
     s.pauseAt = 0;
     const steps = [];
     s.onWait = () => { if (holdOf(c.repo).state === 'verifying') steps.push([s.step().replace(/ \([^()]*\)$/, ''), c.f.esc().length]); };
@@ -149,6 +154,81 @@ for (const [name, tail, asked, escalated, landed] of [
     assert.deepStrictEqual(c.f.gated.filter((g) => /again by itself, once/.test(g.body)), []);
   });
 }
+
+for (const [lane, step] of [['post', post], ['candidate', candidate]]) {
+  test(`t3032: attempts of five minutes each leave room for five retries, all started inside the 60 minutes: ${lane}`, async () => {
+    const { c, s } = step(['refuse']);
+    const start = s.clock;
+    const asks = [];
+    s.onAsk = () => { asks.push((s.clock - start) / MIN); s.clock += 5 * MIN; };
+    await c.run();
+    assert.deepStrictEqual(asks, [0, 6, 13, 22, 35, 55]);
+    assert.deepStrictEqual([s.minutes(), c.f.esc().length, c.f.one().mergeRetry], [60, 1, undefined]);
+    assert.match(c.f.esc()[0].body, /\(asked again 5 times over 55 min\)/);
+  });
+}
+
+test('t3032: a wait that a pending restart carries past the 60 minutes ends without asking the runner', async () => {
+  const { c, s } = post(['refuse', 'green']);
+  const hold = hostHoldFor(c.f);
+  s.onWait = () => {
+    if (s.waits.length === 1) hold.onWaitEvent({ phase: 'armed', requesters: ['lead'] });
+    if (s.minutes() >= 61) delete c.f.deps.hostHold;
+  };
+  await c.run();
+  assert.deepStrictEqual([s.asked, s.minutes(), holdOf(c.repo).cause.code, c.f.esc().length, c.f.one().mergeRetry], [1, 61, 'runner-undecided', 1, undefined]);
+  assert.match(holdOf(c.repo).cause.detail, /runner is restarting \(asked again 0 times over 61 min\)/);
+});
+
+test('t3032: a wait taken up more than 60 minutes after the first attempt ends without asking the runner', async () => {
+  const { c, s } = post(['refuse', 'refuse', 'green']);
+  s.pauseAt = 2;
+  c.run();
+  await until(() => s.paused.length);
+  stopApp(c);
+  s.pauseAt = 0;
+  s.clock += 120 * MIN;
+  await bootLoop(c.f);
+  await until(() => c.f.landed().length + c.f.esc().length > 0);
+  await c.f.m._mergeChain;
+  assert.deepStrictEqual([s.asked, holdOf(c.repo).state, holdOf(c.repo).cause.code, c.f.esc().length, c.f.landed().length, c.f.one().mergeRetry], [2, 'unverified', 'runner-undecided', 1, 0, undefined]);
+  assert.match(holdOf(c.repo).cause.detail, /the 60 min for asking the runner again passed during the wait \(asked again 1 time over 12\d min\)/);
+});
+
+test('t3032: _normaliseDeadHold — an app that stops while a retry has the runner leaves a crash hold: one run by itself, which keeps the count, then the lead is told', async () => {
+  const { c, s } = post(['refuse', 'hang']);
+  c.f.deps.boxDecideTimers = { setTimeout: () => null, clearTimeout: () => {} };
+  c.run();
+  await until(() => s.asked === 2);
+  assert.deepStrictEqual([c.f.one().mergeRetry.attempts, c.f.one().mergeRetry.asking, c.f.esc().length], [0, true, 0], 'ENTER: the first retry is on the runner');
+  stopApp(c);
+  await bootLoop(c.f);
+  await until(() => s.asked === 3);
+  assert.deepStrictEqual([holdOf(c.repo).auto, holdOf(c.repo).cause.code, c.f.one().mergeRetry.attempts, c.f.esc().length], [{ crash: 1 }, 'crash', 0, 1]);
+  assert.match(c.f.esc()[0].body, /while it ran the suite on the test runner again \(retry 1 of 6\)/);
+  assert.match(c.f.esc()[0].body, /The loop now runs the suite on master again by itself, once/);
+  stopApp(c);
+  await bootLoop(c.f);
+  await until(() => c.f.esc().length === 2);
+  for (let i = 0; i < 200; i += 1) await new Promise(setImmediate);
+  assert.deepStrictEqual([s.asked, holdOf(c.repo).state, holdOf(c.repo).cause.code, holdOf(c.repo).auto], [3, 'unverified', 'crash', { crash: 1 }]);
+  assert.ok(!/again by itself/.test(c.f.esc()[1].body), c.f.esc()[1].body);
+});
+
+test('t3032: _verifyLandedMerge — task verify home after a cut retry does not show the old count', async () => {
+  const { c, s } = post(['refuse', 'refuse', 'green']);
+  s.pauseAt = 2;
+  c.run();
+  await until(() => s.paused.length);
+  stopApp(c);
+  assert.strictEqual(c.f.one().mergeRetry.attempts, 1, 'ENTER: the count outlived the run');
+  const real = c.f.m._runTicketSuite;
+  const steps = [];
+  c.f.m._runTicketSuite = function (...a) { steps.push([s.step(), c.f.one().mergeRetry]); return real.apply(this, a); };
+  await leadVerb(c.f, 'verify', { home: true, body: 'the runner is down' });
+  assert.deepStrictEqual(steps.map(([text, retry]) => [text.replace(/ \([^()]*\)$/, ''), retry]), [['merged: verifying on master', undefined]]);
+  assert.deepStrictEqual([s.asked, c.homeRuns.length, holdOf(c.repo)], [2, 1, null]);
+});
 
 test('t3032: _waitRunnerRetry — a restart asked for during the wait is not held by it, and the runner is asked only once that restart is off', async () => {
   const { c, s } = post(['refuse', 'green']);
@@ -240,7 +320,7 @@ for (const [verb, state] of [['reject', 'open'], ['respec', 'open'], ['cancel', 
   });
 }
 
-test('t3032: an accept that closes the ticket out during a candidate wait ends it at the next look', async () => {
+test('t3032: a ticket closed out in the store during a candidate wait ends it at the next look', async () => {
   const { c, s } = candidate(['refuse']);
   s.onWait = () => { const all = c.f.tstore.load(c.f.team.root); all[0].closedOut = true; c.f.tstore.save(c.f.team.root, all); };
   await c.run();
