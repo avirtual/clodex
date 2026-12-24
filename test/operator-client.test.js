@@ -215,10 +215,13 @@ test('a 200 answer over the 4 MB reader cap is too large, never malformed', asyn
   await new Promise((r) => huge.listen(0, '127.0.0.1', r));
   const { c } = mkClient();
   c.setToken(NODE, reader.token);
-  const out = record(await c.forNode(NODE, `http://127.0.0.1:${huge.address().port}`).get('teams/a/board'));
-  assert.deepStrictEqual(out, { ok: false, code: 'too large', error: 'the answer was too large', status: 200 });
-  huge.closeAllConnections();
-  await new Promise((r) => huge.close(r));
+  try {
+    const out = record(await c.forNode(NODE, `http://127.0.0.1:${huge.address().port}`).get('teams/a/board'));
+    assert.deepStrictEqual(out, { ok: false, code: 'too large', error: 'the answer was too large', status: 200 });
+  } finally {
+    huge.closeAllConnections();
+    await new Promise((r) => huge.close(r));
+  }
 });
 
 test('an act is delivered once and its outcome passes through, unknown included', async () => {
