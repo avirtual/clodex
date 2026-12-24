@@ -30,9 +30,9 @@ every request and response header through `_safe_headers`
 (vendor/wirescope/proxylab/core.py), which writes `authorization` and
 `x-api-key` as `<redacted>`.
 
-clodent 0.11.0 reports a refused or reset connection, after its own retries, as
+clodent (0.11.0, 0.12.0) reports a refused or reset connection, after its own retries, as
 a result with `is_error: true` and `api_error.type: "network_error"` (message such as
-`fetch failed` from undici); that is the only shape `turn` restarts on.
+`fetch failed` from undici); behind Clodex's port it is the port's own 502 (`RELAY_LOST_RE` in operator-assistant-proc.js). `turn` restarts on these two shapes only.
 `CLAUDE_CODE_GATEWAY_HINT_HEADERS` is not read by clodent, so it is not set.
 
 ## dropRow
@@ -41,4 +41,8 @@ A backend switch starts the next supervisor on the same `proc.json` while the ol
 
 ## openRelay
 
-The route written to the log is the wirescope one, never the relay's `url`: that holds the port's token. A backend asks for the relay with `relayed`; the API backend does not and talks to wirescope itself.
+The route written to the log is the wirescope one, never the relay's `url`: that holds the port's token. A backend asks for the relay with `relayed`, and says with `quota: false` that its answers belong to no plan.
+
+## routeFailed
+
+A failed connection alone does not stop a turn: the CLI's first retries ride out a restart of wirescope, and the port also reports a connection broken in the middle of an answer. The turn is stopped only if the proxy check fails too, `ROUTE_LOST_MS` later. Clodex's port lives in the same process as the supervisor and is closed by nothing while it runs, so the loss of wirescope is the only one to look for.

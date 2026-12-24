@@ -10,4 +10,4 @@ Read once per request from `spillEnabled()`, which returns three flags: `tickets
 
 ## _relays
 
-A `relay` agent is not a session. Each Assistant process has its own session id and answers one turn, so observing it as a seat would keep one whole request body per turn in the hold keeper and publish its text to the plugin feed. It is forwarded untouched and emits only `request`, `response` and `proxy-error`.
+A `relay` agent is not a session. Each Assistant process has its own session id and answers one turn, so observing it as a seat would keep one whole request body per turn in the hold keeper and publish its text to the plugin feed. It is forwarded untouched and emits only `request`, `response` and `proxy-error`. The value kept per agent is the mark put on the last two; it is read once per request, since the entry can be given up while an answer is still on its way.
