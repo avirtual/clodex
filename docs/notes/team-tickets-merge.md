@@ -82,11 +82,13 @@ the pair landed; the row's own `sha` is only its merge, whose tree no suite ran 
 
 ## _teamNow
 
-Deletion needs both a throw from `loadManifest` and a `listTeams` that lacks the name:
-a fixture whose `loadManifest` returns nothing for the team, a manifest with bad JSON
-and a seat with no `loadManifest` wired all merge with the object the turn was queued
-with. On a deleted team the merge is abandoned with a log line only — its lead is gone —
-and the `finally` of `_autoMergeTicket` clears the row's waiting stamps on the shared board.
+Deletion is positive evidence: `loadManifest` threw AND `teamsDir` exists without the
+team's folder. A throw alone is also an EMFILE or a folder briefly unreadable, and the
+abandoned merge is never requeued, so a manifest with bad JSON or a transient read error
+merges with the object the turn was queued with. A manifest that reads but names another
+root is the same name on another board, where ticket ids mean other tickets: nothing merges.
+On either the merge is abandoned with a log line only — its lead is gone — and the `finally`
+of `_autoMergeTicket` clears the row's waiting stamps on the shared board.
 
 ## _checkoutNames
 
