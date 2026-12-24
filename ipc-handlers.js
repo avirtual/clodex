@@ -1013,7 +1013,9 @@ function registerIpcHandlers(deps) {
   });
 
   handle('app:openExternal', (_e, url) => {
-    if (typeof url === 'string' && /^https?:\/\//i.test(url)) openExternal(url);
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return;
+    if (ProxyClient.endpointAuth(url)) openWirescopeWindow(url);
+    else openExternal(url);
   });
 
   handle('app:openWirescope', (_e, url, backgroundColor) => {

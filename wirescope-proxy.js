@@ -40,13 +40,33 @@ function authRefreshView(proxyBlock, { env = process.env } = {}) {
   };
 }
 
+let endpointToken = null;
+
+function endpointAuthFor(url) {
+  if (!endpointToken) return null;
+  let origin;
+  try { origin = new URL(url).origin; } catch { return null; }
+  return origin === endpointToken.origin ? `Bearer ${endpointToken.token}` : null;
+}
+
 const ProxyClient = {
+  setEndpointToken(base, token) {
+    endpointToken = (base && token) ? { origin: new URL(base).origin, token } : null;
+  },
+  endpointAuth(url) { return endpointAuthFor(url); },
+  endpointTokenUrl(url) {
+    if (!endpointAuthFor(url)) return url;
+    const u = new URL(url);
+    u.searchParams.set('token', endpointToken.token);
+    return u.toString();
+  },
   _req(base, pathname, method = 'GET', timeout = PROXY_HTTP_TIMEOUT) {
     return new Promise((resolve, reject) => {
       let url;
       try { url = new URL(base + pathname); } catch (e) { return reject(e); }
       const lib = url.protocol === 'https:' ? https : http;
-      const req = lib.request(url, { method, timeout }, (res) => {
+      const auth = endpointAuthFor(url);
+      const req = lib.request(url, { method, timeout, headers: auth ? { authorization: auth } : {} }, (res) => {
         let body = '';
         res.on('data', (d) => { body += d; });
         res.on('end', () => {
@@ -71,10 +91,11 @@ const ProxyClient = {
       try { url = new URL(base + pathname); } catch (e) { return reject(e); }
       const lib = url.protocol === 'https:' ? https : http;
       const buf = Buffer.from(JSON.stringify(payload));
+      const auth = endpointAuthFor(url);
       const req = lib.request(url, {
         method,
         timeout,
-        headers: { 'content-type': 'application/json', 'content-length': buf.length },
+        headers: { 'content-type': 'application/json', 'content-length': buf.length, ...(auth ? { authorization: auth } : {}) },
       }, (res) => {
         let body = '';
         res.on('data', (d) => { body += d; });

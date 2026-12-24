@@ -2377,7 +2377,7 @@ function createSessionManager(deps) {
           fs.writeFileSync(instructionsPath, teamBlock ? `${codexBody}\n\n${teamBlock}\n` : codexBody, { mode: 0o600 });
           args.push('-c', `model_instructions_file=${instructionsPath}`);
           if (proxyBase && !args.some(a => a.startsWith('openai_base_url='))) {
-            args.push('-c', `openai_base_url=${proxyBase}/agent/${proxyAgent || name}/openai/v1`);
+            args.push('-c', `openai_base_url=${proxyBase}/agent/${proxyAgent || name}/openai`);
           }
           if (streamIo) {
             args.unshift(...streamSpec.argv({ resumeId, sessionId: null, fork, ...streamCtx }));

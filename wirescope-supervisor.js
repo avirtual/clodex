@@ -9,6 +9,8 @@ const { isEnvTruthy, teeBlindBackend } = require('./claude-env');
 
 const LOG_TAIL_BYTES = 64 * 1024;
 const LOG_ROTATE_BYTES = 16 * 1024 * 1024;
+const ENDPOINT_TOKEN_BYTES = 32;
+const CODEX_AUTH_FILE_ABSENT = '/dev/null/codex-auth.json';
 
 function wirescopeBindHost(env = process.env) {
   return env.CLODEX_WIRESCOPE_HOST || '127.0.0.1';
@@ -48,6 +50,8 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
       this.installing = false; // venv create / pip install in flight
       this._startChain = null; // in-flight async start (venv → spawn) guard
       this._provenProxy = null;
+      this._endpointToken = crypto.randomBytes(ENDPOINT_TOKEN_BYTES).toString('hex');
+      this._tokenedPids = new Set();
     }
 
     _base(port) { return `http://127.0.0.1:${port}`; }
@@ -245,10 +249,13 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
       const probe = await ProxyClient.probe(base).catch(() => null);
       if (probe) {
         this.lastError = null;
-        const ours = !!(this._survivorPid() || this._reclaimPidFile(port));
-// The _upgradeTried latch is once per app launch and covers BOTH arms below: a
-// probe that never reports what we want restart-loops without it.
+        const ourPid = this._survivorPid() || this._reclaimPidFile(port);
+        const ours = !!ourPid;
         if (ours && !this._upgradeTried) {
+          if (!this._tokenedPids.has(ourPid)) {
+            this._upgradeTried = true;
+            return this.restart();
+          }
           const want = this._sourceVersion(this._source());
           if (want && probe.version && probe.version !== want) {
             this._upgradeTried = true;
@@ -503,6 +510,8 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
             // re-admit via [wirescope:keep-tools EndConversation].
             STRIP_TOOLS_GLOBAL: process.env.STRIP_TOOLS_GLOBAL ?? 'EndConversation',
             STRIP_MCP_SERVERS: process.env.STRIP_MCP_SERVERS ?? 'claude_design',
+            ENDPOINT_TOKEN: this._endpointToken,
+            CODEX_AUTH_FILE: CODEX_AUTH_FILE_ABSENT,
           },
           detached: true,
           stdio: ['ignore', logFd, logFd],
@@ -511,6 +520,8 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
 
       this.child = child;
       this.startedPort = port;
+      this._tokenedPids.add(child.pid);
+      ProxyClient.setEndpointToken(this._base(port), this._endpointToken);
       try {
         fs.writeFileSync(this._pidFile(), this._pidRecord(child.pid, port));
       } catch {}
@@ -589,4 +600,4 @@ function createWirescopeSupervisor({ log, ProxyClient, getUiSettings, getUserDat
   return { WirescopeSupervisor };
 }
 
-module.exports = { createWirescopeSupervisor, wirescopeBindHost, uvicornArgs, wirescopeEnvGate };
+module.exports = { createWirescopeSupervisor, wirescopeBindHost, uvicornArgs, wirescopeEnvGate, CODEX_AUTH_FILE_ABSENT, ENDPOINT_TOKEN_BYTES };
