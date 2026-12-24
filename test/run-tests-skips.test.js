@@ -78,6 +78,10 @@ test('skips: a full run fails on each skip that test/skipped-tests.json does not
   assert.match(r.out, /^✖ skips\.test\.js opt skip \(0ms\)$/m, 'in the shape the failure collectors parse');
   assert.strictEqual(r.code, 1);
   assert.deepStrictEqual(r.totals, [2, 3, 7], 'plain + the test-escapes.js container pass; 4 points + 3 unlisted');
+  const { files } = JSON.parse(fs.readFileSync(path.join(r.root, '.test-times.full.json'), 'utf8'));
+  const sum = (k) => files.reduce((n, f) => n + f[k], 0);
+  assert.deepStrictEqual([sum('pass'), sum('fail'), sum('tests')], r.totals, 'the times record adds up to TOTALS, unlisted skips included');
+  assert.deepStrictEqual(files.find((f) => f.file === 'skips.test.js'), { ...files.find((f) => f.file === 'skips.test.js'), pass: 1, fail: 3, tests: 6 });
 });
 
 test('skips: a full run passes when every skip is listed, and still counts and names them', () => {

@@ -403,7 +403,10 @@ function recordTimes(entries, allow, scope, wallMs) {
   try {
     const slow = slowListedFiles(entries, allow, ROOT);
     const files = fileRows
-      .map(({ cutShort, skipped, ...r }) => ({ ...r, slowListed: slow.has(r.file) }))
+      .map(({ cutShort, skipped, ...r }) => {
+        const extra = unlisted.filter((s) => s.file === r.file).length;
+        return { ...r, fail: r.fail + extra, tests: r.tests + extra, slowListed: slow.has(r.file) };
+      })
       .sort((a, b) => (b.ms || 0) - (a.ms || 0) || (a.file < b.file ? -1 : 1));
     const head = gitAt(['rev-parse', 'HEAD']);
     const doc = {
@@ -1299,7 +1302,7 @@ for (const s of unlisted) {
   console.log(`✖ ${s.file} ${s.name} (0ms)`);
 }
 if (unlisted.length) {
-  console.log('UNLISTED SKIP: a full run allows only the skips listed in test/skipped-tests.json '
+  console.log('UNLISTED SKIP — a full run allows only the skips listed in test/skipped-tests.json '
     + '(file, name, reason, when); make the test run here or list it with the condition it waits on');
 }
 
