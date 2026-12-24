@@ -16,10 +16,8 @@ const crypto = require('crypto');
 //       (it throws on unequal lengths), so the length is the only thing a timing
 //       side-channel could learn — never a prefix of the secret.
 //   fromReq(req)     → pull a candidate token off a Node http request, in
-//     precedence order: `?token=` query, then `Authorization: Bearer`, then the
-//     `clodex_remote_token` cookie. Same precedence for both hosts; only remote
-//     ever SETS the cookie (web-host never issues it), but reading it here is
-//     harmless and keeps the one extraction path identical.
+//     precedence order: `?token=` query, then `Authorization: Bearer`. A cookie
+//     is never a token source: remote.js keeps its own session cookie.
 //   configured       → whether a token is set, so a caller can branch on
 //     presence without re-deriving it.
 function makeTokenGate(token) {
@@ -39,13 +37,10 @@ function makeTokenGate(token) {
       const u = new URL(req.url, 'http://localhost');
       const q = u.searchParams.get('token');
       if (q) return q;
-    } catch { /* malformed url — fall through to header/cookie */ }
+    } catch { /* malformed url — fall through to header */ }
     const auth = (req.headers && req.headers['authorization']) || '';
     const m = /^Bearer\s+(.+)$/i.exec(auth);
     if (m) return m[1];
-    const cookie = (req.headers && req.headers['cookie']) || '';
-    const cm = /(?:^|;\s*)clodex_remote_token=([^;]+)/.exec(cookie);
-    if (cm) { try { return decodeURIComponent(cm[1]); } catch { return cm[1]; } }
     return null;
   }
 

@@ -233,9 +233,12 @@ test('the peer credential reads op routes as the unscoped peer principal; the sa
     [{ team: 'a', verbs: every, teamId: null, gone: false }, { team: 'b', verbs: every, teamId: null, gone: false }],
     [], true,
   ]);
-  const cookie = (await req('/api/op/v1/hello', { headers: { cookie: `clodex_remote_token=${OP}` } })).json;
+  const seeded = await req(`/api/op/v1/hello?token=${OP}`);
+  const query = seeded.json;
+  const session = String(seeded.headers['set-cookie'][0]).split(';')[0];
+  const cookie = (await req('/api/op/v1/hello', { headers: { cookie: session } })).json;
   assert.deepStrictEqual([cookie.client, cookie.grants, Object.hasOwn(cookie, 'unscoped')], [null, null, false]);
-  const query = (await req(`/api/op/v1/hello?token=${OP}`)).json;
+  assert.strictEqual((await req('/api/op/v1/hello', { headers: { cookie: `clodex_remote_token=${OP}` } })).status, 401);
   assert.deepStrictEqual([query.client, Object.hasOwn(query, 'unscoped')], [null, false]);
   const suite = await req('/api/op/v1/teams/a/board', { headers: bearer(SUITE) });
   assert.deepStrictEqual([suite.status, suite.json], [403, { ok: false, error: 'this token is scoped to suite jobs' }]);
