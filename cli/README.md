@@ -777,7 +777,7 @@ clodexctl deploy node mynode --helm --set persistence.enabled=false --dry-run
   run's flags**, and the carried keys are named in the output. Tokens ride
   their own path: the wire token is re-read from the release Secret, the claude
   oauth token is carried forward when `--claude-token-file` is absent (pass it
-  again to rotate), and `secrets.*` is never re-applied from values.
+  again to rotate, which restarts the pod), and `secrets.*` is never re-applied from values.
   Deliberately **not** `--reuse-values` — that reuses prior values *and*
   ignores new chart defaults, which would freeze the chart's own image tag
   (helm ships `--reset-then-reuse-values` because of exactly that, but it needs

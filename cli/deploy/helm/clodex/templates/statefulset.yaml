@@ -14,6 +14,10 @@ spec:
   template:
     metadata:
       labels: {{- include "clodex.selectorLabels" . | nindent 8 }}
+      {{- if .Values.secrets.wireToken }}
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+      {{- end }}
     spec:
       serviceAccountName: {{ include "clodex.serviceAccountName" . }}
       shareProcessNamespace: true
