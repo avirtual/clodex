@@ -289,9 +289,10 @@ test('t3032: _mergesInHand — a merge that waits for its runner still counts as
   await until(() => s.paused.length);
   assert.deepStrictEqual([inChain(c), c.f.m._mergesInHand().map((h) => h.ticketId)], [[], ['t1']]);
   const said = [];
-  const row = { ...c.f.one(), staging: 'stage-1', promotion: { staging: 'stage-1' } };
+  const row = { ...c.f.one(), promotion: { staging: 'stage-1' } };
   c.f.tstore.save(c.f.team.root, [row]);
   await c.f.m._cancelPromotion(c.f.m.sessions.get('lead'), c.f.team, [row], row, 'not now', (m) => said.push(m), () => {});
+  c.f.tstore.save(c.f.team.root, [{ ...row, promotion: undefined, staging: 'stage-1' }]);
   await c.f.m._promoteStaging({ ...c.f.team, staging: 'stage-1' }, (m) => said.push(m));
   assert.match(said[0], /^error: promotion t1 is on the merge chain now/);
   assert.match(said[1], /^error: the staging merge of t1 is in flight on the merge chain/);
