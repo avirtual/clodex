@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- With `merge-lane candidate`, rejecting, cancelling or re-speccing a ticket while its merge is being tested stops the merge cleanly, and the board says what each accepted ticket is waiting for.
+
 ## 5.279.0 — 2026-12-24
 
 - A ticket's hand is retired once its work is accepted, or when it has sat idle through review; rework starts a fresh hand on the same branch, so finished hands no longer hold slots.
@@ -28,7 +30,6 @@ blocks a release.
 - With `merge-lane candidate`, a restart in the middle of a merge finishes or redoes it safely; nothing is left unverified, a merge reverted meanwhile is not announced, and only test checkouts the loop itself made are cleaned up.
 - Merge checks tell the team's test runner which merge they are testing (`CLODEX_MERGE_SHA`, `CLODEX_MERGE_BASE`), on this machine and on a suite runner.
 - The Assistant's sessions on the Claude plan now go through the same proxy as every seat, so they show up in wirescope under the Assistant's name.
-- With `merge-lane candidate`, rejecting, cancelling or re-speccing a ticket while its merge is being tested stops the merge cleanly, and the board says what each accepted ticket is waiting for.
 
 ## 5.278.0 — 2026-12-23
 
