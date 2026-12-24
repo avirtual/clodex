@@ -13,3 +13,7 @@ A peer label is redacted only when it is a web url: the default label of an ssh 
 ## USERINFO_RE
 
 Matches backslashes as slashes and an address with no scheme, because `new URL` accepts the first and the proxy field accepts the second.
+
+## redactUrl
+
+A peer on an older version reports `proxy`, `proxyUrl` and the telemetry `base` raw, so `peer-client.js` redacts them on receipt. Such a peer also stores whatever it is sent, so the redacted form would strip its password, and an omitted `proxy` resets it to the default. The connection therefore keeps the raw value in memory and sends it back only when the outgoing address equals its redacted form, the session's own value first and then the peer's default. A save that carries `proxy` drops the session's entry, so the next one reads the peer again. It is never stored, logged or returned, and is dropped when the connection goes offline, stops or changes address.

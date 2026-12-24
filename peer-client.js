@@ -152,6 +152,11 @@ function withoutAssistants(rows) {
   return (Array.isArray(rows) ? rows : []).filter((s) => !s || s.class !== 'assistant');
 }
 
+function redactField(row, field) {
+  if (!row || !hasUrlCredentials(row[field])) return row;
+  return { ...row, [field]: redactUrl(row[field]), [`${field}HasCredentials`]: true };
+}
+
 class PeerConnection {
   constructor({ id, label, url, token, emit, selfLabel, helloIntervalMs, computeRoster, computeOffers, onOffers, staleMs, timers, sseMaxBufferBytes, claimInbox, direct, suiteClaimer, log, clock }) {
     this.id = id;
@@ -222,6 +227,7 @@ class PeerConnection {
     // entry (dropWtermsForWindow), and the stream goes only when the set
     // empties, so one window's close cannot tear down another window's view.
     this._wterms = new Map();
+    this._forgetProxies();
     this._stopped = false;
     this._suiteClaimer = typeof suiteClaimer === 'function' ? suiteClaimer(this) : null;
   }
@@ -261,6 +267,7 @@ class PeerConnection {
     this._suiteAgent.destroy();
     this._deskAgent.destroy();
     this._retryAgent.destroy();
+    this._forgetProxies();
     if (this._suiteClaimer) this._suiteClaimer.stop();
     this._setOnline(false);
   }
@@ -291,6 +298,7 @@ class PeerConnection {
     this._retryAgent.destroy();
     this.url = url.replace(/\/+$/, '');
     this._secure = isSecureBase(this.url);
+    this._forgetProxies();
     this._buildAgents();
     this._setOnline(false);
     this._helloLoop();
@@ -448,6 +456,7 @@ class PeerConnection {
     if (this.online === v) return;
     this.online = v;
     if (!v) {
+      this._forgetProxies();
       this.sessions = [];
       if (this._eventsReq) { try { this._eventsReq.destroy(); } catch {} this._eventsReq = null; }
     }
@@ -555,7 +564,7 @@ class PeerConnection {
             this._emit('peer-ui', this.id, name, { kind: data.kind, args: data.args || {} });
           }
         } else if (event === 'telemetry') {
-          this._emit('peer-telemetry', this.id, name, data);
+          this._emit('peer-telemetry', this.id, name, data && data.proxy ? { ...data, proxy: redactField(data.proxy, 'base') } : data);
         } else if (event === 'control') {
           if (!data.holder || data.holder !== this.clientLabel()) att.token = null;
           this._emit('peer-control', this.id, name, data.holder || null);
@@ -1066,14 +1075,37 @@ class PeerConnection {
 // withoutExecGrants is the client-side mirror of the server backstop — exec
 // grants must never ride the wire in either direction.
   createSession(spec, cb) {
-    this._request('POST', '/api/sessions', withoutExecGrants(spec || {}), (err, body) => {
-      cb(err ? { ok: false, error: err.message } : body || { ok: false });
+    const send = (body) => this._request('POST', '/api/sessions', body, (err, res) => {
+      cb(err ? { ok: false, error: err.message } : res || { ok: false });
+    });
+    this._sendKeptProxy(withoutExecGrants(spec || {}), () => this._kept.catalog, (done) => this.getCatalogs(done), send, cb);
+  }
+
+  _forgetProxies() {
+    this._kept = { sessions: new Map(), catalog: undefined };
+  }
+
+  _sendKeptProxy(body, kept, reread, send, cb) {
+    const shown = body.proxy;
+    if (!shown || typeof shown !== 'string' || redactUrl(shown) !== shown) return send(body);
+    const apply = () => {
+      const hit = kept().find((url) => typeof url === 'string' && redactUrl(url) === shown);
+      send(hit ? { ...body, proxy: hit } : body);
+    };
+    if (kept() !== undefined) return apply();
+    reread((r) => {
+      if (kept() === undefined) return cb({ ok: false, error: `${this.label}: could not re-read the stored proxy, so nothing was sent${r && r.error ? ` (${r.error})` : ''}` });
+      apply();
     });
   }
 
   getCatalogs(cb) {
+    const kept = this._kept;
     this._request('GET', '/api/catalogs', null, (err, body) => {
-      cb(err ? { ok: false, error: err.message } : body || { ok: false, error: 'no response' });
+      if (err || !body) return cb({ ok: false, error: err ? err.message : 'no response' });
+      if (!body.ok || !body.catalogs) return cb(body);
+      kept.catalog = [body.catalogs.proxyUrl];
+      cb({ ...body, catalogs: redactField(body.catalogs, 'proxyUrl') });
     });
   }
 
@@ -1090,15 +1122,24 @@ class PeerConnection {
   }
 
   sessionArgs(name, cb) {
+    const kept = this._kept;
     this._request('GET', `/api/sessions/${encodeURIComponent(name)}/args`, null, (err, body) => {
-      cb(err ? { ok: false, error: err.message } : body || { ok: false, error: 'no response' });
+      if (err || !body) return cb({ ok: false, error: err ? err.message : 'no response' });
+      if (!body.ok) return cb(body);
+      kept.sessions.set(name, [body.proxy, body.catalogs && body.catalogs.proxyUrl]);
+      const shown = redactField(body, 'proxy');
+      cb(shown.catalogs ? { ...shown, catalogs: redactField(shown.catalogs, 'proxyUrl') } : shown);
     });
   }
 
   setSessionArgs(name, patch, cb) {
-    this._request('PATCH', `/api/sessions/${encodeURIComponent(name)}/args`, patch || {}, (err, body) => {
-      cb(err ? { ok: false, error: err.message } : body || { ok: false, error: 'no response' });
-    });
+    const send = (body) => {
+      if ('proxy' in body) this._kept.sessions.delete(name);
+      this._request('PATCH', `/api/sessions/${encodeURIComponent(name)}/args`, body, (err, res) => {
+        cb(err ? { ok: false, error: err.message } : res || { ok: false, error: 'no response' });
+      });
+    };
+    this._sendKeptProxy(patch || {}, () => this._kept.sessions.get(name), (done) => this.sessionArgs(name, done), send, cb);
   }
 
   skillCatalog(name, cb) {
