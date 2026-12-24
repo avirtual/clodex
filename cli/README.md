@@ -70,7 +70,7 @@ not a fallback. Pick whichever fits your box:
 1. **Zero-install (run it in place).** Works as-is from any checkout:
 
    ```
-   node cli/bin/clodexctl.js sessions
+   node cli/bin/clodexctl.js get sessions
    # optional one-line alias:
    alias clodexctl='node /path/to/clodex/cli/bin/clodexctl.js'
    ```
@@ -268,7 +268,7 @@ itself fails, the original error stands alone.
 
 ### One-shot / CI
 
-No file needed: `clodexctl --url … --token … sessions`. Env sits between file
+No file needed: `clodexctl --url … --token … get sessions`. Env sits between file
 and flags (flags win): `CLODEX_URL` / `CLODEX_TOKEN`. `--ctx NAME` overrides
 the current context. `--url` and `--ssh` are mutually exclusive per call.
 (`--ssh` also works as a one-shot flag; `--tunnel` and the typed cloud kinds
@@ -580,7 +580,7 @@ self-configuring image (`docker/web/Dockerfile` bakes `CLODEX_REMOTE_ENABLE=1`,
 ```
 clodexctl deploy node mybox --docker                 # local docker, image :latest
 clodexctl deploy node edge --docker --host user@box  # docker on a remote box over ssh
-clodexctl deploy node ci --docker --tag v3.5.2 --env-file ./auth.env
+clodexctl deploy node ci --docker --tag 3.5.2 --env-file ./auth.env
 ```
 
 - **Not a GUI sandbox.** A CLI container is the *minimal* box — a plain peer
