@@ -119,7 +119,7 @@ function createService({
   let built = null;
   let building = null;
   let turns = 0;
-  const keys = new Set();
+  const seenKeys = new Set();
   const firstEntry = new AsyncLocalStorage();
   const starting = new Set();
   let socketPathBad = false;
@@ -924,7 +924,7 @@ function createService({
   const watching = typeof seatCursor === 'function' && typeof seatState === 'function'
     && !!(ports && ports.local && typeof ports.local.seatOutput === 'function');
 
-  const currentKeys = () => { loadSecret(); return keys; };
+  const currentKeys = () => { loadSecret(); return seenKeys; };
   const redact = (v) => {
     const s = JSON.stringify(v);
     if (s === undefined) return v;
@@ -1141,7 +1141,7 @@ function createService({
   }
 
   function loadSecret() {
-    try { const k = readKey(accountDir); if (k && k.key) keys.add(k.key); } catch { }
+    try { const k = readKey(accountDir); if (k && k.key) seenKeys.add(k.key); } catch { }
   }
 
   async function readReply(seat, cursor) {

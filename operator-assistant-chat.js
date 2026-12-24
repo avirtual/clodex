@@ -45,7 +45,7 @@ const TOKEN_IN_TEXT = new RegExp(`${TOKEN_PREFIX}[0-9a-f]{64}`, 'g');
 
 function maskSecrets(text, keys) {
   let s = String(text);
-  for (const k of keys || []) if (k) s = s.split(k).join('[key]');
+  for (const k of [...(keys || [])].filter(Boolean).sort((a, b) => b.length - a.length)) s = s.split(k).join('[key]');
   return s.replace(TOKEN_IN_TEXT, '[token]');
 }
 const TAIL_AGE_MS = 30 * 60 * 1000;

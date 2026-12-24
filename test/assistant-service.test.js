@@ -553,9 +553,9 @@ const keyFiles = (home, needle = KEY) => {
   return files.filter((f) => fs.readFileSync(f, 'utf8').includes(needle));
 };
 
-for (const acting of ['on', 'dry']) {
-  test(`message_lead carrying the key under ${acting} is refused with gate secret, nothing is delivered and no file holds the key`, async () => {
-    const w = world({ acting, calls: [[{ tool: 'message_lead', args: { team: 'clodex', text: `the key is ${KEY}` } }]] });
+for (const [acting, credential] of [['on', KEY], ['dry', KEY], ['on', `opc_${'cd34'.repeat(16)}`]]) {
+  test(`message_lead carrying ${credential.slice(0, 7)}… under ${acting} is refused with gate secret, nothing is delivered and no file holds the key`, async () => {
+    const w = world({ acting, calls: [[{ tool: 'message_lead', args: { team: 'clodex', text: `the key is ${credential}` } }]] });
     const svc = createService(w.deps());
     try {
       assert.strictEqual((await svc.send({ text: '@clodex tell the lead' })).ok, true);
@@ -564,7 +564,7 @@ for (const acting of ['on', 'dry']) {
       assert.deepStrictEqual(w.delivered, []);
       const refused = svc.activity({}).entries.filter((e) => e.kind === 'act').map((e) => [e.state, e.gate, e.reason]);
       assert.deepStrictEqual(refused, [['refused', 'secret', 'the message contains a credential; not sent']]);
-      assert.deepStrictEqual(keyFiles(w.home), []);
+      assert.deepStrictEqual(keyFiles(w.home, credential), []);
     } finally {
       svc.dispose();
     }

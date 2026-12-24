@@ -493,5 +493,6 @@ test('maskSecrets masks a token exactly as operator-clients mints it, every key 
   assert.strictEqual(made.ok, true, 'ENTER: a token was minted');
   assert.strictEqual(maskSecrets(`use ${made.token} now`, []), 'use [token] now');
   assert.strictEqual(maskSecrets(`old ${KEY} new sk-ant-NEW-456 ${made.token}`, [KEY, 'sk-ant-NEW-456']), 'old [key] new [key] [token]');
+  assert.strictEqual(maskSecrets('k sk-ant-NEW-456-tail', ['sk-ant-NEW-456', 'sk-ant-NEW-456-tail']), 'k [key]');
   assert.strictEqual(maskSecrets('opc_short and plain text', null), 'opc_short and plain text');
 });
