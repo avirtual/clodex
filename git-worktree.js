@@ -1635,11 +1635,9 @@ async function mergeInCandidate({ repo, dir, base, tips, unionPaths }) {
   for (const { tip, message } of tips) {
     last = await mergeTipInCandidate({ repo, dir, onto: last.sha, tip, message, unionPaths });
     if (!last.ok) return { ...last, tip };
-    merges.push({ tip, sha: last.sha });
-    for (const [k, join] of Object.entries(MERGE_NOTE_JOINS)) {
-      const note = last.merged[k];
-      if (note) notes[k] = notes[k] ? join(notes[k], note) : note;
-    }
+    const own = Object.fromEntries(Object.keys(MERGE_NOTE_JOINS).filter((k) => last.merged[k]).map((k) => [k, last.merged[k]]));
+    merges.push({ tip, sha: last.sha, ...own });
+    for (const [k, note] of Object.entries(own)) notes[k] = notes[k] ? MERGE_NOTE_JOINS[k](notes[k], note) : note;
   }
   return { ok: true, sha: last.sha, tree: last.tree, base, tip: merges[merges.length - 1].tip, dir, ...notes, merges };
 }

@@ -649,6 +649,34 @@ has no suite in any lane, and a promotion follows the lane. The lane is read whe
 the ticket closes and again when its merge starts: a ticket reviewed with no suite
 whose team has gone back to `post` gets its full run on the trunk after the merge.
 
+**Two tickets in one run.** `[agent:team merge-batch 2|off]` (lead only, own team; bare
+`[agent:team merge-batch]` shows it) sets `mergeBatch` in `team.json`. It is off by
+default, is refused in the `post` lane and does nothing there. With it on, an accepted
+ticket that takes its merge turn looks for the first other ticket that waits for the
+same trunk and passes the merge gates; staging tickets and promotions are left out.
+The loop builds both merges in one scratch checkout
+(`<root>-merge-candidate-<id>-<second id>`), one merge commit per ticket in queue order,
+and runs the full suite once, on the last commit. The second ticket's row says
+`accepted: tested together with <first>`.
+
+- **Green**, the trunk still at its base, both branches at their reviewed commits and
+  both tickets still accepted: the result is recorded on both tickets, the trunk is
+  fast-forwarded once and both close out, first ticket first. Each MERGED notice names
+  its own merge commit and says `tested before the merge, together with <other>, at
+  <last commit>`.
+- **Anything else** (red, slow gate, no `TOTALS`, zero tests, a timeout, a trunk or branch
+  that moved, a reject, respec or cancel of either) gives no result to either ticket:
+  the run is discarded, nobody is sent back, the suite is not run again on the pair or
+  on the trunk, and each ticket that is still accepted merges on its own as above, in
+  its old order; a first ticket that had left the queue to wait for its runner goes behind
+  the merges queued since. A reject, respec or cancel of either ticket stops the run at once.
+  The output of a run that was not green is kept, and the log names the file.
+- **A merge that conflicts** ends the pair before any suite; the first ticket goes on
+  alone at once and the second keeps its turn.
+
+A ticket is tested together with another at most once (`mergeBatched` on the ticket);
+after that it merges alone.
+
 What the lead does while the candidate is tested:
 
 - `task reject`, `task respec` and `task cancel` stop the run, on this machine or
@@ -681,6 +709,8 @@ of the same work:
 | tested green, the trunk moved | discards it, builds and tests again; counts as one of the three rebuilds |
 | the suite was running | builds and tests again; the ACCEPT stands and the rebuilds made so far still count |
 | the suite was running, and another live Clodex owns the checkout | leaves the row and the checkout alone, tells the lead once (pid, checkout, owner file, deadline), looks again every thirty seconds, and builds and tests again once that owner is gone |
+| two tickets were tested together and that merge is on the trunk | closes out each one that is not closed out yet, from the records |
+| two tickets were tested together and that merge is not on the trunk, or their suite was running | never publishes it: clears the record and tests and merges each on its own |
 | waiting (`queued`, `testing-candidate`, `suite-in-flight` or `trunk-held`) with no tested merge, the branch already on the trunk | merges nothing; the lead gets `merge: merge` saying `already-merged` |
 | the ticket was rejected or cancelled | discards it, nothing merged |
 | the branch moved after the review | discards it, nothing merged; the lead gets `merge: moved` |
