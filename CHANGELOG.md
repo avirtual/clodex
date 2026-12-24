@@ -13,6 +13,8 @@ blocks a release.
 
 ## Unreleased
 
+- A merge check the test runner refuses because it is restarting is retried automatically instead of holding the trunk at once.
+
 ## 5.280.0 — 2026-12-24
 
 - With `merge-lane candidate`, rejecting, cancelling or re-speccing a ticket while its merge is being tested stops the merge cleanly (and is refused in the moment the tested merge is being published), and the board says what each accepted ticket is waiting for, naming the merge that will really run before it.

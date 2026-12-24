@@ -38,7 +38,9 @@ function scripted(c, said, { fallback = 'hold' } = {}) {
   f.team.dir = mkTmpRoot('clodex-merge-retry-');
   writeBox(f.team.dir, green.def);
   f.m._boxRetryNow = () => s.clock;
+  f.m._mergeRetryNow = () => s.clock;
   f.m._boxRetryRandom = () => 0.5;
+  f.tstore.save(f.team.root, [{ ...f.one(), verdict: 'ACCEPT', mustFix: null, reviewRound: 1 }]);
   f.m._scheduleMergeRetry = (fn, ms) => {
     s.waits.push(ms);
     s.clock += ms;

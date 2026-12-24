@@ -57,3 +57,9 @@ on the target" as a merge with no result, and offer a revert of one that passed.
 
 The suite lock is no sign of life here: a candidate suite is its own process group
 and outlives the Clodex that started it. The owner file names the Clodex process.
+
+## _runnerRetryWaiting
+
+`inFlightMerges` lists nothing during a runner retry wait, merges queued behind it
+included: the wait does not ask while a restart is waiting, so listing them would
+make each wait for the other. A queued lead verify or staging check is lost then.
