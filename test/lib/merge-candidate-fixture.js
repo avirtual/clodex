@@ -7,7 +7,7 @@ const path = require('node:path');
 const { git, landingFixture, worktreeCount, SUITE_STUBS, captureRetries } = require('./ticket-auto-merge-fixture');
 const realGit = require('../../git-worktree');
 
-const isCandidate = (dir) => /[-/]merge-candidate-t\d+$/.test(String(dir));
+const isCandidate = (dir) => /[-/]merge-candidate-t\d+(?:-t\d+)?$/.test(String(dir));
 
 function plant(dir, suite) {
   fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });

@@ -259,6 +259,12 @@ function reviewsBeforeSuite(team) {
   return mergeLaneOf(team) === 'review-first';
 }
 
+const MERGE_BATCH_MAX = 2;
+
+function mergeBatchOf(team) {
+  return testsBeforeMerge(team) && team.mergeBatch === MERGE_BATCH_MAX ? MERGE_BATCH_MAX : 1;
+}
+
 function normalizeMaxHands(v) {
   return (typeof v === 'number' && Number.isInteger(v) && v > 0) ? v : null;
 }
@@ -838,6 +844,15 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
         console.warn(`team "${name}": mergeLane is invalid and ignored; the merge lane is ${DEFAULT_MERGE_LANE} — it must be ${MERGE_LANE_VALUES.join(' or ')} (${file})`);
       }
     }
+    const mergeBatch = m.mergeBatch === MERGE_BATCH_MAX ? m.mergeBatch : null;
+    if (m.mergeBatch != null && !mergeBatch) {
+      droppedFields.push({ role: null, field: 'mergeBatch', status: 'invalid', remedy: null });
+      const seen = `invalid|${file}|mergeBatch`;
+      if (!warnedDrops.has(seen)) {
+        warnedDrops.add(seen);
+        console.warn(`team "${name}": mergeBatch is invalid and ignored; each ticket is merged on its own — it must be ${MERGE_BATCH_MAX} (${file})`);
+      }
+    }
     const worktrees = normalizeWorktrees(m.worktrees);
     const maxHands = m.maxHands === null ? null : (normalizeMaxHands(m.maxHands) || undefined);
     const testRunner = m.testRunner == null ? null : normalizeTestRunner(m.testRunner);
@@ -910,7 +925,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
       }
     }
     const rosterState = readRoster(name, roles, lead);
-    const team = { name, root: path.resolve(root), sandboxed: m.sandboxed === true, lead, roles, kit, file, dir: path.dirname(file), watchdogMs, ...(watchMs != null ? { watchMs } : {}), trunk, ...(staging ? { staging } : {}), done, ...(mergeLane ? { mergeLane } : {}), sharedRoot, ...(worktrees ? { worktrees } : {}), ...(maxHands !== undefined ? { maxHands } : {}), ...(testRunner ? { testRunner } : {}), ...(lanesDropped.length ? { lanesDropped } : {}), ...(testRoots ? { testRoots } : {}), ...(unionPaths ? { unionPaths } : {}), ...(m.leadExecGrants === false ? { leadExecGrants: false } : {}), version, droppedFields, roster: rosterState.rows };
+    const team = { name, root: path.resolve(root), sandboxed: m.sandboxed === true, lead, roles, kit, file, dir: path.dirname(file), watchdogMs, ...(watchMs != null ? { watchMs } : {}), trunk, ...(staging ? { staging } : {}), done, ...(mergeLane ? { mergeLane } : {}), ...(mergeBatch ? { mergeBatch } : {}), sharedRoot, ...(worktrees ? { worktrees } : {}), ...(maxHands !== undefined ? { maxHands } : {}), ...(testRunner ? { testRunner } : {}), ...(lanesDropped.length ? { lanesDropped } : {}), ...(testRoots ? { testRoots } : {}), ...(unionPaths ? { unionPaths } : {}), ...(m.leadExecGrants === false ? { leadExecGrants: false } : {}), version, droppedFields, roster: rosterState.rows };
     return { team, rosterState };
   }
 
@@ -1994,6 +2009,17 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
     return loadManifest(teamName);
   }
 
+  function setTeamMergeBatch(teamName, value) {
+    const team = loadManifest(teamName);
+    if (value !== null && value !== MERGE_BATCH_MAX) throw new Error(`mergeBatch must be ${MERGE_BATCH_MAX} or null (${team.file})`);
+    if (value !== null && !testsBeforeMerge(team)) throw new Error(`mergeBatch needs mergeLane candidate or review-first, not ${mergeLaneOf(team)} (${team.file})`);
+    const raw = JSON.parse(fs.readFileSync(team.file, 'utf-8'));
+    if (value === null) delete raw.mergeBatch;
+    else raw.mergeBatch = value;
+    atomicWrite(team.file, JSON.stringify(migrateRoles(raw), null, 2));
+    return loadManifest(teamName);
+  }
+
   function setTeamWorktrees(teamName, value) {
     const team = loadManifest(teamName);
     const v = normalizeWorktrees(value);
@@ -2089,7 +2115,7 @@ function createTeamManifest({ fs, clodexHome, log = null, now = () => Date.now()
   return {
     resolveTeam: teamOfCwd, teamOfCwd, teamsOfCwd, teamOfSeat, seatTeamLookup, teamOf, teamsOf, findProjectRoot, loadManifest, listTeams, cwdInProject,
     bindSeat, unbindSeat, dropSeatRows, renameSeatRow, rosterOf, pruneStaleRows, synthesiseRosters, setSeatLookup,
-    createTeam, deleteTeam, addRole, setRole, removeRole, renameRole, setTeamWatchdog, setTeamTrunk, setTeamStaging, setTeamDone, setTeamMergeLane, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, setTeamUnionPaths, setTeamLeadExecGrants, setLead,
+    createTeam, deleteTeam, addRole, setRole, removeRole, renameRole, setTeamWatchdog, setTeamTrunk, setTeamStaging, setTeamDone, setTeamMergeLane, setTeamMergeBatch, setTeamWorktrees, setTeamMaxHands, setTeamTestRunner, setTeamTestRoots, setTeamUnionPaths, setTeamLeadExecGrants, setLead,
     listKits, kitCatalog, resolveKit, teamIdentity,
     teamsDir, TEAM_FILE, ROSTER_FILE,
   };
@@ -2264,6 +2290,6 @@ module.exports = {
   // Exported so the retired-field warn test iterates the REAL list — a copy in
   // the test would keep passing over a field added here and never warned about.
   ROLE_KEYS, CUT_ROLE_FIELDS, HONORED_CUT_FIELDS, EDITABLE_ROLE_FIELDS, UNREACHABLE_ROLE_FIELDS, MANIFEST_VERSION,
-  ROLE_DISPATCH_VALUES, DEFAULT_ROLE_DISPATCH, normalizeTrunk, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, TEST_ROOT_LEN_MAX, normalizeUnionPaths, UNION_PATHS_MAX, DONE_VALUES, DEFAULT_DONE, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, testsBeforeMerge, reviewsBeforeSuite, WORKTREES_VALUES, normalizeWorktrees, normalizeMaxHands, effectiveHandCap, normalizeTestRunner, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE, TEST_RUNNER_WIRE_PUSH, TEST_RUNNER_POOL_MAX, TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_PHASE_ENV_KEYS, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, normalizeRunnerLanes, runnerLaneError, normalizeRunnerShares, TEST_RUNNER_SHARES_MAX,
+  ROLE_DISPATCH_VALUES, DEFAULT_ROLE_DISPATCH, normalizeTrunk, TRUNK_HEAD, normalizeTestRoots, TEST_ROOTS_MAX, TEST_ROOT_LEN_MAX, normalizeUnionPaths, UNION_PATHS_MAX, DONE_VALUES, DEFAULT_DONE, normalizeDone, MERGE_LANE_VALUES, normalizeMergeLane, mergeLaneOf, testsBeforeMerge, reviewsBeforeSuite, mergeBatchOf, MERGE_BATCH_MAX, WORKTREES_VALUES, normalizeWorktrees, normalizeMaxHands, effectiveHandCap, normalizeTestRunner, TEST_RUNNER_HANDS, TEST_RUNNER_GATE, TEST_RUNNER_FALLBACK, TEST_RUNNER_WIRE, TEST_RUNNER_WIRE_PUSH, TEST_RUNNER_POOL_MAX, TEST_RUNNER_ENV_RE, TEST_RUNNER_ENV_MAX, TEST_RUNNER_PHASE_ENV_KEYS, TEST_RUNNER_ENV_VALUE_MAX, TEST_RUNNER_RUN_STEP_MS, TEST_RUNNER_RUN_MIN_MS, TEST_RUNNER_RUN_MAX_MS, TEST_RUNNER_RUN_DEFAULT_MS, TEST_RUNNER_QUEUE_MIN_MS, TEST_RUNNER_QUEUE_MAX_MS, TEST_RUNNER_LANES_MAX, TEST_RUNNER_LANE_RUN_MAX_MS, normalizeRunnerLanes, runnerLaneError, normalizeRunnerShares, TEST_RUNNER_SHARES_MAX,
   ROLE_RE, RESERVED_ROLE_KEYS, RESERVED_ROLE_PATCH_FIELDS, NAME_RE, TEAM_ID_RE,
 };
