@@ -24,7 +24,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const TOKEN = 'deadbeefcafe0000deadbeefcafe1111deadbeefcafe2222deadbeefcafe3333';
 const WEB_TOKEN = 'feedface0000feedface1111feedface2222feedface3333feedface4444feed';
 
-function mkFakeManager({ boxes = [], ports = { web: 7810, wire: 7820 }, startedAts = ['2026-10-15T01:00:00.000000001Z', '2026-10-15T02:00:00.000000002Z'], upResult, statusResult, downResult, setConfigResult, healthResult, config = {}, noStateDir = false, stateRoot = null, applied = [], portsError = null, restartResult = null, applyTarget = 'rebuild' } = {}) {
+function mkFakeManager({ boxes = [], ports = { web: 7810, wire: 7820 }, startedAts = ['2026-10-15T01:00:00.000000001Z', '2026-10-15T02:00:00.000000002Z'], upResult, statusResult, downResult, setConfigResult, healthResult, config = {}, noStateDir = false, stateRoot = null, applied = [], portsError = null, restartResult = null, applyTarget = 'rebuild', boxReport = null } = {}) {
   const calls = { create: [], get: [], setConfig: [], setConfigOpts: [], up: 0, rebuild: 0, down: 0, status: 0, waitHealthy: 0, unregisterPeer: 0 };
   const rows = new Map(boxes.map((id) => [id, { id }]));
   // The box's config is REAL state here, not a spy log: the handler reads it back
@@ -56,6 +56,7 @@ function mkFakeManager({ boxes = [], ports = { web: 7810, wire: 7820 }, startedA
       calls.status++;
       return statusResult || { state: 'running', ref: config.ref || null, sha: 'abcdef1234567890', ports };
     },
+    ...(boxReport ? { async boxReport() { return boxReport; } } : {}),
     remoteToken: () => TOKEN,
     webToken: () => WEB_TOKEN,
     async waitHealthy(ms) { calls.waitHealthy++; (calls.waitHealthyArgs = calls.waitHealthyArgs || []).push(ms); return healthResult || { ok: true, polls: 1, ms: 4000 }; },
@@ -82,7 +83,7 @@ function mkFakeManager({ boxes = [], ports = { web: 7810, wire: 7820 }, startedA
 // The seeding half is driven through a fake fetch that RECORDS every request —
 // url, method, headers and the literal body — because what the handler must get
 // right is the request sequence, not a return value it could fake past.
-function mkFakeFetch({ sessions = [], post } = {}) {
+function mkFakeFetch({ sessions = [], post, get } = {}) {
   const requests = [];
   const reply = (status, body) => ({
     status,
@@ -92,6 +93,7 @@ function mkFakeFetch({ sessions = [], post } = {}) {
   const fetch = async (url, init = {}) => {
     const method = (init.method || 'GET').toUpperCase();
     requests.push({ url, method, headers: init.headers || {}, body: init.body ? JSON.parse(init.body) : null });
+    if (method === 'GET' && get) return reply(get.status, get.body);
     if (method === 'GET') return reply(200, { ok: true, sessions: sessions.map((name) => ({ name })) });
     const name = requests[requests.length - 1].body.name;
     const out = post ? post(name) : null;
@@ -1102,4 +1104,75 @@ test('a degraded bring-up with no last.json record prints ? for exit and time', 
   const replies = [];
   await b.m._bringUpTeamBox(b.team, { mgr: b.mgr, box: b.box(), boxId: 'team-clodex', patch: {}, action: 'up', reply: (line) => replies.push(line) });
   assert.match(replies[replies.length - 1], /^box team-clodex is up but ENVIRONMENT DEGRADED: setup failed exit \? at \? — no seats seeded;/);
+});
+
+const REF_SHA = 'abcdef1234567890';
+const imageOf = (sha, version = null) => ({ image: { sha, version }, version: null });
+
+for (const action of ['up', 'rebuild']) {
+  test(`${action} on an image built from another commit says so and prints the image's sha`, async () => {
+    const b = mkBox({ boxReport: imageOf('1111222233334444') });
+    await fire(b, b.lead, { action });
+    assert.ok(b.last().includes(`sandbox team-clodex ${action} @ 11112222 (ref master) — image is from 11112222, ref is at abcdef12: run rebuild`), b.last());
+    assert.ok(!b.last().includes(`${action} @ abcdef12`), b.last());
+  });
+}
+
+test('up on an unlabelled image says the commit is unknown', async () => {
+  const b = mkBox({ boxReport: imageOf(null) });
+  await fire(b, b.lead, { action: 'up' });
+  assert.ok(b.last().includes('up @ unknown (ref master) — image is from unknown, ref is at abcdef12: run rebuild'), b.last());
+});
+
+for (const [label, opts] of [
+  ['seeding is refused', { get: { status: 503, body: { error: 'Refusing to serve' } } }],
+  ['health fails', { healthResult: { ok: false, error: 'box never healthy' } }],
+  ['setup degraded', { statusResult: { state: 'running', ref: 'master', sha: REF_SHA, ports: { web: 7810, wire: 7820 }, bootstrap: { degraded: true, setup: { exit: 1, at: 'now' } } } }],
+]) {
+  test(`up on an unlabelled image where ${label} still says run rebuild`, async () => {
+    const b = mkBox({ boxReport: imageOf(null), ...opts });
+    await fire(b, b.lead, { action: 'up' });
+    assert.ok(/error:|DEGRADED/.test(b.last()), b.last());
+    assert.ok(b.last().includes('image is from unknown, ref is at abcdef12: run rebuild'), b.last());
+  });
+}
+
+test('up on an image built from the ref commit names it and the version the box answers', async () => {
+  const b = mkBox({ boxReport: { image: { sha: REF_SHA, version: '5.1.0' }, version: '5.2.0' } });
+  await fire(b, b.lead, { action: 'up' });
+  assert.ok(b.last().includes('up @ abcdef12 (ref master) · clodex 5.2.0'), b.last());
+  assert.ok(!b.last().includes('run rebuild'), b.last());
+});
+
+test('status prefers the version the box answers over the cached peer row', async () => {
+  const b = mkBox({ boxes: ['team-clodex'], config: { ref: 'master' },
+    boxReport: { image: { sha: REF_SHA, version: '5.1.0' }, version: '5.2.0' },
+    getPeerManager: () => ({ statuses: () => [{ id: 'team-clodex', online: true, version: '5.64.4' }] }),
+  });
+  await fire(b, b.lead, { action: 'status' });
+  assert.ok(b.last().includes('wire :7820 · clodex 5.2.0'), b.last());
+});
+
+test('status falls back to the image label and notes an image from another commit', async () => {
+  const b = mkBox({ boxes: ['team-clodex'], config: { ref: 'master' }, boxReport: imageOf('1111222233334444', '5.1.0') });
+  await fire(b, b.lead, { action: 'status' });
+  assert.ok(b.last().includes('(ref master) — image is from 11112222, ref is at abcdef12: run rebuild'), b.last());
+  assert.ok(b.last().includes("· clodex 5.1.0 (from the image label; the box's wire is not answering)"), b.last());
+});
+
+test('status compares the image with the ref commit, not the source checkout', async () => {
+  const b = mkBox({ boxes: ['team-clodex'], config: { ref: 'master' },
+    boxReport: { refSha: '9999000011112222', image: { sha: REF_SHA, version: null }, version: null },
+  });
+  await fire(b, b.lead, { action: 'status' });
+  assert.ok(b.last().includes('image is from abcdef12, ref is at 99990000: run rebuild'), b.last());
+});
+
+test('status notes an old image when the source checkout has no sha', async () => {
+  const b = mkBox({ boxes: ['team-clodex'],
+    statusResult: { state: 'running', ref: 'master', sha: null, ports: {} },
+    boxReport: { refSha: REF_SHA, image: { sha: null, version: null }, version: null },
+  });
+  await fire(b, b.lead, { action: 'status' });
+  assert.ok(b.last().includes('image is from unknown, ref is at abcdef12: run rebuild'), b.last());
 });

@@ -1128,6 +1128,14 @@ only reports. `rebuild` always recreates the container (a restart even at an
 unchanged sha); `up` on a running box changes nothing and says so. Lead-only,
 like every `[agent:team …]` verb, and refused with `sandboxes are not enabled
 on this host` where the host has no sandbox support.
+`up` starts the existing image and never rebuilds it. The image carries the commit
+it was built from as a label; when that differs from the ref's commit, or the image
+has no label, the reply reads `image is from <sha|unknown>, ref is at <sha>: run
+rebuild` and `up @` names the image's commit, not the ref's. `status` adds the same
+note. The version in `status`, `up` and `rebuild` is the one the box answers on its
+wire; when it does not answer, the image label. A source folder whose git worktree
+pointer is dead is renamed `src.stale-<n>` before the checkout; a successful
+`rebuild` removes all but the newest two such folders.
 The box's peer label is `<name>-team`: a label must be a usable origin (no spaces), so a stored label that is not one is normalised when the boxes are first read.
 
 Only `up` and `rebuild` change the box's configuration, and they patch `ref`

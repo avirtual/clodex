@@ -15,7 +15,7 @@ const { NODE_SECRETS, SECRET_FILE_NAMES } = require('./node-secrets');
 const { defaultClodexHome } = require('./clodex-paths');
 const { createDetectCache } = require('./detect-cache');
 const { validOrigin } = require('./peer-outbox');
-const { repoToplevel, checkoutDetached, headSha, removeWorktree } = require('./git-worktree');
+const { repoToplevel, checkoutDetached, headSha, revParse, removeWorktree } = require('./git-worktree');
 
 const DEFAULT_PORTS = { web: 7810, wirescope: 7811, wire: 7820 };
 
@@ -424,6 +424,9 @@ function normalizeMounts(rawMounts) {
 
 const COMPOSE_PROJECT_LABEL = 'com.docker.compose.project';
 const COMPOSE_CONFIG_FILES_LABEL = 'com.docker.compose.project.config_files';
+const IMAGE_SHA_LABEL = 'org.clodex.source-sha';
+const IMAGE_VERSION_LABEL = 'org.clodex.source-version';
+const WIRE_ANSWER_TIMEOUT_MS = 3000;
 
 // Passed explicitly via -p so each box's volume/network namespace keys off the
 // box id rather than the compose file's parent-dir basename, which docker
@@ -506,6 +509,11 @@ function generateCompose({ image, ports, workDir, authEnvFile, libDir, mounts, h
     L.push('    build:');
     L.push(`      context: ${yamlQuote(image.context)}`);
     L.push(`      dockerfile: ${yamlQuote(image.dockerfile)}`);
+    if (image.sha) {
+      L.push('      labels:');
+      L.push(`        ${IMAGE_SHA_LABEL}: ${yamlQuote(image.sha)}`);
+      if (image.version) L.push(`        ${IMAGE_VERSION_LABEL}: ${yamlQuote(image.version)}`);
+    }
   } else {
     L.push(`    image: ${image.image}`);
   }
@@ -921,15 +929,58 @@ function createSandbox(deps = {}) {
   async function syncSrcToRef(ref) {
     if (!await repoToplevel(repoRoot)) return { ok: false, error: NO_REPO_FOR_REF };
     fs.mkdirSync(sandboxDir(), { recursive: true });
+    moveDeadSrcAside();
     return checkoutDetached({ repoTop: repoRoot, dir: srcDir(), ref });
+  }
+
+  function worktreePointerTarget(dir) {
+    try {
+      const m = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(path.join(dir, '.git'), 'utf8'));
+      return m ? path.resolve(dir, m[1]) : null;
+    } catch { return null; }
+  }
+
+  function staleSrcDirs() {
+    let names = [];
+    try { names = fs.readdirSync(sandboxDir(), { withFileTypes: true }); } catch { return []; }
+    return names
+      .map((e) => ({ m: e.isDirectory() ? /^src\.stale-(\d+)$/.exec(e.name) : null, dir: path.join(sandboxDir(), e.name) }))
+      .filter((e) => e.m)
+      .map((e) => ({ n: Number(e.m[1]), dir: e.dir }))
+      .sort((a, b) => b.n - a.n);
+  }
+
+  function moveDeadSrcAside() {
+    const target = worktreePointerTarget(srcDir());
+    if (!target || fs.existsSync(target)) return;
+    const newest = staleSrcDirs()[0];
+    const aside = `${srcDir()}.stale-${newest ? newest.n + 1 : 1}`;
+    fs.renameSync(srcDir(), aside);
+    log.warn('sandbox', `${id} source folder had a dead worktree pointer — moved to ${aside}`);
+  }
+
+  function pruneStaleSrc() {
+    for (const { dir } of staleSrcDirs().slice(2)) {
+      const target = worktreePointerTarget(dir);
+      if (target && fs.existsSync(target)) continue;
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {
+        log.warn('sandbox', `${id} old source folder ${dir} not removed: ${e.message}`);
+      }
+    }
+  }
+
+  function sourceVersion() {
+    try { return String(JSON.parse(fs.readFileSync(path.join(srcDir(), 'package.json'), 'utf8')).version || '') || null; } catch { return null; }
   }
 
   async function resolveImageForConfig(config) {
     const ref = config.ref || null;
-    return resolveImage({
+    const image = resolveImage({
       isPackaged: isPackaged(), appVersion, override: config.image, repoRoot,
       ref, srcDir: ref ? srcDir() : null, sha: ref ? await headSha(srcDir()) : null,
     });
+    const version = image.sha ? sourceVersion() : null;
+    return version ? { ...image, version } : image;
   }
 
   function getConfig() {
@@ -1466,10 +1517,16 @@ function createSandbox(deps = {}) {
 
   async function rebuild() {
     return bringUp(async (gen) => {
-      if (gen.image.kind === 'build') return runCompose(['up', '-d', '--build', '--force-recreate', '--remove-orphans']);
-      const pulled = await runCompose(['pull']);
-      if (!pulled.ok) return pulled;   // pull failed → skip up, surface its stderr
-      return runCompose(['up', '-d', '--force-recreate', '--remove-orphans']);
+      let r;
+      if (gen.image.kind === 'build') {
+        r = await runCompose(['up', '-d', '--build', '--force-recreate', '--remove-orphans']);
+      } else {
+        const pulled = await runCompose(['pull']);
+        if (!pulled.ok) return pulled;   // pull failed → skip up, surface its stderr
+        r = await runCompose(['up', '-d', '--force-recreate', '--remove-orphans']);
+      }
+      if (r.ok) pruneStaleSrc();
+      return r;
     }, 'rebuild');
   }
 
@@ -1582,6 +1639,45 @@ function createSandbox(deps = {}) {
     return { limits, platform, usage };
   }
 
+  async function containerId(extra) {
+    const ps = await runCompose(['ps', ...extra, '-q', 'clodex']);
+    return ps.ok ? ps.stdout.split('\n').map((l) => l.trim()).find(Boolean) || null : null;
+  }
+
+  async function imageLabels(cid) {
+    const img = await runDocker(['inspect', cid, '--format', '{{.Image}}']);
+    const imageId = img.ok ? img.stdout.trim() : '';
+    const out = imageId ? await runDocker(['image', 'inspect', imageId, '--format', '{{json .Config.Labels}}']) : null;
+    let labels = null;
+    try { labels = out && out.ok ? JSON.parse(out.stdout) : null; } catch { labels = null; }
+    return { sha: (labels && labels[IMAGE_SHA_LABEL]) || null, version: (labels && labels[IMAGE_VERSION_LABEL]) || null };
+  }
+
+  async function wireVersion() {
+    let port = null;
+    try { port = parseOwnPortMap(fs.readFileSync(composePath(), 'utf8')).wire; } catch { return null; }
+    const token = remoteToken();
+    if (!port || !token) return null;
+    try {
+      const res = await (deps.fetch || globalThis.fetch)(`http://127.0.0.1:${port}/api/peer/hello`, {
+        headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(WIRE_ANSWER_TIMEOUT_MS),
+      });
+      const body = await res.json();
+      return body && body.ok && body.app === 'clodex' && body.version ? String(body.version) : null;
+    } catch { return null; }
+  }
+
+  async function boxReport() {
+    const running = await containerId([]);
+    const cid = running || await containerId(['--all']);
+    const config = getConfig();
+    return {
+      refSha: config.ref && !config.image ? await revParse(repoRoot, config.ref) : null,
+      image: cid ? await imageLabels(cid) : null,
+      version: running ? await wireVersion() : null,
+    };
+  }
+
   async function status(opts = {}) {
     const live = !!(opts && opts.live);
     const statusConfig = getConfig();
@@ -1648,7 +1744,7 @@ function createSandbox(deps = {}) {
   return {
     id, label: boxLabel,
     detect, getConfig, setConfig, validatePortsForSave, applyPorts, portsState, writeComposeFile, translateHostPath,
-    up, rebuild, restart, down, status, logsTail, bootstrapLog, bootstrapApplyTarget, registerPeer, unregisterPeer, containerStartedAt,
+    up, rebuild, restart, down, status, logsTail, bootstrapLog, bootstrapApplyTarget, registerPeer, unregisterPeer, containerStartedAt, boxReport,
     waitHealthy: boxWaitHealthy,
     hasAuthToken, authToken, setAuthToken, clearAuthToken,
     remoteToken, webToken,

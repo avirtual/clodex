@@ -2517,3 +2517,139 @@ test('foreignOwner: a label spelled through a symlinked userData still reads as 
   assert.strictEqual(r.ok, true, `own box behind a symlink must not read as foreign: ${r.error || ''}`);
   assert.deepStrictEqual(composeSubcommands(calls), [['up', '-d', '--remove-orphans']]);
 });
+
+test('up: a ref build labels the image with the commit and version it is built from', async () => {
+  const repo = tempRepo('one');
+  fs.writeFileSync(path.join(repo, 'package.json'), '{"version":"5.9.1"}');
+  gitIn(repo, ['add', '-A']);
+  gitIn(repo, ['commit', '-q', '-m', 'pkg']);
+  const sha = gitIn(repo, ['rev-parse', 'HEAD']);
+  const { sb } = refSandbox(repo);
+  sb.setConfig({ ref: 'master' });
+  assert.strictEqual((await sb.up()).ok, true);
+  const yaml = fs.readFileSync(sb.composePath(), 'utf8');
+  assert.ok(yaml.includes(`      labels:\n        org.clodex.source-sha: "${sha}"\n        org.clodex.source-version: "5.9.1"\n`), yaml);
+  await removeWorktree(sb.srcDir());
+});
+
+function reportSandbox({ running = true, labels = '{"org.clodex.source-sha":"abc","org.clodex.source-version":"5.1.0"}', fetch } = {}) {
+  const requests = [];
+  const spawn = (_cmd, args) => {
+    const all = args.includes('--all');
+    let stdout = '';
+    if (args.includes('ps') && args.includes('-q')) stdout = (running || all) ? 'cid1\n' : '';
+    else if (args[0] === 'inspect') stdout = 'img1\n';
+    else if (args[0] === 'image') stdout = `${labels}\n`;
+    return fakeSpawn({ code: 0, stdout })();
+  };
+  const { sb } = refSandbox(tempRepo(), {
+    spawn,
+    fetch: async (url, init) => {
+      requests.push({ url, auth: init.headers.Authorization });
+      return fetch ? fetch() : { json: async () => ({ ok: true, app: 'clodex', version: '5.2.0' }) };
+    },
+  });
+  return { sb, requests };
+}
+
+test('boxReport: a running box answers its own version on the wire, with the image labels beside it', async () => {
+  const { sb, requests } = reportSandbox();
+  sb.setConfig({ ref: 'master' });
+  assert.strictEqual((await sb.up()).ok, true);
+  const refSha = gitIn(sb.srcDir(), ['rev-parse', 'HEAD']);
+  assert.deepStrictEqual(await sb.boxReport(), { refSha, image: { sha: 'abc', version: '5.1.0' }, version: '5.2.0' });
+  assert.deepStrictEqual(requests, [{ url: 'http://127.0.0.1:7820/api/peer/hello', auth: `Bearer ${sb.remoteToken()}` }]);
+  await removeWorktree(sb.srcDir());
+});
+
+test('boxReport: a stopped box is not asked on its port, and an unlabelled image reads unknown', async () => {
+  const { sb, requests } = reportSandbox({ running: false, labels: 'null' });
+  sb.setConfig({ ref: 'master' });
+  assert.strictEqual((await sb.up()).ok, true);
+  const refSha = gitIn(sb.srcDir(), ['rev-parse', 'HEAD']);
+  assert.deepStrictEqual(await sb.boxReport(), { refSha, image: { sha: null, version: null }, version: null });
+  assert.strictEqual(requests.length, 0);
+  await removeWorktree(sb.srcDir());
+});
+
+test('boxReport: a wire that does not answer leaves the version null', async () => {
+  const { sb } = reportSandbox({ fetch: () => { throw new Error('ECONNREFUSED'); } });
+  sb.setConfig({ ref: 'master' });
+  assert.strictEqual((await sb.up()).ok, true);
+  assert.strictEqual((await sb.boxReport()).version, null);
+  await removeWorktree(sb.srcDir());
+});
+
+function deadSrc(sb) {
+  fs.mkdirSync(sb.srcDir(), { recursive: true });
+  fs.writeFileSync(path.join(sb.srcDir(), '.git'), `gitdir: ${path.join(sb.sandboxDir(), 'gone-admin')}\n`);
+  fs.writeFileSync(path.join(sb.srcDir(), 'leftover.txt'), 'old');
+}
+
+const staleNames = (sb) => fs.readdirSync(sb.sandboxDir()).filter((n) => n.startsWith('src.stale-')).sort();
+
+test('up: a source folder with a dead worktree pointer is moved aside and the start goes on', async () => {
+  const { sb } = refSandbox(tempRepo('one'));
+  sb.setConfig({ ref: 'master' });
+  deadSrc(sb);
+  const r = await sb.up();
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(fs.readFileSync(path.join(sb.srcDir(), 'marker.txt'), 'utf8'), 'one');
+  assert.deepStrictEqual(staleNames(sb), ['src.stale-1']);
+  assert.strictEqual(fs.readFileSync(path.join(sb.sandboxDir(), 'src.stale-1', 'leftover.txt'), 'utf8'), 'old');
+  await removeWorktree(sb.srcDir());
+});
+
+test('up: a live source worktree is never moved', async () => {
+  const { sb } = refSandbox(tempRepo('one'));
+  sb.setConfig({ ref: 'master' });
+  assert.strictEqual((await sb.up()).ok, true);
+  assert.strictEqual((await sb.up()).ok, true);
+  assert.deepStrictEqual(staleNames(sb), []);
+  await removeWorktree(sb.srcDir());
+});
+
+function staleSet(sb) {
+  for (const n of [1, 2, 3, 10]) fs.mkdirSync(path.join(sb.sandboxDir(), `src.stale-${n}`), { recursive: true });
+  const live = path.join(sb.sandboxDir(), 'src.stale-0');
+  fs.mkdirSync(live);
+  fs.writeFileSync(path.join(live, '.git'), `gitdir: ${sb.sandboxDir()}\n`);
+}
+
+test('rebuild: a successful rebuild keeps the newest two moved-aside folders and any with a live pointer', async () => {
+  const { sb } = refSandbox(tempRepo('one'));
+  sb.setConfig({ ref: 'master' });
+  staleSet(sb);
+  assert.strictEqual((await sb.up()).ok, true);
+  assert.deepStrictEqual(staleNames(sb), ['src.stale-0', 'src.stale-1', 'src.stale-10', 'src.stale-2', 'src.stale-3'], 'up removes nothing');
+  assert.strictEqual((await sb.rebuild()).ok, true);
+  assert.deepStrictEqual(staleNames(sb), ['src.stale-0', 'src.stale-10', 'src.stale-3']);
+  await removeWorktree(sb.srcDir());
+});
+
+test('rebuild: a failed rebuild removes no moved-aside folder', async () => {
+  const { sb } = refSandbox(tempRepo('one'), { spawn: fakeSpawn({ code: 1, stderr: 'build failed' }) });
+  sb.setConfig({ ref: 'master' });
+  staleSet(sb);
+  assert.strictEqual((await sb.rebuild()).ok, false);
+  assert.strictEqual(staleNames(sb).length, 5);
+  await removeWorktree(sb.srcDir());
+});
+
+test('boxReport: a commit on the ref after up is the ref sha reported', async () => {
+  const repo = tempRepo('one');
+  const { sb } = refSandbox(repo);
+  sb.setConfig({ ref: 'master' });
+  assert.strictEqual((await sb.up()).ok, true);
+  const second = commitOn(repo, 'master', 'two');
+  assert.strictEqual((await sb.boxReport()).refSha, second);
+  await removeWorktree(sb.srcDir());
+});
+
+test('boxReport: the ref sha is reported when the source folder pointer is dead', async () => {
+  const repo = tempRepo('one');
+  const { sb } = refSandbox(repo);
+  sb.setConfig({ ref: 'master' });
+  deadSrc(sb);
+  assert.strictEqual((await sb.boxReport()).refSha, gitIn(repo, ['rev-parse', 'HEAD']));
+});
