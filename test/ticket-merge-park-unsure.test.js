@@ -26,8 +26,8 @@ function carried(c) {
   assert.strictEqual('mergeUnsure' in c.f.one(), false);
 }
 
-async function parked() {
-  const c = candidateFixture(['green']);
+async function parked(over = {}) {
+  const c = candidateFixture(['green'], over);
   const other = testMergeHold();
   const key = await other.keyFor(c.repo.dir, 'master');
   assert.strictEqual(other.claim(key, { ticket: 't9', team: 'other' }, 60000).ok, true);
@@ -46,7 +46,7 @@ test('t3051: _parkHeldMerge — a merge parked behind a held trunk still names t
 });
 
 test('t3051: _requeueMergeAtBoot — a parked merge still names the unclear publish after a relaunch', async () => {
-  const c = await parked();
+  const c = await parked({ bootTeams: true });
   Object.assign(c.f.m, { _mergeTrunkHeld: new Map(), _mergeChain: undefined, _mergePending: 0, _mergeHeld: [], _mergeTurns: undefined });
   c.release();
   await bootLoop(c.f);
