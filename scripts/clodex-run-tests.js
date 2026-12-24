@@ -405,7 +405,7 @@ const LOOP_VERIFY_MODULES = [
   'catalogs.js', 'clodex-paths.js', 'drawer-avail.js', 'fs-util.js', 'git-worktree.js', 'intent-catalog.js',
   'intent-registry.js', 'intent-scanner.js', 'pending-store.js', 'proxy-util.js', 'remind-scheduler.js',
   'session-manager.js', 'stores.js', 'suite-client.js', 'team-box.js', 'team-manifest.js', 'team-tickets.js',
-  'test/lib/merge-hold-fixture.js', 'test/lib/tmp-roots.js', 'tickets-store.js',
+  'test/lib/commit-on-branch.js', 'test/lib/merge-hold-fixture.js', 'test/lib/tmp-roots.js', 'tickets-store.js',
 ];
 
 const AUTO_MERGE_FIXTURE_SOURCES = [
@@ -427,6 +427,7 @@ const AUTO_MERGE_FIXTURE_SOURCES = [
   'team-box.js',
   'team-manifest.js',
   'team-tickets.js',
+  'test/lib/commit-on-branch.js',
   'test/lib/merge-hold-fixture.js',
   'test/lib/tmp-roots.js',
   'tickets-store.js',
