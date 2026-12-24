@@ -368,3 +368,13 @@ test('the questions a seat closed in the last 7 days come back with state, actor
     'cw1 contrarian: superseded by clodex, on the operator\'s behalf as the team\'s lead, 2 days ago; the agent\'s claim: "t9900 covers it"',
   ]);
 });
+
+test('a note stored as the app\'s own is never guessed as waiting, whatever its body and sender say', async (t) => {
+  const more = [
+    { id: 'hostx', from: 'clodex', author: 'host', createdAt: NOW - HOUR / 10, readAt: null, body: 'Say which.' },
+    { id: 'agentx', from: 'clodex', author: 'agent', createdAt: NOW - HOUR / 9, readAt: null, body: 'Say which.' },
+  ];
+  const { ports } = rig(t, more);
+  const page = await ports.inbox({ team: 'clodex', unread: true, waiting: true, limit: 20 });
+  assert.deepStrictEqual(page.mayNeed.map((n) => n.id).filter((id) => id === 'hostx' || id === 'agentx'), ['agentx']);
+});
