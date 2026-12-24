@@ -2137,7 +2137,7 @@ const { execFileSync } = require('node:child_process');
 const { removeWorktree } = require('../git-worktree');
 
 function gitIn(dir, args) {
-  return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  return execFileSync('git', ['-C', dir, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
 // A repo with one commit on `master` and a file whose content identifies the

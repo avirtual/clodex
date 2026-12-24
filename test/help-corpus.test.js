@@ -102,7 +102,7 @@ function collectLinks() {
 }
 
 function markdownUnder(dir) {
-  const listed = execFileSync('git', ['ls-files', '-z', '--', `${dir}/*.md`, `${dir}/**/*.md`], { cwd: ROOT, encoding: 'utf8' });
+  const listed = execFileSync('git', ['ls-files', '-z', '--', `${dir}/*.md`, `${dir}/**/*.md`], { timeout: 30000, killSignal: 'SIGKILL', cwd: ROOT, encoding: 'utf8' });
   return listed.split('\0').filter((rel) => rel && !rel.startsWith('docs/notes/') && !rel.startsWith('docs/explorations/') && !rel.startsWith('docs/map/'));
 }
 

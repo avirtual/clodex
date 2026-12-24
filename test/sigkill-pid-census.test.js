@@ -41,7 +41,7 @@ const ROOT = path.join(__dirname, '..');
 // recycled, so it can intermittently signal a real unrelated process. A scan that
 // flagged fixtures would get the fixtures changed, which is the wrong direction.
 function sourceFiles() {
-  return execFileSync('git', ['ls-files', '*.js'], { cwd: ROOT, encoding: 'utf8' })
+  return execFileSync('git', ['ls-files', '*.js'], { timeout: 30000, killSignal: 'SIGKILL', cwd: ROOT, encoding: 'utf8' })
     .trim().split('\n')
     .filter((f) => f && !f.startsWith('test/') && !f.startsWith('cli/test/'));
 }

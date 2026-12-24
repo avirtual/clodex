@@ -12,12 +12,12 @@ const ROOT = path.join(__dirname, '..');
 const ALT_REFS = `core.alternateRefsCommand=git --git-dir="$1" for-each-ref --format='%(objectname)' #`;
 
 function hasGit() {
-  try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; }
+  try { execFileSync('git', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); return true; } catch { return false; }
 }
 
 function plantedRepo() {
   const repo = mkTmpRoot('clx-gitsafe-');
-  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
+  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   run('init', '-q');
   run('config', 'user.email', 't@t.co');
   run('config', 'user.name', 't');
@@ -150,9 +150,9 @@ test('a planted core.fsmonitor command does not run under safeGitArgs, and does 
   const marker = path.join(repo, '..', `${path.basename(repo)}-fsmonitor-ran`);
   run('config', 'core.fsmonitor', `touch '${marker}'; false`);
   try {
-    execFileSync('git', safeGitArgs(['-C', repo, 'status', '--porcelain']), { stdio: 'ignore' });
+    execFileSync('git', safeGitArgs(['-C', repo, 'status', '--porcelain']), { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     assert.strictEqual(fs.existsSync(marker), false, 'fsmonitor ran under safeGitArgs');
-    try { execFileSync('git', ['-C', repo, 'status', '--porcelain'], { stdio: 'ignore' }); } catch {}
+    try { execFileSync('git', ['-C', repo, 'status', '--porcelain'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); } catch {}
     if (!fs.existsSync(marker)) {
       console.log('# control skipped: this git did not invoke the core.fsmonitor hook on status');
       return;
@@ -169,10 +169,10 @@ test('a planted diff.external command does not run under safeGitArgs, and does w
   const marker = path.join(repo, '..', `${path.basename(repo)}-extdiff-ran`);
   run('config', 'diff.external', `sh -c "touch '${marker}'"`);
   try {
-    const out = execFileSync('git', safeGitArgs(['-C', repo, 'diff', 'HEAD', '--no-color', '--', 'README.md']), { encoding: 'utf8' });
+    const out = execFileSync('git', safeGitArgs(['-C', repo, 'diff', 'HEAD', '--no-color', '--', 'README.md']), { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
     assert.strictEqual(fs.existsSync(marker), false, 'diff.external ran under safeGitArgs');
     assert.match(out, /^\+b$/m);
-    try { execFileSync('git', ['-C', repo, 'diff', 'HEAD', '--', 'README.md'], { stdio: 'ignore' }); } catch {}
+    try { execFileSync('git', ['-C', repo, 'diff', 'HEAD', '--', 'README.md'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); } catch {}
     assert.strictEqual(fs.existsSync(marker), true, 'control: the planted diff.external runs on a raw diff');
   } finally {
     fs.rmSync(marker, { force: true });
@@ -186,10 +186,10 @@ test('a planted clean filter does not run under safeGitArgsFor, and does without
   run('config', 'filter.x.clean', `touch '${marker}'; cat`);
   fs.writeFileSync(path.join(repo, '.git', 'info', 'attributes'), 'README.md filter=x\n');
   try {
-    const out = execFileSync('git', await safeGitArgsFor(repo, ['diff', 'HEAD', '--no-color', '--', 'README.md']), { encoding: 'utf8' });
+    const out = execFileSync('git', await safeGitArgsFor(repo, ['diff', 'HEAD', '--no-color', '--', 'README.md']), { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
     assert.strictEqual(fs.existsSync(marker), false, 'the clean filter ran under safeGitArgsFor');
     assert.match(out, /^\+b$/m);
-    execFileSync('git', ['-C', repo, 'diff', 'HEAD', '--', 'README.md'], { stdio: 'ignore' });
+    execFileSync('git', ['-C', repo, 'diff', 'HEAD', '--', 'README.md'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     assert.strictEqual(fs.existsSync(marker), true, 'control: the planted clean filter runs on a raw diff');
   } finally {
     fs.rmSync(marker, { force: true });
@@ -202,7 +202,7 @@ test('a clean filter planted in a nested repo behind a gitlink does not run unde
   run('checkout', '--', 'README.md');
   const sub = path.join(repo, 'sub');
   const marker = path.join(repo, '..', `${path.basename(repo)}-nested-filter-ran`);
-  const runSub = (...a) => execFileSync('git', ['-C', sub, ...a], { stdio: 'ignore' });
+  const runSub = (...a) => execFileSync('git', ['-C', sub, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   fs.mkdirSync(sub);
   runSub('init', '-q');
   runSub('config', 'user.email', 't@t.co');
@@ -212,17 +212,17 @@ test('a clean filter planted in a nested repo behind a gitlink does not run unde
   runSub('commit', '-qm', 's');
   runSub('config', 'filter.evil.clean', `sh -c "touch '${marker}'; cat"`);
   fs.writeFileSync(path.join(sub, '.git', 'info', 'attributes'), '* filter=evil\n');
-  const head = execFileSync('git', ['-C', sub, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const head = execFileSync('git', ['-C', sub, 'rev-parse', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   run('update-index', '--add', '--cacheinfo', `160000,${head},sub`);
   run('commit', '-qm', 'sm');
   const later = new Date(Date.now() + 5000);
   fs.utimesSync(path.join(sub, 'f'), later, later);
   try {
-    execFileSync('git', await safeGitArgsFor(repo, ['status', '--porcelain=v1', '-z', '--branch']), { stdio: 'ignore' });
+    execFileSync('git', await safeGitArgsFor(repo, ['status', '--porcelain=v1', '-z', '--branch']), { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     assert.strictEqual(fs.existsSync(marker), false, 'the nested clean filter ran under safeGitArgsFor status');
-    execFileSync('git', await safeGitArgsFor(repo, ['diff', 'HEAD']), { stdio: 'ignore' });
+    execFileSync('git', await safeGitArgsFor(repo, ['diff', 'HEAD']), { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     assert.strictEqual(fs.existsSync(marker), false, 'the nested clean filter ran under safeGitArgsFor diff');
-    execFileSync('git', ['-C', repo, 'status', '--porcelain=v1'], { stdio: 'ignore' });
+    execFileSync('git', ['-C', repo, 'status', '--porcelain=v1'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     assert.strictEqual(fs.existsSync(marker), true, 'control: the nested clean filter runs on a raw status');
   } finally {
     fs.rmSync(marker, { force: true });
@@ -238,7 +238,7 @@ test('a filter driver named a=b makes safeGitArgsFor refuse, and runs without it
   try {
     await assert.rejects(safeGitArgsFor(repo, ['diff', 'HEAD', '--no-color', '--', 'README.md']), /contains "="/);
     assert.strictEqual(fs.existsSync(marker), false);
-    execFileSync('git', ['-C', repo, 'diff', 'HEAD', '--', 'README.md'], { stdio: 'ignore' });
+    execFileSync('git', ['-C', repo, 'diff', 'HEAD', '--', 'README.md'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     assert.strictEqual(fs.existsSync(marker), true, 'control: the a=b driver runs on a raw diff');
   } finally {
     fs.rmSync(marker, { force: true });
@@ -318,8 +318,8 @@ test('a planted core.alternateRefsCommand does not run on fetch under safeGitArg
   try {
     gitTry(await safeGitArgsFor(repo, ['fetch', 'origin']));
     assert.strictEqual(fs.existsSync(marker), false, 'core.alternateRefsCommand ran under safeGitArgsFor');
-    const altHead = execFileSync('git', ['-C', alt.repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-    const haves = execFileSync('git', await safeGitArgsFor(repo, ['rev-list', '--alternate-refs', '--no-walk']), { encoding: 'utf8' }).trim();
+    const altHead = execFileSync('git', ['-C', alt.repo, 'rev-parse', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
+    const haves = execFileSync('git', await safeGitArgsFor(repo, ['rev-list', '--alternate-refs', '--no-walk']), { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
     assert.strictEqual(haves, altHead, 'the pinned alternateRefsCommand still lists the alternate tips');
     origin.run('commit', '-qm', 'two', '--', 'README.md');
     gitTry(['-C', repo, 'fetch', 'origin']);
@@ -388,9 +388,9 @@ test('a partial clone does not lazily fetch through a planted remote uploadpack 
   up.run('config', 'uploadpack.allowFilter', 'true');
   const clone = () => {
     const seat = path.join(mkTmpRoot('clx-gitsafe-seat-'), 'seat');
-    execFileSync('git', ['clone', '-q', '--filter=blob:none', '--no-checkout', `file://${up.repo}`, seat], { stdio: 'ignore' });
+    execFileSync('git', ['clone', '-q', '--filter=blob:none', '--no-checkout', `file://${up.repo}`, seat], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     const marker = `${seat}-lazy-ran`;
-    execFileSync('git', ['-C', seat, 'config', 'remote.origin.uploadpack', `touch '${marker}'; git-upload-pack`], { stdio: 'ignore' });
+    execFileSync('git', ['-C', seat, 'config', 'remote.origin.uploadpack', `touch '${marker}'; git-upload-pack`], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     return { seat, marker };
   };
   const safe = clone();
@@ -407,12 +407,12 @@ test('a partial clone does not lazily fetch through a planted remote uploadpack 
 });
 
 function x509SignedHead(repo) {
-  const rev = (r) => execFileSync('git', ['-C', repo, 'rev-parse', r], { encoding: 'utf8' }).trim();
+  const rev = (r) => execFileSync('git', ['-C', repo, 'rev-parse', r], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   const parent = rev('HEAD');
   const body = `tree ${rev('HEAD^{tree}')}\nparent ${parent}\nauthor t <t@t.co> 1 +0000\ncommitter t <t@t.co> 1 +0000\n`
     + 'gpgsig -----BEGIN SIGNED MESSAGE-----\n MIIB\n -----END SIGNED MESSAGE-----\n\nsigned\n';
-  const signed = execFileSync('git', ['-C', repo, 'hash-object', '-t', 'commit', '-w', '--stdin'], { input: body, encoding: 'utf8' }).trim();
-  execFileSync('git', ['-C', repo, 'update-ref', 'HEAD', signed], { stdio: 'ignore' });
+  const signed = execFileSync('git', ['-C', repo, 'hash-object', '-t', 'commit', '-w', '--stdin'], { timeout: 30000, killSignal: 'SIGKILL', input: body, encoding: 'utf8' }).trim();
+  execFileSync('git', ['-C', repo, 'update-ref', 'HEAD', signed], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   return { parent, signed };
 }
 
@@ -437,10 +437,10 @@ test('a planted gpg.x509.program does not verify an incoming signed commit on pu
   if (!hasGit()) { t.skip('git not installed'); return; }
   const up = plantedRepo();
   const repo = mkTmpRoot('clx-gitsafe-');
-  execFileSync('git', ['clone', '-q', up.repo, repo], { stdio: 'ignore' });
+  execFileSync('git', ['clone', '-q', up.repo, repo], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   const { parent } = x509SignedHead(up.repo);
   const { marker, script } = markerScript(repo, 'x509');
-  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
+  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   run('config', 'gpg.format', 'x509');
   run('config', 'gpg.x509.program', script);
   run('config', 'merge.verifySignatures', 'true');
@@ -479,8 +479,8 @@ test('a clean filter defined only in the global config is not blanked and cleans
     await withGitConfigGlobal(globalFile, async () => {
       const argv = await safeGitArgsFor(repo, ['add', '--', 'f']);
       assert.deepStrictEqual(argv.filter((a) => a.startsWith('filter.')), []);
-      execFileSync('git', argv, { stdio: 'ignore' });
-      assert.strictEqual(execFileSync('git', ['-C', repo, 'show', ':f'], { encoding: 'utf8' }), 'HELLO\n');
+      execFileSync('git', argv, { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+      assert.strictEqual(execFileSync('git', ['-C', repo, 'show', ':f'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }), 'HELLO\n');
     });
   } finally {
     fs.rmSync(globalFile, { force: true });
@@ -498,9 +498,9 @@ test('a clean filter planted through the repo config\'s include.path is still bl
   try {
     const argv = await safeGitArgsFor(repo, ['diff', 'HEAD', '--no-color', '--', 'README.md']);
     assert.ok(argv.includes('filter.inc.clean='));
-    execFileSync('git', argv, { stdio: 'ignore' });
+    execFileSync('git', argv, { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     assert.strictEqual(fs.existsSync(marker), false, 'the included clean filter ran under safeGitArgsFor');
-    execFileSync('git', ['-C', repo, 'diff', 'HEAD', '--', 'README.md'], { stdio: 'ignore' });
+    execFileSync('git', ['-C', repo, 'diff', 'HEAD', '--', 'README.md'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     assert.strictEqual(fs.existsSync(marker), true, 'control: the included clean filter runs on a raw diff');
   } finally {
     fs.rmSync(marker, { force: true });

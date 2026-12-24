@@ -422,7 +422,7 @@ test('memory-viewer: a FIFO planted in the agent dir is refused without blocking
     try {
       writeUnit(root, 'clodex', 'mem-1-aaaaaa', { body: 'the control body' });
       const planted = path.join(root, 'clodex', 'planted.md');
-      execFileSync('mkfifo', [planted]);
+      execFileSync('mkfifo', [planted], { timeout: 30000, killSignal: 'SIGKILL' });
 
       const res = await host.dispatch('memory-viewer', 'units', ['clodex'], 'desktop');
 

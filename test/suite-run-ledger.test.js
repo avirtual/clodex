@@ -18,7 +18,7 @@ const RED = "const { test } = require('node:test');\n"
   + "test('a', () => {});\ntest('b', () => { throw new Error('red'); });\n";
 
 function git(root, args) {
-  return spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
+  return spawnSync('git', ['-C', root, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
 }
 
 function mkRunnerRoot(body = GREEN) {

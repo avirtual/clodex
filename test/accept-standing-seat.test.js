@@ -66,7 +66,7 @@ after(() => { if (SEED_DIR) { try { fsReal.rmSync(SEED_DIR, { recursive: true, f
 // commit master does not have.
 function buildRepo() {
   const dir = mkTmpRoot('clodex-t482-repo-');
-  const git = (args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  const git = (args) => execFileSync('git', ['-C', dir, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   git(['init', '-q', '-b', 'master']);
   git(['config', 'user.email', 't@t.t']);
   git(['config', 'user.name', 'T']);
@@ -248,7 +248,7 @@ function mkFixture(t, { gitWorktree: gwOverride = null } = {}) {
   // one. `ephemeral` is THE fact under test, so it is always passed explicitly.
   const worktreeSeat = (name, branch, { ephemeral, baseSha }) => {
     const wtPath = pathReal.join(osReal.tmpdir(), `clodex-t482-wt-${name}-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
-    execFileSync('git', ['-C', repoDir, 'worktree', 'add', '-q', wtPath, branch], { encoding: 'utf8' });
+    execFileSync('git', ['-C', repoDir, 'worktree', 'add', '-q', wtPath, branch], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
     tmpDirs.push(wtPath);
     persistence.upsert({ name, cwd: wtPath, ephemeral, worktree: { path: wtPath, branch, ...(baseSha ? { baseSha } : {}) } });
     seat(name, repoDir);
@@ -282,7 +282,7 @@ const accept = (f, id, note = '') => {
 
 const exists = (p) => fsReal.existsSync(p);
 const branches = (f) => execFileSync('git', ['-C', f.repoDir, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'],
-  { encoding: 'utf8' }).split('\n').map((s) => s.trim()).filter(Boolean);
+  { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).split('\n').map((s) => s.trim()).filter(Boolean);
 
 // ── the fixture itself ─────────────────────────────────────────────────────
 
@@ -499,16 +499,16 @@ test('t2024: a commit the seat lands after the merge answer keeps the branch', a
       const r = await realGw.revParse(cwd, ref);
       if (ref === 'landed' && wt && !late) {
         fsReal.writeFileSync(pathReal.join(wt, 'late.txt'), 'late\n');
-        execFileSync('git', ['-C', wt, 'add', 'late.txt']);
-        execFileSync('git', ['-C', wt, 'commit', '-qm', 'late']);
-        late = execFileSync('git', ['-C', wt, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+        execFileSync('git', ['-C', wt, 'add', 'late.txt'], { timeout: 30000, killSignal: 'SIGKILL' });
+        execFileSync('git', ['-C', wt, 'commit', '-qm', 'late'], { timeout: 30000, killSignal: 'SIGKILL' });
+        late = execFileSync('git', ['-C', wt, 'rev-parse', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
       }
       return r;
     },
   };
   const f = mkFixture(t, { gitWorktree: gw });
   f.seat('lead');
-  const judged = execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { encoding: 'utf8' }).trim();
+  const judged = execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   wt = f.worktreeSeat('team-hand-t1', 'landed', { ephemeral: true });
   doneTicket(f, { assignee: 'team-hand-t1', branch: 'landed' });
 
@@ -516,7 +516,7 @@ test('t2024: a commit the seat lands after the merge answer keeps the branch', a
 
   assert.ok(late && late !== judged, 'ENTER: the seat committed after the merge answer');
   assert.ok(branches(f).includes('landed'), 'the moved branch is kept');
-  assert.strictEqual(execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { encoding: 'utf8' }).trim(), late,
+  assert.strictEqual(execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim(), late,
     'at the commit the seat made');
   assert.match(msg, /branch landed was KEPT — it moved past/);
 });
@@ -531,16 +531,16 @@ test('t2024: a commit the seat lands inside the merge check keeps the branch at 
       const r = await realGw.isMerged(...a);
       if (wt && !late) {
         fsReal.writeFileSync(pathReal.join(wt, 'late.txt'), 'late\n');
-        execFileSync('git', ['-C', wt, 'add', 'late.txt']);
-        execFileSync('git', ['-C', wt, 'commit', '-qm', 'late']);
-        late = execFileSync('git', ['-C', wt, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+        execFileSync('git', ['-C', wt, 'add', 'late.txt'], { timeout: 30000, killSignal: 'SIGKILL' });
+        execFileSync('git', ['-C', wt, 'commit', '-qm', 'late'], { timeout: 30000, killSignal: 'SIGKILL' });
+        late = execFileSync('git', ['-C', wt, 'rev-parse', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
       }
       return r;
     },
   };
   const f = mkFixture(t, { gitWorktree: gw });
   f.seat('lead');
-  const judged = execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { encoding: 'utf8' }).trim();
+  const judged = execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   wt = f.worktreeSeat('team-hand-t1', 'landed', { ephemeral: true });
   doneTicket(f, { assignee: 'team-hand-t1', branch: 'landed' });
 
@@ -548,7 +548,7 @@ test('t2024: a commit the seat lands inside the merge check keeps the branch at 
 
   assert.ok(late && late !== judged, 'ENTER: the seat committed after the merge answer');
   assert.ok(branches(f).includes('landed'), 'the branch is kept');
-  assert.strictEqual(execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { encoding: 'utf8' }).trim(), late,
+  assert.strictEqual(execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim(), late,
     'at the commit the merge check never judged');
   assert.match(msg, /branch landed was KEPT — it moved past/);
 });
@@ -1242,9 +1242,9 @@ test('a demonstrably EMPTY branch is exempt from the veto — there is no work t
   f.seat('lead');
   // The recorded fork point IS the branch tip, which is what makes the 0 count
   // evidence of an empty branch rather than of an already-merged one.
-  const baseSha = execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { encoding: 'utf8' }).trim();
+  const baseSha = execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   const wt = pathReal.join(osReal.tmpdir(), `clodex-t536-wt-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
-  execFileSync('git', ['-C', f.repoDir, 'worktree', 'add', '-q', wt, 'landed'], { encoding: 'utf8' });
+  execFileSync('git', ['-C', f.repoDir, 'worktree', 'add', '-q', wt, 'landed'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   t.after(() => { try { fsReal.rmSync(wt, { recursive: true, force: true }); } catch {} });
   f.persistence.upsert({ name: 'team-hand-t1', cwd: wt, ephemeral: true, worktree: { path: wt, branch: 'landed', baseSha } });
   f.seat('team-hand-t1', f.repoDir);
@@ -1674,7 +1674,7 @@ const acceptSplit = async (f, id) => {
 test('t1473: an accept whose branch carried nothing replies at once and acks nothing', async (t) => {
   const f = mkFixture(t);
   f.seat('lead');
-  const baseSha = execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { encoding: 'utf8' }).trim();
+  const baseSha = execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   f.worktreeSeat('team-hand-t1', 'landed', { ephemeral: true, baseSha });
   doneTicket(f, { assignee: 'team-hand-t1', branch: 'landed' });
   const { replies, acks } = await acceptSplit(f, 't1');
@@ -1697,8 +1697,8 @@ test('t1473: an accept whose count is UNKNOWN replies at once and acks nothing',
 test('t1473: an accept that merged commits rides as an ack and replies nothing', async (t) => {
   const f = mkFixture(t);
   f.seat('lead');
-  const baseSha = execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { encoding: 'utf8' }).trim();
-  execFileSync('git', ['-C', f.repoDir, 'merge', '-q', '--ff-only', 'pending'], { encoding: 'utf8' });
+  const baseSha = execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
+  execFileSync('git', ['-C', f.repoDir, 'merge', '-q', '--ff-only', 'pending'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   const wt = f.worktreeSeat('team-hand-t1', 'pending', { ephemeral: true, baseSha });
   doneTicket(f, { assignee: 'team-hand-t1', branch: 'pending' });
   const { replies, acks } = await acceptSplit(f, 't1');
@@ -1746,11 +1746,11 @@ test('t2007: the close-out measures merged against the team trunk, not the root 
     gitWorktree: { ...realGw, isMerged: async (cwd, branch, base) => { seen.push(base); return { ok: true, merged: false, base }; } },
   });
   f.team.trunk = 'main';
-  execFileSync('git', ['-C', f.repoDir, 'checkout', '-q', '-b', 'integration'], { encoding: 'utf8' });
+  execFileSync('git', ['-C', f.repoDir, 'checkout', '-q', '-b', 'integration'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   f.seat('lead');
   f.worktreeSeat('team-hand-t1', 'landed', { ephemeral: true });
   doneTicket(f, { assignee: 'team-hand-t1', branch: 'landed' });
-  assert.strictEqual(execFileSync('git', ['-C', f.repoDir, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim(), 'integration',
+  assert.strictEqual(execFileSync('git', ['-C', f.repoDir, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim(), 'integration',
     'ENTER: the root checkout sits on a branch that is not the trunk');
 
   const msg = await accept(f, 't1');
@@ -1785,7 +1785,7 @@ test('t2007: the merged arm deletes the branch only at the sha judged merged', a
   const f = mkFixture(t, { gitWorktree: gw });
   f.seat('lead');
   f.worktreeSeat('team-hand-t1', 'landed', { ephemeral: true });
-  const judged = execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { encoding: 'utf8' }).trim();
+  const judged = execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'landed'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   doneTicket(f, { assignee: 'team-hand-t1', branch: 'landed' });
   await accept(f, 't1');
   assert.deepStrictEqual(calls, [{ branch: 'landed', sha: judged }], 'the merged arm deletes by compare-and-swap at the judged sha');
@@ -1836,7 +1836,7 @@ test('t2007: a green close-out leaves a one-shot seat that holds another started
   assert.strictEqual(f.one('t1').loopClosedOut, undefined, 'the loop close-out is not stamped');
 });
 
-const masterSha = (f) => execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'master'], { encoding: 'utf8' }).trim();
+const masterSha = (f) => execFileSync('git', ['-C', f.repoDir, 'rev-parse', 'master'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 
 const openTicket = (f, { id = 't1', assignee, branch, started = true }) => {
   f.tstore.save(f.team.root, [{
@@ -1988,7 +1988,7 @@ test('cancel: a minted seat with no worktree is archived, not destroyed', async 
   assert.strictEqual(out[0], 'ticket t1 cancelled — team-hand-t1 was a one-shot seat and was ARCHIVED (resumable; anything it left uncommitted is still in the checkout)');
 });
 
-const gitIn = (f, args) => execFileSync('git', ['-C', f.repoDir, ...args], { encoding: 'utf8' }).trim();
+const gitIn = (f, args) => execFileSync('git', ['-C', f.repoDir, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 const mergedEvents = (f) => (f.one('t1').events || []).filter((e) => e.kind === 'merged').map(({ at, ...e }) => e);
 
 test('an accept answering MERGE FAILED at "suite" records the lead\'s re-apply of the reverted merge as merged, once', async (t) => {
@@ -2016,7 +2016,7 @@ test('the merged event an accept answering MERGE FAILED records carries the trun
   gitIn(f, ['merge', '--no-ff', '-q', '-m', 'Merge t1', 'pending']);
   const merge = gitIn(f, ['rev-parse', 'HEAD']);
   gitIn(f, ['revert', '--no-edit', '-m', '1', merge]);
-  execFileSync('git', ['-C', f.repoDir, 'revert', '--no-edit', 'HEAD'], { encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' } });
+  execFileSync('git', ['-C', f.repoDir, 'revert', '--no-edit', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' } });
   f.worktreeSeat('team-hand-t1', 'pending', { ephemeral: true });
   doneTicket(f, { assignee: 'team-hand-t1', branch: 'pending', over: { mergeError: 'suite' } });
   await accept(f, 't1');

@@ -203,7 +203,7 @@ test('a real node-pty child is a DIRECT child of this process', opts, async () =
     const p = proc();
     assert.ok(p && p.pid > 0, 'ENTER: the pty must really have spawned, or the ppid below reads nothing');
 
-    const out = execFileSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' });
+    const out = execFileSync('ps', ['-axo', 'pid=,ppid='], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
     const row = out.split('\n').map((l) => l.trim().split(/\s+/))
       .find((f) => f.length === 2 && Number(f[0]) === p.pid);
     assert.ok(row, `the spawned pty (pid ${p.pid}) must appear in a ps snapshot — the reaper discovers it there`);

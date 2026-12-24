@@ -80,7 +80,7 @@ function fakeClock(startMs) {
 // actually taking whichever arm the stub was written to return.
 function buildRepo() {
   const dir = mkTmpRoot('clodex-t395-repo-');
-  const git = (args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  const git = (args) => execFileSync('git', ['-C', dir, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   git(['init', '-q', '-b', 'master']);
   git(['config', 'user.email', 't@t.t']);
   git(['config', 'user.name', 'T']);
@@ -105,7 +105,7 @@ initStores(mkTmpRoot('clodex-t395-ud-'), { log: console, registryDir: SEEDED_REG
 function mkRepo() {
   const dir = mkTmpRoot('clodex-t395-repo-');
   fsReal.cpSync(REPO_TEMPLATE, dir, { recursive: true });
-  const git = (args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  const git = (args) => execFileSync('git', ['-C', dir, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   return { dir, git };
 }
 

@@ -5,7 +5,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 function git(cwd, args, input) {
-  return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', input }).trim();
+  return execFileSync('git', ['-C', cwd, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', input }).trim();
 }
 
 function commitOnBranch(dir, branch, file, body) {

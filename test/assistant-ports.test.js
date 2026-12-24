@@ -287,10 +287,10 @@ test('the host tool shows the release facts of the job team checkout', async () 
 test('the release reads work through the real git in this checkout and in the main checkout it is linked to', async () => {
   const { execFile, execFileSync } = require('node:child_process');
   const here = path.join(__dirname, '..');
-  const common = path.resolve(here, execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: here, encoding: 'utf8' }).trim());
-  const rootCommit = execFileSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { cwd: here, encoding: 'utf8' }).trim().split('\n')[0];
+  const common = path.resolve(here, execFileSync('git', ['rev-parse', '--git-common-dir'], { timeout: 30000, killSignal: 'SIGKILL', cwd: here, encoding: 'utf8' }).trim());
+  const rootCommit = execFileSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', cwd: here, encoding: 'utf8' }).trim().split('\n')[0];
   let tagged = true;
-  try { execFileSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*', 'HEAD'], { cwd: here, stdio: 'ignore' }); } catch { tagged = false; }
+  try { execFileSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', cwd: here, stdio: 'ignore' }); } catch { tagged = false; }
   const roots = [...new Set([here, path.dirname(common)])];
   for (const root of roots) {
     const ports = createLocalPorts({

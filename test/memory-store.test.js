@@ -260,7 +260,7 @@ const fifoSkip = process.platform === 'win32'
 test('memoryStore: a FIFO planted beside a real unit is skipped and list() RETURNS', { skip: fifoSkip }, () => {
   const { store, dir } = tmpStore();
   const u = store.remember('alpha', { text: 'the control body' });
-  execFileSync('mkfifo', [path.join(dir, 'alpha', 'planted.md')]);
+  execFileSync('mkfifo', [path.join(dir, 'alpha', 'planted.md')], { timeout: 30000, killSignal: 'SIGKILL' });
 
   // The assertion that matters is that this line is ever reached: a blocking
   // read of a writerless FIFO never returns, and list() runs at agent boot.
@@ -279,7 +279,7 @@ test('memoryStore: _setFlag on a planted FIFO throws no unit', { skip: fifoSkip 
   const { store, dir } = tmpStore();
   const control = store.remember('alpha', { text: 'pin me' });
   const id = 'mem-9-fifo';
-  execFileSync('mkfifo', [path.join(dir, 'alpha', `${id}.md`)]);
+  execFileSync('mkfifo', [path.join(dir, 'alpha', `${id}.md`)], { timeout: 30000, killSignal: 'SIGKILL' });
 
   assert.throws(() => store.setPinned('alpha', id, true), /no unit mem-9-fifo/,
     'a refused open is the same miss as an absent file, and it must not block first');

@@ -19,14 +19,14 @@ const SHORT = 'pick up the thread: finish t9';
 const SEP = '\n\n---\n';
 
 function mkRepo(dir, subject = 'the base commit') {
-  const run = (...args) => execFileSync('git', ['-C', dir, ...args], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const run = (...args) => execFileSync('git', ['-C', dir, ...args], { timeout: 30000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'] });
   run('init', '-q', '-b', 'master');
   run('config', 'user.email', 't@example.com');
   run('config', 'user.name', 'T');
   fs.writeFileSync(path.join(dir, 'f.txt'), 'x');
   run('add', 'f.txt');
   run('commit', '-q', '-m', subject);
-  return String(execFileSync('git', ['-C', dir, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' })).trim();
+  return String(execFileSync('git', ['-C', dir, 'rev-parse', '--short', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' })).trim();
 }
 
 function mkSnap({ withTeam = true, repo = true, tickets = [], subject = 'the base commit', trunk } = {}) {

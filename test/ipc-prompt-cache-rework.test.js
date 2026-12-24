@@ -330,6 +330,7 @@ function runSessionStart(root, name, source) {
   fs.writeFileSync(transcript, '');
   const script = pathFor(root, name, 'hook');
   const r = require('child_process').spawnSync('/bin/bash', [script], {
+    timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf8',
     input: JSON.stringify({ transcript_path: transcript, source }),
   });
@@ -341,7 +342,7 @@ function runSessionStart(root, name, source) {
 // production (only the drain ever writes it).
 function runDrain(root, name) {
   const script = pathFor(root, name, 'ipcdeltaScript');
-  const r = require('child_process').spawnSync('/bin/bash', [script], { encoding: 'utf8' });
+  const r = require('child_process').spawnSync('/bin/bash', [script], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   assert.strictEqual(r.status, 0, `drain exited ${r.status}: ${r.stderr}`);
   return r.stdout.trim();
 }

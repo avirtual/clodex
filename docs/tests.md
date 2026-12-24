@@ -89,6 +89,15 @@ otherwise hangs the whole suite, not the one test. t1470 gave every hook spawn
 in `cli-hooks.test.js` a 30s SIGKILL timeout, so its ARG_MAX drain case now
 fails as one ETIMEDOUT test instead of stalling the run.
 
+`test/test-child-guard.test.js` requires a `timeout` on every `spawnSync`,
+`execFileSync` and `execSync` in `test/**/*.js`; its `NO_TIMEOUT_ALLOWED`
+counts only go down. It also requires a `process.execPath` child with its own
+`env` to spread `process.env` or use `scratchNodeEnv` from
+`test/lib/node-env.js`. The merge suite runs under Electron, where
+`process.execPath` is the app unless `ELECTRON_RUN_AS_NODE` is set: two
+`node-secrets.test.js` children built without it never exited, and an untimed
+`spawnSync` held the whole suite for 20 minutes.
+
 ## A slow test is timed on its own before it fails
 
 A test over six seconds fails the run unless `test/slow-tests.json` lists it; a slow

@@ -262,7 +262,7 @@ test('after a restart a dead hold is told once, to the team whose ticket it name
     fs.writeFileSync(path.join(h.home, 'teams', n, 'team.json'), JSON.stringify({ version: 3, lead: `${n}-lead`, root: h.root, roles: ROLES, trunk: 'main' }));
     seat(`${n}-lead`);
   }
-  const git = (...a) => execFileSync('git', ['-C', h.root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }).trim();
+  const git = (...a) => execFileSync('git', ['-C', h.root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'main');
   git('commit', '-q', '--allow-empty', '-m', 'base');
   const base = git('rev-parse', 'HEAD');

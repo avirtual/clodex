@@ -105,16 +105,16 @@ test('prStatus: a git repo with no PR reports prState "none" (groupable), not nu
   // for the branch (exit ≠ 0), which must map to 'none' — the distinction that
   // makes PR-grouping bucket unmerged branches correctly. Skipped without git.
   let hasGit = true;
-  try { require('child_process').execFileSync('git', ['--version'], { stdio: 'ignore' }); } catch { hasGit = false; }
+  try { require('child_process').execFileSync('git', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); } catch { hasGit = false; }
   if (!hasGit) return;
   const { execFileSync } = require('child_process');
   const repo = mkTmpRoot('clodex-pr-');
-  execFileSync('git', ['-C', repo, 'init', '-q'], { stdio: 'ignore' });
-  execFileSync('git', ['-C', repo, 'config', 'user.email', 't@t.co'], { stdio: 'ignore' });
-  execFileSync('git', ['-C', repo, 'config', 'user.name', 't'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'init', '-q'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'config', 'user.email', 't@t.co'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'config', 'user.name', 't'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   fs.writeFileSync(path.join(repo, 'f'), 'x');
-  execFileSync('git', ['-C', repo, 'add', '-A'], { stdio: 'ignore' });
-  execFileSync('git', ['-C', repo, 'commit', '-qm', 'i'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'add', '-A'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'commit', '-qm', 'i'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   const meta = createSessionMeta({ REGISTRY_DIR: tmpRegistry() });
   const r = await meta.prStatus(repo);
   assert.strictEqual(r.isRepo, true);

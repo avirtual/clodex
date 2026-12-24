@@ -168,7 +168,7 @@ test('lock: a lock left by a dead process is reclaimed, not waited on', () => {
   fs.writeFileSync(path.join(lock, 'pid'), '999999');
 
   const t0 = Date.now();
-  execFileSync('/bin/sh', [sh], { stdio: 'ignore' });
+  execFileSync('/bin/sh', [sh], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   const waited = Date.now() - t0;
   assert.ok(waited < 2000,
     `waited ${waited}ms on a lock held by a dead pid — a crashed run must not poison the next one`);
@@ -177,7 +177,7 @@ test('lock: a lock left by a dead process is reclaimed, not waited on', () => {
 
 test('lock: the lock is released when the run finishes', () => {
   const { dir, sh, lock } = mkHarness();
-  execFileSync('/bin/sh', [sh], { stdio: 'ignore' });
+  execFileSync('/bin/sh', [sh], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   assert.ok(!fs.existsSync(lock), 'a completed run leaves no lock behind');
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -222,7 +222,7 @@ test('lock: a staged lock dir left by a dead pid is swept before contending', ()
   const left = `${lock}.tmp-999999`;
   fs.mkdirSync(left);
   fs.writeFileSync(path.join(left, 'pid'), '999999');
-  execFileSync('/bin/sh', [sh], { stdio: 'ignore' });
+  execFileSync('/bin/sh', [sh], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   assert.ok(!fs.existsSync(left), 'a dead pid\'s staged dir must not accumulate');
   assert.deepStrictEqual(fs.readdirSync(dir).filter((f) => f.startsWith('.test-digest.lock')), [],
     'and the run leaves neither its own staged dir nor the lock');
@@ -324,7 +324,7 @@ function refusalFor(state, lastMs) {
   const sh = path.join(dir, 'drive.sh');
   fs.writeFileSync(sh,
     `#!/bin/sh\n${fn}\nLOCK="${lock}"\nLAST="${last}"\nwaited=30\nlock_refusal\n`, { mode: 0o755 });
-  const res = spawnSync('/bin/sh', [sh], { encoding: 'utf-8' });
+  const res = spawnSync('/bin/sh', [sh], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' });
   fs.rmSync(dir, { recursive: true, force: true });
   return (res.stderr || '').trim();
 }
@@ -424,7 +424,7 @@ function refusalAgainstFreshHolder(lastMs, etime) {
       const sh = path.join(dir, 'drive.sh');
       fs.writeFileSync(sh,
         `#!/bin/sh\n${fn}\nLOCK="${lock}"\nLAST="${last}"\nwaited=30\nlock_refusal\n`, { mode: 0o755 });
-      return (spawnSync('/bin/sh', [sh], { encoding: 'utf-8' }).stderr || '').trim();
+      return (spawnSync('/bin/sh', [sh], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }).stderr || '').trim();
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   } finally { holder.kill('SIGKILL'); }
 }
@@ -462,7 +462,7 @@ test('nap: a sane injected process age still shortens the wait', () => {
 test('etime_seconds: sane ages count, an age past 365 days is unknown', () => {
   const fn = shellFunction(fs.readFileSync(SCRIPT, 'utf-8'), 'etime_seconds');
   const secs = (v) => spawnSync('/bin/sh', ['-c', `${fn}\netime_seconds '${v}'`],
-    { encoding: 'utf-8' }).stdout;
+    { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }).stdout;
   assert.strictEqual(secs('1-00:00:00'), '86400\n');
   assert.strictEqual(secs('365-00:00:00'), '31536000\n');
   assert.strictEqual(secs('00:05'), '5\n');
@@ -1621,8 +1621,8 @@ function mkRepo() {
   const root = path.join(base, 'root');
   fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
   fs.copyFileSync(SCRIPT, path.join(root, 'scripts', 'test-digest.sh'));
-  const git = (...a) => execFileSync('git', ['-C', root, ...a], { stdio: 'ignore' });
-  execFileSync('git', ['init', '-q', '-b', 'main', root], { stdio: 'ignore' });
+  const git = (...a) => execFileSync('git', ['-C', root, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  execFileSync('git', ['init', '-q', '-b', 'main', root], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   git('config', 'user.email', 't@t');
   git('config', 'user.name', 't');
   git('add', '-A');
@@ -1910,7 +1910,7 @@ test('harness: withRetry retries ONLY a no-answer spawn, and returns a real answ
   let calls = 0;
   const answered = withRetry('fixture', () => {
     calls += 1;
-    return spawnSync('/bin/sh', ['-c', 'echo nope 1>&2; exit 3'], { encoding: 'utf-8' });
+    return spawnSync('/bin/sh', ['-c', 'echo nope 1>&2; exit 3'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' });
   });
   assert.strictEqual(calls, 1, 'a script that answered must be run ONCE, never retried');
   assert.strictEqual(answered.status, 3, 'and its real verdict must survive the wrapper');
@@ -1921,7 +1921,7 @@ test('harness: withRetry retries ONLY a no-answer spawn, and returns a real answ
     n += 1;
     return n === 1
       ? spawnSync('/bin/sh', ['-c', 'sleep 10'], { encoding: 'utf-8', timeout: 200 })
-      : spawnSync('/bin/sh', ['-c', 'echo ok 1>&2; exit 0'], { encoding: 'utf-8' });
+      : spawnSync('/bin/sh', ['-c', 'echo ok 1>&2; exit 0'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' });
   });
   assert.strictEqual(n, 2, 'a spawn that returned no answer must be retried exactly once');
   assert.strictEqual(recovered.status, 0, 'and the answer that did arrive is the one used');

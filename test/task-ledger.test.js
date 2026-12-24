@@ -23,6 +23,7 @@ const TRANSCRIPTS = path.join(FIXTURES, 'transcripts');
 
 function run(args = [], clodexHome = HOME) {
   return execFileSync(process.execPath, [SCRIPT, '--dir', TRANSCRIPTS, ...args], {
+    timeout: 30000, killSignal: 'SIGKILL',
     encoding: 'utf8',
     env: { ...process.env, CLODEX_HOME: clodexHome },
   });
@@ -159,7 +160,7 @@ test('task-ledger human output renders tiers, flags and notes', () => {
 });
 
 test('task-ledger --help exits 0', () => {
-  const text = execFileSync(process.execPath, [SCRIPT, '--help'], { encoding: 'utf8' });
+  const text = execFileSync(process.execPath, [SCRIPT, '--help'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   assert.match(text, /Usage: task-ledger\.js/);
 });
 
@@ -172,6 +173,7 @@ test('task-ledger: a flag is not a valid operand for a value-taking flag', () =>
     let err = null;
     try {
       execFileSync(process.execPath, [SCRIPT, ...args], {
+        timeout: 30000, killSignal: 'SIGKILL',
         encoding: 'utf8', stdio: 'pipe', env: { ...process.env, CLODEX_HOME: HOME },
       });
     } catch (e) { err = e; }

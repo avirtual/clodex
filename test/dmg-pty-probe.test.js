@@ -57,7 +57,7 @@ function runProbe(rc, { noApp = false } = {}) {
     PROBE_TEST_RC: String(rc),
   };
   if (noApp) env.PROBE_TEST_NO_APP = '1';
-  const r = spawnSync('bash', [PROBE, s.dmg], { env, encoding: 'utf-8' });
+  const r = spawnSync('bash', [PROBE, s.dmg], { timeout: 30000, killSignal: 'SIGKILL', env, encoding: 'utf-8' });
   const calls = fs.existsSync(s.log) ? fs.readFileSync(s.log, 'utf-8') : '';
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, calls, leftovers: fs.readdirSync(s.tmp) };
 }

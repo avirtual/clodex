@@ -29,7 +29,7 @@ async function mk({ host = os.hostname(), hostId = OWN_ID } = {}) {
   fs.mkdirSync(repo);
   fs.mkdirSync(home);
   fs.writeFileSync(path.join(home, 'host-id'), `${OWN_ID}\n`);
-  const g = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', stdio: 'pipe' });
+  const g = (...a) => execFileSync('git', a, { timeout: 30000, killSignal: 'SIGKILL', cwd: repo, encoding: 'utf8', stdio: 'pipe' });
   g('init', '-q', '-b', 'trunk');
   g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'base');
   const hold = testMergeHold({ now: () => T0, host, hostId });
@@ -38,7 +38,7 @@ async function mk({ host = os.hostname(), hostId = OWN_ID } = {}) {
   assert.ok(key.file.startsWith(`${repo}${path.sep}`), key.file);
   const run = (args = [], cwd = repo) => {
     const before = treeOf(base);
-    const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env: { ...process.env, CLODEX_HOME: home } });
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { timeout: 30000, killSignal: 'SIGKILL', cwd, encoding: 'utf8', env: { ...process.env, CLODEX_HOME: home } });
     assert.deepStrictEqual(treeOf(base), before, 'the check writes nothing');
     assert.strictEqual(r.stderr, '');
     return { code: r.status, out: r.stdout };

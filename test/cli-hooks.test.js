@@ -257,7 +257,7 @@ test('deny guards: a missing interpreter exits non-zero (not 2); a malformed pay
       nodeInterp: interp,
     }).setupClaudeHook('agent1');
     for (const key of ['bashGuardScript', 'pollGuardScript']) {
-      const r = cp.spawnSync(pathFor(REGISTRY_DIR, 'agent1', key), { input, env, encoding: 'utf8', ...HOOK_SPAWN });
+      const r = cp.spawnSync(pathFor(REGISTRY_DIR, 'agent1', key), { timeout: 30000, killSignal: 'SIGKILL', input, env, encoding: 'utf8', ...HOOK_SPAWN });
       if (ok) {
         assert.strictEqual(r.status, 0, key);
         assert.strictEqual(r.stdout, '', key);
@@ -615,7 +615,7 @@ test('pending drain (hook): unstamped entries deliver, and an unstamped SETUP de
 // is invisible from inside the seat — an absent roster reads as a team of one.
 function runSessionStart(REGISTRY_DIR, name, source) {
   const input = JSON.stringify({ transcript_path: path.join(REGISTRY_DIR, 't.jsonl'), source });
-  return cp.execFileSync('bash', [pathFor(REGISTRY_DIR, name, 'hook')], { ...HOOK_SPAWN, input, encoding: 'utf-8' });
+  return cp.execFileSync('bash', [pathFor(REGISTRY_DIR, name, 'hook')], { timeout: 30000, killSignal: 'SIGKILL', ...HOOK_SPAWN, input, encoding: 'utf-8' });
 }
 
 test('SessionStart: a compact, a startup and a resume each append their line to the attention file; a clear appends nothing', () => {
@@ -821,7 +821,7 @@ test('the selection drain claims by rename, consumes, and emits UserPromptSubmit
   // Two clicks between submits, as the queue is written.
   fs.writeFileSync(queuePath,
     `${JSON.stringify({ text: 'FIRST BLOCK' })}\n${JSON.stringify({ text: 'SECOND BLOCK' })}\n`);
-  const out = cp.execFileSync('bash', [scriptPath], { ...HOOK_SPAWN, encoding: 'utf-8' });
+  const out = cp.execFileSync('bash', [scriptPath], { timeout: 30000, killSignal: 'SIGKILL', ...HOOK_SPAWN, encoding: 'utf-8' });
   const parsed = JSON.parse(out);
   assert.strictEqual(parsed.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
   const ctx = parsed.hookSpecificOutput.additionalContext;
@@ -832,7 +832,7 @@ test('the selection drain claims by rename, consumes, and emits UserPromptSubmit
   // Consumed: a second submit with nothing new must deliver nothing, or the
   // same block accretes in the transcript every turn.
   assert.ok(!fs.existsSync(queuePath), 'the queue file is gone after the drain');
-  assert.strictEqual(cp.execFileSync('bash', [scriptPath], { ...HOOK_SPAWN, encoding: 'utf-8' }), '',
+  assert.strictEqual(cp.execFileSync('bash', [scriptPath], { timeout: 30000, killSignal: 'SIGKILL', ...HOOK_SPAWN, encoding: 'utf-8' }), '',
     'an empty queue produces no output at all');
 });
 
@@ -844,7 +844,7 @@ test('the selection drain skips an unparseable line and delivers the rest', () =
   const scriptPath = pathFor(REGISTRY_DIR, 'agent1', 'selectionScript');
   fs.writeFileSync(pathFor(REGISTRY_DIR, 'agent1', 'selection'),
     `${JSON.stringify({ text: 'GOOD ONE' })}\n{ not json\n${JSON.stringify({ text: 'GOOD TWO' })}\n`);
-  const ctx = JSON.parse(cp.execFileSync('bash', [scriptPath], { ...HOOK_SPAWN, encoding: 'utf-8' }))
+  const ctx = JSON.parse(cp.execFileSync('bash', [scriptPath], { timeout: 30000, killSignal: 'SIGKILL', ...HOOK_SPAWN, encoding: 'utf-8' }))
     .hookSpecificOutput.additionalContext;
   assert.match(ctx, /GOOD ONE/, 'ENTER: the drain ran and delivered');
   assert.match(ctx, /GOOD TWO/, 'the line after the corrupt one still arrived');
@@ -1026,7 +1026,7 @@ test('the console hook spools raw hook JSON per record and spawns no interpreter
     error: 'Exit code 1\n', is_interrupt: false, duration_ms: 3,
   });
   for (const payload of [ok, bad]) {
-    const r = cp.spawnSync('bash', [scriptPath], { ...HOOK_SPAWN, input: payload, encoding: 'utf-8' });
+    const r = cp.spawnSync('bash', [scriptPath], { timeout: 30000, killSignal: 'SIGKILL', ...HOOK_SPAWN, input: payload, encoding: 'utf-8' });
     assert.ifError(r.error);
     assert.strictEqual(r.status, 0, `the hook must exit 0, got ${r.status}: ${r.stderr}`);
     assert.strictEqual(r.stdout, '', 'it returns nothing to the CLI — it is a writer, not a drain');
@@ -1134,6 +1134,7 @@ test('the console hook survives a `date` with no %N extension', () => {
   ].join('\n'), { mode: 0o755 });
 
   const r = cp.spawnSync('bash', [scriptPath], {
+    timeout: 30000, killSignal: 'SIGKILL',
     ...HOOK_SPAWN,
     input: JSON.stringify({
       hook_event_name: 'PostToolUse', tool_name: 'Bash',
@@ -1199,6 +1200,7 @@ test('the console hook reaps an ORPHANED spool but spares a live writer\'s', () 
   fs.writeFileSync(live, '{"still":');
 
   const r = cp.spawnSync('bash', [scriptPath], {
+    timeout: 30000, killSignal: 'SIGKILL',
     ...HOOK_SPAWN,
     input: JSON.stringify({
       hook_event_name: 'PostToolUse', tool_name: 'Bash',
@@ -1241,6 +1243,7 @@ test('the console hook prunes the OLDEST records past its cap', () => {
   assert.ok(fs.existsSync(path.join(dir, oldest)), 'ENTER: the oldest record is present before the prune');
 
   const r = cp.spawnSync('bash', [scriptPath], {
+    timeout: 30000, killSignal: 'SIGKILL',
     ...HOOK_SPAWN,
     input: JSON.stringify({
       hook_event_name: 'PostToolUse', tool_name: 'Bash',
@@ -1335,6 +1338,7 @@ test('the guard is generated, runs on every seat, gates git-add on CLODEX_TICKET
     tool_input: { command: 'git add -A' },
   });
   const unticketed = cp.spawnSync('bash', [guardPath], {
+    timeout: 30000, killSignal: 'SIGKILL',
     ...HOOK_SPAWN,
     input: payload, encoding: 'utf-8',
     env: { ...process.env, CLODEX_TICKET: '' },
@@ -1372,7 +1376,7 @@ test('the live observer emits nothing, exits 0, and records the call it is about
   // path of every Bash call; this hook does spawn one, so it only earns that
   // cost while a pane is actually reading. Unwatched is the common case.
   fs.mkdirSync(livePath, { recursive: true });
-  const cold = cp.spawnSync('bash', [scriptPath], { ...HOOK_SPAWN, input: payload, encoding: 'utf-8' });
+  const cold = cp.spawnSync('bash', [scriptPath], { timeout: 30000, killSignal: 'SIGKILL', ...HOOK_SPAWN, input: payload, encoding: 'utf-8' });
   assert.ifError(cold.error);
   assert.strictEqual(cold.status, 0, 'still exits 0 when nothing is watching');
   assert.deepStrictEqual(fs.readdirSync(livePath), [],
@@ -1380,7 +1384,7 @@ test('the live observer emits nothing, exits 0, and records the call it is about
 
   // WATCHING: the main side touches the sentinel while a pane reads.
   fs.writeFileSync(path.join(livePath, '.watching'), '');
-  const r = cp.spawnSync('bash', [scriptPath], { ...HOOK_SPAWN, input: payload, encoding: 'utf-8' });
+  const r = cp.spawnSync('bash', [scriptPath], { timeout: 30000, killSignal: 'SIGKILL', ...HOOK_SPAWN, input: payload, encoding: 'utf-8' });
   assert.ifError(r.error);
   assert.strictEqual(r.status, 0, `the observer must exit 0, got ${r.status}: ${r.stderr}`);
   assert.strictEqual(r.stdout, '',
@@ -1412,7 +1416,7 @@ test('a malformed hook payload leaves the observer silent and successful', () =>
   fs.writeFileSync(path.join(livePath, '.watching'), '');
 
   for (const input of ['', 'not json at all', '{"tool_name":"Bash"}', '{]']) {
-    const r = cp.spawnSync('bash', [scriptPath], { ...HOOK_SPAWN, input, encoding: 'utf-8' });
+    const r = cp.spawnSync('bash', [scriptPath], { timeout: 30000, killSignal: 'SIGKILL', ...HOOK_SPAWN, input, encoding: 'utf-8' });
     assert.ifError(r.error);
     assert.strictEqual(r.status, 0, `exit 0 on ${JSON.stringify(input)}, got ${r.status}`);
     assert.strictEqual(r.stdout, '', `silent on ${JSON.stringify(input)}`);
@@ -1689,7 +1693,7 @@ fs.writeFileSync(path.join(l, 'm1.json'), JSON.stringify({ text: 'pre-nonce own-
   const script = path.join(work, 'pending.sh');
   fs.writeFileSync(script, src.replace('-e "$JS"', `-r ${JSON.stringify(preload)} -e "$JS"`));
   fs.mkdirSync(path.join(REGISTRY_DIR, 'pending', 'a'), { recursive: true });
-  const out = cp.execFileSync('bash', [script], { ...HOOK_SPAWN, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }) }).toString();
+  const out = cp.execFileSync('bash', [script], { timeout: 30000, killSignal: 'SIGKILL', ...HOOK_SPAWN, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }) }).toString();
   assert.match(JSON.parse(out).hookSpecificOutput.additionalContext, /stale own-pid/);
   assert.match(JSON.parse(out).hookSpecificOutput.additionalContext, /pre-nonce own-pid/);
   assert.deepStrictEqual(fs.readdirSync(claims), []);
@@ -1754,7 +1758,7 @@ fs.renameSync = function (src, dest) {
   assert.ok(src.includes('-e "$JS"'), 'ENTER: the hook runs its drain inline');
   const script = path.join(work, 'pending.sh');
   fs.writeFileSync(script, src.replace('-e "$JS"', `-r ${JSON.stringify(preload)} -e "$JS"`));
-  const out = cp.execFileSync('bash', [script], { ...HOOK_SPAWN, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }) }).toString();
+  const out = cp.execFileSync('bash', [script], { timeout: 30000, killSignal: 'SIGKILL', ...HOOK_SPAWN, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }) }).toString();
   assert.match(JSON.parse(out).hookSpecificOutput.additionalContext, /parked long ago/);
   return JSON.parse(fs.readFileSync(log, 'utf-8'));
 }
@@ -1789,7 +1793,7 @@ test('SessionStart hook: the digest is emitted even when the input carries no tr
   h.setupClaudeHook('nt');
   assert.match(fs.readFileSync(pathFor(REGISTRY_DIR, 'nt', 'hookDigest'), 'utf-8'), /named 'nt'/);
   const out = cp.execFileSync('bash', [pathFor(REGISTRY_DIR, 'nt', 'hook')],
-    { ...HOOK_SPAWN, input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }), encoding: 'utf-8' });
+    { timeout: 30000, killSignal: 'SIGKILL', ...HOOK_SPAWN, input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }), encoding: 'utf-8' });
   assert.match(JSON.parse(out).hookSpecificOutput.additionalContext, /named 'nt'/);
 });
 
@@ -1803,6 +1807,7 @@ test('SessionStart hook: the digest is emitted even when the transcript relink f
   try {
     assert.throws(() => fs.writeFileSync(path.join(runDir, 'probe'), ''));
     out = cp.execFileSync('bash', [pathFor(REGISTRY_DIR, 'rl', 'hook')], {
+      timeout: 30000, killSignal: 'SIGKILL',
       ...HOOK_SPAWN,
       input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', transcript_path: path.join(REGISTRY_DIR, 't.jsonl') }),
       encoding: 'utf-8',
@@ -1815,6 +1820,7 @@ test('SessionStart hook: the digest is emitted even when the transcript relink f
 
 function runCodexHook(REGISTRY_DIR, name, input) {
   return cp.execFileSync('bash', [path.join(REGISTRY_DIR, 'codex-session-hook.sh')], {
+    timeout: 30000, killSignal: 'SIGKILL',
     ...HOOK_SPAWN,
     input, encoding: 'utf-8', env: { ...process.env, WB_WRAP_NAME: name },
   });
@@ -1969,6 +1975,7 @@ function runIdent(REGISTRY_DIR, payload, env = { CLODEX_INTENT_CRED: ICRED }) {
   const base = { ...process.env };
   delete base.CLODEX_INTENT_CRED;
   const r = cp.spawnSync('bash', [pathFor(REGISTRY_DIR, 'agent1', 'identScript')], {
+    timeout: 30000, killSignal: 'SIGKILL',
     ...HOOK_SPAWN, input: JSON.stringify(payload), encoding: 'utf-8', env: { ...base, ...env },
   });
   assert.strictEqual(r.status, 0, r.stderr);
@@ -2198,7 +2205,7 @@ function subqSeat() {
 }
 
 function runSubq(R, payload) {
-  return cp.execFileSync('bash', [pathFor(R, 'agent1', 'subqScript')], { ...HOOK_SPAWN, input: JSON.stringify(payload), encoding: 'utf-8' });
+  return cp.execFileSync('bash', [pathFor(R, 'agent1', 'subqScript')], { timeout: 30000, killSignal: 'SIGKILL', ...HOOK_SPAWN, input: JSON.stringify(payload), encoding: 'utf-8' });
 }
 
 const receipts = (dir) => fs.readFileSync(path.join(dir, 'receipts.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));

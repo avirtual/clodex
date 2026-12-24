@@ -192,7 +192,7 @@ test('a base that is no longer an ancestor escalates, and nothing is merged', as
   commitOnBranch(repo.dir, 'tl-1', 'work.txt', 'the work\n');
   // A real sha reachable from nothing on tl-1 — the post-rebase state where the
   // tree the review was written against is gone.
-  const orphan = execFileSync('git', ['-C', repo.dir, 'commit-tree', `${repo.baseSha}^{tree}`, '-m', 'orphan'], { encoding: 'utf8' }).trim();
+  const orphan = execFileSync('git', ['-C', repo.dir, 'commit-tree', `${repo.baseSha}^{tree}`, '-m', 'orphan'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   const f = mkMerge({ repo, ticketOver: { worktree: { path: pathReal.join(repo.dir, 'wt'), branch: 'tl-1', baseSha: orphan } } });
   const before = f.masterHead();
 
@@ -360,7 +360,7 @@ test('t698: a CHANGELOG-only adjacent-insert conflict is unioned, landed, and na
   let probe = '';
   try {
     execFileSync('git', ['-C', repo.dir, 'merge', '--no-ff', '--no-edit', '-m', 'probe', 'tl-1'],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     assert.fail('ENTER: git merged cleanly — there was no conflict to union');
   } catch (e) {
     probe = `${e.stdout || ''}${e.stderr || ''}`;

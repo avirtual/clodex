@@ -438,6 +438,7 @@ const OWN_TREE_READERS = [
     'test/engine-isolation.test.js',
     'test/own-tree-readers.test.js',
     'test/real-os-session-deps.test.js',
+    'test/test-child-guard.test.js',
     'test/test-client-literal-address.test.js',
     'test/test-kill-guard.test.js',
   ]],

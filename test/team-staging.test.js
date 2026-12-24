@@ -16,7 +16,7 @@ const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 
 const ENV = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' };
 const IDENT = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false'];
-const g = (dir, ...args) => execFileSync('git', ['-C', dir, ...IDENT, ...args], { encoding: 'utf8', env: ENV }).trim();
+const g = (dir, ...args) => execFileSync('git', ['-C', dir, ...IDENT, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', env: ENV }).trim();
 
 const MASTER_SHA = 'd7c4dfb71889e135f365b8c4fb31d44809361933';
 const STAGE_SHA = '1146e8265055c4a436365eba2f58c17e5e1fefc9';

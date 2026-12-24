@@ -250,7 +250,7 @@ test('the notice drain claims by rename, consumes, and emits one UserPromptSubmi
   enqueueNotice(root, 'agent1', 'NOTICE ALPHA');
   enqueueNotice(root, 'agent1', 'NOTICE BETA');
 
-  const out = cp.execFileSync('bash', [scriptPath], { encoding: 'utf-8' });
+  const out = cp.execFileSync('bash', [scriptPath], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' });
   const parsed = JSON.parse(out);
   assert.strictEqual(parsed.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
   const ctx = parsed.hookSpecificOutput.additionalContext;
@@ -262,7 +262,7 @@ test('the notice drain claims by rename, consumes, and emits one UserPromptSubmi
   // the other tier and must stay a separate mechanism — a shared drain would
   // silently downgrade it.)
   assert.ok(!fs.existsSync(noticePath(root, 'agent1')), 'the queue file is gone after the drain');
-  assert.strictEqual(cp.execFileSync('bash', [scriptPath], { encoding: 'utf-8' }), '',
+  assert.strictEqual(cp.execFileSync('bash', [scriptPath], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }), '',
     'an empty queue produces no output at all');
 });
 
@@ -283,7 +283,7 @@ test('the drain drops entries past the horizon and delivers the rest', () => {
   enqueueNotice(root, 'agent1', 'STILL RELEVANT', now - 60_000);
   assert.strictEqual(lines(root, 'agent1').length, 2, 'ENTER: both are on disk, so the drop below is the drain\'s doing');
 
-  const ctx = JSON.parse(cp.execFileSync('bash', [scriptPath], { encoding: 'utf-8' }))
+  const ctx = JSON.parse(cp.execFileSync('bash', [scriptPath], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }))
     .hookSpecificOutput.additionalContext;
   assert.match(ctx, /STILL RELEVANT/, 'ENTER: the drain delivered');
   assert.doesNotMatch(ctx, /MONTH OLD/,
@@ -300,7 +300,7 @@ test('a queue of ONLY stale entries produces no output, and is still consumed', 
   const scriptPath = pathFor(root, 'agent1', 'noticeScript');
   enqueueNotice(root, 'agent1', 'ANCIENT', Date.now() - NOTICE_MAX_AGE_MS - 1);
   assert.strictEqual(lines(root, 'agent1').length, 1, 'ENTER: there is something to drop');
-  assert.strictEqual(cp.execFileSync('bash', [scriptPath], { encoding: 'utf-8' }), '',
+  assert.strictEqual(cp.execFileSync('bash', [scriptPath], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }), '',
     'no additionalContext at all rather than an empty block');
   assert.ok(!fs.existsSync(noticePath(root, 'agent1')),
     'still consumed: leaving stale entries behind would re-scan them on every submit forever');
@@ -313,7 +313,7 @@ test('the drain skips an unparseable line and delivers the rest', () => {
   enqueueNotice(root, 'agent1', 'KEEP ONE');
   fs.appendFileSync(noticePath(root, 'agent1'), '{ not json\n');
   enqueueNotice(root, 'agent1', 'KEEP TWO');
-  const ctx = JSON.parse(cp.execFileSync('bash', [scriptPath], { encoding: 'utf-8' }))
+  const ctx = JSON.parse(cp.execFileSync('bash', [scriptPath], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }))
     .hookSpecificOutput.additionalContext;
   assert.match(ctx, /KEEP ONE/, 'ENTER: the drain ran and delivered');
   assert.match(ctx, /KEEP TWO/, 'the line after the corrupt one still arrived');

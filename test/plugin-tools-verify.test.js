@@ -31,7 +31,7 @@ const VERIFY_ENV = { ...process.env, TMPDIR: VERIFY_TMP };
 // subject before anything is asserted.
 function runVerify(dir) {
   try {
-    const out = execFileSync(process.execPath, [VERIFY, dir], { encoding: 'utf8', cwd: REPO, env: VERIFY_ENV });
+    const out = execFileSync(process.execPath, [VERIFY, dir], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', cwd: REPO, env: VERIFY_ENV });
     return { code: 0, out };
   } catch (e) {
     return { code: e.status, out: String(e.stdout || '') };

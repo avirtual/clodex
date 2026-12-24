@@ -91,7 +91,7 @@ test('closed door: the plugin event bus and peers never get the event — it doe
   assert.deepStrictEqual(broadcastChannels, []);
   let out = '';
   try {
-    out = execFileSync('git', ['grep', '-l', '-E', 'messages:changed|MESSAGES_CHANGED|_broadcastToMessageReaders', '--', '*.js', ':!test/**'], { cwd: REPO, encoding: 'utf8' });
+    out = execFileSync('git', ['grep', '-l', '-E', 'messages:changed|MESSAGES_CHANGED|_broadcastToMessageReaders', '--', '*.js', ':!test/**'], { timeout: 30000, killSignal: 'SIGKILL', cwd: REPO, encoding: 'utf8' });
   } catch (e) { if (e.status !== 1) throw e; }
   assert.deepStrictEqual(out.split('\n').filter(Boolean).sort(), ['api-contract.js', 'dm-store.js', 'engine.js', 'session-manager.js']);
   assert.ok(src('engine.js').includes('}), (m) => manager._broadcastToMessageReaders(MESSAGES_CHANGED, m));'));

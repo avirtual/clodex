@@ -12,7 +12,7 @@ const SCRIPT = path.join(__dirname, '..', 'scripts', 'tmp-sweep.sh');
 function userTempDir() {
   if (process.platform !== 'darwin') return null;
   try {
-    return cp.execFileSync('getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8' }).trim().replace(/\/+$/, '') || null;
+    return cp.execFileSync('getconf', ['DARWIN_USER_TEMP_DIR'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim().replace(/\/+$/, '') || null;
   } catch {
     return null;
   }
@@ -54,6 +54,7 @@ function suite(parent) {
 
 function run(parent, args = []) {
   return cp.spawnSync('bash', [SCRIPT, ...args], {
+    timeout: 30000, killSignal: 'SIGKILL',
     env: { ...process.env, TMPDIR: parent }, encoding: 'utf8',
   });
 }
@@ -193,11 +194,12 @@ gated('a root that cannot be removed is reported, not fatal, and the rest of the
 
 test('tmp-sweep.sh refuses a TMPDIR that is not a per-user temp dir, and refuses an age of zero', () => {
   const run = (env, args = []) => cp.spawnSync('bash', [SCRIPT, ...args], {
+    timeout: 30000, killSignal: 'SIGKILL',
     env: { ...process.env, ...env }, encoding: 'utf8',
   });
   const noTmp = { ...process.env };
   delete noTmp.TMPDIR;
-  const unset = cp.spawnSync('bash', [SCRIPT], { env: noTmp, encoding: 'utf8' });
+  const unset = cp.spawnSync('bash', [SCRIPT], { timeout: 30000, killSignal: 'SIGKILL', env: noTmp, encoding: 'utf8' });
   assert.strictEqual(unset.status, 2, 'an unset TMPDIR must refuse, not guess');
   assert.match(unset.stderr, /TMPDIR is unset/);
 

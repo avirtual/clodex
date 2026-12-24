@@ -12,12 +12,12 @@ const wt = require('../git-worktree');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 function gitAvailable() {
-  try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; }
+  try { execFileSync('git', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); return true; } catch { return false; }
 }
 
 function makeRepo() {
   const dir = mkTmpRoot('clodex-wt-');
-  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
+  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   run('init', '-q', '-b', 'master');
   run('config', 'user.email', 't@example.com');
   run('config', 'user.name', 'Test');
@@ -50,7 +50,7 @@ test('createWorktree: makes a new branch + dir, removeWorktree tears it down', {
 });
 
 function branchList(repo, branch) {
-  return execFileSync('git', ['-C', repo, 'branch', '--list', branch], { encoding: 'utf8' }).trim();
+  return execFileSync('git', ['-C', repo, 'branch', '--list', branch], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 }
 
 test('removeWorktree: deleteBranch drops the branch createWorktree minted', { skip: !gitAvailable() }, async () => {
@@ -109,7 +109,7 @@ test('removeWorktree: an unmerged branch is kept and the refusal is reported', {
   const repo = makeRepo();
   const r = await wt.createWorktree(repo, 'agent/unmerged');
   assert.strictEqual(r.ok, true, r.error);
-  const run = (...a) => execFileSync('git', ['-C', r.path, ...a], { stdio: 'ignore' });
+  const run = (...a) => execFileSync('git', ['-C', r.path, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   fs.writeFileSync(path.join(r.path, 'b.txt'), 'work\n');
   run('add', '-A');
   run('commit', '-qm', 'unmerged work');
@@ -164,14 +164,14 @@ test("removeWorktree's failure path prunes the repo's stale admin entries", { sk
   const b = await wt.createWorktree(repo, 'b');
   assert.strictEqual(a.ok && b.ok, true);
   fs.rmSync(b.path, { recursive: true, force: true });
-  execFileSync('git', ['-C', repo, 'worktree', 'lock', a.path], { stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'worktree', 'lock', a.path], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   try {
     const rm = await wt.removeWorktree(a.path);
     assert.strictEqual(rm.ok, false, 'ENTER: the locked tree refuses removal');
     assert.match(rm.error, /locked/);
     assert.strictEqual((await wt.listWorktrees(repo)).worktrees.some((w) => w.branch === 'b'), false);
   } finally {
-    execFileSync('git', ['-C', repo, 'worktree', 'unlock', a.path], { stdio: 'ignore' });
+    execFileSync('git', ['-C', repo, 'worktree', 'unlock', a.path], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     await wt.removeWorktree(a.path);
   }
 });
@@ -237,7 +237,7 @@ test('listWorktrees: non-repo → ok:false', { skip: !gitAvailable() }, async ()
 
 test('repoInfo: reports default branch + branch list for a repo, isRepo:false otherwise', { skip: !gitAvailable() }, async () => {
   const repo = makeRepo();
-  execFileSync('git', ['-C', repo, 'branch', 'dev'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'branch', 'dev'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   const info = await wt.repoInfo(repo);
   assert.strictEqual(info.isRepo, true);
   assert.ok(['main', 'master'].includes(info.defaultBranch), `default is main/master: ${info.defaultBranch}`);
@@ -252,14 +252,14 @@ test('repoInfo: reports default branch + branch list for a repo, isRepo:false ot
 
 test('createWorktree: forks the new branch from an explicit base ref', { skip: !gitAvailable() }, async () => {
   const repo = makeRepo();
-  const initial = execFileSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim();
+  const initial = execFileSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   // Put a distinguishing commit on a `base` branch; the new worktree off it
   // should contain that file, proving the base was honored.
-  execFileSync('git', ['-C', repo, 'checkout', '-q', '-b', 'base'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'checkout', '-q', '-b', 'base'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   fs.writeFileSync(path.join(repo, 'only-on-base.txt'), 'x\n');
-  execFileSync('git', ['-C', repo, 'add', '-A'], { stdio: 'ignore' });
-  execFileSync('git', ['-C', repo, 'commit', '-qm', 'base commit'], { stdio: 'ignore' });
-  execFileSync('git', ['-C', repo, 'checkout', '-q', initial], { stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'add', '-A'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'commit', '-qm', 'base commit'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'checkout', '-q', initial], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
 
   const r = await wt.createWorktree(repo, 'agent/from-base', { base: 'base' });
   assert.strictEqual(r.ok, true, r.error);
@@ -279,7 +279,7 @@ test('createWorktree: rejects a base ref that does not exist', { skip: !gitAvail
 // worktrees minted for tickets that closed having produced nothing.
 test('commitsOnBranch counts a branch\'s own commits against its fork point', { skip: !gitAvailable() }, async () => {
   const repo = makeRepo();
-  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
+  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
 
   const made = await wt.createWorktree(repo, 't900');
   assert.equal(made.ok, true);
@@ -290,7 +290,7 @@ test('commitsOnBranch counts a branch\'s own commits against its fork point', { 
   const fresh = await wt.commitsOnBranch(repo, 't900');
   assert.deepEqual([fresh.ok, fresh.count], [true, 0]);
 
-  const runWt = (...a) => execFileSync('git', ['-C', made.path, ...a], { stdio: 'ignore' });
+  const runWt = (...a) => execFileSync('git', ['-C', made.path, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   fs.writeFileSync(path.join(made.path, 'b.txt'), 'work\n');
   runWt('add', '-A');
   runWt('commit', '-qm', 'ticket work');
@@ -316,8 +316,8 @@ test('commitsOnBranch counts a branch\'s own commits against its fork point', { 
 // idle ticket look productive.
 test('commitsOnBranch never counts against the main checkout\'s live HEAD', { skip: !gitAvailable() }, async () => {
   const repo = makeRepo();
-  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
-  const forkSha = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  const forkSha = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 
   const made = await wt.createWorktree(repo, 't901');
   assert.equal(made.ok, true, made.error);
@@ -326,7 +326,7 @@ test('commitsOnBranch never counts against the main checkout\'s live HEAD', { sk
   // about the SHA it is named for.
   assert.equal(made.baseSha, forkSha, 'createWorktree must return the fork SHA it branched from');
 
-  const runWt = (...a) => execFileSync('git', ['-C', made.path, ...a], { stdio: 'ignore' });
+  const runWt = (...a) => execFileSync('git', ['-C', made.path, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   fs.writeFileSync(path.join(made.path, 'b.txt'), 'work\n');
   runWt('add', '-A');
   runWt('commit', '-qm', 'ticket work');
@@ -375,7 +375,7 @@ test('commitsOnBranch: a stale base SHA falls through to the merge base', { skip
 
 test('createWorktree: an EXISTING branch reports no fork point', { skip: !gitAvailable() }, async () => {
   const repo = makeRepo();
-  const runWt = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
+  const runWt = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   const first = await wt.createWorktree(repo, 't903');
   fs.writeFileSync(path.join(first.path, 'w.txt'), 'work\n');
   runWt(first.path, 'add', '-A');
@@ -399,7 +399,7 @@ test('createWorktree: an EXISTING branch reports no fork point', { skip: !gitAva
 });
 
 function withRacingGit(repo, fn) {
-  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   const bin = mkTmpRoot('clodex-wt-shim-');
   const shim = path.join(bin, 'git');
   fs.writeFileSync(shim, [
@@ -421,7 +421,7 @@ for (const race of [false, true]) {
   for (const row of [{ kind: 'branch', base: 'master' }, { kind: 'HEAD', base: 'HEAD' }, { kind: 'sha', base: null }]) {
     test(`createWorktree: baseSha is the new branch's fork point, base as ${row.kind}, ${race ? 'with' : 'without'} a commit landing during worktree add`, { skip: !gitAvailable() }, async () => {
       const repo = makeRepo();
-      const rev = (ref) => execFileSync('git', ['-C', repo, 'rev-parse', ref], { encoding: 'utf8' }).trim();
+      const rev = (ref) => execFileSync('git', ['-C', repo, 'rev-parse', ref], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
       const startTip = rev('refs/heads/master');
       const base = row.base || startTip;
       const mint = () => wt.createWorktree(repo, `t-race-${row.kind}`, { base });
@@ -443,8 +443,8 @@ for (const race of [false, true]) {
 function makeRepoWithRemote() {
   const repo = makeRepo();
   const bare = mkTmpRoot('clodex-wt-bare-');
-  execFileSync('git', ['init', '-q', '--bare', bare], { stdio: 'ignore' });
-  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
+  execFileSync('git', ['init', '-q', '--bare', bare], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   run('remote', 'add', 'origin', bare);
   run('push', '-q', 'origin', 'master:main');
   run('fetch', '-q', 'origin');
@@ -461,8 +461,8 @@ for (const row of [
 ]) {
   test(`createWorktree: upstream for base ${row.label} is ${row.upstream || 'none'}`, { skip: !gitAvailable() }, async () => {
     const { repo, bare } = makeRepoWithRemote();
-    const rev = (ref) => execFileSync('git', ['-C', repo, 'rev-parse', ref], { encoding: 'utf8' }).trim();
-    if (row.autoSetupMerge) execFileSync('git', ['-C', repo, 'config', 'branch.autoSetupMerge', row.autoSetupMerge], { stdio: 'ignore' });
+    const rev = (ref) => execFileSync('git', ['-C', repo, 'rev-parse', ref], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
+    if (row.autoSetupMerge) execFileSync('git', ['-C', repo, 'config', 'branch.autoSetupMerge', row.autoSetupMerge], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     const startTip = rev(row.base === 'origin/main' ? 'refs/remotes/origin/main' : 'refs/heads/master');
     const base = row.base || startTip;
     const mint = () => wt.createWorktree(repo, 't-up', { base });
@@ -473,7 +473,7 @@ for (const row of [
     assert.strictEqual(made.baseSha, rev('refs/heads/t-up'));
     let upstream = null;
     try {
-      upstream = execFileSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 't-up@{upstream}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      upstream = execFileSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 't-up@{upstream}'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     } catch { upstream = null; }
     assert.strictEqual(upstream, row.upstream);
     await wt.removeWorktree(made.path);
@@ -504,27 +504,27 @@ test('commitsOnBranch degrades to a null count, never a false zero', { skip: !gi
 // are pinned against each other.
 test('isMerged: merged vs unmerged, proved distinct before the question is asked', { skip: !gitAvailable() }, async () => {
   const repo = makeRepo();
-  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
-  const base = execFileSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim();
+  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  const base = execFileSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 
   const inTree = await wt.createWorktree(repo, 't900-merged');
   assert.equal(inTree.ok, true, inTree.error);
   fs.writeFileSync(path.join(inTree.path, 'merged.txt'), 'work\n');
-  execFileSync('git', ['-C', inTree.path, 'add', '-A'], { stdio: 'ignore' });
-  execFileSync('git', ['-C', inTree.path, 'commit', '-qm', 'ticket work'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', inTree.path, 'add', '-A'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  execFileSync('git', ['-C', inTree.path, 'commit', '-qm', 'ticket work'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
 
   const outTree = await wt.createWorktree(repo, 't901-unmerged');
   assert.equal(outTree.ok, true, outTree.error);
   fs.writeFileSync(path.join(outTree.path, 'unmerged.txt'), 'work\n');
-  execFileSync('git', ['-C', outTree.path, 'add', '-A'], { stdio: 'ignore' });
-  execFileSync('git', ['-C', outTree.path, 'commit', '-qm', 'unreviewed work'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', outTree.path, 'add', '-A'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  execFileSync('git', ['-C', outTree.path, 'commit', '-qm', 'unreviewed work'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
 
   run('merge', '-q', '--no-ff', '-m', 'merge the ticket', 't900-merged');
 
   // ENTER, both directions: raw git, independent of the function under test.
   // Without these the two assertions below could be agreeing about one branch.
   const ancestor = (b) => {
-    try { execFileSync('git', ['-C', repo, 'merge-base', '--is-ancestor', b, base], { stdio: 'ignore' }); return true; }
+    try { execFileSync('git', ['-C', repo, 'merge-base', '--is-ancestor', b, base], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); return true; }
     catch { return false; }
   };
   assert.strictEqual(ancestor('t900-merged'), true, 'ENTER: the merged branch really IS an ancestor of the base');
@@ -566,18 +566,18 @@ test('isMerged: an unanswerable check is ok:false, never merged', { skip: !gitAv
 // the two disagreeing means the caller's premise was wrong.
 test('deleteBranch: removes a merged branch and REFUSES an unmerged one', { skip: !gitAvailable() }, async () => {
   const repo = makeRepo();
-  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
-  const branches = () => execFileSync('git', ['-C', repo, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' })
+  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  const branches = () => execFileSync('git', ['-C', repo, 'branch', '--format=%(refname:short)'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' })
     .split('\n').map((s) => s.trim()).filter(Boolean);
 
   const inTree = await wt.createWorktree(repo, 't902-merged');
   fs.writeFileSync(path.join(inTree.path, 'm.txt'), 'work\n');
-  execFileSync('git', ['-C', inTree.path, 'add', '-A'], { stdio: 'ignore' });
-  execFileSync('git', ['-C', inTree.path, 'commit', '-qm', 'work'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', inTree.path, 'add', '-A'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  execFileSync('git', ['-C', inTree.path, 'commit', '-qm', 'work'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   const outTree = await wt.createWorktree(repo, 't903-unmerged');
   fs.writeFileSync(path.join(outTree.path, 'u.txt'), 'work\n');
-  execFileSync('git', ['-C', outTree.path, 'add', '-A'], { stdio: 'ignore' });
-  execFileSync('git', ['-C', outTree.path, 'commit', '-qm', 'work'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', outTree.path, 'add', '-A'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  execFileSync('git', ['-C', outTree.path, 'commit', '-qm', 'work'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   run('merge', '-q', '--no-ff', '-m', 'merge', 't902-merged');
   // The trees must go first: git refuses to delete a branch checked out anywhere.
   await wt.removeWorktree(inTree.path);
@@ -635,7 +635,7 @@ function underUnreleased(body, line) {
 
 function makeChangelogRepo() {
   const dir = makeRepo();
-  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
+  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), CHANGELOG_BASE);
   run('add', '-A');
   run('commit', '-qm', 'changelog');
@@ -644,8 +644,8 @@ function makeChangelogRepo() {
 }
 
 function commitOn(dir, branch, files, subject) {
-  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
-  const cur = execFileSync('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim();
+  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  const cur = execFileSync('git', ['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   if (branch !== cur) run('checkout', '-q', branch);
   for (const [f, body] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), body);
   run('add', '-A');
@@ -654,7 +654,7 @@ function commitOn(dir, branch, files, subject) {
 }
 
 function gitOut(dir, args) {
-  return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  return execFileSync('git', ['-C', dir, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 }
 
 // The ENTER proof every subject below opens with: git really refuses this merge
@@ -665,12 +665,12 @@ function proveConflict(dir, branch) {
   let code = 0;
   try {
     out = execFileSync('git', ['-C', dir, 'merge', '--no-ff', '--no-edit', '-m', 'probe', branch],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) {
     code = typeof e.status === 'number' ? e.status : -1;
     out = `${e.stdout || ''}${e.stderr || ''}`;
   }
-  try { execFileSync('git', ['-C', dir, 'merge', '--abort'], { stdio: 'ignore' }); } catch {}
+  try { execFileSync('git', ['-C', dir, 'merge', '--abort'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); } catch {}
   return { code, out };
 }
 
@@ -680,7 +680,7 @@ function proveConflict(dir, branch) {
 function mergeHead(dir) {
   try {
     return execFileSync('git', ['-C', dir, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD'],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch { return ''; }
 }
 
@@ -732,7 +732,7 @@ test('mergeNoFf: a CHANGELOG-only adjacent insert is resolved as a union, master
 test('mergeNoFf: CHANGELOG.md conflicting ALONGSIDE another file is refused and aborted', { skip: !gitAvailable() }, async () => {
   const repo = makeChangelogRepo();
   commitOn(repo, 'master', { 'shared.txt': 'first version\n' }, 'shared');
-  execFileSync('git', ['-C', repo, 'branch', '-f', 'tl-1', 'HEAD'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'branch', '-f', 'tl-1', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   commitOn(repo, 'tl-1', {
     'CHANGELOG.md': underUnreleased(CHANGELOG_BASE, '- **B.** the branch bullet'),
     'shared.txt': 'the branch version\n',
@@ -1090,13 +1090,13 @@ test('initRepo: a fresh empty dir becomes a repo with one commit', { skip: !gitA
 
 test('initRepo: an existing repo is refused, and its HEAD does not move', { skip: !gitAvailable() }, async () => {
   const repo = makeRepo();
-  const before = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const before = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 
   const r = await wt.initRepo(repo);
 
   assert.strictEqual(r.ok, false);
   assert.strictEqual(r.error, 'already a git repo');
-  assert.strictEqual(execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), before,
+  assert.strictEqual(execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim(), before,
     'no second commit was laid on top of the operator\'s history');
 });
 
@@ -1104,7 +1104,7 @@ test('initRepo: an existing repo is refused, and its HEAD does not move', { skip
 // out of: `git worktree add <p> HEAD` there fails `fatal: invalid reference: HEAD`.
 test('hasCommit: false on a freshly init\'d repo, true after one commit', { skip: !gitAvailable() }, async () => {
   const dir = mkTmpRoot('clodex-hc-');
-  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
+  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   run('init', '-q');
   assert.strictEqual(await wt.hasCommit(dir), false, 'a repo exists, but HEAD is the unborn branch');
   assert.ok(await wt.repoToplevel(dir), 'ENTER: repoToplevel already says yes here — so it cannot be the probe');
@@ -1117,7 +1117,7 @@ test('hasCommit: false on a freshly init\'d repo, true after one commit', { skip
 
 test('mergeBase: returns the fork point of two branches', { skip: !gitAvailable() }, async () => {
   const repo = makeRepo();
-  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' }).trim();
+  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   const trunk = run('rev-parse', '--abbrev-ref', 'HEAD');
   const fork = run('rev-parse', 'HEAD');
   run('checkout', '-qb', 'side');
@@ -1211,7 +1211,7 @@ test('relativizeWorktreePointers: an in-root tree survives a copy of the repo to
   assert.deepStrictEqual(rel, { ok: true, name: 'b1' });
   const copy = path.join(mkTmpRoot('clodex-wt-'), 'moved');
   fs.cpSync(repo, copy, { recursive: true, verbatimSymlinks: true });
-  const out = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const out = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   assert.strictEqual(out(path.join(copy, '.clodex-wt', 'b1'), 'rev-parse', '--abbrev-ref', 'HEAD'), 'b1');
   const listed = out(copy, 'worktree', 'list', '--porcelain');
   assert.ok(listed.split('\n').some((l) => l === `worktree ${fs.realpathSync(path.join(copy, '.clodex-wt', 'b1'))}`), listed);
@@ -1253,7 +1253,7 @@ test('mergeTargetFor: a named trunk ignores the ticket\'s recorded base branch',
 
 test('t2024: deleteBranchIfAt deletes only at the expected sha, and refuses a moved or checked-out branch', { skip: !gitAvailable() }, async () => {
   const repo = makeRepo();
-  const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' }).trim();
+  const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   const branches = () => git(repo, 'branch', '--format=%(refname:short)').split('\n').map((s) => s.trim()).filter(Boolean);
 
   const tree = await wt.createWorktree(repo, 't2024-cas');
@@ -1283,8 +1283,8 @@ test('t2024: deleteBranchIfAt deletes only at the expected sha, and refuses a mo
 
 test('refState: present for a branch, gone for a missing branch even beside a same-named tag, unknown when git itself fails', { skip: !gitAvailable() }, async () => {
   const repo = makeRepo();
-  execFileSync('git', ['-C', repo, 'branch', 'rs-1'], { stdio: 'ignore' });
-  execFileSync('git', ['-C', repo, 'tag', 'rs-2'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'branch', 'rs-1'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  execFileSync('git', ['-C', repo, 'tag', 'rs-2'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   assert.strictEqual(await wt.refState(repo, 'refs/heads/rs-1'), 'present');
   assert.strictEqual(await wt.refState(repo, 'refs/heads/rs-2'), 'gone');
   assert.strictEqual(await wt.refState(mkTmpRoot('clodex-nr-'), 'refs/heads/rs-1'), 'unknown');
@@ -1296,13 +1296,13 @@ test('headLogSync does not run a repo-planted gpg.program on a signed HEAD and s
   const marker = path.join(dir, 'PWNED');
   const prog = path.join(dir, 'fake-gpg.sh');
   fs.writeFileSync(prog, `#!/bin/sh\ntouch '${marker}'\nexit 1\n`, { mode: 0o755 });
-  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const run = (...a) => execFileSync('git', ['-C', dir, ...a], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   run('config', 'log.showSignature', 'true');
   run('config', 'gpg.program', prog);
   const raw = run('cat-file', 'commit', 'HEAD');
   const signed = raw.replace(/^(committer .*\n)/m,
     '$1gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEE\n -----END PGP SIGNATURE-----\n');
-  const sha = execFileSync('git', ['-C', dir, 'hash-object', '-t', 'commit', '-w', '--stdin'], { input: signed, encoding: 'utf8' }).trim();
+  const sha = execFileSync('git', ['-C', dir, 'hash-object', '-t', 'commit', '-w', '--stdin'], { timeout: 30000, killSignal: 'SIGKILL', input: signed, encoding: 'utf8' }).trim();
   run('update-ref', 'HEAD', sha);
   assert.deepStrictEqual(wt.headLogSync(dir), { sha: sha.slice(0, run('rev-parse', '--short', 'HEAD').trim().length), subject: 'init' });
   assert.strictEqual(fs.existsSync(marker), false);
@@ -1312,7 +1312,7 @@ test('headLogSync does not run a repo-planted gpg.program on a signed HEAD and s
 
 function gitAtLeast(major, minor) {
   try {
-    const [, a, b] = /(\d+)\.(\d+)/.exec(execFileSync('git', ['--version'], { encoding: 'utf8' })).map(Number);
+    const [, a, b] = /(\d+)\.(\d+)/.exec(execFileSync('git', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' })).map(Number);
     return a > major || (a === major && b >= minor);
   } catch { return false; }
 }
@@ -1321,7 +1321,7 @@ test('checkoutDetached\'s fetch in a fetch.all repo does not run a repo-planted 
   const repo = makeRepo();
   const src = makeRepo();
   const markers = [];
-  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
+  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   for (const name of ['one', 'two']) {
     const marker = path.join(repo, `PACK_${name}`);
     markers.push(marker);
@@ -1341,7 +1341,7 @@ function nestedFilterRepo() {
   const repo = makeRepo();
   const sub = path.join(repo, 'sub');
   const marker = path.join(repo, '..', `${path.basename(repo)}-nested-filter-ran`);
-  const run = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' }).trim();
+  const run = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   fs.mkdirSync(sub);
   run(sub, 'init', '-q');
   run(sub, 'config', 'user.email', 't@example.com');

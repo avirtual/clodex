@@ -14,6 +14,7 @@ const { checkClodent, readKey } = require('../operator-assistant-launch.js');
 const { main } = require('../scripts/assistant-chat.js');
 const { localDay } = require('../operator-assistant-ledger.js');
 const { FEED_HEAD } = require('../operator-assistant-topics.js');
+const { scratchNodeEnv } = require('./lib/node-env');
 
 const FAKE = path.join(__dirname, 'fixtures', 'assistant-fake-clodent');
 const FIXTURE_ROOT = path.join(__dirname, 'fixtures', 'assistant-records');
@@ -433,7 +434,7 @@ test('a settings file that is not JSON is refused without quoting it', () => {
 
 test('the fake clodent run bare exits at once and writes nothing', () => {
   const dir = mkTmpRoot('assistant-chat-bare-');
-  const r = spawnSync(process.execPath, [FAKE], { cwd: dir, env: { PATH: process.env.PATH }, input: '', timeout: 20000 });
+  const r = spawnSync(process.execPath, [FAKE], { cwd: dir, env: scratchNodeEnv({ PATH: process.env.PATH }), input: '', timeout: 20000 });
   assert.strictEqual(r.status, 0);
   assert.deepStrictEqual(fs.readdirSync(dir), []);
 });

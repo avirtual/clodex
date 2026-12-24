@@ -7,11 +7,11 @@ const path = require('node:path');
 const { spawnSync, execFileSync } = require('node:child_process');
 const { NODE_SECRETS, GATE_SECRETS, LOGIN_SECRETS, readSecretFile, takeNodeSecrets, nodeSecret, withSeatLogin } = require('../node-secrets');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { scratchNodeEnv } = require('./lib/node-env');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const CHILD_LIMIT = { timeout: 15000, killSignal: 'SIGKILL' };
-const AS_NODE = { ELECTRON_RUN_AS_NODE: '1' };
 const NAMES = ['CLODEX_WEB_TOKEN', 'CLODEX_REMOTE_TOKEN', 'CLODEX_SUITE_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'];
 
 function recorder() {
@@ -105,7 +105,7 @@ test('t3044: a child started with the node\'s own environment has none of the fo
     process.stdout.write(JSON.stringify({
       held: names.map((n) => s.nodeSecret(n)), inherited: run({}), copied: run({ env: { ...process.env } }), seat: run({ env: s.withSeatLogin(process.env) }),
     }));`;
-  const env = { ...AS_NODE, PATH: process.env.PATH, HOME: process.env.HOME };
+  const env = scratchNodeEnv({ PATH: process.env.PATH, HOME: process.env.HOME });
   for (const n of NAMES.slice(0, 3)) env[n] = `fake-${n}`;
   env.CLAUDE_CODE_OAUTH_TOKEN_FILE = secretFile('fake-login');
   const r = spawnSync(process.execPath, ['-e', script], { ...CHILD_LIMIT, env, encoding: 'utf8' });
@@ -185,7 +185,7 @@ test('t3044: the image entrypoint moves the tokens into private files and starts
   }
   const run = (extra) => JSON.parse(execFileSync('/bin/sh', [path.join(ROOT, 'docker', 'web', 'entrypoint.sh'), process.execPath, '-e',
     'process.stdout.write(JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k]) => /TOKEN|^_ce/.test(k)))))'],
-  { ...CHILD_LIMIT, encoding: 'utf8', env: { ...AS_NODE, PATH: `${bin}:${process.env.PATH}`, ...extra } }));
+  { ...CHILD_LIMIT, encoding: 'utf8', env: scratchNodeEnv({ PATH: `${bin}:${process.env.PATH}`, ...extra }) }));
   const env = { CLODEX_WEB_TOKEN: 'fake web $x', CLODEX_REMOTE_TOKEN: 'fake-remote', CLAUDE_CODE_OAUTH_TOKEN: 'fake-login' };
   const out = run({ CLODEX_SECRETS_DIR: dir, ...env });
   assert.deepStrictEqual(Object.keys(out).sort(), Object.keys(env).map((n) => `${n}_FILE`).sort());

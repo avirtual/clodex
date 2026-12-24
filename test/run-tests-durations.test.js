@@ -109,7 +109,7 @@ test('durations: an unwritable target changes neither exit code nor TOTALS line'
 
 test('durations: the file and its temp name are git-ignored', () => {
   for (const name of ['.test-durations.last.json', '.test-durations.last.json.tmp']) {
-    const r = spawnSync('git', ['check-ignore', '-q', name], { cwd: ROOT });
+    const r = spawnSync('git', ['check-ignore', '-q', name], { timeout: 30000, killSignal: 'SIGKILL', cwd: ROOT });
     assert.strictEqual(r.status, 0, `${name} must be ignored`);
   }
 });

@@ -235,7 +235,7 @@ function gitIgnored(names) {
   if (!names.length) return new Set();
   try {
     const out = execFileSync('git', ['check-ignore', '--stdin'],
-      { cwd: ROOT, input: names.join('\n'), encoding: 'utf8' });
+      { timeout: 30000, killSignal: 'SIGKILL', cwd: ROOT, input: names.join('\n'), encoding: 'utf8' });
     return new Set(out.split('\n').filter(Boolean).map((l) => l.replace(/\/$/, '')));
   } catch (e) {
     // Exit 1 means "none of them are ignored" and is not an error. Anything

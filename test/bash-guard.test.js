@@ -39,6 +39,7 @@ function guardScript() {
 function run(script, command, env = { CLODEX_TICKET: 't9' }) {
   const input = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
   return cp.execFileSync('bash', [script], {
+    timeout: 30000, killSignal: 'SIGKILL',
     input, encoding: 'utf-8', env: { ...process.env, ...env },
   });
 }
@@ -250,6 +251,7 @@ function runUnticketed(script, command) {
   const env = { ...process.env };
   delete env.CLODEX_TICKET;
   const r = cp.spawnSync('bash', [script], {
+    timeout: 30000, killSignal: 'SIGKILL',
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } }),
     encoding: 'utf-8', env,
   });
@@ -339,6 +341,7 @@ test('no ticket marker, no git-add deny — the stage rule stays ticket-gated', 
   const env = { ...process.env };
   delete env.CLODEX_TICKET;
   const r = cp.spawnSync('bash', [script], {
+    timeout: 30000, killSignal: 'SIGKILL',
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git add -A' } }),
     encoding: 'utf-8', env,
   });
@@ -354,6 +357,7 @@ test('a malformed payload passes the call through rather than denying it', () =>
   const script = guardScript();
   for (const raw of ['', 'not json at all', '{]', '{"tool_name":"Bash"}', '{"tool_input":{"command":123}}']) {
     const r = cp.spawnSync('bash', [script], {
+      timeout: 30000, killSignal: 'SIGKILL',
       input: raw, encoding: 'utf-8', env: { ...process.env, CLODEX_TICKET: 't9' },
     });
     assert.strictEqual(r.status, 0, `exit 0 on ${JSON.stringify(raw)}`);

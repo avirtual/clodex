@@ -37,7 +37,7 @@ const SUBTITLE_SED = expressionFromScript(
   /SUBTITLE="\$\(grep -m1 -E '\^## \+\\\[\?Unreleased\\\]\?' "\$CHANGELOG" \| sed -E '([^']+)'/,
   'the subtitle extraction');
 
-const sh = (cmd) => execFileSync('bash', ['-c', cmd], { encoding: 'utf-8' });
+const sh = (cmd) => execFileSync('bash', ['-c', cmd], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' });
 
 function withChangelog(text, fn) {
   const dir = mkTmpRoot('clodex-changelog-');
@@ -143,7 +143,7 @@ function withPrologue(argv, probe, env = {}) {
   const log = path.join(dir, 'verbose.log');
   try {
     const stdout = execFileSync('bash', ['-c', `set -euo pipefail\n${PROLOGUE}\n${probe}`, '--', ...argv],
-      { encoding: 'utf-8', env: { ...process.env, CI: '', RELEASE_LOG: log, ...env } });
+      { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8', env: { ...process.env, CI: '', RELEASE_LOG: log, ...env } });
     return { stdout, log: fs.existsSync(log) ? fs.readFileSync(log, 'utf-8') : null };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
@@ -205,7 +205,7 @@ test('release --quiet: die() prints the message AND the log path, and exits nonz
     let status = 0, stderr = '';
     try {
       execFileSync('bash', ['-c', `set -euo pipefail\n${PROLOGUE}\ndie "build failed"`, '--', '--quiet', 'minor'],
-        { encoding: 'utf-8', env: { ...process.env, CI: '', RELEASE_LOG: log }, stdio: 'pipe' });
+        { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8', env: { ...process.env, CI: '', RELEASE_LOG: log }, stdio: 'pipe' });
     } catch (e) { status = e.status; stderr = String(e.stderr); }
     assert.notStrictEqual(status, 0, 'die must exit nonzero or a failed release reads as a success');
     assert.match(stderr, /build failed/, 'the failure message must survive quiet mode');
@@ -374,7 +374,7 @@ test('release: a run that dies at the build step leaves the version, CHANGELOG a
   assert.ok(start > 0 && end > start, 'the bump-to-build block was not found by its anchors');
   const block = src.slice(start, end + buildLine.length);
   const dir = mkTmpRoot('clodex-release-rollback-');
-  const g = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf-8' });
+  const g = (...a) => execFileSync('git', ['-C', dir, ...a], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' });
   const files = {
     'package.json': '{\n  "name": "x",\n  "version": "1.0.0"\n}\n',
     'package-lock.json': '{\n  "name": "x",\n  "version": "1.0.0"\n}\n',
@@ -401,7 +401,7 @@ test('release: a run that dies at the build step leaves the version, CHANGELOG a
     let res;
     try {
       execFileSync('bash', ['-c', `set -euo pipefail\n${PROLOGUE}\n${npmStub}${block}\necho UNREACHED`, '--', 'patch'],
-        { cwd: dir, encoding: 'utf-8', stdio: 'pipe', env: { ...process.env, CI: '' } });
+        { timeout: 30000, killSignal: 'SIGKILL', cwd: dir, encoding: 'utf-8', stdio: 'pipe', env: { ...process.env, CI: '' } });
       res = { status: 0 };
     } catch (e) { res = { status: e.status, stderr: String(e.stderr) }; }
     assert.strictEqual(res.status, 1, 'ENTER: the stubbed run must die at the build step');
@@ -412,7 +412,7 @@ test('release: a run that dies at the build step leaves the version, CHANGELOG a
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-const REAL_GIT = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf-8' }).trim();
+const REAL_GIT = execFileSync('bash', ['-c', 'command -v git'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }).trim();
 
 const STUB_SCRIPT = '#!/usr/bin/env bash\necho "$(basename "$0") $*" >> "$FAKE_STATE/calls"\n';
 const NPM_STUB = [
@@ -456,7 +456,7 @@ const layout = (base) => ({
   home: path.join(base, 'home'), state: path.join(base, 'state'),
 });
 
-const gitIn = (repo) => (...a) => execFileSync(REAL_GIT, a, { cwd: repo, encoding: 'utf-8', stdio: 'pipe' });
+const gitIn = (repo) => (...a) => execFileSync(REAL_GIT, a, { timeout: 30000, killSignal: 'SIGKILL', cwd: repo, encoding: 'utf-8', stdio: 'pipe' });
 
 let released = null;
 function releasedBase() {
@@ -490,7 +490,7 @@ function releasedBase() {
     fs.writeFileSync(path.join(bin, name), body, { mode: 0o755 });
   }
   const g = gitIn(repo);
-  execFileSync(REAL_GIT, ['init', '-q', '--bare', origin]);
+  execFileSync(REAL_GIT, ['init', '-q', '--bare', origin], { timeout: 30000, killSignal: 'SIGKILL' });
   g('init', '-q', '-b', 'master');
   g('config', 'user.name', 't');
   g('config', 'user.email', 't@t');
@@ -871,7 +871,7 @@ test('release e2e: a resume of an already tagged HEAD does not ask about the mer
   } finally { fx.cleanup(); }
 }));
 
-const REAL_SED = execFileSync('bash', ['-c', 'command -v sed'], { encoding: 'utf-8' }).trim();
+const REAL_SED = execFileSync('bash', ['-c', 'command -v sed'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf-8' }).trim();
 const GNU_SED = [
   '#!/usr/bin/env bash',
   'echo "sed $*" >> "$FAKE_STATE/sed-calls"',
@@ -916,7 +916,7 @@ function runSyncPin(sedBody) {
 
 function spawnSyncBash(prog, opts) {
   try {
-    return { status: 0, stdout: execFileSync('bash', ['-c', prog], { ...opts, encoding: 'utf-8', stdio: 'pipe' }), stderr: '' };
+    return { status: 0, stdout: execFileSync('bash', ['-c', prog], { timeout: 30000, killSignal: 'SIGKILL', ...opts, encoding: 'utf-8', stdio: 'pipe' }), stderr: '' };
   } catch (e) { return { status: e.status, stdout: String(e.stdout), stderr: String(e.stderr) }; }
 }
 

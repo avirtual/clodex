@@ -10,6 +10,7 @@ const REPO = path.join(__dirname, '..');
 
 function git(args, opts = {}) {
   return execFileSync('git', args, {
+    timeout: 30000, killSignal: 'SIGKILL',
     cwd: REPO,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,

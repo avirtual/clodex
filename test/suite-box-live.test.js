@@ -50,7 +50,7 @@ const t = setInterval(() => {
 `;
 
 function g(dir, ...args) {
-  return childProcess.execFileSync('git', ['-C', dir, ...IDENT, ...args], { env: GIT_ENV, encoding: 'utf8' });
+  return childProcess.execFileSync('git', ['-C', dir, ...IDENT, ...args], { timeout: 30000, killSignal: 'SIGKILL', env: GIT_ENV, encoding: 'utf8' });
 }
 
 function docker(...args) {
@@ -214,7 +214,7 @@ if (process.argv.includes(CHILD_FLAG)) {
 
     async function fixture({ box: withBox = true, dockerOver = null, defaultImage = true, boxArgs = [], boxArgsLabel = null } = {}) {
       const r = makeRoots(mkTmpRoot);
-      cleanups.push(() => childProcess.spawnSync('chmod', ['-R', 'u+w', r.root]));
+      cleanups.push(() => childProcess.spawnSync('chmod', ['-R', 'u+w', r.root], { timeout: 30000, killSignal: 'SIGKILL' }));
       const image = imageId();
       const events = [];
       const logs = [];

@@ -223,7 +223,7 @@ test('docker/web/Dockerfile ships the hooks beside the entrypoint, the marker an
 
 test('entrypoint.sh and clodex-hooks.sh pass sh -n', () => {
   for (const f of [path.join(__dirname, '..', 'docker', 'web', 'entrypoint.sh'), HOOKS_PATH]) {
-    execFileSync('sh', ['-n', f]);
+    execFileSync('sh', ['-n', f], { timeout: 30000, killSignal: 'SIGKILL' });
   }
 });
 
@@ -242,6 +242,7 @@ function hooksSandbox(setupText, { sudoShell = null } = {}) {
   if (sudoShell) fs.writeFileSync(path.join(dirs.bin, 'sudo'), `#!${sudoShell}\n[ "$1" = -n ] && shift\n"$@"\n`, { mode: 0o755 });
   if (setupText != null) fs.writeFileSync(path.join(dirs.hooks, 'setup.sh'), setupText);
   const run = (extraEnv = {}, shell = 'sh') => execFileSync(shell, ['-c', '. "$0"; echo "FAILED=${CLODEX_SETUP_FAILED:-}"', HOOKS_PATH], {
+    timeout: 30000, killSignal: 'SIGKILL',
     env: {
       PATH: `${dirs.bin}:${process.env.PATH}`,
       CLODEX_HOOKS_DIR: dirs.hooks, CLODEX_SETUP_MARKS: dirs.marks, CLODEX_HOOKS_DATA: dirs.data,
@@ -304,7 +305,7 @@ test('clodex-hooks.sh under dash: a setup past CLODEX_SETUP_TIMEOUT is killed an
     const child = fs.readFileSync(path.join(box.root, 'ran.child'), 'utf8').trim();
     assert.match(child, /^\d+$/, 'ENTER: the setup forked a child into its process group');
     let stat = '';
-    try { stat = execFileSync('ps', ['-o', 'stat=', '-p', child], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { stat = ''; }
+    try { stat = execFileSync('ps', ['-o', 'stat=', '-p', child], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { stat = ''; }
     if (stat && !stat.startsWith('Z')) killPid(child, 'SIGKILL');
     assert.ok(stat === '' || stat.startsWith('Z'), `the group kill reached the setup's child (ps stat "${stat}")`);
     const last = JSON.parse(fs.readFileSync(path.join(box.dirs.data, '.clodex-setup', 'last.json'), 'utf8'));

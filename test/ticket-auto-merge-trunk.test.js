@@ -193,7 +193,7 @@ test('staging: with stage-1 checked out in a foreign worktree, the merge escalat
   f.team.worktrees = 'in-root';
   const stagingTree = pathReal.join(repo.dir, '.clodex-wt', 'staging-stage-1');
   let refusal = null;
-  try { execFileSync('git', ['-C', repo.dir, 'worktree', 'add', stagingTree, 'stage-1'], { encoding: 'utf8', stdio: 'pipe' }); } catch (e) { refusal = String(e.stderr).trim(); }
+  try { execFileSync('git', ['-C', repo.dir, 'worktree', 'add', stagingTree, 'stage-1'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: 'pipe' }); } catch (e) { refusal = String(e.stderr).trim(); }
   assert.ok(refusal, 'ENTER: git really refuses a second checkout of stage-1');
 
   await f.m._autoMergeTicket(f.team, 't1', LANDED, ACCEPT);

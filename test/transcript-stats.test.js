@@ -8,7 +8,7 @@ const SCRIPT = path.join(__dirname, '..', 'scripts', 'transcript-stats.js');
 const FIXTURES = path.join(__dirname, 'fixtures', 'transcript-stats');
 
 function run(args) {
-  return execFileSync(process.execPath, [SCRIPT, '--dir', FIXTURES, ...args], { encoding: 'utf8' });
+  return execFileSync(process.execPath, [SCRIPT, '--dir', FIXTURES, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
 }
 
 test('transcript-stats analyzes fixture transcripts', async (t) => {
@@ -116,7 +116,7 @@ test('transcript-stats: a flag is not a valid operand for a value-taking flag', 
   for (const args of [['--agent', '--json'], ['--top', '--json'], ['--dir', '--json'], ['--agent']]) {
     let err = null;
     try {
-      execFileSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', stdio: 'pipe' });
+      execFileSync(process.execPath, [SCRIPT, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: 'pipe' });
     } catch (e) { err = e; }
     assert.ok(err, `${args.join(' ')} should have exited nonzero`);
     assert.strictEqual(err.status, 1, `${args.join(' ')} exit status`);

@@ -347,7 +347,7 @@ function tarball(base, sha, version) {
   const stage = path.join(base, `stage-${sha}`);
   const top = `owner-repo-${sha}`;
   writePlugin(path.join(stage, top), 'fetched', { version });
-  execFileSync('tar', ['-czf', path.join(stage, 'out.tar.gz'), '-C', stage, top]);
+  execFileSync('tar', ['-czf', path.join(stage, 'out.tar.gz'), '-C', stage, top], { timeout: 30000, killSignal: 'SIGKILL' });
   return fs.readFileSync(path.join(stage, 'out.tar.gz'));
 }
 

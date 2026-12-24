@@ -29,7 +29,7 @@ function enclosing(lines, i) {
 }
 
 function census() {
-  const files = execFileSync('git', ['ls-files', '*.js'], { cwd: ROOT, encoding: 'utf-8' })
+  const files = execFileSync('git', ['ls-files', '*.js'], { timeout: 30000, killSignal: 'SIGKILL', cwd: ROOT, encoding: 'utf-8' })
     .split('\n').filter((f) => f && !/(^|\/)test\//.test(f));
   const out = [];
   for (const f of files) {

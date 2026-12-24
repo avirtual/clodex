@@ -12,7 +12,7 @@ const REPO = path.join(__dirname, '..');
 const SCRIPT = path.join(REPO, 'scripts', 'clodex-commit.js');
 
 function git(root, ...args) {
-  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', root, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr || r.stdout}`);
   return String(r.stdout || '');
 }

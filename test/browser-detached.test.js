@@ -22,7 +22,7 @@ const ALLOW = [
 const MUST_SCAN = ['intent-registry.js', 'intent-socket.js', 'session-manager.js', 'cli-hooks.js', 'cli/bin/clodex.js', 'cli/bin/clodex-mcp.js', 'proxy-util.js'];
 
 function scanned() {
-  return execFileSync('git', ['ls-files', '-z', '*.js'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter((f) => f && !EXCLUDED.test(f));
+  return execFileSync('git', ['ls-files', '-z', '*.js'], { timeout: 30000, killSignal: 'SIGKILL', cwd: ROOT, encoding: 'utf8' }).split('\0').filter((f) => f && !EXCLUDED.test(f));
 }
 
 test('core carries no browser-plugin knowledge: tracked .js outside the plugin names none of its tokens', () => {

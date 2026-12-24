@@ -8,7 +8,7 @@ const EVENTS = ['pre-commit', 'pre-merge-commit', 'prepare-commit-msg', 'commit-
 const hookBlock = (marks, name = (e) => `h-${e}`) => EVENTS.map((e) => `[hook "${name(e)}"]\n\tcommand = touch '${marks}/${e}'\n\tevent = ${e}\n`).join('');
 
 function gitVersion(env) {
-  try { return execFileSync('git', ['--version'], { encoding: 'utf8', env }).trim(); } catch { return null; }
+  try { return execFileSync('git', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', env }).trim(); } catch { return null; }
 }
 
 function hookGitPath() {

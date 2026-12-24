@@ -229,7 +229,7 @@ function gitRoot(stdout, status = 0) {
   const root = fs.realpathSync(mkTmpRoot('lane-bin-'));
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.writeFileSync(path.join(root, 'scripts', 'run-tests.js'), `process.stdout.write(${JSON.stringify(stdout)}); process.exit(${status});\n`);
-  const git = (...a) => execFileSync('git', ['-C', root, ...a], { stdio: 'pipe', encoding: 'utf8' }).trim();
+  const git = (...a) => execFileSync('git', ['-C', root, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe', encoding: 'utf8' }).trim();
   git('init', '-q');
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '-A');
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init');

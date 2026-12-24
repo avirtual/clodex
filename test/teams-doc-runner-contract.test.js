@@ -32,7 +32,7 @@ test('a runner built from the doc\'s TOTALS sentence satisfies the loop\'s parse
   fs.mkdirSync(path.join(dir, 'scripts'));
   const runner = path.join(dir, 'scripts', 'run-tests.js');
   fs.writeFileSync(runner, `console.error("noise");\nconsole.log(${JSON.stringify(real)});\nprocess.exit(0);\n`);
-  const stdout = execFileSync(process.execPath, [runner, '--reporter=dot'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const stdout = execFileSync(process.execPath, [runner, '--reporter=dot'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   const all = [...stdout.matchAll(loopTotalsRegex())];
   assert.strictEqual(all.length, 1);
   const [, pass, failed, tests] = all[0];

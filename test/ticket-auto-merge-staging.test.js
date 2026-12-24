@@ -338,7 +338,7 @@ test('staging check refusals: no staging branch, a checkout git will not make, a
   const fw = pathReal.join(mkTmpRoot('clodex-check-foreign-'), 'fw');
   git(foreign.repo.dir, ['worktree', 'add', '-q', fw, 'stage-1']);
   let refusal = null;
-  try { execFileSync('git', ['-C', foreign.repo.dir, 'worktree', 'add', foreign.tree, 'stage-1'], { encoding: 'utf8', stdio: 'pipe' }); } catch (e) { refusal = String(e.stderr).trim(); }
+  try { execFileSync('git', ['-C', foreign.repo.dir, 'worktree', 'add', foreign.tree, 'stage-1'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: 'pipe' }); } catch (e) { refusal = String(e.stderr).trim(); }
   assert.ok(refusal, 'ENTER: git refuses a second checkout of stage-1');
   assert.deepStrictEqual(await foreign.ask(), [`error: the checkout of the staging branch stage-1 at ${foreign.tree} could not be prepared: ${refusal}`]);
 

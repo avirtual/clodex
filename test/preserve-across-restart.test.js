@@ -36,7 +36,7 @@ const ROOT = path.join(__dirname, '..');
 function trackedSources() {
   let out;
   try {
-    out = execFileSync('git', ['ls-files', '*.js'], { cwd: ROOT, encoding: 'utf8' });
+    out = execFileSync('git', ['ls-files', '*.js'], { timeout: 30000, killSignal: 'SIGKILL', cwd: ROOT, encoding: 'utf8' });
   } catch (e) {
     assert.fail(`cannot enumerate tracked files via git (${e.message}) — this guard refuses to fall back to a filesystem walk`);
   }

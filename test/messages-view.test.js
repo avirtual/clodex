@@ -114,7 +114,7 @@ test('closed door: a surface other than the desktop is refused by every messages
 function filesNaming(re, ...pathspecs) {
   let out = '';
   try {
-    out = execFileSync('git', ['grep', '-l', '-E', re, '--', ...pathspecs], { cwd: REPO, encoding: 'utf8' });
+    out = execFileSync('git', ['grep', '-l', '-E', re, '--', ...pathspecs], { timeout: 30000, killSignal: 'SIGKILL', cwd: REPO, encoding: 'utf8' });
   } catch (e) {
     if (e.status !== 1) throw e;
   }

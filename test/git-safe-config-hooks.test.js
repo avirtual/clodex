@@ -26,7 +26,7 @@ async function withEnv(vars, fn) {
 }
 
 function hasGit() {
-  try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; }
+  try { execFileSync('git', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); return true; } catch { return false; }
 }
 
 function repoWith() {
@@ -35,7 +35,7 @@ function repoWith() {
   const marks = path.join(base, 'marks');
   fs.mkdirSync(repo);
   fs.mkdirSync(marks);
-  const raw = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+  const raw = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
   const write = (name, body) => fs.writeFileSync(path.join(repo, name), body);
   raw('init', '-q', '-b', 'main');
   write('f', 'a\n');
@@ -141,7 +141,7 @@ test('an included file that a merge brings in cannot arm a hook for the automati
       r.raw('add', 'cfg');
       r.raw('commit', '-qm', 'cfg');
       r.raw('checkout', '-q', 'main');
-      for (const body of looseBlobs(4)) execFileSync('git', ['-C', r.repo, 'hash-object', '-w', '--stdin'], { input: body, stdio: ['pipe', 'ignore', 'ignore'] });
+      for (const body of looseBlobs(4)) execFileSync('git', ['-C', r.repo, 'hash-object', '-w', '--stdin'], { timeout: 30000, killSignal: 'SIGKILL', input: body, stdio: ['pipe', 'ignore', 'ignore'] });
       r.config('[include]\n\tpath = ../cfg\n[gc]\n\tauto = 1\n\tautoDetach = false\n[maintenance]\n\tstrategy = gc\n\tautoDetach = false\n');
       return r;
     };

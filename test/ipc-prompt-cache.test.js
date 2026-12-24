@@ -74,7 +74,7 @@ function runDrain(root, name) {
   });
   h.setupClaudeHook(name);
   const script = pathFor(root, name, 'ipcdeltaScript');
-  const r = require('child_process').spawnSync('/bin/bash', [script], { encoding: 'utf8' });
+  const r = require('child_process').spawnSync('/bin/bash', [script], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
   assert.strictEqual(r.status, 0, `drain exited ${r.status}: ${r.stderr}`);
   const out = r.stdout.trim();
   if (!out) return null;

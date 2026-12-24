@@ -137,7 +137,7 @@ test('both deploy script copies chmod the config dir and settings file, and stay
 test('bash -n accepts both deploy script copies', () => {
   const { execFileSync } = require('node:child_process');
   for (const rel of ['peering/clodex-deploy.sh', 'cli/deploy/clodex-deploy.sh']) {
-    execFileSync('bash', ['-n', path.join(REPO, rel)]);
+    execFileSync('bash', ['-n', path.join(REPO, rel)], { timeout: 30000, killSignal: 'SIGKILL' });
   }
 });
 

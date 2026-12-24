@@ -36,7 +36,7 @@ const { mkTmpRoot } = require('./lib/tmp-roots');
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'test-digest.sh');
 
 function git(cwd, args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  return execFileSync('git', args, { timeout: 30000, killSignal: 'SIGKILL', cwd, encoding: 'utf8' }).trim();
 }
 
 // A repo carrying the script, one always-red test, and a base commit. The red

@@ -44,7 +44,7 @@ const { createMemoryStore } = require('../memory-store');
 // below shell out to a real `git`, and without the gate a git-less box gets an
 // opaque execFileSync throw instead of a skip.
 function gitAvailable() {
-  try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; }
+  try { execFileSync('git', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); return true; } catch { return false; }
 }
 
 function mkEngine() {
@@ -67,7 +67,7 @@ function mkEngine() {
 // repo with no commits, so the commit is load-bearing, not scene-setting.
 function mkRepo() {
   const dir = mkTmpRoot('clx-repo-');
-  const run = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' });
+  const run = (...args) => execFileSync('git', args, { timeout: 30000, killSignal: 'SIGKILL', cwd: dir, stdio: 'pipe' });
   run('init', '-q', '-b', 'main');
   run('config', 'user.email', 't489@example.invalid');
   run('config', 'user.name', 't489');

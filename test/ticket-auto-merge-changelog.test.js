@@ -402,7 +402,7 @@ test('the diff leaf DEFEATS an external diff driver, so the reviewer never reads
   process.env.GIT_EXTERNAL_DIFF = 'echo';
   let raw, viaLeaf;
   try {
-    raw = execFileSync('git', ['-C', repo.dir, 'diff', `${headBefore}..tl-1`], { encoding: 'utf8' });
+    raw = execFileSync('git', ['-C', repo.dir, 'diff', `${headBefore}..tl-1`], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
     viaLeaf = await real.diffText(repo.dir, headBefore, 'tl-1');
   } finally {
     if (prev === undefined) delete process.env.GIT_EXTERNAL_DIFF; else process.env.GIT_EXTERNAL_DIFF = prev;

@@ -79,7 +79,7 @@ function mkWorld() {
   const registryDir = path.join(tmp, 'clodex-home');
   const repo = path.join(tmp, 'repo');
   fs.mkdirSync(repo);
-  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'pipe' });
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 't491@example.invalid');
   git('config', 'user.name', 't491');

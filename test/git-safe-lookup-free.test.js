@@ -114,12 +114,12 @@ const LOOKED_UP = [
 ];
 
 function hasGit() {
-  try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; }
+  try { execFileSync('git', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); return true; } catch { return false; }
 }
 
 function baseRepo() {
   const repo = mkTmpRoot('clx-gitfree-');
-  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8', env: { ...process.env, ...IDENT } });
+  const run = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8', env: { ...process.env, ...IDENT } });
   const write = (name, body) => fs.writeFileSync(path.join(repo, name), body);
   run('init', '-q', '-b', 'main');
   write('f', 'a\n');
@@ -225,7 +225,7 @@ test('no listed command, and no log or version read made without a lookup, fires
   const marks = mkTmpRoot('clx-gitfree-hooks-');
   fs.appendFileSync(path.join(repo, '.git', 'config'), hookBlock(marks));
   await withEnv({ ...IDENT, PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }, async () => {
-    const raw = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
+    const raw = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
     for (const args of [...LISTED, ['log', '-1', '--format=%h %s'], ['--version']]) {
       raw(...args);
       assert.deepStrictEqual(fs.readdirSync(marks), [], args.join(' '));
@@ -279,7 +279,7 @@ test('the suite snapshot\'s own ls-tree and for-each-ref skip the lookup, its re
   await git(repo, ['rev-parse', 'HEAD']);
   const bin = mkTmpRoot('clx-gitfree-bin-');
   const log = path.join(bin, 'log');
-  const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
   const started = () => {
     const kinds = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => [/ (config|ls-tree|update-ref|for-each-ref --format=%\(refname\)) /.exec(l)[1].split(' ')[0], /filter\.evil/.test(l)]);
@@ -302,7 +302,7 @@ test('N listed calls start N git processes, and a diff starts two', async (t) =>
   await git(repo, ['rev-parse', 'HEAD']);
   const bin = mkTmpRoot('clx-gitfree-bin-');
   const log = path.join(bin, 'log');
-  const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho started >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
   const started = () => fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).length;
   await withEnv({ ...IDENT, PATH: `${bin}${path.delimiter}${process.env.PATH}` }, async () => {

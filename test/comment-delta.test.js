@@ -44,8 +44,8 @@ const T_AFTER = [
 
 function makeRepo() {
   const root = fs.realpathSync(mkTmpRoot('clx-cdelta-'));
-  const git = (...a) => execFileSync('git', ['-C', root, ...a], { stdio: 'ignore' });
-  execFileSync('git', ['init', '-q', '-b', 'master', root], { stdio: 'ignore' });
+  const git = (...a) => execFileSync('git', ['-C', root, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+  execFileSync('git', ['init', '-q', '-b', 'master', root], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
   git('config', 'user.email', 't@t');
   git('config', 'user.name', 't');
   fs.writeFileSync(path.join(root, 'a.js'), A_BASE);
@@ -53,7 +53,7 @@ function makeRepo() {
   fs.writeFileSync(path.join(root, 'test', 't.js'), T_BASE);
   git('add', '-A');
   git('commit', '-q', '-m', 'base');
-  const head = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const head = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   return { root, head };
 }
 
@@ -104,13 +104,13 @@ test('a clean tree is 0 added and the CLI exits 0; the additions make it exit 1 
   const clean = commentDelta({ repo: root });
   assert.strictEqual(clean.added, 0, 'an unchanged tree against its own HEAD adds nothing');
 
-  const green = spawnSync(process.execPath, [SCRIPT], { cwd: root, encoding: 'utf8' });
+  const green = spawnSync(process.execPath, [SCRIPT], { timeout: 30000, killSignal: 'SIGKILL', cwd: root, encoding: 'utf8' });
   assert.strictEqual(green.status, 0, `clean tree should exit 0, got ${green.status}: ${green.stderr}`);
   assert.match(green.stdout, /^comment-delta: 0 added across \d+ changed \.js files \(base [0-9a-f]{7}\)$/m);
 
   addComments(root);
 
-  const red = spawnSync(process.execPath, [SCRIPT], { cwd: root, encoding: 'utf8' });
+  const red = spawnSync(process.execPath, [SCRIPT], { timeout: 30000, killSignal: 'SIGKILL', cwd: root, encoding: 'utf8' });
   assert.strictEqual(red.status, 1, `a positive delta should exit 1, got ${red.status}: ${red.stderr}`);
   assert.match(red.stdout, /^test\/t\.js: 0 -> 1 \(\+1\)$/m);
 });

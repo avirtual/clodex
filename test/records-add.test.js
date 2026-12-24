@@ -133,14 +133,14 @@ test('from a shell, add <scope> --file writes with writer cli', () => {
 test('stdin mode replies on stderr and writes nothing to stdout', () => {
   const home = seeded();
   const env = { ...process.env, ...envOf(home) };
-  const add = spawnSync(process.execPath, [SCRIPT], { input: JSON.stringify(PAYLOAD), env, encoding: 'utf8' });
+  const add = spawnSync(process.execPath, [SCRIPT], { timeout: 30000, killSignal: 'SIGKILL', input: JSON.stringify(PAYLOAD), env, encoding: 'utf8' });
   assert.strictEqual(add.status, 0, add.stderr);
   assert.strictEqual(add.stdout, '');
   assert.match(add.stderr, /^recorded avh-\d{8}-[a-z0-9]{4}\n$/);
-  const check = spawnSync(process.execPath, [SCRIPT], { input: '{"action":"check"}', env, encoding: 'utf8' });
+  const check = spawnSync(process.execPath, [SCRIPT], { timeout: 30000, killSignal: 'SIGKILL', input: '{"action":"check"}', env, encoding: 'utf8' });
   assert.strictEqual(check.stdout, '');
   assert.match(check.stderr, /^all 3 records are unattested/);
-  const refused = spawnSync(process.execPath, [SCRIPT], { input: '{"action":"add","writer":"x"}', env, encoding: 'utf8' });
+  const refused = spawnSync(process.execPath, [SCRIPT], { timeout: 30000, killSignal: 'SIGKILL', input: '{"action":"add","writer":"x"}', env, encoding: 'utf8' });
   assert.deepStrictEqual([refused.status, refused.stdout, refused.stderr], [1, '', 'refused schema: payload.writer: not allowed\n']);
 });
 

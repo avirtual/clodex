@@ -9,7 +9,7 @@ const { execFileSync, spawn } = require('node:child_process');
 const { killExecGroup } = require('../session-manager');
 const { mkExecHarness, waitFor } = require('./lib/exec-group-harness');
 
-const pgidOf = (pid) => execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim();
+const pgidOf = (pid) => execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 
 const alive = (pid) => {
   if (!(Number.isInteger(pid) && pid > 1)) throw new Error(`refusing to probe pid ${pid}`);

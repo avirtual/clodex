@@ -9,12 +9,12 @@ const wt = require('../git-worktree');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 
 function gitAvailable() {
-  try { execFileSync('git', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; }
+  try { execFileSync('git', ['--version'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); return true; } catch { return false; }
 }
 const SKIP = { skip: !gitAvailable() };
 
-const run = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
-const gitOut = (dir, args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+const run = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' });
+const gitOut = (dir, args) => execFileSync('git', ['-C', dir, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 const read = (dir, f) => fs.readFileSync(path.join(dir, f), 'utf8');
 const MARKER = /^(<{7}|={7}$|>{7}|\|{7})/m;
 
@@ -46,11 +46,11 @@ function proveConflict(dir, branch) {
   let out = '';
   try {
     out = execFileSync('git', ['-C', dir, 'merge', '--no-ff', '--no-edit', '-m', 'probe', branch],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) {
     out = `${e.stdout || ''}${e.stderr || ''}`;
   }
-  try { execFileSync('git', ['-C', dir, 'merge', '--abort'], { stdio: 'ignore' }); } catch {}
+  try { execFileSync('git', ['-C', dir, 'merge', '--abort'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'ignore' }); } catch {}
   return out;
 }
 
@@ -199,7 +199,7 @@ async function mergeListed({ base, trunk, branch, file = 'data/list.json' }) {
   const before = gitOut(dir, ['rev-parse', 'HEAD']);
   const r = await wt.mergeNoFf(dir, 'tl-1', msgFile(), { unionPaths: [file] });
   if (r.ok) {
-    r.text = execFileSync('git', ['-C', dir, 'show', `${r.sha}:${file}`], { encoding: 'utf8' });
+    r.text = execFileSync('git', ['-C', dir, 'show', `${r.sha}:${file}`], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' });
     assert.strictEqual(read(dir, file), r.text, 'the worktree holds the committed text');
     assert.strictEqual(gitOut(dir, ['status', '--porcelain']), '');
   }

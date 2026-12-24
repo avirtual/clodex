@@ -277,7 +277,7 @@ test('finished notice: headless hands its notifications to the web host, and the
 });
 
 test('closed door: the lead exec grants setting is written by the shared IPC handler alone', () => {
-  const out = execFileSync('git', ['grep', '-l', '-E', '[sS]et(Team)?LeadExecGrants', '--', '*.js', ':!test/**', ':!web-dist/**'], { cwd: REPO, encoding: 'utf8' });
+  const out = execFileSync('git', ['grep', '-l', '-E', '[sS]et(Team)?LeadExecGrants', '--', '*.js', ':!test/**', ':!web-dist/**'], { timeout: 30000, killSignal: 'SIGKILL', cwd: REPO, encoding: 'utf8' });
   assert.deepStrictEqual(out.split('\n').filter(Boolean).sort(), ['api-contract.js', 'engine.js', 'ipc-handlers.js', 'renderer/popovers/team-roles-popover.js', 'team-manifest.js'],
     'no intent, exec command, clodexctl verb, remote route or plugin API names it');
 });

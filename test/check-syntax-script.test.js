@@ -33,7 +33,7 @@ const GOOD_JS = 'const a = 1;\n';
 
 function git(cwd, args) {
   return execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args],
-    { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] });
+    { timeout: 30000, killSignal: 'SIGKILL', cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 // Runs the script the way the dispatcher does: JSON payload on stdin, and only
@@ -262,7 +262,7 @@ test('check-syntax: with no trunk at all, a self-comparison is refused rather th
     const heads = git(repo, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/']).trim().split('\n');
     assert.ok(!heads.includes('main') && !heads.includes('master'), 'ENTER: no local trunk');
     assert.strictEqual(
-      spawnSync('git', ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], { cwd: repo }).status !== 0,
+      spawnSync('git', ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], { timeout: 30000, killSignal: 'SIGKILL', cwd: repo }).status !== 0,
       true, 'ENTER: no origin/HEAD either');
     assert.strictEqual(git(wt, ['status', '--porcelain']).trim(), '', 'ENTER: tree must be clean');
     assert.strictEqual(git(wt, ['rev-parse', 'HEAD']).trim(), git(wt, ['rev-parse', 'feat']).trim(),
@@ -463,7 +463,7 @@ test('check-syntax: a clean tree with no resolvable base refuses instead of repo
     fs.mkdirSync(path.join(repo, 'scripts'));
     fs.copyFileSync(SCRIPT, path.join(repo, 'scripts', 'check-syntax.sh'));
     // ENTER: unborn HEAD — no commit, so no ref to compare a clean tree against.
-    assert.strictEqual(spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: repo }).status !== 0,
+    assert.strictEqual(spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', cwd: repo }).status !== 0,
       true, 'ENTER: HEAD must be unborn');
 
     const r = runScript(path.join(repo, 'scripts', 'check-syntax.sh'), repo, { tree: repo });

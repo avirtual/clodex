@@ -8,6 +8,7 @@ const net = require('node:net');
 const cp = require('node:child_process');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const A = require('../scripts/clodex-ctl-admin.js');
+const { scratchNodeEnv } = require('./lib/node-env');
 
 const ROOT = path.join(__dirname, '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'clodex-ctl-admin.js');
@@ -230,7 +231,7 @@ function fixture(contexts = { ios: { ssh: 'u@h', token: 'tok-ios-0123456789' } }
 }
 
 const launch = (env, payload) => new Promise((resolve) => {
-  const ch = cp.spawn(process.execPath, [SCRIPT], { env, stdio: ['pipe', 'ignore', 'pipe'] });
+  const ch = cp.spawn(process.execPath, [SCRIPT], { env: scratchNodeEnv(env), stdio: ['pipe', 'ignore', 'pipe'] });
   let err = '';
   ch.stderr.on('data', (d) => { err += d; });
   ch.on('exit', (code) => resolve({ code, err: err.trim() }));
@@ -304,7 +305,7 @@ test('A8: a live lock refuses naming the run; a dead one is swept to unknown and
     assert.ok(live.err.startsWith('refused: run 4 is in flight on ios (upgrade, started 03:04:05, seat b) — wait for its result dm; log '), live.err);
     assert.ok(live.err.endsWith('ctl-runs/4.log') && live.err.length <= 200, live.err);
 
-    const dead = cp.spawnSync(process.execPath, ['-e', '0']).pid;
+    const dead = cp.spawnSync(process.execPath, ['-e', '0'], { timeout: 30000, killSignal: 'SIGKILL' }).pid;
     fs.writeFileSync(lockFile, JSON.stringify({ seq: 7, pid: dead, seat: 'a', verb: 'deploy', startedAt: '2026-01-02T03:04:05.000Z' }));
     fs.writeFileSync(path.join(f.runs, '7.json'), JSON.stringify({ seq: 7, ctx: 'ios', seat: 'a', verb: 'deploy', startedAt: '2026-01-02T03:04:05.000Z', outcome: 'running', notified: false }));
     const r = await launch(f.env, { ctx: 'ios', verb: 'deploy' });
@@ -327,7 +328,7 @@ test('A8: a live lock refuses naming the run; a dead one is swept to unknown and
 const orphanRuns = (childPid) => {
   const runs = path.join(mkTmpRoot('clodex-ctla-orphan-'), 'ctl-runs');
   fs.mkdirSync(runs, { recursive: true });
-  const dead = cp.spawnSync(process.execPath, ['-e', '0']).pid;
+  const dead = cp.spawnSync(process.execPath, ['-e', '0'], { timeout: 30000, killSignal: 'SIGKILL' }).pid;
   fs.writeFileSync(path.join(runs, 'ios.lock'), JSON.stringify({ seq: 7, pid: dead, seat: 'a', verb: 'deploy', startedAt: '2026-01-02T03:04:05.000Z' }));
   const rec = { seq: 7, ctx: 'ios', seat: 'a', verb: 'deploy', startedAt: '2026-01-02T03:04:05.000Z', outcome: 'running', notified: false };
   if (childPid !== undefined) rec.childPid = childPid;
@@ -349,7 +350,7 @@ test('A15: a dead worker whose clodexctl child still runs keeps the lock and log
 });
 
 test('A15: a dead worker and a dead clodexctl child sweep to unknown naming both pids', async () => {
-  const deadChild = cp.spawnSync(process.execPath, ['-e', '0']).pid;
+  const deadChild = cp.spawnSync(process.execPath, ['-e', '0'], { timeout: 30000, killSignal: 'SIGKILL' }).pid;
   const { runs, dead } = orphanRuns(deadChild);
   const sent = [];
   await A.sweep(runs, { send: async (seat, body) => { sent.push(body); return true; } });
@@ -375,7 +376,7 @@ test('A15: a submit while an orphaned clodexctl holds the context is refused nam
   await f.listen();
   try {
     fs.mkdirSync(f.runs, { recursive: true });
-    const dead = cp.spawnSync(process.execPath, ['-e', '0']).pid;
+    const dead = cp.spawnSync(process.execPath, ['-e', '0'], { timeout: 30000, killSignal: 'SIGKILL' }).pid;
     fs.writeFileSync(path.join(f.runs, 'ios.lock'), JSON.stringify({ seq: 7, pid: dead, seat: 'b', verb: 'upgrade', startedAt: '2026-01-02T03:04:05.000Z' }));
     fs.writeFileSync(path.join(f.runs, '7.json'), JSON.stringify({ seq: 7, ctx: 'ios', seat: 'b', verb: 'upgrade', startedAt: '2026-01-02T03:04:05.000Z', outcome: 'running', notified: false, childPid: process.pid }));
     const r = await launch(f.env, { ctx: 'ios', verb: 'deploy' });

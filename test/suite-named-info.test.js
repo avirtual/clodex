@@ -66,7 +66,7 @@ async function fixture(t, { images = [{ id: IMG1, labels: [`clodex.box=${H1}`] }
     root, work, isolation: noneIsolation({ user: 'suite-test', kill: () => {} }), now: clock.now, timers: clock.timers,
     platform: 'linux', arch: 'x64', box, buildBoxes,
   });
-  t.after(() => { runner.close(); spawnSync('chmod', ['-R', 'u+w', root]); });
+  t.after(() => { runner.close(); spawnSync('chmod', ['-R', 'u+w', root], { timeout: 30000, killSignal: 'SIGKILL' }); });
   await runner.info();
   const timed = (p) => p.then((r) => ({ r, at: clock.now() }));
   const got = (p) => Promise.race([p, clock.flush().then(() => assert.fail('info did not answer'))]);

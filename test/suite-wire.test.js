@@ -22,7 +22,7 @@ const ENV = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => 
 const IDENT = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false'];
 
 function g(dir, ...args) {
-  return execFileSync('git', ['-C', dir, ...IDENT, ...args], { env: ENV, encoding: 'utf8' });
+  return execFileSync('git', ['-C', dir, ...IDENT, ...args], { timeout: 30000, killSignal: 'SIGKILL', env: ENV, encoding: 'utf8' });
 }
 
 function makeRepo(root, { bigBytes = 0 } = {}) {
@@ -84,7 +84,7 @@ function realRunner(t, root, limits, argvs = []) {
     return child;
   };
   const runner = createSuiteRunner({ root, work, isolation: noneIsolation({ user: 'suite-test', kill: () => {} }), limits, spawn });
-  t.after(() => { runner.close(); spawnSync('chmod', ['-R', 'u+w', root]); });
+  t.after(() => { runner.close(); spawnSync('chmod', ['-R', 'u+w', root], { timeout: 30000, killSignal: 'SIGKILL' }); });
   return runner;
 }
 
@@ -340,8 +340,8 @@ function treeOf(repo) {
   const idx = path.join(repo, '.git', 'tmp-index');
   fs.copyFileSync(path.join(repo, '.git', 'index'), idx);
   const env = { ...ENV, GIT_INDEX_FILE: idx };
-  execFileSync('git', ['-C', repo, 'add', '-A'], { env });
-  const out = execFileSync('git', ['-C', repo, 'write-tree'], { env, encoding: 'utf8' }).trim();
+  execFileSync('git', ['-C', repo, 'add', '-A'], { timeout: 30000, killSignal: 'SIGKILL', env });
+  const out = execFileSync('git', ['-C', repo, 'write-tree'], { timeout: 30000, killSignal: 'SIGKILL', env, encoding: 'utf8' }).trim();
   fs.rmSync(idx);
   return out;
 }

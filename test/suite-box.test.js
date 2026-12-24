@@ -434,7 +434,7 @@ function loadBoxWith(builtins) {
 test('seal and reap walk an Electron archive as a file under the resolved fs', async (t) => {
   const realFs = require('../resolve-fs').resolveFs();
   const root = mkTmpRoot('suite-box-asar-');
-  t.after(() => { require('node:child_process').spawnSync('chmod', ['-R', 'u+w', root]); realFs.rmSync(root, { recursive: true, force: true }); });
+  t.after(() => { require('node:child_process').spawnSync('chmod', ['-R', 'u+w', root], { timeout: 30000, killSignal: 'SIGKILL' }); realFs.rmSync(root, { recursive: true, force: true }); });
   const jobDir = path.join(root, 'jobs', 'a');
   const entry = path.join(root, 'deps', 'r', 'k');
   const app = path.join(jobDir, 'tree', 'node_modules', 'electron');
@@ -498,7 +498,7 @@ test('t2363: runArgv binds each share read-only under /job/tree/.shares right af
 test('t2470: reap removes the job dir through a pending async rm with no sync walk, and a failed rm rejects as a removal naming the dir', async (t) => {
   const realFs = require('../resolve-fs').resolveFs();
   const root = mkTmpRoot('suite-box-late-');
-  t.after(() => { require('node:child_process').spawnSync('chmod', ['-R', 'u+w', root]); realFs.rmSync(root, { recursive: true, force: true }); });
+  t.after(() => { require('node:child_process').spawnSync('chmod', ['-R', 'u+w', root], { timeout: 30000, killSignal: 'SIGKILL' }); realFs.rmSync(root, { recursive: true, force: true }); });
   const jobDir = path.join(root, 'jobs', 'abcd1234');
   realFs.mkdirSync(path.join(jobDir, 'tree', 'ro'), { recursive: true });
   realFs.chmodSync(path.join(jobDir, 'tree', 'ro'), 0o555);

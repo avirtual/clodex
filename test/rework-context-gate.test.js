@@ -62,7 +62,7 @@ function mkWorld() {
   const home = mkTmpRoot('clodex-t827-home-');
   const userData = mkTmpRoot('clodex-t827-ud-');
   const repo = real(mkTmpRoot('clodex-t827-repo-'));
-  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8', stdio: 'pipe' });
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8', stdio: 'pipe' });
   git('init', '-q', '-b', 'master');
   git('config', 'user.email', 't827@example.invalid');
   git('config', 'user.name', 't827');
@@ -73,9 +73,9 @@ function mkWorld() {
   const treePath = real(mkTmpRoot('clodex-t827-tree-')) + '-wt';
   git('worktree', 'add', '-q', '-b', 't1-work', treePath, 'HEAD');
   fsReal.writeFileSync(pathReal.join(treePath, 'work.txt'), 'the hand did this\n');
-  execFileSync('git', ['-C', treePath, 'add', 'work.txt'], { stdio: 'pipe' });
-  execFileSync('git', ['-C', treePath, 'commit', '-q', '-m', 'round one'], { stdio: 'pipe' });
-  const head = execFileSync('git', ['-C', treePath, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  execFileSync('git', ['-C', treePath, 'add', 'work.txt'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' });
+  execFileSync('git', ['-C', treePath, 'commit', '-q', '-m', 'round one'], { timeout: 30000, killSignal: 'SIGKILL', stdio: 'pipe' });
+  const head = execFileSync('git', ['-C', treePath, 'rev-parse', 'HEAD'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   return { home, userData, repo, treePath, baseSha, head };
 }
 
@@ -732,7 +732,7 @@ const treeKept = (f, world) => {
   assert.deepStrictEqual(f.killed, [], 'never killed or destroyed');
   assert.deepStrictEqual(f.persistence.get(HAND).worktree, { path: world.treePath, branch: 't1-work', main: world.repo },
     'the seat record still names its tree, which the teardown after the merge reads');
-  const head = execFileSync('git', ['-C', world.treePath, 'rev-parse', 't1-work'], { encoding: 'utf8' }).trim();
+  const head = execFileSync('git', ['-C', world.treePath, 'rev-parse', 't1-work'], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
   assert.strictEqual(head, world.head, 'tree and branch are as the hand left them');
 };
 const readyIdle = (opts) => {
