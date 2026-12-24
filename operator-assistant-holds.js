@@ -41,7 +41,7 @@ const OPENERS = `(?:${alt(INSTRUCTION.opener)}[,:]?\\s+)*`;
 const CLOSER = `(?:,?\\s+${alt(INSTRUCTION.closer)})?`;
 const SHAPES = Object.freeze([
   new RegExp(`^${OPENERS}${alt(INSTRUCTION.verb)}(?:\\s+(?<refs>${REFS})|\\s+${alt(INSTRUCTION.object)})?${CLOSER}$`, 'i'),
-  new RegExp(`^(?<refs>${REFS})\\s*[:,-]?\\s*${OPENERS}${alt(INSTRUCTION.verb)}(?:\\s+${alt(INSTRUCTION.object)})?${CLOSER}$`, 'i'),
+  new RegExp(`^(?<refs>${REFS})(?:\\s*[:,-]\\s*|\\s+)${OPENERS}${alt(INSTRUCTION.verb)}(?:\\s+${alt(INSTRUCTION.object)})?${CLOSER}$`, 'i'),
 ]);
 const QUESTION_RE = new RegExp(`\\?|^${alt(NOT_INSTRUCTION.question)}(?![a-z0-9'])`, 'i');
 const CONDITIONAL_RE = wordsRe(NOT_INSTRUCTION.conditional);
@@ -61,7 +61,7 @@ function directionsOf(text) {
 
 function instructionOf(text) {
   const raw = String(text == null ? '' : text).replace(/[\u2018\u2019\u02BC]/g, "'");
-  const t = raw.replace(/\s+/g, ' ').trim().replace(/^@[a-zA-Z0-9._-]+ /, '').replace(/[.!]$/, '').trim();
+  const t = raw.replace(/\s+/g, ' ').trim().replace(/^(?:@[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9-]+)? )+/, '').replace(/[.!]$/, '').trim();
   const dir = directionsOf(raw);
   if (dir.negation) return { refusal: 'negation' };
   if (dir.allow && dir.deny) return { refusal: 'mixed' };

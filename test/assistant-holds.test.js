@@ -313,6 +313,7 @@ test('only a plain instruction answers: questions, conditions, negations, quoted
     ['allow #1 it is fine', 'allow', 'not asked', 'not a plain allow or deny instruction'],
     ['@alice: allow #1', 'allow', 'not asked', 'not a plain allow or deny instruction'],
     ['allow #1...', 'allow', 'not asked', 'not a plain allow or deny instruction'],
+    ['#1allow', 'allow', 'not asked', 'does not say to allow or deny'],
   ];
   for (const [said, a, status, reason] of refused) {
     const r = rig();
@@ -326,7 +327,7 @@ test('only a plain instruction answers: questions, conditions, negations, quoted
   const accepted = [
     ['allow #1', 1, 'allow'], ['deny 2', 2, 'deny'], ['yes, approve request 1', 1, 'allow'], ['Request 1: reject it', 1, 'deny'],
     ['approve #1', 1, 'allow'], ['refuse #2', 2, 'deny'], ['ok, go ahead with #1', 1, 'allow'], ['Deny #2!', 2, 'deny'],
-    ['number 2: allow', 2, 'allow'], ['please allow #1 now', 1, 'allow'], ['allow #1 and #2', 1, 'allow'], ['@clodex allow #1', 1, 'allow'], ['allow #1, please', 1, 'allow'],
+    ['number 2: allow', 2, 'allow'], ['please allow #1 now', 1, 'allow'], ['allow #1 and #2', 1, 'allow'], ['@clodex allow #1', 1, 'allow'], ['@clodex/core allow #1', 1, 'allow'], ['@a @b deny 2', 2, 'deny'], ['allow #1, please', 1, 'allow'],
   ];
   for (const [said, handle, a] of accepted) {
     const r = rig();
