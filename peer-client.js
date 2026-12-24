@@ -5,6 +5,7 @@ const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const { URL } = require('url');
+const { redactUrl, hasUrlCredentials } = require('./url-credentials');
 const { RELAY_ENVELOPE_V } = require('./relay-protocol');
 const { withoutExecGrants } = require('./session-args');
 const { makeWatchdog, STALE_MS } = require('./cli/src/sse-guard');
@@ -297,7 +298,7 @@ class PeerConnection {
 
   status() {
     return {
-      id: this.id, label: this.label, url: this.url,
+      id: this.id, label: this.label, url: redactUrl(this.url), urlHasCredentials: hasUrlCredentials(this.url),
       direct: this._direct,
       online: this.online,
       needsUpgrade: this.needsUpgrade,

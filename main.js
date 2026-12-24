@@ -485,8 +485,9 @@ function createWindow(workspaceId = DEFAULT_WORKSPACE_ID) {
 const remoteWindows = new Map();
 const remoteWindowClosedListeners = [];
 const remoteWindowBoundsListeners = [];
-function openRemoteWindow(key, url, opts = {}) {
-  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return;
+function openRemoteWindow(key, address, opts = {}) {
+  if (typeof address !== 'string' || !/^https?:\/\//i.test(address)) return;
+  const url = opts.token ? `${address}?token=${encodeURIComponent(opts.token)}` : address;
   const bg = (typeof opts.backgroundColor === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(opts.backgroundColor.trim()))
     ? opts.backgroundColor.trim()
     : '#1a1a2e';

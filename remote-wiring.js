@@ -25,6 +25,8 @@ const { isClaimEntry, isReservedSeatName, reservedSeatError, heldDir: pendingHel
 // Env scopes cross the wire on a create body — never trust the client: sanitize
 // server-side (drops invalid/denied/newline keys) before it reaches create().
 const { sanitizeFlat } = require('./env-scopes');
+const { nodeSecret } = require('./node-secrets');
+const { redactUrl, hasUrlCredentials } = require('./url-credentials');
 const { createSeatImport } = require('./seat-import');
 // The peer-terminal grant (t219). A pure leaf shared with peer-client and the
 // renderer so the three cannot disagree about what the operator granted.
@@ -222,7 +224,7 @@ function createRemoteWiring(deps) {
     operatorClients, operatorEvents, operatorRecords, operatorTeamReads, teamIdentity, teamOfSeat, seatTeams, opStartedAt,
     getPeerManager, getTunnelManager, getWebTunnelManager, getSandboxManager,
     restartClodex, restartClodexWhenIdle, restartUnavailable, restartSession, peerProxyView,
-    readSessionArgs, applySessionArgs,
+    readSessionArgs, applySessionArgs, restoreProxy = (proxy) => proxy,
     readSkillCatalog, applySessionSkills,
     fetchProxyContext, fetchProxyReport, fetchProxyBust,
     fetchSessionFiles, fetchFilePeek, fetchFileDiff,
@@ -257,7 +259,8 @@ function createRemoteWiring(deps) {
         agents: base.agentCatalog || [],
         prompts: getPromptLibrary().list(),
         claudeTools: CLAUDE_TOOLS,
-        proxyUrl: getUiSettings().get().proxyUrl,
+        proxyUrl: redactUrl(getUiSettings().get().proxyUrl),
+        proxyUrlHasCredentials: hasUrlCredentials(getUiSettings().get().proxyUrl),
         proxyEnabled: getUiSettings().get().proxyEnabled,
       },
     };
@@ -856,7 +859,7 @@ function createRemoteWiring(deps) {
     const envEnabled = process.env.CLODEX_REMOTE_ENABLE === '1';
     const enabled = s.remoteEnabled || envEnabled;
     const bindHost = process.env.CLODEX_REMOTE_HOST || '127.0.0.1';
-    const remoteToken = resolveRemoteToken(process.env.CLODEX_REMOTE_TOKEN, readRemoteEnvToken());
+    const remoteToken = resolveRemoteToken(nodeSecret('CLODEX_REMOTE_TOKEN'), readRemoteEnvToken());
     const remoteInsecure = process.env.CLODEX_REMOTE_INSECURE === '1';
     if (remoteInsecure) {
       log.error('remote', 'CLODEX_REMOTE_INSECURE=1 — the remote wire will serve with NO operator token on a non-loopback bind. This is insecure; set CLODEX_REMOTE_TOKEN and remove the flag.');
@@ -892,7 +895,7 @@ function createRemoteWiring(deps) {
         setTestjobBoxArgs: setSuiteRunnerBoxArgs,
         readTestjobOutput: suiteOutput,
         suiteDesk: suiteDesk || null,
-        suiteToken: process.env.CLODEX_SUITE_TOKEN || null,
+        suiteToken: nodeSecret('CLODEX_SUITE_TOKEN'),
         pagePath: path.join(__dirname, 'renderer', 'remote.html'),
         notifications: (getNotifications && getNotifications()) || null,
         openRequests: openRequests || null,
@@ -1051,7 +1054,7 @@ function createRemoteWiring(deps) {
               DEFAULT_WORKSPACE_ID,
               wirePromptBody(b.systemPromptBody),
               !!b.fork,
-              b.proxy ?? null,
+              restoreProxy(b.proxy ?? null),
               b.agents || [],
               b.denyBuiltins || [],
               b.disabledTools || [],
@@ -1106,7 +1109,8 @@ function createRemoteWiring(deps) {
           prompts: getPromptLibrary().list(),
           skills: getSkillLibrary().list(),
           claudeTools: CLAUDE_TOOLS,
-          proxyUrl: getUiSettings().get().proxyUrl,
+          proxyUrl: redactUrl(getUiSettings().get().proxyUrl),
+          proxyUrlHasCredentials: hasUrlCredentials(getUiSettings().get().proxyUrl),
           proxyEnabled: getUiSettings().get().proxyEnabled,
         }),
         killSession: async (name) => {

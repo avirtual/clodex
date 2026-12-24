@@ -423,19 +423,28 @@ else
   rm -f "$WEB_DROPIN_DIR/wirescope.conf" 2>/dev/null || true
 fi
 # Claude auth (ssh flavor): if a token rode the ssh stdin (CLODEX_CLAUDE_TOKEN,
-# set by the deploy preamble — never argv, never ps), write it into a unit
-# drop-in so the engine spawns `claude` already authenticated. printf is a shell
+# set by the deploy preamble — never argv, never ps), write it into a file a unit
+# drop-in names so the engine spawns `claude` already authenticated. printf is a shell
 # builtin (token never in a process arg list); the file is 0600, owned by this
 # user; done BEFORE daemon-reload/restart below so the restart picks it up. The
 # ssm flavor does NOT use this path — it delivers the token over the wire.
 if [ -n "${CLODEX_CLAUDE_TOKEN:-}" ]; then
   DROPIN_DIR="$UNIT_DIR/clodex.service.d"
   ( umask 077; mkdir -p "$DROPIN_DIR" ) || fail service "token-dropin-mkdir-failed"
-  ( umask 077; printf '[Service]\nEnvironment=CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$CLODEX_CLAUDE_TOKEN" > "$DROPIN_DIR/claude-token.conf" ) \
-    || fail service "token-dropin-write-failed"
+  if [ -f "$SRC_DIR/node-secrets.js" ]; then
+    TOKEN_DIR="$HOME/.config/clodex/tokens"
+    ( umask 077; mkdir -p "$TOKEN_DIR"; rm -f "$TOKEN_DIR/claude-token"; printf '%s\n' "$CLODEX_CLAUDE_TOKEN" > "$TOKEN_DIR/claude-token" ) \
+      || fail service "token-file-write-failed"
+    chmod 700 "$TOKEN_DIR" 2>/dev/null || true
+    ( umask 077; printf '[Service]\nEnvironment=CLAUDE_CODE_OAUTH_TOKEN_FILE=%%h/.config/clodex/tokens/claude-token\n' > "$DROPIN_DIR/claude-token.conf" ) \
+      || fail service "token-dropin-write-failed"
+  else
+    ( umask 077; printf '[Service]\nEnvironment=CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$CLODEX_CLAUDE_TOKEN" > "$DROPIN_DIR/claude-token.conf" ) \
+      || fail service "token-dropin-write-failed"
+  fi
   chmod 600 "$DROPIN_DIR/claude-token.conf" 2>/dev/null || true
   unset CLODEX_CLAUDE_TOKEN
-  log "claude token drop-in written (unit env)"
+  log "claude token drop-in written"
 fi
 # enable-linger so the --user service runs without an active login session.
 if ! loginctl show-user "$USER" 2>/dev/null | grep -q 'Linger=yes'; then

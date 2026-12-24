@@ -5,7 +5,7 @@ const KV_VALUE_RE = /(?:(?:bearer|basic)\s+)?(?:(?:"[^"]*"|'[^']*')[^\s&#,;}\])]
 const FLAG_NAME_RE = /(?:^|(?<=\s))(--?[\w.-]+)(\s+)/g;
 const FLAG_VALUE_RE = /(?:(?:bearer|basic)\s+)?(?:(?:"[^"]*"|'[^']*')[^\s&#,;}\])]*|(?!-)\S+)/iy;
 const KEY_WORD_RE = /(?:token|secret|password|authorization|bearer|api[-_]?key|access[-_]?key|private[-_]?key|credentials?|passwd|auth)(?:[-_]|$)/i;
-const URL_USERINFO_RE = /(:\/\/[^\s:/?#@]+):[^\s/?#@]*@/g;
+const URL_USERINFO_RE = /([a-z]*):\/\/([^\s/?#@:]*)(:?)[^\s/?#]*@/gi;
 const URL_CANDIDATE_RE = /(?<![a-z0-9+.-])([a-z0-9+.-]+):\/\//gi;
 const URL_TAIL_RE = /\S*/y;
 const ASCII_LETTER_RE = /[a-z]/i;
@@ -83,7 +83,10 @@ function maskUrls(text) {
 
 function maskSecrets(text) {
   const masked = maskNamed(maskNamed(String(text), KV_NAME_RE, KV_VALUE_RE), FLAG_NAME_RE, FLAG_VALUE_RE)
-    .replace(URL_USERINFO_RE, '$1:[redacted]@');
+    .replace(URL_USERINFO_RE, (all, scheme, user, colon) => {
+      if (colon) return `${scheme}://${user}:[redacted]@`;
+      return /^https?$/i.test(scheme) ? `${scheme}://[redacted]@` : all;
+    });
   return maskUrls(masked);
 }
 

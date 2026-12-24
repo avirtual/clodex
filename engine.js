@@ -23,6 +23,8 @@ const { createSkillLister, skillAliases } = require('./muse-skills');
 const { adapterFor: adapterRowFor, streamFor, runsClaudeHooks } = require('./cli-adapters');
 const { createClodentTools } = require('./clodent-tools');
 const { withUtf8Charset, withoutHostCredentials } = require('./env-scopes');
+const { withSeatLogin } = require('./node-secrets');
+const { redactUrl, hasUrlCredentials, createProxyRestore } = require('./url-credentials');
 const { KINDS: PROMPT_KINDS, badStem, teamPromptFile, teamJsonFile, readTeamJson } = require('./team-prompt-dir');
 const { planGather, applyGather } = require('./team-gather');
 const { vetFileWrite, PEEK_MAX_BYTES } = require('./file-edit');
@@ -1715,7 +1717,7 @@ function peerProxyView(p) {
     stripLevel: typeof p.stripLevel === 'number' ? p.stripLevel : 0,
     queries,
   };
-  const box = boxWirescopeView(p, process.env.CLODEX_WIRESCOPE_PUBLIC_URL);
+  const box = boxWirescopeView(p, redactUrl(process.env.CLODEX_WIRESCOPE_PUBLIC_URL));
   if (box) { view.base = box.base; view.sessionId = box.sessionId; }
   return view;
 }
@@ -1803,13 +1805,18 @@ function sessionScopeCtx(name) {
   return { session: name, workspace: (ws && ws.name) || null };
 }
 
+const restoreProxy = createProxyRestore({
+  settings: () => uiSettings.get(), templates: listAllTemplates, entries: () => persistence.list(),
+});
+
 function readSessionArgs(name) {
   const entry = persistence.get(name);
   return entry ? {
     ok: true,
     extraArgs: entry.extraArgs || [],
     type: entry.type,
-    proxy: entry.proxy ?? null,
+    proxy: redactUrl(entry.proxy ?? null),
+    proxyHasCredentials: hasUrlCredentials(entry.proxy),
     systemPrompt: entry.systemPrompt || null,
     systemPromptFile: entry.systemPromptFile || null,
     appendPromptFiles: entry.appendPromptFiles || [],
@@ -1841,9 +1848,10 @@ function modelOnlyChange(prev, patch, base = prev) {
   return same(resolveSessionArgsPatch(patch, base), resolveSessionArgsPatch({}, prev)) ? { from: before.model, to: after.model } : null;
 }
 
-async function applySessionArgs(name, patch = {}, wsId = DEFAULT_WORKSPACE_ID) {
-  const { extraArgs, restart, proxy } = patch;
+async function applySessionArgs(name, given = {}, wsId = DEFAULT_WORKSPACE_ID) {
   const beforeKill = persistence.get(name);
+  const patch = 'proxy' in given ? { ...given, proxy: restoreProxy(given.proxy, [beforeKill && beforeKill.proxy]) } : given;
+  const { extraArgs, restart, proxy } = patch;
   const {
     agents: nextAgents, denyBuiltins: nextDeny, disabledTools: nextTools,
     disabledSkills: nextSkills, injectSkills: nextInject,
@@ -2097,7 +2105,7 @@ const { syncRemoteServer, refreshRemoteToken, shutdownRemoteServer, suiteRunnerS
   restartClodex: restartHost, restartClodexWhenIdle: restartHostWhenIdle, restartUnavailable, restartSession, peerProxyView,
   fetchProxyContext, fetchProxyReport, fetchProxyBust,
   fetchSessionFiles, fetchFilePeek, fetchFileDiff,
-  readSessionArgs, applySessionArgs, CLAUDE_TOOLS,
+  readSessionArgs, applySessionArgs, restoreProxy, CLAUDE_TOOLS,
   readSkillCatalog, applySessionSkills,
   getPromptLibrary: () => promptLibrary,
   getAgentLibrary: () => agentLibrary,
@@ -2197,7 +2205,7 @@ const { readScrollback, parseReadRequest } = require('./term-read');
 const drawerPtys = enableLocalTerminal ? createDrawerPtys({
   execTimeoutMs: TERM_EXEC_TIMEOUT_MS,
   spawn: pty.spawn.bind(pty),
-  env: withoutHostCredentials(process.env),
+  env: withSeatLogin(withoutHostCredentials(process.env)),
   send: (workspaceId, channel, ...args) => {
     const win = manager.windowForWorkspace(workspaceId);
     // No pendingOutput spill as sessions get: a detached workbench terminal is

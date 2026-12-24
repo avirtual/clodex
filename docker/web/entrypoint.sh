@@ -1,6 +1,27 @@
 #!/bin/sh
 set -e
 
+_ce_dir=${CLODEX_SECRETS_DIR:-/dev/shm}/clodex-secrets
+_ce_moved=0
+_ce_install() {
+  if [ "$(id -u)" = 0 ] && [ -n "$CLODEX_HOST_UID" ] && [ -n "$CLODEX_HOST_GID" ]; then
+    install -o "$CLODEX_HOST_UID" -g "$CLODEX_HOST_GID" "$@" 2>/dev/null
+  else
+    install "$@" 2>/dev/null
+  fi
+}
+for _ce_name in CLODEX_WEB_TOKEN CLODEX_REMOTE_TOKEN CLODEX_SUITE_TOKEN CLAUDE_CODE_OAUTH_TOKEN; do
+  eval "_ce_value=\${$_ce_name:-}; _ce_file=\${${_ce_name}_FILE:-}"
+  [ -n "$_ce_value" ] && [ -z "$_ce_file" ] || continue
+  _ce_install -d -m 0700 "$_ce_dir" || break
+  printf '%s\n' "$_ce_value" | _ce_install -m 0600 /dev/stdin "$_ce_dir/$_ce_name" || continue
+  export "${_ce_name}_FILE=$_ce_dir/$_ce_name"
+  unset "$_ce_name"
+  _ce_moved=1
+done
+unset _ce_value
+[ "$_ce_moved" = 0 ] || exec "$0" "$@"
+
 clodex_run_hooks() {
   if [ -f /usr/local/bin/clodex-hooks.sh ]; then
     . /usr/local/bin/clodex-hooks.sh

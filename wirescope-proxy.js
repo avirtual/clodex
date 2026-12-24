@@ -17,6 +17,8 @@ const PROXY_PROBE_TTL = 60000;    // ms — re-confirm identity at most this oft
 // unlinked and tear down the clickable cost/wirescope/ctx affordances.
 const PROXY_LINK_GRACE = 20000;   // ms (~4 polls)
 const PROXY_STRIP_REPOST_MS = 4000; // ms — debounce identical strip re-POSTs to at
+const { nodeSecret } = require('./node-secrets');
+const { redactUrl } = require('./url-credentials');
 const PROXY_PRODUCTS = new Set(['wirescope']);
 
 function authRefreshView(proxyBlock, { env = process.env } = {}) {
@@ -24,7 +26,7 @@ function authRefreshView(proxyBlock, { env = process.env } = {}) {
   if (!a || typeof a !== 'object') return null;
   let stalledStores = Array.isArray(a.stalled_stores) ? a.stalled_stores.filter((s) => typeof s === 'string') : [];
   let stalled = !!a.stalled;
-  const token = env && env.CLAUDE_CODE_OAUTH_TOKEN;
+  const token = nodeSecret('CLAUDE_CODE_OAUTH_TOKEN', env);
   if (runningInSandboxBox(env) && typeof token === 'string' && token !== '') {
     stalledStores = stalledStores.filter((s) => s !== 'default');
     stalled = stalledStores.length > 0;
@@ -338,7 +340,7 @@ function createProxyPoller({
             ? stripThinkingCap.max_level : 1;
           for (const s of sess) {
             const payload = shapeProxyRecord(pickProxyRecord(byAgent.get(s.proxyAgent), s.sessionId), probe);
-            payload.base = base; // poller context, not record shape — for the session-page link
+            payload.base = redactUrl(base); // poller context, not record shape — for the session-page link
             // Rides every payload, linked or not: the drawer chip is about the
             // ACCOUNT, so it must still appear for a session the proxy has no
             // live record for.

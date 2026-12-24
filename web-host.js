@@ -12,6 +12,7 @@ const { AsyncLocalStorage } = require('async_hooks');
 const { WebSocketServer } = require('ws');
 const { makeTokenGate, isLoopbackHost, originAllowed, originMismatch } = require('./auth-token');
 const { escapeSafeTail } = require('./session-manager');
+const { redactUrl } = require('./url-credentials');
 
 const APP_VERSION = require('./package.json').version;
 
@@ -227,8 +228,8 @@ function createWebHost({ engine, log, port, host, token, insecure = false, trust
 // rather than opening a url the browser would resolve against its own machine.
   const wirescopeReach = () => {
     const s = (engine.stores && engine.stores.uiSettings) ? engine.stores.uiSettings.get() : {};
-    const proxyBase = s.proxyEnabled ? (s.proxyUrl || '').trim().replace(/\/+$/, '') : '';
-    return { proxyBase, wirescopePublicBase: (process.env.CLODEX_WIRESCOPE_PUBLIC_URL || '').trim().replace(/\/+$/, '') };
+    const proxyBase = s.proxyEnabled ? redactUrl(s.proxyUrl || '').trim().replace(/\/+$/, '') : '';
+    return { proxyBase, wirescopePublicBase: redactUrl(process.env.CLODEX_WIRESCOPE_PUBLIC_URL || '').trim().replace(/\/+$/, '') };
   };
   const revealSession = (name) => {
     const s = manager.sessions.get(name);

@@ -23,6 +23,23 @@ spec:
       securityContext:
         fsGroup: 1000
       {{- end }}
+      initContainers:
+        - name: tokens
+          image: {{ include "clodex.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - >-
+              set -e; umask 077;
+              for key in wire-token oauth-token; do
+              if [ -f "/run/clodex-secret/$key" ]; then
+              rm -f "/run/clodex-tokens/$key";
+              cat "/run/clodex-secret/$key" > "/run/clodex-tokens/$key";
+              fi; done
+          volumeMounts:
+            - { name: secret, mountPath: /run/clodex-secret, readOnly: true }
+            - { name: tokens, mountPath: /run/clodex-tokens }
       containers:
         - name: clodex
           image: {{ include "clodex.image" . }}
@@ -35,11 +52,8 @@ spec:
               containerPort: {{ .Values.web.port }}
             {{- end }}
           env:
-            - name: CLODEX_REMOTE_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "clodex.secretName" . }}
-                  key: wire-token
+            - name: CLODEX_REMOTE_TOKEN_FILE
+              value: /run/clodex-tokens/wire-token
             - name: CLODEX_REMOTE_PORT
               value: {{ .Values.wirePort | quote }}
             {{- if .Values.web.enabled }}
@@ -47,13 +61,9 @@ spec:
               value: "127.0.0.1"
             {{- end }}
             # Optional: absent from the Secret (Bedrock / external model
-            # credential) → no env var, engine runs tokenless.
-            - name: CLAUDE_CODE_OAUTH_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "clodex.secretName" . }}
-                  key: oauth-token
-                  optional: true
+            # credential) → no file, engine runs tokenless.
+            - name: CLAUDE_CODE_OAUTH_TOKEN_FILE
+              value: /run/clodex-tokens/oauth-token
             {{- if not .Values.wirescope.enabled }}
             # Engine-level wirescope kill-switch (autoStartWanted honors it
             # over the proxyEnabled pref). See values.yaml `wirescope`.
@@ -63,11 +73,12 @@ spec:
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-          {{- if .Values.persistence.enabled }}
-          # subPath mounts: the image bakes onboarding state into $HOME at
-          # build time (.claude.json pre-seed) — shadowing all of /home/clodex
-          # with an empty PVC would erase it. Persist exactly the state dirs.
           volumeMounts:
+            - { name: tokens, mountPath: /run/clodex-tokens, readOnly: true }
+          {{- if .Values.persistence.enabled }}
+            # subPath mounts: the image bakes onboarding state into $HOME at
+            # build time (.claude.json pre-seed) — shadowing all of /home/clodex
+            # with an empty PVC would erase it. Persist exactly the state dirs.
             - { name: state, mountPath: /data,                subPath: data }
             - { name: state, mountPath: /home/clodex/.clodex, subPath: dot-clodex }
             - { name: state, mountPath: /home/clodex/.claude, subPath: dot-claude }
@@ -106,6 +117,12 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 5
           resources: {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: secret
+          secret:
+            secretName: {{ include "clodex.secretName" . }}
+        - name: tokens
+          emptyDir: { medium: Memory }
   {{- if .Values.persistence.enabled }}
   volumeClaimTemplates:
     - metadata:
