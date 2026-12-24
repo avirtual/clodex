@@ -151,9 +151,11 @@ const DRIVER_FREE_OPTIONS = new Map([
   ['ls-tree', /^(?:-r|-l|-z)$/],
 ]);
 
+const RUNNER_PREFIX = ['-c', 'core.autocrlf=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.splitIndex=false'];
+
 function neverRunsDriver(args) {
   if (!Array.isArray(args) || !args.every((a) => typeof a === 'string')) return false;
-  const [command, ...rest] = args;
+  const [command, ...rest] = RUNNER_PREFIX.every((a, i) => args[i] === a) ? args.slice(RUNNER_PREFIX.length) : args;
   const allowed = DRIVER_FREE_OPTIONS.get(command);
   if (!allowed || !rest.every((a) => !a.startsWith('-') || allowed.test(a))) return false;
   return command !== 'symbolic-ref' || rest.filter((a) => !a.startsWith('-')).length === 1;

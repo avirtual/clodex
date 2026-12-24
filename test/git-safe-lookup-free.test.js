@@ -7,6 +7,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { safeGitArgsFor, lazyFetchPrefix } = require('../git-safe');
 const { git } = require('../git-worktree');
+const { materialize, keepRefs } = require('../suite-snapshot');
 const { mkTmpRoot } = require('./lib/tmp-roots');
 const { hookBlock, hookGitPath } = require('./lib/git-config-hooks');
 
@@ -24,7 +25,11 @@ const CONFIG_PREFIX = () => [
   '-c', ALT_REFS,
 ];
 
+const RUNNER = ['-c', 'core.autocrlf=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.splitIndex=false'];
+
 const LISTED = [
+  [...RUNNER, 'ls-tree', '-r', '-l', '-z', 'side'],
+  [...RUNNER, 'for-each-ref', '--format=%(refname)', 'refs/keep/job/'],
   ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'],
   ['rev-parse', '--verify', '-q', '--end-of-options', 'side^{tree}'],
   ['rev-parse', '--short', 'HEAD'],
@@ -88,6 +93,17 @@ const LOOKED_UP = [
   ['REV-PARSE', 'HEAD'],
   ['rev-parse ', 'HEAD'],
   ['-c', 'core.splitIndex=false', 'rev-parse', 'HEAD'],
+  [...RUNNER, 'update-ref', 'refs/heads/x', 'side'],
+  [...RUNNER, 'symbolic-ref', 'HEAD', 'refs/heads/x'],
+  [...RUNNER, 'rev-list', '--all'],
+  [...RUNNER, 'read-tree', 'side'],
+  [...RUNNER, ...RUNNER, 'rev-parse', 'HEAD'],
+  [...RUNNER, '-c', 'core.bare=false', 'rev-parse', 'HEAD'],
+  [...RUNNER.slice(0, 4), 'rev-parse', 'HEAD'],
+  [...RUNNER.slice(2), ...RUNNER.slice(0, 2), 'rev-parse', 'HEAD'],
+  ['-c', 'core.autocrlf=true', ...RUNNER.slice(2), 'rev-parse', 'HEAD'],
+  ['-c', 'core.autocrlf=false', '-c', 'core.hooksPath=/tmp', '-c', 'core.splitIndex=false', 'rev-parse', 'HEAD'],
+  RUNNER,
   ['-C', '/r', 'rev-parse', 'HEAD'],
   ['--git-dir', '/r', 'rev-parse', 'HEAD'],
   ['rev-parse', 7],
@@ -161,7 +177,7 @@ test('every listed form skips the filter lookup and every other form of the same
     assert.deepStrictEqual(argv.slice(0, 6), ['-c', 'filter.evil.clean=', '-c', 'filter.evil.smudge=', '-c', 'filter.evil.process='], args.join(' '));
   }
   assert.deepStrictEqual([...new Set(LISTED.map(([c]) => c))].sort(),
-    ['commit-tree', 'for-each-ref', 'ls-tree', 'merge-base', 'rev-list', 'rev-parse', 'symbolic-ref'], 'ENTER: each listed command has a row');
+    ['-c', 'commit-tree', 'for-each-ref', 'ls-tree', 'merge-base', 'rev-list', 'rev-parse', 'symbolic-ref'], 'ENTER: each listed command has a row');
 });
 
 function withEnv(vars, fn) {
@@ -254,6 +270,30 @@ test('ref writes keep the lookup: the operator\'s reference-transaction hook run
     run('update-ref', 'refs/heads/z', 'side');
     assert.ok(ran().includes('clean'), 'control: without the overrides the same hook runs the planted filter');
   });
+});
+
+test('the suite snapshot\'s own ls-tree and for-each-ref skip the lookup, its ref writes keep it, and no planted filter runs', async (t) => {
+  if (!hasGit()) { t.skip('git not installed'); return; }
+  const { repo, run, ran } = plantedRepo();
+  const [snap, tree] = run('rev-parse', 'side', 'side^{tree}').trim().split('\n');
+  await git(repo, ['rev-parse', 'HEAD']);
+  const bin = mkTmpRoot('clx-gitfree-bin-');
+  const log = path.join(bin, 'log');
+  const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  const started = () => {
+    const kinds = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => [/ (config|ls-tree|update-ref|for-each-ref --format=%\(refname\)) /.exec(l)[1].split(' ')[0], /filter\.evil/.test(l)]);
+    fs.rmSync(log);
+    return kinds;
+  };
+  await withEnv({ PATH: `${bin}${path.delimiter}${process.env.PATH}` }, async () => {
+    const got = await materialize({ mirror: repo, dir: path.join(bin, 'out'), snap, treeHash: tree, indexTree: tree, head: snap, treeCap: 0 });
+    assert.deepStrictEqual(got, { ok: false, reason: 'too-large' });
+    assert.deepStrictEqual(started(), [['ls-tree', false]]);
+    await keepRefs(repo, { stamp: 1, id: 'j', snap, indexTree: tree });
+    assert.deepStrictEqual(started(), [['config', false], ['update-ref', true], ['config', false], ['update-ref', true], ['for-each-ref', false], ['for-each-ref', false]]);
+  });
+  assert.deepStrictEqual(ran(), []);
 });
 
 test('N listed calls start N git processes, and a diff starts two', async (t) => {

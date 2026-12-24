@@ -60,14 +60,14 @@ Checked on git 2.52 with planted filter, textconv, merge driver, gpg and alterna
 | `merge-base` | `--fork-point`, `--octopus`, `--independent` | no caller; none started a child when tried |
 | `for-each-ref` | `--sort`, any `--format` atom but `%(refname)` and `%(refname:short)` | `%(describe)` starts `git describe`, `%(signature)` starts gpg, as a format or as a sort key |
 | `symbolic-ref` | writes: two operands, `-d`, `-m` | a write runs the `reference-transaction` hook, see `update-ref` |
-| `rev-list` | `--pretty`/`--format`, `--alternate-refs`, `--show-signature`, `--stdin`, `--filter`, diff options | `%G?` starts gpg, `%(describe)` starts `git describe`, `--alternate-refs` runs `core.alternateRefsCommand`; `-p`, `-G` and `--remerge-diff` are refused by git today |
+| `rev-list` | `--pretty`/`--format`, `--alternate-refs`, `--show-signature`, `--stdin`, `--filter`, diff options | `%G?` starts gpg, `%(describe)` starts `git describe`, `--alternate-refs` runs `core.alternateRefsCommand`, `--show-signature` starts gpg, `--stdin` feeds in arguments the argv check never sees, `--filter` has no caller; `-p`, `-G` and `--remerge-diff` are refused by git today |
 | `commit-tree` | `-S`/`--gpg-sign` and its abbreviations, `-F` | `-S` starts gpg; `-F` has no caller |
 | `ls-tree` | `--format` and the rest | no caller |
 
 `update-ref` is not listed: the operator's own `core.hooksPath` stays in force, so its `reference-transaction` hook runs, and a git that hook starts inherits the `-c` overrides; without the lookup that git runs the repo's clean filter (measured git 2.52 and 2.54). A null `core.hooksPath` is no proof of no hook, see HOOK_KEY_RE.
 Raw git 2.54 with a config hook planted for every event fires none of them for the listed forms, nor for the `rev-parse`, `symbolic-ref`, `merge-base` and `log -1` reads that call `safeGitArgs` directly without a lookup.
 `cat-file` is not listed: `--textconv` and `--filters` run drivers.
-A leading `-c` or `-C` from the caller keeps the lookup, so the calls `suite-snapshot.js` prefixes with its `RUNNER_CONFIG` still make it.
+A leading `-c` or `-C` from the caller keeps the lookup, except the whole `RUNNER_PREFIX`: the literals of `RUNNER_CONFIG` in `suite-snapshot.js`, in that order, which name no command. Change the two together, or the snapshot's reads go back to a lookup each.
 
 ## neverRunsDriver
 An option's value that starts with `-` (a commit message, say) is read as an unknown option and keeps the lookup.
