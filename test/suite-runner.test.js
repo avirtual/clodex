@@ -9,6 +9,7 @@ const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { aheadTests } = require('./lib/run-ahead');
 const { snapshotTree, releaseSnapshot, buildPack } = require('../suite-snapshot');
 const { createSuiteRunner, noneIsolation, resolveFs, userIsolation, envIdentity, jobPaths, jobPath, jobLang } = require('../suite-runner');
 
@@ -21,6 +22,7 @@ function g(dir, ...args) {
   return execFileSync('git', ['-C', dir, ...IDENT, ...args], { env: ENV, encoding: 'utf8' });
 }
 
+const jobTest = aheadTests(4);
 const SLOTS = new Map();
 const jobOf = (dir) => SLOTS.get(path.basename(dir)) || path.basename(dir);
 
@@ -28,9 +30,8 @@ function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
-async function fixture(t, { onSpawn, now, limits, kill, wrap, runnerOver } = {}) {
-  const root = mkTmpRoot('suite-runner-');
-  const repo = path.join(root, 'near');
+async function buildNear() {
+  const repo = path.join(mkTmpRoot('suite-runner-near-'), 'near');
   fs.mkdirSync(repo);
   g(repo, 'init', '-q', '-b', 'master');
   fs.writeFileSync(path.join(repo, 'a.txt'), 'alpha\n');
@@ -38,7 +39,24 @@ async function fixture(t, { onSpawn, now, limits, kill, wrap, runnerOver } = {})
   g(repo, 'add', '.');
   g(repo, 'commit', '-q', '-m', 'one');
   fs.writeFileSync(path.join(repo, 'a.txt'), 'alpha dirty\n');
-  const snap = await snapshotTree(repo);
+  return { repo, snap: await snapshotTree(repo), packs: new Map() };
+}
+
+let near = null;
+const nearOnce = () => (near ||= buildNear());
+test.after(async () => { if (near) releaseSnapshot((await near).snap); });
+
+async function packOnce(snap, have) {
+  const { packs } = await nearOnce();
+  const key = [...have].sort().join(' ');
+  if (!packs.has(key)) packs.set(key, buildPack(snap, { have }).then((p) => fs.readFileSync(p.file)));
+  return packs.get(key);
+}
+
+async function fixture(t, { onSpawn, now, limits, kill, wrap, runnerOver } = {}) {
+  const root = mkTmpRoot('suite-runner-');
+  const { repo, snap: built } = await nearOnce();
+  const snap = structuredClone(built);
   const work = path.join(root, 'work');
   fs.mkdirSync(work);
   const calls = [];
@@ -71,7 +89,6 @@ async function fixture(t, { onSpawn, now, limits, kill, wrap, runnerOver } = {})
   const runner = make(runnerOver);
   t.after(() => {
     runner.close();
-    releaseSnapshot(snap);
     spawnSync('chmod', ['-R', 'u+w', root]);
   });
   const body = (id, kind = 'hand', extra = {}) => (SLOTS.set(path.basename(jobPaths(work, id).dir), id), {
@@ -82,7 +99,7 @@ async function fixture(t, { onSpawn, now, limits, kill, wrap, runnerOver } = {})
   const upload = async (b) => {
     const r = await runner.submit(b);
     if (r.state !== 'awaiting-pack') return r;
-    const pack = fs.readFileSync((await buildPack(snap, { have: r.have })).file);
+    const pack = await packOnce(snap, r.have);
     assert.strictEqual((await runner.putPack(b.id, 0, pack)).ok, true);
     return runner.commit(b.id, { bytes: pack.length, sha256: sha256(pack) });
   };
@@ -96,7 +113,7 @@ async function waitState(runner, id, state) {
   }
 }
 
-test('the queue runs post-merge, then verify, then hand, whatever the submit order', async (t) => {
+jobTest('the queue runs post-merge, then verify, then hand, whatever the submit order', async (t) => {
   const order = [];
   let blocker = null;
   const f = await fixture(t, {
@@ -118,7 +135,7 @@ test('the queue runs post-merge, then verify, then hand, whatever the submit ord
   assert.deepStrictEqual(order, ['blocker', 'c-post', 'b-verify', 'a-hand']);
 });
 
-test('t2461: a shadow job waits behind every deciding and hand job whatever its kind, shadow jobs keep kind order, and the listing marks them', async (t) => {
+jobTest('t2461: a shadow job waits behind every deciding and hand job whatever its kind, shadow jobs keep kind order, and the listing marks them', async (t) => {
   const order = [];
   let blocker = null;
   const f = await fixture(t, {
@@ -159,7 +176,7 @@ for (const [what, queued, expected] of [
   ['an aged extended lane job keeps arrival order among aged ordinary jobs',
     [['hand-45', 'hand', 45], ['long-40', 'hand', 40, LONG_LANE], ['verify-35', 'verify', 35]], ['hand-45', 'long-40', 'verify-35']],
 ]) {
-  test(`t3017: ${what}, and the positions and the listing say so`, async (t) => {
+  jobTest(`t3017: ${what}, and the positions and the listing say so`, async (t) => {
     const end = 1800000000000;
     let clock = end - 60 * 60000;
     const f = await holdingFixture(t, { now: () => clock });
@@ -182,19 +199,19 @@ for (const [what, queued, expected] of [
   });
 }
 
-test('t2461: a submit whose shadow is not a boolean is refused', async (t) => {
+jobTest('t2461: a submit whose shadow is not a boolean is refused', async (t) => {
   const f = await fixture(t);
   const res = await f.runner.submit(f.body('bad-shadow', 'verify', { shadow: 'yes' }));
   assert.deepStrictEqual(res, { ok: false, status: 400, error: 'bad shadow' });
 });
 
-test('t2461: a submit carrying a field this runner does not know is accepted, so a client may send shadow to a runner older than it', async (t) => {
+jobTest('t2461: a submit carrying a field this runner does not know is accepted, so a client may send shadow to a runner older than it', async (t) => {
   const f = await fixture(t);
   const res = await f.runner.submit(f.body('future', 'verify', { notYetKnown: true }));
   assert.strictEqual(res.state, 'awaiting-pack');
 });
 
-test('submit is idempotent on id and refuses the same id with another treeHash', async (t) => {
+jobTest('submit is idempotent on id and refuses the same id with another treeHash', async (t) => {
   const f = await fixture(t);
   const first = await f.runner.submit(f.body('j1'));
   assert.strictEqual(first.state, 'awaiting-pack');
@@ -204,7 +221,7 @@ test('submit is idempotent on id and refuses the same id with another treeHash',
   assert.deepStrictEqual(other, { ok: false, status: 409, error: 'job id already submitted with a different treeHash' });
 });
 
-test('a long-poll on a finished or unknown job answers at once and arms no wait', async (t) => {
+jobTest('a long-poll on a finished or unknown job answers at once and arms no wait', async (t) => {
   const f = await fixture(t);
   assert.strictEqual((await f.upload(f.body('j1'))).state, 'queued');
   await waitState(f.runner, 'j1', 'done');
@@ -216,7 +233,7 @@ test('a long-poll on a finished or unknown job answers at once and arms no wait'
   assert.strictEqual(f.pending.length, armed);
 });
 
-test('a pack upload at the wrong offset answers 409 with the size held', async (t) => {
+jobTest('a pack upload at the wrong offset answers 409 with the size held', async (t) => {
   const f = await fixture(t);
   await f.runner.submit(f.body('j1'));
   assert.deepStrictEqual(await f.runner.putPack('j1', 5, Buffer.from('abc')), { ok: false, status: 409, error: 'offset is not the current size', have: 0 });
@@ -224,7 +241,7 @@ test('a pack upload at the wrong offset answers 409 with the size held', async (
   assert.deepStrictEqual(await f.runner.putPack('j1', 0, Buffer.from('abc')), { ok: false, status: 409, error: 'offset is not the current size', have: 3 });
 });
 
-test('commit hashes and ingests the pack from its file in readChunk slices, never reading it whole', async (t) => {
+jobTest.alone('commit hashes and ingests the pack from its file in readChunk slices, never reading it whole', async (t) => {
   const f = await fixture(t, { limits: { readChunk: 64 } });
   const read = [];
   const real = fs.readFileSync;
@@ -243,7 +260,7 @@ test('commit hashes and ingests the pack from its file in readChunk slices, neve
   assert.strictEqual((await f.runner.poll(['j1'])).jobs[0].reason, null);
 });
 
-test('a commit whose sha256 does not match the uploaded pack is refused', async (t) => {
+jobTest('a commit whose sha256 does not match the uploaded pack is refused', async (t) => {
   const f = await fixture(t);
   await f.runner.submit(f.body('j1'));
   await f.runner.putPack('j1', 0, Buffer.from('abc'));
@@ -251,7 +268,7 @@ test('a commit whose sha256 does not match the uploaded pack is refused', async 
   assert.strictEqual((await f.runner.poll(['j1'])).jobs[0].state, 'awaiting-pack');
 });
 
-test('a job not polled for longer than the lease is cancelled as lease-expired', async (t) => {
+jobTest('a job not polled for longer than the lease is cancelled as lease-expired', async (t) => {
   let clock = 1000;
   const f = await fixture(t, { now: () => clock });
   await f.runner.submit(f.body('j1'));
@@ -265,7 +282,7 @@ test('a job not polled for longer than the lease is cancelled as lease-expired',
   assert.deepStrictEqual(rows, [[121000, 'awaiting-pack', null], [121001, 'done', 'lease-expired']]);
 });
 
-test('t2425: a queued job polled every 25 s for 40 min behind a running job keeps its lease and then starts', async (t) => {
+jobTest('t2425: a queued job polled every 25 s for 40 min behind a running job keeps its lease and then starts', async (t) => {
   let clock = 1000;
   let blocker = null;
   const order = [];
@@ -293,7 +310,7 @@ test('t2425: a queued job polled every 25 s for 40 min behind a running job keep
   assert.deepStrictEqual([order, done.reason, done.exit], [['blocker', 'waiting'], null, { code: 0, signal: null }]);
 });
 
-test('a restarted runner recovers each state as the table says', async (t) => {
+jobTest('a restarted runner recovers each state as the table says', async (t) => {
   const f = await fixture(t);
   f.runner.close();
   const store = path.join(f.root, 'suite-runner', 'jobs');
@@ -318,7 +335,7 @@ test('a restarted runner recovers each state as the table says', async (t) => {
   assert.deepStrictEqual(await runner.output('r-done'), { ok: true, total: 32, offset: 0, text: 'TOTALS: 3 pass, 1 fail, 4 tests\n' });
 });
 
-test('cancelling a queued job reaps and kills nothing while another job runs', async (t) => {
+jobTest('cancelling a queued job reaps and kills nothing while another job runs', async (t) => {
   const seen = [];
   let blocker = null;
   const f = await fixture(t, {
@@ -340,7 +357,7 @@ test('cancelling a queued job reaps and kills nothing while another job runs', a
   await waitState(f.runner, 'blocker', 'done');
 });
 
-test('a cancel that lands while submit or commit keeps the mirror refs leaves the job cancelled and unrun', async (t) => {
+jobTest('a cancel that lands while submit or commit keeps the mirror refs leaves the job cancelled and unrun', async (t) => {
   let armed = null;
   let runner = null;
   const f = await fixture(t, {
@@ -367,7 +384,7 @@ test('a cancel that lands while submit or commit keeps the mirror refs leaves th
   assert.deepStrictEqual(f.calls.map((c) => c.job), []);
 });
 
-test('start() runs nothing until the restart reaps have finished', async (t) => {
+jobTest('start() runs nothing until the restart reaps have finished', async (t) => {
   const reaps = [];
   let gate = null;
   const f = await fixture(t, {
@@ -398,7 +415,7 @@ test('start() runs nothing until the restart reaps have finished', async (t) => 
   assert.deepStrictEqual(f.calls.map((c) => c.job), ['first', 'next']);
 });
 
-test('a job past its timeout has its process group killed and ends as timeout', async (t) => {
+jobTest('a job past its timeout has its process group killed and ends as timeout', async (t) => {
   let child = null;
   const f = await fixture(t, {
     onSpawn: (c) => { child = c.child; },
@@ -415,7 +432,7 @@ test('a job past its timeout has its process group killed and ends as timeout', 
   assert.deepStrictEqual([done.reason, done.exit, done.record.outcome], ['timeout', { code: null, signal: 'SIGKILL' }, 'unknown']);
 });
 
-test('a cancel kill still in flight holds the next job until it lands', async (t) => {
+jobTest('a cancel kill still in flight holds the next job until it lands', async (t) => {
   const seen = [];
   const children = {};
   let release = null;
@@ -445,7 +462,7 @@ test('a cancel kill still in flight holds the next job until it lands', async (t
   assert.deepStrictEqual(seen, [['spawn', 'first'], ['kill', 'first'], ['kill-landed', 'first'], ['reap', 'first'], ['spawn', 'next'], ['reap', 'next']]);
 });
 
-test('a cancel after the timeout kill sends no second kill and the next job waits for the first one to land', async (t) => {
+jobTest('a cancel after the timeout kill sends no second kill and the next job waits for the first one to land', async (t) => {
   const seen = [];
   const children = {};
   let release = null;
@@ -477,7 +494,7 @@ test('a cancel after the timeout kill sends no second kill and the next job wait
   assert.deepStrictEqual(seen, [['spawn', 'first'], ['kill', 'first'], ['kill-landed', 'first'], ['reap', 'first'], ['spawn', 'next'], ['reap', 'next']]);
 });
 
-test('the test process gets an environment built from empty: no parent token reaches it', async (t) => {
+jobTest.alone('the test process gets an environment built from empty: no parent token reaches it', async (t) => {
   const planted = { CLODEX_SUITE_TOKEN: 'planted-suite', CLAUDE_CODE_OAUTH_TOKEN: 'planted-oauth', CLODEX_REMOTE_TOKEN: 'planted-remote' };
   const saved = Object.fromEntries(Object.keys(planted).map((k) => [k, process.env[k]]));
   Object.assign(process.env, planted);
@@ -519,7 +536,7 @@ test('the job PATH and LANG are fixed per platform and arch', () => {
   ]);
 });
 
-test('a darwin arm64 runner hands the test process the Homebrew PATH and en_US.UTF-8', async (t) => {
+jobTest('a darwin arm64 runner hands the test process the Homebrew PATH and en_US.UTF-8', async (t) => {
   const f = await fixture(t, { runnerOver: { platform: 'darwin', arch: 'arm64' } });
   await f.upload(f.body('macjob', 'hand', { files: ['test/a.test.js'] }));
   await waitState(f.runner, 'macjob', 'done');
@@ -545,7 +562,7 @@ function gitProbe(jobDir, env, tag) {
   };
 }
 
-test('with the job env git finds the job tree but no repository above the job dir, even when the work root parent is a repository; without the ceiling it walks up', async (t) => {
+jobTest('with the job env git finds the job tree but no repository above the job dir, even when the work root parent is a repository; without the ceiling it walks up', async (t) => {
   const seen = {};
   const f = await fixture(t, {
     onSpawn: (c) => {
@@ -577,7 +594,7 @@ test('with the job env git finds the job tree but no repository above the job di
   assert.strictEqual(seen.ceiling, jobDir);
 });
 
-test('the setup step env carries GIT_CEILING_DIRECTORIES set to the job dir under both isolation modes', async (t) => {
+jobTest('the setup step env carries GIT_CEILING_DIRECTORIES set to the job dir under both isolation modes', async (t) => {
   const seen = {};
   const want = {};
   for (const mode of ['none', 'user']) {
@@ -599,13 +616,13 @@ test('the setup step env carries GIT_CEILING_DIRECTORIES set to the job dir unde
   assert.deepStrictEqual(seen, want);
 });
 
-test('a submit may not set GIT_CEILING_DIRECTORIES', async (t) => {
+jobTest('a submit may not set GIT_CEILING_DIRECTORIES', async (t) => {
   const f = await fixture(t);
   const r = await f.runner.submit(f.body('ceil-env', 'hand', { env: { GIT_CEILING_DIRECTORIES: '/' } }));
   assert.deepStrictEqual([r.ok, r.error], [false, 'env key not allowed: GIT_CEILING_DIRECTORIES']);
 });
 
-test('t3018: a merge job may name its merge and base by full commit id, and no other job, value or CLODEX_ name gets in', async (t) => {
+jobTest('t3018: a merge job may name its merge and base by full commit id, and no other job, value or CLODEX_ name gets in', async (t) => {
   const f = await fixture(t);
   const [sha, base] = ['a'.repeat(40), 'b'.repeat(40)];
   const env = { CLODEX_MERGE_SHA: sha, CLODEX_MERGE_BASE: base };
@@ -650,7 +667,7 @@ test('under the default work root a 64-character job id gets a tree, home and te
   for (const p of [a.tree, a.home, a.tmp]) assert.ok(p.startsWith('/var/lib/clodex-suite/jobs/'), p);
 });
 
-test('a job runs in its short paths, the record keeps the full id, and prepare opens only its own mirror', async (t) => {
+jobTest('a job runs in its short paths, the record keeps the full id, and prepare opens only its own mirror', async (t) => {
   const prepared = [];
   const f = await fixture(t, { wrap: (base) => ({ ...base, async prepare(jobDir, mirror) { prepared.push([jobDir, mirror]); } }) });
   await f.upload(f.body(LONG_ID));
@@ -669,7 +686,7 @@ test('a job runs in its short paths, the record keeps the full id, and prepare o
   assert.deepStrictEqual([fs.existsSync(path.join(f.root, 'suite-runner', 'cache.json')), fs.existsSync(path.join(f.work, 'cache.json'))], [true, false], 'the cache index names every repo\'s deps, so it stays out of the work root');
 });
 
-test('a runner moves a cache index left in the work root into its data root', async (t) => {
+jobTest('a runner moves a cache index left in the work root into its data root', async (t) => {
   const f = await fixture(t);
   f.runner.close();
   fs.writeFileSync(path.join(f.work, 'cache.json'), JSON.stringify({ 'deps/x/y': 7 }));
@@ -681,7 +698,7 @@ test('a runner moves a cache index left in the work root into its data root', as
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(f.root, 'suite-runner', 'cache.json'), 'utf8')), { 'deps/x/y': 7 });
 });
 
-test('a runner chmods every mirror it finds at start to 0700', async (t) => {
+jobTest('a runner chmods every mirror it finds at start to 0700', async (t) => {
   const f = await fixture(t);
   f.runner.close();
   const stale = path.join(f.work, 'mirrors', `${'c'.repeat(40)}.git`);
@@ -720,7 +737,7 @@ function listing(dir) {
   return out;
 }
 
-test('deps cache: a miss runs setup once and seals the entry, a hit links it and runs no setup', async (t) => {
+jobTest('deps cache: a miss runs setup once and seals the entry, a hit links it and runs no setup', async (t) => {
   const links = [];
   const iso = [];
   const mode = (p) => (fs.statSync(p).mode & 0o777).toString(8);
@@ -772,7 +789,7 @@ test('deps cache: a miss runs setup once and seals the entry, a hit links it and
   assert.strictEqual(mode(`${entry}.json`), '600');
 });
 
-test('a runner closes every deps entry and marker it finds at start', async (t) => {
+jobTest('a runner closes every deps entry and marker it finds at start', async (t) => {
   const f = await fixture(t);
   f.runner.close();
   const repo = path.join(f.work, 'deps', 'c'.repeat(40));
@@ -788,7 +805,7 @@ test('a runner closes every deps entry and marker it finds at start', async (t) 
 
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
 
-test('a runner chmods its work root to 0711 at start', async (t) => {
+jobTest('a runner chmods its work root to 0711 at start', async (t) => {
   const f = await fixture(t);
   f.runner.close();
   fs.chmodSync(f.work, 0o755);
@@ -797,7 +814,7 @@ test('a runner chmods its work root to 0711 at start', async (t) => {
   assert.strictEqual((fs.statSync(f.work).mode & 0o777).toString(8), '711');
 });
 
-test('at start the runner reconciles the cache index with the disk as the table says', async (t) => {
+jobTest('at start the runner reconciles the cache index with the disk as the table says', async (t) => {
   const f = await fixture(t);
   f.runner.close();
   const repo = 'c'.repeat(40);
@@ -831,7 +848,7 @@ test('at start the runner reconciles the cache index with the disk as the table 
   assert.deepStrictEqual(fs.readdirSync(path.join(f.work, 'mirrors')), [`${'f'.repeat(40)}.git`]);
 });
 
-test('reconciliation finishes before the first job runs, and a later start with a live job does not run it', async (t) => {
+jobTest('reconciliation finishes before the first job runs, and a later start with a live job does not run it', async (t) => {
   let gate = null;
   const seen = [];
   const repo = 'c'.repeat(40);
@@ -878,7 +895,7 @@ test('reconciliation finishes before the first job runs, and a later start with 
   assert.strictEqual(fs.existsSync(later), true);
 });
 
-test('a job whose cache entry was dropped at start is a plain miss: setup runs once and the job passes', async (t) => {
+jobTest('a job whose cache entry was dropped at start is a plain miss: setup runs once and the job passes', async (t) => {
   const onSpawn = (c) => {
     if (c.cmd === '/bin/sh') {
       fs.mkdirSync(path.join(c.opts.cwd, 'node_modules'));
@@ -910,7 +927,7 @@ test('a job whose cache entry was dropped at start is a plain miss: setup runs o
   });
 });
 
-test('a runner moves its state from the old root into its data root, and a fresh start leaves the old root empty', async (t) => {
+jobTest('a runner moves its state from the old root into its data root, and a fresh start leaves the old root empty', async (t) => {
   const f = await fixture(t);
   f.runner.close();
   const data = path.join(f.root, 'data');
@@ -938,7 +955,7 @@ test('a runner moves its state from the old root into its data root, and a fresh
   assert.deepStrictEqual([fs.readdirSync(freshOld), fs.existsSync(path.join(f.root, 'fresh-data', 'suite-runner', 'jobs'))], [[], true]);
 });
 
-test('a failing setup ends the job setup-failed with the setup output and runs no tests', async (t) => {
+jobTest('a failing setup ends the job setup-failed with the setup output and runs no tests', async (t) => {
   const f = await fixture(t, {
     onSpawn: (c) => { c.child.stderr.write('npm ERR! boom\n'); c.child.finish(1); },
   });
@@ -949,7 +966,7 @@ test('a failing setup ends the job setup-failed with the setup output and runs n
   assert.deepStrictEqual(f.calls.map((c) => c.cmd), ['/bin/sh']);
 });
 
-test('cache eviction never runs while a job is live', async (t) => {
+jobTest('cache eviction never runs while a job is live', async (t) => {
   const clock = 30 * 24 * 3600 * 1000;
   const f = await fixture(t, { now: () => clock });
   const rel = path.join('deps', f.snap.repoKey, 'a'.repeat(64));
@@ -965,7 +982,7 @@ test('cache eviction never runs while a job is live', async (t) => {
   assert.strictEqual(fs.existsSync(path.join(f.work, rel)), false);
 });
 
-test('t2480: eviction sets a cache entry aside as a .gone~ sibling before removing it, and a boot after a quit mid-removal unindexes it and sweeps the sibling', async (t) => {
+jobTest('t2480: eviction sets a cache entry aside as a .gone~ sibling before removing it, and a boot after a quit mid-removal unindexes it and sweeps the sibling', async (t) => {
   const clock = 30 * 24 * 3600 * 1000;
   const removals = [];
   const f = await fixture(t, {
@@ -997,7 +1014,7 @@ test('t2480: eviction sets a cache entry aside as a .gone~ sibling before removi
   for (const r of removals.slice(0, 2)) r.resolve();
 });
 
-test('t2480: an entry whose eviction rename fails is logged and stays indexed; the next entry is still evicted and the index written', async (t) => {
+jobTest('t2480: an entry whose eviction rename fails is logged and stays indexed; the next entry is still evicted and the index written', async (t) => {
   const clock = 30 * 24 * 3600 * 1000;
   const logged = [];
   const f = await fixture(t, { now: () => clock, runnerOver: { removeTree: () => Promise.resolve(), log: (m) => logged.push(m) } });
@@ -1018,7 +1035,7 @@ test('t2480: an entry whose eviction rename fails is logged and stays indexed; t
   assert.ok(logged.some((m) => m.startsWith(`suite-runner: evicting ${path.join(f.work, locked)} failed: `)), logged.join('\n'));
 });
 
-test('t2480: a job submitted while the cache size walk is in flight stops eviction before any entry goes', async (t) => {
+jobTest('t2480: a job submitted while the cache size walk is in flight stops eviction before any entry goes', async (t) => {
   const clock = 30 * 24 * 3600 * 1000;
   let release = null;
   let entered = null;
@@ -1284,7 +1301,7 @@ function storeJob(f, id, state, extra = {}) {
   }));
 }
 
-test('one engine runs a native job then a box job, each stamped with its own identity and reaped by its own adapter', async (t) => {
+jobTest('one engine runs a native job then a box job, each stamped with its own identity and reaped by its own adapter', async (t) => {
   const native = [];
   const fb = fakeBox();
   const f = await fixture(t, {
@@ -1308,7 +1325,7 @@ test('one engine runs a native job then a box job, each stamped with its own ide
   assert.strictEqual(fs.existsSync(jobPaths(f.work, 'boxed').dir), false);
 });
 
-test('a detached box tree answers git status, log and rev-parse with its mirror gone; a native tree does not', async (t) => {
+jobTest('a detached box tree answers git status, log and rev-parse with its mirror gone; a native tree does not', async (t) => {
   const seen = [];
   let f = null;
   const fb = fakeBox();
@@ -1335,7 +1352,7 @@ test('a detached box tree answers git status, log and rev-parse with its mirror 
   assert.deepStrictEqual(seen[1], ['boxed', [0, ' M a.txt\n'], [0, `${head}\n`], [0, `${head}\n`]]);
 });
 
-test('a box submit is 409 with no box, 503 with the box unavailable, and info.box says which', async (t) => {
+jobTest('a box submit is 409 with no box, 503 with the box unavailable, and info.box says which', async (t) => {
   const plain = await fixture(t);
   assert.strictEqual((await plain.upload(plain.body('native-ok'))).ok, true, 'ENTER: a native submit is accepted');
   assert.deepStrictEqual(await plain.runner.submit(plain.body('want-box', 'hand', { isolation: 'container' })), { ok: false, status: 409, error: 'this runner has no box image configured' });
@@ -1351,7 +1368,7 @@ test('a box submit is 409 with no box, 503 with the box unavailable, and info.bo
   assert.deepStrictEqual((await f.runner.info()).box, { state: 'unavailable', why: 'docker daemon not reachable: boom' });
 });
 
-test('a box reap that throws holds box jobs and keeps the dir while a native job runs; a tick with a passing sweep removes the dir and runs the box job', async (t) => {
+jobTest('a box reap that throws holds box jobs and keeps the dir while a native job runs; a tick with a passing sweep removes the dir and runs the box job', async (t) => {
   let b1 = null;
   let sweepFails = false;
   const fb = fakeBox({
@@ -1391,7 +1408,7 @@ test('a box reap that throws holds box jobs and keeps the dir while a native job
   ]);
 });
 
-test('no box job reaches setup before the boot sweep resolves', async (t) => {
+jobTest('no box job reaches setup before the boot sweep resolves', async (t) => {
   let release = null;
   const fb = fakeBox({ sweep: () => (release ? new Promise((r) => { release = r; }) : null) });
   const f = await fixture(t, { runnerOver: { box: fb.box } });
@@ -1411,7 +1428,7 @@ test('no box job reaches setup before the boot sweep resolves', async (t) => {
   assert.deepStrictEqual(f.calls.map((c) => c.job), ['warm', 'waits']);
 });
 
-test('recovery with the box removed keeps an interrupted box job dir until a sweep confirms; a failed sweep is not empty', async (t) => {
+jobTest('recovery with the box removed keeps an interrupted box job dir until a sweep confirms; a failed sweep is not empty', async (t) => {
   const fb = fakeBox();
   const f = await fixture(t, { runnerOver: { box: fb.box } });
   await f.upload(f.body('first-box', 'hand', { isolation: 'container' }));
@@ -1447,7 +1464,7 @@ test('recovery with the box removed keeps an interrupted box job dir until a swe
   assert.deepStrictEqual([sweeps, fs.existsSync(cutDir), fs.existsSync(holdFile)], [['fail', 'fail', 'pass'], false, false]);
 });
 
-test('t2480: recovery reaps a job work dir no stored job maps to through the isolation, and keeps a retained job\'s dir', async (t) => {
+jobTest('t2480: recovery reaps a job work dir no stored job maps to through the isolation, and keeps a retained job\'s dir', async (t) => {
   const reaped = [];
   let onReaped = null;
   const reapedOnce = new Promise((r) => { onReaped = r; });
@@ -1469,7 +1486,7 @@ test('t2480: recovery reaps a job work dir no stored job maps to through the iso
   assert.deepStrictEqual([reaped, fs.existsSync(orphan), fs.existsSync(keptDir)], [['deadbeef'], false, true]);
 });
 
-test('t2480: an orphan job work dir found while a box hold is in force joins the hold and goes when a sweep confirms', async (t) => {
+jobTest('t2480: an orphan job work dir found while a box hold is in force joins the hold and goes when a sweep confirms', async (t) => {
   const fb = fakeBox();
   const f = await fixture(t, { runnerOver: { box: fb.box } });
   f.runner.close();
@@ -1490,7 +1507,7 @@ test('t2480: an orphan job work dir found while a box hold is in force joins the
   assert.deepStrictEqual([fs.existsSync(orphan), fs.existsSync(cutDir), fs.existsSync(holdFile)], [false, false, false]);
 });
 
-test('a box test exec whose setup path cannot be mounted ends setup-failed with the reason, at setup or at the test exec, and exit 125 or a CLI error ends box-failed', async (t) => {
+jobTest('a box test exec whose setup path cannot be mounted ends setup-failed with the reason, at setup or at the test exec, and exit 125 or a CLI error ends box-failed', async (t) => {
   const fb = fakeBox();
   const f = await fixture(t, {
     runnerOver: { box: fb.box },
@@ -1523,7 +1540,7 @@ test('a box test exec whose setup path cannot be mounted ends setup-failed with 
   assert.deepStrictEqual(fb.calls.filter(([verb]) => verb === 'seal' || verb === 'attach'), [['seal', 'b-ok', 'node_modules'], ['attach', 'node_modules', 'dep,x']]);
 });
 
-test('native and box jobs on the same tree and setup get different deps entries', async (t) => {
+jobTest('native and box jobs on the same tree and setup get different deps entries', async (t) => {
   const fb = fakeBox();
   const f = await fixture(t, {
     runnerOver: { box: fb.box },
@@ -1545,7 +1562,7 @@ test('native and box jobs on the same tree and setup get different deps entries'
   assert.strictEqual(entries.length, 2);
 });
 
-test('two ticks share one release sweep: a stale failure cannot rewrite a cleared hold or sweep under the next box job', async (t) => {
+jobTest('two ticks share one release sweep: a stale failure cannot rewrite a cleared hold or sweep under the next box job', async (t) => {
   const pending = [];
   let held = false;
   const fb = fakeBox({
@@ -1603,7 +1620,7 @@ function labelledBox(over = {}) {
   return { docker, box: boxIsolation({ image: BOX_IMAGE, work: '/w', stateDir: '/state/suite-runner', docker, uid: 501, gid: 20, env: { CLODEX_NODE_NAME: 'box-host' }, ...over }) };
 }
 
-test('one engine runs a job per named box and one naming nothing, each stamped with and run in its own image id', async (t) => {
+jobTest('one engine runs a job per named box and one naming nothing, each stamped with and run in its own image id', async (t) => {
   const f = await fixture(t, { runnerOver: { box: labelledBox().box } });
   assert.strictEqual((await f.upload(f.body('job-a', 'hand', NAMED(HASH_A)))).ok, true);
   const a = await waitState(f.runner, 'job-a', 'done');
@@ -1619,7 +1636,7 @@ test('one engine runs a job per named box and one naming nothing, each stamped w
   assert.deepStrictEqual(f.calls.map((c) => [c.cmd, c.args[0], imageOf(c)]), [['docker', 'run', IMG_A], ['docker', 'run', IMG_B], ['docker', 'run', BOX_IMAGE]]);
 });
 
-test('a named box with no image or two images is refused 409 with zero executions while a valid boxImage exists', async (t) => {
+jobTest('a named box with no image or two images is refused 409 with zero executions while a valid boxImage exists', async (t) => {
   const f = await fixture(t, { runnerOver: { box: labelledBox().box } });
   assert.strictEqual((await f.upload(f.body('job-a', 'hand', NAMED(HASH_A)))).ok, true);
   assert.strictEqual((await waitState(f.runner, 'job-a', 'done')).reason, null, 'ENTER: a named box with one image is accepted and runs');
@@ -1638,7 +1655,7 @@ for (const [name, image, refusal] of [
   ['absent', null, { ok: false, status: 409, error: 'this runner has no box image configured' }],
   ['stale', `sha256:${'9'.repeat(64)}`, { ok: false, status: 503, error: 'box unavailable: image 999999999999 is not present on this runner' }],
 ]) {
-  test(`a named box runs in its labelled image with the boxImage ${name}; a job naming nothing is refused`, async (t) => {
+  jobTest(`a named box runs in its labelled image with the boxImage ${name}; a job naming nothing is refused`, async (t) => {
     const f = await fixture(t, { runnerOver: { box: labelledBox({ image }).box } });
     assert.strictEqual((await f.upload(f.body('job-a', 'hand', NAMED(HASH_A)))).ok, true);
     const a = await waitState(f.runner, 'job-a', 'done');
@@ -1690,7 +1707,7 @@ const BAD_BOX_ROWS = [
   ['a definition over 64 KiB', { isolation: 'container', box: { definitionHash: HASH_A, rev: 1, definition: 'x'.repeat(65537) } }, 'bad box.definition'],
 ];
 
-test('submit validates the named box before any Docker call', async (t) => {
+jobTest('submit validates the named box before any Docker call', async (t) => {
   const lb = labelledBox();
   const f = await fixture(t, { runnerOver: { box: lb.box } });
   assert.strictEqual((await f.runner.submit(f.body('ok', 'hand', { isolation: 'container', box: { definitionHash: HASH_A, rev: 1, definition: 'x'.repeat(65536) } }))).ok, true, 'ENTER: a 64 KiB definition is accepted');
@@ -1706,7 +1723,7 @@ test('the runner accepts every box definition the team side can store', () => {
   assert.strictEqual(require('../suite-runner').BOX_DEFINITION_MAX, require('../team-box').BOX_DEFINITION_MAX);
 });
 
-test('a submit body carrying a 64 KiB box definition fits under SUITE_SUBMIT_MAX', async (t) => {
+jobTest('a submit body carrying a 64 KiB box definition fits under SUITE_SUBMIT_MAX', async (t) => {
   const f = await fixture(t);
   const { SUITE_SUBMIT_MAX } = require('../suite-dispatch');
   assert.strictEqual(SUITE_SUBMIT_MAX, 262144);
@@ -1719,7 +1736,7 @@ const { suiteRunnerOptions, startSuiteRunner } = require('../remote-wiring');
 const NAMED_IDENTITY = { ...BOX_IDENTITY, box: { imageId: IMG_A, definitionHash: HASH_A, rev: 1 } };
 const labelsOnlyBox = (docker) => boxIsolation({ image: null, work: '/w', stateDir: '/state/suite-runner', docker, uid: 501, gid: 20, env: { CLODEX_NODE_NAME: 'box-host' } });
 
-test('a runner wired from a setting with no boxImage runs a named job in its labelled image and refuses one naming nothing, with no Docker call at start or info', async (t) => {
+jobTest('a runner wired from a setting with no boxImage runs a named job in its labelled image and refuses one naming nothing, with no Docker call at start or info', async (t) => {
   const f = await fixture(t);
   assert.strictEqual((await f.upload(f.body('seed'))).ok, true);
   await waitState(f.runner, 'seed', 'done');
@@ -1744,7 +1761,7 @@ test('a runner wired from a setting with no boxImage runs a named job in its lab
   assert.deepStrictEqual(f.calls.filter((c) => c.cmd === 'docker').map((c) => [c.args[0], imageOf(c)]), [['run', IMG_A]]);
 });
 
-test('with no boxImage an interrupted box job dir is held until Docker confirms the runner-label sweep, a queued unnamed box job ends box-unavailable and a named one stays queued', async (t) => {
+jobTest('with no boxImage an interrupted box job dir is held until Docker confirms the runner-label sweep, a queued unnamed box job ends box-unavailable and a named one stays queued', async (t) => {
   const f = await fixture(t);
   f.runner.close();
   const quiet = imagesDocker(LABELLED);
@@ -1772,7 +1789,7 @@ test('with no boxImage an interrupted box job dir is held until Docker confirms 
   assert.deepStrictEqual([up.calls[0].args.slice(0, 2), fs.existsSync(cutDir), fs.existsSync(holdFile)], [['ps', '-aq'], false, false]);
 });
 
-test('activity lists the running box job, the waiting jobs in queue order, the last finished jobs and the box state, and carries no secrets', async (t) => {
+jobTest('activity lists the running box job, the waiting jobs in queue order, the last finished jobs and the box state, and carries no secrets', async (t) => {
   let clock = 100000;
   const fb = fakeBox();
   const plain = fb.box.probe;
@@ -1840,7 +1857,7 @@ test('activity lists the running box job, the waiting jobs in queue order, the l
   });
 });
 
-test('job transitions ask for one activity refresh per burst', async (t) => {
+jobTest('job transitions ask for one activity refresh per burst', async (t) => {
   let calls = 0;
   const f = await fixture(t, { runnerOver: { onActivity: () => { calls += 1; } } });
   const armed = () => f.pending.filter((h) => h.ms === 1000);
@@ -1855,7 +1872,7 @@ test('job transitions ask for one activity refresh per burst', async (t) => {
   assert.strictEqual(armed().length, 2, 'the next burst arms a fresh timer');
 });
 
-test('readOutput reads a job stream by id: tail by default, whole characters, expired distinct from no output yet', async (t) => {
+jobTest('readOutput reads a job stream by id: tail by default, whole characters, expired distinct from no output yet', async (t) => {
   const f = await fixture(t, { onSpawn: () => {}, limits: { peekMax: 4 } });
   await f.upload(f.body('live'));
   await waitState(f.runner, 'live', 'running');
@@ -1906,7 +1923,7 @@ function holdingFixture(t, over = {}) {
   }).then((f) => ({ ...f, held, spawned: (ids) => Promise.all(ids.map(one)) }));
 }
 
-test('with two slots three queued jobs start two at once, the third when either ends, in queue order', async (t) => {
+jobTest('with two slots three queued jobs start two at once, the third when either ends, in queue order', async (t) => {
   const f = await holdingFixture(t, { runnerOver: { slots: 2 } });
   for (const id of ['s1', 's2', 's3']) assert.strictEqual((await f.upload(f.body(id))).state, 'queued');
   await f.spawned(['s1', 's2']);
@@ -1932,7 +1949,7 @@ for (const [label, slots, total, started] of [
   ['0', 0, 1, ['u1']],
   ['9', 9, 4, ['u1', 'u2', 'u3']],
 ]) {
-  test(`a slot count of ${label} runs ${total} at a time`, async (t) => {
+  jobTest(`a slot count of ${label} runs ${total} at a time`, async (t) => {
     const f = await holdingFixture(t, { runnerOver: slots === undefined ? {} : { slots } });
     for (const id of ['u1', 'u2', 'u3']) assert.strictEqual((await f.upload(f.body(id))).state, 'queued');
     await f.spawned(started);
@@ -1943,14 +1960,14 @@ for (const [label, slots, total, started] of [
   });
 }
 
-test('slotTotal is the slot total info reports, clamped the same way', async (t) => {
+jobTest('slotTotal is the slot total info reports, clamped the same way', async (t) => {
   for (const [slots, total] of [[3, 3], [9, 4], [0, 1]]) {
     const f = await fixture(t, { runnerOver: { slots } });
     assert.deepStrictEqual([f.runner.slotTotal(), (await f.runner.info()).slots.total], [total, total], `slots ${slots}`);
   }
 });
 
-test('a draining runner finishes its running job with its result, starts no queued job, queues a submit, reports no free slot, calls back once, then resumes', async (t) => {
+jobTest('a draining runner finishes its running job with its result, starts no queued job, queues a submit, reports no free slot, calls back once, then resumes', async (t) => {
   const f = await holdingFixture(t, { runnerOver: { slots: 3 } });
   await f.upload(f.body('d1'));
   await f.spawned(['d1']);
@@ -1974,7 +1991,7 @@ test('a draining runner finishes its running job with its result, starts no queu
   await waitState(f.runner, 'd3', 'done');
 });
 
-test('ending a drain starts the queued job on the same runner', async (t) => {
+jobTest('ending a drain starts the queued job on the same runner', async (t) => {
   const f = await holdingFixture(t, { runnerOver: { slots: 2 } });
   await f.upload(f.body('e1'));
   await f.spawned(['e1']);
@@ -1996,7 +2013,7 @@ const exclusiveRows = async (runner) => {
   return [...a.running, ...a.waiting].map((j) => [j.id, j.exclusive || null]);
 };
 
-test('t2428: an exclusive job waits for an idle runner, holds the jobs behind it, then runs alone with the runner reported full', async (t) => {
+jobTest('t2428: an exclusive job waits for an idle runner, holds the jobs behind it, then runs alone with the runner reported full', async (t) => {
   const f = await holdingFixture(t, { runnerOver: { slots: 3 } });
   await f.upload(f.body('x1'));
   await f.spawned(['x1']);
@@ -2025,7 +2042,7 @@ test('t2428: an exclusive job waits for an idle runner, holds the jobs behind it
   await waitState(f.runner, 'x3', 'done');
 });
 
-test('t2428: a later post-merge still sorts ahead of a queued exclusive hand job and starts beside the running job; the hold then resumes', async (t) => {
+jobTest('t2428: a later post-merge still sorts ahead of a queued exclusive hand job and starts beside the running job; the hold then resumes', async (t) => {
   const f = await holdingFixture(t, { runnerOver: { slots: 3 } });
   await f.upload(f.body('p1'));
   await f.spawned(['p1']);
@@ -2046,7 +2063,7 @@ test('t2428: a later post-merge still sorts ahead of a queued exclusive hand job
   await waitState(f.runner, 'p-hand', 'done');
 });
 
-test('t2461: a later shadow post-merge sorts behind a queued exclusive hand job, so it does not start beside the running job', async (t) => {
+jobTest('t2461: a later shadow post-merge sorts behind a queued exclusive hand job, so it does not start beside the running job', async (t) => {
   const f = await holdingFixture(t, { runnerOver: { slots: 3 } });
   await f.upload(f.body('p1'));
   await f.spawned(['p1']);
@@ -2064,7 +2081,7 @@ test('t2461: a later shadow post-merge sorts behind a queued exclusive hand job,
   await waitState(f.runner, 's-post', 'done');
 });
 
-test('t2428: a queue head blocked by the serial-native rule lets a later job start, but never an exclusive one beside a running job', async (t) => {
+jobTest('t2428: a queue head blocked by the serial-native rule lets a later job start, but never an exclusive one beside a running job', async (t) => {
   const fb = fakeBox();
   const f = await holdingFixture(t, {
     runnerOver: { box: fb.box, slots: 3 },
@@ -2086,7 +2103,7 @@ test('t2428: a queue head blocked by the serial-native rule lets a later job sta
   f.held.get('sx').finish(0);
   await waitState(f.runner, 'sx', 'done');
 });
-test('t2428: an exclusive box job held by the box hold does not hold the native jobs behind it; it runs alone once the hold clears and its recent row keeps the marker', async (t) => {
+jobTest('t2428: an exclusive box job held by the box hold does not hold the native jobs behind it; it runs alone once the hold clears and its recent row keeps the marker', async (t) => {
   const fb = fakeBox({ reap: (job) => { if (job.id === 'b1') throw new Error('box cleanup not confirmed: c0ffee'); } });
   const f = await holdingFixture(t, { runnerOver: { box: fb.box, slots: 2 } });
   await f.upload(f.body('b1', 'hand', { isolation: 'container' }));
@@ -2113,7 +2130,7 @@ test('t2428: an exclusive box job held by the box hold does not hold the native 
   assert.strictEqual(recent.exclusive, 'honoured');
 });
 
-test('t2428: a drain completes with an exclusive job queued, and the job starts alone when the drain ends', async (t) => {
+jobTest('t2428: a drain completes with an exclusive job queued, and the job starts alone when the drain ends', async (t) => {
   const f = await holdingFixture(t, { runnerOver: { slots: 2 } });
   await f.upload(f.body('d1'));
   await f.spawned(['d1']);
@@ -2128,7 +2145,7 @@ test('t2428: a drain completes with an exclusive job queued, and the job starts 
   await waitState(f.runner, 'd-alone', 'done');
 });
 
-test('t2428: a runner set to ignore admits an exclusive job as an ordinary one and says so', async (t) => {
+jobTest('t2428: a runner set to ignore admits an exclusive job as an ordinary one and says so', async (t) => {
   const f = await holdingFixture(t, { runnerOver: { slots: 2, exclusive: 'ignore' } });
   await f.upload(f.body('i1'));
   await f.spawned(['i1']);
@@ -2143,7 +2160,7 @@ test('t2428: a runner set to ignore admits an exclusive job as an ordinary one a
   await waitState(f.runner, 'i-alone', 'done');
 });
 
-test('t2428: submit refuses an exclusive that is not a boolean, and an exclusive false is stored as no request', async (t) => {
+jobTest('t2428: submit refuses an exclusive that is not a boolean, and an exclusive false is stored as no request', async (t) => {
   const f = await fixture(t);
   for (const [i, v] of ['yes', 1, null, {}].entries()) {
     assert.deepStrictEqual(await f.runner.submit(f.body(`bad-${i}`, 'hand', { exclusive: v })), { ok: false, status: 400, error: 'bad exclusive' }, String(v));
@@ -2152,7 +2169,7 @@ test('t2428: submit refuses an exclusive that is not a boolean, and an exclusive
   assert.strictEqual((await f.runner.poll(['plain-false'])).jobs[0].exclusive, undefined);
 });
 
-test('a drained runner reloaded with slots lowered from 3 to 2 keeps its queue and runs at most 2 at once', async (t) => {
+jobTest('a drained runner reloaded with slots lowered from 3 to 2 keeps its queue and runs at most 2 at once', async (t) => {
   const f = await holdingFixture(t, { runnerOver: { slots: 3 } });
   for (const id of ['r1', 'r2', 'r3']) await f.upload(f.body(id));
   await f.spawned(['r1', 'r2', 'r3']);
@@ -2181,7 +2198,7 @@ test('a drained runner reloaded with slots lowered from 3 to 2 keeps its queue a
   await waitState(next, 'q3', 'done');
 });
 
-test('a hold set while two box jobs run lets both finish with their own results, starts no box job until it clears, and does not block a native job', async (t) => {
+jobTest('a hold set while two box jobs run lets both finish with their own results, starts no box job until it clears, and does not block a native job', async (t) => {
   const fb = fakeBox({ reap: (job) => { if (job.id === 'b1') throw new Error('box cleanup not confirmed: c0ffee'); } });
   const f = await holdingFixture(t, { runnerOver: { box: fb.box, slots: 2 }, release: (c) => c.job === 'n1' || c.job === 'b3' });
   await f.upload(f.body('b1', 'hand', { isolation: 'container' }));
@@ -2208,7 +2225,7 @@ test('a hold set while two box jobs run lets both finish with their own results,
   assert.deepStrictEqual([b3.reason, f.calls.map((c) => c.job)], [null, ['b1', 'b2', 'n1', 'b3']]);
 });
 
-test('a restart with two live jobs accounts for both as runner-restart, reaps each with its own adapter, then drains the queue', async (t) => {
+jobTest('a restart with two live jobs accounts for both as runner-restart, reaps each with its own adapter, then drains the queue', async (t) => {
   const fb = fakeBox();
   const native = [];
   const f = await fixture(t, {
@@ -2232,7 +2249,7 @@ test('a restart with two live jobs accounts for both as runner-restart, reaps ea
   assert.deepStrictEqual([after.reason, native, fb.calls.filter(([verb]) => verb === 'reap' || verb === 'sweep')], [null, ['cut-nat', 'after'], [['sweep'], ['reap', 'cut-box', 'cut-box']]]);
 });
 
-test('cancelling one of two live jobs kills only it and leaves the other running', async (t) => {
+jobTest('cancelling one of two live jobs kills only it and leaves the other running', async (t) => {
   const f = await holdingFixture(t, { runnerOver: { slots: 2 } });
   await f.upload(f.body('c1'));
   await f.runner.submit(f.body('c2'));
@@ -2247,7 +2264,7 @@ test('cancelling one of two live jobs kills only it and leaves the other running
   assert.strictEqual((await waitState(f.runner, 'c2', 'done')).reason, null);
 });
 
-test('the release sweep after one of two box jobs ends keeps the live one\'s container and directory', async (t) => {
+jobTest('the release sweep after one of two box jobs ends keeps the live one\'s container and directory', async (t) => {
   const keeps = [];
   const fb = fakeBox({
     reap: (job) => { if (job.id === 'b1') throw new Error('box cleanup not confirmed: c0ffee'); },
@@ -2268,7 +2285,7 @@ test('the release sweep after one of two box jobs ends keeps the live one\'s con
   assert.strictEqual((await waitState(f.runner, 'b2', 'done')).reason, null);
 });
 
-test('an isolation that cannot run two native jobs keeps them one at a time while a box job runs beside them', async (t) => {
+jobTest('an isolation that cannot run two native jobs keeps them one at a time while a box job runs beside them', async (t) => {
   assert.deepStrictEqual([noneIsolation().parallel, 'parallel' in userIsolation()], [true, false]);
   const fb = fakeBox();
   const f = await holdingFixture(t, {
@@ -2291,7 +2308,7 @@ test('an isolation that cannot run two native jobs keeps them one at a time whil
   assert.deepStrictEqual(f.calls.map((c) => c.job), ['n1', 'bx', 'n2']);
 });
 
-test('two live jobs needing the same missing deps entry build it once: the second waits and then hits', async (t) => {
+jobTest('two live jobs needing the same missing deps entry build it once: the second waits and then hits', async (t) => {
   const setups = [];
   let seen;
   let blocked;
@@ -2320,7 +2337,7 @@ test('two live jobs needing the same missing deps entry build it once: the secon
   assert.deepStrictEqual([a.reason, b.reason, setups.length, f.calls.filter((c) => c.job === other).map((c) => c.cmd)], [null, null, 1, [process.execPath]]);
 });
 
-test('the ledger row of a finished job carries its outcome and totals, and activity agrees', async (t) => {
+jobTest('the ledger row of a finished job carries its outcome and totals, and activity agrees', async (t) => {
   let big = null;
   const f = await fixture(t, {
     onSpawn: (c) => {
@@ -2354,7 +2371,7 @@ test('the ledger row of a finished job carries its outcome and totals, and activ
   ]);
 });
 
-test('activity reads the totals of a job whose stored record predates outcomes from its stdout tail', async (t) => {
+jobTest('activity reads the totals of a job whose stored record predates outcomes from its stdout tail', async (t) => {
   const f = await fixture(t, { onSpawn: () => {} });
   f.runner.close();
   const record = { jobId: 'old', outcome: null, reason: null, pass: null, fail: null, tests: null };
@@ -2389,7 +2406,7 @@ async function sharesFixture(t, shares, { onSpawn } = {}) {
   return { f, runner, upload, spawned, placed };
 }
 
-test('t2363: a box job naming two shares runs the tests with both mounted and is stamped with them; setup runs without them', async (t) => {
+jobTest('t2363: a box job naming two shares runs the tests with both mounted and is stamped with them; setup runs without them', async (t) => {
   const s = await sharesFixture(t, (f) => {
     for (const d of ['assets', 'models']) fs.mkdirSync(path.join(f.root, 'host', d), { recursive: true });
     return [{ name: 'a', path: path.join(f.root, 'host', 'assets'), version: 'v1' }, { name: 'b', path: path.join(f.root, 'host', 'models'), version: '2026.11' }];
@@ -2407,7 +2424,7 @@ test('t2363: a box job naming two shares runs the tests with both mounted and is
   assert.deepStrictEqual(done.env.box, { imageId: BOX_IMAGE, shares: [{ name: 'a', version: 'v1' }, { name: 'b', version: '2026.11' }] });
 });
 
-test('t2363: a native job naming shares ignores them', async (t) => {
+jobTest('t2363: a native job naming shares ignores them', async (t) => {
   const s = await sharesFixture(t, () => []);
   await s.upload(s.f.body('nat-sh', 'hand', { shares: [{ share: 'nope', version: 'v1' }] }));
   const done = await waitState(s.runner, 'nat-sh', 'done');
@@ -2426,7 +2443,7 @@ const SHARE_REFUSALS = [
 ];
 
 for (const [label, held, asked, why] of SHARE_REFUSALS) {
-  test(`t2363: a box job is refused before the test command — ${label}`, async (t) => {
+  jobTest(`t2363: a box job is refused before the test command — ${label}`, async (t) => {
     const s = await sharesFixture(t, (f) => {
       fs.mkdirSync(path.join(f.root, 'host'), { recursive: true });
       fs.mkdirSync(path.join(f.root, 'suite-runner', 'assets'), { recursive: true });
@@ -2450,14 +2467,14 @@ for (const [label, held, asked, why] of SHARE_REFUSALS) {
   });
 }
 
-test('t2363: info lists each share by name and version and never its path', async (t) => {
+jobTest('t2363: info lists each share by name and version and never its path', async (t) => {
   const s = await sharesFixture(t, (f) => [{ name: 'assets', path: path.join(f.root, 'host-assets-dir'), version: 'v3' }]);
   const info = await s.runner.info();
   assert.deepStrictEqual(info.shares, [{ name: 'assets', version: 'v3' }]);
   assert.strictEqual(JSON.stringify(info).includes('host-assets-dir'), false);
 });
 
-test('t2363: submit refuses a malformed shares list', async (t) => {
+jobTest('t2363: submit refuses a malformed shares list', async (t) => {
   const s = await sharesFixture(t, () => []);
   for (const shares of [[{ share: 'a', version: 'v 1' }], [{ share: 'a', version: 'v1' }, { share: 'a', version: 'v2' }], [{ share: 'a', version: 'v1', path: '/x' }], 'a']) {
     assert.deepStrictEqual(await s.runner.submit(s.f.body('bad-sh', 'hand', { isolation: 'container', shares })), { ok: false, status: 400, error: 'bad shares' });
@@ -2482,7 +2499,7 @@ function waiterOver(runner, { suite = () => [] } = {}) {
   return { waiter, notes, tickAt };
 }
 
-test('t2400: a fenced runner shows no free slot and refuses a new job; admitted jobs still poll, read output and cancel', async (t) => {
+jobTest('t2400: a fenced runner shows no free slot and refuses a new job; admitted jobs still poll, read output and cancel', async (t) => {
   let blocker = null;
   const f = await fixture(t, {
     runnerOver: { slots: 2 },
@@ -2511,7 +2528,7 @@ test('t2400: a fenced runner shows no free slot and refuses a new job; admitted 
   await waitState(f.runner, 'blocker', 'done');
 });
 
-test('t2400: arming the restart fences the runner before the first hold check, so a submit issued in the same tick is refused', async (t) => {
+jobTest('t2400: arming the restart fences the runner before the first hold check, so a submit issued in the same tick is refused', async (t) => {
   const f = await fixture(t, { runnerOver: { slots: 2 } });
   const order = [];
   const { waiter } = waiterOver({ fence: (on) => { order.push(`fence:${on}`); f.runner.fence(on); } }, { suite: () => { order.push('hold'); return []; } });
@@ -2528,7 +2545,7 @@ for (const [label, end] of [
   ['the give-up at the cap', (w) => w.tickAt(30 * 60_000)],
   ['an abandoned agent reboot', (w) => w.waiter.disarm({ abandoned: true })],
 ]) {
-  test(`t2400: ${label} reopens admission`, async (t) => {
+  jobTest(`t2400: ${label} reopens admission`, async (t) => {
     const f = await fixture(t, { runnerOver: { slots: 2 } });
     const w = waiterOver(f.runner);
     const abandoned = [];
@@ -2543,7 +2560,7 @@ for (const [label, end] of [
   });
 }
 
-test('t2439: info counts a job submitted and awaiting its pack as pending, beside slots, and not once it is queued', async (t) => {
+jobTest('t2439: info counts a job submitted and awaiting its pack as pending, beside slots, and not once it is queued', async (t) => {
   const f = await fixture(t);
   assert.strictEqual((await f.runner.info()).pending, 0);
   assert.strictEqual((await f.runner.submit(f.body('j1'))).state, 'awaiting-pack');
@@ -2562,7 +2579,7 @@ function lateRm(realFs, fail = null) {
   return { io, removals, arrived };
 }
 
-test('t2470: while a finished job tree removal is pending, info, poll and the output answer and the next job waits for the slot', async (t) => {
+jobTest('t2470: while a finished job tree removal is pending, info, poll and the output answer and the next job waits for the slot', async (t) => {
   const { io, removals, arrived } = lateRm(resolveFs());
   const f = await fixture(t, { wrap: () => noneIsolation({ user: 'suite-test', kill: () => {}, fs: io }) });
   await f.upload(f.body('first'));
@@ -2587,7 +2604,7 @@ test('t2470: while a finished job tree removal is pending, info, poll and the ou
   await removals[1].land();
 });
 
-test('t2470: a failed job tree removal is logged once with its path, keeps the outcome and does not hold the queue', async (t) => {
+jobTest('t2470: a failed job tree removal is logged once with its path, keeps the outcome and does not hold the queue', async (t) => {
   const { io, removals, arrived } = lateRm(resolveFs(), new Error('EACCES: permission denied'));
   const logs = [];
   const f = await fixture(t, { wrap: () => noneIsolation({ user: 'suite-test', kill: () => {}, fs: io }), runnerOver: { log: (m) => logs.push(m) } });
@@ -2602,7 +2619,7 @@ test('t2470: a failed job tree removal is logged once with its path, keeps the o
   assert.deepStrictEqual([(await f.runner.poll(['first'])).jobs[0].record.outcome, second.record.outcome], ['pass', 'pass']);
 });
 
-test('t2470: a box job tree removal that fails does not hold box jobs', async (t) => {
+jobTest('t2470: a box job tree removal that fails does not hold box jobs', async (t) => {
   const fb = fakeBox({ reap: (job) => { if (job.id === 'b1') throw Object.assign(new Error('removing /w/jobs/b1 failed: EACCES'), { removal: true }); } });
   const f = await fixture(t, { runnerOver: { box: fb.box } });
   await f.upload(f.body('b1', 'hand', { isolation: 'container' }));
@@ -2614,7 +2631,7 @@ test('t2470: a box job tree removal that fails does not hold box jobs', async (t
   assert.deepStrictEqual([b2.reason, b2.exit], [null, { code: 0, signal: null }]);
 });
 
-test('t2470: retention sets a pruned job store aside at once, removes it in the background, and a boot sweeps a store left mid-removal', async (t) => {
+jobTest('t2470: retention sets a pruned job store aside at once, removes it in the background, and a boot sweeps a store left mid-removal', async (t) => {
   let clock = 1000;
   const removals = [];
   let called;
@@ -2648,7 +2665,7 @@ const LIST_B = ['--group-add=993'];
 const jobArgOf = (id) => (c) => c.cmd === 'docker' && c.args.includes(`clodex.suite.job=${id}`);
 const ownOf = (c) => c.args.slice(c.args.indexOf('SHELL=/bin/sh') + 1, c.args.indexOf('-c') - 1);
 
-test('t2483: a job queued under list A runs with A after the setting changes to B, and its stamp says A', async (t) => {
+jobTest('t2483: a job queued under list A runs with A after the setting changes to B, and its stamp says A', async (t) => {
   let blocker = null;
   const f = await fixture(t, {
     runnerOver: { box: labelledBox({ boxArgs: LIST_A, boxArgsLabel: 'card-a' }).box },
@@ -2675,7 +2692,7 @@ test('t2483: a job queued under list A runs with A after the setting changes to 
   assert.ok(!JSON.stringify(done).includes('SECRET_TOKEN'), 'the finished status carries no raw option');
 });
 
-test('t2483: a submitted body carrying boxArgs is ignored: a runner with no list runs the plain line', async (t) => {
+jobTest('t2483: a submitted body carrying boxArgs is ignored: a runner with no list runs the plain line', async (t) => {
   const f = await fixture(t, { runnerOver: { box: labelledBox().box } });
   assert.strictEqual((await f.upload(f.body('plain', 'hand', { isolation: 'container', boxArgs: LIST_B }))).ok, true);
   const done = await waitState(f.runner, 'plain', 'done');
@@ -2684,7 +2701,7 @@ test('t2483: a submitted body carrying boxArgs is ignored: a runner with no list
 });
 
 for (const [phase, extra] of [['test', {}], ['setup', { setup: { run: 'npm ci', key: ['package.json'], paths: ['node_modules'] } }]]) {
-  test(`t2483: docker run exiting 125 under owner box options at the ${phase} exec ends box-args-failed with the label only; Docker's stderr goes to the runner log`, async (t) => {
+  jobTest(`t2483: docker run exiting 125 under owner box options at the ${phase} exec ends box-args-failed with the label only; Docker's stderr goes to the runner log`, async (t) => {
     const logged = [];
     const f = await fixture(t, {
       runnerOver: { box: labelledBox({ boxArgs: LIST_A, boxArgsLabel: 'card-a' }).box, log: (m) => logged.push(m) },
@@ -2703,7 +2720,7 @@ for (const [phase, extra] of [['test', {}], ['setup', { setup: { run: 'npm ci', 
   });
 }
 
-test('t2483: a suite that starts and exits non-zero under owner box options is an ordinary test result; a 125 without a list stays box-failed', async (t) => {
+jobTest('t2483: a suite that starts and exits non-zero under owner box options is an ordinary test result; a 125 without a list stays box-failed', async (t) => {
   const f = await fixture(t, {
     runnerOver: { box: labelledBox({ boxArgs: LIST_A }).box },
     onSpawn: (c) => {
@@ -2737,7 +2754,7 @@ const START_ROWS = [
   ['no list, daemon 127', [], DAEMON_127, 127, null],
 ];
 for (const [name, list, stderr, code, reason] of START_ROWS) {
-  test(`t2486: ${name} ends with reason ${reason}`, async (t) => {
+  jobTest(`t2486: ${name} ends with reason ${reason}`, async (t) => {
     const logged = [];
     const f = await fixture(t, {
       runnerOver: { box: labelledBox(list.length ? { boxArgs: list, boxArgsLabel: 'card-a' } : {}).box, log: (m) => logged.push(m) },
@@ -2756,7 +2773,7 @@ for (const [name, list, stderr, code, reason] of START_ROWS) {
   });
 }
 
-test('t2486: a daemon 127 at the setup exec under owner box options ends box-args-failed', async (t) => {
+jobTest('t2486: a daemon 127 at the setup exec under owner box options ends box-args-failed', async (t) => {
   const f = await fixture(t, {
     runnerOver: { box: labelledBox({ boxArgs: LIST_A, boxArgsLabel: 'card-a' }).box },
     onSpawn: (c) => { c.child.stderr.write(DAEMON_127); c.child.finish(127); },
@@ -2776,7 +2793,7 @@ const shotStore = (f, id) => path.join(f.root, 'suite-runner', 'jobs', id, 'shot
 const writeShots = (dir, files) => { for (const [name, bytes] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), bytes); };
 const shotsTest = (files) => (c) => { writeShots(c.opts.env.CLODEX_SUITE_SHOTS, files); c.child.stdout.write('TOTALS: 1 pass, 0 fail, 1 tests\n'); c.child.finish(0); };
 
-test('t2539: submit refuses a shots field that is not a boolean, or true without named files', async (t) => {
+jobTest('t2539: submit refuses a shots field that is not a boolean, or true without named files', async (t) => {
   const f = await fixture(t);
   const rows = [
     ['shots-str', { shots: 'yes', files: ['test/a.test.js'] }, 'bad shots'],
@@ -2794,14 +2811,14 @@ test('t2539: submit refuses a shots field that is not a boolean, or true without
   }
 });
 
-test('t2539: a runner under user isolation refuses a shots job, since the suite user cannot write the shots dir', async (t) => {
+jobTest('t2539: a runner under user isolation refuses a shots job, since the suite user cannot write the shots dir', async (t) => {
   const f = await fixture(t, { wrap: (base) => ({ ...base, mode: 'user', probe: async () => ({ mode: 'user' }) }) });
   assert.deepStrictEqual(await f.runner.submit(f.body('u-shots', 'hand', { shots: true, files: ['test/a.test.js'] })),
     { ok: false, status: 409, error: 'shots need container isolation on a user-isolation runner', code: 'shots-unsupported' });
   assert.strictEqual((await f.runner.submit(f.body('u-plain', 'hand', { files: ['test/a.test.js'] }))).ok, true);
 });
 
-test('t2539: a native shots job keeps top-level png and jpeg files with matching magic, after killing the process group, and names every drop', async (t) => {
+jobTest('t2539: a native shots job keeps top-level png and jpeg files with matching magic, after killing the process group, and names every drop', async (t) => {
   let f = null;
   const kills = [];
   const outside = png(20, 9);
@@ -2843,7 +2860,7 @@ test('t2539: a native shots job keeps top-level png and jpeg files with matching
   assert.deepStrictEqual([done.reason, done.exit, done.record.outcome], [null, { code: 0, signal: null }, 'pass']);
 });
 
-test('t2539: names sort before the count and byte caps apply, and a long dropped name is cut to 100 characters', async (t) => {
+jobTest('t2539: names sort before the count and byte caps apply, and a long dropped name is cut to 100 characters', async (t) => {
   const f = await fixture(t, {
     limits: { shotCountMax: 3, shotJobMax: 100 },
     onSpawn: shotsTest({ 'a.png': png(40), 'e.png': png(10), 'c.png': png(40), 'b.png': png(40), 'd.png': png(10), [`${'x'.repeat(120)}.png`]: png(10) }),
@@ -2859,7 +2876,7 @@ test('t2539: names sort before the count and byte caps apply, and a long dropped
   assert.deepStrictEqual(fs.readdirSync(shotStore(f, 'caps')).sort(), ['0', '1', '2']);
 });
 
-test('t2539: a timed-out shots job collects nothing and answers an empty ready manifest', async (t) => {
+jobTest('t2539: a timed-out shots job collects nothing and answers an empty ready manifest', async (t) => {
   let child = null;
   let f = null;
   f = await fixture(t, {
@@ -2878,7 +2895,7 @@ test('t2539: a timed-out shots job collects nothing and answers an empty ready m
   assert.deepStrictEqual(await f.runner.shot('slow-shots', { i: 0 }), { ok: false, status: 400, error: 'bad index' });
 });
 
-test('t2539: past the store cap the oldest done job\'s shots expire first, keeping their manifest', async (t) => {
+jobTest('t2539: past the store cap the oldest done job\'s shots expire first, keeping their manifest', async (t) => {
   let at = 1000;
   const f = await fixture(t, {
     now: () => (at += 1),
@@ -2895,7 +2912,7 @@ test('t2539: past the store cap the oldest done job\'s shots expire first, keepi
   assert.deepStrictEqual(await f.runner.shot('old', { i: 0 }), { ok: false, status: 410, error: 'expired' });
 });
 
-test('t2539: shot chunks clamp to 512 KiB, reassemble to the manifest sha256, fit the desk and peer reply caps, and survive a runner re-create', async (t) => {
+jobTest('t2539: shot chunks clamp to 512 KiB, reassemble to the manifest sha256, fit the desk and peer reply caps, and survive a runner re-create', async (t) => {
   const big = png(600 * 1024 + 7, 5);
   const f = await fixture(t, { onSpawn: shotsTest({ 'big.png': big, 'small.jpg': jpg(10) }) });
   await f.upload(f.body('chunks', 'hand', { shots: true, files: ['test/a.test.js'] }));
@@ -2928,7 +2945,7 @@ test('t2539: shot chunks clamp to 512 KiB, reassemble to the manifest sha256, fi
   assert.deepStrictEqual((await suiteDispatch(again, { method: 'GET', path: '/api/suite/jobs/nope/shots?i=0' })), { status: 404, body: { ok: false, status: 404, error: 'no such job' } });
 });
 
-test('t2539: a job without shots gets no shots env, no group kill and the same poll view keys', async (t) => {
+jobTest('t2539: a job without shots gets no shots env, no group kill and the same poll view keys', async (t) => {
   const f = await fixture(t);
   await f.upload(f.body('plain', 'hand', { files: ['test/a.test.js'] }));
   const done = await waitState(f.runner, 'plain', 'done');
@@ -2938,7 +2955,7 @@ test('t2539: a job without shots gets no shots env, no group kill and the same p
   assert.deepStrictEqual(await f.runner.shot('plain', { i: 0 }), { ok: false, status: 400, error: 'job asked for no shots' });
 });
 
-test('t2539: a box shots job sees /job/shots, and is collected from the job dir without a kill', async (t) => {
+jobTest('t2539: a box shots job sees /job/shots, and is collected from the job dir without a kill', async (t) => {
   const fb = fakeBox();
   const f = await fixture(t, {
     runnerOver: { box: fb.box },
@@ -2950,7 +2967,7 @@ test('t2539: a box shots job sees /job/shots, and is collected from the job dir 
   assert.deepStrictEqual(fb.calls.filter((c) => c[0] === 'spawn' || c[0] === 'kill'), [['spawn', 'bx', 'node', { ...BOX_FIXED_ENV, CLODEX_SUITE_SHOTS: '/job/shots' }]]);
 });
 
-test('t2602: the job view carries how long the job sat in awaiting-pack, null until the commit', async (t) => {
+jobTest('t2602: the job view carries how long the job sat in awaiting-pack, null until the commit', async (t) => {
   let clock = 1000;
   const f = await fixture(t, { now: () => clock, onSpawn: (c) => c.child.finish(0) });
   const b = f.body('packwait', 'hand');
@@ -2973,7 +2990,7 @@ const ledgerRows = (f) => {
 };
 
 for (const [arch, ok] of [['amd64', true], ['x64', true], ['x86_64', true], ['arm64', true], ['aarch64', true], ['mips', false], ['', false], [7, false]]) {
-  test(`t2621: submit ${ok ? 'accepts' : 'refuses 400 bad arch for'} arch ${JSON.stringify(arch)}`, async (t) => {
+  jobTest(`t2621: submit ${ok ? 'accepts' : 'refuses 400 bad arch for'} arch ${JSON.stringify(arch)}`, async (t) => {
     const f = await fixture(t);
     const got = await f.runner.submit(f.body('a1', 'hand', { arch }));
     if (ok) assert.notStrictEqual(got.error, 'bad arch');
@@ -2981,7 +2998,7 @@ for (const [arch, ok] of [['amd64', true], ['x64', true], ['x86_64', true], ['ar
   });
 }
 
-test('t2621: a runner on linux/amd64 refuses a job that requires arm64 409 arch-mismatch, before any job, slot or ledger row; amd64 runs and leaves one row', async (t) => {
+jobTest('t2621: a runner on linux/amd64 refuses a job that requires arm64 409 arch-mismatch, before any job, slot or ledger row; amd64 runs and leaves one row', async (t) => {
   const f = await fixture(t);
   assert.deepStrictEqual(await f.runner.submit(f.body('wrong', 'hand', { arch: 'aarch64' })), {
     ok: false, status: 409, error: 'this runner runs linux/amd64, the job requires arm64', code: 'arch-mismatch',
@@ -2992,7 +3009,7 @@ test('t2621: a runner on linux/amd64 refuses a job that requires arm64 409 arch-
   assert.deepStrictEqual([f.calls.length, ledgerRows(f)], [1, 1]);
 });
 
-test('t2621: a job with no arch field is accepted on any runner, as before', async (t) => {
+jobTest('t2621: a job with no arch field is accepted on any runner, as before', async (t) => {
   const f = await fixture(t, { runnerOver: { arch: 'arm64', platform: 'darwin' } });
   const got = await f.runner.submit(f.body('plain'));
   assert.deepStrictEqual([got.ok, got.id, got.state], [true, 'plain', 'awaiting-pack']);
