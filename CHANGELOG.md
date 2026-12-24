@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
+- Operator assistant: a question or a quoted line that mentions a permission request no longer counts as your answer to it.
 
 ## 5.285.0 — 2026-12-24
 
