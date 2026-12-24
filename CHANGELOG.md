@@ -15,6 +15,7 @@ blocks a release.
 
 - Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
 - Tests: a hung test run is now ended at the run timeout, and the syntax and test digest also fails a file whose results were cut short.
+- Reminders: a reminder no longer fires in a loop when its file cannot be saved.
 
 ## 5.285.0 — 2026-12-24
 

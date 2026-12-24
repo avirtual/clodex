@@ -40,6 +40,15 @@ function fakeClock(startMs) {
       cur = target;
     },
     set(ms) { cur = ms; },
+    step() {
+      let next = null;
+      for (const [h, t] of timers) if (next === null || t.at < next.t.at) next = { h, t };
+      if (!next) return false;
+      timers.delete(next.h);
+      cur = next.t.at;
+      next.t.fn();
+      return true;
+    },
     pending: () => timers.size,
   };
 }
@@ -57,7 +66,7 @@ function freshEngine(startMs) {
     store: stores.reminders, deliver,
   });
   return {
-    scheduler, clock, fires, store: stores.reminders,
+    scheduler, clock, fires, store: stores.reminders, userData,
     cleanup() {
       scheduler.stop();
       fs.rmSync(userData, { recursive: true, force: true });
@@ -677,4 +686,61 @@ test('t2035 a deferred recurring row retries in a minute instead of skipping to 
     fs.rmSync(userData, { recursive: true, force: true });
     fs.rmSync(registryDir, { recursive: true, force: true });
   }
+});
+
+const AS_ROOT = typeof process.getuid === 'function' && process.getuid() === 0;
+const onDisk = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'reminders.json'), 'utf-8'));
+
+test('unwritable file: a due one-shot is delivered once in 20 ticks, then removed when the write works', { skip: AS_ROOT }, (t) => {
+  const errors = t.mock.method(console, 'error', () => {});
+  const { scheduler, clock, fires, store, userData, cleanup } = freshEngine(T0);
+  try {
+    const { record } = scheduler.add('a', 'in 1m', 'x');
+    fs.chmodSync(userData, 0o500);
+    for (let i = 0; i < 20; i++) assert.strictEqual(clock.step(), true);
+    assert.strictEqual(fires.length, 1);
+    assert.strictEqual(clock.now(), T0 + MIN + 19 * MIN);
+    assert.strictEqual(onDisk(userData).length, 1);
+    assert.strictEqual(errors.mock.calls.filter((c) => String(c.arguments[0]).includes(record.id)).length, 1);
+    assert.strictEqual(errors.mock.callCount(), 2);
+    assert.strictEqual(store.markFired(record.id, 1, 2), false);
+    assert.strictEqual(store.remove(record.id), false);
+    fs.chmodSync(userData, 0o700);
+    assert.strictEqual(clock.step(), true);
+    assert.deepStrictEqual(onDisk(userData), []);
+    assert.strictEqual(fires.length, 1);
+    assert.strictEqual(clock.pending(), 0);
+  } finally { fs.chmodSync(userData, 0o700); cleanup(); }
+});
+
+test('unwritable file: a recurring reminder fires once per period, and the saved row catches up', { skip: AS_ROOT }, (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { scheduler, clock, fires, store, userData, cleanup } = freshEngine(T0);
+  try {
+    const { record } = scheduler.add('a', 'every 5m', 'x');
+    fs.chmodSync(userData, 0o500);
+    clock.advance(20 * MIN);
+    assert.strictEqual(fires.length, 4);
+    assert.strictEqual(onDisk(userData)[0].nextFireAt, T0 + 5 * MIN);
+    fs.chmodSync(userData, 0o700);
+    clock.advance(MIN);
+    assert.strictEqual(fires.length, 4);
+    assert.strictEqual(store.get(record.id).nextFireAt, T0 + 25 * MIN);
+    assert.strictEqual(store.get(record.id).lastFiredAt, T0 + 20 * MIN);
+  } finally { fs.chmodSync(userData, 0o700); cleanup(); }
+});
+
+test('unwritable file: a spent one-shot still on disk does not swallow a new identical add', { skip: AS_ROOT }, (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { scheduler, clock, store, userData, cleanup } = freshEngine(T0);
+  try {
+    const { record } = scheduler.add('a', 'in 1m', 'x');
+    fs.chmodSync(userData, 0o500);
+    clock.advance(MIN);
+    fs.chmodSync(userData, 0o700);
+    const again = scheduler.add('a', 'in 1m', 'x');
+    assert.strictEqual(again.duplicate, undefined);
+    assert.notStrictEqual(again.id, record.id);
+    assert.strictEqual(store.list().length, 2);
+  } finally { fs.chmodSync(userData, 0o700); cleanup(); }
 });
