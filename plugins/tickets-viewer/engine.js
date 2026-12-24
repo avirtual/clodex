@@ -1154,6 +1154,10 @@ function flakeMark(t) {
 
 const STEP_RESUMES = Object.freeze(['done', 'retry', 'reject', 'respec', 'start', 'assign', 'takeover', 'home-bypass', 'verify-release', 'merge-hold-release', 'verdict', 'merged', 'accept']);
 
+const RETRY_WORDS = Object.freeze({
+  'runner-restart': 'runner restarting', 'runner-unreachable': 'runner unreachable', 'box-build-interrupted': 'box build interrupted', 'queue-budget': 'runner busy',
+});
+
 function stepAge(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
   if (s < 60) return `${s}s`;
@@ -1214,13 +1218,17 @@ function mergeStep(t, hold, step) {
   if (t.mergeWaiting === 'trunk-held' && (state === null || state === 'claimed')) {
     const { ref, ticket, team } = t.mergeWaitingHold || {};
     const other = ticket && team && t.team && team !== t.team ? ` of team ${team}` : '';
-    const on = ticket ? `${ticket}${other}'s unverified merge` : `an unverified merge on ${String(ref || 'the trunk').replace(/^refs\/heads\//, '')}`;
+    const on = ticket ? `${ticket}${other}'s ${(t.mergeWaitingHold || {}).live ? 'merge, which is being verified' : 'unverified merge'}` : `an unverified merge on ${String(ref || 'the trunk').replace(/^refs\/heads\//, '')}`;
     return step('merge-held', `accepted: waiting on ${on}`, t.lastActivityAt);
   }
+  const r = t.mergeRetry;
+  const again = r ? `${RETRY_WORDS[r.code] || 'no result from the runner'}, retry ${r.attempts + 1} of ${r.of}` : null;
   if (state === 'verifying' || t.mergeWaiting === 'merging') {
+    if (again) return step('merge-verifying', `merged: ${again}`, r.since);
     return step('merge-verifying', `merged: verifying on ${(hold && hold.ref) || 'the trunk'}`, t.mergeWaiting === 'merging' ? t.lastActivityAt : hold.since);
   }
   if (state === 'claimed') return step('merging', 'accepted: merging');
+  if (t.mergeWaiting === 'testing-candidate' && again) return step('merge-testing', `accepted: ${again}`, r.since);
   if (t.mergeWaiting === 'testing-candidate') return step('merge-testing', 'accepted: testing its merge', t.lastActivityAt);
   const ahead = t.mergeWaiting === 'queued' && t.mergeWaitingHold;
   if (ahead && ahead.ticket) return step('merge-queued', `accepted: waiting on ${ahead.ticket}${ahead.team && t.team && ahead.team !== t.team ? ` of team ${ahead.team}` : ''}'s merge`);

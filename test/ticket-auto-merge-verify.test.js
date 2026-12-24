@@ -21,11 +21,11 @@ test('t2944: _taskVerifyLanded, _reverifyHold, _runHoldVerify — task verify on
   const mergedAt = holdOf(repo).merges[0].mergedAt;
   const heads = [];
   const real = f.m._runTicketSuite.bind(f.m);
-  f.m._runTicketSuite = (team, ticket, site, opts) => { heads.push([ticket.id, f.masterHead(), site, opts]); return real(team, ticket, site, opts); };
+  f.m._runTicketSuite = (team, ticket, site, opts) => { const { runnerRetry, ...rest } = opts; heads.push([ticket.id, f.masterHead(), site, rest, runnerRetry.resume]); return real(team, ticket, site, opts); };
   const said = await leadVerb(f, 'verify');
   await f.m._mergeChain;
   assert.deepStrictEqual(said, [`ticket t1: re-running the post-merge suite on master at ${sha.slice(0, 12)} (on this host); nothing is merged again. The hold stays until it passes.`]);
-  assert.deepStrictEqual(heads[0], ['t1', sha, repo.dir, { merge: true, recovery: true }], 'ENTER: the run was over the merge as it stood');
+  assert.deepStrictEqual(heads[0], ['t1', sha, repo.dir, { merge: true, recovery: true }, false], 'ENTER: the run was over the merge as it stood');
   assert.deepStrictEqual(mergeSubjects(repo), ['Merge t2', 'Merge t1'], 'one merge of t1, and t2 after the hold');
   assert.deepStrictEqual(f.landed().map((l) => /^\[ticket (\S+)/.exec(l.body)[1]), ['t1', 't2']);
   assert.ok(f.landed()[0].body.includes(`Verified by a re-run on master at ${sha.slice(0, 12)}, ${Math.round((Date.now() - mergedAt) / 60000)} min after the merge.`), f.landed()[0].body);
