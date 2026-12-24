@@ -525,10 +525,10 @@ const VERDICT_LINE_RE = /^[ \t]*(?:[-*][ \t]*)?(?:\*\*|__)?[ \t]*\bVERDICT\b\W*\
 
 const INLINE_SECTION_HEADER_RE = /(\*\*)(MUST[-\s]?FIX|NITS?|CHECKED)(?:[ \t]*:[ \t]*\1|\1[ \t]*:)/gi;
 
-function liveVerdictLines(text) {
+function markLiveLines(text) {
   const lines = String(text == null ? '' : text).split('\n');
   let fence = null;
-  const entries = lines.map((line, i) => {
+  return lines.map((line, i) => {
     const src = i + 1;
     const f = FENCE_OPEN_RE.exec(line);
     if (fence) {
@@ -539,6 +539,10 @@ function liveVerdictLines(text) {
     if (/^[ \t]*>/.test(line) || /^(?: {4}|[ ]{0,3}\t)/.test(line)) return { line, live: false, fenced: false, src };
     return { line, live: true, fenced: false, src };
   });
+}
+
+function liveVerdictLines(text) {
+  const entries = markLiveLines(text);
   const otherMustFix = entries.some((e) => e.live && !VERDICT_LINE_RE.test(e.line) && isMustFixHeader(e.line));
   return entries.flatMap((e) => {
     if (!e.live) return [e];
@@ -578,21 +582,68 @@ function splitInlineItems(piece) {
 
 const isMustFixHeader = (line) => { const h = sectionHeader(line); return !!h && /^MUST/i.test(h.keyword); };
 
+const CONDITIONAL_WORD_RE = /\b(?:if|once|after|when|provided|unless|otherwise|pending)\b/i;
+const INLINE_KEYWORD_RE = /\b(?:MUST[-\s]?FIX|NITS?|CHECKED)\b/i;
+const BLOCKING_HEADING_RE = /^[ \t]*(?:(?:#{1,6}|[-*+]|\d+[.)])[ \t]*)*(?:\*\*|__)?[ \t]*(MUST[-\s]?FIX(?:ES)?|BLOCKING|BLOCKERS?|REQUIRED)\b([ \t]*(?:\*\*|__)?[ \t]*:?[ \t]*(?:\*\*|__)?)[ \t]*(.*)$/i;
+const MD_HEADING_RE = /^[ \t]{0,3}#{1,6}[ \t]/;
+
+function acceptCondition(line) {
+  const m = VERDICT_LINE_RE.exec(line);
+  if (!m || m[1].toUpperCase() !== 'ACCEPT') return null;
+  let tail = line.slice(m[0].length);
+  const cut = INLINE_KEYWORD_RE.exec(tail);
+  if (cut) tail = tail.slice(0, cut.index);
+  const c = CONDITIONAL_WORD_RE.exec(tail);
+  return c ? c[0] : null;
+}
+
+function blockingHeading(line) {
+  const m = BLOCKING_HEADING_RE.exec(line);
+  if (!m) return null;
+  const tail = m[3].trim();
+  if (tail && !/[:*_]/.test(m[2])) return null;
+  return { keyword: m[1].toUpperCase().replace(/\s/, '-'), tail };
+}
+
+function blockingSections(entries) {
+  const bounds = (e) => e.live && (!!sectionHeader(e.line) || !!blockingHeading(e.line) || MD_HEADING_RE.test(e.line) || VERDICT_LINE_RE.test(e.line));
+  const out = [];
+  entries.forEach((e, i) => {
+    if (!e.live || isMustFixHeader(e.line)) return;
+    const h = blockingHeading(e.line);
+    if (!h) return;
+    const body = h.tail ? [h.tail] : [];
+    for (let j = i + 1; j < entries.length && !bounds(entries[j]); j++) body.push(entries[j].line);
+    const text = body.join('\n').replace(/^(?:[ \t]*\r?\n)+/, '').replace(/\s+$/, '');
+    if (text.trim() && countMustFix(text) > 0) out.push({ line: e.src, text: e.line.trim(), heading: h.keyword });
+  });
+  return out;
+}
+
 function scanVerdict(verdictText) {
   const verdicts = [];
   const mustFixHeaders = [];
+  let conditional = null;
   liveVerdictLines(verdictText).forEach(({ line, live, src }) => {
     if (!live) return;
     const m = VERDICT_LINE_RE.exec(line);
     if (m) verdicts.push({ value: m[1].toUpperCase(), line: src });
     if (isMustFixHeader(line)) mustFixHeaders.push(src);
+    const word = conditional ? null : acceptCondition(line);
+    if (word) conditional = { line: src, text: line.trim(), why: `the ACCEPT is conditional ("${word}" follows it)` };
   });
   const distinct = [...new Set(verdicts.map((v) => v.value))];
+  let stopped = conditional;
+  if (!stopped && distinct.length === 1 && distinct[0] === 'ACCEPT') {
+    const blocking = blockingSections(markLiveLines(verdictText))[0];
+    if (blocking) stopped = { line: blocking.line, text: blocking.text, why: `a ${blocking.heading} section under the ACCEPT holds an item` };
+  }
   return {
-    verdict: distinct.length === 1 ? distinct[0] : null,
+    verdict: !stopped && distinct.length === 1 ? distinct[0] : null,
     verdicts,
     mustFixHeaders,
     ambiguous: distinct.length > 1 || mustFixHeaders.length > 1,
+    stopped,
   };
 }
 
