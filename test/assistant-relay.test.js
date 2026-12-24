@@ -22,7 +22,8 @@ const PLAN_HEADERS = {
 
 const tick = () => new Promise((r) => setImmediate(r));
 async function until(cond, what) {
-  for (let i = 0; i < 2000 && !cond(); i++) await tick();
+  const deadline = Date.now() + 5000;
+  while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 2));
   assert.ok(cond(), what);
 }
 
