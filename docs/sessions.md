@@ -373,10 +373,12 @@ with `/` or `~/`; anything else is dropped.
   `export TMPDIR=` to `$CLAUDE_ENV_FILE`; a folder owned by another user is
   refused. `removeSeat` and `forgetSeatFiles` delete it with the seat, a rename
   deletes the old name's folder, and a seat whose record is gone when its
-  process exits (`kill()`) loses it then. At app start `sweepSeatTmp`, run by
+  process exits (`kill()`) loses it then, except a worktree seat under
+  `destroy()`, whose folder goes only when its tree does.
+  `sweepReviewerGraveyard` deletes it beside each record it drops. At app start `sweepSeatTmp`, run by
   `migrateSeatLayout`, deletes the folders under this data root's parent that
-  no session record names; that covers the reviewer-graveyard sweep and the
-  spawn-failure rollbacks, the former one start late because it runs after.
+  no session record names, and nothing when it reads no record at all; that
+  covers the spawn-failure rollbacks.
 - **Read confinement.** `sandbox.filesystem.denyRead` and
   `sandbox.credentials.files` (mode `deny`) list the template's paths plus
   Clodex's own token files, always: `<data>/cli/contexts.json` (and
@@ -767,7 +769,7 @@ the seat's keep-warm hold before the remove, and call `forgetSeatFiles` after it
 `purgeWorkspace` does so for both halves: the saved rows it drops and the live
 seats it kills (their record read before `kill` drops it). An assistant seat loses its whole
 seat dir (`removeSeat`: client-token, brief.md, memory), any other seat only
-its `client-token`, so a later seat with the same name never inherits them. The seat's memory profile (`profile.md`) goes with the seat dir: `destroy()`'s
+its `client-token` and temp folder, so a later seat with the same name never inherits them. The seat's memory profile (`profile.md`) goes with the seat dir: `destroy()`'s
 seat-dir drop and `forgetSeatFiles` on an assistant record call `_dropProfile`
 first; a plain `kill()`, a respawn and a sleep keep it.
 A record carrying `worktree.path` goes through `destroy()` instead, with
