@@ -335,8 +335,16 @@ function normalizeBoard(arr) {
       const r = boxRetryOf(t.boxRetry);
       if (r) t.boxRetry = r; else delete t.boxRetry;
     }
+    if (t && typeof t === 'object' && 'mergeRetry' in t && !mergeRetryOk(t.mergeRetry)) delete t.mergeRetry;
   }
   return arr;
+}
+
+function mergeRetryOk(r) {
+  const u = r && r.unconfirmed;
+  return !!r && typeof r === 'object' && Number.isInteger(r.attempts) && r.attempts >= 0 && Number.isInteger(r.of)
+    && Number.isFinite(r.since) && Number.isFinite(r.nextAt) && typeof r.code === 'string'
+    && (u === undefined || (!!u && typeof u.jobId === 'string' && typeof u.peer === 'string'));
 }
 
 function boxRetryOf(v) {

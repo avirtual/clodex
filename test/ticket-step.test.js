@@ -35,6 +35,8 @@ const TABLE = [
   ['accepted, in the merge queue', done({ mergeWaiting: 'queued' }), null, FREE, 'merge-queued', 'accepted: merge queued', null],
   ['the merge waits for the lock', done({ mergeWaiting: 'suite-in-flight' }), null, FREE, 'merge-queued', 'accepted: merge queued', null],
   ['its would-be merge is tested', done({ mergeWaiting: 'testing-candidate', lastActivityAt: ago(4) }), null, FREE, 'merge-testing', 'accepted: testing its merge (4m)', ago(4)],
+  ['its would-be merge waits for a restarting runner', done({ mergeWaiting: 'testing-candidate', mergeRetry: { attempts: 1, of: 6, since: ago(3), code: 'runner-restart' } }), null, FREE, 'merge-testing', 'accepted: runner restarting, retry 2 of 6 (3m)', ago(3)],
+  ['the landed merge waits for a busy runner', done({ mergeWaiting: 'merging', mergeRetry: { attempts: 0, of: 6, since: ago(7), code: 'queue-budget' } }), hold('verifying'), FREE, 'merge-verifying', 'merged: runner busy, retry 1 of 6 (7m)', ago(7)],
   ['the merge has its claim', done({ mergeWaiting: 'queued' }), hold('claimed'), FREE, 'merging', 'accepted: merging', null],
   ['another merge holds the branch', done({ mergeWaiting: 'trunk-held', mergeWaitingHold: { ref: 'refs/heads/master', ticket: 't123' }, lastActivityAt: ago(48) }), hold(null), FREE, 'merge-held', "accepted: waiting on t123's unverified merge (48m)", ago(48)],
   ['a merge of another team holds it', done({ team: 'a', mergeWaiting: 'trunk-held', mergeWaitingHold: { ref: 'refs/heads/master', ticket: 't9', team: 'b' } }), null, FREE, 'merge-held', "accepted: waiting on t9 of team b's unverified merge (3m)", ago(3)],
