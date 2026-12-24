@@ -11,6 +11,8 @@ release. Text after `## Unreleased —` becomes the release subtitle. An empty o
 absent `Unreleased` falls back to auto-generated commit subjects, so this never
 blocks a release.
 
+- Tests: the child-process scanner also catches forked children, a zero timeout and a child with no kill signal.
+
 ## Unreleased
 
 ## 5.282.0 — 2026-12-24

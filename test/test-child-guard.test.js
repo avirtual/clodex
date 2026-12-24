@@ -27,14 +27,19 @@ test('every blocking child call in a test file carries a timeout', () => {
   for (const f of ['test/node-secrets.test.js', 'test/lib/hook-run.js']) {
     assert.ok(scanned.some((s) => s.file === f), `ENTER: the scan covered ${f}`);
   }
-  const counts = Object.fromEntries(scanned.filter((s) => s.noTimeout.length).map((s) => [s.file, s.noTimeout.length]));
-  assert.deepStrictEqual(counts, NO_TIMEOUT_ALLOWED,
-    'give spawnSync/execFileSync/execSync a timeout with killSignal \'SIGKILL\'; when a count drops, lower it in NO_TIMEOUT_ALLOWED');
+  const over = scanned.filter((s) => s.noTimeout.length > (NO_TIMEOUT_ALLOWED[s.file] || 0))
+    .map((s) => `${s.file}: ${s.noTimeout.map((h) => h.line)}`);
+  assert.deepStrictEqual(over, [], 'give spawnSync/execFileSync/execSync a timeout with killSignal \'SIGKILL\'');
+});
+
+test('every blocking child call in a test file is killed with SIGKILL when it times out', () => {
+  const offenders = scanned.flatMap((s) => s.noKill.map((h) => `${s.file}:${h.line}`));
+  assert.deepStrictEqual(offenders, [], 'add killSignal: \'SIGKILL\' beside the timeout');
 });
 
 test('a test child run on process.execPath with its own env keeps the runtime acting as node', () => {
   const offenders = scanned.flatMap((s) => s.bareEnv.map((h) => `${s.file}:${h.line}`));
-  assert.deepStrictEqual(offenders, [], 'spread process.env, or build the env with scratchNodeEnv from test/lib/node-env.js');
+  assert.deepStrictEqual(offenders, [], 'spread process.env, build the env with scratchNodeEnv from test/lib/node-env.js, or pass the options as an object literal');
 });
 
 const lines = (hits) => hits.map((h) => h.line);
@@ -52,8 +57,26 @@ test('the scanner flags a blocking call without a timeout and passes one with it
     "const { HOOK_SPAWN } = require('./lib/hook-run'); spawnSync('bash', [], { ...HOOK_SPAWN });",
     "function r(spawn = spawnSync) { spawn('helm', []); }",
     "const sh = cp.execFileSync; sh('git', []);",
+    "function d({ spawn = spawnSync } = {}) { spawn('helm', []); }",
+    "const { spawnSync: run } = require('node:child_process'); run('git', []);",
+    "function e({ exec: go = execFileSync }) { go('git', []); }",
+    "execSync('ls', { timeout: 0, killSignal: 'SIGKILL' });",
+    "execSync('ls', { timeout: undefined, killSignal: 'SIGKILL' });",
+    "execSync('ls', { ...LIMIT, timeout: 0 });",
   ].join('\n'));
-  assert.deepStrictEqual(lines(found.noTimeout), [1, 2, 3, 10, 11]);
+  assert.deepStrictEqual(lines(found.noTimeout), [1, 2, 3, 10, 11, 12, 13, 14, 15, 16, 17]);
+});
+
+test('the scanner flags a timed blocking call that is not killed with SIGKILL', () => {
+  const found = scanChildren([
+    "execSync('ls', { timeout: 5 });",
+    "execSync('ls', { timeout: 5, killSignal: 'SIGTERM' });",
+    "execSync('ls', { timeout: 5, killSignal: undefined });",
+    "execSync('ls', { timeout: 5, killSignal: 'SIGKILL' });",
+    "const LIMIT = { timeout: 5, killSignal: 'SIGKILL' }; execSync('ls', { ...LIMIT });",
+    "execSync('ls', { timeout: 5, killSignal: 9 });",
+  ].join('\n'));
+  assert.deepStrictEqual(lines(found.noKill), [1, 2, 3]);
 });
 
 test('the scanner flags a process.execPath child with a from-scratch env and passes inherited or helper envs', () => {
@@ -76,8 +99,13 @@ test('the scanner flags a process.execPath child with a from-scratch env and pas
     "function g(opts) { spawn(process.execPath, [s], opts); }",
     "function h(opts) { spawn(process.execPath, [s], { ...opts, env: process.env }); }",
     "spawn(process.execPath, [s], { ...(x ? { cwd: d } : {}) });",
+    "fork(s, [], { env: { HOME: h } });",
+    "fork(s, { env: { ...process.env } });",
+    "function i(opts) { execFile(process.execPath, opts, (e) => e); }",
+    "function j(opts) { const done = () => {}; execFile(process.execPath, opts, done); }",
+    "execFile(process.execPath, [s], (e) => e);",
   ].join('\n'));
-  assert.deepStrictEqual(lines(found.bareEnv), [1, 3, 4, 5, 13, 14, 15, 16]);
+  assert.deepStrictEqual(lines(found.bareEnv), [1, 3, 4, 5, 13, 14, 15, 16, 19, 21, 22]);
 });
 
 test('scratchNodeEnv carries the parent\'s run-as-node variable and nothing else of it', () => {
