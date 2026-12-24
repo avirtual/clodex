@@ -13,9 +13,10 @@ blocks a release.
 
 ## Unreleased
 
-- With `merge-lane candidate`, rejecting, cancelling or re-speccing a ticket while its merge is being tested stops the merge cleanly, and the board says what each accepted ticket is waiting for.
+- With `merge-lane candidate`, rejecting, cancelling or re-speccing a ticket while its merge is being tested stops the merge cleanly (and is refused in the moment the tested merge is being published), and the board says what each accepted ticket is waiting for, naming the merge that will really run before it.
 - A hand's own test run now waits for the suite lock as long as the ticket loop does (90 minutes) instead of being refused after 15.
 - Git operations that only read refs and commits no longer start an extra git process each.
+- With `merge-lane candidate`, a red trunk is measured once so tickets are not sent back to their hands for failures they did not cause.
 - Security: hooks that a repository defines in its own git config are no longer run by Clodex's git operations.
 
 ## 5.279.0 — 2026-12-24

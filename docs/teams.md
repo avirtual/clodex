@@ -607,6 +607,11 @@ full suite there. The row waits as `testing-candidate`. The outcomes:
 - **The trunk was already red**: when every test that fails in both runs is on
   record as failing on the commit the merge was built on, the ticket is not sent
   back; the lead gets `merge: trunk-red` and can `task retry` once it is fixed.
+  With no result on record for that commit, the loop first runs the suite once on
+  it, in the same scratch checkout, and records what it found; a run that ended is
+  not repeated for that commit, whatever it gave. This needs the complete list of failing
+  names from both runs: when either list may be cut short, the ticket goes back to
+  its hand.
 - **The root checkout is dirty or on another branch** at the publish: nothing is
   merged and the lead gets `merge: dirty` or `merge: not-on-trunk`.
 
@@ -616,13 +621,16 @@ What the lead does while the candidate is tested:
   on a runner, remove the scratch checkout and its owner file, and merge nothing;
   nothing is escalated. A respec here also reopens the ticket as a rework round on
   the same branch, with the new spec as the rework text. In the moment the tested
-  merge is being published, respec and cancel are refused.
+  merge is being published, all three are refused. A cancelled ticket's hand is sent
+  nothing: it closed that ticket when it reported it done.
 - `task accept` is refused, saying that the merge is being tested.
 
 One merge runs at a time. An accepted ticket behind another waits as `queued`, with
 the ticket ahead of it in `mergeWaitingHold` (`ticket`, `team`), and its row says
 `accepted: waiting on <ticket>'s merge`. That holds however it came back to the
-queue: after a suite lock, after a hold or after a restart. A ticket that waited
+queue: after a suite lock, after a hold or after a restart. When
+the one ahead is rejected or cancelled, the tickets
+behind it name the merge before it. A ticket that waited
 behind a hold keeps that hold in `mergeWaitingHold.parked`, so the lead is not told
 again if the same hold still stands.
 
