@@ -43,6 +43,7 @@ test('t3018: _boxDecide — a candidate suite tells the runner the candidate and
 test('t3024: _cancelBoxRuns — a reject during a candidate suite on the runner cancels its job; a reconcile or a runner change before that does not', async () => {
   const { c } = routed('candidate');
   const { f } = c;
+  f.deps.boxDecideGuardMs = 4000;
   const cancelled = [];
   let submitted = null;
   const there = new Promise((r) => { submitted = r; });

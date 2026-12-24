@@ -42,7 +42,7 @@ for (const [sub, body, state, over] of [
     const real = c.f.m._runCandidateSuite;
     let suite = null;
     c.f.m._runCandidateSuite = async function run(...a) { const r = await real.apply(this, a); suite = r.suite; return r; };
-    await c.run();
+    await c.f.m._queueAutoMerge(c.f.team, 't1', LANDED, ACCEPT);
     assert.strictEqual(suite.cancelled, sub === 'cancel' ? 'cancelled' : 'rejected', 'the run was stopped, it did not end by itself');
     assert.match(await said, /the test of its merge was stopped and nothing was merged/);
     assert.deepStrictEqual([c.f.one().state, c.candidateRuns().length], [state, 1]);
@@ -57,8 +57,11 @@ for (const [sub, body, state, over] of [
 test('t3024: _testMergeCandidate — a reject while the would-be merge is built starts no suite', async () => {
   let c = null;
   c = candidateFixture(['green'], { gitOver: { buildMergeCandidate: async (o) => { const r = await realGit.buildMergeCandidate(o); await verb(c, 'reject', { body: 'no' }); return r; } } });
+  let suites = 0;
+  const real = c.f.m._runCandidateSuite;
+  c.f.m._runCandidateSuite = function run(...a) { suites += 1; return real.apply(this, a); };
   await c.run();
-  assert.deepStrictEqual([c.runs.length, c.f.one().state], [0, 'open']);
+  assert.deepStrictEqual([suites, c.f.one().state], [0, 'open']);
   nothingLeft(c);
 });
 
