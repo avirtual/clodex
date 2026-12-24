@@ -59,7 +59,7 @@ test('team:create reaches createTeam with {name,root,lead} then spawns', async (
     manager: fakeManager(created),
     createTeam: (arg) => { writes.push(['createTeam', arg]); return { name: arg.name }; },
     agentDefaults: { getDefaultDeny: () => [], getDefaultSkillDeny: () => [], getDefaultBuiltinDeny: () => [], getStrip: () => 0 },
-    persistence: { setStripLevel: () => {}, get: () => null },
+    persistence: { list: () => [], setStripLevel: () => {}, get: () => null },
     workspaceOfSender: () => 'ws1',
   });
   const res = await handlers['team:create']({}, { teamName: 'shop', name: 'clodex', type: 'claude', cwd: '/proj', kit: 'default' });
@@ -91,7 +91,7 @@ function joinSeam(seedRoles = {}) {
     loadManifest,
     addRole: (team, role, def) => { writes.push([team, role, def]); roles[role] = def; return {}; },
     agentDefaults: { getDefaultDeny: () => [], getDefaultSkillDeny: () => [], getDefaultBuiltinDeny: () => [], getStrip: () => 0 },
-    persistence: { setStripLevel: () => {}, get: () => null },
+    persistence: { list: () => [], setStripLevel: () => {}, get: () => null },
     workspaceOfSender: () => 'ws1',
   });
   return { handlers, created, writes, loadManifest };
@@ -197,7 +197,7 @@ test('a write refusal surfaces as {ok:false} WITHOUT spawning', async () => {
     manager: fakeManager(created),
     createTeam: () => { throw new Error('team "shop" already exists'); },
     agentDefaults: { getDefaultDeny: () => [], getDefaultSkillDeny: () => [], getDefaultBuiltinDeny: () => [], getStrip: () => 0 },
-    persistence: { setStripLevel: () => {}, get: () => null },
+    persistence: { list: () => [], setStripLevel: () => {}, get: () => null },
     workspaceOfSender: () => 'ws1',
   });
   const res = await handlers['team:create']({}, { teamName: 'shop', name: 'clodex', type: 'claude', cwd: '/proj' });
@@ -214,7 +214,7 @@ for (const name of ['.claude', 'CLAUDE.md', '.mcp.json', 'claude.md', '.MCP.JSON
       manager: fakeManager(created),
       createTeam: (arg) => { writes.push(arg); return { name: arg.name }; },
       agentDefaults: { getDefaultDeny: () => [], getDefaultSkillDeny: () => [], getDefaultBuiltinDeny: () => [], getStrip: () => 0 },
-      persistence: { setStripLevel: () => {}, get: () => null },
+      persistence: { list: () => [], setStripLevel: () => {}, get: () => null },
       workspaceOfSender: () => 'ws1',
     });
     const res = await handlers['team:create']({}, { teamName: 'shop', name, type: 'claude', cwd: '/proj' });
@@ -381,7 +381,7 @@ test('team:addRole / team:removeRole pass the operator opt-in; team:join does NO
     addRole: (...args) => { writes.push(['addRole', ...args]); return { name: 'shop', roles: {} }; },
     removeRole: (...args) => { writes.push(['removeRole', ...args]); return { name: 'shop', roles: {} }; },
     agentDefaults: { getDefaultDeny: () => [], getDefaultSkillDeny: () => [], getDefaultBuiltinDeny: () => [], getStrip: () => 0 },
-    persistence: { setStripLevel: () => {}, get: () => null },
+    persistence: { list: () => [], setStripLevel: () => {}, get: () => null },
     workspaceOfSender: () => 'ws1',
   });
 

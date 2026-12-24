@@ -11,7 +11,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { intentEnabled } = require('../intent-catalog');
-const { createSessionManager, deniedBodyDisposition, findPeerByOrigin, isStaleRegistration, nameConflict, peerOriginSuffix } = require('../session-manager');
+const { caseConflictError, createSessionManager, deniedBodyDisposition, findPeerByOrigin, isStaleRegistration, nameConflict, peerOriginSuffix } = require('../session-manager');
 const { canFireCompact } = require('../inject-queue');
 const { mkTmpRoot, tmpHomeOs } = require('./lib/tmp-roots');
 const { processStubs } = require('./lib/process-stubs');
@@ -27178,4 +27178,9 @@ test('t2217: a clodent stream seat sends /clear as a user turn; conversation_res
   assert.strictEqual(s._postClearContinuation, null);
   assert.strictEqual(injected.length, 1);
   assert.match(injected[0], /carry on with t2217/);
+});
+
+test('caseConflictError: names both spellings, the existing seat in its own', () => {
+  assert.strictEqual(caseConflictError('Alice', 'alice'),
+    '"Alice" differs from the existing seat "alice" only in upper and lower case — on a case-insensitive disk both would share one folder; pick another name');
 });

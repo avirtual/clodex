@@ -112,7 +112,7 @@ function spawnHarness(tpl, { rec = null, where = 'library' } = {}) {
   const SessionManager = createSessionManager({
     knownSkillNames: () => [], os: tmpHomeOs(), fs, path,
     log: { warn() {}, info() {}, error() {}, debug() {} },
-    getPersistence: () => ({ get: (n) => (n === 'lead' ? rec : null), setStripLevel() {}, setAutoCompact() {} }),
+    getPersistence: () => ({ list: () => [rec], get: (n) => (n === 'lead' ? rec : null), setStripLevel() {}, setAutoCompact() {} }),
     withoutPrivilegedIntentsFor: (x) => x,
     ensureDir: () => {},
     AGENT_NAME_RE: /^[a-zA-Z0-9._-]{1,64}$/,
@@ -170,7 +170,7 @@ test('part 5: the dialog door spawns exactly the list it was handed', async () =
     handle: (ch, fn) => handlers.set(ch, fn),
     on: () => {},
     manager: { sessions: new Map(), create: async (...args) => { calls.push(args); return { name: args[0] }; } },
-    persistence: { get: () => null, setStripLevel() {} },
+    persistence: { list: () => [], get: () => null, setStripLevel() {} },
     agentDefaults: { getStrip: () => 0, getDefaultDeny: () => [], getDefaultSkillDeny: () => [], getDefaultBuiltinDeny: () => [] },
     workspaceOfSender: () => 'ws-1',
   };

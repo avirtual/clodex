@@ -9,7 +9,7 @@
 | `registerIpcHandlers` | registers every channel on the injected handle/on seams; the single entry the Electron host and web-host both call | deps (manager, persistence, stores, seams) | handle, on | drawer-services-seam.test.js plugin-kill-switch.test.js transcript-pull-outbox.test.js |
 | `isOperator` | true for the desktop surface or a sender `terminalWriteOfSender` answers exactly true for: the one gate for operator-only channels | none | surfaceOfSender, terminalWriteOfSender | operator-web-parity.test.js |
 | `refreshMenusAfterWrite` | rebuilds app/tray menus after a landed write, logging instead of throwing so the write still reports ok | none | refreshAppMenu, refreshTrayMenu | unpinned |
-| `spawnFromParams` | the mint front door: refuses a live or persisted name clash, seeds deny lists and strip level, then creates the session | sessions via manager, persistence strip level | session-manager.nameConflict, manager.create, agentDefaults | session-manager.test.js teams-menu.test.js create-mint-census.test.js |
+| `spawnFromParams` | the mint front door: refuses a live or persisted name clash, exact or differing only in case, seeds deny lists and strip level, then creates the session | sessions via manager, persistence strip level | session-manager.nameConflict, session-manager.caseConflictError, manager.create, agentDefaults | session-manager.test.js teams-menu.test.js create-mint-census.test.js seat-name-case-conflict.test.js |
 | `handle:session:create` | {ok, session} for a new seat in the sender's workspace, or {ok:false,error} | sessions via manager | spawnFromParams | api-shim.test.js drawer-services-seam.test.js plugin-template-spawn.test.js |
 
 ### Invariants

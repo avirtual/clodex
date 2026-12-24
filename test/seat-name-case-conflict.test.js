@@ -34,7 +34,7 @@ function harness({ live = [], saved = [] } = {}) {
 
 const CASE_MSG = /"Alice" differs from the existing seat "alice" only in upper and lower case — on a case-insensitive disk both would share one folder/;
 
-test('session:create refuses a name differing only in case from a SAVED seat, naming it, and never reaches manager.create', async () => {
+test('spawnFromParams via session:create refuses a name differing only in case from a SAVED seat, naming it, and never reaches manager.create', async () => {
   const h = harness({ saved: [{ name: 'alice', archivedAt: 1 }] });
   const res = await h.create({}, 'Alice', 'claude', '/tmp');
   assert.strictEqual(res.ok, false);

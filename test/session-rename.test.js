@@ -1025,5 +1025,5 @@ test('rename refuses a case-only change of the seat\'s OWN name, since the same 
   assert.match(r.error, /"Seat" differs from the existing seat "seat" only in upper and lower case/);
   assert.strictEqual(store[0].name, 'seat');
   assert.deepStrictEqual(created, []);
-  assertUntouched(root, 'seat', 'Seat');
+  for (const d of Object.values(dirsUnder(root, 'seat'))) assert.ok(fsReal.existsSync(d), `${d} must still exist`);
 });

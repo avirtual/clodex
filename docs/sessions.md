@@ -41,6 +41,21 @@ seat that already carries one of those names still restores (`create`
 lets a persisted record through), renames away, and is served by the
 per-session peer routes; `.claims` stays refused everywhere.
 
+**Names that differ only in case.** A seat's folders are keyed by its name,
+and macOS and Windows volumes fold case, so `Alice` beside `alice` shares one
+`sessions/<seat>/` and deleting either erases the other's memory and messages.
+`nameConflict` (session-manager.js) is the one check: given the live names and
+the saved records it returns the holder of a name — an exact match first, else
+one that differs only in case — in that holder's own spelling, and
+`caseConflictError` is the one refusal sentence. Every path that mints a NEW
+name runs it: `create` (which every spawn funnels through — the ticket loop's
+seat and reviewer mints, template spawns, forks), `spawnFromParams`,
+`[agent:spawn]` (`_validateSeatName`) and `rename` (to). `create` skips it for a
+name already in persistence, so a restore, unarchive, restart or move is never
+refused, and two records that already differ only in case both restore
+(`test/session-manager.test.js`). A case-only rename of a seat's own name is
+refused like a same-name rename.
+
 `create()` builds argv per type:
 
 - **claude** — `mergeClaudeSystemPrompt` (argv-merge.js) merges the append
