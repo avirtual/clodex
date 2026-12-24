@@ -30,7 +30,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { redactUrl } = require('./url-credentials');
+const { redactUrl, shownLabel } = require('./url-credentials');
 const { load, contextsPath } = require('./cli/src/contexts');
 // The kind table lives with the supervisor that dials these blocks, so "which
 // cloud kinds can a peer hold, and which fields identify the destination" has
@@ -143,7 +143,7 @@ function collectCandidates(store, peers, { makeId = () => crypto.randomUUID() } 
     if (clash) {
       out.push({
         name, kind, target, tokenState, action: 'skip',
-        reason: `already a peer${clash.label && clash.label !== name ? ` ("${clash.label}")` : ''}`,
+        reason: `already a peer${clash.label && clash.label !== name ? ` ("${shownLabel(clash.label)}")` : ''}`,
       });
       continue;
     }

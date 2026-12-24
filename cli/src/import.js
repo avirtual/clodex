@@ -161,7 +161,7 @@ function collectCandidates(dataDir, { env = process.env } = {}) {
       if (!safeTransport(shown)) {
         out.push({ name: '(unnamed peer)', action: 'skip', reason: 'no usable name/transport (refused)', tokenState: 'none' });
       } else {
-        out.push({ name: String(shown), action: 'skip', reason: 'label is not a valid node name', tokenState: 'none' });
+        out.push({ name: String(shown).replace(/^(\s*https?:[\\/]+)[^\\/?#]*@/i, '$1'), action: 'skip', reason: 'label is not a valid node name', tokenState: 'none' });
       }
       continue;
     }

@@ -657,7 +657,7 @@ function registerIpcHandlers(deps) {
   });
   handle('templates:saveByName', (_e, template) => {
     let t;
-    try { t = templates.saveByName(keptTemplate(template, (row) => !row.team && row.name === template.name)); }
+    try { t = templates.saveByName(keptTemplate(template, (row) => !row.team && String(row.name).toLowerCase() === String(template.name).toLowerCase())); }
     catch (e) { return { ok: false, error: e.message, templates: pageTemplates(templates.list()) }; }
     refreshAppMenu();
     return { ok: true, template: pageTemplates([t])[0], templates: pageTemplates(templates.list()) };

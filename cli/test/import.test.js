@@ -118,6 +118,12 @@ test('collect: local engine reads the token file, wins over the plain variable, 
   assert.strictEqual(token({ CLODEX_REMOTE_TOKEN_FILE: `${file}.gone` }), 'FAKEenvfile');
 });
 
+test('collect: a peer with no usable name is reported by its url without the credentials', () => {
+  const peers = [{ id: 'no name', label: '', url: 'http://u:FAKEpass@h.test:7900/x' }, { id: 'no name', label: 'me@work now', sshHost: 'h' }];
+  const rows = imp.collectCandidates(fixture({ ui: { peers } }), { env: {} }).filter((c) => /not a valid node name/.test(c.reason));
+  assert.deepStrictEqual(rows.map((r) => r.name), ['http://h.test:7900/x', 'me@work now']);
+});
+
 test('collect: local defaults port 7900 when absent, no token → tokenState none', () => {
   const dir = fixture({ ui: {} });
   const local = imp.collectCandidates(dir, { env: {} }).find((c) => c.name === 'local');

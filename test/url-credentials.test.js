@@ -163,6 +163,8 @@ test('t3044: a template or last custom proxy stored without credentials stays wi
       assert.deepStrictEqual(stores.templates.list().map((t) => t.proxy), [kept], `${ch} ${given}`);
     }
   }
+  assert.strictEqual(f.call('templates:saveByName', { name: 'TPL', type: 'claude', proxy: CUSTOM_SHOWN }).ok, true);
+  assert.deepStrictEqual(stores.templates.list().map((t) => [t.name, t.proxy]), [['tpl', CUSTOM_SHOWN]], 'a name in another case is the same row');
   stores.templates.save({ id: stores.templates.list()[0].id, name: 'tpl', type: 'claude', proxy: `http://lib:${PASS}@tpl.test:1` });
   const saved = f.call('templates:saveTeam', 'red', 'tpl', { name: 'tpl', type: 'claude', proxy: 'http://tpl.test:1' });
   assert.strictEqual(saved.ok, true, saved.error);
@@ -236,6 +238,8 @@ test('t3044: a peer connection reports its address without credentials and dials
 test('t3044: the contexts import preview names addresses without credentials and still imports the stored one', () => {
   const rows = collectCandidates({ contexts: { a: { url: PEER }, b: { url: `ftp://u:${PASS}@h` } } }, []);
   assert.deepStrictEqual(rows.map((r) => [r.action, r.target]), [['add', PEER_SHOWN], ['skip', '']]);
+  const { peer: _none, ...again } = collectCandidates({ contexts: { a: { url: PEER } } }, [{ id: 'p', label: PEER, url: PEER }])[0];
+  assert.deepStrictEqual(again, { name: 'a', kind: 'url', target: PEER_SHOWN, tokenState: 'none', action: 'skip', reason: `already a peer ("${PEER_SHOWN}")` });
   assert.strictEqual(rows[0].peer.url, PEER);
   assert.ok(!JSON.stringify(rows.map(({ peer, ...shown }) => shown)).includes(PASS));
 });

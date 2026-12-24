@@ -23,6 +23,7 @@ const { createPool: createEventsPool, KINDS: EVENT_KINDS } = require('./operator
 const { createHolds, createPermits, SEAT_RULE } = require('./operator-assistant-holds');
 const { SEAT_ATTENTION } = require('./operator-events');
 const { destinationOf } = require('./tunnel-supervisor');
+const { shownLabel } = require('./url-credentials');
 const { createRouting, routerHandle, startRouter, processAsk, ROUTER_MODEL } = require('./operator-assistant-routing');
 const { createMembers, keyOf, PROPOSE_VERB, PEER_ONLY, PEER_TEAM_RE, peerLabelOf, peerDest } = require('./operator-assistant-members');
 const headlessLock = require('./headless-lock');
@@ -159,7 +160,7 @@ function createService({
     let rows = [];
     try { rows = typeof peerRows === 'function' ? peerRows() || [] : []; } catch { rows = []; }
     return (Array.isArray(rows) ? rows : []).filter((r) => r && !r.disabled && typeof r.id === 'string' && r.id)
-      .map((r) => ({ id: String(r.id), label: peerLabelOf(r.label, r.id), dest: peerDest(r), token: typeof r.token === 'string' ? r.token : '', plain: !destinationOf(r) && typeof r.url === 'string' && /^http:/i.test(r.url) }));
+      .map((r) => ({ id: String(r.id), label: peerLabelOf(shownLabel(r.label), r.id), dest: peerDest(r), token: typeof r.token === 'string' ? r.token : '', plain: !destinationOf(r) && typeof r.url === 'string' && /^http:/i.test(r.url) }));
   }
 
   function connOf(id) {
