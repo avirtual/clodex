@@ -265,9 +265,12 @@ are `null` there for the same reason, whenever you hold their grants.
   disabling one removes its UI from every open window immediately.
   `CLODEX_PLUGINS=0` skips the plugin system entirely — the app is required to
   work with none of it loaded.
-- **A crashing plugin does not take the app down.** Its `activate()` throwing is
-  logged and skipped; after two consecutive failed launches it is held back
-  until you press Retry.
+- **A crashing plugin does not keep the app down.** Its `activate()` throwing is
+  logged and skipped. A plugin that hangs, exits the process or throws from a
+  timer shortly after loading does take that launch with it, but the launch is
+  counted against it all the same. After two consecutive failed launches of
+  either kind it is held back, its row says why, and it stays held back until
+  you press Retry.
 - **A plugin's verb does nothing until you grant it**, per seat.
 - **There is no sandbox.** An engine half runs with the app's full privileges.
   The host API is a *contract* — it exists so plugins are removable, versionable

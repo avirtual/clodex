@@ -1,9 +1,4 @@
 'use strict';
-// plugin-launch-failures.test.js — a plugin that hangs, exits or throws from a
-// timer while loading is counted as a failed launch and held back after
-// QUARANTINE_AFTER of them, exactly as one whose activate() throws already is.
-// Each launch is a real child process: the three failure modes take the process
-// with them, so nothing inside it can observe them.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -120,7 +115,6 @@ test('a healthy plugin loads on every launch and leaves neither a mark nor a str
   assert.deepStrictEqual(fx.ui().plugins, { enabled: ['alpha', 'boom'] });
 });
 
-// ── The late-failure rule, in process ───────────────────────────────────────
 
 function mkInProcess(priorFailures = {}) {
   const root = mkTmpRoot('clodex-plugin-late-');
