@@ -56,7 +56,7 @@ const teamBox = require('./team-box');
 const teamStaging = require('./team-staging');
 const { hostTestRoots } = require('./own-test-selection');
 const { loopWork } = require('./loop-stall');
-const { dockerArchOf, ARCH_SPELLINGS, ARCH_REQUIREMENTS } = require('./suite-box');
+const { dockerArchOf, ARCH_SPELLINGS, ARCH_REQUIREMENTS, BOX_TREE } = require('./suite-box');
 const RUNNER_OWNER = require('crypto').randomUUID();
 const { createHash } = require('crypto');
 
@@ -1442,6 +1442,16 @@ function createTicketMethods(deps, shared) {
       try { return loadManifest(name) || null; } catch { return null; }
     },
 
+    _teamNow(team) {
+      return this._teamByName(team.name) || team;
+    },
+
+    _teamGone(team) {
+      let names;
+      try { names = typeof listTeams === 'function' ? listTeams() : null; } catch { names = null; }
+      return Array.isArray(names) && !names.includes(team.name);
+    },
+
     _teamsOf(session) {
       const cwd = session && session.cwd;
       if (!cwd || typeof teamsOfCwd !== 'function') return [];
@@ -2209,7 +2219,8 @@ function createTicketMethods(deps, shared) {
       return [...(Array.isArray(this._mergeHeld) ? this._mergeHeld : []), ...(this._mergeAway instanceof Set ? this._mergeAway : [])];
     },
 
-    async _mergesWaiting(team, target) {
+    async _mergesWaiting(queued, target) {
+      const team = this._teamNow(queued);
       const turns = (Array.isArray(this._mergeHeld) ? this._mergeHeld : []).filter((h) => h.of && h.team === team.name);
       if (!target) return [];
       const targets = await Promise.all(turns.map((h) => gitWorktree.mergeTargetFor(team, this._loadTicket(team, h.ticketId))));
@@ -3203,7 +3214,8 @@ function createTicketMethods(deps, shared) {
 
     // `retry` is a parameter, not manager state: two tickets can wait on one lock and would
     // share a field's attempt count and deadline.
-    async _autoMergeTicket(team, ticketId, landedOn, verdictText, retry = null, seat = null) {
+    async _autoMergeTicket(queued, ticketId, landedOn, verdictText, retry = null, seat = null) {
+      const team = this._teamNow(queued);
       let deferred = false;
       const abandonedWhy = () => this._mergeAbandonedWhy(team, ticketId, landedOn);
       const holdForRestart = () => {
@@ -3233,6 +3245,10 @@ function createTicketMethods(deps, shared) {
       let claimed = false;
       let busy = null;
       try {
+        if (this._teamGone(team)) {
+          log.info('ticket', `auto-merge for ${ticketId} ABANDONED: team "${team.name}" was deleted while the merge waited — nothing was merged and nobody is left to tell`);
+          return;
+        }
         const ticket = this._loadTicket(team, ticketId);
         if (!ticket) return;
         if (ticket.state !== 'done') return;
@@ -3878,7 +3894,7 @@ function createTicketMethods(deps, shared) {
         try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return p; }
       };
       const to = real(root);
-      const spellings = [...new Set([checkout, real(checkout), root, to])].sort((a, b) => b.length - a.length);
+      const spellings = [...new Set([checkout, real(checkout), root, to, BOX_TREE])].sort((a, b) => b.length - a.length);
       const any = new RegExp(`(?:${spellings.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\w-]|\\.\\w)`, 'g');
       return (names || []).map((n) => n.replace(any, () => to));
     },
@@ -3994,8 +4010,9 @@ function createTicketMethods(deps, shared) {
         if (two.verdict === 'green') return { outcome: 'green', built, suite: two.suite, first: one.suite, firstKept: one.kept };
         if (two.code === 'restart' || two.code === 'trunk-moved') return { outcome: two.code };
         two.kept = await this._keepCandidateOutput(ctx, two.suite);
-        const seen = new Set(one.suite.failingNames || []);
-        const common = one.verdict === 'red' && two.verdict === 'red' ? (two.suite.failingNames || []).filter((n) => seen.has(n)) : [];
+        const atRoot = (s) => this._checkoutNames(s.failingNames, built.dir, team.root);
+        const seen = new Set(atRoot(one.suite));
+        const common = one.verdict === 'red' && two.verdict === 'red' ? atRoot(two.suite).filter((n) => seen.has(n)) : [];
         const both = { built, first: one.suite, firstKept: one.kept, suite: two.suite, kept: two.kept, common };
         if (common.length) return { outcome: 'red', ...both };
         const slow = one.code === 'slow-only' && two.code === 'slow-only' ? two.suite.slow.filter((n) => one.suite.slow.includes(n)) : null;
@@ -4292,8 +4309,8 @@ function createTicketMethods(deps, shared) {
             if (again.ok && kept && kept.ok) first.keptAt = kept.path;
             if (again.ok || !(kept && kept.ok)) kept = again;
           }
-          const names = new Set(first.failingNames || []);
-          common = said.verdict === 'red' ? (suite.failingNames || []).filter((n) => names.has(n)) : [];
+          const names = new Set(this._checkoutNames(first.failingNames, site, site));
+          common = said.verdict === 'red' ? this._checkoutNames(suite.failingNames, site, site).filter((n) => names.has(n)) : [];
           if (!common.length) {
             await undecided(said.verdict === 'red' ? 'red-then-other' : 'red-then-undecided', { bound, again: said.code });
             return;
