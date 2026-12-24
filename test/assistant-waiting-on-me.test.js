@@ -60,7 +60,7 @@ function rig(t, more = []) {
   const ports = createLocalPorts({
     ticketsStore: { read: () => board, withArchive: (r, rows) => rows },
     loadManifest: (n) => (n === 'clodex' ? { name: 'clodex', root: '/r/c', lead: 'clodex' } : null),
-    teamOfSeat: (s) => (['clodex', 'contrarian'].includes(s) ? 'clodex' : null),
+    teamOfSeat: (s) => (['clodex', 'contrarian', 'clodex-diag-9790'].includes(s) ? 'clodex' : null),
     sessions: () => [{ name: 'clodex', team: 'clodex' }, { name: 'contrarian', team: 'clodex' }, { name: 'clodex-diag-9790', team: 'clodex' }],
     notifications: { list: () => notes },
     archivedSeats: () => [['clodex-old-codex', NOW - DAY]],
