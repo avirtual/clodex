@@ -794,7 +794,7 @@ test('seatCursorEntry keeps only the ids it is given', () => {
 test('perSession projects each known id and skips the unknown ones', () => {
   const totals = { sessions: { a: { cost: 2, inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4, requests: 5, turns: 6 } } };
   assert.deepStrictEqual(tc.perSession(totals, ['a', 'gone', 'cur'], { currentId: 'cur', live: { cost: 1, requests: 1, turns: 1 } }), {
-    a: { usd: 2, tokens: 10, requests: 5, turns: 6 },
-    cur: { usd: 1, tokens: 0, requests: 1, turns: 1 },
+    a: { usd: 2, tokens: 10, requests: 5, turns: 6, unpriced: 0 },
+    cur: { usd: 1, tokens: 0, requests: 1, turns: 1, unpriced: 0 },
   });
 });
