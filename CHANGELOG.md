@@ -14,6 +14,7 @@ blocks a release.
 ## Unreleased
 
 - Tests: a test file whose results were cut short now fails the run instead of being counted as green with fewer tests.
+- Messaging: a code fence that follows a list marker now quotes the intents inside it, and two long messages to the same agent that begin alike are both delivered.
 
 ## 5.285.0 — 2026-12-24
 
