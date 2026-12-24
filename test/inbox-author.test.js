@@ -83,6 +83,7 @@ test('inbox author: annotate keeps a stored kind, never calls a host note a shou
   const pick = (n) => { const a = annotate(n); return [a.kind, a.replyable]; };
   assert.deepStrictEqual(pick({ from: 'alice', kind: 'permission' }), ['permission', true]);
   assert.deepStrictEqual(pick({ from: 'alice', author: 'host' }), ['other', false]);
+  assert.deepStrictEqual(pick({ from: 'alice', author: 'host', kind: 'shout' }), ['other', false]);
   assert.deepStrictEqual(annotate({ id: 'o', from: 'clodex' }), { id: 'o', from: 'clodex', kind: 'shout', replyable: true });
 });
 
@@ -106,4 +107,12 @@ test('inbox author: the OS notification of a host note is titled Clodex', () => 
   r.m._noteCodexPromptToLead(r.seat('loose'), { kind: 'codex-prompt', codex: 'trust' });
   r.m._handleShoutIntent(r.seat('alice'), 'need a call');
   assert.deepStrictEqual(r.osNotes.map((n) => n.title), ['Clodex', 'alice']);
+});
+
+test('inbox author: a box\'s app note is claimed onto the desktop as a peer note and marked stored', () => {
+  const r = rig();
+  const claimed = { id: 'n1', from: 'Clodex (app)', author: 'host', kind: 'permission', body: 'Seat w (ticket t1) cannot start: x.' };
+  r.m._deliverClaimedInbox('p1', [claimed]);
+  assert.deepStrictEqual(r.notifications.list().map((n) => [n.from, n.author]), [['Clodex (app)@hub', 'peer']]);
+  assert.strictEqual(claimed.stored, true);
 });

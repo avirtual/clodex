@@ -572,3 +572,12 @@ test('a remote inbox states the node\'s own unread total beside a capped page, a
   assert.strictEqual(i.status, 'ok', JSON.stringify(i));
   assert.ok(i.reply.includes('inbox: 5 notes shown of at least 200 in all (that machine served only its newest notes, so the true total may be higher)'), i.reply);
 });
+
+test('a remote team read keeps the app\'s note about a roster seat and drops one about another team\'s', async () => {
+  const notes = [
+    { id: 'n1', from: 'Clodex (app)', author: 'host', createdAt: 0, body: 'Seat h1 (spawned by lead-a) cannot start: x.', readAt: null },
+    { id: 'n2', from: 'Clodex (app)', author: 'host', createdAt: 1, body: 'Seat hb (spawned by lead-b) cannot start: x.', readAt: null },
+  ];
+  const { ports } = remoteOf({ inbox: { ok: true, value: { notes } } });
+  assert.deepStrictEqual((await ports.inbox({ node: PEER, team: 'alpha' })).notes.map((n) => n.id), ['n1']);
+});

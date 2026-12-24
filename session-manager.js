@@ -168,7 +168,7 @@ const ARCHIVE_CAUSES = {
   shortcut: ' by the operator with the close shortcut',
   idle: (span) => `, paused after ${span} idle, at the operator's request`,
 };
-const { SYSTEM_SENDERS, isReservedSenderName, reservedSenderError } = require('./system-senders');
+const { HOST_NOTE_FROM, SYSTEM_SENDERS, isReservedSenderName, reservedSenderError } = require('./system-senders');
 const { claimedRecordFault } = require('./peer-outbox');
 const { defuseSenderLines, defangTeammateTag, quoteBodyLines } = require('./review-gate');
 const { StringDecoder } = require('node:string_decoder');
@@ -1733,7 +1733,7 @@ function createSessionManager(deps) {
             ? `Claude plan (account ${c.account}): ${win} EXHAUSTED — ${resets}. Seats on this account will fail until then: ${shown}.`
             : `Claude plan (account ${c.account}): ${win} at ${Math.round(c.used_pct)}% — ${resets}. Seats on this account: ${shown}.`;
           const store = getNotifications && getNotifications();
-          if (store) store.add({ from: 'Clodex (app)', author: 'host', workspaceId: null, body, kind: 'quota' });
+          if (store) store.add({ from: HOST_NOTE_FROM, author: 'host', workspaceId: null, body, kind: 'quota' });
           log.warn('quota', `account ${c.account}: ${c.window} crossed ${c.threshold}%`);
           if (c.threshold >= 100) this._dmLeadsQuotaExhausted(c, seats, win, at);
         } catch (e) {
@@ -6632,7 +6632,7 @@ function createSessionManager(deps) {
       log.warn('session', `seat ${name}: messages dir not trusted — ${reason}`);
       try {
         const store = getNotifications && getNotifications();
-        if (store) store.add({ from: 'Clodex (app)', author: 'host', workspaceId: workspaceId || null, kind: 'messages-dir', body: `seat ${name}: messages dir not trusted — ${reason}` });
+        if (store) store.add({ from: HOST_NOTE_FROM, author: 'host', workspaceId: workspaceId || null, kind: 'messages-dir', body: `seat ${name}: messages dir not trusted — ${reason}` });
       } catch (e) {
         this._shadowLog({ type: 'messages-dir-inbox-error', agent: name, error: e.message });
       }
@@ -6658,14 +6658,14 @@ function createSessionManager(deps) {
         const pending = owner ? request : null;
         if (attn.source === 'screen') {
           this._raisePermNote(store, entry, {
-            from: 'Clodex (app)', author: 'host', workspaceId: session.workspaceId || null, kind: 'permission',
+            from: HOST_NOTE_FROM, author: 'host', workspaceId: session.workspaceId || null, kind: 'permission',
             body: `Seat ${session.name} (${ticketId ? `ticket ${ticketId}` : `spawned by ${owner.lead}`}) cannot start: ${bootDialogNote(attn)}. `
               + `Answer it in that terminal; nothing is typed into it, and ${ticketId ? 'it holds the ticket' : 'it waits'} until you do.`,
           });
           return;
         }
         const record = {
-          from: 'Clodex (app)', author: 'host', workspaceId: session.workspaceId || null, kind: 'permission',
+          from: HOST_NOTE_FROM, author: 'host', workspaceId: session.workspaceId || null, kind: 'permission',
           body: (ticketId
             ? `Seat ${session.name} (ticket ${ticketId}) is waiting on a permission dialog: ${attn.message || '(no message)'}. Allow or deny it in the attention view; it holds the ticket until you do.`
             : `Seat ${session.name} (spawned by ${owner.lead}) is waiting on a permission dialog: ${attn.message || '(no message)'}. Allow or deny it in the attention view; it waits until you do.`)
@@ -11050,7 +11050,7 @@ function createSessionManager(deps) {
         .map((e) => e.n);
       for (const note of ordered) {
         if (!note || typeof note.body !== 'string') continue;
-        if (!isQualifiedSender(note.from) || note.from.includes('@')) {
+        if (note.from !== HOST_NOTE_FROM && (!isQualifiedSender(note.from) || note.from.includes('@'))) {
           log.warn('peer', `claimed note from peer ${peerId} dropped — bad sender name`);
           continue;
         }

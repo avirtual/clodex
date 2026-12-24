@@ -378,3 +378,18 @@ test('a note stored as the app\'s own is never guessed as waiting, whatever its 
   const page = await ports.inbox({ team: 'clodex', unread: true, waiting: true, limit: 20 });
   assert.deepStrictEqual(page.mayNeed.map((n) => n.id).filter((id) => id === 'hostx' || id === 'agentx'), ['agentx']);
 });
+
+test('the app\'s permission and messages dir notes join the team read of the seat they name, not another team\'s', async (t) => {
+  const { ports } = rig(t, [
+    { id: 'apperm', from: 'Clodex (app)', author: 'host', kind: 'permission', createdAt: NOW - HOUR / 8, readAt: null, body: PERMIT('clodex-diag-9790', 't9790') },
+    { id: 'appdir', from: 'Clodex (app)', author: 'host', kind: 'messages-dir', createdAt: NOW - HOUR / 9, readAt: null, body: 'seat contrarian: messages dir not trusted — owned by another user' },
+    { id: 'boxed', from: 'clodex', author: 'peer', createdAt: NOW - HOUR / 10, readAt: null, body: PERMIT('clodex-diag-9790', 't9790') },
+  ]);
+  const mine = await ports.inbox({ team: 'clodex', unread: true, waiting: true, limit: 30 });
+  const byId = new Map(mine.notes.map((n) => [n.id, n]));
+  assert.deepStrictEqual([byId.get('apperm').closed, byId.get('apperm').subjects], [false, ['t9790 open', 'seat clodex-diag-9790 live']]);
+  assert.ok(byId.has('appdir'));
+  assert.ok(!mine.mayNeed.some((n) => n.id === 'boxed'));
+  const other = await ports.inbox({ team: 'elsewhere', unread: true, waiting: true, limit: 30 });
+  assert.deepStrictEqual(other.notes.map((n) => n.id).filter((id) => id === 'apperm' || id === 'appdir'), []);
+});
