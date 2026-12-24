@@ -165,7 +165,7 @@ const MERGE_CHILDREN = [
   ['merge --ff-only, merge.autoStash with a dirty file', '[merge]\n\tautoStash = true\n', ['merge', '-q', '--ff-only', 'next'], { before: dirty }],
   ['pull, merge.autoStash with a dirty file', '[merge]\n\tautoStash = true\n', PULL, { before: dirty }],
   ['pull, pull.autoStash with a dirty file', '[pull]\n\tautoStash = true\n', PULL, { before: dirty }],
-  ['pull, branch.<name>.mergeOptions = --autostash with a dirty file', '[branch "main"]\n\tmergeOptions = --autostash\n', PULL, { before: dirty }],
+  ['merge, branch.<name>.mergeOptions = --autostash with a dirty file', '[branch "main"]\n\tmergeOptions = --autostash\n', NO_FF, { split: true, before: dirty }],
   ['pull, rebase.autoStash with a dirty file', '[pull]\n\trebase = true\n[rebase]\n\tautoStash = true\n', PULL, { before: dirty, refused: /cannot pull with rebase: You have unstaged changes/ }],
 ];
 
