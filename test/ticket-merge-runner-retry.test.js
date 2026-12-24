@@ -163,7 +163,7 @@ test('t3032: _waitRunnerRetry — a restart asked for during the wait is not hel
   assert.deepStrictEqual([s.asked, c.f.esc().length, c.f.landed().length], [2, 0, 1]);
 });
 
-test('t3032: a runner gate turned off during the wait ends it, and the suite runs here', async () => {
+test('t3032: _runnerGateNow — a runner gate turned off during the wait ends it, and the suite runs here', async () => {
   const { c, s } = post(['refuse'], { fallback: 'home' });
   s.onWait = () => { c.f.team.testRunner = { ...c.f.team.testRunner, gate: 'off' }; };
   await c.run();
@@ -178,7 +178,7 @@ test('t3032: a job of the last attempt that is not confirmed cancelled is cancel
   assert.deepStrictEqual([s.asked, s.cancels, s.minutes(), c.f.landed().length], [2, ['j1', 'j1', 'j1'], 3, 1]);
 });
 
-test('t3032: a reject during a post-merge wait leaves the landed merge to its suite, as it does during the run', async () => {
+test('t3032: _stampMergeRetry — a reject during a post-merge wait leaves the landed merge to its suite, as it does during the run', async () => {
   const { c, s } = post(['refuse', 'green']);
   s.onWait = () => { if (s.waits.length === 1) c.f.m._taskReject(c.f.m.sessions.get('lead'), c.f.team, { type: 'task', sub: 'reject', id: 't1', body: 'not yet' }, () => {}); };
   await c.run();
