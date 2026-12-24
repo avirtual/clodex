@@ -25,7 +25,7 @@ The **Backend** control in the console's **Settings** panel chooses the account 
 
 Changing it takes effect at once: running and waiting answers are stopped, all processes end, and the next message runs on the other account. The conversations are kept.
 
-**What is off on the plan.** Scheduled checks are not run, `/review` is refused, and the router is not started: a message you do not address with `@` is placed as when the router fails (step 5 [below](#who-answers-a-message)). The plan's processes do not go through wirescope.
+**What is off on the plan.** Scheduled checks are not run, `/review` is refused, and the router is not started: a message you do not address with `@` is placed as when the router fails (step 5 [below](#who-answers-a-message)).
 
 **What a stop looks like.** When the plan cannot be used (no login, a limit reached, `claude` missing or too old, a tool list or key source the host does not allow), the panel shows "stopped" and the cause under the control, and the console shows the cause in one sentence, for a limit with the time it resets, and a **Switch to API account** button. The Assistant never moves to the API account by itself. You can still send a message: it is tried again, and an answer clears the stop. While stopped, a lead's late reply starts no turn and is shown to you as the lead wrote it. A busy server or another failed turn is an error on that one answer, not a stop.
 
@@ -223,6 +223,8 @@ An answer is `<out>/<backend>/<item>/<sample>.json`; each call under its `toolCa
 ## Seeing what it sends
 
 When the seat proxy is enabled (Preferences: `proxyEnabled`, `proxyUrl`) and answers its `/_identity` probe at the moment a process starts, each member and the worker send their model requests through it as the routes `assistant-<member>` (a topic as `assistant-clodex.assistant`) and `assistant-worker`, so they appear in wirescope like any session. The proxy's standard rewrites apply to them as to every seat (tool sorting, cache-marker placement); Clodex adds no strip level, auto-compact or hold, since they are not sessions. With the proxy off or not answering, the process starts direct, as before; a changed setting applies at the next process start. If the proxy goes away mid-turn, the process is stopped and the turn is retried once on a fresh start (which checks again), unless the turn already made a call other than a read, in which case it fails with an error. Each start, and each such restart, is a line in the **Activity** tab.
+
+On the Claude plan the requests take the path of an ordinary seat: first the port Clodex itself listens on, then wirescope, under the same route names. Clodex's port only passes them on and reads the plan quota from the answers, as for a seat. If that port cannot be opened, or is switched off (`CLODEX_WIRE_SHADOW=0`), the process talks to wirescope itself, also as a seat does. On the API account the processes always talk to wirescope themselves. The `claude` program tries a lost connection ten more times by itself, for about three minutes, before it reports it and the retry above can start.
 
 ## Files
 

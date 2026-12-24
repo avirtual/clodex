@@ -22,6 +22,7 @@ blocks a release.
 - A ticket seat's row in the sidebar and the tickets viewer show what the loop is doing with the ticket (checking, waiting for the suite, in review, waiting on a held merge, stopped) and for how long. The web page shows the same.
 - Agents started by a node no longer inherit that node's own web and peer tokens from its environment.
 - On a suite runner, a job that has waited 30 minutes takes its turn in arrival order, so a team's own test runs are no longer starved by a stream of ticket checks.
+- The Assistant's sessions on the Claude plan now go through the same proxy as every seat, so they show up in wirescope under the Assistant's name.
 
 ## 5.278.0 — 2026-12-23
 

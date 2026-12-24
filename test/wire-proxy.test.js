@@ -870,3 +870,43 @@ test('web search: a non-streamed messages response is charged its searches; web_
   assert.strictEqual(tc.billing.est_usd, 0.02);
   assert.deepStrictEqual([tc.sessionTotals.web_search_requests, tc.sessionTotals.web_fetch_requests], [2, 3]);
 });
+
+test('a relay agent is forwarded byte for byte and leaves no turn, hold or session behind; its response and failure events say so', async (t) => {
+  const up = await startFakeUpstream();
+  t.after(() => up.server.close());
+  const noted = [];
+  const proxy = new WireProxy({ requireTokens: true, hold: { noteRequest: (sid) => noted.push(sid) } });
+  await proxy.listen();
+  t.after(() => proxy.close());
+  const seen = [];
+  for (const ev of ['response', 'proxy-error', 'turn.started', 'turn.completed', 'stream-start', 'stream-end', 'usage', 'session', 'spill-cut', 'tee-failure']) proxy.on(ev, (e) => seen.push([ev, e.relay]));
+  const upstreams = { anthropic: `http://127.0.0.1:${up.port}/agent/assistant-front/anthropic` };
+  const pathOf = (base) => `${new URL(base).pathname}/anthropic/v1/messages`;
+
+  const seat = await request(proxy.port, pathOf(proxy.registerAgent('seat', { upstreams })), REQUEST_BODY);
+  assert.equal(seat.status, 200);
+  assert.ok(seen.some(([ev]) => ev === 'turn.completed'), 'ENTER: the same request of a seat is observed');
+  assert.deepEqual(noted, [SESSION_ID], 'ENTER: and is kept for the hold');
+  assert.ok(seen.every(([, relay]) => relay === undefined));
+  seen.length = 0;
+
+  const route = pathOf(proxy.registerAgent('assistant-1', { upstreams, relay: true }));
+  const ok = await request(proxy.port, route, REQUEST_BODY);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.toString('utf8'), SSE_BODY);
+  const last = up.seen.requests[up.seen.requests.length - 1];
+  assert.equal(last.url, '/agent/assistant-front/anthropic/v1/messages');
+  assert.equal(String(last.body), String(up.seen.requests[0].body));
+  assert.deepEqual([seen, noted], [[['response', true]], [SESSION_ID]]);
+  assert.equal(proxy.sessionOf('assistant-1'), null);
+
+  seen.length = 0;
+  const gone = pathOf(proxy.registerAgent('assistant-2', { upstreams: { anthropic: 'http://127.0.0.1:1/x' }, relay: true }));
+  const lost = await request(proxy.port, gone, REQUEST_BODY);
+  assert.equal(lost.status, 502);
+  assert.match(lost.body.toString('utf8'), /^\{"error":"upstream error: /);
+  assert.deepEqual(seen, [['proxy-error', true]]);
+
+  proxy.unregisterAgent('assistant-1');
+  assert.equal((await request(proxy.port, route, REQUEST_BODY)).status, 401);
+});

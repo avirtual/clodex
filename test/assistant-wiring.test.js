@@ -256,7 +256,7 @@ test('createOpAssistant hands the service exactly its deps, the reply watch\'s s
   assert.deepStrictEqual(shape, {
     home: 'string', accountDir: 'string', bin: 'string', claudeBin: 'string', recordsRoot: 'string', records: 'object', ports: 'object', fs: 'object',
     deliverAsOperator: 'function', resolveLead: 'function', ticketOf: 'function', hasTeam: 'function', listTeams: 'object', teamStamp: 'function', leadOf: 'function',
-    seatCursor: 'function', seatState: 'function', broadcast: 'function', membersChanged: 'function', proxyBase: 'object', onTicketEvent: 'function', localHolds: 'function', answerLocal: 'function', onHoldEvent: 'function', notify: 'function', log: 'object', peerRows: 'object', peerConnection: 'object', phoneChanged: 'object', opClient: 'object',
+    seatCursor: 'function', seatState: 'function', broadcast: 'function', membersChanged: 'function', proxyBase: 'object', openRelay: 'function', onTicketEvent: 'function', localHolds: 'function', answerLocal: 'function', onHoldEvent: 'function', notify: 'function', log: 'object', peerRows: 'object', peerConnection: 'object', phoneChanged: 'object', opClient: 'object',
   });
   const t = pathFor(w.registryDir, 'clodex-hand', 'transcript');
   fs.writeFileSync(t, 'abcdef');
@@ -297,9 +297,11 @@ test('createOpAssistant hands the service exactly its deps, the proxy base among
   const w = world();
   createOpAssistant(w.deps({ createService: (o) => { got = o; return { dispose() {} }; }, proxyBase }));
   assert.deepStrictEqual(Object.keys(got).sort(), [
-    'accountDir', 'answerLocal', 'bin', 'broadcast', 'claudeBin', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'localHolds', 'log', 'membersChanged', 'notify', 'onHoldEvent', 'onTicketEvent', 'opClient', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
+    'accountDir', 'answerLocal', 'bin', 'broadcast', 'claudeBin', 'deliverAsOperator', 'fs', 'hasTeam', 'home', 'leadOf', 'listTeams', 'localHolds', 'log', 'membersChanged', 'notify', 'onHoldEvent', 'onTicketEvent', 'opClient', 'openRelay', 'peerConnection', 'peerRows', 'phoneChanged', 'ports', 'proxyBase', 'records', 'recordsRoot', 'resolveLead', 'seatCursor', 'seatState', 'teamStamp', 'ticketOf',
   ]);
   assert.strictEqual(got.proxyBase, proxyBase);
+  w.manager.openRelay = (upstream) => ['relay', upstream];
+  assert.deepStrictEqual(got.openRelay('http://up'), ['relay', 'http://up']);
 });
 
 test('with a peer manager, the peer ports choose per node by the client token store under the assistant home', () => {

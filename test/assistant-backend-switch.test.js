@@ -70,7 +70,7 @@ test('with no backend key the service runs as before: clodent, its checks timed,
   const svc = createService(w.deps());
   try {
     assert.deepStrictEqual(w.built.map((b) => [b.keys, b.bin]), [[
-      ['accountDir', 'bin', 'channelEnv', 'coreFile', 'effort', 'env', 'home', 'log', 'model', 'procs', 'proxyBase'], CLODENT,
+      ['accountDir', 'bin', 'channelEnv', 'coreFile', 'effort', 'env', 'home', 'log', 'model', 'openRelay', 'procs', 'proxyBase'], CLODENT,
     ]]);
     assert.deepStrictEqual(svc.state().backend, { id: 'api' });
     assert.strictEqual(w.timed[0], 30);

@@ -1116,6 +1116,14 @@ function createSessionManager(deps) {
       return pending;
     }
 
+    async openRelay(upstream) {
+      if (!WIRE_SHADOW) return null;
+      const wire = await this._ensureWire();
+      const agent = `assistant-${nodeCrypto.randomBytes(8).toString('hex')}`;
+      const base = wire.registerAgent(agent, { upstreams: { anthropic: upstream }, relay: true });
+      return { url: `${base}/anthropic`, release: () => wire.unregisterAgent(agent) };
+    }
+
     async _buildWire() {
       let warmth = null;
       try {
@@ -1356,6 +1364,7 @@ function createSessionManager(deps) {
       wire.on('session', (ev) => this._shadowLog({ type: 'wire-session', ...ev }));
       const onWireFailure = (ev, kind) => {
         this._shadowLog({ type: kind, ...ev });
+        if (ev.relay) return;
         try {
           this._activity.requestFailed(ev.agent, ev.reqId);
           const s = this.sessions.get(ev.agent);
@@ -1677,7 +1686,7 @@ function createSessionManager(deps) {
       const seat = this.sessions.get(ev.agent);
       if (seat && seat.agentType === 'clodent') return;
       try {
-        const account = this._accountForWireAgent(ev.agent);
+        const account = ev.relay ? 'default' : this._accountForWireAgent(ev.agent);
         const snap = store.note(ev.headers, { status: ev.status, account });
         if (snap) this._broadcast('wire-quota', this._quotaPayload(store));
         if (typeof store.takeCrossings === 'function') this._noteQuotaCrossings(store.takeCrossings());

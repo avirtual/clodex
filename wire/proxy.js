@@ -174,6 +174,7 @@ class WireProxy extends EventEmitter {
       }
     }
     this._voiceSinks = new Set();
+    this._relays = new Set();
     this._mainToolUses = new Map();
     this.now = typeof opts.now === 'function' ? opts.now : Date.now;
     this._roles = new RoleClassifier();
@@ -230,6 +231,8 @@ class WireProxy extends EventEmitter {
       : { shown: new Set(), sessionId: null, lastAt: 0, compacted: false });
     if (opts.voiceSink === true) this._voiceSinks.add(name);
     else this._voiceSinks.delete(name);
+    if (opts.relay === true) this._relays.add(name);
+    else this._relays.delete(name);
     if (this.requireTokens) {
       const token = crypto.randomBytes(16).toString('hex');
       this._tokens.set(name, token);
@@ -245,6 +248,7 @@ class WireProxy extends EventEmitter {
     this._agentSpillShown.delete(name);
     if (!opts.keepSpillShown) this._dropSpillShownRecord(name);
     this._voiceSinks.delete(name);
+    this._relays.delete(name);
     this._mainToolUses.delete(name);
     const sid = this._agentSessions.get(name);
     if (sid) this._roles.forgetSession(sid);
@@ -435,6 +439,8 @@ class WireProxy extends EventEmitter {
     const { agent, provider, reqId, upstreamBase, chatgptMode, query } = ctx;
     let body = ctx.body;
     let upstreamPath = ctx.upstreamPath;
+    const relay = this._relays.has(agent);
+    const mark = relay ? { relay: true } : {};
 
     let sessionId = null;
     let role = null;
@@ -448,7 +454,7 @@ class WireProxy extends EventEmitter {
     // must reach turn.completed even when classification says nothing useful.
     let agentId = null;
     let prompt = null;
-    if (body && req.method === 'POST') {
+    if (body && !relay && req.method === 'POST') {
       try {
         const obj = JSON.parse(body.toString('utf8'));
         if (provider === 'anthropic') prompt = lastUserPrompt(obj);
@@ -501,7 +507,7 @@ class WireProxy extends EventEmitter {
     // count_tokens is excluded: it bills but never emits turn.completed, so
     // started/completed stay 1:1 and an in-flight counter can't leak.
     const isMessages = upstreamPath.replace(/\/+$/, '').endsWith('/v1/messages');
-    if (provider === 'anthropic' && req.method === 'POST' && isMessages) {
+    if (provider === 'anthropic' && !relay && req.method === 'POST' && isMessages) {
       this.emit('turn.started', { agent, provider, reqId, sessionId, role, sideCall, ...(sideKind ? { sideKind } : {}), ...(requestClass ? { requestClass } : {}), model });
     }
 
@@ -535,7 +541,7 @@ class WireProxy extends EventEmitter {
       }
     } catch (e) {
       this.stats.requestsErrored += 1;
-      this.emit('proxy-error', { agent, reqId, error: `bad upstream url: ${e.message}` });
+      this.emit('proxy-error', { agent, reqId, error: `bad upstream url: ${e.message}`, ...mark });
       return this._json(res, 502, { error: `bad upstream url: ${e.message}` });
     }
 
@@ -564,7 +570,7 @@ class WireProxy extends EventEmitter {
       // `provider` is load-bearing, not decoration: this wire forwards codex
       // too, and a subscriber that reads a 429 off an openai response has no
       // header to tell the providers apart — see the quota subscriber's gate.
-      this.emit('response', { agent, provider, reqId, status: upRes.statusCode, sse, headers: respHeaders });
+      this.emit('response', { agent, provider, reqId, status: upRes.statusCode, sse, headers: respHeaders, ...mark });
 
       // On the first tee throw the tee is dropped for this stream; stream-end
       // must still pair with stream-start so activity state can't wedge.
@@ -575,7 +581,7 @@ class WireProxy extends EventEmitter {
         this.emit('tee-failure', { agent, reqId, error: (e && e.message) || String(e) });
         if (!streamEnded) { streamEnded = true; this.emit('stream-end', { agent, reqId }); }
       };
-      if (sse) {
+      if (sse && !relay) {
         this.emit('stream-start', { agent, reqId });
         const onEnd = (ev) => {
           if (ev.reqId !== reqId) return;
@@ -591,7 +597,7 @@ class WireProxy extends EventEmitter {
               status: upRes.statusCode },
             upRes.headers['content-encoding']);
         } catch (e) { teeFail(e); }
-      } else if (provider === 'anthropic' && req.method === 'POST') {
+      } else if (!relay && provider === 'anthropic' && req.method === 'POST') {
         const base = ctx.upstreamPath.replace(/\/+$/, '');
         const isCount = base.endsWith('/count_tokens');
         if (isCount || base.endsWith('/v1/messages')) {
@@ -661,7 +667,7 @@ class WireProxy extends EventEmitter {
       });
       upRes.on('error', (e) => {
         this.stats.requestsErrored += 1;
-        this.emit('proxy-error', { agent, reqId, error: `upstream read: ${e.message}` });
+        this.emit('proxy-error', { agent, reqId, error: `upstream read: ${e.message}`, ...mark });
         res.destroy();
         if (tee) { try { tee.close(); } catch (err) { teeFail(err); } }
       });
@@ -670,7 +676,7 @@ class WireProxy extends EventEmitter {
       // open forever — the one unbounded failure mode.
       upRes.on('close', () => {
         if (!res.writableEnded) {
-          this.emit('proxy-error', { agent, reqId, error: 'upstream closed mid-stream' });
+          this.emit('proxy-error', { agent, reqId, error: 'upstream closed mid-stream', ...mark });
           res.destroy();
           if (tee) { try { tee.close(); } catch (e) { teeFail(e); } }
         }
@@ -685,7 +691,7 @@ class WireProxy extends EventEmitter {
 
     upReq.on('error', (e) => {
       this.stats.requestsErrored += 1;
-      this.emit('proxy-error', { agent, reqId, error: `upstream connect: ${e.message}` });
+      this.emit('proxy-error', { agent, reqId, error: `upstream connect: ${e.message}`, ...mark });
       if (!res.headersSent) this._json(res, 502, { error: `upstream error: ${e.message}` });
       else res.destroy();
     });
