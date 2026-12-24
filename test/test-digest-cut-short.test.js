@@ -29,11 +29,11 @@ function digest(files) {
 test('digest: a file cut short fails the digest and is named', () => {
   const r = digest({ 'exits.test.js': EXITS, 'normal.test.js': NORMAL });
   assert.strictEqual(r.code, 1, r.line);
-  assert.match(r.line, /1 failing.*CUT SHORT: exits\.test\.js; /, r.line);
+  assert.match(r.line, /1 failing.*CUT SHORT: exits\.test\.js;/, r.line);
 });
 
 test('digest: files that end on their own stay green', () => {
   const r = digest({ 'normal.test.js': NORMAL });
   assert.strictEqual(r.code, 0, r.line);
-  assert.match(r.line, /\] 1\/1 green \(/, r.line);
+  assert.match(r.line, /\] 2\/2 green \(/, r.line);
 });

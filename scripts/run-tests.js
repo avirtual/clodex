@@ -111,6 +111,7 @@ function superviseRun([marker, limitMs, graceMs, ...args]) {
   const signalTree = (sig) => {
     let alive = 0;
     for (const pid of tree) {
+      if (!(pid > 0)) continue;
       try { process.kill(pid, sig); alive++; } catch {}
     }
     return alive;

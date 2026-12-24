@@ -190,6 +190,16 @@ const CENSUS = [
     why: 'FILE provenance — read back from the watcher state JSON, so it really can be non-positive',
   },
   {
+    file: 'scripts/run-tests.js', pid: 'pid', sig: 'sig', count: 1,
+    guard: 'if (!(pid > 0)) continue;',
+    why: 'the timed-out tree sweep; pids come from a parsed ps table and an unspawned child is undefined',
+  },
+  {
+    file: 'scripts/run-tests.js', pid: 'process.pid', sig: 'signal', count: 1,
+    guard: 'if (signal) process.kill(process.pid, signal);',
+    why: 'the supervisor re-raises its child\'s signal on itself; process.pid is always positive',
+  },
+  {
     file: 'session-manager.js', pid: 'pid', sig: 'sig', count: 2,
     guard: 'if (!(pid > 0)) {',
     why: "defaultKillPid, called only from sigkillPid after its refusal (12ec89d); and killExecGroup's ESRCH fallback to the leader, behind its own `pid > 1` refusal",
@@ -258,6 +268,10 @@ const CENSUS = [
   {
     file: 'scripts/clodex-team.js', pid: 'pid', sig: '0', count: 1, probe: true,
     why: 'pidAlive over the owner of a merge-hold record; heldRefs skips a pid that is not a positive integer, and a lying probe only shows a dead run as still verifying until its deadline',
+  },
+  {
+    file: 'scripts/run-tests.js', pid: 'pid', sig: '0', count: 1, probe: true,
+    why: 'whether a swept pid of a timed-out run is still there; a lying probe only spends the rest of the grace',
   },
   {
     file: 'scripts/run-tests.js', pid: 'holder', sig: '0', count: 1, probe: true,

@@ -341,14 +341,12 @@ fi
 wall_start=$(date '+%s' 2>/dev/null)
 guard=$root/scripts/run-tests.js
 times=
+set --
 if [ -f "$guard" ] && times=$(mktemp "${TMPDIR:-/tmp}/clx-digest.XXXXXX"); then
-  out=$(node --test --test-reporter=tap --test-reporter-destination=stdout \
-    --test-reporter="$guard" --test-reporter-destination="$times" 2>&1)
-  code=$?
-else
-  out=$(node --test --test-reporter=tap 2>&1)
-  code=$?
+  set -- --test-reporter-destination=stdout --test-reporter="$guard" --test-reporter-destination="$times"
 fi
+out=$(node --test --test-reporter=tap "$@" 2>&1)
+code=$?
 wall_end=$(date '+%s' 2>/dev/null)
 
 # FLOORED AT 1, never 0. The unit is milliseconds but `date` here resolves to
