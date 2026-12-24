@@ -744,3 +744,101 @@ test('unwritable file: a spent one-shot still on disk does not swallow a new ide
     assert.strictEqual(store.list().length, 2);
   } finally { fs.chmodSync(userData, 0o700); cleanup(); }
 });
+
+const HIGH = { tok: 150000, pct: 75 };
+const LOW = { tok: 20000, pct: 10 };
+
+function ctxEngine(t, markArmed) {
+  const e = freshEngine(T0);
+  const errors = t.mock.method(console, 'error', () => {});
+  const fires = [];
+  const scheduler = createRemindScheduler({
+    now: e.clock.now, setTimer: e.clock.setTimer, clearTimer: e.clock.clearTimer,
+    store: { ...e.store, markArmed }, deliver: (agent, id) => fires.push(id),
+  });
+  const { record } = scheduler.add('t1', 'on context 150k', 'compact now');
+  const logged = () => errors.mock.calls.filter((c) => String(c.arguments[0]).includes(record.id)).length;
+  return { ...e, scheduler, fires, record, logged };
+}
+
+const throwingMark = () => { throw new Error('EACCES'); };
+
+test('on context, mark write throws: one delivery per crossing', (t) => {
+  const { scheduler, fires, record, cleanup } = ctxEngine(t, throwingMark);
+  try {
+    assert.strictEqual(scheduler.fireContextFor('t1', HIGH), 1);
+    assert.strictEqual(scheduler.fireContextFor('t1', HIGH), 0);
+    assert.deepStrictEqual(fires, [record.id]);
+    scheduler.fireContextFor('t1', LOW);
+    assert.strictEqual(scheduler.fireContextFor('t1', HIGH), 1);
+    assert.strictEqual(scheduler.fireContextFor('t1', HIGH), 0);
+    assert.deepStrictEqual(fires, [record.id, record.id]);
+  } finally { cleanup(); }
+});
+
+test('on context, mark write silently lost: one delivery per crossing', (t) => {
+  const { scheduler, fires, record, cleanup } = ctxEngine(t, () => true);
+  try {
+    scheduler.fireContextFor('t1', HIGH);
+    scheduler.fireContextFor('t1', HIGH);
+    assert.deepStrictEqual(fires, [record.id]);
+  } finally { cleanup(); }
+});
+
+test('on context, mark write throws: ten failed writes log one line', (t) => {
+  let writes = 0;
+  const { scheduler, fires, logged, cleanup } = ctxEngine(t, () => { writes++; throwingMark(); });
+  try {
+    for (let i = 0; i < 10; i++) scheduler.fireContextFor('t1', HIGH);
+    assert.strictEqual(writes, 10);
+    assert.strictEqual(fires.length, 1);
+    assert.strictEqual(logged(), 1);
+    scheduler.fireContextFor('t1', LOW);
+    scheduler.fireContextFor('t1', HIGH);
+    assert.strictEqual(logged(), 1);
+  } finally { cleanup(); }
+});
+
+test('on context: a held mark is saved by a later check once writes work', (t) => {
+  let broken = true;
+  let real;
+  const { scheduler, fires, record, store, cleanup } = ctxEngine(t, (...a) => (broken ? throwingMark() : real.markArmed(...a)));
+  real = store;
+  try {
+    scheduler.fireContextFor('t1', HIGH);
+    broken = false;
+    scheduler.fireContextFor('t1', HIGH);
+    assert.strictEqual(fires.length, 1);
+    assert.deepStrictEqual(store.get(record.id), { ...record, armed: false, lastFiredAt: T0 });
+  } finally { cleanup(); }
+});
+
+test('on context: a failed re-arm still lets the next climb fire once', (t) => {
+  let broken = false;
+  let real;
+  const { scheduler, fires, store, cleanup } = ctxEngine(t, (...a) => (broken ? throwingMark() : real.markArmed(...a)));
+  real = store;
+  try {
+    scheduler.fireContextFor('t1', HIGH);
+    broken = true;
+    scheduler.fireContextFor('t1', LOW);
+    scheduler.fireContextFor('t1', HIGH);
+    scheduler.fireContextFor('t1', HIGH);
+    assert.strictEqual(fires.length, 2);
+  } finally { cleanup(); }
+});
+
+test('on context, working store: the saved record is unchanged by the hold', (t) => {
+  let real;
+  const { scheduler, fires, record, store, logged, cleanup } = ctxEngine(t, (...a) => real.markArmed(...a));
+  real = store;
+  try {
+    scheduler.fireContextFor('t1', HIGH);
+    scheduler.fireContextFor('t1', HIGH);
+    assert.deepStrictEqual(store.get(record.id), { ...record, armed: false, lastFiredAt: T0 });
+    scheduler.fireContextFor('t1', LOW);
+    assert.deepStrictEqual(store.get(record.id), { ...record, armed: true, lastFiredAt: T0 });
+    assert.strictEqual(fires.length, 1);
+    assert.strictEqual(logged(), 0);
+  } finally { cleanup(); }
+});

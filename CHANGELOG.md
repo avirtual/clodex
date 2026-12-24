@@ -17,7 +17,8 @@ blocks a release.
 - Tests: a hung test run is now ended at the run timeout, and the syntax and test digest also fails a file whose results were cut short.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
-- Reminders: a reminder no longer fires in a loop when its file cannot be saved.
+- Reminders: a timed reminder (`in`, `at`, `every`, `cron`) no longer fires in a loop when the reminders file cannot be written.
+- Reminders: an on-context reminder no longer fires again on every check when the reminders file cannot be written.
 
 ## 5.285.0 — 2026-12-24
 
