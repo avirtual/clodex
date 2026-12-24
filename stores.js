@@ -2054,6 +2054,19 @@ function initStores(userDataPath, {
     handled(id, reason = '') {
       return this.close(id, { state: 'handled', by: { kind: 'operator' }, reason });
     },
+    hostHandled(id, line) {
+      const all = this._load();
+      const rec = all.find((n) => n.id === id);
+      if (!rec) return { ok: false, code: 'unknown' };
+      const at = Date.now();
+      const r = applyClose(rec, { state: 'handled', by: { kind: 'host' }, reason: line, at });
+      if (!r.ok || r.already) return { ...r, note: rec };
+      rec.body = `${rec.body}\n${line}`;
+      if (rec.readAt == null) rec.readAt = at;
+      if (!this._save(all)) throw new Error('notifications.json could not be written');
+      this._emit({ kind: 'closed', id, unread: this.unreadCount() });
+      return { ok: true, note: rec };
+    },
     reopen(id, { at = Date.now() } = {}) {
       const all = this._load();
       const rec = all.find((n) => n.id === id);

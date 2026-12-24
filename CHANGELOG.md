@@ -16,6 +16,7 @@ blocks a release.
 - Team sandbox: `sandbox up` and `status` now report the version the box really runs and say when its image is older than the requested ref; a leftover source folder no longer blocks a start.
 - Security: a Docker-deployed node and a team's test box receive their tokens as files, so no process in the container carries them in its environment.
 - Tests: the child-process scanner also catches forked children, a zero timeout and a child with no kill signal.
+- Inbox: a note about a seat waiting on a permission dialog is raised only if its lead has not answered within three minutes, and closes itself when the dialog is answered.
 
 ## 5.282.0 — 2026-12-24
 
