@@ -18,6 +18,7 @@ blocks a release.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
+- Exec commands: `clodex-monitor` and `clodex-run-tests` now run under the calling seat's file restrictions when that seat is sandboxed. A sandboxed seat could read denied files through them.
 
 ## 5.285.0 — 2026-12-24
 

@@ -53,6 +53,33 @@ and a payload field would let the seat choose its own wake policy.
 The command runs in its own process group (`detached: true`), so a signal it sends to its own group never
 reaches the host, and the timeout SIGKILLs that whole group — every process the command started that stayed in it.
 
+`runsSeatCode` (boolean) declares that the def runs code the seat supplies. The app
+starts every exec child outside the seat's credential sandbox (sessions.md
+`protectCredentials`), so without the declaration a sandboxed seat could read a
+denied file through `clodex-monitor`'s `command` or a test the seat wrote. For a
+declaring def called by a seat whose record carries `protectCredentials`, the
+dispatcher builds the seat's `buildCredentialSandbox` result once more
+(`_execSeatWrap`) and, on macOS where that result has a `sandbox` block, hands the
+child `CLODEX_SEAT_WRAP`: a JSON `{argv, env}` where `argv` is a
+`/usr/bin/sandbox-exec -p <profile>` prefix denying the sandbox's `denyRead` and
+`denyWrite` paths (each at its given and real spelling, a glob as a regex) and
+`env` names the variables the sandbox unsets (`exec-seat-wrap.js`). The child, not
+the dispatcher, applies it, because the launcher itself must still write under
+`<data>/monitors` and read the watcher's `.cred`, both denied to the seat: the
+monitor wraps its `/bin/sh -c command`, `clodex-run-tests` wraps the measured
+tree's runner and its re-exec of the tree's `scripts/clodex-run-tests.js`, and each
+strips `CLODEX_SEAT_WRAP` and the named variables from that child's env. The
+variable is consumed, never passed on, because macOS refuses a `sandbox-exec`
+inside another whose profile has any deny rule (`sandbox_apply: Operation not
+permitted`): a wrapped runner cannot start a second wrapper, so a test that
+starts one itself fails under a sandboxed seat's `clodex-run-tests` and under its
+own sandboxed shell alike. No wrapper is built off macOS (a Linux seat's CLI
+sandbox uses bubblewrap; nothing equivalent is handed down) or inside a box,
+where `buildCredentialSandbox` writes no `sandbox` block. The stock
+`clodex-monitor` and `clodex-run-tests` declare it; the deploy and ctl defs do
+not, since they run with the operator's credentials by design, and a def without
+the declaration is spawned with the argv and env it had before.
+
 That makes exec an excellent **control plane** and a useless **data plane** —
 which is the exact split most "tools" want. The trick, for any tool that
 produces ongoing output, is to run the real work in a **detached worker** and
