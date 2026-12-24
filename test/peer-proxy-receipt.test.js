@@ -120,6 +120,7 @@ test('a reply from the previous address is not kept', async (t) => {
   const request = conn._request.bind(conn);
   conn._request = (method, path, body, cb) => request(method, path, body, (...out) => { conn.url = b.url; cb(...out); });
   await read(conn);
+  conn.url = a.url;
   await catalogs(conn);
   assert.deepStrictEqual([conn._sessionProxies.size, conn._catalogProxy], [0, undefined]);
 });
