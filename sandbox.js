@@ -1210,7 +1210,7 @@ function createSandbox(deps = {}) {
 
   function writeBoxSecretFiles(asFiles) {
     let text = null;
-    if (asFiles) { try { text = fs.readFileSync(authEnvPath(), 'utf8'); } catch {} }
+    if (asFiles) { try { text = fs.readFileSync(authEnvPath(), 'utf8'); } catch (e) { if (e && e.code !== 'ENOENT') throw e; } }
     const env = text == null ? {} : readAuthEnv();
     const names = NODE_SECRETS.filter((n) => String(env[n] || '').trim());
     const dir = tokensDirPath();
@@ -1477,7 +1477,7 @@ function createSandbox(deps = {}) {
         return { ok: false, error: DOCKER_NO_COMPOSE_MSG };
       }
       try { ensureBoxTokens(); } catch (e) {
-        return { ok: false, error: `token provision failed: ${(e && e.message) || e}` };
+        return { ok: false, error: `token provision failed: ${authEnvPath()} (${(e && (e.code || e.message)) || e}); nothing was written` };
       }
       const config = getConfig();
       if (config.ref && !config.image) {

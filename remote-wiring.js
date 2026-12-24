@@ -859,7 +859,6 @@ function createRemoteWiring(deps) {
     const envEnabled = process.env.CLODEX_REMOTE_ENABLE === '1';
     const enabled = s.remoteEnabled || envEnabled;
     const bindHost = process.env.CLODEX_REMOTE_HOST || '127.0.0.1';
-    const remoteToken = resolveRemoteToken(nodeSecret('CLODEX_REMOTE_TOKEN'), readRemoteEnvToken());
     const remoteInsecure = process.env.CLODEX_REMOTE_INSECURE === '1';
     if (remoteInsecure) {
       log.error('remote', 'CLODEX_REMOTE_INSECURE=1 — the remote wire will serve with NO operator token on a non-loopback bind. This is insecure; set CLODEX_REMOTE_TOKEN and remove the flag.');
@@ -867,6 +866,16 @@ function createRemoteWiring(deps) {
     if (!enabled) {
       if (getRemoteServer()) { getRemoteServer().stop(); setRemoteServer(null); }
       setRemoteError(null);
+      return;
+    }
+    let remoteToken;
+    try {
+      remoteToken = resolveRemoteToken(nodeSecret('CLODEX_REMOTE_TOKEN'), readRemoteEnvToken());
+    } catch (e) {
+      if (getRemoteServer()) { getRemoteServer().stop(); setRemoteServer(null); }
+      const why = `not serving: ${(e && e.message) || e}`;
+      setRemoteError(why);
+      log.error('remote', why);
       return;
     }
     const { resolveRemoteBasePath } = require('./remote');
