@@ -185,7 +185,7 @@ test('testsBeforeMerge, reviewsBeforeSuite: which lanes test the would-be merge,
   assert.deepStrictEqual([of('post'), of('candidate'), of('review-first'), of('junk')], [[false, false], [true, false], [true, true], [false, false]]);
 });
 
-test('_handleTeamMergeLane: an unknown value,a non-lead and another team\'s lead are refused and nothing is written', () => {
+test('_handleTeamMergeLane: an unknown value, a non-lead and another team\'s lead are refused and nothing is written', () => {
   const { verb, teams } = mkVerbFixture({ shop: { mergeLane: 'post' }, mill: {} });
   const before = { shop: disk(teams.shop.file), mill: disk(teams.mill.file) };
   assert.deepStrictEqual(verb('shop-lead', teams.shop.root, '[agent:team merge-lane queue]'),

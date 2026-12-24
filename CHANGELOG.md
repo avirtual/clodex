@@ -15,6 +15,7 @@ blocks a release.
 
 - A merge check the test runner refuses because it is restarting is retried automatically instead of holding the trunk at once.
 - A team can set `merge-lane review-first`: a finished ticket goes straight to review, and the full suite runs once, on the accepted merge, before the trunk moves.
+- With `merge-lane review-first`, a branch that adds a slow test is sent back to its hand instead of stopping at the lead.
 
 ## 5.280.0 — 2026-12-24
 
