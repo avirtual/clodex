@@ -30,6 +30,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { redactUrl, shownLabel } = require('./url-credentials');
 const { load, contextsPath } = require('./cli/src/contexts');
 // The kind table lives with the supervisor that dials these blocks, so "which
 // cloud kinds can a peer hold, and which fields identify the destination" has
@@ -56,7 +57,7 @@ function classifyEntry(entry) {
   }
   if (entry.url != null) {
     const url = String(entry.url);
-    if (!URL_RE.test(url)) return { kind: null, reason: `url must start with http:// or https:// — got "${url}"` };
+    if (!URL_RE.test(url)) return { kind: null, reason: `url must start with http:// or https:// — got "${redactUrl(url)}"` };
     return { kind: 'url', transport: { url } };
   }
   if (entry.ssh != null) {
@@ -92,7 +93,7 @@ function classifyEntry(entry) {
 // entryTarget: the peer side supports a different subset (no tunnel, no ECS), so
 // borrowing that renderer would let it describe kinds this path refuses.
 function describeTransport(kind, transport) {
-  if (kind === 'url') return transport.url;
+  if (kind === 'url') return redactUrl(transport.url);
   if (kind === 'ssh') return transport.sshHost;
   const b = transport[kind] || {};
   if (kind === 'ssm') return `${b.target}${b.region ? ` (${b.region})` : ''}`;
@@ -142,7 +143,7 @@ function collectCandidates(store, peers, { makeId = () => crypto.randomUUID() } 
     if (clash) {
       out.push({
         name, kind, target, tokenState, action: 'skip',
-        reason: `already a peer${clash.label && clash.label !== name ? ` ("${clash.label}")` : ''}`,
+        reason: `already a peer${clash.label && clash.label !== name ? ` ("${shownLabel(clash.label)}")` : ''}`,
       });
       continue;
     }

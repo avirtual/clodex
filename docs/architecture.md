@@ -464,6 +464,11 @@ bundle), whose packaged form is the Docker image under
 - **env-scopes.js** — merges the GUI-managed environment scopes over the base
   process env for a wrapper PTY, and is the single source for the canonical
   precedence. Pure fs/path, no electron.
+- **node-secrets.js** — takes a headless node's own tokens out of its environment
+  at start, from the plain variable or the file `<NAME>_FILE` names, and hands
+  them out by name (`nodeSecret`, `withSeatLogin`). Pure fs, no electron.
+- **url-credentials.js** — removes `user:pass@` from a proxy or peer url on its way
+  to a page and puts the stored part back when that page saves it. Pure strings.
 - **env-defaults.js** — reads `resources/env-defaults.json` (Clodex's shipped env
   vars for wrapped seats) and computes the seed plan stores.js applies into the
   GLOBAL scope. `planEnvSeed` is where "once per key ever" lives: a key on the

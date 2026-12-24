@@ -144,6 +144,8 @@ const CODEX_LINK_POLL_MS = 250;
 const CODEX_LINK_DEADLINE_MS = 60000;
 const CODEX_LINK_SLOW_POLL_MS = 5000;
 const { mergeSessionEnv, sanitizeFlat, withUtf8Charset, withoutHostCredentials } = require('./env-scopes');
+const { withSeatLogin } = require('./node-secrets');
+const { redactUrl, shownLabel } = require('./url-credentials');
 const { seatBinsFor, materializeSeatBins, seatBinEnv } = require('./bin-materialize');
 const voiceEngineSpec = require('./voice-engine');
 const { effectiveWindowSize, ctxWindowSource } = require('./argv-merge');
@@ -1879,7 +1881,7 @@ function createSessionManager(deps) {
         }
       }
       let scopedEnv;
-      const baseEnv = withoutHostCredentials(process.env);
+      const baseEnv = withSeatLogin(withoutHostCredentials(process.env));
       try {
         const store = getEnvScopes && getEnvScopes();
         const all = store ? store.all() : { global: {}, workspaces: {} };
@@ -2414,7 +2416,7 @@ function createSessionManager(deps) {
           if (proxyBase) { try { museProbe = await ProxyClient.probe(proxyBase); } catch {} }
           const museRouted = !!(proxyBase && museProbe && museProbe.capabilities && museProbe.capabilities.muse);
           if (proxyBase && !museRouted) {
-            warnings.push(`muse: wirescope at ${proxyBase} does not report capabilities.muse — this seat talks to Meta directly, unrouted.`);
+            warnings.push(`muse: wirescope at ${redactUrl(proxyBase)} does not report capabilities.muse — this seat talks to Meta directly, unrouted.`);
           }
           const museRoute = museRouted ? `${proxyBase}/agent/${proxyAgent || name}/meta` : null;
           const museBaseUrl = museRoute ? ['--base-url', museRoute] : [];
@@ -6140,7 +6142,7 @@ function createSessionManager(deps) {
       if (!wireBase) throw new Error('the wire refused the voice engine');
       const cwd = getUserDataPath();
       preseedClaudeOnboarding({ fs, path, homeDir: os.homedir(), cwd });
-      const env = withUtf8Charset({ ...withoutHostCredentials(process.env), TERM: 'xterm-256color' });
+      const env = withUtf8Charset({ ...withSeatLogin(withoutHostCredentials(process.env)), TERM: 'xterm-256color' });
       let proc;
       try {
         proc = pty.spawn('claude', engineArgs(wireBase), { name: 'xterm-256color', cols: 120, rows: 30, cwd, env });
@@ -10865,7 +10867,7 @@ function createSessionManager(deps) {
 
     _deliverClaimedDms(peerId, messages) {
       const cfg = (getUiSettings().get().peers || []).find((p) => p && p.id === peerId);
-      const peerLabel = (cfg && cfg.label) || String(peerId);
+      const peerLabel = shownLabel(cfg && cfg.label) || String(peerId);
       const st = (getPeerManager() ? getPeerManager().statuses() : []).find((p) => p && p.id === peerId);
       const origin = (st && peerOriginSuffix(st, AGENT_NAME_RE))
         || peerOriginSuffix({ label: peerLabel, id: peerId }, AGENT_NAME_RE)

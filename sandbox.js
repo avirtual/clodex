@@ -1483,12 +1483,18 @@ function createSandbox(deps = {}) {
     try { return fs.readFileSync(composePath(), 'utf8').includes('      CLODEX_NO_HOOKS: "1"\n'); } catch { return false; }
   }
 
+  function withoutBoxSecrets(text) {
+    let env = {};
+    try { env = readAuthEnv(); } catch {}
+    return Object.values(env).filter((v) => String(v).length >= 8).reduce((t, v) => t.split(v).join('[redacted]'), text);
+  }
+
   function bootstrapLog() {
     const file = path.join(stateDir(), 'data', '.clodex-setup', 'last.log');
     let buf;
     try { buf = fs.readFileSync(file); } catch { return { text: '', truncated: false }; }
-    if (buf.length <= BOOTSTRAP_LOG_MAX) return { text: buf.toString('utf8'), truncated: false };
-    return { text: buf.subarray(buf.length - BOOTSTRAP_LOG_MAX).toString('utf8'), truncated: true };
+    if (buf.length <= BOOTSTRAP_LOG_MAX) return { text: withoutBoxSecrets(buf.toString('utf8')), truncated: false };
+    return { text: withoutBoxSecrets(buf.toString('utf8')).slice(-BOOTSTRAP_LOG_MAX), truncated: true };
   }
 
   function advancedStatus(config, live) {
@@ -1553,8 +1559,8 @@ function createSandbox(deps = {}) {
     const r = await runCompose(['logs', '--no-color', '--tail', String(count)]);
     return {
       ok: r.ok,
-      output: r.stdout + (r.stderr || ''),
-      error: r.ok ? undefined : (r.stderr.trim() || undefined),
+      output: withoutBoxSecrets(r.stdout + (r.stderr || '')),
+      error: r.ok ? undefined : (withoutBoxSecrets(r.stderr.trim()) || undefined),
     };
   }
 

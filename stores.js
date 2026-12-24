@@ -21,6 +21,7 @@ const { visibleTo } = require('./scope-util');
 const { clampSidebarWidth } = require('./sidebar-width');
 const { sanitizeCtxThresholds } = require('./ctx-reminder');
 const { confineOrThrow } = require('./path-confine');
+const { redactUrl, shownLabel, hasUrlCredentials } = require('./url-credentials');
 const { validateMcpEntry, mcpNameError, secretRefs } = require('./mcp-plan');
 const { resolveWirescopePort, resolveRemotePort, resolveProxyUrl } = require('./service-ports');
 const { coerceRemoteBasePath, resolveRemoteBasePathSetting } = require('./remote');
@@ -411,6 +412,8 @@ const PEER_SECRET_KEYS = Object.freeze(['token']);
 function publicPeer(peer) {
   const out = { ...peer };
   for (const key of PEER_SECRET_KEYS) delete out[key];
+  if (typeof peer.url === 'string') { out.url = redactUrl(peer.url); out.urlHasCredentials = hasUrlCredentials(peer.url); }
+  if ('label' in peer) out.label = shownLabel(peer.label);
   return { ...out, hasToken: !!peer.token };
 }
 

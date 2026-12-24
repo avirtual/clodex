@@ -77,6 +77,12 @@ const log = {
   debug: (tag, message) => writeLog('DEBUG', tag, message),
 };
 
+const { takeNodeSecrets, nodeSecret } = require('./node-secrets');
+try { takeNodeSecrets(process.env, { log }); } catch (e) {
+  log.error('startup', `refusing to start without a token this node was told to use: ${e.message}`);
+  process.exit(1);
+}
+
 // ── Login-shell PATH ── a service launcher (systemd, docker) inherits a minimal
 // PATH, so `claude`/`codex` from ~/.local/bin aren't resolvable. Always run
 // (cheap, idempotent) — unlike the Electron host there is no isPackaged gate.
@@ -103,9 +109,7 @@ const pathMergeFailed = fixPathFromLoginShell();
 
 // ── Env self-decontamination ── strip inherited CLAUDE_* markers and an
 // agent-scoped ANTHROPIC_BASE_URL so PTY-spawned CLIs don't behave as nested
-// child sessions (which silently blinds transcript writes). The OAuth token
-// survives — in the sandbox it arrives via the seeded container env (M4) and
-// sessions must inherit it. Semantics live in claude-env.js.
+// child sessions (which silently blinds transcript writes). Semantics live in claude-env.js.
 require('./claude-env').scrubInheritedClaudeMarkers(process.env);
 
 // ── PTY-teardown crash net ── node-pty's native layer can throw a Napi error
@@ -243,7 +247,7 @@ if (Number.isInteger(webPort) && webPort > 0) {
       // a hand-edited `CLODEX_WEB_HOST=` reads as unset. A non-loopback bind with no
       // CLODEX_WEB_TOKEN refuses to serve (503) unless CLODEX_WEB_INSECURE=1.
       host: (process.env.CLODEX_WEB_HOST || '').trim() || null,
-      token: process.env.CLODEX_WEB_TOKEN || null,
+      token: nodeSecret('CLODEX_WEB_TOKEN'),
       insecure: process.env.CLODEX_WEB_INSECURE === '1',
       trustedTransport: process.env.CLODEX_WEB_TRUSTED_TRANSPORT === '1',
       userDataPath,

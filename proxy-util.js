@@ -1,5 +1,6 @@
 
 const crypto = require('crypto');
+const { redactUrl } = require('./url-credentials');
 
 const PROXY_AGENT_PREFIX = 'clodex-';
 
@@ -45,7 +46,7 @@ function pickProxyRecord(candidates, sessionId) {
 // surfaced to peers. Gated on a live base+sessionId so the link never points
 // at a session wirescope isn't tracking.
 function boxWirescopeView(p, publicUrl) {
-  const base = (publicUrl || '').trim().replace(/\/+$/, '');
+  const base = redactUrl(publicUrl || '').trim().replace(/\/+$/, '');
   if (!base || !p || !p.base || !p.sessionId) return null;
   return { base, sessionId: p.sessionId };
 }

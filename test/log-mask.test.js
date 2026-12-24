@@ -69,11 +69,11 @@ test('the flag branch: a valueless flag does not eat the next flag', () => {
     + 'redacts nothing that was ever secret');
 });
 
-test('rule (b): URL userinfo keeps the user and loses the password', () => {
+test('rule (b): URL userinfo keeps the user and loses the password, and a web url loses both', () => {
   assert.strictEqual(maskSecrets(`connect postgres://u:${V}@h:5432/db now`),
     'connect postgres://u:[redacted]@h:5432/db now');
   assert.strictEqual(maskSecrets(`https://alice:${V}@example.com/p`),
-    'https://alice:[redacted]@example.com/p');
+    'https://[redacted]@example.com/p');
   assert.strictEqual(maskSecrets('https://example.com/p'), 'https://example.com/p',
     'a URL with no userinfo is untouched — the `:` of the scheme is not a password separator');
   assert.strictEqual(maskSecrets('https://example.com:7777/p'), 'https://example.com:7777/p',

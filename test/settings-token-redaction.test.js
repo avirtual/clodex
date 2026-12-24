@@ -85,7 +85,7 @@ test('every key a peer record can hold is withheld as a secret or listed here as
   assert.deepStrictEqual([...reads].sort(), [...secret, ...open].sort());
   assert.deepStrictEqual([...PEER_SECRET_KEYS], secret);
   const all = Object.fromEntries([...reads].map((k) => [k, 'x']));
-  assert.deepStrictEqual(Object.keys(publicPeer(all)).sort(), [...open, 'hasToken'].sort());
+  assert.deepStrictEqual(Object.keys(publicPeer(all)).sort(), [...open, 'hasToken', 'urlHasCredentials'].sort());
 });
 
 test('every stored settings key is returned to the page or listed here as withheld', () => {

@@ -487,6 +487,7 @@ const remoteWindowClosedListeners = [];
 const remoteWindowBoundsListeners = [];
 function openRemoteWindow(key, url, opts = {}) {
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return;
+  const page = opts.token ? `${url}?token=${encodeURIComponent(opts.token)}` : url;
   const bg = (typeof opts.backgroundColor === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(opts.backgroundColor.trim()))
     ? opts.backgroundColor.trim()
     : '#1a1a2e';
@@ -496,7 +497,7 @@ function openRemoteWindow(key, url, opts = {}) {
   if (existing && !existing.isDestroyed()) {
     existing.setBackgroundColor(bg);
     if (lockTitle) existing.setTitle(title);
-    existing.loadURL(url);
+    existing.loadURL(page);
     existing.show();
     existing.focus();
     return;
@@ -552,7 +553,7 @@ function openRemoteWindow(key, url, opts = {}) {
       try { cb(key); } catch (e) { log.error('window', `remote window close handler failed: ${e.message}`); }
     }
   });
-  win.loadURL(url);
+  win.loadURL(page);
 }
 
 function closeRemoteWindow(key) {

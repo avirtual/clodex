@@ -447,7 +447,7 @@
 | `handle:sandbox:status` | one box's status | box container (read) | withBox | unpinned |
 | `handle:sandbox:figures` | the Docker VM's cpu count and memory total, host-wide, for the limits bounds | none | sandbox manager figures | unpinned |
 | `handle:sandbox:bootstrapLog` | the last 64 KB of the box's setup log; refused unless `isOperator` | box state dir (read) | withBox | sandbox-bootstrap-ipc.test.js |
-| `handle:sandbox:openWeb` | opens a box's web UI with its token in the external browser | none | withBox, openExternal | sandbox-open-web.test.js |
+| `handle:sandbox:openWeb` | opens a box's web UI, passing its token beside the address | none | withBox, openRemoteWindow | sandbox-open-web.test.js |
 | `handle:sandbox:getConfig` | one box's config | box config (read) | withBox | unpinned |
 | `handle:sandbox:setConfig` | patches one box's config | box config | withBox | unpinned |
 | `handle:sandbox:ports` | one box's published-ports config and applied record | box config + sandbox-ports.json (read) | withBox | unpinned |
@@ -468,7 +468,7 @@
 
 ### Hazards
 - Routing `handle:sandbox:detect` through `withBox` renders "no such sandbox" as "Docker isn't installed".
-- `handle:sandbox:openWeb` puts the box web token in the url it opens, so logging that url leaks the token.
+- `handle:sandbox:openWeb` passes the box web token to `openRemoteWindow` as `opts.token`; main.js alone puts it in a url, and a web page is sent the bare address, where the box asks for its token.
 
 ## Markdown export and native context menus — handle:session:exportMarkdown … on:peer:header-menu
 

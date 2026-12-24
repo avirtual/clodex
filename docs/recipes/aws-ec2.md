@@ -23,10 +23,10 @@ your machine, deploy does. If the installer needs root for missing OS deps
 it stops and prints the exact sudo commands rather than guessing (exit 42).
 
 Credential seeding: pass `--claude-token-file FILE` to deploy and the
-Claude OAuth token lands in a 0600 systemd drop-in on the box (delivered
+Claude OAuth token lands in a 0600 file on the box that a systemd drop-in names (delivered
 over ssh stdin — never on a command line). Alternatives: edit the service
 env by hand (`systemctl --user edit clodex` → `[Service]
-Environment=CLAUDE_CODE_OAUTH_TOKEN=…`), or use an instance role +
+Environment=CLAUDE_CODE_OAUTH_TOKEN_FILE=/path/to/a/0600/file`), or use an instance role +
 `CLAUDE_CODE_USE_BEDROCK=1` for the no-secret-on-box variant (see the
 Fargate recipe §4 — identical here).
 

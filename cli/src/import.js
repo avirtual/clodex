@@ -117,9 +117,14 @@ function peerOrigin(p) {
   return null;
 }
 
+function readTokenFile(file) {
+  if (!file) return null;
+  try { return fs.readFileSync(String(file).trim(), 'utf8').trim() || null; } catch { return null; }
+}
+
 function localEngine(dataDir, ui = readJson(path.join(dataDir, 'ui-settings.json')) || {}, env = process.env) {
   const remotePort = Number.isInteger(ui.remotePort) ? ui.remotePort : DEFAULT_REMOTE_PORT;
-  const envToken = env[SANDBOX_TOKEN_KEY] && String(env[SANDBOX_TOKEN_KEY]).trim();
+  const envToken = readTokenFile(env[`${SANDBOX_TOKEN_KEY}_FILE`]) || env[SANDBOX_TOKEN_KEY] && String(env[SANDBOX_TOKEN_KEY]).trim();
   const token = envToken || parseEnvFile(path.join(dataDir, 'remote.env'))[SANDBOX_TOKEN_KEY] || null;
   return { url: `http://127.0.0.1:${remotePort}`, token };
 }
@@ -156,7 +161,7 @@ function collectCandidates(dataDir, { env = process.env } = {}) {
       if (!safeTransport(shown)) {
         out.push({ name: '(unnamed peer)', action: 'skip', reason: 'no usable name/transport (refused)', tokenState: 'none' });
       } else {
-        out.push({ name: String(shown), action: 'skip', reason: 'label is not a valid node name', tokenState: 'none' });
+        out.push({ name: String(shown).replace(/^(\s*https?:[\\/]+)[^\\/?#]*@/i, '$1'), action: 'skip', reason: 'label is not a valid node name', tokenState: 'none' });
       }
       continue;
     }

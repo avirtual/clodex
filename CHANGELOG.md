@@ -21,6 +21,7 @@ blocks a release.
 - Web: a session can be exported as markdown from a node's web page as a browser download, without the save dialog.
 - Web: the menu bar of a node's web page has an Edit menu (Undo, Redo, Cut, Copy, Select All) and View ▸ Reload; Paste stays on the keyboard.
 - A seat that exits in the middle of a context clear no longer raises a "did not complete" notice five minutes later; the hold is settled when the seat is started again.
+- Security: a headless node no longer passes its own tokens on to the sessions and commands it starts, and can read them from a file instead of the environment. Proxy and peer addresses are shown without their embedded password.
 
 ## 5.281.0 — 2026-12-24
 

@@ -52,6 +52,8 @@ const { loopWork } = require('./loop-stall');
 const { deleteWorkspaceDetail, keptWorktreesMessage } = require('./workspace-delete');
 const { REMOTE_PORT_ENV, coercePort } = require('./service-ports');
 const { REMOTE_BASE_PATH_ENV, coerceRemoteBasePath } = require('./remote');
+const { nodeSecret } = require('./node-secrets');
+const { redactUrl, shownLabel, hasUrlCredentials, restoreUrl, redactProxy, createProxyRestore } = require('./url-credentials');
 
 const ENV_LOCKED_SETTINGS = [
   ['remotePort', REMOTE_PORT_ENV, coercePort],
@@ -67,7 +69,7 @@ function envLockedSettings(env = process.env) {
 }
 
 function envPinsRemoteToken(env = process.env) {
-  const v = env ? env.CLODEX_REMOTE_TOKEN : null;
+  const v = nodeSecret('CLODEX_REMOTE_TOKEN', env);
   return typeof v === 'string' && v !== '';
 }
 
@@ -142,6 +144,17 @@ function registerIpcHandlers(deps) {
   const timed = (channel, fn) => (...args) => loopWork.run(`ipc ${channel}`, () => fn(...args));
   const handle = (channel, fn) => bindHandle(channel, timed(channel, fn));
   const on = (channel, fn) => bindOn(channel, timed(channel, fn));
+  const teamTemplateList = () => (listAllTemplates ? listAllTemplates() : templates.list());
+  const restoreProxy = createProxyRestore({
+    settings: () => uiSettings.get(), templates: teamTemplateList, entries: () => persistence.list(),
+  });
+  const pageTemplates = (rows) => rows.map((t) => (t && hasUrlCredentials(t.proxy) ? redactProxy(t) : t));
+  const keptTemplate = (template, isPrior) => {
+    if (!template || typeof template !== 'object') return template;
+    const { proxyHasCredentials: _shown, ...body } = template;
+    if (typeof body.proxy !== 'string') return body;
+    return { ...body, proxy: restoreProxy(body.proxy, teamTemplateList().filter((t) => t && isPrior(t)).map((t) => t.proxy)) };
+  };
   const isOperator = (e) => (typeof surfaceOfSender === 'function' && surfaceOfSender(e) === 'desktop')
     || (typeof terminalWriteOfSender === 'function' && terminalWriteOfSender(e) === true);
 
@@ -163,7 +176,7 @@ function registerIpcHandlers(deps) {
     const seedTools = (p.disabledTools === undefined) ? agentDefaults.getDefaultDeny() : p.disabledTools;
     const seedSkills = (p.disabledSkills === undefined) ? agentDefaults.getDefaultSkillDeny() : p.disabledSkills;
     const seedBuiltins = (p.denyBuiltins === undefined) ? agentDefaults.getDefaultBuiltinDeny() : p.denyBuiltins;
-    const session = await manager.create(p.name, p.type, p.cwd, p.extraArgs, p.resumeId || null, workspaceId, p.systemPromptBody || null, !!p.fork, p.proxy ?? null, p.agents || [], seedBuiltins || [], seedTools || [], seedSkills || [], p.injectSkills || [], p.systemPromptFile || null, p.appendPromptFiles || [], Array.isArray(p.execCommands) ? p.execCommands : [], Array.isArray(p.intents) ? p.intents : null, (p.env && typeof p.env === 'object') ? p.env : null, true, p.noWire === true, Array.isArray(p.plugins) ? p.plugins : null, null, null, p.io === 'stream' ? 'stream' : 'pty', (typeof p.effort === 'string' && p.effort.trim()) ? p.effort.trim() : null, null, Array.isArray(p.mcpServers) ? p.mcpServers.map(String) : []);
+    const session = await manager.create(p.name, p.type, p.cwd, p.extraArgs, p.resumeId || null, workspaceId, p.systemPromptBody || null, !!p.fork, restoreProxy(p.proxy ?? null), p.agents || [], seedBuiltins || [], seedTools || [], seedSkills || [], p.injectSkills || [], p.systemPromptFile || null, p.appendPromptFiles || [], Array.isArray(p.execCommands) ? p.execCommands : [], Array.isArray(p.intents) ? p.intents : null, (p.env && typeof p.env === 'object') ? p.env : null, true, p.noWire === true, Array.isArray(p.plugins) ? p.plugins : null, null, null, p.io === 'stream' ? 'stream' : 'pty', (typeof p.effort === 'string' && p.effort.trim()) ? p.effort.trim() : null, null, Array.isArray(p.mcpServers) ? p.mcpServers.map(String) : []);
     const seedStrip = (p.stripLevel === undefined || p.stripLevel === null) ? agentDefaults.getStrip(p.name) : p.stripLevel;
     if (seedStrip === 1 || seedStrip === 2) persistence.setStripLevel(p.name, seedStrip);
     return { ok: true, session };
@@ -635,49 +648,49 @@ function registerIpcHandlers(deps) {
     catch { return { ok: false }; }
   });
 
-  handle('templates:list', () => (listAllTemplates ? listAllTemplates() : templates.list()));
+  handle('templates:list', () => pageTemplates(teamTemplateList()));
   handle('templates:save', (_e, template) => {
-    try { templates.save(template); }
-    catch (e) { return { ok: false, error: e.message, templates: templates.list() }; }
+    try { templates.save(keptTemplate(template, (t) => t.id === template.id)); }
+    catch (e) { return { ok: false, error: e.message, templates: pageTemplates(templates.list()) }; }
     refreshAppMenu();
-    return { ok: true, templates: templates.list() };
+    return { ok: true, templates: pageTemplates(templates.list()) };
   });
   handle('templates:saveByName', (_e, template) => {
     let t;
-    try { t = templates.saveByName(template); }
-    catch (e) { return { ok: false, error: e.message, templates: templates.list() }; }
+    try { t = templates.saveByName(keptTemplate(template, (row) => !row.team && String(row.name).toLowerCase() === String(template.name).toLowerCase())); }
+    catch (e) { return { ok: false, error: e.message, templates: pageTemplates(templates.list()) }; }
     refreshAppMenu();
-    return { ok: true, template: t, templates: templates.list() };
+    return { ok: true, template: pageTemplates([t])[0], templates: pageTemplates(templates.list()) };
   });
   handle('templates:remove', (_e, id) => {
     try { templates.remove(id); }
-    catch (e) { return { ok: false, error: e.message, templates: templates.list() }; }
+    catch (e) { return { ok: false, error: e.message, templates: pageTemplates(templates.list()) }; }
     const list = templates.list();
     if (list.some((t) => t.id === id)) {
       const error = templates.dirWritable && !templates.dirWritable()
         ? 'the library is a read-only mount inside a sandbox box'
         : `its file "${id}.json" is still in the library`;
-      return { ok: false, error, templates: list };
+      return { ok: false, error, templates: pageTemplates(list) };
     }
     refreshAppMenu();
-    return { ok: true, templates: list };
+    return { ok: true, templates: pageTemplates(list) };
   });
 
   const teamFileDeps = { fs, path, teamsDir, listTeams };
-  const teamTemplateList = () => (listAllTemplates ? listAllTemplates() : templates.list());
 
-  handle('templates:saveTeam', (_e, team, stem, body) => {
+  handle('templates:saveTeam', (_e, team, stem, shown) => {
+    const body = keptTemplate(shown, (t) => t.id === `team:${team}:${stem}`);
     const res = teamTemplateSave(teamFileDeps, team, stem, body, { operator: true });
-    if (!res.ok) return { ok: false, error: res.error, templates: teamTemplateList() };
+    if (!res.ok) return { ok: false, error: res.error, templates: pageTemplates(teamTemplateList()) };
     refreshAppMenu();
-    return { ok: true, templates: teamTemplateList() };
+    return { ok: true, templates: pageTemplates(teamTemplateList()) };
   });
 
   handle('templates:removeTeam', (_e, team, stem) => {
     const res = teamTemplateRemove(teamFileDeps, team, stem);
-    if (!res.ok) return { ok: false, error: res.error, templates: teamTemplateList() };
+    if (!res.ok) return { ok: false, error: res.error, templates: pageTemplates(teamTemplateList()) };
     refreshAppMenu();
-    return { ok: true, templates: teamTemplateList() };
+    return { ok: true, templates: pageTemplates(teamTemplateList()) };
   });
 
   handle('templates:exportFromSession', (_e, name, templateName) => {
@@ -711,9 +724,9 @@ function registerIpcHandlers(deps) {
     if (Array.isArray(entry.plugins)) t.plugins = [...entry.plugins];
     if (Array.isArray(entry.mcpServers) && entry.mcpServers.length) t.mcpServers = [...entry.mcpServers];
     try { templates.saveByName(t); }
-    catch (e) { return { ok: false, error: e.message, templates: templates.list() }; }
+    catch (e) { return { ok: false, error: e.message, templates: pageTemplates(templates.list()) }; }
     refreshAppMenu();
-    return { ok: true, templates: templates.list() };
+    return { ok: true, templates: pageTemplates(templates.list()) };
   });
 
   handle('prompts:list', (_e, kind) => (listAllPrompts ? listAllPrompts(kind) : promptLibrary.list(kind)));
@@ -1383,6 +1396,15 @@ function registerIpcHandlers(deps) {
     return out;
   };
 
+  function restoreSettingsUrls(partial) {
+    const cur = uiSettings.get();
+    if ('proxyUrl' in partial) partial.proxyUrl = restoreUrl(partial.proxyUrl, [cur.proxyUrl]);
+    if ('lastCustomProxyUrl' in partial) partial.lastCustomProxyUrl = restoreProxy(partial.lastCustomProxyUrl, [cur.lastCustomProxyUrl]);
+    if (Array.isArray(partial.peers)) {
+      const kept = new Map((cur.peers || []).filter(Boolean).map((p) => [String(p.id), p.url]));
+      partial.peers = partial.peers.map((p) => (p && typeof p.url === 'string' ? { ...p, url: restoreUrl(p.url, [kept.get(String(p.id))]) } : p));
+    }
+  }
   handle('settings:get', () => settingsView(uiSettings.get()));
   function settingsView(s) {
     return {
@@ -1395,8 +1417,10 @@ function registerIpcHandlers(deps) {
       defaultSkillDeny: agentDefaults.getDefaultSkillDeny(),
       defaultBuiltinDeny: agentDefaults.getDefaultBuiltinDeny(),
       proxyEnabled: s.proxyEnabled,
-      proxyUrl: s.proxyUrl,
-      lastCustomProxyUrl: s.lastCustomProxyUrl,
+      proxyUrl: redactUrl(s.proxyUrl),
+      proxyUrlHasCredentials: hasUrlCredentials(s.proxyUrl),
+      lastCustomProxyUrl: redactUrl(s.lastCustomProxyUrl),
+      lastCustomProxyUrlHasCredentials: hasUrlCredentials(s.lastCustomProxyUrl),
       wirescopeDir: s.wirescopeDir,
       wirescopePort: s.wirescopePort,
       wirescopeAutoClear: s.wirescopeAutoClear,
@@ -1469,6 +1493,7 @@ function registerIpcHandlers(deps) {
     const { suiteRunner: _suiteRunner, boxOffer: _boxOffer, ...rest } =(partial && typeof partial === 'object') ? partial : {};
     const prevPeerFlags = new Map((uiSettings.get().peers || []).filter(Boolean)
       .map((p) => [String(p.id), PEER_FLAG_KEYS.map((k) => p[k])]));
+    restoreSettingsUrls(rest);
     const next = uiSettings.set(rest);
     for (const p of (next && next.peers) || []) {
       const before = p && prevPeerFlags.get(String(p.id));
@@ -1904,9 +1929,9 @@ function registerIpcHandlers(deps) {
     if (!rec) return { ok: false, error: 'no such peer' };
     if (on) rec.disabled = true; else delete rec.disabled;
     uiSettings.set({ peers });
-    manager._broadcast('peer-disabled', String(id), !!on, rec.label || String(id));
+    manager._broadcast('peer-disabled', String(id), !!on, shownLabel(rec.label) || String(id));
     syncPeerManager();
-    log.info('peer', `${rec.label || id} ${on ? 'disabled' : 'enabled'}`);
+    log.info('peer', `${shownLabel(rec.label) || id} ${on ? 'disabled' : 'enabled'}`);
     return { ok: true };
   });
   handle('peer:setRelayAllowed', (_e, id, on) => {
@@ -1916,7 +1941,7 @@ function registerIpcHandlers(deps) {
     if (typeof rec.shareAgents !== 'boolean') rec.shareAgents = peerSharesAgents(rec);
     if (on) rec.relayAllowed = true; else delete rec.relayAllowed;
     uiSettings.set({ peers });
-    log.info('peer', `${rec.label || id} relay ${on ? 'allowed' : 'disallowed'}`);
+    log.info('peer', `${shownLabel(rec.label) || id} relay ${on ? 'allowed' : 'disallowed'}`);
     return { ok: true };
   });
   handle('peer:setShareAgents', (_e, id, on) => {
@@ -1925,7 +1950,7 @@ function registerIpcHandlers(deps) {
     if (!rec) return { ok: false, error: 'no such peer' };
     rec.shareAgents = !!on;
     uiSettings.set({ peers });
-    log.info('peer', `${rec.label || id} agents ${on ? 'shared' : 'not shared'}`);
+    log.info('peer', `${shownLabel(rec.label) || id} agents ${on ? 'shared' : 'not shared'}`);
     return { ok: true };
   });
   // Box-wide grant with no peer id: the wire carries no caller identity. syncRemoteServer
@@ -2251,9 +2276,8 @@ function registerIpcHandlers(deps) {
     const port = st && st.ports && st.ports.web;
     if (!port) return { ok: false, error: 'box is not serving a web UI' };
     const tok = s.webToken();
-    const url = `http://localhost:${port}` + (tok ? `?token=${encodeURIComponent(tok)}` : '');
     const id = s.id || boxId;
-    openRemoteWindow(`sandbox:${id}`, url, { title: `${s.label || id} — Clodex` });
+    openRemoteWindow(`sandbox:${id}`, `http://localhost:${port}`, { title: `${s.label || id} — Clodex`, ...(tok ? { token: tok } : {}) });
     return { ok: true };
   }));
   handle('sandbox:getConfig', (_e, boxId) => withBox(boxId, (s) => s.getConfig()));

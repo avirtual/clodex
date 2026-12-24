@@ -14,6 +14,7 @@
 // destructure) are all defined at the call site and value-inject byte-identical.
 
 const { directWebUrl } = require('./peer-web-url');
+const { shownLabel } = require('./url-credentials');
 const { wireEntry, runGrant, sanitizeBoxOffer, engineSlots } = require('./box-offer');
 const { setNotifying } = require('./offer-directory');
 const { createSuiteClaimer } = require('./suite-claimer');
@@ -501,7 +502,7 @@ function createPeerWiring(deps) {
 
   function openPeerWindow(key, url, rec) {
     const r = rec || (getUiSettings().get().peers || []).find((p) => p && String(p.id) === key);
-    const label = (r && r.label) || key;
+    const label = shownLabel(r && r.label) || key;
     const saved = (getUiSettings().get().peerWebOpen || {})[key];
     const bounds = saved && saved.bounds;
     openRemoteWindow(`peer:${key}`, url, { title: `${label} — Clodex`, ...(bounds ? { bounds } : {}) });
