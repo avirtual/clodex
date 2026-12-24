@@ -2037,7 +2037,7 @@ test('an accept answering MERGE FAILED records no merge while the loop\'s revert
   assert.deepStrictEqual(mergedEvents(f), []);
 });
 
-const gitIn = (dir, args) => execFileSync('git', ['-C', dir, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
+const gitAt = (dir, args) => execFileSync('git', ['-C', dir, ...args], { timeout: 30000, killSignal: 'SIGKILL', encoding: 'utf8' }).trim();
 
 const landedSeat = (t) => {
   const f = mkFixture(t);
@@ -2049,9 +2049,9 @@ const landedSeat = (t) => {
 
 test('t3141: an untracked file keeps the tree when status.showUntrackedFiles=no hides it', async (t) => {
   const { f, wt } = landedSeat(t);
-  gitIn(f.repoDir, ['config', 'status.showUntrackedFiles', 'no']);
+  gitAt(f.repoDir, ['config', 'status.showUntrackedFiles', 'no']);
   fsReal.writeFileSync(pathReal.join(wt, 'report.txt'), 'never added\n');
-  assert.strictEqual(gitIn(wt, ['status', '--porcelain']), '', 'ENTER: the setting hides the file');
+  assert.strictEqual(gitAt(wt, ['status', '--porcelain']), '', 'ENTER: the setting hides the file');
 
   const msg = await accept(f, 't1');
 
@@ -2062,12 +2062,12 @@ test('t3141: an untracked file keeps the tree when status.showUntrackedFiles=no 
 
 test('t3141: a detached HEAD holding a commit on no branch keeps the tree and names the reason', async (t) => {
   const { f, wt } = landedSeat(t);
-  gitIn(wt, ['checkout', '-q', '--detach']);
+  gitAt(wt, ['checkout', '-q', '--detach']);
   fsReal.writeFileSync(pathReal.join(wt, 'extra.txt'), 'extra\n');
-  gitIn(wt, ['add', 'extra.txt']);
-  gitIn(wt, ['commit', '-q', '-m', 'extra']);
-  const sha = gitIn(wt, ['rev-parse', 'HEAD']);
-  assert.strictEqual(gitIn(f.repoDir, ['for-each-ref', '--contains', sha]), '', 'ENTER: no ref holds it');
+  gitAt(wt, ['add', 'extra.txt']);
+  gitAt(wt, ['commit', '-q', '-m', 'extra']);
+  const sha = gitAt(wt, ['rev-parse', 'HEAD']);
+  assert.strictEqual(gitAt(f.repoDir, ['for-each-ref', '--contains', sha]), '', 'ENTER: no ref holds it');
 
   const msg = await accept(f, 't1');
 
@@ -2080,7 +2080,7 @@ test('t3141: a detached HEAD holding a commit on no branch keeps the tree and na
 
 test('t3141: a detached HEAD at a merged commit is still removed', async (t) => {
   const { f, wt } = landedSeat(t);
-  gitIn(wt, ['checkout', '-q', '--detach']);
+  gitAt(wt, ['checkout', '-q', '--detach']);
 
   const msg = await accept(f, 't1');
 
