@@ -18,6 +18,7 @@ blocks a release.
 - Web: the Teams menu on a node's web page can delete a team, with the same checks and confirmation as the desktop menu.
 - Security: Nodes: a saved token file that exists but cannot be read now stops the peer wire from starting instead of starting it without a token, and a failed read of a sandbox's token file no longer replaces its tokens or drops its Claude login.
 - Reminders: a reminder no longer fires in a loop when its file cannot be saved.
+- Worktrees: starting a ticket no longer unregisters other live worktrees whose folders it cannot see; that broke git in a team box's trees when the desktop started a ticket, and the reverse.
 
 ## 5.285.0 — 2026-12-24
 
