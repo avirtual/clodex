@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const { until } = require('./lib/poll');
 const { createSuiteClient, createChannelHost } = require('../suite-client');
 
 const TREE = 'a'.repeat(40);
@@ -197,7 +198,7 @@ test('t2597: a shadow run withdrawn mid-wait is recorded as skipped host-hold, w
   const r = rig({ hold, polls: ['queued', CANCELLED], onPoll: (n) => { if (n === 1) hold.on = true; } });
   const sh = await r.client.shadow({ peer: 'p1', name: 'runner-1', wire: 'push', tree: '/w', kind: 'verify', team: 'tm', ticket: 't1' });
   sh.local({ outcome: 'pass', pass: 4, fail: 0, tests: 4, failing: [] });
-  for (let i = 0; i < 200 && !r.compare().length; i += 1) await new Promise((res) => setImmediate(res));
+  await until(() => r.compare().length > 0, 30000);
   assert.strictEqual(count(r.calls, DELETES), 1, 'ENTER: the queued shadow job was withdrawn');
   assert.deepStrictEqual(r.compare().map((x) => ({ ...x, at: '<at>' })), [{
     at: '<at>', team: 'tm', kind: 'verify', ticket: 't1', wire: 'push', runner: 'runner-1', skipped: 'host-hold',

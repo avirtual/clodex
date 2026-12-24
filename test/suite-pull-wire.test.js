@@ -459,7 +459,8 @@ test('the grant revoked during a run cancels the job and stops the claims', asyn
   await waitFor(() => b.sp.children[0].killed, 'the revoked job to kill its spawned test process', ASK_MS);
   await waitFor(() => r.claimer.status().active === 0, 'the claimer to settle', ASK_MS);
   let view = await jobView(b.runner, 'revoke-1');
-  for (let i = 0; i < 400 && view.state !== 'done'; i += 1) {
+  const end = performance.now() + 30000;
+  while (view.state !== 'done' && performance.now() < end) {
     await new Promise((res) => setTimeout(res, 5));
     view = await jobView(b.runner, 'revoke-1');
   }

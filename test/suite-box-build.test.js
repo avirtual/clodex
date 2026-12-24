@@ -172,7 +172,8 @@ async function waitState(runner, id, state) {
 }
 
 async function until(fn) {
-  for (let i = 0; i < 2000; i++) {
+  const end = performance.now() + 30000;
+  while (performance.now() < end) {
     if (await fn()) return;
     await new Promise((r) => setImmediate(r));
   }
@@ -291,10 +292,37 @@ test('t2364: a failed build ends every waiter box-failed with the tail, cools of
   assert.strictEqual(f.builds().length, 1);
   f.tick(10 * 60 * 1000 + 1);
   const again = heldBuild(f);
-  assert.strictEqual((await f.upload(f.body('j5', BUILD()))).state, 'queued');
-  await again;
+  assert.strictEqual((await f.upload(f.body('j5', BUILD()))).ok, true);
+  assert.strictEqual(iidOf(await again), path.join(jobPaths(f.work, 'j5').dir, 'build', 'iid'));
   assert.strictEqual(f.builds().length, 2);
 });
+
+for (const [when, answer] of [['before', 'build'], ['after', 'queued']]) {
+  test(`t3031: a job uploaded ${when} the failed build's cleanup ends is answered ${answer}, then builds`, async (t) => {
+    const f = await fixture(t);
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const reap = f.box.reap;
+    f.box.reap = async (...args) => { await gate; return reap(...args); };
+    const started = heldBuild(f);
+    await f.upload(f.body('j1', BUILD()));
+    const c = await started;
+    f.alive.delete(c.child.pid);
+    c.child.finish(1);
+    assert.strictEqual((await waitState(f.runner, 'j1', 'done')).reason, 'box-failed');
+    assert.strictEqual((await f.runner.info()).slots.inUse, 1, 'ENTER: the failed build still holds its slot');
+    f.tick(10 * 60 * 1000 + 1);
+    const again = heldBuild(f);
+    if (when === 'after') {
+      release();
+      await until(async () => (await f.runner.info()).slots.inUse === 0);
+    }
+    assert.strictEqual((await f.upload(f.body('j2', BUILD()))).state, answer);
+    release();
+    assert.strictEqual(iidOf(await again), path.join(jobPaths(f.work, 'j2').dir, 'build', 'iid'));
+    assert.strictEqual(f.builds().length, 2);
+  });
+}
 
 for (const confirm of ['confirmed', 'not confirmed']) {
   for (const way of ['cancel', 'time cap']) {

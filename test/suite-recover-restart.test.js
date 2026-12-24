@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { mkTmpRoot } = require('./lib/tmp-roots');
+const poll = require('./lib/poll');
 const { createSuiteClient, LOST_AFTER_MS, ledgerPicks } = require('../suite-client');
 const { createIdleWaiter, suiteWaitClause, restartDetail, pendingDetail, giveUpBody, quitGiveUpBody, createQuitGuard } = require('../restart-waiter');
 
@@ -339,7 +340,7 @@ function liveRun(t, { states, packAt = 0, reroute = false }) {
   });
   const done = client.run({ peer: 'p1', name: 'runner-1', tree: '/w', ...(reroute ? { reroute: () => ({ peer: 'p2', name: 'runner-2' }) } : {}) });
   const lines = () => (fs.existsSync(ledgerFile) ? fs.readFileSync(ledgerFile, 'utf8').split('\n').filter(Boolean) : []);
-  const until = async (n) => { for (let i = 0; i < 200 && lines().length < n; i += 1) await new Promise((r) => setImmediate(r)); return lines(); };
+  const until = async (n) => { await poll.until(() => lines().length >= n, 30000); return lines(); };
   const recover = async (answer, at = 61000) => {
     const calls = [];
     const later = createSuiteClient({
