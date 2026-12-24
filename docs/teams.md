@@ -663,7 +663,7 @@ One merge runs at a time. An accepted ticket behind another waits as `queued`, w
 the ticket ahead of it in `mergeWaitingHold` (`ticket`, `team`), and its row says
 `accepted: waiting on <ticket>'s merge`. That holds however it came back to the
 queue: after a suite lock, after a hold or after a restart. When
-the one ahead is rejected or cancelled, the tickets
+the one ahead is rejected, cancelled or accepted by its lead, the tickets
 behind it name the merge before it. A ticket that waited
 behind a hold keeps that hold in `mergeWaitingHold.parked`, so the lead is not told
 again if the same hold still stands.
